@@ -247,6 +247,7 @@ func TestStageValues(t *testing.T) {
 		observe.StageCatalogueMigration: "generate.catalogue.migration",
 		observe.StageMigrateUp:          "migrate.up",
 		observe.StageMigrateDown:        "migrate.down",
+		observe.StageMigrateTo:          "migrate.to",
 		observe.StageMigrateStatus:      "migrate.status",
 		observe.StageMigrateValidate:    "migrate.validate",
 		observe.StageMigrateForce:       "migrate.force",

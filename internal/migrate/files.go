@@ -76,7 +76,7 @@ func (e *DuplicateMigrationVersionError) Error() string {
 // DuplicateSeedVersionError is returned when two seed files share a version, for example
 // two 001_*.sql files. Match it with errors.As.
 //
-// Left alone, a version-keyed map would silently drop one of them; the error names both
+// Left alone, a version-keyed map would silently drop one of them. The error names both
 // files so the collision is resolved before any seed runs.
 type DuplicateSeedVersionError struct {
 	// FirstFilename holds the filename first seen for the version.

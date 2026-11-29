@@ -1,0 +1,13 @@
+[
+  {
+    "Code": "Q010",
+    "Column": 27,
+    "EndColumn": 29,
+    "EndLine": 8,
+    "Filename": "readings.sql",
+    "Line": 8,
+    "Message": "failed to analyse query \"ReadingAsSizedFloat\": syntax error near \"30\": a conversion to FLOAT takes no precision",
+    "Origin": "query",
+    "Severity": "error"
+  }
+]

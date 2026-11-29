@@ -62,8 +62,8 @@ var (
 
 // dialectSyntax is what the suite reads from a dialect to write the corpus in its syntax.
 type dialectSyntax struct {
-	// body is the form query bodies write parameters in: the execution form when the dialect
-	// reads it, and otherwise the first form it reads.
+	// body is the form query bodies write parameters in. It is the execution form when the
+	// dialect reads it, and otherwise the first form it reads.
 	body dialect.PlaceholderSigil
 
 	// named is a named form, used for a parameter written twice where body is anonymous.
@@ -108,8 +108,8 @@ func newDialectSyntax(engine dialect.DialectPort) dialectSyntax {
 	return syntax
 }
 
-// typeOf returns the dialect type a corpus column of a kind takes: the dialect's core
-// type, the enum the case's schema declares, or a nested shape built of them.
+// typeOf returns the dialect type a corpus column of a kind takes. This is the dialect's
+// core type, the enum the case's schema declares, or a nested shape built of them.
 //
 // Takes kind (columnKind) which is the kind.
 //
@@ -148,9 +148,9 @@ func (syntax *dialectSyntax) enumType() sqlmodel.SQLType {
 	return enum
 }
 
-// placeholderType returns the type a typed placeholder of a parameter of a kind carries:
-// the dialect's general text type for a kind holding the enum, which names no type of its
-// own in a placeholder, and the column's type otherwise.
+// placeholderType returns the type a typed placeholder of a parameter of a kind carries,
+// which is the dialect's general text type for a kind holding the enum, which names no
+// type of its own in a placeholder, and the column's type otherwise.
 //
 // Takes kind (columnKind) which is the kind.
 //
@@ -162,8 +162,8 @@ func (syntax *dialectSyntax) placeholderType(kind columnKind) sqlmodel.SQLType {
 	return syntax.typeOf(kind)
 }
 
-// schemaName returns the schema the corpus's tables and enum are declared in: the first
-// of the dialect's search path, folded as the dialect folds identifiers, or none.
+// schemaName returns the schema the corpus's tables and enum are declared in. This is the
+// first of the dialect's search path, folded as the dialect folds identifiers, or none.
 //
 // Returns string which is the schema's name.
 func (syntax *dialectSyntax) schemaName() string {
@@ -176,7 +176,7 @@ func (syntax *dialectSyntax) schemaName() string {
 // renderCase writes a case's query files in the dialect's syntax.
 //
 // Takes current (corpusCase) which is the case.
-// Takes variants (map[string]int) which picks the variant of each query by name; a query
+// Takes variants (map[string]int) which picks the variant of each query by name. A query
 // it does not list takes its first, and one it maps to droppedVariant is left out, as is
 // a file left with no query.
 // Takes reversed (bool) which writes each file's queries in reverse order.
@@ -250,8 +250,8 @@ func (syntax *dialectSyntax) renderQuery(entry *corpusQuery, variant int) (strin
 	return builder.String(), nil
 }
 
-// modeFor chooses how a query writes its parameters: in the body form, or in a named form
-// when the body form is anonymous and a parameter is written twice.
+// modeFor chooses how a query writes its parameters, either in the body form, or in a
+// named form when the body form is anonymous and a parameter is written twice.
 //
 // Takes order ([]string) which lists the parameter references in the order written.
 //
@@ -272,9 +272,9 @@ func (syntax *dialectSyntax) modeFor(order []string) (placeholderMode, error) {
 	return mode, nil
 }
 
-// parameterDirectives writes the directive line of each parameter that needs one: every
-// parameter of a positional form, which a directive names, and a parameter of a named
-// form with a quality to declare.
+// parameterDirectives writes the directive line of each parameter that needs one, which
+// is every parameter of a positional form, which a directive names, and a parameter of a
+// named form with a quality to declare.
 //
 // Takes parameters ([]corpusParameter) which declares the parameters.
 // Takes order ([]string) which lists the parameter references in the order written.
@@ -303,8 +303,8 @@ func (syntax *dialectSyntax) parameterDirectives(parameters []corpusParameter, o
 	return directives, nil
 }
 
-// substitute writes a template's SQL: each parameter reference becomes its placeholder
-// and each quoted identifier takes the dialect's quotes.
+// substitute writes a template's SQL with each parameter reference replaced by its
+// placeholder and each quoted identifier given the dialect's quotes.
 //
 // Takes template (string) which is the query's template.
 // Takes parameters ([]corpusParameter) which declares the parameters.
@@ -366,7 +366,7 @@ func (syntax *dialectSyntax) catalogue(tables []corpusTable) *sqlmodel.Catalogue
 		schema.Tables[identifiers.Key(built.Name)] = built
 		if slices.ContainsFunc(table.columns, func(column corpusColumn) bool { return holdsEnum(column.kind) }) {
 			enum := syntax.enumType()
-			schema.Enums[identifiers.Key(enum.EngineName)] = &sqlmodel.Enum{Name: enum.EngineName, Schema: schema.Name, Values: enum.EnumValues,
+			schema.Enums[identifiers.Key(enum.EngineName)] = &sqlmodel.Enum{Array: nil, Name: enum.EngineName, Schema: schema.Name, Values: enum.EnumValues,
 				Comment: "", Origin: sqlmodel.MigrationOrigin{}}
 		}
 	}
@@ -398,7 +398,9 @@ func (syntax *dialectSyntax) table(table corpusTable, schemaName string) *sqlmod
 		entry.Name = identifiers.Fold(column.name, false)
 		entry.SQLType = syntax.typeOf(column.kind)
 		entry.Nullable = column.nullable
-		entry.GoTypeOverride = overrideOf(column.kind)
+		if destination := overrideOf(column.kind); destination != nil {
+			entry.Declaration = &sqlmodel.TypeDeclaration{Filename: "", Span: diag.TextSpan{}, Target: table.name + "." + entry.Name, Text: destination.Package + "." + destination.Name}
+		}
 		built.Columns = append(built.Columns, entry)
 	}
 	if len(built.Columns) > 0 {
@@ -478,8 +480,8 @@ func parameterOrder(template string, parameters []corpusParameter) []string {
 	return order
 }
 
-// parameterAt reads a parameter reference at a position of a template: an open brace, the
-// name of a declared parameter and a close brace.
+// parameterAt reads a parameter reference at a position of a template. A reference is an
+// open brace, the name of a declared parameter and a close brace.
 //
 // Takes template (string) which is the query's template.
 // Takes position (int) which is the byte offset to read at.
@@ -518,8 +520,8 @@ func identifierAt(template string, position int) (string, int, bool) {
 	return name, len(identifierOpen) + len(name) + len(identifierClose), true
 }
 
-// numberOf returns a parameter's number: its position among the distinct parameters in
-// the order first written, counting from one.
+// numberOf returns a parameter's number, which is its position among the distinct
+// parameters in the order first written, counting from one.
 //
 // Takes name (string) which is the parameter's name.
 // Takes order ([]string) which lists the parameter references in the order written.

@@ -21,7 +21,6 @@ package dialecttest
 import (
 	"fmt"
 	"path"
-	"slices"
 	"strings"
 
 	"seagull.sh/seagull/internal/diag"
@@ -38,6 +37,7 @@ func diagnosticLocationProblems(diagnostics []diag.SourceError, sources map[stri
 	for name, source := range sources {
 		lines[name] = strings.Split(source, "\n")
 	}
+	directories := map[diag.SourceOrigin]string{diag.OriginMigration: migrationDirectory, diag.OriginQuery: queryDirectory}
 	var problems []string
 	for _, diagnostic := range diagnostics {
 		if diagnostic.Line < 1 || diagnostic.Column < 0 || diagnostic.EndLine < 0 || diagnostic.EndColumn < 0 {
@@ -47,14 +47,19 @@ func diagnosticLocationProblems(diagnostics []diag.SourceError, sources map[stri
 		if diagnostic.Filename == "" {
 			continue
 		}
-		candidates := diagnosticSourceCandidates(diagnostic.Filename, lines)
-		if len(candidates) == 0 {
-			problems = append(problems, fmt.Sprintf("%s names an unknown source file %q", diagnostic.Code, diagnostic.Filename))
+		directory, known := directories[diagnostic.Origin]
+		if !known {
+			problems = append(problems, fmt.Sprintf("%s names %q with unexpected origin %q", diagnostic.Code, diagnostic.Filename, diagnostic.Origin))
 			continue
 		}
-		fits := func(candidate []string) bool { return diagnosticRangeFits(diagnostic, candidate) }
-		if !slices.ContainsFunc(candidates, fits) {
-			problems = append(problems, fmt.Sprintf("%s has a diagnostic range outside %s: %+v", diagnostic.Code, diagnostic.Filename, diagnostic))
+		name := path.Join(directory, diagnostic.Filename)
+		source, exists := lines[name]
+		if !exists {
+			problems = append(problems, fmt.Sprintf("%s names an unknown source file %q", diagnostic.Code, name))
+			continue
+		}
+		if !diagnosticRangeFits(diagnostic, source) {
+			problems = append(problems, fmt.Sprintf("%s has a diagnostic range outside %s: %+v", diagnostic.Code, name, diagnostic))
 		}
 	}
 	return problems
@@ -69,25 +74,6 @@ func diagnosticLocationProblems(diagnostics []diag.SourceError, sources map[stri
 // Returns bool which reports whether the source contains the position.
 func diagnosticPositionFits(lines []string, line, column int) bool {
 	return line >= 1 && line <= len(lines) && column >= 0 && column <= len(lines[line-1])+1
-}
-
-// diagnosticSourceCandidates resolves the filenames exposed by the pipeline.
-//
-// Takes filename (string) which may be relative to a query or migration directory.
-// Takes sources (map[string][]string) which holds the submitted paths and their lines.
-//
-// Returns [][]string which retains both possibilities when relative names collide.
-func diagnosticSourceCandidates(filename string, sources map[string][]string) [][]string {
-	if source, ok := sources[filename]; ok {
-		return [][]string{source}
-	}
-	var result [][]string
-	for name, source := range sources {
-		if path.Base(name) == filename {
-			result = append(result, source)
-		}
-	}
-	return result
 }
 
 // diagnosticRangeFits validates an optional half-open diagnostic range.

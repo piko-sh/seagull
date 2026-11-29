@@ -42,7 +42,7 @@ func TestEveryStarterGeneratesCleanly(t *testing.T) {
 			require.Contains(t, files["sgl.yaml"], "dialect: "+view.Name+"\n")
 
 			for _, driver := range view.Drivers {
-				response := session.Run(t.Context(), session.Request{Files: files, Override: session.Override{Prepared: nil, Dialect: "", Driver: driver}, V: 0})
+				response := session.Run(t.Context(), session.Request{Files: files, SkipFailingQueries: false, Settings: settings(fields{"go": fields{"driver": driver}}), V: 0})
 				require.True(t, response.OK, response.Error)
 				require.Zero(t, response.Counts.Errors, response.Diagnostics)
 				require.NotEmpty(t, response.Files)

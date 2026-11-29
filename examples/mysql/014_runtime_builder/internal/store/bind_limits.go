@@ -5,18 +5,15 @@ package store
 import (
 	"errors"
 	"fmt"
+	"math"
+	"reflect"
+	"slices"
 	"strings"
 )
 
 const sglMaxBindVariables = 65535
 
 var ErrSglTooManyBindVariables = errors.New("sgl: too many bind variables")
-
-type sglEdit struct {
-	Text  string
-	Start int
-	End   int
-}
 
 func sglCheckBinds(count int) error {
 	if count > sglMaxBindVariables {
@@ -25,27 +22,65 @@ func sglCheckBinds(count int) error {
 	return nil
 }
 
-func sglSplice(query string, edits ...[]sglEdit) string {
-	size, count := len(query), 0
-	for _, group := range edits {
-		for _, edit := range group {
-			size += len(edit.Text) - (edit.End - edit.Start)
-			count++
+type sglStatement struct {
+	query   string
+	builder strings.Builder
+	cursor  int
+}
+
+func (statement *sglStatement) String() string {
+	if statement.builder.Cap() == 0 {
+		return statement.query
+	}
+	statement.copyTo(len(statement.query))
+	return statement.builder.String()
+}
+
+func (statement *sglStatement) begin(query string, extra int) {
+	statement.query = query
+	if extra > 0 {
+		statement.builder.Grow(len(query) + extra)
+	}
+}
+
+func (statement *sglStatement) copyTo(offset int) {
+	statement.builder.WriteString(statement.query[statement.cursor:offset])
+	statement.cursor = offset
+}
+
+func (statement *sglStatement) replace(start, end int, text string) {
+	statement.copyTo(start)
+	statement.builder.WriteString(text)
+	statement.cursor = end
+}
+
+func sglAppendIDs[T int | int16 | int32 | int64 | uint | uint16 | uint32 | uint64](args []any, ids []T) []any {
+	start := len(args)
+	args = slices.Grow(args, len(ids))[:start+len(ids)]
+	if integers, ok := any(ids).([]int64); ok {
+		usesStaticBox := func(id int64) bool { return id >= 0 && id <= math.MaxUint8 }
+		const pairSize = 2
+		for len(ids)%sglBulkBlockSize >= pairSize {
+			end := len(ids) - pairSize
+			pair := [pairSize]int64(integers[end:])
+			if slices.ContainsFunc(pair[:], usesStaticBox) {
+				break
+			}
+			sglBulkOwned(args, start+end, 1, reflect.ValueOf(pair))
+			ids = ids[:end]
+		}
+		const size = sglBulkInt64BlockSize
+		for len(ids) >= size {
+			page := integers[:size]
+			if slices.ContainsFunc(page, usesStaticBox) {
+				break
+			}
+			sglBulkOwned(args, start, 1, reflect.ValueOf([size]int64(page)))
+			start += size
+			integers = integers[size:]
+			ids = ids[size:]
 		}
 	}
-	if count == 0 {
-		return query
-	}
-	var builder strings.Builder
-	builder.Grow(size)
-	cursor := 0
-	for _, group := range edits {
-		for _, edit := range group {
-			builder.WriteString(query[cursor:edit.Start])
-			builder.WriteString(edit.Text)
-			cursor = edit.End
-		}
-	}
-	builder.WriteString(query[cursor:])
-	return builder.String()
+	sglBulkColumn(args, ids, start, 1, func(id T) T { return id })
+	return args
 }

@@ -22,6 +22,8 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"os"
+	"path"
 	"slices"
 	"strings"
 
@@ -57,7 +59,7 @@ type QueryBlock struct {
 	recovered bool
 }
 
-// Tokens returns the block tokens; callers must not modify the returned slice.
+// Tokens returns the block tokens, and callers must not modify the returned slice.
 //
 // Returns []sqllex.Token which is an immutable token view relative to the query block.
 func (block QueryBlock) Tokens() []sqllex.Token {
@@ -78,8 +80,8 @@ func (block QueryBlock) StrictTokens() []sqllex.Token {
 	return block.tokens
 }
 
-// QuerySyntax is what SplitQueryFile needs to know to find the query blocks of a file:
-// how the dialect writes SQL text and how directives are written.
+// QuerySyntax tells SplitQueryFile how the dialect writes SQL text and how directives are
+// written, so it can find the query blocks of a file.
 type QuerySyntax struct {
 	// Prefixes names the directive prefixes to recognise.
 	Prefixes namespace.Set
@@ -88,8 +90,8 @@ type QuerySyntax struct {
 	// at their own blocks.
 	Directives []string
 
-	// Lexicon is how the dialect writes SQL: its lexical rules and the prefix that opens a
-	// directive comment.
+	// Lexicon is how the dialect writes SQL, which covers its lexical rules and the prefix
+	// that opens a directive comment.
 	Lexicon syntax.Lexicon
 }
 
@@ -252,9 +254,9 @@ func (s *querySplitter) opensBlock(token sqllex.Token, sawCode bool) bool {
 	return false
 }
 
-// leadingCommentStart returns where the block an opener begins starts: the start of the
-// opener's line, moved up over the prose comment lines directly above it. The move stops
-// at a blank line, a line holding SQL, a directive comment, or the token at floor.
+// leadingCommentStart returns where the block an opener begins starts, at the start of
+// the opener's line moved up over the prose comment lines directly above it. The move
+// stops at a blank line, a line holding SQL, a directive comment, or the token at floor.
 //
 // Takes openerIndex (int) which is the index of the opener token.
 // Takes floor (int) which is the lowest token index the move may reach.
@@ -299,8 +301,8 @@ func (s *querySplitter) looksLikeDirective(token sqllex.Token) bool {
 	return syntax.IsDirectiveText(comment.Body, prefixes)
 }
 
-// holdsQuery reports whether a stretch of the file holds anything a query block is made
-// of: SQL, or a directive comment.
+// holdsQuery reports whether a stretch of the file holds SQL or a directive comment, the
+// things a query block is made of.
 //
 // Takes start (int) which is the stretch's first byte offset.
 // Takes end (int) which is the offset just past its last byte.
@@ -350,29 +352,65 @@ func (s *querySplitter) block(start, end int) (QueryBlock, bool) {
 	return QueryBlock{SQL: trimmed, Lexical: s.syntax.Lexicon.Rules, StartLine: s.lines.Line(first), tokens: tokens, recovered: s.recovered}, true
 }
 
-// ListQueryFiles returns the names of the query files in a directory: every file whose
-// name ends in .sql, sorted by name, leaving out directories, named pipes, sockets and
-// devices. It reads no file, so a caller can read and process one file at a time.
+// QueryFiles lists what a query directory holds for generation.
+type QueryFiles struct {
+	// Names holds the query files, every file directly in the directory whose name ends in
+	// .sql, sorted by name.
+	Names []string
+
+	// IgnoredSubdirectories holds the subdirectories that hold .sql files, which generation
+	// does not read, sorted by name.
+	IgnoredSubdirectories []string
+}
+
+// ListQueryFiles lists .sql files in name order and identifies subdirectories with
+// ignored SQL files.
+//
+// Directories, named pipes, sockets and devices are excluded from the file list.
 //
 // Takes fileReader (FileReader) which provides filesystem access.
 // Takes directory (string) which is the path to the query files.
 //
-// Returns []string which holds the file names, sorted.
+// Returns QueryFiles which holds the file names and the ignored subdirectories.
 // Returns error when the directory cannot be read.
-func ListQueryFiles(ctx context.Context, fileReader FileReader, directory string) ([]string, error) {
+func ListQueryFiles(ctx context.Context, fileReader FileReader, directory string) (QueryFiles, error) {
 	entries, err := fileReader.ReadDir(ctx, directory)
 	if err != nil {
-		return nil, fmt.Errorf("reading query directory %s: %w", directory, err)
+		return QueryFiles{}, fmt.Errorf("reading query directory %s: %w", directory, err)
 	}
-	var names []string
+	var listed QueryFiles
 	for _, entry := range entries {
-		if entry.IsDir() || isSpecialFile(entry) || !strings.HasSuffix(entry.Name(), sqlFileSuffix) {
+		if entry.IsDir() {
+			if holdsSQLFiles(ctx, fileReader, path.Join(directory, entry.Name())) {
+				listed.IgnoredSubdirectories = append(listed.IgnoredSubdirectories, entry.Name())
+			}
 			continue
 		}
-		names = append(names, entry.Name())
+		if isSpecialFile(entry) || !strings.HasSuffix(entry.Name(), sqlFileSuffix) {
+			continue
+		}
+		listed.Names = append(listed.Names, entry.Name())
 	}
-	slices.Sort(names)
-	return names, nil
+	slices.Sort(listed.Names)
+	slices.Sort(listed.IgnoredSubdirectories)
+	return listed, nil
+}
+
+// holdsSQLFiles reports whether a directory holds a .sql file directly. A directory that
+// cannot be read holds none.
+//
+// Takes fileReader (FileReader) which provides filesystem access.
+// Takes directory (string) which is the directory's path.
+//
+// Returns bool which is true when it holds one.
+func holdsSQLFiles(ctx context.Context, fileReader FileReader, directory string) bool {
+	entries, err := fileReader.ReadDir(ctx, directory)
+	if err != nil {
+		return false
+	}
+	return slices.ContainsFunc(entries, func(entry os.DirEntry) bool {
+		return !entry.IsDir() && strings.HasSuffix(entry.Name(), sqlFileSuffix)
+	})
 }
 
 // SplitQueryFile splits a SQL file holding several queries into one block per query.
@@ -402,7 +440,7 @@ func ListQueryFiles(ctx context.Context, fileReader FileReader, directory string
 // Returns int which is the 1-based line from which the file's directives were left
 // unread, or 0 when the whole file was read.
 func SplitQueryFile(content []byte, querySyntax QuerySyntax) ([]QueryBlock, int) {
-	text := sqllex.TrimByteOrderMark(string(content))
+	text := string(TrimByteOrderMark(content))
 	splitter := newQuerySplitter(text, querySyntax)
 	truncatedLine := 0
 	if splitter.truncatedAt >= 0 {

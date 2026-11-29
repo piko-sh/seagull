@@ -7,6 +7,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "prices",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "bigint",
@@ -18,6 +25,13 @@
       },
       {
         "Name": "label",
+        "Origin": {
+          "Column": "label",
+          "Table": {
+            "Name": "prices",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -28,6 +42,13 @@
       },
       {
         "Name": "amount$usd",
+        "Origin": {
+          "Column": "amount$usd",
+          "Table": {
+            "Name": "prices",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "integer",
@@ -44,6 +65,13 @@
         "Kind": "none",
         "Name": "low$usd",
         "Number": 1,
+        "Origin": {
+          "Column": "amount$usd",
+          "Table": {
+            "Name": "prices",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "integer",
@@ -55,6 +83,13 @@
         "Kind": "none",
         "Name": "high$usd",
         "Number": 2,
+        "Origin": {
+          "Column": "amount$usd",
+          "Table": {
+            "Name": "prices",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "integer",
@@ -66,6 +101,13 @@
         "Kind": "none",
         "Name": "skip$",
         "Number": 3,
+        "Origin": {
+          "Column": "label",
+          "Table": {
+            "Name": "prices",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"

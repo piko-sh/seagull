@@ -10,24 +10,15 @@ order: 830
 
 # Build a custom sgl binary
 
-Build a small command around `cli.Main` when you need registrations the stock binary does not provide. The CLI supplies command parsing and configuration handling; your binary supplies any additional dialects, emitters, migration backends and runtime drivers.
+Build a small command around `cli.Main` when you need registrations the stock binary does not provide. The CLI supplies command parsing and configuration handling, and your binary supplies any additional dialects, emitters, migration backends and runtime drivers.
 
 ## What you import
 
-The `cli` package is the importable shell of `sgl`. What a binary registers with it comes from the areas of the `sdk` kit and their provider packages:
-
-| Package | Import path | What it gives a custom binary |
-|---|---|---|
-| `cli` | `seagull.sh/seagull/cmd/sgl/cli` | `Main` and `MainContext`; the registrations `WithDialect`, `WithEmitter`, `WithMigrationBackend` and `WithDriver`; `WithName`, the program name the binary prints in its help, errors and `version`; `WithDirectory` and `WithIO` for tests |
-| `dialect` and `dialect_registry` | `seagull.sh/seagull/sdk/dialect`, `seagull.sh/seagull/sdk/dialect/dialect_registry` | `Dialect`, which a dialect factory returns, and `dialect_registry.New` and `Options`, which build a built-in dialect from `dialect_options` |
-| `dialect_engine_*` | `seagull.sh/seagull/sdk/dialect/dialect_engine_postgres` and the others | A built-in dialect to configure, as [configure a built-in dialect](configure-a-dialect.md) shows |
-| `emit` and `emit_driver_*` | `seagull.sh/seagull/sdk/emit`, `seagull.sh/seagull/sdk/emit/emit_driver_databasesql` and the others | `EmitterPort`, which an emitter factory returns, and the built-in emitters to return or wrap |
-| `migrate` and `migrate_backend_*` | `seagull.sh/seagull/sdk/migrate`, `seagull.sh/seagull/sdk/migrate/migrate_backend_cockroachdb` and the others | `Backend` and `BackendOption`, which a migration backend factory returns and takes, and the built-in backends |
-| A database/sql driver | such as `modernc.org/sqlite` | The connection the migrate, seed and schema commands open |
+Import `seagull.sh/seagull/cmd/sgl/cli`, which is the importable shell of `sgl`. Then import the `sdk` packages for whatever you register. A dialect factory uses `sdk/dialect` and `sdk/dialect/dialect_registry`, or a `dialect_engine_*` package as [configure a built-in dialect](configure-a-dialect.md) shows. An emitter factory uses `sdk/emit` and an `emit_driver_*` package, and a migration backend factory uses `sdk/migrate` and a `migrate_backend_*` package. Add a database/sql driver, such as `modernc.org/sqlite`, for the migrate, seed and schema commands. The [CLI reference](../reference/cli.md#custom-binaries) lists every registration option.
 
 ## Create the entry point
 
-This command registers the SQLite runtime driver and replaces SQLite's default parser-depth setting. Save it as `cmd/custom-sgl/main.go` in your module:
+This command registers the SQLite runtime driver and replaces SQLite's default parser-depth setting. Save it as `cmd/custom-sgl/main.go` in your module.
 
 ```go
 package main
@@ -55,11 +46,13 @@ func main() {
 }
 ```
 
-A registration with a known name replaces the stock one. Here explicit `dialect_options.max_parse_depth` still wins over the binary's default. `cli.Main` handles interrupts; use `MainContext` when a host already owns cancellation.
+A registration with a known name replaces the stock one. Here explicit `dialect_options.max_parse_depth` still wins over the binary's default. `cli.Main` handles interrupts, so use `MainContext` when a host already owns cancellation.
 
-A registration with an empty name, a nil factory or an empty driver name makes every command exit 2, naming the option, before anything runs; a nil option is skipped. A panic in a registered dialect, emitter or driver does not crash the binary: the command exits 3 with an error naming the panic, or reports the statement it was handling as [Q070](../reference/diagnostics.md#q070). The stack is logged once at warning level; for code generation, run with `--log-level warn` to see it.
+A registration with an empty name, a nil factory or an empty driver name makes every command exit 2, naming the option, before anything runs. A nil option is skipped. A panic in a registered dialect, emitter or driver does not crash the binary. Instead the command exits 3 with an error naming the panic, or reports the statement it was handling as [Q070](../reference/diagnostics.md#q070). The stack is logged once at warning level, so for code generation run with `--log-level warn` to see it.
 
 ## Build and run it
+
+Add the dependencies, build the binary and use it in place of `sgl` for the usual checks.
 
 ```sh
 go get seagull.sh/seagull/cmd/sgl/cli modernc.org/sqlite
@@ -69,7 +62,7 @@ go build -o custom-sgl ./cmd/custom-sgl
 ./custom-sgl generate
 ```
 
-The `cli` package links no database drivers. Import each driver your connecting commands need, and register the name that `database/sql` opens with `WithDriver`. To keep the stock binary's drivers, import the four the [CLI reference](../reference/cli.md#connection-strings) lists and register each for its family, as `cmd/seagull` does. Generating code alone does not need that connection.
+The `cli` package links no database drivers. Import each driver your connecting commands need, and register the name that `database/sql` opens with `WithDriver`. To keep the stock binary's drivers, import the four the [CLI reference](../reference/cli.md#connection-strings) lists and register each for its family, as the `seagull` command does. Generating code alone does not need that connection.
 
 `cli.WithName("custom-sgl")` makes the binary print its own name in its help, usage, error lines, hints and `version` line, where it would otherwise print `sgl`.
 

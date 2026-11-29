@@ -16,6 +16,6 @@
 // oppression. We built this to empower people, not to enable those who would
 // strip others of their rights and dignity.
 
-// Package mariadb is the dialect for MariaDB: the mysql dialect configured with MariaDB's
-// additional clauses, types and built-in functions.
+// Package mariadb is the dialect for MariaDB. It is the mysql dialect configured with
+// MariaDB's additional clauses, types and built-in functions.
 package mariadb

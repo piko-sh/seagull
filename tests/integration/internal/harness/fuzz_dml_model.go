@@ -30,7 +30,9 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"seagull.sh/seagull/internal/testkit/engineprofile"
 	"seagull.sh/seagull/internal/testkit/fuzzcase"
+	"seagull.sh/seagull/internal/testkit/fuzzmodels"
 	"seagull.sh/seagull/internal/testkit/fuzznative"
 )
 
@@ -38,7 +40,7 @@ import (
 const dmlModelValues = 3
 
 // dmlQuantityText spells the qty column as text where CAST AS TEXT does not.
-var dmlQuantityText = map[string]string{engineMySQL: "CAST(qty AS CHAR)", engineMariaDB: "CAST(qty AS CHAR)", engineClickHouse: "toString(qty)"}
+var dmlQuantityText = map[string]string{engineprofile.MySQL: "CAST(qty AS CHAR)", engineprofile.MariaDB: "CAST(qty AS CHAR)", engineprofile.ClickHouse: "toString(qty)"}
 
 // dmlReferenceRow holds one row read without generated code.
 type dmlReferenceRow struct {
@@ -94,17 +96,10 @@ func (reference dmlReferenceRow) compare(want fuzzcase.DMLRow) string {
 // Takes suite (NativeFuzzSuite) which supplies native connections and the driver.
 func FuzzDMLModel(f *testing.F, suite NativeFuzzSuite) {
 	f.Helper()
-	for _, seed := range fuzzcase.DMLSeeds(suite.Engine) {
-		f.Add(seed)
-	}
 	worker := newModeWorker(f)
 	var packages []modePackage
 	var once, metadata sync.Once
-	f.Fuzz(func(t *testing.T, data []byte) {
-		model, ok := fuzzcase.DecodeDML(suite.Engine, data)
-		if !ok {
-			t.Skip("unsupported version 17 envelope")
-		}
+	fuzzmodels.RunFuzz(f, suite.Engine, fuzzmodels.DML, func(t *testing.T, _ []byte, model fuzzcase.DMLCase) {
 		once.Do(func() { packages = dmlPackages(t, suite) })
 		checkDMLModel(t, suite, worker, packages, &model, &metadata)
 	})
@@ -141,7 +136,7 @@ func checkDMLModel(t *testing.T, suite NativeFuzzSuite, worker *modeWorker, pack
 // Returns []string which lists the mode's differences from the model.
 func runDMLMode(t *testing.T, suite NativeFuzzSuite, process *fuzznative.Process, mode string, model *fuzzcase.DMLCase, metadata *sync.Once) []string {
 	t.Helper()
-	ctx, cancel := context.WithTimeoutCause(t.Context(), scaled(modeInputDeadline), errFuzzInputDeadline)
+	ctx, cancel := withBudget(t.Context(), BudgetModes, errFuzzInputDeadline)
 	defer cancel()
 	database, connection := suite.OpenNative(t)
 	database.SetMaxOpenConns(1)
@@ -169,8 +164,8 @@ func runDMLMode(t *testing.T, suite NativeFuzzSuite, process *fuzznative.Process
 // Returns []modePackage which holds each mode's package.
 func dmlPackages(t *testing.T, suite NativeFuzzSuite) []modePackage {
 	t.Helper()
-	packages := make([]modePackage, 0, len(executionModes(suite.Engine)))
-	for _, mode := range executionModes(suite.Engine) {
+	packages := make([]modePackage, 0, len(comparedModes(suite.Engine)))
+	for _, mode := range comparedModes(suite.Engine) {
 		files, err := generateMode(t.Context(), suite, mode, fuzzcase.DMLSchema(suite.Engine), fuzzcase.DMLQueries(suite.Engine))
 		require.NoError(t, err, "Seagull refuses the version 17 catalogue for the %s mode", mode)
 		packages = append(packages, modePackage{mode: mode, files: files})

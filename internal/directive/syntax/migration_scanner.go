@@ -47,9 +47,9 @@ const (
 	keywordStructTags = "struct_tags"
 
 	// maxCreateFunctionHeadTokens is the most significant tokens read from the start of a
-	// statement to find the function or procedure it creates: CREATE, up to three modifiers
-	// such as OR REPLACE TEMPORARY, FUNCTION or PROCEDURE, and a name of up to three dotted
-	// parts.
+	// statement to find the function or procedure it creates. These are CREATE, up to three
+	// modifiers such as OR REPLACE TEMPORARY, FUNCTION or PROCEDURE, and a name of up to
+	// three dotted parts.
 	maxCreateFunctionHeadTokens = 10
 )
 
@@ -93,7 +93,7 @@ type MigrationColumnOverride struct {
 	// qualifier and quotes.
 	//
 	// SplitQualifiedName(Table + "." + Column) separates the name parts. Quoted parts keep
-	// their case; unquoted parts follow the dialect's identifier folding rules.
+	// their case, and unquoted parts follow the dialect's identifier folding rules.
 	Table string
 
 	// Column is the column the override targets as the directive writes it, quotes included.
@@ -126,7 +126,7 @@ type MigrationColumnOverride struct {
 // comment line.
 //
 // A sgl.migration(readonly: ...) directive applies to the statement that follows it when
-// that statement creates a function or procedure; any other comment between the two, and
+// that statement creates a function or procedure. Any other comment between the two, and
 // any other statement, drops it.
 //
 // It reads the directives as ParseMigration does, without the problems ParseMigration
@@ -146,7 +146,7 @@ func ScanMigration(content string, lexicon Lexicon, prefixes namespace.Set) Migr
 //
 // It recognises explicit directives and dialect-specific statements using the engine's
 // lexical rules. Unsplit text cannot be auto-detected, and a dialect predicate that
-// panics reads as not required; RequiresNoTransaction returns that panic as an error.
+// panics reads as not required. RequiresNoTransaction returns that panic as an error.
 //
 // Takes content (string) which holds the migration file content.
 // Takes lexicon (Lexicon) which is how the dialect writes SQL.
@@ -162,7 +162,7 @@ func NoTransactionRequired(content string, lexicon Lexicon, prefixes namespace.S
 // NoTransactionRequired does, and returns the error a dialect's predicate raised.
 //
 // A sgl.migration(no_transaction: true) directive requires it. Otherwise the dialect's
-// lexical rules decide from the migration's statements; text the rules cannot split is
+// lexical rules decide from the migration's statements. Text the rules cannot split is
 // not auto-detected, and is not an error here, since the dialect reports it when it
 // parses the migration.
 //
@@ -189,25 +189,27 @@ func RequiresNoTransaction(content string, lexicon Lexicon, prefixes namespace.S
 //
 // Takes tokens ([]sqllex.Token) which are the content's tokens.
 // Takes index (int) which is the index of the statement's first significant token.
-// Takes head ([]sqllex.Token) which receives the tokens; its capacity is the most read.
+// Takes head ([]sqllex.Token) which receives up to its capacity in tokens.
 //
 // Returns []sqllex.Token which holds the statement's leading significant tokens.
-func statementHead(tokens []sqllex.Token, index int, head []sqllex.Token) []sqllex.Token {
-	for position := index; position < len(tokens) && len(head) < cap(head); position++ {
+// Returns int which is the index after the last token read.
+func statementHead(tokens []sqllex.Token, index int, head []sqllex.Token) ([]sqllex.Token, int) {
+	position := index
+	for ; position < len(tokens) && len(head) < cap(head); position++ {
 		token := tokens[position]
 		if token.Kind.IsNoise() {
 			continue
 		}
 		if token.Kind == sqllex.KindPunctuation && (token.Raw == "(" || token.Raw == ";") {
-			break
+			return head, position + 1
 		}
 		head = append(head, token)
 	}
-	return head
+	return head, position
 }
 
 // createdFunctionName returns the lower-case, unqualified name of the function or
-// procedure a statement creates: CREATE, then OR REPLACE, TEMP or TEMPORARY, then
+// procedure a statement creates, reading CREATE, then OR REPLACE, TEMP or TEMPORARY, then
 // FUNCTION or PROCEDURE and the name.
 //
 // Takes tokens ([]sqllex.Token) which are the statement's leading significant tokens, up

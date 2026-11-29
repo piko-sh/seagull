@@ -53,12 +53,7 @@ func run() error {
 	defer conn.Close()
 
 	ctx := context.Background()
-	_, err = conn.ExecContext(ctx, `CREATE TABLE boats (
-		id     INTEGER PRIMARY KEY,
-		berth  STRUCT(pontoon VARCHAR, number INTEGER) NOT NULL,
-		route  STRUCT(lat DOUBLE, lon DOUBLE)[] NOT NULL,
-		extra  STRUCT(note VARCHAR, fees MAP(VARCHAR, INTEGER))
-	)`)
+	err = applyCaseMigrations(ctx, conn)
 	if err != nil {
 		return err
 	}

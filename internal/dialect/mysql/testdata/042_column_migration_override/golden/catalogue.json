@@ -9,11 +9,18 @@
         "users": {
           "Columns": [
             {
-              "GeneratedKind": "none",
-              "GoTypeOverride": {
-                "Name": "UUID",
-                "Package": "github.com/google/uuid"
+              "Declaration": {
+                "Filename": "001_schema.up.sql",
+                "Span": {
+                  "Column": 34,
+                  "EndColumn": 63,
+                  "EndLine": 1,
+                  "Line": 1
+                },
+                "Target": "users.id",
+                "Text": "github.com/google/uuid.UUID"
               },
+              "GeneratedKind": "none",
               "Name": "id",
               "Origin": {
                 "Filename": "001_schema.up.sql"
@@ -49,5 +56,18 @@
   },
   "SearchPath": [
     ""
+  ],
+  "TypeDeclarations": [
+    {
+      "Filename": "001_schema.up.sql",
+      "Span": {
+        "Column": 34,
+        "EndColumn": 63,
+        "EndLine": 1,
+        "Line": 1
+      },
+      "Target": "users.id",
+      "Text": "github.com/google/uuid.UUID"
+    }
   ]
 }

@@ -1,0 +1,4 @@
+{
+  "description": "A MODIFY COLUMN may make a Nullable column non-Nullable where a DEFAULT replaces its NULLs: score keeps the default it has and body states one, so both read as values. amount stays Nullable.",
+  "expectedDiagnosticCount": 0
+}

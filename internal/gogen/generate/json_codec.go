@@ -25,12 +25,11 @@ import (
 	"go/token"
 	"slices"
 
-	"seagull.sh/seagull/internal/emit/emitkit"
 	"seagull.sh/seagull/internal/gogen"
 	"seagull.sh/seagull/internal/gogen/goast"
 	"seagull.sh/seagull/internal/gogen/helpers"
 	"seagull.sh/seagull/internal/gogen/methods"
-	"seagull.sh/seagull/internal/sqlmodel"
+	"seagull.sh/seagull/internal/gomodel"
 )
 
 const (
@@ -50,33 +49,32 @@ var codecQualifiers = map[string]bool{"json": true, "reflect": true, "atomic": t
 // jsonCodecFile renders the JSON codec file when the package's files encode or decode
 // JSON through its wrappers, and returns a file with empty content when they do not.
 //
-// Takes emission (*gogen.Emission) which is the package's generation.
-// Takes added ([]sqlmodel.GeneratedFile) which holds the helper files added after the
-// identifiers the emission records were collected.
+// Takes emission (*gogen.PackagePlan) which is the package's generation.
+// Takes referenced (map[string]struct{}) which includes reachable helpers' dependencies.
 //
-// Returns sqlmodel.GeneratedFile which is the codec file, or one with empty content.
+// Returns gomodel.GeneratedFile which is the codec file, or one with empty content.
 // Returns error when a query cannot be rendered, the file cannot be, or the context is
 // done.
-func jsonCodecFile(ctx context.Context, emission *gogen.Emission, added []sqlmodel.GeneratedFile) (sqlmodel.GeneratedFile, error) {
+func jsonCodecFile(ctx context.Context, emission *gogen.PackagePlan, referenced map[string]struct{}) (gomodel.GeneratedFile, error) {
 	if err := stopped(ctx, "the JSON codec for "+emission.Request.Package); err != nil {
-		return sqlmodel.GeneratedFile{Name: "", Content: nil}, err
+		return gomodel.GeneratedFile{Name: "", Content: nil}, err
 	}
 	marshal, unmarshal := emission.Vocabulary.Helper(jsonMarshalSuffix), emission.Vocabulary.Helper(jsonUnmarshalSuffix)
-	_, encodes := emission.Referenced[marshal]
-	_, decodes := emission.Referenced[unmarshal]
+	_, encodes := referenced[marshal]
+	_, decodes := referenced[unmarshal]
+
 	if !encodes && !decodes {
-		addedNames := unqualifiedIdentifiers(added)
-		_, encodes = addedNames[marshal]
-		_, decodes = addedNames[unmarshal]
-	}
-	if !encodes && !decodes {
-		return sqlmodel.GeneratedFile{Name: "", Content: nil}, nil
+		return gomodel.GeneratedFile{Name: "", Content: nil}, nil
 	}
 	decoded, err := jsonDecodedTypes(ctx, emission)
 	if err != nil {
-		return sqlmodel.GeneratedFile{Name: "", Content: nil}, err
+		return gomodel.GeneratedFile{Name: "", Content: nil}, err
 	}
-	return helpers.JSONCodec(emission.Request.Package, emission.Vocabulary, decoded)
+	var defaultMarshal string
+	if encoder := emission.Driver.Capabilities.DocumentMarshal; encoder != nil {
+		defaultMarshal = encoder(emission.Request)
+	}
+	return helpers.JSONCodec(emission.Request.Package, emission.Vocabulary, decoded, defaultMarshal)
 }
 
 // jsonDecodedTypes lists the Go types of the columns the package's queries read through
@@ -86,11 +84,11 @@ func jsonCodecFile(ctx context.Context, emission *gogen.Emission, added []sqlmod
 // A type whose import the codec file cannot write under the qualifier the package's other
 // files use is left out, which costs only its pretouch.
 //
-// Takes emission (*gogen.Emission) which is the package's generation.
+// Takes emission (*gogen.PackagePlan) which is the package's generation.
 //
 // Returns []helpers.Code which holds the types, each with the imports it needs.
 // Returns error when a query cannot be rendered or the context is done.
-func jsonDecodedTypes(ctx context.Context, emission *gogen.Emission) ([]helpers.Code, error) {
+func jsonDecodedTypes(ctx context.Context, emission *gogen.PackagePlan) ([]helpers.Code, error) {
 	var decoded []helpers.Code
 	seen := make(map[string]bool)
 	for _, analysed := range gogen.PlanOrder(emission.Request.Queries) {
@@ -102,7 +100,7 @@ func jsonDecodedTypes(ctx context.Context, emission *gogen.Emission) ([]helpers.
 			return nil, err
 		}
 		for index := range analysed.OutputColumns {
-			if !scansJSON(emission, query, index) {
+			if !scansJSON(query, index) {
 				continue
 			}
 			code, written := decodedTypeCode(emission, methods.ColumnGoType(query, index))
@@ -119,27 +117,24 @@ func jsonDecodedTypes(ctx context.Context, emission *gogen.Emission) ([]helpers.
 // as the generated scan does. That is a column its SQL wraps in the dialect's to-JSON
 // function that the driver neither converts nor reads into a raw local.
 //
-// Takes emission (*gogen.Emission) which is the package's generation.
 // Takes query (*gogen.Query) which is the rendered query.
 // Takes index (int) which is the output column's index.
 //
 // Returns bool which is true when the column is decoded from JSON.
-func scansJSON(emission *gogen.Emission, query *gogen.Query, index int) bool {
-	column := &query.Analysed.OutputColumns[index]
-	kind, wrapped := query.Rendered.Marks.Wrapped[index]
-	return wrapped && kind == emitkit.ColumnWrapJSON && !emission.ReadsRaw(column) && !emission.ConvertsColumn(column, wrapped)
+func scansJSON(query *gogen.Query, index int) bool {
+	return query.Reads[index].Kind == gogen.ReadJSON
 }
 
 // decodedTypeCode writes a Go type as the codec file writes it, with the imports it
 // needs, when each import's qualifier is the one the codec file assumes and the package's
 // plan gives it.
 //
-// Takes emission (*gogen.Emission) which holds the package's planned imports.
-// Takes goType (sqlmodel.GoType) which is the type.
+// Takes emission (*gogen.PackagePlan) which holds the package's planned imports.
+// Takes goType (gomodel.GoType) which is the type.
 //
 // Returns helpers.Code which is the type's text and imports.
 // Returns bool which is false when the type cannot be written in the codec file.
-func decodedTypeCode(emission *gogen.Emission, goType sqlmodel.GoType) (helpers.Code, bool) {
+func decodedTypeCode(emission *gogen.PackagePlan, goType gomodel.GoType) (helpers.Code, bool) {
 	tracker := goast.NewPlannedImportTracker(emission.Request.Naming.Imports)
 	expression := tracker.AddType(goType)
 	var imports []string
@@ -152,7 +147,6 @@ func decodedTypeCode(emission *gogen.Emission, goType sqlmodel.GoType) (helpers.
 	slices.Sort(imports)
 	var text bytes.Buffer
 	if err := format.Node(&text, token.NewFileSet(), expression); err != nil {
-
 		return helpers.Code{Text: "", Imports: nil}, false
 	}
 	return helpers.Code{Text: text.String(), Imports: imports}, true

@@ -7,6 +7,12 @@
     "Filename": "compute.sql",
     "Line": 5,
     "Message": "unknown function \"DOUBLED\"",
-    "Severity": "warning"
+    "Origin": "query",
+    "Severity": "warning",
+    "Subject": {
+      "Kind": "function",
+      "Name": "DOUBLED",
+      "Reason": "unknown"
+    }
   }
 ]

@@ -133,13 +133,15 @@ func vetCase(ctx context.Context, engine dialect.DialectPort, specification temp
 	if err != nil {
 		return nil, err
 	}
-	return generator.Vet(ctx, app.Input{
-		Package:      templatePackage,
-		PackagePath:  "",
-		Migrations:   caseFiles,
-		Queries:      nil,
-		MigrationDir: templateMigrationDirectory,
-		QueryDir:     queryDirectoryName,
+	return generator.Preflight(ctx, app.Input{
+		AnalysisInput: app.AnalysisInput{
+			Migrations:   caseFiles,
+			Queries:      nil,
+			MigrationDir: templateMigrationDirectory,
+			QueryDir:     queryDirectoryName,
+		},
+		Package:     templatePackage,
+		PackagePath: "",
 	})
 }
 
@@ -156,9 +158,10 @@ func expandedSQL(info *dialect.Info, query *sqlmodel.AnalysedQuery) (string, boo
 		return "", false
 	}
 	renderer := &emitkit.Renderer{
+		NativeJSON:   false,
 		WrapColumn:   nil,
 		Query:        query,
-		Quote:        info.IdentifierQuote,
+		Quote:        info.Quoting(),
 		Lists:        info.Lists,
 		Form:         info.Placeholders.Execution,
 		Placeholders: info.Placeholders,
@@ -177,8 +180,9 @@ func expandedSQL(info *dialect.Info, query *sqlmodel.AnalysedQuery) (string, boo
 	return rendered.SQL, true
 }
 
-// holdsExpandingStar reports whether segments hold a star the renderer expands unless it
-// keeps stars: one not marked AsWritten whose every column has a name.
+// holdsExpandingStar reports whether segments hold a star that is not marked AsWritten
+// and whose every column has a name. The renderer expands such a star unless it keeps
+// stars.
 //
 // Takes segments ([]sqlmodel.SQLSegment) which are the template's segments.
 //

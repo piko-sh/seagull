@@ -1,0 +1,13 @@
+{
+  "description": "A USE, FORCE or IGNORE INDEX hint, in a SELECT, a join, a nested query or an UPDATE, naming an index the table does not have is a Q076 warning, as MySQL 9.7 refuses the query with error 1176. The names MySQL gives unnamed keys, b and b_2, the indexes it creates for foreign keys, c and fk_named, the indexes of UNIQUE constraints, a and uq_named, PRIMARY and an index created later are found without regard to case, and an empty list names none. A foreign key's own name, keyed_ibfk_1, names no index, and a hint following a view is refused whatever it names. A hint following a common table expression is left alone, as MySQL ignores it.",
+  "expectedDiagnosticCount": 7,
+  "diagnostics": [
+    {"code": "Q076", "severity": "warning", "filename": "hinted.sql", "onLine": 8, "messageContains": "index \"missing_index\", which table \"keyed\" does not have"},
+    {"code": "Q076", "severity": "warning", "filename": "hinted.sql", "onLine": 11, "messageContains": "FORCE INDEX names index \"missing_index\""},
+    {"code": "Q076", "severity": "warning", "filename": "hinted.sql", "onLine": 11, "messageContains": "IGNORE INDEX names index \"absent\", which table \"parents\" does not have"},
+    {"code": "Q076", "severity": "warning", "filename": "hinted.sql", "onLine": 14, "messageContains": "index \"keyed_ibfk_1\""},
+    {"code": "Q076", "severity": "warning", "filename": "hinted.sql", "onLine": 17, "messageContains": "follows view \"keyed_view\", which has no indexes"},
+    {"code": "Q076", "severity": "warning", "filename": "hinted.sql", "onLine": 23, "messageContains": "USE INDEX names index \"missing_index\""},
+    {"code": "Q076", "severity": "warning", "filename": "hinted.sql", "onLine": 26, "messageContains": "FORCE INDEX names index \"absent_index\""}
+  ]
+}

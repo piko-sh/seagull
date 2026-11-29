@@ -19,7 +19,7 @@
 // Package dialect_engine_duckdb is the dialect for DuckDB.
 //
 // It parses DuckDB's DDL with a hand-written recursive-descent parser, replays it into
-// the schema catalogue, and types queries with DuckDB's rules: its nested STRUCT, MAP,
+// the schema catalogue, and types queries with DuckDB's rules for its nested STRUCT, MAP,
 // LIST, fixed-size array and UNION types, struct and list literals, list comprehensions
 // and lambdas, PIVOT and UNPIVOT, scalar and table macros, and DuckDB's functions.
 // docs/reference/dialects/duckdb.md describes what it covers in detail.
@@ -33,7 +33,7 @@
 // # Usage
 //
 // [New] returns the dialect as a [dialect.Dialect], ready for seagull.New. Options adjust
-// it:
+// it. For example,
 //
 //	engine := dialect_engine_duckdb.New(
 //	    dialect_engine_duckdb.WithMaxParseDepth(128),
@@ -57,7 +57,7 @@
 // # Related providers
 //
 // Migrations run through migrate_backend_duckdb, which a custom CLI or the application
-// links together with its cgo driver; the stock sgl command does not. Generated code uses
-// database/sql. dialect_registry builds this dialect by the name duckdb, as the sgl
+// links together with its cgo driver, but the stock sgl command does not. Generated code
+// uses database/sql. dialect_registry builds this dialect by the name duckdb, as the sgl
 // command does.
 package dialect_engine_duckdb

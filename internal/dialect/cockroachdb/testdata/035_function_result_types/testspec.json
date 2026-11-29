@@ -1,0 +1,4 @@
+{
+  "description": "Built-in functions are typed as CockroachDB 26.4 returns them on the wire, where it differs from PostgreSQL: ln, log and log10 of an integer are DECIMAL, log of a FLOAT8 base a FLOAT8, show_trgm a STRING array with no extension, bit_and, bit_or and bit_xor an INT8 over any integer and a VARBIT over bits, sum of any integer a DECIMAL and of a FLOAT4 a FLOAT8, stddev of a FLOAT8 a FLOAT8, length, octet_length, strpos and width_bucket an INT8, extract and date_part a FLOAT8, div of integers an INT8 and of floats a FLOAT8, and string_to_array a STRING array. scale stays an INT4, as CockroachDB gives it.",
+  "expectedDiagnosticCount": 0
+}

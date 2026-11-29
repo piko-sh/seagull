@@ -17,11 +17,11 @@
 // strip others of their rights and dignity.
 
 // Command 014_runtime_builder applies its migrations to a ClickHouse database, then runs
-// the example in example.go: unclaimed lost property is searched with filters, an order,
-// a limit and a count chosen at run time, and unsafe inputs are refused.
+// the example in example.go. It searches unclaimed lost property with filters, an order,
+// a limit and a count chosen at run time, and refuses unsafe inputs.
 //
 // Run it with `go run .` against a local server, or `go run . -dsn <dsn>` to choose the
-// database; give it an empty one. Keep mutations_sync=2 in the DSN so the claimed item
+// database. Give it an empty one. Keep mutations_sync=2 in the DSN so the claimed item
 // has left the searches.
 package main
 

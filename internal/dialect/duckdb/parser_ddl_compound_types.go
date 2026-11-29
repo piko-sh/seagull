@@ -67,7 +67,7 @@ func (p *parser) parseNestedType(engine typeNormaliser) sqlmodel.SQLType {
 //
 // Used by struct and union type parsers, which both expect parallel slices of names and
 // SQL types. Every entry needs a name and a type, entries are separated by commas, the
-// list closes with a parenthesis and holds at least one entry; anything else records a
+// list closes with a parenthesis and holds at least one entry. Anything else records a
 // syntax error.
 //
 // Takes engine (typeNormaliser) which resolves each field's type.
@@ -85,6 +85,10 @@ func (p *parser) parseNamedTypeList(engine typeNormaliser, kind string) ([]strin
 		p.recordSyntaxError(dialectkit.NewParseError(p.Current(), kind+" needs at least one entry"))
 	}
 	for !p.AtEnd() && p.Current().Kind != tokenRightParen {
+		if word := p.Current().Keyword(tokenIdentifier); p.reservedNames.RefusesColumn(word) {
+			p.recordSyntaxError(dialectkit.NewParseError(p.Current(), dialectkit.ReservedNameMessage(word, "field")))
+			break
+		}
 		name, nameError := p.parseIdentifierOrKeyword()
 		if nameError != nil {
 			p.recordSyntaxError(nameError)
@@ -142,7 +146,7 @@ func (p *parser) parseStructType(engine typeNormaliser) sqlmodel.SQLType {
 }
 
 // parseMapType parses a MAP(key, value) compound type, which needs exactly a key type and
-// a value type separated by a comma; anything else records a syntax error.
+// a value type separated by a comma. Anything else records a syntax error.
 //
 // Takes engine (typeNormaliser) which resolves the key and value types.
 //

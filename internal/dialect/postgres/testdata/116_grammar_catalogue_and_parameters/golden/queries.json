@@ -300,6 +300,9 @@
       "Compound": true,
       "Ordinal": true
     },
+    "RowShape": {
+      "Compound": true
+    },
     "SQL": "-- sgl.query(name: Labels, command: many)\nVALUES (0, 'none') UNION ALL SELECT id, label FROM places ORDER BY 1;",
     "Template": "VALUES (0, 'none') UNION ALL SELECT id, label FROM places ORDER BY 1;"
   },
@@ -333,6 +336,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "places",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int8",
@@ -354,6 +364,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "marks",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int8",
@@ -364,6 +381,13 @@
       },
       {
         "Name": "row",
+        "Origin": {
+          "Column": "row",
+          "Table": {
+            "Name": "marks",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int4",
@@ -385,6 +409,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "items",
+            "Schema": "inventory"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int8",
@@ -397,6 +428,13 @@
       },
       {
         "Name": "name",
+        "Origin": {
+          "Column": "name",
+          "Table": {
+            "Name": "items",
+            "Schema": "inventory"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -409,6 +447,13 @@
       {
         "Name": "price",
         "Nullable": true,
+        "Origin": {
+          "Column": "price",
+          "Table": {
+            "Name": "items",
+            "Schema": "inventory"
+          }
+        },
         "SQLType": {
           "Category": "decimal",
           "EngineName": "numeric"
@@ -426,6 +471,13 @@
         "Name": "price",
         "Nullable": true,
         "Number": 1,
+        "Origin": {
+          "Column": "price",
+          "Table": {
+            "Name": "items",
+            "Schema": "inventory"
+          }
+        },
         "SQLType": {
           "Category": "decimal",
           "EngineName": "numeric"
@@ -444,6 +496,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "marks",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int8",
@@ -455,6 +514,13 @@
       },
       {
         "Name": "row",
+        "Origin": {
+          "Column": "row",
+          "Table": {
+            "Name": "marks",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int4",
@@ -471,6 +537,13 @@
         "Kind": "none",
         "Name": "row",
         "Number": 1,
+        "Origin": {
+          "Column": "row",
+          "Table": {
+            "Name": "marks",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int4",
@@ -490,6 +563,13 @@
     "OutputColumns": [
       {
         "Name": "key",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "places",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int8",
@@ -500,6 +580,13 @@
       },
       {
         "Name": "spot",
+        "Origin": {
+          "Column": "location",
+          "Table": {
+            "Name": "places",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "geometric",
           "EngineName": "point"
@@ -509,6 +596,13 @@
       },
       {
         "Name": "label",
+        "Origin": {
+          "Column": "label",
+          "Table": {
+            "Name": "places",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -523,6 +617,13 @@
         "Kind": "none",
         "Name": "key",
         "Number": 1,
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "places",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int8",
@@ -542,6 +643,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "places",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int8",
@@ -582,6 +690,9 @@
         0
       ]
     },
+    "RowShape": {
+      "PicksRows": true
+    },
     "SQL": "-- sgl.query(name: Page, command: many)\nSELECT id FROM places ORDER BY id LIMIT :size::int OFFSET (:page::int - 1) * :size;",
     "Template": "SELECT ⟨c0:id⟩ FROM places ORDER BY id LIMIT ⟨p0⟩::int OFFSET (⟨p1⟩::int - 1) * ⟨p0⟩;⟨arguments p0 p1⟩"
   },
@@ -593,6 +704,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "places",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int8",
@@ -628,6 +746,10 @@
       }
     ],
     "ReadOnly": true,
+    "RowShape": {
+      "LiteralLimit": 5,
+      "PicksRows": true
+    },
     "SQL": "-- sgl.query(name: Nearest, command: many)\nSELECT id, location \u003c-\u003e point(0, 0) AS distance, query \u003c-\u003e query AS followed, label \u003c-\u003e 'x' AS trigram_distance\nFROM places ORDER BY location \u003c-\u003e point(0, 0) LIMIT 5;",
     "Template": "SELECT ⟨c0:id⟩, ⟨c1 aliased:location \u003c-\u003e point(0, 0)⟩ AS distance, ⟨c2 aliased:query \u003c-\u003e query⟩ AS followed, ⟨c3 aliased:label \u003c-\u003e 'x'⟩ AS trigram_distance\\nFROM places ORDER BY location \u003c-\u003e point(0, 0) LIMIT 5;"
   },
@@ -639,6 +761,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "places",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int8",
@@ -676,6 +805,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "places",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int8",
@@ -692,6 +828,13 @@
         "Kind": "none",
         "Name": "label",
         "Number": 1,
+        "Origin": {
+          "Column": "label",
+          "Table": {
+            "Name": "places",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -710,6 +853,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "places",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int8",
@@ -726,6 +876,13 @@
         "Kind": "none",
         "Name": "label",
         "Number": 1,
+        "Origin": {
+          "Column": "label",
+          "Table": {
+            "Name": "places",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"

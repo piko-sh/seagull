@@ -131,7 +131,7 @@ func replayDialectCatalogue(t *testing.T, name, source string) (*sqlmodel.Catalo
 func catalogueFromMigration(t *testing.T, generator *app.Generator, source string) (*sqlmodel.Catalogue, []diag.SourceError) {
 	t.Helper()
 	files := fstest.MapFS{path.Join(migrationDirectory, "001_schema.up.sql"): &fstest.MapFile{Data: []byte(source)}}
-	catalogue, diagnostics, err := generator.Catalogue(t.Context(), app.Input{Migrations: files, MigrationDir: migrationDirectory})
+	catalogue, diagnostics, err := generator.Catalogue(t.Context(), app.Input{AnalysisInput: app.AnalysisInput{Migrations: files, MigrationDir: migrationDirectory}})
 	require.NoError(t, err)
 	return catalogue, diagnostics
 }

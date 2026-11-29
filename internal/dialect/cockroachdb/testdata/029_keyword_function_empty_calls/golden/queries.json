@@ -75,6 +75,13 @@
         "Kind": "none",
         "Name": "id",
         "Number": 1,
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "events",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int8",

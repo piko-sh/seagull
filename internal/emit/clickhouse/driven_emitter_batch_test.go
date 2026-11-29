@@ -19,6 +19,7 @@
 package clickhouse_test
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -54,11 +55,16 @@ const appendedMapsSchema = `CREATE TABLE hosts (
 func TestBatchAppendsLonePlaceholdersAsColumnsInTheRowsOrder(t *testing.T) {
 	t.Parallel()
 
-	source := generateNative(t, "-- sgl.query(InsertEvents, batch)\n"+
-		"INSERT INTO events (host, id, in_stock) VALUES ({host:String}, {id:UInt64}, {in_stock:Bool});\n")["events.sql.go"]
-	method := methodSource(t, source, "InsertEvents")
+	files := generateNative(t, "-- sgl.query(InsertEvents, batch)\n"+
+		"INSERT INTO events (host, id, in_stock) VALUES ({host:String}, {id:UInt64}, {in_stock:Bool});\n")
+	require.NotContains(t, files, "clickhouse_appending.go")
+	require.Contains(t, files["clickhouse_columns.go"], "func sglAppendNativeColumn")
+	method := methodSource(t, files["events.sql.go"], "InsertEvents")
 
-	require.Contains(t, method, "batch.Append(item.Host, item.ID, item.InStock)")
+	for position, field := range []string{"item.Host", "item.ID", "item.InStock"} {
+		require.Contains(t, method, fmt.Sprintf("sglAppendNativeColumn(batch.Column(%d), params,", position))
+		require.Contains(t, method, "return "+field)
+	}
 	require.Less(t, strings.Index(method, "if len(params) == 0 {"), strings.Index(method, "PrepareBatch"),
 		"a batch without rows returns before preparing one")
 	require.NotContains(t, method, "clickhouse.Named")
@@ -109,8 +115,9 @@ func TestBatchWithExpressionsWritesEachRowWithNamesOfItsOwn(t *testing.T) {
 
 	require.Contains(t, method, "row := strconv.Itoa(i)")
 	require.Contains(t, method, `values.WriteString(":UInt64}, lower({p_host_")`)
-	require.Contains(t, method, `clickhouse.Named("p_id_"+row, sglClickHouseShapedValue(item.ID, sglClickHouseShapes[0]))`)
-	require.Contains(t, method, "if err := queries.db.Exec(ctx, values.String(), args...)")
+	require.Contains(t, method, `clickhouse.Named("p_id_"+row, sglClickHouseUnsignedValue(item.ID))`)
+	require.Contains(t, method, "query = values.String()")
+	require.Contains(t, method, "if err := queries.db.Exec(ctx, query, args...)")
 	require.NotContains(t, method, "PrepareBatch")
 	require.Contains(t, files, "clickhouse_values.go", "the rows' named values need the value helper")
 }
@@ -121,13 +128,15 @@ func TestCopyFromRefusesARowItCannotAppendAsColumns(t *testing.T) {
 	generator, err := app.New(dialect_clickhouse.New(), app.WithEmitter(emit_clickhouse.New()))
 	require.NoError(t, err)
 	result, err := generator.Generate(t.Context(), app.Input{
-		Package: "store",
-		Migrations: fstest.MapFS{
-			"migrations/0001_init.up.sql": {Data: []byte(namedSchema)},
-			"queries/events.sql":          {Data: []byte("-- sgl.query(CopyEvents, copyfrom)\nINSERT INTO events (id, host) VALUES ({id:UInt64}, lower({host:String}));\n")},
+		AnalysisInput: app.AnalysisInput{
+			Migrations: fstest.MapFS{
+				"migrations/0001_init.up.sql": {Data: []byte(namedSchema)},
+				"queries/events.sql":          {Data: []byte("-- sgl.query(CopyEvents, copyfrom)\nINSERT INTO events (id, host) VALUES ({id:UInt64}, lower({host:String}));\n")},
+			},
+			MigrationDir: "migrations",
+			QueryDir:     "queries",
 		},
-		MigrationDir: "migrations",
-		QueryDir:     "queries",
+		Package: "store",
 	})
 	require.NoError(t, err)
 
@@ -177,9 +186,8 @@ func TestBatchAppendsARowHoldingAnAddressOrAMapOfTuplesThroughTheConversion(t *t
 				require.Contains(t, method, "if err := "+testCase.appended+"; err != nil {")
 				require.NotContains(t, method, "batch.Append(")
 				require.Contains(t, files["clickhouse_appending.go"],
-					"func sglAppendNativeRow(appendRow func(...any) error, shape string, values ...any) error {")
-				require.Contains(t, files["clickhouse_values.go"], "func sglClickHouseParseShape(text string) (sglClickHouseShape, error) {",
-					"the conversion reads its shapes with the value helper's parser")
+					"func sglAppendNativeShapedRow(appendRow func(...any) error, row sglClickHouseShape, shape string, values ...any) error {")
+				require.NotContains(t, files["clickhouse_values.go"], "func sglClickHouseParseShape(", "the compiled descriptors need no runtime shape parser")
 				require.NotContains(t, files, "clickhouse_composites.go", "nothing is read through the converting scan adapter")
 			})
 		}
@@ -226,7 +234,6 @@ func TestNativeBatchRefusesAMapKeyedByATypeTheDriverCannotDecode(t *testing.T) {
 		key    string
 	}{
 		{name: "an address", column: "address_keyed", value: "Map(IPv4, String)", key: "an IPv4 or IPv6 address"},
-		{name: "a decimal", column: "decimal_keyed", value: "Map(Decimal(9, 2), String)", key: "a Decimal"},
 		{name: "an array", column: "list_keyed", value: "Map(Array(UInt8), String)", key: "an Array"},
 		{name: "a tuple", column: "pair_keyed", value: "Map(Tuple(x UInt8), String)", key: "a Tuple"},
 		{name: "an address within an array", column: "listed_address_keyed", value: "Array(Map(IPv6, String))", key: "an IPv4 or IPv6 address"},
@@ -250,6 +257,22 @@ func TestNativeBatchRefusesAMapKeyedByATypeTheDriverCannotDecode(t *testing.T) {
 	}
 }
 
+func TestNativeBatchAppendsAMapKeyedByADecimal(t *testing.T) {
+	t.Parallel()
+
+	for _, command := range []string{"batch", "copyfrom"} {
+		t.Run(command, func(t *testing.T) {
+			t.Parallel()
+
+			files, diagnostics := generateNativeDiagnostics(t, appendedMapsSchema, "-- sgl.query(AppendHosts, "+command+")\n"+
+				"INSERT INTO hosts (id, decimal_keyed) VALUES ({id:UInt64}, {decimal_keyed:Map(Decimal(9, 2), String)});\n")
+
+			require.Empty(t, diagnostics, "clickhouse-go v2.51 decodes a Map keyed by a Decimal")
+			require.Contains(t, files["events.sql.go"], "map[decimal.Decimal]string")
+		})
+	}
+}
+
 func TestNativeExecBindsAMapKeyedByAnAddressAsText(t *testing.T) {
 	t.Parallel()
 
@@ -258,7 +281,7 @@ func TestNativeExecBindsAMapKeyedByAnAddressAsText(t *testing.T) {
 
 	require.Empty(t, diagnostics)
 	require.Contains(t, methodSource(t, files["events.sql.go"], "InsertHost"),
-		`clickhouse.Named("p_address_keyed", sglClickHouseShapedValue(params.AddressKeyed, sglClickHouseShapes[1]))`)
+		`clickhouse.Named("p_address_keyed", sglClickHouseShapedValue(params.AddressKeyed, sglClickHouseShapes[0]))`)
 }
 
 func TestANativeBatchRowHoldingAnOverriddenValueAppendsThroughTheConversion(t *testing.T) {
@@ -271,6 +294,6 @@ func TestANativeBatchRowHoldingAnOverriddenValueAppendsThroughTheConversion(t *t
 
 	require.Contains(t, methodSource(t, files["events.sql.go"], "CopyLabels"),
 		`sglAppendNativeShapedRow(batch.Append, sglClickHouseShapes[0], "('id'=a,'label'=a,'plain'=a)", item.ID, item.Label, item.Plain)`)
-	require.Contains(t, methodSource(t, files["events.sql.go"], "CopyPlain"), "batch.Append(item.ID, item.Plain)")
+	require.Contains(t, methodSource(t, files["events.sql.go"], "CopyPlain"), "sglAppendNativeColumn(batch.Column(1), params,")
 	require.Contains(t, files["clickhouse_appending.go"], "func sglAppendNativeBasic(source reflect.Type) reflect.Type {")
 }

@@ -27,6 +27,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"seagull.sh/seagull/internal/emit"
+	"seagull.sh/seagull/internal/gomodel"
 	"seagull.sh/seagull/internal/gotypes"
 	"seagull.sh/seagull/internal/sqlmodel"
 	"seagull.sh/seagull/internal/testkit/scaling"
@@ -35,25 +36,25 @@ import (
 func TestFinishedOverridesOfArraysNameTheirElements(t *testing.T) {
 	t.Parallel()
 
-	decimal := &sqlmodel.GoType{Package: "github.com/shopspring/decimal", Name: "Decimal"}
+	decimal := &gomodel.GoType{Package: "github.com/shopspring/decimal", Name: "Decimal"}
 	tests := []struct {
 		name     string
-		override *sqlmodel.GoType
+		override *gomodel.GoType
 		sqlType  sqlmodel.SQLType
-		want     *sqlmodel.GoType
+		want     *gomodel.GoType
 	}{
 		{name: "no override", override: nil, sqlType: arrayOf(numeric(), true), want: nil},
 		{name: "a scalar keeps its override", override: decimal, sqlType: numeric(), want: decimal},
 		{name: "an array of elements that may be NULL holds pointers to the type", override: decimal, sqlType: arrayOf(numeric(), true),
-			want: &sqlmodel.GoType{Package: "github.com/shopspring/decimal", Name: "[]*Decimal"}},
+			want: &gomodel.GoType{Package: "github.com/shopspring/decimal", Name: "[]*Decimal"}},
 		{name: "an array of non-null elements holds the type", override: decimal, sqlType: arrayOf(numeric(), false),
-			want: &sqlmodel.GoType{Package: "github.com/shopspring/decimal", Name: "[]Decimal"}},
+			want: &gomodel.GoType{Package: "github.com/shopspring/decimal", Name: "[]Decimal"}},
 		{name: "a two-dimensional array holds slices of the type", override: decimal, sqlType: arrayOf(arrayOf(numeric(), false), false),
-			want: &sqlmodel.GoType{Package: "github.com/shopspring/decimal", Name: "[][]Decimal"}},
-		{name: "a pointer element stays one pointer", override: &sqlmodel.GoType{Name: "*string"}, sqlType: arrayOf(numeric(), true),
-			want: &sqlmodel.GoType{Name: "[]*string"}},
-		{name: "a slice names the whole array", override: &sqlmodel.GoType{Name: "[]*string"}, sqlType: arrayOf(numeric(), false),
-			want: &sqlmodel.GoType{Name: "[]*string"}},
+			want: &gomodel.GoType{Package: "github.com/shopspring/decimal", Name: "[][]Decimal"}},
+		{name: "a pointer element stays one pointer", override: &gomodel.GoType{Name: "*string"}, sqlType: arrayOf(numeric(), true),
+			want: &gomodel.GoType{Name: "[]*string"}},
+		{name: "a slice names the whole array", override: &gomodel.GoType{Name: "[]*string"}, sqlType: arrayOf(numeric(), false),
+			want: &gomodel.GoType{Name: "[]*string"}},
 	}
 	for _, testCase := range tests {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -67,37 +68,40 @@ func TestFinishedGoTypesLeaveTheGeneratedPackageUnqualified(t *testing.T) {
 	t.Parallel()
 
 	own := "example.com/app/store"
-	label := sqlmodel.GoType{Package: own, Name: "Label"}
-	other := sqlmodel.GoType{Package: "example.com/app/kinds", Name: "Kind"}
+	label := gomodel.GoType{Package: own, Name: "Label"}
+	other := gomodel.GoType{Package: "example.com/app/kinds", Name: "Kind"}
+	labelDecl := sqlmodel.TypeDeclaration{Text: own + ".Label"}
+	otherDecl := sqlmodel.TypeDeclaration{Text: "example.com/app/kinds.Kind"}
+	overrides := &gotypes.Overlay{Declarations: map[sqlmodel.TypeDeclaration]*gomodel.GoType{labelDecl: &label, otherDecl: &other}}
 	text := sqlmodel.NewSQLType(sqlmodel.TypeCategoryText, "text")
 	catalogue := &sqlmodel.Catalogue{Schemas: map[string]*sqlmodel.Schema{"main": {Name: "main", Tables: map[string]*sqlmodel.Table{
 		"items": {Name: "items", Columns: []sqlmodel.Column{
-			{Name: "label", SQLType: text, GoTypeOverride: new(label)},
-			{Name: "kind", SQLType: text, GoTypeOverride: new(other)},
+			{Name: "label", SQLType: text, Declaration: &labelDecl},
+			{Name: "kind", SQLType: text, Declaration: &otherDecl},
 		}},
 	}}}}
 	query := &sqlmodel.AnalysedQuery{
-		Parameters:    []sqlmodel.QueryParameter{{Name: "label", SQLType: text, GoTypeOverride: new(label)}},
-		OutputColumns: []sqlmodel.OutputColumn{{Name: "label", SQLType: text, GoTypeOverride: new(label)}},
+		Parameters:    []sqlmodel.QueryParameter{{Name: "label", SQLType: text, Declaration: &labelDecl}},
+		OutputColumns: []sqlmodel.OutputColumn{{Name: "label", SQLType: text, Declaration: &labelDecl}},
 	}
 	mappings := &gotypes.MappingTable{
-		Mappings: []gotypes.Mapping{{SQLCategory: sqlmodel.TypeCategoryText, NotNull: label, Nullable: sqlmodel.GoType{Package: own, Name: "*Label"}}},
-		Slots:    sqlmodel.TypeSlots{JSON: sqlmodel.TypeSlot{NotNull: sqlmodel.GoType{Package: own, Name: "Document"}}},
+		Mappings: []gotypes.Mapping{{SQLCategory: sqlmodel.TypeCategoryText, NotNull: label, Nullable: gomodel.GoType{Package: own, Name: "*Label"}}},
+		Slots:    gomodel.TypeSlots{JSON: gomodel.TypeSlot{NotNull: gomodel.GoType{Package: own, Name: "Document"}}},
 	}
 	request := &emit.Request{Catalogue: catalogue, Queries: []*sqlmodel.AnalysedQuery{query}, Types: mappings}
 
-	finishGoTypes(request, mappings, own)
+	finishGoTypes(request, mappings, own, overrides)
 
-	unqualified := &sqlmodel.GoType{Name: "Label"}
+	unqualified := &gomodel.GoType{Name: "Label"}
 	columns := catalogue.Schemas["main"].Tables["items"].Columns
-	require.Equal(t, unqualified, columns[0].GoTypeOverride)
-	require.Equal(t, &other, columns[1].GoTypeOverride)
-	require.Equal(t, unqualified, query.Parameters[0].GoTypeOverride)
-	require.Equal(t, unqualified, query.OutputColumns[0].GoTypeOverride)
-	require.Equal(t, sqlmodel.GoType{Name: "Label"}, mappings.Mappings[0].NotNull)
-	require.Equal(t, sqlmodel.GoType{Name: "*Label"}, mappings.Mappings[0].Nullable)
-	require.Equal(t, sqlmodel.GoType{Name: "Document"}, mappings.Slots.JSON.NotNull)
-	require.Equal(t, label, sqlmodel.GoType{Package: own, Name: "Label"})
+	require.Equal(t, unqualified, gomodel.ColumnOverride(mappings, &columns[0]))
+	require.Equal(t, &other, gomodel.ColumnOverride(mappings, &columns[1]))
+	require.Equal(t, unqualified, gomodel.ParameterOverride(mappings, &query.Parameters[0]))
+	require.Equal(t, unqualified, gomodel.OutputOverride(mappings, &query.OutputColumns[0]))
+	require.Equal(t, gomodel.GoType{Name: "Label"}, mappings.Mappings[0].NotNull)
+	require.Equal(t, gomodel.GoType{Name: "*Label"}, mappings.Mappings[0].Nullable)
+	require.Equal(t, gomodel.GoType{Name: "Document"}, mappings.Slots.JSON.NotNull)
+	require.Equal(t, label, gomodel.GoType{Package: own, Name: "Label"})
 }
 
 func numeric() sqlmodel.SQLType {
@@ -111,18 +115,18 @@ func arrayOf(element sqlmodel.SQLType, nullable bool) sqlmodel.SQLType {
 	return array
 }
 
-func nestedGoType(packagePath string, depth int) sqlmodel.GoType {
-	goType := sqlmodel.GoType{Package: packagePath, Name: "Leaf"}
+func nestedGoType(packagePath string, depth int) gomodel.GoType {
+	goType := gomodel.GoType{Package: packagePath, Name: "Leaf"}
 	for range depth {
-		goType = sqlmodel.GoType{Package: packagePath, Name: "Box", Composite: &sqlmodel.GoComposite{
-			Kind:      sqlmodel.GoCompositeInstance,
-			Arguments: []sqlmodel.GoType{goType},
+		goType = gomodel.GoType{Package: packagePath, Name: "Box", Composite: &gomodel.GoComposite{
+			Kind:      gomodel.GoCompositeInstance,
+			Arguments: []gomodel.GoType{goType},
 		}}
 	}
 	return goType
 }
 
-func innermostGoType(goType sqlmodel.GoType) (sqlmodel.GoType, int) {
+func innermostGoType(goType gomodel.GoType) (gomodel.GoType, int) {
 	depth := 0
 	for goType.Composite != nil && len(goType.Composite.Arguments) > 0 {
 		goType = goType.Composite.Arguments[0]
@@ -163,18 +167,18 @@ func TestGoTypeTooDeepReportsAPartAtTheTypeDepthLimit(t *testing.T) {
 
 	tests := []struct {
 		name   string
-		goType *sqlmodel.GoType
+		goType *gomodel.GoType
 		want   bool
 	}{
 		{name: "no type", goType: nil, want: false},
-		{name: "a plain type", goType: &sqlmodel.GoType{Name: "int"}, want: false},
+		{name: "a plain type", goType: &gomodel.GoType{Name: "int"}, want: false},
 		{name: "a type one level within the limit", goType: new(nestedGoType("", sqlmodel.MaxTypeDepth-1)), want: false},
 		{name: "a type reaching the limit", goType: new(nestedGoType("", sqlmodel.MaxTypeDepth)), want: true},
-		{name: "a map whose value reaches the limit", goType: &sqlmodel.GoType{Name: "map", Composite: &sqlmodel.GoComposite{
-			Kind: sqlmodel.GoCompositeMap, Key: &sqlmodel.GoType{Name: "string"}, Value: new(nestedGoType("", sqlmodel.MaxTypeDepth-1)),
+		{name: "a map whose value reaches the limit", goType: &gomodel.GoType{Name: "map", Composite: &gomodel.GoComposite{
+			Kind: gomodel.GoCompositeMap, Key: &gomodel.GoType{Name: "string"}, Value: new(nestedGoType("", sqlmodel.MaxTypeDepth-1)),
 		}}, want: true},
-		{name: "a struct whose field reaches the limit", goType: &sqlmodel.GoType{Name: "struct", Composite: &sqlmodel.GoComposite{
-			Kind: sqlmodel.GoCompositeStruct, Fields: []sqlmodel.GoField{{Name: "Deep", Type: nestedGoType("", sqlmodel.MaxTypeDepth-1)}},
+		{name: "a struct whose field reaches the limit", goType: &gomodel.GoType{Name: "struct", Composite: &gomodel.GoComposite{
+			Kind: gomodel.GoCompositeStruct, Fields: []gomodel.GoField{{Name: "Deep", Type: nestedGoType("", sqlmodel.MaxTypeDepth-1)}},
 		}}, want: true},
 	}
 	for _, testCase := range tests {
@@ -201,6 +205,8 @@ func TestFinishGoTypesPassesOverNilCatalogueEntries(t *testing.T) {
 	t.Parallel()
 
 	own := "example.com/app/store"
+	declaration := sqlmodel.TypeDeclaration{Text: own + ".Label"}
+	overrides := &gotypes.Overlay{Declarations: map[sqlmodel.TypeDeclaration]*gomodel.GoType{declaration: {Package: own, Name: "Label"}}}
 	text := sqlmodel.NewSQLType(sqlmodel.TypeCategoryText, "text")
 	tests := []struct {
 		name    string
@@ -211,7 +217,7 @@ func TestFinishGoTypesPassesOverNilCatalogueEntries(t *testing.T) {
 		{name: "a nil view", schemas: map[string]*sqlmodel.Schema{"main": {Name: "main", Views: map[string]*sqlmodel.View{"v": nil}}}},
 		{name: "a nil entry beside a real table", schemas: map[string]*sqlmodel.Schema{"main": {Name: "main", Tables: map[string]*sqlmodel.Table{
 			"t":     nil,
-			"items": {Name: "items", Columns: []sqlmodel.Column{{Name: "label", SQLType: text, GoTypeOverride: &sqlmodel.GoType{Package: own, Name: "Label"}}}},
+			"items": {Name: "items", Columns: []sqlmodel.Column{{Name: "label", SQLType: text, Declaration: &declaration}}},
 		}}}},
 	}
 	for _, testCase := range tests {
@@ -219,9 +225,10 @@ func TestFinishGoTypesPassesOverNilCatalogueEntries(t *testing.T) {
 			t.Parallel()
 
 			request := &emit.Request{Catalogue: &sqlmodel.Catalogue{Schemas: testCase.schemas}}
-			require.NotPanics(t, func() { finishGoTypes(request, nil, own) })
+			mappings := &gotypes.MappingTable{}
+			require.NotPanics(t, func() { finishGoTypes(request, mappings, own, overrides) })
 			if schema := testCase.schemas["main"]; schema != nil && schema.Tables["items"] != nil {
-				assert.Equal(t, &sqlmodel.GoType{Name: "Label"}, schema.Tables["items"].Columns[0].GoTypeOverride)
+				assert.Equal(t, &gomodel.GoType{Name: "Label"}, gomodel.ColumnOverride(mappings, &schema.Tables["items"].Columns[0]))
 			}
 		})
 	}

@@ -71,8 +71,8 @@ var (
 // Writer redacts registered connection strings from everything written through it, so a
 // driver error or log record that quotes one never reaches the terminal intact.
 //
-// Concurrency: safe for use by several goroutines; each Write is redacted and passed on
-// whole under a lock.
+// Safe for use by several goroutines, and each Write is redacted and passed on whole
+// under a lock.
 type Writer struct {
 	// target receives the redacted output.
 	target io.Writer
@@ -99,7 +99,7 @@ func NewWriter(target io.Writer) *Writer {
 //
 // Takes dsn (string) which is the connection string.
 //
-// Concurrency: the writer mutex serialises registration and redacted writes.
+// Concurrent registration and redacted writes are serialised by the writer mutex.
 func (w *Writer) Add(dsn string) {
 	w.mutex.Lock()
 	defer w.mutex.Unlock()
@@ -117,7 +117,7 @@ func (w *Writer) Add(dsn string) {
 // Returns int which is len(data) when the redacted text was written in full.
 // Returns error when the target fails.
 //
-// Concurrency: the writer mutex serialises registration and output.
+// Concurrent registration and output are serialised by the writer mutex.
 func (w *Writer) Write(data []byte) (int, error) {
 	w.mutex.Lock()
 	defer w.mutex.Unlock()
@@ -217,8 +217,8 @@ func scan(dsn string) result {
 	return scanned
 }
 
-// scanPlain redacts a connection string that is not a URL: a libpq key=value string or a
-// MySQL user:password@ string.
+// scanPlain redacts a connection string that is not a URL, such as a libpq key=value
+// string or a MySQL user:password@ string.
 //
 // Takes dsn (string) which is the connection string.
 //
@@ -270,8 +270,8 @@ func userInformationEnd(rest string) int {
 	return strings.LastIndexByte(authority, '@')
 }
 
-// scanParsedURL redacts a URL that net/url parses as written: the password in the user
-// information and every secret query parameter.
+// scanParsedURL redacts a URL that net/url parses as written, hiding the password in the
+// user information and every secret query parameter.
 //
 // Takes prefix (string) which is the scheme and "://".
 // Takes rest (string) which is the URL after the prefix.
@@ -368,7 +368,7 @@ func scanAssignments(scanned result) result {
 	return scanned
 }
 
-// parseKeyValues tokenises a libpq key=value connection string: keys are identifiers, "="
+// parseKeyValues tokenises a libpq key=value connection string. Keys are identifiers, "="
 // may have spaces around it, and a value is either single-quoted with backslash escapes
 // or runs to the next space with backslash escapes.
 //

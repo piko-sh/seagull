@@ -17,7 +17,7 @@
 // strip others of their rights and dignity.
 
 // Command 011_optional_filters applies its migrations to a SQLite database, then runs the
-// example in example.go: boat trips are searched with any mix of three optional filters.
+// example in example.go. It searches boat trips with any mix of three optional filters.
 //
 // Run it with `go run .`, or `go run . -db trips.db` to keep the database.
 package main

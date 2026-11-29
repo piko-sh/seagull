@@ -1,0 +1,4 @@
+{
+  "description": "A ClickHouse materialised view may declare its columns with types, after its name or after TO and its target. ClickHouse 26.8 gives the view exactly those columns, in that order and of those types, and fills them from its query by name: reshaped has total Int32, k UInt64 and note String, and feeder only k.",
+  "expectedDiagnosticCount": 0
+}

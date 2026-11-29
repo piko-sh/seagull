@@ -27,7 +27,6 @@ import (
 type ObserverPort interface {
 	// Start reports that stage has begun.
 	//
-	// Takes ctx (context.Context) which is the context the stage runs under.
 	// Takes stage (Stage) which names the work.
 	// Takes attrs (...slog.Attr) which describe the work, such as the database name.
 	//

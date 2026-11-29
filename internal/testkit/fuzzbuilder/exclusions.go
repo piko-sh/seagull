@@ -22,10 +22,6 @@ import (
 	"seagull.sh/seagull/internal/testkit/fuzzcase"
 )
 
-// RegressionMarker ends a saved reproduction of a finding. No finding is open, so the
-// decoder only removes it, and an input reads the same with or without it.
-const RegressionMarker = "\x00sgl-regression"
-
 // statusExcluded marks an excluded capability.
 const statusExcluded = "excluded"
 

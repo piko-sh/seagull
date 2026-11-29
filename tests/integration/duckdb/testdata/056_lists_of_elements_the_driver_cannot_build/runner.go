@@ -34,22 +34,6 @@ import (
 
 type results map[string]any
 
-const schema = `CREATE TYPE mood AS ENUM ('calm', 'stormy');
-CREATE TABLE voyages (
-  id INTEGER PRIMARY KEY,
-  moods mood[] NOT NULL,
-  fares DECIMAL(10, 2)[] NOT NULL,
-  photos BLOB[] NOT NULL,
-  crew UUID[] NOT NULL,
-  legs INTERVAL[] NOT NULL,
-  gusts UTINYINT[] NOT NULL,
-  watches mood[][] NOT NULL,
-  pair mood[2] NOT NULL,
-  forecast mood[],
-  price STRUCT(amount DECIMAL(10, 2), currency VARCHAR),
-  rates MAP(VARCHAR, DECIMAL(10, 2))
-);`
-
 func (r results) record(name string, read func() (any, error)) {
 	value, err := read()
 	if err != nil {
@@ -85,7 +69,7 @@ func main() {
 	conn.SetMaxOpenConns(1)
 
 	ctx := context.Background()
-	if _, err := conn.ExecContext(ctx, schema); err != nil {
+	if err := applyCaseMigrations(ctx, conn); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}

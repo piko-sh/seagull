@@ -22,7 +22,7 @@
 //
 // ClickHouse has no transactions, so statements run one by one against an append-only
 // history table, and a migration that fails part-way runs again from its first statement.
-// Runs take no lock, so concurrent runs must be coordinated outside the migrator;
+// Runs take no lock, so concurrent runs must be coordinated outside the migrator, and
 // [migrate.LockNone] is the only lock mode.
 //
 // The options every backend accepts, such as [migrate.WithNamespace] and

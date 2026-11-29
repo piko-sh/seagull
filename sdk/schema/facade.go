@@ -39,19 +39,19 @@ const (
 type (
 	// SchemaSourcePort is the port to implement to give the generator its schema catalogue
 	// from somewhere other than the migration files. schema_source_postgres and
-	// schema_source_sqlite implement it for a live database; pass any implementation to
-	// seagull.WithSchemaSource.
+	// schema_source_sqlite implement it for a live database, and any implementation can be
+	// passed to seagull.WithSchemaSource.
 	//
 	// Its one method, BuildCatalogue(ctx), returns the catalogue, the Catalogue of
 	// sdk/dialect, the diagnostics found while building it as [SourceError] values, and an
-	// error when it cannot be built: a schema problem belongs in the diagnostics, an
-	// operational failure in the error. The generator calls it on every run; honour the
+	// error when it cannot be built. A schema problem belongs in the diagnostics, and an
+	// operational failure in the error. The generator calls it on every run. Honour the
 	// context's cancellation during slow reads. A nil catalogue without an error fails the
 	// run with an error matching seagull.ErrNoSource, and a panic fails it with one matching
 	// seagull.ErrPanic, its stack logged once at warning level.
 	//
 	// A view the source cannot type precisely may carry its definition, the SELECT text, in
-	// its Definition field: the generator analyses it to type the view's columns.
+	// its Definition field, which the generator analyses to type the view's columns.
 	//
 	// The source keeps ownership of the catalogue it returns. The generator copies it before
 	// adding custom functions and column type overrides and never changes the original, so a
@@ -59,7 +59,7 @@ type (
 	// one generator or of several, may share it. The source must not change a catalogue it
 	// has returned while a run may still be reading it.
 	//
-	// A source needs no kit beyond the model types sdk/dialect names;
+	// A source needs no kit beyond the model types sdk/dialect names, and
 	// docs/how-to/custom-schema-source.md walks through a complete one.
 	SchemaSourcePort = schema.SchemaSourcePort
 

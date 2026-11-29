@@ -22,6 +22,8 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+
+	"seagull.sh/seagull/internal/testkit/engineprofile"
 )
 
 // DMLTable names the modelled table.
@@ -83,11 +85,11 @@ type dmlPlaceholders struct {
 func (placeholders *dmlPlaceholders) next(column string) string {
 	placeholders.number++
 	switch placeholders.engine {
-	case engineMySQL, engineMariaDB:
+	case engineprofile.MySQL, engineprofile.MariaDB:
 		return "?"
-	case engineSQLite:
+	case engineprofile.SQLite:
 		return "?" + strconv.Itoa(placeholders.number)
-	case engineClickHouse:
+	case engineprofile.ClickHouse:
 		native := "Int64"
 		for _, candidate := range placeholders.columns {
 			if candidate.Name == column {
@@ -135,7 +137,7 @@ func DMLMethod(operation string) string {
 // Returns []string which holds the migration statements.
 func DMLSchema(engine string) []string {
 	var definition strings.Builder
-	if engine == engineClickHouse {
+	if engine == engineprofile.ClickHouse {
 		definition.WriteString("CREATE TABLE " + DMLTable + " (id Int64")
 	} else {
 		definition.WriteString("CREATE TABLE " + DMLTable + " (id BIGINT NOT NULL PRIMARY KEY")
@@ -143,15 +145,15 @@ func DMLSchema(engine string) []string {
 	for _, column := range dmlColumns(engine) {
 		native := column.Native
 		switch {
-		case engine == engineClickHouse && column.Nullable:
+		case engine == engineprofile.ClickHouse && column.Nullable:
 			native = clickHouseNullable(native)
-		case !column.Nullable && engine != engineClickHouse:
+		case !column.Nullable && engine != engineprofile.ClickHouse:
 			native += " NOT NULL"
 		}
 		definition.WriteString(dmlSeparator + column.Name + " " + native)
 	}
 	definition.WriteString(dmlClose)
-	if engine == engineClickHouse {
+	if engine == engineprofile.ClickHouse {
 		definition.WriteString(" ENGINE = MergeTree ORDER BY id")
 	}
 	return []string{definition.String() + ";"}
@@ -172,7 +174,7 @@ func DMLQueries(engine string) string {
 			continue
 		}
 		command := statement.command
-		if engine == engineClickHouse && command == dmlExecRows {
+		if engine == engineprofile.ClickHouse && command == dmlExecRows {
 			command = "exec"
 		}
 		fmt.Fprintf(&queries, "-- sgl.query(%s, %s)\n%s;\n\n", dmlMethods[statement.operation], command, statement.build())
@@ -212,7 +214,7 @@ func dmlStatements(engine string, placeholders *dmlPlaceholders) []dmlStatement 
 		return "INSERT INTO " + DMLTable + " (" + dmlColumnList(DMLBatch, placeholders.columns) + ") VALUES (" + placeholders.row(DMLBatch) + dmlClose
 	}
 	upsertTail := " ON CONFLICT (id) DO UPDATE SET qty = EXCLUDED.qty, note = EXCLUDED.note"
-	if mysqlFamily(engine) {
+	if engineprofile.InFamily(engine, engineprofile.MySQL) {
 		upsertTail = " ON DUPLICATE KEY UPDATE qty = VALUES(qty), note = VALUES(note)"
 	}
 	return []dmlStatement{

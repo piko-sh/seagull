@@ -50,7 +50,7 @@ var (
 
 // checkReturningFollowsInfo verifies RETURNING support against Info.Returning.
 //
-// Supported forms must generate output columns; unsupported forms must produce the
+// Supported forms must generate output columns, and unsupported forms must produce the
 // dedicated diagnostic.
 //
 // Takes fixture (*Fixture) which supplies the dialect and its SQL.
@@ -77,7 +77,7 @@ func checkReturningFollowsInfo(ctx context.Context, _ checkEnvironment, fixture 
 	return outcomeOf(problems)
 }
 
-// returningAccepted checks a statement the dialect accepts RETURNING on: the query
+// returningAccepted checks a statement the dialect accepts RETURNING on, where the query
 // generates without an error and returns exactly the one column its clause names.
 //
 // Takes change (ast.DataChange) which is the statement's kind.
@@ -98,8 +98,8 @@ func returningAccepted(change ast.DataChange, emitter *recordingEmitter, result 
 	return passed
 }
 
-// returningReported checks a statement the dialect does not accept RETURNING on: the
-// clause produces the dedicated diagnostic.
+// returningReported checks a statement the dialect does not accept RETURNING on, where
+// the clause produces the dedicated diagnostic.
 //
 // Takes change (ast.DataChange) which is the statement's kind.
 // Takes result (*app.Result) which holds the run's diagnostics.

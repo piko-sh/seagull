@@ -7,6 +7,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "authors",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int8",
@@ -18,6 +25,13 @@
       },
       {
         "Name": "name",
+        "Origin": {
+          "Column": "name",
+          "Table": {
+            "Name": "authors",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -66,6 +80,13 @@
         "Kind": "none",
         "Name": "id",
         "Number": 1,
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "authors",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int8",
@@ -78,6 +99,13 @@
         "Name": "name",
         "Nullable": true,
         "Number": 2,
+        "Origin": {
+          "Column": "name",
+          "Table": {
+            "Name": "authors",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -89,6 +117,13 @@
         "Name": "bio",
         "Nullable": true,
         "Number": 3,
+        "Origin": {
+          "Column": "bio",
+          "Table": {
+            "Name": "authors",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -106,6 +141,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "authors",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int8",
@@ -117,6 +159,13 @@
       },
       {
         "Name": "name",
+        "Origin": {
+          "Column": "name",
+          "Table": {
+            "Name": "authors",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -133,6 +182,13 @@
         "Name": "id",
         "NonNullElements": true,
         "Number": 1,
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "authors",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "array",
           "ElementType": {
@@ -156,6 +212,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "authors",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int8",
@@ -167,6 +230,13 @@
       },
       {
         "Name": "name",
+        "Origin": {
+          "Column": "name",
+          "Table": {
+            "Name": "authors",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -183,6 +253,13 @@
         "Name": "id",
         "NonNullElements": true,
         "Number": 1,
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "authors",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "array",
           "ElementType": {
@@ -216,6 +293,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "books",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int8",
@@ -227,6 +311,13 @@
       },
       {
         "Name": "title",
+        "Origin": {
+          "Column": "title",
+          "Table": {
+            "Name": "books",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -242,6 +333,13 @@
         "Kind": "none",
         "Name": "published_from",
         "Number": 1,
+        "Origin": {
+          "Column": "published",
+          "Table": {
+            "Name": "books",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "temporal",
           "EngineName": "timestamptz",
@@ -254,6 +352,13 @@
         "Kind": "none",
         "Name": "published_to",
         "Number": 2,
+        "Origin": {
+          "Column": "published",
+          "Table": {
+            "Name": "books",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "temporal",
           "EngineName": "timestamptz",
@@ -266,6 +371,13 @@
         "Kind": "none",
         "Name": "id",
         "Number": 3,
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "books",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int8",
@@ -328,6 +440,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "authors",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int8",
@@ -395,6 +514,13 @@
         "Kind": "none",
         "Name": "id",
         "Number": 1,
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "authors",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int8",
@@ -406,6 +532,13 @@
         "Kind": "none",
         "Name": "name",
         "Number": 2,
+        "Origin": {
+          "Column": "name",
+          "Table": {
+            "Name": "authors",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -417,6 +550,13 @@
         "Name": "email",
         "Nullable": true,
         "Number": 3,
+        "Origin": {
+          "Column": "email",
+          "Table": {
+            "Name": "authors",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -475,6 +615,13 @@
         "Kind": "none",
         "Name": "id",
         "Number": 1,
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "authors",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int8",
@@ -493,6 +640,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "authors",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int8",
@@ -515,6 +669,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "authors",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int8",
@@ -547,6 +708,13 @@
         "Kind": "none",
         "Name": "id",
         "Number": 1,
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "authors",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int8",
@@ -558,6 +726,13 @@
         "Kind": "none",
         "Name": "name",
         "Number": 2,
+        "Origin": {
+          "Column": "name",
+          "Table": {
+            "Name": "authors",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"

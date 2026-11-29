@@ -1,0 +1,94 @@
+[
+  {
+    "Code": "Q010",
+    "Column": 1,
+    "Filename": "001_schema.up.sql",
+    "Line": 3,
+    "Message": "cannot drop column handle of table authors because foreign key posts_author_handle_fkey of table posts references it",
+    "Origin": "migration",
+    "Severity": "error"
+  },
+  {
+    "Code": "Q010",
+    "Column": 17,
+    "EndColumn": 21,
+    "EndLine": 6,
+    "Filename": "001_schema.up.sql",
+    "Line": 6,
+    "Message": "failed to interpret DDL: syntax error near \"int4\": CockroachDB cannot comment on the built-in type int4",
+    "Origin": "migration",
+    "Severity": "error"
+  },
+  {
+    "Code": "Q010",
+    "Column": 17,
+    "EndColumn": 23,
+    "EndLine": 7,
+    "Filename": "001_schema.up.sql",
+    "Line": 7,
+    "Message": "failed to interpret DDL: syntax error near \"string\": CockroachDB cannot comment on the built-in type string",
+    "Origin": "migration",
+    "Severity": "error"
+  },
+  {
+    "Code": "Q068",
+    "Column": 1,
+    "Filename": "001_schema.up.sql",
+    "Line": 10,
+    "Message": "function now not found in schema public",
+    "Origin": "migration",
+    "Severity": "error"
+  },
+  {
+    "Code": "Q068",
+    "Column": 1,
+    "Filename": "001_schema.up.sql",
+    "Line": 11,
+    "Message": "function lower not found in schema pg_catalog",
+    "Origin": "migration",
+    "Severity": "error"
+  },
+  {
+    "Code": "Q067",
+    "Column": 1,
+    "Filename": "001_schema.up.sql",
+    "Line": 12,
+    "Message": "index tags_by_label already exists in table tags",
+    "Origin": "migration",
+    "Severity": "error"
+  },
+  {
+    "Code": "Q003",
+    "Column": 1,
+    "EndColumn": 20,
+    "EndLine": 2,
+    "Filename": "tags.sql",
+    "Line": 2,
+    "Message": "unknown table or view \"tags\" in schema \"public\"",
+    "Origin": "query",
+    "Severity": "warning",
+    "Subject": {
+      "Kind": "relation",
+      "Name": "tags",
+      "Reason": "unknown"
+    },
+    "Suggestion": "check the spelling, and check that a migration creates it"
+  },
+  {
+    "Code": "Q001",
+    "Column": 8,
+    "EndColumn": 10,
+    "EndLine": 2,
+    "Filename": "tags.sql",
+    "Line": 2,
+    "Message": "unknown column \"id\"",
+    "Origin": "query",
+    "Severity": "warning",
+    "Subject": {
+      "Kind": "column",
+      "Name": "id",
+      "Reason": "unknown"
+    },
+    "Suggestion": "check the spelling, and check that a migration creates it"
+  }
+]

@@ -22,7 +22,9 @@ import (
 	"cmp"
 	"context"
 	"slices"
+	"strings"
 
+	"seagull.sh/seagull/internal/diag"
 	"seagull.sh/seagull/internal/dialect"
 	"seagull.sh/seagull/internal/dialect/ast"
 	"seagull.sh/seagull/internal/sqlmodel"
@@ -48,120 +50,293 @@ func (b *catalogueBuilder) duplicatedColumn(columns []sqlmodel.Column) (string, 
 	return "", false
 }
 
+// tableCreation carries the source location and query coverage through table replay.
+type tableCreation struct {
+	*ast.CreateTable
+
+	// origin identifies the migration that created the table.
+	origin sqlmodel.MigrationOrigin
+
+	// unanalysed reports whether the query defining the table could not be analysed.
+	unanalysed bool
+}
+
 // applyCreateTable adds a new table to the catalogue, resolving custom column types.
 //
-// The table takes the columns of the tables it inherits first, then its own and those of
-// the tables it copies, a column whose name is already present merged into it, as the
-// database builds it; a CREATE TABLE ... AS SELECT takes its columns from the query's
-// output columns, resolved against the catalogue as it stands. A partition takes its
-// parent's columns. A CREATE TABLE IF NOT EXISTS of a name already in use changes
-// nothing.
+// Inherited columns come first, followed by declared and copied columns. Matching column
+// names merge. A CREATE TABLE ... AS SELECT takes its columns from the query's output
+// columns, resolved against the catalogue as it stands. A partition takes its parent's
+// columns. IF NOT EXISTS skips an existing table or view.
 //
-// Takes mutation (*ast.CatalogueMutation) which holds the table definition.
+// Takes mutation (*tableCreation) which holds the table definition.
 //
-// Returns error when the table or a partition of that name already exists.
-func (b *catalogueBuilder) applyCreateTable(ctx context.Context, mutation *ast.CatalogueMutation) error {
+// Returns error when a name conflicts, a referenced object is missing, or a column or
+// constraint definition is invalid.
+func (b *catalogueBuilder) applyCreateTable(ctx context.Context, mutation *tableCreation) error {
 	if mutation.PartitionOf != nil {
 		return b.applyCreatePartition(mutation)
 	}
-	schema := b.resolveSchema(mutation.SchemaName)
-	if schema.Tables[b.key(mutation.TableName)] != nil || (mutation.IfNotExists && schema.Views[b.key(mutation.TableName)] != nil) {
-		if mutation.IfNotExists {
-			return nil
-		}
-		return duplicateObject("table %s already exists", qualifiedName(schema.Name, mutation.TableName))
+	schema := b.resolveSchema(mutation.Table.Schema)
+	if taken, err := b.refuseTakenTableName(schema, mutation); taken {
+		return err
+	}
+	if err := b.refuseMissingCopiedTables(mutation); err != nil {
+		return err
 	}
 	if name, duplicated := b.duplicatedColumn(mutation.Columns); duplicated {
-		return duplicateObject("column %s is declared more than once in table %s", name, mutation.TableName)
+		return duplicateObject("column %s is declared more than once in table %s", name, mutation.Table.Name)
 	}
 
-	columns, parents, local := b.createdTableColumns(ctx, mutation)
+	gathered, parents := b.createdTableColumns(ctx, mutation)
+	columns := gathered.columns
 	for index := range columns {
-		columns[index].Origin = mutation.Origin
-		b.resolveCustomColumnType(&columns[index])
+		columns[index].Origin = mutation.origin
+		if err := b.resolveStoredColumnType(schema.Name, mutation.Table.Name, &columns[index]); err != nil {
+			return err
+		}
 	}
-	primaryKey, constraints := b.copiedKeys(mutation)
-	if len(mutation.PrimaryKey) > 0 {
-		primaryKey = mutation.PrimaryKey
-	}
-	b.forgetCopiedKeyNames(constraints)
-	declaredKey := primaryKey
-	if len(mutation.PrimaryKey) == 0 && slices.ContainsFunc(constraints, isPrimaryKeyConstraint) {
-		declaredKey = nil
-	}
-	constraints = append(constraints, b.declaredKeys(declaredKey, mutation.Constraints)...)
-	for index := range constraints {
-		constraints[index].Origin = mutation.Origin
+	primaryKey, constraints, declared, err := b.createdTableKeys(mutation)
+	if err != nil {
+		return err
 	}
 	table := &sqlmodel.Table{
-		Name:              mutation.TableName,
+		Name:              mutation.Table.Name,
 		Schema:            schema.Name,
 		Columns:           columns,
+		ColumnsReason:     gathered.columnsReason,
 		PrimaryKey:        primaryKey,
 		Constraints:       constraints,
 		PartitionOf:       nil,
 		IsVirtual:         mutation.IsVirtual,
 		VirtualModuleName: mutation.VirtualModuleName,
 		IsWithoutRowID:    mutation.IsWithoutRowID,
-		Origin:            mutation.Origin,
+		Origin:            mutation.origin,
 		Comment:           mutation.Comment,
 		Indexes:           b.copiedIndexes(mutation),
 	}
-	if err := b.refuseDuplicateKeyNames(nil, table.Constraints); err != nil {
+	if err := b.refuseCreatedKeyNames(schema, table, mutation.IndexScope); err != nil {
 		return err
 	}
-	schema.Tables[b.key(mutation.TableName)] = table
-	b.recordInheritance(table, parents, local)
-	b.declareNames(table, mutation)
+	if err := b.refuseMissingForeignKeyTargets(table, declared); err != nil {
+		return err
+	}
+	schema.Tables[b.key(mutation.Table.Name)] = table
+	b.copyParts(table, mutation)
+	b.recordInheritance(table, parents, gathered.local)
+	b.declareNames(table, mutation.KeyNames, mutation.AttributeNames, mutation.ReadingClauses)
 	b.keepNotNull(table, table.Constraints)
 	b.nameConstraints(table, 0, true)
 	return nil
 }
 
+// createdTableKeys gathers the primary key and constraints of a CREATE TABLE, those of
+// the tables it copies first and then those it declares.
+//
+// Takes mutation (*tableCreation) which holds the table definition.
+//
+// Returns []string which is the table's primary key.
+// Returns []sqlmodel.Constraint which holds every constraint of the table.
+// Returns []sqlmodel.Constraint which holds the constraints the statement declares.
+// Returns error when two declared constraints share a name.
+func (b *catalogueBuilder) createdTableKeys(mutation *tableCreation) (primaryKey []string, constraints, declared []sqlmodel.Constraint, err error) {
+	primaryKey, constraints = b.copiedKeys(mutation)
+	if len(mutation.PrimaryKey) > 0 {
+		primaryKey = mutation.PrimaryKey
+	}
+	b.forgetCopiedKeyNames(constraints)
+	constraints = b.copiedLikeConstraints(constraints)
+	declaredKey := primaryKey
+	if len(mutation.PrimaryKey) == 0 && slices.ContainsFunc(constraints, isPrimaryKeyConstraint) {
+		declaredKey = nil
+	}
+	declared = b.declaredKeys(declaredKey, mutation.Constraints)
+	if err := b.refuseDuplicateConstraintNames(nil, mutation.Table.Name, declared); err != nil {
+		return nil, nil, nil, err
+	}
+	constraints = append(constraints, declared...)
+	for index := range constraints {
+		constraints[index].Origin = mutation.origin
+	}
+	return primaryKey, constraints, declared, nil
+}
+
+// refuseTakenTableName checks whether an existing object prevents creation of the table.
+//
+// IF NOT EXISTS skips an existing table or view. The dialect determines how other objects
+// and index names conflict.
+//
+// Takes schema (*sqlmodel.Schema) which is the schema the table goes to.
+// Takes mutation (*tableCreation) which is the CREATE TABLE.
+//
+// Returns bool which is true when the name is taken.
+// Returns error when the name is taken and the statement is refused.
+func (b *catalogueBuilder) refuseTakenTableName(schema *sqlmodel.Schema, mutation *tableCreation) (bool, error) {
+	key := b.key(mutation.Table.Name)
+	switch {
+	case (schema.Tables[key] != nil || schema.Views[key] != nil) && mutation.IfNotExists:
+		return true, nil
+	case schema.Tables[key] != nil:
+		return true, duplicateObject("table %s already exists", qualifiedName(schema.Name, mutation.Table.Name))
+	case schema.Views[key] != nil:
+		return true, duplicateObject(relationExistsFormat, qualifiedName(schema.Name, mutation.Table.Name))
+	}
+	if taken, err := b.refuseOtherObjectName(schema, mutation.Table.Name, dialect.ObjectTable, mutation.IfNotExists); taken {
+		return true, err
+	}
+	return b.refuseIndexHeldRelationName(schema, mutation.Table.Name, mutation.IndexScope, mutation.IfNotExists)
+}
+
+// refuseCreatedKeyNames checks that a new table's keys, indexes and constraints can use
+// their proposed names.
+//
+// Takes schema (*sqlmodel.Schema) which is the schema the table goes to.
+// Takes table (*sqlmodel.Table) which is the table, not yet in the schema.
+// Takes scope (ast.IndexNameScope) which is the namespace the dialect gives index names.
+//
+// Returns error when a name is refused.
+func (b *catalogueBuilder) refuseCreatedKeyNames(schema *sqlmodel.Schema, table *sqlmodel.Table, scope ast.IndexNameScope) error {
+	if err := b.refuseDuplicateKeyNames(nil, table.Name, table.Constraints); err != nil {
+		return err
+	}
+	if err := b.refuseKeyIndexNames(table, table.Constraints, scope); err != nil {
+		return err
+	}
+	if err := b.refuseIndexKeyNames(table, nil, table.Constraints); err != nil {
+		return err
+	}
+	if err := b.refuseDatabaseConstraintNames(schema, nil, table.Constraints); err != nil {
+		return err
+	}
+	return b.refuseGeneratedConstraintNames(schema, table, table.Constraints, 0, true)
+}
+
+// refuseAddedConstraintNames refuses constraints an ADD CONSTRAINT adds under a name the
+// engine refuses, as refuseCreatedKeyNames does for a new table, and under a name a
+// constraint of the table holds where the engine keeps one namespace for the two.
+//
+// Takes table (*sqlmodel.Table) which is the table, holding what it had before.
+// Takes mutation (*ast.AddConstraint) which is the ADD CONSTRAINT.
+// Takes added ([]sqlmodel.Constraint) which are the constraints it adds.
+//
+// Returns error when a name is refused.
+func (b *catalogueBuilder) refuseAddedConstraintNames(table *sqlmodel.Table, mutation *ast.AddConstraint, added []sqlmodel.Constraint) error {
+	if err := b.refuseDuplicateKeyNames(table, table.Name, added); err != nil {
+		return err
+	}
+	if err := b.refuseDuplicateConstraintNames(table.Constraints, table.Name, added); err != nil {
+		return err
+	}
+	if err := b.refuseKeyIndexNames(table, added, mutation.IndexScope); err != nil {
+		return err
+	}
+	schema := b.catalogue.Schemas[b.key(table.Schema)]
+	if err := b.refuseDatabaseConstraintNames(schema, table, added); err != nil {
+		return err
+	}
+	if err := b.refuseGeneratedConstraintNames(schema, table, append(slices.Clone(table.Constraints), added...), len(table.Constraints), false); err != nil {
+		return err
+	}
+	return b.refuseIndexKeyNames(table, mutation.PrimaryKey, added)
+}
+
 // queryTableColumns derives columns for CREATE TABLE AS SELECT.
 //
 // It keeps output names and types but does not inherit source-column constraints or
-// overrides.
+// overrides. Each column is nullable unless the dialect keeps NOT NULL for a column the
+// query proves never NULL, as MySQL does.
 //
-// Takes mutation (*ast.CatalogueMutation) which holds the query.
+// Takes mutation (*tableCreation) which holds the query.
 //
 // Returns []sqlmodel.Column which holds the table's columns.
-func (b *catalogueBuilder) queryTableColumns(ctx context.Context, mutation *ast.CatalogueMutation) []sqlmodel.Column {
+// Returns diag.ResolutionReason which explains any gap in those columns.
+func (b *catalogueBuilder) queryTableColumns(ctx context.Context, mutation *tableCreation) ([]sqlmodel.Column, diag.ResolutionReason) {
 	b.applyPendingColumnOverrides()
-	columns, problems := b.resolveViewColumns(ctx, mutation.ViewDefinition)
-	b.reportViewProblems("table "+mutation.TableName, problems)
+	columns, relation := b.resolveQueryColumns(ctx, mutation.Definition)
+	outputs := relation.Projection.Columns
+	b.reportViewProblems("table "+mutation.Table.Name, relation.Problems)
+	declared := b.bound.QueryTableTypes
 	for index := range columns {
-		columns[index].Nullable = true
-		columns[index].GoTypeOverride = nil
+		if declared != nil {
+			columns[index].SQLType = declared.QueryTableColumnType(b.copiedSourceColumn(&outputs[index]))
+		}
+		columns[index].Nullable = columns[index].Nullable || !b.keepsQueryColumnNotNull(&outputs[index])
+		columns[index].Source = nil
+		columns[index].Declaration = nil
 		columns[index].SQLTypeOverride = ""
 		columns[index].NullableOverride = nil
 	}
-	return columns
+	return columns, relation.ColumnsReason
+}
+
+// copiedSourceColumn returns the catalogue column a query's output column copies
+// unchanged, or nil when the output is any other expression.
+//
+// Takes output (*sqlmodel.OutputColumn) which is the query's output column.
+//
+// Returns *sqlmodel.Column which is the copied column, or nil.
+func (b *catalogueBuilder) copiedSourceColumn(output *sqlmodel.OutputColumn) *sqlmodel.Column {
+	if output.SourceTable == "" || output.SourceColumn == "" {
+		return nil
+	}
+	source := b.catalogue.FindColumn(output.SourceSchema, output.SourceTable, output.SourceColumn)
+	if source == nil || !strings.EqualFold(source.SQLType.EngineName, output.SQLType.EngineName) {
+		return nil
+	}
+	return source
+}
+
+// keepsQueryColumnNotNull reports whether CREATE TABLE AS SELECT preserves a non-null
+// result.
+//
+// MySQL and MariaDB preserve non-nullability for unchanged source columns and numeric
+// results.
+//
+// Takes output (*sqlmodel.OutputColumn) which is the query's output column.
+//
+// Returns bool which is true when the column may be NOT NULL.
+func (b *catalogueBuilder) keepsQueryColumnNotNull(output *sqlmodel.OutputColumn) bool {
+	if !b.info.QueryTablesKeepNotNull {
+		return false
+	}
+	switch output.SQLType.Category {
+	case sqlmodel.TypeCategoryInteger, sqlmodel.TypeCategoryDecimal, sqlmodel.TypeCategoryFloat, sqlmodel.TypeCategoryBoolean:
+		return true
+	default:
+		return b.copiedSourceColumn(output) != nil
+	}
 }
 
 // applyDropTable removes a table from the catalogue, with every table that inherits from
 // it. A name that only a view holds leaves the view in place, unless the mutation drops
 // views too.
 //
-// Takes mutation (*ast.CatalogueMutation) which identifies the table to drop.
+// Takes mutation (*ast.DroppedRelation) which identifies the table to drop.
 //
 // Returns error when no table or view of the name exists and the statement did not say IF
 // EXISTS.
-func (b *catalogueBuilder) applyDropTable(mutation *ast.CatalogueMutation) error {
-	key := b.key(mutation.TableName)
-	schema := b.schemaHolding(mutation.SchemaName, func(candidate *sqlmodel.Schema) bool { return candidate.Tables[key] != nil })
+func (b *catalogueBuilder) applyDropTable(mutation *ast.DroppedRelation) error {
+	key := b.key(mutation.Relation.Name)
+	schema := b.schemaHolding(mutation.Relation.Schema, func(candidate *sqlmodel.Schema) bool { return candidate.Tables[key] != nil })
 	if schema == nil {
-		if b.catalogue.LookupView(mutation.SchemaName, mutation.TableName) != nil {
-			if mutation.DropsView {
+		if b.catalogue.LookupView(mutation.Relation.Schema, mutation.Relation.Name) != nil {
+			if b.info.DDL.DropTableDropsView {
 				return b.applyDropView(mutation)
 			}
 			return nil
 		}
-		return missingDropTarget(mutation, tableNotFoundFormat, mutation.TableName, b.searchedSchemas(mutation.SchemaName))
+		return missingDropTarget(mutation.IfExists, tableNotFoundFormat, mutation.Relation.Name, b.searchedSchemas(mutation.Relation.Schema))
 	}
-	if err := b.applyDropToViews(mutation); err != nil {
+	columns := b.recordColumns(schema.Name, schema.Tables[key].Name)
+	if err := b.checkDependentColumns(schema.Tables[key].Name, columns, mutation.Cascade); err != nil {
 		return err
 	}
+	if err := b.applyDropToViews(mutation, schema.Name); err != nil {
+		return err
+	}
+	if err := b.dropDependentColumns(columns); err != nil {
+		return err
+	}
+	b.dropSource(sourceColumn(schema.Name, schema.Tables[key].Name, ""))
 	b.dropInheritors(schema.Tables[key])
 	delete(schema.Tables, key)
 	return nil
@@ -173,12 +348,14 @@ func (b *catalogueBuilder) applyDropTable(mutation *ast.CatalogueMutation) error
 // A column the table already has is skipped when the statement said IF NOT EXISTS, and is
 // an error otherwise, as the database reports it.
 //
-// Takes mutation (*ast.CatalogueMutation) which holds the columns to add.
+// Takes mutation (*ast.AddColumn) which holds the columns to add.
+// Takes origin (sqlmodel.MigrationOrigin) which identifies the migration that declared
+// the object.
 //
 // Returns error when the target table is not found, a column already exists or the
 // placement's anchor is missing.
-func (b *catalogueBuilder) applyAlterTableAddColumn(mutation *ast.CatalogueMutation) error {
-	table, err := b.findTable(mutation.SchemaName, mutation.TableName)
+func (b *catalogueBuilder) applyAlterTableAddColumn(mutation *ast.AddColumn, origin sqlmodel.MigrationOrigin) error {
+	table, err := b.findTable(mutation.Table.Schema, mutation.Table.Name)
 	if err != nil {
 		return err
 	}
@@ -191,8 +368,10 @@ func (b *catalogueBuilder) applyAlterTableAddColumn(mutation *ast.CatalogueMutat
 			}
 			return duplicateObject("column %s already exists in table %s", column.Name, table.Name)
 		}
-		column.Origin = mutation.Origin
-		b.resolveCustomColumnType(&column)
+		column.Origin = origin
+		if err := b.resolveStoredColumnType(table.Schema, table.Name, &column); err != nil {
+			return err
+		}
 		added = append(added, column)
 	}
 	if len(added) == 0 {
@@ -206,7 +385,7 @@ func (b *catalogueBuilder) applyAlterTableAddColumn(mutation *ast.CatalogueMutat
 	for index := range added {
 		b.markLocal(table, added[index].Name)
 	}
-	b.declareNames(table, mutation)
+	b.declareNames(table, mutation.KeyNames, mutation.AttributeNames, mutation.ReadingClauses)
 	if !mutation.Only {
 		b.propagateAddedColumns(table, added)
 	}
@@ -224,102 +403,144 @@ func (b *catalogueBuilder) hasColumn(columns []sqlmodel.Column, name string) boo
 }
 
 // applyAlterTableDropColumn removes a column from an existing table, and with it every
-// column whose name starts with the mutation's DroppedColumnPrefix, and from every table
-// that inherits the column.
+// column whose name starts with the drop's NestedPrefix, and from every table that
+// inherits the column.
 //
-// Takes mutation (*ast.CatalogueMutation) which identifies the column to drop.
+// Takes drop (*ast.DropColumn) which identifies the column to drop.
 //
 // Returns error when the target table is not found, or it holds no column the mutation
 // drops, as the database refuses DROP COLUMN of a missing column without IF EXISTS.
-func (b *catalogueBuilder) applyAlterTableDropColumn(mutation *ast.CatalogueMutation) error {
-	table, err := b.findTable(mutation.SchemaName, mutation.TableName)
+func (b *catalogueBuilder) applyAlterTableDropColumn(drop *ast.DropColumn) error {
+	table, err := b.findTable(drop.Table.Schema, drop.Table.Name)
 	if err != nil {
 		return err
 	}
 	filtered := make([]sqlmodel.Column, 0, len(table.Columns))
 	for index := range table.Columns {
-		dropped := b.columnDroppedBy(table.Columns[index].Name, mutation)
+		dropped := b.columnDroppedBy(table.Columns[index].Name, drop)
 		if !dropped {
 			filtered = append(filtered, table.Columns[index])
 		}
 	}
 	if len(filtered) == len(table.Columns) {
-		return unknownObject("column %s not found in table %s", mutation.ColumnName, table.Name)
+		return unknownObject("column %s not found in table %s", drop.Name, table.Name)
 	}
-	if err := b.checkColumnIndexDependencies(table, mutation); err != nil {
+	if err := b.checkColumnDrop(table, drop); err != nil {
 		return err
 	}
-	if err := b.refuseCheckedColumn(table, mutation.ColumnName, true); err != nil {
-		return err
+	for i := range table.Columns {
+		name := table.Columns[i].Name
+		if b.columnDroppedBy(name, drop) {
+			b.dropSource(sourceColumn(table.Schema, table.Name, name))
+		}
 	}
 	table.Columns = filtered
-	dropped := func(column string) bool { return b.columnDroppedBy(column, mutation) }
+	dropped := func(column string) bool { return b.columnDroppedBy(column, drop) }
 	dropColumnConstraints(table, sqlmodel.ConstraintCheck, dropped)
 	dropColumnConstraints(table, sqlmodel.ConstraintNotNull, dropped)
-	b.dropIndexColumns(table, mutation)
-	b.propagateDroppedColumn(table, mutation)
+	dropColumnConstraints(table, sqlmodel.ConstraintForeignKey, dropped)
+	b.dropReferencingKeys(table, drop)
+	b.dropAttributeNames(table, dropped)
+	b.dropIndexColumns(table, drop)
+	b.propagateDroppedColumn(table, drop)
 	return nil
+}
+
+// checkColumnDrop verifies the dependencies of a column before changing the catalogue.
+//
+// Takes table (*sqlmodel.Table) which holds the column.
+// Takes drop (*ast.DropColumn) which names the column to drop.
+//
+// Returns error when an index, check, view or reference depends on the column.
+func (b *catalogueBuilder) checkColumnDrop(table *sqlmodel.Table, drop *ast.DropColumn) error {
+	if err := b.checkColumnIndexDependencies(table, drop); err != nil {
+		return err
+	}
+	if err := b.refuseCheckedColumn(table, drop.Name, true); err != nil {
+		return err
+	}
+	if err := b.refuseReadColumnDrop(table, drop); err != nil {
+		return err
+	}
+	if err := b.refusePartReaders(table, func(column string) bool { return b.columnDroppedBy(column, drop) }, ""); err != nil {
+		return err
+	}
+	return b.refuseReferencedColumnDrop(table, drop)
 }
 
 // applyAlterTableAlterColumn changes a column's definition, nullability or position and
 // propagates the change to inheriting tables. Metadata annotations on views leave them
 // unchanged.
 //
-// Takes mutation (*ast.CatalogueMutation) which holds the new column definition or the
+// Takes mutation (*ast.AlterColumn) which holds the new column definition or the
 // nullability change.
 //
 // Returns error when the target table or column is not found.
-func (b *catalogueBuilder) applyAlterTableAlterColumn(mutation *ast.CatalogueMutation) error {
-	table, err := b.findTable(mutation.SchemaName, mutation.TableName)
+func (b *catalogueBuilder) applyAlterTableAlterColumn(mutation *ast.AlterColumn) error {
+	table, err := b.findTable(mutation.Table.Schema, mutation.Table.Name)
 	if err != nil {
-		if b.annotatesView(mutation) {
-			return nil
-		}
 		return err
 	}
-	if mutation.SetsNotNull || mutation.DropsNotNull {
-		return b.applyColumnNullability(table, mutation)
+	switch action := mutation.Action.(type) {
+	case ast.SetNullability:
+		return b.applyColumnNullability(table, mutation, bool(action))
+	case ast.SetDefault:
+		return b.applyColumnDefault(table, mutation, bool(action))
+	case *ast.SetColumnType:
+		return b.applyColumnType(table, mutation, &action.Definition)
+	case *ast.ReplaceColumn:
+		if action.RefusesNullKey && b.inPrimaryKey(table, mutation.Column) {
+			return refused(errKeyColumnNotNull, "column %s of table %s is in a primary key, so it cannot be declared NULL", mutation.Column, table.Name)
+		}
+		return b.replaceColumn(table, mutation, &action.Definition)
+	default:
+		return b.refuseMissingAlteredColumn(table, mutation)
 	}
-	if mutation.SetsDefault || mutation.DropsDefault {
-		return b.applyColumnDefault(table, mutation)
-	}
-	if len(mutation.Columns) == 0 {
+}
+
+// refuseMissingAlteredColumn refuses an ALTER COLUMN action the catalogue does not model,
+// such as SET STATISTICS, when the column is missing, where the dialect says the engine
+// does, as the PostgreSQL family does.
+//
+// Takes table (*sqlmodel.Table) which is the altered table.
+// Takes mutation (*ast.AlterColumn) which names the column.
+//
+// Returns error when the column is missing on such an engine.
+func (b *catalogueBuilder) refuseMissingAlteredColumn(table *sqlmodel.Table, mutation *ast.AlterColumn) error {
+	if !b.info.DDL.AlterColumnNeedsColumn || mutation.Column == "" || b.hasColumn(table.Columns, mutation.Column) {
 		return nil
 	}
-	if mutation.SetsType {
-		return b.applyColumnType(table, mutation)
-	}
-	if mutation.RefusesNullKey && b.inPrimaryKey(table, mutation.ColumnName) {
-		return refused(errKeyColumnNotNull, "column %s of table %s is in a primary key, so it cannot be declared NULL",
-			mutation.ColumnName, table.Name)
-	}
-	return b.replaceColumn(table, mutation)
+	return columnNotFound(mutation.Table.Name, mutation.Column)
 }
 
 // replaceColumn replaces a table's column with the mutation's definition, as MySQL MODIFY
 // COLUMN does, and moves it where the mutation places it.
 //
 // Takes table (*sqlmodel.Table) which holds the column.
-// Takes mutation (*ast.CatalogueMutation) which names the column and carries the new
+// Takes mutation (*ast.AlterColumn) which names the column and carries the new
 // definition.
+// Takes definition (*sqlmodel.Column) which supplies the replacement column definition.
 //
 // Returns error when the table has no such column or the placement's anchor is missing.
-func (b *catalogueBuilder) replaceColumn(table *sqlmodel.Table, mutation *ast.CatalogueMutation) error {
-	altered := mutation.Columns[0]
+func (b *catalogueBuilder) replaceColumn(table *sqlmodel.Table, mutation *ast.AlterColumn, definition *sqlmodel.Column) error {
+	altered := *definition
 	b.resolveCustomColumnType(&altered)
+	if err := b.refuseNullDropWithoutDefault(table, mutation, &altered); err != nil {
+		return err
+	}
 	for index := range table.Columns {
-		if b.sameName(table.Columns[index].Name, mutation.ColumnName) {
+		if b.sameName(table.Columns[index].Name, mutation.Column) {
 			altered.Origin = table.Columns[index].Origin
-			if mutation.KeepsUnstated {
+			if b.info.DDL.RedefinitionKeepsUnstated {
 				keepUnstated(&altered, &table.Columns[index])
 			}
-			b.keepKeyColumnNotNull(table, &altered, mutation.ColumnName)
+			b.keepKeyColumnNotNull(table, &altered, mutation.Column)
 			table.Columns[index] = altered
-			if mutation.DropsColumnChecks {
-				dropColumnConstraints(table, sqlmodel.ConstraintCheck, func(column string) bool { return b.sameName(column, mutation.ColumnName) })
+			if b.info.DDL.ColumnChecksBelongToColumn {
+				dropColumnConstraints(table, sqlmodel.ConstraintCheck, func(column string) bool { return b.sameName(column, mutation.Column) })
 			}
-			b.renameKeyColumns(table, mutation.ColumnName, altered.Name)
-			b.propagateColumnChange(table, mutation, func(column *sqlmodel.Column) {
+			b.renameKeyColumns(table, mutation.Column, altered.Name)
+			b.propagateColumnChange(table, mutation.Column, mutation.Only, func(column *sqlmodel.Column) {
 				origin := column.Origin
 				*column = cloneColumn(&altered)
 				column.Origin = origin
@@ -327,49 +548,48 @@ func (b *catalogueBuilder) replaceColumn(table *sqlmodel.Table, mutation *ast.Ca
 			return b.moveColumn(table, altered.Name, mutation.Placement)
 		}
 	}
-	return columnNotFound(mutation)
+	return columnNotFound(mutation.Table.Name, mutation.Column)
 }
 
-// annotatesView reports whether an ALTER mutation changes no column, only the relation's
-// engine-specific metadata, and names a view, such as a policy a dialect records on a
-// continuous aggregate or a materialised view; such a mutation changes nothing the
-// catalogue holds.
+// applyRelationMetadata checks the relation named by a dialect-specific annotation.
 //
-// Takes mutation (*ast.CatalogueMutation) which is the mutation.
+// Takes metadata (*ast.RelationMetadata) which names the annotated relation.
 //
-// Returns bool which is true for an annotation of a view.
-func (b *catalogueBuilder) annotatesView(mutation *ast.CatalogueMutation) bool {
-	if changesColumn(mutation) {
-		return false
+// Returns error which reports a missing or invalid relation target.
+func (b *catalogueBuilder) applyRelationMetadata(metadata *ast.RelationMetadata) error {
+	if b.catalogue.LookupView(metadata.Relation.Schema, metadata.Relation.Name) != nil {
+		return nil
 	}
-	return b.catalogue.LookupView(mutation.SchemaName, mutation.TableName) != nil
+	_, err := b.findTable(metadata.Relation.Schema, metadata.Relation.Name)
+	return err
 }
 
 // applyColumnNullability sets whether a table's column may hold NULL, as a SET NOT NULL
 // or DROP NOT NULL does, leaving the rest of the column as it was.
 //
 // Takes table (*sqlmodel.Table) which holds the column.
-// Takes mutation (*ast.CatalogueMutation) which names the column and the change.
+// Takes mutation (*ast.AlterColumn) which names the column and the change.
+// Takes nullable (bool) which permits NULL in the column when true.
 //
 // Returns error when the table has no such column.
-func (b *catalogueBuilder) applyColumnNullability(table *sqlmodel.Table, mutation *ast.CatalogueMutation) error {
+func (b *catalogueBuilder) applyColumnNullability(table *sqlmodel.Table, mutation *ast.AlterColumn, nullable bool) error {
 	for index := range table.Columns {
-		if b.sameName(table.Columns[index].Name, mutation.ColumnName) {
-			if mutation.DropsNotNull && b.postgresFamily() && b.inPrimaryKey(table, table.Columns[index].Name) {
+		if b.sameName(table.Columns[index].Name, mutation.Column) {
+			if nullable && b.info.DDL.KeyColumnsRefuseDropNotNull && b.inPrimaryKey(table, table.Columns[index].Name) {
 				return refused(errKeyColumnNotNull, "column %s of table %s is in a primary key, so it cannot drop NOT NULL",
 					table.Columns[index].Name, table.Name)
 			}
-			table.Columns[index].Nullable = mutation.DropsNotNull
-			if mutation.DropsNotNull {
-				dropColumnConstraints(table, sqlmodel.ConstraintNotNull, func(column string) bool { return b.sameName(column, mutation.ColumnName) })
+			table.Columns[index].Nullable = nullable
+			if nullable {
+				dropColumnConstraints(table, sqlmodel.ConstraintNotNull, func(column string) bool { return b.sameName(column, mutation.Column) })
 			}
-			b.propagateColumnChange(table, mutation, func(column *sqlmodel.Column) {
-				column.Nullable = mutation.DropsNotNull
+			b.propagateColumnChange(table, mutation.Column, mutation.Only, func(column *sqlmodel.Column) {
+				column.Nullable = nullable
 			})
 			return nil
 		}
 	}
-	return columnNotFound(mutation)
+	return columnNotFound(mutation.Table.Name, mutation.Column)
 }
 
 // applyColumnDefault sets whether a table's column has a default, as a SET DEFAULT or
@@ -377,17 +597,18 @@ func (b *catalogueBuilder) applyColumnNullability(table *sqlmodel.Table, mutatio
 // mutation places it.
 //
 // Takes table (*sqlmodel.Table) which holds the column.
-// Takes mutation (*ast.CatalogueMutation) which names the column and the change.
+// Takes mutation (*ast.AlterColumn) which names the column and the change.
+// Takes present (bool) which reports whether the statement sets a default.
 //
 // Returns error when the table has no such column or the placement's anchor is missing.
-func (b *catalogueBuilder) applyColumnDefault(table *sqlmodel.Table, mutation *ast.CatalogueMutation) error {
-	column := b.namedColumn(table.Columns, mutation.ColumnName)
+func (b *catalogueBuilder) applyColumnDefault(table *sqlmodel.Table, mutation *ast.AlterColumn, present bool) error {
+	column := b.namedColumn(table.Columns, mutation.Column)
 	if column == nil {
-		return columnNotFound(mutation)
+		return columnNotFound(mutation.Table.Name, mutation.Column)
 	}
-	column.HasDefault = mutation.SetsDefault
-	b.propagateColumnChange(table, mutation, func(inherited *sqlmodel.Column) {
-		inherited.HasDefault = mutation.SetsDefault
+	column.HasDefault = present
+	b.propagateColumnChange(table, mutation.Column, mutation.Only, func(inherited *sqlmodel.Column) {
+		inherited.HasDefault = present
 	})
 	return b.moveColumn(table, column.Name, mutation.Placement)
 }
@@ -398,13 +619,15 @@ func (b *catalogueBuilder) applyColumnDefault(table *sqlmodel.Table, mutation *a
 // names a NOT NULL domain makes the column NOT NULL.
 //
 // Takes table (*sqlmodel.Table) which holds the column.
-// Takes mutation (*ast.CatalogueMutation) which names the column and carries the new
-// type.
+// Takes mutation (*ast.AlterColumn) which names the column and carries the new type.
+// Takes definition (*sqlmodel.Column) which supplies the replacement column definition.
 //
 // Returns error when the table has no such column.
-func (b *catalogueBuilder) applyColumnType(table *sqlmodel.Table, mutation *ast.CatalogueMutation) error {
-	changed := mutation.Columns[0]
-	b.resolveCustomColumnType(&changed)
+func (b *catalogueBuilder) applyColumnType(table *sqlmodel.Table, mutation *ast.AlterColumn, definition *sqlmodel.Column) error {
+	changed := *definition
+	if err := b.resolveStoredColumnType(table.Schema, table.Name, &changed); err != nil {
+		return err
+	}
 	retype := func(column *sqlmodel.Column) {
 		column.SQLType = cloneSQLType(changed.SQLType)
 		column.ArrayDimensions = changed.ArrayDimensions
@@ -414,46 +637,51 @@ func (b *catalogueBuilder) applyColumnType(table *sqlmodel.Table, mutation *ast.
 		}
 	}
 	for index := range table.Columns {
-		if b.sameName(table.Columns[index].Name, mutation.ColumnName) {
+		if b.sameName(table.Columns[index].Name, mutation.Column) {
 			retype(&table.Columns[index])
-			b.propagateColumnChange(table, mutation, retype)
+			b.propagateColumnChange(table, mutation.Column, mutation.Only, retype)
 			return nil
 		}
 	}
-	return columnNotFound(mutation)
+	return columnNotFound(mutation.Table.Name, mutation.Column)
 }
 
 // applyAlterTableRenameColumn renames a column of an existing table, and of every table
 // that inherits it, or of a view.
 //
-// Takes mutation (*ast.CatalogueMutation) which holds the old and new column names.
+// Takes rename (*ast.RenameColumn) which holds the old and new column names.
 //
 // Returns error when the target table or column is not found, or the table already has a
 // column under the new name.
-func (b *catalogueBuilder) applyAlterTableRenameColumn(mutation *ast.CatalogueMutation) error {
-	table, err := b.findTable(mutation.SchemaName, mutation.TableName)
+func (b *catalogueBuilder) applyAlterTableRenameColumn(rename *ast.RenameColumn) error {
+	table, err := b.findTable(rename.Table.Schema, rename.Table.Name)
 	if err != nil {
-		if _, view := b.findView(mutation.SchemaName, mutation.TableName); view != nil {
-			return b.renameViewColumn(mutation)
+		if _, view := b.findView(rename.Table.Schema, rename.Table.Name); view != nil {
+			return b.renameViewColumn(rename)
 		}
 		return err
 	}
-	column := b.namedColumn(table.Columns, mutation.ColumnName)
+	column := b.namedColumn(table.Columns, rename.From)
 	if column == nil {
-		return columnNotFound(mutation)
+		return columnNotFound(rename.Table.Name, rename.From)
 	}
-	if !b.sameName(mutation.ColumnName, mutation.NewName) && b.hasColumn(table.Columns, mutation.NewName) {
-		return duplicateObject("column %s already exists in table %s", mutation.NewName, table.Name)
+	if !b.sameName(rename.From, rename.To) && b.hasColumn(table.Columns, rename.To) {
+		return duplicateObject("column %s already exists in table %s", rename.To, table.Name)
 	}
-	if !b.sameName(mutation.ColumnName, mutation.NewName) {
-		if err := b.refuseCheckedColumn(table, mutation.ColumnName, false); err != nil {
+	if !b.sameName(rename.From, rename.To) {
+		if err := b.refuseCheckedColumn(table, rename.From, false); err != nil {
+			return err
+		}
+		if err := b.refusePartReaders(table, func(name string) bool { return b.sameName(name, rename.From) }, rename.To); err != nil {
 			return err
 		}
 	}
-	column.Name = mutation.NewName
-	b.renameKeyColumns(table, mutation.ColumnName, mutation.NewName)
-	b.propagateColumnChange(table, mutation, func(inherited *sqlmodel.Column) {
-		inherited.Name = mutation.NewName
+	b.renameSource(sourceColumn(table.Schema, table.Name, column.Name), sourceColumn(table.Schema, table.Name, rename.To))
+	column.Name = rename.To
+	b.renameKeyColumns(table, rename.From, rename.To)
+	b.renameAttributeNames(table, rename.From, rename.To)
+	b.propagateColumnChange(table, rename.From, rename.Only, func(inherited *sqlmodel.Column) {
+		inherited.Name = rename.To
 	})
 	return nil
 }
@@ -462,20 +690,20 @@ func (b *catalogueBuilder) applyAlterTableRenameColumn(mutation *ast.CatalogueMu
 // unqualified name found along the search path. A mutation restricted to one kind of
 // object renames only an object of that kind.
 //
-// Takes mutation (*ast.CatalogueMutation) which holds the old and new names.
+// Takes mutation (*ast.RenameRelation) which holds the old and new names.
 //
 // Returns error when no object of the kind has the old name, or the schema already holds
 // one under the new name.
-func (b *catalogueBuilder) applyAlterTableRenameTable(mutation *ast.CatalogueMutation) error {
-	switch b.relationKind(mutation) {
+func (b *catalogueBuilder) applyAlterTableRenameTable(mutation *ast.RenameRelation) error {
+	switch b.relationKind(&mutation.AlteredRelation) {
 	case ast.ObjectKindTable:
 		return b.renameTable(mutation)
 	case ast.ObjectKindView:
 		return b.renameView(mutation)
 	case ast.ObjectKindSequence:
-		return b.moveSequence(mutation.SchemaName, mutation.TableName, "", mutation.NewName)
+		return b.moveSequence(mutation.Table.Schema, mutation.Table.Name, "", mutation.NewName)
 	default:
-		return b.missingRelation(mutation)
+		return b.missingRelation(&mutation.AlteredRelation)
 	}
 }
 
@@ -485,21 +713,21 @@ func (b *catalogueBuilder) applyAlterTableRenameTable(mutation *ast.CatalogueMut
 // A mutation restricted to one kind of object moves only an object of that kind. Moving
 // an object to the schema it is in changes nothing.
 //
-// Takes mutation (*ast.CatalogueMutation) which holds the object's name and the target
+// Takes mutation (*ast.MoveRelation) which holds the object's name and the target
 // schema's name.
 //
 // Returns error when no object of the kind has the name, or the target schema already
 // holds one under it.
-func (b *catalogueBuilder) applyAlterTableSetSchema(mutation *ast.CatalogueMutation) error {
-	switch b.relationKind(mutation) {
+func (b *catalogueBuilder) applyAlterTableSetSchema(mutation *ast.MoveRelation) error {
+	switch b.relationKind(&mutation.AlteredRelation) {
 	case ast.ObjectKindTable:
 		return b.moveTable(mutation)
 	case ast.ObjectKindView:
 		return b.moveView(mutation)
 	case ast.ObjectKindSequence:
-		return b.moveSequence(mutation.SchemaName, mutation.TableName, mutation.NewName, "")
+		return b.moveSequence(mutation.Table.Schema, mutation.Table.Name, mutation.NewSchema, "")
 	default:
-		return b.missingRelation(mutation)
+		return b.missingRelation(&mutation.AlteredRelation)
 	}
 }
 
@@ -509,16 +737,16 @@ func (b *catalogueBuilder) applyAlterTableSetSchema(mutation *ast.CatalogueMutat
 // named schema or the first schema on the search path holding a table, view or sequence
 // of that name.
 //
-// Takes mutation (*ast.CatalogueMutation) which names the object.
+// Takes mutation (*ast.AlteredRelation) which names the object.
 //
 // Returns ast.ObjectKind which is the kind, or ast.ObjectKindAny when no object has the
 // name.
-func (b *catalogueBuilder) relationKind(mutation *ast.CatalogueMutation) ast.ObjectKind {
+func (b *catalogueBuilder) relationKind(mutation *ast.AlteredRelation) ast.ObjectKind {
 	if mutation.TargetKind != ast.ObjectKindAny {
 		return mutation.TargetKind
 	}
-	key := b.key(mutation.TableName)
-	schema := b.schemaHolding(mutation.SchemaName, func(candidate *sqlmodel.Schema) bool {
+	key := b.key(mutation.Table.Name)
+	schema := b.schemaHolding(mutation.Table.Schema, func(candidate *sqlmodel.Schema) bool {
 		return candidate.Tables[key] != nil || candidate.Views[key] != nil || candidate.Sequences[key] != nil
 	})
 	switch {
@@ -535,34 +763,44 @@ func (b *catalogueBuilder) relationKind(mutation *ast.CatalogueMutation) ast.Obj
 
 // missingRelation reports that a rename or a move names no table, view or sequence.
 //
-// Takes mutation (*ast.CatalogueMutation) which names the object.
+// Takes mutation (*ast.AlteredRelation) which names the object.
 //
 // Returns error which matches errUnknownObject.
-func (b *catalogueBuilder) missingRelation(mutation *ast.CatalogueMutation) error {
-	return unknownObject(tableNotFoundFormat, mutation.TableName, b.searchedSchemas(mutation.SchemaName))
+func (b *catalogueBuilder) missingRelation(mutation *ast.AlteredRelation) error {
+	return unknownObject(tableNotFoundFormat, mutation.Table.Name, b.searchedSchemas(mutation.Table.Schema))
 }
 
 // renameTable renames a table within its schema.
 //
-// Takes mutation (*ast.CatalogueMutation) which names the table and its new name.
+// Takes mutation (*ast.RenameRelation) which names the table and its new name.
 //
 // Returns error when there is no such table, or the schema already holds a table or view
 // under the new name.
-func (b *catalogueBuilder) renameTable(mutation *ast.CatalogueMutation) error {
-	key := b.key(mutation.TableName)
-	schema := b.schemaHolding(mutation.SchemaName, func(candidate *sqlmodel.Schema) bool { return candidate.Tables[key] != nil })
+func (b *catalogueBuilder) renameTable(mutation *ast.RenameRelation) error {
+	key := b.key(mutation.Table.Name)
+	schema := b.schemaHolding(mutation.Table.Schema, func(candidate *sqlmodel.Schema) bool { return candidate.Tables[key] != nil })
 	if schema == nil {
-		return unknownObject(tableNotFoundFormat, mutation.TableName, b.searchedSchemas(mutation.SchemaName))
+		return unknownObject(tableNotFoundFormat, mutation.Table.Name, b.searchedSchemas(mutation.Table.Schema))
 	}
 	if b.relationTaken(schema, mutation.NewName, key) {
-		return duplicateObject("relation %s already exists", qualifiedName(schema.Name, mutation.NewName))
+		return duplicateObject(relationExistsFormat, qualifiedName(schema.Name, mutation.NewName))
 	}
-	if err := b.applyRenameToViews(mutation.TableName, mutation.NewName); err != nil {
+	if err := b.refuseIndexHeldNewName(schema, mutation); err != nil {
+		return err
+	}
+	if err := b.refuseRenamedGeneratedNames(schema, schema.Tables[key], mutation.NewName); err != nil {
+		return err
+	}
+	if err := b.applyRenameToViews(schema.Name, mutation.Table.Name, mutation.NewName); err != nil {
 		return err
 	}
 	table := schema.Tables[key]
+	b.renameSource(sourceColumn(schema.Name, table.Name, ""), sourceColumn(schema.Name, mutation.NewName, ""))
 	b.retargetForeignKeys(schema.Name, table.Name, schema.Name, mutation.NewName)
-	b.renameGeneratedNames(table, mutation.NewName)
+	if b.hasRecordUsers {
+		b.retargetType(schema.Name, table.Name, schema.Name, mutation.NewName)
+	}
+	b.rules.RenameGeneratedNames(table, mutation.NewName)
 	delete(schema.Tables, key)
 	table.Name = mutation.NewName
 	schema.Tables[b.key(mutation.NewName)] = table
@@ -573,28 +811,36 @@ func (b *catalogueBuilder) renameTable(mutation *ast.CatalogueMutation) error {
 // moveTable moves a table to another schema, creating the target schema when the
 // catalogue does not hold it yet.
 //
-// Takes mutation (*ast.CatalogueMutation) which names the table and the target schema.
+// Takes mutation (*ast.MoveRelation) which names the table and the target schema.
 //
 // Returns error when there is no such table, or the target schema already holds a table
 // or view under its name.
-func (b *catalogueBuilder) moveTable(mutation *ast.CatalogueMutation) error {
-	key := b.key(mutation.TableName)
-	source := b.schemaHolding(mutation.SchemaName, func(candidate *sqlmodel.Schema) bool { return candidate.Tables[key] != nil })
+func (b *catalogueBuilder) moveTable(mutation *ast.MoveRelation) error {
+	key := b.key(mutation.Table.Name)
+	source := b.schemaHolding(mutation.Table.Schema, func(candidate *sqlmodel.Schema) bool { return candidate.Tables[key] != nil })
 	if source == nil {
-		return unknownObject(tableNotFoundFormat, mutation.TableName, b.searchedSchemas(mutation.SchemaName))
+		return unknownObject(tableNotFoundFormat, mutation.Table.Name, b.searchedSchemas(mutation.Table.Schema))
 	}
-	target := b.resolveSchema(mutation.NewName)
+	target := b.resolveSchema(mutation.NewSchema)
 	if target == source {
 		return nil
 	}
 	table := source.Tables[key]
 	if b.relationTaken(target, table.Name, "") {
-		return duplicateObject("relation %s already exists", qualifiedName(target.Name, table.Name))
+		return duplicateObject(relationExistsFormat, qualifiedName(target.Name, table.Name))
 	}
+	if err := b.applyMoveToViews(source.Name, target.Name, table.Name); err != nil {
+		return err
+	}
+	b.renameSource(sourceColumn(source.Name, table.Name, ""), sourceColumn(target.Name, table.Name, ""))
 	b.retargetForeignKeys(source.Name, table.Name, target.Name, table.Name)
+	if b.hasRecordUsers {
+		b.retargetType(source.Name, table.Name, target.Name, table.Name)
+	}
 	delete(source.Tables, key)
 	table.Schema = target.Name
 	target.Tables[key] = table
+	b.restoreBrokenViews()
 	return nil
 }
 
@@ -652,44 +898,58 @@ func (b *catalogueBuilder) moveSequence(schemaName, name, targetSchema, newName 
 	return nil
 }
 
-// applyCreateSequence adds a new sequence to the catalogue, with the columns a query
-// reading it as a relation sees, unless the statement said IF NOT EXISTS and the sequence
-// exists.
+// applyCreateSequence adds a sequence and its queryable columns to the catalogue.
 //
-// Takes mutation (*ast.CatalogueMutation) which holds the sequence definition.
+// IF NOT EXISTS skips an existing sequence. OR REPLACE can replace a sequence or, on
+// MariaDB, a table.
 //
-// Returns error (always nil).
-func (b *catalogueBuilder) applyCreateSequence(mutation *ast.CatalogueMutation) error {
-	schema := b.resolveSchema(mutation.SchemaName)
-	if mutation.IfNotExists && schema.Sequences[b.key(mutation.SequenceName)] != nil {
-		return nil
+// Takes mutation (*ast.CreateSequence) which holds the sequence definition.
+// Takes origin (sqlmodel.MigrationOrigin) which identifies the migration that declared
+// the object.
+//
+// Returns error when the sequence exists and the statement is refused.
+func (b *catalogueBuilder) applyCreateSequence(mutation *ast.CreateSequence, origin sqlmodel.MigrationOrigin) error {
+	schema := b.resolveSchema(mutation.Sequence.Schema)
+	if held, taken := b.otherObjectNamed(schema, mutation.Sequence.Name, dialect.ObjectSequence); taken && held == dialect.ObjectTable && mutation.Replaces {
+		delete(schema.Tables, b.key(mutation.Sequence.Name))
+	}
+	if taken, err := b.refuseOtherObjectName(schema, mutation.Sequence.Name, dialect.ObjectSequence, mutation.IfNotExists); taken {
+		return err
+	}
+	if existing := schema.Sequences[b.key(mutation.Sequence.Name)]; existing != nil {
+		if mutation.IfNotExists {
+			return nil
+		}
+		if !mutation.Replaces {
+			return duplicateObject("sequence %s already exists", qualifiedName(schema.Name, mutation.Sequence.Name))
+		}
 	}
 	columns := cloneColumns(mutation.Columns)
 	for index := range columns {
-		columns[index].Origin = mutation.Origin
+		columns[index].Origin = origin
 	}
-	schema.Sequences[b.key(mutation.SequenceName)] = &sqlmodel.Sequence{
-		Name:          mutation.SequenceName,
+	schema.Sequences[b.key(mutation.Sequence.Name)] = &sqlmodel.Sequence{
+		Name:          mutation.Sequence.Name,
 		Schema:        schema.Name,
-		OwnedByTable:  mutation.OwnedByTable,
-		OwnedByColumn: mutation.OwnedByColumn,
+		OwnedByTable:  mutation.Owner.Table.Name,
+		OwnedByColumn: mutation.Owner.Column,
 		Columns:       columns,
-		Origin:        mutation.Origin,
+		Origin:        origin,
 	}
 	return nil
 }
 
 // applyDropSequence removes a sequence from the catalogue.
 //
-// Takes mutation (*ast.CatalogueMutation) which identifies the sequence to drop.
+// Takes mutation (*ast.DropSequence) which identifies the sequence to drop.
 //
 // Returns error when no sequence of the name exists and the statement did not say IF
 // EXISTS.
-func (b *catalogueBuilder) applyDropSequence(mutation *ast.CatalogueMutation) error {
-	key := b.key(mutation.SequenceName)
-	schema := b.schemaHolding(mutation.SchemaName, func(candidate *sqlmodel.Schema) bool { return candidate.Sequences[key] != nil })
+func (b *catalogueBuilder) applyDropSequence(mutation *ast.DropSequence) error {
+	key := b.key(mutation.Sequence.Name)
+	schema := b.schemaHolding(mutation.Sequence.Schema, func(candidate *sqlmodel.Schema) bool { return candidate.Sequences[key] != nil })
 	if schema == nil {
-		return missingDropTarget(mutation, "sequence %s not found in schema %s", mutation.SequenceName, b.searchedSchemas(mutation.SchemaName))
+		return missingDropTarget(mutation.IfExists, "sequence %s not found in schema %s", mutation.Sequence.Name, b.searchedSchemas(mutation.Sequence.Schema))
 	}
 	delete(schema.Sequences, key)
 	return nil
@@ -698,27 +958,34 @@ func (b *catalogueBuilder) applyDropSequence(mutation *ast.CatalogueMutation) er
 // applyAlterTableAddConstraint appends new constraints to an existing table, and records
 // the primary key an ADD PRIMARY KEY declares.
 //
-// Takes mutation (*ast.CatalogueMutation) which holds the constraints to add.
+// Takes mutation (*ast.AddConstraint) which holds the constraints to add.
+// Takes origin (sqlmodel.MigrationOrigin) which identifies the migration that declared
+// the object.
 //
-// Returns error when the target table is not found.
-func (b *catalogueBuilder) applyAlterTableAddConstraint(mutation *ast.CatalogueMutation) error {
-	table, err := b.findTable(mutation.SchemaName, mutation.TableName)
+// Returns error when the target table is not found, or a constraint's name is taken.
+func (b *catalogueBuilder) applyAlterTableAddConstraint(mutation *ast.AddConstraint, origin sqlmodel.MigrationOrigin) error {
+	table, err := b.findTable(mutation.Table.Schema, mutation.Table.Name)
 	if err != nil {
 		return err
+	}
+	if b.info.DDL.AddConstraintRefusesTakenName && !mutation.FromDefinition {
+		if taken, err := b.refuseTakenConstraintName(table, mutation); taken {
+			return err
+		}
 	}
 	added, err := b.newNotNull(table, slices.Clone(mutation.Constraints))
 	if err != nil {
 		return err
 	}
-	if err := b.refuseDuplicateKeyNames(table, added); err != nil {
+	if err := b.refuseAddedConstraints(table, mutation, added); err != nil {
 		return err
 	}
 	for index := range added {
-		added[index].Origin = mutation.Origin
+		added[index].Origin = origin
 	}
 	if len(mutation.PrimaryKey) > 0 {
 		added = b.withPrimaryKeyConstraint(added, mutation.PrimaryKey, primaryKeyName(table))
-		if mutation.ReplacesHiddenKey {
+		if b.info.DDL.AddedPrimaryKeyReplacesHidden {
 			b.dropHiddenKey(table, mutation.PrimaryKey)
 		}
 		dropPrimaryKey(table)
@@ -728,13 +995,57 @@ func (b *catalogueBuilder) applyAlterTableAddConstraint(mutation *ast.CatalogueM
 	b.keepNotNull(table, added)
 	if len(mutation.PrimaryKey) > 0 {
 		table.PrimaryKey = mutation.PrimaryKey
-		if b.mysqlFamily() {
+		if b.info.DDL.ForeignKeysNeedIndexes {
 			b.dropImplicitIndexes(table, mutation.PrimaryKey)
 		}
 	}
 	b.nameConstraints(table, from, false)
+	b.declareNames(table, nil, nil, mutation.ReadingClauses)
+	b.addUnmodelledConstraint(table, mutation)
 	if len(mutation.PrimaryKey) > 0 {
 		b.propagatePrimaryKey(table)
+	}
+	return nil
+}
+
+// refuseAddedConstraints rejects name conflicts, duplicate UNIQUE constraints and missing
+// foreign key targets before adding constraints.
+//
+// Takes table (*sqlmodel.Table) which is the table, holding its constraints so far.
+// Takes mutation (*ast.AddConstraint) which holds the constraints to add.
+// Takes added ([]sqlmodel.Constraint) which are the constraints the statement adds.
+//
+// Returns error when an added constraint is refused.
+func (b *catalogueBuilder) refuseAddedConstraints(table *sqlmodel.Table, mutation *ast.AddConstraint, added []sqlmodel.Constraint) error {
+	if err := b.refuseAddedConstraintNames(table, mutation, added); err != nil {
+		return err
+	}
+	if err := b.refuseDuplicateUnique(table, added); err != nil {
+		return err
+	}
+	return b.refuseMissingForeignKeyTargets(table, added)
+}
+
+// refuseDuplicateUnique refuses a UNIQUE constraint over the columns, in their order, of
+// a UNIQUE constraint the table has, on an engine that refuses it, as DuckDB does.
+//
+// Takes table (*sqlmodel.Table) which is the table, holding its constraints so far.
+// Takes added ([]sqlmodel.Constraint) which are the constraints the statement adds.
+//
+// Returns error when an added UNIQUE constraint repeats one of the table's.
+func (b *catalogueBuilder) refuseDuplicateUnique(table *sqlmodel.Table, added []sqlmodel.Constraint) error {
+	if !b.info.DuplicateUniqueRefused {
+		return nil
+	}
+	for _, constraint := range added {
+		if constraint.Kind != sqlmodel.ConstraintUnique {
+			continue
+		}
+		for _, existing := range table.Constraints {
+			if existing.Kind == sqlmodel.ConstraintUnique && slices.EqualFunc(existing.Columns, constraint.Columns, b.sameName) {
+				return duplicateObject("table %s already has the constraint UNIQUE(%s)", table.Name, strings.Join(constraint.Columns, ", "))
+			}
+		}
 	}
 	return nil
 }
@@ -762,30 +1073,32 @@ func (b *catalogueBuilder) dropHiddenKey(table *sqlmodel.Table, primaryKey []str
 // in-place form would otherwise leak references to dropped constraints through the
 // underlying array.
 //
-// Takes mutation (*ast.CatalogueMutation) which identifies the constraint to drop.
+// Takes drop (*ast.DropConstraint) which identifies the constraint to drop.
 //
 // Returns error when the target table is not found.
-func (b *catalogueBuilder) applyAlterTableDropConstraint(mutation *ast.CatalogueMutation) error {
-	table, err := b.findTable(mutation.SchemaName, mutation.TableName)
+func (b *catalogueBuilder) applyAlterTableDropConstraint(drop *ast.DropConstraint) error {
+	table, err := b.findTable(drop.Table.Schema, drop.Table.Name)
 	if err != nil {
 		return err
 	}
-	if mutation.DropsPrimaryKey {
+	if drop.PrimaryKey {
 		dropPrimaryKey(table)
 		return nil
 	}
-	if err := b.refuseKeyNotNullDrop(table, mutation.ConstraintName); err != nil {
+	if err := b.refuseKeyNotNullDrop(table, drop.Name); err != nil {
 		return err
 	}
-	if mutation.RefusesUnknownConstraint {
-		if handled, err := b.dropDeclaredName(table, mutation.ConstraintName); handled || err != nil {
+	if b.info.DDL.DropConstraintRefusesUnknown && !drop.IfConstraintExists && !b.holdsUnmodelledConstraint(table, drop.Name) {
+		if handled, err := b.dropDeclaredName(table, drop.Name); handled || err != nil {
 			return err
 		}
 	}
+	b.forgetReader(table, drop.Name)
+	b.dropUnmodelledConstraint(table, drop.Name)
 	filtered := make([]sqlmodel.Constraint, 0, len(table.Constraints))
 	for _, constraint := range table.Constraints {
 		switch {
-		case !b.sameName(constraint.Name, mutation.ConstraintName), b.keepsColumnCheck(&constraint):
+		case !b.sameName(constraint.Name, drop.Name), b.keepsColumnCheck(&constraint):
 			filtered = append(filtered, constraint)
 		case constraint.Kind == sqlmodel.ConstraintPrimaryKey:
 			table.PrimaryKey = nil
@@ -794,22 +1107,22 @@ func (b *catalogueBuilder) applyAlterTableDropConstraint(mutation *ast.Catalogue
 		}
 	}
 	if len(filtered) == len(table.Constraints) {
-		if column := b.defaultNotNullColumn(table, mutation.ConstraintName); column != "" {
+		if column := b.defaultNotNullColumn(table, drop.Name); column != "" {
 			b.allowNull(table, []string{column})
 		}
-		b.dropUniqueIndexConstraint(table, mutation.ConstraintName)
+		b.dropUniqueIndexConstraint(table, drop.Name)
 	}
 	table.Constraints = filtered
 	return nil
 }
 
-// dropUniqueIndexConstraint drops the unique index DROP CONSTRAINT names on CockroachDB,
-// which since 26.4 lists every unique index as a unique constraint.
+// dropUniqueIndexConstraint drops the unique index DROP CONSTRAINT names, on an engine
+// that lists every unique index as a unique constraint, as CockroachDB does since 26.4.
 //
 // Takes table (*sqlmodel.Table) which holds the index.
 // Takes name (string) which is the name dropped.
 func (b *catalogueBuilder) dropUniqueIndexConstraint(table *sqlmodel.Table, name string) {
-	if b.constraintNames != dialect.ConstraintNamesCockroachDB {
+	if !b.info.DDL.UniqueIndexesAreConstraints {
 		return
 	}
 	table.Indexes = slices.DeleteFunc(slices.Clone(table.Indexes), func(index sqlmodel.Index) bool {
@@ -817,36 +1130,71 @@ func (b *catalogueBuilder) dropUniqueIndexConstraint(table *sqlmodel.Table, name
 	})
 }
 
-// declaredNames are the names a SQLite table's definitions give its keys, which DROP
-// CONSTRAINT refuses to drop, and its columns' DEFAULT and COLLATE clauses, which DROP
-// CONSTRAINT drops, leaving the clause as it was.
+// declaredNames tracks named keys and column clauses for SQLite ALTER TABLE statements.
+//
+// It also records which clauses read each column so DROP COLUMN can detect dependencies.
 type declaredNames struct {
 	// keys holds the primary key and unique constraint names.
 	keys []string
 
-	// attributes holds the DEFAULT and COLLATE names.
-	attributes []string
+	// attributes holds the DEFAULT, COLLATE and generated expression names, with the column
+	// each belongs to.
+	attributes []ast.ColumnClauseName
+
+	// readers holds the checks, foreign keys and generated columns, with the columns each
+	// reads.
+	readers []ast.ReadingClause
 }
 
-// declareNames records the key and attribute names a CREATE TABLE or ADD COLUMN gives.
+// declareNames records the key and attribute names, and the clauses reading columns, a
+// CREATE TABLE, ADD COLUMN or ADD CONSTRAINT gives.
 //
 // Takes table (*sqlmodel.Table) which is the table.
-// Takes mutation (*ast.CatalogueMutation) which holds the names.
-func (b *catalogueBuilder) declareNames(table *sqlmodel.Table, mutation *ast.CatalogueMutation) {
-	if b.declaredNames == nil || len(mutation.KeyNames)+len(mutation.AttributeNames) == 0 {
+// Takes keys ([]string) which lists the declared key names.
+// Takes attributes ([]ast.ColumnClauseName) which identifies named column clauses.
+// Takes readers ([]ast.ReadingClause) which identifies clauses that reference columns.
+func (b *catalogueBuilder) declareNames(table *sqlmodel.Table, keys []string, attributes []ast.ColumnClauseName, readers []ast.ReadingClause) {
+	if b.declaredNames == nil || len(keys)+len(attributes)+len(readers) == 0 {
 		return
 	}
 	names := b.declaredNames[table]
 	if names == nil {
-		names = &declaredNames{keys: nil, attributes: nil}
+		names = &declaredNames{keys: nil, attributes: nil, readers: nil}
 		b.declaredNames[table] = names
 	}
-	names.keys = append(names.keys, mutation.KeyNames...)
-	names.attributes = append(names.attributes, mutation.AttributeNames...)
+	names.keys = append(names.keys, keys...)
+	names.attributes = append(names.attributes, attributes...)
+	names.readers = append(slices.Clip(names.readers), readers...)
+}
+
+// refuseReadColumnDrop refuses a DROP COLUMN that would leave a check, foreign key or
+// generated column of the table reading a column it drops, as SQLite refuses it. A clause
+// the dropped column's own definition holds goes with the column.
+//
+// Takes table (*sqlmodel.Table) which is the table.
+// Takes drop (*ast.DropColumn) which is the DROP COLUMN.
+//
+// Returns error when a clause that stays reads a dropped column.
+func (b *catalogueBuilder) refuseReadColumnDrop(table *sqlmodel.Table, drop *ast.DropColumn) error {
+	names := b.declaredNames[table]
+	if names == nil {
+		return nil
+	}
+	dropped := func(column string) bool { return b.columnDroppedBy(column, drop) }
+	for _, reader := range names.readers {
+		if reader.Column != "" && dropped(reader.Column) {
+			continue
+		}
+		if slices.ContainsFunc(reader.Reads, dropped) {
+			return refused(errColumnRead, "cannot drop column %s while a check, foreign key, generated column or index of table %s reads it",
+				drop.Name, table.Name)
+		}
+	}
+	return nil
 }
 
 // dropDeclaredName applies a SQLite DROP CONSTRAINT to the names the catalogue holds no
-// constraint for: it refuses a key's name or a unique constraint's, drops an attribute's
+// constraint for. It refuses a key's name or a unique constraint's, drops an attribute's
 // name, and refuses a name the table does not have, as SQLite 3.54 does.
 //
 // Takes table (*sqlmodel.Table) which is the table.
@@ -856,8 +1204,8 @@ func (b *catalogueBuilder) declareNames(table *sqlmodel.Table, mutation *ast.Cat
 // Returns error when SQLite refuses the drop.
 func (b *catalogueBuilder) dropDeclaredName(table *sqlmodel.Table, name string) (bool, error) {
 	names := b.declaredNames[table]
-	isKey := func(candidate string) bool { return b.sameName(candidate, name) }
-	if names != nil && slices.ContainsFunc(names.keys, isKey) ||
+	named := func(candidate string) bool { return b.sameName(candidate, name) }
+	if names != nil && slices.ContainsFunc(names.keys, named) ||
 		slices.ContainsFunc(table.Constraints, func(constraint sqlmodel.Constraint) bool {
 			return b.sameName(constraint.Name, name) &&
 				(constraint.Kind == sqlmodel.ConstraintUnique || constraint.Kind == sqlmodel.ConstraintPrimaryKey)
@@ -868,28 +1216,93 @@ func (b *catalogueBuilder) dropDeclaredName(table *sqlmodel.Table, name string) 
 	if slices.ContainsFunc(table.Constraints, func(constraint sqlmodel.Constraint) bool { return b.sameName(constraint.Name, name) }) {
 		return false, nil
 	}
-	if names != nil && slices.ContainsFunc(names.attributes, isKey) {
-		names.attributes = slices.DeleteFunc(names.attributes, isKey)
-		return true, nil
+	if names != nil {
+		if index := slices.IndexFunc(names.attributes, func(attribute ast.ColumnClauseName) bool { return named(attribute.Name) }); index >= 0 {
+			names.attributes = slices.Delete(slices.Clone(names.attributes), index, index+1)
+			return true, nil
+		}
 	}
 	return true, unknownObject("constraint %s not found in table %s", name, table.Name)
 }
 
+// dropAttributeNames forgets the names a SQLite table's dropped columns gave their
+// DEFAULT, COLLATE and generated expression clauses, and the checks and generated
+// expressions their definitions hold, as the clauses go with the column.
+//
+// Takes table (*sqlmodel.Table) which is the table.
+// Takes dropped (func(string) bool) which reports whether a column goes.
+func (b *catalogueBuilder) dropAttributeNames(table *sqlmodel.Table, dropped func(string) bool) {
+	names := b.declaredNames[table]
+	if names == nil {
+		return
+	}
+	names.attributes = slices.DeleteFunc(slices.Clone(names.attributes), func(attribute ast.ColumnClauseName) bool {
+		return dropped(attribute.Column)
+	})
+	names.readers = slices.DeleteFunc(slices.Clone(names.readers), func(reader ast.ReadingClause) bool {
+		return reader.Column != "" && dropped(reader.Column)
+	})
+}
+
+// forgetReader forgets the check or foreign key of a SQLite table a DROP CONSTRAINT
+// drops, so it no longer holds on to the columns it read.
+//
+// Takes table (*sqlmodel.Table) which is the table.
+// Takes name (string) which is the constraint's name.
+func (b *catalogueBuilder) forgetReader(table *sqlmodel.Table, name string) {
+	names := b.declaredNames[table]
+	if names == nil || name == "" {
+		return
+	}
+	names.readers = slices.DeleteFunc(slices.Clone(names.readers), func(reader ast.ReadingClause) bool {
+		return reader.Name != "" && b.sameName(reader.Name, name)
+	})
+}
+
+// renameAttributeNames moves the names a SQLite table's column gave its DEFAULT, COLLATE
+// and generated expression clauses to the column's new name, and the clauses reading the
+// column to read it under that name.
+//
+// Takes table (*sqlmodel.Table) which is the table.
+// Takes previous (string) which is the column's name before the rename.
+// Takes next (string) which is its new name.
+func (b *catalogueBuilder) renameAttributeNames(table *sqlmodel.Table, previous, next string) {
+	names := b.declaredNames[table]
+	if names == nil {
+		return
+	}
+	names.attributes = slices.Clone(names.attributes)
+	for index := range names.attributes {
+		if b.sameName(names.attributes[index].Column, previous) {
+			names.attributes[index].Column = next
+		}
+	}
+	names.readers = slices.Clone(names.readers)
+	for index := range names.readers {
+		reader := &names.readers[index]
+		if b.sameName(reader.Column, previous) {
+			reader.Column = next
+		}
+		reader.Reads = b.renamedNames(reader.Reads, previous, next)
+	}
+}
+
 // keepKeyColumnNotNull keeps a primary key's column NOT NULL when MODIFY or CHANGE
-// redefines it, as MariaDB does with a definition that says NULL.
+// redefines it, where the dialect says the engine does, as MariaDB does with a definition
+// that says NULL.
 //
 // Takes table (*sqlmodel.Table) which holds the key.
 // Takes altered (*sqlmodel.Column) which is the new definition, changed in place.
 // Takes name (string) which is the column's name before the change.
 func (b *catalogueBuilder) keepKeyColumnNotNull(table *sqlmodel.Table, altered *sqlmodel.Column, name string) {
-	if b.mysqlFamily() && b.inPrimaryKey(table, name) {
+	if b.info.DDL.RedefinedKeyColumnsStayNotNull && b.inPrimaryKey(table, name) {
 		altered.Nullable = false
 	}
 }
 
-// refuseCheckedColumn refuses renaming a column a MySQL check reads, or dropping one a
-// check reads with another column, as MySQL refuses both with error 3959. Dropping the
-// only column a check reads drops the check.
+// refuseCheckedColumn refuses renaming a column a check reads, or dropping one a check
+// reads with another column, where the dialect says the engine does, as MySQL refuses
+// both with error 3959. Dropping the only column a check reads drops the check.
 //
 // Takes table (*sqlmodel.Table) which holds the checks.
 // Takes column (string) which is the column renamed or dropped.
@@ -897,7 +1310,7 @@ func (b *catalogueBuilder) keepKeyColumnNotNull(table *sqlmodel.Table, altered *
 //
 // Returns error when a check holds on to the column.
 func (b *catalogueBuilder) refuseCheckedColumn(table *sqlmodel.Table, column string, dropping bool) error {
-	if b.constraintNames != dialect.ConstraintNamesMySQL || column == "" {
+	if !b.info.DDL.ChecksHoldColumns || column == "" {
 		return nil
 	}
 	for _, constraint := range table.Constraints {
@@ -933,7 +1346,7 @@ func (b *catalogueBuilder) keepNotNull(table *sqlmodel.Table, constraints []sqlm
 
 // newNotNull leaves out of the constraints ALTER TABLE adds a NOT NULL constraint on a
 // column that holds no NULL already, under the same name or none, and refuses one under
-// another name, as PostgreSQL does.
+// another name, on an engine that names NOT NULL constraints, as PostgreSQL does.
 //
 // Takes table (*sqlmodel.Table) which holds the columns.
 // Takes added ([]sqlmodel.Constraint) which are the constraints the statement adds.
@@ -941,7 +1354,7 @@ func (b *catalogueBuilder) keepNotNull(table *sqlmodel.Table, constraints []sqlm
 // Returns []sqlmodel.Constraint which holds the constraints to add.
 // Returns error when a NOT NULL constraint renames the one a column has.
 func (b *catalogueBuilder) newNotNull(table *sqlmodel.Table, added []sqlmodel.Constraint) ([]sqlmodel.Constraint, error) {
-	if b.constraintNames != dialect.ConstraintNamesPostgres {
+	if !b.info.DDL.NotNullConstraintsNamed {
 		return added, nil
 	}
 	kept := added[:0]
@@ -962,9 +1375,8 @@ func (b *catalogueBuilder) newNotNull(table *sqlmodel.Table, added []sqlmodel.Co
 	return kept, nil
 }
 
-// notNullName returns the name of the NOT NULL constraint that keeps a column from
-// holding NULL on PostgreSQL: the name a migration gave it, or the one PostgreSQL 18
-// generates.
+// notNullName finds the declared or engine-generated name of a column's NOT NULL
+// constraint.
 //
 // Takes table (*sqlmodel.Table) which holds the column.
 // Takes column (*sqlmodel.Column) which is the column, which holds no NULL.
@@ -976,19 +1388,21 @@ func (b *catalogueBuilder) notNullName(table *sqlmodel.Table, column *sqlmodel.C
 			return constraint.Name
 		}
 	}
-	return b.postgresNotNullName(table, column.Name)
+	generated := sqlmodel.Constraint{Name: "", Kind: sqlmodel.ConstraintNotNull, Columns: []string{column.Name},
+		ForeignTable: "", ForeignColumns: nil, Origin: sqlmodel.MigrationOrigin{}}
+	return b.rules.ConstraintNamer(table, false).Name(nameScope{builder: b}, table, &generated, nil)
 }
 
-// defaultNotNullColumn finds the column whose unnamed NOT NULL constraint PostgreSQL 18
+// defaultNotNullColumn finds the column whose unnamed NOT NULL constraint the engine
 // names as given, so DROP CONSTRAINT of that name lets the column hold NULL.
 //
 // Takes table (*sqlmodel.Table) which holds the columns.
 // Takes name (string) which is the constraint's name.
 //
-// Returns string which is the column's name, or empty on another engine or when no
-// column's constraint has the name.
+// Returns string which is the column's name, or empty on an engine that names no NOT NULL
+// constraint or when no column's constraint has the name.
 func (b *catalogueBuilder) defaultNotNullColumn(table *sqlmodel.Table, name string) string {
-	if b.constraintNames != dialect.ConstraintNamesPostgres {
+	if !b.info.DDL.NotNullConstraintsNamed {
 		return ""
 	}
 	for index := range table.Columns {
@@ -1001,14 +1415,15 @@ func (b *catalogueBuilder) defaultNotNullColumn(table *sqlmodel.Table, name stri
 }
 
 // refuseKeyNotNullDrop refuses dropping the NOT NULL constraint of a primary key's
-// column, which PostgreSQL refuses as the column is in a primary key.
+// column, on an engine that names NOT NULL constraints, as PostgreSQL refuses it as the
+// column is in a primary key.
 //
 // Takes table (*sqlmodel.Table) which holds the constraint.
 // Takes name (string) which is the constraint dropped.
 //
 // Returns error when the constraint keeps a key column from holding NULL.
 func (b *catalogueBuilder) refuseKeyNotNullDrop(table *sqlmodel.Table, name string) error {
-	if b.constraintNames != dialect.ConstraintNamesPostgres {
+	if !b.info.DDL.NotNullConstraintsNamed {
 		return nil
 	}
 	for index := range table.Columns {
@@ -1044,61 +1459,15 @@ func (b *catalogueBuilder) allowNull(table *sqlmodel.Table, names []string) {
 	}
 }
 
-// keepsColumnCheck reports whether DROP CONSTRAINT leaves a check alone, as MariaDB does
-// with a check a column declares, which only dropping or redefining the column removes.
+// keepsColumnCheck reports whether DROP CONSTRAINT leaves a check alone, as an engine
+// whose column checks belong to their column does with a check a column declares, which
+// only dropping or redefining the column removes.
 //
 // Takes constraint (*sqlmodel.Constraint) which is the constraint named.
 //
-// Returns bool which is true for a MariaDB column check.
+// Returns bool which is true for such a column check.
 func (b *catalogueBuilder) keepsColumnCheck(constraint *sqlmodel.Constraint) bool {
-	return b.constraintNames == dialect.ConstraintNamesMariaDB && constraint.Kind == sqlmodel.ConstraintCheck && len(constraint.Columns) > 0
-}
-
-// applyComment records or removes comments on catalogue tables, views, columns and enums.
-// Unsupported or missing objects are ignored.
-//
-// Takes mutation (*ast.CatalogueMutation) which names the object and holds the comment.
-//
-// Returns error (always nil).
-func (b *catalogueBuilder) applyComment(mutation *ast.CatalogueMutation) error {
-	switch {
-	case mutation.EnumName != "":
-		if enum, err := b.findEnum(mutation); err == nil {
-			enum.Comment = mutation.Comment
-		}
-	case mutation.TableName != "":
-		b.commentOnRelation(mutation)
-	}
-	return nil
-}
-
-// commentOnRelation records a comment on the table or view a mutation names, or on the
-// column of it the mutation names.
-//
-// Takes mutation (*ast.CatalogueMutation) which names the relation, and the column when
-// it comments on one.
-func (b *catalogueBuilder) commentOnRelation(mutation *ast.CatalogueMutation) {
-	if table, err := b.findTable(mutation.SchemaName, mutation.TableName); err == nil {
-		if mutation.ColumnName == "" {
-			table.Comment = mutation.Comment
-			return
-		}
-		if column := b.namedColumn(table.Columns, mutation.ColumnName); column != nil {
-			column.Comment = mutation.Comment
-		}
-		return
-	}
-	_, view := b.findView(mutation.SchemaName, mutation.TableName)
-	if view == nil {
-		return
-	}
-	if mutation.ColumnName == "" {
-		view.Comment = mutation.Comment
-		return
-	}
-	if column := b.namedColumn(view.Columns, mutation.ColumnName); column != nil {
-		column.Comment = mutation.Comment
-	}
+	return b.info.DDL.ColumnChecksBelongToColumn && constraint.Kind == sqlmodel.ConstraintCheck && len(constraint.Columns) > 0
 }
 
 // namedColumn finds a column by name, as the dialect compares names.
@@ -1118,11 +1487,12 @@ func (b *catalogueBuilder) namedColumn(columns []sqlmodel.Column, name string) *
 
 // columnNotFound reports that an ALTER TABLE names a column its table does not have.
 //
-// Takes mutation (*ast.CatalogueMutation) which names the table and the column.
+// Takes table (string) which names the table in the statement.
+// Takes column (string) which names the missing column.
 //
 // Returns error which describes the missing column.
-func columnNotFound(mutation *ast.CatalogueMutation) error {
-	return unknownObject("column %s not found in table %s", mutation.ColumnName, mutation.TableName)
+func columnNotFound(table, column string) error {
+	return unknownObject("column %s not found in table %s", column, table)
 }
 
 // keepUnstated gives a redefined column the comment, and the default or generation
@@ -1141,19 +1511,28 @@ func keepUnstated(altered, previous *sqlmodel.Column) {
 	altered.IsGenerated = previous.IsGenerated
 	altered.GeneratedKind = previous.GeneratedKind
 	altered.Hidden = previous.Hidden
+	altered.WriteOnly = previous.WriteOnly
 }
 
-// changesColumn reports whether an ALTER TABLE mutation changes a column rather than
-// annotating the relation itself.
+// refuseNullDropWithoutDefault refuses a redefinition that makes a Nullable column
+// non-Nullable while neither it nor the column gives a default, where the mutation says
+// the engine refuses it.
 //
-// Takes mutation (*ast.CatalogueMutation) which is the mutation.
+// Takes table (*sqlmodel.Table) which holds the column.
+// Takes mutation (*ast.AlterColumn) which is the redefinition.
+// Takes altered (*sqlmodel.Column) which is the new definition.
 //
-// Returns bool which is true when it names, adds or alters a column.
-func changesColumn(mutation *ast.CatalogueMutation) bool {
-	if len(mutation.Columns) > 0 || mutation.ColumnName != "" {
-		return true
+// Returns error when the engine refuses the change.
+func (b *catalogueBuilder) refuseNullDropWithoutDefault(table *sqlmodel.Table, mutation *ast.AlterColumn, altered *sqlmodel.Column) error {
+	previous := b.namedColumn(table.Columns, mutation.Column)
+	if !b.info.DDL.NonNullRedefinitionNeedsDefault || previous == nil || !previous.Nullable || altered.Nullable {
+		return nil
 	}
-	return mutation.SetsNotNull || mutation.DropsNotNull || mutation.SetsType || mutation.SetsDefault || mutation.DropsDefault
+	if altered.HasDefault || altered.IsGenerated || previous.HasDefault || previous.IsGenerated {
+		return nil
+	}
+	return refused(errNullableNeedsDefault, "column %s of table %s may hold NULL, so making it non-Nullable needs a DEFAULT "+
+		"to replace its NULLs", mutation.Column, table.Name)
 }
 
 // dropColumnConstraints removes the constraints of a kind that constrain only columns a

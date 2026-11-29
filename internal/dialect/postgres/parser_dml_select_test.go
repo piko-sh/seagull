@@ -44,7 +44,7 @@ func TestTableFunctionOfABaseTypeNamesItsColumnAfterTheAlias(t *testing.T) {
 		DefaultSchema: "public",
 	}
 	aliasOnly := func(name string) []ast.TVFColumnDefinition {
-		return []ast.TVFColumnDefinition{{Name: name, TypeName: ""}}
+		return []ast.TVFColumnDefinition{{Name: name, TypeName: "", ScalarAlias: true}}
 	}
 	testCases := []struct {
 		name string
@@ -60,8 +60,8 @@ func TestTableFunctionOfABaseTypeNamesItsColumnAfterTheAlias(t *testing.T) {
 		{name: "a function naming its column", sql: "SELECT value FROM jsonb_array_elements('[1]') AS e", want: nil},
 		{name: "a function of several columns", sql: "SELECT key FROM jsonb_each('{}') AS e", want: nil},
 		{name: "a user function returning a set of a base type", sql: "SELECT s FROM numbers() AS s", want: aliasOnly("s")},
-		{name: "a column definition list wins", sql: "SELECT v FROM unnest(ARRAY[1]) AS u(v)", want: aliasOnly("v")},
-		{name: "a column list after an alias without AS", sql: "SELECT v FROM generate_series(1, 3) g(v)", want: aliasOnly("v")},
+		{name: "a column definition list wins", sql: "SELECT v FROM unnest(ARRAY[1]) AS u(v)", want: []ast.TVFColumnDefinition{{Name: "v"}}},
+		{name: "a column list after an alias without AS", sql: "SELECT v FROM generate_series(1, 3) g(v)", want: []ast.TVFColumnDefinition{{Name: "v"}}},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -180,7 +180,7 @@ func TestAliasNamesTheOneColumnOfAnyFunctionUnderTheFlavourOption(t *testing.T) 
 		{name: "a function naming its one column", sql: "SELECT e FROM jsonb_array_elements('[1]') AS e", postgres: nil, flavour: aliasOnly("e")},
 		{name: "a function naming its one column, unaliased", sql: "SELECT value FROM jsonb_array_elements('[1]')", postgres: nil, flavour: nil},
 		{name: "a user function returning one named column", sql: "SELECT n FROM numbers() AS n", postgres: nil, flavour: aliasOnly("n")},
-		{name: "a function of a base type", sql: "SELECT g FROM generate_series(1, 3) AS g", postgres: aliasOnly("g"), flavour: aliasOnly("g")},
+		{name: "a function of a base type", sql: "SELECT g FROM generate_series(1, 3) AS g", postgres: []ast.TVFColumnDefinition{{Name: "g", ScalarAlias: true}}, flavour: aliasOnly("g")},
 		{name: "a function of several columns", sql: "SELECT key FROM jsonb_each('{}') AS e", postgres: nil, flavour: nil},
 		{name: "unnest of several arrays", sql: "SELECT * FROM unnest(ARRAY[1], ARRAY['a']) AS z", postgres: nil, flavour: nil},
 		{name: "a column list wins", sql: "SELECT x FROM jsonb_array_elements('[1]') AS e(x)", postgres: aliasOnly("x"), flavour: aliasOnly("x")},
@@ -194,7 +194,7 @@ func TestAliasNamesTheOneColumnOfAnyFunctionUnderTheFlavourOption(t *testing.T) 
 				want    []ast.TVFColumnDefinition
 			}{
 				{dialect: New(), want: testCase.postgres},
-				{dialect: New(WithAliasNamesSingleColumnFunctions()), want: testCase.flavour},
+				{dialect: New(WithFlavour(Flavour{AliasNamesSingleColumnFunctions: true})), want: testCase.flavour},
 			} {
 				statements, err := engine.dialect.ParseStatements(t.Context(), testCase.sql)
 				require.NoError(t, err)
@@ -220,15 +220,14 @@ func TestAnAliasedParenthesisedJoinIsADerivedTableOverTheJoin(t *testing.T) {
 	derived := analysis.RawDerivedTables[0]
 	require.Equal(t, "r", derived.Alias)
 	require.Equal(t, []string{"id", "name"}, derived.ColumnNames)
-	inner := derived.InnerQuery
-	require.Equal(t, []ast.TableReference{{Schema: "", Name: "users", Alias: "u"}}, inner.FromTables)
-	require.Len(t, inner.JoinClauses, 1)
-	require.Equal(t, "posts", inner.JoinClauses[0].Table.Name)
-	require.True(t, inner.OutputColumns[0].IsStar)
-	require.Len(t, inner.ClauseExpressions, 1)
-	require.Len(t, inner.ParameterReferences, 1)
+	require.Equal(t, []ast.TableReference{{Schema: "", Name: "users", Alias: "u"}}, derived.InnerQuery.FromTables)
+	require.Len(t, derived.InnerQuery.JoinClauses, 1)
+	require.Equal(t, "posts", derived.InnerQuery.JoinClauses[0].Table.Name)
+	require.True(t, derived.InnerQuery.OutputColumns[0].IsStar)
+	require.Len(t, derived.InnerQuery.ClauseExpressions, 1)
+	require.Len(t, derived.InnerQuery.ParameterReferences, 1)
 	require.Len(t, analysis.ParameterReferences, 1)
-	require.Equal(t, []string{"u", "p"}, inner.FromOrder)
+	require.Equal(t, []string{"u", "p"}, derived.InnerQuery.FromOrder)
 	require.Equal(t, []string{"r", "o"}, analysis.FromOrder)
 	require.Len(t, analysis.ClauseExpressions, 1, "only the ON condition of the join onto orders belongs to the query")
 }
@@ -384,7 +383,7 @@ func TestAsOfSystemTimeReadsTheFromClauseAtAnEarlierTimeWhereTheDialectTakesIt(t
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
 
-			analysis, err := analyseQueryWith(t, New(WithAsOfSystemTime()), testCase.sql)
+			analysis, err := analyseQueryWith(t, New(WithFlavour(Flavour{AsOfSystemTime: true})), testCase.sql)
 			require.NoError(t, err)
 
 			names := make([]string, 0, len(analysis.FromTables))
@@ -407,9 +406,9 @@ func TestAsOfSystemTimeIsRefusedWhereTheEngineRefusesIt(t *testing.T) {
 		message string
 	}{
 		{name: "on PostgreSQL", engine: New(), sql: "SELECT id FROM users AS OF SYSTEM TIME '-10s'", message: "SYSTEM"},
-		{name: "in a subquery", engine: New(WithAsOfSystemTime()),
+		{name: "in a subquery", engine: New(WithFlavour(Flavour{AsOfSystemTime: true})),
 			sql: "SELECT id FROM users WHERE id IN (SELECT user_id FROM posts AS OF SYSTEM TIME '-1s')", message: "top-level"},
-		{name: "with a parameter", engine: New(WithAsOfSystemTime()), sql: "SELECT id FROM users AS OF SYSTEM TIME $1", message: "constant"},
+		{name: "with a parameter", engine: New(WithFlavour(Flavour{AsOfSystemTime: true})), sql: "SELECT id FROM users AS OF SYSTEM TIME $1", message: "constant"},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {

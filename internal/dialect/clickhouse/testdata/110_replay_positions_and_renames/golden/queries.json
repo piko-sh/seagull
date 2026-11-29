@@ -7,6 +7,13 @@
     "OutputColumns": [
       {
         "Name": "c",
+        "Origin": {
+          "Column": "c",
+          "Table": {
+            "Name": "placed",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "Int64",
@@ -18,6 +25,13 @@
       },
       {
         "Name": "z",
+        "Origin": {
+          "Column": "z",
+          "Table": {
+            "Name": "placed",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "Int32",
@@ -29,6 +43,13 @@
       },
       {
         "Name": "a",
+        "Origin": {
+          "Column": "a",
+          "Table": {
+            "Name": "placed",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "Int32",
@@ -40,6 +61,13 @@
       },
       {
         "Name": "m",
+        "Origin": {
+          "Column": "m",
+          "Table": {
+            "Name": "placed",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "Int32",
@@ -51,6 +79,13 @@
       },
       {
         "Name": "b",
+        "Origin": {
+          "Column": "b",
+          "Table": {
+            "Name": "placed",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "Int32",
@@ -73,6 +108,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "new_view",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "Int64",
@@ -84,6 +126,13 @@
       },
       {
         "Name": "label",
+        "Origin": {
+          "Column": "label",
+          "Table": {
+            "Name": "new_view",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "String"
@@ -105,6 +154,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "moved",
+            "Schema": "archive"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "Int64",

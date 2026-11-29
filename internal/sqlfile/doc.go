@@ -16,12 +16,12 @@
 // oppression. We built this to empower people, not to enable those who would
 // strip others of their rights and dignity.
 
-// Package sqlfile discovers and reads the SQL files Seagull works from: migrations, seeds
-// and query files.
+// Package sqlfile discovers and reads the migrations, seeds and query files Seagull works
+// from.
 //
 // Migration files are listed once, as versioned up and down files in version order, and
 // both the catalogue replay and the migration run time read that one listing, so they
-// select and order the same files; a caller may read each listed file when it needs it.
+// select and order the same files. A caller may read each listed file when it needs it.
 // File names that do not follow the versioned naming scheme are reported rather than
 // silently skipped. Seed files are read in version order. Query files are listed by name
 // and split into one block per query under the dialect's lexical rules. Every read goes

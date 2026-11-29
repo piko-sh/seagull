@@ -7,6 +7,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "people",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int4",
@@ -18,6 +25,13 @@
       },
       {
         "Name": "email",
+        "Origin": {
+          "Column": "email",
+          "Table": {
+            "Name": "people",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -28,6 +42,13 @@
       },
       {
         "Name": "backup_email",
+        "Origin": {
+          "Column": "backup_email",
+          "Table": {
+            "Name": "people",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -39,6 +60,13 @@
       {
         "Name": "nickname",
         "Nullable": true,
+        "Origin": {
+          "Column": "nickname",
+          "Table": {
+            "Name": "people",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "varchar",
@@ -50,6 +78,13 @@
       },
       {
         "Name": "balance",
+        "Origin": {
+          "Column": "balance",
+          "Table": {
+            "Name": "people",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int8",
@@ -62,6 +97,13 @@
       {
         "Name": "labels",
         "Nullable": true,
+        "Origin": {
+          "Column": "labels",
+          "Table": {
+            "Name": "people",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "array",
           "ElementType": {
@@ -77,6 +119,13 @@
       },
       {
         "Name": "current_feeling",
+        "Origin": {
+          "Column": "current_feeling",
+          "Table": {
+            "Name": "people",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "enum",
           "EngineName": "mood",
@@ -103,6 +152,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "people",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int4",
@@ -119,6 +175,13 @@
         "Kind": "none",
         "Name": "email",
         "Number": 1,
+        "Origin": {
+          "Column": "email",
+          "Table": {
+            "Name": "people",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"

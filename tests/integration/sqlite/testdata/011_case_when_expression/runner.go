@@ -38,7 +38,7 @@ func main() {
 
 	ctx := context.Background()
 
-	_, err = conn.ExecContext(ctx, `CREATE TABLE orders (id INTEGER PRIMARY KEY, status TEXT NOT NULL, total REAL NOT NULL)`)
+	err = applyCaseMigrations(ctx, conn)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)

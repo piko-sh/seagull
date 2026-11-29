@@ -7,6 +7,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "sales",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int4",
@@ -18,6 +25,13 @@
       },
       {
         "Name": "region",
+        "Origin": {
+          "Column": "region",
+          "Table": {
+            "Name": "sales",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "varchar"
@@ -28,6 +42,13 @@
       },
       {
         "Name": "amount",
+        "Origin": {
+          "Column": "amount",
+          "Table": {
+            "Name": "sales",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "float",
           "EngineName": "float8",
@@ -39,6 +60,13 @@
       },
       {
         "Name": "sale_date",
+        "Origin": {
+          "Column": "sale_date",
+          "Table": {
+            "Name": "sales",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "temporal",
           "EngineName": "date",
@@ -50,6 +78,9 @@
       }
     ],
     "ReadOnly": true,
+    "RowShape": {
+      "PicksRows": true
+    },
     "SQL": "-- sgl.query(name: GetLatestSalePerRegion, command: many)\nSELECT id, region, amount, sale_date\nFROM sales\nQUALIFY row_number() OVER (PARTITION BY region ORDER BY sale_date DESC) = 1;",
     "Template": "SELECT ⟨c0:id⟩, ⟨c1:region⟩, ⟨c2:amount⟩, ⟨c3:sale_date⟩\\nFROM sales\\nQUALIFY row_number() OVER (PARTITION BY region ORDER BY sale_date DESC) = 1;"
   }

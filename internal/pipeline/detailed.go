@@ -20,13 +20,24 @@ package pipeline
 
 import (
 	"context"
+	"slices"
+
+	"seagull.sh/seagull/internal/emit"
+
 	"seagull.sh/seagull/internal/catalogue"
 	"seagull.sh/seagull/internal/diag"
+	"seagull.sh/seagull/internal/sqlanalysis"
 	"seagull.sh/seagull/internal/sqlmodel"
 )
 
 // DetailedGeneration adds the first checker report and schema to a generation.
 type DetailedGeneration struct {
+	// QueryNames holds the names assigned to queries in the final successful plan.
+	QueryNames map[string]emit.QueryNaming
+
+	// Analysis holds the SQL product before emitter checks.
+	Analysis *sqlanalysis.Analysis
+
 	// Catalogue is the schema snapshot taken before emission.
 	Catalogue *sqlmodel.Catalogue
 
@@ -43,8 +54,8 @@ type DetailedGeneration struct {
 	Generation Generation
 }
 
-// capture preserves precisely the queries and diagnostics a standalone Vet returns: the
-// analysis's diagnostics, followed by the first checker diagnostics once they are
+// capture preserves precisely the queries and diagnostics a standalone Vet returns, which
+// are the analysis's diagnostics, followed by the first checker diagnostics once they are
 // collected.
 //
 // Takes analysed (analysis) which holds the first analysis result to snapshot and the
@@ -52,6 +63,29 @@ type DetailedGeneration struct {
 func (details *DetailedGeneration) capture(analysed analysis) {
 	details.Queries = catalogue.CloneQueries(analysed.queries)
 	details.Diagnostics = analysed.collector.collected()
+}
+
+// captureNames retains the naming plan independently of any references held by the
+// emitter. A retry only contributes the queries accepted on its final pass.
+//
+// Takes request (*emit.Request) which contains the emission request and its naming plan.
+func (details *DetailedGeneration) captureNames(request *emit.Request) {
+	if len(request.Naming.Queries) == 0 {
+		return
+	}
+	details.QueryNames = make(map[string]emit.QueryNaming, len(request.Naming.Queries))
+	for i, query := range request.Queries {
+		if i >= len(request.Naming.Queries) || request.Naming.Queries[i].Method == "" {
+			continue
+		}
+		naming := request.Naming.Queries[i]
+		naming.ParameterFields = slices.Clone(naming.ParameterFields)
+		naming.ColumnFields = slices.Clone(naming.ColumnFields)
+		naming.ColumnLocals = slices.Clone(naming.ColumnLocals)
+		naming.Embeds = slices.Clone(naming.Embeds)
+		naming.OrderByConstants = slices.Clone(naming.OrderByConstants)
+		details.QueryNames[query.Name] = naming
+	}
 }
 
 // GenerateDetailed shares catalogue construction and query analysis with Generate. Report

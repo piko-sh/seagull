@@ -34,6 +34,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"seagull.sh/seagull"
+	"seagull.sh/seagull/internal/testkit/engineprofile"
 	"seagull.sh/seagull/internal/testkit/fuzzcase"
 	"seagull.sh/seagull/sdk/dialect"
 	"seagull.sh/seagull/sdk/emit"
@@ -101,9 +102,9 @@ func runFuzzScenario(t *testing.T, suite FuzzSuite, oracle FuzzOracle, scenario 
 			t.Logf("scenario %v features %v queries %+v", scenario.Data, scenario.Features, scenario.Queries)
 		}
 	}()
-	ctx, cancel := context.WithTimeoutCause(t.Context(), scaled(databaseInputDeadline), errFuzzInputDeadline)
+	ctx, cancel := withBudget(t.Context(), BudgetInput, errFuzzInputDeadline)
 	defer cancel()
-	watchdog := time.AfterFunc(scaled(databaseWatchdogDeadline), func() { panic("scenario ignored cancellation: " + t.Name()) })
+	watchdog := time.AfterFunc(watchdog(BudgetInput), func() { panic("scenario ignored cancellation: " + t.Name()) })
 	defer watchdog.Stop()
 	database := suite.Open(t)
 	database.SetMaxOpenConns(1)
@@ -268,7 +269,11 @@ func analyseFuzzScenario(ctx context.Context, t *testing.T, suite FuzzSuite, sce
 		"migrations/001_fuzz.up.sql": &fstest.MapFile{Data: []byte(strings.Join(scenario.Schema, ";\n"))},
 		"queries/scenario.sql":       &fstest.MapFile{Data: []byte(strings.Join(sources, "\n"))},
 	}
-	details, err := generator.GenerateDetailed(ctx, seagull.Input{Package: "generated", PackagePath: "", Queries: nil, Migrations: files, MigrationDir: "migrations", QueryDir: "queries"})
+	details, err := generator.GenerateDetailed(ctx, seagull.Input{
+		AnalysisInput: seagull.AnalysisInput{Queries: nil, Migrations: files, MigrationDir: "migrations", QueryDir: "queries"},
+		Package:       "generated",
+		PackagePath:   "",
+	})
 	require.NoError(t, err)
 	require.NoError(t, details.Result.Err(), "positive scenario %v", scenario.Data)
 	require.Len(t, details.Report.Queries, len(scenario.Queries), "scenario did not reach generation")
@@ -291,7 +296,7 @@ func scenarioArguments(t *testing.T, engine string, query fuzzcase.ScenarioQuery
 		require.True(t, identity >= 0 && identity < len(query.Values), "invalid independent binding identity")
 		value, err := query.Values[identity].Binding(engine)
 		require.NoError(t, err)
-		if engine == engineClickHouse {
+		if engine == engineprofile.ClickHouse {
 			value = sql.Named("p"+strconv.Itoa(identity+1), value)
 		}
 		arguments[index] = value
@@ -371,14 +376,14 @@ func scenarioTypeHandled(t *testing.T, scenario fuzzcase.Scenario, inferred dial
 // Returns bool which reports whether the contract handled the observation.
 func scenarioGrammarTypeHandled(t *testing.T, scenario fuzzcase.Scenario, inferred dialect.SQLType, observed string, index int) bool {
 	t.Helper()
-	if scenario.Engine == engineMariaDB && index == 0 && slices.Contains(scenario.Features, "wrapped/json") {
+	if scenario.Engine == engineprofile.MariaDB && index == 0 && slices.Contains(scenario.Features, "wrapped/json") {
 		native, ok := fuzzScalarType(scenario.Engine, observed)
 		if inferred.Category != dialect.TypeCategoryJSON || !ok || native.Category != dialect.TypeCategoryText {
 			assert.Failf(t, "MariaDB JSON conversion", "Seagull infers %s, MariaDB reports %s", inferred.Category, observed)
 		}
 		return true
 	}
-	if scenario.Engine != engineSQLite || index != 0 || !slices.Contains(scenario.Features, "wrapped/decimal") {
+	if scenario.Engine != engineprofile.SQLite || index != 0 || !slices.Contains(scenario.Features, "wrapped/decimal") {
 		return false
 	}
 	if inferred.Category != dialect.TypeCategoryDecimal || (observed != "integer" && observed != "real") {
@@ -405,7 +410,7 @@ func checkScenarioTypes(ctx context.Context, t *testing.T, database *sql.DB, sui
 	for index := range query.OutputColumns {
 		column := &query.OutputColumns[index]
 		name := fuzzObservedType(ctx, t, database, suite, execution.statement, execution.arguments, types[index])
-		if name == "" && suite.Engine == engineSQLite {
+		if name == "" && suite.Engine == engineprofile.SQLite {
 			continue
 		}
 		if scenarioTypeHandled(t, scenario, column.SQLType, name, index) {
@@ -573,20 +578,20 @@ func scenarioWrapsConverting(data []byte) bool {
 // Returns bool which selects an independently declared alias contract.
 // Returns string which is empty when the observation matches.
 func scenarioAliasedType(scenario fuzzcase.Scenario, inferred dialect.SQLType, observed string) (bool, string) {
-	if scenario.Engine == engineSQLite {
+	if scenario.Engine == engineprofile.SQLite {
 		return scenarioSQLiteType(scenario, inferred, observed)
 	}
 	if len(scenario.Data) <= 2 || len(scenario.Features) == 0 || scenario.Data[0] != fuzzcase.TypedVersion || scenario.Data[2]%scenarioPositionChoices != 1 {
 		return false, ""
 	}
 	feature := scenario.Features[0]
-	if (scenario.Engine == engineMySQL || scenario.Engine == engineMariaDB) && feature == scenarioBooleanFeature {
+	if (scenario.Engine == engineprofile.MySQL || scenario.Engine == engineprofile.MariaDB) && feature == scenarioBooleanFeature {
 		if inferred.Category != dialect.TypeCategoryBoolean || !strings.EqualFold(observed, "TINYINT") {
 			return true, "MySQL Boolean alias differs from the independent column declaration"
 		}
 		return true, ""
 	}
-	if scenario.Engine == engineMariaDB && feature == "type/json" {
+	if scenario.Engine == engineprofile.MariaDB && feature == "type/json" {
 		native, ok := fuzzScalarType(scenario.Engine, observed)
 		if inferred.Category != dialect.TypeCategoryJSON || !ok || native.Category != dialect.TypeCategoryText {
 			return true, "MariaDB JSON alias differs from the independent column declaration"

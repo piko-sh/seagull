@@ -1,0 +1,4 @@
+{
+  "description": "Once a migration creates the pg_trgm extension, % and the word similarity operators between texts are boolean tests, <->, <<-> and <<<-> between texts are real distances, similarity and word_similarity return a real and show_trgm a text array, as PostgreSQL 18 types them, with no warning. % between integers stays the remainder, and <-> between text search queries and between points keeps its own type.",
+  "expectedDiagnosticCount": 0
+}

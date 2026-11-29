@@ -238,7 +238,8 @@ func (p *parser) markParametersAsFunctionArguments(
 	}
 }
 
-// parseFunctionSuffix wraps a function call in an OVER window if present.
+// parseFunctionSuffix wraps a function call in an OVER window if present, and refuses a
+// built-in window function the engine takes only with one, such as ROW_NUMBER.
 //
 // Takes result (*ast.FunctionCallExpression) which is the inner function call.
 //
@@ -248,8 +249,32 @@ func (p *parser) parseFunctionSuffix(result *ast.FunctionCallExpression) ast.Exp
 	if p.IsKeyword("OVER") {
 		return p.parseWindowSuffix(result)
 	}
-
+	if p.needsWindow(result) {
+		p.recordSyntaxError(dialectkit.NewParseError(p.Current(), strings.ToUpper(result.FunctionName)+" needs an OVER clause"))
+	}
 	return result
+}
+
+// needsWindow reports whether a call names a built-in function whose every signature is a
+// window function the engine takes only with an OVER clause.
+//
+// Takes call (*ast.FunctionCallExpression) which is the call.
+//
+// Returns bool which is true when the call needs an OVER clause.
+func (p *parser) needsWindow(call *ast.FunctionCallExpression) bool {
+	if call.Schema != "" || p.functions == nil {
+		return false
+	}
+	signatures := p.functions.Functions[call.FunctionName]
+	if len(signatures) == 0 {
+		return false
+	}
+	for _, signature := range signatures {
+		if !signature.IsWindowOnly {
+			return false
+		}
+	}
+	return true
 }
 
 // parseWindowSuffix parses the OVER (...) clause of a window function.
@@ -263,29 +288,33 @@ func (p *parser) parseWindowSuffix(innerFunction *ast.FunctionCallExpression) as
 
 	if p.Current().Kind == tokenIdentifier && p.Peek().Kind != tokenLeftParen &&
 		!p.IsKeyword("PARTITION", keywordORDER, "ROWS", "RANGE") {
-		p.Advance()
-		return &ast.WindowFunctionExpression{Function: innerFunction}
+		name := strings.ToLower(p.Advance().Value)
+		return &ast.WindowFunctionExpression{Function: innerFunction, WindowName: name, FrameIncludesCurrent: false}
 	}
 
 	if p.Current().Kind != tokenLeftParen {
-		return &ast.WindowFunctionExpression{Function: innerFunction}
+		return &ast.WindowFunctionExpression{Function: innerFunction, WindowName: "", FrameIncludesCurrent: false}
 	}
 	p.Advance()
 
-	p.parseWindowSpec()
+	includesCurrent := p.parseWindowSpec()
 
 	if p.Current().Kind == tokenRightParen {
 		p.Advance()
 	}
 
-	return &ast.WindowFunctionExpression{Function: innerFunction}
+	return &ast.WindowFunctionExpression{Function: innerFunction, WindowName: "", FrameIncludesCurrent: includesCurrent}
 }
 
 // parseWindowSpec parses PARTITION BY, ORDER BY, and frame clauses.
-func (p *parser) parseWindowSpec() {
+//
+// Returns bool which reports whether every frame includes its current row.
+func (p *parser) parseWindowSpec() bool {
+	includesCurrent := true
 	if p.Current().Kind == tokenIdentifier &&
 		!p.IsKeyword("PARTITION", keywordORDER, "ROWS", "RANGE") &&
 		p.Current().Kind != tokenRightParen {
+		includesCurrent = false
 		p.Advance()
 	}
 
@@ -318,36 +347,9 @@ func (p *parser) parseWindowSpec() {
 	}
 
 	if p.IsKeyword("ROWS", "RANGE") {
-		p.skipWindowFrame()
+		includesCurrent = dialectkit.ParseWindowFrame(&p.Cursor, tokenNumber, false, p.parseExpression)
 	}
-}
-
-// skipWindowFrame consumes a ROWS or RANGE window frame definition.
-func (p *parser) skipWindowFrame() {
-	p.Advance()
-	if p.MatchKeyword("BETWEEN") {
-		p.skipFrameBound()
-		p.MatchKeyword(keywordAND)
-		p.skipFrameBound()
-	} else {
-		p.skipFrameBound()
-	}
-}
-
-// skipFrameBound consumes a single window frame bound expression.
-func (p *parser) skipFrameBound() {
-	if p.MatchKeyword(keywordCURRENT) {
-		p.MatchKeyword("ROW")
-		return
-	}
-	if p.MatchKeyword("UNBOUNDED") {
-		p.MatchKeyword("PRECEDING")
-		p.MatchKeyword("FOLLOWING")
-		return
-	}
-	p.parseExpression()
-	p.MatchKeyword("PRECEDING")
-	p.MatchKeyword("FOLLOWING")
+	return includesCurrent
 }
 
 // specialFunctionHandler returns the special parser for a function name.
@@ -375,7 +377,7 @@ func (p *parser) specialFunctionHandler(loweredName string) specialFunctionParse
 	case "char", "weight_string":
 		return p.parseConversionClauseFunction
 	case "nextval", "lastval", "setval":
-		if p.sequences {
+		if p.Sequences {
 			return p.parseSequenceFunction
 		}
 		return nil
@@ -455,8 +457,8 @@ func (p *parser) parseSubstringFunction(loweredName string, schema string) ast.E
 }
 
 // parseConversionClauseFunction parses a call whose arguments may be followed by a
-// conversion clause: CHAR(code, ... USING charset), whose result is then text rather than
-// a binary string, or WEIGHT_STRING(string AS CHAR(n)).
+// conversion clause, such as CHAR(code, ... USING charset), whose result is then text
+// rather than a binary string, or WEIGHT_STRING(string AS CHAR(n)).
 //
 // Takes loweredName (string) which is the lower-cased function name.
 // Takes schema (string) which is the optional schema qualifier.
@@ -522,7 +524,7 @@ func (p *parser) parseJSONValueFunction(loweredName string, schema string) ast.E
 	arguments, argumentBoundaries := p.parseFunctionArguments()
 
 	returningType := ""
-	if p.IsKeyword(keywordRETURNING) && p.jsonValueReturningUnavailable {
+	if p.IsKeyword(keywordRETURNING) && p.JSONValueReturningUnavailable {
 		p.reportSyntaxError("JSON_VALUE takes no RETURNING clause in this dialect; wrap the call in CAST instead")
 	}
 	if p.MatchKeyword(keywordRETURNING) {
@@ -552,8 +554,8 @@ func (p *parser) parseJSONValueFunction(loweredName string, schema string) ast.E
 	return &ast.CastExpression{TypeName: strings.ToLower(returningType), Inner: call}
 }
 
-// skipJSONValueHandlers consumes the ON EMPTY and ON ERROR handlers of JSON_VALUE: NULL,
-// ERROR or DEFAULT value, each followed by ON EMPTY or ON ERROR.
+// skipJSONValueHandlers consumes the ON EMPTY and ON ERROR handlers of JSON_VALUE, which
+// are NULL, ERROR or DEFAULT value, each followed by ON EMPTY or ON ERROR.
 func (p *parser) skipJSONValueHandlers() {
 	for {
 		switch {
@@ -698,7 +700,7 @@ func (p *parser) parseConvertFunction(loweredName string, schema string) ast.Exp
 			p.Advance()
 		}
 		p.closeCastParenthesis()
-		p.annotateCastParameter(typeNameText, referenceCountBefore)
+		p.annotateDirectParameter(inner, typeNameText, referenceCountBefore)
 		return &ast.CastExpression{TypeName: typeNameText, Inner: inner}
 	}
 
@@ -710,7 +712,7 @@ func (p *parser) parseConvertFunction(loweredName string, schema string) ast.Exp
 		p.skipCastTypeAttributes()
 		p.closeCastParenthesis()
 
-		p.annotateCastParameter(typeName, referenceCountBefore)
+		p.annotateDirectParameter(inner, typeName, referenceCountBefore)
 
 		return &ast.CastExpression{
 			TypeName: strings.ToLower(typeName),
@@ -729,8 +731,8 @@ func (p *parser) parseConvertFunction(loweredName string, schema string) ast.Exp
 	}
 }
 
-// skipCastTypeAttributes consumes what may follow a CAST or CONVERT target type: a
-// CHARACTER SET, CHARSET or COLLATE clause, and the ARRAY of a multi-valued index cast.
+// skipCastTypeAttributes consumes what may follow a CAST or CONVERT target type. That is
+// a CHARACTER SET, CHARSET or COLLATE clause, and the ARRAY of a multi-valued index cast.
 func (p *parser) skipCastTypeAttributes() {
 	for {
 		switch {
@@ -775,7 +777,7 @@ func (p *parser) parseCastFunctionExpression() ast.Expression {
 	p.skipCastTypeAttributes()
 	p.closeCastParenthesis()
 
-	p.annotateCastParameter(typeName, referenceCountBefore)
+	p.annotateDirectParameter(inner, typeName, referenceCountBefore)
 
 	return &ast.CastExpression{
 		TypeName: strings.ToLower(typeName),
@@ -806,22 +808,25 @@ func (p *parser) parseConvertExpression() ast.Expression {
 func (p *parser) parseCastTargetTypeName() string {
 	var typeName strings.Builder
 	typeName.WriteString(castTargetColumnType(p.parseTypeNameWords()))
-	p.refuseFloatPrecision(typeName.String())
+	p.refuseCastModifiers(typeName.String())
 	if err := p.appendTypeModifiers(&typeName); err != nil {
 		p.recordSyntaxError(fmt.Errorf("parsing CAST type modifiers: %w", err))
 	}
 	return typeName.String()
 }
 
-// refuseFloatPrecision records a syntax error at the precision of a FLOAT conversion
-// target whose modifier list, at the current token, gives more than maxDoublePrecision
-// bits, which MySQL refuses. It consumes nothing.
+// refuseCastModifiers records a syntax error at the first modifier of a conversion target
+// whose modifier list, at the current token, the engine refuses, such as FLOAT(54) or
+// DECIMAL(66). It consumes nothing.
 //
 // Takes typeName (string) which is the target's name, read before its modifiers.
-func (p *parser) refuseFloatPrecision(typeName string) {
+func (p *parser) refuseCastModifiers(typeName string) {
 	modifiers, numeric := p.typeModifiersAhead(0)
-	if numeric && floatPrecisionRefused(strings.ToLower(typeName), modifiers) {
-		p.recordSyntaxError(dialectkit.NewParseError(p.PeekAt(1), floatPrecisionRefusal))
+	if !numeric {
+		return
+	}
+	if reason := castModifierRefusal(strings.ToLower(typeName), modifiers, p.types.modifierRanges()); reason != "" {
+		p.recordSyntaxError(dialectkit.NewParseError(p.PeekAt(1), reason))
 	}
 }
 
@@ -847,23 +852,32 @@ func (p *parser) parseTypeNameWords(stops ...string) string {
 	return typeName
 }
 
-// annotateCastParameter tags the parameter reference the converted expression registered
-// with a cast type, when it registered exactly one, whatever its number, so a named
-// parameter used again or a placeholder numbered out of order is typed too.
+// annotateDirectParameter applies a cast or input type to a direct marker. An operation
+// inside the cast determines its own operand types.
 //
-// Takes typeName (string) which is the raw type name parsed from the CAST.
-// Takes referenceCountBefore (int) which is the number of parameter references recorded
-// before the inner expression was parsed.
-func (p *parser) annotateCastParameter(typeName string, referenceCountBefore int) {
-	if typeName == "" || len(p.parameterReferences) != referenceCountBefore+1 {
+// Takes inner (ast.Expression) which is the expression being converted.
+// Takes typeName (string) which names the target.
+// Takes before (int) which counts the references preceding this operand.
+func (p *parser) annotateDirectParameter(inner ast.Expression, typeName string, before int) {
+	if _, direct := inner.(*ast.ParameterExpression); !direct || typeName == "" || len(p.parameterReferences) != before+1 {
 		return
 	}
-	lastIndex := len(p.parameterReferences) - 1
-	if lastIndex < 0 {
-		return
+	ref := &p.parameterReferences[before]
+	ref.Context = sqlmodel.ParameterContextCast
+	ref.CastType = new(p.castInputType(p.types.normaliseWritten(typeName)))
+}
+
+// castInputType gives a direct marker its input domain before the cast is applied.
+//
+// Takes target (sqlmodel.SQLType) which is the cast's target type.
+//
+// Returns sqlmodel.SQLType which is the target itself when parameters bind at execution,
+// otherwise the prepared input domain for the cast.
+func (p *parser) castInputType(target sqlmodel.SQLType) sqlmodel.SQLType {
+	if p.BindParametersAtExecution {
+		return target
 	}
-	p.parameterReferences[lastIndex].Context = sqlmodel.ParameterContextCast
-	p.parameterReferences[lastIndex].CastType = new(p.types.normaliseWritten(typeName))
+	return p.types.preparedCastInput(target)
 }
 
 // parseCoalesceExpression parses a COALESCE(...) call with annotation.
@@ -986,7 +1000,8 @@ func qualifiedFunctionName(loweredName string, schema string) string {
 }
 
 // castTargetColumnType names a conversion target by the column type the conversion
-// yields: SIGNED and UNSIGNED, with an optional INTEGER or INT, name no column type.
+// yields, because SIGNED and UNSIGNED, with an optional INTEGER or INT, name no column
+// type.
 //
 // Takes typeName (string) which is the target as written.
 //

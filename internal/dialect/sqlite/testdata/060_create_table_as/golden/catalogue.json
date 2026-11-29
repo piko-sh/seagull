@@ -20,7 +20,7 @@
               },
               "SQLType": {
                 "Category": "integer",
-                "EngineName": "bigint",
+                "EngineName": "integer",
                 "Width": 64
               }
             },
@@ -46,8 +46,8 @@
                 "Statement": 1
               },
               "SQLType": {
-                "Category": "text",
-                "EngineName": "text"
+                "Category": "binary",
+                "EngineName": "blob"
               }
             }
           ],

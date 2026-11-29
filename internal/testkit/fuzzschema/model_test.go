@@ -20,19 +20,19 @@ package fuzzschema
 
 import (
 	"math/rand/v2"
-	"slices"
 	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"seagull.sh/seagull/internal/testkit/engineprofile"
 	"seagull.sh/seagull/internal/testkit/fuzzbuilder"
 	"seagull.sh/seagull/internal/testkit/fuzzcase"
 	"seagull.sh/seagull/internal/testkit/fuzztyped"
 )
 
-var testEngines = []string{enginePostgres, engineCockroachDB, engineTimescale, engineMySQL, engineMariaDB, engineSQLite, engineDuckDB, engineClickHouse}
+var testEngines = []string{engineprofile.Postgres, engineprofile.CockroachDB, engineprofile.TimescaleDB, engineprofile.MySQL, engineprofile.MariaDB, engineprofile.SQLite, engineprofile.DuckDB, engineprofile.ClickHouse}
 
 func randomInputs(seed uint64, count int) [][]byte {
 	random := rand.New(rand.NewPCG(seed, SchemaHistoryVersion))
@@ -51,7 +51,7 @@ func randomInputs(seed uint64, count int) [][]byte {
 func TestDecodeRejectsOtherEnvelopes(t *testing.T) {
 	t.Parallel()
 	for _, data := range [][]byte{nil, {}, {17}, {19, 1, 2}, {fuzzcase.HistoryVersion}, make([]byte, MaxBytes+1)} {
-		_, ok := Decode(enginePostgres, data)
+		_, ok := Decode(engineprofile.Postgres, data)
 		assert.False(t, ok, "decoded %v", data)
 	}
 	_, ok := Decode("oracle", []byte{SchemaHistoryVersion})
@@ -159,19 +159,19 @@ func checkSchemaInvariants(t *testing.T, engine string, model *Case) {
 func TestEngineSpellings(t *testing.T) {
 	t.Parallel()
 	cases := map[string]string{
-		enginePostgres:    "CREATE TABLE fuzz_a (id BIGINT NOT NULL",
-		engineMySQL:       "CREATE TABLE fuzz_a (id BIGINT NOT NULL",
-		engineSQLite:      "CREATE TABLE fuzz_a (id INTEGER NOT NULL",
-		engineClickHouse:  "CREATE TABLE fuzz_a (id Int64",
-		engineDuckDB:      "CREATE TABLE fuzz_a (id BIGINT NOT NULL",
-		engineCockroachDB: "CREATE TABLE fuzz_a (id BIGINT NOT NULL",
+		engineprofile.Postgres:    "CREATE TABLE fuzz_a (id BIGINT NOT NULL",
+		engineprofile.MySQL:       "CREATE TABLE fuzz_a (id BIGINT NOT NULL",
+		engineprofile.SQLite:      "CREATE TABLE fuzz_a (id INTEGER NOT NULL",
+		engineprofile.ClickHouse:  "CREATE TABLE fuzz_a (id Int64",
+		engineprofile.DuckDB:      "CREATE TABLE fuzz_a (id BIGINT NOT NULL",
+		engineprofile.CockroachDB: "CREATE TABLE fuzz_a (id BIGINT NOT NULL",
 	}
 	for engine, prefix := range cases {
 		model, ok := Decode(engine, []byte{SchemaHistoryVersion, 0, 0, 0, 0, 0, 0, 0, 0})
 		require.True(t, ok)
 		assert.True(t, strings.HasPrefix(model.Migrations[0].Statements[0], prefix), "%s spelled %+v", engine, model.Migrations)
 	}
-	model, ok := Decode(engineClickHouse, []byte{SchemaHistoryVersion, 0, 0, 0, 0, 0, 0, 0, 0})
+	model, ok := Decode(engineprofile.ClickHouse, []byte{SchemaHistoryVersion, 0, 0, 0, 0, 0, 0, 0, 0})
 	require.True(t, ok)
 	assert.True(t, strings.HasSuffix(model.Migrations[0].Statements[0], "ENGINE = MergeTree ORDER BY id"), "ClickHouse table without its engine")
 	assert.Equal(t, []string{"id"}, model.Final.Relations[0].PrimaryKey, "ClickHouse sorting key is not the primary key")
@@ -180,7 +180,7 @@ func TestEngineSpellings(t *testing.T) {
 func TestModelFollowsRedefinitionAndPartitions(t *testing.T) {
 	t.Parallel()
 
-	state := newHistory(engineMySQL, nil)
+	state := newHistory(engineprofile.MySQL, nil)
 	state.buildTable("", "fuzz_a", choice{table: 0, column: 0, variant: 0, flags: 0x02, extra: 0}, false)
 	statements := operationAlterType(state, choice{table: 0, column: 0, variant: 0, flags: 0, extra: 0})
 	member := state.relations[0].columns[1]
@@ -189,7 +189,7 @@ func TestModelFollowsRedefinitionAndPartitions(t *testing.T) {
 	require.False(t, member.hasDefault)
 	require.True(t, member.nullable)
 
-	state = newHistory(enginePostgres, nil)
+	state = newHistory(engineprofile.Postgres, nil)
 	state.buildTable("", tablePartitioned, choice{table: 0, column: 0x30, variant: 4, flags: 0, extra: 0}, true)
 	operationCheck(state, choice{table: 0, column: 0, variant: 0, flags: 0, extra: 0})
 	schema := state.final()
@@ -203,14 +203,16 @@ func TestModelFollowsRedefinitionAndPartitions(t *testing.T) {
 	require.Equal(t, []string{"id"}, schema.Relations[1].PrimaryKey)
 }
 
-func TestRegressionMarkerIsIgnored(t *testing.T) {
+func TestMariaDBDropsAnUnnamedForeignKeyByItsQuotedNumber(t *testing.T) {
 	t.Parallel()
-	for _, engine := range testEngines {
-		for _, data := range randomInputs(3, 100) {
-			plain, ok := Decode(engine, data)
-			marked, markedOK := Decode(engine, append(slices.Clone(data), RegressionMarker...))
-			require.Equal(t, ok, markedOK, "%s decodes %v only with or without the marker", engine, data)
-			require.Equal(t, plain.Describe(), marked.Describe(), "%s marker changed %v", engine, data)
-		}
-	}
+	parent := []byte{0, 0, 0, seedParent, 0, seedDefaults, 0}
+	child := []byte{0, 0, 1, seedParent | seedReferencing, 0, seedUnnamed, 0}
+	drop := []byte{0, kindForeignKey, 1, 0, 0, 1, 0}
+	data := append(append(append([]byte{SchemaHistoryVersion, seedThreeMigrations}, parent...), child...), drop...)
+
+	model, ok := Decode(engineprofile.MariaDB, data)
+
+	require.True(t, ok)
+	require.Len(t, model.Migrations, 3, model.Describe())
+	assert.Equal(t, []string{"ALTER TABLE fuzz_b DROP FOREIGN KEY `1`"}, model.Migrations[2].Statements)
 }

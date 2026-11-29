@@ -52,6 +52,9 @@
       }
     ],
     "ReadOnly": true,
+    "RowShape": {
+      "ItemsShapeRows": true
+    },
     "SQL": "-- sgl.query(name: GetSalesSummary, command: one)\nSELECT count(*) AS total_count, sum(amount) AS total_amount, avg(amount) AS avg_amount, min(amount) AS min_amount, max(amount) AS max_amount FROM sales;",
     "Template": "SELECT ⟨c0 aliased:count(*)⟩ AS total_count, ⟨c1 aliased:sum(amount)⟩ AS total_amount, ⟨c2 aliased:avg(amount)⟩ AS avg_amount, ⟨c3 aliased:min(amount)⟩ AS min_amount, ⟨c4 aliased:max(amount)⟩ AS max_amount FROM sales;"
   }

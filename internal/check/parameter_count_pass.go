@@ -35,8 +35,8 @@ import (
 // body. Unreferenced parameters (except sgl.sortable which is used for dynamic ORDER BY)
 // produce a Q042 error.
 type parameterCountPass struct {
-	// dialect holds what the pass reads of the dialect, its placeholder forms; nil when
-	// there is no dialect.
+	// dialect holds what the pass reads of the dialect, its placeholder forms, and is nil
+	// when there is no dialect.
 	dialect *dialectFacts
 }
 
@@ -144,7 +144,7 @@ func unreferencedParameterDiagnostic(
 // placeholder, which it writes ?1.
 //
 // Takes anchor (string) which is the anchor's name.
-// Takes facts (*dialectFacts) which gives the dialect's placeholder forms; nil writes
+// Takes facts (*dialectFacts) which gives the dialect's placeholder forms, and nil writes
 // none.
 //
 // Returns string which is the numbered placeholder, or empty when the anchor spells no

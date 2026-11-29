@@ -58,7 +58,7 @@ type Source struct {
 //
 // Takes database (*sql.DB) which is the connection pool to query.
 // Takes typeNormaliser (dialect.TypeNormaliserPort) which converts the database's type
-// names to SQL types; pass the dialect itself, such as dialect_engine_postgres.New().
+// names to SQL types. Pass the dialect itself, such as dialect_engine_postgres.New().
 //
 // Returns *Source which is ready to build catalogues.
 func New(database *sql.DB, typeNormaliser dialect.TypeNormaliserPort) *Source {
@@ -69,12 +69,12 @@ func New(database *sql.DB, typeNormaliser dialect.TypeNormaliserPort) *Source {
 }
 
 // BuildCatalogue introspects the database and builds a catalogue. It leaves the search
-// path and identifier rules unset; the generator takes them from the dialect when it
+// path and identifier rules unset, and the generator takes them from the dialect when it
 // adopts the catalogue.
 //
-// Covers tables, views, indexes, enums, composite types, functions, and extensions in
-// every schema the role may use. System schemas, TimescaleDB's internal schemas, and the
-// schemas and relations an extension owns are left out; partitioned parents, partitions,
+// Covers tables, views, indexes, enums, ranges, composites, functions and extensions in
+// each schema the role may use. System schemas, TimescaleDB's internal schemas and the
+// schemas and relations an extension owns are left out. Partitioned parents, partitions,
 // each naming the table it partitions, and foreign tables are described as tables, and a
 // column the server hides from SELECT * is marked hidden. Array columns carry their
 // element type and dimension count, domains resolve to the type they are declared over,
@@ -96,11 +96,13 @@ func (provider *Source) BuildCatalogue(
 	}
 
 	catalogue := &sqlmodel.Catalogue{
-		DefaultSchema: "public",
-		SearchPath:    nil,
-		Identifiers:   sqlmodel.IdentifierCase{},
-		Schemas:       make(map[string]*sqlmodel.Schema),
-		Extensions:    make(map[string]struct{}),
+		TypeDeclarations:  nil,
+		FieldDeclarations: nil,
+		DefaultSchema:     "public",
+		SearchPath:        nil,
+		Identifiers:       sqlmodel.IdentifierCase{},
+		Schemas:           make(map[string]*sqlmodel.Schema),
+		Extensions:        make(map[string]struct{}),
 	}
 
 	schemaNames, schemaError := rowscan.Strings(ctx, provider.database, schemasQuery)
@@ -116,15 +118,21 @@ func (provider *Source) BuildCatalogue(
 		return nil, nil, fmt.Errorf("listing domains: %w", rowscan.WithCause(ctx, domainError))
 	}
 
-	for _, step := range provider.steps(catalogue, resolver) {
+	var hiddenColumns, showTypeComments bool
+	if featureError := provider.database.QueryRowContext(ctx, catalogueFeaturesQuery).Scan(&hiddenColumns, &showTypeComments); featureError != nil {
+		return nil, nil, fmt.Errorf("reading catalogue features: %w", rowscan.WithCause(ctx, featureError))
+	}
+	for _, step := range provider.steps(catalogue, resolver, showTypeComments) {
 		if stepError := step.run(ctx); stepError != nil {
 			return nil, nil, fmt.Errorf("introspecting %s: %w", step.subject, rowscan.WithCause(ctx, stepError))
 		}
 	}
 	attachEnumValues(catalogue)
 
-	if hiddenError := provider.markHiddenColumns(ctx, catalogue); hiddenError != nil {
-		return nil, nil, fmt.Errorf("introspecting hidden columns: %w", rowscan.WithCause(ctx, hiddenError))
+	if hiddenColumns {
+		if hiddenError := provider.markHiddenColumns(ctx, catalogue); hiddenError != nil {
+			return nil, nil, fmt.Errorf("introspecting hidden columns: %w", rowscan.WithCause(ctx, hiddenError))
+		}
 	}
 
 	if extensionError := provider.introspectExtensions(ctx, catalogue); extensionError != nil {
@@ -134,21 +142,24 @@ func (provider *Source) BuildCatalogue(
 	return catalogue, resolver.problems, nil
 }
 
-// steps lists the queries that fill the covered schemas, in the order they run: tables
+// steps lists the queries that fill the covered schemas, in the order they run, so tables
 // and views are listed before their columns, keys and indexes are read.
 //
 // Takes catalogue (*sqlmodel.Catalogue) which receives what the queries read.
 // Takes resolver (*typeResolver) which resolves column and field types.
+// Takes showTypeComments (bool) which selects the server's native type comment source.
 //
 // Returns []introspectionStep which holds the steps in order.
-func (provider *Source) steps(catalogue *sqlmodel.Catalogue, resolver *typeResolver) []introspectionStep {
+func (provider *Source) steps(catalogue *sqlmodel.Catalogue, resolver *typeResolver, showTypeComments bool) []introspectionStep {
 	return []introspectionStep{
 		{subject: "tables", run: func(ctx context.Context) error { return provider.listTables(ctx, catalogue) }},
 		{subject: "views", run: func(ctx context.Context) error { return provider.listViews(ctx, catalogue) }},
 		{subject: "columns", run: func(ctx context.Context) error { return provider.schemaColumns(ctx, resolver, catalogue) }},
 		{subject: "constraints", run: func(ctx context.Context) error { return provider.schemaConstraints(ctx, catalogue) }},
 		{subject: "indexes", run: func(ctx context.Context) error { return provider.schemaIndexes(ctx, catalogue) }},
+		{subject: "declared types", run: func(ctx context.Context) error { return provider.readTypeMetadata(ctx, catalogue, showTypeComments) }},
 		{subject: "enums", run: func(ctx context.Context) error { return provider.introspectEnums(ctx, catalogue) }},
+		{subject: "ranges", run: func(ctx context.Context) error { return provider.introspectRanges(ctx, catalogue, resolver) }},
 		{subject: "composite types", run: func(ctx context.Context) error {
 			return provider.introspectCompositeTypes(ctx, resolver, catalogue)
 		}},
@@ -214,7 +225,7 @@ type columnRow struct {
 	// columnName is the column's identifier.
 	columnName string
 
-	// generated is the pg_attribute.attgenerated code: "s" for stored, "v" for virtual,
+	// generated is the pg_attribute.attgenerated code, "s" for stored, "v" for virtual, and
 	// empty for an ordinary column.
 	generated string
 
@@ -288,6 +299,7 @@ func newSchema(name string) *sqlmodel.Schema {
 		Enums:          make(map[string]*sqlmodel.Enum),
 		Functions:      make(map[string][]*sqlmodel.Function),
 		CompositeTypes: make(map[string]*sqlmodel.CompositeType),
+		RangeTypes:     nil,
 		Sequences:      make(map[string]*sqlmodel.Sequence),
 		Domains:        make(map[string]*sqlmodel.Domain),
 	}
@@ -309,6 +321,7 @@ func newTable(schemaName string, entry listedTable) *sqlmodel.Table {
 		Comment:           "",
 		Constraints:       nil,
 		IsVirtual:         false,
+		ColumnsReason:     "",
 		IsWithoutRowID:    false,
 		Origin:            sqlmodel.MigrationOrigin{},
 		PrimaryKey:        nil,

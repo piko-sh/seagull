@@ -26,6 +26,9 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"seagull.sh/seagull/internal/diag"
+	"seagull.sh/seagull/internal/dialect"
+	"seagull.sh/seagull/internal/dialect/mariadb"
+	"seagull.sh/seagull/internal/dialect/mysql"
 	"seagull.sh/seagull/internal/sqlmodel"
 )
 
@@ -296,6 +299,35 @@ func TestEachNestedTypeVisitsEveryTypeDownToTheDepthLimit(t *testing.T) {
 				}
 			})
 			require.Equal(t, testCase.wantEnums, enums)
+		})
+	}
+}
+
+func TestAMySQLRenameToAnUnqualifiedNameMovesTheTableIntoTheCurrentDatabase(t *testing.T) {
+	t.Parallel()
+
+	testCases := []struct {
+		engine dialect.DialectPort
+		name   string
+	}{
+		{name: "MySQL 9.7", engine: mysql.New()},
+		{name: "MySQL 8.4", engine: mysql.New(mysql.Options.WithServerVersion("8.4"))},
+		{name: "MariaDB", engine: mariadb.New()},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			catalogue := replayMigrationsWith(t, testCase.engine,
+				"CREATE DATABASE other;\nCREATE TABLE other.items (id INT);\nCREATE TABLE other.goods (id INT);\n"+
+					"CREATE TABLE other.stock (id INT);\nCREATE TABLE sales (id INT);",
+				"RENAME TABLE other.items TO items;\nALTER TABLE other.goods RENAME TO goods;\n"+
+					"ALTER TABLE other.stock RENAME other.inventory;\nRENAME TABLE sales TO other.sales;",
+			)
+
+			require.Equal(t, []string{"goods", "items"}, schemaTableNames(catalogue, ""))
+			require.Equal(t, []string{"inventory", "sales"}, schemaTableNames(catalogue, "other"))
 		})
 	}
 }

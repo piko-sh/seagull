@@ -38,8 +38,8 @@ const (
 	maxDirectoryEntries = 1024
 )
 
-// loader reads a project's files into a request, holding them to the limits Run applies:
-// at most MaxFiles files of at most MaxFileBytes each and MaxTotalBytes in all.
+// loader reads a project's files into a request, holding them to the limits Run applies,
+// which are at most MaxFiles files of at most MaxFileBytes each and MaxTotalBytes in all.
 type loader struct {
 	// filesystem is rooted at the project.
 	filesystem fs.FS
@@ -150,8 +150,32 @@ func (l *loader) read(name string) (content string, found bool, err error) {
 	return l.files[name], true, nil
 }
 
-// LoadRequest builds a request from a project directory: its configuration file, if it
-// has one, and the SQL files in the first database's migration and query directories.
+// readSchema reads a declared schema file or the SQL files directly inside its directory.
+//
+// Takes database (*config.Database) which holds the configured schema path.
+//
+// Returns error when the path escapes the project, cannot be read or exceeds the limits.
+func (l *loader) readSchema(database *config.Database) error {
+	name, err := projectPath(database, "schema_path", database.SchemaPath, "a file or directory")
+	if err != nil {
+		return err
+	}
+	info, err := fs.Stat(l.filesystem, name)
+	if err != nil {
+		return fmt.Errorf("reading schema_path %q: %w", name, err)
+	}
+	if info.IsDir() {
+		return l.readSQLFiles(name)
+	}
+	if !info.Mode().IsRegular() || !strings.HasSuffix(name, sqlExtension) {
+		return fmt.Errorf("schema_path %q must name a regular .sql file or a directory", name)
+	}
+	_, _, err = l.read(name)
+	return err
+}
+
+// LoadRequest builds a request from a project directory, taking its configuration file,
+// if it has one, and the first database's schema and query files.
 //
 // Other files, such as seeds and generated code, are left out, as is anything that is not
 // a regular file. Each file is read only as far as the playground's limits allow.
@@ -163,26 +187,45 @@ func (l *loader) read(name string) (content string, found bool, err error) {
 // read, or the project holds more than a request may.
 func LoadRequest(filesystem fs.FS) (Request, error) {
 	reader := &loader{filesystem: filesystem, files: map[string]string{}, total: 0}
-	migrations, queries := config.DefaultMigrationsDirectory, config.DefaultQueriesDirectory
+	database, err := reader.database()
+	if err != nil {
+		return Request{}, err
+	}
+	if database.SchemaPath != "" {
+		err = reader.readSchema(database)
+	} else {
+		err = reader.readSQLFiles(path.Clean(database.Migrations))
+	}
+	if err != nil {
+		return Request{}, err
+	}
+	if err := reader.readSQLFiles(path.Clean(database.Queries)); err != nil {
+		return Request{}, err
+	}
+	return Request{Files: reader.files, Settings: nil, SkipFailingQueries: false, V: ProtocolVersion}, nil
+}
+
+// database reads the first configured database or supplies the default input paths.
+//
+// Returns *config.Database which names the schema and queries to read.
+// Returns error when a configuration file cannot be read or parsed.
+func (l *loader) database() (*config.Database, error) {
 	for _, name := range config.FileNames() {
-		content, found, err := reader.read(name)
+		content, found, err := l.read(name)
 		if err != nil {
-			return Request{}, err
+			return nil, err
 		}
 		if !found {
 			continue
 		}
 		loaded, err := config.Parse([]byte(content), path.Ext(name) == ".json")
 		if err != nil {
-			return Request{}, fmt.Errorf("%s: %w", name, err)
+			return nil, fmt.Errorf("%s: %w", name, err)
 		}
-		migrations, queries = loaded.Databases[0].Migrations, loaded.Databases[0].Queries
-		break
+		return &loaded.Databases[0], nil
 	}
-	for _, directory := range []string{migrations, queries} {
-		if err := reader.readSQLFiles(path.Clean(directory)); err != nil {
-			return Request{}, err
-		}
-	}
-	return Request{Files: reader.files, Override: Override{}, V: ProtocolVersion}, nil
+	database := new(config.Database)
+	database.Migrations = config.DefaultMigrationsDirectory
+	database.Queries = config.DefaultQueriesDirectory
+	return database, nil
 }

@@ -42,7 +42,7 @@ import (
 func checkFuzzPreparedParameters(ctx context.Context, t *testing.T, database *sql.DB, suite FuzzSuite, model fuzzcase.Model, query *emit.AnalysedQuery) {
 	t.Helper()
 	sqlText, _ := fuzzRender(t, suite, model, query, query.Template)
-	ctx, cancel := context.WithTimeoutCause(ctx, scaled(databaseStatementDeadline), errFuzzStatementDeadline)
+	ctx, cancel := withBudget(ctx, BudgetStatement, errFuzzStatementDeadline)
 	defer cancel()
 	connection, err := database.Conn(ctx)
 	require.NoError(t, err)
@@ -92,7 +92,7 @@ func fuzzParameterByNumber(parameters []emit.QueryParameter, number int) *emit.Q
 // Takes connection (*sql.Conn) which owns the prepared statement.
 func releaseFuzzPreparedStatement(t *testing.T, connection *sql.Conn) {
 	t.Helper()
-	ctx, cancel := context.WithTimeoutCause(context.WithoutCancel(t.Context()), scaled(databaseStatementDeadline), errFuzzStatementDeadline)
+	ctx, cancel := withBudget(context.WithoutCancel(t.Context()), BudgetStatement, errFuzzStatementDeadline)
 	defer cancel()
 	_, err := connection.ExecContext(ctx, "DEALLOCATE seagull_fuzz_parameters")
 	assert.NoError(t, err, "release prepared parameter probe")

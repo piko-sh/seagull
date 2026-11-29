@@ -7,6 +7,13 @@
     "OutputColumns": [
       {
         "Name": "name",
+        "Origin": {
+          "Column": "name",
+          "Table": {
+            "Name": "boats",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "varchar"
@@ -17,6 +24,13 @@
       },
       {
         "Name": "kg",
+        "Origin": {
+          "Column": "kg",
+          "Table": {
+            "Name": "landings",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int4",
@@ -33,6 +47,13 @@
         "Kind": "none",
         "Name": "kg",
         "Number": 1,
+        "Origin": {
+          "Column": "kg",
+          "Table": {
+            "Name": "landings",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int4",
@@ -52,6 +73,13 @@
     "OutputColumns": [
       {
         "Name": "boat",
+        "Origin": {
+          "Column": "name",
+          "Table": {
+            "Name": "boats",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "varchar"
@@ -63,6 +91,13 @@
       {
         "Name": "harbour",
         "Nullable": true,
+        "Origin": {
+          "Column": "name",
+          "Table": {
+            "Name": "harbours",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "varchar"
@@ -74,6 +109,13 @@
       {
         "Name": "kg",
         "Nullable": true,
+        "Origin": {
+          "Column": "kg",
+          "Table": {
+            "Name": "landings",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int4",

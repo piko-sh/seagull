@@ -7,6 +7,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "readings_2026",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int8",
@@ -18,6 +25,13 @@
       },
       {
         "Name": "taken_on",
+        "Origin": {
+          "Column": "taken_on",
+          "Table": {
+            "Name": "readings_2026",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "temporal",
           "EngineName": "date",
@@ -29,6 +43,13 @@
       },
       {
         "Name": "value",
+        "Origin": {
+          "Column": "value",
+          "Table": {
+            "Name": "readings_2026",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "decimal",
           "EngineName": "numeric"
@@ -40,6 +61,13 @@
       {
         "Name": "note",
         "Nullable": true,
+        "Origin": {
+          "Column": "note",
+          "Table": {
+            "Name": "readings_2026",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -55,6 +83,13 @@
         "Kind": "none",
         "Name": "taken_on",
         "Number": 1,
+        "Origin": {
+          "Column": "taken_on",
+          "Table": {
+            "Name": "readings_2026",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "temporal",
           "EngineName": "date",
@@ -74,6 +109,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "readings_2027",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int8",
@@ -86,6 +128,13 @@
       },
       {
         "Name": "taken_on",
+        "Origin": {
+          "Column": "taken_on",
+          "Table": {
+            "Name": "readings_2027",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "temporal",
           "EngineName": "date",
@@ -99,6 +148,13 @@
       {
         "Name": "value",
         "Nullable": true,
+        "Origin": {
+          "Column": "value",
+          "Table": {
+            "Name": "readings_2027",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "decimal",
           "EngineName": "numeric"
@@ -111,6 +167,13 @@
       {
         "Name": "note",
         "Nullable": true,
+        "Origin": {
+          "Column": "note",
+          "Table": {
+            "Name": "readings_2027",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -133,6 +196,13 @@
     "OutputColumns": [
       {
         "Name": "last_value",
+        "Origin": {
+          "Column": "last_value",
+          "Table": {
+            "Name": "reading_numbers",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int8",
@@ -144,6 +214,13 @@
       },
       {
         "Name": "log_cnt",
+        "Origin": {
+          "Column": "log_cnt",
+          "Table": {
+            "Name": "reading_numbers",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int8",
@@ -155,6 +232,13 @@
       },
       {
         "Name": "is_called",
+        "Origin": {
+          "Column": "is_called",
+          "Table": {
+            "Name": "reading_numbers",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "boolean",
           "EngineName": "bool"
@@ -176,6 +260,13 @@
     "OutputColumns": [
       {
         "Name": "last_value",
+        "Origin": {
+          "Column": "last_value",
+          "Table": {
+            "Name": "invoice_numbers",
+            "Schema": "billing"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int8",
@@ -199,6 +290,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "invoices",
+            "Schema": "billing"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int8",
@@ -211,6 +309,13 @@
       },
       {
         "Name": "total",
+        "Origin": {
+          "Column": "total",
+          "Table": {
+            "Name": "invoices",
+            "Schema": "billing"
+          }
+        },
         "SQLType": {
           "Category": "decimal",
           "EngineName": "numeric"
@@ -222,6 +327,13 @@
       },
       {
         "Name": "view_total",
+        "Origin": {
+          "Column": "total",
+          "Table": {
+            "Name": "invoice_totals",
+            "Schema": "billing"
+          }
+        },
         "SQLType": {
           "Category": "decimal",
           "EngineName": "numeric"
@@ -244,6 +356,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "payments",
+            "Schema": "billing"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int8",
@@ -257,6 +376,13 @@
       {
         "Name": "refund_id",
         "Nullable": true,
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "refunds",
+            "Schema": "billing"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int8",
@@ -280,6 +406,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "notices",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int8",
@@ -291,6 +424,13 @@
       },
       {
         "Name": "audit_id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "audit_events",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int8",

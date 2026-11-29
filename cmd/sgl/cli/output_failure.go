@@ -69,7 +69,7 @@ func (output *checkedOutput) Write(data []byte) (int, error) {
 //
 // Returns error which is nil when every output write succeeded.
 //
-// Concurrency: Safe for concurrent use.
+// Safe for concurrent use.
 func (failure *outputFailure) Err() error {
 	failure.mutex.Lock()
 	defer failure.mutex.Unlock()
@@ -80,7 +80,7 @@ func (failure *outputFailure) Err() error {
 //
 // Takes err (error) which is the failed write.
 //
-// Concurrency: Safe for concurrent use.
+// Safe for concurrent use.
 func (failure *outputFailure) record(err error) {
 	failure.mutex.Lock()
 	defer failure.mutex.Unlock()

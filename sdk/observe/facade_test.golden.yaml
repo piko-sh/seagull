@@ -24,6 +24,7 @@ StageMigrateForce: observe.Stage # Kind: Type
 StageMigrateRepair: observe.Stage # Kind: Type
 StageMigrateRepairPlan: observe.Stage # Kind: Type
 StageMigrateStatus: observe.Stage # Kind: Type
+StageMigrateTo: observe.Stage # Kind: Type
 StageMigrateUp: observe.Stage # Kind: Type
 StageMigrateValidate: observe.Stage # Kind: Type
 StagePlan: observe.Stage # Kind: Type

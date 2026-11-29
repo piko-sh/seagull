@@ -41,7 +41,7 @@ func run() error {
 	defer database.Close()
 	database.SetMaxOpenConns(1)
 	ctx := context.Background()
-	if _, err := database.ExecContext(ctx, "CREATE TABLE prepared_values (id BIGINT NOT NULL,value BIGINT)"); err != nil {
+	if err := applyCaseMigrations(ctx, database); err != nil {
 		return err
 	}
 	prepared, err := db.Prepare(ctx, database)

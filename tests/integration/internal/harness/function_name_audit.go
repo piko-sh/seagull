@@ -32,6 +32,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"seagull.sh/seagull"
+	"seagull.sh/seagull/internal/testkit/engineprofile"
 )
 
 // unknownFunctionPattern reads the name from Seagull's unknown-function diagnostic.
@@ -40,11 +41,11 @@ var unknownFunctionPattern = regexp.MustCompile(`unknown function "([^"]+)"`)
 // unknownFunctionMessages lists, per engine, the error text a call of an unknown function
 // raises.
 var unknownFunctionMessages = map[string][]string{
-	engineCockroachDB: {"unknown function"},
-	engineMySQL:       {"Error 1305", "Error 1630"},
-	engineMariaDB:     {"Error 1305", "Error 1630"},
-	engineSQLite:      {"no such function"},
-	engineClickHouse:  {"UNKNOWN_FUNCTION"},
+	engineprofile.CockroachDB: {"unknown function"},
+	engineprofile.MySQL:       {"Error 1305", "Error 1630"},
+	engineprofile.MariaDB:     {"Error 1305", "Error 1630"},
+	engineprofile.SQLite:      {"no such function"},
+	engineprofile.ClickHouse:  {"UNKNOWN_FUNCTION"},
 }
 
 // postgresSyntaxFunctions are the names the PostgreSQL family's grammar reads as keywords
@@ -73,6 +74,11 @@ var duckdbSyntaxFunctions = map[string]bool{
 // A call refused for another reason, such as its arguments or a keyword syntax, says
 // nothing about the name and passes.
 //
+// A name Seagull refuses whose spec lines give the release that added or removed it is
+// refused because the release the suite's dialect assumes lacks it. The audit fails for
+// each such name the engine has, whose query Seagull would refuse although the engine
+// runs it.
+//
 // Takes t (*testing.T) which reports the unknown names.
 // Takes suite (FuzzSuite) which supplies a database and the dialect.
 // Takes specPath (string) which is the spec file.
@@ -80,13 +86,17 @@ var duckdbSyntaxFunctions = map[string]bool{
 // the reason, for a driver whose bundled engine omits them.
 func CheckFunctionNames(t *testing.T, suite FuzzSuite, specPath string, exclusions map[string]string) {
 	t.Helper()
-	names, err := readSpecNames(specPath)
+	names, versioned, err := readSpecNames(specPath)
 	require.NoError(t, err)
 	unknownToSeagull := seagullUnknownFunctions(t, suite, names)
 	database := suite.Open(t)
-	checked, missing := 0, 0
+	checked, missing, released := 0, 0, 0
 	for _, name := range names {
 		if unknownToSeagull[strings.ToLower(name)] {
+			if versioned[name] {
+				released++
+				checkReleasedFunction(t, database, suite, name)
+			}
 			continue
 		}
 		if reason, excluded := exclusions[name]; excluded {
@@ -101,22 +111,42 @@ func CheckFunctionNames(t *testing.T, suite FuzzSuite, specPath string, exclusio
 			assert.Failf(t, "unknown function", "Seagull accepts calls of %s, which the engine does not have", name)
 		}
 	}
-	t.Logf("function name audit: %d names read, %d accepted by Seagull and checked, %d unknown to the engine", len(names), checked, missing)
+	t.Logf("function name audit: %d names read, %d accepted by Seagull and checked, %d unknown to the engine, %d refused for the release and checked",
+		len(names), checked, missing, released)
+}
+
+// checkReleasedFunction fails when the engine has a function Seagull refuses because the
+// release the suite's dialect assumes lacks it.
+//
+// Takes t (*testing.T) which reports a failed check.
+// Takes database (*sql.DB) which is connected to the engine.
+// Takes suite (FuzzSuite) which supplies the engine's name and the dialect.
+// Takes name (string) which is the function's name.
+func checkReleasedFunction(t *testing.T, database *sql.DB, suite FuzzSuite, name string) {
+	t.Helper()
+	lacks, err := engineLacksFunction(t.Context(), database, suite.Engine, name)
+	require.NoError(t, err, "asking the engine for %s", name)
+	if !lacks {
+		assert.Failf(t, "function of another release", "Seagull refuses calls of %s at server version %s, which the engine has",
+			name, dialectRelease(suite.Dialect))
+	}
 }
 
 // readSpecNames reads the distinct function names of a builtin_functions.spec, aggregates
-// and every other kind included.
+// and every other kind included, and which of them a line gives the release of.
 //
 // Takes path (string) which is the spec file.
 //
 // Returns []string which holds the names in spec order.
+// Returns map[string]bool which holds the names a line flags added-in or removed-in.
 // Returns error when the file cannot be read.
-func readSpecNames(path string) ([]string, error) {
+func readSpecNames(path string) ([]string, map[string]bool, error) {
 	lines, err := readSpecLines(path)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	seen := make(map[string]bool)
+	versioned := make(map[string]bool)
 	var names []string
 	for _, line := range lines {
 		open := strings.Index(line, "(")
@@ -128,8 +158,11 @@ func readSpecNames(path string) ([]string, error) {
 			seen[name] = true
 			names = append(names, name)
 		}
+		if strings.Contains(line, " added-in=") || strings.Contains(line, " removed-in=") {
+			versioned[name] = true
+		}
 	}
-	return names, nil
+	return names, versioned, nil
 }
 
 // seagullUnknownFunctions vets one query calling each name and reads which names Seagull
@@ -151,7 +184,7 @@ func seagullUnknownFunctions(t *testing.T, suite FuzzSuite, names []string) map[
 	}
 	generator, err := seagull.New(suite.Dialect(), seagull.WithSkipFailingQueries())
 	require.NoError(t, err)
-	report, err := generator.Vet(t.Context(), seagull.Input{Package: "", PackagePath: "", Queries: files, Migrations: files, MigrationDir: "migrations", QueryDir: "queries"})
+	report, err := generator.Analyser().Analyse(t.Context(), seagull.AnalysisInput{Queries: files, Migrations: files, MigrationDir: "migrations", QueryDir: "queries"})
 	require.NoError(t, err)
 	unknown := make(map[string]bool)
 	for _, diagnostic := range report.Diagnostics {
@@ -162,7 +195,7 @@ func seagullUnknownFunctions(t *testing.T, suite FuzzSuite, names []string) map[
 	return unknown
 }
 
-// engineLacksFunction checks whether an engine recognizes a function name. It calls the
+// engineLacksFunction checks whether an engine recognises a function name. It calls the
 // function when the engine's catalogue may omit valid functions.
 //
 // Takes database (*sql.DB) which is connected to the engine.
@@ -194,19 +227,19 @@ func engineLacksFunction(ctx context.Context, database *sql.DB, engine, name str
 func catalogueKnowsFunction(ctx context.Context, database *sql.DB, engine, name string) (known, decided bool, err error) {
 	lower := strings.ToLower(name)
 	switch {
-	case isPostgresFamily(engine):
+	case engineprofile.InFamily(engine, engineprofile.Postgres):
 		if postgresSyntaxFunctions[lower] {
 			return true, true, nil
 		}
 		known, err = inCatalogue(ctx, database, "SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_proc WHERE proname = lower($1))", name)
-		return known, engine != engineCockroachDB, err
-	case engine == engineDuckDB:
+		return known, engine != engineprofile.CockroachDB, err
+	case engine == engineprofile.DuckDB:
 		if duckdbSyntaxFunctions[lower] {
 			return true, true, nil
 		}
 		known, err = inCatalogue(ctx, database, "SELECT EXISTS (SELECT 1 FROM duckdb_functions() WHERE function_name = ?)", name)
 		return known, true, err
-	case engine == engineClickHouse:
+	case engine == engineprofile.ClickHouse:
 		known, err = inCatalogue(ctx, database, "SELECT count() > 0 FROM system.functions WHERE name = ? OR (case_insensitive AND lower(name) = lower(?))", name, name)
 		if err != nil || known {
 			return known, true, err
@@ -227,7 +260,7 @@ func catalogueKnowsFunction(ctx context.Context, database *sql.DB, engine, name 
 //
 // Returns bool which is true only when the error names an unknown function.
 func callReportsUnknownFunction(ctx context.Context, database *sql.DB, engine, name string) bool {
-	ctx, cancel := context.WithTimeoutCause(ctx, scaled(databaseStatementDeadline), errFuzzStatementDeadline)
+	ctx, cancel := withBudget(ctx, BudgetStatement, errFuzzStatementDeadline)
 	defer cancel()
 	rows, err := database.QueryContext(ctx, "SELECT "+name+"()") //nolint:gosec // the name is a function the spec in the repository declares
 	if err == nil {
@@ -247,7 +280,7 @@ func callReportsUnknownFunction(ctx context.Context, database *sql.DB, engine, n
 // Returns bool which is true when the catalogue holds the name.
 // Returns error when the query fails.
 func inCatalogue(ctx context.Context, database *sql.DB, query string, arguments ...any) (bool, error) {
-	ctx, cancel := context.WithTimeoutCause(ctx, scaled(databaseStatementDeadline), errFuzzStatementDeadline)
+	ctx, cancel := withBudget(ctx, BudgetStatement, errFuzzStatementDeadline)
 	defer cancel()
 	var found bool
 	if err := database.QueryRowContext(ctx, query, arguments...).Scan(&found); err != nil {

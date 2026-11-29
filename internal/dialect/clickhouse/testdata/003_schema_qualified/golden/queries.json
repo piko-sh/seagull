@@ -7,6 +7,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "events",
+            "Schema": "analytics"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "UInt64",
@@ -20,6 +27,13 @@
       },
       {
         "Name": "ts",
+        "Origin": {
+          "Column": "ts",
+          "Table": {
+            "Name": "events",
+            "Schema": "analytics"
+          }
+        },
         "SQLType": {
           "Category": "temporal",
           "EngineName": "DateTime",
@@ -38,6 +52,13 @@
         "Kind": "none",
         "Name": "eid",
         "Number": 1,
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "events",
+            "Schema": "analytics"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "UInt64",

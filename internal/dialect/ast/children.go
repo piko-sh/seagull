@@ -55,8 +55,8 @@ type childVisitor struct {
 // rewrite returns an expression with each direct child replaced by what visit returns for
 // it.
 //
-// Takes expression (Expression) which is the node; a nil interface or a typed-nil node
-// has no children.
+// Takes expression (Expression) which is the node, and a nil interface or a typed-nil
+// node has no children.
 //
 // Returns Expression which is the node itself when no child changed, or a copy holding
 // the replacements.
@@ -71,6 +71,8 @@ func (visitor *childVisitor) rewrite(expression Expression) Expression {
 		return visitor.rewriteCoalesce(typed)
 	case *CastExpression:
 		return visitor.rewriteCast(typed)
+	case *CollateExpression:
+		return visitor.rewriteCollate(typed)
 	case *BinaryOpExpression:
 		return visitor.rewriteBinary(typed)
 	case *ComparisonExpression:
@@ -162,6 +164,21 @@ func (visitor *childVisitor) rewriteCast(cast *CastExpression) Expression {
 		return cast
 	}
 	copied := *cast
+	copied.Inner = inner
+	return &copied
+}
+
+// rewriteCollate rewrites the value a collation applies to.
+//
+// Takes collate (*CollateExpression) which holds the value and its collation.
+//
+// Returns Expression which is the expression itself or a copy holding the replacement.
+func (visitor *childVisitor) rewriteCollate(collate *CollateExpression) Expression {
+	inner, changed := visitor.one(collate.Inner)
+	if !changed {
+		return collate
+	}
+	copied := *collate
 	copied.Inner = inner
 	return &copied
 }
@@ -464,30 +481,22 @@ func (visitor *childVisitor) one(child Expression) (Expression, bool) {
 	return replacement, !sameExpression(replacement, child)
 }
 
-// Children returns the expressions directly inside an expression, in source order.
+// Children yields an expression's immediate children in source order.
 //
-// A subquery is never entered: EXISTS and a scalar subquery are leaves, and InnerQuery
-// gives the query they hold. A child that is a nil interface, which stands for SQL NULL,
-// is skipped. A typed-nil node is yielded like any other and has no children of its own;
-// IsNil detects one.
+// Function calls yield arguments before FILTER. Binary operators, comparisons, subscripts
+// and IN expressions yield the left or tested operand first. BETWEEN yields the tested
+// expression, low bound and high bound. CASE yields each condition before its result and
+// ends with ELSE. A lambda yields its body before its bindings.
 //
-// The order of the children is part of the contract:
-//   - a function call yields its arguments, then its FILTER condition;
-//   - COALESCE yields its arguments, AND and OR their operands, a row constructor its
-//     elements, and a struct constructor its field values;
-//   - a cast, IS NULL, a unary operator, a struct field access and a named argument yield
-//     their one operand;
-//   - a binary operator and a comparison yield the left operand, then the right;
-//   - IN yields the tested expression, then the values;
-//   - BETWEEN yields the tested expression, then the low bound, then the high bound;
-//   - CASE yields each branch's condition, then its result, then the ELSE result;
-//   - a window function yields its function call, unless that is nil;
-//   - a subscript yields the subscripted value, then the index;
-//   - a lambda yields its body, then its bindings;
-//   - a column reference, a literal, a parameter, EXISTS, a scalar subquery and an
-//     unknown expression yield nothing.
+// Constructors, COALESCE, AND and OR yield their elements in order. Unary forms yield
+// their operand. A window function yields its call when present. Subqueries are leaves.
+// InnerQuery exposes the nested query.
 //
-// Takes expression (Expression) which is the node; nil has no children.
+// A nil interface represents SQL NULL and is skipped. A typed-nil expression is yielded
+// and has no children of its own.
+//
+// Takes expression (Expression) which supplies the parent expression, or nil for an empty
+// sequence.
 //
 // Returns iter.Seq[Expression] which yields the children in order.
 func Children(expression Expression) iter.Seq[Expression] {
@@ -514,10 +523,10 @@ func Children(expression Expression) iter.Seq[Expression] {
 // whose children did not change, so a rewrite that returns each child as it is gives back
 // the same pointer. The nodes and lists of the original are never modified.
 //
-// Takes expression (Expression) which is the node; nil and a typed-nil node come back as
-// they are.
-// Takes rewrite (func(Expression) Expression) which returns the replacement for a child;
-// nil leaves the expression as it is.
+// Takes expression (Expression) which is the node, and nil and a typed-nil node come back
+// as they are.
+// Takes rewrite (func(Expression) Expression) which returns the replacement for a child,
+// and nil leaves the expression as it is.
 //
 // Returns Expression which is the node itself or a shallow copy holding the replacements.
 func RewriteChildren(expression Expression, rewrite func(Expression) Expression) Expression {
@@ -541,12 +550,12 @@ func RewriteChildren(expression Expression, rewrite func(Expression) Expression)
 // without exhausting the goroutine's stack. A node reachable along more than one path, as
 // a lambda's binding is when it is also an argument of the call that binds it, is visited
 // once, so shared nodes cannot make the walk grow exponentially. It does not enter
-// subqueries; InnerQuery gives the query of EXISTS or a scalar subquery for a caller to
-// walk on its own.
+// subqueries, and InnerQuery gives the query of EXISTS or a scalar subquery for a caller
+// to walk on its own.
 //
-// Takes expression (Expression) which is the root; nil visits nothing.
+// Takes expression (Expression) which is the root, and nil visits nothing.
 // Takes visit (func(Expression) bool) which is called for each node and returns whether
-// to walk that node's children; nil visits nothing.
+// to walk that node's children, and nil visits nothing.
 func Walk(expression Expression, visit func(Expression) bool) {
 	if visit == nil {
 		return
@@ -562,7 +571,7 @@ func Walk(expression Expression, visit func(Expression) bool) {
 // Preorder returns every node of an expression tree, each parent before its children, in
 // the order Walk visits them. Leaving the loop early ends the walk.
 //
-// Takes expression (Expression) which is the root; nil yields nothing.
+// Takes expression (Expression) which is the root, and nil yields nothing.
 //
 // Returns iter.Seq[Expression] which yields the nodes in order.
 func Preorder(expression Expression) iter.Seq[Expression] {
@@ -600,8 +609,8 @@ func InnerQuery(expression Expression) (*RawQueryAnalysis, bool) {
 	return inner, inner != nil
 }
 
-// IsNil reports whether an expression is nil: a nil interface, which stands for SQL NULL,
-// or a node whose pointer is nil, which holds nothing to read.
+// IsNil reports whether an expression is nil, either a nil interface, which stands for
+// SQL NULL, or a node whose pointer is nil, which holds nothing to read.
 //
 // Takes expression (Expression) which is the expression.
 //
@@ -620,7 +629,7 @@ func IsNil(expression Expression) bool {
 // An explicit stack avoids recursion, and a node shared by several paths is visited only
 // once.
 //
-// Takes expression (Expression) which is the root; nil visits nothing.
+// Takes expression (Expression) which is the root, and nil visits nothing.
 // Takes visit (func(Expression) walkStep) which is called for each node.
 func walk(expression Expression, visit func(Expression) walkStep) {
 	if expression == nil {
@@ -662,9 +671,9 @@ func walk(expression Expression, visit func(Expression) walkStep) {
 	}
 }
 
-// shareable reports whether a node can be reached along more than one path: only a
-// pointer node can be held by two parents, and only a pointer is safe to use as a map key
-// whatever the node's type holds.
+// shareable reports whether a node can be reached along more than one path, because only
+// a pointer node can be held by two parents, and only a pointer is safe to use as a map
+// key whatever the node's type holds.
 //
 // Takes node (Expression) which is a node the walk reached.
 //

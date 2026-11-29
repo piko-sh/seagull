@@ -81,6 +81,12 @@
       },
       {
         "Name": "signed_id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "baskets"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "bigint",

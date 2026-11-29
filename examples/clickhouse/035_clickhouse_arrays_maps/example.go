@@ -32,18 +32,18 @@ import (
 // ClickHouse's composite types:
 //
 //   - town is LowCardinality(String), a storage hint that dictionary-encodes repeated
-//     values; in Go it is a plain string;
+//     values. In Go it is a plain string.
 //   - tags is Array(String), a []string, and KiosksByTag unrolls it with ARRAY JOIN,
-//     which gives one row per tag, so the tag column is a plain string;
+//     which gives one row per tag, so the tag column is a plain string.
 //   - prices is Map(String, UInt32), bound from a Go map as one {prices:Map(String,
-//     UInt32)} value;
+//     UInt32)} value.
 //   - location is Tuple(lat Float64, lon Float64), written from two Float64 parameters as
-//     the tuple literal ({lat:Float64}, {lon:Float64}); a Tuple parameter would take a
-//     map[string]any keyed by element name;
+//     the tuple literal ({lat:Float64}, {lon:Float64}). A Tuple parameter would take a
+//     map[string]any keyed by element name.
 //   - till is IPv4, bound from a net.IP.
 //
 // Through database/sql, Seagull gives each the Go type clickhouse-go's bridge scans it
-// into: Map(String, UInt32) is a map[string]uint32, the named Tuple is a map[string]any
+// into. Map(String, UInt32) is a map[string]uint32, the named Tuple is a map[string]any
 // keyed by element name, and IPv4 is a net.IP. The native driver would give the Tuple a
 // struct and the address a netip.Addr instead. The listing prints the Go type of each.
 //

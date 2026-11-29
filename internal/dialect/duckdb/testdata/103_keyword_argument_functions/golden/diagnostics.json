@@ -7,6 +7,7 @@
     "Filename": "commas.sql",
     "Line": 2,
     "Message": "failed to analyse query \"ExtractWithComma\": syntax error near \"(\": DuckDB writes EXTRACT with a keyword between its arguments, not a comma",
+    "Origin": "query",
     "Severity": "error"
   },
   {
@@ -17,6 +18,7 @@
     "Filename": "commas.sql",
     "Line": 5,
     "Message": "failed to analyse query \"PositionWithComma\": syntax error near \"(\": DuckDB writes POSITION with a keyword between its arguments, not a comma",
+    "Origin": "query",
     "Severity": "error"
   }
 ]

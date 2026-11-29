@@ -54,13 +54,15 @@ func generateStaff(t *testing.T, query string) *seagull.Result {
 	generator, err := seagull.New(dialect_engine_sqlite.New())
 	require.NoError(t, err)
 	result, err := generator.Generate(t.Context(), seagull.Input{
-		Package: "store",
-		Migrations: fstest.MapFS{
-			"db/migrations/0001_init.up.sql": &fstest.MapFile{Data: []byte(staffMigration)},
-			"db/queries/employees.sql":       &fstest.MapFile{Data: []byte(query)},
+		AnalysisInput: seagull.AnalysisInput{
+			Migrations: fstest.MapFS{
+				"db/migrations/0001_init.up.sql": &fstest.MapFile{Data: []byte(staffMigration)},
+				"db/queries/employees.sql":       &fstest.MapFile{Data: []byte(query)},
+			},
+			MigrationDir: "db/migrations",
+			QueryDir:     "db/queries",
 		},
-		MigrationDir: "db/migrations",
-		QueryDir:     "db/queries",
+		Package: "store",
 	})
 	require.NoError(t, err)
 	return result
@@ -90,7 +92,7 @@ func TestEmbedAsNamesTheNestedFieldAndType(t *testing.T) {
 	source := generateStaffSource(t, managerEmbedQuery)
 
 	assert.Contains(t, source, "type ListEmployeesManager struct")
-	assert.Regexp(t, `\n\tManager\s+\*ListEmployeesManager\n`, source)
+	assert.Regexp(t, `\n\tManager\s+\*ListEmployeesManager\s+\x60json:"[^"]*"\x60\n`, source)
 	assert.Contains(t, source, "row.Manager = &ListEmployeesManager{ID: embedRows.Manager.ID, Name: embedRows.Manager.Name}")
 	assert.Contains(t, source, "if embedRows.Manager.ID.Valid {")
 	assert.NotContains(t, source, "ListEmployeesEmployees")
@@ -109,7 +111,7 @@ func TestEmbedFromBindsOnlyTheNamedAlias(t *testing.T) {
 			name:      "the left-joined alias embeds as a pointer",
 			query:     managerEmbedQuery,
 			wantScan:  "scanArgs := []any{&row.ID, &row.Name, &embedRows.Manager.ID, &embedRows.Manager.Name}",
-			wantField: `\n\tManager\s+\*ListEmployeesManager\n`,
+			wantField: `\n\tManager\s+\*ListEmployeesManager\s+\x60json:"[^"]*"\x60\n`,
 		},
 		{
 			name: "the preserved side of a left join embeds as a value",
@@ -121,7 +123,7 @@ LEFT JOIN employees m ON e.manager_id = m.id
 ORDER BY e.id;
 `,
 			wantScan:  "scanArgs := []any{&row.Report.ID, &row.Report.Name, &row.ID, &row.Name}",
-			wantField: `\n\tReport\s+ListEmployeesReport\n`,
+			wantField: `\n\tReport\s+ListEmployeesReport\s+\x60json:"[^"]*"\x60\n`,
 		},
 		{
 			name: "an inner-joined alias embeds as a value",
@@ -133,7 +135,7 @@ INNER JOIN employees m ON e.manager_id = m.id
 ORDER BY e.id;
 `,
 			wantScan:  "scanArgs := []any{&row.ID, &row.Name, &row.Manager.ID, &row.Manager.Name}",
-			wantField: `\n\tManager\s+ListEmployeesManager\n`,
+			wantField: `\n\tManager\s+ListEmployeesManager\s+\x60json:"[^"]*"\x60\n`,
 		},
 		{
 			name: "both sides of a self-join embed under their own names",
@@ -146,7 +148,7 @@ LEFT JOIN employees m ON e.manager_id = m.id
 ORDER BY e.id;
 `,
 			wantScan:  "scanArgs := []any{&row.Report.ID, &row.Report.Name, &embedRows.Manager.ID, &embedRows.Manager.Name}",
-			wantField: `\n\tReport\s+ListEmployeesReport\n\tManager\s+\*ListEmployeesManager\n`,
+			wantField: `\n\tReport\s+ListEmployeesReport\s+\x60json:"[^"]*"\x60\n\tManager\s+\*ListEmployeesManager\s+\x60json:"[^"]*"\x60\n`,
 		},
 		{
 			name: "without from the alias of the table's only reference is used",
@@ -158,7 +160,7 @@ JOIN departments d ON d.id = e.department_id
 ORDER BY e.id;
 `,
 			wantScan:  "scanArgs := []any{&row.ID, &row.Name, &row.Departments.ID, &row.Departments.Name}",
-			wantField: `\n\tDepartments\s+ListEmployeesDepartments\n`,
+			wantField: `\n\tDepartments\s+ListEmployeesDepartments\s+\x60json:"[^"]*"\x60\n`,
 		},
 	}
 

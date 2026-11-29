@@ -19,6 +19,7 @@
 package resolve
 
 import (
+	"context"
 	"iter"
 	"slices"
 
@@ -33,8 +34,8 @@ type ungroupedGrouping uint8
 
 const (
 	// groupingUnknown is a scope whose query's GROUP BY clause was not recorded, such as the
-	// body of a CTE a dialect gives no analysis of its own, or a scope no query registered;
-	// its select list is never judged.
+	// body of a CTE a dialect gives no analysis of its own, or a scope no query registered.
+	// Its select list is never judged.
 	groupingUnknown ungroupedGrouping = iota
 
 	// groupingByClause is a scope whose query has a GROUP BY clause.
@@ -47,6 +48,9 @@ const (
 
 // resolvedCall is what the overload a call reached says of it.
 type resolvedCall struct {
+	// changesData reports a call whose overload may change data, including an unknown call.
+	changesData bool
+
 	// aggregate reports an aggregate, which collapses the rows it reads into one.
 	aggregate bool
 
@@ -59,9 +63,9 @@ type resolvedCall struct {
 	returnsSet bool
 }
 
-// registerGrouping records whether the scope's query has a GROUP BY clause: a grouping
-// modifier, a column or an expression the dialect recorded for the clause, or the
-// clause's place in the statement.
+// registerGrouping records whether the scope's query has a GROUP BY clause, as shown by a
+// grouping modifier, a column or an expression the dialect recorded for the clause, or
+// the clause's place in the statement.
 //
 // Takes raw (*ast.RawQueryAnalysis) which is the scope's query.
 func (s *ScopeChain) registerGrouping(raw *ast.RawQueryAnalysis) {
@@ -142,8 +146,8 @@ func (r *TypeResolver) selectListAggregates(rawColumns []ast.RawOutputColumn) bo
 }
 
 // holdsPlainAggregate reports whether an expression calls an aggregate that collapses the
-// rows it reads into one: a call that resolved to an aggregate, outside any subquery and
-// lambda, the call of a window function itself excepted.
+// rows it reads into one. That is a call that resolved to an aggregate, outside any
+// subquery and lambda, the call of a window function itself excepted.
 //
 // Takes expression (ast.Expression) which is the expression.
 // Takes depth (int) which bounds the search.
@@ -160,7 +164,7 @@ func (r *TypeResolver) holdsPlainAggregate(expression ast.Expression, depth int)
 		if typed == nil {
 			return false
 		}
-		if r.resolvedCalls[typed].aggregate {
+		if r.query.calls[typed].aggregate {
 			return true
 		}
 		return r.anyHoldsPlainAggregate(slices.Values(typed.Arguments), depth+1)
@@ -187,9 +191,9 @@ func (r *TypeResolver) anyHoldsPlainAggregate(expressions iter.Seq[ast.Expressio
 }
 
 // ungroupedReferences returns the references a select item makes, outside every
-// aggregate, to columns of the relations of its own query: a star over them, a column it
-// names alone, or a column an expression reads outside every aggregate call, subquery and
-// lambda.
+// aggregate, to columns of the relations of its own query. Such a reference is a star
+// over them, a column it names alone, or a column an expression reads outside every
+// aggregate call, subquery and lambda.
 //
 // Takes raw (ast.RawOutputColumn) which is the item.
 // Takes scope (*ScopeChain) which is the item's scope.
@@ -239,8 +243,8 @@ func (r *TypeResolver) collectUngroupedReferences(
 }
 
 // ungroupedChildren returns the expressions inside an expression that its query reads in
-// each row: the arguments of a window function, nothing of an aggregate call or a lambda,
-// and every child of anything else.
+// each row. These are the arguments of a window function, nothing of an aggregate call or
+// a lambda, and every child of anything else.
 //
 // Takes expression (ast.Expression) which is the expression.
 //
@@ -253,7 +257,7 @@ func (r *TypeResolver) ungroupedChildren(expression ast.Expression) iter.Seq[ast
 		}
 		return slices.Values(typed.Function.Arguments)
 	case *ast.FunctionCallExpression:
-		if typed == nil || r.resolvedCalls[typed].aggregate {
+		if typed == nil || r.query.calls[typed].aggregate {
 			return slices.Values[[]ast.Expression](nil)
 		}
 		return slices.Values(typed.Arguments)
@@ -289,18 +293,18 @@ func (r *TypeResolver) ungroupedColumnProblem(reference *ast.ColumnRefExpression
 	return problem
 }
 
-// givesOneRow identifies aggregate subqueries that guarantee one row and let the first
-// column determine nullability. It excludes GROUP BY, clauses that change the row count,
-// such as a LIMIT, OFFSET or FETCH written as a literal or a parameter, and unaggregated
-// local columns in the first output.
+// givesOneRow checks whether an ungrouped aggregate guarantees one result row.
+//
+// Clauses that can remove the row and unaggregated local columns in the first output
+// prevent the guarantee.
 //
 // Takes raw (*ast.RawQueryAnalysis) which is the subquery.
 // Takes scope (*ScopeChain) which is the subquery's scope.
 //
 // Returns bool which is true for a subquery that returns one row.
-func (r *TypeResolver) givesOneRow(raw *ast.RawQueryAnalysis, scope *ScopeChain) bool {
+func (r *TypeResolver) givesOneRow(ctx context.Context, raw *ast.RawQueryAnalysis, scope *ScopeChain) bool {
 	if raw == nil || scope == nil || len(raw.OutputColumns) == 0 || len(raw.CompoundBranches) > 0 || hasGroupByClause(raw) ||
-		raw.RowLimited || raw.Spans.Pagination.Known() {
+		(raw.RowLimited || raw.Spans.Pagination.Known()) && !raw.PaginationKeepsFirst {
 		return false
 	}
 	for index := range raw.ClauseExpressions {
@@ -315,12 +319,36 @@ func (r *TypeResolver) givesOneRow(raw *ast.RawQueryAnalysis, scope *ScopeChain)
 			return false
 		}
 	}
-	first := raw.OutputColumns[0]
-	if !r.holdsPlainAggregate(first.Expression, 0) {
-		return false
+	return r.projectsOneAggregateRow(raw.OutputColumns, scope) && !r.orderCanAddRows(ctx, raw, scope)
+}
+
+// projectsOneAggregateRow reports whether a query's outputs include an aggregate that
+// belongs to this query and have no set-returning calls or ungrouped local columns.
+//
+// Takes columns ([]ast.RawOutputColumn) which holds the projection.
+// Takes scope (*ScopeChain) which names the relations of the subquery.
+//
+// Returns bool which is true for the projection of a single aggregate row.
+func (r *TypeResolver) projectsOneAggregateRow(columns []ast.RawOutputColumn, scope *ScopeChain) bool {
+	aggregates := false
+	for _, column := range columns {
+		if _, ungrouped := r.ungroupedReferences(column, scope); ungrouped {
+			return false
+		}
+		local := true
+		for node := range preorder(column.Expression) {
+			switch typed := node.(type) {
+			case *ast.FunctionCallExpression:
+				if r.query.calls[typed].returnsSet {
+					return false
+				}
+			case *ast.ColumnRefExpression:
+				local = local && scope.readsOwnColumn(typed)
+			}
+		}
+		aggregates = aggregates || local && r.holdsPlainAggregate(column.Expression, 0)
 	}
-	_, ungrouped := r.ungroupedReferences(first, scope)
-	return !ungrouped
+	return aggregates
 }
 
 // hasGroupByClause reports whether a query has a GROUP BY clause.

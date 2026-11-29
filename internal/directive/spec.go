@@ -46,7 +46,7 @@ const (
 	// KeywordArgumentInt accepts an integer literal.
 	KeywordArgumentInt = syntax.KeywordArgumentInt
 
-	// KeywordArgumentIdentifier accepts a bare identifier; when AllowedValues is set the
+	// KeywordArgumentIdentifier accepts a bare identifier. When AllowedValues is set the
 	// identifier must match one of the listed values (case-insensitive).
 	KeywordArgumentIdentifier = syntax.KeywordArgumentIdentifier
 
@@ -57,8 +57,9 @@ const (
 	// KeywordArgumentQualifiedIdentifier accepts a dotted identifier such as `orders.id`.
 	KeywordArgumentQualifiedIdentifier = syntax.KeywordArgumentQualifiedIdentifier
 
-	// KeywordArgumentGoName accepts a name the generated code can export: a letter with an
-	// upper-case form, then letters, digits and underscores, such as GetUser or get_user.
+	// KeywordArgumentGoName accepts a name the generated code can export. Such a name is a
+	// letter with an upper-case form, then letters, digits and underscores, such as GetUser
+	// or get_user.
 	KeywordArgumentGoName = syntax.KeywordArgumentGoName
 
 	// roleParam is the role name of a parameter binding.
@@ -107,8 +108,8 @@ var (
 	kindEnumValues = []string{"scalar", "slice"}
 
 	// directiveSpecs is the registry of every directive the parser recognises. Lookups go
-	// through lookupDirective; the slice form is kept so suggestions list the directives in
-	// declaration order.
+	// through lookupDirective, and the slice form is kept so suggestions list the directives
+	// in declaration order.
 	directiveSpecs = []DirectiveSpec{
 		{
 			// Top-level query declaration. Required on every query header.
@@ -116,7 +117,7 @@ var (
 			Role: DirectiveRoleTop,
 			Positionals: []PositionalSpec{
 				{
-					// Go method name for the generated query: a letter, then letters, digits and
+					// Go method name for the generated query. It is a letter, then letters, digits and
 					// underscores.
 					Name:          "name",
 					Required:      true,
@@ -170,7 +171,7 @@ var (
 				},
 				{
 					// Read the rows into the model of this table (or schema.table) rather than a Row
-					// struct of the query's own; the query's columns must be the model's fields.
+					// struct of the query's own, so the query's columns must be the model's fields.
 					// Excludes row.
 					Name:          KeywordModel,
 					Kind:          KeywordArgumentQualifiedIdentifier,
@@ -178,7 +179,7 @@ var (
 					Required:      false,
 				},
 				{
-					// Name the struct the rows are read into; queries naming the same row share one
+					// Name the struct the rows are read into. Queries naming the same row share one
 					// struct, so their columns must match. Excludes model.
 					Name:          KeywordRow,
 					Kind:          KeywordArgumentGoName,
@@ -226,15 +227,15 @@ var (
 					Required:      false,
 				},
 				{
-					// Make the Go value a pointer the caller may pass as nil, which binds NULL; the SQL
-					// says what NULL means, as in ($1 IS NULL OR col = $1); excludes default.
+					// Make the Go value a pointer the caller may pass as nil, which binds NULL. The SQL
+					// says what NULL means, as in ($1 IS NULL OR col = $1). Excludes default.
 					Name:          "optional",
 					Kind:          KeywordArgumentBool,
 					AllowedValues: boolEnumValues,
 					Required:      false,
 				},
 				{
-					// Cardinality: scalar (default) or slice (expands to IN (...) at call time).
+					// Cardinality, either scalar (default) or slice (expands to IN (...) at call time).
 					Name:          "kind",
 					Kind:          KeywordArgumentIdentifier,
 					AllowedValues: kindEnumValues,
@@ -259,8 +260,8 @@ var (
 			},
 		},
 		{
-			// Validated dynamic ORDER BY with a closed column allow-list. Standalone: it does not
-			// bind a placeholder, so it is not written with the $N as prefix.
+			// Validated dynamic ORDER BY with a closed column allow-list. It is standalone, so it
+			// does not bind a placeholder and is not written with the $N as prefix.
 			Name:      roleSortable,
 			Role:      DirectiveRoleHeader,
 			ParamKind: sqlmodel.ParameterDirectiveSortable,
@@ -297,7 +298,7 @@ var (
 			},
 			KeywordArguments: []KeywordArgumentSpec{
 				{
-					// FROM-clause alias whose columns belong to this embed group; required when the
+					// FROM-clause alias whose columns belong to this embed group, required when the
 					// table appears more than once.
 					Name:          "from",
 					Kind:          KeywordArgumentIdentifier,
@@ -305,7 +306,8 @@ var (
 					Required:      false,
 				},
 				{
-					// Name of the generated field and struct type for the embed; defaults to the table.
+					// Name of the generated field and struct type for the embed, defaulting to the
+					// table.
 					Name:          "as",
 					Kind:          KeywordArgumentIdentifier,
 					AllowedValues: nil,
@@ -326,8 +328,8 @@ var (
 			ParamKind:        sqlmodel.ParameterDirectiveNone,
 		},
 		{
-			// Per-block migration directive. Placed above the statement it configures: readonly:
-			// above a CREATE FUNCTION marks the function read-only in the catalogue;
+			// Per-block migration directive, placed above the statement it configures. readonly:
+			// above a CREATE FUNCTION marks the function read-only in the catalogue, and
 			// no_transaction: above any statement runs the migration outside a transaction.
 			Name:             RoleMigration,
 			Role:             DirectiveRoleMigration,
@@ -340,10 +342,10 @@ var (
 	// directiveSpecsByName indexes directiveSpecs by role name.
 	//
 	// It gives O(1) lookup, and lookupDirective resolves through it. It is built once at
-	// package initialisation; Go's variable-initialisation order guarantees directiveSpecs
-	// is populated first because this initialiser depends on it. Each value is a pointer
-	// into the directiveSpecs backing array so callers observe the same spec instance the
-	// slice form exposes.
+	// package initialisation, and Go's variable-initialisation order guarantees
+	// directiveSpecs is populated first because this initialiser depends on it. Each value
+	// is a pointer into the directiveSpecs backing array so callers observe the same spec
+	// instance the slice form exposes.
 	directiveSpecsByName = buildDirectiveSpecsByName()
 )
 
@@ -355,7 +357,7 @@ type DirectiveRole uint8
 type KeywordArgumentKind = syntax.KeywordArgumentKind
 
 // PositionalSpec describes one positional argument a directive accepts. Each positional
-// has a name and may be passed positionally or by name; the parser routes a keyword
+// has a name and may be passed positionally or by name, and the parser routes a keyword
 // argument whose key matches a positional name into the corresponding slot.
 type PositionalSpec = syntax.PositionalSpec
 
@@ -382,9 +384,9 @@ type DirectiveSpec struct {
 	// Role categorises where the directive may appear.
 	Role DirectiveRole
 
-	// ParamKind is the parameter kind the directive declares: the standard kind for a param
-	// binding, the sortable kind for sortable, or ParameterDirectiveNone for a directive
-	// that declares no parameter.
+	// ParamKind is the parameter kind the directive declares. That is the standard kind for
+	// a param binding, the sortable kind for sortable, or ParameterDirectiveNone for a
+	// directive that declares no parameter.
 	ParamKind sqlmodel.ParameterDirectiveKind
 }
 

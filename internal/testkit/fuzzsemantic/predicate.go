@@ -20,6 +20,8 @@ package fuzzsemantic
 
 import (
 	"strings"
+
+	"seagull.sh/seagull/internal/testkit/engineprofile"
 )
 
 // truth is a three-valued SQL condition result.
@@ -127,7 +129,7 @@ var predicates = []predicate{
 				references = append(references, peer.ItemID)
 			}
 		}
-		return member(new(item.ID), references, c.Engine == engineClickHouse)
+		return member(new(item.ID), references, c.Engine == engineprofile.ClickHouse)
 	}},
 }
 

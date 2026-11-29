@@ -25,7 +25,7 @@ import (
 	"seagull.sh/seagull/internal/sqlmodel"
 )
 
-// schemaObject names an enum or composite type by its schema and name.
+// schemaObject names a composite type by its schema and name.
 type schemaObject struct {
 	// schema is the schema holding the object.
 	schema string
@@ -43,7 +43,7 @@ type compositeField struct {
 	typeDescription typeDescription
 }
 
-// introspectEnums fills the covered schemas' Enums maps.
+// introspectEnums appends the ordered labels to the enums listed by readTypeMetadata.
 //
 // Takes catalogue (*sqlmodel.Catalogue) which holds the covered schemas.
 //
@@ -58,42 +58,18 @@ func (provider *Source) introspectEnums(
 	}
 	defer rowscan.Close(rows, &err)
 
-	enumMap := make(map[schemaObject][]string)
-	var enumOrder []schemaObject
-
 	for rows.Next() {
-		var enum schemaObject
-		var enumLabel string
-
-		if scanError := rows.Scan(&enum.schema, &enum.name, &enumLabel); scanError != nil {
+		var schemaName, name, label string
+		if scanError := rows.Scan(&schemaName, &name, &label); scanError != nil {
 			return scanError
 		}
-
-		if _, exists := enumMap[enum]; !exists {
-			enumOrder = append(enumOrder, enum)
-		}
-		enumMap[enum] = append(enumMap[enum], enumLabel)
-	}
-
-	if rowError := rows.Err(); rowError != nil {
-		return rowError
-	}
-
-	for _, enum := range enumOrder {
-		schema := catalogue.Schemas[enum.schema]
-		if schema == nil {
-			continue
-		}
-		schema.Enums[enum.name] = &sqlmodel.Enum{
-			Name:    enum.name,
-			Schema:  schema.Name,
-			Values:  enumMap[enum],
-			Comment: "",
-			Origin:  sqlmodel.MigrationOrigin{},
+		if schema := catalogue.Schemas[schemaName]; schema != nil {
+			if enum := schema.Enums[name]; enum != nil {
+				enum.Values = append(enum.Values, label)
+			}
 		}
 	}
-
-	return nil
+	return rows.Err()
 }
 
 // introspectCompositeTypes fills the covered schemas' CompositeTypes maps.
@@ -152,13 +128,6 @@ func (provider *Source) markHiddenColumns(
 	ctx context.Context,
 	catalogue *sqlmodel.Catalogue,
 ) (err error) {
-	var supported int64
-	if supportError := provider.database.QueryRowContext(ctx, hiddenColumnsSupportQuery).Scan(&supported); supportError != nil {
-		return supportError
-	}
-	if supported == 0 {
-		return nil
-	}
 	rows, queryError := provider.database.QueryContext(ctx, hiddenColumnsQuery)
 	if queryError != nil {
 		return queryError
@@ -215,7 +184,8 @@ func (provider *Source) introspectExtensions(
 
 // assembleCompositeTypes materialises the composite types onto their schemas.
 //
-// Every field is nullable: PostgreSQL cannot constrain a composite attribute to NOT NULL.
+// Every field is nullable because PostgreSQL cannot constrain a composite attribute to
+// NOT NULL.
 //
 // Takes catalogue (*sqlmodel.Catalogue) which holds the covered schemas.
 // Takes resolver (*typeResolver) which resolves field types.
@@ -242,7 +212,7 @@ func assembleCompositeTypes(
 			columns = append(columns, column)
 		}
 
-		schema.CompositeTypes[composite.name] = &sqlmodel.CompositeType{
+		schema.CompositeTypes[composite.name] = &sqlmodel.CompositeType{Anonymous: false,
 			Name:   composite.name,
 			Schema: schema.Name,
 			Fields: columns,

@@ -105,8 +105,8 @@ func (v *nodeValidator) tableFunctions(references []ast.RawTableValuedFunctionRe
 	return nil
 }
 
-// queueNested queues the queries nested directly in a query: its predicate subqueries,
-// derived tables, CTE bodies, compound branches and INSERT ... SELECT body.
+// queueNested queues the predicate subqueries, derived tables, CTE bodies, compound
+// branches and INSERT ... SELECT body nested directly in a query.
 //
 // Takes query (*ast.RawQueryAnalysis) which is the query, not nil.
 func (v *nodeValidator) queueNested(query *ast.RawQueryAnalysis) {
@@ -142,7 +142,7 @@ func (v *nodeValidator) expressions(expressions []ast.Expression) ast.Expression
 // expression walks every node of an expression tree not walked before, queueing the
 // subquery each EXISTS and scalar subquery holds.
 //
-// Takes expression (ast.Expression) which is the root; nil holds nothing.
+// Takes expression (ast.Expression) which is the root. Nil holds nothing.
 //
 // Returns ast.Expression which is the first typed-nil node found, or nil.
 func (v *nodeValidator) expression(expression ast.Expression) ast.Expression {
@@ -168,13 +168,13 @@ func (v *nodeValidator) expression(expression ast.Expression) ast.Expression {
 }
 
 // ValidateAnalysis looks through a dialect's analysis of a query, and every query nested
-// in it, for a typed-nil expression node: an expression holding a nil pointer, which has
-// nothing to read. A nil expression, which stands for SQL NULL, is allowed.
+// in it, for a typed-nil expression node, which is an expression holding a nil pointer
+// that has nothing to read. A nil expression, which stands for SQL NULL, is allowed.
 //
 // The walk keeps its own stacks, so an analysis of any depth is walked without recursion,
 // and each nested query and expression node is walked once however many paths reach it.
 //
-// Takes analysis (*ast.RawQueryAnalysis) which is the query; nil holds nothing.
+// Takes analysis (*ast.RawQueryAnalysis) which is the query. Nil holds nothing.
 //
 // Returns *Error which is a Q030 error naming the first typed-nil node found, or nil.
 func ValidateAnalysis(analysis *ast.RawQueryAnalysis) *Error {

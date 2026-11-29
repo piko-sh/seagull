@@ -18,6 +18,14 @@
 
 package sqllex
 
+const (
+	// ByteOrderMarkRune is the Unicode byte order mark.
+	ByteOrderMarkRune = '\uFEFF'
+
+	// ByteOrderMark holds the UTF-8 bytes of the mark that may open a SQL file.
+	ByteOrderMark = string(ByteOrderMarkRune)
+)
+
 // Kind classifies a token.
 type Kind uint8
 
@@ -83,8 +91,8 @@ func (kind Kind) String() string {
 	}
 }
 
-// IsNoise reports whether the kind carries no meaning for the statement: whitespace or an
-// ordinary comment. Executable comments are significant.
+// IsNoise reports whether the kind carries no meaning for the statement, as whitespace or
+// an ordinary comment does. Executable comments are significant.
 //
 // Returns bool which is true for KindWhitespace and KindComment.
 func (kind Kind) IsNoise() bool {

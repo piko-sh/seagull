@@ -1,0 +1,4 @@
+{
+  "description": "CREATE EXTENSION fuzzystrmatch adds levenshtein, levenshtein_less_equal, soundex, difference, metaphone, dmetaphone, dmetaphone_alt and daitch_mokotoff. The distances and difference are integers, the codes text, and daitch_mokotoff a text array that is NULL for a text without a letter it codes, so it may be NULL whatever its argument.",
+  "expectedDiagnosticCount": 0
+}

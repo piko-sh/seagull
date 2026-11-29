@@ -1,0 +1,4 @@
+{
+  "description": "An unquoted name that starts with a keyword and goes on with a dollar sign, such as WHERE$A00, SELECT$note, FROM$code or ORDER$lines, is one identifier, not the keyword, as DuckDB 2.0 reads it. It names a column, a table and an alias, bare or after AS, and keeps the case it is written in.",
+  "expectedDiagnosticCount": 0
+}

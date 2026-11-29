@@ -19,11 +19,9 @@
 package emittest_test
 
 import (
-	"io/fs"
 	"os"
 	"path/filepath"
 	"testing"
-	"testing/fstest"
 
 	"github.com/stretchr/testify/require"
 
@@ -43,15 +41,6 @@ import (
 	"seagull.sh/seagull/internal/emit/emittest"
 	"seagull.sh/seagull/internal/emit/pgx"
 )
-
-const clickHouseNamedStub = `package clickhouse
-
-import "database/sql/driver"
-
-func Named(name string, value any) driver.NamedValue {
-	return driver.NamedValue{Name: name, Value: value}
-}
-`
 
 var sharedKnownFailures = map[string]string{}
 
@@ -92,14 +81,6 @@ func suiteDialects(t *testing.T, names ...string) ([]dialect.Dialect, []emittest
 	return dialects, corpora
 }
 
-func databaseSQLHarness() *emittest.Harness {
-	harness := emittest.DatabaseSQL()
-	harness.Modules = map[string]fs.FS{
-		"github.com/ClickHouse/clickhouse-go/v2": fstest.MapFS{"named.go": &fstest.MapFile{Data: []byte(clickHouseNamedStub)}},
-	}
-	return harness
-}
-
 func TestDatabaseSQLEmitterConforms(t *testing.T) {
 	t.Parallel()
 
@@ -109,7 +90,7 @@ func TestDatabaseSQLEmitterConforms(t *testing.T) {
 		New:           func(*dialect.Facts) emit.EmitterPort { return databasesql.New() },
 		Dialects:      dialects,
 		Corpora:       corpora,
-		Harness:       databaseSQLHarness(),
+		Harness:       emittest.DatabaseSQL(),
 		KnownFailures: sharedKnownFailures,
 	})
 }

@@ -26,8 +26,9 @@ import (
 	"strings"
 
 	"piko.sh/safedisk"
+
 	"seagull.sh/seagull/internal/fault"
-	"seagull.sh/seagull/internal/sqlmodel"
+	"seagull.sh/seagull/internal/gomodel"
 )
 
 const (
@@ -37,7 +38,7 @@ const (
 
 // Options controls one Write.
 type Options struct {
-	// Header is the first line of every file the run generated; files a previous run
+	// Header is the first line of every file the run generated. Files a previous run
 	// generated with it are pruned when absent from the run's output.
 	Header string
 
@@ -45,7 +46,7 @@ type Options struct {
 	// header does not strand the files the old one marked.
 	LegacyHeaders []string
 
-	// Permissions is the permission of written files; zero selects DefaultPermissions.
+	// Permissions is the permission of written files, and zero selects DefaultPermissions.
 	Permissions fs.FileMode
 
 	// Prune removes stale generated files after writing.
@@ -57,12 +58,12 @@ type Options struct {
 // content and permissions are left unchanged.
 //
 // Takes directory (string) which is the output directory.
-// Takes files ([]sqlmodel.GeneratedFile) which are the files to write.
+// Takes files ([]gomodel.GeneratedFile) which are the files to write.
 // Takes options (Options) which controls the header, pruning and permissions.
 //
 // Returns error which wraps fault.ErrInvalidConfig for an empty directory or a file name
 // that is not a plain base name, or the underlying error when writing or pruning fails.
-func Write(directory string, files []sqlmodel.GeneratedFile, options Options) error {
+func Write(directory string, files []gomodel.GeneratedFile, options Options) error {
 	if directory == "" {
 		return fmt.Errorf("output directory is empty: %w", fault.ErrInvalidConfig)
 	}
@@ -95,11 +96,11 @@ func Write(directory string, files []sqlmodel.GeneratedFile, options Options) er
 // every build step keyed on it, stays as it was.
 //
 // Takes sandbox (safedisk.Sandbox) which is rooted at the output directory.
-// Takes files ([]sqlmodel.GeneratedFile) which are the files to write.
+// Takes files ([]gomodel.GeneratedFile) which are the files to write.
 // Takes permissions (fs.FileMode) which is the permission of each file.
 //
 // Returns error when a file cannot be written.
-func writeAll(sandbox safedisk.Sandbox, files []sqlmodel.GeneratedFile, permissions fs.FileMode) error {
+func writeAll(sandbox safedisk.Sandbox, files []gomodel.GeneratedFile, permissions fs.FileMode) error {
 	for _, file := range files {
 		if len(file.Content) == 0 || unchanged(sandbox, file, permissions) {
 			continue
@@ -111,16 +112,16 @@ func writeAll(sandbox safedisk.Sandbox, files []sqlmodel.GeneratedFile, permissi
 	return nil
 }
 
-// unchanged reports whether the output directory already holds a file as a write would
-// leave it: a regular file, not a link, with the permission and exactly the content.
+// unchanged checks whether the destination is a regular file with the requested contents
+// and permissions. A symbolic link never matches.
 //
 // Takes sandbox (safedisk.Sandbox) which is rooted at the output directory.
-// Takes file (sqlmodel.GeneratedFile) which is the file to write.
+// Takes file (gomodel.GeneratedFile) which is the file to write.
 // Takes permissions (fs.FileMode) which is the permission it is written with.
 //
 // Returns bool which is false when the file is missing, differs or cannot be read, so it
 // is written.
-func unchanged(sandbox safedisk.Sandbox, file sqlmodel.GeneratedFile, permissions fs.FileMode) bool {
+func unchanged(sandbox safedisk.Sandbox, file gomodel.GeneratedFile, permissions fs.FileMode) bool {
 	info, err := sandbox.Lstat(file.Name)
 	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm() != permissions.Perm() || info.Size() != int64(len(file.Content)) {
 		return false

@@ -20,22 +20,37 @@ func (queries *Queries) RecordReadings(ctx context.Context, params []RecordReadi
 	if len(params) == 0 {
 		return nil
 	}
+	var query string
 	for offset := 0; offset < len(params); offset += 16383 {
 		end := min(offset+16383, len(params))
 		chunk := params[offset:end]
-		args := make([]any, 0, len(chunk)*4)
-		var values strings.Builder
-		values.Grow(64 + len(chunk)*14)
-		values.WriteString(recordReadingsSQL[:63])
-		for i, item := range chunk {
-			if i > 0 {
-				values.WriteString(", ")
+		args := make([]any, len(chunk)*4)
+		sglBulkColumn(args, chunk, 0, 4, func(item RecordReadingsParams) string {
+			return item.Station
+		})
+		sglBulkColumn(args, chunk, 1, 4, func(item RecordReadingsParams) int64 {
+			return int64(item.Minute)
+		})
+		sglBulkColumn(args, chunk, 2, 4, func(item RecordReadingsParams) int64 {
+			return int64(item.HeightCm)
+		})
+		sglBulkColumn(args, chunk, 3, 4, func(item RecordReadingsParams) Null[string] {
+			return item.Note
+		})
+		if offset == 0 || len(chunk) < 16383 {
+			var values strings.Builder
+			values.Grow(64 + len(chunk)*14)
+			values.WriteString(recordReadingsSQL[:63])
+			for i := range chunk {
+				if i > 0 {
+					values.WriteString(", ")
+				}
+				values.WriteString("(?, ?, ?, ?)")
 			}
-			values.WriteString("(?, ?, ?, ?)")
-			args = append(args, item.Station, item.Minute, item.HeightCm, item.Note)
+			values.WriteString(recordReadingsSQL[75:])
+			query = values.String()
 		}
-		values.WriteString(recordReadingsSQL[75:])
-		if _, err := queries.writer.ExecContext(ctx, values.String(), args...); err != nil {
+		if _, err := queries.writer.ExecContext(ctx, query, args...); err != nil {
 			return err
 		}
 	}

@@ -23,11 +23,18 @@
               }
             },
             {
-              "GeneratedKind": "none",
-              "GoTypeOverride": {
-                "Name": "IP",
-                "Package": "net"
+              "Declaration": {
+                "Filename": "001_hosts.up.sql",
+                "Span": {
+                  "Column": 36,
+                  "EndColumn": 44,
+                  "EndLine": 1,
+                  "Line": 1
+                },
+                "Target": "hosts.addr",
+                "Text": "net.IP"
               },
+              "GeneratedKind": "none",
               "Name": "addr",
               "Origin": {
                 "Filename": "001_hosts.up.sql"
@@ -40,11 +47,18 @@
               }
             },
             {
-              "GeneratedKind": "none",
-              "GoTypeOverride": {
-                "Name": "HTML",
-                "Package": "html/template"
+              "Declaration": {
+                "Filename": "001_hosts.up.sql",
+                "Span": {
+                  "Column": 37,
+                  "EndColumn": 57,
+                  "EndLine": 2,
+                  "Line": 2
+                },
+                "Target": "hosts.label",
+                "Text": "html/template.HTML"
               },
+              "GeneratedKind": "none",
               "Name": "label",
               "Origin": {
                 "Filename": "001_hosts.up.sql"
@@ -55,11 +69,18 @@
               }
             },
             {
-              "GeneratedKind": "none",
-              "GoTypeOverride": {
-                "Name": "Number",
-                "Package": "encoding/json"
+              "Declaration": {
+                "Filename": "001_hosts.up.sql",
+                "Span": {
+                  "Column": 38,
+                  "EndColumn": 60,
+                  "EndLine": 3,
+                  "Line": 3
+                },
+                "Target": "hosts.amount",
+                "Text": "encoding/json.Number"
               },
+              "GeneratedKind": "none",
               "Name": "amount",
               "Origin": {
                 "Filename": "001_hosts.up.sql"
@@ -69,6 +90,218 @@
                 "EngineName": "Decimal",
                 "Precision": 10,
                 "Scale": 2
+              }
+            },
+            {
+              "GeneratedKind": "engine",
+              "Hidden": true,
+              "IsGenerated": true,
+              "Name": "_part",
+              "Origin": {
+                "Filename": "001_hosts.up.sql"
+              },
+              "SQLType": {
+                "Category": "text",
+                "EngineName": "String"
+              }
+            },
+            {
+              "GeneratedKind": "engine",
+              "Hidden": true,
+              "IsGenerated": true,
+              "Name": "_part_index",
+              "Origin": {
+                "Filename": "001_hosts.up.sql"
+              },
+              "SQLType": {
+                "Category": "integer",
+                "EngineName": "UInt64",
+                "Unsigned": true,
+                "Width": 64
+              }
+            },
+            {
+              "GeneratedKind": "engine",
+              "Hidden": true,
+              "IsGenerated": true,
+              "Name": "_part_starting_offset",
+              "Origin": {
+                "Filename": "001_hosts.up.sql"
+              },
+              "SQLType": {
+                "Category": "integer",
+                "EngineName": "UInt64",
+                "Unsigned": true,
+                "Width": 64
+              }
+            },
+            {
+              "GeneratedKind": "engine",
+              "Hidden": true,
+              "IsGenerated": true,
+              "Name": "_part_uuid",
+              "Origin": {
+                "Filename": "001_hosts.up.sql"
+              },
+              "SQLType": {
+                "Category": "uuid",
+                "EngineName": "UUID"
+              }
+            },
+            {
+              "GeneratedKind": "engine",
+              "Hidden": true,
+              "IsGenerated": true,
+              "Name": "_partition_id",
+              "Origin": {
+                "Filename": "001_hosts.up.sql"
+              },
+              "SQLType": {
+                "Category": "text",
+                "EngineName": "String"
+              }
+            },
+            {
+              "GeneratedKind": "engine",
+              "Hidden": true,
+              "IsGenerated": true,
+              "Name": "_sample_factor",
+              "Origin": {
+                "Filename": "001_hosts.up.sql"
+              },
+              "SQLType": {
+                "Category": "float",
+                "EngineName": "Float64",
+                "Width": 64
+              }
+            },
+            {
+              "GeneratedKind": "engine",
+              "Hidden": true,
+              "IsGenerated": true,
+              "Name": "_part_offset",
+              "Origin": {
+                "Filename": "001_hosts.up.sql"
+              },
+              "SQLType": {
+                "Category": "integer",
+                "EngineName": "UInt64",
+                "Unsigned": true,
+                "Width": 64
+              }
+            },
+            {
+              "GeneratedKind": "engine",
+              "Hidden": true,
+              "IsGenerated": true,
+              "Name": "_part_granule_offset",
+              "Origin": {
+                "Filename": "001_hosts.up.sql"
+              },
+              "SQLType": {
+                "Category": "integer",
+                "EngineName": "UInt64",
+                "Unsigned": true,
+                "Width": 64
+              }
+            },
+            {
+              "GeneratedKind": "engine",
+              "Hidden": true,
+              "IsGenerated": true,
+              "Name": "_part_data_version",
+              "Origin": {
+                "Filename": "001_hosts.up.sql"
+              },
+              "SQLType": {
+                "Category": "integer",
+                "EngineName": "UInt64",
+                "Unsigned": true,
+                "Width": 64
+              }
+            },
+            {
+              "GeneratedKind": "engine",
+              "Hidden": true,
+              "IsGenerated": true,
+              "Name": "_disk_name",
+              "Origin": {
+                "Filename": "001_hosts.up.sql"
+              },
+              "SQLType": {
+                "Category": "text",
+                "EngineName": "String"
+              }
+            },
+            {
+              "GeneratedKind": "engine",
+              "Hidden": true,
+              "IsGenerated": true,
+              "Name": "_row_exists",
+              "Origin": {
+                "Filename": "001_hosts.up.sql"
+              },
+              "SQLType": {
+                "Category": "integer",
+                "EngineName": "UInt8",
+                "Unsigned": true,
+                "Width": 8
+              }
+            },
+            {
+              "GeneratedKind": "engine",
+              "Hidden": true,
+              "IsGenerated": true,
+              "Name": "_block_number",
+              "Origin": {
+                "Filename": "001_hosts.up.sql"
+              },
+              "SQLType": {
+                "Category": "integer",
+                "EngineName": "UInt64",
+                "Unsigned": true,
+                "Width": 64
+              }
+            },
+            {
+              "GeneratedKind": "engine",
+              "Hidden": true,
+              "IsGenerated": true,
+              "Name": "_block_offset",
+              "Origin": {
+                "Filename": "001_hosts.up.sql"
+              },
+              "SQLType": {
+                "Category": "integer",
+                "EngineName": "UInt64",
+                "Unsigned": true,
+                "Width": 64
+              }
+            },
+            {
+              "GeneratedKind": "engine",
+              "Hidden": true,
+              "IsGenerated": true,
+              "Name": "_table",
+              "Origin": {
+                "Filename": "001_hosts.up.sql"
+              },
+              "SQLType": {
+                "Category": "text",
+                "EngineName": "String"
+              }
+            },
+            {
+              "GeneratedKind": "engine",
+              "Hidden": true,
+              "IsGenerated": true,
+              "Name": "_database",
+              "Origin": {
+                "Filename": "001_hosts.up.sql"
+              },
+              "SQLType": {
+                "Category": "text",
+                "EngineName": "String"
               }
             }
           ],
@@ -86,5 +319,40 @@
   },
   "SearchPath": [
     "default"
+  ],
+  "TypeDeclarations": [
+    {
+      "Filename": "001_hosts.up.sql",
+      "Span": {
+        "Column": 36,
+        "EndColumn": 44,
+        "EndLine": 1,
+        "Line": 1
+      },
+      "Target": "hosts.addr",
+      "Text": "net.IP"
+    },
+    {
+      "Filename": "001_hosts.up.sql",
+      "Span": {
+        "Column": 37,
+        "EndColumn": 57,
+        "EndLine": 2,
+        "Line": 2
+      },
+      "Target": "hosts.label",
+      "Text": "html/template.HTML"
+    },
+    {
+      "Filename": "001_hosts.up.sql",
+      "Span": {
+        "Column": 38,
+        "EndColumn": 60,
+        "EndLine": 3,
+        "Line": 3
+      },
+      "Target": "hosts.amount",
+      "Text": "encoding/json.Number"
+    }
   ]
 }

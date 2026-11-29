@@ -7,6 +7,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "books",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "bigint",
@@ -18,6 +25,13 @@
       },
       {
         "Name": "author_id",
+        "Origin": {
+          "Column": "author_id",
+          "Table": {
+            "Name": "books",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "integer",
@@ -30,6 +44,13 @@
       {
         "Name": "pages",
         "Nullable": true,
+        "Origin": {
+          "Column": "pages",
+          "Table": {
+            "Name": "books",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "integer",
@@ -41,6 +62,13 @@
       },
       {
         "Name": "copies",
+        "Origin": {
+          "Column": "copies",
+          "Table": {
+            "Name": "books",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "smallint",
@@ -76,6 +104,13 @@
         "Kind": "none",
         "Name": "author_id",
         "Number": 1,
+        "Origin": {
+          "Column": "author_id",
+          "Table": {
+            "Name": "books",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "integer",
@@ -95,6 +130,11 @@
       }
     ],
     "ReadOnly": true,
+    "RowShape": {
+      "ItemsShapeRows": true,
+      "LimitParameter": 2,
+      "PicksRows": true
+    },
     "SQL": "-- sgl.query(BooksByAuthor, many)\nSELECT id, author_id, pages, copies, rowid, COUNT(*) OVER () AS total\nFROM books\nWHERE author_id = ?\nLIMIT ?;",
     "Template": "SELECT ⟨c0:id⟩, ⟨c1:author_id⟩, ⟨c2:pages⟩, ⟨c3:copies⟩, ⟨c4:rowid⟩, ⟨c5 aliased:COUNT(*) OVER ()⟩ AS total\\nFROM books\\nWHERE author_id = ⟨p0⟩\\nLIMIT ⟨p1⟩;⟨arguments p0 p1⟩"
   },

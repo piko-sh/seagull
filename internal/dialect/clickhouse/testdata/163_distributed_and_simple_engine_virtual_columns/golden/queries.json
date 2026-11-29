@@ -1,0 +1,285 @@
+[
+  {
+    "Command": "many",
+    "Filename": "virtual_columns.sql",
+    "Line": 1,
+    "Name": "Shards",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "all_items",
+            "Schema": "default"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "Int64",
+          "Width": 64
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "all_items",
+        "SourceTable": "all_items"
+      },
+      {
+        "Name": "_shard_num",
+        "Origin": {
+          "Column": "_shard_num",
+          "Table": {
+            "Name": "all_items",
+            "Schema": "default"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "UInt32",
+          "Unsigned": true,
+          "Width": 32
+        },
+        "SourceColumn": "_shard_num",
+        "SourceQualifier": "all_items",
+        "SourceTable": "all_items"
+      },
+      {
+        "Name": "_table",
+        "Origin": {
+          "Column": "_table",
+          "Table": {
+            "Name": "all_items",
+            "Schema": "default"
+          }
+        },
+        "SQLType": {
+          "Category": "text",
+          "EngineName": "String"
+        },
+        "SourceColumn": "_table",
+        "SourceQualifier": "all_items",
+        "SourceTable": "all_items"
+      },
+      {
+        "Name": "_database",
+        "Origin": {
+          "Column": "_database",
+          "Table": {
+            "Name": "all_items",
+            "Schema": "default"
+          }
+        },
+        "SQLType": {
+          "Category": "text",
+          "EngineName": "String"
+        },
+        "SourceColumn": "_database",
+        "SourceQualifier": "all_items",
+        "SourceTable": "all_items"
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: Shards, command: many)\nSELECT id, _shard_num, _table, _database FROM all_items;",
+    "Template": "SELECT ⟨c0:id⟩, ⟨c1:_shard_num⟩, ⟨c2:_table⟩, ⟨c3:_database⟩ FROM all_items;"
+  },
+  {
+    "Command": "many",
+    "Filename": "virtual_columns.sql",
+    "Line": 4,
+    "Name": "CachedTables",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "cached_items",
+            "Schema": "default"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "Int64",
+          "Width": 64
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "cached_items",
+        "SourceTable": "cached_items"
+      },
+      {
+        "Name": "_table",
+        "Origin": {
+          "Column": "_table",
+          "Table": {
+            "Name": "cached_items",
+            "Schema": "default"
+          }
+        },
+        "SQLType": {
+          "Category": "text",
+          "EngineName": "String"
+        },
+        "SourceColumn": "_table",
+        "SourceQualifier": "cached_items",
+        "SourceTable": "cached_items"
+      },
+      {
+        "Name": "_database",
+        "Origin": {
+          "Column": "_database",
+          "Table": {
+            "Name": "cached_items",
+            "Schema": "default"
+          }
+        },
+        "SQLType": {
+          "Category": "text",
+          "EngineName": "String"
+        },
+        "SourceColumn": "_database",
+        "SourceQualifier": "cached_items",
+        "SourceTable": "cached_items"
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: CachedTables, command: many)\nSELECT id, _table, _database FROM cached_items;",
+    "Template": "SELECT ⟨c0:id⟩, ⟨c1:_table⟩, ⟨c2:_database⟩ FROM cached_items;"
+  },
+  {
+    "Command": "many",
+    "Filename": "virtual_columns.sql",
+    "Line": 7,
+    "Name": "LoggedTables",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "logged_items",
+            "Schema": "default"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "Int64",
+          "Width": 64
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "logged_items",
+        "SourceTable": "logged_items"
+      },
+      {
+        "Name": "_table",
+        "Origin": {
+          "Column": "_table",
+          "Table": {
+            "Name": "logged_items",
+            "Schema": "default"
+          }
+        },
+        "SQLType": {
+          "Category": "text",
+          "EngineName": "String"
+        },
+        "SourceColumn": "_table",
+        "SourceQualifier": "logged_items",
+        "SourceTable": "logged_items"
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: LoggedTables, command: many)\nSELECT id, _table FROM logged_items;",
+    "Template": "SELECT ⟨c0:id⟩, ⟨c1:_table⟩ FROM logged_items;"
+  },
+  {
+    "Command": "many",
+    "Filename": "virtual_columns.sql",
+    "Line": 10,
+    "Name": "MergedTables",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "merged_items",
+            "Schema": "default"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "Int64",
+          "Width": 64
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "merged_items",
+        "SourceTable": "merged_items"
+      },
+      {
+        "Name": "_database",
+        "Origin": {
+          "Column": "_database",
+          "Table": {
+            "Name": "merged_items",
+            "Schema": "default"
+          }
+        },
+        "SQLType": {
+          "Category": "text",
+          "EngineName": "String"
+        },
+        "SourceColumn": "_database",
+        "SourceQualifier": "merged_items",
+        "SourceTable": "merged_items"
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: MergedTables, command: many)\nSELECT id, _database FROM merged_items;",
+    "Template": "SELECT ⟨c0:id⟩, ⟨c1:_database⟩ FROM merged_items;"
+  },
+  {
+    "Command": "many",
+    "Filename": "virtual_columns.sql",
+    "Line": 13,
+    "Name": "BufferedTables",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "buffered_items",
+            "Schema": "default"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "Int64",
+          "Width": 64
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "buffered_items",
+        "SourceTable": "buffered_items"
+      },
+      {
+        "Name": "_table",
+        "Origin": {
+          "Column": "_table",
+          "Table": {
+            "Name": "buffered_items",
+            "Schema": "default"
+          }
+        },
+        "SQLType": {
+          "Category": "text",
+          "EngineName": "String"
+        },
+        "SourceColumn": "_table",
+        "SourceQualifier": "buffered_items",
+        "SourceTable": "buffered_items"
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: BufferedTables, command: many)\nSELECT id, _table FROM buffered_items;",
+    "Template": "SELECT ⟨c0:id⟩, ⟨c1:_table⟩ FROM buffered_items;"
+  }
+]

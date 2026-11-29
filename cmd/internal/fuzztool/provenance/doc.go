@@ -16,11 +16,11 @@
 // oppression. We built this to empower people, not to enable those who would
 // strip others of their rights and dignity.
 
-// Package provenance records what a fuzz target's run tested, so a resumed campaign
-// skips a target only when its passing run matches what would run now.
+// Package provenance records what a fuzz target's run tested, so a resumed campaign skips
+// a target only when its passing run matches what would run now.
 //
-// A record names the target and its command, a fingerprint of every tracked and
-// untracked source file outside caches, the module files, the toolchain with its
-// compiler and linker hashes, and the target's seed corpus. Any difference, a missing
-// field or an interrupted run runs the target again.
+// A record names the target and its command, a fingerprint of every tracked and untracked
+// source file outside caches, the module files, the toolchain with its compiler and
+// linker hashes, and the target's seed corpus. Any difference, a missing field or an
+// interrupted run runs the target again.
 package provenance

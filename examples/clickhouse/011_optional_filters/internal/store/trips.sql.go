@@ -20,7 +20,7 @@ type AddTripParams struct {
 }
 
 func (queries *Queries) AddTrip(ctx context.Context, params AddTripParams) error {
-	_, err := queries.writer.ExecContext(ctx, addTripSQL, clickhouse.Named("p_id", sglClickHouseShapedValue(params.ID, sglClickHouseShapes[0])), clickhouse.Named("p_name", sglClickHouseShapedValue(params.Name, sglClickHouseShapes[1])), clickhouse.Named("p_destination", sglClickHouseShapedValue(params.Destination, sglClickHouseShapes[1])), clickhouse.Named("p_price_pence", sglClickHouseShapedValue(params.PricePence, sglClickHouseShapes[0])), clickhouse.Named("p_dogs_welcome", sglClickHouseShapedValue(params.DogsWelcome, sglClickHouseShapes[0])))
+	_, err := queries.writer.ExecContext(ctx, addTripSQL, clickhouse.Named("p_id", sglClickHouseUnsignedValue(params.ID)), clickhouse.Named("p_name", sglClickHouseTextValue(params.Name)), clickhouse.Named("p_destination", sglClickHouseTextValue(params.Destination)), clickhouse.Named("p_price_pence", sglClickHouseUnsignedValue(params.PricePence)), clickhouse.Named("p_dogs_welcome", sglClickHouseBoolValue(params.DogsWelcome)))
 	return err
 }
 
@@ -46,7 +46,7 @@ type SearchTripsRow struct {
 }
 
 func (queries *Queries) SearchTrips(ctx context.Context, params SearchTripsParams) ([]SearchTripsRow, error) {
-	rows, err := queries.reader.QueryContext(ctx, searchTripsSQL, clickhouse.Named("p_destination", sglClickHouseShapedValue(params.Destination, sglClickHouseShapes[1])), clickhouse.Named("p_max_price", sglClickHouseShapedValue(params.MaxPrice, sglClickHouseShapes[0])), clickhouse.Named("p_dogs_welcome", sglClickHouseShapedValue(params.DogsWelcome, sglClickHouseShapes[0])))
+	rows, err := queries.reader.QueryContext(ctx, searchTripsSQL, clickhouse.Named("p_destination", sglClickHouseShapedValue(params.Destination, sglClickHouseShapes[0])), clickhouse.Named("p_max_price", sglClickHouseShapedValue(params.MaxPrice, sglClickHouseShapes[1])), clickhouse.Named("p_dogs_welcome", sglClickHouseShapedValue(params.DogsWelcome, sglClickHouseShapes[1])))
 	if err != nil {
 		return nil, err
 	}

@@ -20,12 +20,16 @@ package pipeline
 
 import (
 	"context"
+	"fmt"
+	"strings"
 
 	"seagull.sh/seagull/internal/diag"
 	"seagull.sh/seagull/internal/diagbuild"
 	"seagull.sh/seagull/internal/dialect"
 	"seagull.sh/seagull/internal/emit"
 	"seagull.sh/seagull/internal/emit/emitkit"
+	"seagull.sh/seagull/internal/fault"
+	"seagull.sh/seagull/internal/gomodel"
 	"seagull.sh/seagull/internal/panicguard"
 	"seagull.sh/seagull/internal/sqlmodel"
 )
@@ -51,6 +55,9 @@ const (
 	// panic.
 	operationSchemaSource = "schema source BuildCatalogue"
 
+	// operationSchemaDDL names the schema source's ReadDDL call in a recovered panic.
+	operationSchemaDDL = "schema source ReadDDL"
+
 	// operationDialectInfo names the dialect's Info call in a recovered panic.
 	operationDialectInfo = "dialect Info"
 )
@@ -71,7 +78,7 @@ type sourceCatalogue struct {
 // Returns []diag.SourceError which holds the source's diagnostics.
 // Returns error which is the source's own error, or one wrapping fault.ErrPanic when it
 // panicked.
-func (p *Pipeline) callSchemaSource(ctx context.Context) (*sqlmodel.Catalogue, []diag.SourceError, error) {
+func (p *Analyser) callSchemaSource(ctx context.Context) (*sqlmodel.Catalogue, []diag.SourceError, error) {
 	built, err := panicguard.RunValue(ctx, operationSchemaSource, func() (sourceCatalogue, error) {
 		catalogue, diagnostics, err := p.buildCatalogue(ctx)
 		return sourceCatalogue{catalogue: catalogue, diagnostics: diagnostics}, err
@@ -79,17 +86,15 @@ func (p *Pipeline) callSchemaSource(ctx context.Context) (*sqlmodel.Catalogue, [
 	return built.catalogue, built.diagnostics, err
 }
 
-// callEmit asks the emitter for the Go source of a request, turning a panic into an
-// error.
+// callEmit writes the checked package, preserving the emitter panic boundary.
 //
-// Takes request (*emit.Request) which is the request to emit.
+// Takes prepared (emit.PreparedPackage) which holds the writer bound during preparation.
 //
-// Returns []sqlmodel.GeneratedFile which holds the generated files.
-// Returns error which is the emitter's own error, or one wrapping fault.ErrPanic when it
-// panicked.
-func (p *Pipeline) callEmit(ctx context.Context, request *emit.Request) ([]sqlmodel.GeneratedFile, error) {
-	return panicguard.RunValue(ctx, operationEmit, func() ([]sqlmodel.GeneratedFile, error) {
-		return p.emitter.Emit(ctx, request)
+// Returns []gomodel.GeneratedFile which holds the emitted files.
+// Returns error which wraps fault.ErrPanic when the emitter panicked.
+func callEmit(ctx context.Context, prepared emit.PreparedPackage) ([]gomodel.GeneratedFile, error) {
+	return panicguard.RunValue(ctx, operationEmit, func() ([]gomodel.GeneratedFile, error) {
+		return prepared.Write(ctx)
 	})
 }
 
@@ -98,29 +103,42 @@ func (p *Pipeline) callEmit(ctx context.Context, request *emit.Request) ([]sqlmo
 //
 // Takes info (*dialect.Facts) which describes the dialect.
 //
-// Returns sqlmodel.TypeSlots which holds the emitter's types, empty when it has none.
+// Returns gomodel.TypeSlots which holds the emitter's types, empty when it has none.
 // Returns error which wraps fault.ErrPanic when the emitter panicked.
-func (p *Pipeline) emitterSlots(ctx context.Context, info *dialect.Facts) (sqlmodel.TypeSlots, error) {
-	defaulter, ok := p.emitter.(emit.TypeDefaulterPort)
-	if !ok {
-		return sqlmodel.TypeSlots{}, nil
+func (p *Pipeline) emitterSlots(ctx context.Context, info *dialect.Facts) (gomodel.TypeSlots, error) {
+	defaulter := p.emitterCapabilities.TypeDefaults
+	if defaulter == nil {
+		return gomodel.TypeSlots{}, nil
 	}
-	return panicguard.RunValue(ctx, operationDefaultTypes, func() (sqlmodel.TypeSlots, error) {
+	return panicguard.RunValue(ctx, operationDefaultTypes, func() (gomodel.TypeSlots, error) {
 		return defaulter.DefaultTypes(info), nil
 	})
 }
 
-// callCheck asks an emitter's CheckerPort what it refuses in a request, turning a panic
-// into an error.
+// preparePackage runs the driver's checks, preserving the check panic boundary.
 //
-// Takes checker (emit.CheckerPort) which is the emitter's checker.
-// Takes request (*emit.Request) which is the request to check.
+// Built-in drivers bind the writer once per request. External ports keep their own Check
+// and Emit.
 //
-// Returns []emit.Problem which holds the problems the CheckerPort found.
-// Returns error which wraps fault.ErrPanic when the CheckerPort panicked.
-func callCheck(ctx context.Context, checker emit.CheckerPort, request *emit.Request) ([]emit.Problem, error) {
-	return panicguard.RunValue(ctx, operationCheck, func() ([]emit.Problem, error) {
-		return checker.Check(request), nil
+// Takes request (*emit.Request) which holds the queries and options to check.
+//
+// Returns emit.PreparedPackage which carries the problems and the writer to call.
+// Returns error which wraps fault.ErrPanic when the checker panicked.
+func (p *Pipeline) preparePackage(ctx context.Context, request *emit.Request) (emit.PreparedPackage, error) {
+	return panicguard.RunValue(ctx, operationCheck, func() (emit.PreparedPackage, error) {
+		if preparer := p.emitterCapabilities.Preparer; preparer != nil {
+			return preparer(request), nil
+		}
+		var problems []emit.Problem
+		if checker := p.emitterCapabilities.Checker; checker != nil {
+			problems = checker.Check(request)
+		}
+		return emit.PreparedPackage{
+			Problems: problems,
+			Write: func(ctx context.Context) ([]gomodel.GeneratedFile, error) {
+				return p.emitter.Emit(ctx, request)
+			},
+		}, nil
 	})
 }
 
@@ -138,16 +156,27 @@ func bindsNullElements(ctx context.Context, binder emit.NullElementBinderPort, i
 	})
 }
 
-// dialectInfo asks the dialect for its Info, turning a panic into an error.
+// ReadDialectInfo asks a dialect for its Info, turning a panic into an error, and checks
+// the metadata analysis and SQL generation need. A pipeline reads it once, when New
+// builds it, and every run reads that copy.
 //
-// Takes engine (dialect.DialectPort) which is the dialect.
+// Takes engine (interface{ Info() dialect.Info }) which gives the analysis metadata.
 //
 // Returns dialect.Info which describes the dialect.
-// Returns error which wraps fault.ErrPanic when the dialect panicked.
-func dialectInfo(ctx context.Context, engine dialect.DialectPort) (dialect.Info, error) {
-	return panicguard.RunValue(ctx, operationDialectInfo, func() (dialect.Info, error) {
+// Returns error which wraps fault.ErrPanic when the dialect panicked, or
+// fault.ErrInvalidConfig naming every missing field.
+func ReadDialectInfo(ctx context.Context, engine interface{ Info() dialect.Info }) (dialect.Info, error) {
+	info, err := panicguard.RunValue(ctx, operationDialectInfo, func() (dialect.Info, error) {
 		return engine.Info(), nil
 	})
+	if err != nil {
+		return dialect.Info{}, err
+	}
+	if problems := dialect.InfoProblems(&info); len(problems) > 0 {
+		return dialect.Info{}, fmt.Errorf("dialect %q has an incomplete Info (%s): %w", info.Name,
+			strings.Join(problems, "; "), fault.ErrInvalidConfig)
+	}
+	return info, nil
 }
 
 // reservationFor asks the emitter for the names its generated code uses, turning a panic

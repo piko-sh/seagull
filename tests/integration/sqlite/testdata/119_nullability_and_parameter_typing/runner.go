@@ -28,11 +28,6 @@ import (
 	"case_runner/db"
 )
 
-const schema = `CREATE TABLE authors (id INTEGER PRIMARY KEY, name TEXT NOT NULL);
-CREATE TABLE books (id INTEGER PRIMARY KEY, author_id INTEGER, title TEXT NOT NULL, price INTEGER, published TEXT NOT NULL);
-INSERT INTO authors VALUES (1, 'Agatha'), (2, 'Dorothy'), (3, 'Ngaio');
-INSERT INTO books VALUES (1, 1, 'Nemesis', 12, '2020-01-01'), (2, 2, 'Gaudy Night', NULL, '2021-01-01'), (3, NULL, 'Anonymous', 9, '2022-01-01');`
-
 type results map[string]any
 
 func (r results) record(name string, read func() (any, error)) {
@@ -54,13 +49,35 @@ func main() {
 	conn.SetMaxOpenConns(1)
 
 	ctx := context.Background()
-	if _, err := conn.ExecContext(ctx, schema); err != nil {
+	if err := applyCaseMigrations(ctx, conn); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
 
 	queries := db.New(conn)
 	output := results{}
+	output.record("bound_arithmetic", func() (any, error) {
+		prepared, err := db.Prepare(ctx, conn)
+		if err != nil {
+			return nil, err
+		}
+		defer prepared.Close()
+		var arithmetic []any
+		for _, current := range []*db.Queries{queries, db.New(prepared)} {
+			for _, value := range []any{int64(2), float64(2.5)} {
+				sum, err := current.AddBoundNumber(ctx, value)
+				if err != nil {
+					return nil, err
+				}
+				quotient, err := current.DivideByBoundNumber(ctx, value)
+				if err != nil {
+					return nil, err
+				}
+				arithmetic = append(arithmetic, sum.Value, quotient.Value)
+			}
+		}
+		return arithmetic, nil
+	})
 	output.record("book_flags", func() (any, error) { return queries.BookFlags(ctx) })
 	output.record("authors_of_books", func() (any, error) { return queries.AuthorsOfBooks(ctx) })
 	output.record("authors_beside_books", func() (any, error) { return queries.AuthorsBesideBooks(ctx) })

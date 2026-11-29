@@ -53,7 +53,7 @@ const (
 	ClauseSetValue
 
 	// ClauseSelectList identifies select-list alias references to earlier items. Dialects
-	// use it in Info.SelectAliases; clause expressions never use it.
+	// use it in Info.SelectAliases, and clause expressions never use it.
 	ClauseSelectList
 
 	// ClauseInsertValue is a value of a row of an INSERT's VALUES list, recorded in the

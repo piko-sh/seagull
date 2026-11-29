@@ -59,6 +59,8 @@ var (
 	_ emit.CheckerPort = (*indexEmitter)(nil)
 
 	_ emit.NullElementBinderPort = (*indexEmitter)(nil)
+
+	_ emit.NullTypePort = (*indexEmitter)(nil)
 )
 
 // Emit generates the wrapped emitter's files and appends the index.
@@ -144,4 +146,16 @@ func (e indexEmitter) BindsNullElements(info *dialect.Facts) bool {
 		return binder.BindsNullElements(info)
 	}
 	return true
+}
+
+// DeclaresNullType passes on whether the wrapped emitter declares the generated Null
+// type. Without it the generator would take the wrapper for one that does not, and give
+// nullable values pointer types instead of Null[T].
+//
+// Returns bool which is the wrapped emitter's answer, or false when it gives none.
+func (e indexEmitter) DeclaresNullType() bool {
+	if declarer, ok := e.base.(emit.NullTypePort); ok {
+		return declarer.DeclaresNullType()
+	}
+	return false
 }

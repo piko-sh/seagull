@@ -18,11 +18,33 @@
 
 package harness
 
-import "fmt"
+import (
+	"fmt"
+
+	"seagull.sh/seagull/internal/testkit/engineprofile"
+)
 
 // nativePGXFactory binds real pgx connections and transactions to generated methods.
 const nativePGXFactory = `func(ctx context.Context, connection string) (*fuzznative.Session, error) {
  database, err := pgx.Connect(ctx, connection)
+ if err != nil { return nil, err }
+ queries := generated.New(database)
+ return &fuzznative.Session{Queries: queries, Native: true,
+  Close: func() error { return database.Close(ctx) },
+  Begin: func(ctx context.Context) (*fuzznative.Transaction, error) {
+   transaction, err := database.Begin(ctx)
+   if err != nil { return nil, err }
+   return &fuzznative.Transaction{Queries: queries.WithTx(transaction), Commit: transaction.Commit, Rollback: transaction.Rollback}, nil
+  }}, nil
+}`
+
+// nativePGXSimpleFactory binds pgx connections over the simple protocol, which sends
+// every parameter and reads every column as text, to generated methods.
+const nativePGXSimpleFactory = `func(ctx context.Context, connection string) (*fuzznative.Session, error) {
+ config, err := pgx.ParseConfig(connection)
+ if err != nil { return nil, err }
+ config.DefaultQueryExecMode = pgx.QueryExecModeSimpleProtocol
+ database, err := pgx.ConnectConfig(ctx, config)
  if err != nil { return nil, err }
  queries := generated.New(database)
  return &fuzznative.Session{Queries: queries, Native: true,
@@ -55,7 +77,7 @@ func nativeMain(engine, driver string, shape int) string {
 	imports := `"database/sql"; "errors"`
 	factory := nativeSQLFactory(engine, driver, shape%nativeDriverShape >= nativePreparedShape)
 	if shape >= nativeDriverShape {
-		if engine == engineClickHouse {
+		if engine == engineprofile.ClickHouse {
 			imports, factory = `"github.com/ClickHouse/clickhouse-go/v2"`, nativeClickHouseFactory
 		} else {
 			imports, factory = `"github.com/jackc/pgx/v5"`, nativePGXFactory
@@ -97,7 +119,7 @@ func nativeSQLFactory(engine, driver string, prepared bool) string {
 		closeQueries = "statements.Close()"
 	}
 	begin := "nil"
-	if engine != engineClickHouse {
+	if engine != engineprofile.ClickHouse {
 		begin = `func(ctx context.Context) (*fuzznative.Transaction, error) {
    transaction, err := database.BeginTx(ctx, nil)
    if err != nil { return nil, err }

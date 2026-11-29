@@ -5,8 +5,11 @@ package store
 import (
 	"context"
 	"errors"
+	"strconv"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 const loadReadingsSQL = `INSERT INTO readings (station, minute, height_cm, note) VALUES ($1, $2, $3, $4);`
@@ -19,14 +22,22 @@ type LoadReadingsParams struct {
 }
 
 func (queries *Queries) LoadReadings(ctx context.Context, params []LoadReadingsParams) (int64, error) {
+	var bulkRow struct {
+		Station  pgtype.Text
+		Minute   pgtype.Int8
+		HeightCm pgtype.Int8
+	}
 	var args []any
 	return queries.db.CopyFrom(ctx, pgx.Identifier{"readings"}, []string{"station", "minute", "height_cm", "note"}, pgx.CopyFromSlice(len(params), func(i int) ([]any, error) {
 		if args == nil {
 			args = make([]any, 4)
 		}
-		args[0] = params[i].Station
-		args[1] = params[i].Minute
-		args[2] = params[i].HeightCm
+		bulkRow.Station = pgtype.Text{String: params[i].Station, Valid: true}
+		bulkRow.Minute = pgtype.Int8{Int64: params[i].Minute, Valid: true}
+		bulkRow.HeightCm = pgtype.Int8{Int64: params[i].HeightCm, Valid: true}
+		args[0] = &bulkRow.Station
+		args[1] = &bulkRow.Minute
+		args[2] = &bulkRow.HeightCm
 		args[3] = params[i].Note
 		return args, nil
 	}))
@@ -42,12 +53,50 @@ type RecordReadingsParams struct {
 }
 
 func (queries *Queries) RecordReadings(ctx context.Context, params []RecordReadingsParams) error {
-	batch := &pgx.Batch{QueuedQueries: make([]*pgx.QueuedQuery, 0, len(params))}
-	for _, item := range params {
-		batch.Queue(recordReadingsSQL, item.Station, item.Minute, item.HeightCm, item.Note)
+	bulkRows := make([]struct {
+		Station  pgtype.Text
+		Minute   pgtype.Int8
+		HeightCm pgtype.Int8
+	}, len(params))
+	batch := &pgx.Batch{QueuedQueries: make([]*pgx.QueuedQuery, 0, (len(params)+16382)/16383)}
+	var query string
+	for offset := 0; offset < len(params); offset += 16383 {
+		end := min(offset+16383, len(params))
+		chunk := params[offset:end]
+		args := make([]any, 0, len(chunk)*4)
+		for i, item := range chunk {
+			bulkRow := &bulkRows[offset+i]
+			bulkRow.Station = pgtype.Text{String: item.Station, Valid: true}
+			bulkRow.Minute = pgtype.Int8{Int64: item.Minute, Valid: true}
+			bulkRow.HeightCm = pgtype.Int8{Int64: item.HeightCm, Valid: true}
+			args = append(args, &bulkRow.Station, &bulkRow.Minute, &bulkRow.HeightCm, item.Note)
+		}
+		if offset == 0 || len(chunk) < 16383 {
+			var values strings.Builder
+			values.Grow(64 + len(chunk)*34)
+			values.WriteString(recordReadingsSQL[:63])
+			for i := range chunk {
+				if i > 0 {
+					values.WriteString(", ")
+				}
+				var digits [20]byte
+				values.WriteString("($")
+				values.Write(strconv.AppendInt(digits[:0], int64(i*4+1), 10))
+				values.WriteString(", $")
+				values.Write(strconv.AppendInt(digits[:0], int64(i*4+2), 10))
+				values.WriteString(", $")
+				values.Write(strconv.AppendInt(digits[:0], int64(i*4+3), 10))
+				values.WriteString(", $")
+				values.Write(strconv.AppendInt(digits[:0], int64(i*4+4), 10))
+				values.WriteString(")")
+			}
+			values.WriteString(recordReadingsSQL[79:])
+			query = values.String()
+		}
+		batch.Queue(query, args...)
 	}
 	results := queries.db.SendBatch(ctx, batch)
-	for range params {
+	for range batch.QueuedQueries {
 		if _, err := results.Exec(); err != nil {
 			if closeErr := results.Close(); closeErr != nil && !errors.Is(closeErr, err) {
 				return errors.Join(err, closeErr)
@@ -77,14 +126,18 @@ func (queries *Queries) SummariseReadings(ctx context.Context) ([]SummariseReadi
 	defer rows.Close()
 	var results []SummariseReadingsRow
 	if rows.Next() {
-		var row SummariseReadingsRow
-		scanArgs := []any{&row.Station, &row.Readings, &row.Noted}
+		scanned := &struct {
+			row     SummariseReadingsRow
+			targets [3]any
+		}{}
+		row := &scanned.row
+		scanned.targets = [3]any{&row.Station, &row.Readings, &row.Noted}
 		for more := true; more; more = rows.Next() {
-			row = SummariseReadingsRow{}
-			if err := rows.Scan(scanArgs...); err != nil {
+			*row = SummariseReadingsRow{}
+			if err := rows.Scan(scanned.targets[:]...); err != nil {
 				return nil, err
 			}
-			results = append(results, row)
+			results = append(results, *row)
 		}
 	}
 	if err := rows.Err(); err != nil {

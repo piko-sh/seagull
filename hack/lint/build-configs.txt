@@ -1,0 +1,8 @@
+# lint-vet-tags vets the module under each of these configurations.
+tag formatcheck
+target linux/386
+target linux/arm
+target linux/arm64
+target darwin/arm64
+target windows/amd64
+target js/wasm

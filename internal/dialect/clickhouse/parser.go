@@ -229,6 +229,12 @@ const (
 	// statementKindDetachTable marks top-level `DETACH TABLE ...`.
 	statementKindDetachTable
 
+	// statementKindCreateIndex marks `CREATE INDEX ...`, which adds a data-skipping index.
+	statementKindCreateIndex
+
+	// statementKindDropIndex marks `DROP INDEX ...`, which drops a data-skipping index.
+	statementKindDropIndex
+
 	// statementKindUpdate marks a lightweight `UPDATE ...
 	//
 	// SET ... WHERE ...`.
@@ -283,6 +289,7 @@ var (
 		"TABLE":      statementKindCreateTable,
 		"VIEW":       statementKindCreateView,
 		"DICTIONARY": statementKindCreateDictionary,
+		"INDEX":      statementKindCreateIndex,
 		"FUNCTION":   statementKindCreateFunction,
 		"DATABASE":   statementKindCreateDatabase,
 		"USER":       statementKindCreateUser,
@@ -295,6 +302,7 @@ var (
 		"TABLE":      statementKindDropTable,
 		"VIEW":       statementKindDropView,
 		"DICTIONARY": statementKindDropDictionary,
+		"INDEX":      statementKindDropIndex,
 		"FUNCTION":   statementKindDropFunction,
 		"DATABASE":   statementKindDropDatabase,
 		"USER":       statementKindDropUser,
@@ -308,8 +316,8 @@ var (
 	statementWords = map[string]bool{
 		"ALTER": true, "ATTACH": true, "BACKUP": true, "BEGIN": true, "CHECK": true, "COMMIT": true,
 		"CREATE": true, "DELETE": true, "DESC": true, "DESCRIBE": true, "DETACH": true, "DROP": true,
-		"EXCHANGE": true, "EXISTS": true, "EXPLAIN": true, "GRANT": true, "INSERT": true, "KILL": true,
-		"MOVE": true, "OPTIMIZE": true, "RENAME": true, "RESTORE": true, "REVOKE": true, "ROLLBACK": true,
+		"EXCHANGE": true, "EXECUTE": true, "EXISTS": true, "EXPLAIN": true, "GRANT": true, "INSERT": true, "KILL": true,
+		"MOVE": true, "OPTIMIZE": true, "RENAME": true, "REPLACE": true, "RESTORE": true, "REVOKE": true, "ROLLBACK": true,
 		"SELECT": true, "SET": true, "SHOW": true, "SYSTEM": true, "TRUNCATE": true, "UNDROP": true,
 		"UPDATE": true, "USE": true, "WATCH": true, kwWith: true,
 	}
@@ -328,10 +336,10 @@ var (
 // carries the lexed tokens for this statement plus the classification result so
 // downstream handlers do not re-scan.
 type parsedStatement struct {
-	// source is the script the statement was read from; token offsets index into it.
+	// source is the script the statement was read from, and token offsets index into it.
 	source string
 
-	// tokens holds the lexed tokens for this statement: for a statement over the token
+	// tokens holds the lexed tokens for this statement, and for a statement over the token
 	// budget, only those read before the budget was reached.
 	tokens []token
 
@@ -353,19 +361,6 @@ type parsedStatement struct {
 // IsParsedStatement marks parsedStatement as implementing the marker interface required
 // by ast.ParsedStatement.
 func (*parsedStatement) IsParsedStatement() {}
-
-// checkTokenBudget refuses a statement holding more tokens than a dialect's budget, or
-// than the budget it was tokenised under.
-//
-// Takes limits (dialectkit.Limits) which hold the budget of the dialect walking it.
-//
-// Returns error which wraps dialectkit.ErrTokenBudget, or nil when the statement fits.
-func (parsed *parsedStatement) checkTokenBudget(limits dialectkit.Limits) error {
-	if parsed.overBudget {
-		return dialectkit.TokenBudgetExceeded(len(parsed.tokens))
-	}
-	return limits.CheckTokens(len(parsed.tokens))
-}
 
 // parser is the per-statement parsing state for the ClickHouse engine. It maintains a
 // forward-only cursor through the token stream plus the accumulator state used during DML
@@ -409,15 +404,15 @@ type parser struct {
 	syntaxError error
 
 	// types resolves the type names read while walking the statement, through the dialect's
-	// hooks and extra types. newParser seeds it with the built-ins alone; the engine
+	// hooks and extra types. newParser seeds it with the built-ins alone, and the engine
 	// overrides it from the dialect and child parsers inherit it.
 	types *typeResolver
 
-	// spans records the spans of the top-level statement; it is nil in every other parser,
+	// spans records the spans of the top-level statement. It is nil in every other parser,
 	// so a nested query's clauses are never recorded as the statement's.
 	spans *dialectkit.SpanRecorder
 
-	// Cursor walks the statement's tokens; its keyword matching never treats a delimited
+	// Cursor walks the statement's tokens, and its keyword matching never treats a delimited
 	// identifier as a keyword.
 	dialectkit.Cursor[tokenKind]
 
@@ -441,27 +436,27 @@ type parser struct {
 	expressionDepth int
 
 	// maxParseDepth is the effective cap for analysisDepth and expressionDepth. newParser
-	// seeds it with defaultMaxParseDepth; the engine overrides it from the dialect and child
-	// parsers inherit it so the global cap holds across instances.
+	// seeds it with defaultMaxParseDepth, and the engine overrides it from the dialect and
+	// child parsers inherit it so the global cap holds across instances.
 	maxParseDepth int
 
 	// aliasStart is the index of the token the alias parsed last starts at, its AS keyword
-	// included; -1 before an alias is found.
+	// included, or -1 before an alias is found.
 	aliasStart int
 
 	// insertData is the index of the first token of an INSERT's data, its VALUES rows or the
-	// rows after FORMAT, where ClickHouse reads a map literal such as {'a': 1}; -1 when the
-	// statement has none.
+	// rows after FORMAT, where ClickHouse reads a map literal such as {'a': 1}, or -1 when
+	// the statement has none.
 	insertData int
 
-	// joinUseNulls is the join_use_nulls setting the statement runs with: the dialect's
-	// assumed server setting unless the statement sets its own. It decides whether an outer
-	// join's unmatched side is nullable.
+	// joinUseNulls is the join_use_nulls setting the statement runs with, which is the
+	// dialect's assumed server setting unless the statement sets its own. It decides whether
+	// an outer join's unmatched side is nullable.
 	joinUseNulls bool
 
-	// groupByUseNulls is the group_by_use_nulls setting the statement runs with: the
-	// dialect's assumed server setting unless the statement sets its own. It decides whether
-	// a key a subtotal row does not group by is NULL or its type's default value.
+	// groupByUseNulls is the group_by_use_nulls setting the statement runs with, which is
+	// the dialect's assumed server setting unless the statement sets its own. It decides
+	// whether a key a subtotal row does not group by is NULL or its type's default value.
 	groupByUseNulls bool
 
 	// missingOperand records that an operand was wanted where the tokens ended, which a
@@ -519,28 +514,19 @@ func (p *parser) parseIdentifierOrKeyword() (string, error) {
 
 // parseDatabaseQualifiedName reads either `name` or `database.name`.
 //
-// ClickHouse uses `database.table` qualification (postgres-style `schema.table`); the
+// ClickHouse uses `database.table` qualification (postgres-style `schema.table`), and the
 // catalogue treats the database as a schema for uniform resolution.
 //
 // Returns database (string) which is the qualifying database, empty when absent.
 // Returns name (string) which is the object name.
 // Returns err (error) when an identifier cannot be read.
 func (p *parser) parseDatabaseQualifiedName() (database string, name string, err error) {
-	first, parseError := p.parseIdentifierOrKeyword()
-	if parseError != nil {
-		return "", "", parseError
+	parts, err := dialectkit.ReadQualifiedName(&p.Cursor, tokenDot, p.parseIdentifierOrKeyword, dialectkit.OneQualifier)
+	if err != nil {
+		return "", "", err
 	}
-
-	if p.Current().Kind == tokenDot {
-		p.Advance()
-		second, secondError := p.parseIdentifierOrKeyword()
-		if secondError != nil {
-			return "", "", secondError
-		}
-		return first, second, nil
-	}
-
-	return "", first, nil
+	database, name = parts.LocalPair()
+	return database, name, nil
 }
 
 // skipParenthesised consumes a balanced parenthesised block starting at the current
@@ -578,7 +564,7 @@ func (p *parser) skipParenthesised() error {
 // It is used when the caller needs to re-parse the inner content (for example column
 // definitions or function bodies). The result is a sub-slice of the parser's own token
 // stream rather than a copy, so nested groups re-parsed level by level cost no extra
-// memory; its capacity is clipped to its length so an append by a caller can never
+// memory. Its capacity is clipped to its length so an append by a caller can never
 // overwrite the tokens that follow the group.
 //
 // Returns []token which is the inner token slice, sharing storage with p.tokens.
@@ -645,17 +631,16 @@ func (p *parser) newChildParser(tokens []token) *parser {
 	return child
 }
 
-// requireEnd checks that the analysis consumed the whole statement, allowing only a
-// trailing semicolon, so tokens the grammar does not understand fail the statement rather
-// than silently dropping the columns and parameters they hold.
+// statementEnd returns the index one past the statement's last token, leaving out the
+// end-of-input token and any closing semicolons.
 //
-// Returns error which is a dialectkit.ParseError naming the first unparsed token, or nil
-// at the end of the statement.
-func (p *parser) requireEnd() error {
-	for p.Current().Kind == tokenSemicolon {
-		p.Advance()
+// Returns int which is the index.
+func (p *parser) statementEnd() int {
+	end := len(p.Tokens)
+	for end > 0 && (p.Tokens[end-1].Kind == tokenEOF || p.Tokens[end-1].Kind == tokenSemicolon) {
+		end--
 	}
-	return p.RequireEnd()
+	return max(end, p.Position)
 }
 
 // depthError reports nesting beyond the parser's depth limit, wrapping
@@ -667,7 +652,7 @@ func (p *parser) depthError() error {
 }
 
 // recordSyntaxError keeps the first syntax error reported by a parsing routine that has
-// no error result of its own; later errors are dropped because the first one is the root
+// no error result of its own. Later errors are dropped because the first one is the root
 // cause.
 //
 // Takes err (error) which is the syntax error to record.
@@ -742,7 +727,7 @@ func unanalysedStatementError(tokens []token) error {
 	}
 }
 
-// unanalysedStatement answers a statement no analyser takes: an empty analysis for a
+// unanalysedStatement answers a statement no analyser takes, with an empty analysis for a
 // statement the engine runs with nothing to analyse, and an error for one that opens with
 // no statement word or holds a parameter the generated code could not bind.
 //
@@ -1021,8 +1006,8 @@ func classifyDetachStatement(tokens []token) statementKind {
 // classifyRenameStatement recognises `RENAME TABLE` / `RENAME DATABASE` / `RENAME
 // DICTIONARY`.
 //
-// All three collapse to a single rename mutation kind; the parser side disambiguates and
-// emits the appropriate catalogue change.
+// All three collapse to a single rename mutation kind, and the parser side disambiguates
+// and emits the appropriate catalogue change.
 //
 // Takes tokens ([]token) which is the RENAME-prefixed statement.
 //
@@ -1042,8 +1027,8 @@ func classifyRenameStatement(tokens []token) statementKind {
 // classifyExchangeStatement recognises `EXCHANGE TABLES a AND b`, ClickHouse's atomic
 // two-table swap.
 //
-// The classifier only checks for the leading `EXCHANGE TABLES` token sequence; the parser
-// body validates the AND token and the optional ON CLUSTER clause.
+// The classifier only checks for the leading `EXCHANGE TABLES` token sequence, and the
+// parser body validates the AND token and the optional ON CLUSTER clause.
 //
 // Takes tokens ([]token) which is the EXCHANGE-prefixed statement.
 //
@@ -1095,8 +1080,8 @@ func classifyWithStatement(tokens []token) statementKind {
 }
 
 // unbalancedBracket finds the first parenthesis or square bracket of a statement that is
-// not matched: a closing one with no opening one before it, a closing one of the other
-// kind than the one it would close, or an opening one never closed.
+// not matched, such as a closing one with no opening one before it, a closing one of the
+// other kind than the one it would close, or an opening one never closed.
 //
 // The parsers stop at the end of the statement wherever they are, so without this check a
 // statement such as SELECT f( or SELECT * FROM numbers(10 would be read as complete.
@@ -1131,4 +1116,25 @@ func unbalancedBracket(tokens []token) error {
 		return dialectkit.NewParseError(unmatched, messageUnmatchedBracket)
 	}
 	return dialectkit.NewParseError(unmatched, messageUnmatchedParenthesis)
+}
+
+// PrincipalKeyword returns the outer query operation the parser classified, including
+// after a WITH clause.
+//
+// Returns string which names the operation, or empty for a statement of another kind.
+func (statement *parsedStatement) PrincipalKeyword() string {
+	switch statement.kind {
+	case statementKindSelect:
+		return "SELECT"
+	case statementKindInsert:
+		return "INSERT"
+	case statementKindDelete:
+		return "DELETE"
+	case statementKindExplain:
+		return "EXPLAIN"
+	case statementKindUpdate:
+		return "UPDATE"
+	default:
+		return ""
+	}
 }

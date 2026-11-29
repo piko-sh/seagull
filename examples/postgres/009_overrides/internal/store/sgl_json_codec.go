@@ -44,10 +44,3 @@ func sglJSONMarshal(value any) ([]byte, error) {
 	}
 	return json.Marshal(value)
 }
-
-func sglJSONUnmarshal(data []byte, value any) error {
-	if holder := sglJSONCodecInUse.Load(); holder != nil {
-		return holder.codec.Unmarshal(data, value)
-	}
-	return json.Unmarshal(data, value)
-}

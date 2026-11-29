@@ -17,11 +17,11 @@
 // strip others of their rights and dignity.
 
 // Command 030_functions_in_migrations applies its migrations to a ClickHouse database,
-// then runs the example in example.go: a chip shop menu is priced with a service charge
+// then runs the example in example.go. It prices a chip shop menu with a service charge
 // worked out by a SQL function the migrations define.
 //
 // Run it with `go run .` against a local server, or `go run . -dsn <dsn>` to choose the
-// database; give it an empty one. The function belongs to the server, so the migration
+// database. Give it an empty one. The function belongs to the server, so the migration
 // replaces any with_service function already there.
 package main
 

@@ -1,0 +1,48 @@
+[
+  {
+    "Command": "many",
+    "Filename": "events.sql",
+    "Line": 1,
+    "Name": "ListEvents",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "events",
+            "Schema": "default"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "Int64",
+          "Width": 64
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "events",
+        "SourceTable": "events"
+      },
+      {
+        "Name": "label",
+        "Origin": {
+          "Column": "label",
+          "Table": {
+            "Name": "events",
+            "Schema": "default"
+          }
+        },
+        "SQLType": {
+          "Category": "text",
+          "EngineName": "String"
+        },
+        "SourceColumn": "label",
+        "SourceQualifier": "events",
+        "SourceTable": "events"
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(ListEvents, many)\nSELECT id, label FROM events;",
+    "Template": "SELECT ⟨c0:id⟩, ⟨c1:label⟩ FROM events;"
+  }
+]

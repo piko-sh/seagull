@@ -30,16 +30,6 @@ import (
 
 type results map[string]any
 
-const schema = `CREATE TABLE gauges (
-  id INTEGER PRIMARY KEY,
-  reading FLOAT NOT NULL,
-  spare FLOAT4,
-  narrow FLOAT(10) NOT NULL,
-  wide FLOAT(53) NOT NULL,
-  samples FLOAT[] NOT NULL,
-  extremes STRUCT(low FLOAT, high DOUBLE)
-);`
-
 func (r results) record(name string, read func() (any, error)) {
 	value, err := read()
 	if err != nil {
@@ -59,7 +49,7 @@ func main() {
 	conn.SetMaxOpenConns(1)
 
 	ctx := context.Background()
-	if _, err := conn.ExecContext(ctx, schema); err != nil {
+	if err := applyCaseMigrations(ctx, conn); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}

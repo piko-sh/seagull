@@ -25,21 +25,21 @@ import (
 
 // QuoteIdentifier delimits an identifier as the emission's dialect does.
 //
-// Takes emission (*gogen.Emission) which supplies the dialect.
+// Takes emission (*gogen.PackagePlan) which supplies the dialect.
 // Takes name (string) which is the raw identifier.
 //
 // Returns string which is the delimited identifier.
-func QuoteIdentifier(emission *gogen.Emission, name string) string {
+func QuoteIdentifier(emission *gogen.PackagePlan, name string) string {
 	return emission.Dialect().IdentifierQuote.Quote(name)
 }
 
 // MaxBindVariables returns the most parameters one statement of the emission's dialect
 // binds, or the conservative default when the dialect sets no limit.
 //
-// Takes emission (*gogen.Emission) which supplies the dialect.
+// Takes emission (*gogen.PackagePlan) which supplies the dialect.
 //
 // Returns int which is the limit.
-func MaxBindVariables(emission *gogen.Emission) int {
+func MaxBindVariables(emission *gogen.PackagePlan) int {
 	if limit := emission.Dialect().MaxParameters; limit > 0 {
 		return limit
 	}

@@ -17,8 +17,8 @@
 // strip others of their rights and dignity.
 
 // Command 020_returning applies its migrations to a MariaDB database, then runs the
-// example in example.go: orders are placed, served and cancelled, and the INSERT and
-// DELETE hand back the rows they touched through RETURNING.
+// example in example.go. It places, serves and cancels orders, and the INSERT and DELETE
+// hand back the rows they touched through RETURNING.
 //
 // Run it with `go run . -dsn 'user:password@tcp(localhost:3306)/orders'`, or set
 // DATABASE_URL instead of passing -dsn. Give it an empty database of its own, as the

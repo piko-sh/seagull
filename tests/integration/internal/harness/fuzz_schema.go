@@ -28,6 +28,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"seagull.sh/seagull/internal/testkit/engineprofile"
 	"seagull.sh/seagull/sdk/dialect"
 )
 
@@ -38,11 +39,11 @@ import (
 // Returns string which reads only the isolated model table.
 func fuzzSchemaQuery(engine string) string {
 	switch engine {
-	case engineSQLite:
+	case engineprofile.SQLite:
 		return `SELECT name, type, CASE WHEN "notnull" = 0 THEN 'YES' ELSE 'NO' END FROM pragma_table_info('fuzz_items') ORDER BY cid`
-	case engineClickHouse:
+	case engineprofile.ClickHouse:
 		return "SELECT name, type, if(startsWith(type, 'Nullable('), 'YES', 'NO') FROM system.columns WHERE database = currentDatabase() AND table = 'fuzz_items' ORDER BY position"
-	case engineMySQL, engineMariaDB:
+	case engineprofile.MySQL, engineprofile.MariaDB:
 		return "SELECT column_name, data_type, is_nullable FROM information_schema.columns WHERE table_schema = database() AND table_name = 'fuzz_items' ORDER BY ordinal_position"
 	default:
 		return "SELECT column_name, data_type, is_nullable FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'fuzz_items' ORDER BY ordinal_position"

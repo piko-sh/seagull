@@ -29,7 +29,7 @@ import (
 )
 
 // lambdaParameter is a parameter of a lambda whose body is being typed, with the value it
-// stands for: an element of the list the lambda is applied to.
+// stands for, an element of the list the lambda is applied to.
 type lambdaParameter struct {
 	// name is the parameter's name as the lambda declares it.
 	name string
@@ -71,7 +71,7 @@ func (r *TypeResolver) resolveLambdaExpression(
 	dataModifying *bool,
 ) (sqlmodel.SQLType, bool, error) {
 	elements := r.offeredElements
-	r.offeredElements = nil
+	r = r.offering(r.typedArguments, nil)
 	if expression.Body == nil {
 		return sqlmodel.NewSQLType(sqlmodel.TypeCategoryUnknown, ""), true, nil
 	}
@@ -88,10 +88,15 @@ func (r *TypeResolver) resolveLambdaExpression(
 			next++
 		}
 	}
-	enclosing := len(r.lambdaParameters)
-	r.lambdaParameters = append(r.lambdaParameters, parameters...)
-	defer func() { r.lambdaParameters = r.lambdaParameters[:enclosing] }()
-	return r.resolveExpressionType(ctx, expression.Body, scope, dataModifying)
+	bound := r.binding(parameters)
+	bound.lambda = expression
+	if r.item != nil && r.query.Expressions != nil {
+		if r.query.bindings == nil {
+			r.query.bindings = make(map[ExpressionUse][]lambdaParameter)
+		}
+		r.query.bindings[r.use(expression)] = bound.lambdaParameters
+	}
+	return bound.resolveExpressionType(ctx, expression.Body, scope, dataModifying)
 }
 
 // boundLambdaParameter returns the parameter of the innermost lambda being typed that a
@@ -133,11 +138,11 @@ func lambdaArgument(argument ast.Expression) *ast.LambdaExpression {
 }
 
 // listElements returns the elements of the lists among a call's arguments, in argument
-// order, which the parameters of a lambda the call passes stand for in turn: the first
-// parameter for an element of the first list, the second for one of the second.
+// order, which the parameters of a lambda the call passes stand for in turn. The first
+// parameter stands for an element of the first list, the second for one of the second.
 //
-// Takes arguments ([]callArgument) which are the call's typed arguments; a lambda's slot
-// is skipped.
+// Takes arguments ([]callArgument) which are the call's typed arguments, and a lambda's
+// slot is skipped.
 // Takes lambdas ([]bool) which marks, parallel to arguments, the lambda arguments.
 //
 // Returns []listElement which holds the elements.
@@ -171,7 +176,7 @@ func lambdaBinding(expression *ast.LambdaExpression, index int) ast.Expression {
 
 // lambdaParameterField resolves a lambda value's field type and nullability.
 //
-// Unknown value types remain unknown; missing fields on declared structs produce an
+// Unknown value types remain unknown, and missing fields on declared structs produce an
 // unknown-column error.
 //
 // Takes parameter (lambdaParameter) which is the parameter.
@@ -194,6 +199,6 @@ func lambdaParameterField(parameter lambdaParameter, expression *ast.ColumnRefEx
 		names[index] = fields[index].Name
 	}
 	return sqlmodel.NewSQLType(sqlmodel.TypeCategoryUnknown, ""), true,
-		newError(diag.CodeUnknownColumn, "unknown field %q", expression.ColumnName).
+		newError(diag.CodeUnknownColumn, "unknown field %q", expression.ColumnName).unresolved(diag.SubjectColumn, expression.ColumnName, diag.ReasonUnknown).
 			withSuggestion(diagbuild.ClosestSuggestion(expression.ColumnName, names))
 }

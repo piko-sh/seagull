@@ -38,13 +38,16 @@ func (queries *Queries) ListFinds(ctx context.Context, params ListFindsParams) (
 	if params.PageOffset < 0 {
 		params.PageOffset = 0
 	}
-	rows, err := queries.reader.QueryContext(ctx, listFindsSQL, clickhouse.Named("p_page_size", sglClickHouseShapedValue(params.PageSize, sglClickHouseShapes[0])), clickhouse.Named("p_page_offset", sglClickHouseShapedValue(params.PageOffset, sglClickHouseShapes[0])))
+	rows, err := queries.reader.QueryContext(ctx, listFindsSQL, clickhouse.Named("p_page_size", sglClickHouseSignedValue(params.PageSize)), clickhouse.Named("p_page_offset", sglClickHouseSignedValue(params.PageOffset)))
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	var results []ListFindsRow
 	if rows.Next() {
+		if params.PageSize > 0 {
+			results = make([]ListFindsRow, 0, min(params.PageSize, 256))
+		}
 		var row ListFindsRow
 		scanArgs := []any{&row.ID, &row.Creature, &row.Pool, &row.SizeMm}
 		for more := true; more; more = rows.Next() {
@@ -72,7 +75,7 @@ type LogFindParams struct {
 }
 
 func (queries *Queries) LogFind(ctx context.Context, params LogFindParams) error {
-	_, err := queries.writer.ExecContext(ctx, logFindSQL, clickhouse.Named("p_id", sglClickHouseShapedValue(params.ID, sglClickHouseShapes[0])), clickhouse.Named("p_creature", sglClickHouseShapedValue(params.Creature, sglClickHouseShapes[1])), clickhouse.Named("p_pool", sglClickHouseShapedValue(params.Pool, sglClickHouseShapes[1])), clickhouse.Named("p_size_mm", sglClickHouseShapedValue(params.SizeMm, sglClickHouseShapes[0])))
+	_, err := queries.writer.ExecContext(ctx, logFindSQL, clickhouse.Named("p_id", sglClickHouseUnsignedValue(params.ID)), clickhouse.Named("p_creature", sglClickHouseTextValue(params.Creature)), clickhouse.Named("p_pool", sglClickHouseTextValue(params.Pool)), clickhouse.Named("p_size_mm", sglClickHouseUnsignedValue(params.SizeMm)))
 	return err
 }
 
@@ -108,13 +111,16 @@ func (queries *Queries) SearchFinds(ctx context.Context, params SearchFindsParam
 	if params.PageOffset < 0 {
 		params.PageOffset = 0
 	}
-	rows, err := queries.reader.QueryContext(ctx, searchFindsSQL, clickhouse.Named("p_creature", sglClickHouseShapedValue(params.Creature, sglClickHouseShapes[1])), clickhouse.Named("p_page_size", sglClickHouseShapedValue(params.PageSize, sglClickHouseShapes[0])), clickhouse.Named("p_page_offset", sglClickHouseShapedValue(params.PageOffset, sglClickHouseShapes[0])))
+	rows, err := queries.reader.QueryContext(ctx, searchFindsSQL, clickhouse.Named("p_creature", sglClickHouseShapedValue(params.Creature, sglClickHouseShapes[0])), clickhouse.Named("p_page_size", sglClickHouseSignedValue(params.PageSize)), clickhouse.Named("p_page_offset", sglClickHouseSignedValue(params.PageOffset)))
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	var results []SearchFindsRow
 	if rows.Next() {
+		if params.PageSize > 0 {
+			results = make([]SearchFindsRow, 0, min(params.PageSize, 256))
+		}
 		var row SearchFindsRow
 		scanArgs := []any{&row.ID, &row.Creature, &row.Pool, &row.SizeMm}
 		for more := true; more; more = rows.Next() {

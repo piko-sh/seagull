@@ -59,7 +59,10 @@ func generateWith(t *testing.T, directory string, emitter emit.EmitterPort) *sea
 	generator, err := seagull.New(dialect_engine_sqlite.New(), seagull.WithEmitter(emitter), seagull.WithLogger(slog.New(slog.DiscardHandler)))
 	require.NoError(t, err)
 	project := os.DirFS(directory)
-	result, err := generator.Generate(t.Context(), seagull.Input{Migrations: project, Queries: project, Package: "store", MigrationDir: "migrations", QueryDir: "queries"})
+	result, err := generator.Generate(t.Context(), seagull.Input{
+		AnalysisInput: seagull.AnalysisInput{Migrations: project, Queries: project, MigrationDir: "migrations", QueryDir: "queries"},
+		Package:       "store",
+	})
 	require.NoError(t, err, directory)
 	return result
 }

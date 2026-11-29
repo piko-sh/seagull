@@ -75,7 +75,7 @@ type ReceiveDeliveryParams struct {
 }
 
 func (queries *Queries) ReceiveDelivery(ctx context.Context, params ReceiveDeliveryParams) (int64, error) {
-	results, err := queries.writer.ExecContext(ctx, receiveDeliverySQL, params.Item, params.Quantity)
+	results, err := queries.writer.ExecContext(ctx, receiveDeliverySQL, params.Item, int64(params.Quantity))
 	if err != nil {
 		return 0, err
 	}

@@ -30,12 +30,12 @@ import (
 
 var (
 	// valueArguments maps each function of standard SQL whose value is one of its arguments,
-	// or NULL, to that argument's position: NULLIF(a, b) gives a unless it equals b, so a
+	// or NULL, to that argument's position. NULLIF(a, b) gives a unless it equals b, so a
 	// parameter there is a whole value the column takes.
 	valueArguments = map[string]int{"nullif": 0}
 
 	// siblingExcludedCategories holds the kinds of value an argument cannot give a parameter
-	// beside it in a call whose arguments share one type: a container beside an argument of
+	// beside it in a call whose arguments share one type. A container beside an argument of
 	// no declared type is usually what the argument is an element of, as in
 	// array_append(tags, $1), and an unknown value says nothing.
 	siblingExcludedCategories = map[sqlmodel.SQLTypeCategory]bool{
@@ -49,7 +49,7 @@ var (
 	}
 
 	// partnerCategories holds the kinds of value an operand can give the parameter beside it
-	// in a binary operation: numbers combine with numbers and text with text, while a
+	// in a binary operation. Numbers combine with numbers and text with text, while a
 	// timestamp or a JSON document is combined with values of other kinds.
 	partnerCategories = map[sqlmodel.SQLTypeCategory]bool{
 		sqlmodel.TypeCategoryInteger: true,
@@ -142,16 +142,15 @@ func (scan *assignedValueScan) add(clauseExpression *ast.ClauseExpression) {
 	if !inserted && !clauseExpression.Clause.Includes(ast.ClauseSetValue) {
 		return
 	}
-	value := clauseExpression.Expression
-	alone := wholeValueParameters(value, 0)
+	alone := wholeValueParameters(clauseExpression.Expression, 0)
 	for _, number := range alone {
 		scan.whole[number] = true
 	}
-	held := parametersIn(value)
+	held := parametersIn(clauseExpression.Expression)
 	for _, number := range held {
 		scan.embedded[number] = scan.embedded[number] || !slices.Contains(alone, number)
 	}
-	scan.collectRoles(value, 0)
+	scan.collectRoles(clauseExpression.Expression, 0)
 	if !inserted {
 		return
 	}
@@ -254,13 +253,13 @@ func (scan *assignedValueScan) noteOperand(operand, other ast.Expression, operat
 // Returns bool which is true for such a reference.
 func (r *TypeResolver) embeddedAssignment(raw ast.RawParameterReference) bool {
 	return raw.Context == sqlmodel.ParameterContextAssignment && raw.ColumnReference != nil && raw.CastType == nil &&
-		r.assigned.embedded[raw.Number]
+		r.params.assigned.embedded[raw.Number]
 }
 
 // resolveEmbeddedParameterType types a parameter a statement assigns only as part of a
-// larger expression from that expression: the call it is an argument of, else the other
-// operand of the operation it is an operand of, else the call the dialect recorded, else
-// its context.
+// larger expression from that expression. It uses the call it is an argument of, else the
+// other operand of the operation it is an operand of, else the call the dialect recorded,
+// else its context.
 //
 // Takes raw (ast.RawParameterReference) which is the parameter.
 // Takes scope (*ScopeChain) which is the scope the other operand is read in.
@@ -269,7 +268,7 @@ func (r *TypeResolver) embeddedAssignment(raw ast.RawParameterReference) bool {
 // Returns bool which is true when the type allows NULL.
 // Returns error which is always nil.
 func (r *TypeResolver) resolveEmbeddedParameterType(ctx context.Context, raw ast.RawParameterReference, scope *ScopeChain) (sqlmodel.SQLType, bool, error) {
-	if call, found := r.assigned.calls[raw.Number]; found {
+	if call, found := r.params.assigned.calls[raw.Number]; found {
 		return r.resolveCallArgumentParameterType(ctx, raw, call, scope)
 	}
 	if operandType, typed := r.operandPartnerType(ctx, raw.Number, scope); typed {
@@ -356,9 +355,7 @@ func (r *TypeResolver) siblingArgumentType(ctx context.Context, call enclosingCa
 // Returns sqlmodel.SQLType which is its type.
 // Returns bool which is false when typing it failed.
 func (r *TypeResolver) quietExpressionType(ctx context.Context, expression ast.Expression, scope *ScopeChain) (sqlmodel.SQLType, bool) {
-	enclosing := r.notices
-	expressionType, _, err := r.resolveExpressionType(ctx, expression, scope, new(false))
-	r.notices = enclosing
+	expressionType, _, err := r.quiet().resolveExpressionType(ctx, expression, scope, new(false))
 	return expressionType, err == nil
 }
 
@@ -372,7 +369,7 @@ func (r *TypeResolver) quietExpressionType(ctx context.Context, expression ast.E
 // Returns bool which is false when the parameter is no such operand.
 func (r *TypeResolver) operandPartnerType(ctx context.Context, number int, scope *ScopeChain) (sqlmodel.SQLType, bool) {
 	unknown := sqlmodel.NewSQLType(sqlmodel.TypeCategoryUnknown, "")
-	partner, found := r.assigned.operands[number]
+	partner, found := r.params.assigned.operands[number]
 	if !found {
 		return unknown, false
 	}
@@ -391,7 +388,7 @@ func (r *TypeResolver) operandPartnerType(ctx context.Context, number int, scope
 // assigned as whole values retain the column's type, including those passed through
 // casts, COALESCE, CASE or NULLIF.
 //
-// Takes rawAnalysis (*ast.RawQueryAnalysis) which is the statement; nil gives none.
+// Takes rawAnalysis (*ast.RawQueryAnalysis) which is the statement. Nil gives none.
 //
 // Returns assignedParameters which holds the parameters, the calls they are arguments of
 // and the operations they are operands of.
@@ -496,7 +493,7 @@ func valuePositions(rows []ast.TupleSpan) map[ast.Span]int {
 // placeholdersByStart returns a statement's placeholders ordered by where they start, so
 // the placeholders inside a value are found by binary search.
 //
-// Takes placeholders ([]ast.PlaceholderSpan) which are the placeholders; they are not
+// Takes placeholders ([]ast.PlaceholderSpan) which are the placeholders. They are not
 // changed.
 //
 // Returns []ast.PlaceholderSpan which holds them in order.
@@ -577,7 +574,7 @@ func markHiddenPlaceholders(item ast.Span, placeholders []ast.PlaceholderSpan, n
 	}
 }
 
-// wholeValueParameters returns the parameters an assigned value is in itself: a
+// wholeValueParameters returns the parameters an assigned value is in itself, such as a
 // parameter, a cast of one, or the parameters among the arguments of a COALESCE, the
 // results of a CASE or the argument a function of valueArguments passes through, each of
 // which the value can be.
@@ -630,7 +627,7 @@ func wholeValuesAmong(expressions []ast.Expression, depth int) []int {
 }
 
 // wholeCaseResults returns the parameters a CASE's results, ELSE included, are in
-// themselves; its conditions are not its value.
+// themselves. Its conditions are not its value.
 //
 // Takes expression (*ast.CaseWhenExpression) which is the CASE.
 // Takes depth (int) which bounds the search.
@@ -663,8 +660,8 @@ func wholeValueArgument(call *ast.FunctionCallExpression, depth int) []int {
 }
 
 // qualifiedFunctionName names a call's function as a parameter's enclosing function is
-// recorded: as the dialect gave the name, so the function resolver keys it by the
-// catalogue's identifier rules, qualified by its schema when the call names one.
+// recorded. It keeps the name as the dialect gave it, so the function resolver keys it by
+// the catalogue's identifier rules, qualified by its schema when the call names one.
 //
 // Takes call (*ast.FunctionCallExpression) which is the call.
 //

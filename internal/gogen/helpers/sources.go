@@ -20,18 +20,21 @@ package helpers
 
 import (
 	"fmt"
+	"go/ast"
 	"io/fs"
+	"maps"
 	"path"
+	"slices"
 	"sync"
 
-	"seagull.sh/seagull/internal/sqlmodel"
+	"seagull.sh/seagull/internal/gomodel"
 )
 
 // Sources lazily prepares a fixed directory of helper templates.
 //
 // Its cache admits only files present in that directory, never names or source text
-// supplied by a query. Prepared syntax trees are read-only; each rendering owns its edits
-// and imports.
+// supplied by a query. Prepared syntax trees are read-only, and each rendering owns its
+// edits and imports.
 type Sources struct {
 	// load initialises and returns the fixed set of cached source loaders.
 	load func() (map[string]func() (*renderer, error), error)
@@ -54,9 +57,9 @@ func NewSources(files fs.FS, directory string) *Sources {
 			if entry.IsDir() {
 				continue
 			}
-			filename := path.Join(directory, entry.Name())
+			name := path.Join(directory, entry.Name())
 			prepared[entry.Name()] = sync.OnceValues(func() (*renderer, error) {
-				source, err := fs.ReadFile(files, filename)
+				source, err := fs.ReadFile(files, name)
 				if err != nil {
 					return nil, err
 				}
@@ -74,31 +77,123 @@ func NewSources(files fs.FS, directory string) *Sources {
 // Takes vocabulary (Vocabulary) which names generated identifiers.
 // Takes data (*Data) which holds the specialisation values.
 //
-// Returns sqlmodel.GeneratedFile which owns its content.
+// Returns gomodel.GeneratedFile which owns its content.
 // Returns error when the source cannot be read or the result cannot be rendered.
-func (sources *Sources) File(name, sourceName string, vocabulary Vocabulary, data *Data) (sqlmodel.GeneratedFile, error) {
+func (sources *Sources) File(name, sourceName string, vocabulary Vocabulary, data *Data) (gomodel.GeneratedFile, error) {
 	prepared, err := sources.load()
 	if err != nil {
-		return sqlmodel.GeneratedFile{Name: "", Content: nil}, fmt.Errorf("helper source %s: %w", sourceName, err)
+		return gomodel.GeneratedFile{Name: "", Content: nil}, fmt.Errorf("helper source %s: %w", sourceName, err)
 	}
 	load, found := prepared[sourceName]
 	if !found {
-		return sqlmodel.GeneratedFile{Name: "", Content: nil}, fmt.Errorf("helper source %s: %w", sourceName, fs.ErrNotExist)
+		return gomodel.GeneratedFile{Name: "", Content: nil}, fmt.Errorf("helper source %s: %w", sourceName, fs.ErrNotExist)
 	}
 	template, err := load()
 	if err != nil {
-		return sqlmodel.GeneratedFile{Name: "", Content: nil}, fmt.Errorf("helper source %s: %w", sourceName, err)
+		return gomodel.GeneratedFile{Name: "", Content: nil}, fmt.Errorf("helper source %s: %w", sourceName, err)
 	}
 	state := *template
 	state.vocabulary = vocabulary
 	state.data = data
 	state.inlined = make(map[string]any)
 	if err := state.plan(); err != nil {
-		return sqlmodel.GeneratedFile{Name: "", Content: nil}, fmt.Errorf("rendering %s: %w", name, err)
+		return gomodel.GeneratedFile{Name: "", Content: nil}, fmt.Errorf("rendering %s: %w", name, err)
 	}
-	content, err := finish([]byte(state.text(0, len(state.source), nil)), state.imports)
+	specialised, err := parseSpecialised([]byte(state.text(0, len(state.source), nil)), state.imports, spacesDeclarations(vocabulary))
 	if err != nil {
-		return sqlmodel.GeneratedFile{Name: "", Content: nil}, fmt.Errorf("rendering %s: %w", name, err)
+		return gomodel.GeneratedFile{}, fmt.Errorf("specialising %s: %w", name, err)
 	}
-	return sqlmodel.GeneratedFile{Name: name, Content: content}, nil
+	if r, ok := vocabulary.(interface{ HelperRegistry() *Registry }); ok && r.HelperRegistry() != nil {
+		r.HelperRegistry().add(name, specialised)
+		return gomodel.GeneratedFile{Name: name, Content: nil}, nil
+	}
+	content, err := specialised.render(nil)
+	if err != nil {
+		return gomodel.GeneratedFile{Name: "", Content: nil}, fmt.Errorf("rendering %s: %w", name, err)
+	}
+	return gomodel.GeneratedFile{Name: name, Content: content}, nil
+}
+
+// Filenames lists the templates in the source directory in lexical order.
+//
+// Returns []string which names the templates.
+// Returns error when the directory cannot be read.
+func (sources *Sources) Filenames() ([]string, error) {
+	files, err := sources.load()
+	if err != nil {
+		return nil, err
+	}
+	return slices.Sorted(maps.Keys(files)), nil
+}
+
+// Declarations lists the top-level names available before helper renaming.
+//
+// Methods belong to their receivers. Inlined declarations have no package identifier.
+//
+// Returns []string which holds the declared identifiers.
+// Returns error when a source cannot be read or its directives cannot be interpreted.
+func (sources *Sources) Declarations() ([]string, error) {
+	files, err := sources.load()
+	if err != nil {
+		return nil, err
+	}
+	var names []string
+	for _, load := range files {
+		r, err := load()
+		if err != nil {
+			return nil, err
+		}
+		declared, err := r.declarations()
+		if err != nil {
+			return nil, err
+		}
+		names = append(names, declared...)
+	}
+	return names, nil
+}
+
+// declarations collects every package-level declaration that a template can keep.
+//
+// Returns []string which holds the canonical identifiers.
+// Returns error when a declaration's directives cannot be read.
+func (r *renderer) declarations() ([]string, error) {
+	var names []string
+	for _, decl := range r.file.Decls {
+		directives, err := parseDirectives(declarationDoc(decl), map[*ast.Comment]bool{})
+		if err != nil {
+			return nil, err
+		}
+		if directives.inline == "" {
+			names = append(names, packageNames(decl)...)
+		}
+	}
+	return names, nil
+}
+
+// packageNames lists the identifiers a declaration introduces at package scope.
+//
+// Takes declaration (ast.Decl) which is a top-level declaration.
+//
+// Returns []string which excludes methods and blank identifiers.
+func packageNames(declaration ast.Decl) []string {
+	switch d := declaration.(type) {
+	case *ast.FuncDecl:
+		if d.Recv == nil {
+			return []string{d.Name.Name}
+		}
+	case *ast.GenDecl:
+		var names []string
+		for _, spec := range d.Specs {
+			switch n := spec.(type) {
+			case *ast.TypeSpec:
+				names = append(names, n.Name.Name)
+			case *ast.ValueSpec:
+				for _, id := range n.Names {
+					names = append(names, id.Name)
+				}
+			}
+		}
+		return slices.DeleteFunc(names, func(name string) bool { return name == "_" })
+	}
+	return nil
 }

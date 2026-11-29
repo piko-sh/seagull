@@ -4,7 +4,7 @@ package generated
 
 import "context"
 
-const listbystatus = `SELECT id, name, status FROM items WHERE status = $1::status;`
+const listByStatus = `SELECT id, name, status FROM items WHERE status = $1::status;`
 
 type ListByStatusRow struct {
 	ID     int32  `json:"id"`
@@ -13,21 +13,25 @@ type ListByStatusRow struct {
 }
 
 func (queries *Queries) ListByStatus(ctx context.Context, status string) ([]ListByStatusRow, error) {
-	rows, err := queries.db.Query(ctx, listbystatus, status)
+	rows, err := queries.db.Query(ctx, listByStatus, status)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	var results []ListByStatusRow
 	if rows.Next() {
-		var row ListByStatusRow
-		scanArgs := []any{&row.ID, &row.Name, &row.Status}
+		scanned := &struct {
+			row     ListByStatusRow
+			targets [3]any
+		}{}
+		row := &scanned.row
+		scanned.targets = [3]any{&row.ID, &row.Name, &row.Status}
 		for more := true; more; more = rows.Next() {
-			row = ListByStatusRow{}
-			if err := rows.Scan(scanArgs...); err != nil {
+			*row = ListByStatusRow{}
+			if err := rows.Scan(scanned.targets[:]...); err != nil {
 				return nil, err
 			}
-			results = append(results, row)
+			results = append(results, *row)
 		}
 	}
 	if err := rows.Err(); err != nil {

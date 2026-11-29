@@ -21,6 +21,9 @@ package dialecttest
 import "errors"
 
 var (
+	// errNoRow is returned when an engine probe's query gives no row.
+	errNoRow = errors.New("the query gave no row")
+
 	// errNoGoldenCases is returned when a directory holds no golden case.
 	errNoGoldenCases = errors.New("no golden cases found")
 

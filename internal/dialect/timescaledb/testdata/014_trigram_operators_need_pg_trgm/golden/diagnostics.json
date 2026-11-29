@@ -1,0 +1,31 @@
+[
+  {
+    "Code": "Q005",
+    "Column": 12,
+    "EndColumn": 22,
+    "EndLine": 2,
+    "Filename": "devices.sql",
+    "Line": 2,
+    "Message": "unknown function \"similarity\"",
+    "Origin": "query",
+    "Severity": "warning",
+    "Subject": {
+      "Kind": "function",
+      "Name": "similarity",
+      "Reason": "unknown"
+    }
+  },
+  {
+    "Code": "Q005",
+    "Column": 1,
+    "Filename": "devices.sql",
+    "Line": 1,
+    "Message": "operator % between text and unknown needs the pg_trgm extension, which no migration creates; add CREATE EXTENSION IF NOT EXISTS pg_trgm to a migration",
+    "Origin": "query",
+    "Severity": "warning",
+    "Subject": {
+      "Kind": "operator",
+      "Name": "%(text, unknown)"
+    }
+  }
+]

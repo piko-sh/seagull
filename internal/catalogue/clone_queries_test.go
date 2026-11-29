@@ -43,25 +43,26 @@ func fullyPopulatedQuery() *sqlmodel.AnalysedQuery {
 		CountTemplate:         new(template),
 		FilteredTemplate:      new(template),
 		FilteredCountTemplate: new(template),
+		GroupedProjection:     &sqlmodel.GroupedProjection{Qualifier: "rows", Rows: template, Count: new(template)},
 		Parameters: []sqlmodel.QueryParameter{{
 			Name:            "limit",
 			DefaultLimit:    new(10),
 			MaxLimit:        new(100),
-			GoTypeOverride:  column.GoTypeOverride,
+			Declaration:     column.Declaration,
 			NonNullElements: new(true),
 			SortableColumns: []string{"id"},
 			SQLType:         fullyPopulatedType(),
 		}},
 		OutputColumns: []sqlmodel.OutputColumn{{
-			Name:           "id",
-			SQLType:        fullyPopulatedType(),
-			GoTypeOverride: column.GoTypeOverride,
-			StructTags:     map[string]string{"validate": "required"},
+			Name:        "id",
+			SQLType:     fullyPopulatedType(),
+			Declaration: column.Declaration,
 		}},
+		RowShape:       sqlmodel.RowShape{LiteralLimit: new(uint64(12))},
 		GroupByKey:     []string{"id"},
 		InsertColumns:  []string{"id"},
 		AllowedColumns: []sqlmodel.AllowedColumn{{Name: "id", SQLType: fullyPopulatedType()}},
-		ResultShape:    sqlmodel.ResultShape{Named: []int{0}, Distinct: true},
+		ResultShape:    sqlmodel.ResultShape{Grouped: []int{0}, Named: []int{0}, Distinct: true},
 	}
 }
 
@@ -93,13 +94,12 @@ func TestChangingAClonedQueryLeavesTheOriginal(t *testing.T) {
 		name   string
 		change func(query *sqlmodel.AnalysedQuery)
 	}{
+		{name: "the SQL row bound", change: func(q *sqlmodel.AnalysedQuery) { *q.RowShape.LiteralLimit = 1 }},
 		{name: "a parameter's limit", change: func(query *sqlmodel.AnalysedQuery) { *query.Parameters[0].DefaultLimit = 1 }},
 		{name: "a parameter's sortable columns", change: func(query *sqlmodel.AnalysedQuery) { query.Parameters[0].SortableColumns[0] = "x" }},
-		{name: "a parameter's Go type", change: func(query *sqlmodel.AnalysedQuery) { query.Parameters[0].GoTypeOverride.Name = "x" }},
+		{name: "a parameter's declaration", change: func(query *sqlmodel.AnalysedQuery) { query.Parameters[0].Declaration.Text = "x" }},
 		{name: "a parameter's enum values", change: func(query *sqlmodel.AnalysedQuery) { query.Parameters[0].SQLType.EnumValues[0] = "x" }},
-		{name: "an output column's struct tags", change: func(query *sqlmodel.AnalysedQuery) {
-			query.OutputColumns[0].StructTags["validate"] = "x"
-		}},
+
 		{name: "an output column's element type", change: func(query *sqlmodel.AnalysedQuery) {
 			query.OutputColumns[0].SQLType.ElementType.EngineName = "x"
 		}},

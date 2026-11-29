@@ -51,7 +51,7 @@
     "rich": "3 read",
     "rich data": "read {\"big\":18446744073709551615,\"date\":\"2024-01-02T00:00:00Z\",\"float\":1e+21,\"nested\":{\"z\":1},\"path\":\"a/b\"}",
     "rich listed 0": "read {\"big\":18446744073709551615,\"date\":\"2024-01-02T00:00:00Z\",\"float\":1e+21,\"nested\":{\"z\":1},\"path\":\"a/b\"}",
-    "rich stored": "text {\"big\":\"18446744073709551615\",\"date\":\"2024-01-02\",\"float\":1e21,\"nested\":{\"z\":\"1\"},\"path\":\"a\\/b\"}",
+    "rich stored": "text {\"big\":18446744073709551615,\"date\":\"2024-01-02\",\"float\":1e21,\"nested\":{\"z\":1},\"path\":\"a\\/b\"}",
     "storage": "ok",
     "stream": "3 read",
     "stream 1": "read {\"a\":\"\\u003cé \\u0026 😀\\u003e\",\"b\":[1,2.5]}",

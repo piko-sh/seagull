@@ -1,0 +1,12 @@
+CREATE TABLE boats (id int);
+CREATE VIEW boat_ids AS SELECT id FROM boats;
+CREATE TYPE mood AS ENUM ('calm', 'rough');
+CREATE SEQUENCE tickets;
+CREATE SEQUENCE boats;
+CREATE TYPE boats AS ENUM ('a');
+CREATE TYPE boat_ids AS (id int);
+CREATE TABLE mood (x int);
+CREATE VIEW mood AS SELECT 1 AS x;
+CREATE SEQUENCE mood;
+CREATE TYPE tickets AS ENUM ('a');
+CREATE SEQUENCE IF NOT EXISTS boats;

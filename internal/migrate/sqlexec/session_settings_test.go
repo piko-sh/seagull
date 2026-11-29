@@ -20,10 +20,12 @@ package sqlexec
 
 import (
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
 	"seagull.sh/seagull/internal/migrate"
+	"seagull.sh/seagull/internal/sqllex"
 )
 
 func TestSessionStatementsMarksForeignKeyPragmas(t *testing.T) {
@@ -34,9 +36,29 @@ func TestSessionStatementsMarksForeignKeyPragmas(t *testing.T) {
 		"CREATE TABLE t (id INTEGER)",
 		"pragma FOREIGN_KEYS = ON",
 	}
-	require.Equal(t, map[int]bool{0: true, 2: true}, sqliteEngine().sessionStatements(statements))
-	require.Nil(t, postgresEngine().sessionStatements(statements), "an engine without such settings marks none")
-	require.Nil(t, sqliteEngine().sessionStatements([]string{"SELECT 1"}))
+	require.Equal(t, map[int]bool{0: true, 2: true}, SQLite().engine.sessionStatements(sqllex.TokeniseStatements(SQLite().engine.rules, statements)))
+	require.Nil(t, Postgres().engine.sessionStatements(sqllex.TokeniseStatements(SQLite().engine.rules, statements)), "an engine without such settings marks none")
+	require.Nil(t, SQLite().engine.sessionStatements(sqllex.TokeniseStatements(SQLite().engine.rules, []string{"SELECT 1"})))
+}
+
+func TestClassificationPreservesCustomSplitAndCallbackInputs(t *testing.T) {
+	t.Parallel()
+	spec := minimalSpec()
+	spec.Split = func(string) ([]string, error) { return []string{" ", "  SELECT 1 ", " VACUUM "}, nil }
+	spec.SessionSetting = &sessionSettings{Read: "READ", Restore: "RESTORE %s", Matches: func(tokens []sqllex.Token) bool {
+		require.Equal(t, 0, tokens[0].Start)
+		tokens[0].Raw = "changed by observer"
+		return false
+	}}
+	spec.Rules.RequiresNoTransaction = func(tokens []sqllex.Token) bool { return tokens[0].IsWord("VACUUM") }
+	engine, err := engineFromSpec(&spec)
+	require.NoError(t, err)
+	run, err := engine.newStatementRun(t.Context(), migrationOrigin(migrate.MigrationRecord{Version: 1}), []byte("one custom file"), time.Now())
+	require.NoError(t, err)
+	require.Equal(t, []string{"SELECT 1", "VACUUM"}, run.statements)
+	choice, err := run.chooseTransaction(t.Context(), true)
+	require.NoError(t, err)
+	require.Equal(t, refusedInTransaction, choice)
 }
 
 func TestSettingsAroundTransaction(t *testing.T) {
@@ -59,12 +81,13 @@ func TestSettingsAroundTransaction(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
 
-			run := migrationRun{
+			run := statementRun{
 				session:    testCase.session,
+				origin:     migrationOrigin(migrate.MigrationRecord{Version: 7, Name: "rebuild"}),
 				statements: make([]string, testCase.count),
-				record:     migrate.MigrationRecord{Version: 7, Name: "rebuild"},
+				resume:     -1,
 			}
-			before, after, err := settingsAroundTransaction(&run)
+			before, after, err := run.settingsAroundTransaction()
 			if testCase.refused {
 				require.ErrorIs(t, err, migrate.ErrSettingInsideTransaction)
 				return

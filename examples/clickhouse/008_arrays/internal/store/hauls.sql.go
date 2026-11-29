@@ -19,7 +19,7 @@ type GetHaulRow struct {
 
 func (queries *Queries) GetHaul(ctx context.Context, id uint64) (GetHaulRow, error) {
 	var row GetHaulRow
-	err := queries.reader.QueryRowContext(ctx, getHaulSQL, clickhouse.Named("p_id", sglClickHouseShapedValue(id, sglClickHouseShapes[0]))).Scan(&row.ID, &row.Boat, &row.Species, &row.WeightsKg)
+	err := queries.reader.QueryRowContext(ctx, getHaulSQL, clickhouse.Named("p_id", sglClickHouseUnsignedValue(id))).Scan(&row.ID, &row.Boat, &row.Species, &row.WeightsKg)
 	if err != nil {
 		return GetHaulRow{}, err
 	}
@@ -39,18 +39,22 @@ type HaulsWithRow struct {
 }
 
 func (queries *Queries) HaulsWith(ctx context.Context, fish string) ([]HaulsWithRow, error) {
-	rows, err := queries.reader.QueryContext(ctx, haulsWithSQL, clickhouse.Named("p_fish", sglClickHouseShapedValue(fish, sglClickHouseShapes[1])))
+	rows, err := queries.reader.QueryContext(ctx, haulsWithSQL, clickhouse.Named("p_fish", sglClickHouseTextValue(fish)))
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	var results []HaulsWithRow
-	for rows.Next() {
+	if rows.Next() {
 		var row HaulsWithRow
-		if err := rows.Scan(&row.ID, &row.Boat, &row.Species, &row.WeightsKg); err != nil {
-			return nil, err
+		scanArgs := []any{&row.ID, &row.Boat, &row.Species, &row.WeightsKg}
+		for more := true; more; more = rows.Next() {
+			row = HaulsWithRow{}
+			if err := rows.Scan(scanArgs...); err != nil {
+				return nil, err
+			}
+			results = append(results, row)
 		}
-		results = append(results, row)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -69,6 +73,6 @@ type LandHaulParams struct {
 }
 
 func (queries *Queries) LandHaul(ctx context.Context, params LandHaulParams) error {
-	_, err := queries.writer.ExecContext(ctx, landHaulSQL, clickhouse.Named("p_id", sglClickHouseShapedValue(params.ID, sglClickHouseShapes[0])), clickhouse.Named("p_boat", sglClickHouseShapedValue(params.Boat, sglClickHouseShapes[1])), clickhouse.Named("p_species", sglClickHouseShapedValue(params.Species, sglClickHouseShapes[2])), clickhouse.Named("p_weights_kg", sglClickHouseShapedValue(params.WeightsKg, sglClickHouseShapes[3])))
+	_, err := queries.writer.ExecContext(ctx, landHaulSQL, clickhouse.Named("p_id", sglClickHouseUnsignedValue(params.ID)), clickhouse.Named("p_boat", sglClickHouseTextValue(params.Boat)), clickhouse.Named("p_species", sglClickHouseArray(params.Species, sglClickHouseAppendText)), clickhouse.Named("p_weights_kg", sglClickHouseArray(params.WeightsKg, sglClickHouseAppendUnsigned)))
 	return err
 }

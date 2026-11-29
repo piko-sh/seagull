@@ -27,7 +27,9 @@ import (
 	"seagull.sh/seagull/internal/dialect"
 	"seagull.sh/seagull/internal/dialect/clickhouse"
 	"seagull.sh/seagull/internal/dialect/duckdb"
+	"seagull.sh/seagull/internal/dialect/mysql"
 	"seagull.sh/seagull/internal/dialect/postgres"
+	"seagull.sh/seagull/internal/dialect/sqlite"
 	"seagull.sh/seagull/internal/emit"
 	"seagull.sh/seagull/internal/sqlmodel"
 )
@@ -138,6 +140,57 @@ func TestCheckRefusesABatchItCannotRepeatPerRow(t *testing.T) {
 			require.Equal(t, diag.CodeBatchShape, problems[0].Code)
 			require.Equal(t, diag.SeverityError, problems[0].Severity)
 			require.Contains(t, problems[0].Message, testCase.want)
+		})
+	}
+}
+
+func TestCheckRefusesACopyFromUpsertWhereAKeyRepeatedInAChunkFails(t *testing.T) {
+	t.Parallel()
+
+	postgresInfo, duckDBInfo := dialect.Wrap(postgres.New()).Info(), dialect.Wrap(duckdb.New()).Info()
+	sqliteInfo, mysqlInfo := dialect.Wrap(sqlite.New()).Info(), dialect.Wrap(mysql.New()).Info()
+	row := templateRow(templateText("("), templateParameter(0, ""), templateText(", "), templateParameter(1, ""), templateText(")"))
+
+	testCases := []struct {
+		name    string
+		info    dialect.Facts
+		prefix  string
+		suffix  string
+		command sqlmodel.QueryCommand
+		refused bool
+	}{
+		{name: "PostgreSQL refuses a row updated twice in one statement", info: postgresInfo, prefix: "INSERT INTO birds (id, name) VALUES ",
+			suffix: " ON CONFLICT (id) DO UPDATE SET name = excluded.name", command: sqlmodel.QueryCommandCopyFrom, refused: true},
+		{name: "DuckDB keeps the first row of a key repeated in one statement", info: duckDBInfo, prefix: "INSERT INTO birds (id, name) VALUES ",
+			suffix: " ON CONFLICT (id) DO UPDATE SET name = excluded.name", command: sqlmodel.QueryCommandCopyFrom, refused: true},
+		{name: "DuckDB INSERT OR REPLACE is an upsert too", info: duckDBInfo, prefix: "INSERT OR REPLACE INTO birds (id, name) VALUES ",
+			command: sqlmodel.QueryCommandCopyFrom, refused: true},
+		{name: "skipping a conflicting row is safe in one statement", info: postgresInfo, prefix: "INSERT INTO birds (id, name) VALUES ",
+			suffix: " ON CONFLICT (id) DO NOTHING", command: sqlmodel.QueryCommandCopyFrom},
+		{name: "a batch sends each row alone", info: postgresInfo, prefix: "INSERT INTO birds (id, name) VALUES ",
+			suffix: " ON CONFLICT (id) DO UPDATE SET name = excluded.name", command: sqlmodel.QueryCommandBatch},
+		{name: "SQLite applies each row of an upsert in turn", info: sqliteInfo, prefix: "INSERT INTO birds (id, name) VALUES ",
+			suffix: " ON CONFLICT (id) DO UPDATE SET name = excluded.name", command: sqlmodel.QueryCommandCopyFrom},
+		{name: "MySQL applies each row of an upsert in turn", info: mysqlInfo, prefix: "INSERT INTO birds (id, name) VALUES ",
+			suffix: " ON DUPLICATE KEY UPDATE name = VALUES(name)", command: sqlmodel.QueryCommandCopyFrom},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			query := birdsBatch(t, &testCase.info, testCase.command, templateText(testCase.prefix), row, templateText(testCase.suffix))
+			problems := New().Check(checkRequest(testCase.info, query))
+
+			if !testCase.refused {
+				require.Empty(t, problems)
+				return
+			}
+			require.Len(t, problems, 1)
+			require.Same(t, query, problems[0].Query)
+			require.Equal(t, diag.CodeBatchShape, problems[0].Code)
+			require.Equal(t, diag.SeverityError, problems[0].Severity)
+			require.Contains(t, problems[0].Message, "use command: batch")
 		})
 	}
 }

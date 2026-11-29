@@ -38,7 +38,7 @@ func main() {
 
 	ctx := context.Background()
 
-	_, err = conn.ExecContext(ctx, `CREATE TABLE placeholder (id INTEGER PRIMARY KEY)`)
+	err = applyCaseMigrations(ctx, conn)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)

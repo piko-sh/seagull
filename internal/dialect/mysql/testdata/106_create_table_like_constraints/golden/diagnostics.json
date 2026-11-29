@@ -1,0 +1,20 @@
+[
+  {
+    "Code": "Q067",
+    "Column": 1,
+    "Filename": "001_schema.up.sql",
+    "Line": 14,
+    "Message": "check constraint barges_chk_1 already exists in table barges",
+    "Origin": "migration",
+    "Severity": "error"
+  },
+  {
+    "Code": "Q067",
+    "Column": 1,
+    "Filename": "001_schema.up.sql",
+    "Line": 15,
+    "Message": "check constraint boats_chk_1 already exists in table boats",
+    "Origin": "migration",
+    "Severity": "error"
+  }
+]

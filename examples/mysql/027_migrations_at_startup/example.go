@@ -31,7 +31,7 @@ import (
 )
 
 // run starts the program twice against the same database. The first start applies both
-// migrations before the program uses the schema; the second finds nothing to do.
+// migrations before the program uses the schema, and the second finds nothing to do.
 //
 // Takes database (*sql.DB) which is the database to migrate, empty or not.
 // Takes migrations (fs.FS) which holds db/migrations, the embed.FS in main.go.
@@ -47,7 +47,7 @@ func run(ctx context.Context, database *sql.DB, migrations fs.FS, output io.Writ
 	return printHistory(ctx, database, migrations, output)
 }
 
-// start is what the program does each time it starts: migrate first, then work. Here the
+// start runs each time the program starts, migrating first, then doing the work. Here the
 // work is adding a boat and listing the harbour.
 //
 // Takes database (*sql.DB) which is the database.
@@ -57,11 +57,11 @@ func run(ctx context.Context, database *sql.DB, migrations fs.FS, output io.Writ
 //
 // Returns error when migrating or a query fails.
 func start(ctx context.Context, database *sql.DB, migrations fs.FS, boat string, output io.Writer) error {
-	// migrate_backend_mysql.New() is the MySQL backend: it knows how to create the history
+	// migrate_backend_mysql.New() is the MySQL backend. It knows how to create the history
 	// table and holds a GET_LOCK advisory lock, scoped to this schema, while it works, so
 	// when several copies of a service start at once, one migrates and the rest wait, then
 	// find nothing to do. MySQL commits each CREATE or ALTER as it runs, so a migration
-	// cannot be rolled back as a whole: keep each one to a single statement of DDL.
+	// cannot be rolled back as a whole. Keep each one to a single statement of DDL.
 	// NewMigrator reads the numbered *.up.sql and *.down.sql files from the directory inside
 	// migrations.
 	migrator, err := migrate.NewMigrator(database, migrate_backend_mysql.New(), migrations, "db/migrations")

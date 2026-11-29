@@ -1,0 +1,56 @@
+[
+  {
+    "Code": "Q076",
+    "Column": 1,
+    "Filename": "hinted.sql",
+    "Line": 5,
+    "Message": "USE INDEX names index \"missing_index\", which table \"keyed\" does not have, so the engine refuses the query",
+    "Origin": "query",
+    "Severity": "warning"
+  },
+  {
+    "Code": "Q076",
+    "Column": 1,
+    "Filename": "hinted.sql",
+    "Line": 8,
+    "Message": "IGNORE INDEX names index \"keyed_ibfk_1\", which table \"keyed\" does not have, so the engine refuses the query",
+    "Origin": "query",
+    "Severity": "warning"
+  },
+  {
+    "Code": "Q076",
+    "Column": 1,
+    "Filename": "hinted.sql",
+    "Line": 11,
+    "Message": "USE INDEX (b) follows view \"keyed_view\", which has no indexes, so the engine refuses the query",
+    "Origin": "query",
+    "Severity": "warning"
+  },
+  {
+    "Code": "Q076",
+    "Column": 1,
+    "Filename": "hinted.sql",
+    "Line": 14,
+    "Message": "FORCE INDEX names index \"missing_index\", which table \"keyed\" does not have, so the engine refuses the query",
+    "Origin": "query",
+    "Severity": "warning"
+  },
+  {
+    "Code": "Q076",
+    "Column": 1,
+    "Filename": "hinted.sql",
+    "Line": 20,
+    "Message": "IGNORE INDEX names index \"missing_index\", which table \"keyed\" does not have, so the engine refuses the query",
+    "Origin": "query",
+    "Severity": "warning"
+  },
+  {
+    "Code": "Q076",
+    "Column": 1,
+    "Filename": "hinted.sql",
+    "Line": 23,
+    "Message": "USE INDEX (PRIMARY) follows common table expression \"recent\", which has no indexes, so the engine refuses the query",
+    "Origin": "query",
+    "Severity": "warning"
+  }
+]

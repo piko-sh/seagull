@@ -1,0 +1,5 @@
+{
+  "description": "MariaDB before 11.8 takes no column list after a derived table's alias, so 11.4 refuses one that 11.8 takes.",
+  "serverVersion": "11.4",
+  "expectedDiagnosticCount": 1
+}

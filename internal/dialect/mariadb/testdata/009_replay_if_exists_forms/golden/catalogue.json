@@ -70,6 +70,12 @@
                 "Category": "integer",
                 "EngineName": "int",
                 "Width": 32
+              },
+              "Source": {
+                "Column": "id",
+                "Table": {
+                  "Name": "items"
+                }
               }
             },
             {
@@ -83,6 +89,12 @@
                 "Category": "text",
                 "EngineName": "varchar",
                 "Length": 255
+              },
+              "Source": {
+                "Column": "name",
+                "Table": {
+                  "Name": "items"
+                }
               }
             }
           ],

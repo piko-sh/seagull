@@ -19,7 +19,7 @@
 // Package dialect_engine_mysql is the dialect for MySQL.
 //
 // It parses MySQL's DDL with a hand-written recursive-descent parser, replays it into the
-// schema catalogue, and types queries with MySQL's rules: backtick identifiers,
+// schema catalogue, and types queries with MySQL's rules for backtick identifiers,
 // AUTO_INCREMENT, unsigned integers, ENUM and SET columns, generated columns, INSERT ...
 // ON DUPLICATE KEY UPDATE, INSERT IGNORE and REPLACE, JSON columns and the -> and ->>
 // operators, window functions, stored routines with or without DELIMITER, CALL and the
@@ -29,13 +29,13 @@
 // # Family
 //
 // MySQL is the base of the mysql family, whose name is [Family]. The flavour
-// dialect_engine_mariadb is this dialect with MariaDB's settings: it shares its [Option]
+// dialect_engine_mariadb is this dialect with MariaDB's settings. It shares its [Option]
 // type, so every option here applies to it too, and it reports the same family.
 //
 // # Usage
 //
 // [New] returns the dialect as a [dialect.Dialect], ready for seagull.New. Options adjust
-// it:
+// it. For example,
 //
 //	engine := dialect_engine_mysql.New(
 //	    dialect_engine_mysql.WithANSIQuotes(true),

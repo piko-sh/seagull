@@ -74,7 +74,7 @@ type Engine struct {
 	Twin string `yaml:"twin" json:"twin,omitempty"`
 }
 
-// Column is one engine and driver; variant directories carry its suffix.
+// Column is one engine and driver, and variant directories carry its suffix.
 type Column struct {
 	// ID names the column in concept cells, such as postgres-pgx.
 	ID string `yaml:"id" json:"id,omitempty"`
@@ -246,10 +246,10 @@ type Variant struct {
 	// Entry names the query the walkthrough starts from.
 	Entry Entry `yaml:"entry" json:"entry,omitzero"`
 
-	// Live is yes, partial or no: whether the browser playground can run it.
+	// Live is yes, partial or no, saying whether the browser playground can run it.
 	Live string `yaml:"live" json:"live,omitempty"`
 
-	// Test is how CI runs the variant: in-process, cgo, integration, transcript or
+	// Test is how CI runs the variant, one of in-process, cgo, integration, transcript or
 	// generate-only.
 	Test string `yaml:"test" json:"test,omitempty"`
 

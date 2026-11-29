@@ -37,13 +37,13 @@ const (
 	// keywordNull is the NULL literal.
 	keywordNull = "NULL"
 
-	// functionArray builds an array from its arguments; `[a, b]` is its literal form.
+	// functionArray builds an array from its arguments, and `[a, b]` is its literal form.
 	functionArray = "array"
 
-	// functionTuple builds a tuple from its arguments; `(a, b)` is its literal form.
+	// functionTuple builds a tuple from its arguments, and `(a, b)` is its literal form.
 	functionTuple = "tuple"
 
-	// functionArrayElement reads one element of an array or map; `a[i]` is its operator
+	// functionArrayElement reads one element of an array or map. `a[i]` is its operator
 	// form, and like ClickHouse it yields the element type's default value, not NULL, for an
 	// index out of range.
 	functionArrayElement = "arrayElement"
@@ -89,8 +89,8 @@ var (
 	// comparisonOperators are the comparison operators, which yield a boolean.
 	comparisonOperators = map[string]bool{"=": true, "==": true, "<": true, ">": true, "<=": true, ">=": true, "<>": true, "!=": true}
 
-	// additiveOperators are the operators at the additive level: addition, subtraction and
-	// concatenation.
+	// additiveOperators are the operators at the additive level, for addition, subtraction
+	// and concatenation.
 	additiveOperators = map[string]bool{"+": true, "-": true, "||": true}
 
 	// bitwiseOperators are the bitwise operators ClickHouse's grammar shares with other
@@ -99,8 +99,8 @@ var (
 )
 
 // parseExpression parses one expression at the cursor into an ast.Expression, the tree
-// the analyser types: the projection items of a SELECT and the body of a CREATE FUNCTION
-// lambda.
+// the analyser types, such as the projection items of a SELECT and the body of a CREATE
+// FUNCTION lambda.
 //
 // The grammar follows ClickHouse's operator precedence, from the lambda arrow through OR,
 // AND, NOT, the comparison and membership forms, concatenation and arithmetic, unary
@@ -109,7 +109,7 @@ var (
 // subqueries. A form the grammar does not model yields an UnknownExpression, which the
 // caller detects by comparing where parsing stopped with where the expression ends.
 //
-// The expressionDepth counter bounds the recursion; at the cap an error wrapping
+// The expressionDepth counter bounds the recursion. At the cap an error wrapping
 // dialectkit.ErrParseDepth is recorded as the parser's syntax error, so an over-deep
 // expression is reported rather than silently degraded.
 //
@@ -151,8 +151,8 @@ func (p *parser) parseLambdaExpression() ast.Expression {
 	return p.parseOrExpression()
 }
 
-// tryConsumeLambdaParameters consumes a lambda's parameter list and its arrow: a single
-// identifier or a parenthesised list of identifiers, followed by `->`. On a miss the
+// tryConsumeLambdaParameters consumes a lambda's parameter list, a single identifier or a
+// parenthesised list of identifiers, and the `->` arrow that follows it. On a miss the
 // cursor is left unchanged.
 //
 // Returns []string which holds the parameter names.
@@ -189,34 +189,14 @@ func (p *parser) tryConsumeLambdaParameters() ([]string, bool) {
 //
 // Returns ast.Expression which is the chain or its only operand.
 func (p *parser) parseOrExpression() ast.Expression {
-	return p.parseLogicalChain("OR", p.parseAndExpression)
+	return dialectkit.ParseLogicalChain(&p.Cursor, "OR", p.parseAndExpression)
 }
 
 // parseAndExpression parses a chain of AND operands.
 //
 // Returns ast.Expression which is the chain or its only operand.
 func (p *parser) parseAndExpression() ast.Expression {
-	return p.parseLogicalChain("AND", p.parseNotExpression)
-}
-
-// parseLogicalChain parses operands joined by one logical keyword into a single
-// LogicalOpExpression.
-//
-// Takes keyword (string) which is AND or OR.
-// Takes operand (func() ast.Expression) which parses one operand.
-//
-// Returns ast.Expression which is the chain, or the operand alone when no keyword follows
-// it.
-func (p *parser) parseLogicalChain(keyword string, operand func() ast.Expression) ast.Expression {
-	first := operand()
-	if !p.IsKeyword(keyword) {
-		return first
-	}
-	operands := []ast.Expression{first}
-	for p.MatchKeyword(keyword) {
-		operands = append(operands, operand())
-	}
-	return &ast.LogicalOpExpression{Operator: keyword, Operands: operands}
+	return dialectkit.ParseLogicalChain(&p.Cursor, "AND", p.parseNotExpression)
 }
 
 // parseNotExpression parses a prefix NOT, which may repeat.
@@ -234,9 +214,9 @@ func (p *parser) parseNotExpression() ast.Expression {
 	return &ast.UnaryOpExpression{Operator: kwNot, Operand: p.parseNotExpression()}
 }
 
-// parseComparisonExpression parses a comparison or membership test on an operand: a
-// comparison operator, IS [NOT] NULL, [NOT] BETWEEN, [NOT] LIKE or ILIKE, and [GLOBAL]
-// [NOT] IN.
+// parseComparisonExpression parses a comparison or membership test on an operand, which
+// is a comparison operator, IS [NOT] NULL, [NOT] BETWEEN, [NOT] LIKE or ILIKE, and
+// [GLOBAL] [NOT] IN.
 //
 // Returns ast.Expression which is the test, or the operand alone when none follows.
 func (p *parser) parseComparisonExpression() ast.Expression {
@@ -271,8 +251,8 @@ func (p *parser) parseComparisonExpression() ast.Expression {
 	return left
 }
 
-// parseInList parses the right-hand side of IN: a parenthesised list of values, a
-// subquery, or a single expression such as an array or a placeholder.
+// parseInList parses the right-hand side of IN. It may be a parenthesised list of values,
+// a subquery, or a single expression such as an array or a placeholder.
 //
 // Takes left (ast.Expression) which is the tested operand.
 //
@@ -377,9 +357,9 @@ func (p *parser) parsePostfixExpression() ast.Expression {
 	return p.parsePostfixOperators(p.parsePrimaryExpression())
 }
 
-// parsePostfixOperators applies the postfix operators after a term: a subscript `[i]`,
-// read as arrayElement so an index out of range yields the element's default as in
-// ClickHouse; a cast `::Type`; and an element access `.name` or `.N` on a tuple, map or
+// parsePostfixOperators applies the postfix operators after a term. These are a subscript
+// `[i]`, read as arrayElement so an index out of range yields the element's default as in
+// ClickHouse, a cast `::Type`, and an element access `.name` or `.N` on a tuple, map or
 // JSON value.
 //
 // Takes left (ast.Expression) which is the term.
@@ -414,7 +394,7 @@ func (p *parser) parsePostfixOperators(left ast.Expression) ast.Expression {
 	}
 }
 
-// parsePrimaryExpression parses a primary term: a number, string, placeholder,
+// parsePrimaryExpression parses a primary term, such as a number, string, placeholder,
 // parenthesised expression, tuple or subquery, array literal, or a term that starts with
 // a word.
 //
@@ -496,9 +476,9 @@ func (p *parser) parseParenthesisedExpression() ast.Expression {
 	return newFunctionCall(functionTuple, elements...)
 }
 
-// parseWordExpression parses a term that starts with a word: CASE, CAST, INTERVAL, a DATE
-// or TIMESTAMP literal, EXISTS, TRUE, FALSE, NULL, a function or window call, or a column
-// reference.
+// parseWordExpression parses a term that starts with a word, such as CASE, CAST,
+// INTERVAL, a DATE or TIMESTAMP literal, EXISTS, TRUE, FALSE, NULL, a function or window
+// call, or a column reference.
 //
 // Returns ast.Expression which is the term.
 func (p *parser) parseWordExpression() ast.Expression {
@@ -577,8 +557,8 @@ func (p *parser) parseTypedLiteral() (ast.Expression, bool) {
 	return &ast.LiteralExpression{TypeName: typeName}, true
 }
 
-// startsTypedLiteralAt reports whether a DATE or TIMESTAMP literal starts at a token: the
-// word followed by a string.
+// startsTypedLiteralAt reports whether a DATE or TIMESTAMP literal starts at a token,
+// which is the word followed by a string.
 //
 // Takes position (int) which is the token's position.
 //
@@ -632,11 +612,11 @@ func (p *parser) parseFunctionCall(name string) ast.Expression {
 	} else if p.Current().Kind == tokenIdentifier {
 		p.Advance()
 	}
-	return &ast.WindowFunctionExpression{Function: call}
+	return &ast.WindowFunctionExpression{Function: call, WindowName: "", FrameIncludesCurrent: false}
 }
 
-// parseCallArguments parses a parenthesised argument list: empty, a lone `*`, or
-// expressions, optionally led by DISTINCT or ALL.
+// parseCallArguments parses a parenthesised argument list. The list may be empty, a lone
+// `*`, or expressions, optionally led by DISTINCT or ALL.
 //
 // Returns []ast.Expression which holds the arguments.
 // Returns bool which is false when the list is not closed.
@@ -803,9 +783,9 @@ func (p *parser) parseExpressionList(closing tokenKind) []ast.Expression {
 }
 
 // skipElementAlias consumes the `AS name` an expression in a list carries. The name
-// leaves the expression's value and type as they are: ClickHouse 26.8 does not name a
-// tuple's elements after it, so tuple(1 AS x, 'a' AS y) is a Tuple(UInt8, String) whose
-// elements are read by position.
+// leaves the expression's value and type as they are, because ClickHouse 26.8 does not
+// name a tuple's elements after it, so tuple(1 AS x, 'a' AS y) is a Tuple(UInt8, String)
+// whose elements are read by position.
 func (p *parser) skipElementAlias() {
 	if p.IsKeyword(kwAs) && p.Peek().Kind == tokenIdentifier {
 		p.Advance()
@@ -837,7 +817,7 @@ func (p *parser) parseNestedSelect() *ast.RawQueryAnalysis {
 	nested.expressionDepth += layers
 	analysis, err := nested.analyseSelect()
 	if err == nil {
-		err = nested.requireEnd()
+		err = nested.RequireStatementEnd(tokenSemicolon)
 	}
 	if err != nil {
 		p.recordSyntaxError(err)
@@ -1005,8 +985,9 @@ func isCoalesceName(name string) bool {
 	return strings.EqualFold(name, "coalesce") || strings.EqualFold(name, "ifNull")
 }
 
-// elementFieldNames names the elements an access `.selector` reads, in turn: the field's
-// name, or for a position `.N` the name ClickHouse gives the N-th unnamed tuple element.
+// elementFieldNames names the elements an access `.selector` reads, in turn, as the
+// field's name, or for a position `.N` the name ClickHouse gives the N-th unnamed tuple
+// element.
 //
 // The tokeniser reads `.2.1` after a value as the number 2.1, which ClickHouse reads as
 // the first element of the second, so each part of a number names one element.
@@ -1026,8 +1007,8 @@ func elementFieldNames(selector token) []string {
 	return names
 }
 
-// literalNumberType types a numeric literal as ClickHouse does, from its scanned shape:
-// an integer takes the smallest unsigned type that holds it, UInt8 to UInt64, and a
+// literalNumberType types a numeric literal as ClickHouse does, from its scanned shape.
+// An integer takes the smallest unsigned type that holds it, UInt8 to UInt64, and a
 // literal with a fraction or an exponent, or an integer too large for UInt64, is a
 // Float64.
 //
@@ -1035,7 +1016,7 @@ func elementFieldNames(selector token) []string {
 //
 // Returns sqlmodel.SQLType which is the literal's type.
 func literalNumberType(value string) sqlmodel.SQLType {
-	if lexicalRules.Numbers.ClassifyNumber(value) != dialectkit.NumberInteger {
+	if numberRules.ClassifyNumber(value) != dialectkit.NumberInteger {
 		return primitiveType(engineNameFloat64)
 	}
 	magnitude, err := parseIntegerLiteral(value)
@@ -1053,7 +1034,7 @@ func literalNumberType(value string) sqlmodel.SQLType {
 	}
 }
 
-// negativeLiteralTypeName types a negated numeric literal as ClickHouse does: an integer
+// negativeLiteralTypeName types a negated numeric literal as ClickHouse does. An integer
 // takes the smallest signed type that holds its negation, Int8 to Int64, and anything
 // else is a Float64.
 //
@@ -1061,7 +1042,7 @@ func literalNumberType(value string) sqlmodel.SQLType {
 //
 // Returns string which is the type's name.
 func negativeLiteralTypeName(value string) string {
-	if lexicalRules.Numbers.ClassifyNumber(value) != dialectkit.NumberInteger {
+	if numberRules.ClassifyNumber(value) != dialectkit.NumberInteger {
 		return engineNameFloat64
 	}
 	magnitude, err := parseIntegerLiteral(value)
@@ -1079,8 +1060,8 @@ func negativeLiteralTypeName(value string) string {
 	}
 }
 
-// parseIntegerLiteral reads an integer literal's value: decimal digits, or a 0x, 0o or 0b
-// base-prefixed literal.
+// parseIntegerLiteral reads an integer literal's value from decimal digits, or a 0x, 0o
+// or 0b base-prefixed literal.
 //
 // Takes value (string) which is the literal's text.
 //
@@ -1131,7 +1112,7 @@ func parseDecimalInt(literal string) int {
 // run, in one pass over the run.
 //
 // The leading opening parentheses close in turn from the innermost out, each the first
-// time the nesting falls back below it, so one walk finds where each closes; the outer
+// time the nesting falls back below it, so one walk finds where each closes. The outer
 // ones that close at the matching places at the end of the run wrap it whole.
 //
 // Takes tokens ([]token) which is the run.

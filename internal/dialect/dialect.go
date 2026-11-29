@@ -19,105 +19,69 @@
 package dialect
 
 import (
-	"maps"
 	"slices"
 
 	"seagull.sh/seagull/internal/dialect/ast"
-	"seagull.sh/seagull/internal/sqllex"
 	"seagull.sh/seagull/internal/sqlmodel"
 )
 
-// Info describes a dialect: its identity, its comment and parameter syntax, the
-// expressions it supports and the optional statement features it offers.
+// Info describes a dialect's identity, its comment and parameter syntax, the expressions
+// it supports and the optional statement features it offers.
 //
 // Info is a struct rather than a set of methods so new fields can be added without
 // changing every dialect.
 //
 // The Info a dialect returns belongs to the caller, which may keep or change it. An
 // implementation builds a fresh value on each call and never hands out a slice or map it
-// keeps at package level or in the dialect itself; Clone copies one.
+// keeps at package level or in the dialect itself. Clone copies one.
 type Info struct {
-	// OperatorFeatures maps operator spellings to required expression features. Unlisted
-	// binary and comparison operators use ast.SQLFeatureBinaryArithmetic and
-	// ast.SQLFeatureBinaryComparison respectively; ast.SQLFeatureIsNull marks comparisons
-	// that treat NULL as a value and always return a non-null result.
-	OperatorFeatures map[string]ast.ExpressionFeature
+	// NativeJSONSetting names the query setting to enable for native JSON result columns. An
+	// empty name means the dialect's wire format needs no such setting.
+	NativeJSONSetting string
 
-	// Placeholders describes how the dialect writes query parameters: the forms a query or a
-	// directive line may write one in, and the form the generated code executes.
-	Placeholders Placeholders
-
-	// IdentifierQuote is how the dialect delimits an identifier, which the generated code
-	// writes when it names a column itself.
-	IdentifierQuote IdentifierQuote
-
-	// Name identifies the dialect, such as postgres or cockroachdb. A dialect built with a
-	// custom name reports that name here.
-	Name string
-
-	// Family names the base dialect whose syntax this dialect shares, such as postgres.
-	// Tools use it to select shared behaviour.
-	Family string
-
-	// Comments is the comment syntax of the dialect's query files: LinePrefix opens the line
-	// comments directives are written in. It must open a line comment under Lexical.
-	Comments ast.CommentStyle
-
-	// TextType names the SQL type used to cast otherwise unreadable values to text. Empty
-	// means the dialect provides no such type.
-	TextType string
-
-	// ToJSON names a function used to convert otherwise unreadable column values to JSON for
-	// decoding. It is empty when the dialect provides none.
-	ToJSON string
-
-	// FloatBits describes how the dialect rebuilds a floating-point parameter from its exact
-	// bits. The zero value means it needs no such transport.
-	FloatBits FloatBitsSyntax
-
-	// Filters describes what the generated runtime query builder may write into a predicate
-	// it appends: the dialect's extra comparison operators, the functions that read a path
-	// from a JSON column, and the conversions a filtered column may take.
-	Filters FilterSyntax
-
-	// Lists describes membership tests for caller-supplied lists, including empty IN and NOT
-	// IN tests and optional array forms.
-	Lists ListSyntax
-
-	// Pagination describes how the dialect writes the row limit and offset the generated
-	// runtime query builder appends. Every dialect must give the form of the limit.
-	Pagination PaginationSyntax
-
-	// Drivers lists supported Go driver module paths in preference order. Emitters use the
-	// first recognised driver unless one is explicitly selected.
-	Drivers []string
+	// SchemaRules is how the engine names the constraints and indexes a migration leaves
+	// unnamed, which a later statement can drop by that name.
+	SchemaRules SchemaRules
 
 	// RowIDAliases lists the names of the implicit row identifier column every ordinary
 	// table has without declaring it, matched as identifiers, or nothing when the dialect
 	// has no such column. CoreTypes.RowID is its type.
 	RowIDAliases []string
 
-	// SystemColumns lists implicit table columns that queries can reference but star
-	// expansion excludes. Row identifier aliases are listed separately.
+	// SystemColumns lists implicit columns common to every table and excluded from star
+	// expansion.
 	SystemColumns []string
 
-	// SchemaSearchPath lists schemas used to resolve unqualified names, in order. New
-	// unqualified objects use the first existing schema, or the first entry when none exists
-	// in the catalogue.
+	// SchemaSearchPath lists the schemas searched for unqualified names, in order.
+	//
+	// New objects use the first existing schema, or the first entry if none exists.
 	SchemaSearchPath []string
 
-	// Lexical defines the dialect's SQL quoting, comments, placeholders and statement
-	// boundaries. The zero value uses standard SQL rules.
-	Lexical sqllex.Rules
+	// Facts is what generated code and the tools around the generator read about the
+	// dialect, held once here.
+	Facts
 
-	// Expressions is the set of expression kinds the dialect supports; the analyser reports
-	// any other kind as unsupported.
+	// DDL describes how the engine applies changes to its schema.
+	DDL DDLRules
+
+	// Expressions is the set of expression kinds the dialect supports, and the analyser
+	// reports any other kind as unsupported.
 	Expressions ast.ExpressionFeature
 
-	// MaxParameters is the most parameters one statement may bind, which the generated code
-	// respects when it expands a slice or batches rows. Zero means the engine sets no limit,
-	// and the generated code keeps to a conservative default.
-	MaxParameters int
+	// ServerVersion selects the release used to parse and type SQL, using the dialect
+	// default when server_version is unset.
+	ServerVersion ServerVersion
+
+	// ServerVersions is the supported release range for this engine or flavour.
+	ServerVersions ServerVersionRange
+
+	// RecursiveTypeSteps is how many rounds the engine widens a recursive CTE's column types
+	// for, as ClickHouse 26.5 does under recursive_cte_max_steps_in_type_inference. Zero
+	// keeps the anchor's types.
+	//
+	// Each round takes the common type of the types so far and the recursive member's types
+	// over them.
+	RecursiveTypeSteps int
 
 	// SelectAliases lists clauses that can refer to select-list aliases. Including
 	// ClauseSelectList also lets later select items reference earlier ones.
@@ -125,18 +89,13 @@ type Info struct {
 
 	// SelectAliasOperands lists clauses of SelectAliases that allow aliases inside
 	// expressions, letting compared parameters take the aliased type. Visible columns take
-	// precedence over same-name aliases; the empty default leaves these aliases unresolved
-	// and their parameters untyped.
+	// precedence over same-name aliases, and the empty default leaves these aliases
+	// unresolved and their parameters untyped.
 	SelectAliasOperands ast.Clause
 
-	// Identifiers is how the dialect treats the letter case of identifiers. Its parser folds
-	// the identifiers it reads accordingly, so the analyser compares names exactly, or
-	// regardless of case when the dialect matches them that way.
-	Identifiers sqlmodel.IdentifierCase
-
-	// Returning lists statement kinds that support RETURNING. An empty set means none are
-	// supported.
-	Returning ast.DataChange
+	// BareSelectAliases lists the clauses of SelectAliases where an alias may stand only as
+	// a whole item, as PostgreSQL reads ORDER BY total but refuses ORDER BY total + 1.
+	BareSelectAliases ast.Clause
 
 	// AsyncMutations reports whether the dialect has mutations that complete asynchronously
 	// on the server, such as ClickHouse ALTER UPDATE, and so supports the asyncexec query
@@ -145,7 +104,8 @@ type Info struct {
 
 	// ScalarFunctionsInFrom permits scalar calls in FROM as one-row, one-column relations,
 	// with the call's type and nullability and the function or alias as the column name. It
-	// excludes aggregate and set-returning calls; false requires a table-valued function.
+	// excludes aggregate and set-returning calls, and false requires a table-valued
+	// function.
 	ScalarFunctionsInFrom bool
 
 	// UngroupedColumns is how the engine treats a column a query reads outside every
@@ -167,31 +127,54 @@ type Info struct {
 	// is stored.
 	ComputedTemporalAsText bool
 
-	// ConstantMembershipLists reports an engine that tests a value with IN or NOT IN only
-	// against a list of constants and parameters or a subquery, and rejects a list holding a
-	// value read from the row.
-	ConstantMembershipLists bool
-
 	// ColumnLists describes which CTE and alias column lists of another length than their
 	// relation the engine takes.
 	ColumnLists ColumnListSyntax
 
-	// ViewsOnRename is what renaming a table does to the views that read it. The zero value,
-	// ViewsFollow, keeps them reading the renamed table.
+	// ViewsOnRename is what renaming a table, or moving it to another schema, does to the
+	// views that read it. The zero value, ViewsFollow, keeps them reading the table.
 	ViewsOnRename ViewDependencyRule
 
 	// ViewsOnDrop is what dropping a table does to the views that read it. The zero value
 	// breaks them, as ViewsBreak does.
 	ViewsOnDrop ViewDependencyRule
 
-	// Ordering describes where the dialect sorts NULL and how it writes a NULL placement the
-	// generated runtime query builder asks for.
-	Ordering OrderingSyntax
+	// QueryTablesKeepNotNull reports whether CREATE TABLE AS preserves proven
+	// non-nullability.
+	QueryTablesKeepNotNull bool
 
-	// ConstraintNames is how the engine names a constraint or index the migration leaves
-	// unnamed, so a later statement can drop it by that name. The zero value,
-	// ConstraintNamesNone, gives it no name.
-	ConstraintNames ConstraintNaming
+	// FunctionOverloads reports an engine where CREATE FUNCTION under a name a function of
+	// other argument types holds adds an overload, as PostgreSQL does. Other engines refuse
+	// any second function of a name without OR REPLACE.
+	FunctionOverloads bool
+
+	// DuplicateUniqueRefused reports an engine that refuses a UNIQUE constraint over the
+	// columns of one the table has, as DuckDB does.
+	DuplicateUniqueRefused bool
+
+	// SelectAliasesShadowColumns reports an engine where a select-list alias takes
+	// precedence over a column of the same name in the clauses SelectAliases lists, as
+	// ClickHouse does under its default prefer_column_name_to_alias = 0. Qualified
+	// references and references within the item defining an alias still read columns.
+	SelectAliasesShadowColumns bool
+
+	// ForwardSelectAliases reports an engine where a select item may name the alias of a
+	// later item of the same select list, as ClickHouse resolves SELECT x + 1 AS y, id AS x.
+	ForwardSelectAliases bool
+
+	// TableNameQualifiers reports an engine where a qualifier may name a table by its own
+	// name though the FROM clause gives it an alias, as ClickHouse resolves SELECT t.a FROM
+	// t AS x. An alias in any enclosing scope still takes precedence.
+	TableNameQualifiers bool
+
+	// NullableCorrelatedSubqueries reports an engine whose scalar subquery is nullable
+	// whenever it reads a column of an enclosing query, as ClickHouse 26.8 types one
+	// Nullable and returns NULL for a row it matches nothing for, even from count().
+	NullableCorrelatedSubqueries bool
+
+	// CoalesceTypedUpToNonNullable reports an engine that types COALESCE only by its
+	// arguments up to the first that cannot be NULL, as ClickHouse does.
+	CoalesceTypedUpToNonNullable bool
 }
 
 const (
@@ -200,7 +183,7 @@ const (
 	// types the column nullable.
 	UngroupedColumnsNullable UngroupedColumnRule = iota
 
-	// UngroupedColumnsWarned is an engine whose mode decides: it rejects the query in its
+	// UngroupedColumnsWarned is an engine whose mode decides. It rejects the query in its
 	// default mode and otherwise returns the row as UngroupedColumnsNullable describes, so
 	// the analyser warns and types the column nullable.
 	UngroupedColumnsWarned
@@ -230,33 +213,6 @@ const (
 	ViewsBreak
 )
 
-// ConstraintNaming is how an engine names a constraint or index the migration leaves
-// unnamed, as Info.ConstraintNames declares it.
-type ConstraintNaming uint8
-
-const (
-	// ConstraintNamesNone is an engine whose unnamed constraints have no name a statement
-	// can drop them by, as in SQLite, DuckDB and ClickHouse.
-	ConstraintNamesNone ConstraintNaming = iota
-
-	// ConstraintNamesPostgres names them as PostgreSQL does, such as t_pkey, t_a_key,
-	// t_a_fkey, t_a_check and t_a_idx, cut to 63 bytes and numbered unique in the schema.
-	ConstraintNamesPostgres
-
-	// ConstraintNamesCockroachDB names them as CockroachDB does, such as t_pkey, t_a_key,
-	// t_a_fkey, check_a and t_a_idx, numbered unique in the table.
-	ConstraintNamesCockroachDB
-
-	// ConstraintNamesMySQL names them as MySQL does: a unique key after its first column, a
-	// foreign key t_ibfk_1 and a check t_chk_1, the last two following a table rename.
-	ConstraintNamesMySQL
-
-	// ConstraintNamesMariaDB names them as MariaDB does, as MySQL does except that a check
-	// declared on the table is CONSTRAINT_1, the first number no check of the table has, and
-	// a foreign key is its number alone, such as 1, which a table rename keeps.
-	ConstraintNamesMariaDB
-)
-
 // Clone returns a copy of the Info that shares no slice or map with it, so either can be
 // changed without changing the other. The lexical rules' callbacks are shared, as a
 // function cannot be copied.
@@ -268,17 +224,10 @@ func (info *Info) Clone() Info {
 		return Info{}
 	}
 	clone := *info
-	clone.OperatorFeatures = maps.Clone(info.OperatorFeatures)
-	clone.Placeholders.Sigils = slices.Clone(info.Placeholders.Sigils)
-	clone.Filters.Operators = slices.Clone(info.Filters.Operators)
-	clone.Filters.JSONPathFunctions = slices.Clone(info.Filters.JSONPathFunctions)
-	clone.Filters.Casts = slices.Clone(info.Filters.Casts)
-	clone.Filters.CastTypes = slices.Clone(info.Filters.CastTypes)
-	clone.Drivers = slices.Clone(info.Drivers)
+	clone.Facts = info.Facts.Clone()
 	clone.RowIDAliases = slices.Clone(info.RowIDAliases)
 	clone.SystemColumns = slices.Clone(info.SystemColumns)
 	clone.SchemaSearchPath = slices.Clone(info.SchemaSearchPath)
-	clone.Lexical.Parameters.BracedLiteralWords = slices.Clone(info.Lexical.Parameters.BracedLiteralWords)
 	return clone
 }
 
@@ -293,7 +242,8 @@ type UngroupedColumnRule uint8
 type CoreTypes struct {
 	// Boolean is the type of a comparison, an IS NULL, IN, BETWEEN or EXISTS test, and a
 	// logical operator, unless the dialect types them itself as a PredicateTyperPort. An IS
-	// NULL or EXISTS test is never NULL; any other is NULL when an operand it reads may be.
+	// NULL or EXISTS test is never NULL, and any other is NULL when an operand it reads may
+	// be.
 	Boolean sqlmodel.SQLType
 
 	// Text is the dialect's general character string type.
@@ -321,6 +271,10 @@ type CoreTypes struct {
 // RowRelation is a relation of a query that the query names where a value is expected, as
 // RowValueTyperPort types it.
 type RowRelation struct {
+	// FunctionResultType identifies the declared row type of a single table function. Its
+	// fields can also be projected individually through Columns.
+	FunctionResultType *sqlmodel.SQLType
+
 	// Name is the name of the table or view the relation reads, or empty for a relation the
 	// catalogue does not hold, such as a derived table, a common table expression or a table
 	// function.
@@ -361,6 +315,10 @@ type CallArgument struct {
 	// Literal marks an argument written directly as a SQL literal. Dialects may use this to
 	// infer its type from a function parameter.
 	Literal bool
+
+	// Constant marks an argument written as a literal or as arithmetic on literals, such as
+	// -1 or 2 * 3, which CockroachDB types from the parameter.
+	Constant bool
 }
 
 // ArgumentCoercion is how an engine converts a function's argument to the type of its
@@ -370,4 +328,9 @@ type ArgumentCoercion struct {
 	// as a string that holds no date, rather than failing the statement, so a call with an
 	// argument converted this way may be NULL whatever its arguments.
 	MayBeNull bool
+
+	// Untyped reports that the argument has no type of its own until the call binds, as a
+	// DuckDB string literal has none. A call whose tied overloads declare different types at
+	// such an argument is ambiguous, and the engine refuses it.
+	Untyped bool
 }

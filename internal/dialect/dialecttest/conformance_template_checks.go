@@ -27,7 +27,6 @@ import (
 	"path"
 	"slices"
 	"strconv"
-	"strings"
 
 	"seagull.sh/seagull/internal/app"
 	"seagull.sh/seagull/internal/dialect"
@@ -125,13 +124,15 @@ func checkCaseTemplates(ctx context.Context, fixture *Fixture, files fs.FS, case
 	if err != nil {
 		return []string{fmt.Sprintf("%s: creating the generator: %v", caseDirectory, err)}, 0
 	}
-	report, err := generator.Vet(ctx, app.Input{
-		Package:      templatePackage,
-		PackagePath:  "",
-		Migrations:   caseFiles,
-		Queries:      nil,
-		MigrationDir: templateMigrationDirectory,
-		QueryDir:     queryDirectoryName,
+	report, err := generator.Preflight(ctx, app.Input{
+		AnalysisInput: app.AnalysisInput{
+			Migrations:   caseFiles,
+			Queries:      nil,
+			MigrationDir: templateMigrationDirectory,
+			QueryDir:     queryDirectoryName,
+		},
+		Package:     templatePackage,
+		PackagePath: "",
 	})
 	if err != nil {
 		return nil, 0
@@ -144,9 +145,9 @@ func checkCaseTemplates(ctx context.Context, fixture *Fixture, files fs.FS, case
 	return problems, len(report.Queries)
 }
 
-// templateProblems checks one query's template: it renders in the executed form, binds as
-// many arguments as it lists, and reads as the query's kept SQL does but for its
-// placeholders.
+// templateProblems checks that one query's template renders in the executed form, binds
+// as many arguments as it lists, and reads as the query's kept SQL does but for its
+// placeholders and, for a builder query, what the builder writes around it.
 //
 // Takes info (*dialect.Info) which describes the dialect.
 // Takes caseDirectory (string) which names the case, for messages.
@@ -174,17 +175,15 @@ func templateProblems(info *dialect.Info, caseDirectory string, query *sqlmodel.
 		problems = append(problems, fmt.Sprintf("%s: %q binds %d arguments, but the template lists %d", where, rendered.SQL, bound,
 			len(query.Template.Arguments)))
 	}
-	if !slices.Equal(textTokens(renderedTokens), textTokens(keptTokens)) {
+	if !keepsWritten(query, textTokens(keptTokens), textTokens(renderedTokens)) {
 		problems = append(problems, fmt.Sprintf("%s: %q does not read as the kept SQL %q but for its placeholders", where, rendered.SQL, kept))
 	}
 	problems = append(problems, templateBindingProblems(info, query, rendered, keptTokens, renderedTokens)...)
 	return append(problems, templatePreservationProblems(info, query, rendered)...)
 }
 
-// renderTemplate renders a query's template in the executed form.
-//
-// A statement a builder query wraps in a derived table is unwrapped again, so it compares
-// with the SQL as written.
+// renderTemplate renders a query's template in the executed form, with no condition,
+// order or page a builder adds.
 //
 // Takes info (*dialect.Info) which describes the dialect.
 // Takes query (*sqlmodel.AnalysedQuery) which is the query.
@@ -192,10 +191,22 @@ func templateProblems(info *dialect.Info, caseDirectory string, query *sqlmodel.
 // Returns emitkit.Rendered which holds the SQL and its driver arguments.
 // Returns error when the template does not render.
 func renderTemplate(info *dialect.Info, query *sqlmodel.AnalysedQuery) (emitkit.Rendered, error) {
+	return emitkit.Render(query.Template, templateRenderer(info, query))
+}
+
+// templateRenderer returns the renderer of a query's templates in the executed form.
+//
+// Takes info (*dialect.Info) which describes the dialect.
+// Takes query (*sqlmodel.AnalysedQuery) which is the query.
+//
+// Returns *emitkit.Renderer which writes each slice's list as written for a form that
+// binds by name, and expanded otherwise.
+func templateRenderer(info *dialect.Info, query *sqlmodel.AnalysedQuery) *emitkit.Renderer {
 	renderer := &emitkit.Renderer{
+		NativeJSON:   false,
 		WrapColumn:   nil,
 		Query:        query,
-		Quote:        info.IdentifierQuote,
+		Quote:        info.Quoting(),
 		Lists:        info.Lists,
 		Form:         info.Placeholders.Execution,
 		Placeholders: info.Placeholders,
@@ -207,62 +218,31 @@ func renderTemplate(info *dialect.Info, query *sqlmodel.AnalysedQuery) (emitkit.
 	if info.Placeholders.BindsByName() {
 		renderer.ListMode = emitkit.ListAsWritten
 	}
-	rendered, err := emitkit.Render(query.Template, renderer)
-	if err != nil {
-		return emitkit.Rendered{}, err
-	}
-	if unwrapped, wrapped := unwrapDerived(info, query, rendered.SQL); wrapped {
-		rendered.SQL = unwrapped
-	}
-	return rendered, nil
+	return renderer
 }
 
-// unwrapDerived removes the wrapper around a builder query's statement.
+// keepsWritten reports whether rendered tokens keep what a query wrote.
 //
-// A compound statement is wrapped when a dialect would apply ORDER BY or LIMIT only to
-// its last branch. A runtime builder query that picks its own rows is also wrapped.
+// A static query renders exactly what it wrote. A builder query may write more around it,
+// such as the derived table it reads its rows from, so what it wrote need only appear in
+// order. Whether that keeps its rows is the engine's to say, which RunEngineFacts asks.
 //
-// Takes info (*dialect.Info) which describes the dialect.
 // Takes query (*sqlmodel.AnalysedQuery) which is the query.
-// Takes rendered (string) which is the rendered SQL.
+// Takes written ([]string) which holds the tokens the query wrote.
+// Takes rendered ([]string) which holds the tokens its template rendered.
 //
-// Returns string which is the SQL without the wrapping.
-// Returns bool which is true when the SQL was wrapped exactly as expected.
-func unwrapDerived(info *dialect.Info, query *sqlmodel.AnalysedQuery, rendered string) (string, bool) {
-	const open, closing = "SELECT * FROM (", ") AS result_rows"
-	if !wrapsDerived(info, query) {
-		return rendered, false
+// Returns bool which is true when the rendered tokens keep the written ones.
+func keepsWritten(query *sqlmodel.AnalysedQuery, written, rendered []string) bool {
+	if !query.IsDynamic && !query.DynamicRuntime {
+		return slices.Equal(written, rendered)
 	}
-	start := strings.Index(rendered, open)
-	end := strings.LastIndex(rendered, closing)
-	if start < 0 || end < start {
-		return rendered, false
+	next := 0
+	for _, token := range rendered {
+		if next < len(written) && token == written[next] {
+			next++
+		}
 	}
-	return rendered[:start] + rendered[start+len(open):end] + rendered[end+len(closing):], true
-}
-
-// wrapsDerived reports whether the builder wraps the query's statement in a derived
-// table.
-//
-// Takes info (*dialect.Info) which describes the dialect.
-// Takes query (*sqlmodel.AnalysedQuery) which is the query.
-//
-// Returns bool which is true for a compound statement wrapsCompound reports and for a
-// runtime builder query that picks its own rows.
-func wrapsDerived(info *dialect.Info, query *sqlmodel.AnalysedQuery) bool {
-	return wrapsCompound(info, query) || query.DynamicRuntime && query.ReadsResultRows
-}
-
-// wrapsCompound reports whether the builder wraps the query's compound statement.
-//
-// Takes info (*dialect.Info) which describes the dialect.
-// Takes query (*sqlmodel.AnalysedQuery) which is the query.
-//
-// Returns bool which is true for a dynamic compound query on a dialect whose trailing
-// clauses bind to the last branch alone.
-func wrapsCompound(info *dialect.Info, query *sqlmodel.AnalysedQuery) bool {
-	dynamic := query.IsDynamic || query.DynamicRuntime
-	return info.Pagination.CompoundBindsLastBranch && dynamic && query.ResultShape.Compound
+	return next == len(written)
 }
 
 // boundArguments counts executed arguments by placeholder identity.

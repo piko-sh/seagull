@@ -1,4 +1,5 @@
 {
-  "description": "A recursive CTE takes its column types from the anchor member as ClickHouse does: 0 AS generation stays UInt8 and never NULL, although the recursive member's generation + 1 would widen it.",
+  "description": "Before 26.5 a recursive CTE takes its column types from the anchor member as ClickHouse does: 0 AS generation stays UInt8 and never NULL, although the recursive member's generation + 1 would widen it. From 26.5 the types widen; see 144_recursive_cte_types_widen.",
+  "serverVersion": "26.4",
   "expectedDiagnosticCount": 0
 }

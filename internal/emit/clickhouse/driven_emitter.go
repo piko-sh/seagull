@@ -26,15 +26,16 @@ import (
 	"seagull.sh/seagull/internal/dialect"
 	"seagull.sh/seagull/internal/emit"
 	"seagull.sh/seagull/internal/emit/emitkit"
-	"seagull.sh/seagull/internal/emit/internal/chvalues"
 	"seagull.sh/seagull/internal/emit/internal/refusal"
 	"seagull.sh/seagull/internal/gogen/generate"
+	"seagull.sh/seagull/internal/gomodel"
 	"seagull.sh/seagull/internal/sqlmodel"
 )
 
 const (
 	// importDriver is the canonical clickhouse-go/v2 native driver subpackage import path.
-	// It is written into generated code only; this module never imports it at build time.
+	// It is written into generated code only, and this module never imports it at build
+	// time.
 	importDriver = "github.com/ClickHouse/clickhouse-go/v2/lib/driver"
 
 	// importClickHouse is the clickhouse-go/v2 root package, whose Named wraps each bound
@@ -75,30 +76,32 @@ func New() *Emitter {
 	return &Emitter{}
 }
 
-// Emit generates every Go source file for one package targeting the native
-// clickhouse-go/v2 driver.
+// Emit generates a Go package for the native ClickHouse driver.
 //
-// It first refuses a request that cannot be emitted as it is, such as a nil one or one
-// whose naming plan does not fit its queries, and then one Check finds an error problem
-// with, for a caller that emits without checking, such as a query whose command the
-// native driver cannot honour.
+// Emit validates the request before checking driver support. Both failures wrap
+// emit.ErrRefused.
 //
 // Takes request (*emit.Request) which carries the package, schema, queries, type mappings
 // and style.
 //
-// Returns []sqlmodel.GeneratedFile which holds the generated files.
+// Returns []gomodel.GeneratedFile which holds the generated files.
 // Returns error when the request is refused, or Check finds an error problem, either
 // wrapping emit.ErrRefused, or when code emission fails.
-func (emitter *Emitter) Emit(ctx context.Context, request *emit.Request) ([]sqlmodel.GeneratedFile, error) {
-	if err := refusal.Invalid(generate.ValidateRequest(request)); err != nil {
-		return nil, fmt.Errorf("emitting queries: %w", err)
+func (emitter *Emitter) Emit(ctx context.Context, request *emit.Request) ([]gomodel.GeneratedFile, error) {
+	return refusal.Emit(ctx, request, emitter.preparePackage)
+}
+
+// PreparerFor supplies the package preparer when this emitter owns the Check and Emit
+// calls. An outer emitter embedding it may override either public method.
+//
+// Takes owner (emit.EmitterPort) which receives calls from the pipeline.
+//
+// Returns emit.PackagePreparer which is nil when another emitter owns the calls.
+func (emitter *Emitter) PreparerFor(owner emit.EmitterPort) emit.PackagePreparer {
+	if owner != emitter {
+		return nil
 	}
-	if err := refusal.Error(emitter.Check(request)); err != nil {
-		return nil, fmt.Errorf("emitting queries for %s: %w", request.Package, err)
-	}
-	copied := *request
-	copied.Queries = chvalues.NativeFloatParameters(chvalues.ArrayLists(request.Queries), chvalues.NewFloatTransport(&request.Dialect, request.Style.HelperPrefix))
-	return generate.Package(ctx, &copied, newNativeDriver(&copied).driver())
+	return emitter.preparePackage
 }
 
 // Check reports requests that the native ClickHouse driver cannot implement.
@@ -124,36 +127,32 @@ func (*Emitter) Check(request *emit.Request) []emit.Problem {
 	return problems
 }
 
-// DefaultTypes returns the native driver's natural types for the categories without a
-// single Go type: clickhouse-go/v2 scans decimals into shopspring decimals, which it
-// already depends on, wide integers into math/big integers, and a Time or Time64 value
-// into a time.Duration.
+// DefaultTypes returns ClickHouse defaults for decimals, wide integers and temporal
+// values.
 //
-// Takes info (*dialect.Facts) which is ignored: the native driver serves ClickHouse only.
-//
-// Returns sqlmodel.TypeSlots which holds the native driver's slot defaults.
-func (*Emitter) DefaultTypes(_ *dialect.Facts) sqlmodel.TypeSlots {
-	decimal := sqlmodel.TypeSlot{
-		NotNull:  sqlmodel.GoType{Composite: nil, Package: importShopspringDecimal, Name: "Decimal"},
-		Nullable: sqlmodel.GoType{Composite: nil, Package: importShopspringDecimal, Name: "*Decimal"},
+// Returns gomodel.TypeSlots which holds the native driver's slot defaults.
+func (*Emitter) DefaultTypes(_ *dialect.Facts) gomodel.TypeSlots {
+	decimal := gomodel.TypeSlot{
+		NotNull:  gomodel.GoType{Composite: nil, Package: importShopspringDecimal, Name: "Decimal"},
+		Nullable: gomodel.GoType{Composite: nil, Package: importShopspringDecimal, Name: "*Decimal"},
 	}
-	bigInteger := sqlmodel.GoType{Composite: nil, Package: importMathBig, Name: "*Int"}
-	duration := sqlmodel.TypeSlot{
-		NotNull:  sqlmodel.GoType{Composite: nil, Package: importTime, Name: "Duration"},
-		Nullable: sqlmodel.GoType{Composite: nil, Package: importTime, Name: "*Duration"},
+	bigInteger := gomodel.GoType{Composite: nil, Package: importMathBig, Name: "*Int"}
+	duration := gomodel.TypeSlot{
+		NotNull:  gomodel.GoType{Composite: nil, Package: importTime, Name: "Duration"},
+		Nullable: gomodel.GoType{Composite: nil, Package: importTime, Name: "*Duration"},
 	}
-	return sqlmodel.TypeSlots{
+	return gomodel.TypeSlots{
 		Decimal:      decimal,
 		Money:        decimal,
-		BigInt:       sqlmodel.TypeSlot{NotNull: bigInteger, Nullable: bigInteger},
-		JSON:         sqlmodel.TypeSlot{},
-		JSONScanInto: sqlmodel.TypeSlot{},
-		Interval:     sqlmodel.TypeSlot{},
+		BigInt:       gomodel.TypeSlot{NotNull: bigInteger, Nullable: bigInteger},
+		JSON:         gomodel.TypeSlot{},
+		JSONScanInto: gomodel.TypeSlot{},
+		Interval:     gomodel.TypeSlot{},
 		TimeOfDay:    duration,
-		IPAddress:    sqlmodel.TypeSlot{},
-		Map:          sqlmodel.TypeSlot{},
-		Struct:       sqlmodel.TypeSlot{},
-		Enum:         sqlmodel.TypeSlot{},
+		IPAddress:    gomodel.TypeSlot{},
+		Map:          gomodel.TypeSlot{},
+		Struct:       gomodel.TypeSlot{},
+		Enum:         gomodel.TypeSlot{},
 	}
 }
 
@@ -165,11 +164,25 @@ func (*Emitter) DeclaresNullType() bool {
 	return true
 }
 
+// preparePackage checks the request and binds its writer to the selected driver.
+//
+// Takes request (*emit.Request) which is the package to generate.
+//
+// Returns emit.PreparedPackage which holds the request's problems and its writer.
+func (emitter *Emitter) preparePackage(request *emit.Request) emit.PreparedPackage {
+	return emit.PreparedPackage{
+		Problems: emitter.Check(request),
+		Write: func(ctx context.Context) ([]gomodel.GeneratedFile, error) {
+			return generate.Package(ctx, request, newNativeDriver(request).driver())
+		},
+	}
+}
+
 // commandProblems returns the problems the native driver has with a query's command.
 //
-// These include execrows or execresult commands, whose results it does not report; a
+// These include execrows or execresult commands, whose results it does not report, a
 // batch whose VALUES row cannot be repeated per row or binds more named values than one
-// statement holds; and a copyfrom whose rows cannot be appended as columns.
+// statement holds, and a copyfrom whose rows cannot be appended as columns.
 //
 // Takes request (*emit.Request) which describes the dialect. commandProblems does not
 // change it.
@@ -205,8 +218,8 @@ func commandProblems(request *emit.Request, query *sqlmodel.AnalysedQuery) []emi
 }
 
 // appendsColumns reports whether the generated method of a query appends its rows to a
-// native batch column by column: a copyfrom, and a batch whose VALUES row is lone
-// placeholders.
+// native batch column by column. It does for a copyfrom, and for a batch whose VALUES row
+// is lone placeholders.
 //
 // Takes query (*sqlmodel.AnalysedQuery) which is the query.
 //

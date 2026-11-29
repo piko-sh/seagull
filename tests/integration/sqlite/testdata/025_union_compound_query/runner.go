@@ -38,13 +38,7 @@ func main() {
 
 	ctx := context.Background()
 
-	_, err = conn.ExecContext(ctx, `CREATE TABLE inbox (id INTEGER PRIMARY KEY, subject TEXT NOT NULL, received_date TEXT NOT NULL)`)
-	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
-	}
-
-	_, err = conn.ExecContext(ctx, `CREATE TABLE sent (id INTEGER PRIMARY KEY, subject TEXT NOT NULL, sent_date TEXT NOT NULL)`)
+	err = applyCaseMigrations(ctx, conn)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)

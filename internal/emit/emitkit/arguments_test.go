@@ -23,8 +23,8 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"seagull.sh/seagull/internal/bindorder"
 	"seagull.sh/seagull/internal/dialect"
-	"seagull.sh/seagull/internal/emit/emitkit"
 	"seagull.sh/seagull/internal/sqlmodel"
 )
 
@@ -103,7 +103,7 @@ func TestArgumentOrder(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
 
-			require.Equal(t, testCase.expected, emitkit.ArgumentOrder(testCase.template, testCase.form))
+			require.Equal(t, testCase.expected, bindorder.ArgumentOrder(testCase.template.Segments, testCase.form))
 		})
 	}
 }
@@ -133,7 +133,7 @@ func TestExecutionForm(t *testing.T) {
 
 			query := &sqlmodel.AnalysedQuery{DynamicRuntime: testCase.runtime}
 
-			require.Equal(t, testCase.expected, emitkit.ExecutionForm(&dialect.Facts{Placeholders: testCase.placeholders}, query))
+			require.Equal(t, testCase.expected, bindorder.ExecutionForm(&dialect.Facts{Placeholders: testCase.placeholders}, query))
 		})
 	}
 }

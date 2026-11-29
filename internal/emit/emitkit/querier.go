@@ -22,12 +22,12 @@ import (
 	"fmt"
 	"go/ast"
 	"go/token"
+	"maps"
 
 	"piko.sh/goastutil"
 
-	"seagull.sh/seagull/internal/emit"
 	"seagull.sh/seagull/internal/gogen/goast"
-	"seagull.sh/seagull/internal/sqlmodel"
+	"seagull.sh/seagull/internal/gomodel"
 )
 
 const (
@@ -83,7 +83,7 @@ const (
 	identBlank = "_"
 )
 
-// QuerierSpec describes the querier an emitter generates: the DBTX interface its
+// QuerierSpec describes the querier an emitter generates. That is the DBTX interface its
 // connections satisfy, the connections the Queries struct holds and the transaction
 // helpers.
 type QuerierSpec struct {
@@ -103,7 +103,7 @@ type QuerierSpec struct {
 	DBTX []DBTXMethod
 
 	// Replica reports that the querier has a constructor taking a separate connection for
-	// read-only queries; it needs separate reader and writer fields.
+	// read-only queries. It needs separate reader and writer fields.
 	Replica bool
 
 	// WrapDBTX reports that a connection may wrap a transaction in a DBTX of its own, such
@@ -121,7 +121,7 @@ type DBTXMethod struct {
 	Parameters []DBTXParameter
 
 	// Results lists the types of the method's results, in order.
-	Results []sqlmodel.GoType
+	Results []gomodel.GoType
 }
 
 // DBTXParameter is one named parameter of a generated signature.
@@ -129,14 +129,14 @@ type DBTXParameter struct {
 	// Name is the parameter's name.
 	Name string
 
-	// Type is the parameter's type; a variadic parameter's element type.
-	Type sqlmodel.GoType
+	// Type is the parameter's type, or a variadic parameter's element type.
+	Type gomodel.GoType
 
 	// Variadic reports that the parameter takes any number of values.
 	Variadic bool
 }
 
-// Connections names the Queries fields the generated methods run on: one for read-only
+// Connections names the Queries fields the generated methods run on, one for read-only
 // queries and one for the rest, which are the same field for a querier with one
 // connection.
 type Connections struct {
@@ -147,11 +147,12 @@ type Connections struct {
 	Writer string
 }
 
-// TransactionSpec describes the transaction helpers of a querier: WithTx, which returns a
-// querier running on a transaction, and RunInTx, which runs a function inside one.
+// TransactionSpec describes the transaction helpers of a querier. These are WithTx, which
+// returns a querier running on a transaction, and RunInTx, which runs a function inside
+// one.
 type TransactionSpec struct {
 	// Type is the type of a transaction, such as *sql.Tx.
-	Type sqlmodel.GoType
+	Type gomodel.GoType
 
 	// Parameter names WithTx's transaction parameter.
 	Parameter string
@@ -170,32 +171,19 @@ type TransactionSpec struct {
 	EndTakesContext bool
 }
 
-// Querier generates the querier file of a package, querier.go: the DBTX interface, the
-// Queries struct with its constructors, and the transaction helpers, under a package doc
-// comment where the spec has a PackageNote. The file starts with no header; the caller
-// writes the style's header before it.
+// Querier writes the connection API and records the helper symbols used by its
+// declarations, such as the driver-specific prepared connection.
 //
-// The names it declares are fixed, so the emitter's emit.Reservation lists them: the
-// declarations DBTX, Queries and New, NewWithReplica for a spec with a replica and
-// dbtxWrapper for one that wraps transactions; the Queries fields the Connections name,
-// and wrapper for one that wraps transactions; the Queries methods WithTx and RunInTx,
-// and wrapDBTX for one that wraps transactions; and the file querier.go.
+// Takes packageName (string) which names the generated package.
+// Takes spec (QuerierSpec) which specifies the connection fields and factories.
+// Takes spaced (bool) which selects blank lines between declarations.
+// Takes references (map[string]struct{}) which receives the identifiers when supplied.
 //
-// Takes packageName (string) which is the generated package's name.
-// Takes naming (emit.Naming) which is the package's naming plan. The querier declares
-// only the fixed names above and refers to packages by the names their import paths
-// imply, which the plan keeps every planned name clear of, so it reads nothing from the
-// plan today; it takes it so the querier can follow the plan without a change of
-// signature.
-// Takes spec (QuerierSpec) which describes the querier.
-//
-// Returns sqlmodel.GeneratedFile which is the querier file.
-// Returns error when the spec is inconsistent, such as a replica sharing one connection
-// field, or the file does not format.
-func Querier(packageName string, naming emit.Naming, spec QuerierSpec) (sqlmodel.GeneratedFile, error) {
-	_ = naming
+// Returns gomodel.GeneratedFile which contains the connection API.
+// Returns error when its connection or formatting is invalid.
+func Querier(packageName string, spec QuerierSpec, spaced bool, references map[string]struct{}) (gomodel.GeneratedFile, error) {
 	if spec.Replica && spec.Connections.Reader == spec.Connections.Writer {
-		return sqlmodel.GeneratedFile{Name: "", Content: nil}, fmt.Errorf("querier: a replica needs separate reader and writer fields, not %q", spec.Connections.Reader)
+		return gomodel.GeneratedFile{Name: "", Content: nil}, fmt.Errorf("querier: a replica needs separate reader and writer fields, not %q", spec.Connections.Reader)
 	}
 	tracker := goast.NewImportTracker()
 	tracker.AddImport(goast.IdentContext)
@@ -203,11 +191,15 @@ func Querier(packageName string, naming emit.Naming, spec QuerierSpec) (sqlmodel
 	if spec.PackageNote != "" {
 		packageDoc = "Package " + packageName + " " + spec.PackageNote
 	}
-	content, err := goast.FormatDocumentedFile(packageName, packageDoc, tracker, querierDeclarations(&spec, tracker))
-	if err != nil {
-		return sqlmodel.GeneratedFile{Name: "", Content: nil}, fmt.Errorf("formatting querier file: %w", err)
+	declarations := querierDeclarations(&spec, tracker)
+	if references != nil {
+		maps.Copy(references, goast.UnqualifiedIdentifiers(declarations))
 	}
-	return sqlmodel.GeneratedFile{Name: querierFile, Content: content}, nil
+	content, err := goast.FormatDocumentedFile(packageName, packageDoc, tracker, declarations, spaced, nil)
+	if err != nil {
+		return gomodel.GeneratedFile{Name: "", Content: nil}, fmt.Errorf("formatting querier file: %w", err)
+	}
+	return gomodel.GeneratedFile{Name: querierFile, Content: content}, nil
 }
 
 // querierDeclarations returns every declaration of the querier file, in order.
@@ -234,7 +226,7 @@ func querierDeclarations(spec *QuerierSpec, tracker *goast.ImportTracker) []ast.
 // transactionDeclarations returns WithTx, wrapDBTX when the spec wraps transactions, and
 // RunInTx.
 //
-// Takes spec (*QuerierSpec) which describes the querier; its Transactions is set.
+// Takes spec (*QuerierSpec) which describes the querier, and whose Transactions is set.
 // Takes tracker (*goast.ImportTracker) which collects the imports the types need.
 //
 // Returns []ast.Decl which holds the declarations.
@@ -296,11 +288,11 @@ func parameterField(parameter *DBTXParameter, tracker *goast.ImportTracker) *ast
 
 // resultList returns a signature's unnamed result list.
 //
-// Takes results ([]sqlmodel.GoType) which are the results' types.
+// Takes results ([]gomodel.GoType) which are the results' types.
 // Takes tracker (*goast.ImportTracker) which collects the imports the types need.
 //
 // Returns *ast.FieldList which is the list.
-func resultList(results []sqlmodel.GoType, tracker *goast.ImportTracker) *ast.FieldList {
+func resultList(results []gomodel.GoType, tracker *goast.ImportTracker) *ast.FieldList {
 	fields := make([]*ast.Field, len(results))
 	for index := range results {
 		fields[index] = goastutil.Field("", tracker.AddType(results[index]))
@@ -325,8 +317,8 @@ func wrapperInterface() *ast.GenDecl {
 	})
 }
 
-// queriesStruct returns the Queries struct declaration: one field per connection, and the
-// wrapper when the spec wraps transactions.
+// queriesStruct returns the Queries struct declaration, with one field per connection,
+// and the wrapper when the spec wraps transactions.
 //
 // Takes spec (*QuerierSpec) which describes the querier.
 //
@@ -439,9 +431,9 @@ func resolveWrapper(source string) *ast.AssignStmt {
 }
 
 // withTxMethod returns WithTx, which returns a querier running every query on a
-// transaction: wrapped by the connection's wrapper when the spec wraps transactions.
+// transaction, wrapped by the connection's wrapper when the spec wraps transactions.
 //
-// Takes spec (*QuerierSpec) which describes the querier; its Transactions is set.
+// Takes spec (*QuerierSpec) which describes the querier, and whose Transactions is set.
 // Takes tracker (*goast.ImportTracker) which collects the imports the types need.
 //
 // Returns *ast.FuncDecl which is the declaration.
@@ -463,11 +455,11 @@ func withTxMethod(spec *QuerierSpec, tracker *goast.ImportTracker) *ast.FuncDecl
 	}
 }
 
-// wrappedWithTxBody returns the body of WithTx for a querier that wraps transactions: a
+// wrappedWithTxBody returns the body of WithTx for a querier that wraps transactions. A
 // nil querier runs on the bare transaction, and any other on the transaction its wrapper
 // wraps.
 //
-// Takes spec (*QuerierSpec) which describes the querier; its Transactions is set.
+// Takes spec (*QuerierSpec) which describes the querier, and whose Transactions is set.
 //
 // Returns []ast.Stmt which holds the body.
 func wrappedWithTxBody(spec *QuerierSpec) []ast.Stmt {

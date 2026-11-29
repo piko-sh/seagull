@@ -41,8 +41,8 @@ const (
 // CommandRunner runs a program in a directory and returns what it wrote to standard
 // output and standard error. arguments[0] names the program and the rest are its
 // arguments. An error with an ExitCode() int method, as *exec.ExitError has, means the
-// program ran and exited with that status; any other error means it did not run to the
-// end.
+// program ran and exited with that status, and any other error means it did not run to
+// the end.
 type CommandRunner func(ctx context.Context, directory string, arguments []string) (stdout, stderr []byte, err error)
 
 // exitCoder is an error that carries the status a program exited with.

@@ -1,0 +1,3 @@
+{
+  "description": "DROP COLUMN is refused while an expression index or a partial index predicate reads the column, as SQLite 3.50 refuses it, and accepted once the index is dropped."
+}

@@ -12,7 +12,7 @@ Use an SQL enum when the database must restrict a value to named labels. Seagull
 
 ## Declare the enum before the table
 
-Add the enum and its table to your PostgreSQL migrations:
+Add the enum and its table to your PostgreSQL migrations.
 
 ```sql
 CREATE TYPE boat_status AS ENUM ('moored', 'at_sea', 'dry_dock');
@@ -24,7 +24,7 @@ CREATE TABLE boats (
 );
 ```
 
-Use the enum column directly in writes and reads:
+Use the enum column directly in writes and reads.
 
 ```sql
 -- sgl.query(SetStatus, execrows)
@@ -36,11 +36,11 @@ UPDATE boats SET status = $1 WHERE name = $2;
 SELECT name, status FROM boats ORDER BY id;
 ```
 
-Run `sgl generate`; `models.go` declares `BoatStatus` and constants for the labels.
+Run `sgl generate`. The generated `models.go` declares `BoatStatus` and constants for the labels.
 
 ## Use a generated enum constant
 
-Construct `store.New(database)` and pass a constant rather than a free-form string:
+Construct `store.New(database)` and pass a constant rather than a free-form string.
 
 ```go
 	if _, err := queries.SetStatus(ctx, store.SetStatusParams{Status: store.BoatStatusAtSea, Name: "Kittiwake"}); err != nil {
@@ -48,7 +48,7 @@ Construct `store.New(database)` and pass a constant rather than a free-form stri
 	}
 ```
 
-Validate an application-provided string before binding it. The example demonstrates that a value outside the enum labels fails validation and is refused by the server:
+Validate an application-provided string before binding it. The example demonstrates that a value outside the enum labels fails validation and is refused by the server.
 
 ```go
 	sunk := store.BoatStatus("sunk")
@@ -62,14 +62,14 @@ If callers need methods of their own, [override the Go type](override-types.md) 
 
 ## Check valid and invalid labels
 
-From the Seagull repository root, run the enum example:
+From the Seagull repository root, run the enum example.
 
 ```sh
 cd examples/postgres/007_enums
 go test .
 ```
 
-Set `SGL_EXAMPLE_DSN` to a disposable database before running this server-backed test; without it, the test skips. See [running examples](run-examples.md) for connection setup.
+Set `SGL_EXAMPLE_DSN` to a disposable database before running this server-backed test, because without it the test skips. See [running examples](run-examples.md) for connection setup.
 
 The complete example produces:
 
@@ -89,6 +89,6 @@ BoatsWithStatus, where a go_type override makes status a harbour.Status:
 
 ## Choose the scope of an enum override
 
-A query-header `go_type` override changes only that query’s result column; its parameters keep the generated enum type. Put the override in a migration or configure a column override to affect model fields, direct projections and parameters. Set `go.types.enum: string` to use plain strings instead of generated enum types.
+A query-header `go_type` override changes only that query’s result column, and its parameters keep the generated enum type. Put the override in a migration or configure a column override to affect model fields, direct projections and parameters. Set `go.types.enum: string` to use plain strings instead of generated enum types.
 
-See the [type mapping reference](../reference/type-mapping.md) for the complete contract. The [example browser](https://seagull.sh/examples/) exposes other engine variants; use their actual SQL rather than changing only the dialect name.
+See the [type mapping reference](../reference/type-mapping.md) for the complete contract. The [example browser](https://seagull.sh/examples/) exposes other engine variants. Use their actual SQL rather than changing only the dialect name.

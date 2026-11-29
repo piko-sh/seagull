@@ -22,7 +22,6 @@ import (
 	"bytes"
 	"fmt"
 	"go/ast"
-	"go/format"
 	"go/printer"
 	"go/token"
 )
@@ -45,16 +44,18 @@ const (
 // Takes packageName (string) which is the Go package name.
 // Takes tracker (*ImportTracker) which holds collected import paths.
 // Takes declarations ([]ast.Decl) which are the top-level declarations.
+// Takes spaced (bool) which asks for a blank line between every two declarations.
 //
-// Returns []byte which is the formatted Go source code; the orchestration prepends the
-// generated-file header afterwards.
+// Returns []byte which is the formatted Go source code, to which the orchestration
+// prepends the generated-file header afterwards.
 // Returns error when formatting fails.
 func FormatFileWithAST(
 	packageName string,
 	tracker *ImportTracker,
 	declarations []ast.Decl,
+	spaced bool,
 ) ([]byte, error) {
-	return FormatDocumentedFile(packageName, "", tracker, declarations)
+	return FormatDocumentedFile(packageName, "", tracker, declarations, spaced, nil)
 }
 
 // FormatDocumentedFile builds a complete Go source file whose package clause carries a
@@ -62,9 +63,11 @@ func FormatFileWithAST(
 //
 // Takes packageName (string) which is the Go package name.
 // Takes packageDoc (string) which is the package doc comment's text, without the comment
-// marker; empty writes no doc comment.
+// marker, where empty writes no doc comment.
 // Takes tracker (*ImportTracker) which holds collected import paths.
 // Takes declarations ([]ast.Decl) which are the top-level declarations.
+// Takes spaced (bool) which asks for a blank line between every two declarations.
+// Takes fieldDocs (FieldComments) which maps generated fields to their comments.
 //
 // Returns []byte which is the formatted Go source code.
 // Returns error when the source or the formatted file is longer than the ceiling, or
@@ -74,6 +77,8 @@ func FormatDocumentedFile(
 	packageDoc string,
 	tracker *ImportTracker,
 	declarations []ast.Decl,
+	spaced bool,
+	fieldDocs FieldComments,
 ) ([]byte, error) {
 	fileSet := token.NewFileSet()
 	file := &ast.File{
@@ -83,7 +88,7 @@ func FormatDocumentedFile(
 
 	tracker.ApplyImports(fileSet, file)
 
-	formatted, err := FormatSource(fileSet, file)
+	formatted, err := formatSource(fileSet, file, spaced, fieldDocs)
 	if err != nil {
 		return nil, err
 	}
@@ -104,19 +109,36 @@ func FormatDocumentedFile(
 // WebAssembly builds produce the same bytes.
 //
 // The import tracker has already added every import the declarations use, so all that is
-// left of goimports is its layout: groupImports merges, sorts and groups the imports as
+// left of goimports is its layout. groupImports merges, sorts and groups the imports as
 // goimports does in format-only mode, and go/format applies gofmt. Neither resolves a
 // missing import from the environment, which keeps the output identical on every machine
 // and lets the generator run where there is no Go toolchain to ask, such as in a browser,
 // without linking goimports' package loader.
 //
+// When spaced is set, a blank line parts every two top-level declarations, written in the
+// same pass that formats the file.
+//
 // Takes fileSet (*token.FileSet) which holds the positions the declarations refer to.
 // Takes file (*ast.File) which is the file to print, with its imports already applied.
+// Takes spaced (bool) which asks for a blank line between every two declarations.
 //
 // Returns []byte which is the formatted source.
 // Returns error when printing or formatting fails, or the printed source is longer than
 // maxFormattedFileBytes, which is refused before it is formatted.
-func FormatSource(fileSet *token.FileSet, file *ast.File) ([]byte, error) {
+func FormatSource(fileSet *token.FileSet, file *ast.File, spaced bool) ([]byte, error) {
+	return formatSource(fileSet, file, spaced, nil)
+}
+
+// formatSource adds any field comments to the first print before running gofmt once.
+//
+// Takes fileSet (*token.FileSet) which records source positions.
+// Takes file (*ast.File) which contains the parsed Go file.
+// Takes spaced (bool) which selects blank lines between declarations.
+// Takes fieldDocs (FieldComments) which maps generated fields to their comments.
+//
+// Returns []byte which contains the formatted Go source.
+// Returns error when printing or formatting fails.
+func formatSource(fileSet *token.FileSet, file *ast.File, spaced bool, fieldDocs FieldComments) ([]byte, error) {
 	buffer := new(bytes.Buffer)
 	printerConfig := printer.Config{Mode: printer.TabIndent | printer.UseSpaces, Tabwidth: printerTabWidth, Indent: 0}
 	if err := printerConfig.Fprint(buffer, fileSet, file); err != nil {
@@ -127,31 +149,35 @@ func FormatSource(fileSet *token.FileSet, file *ast.File) ([]byte, error) {
 		return nil, err
 	}
 
-	formatted, err := format.Source(groupImports(printed))
+	if len(fieldDocs) > 0 {
+		return FormatText(fieldDocs.insert(printed), spaced)
+	}
+	formatted, err := gofmt(groupImports(printed), spaced)
 	if err != nil {
 		return nil, fmt.Errorf("formatting Go AST: %w", err)
 	}
 
-	return crossCheckFormat(fileSet, file, printed, formatted)
+	return crossCheckFormat(fileSet, file, printed, formatted, spaced)
 }
 
 // FormatText formats already written Go source, preserving canonical import grouping. It
 // avoids printing a second AST when a helper renderer already has complete text.
 //
 // Takes source ([]byte) which is the source to format.
+// Takes spaced (bool) which asks for a blank line between every two declarations.
 //
 // Returns []byte which is canonical Go source.
 // Returns error when the source is longer than maxFormattedFileBytes, which is refused
 // before it is formatted, or parsing, formatting or a formatcheck comparison fails.
-func FormatText(source []byte) ([]byte, error) {
+func FormatText(source []byte, spaced bool) ([]byte, error) {
 	if err := checkFileSize(source); err != nil {
 		return nil, err
 	}
-	formatted, err := format.Source(groupImports(source))
+	formatted, err := gofmt(groupImports(source), spaced)
 	if err != nil {
 		return nil, fmt.Errorf("formatting Go source: %w", err)
 	}
-	return crossCheckTextFormat(source, formatted)
+	return crossCheckTextFormat(source, formatted, spaced)
 }
 
 // checkFileSize refuses generated Go source longer than maxFormattedFileBytes.

@@ -104,7 +104,7 @@ func TestTokeniserErrorNamesTheWholeCharacter(t *testing.T) {
 func TestParseStatementsKeepsOnlyTheTokensWithinTheBudget(t *testing.T) {
 	t.Parallel()
 
-	statements, err := New(WithMaxTokensPerStatement(5)).ParseStatements(t.Context(), "SELECT a, b, c, d, e FROM t; SELECT 1")
+	statements, err := New(Options.WithMaxTokensPerStatement(5)).ParseStatements(t.Context(), "SELECT a, b, c, d, e FROM t; SELECT 1")
 
 	require.NoError(t, err)
 	require.Len(t, statements, 2)

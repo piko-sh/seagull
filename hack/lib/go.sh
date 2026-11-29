@@ -34,6 +34,11 @@ GO="${GO:-go}"
 # The import path of this repository's root module.
 readonly SEAGULL_MODULE="seagull.sh/seagull"
 
+# seagull::go::test_dirs lists the modules in the default test lane.
+seagull::go::test_dirs() {
+    printf '%s\n' . cmd/sgl cmd/seagull tests/facade tests/integration/internal/harness
+}
+
 # seagull::go::integration_dirs lists every integration suite module directory, relative
 # to SEAGULL_ROOT. The suites are one module each, and four scripts need the same list:
 # discovering it here keeps a newly added suite from being linted and vetted but never

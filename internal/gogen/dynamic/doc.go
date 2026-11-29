@@ -17,6 +17,6 @@
 // strip others of their rights and dignity.
 
 // Package dynamic builds declarations for queries that prepare parameters or SQL at run
-// time: optional and sortable queries with params structs and ORDER BY enums, and runtime
-// builders with chainable filters and terminals.
+// time. These are optional and sortable queries with params structs and ORDER BY enums,
+// and runtime builders with chainable filters and terminals.
 package dynamic

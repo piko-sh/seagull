@@ -28,13 +28,13 @@ import (
 )
 
 // run rings gulls and looks them up. Both queries are one queries with optional: true, so
-// they return (row, ok, error): a missing row gives ok false and a nil error instead of
+// they return (row, ok, error). A missing row gives ok false and a nil error instead of
 // sql.ErrNoRows, and error is left for real failures.
 //
 // RingGull inserts with ON CONFLICT (ring) DO NOTHING RETURNING. A ring that is already
 // taken skips the insert, so RETURNING has no row and ok is false. Without optional: true
 // sgl vet warns about this (Q046), as the call would fail with sql.ErrNoRows. optional
-// applies only to a one query; on any other command sgl vet refuses it (Q047).
+// applies only to a one query, and on any other command sgl vet refuses it (Q047).
 //
 // PostgreSQL takes the next id from the identity column's sequence before it checks for
 // the conflict, and a skipped insert does not hand it back. The black-headed gull that is

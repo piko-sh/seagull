@@ -33,11 +33,17 @@ const (
 	metaCommandMarker = '\\'
 )
 
+// sendingMetaCommands lists psql commands that send the preceding statement, including \g
+// and its variants.
+var sendingMetaCommands = map[string]bool{
+	"g": true, "gx": true, "gset": true, "gexec": true, "crosstabview": true, "watch": true,
+}
+
 // Statement is one statement of a script and where it sits in the source.
 type Statement struct {
-	// Text is the statement's source text, input[Start:End]: from its first significant
-	// token to the end of its last, without the terminator or the whitespace and comments
-	// around it. Comments inside the statement are kept.
+	// Text is the statement's source text, input[Start:End], running from its first
+	// significant token to the end of its last, without the terminator or the whitespace and
+	// comments around it. Comments inside the statement are kept.
 	Text string
 
 	// Start is the byte offset of the statement's first significant token.
@@ -83,6 +89,9 @@ type splitResult struct {
 
 // splitter is the state of one Split call.
 type splitter struct {
+	// classification collects tokens only for consumers that inspect the statements.
+	classification *statementClassification
+
 	// err is the first error a rules callback raised, or nil. Splitting stops once it is
 	// set.
 	err error
@@ -145,6 +154,7 @@ type splitter struct {
 // Returns *splitter which is ready to run.
 func newSplitter(rules Rules, text string) *splitter {
 	return &splitter{
+		classification:   nil,
 		err:              nil,
 		input:            text,
 		terminator:       rules.terminator(),
@@ -178,24 +188,40 @@ func (s *splitter) consume(token Token) {
 	if !s.hasCode && s.scanner.rules.DelimiterCommand && token.IsWord(delimiterCommand) && s.delimiterLine(token) {
 		return
 	}
-	if !s.hasCode && s.scanner.rules.MetaCommands && s.metaCommandLine(token) {
+	if s.scanner.rules.MetaCommands && s.metaCommandLine(token) {
 		return
 	}
 	if offset := s.terminatorWithin(token); offset >= 0 {
 		if offset > token.Start {
 			s.markCode(token.Start, offset)
+			if s.classification != nil {
+				s.classification.partial = true
+			}
 		}
 		s.terminate(offset)
 		return
 	}
 	wasCode := s.hasCode
-	s.markCode(token.Start, token.End)
+	s.markToken(token)
 	switch token.Kind {
 	case KindWord:
 		s.trackWord(token, wasCode)
 	case KindPunctuation:
 		s.trackParenthesis(token)
 	default:
+	}
+}
+
+// markToken records a complete significant token and its position in the statement.
+//
+// Takes token (Token) which identifies the significant token to record.
+func (s *splitter) markToken(token Token) {
+	s.markCode(token.Start, token.End)
+	if s.classification != nil {
+		relative := token
+		relative.Start -= s.codeStart
+		relative.End -= s.codeStart
+		s.classification.current = append(s.classification.current, relative)
 	}
 }
 
@@ -280,11 +306,19 @@ func (s *splitter) closeNoise(end int) {
 
 // endStatement records the current statement, if any, and resets the per-statement state.
 //
-// Takes at (int) which is the offset where the statement's region ends: a terminator, a
-// DELIMITER line or the end of the input.
+// Takes at (int) which is the offset where the statement's region ends, at a terminator,
+// a DELIMITER line or the end of the input.
 func (s *splitter) endStatement(at int) {
 	s.closeNoise(at)
 	if s.hasCode {
+		if c := s.classification; c != nil {
+			if c.partial {
+				c.current = SignificantTokens(s.scanner.rules, s.input[s.codeStart:s.codeEnd])
+			}
+			c.statements = append(c.statements, c.current)
+			c.current = nil
+			c.partial = false
+		}
 		line, column := s.lines.at(s.codeStart)
 		s.result.statements = append(s.result.statements, Statement{
 			Text:         s.input[s.codeStart:s.codeEnd],
@@ -314,12 +348,12 @@ func (s *splitter) finish() error {
 	return nil
 }
 
-// delimiterLine handles a DELIMITER line starting with token: the word, a space or tab,
-// and an argument that becomes the terminator. The rest of the line is ignored.
+// delimiterLine handles a DELIMITER line starting with token, made of the word, a space
+// or tab, and an argument that becomes the terminator. The rest of the line is ignored.
 //
 // Takes token (Token) which is the DELIMITER word at the start of a statement.
 //
-// Returns bool which is true when the line was a DELIMITER command; false leaves the word
+// Returns bool which is true when the line was a DELIMITER command. False leaves the word
 // to be read as code.
 func (s *splitter) delimiterLine(token Token) bool {
 	rest := s.input[token.End:]
@@ -343,23 +377,44 @@ func (s *splitter) delimiterLine(token Token) bool {
 	return true
 }
 
-// metaCommandLine handles a client-side meta-command line starting with token, as psql
-// reads one: a backslash where a statement could begin, and the rest of its line. The
-// line belongs to no statement, so it is neither replayed nor sent to the server.
+// metaCommandLine consumes an unquoted psql backslash command through the end of its
+// line.
 //
-// Takes token (Token) which is a significant token at the start of a statement.
+// A command outside a statement is skipped. Inside a statement, a command such as \g or
+// \gset terminates the statement. Other commands there cause an error.
 //
-// Returns bool which is true when the token opens a meta-command line; false leaves the
-// token to be read as code.
+// Takes token (Token) which is a significant token.
+//
+// Returns bool which reports whether the token starts a meta-command.
 func (s *splitter) metaCommandLine(token Token) bool {
 	if token.Kind != KindPunctuation || s.input[token.Start] != metaCommandMarker {
 		return false
 	}
 	end := lineEnd(s.input, token.Start)
+	if s.hasCode {
+		if !sendingMetaCommands[metaCommandName(s.input[token.Start+1:end])] {
+			s.err = newError(s.input, token.Start, ErrMetaCommandInStatement)
+			return true
+		}
+		s.endStatement(token.Start)
+	}
 	s.closeNoise(token.Start)
 	s.result.separators = append(s.result.separators, span{start: token.Start, end: end})
 	s.scanner.seek(end)
 	return true
+}
+
+// metaCommandName returns the name of the meta-command that text, which follows its
+// backslash, starts with.
+//
+// Takes text (string) which runs from after the backslash to the end of the line.
+//
+// Returns string which is the name, up to the first space or backslash.
+func metaCommandName(text string) string {
+	if index := strings.IndexAny(text, " \t\\"); index >= 0 {
+		return text[:index]
+	}
+	return text
 }
 
 // setTerminator puts terminator in force. The rules' own terminator turns the custom mode
@@ -407,26 +462,33 @@ func Split(rules Rules, text string) ([]Statement, error) {
 // Returns error which is an *Error for an unterminated construct, or wraps a
 // *CallbackError when a rules callback panics.
 func split(rules Rules, text string) (splitResult, error) {
-	splitter := newSplitter(rules, text)
+	return newSplitter(rules, text).run()
+}
+
+// run consumes the script using this splitter's configured rules and token collector.
+//
+// Returns splitResult which contains the split statements and source positions.
+// Returns error which reports a lexical or statement-splitting failure.
+func (s *splitter) run() (splitResult, error) {
 	for {
-		if splitter.custom && splitter.terminatorAt(splitter.scanner.Offset()) {
-			splitter.terminate(splitter.scanner.Offset())
+		if s.custom && s.terminatorAt(s.scanner.Offset()) {
+			s.terminate(s.scanner.Offset())
 			continue
 		}
-		token, ok := splitter.scanner.Next()
+		token, ok := s.scanner.Next()
 		if !ok {
 			break
 		}
-		splitter.consume(token)
-		if splitter.err != nil {
-			return splitResult{}, splitter.err
+		s.consume(token)
+		if s.err != nil {
+			return splitResult{}, s.err
 		}
 	}
-	if err := splitter.scanner.Err(); err != nil {
+	if err := s.scanner.Err(); err != nil {
 		return splitResult{}, err
 	}
-	if err := splitter.finish(); err != nil {
+	if err := s.finish(); err != nil {
 		return splitResult{}, err
 	}
-	return splitter.result, nil
+	return s.result, nil
 }

@@ -33,6 +33,9 @@
       }
     ],
     "ReadOnly": true,
+    "RowShape": {
+      "ItemsShapeRows": true
+    },
     "SQL": "-- sgl.query(name: CountRows, command: one)\nSELECT COUNT(*) AS total FROM counters;",
     "Template": "SELECT ⟨c0 aliased:COUNT(*)⟩ AS total FROM counters;"
   }

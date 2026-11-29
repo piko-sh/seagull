@@ -1,0 +1,13 @@
+[
+  {
+    "Code": "Q010",
+    "Column": 8,
+    "EndColumn": 16,
+    "EndLine": 2,
+    "Filename": "001_schema.up.sql",
+    "Line": 2,
+    "Message": "failed to interpret DDL: syntax error near \"INVERTED\": expected keyword INDEX",
+    "Origin": "migration",
+    "Severity": "error"
+  }
+]

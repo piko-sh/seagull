@@ -24,19 +24,16 @@ import (
 	"slices"
 	"strings"
 
-	"seagull.sh/seagull/internal/testkit/fuzztyped"
+	"seagull.sh/seagull/internal/testkit/engineprofile"
+
+	"seagull.sh/seagull/internal/testkit/fuzzversions"
 )
 
 // SchemaHistoryVersion is the first byte of a version 18 schema history.
-const SchemaHistoryVersion = 18
+const SchemaHistoryVersion = fuzzversions.Schema
 
 // MaxBytes bounds one structured input.
 const MaxBytes = 1024
-
-// RegressionMarker marks the end of a saved finding reproduction.
-//
-// The decoder removes it, so an input behaves the same with or without the marker.
-const RegressionMarker = fuzztyped.RegressionMarker
 
 // Namespace is the second schema a history may create. A harness whose suite isolates
 // inputs by schema renames it, in the files and in its observations alike.
@@ -119,7 +116,12 @@ type Case struct {
 	// Features lists the operations, families and objects the history covers.
 	Features []string
 
-	// Final is the schema the model expects once every migration has run.
+	// Refusal is the statement of the last migration the engine refuses, or nil when it
+	// accepts the whole history.
+	Refusal *Refusal
+
+	// Final is the schema the model expects once every migration has run, or every migration
+	// before a refused one.
 	Final Schema
 }
 
@@ -219,9 +221,18 @@ func (model *Case) Files() map[string][]byte {
 			content.WriteString(statement)
 			content.WriteString(";\n")
 		}
-		files[fmt.Sprintf("migrations/%04d_history.up.sql", index+1)] = []byte(content.String())
+		files["migrations/"+FileName(index+1)] = []byte(content.String())
 	}
 	return files
+}
+
+// FileName names a history's migration file within migrations/.
+//
+// Takes migration (int) which is the one-based migration number.
+//
+// Returns string which is the file's name.
+func FileName(migration int) string {
+	return fmt.Sprintf("%04d_history.up.sql", migration)
 }
 
 // Describe spells the history for failure messages.
@@ -251,18 +262,21 @@ func Decode(engine string, data []byte) (Case, bool) {
 	if len(data) == 0 || len(data) > MaxBytes || data[0] != SchemaHistoryVersion || !Supported(engine) {
 		return Case{}, false
 	}
-	body := strings.TrimSuffix(string(data), RegressionMarker)
-	history := newHistory(engine, []byte(body))
+	history := newHistory(engine, data)
 	migrations := 1 + history.reader.at(1)%maxMigrations
 	for range migrations {
 		operations := 1 + history.reader.next()%maxOperations
-		if engine == engineCockroachDB {
-
+		if engine == engineprofile.CockroachDB {
 			operations = 1
 		}
 		var statements []string
 		for range operations {
-			statements = append(statements, history.operation()...)
+			before := history.final()
+			added := history.operation()
+			if refusal := history.clash(); refusal != nil {
+				return history.refused(data, statements, added, before, refusal), true
+			}
+			statements = append(statements, added...)
 		}
 		if len(statements) != 0 {
 			history.migrations = append(history.migrations, Migration{Statements: statements})
@@ -272,7 +286,32 @@ func Decode(engine string, data []byte) (Case, bool) {
 		return Case{}, false
 	}
 	features := slices.Sorted(maps.Keys(history.features))
-	return Case{Engine: engine, Data: slices.Clone(data), Migrations: history.migrations, Features: features, Final: history.final()}, true
+	return Case{Engine: engine, Data: slices.Clone(data), Migrations: history.migrations, Features: features, Final: history.final(),
+		Refusal: nil}, true
+}
+
+// refused ends a history at a statement the engine refuses. The statements of its
+// migration before it become a migration of their own, so the refused statement is alone
+// in the last migration and the schema is the one before it.
+//
+// Takes data ([]byte) which is the input.
+// Takes statements ([]string) which are the migration's statements before the refused
+// one.
+// Takes refusedStatements ([]string) which hold the refused statement.
+// Takes before (Schema) which is the schema before it.
+// Takes refusal (*Refusal) which names the error.
+//
+// Returns Case which ends with the refused migration.
+func (state *history) refused(data []byte, statements, refusedStatements []string, before Schema, refusal *Refusal) Case {
+	if len(statements) != 0 {
+		state.migrations = append(state.migrations, Migration{Statements: statements})
+	}
+	state.migrations = append(state.migrations, Migration{Statements: refusedStatements})
+	refusal.Migration = len(state.migrations)
+	state.cover(featureNameClash)
+	features := slices.Sorted(maps.Keys(state.features))
+	return Case{Engine: state.engine, Data: slices.Clone(data), Migrations: state.migrations, Features: features, Final: before,
+		Refusal: refusal}
 }
 
 // qualify spells a relation key from its schema and name.

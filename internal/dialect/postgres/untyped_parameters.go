@@ -66,10 +66,10 @@ var (
 		"json_build_array": 0, "jsonb_build_array": 0, "num_nulls": 0, "num_nonnulls": 0, "to_json": 0, "to_jsonb": 0,
 	}
 
-	// clauseRanks orders the clauses as PostgreSQL types a statement's parameters: the FROM
-	// clause's join conditions, then the select list, WHERE, HAVING, ORDER BY and GROUP BY,
-	// then an UPDATE's or DELETE's RETURNING list, and last the values an UPDATE or INSERT
-	// assigns.
+	// clauseRanks orders the clauses as PostgreSQL types a statement's parameters. The order
+	// is the FROM clause's join conditions, then the select list, WHERE, HAVING, ORDER BY
+	// and GROUP BY, then an UPDATE's or DELETE's RETURNING list, and last the values an
+	// UPDATE or INSERT assigns.
 	clauseRanks = map[ast.Clause]int{
 		ast.ClauseJoinCondition: 0, ast.ClauseWhere: 2, ast.ClauseHaving: 3, ast.ClauseOrderBy: 4, ast.ClauseGroupBy: 5,
 		ast.ClauseSetValue: 7, ast.ClauseInsertValue: 7,
@@ -80,7 +80,7 @@ var (
 	arithmeticOperators = []string{"+", "-", "*", "/", "%", "^"}
 )
 
-// placeReason says where a place leaves a parameter untyped; its zero value is a place
+// placeReason says where a place leaves a parameter untyped. Its zero value is a place
 // that types the parameter.
 type placeReason struct {
 	// text says where the parameter stands, or is empty for a place that types it.
@@ -139,7 +139,7 @@ type placedOperand struct {
 // Returns untypedPlaces which holds the statement's LIMIT and OFFSET values and whether
 // only tests for NULL leave a parameter untyped.
 func (p *parser) untypedPlaces() untypedPlaces {
-	if p.parametersTypedFromContext {
+	if p.ParametersTypedFromContext {
 		return untypedPlaces{pagination: nil, onlyNullTests: true}
 	}
 	return untypedPlaces{pagination: p.paginationValues, onlyNullTests: false}
@@ -229,7 +229,7 @@ func parameterPlaces(analysis *ast.RawQueryAnalysis, pagination []rankedTree) []
 // right as PostgreSQL types them, saying where a place gives the parameter no type. A
 // subquery's places are left out, so a parameter written in one is not judged.
 //
-// Takes expression (ast.Expression) which is the expression; nil writes none.
+// Takes expression (ast.Expression) which is the expression, and nil writes none.
 // Takes reason (placeReason) which says where the expression stands when that gives a
 // parameter standing for the whole expression no type.
 // Takes rank (int) which orders the expression's clause.
@@ -252,7 +252,7 @@ func collectParameterPlaces(expression ast.Expression, reason placeReason, rank 
 }
 
 // placedOperands returns the expressions nested in an expression other than a parameter
-// or a call, each with where it stands: the operand of IS NULL, of IS DISTINCT FROM NULL,
+// or a call, each with where it stands. The operand of IS NULL, of IS DISTINCT FROM NULL,
 // of a sign, and an operand of arithmetic between two parameters give a parameter no
 // type.
 //
@@ -282,56 +282,15 @@ func placedOperands(expression ast.Expression) []placedOperand {
 		}
 		return []placedOperand{{expression: typed.Left, reason: operandReason}, {expression: typed.Right, reason: operandReason}}
 	default:
-		nested := nestedExpressions(expression)
-		operands := make([]placedOperand, 0, len(nested))
-		for _, inner := range nested {
+		var operands []placedOperand
+		for inner := range ast.Children(expression) {
 			operands = append(operands, placedOperand{expression: inner, reason: placeReason{}})
 		}
 		return operands
 	}
 }
 
-// nestedExpressions returns the expressions nested in one whose place gives a parameter
-// standing for one of them a type of its own.
-//
-// Takes expression (ast.Expression) which is the expression.
-//
-// Returns []ast.Expression which holds the nested expressions, left to right.
-func nestedExpressions(expression ast.Expression) []ast.Expression {
-	switch typed := expression.(type) {
-	case *ast.CastExpression:
-		return []ast.Expression{typed.Inner}
-	case *ast.LogicalOpExpression:
-		return typed.Operands
-	case *ast.CoalesceExpression:
-		return typed.Arguments
-	case *ast.InListExpression:
-		return append([]ast.Expression{typed.Inner}, typed.Values...)
-	case *ast.BetweenExpression:
-		return []ast.Expression{typed.Inner, typed.Low, typed.High}
-	case *ast.CaseWhenExpression:
-		var nested []ast.Expression
-		for _, branch := range typed.Branches {
-			nested = append(nested, branch.Condition, branch.Result)
-		}
-		return append(nested, typed.ElseResult)
-	case *ast.RowValueExpression:
-		return typed.Elements
-	case *ast.ArraySubscriptExpression:
-		return []ast.Expression{typed.Array, typed.Index}
-	case *ast.StructFieldAccessExpression:
-		return []ast.Expression{typed.Struct}
-	case *ast.NamedArgumentExpression:
-		return []ast.Expression{typed.Value}
-	case *ast.WindowFunctionExpression:
-		if typed.Function != nil {
-			return []ast.Expression{typed.Function}
-		}
-	}
-	return nil
-}
-
-// collectCallParameterPlaces appends the places of a call's arguments: an argument of a
+// collectCallParameterPlaces appends the places of a call's arguments. An argument of a
 // function that takes any type at its position gives a parameter no type.
 //
 // Takes call (*ast.FunctionCallExpression) which is the call.
@@ -363,7 +322,7 @@ func betweenParameters(operation *ast.BinaryOpExpression) bool {
 	return leftParameter && rightParameter && slices.Contains(arithmeticOperators, operation.Operator)
 }
 
-// placeholderText returns how a statement writes a parameter: :name for a named one and
+// placeholderText returns how a statement writes a parameter, :name for a named one and
 // $n for a numbered one.
 //
 // Takes number (int) which is the parameter's number.

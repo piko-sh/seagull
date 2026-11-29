@@ -1,0 +1,35 @@
+[
+  {
+    "Code": "Q010",
+    "Column": 25,
+    "EndColumn": 27,
+    "EndLine": 8,
+    "Filename": "scores.sql",
+    "Line": 8,
+    "Message": "failed to analyse query \"NumberWithoutWindow\": syntax error near \"AS\": ROW_NUMBER needs an OVER clause",
+    "Origin": "query",
+    "Severity": "error"
+  },
+  {
+    "Code": "Q010",
+    "Column": 24,
+    "EndColumn": 26,
+    "EndLine": 11,
+    "Filename": "scores.sql",
+    "Line": 11,
+    "Message": "failed to analyse query \"PreviousWithoutWindow\": syntax error near \"AS\": LAG needs an OVER clause",
+    "Origin": "query",
+    "Severity": "error"
+  },
+  {
+    "Code": "Q010",
+    "Column": 31,
+    "EndColumn": 33,
+    "EndLine": 14,
+    "Filename": "scores.sql",
+    "Line": 14,
+    "Message": "failed to analyse query \"LastWithoutWindow\": syntax error near \"AS\": LAST_VALUE needs an OVER clause",
+    "Origin": "query",
+    "Severity": "error"
+  }
+]

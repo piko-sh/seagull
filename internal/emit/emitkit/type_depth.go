@@ -32,7 +32,7 @@ import (
 // types to sqlmodel.MaxTypeDepth or deeper.
 //
 // Every walk an emitter makes through a type stops at that depth, so code generated for
-// such a type could not read or bind its innermost parts; each is reported as a
+// such a type could not read or bind its innermost parts. Each is reported as a
 // diag.CodeEmitterUnsupported error, at its query, or against the request for a table's
 // column.
 //

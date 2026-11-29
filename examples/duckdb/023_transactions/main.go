@@ -17,8 +17,8 @@
 // strip others of their rights and dignity.
 
 // Command 023_transactions applies its migrations to an in-memory DuckDB database, then
-// runs the example in example.go: two accounts are opened in one transaction, and two
-// transfers run with RunInTx, one committing and one rolling back.
+// runs the example in example.go. It opens two accounts in one transaction and runs two
+// transfers with RunInTx, one committing and one rolling back.
 //
 // Run it with `go run .`, or `go run . -db example.duckdb` to keep the database in a
 // file.

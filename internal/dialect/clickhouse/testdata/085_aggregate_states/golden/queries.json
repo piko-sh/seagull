@@ -7,6 +7,13 @@
     "OutputColumns": [
       {
         "Name": "species",
+        "Origin": {
+          "Column": "species",
+          "Table": {
+            "Name": "totals",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "String"
@@ -64,6 +71,10 @@
       }
     ],
     "ReadOnly": true,
+    "RowShape": {
+      "Grouped": true,
+      "ItemsShapeRows": true
+    },
     "SQL": "-- sgl.query(Merged, many)\nSELECT species, uniqMerge(a) AS sighted, sumMerge(b) AS kilos, maxMerge(c) AS heaviest, countMerge(d) AS trips, groupArray(species) AS names FROM totals GROUP BY species;",
     "Template": "SELECT ⟨c0:species⟩, ⟨c1 aliased:uniqMerge(a)⟩ AS sighted, ⟨c2 aliased:sumMerge(b)⟩ AS kilos, ⟨c3 aliased:maxMerge(c)⟩ AS heaviest, ⟨c4 aliased:countMerge(d)⟩ AS trips, ⟨c5 aliased:groupArray(species)⟩ AS names FROM totals GROUP BY species;"
   }

@@ -44,25 +44,25 @@ func TestFloatTransportPreservesNamesAndQuotedTypeDetails(t *testing.T) {
 	}
 }
 
-func TestFloatTemplatesCopyQueriesAndKeepNativeColumnarBatches(t *testing.T) {
+func TestFloatWrapRebuildsFloatsAndKeepsNativeColumnarBatches(t *testing.T) {
 	t.Parallel()
-	scalar := sqlmodel.NewFloatType("Float64", 64)
 	query := &sqlmodel.AnalysedQuery{
-		Parameters: []sqlmodel.QueryParameter{{Name: "value", SQLType: scalar}},
-		Template:   sqlmodel.SQLTemplate{Segments: []sqlmodel.SQLSegment{{Kind: sqlmodel.SegmentParameter, Parameter: 0, TypeText: "Float64"}}},
+		Parameters: []sqlmodel.QueryParameter{
+			{Name: "value", SQLType: sqlmodel.NewFloatType("Float64", 64)},
+			{Name: "label", SQLType: sqlmodel.NewSQLType(sqlmodel.TypeCategoryText, "String")},
+		},
 	}
-	count := query.Template
-	query.CountTemplate = &count
-	result := FloatParameters([]*sqlmodel.AnalysedQuery{query}, testTransport)
-	require.NotSame(t, query, result[0])
-	require.Len(t, query.Template.Segments, 1)
-	require.Len(t, query.CountTemplate.Segments, 1)
-	require.Len(t, result[0].Template.Segments, 3)
-	require.Equal(t, "String", result[0].Template.Segments[1].TypeText)
-	require.Equal(t, "Float64", query.Template.Segments[0].TypeText)
-	require.NotSame(t, query.CountTemplate, result[0].CountTemplate)
+	rule := FloatWrap(testTransport)
+	require.True(t, rule.Applies(query, &query.Parameters[0]))
+	require.False(t, rule.Applies(query, &query.Parameters[1]), "a parameter holding no float binds as it is")
+	wrap := rule.Wrap(&query.Parameters[0], "Float64")
+	require.Equal(t, "String", wrap.TypeText, "the bits travel as text")
+	require.Contains(t, wrap.Affix.Before, "reinterpretAsFloat64(")
+	require.Contains(t, wrap.Affix.After, "AS Float64")
+
 	query.Command = sqlmodel.QueryCommandCopyFrom
-	require.Same(t, query, NativeFloatParameters([]*sqlmodel.AnalysedQuery{query}, testTransport)[0])
+	require.True(t, rule.Applies(query, &query.Parameters[0]), "the database/sql driver rebuilds every float")
+	require.False(t, NativeFloatWrap(testTransport).Applies(query, &query.Parameters[0]), "a columnar batch appends the value as it is")
 }
 
 func TestFloatDetectionBoundsRecursiveTypes(t *testing.T) {
@@ -74,13 +74,10 @@ func TestFloatDetectionBoundsRecursiveTypes(t *testing.T) {
 	require.False(t, holdsFloatValue(new(sqlmodel.NewFloatType("BFloat16", 16))))
 }
 
-func TestFloatTransportLeavesQueriesAloneWithoutDialectSyntax(t *testing.T) {
+func TestFloatTransportWrapsNothingWithoutDialectSyntax(t *testing.T) {
 	t.Parallel()
-	query := &sqlmodel.AnalysedQuery{
-		Parameters: []sqlmodel.QueryParameter{{Name: "value", SQLType: sqlmodel.NewFloatType("Float64", 64)}},
-		Template:   sqlmodel.SQLTemplate{Segments: []sqlmodel.SQLSegment{{Kind: sqlmodel.SegmentParameter, Parameter: 0, TypeText: "Float64"}}},
-	}
-	require.Same(t, query, FloatParameters([]*sqlmodel.AnalysedQuery{query}, FloatTransport{})[0])
+	require.Nil(t, FloatWrap(FloatTransport{}))
+	require.Nil(t, NativeFloatWrap(FloatTransport{}))
 }
 
 func TestFloatTransportNamesLocalsWithTheHelperPrefix(t *testing.T) {

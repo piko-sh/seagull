@@ -1,0 +1,20 @@
+[
+  {
+    "Code": "Q010",
+    "Column": 1,
+    "Filename": "002_drop_read_columns.up.sql",
+    "Line": 1,
+    "Message": "cannot drop column email while a check, foreign key, generated column or index of table accounts reads it",
+    "Origin": "migration",
+    "Severity": "error"
+  },
+  {
+    "Code": "Q010",
+    "Column": 1,
+    "Filename": "002_drop_read_columns.up.sql",
+    "Line": 3,
+    "Message": "cannot drop column closed while a check, foreign key, generated column or index of table accounts reads it",
+    "Origin": "migration",
+    "Severity": "error"
+  }
+]

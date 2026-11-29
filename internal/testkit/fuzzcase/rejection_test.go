@@ -23,16 +23,21 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+	"seagull.sh/seagull/internal/testkit/engineprofile"
 )
 
-func TestRejectionDecoderKeepsStableOperationsAndBounds(t *testing.T) {
-	codes := []string{"Q020", "Q006", "Q012", "Q028", "Q018", "Q017"}
-	require.Equal(t, 128, rejectionVersion, "changed the stored rejection version")
+func TestRejectionDecoderKeepsOperationsAndBounds(t *testing.T) {
+	codes := []string{"Q020", "Q006", "Q012", "Q028", "Q018", "Q017", "Q018"}
+	changing := map[string]bool{engineprofile.Postgres: true, engineprofile.CockroachDB: true, engineprofile.TimescaleDB: true}
 	for engine := range capabilities {
 		for index, seed := range RejectionSeeds() {
 			rejection, ok := DecodeRejection(engine, seed)
 			require.True(t, ok, "rejected seed %s/%d", engine, index)
-			require.Equal(t, codes[index], rejection.Code, "invalid rejection seed %s/%d", engine, index)
+			want := codes[index]
+			if index == rejectionChangingRuntime && changing[engine] {
+				want = "Q072"
+			}
+			require.Equal(t, want, rejection.Code, "invalid rejection seed %s/%d", engine, index)
 			require.NotEmpty(t, rejection.SQL, "invalid rejection seed %s/%d", engine, index)
 			again, _ := DecodeRejection(engine, seed)
 			require.Equal(t, rejection, again, "rejection decoding changed across calls")

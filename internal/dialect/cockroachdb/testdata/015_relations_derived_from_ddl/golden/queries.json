@@ -7,6 +7,13 @@
     "OutputColumns": [
       {
         "Name": "rowid",
+        "Origin": {
+          "Column": "rowid",
+          "Table": {
+            "Name": "notes",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int8",
@@ -18,6 +25,13 @@
       },
       {
         "Name": "body",
+        "Origin": {
+          "Column": "body",
+          "Table": {
+            "Name": "notes",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -29,6 +43,13 @@
       {
         "Name": "kind",
         "Nullable": true,
+        "Origin": {
+          "Column": "kind",
+          "Table": {
+            "Name": "notes",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int8",
@@ -51,6 +72,13 @@
     "OutputColumns": [
       {
         "Name": "rowid_1",
+        "Origin": {
+          "Column": "rowid_1",
+          "Table": {
+            "Name": "marks",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int8",
@@ -63,6 +91,13 @@
       {
         "Name": "rowid",
         "Nullable": true,
+        "Origin": {
+          "Column": "rowid",
+          "Table": {
+            "Name": "marks",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int8",
@@ -75,6 +110,13 @@
       {
         "Name": "label",
         "Nullable": true,
+        "Origin": {
+          "Column": "label",
+          "Table": {
+            "Name": "marks",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -96,6 +138,13 @@
     "OutputColumns": [
       {
         "Name": "label",
+        "Origin": {
+          "Column": "label",
+          "Table": {
+            "Name": "tags",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -107,6 +156,13 @@
       {
         "Name": "colour",
         "Nullable": true,
+        "Origin": {
+          "Column": "colour",
+          "Table": {
+            "Name": "tags",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -128,6 +184,13 @@
     "OutputColumns": [
       {
         "Name": "name",
+        "Origin": {
+          "Column": "name",
+          "Table": {
+            "Name": "labels",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -139,6 +202,13 @@
       {
         "Name": "shade",
         "Nullable": true,
+        "Origin": {
+          "Column": "shade",
+          "Table": {
+            "Name": "labels",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -160,6 +230,13 @@
     "OutputColumns": [
       {
         "Name": "last_value",
+        "Origin": {
+          "Column": "last_value",
+          "Table": {
+            "Name": "account_numbers",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int8",
@@ -171,6 +248,13 @@
       },
       {
         "Name": "log_cnt",
+        "Origin": {
+          "Column": "log_cnt",
+          "Table": {
+            "Name": "account_numbers",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int8",
@@ -182,6 +266,13 @@
       },
       {
         "Name": "is_called",
+        "Origin": {
+          "Column": "is_called",
+          "Table": {
+            "Name": "account_numbers",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "boolean",
           "EngineName": "bool"
@@ -203,6 +294,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "invoices",
+            "Schema": "billing"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int8",
@@ -215,6 +313,13 @@
       },
       {
         "Name": "email",
+        "Origin": {
+          "Column": "email",
+          "Table": {
+            "Name": "accounts",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -227,6 +332,13 @@
       {
         "Name": "nickname",
         "Nullable": true,
+        "Origin": {
+          "Column": "nickname",
+          "Table": {
+            "Name": "accounts",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -238,7 +350,7 @@
       }
     ],
     "ReadOnly": true,
-    "SQL": "-- sgl.query(name: ListInvoices, command: many)\nSELECT i.id, a.email, a.nickname FROM billing.invoices AS i JOIN app.public.accounts AS a ON a.id = i.account_id;",
-    "Template": "SELECT ⟨c0:i.id⟩, ⟨c1:a.email⟩, ⟨c2:a.nickname⟩ FROM billing.invoices AS i JOIN app.public.accounts AS a ON a.id = i.account_id;"
+    "SQL": "-- sgl.query(name: ListInvoices, command: many)\nSELECT i.id, a.email, a.nickname FROM billing.invoices AS i JOIN public.accounts AS a ON a.id = i.account_id;",
+    "Template": "SELECT ⟨c0:i.id⟩, ⟨c1:a.email⟩, ⟨c2:a.nickname⟩ FROM billing.invoices AS i JOIN public.accounts AS a ON a.id = i.account_id;"
   }
 ]

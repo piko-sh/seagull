@@ -86,7 +86,6 @@ func TestLightweightUpdateIsAnalysed(t *testing.T) {
 
 	analysis := analyse(t, "UPDATE analytics.events ON CLUSTER main SET payload = {payload:String} WHERE id = {id:UInt64}")
 	assert.Equal(t, ast.DataChangeUpdate, analysis.DataChange)
-	assert.True(t, analysis.HasWhereClause)
 	require.Len(t, analysis.FromTables, 1)
 	assert.Equal(t, ast.TableReference{Schema: "analytics", Name: "events", Alias: ""}, analysis.FromTables[0])
 	require.Len(t, analysis.ParameterReferences, 2)

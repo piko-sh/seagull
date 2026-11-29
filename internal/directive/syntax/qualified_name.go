@@ -21,8 +21,8 @@ package syntax
 import "strings"
 
 const (
-	// maxQualifiedNameParts is the most dot-separated parts SplitQualifiedName reads: a
-	// column qualified by its table and schema.
+	// maxQualifiedNameParts is the most dot-separated parts SplitQualifiedName reads, as in
+	// a column qualified by its table and schema.
 	maxQualifiedNameParts = 3
 
 	// identifierQuote opens and closes a quoted part of a qualified name.
@@ -44,7 +44,8 @@ type NamePart struct {
 
 // SplitQualifiedName splits a dotted name, such as events."UserID" or
 // public.events.user_id, into its parts. A part written in double quotes may hold dots
-// and a doubled quote, and keeps its letter case; an unquoted part is read as written.
+// and a doubled quote, and keeps its letter case, and an unquoted part is read as
+// written.
 //
 // Takes name (string) which is the name as the directive writes it.
 //
@@ -76,8 +77,8 @@ func SplitQualifiedName(name string) ([]NamePart, bool) {
 // Takes text (string) which opens with the part.
 //
 // Returns NamePart which is the part.
-// Returns string which is the text after the part: empty, or opening with the dot before
-// the next part.
+// Returns string which is the text after the part, either empty or opening with the dot
+// before the next part.
 // Returns bool which is false when the part is empty, its quote is left open, or a quoted
 // part is followed by anything but a dot.
 func readNamePart(text string) (NamePart, string, bool) {

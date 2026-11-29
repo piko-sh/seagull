@@ -135,7 +135,7 @@ func run(ctx context.Context, writer, reader *sql.DB, output io.Writer) error {
 	}
 
 	// CountSightings is a SELECT, but its header says readonly: false, so it reads from the
-	// writer. A real replica lags behind the primary; a read that must see a write made a
+	// writer. A real replica lags behind the primary, so a read that must see a write made a
 	// moment ago belongs on the writer.
 	count, err := queries.CountSightings(ctx)
 	if err != nil {

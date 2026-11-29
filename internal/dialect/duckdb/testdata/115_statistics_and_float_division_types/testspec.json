@@ -1,0 +1,3 @@
+{
+  "description": "Standard deviation and variance are DOUBLE whatever the input, and division keeps single precision when a FLOAT meets an integer, a decimal or another FLOAT, but gives DOUBLE with a DOUBLE operand or between integers, as DuckDB 2.0 reports with typeof."
+}

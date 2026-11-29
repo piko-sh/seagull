@@ -67,13 +67,13 @@ func TestNewQueryAnalyser(t *testing.T) {
 	engine := &fakedialect.Engine{}
 	catalogue := fakedialect.NewCatalogue("public")
 
-	analyser := NewQueryAnalyser(engine, catalogue, directive.PrefixPolicy{Prefixes: namespace.Default(), RequireCanonical: false})
+	analyser := NewQueryAnalyser(dialect.ForAnalysis(engine), catalogue, directive.PrefixPolicy{Prefixes: namespace.Default(), RequireCanonical: false})
 
 	require.NotNil(t, analyser, "newQueryAnalyser must return a non-nil analyser")
 	assert.Equal(t, engine, analyser.engine, "engine must be stored")
 	assert.Equal(t, catalogue, analyser.catalogue, "catalogue must be stored")
 	assert.NotNil(t, analyser.directiveParser, "directiveParser must be initialised")
-	assert.NotNil(t, analyser.typeResolver, "typeResolver must be initialised")
+	assert.NotNil(t, analyser.resolver, "resolver must be initialised")
 	assert.NotNil(t, analyser.diagnosticAnalyser, "diagnosticAnalyser must be initialised")
 }
 
@@ -273,7 +273,7 @@ func TestQueryAnalyser_AnalyseQuery(t *testing.T) {
 
 			engine := buildEngine(parseFunction, analyseFunction)
 			catalogue := buildCatalogue()
-			analyser := NewQueryAnalyser(engine, catalogue, directive.PrefixPolicy{Prefixes: namespace.Default(), RequireCanonical: false})
+			analyser := NewQueryAnalyser(dialect.ForAnalysis(engine), catalogue, directive.PrefixPolicy{Prefixes: namespace.Default(), RequireCanonical: false})
 
 			ctx := t.Context()
 			query, diagnostics := analyser.AnalyseQuery(ctx, testCase.block, testCase.filename)
@@ -367,7 +367,7 @@ func TestQueryAnalyser_AnalyseQuery_OutputColumnDetails(t *testing.T) {
 		},
 	}
 
-	analyser := NewQueryAnalyser(engine, catalogue, directive.PrefixPolicy{Prefixes: namespace.Default(), RequireCanonical: false})
+	analyser := NewQueryAnalyser(dialect.ForAnalysis(engine), catalogue, directive.PrefixPolicy{Prefixes: namespace.Default(), RequireCanonical: false})
 	ctx := t.Context()
 
 	block := sqlfile.QueryBlock{
@@ -435,7 +435,7 @@ func TestQueryAnalyser_AnalyseQuery_ReadOnlyOverride(t *testing.T) {
 		},
 	}
 
-	analyser := NewQueryAnalyser(engine, catalogue, directive.PrefixPolicy{Prefixes: namespace.Default(), RequireCanonical: false})
+	analyser := NewQueryAnalyser(dialect.ForAnalysis(engine), catalogue, directive.PrefixPolicy{Prefixes: namespace.Default(), RequireCanonical: false})
 	ctx := t.Context()
 
 	block := sqlfile.QueryBlock{
@@ -482,7 +482,7 @@ func TestQueryAnalyser_AnalyseQuery_NameOnlyBlock(t *testing.T) {
 		},
 	}
 
-	analyser := NewQueryAnalyser(engine, catalogue, directive.PrefixPolicy{Prefixes: namespace.Default(), RequireCanonical: false})
+	analyser := NewQueryAnalyser(dialect.ForAnalysis(engine), catalogue, directive.PrefixPolicy{Prefixes: namespace.Default(), RequireCanonical: false})
 	ctx := t.Context()
 
 	block := sqlfile.QueryBlock{
@@ -523,7 +523,7 @@ func TestQueryAnalyser_AnalyseQuery_UnknownTableWarning(t *testing.T) {
 		},
 	}
 
-	analyser := NewQueryAnalyser(engine, catalogue, directive.PrefixPolicy{Prefixes: namespace.Default(), RequireCanonical: false})
+	analyser := NewQueryAnalyser(dialect.ForAnalysis(engine), catalogue, directive.PrefixPolicy{Prefixes: namespace.Default(), RequireCanonical: false})
 	ctx := t.Context()
 
 	block := sqlfile.QueryBlock{
@@ -609,7 +609,7 @@ func TestQueryAnalyser_AnalyseQuery_ReturningFollowsTheDialectCapability(t *test
 				},
 				ReturningFunc: func() ast.DataChange { return testCase.returning },
 			}
-			analyser := NewQueryAnalyser(engine, catalogue, directive.PrefixPolicy{Prefixes: namespace.Default(), RequireCanonical: false})
+			analyser := NewQueryAnalyser(dialect.ForAnalysis(engine), catalogue, directive.PrefixPolicy{Prefixes: namespace.Default(), RequireCanonical: false})
 
 			query, diagnostics := analyser.AnalyseQuery(t.Context(), sqlfile.QueryBlock{SQL: returningSQL, StartLine: 4}, "users.sql")
 
@@ -660,7 +660,7 @@ func TestQueryAnalyser_AnalyseQuery_ResolverProblemsKeepTheirCodes(t *testing.T)
 
 	const header = "-- sgl.query(name: Shout, command: many)\n"
 	block := sqlfile.QueryBlock{SQL: header + "SELECT nmae,\n  nonexistent_func() AS shout\nFROM users", StartLine: 4}
-	analyser := NewQueryAnalyser(typedErrorEngine(len(header)), typedErrorCatalogue(),
+	analyser := NewQueryAnalyser(dialect.ForAnalysis(typedErrorEngine(len(header))), typedErrorCatalogue(),
 		directive.PrefixPolicy{Prefixes: namespace.Default(), RequireCanonical: false})
 
 	query, diagnostics := analyser.AnalyseQuery(t.Context(), block, "shout.sql")
@@ -690,7 +690,7 @@ func TestQueryAnalyser_AnalyseQuery_CancellationIsNotADiagnostic(t *testing.T) {
 
 	const header = "-- sgl.query(name: Shout, command: many)\n"
 	block := sqlfile.QueryBlock{SQL: header + "SELECT nmae FROM users", StartLine: 1}
-	analyser := NewQueryAnalyser(typedErrorEngine(len(header)), typedErrorCatalogue(),
+	analyser := NewQueryAnalyser(dialect.ForAnalysis(typedErrorEngine(len(header))), typedErrorCatalogue(),
 		directive.PrefixPolicy{Prefixes: namespace.Default(), RequireCanonical: false})
 
 	ctx, cancel := context.WithCancel(t.Context())
@@ -732,7 +732,7 @@ func TestQueryAnalyser_AnalyseQuery_GroupByKeepsOuterJoinNullability(t *testing.
 			}, nil
 		},
 	}
-	analyser := NewQueryAnalyser(engine, catalogue, directive.PrefixPolicy{Prefixes: namespace.Default(), RequireCanonical: false})
+	analyser := NewQueryAnalyser(dialect.ForAnalysis(engine), catalogue, directive.PrefixPolicy{Prefixes: namespace.Default(), RequireCanonical: false})
 
 	query, _ := analyser.AnalyseQuery(t.Context(), sqlfile.QueryBlock{
 		SQL:       "-- sgl.query(name: BoatIDs, command: many)\nSELECT b.id FROM harbours h LEFT JOIN boats b ON b.harbour_id = h.id GROUP BY b.id",
@@ -782,7 +782,7 @@ func TestQueryAnalyserReportsTheDialectsWarningsWhereTheyAre(t *testing.T) {
 					}, nil
 				},
 			}
-			analyser := NewQueryAnalyser(engine, catalogue, directive.PrefixPolicy{Prefixes: namespace.Default(), RequireCanonical: false})
+			analyser := NewQueryAnalyser(dialect.ForAnalysis(engine), catalogue, directive.PrefixPolicy{Prefixes: namespace.Default(), RequireCanonical: false})
 
 			query, diagnostics := analyser.AnalyseQuery(t.Context(), sqlfile.QueryBlock{SQL: blockSQL, StartLine: 1}, "test.sql")
 
@@ -852,7 +852,7 @@ func TestAnalyseQueryAnalysesEachNestedQueryOnce(t *testing.T) {
 					return nestedExistsAnalysis(testCase.levels), nil
 				},
 			}
-			analyser := NewQueryAnalyser(engine, catalogue, directive.PrefixPolicy{Prefixes: namespace.Default(), RequireCanonical: false})
+			analyser := NewQueryAnalyser(dialect.ForAnalysis(engine), catalogue, directive.PrefixPolicy{Prefixes: namespace.Default(), RequireCanonical: false})
 			block := sqlfile.QueryBlock{SQL: "-- sgl.query(name: Nested, command: many)\nSELECT id FROM users WHERE EXISTS (...)", StartLine: 1}
 
 			var query *sqlmodel.AnalysedQuery
@@ -947,7 +947,7 @@ func TestAnalyseQueryRefusesAnAnalysisHoldingATypedNilNode(t *testing.T) {
 					return testCase.analysis, nil
 				},
 			}
-			analyser := NewQueryAnalyser(engine, catalogue, directive.PrefixPolicy{Prefixes: namespace.Default(), RequireCanonical: false})
+			analyser := NewQueryAnalyser(dialect.ForAnalysis(engine), catalogue, directive.PrefixPolicy{Prefixes: namespace.Default(), RequireCanonical: false})
 			block := sqlfile.QueryBlock{SQL: "-- sgl.query(name: Broken, command: many)\nSELECT id FROM users", StartLine: 1}
 
 			var query *sqlmodel.AnalysedQuery
@@ -1006,7 +1006,7 @@ func TestAnalyseQueryReportsAPanicAsQ070AndLogsItOnce(t *testing.T) {
 					}, nil
 				},
 			}, ResolveFunc: testCase.resolve}
-			analyser := NewQueryAnalyser(engine, catalogue, directive.PrefixPolicy{Prefixes: namespace.Default(), RequireCanonical: false})
+			analyser := NewQueryAnalyser(dialect.ForAnalysis(engine), catalogue, directive.PrefixPolicy{Prefixes: namespace.Default(), RequireCanonical: false})
 			block := sqlfile.QueryBlock{SQL: "-- sgl.query(name: Panics, command: many)\nSELECT engine_only() AS v FROM users", StartLine: 3}
 			ctx, logs := capturingLogs(t)
 
@@ -1086,7 +1086,7 @@ func TestAnalyseQueryReportsAtMostTheQueryCapOfDiagnostics(t *testing.T) {
 			t.Parallel()
 
 			engine, sql := unknownColumnsEngine(testCase.columns)
-			analyser := NewQueryAnalyser(engine, unknownColumnsCatalogue(), directive.PrefixPolicy{Prefixes: namespace.Default(), RequireCanonical: false})
+			analyser := NewQueryAnalyser(dialect.ForAnalysis(engine), unknownColumnsCatalogue(), directive.PrefixPolicy{Prefixes: namespace.Default(), RequireCanonical: false})
 
 			query, diagnostics := analyser.AnalyseQuery(t.Context(), sqlfile.QueryBlock{SQL: sql, StartLine: 10}, "unknown.sql")
 
@@ -1169,7 +1169,7 @@ func TestAnalyseQueryTakesAQueryDeeperThanItReadsToChangeData(t *testing.T) {
 					}, nil
 				},
 			}
-			analyser := NewQueryAnalyser(engine, catalogue, directive.PrefixPolicy{Prefixes: namespace.Default(), RequireCanonical: false})
+			analyser := NewQueryAnalyser(dialect.ForAnalysis(engine), catalogue, directive.PrefixPolicy{Prefixes: namespace.Default(), RequireCanonical: false})
 			block := sqlfile.QueryBlock{SQL: "-- sgl.query(name: Deep, command: many)\nSELECT id FROM users WHERE measure() + 0 > 0", StartLine: 1}
 
 			query, diagnostics := analyser.AnalyseQuery(t.Context(), block, "deep.sql")
@@ -1209,7 +1209,7 @@ func TestAnalyseQueryTypesNestedLambdaFoldsInLinearTime(t *testing.T) {
 				expression = testCase.fold(expression)
 			}
 			block := sqlfile.QueryBlock{SQL: "-- sgl.query(name: Folded, command: one)\nSELECT " + expression + " AS folded", StartLine: 1}
-			analyser := NewQueryAnalyser(testCase.engine, fakedialect.NewCatalogue("main"),
+			analyser := NewQueryAnalyser(dialect.ForAnalysis(testCase.engine), fakedialect.NewCatalogue("main"),
 				directive.PrefixPolicy{Prefixes: namespace.Default(), RequireCanonical: false})
 
 			var query *sqlmodel.AnalysedQuery
@@ -1254,7 +1254,7 @@ func TestQueryAnalyserReadsTheDialectInfoOnlyWhenItIsMade(t *testing.T) {
 				},
 				CommentStyleFunc: func() ast.CommentStyle { return ast.CommentStyle{LinePrefix: "--"} },
 			}}
-			analyser := NewQueryAnalyser(engine, catalogue, directive.PrefixPolicy{Prefixes: namespace.Default(), RequireCanonical: false})
+			analyser := NewQueryAnalyser(dialect.ForAnalysis(engine), catalogue, directive.PrefixPolicy{Prefixes: namespace.Default(), RequireCanonical: false})
 			readsWhenMade := reads
 
 			for range testCase.queries {

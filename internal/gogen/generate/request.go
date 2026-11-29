@@ -35,15 +35,15 @@ import (
 )
 
 const (
-	// maxReportedProblems caps the planning problems the error refusing a request names; the
-	// rest are counted.
+	// maxReportedProblems caps the planning problems the error refusing a request names, and
+	// the rest are counted.
 	maxReportedProblems = 16
 
 	// commentMarker opens the Go line comment a header is.
 	commentMarker = "//"
 
-	// headerBreakers holds what a header cannot carry and stay one valid comment line: a
-	// line break, a NUL and a byte order mark.
+	// headerBreakers holds a line break, a NUL and a byte order mark, which a header cannot
+	// carry and stay one valid comment line.
 	headerBreakers = "\r\n\x00\uFEFF"
 
 	// blankIdentifier is the identifier that declares nothing.
@@ -62,12 +62,13 @@ type tableKey struct {
 // ValidateRequest checks a request before any of it is emitted, so an emitter can refuse
 // it before reading it.
 //
-// A request is refused when it is nil or holds a nil query; when its package name is not
-// a Go identifier, its header is not one comment line, or its helper or error prefix does
-// not have the shape a directive prefix has; and when the naming plan it holds names no
-// method for a query, gives a name that is not a Go identifier, or holds a slice that is
-// not as long as the query's parameters or columns, or the table's columns or the type's
-// values or fields, it runs parallel to. A request without a plan is not planned here.
+// A request is refused when it is nil or holds a nil query. It is refused when its
+// package name is not a Go identifier, its header is not one comment line, or its helper
+// or error prefix does not have the shape a directive prefix has. It is also refused when
+// the naming plan it holds names no method for a query, gives a name that is not a Go
+// identifier, or holds a slice that is not as long as the query's parameters or columns,
+// or the table's columns or the type's values or fields, it runs parallel to. A request
+// without a plan is not planned here.
 //
 // Takes request (*emit.Request) which is the request. ValidateRequest does not change it.
 //
@@ -89,8 +90,8 @@ func ValidateRequest(request *emit.Request) error {
 }
 
 // validateRequest checks a request as ValidateRequest does and returns the request to
-// emit: the request itself when it holds a naming plan, or a copy holding the plan made
-// for it, which is refused when planning met an error problem.
+// emit, the request itself when it holds a naming plan, or a copy holding the plan made
+// for it. It refuses the request when planning met an error problem.
 //
 // Takes request (*emit.Request) which is the request. validateRequest does not change it.
 //
@@ -98,7 +99,7 @@ func ValidateRequest(request *emit.Request) error {
 // Returns error which wraps ErrInvalidRequest when the request is refused.
 func validateRequest(request *emit.Request) (*emit.Request, error) {
 	if err := ValidateRequest(request); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("emitting queries: %w: %w", emit.ErrRefused, err)
 	}
 	planned, problems := gogen.WithNamingPlan(request)
 	if err := refusePlan(problems); err != nil {
@@ -107,9 +108,8 @@ func validateRequest(request *emit.Request) (*emit.Request, error) {
 	return planned, nil
 }
 
-// checkStyle checks the text a request's generated code is written with: the package
-// name, the header and the helper and error prefixes, which are written into the source
-// as they are.
+// checkStyle checks the package name, the header and the helper and error prefixes of a
+// request, which are written into the generated source as they are.
 //
 // Takes request (*emit.Request) which is the request.
 //
@@ -130,9 +130,9 @@ func checkStyle(request *emit.Request) error {
 	}
 }
 
-// checkPlan checks the naming plan a request holds against the request: every name it
-// gives is a Go identifier, it names a method for every query, and every slice it holds
-// is as long as what it runs parallel to.
+// checkPlan checks the naming plan a request holds against the request. Every name it
+// gives must be a Go identifier, it must name a method for every query, and every slice
+// it holds must be as long as what it runs parallel to.
 //
 // Takes request (*emit.Request) which holds the plan.
 //
@@ -161,8 +161,8 @@ func checkPlan(request *emit.Request) error {
 	return nil
 }
 
-// checkModels checks the plan's models: each names a table the catalogue holds, with a
-// field name, or none for a hidden column, for each of the table's columns.
+// checkModels checks the plan's models. Each must name a table the catalogue holds, with
+// a field name, or none for a hidden column, for each of the table's columns.
 //
 // Takes catalogue (*sqlmodel.Catalogue) which holds the tables, or is nil.
 // Takes models ([]emit.ModelNaming) which are the plan's models.
@@ -189,8 +189,8 @@ func checkModels(catalogue *sqlmodel.Catalogue, models []emit.ModelNaming) error
 	return nil
 }
 
-// checkNamedTypes checks the plan's named types: an enum names a constant for each of its
-// values, and any other type a field for each of its fields.
+// checkNamedTypes checks the plan's named types. An enum must name a constant for each of
+// its values, and any other type a field for each of its fields.
 //
 // Takes types ([]emit.NamedType) which are the plan's named types.
 //
@@ -212,9 +212,9 @@ func checkNamedTypes(types []emit.NamedType) error {
 	return nil
 }
 
-// checkQueryNaming checks one query's names: the plan names its method, every name is a
-// Go identifier, and each slice runs parallel to the query's parameters, output columns
-// or sortable columns.
+// checkQueryNaming checks one query's names. The plan must name its method, every name
+// must be a Go identifier, and each slice must run parallel to the query's parameters,
+// output columns or sortable columns.
 //
 // Takes query (*sqlmodel.AnalysedQuery) which is the query.
 // Takes naming (*emit.QueryNaming) which holds its names.
@@ -241,9 +241,9 @@ func checkQueryNaming(query *sqlmodel.AnalysedQuery, naming *emit.QueryNaming) e
 	switch {
 	case len(naming.ParameterFields) != len(query.Parameters):
 		return fmt.Errorf("%w: %d parameter fields for %d parameters", errNotParallel, len(naming.ParameterFields), len(query.Parameters))
-	case !parallel(len(naming.ColumnFields), columns, naming.Row != ""):
+	case !matchingLength(len(naming.ColumnFields), columns, naming.Row != ""):
 		return fmt.Errorf("%w: %d column fields for %d columns", errNotParallel, len(naming.ColumnFields), columns)
-	case !parallel(len(naming.ColumnLocals), columns, naming.Row != "" && methods.HasGroupByKey(query)):
+	case !matchingLength(len(naming.ColumnLocals), columns, naming.Row != "" && methods.HasGroupByKey(query)):
 		return fmt.Errorf("%w: %d column locals for %d columns", errNotParallel, len(naming.ColumnLocals), columns)
 	case len(naming.OrderByConstants) != sortableColumns:
 		return fmt.Errorf("%w: %d order constants for %d sortable columns", errNotParallel, len(naming.OrderByConstants), sortableColumns)
@@ -322,20 +322,21 @@ func sortableParameter(query *sqlmodel.AnalysedQuery) *sqlmodel.QueryParameter {
 	return nil
 }
 
-// parallel reports whether a slice of names is as long as what it runs parallel to, or is
-// empty where the query does not need it.
+// matchingLength reports whether there is one name per item or the names are optional and
+// empty.
 //
 // Takes have (int) which is the slice's length.
 // Takes want (int) which is the length of what it runs parallel to.
 // Takes required (bool) which is true when the query needs the slice.
 //
 // Returns bool which is true when the slice fits.
-func parallel(have, want int, required bool) bool {
+func matchingLength(have, want int, required bool) bool {
 	return have == want || (!required && have == 0)
 }
 
-// oneLineComment reports whether a header can be written as the first line of a Go file:
-// empty, or one valid UTF-8 line comment holding no NUL or byte order mark.
+// oneLineComment reports whether a header can be written as the first line of a Go file,
+// which holds when it is empty, or one valid UTF-8 line comment holding no NUL or byte
+// order mark.
 //
 // Takes header (string) which is the header.
 //

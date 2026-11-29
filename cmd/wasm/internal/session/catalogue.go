@@ -27,7 +27,7 @@ import (
 )
 
 // CatalogueView describes the schema the migrations build. Schemas and the objects in
-// them are sorted by name; columns keep their declared order.
+// them are sorted by name, while columns keep their declared order.
 type CatalogueView struct {
 	// DefaultSchema is the schema unqualified names resolve in, or empty.
 	DefaultSchema string `json:"defaultSchema"`
@@ -82,7 +82,7 @@ type TableView struct {
 	Columns []CatalogueColumnView `json:"columns"`
 }
 
-// RelationView describes a view or composite type: a name and its columns.
+// RelationView describes a view or composite type by its name and its columns.
 type RelationView struct {
 	// Name is the view's or type's name.
 	Name string `json:"name"`

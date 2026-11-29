@@ -23,6 +23,9 @@
       }
     ],
     "ReadOnly": true,
+    "RowShape": {
+      "ItemsShapeRows": true
+    },
     "SQL": "-- sgl.query(name: BookCount, command: one)\nSELECT count(*) AS total, (SELECT count(*) FROM authors) AS authors FROM books;",
     "Template": "SELECT ⟨c0 aliased:count(*)⟩ AS total, ⟨c1 aliased:(SELECT count(*) FROM authors)⟩ AS authors FROM books;"
   },
@@ -35,6 +38,12 @@
       {
         "Name": "title",
         "Nullable": true,
+        "Origin": {
+          "Column": "title",
+          "Table": {
+            "Name": "books"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "varchar",
@@ -54,6 +63,9 @@
       }
     ],
     "ReadOnly": true,
+    "RowShape": {
+      "ItemsShapeRows": true
+    },
     "SQL": "-- sgl.query(name: UngroupedTitle, command: one)\nSELECT title, count(*) AS total FROM books;",
     "Template": "SELECT ⟨c0:title⟩, ⟨c1 aliased:count(*)⟩ AS total FROM books;"
   },
@@ -77,6 +89,12 @@
         "Kind": "none",
         "Name": "id",
         "Number": 1,
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "books"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int",
@@ -88,6 +106,12 @@
         "Kind": "none",
         "Name": "name",
         "Number": 2,
+        "Origin": {
+          "Column": "name",
+          "Table": {
+            "Name": "authors"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "varchar",
@@ -99,6 +123,12 @@
         "Kind": "none",
         "Name": "title",
         "Number": 3,
+        "Origin": {
+          "Column": "title",
+          "Table": {
+            "Name": "books"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -109,6 +139,12 @@
         "Kind": "none",
         "Name": "published",
         "Number": 4,
+        "Origin": {
+          "Column": "published",
+          "Table": {
+            "Name": "books"
+          }
+        },
         "SQLType": {
           "Category": "unknown"
         }
@@ -128,6 +164,12 @@
         "Kind": "none",
         "Name": "title",
         "Number": 1,
+        "Origin": {
+          "Column": "title",
+          "Table": {
+            "Name": "books"
+          }
+        },
         "SQLType": {
           "Category": "unknown"
         }
@@ -137,6 +179,12 @@
         "Kind": "none",
         "Name": "published",
         "Number": 2,
+        "Origin": {
+          "Column": "published",
+          "Table": {
+            "Name": "books"
+          }
+        },
         "SQLType": {
           "Category": "unknown"
         }
@@ -146,6 +194,12 @@
         "Kind": "none",
         "Name": "id",
         "Number": 3,
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "books"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int",
@@ -164,6 +218,12 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "books"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int",
@@ -175,6 +235,12 @@
       },
       {
         "Name": "title",
+        "Origin": {
+          "Column": "title",
+          "Table": {
+            "Name": "books"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "varchar",
@@ -191,6 +257,12 @@
         "Kind": "none",
         "Name": "published",
         "Number": 1,
+        "Origin": {
+          "Column": "published",
+          "Table": {
+            "Name": "books"
+          }
+        },
         "SQLType": {
           "Category": "temporal",
           "EngineName": "datetime",
@@ -202,6 +274,12 @@
         "Kind": "none",
         "Name": "id",
         "Number": 2,
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "books"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int",
@@ -226,6 +304,12 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "books"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int",
@@ -242,6 +326,12 @@
         "Kind": "none",
         "Name": "author_id",
         "Number": 1,
+        "Origin": {
+          "Column": "author_id",
+          "Table": {
+            "Name": "books"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int",
@@ -253,6 +343,12 @@
         "Kind": "none",
         "Name": "title",
         "Number": 2,
+        "Origin": {
+          "Column": "title",
+          "Table": {
+            "Name": "books"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "varchar",
@@ -264,6 +360,12 @@
         "Kind": "none",
         "Name": "author_id_2",
         "Number": 3,
+        "Origin": {
+          "Column": "author_id",
+          "Table": {
+            "Name": "books"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int",
@@ -275,6 +377,12 @@
         "Kind": "none",
         "Name": "title_2",
         "Number": 4,
+        "Origin": {
+          "Column": "title",
+          "Table": {
+            "Name": "books"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "varchar",
@@ -297,11 +405,15 @@
         "Kind": "none",
         "Name": "price",
         "Number": 1,
+        "Origin": {
+          "Column": "price",
+          "Table": {
+            "Name": "books"
+          }
+        },
         "SQLType": {
           "Category": "decimal",
-          "EngineName": "decimal",
-          "Precision": 10,
-          "Scale": 2
+          "EngineName": "decimal"
         }
       },
       {
@@ -320,6 +432,12 @@
         "Kind": "none",
         "Name": "title_2",
         "Number": 3,
+        "Origin": {
+          "Column": "title",
+          "Table": {
+            "Name": "books"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "varchar",
@@ -331,6 +449,12 @@
         "Kind": "none",
         "Name": "id",
         "Number": 4,
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "books"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int",
@@ -361,6 +485,12 @@
         "Kind": "none",
         "Name": "id",
         "Number": 1,
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "books"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int",
@@ -373,6 +503,12 @@
         "Name": "nickname",
         "Nullable": true,
         "Number": 2,
+        "Origin": {
+          "Column": "nickname",
+          "Table": {
+            "Name": "authors"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "varchar",
@@ -384,6 +520,12 @@
         "Kind": "none",
         "Name": "title",
         "Number": 3,
+        "Origin": {
+          "Column": "title",
+          "Table": {
+            "Name": "books"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "varchar",
@@ -405,9 +547,16 @@
         "Kind": "none",
         "Name": "published",
         "Number": 1,
+        "Origin": {
+          "Column": "published",
+          "Table": {
+            "Name": "books"
+          }
+        },
         "SQLType": {
           "Category": "temporal",
           "EngineName": "datetime",
+          "Precision": 6,
           "Temporal": "timestamp"
         }
       },
@@ -416,11 +565,15 @@
         "Kind": "none",
         "Name": "price",
         "Number": 2,
+        "Origin": {
+          "Column": "price",
+          "Table": {
+            "Name": "books"
+          }
+        },
         "SQLType": {
           "Category": "decimal",
-          "EngineName": "decimal",
-          "Precision": 10,
-          "Scale": 2
+          "EngineName": "decimal"
         }
       },
       {
@@ -428,6 +581,12 @@
         "Kind": "none",
         "Name": "author_id",
         "Number": 3,
+        "Origin": {
+          "Column": "author_id",
+          "Table": {
+            "Name": "books"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int",
@@ -439,6 +598,12 @@
         "Kind": "none",
         "Name": "id",
         "Number": 4,
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "books"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int",
@@ -458,6 +623,12 @@
       {
         "Name": "author_id",
         "Nullable": true,
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "authors"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int",
@@ -470,6 +641,12 @@
       {
         "Name": "name",
         "Nullable": true,
+        "Origin": {
+          "Column": "name",
+          "Table": {
+            "Name": "authors"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "varchar",
@@ -481,6 +658,12 @@
       },
       {
         "Name": "book_id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "books"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int",
@@ -504,6 +687,12 @@
       {
         "Name": "author_id",
         "Nullable": true,
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "authors"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int",
@@ -514,6 +703,12 @@
       },
       {
         "Name": "title",
+        "Origin": {
+          "Column": "title",
+          "Table": {
+            "Name": "books"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "varchar",
@@ -536,6 +731,12 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "books"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int",

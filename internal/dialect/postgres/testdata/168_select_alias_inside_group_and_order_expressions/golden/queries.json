@@ -1,0 +1,318 @@
+[
+  {
+    "Command": "many",
+    "Filename": "orders.sql",
+    "Line": 1,
+    "Name": "OrderByBareAlias",
+    "OutputColumns": [
+      {
+        "Name": "doubled",
+        "SQLType": {
+          "Category": "decimal",
+          "EngineName": "numeric"
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "ResultShape": {
+      "Named": [
+        0
+      ]
+    },
+    "SQL": "-- sgl.query(name: OrderByBareAlias, command: many)\nSELECT total * 2 AS doubled FROM orders ORDER BY doubled DESC;",
+    "Template": "SELECT ⟨c0 aliased:total * 2⟩ AS doubled FROM orders ORDER BY doubled DESC;"
+  },
+  {
+    "Command": "many",
+    "Filename": "orders.sql",
+    "Line": 4,
+    "Name": "OrderByAliasInExpression",
+    "OutputColumns": [
+      {
+        "Name": "doubled",
+        "SQLType": {
+          "Category": "decimal",
+          "EngineName": "numeric"
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: OrderByAliasInExpression, command: many)\nSELECT total * 2 AS doubled FROM orders ORDER BY doubled + 1;",
+    "Template": "SELECT ⟨c0 aliased:total * 2⟩ AS doubled FROM orders ORDER BY doubled + 1;"
+  },
+  {
+    "Command": "many",
+    "Filename": "orders.sql",
+    "Line": 7,
+    "Name": "OrderByAliasInFunction",
+    "OutputColumns": [
+      {
+        "Name": "doubled",
+        "SQLType": {
+          "Category": "decimal",
+          "EngineName": "numeric"
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: OrderByAliasInFunction, command: many)\nSELECT total * 2 AS doubled FROM orders ORDER BY abs(doubled);",
+    "Template": "SELECT ⟨c0 aliased:total * 2⟩ AS doubled FROM orders ORDER BY abs(doubled);"
+  },
+  {
+    "Command": "many",
+    "Filename": "orders.sql",
+    "GroupedProjection": {
+      "Qualifier": "result_rows",
+      "Rows": "SELECT ⟨star 0=result_rows.month 1=result_rows.placed_count:result_rows.*⟩ FROM ⟨wrap AS result_rows(\"month\", \"placed_count\"):SELECT date_trunc('month', placed) AS month, count(*) AS placed_count FROM orders GROUP BY month⟩;"
+    },
+    "Line": 10,
+    "Name": "GroupByBareAlias",
+    "OutputColumns": [
+      {
+        "Name": "month",
+        "SQLType": {
+          "Category": "temporal",
+          "EngineName": "timestamptz",
+          "Temporal": "timestamp",
+          "TimeZone": true
+        }
+      },
+      {
+        "Name": "placed_count",
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int8",
+          "Width": 64
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "ResultShape": {
+      "Grouped": [
+        0
+      ]
+    },
+    "RowShape": {
+      "Grouped": true,
+      "ItemsShapeRows": true
+    },
+    "SQL": "-- sgl.query(name: GroupByBareAlias, command: many)\nSELECT date_trunc('month', placed) AS month, count(*) AS placed_count FROM orders GROUP BY month;",
+    "Template": "SELECT ⟨c0 aliased:date_trunc('month', placed)⟩ AS month, ⟨c1 aliased:count(*)⟩ AS placed_count FROM orders GROUP BY month;"
+  },
+  {
+    "Command": "many",
+    "Filename": "orders.sql",
+    "Line": 13,
+    "Name": "GroupByAliasInExpression",
+    "OutputColumns": [
+      {
+        "Name": "year",
+        "SQLType": {
+          "Category": "decimal",
+          "EngineName": "numeric"
+        }
+      },
+      {
+        "Name": "placed_count",
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int8",
+          "Width": 64
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "RowShape": {
+      "Grouped": true,
+      "ItemsShapeRows": true
+    },
+    "SQL": "-- sgl.query(name: GroupByAliasInExpression, command: many)\nSELECT extract(year FROM placed) AS year, count(*) AS placed_count FROM orders GROUP BY year + 1;",
+    "Template": "SELECT ⟨c0 aliased:extract(year FROM placed)⟩ AS year, ⟨c1 aliased:count(*)⟩ AS placed_count FROM orders GROUP BY year + 1;"
+  },
+  {
+    "Command": "many",
+    "Filename": "orders.sql",
+    "Line": 16,
+    "Name": "OrderByColumnInExpression",
+    "OutputColumns": [
+      {
+        "Name": "total",
+        "Origin": {
+          "Column": "customer",
+          "Table": {
+            "Name": "orders",
+            "Schema": "public"
+          }
+        },
+        "SQLType": {
+          "Category": "text",
+          "EngineName": "text"
+        },
+        "SourceColumn": "customer",
+        "SourceQualifier": "orders",
+        "SourceTable": "orders"
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: OrderByColumnInExpression, command: many)\nSELECT customer AS total FROM orders ORDER BY total + 1;",
+    "Template": "SELECT ⟨c0 aliased:customer⟩ AS total FROM orders ORDER BY total + 1;"
+  },
+  {
+    "Command": "many",
+    "Filename": "orders.sql",
+    "GroupedProjection": {
+      "Qualifier": "result_rows",
+      "Rows": "SELECT ⟨star 0=result_rows.buyer 1=result_rows.placed_count:result_rows.*⟩ FROM ⟨wrap AS result_rows(\"buyer\", \"placed_count\"):SELECT customer AS buyer, count(*) AS placed_count FROM orders GROUP BY ROLLUP (buyer)⟩;"
+    },
+    "Line": 19,
+    "Name": "GroupByAliasInRollup",
+    "OutputColumns": [
+      {
+        "Name": "buyer",
+        "Nullable": true,
+        "Origin": {
+          "Column": "customer",
+          "Table": {
+            "Name": "orders",
+            "Schema": "public"
+          }
+        },
+        "SQLType": {
+          "Category": "text",
+          "EngineName": "text"
+        },
+        "SourceColumn": "customer",
+        "SourceQualifier": "orders",
+        "SourceTable": "orders"
+      },
+      {
+        "Name": "placed_count",
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int8",
+          "Width": 64
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "ResultShape": {
+      "Grouped": [
+        0
+      ]
+    },
+    "RowShape": {
+      "Grouped": true,
+      "ItemsShapeRows": true
+    },
+    "SQL": "-- sgl.query(name: GroupByAliasInRollup, command: many)\nSELECT customer AS buyer, count(*) AS placed_count FROM orders GROUP BY ROLLUP (buyer);",
+    "Template": "SELECT ⟨c0 aliased:customer⟩ AS buyer, ⟨c1 aliased:count(*)⟩ AS placed_count FROM orders GROUP BY ROLLUP (buyer);"
+  },
+  {
+    "Command": "many",
+    "Filename": "orders.sql",
+    "Line": 22,
+    "Name": "OrderByCollatedAlias",
+    "OutputColumns": [
+      {
+        "Name": "buyer",
+        "Origin": {
+          "Column": "customer",
+          "Table": {
+            "Name": "orders",
+            "Schema": "public"
+          }
+        },
+        "SQLType": {
+          "Category": "text",
+          "EngineName": "text"
+        },
+        "SourceColumn": "customer",
+        "SourceQualifier": "orders",
+        "SourceTable": "orders"
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: OrderByCollatedAlias, command: many)\nSELECT customer AS buyer FROM orders ORDER BY buyer COLLATE \"C\";",
+    "Template": "SELECT ⟨c0 aliased:customer⟩ AS buyer FROM orders ORDER BY buyer COLLATE \"C\";"
+  },
+  {
+    "Command": "many",
+    "Filename": "orders.sql",
+    "Line": 25,
+    "Name": "OrderByCollatedColumn",
+    "OutputColumns": [
+      {
+        "Name": "customer",
+        "SQLType": {
+          "Category": "text",
+          "EngineName": "text"
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: OrderByCollatedColumn, command: many)\nSELECT upper(customer) AS customer FROM orders ORDER BY customer COLLATE pg_catalog.\"C\";",
+    "Template": "SELECT ⟨c0 aliased:upper(customer)⟩ AS customer FROM orders ORDER BY customer COLLATE pg_catalog.\"C\";"
+  },
+  {
+    "Command": "many",
+    "Filename": "orders.sql",
+    "Line": 28,
+    "Name": "CollatedValues",
+    "OutputColumns": [
+      {
+        "Name": "customer",
+        "Origin": {
+          "Column": "customer",
+          "Table": {
+            "Name": "orders",
+            "Schema": "public"
+          }
+        },
+        "SQLType": {
+          "Category": "text",
+          "EngineName": "text"
+        },
+        "SourceColumn": "customer",
+        "SourceQualifier": "orders",
+        "SourceTable": "orders"
+      },
+      {
+        "Name": "lower",
+        "SQLType": {
+          "Category": "text",
+          "EngineName": "text"
+        }
+      },
+      {
+        "Name": "optional_buyer",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "text",
+          "EngineName": "text"
+        }
+      }
+    ],
+    "Parameters": [
+      {
+        "Context": "unknown",
+        "Kind": "none",
+        "Name": "customer",
+        "Number": 1,
+        "Origin": {
+          "Column": "customer",
+          "Table": {
+            "Name": "orders",
+            "Schema": "public"
+          }
+        },
+        "SQLType": {
+          "Category": "text",
+          "EngineName": "text"
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: CollatedValues, command: many)\nSELECT customer COLLATE pg_catalog.\"C\", lower(customer) COLLATE \"C\", nullif(customer, '') COLLATE \"C\" AS optional_buyer\nFROM orders WHERE $1 = customer COLLATE \"C\";",
+    "Template": "SELECT ⟨c0:customer COLLATE pg_catalog.\"C\"⟩, ⟨c1:lower(customer) COLLATE \"C\"⟩, ⟨c2 aliased:nullif(customer, '') COLLATE \"C\"⟩ AS optional_buyer\\nFROM orders WHERE ⟨p0⟩ = customer COLLATE \"C\";⟨arguments p0⟩"
+  }
+]

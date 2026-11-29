@@ -30,11 +30,11 @@ var (
 	// to the TIMESCALE_* EngineSpecific key it should populate.
 	//
 	// The key is found in a plain CREATE TABLE WITH body. The map is the modern (TS 2.18+)
-	// counterpart to timescaleReloptionMap; the keys differ because the modern form sits on
+	// counterpart to timescaleReloptionMap. The keys differ because the modern form sits on
 	// a regular CREATE TABLE while the legacy compression keys appear on ALTER TABLE /
 	// CREATE MATERIALIZED VIEW. The boolean `tsdb.hypertable` / `timescaledb.hypertable`
-	// toggle key is omitted here because it is the discriminator that activates the lift;
-	// the hook surfaces it as TIMESCALE_HYPERTABLE separately.
+	// toggle key is omitted here because it is the discriminator that activates the lift,
+	// and the hook surfaces it as TIMESCALE_HYPERTABLE separately.
 	hypertableReloptionLifts = map[string]string{
 		"tsdb.partition_column":          "TIMESCALE_TIME_COLUMN",
 		"tsdb.chunk_interval":            "TIMESCALE_CHUNK_TIME_INTERVAL",
@@ -68,16 +68,16 @@ var (
 // `timescaledb.hypertable`) the mutation is left untouched, so a plain `CREATE TABLE x
 // (...) WITH (fillfactor=80)` passes through unmodified.
 //
-// Takes mutation (*ast.CatalogueMutation) which receives the lifted EngineSpecific
-// entries when the parameters activate the hypertable.
+// Takes mutation (*ast.SchemaChange) which receives the hypertable storage options.
 //
 // Returns error which is always nil, as required by the PostParseHook signature.
 func timescaleCreateTableHypertableHook(
 	_ pgext.ParserContext,
 	_ pgext.StatementKind,
-	mutation *ast.CatalogueMutation,
+	mutation *ast.SchemaChange,
 ) error {
-	if mutation == nil || mutation.Kind != ast.MutationCreateTable {
+	created := mutation.CreatedTable()
+	if created == nil {
 		return nil
 	}
 	reloptions := storageParameters(mutation)
@@ -91,13 +91,13 @@ func timescaleCreateTableHypertableHook(
 // storageParameters returns the storage parameters the postgres CREATE TABLE handler
 // recorded on a mutation, keyed by their lower-cased names.
 //
-// Takes mutation (*ast.CatalogueMutation) which is the CREATE TABLE mutation.
+// Takes mutation (*ast.SchemaChange) which is the CREATE TABLE mutation.
 //
 // Returns map[string]string which maps each parameter to its value, or nil when the
 // statement gave none.
-func storageParameters(mutation *ast.CatalogueMutation) map[string]string {
+func storageParameters(mutation *ast.SchemaChange) map[string]string {
 	var parameters map[string]string
-	for key, value := range mutation.EngineSpecific {
+	for key, value := range mutation.CreatedTable().EngineSpecific {
 		name, isParameter := strings.CutPrefix(key, pgext.EngineSpecificStorageParameterPrefix)
 		if !isParameter {
 			continue
@@ -111,7 +111,7 @@ func storageParameters(mutation *ast.CatalogueMutation) map[string]string {
 }
 
 // containsHypertableActivator reports whether the parsed reloptions include a
-// `tsdb.hypertable` or `timescaledb.hypertable` key. The value is ignored; the
+// `tsdb.hypertable` or `timescaledb.hypertable` key. The value is ignored, because the
 // activator's presence alone toggles the lift.
 //
 // Takes reloptions (map[string]string) which is the parsed body.
@@ -129,26 +129,26 @@ func containsHypertableActivator(reloptions map[string]string) bool {
 // applyHypertableReloptions copies recognised TS 2.18+ reloption keys onto the mutation's
 // EngineSpecific map.
 //
-// The TIMESCALE_HYPERTABLE marker is always set when the activator was present;
-// recognised keys map to their structured EngineSpecific names via
+// The TIMESCALE_HYPERTABLE marker is always set when the activator was present.
+// Recognised keys map to their structured EngineSpecific names via
 // hypertableReloptionLifts. Unrecognised entries are preserved verbatim under
 // TIMESCALE_RELOPTION_<UPPER_KEY> so nothing is lost silently.
 //
-// Takes mutation (*ast.CatalogueMutation) which receives the lifted entries.
+// Takes mutation (*ast.SchemaChange) which receives the lifted entries.
 // Takes reloptions (map[string]string) which is the parsed body.
-func applyHypertableReloptions(mutation *ast.CatalogueMutation, reloptions map[string]string) {
-	if mutation.EngineSpecific == nil {
-		mutation.EngineSpecific = map[string]string{}
+func applyHypertableReloptions(mutation *ast.SchemaChange, reloptions map[string]string) {
+	if mutation.CreatedTable().EngineSpecific == nil {
+		mutation.CreatedTable().EngineSpecific = map[string]string{}
 	}
-	mutation.EngineSpecific["TIMESCALE_HYPERTABLE"] = literalTrue
+	mutation.CreatedTable().EngineSpecific["TIMESCALE_HYPERTABLE"] = literalTrue
 	for key, value := range reloptions {
 		if _, isActivator := hypertableActivatorKeys[key]; isActivator {
 			continue
 		}
 		if engineSpecificKey, ok := hypertableReloptionLifts[key]; ok {
-			mutation.EngineSpecific[engineSpecificKey] = value
+			mutation.CreatedTable().EngineSpecific[engineSpecificKey] = value
 			continue
 		}
-		mutation.EngineSpecific["TIMESCALE_RELOPTION_"+strings.ToUpper(key)] = value
+		mutation.CreatedTable().EngineSpecific["TIMESCALE_RELOPTION_"+strings.ToUpper(key)] = value
 	}
 }

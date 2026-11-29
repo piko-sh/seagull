@@ -43,10 +43,12 @@ func generatePgxFrom(t *testing.T, schema, queries string) map[string]string {
 	generator, err := app.New(postgres.New(), app.WithEmitter(pgx.New()))
 	require.NoError(t, err)
 	result, err := generator.Generate(t.Context(), app.Input{
-		Package:      "store",
-		Migrations:   fstest.MapFS{"migrations/0001_init.up.sql": {Data: []byte(schema)}, "queries/items.sql": {Data: []byte(queries)}},
-		MigrationDir: "migrations",
-		QueryDir:     "queries",
+		AnalysisInput: app.AnalysisInput{
+			Migrations:   fstest.MapFS{"migrations/0001_init.up.sql": {Data: []byte(schema)}, "queries/items.sql": {Data: []byte(queries)}},
+			MigrationDir: "migrations",
+			QueryDir:     "queries",
+		},
+		Package: "store",
 	})
 	require.NoError(t, err)
 	require.Empty(t, result.Diagnostics)
@@ -106,7 +108,7 @@ func TestPgxBindsASliceOfAnEnumAsGoStrings(t *testing.T) {
 			name:    "an array parameter of a batch",
 			queries: "-- sgl.query(InsertItems, batch)\nINSERT INTO items (id, moods) VALUES ($1, $2);\n",
 			method:  "InsertItems",
-			wants:   []string{"batch.Queue(insertItemsSQL, item.ID, sglConvertStringPointers[string](sglNonNil(item.Moods)))"},
+			wants:   []string{"args = append(args, &bulkRow.ID, sglConvertStringPointers[string](sglNonNil(item.Moods)))"},
 		},
 		{
 			name:    "an enum parameter, which pgx binds as it is",

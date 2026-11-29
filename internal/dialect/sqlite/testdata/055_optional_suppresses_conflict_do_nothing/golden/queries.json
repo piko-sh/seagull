@@ -15,6 +15,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "events",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "bigint",
@@ -26,6 +33,13 @@
       },
       {
         "Name": "slug",
+        "Origin": {
+          "Column": "slug",
+          "Table": {
+            "Name": "events",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -41,6 +55,13 @@
         "Kind": "none",
         "Name": "slug",
         "Number": 1,
+        "Origin": {
+          "Column": "slug",
+          "Table": {
+            "Name": "events",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -52,6 +73,13 @@
         "Name": "payload",
         "Nullable": true,
         "Number": 2,
+        "Origin": {
+          "Column": "payload",
+          "Table": {
+            "Name": "events",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"

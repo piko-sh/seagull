@@ -200,10 +200,9 @@ type record struct {
 	SourceUnchanged bool `json:"source_unchanged"`
 }
 
-// SourceFingerprint hashes the path and content of every tracked and untracked,
-// unignored source file outside caches and reducer scratch inputs.
+// SourceFingerprint hashes the path and content of every tracked and untracked, unignored
+// source file outside caches and reducer scratch inputs.
 //
-// Takes ctx (context.Context) which bounds the git call.
 // Takes root (string) which is the repository root.
 //
 // Returns string which is the hexadecimal fingerprint.
@@ -227,7 +226,6 @@ func SourceFingerprint(ctx context.Context, root string) (string, error) {
 
 // Record writes a run's provenance, replacing any earlier record whole.
 //
-// Takes ctx (context.Context) which bounds the git and go calls.
 // Takes target (Target) which names the run.
 // Takes outcome (Outcome) which is how the run ended.
 // Takes file (string) which is the record to write.
@@ -258,7 +256,6 @@ func Record(ctx context.Context, target Target, outcome Outcome, file string) er
 
 // Matches checks that a recorded run passed whole and still describes the target.
 //
-// Takes ctx (context.Context) which bounds the git and go calls.
 // Takes target (Target) which names the run as it would start now.
 // Takes file (string) which is the earlier record.
 //
@@ -296,8 +293,8 @@ func Matches(ctx context.Context, target Target, file string) error {
 //
 // Takes file (string) which is the record.
 //
-// Returns error wrapping ErrMismatch when the source changed, or another error when
-// the record cannot be read.
+// Returns error wrapping ErrMismatch when the source changed, or another error when the
+// record cannot be read.
 func SourceUnchanged(file string) error {
 	recorded, err := readRecord(file)
 	if err != nil {
@@ -311,7 +308,6 @@ func SourceUnchanged(file string) error {
 
 // describe builds the comparable part of a record for a target as it would run now.
 //
-// Takes ctx (context.Context) which bounds the git and go calls.
 // Takes target (Target) which names the run.
 //
 // Returns record which holds the description.
@@ -346,7 +342,6 @@ func describe(ctx context.Context, target Target) (record, error) {
 
 // describeToolchain records the Go version, build settings and tool hashes.
 //
-// Takes ctx (context.Context) which bounds the go calls.
 // Takes goCommand (string) which is the Go command.
 //
 // Returns toolchainRecord which describes the toolchain.
@@ -380,8 +375,8 @@ func describeToolchain(ctx context.Context, goCommand string) (toolchainRecord, 
 	}, nil
 }
 
-// directoryFingerprint hashes the names and contents of a directory's files, empty
-// when the directory is missing.
+// directoryFingerprint hashes the names and contents of a directory's files, empty when
+// the directory is missing.
 //
 // Takes directory (string) which is the directory to hash.
 //
@@ -477,9 +472,9 @@ func generic(current *record) (map[string]any, error) {
 
 // output runs a command and returns its bounded standard output.
 //
-// Takes ctx (context.Context) which bounds the command.
 // Takes directory (string) which is the working directory, empty for the current one.
-// Takes name (string) and arguments (...string) which form the command line.
+// Takes name (string) which is the command to run.
+// Takes arguments (...string) which are the command's arguments.
 //
 // Returns []byte which holds the output.
 // Returns error when the command fails or prints past its bound.

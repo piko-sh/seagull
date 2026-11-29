@@ -1,0 +1,189 @@
+#!/bin/bash
+# Copyright 2026 PolitePixels Limited
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+#
+# This project stands against fascism, authoritarianism, and all forms of
+# oppression. We built this to empower people, not to enable those who would
+# strip others of their rights and dignity.
+
+# hack/build/sgl-build - Build the sgl CLI and stamp its generation identity
+#
+# Builds with the usual Go options, then stamps the one image produced by the
+# target linker. Go's normal build ID finalisation, code signing and
+# installation follow the tool hook.
+#
+# The script is both the build entry point and the -toolexec hook that Go
+# invokes for every tool, so it does not source lib/init.sh: that would change
+# the working directory of each compiler and linker invocation.
+#
+# Usage:
+#   ./hack/build/sgl-build build [go build flags] [packages]
+#   ./hack/build/sgl-build install [go install flags] [packages]
+
+set -o errexit
+set -o nounset
+set -o pipefail
+
+# Linker variable that receives the generation identity.
+readonly STAMP_FIELD="seagull.sh/seagull/cmd/sgl/internal/buildinfo.GenerationIdentity"
+
+# Placeholder the stamp tool replaces in the linked image.
+readonly STAMP_SLOT='__sgl_unstamped_generation_identity_v1__________________________'
+
+# Temporary directory holding the compiled stamp tool.
+STAMP_DIR=""
+
+# remove_stamp_dir deletes the temporary stamp tool directory.
+# Globals:
+#   STAMP_DIR - Read
+remove_stamp_dir() {
+    rm -rf -- "$STAMP_DIR"
+}
+
+# build_stamp_tool compiles stamp.go for the host and exports its location.
+# Globals:
+#   SEAGULL_STAMP_GO - Read
+#   SEAGULL_STAMP_TOOL - Set and exported
+#   STAMP_DIR - Set
+# Arguments:
+#   $1 - Directory containing this script
+#   $2 - Host operating system
+#   $3 - Host architecture
+build_stamp_tool() {
+    local tool_dir="$1"
+    local host_os="$2"
+    local host_arch="$3"
+
+    STAMP_DIR=$(mktemp -d)
+    trap remove_stamp_dir EXIT
+    export SEAGULL_STAMP_TOOL="$STAMP_DIR/stamp"
+    if [[ "$host_os" == windows ]]; then
+        SEAGULL_STAMP_TOOL+=.exe
+    fi
+
+    GOOS="$host_os" GOARCH="$host_arch" CGO_ENABLED=0 GOWORK=off GOFLAGS='' GOENV=off \
+        "$SEAGULL_STAMP_GO" build -o "$SEAGULL_STAMP_TOOL" "$tool_dir/stamp.go"
+}
+
+# run_go runs go build or go install with this script as the tool hook.
+# Globals:
+#   SEAGULL_STAMP_GO - Set and exported
+#   SEAGULL_STAMP_SCRIPT - Set and exported on Windows
+#   SEAGULL_STAMP_SLOT - Set and exported
+#   STAMP_FIELD - Read
+#   STAMP_SLOT - Read
+# Arguments:
+#   $1 - build or install
+#   $@ - Remaining go command arguments
+run_go() {
+    local action="$1"
+    shift
+
+    local tool_dir
+    tool_dir=$(cd -- "$(dirname -- "$0")" && pwd)
+    export PATH="$tool_dir:$PATH"
+    export SEAGULL_STAMP_GO
+    SEAGULL_STAMP_GO=$(command -v "${SEAGULL_STAMP_GO:-${GO:-go}}")
+
+    local host_os
+    local host_arch
+    host_os=$("$SEAGULL_STAMP_GO" env GOHOSTOS)
+    host_arch=$("$SEAGULL_STAMP_GO" env GOHOSTARCH)
+
+    local tool_hook=sgl-build
+    if [[ "$host_os" == windows ]]; then
+        # A native Windows Go process must start bash.exe to run a shell hook.
+        # Resolve the hook through the environment to preserve quoted path names.
+        export SEAGULL_STAMP_SCRIPT="$tool_dir/sgl-build"
+        tool_hook="bash -c 'exec bash \"\$SEAGULL_STAMP_SCRIPT\" \"\$@\"' --"
+    fi
+
+    build_stamp_tool "$tool_dir" "$host_os" "$host_arch"
+    export SEAGULL_STAMP_SLOT="$STAMP_SLOT"
+
+    local flags=''
+    local -a args=()
+    while (($#)); do
+        if [[ "$1" == -ldflags ]]; then
+            flags=$2
+            shift 2
+        else
+            args+=("$1")
+            shift
+        fi
+    done
+
+    "$SEAGULL_STAMP_GO" "$action" -toolexec="$tool_hook" -ldflags "$flags -X $STAMP_FIELD=$SEAGULL_STAMP_SLOT" "${args[@]}"
+}
+
+# run_linker runs the Go linker and stamps the image when it is the target link.
+# The Go driver also asks the linker for its version and can link other
+# programs. Its target-link argument is the only call that carries the stamp slot.
+# Globals:
+#   SEAGULL_STAMP_GO - Read
+#   SEAGULL_STAMP_SLOT - Read
+#   SEAGULL_STAMP_TOOL - Read
+#   STAMP_FIELD - Read
+# Arguments:
+#   $@ - Linker command line
+run_linker() {
+    local output=''
+    local build_id=''
+    local target=false
+    local previous=''
+    local arg
+
+    for arg in "$@"; do
+        if [[ "$previous" == -o ]]; then
+            output=$arg
+        fi
+        if [[ "$arg" == -buildid=* ]]; then
+            build_id=${arg#-buildid=}
+        fi
+        if [[ "$arg" == "${STAMP_FIELD}=${SEAGULL_STAMP_SLOT:-}" ]]; then
+            target=true
+        fi
+        previous=$arg
+    done
+
+    if [[ "$target" == false ]]; then
+        exec "$@"
+    fi
+    if [[ -z "$output" ]]; then
+        echo 'sgl-build: target linker omitted its output path' >&2
+        exit 1
+    fi
+
+    "$@"
+    "$SEAGULL_STAMP_TOOL" "$output" "$SEAGULL_STAMP_SLOT" "$SEAGULL_STAMP_GO" "$build_id"
+}
+
+# main dispatches between the build entry point and the tool hook.
+# Arguments:
+#   $@ - go build/install arguments, or a tool command line from -toolexec
+main() {
+    case "${1:-}" in
+        build|install)
+            run_go "$@"
+            ;;
+        */link|*/link.exe)
+            run_linker "$@"
+            ;;
+        *)
+            exec "$@"
+            ;;
+    esac
+}
+
+main "$@"

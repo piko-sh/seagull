@@ -49,14 +49,18 @@ func (queries *Queries) OrdersContaining(ctx context.Context, subset JSON) ([]Or
 	defer rows.Close()
 	var results []OrdersContainingRow
 	if rows.Next() {
-		var row OrdersContainingRow
-		scanArgs := []any{&row.ID, &row.Customer}
+		scanned := &struct {
+			row     OrdersContainingRow
+			targets [2]any
+		}{}
+		row := &scanned.row
+		scanned.targets = [2]any{&row.ID, &row.Customer}
 		for more := true; more; more = rows.Next() {
-			row = OrdersContainingRow{}
-			if err := rows.Scan(scanArgs...); err != nil {
+			*row = OrdersContainingRow{}
+			if err := rows.Scan(scanned.targets[:]...); err != nil {
 				return nil, err
 			}
-			results = append(results, row)
+			results = append(results, *row)
 		}
 	}
 	if err := rows.Err(); err != nil {
@@ -88,12 +92,20 @@ func (queries *Queries) OrdersWithFish(ctx context.Context, fish string) ([]Orde
 	}
 	defer rows.Close()
 	var results []OrdersWithFishRow
-	for rows.Next() {
-		var row OrdersWithFishRow
-		if err := rows.Scan(&row.ID, &row.Customer, &row.Extras, &row.Address); err != nil {
-			return nil, err
+	if rows.Next() {
+		scanned := &struct {
+			row     OrdersWithFishRow
+			targets [4]any
+		}{}
+		row := &scanned.row
+		scanned.targets = [4]any{&row.ID, &row.Customer, &row.Extras, &row.Address}
+		for more := true; more; more = rows.Next() {
+			*row = OrdersWithFishRow{}
+			if err := rows.Scan(scanned.targets[:]...); err != nil {
+				return nil, err
+			}
+			results = append(results, *row)
 		}
-		results = append(results, row)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

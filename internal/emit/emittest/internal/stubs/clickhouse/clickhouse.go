@@ -17,7 +17,7 @@
 // strip others of their rights and dignity.
 
 // Package clickhouse stands in for github.com/ClickHouse/clickhouse-go/v2 in the runtime
-// lane of emittest: it declares Named, which generated native ClickHouse code binds every
+// lane of emittest. It declares Named, which generated native ClickHouse code binds every
 // named parameter through.
 package clickhouse
 

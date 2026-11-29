@@ -7,6 +7,13 @@
     "OutputColumns": [
       {
         "Name": "account_id",
+        "Origin": {
+          "Column": "account_id",
+          "Table": {
+            "Name": "accounts_with_latest",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "uuid",
           "EngineName": "uuid"
@@ -17,6 +24,13 @@
       },
       {
         "Name": "account_created_at",
+        "Origin": {
+          "Column": "account_created_at",
+          "Table": {
+            "Name": "accounts_with_latest",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "temporal",
           "EngineName": "timestamptz",
@@ -29,6 +43,13 @@
       },
       {
         "Name": "version_id",
+        "Origin": {
+          "Column": "version_id",
+          "Table": {
+            "Name": "accounts_with_latest",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "uuid",
           "EngineName": "uuid"
@@ -39,6 +60,13 @@
       },
       {
         "Name": "version_status",
+        "Origin": {
+          "Column": "version_status",
+          "Table": {
+            "Name": "accounts_with_latest",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -49,6 +77,13 @@
       },
       {
         "Name": "version_email",
+        "Origin": {
+          "Column": "version_email",
+          "Table": {
+            "Name": "accounts_with_latest",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -64,6 +99,13 @@
         "Kind": "param",
         "Name": "account_id",
         "Number": 1,
+        "Origin": {
+          "Column": "account_id",
+          "Table": {
+            "Name": "accounts_with_latest",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "uuid",
           "EngineName": "uuid"

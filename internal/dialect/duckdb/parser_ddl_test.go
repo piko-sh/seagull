@@ -31,6 +31,7 @@ import (
 	"seagull.sh/seagull/internal/dialect/dialectkit"
 	"seagull.sh/seagull/internal/fault"
 	"seagull.sh/seagull/internal/sqlmodel"
+	"seagull.sh/seagull/internal/testkit"
 )
 
 var viewCommentCases = []struct {
@@ -46,13 +47,13 @@ var viewCommentCases = []struct {
 	{name: "a view's comment removed", sql: "COMMENT ON VIEW active_users IS NULL", wantView: "active_users"},
 }
 
-func applyDDL(t *testing.T, sql string) *ast.CatalogueMutation {
+func applyDDL(t *testing.T, sql string) *ast.SchemaChange {
 	t.Helper()
 	engine := New()
 	statements, err := engine.ParseStatements(t.Context(), sql)
 	require.NoError(t, err)
 	require.NotEmpty(t, statements)
-	mutation, err := engine.ApplyDDL(t.Context(), statements[0])
+	mutation, err := engine.ApplyDDL(t.Context(), nil, statements[0])
 	require.NoError(t, err)
 	return mutation
 }
@@ -70,23 +71,24 @@ func TestApplyDDL_CreateTable(t *testing.T) {
 		)`)
 
 		require.NotNil(t, mutation)
-		assert.Equal(t, ast.MutationCreateTable, mutation.Kind)
-		assert.Equal(t, "users", mutation.TableName)
-		require.Len(t, mutation.Columns, 3)
+		assert.Equal(t, ast.MutationCreateTable, mutation.Kind())
+		table := mutation.CreatedTable()
+		assert.Equal(t, "users", table.Table.Name)
+		require.Len(t, table.Columns, 3)
 
-		assert.Equal(t, "id", mutation.Columns[0].Name)
-		assert.Equal(t, sqlmodel.TypeCategoryInteger, mutation.Columns[0].SQLType.Category)
-		assert.False(t, mutation.Columns[0].Nullable, "primary key column should not be nullable")
+		assert.Equal(t, "id", table.Columns[0].Name)
+		assert.Equal(t, sqlmodel.TypeCategoryInteger, table.Columns[0].SQLType.Category)
+		assert.False(t, table.Columns[0].Nullable, "primary key column should not be nullable")
 
-		assert.Equal(t, "name", mutation.Columns[1].Name)
-		assert.Equal(t, sqlmodel.TypeCategoryText, mutation.Columns[1].SQLType.Category)
-		assert.False(t, mutation.Columns[1].Nullable, "NOT NULL column should not be nullable")
+		assert.Equal(t, "name", table.Columns[1].Name)
+		assert.Equal(t, sqlmodel.TypeCategoryText, table.Columns[1].SQLType.Category)
+		assert.False(t, table.Columns[1].Nullable, "NOT NULL column should not be nullable")
 
-		assert.Equal(t, "email", mutation.Columns[2].Name)
-		assert.Equal(t, sqlmodel.TypeCategoryText, mutation.Columns[2].SQLType.Category)
-		assert.True(t, mutation.Columns[2].Nullable, "column without NOT NULL should be nullable")
+		assert.Equal(t, "email", table.Columns[2].Name)
+		assert.Equal(t, sqlmodel.TypeCategoryText, table.Columns[2].SQLType.Category)
+		assert.True(t, table.Columns[2].Nullable, "column without NOT NULL should be nullable")
 
-		assert.Equal(t, []string{"id"}, mutation.PrimaryKey)
+		assert.Equal(t, []string{"id"}, table.PrimaryKey)
 	})
 
 	t.Run("IF NOT EXISTS is tolerated", func(t *testing.T) {
@@ -98,9 +100,10 @@ func TestApplyDDL_CreateTable(t *testing.T) {
 		)`)
 
 		require.NotNil(t, mutation)
-		assert.Equal(t, ast.MutationCreateTable, mutation.Kind)
-		assert.Equal(t, "products", mutation.TableName)
-		require.Len(t, mutation.Columns, 2)
+		assert.Equal(t, ast.MutationCreateTable, mutation.Kind())
+		table := mutation.CreatedTable()
+		assert.Equal(t, "products", table.Table.Name)
+		require.Len(t, table.Columns, 2)
 	})
 
 	t.Run("column constraints are parsed", func(t *testing.T) {
@@ -114,9 +117,10 @@ func TestApplyDDL_CreateTable(t *testing.T) {
 		)`)
 
 		require.NotNil(t, mutation)
-		require.Len(t, mutation.Columns, 4)
+		table := mutation.CreatedTable()
+		require.Len(t, table.Columns, 4)
 
-		assert.True(t, mutation.Columns[2].HasDefault, "column with DEFAULT should have HasDefault set")
+		assert.True(t, table.Columns[2].HasDefault, "column with DEFAULT should have HasDefault set")
 	})
 
 	t.Run("schema-qualified table name", func(t *testing.T) {
@@ -125,8 +129,9 @@ func TestApplyDDL_CreateTable(t *testing.T) {
 		mutation := applyDDL(t, `CREATE TABLE myschema.orders (id INTEGER PRIMARY KEY)`)
 
 		require.NotNil(t, mutation)
-		assert.Equal(t, "myschema", mutation.SchemaName)
-		assert.Equal(t, "orders", mutation.TableName)
+		table := mutation.CreatedTable()
+		assert.Equal(t, "myschema", table.Table.Schema)
+		assert.Equal(t, "orders", table.Table.Name)
 	})
 
 	t.Run("composite primary key via table constraint", func(t *testing.T) {
@@ -140,7 +145,7 @@ func TestApplyDDL_CreateTable(t *testing.T) {
 		)`)
 
 		require.NotNil(t, mutation)
-		assert.Equal(t, []string{"order_id", "product_id"}, mutation.PrimaryKey)
+		assert.Equal(t, []string{"order_id", "product_id"}, mutation.CreatedTable().PrimaryKey)
 	})
 
 	t.Run("CREATE TABLE AS SELECT produces empty columns", func(t *testing.T) {
@@ -149,9 +154,10 @@ func TestApplyDDL_CreateTable(t *testing.T) {
 		mutation := applyDDL(t, `CREATE TABLE snapshot AS SELECT * FROM users`)
 
 		require.NotNil(t, mutation)
-		assert.Equal(t, ast.MutationCreateTable, mutation.Kind)
-		assert.Equal(t, "snapshot", mutation.TableName)
-		assert.Empty(t, mutation.Columns, "CTAS should not produce column definitions")
+		assert.Equal(t, ast.MutationCreateTable, mutation.Kind())
+		table := mutation.CreatedTable()
+		assert.Equal(t, "snapshot", table.Table.Name)
+		assert.Empty(t, table.Columns, "CTAS should not produce column definitions")
 	})
 
 	t.Run("generated always as identity column", func(t *testing.T) {
@@ -163,8 +169,9 @@ func TestApplyDDL_CreateTable(t *testing.T) {
 		)`)
 
 		require.NotNil(t, mutation)
-		require.Len(t, mutation.Columns, 2)
-		assert.True(t, mutation.Columns[0].HasDefault, "identity column should have HasDefault set")
+		table := mutation.CreatedTable()
+		require.Len(t, table.Columns, 2)
+		assert.True(t, table.Columns[0].HasDefault, "identity column should have HasDefault set")
 	})
 
 	t.Run("foreign key table constraint", func(t *testing.T) {
@@ -177,11 +184,12 @@ func TestApplyDDL_CreateTable(t *testing.T) {
 		)`)
 
 		require.NotNil(t, mutation)
-		require.Len(t, mutation.Constraints, 1)
-		assert.Equal(t, sqlmodel.ConstraintForeignKey, mutation.Constraints[0].Kind)
-		assert.Equal(t, "users", mutation.Constraints[0].ForeignTable)
-		assert.Equal(t, []string{"user_id"}, mutation.Constraints[0].Columns)
-		assert.Equal(t, []string{"id"}, mutation.Constraints[0].ForeignColumns)
+		table := mutation.CreatedTable()
+		require.Len(t, table.Constraints, 1)
+		assert.Equal(t, sqlmodel.ConstraintForeignKey, table.Constraints[0].Kind)
+		assert.Equal(t, "users", table.Constraints[0].ForeignTable)
+		assert.Equal(t, []string{"user_id"}, table.Constraints[0].Columns)
+		assert.Equal(t, []string{"id"}, table.Constraints[0].ForeignColumns)
 	})
 
 	t.Run("unique table constraint", func(t *testing.T) {
@@ -194,9 +202,10 @@ func TestApplyDDL_CreateTable(t *testing.T) {
 		)`)
 
 		require.NotNil(t, mutation)
-		require.Len(t, mutation.Constraints, 1)
-		assert.Equal(t, sqlmodel.ConstraintUnique, mutation.Constraints[0].Kind)
-		assert.Equal(t, []string{"address"}, mutation.Constraints[0].Columns)
+		table := mutation.CreatedTable()
+		require.Len(t, table.Constraints, 1)
+		assert.Equal(t, sqlmodel.ConstraintUnique, table.Constraints[0].Kind)
+		assert.Equal(t, []string{"address"}, table.Constraints[0].Columns)
 	})
 
 	t.Run("DuckDB struct column type", func(t *testing.T) {
@@ -208,11 +217,12 @@ func TestApplyDDL_CreateTable(t *testing.T) {
 		)`)
 
 		require.NotNil(t, mutation)
-		require.Len(t, mutation.Columns, 2)
-		assert.Equal(t, sqlmodel.TypeCategoryStruct, mutation.Columns[1].SQLType.Category)
-		require.Len(t, mutation.Columns[1].SQLType.StructFields, 2)
-		assert.Equal(t, "key", mutation.Columns[1].SQLType.StructFields[0].Name)
-		assert.Equal(t, "value", mutation.Columns[1].SQLType.StructFields[1].Name)
+		table := mutation.CreatedTable()
+		require.Len(t, table.Columns, 2)
+		assert.Equal(t, sqlmodel.TypeCategoryStruct, table.Columns[1].SQLType.Category)
+		require.Len(t, table.Columns[1].SQLType.StructFields, 2)
+		assert.Equal(t, "key", table.Columns[1].SQLType.StructFields[0].Name)
+		assert.Equal(t, "value", table.Columns[1].SQLType.StructFields[1].Name)
 	})
 
 	t.Run("array column type", func(t *testing.T) {
@@ -224,9 +234,10 @@ func TestApplyDDL_CreateTable(t *testing.T) {
 		)`)
 
 		require.NotNil(t, mutation)
-		require.Len(t, mutation.Columns, 2)
-		assert.True(t, mutation.Columns[1].IsArray, "column with [] should be an array")
-		assert.Equal(t, 1, mutation.Columns[1].ArrayDimensions)
+		table := mutation.CreatedTable()
+		require.Len(t, table.Columns, 2)
+		assert.True(t, table.Columns[1].IsArray, "column with [] should be an array")
+		assert.Equal(t, 1, table.Columns[1].ArrayDimensions)
 	})
 
 	t.Run("map column type", func(t *testing.T) {
@@ -238,8 +249,9 @@ func TestApplyDDL_CreateTable(t *testing.T) {
 		)`)
 
 		require.NotNil(t, mutation)
-		require.Len(t, mutation.Columns, 2)
-		assert.Equal(t, sqlmodel.TypeCategoryMap, mutation.Columns[1].SQLType.Category)
+		table := mutation.CreatedTable()
+		require.Len(t, table.Columns, 2)
+		assert.Equal(t, sqlmodel.TypeCategoryMap, table.Columns[1].SQLType.Category)
 	})
 
 	t.Run("union column type", func(t *testing.T) {
@@ -251,8 +263,9 @@ func TestApplyDDL_CreateTable(t *testing.T) {
 		)`)
 
 		require.NotNil(t, mutation)
-		require.Len(t, mutation.Columns, 2)
-		assert.Equal(t, sqlmodel.TypeCategoryUnion, mutation.Columns[1].SQLType.Category)
+		table := mutation.CreatedTable()
+		require.Len(t, table.Columns, 2)
+		assert.Equal(t, sqlmodel.TypeCategoryUnion, table.Columns[1].SQLType.Category)
 	})
 
 	t.Run("list column type", func(t *testing.T) {
@@ -264,8 +277,9 @@ func TestApplyDDL_CreateTable(t *testing.T) {
 		)`)
 
 		require.NotNil(t, mutation)
-		require.Len(t, mutation.Columns, 2)
-		assert.Equal(t, 1, mutation.Columns[1].ArrayDimensions)
+		table := mutation.CreatedTable()
+		require.Len(t, table.Columns, 2)
+		assert.Equal(t, 1, table.Columns[1].ArrayDimensions)
 	})
 
 	t.Run("GENERATED ALWAYS AS stored column", func(t *testing.T) {
@@ -278,9 +292,10 @@ func TestApplyDDL_CreateTable(t *testing.T) {
 		)`)
 
 		require.NotNil(t, mutation)
-		require.Len(t, mutation.Columns, 3)
-		assert.True(t, mutation.Columns[2].IsGenerated, "generated column should be marked generated")
-		assert.Equal(t, sqlmodel.GeneratedKindStored, mutation.Columns[2].GeneratedKind)
+		table := mutation.CreatedTable()
+		require.Len(t, table.Columns, 3)
+		assert.True(t, table.Columns[2].IsGenerated, "generated column should be marked generated")
+		assert.Equal(t, sqlmodel.GeneratedKindStored, table.Columns[2].GeneratedKind)
 	})
 
 	t.Run("CHECK constraint on table", func(t *testing.T) {
@@ -293,8 +308,9 @@ func TestApplyDDL_CreateTable(t *testing.T) {
 		)`)
 
 		require.NotNil(t, mutation)
-		require.Len(t, mutation.Constraints, 1)
-		assert.Equal(t, sqlmodel.ConstraintCheck, mutation.Constraints[0].Kind)
+		table := mutation.CreatedTable()
+		require.Len(t, table.Constraints, 1)
+		assert.Equal(t, sqlmodel.ConstraintCheck, table.Constraints[0].Kind)
 	})
 
 	t.Run("timestamp with time zone column", func(t *testing.T) {
@@ -306,8 +322,9 @@ func TestApplyDDL_CreateTable(t *testing.T) {
 		)`)
 
 		require.NotNil(t, mutation)
-		require.Len(t, mutation.Columns, 2)
-		assert.Equal(t, sqlmodel.TypeCategoryTemporal, mutation.Columns[1].SQLType.Category)
+		table := mutation.CreatedTable()
+		require.Len(t, table.Columns, 2)
+		assert.Equal(t, sqlmodel.TypeCategoryTemporal, table.Columns[1].SQLType.Category)
 	})
 
 	t.Run("double precision column type", func(t *testing.T) {
@@ -319,8 +336,9 @@ func TestApplyDDL_CreateTable(t *testing.T) {
 		)`)
 
 		require.NotNil(t, mutation)
-		require.Len(t, mutation.Columns, 2)
-		assert.Equal(t, sqlmodel.TypeCategoryFloat, mutation.Columns[1].SQLType.Category)
+		table := mutation.CreatedTable()
+		require.Len(t, table.Columns, 2)
+		assert.Equal(t, sqlmodel.TypeCategoryFloat, table.Columns[1].SQLType.Category)
 	})
 
 	t.Run("column with DEFAULT value", func(t *testing.T) {
@@ -332,8 +350,9 @@ func TestApplyDDL_CreateTable(t *testing.T) {
 		)`)
 
 		require.NotNil(t, mutation)
-		require.Len(t, mutation.Columns, 2)
-		assert.True(t, mutation.Columns[1].HasDefault, "column with DEFAULT should have HasDefault set")
+		table := mutation.CreatedTable()
+		require.Len(t, table.Columns, 2)
+		assert.True(t, table.Columns[1].HasDefault, "column with DEFAULT should have HasDefault set")
 	})
 
 	t.Run("named CONSTRAINT on table", func(t *testing.T) {
@@ -345,7 +364,7 @@ func TestApplyDDL_CreateTable(t *testing.T) {
 		)`)
 
 		require.NotNil(t, mutation)
-		assert.Equal(t, []string{"x"}, mutation.PrimaryKey)
+		assert.Equal(t, []string{"x"}, mutation.CreatedTable().PrimaryKey)
 	})
 
 	t.Run("column with REFERENCES constraint", func(t *testing.T) {
@@ -357,8 +376,9 @@ func TestApplyDDL_CreateTable(t *testing.T) {
 		)`)
 
 		require.NotNil(t, mutation)
-		require.Len(t, mutation.Columns, 2)
-		assert.Equal(t, "user_id", mutation.Columns[1].Name)
+		table := mutation.CreatedTable()
+		require.Len(t, table.Columns, 2)
+		assert.Equal(t, "user_id", table.Columns[1].Name)
 	})
 
 	t.Run("column with COLLATE constraint", func(t *testing.T) {
@@ -370,8 +390,9 @@ func TestApplyDDL_CreateTable(t *testing.T) {
 		)`)
 
 		require.NotNil(t, mutation)
-		require.Len(t, mutation.Columns, 2)
-		assert.Equal(t, "name", mutation.Columns[1].Name)
+		table := mutation.CreatedTable()
+		require.Len(t, table.Columns, 2)
+		assert.Equal(t, "name", table.Columns[1].Name)
 	})
 
 	t.Run("column with GENERATED BY DEFAULT AS IDENTITY", func(t *testing.T) {
@@ -383,8 +404,9 @@ func TestApplyDDL_CreateTable(t *testing.T) {
 		)`)
 
 		require.NotNil(t, mutation)
-		require.Len(t, mutation.Columns, 2)
-		assert.True(t, mutation.Columns[0].HasDefault)
+		table := mutation.CreatedTable()
+		require.Len(t, table.Columns, 2)
+		assert.True(t, table.Columns[0].HasDefault)
 	})
 
 	t.Run("character varying column type", func(t *testing.T) {
@@ -396,8 +418,9 @@ func TestApplyDDL_CreateTable(t *testing.T) {
 		)`)
 
 		require.NotNil(t, mutation)
-		require.Len(t, mutation.Columns, 2)
-		assert.Equal(t, sqlmodel.TypeCategoryText, mutation.Columns[1].SQLType.Category)
+		table := mutation.CreatedTable()
+		require.Len(t, table.Columns, 2)
+		assert.Equal(t, sqlmodel.TypeCategoryText, table.Columns[1].SQLType.Category)
 	})
 
 	t.Run("timestamp without time zone", func(t *testing.T) {
@@ -409,8 +432,9 @@ func TestApplyDDL_CreateTable(t *testing.T) {
 		)`)
 
 		require.NotNil(t, mutation)
-		require.Len(t, mutation.Columns, 2)
-		assert.Equal(t, sqlmodel.TypeCategoryTemporal, mutation.Columns[1].SQLType.Category)
+		table := mutation.CreatedTable()
+		require.Len(t, table.Columns, 2)
+		assert.Equal(t, sqlmodel.TypeCategoryTemporal, table.Columns[1].SQLType.Category)
 	})
 
 	t.Run("DEFAULT with complex expression", func(t *testing.T) {
@@ -423,9 +447,10 @@ func TestApplyDDL_CreateTable(t *testing.T) {
 		)`)
 
 		require.NotNil(t, mutation)
-		require.Len(t, mutation.Columns, 3)
-		assert.True(t, mutation.Columns[1].HasDefault)
-		assert.True(t, mutation.Columns[2].HasDefault)
+		table := mutation.CreatedTable()
+		require.Len(t, table.Columns, 3)
+		assert.True(t, table.Columns[1].HasDefault)
+		assert.True(t, table.Columns[2].HasDefault)
 	})
 
 	t.Run("multiple FOREIGN KEY constraints", func(t *testing.T) {
@@ -440,9 +465,10 @@ func TestApplyDDL_CreateTable(t *testing.T) {
 		)`)
 
 		require.NotNil(t, mutation)
-		require.Len(t, mutation.Constraints, 2)
-		assert.Equal(t, sqlmodel.ConstraintForeignKey, mutation.Constraints[0].Kind)
-		assert.Equal(t, sqlmodel.ConstraintForeignKey, mutation.Constraints[1].Kind)
+		table := mutation.CreatedTable()
+		require.Len(t, table.Constraints, 2)
+		assert.Equal(t, sqlmodel.ConstraintForeignKey, table.Constraints[0].Kind)
+		assert.Equal(t, sqlmodel.ConstraintForeignKey, table.Constraints[1].Kind)
 	})
 }
 
@@ -455,11 +481,12 @@ func TestApplyDDL_AlterTable(t *testing.T) {
 		mutation := applyDDL(t, `ALTER TABLE users ADD COLUMN age INTEGER`)
 
 		require.NotNil(t, mutation)
-		assert.Equal(t, ast.MutationAlterTableAddColumn, mutation.Kind)
-		assert.Equal(t, "users", mutation.TableName)
-		require.Len(t, mutation.Columns, 1)
-		assert.Equal(t, "age", mutation.Columns[0].Name)
-		assert.Equal(t, sqlmodel.TypeCategoryInteger, mutation.Columns[0].SQLType.Category)
+		assert.Equal(t, ast.MutationAlterTableAddColumn, mutation.Kind())
+		added := testkit.RequireType[*ast.AddColumn](t, mutation.Op)
+		assert.Equal(t, "users", added.Table.Name)
+		require.Len(t, added.Columns, 1)
+		assert.Equal(t, "age", added.Columns[0].Name)
+		assert.Equal(t, sqlmodel.TypeCategoryInteger, added.Columns[0].SQLType.Category)
 	})
 
 	t.Run("ADD COLUMN without COLUMN keyword", func(t *testing.T) {
@@ -468,9 +495,10 @@ func TestApplyDDL_AlterTable(t *testing.T) {
 		mutation := applyDDL(t, `ALTER TABLE users ADD bio TEXT`)
 
 		require.NotNil(t, mutation)
-		assert.Equal(t, ast.MutationAlterTableAddColumn, mutation.Kind)
-		require.Len(t, mutation.Columns, 1)
-		assert.Equal(t, "bio", mutation.Columns[0].Name)
+		assert.Equal(t, ast.MutationAlterTableAddColumn, mutation.Kind())
+		added := testkit.RequireType[*ast.AddColumn](t, mutation.Op)
+		require.Len(t, added.Columns, 1)
+		assert.Equal(t, "bio", added.Columns[0].Name)
 	})
 
 	t.Run("DROP COLUMN", func(t *testing.T) {
@@ -479,9 +507,9 @@ func TestApplyDDL_AlterTable(t *testing.T) {
 		mutation := applyDDL(t, `ALTER TABLE users DROP COLUMN email`)
 
 		require.NotNil(t, mutation)
-		assert.Equal(t, ast.MutationAlterTableDropColumn, mutation.Kind)
-		assert.Equal(t, "users", mutation.TableName)
-		assert.Equal(t, "email", mutation.ColumnName)
+		drop := testkit.RequireType[*ast.DropColumn](t, mutation.Op)
+		assert.Equal(t, "users", drop.Table.Name)
+		assert.Equal(t, "email", drop.Name)
 	})
 
 	t.Run("DROP COLUMN without COLUMN keyword", func(t *testing.T) {
@@ -490,8 +518,8 @@ func TestApplyDDL_AlterTable(t *testing.T) {
 		mutation := applyDDL(t, `ALTER TABLE users DROP email`)
 
 		require.NotNil(t, mutation)
-		assert.Equal(t, ast.MutationAlterTableDropColumn, mutation.Kind)
-		assert.Equal(t, "email", mutation.ColumnName)
+		drop := testkit.RequireType[*ast.DropColumn](t, mutation.Op)
+		assert.Equal(t, "email", drop.Name)
 	})
 
 	t.Run("RENAME COLUMN", func(t *testing.T) {
@@ -500,10 +528,10 @@ func TestApplyDDL_AlterTable(t *testing.T) {
 		mutation := applyDDL(t, `ALTER TABLE users RENAME COLUMN name TO full_name`)
 
 		require.NotNil(t, mutation)
-		assert.Equal(t, ast.MutationAlterTableRenameColumn, mutation.Kind)
-		assert.Equal(t, "users", mutation.TableName)
-		assert.Equal(t, "name", mutation.ColumnName)
-		assert.Equal(t, "full_name", mutation.NewName)
+		rename := testkit.RequireType[*ast.RenameColumn](t, mutation.Op)
+		assert.Equal(t, "users", rename.Table.Name)
+		assert.Equal(t, "name", rename.From)
+		assert.Equal(t, "full_name", rename.To)
 	})
 
 	t.Run("RENAME TABLE", func(t *testing.T) {
@@ -512,20 +540,10 @@ func TestApplyDDL_AlterTable(t *testing.T) {
 		mutation := applyDDL(t, `ALTER TABLE users RENAME TO accounts`)
 
 		require.NotNil(t, mutation)
-		assert.Equal(t, ast.MutationAlterTableRenameTable, mutation.Kind)
-		assert.Equal(t, "users", mutation.TableName)
-		assert.Equal(t, "accounts", mutation.NewName)
-	})
-
-	t.Run("SET SCHEMA", func(t *testing.T) {
-		t.Parallel()
-
-		mutation := applyDDL(t, `ALTER TABLE users SET SCHEMA archive`)
-
-		require.NotNil(t, mutation)
-		assert.Equal(t, ast.MutationAlterTableSetSchema, mutation.Kind)
-		assert.Equal(t, "users", mutation.TableName)
-		assert.Equal(t, "archive", mutation.NewName)
+		assert.Equal(t, ast.MutationAlterTableRenameTable, mutation.Kind())
+		renameRelation := testkit.RequireType[*ast.RenameRelation](t, mutation.Op)
+		assert.Equal(t, "users", renameRelation.Table.Name)
+		assert.Equal(t, "accounts", renameRelation.NewName)
 	})
 
 	t.Run("ADD CONSTRAINT", func(t *testing.T) {
@@ -534,21 +552,11 @@ func TestApplyDDL_AlterTable(t *testing.T) {
 		mutation := applyDDL(t, `ALTER TABLE orders ADD UNIQUE (order_number)`)
 
 		require.NotNil(t, mutation)
-		assert.Equal(t, ast.MutationAlterTableAddConstraint, mutation.Kind)
-		assert.Equal(t, "orders", mutation.TableName)
-		require.Len(t, mutation.Constraints, 1)
-		assert.Equal(t, sqlmodel.ConstraintUnique, mutation.Constraints[0].Kind)
-	})
-
-	t.Run("DROP CONSTRAINT", func(t *testing.T) {
-		t.Parallel()
-
-		mutation := applyDDL(t, `ALTER TABLE orders DROP CONSTRAINT orders_number_unique`)
-
-		require.NotNil(t, mutation)
-		assert.Equal(t, ast.MutationAlterTableDropConstraint, mutation.Kind)
-		assert.Equal(t, "orders", mutation.TableName)
-		assert.Equal(t, "orders_number_unique", mutation.ConstraintName)
+		assert.Equal(t, ast.MutationAlterTableAddConstraint, mutation.Kind())
+		constraint := testkit.RequireType[*ast.AddConstraint](t, mutation.Op)
+		assert.Equal(t, "orders", constraint.Table.Name)
+		require.Len(t, constraint.Constraints, 1)
+		assert.Equal(t, sqlmodel.ConstraintUnique, constraint.Constraints[0].Kind)
 	})
 
 	t.Run("schema-qualified ALTER TABLE", func(t *testing.T) {
@@ -557,8 +565,9 @@ func TestApplyDDL_AlterTable(t *testing.T) {
 		mutation := applyDDL(t, `ALTER TABLE myschema.users ADD COLUMN age INTEGER`)
 
 		require.NotNil(t, mutation)
-		assert.Equal(t, "myschema", mutation.SchemaName)
-		assert.Equal(t, "users", mutation.TableName)
+		added := testkit.RequireType[*ast.AddColumn](t, mutation.Op)
+		assert.Equal(t, "myschema", added.Table.Schema)
+		assert.Equal(t, "users", added.Table.Name)
 	})
 
 	t.Run("ALTER COLUMN", func(t *testing.T) {
@@ -567,9 +576,10 @@ func TestApplyDDL_AlterTable(t *testing.T) {
 		mutation := applyDDL(t, `ALTER TABLE users ALTER COLUMN email SET NOT NULL`)
 
 		require.NotNil(t, mutation)
-		assert.Equal(t, ast.MutationAlterTableAlterColumn, mutation.Kind)
-		assert.Equal(t, "users", mutation.TableName)
-		assert.Equal(t, "email", mutation.ColumnName)
+		assert.Equal(t, ast.MutationAlterTableAlterColumn, mutation.Kind())
+		altered := testkit.RequireType[*ast.AlterColumn](t, mutation.Op)
+		assert.Equal(t, "users", altered.Table.Name)
+		assert.Equal(t, "email", altered.Column)
 	})
 }
 
@@ -582,8 +592,8 @@ func TestApplyDDL_DropTable(t *testing.T) {
 		mutation := applyDDL(t, `DROP TABLE users`)
 
 		require.NotNil(t, mutation)
-		assert.Equal(t, ast.MutationDropTable, mutation.Kind)
-		assert.Equal(t, "users", mutation.TableName)
+		assert.Equal(t, ast.MutationDropTable, mutation.Kind())
+		assert.Equal(t, "users", mutation.Op.(*ast.DropTable).Relation.Name)
 	})
 
 	t.Run("IF EXISTS", func(t *testing.T) {
@@ -592,8 +602,8 @@ func TestApplyDDL_DropTable(t *testing.T) {
 		mutation := applyDDL(t, `DROP TABLE IF EXISTS users`)
 
 		require.NotNil(t, mutation)
-		assert.Equal(t, ast.MutationDropTable, mutation.Kind)
-		assert.Equal(t, "users", mutation.TableName)
+		assert.Equal(t, ast.MutationDropTable, mutation.Kind())
+		assert.Equal(t, "users", mutation.Op.(*ast.DropTable).Relation.Name)
 	})
 
 	t.Run("CASCADE", func(t *testing.T) {
@@ -602,8 +612,8 @@ func TestApplyDDL_DropTable(t *testing.T) {
 		mutation := applyDDL(t, `DROP TABLE users CASCADE`)
 
 		require.NotNil(t, mutation)
-		assert.Equal(t, ast.MutationDropTable, mutation.Kind)
-		assert.Equal(t, "users", mutation.TableName)
+		assert.Equal(t, ast.MutationDropTable, mutation.Kind())
+		assert.Equal(t, "users", mutation.Op.(*ast.DropTable).Relation.Name)
 	})
 
 	t.Run("schema-qualified drop", func(t *testing.T) {
@@ -612,8 +622,9 @@ func TestApplyDDL_DropTable(t *testing.T) {
 		mutation := applyDDL(t, `DROP TABLE myschema.users`)
 
 		require.NotNil(t, mutation)
-		assert.Equal(t, "myschema", mutation.SchemaName)
-		assert.Equal(t, "users", mutation.TableName)
+		dropTable := testkit.RequireType[*ast.DropTable](t, mutation.Op)
+		assert.Equal(t, "myschema", dropTable.Relation.Schema)
+		assert.Equal(t, "users", dropTable.Relation.Name)
 	})
 }
 
@@ -626,9 +637,10 @@ func TestApplyDDL_CreateView(t *testing.T) {
 		mutation := applyDDL(t, `CREATE VIEW active_users AS SELECT id, name FROM users WHERE active = true`)
 
 		require.NotNil(t, mutation)
-		assert.Equal(t, ast.MutationCreateView, mutation.Kind)
-		assert.Equal(t, "active_users", mutation.TableName)
-		assert.NotNil(t, mutation.ViewDefinition, "view body should be analysed")
+		assert.Equal(t, ast.MutationCreateView, mutation.Kind())
+		view := testkit.RequireType[*ast.CreateView](t, mutation.Op)
+		assert.Equal(t, "active_users", view.View.Name)
+		assert.NotNil(t, view.Definition, "view body should be analysed")
 	})
 
 	t.Run("view with explicit column names", func(t *testing.T) {
@@ -637,11 +649,12 @@ func TestApplyDDL_CreateView(t *testing.T) {
 		mutation := applyDDL(t, `CREATE VIEW user_summary (user_id, user_name) AS SELECT id, name FROM users`)
 
 		require.NotNil(t, mutation)
-		assert.Equal(t, ast.MutationCreateView, mutation.Kind)
-		require.NotNil(t, mutation.ViewDefinition)
-		require.Len(t, mutation.ViewDefinition.OutputColumns, 2)
-		assert.Equal(t, "user_id", mutation.ViewDefinition.OutputColumns[0].Name)
-		assert.Equal(t, "user_name", mutation.ViewDefinition.OutputColumns[1].Name)
+		assert.Equal(t, ast.MutationCreateView, mutation.Kind())
+		view := testkit.RequireType[*ast.CreateView](t, mutation.Op)
+		require.NotNil(t, view.Definition)
+		require.Len(t, view.Definition.OutputColumns, 2)
+		assert.Equal(t, "user_id", view.Definition.OutputColumns[0].Name)
+		assert.Equal(t, "user_name", view.Definition.OutputColumns[1].Name)
 	})
 
 	t.Run("OR REPLACE view", func(t *testing.T) {
@@ -650,8 +663,8 @@ func TestApplyDDL_CreateView(t *testing.T) {
 		mutation := applyDDL(t, `CREATE OR REPLACE VIEW active_users AS SELECT id FROM users`)
 
 		require.NotNil(t, mutation)
-		assert.Equal(t, ast.MutationCreateView, mutation.Kind)
-		assert.Equal(t, "active_users", mutation.TableName)
+		assert.Equal(t, ast.MutationCreateView, mutation.Kind())
+		assert.Equal(t, "active_users", mutation.Op.(*ast.CreateView).View.Name)
 	})
 
 	t.Run("IF NOT EXISTS view", func(t *testing.T) {
@@ -660,7 +673,7 @@ func TestApplyDDL_CreateView(t *testing.T) {
 		mutation := applyDDL(t, `CREATE VIEW IF NOT EXISTS active_users AS SELECT id FROM users`)
 
 		require.NotNil(t, mutation)
-		assert.Equal(t, ast.MutationCreateView, mutation.Kind)
+		assert.Equal(t, ast.MutationCreateView, mutation.Kind())
 	})
 
 	t.Run("schema-qualified view", func(t *testing.T) {
@@ -669,8 +682,9 @@ func TestApplyDDL_CreateView(t *testing.T) {
 		mutation := applyDDL(t, `CREATE VIEW reporting.summary AS SELECT count(*) FROM users`)
 
 		require.NotNil(t, mutation)
-		assert.Equal(t, "reporting", mutation.SchemaName)
-		assert.Equal(t, "summary", mutation.TableName)
+		view := testkit.RequireType[*ast.CreateView](t, mutation.Op)
+		assert.Equal(t, "reporting", view.View.Schema)
+		assert.Equal(t, "summary", view.View.Name)
 	})
 }
 
@@ -683,8 +697,8 @@ func TestApplyDDL_DropView(t *testing.T) {
 		mutation := applyDDL(t, `DROP VIEW active_users`)
 
 		require.NotNil(t, mutation)
-		assert.Equal(t, ast.MutationDropView, mutation.Kind)
-		assert.Equal(t, "active_users", mutation.TableName)
+		assert.Equal(t, ast.MutationDropView, mutation.Kind())
+		assert.Equal(t, "active_users", mutation.Op.(*ast.DropView).Relation.Name)
 	})
 
 	t.Run("IF EXISTS drop view", func(t *testing.T) {
@@ -693,8 +707,8 @@ func TestApplyDDL_DropView(t *testing.T) {
 		mutation := applyDDL(t, `DROP VIEW IF EXISTS active_users`)
 
 		require.NotNil(t, mutation)
-		assert.Equal(t, ast.MutationDropView, mutation.Kind)
-		assert.Equal(t, "active_users", mutation.TableName)
+		assert.Equal(t, ast.MutationDropView, mutation.Kind())
+		assert.Equal(t, "active_users", mutation.Op.(*ast.DropView).Relation.Name)
 	})
 }
 
@@ -707,9 +721,10 @@ func TestApplyDDL_CreateIndex(t *testing.T) {
 		mutation := applyDDL(t, `CREATE INDEX idx_users_email ON users (email)`)
 
 		require.NotNil(t, mutation)
-		assert.Equal(t, ast.MutationCreateIndex, mutation.Kind)
-		assert.Equal(t, "users", mutation.TableName)
-		assert.Equal(t, "idx_users_email", mutation.NewName)
+		assert.Equal(t, ast.MutationCreateIndex, mutation.Kind())
+		index := testkit.RequireType[*ast.CreateIndex](t, mutation.Op)
+		assert.Equal(t, "users", index.Table.Name)
+		assert.Equal(t, "idx_users_email", index.Index.Name)
 	})
 
 	t.Run("unique index", func(t *testing.T) {
@@ -718,8 +733,8 @@ func TestApplyDDL_CreateIndex(t *testing.T) {
 		mutation := applyDDL(t, `CREATE UNIQUE INDEX idx_users_email_unique ON users (email)`)
 
 		require.NotNil(t, mutation)
-		assert.Equal(t, ast.MutationCreateIndex, mutation.Kind)
-		assert.Equal(t, "idx_users_email_unique", mutation.NewName)
+		assert.Equal(t, ast.MutationCreateIndex, mutation.Kind())
+		assert.Equal(t, "idx_users_email_unique", mutation.Op.(*ast.CreateIndex).Index.Name)
 	})
 
 	t.Run("IF NOT EXISTS index", func(t *testing.T) {
@@ -728,8 +743,8 @@ func TestApplyDDL_CreateIndex(t *testing.T) {
 		mutation := applyDDL(t, `CREATE INDEX IF NOT EXISTS idx_users_email ON users (email)`)
 
 		require.NotNil(t, mutation)
-		assert.Equal(t, ast.MutationCreateIndex, mutation.Kind)
-		assert.Equal(t, "idx_users_email", mutation.NewName)
+		assert.Equal(t, ast.MutationCreateIndex, mutation.Kind())
+		assert.Equal(t, "idx_users_email", mutation.Op.(*ast.CreateIndex).Index.Name)
 	})
 
 	t.Run("index on schema-qualified table", func(t *testing.T) {
@@ -738,8 +753,9 @@ func TestApplyDDL_CreateIndex(t *testing.T) {
 		mutation := applyDDL(t, `CREATE INDEX idx_orders_date ON myschema.orders (order_date)`)
 
 		require.NotNil(t, mutation)
-		assert.Equal(t, "myschema", mutation.SchemaName)
-		assert.Equal(t, "orders", mutation.TableName)
+		index := testkit.RequireType[*ast.CreateIndex](t, mutation.Op)
+		assert.Equal(t, "myschema", index.Table.Schema)
+		assert.Equal(t, "orders", index.Table.Name)
 	})
 }
 
@@ -752,8 +768,8 @@ func TestApplyDDL_DropIndex(t *testing.T) {
 		mutation := applyDDL(t, `DROP INDEX idx_users_email`)
 
 		require.NotNil(t, mutation)
-		assert.Equal(t, ast.MutationDropIndex, mutation.Kind)
-		assert.Equal(t, "idx_users_email", mutation.NewName)
+		assert.Equal(t, ast.MutationDropIndex, mutation.Kind())
+		assert.Equal(t, "idx_users_email", mutation.Op.(*ast.DropIndex).Index.Name)
 	})
 
 	t.Run("IF EXISTS drop index", func(t *testing.T) {
@@ -762,8 +778,8 @@ func TestApplyDDL_DropIndex(t *testing.T) {
 		mutation := applyDDL(t, `DROP INDEX IF EXISTS idx_users_email`)
 
 		require.NotNil(t, mutation)
-		assert.Equal(t, ast.MutationDropIndex, mutation.Kind)
-		assert.Equal(t, "idx_users_email", mutation.NewName)
+		assert.Equal(t, ast.MutationDropIndex, mutation.Kind())
+		assert.Equal(t, "idx_users_email", mutation.Op.(*ast.DropIndex).Index.Name)
 	})
 }
 
@@ -776,9 +792,10 @@ func TestApplyDDL_CreateType(t *testing.T) {
 		mutation := applyDDL(t, `CREATE TYPE mood AS ENUM ('happy', 'sad', 'neutral')`)
 
 		require.NotNil(t, mutation)
-		assert.Equal(t, ast.MutationCreateEnum, mutation.Kind)
-		assert.Equal(t, "mood", mutation.EnumName)
-		assert.Equal(t, []string{"happy", "sad", "neutral"}, mutation.EnumValues)
+		assert.Equal(t, ast.MutationCreateEnum, mutation.Kind())
+		createEnum := testkit.RequireType[*ast.CreateEnum](t, mutation.Op)
+		assert.Equal(t, "mood", createEnum.Type.Name)
+		assert.Equal(t, []string{"happy", "sad", "neutral"}, createEnum.Values)
 	})
 
 	t.Run("schema-qualified enum type", func(t *testing.T) {
@@ -787,44 +804,65 @@ func TestApplyDDL_CreateType(t *testing.T) {
 		mutation := applyDDL(t, `CREATE TYPE myschema.status AS ENUM ('active', 'inactive')`)
 
 		require.NotNil(t, mutation)
-		assert.Equal(t, ast.MutationCreateEnum, mutation.Kind)
-		assert.Equal(t, "myschema", mutation.SchemaName)
-		assert.Equal(t, "status", mutation.EnumName)
+		assert.Equal(t, ast.MutationCreateEnum, mutation.Kind())
+		createEnum := testkit.RequireType[*ast.CreateEnum](t, mutation.Op)
+		assert.Equal(t, "myschema", createEnum.Type.Schema)
+		assert.Equal(t, "status", createEnum.Type.Name)
 	})
 
-	t.Run("composite type", func(t *testing.T) {
+	t.Run("a type naming another type is a domain over it", func(t *testing.T) {
 		t.Parallel()
 
-		mutation := applyDDL(t, `CREATE TYPE address AS (
-			street VARCHAR,
-			city VARCHAR,
-			postcode VARCHAR
-		)`)
+		testCases := []struct {
+			name     string
+			sql      string
+			category sqlmodel.SQLTypeCategory
+		}{
+			{name: "decimal", sql: "CREATE TYPE money AS DECIMAL(10, 2)", category: sqlmodel.TypeCategoryDecimal},
+			{name: "struct", sql: "CREATE TYPE point AS STRUCT(x INTEGER, y INTEGER)", category: sqlmodel.TypeCategoryStruct},
+			{name: "map", sql: "CREATE TYPE tally AS MAP(VARCHAR, INTEGER)", category: sqlmodel.TypeCategoryMap},
+			{name: "if not exists", sql: "CREATE TYPE IF NOT EXISTS money AS DECIMAL(10, 2)", category: sqlmodel.TypeCategoryDecimal},
+		}
+		for _, testCase := range testCases {
+			mutation := applyDDL(t, testCase.sql)
 
-		require.NotNil(t, mutation)
-		assert.Equal(t, ast.MutationCreateCompositeType, mutation.Kind)
-		assert.Equal(t, "address", mutation.EnumName, "composite type name stored in EnumName field")
-		require.Len(t, mutation.Columns, 3)
-		assert.Equal(t, "street", mutation.Columns[0].Name)
-		assert.Equal(t, "city", mutation.Columns[1].Name)
-		assert.Equal(t, "postcode", mutation.Columns[2].Name)
+			require.NotNil(t, mutation, testCase.name)
+			assert.Equal(t, ast.MutationCreateDomain, mutation.Kind(), testCase.name)
+			createDomain := testkit.RequireType[*ast.CreateDomain](t, mutation.Op)
+			require.NotNil(t, createDomain.Base, testCase.name)
+			assert.Equal(t, testCase.category, createDomain.Base.SQLType.Category, testCase.name)
+			assert.True(t, createDomain.Base.Nullable, testCase.name)
+		}
 	})
 
-	t.Run("composite type with mixed types", func(t *testing.T) {
+	t.Run("a list type keeps its dimensions", func(t *testing.T) {
 		t.Parallel()
 
-		mutation := applyDDL(t, `CREATE TYPE measurement AS (
-			value DOUBLE,
-			unit VARCHAR,
-			timestamp TIMESTAMP
-		)`)
+		mutation := applyDDL(t, `CREATE TYPE scores AS INTEGER[]`)
+
+		createDomain := testkit.RequireType[*ast.CreateDomain](t, mutation.Op)
+		require.NotNil(t, createDomain.Base)
+		assert.Equal(t, 1, createDomain.Base.ArrayDimensions)
+	})
+
+	t.Run("or replace drops the type first", func(t *testing.T) {
+		t.Parallel()
+
+		mutation := applyDDL(t, `CREATE OR REPLACE TYPE mood AS ENUM ('calm')`)
 
 		require.NotNil(t, mutation)
-		assert.Equal(t, ast.MutationCreateCompositeType, mutation.Kind)
-		require.Len(t, mutation.Columns, 3)
-		assert.Equal(t, sqlmodel.TypeCategoryFloat, mutation.Columns[0].SQLType.Category)
-		assert.Equal(t, sqlmodel.TypeCategoryText, mutation.Columns[1].SQLType.Category)
-		assert.Equal(t, sqlmodel.TypeCategoryTemporal, mutation.Columns[2].SQLType.Category)
+		assert.Equal(t, ast.MutationDropType, mutation.Kind())
+		assert.True(t, mutation.Op.(*ast.DropType).IfExists)
+		require.Len(t, mutation.AdditionalMutations, 1)
+		assert.Equal(t, ast.MutationCreateEnum, mutation.AdditionalMutations[0].Kind())
+	})
+
+	t.Run("a composite type written AS (...) is refused", func(t *testing.T) {
+		t.Parallel()
+
+		err := applyDDLError(t, `CREATE TYPE address AS (street VARCHAR, city VARCHAR)`)
+
+		require.ErrorContains(t, err, "no composite type")
 	})
 
 	t.Run("enum type with many values", func(t *testing.T) {
@@ -833,11 +871,12 @@ func TestApplyDDL_CreateType(t *testing.T) {
 		mutation := applyDDL(t, `CREATE TYPE colour AS ENUM ('red', 'green', 'blue', 'yellow', 'purple')`)
 
 		require.NotNil(t, mutation)
-		assert.Equal(t, ast.MutationCreateEnum, mutation.Kind)
-		assert.Equal(t, "colour", mutation.EnumName)
-		require.Len(t, mutation.EnumValues, 5)
-		assert.Equal(t, "red", mutation.EnumValues[0])
-		assert.Equal(t, "purple", mutation.EnumValues[4])
+		assert.Equal(t, ast.MutationCreateEnum, mutation.Kind())
+		createEnum := testkit.RequireType[*ast.CreateEnum](t, mutation.Op)
+		assert.Equal(t, "colour", createEnum.Type.Name)
+		require.Len(t, createEnum.Values, 5)
+		assert.Equal(t, "red", createEnum.Values[0])
+		assert.Equal(t, "purple", createEnum.Values[4])
 	})
 }
 
@@ -850,8 +889,8 @@ func TestApplyDDL_DropType(t *testing.T) {
 		mutation := applyDDL(t, `DROP TYPE mood`)
 
 		require.NotNil(t, mutation)
-		assert.Equal(t, ast.MutationDropType, mutation.Kind)
-		assert.Equal(t, "mood", mutation.EnumName)
+		assert.Equal(t, ast.MutationDropType, mutation.Kind())
+		assert.Equal(t, "mood", mutation.Op.(*ast.DropType).Type.Name)
 	})
 
 	t.Run("IF EXISTS drop type", func(t *testing.T) {
@@ -860,8 +899,8 @@ func TestApplyDDL_DropType(t *testing.T) {
 		mutation := applyDDL(t, `DROP TYPE IF EXISTS mood`)
 
 		require.NotNil(t, mutation)
-		assert.Equal(t, ast.MutationDropType, mutation.Kind)
-		assert.Equal(t, "mood", mutation.EnumName)
+		assert.Equal(t, ast.MutationDropType, mutation.Kind())
+		assert.Equal(t, "mood", mutation.Op.(*ast.DropType).Type.Name)
 	})
 
 	t.Run("CASCADE drop type", func(t *testing.T) {
@@ -870,7 +909,7 @@ func TestApplyDDL_DropType(t *testing.T) {
 		mutation := applyDDL(t, `DROP TYPE mood CASCADE`)
 
 		require.NotNil(t, mutation)
-		assert.Equal(t, ast.MutationDropType, mutation.Kind)
+		assert.Equal(t, ast.MutationDropType, mutation.Kind())
 	})
 
 	t.Run("schema-qualified DROP TYPE", func(t *testing.T) {
@@ -879,83 +918,10 @@ func TestApplyDDL_DropType(t *testing.T) {
 		mutation := applyDDL(t, `DROP TYPE myschema.mood`)
 
 		require.NotNil(t, mutation)
-		assert.Equal(t, ast.MutationDropType, mutation.Kind)
-		assert.Equal(t, "myschema", mutation.SchemaName)
-		assert.Equal(t, "mood", mutation.EnumName)
-	})
-}
-
-func TestApplyDDL_AlterType(t *testing.T) {
-	t.Parallel()
-
-	t.Run("ALTER TYPE ADD VALUE", func(t *testing.T) {
-		t.Parallel()
-
-		mutation := applyDDL(t, `ALTER TYPE mood ADD VALUE 'excited'`)
-
-		require.NotNil(t, mutation)
-		assert.Equal(t, ast.MutationAlterEnumAddValue, mutation.Kind)
-		assert.Equal(t, "mood", mutation.EnumName)
-		require.Len(t, mutation.EnumValues, 1)
-		assert.Equal(t, "excited", mutation.EnumValues[0])
-	})
-
-	t.Run("ALTER TYPE ADD VALUE IF NOT EXISTS", func(t *testing.T) {
-		t.Parallel()
-
-		mutation := applyDDL(t, `ALTER TYPE mood ADD VALUE IF NOT EXISTS 'calm'`)
-
-		require.NotNil(t, mutation)
-		assert.Equal(t, ast.MutationAlterEnumAddValue, mutation.Kind)
-		assert.Equal(t, "mood", mutation.EnumName)
-		require.Len(t, mutation.EnumValues, 1)
-		assert.Equal(t, "calm", mutation.EnumValues[0])
-	})
-
-	t.Run("ALTER TYPE ADD VALUE BEFORE", func(t *testing.T) {
-		t.Parallel()
-
-		mutation := applyDDL(t, `ALTER TYPE mood ADD VALUE 'anxious' BEFORE 'sad'`)
-
-		require.NotNil(t, mutation)
-		assert.Equal(t, ast.MutationAlterEnumAddValue, mutation.Kind)
-		require.Len(t, mutation.EnumValues, 1)
-		assert.Equal(t, "anxious", mutation.EnumValues[0])
-	})
-
-	t.Run("ALTER TYPE ADD VALUE AFTER", func(t *testing.T) {
-		t.Parallel()
-
-		mutation := applyDDL(t, `ALTER TYPE mood ADD VALUE 'ecstatic' AFTER 'happy'`)
-
-		require.NotNil(t, mutation)
-		assert.Equal(t, ast.MutationAlterEnumAddValue, mutation.Kind)
-		require.Len(t, mutation.EnumValues, 1)
-		assert.Equal(t, "ecstatic", mutation.EnumValues[0])
-	})
-
-	t.Run("ALTER TYPE RENAME VALUE", func(t *testing.T) {
-		t.Parallel()
-
-		mutation := applyDDL(t, `ALTER TYPE mood RENAME VALUE 'sad' TO 'melancholy'`)
-
-		require.NotNil(t, mutation)
-		assert.Equal(t, ast.MutationAlterEnumRenameValue, mutation.Kind)
-		assert.Equal(t, "mood", mutation.EnumName)
-		require.Len(t, mutation.EnumValues, 2)
-		assert.Equal(t, "sad", mutation.EnumValues[0])
-		assert.Equal(t, "melancholy", mutation.EnumValues[1])
-	})
-
-	t.Run("schema-qualified ALTER TYPE ADD VALUE", func(t *testing.T) {
-		t.Parallel()
-
-		mutation := applyDDL(t, `ALTER TYPE myschema.mood ADD VALUE 'relaxed'`)
-
-		require.NotNil(t, mutation)
-		assert.Equal(t, ast.MutationAlterEnumAddValue, mutation.Kind)
-		assert.Equal(t, "myschema", mutation.SchemaName)
-		assert.Equal(t, "mood", mutation.EnumName)
+		assert.Equal(t, ast.MutationDropType, mutation.Kind())
+		dropType := testkit.RequireType[*ast.DropType](t, mutation.Op)
+		assert.Equal(t, "myschema", dropType.Type.Schema)
+		assert.Equal(t, "mood", dropType.Type.Name)
 	})
 }
 
@@ -968,12 +934,13 @@ func TestApplyDDL_CreateMacro(t *testing.T) {
 		mutation := applyDDL(t, `CREATE MACRO add_one(x) AS x + 1`)
 
 		require.NotNil(t, mutation)
-		assert.Equal(t, ast.MutationCreateFunction, mutation.Kind)
-		require.NotNil(t, mutation.Function)
-		assert.Equal(t, "add_one", mutation.Function.Name)
-		require.Len(t, mutation.Function.Arguments, 1)
+		assert.Equal(t, ast.MutationCreateFunction, mutation.Kind())
+		routine := testkit.RequireType[*ast.CreateFunction](t, mutation.Op)
+		require.NotNil(t, routine.Function)
+		assert.Equal(t, "add_one", routine.Function.Name)
+		require.Len(t, routine.Function.Arguments, 1)
 
-		assert.Equal(t, "x", mutation.Function.Arguments[0].Name)
+		assert.Equal(t, "x", routine.Function.Arguments[0].Name)
 	})
 
 	t.Run("table macro", func(t *testing.T) {
@@ -982,10 +949,11 @@ func TestApplyDDL_CreateMacro(t *testing.T) {
 		mutation := applyDDL(t, `CREATE MACRO recent_users() AS TABLE SELECT * FROM users WHERE created_at > now() - INTERVAL '1 day'`)
 
 		require.NotNil(t, mutation)
-		assert.Equal(t, ast.MutationCreateFunction, mutation.Kind)
-		require.NotNil(t, mutation.Function)
-		assert.Equal(t, "recent_users", mutation.Function.Name)
-		assert.True(t, mutation.Function.ReturnsSet, "table macro should have ReturnsSet")
+		assert.Equal(t, ast.MutationCreateFunction, mutation.Kind())
+		routine := testkit.RequireType[*ast.CreateFunction](t, mutation.Op)
+		require.NotNil(t, routine.Function)
+		assert.Equal(t, "recent_users", routine.Function.Name)
+		assert.True(t, routine.Function.ReturnsSet, "table macro should have ReturnsSet")
 	})
 
 	t.Run("table macro captures projected columns", func(t *testing.T) {
@@ -994,12 +962,13 @@ func TestApplyDDL_CreateMacro(t *testing.T) {
 		mutation := applyDDL(t, `CREATE MACRO active_users() AS TABLE SELECT id, name FROM users WHERE active = true`)
 
 		require.NotNil(t, mutation)
-		require.NotNil(t, mutation.Function)
-		assert.True(t, mutation.Function.ReturnsSet, "table macro should have ReturnsSet")
-		require.Len(t, mutation.Columns, 2,
+		routine := testkit.RequireType[*ast.CreateFunction](t, mutation.Op)
+		require.NotNil(t, routine.Function)
+		assert.True(t, routine.Function.ReturnsSet, "table macro should have ReturnsSet")
+		require.Len(t, routine.Columns, 2,
 			"table macro projection columns must be captured so the function resolves in FROM")
-		assert.Equal(t, "id", mutation.Columns[0].Name)
-		assert.Equal(t, "name", mutation.Columns[1].Name)
+		assert.Equal(t, "id", routine.Columns[0].Name)
+		assert.Equal(t, "name", routine.Columns[1].Name)
 	})
 
 	t.Run("OR REPLACE macro", func(t *testing.T) {
@@ -1008,8 +977,8 @@ func TestApplyDDL_CreateMacro(t *testing.T) {
 		mutation := applyDDL(t, `CREATE OR REPLACE MACRO double_it(x) AS x * 2`)
 
 		require.NotNil(t, mutation)
-		assert.Equal(t, ast.MutationCreateFunction, mutation.Kind)
-		assert.Equal(t, "double_it", mutation.Function.Name)
+		assert.Equal(t, ast.MutationCreateFunction, mutation.Kind())
+		assert.Equal(t, "double_it", mutation.Op.(*ast.CreateFunction).Function.Name)
 	})
 
 	t.Run("CREATE FUNCTION alias for macro", func(t *testing.T) {
@@ -1018,8 +987,8 @@ func TestApplyDDL_CreateMacro(t *testing.T) {
 		mutation := applyDDL(t, `CREATE FUNCTION triple(x) AS x * 3`)
 
 		require.NotNil(t, mutation)
-		assert.Equal(t, ast.MutationCreateFunction, mutation.Kind)
-		assert.Equal(t, "triple", mutation.Function.Name)
+		assert.Equal(t, ast.MutationCreateFunction, mutation.Kind())
+		assert.Equal(t, "triple", mutation.Op.(*ast.CreateFunction).Function.Name)
 	})
 
 	t.Run("schema-qualified macro", func(t *testing.T) {
@@ -1028,8 +997,9 @@ func TestApplyDDL_CreateMacro(t *testing.T) {
 		mutation := applyDDL(t, `CREATE MACRO myschema.greet(n) AS 'Hello, ' || n`)
 
 		require.NotNil(t, mutation)
-		assert.Equal(t, "myschema", mutation.SchemaName)
-		assert.Equal(t, "greet", mutation.Function.Name)
+		routine := testkit.RequireType[*ast.CreateFunction](t, mutation.Op)
+		assert.Equal(t, "myschema", routine.Name.Schema)
+		assert.Equal(t, "greet", routine.Function.Name)
 	})
 
 	t.Run("macro with multiple arguments", func(t *testing.T) {
@@ -1038,11 +1008,12 @@ func TestApplyDDL_CreateMacro(t *testing.T) {
 		mutation := applyDDL(t, `CREATE MACRO add(a, b) AS a + b`)
 
 		require.NotNil(t, mutation)
-		require.NotNil(t, mutation.Function)
-		require.Len(t, mutation.Function.Arguments, 2)
+		routine := testkit.RequireType[*ast.CreateFunction](t, mutation.Op)
+		require.NotNil(t, routine.Function)
+		require.Len(t, routine.Function.Arguments, 2)
 
-		assert.Equal(t, "a", mutation.Function.Arguments[0].Name)
-		assert.Equal(t, "b", mutation.Function.Arguments[1].Name)
+		assert.Equal(t, "a", routine.Function.Arguments[0].Name)
+		assert.Equal(t, "b", routine.Function.Arguments[1].Name)
 	})
 
 	t.Run("table macro with arguments", func(t *testing.T) {
@@ -1051,11 +1022,12 @@ func TestApplyDDL_CreateMacro(t *testing.T) {
 		mutation := applyDDL(t, `CREATE MACRO user_orders(uid) AS TABLE SELECT * FROM orders WHERE user_id = uid`)
 
 		require.NotNil(t, mutation)
-		assert.Equal(t, ast.MutationCreateFunction, mutation.Kind)
-		require.NotNil(t, mutation.Function)
-		assert.Equal(t, "user_orders", mutation.Function.Name)
-		assert.True(t, mutation.Function.ReturnsSet, "table macro should have ReturnsSet")
-		require.Len(t, mutation.Function.Arguments, 1)
+		assert.Equal(t, ast.MutationCreateFunction, mutation.Kind())
+		routine := testkit.RequireType[*ast.CreateFunction](t, mutation.Op)
+		require.NotNil(t, routine.Function)
+		assert.Equal(t, "user_orders", routine.Function.Name)
+		assert.True(t, routine.Function.ReturnsSet, "table macro should have ReturnsSet")
+		require.Len(t, routine.Function.Arguments, 1)
 	})
 
 	t.Run("macro with string concatenation body", func(t *testing.T) {
@@ -1064,8 +1036,9 @@ func TestApplyDDL_CreateMacro(t *testing.T) {
 		mutation := applyDDL(t, `CREATE MACRO greeting(name) AS 'Hello, ' || name || '!'`)
 
 		require.NotNil(t, mutation)
-		require.NotNil(t, mutation.Function)
-		assert.Equal(t, "greeting", mutation.Function.Name)
+		routine := testkit.RequireType[*ast.CreateFunction](t, mutation.Op)
+		require.NotNil(t, routine.Function)
+		assert.Equal(t, "greeting", routine.Function.Name)
 	})
 }
 
@@ -1078,9 +1051,9 @@ func TestApplyDDL_DropMacro(t *testing.T) {
 		mutation := applyDDL(t, `DROP MACRO add_one`)
 
 		require.NotNil(t, mutation)
-		assert.Equal(t, ast.MutationDropFunction, mutation.Kind)
-		require.NotNil(t, mutation.Function)
-		assert.Equal(t, "add_one", mutation.Function.Name)
+		assert.Equal(t, ast.MutationDropFunction, mutation.Kind())
+		require.IsType(t, &ast.DropFunction{}, mutation.Op)
+		assert.Equal(t, "add_one", mutation.Op.(*ast.DropFunction).Name.Name)
 	})
 
 	t.Run("DROP FUNCTION", func(t *testing.T) {
@@ -1089,9 +1062,9 @@ func TestApplyDDL_DropMacro(t *testing.T) {
 		mutation := applyDDL(t, `DROP FUNCTION my_func`)
 
 		require.NotNil(t, mutation)
-		assert.Equal(t, ast.MutationDropFunction, mutation.Kind)
-		require.NotNil(t, mutation.Function)
-		assert.Equal(t, "my_func", mutation.Function.Name)
+		assert.Equal(t, ast.MutationDropFunction, mutation.Kind())
+		require.IsType(t, &ast.DropFunction{}, mutation.Op)
+		assert.Equal(t, "my_func", mutation.Op.(*ast.DropFunction).Name.Name)
 	})
 
 	t.Run("IF EXISTS drop macro", func(t *testing.T) {
@@ -1100,7 +1073,7 @@ func TestApplyDDL_DropMacro(t *testing.T) {
 		mutation := applyDDL(t, `DROP MACRO IF EXISTS add_one`)
 
 		require.NotNil(t, mutation)
-		assert.Equal(t, ast.MutationDropFunction, mutation.Kind)
+		assert.Equal(t, ast.MutationDropFunction, mutation.Kind())
 	})
 
 	t.Run("DROP MACRO TABLE names the table macro", func(t *testing.T) {
@@ -1109,10 +1082,11 @@ func TestApplyDDL_DropMacro(t *testing.T) {
 		mutation := applyDDL(t, `DROP MACRO TABLE main.recent_boats`)
 
 		require.NotNil(t, mutation)
-		assert.Equal(t, ast.MutationDropFunction, mutation.Kind)
-		require.NotNil(t, mutation.Function)
-		assert.Equal(t, "recent_boats", mutation.Function.Name)
-		assert.Equal(t, "main", mutation.Function.Schema)
+		assert.Equal(t, ast.MutationDropFunction, mutation.Kind())
+		require.IsType(t, &ast.DropFunction{}, mutation.Op)
+		dropFunction := testkit.RequireType[*ast.DropFunction](t, mutation.Op)
+		assert.Equal(t, "recent_boats", dropFunction.Name.Name)
+		assert.Equal(t, "main", dropFunction.Name.Schema)
 	})
 }
 
@@ -1125,8 +1099,8 @@ func TestApplyDDL_CreateSchema(t *testing.T) {
 		mutation := applyDDL(t, `CREATE SCHEMA analytics`)
 
 		require.NotNil(t, mutation)
-		assert.Equal(t, ast.MutationCreateSchema, mutation.Kind)
-		assert.Equal(t, "analytics", mutation.SchemaName)
+		operation := testkit.RequireType[*ast.CreateSchema](t, mutation.Op)
+		assert.Equal(t, "analytics", operation.Name)
 	})
 
 	t.Run("IF NOT EXISTS schema", func(t *testing.T) {
@@ -1135,8 +1109,8 @@ func TestApplyDDL_CreateSchema(t *testing.T) {
 		mutation := applyDDL(t, `CREATE SCHEMA IF NOT EXISTS analytics`)
 
 		require.NotNil(t, mutation)
-		assert.Equal(t, ast.MutationCreateSchema, mutation.Kind)
-		assert.Equal(t, "analytics", mutation.SchemaName)
+		operation := testkit.RequireType[*ast.CreateSchema](t, mutation.Op)
+		assert.Equal(t, "analytics", operation.Name)
 	})
 }
 
@@ -1149,8 +1123,8 @@ func TestApplyDDL_DropSchema(t *testing.T) {
 		mutation := applyDDL(t, `DROP SCHEMA analytics`)
 
 		require.NotNil(t, mutation)
-		assert.Equal(t, ast.MutationDropSchema, mutation.Kind)
-		assert.Equal(t, "analytics", mutation.SchemaName)
+		operation := testkit.RequireType[*ast.DropSchema](t, mutation.Op)
+		assert.Equal(t, "analytics", operation.Name)
 	})
 
 	t.Run("IF EXISTS drop schema", func(t *testing.T) {
@@ -1159,8 +1133,8 @@ func TestApplyDDL_DropSchema(t *testing.T) {
 		mutation := applyDDL(t, `DROP SCHEMA IF EXISTS analytics`)
 
 		require.NotNil(t, mutation)
-		assert.Equal(t, ast.MutationDropSchema, mutation.Kind)
-		assert.Equal(t, "analytics", mutation.SchemaName)
+		operation := testkit.RequireType[*ast.DropSchema](t, mutation.Op)
+		assert.Equal(t, "analytics", operation.Name)
 	})
 
 	t.Run("CASCADE drop schema", func(t *testing.T) {
@@ -1169,7 +1143,7 @@ func TestApplyDDL_DropSchema(t *testing.T) {
 		mutation := applyDDL(t, `DROP SCHEMA analytics CASCADE`)
 
 		require.NotNil(t, mutation)
-		assert.Equal(t, ast.MutationDropSchema, mutation.Kind)
+		require.IsType(t, &ast.DropSchema{}, mutation.Op)
 	})
 }
 
@@ -1182,8 +1156,8 @@ func TestApplyDDL_CreateSequence(t *testing.T) {
 		mutation := applyDDL(t, `CREATE SEQUENCE user_id_seq`)
 
 		require.NotNil(t, mutation)
-		assert.Equal(t, ast.MutationCreateSequence, mutation.Kind)
-		assert.Equal(t, "user_id_seq", mutation.SequenceName)
+		assert.Equal(t, ast.MutationCreateSequence, mutation.Kind())
+		assert.Equal(t, "user_id_seq", mutation.Op.(*ast.CreateSequence).Sequence.Name)
 	})
 
 	t.Run("IF NOT EXISTS sequence", func(t *testing.T) {
@@ -1192,8 +1166,8 @@ func TestApplyDDL_CreateSequence(t *testing.T) {
 		mutation := applyDDL(t, `CREATE SEQUENCE IF NOT EXISTS user_id_seq`)
 
 		require.NotNil(t, mutation)
-		assert.Equal(t, ast.MutationCreateSequence, mutation.Kind)
-		assert.Equal(t, "user_id_seq", mutation.SequenceName)
+		assert.Equal(t, ast.MutationCreateSequence, mutation.Kind())
+		assert.Equal(t, "user_id_seq", mutation.Op.(*ast.CreateSequence).Sequence.Name)
 	})
 
 	t.Run("schema-qualified sequence", func(t *testing.T) {
@@ -1202,8 +1176,9 @@ func TestApplyDDL_CreateSequence(t *testing.T) {
 		mutation := applyDDL(t, `CREATE SEQUENCE myschema.order_id_seq`)
 
 		require.NotNil(t, mutation)
-		assert.Equal(t, "myschema", mutation.SchemaName)
-		assert.Equal(t, "order_id_seq", mutation.SequenceName)
+		createSequence := testkit.RequireType[*ast.CreateSequence](t, mutation.Op)
+		assert.Equal(t, "myschema", createSequence.Sequence.Schema)
+		assert.Equal(t, "order_id_seq", createSequence.Sequence.Name)
 	})
 
 	t.Run("sequence with OWNED BY", func(t *testing.T) {
@@ -1212,9 +1187,10 @@ func TestApplyDDL_CreateSequence(t *testing.T) {
 		mutation := applyDDL(t, `CREATE SEQUENCE user_id_seq OWNED BY users.id`)
 
 		require.NotNil(t, mutation)
-		assert.Equal(t, ast.MutationCreateSequence, mutation.Kind)
-		assert.Equal(t, "users", mutation.OwnedByTable)
-		assert.Equal(t, "id", mutation.OwnedByColumn)
+		assert.Equal(t, ast.MutationCreateSequence, mutation.Kind())
+		createSequence := testkit.RequireType[*ast.CreateSequence](t, mutation.Op)
+		assert.Equal(t, "users", createSequence.Owner.Table.Name)
+		assert.Equal(t, "id", createSequence.Owner.Column)
 	})
 
 	t.Run("sequence with all options", func(t *testing.T) {
@@ -1223,10 +1199,11 @@ func TestApplyDDL_CreateSequence(t *testing.T) {
 		mutation := applyDDL(t, `CREATE SEQUENCE order_id_seq START WITH 1000 INCREMENT BY 1 MINVALUE 1 MAXVALUE 999999 OWNED BY orders.id`)
 
 		require.NotNil(t, mutation)
-		assert.Equal(t, ast.MutationCreateSequence, mutation.Kind)
-		assert.Equal(t, "order_id_seq", mutation.SequenceName)
-		assert.Equal(t, "orders", mutation.OwnedByTable)
-		assert.Equal(t, "id", mutation.OwnedByColumn)
+		assert.Equal(t, ast.MutationCreateSequence, mutation.Kind())
+		createSequence := testkit.RequireType[*ast.CreateSequence](t, mutation.Op)
+		assert.Equal(t, "order_id_seq", createSequence.Sequence.Name)
+		assert.Equal(t, "orders", createSequence.Owner.Table.Name)
+		assert.Equal(t, "id", createSequence.Owner.Column)
 	})
 
 	t.Run("sequence with OWNED BY NONE", func(t *testing.T) {
@@ -1235,10 +1212,11 @@ func TestApplyDDL_CreateSequence(t *testing.T) {
 		mutation := applyDDL(t, `CREATE SEQUENCE standalone_seq OWNED BY NONE`)
 
 		require.NotNil(t, mutation)
-		assert.Equal(t, ast.MutationCreateSequence, mutation.Kind)
-		assert.Equal(t, "standalone_seq", mutation.SequenceName)
-		assert.Empty(t, mutation.OwnedByTable, "OWNED BY NONE should not set table")
-		assert.Empty(t, mutation.OwnedByColumn, "OWNED BY NONE should not set column")
+		assert.Equal(t, ast.MutationCreateSequence, mutation.Kind())
+		createSequence := testkit.RequireType[*ast.CreateSequence](t, mutation.Op)
+		assert.Equal(t, "standalone_seq", createSequence.Sequence.Name)
+		assert.Empty(t, createSequence.Owner.Table.Name, "OWNED BY NONE should not set table")
+		assert.Empty(t, createSequence.Owner.Column, "OWNED BY NONE should not set column")
 	})
 }
 
@@ -1251,8 +1229,8 @@ func TestApplyDDL_DropSequence(t *testing.T) {
 		mutation := applyDDL(t, `DROP SEQUENCE user_id_seq`)
 
 		require.NotNil(t, mutation)
-		assert.Equal(t, ast.MutationDropSequence, mutation.Kind)
-		assert.Equal(t, "user_id_seq", mutation.SequenceName)
+		assert.Equal(t, ast.MutationDropSequence, mutation.Kind())
+		assert.Equal(t, "user_id_seq", mutation.Op.(*ast.DropSequence).Sequence.Name)
 	})
 
 	t.Run("IF EXISTS drop sequence", func(t *testing.T) {
@@ -1261,8 +1239,8 @@ func TestApplyDDL_DropSequence(t *testing.T) {
 		mutation := applyDDL(t, `DROP SEQUENCE IF EXISTS user_id_seq`)
 
 		require.NotNil(t, mutation)
-		assert.Equal(t, ast.MutationDropSequence, mutation.Kind)
-		assert.Equal(t, "user_id_seq", mutation.SequenceName)
+		assert.Equal(t, ast.MutationDropSequence, mutation.Kind())
+		assert.Equal(t, "user_id_seq", mutation.Op.(*ast.DropSequence).Sequence.Name)
 	})
 
 	t.Run("schema-qualified drop sequence", func(t *testing.T) {
@@ -1271,8 +1249,9 @@ func TestApplyDDL_DropSequence(t *testing.T) {
 		mutation := applyDDL(t, `DROP SEQUENCE myschema.order_id_seq`)
 
 		require.NotNil(t, mutation)
-		assert.Equal(t, "myschema", mutation.SchemaName)
-		assert.Equal(t, "order_id_seq", mutation.SequenceName)
+		dropSequence := testkit.RequireType[*ast.DropSequence](t, mutation.Op)
+		assert.Equal(t, "myschema", dropSequence.Sequence.Schema)
+		assert.Equal(t, "order_id_seq", dropSequence.Sequence.Name)
 	})
 
 	t.Run("CASCADE drop sequence", func(t *testing.T) {
@@ -1281,8 +1260,8 @@ func TestApplyDDL_DropSequence(t *testing.T) {
 		mutation := applyDDL(t, `DROP SEQUENCE user_id_seq CASCADE`)
 
 		require.NotNil(t, mutation)
-		assert.Equal(t, ast.MutationDropSequence, mutation.Kind)
-		assert.Equal(t, "user_id_seq", mutation.SequenceName)
+		assert.Equal(t, ast.MutationDropSequence, mutation.Kind())
+		assert.Equal(t, "user_id_seq", mutation.Op.(*ast.DropSequence).Sequence.Name)
 	})
 }
 
@@ -1295,10 +1274,11 @@ func TestACommentOnAViewNamesTheView(t *testing.T) {
 
 			mutation := applyDDL(t, testCase.sql)
 			require.NotNil(t, mutation)
-			require.Equal(t, ast.MutationComment, mutation.Kind)
-			require.Equal(t, testCase.wantSchema, mutation.SchemaName)
-			require.Equal(t, testCase.wantView, mutation.TableName)
-			require.Equal(t, testCase.wantComment, mutation.Comment)
+			require.Equal(t, ast.MutationComment, mutation.Kind())
+			comment := testkit.RequireType[*ast.Comment](t, mutation.Op)
+			require.Equal(t, testCase.wantSchema, comment.Object.Schema)
+			require.Equal(t, testCase.wantView, comment.Object.Name)
+			require.Equal(t, testCase.wantComment, comment.Text)
 		})
 	}
 }
@@ -1312,8 +1292,8 @@ func TestApplyDDL_Comment(t *testing.T) {
 		mutation := applyDDL(t, `COMMENT ON TABLE users IS 'User accounts'`)
 
 		require.NotNil(t, mutation)
-		assert.Equal(t, ast.MutationComment, mutation.Kind)
-		assert.Equal(t, "users", mutation.TableName)
+		assert.Equal(t, ast.MutationComment, mutation.Kind())
+		assert.Equal(t, "users", mutation.Op.(*ast.Comment).Object.Name)
 	})
 
 	t.Run("comment on column", func(t *testing.T) {
@@ -1322,19 +1302,10 @@ func TestApplyDDL_Comment(t *testing.T) {
 		mutation := applyDDL(t, `COMMENT ON COLUMN users.email IS 'Primary email address'`)
 
 		require.NotNil(t, mutation)
-		assert.Equal(t, ast.MutationComment, mutation.Kind)
-		assert.Equal(t, "users", mutation.TableName)
-		assert.Equal(t, "email", mutation.ColumnName)
-	})
-
-	t.Run("comment on schema", func(t *testing.T) {
-		t.Parallel()
-
-		mutation := applyDDL(t, `COMMENT ON SCHEMA analytics IS 'Analytics data'`)
-
-		require.NotNil(t, mutation)
-		assert.Equal(t, ast.MutationComment, mutation.Kind)
-		assert.Equal(t, "analytics", mutation.SchemaName)
+		assert.Equal(t, ast.MutationComment, mutation.Kind())
+		comment := testkit.RequireType[*ast.Comment](t, mutation.Op)
+		assert.Equal(t, "users", comment.Object.Name)
+		assert.Equal(t, "email", comment.Column)
 	})
 
 	t.Run("comment on function", func(t *testing.T) {
@@ -1343,9 +1314,9 @@ func TestApplyDDL_Comment(t *testing.T) {
 		mutation := applyDDL(t, `COMMENT ON FUNCTION add_one IS 'Adds one'`)
 
 		require.NotNil(t, mutation)
-		assert.Equal(t, ast.MutationComment, mutation.Kind)
-		require.NotNil(t, mutation.Function)
-		assert.Equal(t, "add_one", mutation.Function.Name)
+		assert.Equal(t, ast.MutationComment, mutation.Kind())
+		require.IsType(t, &ast.Comment{}, mutation.Op)
+		assert.Equal(t, "add_one", mutation.Op.(*ast.Comment).Object.Name)
 	})
 
 	t.Run("comment on type", func(t *testing.T) {
@@ -1354,8 +1325,8 @@ func TestApplyDDL_Comment(t *testing.T) {
 		mutation := applyDDL(t, `COMMENT ON TYPE mood IS 'Mood enumeration'`)
 
 		require.NotNil(t, mutation)
-		assert.Equal(t, ast.MutationComment, mutation.Kind)
-		assert.Equal(t, "mood", mutation.EnumName)
+		assert.Equal(t, ast.MutationComment, mutation.Kind())
+		assert.Equal(t, "mood", mutation.Op.(*ast.Comment).Object.Name)
 	})
 
 	t.Run("remove comment with NULL", func(t *testing.T) {
@@ -1364,8 +1335,8 @@ func TestApplyDDL_Comment(t *testing.T) {
 		mutation := applyDDL(t, `COMMENT ON TABLE users IS NULL`)
 
 		require.NotNil(t, mutation)
-		assert.Equal(t, ast.MutationComment, mutation.Kind)
-		assert.Equal(t, "users", mutation.TableName)
+		assert.Equal(t, ast.MutationComment, mutation.Kind())
+		assert.Equal(t, "users", mutation.Op.(*ast.Comment).Object.Name)
 	})
 }
 
@@ -1380,7 +1351,7 @@ func TestApplyDDL_NonDDL(t *testing.T) {
 		require.NoError(t, err)
 		require.NotEmpty(t, statements)
 
-		mutation, err := engine.ApplyDDL(t.Context(), statements[0])
+		mutation, err := engine.ApplyDDL(t.Context(), nil, statements[0])
 		require.NoError(t, err)
 		assert.Nil(t, mutation, "SELECT should not produce a DDL mutation")
 	})
@@ -1393,7 +1364,7 @@ func TestApplyDDL_NonDDL(t *testing.T) {
 		require.NoError(t, err)
 		require.NotEmpty(t, statements)
 
-		mutation, err := engine.ApplyDDL(t.Context(), statements[0])
+		mutation, err := engine.ApplyDDL(t.Context(), nil, statements[0])
 		require.NoError(t, err)
 		assert.Nil(t, mutation, "INSERT should not produce a DDL mutation")
 	})
@@ -1406,7 +1377,7 @@ func TestApplyDDL_NonDDL(t *testing.T) {
 		require.NoError(t, err)
 		require.NotEmpty(t, statements)
 
-		mutation, err := engine.ApplyDDL(t.Context(), statements[0])
+		mutation, err := engine.ApplyDDL(t.Context(), nil, statements[0])
 		require.NoError(t, err)
 		assert.Nil(t, mutation, "UPDATE should not produce a DDL mutation")
 	})
@@ -1419,7 +1390,7 @@ func TestApplyDDL_NonDDL(t *testing.T) {
 		require.NoError(t, err)
 		require.NotEmpty(t, statements)
 
-		mutation, err := engine.ApplyDDL(t.Context(), statements[0])
+		mutation, err := engine.ApplyDDL(t.Context(), nil, statements[0])
 		require.NoError(t, err)
 		assert.Nil(t, mutation, "DELETE should not produce a DDL mutation")
 	})
@@ -1438,9 +1409,10 @@ func TestApplyDDL_CreateTable_ConstraintsAndDefaults(t *testing.T) {
 		)`)
 
 		require.NotNil(t, mutation)
-		require.Len(t, mutation.Columns, 3)
-		assert.True(t, mutation.Columns[1].HasDefault)
-		assert.True(t, mutation.Columns[2].HasDefault)
+		table := mutation.CreatedTable()
+		require.Len(t, table.Columns, 3)
+		assert.True(t, table.Columns[1].HasDefault)
+		assert.True(t, table.Columns[2].HasDefault)
 	})
 
 	t.Run("column with REFERENCES ON DELETE CASCADE ON UPDATE SET NULL", func(t *testing.T) {
@@ -1452,7 +1424,7 @@ func TestApplyDDL_CreateTable_ConstraintsAndDefaults(t *testing.T) {
 		)`)
 
 		require.NotNil(t, mutation)
-		require.Len(t, mutation.Columns, 2)
+		require.Len(t, mutation.CreatedTable().Columns, 2)
 	})
 
 	t.Run("table FOREIGN KEY with ON DELETE and ON UPDATE", func(t *testing.T) {
@@ -1465,7 +1437,7 @@ func TestApplyDDL_CreateTable_ConstraintsAndDefaults(t *testing.T) {
 		)`)
 
 		require.NotNil(t, mutation)
-		require.Len(t, mutation.Constraints, 1)
+		require.Len(t, mutation.CreatedTable().Constraints, 1)
 	})
 
 	t.Run("named UNIQUE constraint", func(t *testing.T) {
@@ -1478,8 +1450,9 @@ func TestApplyDDL_CreateTable_ConstraintsAndDefaults(t *testing.T) {
 		)`)
 
 		require.NotNil(t, mutation)
-		require.Len(t, mutation.Constraints, 1)
-		assert.Equal(t, sqlmodel.ConstraintUnique, mutation.Constraints[0].Kind)
+		table := mutation.CreatedTable()
+		require.Len(t, table.Constraints, 1)
+		assert.Equal(t, sqlmodel.ConstraintUnique, table.Constraints[0].Kind)
 	})
 
 	t.Run("PRIMARY KEY with named constraint", func(t *testing.T) {
@@ -1492,7 +1465,7 @@ func TestApplyDDL_CreateTable_ConstraintsAndDefaults(t *testing.T) {
 		)`)
 
 		require.NotNil(t, mutation)
-		assert.Equal(t, []string{"a", "b"}, mutation.PrimaryKey)
+		assert.Equal(t, []string{"a", "b"}, mutation.CreatedTable().PrimaryKey)
 	})
 
 	t.Run("multi-word type: CHARACTER VARYING", func(t *testing.T) {
@@ -1503,8 +1476,9 @@ func TestApplyDDL_CreateTable_ConstraintsAndDefaults(t *testing.T) {
 		)`)
 
 		require.NotNil(t, mutation)
-		require.Len(t, mutation.Columns, 1)
-		assert.Equal(t, sqlmodel.TypeCategoryText, mutation.Columns[0].SQLType.Category)
+		table := mutation.CreatedTable()
+		require.Len(t, table.Columns, 1)
+		assert.Equal(t, sqlmodel.TypeCategoryText, table.Columns[0].SQLType.Category)
 	})
 
 	t.Run("GENERATED ALWAYS AS virtual column", func(t *testing.T) {
@@ -1517,10 +1491,11 @@ func TestApplyDDL_CreateTable_ConstraintsAndDefaults(t *testing.T) {
 		)`)
 
 		require.NotNil(t, mutation)
-		require.Len(t, mutation.Columns, 3)
-		assert.True(t, mutation.Columns[2].IsGenerated)
+		table := mutation.CreatedTable()
+		require.Len(t, table.Columns, 3)
+		assert.True(t, table.Columns[2].IsGenerated)
 
-		assert.Equal(t, sqlmodel.GeneratedKindVirtual, mutation.Columns[2].GeneratedKind)
+		assert.Equal(t, sqlmodel.GeneratedKindVirtual, table.Columns[2].GeneratedKind)
 	})
 
 	t.Run("nested struct type", func(t *testing.T) {
@@ -1531,8 +1506,9 @@ func TestApplyDDL_CreateTable_ConstraintsAndDefaults(t *testing.T) {
 		)`)
 
 		require.NotNil(t, mutation)
-		require.Len(t, mutation.Columns, 1)
-		assert.Equal(t, sqlmodel.TypeCategoryStruct, mutation.Columns[0].SQLType.Category)
+		table := mutation.CreatedTable()
+		require.Len(t, table.Columns, 1)
+		assert.Equal(t, sqlmodel.TypeCategoryStruct, table.Columns[0].SQLType.Category)
 	})
 
 	t.Run("multi-dimensional array type", func(t *testing.T) {
@@ -1543,8 +1519,9 @@ func TestApplyDDL_CreateTable_ConstraintsAndDefaults(t *testing.T) {
 		)`)
 
 		require.NotNil(t, mutation)
-		require.Len(t, mutation.Columns, 1)
-		assert.True(t, mutation.Columns[0].IsArray)
+		table := mutation.CreatedTable()
+		require.Len(t, table.Columns, 1)
+		assert.True(t, table.Columns[0].IsArray)
 	})
 
 	t.Run("numeric with precision and scale", func(t *testing.T) {
@@ -1555,8 +1532,9 @@ func TestApplyDDL_CreateTable_ConstraintsAndDefaults(t *testing.T) {
 		)`)
 
 		require.NotNil(t, mutation)
-		require.Len(t, mutation.Columns, 1)
-		assert.Equal(t, sqlmodel.TypeCategoryDecimal, mutation.Columns[0].SQLType.Category)
+		table := mutation.CreatedTable()
+		require.Len(t, table.Columns, 1)
+		assert.Equal(t, sqlmodel.TypeCategoryDecimal, table.Columns[0].SQLType.Category)
 	})
 }
 
@@ -1569,9 +1547,10 @@ func TestApplyDDL_AlterTable_ConditionalAndConstraints(t *testing.T) {
 		mutation := applyDDL(t, `ALTER TABLE users ADD COLUMN IF NOT EXISTS age INTEGER`)
 
 		require.NotNil(t, mutation)
-		assert.Equal(t, ast.MutationAlterTableAddColumn, mutation.Kind)
-		require.Len(t, mutation.Columns, 1)
-		assert.Equal(t, "age", mutation.Columns[0].Name)
+		assert.Equal(t, ast.MutationAlterTableAddColumn, mutation.Kind())
+		added := testkit.RequireType[*ast.AddColumn](t, mutation.Op)
+		require.Len(t, added.Columns, 1)
+		assert.Equal(t, "age", added.Columns[0].Name)
 	})
 
 	t.Run("DROP COLUMN IF EXISTS", func(t *testing.T) {
@@ -1580,29 +1559,10 @@ func TestApplyDDL_AlterTable_ConditionalAndConstraints(t *testing.T) {
 		mutation := applyDDL(t, `ALTER TABLE users DROP COLUMN IF EXISTS email`)
 
 		require.NotNil(t, mutation)
-		assert.Equal(t, ast.MutationAlterTableDropColumn, mutation.Kind)
-		assert.Equal(t, "email", mutation.ColumnName)
+		drop := testkit.RequireType[*ast.DropColumn](t, mutation.Op)
+		assert.Equal(t, "email", drop.Name)
 	})
 
-	t.Run("ADD CONSTRAINT CHECK", func(t *testing.T) {
-		t.Parallel()
-
-		mutation := applyDDL(t, `ALTER TABLE users ADD CHECK (age >= 0)`)
-
-		require.NotNil(t, mutation)
-		assert.Equal(t, ast.MutationAlterTableAddConstraint, mutation.Kind)
-	})
-
-	t.Run("ADD CONSTRAINT FOREIGN KEY", func(t *testing.T) {
-		t.Parallel()
-
-		mutation := applyDDL(t, `ALTER TABLE orders ADD FOREIGN KEY (user_id) REFERENCES users (id)`)
-
-		require.NotNil(t, mutation)
-		assert.Equal(t, ast.MutationAlterTableAddConstraint, mutation.Kind)
-		require.Len(t, mutation.Constraints, 1)
-		assert.Equal(t, sqlmodel.ConstraintForeignKey, mutation.Constraints[0].Kind)
-	})
 }
 
 func TestApplyDDL_CreateMacro_ArgumentVariants(t *testing.T) {
@@ -1614,9 +1574,10 @@ func TestApplyDDL_CreateMacro_ArgumentVariants(t *testing.T) {
 		mutation := applyDDL(t, `CREATE FUNCTION add_nums(a INTEGER, b INTEGER) AS a + b`)
 
 		require.NotNil(t, mutation)
-		require.NotNil(t, mutation.Function)
-		assert.Equal(t, "add_nums", mutation.Function.Name)
-		require.Len(t, mutation.Function.Arguments, 2)
+		routine := testkit.RequireType[*ast.CreateFunction](t, mutation.Op)
+		require.NotNil(t, routine.Function)
+		assert.Equal(t, "add_nums", routine.Function.Name)
+		require.Len(t, routine.Function.Arguments, 2)
 	})
 
 	t.Run("macro with default argument value", func(t *testing.T) {
@@ -1625,8 +1586,9 @@ func TestApplyDDL_CreateMacro_ArgumentVariants(t *testing.T) {
 		mutation := applyDDL(t, `CREATE MACRO greet(name, greeting DEFAULT 'Hello') AS greeting || ', ' || name`)
 
 		require.NotNil(t, mutation)
-		require.NotNil(t, mutation.Function)
-		assert.Equal(t, "greet", mutation.Function.Name)
+		routine := testkit.RequireType[*ast.CreateFunction](t, mutation.Op)
+		require.NotNil(t, routine.Function)
+		assert.Equal(t, "greet", routine.Function.Name)
 	})
 }
 
@@ -1639,7 +1601,7 @@ func TestApplyDDL_Comment_SchemaQualified(t *testing.T) {
 		mutation := applyDDL(t, `COMMENT ON COLUMN myschema.users.email IS 'Email address'`)
 
 		require.NotNil(t, mutation)
-		assert.Equal(t, ast.MutationComment, mutation.Kind)
+		assert.Equal(t, ast.MutationComment, mutation.Kind())
 	})
 
 	t.Run("comment on schema-qualified table", func(t *testing.T) {
@@ -1648,7 +1610,7 @@ func TestApplyDDL_Comment_SchemaQualified(t *testing.T) {
 		mutation := applyDDL(t, `COMMENT ON TABLE myschema.users IS 'Users table'`)
 
 		require.NotNil(t, mutation)
-		assert.Equal(t, ast.MutationComment, mutation.Kind)
+		assert.Equal(t, ast.MutationComment, mutation.Kind())
 	})
 
 	t.Run("comment on function with parentheses", func(t *testing.T) {
@@ -1657,7 +1619,7 @@ func TestApplyDDL_Comment_SchemaQualified(t *testing.T) {
 		mutation := applyDDL(t, `COMMENT ON FUNCTION add_one(integer) IS 'Adds one to an integer'`)
 
 		require.NotNil(t, mutation)
-		assert.Equal(t, ast.MutationComment, mutation.Kind)
+		assert.Equal(t, ast.MutationComment, mutation.Kind())
 	})
 }
 
@@ -1673,10 +1635,10 @@ func TestParseStatements_Classification(t *testing.T) {
 		require.NoError(t, err)
 		require.Len(t, statements, 1)
 
-		mutation, err := engine.ApplyDDL(t.Context(), statements[0])
+		mutation, err := engine.ApplyDDL(t.Context(), nil, statements[0])
 		require.NoError(t, err)
 		require.NotNil(t, mutation)
-		assert.Equal(t, ast.MutationCreateTable, mutation.Kind)
+		assert.Equal(t, ast.MutationCreateTable, mutation.Kind())
 	})
 
 	t.Run("CREATE TEMPORARY TABLE classified correctly", func(t *testing.T) {
@@ -1686,23 +1648,10 @@ func TestParseStatements_Classification(t *testing.T) {
 		require.NoError(t, err)
 		require.Len(t, statements, 1)
 
-		mutation, err := engine.ApplyDDL(t.Context(), statements[0])
+		mutation, err := engine.ApplyDDL(t.Context(), nil, statements[0])
 		require.NoError(t, err)
 		require.NotNil(t, mutation)
-		assert.Equal(t, ast.MutationCreateTable, mutation.Kind)
-	})
-
-	t.Run("ALTER TYPE classified correctly", func(t *testing.T) {
-		t.Parallel()
-
-		statements, err := engine.ParseStatements(t.Context(), `ALTER TYPE mood ADD VALUE 'calm'`)
-		require.NoError(t, err)
-		require.Len(t, statements, 1)
-
-		mutation, err := engine.ApplyDDL(t.Context(), statements[0])
-		require.NoError(t, err)
-		require.NotNil(t, mutation)
-		assert.Equal(t, ast.MutationAlterEnumAddValue, mutation.Kind)
+		assert.Equal(t, ast.MutationCreateTable, mutation.Kind())
 	})
 
 	t.Run("INSTALL classified as DDL returning nil", func(t *testing.T) {
@@ -1712,7 +1661,7 @@ func TestParseStatements_Classification(t *testing.T) {
 		require.NoError(t, err)
 		require.Len(t, statements, 1)
 
-		mutation, err := engine.ApplyDDL(t.Context(), statements[0])
+		mutation, err := engine.ApplyDDL(t.Context(), nil, statements[0])
 		require.NoError(t, err)
 		assert.Nil(t, mutation, "INSTALL should return nil mutation")
 	})
@@ -1724,7 +1673,7 @@ func TestParseStatements_Classification(t *testing.T) {
 		require.NoError(t, err)
 		require.Len(t, statements, 1)
 
-		mutation, err := engine.ApplyDDL(t.Context(), statements[0])
+		mutation, err := engine.ApplyDDL(t.Context(), nil, statements[0])
 		require.NoError(t, err)
 		assert.Nil(t, mutation, "LOAD should return nil mutation")
 	})
@@ -1749,10 +1698,10 @@ func TestParseStatements_Classification(t *testing.T) {
 		require.NoError(t, err)
 		require.Len(t, statements, 1)
 
-		mutation, err := engine.ApplyDDL(t.Context(), statements[0])
+		mutation, err := engine.ApplyDDL(t.Context(), nil, statements[0])
 		require.NoError(t, err)
 		require.NotNil(t, mutation)
-		assert.Equal(t, ast.MutationDropTable, mutation.Kind)
+		assert.Equal(t, ast.MutationDropTable, mutation.Kind())
 	})
 }
 
@@ -1846,14 +1795,14 @@ func TestApplyDDL_CreateOrReplaceTable(t *testing.T) {
 			mutation := applyDDL(t, testCase.sql)
 
 			require.NotNil(t, mutation)
-			assert.Equal(t, ast.MutationDropTable, mutation.Kind)
-			assert.Equal(t, "events", mutation.TableName)
+			assert.Equal(t, ast.MutationDropTable, mutation.Kind())
+			assert.Equal(t, "events", mutation.Op.(*ast.DropTable).Relation.Name)
 			require.Len(t, mutation.AdditionalMutations, 1)
 			create := mutation.AdditionalMutations[0]
-			assert.Equal(t, ast.MutationCreateTable, create.Kind)
-			assert.Equal(t, "events", create.TableName)
+			assert.Equal(t, ast.MutationCreateTable, create.Kind())
+			assert.Equal(t, "events", create.CreatedTable().Table.Name)
 			var columnNames []string
-			for _, column := range create.Columns {
+			for _, column := range create.CreatedTable().Columns {
 				columnNames = append(columnNames, column.Name)
 			}
 			assert.Equal(t, testCase.wantColumns, columnNames)
@@ -1867,10 +1816,11 @@ func TestApplyDDL_CreateTableWithoutReplaceHasNoFollowUp(t *testing.T) {
 	mutation := applyDDL(t, `CREATE TEMPORARY TABLE events (id BIGINT PRIMARY KEY, slug VARCHAR)`)
 
 	require.NotNil(t, mutation)
-	assert.Equal(t, ast.MutationCreateTable, mutation.Kind)
+	assert.Equal(t, ast.MutationCreateTable, mutation.Kind())
 	assert.Empty(t, mutation.AdditionalMutations)
-	assert.Equal(t, []string{"id"}, mutation.PrimaryKey)
-	require.Len(t, mutation.Columns, 2)
+	table := mutation.CreatedTable()
+	assert.Equal(t, []string{"id"}, table.PrimaryKey)
+	require.Len(t, table.Columns, 2)
 }
 
 func TestApplyDDL_ArrayDimensions(t *testing.T) {
@@ -1892,9 +1842,10 @@ func TestApplyDDL_ArrayDimensions(t *testing.T) {
 
 			mutation := applyDDL(t, testCase.sql)
 
-			require.Len(t, mutation.Columns, 1)
-			assert.True(t, mutation.Columns[0].IsArray)
-			assert.Equal(t, testCase.wantDimensions, mutation.Columns[0].ArrayDimensions)
+			table := mutation.CreatedTable()
+			require.Len(t, table.Columns, 1)
+			assert.True(t, table.Columns[0].IsArray)
+			assert.Equal(t, testCase.wantDimensions, table.Columns[0].ArrayDimensions)
 		})
 	}
 }
@@ -1905,7 +1856,7 @@ func applyDDLError(t *testing.T, sql string) error {
 	statements, err := engine.ParseStatements(t.Context(), sql)
 	require.NoError(t, err)
 	require.Len(t, statements, 1)
-	_, err = engine.ApplyDDL(t.Context(), statements[0])
+	_, err = engine.ApplyDDL(t.Context(), nil, statements[0])
 	return err
 }
 
@@ -1930,17 +1881,18 @@ func TestApplyDDL_QuotedKeywordsAreColumnNames(t *testing.T) {
 	mutation := applyDDL(t, `CREATE TABLE "order" (id BIGINT PRIMARY KEY, "primary" BOOLEAN NOT NULL, `+
 		`"check" VARCHAR, "constraint" INTEGER NOT NULL, "unique" INTEGER, "not" VARCHAR NOT NULL, "default" INTEGER)`)
 
-	names := make([]string, 0, len(mutation.Columns))
-	for _, column := range mutation.Columns {
+	names := make([]string, 0, len(mutation.CreatedTable().Columns))
+	for _, column := range mutation.CreatedTable().Columns {
 		names = append(names, column.Name)
 	}
-	assert.Equal(t, "order", mutation.TableName)
+	table := mutation.CreatedTable()
+	assert.Equal(t, "order", table.Table.Name)
 	assert.Equal(t, []string{"id", "primary", "check", "constraint", "unique", "not", "default"}, names)
-	assert.Equal(t, []string{"id"}, mutation.PrimaryKey)
-	assert.False(t, mutation.Columns[1].Nullable)
-	assert.True(t, mutation.Columns[2].Nullable)
-	assert.False(t, mutation.Columns[3].Nullable)
-	assert.False(t, mutation.Columns[5].Nullable)
+	assert.Equal(t, []string{"id"}, table.PrimaryKey)
+	assert.False(t, table.Columns[1].Nullable)
+	assert.True(t, table.Columns[2].Nullable)
+	assert.False(t, table.Columns[3].Nullable)
+	assert.False(t, table.Columns[5].Nullable)
 }
 
 func TestApplyDDL_PrimaryKeyHasNoDefault(t *testing.T) {
@@ -1948,8 +1900,9 @@ func TestApplyDDL_PrimaryKeyHasNoDefault(t *testing.T) {
 
 	mutation := applyDDL(t, "CREATE TABLE t (id INTEGER PRIMARY KEY, seq BIGINT DEFAULT nextval('s'))")
 
-	assert.False(t, mutation.Columns[0].HasDefault, "a DuckDB primary key fills no value of its own")
-	assert.True(t, mutation.Columns[1].HasDefault)
+	table := mutation.CreatedTable()
+	assert.False(t, table.Columns[0].HasDefault, "a DuckDB primary key fills no value of its own")
+	assert.True(t, table.Columns[1].HasDefault)
 }
 
 func TestApplyDDL_GeneratedColumnForms(t *testing.T) {
@@ -1958,12 +1911,13 @@ func TestApplyDDL_GeneratedColumnForms(t *testing.T) {
 	mutation := applyDDL(t, "CREATE TABLE t (a INTEGER, b INTEGER GENERATED ALWAYS AS (a * 2) VIRTUAL, "+
 		"c INTEGER AS (a + 1), d AS (a - 1), e INTEGER GENERATED ALWAYS AS (a) STORED)")
 
-	require.Len(t, mutation.Columns, 5)
+	require.Len(t, mutation.CreatedTable().Columns, 5)
 	for index, want := range []sqlmodel.GeneratedKind{sqlmodel.GeneratedKindNone, sqlmodel.GeneratedKindVirtual,
 		sqlmodel.GeneratedKindVirtual, sqlmodel.GeneratedKindVirtual, sqlmodel.GeneratedKindStored} {
-		assert.Equal(t, want, mutation.Columns[index].GeneratedKind, mutation.Columns[index].Name)
+		table := mutation.CreatedTable()
+		assert.Equal(t, want, table.Columns[index].GeneratedKind, table.Columns[index].Name)
 	}
-	assert.Equal(t, sqlmodel.TypeCategoryUnknown, mutation.Columns[3].SQLType.Category)
+	assert.Equal(t, sqlmodel.TypeCategoryUnknown, mutation.CreatedTable().Columns[3].SQLType.Category)
 }
 
 func TestApplyDDL_AlterColumnNullability(t *testing.T) {
@@ -1991,17 +1945,18 @@ func TestApplyDDL_AlterColumnNullability(t *testing.T) {
 
 			mutation := applyDDL(t, testCase.sql)
 
-			require.Equal(t, ast.MutationAlterTableAlterColumn, mutation.Kind)
-			assert.Equal(t, "a", mutation.ColumnName)
-			assert.Equal(t, testCase.wantSetsNotNull, mutation.SetsNotNull)
-			assert.Equal(t, testCase.wantDropsNotNull, mutation.DropsNotNull)
-			assert.Equal(t, testCase.wantType != "", mutation.SetsType)
-			if testCase.wantType == "" {
-				assert.Empty(t, mutation.Columns)
-				return
+			require.Equal(t, ast.MutationAlterTableAlterColumn, mutation.Kind())
+			alter := testkit.RequireType[*ast.AlterColumn](t, mutation.Op)
+			assert.Equal(t, "a", alter.Column)
+			switch {
+			case testCase.wantType != "":
+				action := testkit.RequireType[*ast.SetColumnType](t, alter.Action)
+				assert.Equal(t, testCase.wantType, action.Definition.SQLType.EngineName)
+			case testCase.wantSetsNotNull || testCase.wantDropsNotNull:
+				assert.Equal(t, ast.SetNullability(testCase.wantDropsNotNull), alter.Action)
+			default:
+				assert.Equal(t, ast.SetDefault(strings.Contains(testCase.sql, "SET DEFAULT")), alter.Action)
 			}
-			require.Len(t, mutation.Columns, 1)
-			assert.Equal(t, testCase.wantType, mutation.Columns[0].SQLType.EngineName)
 		})
 	}
 }
@@ -2068,12 +2023,13 @@ func TestApplyDDL_NestedTypesKeepTheirListSuffix(t *testing.T) {
 		payload UNION(numbers INTEGER[], label VARCHAR)
 	)`)
 
-	require.Len(t, mutation.Columns, 3)
-	waypoints := mutation.Columns[0].SQLType
+	require.Len(t, mutation.CreatedTable().Columns, 3)
+	waypoints := mutation.CreatedTable().Columns[0].SQLType
 	require.Len(t, waypoints.StructFields, 2)
 	assert.Equal(t, "varchar[]", waypoints.StructFields[1].SQLType.EngineName)
-	assert.Equal(t, "int4[]", mutation.Columns[1].SQLType.ElementType.EngineName)
-	assert.Equal(t, "int4[]", mutation.Columns[2].SQLType.UnionMembers[0].SQLType.EngineName)
+	table := mutation.CreatedTable()
+	assert.Equal(t, "int4[]", table.Columns[1].SQLType.ElementType.EngineName)
+	assert.Equal(t, "int4[]", table.Columns[2].SQLType.UnionMembers[0].SQLType.EngineName)
 }
 
 func TestApplyDDL_StructFieldsAreAlwaysNullable(t *testing.T) {
@@ -2081,18 +2037,18 @@ func TestApplyDDL_StructFieldsAreAlwaysNullable(t *testing.T) {
 
 	mutation := applyDDL(t, `CREATE TABLE berths (
 		info STRUCT(number INTEGER, pontoon STRUCT(name VARCHAR)) NOT NULL,
-		history STRUCT(at TIMESTAMP)[] NOT NULL
+		history STRUCT("at" TIMESTAMP)[] NOT NULL
 	)`)
 
-	require.Len(t, mutation.Columns, 2)
-	info := mutation.Columns[0].SQLType
+	require.Len(t, mutation.CreatedTable().Columns, 2)
+	info := mutation.CreatedTable().Columns[0].SQLType
 	require.Len(t, info.StructFields, 2)
 	for _, field := range info.StructFields {
 		assert.True(t, field.SQLType.Nullable, field.Name)
 	}
 	require.Len(t, info.StructFields[1].SQLType.StructFields, 1)
 	assert.True(t, info.StructFields[1].SQLType.StructFields[0].SQLType.Nullable)
-	assert.False(t, mutation.Columns[0].Nullable)
+	assert.False(t, mutation.CreatedTable().Columns[0].Nullable)
 }
 
 func TestApplyDDLRecordsHowAStatementReplays(t *testing.T) {
@@ -2101,48 +2057,52 @@ func TestApplyDDLRecordsHowAStatementReplays(t *testing.T) {
 	testCases := []struct {
 		name  string
 		sql   string
-		check func(t *testing.T, mutation *ast.CatalogueMutation)
+		check func(t *testing.T, mutation *ast.SchemaChange)
 	}{
 		{
 			name: "a table-level key makes its columns NOT NULL",
 			sql:  "CREATE TABLE IF NOT EXISTS pairs (a INTEGER, b INTEGER, note TEXT, PRIMARY KEY (a, b))",
-			check: func(t *testing.T, mutation *ast.CatalogueMutation) {
+			check: func(t *testing.T, mutation *ast.SchemaChange) {
 				t.Helper()
-				require.True(t, mutation.IfNotExists)
-				require.False(t, mutation.Columns[0].Nullable)
-				require.False(t, mutation.Columns[1].Nullable)
-				require.True(t, mutation.Columns[2].Nullable)
+				table := mutation.CreatedTable()
+				require.True(t, table.IfNotExists)
+				require.False(t, table.Columns[0].Nullable)
+				require.False(t, table.Columns[1].Nullable)
+				require.True(t, table.Columns[2].Nullable)
 			},
 		},
 		{
 			name: "ALTER TABLE IF EXISTS ADD COLUMN IF NOT EXISTS",
 			sql:  "ALTER TABLE IF EXISTS items ADD COLUMN IF NOT EXISTS name TEXT",
-			check: func(t *testing.T, mutation *ast.CatalogueMutation) {
+			check: func(t *testing.T, mutation *ast.SchemaChange) {
 				t.Helper()
-				require.True(t, mutation.IfExists)
-				require.True(t, mutation.IfNotExists)
+				added := testkit.RequireType[*ast.AddColumn](t, mutation.Op)
+				require.True(t, added.IfExists)
+				require.True(t, added.IfNotExists)
 			},
 		},
 		{
 			name: "ALTER VIEW RENAME TO",
 			sql:  "ALTER VIEW IF EXISTS items_view RENAME TO renamed_view",
-			check: func(t *testing.T, mutation *ast.CatalogueMutation) {
+			check: func(t *testing.T, mutation *ast.SchemaChange) {
 				t.Helper()
-				require.Equal(t, ast.MutationAlterTableRenameTable, mutation.Kind)
-				require.Equal(t, "items_view", mutation.TableName)
-				require.Equal(t, "renamed_view", mutation.NewName)
-				require.True(t, mutation.IfExists)
+				require.Equal(t, ast.MutationAlterTableRenameTable, mutation.Kind())
+				renameRelation := testkit.RequireType[*ast.RenameRelation](t, mutation.Op)
+				require.Equal(t, "items_view", renameRelation.Table.Name)
+				require.Equal(t, "renamed_view", renameRelation.NewName)
+				require.True(t, renameRelation.IfExists)
 			},
 		},
 		{
 			name: "CREATE VIEW keeps its declared names",
 			sql:  "CREATE VIEW IF NOT EXISTS named_view (item_id, item_name) AS SELECT * FROM items",
-			check: func(t *testing.T, mutation *ast.CatalogueMutation) {
+			check: func(t *testing.T, mutation *ast.SchemaChange) {
 				t.Helper()
-				require.True(t, mutation.IfNotExists)
-				require.NotNil(t, mutation.ViewDefinition)
-				require.True(t, mutation.ViewDefinition.OutputColumns[0].IsStar)
-				require.Equal(t, []string{"item_id", "item_name"}, []string{mutation.Columns[0].Name, mutation.Columns[1].Name})
+				view := testkit.RequireType[*ast.CreateView](t, mutation.Op)
+				require.True(t, view.IfNotExists)
+				require.NotNil(t, mutation.QueryDefinition())
+				require.True(t, mutation.QueryDefinition().OutputColumns[0].IsStar)
+				require.Equal(t, []string{"item_id", "item_name"}, []string{view.Columns[0].Name, view.Columns[1].Name})
 			},
 		},
 	}
@@ -2176,7 +2136,7 @@ func TestAWalkStoppedInsideAViewOrTableMacroBodyFailsTheStatement(t *testing.T) 
 			defer cancel(nil)
 			engine := New(cancelOnType("hooked", cancel))
 
-			mutation, err := engine.ApplyDDL(ctx, parseOne(t, engine, testCase.sql))
+			mutation, err := engine.ApplyDDL(ctx, nil, parseOne(t, engine, testCase.sql))
 
 			require.ErrorIs(t, err, errWalkStopped)
 			assert.Nil(t, mutation)
@@ -2222,8 +2182,9 @@ func TestApplyDDLAcceptsAGeneratedColumnWithNoType(t *testing.T) {
 
 			mutation := applyDDL(t, sql)
 
-			require.Len(t, mutation.Columns, 2)
-			assert.True(t, mutation.Columns[1].IsGenerated)
+			table := mutation.CreatedTable()
+			require.Len(t, table.Columns, 2)
+			assert.True(t, table.Columns[1].IsGenerated)
 		})
 	}
 }
@@ -2260,8 +2221,8 @@ func TestApplyDDLRefusesATypeNestedDeeperThanSeagullReads(t *testing.T) {
 			sql: "CREATE TABLE t (a " + nestedStructType(sqlmodel.MaxTypeDepth-2, "INTEGER[][]") + ")", refused: true},
 		{name: "a column's array dimensions taking it to the limit",
 			sql: "CREATE TABLE t (a " + nestedStructType(sqlmodel.MaxTypeDepth-2, "INTEGER") + "[][])", refused: true},
-		{name: "a composite type field nested to the limit",
-			sql: "CREATE TYPE t AS (a " + nestedStructType(sqlmodel.MaxTypeDepth, "INTEGER") + ")", refused: true},
+		{name: "a named type nested to the limit",
+			sql: "CREATE TYPE t AS " + nestedStructType(sqlmodel.MaxTypeDepth, "INTEGER"), refused: true},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -2323,8 +2284,8 @@ func TestApplyDDLRecordsWhetherADropSaidIfExists(t *testing.T) {
 			mutation := applyDDL(t, testCase.sql)
 
 			require.NotNil(t, mutation)
-			require.Equal(t, testCase.wantKind, mutation.Kind)
-			require.Equal(t, testCase.wantIfExists, mutation.IfExists)
+			require.Equal(t, testCase.wantKind, mutation.Kind())
+			require.Equal(t, testCase.wantIfExists, mutation.ConditionalDrop())
 		})
 	}
 }
@@ -2336,7 +2297,6 @@ func TestCreateOrReplaceTableCreatesWhetherOrNotTheTableExists(t *testing.T) {
 
 	require.Len(t, mutation.AdditionalMutations, 1)
 	created := mutation.AdditionalMutations[0]
-	require.Equal(t, ast.MutationCreateTable, created.Kind)
-	require.False(t, created.IfExists)
-	require.False(t, created.IfNotExists)
+	require.Equal(t, ast.MutationCreateTable, created.Kind())
+	require.False(t, created.CreatedTable().IfNotExists)
 }

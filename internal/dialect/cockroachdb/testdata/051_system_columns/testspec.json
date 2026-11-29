@@ -1,0 +1,4 @@
+{
+  "description": "CockroachDB gives every table tableoid but none of PostgreSQL's xmin, cmin, xmax, cmax and ctid, so a query naming one of those is refused.",
+  "expectedDiagnosticCount": 5
+}

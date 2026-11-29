@@ -1,0 +1,446 @@
+[
+  {
+    "AllowedColumns": [
+      {
+        "Name": "id",
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "bigint",
+          "Width": 64
+        },
+        "SourceColumn": "id",
+        "SourceExpression": "items.id",
+        "SourceQualifier": "items"
+      },
+      {
+        "Name": "grp",
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "bigint",
+          "Width": 64
+        },
+        "SourceColumn": "grp",
+        "SourceExpression": "items.grp",
+        "SourceQualifier": "items"
+      },
+      {
+        "Name": "score",
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "bigint",
+          "Width": 64
+        },
+        "SourceColumn": "score",
+        "SourceExpression": "items.score",
+        "SourceQualifier": "items"
+      }
+    ],
+    "Command": "many",
+    "CountTemplate": "SELECT COUNT(*) FROM items USE INDEX (idx_grp)⟨where⟩",
+    "DynamicRuntime": true,
+    "Filename": "hinted.sql",
+    "Line": 1,
+    "Name": "UsedIndex",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "items"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "bigint",
+          "Width": 64
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "items",
+        "SourceTable": "items"
+      },
+      {
+        "Name": "grp",
+        "Origin": {
+          "Column": "grp",
+          "Table": {
+            "Name": "items"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "bigint",
+          "Width": 64
+        },
+        "SourceColumn": "grp",
+        "SourceQualifier": "items",
+        "SourceTable": "items"
+      },
+      {
+        "Name": "score",
+        "Nullable": true,
+        "Origin": {
+          "Column": "score",
+          "Table": {
+            "Name": "items"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "bigint",
+          "Width": 64
+        },
+        "SourceColumn": "score",
+        "SourceQualifier": "items",
+        "SourceTable": "items"
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: UsedIndex, command: many, dynamic: runtime)\nSELECT id, grp, score FROM items USE INDEX (idx_grp);",
+    "Template": "SELECT ⟨c0:id⟩, ⟨c1:grp⟩, ⟨c2:score⟩ FROM items USE INDEX (idx_grp)⟨where⟩⟨order⟩⟨pagination⟩;"
+  },
+  {
+    "AllowedColumns": [
+      {
+        "Name": "id",
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "bigint",
+          "Width": 64
+        },
+        "SourceColumn": "id",
+        "SourceExpression": "i.id",
+        "SourceQualifier": "i"
+      },
+      {
+        "Name": "grp",
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "bigint",
+          "Width": 64
+        },
+        "SourceColumn": "grp",
+        "SourceExpression": "i.grp",
+        "SourceQualifier": "i"
+      }
+    ],
+    "Command": "many",
+    "CountTemplate": "SELECT COUNT(*) FROM items AS i FORCE INDEX FOR ORDER BY (PRIMARY)⟨where⟩",
+    "DynamicRuntime": true,
+    "Filename": "hinted.sql",
+    "Line": 4,
+    "Name": "ForcedIndex",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "items"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "bigint",
+          "Width": 64
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "i",
+        "SourceTable": "items"
+      },
+      {
+        "Name": "grp",
+        "Origin": {
+          "Column": "grp",
+          "Table": {
+            "Name": "items"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "bigint",
+          "Width": 64
+        },
+        "SourceColumn": "grp",
+        "SourceQualifier": "i",
+        "SourceTable": "items"
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: ForcedIndex, command: many, dynamic: runtime)\nSELECT i.id, i.grp FROM items AS i FORCE INDEX FOR ORDER BY (PRIMARY) ORDER BY i.id;",
+    "Template": "SELECT ⟨c0:i.id⟩, ⟨c1:i.grp⟩ FROM items AS i FORCE INDEX FOR ORDER BY (PRIMARY)⟨where⟩ ⟨order:ORDER BY i.id⟩⟨pagination⟩;"
+  },
+  {
+    "AllowedColumns": [
+      {
+        "Name": "id",
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "bigint",
+          "Width": 64
+        },
+        "SourceColumn": "id",
+        "SourceExpression": "i.id",
+        "SourceQualifier": "i"
+      },
+      {
+        "Name": "grp",
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "bigint",
+          "Width": 64
+        },
+        "SourceColumn": "grp",
+        "SourceExpression": "i.grp",
+        "SourceQualifier": "i"
+      }
+    ],
+    "Command": "many",
+    "CountTemplate": "SELECT COUNT(*) FROM items i IGNORE KEY FOR JOIN (idx_grp) WHERE ⟨where:i.score \u003e 0⟩",
+    "DynamicRuntime": true,
+    "Filename": "hinted.sql",
+    "Line": 7,
+    "Name": "IgnoredKey",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "items"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "bigint",
+          "Width": 64
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "i",
+        "SourceTable": "items"
+      },
+      {
+        "Name": "grp",
+        "Origin": {
+          "Column": "grp",
+          "Table": {
+            "Name": "items"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "bigint",
+          "Width": 64
+        },
+        "SourceColumn": "grp",
+        "SourceQualifier": "i",
+        "SourceTable": "items"
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: IgnoredKey, command: many, dynamic: runtime)\nSELECT i.id, i.grp FROM items i IGNORE KEY FOR JOIN (idx_grp) WHERE i.score \u003e 0;",
+    "Template": "SELECT ⟨c0:i.id⟩, ⟨c1:i.grp⟩ FROM items i IGNORE KEY FOR JOIN (idx_grp) WHERE ⟨where:i.score \u003e 0⟩⟨order⟩⟨pagination⟩;"
+  },
+  {
+    "AllowedColumns": [
+      {
+        "Name": "id",
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "bigint",
+          "Width": 64
+        },
+        "SourceColumn": "id",
+        "SourceExpression": "id"
+      },
+      {
+        "Name": "grp",
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "bigint",
+          "Width": 64
+        },
+        "SourceColumn": "grp",
+        "SourceExpression": "grp"
+      }
+    ],
+    "Command": "many",
+    "CountTemplate": "SELECT COUNT(*) FROM ⟨wrap AS result_rows:SELECT ⟨c0:id⟩, ⟨c1:grp⟩ FROM items PARTITION (p0) LIMIT 10⟩⟨where⟩",
+    "DynamicRuntime": true,
+    "Filename": "hinted.sql",
+    "Line": 10,
+    "Name": "SelectedPartition",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "items"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "bigint",
+          "Width": 64
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "items",
+        "SourceTable": "items"
+      },
+      {
+        "Name": "grp",
+        "Origin": {
+          "Column": "grp",
+          "Table": {
+            "Name": "items"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "bigint",
+          "Width": 64
+        },
+        "SourceColumn": "grp",
+        "SourceQualifier": "items",
+        "SourceTable": "items"
+      }
+    ],
+    "ReadOnly": true,
+    "ReadsResultRows": true,
+    "RowShape": {
+      "LiteralLimit": 10,
+      "PicksRows": true
+    },
+    "SQL": "-- sgl.query(name: SelectedPartition, command: many, dynamic: runtime)\nSELECT id, grp FROM items PARTITION (p0) LIMIT 10;",
+    "Template": "SELECT * FROM ⟨wrap AS result_rows:SELECT ⟨c0:id⟩, ⟨c1:grp⟩ FROM items PARTITION (p0) LIMIT 10⟩⟨where⟩⟨order⟩⟨pagination⟩;"
+  },
+  {
+    "AllowedColumns": [
+      {
+        "Name": "id",
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "bigint",
+          "Width": 64
+        },
+        "SourceColumn": "id",
+        "SourceExpression": "i.id",
+        "SourceQualifier": "i"
+      },
+      {
+        "Name": "grp",
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "bigint",
+          "Width": 64
+        },
+        "SourceColumn": "grp",
+        "SourceExpression": "j.grp",
+        "SourceQualifier": "j"
+      }
+    ],
+    "Command": "many",
+    "CountTemplate": "SELECT COUNT(*) FROM items PARTITION (p0, p1) AS i USE INDEX () JOIN items AS j FORCE INDEX (idx_grp) ON j.grp = i.grp⟨where⟩",
+    "DynamicRuntime": true,
+    "Filename": "hinted.sql",
+    "Line": 13,
+    "Name": "HintedJoin",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "items"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "bigint",
+          "Width": 64
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "i",
+        "SourceTable": "items"
+      },
+      {
+        "Name": "grp",
+        "Origin": {
+          "Column": "grp",
+          "Table": {
+            "Name": "items"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "bigint",
+          "Width": 64
+        },
+        "SourceColumn": "grp",
+        "SourceQualifier": "j",
+        "SourceTable": "items"
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: HintedJoin, command: many, dynamic: runtime)\nSELECT i.id, j.grp FROM items PARTITION (p0, p1) AS i USE INDEX () JOIN items AS j FORCE INDEX (idx_grp) ON j.grp = i.grp;",
+    "Template": "SELECT ⟨c0:i.id⟩, ⟨c1:j.grp⟩ FROM items PARTITION (p0, p1) AS i USE INDEX () JOIN items AS j FORCE INDEX (idx_grp) ON j.grp = i.grp⟨where⟩⟨order⟩⟨pagination⟩;"
+  },
+  {
+    "AllowedColumns": [
+      {
+        "Name": "grp",
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "bigint",
+          "Width": 64
+        },
+        "SourceColumn": "grp",
+        "SourceExpression": "items.grp",
+        "SourceQualifier": "items"
+      }
+    ],
+    "Command": "many",
+    "CountTemplate": "SELECT COUNT(*) FROM ⟨wrap sub:SELECT ⟨c0:grp⟩, ⟨c1 aliased:count(*)⟩ AS total FROM items IGNORE INDEX FOR GROUP BY (idx_grp) GROUP BY grp⟩",
+    "DynamicRuntime": true,
+    "Filename": "hinted.sql",
+    "FilteredCountTemplate": "SELECT COUNT(*) FROM ⟨wrap AS result_rows:SELECT ⟨c0:grp⟩, ⟨c1 aliased:count(*)⟩ AS total FROM items IGNORE INDEX FOR GROUP BY (idx_grp) GROUP BY grp⟩⟨where⟩",
+    "FilteredTemplate": "SELECT * FROM ⟨wrap AS result_rows:SELECT ⟨c0:grp⟩, ⟨c1 aliased:count(*)⟩ AS total FROM items IGNORE INDEX FOR GROUP BY (idx_grp) GROUP BY grp⟩⟨where⟩⟨order⟩⟨pagination⟩;",
+    "Line": 16,
+    "Name": "HintedGroups",
+    "OutputColumns": [
+      {
+        "Name": "grp",
+        "Origin": {
+          "Column": "grp",
+          "Table": {
+            "Name": "items"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "bigint",
+          "Width": 64
+        },
+        "SourceColumn": "grp",
+        "SourceQualifier": "items",
+        "SourceTable": "items"
+      },
+      {
+        "Name": "total",
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "bigint",
+          "Width": 64
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "RowShape": {
+      "Grouped": true,
+      "ItemsShapeRows": true
+    },
+    "SQL": "-- sgl.query(name: HintedGroups, command: many, dynamic: runtime)\nSELECT grp, count(*) AS total FROM items IGNORE INDEX FOR GROUP BY (idx_grp) GROUP BY grp;",
+    "Template": "SELECT ⟨c0:grp⟩, ⟨c1 aliased:count(*)⟩ AS total FROM items IGNORE INDEX FOR GROUP BY (idx_grp) GROUP BY grp⟨order⟩⟨pagination⟩;"
+  }
+]

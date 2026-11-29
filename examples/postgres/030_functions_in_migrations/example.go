@@ -29,7 +29,7 @@ import (
 
 // connection is a store.DBTX that notes its name before each statement, so the example
 // can say whether Seagull sent a query to the writer or the reader. Both connections wrap
-// the same database here; concept 24 puts the reader on a replica.
+// the same database here, while concept 24 puts the reader on a replica.
 type connection struct {
 	*sql.DB
 

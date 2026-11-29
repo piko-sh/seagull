@@ -233,39 +233,61 @@ func TestFilterNumbersItsPlaceholdersFromTheNextNumber(t *testing.T) {
 		{value: nil, column: "c", operator: "IN", values: []any{2, 3}, shape: sglPredicateList},
 	}
 
-	filter, values := sglFilter(predicates, 4)
+	var filter strings.Builder
+	values := sglWriteFilter(&filter, predicates, 4, nil)
 
-	require.Equal(t, "a = #4 AND b IS NULL AND c IN (#5, #6)", filter)
+	require.Equal(t, "a = #4 AND b IS NULL AND c IN (#5, #6)", filter.String())
 	require.Equal(t, []any{1, 2, 3}, values)
 
-	empty, none := sglFilter(nil, 1)
-	require.Empty(t, empty)
+	filter.Reset()
+	none := sglWriteFilter(&filter, nil, 1, nil)
+	require.Empty(t, filter.String())
 	require.Nil(t, none)
 }
 
 func TestWhereEditsWrapTheConditionAQueryWrites(t *testing.T) {
 	t.Parallel()
 
-	written := "SELECT id FROM t WHERE a = 1 OR b = 2 LIMIT 3"
-	require.Equal(t, "SELECT id FROM t WHERE (a = 1 OR b = 2) AND c = #1 LIMIT 3",
-		sglSplice(written, sglWhereOpen("c = #1", 23, true), sglWhereClose("c = #1", 37, true)))
-
-	absent := "SELECT id FROM t LIMIT 3"
-	require.Equal(t, "SELECT id FROM t WHERE c = #1 LIMIT 3",
-		sglSplice(absent, sglWhereOpen("c = #1", 16, false), sglWhereClose("c = #1", 16, false)))
-
-	require.Equal(t, written, sglSplice(written, sglWhereOpen("", 23, true), sglWhereClose("", 37, true)))
+	predicates := []sglPredicate{{column: "c", operator: "=", shape: sglPredicateScalar, value: 1, values: nil}}
+	for _, test := range []struct {
+		query, want string
+		start, end  int
+		present     bool
+	}{
+		{"SELECT id FROM t WHERE a = 1 OR b = 2 LIMIT 3", "SELECT id FROM t WHERE (a = 1 OR b = 2) AND c = #1 LIMIT 3", 23, 37, true},
+		{"SELECT id FROM t LIMIT 3", "SELECT id FROM t WHERE c = #1 LIMIT 3", 16, 16, false},
+	} {
+		var statement sglStatement
+		statement.begin(test.query, sglFilterSize(predicates, 1))
+		if test.present {
+			statement.whereOpen(test.start, predicates)
+		}
+		args := statement.whereClose(test.end, test.present, predicates, 1, nil)
+		require.Equal(t, []any{1}, args)
+		require.Equal(t, test.want, statement.String())
+	}
 }
 
 func TestOrderAddsKeysAfterAWrittenOrderOrWritesOne(t *testing.T) {
 	t.Parallel()
 
-	written := "SELECT id FROM t ORDER BY id LIMIT 3"
-	require.Equal(t, "SELECT id FROM t ORDER BY id, a DESC LIMIT 3", sglSplice(written, sglOrder([]string{"a DESC"}, 17, 28, true)))
-
-	absent := "SELECT id FROM t LIMIT 3"
-	require.Equal(t, "SELECT id FROM t ORDER BY a DESC, b ASC LIMIT 3", sglSplice(absent, sglOrder([]string{"a DESC", "b ASC"}, 16, 16, false)))
-	require.Equal(t, absent, sglSplice(absent, sglOrder(nil, 16, 16, false)))
+	desc := sglOrdering{column: "a", direction: "DESC", nullOrder: ""}
+	asc := sglOrdering{column: "b", direction: "ASC", nullOrder: ""}
+	for _, test := range []struct {
+		query, want string
+		orders      []sglOrdering
+		start, end  int
+		extend      bool
+	}{
+		{"SELECT id FROM t ORDER BY id LIMIT 3", "SELECT id FROM t ORDER BY id, a DESC LIMIT 3", []sglOrdering{desc}, 17, 28, true},
+		{"SELECT id FROM t LIMIT 3", "SELECT id FROM t ORDER BY a DESC, b ASC LIMIT 3", []sglOrdering{desc, asc}, 16, 16, false},
+		{"SELECT id FROM t LIMIT 3", "SELECT id FROM t LIMIT 3", nil, 16, 16, false},
+	} {
+		var statement sglStatement
+		statement.begin(test.query, sglOrderSize(test.orders))
+		statement.order(test.start, test.end, test.extend, test.orders)
+		require.Equal(t, test.want, statement.String())
+	}
 }
 
 func TestNewOrderChecksTheColumnAndTheDirection(t *testing.T) {
@@ -273,11 +295,11 @@ func TestNewOrderChecksTheColumnAndTheDirection(t *testing.T) {
 
 	order, err := sglNewOrder("id", " desc nulls last ", allowedColumns(), false)
 	require.NoError(t, err)
-	require.Equal(t, `"t"."id" DESC NULLS LAST`, order)
+	require.Equal(t, `"t"."id" DESC NULLS LAST`, orderingText(order))
 
 	order, err = sglNewOrder("id", "asc nulls last", allowedColumns(), true)
 	require.NoError(t, err)
-	require.Equal(t, `"t"."id" ASC`, order, "the placement the engine gives anyway is left out, so it runs in a SELECT DISTINCT")
+	require.Equal(t, `"t"."id" ASC`, orderingText(order), "the placement the engine gives anyway is left out, so it runs in a SELECT DISTINCT")
 
 	_, err = sglNewOrder("name", "ASC", allowedColumns(), false)
 	require.ErrorIs(t, err, ErrSglUnknownColumn)
@@ -306,19 +328,16 @@ func TestPaginationWritesTheDialectsSyntax(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
 
-			text, values := sglPagination(testCase.limit, testCase.offset, 3)
+			var statement sglStatement
+			statement.begin("", sglPaginationSize(testCase.limit, testCase.offset))
+			values := statement.paginate(0, testCase.limit, testCase.offset, 3, nil)
+			require.Len(t, values, sglPaginationCount(testCase.limit, testCase.offset))
+			text := statement.String()
 
 			require.Equal(t, testCase.want, text)
 			require.Equal(t, testCase.values, values)
 		})
 	}
-}
-
-func TestAtInsertsTextOrNothing(t *testing.T) {
-	t.Parallel()
-
-	require.Equal(t, "SELECT id FROM t LIMIT 1", sglSplice("SELECT id FROM t", sglAt(" LIMIT 1", 16)))
-	require.Nil(t, sglAt("", 16))
 }
 
 func TestOperatorClassesIgnoreCaseAndPadding(t *testing.T) {
@@ -501,6 +520,27 @@ func TestNewPredicateAllocatesNothingForAScalar(t *testing.T) {
 	require.Zero(t, allocations)
 }
 
+func TestFilterReservesOnlyTheFloatCastsItWrites(t *testing.T) {
+	t.Parallel()
+	allowed := map[string]string{"id": "id"}
+	measure := func(values []any) (int, int) {
+		predicate, err := sglNewPredicate("id", "IN", values, allowed)
+		require.NoError(t, err)
+		predicates := []sglPredicate{predicate}
+		var query strings.Builder
+		sglWriteFilter(&query, predicates, 1, nil)
+		return sglFilterSize(predicates, 1), query.Len()
+	}
+	ids := []any{int64(1), int64(2), int64(3)}
+	plainReserve, plainLength := measure(ids)
+	for _, value := range []any{float64(0.25), float32(-0.25)} {
+		ids[1] = value
+		reserved, written := measure(ids)
+		require.Positive(t, written-plainLength)
+		require.Equal(t, written-plainLength, reserved-plainReserve)
+	}
+}
+
 func TestRuntimeFilterWritesExactFloatCasts(t *testing.T) {
 	t.Parallel()
 	type number float64
@@ -525,6 +565,28 @@ func TestRuntimeFilterWritesExactFloatCasts(t *testing.T) {
 	}
 }
 
+func TestRuntimeFilterPreservesSignallingNaNsAcrossFloatPaths(t *testing.T) {
+	t.Parallel()
+
+	narrow := math.Float32frombits(0x7f800001)
+	wide := math.Float64frombits(0x7ff0000000000001)
+	for _, test := range []struct {
+		value   any
+		pointer any
+		sql     string
+	}{
+		{narrow, &narrow, "reinterpretAsFloat32(CAST(#3 AS UInt32))"},
+		{wide, &wide, "reinterpretAsFloat64(CAST(#3 AS UInt64))"},
+	} {
+		var pointed, direct strings.Builder
+		want := sglWriteFilterValue(&pointed, 3, test.pointer)
+		got := sglWriteFilterValue(&direct, 3, test.value)
+		require.Equal(t, test.sql, pointed.String())
+		require.Equal(t, test.sql, direct.String())
+		require.Equal(t, want, got)
+	}
+}
+
 type customFilterFloat float64
 
 func (customFilterFloat) Value() (driver.Value, error) { return "custom", nil }
@@ -536,5 +598,130 @@ func TestRuntimeFilterPreservesCustomValuers(t *testing.T) {
 		var builder strings.Builder
 		require.Equal(t, original, sglWriteFilterValue(&builder, 1, original))
 		require.Equal(t, "#1", builder.String())
+	}
+}
+
+func TestTypedPredicateKeepsArrayOwnershipAndEmptyListSemantics(t *testing.T) {
+	t.Parallel()
+	flags := []bool{true, false}
+	allowed := map[string]string{"flag": "flag"}
+	pred, err := sglNewPredicate("flag", "NOT IN", flags, allowed, sglNativeFlags)
+	require.NoError(t, err)
+	flags[0] = false
+	for range 2 {
+		var builder strings.Builder
+		args := sglWriteFilter(&builder, []sglPredicate{pred}, 3, nil)
+		sql := builder.String()
+		require.Equal(t, "flag <> ALL(#3)", sql)
+		require.Equal(t, []any{[]bool{true, false}}, args)
+		args[0].([]bool)[1] = true
+	}
+	pred, err = sglNewPredicate("flag", "IN", []bool(nil), allowed, sglTextFlags)
+	require.NoError(t, err)
+	require.Equal(t, sglPredicateBare, pred.shape)
+	pred, err = sglNewPredicate("flag", "IN", []int{1, 0}, allowed, sglTextFlags)
+	require.NoError(t, err)
+	require.Equal(t, sglPredicateList, pred.shape)
+	pred, err = sglNewPredicate("flag", "NOT IN", flags, allowed, sglTextFlags)
+	require.NoError(t, err)
+	require.Equal(t, "{false,false}", pred.value)
+}
+
+func TestBuilderPartsPreserveAppendOrderOnOverflow(t *testing.T) {
+	t.Parallel()
+	var parts sglParts[string]
+	require.Empty(t, parts)
+	for _, item := range []string{"first", "second", "third", "fourth", "fifth"} {
+		parts.add(item)
+		require.Equal(t, item, parts[len(parts)-1])
+	}
+	require.Equal(t, sglParts[string]{"first", "second", "third", "fourth", "fifth"}, parts)
+}
+
+func TestBuilderPartsKeepShallowCopyBehaviour(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		count  int
+		shared bool
+	}{{0, false}, {1, false}, {2, false}, {3, true}, {4, false}, {5, true}} {
+		var left sglParts[int]
+		for i := range tc.count {
+			left.add(i)
+		}
+		right := left
+		left.add(100)
+		right.add(200)
+		require.Len(t, left, tc.count+1)
+		require.Len(t, right, tc.count+1)
+		require.Equal(t, 200, right[tc.count])
+		if tc.shared {
+			require.Equal(t, 200, left[tc.count])
+		} else {
+			require.Equal(t, 100, left[tc.count])
+		}
+	}
+}
+
+func orderingText(order sglOrdering) string {
+	var b strings.Builder
+	order.write(&b)
+	return b.String()
+}
+
+func TestIntegerArrayBindersAcceptOnlyConcreteSignedSlices(t *testing.T) {
+	t.Parallel()
+	for _, value := range []any{[]int{-1, 2}, []int16{-1, 2}, []int32{-1, 2}, []int64{-1, 2}} {
+		got, ok := sglNativeInts(value)
+		require.True(t, ok)
+		array, ok := got.(sglArrayArgument)
+		require.True(t, ok)
+		require.Equal(t, value, array.argument())
+		text, ok := sglTextInts(value)
+		require.True(t, ok)
+		require.Equal(t, "{-1,2}", text)
+	}
+	for _, value := range []any{[]bool{true}, []byte("1"), []any{1, nil}, [2]int{1, 2}} {
+		_, native := sglNativeInts(value)
+		_, text := sglTextInts(value)
+		require.False(t, native)
+		require.False(t, text)
+	}
+}
+
+func TestRuntimeFilterWritesANullFloatAsItWritesAPointer(t *testing.T) {
+	t.Parallel()
+	type number float64
+	minimum := number(math.SmallestNonzeroFloat64)
+	plain := 0.1
+	narrow := float32(math.SmallestNonzeroFloat32)
+	for _, test := range []struct {
+		pointer any
+		value   any
+	}{
+		{pointer: &minimum, value: NullOf(minimum)},
+		{pointer: &plain, value: NullOf(plain)},
+		{pointer: &narrow, value: NullOf(narrow)},
+		{pointer: (*float64)(nil), value: Null[float64]{}},
+		{pointer: (*float32)(nil), value: Null[float32]{}},
+	} {
+		var pointed, held strings.Builder
+		want := sglWriteFilterValue(&pointed, 3, test.pointer)
+		got := sglWriteFilterValue(&held, 3, test.value)
+		require.Equal(t, pointed.String(), held.String())
+		require.Equal(t, want, got)
+	}
+}
+
+func TestFilterReservesTheFloatCastsANullFloatWrites(t *testing.T) {
+	t.Parallel()
+	allowed := map[string]string{"id": "id"}
+	for _, value := range []any{NullOf(0.25), NullOf(float32(-0.25)), Null[float64]{}} {
+		predicate, err := sglNewPredicate("id", "=", value, allowed)
+		require.NoError(t, err)
+		predicates := []sglPredicate{predicate}
+		var query strings.Builder
+		sglWriteFilter(&query, predicates, 1, nil)
+		require.GreaterOrEqual(t, sglFilterSize(predicates, 1), query.Len())
 	}
 }

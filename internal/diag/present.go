@@ -43,7 +43,7 @@ const (
 	// didYouMeanFormat phrases a suggestion as a question.
 	didYouMeanFormat = "did you mean %q?"
 
-	// maxQuotedSourceRunes is the most runes of a source line a presentation quotes: a
+	// maxQuotedSourceRunes is the most runes of a source line a presentation quotes, and a
 	// longer line, such as a minified migration, is cut to a window around the span.
 	maxQuotedSourceRunes = 160
 
@@ -55,9 +55,10 @@ const (
 	ellipsis = "..."
 )
 
-// Presentation is one diagnostic laid out for display: a header, the quoted source line
-// with carets under the span, and a help line. Present fills it and WriteText prints it;
-// other renderers, such as an HTML panel, can lay the same fields out their own way.
+// Presentation is one diagnostic laid out for display, with a header, the quoted source
+// line with carets under the span, and a help line. Present fills it and WriteText prints
+// it, while other renderers, such as an HTML panel, can lay the same fields out their own
+// way.
 type Presentation struct {
 	// Location is the path with the line and column, such as db/queries/tasks.sql:3:8. It
 	// drops the column, or the line too, when the diagnostic has none.
@@ -94,11 +95,11 @@ type Presentation struct {
 	CaretPad string
 
 	// Label follows the carets, or is empty. Present leaves it empty, because the suggestion
-	// goes on the help line; a caller may set it to annotate the span.
+	// goes on the help line, but a caller may set it to annotate the span.
 	Label string
 
-	// CaretWidth is how many carets underline the span, within the quoted window: at least
-	// one with a source line, zero without.
+	// CaretWidth is how many carets underline the span within the quoted window. It is at
+	// least one with a source line, and zero without.
 	CaretWidth int
 }
 
@@ -117,9 +118,9 @@ type sourceWindow struct {
 
 // Present lays a diagnostic out for display.
 //
-// The caller supplies the display path and source line; no files are read. Lines longer
-// than 160 runes are clipped to a window of at most 160 runes around the span. Clipping
-// preserves rune boundaries and marks omitted text with "...".
+// The caller supplies the display path and source line, and no files are read. Lines
+// longer than 160 runes are clipped to a window of at most 160 runes around the span.
+// Clipping preserves rune boundaries and marks omitted text with "...".
 //
 // Takes diagnostic (SourceError) which is the diagnostic.
 // Takes display (string) which is the path to show for diagnostic.Filename, or empty.
@@ -218,7 +219,8 @@ func writeBlock(text *strings.Builder, item *Presentation) {
 	}
 }
 
-// header renders a presentation's first line: location, severity, code and message.
+// header renders a presentation's first line, with the location, severity, code and
+// message.
 //
 // Takes item (*Presentation) which is rendered.
 //
@@ -272,9 +274,9 @@ func codeTitle(code string) string {
 	return info.Title
 }
 
-// presentedMessage returns a diagnostic's message without the parts the rendering shows
-// elsewhere: a leading copy of the code, and the "did you mean" that repeats the
-// suggestion printed on the help line, wherever it sits in the message.
+// presentedMessage returns a diagnostic's message without a leading copy of the code or
+// the "did you mean" that repeats the suggestion printed on the help line, wherever it
+// sits in the message, since the rendering shows both elsewhere.
 //
 // Takes diagnostic (SourceError) which is presented.
 //
@@ -316,7 +318,8 @@ func withoutSuggestion(message, fragment string) string {
 	return before + wordSpace + after
 }
 
-// helpText phrases a suggestion: a single word as "did you mean", anything longer as is.
+// helpText phrases a suggestion, with a single word as "did you mean", anything longer as
+// is.
 //
 // Takes suggestion (string) which is the diagnostic's suggestion, or empty.
 //
@@ -368,8 +371,8 @@ func quotedWindow(diagnostic SourceError, line string) sourceWindow {
 }
 
 // spanEnd returns the byte offset in a line just past the part of a span the carets
-// underline: the span's end for a span that ends on its first line, cut at the end of the
-// line, and the start otherwise, so one caret marks it.
+// underline. That is the span's end for a span that ends on its first line, cut at the
+// end of the line, and the start otherwise, so one caret marks it.
 //
 // Takes diagnostic (SourceError) which holds the span, its end exclusive.
 // Takes line (string) which is the source line the span starts on.

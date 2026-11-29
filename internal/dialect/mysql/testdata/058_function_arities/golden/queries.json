@@ -19,6 +19,12 @@
         "Kind": "none",
         "Name": "id",
         "Number": 1,
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "sessions"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -29,6 +35,12 @@
         "Kind": "none",
         "Name": "user_id",
         "Number": 2,
+        "Origin": {
+          "Column": "user_id",
+          "Table": {
+            "Name": "sessions"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int",
@@ -40,6 +52,12 @@
         "Kind": "none",
         "Name": "device",
         "Number": 3,
+        "Origin": {
+          "Column": "device",
+          "Table": {
+            "Name": "sessions"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "varchar",
@@ -51,6 +69,12 @@
         "Kind": "none",
         "Name": "ip",
         "Number": 4,
+        "Origin": {
+          "Column": "ip",
+          "Table": {
+            "Name": "sessions"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "varchar",
@@ -76,6 +100,12 @@
       },
       {
         "Name": "user_id",
+        "Origin": {
+          "Column": "user_id",
+          "Table": {
+            "Name": "sessions"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int",
@@ -140,6 +170,9 @@
       }
     ],
     "ReadOnly": true,
+    "RowShape": {
+      "ItemsShapeRows": true
+    },
     "SQL": "-- sgl.query(name: DistinctPairs, command: one)\nSELECT COUNT(DISTINCT user_id, device) AS pairs FROM sessions;",
     "Template": "SELECT ⟨c0 aliased:COUNT(DISTINCT user_id, device)⟩ AS pairs FROM sessions;"
   },
@@ -154,6 +187,12 @@
         "Kind": "none",
         "Name": "name",
         "Number": 1,
+        "Origin": {
+          "Column": "name",
+          "Table": {
+            "Name": "sequences"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "varchar",

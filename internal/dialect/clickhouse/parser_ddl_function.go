@@ -30,36 +30,27 @@ import (
 // it.
 const messageRecursiveFunction = "a function cannot call itself; ClickHouse refuses to create a recursive function"
 
-// parseCreateFunction handles `CREATE FUNCTION [IF NOT EXISTS] name [ON CLUSTER c] AS
-// lambda`.
+// parseCreateFunction parses a read-only ClickHouse function and its lambda parameters.
 //
-// ClickHouse user-defined functions are lambda expressions over scalar arguments: they
-// read no table and change no data, so the function is read-only, and it takes one
-// argument per lambda parameter. The lambda body is structurally parsed into an
-// ast.Expression so the shared function-body analyser can infer the function's ReturnType
-// where its parameters do not decide it, and its source text is kept as the function's
-// body, in the lambda language, so a call can be typed from its arguments; see
-// functionResolver.resolveLambdaFunction.
+// The lambda expression and source text support return type inference at the call site.
+// Without AS the function has no body and an unknown return type. A direct recursive call
+// is rejected.
 //
-// The signature's ReturnType is initialised to TypeCategoryUnknown so the analyser can
-// detect that no engine-specific type has been declared and fold in its inferred type. A
-// fallback handles inputs without `AS` so such migrations still parse, in which case the
-// function is registered with no Body and downstream consumers see ReturnType of
-// TypeCategoryUnknown. A lambda whose body calls the function itself is refused, as
-// ClickHouse refuses to create a recursive function.
-//
-// Returns *ast.CatalogueMutation which describes the create-function mutation.
+// Returns *ast.SchemaChange which describes the create-function mutation.
 // Returns error when the identifier or lambda body fails to parse, or the body calls the
 // function being created.
-func (p *parser) parseCreateFunction() (*ast.CatalogueMutation, error) {
+func (p *parser) parseCreateFunction() (*ast.SchemaChange, error) {
 	if _, err := p.ExpectKeyword(keywordCreate); err != nil {
 		return nil, err
 	}
-	p.skipCreatePrefixesInParser()
+	replaces := p.skipCreatePrefixesInParser()
 	if _, err := p.ExpectKeyword("FUNCTION"); err != nil {
 		return nil, err
 	}
-	ifNotExists := p.matchIfNotExists()
+	ifNotExists, err := p.MatchIfNotExists()
+	if err != nil {
+		return nil, err
+	}
 
 	name, err := p.parseIdentifierOrKeyword()
 	if err != nil {
@@ -76,7 +67,14 @@ func (p *parser) parseCreateFunction() (*ast.CatalogueMutation, error) {
 	signature.DataAccess = sqlmodel.DataAccessReadOnly
 	if !p.MatchKeyword("AS") {
 		p.consumeRemainder()
-		return ast.NewCatalogueMutation(ast.MutationCreateFunction, "", "", ast.WithFunction(ast.NewFunctionDefinition(signature))), nil
+		return ast.NewSchemaChange(&ast.CreateFunction{
+			Name:            sqlmodel.TableName{Schema: "", Name: name},
+			Function:        ast.NewFunctionDefinition(signature),
+			Replaces:        replaces,
+			ProcedureInputs: nil,
+			Columns:         nil,
+			IfNotExists:     false,
+		}), nil
 	}
 
 	lambdaStart := p.Position
@@ -90,30 +88,45 @@ func (p *parser) parseCreateFunction() (*ast.CatalogueMutation, error) {
 	signature.Language = lambdaFunctionLanguage
 	signature.BodySQL = dialectkit.SourceBetween("", p.Tokens, lambdaStart, p.Position)
 	signature.Arguments = lambdaArguments(parameters)
-	p.consumeRemainder()
 
 	definition := ast.NewFunctionDefinition(signature)
 	definition.Body = body
 	definition.BodyParameters = parameters
-	return ast.NewCatalogueMutation(ast.MutationCreateFunction, "", "", ast.WithFunction(definition), ast.WithIfNotExists(ifNotExists)), nil
+	return ast.NewSchemaChange(&ast.CreateFunction{
+		Name:            sqlmodel.TableName{Schema: "", Name: name},
+		Function:        definition,
+		Replaces:        replaces,
+		IfNotExists:     ifNotExists,
+		ProcedureInputs: nil,
+		Columns:         nil,
+	}), nil
 }
 
 // parseDropFunction handles `DROP FUNCTION [IF EXISTS] name`.
 //
-// Returns the catalogue mutation that captures the function name so the catalogue builder
-// can detach the matching signature, or an error when the identifier is missing.
-func (p *parser) parseDropFunction() (*ast.CatalogueMutation, error) {
+// Returns *ast.SchemaChange which drops the function by name.
+// Returns error when the DROP statement is malformed.
+func (p *parser) parseDropFunction() (*ast.SchemaChange, error) {
 	if err := p.expectKeywordSequence(keywordDrop, "FUNCTION"); err != nil {
 		return nil, err
 	}
-	ifExists := p.matchIfExists()
+	ifExists, err := p.MatchIfExists()
+	if err != nil {
+		return nil, err
+	}
 	name, err := p.parseIdentifierOrKeyword()
 	if err != nil {
 		return nil, err
 	}
 	_ = p.matchOnCluster()
-	return ast.NewCatalogueMutation(ast.MutationDropFunction, "", "", ast.WithFunction(ast.NewFunctionReference("", name)),
-		ast.WithIfExists(ifExists)), nil
+	return ast.NewSchemaChange(&ast.DropFunction{
+		Name:             sqlmodel.TableName{Schema: "", Name: name},
+		DropGuard:        ast.DropGuard{IfExists: ifExists},
+		Routine:          ast.RoutineByName,
+		FirstSchema:      false,
+		AllowOutputTypes: false,
+		Arguments:        nil,
+	}), nil
 }
 
 // parseCreateFunctionLambdaBody parses the lambda body of a `CREATE FUNCTION name AS
@@ -147,8 +160,8 @@ func (p *parser) parseCreateFunctionLambdaBody() (ast.Expression, []string, erro
 
 // consumeLambdaParameterList consumes the parameter list that introduces a lambda.
 //
-// It accepts a bare identifier (`x -> body`) or a parenthesised tuple (`(a, b) -> body`);
-// the empty tuple `()` yields a nil parameter slice. An error is returned when the head
+// It accepts a bare identifier (`x -> body`) or a parenthesised tuple (`(a, b) -> body`).
+// The empty tuple `()` yields a nil parameter slice. An error is returned when the head
 // token is neither an identifier nor a left paren.
 //
 // Returns []string which holds the parameter names in declaration order.

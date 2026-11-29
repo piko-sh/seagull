@@ -7,6 +7,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "people",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int8",
@@ -52,6 +59,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "people",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int8",
@@ -86,6 +100,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "people",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int8",
@@ -122,6 +143,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "reviews",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int8",
@@ -157,6 +185,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "people",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int8",
@@ -173,6 +208,13 @@
         "Kind": "none",
         "Name": "name",
         "Number": 1,
+        "Origin": {
+          "Column": "name",
+          "Table": {
+            "Name": "people",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -191,6 +233,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "places",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int8",
@@ -207,6 +256,13 @@
         "Kind": "none",
         "Name": "location",
         "Number": 1,
+        "Origin": {
+          "Column": "location",
+          "Table": {
+            "Name": "places",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "geometric",
           "EngineName": "point"
@@ -214,6 +270,10 @@
       }
     ],
     "ReadOnly": true,
+    "RowShape": {
+      "LiteralLimit": 5,
+      "PicksRows": true
+    },
     "SQL": "-- sgl.query(Nearest, many)\nSELECT id FROM places ORDER BY location \u003c-\u003e $1 LIMIT 5;",
     "Template": "SELECT ⟨c0:id⟩ FROM places ORDER BY location \u003c-\u003e ⟨p0⟩ LIMIT 5;⟨arguments p0⟩"
   },
@@ -225,6 +285,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "places",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int8",
@@ -241,6 +308,13 @@
         "Kind": "none",
         "Name": "mask",
         "Number": 1,
+        "Origin": {
+          "Column": "mask",
+          "Table": {
+            "Name": "places",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int4",
@@ -260,6 +334,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "places",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int8",
@@ -276,6 +357,13 @@
         "Kind": "none",
         "Name": "label",
         "Number": 1,
+        "Origin": {
+          "Column": "label",
+          "Table": {
+            "Name": "places",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"

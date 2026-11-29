@@ -181,10 +181,10 @@ var (
 	}
 )
 
-// helpersFile writes helpers.go, which the queries whose SQL is edited at run time call:
-// the splicer, the list writer and the bind limit, the sortable direction, and the
-// runtime builder's filters, orderings and pagination. A package with no such query gets
-// no file.
+// helpersFile writes helpers.go, holding the splicer, the list writer and the bind limit,
+// the sortable direction, and the runtime builder's filters, orderings and pagination,
+// which the queries whose SQL is edited at run time call. A package with no such query
+// gets no file.
 //
 // Returns emit.GeneratedFile which is the file.
 // Returns bool which is false when the package needs no file.
@@ -219,7 +219,8 @@ func (current *generation) helpersFile() (emit.GeneratedFile, bool, error) {
 }
 
 // editedAtRunTime reports whether a query's method edits its SQL at run time, and so
-// calls the helpers: one with a slice list, a sortable query or a runtime builder.
+// calls the helpers, as one with a slice list, a sortable query or a runtime builder
+// does.
 //
 // Takes rendered (*query) which is the query.
 //
@@ -242,9 +243,9 @@ func placeholderSource(info *dialect.Facts) string {
 	return "func __placeholder__(number int) string {\n\treturn " + strconv.Quote(form.Prefix) + " + __strconv__.Itoa(number) + " + strconv.Quote(form.Suffix) + "\n}\n"
 }
 
-// paginationSource writes the body of the pagination helper in the dialect's syntax: the
-// offset first or last, and an unbounded limit before an offset that comes alone where
-// the dialect needs one.
+// paginationSource writes the body of the pagination helper in the dialect's syntax, with
+// the offset first or last, and an unbounded limit before an offset that comes alone
+// where the dialect needs one.
 //
 // Takes info (*dialect.Facts) which describes the dialect.
 //
@@ -263,9 +264,9 @@ func paginationSource(info *dialect.Facts) string {
 	return limit + offset
 }
 
-// operatorEntries writes the entries of the operator map: the comparisons every dialect
-// accepts, IS NULL and IS NOT NULL, and the dialect's own, upper-cased, leaving out an
-// operator holding the text that opens a placeholder.
+// operatorEntries writes the entries of the operator map. These are the comparisons every
+// dialect accepts, IS NULL and IS NOT NULL, and the dialect's own, upper-cased, leaving
+// out an operator holding the text that opens a placeholder.
 //
 // Takes info (*dialect.Facts) which describes the dialect.
 //

@@ -79,6 +79,13 @@
     "OutputColumns": [
       {
         "Name": "user_id",
+        "Origin": {
+          "Column": "user_id",
+          "Table": {
+            "Name": "events",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "UInt32",
@@ -157,6 +164,10 @@
       }
     ],
     "ReadOnly": true,
+    "RowShape": {
+      "Grouped": true,
+      "ItemsShapeRows": true
+    },
     "SQL": "-- sgl.query(name: Totals, command: many)\nSELECT user_id, any_value(kind) AS some_kind, group_concat(kind) AS kinds, array_agg(path) AS paths,\n       medianExact(bytes) AS median_bytes, medianExactIf(bytes, kind = 'view') AS median_view_bytes,\n       medianTDigest(duration) AS median_duration, BIT_AND(flags) AS common_flags, STDDEV_POP(duration) AS spread\nFROM events\nGROUP BY user_id;",
     "Template": "SELECT ⟨c0:user_id⟩, ⟨c1 aliased:any_value(kind)⟩ AS some_kind, ⟨c2 aliased:group_concat(kind)⟩ AS kinds, ⟨c3 aliased:array_agg(path)⟩ AS paths,\\n       ⟨c4 aliased:medianExact(bytes)⟩ AS median_bytes, ⟨c5 aliased:medianExactIf(bytes, kind = 'view')⟩ AS median_view_bytes,\\n       ⟨c6 aliased:medianTDigest(duration)⟩ AS median_duration, ⟨c7 aliased:BIT_AND(flags)⟩ AS common_flags, ⟨c8 aliased:STDDEV_POP(duration)⟩ AS spread\\nFROM events\\nGROUP BY user_id;"
   },
@@ -220,6 +231,13 @@
     "OutputColumns": [
       {
         "Name": "user_id",
+        "Origin": {
+          "Column": "user_id",
+          "Table": {
+            "Name": "events",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "UInt32",
@@ -254,6 +272,10 @@
       }
     ],
     "ReadOnly": true,
+    "RowShape": {
+      "Grouped": true,
+      "ItemsShapeRows": true
+    },
     "SQL": "-- sgl.query(name: Funnel, command: many)\nSELECT user_id, windowFunnel(3600)(at, kind = 'view', kind = 'cart', kind = 'buy') AS reached,\n       retention(kind = 'view', kind = 'buy') AS retained\nFROM events\nGROUP BY user_id;",
     "Template": "SELECT ⟨c0:user_id⟩, ⟨c1 aliased:windowFunnel(3600)(at, kind = 'view', kind = 'cart', kind = 'buy')⟩ AS reached,\\n       ⟨c2 aliased:retention(kind = 'view', kind = 'buy')⟩ AS retained\\nFROM events\\nGROUP BY user_id;"
   },
@@ -293,6 +315,9 @@
       }
     ],
     "ReadOnly": true,
+    "RowShape": {
+      "ItemsShapeRows": true
+    },
     "SQL": "-- sgl.query(name: Latency, command: one)\nSELECT quantileTDigest(0.95)(duration) AS p95, quantileTiming(0.99)(duration) AS p99,\n       quantilesTDigest(0.5, 0.9)(duration) AS spread\nFROM events;",
     "Template": "SELECT ⟨c0 aliased:quantileTDigest(0.95)(duration)⟩ AS p95, ⟨c1 aliased:quantileTiming(0.99)(duration)⟩ AS p99,\\n       ⟨c2 aliased:quantilesTDigest(0.5, 0.9)(duration)⟩ AS spread\\nFROM events;"
   },
@@ -349,6 +374,18 @@
       }
     ],
     "ReadOnly": true,
+    "ResultShape": {
+      "Grouped": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "RowShape": {
+      "Grouped": true,
+      "ItemsShapeRows": true
+    },
     "SQL": "-- sgl.query(name: Buckets, command: many)\nSELECT toStartOfInterval(at, INTERVAL 15 MINUTE) AS quarter_hour, toStartOfInterval(day, INTERVAL 1 MONTH) AS month_start,\n       toStartOfInterval(at_precise, INTERVAL 100 MILLISECOND) AS tick, time_bucket(at, INTERVAL 1 HOUR) AS hour,\n       count() AS events\nFROM events\nGROUP BY quarter_hour, month_start, tick, hour;",
     "Template": "SELECT ⟨c0 aliased:toStartOfInterval(at, INTERVAL 15 MINUTE)⟩ AS quarter_hour, ⟨c1 aliased:toStartOfInterval(day, INTERVAL 1 MONTH)⟩ AS month_start,\\n       ⟨c2 aliased:toStartOfInterval(at_precise, INTERVAL 100 MILLISECOND)⟩ AS tick, ⟨c3 aliased:time_bucket(at, INTERVAL 1 HOUR)⟩ AS hour,\\n       ⟨c4 aliased:count()⟩ AS events\\nFROM events\\nGROUP BY quarter_hour, month_start, tick, hour;"
   },

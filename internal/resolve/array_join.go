@@ -30,8 +30,8 @@ import (
 
 // ResolveArrayJoinClauses registers what each ARRAY JOIN entry names in the scope chain.
 //
-// An entry whose alias is the name of the column it unfolds unfolds the column in place:
-// the column, and the columns the entry's ElementPrefix extends it to, take the type of
+// An entry whose alias is the name of the column it unfolds unfolds the column in place.
+// The column, and the columns the entry's ElementPrefix extends it to, take the type of
 // their array's element in the relation that holds them, so a reference to one and a star
 // read the element. Any other entry adds its alias, naming the element, as a column a
 // star leaves out. The element is NULL only where the array's element type says so,
@@ -42,8 +42,8 @@ import (
 // the parser.
 // Takes scope (*ScopeChain) which holds the relations the sources are looked up in.
 //
-// Returns []*Error which holds a problem for each source that cannot be found or typed;
-// the entry's alias then names a value of unknown type, so its uses are not reported too.
+// Returns []*Error which holds a problem for each source that cannot be found or typed.
+// The entry's alias then names a value of unknown type, so its uses are not reported too.
 // The entries are no longer resolved once the context is done.
 func (b *ScopeBuilder) ResolveArrayJoinClauses(
 	ctx context.Context,
@@ -88,9 +88,9 @@ func (b *ScopeBuilder) resolveArrayJoinClause(ctx context.Context, clause *ast.R
 	return nil
 }
 
-// arrayJoinElement returns the element an ARRAY JOIN reads from a value of a type: the
-// element the dialect's ArrayJoinTyperPort gives, or else the array's element, NULL where
-// its type says so, or the value's own type for one that is not a typed array.
+// arrayJoinElement returns the element an ARRAY JOIN reads from a value of a type, which
+// is the element the dialect's ArrayJoinTyperPort gives, or else the array's element,
+// NULL where its type says so, or the value's own type for one that is not a typed array.
 //
 // Takes sqlType (sqlmodel.SQLType) which is the source's type.
 //
@@ -103,8 +103,8 @@ func (b *ScopeBuilder) arrayJoinElement(sqlType sqlmodel.SQLType) sqlmodel.SQLTy
 	return sqlType
 }
 
-// unfoldedElement returns the element an ARRAY JOIN unfolds a value of a type into: the
-// element the dialect's ArrayJoinTyperPort gives, or a typed array's element.
+// unfoldedElement returns the element an ARRAY JOIN unfolds a value of a type into, which
+// is the element the dialect's ArrayJoinTyperPort gives, or a typed array's element.
 //
 // Takes sqlType (sqlmodel.SQLType) which is the source's type.
 //
@@ -129,14 +129,13 @@ func (b *ScopeBuilder) unfoldedElement(sqlType sqlmodel.SQLType) (sqlmodel.SQLTy
 // Returns dialect.ArrayJoinTyperPort which types ARRAY JOIN elements.
 // Returns bool which is false when the dialect has none.
 func (b *ScopeBuilder) arrayJoinTyper() (dialect.ArrayJoinTyperPort, bool) {
-	if typer, types := b.engine.(dialect.ArrayJoinTyperPort); types {
-		return typer, true
+	if b.capabilities.ArrayJoins != nil {
+		return b.capabilities.ArrayJoins, true
 	}
-	if b.TypeResolver == nil {
+	if b.TypeResolver == nil || b.TypeResolver.capabilities.ArrayJoins == nil {
 		return nil, false
 	}
-	typer, types := b.TypeResolver.engine.(dialect.ArrayJoinTyperPort)
-	return typer, types
+	return b.TypeResolver.capabilities.ArrayJoins, true
 }
 
 // arrayJoinExpressionElement types the element of an expression source.
@@ -177,8 +176,8 @@ func (s *ScopeChain) holds(table *ScopedTable) bool {
 	return exists && registered == table
 }
 
-// arrayJoinColumn returns the column an entry unfolds: the column reference its source
-// is, or the column SourceColumn names when the dialect did not parse the source.
+// arrayJoinColumn returns the column an entry unfolds. That is the column reference its
+// source is, or the column SourceColumn names when the dialect did not parse the source.
 //
 // Takes clause (*ast.RawArrayJoinClause) which is the entry.
 //
@@ -205,13 +204,13 @@ func unknownArrayJoinSource(err error, reference *ast.ColumnRefExpression, scope
 	problem := asError(err)
 	if problem.Code == diag.CodeUnknownColumn {
 		problem = newError(diag.CodeUnknownColumn, "unknown array join source column %q", reference.ColumnName).
-			withSuggestion(scope.suggest(reference.ColumnName, scope.visibleColumnNames))
+			unresolved(diag.SubjectColumn, reference.ColumnName, problem.Subject.Reason).withSuggestion(scope.suggest(reference.ColumnName, scope.visibleColumnNames))
 	}
 	return asError(locatedAt(problem, reference.Span))
 }
 
-// unknownArrayJoinElement is the element of a source that cannot be typed: of unknown
-// type and possibly NULL.
+// unknownArrayJoinElement is the element of a source that cannot be typed. It is of
+// unknown type and possibly NULL.
 //
 // Returns sqlmodel.SQLType which is the element's type.
 func unknownArrayJoinElement() sqlmodel.SQLType {
@@ -231,13 +230,14 @@ func addArrayJoinAlias(scope *ScopeChain, alias string, element sqlmodel.SQLType
 		return
 	}
 	scope.AddDerivedTable(DerivedTableReference{
-		Alias:    alias,
-		Columns:  nil,
-		JoinKind: ast.JoinInner,
-		Source:   DerivedSourceUnnest,
-		Using:    nil,
+		FunctionResultType: nil,
+		Alias:              alias,
+		Columns:            nil,
+		JoinKind:           ast.JoinInner,
+		Source:             DerivedSourceUnnest,
+		Using:              nil,
 	})
-	scope.hidden[scope.Key(alias)] = []ast.ScopedColumn{{Name: alias, SQLType: element, Nullable: element.Nullable}}
+	scope.hidden[scope.Key(alias)] = []ast.ScopedColumn{{Origin: sqlmodel.ColumnOrigin{}, Name: alias, SQLType: element, Nullable: element.Nullable}}
 }
 
 // unfoldInPlace gives a column of a relation, and the relation's other columns whose
@@ -286,6 +286,7 @@ func unfoldColumns(columns []ast.ScopedColumn, unfolds func(string) bool,
 			continue
 		}
 		if unfoldedType, unfoldable := element(unfolded[index].SQLType); unfoldable {
+			unfolded[index].Origin = sqlmodel.ColumnOrigin{}
 			unfolded[index].SQLType = unfoldedType
 			unfolded[index].Nullable = unfoldedType.Nullable
 		}

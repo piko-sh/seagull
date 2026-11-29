@@ -99,7 +99,9 @@ func TestOverridePackagesCompile(t *testing.T) {
 			"queries/items.sql":            &fstest.MapFile{Data: []byte(placeholders(target.directory, overrideQueries))},
 		}
 		result, err := generator.Generate(t.Context(), seagull.Input{
-			Migrations: project, Package: generatedPackage, PackagePath: packagePath, MigrationDir: "migrations", QueryDir: "queries",
+			AnalysisInput: seagull.AnalysisInput{Migrations: project, MigrationDir: "migrations", QueryDir: "queries"},
+			Package:       generatedPackage,
+			PackagePath:   packagePath,
 		})
 		require.NoError(t, err)
 		require.NoError(t, result.Err(), "%s: %v", target.directory, result.Diagnostics)

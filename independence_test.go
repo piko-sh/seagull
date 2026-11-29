@@ -58,6 +58,7 @@ var (
 		"golang.org/x/tools":           "goastutil's syntax-tree rewriting, through x/tools/go/ast/astutil",
 	}
 	runtimePackages = []string{
+		modulePath + "/internal/bookkeeping",
 		modulePath + "/internal/diag",
 		modulePath + "/internal/diagbuild",
 		modulePath + "/internal/directive/syntax",
@@ -126,6 +127,17 @@ func TestEachDialectBuildsOnlyItselfAndItsDeclaredBase(t *testing.T) {
 	}
 }
 
+func TestTheGeneratorLinksNoMigrationRuntime(t *testing.T) {
+	if testing.Short() {
+		t.Skip("loading the dependency graph runs go list; skipped under -short")
+	}
+
+	for _, dependency := range goList(t, "-deps", ".") {
+		require.False(t, strings.HasPrefix(dependency, modulePath+"/internal/migrate"),
+			"the generator links %s from the migration runtime", dependency)
+	}
+}
+
 func TestTheMigrationRuntimeLinksNoAnalyserOrDialectParser(t *testing.T) {
 	if testing.Short() {
 		t.Skip("loading the dependency graph runs go list; skipped under -short")
@@ -143,6 +155,50 @@ func TestTheMigrationRuntimeLinksNoAnalyserOrDialectParser(t *testing.T) {
 			"the migration run time links %s; it may link only its own packages, sqllex, the dialects' lexical leaves and the shared run-time packages %v",
 			dependency, runtimePackages)
 	}
+}
+
+func TestEachMigrationProviderLinksOnlyItsOwnLexicalRules(t *testing.T) {
+	if testing.Short() {
+		t.Skip("loading the dependency graph runs go list; skipped under -short")
+	}
+	for _, pkg := range goList(t, "./sdk/migrate/...") {
+		name := strings.TrimPrefix(pkg, modulePath+"/sdk/migrate/migrate_backend_")
+		for _, dep := range goList(t, "-deps", pkg) {
+			if lexicalLeaf.MatchString(dep) {
+				owner := dialectOwning(dep)
+				require.True(t, owner == name || owner == declaredBases[name], "%s links the lexical rules of %s", pkg, owner)
+			}
+		}
+	}
+}
+
+var dialectTestTooling = regexp.MustCompile("^internal/dialect/(dialecttest|martian)(/.*)?$")
+
+func TestTheAnalysisCoreLinksNoCodeGeneration(t *testing.T) {
+	if testing.Short() {
+		t.Skip("loading the dependency graph runs go list; skipped under -short")
+	}
+
+	packages := goList(t, "./internal/sqllex/...", "./internal/sqlfile/...", "./internal/directive/...", "./internal/resolve/...",
+		"./internal/check/...", "./internal/sqltemplate/...", "./internal/sqlanalysis/...", "./internal/analyse/...", "./internal/catalogue/...", "./internal/schema/...", "./internal/dialect/...")
+	const imports = `{{if not .Standard}}{{range .Imports}}{{$.ImportPath}}->{{.}}{{"\n"}}{{end}}{{end}}`
+	arguments := []string{"-deps", "-f", imports}
+	for _, path := range packages {
+		if !dialectTestTooling.MatchString(strings.TrimPrefix(path, modulePath+"/")) {
+			arguments = append(arguments, path)
+		}
+	}
+
+	generation := regexp.MustCompile("^internal/(emit|gogen|gotypes|gomodel)(/.*)?$")
+	var found []string
+	for _, edge := range goList(t, arguments...) {
+		from, to, _ := strings.Cut(edge, "->")
+		if generation.MatchString(strings.TrimPrefix(to, modulePath+"/")) {
+			found = append(found, strings.TrimPrefix(from, modulePath+"/internal/")+" -> "+strings.TrimPrefix(to, modulePath+"/internal/"))
+		}
+	}
+
+	require.Empty(t, found, "the SQL analysis core must be independent of code generation")
 }
 
 func TestTheLibraryLinksOnlyItsDeclaredThirdPartyModules(t *testing.T) {

@@ -18,3 +18,19 @@ SELECT (SELECT count(*) FROM c FETCH FIRST 0 ROWS ONLY) AS n;
 
 -- sgl.query(CountPlain, one)
 SELECT (SELECT count(*) FROM c) AS n;
+
+-- sgl.query(CountKept, one)
+SELECT (SELECT count(*) FROM c WHERE z < 0 LIMIT 1 OFFSET 0) AS n;
+
+-- sgl.query(WindowCounts, many)
+SELECT min(x) OVER (ORDER BY id ROWS BETWEEN 1 PRECEDING AND CURRENT ROW) AS least_x,
+       max(x) OVER (ORDER BY id ROWS BETWEEN 1 PRECEDING AND 1 PRECEDING) AS previous_x,
+       min(x) FILTER (WHERE x < 0) OVER () AS filtered_x
+FROM a ORDER BY id;
+
+-- sgl.query(LateralCounts, many)
+SELECT a.id, direct.n AS direct_n, conditional.n AS conditional_n
+FROM a
+LEFT JOIN LATERAL (SELECT count(*) AS n FROM b WHERE b.a_id = a.id) direct ON true
+LEFT JOIN LATERAL (SELECT count(*) AS n FROM b WHERE b.a_id = a.id) conditional ON a.id = 1
+ORDER BY a.id;

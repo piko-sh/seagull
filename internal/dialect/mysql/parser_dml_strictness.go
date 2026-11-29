@@ -81,7 +81,7 @@ func (p *parser) parseConditionStrictly(start, end int) []ast.Expression {
 	return []ast.Expression{expression}
 }
 
-// conditionError places a syntax error met while reading a condition: an error the
+// conditionError places a syntax error met while reading a condition. An error the
 // condition's own parser found at the end of the condition is reported at the token that
 // follows the condition in the statement, since the condition stopped short there.
 //
@@ -123,7 +123,7 @@ func (p *parser) requireStrictExpression(message string) {
 	}
 }
 
-// analyseUnanalysedStatement answers a statement no analyser takes: a statement the
+// analyseUnanalysedStatement answers a statement no analyser takes. A statement the
 // engine runs that holds nothing to analyse yields an empty analysis, unless it holds a
 // parameter Seagull cannot bind, and any other statement is rejected.
 //

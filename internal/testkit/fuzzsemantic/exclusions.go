@@ -21,6 +21,7 @@ package fuzzsemantic
 import (
 	"slices"
 
+	"seagull.sh/seagull/internal/testkit/engineprofile"
 	"seagull.sh/seagull/internal/testkit/fuzzbuilder"
 	"seagull.sh/seagull/internal/testkit/fuzzcase"
 )
@@ -99,7 +100,7 @@ type engineExclusion struct {
 
 // engineExclusions lists the relations engines cannot express.
 var engineExclusions = []engineExclusion{
-	{feature: featureFullJoin, engines: []string{engineMySQL, engineMariaDB},
+	{feature: featureFullJoin, engines: []string{engineprofile.MySQL, engineprofile.MariaDB},
 		reason: "Engine limitation: MySQL and MariaDB have no FULL JOIN."},
 }
 

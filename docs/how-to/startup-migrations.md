@@ -8,11 +8,11 @@ order: 570
 
 # Run migrations at application start-up
 
-Embed the migration files the application was built against, then apply them before accepting traffic that requires their schema. Pass the startup context through to migration execution and return any failure to the startup owner.
+An application can bring its own database up to date when it starts. Embed the migration files the application was built against, then apply them before accepting traffic that needs their schema, passing the start-up context through and returning any failure to whatever owns start-up.
 
 ## What you import
 
-The migration runtime is the migrate area of the `sdk` kit, with one backend provider for each database:
+The migration runtime is the migrate area of the `sdk` kit, which pairs one package of shared types with a backend provider for each database:
 
 | Package | Import path | What it gives you |
 |---|---|---|
@@ -29,22 +29,22 @@ The migration runtime is the migrate area of the `sdk` kit, with one backend pro
 | DuckDB | `migrate_backend_duckdb` | `New()` |
 | ClickHouse | `migrate_backend_clickhouse` | `New()` |
 
-Each `New` takes the options every backend accepts, such as `migrate.WithNamespace`, `migrate.WithHistoryTable` and `migrate.WithLock`. The [migrate API](../reference/migrate-api.md#backend-providers) describes each backend. A database none of these covers takes `migrate.CustomBackend`; see [implementing a migration backend](migration-backend.md).
+Each `New` takes the options every backend accepts, such as `migrate.WithNamespace`, `migrate.WithHistoryTable` and `migrate.WithLock`. The [migrate API](../reference/migrate-api.md#backend-providers) describes each backend. For a database that none of these covers, use `migrate.CustomBackend` as [implementing a migration backend](migration-backend.md) shows.
 
 ## Embed the migration directory
 
-In a package beside the migration directory, expose an embedded filesystem:
+Embedding the files ties the migrations to the binary, so the application always applies the schema it was built against. In a package beside the migration directory, expose an embedded filesystem:
 
 ```go
 //go:embed migrations/*.sql
 var Migrations embed.FS
 ```
 
-Import `embed` in that package. The directory passed to the migrator must match the path inside this filesystem. Generation and migration remain separate operations: `sgl generate` does not change the running database.
+Import `embed` in that package, and make sure the directory you pass to the migrator matches the path inside this filesystem. Generation and migration stay separate, so `sgl generate` never changes the running database.
 
 ## Apply the embedded files before readiness
 
-Open the application's database, choose its backend and construct the migrator. The SQLite example receives a filesystem whose directory is `db/migrations`:
+At start-up, open the application's database, choose its backend and construct the migrator. The SQLite example receives a filesystem whose directory is `db/migrations`:
 
 ```go
 	migrator, err := migrate.NewMigrator(database, migrate_backend_sqlite.New(), migrations, "db/migrations")
@@ -63,15 +63,15 @@ Apply the files before running queries that need the new schema:
 	fmt.Fprintf(output, "start-up: applied %d migrations\n", applied)
 ```
 
-`Up` returns the number applied during this call. An up-to-date database returns zero, but applied files are still checksum-checked. A binary embedding an edited applied migration fails with `migrate.ChecksumMismatchError`; do not mark the application ready after that failure.
+`Up` returns the number applied during this call. An up-to-date database returns zero, but its applied files are still checked against their recorded checksums, so a binary that embeds an edited applied migration fails with `migrate.ChecksumMismatchError`. Do not mark the application ready after that failure.
 
 ## Coordinate concurrent starts
 
-Use the same history names and lock identity in every deployment. With advisory or table locks, history creation happens after acquisition, so concurrent first boots are coordinated. `WithLockTimeout` bounds acquisition; the startup context bounds the complete call.
+Several replicas of the application may start at once, so use the same history names and lock identity in every deployment. With advisory or table locks, history creation happens after acquisition, so concurrent first boots are coordinated. `WithLockTimeout` bounds acquisition, and the startup context bounds the complete call.
 
-`LockNone` adds no cross-process lock. SQLite serialises writers, DuckDB limits writing processes, and ClickHouse needs external coordination; choose a startup policy suited to the backend rather than assuming every replica can migrate concurrently. See [configure locks](configure-locks.md).
+`LockNone` adds no cross-process lock, and the engines differ in what they allow without one, because SQLite serialises writers, DuckDB limits writing processes and ClickHouse needs external coordination. Choose a start-up policy suited to the backend rather than assuming every replica can migrate concurrently, as [configure locks](configure-locks.md) describes.
 
-After success, run a representative application query before accepting traffic. Keep database ownership and closure with the application. The [runtime reference](../reference/migration-runtime.md) describes transaction, session and recovery behaviour.
+Once `Up` succeeds, run a representative application query before accepting traffic. The migrator does not close the database, which stays owned by the application. The [runtime reference](../reference/migration-runtime.md) describes transaction, session and recovery behaviour.
 
 The [working example](../../examples/sqlite/027_migrations_at_startup) includes connection setup and tests. From the repository root, run:
 

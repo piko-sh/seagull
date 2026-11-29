@@ -70,7 +70,7 @@ func run(ctx context.Context, database *sql.DB, output io.Writer) error {
 		}
 	}
 
-	// Moving Salty Chip to berth 1 clashes twice: berth 1 is the Kittiwake's, and
+	// Moving Salty Chip to berth 1 clashes twice, because berth 1 is the Kittiwake's, and
 	// registration is UNIQUE, so Salty Chip's own berth 2 goes too.
 	berths := []store.AssignBerthParams{
 		{Berth: 1, Registration: "PZ1001"},

@@ -1,0 +1,1604 @@
+{
+  "$defs": {
+    "AllowedColumn": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "source_column": {
+          "type": "string"
+        },
+        "source_expression": {
+          "type": "string"
+        },
+        "source_qualifier": {
+          "type": "string"
+        },
+        "sql_type": {
+          "$ref": "#/$defs/SQLType"
+        }
+      },
+      "required": [
+        "name",
+        "source_column",
+        "source_expression",
+        "source_qualifier",
+        "sql_type"
+      ],
+      "type": "object"
+    },
+    "Analysis": {
+      "additionalProperties": false,
+      "properties": {
+        "catalogue": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Catalogue"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "diagnostics": {
+          "items": {
+            "$ref": "#/$defs/SourceError"
+          },
+          "type": "array"
+        },
+        "queries": {
+          "items": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/Query"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "catalogue",
+        "diagnostics",
+        "queries"
+      ],
+      "type": "object"
+    },
+    "Catalogue": {
+      "additionalProperties": false,
+      "properties": {
+        "default_schema": {
+          "type": "string"
+        },
+        "extensions": {
+          "additionalProperties": {
+            "additionalProperties": false,
+            "type": "object"
+          },
+          "type": "object"
+        },
+        "identifiers": {
+          "$ref": "#/$defs/IdentifierCase"
+        },
+        "schemas": {
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/Schema"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "type": "object"
+        },
+        "search_path": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "default_schema",
+        "extensions",
+        "identifiers",
+        "schemas",
+        "search_path"
+      ],
+      "type": "object"
+    },
+    "Column": {
+      "additionalProperties": false,
+      "properties": {
+        "array_dimensions": {
+          "type": "integer"
+        },
+        "comment": {
+          "type": "string"
+        },
+        "generated_kind": {
+          "type": "string"
+        },
+        "has_default": {
+          "type": "boolean"
+        },
+        "hidden": {
+          "type": "boolean"
+        },
+        "is_array": {
+          "type": "boolean"
+        },
+        "is_generated": {
+          "type": "boolean"
+        },
+        "name": {
+          "type": "string"
+        },
+        "non_null_elements": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "nullable": {
+          "type": "boolean"
+        },
+        "nullable_override": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "origin": {
+          "$ref": "#/$defs/MigrationOrigin"
+        },
+        "source": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ColumnOrigin"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "sql_type": {
+          "$ref": "#/$defs/SQLType"
+        },
+        "sql_type_override": {
+          "type": "string"
+        },
+        "write_only": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "array_dimensions",
+        "comment",
+        "generated_kind",
+        "has_default",
+        "hidden",
+        "is_array",
+        "is_generated",
+        "name",
+        "non_null_elements",
+        "nullable",
+        "nullable_override",
+        "origin",
+        "source",
+        "sql_type",
+        "sql_type_override",
+        "write_only"
+      ],
+      "type": "object"
+    },
+    "ColumnOrigin": {
+      "additionalProperties": false,
+      "properties": {
+        "column": {
+          "type": "string"
+        },
+        "table": {
+          "$ref": "#/$defs/TableName"
+        }
+      },
+      "required": [
+        "column",
+        "table"
+      ],
+      "type": "object"
+    },
+    "CompositeType": {
+      "additionalProperties": false,
+      "properties": {
+        "anonymous": {
+          "type": "boolean"
+        },
+        "fields": {
+          "items": {
+            "$ref": "#/$defs/Column"
+          },
+          "type": "array"
+        },
+        "name": {
+          "type": "string"
+        },
+        "origin": {
+          "$ref": "#/$defs/MigrationOrigin"
+        },
+        "schema": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "anonymous",
+        "fields",
+        "name",
+        "origin",
+        "schema"
+      ],
+      "type": "object"
+    },
+    "Constraint": {
+      "additionalProperties": false,
+      "properties": {
+        "columns": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "foreign_columns": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "foreign_table": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "origin": {
+          "$ref": "#/$defs/MigrationOrigin"
+        }
+      },
+      "required": [
+        "columns",
+        "foreign_columns",
+        "foreign_table",
+        "kind",
+        "name",
+        "origin"
+      ],
+      "type": "object"
+    },
+    "Database": {
+      "additionalProperties": false,
+      "properties": {
+        "analysis": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Analysis"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "dialect": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "analysis",
+        "dialect",
+        "name"
+      ],
+      "type": "object"
+    },
+    "Document": {
+      "additionalProperties": false,
+      "properties": {
+        "databases": {
+          "items": {
+            "$ref": "#/$defs/Database"
+          },
+          "type": "array"
+        },
+        "version": {
+          "const": 1,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "databases",
+        "version"
+      ],
+      "type": "object"
+    },
+    "Domain": {
+      "additionalProperties": false,
+      "properties": {
+        "array_dimensions": {
+          "type": "integer"
+        },
+        "base_type": {
+          "$ref": "#/$defs/SQLType"
+        },
+        "name": {
+          "type": "string"
+        },
+        "not_null": {
+          "type": "boolean"
+        },
+        "origin": {
+          "$ref": "#/$defs/MigrationOrigin"
+        },
+        "schema": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "array_dimensions",
+        "base_type",
+        "name",
+        "not_null",
+        "origin",
+        "schema"
+      ],
+      "type": "object"
+    },
+    "Enum": {
+      "additionalProperties": false,
+      "properties": {
+        "array": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TypeArray"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "comment": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "origin": {
+          "$ref": "#/$defs/MigrationOrigin"
+        },
+        "schema": {
+          "type": "string"
+        },
+        "values": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "comment",
+        "name",
+        "origin",
+        "schema",
+        "values"
+      ],
+      "type": "object"
+    },
+    "Function": {
+      "additionalProperties": false,
+      "properties": {
+        "arguments": {
+          "items": {
+            "$ref": "#/$defs/FunctionArgument"
+          },
+          "type": "array"
+        },
+        "body_sql": {
+          "type": "string"
+        },
+        "data_access": {
+          "type": "string"
+        },
+        "is_aggregate": {
+          "type": "boolean"
+        },
+        "is_procedure": {
+          "type": "boolean"
+        },
+        "is_strict": {
+          "type": "boolean"
+        },
+        "is_variadic": {
+          "type": "boolean"
+        },
+        "is_window_only": {
+          "type": "boolean"
+        },
+        "language": {
+          "type": "string"
+        },
+        "min_arguments": {
+          "type": "integer"
+        },
+        "name": {
+          "type": "string"
+        },
+        "null_on_non_numeric": {
+          "type": "integer"
+        },
+        "null_unless_literal": {
+          "type": "integer"
+        },
+        "nullable_behaviour": {
+          "type": "string"
+        },
+        "nulling_argument": {
+          "type": "integer"
+        },
+        "origin": {
+          "$ref": "#/$defs/MigrationOrigin"
+        },
+        "result_name": {
+          "type": "string"
+        },
+        "return_type": {
+          "$ref": "#/$defs/SQLType"
+        },
+        "return_type_from_argument": {
+          "type": "integer"
+        },
+        "returns_set": {
+          "type": "boolean"
+        },
+        "schema": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "arguments",
+        "body_sql",
+        "data_access",
+        "is_aggregate",
+        "is_procedure",
+        "is_strict",
+        "is_variadic",
+        "is_window_only",
+        "language",
+        "min_arguments",
+        "name",
+        "null_on_non_numeric",
+        "null_unless_literal",
+        "nullable_behaviour",
+        "nulling_argument",
+        "origin",
+        "result_name",
+        "return_type",
+        "return_type_from_argument",
+        "returns_set",
+        "schema"
+      ],
+      "type": "object"
+    },
+    "FunctionArgument": {
+      "additionalProperties": false,
+      "properties": {
+        "is_optional": {
+          "type": "boolean"
+        },
+        "name": {
+          "type": "string"
+        },
+        "not_null": {
+          "type": "boolean"
+        },
+        "type": {
+          "$ref": "#/$defs/SQLType"
+        }
+      },
+      "required": [
+        "is_optional",
+        "name",
+        "not_null",
+        "type"
+      ],
+      "type": "object"
+    },
+    "IdentifierCase": {
+      "additionalProperties": false,
+      "properties": {
+        "insensitive": {
+          "type": "boolean"
+        },
+        "unquoted": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "insensitive",
+        "unquoted"
+      ],
+      "type": "object"
+    },
+    "Index": {
+      "additionalProperties": false,
+      "properties": {
+        "columns": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "is_full_text": {
+          "type": "boolean"
+        },
+        "is_primary": {
+          "type": "boolean"
+        },
+        "is_unique": {
+          "type": "boolean"
+        },
+        "name": {
+          "type": "string"
+        },
+        "origin": {
+          "$ref": "#/$defs/MigrationOrigin"
+        }
+      },
+      "required": [
+        "columns",
+        "is_full_text",
+        "is_primary",
+        "is_unique",
+        "name",
+        "origin"
+      ],
+      "type": "object"
+    },
+    "MigrationOrigin": {
+      "additionalProperties": false,
+      "properties": {
+        "filename": {
+          "type": "string"
+        },
+        "index": {
+          "type": "integer"
+        },
+        "statement": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "filename",
+        "index",
+        "statement"
+      ],
+      "type": "object"
+    },
+    "OutputColumn": {
+      "additionalProperties": false,
+      "properties": {
+        "embed_is_outer": {
+          "type": "boolean"
+        },
+        "embed_table": {
+          "type": "string"
+        },
+        "is_embedded": {
+          "type": "boolean"
+        },
+        "name": {
+          "type": "string"
+        },
+        "nullable": {
+          "type": "boolean"
+        },
+        "origin": {
+          "$ref": "#/$defs/ColumnOrigin"
+        },
+        "source_column": {
+          "type": "string"
+        },
+        "source_qualifier": {
+          "type": "string"
+        },
+        "source_schema": {
+          "type": "string"
+        },
+        "source_table": {
+          "type": "string"
+        },
+        "sql_type": {
+          "$ref": "#/$defs/SQLType"
+        }
+      },
+      "required": [
+        "embed_is_outer",
+        "embed_table",
+        "is_embedded",
+        "name",
+        "nullable",
+        "origin",
+        "source_column",
+        "source_qualifier",
+        "source_schema",
+        "source_table",
+        "sql_type"
+      ],
+      "type": "object"
+    },
+    "Placeholder": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "number": {
+          "type": "integer"
+        },
+        "span": {
+          "$ref": "#/$defs/TextSpan"
+        }
+      },
+      "required": [
+        "name",
+        "number",
+        "span"
+      ],
+      "type": "object"
+    },
+    "Query": {
+      "additionalProperties": false,
+      "properties": {
+        "allowed_columns": {
+          "items": {
+            "$ref": "#/$defs/AllowedColumn"
+          },
+          "type": "array"
+        },
+        "command": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "directive_line": {
+          "type": "integer"
+        },
+        "dynamic_runtime": {
+          "type": "boolean"
+        },
+        "filename": {
+          "type": "string"
+        },
+        "group_by_key": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "is_dynamic": {
+          "type": "boolean"
+        },
+        "name": {
+          "type": "string"
+        },
+        "optional": {
+          "type": "boolean"
+        },
+        "output_columns": {
+          "items": {
+            "$ref": "#/$defs/OutputColumn"
+          },
+          "type": "array"
+        },
+        "output_items": {
+          "items": {
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "parameters": {
+          "items": {
+            "$ref": "#/$defs/QueryParameter"
+          },
+          "type": "array"
+        },
+        "placeholders": {
+          "items": {
+            "$ref": "#/$defs/Placeholder"
+          },
+          "type": "array"
+        },
+        "projections": {
+          "items": {
+            "$ref": "#/$defs/TextSpan"
+          },
+          "type": "array"
+        },
+        "read_only": {
+          "type": "boolean"
+        },
+        "reads_result_rows": {
+          "type": "boolean"
+        },
+        "result_shape": {
+          "$ref": "#/$defs/ResultShape"
+        },
+        "row_shape": {
+          "$ref": "#/$defs/RowShape"
+        },
+        "span": {
+          "$ref": "#/$defs/TextSpan"
+        },
+        "sql": {
+          "type": "string"
+        },
+        "statement": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "allowed_columns",
+        "command",
+        "description",
+        "directive_line",
+        "dynamic_runtime",
+        "filename",
+        "group_by_key",
+        "is_dynamic",
+        "name",
+        "optional",
+        "output_columns",
+        "output_items",
+        "parameters",
+        "placeholders",
+        "projections",
+        "read_only",
+        "reads_result_rows",
+        "result_shape",
+        "row_shape",
+        "span",
+        "sql",
+        "statement"
+      ],
+      "type": "object"
+    },
+    "QueryParameter": {
+      "additionalProperties": false,
+      "properties": {
+        "context": {
+          "type": "string"
+        },
+        "default_limit": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "is_optional": {
+          "type": "boolean"
+        },
+        "is_slice": {
+          "type": "boolean"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "max_limit": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "name": {
+          "type": "string"
+        },
+        "non_null_elements": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "nullable": {
+          "type": "boolean"
+        },
+        "number": {
+          "type": "integer"
+        },
+        "origin": {
+          "$ref": "#/$defs/ColumnOrigin"
+        },
+        "placeholder": {
+          "type": "string"
+        },
+        "sortable_columns": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "sql_type": {
+          "$ref": "#/$defs/SQLType"
+        }
+      },
+      "required": [
+        "context",
+        "default_limit",
+        "is_optional",
+        "is_slice",
+        "kind",
+        "max_limit",
+        "name",
+        "non_null_elements",
+        "nullable",
+        "number",
+        "origin",
+        "placeholder",
+        "sortable_columns",
+        "sql_type"
+      ],
+      "type": "object"
+    },
+    "RangeType": {
+      "additionalProperties": false,
+      "properties": {
+        "array": {
+          "$ref": "#/$defs/TypeArray"
+        },
+        "comment": {
+          "type": "string"
+        },
+        "multirange": {
+          "type": "boolean"
+        },
+        "name": {
+          "type": "string"
+        },
+        "origin": {
+          "$ref": "#/$defs/MigrationOrigin"
+        },
+        "peer": {
+          "$ref": "#/$defs/TableName"
+        },
+        "schema": {
+          "type": "string"
+        },
+        "subtype": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SQLType"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "array",
+        "comment",
+        "multirange",
+        "name",
+        "origin",
+        "peer",
+        "schema"
+      ],
+      "type": "object"
+    },
+    "ResultShape": {
+      "additionalProperties": false,
+      "properties": {
+        "compound": {
+          "type": "boolean"
+        },
+        "distinct": {
+          "type": "boolean"
+        },
+        "grouped": {
+          "items": {
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "named": {
+          "items": {
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "ordinal": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "compound",
+        "distinct",
+        "grouped",
+        "named",
+        "ordinal"
+      ],
+      "type": "object"
+    },
+    "RowShape": {
+      "additionalProperties": false,
+      "properties": {
+        "compound": {
+          "type": "boolean"
+        },
+        "grouped": {
+          "type": "boolean"
+        },
+        "items_shape_rows": {
+          "type": "boolean"
+        },
+        "limit_parameter": {
+          "type": "integer"
+        },
+        "literal_limit": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "order_adds_rows": {
+          "type": "boolean"
+        },
+        "picks_rows": {
+          "type": "boolean"
+        },
+        "quantifier": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "compound",
+        "grouped",
+        "items_shape_rows",
+        "limit_parameter",
+        "literal_limit",
+        "order_adds_rows",
+        "picks_rows",
+        "quantifier"
+      ],
+      "type": "object"
+    },
+    "SQLType": {
+      "additionalProperties": false,
+      "properties": {
+        "binary_form": {
+          "type": "boolean"
+        },
+        "category": {
+          "type": "string"
+        },
+        "element_type": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SQLType"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "engine_name": {
+          "type": "string"
+        },
+        "enum_values": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "key_type": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SQLType"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "length": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "monetary": {
+          "type": "boolean"
+        },
+        "network": {
+          "type": "string"
+        },
+        "nullable": {
+          "type": "boolean"
+        },
+        "precision": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "scale": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "schema": {
+          "type": "string"
+        },
+        "struct_fields": {
+          "items": {
+            "$ref": "#/$defs/StructField"
+          },
+          "type": "array"
+        },
+        "temporal": {
+          "type": "string"
+        },
+        "time_zone": {
+          "type": "boolean"
+        },
+        "union_members": {
+          "items": {
+            "$ref": "#/$defs/UnionMember"
+          },
+          "type": "array"
+        },
+        "unsigned": {
+          "type": "boolean"
+        },
+        "width": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "binary_form",
+        "category",
+        "element_type",
+        "engine_name",
+        "enum_values",
+        "key_type",
+        "length",
+        "monetary",
+        "network",
+        "nullable",
+        "precision",
+        "scale",
+        "schema",
+        "struct_fields",
+        "temporal",
+        "time_zone",
+        "union_members",
+        "unsigned",
+        "width"
+      ],
+      "type": "object"
+    },
+    "Schema": {
+      "additionalProperties": false,
+      "properties": {
+        "composite_types": {
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/CompositeType"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "type": "object"
+        },
+        "domains": {
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/Domain"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "type": "object"
+        },
+        "enums": {
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/Enum"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "type": "object"
+        },
+        "functions": {
+          "additionalProperties": {
+            "items": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Function"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": "array"
+          },
+          "type": "object"
+        },
+        "name": {
+          "type": "string"
+        },
+        "range_types": {
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/RangeType"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "type": "object"
+        },
+        "sequences": {
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/Sequence"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "type": "object"
+        },
+        "tables": {
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/Table"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "type": "object"
+        },
+        "views": {
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/View"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "type": "object"
+        }
+      },
+      "required": [
+        "composite_types",
+        "domains",
+        "enums",
+        "functions",
+        "name",
+        "sequences",
+        "tables",
+        "views"
+      ],
+      "type": "object"
+    },
+    "Sequence": {
+      "additionalProperties": false,
+      "properties": {
+        "columns": {
+          "items": {
+            "$ref": "#/$defs/Column"
+          },
+          "type": "array"
+        },
+        "name": {
+          "type": "string"
+        },
+        "origin": {
+          "$ref": "#/$defs/MigrationOrigin"
+        },
+        "owned_by_column": {
+          "type": "string"
+        },
+        "owned_by_table": {
+          "type": "string"
+        },
+        "schema": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "columns",
+        "name",
+        "origin",
+        "owned_by_column",
+        "owned_by_table",
+        "schema"
+      ],
+      "type": "object"
+    },
+    "SourceError": {
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "type": "string"
+        },
+        "column": {
+          "type": "integer"
+        },
+        "end_column": {
+          "type": "integer"
+        },
+        "end_line": {
+          "type": "integer"
+        },
+        "filename": {
+          "type": "string"
+        },
+        "line": {
+          "type": "integer"
+        },
+        "message": {
+          "type": "string"
+        },
+        "origin": {
+          "enum": [
+            "migration",
+            "query",
+            "schema"
+          ],
+          "type": "string"
+        },
+        "severity": {
+          "type": "string"
+        },
+        "subject": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Subject"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "suggestion": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "code",
+        "column",
+        "end_column",
+        "end_line",
+        "filename",
+        "line",
+        "message",
+        "severity",
+        "subject",
+        "suggestion"
+      ],
+      "type": "object"
+    },
+    "StructField": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "positional": {
+          "type": "boolean"
+        },
+        "sql_type": {
+          "$ref": "#/$defs/SQLType"
+        }
+      },
+      "required": [
+        "name",
+        "positional",
+        "sql_type"
+      ],
+      "type": "object"
+    },
+    "Subject": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "name",
+        "reason"
+      ],
+      "type": "object"
+    },
+    "Table": {
+      "additionalProperties": false,
+      "properties": {
+        "columns": {
+          "items": {
+            "$ref": "#/$defs/Column"
+          },
+          "type": "array"
+        },
+        "columns_reason": {
+          "type": "string"
+        },
+        "comment": {
+          "type": "string"
+        },
+        "constraints": {
+          "items": {
+            "$ref": "#/$defs/Constraint"
+          },
+          "type": "array"
+        },
+        "indexes": {
+          "items": {
+            "$ref": "#/$defs/Index"
+          },
+          "type": "array"
+        },
+        "is_virtual": {
+          "type": "boolean"
+        },
+        "is_without_row_id": {
+          "type": "boolean"
+        },
+        "name": {
+          "type": "string"
+        },
+        "origin": {
+          "$ref": "#/$defs/MigrationOrigin"
+        },
+        "partition_of": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TableName"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "primary_key": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "schema": {
+          "type": "string"
+        },
+        "virtual_module_name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "columns",
+        "columns_reason",
+        "comment",
+        "constraints",
+        "indexes",
+        "is_virtual",
+        "is_without_row_id",
+        "name",
+        "origin",
+        "partition_of",
+        "primary_key",
+        "schema",
+        "virtual_module_name"
+      ],
+      "type": "object"
+    },
+    "TableName": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "schema": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "schema"
+      ],
+      "type": "object"
+    },
+    "TextSpan": {
+      "additionalProperties": false,
+      "properties": {
+        "column": {
+          "type": "integer"
+        },
+        "end_column": {
+          "type": "integer"
+        },
+        "end_line": {
+          "type": "integer"
+        },
+        "line": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "column",
+        "end_column",
+        "end_line",
+        "line"
+      ],
+      "type": "object"
+    },
+    "TypeArray": {
+      "additionalProperties": false,
+      "properties": {
+        "comment": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "comment",
+        "name"
+      ],
+      "type": "object"
+    },
+    "UnionMember": {
+      "additionalProperties": false,
+      "properties": {
+        "sql_type": {
+          "$ref": "#/$defs/SQLType"
+        },
+        "tag": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "sql_type",
+        "tag"
+      ],
+      "type": "object"
+    },
+    "View": {
+      "additionalProperties": false,
+      "properties": {
+        "broken": {
+          "type": "string"
+        },
+        "columns": {
+          "items": {
+            "$ref": "#/$defs/Column"
+          },
+          "type": "array"
+        },
+        "columns_reason": {
+          "type": "string"
+        },
+        "comment": {
+          "type": "string"
+        },
+        "definition": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "integer"
+        },
+        "name": {
+          "type": "string"
+        },
+        "origin": {
+          "$ref": "#/$defs/MigrationOrigin"
+        },
+        "schema": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "broken",
+        "columns",
+        "columns_reason",
+        "comment",
+        "definition",
+        "kind",
+        "name",
+        "origin",
+        "schema"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://seagull.sh/analysis.schema.json",
+  "$ref": "#/$defs/Document",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "Experimental. A versioned analysis of the selected project databases.",
+  "title": "Seagull SQL analysis"
+}

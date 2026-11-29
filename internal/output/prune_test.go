@@ -28,9 +28,9 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-
 	"piko.sh/safedisk"
-	"seagull.sh/seagull/internal/sqlmodel"
+
+	"seagull.sh/seagull/internal/gomodel"
 	"seagull.sh/seagull/internal/testkit/scaling"
 )
 
@@ -239,7 +239,7 @@ func TestPruneStaleGeneratedFilesIgnoresRemoveNotExist(t *testing.T) {
 func TestGeneratedFileNameSetExcludesEmptyContent(t *testing.T) {
 	t.Parallel()
 
-	files := []sqlmodel.GeneratedFile{
+	files := []gomodel.GeneratedFile{
 		{Name: "models.go", Content: []byte("x")},
 		{Name: "empty.sql.go", Content: nil},
 	}

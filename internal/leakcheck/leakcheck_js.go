@@ -27,7 +27,7 @@ const (
 )
 
 var (
-	// baseOptions holds the ignore rules every package shares on js/wasm: the goroutine the
-	// port parks in its event handler, which no test starts and none can stop.
+	// baseOptions holds the ignore rules every package shares on js/wasm. It ignores the
+	// goroutine the port parks in its event handler, which no test starts and none can stop.
 	baseOptions = []goleak.Option{goleak.IgnoreAnyFunction(eventHandlerFunction)}
 )

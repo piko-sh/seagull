@@ -1,0 +1,70 @@
+[
+  {
+    "Command": "many",
+    "Filename": "posts2.sql",
+    "Line": 1,
+    "Name": "ListPosts",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "Nullable": true,
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "posts",
+            "Schema": "public"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int4",
+          "Width": 32
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "posts",
+        "SourceTable": "posts"
+      },
+      {
+        "Name": "author_id",
+        "Nullable": true,
+        "Origin": {
+          "Column": "author_id",
+          "Table": {
+            "Name": "posts",
+            "Schema": "public"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int4",
+          "Width": 32
+        },
+        "SourceColumn": "author_id",
+        "SourceQualifier": "posts",
+        "SourceTable": "posts"
+      },
+      {
+        "Name": "score",
+        "Nullable": true,
+        "Origin": {
+          "Column": "score",
+          "Table": {
+            "Name": "posts",
+            "Schema": "public"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int4",
+          "Width": 32
+        },
+        "SourceColumn": "score",
+        "SourceQualifier": "posts",
+        "SourceTable": "posts"
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: ListPosts, command: many)\nSELECT id, author_id, score FROM posts;",
+    "Template": "SELECT ⟨c0:id⟩, ⟨c1:author_id⟩, ⟨c2:score⟩ FROM posts;"
+  }
+]

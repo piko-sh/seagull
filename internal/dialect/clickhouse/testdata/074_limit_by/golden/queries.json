@@ -7,6 +7,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "t",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "UInt64",
@@ -19,6 +26,13 @@
       },
       {
         "Name": "cat",
+        "Origin": {
+          "Column": "cat",
+          "Table": {
+            "Name": "t",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "String"
@@ -29,6 +43,13 @@
       },
       {
         "Name": "ts",
+        "Origin": {
+          "Column": "ts",
+          "Table": {
+            "Name": "t",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "temporal",
           "EngineName": "DateTime",
@@ -46,6 +67,9 @@
         1,
         2
       ]
+    },
+    "RowShape": {
+      "PicksRows": true
     },
     "SQL": "-- sgl.query(LatestPerCat, many)\nSELECT id, cat, ts FROM t ORDER BY cat, ts DESC LIMIT 3 BY cat;",
     "Template": "SELECT ⟨c0:id⟩, ⟨c1:cat⟩, ⟨c2:ts⟩ FROM t ORDER BY cat, ts DESC LIMIT 3 BY cat;"

@@ -37,6 +37,7 @@ func TestDialectEngineMysqlFacadeAPI(t *testing.T) {
 		"WithName":                  dialect_engine_mysql.WithName,
 		"WithANSIQuotes":            dialect_engine_mysql.WithANSIQuotes,
 		"WithReturning":             dialect_engine_mysql.WithReturning,
+		"WithServerVersion":         dialect_engine_mysql.WithServerVersion,
 		"WithMaxParseDepth":         dialect_engine_mysql.WithMaxParseDepth,
 		"WithMaxTokensPerStatement": dialect_engine_mysql.WithMaxTokensPerStatement,
 	}

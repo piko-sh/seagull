@@ -1,0 +1,4 @@
+{
+  "description": "Functions are typed as DuckDB 2.0 types them rather than left of any type: nullif keeps its first argument's type and may be NULL, ifnull takes the common type of its arguments and is NULL only when both of them may be, round_even and roundbankers keep the type of the value they round, a DECIMAL, a DOUBLE or an INTEGER, and json_keys and string_to_array return a VARCHAR list.",
+  "expectedDiagnosticCount": 0
+}

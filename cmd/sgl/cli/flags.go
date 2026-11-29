@@ -26,8 +26,8 @@ import (
 )
 
 // commandFlags is a command's flag set together with the synopsis its usage starts with.
-// Asking for help prints the usage on standard output and succeeds; a malformed command
-// line prints it on standard error and fails.
+// Asking for help prints the usage on standard output and succeeds, while a malformed
+// command line prints it on standard error and fails.
 type commandFlags struct {
 	*flag.FlagSet
 
@@ -126,8 +126,8 @@ func (inv *invocation) parseNoArguments(name string, arguments []string) (int, b
 
 // runGroup handles the arguments of a command whose first argument names a subcommand,
 // such as schema or config, before the subcommand runs. With no arguments it prints the
-// group's usage on standard error and fails; asked for help, it prints it on standard
-// output and succeeds.
+// group's usage on standard error and fails, and when asked for help it prints it on
+// standard output and succeeds.
 //
 // Takes arguments ([]string) which holds the subcommand and its arguments.
 // Takes usage (string) which is the group's usage, ending in a newline, with %[1]s

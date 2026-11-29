@@ -15,6 +15,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "items",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int4",
@@ -31,6 +38,13 @@
         "Kind": "none",
         "Name": "id",
         "Number": 1,
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "items",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int4",
@@ -42,6 +56,13 @@
         "Kind": "none",
         "Name": "name",
         "Number": 2,
+        "Origin": {
+          "Column": "name",
+          "Table": {
+            "Name": "items",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "varchar"
@@ -52,6 +73,13 @@
         "Kind": "none",
         "Name": "price",
         "Number": 3,
+        "Origin": {
+          "Column": "price",
+          "Table": {
+            "Name": "items",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "decimal",
           "EngineName": "numeric",
@@ -79,6 +107,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "items",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int4",
@@ -90,6 +125,13 @@
       },
       {
         "Name": "name",
+        "Origin": {
+          "Column": "name",
+          "Table": {
+            "Name": "items",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "varchar"
@@ -100,6 +142,13 @@
       },
       {
         "Name": "price",
+        "Origin": {
+          "Column": "price",
+          "Table": {
+            "Name": "items",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "decimal",
           "EngineName": "numeric",
@@ -117,6 +166,13 @@
         "Kind": "none",
         "Name": "id",
         "Number": 1,
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "items",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int4",
@@ -128,6 +184,13 @@
         "Kind": "none",
         "Name": "name",
         "Number": 2,
+        "Origin": {
+          "Column": "name",
+          "Table": {
+            "Name": "items",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "varchar"
@@ -138,6 +201,13 @@
         "Kind": "none",
         "Name": "price",
         "Number": 3,
+        "Origin": {
+          "Column": "price",
+          "Table": {
+            "Name": "items",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "decimal",
           "EngineName": "numeric",

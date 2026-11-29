@@ -32,13 +32,13 @@ import (
 // as ({destination:Nullable(String)} IS NULL OR destination =
 // {destination:Nullable(String)}), and its binding line says optional: true, which makes
 // the Params field a pointer. A nil pointer is sent as NULL, so the IS NULL test is true
-// and that filter matches every row; a set pointer applies the filter. The SQL never
-// changes, only the values bound to it.
+// and that filter matches every row, while a set pointer applies the filter. The SQL
+// never changes, only the values bound to it.
 //
 // The placeholder's type must be Nullable(T). With {destination:String} the server reads
 // the NULL marker as text, the IS NULL test is false, and a search left open quietly
-// matches nothing. Nullable(T) alone already makes the field a pointer; optional: true
-// says the filter may be left out on purpose.
+// matches nothing. Nullable(T) alone already makes the field a pointer, and optional:
+// true says the filter may be left out on purpose.
 //
 // Takes database (*sql.DB) which is a migrated database.
 // Takes output (io.Writer) which receives each search's trips.

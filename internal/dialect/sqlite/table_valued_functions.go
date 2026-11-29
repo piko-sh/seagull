@@ -30,31 +30,70 @@ import (
 const (
 	// moduleFTS5 is the module name of an FTS5 full-text virtual table.
 	moduleFTS5 = "fts5"
+
+	// seriesFunction is the table function of SQLite's series extension, which neither
+	// driver's build includes, so the parser warns of a query reading it.
+	seriesFunction = "generate_series"
 )
 
+// staticColumnKind identifies one of the visible column types of SQLite's built-in
+// table-valued sources.
+type staticColumnKind uint8
+
+const (
+	// requiredInteger is a NOT NULL integer column.
+	requiredInteger staticColumnKind = iota
+
+	// requiredText is a NOT NULL text column.
+	requiredText
+
+	// nullableInteger is a nullable integer column.
+	nullableInteger
+
+	// nullableText is a nullable text column.
+	nullableText
+
+	// staticColumnKindCount is the number of column kinds, sizing the template array.
+	staticColumnKindCount
+)
+
+// staticColumn describes a column of a fixed result before its package-level expansion.
+type staticColumn struct {
+	// name is the column's name.
+	name string
+
+	// kind selects the column's type and nullability template.
+	kind staticColumnKind
+}
+
+// staticResult lists the columns of a built-in source in SQLite's result order.
+type staticResult []staticColumn
+
+// staticSource associates a built-in source's lookup name with its result.
+type staticSource struct {
+	// name is the source's lookup name.
+	name string
+
+	// columns is the source's result shape.
+	columns staticResult
+}
+
 var (
+	// staticColumnTypes holds the complete SQLite result types and their nullability.
+	staticColumnTypes = staticResultTypes()
+
 	// jsonTableColumns describes the output schema shared by SQLite's json_each and
 	// json_tree table-valued functions.
-	jsonTableColumns = []ast.ScopedColumn{
-		{Name: "key", SQLType: tvfSQLType("text", sqlmodel.TypeCategoryText), Nullable: true},
-		{Name: "value", SQLType: tvfSQLType("text", sqlmodel.TypeCategoryText), Nullable: true},
-		{Name: "type", SQLType: tvfSQLType("text", sqlmodel.TypeCategoryText), Nullable: true},
-		{Name: "atom", SQLType: tvfSQLType("text", sqlmodel.TypeCategoryText), Nullable: true},
-		{Name: "id", SQLType: tvfSQLType("integer", sqlmodel.TypeCategoryInteger), Nullable: true},
-		{Name: "parent", SQLType: tvfSQLType("integer", sqlmodel.TypeCategoryInteger), Nullable: true},
-		{Name: "fullkey", SQLType: tvfSQLType("text", sqlmodel.TypeCategoryText), Nullable: true},
-		{Name: "path", SQLType: tvfSQLType("text", sqlmodel.TypeCategoryText), Nullable: true},
-	}
+	jsonTableColumns = staticResult{
+		{name: "key", kind: nullableText}, {name: "value", kind: nullableText}, {name: "type", kind: nullableText}, {name: "atom", kind: nullableText},
+		{name: "id", kind: nullableInteger}, {name: "parent", kind: nullableInteger}, {name: "fullkey", kind: nullableText}, {name: "path", kind: nullableText},
+	}.columns()
 
-	// schemaTableShape describes the schema table SQLite keeps for every database: one row
-	// per table, index, view and trigger, with the SQL that created it.
-	schemaTableShape = []ast.ScopedColumn{
-		textColumn("type", false),
-		textColumn("name", false),
-		textColumn("tbl_name", false),
-		integerColumn("rootpage", false),
-		textColumn("sql", true),
-	}
+	// schemaTableShape describes the schema table SQLite keeps for each database.
+	schemaTableShape = staticResult{
+		{name: "type", kind: requiredText}, {name: "name", kind: requiredText}, {name: "tbl_name", kind: requiredText},
+		{name: "rootpage", kind: requiredInteger}, {name: "sql", kind: nullableText},
+	}.columns()
 
 	// schemaTableColumns maps the names SQLite gives its schema tables, for the main and
 	// temporary databases and under their legacy names, to their columns. No migration
@@ -68,70 +107,70 @@ var (
 
 	// pragmaFunctionColumns maps SQLite's pragma table-valued functions, such as
 	// pragma_table_info, to their visible columns.
-	pragmaFunctionColumns = map[string][]ast.ScopedColumn{
-		"pragma_table_info": {
-			integerColumn("cid", false), textColumn("name", false), textColumn("type", false),
-			integerColumn("notnull", false), textColumn("dflt_value", true), integerColumn("pk", false),
-		},
-		"pragma_table_xinfo": {
-			integerColumn("cid", false), textColumn("name", false), textColumn("type", false),
-			integerColumn("notnull", false), textColumn("dflt_value", true), integerColumn("pk", false),
-			integerColumn("hidden", false),
-		},
-		"pragma_table_list": {
-			textColumn("schema", false), textColumn("name", false), textColumn("type", false),
-			integerColumn("ncol", false), integerColumn("wr", false), integerColumn("strict", false),
-		},
-		"pragma_index_list": {
-			integerColumn("seq", false), textColumn("name", false), integerColumn("unique", false),
-			textColumn("origin", false), integerColumn("partial", false),
-		},
-		"pragma_index_info": {
-			integerColumn("seqno", false), integerColumn("cid", false), textColumn("name", true),
-		},
-		"pragma_index_xinfo": {
-			integerColumn("seqno", false), integerColumn("cid", false), textColumn("name", true),
-			integerColumn("desc", false), textColumn("coll", true), integerColumn("key", false),
-		},
-		"pragma_foreign_key_list": {
-			integerColumn("id", false), integerColumn("seq", false), textColumn("table", false),
-			textColumn("from", false), textColumn("to", true), textColumn("on_update", false),
-			textColumn("on_delete", false), textColumn("match", false),
-		},
-		"pragma_foreign_key_check": {
-			textColumn("table", false), integerColumn("rowid", true), textColumn("parent", false),
-			integerColumn("fkid", false),
-		},
-		"pragma_database_list": {
-			integerColumn("seq", false), textColumn("name", false), textColumn("file", false),
-		},
-		"pragma_collation_list":  {integerColumn("seq", false), textColumn("name", false)},
-		"pragma_module_list":     {textColumn("name", false)},
-		"pragma_pragma_list":     {textColumn("name", false)},
-		"pragma_compile_options": {textColumn("compile_options", false)},
-		"pragma_function_list": {
-			textColumn("name", false), integerColumn("builtin", false), textColumn("type", false),
-			textColumn("enc", false), integerColumn("narg", false), integerColumn("flags", false),
-		},
-		"pragma_integrity_check": {textColumn("integrity_check", false)},
-		"pragma_quick_check":     {textColumn("quick_check", false)},
-		"pragma_user_version":    {integerColumn("user_version", false)},
-		"pragma_application_id":  {integerColumn("application_id", false)},
-		"pragma_schema_version":  {integerColumn("schema_version", false)},
-		"pragma_page_count":      {integerColumn("page_count", false)},
-		"pragma_page_size":       {integerColumn("page_size", false)},
-		"pragma_freelist_count":  {integerColumn("freelist_count", false)},
-		"pragma_foreign_keys":    {integerColumn("foreign_keys", false)},
-		"pragma_journal_mode":    {textColumn("journal_mode", false)},
-		"pragma_encoding":        {textColumn("encoding", false)},
-	}
+	pragmaFunctionColumns = staticSourceColumns([]staticSource{
+		{name: "pragma_table_info", columns: staticResult{
+			{name: "cid", kind: requiredInteger}, {name: "name", kind: requiredText}, {name: "type", kind: requiredText},
+			{name: "notnull", kind: requiredInteger}, {name: "dflt_value", kind: nullableText}, {name: "pk", kind: requiredInteger},
+		}},
+		{name: "pragma_table_xinfo", columns: staticResult{
+			{name: "cid", kind: requiredInteger}, {name: "name", kind: requiredText}, {name: "type", kind: requiredText},
+			{name: "notnull", kind: requiredInteger}, {name: "dflt_value", kind: nullableText}, {name: "pk", kind: requiredInteger},
+			{name: "hidden", kind: requiredInteger},
+		}},
+		{name: "pragma_table_list", columns: staticResult{
+			{name: "schema", kind: requiredText}, {name: "name", kind: requiredText}, {name: "type", kind: requiredText},
+			{name: "ncol", kind: requiredInteger}, {name: "wr", kind: requiredInteger}, {name: "strict", kind: requiredInteger},
+		}},
+		{name: "pragma_index_list", columns: staticResult{
+			{name: "seq", kind: requiredInteger}, {name: "name", kind: requiredText}, {name: "unique", kind: requiredInteger},
+			{name: "origin", kind: requiredText}, {name: "partial", kind: requiredInteger},
+		}},
+		{name: "pragma_index_info", columns: staticResult{
+			{name: "seqno", kind: requiredInteger}, {name: "cid", kind: requiredInteger}, {name: "name", kind: nullableText},
+		}},
+		{name: "pragma_index_xinfo", columns: staticResult{
+			{name: "seqno", kind: requiredInteger}, {name: "cid", kind: requiredInteger}, {name: "name", kind: nullableText},
+			{name: "desc", kind: requiredInteger}, {name: "coll", kind: nullableText}, {name: "key", kind: requiredInteger},
+		}},
+		{name: "pragma_foreign_key_list", columns: staticResult{
+			{name: "id", kind: requiredInteger}, {name: "seq", kind: requiredInteger}, {name: "table", kind: requiredText},
+			{name: "from", kind: requiredText}, {name: "to", kind: nullableText}, {name: "on_update", kind: requiredText},
+			{name: "on_delete", kind: requiredText}, {name: "match", kind: requiredText},
+		}},
+		{name: "pragma_foreign_key_check", columns: staticResult{
+			{name: "table", kind: requiredText}, {name: "rowid", kind: nullableInteger}, {name: "parent", kind: requiredText},
+			{name: "fkid", kind: requiredInteger},
+		}},
+		{name: "pragma_database_list", columns: staticResult{
+			{name: "seq", kind: requiredInteger}, {name: "name", kind: requiredText}, {name: "file", kind: requiredText},
+		}},
+		{name: "pragma_collation_list", columns: staticResult{{name: "seq", kind: requiredInteger}, {name: "name", kind: requiredText}}},
+		{name: "pragma_module_list", columns: staticResult{{name: "name", kind: requiredText}}},
+		{name: "pragma_pragma_list", columns: staticResult{{name: "name", kind: requiredText}}},
+		{name: "pragma_compile_options", columns: staticResult{{name: "compile_options", kind: requiredText}}},
+		{name: "pragma_function_list", columns: staticResult{
+			{name: "name", kind: requiredText}, {name: "builtin", kind: requiredInteger}, {name: "type", kind: requiredText},
+			{name: "enc", kind: requiredText}, {name: "narg", kind: requiredInteger}, {name: "flags", kind: requiredInteger},
+		}},
+		{name: "pragma_integrity_check", columns: staticResult{{name: "integrity_check", kind: requiredText}}},
+		{name: "pragma_quick_check", columns: staticResult{{name: "quick_check", kind: requiredText}}},
+		{name: "pragma_user_version", columns: staticResult{{name: "user_version", kind: requiredInteger}}},
+		{name: "pragma_application_id", columns: staticResult{{name: "application_id", kind: requiredInteger}}},
+		{name: "pragma_schema_version", columns: staticResult{{name: "schema_version", kind: requiredInteger}}},
+		{name: "pragma_page_count", columns: staticResult{{name: "page_count", kind: requiredInteger}}},
+		{name: "pragma_page_size", columns: staticResult{{name: "page_size", kind: requiredInteger}}},
+		{name: "pragma_freelist_count", columns: staticResult{{name: "freelist_count", kind: requiredInteger}}},
+		{name: "pragma_foreign_keys", columns: staticResult{{name: "foreign_keys", kind: requiredInteger}}},
+		{name: "pragma_journal_mode", columns: staticResult{{name: "journal_mode", kind: requiredText}}},
+		{name: "pragma_encoding", columns: staticResult{{name: "encoding", kind: requiredText}}},
+	}, 0)
 
 	// tableValuedFunctionColumns maps SQLite table-valued function names, and the built-in
 	// sources the analyser reads as table-valued, to their output column schemas.
 	tableValuedFunctionColumns = mergedTableValuedFunctionColumns(map[string][]ast.ScopedColumn{
-		"json_each":       jsonTableColumns,
-		"json_tree":       jsonTableColumns,
-		"generate_series": {{Name: "value", SQLType: tvfSQLType("integer", sqlmodel.TypeCategoryInteger), Nullable: false}},
+		"json_each":    jsonTableColumns,
+		"json_tree":    jsonTableColumns,
+		seriesFunction: staticResult{{name: "value", kind: requiredInteger}}.columns(),
 	}, schemaTableColumns, pragmaFunctionColumns)
 )
 
@@ -150,7 +189,7 @@ func mergedTableValuedFunctionColumns(groups ...map[string][]ast.ScopedColumn) m
 }
 
 // isBuiltinRelation reports whether a FROM source names one of SQLite's built-in
-// relations that may be written without call parentheses: a schema table such as
+// relations that may be written without call parentheses, such as a schema table like
 // sqlite_schema, or an argument-less pragma function such as pragma_table_list.
 //
 // Takes name (string) which is the source's name.
@@ -165,24 +204,66 @@ func isBuiltinRelation(name string) bool {
 	return known
 }
 
-// textColumn builds a text column of a built-in table-valued source.
+// staticResultTypes normalises each affinity once before the built-in shapes are
+// expanded.
 //
-// Takes name (string) which is the column name.
-// Takes nullable (bool) which is true when the column may be NULL.
-//
-// Returns ast.ScopedColumn which is the column.
-func textColumn(name string, nullable bool) ast.ScopedColumn {
-	return ast.ScopedColumn{Name: name, SQLType: tvfSQLType("text", sqlmodel.TypeCategoryText), Nullable: nullable}
+// Returns [staticColumnKindCount]ast.ScopedColumn which holds the unnamed column template
+// for each kind.
+func staticResultTypes() [staticColumnKindCount]ast.ScopedColumn {
+	integer := tvfSQLType("integer", sqlmodel.TypeCategoryInteger)
+	text := tvfSQLType("text", sqlmodel.TypeCategoryText)
+	return [staticColumnKindCount]ast.ScopedColumn{
+		requiredInteger: {Origin: sqlmodel.ColumnOrigin{}, Name: "", SQLType: integer, Nullable: false},
+		requiredText:    {Origin: sqlmodel.ColumnOrigin{}, Name: "", SQLType: text, Nullable: false},
+		nullableInteger: {Origin: sqlmodel.ColumnOrigin{}, Name: "", SQLType: integer, Nullable: true},
+		nullableText:    {Origin: sqlmodel.ColumnOrigin{}, Name: "", SQLType: text, Nullable: true},
+	}
 }
 
-// integerColumn builds an integer column of a built-in table-valued source.
+// columns expands a standalone static result once during package initialisation.
 //
-// Takes name (string) which is the column name.
-// Takes nullable (bool) which is true when the column may be NULL.
+// Returns []ast.ScopedColumn which holds the named, typed columns in result order.
+func (shape staticResult) columns() []ast.ScopedColumn {
+	columns := make([]ast.ScopedColumn, len(shape))
+	shape.fill(columns)
+	return columns
+}
+
+// fill copies type and nullability from the shared templates into a result's storage.
 //
-// Returns ast.ScopedColumn which is the column.
-func integerColumn(name string, nullable bool) ast.ScopedColumn {
-	return ast.ScopedColumn{Name: name, SQLType: tvfSQLType("integer", sqlmodel.TypeCategoryInteger), Nullable: nullable}
+// Takes columns ([]ast.ScopedColumn) which receives one column per shape entry and must
+// be at least as long as the shape.
+func (shape staticResult) fill(columns []ast.ScopedColumn) {
+	for i, column := range shape {
+		columns[i] = staticColumnTypes[column.kind]
+		columns[i].Name = column.name
+	}
+}
+
+// staticSourceColumns expands a group of result shapes into one backing array at startup.
+//
+// Each source's columns occupy a distinct, capacity-limited slice. The map reserves room
+// for additional names the caller registers.
+//
+// Takes sources ([]staticSource) which are the sources to expand.
+// Takes additional (int) which is the number of extra map entries to reserve.
+//
+// Returns map[string][]ast.ScopedColumn which maps each source's name to its columns.
+func staticSourceColumns(sources []staticSource, additional int) map[string][]ast.ScopedColumn {
+	total := 0
+	for _, source := range sources {
+		total += len(source.columns)
+	}
+	storage := make([]ast.ScopedColumn, total)
+	results := make(map[string][]ast.ScopedColumn, len(sources)+additional)
+	for _, source := range sources {
+		size := len(source.columns)
+		columns := storage[:size:size]
+		source.columns.fill(columns)
+		results[source.name] = columns
+		storage = storage[size:]
+	}
+	return results
 }
 
 // fullTextTableNames collects the lower-cased names of the catalogue's FTS5 tables.
@@ -214,7 +295,8 @@ func fullTextTableNames(catalogue *sqlmodel.Catalogue) map[string]bool {
 }
 
 // fullTextTableColumns returns the columns the table-valued form of an FTS5 table,
-// `docs('query')`, produces: the table's declared columns, without the hidden ones.
+// `docs('query')`, produces. They are the table's declared columns without the hidden
+// ones.
 //
 // Takes catalogue (*sqlmodel.Catalogue) which is the schema to look the table up in.
 // Takes functionName (string) which is the table-valued function name.
@@ -231,7 +313,7 @@ func fullTextTableColumns(catalogue *sqlmodel.Catalogue, functionName string) []
 		if table.Columns[index].Hidden {
 			continue
 		}
-		columns = append(columns, ast.ScopedColumn{
+		columns = append(columns, ast.ScopedColumn{Origin: sqlmodel.ColumnOrigin{},
 			Name:     table.Columns[index].Name,
 			SQLType:  table.Columns[index].SQLType,
 			Nullable: table.Columns[index].Nullable,

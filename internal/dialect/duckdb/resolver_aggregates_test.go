@@ -50,6 +50,12 @@ func TestAggregatesTypedByTheirArgumentsFollowDuckDB(t *testing.T) {
 		{name: "approx_quantile keeps the values' type", function: "approx_quantile", arguments: []sqlmodel.SQLType{integer, decimal}, want: integer, aggregate: true},
 		{name: "quantile of a list of fractions is a list", function: "quantile", arguments: []sqlmodel.SQLType{integer, fractions}, want: newArrayType(integer), aggregate: true},
 		{name: "reservoir_quantile keeps the values' type", function: "reservoir_quantile", arguments: []sqlmodel.SQLType{double, decimal, integer}, want: double, aggregate: true},
+		{name: "quantile_disc keeps the values' type", function: "quantile_disc", arguments: []sqlmodel.SQLType{integer, decimal}, want: integer, aggregate: true},
+		{name: "median of integers is a double", function: "median", arguments: []sqlmodel.SQLType{integer}, want: double, aggregate: true},
+		{name: "median of a decimal keeps the decimal", function: "median", arguments: []sqlmodel.SQLType{decimal}, want: decimal, aggregate: true},
+		{name: "median of dates is a timestamp", function: "median", arguments: []sqlmodel.SQLType{builtinTypeMap["date"]}, want: builtinTypeMap["timestamp"], aggregate: true},
+		{name: "median of text keeps the text", function: "median", arguments: []sqlmodel.SQLType{text}, want: text, aggregate: true},
+		{name: "quantile_cont of integers over a list of fractions is a list of doubles", function: "quantile_cont", arguments: []sqlmodel.SQLType{integer, fractions}, want: newArrayType(double), aggregate: true},
 		{name: "histogram maps each value to a count", function: "histogram", arguments: []sqlmodel.SQLType{text}, want: newMapType(text, builtinTypeMap["ubigint"]), aggregate: true},
 		{name: "approx_top_k lists the values", function: "approx_top_k", arguments: []sqlmodel.SQLType{text, integer}, want: newArrayType(text), aggregate: true},
 		{name: "list_max gives an element", function: "list_max", arguments: []sqlmodel.SQLType{newArrayType(text)}, want: text},
@@ -69,7 +75,11 @@ func TestAggregatesTypedByTheirArgumentsFollowDuckDB(t *testing.T) {
 			require.NotNil(t, resolution)
 			require.Equal(t, testCase.want, resolution.ReturnType)
 			require.Equal(t, testCase.aggregate, resolution.IsAggregate)
-			require.Equal(t, sqlmodel.FunctionNullableCalledOnNull, resolution.NullableBehaviour)
+			expected := sqlmodel.FunctionNullableCalledOnNull
+			if testCase.function == "mean" {
+				expected = sqlmodel.FunctionNullableNoValues
+			}
+			require.Equal(t, expected, resolution.NullableBehaviour)
 		})
 	}
 }

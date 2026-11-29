@@ -67,10 +67,14 @@ type fuzzAudit struct {
 
 // AuditFuzzCorpus measures the pipeline stages reached by golden seeds.
 //
+// Each seed runs with an engine assuming the server release its testspec.json names, as
+// RunGolden runs the case.
+//
 // Takes t (*testing.T) which reports exclusions and failed expectations.
-// Takes newDialect (func() dialect.DialectPort) which supplies a fresh engine.
+// Takes newDialect (func(serverVersion string) dialect.DialectPort) which supplies a
+// fresh engine assuming a server release, or the dialect's default for an empty release.
 // Takes directory (string) which holds the golden cases.
-func AuditFuzzCorpus(t *testing.T, newDialect func() dialect.DialectPort, directory string) {
+func AuditFuzzCorpus(t *testing.T, newDialect func(serverVersion string) dialect.DialectPort, directory string) {
 	t.Helper()
 	var counts fuzzAudit
 	bundles := fuzzBundles(t, directory)
@@ -85,14 +89,15 @@ func AuditFuzzCorpus(t *testing.T, newDialect func() dialect.DialectPort, direct
 			continue
 		}
 		counts.admitted++
-		t.Run(filepath.Base(bundle.Origin), func(t *testing.T) { auditFuzzBundle(t, newDialect(), bundle, &counts) })
+		t.Run(filepath.Base(bundle.Origin), func(t *testing.T) { auditFuzzBundle(t, newDialect, bundle, &counts) })
 	}
 	if counts.admitted == 0 || counts.analysed == 0 || counts.rendered == 0 || counts.generated == 0 {
 		t.Fatal("corpus audit reached no meaningful oracle")
 	}
 	t.Logf("corpus stages: %+v", counts)
-	auditStructuredFeatures(t, newDialect)
-	auditScenarioFeatures(t, newDialect)
+	newDefaultDialect := func() dialect.DialectPort { return newDialect("") }
+	auditStructuredFeatures(t, newDefaultDialect)
+	auditScenarioFeatures(t, newDefaultDialect)
 }
 
 // auditStructuredFeatures requires every enabled feature to reach its assertions.
@@ -129,13 +134,15 @@ func auditStructuredFeatures(t *testing.T, newDialect func() dialect.DialectPort
 // auditFuzzBundle validates a golden seed and records successful stages.
 //
 // Takes t (*testing.T) which reports failures.
-// Takes engine (dialect.DialectPort) which owns the analysis.
+// Takes newDialect (func(serverVersion string) dialect.DialectPort) which supplies the
+// engine that owns the analysis, assuming the server release the case names.
 // Takes bundle (fuzzcase.Bundle) which retains the source files.
 // Takes counts (*fuzzAudit) which accumulates coverage.
-func auditFuzzBundle(t *testing.T, engine dialect.DialectPort, bundle fuzzcase.Bundle, counts *fuzzAudit) {
+func auditFuzzBundle(t *testing.T, newDialect func(serverVersion string) dialect.DialectPort, bundle fuzzcase.Bundle, counts *fuzzAudit) {
 	t.Helper()
 	queries := auditFuzzFiles(bundle, counts)
 	spec := readAuditSpec(t, bundle.Origin)
+	engine := newDialect(spec.ServerVersion)
 	ctx, cancel := fuzzContext(t)
 	defer cancel()
 	generator, err := app.New(engine, app.WithEmitter(&recordingEmitter{}), app.WithCustomFunctions(spec.CustomFunctions...))

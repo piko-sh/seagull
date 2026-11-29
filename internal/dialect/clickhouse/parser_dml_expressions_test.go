@@ -623,7 +623,7 @@ func TestParenthesesAroundASubqueryCountAgainstTheDepthLimit(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
 
-			engine := New(WithMaxParseDepth(32))
+			engine := New(Options.WithMaxParseDepth(32))
 			_, err := engine.AnalyseQuery(t.Context(), nil, parseOneStatement(t, engine, testCase.sql))
 			if !testCase.tooDeep {
 				require.NoError(t, err)

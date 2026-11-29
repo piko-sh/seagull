@@ -83,7 +83,7 @@ func (p *parser) parseExpression() ast.Expression {
 // fails the statement, and from then on refuses every expression of the statement.
 //
 // Returns bool which is false when the limit is or was reached, so the caller must not
-// descend further; a caller given true must call leaveExpression when it returns.
+// descend further. A caller given true must call leaveExpression when it returns.
 func (p *parser) enterExpression() bool {
 	if p.syntax.depthReached {
 		return false
@@ -255,8 +255,8 @@ func (p *parser) parseSimilarToSuffix(left ast.Expression) ast.Expression {
 }
 
 // parseComparisonOperator parses a binary comparison and an optional ANY, ALL or SOME
-// suffix. Quantified comparisons use array elements or subquery rows; other parenthesised
-// values retain their parameters but have unknown comparison types.
+// suffix. Quantified comparisons use array elements or subquery rows, and other
+// parenthesised values retain their parameters but have unknown comparison types.
 //
 // Takes left (ast.Expression) which is the comparison's LHS.
 //
@@ -278,8 +278,9 @@ func (p *parser) parseComparisonOperator(left ast.Expression) ast.Expression {
 }
 
 // parseBitwiseExpression parses a left-associative chain of the operators that bind
-// between the comparisons and the arithmetic: the bitwise operators (`&`, `|`, `#`, `<<`,
-// `>>`), exponentiation (`^`) and any other operator symbol PostgreSQL accepts.
+// between the comparisons and the arithmetic. These are the bitwise operators (`&`, `|`,
+// `#`, `<<`, `>>`), exponentiation (`^`) and any other operator symbol PostgreSQL
+// accepts.
 //
 // Returns ast.Expression which is the bitwise expression.
 func (p *parser) parseBitwiseExpression() ast.Expression {
@@ -308,7 +309,7 @@ func (p *parser) isOperatorConstruct() bool {
 }
 
 // parseOperatorConstruct parses an OPERATOR(schema.symbol) construct and its right
-// operand, as the operator the symbol names: a comparison or boolean operator becomes a
+// operand, as the operator the symbol names. A comparison or boolean operator becomes a
 // comparison, and any other a binary operation.
 //
 // Takes left (ast.Expression) which is the left operand.
@@ -388,9 +389,9 @@ func (p *parser) parseMulExpression() ast.Expression {
 	return left
 }
 
-// isMulOperator reports whether the current token is a multiplicative operator: `*`, `/`,
-// `%`, or `//`, which PostgreSQL leaves undefined and CockroachDB defines as integer
-// division.
+// isMulOperator reports whether the current token is a multiplicative operator, one of
+// `*`, `/`, `%` or `//`, which PostgreSQL leaves undefined and CockroachDB defines as
+// integer division.
 //
 // Returns bool which is true for a multiplicative operator.
 func (p *parser) isMulOperator() bool {
@@ -438,9 +439,9 @@ func (p *parser) parseUnaryExpression() ast.Expression {
 	return p.parsePostfixExpression()
 }
 
-// parsePostfixExpression parses the postfix operators that bind just below the cast:
-// COLLATE, which keeps its operand's type, and AT TIME ZONE, which is PostgreSQL's
-// timezone(zone, value) function.
+// parsePostfixExpression parses the postfix operators that bind just below the cast.
+// These are COLLATE, which keeps its operand's type, and AT TIME ZONE, which is
+// PostgreSQL's timezone(zone, value) function.
 //
 // Returns ast.Expression which is the operand with its postfix operators applied.
 func (p *parser) parsePostfixExpression() ast.Expression {
@@ -448,7 +449,12 @@ func (p *parser) parsePostfixExpression() ast.Expression {
 	for {
 		switch {
 		case p.MatchKeyword("COLLATE"):
-			_, _, _ = p.requireSchemaQualifiedName()
+			first := p.Position
+			schema, name, err := p.requireSchemaQualifiedName()
+			if err != nil {
+				return left
+			}
+			left = &ast.CollateExpression{Inner: left, Schema: schema, Name: name, Span: dialectkit.TokenRangeSpan(p.Tokens, first, p.Position)}
 		case p.IsKeyword("AT") && p.Peek().IsKeyword(tokenIdentifier, keywordTIME) &&
 			p.PeekAt(2).IsKeyword(tokenIdentifier, keywordZONE):
 			p.Position += timeZoneClauseLength
@@ -487,10 +493,10 @@ func (p *parser) parseTimeZoneConversion(value ast.Expression) ast.Expression {
 	}
 }
 
-// parseCastExpression parses any trailing `::type` casts after a subscript expression. A
-// parameter the cast operand holds, untyped by its context, takes the cast's type; one
-// registered before the operand, such as the parameter of an earlier comparison, does
-// not.
+// parseCastExpression parses any trailing `::type` casts after a subscript expression.
+//
+// A direct marker takes its cast type. Enclosed operators and functions keep the types
+// they assign to their own inputs.
 //
 // Returns ast.Expression which is the cast expression, or the underlying expression when
 // no cast follows.
@@ -502,13 +508,7 @@ func (p *parser) parseCastExpression() ast.Expression {
 		p.Advance()
 		typeName := p.parseCastTypeName()
 
-		if len(p.parameterReferences) > referencesBefore {
-			lastIndex := len(p.parameterReferences) - 1
-			if p.parameterReferences[lastIndex].Context == sqlmodel.ParameterContextUnknown {
-				p.parameterReferences[lastIndex].Context = sqlmodel.ParameterContextCast
-				p.parameterReferences[lastIndex].CastType = new(p.types.normalise(typeName))
-			}
-		}
+		p.annotateCastParameter(left, typeName, referencesBefore)
 
 		left = &ast.CastExpression{
 			TypeName: typeName,
@@ -636,7 +636,7 @@ func (p *parser) parseNumberLiteral(current token) ast.Expression {
 
 // parseParameterExpression consumes and records a parameter, using a preceding column and
 // arithmetic or same-type operator as comparison context. An explicit cast takes
-// precedence; parameters without that context remain unknown.
+// precedence, and parameters without that context remain unknown.
 //
 // Returns ast.Expression which is the parameter, by the number it is registered under, so
 // the analyser types it from what it is compared with when nothing else types it.
@@ -752,7 +752,7 @@ func (p *parser) parseIdentifierRootedExpression() ast.Expression {
 func (p *parser) checkKeywordCallParentheses(upper string) {
 	if p.Peek().Kind == tokenRightParen {
 		_, emptyCall := emptyCallKeywordFunctions[upper]
-		if upper == "CURRENT_SCHEMA" || (emptyCall && p.emptyKeywordCalls) {
+		if upper == "CURRENT_SCHEMA" || (emptyCall && p.EmptyKeywordCalls) {
 			return
 		}
 		_ = p.recordSyntaxError(dialectkit.NewParseError(p.Current(), upper+" takes no parentheses"))
@@ -765,7 +765,7 @@ func (p *parser) checkKeywordCallParentheses(upper string) {
 
 // identifierExpressionHandler returns the parsing closure for a recognised identifier
 // keyword such as NULL, TRUE, CAST, or CASE. ROW opens a row constructor only before a
-// parenthesis; otherwise it is a name, such as a column or a table alias called row.
+// parenthesis, and otherwise it is a name, such as a column or a table alias called row.
 //
 // Takes upper (string) which is the upper-case identifier value.
 //
@@ -983,7 +983,7 @@ func (p *parser) parseIsSuffix(left ast.Expression) ast.Expression {
 	return &ast.IsNullExpression{Inner: left, Negated: negated}
 }
 
-// skipJSONPredicateTail consumes what may follow IS [NOT] JSON: the kind of JSON value
+// skipJSONPredicateTail consumes what may follow IS [NOT] JSON, the kind of JSON value
 // tested for and a unique-keys clause.
 func (p *parser) skipJSONPredicateTail() {
 	if !p.MatchKeyword("VALUE") && !p.MatchKeyword("SCALAR") && !p.MatchKeyword("ARRAY") {
@@ -996,7 +996,8 @@ func (p *parser) skipJSONPredicateTail() {
 }
 
 // matchNormalisationTest consumes the tail of a Unicode normalisation test after IS
-// [NOT]: an optional normal form, such as NFC, and the keyword that closes the test.
+// [NOT]. That is an optional normal form, such as NFC, and the keyword that closes the
+// test.
 //
 // Returns bool which is true when the test was consumed.
 func (p *parser) matchNormalisationTest() bool {
@@ -1006,8 +1007,9 @@ func (p *parser) matchNormalisationTest() bool {
 	return p.MatchKeyword("NORMALIZED")
 }
 
-// missingInList reports whether IN has nothing after it to test against: the statement
-// ends, a parenthesis closes, a comma follows, or a clause or connective starts.
+// missingInList reports whether IN has nothing after it to test against because the
+// statement ends, a parenthesis closes, a comma follows, or a clause or connective
+// starts.
 //
 // Returns bool which is true when the list is missing.
 func (p *parser) missingInList() bool {
@@ -1048,7 +1050,7 @@ func (p *parser) parseInListSuffix(left ast.Expression) ast.Expression {
 	values := p.parseParenthesisedExpressionList()
 
 	var columnReference *ast.ColumnReference
-	if columnExpression, ok := left.(*ast.ColumnRefExpression); ok {
+	if columnExpression, ok := ast.Uncollated(left, p.maxParseDepth).(*ast.ColumnRefExpression); ok {
 		columnReference = &ast.ColumnReference{
 			TableAlias: columnExpression.TableAlias,
 			ColumnName: columnExpression.ColumnName,
@@ -1080,7 +1082,7 @@ func (p *parser) parseBetweenSuffix(left ast.Expression) ast.Expression {
 	high := p.parseAddExpression()
 
 	var columnReference *ast.ColumnReference
-	if columnExpression, ok := left.(*ast.ColumnRefExpression); ok {
+	if columnExpression, ok := ast.Uncollated(left, p.maxParseDepth).(*ast.ColumnRefExpression); ok {
 		columnReference = &ast.ColumnReference{
 			TableAlias: columnExpression.TableAlias,
 			ColumnName: columnExpression.ColumnName,
@@ -1140,7 +1142,7 @@ func isRowValue(expression ast.Expression) bool {
 //
 // Returns string which is the literal's type name.
 func numberLiteralType(text string) string {
-	switch lexicalRules.Numbers.ClassifyNumber(text) {
+	switch numberRules.ClassifyNumber(text) {
 	case dialectkit.NumberApproximate:
 		return "double precision"
 	case dialectkit.NumberExact:

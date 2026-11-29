@@ -91,8 +91,9 @@ func newReadBudget(ctx context.Context, limit int) func() error {
 	}
 }
 
-// walkReadLimit returns the most reads a walk of a statement may make: walkReadsFloor
-// plus the square of its token count, held at math.MaxInt rather than overflowing.
+// walkReadLimit returns the most reads a walk of a statement may make. That is
+// walkReadsFloor plus the square of its token count, held at math.MaxInt rather than
+// overflowing.
 //
 // Takes tokens (int) which is the number of tokens in the statement.
 //

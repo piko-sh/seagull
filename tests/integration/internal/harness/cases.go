@@ -88,16 +88,16 @@ type Suite struct {
 
 	// Normalise rewrites, in place, the values of a decoded output that a run cannot
 	// reproduce, such as generated identifiers. Both the runner's output and the golden pass
-	// through it before they are compared, with each number decoded as a json.Number; nil
-	// compares them as they are.
+	// through it before they are compared, with each number decoded as a json.Number, and
+	// nil compares them as they are.
 	Normalise func(value any)
 
 	// Emitters maps each emitter name a testspec.json may give, other than the database/sql
 	// emitter every case uses by default, to the option selecting it.
 	Emitters map[string]seagull.Option
 
-	// Testdata is the directory holding the cases, relative to the suite's module; empty
-	// selects testdata.
+	// Testdata is the directory holding the cases, relative to the suite's module, or empty
+	// to select testdata.
 	Testdata string
 
 	// Driver is the database/sql driver the runner links and opens.
@@ -128,11 +128,16 @@ type Driver struct {
 // Spec is a case's testspec.json.
 type Spec struct {
 	// ExpectedDiagnostics, when present, lists the codes of every diagnostic generation must
-	// report, in any order; an empty list pins that it reports none.
+	// report, in any order, and an empty list pins that it reports none.
 	ExpectedDiagnostics *[]string `json:"expectedDiagnostics,omitempty"`
 
 	// TypeSlots, when present, are the type slots of the preset the case generates with.
 	TypeSlots *seagull.TypeSlots `json:"typeSlots,omitempty"`
+
+	// ServerVersions maps a server release, written major[.minor[.patch]] such as 8.4, to
+	// how the case differs on a server of that release. A suite applies the entry that names
+	// the release its dialect assumes, and no release may be named by two entries.
+	ServerVersions map[string]ServerVersionSpec `json:"serverVersions,omitempty"`
 
 	// Description says what the case shows.
 	Description string `json:"description"`
@@ -163,8 +168,8 @@ type Spec struct {
 }
 
 // Run runs every case of a suite as a subtest named after its directory, in name order.
-// Each case is generated, built, run and compared with its golden; a failure in one case
-// does not stop the others.
+// Each case is generated, built, run and compared with its golden, and a failure in one
+// case does not stop the others.
 //
 // Takes suite (*Suite) which describes the engine.
 func Run(t *testing.T, suite *Suite) {
@@ -200,7 +205,7 @@ func LoadSpec(t *testing.T, caseDirectory string) Spec {
 	return spec
 }
 
-// DiagnosticProblems returns what is wrong with a generation's diagnostics: each
+// DiagnosticProblems returns what is wrong with a generation's diagnostics. That is each
 // diagnostic of error severity, which stops the generation, and, when the spec lists the
 // diagnostics it expects, a mismatch between those codes and the codes reported.
 //
@@ -230,8 +235,8 @@ func DiagnosticProblems(expected *[]string, diagnostics []seagull.SourceError) [
 	return problems
 }
 
-// caseNames returns the names of the case directories under testdata, sorted: every
-// directory holding a testspec.json.
+// caseNames returns the sorted names of the case directories under testdata, the
+// directories holding a testspec.json.
 //
 // Takes testdata (string) which is the directory of the cases.
 //
@@ -269,6 +274,7 @@ func runCase(t *testing.T, suite *Suite, caseDirectory string) {
 	if spec.Skip {
 		t.Skip(cmp.Or(spec.SkipReason, skipReasonDefault))
 	}
+	goldenPatch := applyServerVersion(t, suite, &spec)
 
 	ctx, finish := caseContext(t)
 	defer finish()
@@ -280,10 +286,10 @@ func runCase(t *testing.T, suite *Suite, caseDirectory string) {
 	files := generate(ctx, t, suite, caseDirectory, &spec)
 	binary := buildRunner(ctx, t, suite, caseDirectory, files)
 	output := executeRunner(ctx, t, binary, environment)
-	assertGolden(t, filepath.Join(caseDirectory, "golden", "output.json"), output, suite)
+	assertGolden(t, filepath.Join(caseDirectory, "golden", "output.json"), output, suite, goldenPatch)
 }
 
-// caseContext returns the context a case runs under: the test's own, ended with
+// caseContext returns the context a case runs under, the test's own, ended with
 // errCaseTimeout once caseTimeout has passed and with errTestDeadline a margin before go
 // test's deadline, and the function that ends it. That function, deferred, fails the case
 // with the cause when the context ended before the case did.
@@ -309,9 +315,9 @@ func caseContext(t *testing.T) (context.Context, func()) {
 	}
 }
 
-// stopBefore returns when a case stops ahead of go test's deadline: testDeadlineMargin
-// before it, or the time left divided by deadlineMarginShare when that is less, and no
-// margin once the deadline has passed.
+// stopBefore returns when a case stops ahead of go test's deadline. That is
+// testDeadlineMargin before it, or the time left divided by deadlineMarginShare when that
+// is less, and no margin once the deadline has passed.
 //
 // Takes deadline (time.Time) which is go test's deadline.
 // Takes now (time.Time) which is the current time.
@@ -322,8 +328,8 @@ func stopBefore(deadline, now time.Time) time.Time {
 	return deadline.Add(-margin)
 }
 
-// decodeSpec decodes a testspec.json, refusing a key Spec does not define and anything
-// after the one object.
+// decodeSpec decodes a testspec.json, refusing a key Spec does not define, anything after
+// the one object and a serverVersions entry that is not valid.
 //
 // Takes content ([]byte) which is the file's content.
 //
@@ -334,6 +340,9 @@ func decodeSpec(content []byte) (Spec, error) {
 	decoder.DisallowUnknownFields()
 	var spec Spec
 	if err := decodeOnly(decoder, &spec); err != nil {
+		return Spec{}, err
+	}
+	if err := validateServerVersions(spec.ServerVersions); err != nil {
 		return Spec{}, err
 	}
 	return spec, nil
@@ -368,12 +377,14 @@ func generate(ctx context.Context, t *testing.T, suite *Suite, caseDirectory str
 	require.NoError(t, err)
 
 	result, err := generator.Generate(ctx, seagull.Input{
-		Migrations:   os.DirFS(caseDirectory),
-		Queries:      nil,
-		Package:      generatedPackage,
-		PackagePath:  "",
-		MigrationDir: migrationDirectory,
-		QueryDir:     queryDirectory,
+		AnalysisInput: seagull.AnalysisInput{
+			Migrations:   os.DirFS(caseDirectory),
+			Queries:      nil,
+			MigrationDir: migrationDirectory,
+			QueryDir:     queryDirectory,
+		},
+		Package:     generatedPackage,
+		PackagePath: "",
 	})
 	require.NoError(t, err)
 	require.NotNil(t, result)

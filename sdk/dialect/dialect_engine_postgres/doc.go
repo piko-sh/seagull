@@ -19,7 +19,7 @@
 // Package dialect_engine_postgres is the dialect for PostgreSQL.
 //
 // It parses PostgreSQL's DDL with a hand-written recursive-descent parser, replays it
-// into the schema catalogue, and types queries with PostgreSQL's rules: its built-in
+// into the schema catalogue, and types queries with PostgreSQL's rules for its built-in
 // types and functions, enums, domains and composite types, arrays and row values, the
 // JSON operators, set-returning functions and the schema search path.
 // docs/reference/dialects/postgres.md describes what it covers in detail.
@@ -28,13 +28,13 @@
 //
 // PostgreSQL is the base of the postgres family, whose name is [Family]. The flavours
 // dialect_engine_cockroachdb and dialect_engine_timescaledb are this dialect with their
-// own settings: they share its [Option] type, so every option here applies to them too,
+// own settings. They share its [Option] type, so every option here applies to them too,
 // and they report the same family.
 //
 // # Usage
 //
 // [New] returns the dialect as a [dialect.Dialect], ready for seagull.New. Options adjust
-// it:
+// it. For example,
 //
 //	engine := dialect_engine_postgres.New(
 //	    dialect_engine_postgres.WithSearchPath("app", "public"),
@@ -58,7 +58,7 @@
 // # Related providers
 //
 // Migrations run through migrate_backend_postgres, or its NewPgBouncer behind PgBouncer
-// in transaction mode. Generated code uses database/sql by default; emit_driver_pgx
+// in transaction mode. Generated code uses database/sql by default, and emit_driver_pgx
 // writes pgx-native code instead. schema_source_postgres reads the catalogue from a live
 // database instead of replaying migrations, and dialect_registry builds this dialect by
 // the name postgres, as the sgl command does.

@@ -21,10 +21,12 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"case_runner/db"
 )
@@ -130,6 +132,9 @@ func run() error {
 		output[fmt.Sprintf("copied_item_%d", id)] = item
 	}
 
+	if err := checkBatchTransaction(ctx, queries); err != nil {
+		return err
+	}
 	encoded, err := json.MarshalIndent(output, "", "  ")
 	if err != nil {
 		return err
@@ -144,4 +149,46 @@ func pointers[T any](values ...T) []*T {
 		pointed[index] = &values[index]
 	}
 	return pointed
+}
+
+func checkBatchTransaction(ctx context.Context, queries *db.Queries) error {
+	const rowsPerChunk = 65535 / 2
+	rows := make([]db.InsertReferencesParams, rowsPerChunk+1)
+	for i := range rows {
+		rows[i] = db.InsertReferencesParams{ID: int64(i + 1), Parent: 1}
+	}
+	rows[rowsPerChunk].ID = rows[0].ID
+	if err := checkRefusal(ctx, queries, rows, "23505"); err != nil {
+		return err
+	}
+	if err := checkRefusal(ctx, queries, []db.InsertReferencesParams{{ID: 1, Parent: -1}}, "23503"); err != nil {
+		return err
+	}
+	if err := queries.InsertReferences(ctx, rows[:2]); err != nil {
+		return fmt.Errorf("batch after rollback: %w", err)
+	}
+	count, err := queries.CountReferences(ctx)
+	if err != nil {
+		return err
+	}
+	if count.Total != 2 {
+		return fmt.Errorf("batch after rollback inserted %d rows", count.Total)
+	}
+	return nil
+}
+
+func checkRefusal(ctx context.Context, queries *db.Queries, rows []db.InsertReferencesParams, code string) error {
+	err := queries.InsertReferences(ctx, rows)
+	var databaseError *pgconn.PgError
+	if !errors.As(err, &databaseError) || databaseError.Code != code {
+		return fmt.Errorf("expected SQLSTATE %s, received %v", code, err)
+	}
+	count, err := queries.CountReferences(ctx)
+	if err != nil {
+		return err
+	}
+	if count.Total != 0 {
+		return fmt.Errorf("batch failing with %s committed %d rows", code, count.Total)
+	}
+	return nil
 }

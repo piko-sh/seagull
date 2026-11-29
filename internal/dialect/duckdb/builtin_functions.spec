@@ -55,8 +55,8 @@ isfinite(x timestamptz) boolean
 bit_count(x any) tinyint
 fmod(x double, y double) double
 fdiv(x double, y double) double
-round_even(x numeric, n integer) double
-roundbankers(x numeric, n integer) double
+round_even(x any, n integer) any return-type-from=1
+roundbankers(x any, n integer) any return-type-from=1
 greatest_common_divisor(a bigint, b bigint) bigint
 least_common_multiple(a bigint, b bigint) bigint
 xor(left any, right any) any return-type-from=1
@@ -179,6 +179,8 @@ jaro_similarity(left varchar, right varchar, score_cutoff double?) double
 jaro_winkler_similarity(left varchar, right varchar, score_cutoff double?) double
 
 now() timestamptz never-null
+# current_timestamp, current_time, localtime and localtimestamp type the keyword forms.
+# DuckDB refuses them with parentheses, and the parser reports that.
 current_timestamp() timestamptz never-null
 current_date() date never-null
 today() date never-null
@@ -190,6 +192,8 @@ age(timestamp timestamptz) interval
 date_part(field varchar, source timestamptz) bigint
 date_part(field varchar, source interval) bigint
 date_trunc(field varchar, source timestamptz) timestamptz
+date_trunc(field varchar, source timestamp) timestamp
+date_trunc(field varchar, source date) timestamp
 date_trunc(field varchar, source interval) interval
 extract(field varchar, source timestamptz) bigint
 extract(field varchar, source interval) bigint
@@ -215,34 +219,134 @@ dayname(value date) varchar
 monthname(value date) varchar
 
 year(source timestamptz) bigint
+year(source timestamp) bigint
+year(source date) bigint
+year(source interval) bigint
 month(source timestamptz) bigint
+month(source timestamp) bigint
+month(source date) bigint
+month(source interval) bigint
 day(source timestamptz) bigint
+day(source timestamp) bigint
+day(source date) bigint
+day(source interval) bigint
 hour(source timestamptz) bigint
+hour(source timestamp) bigint
+hour(source date) bigint
+hour(source interval) bigint
+hour(source time) bigint
+hour(source timetz) bigint
 minute(source timestamptz) bigint
+minute(source timestamp) bigint
+minute(source date) bigint
+minute(source interval) bigint
+minute(source time) bigint
+minute(source timetz) bigint
 second(source timestamptz) bigint
+second(source timestamp) bigint
+second(source date) bigint
+second(source interval) bigint
+second(source time) bigint
+second(source timetz) bigint
 millisecond(source timestamptz) bigint
+millisecond(source timestamp) bigint
+millisecond(source date) bigint
+millisecond(source interval) bigint
+millisecond(source time) bigint
+millisecond(source timetz) bigint
 microsecond(source timestamptz) bigint
+microsecond(source timestamp) bigint
+microsecond(source date) bigint
+microsecond(source interval) bigint
+microsecond(source time) bigint
+microsecond(source timetz) bigint
 quarter(source timestamptz) bigint
+quarter(source timestamp) bigint
+quarter(source date) bigint
+quarter(source interval) bigint
 week(source timestamptz) bigint
+week(source timestamp) bigint
+week(source date) bigint
+week(source interval) bigint
 weekday(source timestamptz) bigint
+weekday(source timestamp) bigint
+weekday(source date) bigint
+weekday(source interval) bigint
 weekofyear(source timestamptz) bigint
+weekofyear(source timestamp) bigint
+weekofyear(source date) bigint
+weekofyear(source interval) bigint
 dayofweek(source timestamptz) bigint
+dayofweek(source timestamp) bigint
+dayofweek(source date) bigint
+dayofweek(source interval) bigint
 dayofmonth(source timestamptz) bigint
+dayofmonth(source timestamp) bigint
+dayofmonth(source date) bigint
+dayofmonth(source interval) bigint
 dayofyear(source timestamptz) bigint
+dayofyear(source timestamp) bigint
+dayofyear(source date) bigint
+dayofyear(source interval) bigint
 isodow(source timestamptz) bigint
+isodow(source timestamp) bigint
+isodow(source date) bigint
+isodow(source interval) bigint
 isoyear(source timestamptz) bigint
+isoyear(source timestamp) bigint
+isoyear(source date) bigint
+isoyear(source interval) bigint
 yearweek(source timestamptz) bigint
+yearweek(source timestamp) bigint
+yearweek(source date) bigint
+yearweek(source interval) bigint
 era(source timestamptz) bigint
+era(source timestamp) bigint
+era(source date) bigint
+era(source interval) bigint
 century(source timestamptz) bigint
+century(source timestamp) bigint
+century(source date) bigint
+century(source interval) bigint
 decade(source timestamptz) bigint
+decade(source timestamp) bigint
+decade(source date) bigint
+decade(source interval) bigint
 millennium(source timestamptz) bigint
+millennium(source timestamp) bigint
+millennium(source date) bigint
+millennium(source interval) bigint
 julian(source timestamptz) double
+julian(source timestamp) double
+julian(source date) double
 epoch(source timestamptz) double
+epoch(source timestamp) double
+epoch(source date) double
+epoch(source interval) double
+epoch(source time) double
+epoch(source timetz) double
 epoch_ms(source timestamptz) bigint
+epoch_ms(source timestamp) bigint
+epoch_ms(source date) bigint
+epoch_ms(source interval) bigint
+epoch_ms(source time) bigint
+epoch_ms(source timetz) bigint
 epoch_us(source timestamptz) bigint
+epoch_us(source timestamp) bigint
+epoch_us(source date) bigint
+epoch_us(source interval) bigint
+epoch_us(source time) bigint
+epoch_us(source timetz) bigint
 epoch_ns(source timestamptz) bigint
+epoch_ns(source timestamp) bigint
+epoch_ns(source date) bigint
+epoch_ns(source interval) bigint
+epoch_ns(source time) bigint
+epoch_ns(source timetz) bigint
 datepart(field varchar, source timestamptz) bigint
 datetrunc(field varchar, source timestamptz) timestamptz
+datetrunc(field varchar, source timestamp) timestamp
+datetrunc(field varchar, source date) timestamp
 
 date_diff(part varchar, start timestamptz, end timestamptz) bigint
 datediff(part varchar, start timestamptz, end timestamptz) bigint
@@ -290,7 +394,7 @@ json_extract_string(json json, paths varchar[]) varchar[]
 json_object(key any, value any) json never-null variadic=0
 json_array(value any) json never-null variadic=0
 json_merge_patch(target json, patch json) json
-json_keys(json json) any
+json_keys(json json) varchar[]
 json_keys(json json, path varchar) varchar[] called-on-null
 json_keys(json json, paths varchar[]) varchar[][]
 json_exists(json json, path varchar) boolean
@@ -330,7 +434,7 @@ array_append(array any, element any) any
 array_cat(array1 any, array2 any) any
 array_position(array any, element any) integer called-on-null
 array_to_string(array any, delimiter varchar) varchar
-string_to_array(string varchar, delimiter varchar) any
+string_to_array(string varchar, delimiter varchar) varchar[]
 cardinality(array any) ubigint
 flatten(list any) any
 unnest(list any) any
@@ -450,12 +554,12 @@ quantile_cont(x any, fractions double[]) any called-on-null aggregate
 quantile_disc(x any, fraction double) any called-on-null aggregate
 quantile_disc(x any, fractions double[]) any called-on-null aggregate
 
-stddev(x any) numeric called-on-null aggregate
-stddev_pop(x any) numeric called-on-null aggregate
-stddev_samp(x any) numeric called-on-null aggregate
-variance(x any) numeric called-on-null aggregate
-var_pop(x any) numeric called-on-null aggregate
-var_samp(x any) numeric called-on-null aggregate
+stddev(x any) double called-on-null aggregate
+stddev_pop(x any) double called-on-null aggregate
+stddev_samp(x any) double called-on-null aggregate
+variance(x any) double called-on-null aggregate
+var_pop(x any) double called-on-null aggregate
+var_samp(x any) double called-on-null aggregate
 
 product(x double) double called-on-null aggregate
 fsum(x double) double called-on-null aggregate

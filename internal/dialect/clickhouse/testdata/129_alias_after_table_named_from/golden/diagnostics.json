@@ -7,6 +7,7 @@
     "Filename": "aliases.sql",
     "Line": 2,
     "Message": "failed to analyse query \"BareAlias\": syntax error near \"t\": ClickHouse takes an alias after a table named from only with AS",
+    "Origin": "query",
     "Severity": "error"
   },
   {
@@ -17,6 +18,7 @@
     "Filename": "aliases.sql",
     "Line": 5,
     "Message": "failed to analyse query \"BareAliasBackticked\": syntax error near \"t\": ClickHouse takes an alias after a table named from only with AS",
+    "Origin": "query",
     "Severity": "error"
   },
   {
@@ -27,6 +29,7 @@
     "Filename": "aliases.sql",
     "Line": 8,
     "Message": "failed to analyse query \"BareAliasJoined\": syntax error near \"t\": ClickHouse takes an alias after a table named from only with AS",
+    "Origin": "query",
     "Severity": "error"
   }
 ]

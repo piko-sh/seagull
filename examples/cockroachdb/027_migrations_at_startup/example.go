@@ -94,7 +94,7 @@ func deploy(ctx context.Context, database *sql.DB, migrations fs.FS, boats []str
 	return total, errors.Join(failures...)
 }
 
-// start is what the program does each time it starts: migrate first, then work. Here the
+// start runs each time the program starts, migrating first, then doing the work. Here the
 // work is adding a boat.
 //
 // Takes database (*sql.DB) which is the database.
@@ -113,10 +113,10 @@ func start(ctx context.Context, database *sql.DB, migrations fs.FS, boat string)
 	// and drops them when a range splits or moves, which a schema change such as 0002's ADD
 	// COLUMN ... DEFAULT can cause. The backend turns on
 	// enable_durable_locking_for_serializable for its lock transaction, so the lock holds
-	// until the migrations are done; that needs CockroachDB 23.2 or later.
+	// until the migrations are done, which needs CockroachDB 23.2 or later.
 	//
 	// The migrations run on a second connection, one statement at a time and not in a
-	// transaction: CockroachDB cannot roll a schema change back as part of a larger
+	// transaction, because CockroachDB cannot roll a schema change back as part of a larger
 	// transaction, so the backend records each finished statement instead. A file that fails
 	// partway is marked dirty and resumes from the statement that failed once the cause is
 	// fixed. Keeping one schema change per file keeps each step its own record.

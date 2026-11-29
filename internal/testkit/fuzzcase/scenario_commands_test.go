@@ -41,7 +41,7 @@ func TestCommandsRetainSelectedAndUntouchedRows(t *testing.T) {
 	require.False(t, sequence.Steps[0].Rows[0][1].Null, "later updates rewrote an earlier snapshot")
 }
 
-func TestCommandsBoundSequencesAndPreserveStableSeeds(t *testing.T) {
+func TestCommandsBoundSequencesAndDecodeDeterministically(t *testing.T) {
 	for _, engine := range []string{"sqlite", "postgres", "mysql", "mariadb", "duckdb", "clickhouse", "cockroachdb", "timescaledb"} {
 		for _, seed := range CommandSeeds(engine) {
 			first, ok := DecodeCommands(engine, seed)

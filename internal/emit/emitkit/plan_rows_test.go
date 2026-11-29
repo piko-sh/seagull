@@ -69,8 +69,7 @@ func TestPlanPackageReadsRowsIntoTheStructTheQueryNames(t *testing.T) {
 
 	nullableName := readColumn("roles", "name", textType())
 	nullableName.Nullable = true
-	taggedName := readColumn("roles", "name", textType())
-	taggedName.StructTags = map[string]string{"validate": "required"}
+	tagged := modelQuery("ListRoles", roleColumns()...)
 
 	tests := []struct {
 		name    string
@@ -109,7 +108,7 @@ func TestPlanPackageReadsRowsIntoTheStructTheQueryNames(t *testing.T) {
 		},
 		{
 			name:    "a column of other struct tags is reported",
-			queries: []*sqlmodel.AnalysedQuery{modelQuery("ListRoles", readColumn("roles", "id", integerType()), taggedName)},
+			queries: []*sqlmodel.AnalysedQuery{tagged},
 			want: []wantedRow{{query: "ListRoles", row: "ListRolesRow", fields: []string{"ID", "Name"},
 				problems: []string{"model: the rows do not fit the model Roles of roles: the column name is tagged " +
 					"`json:\"name\" validate:\"required\"`, and the field Name of the model Roles `json:\"name\"`"}}},
@@ -175,6 +174,7 @@ func TestPlanPackageReadsRowsIntoTheStructTheQueryNames(t *testing.T) {
 			t.Parallel()
 
 			request := requestOf(rolesCatalogue(), test.queries...)
+			request.OutputFieldTags = map[*sqlmodel.OutputColumn]map[string]string{&tagged.OutputColumns[1]: {"validate": "required"}}
 			request.Style.ReuseModels = test.reuse
 
 			naming, problems := emitkit.PlanPackage(request, defaultReservation(), emitkit.NameStyle{})

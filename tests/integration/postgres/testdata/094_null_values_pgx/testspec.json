@@ -1,0 +1,18 @@
+{
+  "description": "Null values through the pgx emitter read as a pointer would: nullable timestamptz, timestamp, date, interval, uuid, text and bigint columns, a numeric column overridden to a type that only implements sql.Scanner, and a jsonb column overridden to a struct, each read once holding a value and once holding NULL, over pgx's binary protocol and its simple protocol, which sends every column as text.",
+  "emitter": "pgx",
+  "typeOverrides": [
+    {
+      "SQLTypeName": "",
+      "Column": "readings.amount",
+      "GoPackage": "case_runner/kinds",
+      "GoName": "Amount"
+    },
+    {
+      "SQLTypeName": "",
+      "Column": "readings.document",
+      "GoPackage": "case_runner/kinds",
+      "GoName": "Document"
+    }
+  ]
+}

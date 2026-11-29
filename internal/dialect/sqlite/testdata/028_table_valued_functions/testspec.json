@@ -1,3 +1,7 @@
 {
-  "description": "Table-valued functions in FROM clauses. Verifies json_each and generate_series produce correct column schemas, parameters inside TVF arguments are tracked, and aliases work."
+  "description": "Table-valued functions in FROM clauses. Verifies json_each and generate_series produce correct column schemas, parameters inside TVF arguments are tracked, and aliases work. generate_series is typed but warned of, since neither SQLite driver builds in the series extension that provides it.",
+  "expectedDiagnosticCount": 1,
+  "diagnostics": [
+    {"code": "Q063", "severity": "warning", "filename": "generate_series_query.sql", "onLine": 2, "messageContains": "generate_series is the table function of SQLite's series extension"}
+  ]
 }

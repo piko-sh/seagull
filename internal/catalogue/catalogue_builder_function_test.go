@@ -33,8 +33,11 @@ import (
 	"seagull.sh/seagull/internal/dialect"
 	"seagull.sh/seagull/internal/dialect/ast"
 	"seagull.sh/seagull/internal/dialect/clickhouse"
+	"seagull.sh/seagull/internal/dialect/cockroachdb"
+	"seagull.sh/seagull/internal/dialect/duckdb"
 	"seagull.sh/seagull/internal/dialect/postgres"
 	"seagull.sh/seagull/internal/dialect/sqlite"
+	"seagull.sh/seagull/internal/dialect/timescaledb"
 	"seagull.sh/seagull/internal/logging"
 	"seagull.sh/seagull/internal/namespace"
 	"seagull.sh/seagull/internal/sqlmodel"
@@ -235,10 +238,12 @@ func TestABodyTypesItsFunctionFromItsLastStatement(t *testing.T) {
 			builder := newCatalogueBuilder(sqlFunctionEngine(map[string][]*ast.RawQueryAnalysis{body: testCase.statements}, ""),
 				namespace.Default())
 
-			require.NoError(t, builder.applyMutation(t.Context(), ast.NewCatalogueMutation(ast.MutationCreateFunction, "public", "",
-				ast.WithFunction(ast.NewFunctionDefinition(&sqlmodel.Function{
+			require.NoError(t, builder.applyMutation(t.Context(), ast.NewSchemaChange(&ast.CreateFunction{
+				Name: sqlmodel.TableName{Schema: "public", Name: "typed"},
+				Function: ast.NewFunctionDefinition(&sqlmodel.Function{
 					Name: "typed", Language: "sql", BodySQL: body, ReturnType: testCase.returnType,
-				})))))
+				}),
+			})))
 
 			function := builder.Catalogue().Schemas["public"].Functions["typed"][0]
 			assert.Equal(t, testCase.wantCategory, function.ReturnType.Category)
@@ -265,10 +270,13 @@ func TestAPanicReadingAFunctionBodyIsReportedAndTheFunctionKept(t *testing.T) {
 
 			const body = "DELETE FROM audit"
 			engine := sqlFunctionEngine(map[string][]*ast.RawQueryAnalysis{body: {{ReadOnly: false}}}, testCase.panicsIn)
-			engine.ApplyDDLFunc = func(context.Context, ast.ParsedStatement) (*ast.CatalogueMutation, error) {
-				return ast.NewCatalogueMutation(ast.MutationCreateFunction, "public", "", ast.WithFunction(ast.NewFunctionDefinition(
-					&sqlmodel.Function{Name: "purge", Language: "sql", BodySQL: body,
-						ReturnType: sqlmodel.NewIntegerType("integer", 32, false)}))), nil
+			engine.ApplyDDLFunc = func(context.Context, ast.ParsedStatement) (*ast.SchemaChange, error) {
+				return ast.NewSchemaChange(&ast.CreateFunction{
+					Name: sqlmodel.TableName{Schema: "public", Name: "purge"},
+					Function: ast.NewFunctionDefinition(
+						&sqlmodel.Function{Name: "purge", Language: "sql", BodySQL: body,
+							ReturnType: sqlmodel.NewIntegerType("integer", 32, false)}),
+				}), nil
 			}
 			builder := newCatalogueBuilder(engine, namespace.Default())
 
@@ -298,8 +306,10 @@ func TestAFunctionBodyThatDoesNotParseIsLoggedAtTheInternalLevel(t *testing.T) {
 	}
 	builder := newCatalogueBuilder(engine, namespace.Default())
 
-	require.NoError(t, builder.applyMutation(ctx, ast.NewCatalogueMutation(ast.MutationCreateFunction, "public", "",
-		ast.WithFunction(ast.NewFunctionDefinition(&sqlmodel.Function{Name: "broken", Language: "sql", BodySQL: "SELEKT 1"})))))
+	require.NoError(t, builder.applyMutation(ctx, ast.NewSchemaChange(&ast.CreateFunction{
+		Name:     sqlmodel.TableName{Schema: "public", Name: "broken"},
+		Function: ast.NewFunctionDefinition(&sqlmodel.Function{Name: "broken", Language: "sql", BodySQL: "SELEKT 1"}),
+	})))
 
 	level, logged := captured.levelOf("function body parse degraded; scanning the body instead")
 	require.True(t, logged)
@@ -413,7 +423,7 @@ func TestALoadedExtensionFunctionIsFiledUnderTheKeyOfItsName(t *testing.T) {
 
 			engine := &mockExtensionLoaderEngine{
 				InfoFunc: func() dialect.Info {
-					return dialect.Info{SchemaSearchPath: []string{"public"}, Identifiers: testCase.identifiers}
+					return dialect.Info{Facts: dialect.Facts{Identifiers: testCase.identifiers}, SchemaSearchPath: []string{"public"}}
 				},
 				loadExtensionFunctionsHook: func(string) []*sqlmodel.Function {
 					return []*sqlmodel.Function{{Name: "Gen_Random"}}
@@ -421,7 +431,7 @@ func TestALoadedExtensionFunctionIsFiledUnderTheKeyOfItsName(t *testing.T) {
 			}
 			builder := newCatalogueBuilder(engine, namespace.Default())
 
-			require.NoError(t, builder.applyMutation(t.Context(), &ast.CatalogueMutation{Kind: ast.MutationCreateExtension, TableName: "random"}))
+			require.NoError(t, builder.applyMutation(t.Context(), ast.NewSchemaChange(&ast.CreateExtension{Name: "random"})))
 
 			functions := builder.Catalogue().Schemas["public"].Functions
 			require.Len(t, functions, 1)
@@ -544,7 +554,8 @@ func TestWordOperatorsOfKeepsOnlyTheOperatorsSpeltAsAWord(t *testing.T) {
 }
 
 func TestADialectsWordOperatorAfterAKeywordShowsTheKeywordIsAnOperand(t *testing.T) {
-	scanner := newBodyScanner(postgres.New())
+	engine := postgres.New()
+	scanner := newBodyScanner(engine, new(engine.Info()))
 
 	assert.Equal(t, sqlmodel.DataAccessReadOnly,
 		scanner.dataAccess("SELECT id FROM notes WHERE comment ILIKE '%draft%';"))
@@ -561,9 +572,11 @@ func TestAFunctionBodyWhoseAnalysisHoldsANilNodeIsReportedAndTheFunctionKept(t *
 	}{
 		{name: "a nil call in the select list", analysis: &ast.RawQueryAnalysis{
 			OutputColumns: []ast.RawOutputColumn{{Name: "v", Expression: (*ast.FunctionCallExpression)(nil)}}, ReadOnly: true}},
-		{name: "a nil column in a nested query", analysis: &ast.RawQueryAnalysis{ReadOnly: true,
+		{name: "a nil column in a nested query", analysis: &ast.RawQueryAnalysis{
+			ReadOnly: true,
 			PredicateSubqueries: []*ast.RawQueryAnalysis{{ClauseExpressions: []ast.ClauseExpression{
-				{Expression: (*ast.ColumnRefExpression)(nil), Clause: ast.ClauseWhere}}}}}},
+				{Expression: (*ast.ColumnRefExpression)(nil), Clause: ast.ClauseWhere}}}},
+		}},
 	}
 
 	for _, testCase := range testCases {
@@ -572,10 +585,13 @@ func TestAFunctionBodyWhoseAnalysisHoldsANilNodeIsReportedAndTheFunctionKept(t *
 
 			const body = "DELETE FROM audit"
 			engine := sqlFunctionEngine(map[string][]*ast.RawQueryAnalysis{body: {testCase.analysis}}, "")
-			engine.ApplyDDLFunc = func(context.Context, ast.ParsedStatement) (*ast.CatalogueMutation, error) {
-				return ast.NewCatalogueMutation(ast.MutationCreateFunction, "public", "", ast.WithFunction(ast.NewFunctionDefinition(
-					&sqlmodel.Function{Name: "purge", Language: "sql", BodySQL: body,
-						ReturnType: sqlmodel.NewIntegerType("integer", 32, false)}))), nil
+			engine.ApplyDDLFunc = func(context.Context, ast.ParsedStatement) (*ast.SchemaChange, error) {
+				return ast.NewSchemaChange(&ast.CreateFunction{
+					Name: sqlmodel.TableName{Schema: "public", Name: "purge"},
+					Function: ast.NewFunctionDefinition(
+						&sqlmodel.Function{Name: "purge", Language: "sql", BodySQL: body,
+							ReturnType: sqlmodel.NewIntegerType("integer", 32, false)}),
+				}), nil
 			}
 			builder := newCatalogueBuilder(engine, namespace.Default())
 
@@ -679,7 +695,7 @@ func TestAQuotedCalleeReadsEachDoubledQuoteAsOne(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
 
-			assert.Equal(t, testCase.expected, newBodyScanner(testCase.engine).calledFunctions(testCase.body))
+			assert.Equal(t, testCase.expected, newBodyScanner(testCase.engine, new(testCase.engine.Info())).calledFunctions(testCase.body))
 		})
 	}
 }
@@ -904,4 +920,128 @@ func TestSyntheticTableReturnTypeName_DistinguishesByEngineName(t *testing.T) {
 	}
 
 	require.NotEqual(t, syntheticTableReturnTypeName(textSignature), syntheticTableReturnTypeName(intSignature))
+}
+
+func TestDroppingAnExtensionUnloadsWhatItProvides(t *testing.T) {
+	t.Parallel()
+
+	testCases := []struct {
+		engine    dialect.DialectPort
+		name      string
+		migration string
+		want      []string
+		wantViews []string
+	}{
+		{
+			name:   "PostgreSQL drops the functions of the extension and refuses to drop it under a view calling one",
+			engine: postgres.New(),
+			migration: "CREATE EXTENSION pg_trgm;\nCREATE VIEW scored AS SELECT similarity('a', 'b') AS score;\n" +
+				"DROP EXTENSION pg_trgm;\nDROP EXTENSION pg_trgm RESTRICT;\nDROP EXTENSION pg_trgm CASCADE;\n" +
+				"DROP EXTENSION pg_trgm;\nDROP EXTENSION IF EXISTS pg_trgm;\nCREATE VIEW rescored AS SELECT similarity('a', 'b') AS score;",
+			want: []string{
+				"cannot drop extension pg_trgm because view scored calls a function it provides. Drop the view first or write CASCADE",
+				"cannot drop extension pg_trgm because view scored calls a function it provides. Drop the view first or write CASCADE",
+				"extension pg_trgm not found",
+				"view rescored: unknown function \"similarity\"",
+			},
+			wantViews: []string{"rescored"},
+		},
+		{
+			name:      "TimescaleDB drops an extension as PostgreSQL does",
+			engine:    timescaledb.New(),
+			migration: "CREATE EXTENSION pg_trgm;\nDROP EXTENSION pg_trgm;\nCREATE VIEW scored AS SELECT similarity('a', 'b') AS score;",
+			want:      []string{"view scored: unknown function \"similarity\""},
+			wantViews: []string{"scored"},
+		},
+		{
+			name:      "CockroachDB has no DROP EXTENSION",
+			engine:    cockroachdb.New(),
+			migration: "CREATE EXTENSION pg_trgm;\nDROP EXTENSION pg_trgm;",
+			want: []string{"failed to interpret DDL: post-parse hook 3: syntax error near \"EXTENSION\": " +
+				"CockroachDB has not implemented DROP EXTENSION"},
+		},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			builder := newCatalogueBuilder(testCase.engine, namespace.Default())
+			diagnostics := applyMigration(t, builder, "migration.sql", testCase.migration, 0)
+
+			require.Equal(t, testCase.want, diagnosticMessages(diagnostics))
+			var views []string
+			for _, schema := range builder.Catalogue().Schemas {
+				for _, view := range schema.Views {
+					views = append(views, view.Name)
+				}
+			}
+			require.Equal(t, testCase.wantViews, views)
+		})
+	}
+}
+
+func TestDroppingAnExtensionLeavesItsOperatorsUnavailable(t *testing.T) {
+	t.Parallel()
+
+	builder := newCatalogueBuilder(postgres.New(), namespace.Default())
+	diagnostics := applyMigration(t, builder, "migration.sql",
+		"CREATE EXTENSION pg_trgm;\nDROP EXTENSION pg_trgm;\nCREATE EXTENSION fuzzystrmatch;", 0)
+
+	require.Empty(t, diagnosticMessages(diagnostics))
+	require.Equal(t, map[string]struct{}{"fuzzystrmatch": {}}, builder.Catalogue().Extensions)
+}
+
+func TestDropExtensionIfExistsUnloadsItsFunctions(t *testing.T) {
+	t.Parallel()
+
+	for _, engine := range []dialect.DialectPort{postgres.New(), timescaledb.New()} {
+		t.Run(engine.Info().Name, func(t *testing.T) {
+			t.Parallel()
+			builder := newCatalogueBuilder(engine, namespace.Default())
+			diagnostics := applyMigration(t, builder, "install.sql", `CREATE SCHEMA ext;
+CREATE EXTENSION pg_trgm WITH SCHEMA ext;`, 0)
+			require.Empty(t, diagnosticMessages(diagnostics))
+			catalog := builder.Catalogue()
+			require.Contains(t, catalog.Extensions, "pg_trgm")
+			require.NotEmpty(t, catalog.Schemas["ext"].Functions["similarity"])
+			diagnostics = applyMigration(t, builder, "drop.sql", `DROP EXTENSION IF EXISTS pg_trgm;
+DROP EXTENSION IF EXISTS pg_trgm;`, 0)
+			require.Empty(t, diagnosticMessages(diagnostics))
+			require.NotContains(t, catalog.Extensions, "pg_trgm")
+			require.Empty(t, catalog.Schemas["ext"].Functions["similarity"])
+		})
+	}
+}
+
+type countedDuckDBInfo struct {
+	*duckdb.Dialect
+	reads int
+}
+
+func (d *countedDuckDBInfo) Info() dialect.Info {
+	d.reads++
+	return d.Dialect.Info()
+}
+
+func TestStoredQueriesSeeFunctionsCreatedDuringReplay(t *testing.T) {
+	t.Parallel()
+	engine := &countedDuckDBInfo{Dialect: duckdb.New()}
+	builder := newCatalogueBuilder(engine, namespace.Default())
+	ddl := `CREATE TABLE items (id INTEGER);
+CREATE VIEW ids AS SELECT id FROM items;
+CREATE MACRO label(v) AS 'row ' || CAST(v AS VARCHAR);
+CREATE TABLE labels AS SELECT label(id) AS value FROM ids;
+CREATE VIEW stored AS SELECT value FROM labels;
+`
+	diagnostics, err := builder.ApplyMigration(t.Context(), "001_schema.up.sql", []byte(ddl), 0)
+	require.NoError(t, err)
+	require.Empty(t, diagnostics)
+	cat := builder.Catalogue()
+	schema := cat.Schemas[cat.DefaultSchema]
+	require.NotNil(t, schema)
+	require.Equal(t, sqlmodel.TypeCategoryText, schema.Functions["label"][0].ReturnType.Category)
+	require.Equal(t, sqlmodel.TypeCategoryText, schema.Tables["labels"].Columns[0].SQLType.Category)
+	require.Equal(t, sqlmodel.TypeCategoryText, schema.Views["stored"].Columns[0].SQLType.Category)
+	require.Equal(t, 1, engine.reads)
 }

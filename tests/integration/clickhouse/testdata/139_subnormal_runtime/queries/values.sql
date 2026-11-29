@@ -43,3 +43,9 @@ INSERT INTO fuzz_floats (value) VALUES ({value:Float64});
 
 -- sgl.query(AddFloatRows, batch)
 INSERT INTO fuzz_floats (value) VALUES ({value:Float64} + toFloat64(0));
+
+-- sgl.query(AddExactFloat32, exec)
+INSERT INTO fuzz_float32 (id, value) VALUES ({id:UInt32}, {value:Float32});
+
+-- sgl.query(ReadExactFloat32Bits, one)
+SELECT CAST(reinterpretAsUInt32(value) AS UInt32) AS bits FROM fuzz_float32 WHERE id = {id:UInt32};

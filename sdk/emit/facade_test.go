@@ -27,6 +27,9 @@ import (
 
 func TestEmitFacadeAPI(t *testing.T) {
 	surface := apitest.Surface{
+		"ColumnOverride":        emit.ColumnOverride,
+		"OutputOverride":        emit.OutputOverride,
+		"ParameterOverride":     emit.ParameterOverride,
 		"EmitterPort":           (*emit.EmitterPort)(nil),
 		"TypeDefaulterPort":     (*emit.TypeDefaulterPort)(nil),
 		"NullElementBinderPort": (*emit.NullElementBinderPort)(nil),
@@ -52,6 +55,7 @@ func TestEmitFacadeAPI(t *testing.T) {
 		"AnalysedQuery":  emit.AnalysedQuery{},
 		"QueryParameter": emit.QueryParameter{},
 		"OutputColumn":   emit.OutputColumn{},
+		"ColumnOrigin":   emit.ColumnOrigin{},
 		"AllowedColumn":  emit.AllowedColumn{},
 		"ResultShape":    emit.ResultShape{},
 		"SQLTemplate":    emit.SQLTemplate{},
@@ -80,6 +84,8 @@ func TestEmitFacadeAPI(t *testing.T) {
 		"SegmentOrderBy":    emit.SegmentOrderBy,
 		"SegmentPagination": emit.SegmentPagination,
 		"SegmentValuesRow":  emit.SegmentValuesRow,
+		"SegmentWrap":       emit.SegmentWrap,
+		"SegmentNativeJSON": emit.SegmentNativeJSON,
 
 		"ParameterDirectiveKind": emit.ParameterDirectiveKind(0),
 

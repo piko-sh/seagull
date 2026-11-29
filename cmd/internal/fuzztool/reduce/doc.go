@@ -18,13 +18,14 @@
 
 //go:build linux || darwin
 
-// Package reduce shrinks a failing Go fuzz input to a smaller one that fails the same way.
+// Package reduce shrinks a failing Go fuzz input to a smaller one that fails the same
+// way.
 //
 // The target's test binary is built once. Each candidate is written into the package's
 // seed corpus under a reserved name, replayed alone and removed. A candidate counts only
 // when it fails with the same identity as the original, meaning the same test, the same
-// first failing source line and the same message once run-specific details are masked. The
-// original and every accepted reduction must reproduce a set number of times, so an
+// first failing source line and the same message once run-specific details are masked.
+// The original and every accepted reduction must reproduce a set number of times, so an
 // intermittent failure is refused rather than reduced. Budgets bound attempts and time,
 // and the best reduction verified so far is kept when one runs out.
 package reduce

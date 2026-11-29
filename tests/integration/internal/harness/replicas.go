@@ -26,7 +26,6 @@ import (
 	"strconv"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -36,11 +35,6 @@ import (
 )
 
 const (
-	// MigrationDeadline bounds the migration runs a test races, so a lock that blocks a
-	// schema change fails the test with the reason rather than waiting for the engine to
-	// give up, such as CockroachDB after its five-minute descriptor lease.
-	MigrationDeadline = time.Minute
-
 	// concurrentReplicas is the number of migrators the concurrent first boot races.
 	concurrentReplicas = 4
 
@@ -87,16 +81,17 @@ func Replicas(t *testing.T, database *sql.DB, backend migrate.Backend, files fs.
 }
 
 // RaceUp releases every replica's run at once, as replicas booting together would, under
-// one context that ends with a cause naming the deadline once MigrationDeadline has
-// passed, waits for every one of them, and returns their results in replica order.
+// one context that ends with a cause naming the deadline once BudgetMigration has passed,
+// waits for every one of them, and returns their results in replica order.
 //
+// Takes t (*testing.T) which reports a failed check.
 // Takes boots ([]Boot) which are the replicas' runs.
 //
 // Returns []ReplicaResult which holds each replica's result.
 func RaceUp(t *testing.T, boots []Boot) []ReplicaResult {
 	t.Helper()
 
-	ctx, cancel := context.WithTimeoutCause(t.Context(), scaled(MigrationDeadline), errReplicaDeadline)
+	ctx, cancel := withBudget(t.Context(), BudgetMigration, errReplicaDeadline)
 	defer cancel()
 	return raceUp(ctx, boots)
 }

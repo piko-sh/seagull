@@ -19,6 +19,8 @@ OptionError: |- # Kind: Struct
       // Field
       Text string
       // Field
+      Supported string
+      // Field
       AppliesTo []string
       // Field
       Value int
@@ -45,6 +47,8 @@ Options: |- # Kind: Struct
       ANSIQuotes *bool
       // Field
       Name string
+      // Field
+      ServerVersion string
       // Field
       SearchPath []string
       // Field

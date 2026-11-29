@@ -1,2 +1,2 @@
 CREATE TABLE unsigned_values (value BIGINT UNSIGNED NOT NULL);
-CREATE TABLE unsigned_optional (value BIGINT UNSIGNED);
+CREATE TABLE unsigned_optional (value BIGINT UNSIGNED, step INT NOT NULL DEFAULT 1);

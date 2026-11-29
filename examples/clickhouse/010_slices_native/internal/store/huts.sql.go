@@ -4,6 +4,7 @@ package store
 
 import (
 	"context"
+	"unsafe"
 
 	"github.com/ClickHouse/clickhouse-go/v2"
 )
@@ -17,13 +18,13 @@ type AddHutParams struct {
 }
 
 func (queries *Queries) AddHut(ctx context.Context, params AddHutParams) error {
-	return queries.db.Exec(ctx, addHutSQL, clickhouse.Named("p_number", sglClickHouseShapedValue(params.Number, sglClickHouseShapes[0])), clickhouse.Named("p_beach", sglClickHouseShapedValue(params.Beach, sglClickHouseShapes[1])), clickhouse.Named("p_colour", sglClickHouseShapedValue(params.Colour, sglClickHouseShapes[1])))
+	return queries.db.Exec(ctx, addHutSQL, clickhouse.Named("p_number", sglClickHouseUnsignedValue(params.Number)), clickhouse.Named("p_beach", sglClickHouseTextValue(params.Beach)), clickhouse.Named("p_colour", sglClickHouseTextValue(params.Colour)))
 }
 
 const bookHutsSQL = `ALTER TABLE huts UPDATE booked = true WHERE number IN {p_numbers:Array(UInt64)} AND NOT booked;`
 
 func (queries *Queries) BookHuts(ctx context.Context, numbers []uint64) error {
-	return queries.db.Exec(ctx, bookHutsSQL, clickhouse.Named("p_numbers", sglClickHouseShapedValue(numbers, sglClickHouseShapes[2])))
+	return queries.db.Exec(ctx, bookHutsSQL, clickhouse.Named("p_numbers", sglClickHouseArray(numbers, sglClickHouseAppendUnsigned)))
 }
 
 const countBookedSQL = `SELECT count() AS huts FROM huts WHERE booked;`
@@ -62,21 +63,25 @@ type FreeHutsInColoursRow struct {
 }
 
 func (queries *Queries) FreeHutsInColours(ctx context.Context, params FreeHutsInColoursParams) ([]FreeHutsInColoursRow, error) {
-	rows, err := queries.db.Query(ctx, freeHutsInColoursSQL, clickhouse.Named("p_beach", sglClickHouseShapedValue(params.Beach, sglClickHouseShapes[1])), clickhouse.Named("p_colours", sglClickHouseShapedValue(params.Colours, sglClickHouseShapes[3])))
+	rows, err := queries.db.Query(ctx, freeHutsInColoursSQL, clickhouse.Named("p_beach", sglClickHouseTextValue(params.Beach)), clickhouse.Named("p_colours", sglClickHouseArray(params.Colours, sglClickHouseAppendText)))
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	var results []FreeHutsInColoursRow
 	if rows.Next() {
-		var row FreeHutsInColoursRow
-		scanArgs := []any{&row.Number, &row.Colour}
+		scanned := &struct {
+			row     FreeHutsInColoursRow
+			targets [2]any
+		}{}
+		row := &scanned.row
+		scanned.targets = [2]any{&row.Number, &row.Colour}
 		for more := true; more; more = rows.Next() {
-			row = FreeHutsInColoursRow{}
-			if err := rows.Scan(scanArgs...); err != nil {
+			*row = FreeHutsInColoursRow{}
+			if err := rows.Scan(scanned.targets[:]...); err != nil {
 				return nil, err
 			}
-			results = append(results, row)
+			results = append(results, *row)
 		}
 	}
 	if err := rows.Err(); err != nil {
@@ -98,21 +103,30 @@ type HutsOnBeachesRow struct {
 }
 
 func (queries *Queries) HutsOnBeaches(ctx context.Context, beaches []string) ([]HutsOnBeachesRow, error) {
-	rows, err := queries.db.Query(ctx, hutsOnBeachesSQL, clickhouse.Named("p_beaches", sglClickHouseShapedValue(beaches, sglClickHouseShapes[3])))
+	rows, err := queries.db.Query(ctx, hutsOnBeachesSQL, clickhouse.Named("p_beaches", sglClickHouseArray(beaches, sglClickHouseAppendText)))
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	var results []HutsOnBeachesRow
 	if rows.Next() {
-		var row HutsOnBeachesRow
-		scanArgs := []any{&row.Number, &row.Beach, &row.Colour, &row.Booked}
+		scanned := &struct {
+			row     HutsOnBeachesRow
+			targets [4]any
+		}{}
+		row := &scanned.row
+		scanned.targets = [4]any{&row.Number, &row.Beach, &row.Colour, &row.Booked}
 		for more := true; more; more = rows.Next() {
-			row = HutsOnBeachesRow{}
-			if err := rows.Scan(scanArgs...); err != nil {
+			*row = HutsOnBeachesRow{}
+			if err := rows.Scan(scanned.targets[:]...); err != nil {
 				return nil, err
 			}
-			results = append(results, row)
+			if unsafe.Sizeof(*row) <= 32 || len(results) == cap(results) {
+				results = append(results, *row)
+			} else {
+				results = results[:len(results)+1]
+				results[len(results)-1] = *row
+			}
 		}
 	}
 	if err := rows.Err(); err != nil {

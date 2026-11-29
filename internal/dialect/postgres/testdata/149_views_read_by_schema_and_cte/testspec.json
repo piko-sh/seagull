@@ -1,0 +1,4 @@
+{
+  "description": "PostgreSQL refuses to drop only a table a view reads: a table of the same name in another schema, or one a CTE of the view's definition shadows, drops freely, while a CTE written before the one that takes the table's name still reads the table, and a view follows its table to another schema.",
+  "expectedDiagnosticCount": 2
+}

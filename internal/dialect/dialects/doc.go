@@ -18,7 +18,7 @@
 
 // Package dialects constructs the built-in dialects by name.
 //
-// It is the single string-keyed entry point to the dialects: the sgl command and
+// It is the single string-keyed entry point to the dialects. The sgl command and
 // embedders that read a dialect name from configuration call New with the name and a
 // plain-data Options value, and Names lists what New accepts. Code that knows its dialect
 // at compile time calls the engine provider's own New, such as

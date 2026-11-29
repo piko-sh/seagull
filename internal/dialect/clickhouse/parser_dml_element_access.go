@@ -33,7 +33,7 @@ import (
 // `location.lat` the lat element of a named tuple, whenever no table or alias in scope is
 // called basket or location. The parser cannot tell the two readings apart while it reads
 // the projection, because the FROM clause comes after it, so this pass runs once the
-// statement is read: a reference qualified by a name no table, alias, CTE or database in
+// statement is read. A reference qualified by a name no table, alias, CTE or database in
 // scope, or in an enclosing scope, carries becomes a StructFieldAccess on the column of
 // that name. Without it the column is reported as unknown and dropped. An ARRAY JOIN
 // alias names a value, the element, rather than a relation, so a reference it qualifies
@@ -67,7 +67,7 @@ func resolveElementAccess(analysis *ast.RawQueryAnalysis, enclosing map[string]b
 	resolveElementAccess(analysis.InsertSelect, enclosing)
 }
 
-// resolveCTEElementAccess applies resolveElementAccess to a CTE definition: to the
+// resolveCTEElementAccess applies resolveElementAccess to a CTE definition, to the
 // analysis of its body, whose relations, derived tables included, are its scope, and, for
 // a definition without one, to its output columns over its own FROM clause.
 //
@@ -89,9 +89,9 @@ func resolveCTEElementAccess(definition *ast.RawCTEDefinition, enclosing map[str
 	}
 }
 
-// scopeQualifiers returns the names a column reference may be qualified by in a scope:
-// the enclosing scopes' names and this scope's tables, their aliases and databases, its
-// derived tables, table functions and CTEs.
+// scopeQualifiers returns the names a column reference may be qualified by in a scope,
+// which are the enclosing scopes' names and this scope's tables, their aliases and
+// databases, its derived tables, table functions and CTEs.
 //
 // Takes analysis (*ast.RawQueryAnalysis) which is the scope.
 // Takes enclosing (map[string]bool) which holds the enclosing scopes' names.
@@ -115,8 +115,8 @@ func scopeQualifiers(analysis *ast.RawQueryAnalysis, enclosing map[string]bool) 
 }
 
 // resolveArrayJoinSourceElementAccess rewrites the expression source of an ARRAY JOIN
-// entry as an output column's expression is rewritten; a bare column source was read with
-// its qualifier already.
+// entry as an output column's expression is rewritten, since a bare column source was
+// read with its qualifier already.
 //
 // Takes clause (*ast.RawArrayJoinClause) which is the entry, rewritten in place.
 // Takes qualifiers (map[string]bool) which holds the qualifiers in scope.
@@ -153,7 +153,7 @@ func readUnfoldedColumns(analysis *ast.RawQueryAnalysis) {
 // knows is searched, lambda bodies, named arguments and row values included, but not the
 // subqueries the expression holds, which have scopes of their own.
 //
-// Takes expression (ast.Expression) which is the expression, which is not changed; nil
+// Takes expression (ast.Expression) which is the expression, left unchanged, and nil
 // stays nil.
 // Takes paths (map[string]bool) which holds the names of the unfolded columns.
 //
@@ -185,8 +185,8 @@ func cloneQualifiers(qualifiers map[string]bool) map[string]bool {
 	return clone
 }
 
-// addTableQualifiers adds the names a column of each table may be qualified by: the
-// table's name, its alias and its database.
+// addTableQualifiers adds the table's name, its alias and its database, the names a
+// column of each table may be qualified by.
 //
 // Takes qualifiers (map[string]bool) which receives the names.
 // Takes tables ([]ast.TableReference) which are the tables in scope.
@@ -222,7 +222,7 @@ func resolveOutputElementAccess(column *ast.RawOutputColumn, qualifiers map[stri
 
 // elementAccessPath returns the name ClickHouse gives an unaliased read of an element of
 // a column, the path from the column to the element, such as legs.minutes for
-// flights.legs.minutes; a table qualifier is not part of it.
+// flights.legs.minutes. A table qualifier is not part of it.
 //
 // Takes expression (ast.Expression) which is the projected expression.
 //
@@ -273,7 +273,7 @@ func rewriteElementAccess(expression ast.Expression, qualifiers map[string]bool)
 }
 
 // elementAccess builds the access to a named element of a column, typed from the column's
-// subcolumns; see subcolumnAccess.
+// subcolumns. See subcolumnAccess.
 //
 // Takes column (string) which is the column's name.
 // Takes element (string) which is the element's name.

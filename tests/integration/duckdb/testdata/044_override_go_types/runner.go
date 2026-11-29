@@ -32,22 +32,6 @@ import (
 	"case_runner/kinds"
 )
 
-const schema = `CREATE TABLE probes (
-    id INTEGER PRIMARY KEY,
-    label VARCHAR NOT NULL,
-    amount BIGINT NOT NULL,
-    ratio DOUBLE NOT NULL,
-    flag BOOLEAN NOT NULL,
-    note VARCHAR NOT NULL,
-    payload BLOB NOT NULL,
-    optional_label VARCHAR,
-    optional_amount BIGINT,
-    tags VARCHAR[] NOT NULL,
-    pair STRUCT(name VARCHAR, rank BIGINT) NOT NULL,
-    keyed MAP(VARCHAR, BIGINT) NOT NULL
-);
-`
-
 const seed = `INSERT INTO probes (id, label, amount, ratio, flag, note, payload, optional_label, optional_amount, tags, pair, keyed) VALUES
 	(1, 'alpha', 7, 2.5, true, '{"n":1}', '\x01'::BLOB, 'beta', 9, ['x', 'y'], {'name': 'alpha', 'rank': 1}, MAP {'alpha': 1}),
 	(2, 'gamma', 8, 3.5, false, '{"n":2}', '\x02'::BLOB, 'beta', 9, ['z'], {'name': 'gamma', 'rank': 2}, MAP {'gamma': 2}),
@@ -99,7 +83,7 @@ func run() error {
 		return err
 	}
 	defer conn.Close()
-	if _, err = conn.ExecContext(ctx, schema); err != nil {
+	if err = applyCaseMigrations(ctx, conn); err != nil {
 		return err
 	}
 	queries := db.New(conn)
@@ -128,6 +112,15 @@ func run() error {
 	results.expect("parameter flag", []db.FindByFlagRow{{ID: 2}}, func() (any, error) { return queries.FindByFlag(ctx, false) })
 	results.expect("parameter note", []db.FindByNoteRow{{ID: 1}}, func() (any, error) { return queries.FindByNote(ctx, json.RawMessage(`{"n":1}`)) })
 	results.expect("parameter payload", []db.FindByPayloadRow{{ID: 1}}, func() (any, error) { return queries.FindByPayload(ctx, kinds.Blob{1}) })
+	results.expect("slice labels", []db.FindByLabelsRow{{ID: 1}, {ID: 2}}, func() (any, error) {
+		return queries.FindByLabels(ctx, db.FindByLabelsParams{Labels: []kinds.Label{"alpha", "gamma"}})
+	})
+	results.expect("slice notes", []db.FindByNotesRow{{ID: 1}, {ID: 3}}, func() (any, error) {
+		return queries.FindByNotes(ctx, db.FindByNotesParams{Notes: []json.RawMessage{json.RawMessage(`{"n":1}`), json.RawMessage(`{"n":3}`)}})
+	})
+	results.expect("slice payloads", []db.FindByPayloadsRow{{ID: 2}, {ID: 3}}, func() (any, error) {
+		return queries.FindByPayloads(ctx, db.FindByPayloadsParams{Payloads: []kinds.Blob{{2}, {3}}})
+	})
 	results.expect("parameter optional label", []db.FindByOptionalLabelRow{{ID: 1}, {ID: 2}}, func() (any, error) { return queries.FindByOptionalLabel(ctx, &beta) })
 	results.expect("parameter tags", []db.FindByTagsRow{{ID: 1}}, func() (any, error) { return queries.FindByTags(ctx, []kinds.Label{"x", "y"}) })
 

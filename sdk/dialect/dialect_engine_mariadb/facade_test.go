@@ -35,6 +35,7 @@ func TestDialectEngineMariadbFacadeAPI(t *testing.T) {
 		"WithName":                  dialect_engine_mariadb.WithName,
 		"WithANSIQuotes":            dialect_engine_mariadb.WithANSIQuotes,
 		"WithReturning":             dialect_engine_mariadb.WithReturning,
+		"WithServerVersion":         dialect_engine_mariadb.WithServerVersion,
 		"WithMaxParseDepth":         dialect_engine_mariadb.WithMaxParseDepth,
 		"WithMaxTokensPerStatement": dialect_engine_mariadb.WithMaxTokensPerStatement,
 	}

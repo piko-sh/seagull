@@ -48,6 +48,10 @@ const (
 	// typeAllowlistSeparator joins a probe query to one of its differences in an allowlist
 	// key, chosen because no probe query contains it.
 	typeAllowlistSeparator = " | "
+
+	// variantRefusal is the part of the refusal Seagull gives a column it types as a
+	// Variant, which no driver path reads into a generated Go type.
+	variantRefusal = "it holds a Variant"
 )
 
 // ReportedType is a result type as a database reports it, reduced to what the type
@@ -237,11 +241,12 @@ func NumericProbes(table string, columns, functions, pairs []string, union bool)
 // analyseProbes analyses every probe query against the fixture schema, and returns the
 // report with the diagnostics that fall within each query, in query order.
 //
+// Takes t (*testing.T) which reports a failed check.
 // Takes suite (*TypeSuite) which holds the schema, the queries and the dialect.
 //
-// Returns *seagull.Report which holds the analysed queries.
+// Returns *seagull.Analysis which holds the analysed queries.
 // Returns [][]string which holds, per query, its diagnostics' codes and messages.
-func analyseProbes(t *testing.T, suite *TypeSuite) (*seagull.Report, [][]string) {
+func analyseProbes(t *testing.T, suite *TypeSuite) (*seagull.Analysis, [][]string) {
 	t.Helper()
 
 	var queries strings.Builder
@@ -249,7 +254,11 @@ func analyseProbes(t *testing.T, suite *TypeSuite) (*seagull.Report, [][]string)
 	line := 1
 	for index, query := range suite.Queries {
 		firstLines[index] = line
-		text := fmt.Sprintf("-- sgl.query(name: %s, command: one)\n%s;\n\n", probeName(index), query)
+		command := "one"
+		if strings.HasPrefix(query, "INSERT ") || strings.HasPrefix(query, "UPDATE ") {
+			command = "exec"
+		}
+		text := fmt.Sprintf("-- sgl.query(name: %s, command: %s)\n%s;\n\n", probeName(index), command, query)
 		queries.WriteString(text)
 		line += strings.Count(text, "\n")
 	}
@@ -260,11 +269,9 @@ func analyseProbes(t *testing.T, suite *TypeSuite) (*seagull.Report, [][]string)
 
 	generator, err := seagull.New(suite.Dialect())
 	require.NoError(t, err)
-	report, err := generator.Vet(t.Context(), seagull.Input{
+	report, err := generator.Analyser().Analyse(t.Context(), seagull.AnalysisInput{
 		Migrations:   files,
 		Queries:      files,
-		Package:      "",
-		PackagePath:  "",
 		MigrationDir: migrationDirectory,
 		QueryDir:     queryDirectory,
 	})
@@ -329,7 +336,8 @@ func probeName(index int) string {
 	return fmt.Sprintf("Probe%03d", index+1)
 }
 
-// compareTypes lists how an inferred type differs from the type the database reports.
+// compareTypes lists how an inferred type differs from the type the database reports. A
+// Variant the generator refuses to read agrees with the Variant the database reports.
 //
 // Takes inferred (inferredType) which is the generator's type for the column.
 // Takes name (string) which is the database's name for the reported type.
@@ -339,6 +347,9 @@ func probeName(index int) string {
 // Returns []string which holds the differences, empty when the types agree.
 func compareTypes(inferred inferredType, name string, reported ReportedType, width bool) []string {
 	if inferred.problem != "" {
+		if reported.Category == dialect.TypeCategoryUnion && strings.Contains(inferred.problem, variantRefusal) {
+			return nil
+		}
 		return []string{inferred.problem + "; the database reports " + name}
 	}
 	got := inferred.sqlType

@@ -37,10 +37,6 @@ import (
 )
 
 const (
-	// errorFormatEnsuringMigrationTable holds the format string for wrapping errors from
-	// EnsureMigrationTable.
-	errorFormatEnsuringMigrationTable = "ensuring migration table: %w"
-
 	// errorFormatReadingAppliedVersions holds the format string for wrapping errors from
 	// AppliedVersions.
 	errorFormatReadingAppliedVersions = "reading applied versions: %w"
@@ -56,8 +52,8 @@ const (
 )
 
 // Migrator applies, rolls back and inspects versioned migrations through an ExecutorPort.
-// It is safe for concurrent use: its calls run one at a time in the process, and the
-// coordination across processes depends on the ExecutorPort's lock implementation.
+// It is safe for concurrent use because its calls run one at a time in the process, and
+// the coordination across processes depends on the ExecutorPort's lock implementation.
 type Migrator struct {
 	// executor holds the database-specific migration operations.
 	executor ExecutorPort
@@ -121,9 +117,13 @@ func newMigrator(executor ExecutorPort, fileReader sqlfile.FileReader, directory
 // Returns int which is the number of migrations applied.
 // Returns error when migration reading, checksum validation, lock acquisition, or
 // execution fails.
-func (service *Migrator) Up(ctx context.Context) (int, error) {
-	ctx = service.contextFor(ctx)
-	return service.applyUpMigrations(ctx, nil)
+func (service *Migrator) Up(ctx context.Context) (applied int, err error) {
+	err = service.call(ctx, observe.StageMigrateUp, func(ctx context.Context, lock *callLock, allFiles []sqlfile.MigrationFile) error {
+		var upError error
+		applied, upError = service.applyUp(ctx, lock, allFiles, nil)
+		return upError
+	})
+	return applied, err
 }
 
 // UpTo applies pending up migrations up to and including the target version.
@@ -133,27 +133,35 @@ func (service *Migrator) Up(ctx context.Context) (int, error) {
 // Returns int which is the number of migrations applied.
 // Returns error when migration reading, checksum validation, lock acquisition, or
 // execution fails.
-func (service *Migrator) UpTo(ctx context.Context, targetVersion int64) (int, error) {
-	ctx = service.contextFor(ctx)
-	return service.applyUpMigrations(ctx, &targetVersion)
+func (service *Migrator) UpTo(ctx context.Context, targetVersion int64) (applied int, err error) {
+	err = service.call(ctx, observe.StageMigrateUp, func(ctx context.Context, lock *callLock, allFiles []sqlfile.MigrationFile) error {
+		var upError error
+		applied, upError = service.applyUp(ctx, lock, allFiles, &targetVersion)
+		return upError
+	})
+	return applied, err
 }
 
 // Down rolls back the last n applied migrations in reverse version order. It rolls back
 // nothing while a migration is dirty.
 //
-// Takes steps (int) which specifies how many migrations to roll back; it must not be
+// Takes steps (int) which specifies how many migrations to roll back, and must not be
 // negative.
 //
 // Returns int which is the number of migrations rolled back.
 // Returns error which wraps ErrInvalidConfig for negative steps, wraps ErrDirtyRollback
 // and a *DirtyMigrationError while a migration is dirty, or reports a failure to read the
 // migrations, take the lock or run a rollback.
-func (service *Migrator) Down(ctx context.Context, steps int) (int, error) {
+func (service *Migrator) Down(ctx context.Context, steps int) (rolledBack int, err error) {
 	if steps < 0 {
 		return 0, fmt.Errorf("Down: steps must not be negative, got %d: %w", steps, ErrInvalidConfig)
 	}
-	ctx = service.contextFor(ctx)
-	return service.rollbackMigrations(ctx, &steps, nil)
+	err = service.call(ctx, observe.StageMigrateDown, func(ctx context.Context, lock *callLock, allFiles []sqlfile.MigrationFile) error {
+		var downError error
+		rolledBack, downError = service.rollbackHeld(ctx, lock, allFiles, &steps, nil)
+		return downError
+	})
+	return rolledBack, err
 }
 
 // DownTo rolls back applied migrations down to (but not including) the target version. It
@@ -164,37 +172,67 @@ func (service *Migrator) Down(ctx context.Context, steps int) (int, error) {
 // Returns int which is the number of migrations rolled back.
 // Returns error which wraps ErrDirtyRollback and a *DirtyMigrationError while a migration
 // is dirty, or reports a failure to read the migrations, take the lock or run a rollback.
-func (service *Migrator) DownTo(ctx context.Context, targetVersion int64) (int, error) {
-	ctx = service.contextFor(ctx)
-	return service.rollbackMigrations(ctx, nil, &targetVersion)
+func (service *Migrator) DownTo(ctx context.Context, targetVersion int64) (rolledBack int, err error) {
+	err = service.call(ctx, observe.StageMigrateDown, func(ctx context.Context, lock *callLock, allFiles []sqlfile.MigrationFile) error {
+		var downError error
+		rolledBack, downError = service.rollbackHeld(ctx, lock, allFiles, nil, &targetVersion)
+		return downError
+	})
+	return rolledBack, err
+}
+
+// To brings the database to the target version under one migration lock.
+//
+// It rolls back applied versions above the target before applying pending or dirty
+// versions at or below it, including versions added out of order. A dirty version above
+// the target stops the run before any changes.
+//
+// Takes targetVersion (int64) which is the version to end at.
+//
+// Returns int which is the number of migrations rolled back.
+// Returns int which is the number of migrations applied.
+// Returns error when reading files, acquiring or releasing the lock, or running a
+// migration fails, or when a dirty version blocks the run.
+func (service *Migrator) To(ctx context.Context, targetVersion int64) (rolledBack, applied int, err error) {
+	err = service.call(ctx, observe.StageMigrateTo, func(ctx context.Context, lock *callLock, allFiles []sqlfile.MigrationFile) error {
+		if ensureError := lock.ensureTable(ctx); ensureError != nil {
+			return ensureError
+		}
+		var runError error
+		rolledBack, runError = service.rollbackHeld(ctx, lock, allFiles, nil, &targetVersion)
+		if runError != nil {
+			return runError
+		}
+		applied, runError = service.applyUpHeld(ctx, allFiles, &targetVersion, make(map[int64]bool))
+		return runError
+	})
+	return rolledBack, applied, err
 }
 
 // Status returns the list of all known migrations and their applied state. It runs no
-// DDL: a database without a history table reports every migration as pending.
+// DDL, so a database without a history table reports every migration as pending.
 //
 // Returns []MigrationStatus which holds the status of each known migration.
 // Returns error when reading files or querying applied versions fails.
-func (service *Migrator) Status(ctx context.Context) (_ []MigrationStatus, err error) {
-	ctx = service.contextFor(ctx)
-	ctx, end := observe.From(ctx).Start(ctx, observe.StageMigrateStatus)
-	defer func() { end(err) }()
+func (service *Migrator) Status(ctx context.Context) (statuses []MigrationStatus, err error) {
+	err = service.call(ctx, observe.StageMigrateStatus, func(ctx context.Context, _ *callLock, allFiles []sqlfile.MigrationFile) error {
+		applied, appliedError := service.executor.AppliedVersions(ctx)
+		if appliedError != nil {
+			return fmt.Errorf(errorFormatReadingAppliedVersions, appliedError)
+		}
+		statuses = migrationStatuses(allFiles, applied)
+		return nil
+	})
+	return statuses, err
+}
 
-	leave, gateError := service.gate.enter(ctx)
-	if gateError != nil {
-		return nil, gateError
-	}
-	defer leave()
-
-	allFiles, readError := readMigrationFiles(ctx, service.callReader(service.fileReader), service.directory)
-	if readError != nil {
-		return nil, readError
-	}
-
-	applied, appliedError := service.executor.AppliedVersions(ctx)
-	if appliedError != nil {
-		return nil, fmt.Errorf(errorFormatReadingAppliedVersions, appliedError)
-	}
-
+// migrationStatuses combines the up migration files with the history.
+//
+// Takes allFiles ([]sqlfile.MigrationFile) which holds every migration file.
+// Takes applied ([]AppliedMigration) which holds the history.
+//
+// Returns []MigrationStatus which holds the status of each up migration.
+func migrationStatuses(allFiles []sqlfile.MigrationFile, applied []AppliedMigration) []MigrationStatus {
 	appliedByVersion := make(map[int64]AppliedMigration, len(applied))
 	for index := range applied {
 		appliedByVersion[applied[index].Version] = applied[index]
@@ -227,8 +265,7 @@ func (service *Migrator) Status(ctx context.Context) (_ []MigrationStatus, err e
 
 		statuses = append(statuses, status)
 	}
-
-	return statuses, nil
+	return statuses
 }
 
 // Validate checks applied migrations against their files without running DDL.
@@ -237,93 +274,68 @@ func (service *Migrator) Status(ctx context.Context) (_ []MigrationStatus, err e
 // unchanged, and no migration may be partly applied. A database without history passes.
 //
 // Returns error when file reading, version querying, or checksum validation fails.
-func (service *Migrator) Validate(ctx context.Context) (err error) {
-	ctx = service.contextFor(ctx)
-	ctx, end := observe.From(ctx).Start(ctx, observe.StageMigrateValidate)
-	defer func() { end(err) }()
-
-	leave, gateError := service.gate.enter(ctx)
-	if gateError != nil {
-		return gateError
-	}
-	defer leave()
-
-	allFiles, readError := readMigrationFiles(ctx, service.callReader(service.fileReader), service.directory)
-	if readError != nil {
-		return readError
-	}
-
-	upFiles := filterByDirection(allFiles, MigrationDirectionUp)
-
-	applied, appliedError := service.executor.AppliedVersions(ctx)
-	if appliedError != nil {
-		return fmt.Errorf(errorFormatReadingAppliedVersions, appliedError)
-	}
-
-	if err := validateChecksums(upFiles, applied); err != nil {
-		return err
-	}
-	if err := validateDownChecksums(buildDownFileMap(allFiles), applied); err != nil {
-		return err
-	}
-	return firstDirty(applied)
+func (service *Migrator) Validate(ctx context.Context) error {
+	return service.call(ctx, observe.StageMigrateValidate, func(ctx context.Context, _ *callLock, allFiles []sqlfile.MigrationFile) error {
+		applied, appliedError := service.executor.AppliedVersions(ctx)
+		if appliedError != nil {
+			return fmt.Errorf(errorFormatReadingAppliedVersions, appliedError)
+		}
+		if err := validateChecksums(filterByDirection(allFiles, MigrationDirectionUp), applied); err != nil {
+			return err
+		}
+		if err := validateDownChecksums(buildDownFileMap(allFiles), applied); err != nil {
+			return err
+		}
+		return firstDirty(applied)
+	})
 }
 
-// applyUpMigrations reads migration files, validates checksums, acquires the lock,
-// creates the history table, and executes all pending up migrations up to the optional
-// target version.
+// applyUp applies the pending up migrations up to the optional target version, taking the
+// lock and making sure of the history table only when one is pending.
 //
 // Drift (an edited or deleted applied migration) is reported before anything else, even
 // when nothing is pending, and checked again under the lock in case another process
 // changed the history meanwhile.
 //
+// Takes lock (*callLock) which is the call's migration lock.
+// Takes allFiles ([]sqlfile.MigrationFile) which holds every migration file.
 // Takes targetVersion (*int64) which specifies the maximum version to apply, or nil to
 // apply all pending migrations.
 //
 // Returns int which is the number of migrations applied.
-// Returns error when any step fails, joined with any failure to release the lock.
-func (service *Migrator) applyUpMigrations(
-	ctx context.Context,
-	targetVersion *int64,
-) (_ int, err error) {
-	ctx, end := observe.From(ctx).Start(ctx, observe.StageMigrateUp)
-	defer func() { end(err) }()
-
-	leave, gateError := service.gate.enter(ctx)
-	if gateError != nil {
-		return 0, gateError
-	}
-	defer leave()
-
-	allFiles, readError := readMigrationFiles(ctx, service.callReader(service.fileReader), service.directory)
-	if readError != nil {
-		return 0, readError
-	}
-
+// Returns error when any step fails.
+func (service *Migrator) applyUp(ctx context.Context, lock *callLock, allFiles []sqlfile.MigrationFile, targetVersion *int64) (int, error) {
 	upFiles := filterByDirection(allFiles, MigrationDirectionUp)
-
-	pending, _, pendingError := service.pendingUp(ctx, upFiles, targetVersion, errorFormatReadingAppliedVersions)
+	useTransaction := make(map[int64]bool)
+	pending, _, pendingError := service.pendingUp(ctx, upFiles, targetVersion, errorFormatReadingAppliedVersions, useTransaction)
 	if pendingError != nil || len(pending) == 0 {
 		return 0, pendingError
 	}
-
-	if lockError := service.acquireLock(ctx); lockError != nil {
-		return 0, &LockAcquisitionError{Cause: lockError, Lock: lockMigration}
+	if ensureError := lock.ensureTable(ctx); ensureError != nil {
+		return 0, ensureError
 	}
-	defer func() { err = service.joinReleaseError(ctx, err) }()
+	return service.applyUpHeld(ctx, allFiles, targetVersion, useTransaction)
+}
 
-	if ensureError := service.executor.EnsureMigrationTable(ctx); ensureError != nil {
-		return 0, fmt.Errorf(errorFormatEnsuringMigrationTable, ensureError)
-	}
-
-	pending, applied, pendingError := service.pendingUp(ctx, upFiles, targetVersion, "reading applied versions under lock: %w")
+// applyUpHeld applies the pending up migrations while the run holds the migration lock
+// and the history table exists.
+//
+// Takes allFiles ([]sqlfile.MigrationFile) which holds every migration file.
+// Takes targetVersion (*int64) which limits the migrations applied, or nil for all.
+// Takes useTransaction (map[int64]bool) which holds modes checked before locking.
+//
+// Returns int which is the number of migrations applied.
+// Returns error when reading the history, validating it or running a migration fails.
+func (service *Migrator) applyUpHeld(ctx context.Context, allFiles []sqlfile.MigrationFile, targetVersion *int64, useTransaction map[int64]bool) (int, error) {
+	upFiles := filterByDirection(allFiles, MigrationDirectionUp)
+	pending, applied, pendingError := service.pendingUp(ctx, upFiles, targetVersion, "reading applied versions under lock: %w", useTransaction)
 	if pendingError != nil || len(pending) == 0 {
 		return 0, pendingError
 	}
 
 	service.warnSkippedMigrations(ctx, pending, applied)
 
-	return service.executePendingUp(ctx, pending, applied, buildDownChecksumMap(allFiles))
+	return service.executePendingUp(ctx, pending, applied, buildDownChecksumMap(allFiles), useTransaction)
 }
 
 // pendingUp reads the applied migrations, checks them against the files, and returns the
@@ -332,6 +344,7 @@ func (service *Migrator) applyUpMigrations(
 // Takes upFiles ([]sqlfile.MigrationFile) which holds the up migration files.
 // Takes targetVersion (*int64) which limits the pending migrations, or nil for all.
 // Takes readErrorFormat (string) which wraps a failure to read the applied versions.
+// Takes useTransaction (map[int64]bool) which receives newly checked modes.
 //
 // Returns []sqlfile.MigrationFile which holds the pending migrations in version order.
 // Returns []AppliedMigration which holds the applied migrations read.
@@ -342,6 +355,7 @@ func (service *Migrator) pendingUp(
 	upFiles []sqlfile.MigrationFile,
 	targetVersion *int64,
 	readErrorFormat string,
+	useTransaction map[int64]bool,
 ) ([]sqlfile.MigrationFile, []AppliedMigration, error) {
 	applied, appliedError := service.executor.AppliedVersions(ctx)
 	if appliedError != nil {
@@ -356,64 +370,54 @@ func (service *Migrator) pendingUp(
 	if foreignError := refuseForeignDownSections(pending); foreignError != nil {
 		return nil, nil, foreignError
 	}
-	if directiveError := service.refuseMalformedDirectives(pending); directiveError != nil {
+	if directiveError := service.readTransactionModes(pending, useTransaction); directiveError != nil {
 		return nil, nil, directiveError
 	}
 	return pending, applied, nil
 }
 
-// refuseMalformedDirectives refuses migrations about to run whose sgl.migration directive
-// cannot be read for certain, so none of them runs inside or outside a transaction
-// against what it asked.
+// readTransactionModes records validated transaction modes for the selected migrations.
 //
-// Takes files ([]sqlfile.MigrationFile) which holds the migrations about to run.
+// Up rechecks its selection under the lock and validates newly selected files before
+// executing any of them.
 //
-// Returns error which wraps ErrMalformedDirective for the first such migration, or nil.
-func (service *Migrator) refuseMalformedDirectives(files []sqlfile.MigrationFile) error {
+// Takes files ([]sqlfile.MigrationFile) which holds one direction from this call's files.
+// Takes useTransaction (map[int64]bool) which holds the validated mode of each version.
+//
+// Returns error which identifies the first selected migration with a malformed directive.
+func (service *Migrator) readTransactionModes(files []sqlfile.MigrationFile, useTransaction map[int64]bool) error {
 	for index := range files {
-		if _, err := service.requestsNoTransaction(files[index]); err != nil {
+		file := &files[index]
+		if _, checked := useTransaction[file.Version]; checked {
+			continue
+		}
+		noTransaction, err := service.requestsNoTransaction(*file)
+		if err != nil {
 			return err
 		}
+		useTransaction[file.Version] = !noTransaction
 	}
 	return nil
 }
 
-// rollbackMigrations reads migration files, acquires the lock, and rolls back applied
-// migrations by step count or down to a target version. It does not create the migration
-// history table: a database without that table has nothing to roll back.
+// rollbackHeld rolls back applied migrations under the migration lock.
 //
-// Takes steps (*int) which specifies how many migrations to roll back, or nil to use
-// targetVersion instead.
-// Takes targetVersion (*int64) which specifies the version to roll back to, or nil to use
-// steps instead.
+// A dirty migration prevents rollback. A missing history table needs no rollback. The
+// bookkeeping tables are made ready before any row is marked.
+//
+// Takes lock (*callLock) which is the call's migration lock.
+// Takes allFiles ([]sqlfile.MigrationFile) which holds every migration file.
+// Takes steps (*int) which limits how many are rolled back, or nil.
+// Takes targetVersion (*int64) which is the version to roll back to, or nil.
 //
 // Returns int which is the number of migrations rolled back.
-// Returns error when any step fails, joined with any failure to release the lock.
-func (service *Migrator) rollbackMigrations(
-	ctx context.Context,
-	steps *int,
-	targetVersion *int64,
-) (_ int, err error) {
-	ctx, end := observe.From(ctx).Start(ctx, observe.StageMigrateDown)
-	defer func() { end(err) }()
-
-	leave, gateError := service.gate.enter(ctx)
-	if gateError != nil {
-		return 0, gateError
+// Returns error when reading the history, a dirty or drifted history, or a rollback
+// fails.
+func (service *Migrator) rollbackHeld(ctx context.Context, lock *callLock, allFiles []sqlfile.MigrationFile, steps *int, targetVersion *int64) (int, error) {
+	if lockError := lock.hold(ctx); lockError != nil {
+		return 0, lockError
 	}
-	defer leave()
-
-	allFiles, readError := readMigrationFiles(ctx, service.callReader(service.fileReader), service.directory)
-	if readError != nil {
-		return 0, readError
-	}
-
 	downFilesByVersion := buildDownFileMap(allFiles)
-
-	if lockError := service.acquireLock(ctx); lockError != nil {
-		return 0, &LockAcquisitionError{Cause: lockError, Lock: lockMigration}
-	}
-	defer func() { err = service.joinReleaseError(ctx, err) }()
 
 	applied, appliedError := service.executor.AppliedVersions(ctx)
 	if appliedError != nil {
@@ -434,6 +438,9 @@ func (service *Migrator) rollbackMigrations(
 	}
 	if driftError := validateChecksums(filterByDirection(allFiles, MigrationDirectionUp), applied); driftError != nil {
 		return 0, driftError
+	}
+	if ensureError := lock.ensureTable(ctx); ensureError != nil {
+		return 0, ensureError
 	}
 
 	return service.executeRollbacks(ctx, applied, rollbackCount, downFilesByVersion)
@@ -474,6 +481,7 @@ func (*Migrator) warnSkippedMigrations(
 // lock.
 // Takes downChecksumsByVersion (map[int64]string) which maps versions to their
 // down-migration checksums.
+// Takes useTransaction (map[int64]bool) which holds every pending version's mode.
 //
 // Returns int which is the number of migrations applied.
 // Returns error when any hook or migration execution fails, or a dirty migration from a
@@ -483,6 +491,7 @@ func (service *Migrator) executePendingUp(
 	pending []sqlfile.MigrationFile,
 	applied []AppliedMigration,
 	downChecksumsByVersion map[int64]string,
+	useTransaction map[int64]bool,
 ) (int, error) {
 	resume, dirtyError := resumePoint(ctx, pending, applied)
 	if dirtyError != nil {
@@ -493,26 +502,6 @@ func (service *Migrator) executePendingUp(
 		return 0, hookError
 	}
 
-	return service.applyPendingUpMigrations(ctx, pending, downChecksumsByVersion, resume)
-}
-
-// applyPendingUpMigrations iterates through pending migrations, running hooks and
-// executing each in sequence.
-//
-// Takes pending ([]sqlfile.MigrationFile) which holds the migrations to apply.
-// Takes downChecksumsByVersion (map[int64]string) which maps versions to their
-// down-migration checksums.
-// Takes resume (*AppliedMigration) which is the dirty history row of the first pending
-// migration when it is a retry, or nil.
-//
-// Returns int which is the number of migrations successfully applied.
-// Returns error when a hook or migration execution fails.
-func (service *Migrator) applyPendingUpMigrations(
-	ctx context.Context,
-	pending []sqlfile.MigrationFile,
-	downChecksumsByVersion map[int64]string,
-	resume *AppliedMigration,
-) (int, error) {
 	count := 0
 
 	for index, migration := range pending {
@@ -524,7 +513,7 @@ func (service *Migrator) applyPendingUpMigrations(
 		if index == 0 {
 			retried = resume
 		}
-		if applyError := service.applyUpMigration(ctx, migration, downChecksumsByVersion[migration.Version], retried); applyError != nil {
+		if applyError := service.applyUpMigration(ctx, migration, downChecksumsByVersion[migration.Version], retried, useTransaction[migration.Version]); applyError != nil {
 			return count, applyError
 		}
 		count++
@@ -543,6 +532,7 @@ func (service *Migrator) applyPendingUpMigrations(
 // Takes downChecksum (string) which is the checksum of its down migration, or empty.
 // Takes retried (*AppliedMigration) which is the dirty history row an interrupted run of
 // this migration left, or nil.
+// Takes useTransaction (bool) which gives the transaction mode validated before the run.
 //
 // Returns error when a hook or the migration fails.
 func (service *Migrator) applyUpMigration(
@@ -550,6 +540,7 @@ func (service *Migrator) applyUpMigration(
 	migration sqlfile.MigrationFile,
 	downChecksum string,
 	retried *AppliedMigration,
+	useTransaction bool,
 ) error {
 	ctx, logger := logging.From(ctx)
 	hookContext := MigrationHookContext{
@@ -562,11 +553,6 @@ func (service *Migrator) applyUpMigration(
 		return hookError
 	}
 
-	noTransaction, directiveError := service.requestsNoTransaction(migration)
-	if directiveError != nil {
-		return directiveError
-	}
-	useTransaction := !noTransaction
 	record := upRecord(migration, downChecksum, retried)
 
 	if executeError := service.executor.ExecuteMigration(ctx, record, MigrationDirectionUp, useTransaction); executeError != nil {
@@ -593,7 +579,7 @@ func (service *Migrator) applyUpMigration(
 // executeRollbacks runs before-run hooks, rolls back the specified number of migrations
 // in reverse order, and runs after-run hooks.
 //
-// Every migration to roll back is checked first: it must have a down file whose checksum,
+// Every migration to roll back is checked first. It must have a down file whose checksum,
 // when one was recorded, still matches. A missing or changed down file stops the run
 // before anything is rolled back, rather than after the later migrations have been.
 //
@@ -628,7 +614,8 @@ func (service *Migrator) executeRollbacks(
 		}
 		downFiles = append(downFiles, downFile)
 	}
-	if directiveError := service.refuseMalformedDirectives(downFiles); directiveError != nil {
+	useTransaction := make(map[int64]bool, len(downFiles))
+	if directiveError := service.readTransactionModes(downFiles, useTransaction); directiveError != nil {
 		return 0, directiveError
 	}
 
@@ -637,17 +624,11 @@ func (service *Migrator) executeRollbacks(
 	}
 
 	count := 0
-	for index := len(applied) - 1; index >= len(applied)-steps; index-- {
+	for _, downFile := range downFiles {
 		if stopped := contextStopped(ctx); stopped != nil {
 			return count, fmt.Errorf("rollback stopped after %d of %d migrations: %w", count, steps, stopped)
 		}
-
-		downFile, exists := downFilesByVersion[applied[index].Version]
-		if !exists {
-			return count, &NoDownMigrationError{Version: applied[index].Version}
-		}
-
-		if rollbackError := service.executeSingleRollback(ctx, applied[index], downFile); rollbackError != nil {
+		if rollbackError := service.executeSingleRollback(ctx, downFile, useTransaction[downFile.Version]); rollbackError != nil {
 			return count, rollbackError
 		}
 		count++
@@ -660,18 +641,16 @@ func (service *Migrator) executeRollbacks(
 	return count, nil
 }
 
-// executeSingleRollback validates the down checksum, runs before/after migration hooks,
-// and executes a single rollback migration.
+// executeSingleRollback executes one validated down migration between its hooks.
 //
-// Takes appliedMigration (AppliedMigration) which holds the applied migration record to
-// roll back.
 // Takes downFile (sqlfile.MigrationFile) which holds the down migration file content.
+// Takes useTransaction (bool) which gives the validated rollback mode.
 //
-// Returns error when checksum validation, hook execution, or migration execution fails.
+// Returns error when a hook or the rollback fails.
 func (service *Migrator) executeSingleRollback(
 	ctx context.Context,
-	appliedMigration AppliedMigration,
 	downFile sqlfile.MigrationFile,
+	useTransaction bool,
 ) error {
 	ctx, logger := logging.From(ctx)
 	hookContext := MigrationHookContext{
@@ -684,15 +663,6 @@ func (service *Migrator) executeSingleRollback(
 		return hookError
 	}
 
-	if checksumError := validateDownChecksum(ctx, appliedMigration, downFile); checksumError != nil {
-		return checksumError
-	}
-
-	noTransaction, directiveError := service.requestsNoTransaction(downFile)
-	if directiveError != nil {
-		return directiveError
-	}
-	useTransaction := !noTransaction
 	record := MigrationRecord{
 		Name:            downFile.Name,
 		Checksum:        downFile.Checksum,
@@ -844,35 +814,6 @@ func (service *Migrator) runAfterMigrationHooks(
 	})
 }
 
-// acquireLock acquires the migration lock, without waiting when WithNonBlockingLock is
-// set, and waiting no longer than WithLockTimeout allows otherwise.
-//
-// Returns error when the lock cannot be acquired, wrapping ErrLockTimeout when the
-// timeout cut the wait short.
-func (service *Migrator) acquireLock(ctx context.Context) error {
-	return service.acquireWithin(ctx, lockMigration, func(lockContext context.Context) error {
-		if service.nonBlockingLock {
-			return service.executor.TryAcquireLock(lockContext)
-		}
-		return service.executor.AcquireLock(lockContext)
-	})
-}
-
-// joinReleaseError releases the migration lock on a context detached from cancellation,
-// and joins any release failure into the run's result.
-//
-// Takes runError (error) which is the run's result so far.
-//
-// Returns error which is runError unchanged when the release succeeds, or joined with the
-// release failure otherwise.
-func (service *Migrator) joinReleaseError(ctx context.Context, runError error) error {
-	releaseError := service.executor.ReleaseLock(context.WithoutCancel(ctx))
-	if releaseError == nil {
-		return runError
-	}
-	return errors.Join(runError, fmt.Errorf("releasing migration lock: %w", releaseError))
-}
-
 // requestsNoTransaction reads an explicit migration transaction directive using accepted
 // prefixes.
 //
@@ -911,7 +852,7 @@ func newCallGate() callGate {
 // ended never enters, so the same cancellation is reported the same way whether or not
 // the gate is free.
 //
-// Returns func() which lets the next call in; the caller must invoke it.
+// Returns func() which lets the next call in, and the caller must invoke it.
 // Returns error which wraps the context's error and cause when ctx has ended.
 func (gate callGate) enter(ctx context.Context) (func(), error) {
 	if stopped := contextStopped(ctx); stopped != nil {
@@ -972,7 +913,7 @@ func prepare(files fs.FS, directory string, options []Option) (sqlfile.FileReade
 // Returns error which is a *ForeignDownSectionError for the first such migration, or nil.
 func refuseForeignDownSections(pending []sqlfile.MigrationFile) error {
 	for index := range pending {
-		if section, found := sqlfile.FindForeignDownSection(pending[index].Content); found {
+		if section := pending[index].ForeignDown; section != nil {
 			return &ForeignDownSectionError{
 				Filename: pending[index].Filename,
 				Marker:   section.Marker,
@@ -1031,7 +972,7 @@ func resumePoint(ctx context.Context, pending []sqlfile.MigrationFile, applied [
 		return nil, nil
 	}
 	skipUpTo := lastCompletedStatement(*dirtyMigration)
-	if len(pending) == 0 || pending[0].Version != dirtyMigration.Version || dirtyMigration.StatementsHash == InterruptedRollback {
+	if len(pending) == 0 || pending[0].Version != dirtyMigration.Version || dirtyMigration.RollingBack {
 		return nil, &DirtyMigrationError{
 			Version:       dirtyMigration.Version,
 			LastStatement: skipUpTo,
@@ -1101,16 +1042,15 @@ func validateDownChecksum(
 	appliedMigration AppliedMigration,
 	downFile sqlfile.MigrationFile,
 ) error {
-	recordedDownChecksum := appliedMigration.DownChecksum
-	if recordedDownChecksum != "" && !downFile.MatchesChecksum(recordedDownChecksum) {
+	if appliedMigration.DownChecksum != "" && !downFile.MatchesChecksum(appliedMigration.DownChecksum) {
 		return &DownChecksumMismatchError{
 			Version:          downFile.Version,
 			Name:             downFile.Name,
-			RecordedChecksum: recordedDownChecksum,
+			RecordedChecksum: appliedMigration.DownChecksum,
 			FileChecksum:     downFile.Checksum,
 		}
 	}
-	if recordedDownChecksum == "" {
+	if appliedMigration.DownChecksum == "" {
 		_, logger := logging.From(ctx)
 		logger.WarnContext(ctx, "no recorded down checksum for migration, skipping validation",
 			slog.Int64(logFieldVersion, downFile.Version),
@@ -1355,9 +1295,9 @@ func detectSkippedMigrations(
 	return skipped
 }
 
-// contextStopped returns why ctx has ended: its error, joined by its cause when the cause
-// says more, so the result matches both context.Canceled or context.DeadlineExceeded and
-// the cause the caller gave.
+// contextStopped returns why ctx has ended. The result is its error joined by its cause
+// when the cause says more, so it matches both context.Canceled or
+// context.DeadlineExceeded and the cause the caller gave.
 //
 // Returns error which is nil while ctx has not ended.
 func contextStopped(ctx context.Context) error {

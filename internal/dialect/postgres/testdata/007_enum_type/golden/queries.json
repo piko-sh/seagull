@@ -7,6 +7,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "items",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int4",
@@ -18,6 +25,13 @@
       },
       {
         "Name": "name",
+        "Origin": {
+          "Column": "name",
+          "Table": {
+            "Name": "items",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -28,6 +42,13 @@
       },
       {
         "Name": "status",
+        "Origin": {
+          "Column": "status",
+          "Table": {
+            "Name": "items",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "enum",
           "EngineName": "status",
@@ -49,6 +70,13 @@
         "Kind": "none",
         "Name": "status",
         "Number": 1,
+        "Origin": {
+          "Column": "status",
+          "Table": {
+            "Name": "items",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "enum",
           "EngineName": "status",

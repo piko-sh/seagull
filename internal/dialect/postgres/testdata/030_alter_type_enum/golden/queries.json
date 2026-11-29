@@ -7,6 +7,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "items",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int4",
@@ -18,6 +25,13 @@
       },
       {
         "Name": "colour",
+        "Origin": {
+          "Column": "colour",
+          "Table": {
+            "Name": "items",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "enum",
           "EngineName": "colour",
@@ -40,6 +54,13 @@
         "Kind": "none",
         "Name": "colour",
         "Number": 1,
+        "Origin": {
+          "Column": "colour",
+          "Table": {
+            "Name": "items",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "enum",
           "EngineName": "colour",

@@ -21,13 +21,14 @@ package duckdb
 import (
 	"strings"
 
+	"seagull.sh/seagull/internal/dialect"
 	"seagull.sh/seagull/internal/dialect/ast"
 	"seagull.sh/seagull/internal/sqlmodel"
 )
 
-// TypedTableValuedFunctionColumns types the column of generate_series and range, which
-// count integers as BIGINT and step timestamps, by their bounds, and the column of unnest
-// by the element type of the list it reads, as DuckDB resolves their overloads.
+// TypedTableValuedFunction types the column of generate_series and range, which count
+// integers as BIGINT and step timestamps, by their bounds, and the column of unnest by
+// the element type of the list it reads, as DuckDB resolves their overloads.
 //
 // Other functions, and calls whose arguments do not decide the type, are left to
 // TableValuedFunctionColumns.
@@ -35,31 +36,31 @@ import (
 // Takes functionName (string) which is the function's name as the reference writes it.
 // Takes argumentTypes ([]sqlmodel.SQLType) which holds the types of its arguments.
 //
-// Returns []ast.ScopedColumn which holds the typed column, or nil.
-func (*Dialect) TypedTableValuedFunctionColumns(
+// Returns dialect.TableFunctionResult which holds the typed result, or no columns.
+func (*Dialect) TypedTableValuedFunction(
 	_ *sqlmodel.Catalogue,
 	functionName string,
 	argumentTypes []sqlmodel.SQLType,
-) []ast.ScopedColumn {
+) dialect.TableFunctionResult {
 	name := strings.ToLower(functionName)
 	switch name {
 	case "generate_series", "range":
 		if seriesType, typed := seriesType(argumentTypes); typed {
-			return []ast.ScopedColumn{{Name: name, SQLType: seriesType, Nullable: false}}
+			return dialect.TableFunctionResult{Columns: []ast.ScopedColumn{{Origin: sqlmodel.ColumnOrigin{}, Name: name, SQLType: seriesType, Nullable: false}}, RowType: nil}
 		}
 	case "unnest":
 		if len(argumentTypes) == 1 && argumentTypes[0].Category == sqlmodel.TypeCategoryArray && argumentTypes[0].ElementType != nil {
-			return []ast.ScopedColumn{{Name: name, SQLType: *argumentTypes[0].ElementType, Nullable: true}}
+			return dialect.TableFunctionResult{Columns: []ast.ScopedColumn{{Origin: sqlmodel.ColumnOrigin{}, Name: name, SQLType: *argumentTypes[0].ElementType, Nullable: true}}, RowType: nil}
 		}
 	}
-	return nil
+	return dialect.TableFunctionResult{}
 }
 
 // seriesType determines the values' type for generate_series and range from the bounds
 // and step.
 //
-// Takes argumentTypes ([]sqlmodel.SQLType) which holds the types of the call's arguments:
-// the bounds, then the step.
+// Takes argumentTypes ([]sqlmodel.SQLType) which holds the types of the call's arguments,
+// which are the bounds, then the step.
 //
 // Returns sqlmodel.SQLType which is the type of the values.
 // Returns bool which is false when the bounds do not decide it.

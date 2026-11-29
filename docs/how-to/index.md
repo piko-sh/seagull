@@ -68,7 +68,7 @@ Choose a guide by the task you need to complete. These guides assume you already
 
 ## Operations
 
-- [Verifying releases](../VERIFYING.md)
+- [Verify a release](../VERIFYING.md)
 
 ## Projects
 
@@ -101,9 +101,9 @@ Choose a guide by the task you need to complete. These guides assume you already
 
 - [Troubleshoot generation and execution](troubleshoot.md)
 - [Check SQL and generated code in CI](ci.md)
+- [Analyse SQL in CI](analyse-in-ci.md)
 - [Inspect queries and compare schemas](inspect-schema.md)
 - [Format directives and change prefixes](format-prefixes.md)
-- [Upgrade Seagull and regenerate](upgrade.md)
 - [Test generated queries](test-queries.md)
 
 ## Types

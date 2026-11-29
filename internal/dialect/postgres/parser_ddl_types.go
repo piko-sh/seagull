@@ -28,11 +28,14 @@ import (
 )
 
 const (
+	// keywordPROCEDURE introduces a procedure declaration or removal.
+	keywordPROCEDURE = "PROCEDURE"
+
 	// maxReturnsTableColumns is the most fields a composite type, and the most columns a
 	// CREATE FUNCTION ... RETURNS TABLE(...), may declare.
 	//
 	// PostgreSQL caps composite types at 1664 attributes, so a statement declaring more
-	// cannot describe a real schema; it fails at the first field past the cap rather than
+	// cannot describe a real schema. It fails at the first field past the cap rather than
 	// being kept in part.
 	maxReturnsTableColumns = 1664
 )
@@ -59,6 +62,9 @@ const (
 // functionParameters holds a CREATE FUNCTION or CREATE PROCEDURE parameter list split
 // into call arguments and result parameters.
 type functionParameters struct {
+	// procedureInputs contains only those slots that identify a procedure.
+	procedureInputs []sqlmodel.FunctionArgument
+
 	// inputs are the parameters a caller passes (IN, INOUT, VARIADIC, and procedure OUT).
 	inputs []sqlmodel.FunctionArgument
 
@@ -75,6 +81,9 @@ type functionParameters struct {
 // Takes procedure (bool) which is true for a parameter of a procedure, whose caller
 // passes its OUT parameters too.
 func (parameters *functionParameters) add(argument sqlmodel.FunctionArgument, mode functionArgumentMode, procedure bool) {
+	if procedure && mode != functionArgumentModeOut {
+		parameters.procedureInputs = append(parameters.procedureInputs, argument)
+	}
 	if mode != functionArgumentModeOut || procedure {
 		parameters.inputs = append(parameters.inputs, argument)
 	}
@@ -87,10 +96,10 @@ func (parameters *functionParameters) add(argument sqlmodel.FunctionArgument, mo
 //
 // Takes engine (*Dialect) which supplies type-resolution context.
 //
-// Returns *ast.CatalogueMutation which describes the type mutation, or nil when the body
-// is not a recognised form.
+// Returns *ast.SchemaChange which describes the type mutation, or nil when the body is
+// not a recognised form.
 // Returns error when the type name fails to parse.
-func (p *parser) parseCreateType(engine *Dialect) (*ast.CatalogueMutation, error) {
+func (p *parser) parseCreateType(engine *Dialect) (*ast.SchemaChange, error) {
 	if err := p.requireKeyword(keywordCREATE); err != nil {
 		return nil, err
 	}
@@ -100,17 +109,16 @@ func (p *parser) parseCreateType(engine *Dialect) (*ast.CatalogueMutation, error
 			return nil, err
 		}
 	}
-	ifNotExists := p.matchIfNotExists()
+	ifNotExists, err := p.MatchIfNotExists()
+	if err != nil {
+		return nil, err
+	}
 
 	schema, typeName, err := p.parseSchemaQualifiedName()
 	if err != nil {
 		return nil, err
 	}
-	mutation, err := p.parseCreateTypeBody(engine, domain, schema, typeName)
-	if mutation != nil {
-		mutation.IfNotExists = ifNotExists
-	}
-	return mutation, err
+	return p.parseCreateTypeBody(engine, domain, schema, typeName, ifNotExists)
 }
 
 // parseCreateTypeBody parses what follows the name in a CREATE TYPE or CREATE DOMAIN
@@ -120,40 +128,49 @@ func (p *parser) parseCreateType(engine *Dialect) (*ast.CatalogueMutation, error
 // Takes domain (bool) which is true for CREATE DOMAIN.
 // Takes schema (string) which is the schema name of the new type.
 // Takes typeName (string) which is the type's name.
+// Takes ifNotExists (bool) which permits an existing target.
 //
-// Returns *ast.CatalogueMutation which describes the type mutation, or nil when the body
-// is not a recognised form.
+// Returns *ast.SchemaChange which describes the type mutation, or nil when the body is
+// not a recognised form.
 // Returns error when a composite type's field fails to parse.
-func (p *parser) parseCreateTypeBody(engine *Dialect, domain bool, schema, typeName string) (*ast.CatalogueMutation, error) {
+func (p *parser) parseCreateTypeBody(engine *Dialect, domain bool, schema, typeName string, ifNotExists bool) (*ast.SchemaChange, error) {
 	if domain {
-		return p.parseCreateDomain(engine, schema, typeName), nil
+		return p.parseCreateDomain(engine, schema, typeName, ifNotExists), nil
 	}
 	if !p.MatchKeyword(keywordAS) {
+		if p.Current().Kind == tokenLeftParen {
+			return nil, p.requireSkipParenthesised()
+		}
 		return nil, nil
 	}
 	if p.MatchKeyword("ENUM") {
-		return p.parseCreateEnum(schema, typeName)
+		return p.parseCreateEnum(schema, typeName, ifNotExists)
 	}
 	if p.Current().Kind == tokenLeftParen {
-		return p.parseCreateCompositeType(engine, schema, typeName)
+		return p.parseCreateCompositeType(engine, schema, typeName, ifNotExists)
 	}
-	return nil, nil
+	if err := p.requireKeyword("RANGE"); err != nil {
+		return nil, err
+	}
+	if p.Current().Kind != tokenLeftParen {
+		return nil, p.syntaxError("expected '(' to open the range type's options")
+	}
+	return p.parseCreateRange(engine, schema, typeName)
 }
 
-// parseCreateDomain parses what follows the name in a CREATE DOMAIN statement: the base
-// type and the constraints. A NOT NULL constraint makes the domain NOT NULL; CHECK
-// constraints, defaults and collations do not change the type and are skipped.
+// parseCreateDomain reads the domain's base type and NOT NULL constraint.
 //
 // Takes engine (*Dialect) which normalises the base type.
 // Takes schema (string) which is the schema name of the new domain.
 // Takes name (string) which is the domain name.
+// Takes ifNotExists (bool) which permits an existing target.
 //
-// Returns *ast.CatalogueMutation which describes the domain creation.
-func (p *parser) parseCreateDomain(engine *Dialect, schema, name string) *ast.CatalogueMutation {
+// Returns *ast.SchemaChange which describes the domain creation.
+func (p *parser) parseCreateDomain(engine *Dialect, schema, name string, ifNotExists bool) *ast.SchemaChange {
 	p.MatchKeyword(keywordAS)
 	baseType, arrayDimensions := p.parseColumnType(engine)
 	notNull := false
-	for !p.AtEnd() && p.Current().Kind != tokenSemicolon && p.Current().Kind != tokenEOF {
+	for !p.AtEnd() && p.Current().Kind != tokenSemicolon && p.Current().Kind != tokenRightParen {
 		switch {
 		case p.Current().Kind == tokenLeftParen:
 			if p.requireSkipParenthesised() != nil {
@@ -167,29 +184,24 @@ func (p *parser) parseCreateDomain(engine *Dialect, schema, name string) *ast.Ca
 			p.Advance()
 		}
 	}
-	return ast.NewCatalogueMutation(
-		ast.MutationCreateDomain,
-		schema,
-		"",
-		ast.WithDomain(name, baseType, arrayDimensions, notNull),
-	)
+	return ast.NewSchemaChange(ast.NewDomain(sqlmodel.TableName{Schema: schema, Name: name}, baseType, arrayDimensions, notNull, ifNotExists))
 }
 
 // parseCreateEnum parses the value list of a CREATE TYPE ... AS ENUM.
 //
 // Takes schema (string) which is the schema name of the new enum.
 // Takes typeName (string) which is the enum type name.
+// Takes ifNotExists (bool) which permits an existing target.
 //
-// Returns *ast.CatalogueMutation which describes the enum creation.
-// Returns error which is always nil; declared for caller uniformity.
-func (p *parser) parseCreateEnum(schema, typeName string) (*ast.CatalogueMutation, error) {
+// Returns *ast.SchemaChange which describes the enum creation.
+// Returns error which is always nil.
+func (p *parser) parseCreateEnum(schema, typeName string, ifNotExists bool) (*ast.SchemaChange, error) {
 	values := p.parseEnumValues()
-	return ast.NewCatalogueMutation(
-		ast.MutationCreateEnum,
-		schema,
-		"",
-		ast.WithEnum(typeName, values),
-	), nil
+	return ast.NewSchemaChange(&ast.CreateEnum{
+		Type:        sqlmodel.TableName{Schema: schema, Name: typeName},
+		Values:      values,
+		IfNotExists: ifNotExists,
+	}), nil
 }
 
 // parseEnumValues collects string literals from a parenthesised enum list.
@@ -221,13 +233,15 @@ func (p *parser) parseEnumValues() []string {
 // Takes engine (*Dialect) which supplies type-resolution context.
 // Takes schema (string) which is the schema name of the new type.
 // Takes typeName (string) which is the composite type name.
+// Takes ifNotExists (bool) which permits an existing target.
 //
-// Returns *ast.CatalogueMutation which describes the type creation.
+// Returns *ast.SchemaChange which describes the type creation.
 // Returns error when a field name fails to parse or the type declares too many fields.
 func (p *parser) parseCreateCompositeType(
 	engine *Dialect,
 	schema, typeName string,
-) (*ast.CatalogueMutation, error) {
+	ifNotExists bool,
+) (*ast.SchemaChange, error) {
 	p.Advance()
 
 	var columns []sqlmodel.Column
@@ -250,23 +264,21 @@ func (p *parser) parseCreateCompositeType(
 		p.Advance()
 	}
 
-	return ast.NewCatalogueMutation(
-		ast.MutationCreateCompositeType,
-		schema,
-		"",
-		ast.WithTypeName(typeName),
-		ast.WithColumns(columns),
-	), nil
+	return ast.NewSchemaChange(&ast.CreateCompositeType{
+		Type:        sqlmodel.TableName{Schema: schema, Name: typeName},
+		Fields:      columns,
+		IfNotExists: ifNotExists,
+	}), nil
 }
 
-// parseAlterType parses an ALTER TYPE or ALTER DOMAIN statement and dispatches by action:
+// parseAlterType parses an ALTER TYPE or ALTER DOMAIN statement and dispatches by action.
 // ADD VALUE, RENAME VALUE, RENAME TO and SET SCHEMA change the catalogue, and any other
 // action leaves it as it is.
 //
-// Returns *ast.CatalogueMutation which describes the mutation, or nil when no recognised
+// Returns *ast.SchemaChange which describes the mutation, or nil when no recognised
 // action follows.
 // Returns error when the type name fails to parse.
-func (p *parser) parseAlterType() (*ast.CatalogueMutation, error) {
+func (p *parser) parseAlterType() (*ast.SchemaChange, error) {
 	if err := p.requireKeyword("ALTER"); err != nil {
 		return nil, err
 	}
@@ -282,8 +294,13 @@ func (p *parser) parseAlterType() (*ast.CatalogueMutation, error) {
 	}
 
 	switch {
-	case p.MatchKeyword("ADD"):
+	case p.IsKeyword("ADD") && p.Peek().IsKeyword(tokenIdentifier, "VALUE"):
+		p.Advance()
 		return p.parseAlterTypeAddValue(schema, typeName)
+	case p.IsKeyword("RENAME") && (p.Peek().IsKeyword(tokenIdentifier, "ATTRIBUTE") ||
+		p.Peek().IsKeyword(tokenIdentifier, keywordCONSTRAINT)):
+		p.skipAlterActions(alterTypeActions...)
+		return nil, nil
 	case p.IsKeyword("RENAME") && p.Peek().IsKeyword(tokenIdentifier, "TO"):
 		p.Advance()
 		p.Advance()
@@ -291,7 +308,7 @@ func (p *parser) parseAlterType() (*ast.CatalogueMutation, error) {
 		if nameError != nil {
 			return nil, nameError
 		}
-		return ast.NewCatalogueMutation(ast.MutationAlterTypeRename, schema, "", ast.WithTypeName(typeName), ast.WithNewName(newName)), nil
+		return ast.NewSchemaChange(&ast.AlterTypeRename{Type: sqlmodel.TableName{Schema: schema, Name: typeName}, NewName: newName}), nil
 	case p.MatchKeyword("RENAME"):
 		return p.parseAlterTypeRenameValue(schema, typeName)
 	case p.IsKeyword(keywordSET) && p.Peek().IsKeyword(tokenIdentifier, keywordSCHEMA):
@@ -301,11 +318,17 @@ func (p *parser) parseAlterType() (*ast.CatalogueMutation, error) {
 		if schemaError != nil {
 			return nil, schemaError
 		}
-		return ast.NewCatalogueMutation(ast.MutationAlterTypeSetSchema, schema, "", ast.WithTypeName(typeName), ast.WithNewName(newSchema)), nil
+		return ast.NewSchemaChange(&ast.AlterTypeSetSchema{Type: sqlmodel.TableName{Schema: schema, Name: typeName}, NewSchema: newSchema}), nil
 	}
 
+	p.skipAlterActions(alterTypeActions...)
 	return nil, nil
 }
+
+// alterTypeActions lists the words that open the ALTER TYPE and ALTER DOMAIN actions the
+// catalogue does not follow, such as OWNER TO, ADD ATTRIBUTE, SET DEFAULT and VALIDATE
+// CONSTRAINT.
+var alterTypeActions = []string{"OWNER", "ADD", keywordDROP, keywordALTER, "RENAME", keywordSET, "VALIDATE"}
 
 // parseAlterTypeAddValue parses an ALTER TYPE ... ADD VALUE action, its IF NOT EXISTS and
 // where its BEFORE or AFTER puts the value.
@@ -313,15 +336,18 @@ func (p *parser) parseAlterType() (*ast.CatalogueMutation, error) {
 // Takes schema (string) which is the schema name of the target type.
 // Takes typeName (string) which is the target enum type name.
 //
-// Returns *ast.CatalogueMutation which describes the mutation, or nil when the action is
-// not recognisable.
-// Returns error which is always nil; declared for caller uniformity.
-func (p *parser) parseAlterTypeAddValue(schema, typeName string) (*ast.CatalogueMutation, error) {
+// Returns *ast.SchemaChange which describes the mutation, or nil when the action is not
+// recognisable.
+// Returns error which is always nil.
+func (p *parser) parseAlterTypeAddValue(schema, typeName string) (*ast.SchemaChange, error) {
 	if !p.MatchKeyword("VALUE") {
 		return nil, nil
 	}
 
-	ifNotExists := p.matchIfNotExists()
+	ifNotExists, err := p.MatchIfNotExists()
+	if err != nil {
+		return nil, err
+	}
 
 	if p.Current().Kind != tokenString {
 		return nil, nil
@@ -340,14 +366,15 @@ func (p *parser) parseAlterTypeAddValue(schema, typeName string) (*ast.Catalogue
 		anchor = p.Advance().Value
 	}
 
-	return ast.NewCatalogueMutation(
-		ast.MutationAlterEnumAddValue,
-		schema,
-		"",
-		ast.WithEnum(typeName, []string{newValue}),
-		ast.WithIfNotExists(ifNotExists),
-		ast.WithPlacement(placement, anchor),
-	), nil
+	return ast.NewSchemaChange(&ast.AlterEnumAddValue{
+		Type:        sqlmodel.TableName{Schema: schema, Name: typeName},
+		Values:      []string{newValue},
+		IfNotExists: ifNotExists,
+		Placement: ast.Placement{
+			Kind:   placement,
+			Anchor: anchor,
+		},
+	}), nil
 }
 
 // parseAlterTypeRenameValue parses an enum RENAME VALUE action in ALTER TYPE. RENAME
@@ -356,10 +383,10 @@ func (p *parser) parseAlterTypeAddValue(schema, typeName string) (*ast.Catalogue
 // Takes schema (string) which is the schema name of the target type.
 // Takes typeName (string) which is the target enum type name.
 //
-// Returns *ast.CatalogueMutation which describes the mutation, or nil when the action is
-// not recognisable.
-// Returns error which is always nil; declared for caller uniformity.
-func (p *parser) parseAlterTypeRenameValue(schema, typeName string) (*ast.CatalogueMutation, error) {
+// Returns *ast.SchemaChange which describes the mutation, or nil when the action is not
+// recognisable.
+// Returns error which is always nil.
+func (p *parser) parseAlterTypeRenameValue(schema, typeName string) (*ast.SchemaChange, error) {
 	if !p.MatchKeyword("VALUE") {
 		return nil, nil
 	}
@@ -378,19 +405,18 @@ func (p *parser) parseAlterTypeRenameValue(schema, typeName string) (*ast.Catalo
 	}
 	newValue := p.Advance().Value
 
-	return ast.NewCatalogueMutation(
-		ast.MutationAlterEnumRenameValue,
-		schema,
-		"",
-		ast.WithEnum(typeName, []string{oldValue, newValue}),
-	), nil
+	return ast.NewSchemaChange(&ast.AlterEnumRenameValue{
+		Type: sqlmodel.TableName{Schema: schema, Name: typeName},
+		From: oldValue,
+		To:   newValue,
+	}), nil
 }
 
 // parseDropType parses a DROP TYPE or DROP DOMAIN statement.
 //
-// Returns *ast.CatalogueMutation which describes the drop mutation.
+// Returns *ast.SchemaChange which describes the drop mutation.
 // Returns error when the type name fails to parse.
-func (p *parser) parseDropType() (*ast.CatalogueMutation, error) {
+func (p *parser) parseDropType() (*ast.SchemaChange, error) {
 	if err := p.requireKeyword(keywordDROP); err != nil {
 		return nil, err
 	}
@@ -400,38 +426,38 @@ func (p *parser) parseDropType() (*ast.CatalogueMutation, error) {
 		}
 	}
 
-	ifExists := p.matchIfExists()
-
-	schema, typeName, err := p.parseSchemaQualifiedName()
+	ifExists, err := p.MatchIfExists()
 	if err != nil {
 		return nil, err
 	}
 
-	p.MatchKeyword(keywordCASCADE)
-	p.MatchKeyword(keywordRESTRICT)
-
-	return ast.NewCatalogueMutation(
-		ast.MutationDropType,
-		schema,
-		"",
-		ast.WithTypeName(typeName),
-		ast.WithIfExists(ifExists),
-	), nil
+	return p.parseDropTargets(func() (*ast.SchemaChange, error) {
+		schema, typeName, nameError := p.parseSchemaQualifiedName()
+		if nameError != nil {
+			return nil, nameError
+		}
+		return ast.NewSchemaChange(&ast.DropType{
+			Cascade:   false,
+			Type:      sqlmodel.TableName{Schema: schema, Name: typeName},
+			DropGuard: ast.DropGuard{IfExists: ifExists},
+		}), nil
+	}, true)
 }
 
 // parseCreateFunction parses a CREATE FUNCTION or CREATE PROCEDURE statement.
 //
 // Takes engine (*Dialect) which supplies type-resolution context.
 //
-// Returns *ast.CatalogueMutation which describes the function mutation.
+// Returns *ast.SchemaChange which describes the function mutation.
 // Returns error when a name, argument, or clause fails to parse.
-func (p *parser) parseCreateFunction(engine *Dialect) (*ast.CatalogueMutation, error) {
+func (p *parser) parseCreateFunction(engine *Dialect) (*ast.SchemaChange, error) {
 	if err := p.requireKeyword(keywordCREATE); err != nil {
 		return nil, err
 	}
+	replaces := p.IsKeyword("OR")
 	p.skipOrReplace()
-	procedure := p.IsKeyword("PROCEDURE")
-	if err := p.requireKeyword("FUNCTION", "PROCEDURE"); err != nil {
+	procedure := p.IsKeyword(keywordPROCEDURE)
+	if err := p.requireKeyword("FUNCTION", keywordPROCEDURE); err != nil {
 		return nil, err
 	}
 
@@ -455,14 +481,16 @@ func (p *parser) parseCreateFunction(engine *Dialect) (*ast.CatalogueMutation, e
 	if procedure && len(parameters.outputs) == 0 {
 		definition.ReturnType = engine.NormaliseTypeName(voidTypeName)
 	}
+	definition.IsProcedure = procedure
 
-	return ast.NewCatalogueMutation(
-		ast.MutationCreateFunction,
-		schema,
-		"",
-		ast.WithColumns(tableColumns),
-		ast.WithFunction(definition),
-	), nil
+	return ast.NewSchemaChange(&ast.CreateFunction{
+		Name:            sqlmodel.TableName{Schema: schema, Name: functionName},
+		Function:        definition,
+		ProcedureInputs: parameters.procedureInputs,
+		Columns:         tableColumns,
+		Replaces:        replaces,
+		IfNotExists:     false,
+	}), nil
 }
 
 // parseFunctionArgumentList parses the parenthesised function argument list, splitting it
@@ -476,6 +504,9 @@ func (p *parser) parseCreateFunction(engine *Dialect) (*ast.CatalogueMutation, e
 // Returns error when an argument fails to parse.
 func (p *parser) parseFunctionArgumentList(engine *Dialect, procedure bool) (functionParameters, error) {
 	var parameters functionParameters
+	if procedure {
+		parameters.procedureInputs = []sqlmodel.FunctionArgument{}
+	}
 	if p.Current().Kind != tokenLeftParen {
 		return parameters, nil
 	}
@@ -520,7 +551,9 @@ func (p *parser) parseFunctionBody(
 	for !p.AtEnd() && p.Current().Kind != tokenSemicolon && p.Current().Kind != tokenEOF {
 		columns, matched := p.parseFunctionBodyClause(engine, signature)
 		if !matched {
-			p.Advance()
+			if !p.advanceRoutineBodyToken() {
+				break
+			}
 			continue
 		}
 		if columns != nil {
@@ -585,13 +618,32 @@ func (p *parser) captureStandardFunctionBody(signature *sqlmodel.Function) bool 
 	}
 	start := p.Position
 	for !p.AtEnd() && p.Current().Kind != tokenEOF && (atomic || p.Current().Kind != tokenSemicolon) {
-		p.Advance()
+		if !p.advanceRoutineBodyToken() {
+			break
+		}
 	}
 	signature.BodySQL = p.sourceText(start, p.Position)
 	if signature.Language == "" {
 		signature.Language = "sql"
 	}
 	return true
+}
+
+// advanceRoutineBodyToken passes a token or a balanced group in a routine's opaque SQL. A
+// closing parenthesis outside a group belongs to no routine clause and remains at the
+// statement boundary for its located syntax error.
+//
+// Returns bool which is false at a closing parenthesis or an unbalanced group.
+func (p *parser) advanceRoutineBodyToken() bool {
+	switch p.Current().Kind {
+	case tokenRightParen:
+		return false
+	case tokenLeftParen:
+		return p.requireSkipParenthesised() == nil
+	default:
+		p.Advance()
+		return true
+	}
 }
 
 // parseFunctionReturnsOrStrict parses RETURNS or RETURNS NULL ON NULL INPUT.
@@ -618,7 +670,7 @@ func (p *parser) parseFunctionReturnsOrStrict(
 // parseFunctionVolatilityAttribute parses IMMUTABLE, STABLE, or VOLATILE.
 //
 // IMMUTABLE and STABLE functions cannot change the database, so they are read-only.
-// VOLATILE says only that a call may give a different result each time; it says nothing
+// VOLATILE says only that a call may give a different result each time. It says nothing
 // about writing, so it leaves the data access to the body, which the catalogue scans.
 //
 // Takes signature (*sqlmodel.Function) which receives the data access classification.
@@ -654,7 +706,7 @@ func (p *parser) parseFunctionNullInputAttribute(signature *sqlmodel.Function) b
 // parseFunctionReturns parses the RETURNS clause of a CREATE FUNCTION statement.
 //
 // For RETURNS TABLE (col1 type1, ...) it captures the inline column definitions and
-// returns them; for RETURNS SETOF type or RETURNS type it records the type on the
+// returns them. For RETURNS SETOF type or RETURNS type it records the type on the
 // signature and returns nil.
 //
 // Takes engine (*Dialect) which supplies type-resolution context.
@@ -778,7 +830,8 @@ func (p *parser) parseFunctionArgument(engine *Dialect) (sqlmodel.FunctionArgume
 }
 
 // endsFunctionArgument reports whether the cursor is at the end of a function argument's
-// type: a comma or closing parenthesis, or the DEFAULT or equals sign of a default.
+// type. The type ends at a comma or closing parenthesis, or at the DEFAULT or equals sign
+// of a default.
 //
 // Returns bool which is true at such a token.
 func (p *parser) endsFunctionArgument() bool {
@@ -799,7 +852,7 @@ func (p *parser) skipArgumentDefaultIfPresent() bool {
 	default:
 		return false
 	}
-	p.skipFunctionDefault()
+	p.SkipArgumentDefault(tokenLeftParen, tokenRightParen, tokenComma)
 	return true
 }
 
@@ -824,126 +877,165 @@ func (p *parser) parseFunctionArgumentMode() functionArgumentMode {
 	return functionArgumentModeIn
 }
 
-// skipFunctionDefault advances past a DEFAULT expression value.
-func (p *parser) skipFunctionDefault() {
-	depth := 0
-	for !p.AtEnd() {
-		if p.Current().Kind == tokenLeftParen {
-			depth++
-			p.Advance()
-			continue
-		}
-		if p.Current().Kind == tokenRightParen {
-			if depth == 0 {
-				return
-			}
-			depth--
-			p.Advance()
-			continue
-		}
-		if depth == 0 && p.Current().Kind == tokenComma {
-			return
-		}
-		p.Advance()
-	}
-}
-
 // parseDropFunction parses a DROP FUNCTION or DROP PROCEDURE statement.
 //
-// Returns *ast.CatalogueMutation which describes the drop mutation.
+// Takes engine (*Dialect) which selects the database dialect.
+//
+// Returns *ast.SchemaChange which describes the drop mutation.
 // Returns error when the function name fails to parse.
-func (p *parser) parseDropFunction() (*ast.CatalogueMutation, error) {
+func (p *parser) parseDropFunction(engine *Dialect) (*ast.SchemaChange, error) {
 	if err := p.requireKeyword(keywordDROP); err != nil {
 		return nil, err
 	}
-	if err := p.requireKeyword("FUNCTION", "PROCEDURE"); err != nil {
+	routine := ast.RoutineFunction
+	if p.IsKeyword(keywordPROCEDURE) {
+		routine = ast.RoutineProcedure
+	}
+	if err := p.requireKeyword("FUNCTION", keywordPROCEDURE); err != nil {
 		return nil, err
 	}
 
-	ifExists := p.matchIfExists()
-
-	schema, functionName, err := p.parseSchemaQualifiedName()
+	ifExists, err := p.MatchIfExists()
 	if err != nil {
 		return nil, err
 	}
 
-	if p.Current().Kind == tokenLeftParen {
-		if err := p.requireSkipParenthesised(); err != nil {
+	return p.parseDropTargets(func() (*ast.SchemaChange, error) {
+		schema, functionName, nameError := p.parseSchemaQualifiedName()
+		if nameError != nil {
+			return nil, nameError
+		}
+		drop := &ast.DropFunction{
+			Name:             sqlmodel.TableName{Schema: schema, Name: functionName},
+			DropGuard:        ast.DropGuard{IfExists: ifExists},
+			Routine:          routine,
+			FirstSchema:      false,
+			AllowOutputTypes: false,
+			Arguments:        nil,
+		}
+		if err := p.readDropSignature(engine, drop); err != nil {
 			return nil, err
 		}
+		return ast.NewSchemaChange(drop), nil
+	}, false)
+}
+
+// readDropSignature records routine input types in signature order.
+//
+// Empty parentheses select the zero-input overload. Omitting the signature selects by
+// name.
+//
+// Takes engine (*Dialect) which selects the database dialect.
+// Takes drop (*ast.DropFunction) which receives the routine's argument types.
+//
+// Returns error when a routine argument cannot be parsed.
+func (p *parser) readDropSignature(engine *Dialect, drop *ast.DropFunction) error {
+	if p.Current().Kind != tokenLeftParen {
+		return nil
 	}
-
-	p.MatchKeyword(keywordCASCADE)
-	p.MatchKeyword(keywordRESTRICT)
-
-	return ast.NewCatalogueMutation(
-		ast.MutationDropFunction,
-		schema,
-		"",
-		ast.WithFunction(ast.NewFunctionReference(schema, functionName)),
-		ast.WithIfExists(ifExists),
-	), nil
+	p.Advance()
+	drop.Arguments = []sqlmodel.FunctionArgument{}
+	drop.AllowOutputTypes = drop.Routine == ast.RoutineProcedure
+	defer func() { p.lastArgumentWasVariadic = false }()
+	for p.Current().Kind != tokenRightParen {
+		if p.IsKeyword("IN", "OUT", "INOUT", "VARIADIC") {
+			drop.AllowOutputTypes = false
+		}
+		argument, mode, err := p.parseFunctionArgument(engine)
+		if err != nil {
+			return err
+		}
+		if argument.IsOptional {
+			return p.syntaxError("a DROP routine signature cannot specify a default")
+		}
+		if mode != functionArgumentModeOut {
+			drop.Arguments = append(drop.Arguments, argument)
+		}
+		if p.Current().Kind != tokenComma {
+			break
+		}
+		p.Advance()
+		if p.Current().Kind == tokenRightParen {
+			return p.syntaxError("expected an argument type after comma")
+		}
+	}
+	if p.Current().Kind != tokenRightParen {
+		return p.syntaxError("unmatched parenthesis")
+	}
+	p.Advance()
+	return nil
 }
 
 // parseCreateSchema parses a CREATE SCHEMA statement.
 //
-// Returns *ast.CatalogueMutation which describes the schema creation.
+// Returns *ast.SchemaChange which describes the schema creation.
 // Returns error when the schema or role name fails to parse.
-func (p *parser) parseCreateSchema() (*ast.CatalogueMutation, error) {
+func (p *parser) parseCreateSchema() (*ast.SchemaChange, error) {
 	if err := p.requireKeywordSequence(keywordCREATE, keywordSCHEMA); err != nil {
 		return nil, err
 	}
 
-	p.matchIfNotExists()
+	if _, err := p.MatchIfNotExists(); err != nil {
+		return nil, err
+	}
 
 	if p.MatchKeyword("AUTHORIZATION") {
 		roleName, roleError := p.parseIdentifierOrKeyword()
 		if roleError != nil {
 			return nil, roleError
 		}
-		return ast.NewCatalogueMutation(ast.MutationCreateSchema, roleName, ""), nil
+		return ast.NewSchemaChange(&ast.CreateSchema{Name: roleName, Cluster: "", Engine: "", Comment: ""}), nil
 	}
 
 	schemaName, err := p.parseIdentifierOrKeyword()
 	if err != nil {
 		return nil, err
 	}
+	if p.MatchKeyword("AUTHORIZATION") {
+		if _, err := p.requireIdentifierOrKeyword(); err != nil {
+			return nil, err
+		}
+	}
 
-	return ast.NewCatalogueMutation(ast.MutationCreateSchema, schemaName, ""), nil
+	return ast.NewSchemaChange(&ast.CreateSchema{Name: schemaName, Cluster: "", Engine: "", Comment: ""}), nil
 }
 
 // parseDropSchema parses a DROP SCHEMA statement.
 //
-// Returns *ast.CatalogueMutation which describes the drop mutation.
+// Returns *ast.SchemaChange which describes the drop mutation.
 // Returns error when the schema name fails to parse.
-func (p *parser) parseDropSchema() (*ast.CatalogueMutation, error) {
+func (p *parser) parseDropSchema() (*ast.SchemaChange, error) {
 	if err := p.requireKeywordSequence(keywordDROP, keywordSCHEMA); err != nil {
 		return nil, err
 	}
 
-	ifExists := p.matchIfExists()
-
-	schemaName, err := p.parseIdentifierOrKeyword()
+	ifExists, err := p.MatchIfExists()
 	if err != nil {
 		return nil, err
 	}
 
-	p.MatchKeyword(keywordCASCADE)
-	p.MatchKeyword(keywordRESTRICT)
-
-	return ast.NewCatalogueMutation(ast.MutationDropSchema, schemaName, "", ast.WithIfExists(ifExists)), nil
+	return p.parseDropTargets(func() (*ast.SchemaChange, error) {
+		schemaName, nameError := p.parseIdentifierOrKeyword()
+		if nameError != nil {
+			return nil, nameError
+		}
+		return ast.NewSchemaChange(&ast.DropSchema{Name: schemaName, DropGuard: ast.DropGuard{IfExists: ifExists}, Cluster: ""}), nil
+	}, false)
 }
 
 // parseCreateExtension parses a CREATE EXTENSION statement.
 //
-// Returns *ast.CatalogueMutation which describes the extension creation.
+// Returns *ast.SchemaChange which describes the extension creation.
 // Returns error when the extension name fails to parse.
-func (p *parser) parseCreateExtension() (*ast.CatalogueMutation, error) {
+func (p *parser) parseCreateExtension() (*ast.SchemaChange, error) {
 	if err := p.requireKeywordSequence(keywordCREATE, "EXTENSION"); err != nil {
 		return nil, err
 	}
 
-	p.matchIfNotExists()
+	ifNotExists, err := p.MatchIfNotExists()
+	if err != nil {
+		return nil, err
+	}
 
 	extensionName, err := p.parseIdentifierOrKeyword()
 	if err != nil {
@@ -952,32 +1044,48 @@ func (p *parser) parseCreateExtension() (*ast.CatalogueMutation, error) {
 
 	schemaName := ""
 	p.MatchKeyword(keywordWITH)
-	if p.MatchKeyword(keywordSCHEMA) {
-		name, nameError := p.parseIdentifierOrKeyword()
-		if nameError == nil {
+	for {
+		switch {
+		case p.MatchKeyword(keywordSCHEMA):
+			name, nameError := p.requireIdentifierOrKeyword()
+			if nameError != nil {
+				return nil, nameError
+			}
 			schemaName = name
+		case p.MatchKeyword("VERSION"), p.MatchKeyword(keywordFROM):
+			if _, versionError := p.requireIdentifierOrKeyword(); versionError != nil {
+				return nil, versionError
+			}
+		case p.MatchKeyword(keywordCASCADE):
+		default:
+			return ast.NewSchemaChange(&ast.CreateExtension{Name: extensionName, InstallSchema: schemaName, IfNotExists: ifNotExists}), nil
 		}
 	}
-
-	return ast.NewCatalogueMutation(ast.MutationCreateExtension, schemaName, extensionName), nil
 }
 
-// parseDropExtension parses a DROP EXTENSION statement.
+// parseDropExtension parses a DROP EXTENSION statement of one or more extensions, with IF
+// EXISTS and CASCADE or RESTRICT.
 //
-// Returns *ast.CatalogueMutation which is always nil; the engine ignores extension drops.
+// Returns *ast.SchemaChange which unloads the first extension, carrying the rest as
+// additional mutations.
 // Returns error when the statement does not name an extension.
-func (p *parser) parseDropExtension() (*ast.CatalogueMutation, error) {
+func (p *parser) parseDropExtension() (*ast.SchemaChange, error) {
 	if err := p.requireKeywordSequence(keywordDROP, "EXTENSION"); err != nil {
 		return nil, err
 	}
 
-	p.matchIfExists()
-
-	if _, err := p.requireIdentifierOrKeyword(); err != nil {
+	ifExists, err := p.MatchIfExists()
+	if err != nil {
 		return nil, err
 	}
 
-	return nil, nil
+	return p.parseDropTargets(func() (*ast.SchemaChange, error) {
+		name, nameError := p.requireIdentifierOrKeyword()
+		if nameError != nil {
+			return nil, nameError
+		}
+		return ast.NewSchemaChange(&ast.DropExtension{Name: name, IfExists: ifExists, Cascade: false}), nil
+	}, true)
 }
 
 // arrayTypeOf wraps a scalar type in an array type once per array dimension, such as the
@@ -1009,7 +1117,7 @@ func arrayTypeOf(elementType sqlmodel.SQLType, dimensions int) sqlmodel.SQLType 
 // when the RETURNS clause leaves it open (absent, record, or SETOF record).
 //
 // One output parameter becomes the return type, and names the column a call in a FROM
-// clause gives; several become the result columns, and the return type is cleared so the
+// clause gives. Several become the result columns, and the return type is cleared so the
 // catalogue synthesises a row type from them, exactly as for RETURNS TABLE.
 //
 // Takes signature (*sqlmodel.Function) which receives the return type.

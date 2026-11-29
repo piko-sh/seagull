@@ -29,10 +29,14 @@ import (
 
 	"piko.sh/goastutil"
 
+	"seagull.sh/seagull/internal/gomodel"
 	"seagull.sh/seagull/internal/sqlmodel"
 )
 
 const (
+	// unsafePath is the standard library package used by generated row-size constants.
+	unsafePath = "unsafe"
+
 	// defaultImportQualifier is the qualifier of an import path that implies no package name
 	// at all.
 	defaultImportQualifier = "pkg"
@@ -46,29 +50,34 @@ const (
 // (uuid2) so the generated code compiles.
 type ImportTracker struct {
 	// imports maps import paths to the alias used in the generated file. The alias is empty
-	// when the path's natural package name (path.Base) is unambiguous; non-empty when a
+	// when the path's natural package name (path.Base) is unambiguous, and non-empty when a
 	// collision-driven alias was allocated.
 	imports map[string]string
 
-	// aliases tracks the reverse: which path currently owns each alias string. Used to
+	// aliases tracks the reverse, the path that currently owns each alias string. Used to
 	// detect collisions on subsequent calls.
 	aliases map[string]string
 
 	// plan maps import paths to the package-wide qualifier the naming plan chose for them,
 	// or is nil for a tracker that chooses qualifiers per file.
 	plan map[string]string
+
+	// privateUnsafe is shared by this file's generated Sizeof calls until package
+	// declarations are complete and their private import can claim a free name.
+	privateUnsafe *ast.Ident
 }
 
 // NewImportTracker creates a new import tracker that chooses each import's qualifier for
-// its own file: the path's last element, or the one before a version suffix, suffixed
-// with a number when another path in the file already has it.
+// its own file. The qualifier is the path's last element, or the one before a version
+// suffix, suffixed with a number when another path in the file already has it.
 //
 // Returns *ImportTracker which is ready to collect imports.
 func NewImportTracker() *ImportTracker {
 	return &ImportTracker{
-		imports: make(map[string]string),
-		aliases: make(map[string]string),
-		plan:    nil,
+		imports:       make(map[string]string),
+		aliases:       make(map[string]string),
+		plan:          nil,
+		privateUnsafe: nil,
 	}
 }
 
@@ -84,21 +93,22 @@ func NewImportTracker() *ImportTracker {
 // Returns *ImportTracker which is ready to collect imports.
 func NewPlannedImportTracker(plan map[string]string) *ImportTracker {
 	return &ImportTracker{
-		imports: make(map[string]string),
-		aliases: make(map[string]string),
-		plan:    plan,
+		imports:       make(map[string]string),
+		aliases:       make(map[string]string),
+		plan:          plan,
+		privateUnsafe: nil,
 	}
 }
 
-// AddType converts a sqlmodel.GoType to an ast.Expr, registering any required import in
+// AddType converts a gomodel.GoType to an ast.Expr, registering any required import in
 // the tracker. When the new import's natural alias (path.Base) collides with an existing
 // import from a different path, a numeric-suffixed alias is allocated so the generated
 // code keeps both imports unambiguous.
 //
-// Takes goType (sqlmodel.GoType) which specifies the Go type to represent.
+// Takes goType (gomodel.GoType) which specifies the Go type to represent.
 //
 // Returns ast.Expr which is the AST representation of the type.
-func (tracker *ImportTracker) AddType(goType sqlmodel.GoType) ast.Expr {
+func (tracker *ImportTracker) AddType(goType gomodel.GoType) ast.Expr {
 	typeName := goType.Name
 
 	if strings.HasPrefix(typeName, "*") {
@@ -155,10 +165,42 @@ func (tracker *ImportTracker) ApplyImports(fileSet *token.FileSet, file *ast.Fil
 // Qualifiers returns the qualifier of each import the tracker registered, mapped to the
 // import's path.
 //
-// Returns map[string]string which maps each qualifier to its path; the caller may change
-// it.
+// Returns map[string]string which maps each qualifier to its path, and which the caller
+// may change.
 func (tracker *ImportTracker) Qualifiers() map[string]string {
 	return maps.Clone(tracker.aliases)
+}
+
+// UnsafeQualifier returns the planned unsafe import or an identifier to qualify after the
+// package has collected all its declarations. A pending identifier has an empty name so
+// the package collector can recognise it without claiming a possible Go name.
+//
+// Returns *ast.Ident which is shared by this file's generated row-size expressions.
+func (tracker *ImportTracker) UnsafeQualifier() *ast.Ident {
+	if _, planned := tracker.plan[unsafePath]; planned {
+		return goastutil.CachedIdent(tracker.resolveAlias(unsafePath))
+	}
+	if tracker.privateUnsafe == nil {
+		tracker.privateUnsafe = ast.NewIdent("")
+	}
+	return tracker.privateUnsafe
+}
+
+// QualifyUnsafe binds this file's pending private unsafe references to a free name. Files
+// without a pending reference acquire no import.
+//
+// Takes qualifier (string) which names the import in the generated package.
+func (tracker *ImportTracker) QualifyUnsafe(qualifier string) {
+	if tracker.privateUnsafe == nil {
+		return
+	}
+	tracker.privateUnsafe.Name = qualifier
+	alias := qualifier
+	if alias == unsafePath {
+		alias = ""
+	}
+	tracker.imports[unsafePath] = alias
+	tracker.aliases[qualifier] = unsafePath
 }
 
 // AddImport registers an import path without an associated type.
@@ -171,14 +213,14 @@ func (tracker *ImportTracker) AddImport(importPath string) {
 // addComposite builds the expression of a map or struct type, registering the imports its
 // parts need.
 //
-// Takes composite (*sqlmodel.GoComposite) which describes the type.
+// Takes composite (*gomodel.GoComposite) which describes the type.
 //
 // Returns ast.Expr which is the map or struct type expression.
-func (tracker *ImportTracker) addComposite(composite *sqlmodel.GoComposite) ast.Expr {
-	if composite.Kind == sqlmodel.GoCompositeMap && composite.Key != nil && composite.Value != nil {
+func (tracker *ImportTracker) addComposite(composite *gomodel.GoComposite) ast.Expr {
+	if composite.Kind == gomodel.GoCompositeMap && composite.Key != nil && composite.Value != nil {
 		return &ast.MapType{Key: tracker.AddType(*composite.Key), Value: tracker.AddType(*composite.Value)}
 	}
-	if composite.Kind == sqlmodel.GoCompositeInstance && composite.Value != nil {
+	if composite.Kind == gomodel.GoCompositeInstance && composite.Value != nil {
 		return tracker.addInstance(composite)
 	}
 	fields := make([]*ast.Field, 0, len(composite.Fields))
@@ -198,10 +240,11 @@ func (tracker *ImportTracker) addComposite(composite *sqlmodel.GoComposite) ast.
 // addInstance builds the expression of an instance of a generic type, Generic[Arguments],
 // registering the imports the generic type and its arguments need.
 //
-// Takes composite (*sqlmodel.GoComposite) which describes the instance; its Value is set.
+// Takes composite (*gomodel.GoComposite) which describes the instance, and whose Value is
+// set.
 //
 // Returns ast.Expr which is the index expression.
-func (tracker *ImportTracker) addInstance(composite *sqlmodel.GoComposite) ast.Expr {
+func (tracker *ImportTracker) addInstance(composite *gomodel.GoComposite) ast.Expr {
 	generic := tracker.AddType(*composite.Value)
 	arguments := make([]ast.Expr, 0, len(composite.Arguments))
 	for _, argument := range composite.Arguments {
@@ -285,8 +328,8 @@ func (tracker *ImportTracker) resolvePlannedAlias(importPath string) string {
 }
 
 // unplannedQualifier chooses the qualifier of an import path a planned tracker's plan
-// does not hold: ImportQualifier's, suffixed with the first number that leaves it clear
-// of the file's other imports and of every qualifier in the plan.
+// does not hold. It takes ImportQualifier's, suffixed with the first number that leaves
+// it clear of the file's other imports and of every qualifier in the plan.
 //
 // Takes importPath (string) which is the import path.
 //
@@ -343,14 +386,14 @@ func PackageQualifier(importPath string) string {
 //
 // Takes sqlType (sqlmodel.SQLType) which is the SQL type to map.
 // Takes nullable (bool) which indicates whether the column permits NULL.
-// Takes mappings (sqlmodel.GoTypeResolver) which defines the mapping rules.
+// Takes mappings (gomodel.GoTypeResolver) which defines the mapping rules.
 //
-// Returns sqlmodel.GoType which is the resolved Go type.
+// Returns gomodel.GoType which is the resolved Go type.
 func ResolveGoType(
 	sqlType sqlmodel.SQLType,
 	nullable bool,
-	mappings sqlmodel.GoTypeResolver,
-) sqlmodel.GoType {
+	mappings gomodel.GoTypeResolver,
+) gomodel.GoType {
 	return mappings.Resolve(sqlType, nullable)
 }
 
@@ -377,9 +420,9 @@ func importReferenced(used map[string]struct{}, importPath, alias string) bool {
 	return referenced
 }
 
-// assumedPackageName returns the package name goimports assumes for an import path: the
-// last element, or the one before a version suffix such as v2, without a "go-" prefix and
-// cut at the first character that cannot appear in an identifier.
+// assumedPackageName returns the package name goimports assumes for an import path, which
+// is the last element, or the one before a version suffix such as v2, without a "go-"
+// prefix and cut at the first character that cannot appear in an identifier.
 //
 // Takes importPath (string) which is the import path.
 //
@@ -418,9 +461,9 @@ func referencedQualifiers(file *ast.File) map[string]struct{} {
 }
 
 // naturalImportAlias returns the package alias for an import path, accounting for Go's
-// semantic-import-versioning convention: the package for `github.com/foo/bar/v2` is
+// semantic-import-versioning convention, so the package for `github.com/foo/bar/v2` is
 // `bar`, not `v2`. When the final path segment is a version marker (vN), the preceding
-// segment is used; otherwise path.Base is the natural alias.
+// segment is used, and otherwise path.Base is the natural alias.
 //
 // Takes importPath (string) which is the full import path.
 //

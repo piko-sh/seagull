@@ -1,7 +1,7 @@
 ---
 title: Search and shape results
 description: Join tasks to projects, add an optional title filter and bound the result
-  size. You will see how an outer join becomes a nested optional object.
+  size, and see an outer join become a nested optional object.
 section: Tutorials
 subsection: Build a task application
 order: 30
@@ -9,15 +9,15 @@ order: 30
 
 # Search and shape results
 
-Put the task in a project, then search for tasks with their project details. You will add an optional filter and a limit to the results.
+In this lesson we will put our task in a project, then search for tasks along with their project details. The search will have an optional filter and a limit on the results.
 
 ## Starting point
 
-Continue in the same practice directory after [building the data layer](02-data-layer.md).
+We continue in the same practice directory, after [building the data layer](02-data-layer.md).
 
 ## Step 1: Add projects
 
-Create `db/migrations/0003_projects.up.sql`:
+Projects need a table of their own and a link from each task. Create `db/migrations/0003_projects.up.sql`:
 
 ```sql
 CREATE TABLE projects (id INTEGER PRIMARY KEY, name TEXT NOT NULL);
@@ -28,7 +28,7 @@ A task can have no project because `project_id` is nullable.
 
 ## Step 2: Define the search
 
-Append these queries to `db/queries/tasks.sql`:
+The search joins each task to its project and takes two optional inputs. Append these queries to `db/queries/tasks.sql`:
 
 ```sql
 -- sgl.query(AddProject, exec)
@@ -47,17 +47,17 @@ WHERE (?1 IS NULL OR t.title = ?1)
 ORDER BY t.id LIMIT ?2;
 ```
 
-The SQL disables the title filter when its value is NULL. The page size defaults to ten and is capped at fifty. The `embed` directive puts the project's selected columns in a nested object.
+The SQL turns off the title filter when its value is NULL. The page size defaults to ten and is capped at fifty. The `embed` directive puts the project's selected columns in a nested object. Generate the code again:
 
 ```sh
 ../sgl generate
 ```
 
-Open the generated `SearchTasksRow`. Its `Projects` field is a pointer because the `LEFT JOIN` can return a task without a matching project.
+Open the generated `SearchTasksRow`. Notice that its `Projects` field is a pointer, because the `LEFT JOIN` can return a task without a matching project.
 
 ## Step 3: Search from Go
 
-Append this code before the final `return nil` in `run`:
+We will create a project, assign our task to it and run the search with no filter. Append this code before the final `return nil` in `run`:
 
 ```go
 	if err := queries.AddProject(ctx, "Harbour"); err != nil {
@@ -78,7 +78,7 @@ Append this code before the final `return nil` in `run`:
 	}
 ```
 
-The empty parameter struct uses the default page size and leaves the title filter off. The caller checks that the project is present and that its name is not NULL before reading the name.
+The empty parameter struct uses the default page size and leaves the title filter off. Before it reads the name, the caller checks that the project is present and that its name is not NULL. Run the application:
 
 ```sh
 go run .
@@ -91,4 +91,4 @@ missing: true
 Feed the seagulls in Harbour
 ```
 
-The task now appears with its project. Continue with [migrations](04-migrations.md), or see [optional filters](../how-to/optional-filters.md) for the same pattern in your own queries.
+Our task appears with its project, and the search is ready for a title filter whenever a caller supplies one. To change the schema safely, we move on to [evolving the database](04-migrations.md). [Optional filters](../how-to/optional-filters.md) applies the same pattern to your own queries.

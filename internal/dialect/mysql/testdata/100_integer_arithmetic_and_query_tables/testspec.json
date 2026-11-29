@@ -1,0 +1,4 @@
+{
+  "description": "MySQL 9.7 adds, subtracts and multiplies integers in 64 bits, so TINYINT 100 + 100 is 200 and the result is a BIGINT, unsigned when either operand is, and ABS of a signed integer is a BIGINT, as ABS of TINYINT -128 is 128. A comparison is the integer 0 or 1, so ISNULL(a) + ISNULL(b) may be 2 and COALESCE of a comparison and a number is a number. CEIL and FLOOR of a DECIMAL whose whole part and a rounding digit pass 18 digits give a DECIMAL of no scale, CEIL of a DECIMAL(30, 2) being a DECIMAL(29, 0). A DATE shifted by days or longer units stays a DATE and one shifted by hours or shorter becomes a DATETIME. CREATE TABLE ... AS SELECT keeps a column NOT NULL when the query proves it never NULL.",
+  "expectedDiagnosticCount": 0
+}

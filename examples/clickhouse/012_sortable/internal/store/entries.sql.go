@@ -19,7 +19,7 @@ type EnterBoatParams struct {
 }
 
 func (queries *Queries) EnterBoat(ctx context.Context, params EnterBoatParams) error {
-	_, err := queries.writer.ExecContext(ctx, enterBoatSQL, clickhouse.Named("p_id", sglClickHouseShapedValue(params.ID, sglClickHouseShapes[0])), clickhouse.Named("p_boat", sglClickHouseShapedValue(params.Boat, sglClickHouseShapes[1])), clickhouse.Named("p_crew", sglClickHouseShapedValue(params.Crew, sglClickHouseShapes[0])), clickhouse.Named("p_finish_seconds", sglClickHouseShapedValue(params.FinishSeconds, sglClickHouseShapes[0])))
+	_, err := queries.writer.ExecContext(ctx, enterBoatSQL, clickhouse.Named("p_id", sglClickHouseUnsignedValue(params.ID)), clickhouse.Named("p_boat", sglClickHouseTextValue(params.Boat)), clickhouse.Named("p_crew", sglClickHouseUnsignedValue(params.Crew)), clickhouse.Named("p_finish_seconds", sglClickHouseUnsignedValue(params.FinishSeconds)))
 	return err
 }
 
@@ -49,22 +49,31 @@ func (queries *Queries) ListEntries(ctx context.Context, params ListEntriesParam
 	query := listEntriesSQL
 	switch string(params.OrderBy) {
 	case "boat":
-		query = query + " ORDER BY `boat`"
 		switch params.OrderByDirection {
-		case OrderAsc, OrderDesc:
-			query = query + (" " + string(params.OrderByDirection))
+		case OrderAsc:
+			query = listEntriesSQL + " ORDER BY `boat` ASC"
+		case OrderDesc:
+			query = listEntriesSQL + " ORDER BY `boat` DESC"
+		default:
+			query = listEntriesSQL + " ORDER BY `boat`"
 		}
 	case "crew":
-		query = query + " ORDER BY `crew`"
 		switch params.OrderByDirection {
-		case OrderAsc, OrderDesc:
-			query = query + (" " + string(params.OrderByDirection))
+		case OrderAsc:
+			query = listEntriesSQL + " ORDER BY `crew` ASC"
+		case OrderDesc:
+			query = listEntriesSQL + " ORDER BY `crew` DESC"
+		default:
+			query = listEntriesSQL + " ORDER BY `crew`"
 		}
 	case "finish_seconds":
-		query = query + " ORDER BY `finish_seconds`"
 		switch params.OrderByDirection {
-		case OrderAsc, OrderDesc:
-			query = query + (" " + string(params.OrderByDirection))
+		case OrderAsc:
+			query = listEntriesSQL + " ORDER BY `finish_seconds` ASC"
+		case OrderDesc:
+			query = listEntriesSQL + " ORDER BY `finish_seconds` DESC"
+		default:
+			query = listEntriesSQL + " ORDER BY `finish_seconds`"
 		}
 	}
 	rows, err := queries.reader.QueryContext(ctx, query)

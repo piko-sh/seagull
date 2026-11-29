@@ -1,0 +1,46 @@
+[
+  {
+    "Code": "Q010",
+    "Column": 29,
+    "EndColumn": 31,
+    "EndLine": 11,
+    "Filename": "scores.sql",
+    "Line": 11,
+    "Message": "failed to analyse query \"MedianWithoutWindow\": syntax error near \"AS\": MEDIAN needs an OVER clause",
+    "Origin": "query",
+    "Severity": "error"
+  },
+  {
+    "Code": "Q010",
+    "Column": 60,
+    "EndColumn": 62,
+    "EndLine": 14,
+    "Filename": "scores.sql",
+    "Line": 14,
+    "Message": "failed to analyse query \"PercentileWithoutWindow\": syntax error near \"AS\": PERCENTILE_CONT needs an OVER clause",
+    "Origin": "query",
+    "Severity": "error"
+  },
+  {
+    "Code": "Q010",
+    "Column": 60,
+    "EndColumn": 62,
+    "EndLine": 17,
+    "Filename": "scores.sql",
+    "Line": 17,
+    "Message": "failed to analyse query \"DiscretePercentileWithoutWindow\": syntax error near \"AS\": PERCENTILE_DISC needs an OVER clause",
+    "Origin": "query",
+    "Severity": "error"
+  },
+  {
+    "Code": "Q010",
+    "Column": 24,
+    "EndColumn": 26,
+    "EndLine": 20,
+    "Filename": "scores.sql",
+    "Line": 20,
+    "Message": "failed to analyse query \"PreviousWithoutWindow\": syntax error near \"AS\": LAG needs an OVER clause",
+    "Origin": "query",
+    "Severity": "error"
+  }
+]

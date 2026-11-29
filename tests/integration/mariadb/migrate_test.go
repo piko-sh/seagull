@@ -30,21 +30,11 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"seagull.sh/seagull/internal/testkit/engineprofile"
 	"seagull.sh/seagull/sdk/migrate"
 	"seagull.sh/seagull/sdk/migrate/migrate_backend_mysql"
 	"seagull.sh/seagull/tests/integration/internal/harness"
 )
-
-const legacyHistoryDDL = `CREATE TABLE sgl_migrations (
-    version        BIGINT       NOT NULL PRIMARY KEY,
-    name           VARCHAR(255) NOT NULL,
-    checksum       VARCHAR(64)  NOT NULL,
-    applied_at     TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
-    duration_ms    BIGINT       NOT NULL,
-    down_checksum  VARCHAR(64),
-    last_statement INTEGER,
-    dirty          BOOLEAN      NOT NULL DEFAULT FALSE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`
 
 func TestMariaDBMigratorAndSeederLifecycle(t *testing.T) {
 	database := openMigrationDatabase(t)
@@ -85,13 +75,11 @@ func TestMariaDBLockKeysAreScopedToTheSchema(t *testing.T) {
 	second := openMigrationDatabase(t)
 
 	tests := []struct {
-		name        string
-		options     []migrate.BackendOption
-		wantBlocked bool
+		name    string
+		options []migrate.BackendOption
 	}{
-		{name: "scoped by default", options: nil, wantBlocked: false},
-		{name: "long scoped names are hashed", options: []migrate.BackendOption{migrate.WithNamespace(strings.Repeat("n", 37))}, wantBlocked: false},
-		{name: "server-wide on request", options: []migrate.BackendOption{migrate_backend_mysql.WithServerWideLockKey()}, wantBlocked: true},
+		{name: "scoped by default", options: nil},
+		{name: "long scoped names are hashed", options: []migrate.BackendOption{migrate.WithNamespace(strings.Repeat("n", 37))}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -101,13 +89,8 @@ func TestMariaDBLockKeysAreScopedToTheSchema(t *testing.T) {
 			require.NoError(t, err)
 
 			require.NoError(t, holder.AcquireLock(ctx))
-			otherErr := other.TryAcquireLock(ctx)
-			if tt.wantBlocked {
-				require.ErrorIs(t, otherErr, migrate.ErrLockNotAcquired)
-			} else {
-				require.NoError(t, otherErr, "a lock on one schema must not block another schema")
-				require.NoError(t, other.ReleaseLock(ctx))
-			}
+			require.NoError(t, other.TryAcquireLock(ctx), "a lock on one schema must not block another schema")
+			require.NoError(t, other.ReleaseLock(ctx))
 			require.NoError(t, holder.ReleaseLock(ctx))
 		})
 	}
@@ -186,45 +169,6 @@ func TestMariaDBRunsDelimiterMigrations(t *testing.T) {
 	require.Equal(t, 1, harness.CountOf(t, database, "SELECT count(*) FROM `notes;archive` WHERE note = 'a; b'"))
 }
 
-func TestMariaDBLegacyDirtyMigrationIsUpgradedAndNotResumed(t *testing.T) {
-	ctx := t.Context()
-	database := openMigrationDatabase(t)
-	content := []byte("CREATE TABLE boats (id INT PRIMARY KEY);\nCREATE TABLE harbours (id INT PRIMARY KEY);\n")
-	files := fstest.MapFS{"migrations/0001_boats.up.sql": {Data: content}}
-	for _, statement := range []string{
-		legacyHistoryDDL,
-		"INSERT INTO sgl_migrations (version, name, checksum, duration_ms, last_statement, dirty) VALUES (1, 'boats', '" + harness.ChecksumOf(content) + "', 0, 0, TRUE)",
-		"CREATE TABLE boats (id INT PRIMARY KEY)",
-	} {
-		_, err := database.ExecContext(ctx, statement)
-		require.NoError(t, err)
-	}
-	migrator, err := migrate.NewMigrator(database, migrate_backend_mysql.New(), files, "migrations")
-	require.NoError(t, err)
-
-	statuses, err := migrator.Status(ctx)
-	require.NoError(t, err, "status must read a history table an earlier release created")
-	require.True(t, statuses[0].Dirty)
-
-	_, err = migrator.Up(ctx)
-
-	var mismatch *migrate.ResumeMismatchError
-	require.ErrorAs(t, err, &mismatch)
-	assert.Equal(t, 0, mismatch.LastStatement)
-	assert.Zero(t, mismatch.RecordedSplitterVersion)
-	require.Equal(t, []harness.HistoryEntry{{Version: 1, Dirty: true, LastStatement: 0}}, harness.ReadHistory(t, database), "a refused migration stays dirty")
-
-	for _, statement := range []string{"DROP TABLE boats", "UPDATE sgl_migrations SET last_statement = -1 WHERE version = 1"} {
-		_, err = database.ExecContext(ctx, statement)
-		require.NoError(t, err)
-	}
-	applied, err := migrator.Up(ctx)
-
-	require.NoError(t, err, "once repaired, the upgraded table resumes the migration from the start")
-	require.Equal(t, 1, applied)
-	var recordedVersion int
-	var statementsHash string
-	require.NoError(t, database.QueryRowContext(ctx, "SELECT splitter_version, statements_hash FROM sgl_migrations WHERE version = 1").Scan(&recordedVersion, &statementsHash))
-	assert.Equal(t, 2, recordedVersion, "this release splits statements by splitter version 2")
-	assert.Len(t, statementsHash, 64)
+func TestMariaDBRollbackThatStopsPartWayLeavesTheMigrationDirty(t *testing.T) {
+	harness.RollbackThatStopsPartWay(t, openMigrationDatabase, migrate_backend_mysql.New(), engineprofile.MariaDB)
 }

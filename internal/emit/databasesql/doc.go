@@ -30,15 +30,15 @@
 // a slice or a map only into one of exactly the type the driver returns, and binds a
 // named string type as the string it holds. Where a driver needs more, its profile says
 // so and the generated code converts through sglConvertStrings, sglConvertStringPointers
-// and sglConvertStringMap: clickhouse-go returns an enum array as a []string, an array of
+// and sglConvertStringMap. clickhouse-go returns an enum array as a []string, an array of
 // nullable enums as a []*string and a map of enum values as a map of strings, so those
-// columns are read through them; and pgx's stdlib has no encoding for an enum's array
-// type the connection has not loaded, so a slice of an enum bound whole, an enum array
+// columns are read through them. pgx's stdlib has no encoding for an enum's array type
+// the connection has not loaded, so a slice of an enum bound whole, an enum array
 // parameter, is bound as a []string, or a []*string where its elements may be NULL, which
 // pgx sends as text the server parses as the enum's array type. Check refuses, under
 // Q059, a ClickHouse column holding an enum deeper than those shapes, which database/sql
 // cannot store, and a pgx parameter holding one deeper than a slice, such as a
-// multidimensional enum array, which pgx's stdlib cannot send; a slice parameter
+// multidimensional enum array, which pgx's stdlib cannot send. A slice parameter
 // database/sql binds element by element is judged by its elements.
 //
 // # NULL elements
@@ -47,6 +47,6 @@
 // pointers where they may be NULL, so a nil one binds NULL. DuckDB's driver panics on a
 // NULL element of a list parameter, or a NULL value of a map parameter, and on a pointer
 // to one, so the emitter reports through emit.NullElementBinderPort that it cannot bind
-// them: the parameters of a DuckDB package keep plain elements and values, and Check
+// them. The parameters of a DuckDB package keep plain elements and values, and Check
 // refuses, under Q059, a parameter that declares them nullable.
 package databasesql

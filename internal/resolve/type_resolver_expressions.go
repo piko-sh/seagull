@@ -35,14 +35,14 @@ import (
 // compile-time safety.
 //
 // An operand that cannot be typed, such as an unknown column passed to a function or
-// compared in a predicate, does not stop the expression typing; the problem is not
+// compared in a predicate, does not stop the expression typing. The problem is not
 // reported here, and the error returned is the expression's own, such as an unknown
 // function it calls. A select list reports its operands' problems through
 // ResolveProjection, the one place an unknown column inside a select-list expression is
 // reported.
 //
 // When the dialect's resolver is interrupted, as by the context being cancelled, the
-// interruption is returned as the error; it matches context.Canceled or
+// interruption is returned as the error. It matches context.Canceled or
 // context.DeadlineExceeded and is no problem with the query.
 //
 // Takes expression (ast.Expression) which specifies the expression to resolve.
@@ -59,9 +59,7 @@ func (r *TypeResolver) ResolveExpressionType(
 	scope *ScopeChain,
 	dataModifying *bool,
 ) (sqlmodel.SQLType, bool, error) {
-	enclosing := r.notices
-	defer func() { r.notices = enclosing }()
-	return r.resolveExpressionType(ctx, expression, scope, dataModifying)
+	return r.quiet().resolveExpressionType(ctx, expression, scope, dataModifying)
 }
 
 // resolveExpressionType is ResolveExpressionType keeping the problems of the operands it
@@ -82,6 +80,55 @@ func (r *TypeResolver) resolveExpressionType(
 	scope *ScopeChain,
 	dataModifying *bool,
 ) (sqlmodel.SQLType, bool, error) {
+	return r.resolveExpressionInFrame(ctx, expression, scope, dataModifying, false)
+}
+
+// resolveExpressionInFrame records the type of a window call with its frame guarantee.
+//
+// Takes expression (ast.Expression) which contains the expression to type.
+// Takes scope (*ScopeChain) which resolves names visible at this point in the query.
+// Takes dataModifying (*bool) which receives true for a call that can change data when
+// supplied.
+// Takes includesCurrent (bool) which reports whether the window frame always includes the
+// current row.
+//
+// Returns sqlmodel.SQLType which describes the inferred SQL type.
+// Returns bool which reports whether the expression may be NULL.
+// Returns error which reports a resolution failure.
+func (r *TypeResolver) resolveExpressionInFrame(ctx context.Context, expression ast.Expression, scope *ScopeChain, dataModifying *bool, includesCurrent bool) (sqlmodel.SQLType, bool, error) {
+	if r.item == nil || r.query.Expressions == nil || expression == nil {
+		return r.typeExpression(ctx, expression, scope, dataModifying, includesCurrent)
+	}
+	typ, nullable, err := r.typeExpression(ctx, expression, scope, dataModifying, includesCurrent)
+	use := r.use(expression)
+	out := r.query.Expressions[use]
+	out.Type, out.Problem, out.Nullable, out.scope = typ, err, nullable, scope
+	if call, ok := expression.(*ast.FunctionCallExpression); ok {
+		out.call = r.query.calls[call]
+	}
+	r.query.Expressions[use] = out
+	return typ, nullable, err
+}
+
+// typeExpression resolves one expression in its current scope.
+//
+// Takes expression (ast.Expression) which contains the expression to type.
+// Takes scope (*ScopeChain) which resolves names visible at this point in the query.
+// Takes dataModifying (*bool) which receives true for a call that can change data when
+// supplied.
+// Takes includesCurrent (bool) which reports whether the window frame always includes the
+// current row.
+//
+// Returns sqlmodel.SQLType which describes the inferred SQL type.
+// Returns bool which reports whether the expression may be NULL.
+// Returns error which reports a resolution failure.
+func (r *TypeResolver) typeExpression(
+	ctx context.Context,
+	expression ast.Expression,
+	scope *ScopeChain,
+	dataModifying *bool,
+	includesCurrent bool,
+) (sqlmodel.SQLType, bool, error) {
 	if expression == nil {
 		return sqlmodel.NewSQLType(sqlmodel.TypeCategoryUnknown, ""), true, nil
 	}
@@ -93,8 +140,7 @@ func (r *TypeResolver) resolveExpressionType(
 		r.noteExpressionDepthLimit()
 		return sqlmodel.NewSQLType(sqlmodel.TypeCategoryUnknown, ""), true, nil
 	}
-	r.expressionDepth++
-	defer func() { r.expressionDepth-- }()
+	r = r.deeper()
 
 	feature := ast.RequiredFeature(expression, r.operatorFeatures)
 	if feature != 0 && !r.expressions.Has(feature) {
@@ -110,7 +156,7 @@ func (r *TypeResolver) resolveExpressionType(
 	case *ast.ColumnRefExpression:
 		return r.resolveColumnRefExpression(typed, scope)
 	case *ast.FunctionCallExpression:
-		return r.resolveFunctionCallExpression(ctx, typed, scope, dataModifying)
+		return r.resolveFunctionCallExpression(ctx, typed, scope, dataModifying, includesCurrent)
 	case *ast.CoalesceExpression:
 		return r.resolveCoalesceExpression(ctx, typed, scope, dataModifying)
 	case *ast.CastExpression:
@@ -134,9 +180,9 @@ func (r *TypeResolver) resolveExpressionType(
 	}
 }
 
-// resolveRowValueExpression types a row constructor: its elements, for their problems,
-// and the row as a value of unknown type, NULL where an element that is no parameter may
-// be, as a comparison of rows can be.
+// resolveRowValueExpression types a row constructor's elements, for their problems, and
+// the row as a value of unknown type, NULL where an element that is no parameter may be,
+// as a comparison of rows can be.
 //
 // Takes expression (*ast.RowValueExpression) which is the row.
 // Takes scope (*ScopeChain) which resolves its elements' names.
@@ -144,7 +190,7 @@ func (r *TypeResolver) resolveExpressionType(
 //
 // Returns sqlmodel.SQLType which is of unknown type.
 // Returns bool which is true when an element may be NULL.
-// Returns error which is always nil: an element's problem is a notice.
+// Returns error which is always nil, because an element's problem is a notice.
 func (r *TypeResolver) resolveRowValueExpression(
 	ctx context.Context,
 	expression *ast.RowValueExpression,
@@ -166,9 +212,9 @@ func (r *TypeResolver) resolveRowValueExpression(
 
 // noteExpressionDepthLimit records that an expression nests more deeply than the resolver
 // follows, so the part beyond the limit was typed as unknown. The notice is reported once
-// however often the limit is reached, as takeNotices keeps one of each.
+// however often the limit is reached, as noted keeps one of each.
 func (r *TypeResolver) noteExpressionDepthLimit() {
-	r.notices = append(r.notices, depthLimitError(
+	r.notices.add(depthLimitError(
 		"an expression nests more than %d levels deep, so the part beyond the limit was typed as unknown",
 		MaxExpressionResolveDepth))
 }
@@ -180,17 +226,17 @@ func (r *TypeResolver) noteExpressionDepthLimit() {
 // Duplicate problems are reported once by takeNotices. Interruption errors are excluded
 // because they do not indicate a problem with the query.
 //
-// Takes err (error) which is the operand's failure; nil notes nothing.
+// Takes err (error) which is the operand's failure, where nil notes nothing.
 func (r *TypeResolver) noteOperandProblem(err error) {
 	if err == nil || interrupted(err) {
 		return
 	}
-	r.notices = append(r.notices, asError(err))
+	r.notices.add(asError(err))
 }
 
 // resolveAccessExpression types the expressions that reach into another value or carry
-// one: an array subscript, a lambda body, a struct field access, a struct constructor,
-// and a named argument, which is typed by its value. Any other expression is of unknown
+// one (an array subscript, a lambda body, a struct field access, a struct constructor,
+// and a named argument, which is typed by its value). Any other expression is of unknown
 // type.
 //
 // Takes expression (ast.Expression) which specifies the expression to resolve.
@@ -218,6 +264,8 @@ func (r *TypeResolver) resolveAccessExpression(
 		return r.resolveStructExpression(ctx, typed, scope, dataModifying)
 	case *ast.NamedArgumentExpression:
 		return r.resolveExpressionType(ctx, typed.Value, scope, dataModifying)
+	case *ast.CollateExpression:
+		return r.resolveExpressionType(ctx, typed.Inner, scope, dataModifying)
 	default:
 		return sqlmodel.NewSQLType(sqlmodel.TypeCategoryUnknown, ""), true, nil
 	}
@@ -272,8 +320,10 @@ func (r *TypeResolver) resolveColumnRefExpression(
 // resolve.
 // Takes scope (*ScopeChain) which specifies the scope chain for resolving argument
 // expressions.
-// Takes dataModifying (*bool) which specifies a flag set to true if the function modifies
-// data; an interrupted resolution leaves it as it is.
+// Takes dataModifying (*bool) which receives true for a data-modifying call. Interruption
+// leaves the flag unchanged.
+// Takes frameIncludesCurrent (bool) which reports whether the window frame must include
+// the current row.
 //
 // Returns sqlmodel.SQLType which holds the function's return type.
 // Returns bool which indicates whether the result is nullable.
@@ -284,6 +334,7 @@ func (r *TypeResolver) resolveFunctionCallExpression(
 	expression *ast.FunctionCallExpression,
 	scope *ScopeChain,
 	dataModifying *bool,
+	frameIncludesCurrent bool,
 ) (sqlmodel.SQLType, bool, error) {
 	arguments := r.resolveCallArguments(ctx, expression.Arguments, scope, dataModifying)
 	r.noteSharedArgumentParameters(expression, arguments)
@@ -297,6 +348,7 @@ func (r *TypeResolver) resolveFunctionCallExpression(
 		return sqlmodel.NewSQLType(sqlmodel.TypeCategoryUnknown, ""), true, err
 	}
 	if resolveError != nil {
+		r.query.calls[expression] = resolvedCall{changesData: true, aggregate: false, elementsKnown: false, returnsSet: false}
 		if dataModifying != nil {
 			*dataModifying = true
 		}
@@ -311,13 +363,40 @@ func (r *TypeResolver) resolveFunctionCallExpression(
 		*dataModifying = true
 	}
 	if match.notice != nil {
-		r.notices = append(r.notices, asError(locatedAt(match.notice, expression.Span)))
+		r.notices.add(asError(locatedAt(match.notice, expression.Span)))
 	}
+	r.prepareFunction(expression, arguments, match)
 	r.recordResolvedCall(expression, match)
 
+	if frameIncludesCurrent && nonNullInFrame(match, expression, arguments) {
+		return match.returnType, false, nil
+	}
 	nullable := resultNullable(match.nullableBehaviour, match.nullingArgument, argumentNullability(arguments)) ||
 		nullsOnInput(match, arguments)
 	return match.returnType, nullable, nil
+}
+
+// nonNullInFrame reports whether the current row supplies a value that guarantees the
+// matched aggregate has a non-null result.
+//
+// Takes match (*FunctionMatch) which is the resolved overload.
+// Takes expression (*ast.FunctionCallExpression) which holds the filter and arguments.
+// Takes arguments ([]callArgument) which describes the resolved arguments.
+//
+// Returns bool which is true when this row suffices.
+func nonNullInFrame(match *FunctionMatch, expression *ast.FunctionCallExpression, arguments []callArgument) bool {
+	if !match.isAggregate || expression.FilterExpression != nil || len(arguments) != 1 || arguments[0].nullable {
+		return false
+	}
+	switch match.nullableBehaviour {
+	case sqlmodel.FunctionNullableNoValues:
+		return true
+	case sqlmodel.FunctionNullableNoFiniteValues:
+		_, cast := expression.Arguments[0].(*ast.CastExpression)
+		return cast && arguments[0].sqlType.Category == sqlmodel.TypeCategoryInteger
+	default:
+		return false
+	}
 }
 
 // nullsOnInput reports whether a call's result may be NULL because of what an argument
@@ -344,17 +423,13 @@ func nullsOnInput(match *FunctionMatch, arguments []callArgument) bool {
 // Takes expression (*ast.FunctionCallExpression) which is the call.
 // Takes match (*FunctionMatch) which is the overload chosen for it.
 func (r *TypeResolver) recordResolvedCall(expression *ast.FunctionCallExpression, match *FunctionMatch) {
-	if r.resolvedCalls == nil {
-		return
+	r.query.calls[expression] = resolvedCall{
+		aggregate: match.isAggregate, elementsKnown: match.elementsKnown, returnsSet: match.returnsSet,
+		changesData: match.dataAccess != sqlmodel.DataAccessReadOnly,
 	}
-	call := resolvedCall{aggregate: match.isAggregate, elementsKnown: match.elementsKnown, returnsSet: match.returnsSet}
-	if call == (resolvedCall{}) {
-		return
-	}
-	r.resolvedCalls[expression] = call
 }
 
-// resolveCallArguments types a call's arguments: every argument that is not a lambda
+// resolveCallArguments types a call's arguments, every argument that is not a lambda
 // first, and then each lambda, whose parameters stand for the elements of the lists among
 // the other arguments.
 //
@@ -362,8 +437,8 @@ func (r *TypeResolver) recordResolvedCall(expression *ast.FunctionCallExpression
 // passed to reduce. This avoids repeatedly typing the same arguments as lambdas nest
 // inside one another.
 //
-// Takes expressions ([]ast.Expression) which are the call's arguments; a nil argument is
-// of unknown type and may be NULL.
+// Takes expressions ([]ast.Expression) which are the call's arguments, where a nil
+// argument is of unknown type and may be NULL.
 // Takes scope (*ScopeChain) which resolves the arguments' names.
 // Takes dataModifying (*bool) which is set to true if an argument modifies data.
 //
@@ -379,29 +454,26 @@ func (r *TypeResolver) resolveCallArguments(ctx context.Context, expressions []a
 		}
 	}
 	elements := listElements(arguments, lambdas)
-	enclosing := r.typedArguments
-	defer func() { r.typedArguments = enclosing }()
 	for index, argument := range expressions {
 		if lambdas[index] {
-			r.typedArguments = typedArgumentsOf(expressions, arguments, lambdas)
-			r.offeredElements = elements
-			arguments[index] = r.resolveCallArgument(ctx, argument, scope, dataModifying)
+			offering := r.offering(typedArgumentsOf(expressions, arguments, lambdas), elements)
+			arguments[index] = offering.resolveCallArgument(ctx, argument, scope, dataModifying)
 		}
 	}
-	r.offeredElements = nil
 	return arguments
 }
 
 // resolveCallArgument types one argument of a call, passed by position or by name.
 //
-// Takes argument (ast.Expression) which is the argument; nil is of unknown type.
+// Takes argument (ast.Expression) which is the argument, where nil is of unknown type.
 // Takes scope (*ScopeChain) which resolves the argument's names.
 // Takes dataModifying (*bool) which is set to true if the argument modifies data.
 //
 // Returns callArgument which holds the argument's name, type and nullability.
 func (r *TypeResolver) resolveCallArgument(ctx context.Context, argument ast.Expression, scope *ScopeChain, dataModifying *bool) callArgument {
 	if argument == nil {
-		return callArgument{name: "", sqlType: sqlmodel.NewSQLType(sqlmodel.TypeCategoryUnknown, ""), nullable: true, literal: false}
+		return callArgument{name: "", sqlType: sqlmodel.NewSQLType(sqlmodel.TypeCategoryUnknown, ""), nullable: true, literal: false,
+			constant: false}
 	}
 	name := ""
 	value := argument
@@ -412,15 +484,39 @@ func (r *TypeResolver) resolveCallArgument(ctx context.Context, argument ast.Exp
 	_, literal := value.(*ast.LiteralExpression)
 	sqlType, nullable, err := r.resolveExpressionType(ctx, argument, scope, dataModifying)
 	r.noteOperandProblem(err)
-	return callArgument{name: name, sqlType: sqlType, nullable: nullable, literal: literal}
+	return callArgument{name: name, sqlType: sqlType, nullable: nullable, literal: literal, constant: constantExpression(value, 0)}
+}
+
+// constantExpression reports whether an expression is a literal or arithmetic on
+// literals, such as -1 or 2 * 3.
+//
+// Takes expression (ast.Expression) which is the expression.
+// Takes depth (int) which is how deep the walk has gone, bounded at 16 levels.
+//
+// Returns bool which is true for a constant expression.
+func constantExpression(expression ast.Expression, depth int) bool {
+	const maxConstantDepth = 16
+	if depth > maxConstantDepth {
+		return false
+	}
+	switch typed := expression.(type) {
+	case *ast.LiteralExpression:
+		return true
+	case *ast.UnaryOpExpression:
+		return constantExpression(typed.Operand, depth+1)
+	case *ast.BinaryOpExpression:
+		return constantExpression(typed.Left, depth+1) && constantExpression(typed.Right, depth+1)
+	default:
+		return false
+	}
 }
 
 // resolveCoalesceExpression finds the common supertype of COALESCE arguments and applies
 // it to parameter arguments.
 //
-// The result is nullable only when every argument is nullable. An engine that implements
-// dialect.CoalesceTyperPort types the call by its arguments only up to the first that
-// cannot be NULL.
+// The result is nullable only when every argument is nullable. An engine whose
+// Info.CoalesceTypedUpToNonNullable is set types the call by its arguments only up to the
+// first that cannot be NULL.
 //
 // Takes expression (*ast.CoalesceExpression) which specifies the COALESCE to resolve.
 // Takes scope (*ScopeChain) which specifies the scope chain for resolving argument
@@ -430,7 +526,7 @@ func (r *TypeResolver) resolveCallArgument(ctx context.Context, argument ast.Exp
 //
 // Returns sqlmodel.SQLType which holds the common supertype of all arguments.
 // Returns bool which indicates whether the result is nullable.
-// Returns error which is always nil: an operand's problem is a notice.
+// Returns error which is always nil because operand problems are recorded as notices.
 func (r *TypeResolver) resolveCoalesceExpression(
 	ctx context.Context,
 	expression *ast.CoalesceExpression,
@@ -439,8 +535,7 @@ func (r *TypeResolver) resolveCoalesceExpression(
 ) (sqlmodel.SQLType, bool, error) {
 	resultType := sqlmodel.NewSQLType(sqlmodel.TypeCategoryUnknown, "")
 	allNullable := true
-	typer, stopsTyping := r.engine.(dialect.CoalesceTyperPort)
-	stopsTyping = stopsTyping && typer.CoalesceTypedUpToNonNullable()
+	stopsTyping := r.coalesceTypedUpToNonNullable
 	typed := true
 
 	for _, argument := range expression.Arguments {
@@ -498,7 +593,7 @@ func (r *TypeResolver) coalescedType(resultType, argumentType sqlmodel.SQLType) 
 // catalogue's domains, enums and composite types as a column's type is.
 // Returns bool which indicates whether the result is nullable (inherits from the inner
 // expression).
-// Returns error which is always nil: an operand's problem is a notice.
+// Returns error which is always nil because operand problems are recorded as notices.
 func (r *TypeResolver) resolveCastExpression(
 	ctx context.Context,
 	expression *ast.CastExpression,
@@ -514,6 +609,11 @@ func (r *TypeResolver) resolveCastExpression(
 
 	if expression.TypeName != "" {
 		target := r.resolveCustomType(r.engine.NormaliseTypeName(expression.TypeName))
+		if typer := r.capabilities.PreparedOperands; typer != nil && r.hasPreparedMarkers(expression.Inner) {
+			if input, ok := typer.CastParameterType(target); ok {
+				r.expectPrepared(expression.Inner, input)
+			}
+		}
 		return target, innerNullable || r.castMayGiveNull(expression.Inner, innerType, target), nil
 	}
 	return sqlmodel.NewSQLType(sqlmodel.TypeCategoryUnknown, ""), innerNullable, nil
@@ -529,12 +629,12 @@ func (r *TypeResolver) resolveCastExpression(
 //
 // Returns bool which is true when the conversion may give NULL.
 func (r *TypeResolver) castMayGiveNull(operand ast.Expression, operandType, target sqlmodel.SQLType) bool {
-	coercer, coerces := r.engine.(dialect.ArgumentCoercerPort)
-	if !coerces || operandType.Category == sqlmodel.TypeCategoryUnknown || r.engine.CanImplicitCast(operandType, target) {
+	coercer := r.capabilities.ArgumentCoercion
+	if coercer == nil || operandType.Category == sqlmodel.TypeCategoryUnknown || r.engine.CanImplicitCast(operandType, target) {
 		return false
 	}
 	_, literal := operand.(*ast.LiteralExpression)
-	coercion, converts := coercer.CoerceArgument(dialect.CallArgument{Type: operandType, Literal: literal}, target)
+	coercion, converts := coercer.CoerceArgument(dialect.CallArgument{Type: operandType, Literal: literal, Constant: false}, target)
 	return converts && coercion.MayBeNull
 }
 
@@ -557,8 +657,11 @@ func (r *TypeResolver) resolveLiteralExpression(
 }
 
 // resolveBinaryOpExpression uses the dialect's result type and nullability behaviour,
-// falling back to the common operand type and operand nullability. A parser flag marking
-// the operation as potentially returning NULL makes either result nullable.
+// falling back to the common operand type and operand nullability.
+//
+// A parser flag marking the operation as potentially returning NULL makes either result
+// nullable. An operator the engine lacks between the operands' types, or has only with an
+// extension the schema lacks, is kept as a notice.
 //
 // Takes expression (*ast.BinaryOpExpression) which specifies the binary operation to
 // resolve.
@@ -569,7 +672,7 @@ func (r *TypeResolver) resolveLiteralExpression(
 //
 // Returns sqlmodel.SQLType which holds the inferred result type.
 // Returns bool which indicates whether the result is nullable.
-// Returns error which is always nil: an operand's problem is a notice.
+// Returns error which is always nil because operand problems are recorded as notices.
 func (r *TypeResolver) resolveBinaryOpExpression(
 	ctx context.Context,
 	expression *ast.BinaryOpExpression,
@@ -580,8 +683,13 @@ func (r *TypeResolver) resolveBinaryOpExpression(
 	r.noteOperandProblem(leftError)
 	rightType, rightNullable, rightError := r.resolveExpressionType(ctx, expression.Right, scope, dataModifying)
 	r.noteOperandProblem(rightError)
+	leftType, rightType = r.preparedBinaryOperands(expression, leftType, rightType)
 	operandNullability := []bool{leftNullable, rightNullable}
+	r.noteOperatorRequirement(expression, leftType, rightType)
 
+	if typ, found := r.openBinaryResult(expression, leftType, rightType); found {
+		return typ, expression.MayBeNull || leftNullable || rightNullable, nil
+	}
 	if resultType, behaviour, typed := r.engine.BinaryResult(expression.Operator, leftType, rightType); typed {
 		return resultType, expression.MayBeNull || resultNullable(behaviour, 0, operandNullability), nil
 	}
@@ -589,8 +697,8 @@ func (r *TypeResolver) resolveBinaryOpExpression(
 }
 
 // resolveUnaryOpExpression resolves a unary operator expression. The dialect types the
-// operators whose results it knows, such as a logical negation; any other operator keeps
-// its operand's type and nullability.
+// operators whose results it knows, such as a logical negation, and any other operator
+// keeps its operand's type and nullability.
 //
 // Takes expression (*ast.UnaryOpExpression) which specifies the unary operation to
 // resolve.
@@ -612,6 +720,10 @@ func (r *TypeResolver) resolveUnaryOpExpression(
 	if resultType, behaviour, typed := r.engine.UnaryResult(expression.Operator, operandType); typed {
 		return resultType, resultNullable(behaviour, 0, []bool{operandNullable}), operandError
 	}
+	if r.capabilities.OpenBinaryResults != nil && operandType.Category == sqlmodel.TypeCategoryUnknown &&
+		(expression.Operator == "+" || expression.Operator == "-") && r.boundPeer(expression.Operand) == dialect.PreparedMarker {
+		r.markBoundResult(expression)
+	}
 	return operandType, operandNullable, operandError
 }
 
@@ -630,7 +742,7 @@ func (r *TypeResolver) resolveUnaryOpExpression(
 //
 // Returns sqlmodel.SQLType which holds the common supertype of all branches.
 // Returns bool which indicates whether the result is nullable.
-// Returns error which is always nil: an operand's problem is a notice.
+// Returns error which is always nil because operand problems are recorded as notices.
 func (r *TypeResolver) resolveCaseWhenExpression(
 	ctx context.Context,
 	expression *ast.CaseWhenExpression,
@@ -695,7 +807,8 @@ func (r *TypeResolver) resolveWindowFunctionExpression(
 		return sqlmodel.NewSQLType(sqlmodel.TypeCategoryUnknown, ""), true,
 			newError(diag.CodeInternalNilGuard, "window function without a function call during type resolution")
 	}
-	return r.resolveFunctionCallExpression(ctx, expression.Function, scope, dataModifying)
+	includesCurrent := expression.FrameIncludesCurrent || scope != nil && scope.windowFrames[expression.WindowName]
+	return r.resolveExpressionInFrame(ctx, expression.Function, scope, dataModifying, includesCurrent)
 }
 
 // resolveCustomType resolves an unknown SQL type against the catalogue's enums and
@@ -706,7 +819,7 @@ func (r *TypeResolver) resolveWindowFunctionExpression(
 // Returns sqlmodel.SQLType which holds the resolved type with category and metadata
 // populated.
 func (r *TypeResolver) resolveCustomType(sqlType sqlmodel.SQLType) sqlmodel.SQLType {
-	return resolveNamedTypes(r.catalogue, sqlType, 0)
+	return resolveNamedTypes(r.recordTypes, r.catalogue, sqlType, 0)
 }
 
 // resolveScalarSubqueryExpression resolves the first output column using an inner scope
@@ -729,9 +842,6 @@ func (r *TypeResolver) resolveScalarSubqueryExpression(
 	outerScope *ScopeChain,
 	dataModifying *bool,
 ) (sqlmodel.SQLType, bool, error) {
-	enclosingCalls := r.resolvedCalls
-	r.resolvedCalls = make(map[*ast.FunctionCallExpression]resolvedCall)
-	defer func() { r.resolvedCalls = enclosingCalls }()
 	column, innerScope, found := r.resolveSubqueryColumnIn(ctx, expression, outerScope, dataModifying)
 	if !found {
 		return sqlmodel.NewSQLType(sqlmodel.TypeCategoryUnknown, ""), true, nil
@@ -739,15 +849,15 @@ func (r *TypeResolver) resolveScalarSubqueryExpression(
 	if innerScope.rules.NullableCorrelation && readsEnclosingScope(expression.InnerQuery, innerScope) {
 		return column.SQLType, true, nil
 	}
-	if r.givesOneRow(expression.InnerQuery, innerScope) {
+	if r.givesOneRow(ctx, expression.InnerQuery, innerScope) {
 		return column.SQLType, column.Nullable, nil
 	}
 	return column.SQLType, true, nil
 }
 
-// readsEnclosingScope reports whether a subquery reads a column of an enclosing query: a
-// column reference in its select list or clauses, outside the subqueries it nests, that
-// resolves to a relation of an enclosing scope rather than its own.
+// readsEnclosingScope reports whether a subquery reads a column of an enclosing query,
+// through a column reference in its select list or clauses, outside the subqueries it
+// nests, that resolves to a relation of an enclosing scope rather than its own.
 //
 // Takes query (*ast.RawQueryAnalysis) which is the subquery.
 // Takes scope (*ScopeChain) which is the subquery's scope.
@@ -780,14 +890,13 @@ func readsEnclosingScope(query *ast.RawQueryAnalysis, scope *ScopeChain) bool {
 	return slices.ContainsFunc(query.ClauseExpressions, func(clause ast.ClauseExpression) bool { return visit(clause.Expression) })
 }
 
-// resolveSubqueryColumn types the first column of a subquery's select list in a scope of
-// its own, chained to the enclosing one so a correlated reference resolves, keeping the
-// column's own nullability: whether a row the subquery returns may hold NULL there.
+// resolveSubqueryColumn types a subquery's first output column in a child scope that can
+// resolve correlated references. The column retains its own nullability.
 //
 // Takes expression (*ast.ScalarSubqueryExpression) which is the subquery.
 // Takes outerScope (*ScopeChain) which is the enclosing scope.
-// Takes dataModifying (*bool) which is set to true if the subquery modifies data; nil
-// records nothing.
+// Takes dataModifying (*bool) which receives true for a data-modifying subquery when
+// supplied.
 //
 // Returns sqlmodel.OutputColumn which is the column.
 // Returns bool which is false when the subquery selects no column that resolves.
@@ -805,13 +914,12 @@ func (r *TypeResolver) resolveSubqueryColumn(
 //
 // Takes expression (*ast.ScalarSubqueryExpression) which is the subquery.
 // Takes outerScope (*ScopeChain) which is the enclosing scope.
-// Takes dataModifying (*bool) which is set to true if the subquery modifies data; nil
-// records nothing.
+// Takes dataModifying (*bool) which receives true for a data-modifying subquery when
+// supplied.
 //
 // Returns sqlmodel.OutputColumn which is the column.
-// Returns *ScopeChain which is the subquery's scope, one level deeper than the enclosing
-// one; a subquery the enclosing scope is too deep to nest is not typed, and the limit is
-// recorded for TakeDepthLimits.
+// Returns *ScopeChain which holds the child scope. A subquery beyond the depth limit is
+// skipped and recorded in DepthLimits.
 // Returns bool which is false when the subquery selects no column that resolves.
 func (r *TypeResolver) resolveSubqueryColumnIn(
 	ctx context.Context,
@@ -824,18 +932,17 @@ func (r *TypeResolver) resolveSubqueryColumnIn(
 	}
 
 	if outerScope.nestedTooDeeply() {
-		r.subqueryScopeBuilder().noteSilentDepthLimit()
+		r.ScopeBuilder().noteSilentDepthLimit()
 		return sqlmodel.OutputColumn{}, nil, false
 	}
-	enclosing := r.notices
-	innerScope := NewScopeChain(ScopeKindSubquery, outerScope)
-	r.subqueryScopeBuilder().addRawTablesToScope(ctx, expression.InnerQuery, innerScope)
+	r = r.quiet()
+	innerScope := r.nestedScope(ctx, expression.InnerQuery, outerScope).Scope
 
 	if dataModifying == nil {
 		dataModifying = new(bool)
 	}
+	r = r.atItem(&expression.InnerQuery.OutputColumns[0].Expression)
 	columns, problem, err := r.resolveSingleOutputColumn(ctx, expression.InnerQuery.OutputColumns[0], innerScope, dataModifying)
-	r.notices = enclosing
 	if err != nil || problem != nil || len(columns) == 0 {
 		return sqlmodel.OutputColumn{}, nil, false
 	}
@@ -894,12 +1001,12 @@ func (r *TypeResolver) resolveArraySubscriptExpression(
 //
 // A value whose type declares no fields takes its fields from the composite type the
 // catalogue defines under its type's name, and otherwise, as a JSON document, has dynamic
-// elements, which are typed unknown; a field a declared struct or composite type lacks is
+// elements, which are typed unknown. A field a declared struct or composite type lacks is
 // an unknown-column error.
 //
 // Returns sqlmodel.SQLType which holds the type of the accessed field.
-// Returns bool which indicates whether the result is nullable: when the struct is, or the
-// field's type says the field is.
+// Returns bool which indicates whether the result is nullable, which it is when the
+// struct is, or the field's type says the field is.
 // Returns error which indicates a resolution failure for the struct expression or an
 // unknown field.
 func (r *TypeResolver) resolveStructFieldAccessExpression(
@@ -928,12 +1035,12 @@ func (r *TypeResolver) resolveStructFieldAccessExpression(
 	}
 
 	return sqlmodel.NewSQLType(sqlmodel.TypeCategoryUnknown, ""), true,
-		newError(diag.CodeUnknownColumn, "unknown field %q", expression.FieldName).
+		newError(diag.CodeUnknownColumn, "unknown field %q", expression.FieldName).unresolved(diag.SubjectColumn, expression.FieldName, diag.ReasonUnknown).
 			withSuggestion(diagbuild.ClosestSuggestion(expression.FieldName, fieldNames))
 }
 
-// resolveStructExpression types a struct constructor as the struct it builds: a struct
-// with one field for each name, in order, of the type of the value at the same position.
+// resolveStructExpression types a struct constructor as the struct it builds, which has
+// one field for each name, in order, of the type of the value at the same position.
 //
 // Every field may hold NULL, whatever its value, and the struct itself is never NULL. The
 // values' problems are kept as notices.
@@ -944,8 +1051,8 @@ func (r *TypeResolver) resolveStructFieldAccessExpression(
 // data.
 //
 // Returns sqlmodel.SQLType which holds the struct type.
-// Returns bool which is always false: the struct is never NULL.
-// Returns error which is always nil: a value's problem is a notice.
+// Returns bool which is always false, because the struct is never NULL.
+// Returns error which is always nil, because a value's problem is a notice.
 func (r *TypeResolver) resolveStructExpression(
 	ctx context.Context,
 	expression *ast.StructExpression,
@@ -968,29 +1075,29 @@ func (r *TypeResolver) resolveStructExpression(
 }
 
 // resolveCompositeFieldAccess resolves a field through its catalogue-defined composite
-// type. Missing composite fields produce an unknown-column error; fields of other values,
-// such as JSON, have unknown types.
+// type. Missing composite fields produce an unknown-column error, while fields of other
+// values, such as JSON, have unknown types.
 //
 // Takes valueType (sqlmodel.SQLType) which is the accessed value's type.
 // Takes nullable (bool) which reports whether the accessed value may be NULL.
 // Takes fieldName (string) which is the field as the expression names it.
 //
 // Returns sqlmodel.SQLType which holds the type of the accessed field.
-// Returns bool which indicates whether the result is nullable: when the value is, or the
-// field may be.
+// Returns bool which indicates whether the result is nullable, which it is when the value
+// is, or the field may be.
 // Returns error which is an unknown-column error for a field the composite type lacks.
 func (r *TypeResolver) resolveCompositeFieldAccess(
 	valueType sqlmodel.SQLType,
 	nullable bool,
 	fieldName string,
 ) (sqlmodel.SQLType, bool, error) {
-	fieldType, fieldNullable, fieldNames, found := compositeField(r.catalogue, valueType, fieldName)
+	fieldType, fieldNullable, fieldNames, found := compositeField(r.recordTypes, r.catalogue, valueType, fieldName)
 	switch {
 	case found:
 		return fieldType, nullable || fieldNullable, nil
 	case fieldNames != nil:
 		return sqlmodel.NewSQLType(sqlmodel.TypeCategoryUnknown, ""), true,
-			newError(diag.CodeUnknownColumn, "unknown field %q", fieldName).
+			newError(diag.CodeUnknownColumn, "unknown field %q", fieldName).unresolved(diag.SubjectColumn, fieldName, diag.ReasonUnknown).
 				withSuggestion(diagbuild.ClosestSuggestion(fieldName, fieldNames))
 	default:
 		return sqlmodel.NewSQLType(sqlmodel.TypeCategoryUnknown, ""), true, nil
@@ -1080,13 +1187,15 @@ func resultNullable(behaviour sqlmodel.FunctionNullableBehaviour, nullingArgumen
 		return slices.Contains(argumentNullability, true)
 	case sqlmodel.FunctionNullableNullWhenArgumentNull:
 		return nullingArgument < 0 || nullingArgument >= len(argumentNullability) || argumentNullability[nullingArgument]
+	case sqlmodel.FunctionNullableNullWithoutArgument:
+		return nullingArgument < 0 || nullingArgument >= len(argumentNullability) || slices.Contains(argumentNullability, true)
 	default:
 		return true
 	}
 }
 
-// isBooleanExpression returns true for the predicates: comparisons, IS NULL, IN, BETWEEN,
-// logical operators and EXISTS, which resolvePredicate types.
+// isBooleanExpression returns true for the predicates that resolvePredicate types. These
+// are comparisons, IS NULL, IN, BETWEEN, logical operators and EXISTS.
 //
 // Takes expression (ast.Expression) which specifies the expression to classify.
 //
@@ -1110,11 +1219,11 @@ func isBooleanExpression(expression ast.Expression) bool {
 // where the dialect has row values.
 //
 // Takes scope (*ScopeChain) which resolves the name.
-// Takes tableAlias (string) which is the reference's qualifier; a qualified reference is
-// never a row.
+// Takes tableAlias (string) which is the reference's qualifier, because a qualified
+// reference is never a row.
 // Takes columnName (string) which is the name.
-// Takes err (error) which is why the reference did not resolve as a column; only an
-// unknown column may be a row.
+// Takes err (error) which is why the reference did not resolve as a column, because only
+// an unknown column may be a row.
 //
 // Returns *ast.ScopedColumn which holds the row.
 // Returns *ScopedTable which holds the relation.
@@ -1148,6 +1257,21 @@ func typedArgumentsOf(expressions []ast.Expression, arguments []callArgument, la
 	return typed
 }
 
+// ResolveNamedTypes resolves a type a directive names against the catalogue's domains,
+// enums and composite types, the elements of an array included, so a `type:` naming a
+// type the migrations create takes that type.
+//
+// Takes kinds (sqlmodel.RowTypeRelations) which lists the relation kinds that own a type
+// of the same name.
+// Takes catalogue (*sqlmodel.Catalogue) which holds the named types, or nil to resolve
+// none.
+// Takes sqlType (sqlmodel.SQLType) which is the type the engine normalised.
+//
+// Returns sqlmodel.SQLType which is the resolved type, or the type unchanged.
+func ResolveNamedTypes(kinds sqlmodel.RowTypeRelations, catalogue *sqlmodel.Catalogue, sqlType sqlmodel.SQLType) sqlmodel.SQLType {
+	return resolveNamedTypes(kinds, catalogue, sqlType, 0)
+}
+
 // resolveNamedTypes resolves an unknown SQL type against the catalogue's domains, enums
 // and composite types, through sqlmodel.Catalogue.ResolveNamedType.
 //
@@ -1155,19 +1279,21 @@ func typedArgumentsOf(expressions []ast.Expression, arguments []callArgument, la
 // stops at sqlmodel.MaxTypeDepth to prevent deeply nested or cyclic types from exhausting
 // the stack.
 //
+// Takes kinds (sqlmodel.RowTypeRelations) which lists the relation kinds that own a type
+// of the same name.
 // Takes catalogue (*sqlmodel.Catalogue) which holds the named types, or nil to resolve
 // none.
 // Takes sqlType (sqlmodel.SQLType) which specifies the type to resolve.
 // Takes depth (int) which is the depth of the array level being resolved.
 //
 // Returns sqlmodel.SQLType which holds the resolved type, unresolved past the limit.
-func resolveNamedTypes(catalogue *sqlmodel.Catalogue, sqlType sqlmodel.SQLType, depth int) sqlmodel.SQLType {
+func resolveNamedTypes(kinds sqlmodel.RowTypeRelations, catalogue *sqlmodel.Catalogue, sqlType sqlmodel.SQLType, depth int) sqlmodel.SQLType {
 	if depth >= sqlmodel.MaxTypeDepth {
 		return sqlType
 	}
 	if sqlType.Category == sqlmodel.TypeCategoryArray && sqlType.ElementType != nil {
-		sqlType.ElementType = new(resolveNamedTypes(catalogue, *sqlType.ElementType, depth+1))
+		sqlType.ElementType = new(resolveNamedTypes(kinds, catalogue, *sqlType.ElementType, depth+1))
 		return sqlType
 	}
-	return catalogue.ResolveNamedType(sqlType)
+	return kinds.ResolveNamedType(catalogue, sqlType)
 }

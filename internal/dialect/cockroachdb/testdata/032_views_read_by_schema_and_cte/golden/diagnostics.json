@@ -1,0 +1,29 @@
+[
+  {
+    "Code": "Q010",
+    "Column": 1,
+    "Filename": "001_schema.up.sql",
+    "Line": 12,
+    "Message": "cannot rename table items because view other_items reads it",
+    "Origin": "migration",
+    "Severity": "error"
+  },
+  {
+    "Code": "Q010",
+    "Column": 1,
+    "Filename": "001_schema.up.sql",
+    "Line": 13,
+    "Message": "cannot move table stock to schema other because view stock_view reads it",
+    "Origin": "migration",
+    "Severity": "error"
+  },
+  {
+    "Code": "Q010",
+    "Column": 1,
+    "Filename": "001_schema.up.sql",
+    "Line": 14,
+    "Message": "cannot drop table stock because view stock_view reads it. Drop the view first or write CASCADE",
+    "Origin": "migration",
+    "Severity": "error"
+  }
+]

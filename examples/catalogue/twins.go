@@ -97,7 +97,7 @@ type TwinResult struct {
 }
 
 // Equivalents lists every equivalent cell in learning order, then in column order. A cell
-// whose twin column is unknown is left out; Validate reports it.
+// whose twin column is unknown is left out, and Validate reports it.
 //
 // Returns []Equivalent which holds the cells.
 func (c *Curriculum) Equivalents() []Equivalent {
@@ -181,22 +181,22 @@ func RewriteDialect(data []byte, dialect string) ([]byte, error) {
 	return out.Bytes(), nil
 }
 
-// CheckTwins checks every equivalent cell's claim: it copies the twin variant to a
-// directory under scratch, sets sgl.yaml's dialect to the cell's engine, and runs the sgl
-// binary's generate --check there, so the claim holds only when the committed code is
-// what that dialect generates too. The check stops before the next cell once the context
-// is done.
+// CheckTwins checks every equivalent cell's claim by copying the twin variant to a
+// directory under scratch, setting sgl.yaml's dialect to the cell's engine, and running
+// the sgl binary's generate --check there, so the claim holds only when the committed
+// code is what that dialect generates too. The check stops before the next cell once the
+// context is done.
 //
 // Takes examplesDirectory (string) which is the examples directory.
 // Takes scratch (string) which is an empty or absent directory the check copies the twins
-// into; the caller removes it.
+// into, and the caller removes it.
 // Takes sgl (string) which is the sgl binary to run.
 // Takes extra ([]string) which is appended to generate --check, such as --diff.
 // Takes run (CommandRunner) which runs each sgl, such as RunCommand.
 //
 // Returns []TwinResult which holds one result per equivalent cell, in learning order.
 // Returns error when the curriculum cannot be read, scratch is not empty, a twin cannot
-// be copied, sgl cannot run, or the context is done; a cell whose code differs is a
+// be copied, sgl cannot run, or the context is done. A cell whose code differs is a
 // result, not an error.
 func CheckTwins(ctx context.Context, examplesDirectory, scratch, sgl string, extra []string, run CommandRunner) ([]TwinResult, error) {
 	curriculum, err := Load(examplesDirectory)
@@ -250,7 +250,7 @@ func mappingValue(node *yaml.Node, key string) *yaml.Node {
 // prepareTwin copies a twin variant into target and sets its sgl.yaml's dialect.
 //
 // Takes source (string) which is the twin variant's directory.
-// Takes target (string) which receives the copy; it must not exist.
+// Takes target (string) which receives the copy, and must not exist.
 // Takes dialect (string) which is the dialect to set.
 //
 // Returns error when the copy or the rewrite fails.

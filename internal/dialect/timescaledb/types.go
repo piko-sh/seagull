@@ -28,19 +28,21 @@ const (
 // timescaleDBTypes holds the opaque aggregate-state and hyperfunction types TimescaleDB
 // exposes, keyed by lower-cased engine name.
 //
-// Aggregate states are registered as TypeCategoryUnknown with a stable EngineName;
+// Aggregate states are registered as TypeCategoryUnknown with a stable EngineName, and
 // regproc is an unsigned integer type. The aggregate states' concrete Go representation
 // is opaque to codegen. Users can supply sgl.column(go_type: ...) overrides for concrete
 // Go destinations in projects that materialise the aggregate state in application code.
 //
-// The entries come in three groups: the core aggregate-state types (stats summaries,
-// time-weighted summary, candlestick, state, compact_state, hyperloglog, tdigest,
-// uddsketch and heartbeat); the long-tail toolkit states (frequency-analysis space-saving
-// states, min_n states, the timevector summary, count_min_sketch, and the composite
-// records hypertable management functions return); and the system-type aliases
-// TimescaleDB exposes through its catalogue that the host postgres engine does not
-// bootstrap on its own, each mirroring a known builtin so the analyser treats it as a
-// recognised type rather than reporting an unknown identifier.
+// The entries come in three groups:
+//   - the core aggregate-state types (stats summaries, time-weighted summary,
+//     candlestick, state, compact_state, hyperloglog, tdigest, uddsketch and heartbeat)
+//   - the long-tail toolkit states (frequency-analysis space-saving states, min_n states,
+//     the timevector summary, count_min_sketch, and the composite records hypertable
+//     management functions return)
+//   - the system-type aliases TimescaleDB exposes through its catalogue that the host
+//     postgres engine does not bootstrap on its own, each mirroring a known builtin so
+//     the analyser treats it as a recognised type rather than reporting an unknown
+//     identifier
 var timescaleDBTypes = map[string]sqlmodel.SQLType{
 	"statssummary1d":  sqlmodel.NewSQLType(sqlmodel.TypeCategoryUnknown, "statssummary1d"),
 	"statssummary2d":  sqlmodel.NewSQLType(sqlmodel.TypeCategoryUnknown, "statssummary2d"),
@@ -78,7 +80,7 @@ var timescaleDBTypes = map[string]sqlmodel.SQLType{
 
 // accessorTypeNames lists the toolkit's accessor types, each the type an accessor such as
 // average() or approx_percentile(0.95) returns, which the toolkit's -> operator applies
-// to an aggregate state, as the toolkit 1.22 declares them (postgres.WithAccessorArrows).
+// to an aggregate state, as the toolkit 1.26 declares them (postgres.WithAccessorArrows).
 var accessorTypeNames = []string{
 	"accessorapproxpercentile", "accessorapproxpercentilerank", "accessoraverage", "accessoraveragex",
 	"accessoraveragey", "accessorclose", "accessorclosetime", "accessorcorr", "accessorcounterzerotime",
@@ -109,7 +111,7 @@ var accessorTypeNames = []string{
 // in functions.spec name known types.
 var accessorTypes = opaqueTypes(accessorTypeNames)
 
-// opaqueTypes returns opaque types of the given names: each of the unknown category,
+// opaqueTypes returns opaque types of the given names, each of the unknown category,
 // keyed by its name, as timescaleDBTypes holds the aggregate states.
 //
 // Takes names ([]string) which name the types.

@@ -42,8 +42,10 @@ func TestAdoptKeysAnExternalCatalogueByTheDialectRules(t *testing.T) {
 		},
 	}
 	info := dialect.Info{
+		Facts: dialect.Facts{
+			Identifiers: sqlmodel.IdentifierCase{Unquoted: sqlmodel.IdentifierFoldingNone, Insensitive: true},
+		},
 		SchemaSearchPath: []string{"Main", "temp"},
-		Identifiers:      sqlmodel.IdentifierCase{Unquoted: sqlmodel.IdentifierFoldingNone, Insensitive: true},
 	}
 
 	Adopt(catalogue, &info)
@@ -66,8 +68,10 @@ func TestAdoptKeepsAConfiguredSearchPathAndFoldsTheDialectOne(t *testing.T) {
 	kept := &sqlmodel.Catalogue{DefaultSchema: "public", SearchPath: []string{"tenant", "public"}}
 	folded := &sqlmodel.Catalogue{}
 	info := dialect.Info{
+		Facts: dialect.Facts{
+			Identifiers: sqlmodel.IdentifierCase{Unquoted: sqlmodel.IdentifierFoldingUpper, Insensitive: false},
+		},
 		SchemaSearchPath: []string{"dbo"},
-		Identifiers:      sqlmodel.IdentifierCase{Unquoted: sqlmodel.IdentifierFoldingUpper, Insensitive: false},
 	}
 
 	Adopt(kept, &info)
@@ -179,7 +183,7 @@ func TestAdoptKeysFunctionsByTheDialectRules(t *testing.T) {
 			catalogue := &sqlmodel.Catalogue{Schemas: map[string]*sqlmodel.Schema{
 				"public": {Name: "public", Functions: testCase.functions},
 			}}
-			Adopt(catalogue, &dialect.Info{SchemaSearchPath: []string{"public"}, Identifiers: testCase.identifiers})
+			Adopt(catalogue, &dialect.Info{Facts: dialect.Facts{Identifiers: testCase.identifiers}, SchemaSearchPath: []string{"public"}})
 
 			require.Equal(t, testCase.want, catalogue.Schemas["public"].Functions)
 			for key, overloads := range testCase.want {

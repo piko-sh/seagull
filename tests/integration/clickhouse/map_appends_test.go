@@ -32,6 +32,7 @@ import (
 	"testing/fstest"
 
 	"github.com/ClickHouse/clickhouse-go/v2"
+	"github.com/shopspring/decimal"
 	"github.com/stretchr/testify/require"
 
 	"seagull.sh/seagull"
@@ -135,7 +136,8 @@ func TestNativeAppendsMatchWhatTheDriverAppends(t *testing.T) {
 		{name: "an unnamed tuple holding an address", column: "Tuple(IPv4, UInt8)", appending: appendsChecked, shape: "('_1'=4,'_2'=n)",
 			generated: []any{first, uint8(1)}, invalid: []any{second, uint8(1)}},
 		{name: "a map keyed by an address", column: "Map(IPv4, String)", appending: appendRefused},
-		{name: "a map keyed by a decimal", column: "Map(Decimal(9, 2), String)", appending: appendRefused},
+		{name: "a map keyed by a decimal", column: "Map(Decimal(9, 2), String)", appending: appendsAsItIs,
+			generated: map[decimal.Decimal]string{decimal.RequireFromString("1.5"): "v"}},
 		{name: "a map keyed by an array", column: "Map(Array(UInt8), String)", appending: appendRefused},
 		{name: "a map keyed by a named tuple", column: "Map(Tuple(x UInt8), String)", appending: appendRefused},
 		{name: "a map keyed by a map", column: "Map(Map(String, String), String)", appending: appendRefused},
@@ -161,9 +163,10 @@ func TestNativeAppendsMatchWhatTheDriverAppends(t *testing.T) {
 				require.NoError(t, appendOnce(t, native, table, testCase.driver), "the native driver appends its own types")
 			}
 			if testCase.invalid != nil {
+
 				failure := appendOnce(t, native, table, testCase.invalid)
-				require.True(t, failure == nil || strings.HasPrefix(failure.Error(), "panic: "),
-					"the native driver panics on or stores an address the column cannot hold, rather than refusing it: %v", failure)
+				require.True(t, failure == nil || !strings.HasPrefix(failure.Error(), "panic: "),
+					"the native driver refuses or stores an address the column cannot hold, without a panic: %v", failure)
 			}
 		})
 	}
@@ -201,7 +204,10 @@ func nativeAppendingOf(t *testing.T, column string) (bool, string) {
 		"queries/appended.sql": &fstest.MapFile{Data: []byte("-- sgl.query(Probe, copyfrom)\n" +
 			"INSERT INTO appended (id, v) VALUES ({id:UInt8}, {v:" + column + "});\n")},
 	}
-	result, err := generator.Generate(t.Context(), seagull.Input{Package: "db", Migrations: files, MigrationDir: "migrations", QueryDir: "queries"})
+	result, err := generator.Generate(t.Context(), seagull.Input{
+		AnalysisInput: seagull.AnalysisInput{Migrations: files, MigrationDir: "migrations", QueryDir: "queries"},
+		Package:       "db",
+	})
 	require.NoError(t, err)
 	for _, diagnostic := range result.Diagnostics {
 		require.Equal(t, seagull.CodeEmitterUnsupported, diagnostic.Code, diagnostic.Message)
@@ -232,13 +238,16 @@ func TestMapsKeyedByATypeTheDriverCannotDecodeAreRefusedOnRead(t *testing.T) {
 		column    string
 		value     string
 		decodable bool
+		refused   bool
 	}{
 		{name: "a map keyed by an address", column: "Map(IPv4, String)", value: "map(toIPv4('10.0.0.1'), 'v')"},
 		{name: "a map keyed by an array", column: "Map(Array(UInt8), String)", value: "map([1], 'v')"},
 		{name: "a map keyed by a named tuple", column: "Map(Tuple(x UInt8), String)", value: "map(tuple(1), 'v')"},
 		{name: "a map keyed by an unnamed tuple", column: "Map(Tuple(UInt8, String), String)", value: "map((1, 'a'), 'v')"},
 		{name: "a map keyed by a map", column: "Map(Map(String, String), String)", value: "map(map('k', 'v'), 'v')"},
-		{name: "a map keyed by a decimal", column: "Map(Decimal(9, 2), String)", value: "map(toDecimal32(1.5, 2), 'v')"},
+
+		{name: "a map keyed by a decimal", column: "Map(Decimal(9, 2), String)", value: "map(toDecimal32(1.5, 2), 'v')", decodable: true,
+			refused: true},
 		{name: "a map keyed by a UUID", column: "Map(UUID, String)", value: "map(toUUID('6ba7b810-9dad-11d1-80b4-00c04fd430c8'), 'v')", decodable: true},
 		{name: "a map keyed by a date", column: "Map(Date, String)", value: "map(toDate('2024-05-06'), 'v')", decodable: true},
 		{name: "a map keyed by low-cardinality text", column: "Map(LowCardinality(String), String)", value: "map('k', 'v')", decodable: true},
@@ -264,7 +273,7 @@ func TestMapsKeyedByATypeTheDriverCannotDecodeAreRefusedOnRead(t *testing.T) {
 
 			require.Equal(t, testCase.decodable, nativeErr == nil, "the native driver decodes the column: %v", nativeErr)
 			require.Equal(t, testCase.decodable, standardErr == nil, "database/sql decodes the column: %v", standardErr)
-			require.Equal(t, !testCase.decodable, readRefused(t, testCase.column), "Seagull refuses reading the column")
+			require.Equal(t, !testCase.decodable || testCase.refused, readRefused(t, testCase.column), "Seagull refuses reading the column")
 		})
 	}
 }
@@ -279,7 +288,10 @@ func readRefused(t *testing.T, column string) bool {
 		"migrations/001_keyed.up.sql": &fstest.MapFile{Data: []byte("CREATE TABLE keyed (id UInt8, v " + column + ") ENGINE = MergeTree ORDER BY id;\n")},
 		"queries/keyed.sql":           &fstest.MapFile{Data: []byte("-- sgl.query(Probe, many)\nSELECT v FROM keyed;\n")},
 	}
-	result, err := generator.Generate(t.Context(), seagull.Input{Package: "db", Migrations: files, MigrationDir: "migrations", QueryDir: "queries"})
+	result, err := generator.Generate(t.Context(), seagull.Input{
+		AnalysisInput: seagull.AnalysisInput{Migrations: files, MigrationDir: "migrations", QueryDir: "queries"},
+		Package:       "db",
+	})
 	require.NoError(t, err)
 	for _, diagnostic := range result.Diagnostics {
 		require.Equal(t, seagull.CodeEmitterUnsupported, diagnostic.Code, diagnostic.Message)

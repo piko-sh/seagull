@@ -1,0 +1,15 @@
+CREATE TABLE posts (id int PRIMARY KEY, title varchar(200), price numeric(10, 2), ratio numeric(5, -2), stamp timestamp(3), code varchar(0x10));
+CREATE TABLE empty_title (title varchar(0));
+CREATE TABLE long_title (title varchar(10485761));
+CREATE TABLE no_precision (price numeric(0));
+CREATE TABLE wide_precision (price numeric(1001));
+CREATE TABLE three_modifiers (price numeric(10, 2, 3));
+CREATE TABLE wide_scale (price numeric(5, 1001));
+CREATE TABLE empty_bits (flags bit(0));
+CREATE TABLE zero_float (ratio float(0));
+CREATE TABLE wide_float (ratio float(54));
+CREATE TABLE sized_integer (id int(5));
+CREATE TABLE sized_text (body text(5));
+CREATE TABLE two_lengths (title varchar(5, 2));
+CREATE TABLE fractional_scale (price numeric(5, 2.5));
+CREATE TABLE negative_length (title varchar(-1));

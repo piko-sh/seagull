@@ -28,7 +28,7 @@ import (
 // dialectkit.ParseError.
 var errSyntax = errors.New("martian syntax error")
 
-// syntaxError is a Martian syntax error: a dialectkit.ParseError, which matches the
+// syntaxError is a Martian syntax error, a dialectkit.ParseError, which matches the
 // generator's parse sentinel and says where in the text the problem is, that also matches
 // errSyntax.
 type syntaxError struct {

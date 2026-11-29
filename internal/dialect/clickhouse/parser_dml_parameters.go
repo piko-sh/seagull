@@ -33,7 +33,7 @@ import (
 //
 // Clauses such as `LIMIT m, n` and `ORDER BY x, y, ...` use it where commas separate
 // sibling expressions rather than continuing a single expression. The function never
-// returns an error; the signature is kept void so the loop body stays free of an
+// returns an error, and the signature is kept void so the loop body stays free of an
 // uninspected return value.
 //
 // Takes analysis (*ast.RawQueryAnalysis) which is the analysis to register placeholders
@@ -213,12 +213,12 @@ func (p *parser) consumeTableFunctionArguments(analysis *ast.RawQueryAnalysis) e
 }
 
 // registerClickHouseParameter records a `{name:Type}` placeholder on the analysis. The
-// token's value is `name:Type`; we split on `:` to extract the name and the type tag for
-// downstream resolution.
+// token's value is `name:Type`, and we split on `:` to extract the name and the type tag
+// for downstream resolution.
 //
 // Malformed or unrecognised type tags are recorded as the parser's first parameter-type
-// error and cause the surrounding analysis to fail. The reference is still appended:
-// malformed tags have a nil CastType, while unrecognised names carry an Unknown type.
+// error and cause the surrounding analysis to fail. The reference is still appended.
+// Malformed tags have a nil CastType, while unrecognised names carry an Unknown type.
 //
 // Takes analysis (*ast.RawQueryAnalysis) which is the analysis to register the
 // placeholder against.
@@ -297,9 +297,9 @@ func (p *parser) markValuesPlaceholders(first, end int, table string, columns []
 	}
 }
 
-// wholeValueAt reports whether the placeholder at index is a whole value of a list: the
-// token before it opens the list or separates its values, and the token after it closes
-// the list or separates its values.
+// wholeValueAt reports whether the placeholder at index is a whole value of a list, where
+// the token before it opens the list or separates its values, and the token after it
+// closes the list or separates its values.
 //
 // Takes index (int) which is the placeholder's index.
 // Takes end (int) which is one past the index of the last token that may follow it.
@@ -333,7 +333,7 @@ func (p *parser) numberPlacedParameters() {
 // placeholder is re-keyed through the parent parser's namedParameterMap so binding
 // numbers stay consistent across the whole statement and the same {name:Type} used in
 // several scopes collapses to one parameter. This mirrors the INSERT ... SELECT merge in
-// analyseInsertBody; without it CTE and derived-subquery parameters are dropped because
+// analyseInsertBody. Without it CTE and derived-subquery parameters are dropped because
 // each nested parser numbers from one and never flattens into the outer list.
 //
 // The first malformed parameter-type tag seen inside a nested body is also lifted onto
@@ -403,8 +403,8 @@ func identifierMatchesAny(candidate token, stopKeywords []string) bool {
 
 // splitClickHouseParamBody splits the placeholder body `name:Type` into its two halves.
 //
-// Type may be empty when malformed; the catalogue resolver surfaces a diagnostic in that
-// case.
+// Type may be empty when malformed, and the catalogue resolver surfaces a diagnostic in
+// that case.
 //
 // Takes body (string) which is the placeholder body of shape `name:Type`.
 //

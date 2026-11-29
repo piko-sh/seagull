@@ -18,9 +18,9 @@
 
 package namespace
 
-// Default returns the prefix set a run uses unless configured otherwise: the canonical
-// sgl prefix, the seagull alias, and one foreign prefix. Directives using that foreign
-// prefix are reported rather than silently ignored.
+// Default returns the prefix set a run uses unless configured otherwise, holding the
+// canonical sgl prefix, the seagull alias, and one foreign prefix. Directives using that
+// foreign prefix are reported rather than silently ignored.
 //
 // Returns Set which is a fresh copy of the default prefixes.
 func Default() Set {

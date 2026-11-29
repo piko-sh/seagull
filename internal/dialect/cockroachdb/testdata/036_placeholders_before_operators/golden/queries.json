@@ -1,0 +1,99 @@
+[
+  {
+    "Command": "many",
+    "Filename": "places.sql",
+    "Line": 1,
+    "Name": "SimilarBefore",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "places",
+            "Schema": "public"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int8",
+          "Width": 64
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "places",
+        "SourceTable": "places"
+      }
+    ],
+    "Parameters": [
+      {
+        "Context": "comparison",
+        "Kind": "none",
+        "Name": "label",
+        "Number": 1,
+        "Origin": {
+          "Column": "label",
+          "Table": {
+            "Name": "places",
+            "Schema": "public"
+          }
+        },
+        "SQLType": {
+          "Category": "text",
+          "EngineName": "text"
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: SimilarBefore, command: many)\nSELECT id FROM places WHERE $1 % label;",
+    "Template": "SELECT ⟨c0:id⟩ FROM places WHERE ⟨p0⟩ % label;⟨arguments p0⟩"
+  },
+  {
+    "Command": "many",
+    "Filename": "places.sql",
+    "Line": 4,
+    "Name": "BitsBefore",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "places",
+            "Schema": "public"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int8",
+          "Width": 64
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "places",
+        "SourceTable": "places"
+      }
+    ],
+    "Parameters": [
+      {
+        "Context": "comparison",
+        "Kind": "none",
+        "Name": "flags",
+        "Number": 1,
+        "Origin": {
+          "Column": "flags",
+          "Table": {
+            "Name": "places",
+            "Schema": "public"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int8",
+          "Width": 64
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: BitsBefore, command: many)\nSELECT id FROM places WHERE $1 \u0026 flags = 0;",
+    "Template": "SELECT ⟨c0:id⟩ FROM places WHERE ⟨p0⟩ \u0026 flags = 0;⟨arguments p0⟩"
+  }
+]

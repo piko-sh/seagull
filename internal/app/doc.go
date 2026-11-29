@@ -16,16 +16,16 @@
 // oppression. We built this to empower people, not to enable those who would
 // strip others of their rights and dignity.
 
-// Package app is the composition root behind the seagull package: it builds a Generator
+// Package app is the composition root behind the seagull package. It builds a Generator
 // from a dialect and the options a caller passes, and runs it.
 //
-// It picks every default a caller leaves out: the database/sql emitter, the system clock,
-// the default preset, and the runtime tables a schema source's catalogue leaves out. A
-// run without an observer reports to the one its context carries, or to none. The
-// pipeline below it reads only the contracts, so this is the one place a built-in adapter
-// meets the core.
+// It picks every default a caller leaves out. These are the database/sql emitter, the
+// system clock, the default preset, and the runtime tables a schema source's catalogue
+// leaves out. A run without an observer reports to the one its context carries, or to
+// none. The pipeline below it reads only the contracts, so this is the one place a
+// built-in adapter meets the core.
 //
 // Besides generation it holds the helpers that work on a result or a SQL file without a
-// generator: WriteFiles writes a result's files, and FormatDirectives and
+// generator. WriteFiles writes a result's files, and FormatDirectives and
 // FormatDirectivesFor rewrite directives into their canonical form.
 package app

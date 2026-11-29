@@ -21,55 +21,28 @@ package config
 import (
 	"fmt"
 	"path/filepath"
-	"regexp"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
+
+	"seagull.sh/seagull"
+	"seagull.sh/seagull/cmd/internal/drivername"
+	"seagull.sh/seagull/sdk/migrate"
 )
 
 const (
 	// parentPathComponent names a parent directory.
 	parentPathComponent = ".."
 
-	// jsonTagKey is the struct tag key go.json_tags shapes.
-	jsonTagKey = "json"
-
-	// maxReportedProblems is how many problems one error lists; the rest are counted.
+	// maxReportedProblems is how many problems one error lists, and the rest are counted.
 	maxReportedProblems = 50
 
-	// maxNamedDatabases is how many databases one problem names; the rest are counted.
+	// maxNamedDatabases is how many databases one problem names, and the rest are counted.
 	maxNamedDatabases = 8
 
 	// problemIndent starts each problem on its own line under the error's first line.
 	problemIndent = "\n  "
-)
-
-var (
-	// prefixPattern is the shape of a directive prefix.
-	prefixPattern = regexp.MustCompile(`^[a-z][a-z0-9_]{0,31}$`)
-
-	// identifierPattern is the shape of a namespace or history table name.
-	identifierPattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,62}$`)
-
-	// goPackagePattern is the shape of a Go package name.
-	goPackagePattern = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
-
-	// driverPattern is the shape of a go.driver name. The stock names are database/sql, pgx
-	// and clickhouse; a custom sgl binary can register more, so the CLI checks the name
-	// against its emitters.
-	driverPattern = regexp.MustCompile(`^[a-z][a-z0-9_./-]{0,63}$`)
-
-	// locks lists the accepted migrate.lock values.
-	locks = []string{"", "advisory", "table", "lease", "none"}
-
-	// nullabilities lists the accepted custom function nullable values.
-	nullabilities = []string{"", "null_on_null", "never_null", "called_on_null"}
-
-	// dataAccesses lists the accepted custom function data_access values.
-	dataAccesses = []string{"", "read_only", "modifies_data"}
-
-	// jsonCases lists the accepted go.json_tags.case values.
-	jsonCases = []string{"", "snake", "camel", "pascal"}
 )
 
 // problemList collects the problems a check finds, keeping the first maxReportedProblems
@@ -136,19 +109,20 @@ type outputDirectory struct {
 // Returns error which wraps ErrInvalid and lists the problems found, the first
 // maxReportedProblems of them followed by a count of the rest.
 func (c *Config) Validate() error {
-	return c.validate("")
+	return c.validate("", false)
 }
 
-// validate checks the configuration for mistakes that decoding cannot catch. A
-// configuration with more than MaxDatabases databases is refused before anything else is
-// checked.
+// validate checks the configuration after decoding.
 //
-// Takes directory (string) which is the directory the configuration's relative paths were
-// resolved against, so a problem can name a go.out directory as the file does, or is
-// empty when they were not resolved.
+// A configuration exceeding MaxDatabases fails before individual databases are checked.
 //
-// Returns error which wraps ErrInvalid and lists the problems found.
-func (c *Config) validate(directory string) error {
+// Takes directory (string) which locates relative output paths for diagnostics, or is
+// empty.
+// Takes analysisOnly (bool) which limits validation to SQL analysis settings.
+//
+// Returns error which wraps ErrInvalid and lists the problems found, or is nil on
+// success.
+func (c *Config) validate(directory string, analysisOnly bool) error {
 	if len(c.Databases) > MaxDatabases {
 		return fmt.Errorf("%w: databases: %d databases are more than the %d one configuration may declare", ErrInvalid, len(c.Databases), MaxDatabases)
 	}
@@ -156,7 +130,7 @@ func (c *Config) validate(directory string) error {
 	if c.Version != CurrentVersion {
 		problems.add(fmt.Sprintf("version %d is not supported (the supported version is %d)", c.Version, CurrentVersion))
 	}
-	problems.add(validatePrefixes(c.Directives.Prefixes)...)
+	problems.add(c.directiveProblems()...)
 	if len(c.Databases) == 0 {
 		problems.add("databases: at least one database is required")
 	}
@@ -168,75 +142,98 @@ func (c *Config) validate(directory string) error {
 			problems.add(fmt.Sprintf("%s: the name is used more than once", label))
 		}
 		seen[database.Name] = true
-		for _, problem := range validateDatabase(database) {
+		for _, problem := range c.databaseProblems(database, analysisOnly) {
 			problems.add(label + ": " + problem)
 		}
 	}
-	problems.add(validateOutputDirectories(c.Databases, directory)...)
+	if !analysisOnly {
+		problems.add(validateOutputDirectories(c.Databases, directory)...)
+	}
 	if problems.empty() {
 		return nil
 	}
 	return fmt.Errorf("%w:%s%s", ErrInvalid, problemIndent, problems.text())
 }
 
-// validatePrefixes checks the directive prefix list.
+// directiveProblems checks each configured directive prefix.
 //
-// Takes prefixes ([]string) which is the configured list.
-//
-// Returns []string which describes each problem.
-func validatePrefixes(prefixes []string) []string {
+// Returns []string which identifies invalid entries by their positions in
+// directives.prefixes.
+func (c *Config) directiveProblems() []string {
+	chosen := c.Preset(&Database{})
 	var problems []string
-	seen := make(map[string]bool, len(prefixes))
-	for _, prefix := range prefixes {
-		if !prefixPattern.MatchString(prefix) {
-			problems = append(problems, fmt.Sprintf("directives.prefixes: %q must be lower case letters, digits and underscores, starting with a letter", prefix))
+	for _, problem := range chosen.Problems() {
+		if strings.HasPrefix(problem.Field, directivesField) {
+			problems = append(problems, problem.Describe(presetKey(problem.Field)))
 		}
-		if seen[prefix] {
-			problems = append(problems, fmt.Sprintf("directives.prefixes: %q is listed twice", prefix))
-		}
-		seen[prefix] = true
 	}
 	return problems
 }
 
-// validateDatabase checks one database entry.
+// databaseProblems checks one database and names invalid settings by their sgl.yaml keys.
 //
-// Takes database (*Database) which is checked.
+// Takes database (*Database) which supplies the settings.
+// Takes analysisOnly (bool) which limits validation to SQL analysis settings.
 //
-// Returns []string which describes each problem.
-func validateDatabase(database *Database) []string {
+// Returns []string which lists the configuration problems.
+func (c *Config) databaseProblems(database *Database, analysisOnly bool) []string {
 	var problems []string
 	if database.Name == "" {
 		problems = append(problems, "name is required")
 	}
+	if database.SchemaPath != "" && database.SchemaFrom != "" {
+		problems = append(problems, "schema_path and schema_from cannot be used together")
+	}
 	if database.Dialect == "" {
 		problems = append(problems, "dialect is required")
 	}
-	if !goPackagePattern.MatchString(database.Go.Package) {
-		problems = append(problems, fmt.Sprintf("go.package %q is not a valid package name", database.Go.Package))
+	if analysisOnly {
+		for index, override := range database.Go.Types.Overrides {
+			if override.NonNullElements != nil {
+				override.StructTags = nil
+				problems = append(problems, validateOverride(index, override)...)
+			}
+		}
+	} else {
+		problems = append(problems, c.generationProblems(database)...)
 	}
-	if !driverPattern.MatchString(database.Go.Driver) {
+	for index := range database.CustomFunctions {
+		problems = append(problems, customFunctionProblems(index, &database.CustomFunctions[index])...)
+	}
+	return problems
+}
+
+// generationProblems checks settings used for code generation and migration runs.
+//
+// Takes database (*Database) which supplies the configuration.
+//
+// Returns []string which lists the problems in the configuration.
+func (c *Config) generationProblems(database *Database) []string {
+	var problems []string
+	if problem := seagull.CheckPackageName(database.Go.Package); problem != nil {
+		problems = append(problems, problem.Describe("go.package"))
+	}
+	if !drivername.Valid(database.Go.Driver) {
 		problems = append(problems, fmt.Sprintf("go.driver %q is not a driver name such as database/sql, pgx or clickhouse", database.Go.Driver))
 	}
-	if !slices.Contains(locks, database.Migrate.Lock) {
-		problems = append(problems, fmt.Sprintf("migrate.lock %q must be advisory, table, lease or none", database.Migrate.Lock))
+	var mode migrate.LockMode
+	if database.Migrate.Lock != "" && mode.UnmarshalText([]byte(database.Migrate.Lock)) != nil {
+		problems = append(problems, fmt.Sprintf("migrate.lock %q must be one of %s", database.Migrate.Lock, strings.Join(migrate.LockModeNames(), ", ")))
 	}
 	if database.Seeds != "" && filepath.Clean(database.Seeds) == filepath.Clean(database.Migrations) {
 		problems = append(problems, fmt.Sprintf("seeds %q is the migrations directory, but seeds and migrations need directories of their own "+
 			"because a seed is named as a migration without its direction", database.Seeds))
 	}
-	if !identifierPattern.MatchString(database.Migrate.Namespace) {
-		problems = append(problems, fmt.Sprintf("migrate.namespace %q is not a valid SQL identifier", database.Migrate.Namespace))
+	for _, problem := range migrate.CheckNames(database.Migrate.Namespace, database.Migrate.HistoryTable) {
+		key := "migrate.namespace"
+		if problem.Field == "HistoryTable" {
+			key = "migrate.history_table"
+		}
+		problems = append(problems, problem.Describe(key))
 	}
-	if database.Migrate.HistoryTable != "" && !identifierPattern.MatchString(database.Migrate.HistoryTable) {
-		problems = append(problems, fmt.Sprintf("migrate.history_table %q is not a valid SQL identifier", database.Migrate.HistoryTable))
-	}
-	problems = append(problems, validateGeneratedFields(&database.Go)...)
+	problems = append(problems, c.presetProblems(database)...)
 	for index, override := range database.Go.Types.Overrides {
 		problems = append(problems, validateOverride(index, override)...)
-	}
-	for index, function := range database.CustomFunctions {
-		problems = append(problems, validateCustomFunction(index, function)...)
 	}
 	return problems
 }
@@ -256,6 +253,17 @@ func validateDatabase(database *Database) []string {
 //
 // Returns []string which describes each overlap.
 func validateOutputDirectories(databases []Database, directory string) []string {
+	return outputDirectoryProblems(databases, directory, nil)
+}
+
+// outputDirectoryProblems finds shared or nested output directories.
+//
+// Takes databases ([]Database) which lists the configured databases.
+// Takes directory (string) which locates relative paths for diagnostics, or is empty.
+// Takes comparisons (*int) which receives the comparison count when non-nil.
+//
+// Returns []string which describes each overlap.
+func outputDirectoryProblems(databases []Database, directory string, comparisons *int) []string {
 	byPath := make(map[string]*outputDirectory, len(databases))
 	ordered := make([]*outputDirectory, 0, len(databases))
 	for index := range databases {
@@ -274,7 +282,7 @@ func validateOutputDirectories(databases []Database, directory string) []string 
 			problems = append(problems, sharedOutputProblem(entry, directory))
 		}
 	}
-	return append(problems, nestedOutputProblems(ordered, directory)...)
+	return append(problems, nestedOutputProblems(ordered, directory, comparisons)...)
 }
 
 // sharedOutputProblem describes a go.out directory several databases write to.
@@ -296,18 +304,22 @@ func sharedOutputProblem(entry *outputDirectory, directory string) string {
 // nestedOutputProblems describes each go.out directory that lies inside another.
 //
 // Takes entries ([]*outputDirectory) which are the distinct directories, in configuration
-// order; they are not changed.
+// order, and are not changed.
 // Takes directory (string) which the messages name directories relative to, or is empty.
+// Takes comparisons (*int) which counts the comparisons between directories, or is nil.
 //
 // Returns []string which holds one problem per nested directory, naming the nearest
 // directory that holds it.
-func nestedOutputProblems(entries []*outputDirectory, directory string) []string {
+func nestedOutputProblems(entries []*outputDirectory, directory string, comparisons *int) []string {
 	sorted := slices.Clone(entries)
-	slices.SortFunc(sorted, func(left, right *outputDirectory) int { return slices.Compare(left.components, right.components) })
+	slices.SortFunc(sorted, func(left, right *outputDirectory) int {
+		countComparison(comparisons)
+		return slices.Compare(left.components, right.components)
+	})
 	var problems []string
 	var enclosing []*outputDirectory
 	for _, entry := range sorted {
-		for len(enclosing) > 0 && !isBelow(entry.components, enclosing[len(enclosing)-1].components) {
+		for len(enclosing) > 0 && !isBelowCounted(entry.components, enclosing[len(enclosing)-1].components, comparisons) {
 			enclosing = enclosing[:len(enclosing)-1]
 		}
 		if len(enclosing) > 0 {
@@ -320,7 +332,7 @@ func nestedOutputProblems(entries []*outputDirectory, directory string) []string
 	return problems
 }
 
-// displayPath names a cleaned path for a message: relative to directory when it lies
+// displayPath names a cleaned path for a message, relative to directory when it lies
 // inside it, as the configuration file would spell it, and otherwise as it is.
 //
 // Takes path (string) which is the cleaned path.
@@ -350,23 +362,18 @@ func isInside(inner, outer string) bool {
 	return relative != parentPathComponent && !strings.HasPrefix(relative, parentPathComponent+string(filepath.Separator))
 }
 
-// validateGeneratedFields checks the settings that shape the generated fields and the
-// interface: the json tags' case, the struct tags, which leave json to go.json_tags, and
-// the interface's name.
+// presetProblems checks the generation preset, excluding project-wide directive prefixes.
 //
-// Takes settings (*Go) which holds them.
+// Takes database (*Database) which supplies the preset settings.
 //
-// Returns []string which describes each problem.
-func validateGeneratedFields(settings *Go) []string {
+// Returns []string which identifies invalid settings by their sgl.yaml keys.
+func (c *Config) presetProblems(database *Database) []string {
+	chosen := c.Preset(database)
 	var problems []string
-	if !slices.Contains(jsonCases, settings.JSONTags.Case) {
-		problems = append(problems, fmt.Sprintf("go.json_tags.case %q must be snake, camel or pascal", settings.JSONTags.Case))
-	}
-	if _, found := settings.StructTags[jsonTagKey]; found {
-		problems = append(problems, "go.struct_tags cannot give json; set go.json_tags instead")
-	}
-	if settings.Interface.Enabled && !identifierPattern.MatchString(settings.Interface.Name) {
-		problems = append(problems, fmt.Sprintf("go.interface.name %q is not a Go identifier", settings.Interface.Name))
+	for _, problem := range chosen.Problems() {
+		if !strings.HasPrefix(problem.Field, directivesField) {
+			problems = append(problems, problem.Describe(presetKey(problem.Field)))
+		}
 	}
 	return problems
 }
@@ -378,50 +385,40 @@ func validateGeneratedFields(settings *Go) []string {
 //
 // Returns []string which describes each problem.
 func validateOverride(index int, override Override) []string {
-	var problems []string
-	if (override.SQL == "") == (override.Column == "") {
-		problems = append(problems, fmt.Sprintf("go.types.overrides[%d]: set exactly one of sql and column", index))
-	}
-	if override.Column != "" && !strings.Contains(override.Column, ".") {
-		problems = append(problems, fmt.Sprintf("go.types.overrides[%d]: column %q must be table.column", index, override.Column))
-	}
-	if override.Go == "" && override.NonNullElements == nil && len(override.StructTags) == 0 {
-		problems = append(problems, fmt.Sprintf("go.types.overrides[%d]: go, non_null_elements or struct_tags is required", index))
-	}
-	if override.SQL != "" && len(override.StructTags) > 0 {
-		problems = append(problems, fmt.Sprintf("go.types.overrides[%d]: struct_tags apply to a column override, not to sql %q", index, override.SQL))
-	}
-	return problems
-}
-
-// validateCustomFunction checks one custom function declaration.
-//
-// Takes index (int) which locates the declaration.
-// Takes function (CustomFunction) which is checked.
-//
-// Returns []string which describes each problem.
-func validateCustomFunction(index int, function CustomFunction) []string {
-	var problems []string
-	if function.Name == "" {
-		problems = append(problems, fmt.Sprintf("custom_functions[%d]: name is required", index))
-	}
-	if function.Returns == "" {
-		problems = append(problems, fmt.Sprintf("custom_functions[%d]: returns is required", index))
-	}
-	if !slices.Contains(nullabilities, function.Nullable) {
-		problems = append(problems, fmt.Sprintf("custom_functions[%d]: nullable %q must be null_on_null, never_null or called_on_null", index, function.Nullable))
-	}
-	if !slices.Contains(dataAccesses, function.DataAccess) {
-		problems = append(problems, fmt.Sprintf("custom_functions[%d]: data_access %q must be read_only or modifies_data", index, function.DataAccess))
-	}
-	if function.MinArgs > len(function.Args) {
-		problems = append(problems, fmt.Sprintf("custom_functions[%d]: min_args is larger than the number of args", index))
+	declared := seagull.TypeOverride{SQLTypeName: override.SQL, Column: override.Column, GoName: override.Go, GoPackage: "", NonNullElements: override.NonNullElements, StructTags: override.StructTags}
+	refused := seagull.CheckTypeOverride(&declared)
+	problems := make([]string, 0, len(refused))
+	for _, problem := range refused {
+		path := fmt.Sprintf("go.types.overrides[%d]", index)
+		if problem.Field == "" {
+			problems = append(problems, path+": "+problem.Rule)
+			continue
+		}
+		path += "." + fieldKey(reflect.TypeFor[Override](), problem.Field)
+		problems = append(problems, problem.Describe(path))
 	}
 	return problems
 }
 
-// databaseLabel names a database in a problem: by its name, or by its position when it
-// has none.
+// customFunctionProblems checks one configured SQL function.
+//
+// Takes index (int) which identifies the declaration in custom_functions.
+// Takes function (*CustomFunction) which supplies the declaration.
+//
+// Returns []string which lists problems by configuration key.
+func customFunctionProblems(index int, function *CustomFunction) []string {
+	declared := function.Library()
+	refused := seagull.CheckCustomFunction(&declared)
+	problems := make([]string, 0, len(refused))
+	for _, problem := range refused {
+		key := fieldKey(reflect.TypeFor[CustomFunction](), problem.Field)
+		problems = append(problems, problem.Describe(fmt.Sprintf("custom_functions[%d].%s", index, key)))
+	}
+	return problems
+}
+
+// databaseLabel names a database in a problem by its name, or by its position when it has
+// none.
 //
 // Takes index (int) which is the database's position in the configuration.
 // Takes database (*Database) which is named.
@@ -481,6 +478,27 @@ func pathComponents(path string) []string {
 		}
 	}
 	return components
+}
+
+// isBelowCounted tests for a strict subdirectory and counts the comparison.
+//
+// Takes inner ([]string) which lists the candidate subdirectory components.
+// Takes outer ([]string) which lists the parent path components.
+// Takes comparisons (*int) which receives the comparison count when non-nil.
+//
+// Returns bool which reports whether inner lies strictly below outer.
+func isBelowCounted(inner, outer []string, comparisons *int) bool {
+	countComparison(comparisons)
+	return isBelow(inner, outer)
+}
+
+// countComparison increments the optional comparison counter.
+//
+// Takes comparisons (*int) which holds the counter, or is nil.
+func countComparison(comparisons *int) {
+	if comparisons != nil {
+		*comparisons++
+	}
 }
 
 // isBelow reports whether a path's components continue another's, so the path lies inside

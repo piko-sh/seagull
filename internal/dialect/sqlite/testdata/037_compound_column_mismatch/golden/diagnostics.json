@@ -7,6 +7,7 @@
     "Filename": "mismatched_union.sql",
     "Line": 2,
     "Message": "compound query branch has 3 columns, expected 2 to match primary SELECT",
+    "Origin": "query",
     "Severity": "error"
   }
 ]

@@ -28,32 +28,34 @@ import (
 
 	"seagull.sh/seagull/internal/emit"
 	"seagull.sh/seagull/internal/emit/emitkit"
+	"seagull.sh/seagull/internal/gomodel"
 	"seagull.sh/seagull/internal/gotypes"
 	"seagull.sh/seagull/internal/sqlmodel"
 )
 
-func generateModels(ctx context.Context, packageName string, catalogue *sqlmodel.Catalogue, mappings sqlmodel.GoTypeResolver) ([]sqlmodel.GeneratedFile, error) {
+func generateModels(ctx context.Context, packageName string, catalogue *sqlmodel.Catalogue, mappings gomodel.GoTypeResolver) ([]gomodel.GeneratedFile, error) {
 	return generateModelsNaming(ctx, packageName, catalogue, mappings, emitkit.NameStyle{})
 }
 
-func generateModelsNaming(ctx context.Context, packageName string, catalogue *sqlmodel.Catalogue, mappings sqlmodel.GoTypeResolver, style emitkit.NameStyle) ([]sqlmodel.GeneratedFile, error) {
+func generateModelsNaming(ctx context.Context, packageName string, catalogue *sqlmodel.Catalogue, mappings gomodel.GoTypeResolver, style emitkit.NameStyle) ([]gomodel.GeneratedFile, error) {
 	request := &emit.Request{Catalogue: catalogue, Types: mappings, Package: packageName}
 	style.SQLConstantSuffix = "SQL"
 	naming, _ := emitkit.PlanPackage(request, emitkit.DefaultReservation(&request.Dialect, &request.Style), style)
-	return GenerateWithReferences(ctx, packageName, catalogue, mappings, &naming, &request.Style, nil)
+	request.Naming = naming
+	return GenerateWithReferences(ctx, request, nil)
 }
 
-func textMappings() sqlmodel.GoTypeResolver {
+func textMappings() gomodel.GoTypeResolver {
 	return &gotypes.MappingTable{Mappings: []gotypes.Mapping{
 		{
 			SQLCategory: sqlmodel.TypeCategoryInteger,
-			NotNull:     sqlmodel.GoType{Composite: nil, Package: "", Name: "int64"},
-			Nullable:    sqlmodel.GoType{Composite: nil, Package: "", Name: "*int64"},
+			NotNull:     gomodel.GoType{Composite: nil, Package: "", Name: "int64"},
+			Nullable:    gomodel.GoType{Composite: nil, Package: "", Name: "*int64"},
 		},
 		{
 			SQLCategory: sqlmodel.TypeCategoryText,
-			NotNull:     sqlmodel.GoType{Composite: nil, Package: "", Name: "string"},
-			Nullable:    sqlmodel.GoType{Composite: nil, Package: "", Name: "*string"},
+			NotNull:     gomodel.GoType{Composite: nil, Package: "", Name: "string"},
+			Nullable:    gomodel.GoType{Composite: nil, Package: "", Name: "*string"},
 		},
 	}}
 }

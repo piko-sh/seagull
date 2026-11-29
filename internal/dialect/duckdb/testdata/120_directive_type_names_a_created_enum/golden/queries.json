@@ -1,0 +1,138 @@
+[
+  {
+    "Command": "many",
+    "Filename": "people.sql",
+    "Line": 1,
+    "Name": "NotesAsMoods",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "people",
+            "Schema": "main"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int4",
+          "Width": 32
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "people",
+        "SourceTable": "people"
+      },
+      {
+        "Name": "note_mood",
+        "Origin": {
+          "Column": "note",
+          "Table": {
+            "Name": "people",
+            "Schema": "main"
+          }
+        },
+        "SQLType": {
+          "Category": "enum",
+          "EngineName": "mood",
+          "EnumValues": [
+            "happy",
+            "sad"
+          ],
+          "Schema": "main"
+        },
+        "SourceColumn": "note",
+        "SourceQualifier": "people",
+        "SourceTable": "people"
+      },
+      {
+        "Name": "note_moods",
+        "SQLType": {
+          "Category": "array",
+          "ElementType": {
+            "Category": "enum",
+            "EngineName": "mood",
+            "EnumValues": [
+              "happy",
+              "sad"
+            ],
+            "Schema": "main"
+          },
+          "EngineName": "mood[]"
+        }
+      },
+      {
+        "Name": "last_note",
+        "Nullable": true,
+        "Origin": {
+          "Column": "last_note",
+          "Table": {
+            "Name": "people",
+            "Schema": "main"
+          }
+        },
+        "SQLType": {
+          "Category": "enum",
+          "EngineName": "mood",
+          "EnumValues": [
+            "happy",
+            "sad"
+          ],
+          "Schema": "main"
+        },
+        "SourceColumn": "last_note",
+        "SourceQualifier": "people",
+        "SourceTable": "people"
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(NotesAsMoods, many)\n-- sgl.column(note_mood, type: mood)\n-- sgl.column(note_moods, type: \"mood[]\")\nSELECT id, note AS note_mood, [note] AS note_moods, last_note FROM people;",
+    "Template": "SELECT ⟨c0:id⟩, ⟨c1 aliased:note⟩ AS note_mood, ⟨c2 aliased:[note]⟩ AS note_moods, ⟨c3:last_note⟩ FROM people;"
+  },
+  {
+    "Command": "many",
+    "Filename": "people.sql",
+    "Line": 6,
+    "Name": "PeopleByNote",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "people",
+            "Schema": "main"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int4",
+          "Width": 32
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "people",
+        "SourceTable": "people"
+      }
+    ],
+    "Parameters": [
+      {
+        "Context": "comparison",
+        "Kind": "param",
+        "Name": "note",
+        "Number": 1,
+        "SQLType": {
+          "Category": "enum",
+          "EngineName": "mood",
+          "EnumValues": [
+            "happy",
+            "sad"
+          ],
+          "Schema": "main"
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(PeopleByNote, many)\n-- $1 as sgl.param(note, type: mood)\nSELECT id FROM people WHERE note = $1;",
+    "Template": "SELECT ⟨c0:id⟩ FROM people WHERE note = ⟨p0⟩;⟨arguments p0⟩"
+  }
+]

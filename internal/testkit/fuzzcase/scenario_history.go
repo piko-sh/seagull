@@ -22,6 +22,8 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+
+	"seagull.sh/seagull/internal/testkit/engineprofile"
 )
 
 const (
@@ -36,6 +38,18 @@ const (
 )
 
 const (
+	// historyViewByte follows all row values in the original history envelope.
+	historyViewByte = scenarioValueByte + maxRows
+
+	// historyStarView selects a view whose projected columns come from a star.
+	historyStarView = 1
+
+	// historyArrayJoinView selects an expanded array in a stored ClickHouse view.
+	historyArrayJoinView = 2
+
+	// historyViewKinds counts the original, star and array views.
+	historyViewKinds = 3
+
 	// historyRenameColumnFeature names the column rename history.
 	historyRenameColumnFeature = "rename-column"
 
@@ -45,6 +59,9 @@ const (
 
 // SchemaHistory pairs a direct declaration with a data-preserving DDL history.
 type SchemaHistory struct {
+	// StoredColumns adds a history whose native input supplies its real schema.
+	StoredColumns *StoredColumnsHistory
+
 	// Feature names the independent history coverage obligation.
 	Feature string
 
@@ -76,7 +93,15 @@ func HistorySeeds(engine string) [][]byte {
 			result = append(result, []byte{HistoryVersion, byte(operation), rows, historyValueSeed})
 		}
 	}
-	return result
+	for _, view := range []byte{historyStarView, historyArrayJoinView} {
+		if view == historyArrayJoinView && engine != engineprofile.ClickHouse {
+			continue
+		}
+		seed := make([]byte, historyViewByte+1)
+		seed[0], seed[1], seed[2], seed[scenarioValueByte], seed[historyViewByte] = HistoryVersion, historyViewLifecycle, historyRowsSeed, historyValueSeed, view
+		result = append(result, seed)
+	}
+	return append(result, storedColumnSeeds(engine)...)
 }
 
 // DecodeHistory constructs equivalent schemas with independently retained data.
@@ -90,14 +115,21 @@ func DecodeHistory(engine string, data []byte) (SchemaHistory, bool) {
 	if len(data) == 0 || len(data) > ScenarioMaxBytes || data[0] != HistoryVersion || !supportsShape(engine, shapeSelect) {
 		return SchemaHistory{}, false
 	}
+	if stored := storedColumnHistory(engine, data); stored != nil {
+		return stored.schemaHistory(engine, data), true
+	}
 	integer, nullable, suffix := "BIGINT", "BIGINT", ""
-	if engine == engineSQLite {
+	if engine == engineprofile.SQLite {
 		integer, nullable = "INTEGER", "INTEGER"
 	}
-	if engine == engineClickHouse {
+	if engine == engineprofile.ClickHouse {
 		integer, nullable, suffix = "Int64", "Nullable(Int64)", " ENGINE = MergeTree ORDER BY id"
 	}
 	schema := fmt.Sprintf("CREATE TABLE fuzz_items (id %s NOT NULL, score %s, category %s NOT NULL DEFAULT 0)%s", integer, nullable, integer, suffix)
+	if dataView := scenarioByte(data, historyViewByte) % historyViewKinds; scenarioByte(data, 1)%historyCount == historyViewLifecycle &&
+		(dataView == historyStarView || dataView == historyArrayJoinView && engine == engineprofile.ClickHouse) {
+		return historyStoredView(engine, data, schema, dataView), true
+	}
 	initial, steps, feature := historyStatements(engine, data[1:], schema, integer)
 	inserts := historyInserts(data)
 	initialInserts := append([]string(nil), inserts...)
@@ -113,7 +145,36 @@ func DecodeHistory(engine string, data []byte) (SchemaHistory, bool) {
 	query := scenarioQuery("HistoryRows", "SELECT id, score, category FROM fuzz_items ORDER BY id", nil, nil, tableColumns, true)
 	direct := Scenario{Engine: engine, Data: append([]byte(nil), data...), Schema: []string{schema}, Inserts: inserts,
 		Queries: []ScenarioQuery{query}, Relations: nil, Features: []string{"history/" + feature}}
-	return SchemaHistory{Direct: direct, Initial: []string{initial}, Inserts: initialInserts, Steps: steps, Feature: feature}, true
+	return SchemaHistory{StoredColumns: nil, Direct: direct, Initial: []string{initial}, Inserts: initialInserts, Steps: steps, Feature: feature}, true
+}
+
+// historyStoredView compares an explicit projection with the columns a stored view
+// infers.
+//
+// Takes engine (string) which selects the dialect.
+// Takes data ([]byte) which supplies the populated rows.
+// Takes schema (string) which declares the common table.
+// Takes view (byte) which selects a star or ARRAY JOIN.
+//
+// Returns SchemaHistory which observes the stored rows through both declarations.
+func historyStoredView(engine string, data []byte, schema string, view byte) SchemaHistory {
+	const createView = "CREATE VIEW fuzz_history_view AS "
+	feature := "stored-star"
+	columns := "id, score, category"
+	explicit := "SELECT " + columns + " FROM fuzz_items"
+	alternative := "SELECT * FROM fuzz_items"
+	order := "id"
+	width := tableColumns
+	if view == historyArrayJoinView {
+		feature, columns, order, width = "stored-array-join", "id, tag", "id, tag", 2
+		explicit = "SELECT id, category AS tag FROM fuzz_items UNION ALL SELECT id, id AS tag FROM fuzz_items"
+		alternative = "SELECT id, tag FROM fuzz_items ARRAY JOIN [category, id] AS tag"
+	}
+	inserts := historyInserts(data)
+	query := scenarioQuery("HistoryView", "SELECT "+columns+" FROM fuzz_history_view ORDER BY "+order, nil, nil, width, true)
+	direct := Scenario{Engine: engine, Data: append([]byte(nil), data...), Schema: []string{schema + ";", createView + explicit}, Inserts: inserts,
+		Queries: []ScenarioQuery{query}, Relations: nil, Features: []string{"history/" + feature}}
+	return SchemaHistory{StoredColumns: nil, Direct: direct, Initial: []string{schema}, Inserts: inserts, Steps: []string{createView + alternative}, Feature: feature}
 }
 
 // historyStatements writes a valid route to the same final declaration.
@@ -132,25 +193,25 @@ func historyStatements(engine string, data []byte, schema, integer string) (stri
 		return strings.Replace(schema, "score ", "previous ", 1), []string{"ALTER TABLE fuzz_items RENAME COLUMN previous TO score"}, historyRenameColumnFeature
 	case historyAddColumn:
 		initial := strings.Replace(schema, ", category "+integer+" NOT NULL DEFAULT 0", "", 1)
-		if engine == engineClickHouse {
+		if engine == engineprofile.ClickHouse {
 			return initial, []string{"ALTER TABLE fuzz_items ADD COLUMN category Int64 DEFAULT 0"}, "add-column"
 		}
-		if engine == engineDuckDB {
+		if engine == engineprofile.DuckDB {
 			return initial, []string{"ALTER TABLE fuzz_items ADD COLUMN category " + integer + " DEFAULT 0", "ALTER TABLE fuzz_items ALTER COLUMN category SET NOT NULL"}, "add-column"
 		}
 		return initial, []string{"ALTER TABLE fuzz_items ADD COLUMN category " + integer + " NOT NULL DEFAULT 0"}, "add-column"
 	case historyRenameTable:
 		rename := "ALTER TABLE fuzz_stage RENAME TO fuzz_items"
-		if engine == engineClickHouse {
+		if engine == engineprofile.ClickHouse {
 			rename = "RENAME TABLE fuzz_stage TO fuzz_items"
 		}
 		return strings.Replace(schema, "fuzz_items", "fuzz_stage", 1), []string{rename}, historyRenameTableFeature
 	case historyViewLifecycle:
 		return schema, []string{"CREATE VIEW fuzz_history_view AS SELECT id, score FROM fuzz_items", "DROP VIEW fuzz_history_view"}, "view-lifecycle"
 	case historyIndexLifecycle:
-		if engine != engineClickHouse {
+		if engine != engineprofile.ClickHouse {
 			drop := "DROP INDEX fuzz_history_index"
-			if mysqlFamily(engine) {
+			if engineprofile.InFamily(engine, engineprofile.MySQL) {
 				drop += " ON fuzz_items"
 			}
 			return schema, []string{"CREATE INDEX fuzz_history_index ON fuzz_items (category, id)", drop}, "index-lifecycle"

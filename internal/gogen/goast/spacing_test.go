@@ -29,7 +29,7 @@ import (
 	"seagull.sh/seagull/internal/testkit/scaling"
 )
 
-func TestSpaceDeclarationsPartsEveryTwoTopLevelDeclarations(t *testing.T) {
+func TestFormatTextPartsEveryTwoTopLevelDeclarationsWhenSpaced(t *testing.T) {
 	t.Parallel()
 
 	testCases := []struct {
@@ -63,6 +63,21 @@ func TestSpaceDeclarationsPartsEveryTwoTopLevelDeclarations(t *testing.T) {
 			want:   "package p\n\nimport \"fmt\"\n\nfunc a() { fmt.Println() }\n\nfunc b() {}\n",
 		},
 		{
+			name:   "a free comment after a declaration takes the blank line before it",
+			source: "package p\n\nvar a = 1\n// loose\n\nvar b = 2\n",
+			want:   "package p\n\nvar a = 1\n\n// loose\n\nvar b = 2\n",
+		},
+		{
+			name:   "unformatted one-line functions are formatted and parted",
+			source: "package p\nimport (\n\"fmt\"\n)\nfunc a()  { fmt.Println() }\nfunc b() {}\n\n\n\nfunc c() {}\n",
+			want:   "package p\n\nimport (\n\t\"fmt\"\n)\n\nfunc a() { fmt.Println() }\n\nfunc b() {}\n\nfunc c() {}\n",
+		},
+		{
+			name:   "aligned specs inside a group keep their columns",
+			source: "package p\n\nconst (\n\ta   = 1 // one\n\tbbb = 2 // two\n)\nvar c = 0X1P4\n",
+			want:   "package p\n\nconst (\n\ta   = 1 // one\n\tbbb = 2 // two\n)\n\nvar c = 0x1p4\n",
+		},
+		{
 			name:   "a comment inside a declaration is not a part",
 			source: "package p\n\nfunc a() {\n\t// inside\n}\nfunc b() {}\n",
 			want:   "package p\n\nfunc a() {\n\t// inside\n}\n\nfunc b() {}\n",
@@ -72,7 +87,7 @@ func TestSpaceDeclarationsPartsEveryTwoTopLevelDeclarations(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
 
-			spaced, err := SpaceDeclarations([]byte(testCase.source))
+			spaced, err := FormatText([]byte(testCase.source), true)
 
 			require.NoError(t, err)
 			require.Equal(t, testCase.want, string(spaced))
@@ -83,7 +98,7 @@ func TestSpaceDeclarationsPartsEveryTwoTopLevelDeclarations(t *testing.T) {
 	}
 }
 
-func TestSpaceDeclarationsRefusesSourceItCannotSpace(t *testing.T) {
+func TestFormatTextRefusesSourceItCannotSpace(t *testing.T) {
 	t.Parallel()
 
 	testCases := []struct {
@@ -98,7 +113,7 @@ func TestSpaceDeclarationsRefusesSourceItCannotSpace(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
 
-			spaced, err := SpaceDeclarations([]byte(testCase.source))
+			spaced, err := FormatText([]byte(testCase.source), true)
 
 			require.Error(t, err)
 			require.Nil(t, spaced)
@@ -109,7 +124,7 @@ func TestSpaceDeclarationsRefusesSourceItCannotSpace(t *testing.T) {
 	}
 }
 
-func TestSpaceDeclarationsTakesTimeLinearInTheDeclarations(t *testing.T) {
+func TestFormatTextSpacesInTimeLinearInTheDeclarations(t *testing.T) {
 	t.Parallel()
 
 	source := func(declarations int) []byte {
@@ -123,7 +138,7 @@ func TestSpaceDeclarationsTakesTimeLinearInTheDeclarations(t *testing.T) {
 	smaller, larger := source(2_000), source(8_000)
 
 	scaling.Linear(t,
-		func() { _, _ = SpaceDeclarations(smaller) },
-		func() { _, _ = SpaceDeclarations(larger) },
+		func() { _, _ = FormatText(smaller, true) },
+		func() { _, _ = FormatText(larger, true) },
 	)
 }

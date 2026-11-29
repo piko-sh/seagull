@@ -1,0 +1,44 @@
+[
+  {
+    "Code": "Q010",
+    "Column": 60,
+    "EndColumn": 65,
+    "EndLine": 2,
+    "Filename": "001_schema.up.sql",
+    "Line": 2,
+    "Message": "failed to interpret DDL: syntax error near \"INDEX\": PostgreSQL has no INDEX or FAMILY element in CREATE TABLE; create the index with CREATE INDEX",
+    "Origin": "migration",
+    "Severity": "error"
+  },
+  {
+    "Code": "Q010",
+    "Column": 60,
+    "EndColumn": 66,
+    "EndLine": 3,
+    "Filename": "001_schema.up.sql",
+    "Line": 3,
+    "Message": "failed to interpret DDL: syntax error near \"FAMILY\": PostgreSQL has no INDEX or FAMILY element in CREATE TABLE; create the index with CREATE INDEX",
+    "Origin": "migration",
+    "Severity": "error"
+  },
+  {
+    "Code": "Q010",
+    "Column": 19,
+    "EndColumn": 24,
+    "EndLine": 4,
+    "Filename": "001_schema.up.sql",
+    "Line": 4,
+    "Message": "failed to interpret DDL: syntax error near \"ALTER\": PostgreSQL has no ALTER PRIMARY KEY; drop the primary key and add another",
+    "Origin": "migration",
+    "Severity": "error"
+  },
+  {
+    "Code": "Q068",
+    "Column": 1,
+    "Filename": "001_schema.up.sql",
+    "Line": 5,
+    "Message": "column missing not found in table posts",
+    "Origin": "migration",
+    "Severity": "error"
+  }
+]

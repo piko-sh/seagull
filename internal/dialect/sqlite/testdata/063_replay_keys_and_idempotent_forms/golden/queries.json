@@ -8,6 +8,13 @@
       {
         "Name": "code",
         "Nullable": true,
+        "Origin": {
+          "Column": "code",
+          "Table": {
+            "Name": "plain",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -18,6 +25,13 @@
       },
       {
         "Name": "declared_code",
+        "Origin": {
+          "Column": "code",
+          "Table": {
+            "Name": "declared",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -29,6 +43,13 @@
       {
         "Name": "left_id",
         "Nullable": true,
+        "Origin": {
+          "Column": "left_id",
+          "Table": {
+            "Name": "pairs",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "integer",
@@ -40,6 +61,13 @@
       },
       {
         "Name": "rowless_left_id",
+        "Origin": {
+          "Column": "left_id",
+          "Table": {
+            "Name": "rowless",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "integer",
@@ -51,6 +79,13 @@
       },
       {
         "Name": "strict_code",
+        "Origin": {
+          "Column": "code",
+          "Table": {
+            "Name": "strict_keys",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -61,6 +96,13 @@
       },
       {
         "Name": "aliased_id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "aliased",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "bigint",
@@ -72,6 +114,13 @@
       },
       {
         "Name": "table_aliased_id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "table_aliased",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "bigint",
@@ -84,6 +133,13 @@
       {
         "Name": "descending_id",
         "Nullable": true,
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "descending",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "integer",
@@ -96,6 +152,13 @@
       {
         "Name": "short_int_id",
         "Nullable": true,
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "short_int",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "integer",
@@ -119,6 +182,13 @@
       {
         "Name": "plain_code",
         "Nullable": true,
+        "Origin": {
+          "Column": "plain_code",
+          "Table": {
+            "Name": "plain_view",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -130,6 +200,13 @@
       {
         "Name": "plain_note",
         "Nullable": true,
+        "Origin": {
+          "Column": "plain_note",
+          "Table": {
+            "Name": "plain_view",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"

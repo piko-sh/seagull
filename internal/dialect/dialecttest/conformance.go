@@ -66,7 +66,7 @@ type ElementFixture struct {
 // Fixture is the dialect-specific SQL the conformance suite runs.
 //
 // Each SQL field must be written in the dialect's syntax. Optional fields document when
-// they may be left empty; their checks report themselves skipped rather than passing.
+// they may be left empty, and their checks report themselves skipped rather than passing.
 type Fixture struct {
 	// KnownFailures maps conformance check names to reasons for expected failures. An entry
 	// must be removed when its check starts passing.
@@ -84,8 +84,8 @@ type Fixture struct {
 	// settings rather than replace them.
 	Flavour *FlavourFixture
 
-	// Spans supplies the statements the span checks examine; the checks are skipped when it
-	// is nil.
+	// Spans supplies the statements the span checks examine, and the checks are skipped when
+	// it is nil.
 	Spans *SpanFixture
 
 	// Tokeniser supplies the dialect's tokeniser for comparison with the shared lexical
@@ -93,7 +93,7 @@ type Fixture struct {
 	Tokeniser *TokeniserFixture
 
 	// DeclaredParameters supplies the queries that check how a column override reaches a
-	// parameter declaring its own type; the check is skipped when it is nil.
+	// parameter declaring its own type. The check is skipped when it is nil.
 	DeclaredParameters *DeclaredParameterFixture
 
 	// Elements describes a table whose column holds an array, list or map, or is nil for a
@@ -153,8 +153,10 @@ type Fixture struct {
 	SetReturningOrderBy string
 
 	// UnboundStatement is a statement the dialect runs without analysing, such as a SET,
-	// that holds one parameter written in the dialect's placeholder form; the generated code
-	// could not bind it, so it must be refused with a parse error naming the statement.
+	// that holds one parameter written in the dialect's placeholder form, which the
+	// generated code could not bind, so it must be refused with a parse error naming the
+	// statement.
+	//
 	// Empty skips the check.
 	UnboundStatement string
 
@@ -168,37 +170,33 @@ type Fixture struct {
 	// PlaceholderCount is the number of distinct placeholders in PlaceholderQuery.
 	PlaceholderCount int
 
-	// DerivedColumnLists reports that the dialect accepts a column list after a derived
-	// table's alias, as in (SELECT ...) AS d (a, b); the column list check covers it only
-	// then.
+	// DerivedColumnLists reports that the dialect's grammar has a column list after a
+	// derived table's alias, as in (SELECT ...) AS d (a, b). The column list check covers it
+	// only then, and not when Info.ColumnLists.NoDerivedLists refuses one.
 	DerivedColumnLists bool
 
 	// CTEColumnLists reports that the dialect accepts a column list after a CTE's name, as
-	// in WITH t (a, b) AS (...); the column list check covers it only then.
+	// in WITH t (a, b) AS (...). The column list check covers it only then.
 	CTEColumnLists bool
 
 	// TableColumnLists reports that the dialect accepts a column alias list after a table's
 	// alias, as in items AS i (a, b), which renames the table's leading columns for the
-	// query; the column list check covers it only then.
+	// query. The column list check covers it only then.
 	TableColumnLists bool
 
 	// JoinAliases reports that the dialect accepts an alias on a parenthesised join, as in
-	// (a JOIN b USING (id)) AS r, which names a relation of every column of the join; the
+	// (a JOIN b USING (id)) AS r, which names a relation of every column of the join. The
 	// aliased join check is skipped otherwise.
 	JoinAliases bool
 
-	// QuantifiedArrays reports that the dialect compares a value with each element of an
-	// array, as in id = ANY($1); the quantified array check covers it only then.
-	QuantifiedArrays bool
-
 	// RowComparisons reports that the dialect compares row values, as in (id, name) < ($1,
 	// $2) and (id, name) IN (($1, $2)), giving each parameter of one row the type of the
-	// other row's element at its position; the row comparison check is skipped otherwise.
+	// other row's element at its position. The row comparison check is skipped otherwise.
 	RowComparisons bool
 
 	// ValuesArms reports that the dialect accepts a VALUES list written as VALUES (...)
-	// where a query stands: as an arm of a set operation, as the body of a CTE that names
-	// its columns and as the anchor of a recursive one; the VALUES check is skipped
+	// where a query stands, as an arm of a set operation, as the body of a CTE that names
+	// its columns and as the anchor of a recursive one. The VALUES check is skipped
 	// otherwise.
 	ValuesArms bool
 }
@@ -249,12 +247,13 @@ type conformanceCheck struct {
 	name string
 }
 
-// conformanceChecks lists every check the suite runs, in order; the last ones check that
+// conformanceChecks lists every check the suite runs, in order. The last ones check that
 // migrations replay into the catalogue as the engine applies them.
 var conformanceChecks = []conformanceCheck{
 	{name: "StatementSplitting", run: checkStatementSplitting},
 	{name: "BeginAliasSplitsBothStatements", run: checkBeginAlias},
 	{name: "ParameterTracking", run: checkParameterTracking},
+	{name: "AnalysisMatchesGeneration", run: checkAnalysisMatchesGeneration},
 	{name: "QuotedIdentifier", run: checkQuotedIdentifier},
 	{name: "CommentStripping", run: checkCommentStripping},
 	{name: "UnterminatedBlockCommentErrors", run: checkUnterminatedBlockComment},
@@ -267,6 +266,8 @@ var conformanceChecks = []conformanceCheck{
 	{name: "NotInListBindsTheColumn", run: checkNotInList},
 	{name: "UsingJoinColumnAppearsOnce", run: checkUsingJoinColumnAppearsOnce},
 	{name: "TrailingTokensRejected", run: checkTrailingTokens},
+	{name: "DDLIfWithoutExistsRejected", run: checkDDLIfWithoutExists},
+	{name: "DDLTrailingTokensRejected", run: checkDDLTrailingTokens},
 	{name: "UnrecognisedStatementRejected", run: checkUnrecognisedStatement},
 	{name: "UnbalancedConditionRejected", run: checkUnbalancedCondition},
 	{name: "EmptyConditionRejected", run: checkEmptyCondition},
@@ -320,6 +321,7 @@ var conformanceChecks = []conformanceCheck{
 	{name: "ProjectionItemsMatchOutputColumns", run: checkProjectionItems},
 	{name: "InListSpansOnlyForSoleElements", run: checkInListSpans},
 	{name: "ValuesTupleItemsAreCommaSeparated", run: checkValuesTupleSpans},
+	{name: "PaginationSetsRowLimited", run: checkPaginationSetsRowLimited},
 	{name: "OrderByPlaceIsRecorded", run: checkOrderByPlace},
 	{name: "TemplatesRenderTheKeptSQL", run: checkTemplatesRenderTheKeptSQL},
 	{name: "ExpandedStarsReadTheStarsColumns", run: checkExpandedStarsReadTheStarsColumns},
@@ -357,19 +359,20 @@ type checkEnvironment struct {
 	inChild bool
 }
 
-// checkOutcome is the result of one check: the problems found, or why it does not apply.
+// checkOutcome is the result of one check, holding the problems found, or why it does not
+// apply.
 type checkOutcome = knownfailure.Outcome
 
 // RunConformance checks a dialect's parsing, typing, capabilities and generated SQL
 // contracts.
 //
 // Checks run as subtests. KnownFailures entries must still fail, and each must give a
-// reason; unknown entries are rejected. An unusable fixture stops the test before any
+// reason, and unknown entries are rejected. An unusable fixture stops the test before any
 // check runs. A check that panics, or whose dialect panics, fails alone, and the panic's
 // stack is logged.
 //
 // Takes t (*testing.T) which reports test failures.
-// Takes fixture (*Fixture) which supplies the dialect and its SQL; the suite does not
+// Takes fixture (*Fixture) which supplies the dialect and its SQL, and the suite does not
 // change it.
 func RunConformance(t *testing.T, fixture *Fixture) {
 	t.Helper()
@@ -386,8 +389,9 @@ func RunConformance(t *testing.T, fixture *Fixture) {
 	}
 }
 
-// validateFixture reports what makes a fixture unusable: a missing fixture, dialect or
-// flavour constructor, and a known failure that names no check or gives no reason.
+// validateFixture reports what makes a fixture unusable, such as a missing fixture,
+// dialect or flavour constructor, and a known failure that names no check or gives no
+// reason.
 //
 // Takes fixture (*Fixture) which is the fixture to validate.
 // Takes checks ([]conformanceCheck) which are the suite's checks.

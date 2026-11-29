@@ -47,8 +47,8 @@ const (
 	// hundreds of thousands of columns from a short statement.
 	maxPivotOutputColumns = 4096
 
-	// pivotNeedsValuesMessage reports a PIVOT whose output columns come from the data: an ON
-	// column without an IN list makes one column per value the data holds.
+	// pivotNeedsValuesMessage reports a PIVOT whose output columns come from the data,
+	// because an ON column without an IN list makes one column per value the data holds.
 	pivotNeedsValuesMessage = "a PIVOT ON column without an IN list makes one output column per value in the " +
 		"data, so its columns cannot be known when generating code: list the values to pivot on, such as " +
 		"ON species IN ('cod', 'hake')"
@@ -60,8 +60,8 @@ const (
 		"or give PIVOT a GROUP BY"
 )
 
-// pivotSource is what a PIVOT or UNPIVOT reads: a base table or a subquery, and the
-// columns it holds when they can be listed.
+// pivotSource is what a PIVOT or UNPIVOT reads, either a base table or a subquery, with
+// the columns it holds when they can be listed.
 type pivotSource struct {
 	// table is the base table, or nil for a subquery.
 	table *ast.TableReference
@@ -104,7 +104,7 @@ type pivotShape struct {
 	// valueLists holds each pivoted expression's IN list.
 	valueLists [][]pivotValue
 
-	// aggregates holds the aggregates; empty stands for count(*).
+	// aggregates holds the aggregates. An empty list stands for count(*).
 	aggregates []pivotAggregate
 
 	// groupColumns holds the GROUP BY columns.
@@ -177,8 +177,8 @@ func (p *parser) analysePivotStatement(analysis *ast.RawQueryAnalysis) (*ast.Raw
 	return analysis, nil
 }
 
-// parsePivotStatementSource parses the source of a PIVOT or UNPIVOT statement: a table,
-// optionally aliased, or a parenthesised query.
+// parsePivotStatementSource parses the source of a PIVOT or UNPIVOT statement, either a
+// table, optionally aliased, or a parenthesised query.
 //
 // Returns pivotSource which is the source.
 // Returns error when the source is malformed.
@@ -218,8 +218,8 @@ func (p *parser) takePivotSource(tableReference *ast.TableReference, derivedBefo
 	return source
 }
 
-// pivotSourceColumns lists a pivot source's column names: a subquery's named output
-// columns, or a table's or view's columns from the catalogue.
+// pivotSourceColumns lists a pivot source's column names, taken from a subquery's named
+// output columns or from the catalogue for a table or view.
 //
 // Takes source (pivotSource) which is the source.
 //
@@ -342,8 +342,8 @@ func (p *parser) parsePivotOnList(followers ...string) ([]token, []ast.Expressio
 	return onTokens, onColumns, valueLists, nil
 }
 
-// parsePivotValues parses the parenthesised IN list of a pivoted column: literal values,
-// each with an optional alias naming its column.
+// parsePivotValues parses the parenthesised IN list of a pivoted column, which holds
+// literal values, each with an optional alias naming its column.
 //
 // Returns []pivotValue which holds the values in order.
 // Returns error when the list is malformed.
@@ -486,7 +486,7 @@ func (p *parser) parseUnpivotInto() (nameColumn string, valueColumn string, err 
 //
 // Returns error when the clause is malformed or its columns depend on the data.
 func (p *parser) parsePivotSuffix(joinKind ast.JoinKind, source pivotSource) error {
-	defer p.dropClauseExpressions(len(p.clauseExpressions))
+	defer p.clauseExpressions.Discard(len(p.clauseExpressions))
 	unpivot := p.IsKeyword(keywordUNPIVOT)
 	keyword := p.Advance()
 	includeNulls := false
@@ -520,13 +520,13 @@ func (p *parser) parsePivotSuffix(joinKind ast.JoinKind, source pivotSource) err
 	if alias == "" {
 		alias = strings.ToLower(pivotKeyword(unpivot))
 	}
-	p.rawDerivedTables = append(p.rawDerivedTables, ast.RawDerivedTableReference{Alias: alias, ColumnNames: nil, InnerQuery: pivot,
+	p.rawDerivedTables = append(p.rawDerivedTables, ast.RawDerivedTableReference{JoinOnTrue: false, Alias: alias, ColumnNames: nil, InnerQuery: pivot,
 		JoinKind: joinKind, Using: nil})
 	return nil
 }
 
-// parseStandardPivot parses the body of a SQL-standard PIVOT: aggregates FOR column IN
-// (values) [column IN (values) ...] [GROUP BY columns].
+// parseStandardPivot parses the body of a SQL-standard PIVOT, written as aggregates FOR
+// column IN (values) [column IN (values) ...] [GROUP BY columns].
 //
 // Takes pivot (*ast.RawQueryAnalysis) which receives the query the pivot stands for.
 // Takes source (pivotSource) which is the item being pivoted.
@@ -569,8 +569,8 @@ func (p *parser) parseStandardPivot(pivot *ast.RawQueryAnalysis, source pivotSou
 	}, p.maxPivotColumns)
 }
 
-// parseStandardUnpivot parses the body of a SQL-standard UNPIVOT: value FOR name IN
-// (columns).
+// parseStandardUnpivot parses the body of a SQL-standard UNPIVOT, written as value FOR
+// name IN (columns).
 //
 // Takes pivot (*ast.RawQueryAnalysis) which receives the query the unpivot stands for.
 // Takes source (pivotSource) which is the item being unpivoted.
@@ -612,8 +612,8 @@ func (p *parser) parseStandardUnpivot(pivot *ast.RawQueryAnalysis, source pivotS
 }
 
 // aggregateText writes an aggregate as DuckDB names an unaliased one in a PIVOT's column
-// names: its tokens without spacing and the function lower-cased, with count(*) written
-// count_star().
+// names. DuckDB writes its tokens without spacing and the function lower-cased, with
+// count(*) written count_star().
 //
 // Takes tokens ([]token) which are the aggregate's tokens.
 //
@@ -634,9 +634,9 @@ func aggregateText(tokens []token) string {
 	return text
 }
 
-// fillPivotAnalysis fills an analysis with the query a PIVOT stands for: the grouping
-// columns, then one column for each combination of the IN lists' values and each
-// aggregate, typed by the aggregate over the source.
+// fillPivotAnalysis fills an analysis with the query a PIVOT stands for. Its columns are
+// the grouping columns, then one column for each combination of the IN lists' values and
+// each aggregate, typed by the aggregate over the source.
 //
 // The number of value columns is worked out, without overflowing, before any is made, so
 // a pivot over long IN lists is refused rather than built.
@@ -714,8 +714,8 @@ func countStar() ast.Expression {
 	return &ast.FunctionCallExpression{FunctionName: "count", Schema: "", Arguments: nil, FilterExpression: nil, Span: ast.Span{}}
 }
 
-// implicitPivotGroup lists the columns a PIVOT without GROUP BY groups by: every column
-// of its source that it neither pivots on nor aggregates.
+// implicitPivotGroup lists the columns a PIVOT without GROUP BY groups by. These are all
+// the columns of its source that it neither pivots on nor aggregates.
 //
 // Takes source (pivotSource) which is what the pivot reads.
 // Takes onColumns ([]ast.Expression) which are the pivoted expressions.
@@ -743,7 +743,7 @@ func implicitPivotGroup(source pivotSource, onColumns []ast.Expression, aggregat
 	return groupColumns, true
 }
 
-// pivotValueColumns makes a PIVOT's value columns: one for each combination of the IN
+// pivotValueColumns makes a PIVOT's value columns, one for each combination of the IN
 // lists' values and each aggregate, typed by the aggregate.
 //
 // Takes valueLists ([][]pivotValue) which holds each pivoted column's values.
@@ -780,7 +780,8 @@ func markColumns(used map[string]bool, names []string) {
 }
 
 // pivotCombinations names each combination of the IN lists' values, in the order DuckDB
-// makes their columns: the values joined by underscores, the first list varying slowest.
+// makes their columns, as the values joined by underscores with the first list varying
+// slowest.
 //
 // Takes valueLists ([][]pivotValue) which holds each pivoted column's values.
 //
@@ -815,9 +816,9 @@ func applyPivotSource(analysis *ast.RawQueryAnalysis, source pivotSource) {
 	analysis.RawTableValuedFunctions = append(analysis.RawTableValuedFunctions, source.functions...)
 }
 
-// fillUnpivotAnalysis fills an analysis with the query an UNPIVOT stands for: the
-// source's other columns, the name column, and the value column, typed as the common type
-// of the unpivoted columns.
+// fillUnpivotAnalysis fills an analysis with the query an UNPIVOT stands for. Its columns
+// are the source's other columns, the name column, and the value column, typed as the
+// common type of the unpivoted columns.
 //
 // Takes analysis (*ast.RawQueryAnalysis) which receives the query.
 // Takes source (pivotSource) which is what the unpivot reads.

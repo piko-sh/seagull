@@ -22,9 +22,10 @@ import "errors"
 
 var (
 	// ErrRefused is wrapped by the error a built-in emitter's Emit returns for a request it
-	// refuses rather than fails to write: one it cannot emit as it is, such as a nil query
-	// or a naming plan that does not fit, and one its CheckerPort finds an error problem
-	// with.
+	// refuses rather than fails to write.
+	//
+	// Such a request is one it cannot emit as it is, such as a nil query or a naming plan
+	// that does not fit, or one its CheckerPort finds an error problem with.
 	//
 	// A caller tells a refusal from a failure to generate the code with errors.Is.
 	ErrRefused = errors.New("the emitter refuses the request")

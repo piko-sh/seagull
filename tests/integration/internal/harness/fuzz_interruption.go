@@ -30,6 +30,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"seagull.sh/seagull/internal/testkit/engineprofile"
 	"seagull.sh/seagull/sdk/migrate"
 )
 
@@ -42,9 +43,6 @@ const (
 
 	// interruptionWait bounds how long the check waits for the slow statement to start.
 	interruptionWait = 10 * time.Second
-
-	// interruptionDeadline bounds one interrupted run and its recovery.
-	interruptionDeadline = time.Minute
 
 	// interruptionCancel interrupts the run by cancelling its context.
 	interruptionCancel = "cancel"
@@ -62,10 +60,10 @@ var (
 
 	// interruptionEngines lists the engines whose sessions the check can end mid-statement.
 	interruptionEngines = map[string]interruptionEngine{
-		enginePostgres:    postgresInterruption(),
-		engineTimescaleDB: postgresInterruption(),
-		engineMySQL:       mysqlInterruption(),
-		engineMariaDB:     mysqlInterruption(),
+		engineprofile.Postgres:    postgresInterruption(),
+		engineprofile.TimescaleDB: postgresInterruption(),
+		engineprofile.MySQL:       mysqlInterruption(),
+		engineprofile.MariaDB:     mysqlInterruption(),
 	}
 )
 
@@ -108,10 +106,10 @@ func CheckMigrationInterruption(t *testing.T, suite NativeFuzzSuite) {
 // Takes engine (interruptionEngine) which sleeps and ends sessions.
 // Takes mode (string) which is cancel or kill.
 //
-// Concurrency: runs the migration in a goroutine and waits for it before returning.
+// Spawns a goroutine to run the migration and waits for it before returning.
 func runInterruption(t *testing.T, suite NativeFuzzSuite, engine interruptionEngine, mode string) {
 	t.Helper()
-	ctx, cancel := context.WithTimeoutCause(t.Context(), scaled(interruptionDeadline), errFuzzInputDeadline)
+	ctx, cancel := withBudget(t.Context(), BudgetInterruption, errFuzzInputDeadline)
 	defer cancel()
 	database, connection := suite.OpenNative(t)
 	files := fstest.MapFS{
@@ -134,7 +132,6 @@ func runInterruption(t *testing.T, suite NativeFuzzSuite, engine interruptionEng
 	}()
 	finished := false
 	defer func() {
-
 		stop(errInterrupted)
 		if !finished {
 			<-done

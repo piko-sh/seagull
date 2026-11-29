@@ -26,6 +26,7 @@ import (
 	"seagull.sh/seagull/sdk/dialect"
 	"seagull.sh/seagull/sdk/dialect/dialect_engine_mysql"
 	"seagull.sh/seagull/tests/integration/internal/harness"
+	"seagull.sh/seagull/tests/integration/internal/harness/mysqlparams"
 )
 
 func TestMySQLInferredNumericTypesMatchTheServer(t *testing.T) {
@@ -40,4 +41,12 @@ func TestMySQLInferredNumericTypesMatchTheServer(t *testing.T) {
 		Queries:   harness.MySQLNumericProbes(),
 		Width:     false,
 	})
+}
+
+func TestMySQLPreparedParameterTypesMatchTheServer(t *testing.T) {
+	mysqlparams.Check(t, testConnectionString, func() dialect.Dialect { return dialect_engine_mysql.New() })
+}
+
+func TestBoundDayIntervalResultTypes(t *testing.T) {
+	mysqlparams.CheckDayIntervalResultTypes(t, openMigrationDatabase(t), "DATE", "DATETIME")
 }

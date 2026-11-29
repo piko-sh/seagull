@@ -57,13 +57,13 @@ const (
 	logLevelFlag = "log-level"
 )
 
-// invocation is one run of the CLI: the streams, the global flags and the options the
-// binary was built with.
+// invocation is one run of the CLI, holding the streams, the global flags and the options
+// the binary was built with.
 type invocation struct {
 	// streams holds the standard streams. Stderr is the redactor.
 	streams output.IO
 
-	// input reads the answers to prompts from standard input; it is created on the first
+	// input reads the answers to prompts from standard input. It is created on the first
 	// prompt.
 	input *bufio.Reader
 
@@ -197,8 +197,8 @@ func (inv *invocation) path(name string) string {
 	return filepath.Join(inv.directory, name)
 }
 
-// display shortens a path for printing: relative to the working directory when it is
-// inside it.
+// display shortens a path for printing, making it relative to the working directory when
+// it is inside it.
 //
 // Takes name (string) which is an absolute path.
 //
@@ -267,7 +267,8 @@ func newLogger(writer io.Writer, level slog.Level) *slog.Logger {
 }
 
 // logLevels maps a --log-level value to the levels the migration and seed run time and
-// the generator log at. An explicit value sets both; without one, each keeps its default.
+// the generator log at. An explicit value sets both, and without one each keeps its
+// default.
 //
 // Takes name (string) which is the --log-level value, or empty when it is absent.
 //
@@ -327,8 +328,8 @@ func exitCodeFor(err error) int {
 //
 // Takes err (error) which matches context.Canceled.
 //
-// Returns string which is the error's message, or empty when the message is only the
-// cancellation's own: the context's error, or the signal that caused it.
+// Returns string which is the error's message, or empty when the message says no more
+// than the context's error or the signal that caused the cancellation.
 func cancellationDetail(err error) string {
 	message := err.Error()
 	if message == context.Canceled.Error() {

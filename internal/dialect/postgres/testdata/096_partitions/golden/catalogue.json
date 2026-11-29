@@ -135,6 +135,13 @@
               "SQLType": {
                 "Category": "text",
                 "EngineName": "text"
+              },
+              "Source": {
+                "Column": "note",
+                "Table": {
+                  "Name": "measurements",
+                  "Schema": "public"
+                }
               }
             }
           ],
@@ -202,6 +209,13 @@
                 "Category": "integer",
                 "EngineName": "int8",
                 "Width": 64
+              },
+              "Source": {
+                "Column": "id",
+                "Table": {
+                  "Name": "measurements",
+                  "Schema": "public"
+                }
               }
             },
             {
@@ -215,6 +229,13 @@
                 "Category": "temporal",
                 "EngineName": "date",
                 "Temporal": "date"
+              },
+              "Source": {
+                "Column": "taken_on",
+                "Table": {
+                  "Name": "measurements",
+                  "Schema": "public"
+                }
               }
             },
             {
@@ -228,6 +249,13 @@
               "SQLType": {
                 "Category": "decimal",
                 "EngineName": "numeric"
+              },
+              "Source": {
+                "Column": "reading",
+                "Table": {
+                  "Name": "measurements",
+                  "Schema": "public"
+                }
               }
             },
             {
@@ -241,6 +269,13 @@
               "SQLType": {
                 "Category": "text",
                 "EngineName": "text"
+              },
+              "Source": {
+                "Column": "note",
+                "Table": {
+                  "Name": "measurements",
+                  "Schema": "public"
+                }
               }
             }
           ],

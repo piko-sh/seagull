@@ -8,6 +8,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "users",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "uuid",
           "EngineName": "uuid"
@@ -18,6 +25,13 @@
       },
       {
         "Name": "name",
+        "Origin": {
+          "Column": "name",
+          "Table": {
+            "Name": "users",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -28,6 +42,13 @@
       },
       {
         "Name": "email",
+        "Origin": {
+          "Column": "email",
+          "Table": {
+            "Name": "users",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"

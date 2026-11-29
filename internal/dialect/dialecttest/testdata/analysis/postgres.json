@@ -1,0 +1,463 @@
+{
+  "databases": [
+    {
+      "analysis": {
+        "catalogue": {
+          "default_schema": "public",
+          "extensions": {},
+          "identifiers": {
+            "insensitive": false,
+            "unquoted": "lower"
+          },
+          "schemas": {
+            "public": {
+              "composite_types": {},
+              "domains": {},
+              "enums": {},
+              "functions": {},
+              "name": "public",
+              "sequences": {},
+              "tables": {
+                "items": {
+                  "columns": [
+                    {
+                      "array_dimensions": 0,
+                      "comment": "",
+                      "generated_kind": "none",
+                      "has_default": false,
+                      "hidden": false,
+                      "is_array": false,
+                      "is_generated": false,
+                      "name": "id",
+                      "non_null_elements": null,
+                      "nullable": false,
+                      "nullable_override": null,
+                      "origin": {
+                        "filename": "001_items.up.sql",
+                        "index": 0,
+                        "statement": 0
+                      },
+                      "source": null,
+                      "sql_type": {
+                        "binary_form": false,
+                        "category": "integer",
+                        "element_type": null,
+                        "engine_name": "int4",
+                        "enum_values": [],
+                        "key_type": null,
+                        "length": null,
+                        "monetary": false,
+                        "network": "none",
+                        "nullable": false,
+                        "precision": null,
+                        "scale": null,
+                        "schema": "",
+                        "struct_fields": [],
+                        "temporal": "none",
+                        "time_zone": false,
+                        "union_members": [],
+                        "unsigned": false,
+                        "width": 32
+                      },
+                      "sql_type_override": "",
+                      "write_only": false
+                    },
+                    {
+                      "array_dimensions": 0,
+                      "comment": "",
+                      "generated_kind": "none",
+                      "has_default": false,
+                      "hidden": false,
+                      "is_array": false,
+                      "is_generated": false,
+                      "name": "name",
+                      "non_null_elements": null,
+                      "nullable": true,
+                      "nullable_override": null,
+                      "origin": {
+                        "filename": "001_items.up.sql",
+                        "index": 0,
+                        "statement": 0
+                      },
+                      "source": null,
+                      "sql_type": {
+                        "binary_form": false,
+                        "category": "text",
+                        "element_type": null,
+                        "engine_name": "text",
+                        "enum_values": [],
+                        "key_type": null,
+                        "length": null,
+                        "monetary": false,
+                        "network": "none",
+                        "nullable": false,
+                        "precision": null,
+                        "scale": null,
+                        "schema": "",
+                        "struct_fields": [],
+                        "temporal": "none",
+                        "time_zone": false,
+                        "union_members": [],
+                        "unsigned": false,
+                        "width": 0
+                      },
+                      "sql_type_override": "",
+                      "write_only": false
+                    }
+                  ],
+                  "columns_reason": "",
+                  "comment": "",
+                  "constraints": [
+                    {
+                      "columns": [
+                        "id"
+                      ],
+                      "foreign_columns": [],
+                      "foreign_table": "",
+                      "kind": "primary-key",
+                      "name": "items_pkey",
+                      "origin": {
+                        "filename": "001_items.up.sql",
+                        "index": 0,
+                        "statement": 0
+                      }
+                    }
+                  ],
+                  "indexes": [],
+                  "is_virtual": false,
+                  "is_without_row_id": false,
+                  "name": "items",
+                  "origin": {
+                    "filename": "001_items.up.sql",
+                    "index": 0,
+                    "statement": 0
+                  },
+                  "partition_of": null,
+                  "primary_key": [
+                    "id"
+                  ],
+                  "schema": "public",
+                  "virtual_module_name": ""
+                }
+              },
+              "views": {}
+            }
+          },
+          "search_path": [
+            "public"
+          ]
+        },
+        "diagnostics": [
+          {
+            "code": "Q001",
+            "column": 8,
+            "end_column": 22,
+            "end_line": 4,
+            "filename": "items.sql",
+            "line": 4,
+            "message": "unknown column \"missing_column\"",
+            "origin": "query",
+            "severity": "warning",
+            "subject": {
+              "kind": "column",
+              "name": "missing_column",
+              "reason": "unknown"
+            },
+            "suggestion": "check the spelling, and check that a migration creates it"
+          }
+        ],
+        "queries": [
+          {
+            "allowed_columns": [],
+            "command": "one",
+            "description": "",
+            "directive_line": 1,
+            "dynamic_runtime": false,
+            "filename": "items.sql",
+            "group_by_key": [],
+            "is_dynamic": false,
+            "name": "GetItem",
+            "optional": false,
+            "output_columns": [
+              {
+                "embed_is_outer": false,
+                "embed_table": "",
+                "is_embedded": false,
+                "name": "id",
+                "nullable": false,
+                "origin": {
+                  "column": "id",
+                  "table": {
+                    "name": "items",
+                    "schema": "public"
+                  }
+                },
+                "source_column": "id",
+                "source_qualifier": "items",
+                "source_schema": "",
+                "source_table": "items",
+                "sql_type": {
+                  "binary_form": false,
+                  "category": "integer",
+                  "element_type": null,
+                  "engine_name": "int4",
+                  "enum_values": [],
+                  "key_type": null,
+                  "length": null,
+                  "monetary": false,
+                  "network": "none",
+                  "nullable": false,
+                  "precision": null,
+                  "scale": null,
+                  "schema": "",
+                  "struct_fields": [],
+                  "temporal": "none",
+                  "time_zone": false,
+                  "union_members": [],
+                  "unsigned": false,
+                  "width": 32
+                }
+              },
+              {
+                "embed_is_outer": false,
+                "embed_table": "",
+                "is_embedded": false,
+                "name": "name",
+                "nullable": true,
+                "origin": {
+                  "column": "name",
+                  "table": {
+                    "name": "items",
+                    "schema": "public"
+                  }
+                },
+                "source_column": "name",
+                "source_qualifier": "items",
+                "source_schema": "",
+                "source_table": "items",
+                "sql_type": {
+                  "binary_form": false,
+                  "category": "text",
+                  "element_type": null,
+                  "engine_name": "text",
+                  "enum_values": [],
+                  "key_type": null,
+                  "length": null,
+                  "monetary": false,
+                  "network": "none",
+                  "nullable": false,
+                  "precision": null,
+                  "scale": null,
+                  "schema": "",
+                  "struct_fields": [],
+                  "temporal": "none",
+                  "time_zone": false,
+                  "union_members": [],
+                  "unsigned": false,
+                  "width": 0
+                }
+              }
+            ],
+            "output_items": [
+              0,
+              1
+            ],
+            "parameters": [
+              {
+                "context": "comparison",
+                "default_limit": null,
+                "is_optional": false,
+                "is_slice": false,
+                "kind": "none",
+                "max_limit": null,
+                "name": "id",
+                "non_null_elements": null,
+                "nullable": false,
+                "number": 1,
+                "origin": {
+                  "column": "id",
+                  "table": {
+                    "name": "items",
+                    "schema": "public"
+                  }
+                },
+                "placeholder": "",
+                "sortable_columns": [],
+                "sql_type": {
+                  "binary_form": false,
+                  "category": "integer",
+                  "element_type": null,
+                  "engine_name": "int4",
+                  "enum_values": [],
+                  "key_type": null,
+                  "length": null,
+                  "monetary": false,
+                  "network": "none",
+                  "nullable": false,
+                  "precision": null,
+                  "scale": null,
+                  "schema": "",
+                  "struct_fields": [],
+                  "temporal": "none",
+                  "time_zone": false,
+                  "union_members": [],
+                  "unsigned": false,
+                  "width": 32
+                }
+              }
+            ],
+            "placeholders": [
+              {
+                "name": "",
+                "number": 1,
+                "span": {
+                  "column": 39,
+                  "end_column": 41,
+                  "end_line": 2,
+                  "line": 2
+                }
+              }
+            ],
+            "projections": [
+              {
+                "column": 8,
+                "end_column": 10,
+                "end_line": 2,
+                "line": 2
+              },
+              {
+                "column": 12,
+                "end_column": 16,
+                "end_line": 2,
+                "line": 2
+              }
+            ],
+            "read_only": true,
+            "reads_result_rows": false,
+            "result_shape": {
+              "compound": false,
+              "distinct": false,
+              "grouped": [],
+              "named": [],
+              "ordinal": false
+            },
+            "row_shape": {
+              "compound": false,
+              "grouped": false,
+              "items_shape_rows": false,
+              "limit_parameter": 0,
+              "literal_limit": null,
+              "order_adds_rows": false,
+              "picks_rows": false,
+              "quantifier": "none"
+            },
+            "span": {
+              "column": 1,
+              "end_column": 41,
+              "end_line": 2,
+              "line": 2
+            },
+            "sql": "-- sgl.query(name: GetItem, command: one)\nSELECT id, name FROM items WHERE id = $1;",
+            "statement": "SELECT"
+          },
+          {
+            "allowed_columns": [],
+            "command": "many",
+            "description": "",
+            "directive_line": 3,
+            "dynamic_runtime": false,
+            "filename": "items.sql",
+            "group_by_key": [],
+            "is_dynamic": false,
+            "name": "Broken",
+            "optional": false,
+            "output_columns": [
+              {
+                "embed_is_outer": false,
+                "embed_table": "",
+                "is_embedded": false,
+                "name": "missing_column",
+                "nullable": true,
+                "origin": {
+                  "column": "",
+                  "table": {
+                    "name": "",
+                    "schema": ""
+                  }
+                },
+                "source_column": "",
+                "source_qualifier": "",
+                "source_schema": "",
+                "source_table": "",
+                "sql_type": {
+                  "binary_form": false,
+                  "category": "unknown",
+                  "element_type": null,
+                  "engine_name": "",
+                  "enum_values": [],
+                  "key_type": null,
+                  "length": null,
+                  "monetary": false,
+                  "network": "none",
+                  "nullable": false,
+                  "precision": null,
+                  "scale": null,
+                  "schema": "",
+                  "struct_fields": [],
+                  "temporal": "none",
+                  "time_zone": false,
+                  "union_members": [],
+                  "unsigned": false,
+                  "width": 0
+                }
+              }
+            ],
+            "output_items": [
+              0
+            ],
+            "parameters": [],
+            "placeholders": [],
+            "projections": [
+              {
+                "column": 8,
+                "end_column": 22,
+                "end_line": 4,
+                "line": 4
+              }
+            ],
+            "read_only": true,
+            "reads_result_rows": false,
+            "result_shape": {
+              "compound": false,
+              "distinct": false,
+              "grouped": [],
+              "named": [],
+              "ordinal": false
+            },
+            "row_shape": {
+              "compound": false,
+              "grouped": false,
+              "items_shape_rows": false,
+              "limit_parameter": 0,
+              "literal_limit": null,
+              "order_adds_rows": false,
+              "picks_rows": false,
+              "quantifier": "none"
+            },
+            "span": {
+              "column": 1,
+              "end_column": 33,
+              "end_line": 4,
+              "line": 4
+            },
+            "sql": "-- sgl.query(Broken, many)\nSELECT missing_column FROM items;",
+            "statement": "SELECT"
+          }
+        ]
+      },
+      "dialect": "postgres",
+      "name": "store"
+    }
+  ],
+  "version": 1
+}

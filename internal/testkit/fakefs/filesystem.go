@@ -26,7 +26,7 @@ import (
 )
 
 // FileReader serves file contents and directory listings from maps. A path listed in
-// ReadFileErrors or ReadDirErrors fails with that error; any other unknown path fails
+// ReadFileErrors or ReadDirErrors fails with that error, and any other unknown path fails
 // with os.ErrNotExist.
 type FileReader struct {
 	// Files maps paths to file content.
@@ -115,8 +115,8 @@ func (entry *DirEntry) Type() fs.FileMode {
 	return 0
 }
 
-// Info returns the entry's file information: its name and kind, with no size and a zero
-// modification time.
+// Info returns the entry's file information, which holds its name and kind, with no size
+// and a zero modification time.
 //
 // Returns fs.FileInfo which describes the entry.
 // Returns error which is always nil.

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"case_runner/db"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -8,8 +9,6 @@ import (
 	"os"
 
 	_ "github.com/jackc/pgx/v5/stdlib"
-
-	"case_runner/db"
 )
 
 func outcome(value any, err error) any {
@@ -50,7 +49,13 @@ func main() {
 	fetchZero, fetchZeroErr := queries.CountFetchZero(ctx)
 	plain, plainErr := queries.CountPlain(ctx)
 
+	kept, keptErr := queries.CountKept(ctx)
+	windows, windowsErr := queries.WindowCounts(ctx)
+	lateral, lateralErr := queries.LateralCounts(ctx)
 	result := map[string]any{
+		"count_kept":       outcome(kept, keptErr),
+		"windows":          outcome(windows, windowsErr),
+		"lateral":          outcome(lateral, lateralErr),
 		"nested_right":     outcome(right, rightErr),
 		"nested_full":      outcome(full, fullErr),
 		"nested_derived":   outcome(derived, derivedErr),

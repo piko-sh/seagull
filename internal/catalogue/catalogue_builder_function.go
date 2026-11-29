@@ -19,6 +19,7 @@
 package catalogue
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -43,7 +44,7 @@ import (
 
 const (
 	// maxBodyStatements bounds how many statements of a SQL function body are analysed one
-	// by one; a longer body is classified by a scan of its text.
+	// by one, and a longer body is classified by a scan of its text.
 	maxBodyStatements = 256
 )
 
@@ -81,7 +82,7 @@ var (
 	//
 	// Keywords such as comment, lock, call and copy can also be column names. They count
 	// only at the start of a statement with the required following word, matched without
-	// regard to case. Each map value names that word; an empty value allows any operand.
+	// regard to case. Each map value names that word, and an empty value allows any operand.
 	statementKeywords = map[string]string{
 		"execute": "", "call": "", "copy": "", "refresh": "MATERIALIZED", "lock": "", "notify": "",
 		"grant": "", "revoke": "", "vacuum": "", "reindex": "", "cluster": "", "import": "FOREIGN",
@@ -94,8 +95,8 @@ var (
 		"vacuum": {}, "reindex": {}, "cluster": {},
 	}
 
-	// statementOpeners holds the words after which a procedural body starts a statement:
-	// those that open a block, a branch or the body of a loop.
+	// statementOpeners holds the words after which a procedural body starts a statement,
+	// which are those that open a block, a branch or the body of a loop.
 	statementOpeners = map[string]struct{}{
 		"begin": {}, "then": {}, "else": {}, "loop": {}, "do": {}, "repeat": {},
 	}
@@ -118,21 +119,22 @@ var (
 	}
 )
 
-// bodyScanner reads a function body with the dialect's lexical rules: the names the body
-// calls and whether it changes data. Strings, comments and quoted identifiers are told
-// apart from code, so a word inside a string literal or a comment is never taken for a
-// call or a statement.
+// bodyScanner reads a function body with the dialect's lexical rules to find the names
+// the body calls and whether it changes data.
+//
+// Strings, comments and quoted identifiers are told apart from code, so a word inside a
+// string literal or a comment is never taken for a call or a statement.
 type bodyScanner struct {
 	// builtinTypes holds the dialect's built-in type names, so a type with a modifier, such
 	// as numeric(10, 2) in a declaration, is not taken for a call.
 	builtinTypes *ast.TypeCatalogue
 
-	// builtinFunctions holds the dialect's built-in functions; a name that is both a type
-	// and a function is still a call.
+	// builtinFunctions holds the dialect's built-in functions, and a name that is both a
+	// type and a function is still a call.
 	builtinFunctions *ast.FunctionCatalogue
 
 	// wordOperators holds the dialect's further comparison operators that are spelt as a
-	// word, such as ILIKE, in lower case: after a statement keyword they show the keyword is
+	// word, such as ILIKE, in lower case. After a statement keyword they show the keyword is
 	// an operand, as the expression continuations do.
 	wordOperators map[string]struct{}
 
@@ -146,12 +148,11 @@ type bodyScanner struct {
 
 // newBodyScanner returns the body scanner for a dialect.
 //
-// Takes engine (dialect.DialectPort) which supplies the lexical rules and the built-in
-// types and functions.
+// Takes engine (dialect.DialectPort) which supplies the built-in types and functions.
+// Takes info (*dialect.Info) which supplies the lexical rules and operators.
 //
 // Returns bodyScanner which is ready to scan bodies.
-func newBodyScanner(engine dialect.DialectPort) bodyScanner {
-	info := engine.Info()
+func newBodyScanner(engine dialect.DialectPort, info *dialect.Info) bodyScanner {
 	return bodyScanner{
 		builtinTypes:     engine.BuiltinTypes(),
 		builtinFunctions: engine.BuiltinFunctions(),
@@ -162,7 +163,7 @@ func newBodyScanner(engine dialect.DialectPort) bodyScanner {
 }
 
 // calledFunctions extracts the names of the functions a body calls, as the dialect reads
-// them: a word folded as the dialect folds an unquoted name, and a quoted name as
+// them, with a word folded as the dialect folds an unquoted name, and a quoted name as
 // written.
 //
 // The names let the data-access call graph flow a writing callee's classification to the
@@ -258,9 +259,9 @@ func (scanner bodyScanner) isCall(token sqllex.Token, name string) bool {
 	return isFunction
 }
 
-// nameText returns the name a token spells as the dialect reads it: a word folded as the
-// dialect folds an unquoted name, or a quoted identifier as written between its quotes,
-// with each doubled quote read as one.
+// nameText returns the name a token spells as the dialect reads it. A word is folded as
+// the dialect folds an unquoted name, and a quoted identifier is read as written between
+// its quotes, with each doubled quote read as one.
 //
 // Takes token (sqllex.Token) which is a word or quoted identifier.
 //
@@ -272,10 +273,10 @@ func (scanner bodyScanner) nameText(token sqllex.Token) string {
 	return scanner.identifiers.Fold(token.Raw, false)
 }
 
-// dataAccess classifies a body by whether it changes data: whether it holds a
-// data-changing statement keyword as a word outside its strings and comments, or starts a
-// statement with another keyword that writes or runs SQL the scan cannot read, such as
-// EXECUTE, CALL or COPY.
+// dataAccess classifies a body by whether it changes data. A body changes data when it
+// holds a data-changing statement keyword as a word outside its strings and comments, or
+// starts a statement with another keyword that writes or runs SQL the scan cannot read,
+// such as EXECUTE, CALL or COPY.
 //
 // Takes body (string) which holds the function body text to scan.
 //
@@ -296,8 +297,8 @@ func (scanner bodyScanner) dataAccess(body string) sqlmodel.FunctionDataAccess {
 }
 
 // startsWritingStatement reports whether a word starts a statement that writes or runs
-// SQL a scan cannot read: whether it is a statement keyword, where a statement starts,
-// and followed by what that statement needs.
+// SQL a scan cannot read. Such a word is a statement keyword, sits where a statement
+// starts, and is followed by what that statement needs.
 //
 // Takes tokens ([]sqllex.Token) which are the body's significant tokens.
 // Takes index (int) which is the word's position.
@@ -323,8 +324,8 @@ func (scanner bodyScanner) startsWritingStatement(tokens []sqllex.Token, index i
 	return scanner.beginsOperand(next)
 }
 
-// beginsOperand reports whether a token can begin what a statement keyword acts on: a
-// name, a string, a parameter or an opening parenthesis, but not an operator, the
+// beginsOperand reports whether a token can begin what a statement keyword acts on, such
+// as a name, a string, a parameter or an opening parenthesis, but not an operator, the
 // dialect's word operators included, or a word that continues an expression.
 //
 // Takes token (sqllex.Token) which is the token after the keyword.
@@ -344,52 +345,86 @@ func (scanner bodyScanner) beginsOperand(token sqllex.Token) bool {
 	}
 }
 
-// applyCreateFunction adds or replaces a function signature in the catalogue, resolving
-// the function body for SQL-language functions. A CREATE FUNCTION IF NOT EXISTS of a
-// signature already present leaves it in place.
+// applyCreateFunction registers the function signature and resolves its SQL body when
+// present.
 //
-// Functions are filed under the key the catalogue's identifier rules give their name, as
-// relations are, so PostgreSQL's quoted "Foo"() and unquoted foo() are two functions
-// under two keys, and an overload is replaced only by one whose name those rules match.
-// Argument and return types naming a catalogue enum, composite type or domain are
-// resolved to it.
+// The dialect's identifier rules distinguish overloads. IF NOT EXISTS preserves an
+// existing signature. Argument and return types resolve against catalogue enums,
+// composites and domains.
 //
-// Takes mutation (*ast.CatalogueMutation) which holds the function signature and body.
+// Takes mutation (*ast.CreateFunction) which holds the function signature and body.
+// Takes origin (sqlmodel.MigrationOrigin) which identifies the migration that declared
+// the object.
 //
 // Returns error when the mutation is missing a function signature.
-func (b *catalogueBuilder) applyCreateFunction(ctx context.Context, mutation *ast.CatalogueMutation) error {
-	schema := b.resolveSchema(mutation.SchemaName)
+func (b *catalogueBuilder) applyCreateFunction(ctx context.Context, mutation *ast.CreateFunction, origin sqlmodel.MigrationOrigin) error {
+	schema := b.resolveSchema(mutation.Name.Schema)
 	if mutation.Function == nil || mutation.Function.Function == nil {
 		return refused(errMalformedMutation, "CREATE FUNCTION mutation missing function signature")
 	}
 	function := mutation.Function.Function
-	function.Origin = mutation.Origin
+	function.Origin = origin
 
 	if function.IsStrict {
 		function.NullableBehaviour = sqlmodel.FunctionNullableReturnsNullOnNull
 	}
 
-	b.attachReturnsTableColumns(schema, mutation)
+	b.attachReturnsTableColumns(schema, mutation, origin)
 	b.resolveFunctionTypes(function)
+
 	b.resolveFunctionBody(ctx, mutation.Function)
 
 	if function.MinArguments == 0 {
 		function.MinArguments = leadingRequiredArguments(function.Arguments)
 	}
 
-	functionName := b.key(function.Name)
-	existing := schema.Functions[functionName]
-
-	for index, overload := range existing {
+	functionName := b.key(mutation.Name.Name)
+	if !b.info.FunctionOverloads {
+		return b.placeOnlyFunction(schema, functionName, mutation)
+	}
+	for index, overload := range schema.Functions[functionName] {
 		if b.sameName(overload.Name, function.Name) && resolve.ArgumentTypesMatch(overload.Arguments, function.Arguments) {
-			if !mutation.IfNotExists {
+			switch {
+			case mutation.IfNotExists:
+			case !mutation.Replaces:
+				return duplicateObject("function %s already exists with the same argument types", function.Name)
+			default:
+				delete(b.procedureInputs, overload)
 				schema.Functions[functionName][index] = function
+				b.rememberProcedureInputs(function, mutation.ProcedureInputs)
 			}
 			return nil
 		}
 	}
 
 	schema.Functions[functionName] = append(schema.Functions[functionName], function)
+	b.rememberProcedureInputs(function, mutation.ProcedureInputs)
+	return nil
+}
+
+// placeOnlyFunction files a function on an engine without overloads, where a function of
+// the name, whatever its arguments, is refused unless the statement says OR REPLACE,
+// which replaces it. A procedure and a function keep apart, as MySQL keeps them.
+//
+// Takes schema (*sqlmodel.Schema) which is the schema the function goes to.
+// Takes key (string) which is the function's catalogue key.
+// Takes mutation (*ast.CreateFunction) which holds the function.
+//
+// Returns error when a function of the name exists and the statement is refused.
+func (*catalogueBuilder) placeOnlyFunction(schema *sqlmodel.Schema, key string, mutation *ast.CreateFunction) error {
+	function := mutation.Function.Function
+	index := slices.IndexFunc(schema.Functions[key], func(existing *sqlmodel.Function) bool {
+		return existing.IsProcedure == function.IsProcedure
+	})
+	switch {
+	case index < 0:
+		schema.Functions[key] = append(schema.Functions[key], function)
+	case mutation.IfNotExists:
+	case !mutation.Replaces:
+		return duplicateObject("function %s already exists", function.Name)
+	default:
+		schema.Functions[key][index] = function
+	}
 	return nil
 }
 
@@ -405,21 +440,16 @@ func (b *catalogueBuilder) resolveFunctionTypes(function *sqlmodel.Function) {
 	function.ReturnType = b.resolveNestedTypeName(function.ReturnType, 0)
 }
 
-// attachReturnsTableColumns translates inline RETURNS TABLE (col type, ...) column lists,
-// and the columns several output parameters give a function returning one row or a set of
-// rows, into a synthetic composite type stored in the same schema, and points the
-// function signature's ReturnType at that composite.
-//
-// Downstream catalogue consumers (TableValuedFunctionColumnsFromCatalogue,
-// resolveCompositeColumns) can then resolve the function's output columns via the
-// existing composite-type lookup path. This avoids introducing a new catalogue entity for
-// set-returning UDF columns while still keeping the data persistent and discoverable.
+// attachReturnsTableColumns represents RETURNS TABLE columns or multiple output
+// parameters as a composite return type in the function's schema.
 //
 // Takes schema (*sqlmodel.Schema) which holds the synthetic composite type.
-// Takes mutation (*ast.CatalogueMutation) which carries the signature and column.
+// Takes mutation (*ast.CreateFunction) which carries the signature and column.
+// Takes origin (sqlmodel.MigrationOrigin) which identifies the migration that declared
+// the object.
 func (b *catalogueBuilder) attachReturnsTableColumns(
 	schema *sqlmodel.Schema,
-	mutation *ast.CatalogueMutation,
+	mutation *ast.CreateFunction, origin sqlmodel.MigrationOrigin,
 ) {
 	signature := mutation.Function.Function
 	if len(mutation.Columns) == 0 {
@@ -434,14 +464,15 @@ func (b *catalogueBuilder) attachReturnsTableColumns(
 		fields := make([]sqlmodel.Column, len(mutation.Columns))
 		for index := range mutation.Columns {
 			fields[index] = mutation.Columns[index]
-			fields[index].Origin = mutation.Origin
+			fields[index].Origin = origin
 			b.resolveCustomColumnType(&fields[index])
 		}
 		schema.CompositeTypes[b.key(syntheticName)] = &sqlmodel.CompositeType{
-			Name:   syntheticName,
-			Schema: schema.Name,
-			Fields: fields,
-			Origin: mutation.Origin,
+			Anonymous: true,
+			Name:      syntheticName,
+			Schema:    schema.Name,
+			Fields:    fields,
+			Origin:    origin,
 		}
 	}
 
@@ -469,8 +500,8 @@ func (b *catalogueBuilder) attachReturnsTableColumns(
 }
 
 // resolveFunctionBody analyses the function body to determine data access level and
-// return type. SQL-language functions are fully parsed and analysed; other languages are
-// scanned for DML keywords.
+// return type. SQL-language functions are fully parsed and analysed, and other languages
+// are scanned for DML keywords.
 //
 // When the dialect has parsed the body into the definition's Body, the shared
 // engine-agnostic analyser handles it instead of the BodySQL branches. If inference
@@ -485,28 +516,27 @@ func (b *catalogueBuilder) resolveFunctionBody(ctx context.Context, definition *
 		return
 	}
 
-	signature := definition.Function
-
-	if signature.BodySQL == "" {
+	if definition.BodySQL == "" {
 		return
 	}
 
-	if strings.EqualFold(signature.Language, "sql") && b.analyseSQLFunctionBody(ctx, signature) {
+	if strings.EqualFold(definition.Language, "sql") && b.analyseSQLFunctionBody(ctx, definition.Function) {
 		return
 	}
 
-	b.scanFunctionBody(signature)
+	b.scanFunctionBody(definition.Function)
 }
 
 // scanFunctionBody records the functions a body calls and, when the function declares no
 // data access, classifies it by whether the body changes data.
 //
-// It serves the bodies the dialect cannot analyse as a query: procedural bodies, and SQL
-// bodies such as a single RETURN expression that are not one complete query.
+// It serves the bodies the dialect cannot analyse as a query. These are procedural
+// bodies, and SQL bodies such as a single RETURN expression that are not one complete
+// query.
 //
 // Takes signature (*sqlmodel.Function) which holds the body and receives its data access.
 func (b *catalogueBuilder) scanFunctionBody(signature *sqlmodel.Function) {
-	scanner := newBodyScanner(b.engine)
+	scanner := newBodyScanner(b.engine, &b.info)
 	if _, recorded := b.calledFunctions[signature]; !recorded {
 		b.calledFunctions[signature] = scanner.calledFunctions(signature.BodySQL)
 	}
@@ -520,7 +550,7 @@ func (b *catalogueBuilder) scanFunctionBody(signature *sqlmodel.Function) {
 // construction in analyseSQLFunctionBody so both paths share the same catalogue, function
 // resolver, and engine type-system port.
 //
-// A non-nil error from analyseFunctionBody is non-fatal: the function still registers in
+// A non-nil error from analyseFunctionBody is non-fatal. The function still registers in
 // the catalogue with whatever ReturnType was previously assigned so downstream resolvers
 // can look it up by name even when body inference degrades. The failure is logged at the
 // internal level, and a panic is reported as a Q070 error on the statement.
@@ -531,8 +561,7 @@ func (b *catalogueBuilder) scanFunctionBody(signature *sqlmodel.Function) {
 func (b *catalogueBuilder) analyseBodyExpressionFunction(ctx context.Context, definition *ast.FunctionDefinition) {
 	ctx, logger := logging.From(ctx)
 	analyseErr := b.guardBody(ctx, definition.Function, "analysing", func() error {
-		functionResolver := resolve.NewFunctionResolver(b.engine.BuiltinFunctions(), b.catalogue, b.engine)
-		resolver := resolve.NewTypeResolver(b.catalogue, functionResolver, b.engine)
+		resolver := resolve.NewCatalogueResolver(b.bound, b.catalogue).ForQuery()
 		return analyseFunctionBody(ctx, definition, resolver)
 	})
 	if analyseErr != nil && !errors.Is(analyseErr, fault.ErrPanic) {
@@ -545,7 +574,7 @@ func (b *catalogueBuilder) analyseBodyExpressionFunction(ctx context.Context, de
 
 // analyseSQLFunctionBody analyses a SQL function's calls, data access and return type.
 //
-// Every statement of the body is analysed: the function changes data when any of them
+// Every statement of the body is analysed. The function changes data when any of them
 // does, the calls of all of them are recorded, and the last statement alone gives the
 // return type. If parsing or analysing any statement fails, the caller falls back to
 // scanning the body so its called functions can still be recorded.
@@ -719,53 +748,45 @@ func (b *catalogueBuilder) inferBodyReturnType(
 	signature *sqlmodel.Function,
 	rawAnalysis *ast.RawQueryAnalysis,
 ) {
-	builder := resolve.NewCatalogueScopeBuilder(b.engine, b.catalogue)
-	scope := builder.TypeResolver.NewRootScope(resolve.ScopeKindQuery)
-
-	_ = builder.BuildQueryScope(ctx, rawAnalysis, scope)
-
-	outputColumns, _, _ := builder.TypeResolver.ResolveOutputColumns(
-		ctx, rawAnalysis.OutputColumns, scope,
-	)
-
+	typing := resolve.NewCatalogueResolver(b.bound, b.catalogue).ForQuery()
+	outputColumns := typing.TypeRelation(ctx, rawAnalysis, typing.NewRootScope(resolve.ScopeKindQuery), nil).Projection.Columns
 	if len(outputColumns) == 1 {
 		signature.ReturnType = outputColumns[0].SQLType
 	}
 }
 
-// applyDropFunction removes a function or a specific overload from the catalogue: the
-// overloads whose name the dialect's identifier rules match, and, when the statement
-// lists argument types, whose argument types match them.
+// applyDropFunction removes routines matching the requested name and argument types.
 //
-// The mutation must carry a FunctionSignature naming the function; a mutation without one
-// is refused as malformed.
+// A DROP that identifies a routine kind requires a single visible overload. A name-only
+// mutation can remove all matching overloads in the first matching schema. Argument types
+// resolve against catalogue enums, composites and domains.
 //
-// The listed argument types are resolved against the catalogue's enums, composite types
-// and domains first, as a created function's are.
+// Takes mutation (*ast.DropFunction) which identifies the routine to drop.
 //
-// Takes mutation (*ast.CatalogueMutation) which identifies the function to drop.
-//
-// Returns error when the mutation is missing a function signature, or no function of the
-// name and argument types exists and the statement did not say IF EXISTS.
-func (b *catalogueBuilder) applyDropFunction(mutation *ast.CatalogueMutation) error {
-	if mutation.Function == nil || mutation.Function.Function == nil {
+// Returns error for an empty name, an ambiguous routine or a missing target without IF
+// EXISTS.
+func (b *catalogueBuilder) applyDropFunction(mutation *ast.DropFunction) error {
+	if mutation.Name.Name == "" {
 		return refused(errMalformedMutation, "DROP FUNCTION mutation missing function signature")
 	}
-	for index := range mutation.Function.Arguments {
-		mutation.Function.Arguments[index].Type = b.resolveNestedTypeName(mutation.Function.Arguments[index].Type, 0)
+	for index := range mutation.Arguments {
+		mutation.Arguments[index].Type = b.resolveNestedTypeName(mutation.Arguments[index].Type, 0)
 	}
-	functionName := b.key(mutation.Function.Name)
+	if mutation.Routine != ast.RoutineByName {
+		return b.dropRoutine(mutation)
+	}
+	functionName := b.key(mutation.Name.Name)
 	dropped := func(overload *sqlmodel.Function) bool {
-		if overload == nil || !b.sameName(overload.Name, mutation.Function.Name) {
+		if overload == nil || !b.sameName(overload.Name, mutation.Name.Name) {
 			return false
 		}
-		return len(mutation.Function.Arguments) == 0 || resolve.ArgumentTypesMatch(overload.Arguments, mutation.Function.Arguments)
+		return len(mutation.Arguments) == 0 || resolve.ArgumentTypesMatch(overload.Arguments, mutation.Arguments)
 	}
-	schema := b.schemaHolding(mutation.SchemaName, func(candidate *sqlmodel.Schema) bool {
+	schema := b.schemaHolding(mutation.Name.Schema, func(candidate *sqlmodel.Schema) bool {
 		return slices.ContainsFunc(candidate.Functions[functionName], dropped)
 	})
 	if schema == nil {
-		return missingDropTarget(mutation, "function %s not found in schema %s", mutation.Function.Name, b.searchedSchemas(mutation.SchemaName))
+		return missingDropTarget(mutation.IfExists, "function %s not found in schema %s", mutation.Name.Name, b.searchedSchemas(mutation.Name.Schema))
 	}
 	remaining := slices.DeleteFunc(slices.Clone(schema.Functions[functionName]), dropped)
 	if len(remaining) == 0 {
@@ -776,39 +797,137 @@ func (b *catalogueBuilder) applyDropFunction(mutation *ast.CatalogueMutation) er
 	return nil
 }
 
-// applyCreateExtension registers an extension and loads any functions it provides via the
-// engine's extension loader. Each function is copied, so the catalogue never shares a
-// function with the dialect's registry or with another run, and filed under the key the
-// catalogue's identifier rules give its name.
+// applyCreateExtension registers the extension and copies its functions into the
+// catalogue under dialect-normalised names.
 //
-// Takes mutation (*ast.CatalogueMutation) which holds the extension name.
+// Each run owns its function definitions.
+//
+// Takes extension (*ast.CreateExtension) which holds the extension name.
 //
 // Returns error (always nil).
-func (b *catalogueBuilder) applyCreateExtension(mutation *ast.CatalogueMutation) error {
-	if _, already := b.catalogue.Extensions[mutation.TableName]; already {
+func (b *catalogueBuilder) applyCreateExtension(extension *ast.CreateExtension) error {
+	if _, already := b.catalogue.Extensions[extension.Name]; already {
 		return nil
 	}
-	b.catalogue.Extensions[mutation.TableName] = struct{}{}
+	b.catalogue.Extensions[extension.Name] = struct{}{}
 
-	if loader, ok := b.engine.(dialect.ExtensionLoaderPort); ok {
-		if functions := loader.LoadExtensionFunctions(mutation.TableName); len(functions) > 0 {
-			schema := b.resolveSchema(mutation.SchemaName)
+	if loader := b.bound.ExtensionLoader; loader != nil {
+		if functions := loader.LoadExtensionFunctions(extension.Name); len(functions) > 0 {
+			schema := b.resolveSchema(extension.InstallSchema)
+			loaded := extensionFunctions{schema: schema, functions: nil}
 			for _, function := range functions {
 				if function == nil {
 					continue
 				}
 				key := b.key(function.Name)
-				schema.Functions[key] = append(schema.Functions[key], cloneFunction(function))
+				clone := cloneFunction(function)
+				schema.Functions[key] = append(schema.Functions[key], clone)
+				loaded.functions = append(loaded.functions, clone)
 			}
+			if b.extensionFunctions == nil {
+				b.extensionFunctions = make(map[string]extensionFunctions)
+			}
+			b.extensionFunctions[extension.Name] = loaded
 		}
 	}
 
 	return nil
 }
 
+// applyDropExtension unloads an extension, with the functions it added and the operators
+// it provides, as DROP EXTENSION does. A view calling one of its functions holds on to
+// it, so the drop is refused unless it says CASCADE, which drops the view too.
+//
+// Takes extension (*ast.DropExtension) which names the extension.
+//
+// Returns error when the extension is not loaded and the statement did not say IF EXISTS,
+// or a view calls one of its functions and the statement did not say CASCADE.
+func (b *catalogueBuilder) applyDropExtension(extension *ast.DropExtension) error {
+	name, loaded := b.loadedExtension(extension.Name)
+	if !loaded {
+		if extension.IfExists {
+			return nil
+		}
+		return unknownObject("extension %s not found", extension.Name)
+	}
+	provided := b.extensionFunctions[name]
+	if views := b.viewsCalling(provided.functions); len(views) > 0 {
+		if !extension.Cascade {
+			return fmt.Errorf("cannot drop extension %s because view %s calls a function it provides. Drop the view first "+
+				"or write CASCADE", extension.Name, views[0].Name)
+		}
+		b.dropViewsCascading(views)
+	}
+	for _, function := range provided.functions {
+		key := b.key(function.Name)
+		remaining := slices.DeleteFunc(slices.Clone(provided.schema.Functions[key]), func(held *sqlmodel.Function) bool { return held == function })
+		if len(remaining) == 0 {
+			delete(provided.schema.Functions, key)
+		} else {
+			provided.schema.Functions[key] = remaining
+		}
+	}
+	delete(b.extensionFunctions, name)
+	delete(b.catalogue.Extensions, name)
+	return nil
+}
+
+// loadedExtension finds the name a loaded extension is filed under, compared as the
+// dialect compares names.
+//
+// Takes name (string) which is the extension's name.
+//
+// Returns string which is the name the catalogue files it under.
+// Returns bool which is false when no extension of the name is loaded.
+func (b *catalogueBuilder) loadedExtension(name string) (string, bool) {
+	for loaded := range b.catalogue.Extensions {
+		if b.sameName(loaded, name) {
+			return loaded, true
+		}
+	}
+	return "", false
+}
+
+// viewsCalling lists the views the catalogue holds that call one of the given functions,
+// by name, ordered by schema and name so a refusal always names the same view.
+//
+// Takes functions ([]*sqlmodel.Function) which are the functions.
+//
+// Returns []*sqlmodel.View which holds the views.
+func (b *catalogueBuilder) viewsCalling(functions []*sqlmodel.Function) []*sqlmodel.View {
+	if len(functions) == 0 {
+		return nil
+	}
+	var views []*sqlmodel.View
+	for view, calls := range b.viewCalls {
+		if !b.holdsView(view) {
+			delete(b.viewCalls, view)
+			continue
+		}
+		if slices.ContainsFunc(functions, func(function *sqlmodel.Function) bool {
+			return slices.ContainsFunc(calls, func(call string) bool { return b.sameName(call, function.Name) })
+		}) {
+			views = append(views, view)
+		}
+	}
+	slices.SortFunc(views, func(left, right *sqlmodel.View) int {
+		return cmp.Or(cmp.Compare(left.Schema, right.Schema), cmp.Compare(left.Name, right.Name))
+	})
+	return views
+}
+
+// extensionFunctions are the functions loading an extension added to a schema.
+type extensionFunctions struct {
+	// schema is the schema the functions were added to.
+	schema *sqlmodel.Schema
+
+	// functions holds the functions, as the schema holds them.
+	functions []*sqlmodel.Function
+}
+
 // analysedAsStatement reports whether the dialect recognised a body as a statement it
-// reads or writes with: one with output columns, a data change, an insert target or a
-// relation.
+// reads or writes with, meaning one with output columns, a data change, an insert target
+// or a relation.
 //
 // A body that is a bare expression, such as the single RETURN expression of a MySQL
 // function, gives an empty analysis and is classified by a scan of its text.
@@ -824,7 +943,7 @@ func analysedAsStatement(analysis *ast.RawQueryAnalysis) bool {
 // leadingRequiredArguments returns the count of leading arguments without a default,
 // which the catalogue records as a created function's minimum when its DDL declares none.
 // Optional arguments must trail the required ones, so the first optional argument marks
-// the minimum; a list with no optional arguments requires all of them.
+// the minimum, and a list with no optional arguments requires all of them.
 //
 // Takes arguments ([]sqlmodel.FunctionArgument) which are the declared arguments.
 //
@@ -871,9 +990,9 @@ func syntheticTableReturnTypeName(signature *sqlmodel.Function) string {
 	return builder.String()
 }
 
-// atStatementStart reports whether a token starts a statement in a body: it comes first,
-// after a semicolon, after a label written <<label>>, or after a word that opens a block,
-// a branch or the body of a loop.
+// atStatementStart reports whether a token starts a statement in a body. It does when it
+// comes first, after a semicolon, after a label written <<label>>, or after a word that
+// opens a block, a branch or the body of a loop.
 //
 // Takes tokens ([]sqllex.Token) which are the body's significant tokens.
 // Takes index (int) which is the token's position.
@@ -905,8 +1024,8 @@ func followsWord(tokens []sqllex.Token, index int, words map[string]struct{}) bo
 	return follows
 }
 
-// isNameToken reports whether a token can be part of a function name: a word or a quoted
-// identifier.
+// isNameToken reports whether a token can be part of a function name, meaning whether it
+// is a word or a quoted identifier.
 //
 // Takes token (sqllex.Token) which is the token.
 //
@@ -948,8 +1067,8 @@ func isWord(text string) bool {
 	return true
 }
 
-// quotedIdentifierText returns the name a quoted identifier spells: the text between its
-// quotes, with each doubled quote read as one. A bracketed identifier closes at its first
+// quotedIdentifierText returns the name a quoted identifier spells, the text between its
+// quotes with each doubled quote read as one. A bracketed identifier closes at its first
 // ']', so it holds no doubled quote and its text is returned as written.
 //
 // Takes raw (string) which is the identifier with its quotes, at least two bytes long.

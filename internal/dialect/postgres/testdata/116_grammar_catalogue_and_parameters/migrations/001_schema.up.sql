@@ -1,3 +1,4 @@
+CREATE EXTENSION IF NOT EXISTS pg_trgm;
 CREATE SCHEMA inventory;
 CREATE TABLE inventory.items (id bigint PRIMARY KEY, name text NOT NULL, price numeric);
 CREATE TABLE places (id bigint PRIMARY KEY, location point NOT NULL, label text NOT NULL, body bytea NOT NULL,

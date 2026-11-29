@@ -8,7 +8,7 @@ order: 460
 
 # Collect one-to-many results
 
-Collect repeated join rows into one parent with a slice of children. Use `sgl.embed` for the two objects and `group_by` for the parent’s source key.
+A join between a parent and its children repeats the parent on every row, but your code usually wants each parent once with a slice of its children. Declare the two objects with `sgl.embed` and name the parent’s source key with `group_by`, and Seagull collects the rows for you.
 
 ## Select the parent key and child columns
 
@@ -24,7 +24,7 @@ LEFT JOIN order_lines ON order_lines.order_id = orders.id
 ORDER BY orders.id, order_lines.id;
 ```
 
-`group_by: orders.id` identifies the parent; it does not add SQL aggregation. Select the parent key and a non-null identifying child column, such as its primary key, to distinguish no child from nullable child values.
+`group_by: orders.id` identifies the parent but does not add SQL aggregation. Select the parent key and a non-null identifying child column, such as its primary key, so that Seagull can tell a parent with no children from a child whose values are NULL.
 
 ## Iterate the child slice
 
@@ -57,7 +57,7 @@ cd examples/sqlite/016_one_to_many
 go test .
 ```
 
-The example test provides its local inputs. See its [caller](../../examples/sqlite/016_one_to_many/example.go) for the exact Go API and its [test](../../examples/sqlite/016_one_to_many/main_test.go) for assertions and failure handling.
+The test supplies its own inputs, so it needs no setup. The example's [caller](../../examples/sqlite/016_one_to_many/example.go) shows the exact Go API, and its [test](../../examples/sqlite/016_one_to_many/main_test.go) holds the assertions and failure handling.
 
 The complete example produces:
 
@@ -74,6 +74,6 @@ order 3 for Jago
 
 ## Keep the grouping key and ordering explicit
 
-Qualify `group_by` with the source table name, not the Go name chosen with `as:`. Keep `ORDER BY` explicit when parent or child order matters; this query orders by both identifiers.
+Qualify `group_by` with the source table name, not the Go name chosen with `as:`. Keep `ORDER BY` explicit when parent or child order matters, as this query does by ordering on both identifiers.
 
-See the [directives reference](../reference/directives.md) for the complete contract. The [example browser](https://seagull.sh/examples/) exposes other engine variants; use their actual SQL rather than changing only the dialect name.
+See the [directives reference](../reference/directives.md) for the complete contract. The [example browser](https://seagull.sh/examples/) has variants of this example for other engines, so copy their SQL rather than only changing the dialect name.

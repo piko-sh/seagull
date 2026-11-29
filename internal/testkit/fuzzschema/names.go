@@ -22,6 +22,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"seagull.sh/seagull/internal/testkit/engineprofile"
 )
 
 const (
@@ -83,17 +85,17 @@ const (
 // Returns string which is the name.
 func (state *history) defaultName(table *relation, kind constraintKind, column string, creating bool) string {
 	switch {
-	case state.engine == engineCockroachDB:
+	case state.engine == engineprofile.CockroachDB:
 		return cockroachName(table, kind, column)
-	case isPostgresFamily(state.engine):
+	case engineprofile.InFamily(state.engine, engineprofile.Postgres):
 		return state.postgresName(table, kind, column)
 	default:
 		return state.mysqlName(table, kind, column, creating)
 	}
 }
 
-// postgresName names a constraint as PostgreSQL does: the table, the column and a label,
-// the label numbered until no constraint or index of the schema has the name.
+// postgresName names a constraint as PostgreSQL does, from the table, the column and a
+// label, the label numbered until no constraint or index of the schema has the name.
 //
 // Takes table (*relation) which holds the constraint.
 // Takes kind (constraintKind) which is the constraint's kind.
@@ -143,7 +145,7 @@ func cockroachName(table *relation, kind constraintKind, column string) string {
 	return name
 }
 
-// mysqlName names a constraint as MySQL or MariaDB does: a key after its column, a
+// mysqlName names a constraint as MySQL or MariaDB does, naming a key after its column, a
 // foreign key and a MySQL check after the table and the next number, a MariaDB foreign
 // key by the next number alone, and a MariaDB check CONSTRAINT_ and the first free
 // number.
@@ -160,7 +162,7 @@ func (state *history) mysqlName(table *relation, kind constraintKind, column str
 		return mysqlPrimary
 	case kind == kindUnique:
 		return table.keyName(column)
-	case kind == kindCheck && state.engine == engineMariaDB:
+	case kind == kindCheck && state.engine == engineprofile.MariaDB:
 		name := mariaDBCheckPrefix + "1"
 		for number := 2; slices.ContainsFunc(table.checks, func(check string) bool { return strings.EqualFold(check, name) }); number++ {
 			name = mariaDBCheckPrefix + strconv.Itoa(number)
@@ -191,7 +193,7 @@ func (state *history) numberedName(table *relation, kind constraintKind, creatin
 		infix, names = mysqlCheckInfix, table.checks
 	}
 	prefix := table.name + infix
-	if kind == kindForeign && state.engine == engineMariaDB {
+	if kind == kindForeign && state.engine == engineprofile.MariaDB {
 		prefix = ""
 	}
 	highest := 0
@@ -272,7 +274,7 @@ func (table *relation) names() []string {
 }
 
 // addImplicitIndex adds the index MySQL and MariaDB create for a foreign key on a column
-// no key leads with: named after the foreign key, or after the column when the foreign
+// no key leads with, named after the foreign key, or after the column when the foreign
 // key's name is one MySQL generates. It replaces the index made for an earlier foreign
 // key on the column.
 //
@@ -280,7 +282,7 @@ func (table *relation) names() []string {
 // Takes key (foreignKey) which is the new foreign key.
 // Takes generated (bool) which is true when the engine named the foreign key.
 func (table *relation) addImplicitIndex(state *history, key foreignKey, generated bool) {
-	if !isMySQLFamily(state.engine) {
+	if !engineprofile.InFamily(state.engine, engineprofile.MySQL) {
 		return
 	}
 	column := key.columns[0]
@@ -316,7 +318,7 @@ func (table *relation) dropImplicitIndexes(column string) {
 // Takes state (*history) which names the engine.
 // Takes previous (string) which is the table's old name.
 func (table *relation) renameGeneratedNames(state *history, previous string) {
-	if !isMySQLFamily(state.engine) {
+	if !engineprofile.InFamily(state.engine, engineprofile.MySQL) {
 		return
 	}
 	rename := func(name, infix string) string {
@@ -325,13 +327,13 @@ func (table *relation) renameGeneratedNames(state *history, previous string) {
 		}
 		return table.name + name[len(previous):]
 	}
-	if state.engine == engineMariaDB {
+	if state.engine == engineprofile.MariaDB {
 		return
 	}
 	for index := range table.foreign {
 		table.foreign[index].name = rename(table.foreign[index].name, mysqlForeignKeyInfix)
 	}
-	if state.engine == engineMySQL {
+	if state.engine == engineprofile.MySQL {
 		for index := range table.checks {
 			table.checks[index] = rename(table.checks[index], mysqlCheckInfix)
 		}

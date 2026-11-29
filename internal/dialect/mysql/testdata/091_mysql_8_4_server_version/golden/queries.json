@@ -1,0 +1,72 @@
+[
+  {
+    "Command": "many",
+    "Filename": "boats.sql",
+    "Line": 1,
+    "Name": "BoatDigests",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "boats"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int",
+          "Width": 32
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "boats",
+        "SourceTable": "boats"
+      },
+      {
+        "Name": "digest",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "text",
+          "EngineName": "text"
+        }
+      },
+      {
+        "Name": "short_digest",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "text",
+          "EngineName": "text"
+        }
+      },
+      {
+        "Name": "long_digest",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "text",
+          "EngineName": "text"
+        }
+      },
+      {
+        "Name": "harbour",
+        "Nullable": true,
+        "Origin": {
+          "Column": "harbour",
+          "Table": {
+            "Name": "boats"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int",
+          "Width": 32
+        },
+        "SourceColumn": "harbour",
+        "SourceQualifier": "boats",
+        "SourceTable": "boats"
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: BoatDigests, command: many)\nSELECT\n    id,\n    MD5(label) AS digest,\n    SHA(label) AS short_digest,\n    SHA1(label) AS long_digest,\n    harbour\nFROM boats;",
+    "Template": "SELECT\\n    ⟨c0:id⟩,\\n    ⟨c1 aliased:MD5(label)⟩ AS digest,\\n    ⟨c2 aliased:SHA(label)⟩ AS short_digest,\\n    ⟨c3 aliased:SHA1(label)⟩ AS long_digest,\\n    ⟨c4:harbour⟩\\nFROM boats;"
+  }
+]

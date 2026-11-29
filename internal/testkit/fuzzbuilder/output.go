@@ -21,6 +21,8 @@ package fuzzbuilder
 import (
 	"slices"
 	"strconv"
+
+	"seagull.sh/seagull/internal/testkit/engineprofile"
 )
 
 // output evaluates a catalogue query over the modelled rows before any builder input.
@@ -31,6 +33,11 @@ import (
 // Returns [][]Cell which holds the query's rows in no particular order.
 func (c Case) output(kind queryKind, parameter int64) [][]Cell {
 	switch kind {
+	case kindLimited:
+		rows := c.project(kind)
+		return rows[max(0, len(rows)-2):]
+	case kindDistinctOn:
+		return c.distinctOn()
 	case kindGrouped:
 		return c.grouped()
 	case kindDistinct:
@@ -132,6 +139,26 @@ func (c Case) grouped() [][]Cell {
 		rows = append(rows, []Cell{integerCell(group), integerCell(counts[group])})
 	}
 	return rows
+}
+
+// distinctOn picks the first row of each group in insertion order.
+//
+// Returns [][]Cell which holds the projected ID and group.
+func (c Case) distinctOn() [][]Cell {
+	seen := make(map[int64]bool)
+	var picked [][]Cell
+	for _, row := range c.Rows {
+		if seen[row.Group] {
+			continue
+		}
+		id := row.ID
+		if c.Engine == engineprofile.ClickHouse {
+			id = row.Group
+		}
+		picked = append(picked, []Cell{integerCell(id), integerCell(row.Group)})
+		seen[row.Group] = true
+	}
+	return picked
 }
 
 // distinct removes duplicate category and label pairs.

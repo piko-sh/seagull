@@ -54,9 +54,8 @@ var (
 	// wraps seagull.ErrInvalidConfig.
 	ErrUnknownDialect = dialects.ErrUnknownDialect
 
-	// ErrInvalidOption is returned by New when a limit is negative or above its ceiling, the
-	// name is blank or another family's built-in name, or an option does not apply to the
-	// named dialect. It wraps seagull.ErrInvalidConfig.
+	// ErrInvalidOption identifies invalid dialect settings and wraps
+	// seagull.ErrInvalidConfig.
 	ErrInvalidOption = dialects.ErrInvalidOption
 )
 
@@ -66,12 +65,9 @@ type (
 	// every default.
 	Options = dialects.Options
 
-	// OptionError reports one option New refuses: a limit that is negative or above its
-	// ceiling, a name that is blank or another family's built-in name, or an option set for
-	// a dialect it does not apply to.
+	// OptionError identifies one invalid dialect setting and wraps ErrInvalidOption.
 	//
-	// New joins the problems into one error. Each OptionError wraps ErrInvalidOption, and
-	// OptionErrors extracts the individual problems.
+	// New joins the errors when several settings are invalid. OptionErrors extracts them.
 	OptionError = dialects.OptionError
 )
 
@@ -82,17 +78,18 @@ func Names() []string {
 	return dialects.Names()
 }
 
-// New constructs the built-in dialect with the given name.
+// New constructs a built-in dialect with validated options.
 //
-// Takes name (string) which is one of Names, such as postgres or sqlite.
-// Takes options (Options) which configure the dialect.
-//
-// Returns dialect.Dialect which is the configured dialect, or the zero Dialect with an
-// error.
-// Returns error which wraps ErrUnknownDialect, and lists the known names, when name is
-// not a built-in dialect, or wraps ErrInvalidOption when a limit is negative or above its
-// ceiling, the name is blank or another family's built-in name, or an option does not
+// Invalid options include parser limits outside their allowed range, a blank display name
+// or a built-in name from another family, an unsupported release and options that do not
 // apply to the dialect.
+//
+// Takes name (string) which selects a built-in dialect from Names.
+// Takes options (Options) which configures the dialect.
+//
+// Returns dialect.Dialect which is the configured dialect, or zero on failure.
+// Returns error which wraps ErrUnknownDialect and lists known names for an unknown
+// dialect, or wraps ErrInvalidOption for invalid settings.
 func New(name string, options Options) (dialect.Dialect, error) {
 	built, err := dialects.New(name, options)
 	return dialectport.Wrap(built), err

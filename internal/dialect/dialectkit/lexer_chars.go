@@ -24,7 +24,7 @@ import (
 )
 
 // IsIdentStart reports whether the rune may begin an identifier. ASCII letters and the
-// underscore take a fast path; runes beyond the ASCII range are accepted when
+// underscore take a fast path, and runes beyond the ASCII range are accepted when
 // unicode.IsLetter reports them as letters, so Unicode-named identifiers begin correctly.
 //
 // Takes character (rune) which is the rune to classify.
@@ -42,7 +42,7 @@ func IsIdentStart(character rune) bool {
 // IsIdentPart reports whether the rune may appear within an identifier after the first
 // character, namely an identifier-start rune or a digit.
 //
-// ASCII runes take a fast path; runes beyond the ASCII range are accepted when
+// ASCII runes take a fast path. Runes beyond the ASCII range are accepted when
 // unicode.IsLetter or unicode.IsDigit reports them, so Unicode letters and digits inside
 // an identifier body are preserved.
 //

@@ -24,12 +24,13 @@ import (
 )
 
 // StatementKind classifies a top-level statement. The postgres dialect's built-in kinds
-// are unexported; an extension names its own kinds from StatementKindExtensionBase up.
+// are unexported, and an extension names its own kinds from StatementKindExtensionBase
+// up.
 type StatementKind uint16
 
 const (
 	// StatementKindExtensionBase is the lowest StatementKind an extension may claim. The
-	// dialect's built-in kinds sit below it; extensions use the reserved range
+	// dialect's built-in kinds sit below it, and extensions use the reserved range
 	// [StatementKindExtensionBase, StatementKindExtensionBase + 1000).
 	//
 	// When two extensions claim the same statement, the one registered first with
@@ -58,11 +59,11 @@ const (
 // statements with no handler, so a flavour can attach its own metadata, such as lifting
 // the timescaledb.compress keys of an ALTER TABLE SET body into mutation.EngineSpecific.
 //
-// Hooks run in registration order; a returned error stops the chain and fails the
+// Hooks run in registration order. A returned error stops the chain and fails the
 // statement, wrapped with the hook's place in that order, counted from 0, as in
-// "post-parse hook 0: ..." for the first. The mutation is nil when no handler produced
+// `post-parse hook 0: ...` for the first. The mutation is nil when no handler produced
 // one, which a hook should tolerate.
-type PostParseHook func(p ParserContext, kind StatementKind, mutation *ast.CatalogueMutation) error
+type PostParseHook func(p ParserContext, kind StatementKind, mutation *ast.SchemaChange) error
 
 // ParserContext is what a StatementExtensionPort or PostParseHook uses to drive the
 // postgres parser without re-implementing its helpers.
@@ -72,7 +73,7 @@ type PostParseHook func(p ParserContext, kind StatementKind, mutation *ast.Catal
 // between token offsets, so the captured text keeps its quoting, spacing and literals
 // exactly as written.
 //
-// A PostParseHook must not advance the cursor: dispatch has finished, so only the
+// A PostParseHook must not advance the cursor, because dispatch has finished, so only the
 // read-only methods (CurrentToken, Peek, AtEnd, Tokens, EngineSpecificFromTokens) are
 // meaningful there. The cursor-moving methods are for StatementExtensionPort.Parse.
 type ParserContext interface {
@@ -131,16 +132,16 @@ type ParserContext interface {
 	ParseQualifiedName() (schema string, name string, err error)
 
 	// ParseColumnList parses a parenthesised list of column names. The opening parenthesis
-	// must be at the cursor; the closing one is consumed.
+	// must be at the cursor, and the closing one is consumed.
 	//
 	// Returns []string which holds the column names.
 	// Returns error when the list cannot be parsed.
 	ParseColumnList() ([]string, error)
 
 	// ParseColumnType parses and normalises the column type at the cursor, consuming its
-	// tokens: multi-word names, precision and length modifiers, time zone qualifiers and
-	// array suffixes, resolved through the dialect's types exactly as CREATE TABLE resolves
-	// them.
+	// tokens, which include multi-word names, precision and length modifiers, time zone
+	// qualifiers and array suffixes, resolved through the dialect's types exactly as CREATE
+	// TABLE resolves them.
 	//
 	// Returns sqlmodel.SQLType which is the normalised type.
 	// Returns int which is the array dimension count, 0 for a non-array type.
@@ -151,7 +152,7 @@ type ParserContext interface {
 	// parenthesis, and returns the table the list declares.
 	//
 	// Each column is typed, and its nullability and default read from its constraints, as
-	// CREATE TABLE reads them: a serial or identity column is NOT NULL with a default, and a
+	// CREATE TABLE reads them. A serial or identity column is NOT NULL with a default, and a
 	// primary key makes its columns NOT NULL. LIKE elements, table constraints and the index
 	// options the dialect allows are read too. A malformed element fails the statement
 	// whether or not the extension returns the error.
@@ -159,11 +160,11 @@ type ParserContext interface {
 	// Takes schema (string) which is the table's schema, empty when the name has none.
 	// Takes name (string) which is the table's name.
 	//
-	// Returns *ast.CatalogueMutation which is a MutationCreateTable of the table holding its
+	// Returns *ast.SchemaChange which is a MutationCreateTable of the table holding its
 	// columns, primary key, constraints and copied tables, with the changes its key makes to
 	// columns the list does not declare as its additional mutations.
 	// Returns error when the list is missing or malformed.
-	ParseTableElements(schema, name string) (*ast.CatalogueMutation, error)
+	ParseTableElements(schema, name string) (*ast.SchemaChange, error)
 
 	// SkipParenthesised consumes the parenthesised group at the cursor, the groups nested in
 	// it included, and leaves the cursor just after its closing parenthesis.
@@ -186,7 +187,7 @@ type ParserContext interface {
 
 	// ParseReloptionList parses a parenthesised list of key = value storage options.
 	//
-	// The opening parenthesis must be at the cursor; the closing one is consumed. String
+	// The opening parenthesis must be at the cursor, and the closing one is consumed. String
 	// values lose their quotes, other values are their source text, keys keep their case,
 	// and a key without a value is a boolean option set to true.
 	//
@@ -224,7 +225,7 @@ type ParserContext interface {
 	// does and then consume the body itself.
 	//
 	// A body the dialect does not analyse, such as one that is no query or one nested beyond
-	// the parse depth limit, gives no analysis and no error: the mutation the extension
+	// the parse depth limit, gives no analysis and no error. The mutation the extension
 	// returns reports it as an unanalysed part, and the view's columns are unknown. A
 	// malformed body fails the statement whether or not the extension returns the error.
 	//

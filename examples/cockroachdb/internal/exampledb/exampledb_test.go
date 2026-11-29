@@ -37,7 +37,7 @@ type recordingTest struct {
 	failures []string
 }
 
-// Helper does nothing; the recording test reports no lines.
+// Helper does nothing, because the recording test reports no lines.
 func (*recordingTest) Helper() {}
 
 // Cleanup records a clean-up instead of registering it.
@@ -55,7 +55,7 @@ func (recorder *recordingTest) Errorf(format string, arguments ...any) {
 	recorder.failures = append(recorder.failures, fmt.Sprintf(format, arguments...))
 }
 
-// Fatalf records a failure; unlike a test's, it does not stop the caller.
+// Fatalf records a failure. Unlike a test's, it does not stop the caller.
 //
 // Takes format (string) which is the message's format.
 // Takes arguments (...any) which are its values.

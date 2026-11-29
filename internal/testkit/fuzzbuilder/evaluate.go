@@ -23,6 +23,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"seagull.sh/seagull/internal/testkit/engineprofile"
 )
 
 const (
@@ -218,8 +220,7 @@ func (s *slot) order(engine string, entry *query, step Step) {
 		descending := strings.HasPrefix(direction, "DESC")
 		nullsFirst := defaultNullsFirst(engine, descending)
 		placed := strings.Contains(direction, "NULLS")
-		if placed && strings.HasSuffix(direction, nullsFirstSuffix) != nullsFirst && engine == engineCockroach && entry.kind == kindDistinct {
-
+		if placed && strings.HasSuffix(direction, nullsFirstSuffix) != nullsFirst && engine == engineprofile.CockroachDB && entry.kind == kindDistinct {
 			s.refuse(ClassUnknownDirection)
 			return
 		}
@@ -378,9 +379,9 @@ func (p predicate) member(cell Cell) bool {
 // Returns bool which is true when NULL sorts before every value.
 func defaultNullsFirst(engine string, descending bool) bool {
 	switch engine {
-	case enginePostgres, engineTimescale:
+	case engineprofile.Postgres, engineprofile.TimescaleDB:
 		return descending
-	case engineDuckDB, engineClickHouse:
+	case engineprofile.DuckDB, engineprofile.ClickHouse:
 		return false
 	default:
 		return !descending

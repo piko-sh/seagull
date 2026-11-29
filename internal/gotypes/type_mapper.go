@@ -19,10 +19,10 @@
 package gotypes
 
 import (
-	"strings"
-
 	"seagull.sh/seagull/internal/dialect/ast"
 	"seagull.sh/seagull/internal/gogen/goast"
+	"seagull.sh/seagull/internal/gomodel"
+	"seagull.sh/seagull/internal/resolve"
 	"seagull.sh/seagull/internal/sqlmodel"
 )
 
@@ -34,7 +34,7 @@ type TypeMapper struct {
 	typeCatalogue *ast.TypeCatalogue
 
 	// schema holds the schema catalogue, used to resolve an override's SQL type name to an
-	// enum or composite type the migrations create; nil resolves built-in names only.
+	// enum or composite type the migrations create. Nil resolves built-in names only.
 	schema *sqlmodel.Catalogue
 }
 
@@ -67,29 +67,29 @@ func (m *TypeMapper) WithSchema(schema *sqlmodel.Catalogue) *TypeMapper {
 // user's type overrides.
 //
 // The structural mapping uses the slots of every layer, later layers taking precedence
-// slot by slot (an emitter's TypeDefaulterPort slots, then the preset's slots); a zero
+// slot by slot (an emitter's TypeDefaulterPort slots, then the preset's slots). A zero
 // slot in a layer leaves the lower layers in force. Type overrides rank above the
 // structural mapping. A go_type directive on a column, and a column type override,
-// outrank the whole table; column overrides are applied to the catalogue instead, so this
+// outrank the whole table. Column overrides are applied to the catalogue instead, so this
 // skips them, as it skips an override that names no Go type and declares only its
 // elements' nullability.
 //
-// Takes overrides ([]sqlmodel.TypeOverride) which holds user-provided SQL-to-Go type
-// override definitions.
-// Takes slotLayers (...sqlmodel.TypeSlots) which holds the slot layers, lowest precedence
+// Takes overrides ([]TypeOverride) which holds user-provided SQL-to-Go type override
+// definitions.
+// Takes slotLayers (...gomodel.TypeSlots) which holds the slot layers, lowest precedence
 // first.
 //
 // Returns *MappingTable which holds the combined mapping table.
 func (m *TypeMapper) BuildMappingTable(
-	overrides []sqlmodel.TypeOverride,
-	slotLayers ...sqlmodel.TypeSlots,
+	overrides []TypeOverride,
+	slotLayers ...gomodel.TypeSlots,
 ) *MappingTable {
 	var mappings []Mapping
 	for _, override := range overrides {
 		if override.Column != "" || override.GoName == "" {
 			continue
 		}
-		sqlType := m.resolveOverrideType(override)
+		sqlType := resolve.DeclaredType(m.typeCatalogue, m.schema, override.SQLTypeName)
 		goType := goast.WrittenGoType(override.GoPackage, override.GoName)
 
 		schema := ""
@@ -105,7 +105,7 @@ func (m *TypeMapper) BuildMappingTable(
 		})
 	}
 
-	return &MappingTable{
+	return &MappingTable{Destinations: nil,
 		Namer:    nil,
 		Mappings: mappings,
 		Slots:    mergeSlotLayers(slotLayers),
@@ -114,80 +114,14 @@ func (m *TypeMapper) BuildMappingTable(
 	}
 }
 
-// ResolveOverrideType resolves a type override's SQL type name to the type it names, as
-// the mapping table resolves it: among the dialect's built-in types, then among the
-// schema's enums and composite types, unwrapping array suffixes.
-//
-// Takes override (sqlmodel.TypeOverride) which holds the SQL type name to resolve.
-//
-// Returns sqlmodel.SQLType which is the resolved type, or the unknown category.
-func (m *TypeMapper) ResolveOverrideType(override sqlmodel.TypeOverride) sqlmodel.SQLType {
-	return m.resolveOverrideType(override)
-}
-
-// resolveOverrideType resolves a user-provided type override to its SQL type by looking
-// up the type name among the dialect's built-in types and then among the schema's enums
-// and composite types, falling back to an unknown category if not found.
-//
-// Takes override (sqlmodel.TypeOverride) which holds the SQL type name to resolve.
-//
-// Returns sqlmodel.SQLType which is the resolved SQL type with its category and engine
-// name.
-func (m *TypeMapper) resolveOverrideType(override sqlmodel.TypeOverride) sqlmodel.SQLType {
-	return m.resolveOverrideTypeDepth(override, 0)
-}
-
-// resolveOverrideTypeDepth performs the array-suffix recursion with a depth counter so a
-// pathological override cannot allocate unboundedly.
-//
-// Once depth reaches sqlmodel.MaxArrayDimensions the function stops unwrapping further
-// `[]` suffixes and returns an unknown type instead.
-//
-// Takes override (sqlmodel.TypeOverride) which carries the SQL type name to resolve.
-// Takes depth (int) which is the current array-unwrap recursion depth.
-//
-// Returns sqlmodel.SQLType which is the resolved type, or the unknown category once the
-// depth limit is reached.
-func (m *TypeMapper) resolveOverrideTypeDepth(override sqlmodel.TypeOverride, depth int) sqlmodel.SQLType {
-	lower := strings.ToLower(override.SQLTypeName)
-
-	if m.typeCatalogue != nil {
-		if sqlType, exists := m.typeCatalogue.Types[lower]; exists {
-			return sqlType
-		}
-	}
-	if named := m.schema.ResolveNamedType(sqlmodel.NewSQLType(sqlmodel.TypeCategoryUnknown, override.SQLTypeName)); named.Category != sqlmodel.TypeCategoryUnknown {
-		return named
-	}
-
-	if depth < sqlmodel.MaxArrayDimensions {
-		if stripped, found := strings.CutSuffix(lower, "[]"); found {
-			arrayType := sqlmodel.SQLType{}
-			arrayType.Category = sqlmodel.TypeCategoryArray
-			arrayType.EngineName = lower
-			arrayType.ElementType = new(m.resolveOverrideTypeDepth(sqlmodel.TypeOverride{
-				SQLTypeName:     stripped,
-				Column:          "",
-				GoPackage:       "",
-				GoName:          "",
-				NonNullElements: nil,
-				StructTags:      nil,
-			}, depth+1))
-			return arrayType
-		}
-	}
-
-	return sqlmodel.NewSQLType(sqlmodel.TypeCategoryUnknown, override.SQLTypeName)
-}
-
 // mergeSlotLayers folds slot layers into the slots in force, a later layer's non-zero
 // slot replacing an earlier one.
 //
-// Takes layers ([]sqlmodel.TypeSlots) which holds the layers, lowest precedence first.
+// Takes layers ([]gomodel.TypeSlots) which holds the layers, lowest precedence first.
 //
-// Returns sqlmodel.TypeSlots which holds the slots in force.
-func mergeSlotLayers(layers []sqlmodel.TypeSlots) sqlmodel.TypeSlots {
-	var merged sqlmodel.TypeSlots
+// Returns gomodel.TypeSlots which holds the slots in force.
+func mergeSlotLayers(layers []gomodel.TypeSlots) gomodel.TypeSlots {
+	var merged gomodel.TypeSlots
 	for index := range layers {
 		layer := layers[index]
 		merged.Decimal = overlay(merged.Decimal, layer.Decimal)
@@ -207,11 +141,11 @@ func mergeSlotLayers(layers []sqlmodel.TypeSlots) sqlmodel.TypeSlots {
 
 // overlay returns the upper slot when it is set, and the lower one otherwise.
 //
-// Takes lower (sqlmodel.TypeSlot) which is the slot in force so far.
-// Takes upper (sqlmodel.TypeSlot) which is the higher-precedence layer's slot.
+// Takes lower (gomodel.TypeSlot) which is the slot in force so far.
+// Takes upper (gomodel.TypeSlot) which is the higher-precedence layer's slot.
 //
-// Returns sqlmodel.TypeSlot which is the slot in force.
-func overlay(lower sqlmodel.TypeSlot, upper sqlmodel.TypeSlot) sqlmodel.TypeSlot {
+// Returns gomodel.TypeSlot which is the slot in force.
+func overlay(lower gomodel.TypeSlot, upper gomodel.TypeSlot) gomodel.TypeSlot {
 	if upper.IsZero() {
 		return lower
 	}

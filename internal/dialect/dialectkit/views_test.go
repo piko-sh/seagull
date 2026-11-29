@@ -132,33 +132,59 @@ func TestOverlayViewColumnNamesRenamesTheProjection(t *testing.T) {
 	t.Parallel()
 
 	idReference := &ast.ColumnRefExpression{ColumnName: "id"}
-	projection := func() []ast.RawOutputColumn {
-		return []ast.RawOutputColumn{
-			{Name: "id", Expression: idReference, TableAlias: "t", ColumnName: "id"},
-			{Name: "", IsStar: true},
-		}
-	}
-	renamed := ast.RawOutputColumn{Name: "key", Expression: idReference, TableAlias: "t", ColumnName: "id"}
+	nameReference := &ast.ColumnRefExpression{ColumnName: "name"}
 	cases := []struct {
 		name       string
+		projection []ast.RawOutputColumn
 		names      []string
 		want       []ast.RawOutputColumn
-		undeclared dialectkit.UndeclaredColumns
+		undeclared ast.UndeclaredColumns
 	}{
-		{name: "a shorter list keeps the rest", names: []string{"key"}, undeclared: dialectkit.UndeclaredColumnsKept,
-			want: []ast.RawOutputColumn{renamed, {Name: "", IsStar: true}}},
-		{name: "a refused shorter list drops the rest past a star", names: []string{"key"}, undeclared: dialectkit.UndeclaredColumnsRefused,
-			want: []ast.RawOutputColumn{renamed}},
-		{name: "a list that names a star", names: []string{"key", "rest"}, undeclared: dialectkit.UndeclaredColumnsRefused,
-			want: []ast.RawOutputColumn{renamed, {Name: "rest"}}},
-		{name: "a longer list adds name-only columns", names: []string{"key", "rest", "extra"},
-			undeclared: dialectkit.UndeclaredColumnsKept, want: []ast.RawOutputColumn{renamed, {Name: "rest"}, {Name: "extra"}}},
+		{
+			name: "a full list renames each column",
+			projection: []ast.RawOutputColumn{
+				{Name: "id", Expression: idReference, TableAlias: "t", ColumnName: "id"},
+				{Name: "name", Expression: nameReference, TableAlias: "t", ColumnName: "name"},
+			},
+			names:      []string{"key", "label"},
+			undeclared: ast.UndeclaredColumnsRefused,
+			want: []ast.RawOutputColumn{
+				{Name: "key", Expression: idReference, TableAlias: "t", ColumnName: "id"},
+				{Name: "label", Expression: nameReference, TableAlias: "t", ColumnName: "name"},
+			},
+		},
+		{
+			name: "a shorter list keeps the rest",
+			projection: []ast.RawOutputColumn{
+				{Name: "id", Expression: idReference, TableAlias: "t", ColumnName: "id"},
+				{Name: "name", Expression: nameReference, TableAlias: "t", ColumnName: "name"},
+			},
+			names:      []string{"key"},
+			undeclared: ast.UndeclaredColumnsKept,
+			want: []ast.RawOutputColumn{
+				{Name: "key", Expression: idReference, TableAlias: "t", ColumnName: "id"},
+				{Name: "name", Expression: nameReference, TableAlias: "t", ColumnName: "name"},
+			},
+		},
+		{
+			name: "a projection holding a star is left for the catalogue",
+			projection: []ast.RawOutputColumn{
+				{Name: "id", Expression: idReference, TableAlias: "t", ColumnName: "id"},
+				{Name: "", IsStar: true},
+			},
+			names:      []string{"key", "rest", "extra"},
+			undeclared: ast.UndeclaredColumnsRefused,
+			want: []ast.RawOutputColumn{
+				{Name: "id", Expression: idReference, TableAlias: "t", ColumnName: "id"},
+				{Name: "", IsStar: true},
+			},
+		},
 	}
 	for _, testCase := range cases {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
 
-			analysis := &ast.RawQueryAnalysis{OutputColumns: projection()}
+			analysis := &ast.RawQueryAnalysis{OutputColumns: testCase.projection}
 
 			require.NoError(t, dialectkit.OverlayViewColumnNames(analysis, testCase.names, testCase.undeclared))
 
@@ -171,7 +197,7 @@ func TestOverlayViewColumnNamesLeavesANilAnalysisAlone(t *testing.T) {
 	t.Parallel()
 
 	require.NotPanics(t, func() {
-		require.NoError(t, dialectkit.OverlayViewColumnNames(nil, []string{"id"}, dialectkit.UndeclaredColumnsRefused))
+		require.NoError(t, dialectkit.OverlayViewColumnNames(nil, []string{"id"}, ast.UndeclaredColumnsRefused))
 	})
 }
 
@@ -184,14 +210,14 @@ func TestOverlayViewColumnNamesRefusesALengthTheEngineRefuses(t *testing.T) {
 	cases := []struct {
 		name       string
 		names      []string
-		undeclared dialectkit.UndeclaredColumns
+		undeclared ast.UndeclaredColumns
 		refused    bool
 	}{
-		{name: "a full list is taken", names: []string{"x", "y"}, undeclared: dialectkit.UndeclaredColumnsRefused},
-		{name: "a shorter list is taken where the rest are kept", names: []string{"x"}, undeclared: dialectkit.UndeclaredColumnsKept},
-		{name: "a shorter list is refused where the engine refuses it", names: []string{"x"}, undeclared: dialectkit.UndeclaredColumnsRefused, refused: true},
-		{name: "a longer list is refused where the rest are kept", names: []string{"x", "y", "z"}, undeclared: dialectkit.UndeclaredColumnsKept, refused: true},
-		{name: "a longer list is refused where a shorter is", names: []string{"x", "y", "z"}, undeclared: dialectkit.UndeclaredColumnsRefused, refused: true},
+		{name: "a full list is taken", names: []string{"x", "y"}, undeclared: ast.UndeclaredColumnsRefused},
+		{name: "a shorter list is taken where the rest are kept", names: []string{"x"}, undeclared: ast.UndeclaredColumnsKept},
+		{name: "a shorter list is refused where the engine refuses it", names: []string{"x"}, undeclared: ast.UndeclaredColumnsRefused, refused: true},
+		{name: "a longer list is refused where the rest are kept", names: []string{"x", "y", "z"}, undeclared: ast.UndeclaredColumnsKept, refused: true},
+		{name: "a longer list is refused where a shorter is", names: []string{"x", "y", "z"}, undeclared: ast.UndeclaredColumnsRefused, refused: true},
 	}
 	for _, testCase := range cases {
 		t.Run(testCase.name, func(t *testing.T) {

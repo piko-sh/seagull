@@ -1,0 +1,294 @@
+[
+  {
+    "Command": "many",
+    "Filename": "readings.sql",
+    "Line": 1,
+    "Name": "ReadingArithmetic",
+    "OutputColumns": [
+      {
+        "Name": "doubled",
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "bigint",
+          "Width": 64
+        }
+      },
+      {
+        "Name": "squared",
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "bigint",
+          "Width": 64
+        }
+      },
+      {
+        "Name": "counters",
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "bigint unsigned",
+          "Unsigned": true,
+          "Width": 64
+        }
+      },
+      {
+        "Name": "magnitude",
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "bigint",
+          "Width": 64
+        }
+      },
+      {
+        "Name": "unsigned_magnitude",
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int unsigned",
+          "Unsigned": true,
+          "Width": 32
+        }
+      },
+      {
+        "Name": "rounded_amount",
+        "SQLType": {
+          "Category": "decimal",
+          "EngineName": "decimal",
+          "Precision": 29,
+          "Scale": 0
+        }
+      },
+      {
+        "Name": "rounded_price",
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "bigint",
+          "Width": 64
+        }
+      },
+      {
+        "Name": "flag_plus_one",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "bigint",
+          "Width": 64
+        }
+      },
+      {
+        "Name": "null_count",
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "bigint",
+          "Width": 64
+        }
+      },
+      {
+        "Name": "flag_or_two",
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int",
+          "Width": 32
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: ReadingArithmetic, command: many)\nSELECT\n    small + small AS doubled,\n    small * small AS squared,\n    counter + counter AS counters,\n    ABS(small) AS magnitude,\n    ABS(counter) AS unsigned_magnitude,\n    CEIL(amount) AS rounded_amount,\n    FLOOR(price) AS rounded_price,\n    (level \u003e 0) + 1 AS flag_plus_one,\n    ISNULL(level) + ISNULL(id) AS null_count,\n    COALESCE(level \u003e 0, 2) AS flag_or_two\nFROM readings;",
+    "Template": "SELECT\\n    ⟨c0 aliased:small + small⟩ AS doubled,\\n    ⟨c1 aliased:small * small⟩ AS squared,\\n    ⟨c2 aliased:counter + counter⟩ AS counters,\\n    ⟨c3 aliased:ABS(small)⟩ AS magnitude,\\n    ⟨c4 aliased:ABS(counter)⟩ AS unsigned_magnitude,\\n    ⟨c5 aliased:CEIL(amount)⟩ AS rounded_amount,\\n    ⟨c6 aliased:FLOOR(price)⟩ AS rounded_price,\\n    ⟨c7 aliased:(level \u003e 0) + 1⟩ AS flag_plus_one,\\n    ⟨c8 aliased:ISNULL(level) + ISNULL(id)⟩ AS null_count,\\n    ⟨c9 aliased:COALESCE(level \u003e 0, 2)⟩ AS flag_or_two\\nFROM readings;"
+  },
+  {
+    "Command": "many",
+    "Filename": "readings.sql",
+    "Line": 15,
+    "Name": "ShiftedDates",
+    "OutputColumns": [
+      {
+        "Name": "next_day",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "temporal",
+          "EngineName": "date",
+          "Temporal": "date"
+        }
+      },
+      {
+        "Name": "previous_month",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "temporal",
+          "EngineName": "date",
+          "Temporal": "date"
+        }
+      },
+      {
+        "Name": "next_week",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "temporal",
+          "EngineName": "date",
+          "Temporal": "date"
+        }
+      },
+      {
+        "Name": "next_hour",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "temporal",
+          "EngineName": "datetime",
+          "Temporal": "timestamp"
+        }
+      },
+      {
+        "Name": "next_year",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "temporal",
+          "EngineName": "date",
+          "Temporal": "date"
+        }
+      },
+      {
+        "Name": "later",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "temporal",
+          "EngineName": "datetime",
+          "Temporal": "timestamp"
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: ShiftedDates, command: many)\nSELECT\n    DATE_ADD(taken_on, INTERVAL 1 DAY) AS next_day,\n    DATE_SUB(taken_on, INTERVAL 1 MONTH) AS previous_month,\n    ADDDATE(taken_on, 7) AS next_week,\n    DATE_ADD(taken_on, INTERVAL 1 HOUR) AS next_hour,\n    taken_on + INTERVAL 1 YEAR AS next_year,\n    taken_on + INTERVAL 90 MINUTE AS later\nFROM readings;",
+    "Template": "SELECT\\n    ⟨c0 aliased:DATE_ADD(taken_on, INTERVAL 1 DAY)⟩ AS next_day,\\n    ⟨c1 aliased:DATE_SUB(taken_on, INTERVAL 1 MONTH)⟩ AS previous_month,\\n    ⟨c2 aliased:ADDDATE(taken_on, 7)⟩ AS next_week,\\n    ⟨c3 aliased:DATE_ADD(taken_on, INTERVAL 1 HOUR)⟩ AS next_hour,\\n    ⟨c4 aliased:taken_on + INTERVAL 1 YEAR⟩ AS next_year,\\n    ⟨c5 aliased:taken_on + INTERVAL 90 MINUTE⟩ AS later\\nFROM readings;"
+  },
+  {
+    "Command": "many",
+    "Filename": "readings.sql",
+    "Line": 25,
+    "Name": "ReadingCopies",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "reading_copies"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int",
+          "Width": 32
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "reading_copies",
+        "SourceTable": "reading_copies"
+      },
+      {
+        "Name": "small",
+        "Origin": {
+          "Column": "small",
+          "Table": {
+            "Name": "reading_copies"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "tinyint",
+          "Width": 8
+        },
+        "SourceColumn": "small",
+        "SourceQualifier": "reading_copies",
+        "SourceTable": "reading_copies"
+      },
+      {
+        "Name": "level",
+        "Nullable": true,
+        "Origin": {
+          "Column": "level",
+          "Table": {
+            "Name": "reading_copies"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int",
+          "Width": 32
+        },
+        "SourceColumn": "level",
+        "SourceQualifier": "reading_copies",
+        "SourceTable": "reading_copies"
+      },
+      {
+        "Name": "one",
+        "Origin": {
+          "Column": "one",
+          "Table": {
+            "Name": "reading_copies"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int",
+          "Width": 32
+        },
+        "SourceColumn": "one",
+        "SourceQualifier": "reading_copies",
+        "SourceTable": "reading_copies"
+      },
+      {
+        "Name": "level_or_zero",
+        "Origin": {
+          "Column": "level_or_zero",
+          "Table": {
+            "Name": "reading_copies"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int",
+          "Width": 32
+        },
+        "SourceColumn": "level_or_zero",
+        "SourceQualifier": "reading_copies",
+        "SourceTable": "reading_copies"
+      },
+      {
+        "Name": "label",
+        "Origin": {
+          "Column": "label",
+          "Table": {
+            "Name": "reading_copies"
+          }
+        },
+        "SQLType": {
+          "Category": "text",
+          "EngineName": "varchar",
+          "Length": 20
+        },
+        "SourceColumn": "label",
+        "SourceQualifier": "reading_copies",
+        "SourceTable": "reading_copies"
+      },
+      {
+        "Name": "next_level",
+        "Nullable": true,
+        "Origin": {
+          "Column": "next_level",
+          "Table": {
+            "Name": "reading_copies"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "bigint",
+          "Width": 64
+        },
+        "SourceColumn": "next_level",
+        "SourceQualifier": "reading_copies",
+        "SourceTable": "reading_copies"
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: ReadingCopies, command: many)\nSELECT id, small, level, one, level_or_zero, label, next_level FROM reading_copies;",
+    "Template": "SELECT ⟨c0:id⟩, ⟨c1:small⟩, ⟨c2:level⟩, ⟨c3:one⟩, ⟨c4:level_or_zero⟩, ⟨c5:label⟩, ⟨c6:next_level⟩ FROM reading_copies;"
+  }
+]

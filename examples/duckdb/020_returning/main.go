@@ -17,8 +17,8 @@
 // strip others of their rights and dignity.
 
 // Command 020_returning applies its migrations to an in-memory DuckDB database, then runs
-// the example in example.go: orders are placed, cancelled and served, and every write
-// hands back the rows it touched through RETURNING.
+// the example in example.go. It places, cancels and serves orders, and every write hands
+// back the rows it touched through RETURNING.
 //
 // Run it with `go run .`, or `go run . -db example.duckdb` to keep the database in a
 // file.

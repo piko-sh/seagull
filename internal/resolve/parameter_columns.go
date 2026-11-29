@@ -28,24 +28,36 @@ import (
 // quantified array comparisons, the column's override applies to elements when the
 // dialect can type the array.
 //
-// Takes parameter (*sqlmodel.QueryParameter) which receives the column's declarations;
-// nil is ignored.
+// Takes parameter (*sqlmodel.QueryParameter) which receives the column's declarations
+// when non-nil.
 // Takes raw (ast.RawParameterReference) which is the occurrence.
 // Takes scope (*ScopeChain) which resolves the column.
+// Takes repeated (bool) which reports whether an earlier occurrence supplied an origin.
 func (r *TypeResolver) recordParameterColumn(
 	parameter *sqlmodel.QueryParameter,
 	raw ast.RawParameterReference,
 	scope *ScopeChain,
+	repeated bool,
 ) {
-	if parameter == nil || (parameter.GoTypeOverride != nil && parameter.NonNullElements != nil) {
+	if parameter == nil {
 		return
 	}
-	source := r.parameterSourceColumn(raw, scope)
-	if source == nil || r.readsQuantified(raw.Number) && parameter.SQLType.Category != sqlmodel.TypeCategoryArray {
+	origin, source := r.parameterSourceColumn(raw, scope)
+	if r.readsQuantified(raw.Number) && parameter.SQLType.Category != sqlmodel.TypeCategoryArray {
+		origin, source = sqlmodel.ColumnOrigin{}, nil
+	}
+	if repeated && parameter.Origin != origin {
+		parameter.Origin = sqlmodel.ColumnOrigin{}
+		parameter.Declaration = nil
+		parameter.NonNullElements = nil
 		return
 	}
-	if parameter.GoTypeOverride == nil && source.GoTypeOverride != nil {
-		parameter.GoTypeOverride = new(*source.GoTypeOverride)
+	parameter.Origin = origin
+	if source == nil {
+		return
+	}
+	if parameter.Declaration == nil && source.Declaration != nil {
+		parameter.Declaration = new(*source.Declaration)
 	}
 	if parameter.NonNullElements == nil && source.NonNullElements != nil {
 		parameter.NonNullElements = new(*source.NonNullElements)
@@ -61,28 +73,36 @@ func (r *TypeResolver) recordParameterColumn(
 // Takes raw (ast.RawParameterReference) which is the occurrence.
 // Takes scope (*ScopeChain) which resolves the column.
 //
+// Returns sqlmodel.ColumnOrigin which identifies the column, or zero.
 // Returns *sqlmodel.Column which is the catalogue's column, or nil when there is none.
-func (r *TypeResolver) parameterSourceColumn(raw ast.RawParameterReference, scope *ScopeChain) *sqlmodel.Column {
-	if r.catalogue == nil {
-		return nil
+func (r *TypeResolver) parameterSourceColumn(raw ast.RawParameterReference, scope *ScopeChain) (sqlmodel.ColumnOrigin, *sqlmodel.Column) {
+	if r.catalogue == nil || r.params.compared.patterns[raw.Number] {
+		return sqlmodel.ColumnOrigin{}, nil
 	}
 	reference, columnScope, found := r.overrideColumn(raw, scope)
 	if !found || columnScope == nil {
-		return nil
+		return sqlmodel.ColumnOrigin{}, nil
 	}
-	column, table, err := columnScope.ResolveColumn(reference.TableAlias, reference.ColumnName)
-	if err != nil || column == nil || table == nil {
-		return nil
+	column, _, err := columnScope.ResolveColumn(reference.TableAlias, reference.ColumnName)
+	if err != nil || column == nil {
+		return sqlmodel.ColumnOrigin{}, nil
 	}
 	if raw.CastType != nil && !RestatesColumnType(r.restatedType(raw), column.SQLType) {
-		return nil
+		return sqlmodel.ColumnOrigin{}, nil
 	}
-	return r.catalogue.FindColumn(table.Schema, table.Name, column.Name)
+	if compared, found := r.params.compared.columns[raw.Number]; found && compared.origin != column.Origin {
+		return sqlmodel.ColumnOrigin{}, nil
+	}
+	source := r.catalogue.OriginColumn(column.Origin)
+	if source == nil || !RestatesColumnType(column.SQLType, source.ValueType()) {
+		return sqlmodel.ColumnOrigin{}, nil
+	}
+	return column.Origin, source
 }
 
 // restatedType returns the type a parameter occurrence's cast declares of the column it
-// takes its value from: the cast's type, or, for an array a quantified comparison reads,
-// as in code = ANY($1::text[]), the type of its elements.
+// takes its value from. This is the cast's type, or, for an array a quantified comparison
+// reads, as in code = ANY($1::text[]), the type of its elements.
 //
 // Takes raw (ast.RawParameterReference) which is the occurrence, whose cast is set.
 //
@@ -103,7 +123,7 @@ func (r *TypeResolver) restatedType(raw ast.RawParameterReference) sqlmodel.SQLT
 //
 // Returns bool which is true when one does.
 func (r *TypeResolver) readsQuantified(number int) bool {
-	compared, found := r.parameterColumns[number]
+	compared, found := r.params.compared.columns[number]
 	return found && compared.quantified
 }
 
@@ -120,7 +140,7 @@ func (r *TypeResolver) readsQuantified(number int) bool {
 // Returns *ScopeChain which is the scope that resolves it.
 // Returns bool which is false when the occurrence takes no column's value.
 func (r *TypeResolver) overrideColumn(raw ast.RawParameterReference, scope *ScopeChain) (ast.ColumnReference, *ScopeChain, bool) {
-	if compared, found := r.parameterColumns[raw.Number]; found && compared.quantified {
+	if compared, found := r.params.compared.columns[raw.Number]; found && compared.quantified {
 		return compared.reference, compared.scope, true
 	}
 	switch raw.Context {
@@ -133,12 +153,12 @@ func (r *TypeResolver) overrideColumn(raw ast.RawParameterReference, scope *Scop
 		}
 	default:
 	}
-	if compared, found := r.parameterColumns[raw.Number]; found {
+	if compared, found := r.params.compared.columns[raw.Number]; found {
 		return compared.reference, compared.scope, !compared.expression
 	}
 	switch raw.Context {
 	case sqlmodel.ParameterContextComparison, sqlmodel.ParameterContextInList, sqlmodel.ParameterContextBetween:
-		if raw.CastType == nil && raw.ColumnReference != nil && !r.parameterPatterns[raw.Number] {
+		if raw.CastType == nil && raw.ColumnReference != nil && !r.params.compared.patterns[raw.Number] {
 			return *raw.ColumnReference, scope, true
 		}
 	default:
@@ -154,6 +174,6 @@ func (r *TypeResolver) overrideColumn(raw ast.RawParameterReference, scope *Scop
 //
 // Returns bool which is true when one does.
 func (r *TypeResolver) comparedWithExpression(number int) bool {
-	compared, found := r.parameterColumns[number]
+	compared, found := r.params.compared.columns[number]
 	return found && compared.expression
 }

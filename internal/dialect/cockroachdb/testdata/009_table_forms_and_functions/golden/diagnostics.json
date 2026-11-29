@@ -7,6 +7,12 @@
     "Filename": "users.sql",
     "Line": 20,
     "Message": "unknown function \"regexp_count\"",
-    "Severity": "warning"
+    "Origin": "query",
+    "Severity": "warning",
+    "Subject": {
+      "Kind": "function",
+      "Name": "regexp_count",
+      "Reason": "unknown"
+    }
   }
 ]

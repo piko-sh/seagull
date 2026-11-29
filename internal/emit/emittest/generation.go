@@ -56,7 +56,7 @@ const (
 	// corpusTagKey is the struct tag the suite asks every field holding a column to carry.
 	corpusTagKey = "db"
 
-	// corpusTagValue is the value of the corpusTagKey tag: the column's name.
+	// corpusTagValue is the value of the corpusTagKey tag, which is the column's name.
 	corpusTagValue = "{name}"
 
 	// probeFile is the query file a variant is analysed in.
@@ -69,8 +69,8 @@ const (
 	generationOperation = "generating the case"
 )
 
-// subject is one dialect under test: the suite, the dialect, and the generations the
-// checks share, each made once.
+// subject is one dialect under test, holding the suite, the dialect, and the generations
+// the checks share, each made once.
 type subject struct {
 	// engine is the dialect.
 	engine dialect.DialectPort
@@ -144,14 +144,14 @@ func (current *subject) generation(ctx context.Context, name string) *caseResult
 }
 
 // generate writes a case in the dialect's syntax, checks the dialect analyses it, and
-// generates it with the emitter; a general case is generated twice more, once as it is
+// generates it with the emitter. A general case is generated twice more, once as it is
 // and once with the queries reversed.
 //
 // Takes definition (corpusCase) which is the case.
 //
 // Returns *caseResult which is the generation.
 //
-// Concurrency: holds the engine mutex throughout generation.
+// Safe for concurrent use because it holds the engine mutex throughout generation.
 func (current *subject) generate(ctx context.Context, definition corpusCase) *caseResult {
 	current.engineMutex.Lock()
 	defer current.engineMutex.Unlock()
@@ -253,7 +253,7 @@ func (current *subject) vet(ctx context.Context, catalogue *sqlmodel.Catalogue, 
 	if err != nil {
 		return []diag.SourceError{fatalDiagnostic(err)}
 	}
-	report, err := generator.Vet(ctx, corpusInput(files))
+	report, err := generator.Preflight(ctx, corpusInput(files))
 	if err != nil {
 		return []diag.SourceError{fatalDiagnostic(err)}
 	}
@@ -268,7 +268,7 @@ func (current *subject) vet(ctx context.Context, catalogue *sqlmodel.Catalogue, 
 // Returns *app.Result which is the generation's result.
 // Returns error which is what Generate returned.
 func (current *subject) run(ctx context.Context, catalogue *sqlmodel.Catalogue, files map[string]string) (*app.Result, error) {
-	generator, err := app.New(current.engine, app.WithEmitter(current.suite.New(new(current.info.Facts()))),
+	generator, err := app.New(current.engine, app.WithEmitter(current.suite.New(new(current.info.Facts.Clone()))),
 		app.WithSchemaSource(&corpusSchema{catalogue: catalogue}), app.WithPreset(corpusPreset()))
 	if err != nil {
 		return nil, fmt.Errorf("creating the generator: %w", err)
@@ -370,7 +370,11 @@ func corpusInput(files map[string]string) app.Input {
 	for name, content := range files {
 		served[path.Join(queryDirectory, name)] = &fstest.MapFile{Data: []byte(content)}
 	}
-	return app.Input{Migrations: nil, Queries: served, Package: generatedPackage, PackagePath: "", MigrationDir: "", QueryDir: queryDirectory}
+	return app.Input{
+		AnalysisInput: app.AnalysisInput{Migrations: nil, Queries: served, MigrationDir: "", QueryDir: queryDirectory},
+		Package:       generatedPackage,
+		PackagePath:   "",
+	}
 }
 
 // errorDiagnostics returns the diagnostics with error severity.

@@ -26,8 +26,8 @@ import (
 	"seagull.sh/seagull/cmd/internal/assemble"
 )
 
-// writeTimings prints the stage table of generate --timings: one row per stage, in the
-// order the stages first started, with its span count, total time and failed spans.
+// writeTimings prints the stage table of generate --timings, with one row per stage in
+// the order the stages first started, giving its span count, total time and failed spans.
 //
 // Takes writer (io.Writer) which receives the table.
 // Takes database (string) which names the database the run was for.

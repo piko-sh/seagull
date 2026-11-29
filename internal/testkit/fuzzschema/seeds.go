@@ -22,10 +22,11 @@ const (
 	// seedMigrations is the migration byte of a five-migration seed.
 	seedMigrations = 4
 
-	// seedParent shapes the first table: three columns, a primary key and a check.
+	// seedParent shapes the first table with three columns, a primary key and a check.
 	seedParent = 0x32
 
-	// seedChild shapes the second table: three columns, every key and a generated column.
+	// seedChild shapes the second table with three columns, every key and a generated
+	// column.
 	seedChild = 0xF6
 
 	// seedDefaults gives the first table's columns defaults.
@@ -84,6 +85,10 @@ const (
 
 	// seedThreeMigrations is the migration byte of a three-migration seed.
 	seedThreeMigrations = 2
+
+	// seedRenamedName picks fuzz_d from renamePool, the name a renamed table and a lookalike
+	// check share.
+	seedRenamedName = 3
 )
 
 // seedVariations lists the flag and variant bytes each operation's seeds use.
@@ -135,10 +140,35 @@ func Seeds(engine string) [][]byte {
 		result = append(result, append(seed, 0, kindPrimaryKey, 1, 0, 0, seedPrimaryIndex, 0))
 	}
 
+	result = append(result, clashSeeds()...)
 	result = append(result, []byte{SchemaHistoryVersion, 1, 0, kindNamespace, 0, seedKeyed, 0, 0, 0, 0, 0, 0, seedReferencing})
 	for variant := range len(allFamilies) {
 		result = append(result, []byte{SchemaHistoryVersion, 1, 0, 0, 0, 2, byte(variant), seedFamilyFlags, 0,
 			0, 1, 0, 0, byte(variant), 1, 0})
 	}
 	return result
+}
+
+// clashSeeds returns histories that end in a MySQL generated-name clash, where a created
+// table's check, a renamed table's check and a created table's foreign key each get a
+// name an earlier lookalike holds. Other engines decode them as ordinary histories.
+//
+// Returns [][]byte which holds the seeds.
+func clashSeeds() [][]byte {
+	parent := []byte{0, 0, 0, seedParent, 0, seedDefaults, 0}
+	unnamedChild := func(table byte) []byte {
+		return []byte{0, 0, table, seedParent, 0, seedUnnamed, 0}
+	}
+	lookalike := func(kind, extra byte) []byte {
+		return []byte{0, kind, 0, 0, 0, 1 << flagLookalike, extra}
+	}
+	var created, renamed, referencing []byte
+	created = append(append(append([]byte{SchemaHistoryVersion, seedThreeMigrations}, parent...), lookalike(kindCheckOperation, 1)...),
+		unnamedChild(1)...)
+	renamed = append(append(append([]byte{SchemaHistoryVersion, seedMigrations - 1}, parent...), lookalike(kindCheckOperation, seedRenamedName)...),
+		unnamedChild(1)...)
+	renamed = append(renamed, 0, kindRenameTable, 1, seedRenamedName, 0, 0, 0)
+	referencing = append(append([]byte{SchemaHistoryVersion, seedMigrations - 1}, parent...), 0, 0, 1, seedKeyed, 0, seedDefaults, 0)
+	referencing = append(append(referencing, lookalike(kindForeignKey, 2)...), 0, 0, 2, seedParent|seedReferencing, 0, seedUnnamed, 0)
+	return [][]byte{created, renamed, referencing}
 }

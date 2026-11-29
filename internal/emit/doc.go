@@ -20,7 +20,7 @@
 // into Go source for one database driver API, and the request it receives.
 //
 // An EmitterPort has one method, Emit, so the request can grow without breaking
-// implementations. Optional interfaces add to it: TypeDefaulterPort supplies the driver's
+// implementations. Optional interfaces add to it. TypeDefaulterPort supplies the driver's
 // natural Go types, ReserverPort lists the names the emitter's generated code uses so the
 // naming plan never chooses them, and CheckerPort refuses, as diagnostics at the query,
 // what the driver cannot serve.
@@ -28,9 +28,9 @@
 // The Request carries the analysed queries, whose executable SQL is each query's
 // sqlmodel.SQLTemplate, the schema, the type mapping, the dialect's facts, the style of
 // the generated code and the package's naming plan, Naming. The emitkit package renders
-// templates, reads batch rows and writes the querier from it; the emittest package holds
-// the conformance suite every emitter passes.
+// templates, reads batch rows and writes the querier from it, and the emittest package
+// holds the conformance suite every emitter passes.
 //
-// The built-in implementations live in the subpackages: database/sql, pgx and the native
-// ClickHouse driver.
+// The built-in implementations live in the subpackages for database/sql, pgx and the
+// native ClickHouse driver.
 package emit

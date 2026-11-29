@@ -52,14 +52,19 @@ func TestTooManyBindVariablesIsASentinelCallersCanMatchThroughWrapping(t *testin
 	require.False(t, errors.Is(errors.New("sgl: too many bind variables"), ErrSglTooManyBindVariables))
 }
 
-func TestSpliceMakesItsEditsAtTheOffsetsOfTheQuery(t *testing.T) {
+func TestStatementMakesItsEditsAtTheOffsetsOfTheQuery(t *testing.T) {
 	t.Parallel()
+
+	type edit struct {
+		Text       string
+		Start, End int
+	}
 
 	testCases := []struct {
 		name  string
 		query string
 		want  string
-		edits [][]sglEdit
+		edits [][]edit
 	}{
 		{
 			name:  "no edit leaves the query as it is",
@@ -70,19 +75,19 @@ func TestSpliceMakesItsEditsAtTheOffsetsOfTheQuery(t *testing.T) {
 		{
 			name:  "a replacement writes its text over its range",
 			query: "SELECT id FROM t WHERE id IN (#1)",
-			edits: [][]sglEdit{{{Text: "(#1,#2)", Start: 29, End: 33}}},
+			edits: [][]edit{{{Text: "(#1,#2)", Start: 29, End: 33}}},
 			want:  "SELECT id FROM t WHERE id IN (#1,#2)",
 		},
 		{
 			name:  "an insertion writes its text at its offset",
 			query: "SELECT id FROM t LIMIT 3",
-			edits: [][]sglEdit{{{Text: " ORDER BY id", Start: 16, End: 16}}},
+			edits: [][]edit{{{Text: " ORDER BY id", Start: 16, End: 16}}},
 			want:  "SELECT id FROM t ORDER BY id LIMIT 3",
 		},
 		{
 			name:  "edits across groups keep their offsets in the query as written",
 			query: "SELECT id FROM t WHERE a = 1 LIMIT 3",
-			edits: [][]sglEdit{
+			edits: [][]edit{
 				{{Text: "(", Start: 23, End: 23}, {Text: ") AND b = 2", Start: 28, End: 28}},
 				nil,
 				{{Text: " ORDER BY id", Start: 28, End: 28}},
@@ -94,7 +99,41 @@ func TestSpliceMakesItsEditsAtTheOffsetsOfTheQuery(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
 
-			require.Equal(t, testCase.want, sglSplice(testCase.query, testCase.edits...))
+			var statement sglStatement
+			statement.begin(testCase.query, 0)
+			for _, group := range testCase.edits {
+				for _, change := range group {
+					statement.replace(change.Start, change.End, change.Text)
+				}
+			}
+			require.Equal(t, testCase.want, statement.String())
+		})
+	}
+}
+
+func TestAppendIDsRetainsSignedTailValuesAfterAnExistingArgument(t *testing.T) {
+	t.Parallel()
+
+	for tail := range sglBulkBlockSize {
+		t.Run(fmt.Sprint(tail), func(t *testing.T) {
+			t.Parallel()
+
+			ids := make([]int64, sglBulkInt64BlockSize+tail)
+			want := make([]any, 1, len(ids)+1)
+			want[0] = "prefix"
+			for i := range ids {
+				value := -int64(i + 1000)
+				if i == sglBulkInt64BlockSize+1 {
+					value = 255
+				}
+				ids[i] = value
+				want = append(want, value)
+			}
+			args := make([]any, 1, len(want))
+			args[0] = "prefix"
+			got := sglAppendIDs(args, ids)
+			clear(ids)
+			require.Equal(t, want, got)
 		})
 	}
 }

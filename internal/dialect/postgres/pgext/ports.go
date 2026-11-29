@@ -26,8 +26,8 @@ import (
 // PostgreSQL does not have. Each extension owns one or more StatementKind values in the
 // reserved range.
 //
-// The dialect consults extensions in registration order after its built-in classifier;
-// the first extension that claims a statement parses it.
+// The dialect consults extensions in registration order after its built-in classifier,
+// and the first extension that claims a statement parses it.
 type StatementExtensionPort interface {
 	// Classify inspects a candidate statement's tokens and returns a StatementKind in the
 	// extension's reserved range to claim it, or 0 to decline.
@@ -41,7 +41,7 @@ type StatementExtensionPort interface {
 	Classify(tokens []Token) StatementKind
 
 	// Parse runs after classification, driving the parser context to consume the statement
-	// and producing a CatalogueMutation.
+	// and producing a SchemaChange.
 	//
 	// The kind is the value Classify returned, so one extension can serve several statement
 	// shapes.
@@ -49,7 +49,7 @@ type StatementExtensionPort interface {
 	// Takes p (ParserContext) which drives token consumption for the statement.
 	// Takes kind (StatementKind) which is the value Classify returned.
 	//
-	// Returns *ast.CatalogueMutation which is the parsed catalogue change.
+	// Returns *ast.SchemaChange which is the parsed catalogue change.
 	// Returns error when the statement cannot be parsed.
-	Parse(p ParserContext, kind StatementKind) (*ast.CatalogueMutation, error)
+	Parse(p ParserContext, kind StatementKind) (*ast.SchemaChange, error)
 }

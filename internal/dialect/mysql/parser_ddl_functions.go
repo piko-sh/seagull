@@ -32,12 +32,13 @@ import (
 // Takes engine (*Dialect) which provides hooks used when parsing the argument and return
 // types.
 //
-// Returns *ast.CatalogueMutation which describes the function creation.
+// Returns *ast.SchemaChange which describes the function creation.
 // Returns error when the schema-qualified name or argument list cannot be parsed.
-func (p *parser) parseCreateFunction(engine *Dialect) (*ast.CatalogueMutation, error) {
+func (p *parser) parseCreateFunction(engine *Dialect) (*ast.SchemaChange, error) {
 	if _, err := p.ExpectKeyword(keywordCREATE); err != nil {
 		return nil, err
 	}
+	replaces := p.matchOrReplace()
 
 	if p.MatchKeyword(keywordDEFINER) {
 		p.skipDefinerClause()
@@ -61,6 +62,7 @@ func (p *parser) parseCreateFunction(engine *Dialect) (*ast.CatalogueMutation, e
 
 	definition := ast.NewFunctionReference(schema, functionName)
 	definition.Arguments = arguments
+	definition.IsProcedure = !isFunction
 
 	p.parseFunctionReturnsClause(engine, definition.Function)
 	attributesStart := p.Position
@@ -68,12 +70,14 @@ func (p *parser) parseCreateFunction(engine *Dialect) (*ast.CatalogueMutation, e
 	attributes := p.Tokens[attributesStart:p.Position]
 	p.parseFunctionBodyCapture(definition.Function)
 
-	mutation := ast.NewCatalogueMutation(
-		ast.MutationCreateFunction,
-		schema,
-		"",
-		ast.WithFunction(definition),
-	)
+	mutation := ast.NewSchemaChange(&ast.CreateFunction{
+		Name:            sqlmodel.TableName{Schema: schema, Name: functionName},
+		Function:        definition,
+		Replaces:        replaces,
+		ProcedureInputs: nil,
+		Columns:         nil,
+		IfNotExists:     false,
+	})
 	if isFunction && !declaresBinaryLogSafety(attributes) {
 		mutation.Notes = append(mutation.Notes, ast.Warning{
 			Message: "a function that declares none of DETERMINISTIC, NO SQL or READS SQL DATA is refused while binary logging is on, " +
@@ -87,10 +91,10 @@ func (p *parser) parseCreateFunction(engine *Dialect) (*ast.CatalogueMutation, e
 // parseDropFunction parses a DROP FUNCTION or DROP PROCEDURE statement and produces a
 // corresponding catalogue mutation.
 //
-// Returns *ast.CatalogueMutation which describes the function removal, marked IF EXISTS
-// when the statement says so.
+// Returns *ast.SchemaChange which describes the function removal, marked IF EXISTS when
+// the statement says so.
 // Returns error when the schema-qualified name cannot be parsed.
-func (p *parser) parseDropFunction() (*ast.CatalogueMutation, error) {
+func (p *parser) parseDropFunction() (*ast.SchemaChange, error) {
 	if _, err := p.ExpectKeyword(keywordDROP); err != nil {
 		return nil, err
 	}
@@ -98,7 +102,10 @@ func (p *parser) parseDropFunction() (*ast.CatalogueMutation, error) {
 		return nil, err
 	}
 
-	ifExists := p.matchIfExists()
+	ifExists, err := p.MatchIfExists()
+	if err != nil {
+		return nil, err
+	}
 
 	schema, functionName, nameError := p.parseSchemaQualifiedName()
 	if nameError != nil {
@@ -111,13 +118,14 @@ func (p *parser) parseDropFunction() (*ast.CatalogueMutation, error) {
 		}
 	}
 
-	return ast.NewCatalogueMutation(
-		ast.MutationDropFunction,
-		schema,
-		"",
-		ast.WithFunction(ast.NewFunctionReference(schema, functionName)),
-		ast.WithIfExists(ifExists),
-	), nil
+	return ast.NewSchemaChange(&ast.DropFunction{
+		Name:             sqlmodel.TableName{Schema: schema, Name: functionName},
+		DropGuard:        ast.DropGuard{IfExists: ifExists},
+		Routine:          ast.RoutineByName,
+		FirstSchema:      false,
+		AllowOutputTypes: false,
+		Arguments:        nil,
+	}), nil
 }
 
 // parseFunctionArgumentList parses the parenthesised argument list of a CREATE FUNCTION
@@ -159,8 +167,8 @@ func (p *parser) parseFunctionArgumentList(engine *Dialect) ([]sqlmodel.Function
 // parseFunctionArgument parses a single argument from a CREATE FUNCTION argument list.
 //
 // MySQL stored-function parameters cannot declare a DEFAULT value, so none are optional
-// and MinArguments is always the full argument count; and MySQL has no array argument
-// types, so there is no array dimension to capture. Both the optional-argument and
+// and MinArguments is always the full argument count. MySQL has no array argument types,
+// so there is no array dimension to capture. Both the optional-argument and
 // array-argument handling that PostgreSQL and DuckDB perform are therefore intentionally
 // absent here.
 //
@@ -317,9 +325,10 @@ func (p *parser) parseFunctionMetaAttribute(signature *sqlmodel.Function) bool {
 //
 // A BEGIN ... END block is kept without its BEGIN and its closing END, and the expression
 // of a RETURN without the RETURN, marking the routine's language as SQL. Any other body,
-// such as a procedure's single statement, is kept whole. Nothing is counted: sqllex has
-// already found where the statement ends, so an END IF, END LOOP or CASE ... END inside
-// the body never closes it early, and quotes stay on the body's strings and names.
+// such as a procedure's single statement, is kept whole. Nothing is counted, because
+// sqllex has already found where the statement ends, so an END IF, END LOOP or CASE ...
+// END inside the body never closes it early, and quotes stay on the body's strings and
+// names.
 //
 // Takes signature (*sqlmodel.Function) which receives the captured body and inferred
 // language.

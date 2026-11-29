@@ -17,9 +17,9 @@
 // strip others of their rights and dignity.
 
 // Package fakedialect provides programmable stand-ins for a dialect engine and a code
-// emitter, plus small catalogue builders, for the analyser's tests, and the helpers that
-// pass an engine to the facades as a handle: Handle and Port, and Renamed and InfoPanics,
-// which wrap a built-in engine.
+// emitter, plus small catalogue builders, for the analyser's tests. It also provides
+// Handle and Port, which pass an engine to the facades as a handle, and Renamed and
+// InfoPanics, which wrap a built-in engine.
 //
 // Every port method calls the matching function field when it is set and otherwise
 // returns a neutral default, so a test overrides only the behaviour it exercises. The

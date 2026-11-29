@@ -24,7 +24,7 @@ differs:
   - "Slice parameters are sent as PostgreSQL arrays by pgx's database/sql driver; a nil slice is NULL"
   - "$1::text = ANY(ports) casts its parameter, which types it for Seagull and for CockroachDB"
   - "A subscript such as ports[1] is nullable, as a missing element is NULL"
-  - "Integer columns are BIGINT, so the Go types are the same on CockroachDB, whose INTEGER is 64-bit"
+  - "Integer columns are BIGINT, so the Go types are the same on CockroachDB, whose INTEGER is 64-bit; cardinality returns an INTEGER on PostgreSQL and an INT8 on CockroachDB, so the query casts it to BIGINT"
 entry: {file: db/queries/voyages.sql, query: ListVoyages}
 live: "no"
 test: integration

@@ -22,6 +22,7 @@ import (
 	"go/build/constraint"
 	"go/parser"
 	"go/token"
+	"seagull.sh/seagull/internal/emit"
 	"strconv"
 	"strings"
 	"testing"
@@ -32,10 +33,10 @@ import (
 func TestHelperSourcesThatImportPgxAreIgnoredByTheModule(t *testing.T) {
 	t.Parallel()
 
-	entries, err := sources.ReadDir("internal/source")
+	entries, err := emit.DriverHelperFiles.ReadDir("pgx/internal/source")
 	require.NoError(t, err)
 	for _, entry := range entries {
-		content, err := sources.ReadFile("internal/source/" + entry.Name())
+		content, err := emit.DriverHelperFiles.ReadFile("pgx/internal/source/" + entry.Name())
 		require.NoError(t, err)
 		file, err := parser.ParseFile(token.NewFileSet(), entry.Name(), content, parser.ImportsOnly|parser.ParseComments)
 		require.NoError(t, err)

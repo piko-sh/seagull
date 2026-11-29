@@ -7,6 +7,13 @@
     "OutputColumns": [
       {
         "Name": "flag",
+        "Origin": {
+          "Column": "flag",
+          "Table": {
+            "Name": "readings",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "boolean",
           "EngineName": "boolean"
@@ -17,6 +24,13 @@
       },
       {
         "Name": "wrapped",
+        "Origin": {
+          "Column": "flag",
+          "Table": {
+            "Name": "readings",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "boolean",
           "EngineName": "boolean"

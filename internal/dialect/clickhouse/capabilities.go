@@ -32,15 +32,9 @@ var (
 
 	_ dialect.PredicateTyperPort = (*Dialect)(nil)
 
-	_ dialect.AliasPrecedencePort = (*Dialect)(nil)
-
-	_ dialect.TableNameQualifierPort = (*Dialect)(nil)
-
-	_ dialect.CorrelatedSubqueryPort = (*Dialect)(nil)
+	_ dialect.SpreadingCallPort = (*Dialect)(nil)
 
 	_ dialect.ArrayJoinTyperPort = (*Dialect)(nil)
 
 	_ dialect.ResultCheckerPort = (*Dialect)(nil)
-
-	_ dialect.CoalesceTyperPort = (*Dialect)(nil)
 )

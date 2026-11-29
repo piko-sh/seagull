@@ -22,10 +22,11 @@ package ast
 type JoinSides uint8
 
 const (
-	// JoinSideLeft is the left side of a join: the rows of the tables the join follows.
+	// JoinSideLeft is the left side of a join, holding the rows of the tables the join
+	// follows.
 	JoinSideLeft JoinSides = 1 << iota
 
-	// JoinSideRight is the right side of a join: the rows of the table it joins.
+	// JoinSideRight is the right side of a join, holding the rows of the table it joins.
 	JoinSideRight
 )
 
@@ -44,11 +45,12 @@ func (sides JoinSides) Includes(side JoinSides) bool {
 // joins to share the same resolution rules.
 type JoinKind struct {
 	// Keyword is the join as the dialect writes it, such as LEFT or ASOF LEFT. It is kept
-	// for display only; the analyser never reads it.
+	// for display only, and the analyser never reads it.
 	Keyword string
 
-	// Nullable is the set of sides whose columns may be NULL in a result row: a side the
-	// join can leave without a matching row while keeping the row of the other side.
+	// Nullable is the set of sides whose columns may be NULL in a result row. A side is
+	// nullable when the join can leave it without a matching row while keeping the row of
+	// the other side.
 	Nullable JoinSides
 
 	// Filters reports whether the join drops a row of either side that has no match on the
@@ -57,24 +59,24 @@ type JoinKind struct {
 }
 
 var (
-	// JoinInner is an inner join: a row of either side without a match is dropped, and
+	// JoinInner is an inner join, where a row of either side without a match is dropped, and
 	// neither side's columns become nullable.
 	JoinInner = JoinKind{Keyword: "INNER", Nullable: 0, Filters: true}
 
-	// JoinLeft is a left outer join: every left row is kept, and the right side's columns
-	// are NULL where it has no match.
+	// JoinLeft is a left outer join, where every left row is kept, and the right side's
+	// columns are NULL where it has no match.
 	JoinLeft = JoinKind{Keyword: "LEFT", Nullable: JoinSideRight, Filters: false}
 
-	// JoinRight is a right outer join: every right row is kept, and the left side's columns
-	// are NULL where it has no match.
+	// JoinRight is a right outer join, where every right row is kept, and the left side's
+	// columns are NULL where it has no match.
 	JoinRight = JoinKind{Keyword: "RIGHT", Nullable: JoinSideLeft, Filters: false}
 
-	// JoinFull is a full outer join: every row of both sides is kept, and either side's
-	// columns are NULL where it has no match.
+	// JoinFull is a full outer join, where every row of both sides is kept, and either
+	// side's columns are NULL where it has no match.
 	JoinFull = JoinKind{Keyword: "FULL", Nullable: JoinSideLeft | JoinSideRight, Filters: false}
 
-	// JoinCross is a cross join: every pairing of the two sides, with no condition to drop a
-	// row and no side made nullable.
+	// JoinCross is a cross join, which gives every pairing of the two sides, with no
+	// condition to drop a row and no side made nullable.
 	JoinCross = JoinKind{Keyword: "CROSS", Nullable: 0, Filters: false}
 )
 
@@ -117,6 +119,7 @@ func EncloseGroup(outer JoinKind, joins []JoinClause, derived []RawDerivedTableR
 	}
 	for index := range derived {
 		derived[index].JoinKind = outer
+		derived[index].JoinOnTrue = false
 	}
 	for index := range functions {
 		functions[index].JoinKind = outer

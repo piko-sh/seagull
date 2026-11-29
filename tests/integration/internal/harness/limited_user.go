@@ -31,6 +31,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"seagull.sh/seagull/internal/testkit/engineprofile"
 	"seagull.sh/seagull/sdk/migrate"
 )
 
@@ -47,12 +48,12 @@ const (
 
 // limitedUserEngines holds the engines whose users can be denied the right to create.
 var limitedUserEngines = map[string]limitedUserEngine{
-	enginePostgres:    postgresLimitedUser(),
-	engineTimescaleDB: postgresLimitedUser(),
-	engineCockroachDB: cockroachLimitedUser(),
-	engineMySQL:       mysqlLimitedUser(),
-	engineMariaDB:     mysqlLimitedUser(),
-	engineClickHouse: {
+	engineprofile.Postgres:    postgresLimitedUser(),
+	engineprofile.TimescaleDB: postgresLimitedUser(),
+	engineprofile.CockroachDB: cockroachLimitedUser(),
+	engineprofile.MySQL:       mysqlLimitedUser(),
+	engineprofile.MariaDB:     mysqlLimitedUser(),
+	engineprofile.ClickHouse: {
 		current: "SELECT currentDatabase()",
 		driver:  "clickhouse",
 		create: func(user, schema string) []string {
@@ -193,7 +194,6 @@ func CheckLimitedUserMigrations(t *testing.T, suite NativeFuzzSuite) {
 		cleanup, cancel := CleanupContext(t)
 		defer cancel()
 		for _, statement := range engine.drop(user, schema) {
-
 			if _, err := admin.ExecContext(cleanup, statement); err != nil {
 				t.Logf("removing the limited user: %s: %v", statement, err)
 			}

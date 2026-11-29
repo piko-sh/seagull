@@ -22,6 +22,8 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+
+	"seagull.sh/seagull/internal/testkit/engineprofile"
 )
 
 const (
@@ -201,7 +203,7 @@ func DecodeCommands(engine string, data []byte) (CommandSequence, bool) {
 		return CommandSequence{}, false
 	}
 	schema := "CREATE TABLE fuzz_commands (id BIGINT NOT NULL, score BIGINT)"
-	if engine == engineClickHouse {
+	if engine == engineprofile.ClickHouse {
 		schema = "CREATE TABLE fuzz_commands (id Int64, score Nullable(Int64)) ENGINE = MergeTree ORDER BY id"
 	}
 	scenario := Scenario{Engine: engine, Data: append([]byte(nil), data...), Schema: []string{schema}, Inserts: nil, Queries: nil, Relations: nil, Features: nil}
@@ -329,7 +331,7 @@ func commandQuery(engine string, change commandChange) (ScenarioQuery, error) {
 			values = values[:1]
 		}
 	}
-	if engine == engineClickHouse {
+	if engine == engineprofile.ClickHouse {
 		template = strings.Replace(template, "UPDATE fuzz_commands SET ", "ALTER TABLE fuzz_commands UPDATE ", 1)
 		template = strings.Replace(template, "DELETE FROM fuzz_commands WHERE ", "ALTER TABLE fuzz_commands DELETE WHERE ", 1)
 	}

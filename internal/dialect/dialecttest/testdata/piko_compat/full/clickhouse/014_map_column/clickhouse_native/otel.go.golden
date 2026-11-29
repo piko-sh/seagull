@@ -2,7 +2,7 @@
 
 package generated
 
-var queryNameMap = map[string]string{getlabelled: "GetLabelled"}
+var queryNameMap = map[string]string{getLabelled: "GetLabelled"}
 
 func QueryNameResolver(query string) string {
 	return queryNameMap[query]

@@ -17,7 +17,7 @@
 // strip others of their rights and dignity.
 
 // Command 011_optional_filters applies its migrations to a MySQL database, then runs the
-// example in example.go: boat trips are searched with any mix of three optional filters.
+// example in example.go. It searches boat trips with any mix of three optional filters.
 //
 // Run it with `go run . -dsn 'user:password@tcp(localhost:3306)/trips'`, or set
 // DATABASE_URL instead of passing -dsn. Give it an empty database of its own, as the

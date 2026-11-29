@@ -15,6 +15,9 @@
       }
     ],
     "ReadOnly": true,
+    "RowShape": {
+      "ItemsShapeRows": true
+    },
     "SQL": "-- sgl.query(name: CountDistinct, command: one)\nSELECT COUNT(*) AS cnt FROM (SELECT DISTINCT col FROM foo) sub;",
     "Template": "SELECT ⟨c0 aliased:COUNT(*)⟩ AS cnt FROM (SELECT DISTINCT col FROM foo) sub;"
   }

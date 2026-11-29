@@ -76,8 +76,8 @@ func (*interruptError) Unwrap() error {
 	return context.Canceled
 }
 
-// exitStatus is the status a process the signal ended exits with: 128 plus the signal's
-// number, such as 130 for SIGINT and 143 for SIGTERM.
+// exitStatus is the status a process exits with when the signal ended it. That is 128
+// plus the signal's number, such as 130 for SIGINT and 143 for SIGTERM.
 //
 // Returns int which is the status, or exitInterrupted for a signal with no number.
 func (e *interruptError) exitStatus() int {

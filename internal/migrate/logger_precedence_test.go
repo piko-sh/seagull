@@ -20,6 +20,7 @@ package migrate_test
 
 import (
 	"bytes"
+	"encoding/json"
 	"log/slog"
 	"testing"
 
@@ -65,4 +66,38 @@ func TestACallLogsThroughTheContextLoggerBeforeWithLogger(t *testing.T) {
 			assert.Equal(t, testCase.wantInOption, bytes.Contains(optionLogs.Bytes(), []byte(forced)), optionLogs.String())
 		})
 	}
+}
+
+func TestRollbackWarnsOnceForEachUnrecordedDownChecksum(t *testing.T) {
+	t.Parallel()
+
+	users := appliedRow(1, "users", createUsers)
+	orders := appliedRow(2, "orders", addOrders)
+	orders.DownChecksum = computeTestChecksum([]byte("DROP TABLE orders;"))
+	tags := appliedRow(3, "tags", addTags)
+	files := recoveryFiles(map[string]string{
+		"001_users.up.sql": createUsers, "001_users.down.sql": "DROP TABLE users;",
+		"002_orders.up.sql": addOrders, "002_orders.down.sql": "DROP TABLE orders;",
+		"003_tags.up.sql": addTags, "003_tags.down.sql": "DROP TABLE tags;",
+	})
+	var logs bytes.Buffer
+	migrator := newRecoveryMigrator(t, newHistoryStore(users, orders, tags), files)
+	ctx := logging.WithLogger(t.Context(), slog.New(slog.NewJSONHandler(&logs, nil)))
+	count, err := migrator.Down(ctx, 3)
+	require.NoError(t, err)
+	require.Equal(t, 3, count)
+	const warning = "no recorded down checksum for migration, skipping validation"
+	var versions []int64
+	decoder := json.NewDecoder(&logs)
+	for decoder.More() {
+		var entry struct {
+			Message string `json:"msg"`
+			Version int64  `json:"version"`
+		}
+		require.NoError(t, decoder.Decode(&entry))
+		if entry.Message == warning {
+			versions = append(versions, entry.Version)
+		}
+	}
+	assert.Equal(t, []int64{3, 1}, versions)
 }

@@ -18,14 +18,19 @@
 
 package fuzzcase
 
-import "fmt"
+import (
+	"fmt"
 
-// indexMigrationVersion adds dependent index operations while preserving earlier
-// versions.
-const indexMigrationVersion = 6
+	"seagull.sh/seagull/internal/testkit/engineprofile"
+
+	"seagull.sh/seagull/internal/testkit/fuzzversions"
+)
+
+// indexMigrationVersion is the first byte of an operation sequence on an indexed table.
+const indexMigrationVersion = fuzzversions.IndexMigration
 
 const (
-	// indexMigrationOperations fixes the number of assigned interaction operations.
+	// indexMigrationOperations is the number of index interaction operations.
 	indexMigrationOperations = 8
 
 	// indexMigrationSingle selects an index containing only the mutable column.
@@ -96,7 +101,7 @@ type indexMigrationState struct {
 	peerIndexed bool
 }
 
-// statement applies one stable interaction operation to the model state.
+// statement applies one index interaction operation to the model state.
 //
 // Takes choice (byte) which selects an operation and optional key attributes.
 //
@@ -113,7 +118,7 @@ func (state *indexMigrationState) statement(choice byte) string {
 	case indexRenameColumn:
 		return state.renameColumn()
 	case indexRenameTable:
-		if state.engine == engineDuckDB && state.indexed {
+		if state.engine == engineprofile.DuckDB && state.indexed {
 			return state.dropIndex()
 		}
 		next := "fuzz_items_renamed"
@@ -144,7 +149,7 @@ func (state *indexMigrationState) statement(choice byte) string {
 func (state *indexMigrationState) createTable() string {
 	state.table, state.column = "fuzz_items", indexMutableColumn
 	integer := "BIGINT"
-	if state.engine == engineSQLite {
+	if state.engine == engineprofile.SQLite {
 		integer = "INTEGER"
 	}
 	return fmt.Sprintf("CREATE TABLE fuzz_items (id %s NOT NULL, score %s, category %s NOT NULL);", integer, integer, integer)
@@ -154,7 +159,7 @@ func (state *indexMigrationState) createTable() string {
 //
 // Returns bool which selects the independently modelled namespace rule.
 func (state *indexMigrationState) tableScoped() bool {
-	return mysqlFamily(state.engine) || state.engine == engineCockroach
+	return engineprofile.InFamily(state.engine, engineprofile.MySQL) || state.engine == engineprofile.CockroachDB
 }
 
 // createIndex creates or safely revisits the main table's named index.
@@ -163,7 +168,7 @@ func (state *indexMigrationState) tableScoped() bool {
 //
 // Returns string which respects existing index ownership.
 func (state *indexMigrationState) createIndex(choice byte) string {
-	if state.indexed && state.engine == engineMySQL {
+	if state.indexed && state.engine == engineprofile.MySQL {
 		return state.dropIndex()
 	}
 	keys := "id"
@@ -198,7 +203,7 @@ func (state *indexMigrationState) indexSQL(table, keys string, unique bool) stri
 	if unique {
 		qualifier = "UNIQUE "
 	}
-	if state.engine == engineMySQL {
+	if state.engine == engineprofile.MySQL {
 		conditional = ""
 	}
 	return "CREATE " + qualifier + "INDEX " + conditional + "fuzz_model_index ON " + table + " (" + keys + ");"
@@ -219,9 +224,9 @@ func (state *indexMigrationState) dropIndex() string {
 // Returns string which uses the engine's supported qualification syntax.
 func (state *indexMigrationState) dropIndexSQL(table string) string {
 	switch state.engine {
-	case engineMySQL, engineMariaDB:
+	case engineprofile.MySQL, engineprofile.MariaDB:
 		return "DROP INDEX fuzz_model_index ON " + table + migrationTerminator
-	case engineCockroach:
+	case engineprofile.CockroachDB:
 		return "DROP INDEX " + table + "@fuzz_model_index;"
 	default:
 		return "DROP INDEX fuzz_model_index;"
@@ -249,14 +254,14 @@ func (state *indexMigrationState) dropColumn() string {
 	if state.column == "" {
 		return state.addColumn()
 	}
-	if state.engine == engineDuckDB && state.indexed {
+	if state.engine == engineprofile.DuckDB && state.indexed {
 		return state.dropIndex()
 	}
 	if state.indexed && state.usesColumn {
-		if state.engine == engineSQLite || state.engine == engineMariaDB && state.unique && !state.columnOnly {
+		if state.engine == engineprofile.SQLite || state.engine == engineprofile.MariaDB && state.unique && !state.columnOnly {
 			return state.dropIndex()
 		}
-		state.indexed = mysqlFamily(state.engine) && !state.columnOnly
+		state.indexed = engineprofile.InFamily(state.engine, engineprofile.MySQL) && !state.columnOnly
 		state.unique = state.unique && state.indexed
 		state.usesColumn, state.columnOnly = false, false
 	}
@@ -271,7 +276,7 @@ func (state *indexMigrationState) dropColumn() string {
 func (state *indexMigrationState) addColumn() string {
 	state.column = indexMutableColumn
 	integer := "BIGINT"
-	if state.engine == engineSQLite {
+	if state.engine == engineprofile.SQLite {
 		integer = "INTEGER"
 	}
 	return migrationAlterTable + state.table + " ADD COLUMN category " + integer + migrationTerminator
@@ -284,7 +289,7 @@ func (state *indexMigrationState) renameColumn() string {
 	if state.column == "" {
 		return state.addColumn()
 	}
-	if state.engine == engineDuckDB && state.indexed {
+	if state.engine == engineprofile.DuckDB && state.indexed {
 		return state.dropIndex()
 	}
 	next := "renamed"
@@ -300,9 +305,9 @@ func (state *indexMigrationState) renameColumn() string {
 //
 // Takes engine (string) which selects supported index syntax.
 //
-// Returns [][]byte which retains the assigned interaction operations.
+// Returns [][]byte which reaches every index interaction operation.
 func indexMigrationSeeds(engine string) [][]byte {
-	if engine == engineClickHouse {
+	if engine == engineprofile.ClickHouse {
 		return nil
 	}
 	return [][]byte{
@@ -332,7 +337,7 @@ func indexMigrationSeeds(engine string) [][]byte {
 // Returns Migration which supplies one statement per bounded operation.
 // Returns bool which excludes ordinary indexes on the ClickHouse Memory fixture.
 func decodeIndexMigration(engine string, data []byte) (Migration, bool) {
-	if engine == engineClickHouse {
+	if engine == engineprofile.ClickHouse {
 		return Migration{}, false
 	}
 	operations := data[1:]

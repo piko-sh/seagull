@@ -7,6 +7,13 @@
     "Filename": "unknown_column_expression.sql",
     "Line": 2,
     "Message": "unknown column \"missing_column\"",
-    "Severity": "warning"
+    "Origin": "query",
+    "Severity": "warning",
+    "Subject": {
+      "Kind": "column",
+      "Name": "missing_column",
+      "Reason": "unknown"
+    },
+    "Suggestion": "check the spelling, and check that a migration creates it"
   }
 ]

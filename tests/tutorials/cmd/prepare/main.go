@@ -184,7 +184,7 @@ func newWorkspace(chosen options) (workspace, error) {
 	}, nil
 }
 
-// prepare creates the workspace: the module files, the lessons, the module and workspace
+// prepare creates the workspace with its module files, lessons, module and workspace
 // wiring, and the sgl executable.
 //
 // Returns error when the destination exists or lies inside the checkout, or when a file

@@ -16,15 +16,17 @@
 // oppression. We built this to empower people, not to enable those who would
 // strip others of their rights and dignity.
 
-// Command vetcheck checks every variant's expected_diagnostics: it runs the given sgl's
-// vet --format json in each variant directory that holds an sgl.yaml, and the codes it
-// reports must be the codes example.yaml lists, no more and no fewer. It exits 1 and
-// lists every variant that differs, or that sgl could not vet:
+// Command vetcheck checks every variant's expected_diagnostics by running the given sgl's
+// vet --format json in each variant directory that holds an sgl.yaml, where the codes it
+// reports must be the codes example.yaml lists, no more and no fewer.
+//
+// It exits 1 and lists every variant that differs, or that sgl could not vet. Run it like
+// this.
 //
 //	go run ./cmd/vetcheck -examples .. -sgl /path/to/sgl
 //
-// A few variants cannot be vetted standalone and are skipped, each with its reason; -v
-// also lists every variant that matched.
+// A few variants cannot be vetted standalone and are skipped, each with its reason, and
+// -v also lists every variant that matched.
 package main
 
 import (
@@ -63,7 +65,7 @@ func main() {
 // Takes stderr (io.Writer) which receives usage and errors.
 // Takes runner (catalogue.CommandRunner) which runs each sgl.
 //
-// Returns int which is the exit status: 0 when every vetted variant matches, 1 when one
+// Returns int which is the exit status, 0 when every vetted variant matches, 1 when one
 // differs or the check cannot run, 2 for a command line that cannot be used.
 func run(ctx context.Context, arguments []string, stdout, stderr io.Writer, runner catalogue.CommandRunner) int {
 	flags := flag.NewFlagSet("vetcheck", flag.ContinueOnError)

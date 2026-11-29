@@ -17,8 +17,8 @@
 // strip others of their rights and dignity.
 
 // Command 006_json applies its migrations to a SQLite database, then runs the example in
-// example.go: chip shop orders are stored as JSON documents, read back into Go structs
-// and searched with the -> and ->> operators.
+// example.go. It stores chip shop orders as JSON documents, reads them back into Go
+// structs and searches them with the -> and ->> operators.
 //
 // Run it with `go run .`, or `go run . -db orders.db` to keep the database.
 package main

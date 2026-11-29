@@ -1,0 +1,4 @@
+{
+  "description": "A MergeTree table has the virtual columns of the MergeTree family as hidden typed columns, and _partition_value, a tuple of its partition key, when it has one. SELECT * leaves them out.",
+  "expectedDiagnosticCount": 0
+}

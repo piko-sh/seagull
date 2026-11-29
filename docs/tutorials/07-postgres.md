@@ -1,7 +1,7 @@
 ---
 title: Use PostgreSQL and pgx
-description: Run the first task application against PostgreSQL using pgx-generated
-  code. This lesson makes the database and driver changes explicit.
+description: Run the first task application against PostgreSQL with code generated
+  for pgx, choosing the SQL dialect and the Go driver separately.
 section: Tutorials
 subsection: Go further
 order: 70
@@ -9,22 +9,22 @@ order: 70
 
 # Use PostgreSQL and pgx
 
-Run a task query against PostgreSQL with the native pgx driver. You will choose the SQL dialect and Go driver separately.
+In this lesson we will run a task query against PostgreSQL with the native pgx driver. We will choose the SQL dialect and the Go driver separately.
 
 ## Before you start
 
-Use the practice workspace from [your first query](01-first-query.md) and a disposable PostgreSQL database. Move to the supplied PostgreSQL application:
+We need the practice workspace from [your first query](01-first-query.md) and a disposable PostgreSQL database. Move to the supplied PostgreSQL application and give it the database's address:
 
 ```sh
 cd /tmp/seagull-practice/07_postgres
 export SGL_EXAMPLE_DSN='postgres://USER:PASSWORD@HOST:5432/DATABASE?sslmode=disable'
 ```
 
-Replace the connection details with your local database's values. The application creates task and migration-history tables in the current schema of that disposable database. It leaves them there after running. It does not convert the SQLite database.
+Replace the connection details with your local database's values. The application creates a task table and a migration-history table in the current schema of that database, and leaves them there afterwards. It does not touch the SQLite database from the earlier lessons.
 
 ## Step 1: Choose the dialect and emitter
 
-Create `sgl.yaml`:
+The configuration names the SQL dialect and the Go driver as two separate settings. Create `sgl.yaml`:
 
 ```yaml
 version: 1
@@ -43,7 +43,7 @@ databases:
 
 ## Step 2: Write the PostgreSQL queries
 
-Create `db/migrations/0001_tasks.up.sql`:
+PostgreSQL writes some SQL differently from SQLite, so this application has its own migration and queries. Create `db/migrations/0001_tasks.up.sql`:
 
 ```sql
 CREATE TABLE tasks (id BIGSERIAL PRIMARY KEY, title TEXT NOT NULL, completed INTEGER NOT NULL DEFAULT 0);
@@ -59,7 +59,7 @@ INSERT INTO tasks (title) VALUES ($1) RETURNING id, title, completed;
 SELECT id, title, completed FROM tasks ORDER BY id;
 ```
 
-`BIGSERIAL` supplies the task ID, and `$1` is PostgreSQL's parameter form.
+`BIGSERIAL` supplies the task ID, and `$1` is PostgreSQL's form of parameter. Generate the package:
 
 ```sh
 ../sgl generate
@@ -67,7 +67,7 @@ SELECT id, title, completed FROM tasks ORDER BY id;
 
 ## Step 3: Connect and call
 
-In `main.go`, put this code inside `run`, before its final `return nil`:
+The application applies the migration and then calls the generated method. In `main.go`, put this code inside `run`, before its final `return nil`:
 
 ```go
 	if dsn == "" {
@@ -97,24 +97,24 @@ In `main.go`, put this code inside `run`, before its final `return nil`:
 	fmt.Fprintln(out, task.Title)
 ```
 
-The migration backend uses a `database/sql` connection. The generated query uses the native pgx connection opened afterwards. Run it against your disposable database:
+The migration backend uses a `database/sql` connection, and the generated query uses the native pgx connection opened after it. Run the application against the disposable database:
 
 ```sh
 go run .
 ```
 
-Expected output:
+The output should look like this:
 
 ```text
 Feed the seagulls
 ```
 
-Run the supplied integration test too:
+The lesson also supplies an integration test. Run it:
 
 ```sh
 go test . -count=1
 ```
 
-The test creates and removes an isolated schema. Without `SGL_EXAMPLE_DSN` it explicitly skips, while generation still works without a server.
+The test creates an isolated schema and removes it afterwards. Without `SGL_EXAMPLE_DSN` the test skips, but generation still works without a server. We have generated and run the same task query against PostgreSQL.
 
-Continue with [embedding](08-embedding.md), or use the [PostgreSQL guide](../how-to/postgres.md) for an existing application.
+The last lesson shows how to [embed the generator](08-embedding.md) in a Go tool. To move an existing application to PostgreSQL, follow [the PostgreSQL guide](../how-to/postgres.md).

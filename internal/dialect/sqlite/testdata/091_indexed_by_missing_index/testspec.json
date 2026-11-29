@@ -1,0 +1,13 @@
+{
+  "description": "An INDEXED BY naming an index the table does not have is a Q076 warning, as SQLite refuses the query with no such index, in a SELECT, a join, an UPDATE and a DELETE: an index of another table does not count, and a view or a common table expression has no indexes. An index created later, named in other case, and the index SQLite creates for a UNIQUE column, sqlite_autoindex_posts_1, are found, and NOT INDEXED after a joined table without an alias is a hint, not an alias.",
+  "expectedDiagnosticCount": 7,
+  "diagnostics": [
+    {"code": "Q076", "severity": "warning", "filename": "posts.sql", "onLine": 10, "messageContains": "INDEXED BY names index \"posts_by_missing\", which table \"posts\" does not have"},
+    {"code": "Q076", "severity": "warning", "filename": "posts.sql", "onLine": 13, "messageContains": "INDEXED BY names index \"tags_by_label\", which table \"posts\" does not have"},
+    {"code": "Q076", "severity": "warning", "filename": "posts.sql", "onLine": 16, "messageContains": "follows view \"recent_posts\""},
+    {"code": "Q076", "severity": "warning", "filename": "posts.sql", "onLine": 19, "messageContains": "follows common table expression \"chosen\""},
+    {"code": "Q076", "severity": "warning", "filename": "posts.sql", "onLine": 22, "messageContains": "index \"posts_by_missing\""},
+    {"code": "Q076", "severity": "warning", "filename": "posts.sql", "onLine": 25, "messageContains": "index \"posts_by_missing\""},
+    {"code": "Q076", "severity": "warning", "filename": "posts.sql", "onLine": 28, "messageContains": "INDEXED BY names index \"tags_missing\", which table \"tags\" does not have"}
+  ]
+}

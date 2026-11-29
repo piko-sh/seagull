@@ -1,0 +1,3 @@
+{
+  "description": "A runtime builder is refused when a function that changes data is called inside a derived table or a CTE, not only at the top of the statement, while a read-only function in the same places is kept."
+}

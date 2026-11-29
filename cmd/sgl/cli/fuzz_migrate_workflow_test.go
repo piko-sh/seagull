@@ -30,6 +30,7 @@ import (
 
 	"seagull.sh/seagull/cmd/sgl/internal/clitest"
 	"seagull.sh/seagull/internal/testkit/fuzzcli"
+	"seagull.sh/seagull/internal/testkit/fuzzmodels"
 )
 
 const seededTable = "m1"
@@ -62,15 +63,12 @@ func (workspace *sqliteWorkspace) Run(arguments ...string) fuzzcli.Result {
 }
 
 func FuzzCLIMigrate(f *testing.F) {
-	for _, seed := range fuzzcli.MigrateSeeds() {
-		f.Add(seed)
-	}
-	f.Fuzz(func(t *testing.T, data []byte) {
+	fuzzmodels.RunFuzz(f, "sqlite", fuzzmodels.CLIMigrate, func(t *testing.T, _ []byte, input fuzzcli.MigrationInput) {
 		project, _ := databaseProject(t)
 
 		dsn := project.Path("app.db")
 		workspace := &sqliteWorkspace{t: t, project: project, dsn: dsn}
-		fuzzcli.RunMigrate(t, data, workspace, fuzzcli.DialectFor("sqlite"), func() fuzzcli.Observation {
+		input.Run(t, workspace, fuzzcli.DialectFor("sqlite"), func() fuzzcli.Observation {
 			return observeSQLite(t, dsn)
 		})
 	})

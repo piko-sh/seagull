@@ -1,0 +1,50 @@
+[
+  {
+    "Code": "Q059",
+    "Column": 8,
+    "EndColumn": 27,
+    "EndLine": 2,
+    "Filename": "common_types.sql",
+    "Line": 2,
+    "Message": "column \"v\" cannot be read: it holds a Variant, which clickhouse-go reads only into its own chcol.Variant type: both the native driver and database/sql fail to scan it into the generated Go type",
+    "Origin": "query",
+    "Severity": "error",
+    "Suggestion": "select the value as text, as toString(x) does, and the name of its type, as variantType(x) does"
+  },
+  {
+    "Code": "Q059",
+    "Column": 8,
+    "EndColumn": 43,
+    "EndLine": 5,
+    "Filename": "common_types.sql",
+    "Line": 5,
+    "Message": "column \"v\" cannot be read: it holds a Variant, which clickhouse-go reads only into its own chcol.Variant type: both the native driver and database/sql fail to scan it into the generated Go type",
+    "Origin": "query",
+    "Severity": "error",
+    "Suggestion": "select the value as text, as toString(x) does, and the name of its type, as variantType(x) does"
+  },
+  {
+    "Code": "Q059",
+    "Column": 8,
+    "EndColumn": 27,
+    "EndLine": 8,
+    "Filename": "common_types.sql",
+    "Line": 8,
+    "Message": "column \"v\" cannot be read: it holds a Variant, which clickhouse-go reads only into its own chcol.Variant type: both the native driver and database/sql fail to scan it into the generated Go type",
+    "Origin": "query",
+    "Severity": "error",
+    "Suggestion": "select the value as text, as toString(x) does, and the name of its type, as variantType(x) does"
+  },
+  {
+    "Code": "Q059",
+    "Column": 1,
+    "EndColumn": 55,
+    "EndLine": 11,
+    "Filename": "common_types.sql",
+    "Line": 11,
+    "Message": "column \"v\" cannot be read: it holds a Variant, which clickhouse-go reads only into its own chcol.Variant type: both the native driver and database/sql fail to scan it into the generated Go type",
+    "Origin": "query",
+    "Severity": "error",
+    "Suggestion": "select the value as text, as toString(x) does, and the name of its type, as variantType(x) does"
+  }
+]

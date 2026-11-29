@@ -51,7 +51,7 @@ const (
 // dateUnit is a unit a date or time is moved by.
 type dateUnit struct {
 	// precision is the number of decimal places of a second the unit needs, three for a
-	// millisecond; zero for a second or a coarser unit.
+	// millisecond and zero for a second or a coarser unit.
 	precision int
 
 	// clock reports a unit of the time of day, an hour or finer, which moves a date to a
@@ -86,7 +86,7 @@ var (
 
 // movedPointInTime types a date or time shifted by a given unit.
 //
-// Calendar units preserve the type. Time units promote dates to timestamps; fractional
+// Calendar units preserve the type. Time units promote dates to timestamps. Fractional
 // units preserve or increase timestamp precision and reject dates.
 //
 // Takes point (sqlmodel.SQLType) which is the date or time.
@@ -113,8 +113,8 @@ func movedPointInTime(point sqlmodel.SQLType, unit dateUnit) sqlmodel.SQLType {
 	}
 }
 
-// movedByValue types a date or time moved by a value: by the unit of an interval, and by
-// a number of the point's own units, which keeps its type.
+// movedByValue types a date or time moved by a value. An interval moves it by the
+// interval's unit, and a number moves it by the point's own units, which keeps its type.
 //
 // Takes point (sqlmodel.SQLType) which is the date or time.
 // Takes mover (sqlmodel.SQLType) which is the interval or the number.

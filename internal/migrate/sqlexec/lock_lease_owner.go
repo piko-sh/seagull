@@ -30,8 +30,8 @@ import (
 )
 
 const (
-	// leaseOwnerSeparator separates the parts of a lease owner: its random token, the
-	// process's ID and the process's scope.
+	// leaseOwnerSeparator separates a lease owner's random token, the process's ID and the
+	// process's scope.
 	leaseOwnerSeparator = "."
 
 	// leaseOwnerParts is how many parts an owner that names its process has.
@@ -71,9 +71,9 @@ func firstReadable(paths ...string) string {
 	return ""
 }
 
-// leaseOwner returns the token that identifies one acquisition's lease: random bytes and,
-// where the process's scope can be read, the process's ID and that scope, so a later run
-// in the same scope can tell that the process holding a lease has gone.
+// leaseOwner returns the token that identifies one acquisition's lease. It holds random
+// bytes and, where the process's scope can be read, the process's ID and that scope, so a
+// later run in the same scope can tell that the process holding a lease has gone.
 //
 // Returns string which is the token, at most 64 characters long.
 // Returns error when the system's randomness fails.
@@ -89,8 +89,9 @@ func leaseOwner() (string, error) {
 	return owner, nil
 }
 
-// leaseHolderGone reports whether the process that took a lease is known to have ended:
-// it ran in this process's scope, is not this process, and no process has its ID.
+// leaseHolderGone reports whether the process that took a lease is known to have ended,
+// which is when it ran in this process's scope, is not this process, and no process has
+// its ID.
 //
 // An owner from another machine, host or PID namespace, or one that names no process, is
 // never known to have ended, and its lease is left to expire.

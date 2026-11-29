@@ -40,7 +40,7 @@ func Project(value any) any {
 	return projectValue(reflect.ValueOf(value))
 }
 
-// projectValue projects one reflected value; see Project for the rules.
+// projectValue projects one reflected value. See Project for the rules.
 //
 // Takes value (reflect.Value) which is the value to project.
 //

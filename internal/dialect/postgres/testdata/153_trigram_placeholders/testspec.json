@@ -1,0 +1,4 @@
+{
+  "description": "PostgreSQL types a placeholder before one of pg_trgm's operators by the text column after it, as it types one after the operator: $1 <% label, $1 % label and $1 <<% places.label take label's text type and name, $1 <% code takes code's varchar type, and $1 <-> label is a real distance, not a double precision one. A placeholder before a bitwise operator takes the integer column's type in the same way.",
+  "expectedDiagnosticCount": 0
+}

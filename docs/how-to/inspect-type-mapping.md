@@ -14,7 +14,7 @@ Inspect a representative query’s generated row alongside its table model befor
 
 ## Select the values the caller will read
 
-Choose the emitter in `sgl.yaml` first; this example uses database/sql. The [migration](../../examples/sqlite/005_type_mapping/db/migrations/0001_landings.up.sql) declares each column. Put a write and matching read in your query file:
+Choose the emitter in `sgl.yaml` first. This example uses database/sql. The [migration](../../examples/sqlite/005_type_mapping/db/migrations/0001_landings.up.sql) declares each column. Put a write and matching read in your query file.
 
 ```sql
 -- sgl.query(RecordLanding, one)
@@ -32,7 +32,7 @@ Run `sgl generate` and compare `internal/store/models.go` with the query’s `Ge
 
 ## Inspect values through the real driver
 
-Call the generated method and inspect the Go values, rather than assuming an SQL spelling determines the runtime representation:
+Call the generated method and inspect the Go values, rather than assuming an SQL spelling determines the runtime representation.
 
 ```go
 	landing, err := queries.GetLanding(ctx, recorded.ID)
@@ -56,7 +56,7 @@ The `%T` output below shows the actual types for this driver. If a mapping does 
 
 ## Check the reported Go types
 
-From the Seagull repository root, run the type-mapping example:
+From the Seagull repository root, run the type-mapping example.
 
 ```sh
 cd examples/sqlite/005_type_mapping
@@ -82,6 +82,6 @@ notes      store.Null[string] landed at Newlyn
 
 ## Check declared names and cast behaviour
 
-SQLite stores integers in up to eight bytes, so all its integer columns default to `int64`. Driver decoding also depends on exact declared type names: plain `DATE`, `DATETIME` and `TIMESTAMP` can read as `time.Time`, while a modified name such as `TIMESTAMP(3)` reads as text. A cast follows SQLite’s affinity rules. See the reference before narrowing a type or changing its representation.
+SQLite stores integers in up to eight bytes, so all its integer columns default to `int64`. Driver decoding also depends on exact declared type names. Plain `DATE`, `DATETIME` and `TIMESTAMP` can read as `time.Time`, while a modified name such as `TIMESTAMP(3)` reads as text. A cast follows SQLite’s affinity rules. See the reference before narrowing a type or changing its representation.
 
-See the [type mapping reference](../reference/type-mapping.md) for the complete contract. The [example browser](https://seagull.sh/examples/) exposes other engine variants; use their actual SQL rather than changing only the dialect name.
+See the [type mapping reference](../reference/type-mapping.md) for the complete contract. The [example browser](https://seagull.sh/examples/) exposes other engine variants. Use their actual SQL rather than changing only the dialect name.

@@ -31,7 +31,7 @@ import (
 func TestAppendOnlyRepairRecordsProgressAnUpResumesFrom(t *testing.T) {
 	t.Parallel()
 
-	store := newProgressStore()
+	store := newHistoryFake()
 	executor := newEditingExecutor(t, store, ClickHouse())
 	record := boatsRecord()
 	statements, err := ClickHouse().Split(string(record.Content))
@@ -56,7 +56,7 @@ func TestAppendOnlyRepairRecordsProgressAnUpResumesFrom(t *testing.T) {
 func TestAppendOnlyMigrationChangedSinceItStoppedIsNotResumed(t *testing.T) {
 	t.Parallel()
 
-	store := newProgressStore()
+	store := newHistoryFake()
 	store.migrationProgress = map[int64]seedProgressRow{1: {checksum: "an earlier file", last: 1}}
 	executor := newEditingExecutor(t, store, ClickHouse())
 
@@ -70,10 +70,62 @@ func TestAppendOnlyMigrationChangedSinceItStoppedIsNotResumed(t *testing.T) {
 func TestAppendOnlyForceResetsProgress(t *testing.T) {
 	t.Parallel()
 
-	store := newProgressStore()
+	store := newHistoryFake()
 	store.migrationProgress = map[int64]seedProgressRow{1: {checksum: "an earlier file", last: 3}}
 	executor := newEditingExecutor(t, store, ClickHouse())
 
 	require.NoError(t, executor.RecordApplied(t.Context(), boatsRecord()))
 	assert.Equal(t, int64(-1), store.migrationProgress[1].last, "a forced migration leaves no progress for a later run to resume from")
+}
+
+func TestAppendOnlyRetryAfterAFailedHistoryInsertRunsNoStatementAgain(t *testing.T) {
+	t.Parallel()
+
+	store := newHistoryFake()
+	executor := newEditingExecutor(t, store, ClickHouse())
+	record := boatsRecord()
+	store.failOn(executor.runs.current().statements.insertHistory, errConnectionLost)
+
+	err := executor.ExecuteMigration(t.Context(), record, migrate.MigrationDirectionUp, false)
+	require.ErrorIs(t, err, errConnectionLost)
+	require.Len(t, store.userStatements(), 6)
+	_, exists := store.row(record.Version)
+	require.False(t, exists, "the history insert failed")
+	assert.Equal(t, int64(5), store.migrationProgress[record.Version].last, "the progress still records the last statement")
+
+	store.resetExecuted()
+	require.NoError(t, executor.ExecuteMigration(t.Context(), record, migrate.MigrationDirectionUp, false))
+	assert.Empty(t, store.userStatements(), "the retry runs no statement the failed run completed")
+	_, exists = store.row(record.Version)
+	assert.True(t, exists, "the retry records the migration")
+	assert.Equal(t, int64(-1), store.migrationProgress[record.Version].last)
+}
+
+func TestAppendOnlyDownResetsProgressAnUpCouldNotFinish(t *testing.T) {
+	t.Parallel()
+
+	store := newHistoryFake()
+	executor := newEditingExecutor(t, store, ClickHouse())
+	record := boatsRecord()
+	store.failMigrationProgress(-1, errConnectionLost)
+
+	err := executor.ExecuteMigration(t.Context(), record, migrate.MigrationDirectionUp, false)
+	require.ErrorIs(t, err, errConnectionLost)
+	_, exists := store.row(record.Version)
+	require.True(t, exists, "the history records the migration before its progress is reset")
+	require.Equal(t, int64(5), store.migrationProgress[record.Version].last)
+
+	down := migrate.MigrationRecord{
+		Name: "boats", Checksum: "down-sum", DownChecksum: "", StatementsHash: "", Content: []byte("DROP TABLE boats;"),
+		Version: 1, SkipUpTo: -1, SplitterVersion: 0, Dirty: false,
+	}
+	require.NoError(t, executor.ExecuteMigration(t.Context(), down, migrate.MigrationDirectionDown, false))
+	_, exists = store.row(record.Version)
+	require.False(t, exists, "the rollback removes the history row")
+
+	store.resetExecuted()
+	require.NoError(t, executor.ExecuteMigration(t.Context(), record, migrate.MigrationDirectionUp, false))
+	statements, err := ClickHouse().Split(string(record.Content))
+	require.NoError(t, err)
+	assert.Equal(t, statements, store.userStatements(), "after a rollback every statement runs again")
 }

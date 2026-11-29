@@ -135,9 +135,9 @@ func checkUngroupedColumnsFollowTheDialect(ctx context.Context, _ checkEnvironme
 }
 
 // ungroupedDiagnosticProblems compares the diagnostics of the ungrouped column check's
-// queries with those the dialect's rule calls for: one ungrouped column diagnostic, an
-// error where the engine rejects the query and a warning where its mode decides, or none
-// where the engine returns the row.
+// queries with those the dialect's rule calls for. That is one ungrouped column
+// diagnostic, an error where the engine rejects the query and a warning where its mode
+// decides, or none where the engine returns the row.
 //
 // Takes diagnostics ([]diag.SourceError) which are the diagnostics reported.
 // Takes rule (dialect.UngroupedColumnRule) which is the dialect's rule.

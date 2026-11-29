@@ -35,6 +35,7 @@ func TestDialectEngineSqliteFacadeAPI(t *testing.T) {
 
 		"New":                       dialect_engine_sqlite.New,
 		"WithName":                  dialect_engine_sqlite.WithName,
+		"WithServerVersion":         dialect_engine_sqlite.WithServerVersion,
 		"WithMaxParseDepth":         dialect_engine_sqlite.WithMaxParseDepth,
 		"WithMaxTokensPerStatement": dialect_engine_sqlite.WithMaxTokensPerStatement,
 	}

@@ -7,6 +7,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "boats",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "Int64",
@@ -18,6 +25,13 @@
       },
       {
         "Name": "crew_id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "crew",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "Int64",
@@ -29,6 +43,13 @@
       },
       {
         "Name": "boat",
+        "Origin": {
+          "Column": "boat",
+          "Table": {
+            "Name": "crew",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "String"
@@ -50,6 +71,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "boats",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "Int64",
@@ -61,6 +89,13 @@
       },
       {
         "Name": "crew_id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "crew",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "Int64",
@@ -92,6 +127,9 @@
       }
     ],
     "ReadOnly": true,
+    "RowShape": {
+      "ItemsShapeRows": true
+    },
     "SQL": "-- sgl.query(name: CommaThenJoin, command: one)\nSELECT count() AS pairings FROM boats, crew LEFT JOIN boats AS other ON other.id = crew.id;",
     "Template": "SELECT ⟨c0 aliased:count()⟩ AS pairings FROM boats, crew LEFT JOIN boats AS other ON other.id = crew.id;"
   }

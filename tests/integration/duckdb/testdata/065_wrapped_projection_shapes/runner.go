@@ -25,10 +25,9 @@ func main() {
 	defer database.Close()
 	database.SetMaxOpenConns(1)
 	ctx := context.Background()
-	for _, statement := range []string{
-		`CREATE TABLE prices (id BIGINT NOT NULL, amount DECIMAL(10, 2) NOT NULL, wait INTERVAL NOT NULL, tags VARCHAR[] NOT NULL)`,
+	for _, statement := range append(caseMigrations,
 		`INSERT INTO prices VALUES (1, 9.00, INTERVAL 1 DAY, ['b']), (2, 10.00, INTERVAL 24 HOURS, ['a']), (3, 100.50, INTERVAL 2 HOURS, ['a'])`,
-	} {
+	) {
 		if _, err := database.ExecContext(ctx, statement); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
@@ -53,6 +52,7 @@ func main() {
 	ordinalOrdered, ordinalOrderedErr := queries.OrdinalOrderedAmounts(ctx)
 	waitsDirect, waitsDirectErr := queries.DistinctWaitsDirect(ctx)
 	unionDirect, unionDirectErr := queries.UnionAmountsDirect(ctx)
+	groupedWaits, groupedWaitsErr := queries.GroupedWaits(ctx)
 	result := map[string]any{
 		"ordered_amounts":         outcome(ordered, orderedErr),
 		"distinct_waits":          outcome(waits, waitsErr),
@@ -63,6 +63,7 @@ func main() {
 		"ordinal_ordered_amounts": outcome(ordinalOrdered, ordinalOrderedErr),
 		"distinct_waits_direct":   outcome(waitsDirect, waitsDirectErr),
 		"union_amounts_direct":    outcome(unionDirect, unionDirectErr),
+		"grouped_waits":           outcome(groupedWaits, groupedWaitsErr),
 		"native_intervals_equal":  intervalsEqual,
 		"native_distinct_waits":   distinctNative,
 	}

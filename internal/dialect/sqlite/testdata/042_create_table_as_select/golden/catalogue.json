@@ -20,7 +20,7 @@
               },
               "SQLType": {
                 "Category": "integer",
-                "EngineName": "bigint",
+                "EngineName": "integer",
                 "Width": 64
               }
             },

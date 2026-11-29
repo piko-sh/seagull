@@ -30,7 +30,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"seagull.sh/seagull/internal/testkit/engineprofile"
 	"seagull.sh/seagull/internal/testkit/fuzzcase"
+	"seagull.sh/seagull/internal/testkit/fuzzmodels"
 	"seagull.sh/seagull/internal/testkit/fuzznative"
 	"seagull.sh/seagull/internal/testkit/fuzzruntime"
 )
@@ -116,7 +118,7 @@ func (worker *nativeWorker) prepare(t *testing.T, suite NativeFuzzSuite, shape i
 // dependencies.
 func FuzzGeneratedNativeValues(f *testing.F, suite NativeFuzzSuite) {
 	f.Helper()
-	fuzzGeneratedNative(f, suite, fuzzcase.RuntimeSeeds(suite.Engine), func(fuzzcase.RuntimeCase) int { return 0 })
+	fuzzGeneratedNative(f, suite, fuzzmodels.Runtime, func(fuzzcase.RuntimeCase) int { return 0 })
 }
 
 // FuzzGeneratedNativeShapes runs actual generated methods of every bounded query shape
@@ -127,7 +129,7 @@ func FuzzGeneratedNativeValues(f *testing.F, suite NativeFuzzSuite) {
 // dependencies.
 func FuzzGeneratedNativeShapes(f *testing.F, suite NativeFuzzSuite) {
 	f.Helper()
-	fuzzGeneratedNative(f, suite, fuzzcase.RuntimeShapeSeeds(suite.Engine), func(model fuzzcase.RuntimeCase) int { return model.Shape })
+	fuzzGeneratedNative(f, suite, fuzzmodels.Runtime.WithSeeds(fuzzcase.RuntimeShapeSeeds), func(model fuzzcase.RuntimeCase) int { return model.Shape })
 }
 
 // fuzzGeneratedNative runs actual generated methods against independently modelled
@@ -136,25 +138,19 @@ func FuzzGeneratedNativeShapes(f *testing.F, suite NativeFuzzSuite) {
 // Takes f (*testing.F) which owns the worker and seed catalogue.
 // Takes suite (NativeFuzzSuite) which supplies native connections and driver
 // dependencies.
-// Takes seeds ([][]byte) which is the seed corpus.
+// Takes descriptor (fuzzmodels.Model[fuzzcase.RuntimeCase]) which supplies the seed
+// corpus and model decoder.
 // Takes baseShape (func(fuzzcase.RuntimeCase) int) which selects the compiled query
 // shape.
-func fuzzGeneratedNative(f *testing.F, suite NativeFuzzSuite, seeds [][]byte, baseShape func(fuzzcase.RuntimeCase) int) {
+func fuzzGeneratedNative(f *testing.F, suite NativeFuzzSuite, descriptor fuzzmodels.Model[fuzzcase.RuntimeCase], baseShape func(fuzzcase.RuntimeCase) int) {
 	f.Helper()
 	require.True(f, suite.OpenNative != nil && suite.Dialect != nil && suite.Driver.Module != "" && len(fuzzcase.RuntimeSchema(suite.Engine)) > 0,
 		"incomplete native generated-code suite")
-	for _, seed := range seeds {
-		f.Add(seed)
-	}
 	worker := &nativeWorker{process: nil, cache: nil, temporary: f.TempDir(), shape: -1, metadata: sync.Once{}}
 	f.Cleanup(func() {
 		assert.NoError(f, worker.close())
 	})
-	f.Fuzz(func(t *testing.T, data []byte) {
-		model, ok := fuzzcase.DecodeRuntime(suite.Engine, data)
-		if !ok {
-			t.Skip("unsupported native runtime envelope")
-		}
+	fuzzmodels.RunFuzz(f, suite.Engine, descriptor, func(t *testing.T, _ []byte, model fuzzcase.RuntimeCase) {
 		shape := baseShape(model)
 		if model.Prepared {
 			shape += nativePreparedShape
@@ -176,7 +172,7 @@ func fuzzGeneratedNative(f *testing.F, suite NativeFuzzSuite, seeds [][]byte, ba
 // Takes metadata (*sync.Once) which records the server version once.
 func runGeneratedNative(t *testing.T, suite NativeFuzzSuite, process *fuzznative.Process, model fuzzcase.RuntimeCase, metadata *sync.Once) {
 	t.Helper()
-	ctx, cancel := context.WithTimeoutCause(t.Context(), scaled(databaseInputDeadline), errFuzzInputDeadline)
+	ctx, cancel := withBudget(t.Context(), BudgetInput, errFuzzInputDeadline)
 	defer cancel()
 	database, connection := suite.OpenNative(t)
 	database.SetMaxOpenConns(1)
@@ -268,9 +264,9 @@ func nativeReference(ctx context.Context, suite NativeFuzzSuite, connection stri
 func nativeProjection(engine, kind string) string {
 	if kind == "array" {
 		switch engine {
-		case engineClickHouse:
+		case engineprofile.ClickHouse:
 			return "toJSONString(value)"
-		case engineDuckDB:
+		case engineprofile.DuckDB:
 			return "CAST(to_json(value) AS VARCHAR)"
 		default:
 			return "CAST(array_to_json(value) AS TEXT)"
@@ -279,9 +275,9 @@ func nativeProjection(engine, kind string) string {
 	switch kind {
 	case "unsigned", "decimal", "uuid", "json":
 		switch engine {
-		case engineClickHouse:
+		case engineprofile.ClickHouse:
 			return "toString(value)"
-		case engineMySQL, engineMariaDB:
+		case engineprofile.MySQL, engineprofile.MariaDB:
 			return "CAST(value AS CHAR)"
 		default:
 			return "CAST(value AS VARCHAR)"

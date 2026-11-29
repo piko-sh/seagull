@@ -82,7 +82,6 @@ func main() {
 
 // run dispatches one subcommand.
 //
-// Takes ctx (context.Context) which bounds external commands.
 // Takes arguments ([]string) which is the command line after the program name.
 // Takes output (streams) which receives results and diagnostics.
 //
@@ -182,8 +181,8 @@ func runDiskUsage(arguments []string, output streams) int {
 	return 0
 }
 
-// runIntake admits an external suite under the output root, in a directory named
-// after the suite.
+// runIntake admits an external suite under the output root, in a directory named after
+// the suite.
 //
 // Takes arguments ([]string) which holds the flags.
 // Takes output (streams) which receives the report or the failure.
@@ -218,7 +217,6 @@ func runIntake(arguments []string, output streams) int {
 
 // runReduce reduces a failing corpus input.
 //
-// Takes ctx (context.Context) which bounds the build.
 // Takes arguments ([]string) which holds the flags.
 // Takes output (streams) which receives the summary and diagnostics.
 //

@@ -31,7 +31,7 @@ import (
 // run lets out beach huts by passing Go slices where the SQL has an IN list, with code
 // generated for pgx. A binding such as $1 as sgl.param(beaches, kind: slice) makes the
 // parameter a slice, and the pgx emitter rewrites IN ($1) to = ANY($1) when it generates
-// the code; open internal/store to see it. The whole slice is sent as one PostgreSQL
+// the code. Open internal/store to see it. The whole slice is sent as one PostgreSQL
 // array parameter, so the SQL text never changes with the slice's length, pgx can cache
 // the prepared statement, and there is no bind-variable limit to reach. An empty slice is
 // an empty array and a nil slice is NULL, and = ANY matches nothing for either.

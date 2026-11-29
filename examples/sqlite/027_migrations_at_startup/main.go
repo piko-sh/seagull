@@ -20,7 +20,7 @@
 // example.go, which applies the migrations embedded in the binary each time the program
 // starts, then uses the schema they built.
 //
-// Run it with `go run .`, or `go run . -db harbour.db` to keep the database; a second run
+// Run it with `go run .`, or `go run . -db harbour.db` to keep the database. A second run
 // against the same file finds nothing to migrate.
 package main
 

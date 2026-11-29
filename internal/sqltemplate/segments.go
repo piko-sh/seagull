@@ -40,9 +40,9 @@ const (
 	leaveOut
 )
 
-// segmentsWithin writes the part of a node's children a window covers as segments: the
-// text the query keeps between them, and each child within the window as treat says. A
-// child the window cuts through cannot be written.
+// segmentsWithin writes, as segments, the text the query keeps between a node's children
+// and each child as treat says, within the part a window covers. A child the window cuts
+// through cannot be written.
 //
 // Takes container (*node) which holds the children.
 // Takes window (ast.Span) which is the range of Input.SQL to write.
@@ -134,8 +134,8 @@ func appendSegments(segments, more []sqlmodel.SQLSegment) []sqlmodel.SQLSegment 
 	return segments
 }
 
-// outside reports whether a node lies wholly outside a window: a place before or after
-// it, or a span that ends before it starts or starts once it has ended.
+// outside reports whether a node lies wholly outside a window, which holds for a place
+// before or after it, or a span that ends before it starts or starts once it has ended.
 //
 // Takes span (ast.Span) which is the node's span.
 // Takes window (ast.Span) which is the window.
@@ -148,7 +148,7 @@ func outside(span, window ast.Span) bool {
 	return span.End <= window.Start || span.Start >= window.End
 }
 
-// appendText appends nonempty text; withArguments coalesces adjacent pieces once.
+// appendText appends nonempty text, and withArguments coalesces adjacent pieces once.
 //
 // Takes segments ([]sqlmodel.SQLSegment) which are the segments so far.
 // Takes text (string) which is the text.
@@ -176,8 +176,8 @@ func textSegment(text string) sqlmodel.SQLSegment {
 // trimTrailingSpace leaves out the whitespace that ends the segments, when they end in
 // text.
 //
-// Takes segments ([]sqlmodel.SQLSegment) which are the segments; the last may be changed
-// in place.
+// Takes segments ([]sqlmodel.SQLSegment) which are the segments, and the last may be
+// changed in place.
 //
 // Returns []sqlmodel.SQLSegment which holds the trimmed segments.
 func trimTrailingSpace(segments []sqlmodel.SQLSegment) []sqlmodel.SQLSegment {

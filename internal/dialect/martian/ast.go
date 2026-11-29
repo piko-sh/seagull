@@ -37,7 +37,7 @@ type statement struct {
 	// deletion is set for DELETE.
 	deletion *deleteStatement
 
-	// source is the text the statement was parsed from; offsets index into it.
+	// source is the text the statement was parsed from, and offsets index into it.
 	source string
 
 	// tokens holds the statement's tokens.
@@ -98,8 +98,8 @@ type columnDefinition struct {
 	hasDefault bool
 }
 
-// clause locates a clause of a statement as offsets into the source: the clause from its
-// keyword, and its body after the keyword.
+// clause locates a clause of a statement as offsets into the source, giving the clause
+// from its keyword, and its body after the keyword.
 type clause struct {
 	// whole covers the clause, its keyword included.
 	whole ast.Span
@@ -123,7 +123,7 @@ type tableReference struct {
 
 // selectItem is one item of a SELECT list.
 type selectItem struct {
-	// expression is the selected expression; nil for *.
+	// expression is the selected expression, or nil for *.
 	expression expression
 
 	// alias is the AS alias, or empty.
@@ -159,6 +159,9 @@ type selectStatement struct {
 	// where is the WHERE condition, or nil.
 	where expression
 
+	// pagination holds the OFFSET and FETCH counts and source range, or nil.
+	pagination *paginationClause
+
 	// from is the table read.
 	from tableReference
 
@@ -179,6 +182,33 @@ type selectStatement struct {
 
 	// fromClause locates the FROM clause.
 	fromClause ast.Span
+
+	// orderByPlace is the end of the token before ORDER BY, recorded even when omitted.
+	orderByPlace int
+}
+
+// paginationClause describes the OFFSET and FETCH clauses in source order.
+type paginationClause struct {
+	// span covers both clauses as offsets into the source.
+	span ast.Span
+
+	// offset is the OFFSET count, with a zero span when absent.
+	offset rowCount
+
+	// limit is the FETCH count, with a zero span when absent.
+	limit rowCount
+}
+
+// rowCount holds a literal or a numbered placeholder. An absent count has a zero span.
+type rowCount struct {
+	// span locates the count as offsets into the source.
+	span ast.Span
+
+	// literal is the literal count's value, or zero for a placeholder.
+	literal uint64
+
+	// parameter is the placeholder's number, or zero for a literal.
+	parameter int
 }
 
 // insertStatement is INSERT ... VALUES.
@@ -282,7 +312,7 @@ type functionExpression struct {
 	// name is the function name, upper-cased.
 	name string
 
-	// arguments holds the arguments; nil with star set for COUNT(*).
+	// arguments holds the arguments. It is nil with star set for COUNT(*).
 	arguments []expression
 
 	// nameSpan locates the function's name as offsets into the source.

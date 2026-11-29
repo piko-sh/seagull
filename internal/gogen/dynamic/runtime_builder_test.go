@@ -61,7 +61,7 @@ func TestRuntimeBuilderDeclaresItsWholeSurface(t *testing.T) {
 
 	require.Contains(t, source, `searchPostsAllowedColumns = map[string]string{"created_at": "\"posts\".\"created_at\"", "title": "\"posts\".\"title\""}`)
 	require.Contains(t, source, "const searchPostsCountSQL = `SELECT COUNT(*) FROM posts WHERE environment_id = $1 OR kind = $2`")
-	require.Contains(t, source, "type SearchPostsBuilder struct {\n\tqueries\t\t*Queries\n\tparams\t\tSearchPostsParams\n\tpredicates\t[]sglPredicate\n\torders\t\t[]string\n\tlimit\t\tint\n\toffset\t\tint\n\tpendingError\terror\n}")
+	require.Contains(t, source, "type SearchPostsBuilder struct {\n\tqueries\t\t*Queries\n\tparams\t\tSearchPostsParams\n\tpredicates\tsglParts[sglPredicate]\n\torders\t\tsglParts[sglOrdering]\n\tlimit\t\tint\n\toffset\t\tint\n\tpendingError\terror\n}")
 	require.Contains(t, source, "func (queries *Queries) SearchPosts(params SearchPostsParams) *SearchPostsBuilder {\n\treturn &SearchPostsBuilder{queries: queries, params: params}\n}")
 	require.Contains(t, source, "predicate, err := sglNewPredicate(column, operator, value, searchPostsAllowedColumns)")
 	require.Contains(t, source, "order, err := sglNewOrder(column, direction, searchPostsAllowedColumns, false)")
@@ -85,12 +85,16 @@ func TestRuntimeBuilderWritesTheCallersAdditionsAtTheMarksWithItsOwnNumbering(t 
 	args := make([]any, 0, 2+sglFilterCount(builder.predicates)+sglPaginationCount(builder.limit, builder.offset))
 	args = append(args, builder.params.EnvironmentID)
 	args = append(args, builder.params.Kind)
-	filter, args := sglFilterInto(builder.predicates, 3, args)
-	pagination, args := sglPaginationInto(builder.limit, builder.offset, 3+sglFilterCount(builder.predicates), args)
+	var query sglStatement
+	query.begin(searchPostsSQL, sglFilterSize(builder.predicates, 3)+sglOrderSize(builder.orders)+sglPaginationSize(builder.limit, builder.offset))
+	query.whereOpen(34, builder.predicates)
+	args = query.whereClose(66, true, builder.predicates, 3, args)
+	query.order(66, 66, false, builder.orders)
+	args = query.paginate(66, builder.limit, builder.offset, 3+sglFilterCount(builder.predicates), args)
 	if err := sglCheckBinds(len(args)); err != nil {
 		return "", nil, err
 	}
-	return sglSplice(searchPostsSQL, sglWhereOpen(filter, 34, true), sglWhereClose(filter, 66, true), sglOrder(builder.orders, 66, 66, false), sglAt(pagination, 66)), args, nil
+	return query.String(), args, nil
 }`, renderDecl(t, built.buildQueryMethod()))
 	require.Equal(t, `func (builder *SearchPostsBuilder) buildCountQuery() (string, []any, error) {
 	if builder.pendingError != nil {
@@ -99,11 +103,14 @@ func TestRuntimeBuilderWritesTheCallersAdditionsAtTheMarksWithItsOwnNumbering(t 
 	args := make([]any, 0, 2+sglFilterCount(builder.predicates))
 	args = append(args, builder.params.EnvironmentID)
 	args = append(args, builder.params.Kind)
-	filter, args := sglFilterInto(builder.predicates, 3, args)
+	var query sglStatement
+	query.begin(searchPostsCountSQL, sglFilterSize(builder.predicates, 3))
+	query.whereOpen(33, builder.predicates)
+	args = query.whereClose(65, true, builder.predicates, 3, args)
 	if err := sglCheckBinds(len(args)); err != nil {
 		return "", nil, err
 	}
-	return sglSplice(searchPostsCountSQL, sglWhereOpen(filter, 33, true), sglWhereClose(filter, 65, true)), args, nil
+	return query.String(), args, nil
 }`, renderDecl(t, built.buildCountQueryMethod()))
 }
 
@@ -126,8 +133,12 @@ func TestRuntimeBuilderOfAnAnonymousFormBindsTheCallersValuesWhereTheyAreWritten
 	source := renderDecl(t, built.buildQueryMethod())
 
 	require.Contains(t, source, `	args = append(args, builder.params.Kind)
-	filter, args := sglFilterInto(builder.predicates, 4, args)
+	var query sglStatement
+	query.begin(searchPostsSQL, sglFilterSize(builder.predicates, 4)+sglOrderSize(builder.orders))
+	query.whereOpen(34, builder.predicates)
+	args = query.whereClose(42, true, builder.predicates, 4, args)
 	args = append(args, builder.params.EnvironmentID)
+	query.order(42, 42, false, builder.orders)
 	args = append(args, builder.params.Page)
 `)
 	require.NotContains(t, source, "pagination")
@@ -139,7 +150,7 @@ func TestRuntimeBuilderOfAFormBindingByNameBindsItsValuesByPosition(t *testing.T
 
 	braced := dialect.PlaceholderSigil{Prefix: "{", Suffix: "}", TypeSeparator: ":", Kind: dialect.PlaceholderNamed}
 	driver := testDriver()
-	driver.Binder = namedBinder{}
+	driver.Binds = namedRules()
 	emission := testEmission(testDialectInfo(braced, dollar), textMappings(), driver)
 	built := newBuilder(emission, queryFor(t, emission, runtimeBuilderQuery()))
 
@@ -169,7 +180,7 @@ func TestRuntimeBuilderLeavesOutWhatTheQueryHasNoPlaceFor(t *testing.T) {
 	require.NotContains(t, source, ") Count(")
 	require.NotContains(t, source, "params")
 	require.Contains(t, source, ") OrderBy(")
-	require.Contains(t, source, "sglOrder(builder.orders, 54, 65, true)")
+	require.Contains(t, source, "query.order(54, 65, true, builder.orders)")
 }
 
 func TestRuntimeBuilderChainablesKeepTheFirstErrorWithoutPanicking(t *testing.T) {
@@ -186,7 +197,7 @@ func TestRuntimeBuilderChainablesKeepTheFirstErrorWithoutPanicking(t *testing.T)
 		}
 		return builder
 	}
-	builder.predicates = append(builder.predicates, predicate)
+	builder.predicates.add(predicate)
 	return builder
 }`, renderDecl(t, built.whereMethod()))
 }

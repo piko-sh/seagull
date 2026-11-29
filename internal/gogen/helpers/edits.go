@@ -27,7 +27,7 @@ import (
 // edit replaces a range of the source.
 type edit struct {
 	// expand computes the replacement from the source it covers, given the extra edits in
-	// force; when nil, replacement is used as it is.
+	// force. When nil, replacement is used as it is.
 	expand func(extra []edit) string
 
 	// replacement is the text the range is replaced with.

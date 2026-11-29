@@ -7,6 +7,12 @@
     "OutputColumns": [
       {
         "Name": "category",
+        "Origin": {
+          "Column": "category",
+          "Table": {
+            "Name": "products"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "varchar",
@@ -48,6 +54,12 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "products"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int",
@@ -59,6 +71,12 @@
       },
       {
         "Name": "name",
+        "Origin": {
+          "Column": "name",
+          "Table": {
+            "Name": "products"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "varchar",
@@ -70,6 +88,12 @@
       },
       {
         "Name": "price",
+        "Origin": {
+          "Column": "price",
+          "Table": {
+            "Name": "products"
+          }
+        },
         "SQLType": {
           "Category": "decimal",
           "EngineName": "decimal",

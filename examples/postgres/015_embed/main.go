@@ -17,7 +17,7 @@
 // strip others of their rights and dignity.
 
 // Command 015_embed applies its migrations to a PostgreSQL database, then runs the
-// example in example.go: boats are read with their harbour as a nested value and their
+// example in example.go. It reads boats with their harbour as a nested value and their
 // skipper as a nil-able pointer.
 //
 // Run it with `go run . -dsn postgres://user:password@localhost:5432/example`, or set

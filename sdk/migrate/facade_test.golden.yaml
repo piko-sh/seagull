@@ -35,6 +35,8 @@ AppliedMigration: |- # Kind: Struct
       SplitterVersion int
       // Field
       Dirty bool
+      // Field
+      RollingBack bool
   }
 AppliedSeed: |- # Kind: Struct
   struct {
@@ -51,7 +53,7 @@ AppliedSeed: |- # Kind: Struct
   }
 Backend: |- # Kind: Struct
   struct {
-      // (+6 unexported fields)
+      // (+7 unexported fields)
 
       // Method
       Names() sqlexec.Names
@@ -61,6 +63,14 @@ Backend: |- # Kind: Struct
 BackendOption: func(*sqlexec.backendOptions) # Kind: Func
 BackendSpec: |- # Kind: Struct
   struct {
+      // Field
+      SchemaSession *backendspec.SchemaSession
+      // Field
+      SessionSetting *backendspec.SessionSetting
+      // Field
+      ANSIQuotesRules *sqllex.Rules
+      // Field
+      LockProtocols []backendspec.LockProtocol
       // Field
       Placeholder func(int) string
       // Field
@@ -76,13 +86,13 @@ BackendSpec: |- # Kind: Struct
       // Field
       ClearSeedHistory func(string) string
       // Field
-      AddHistoryColumn func(string, string) string
+      CreateProgressTable func(string) string
       // Field
       Split func(string) ([]string, error)
       // Field
-      AdvisoryLock *sqlexec.AdvisoryLockSQL
+      AdvisoryLock *backendspec.AdvisoryLockSQL
       // Field
-      TableLock *sqlexec.TableLockSQL
+      TableLock *backendspec.TableLockSQL
       // Field
       Name string
       // Field
@@ -92,7 +102,7 @@ BackendSpec: |- # Kind: Struct
       // Field
       Rules sqllex.Rules
       // Field
-      DefaultLock sqlexec.LockMode
+      DefaultLock backendspec.LockMode
       // Field
       LeaseLock bool
       // Field
@@ -104,6 +114,7 @@ BackendSpec: |- # Kind: Struct
       // Field
       MultiStatementSeeds bool
   }
+CheckNames: func(string, string) []*fault.FieldError # Kind: Func
 ChecksumMismatchError: |- # Kind: Struct
   struct {
       // Field
@@ -118,6 +129,7 @@ ChecksumMismatchError: |- # Kind: Struct
       // Method
       Error() string
   }
+CockroachDBTable: backendspec.LockProtocol # Kind: Type
 CommentRules: |- # Kind: Struct
   struct {
       // Field
@@ -129,7 +141,8 @@ CommentRules: |- # Kind: Struct
       // Field
       ExecutableComments bool
   }
-CustomBackend: func(sqlexec.BackendSpec, ...sqlexec.BackendOption) sqlexec.Backend # Kind: Func
+CustomBackend: func(backendspec.BackendSpec, ...sqlexec.BackendOption) sqlexec.Backend # Kind: Func
+DefaultNamespace: string # Kind: Type
 DefaultTerminator: string # Kind: Type
 DirtyMigration: |- # Kind: Struct
   struct {
@@ -213,7 +226,7 @@ EscapeDoubledOrBackslash: sqllex.EscapeMode # Kind: Type
 EscapeMode: sqllex.EscapeMode # Kind: Type
 Executor: |- # Kind: Struct
   struct {
-      // (+8 unexported fields)
+      // (+1 unexported fields)
 
       // Method
       AcquireLock(context.Context) error
@@ -245,6 +258,22 @@ ExecutorPort: |- # Kind: Interface
       ExecuteMigration(context.Context, migrate.MigrationRecord, migrate.MigrationDirection, bool) error
       ReleaseLock(context.Context) error
       TryAcquireLock(context.Context) error
+  }
+FieldError: |- # Kind: Struct
+  struct {
+      // Field
+      Err error
+      // Field
+      Field string
+      // Field
+      Rule string
+
+      // Method
+      Describe(string) string
+      // Method
+      Error() string
+      // Method
+      Unwrap() error
   }
 HistoryEditorPort: |- # Kind: Interface
   interface {
@@ -297,11 +326,13 @@ LockAcquisitionError: |- # Kind: Struct
       // Method
       Unwrap() error
   }
-LockAdvisory: sqlexec.LockMode # Kind: Type
-LockLease: sqlexec.LockMode # Kind: Type
-LockMode: sqlexec.LockMode # Kind: Type
-LockNone: sqlexec.LockMode # Kind: Type
-LockTable: sqlexec.LockMode # Kind: Type
+LockAdvisory: backendspec.LockMode # Kind: Type
+LockLease: backendspec.LockMode # Kind: Type
+LockMode: backendspec.LockMode # Kind: Type
+LockModeNames: func() []string # Kind: Func
+LockNone: backendspec.LockMode # Kind: Type
+LockProtocol: backendspec.LockProtocol # Kind: Type
+LockTable: backendspec.LockMode # Kind: Type
 MigrationDirection: migrate.MigrationDirection # Kind: Type
 MigrationDirectionDown: migrate.MigrationDirection # Kind: Type
 MigrationDirectionUp: migrate.MigrationDirection # Kind: Type
@@ -398,6 +429,8 @@ Migrator: |- # Kind: Struct
       // Method
       Status(context.Context) ([]migrate.MigrationStatus, error)
       // Method
+      To(context.Context, int64) (int, int, error)
+      // Method
       Up(context.Context) (int, error)
       // Method
       UpTo(context.Context, int64) (int, error)
@@ -414,6 +447,7 @@ MissingMigrationFileError: |- # Kind: Struct
       // Method
       Error() string
   }
+MySQLAdvisory: backendspec.LockProtocol # Kind: Type
 Names: |- # Kind: Struct
   struct {
       // Field
@@ -441,6 +475,8 @@ Names: |- # Kind: Struct
 
       // Method
       MigrationProgress() string
+      // Method
+      RuntimeTables() func(func(string, string) bool)
   }
 NewExecutor: func(*sql.DB, sqlexec.Backend, ...sqlexec.ExecutorOption) (*sqlexec.Executor, error) # Kind: Func
 NewMigrator: func(*sql.DB, sqlexec.Backend, fs.FS, string, ...migrate.Option) (*migrate.Migrator, error) # Kind: Func
@@ -475,6 +511,8 @@ ParameterRules: |- # Kind: Struct
       // Field
       Braced bool
   }
+PostgreSQLAdvisory: backendspec.LockProtocol # Kind: Type
+PostgreSQLTable: backendspec.LockProtocol # Kind: Type
 ProceduralBlockFunc: func([]string) bool # Kind: Func
 QuoteRules: |- # Kind: Struct
   struct {
@@ -566,6 +604,13 @@ Rules: |- # Kind: Struct
       // Field
       DollarInIdentifiers bool
   }
+SchemaSession: |- # Kind: Struct
+  struct {
+      // Field
+      Qualify func(string, string) string
+      // Field
+      Query string
+  }
 SeedExecutionError: |- # Kind: Struct
   struct {
       // Field
@@ -630,6 +675,15 @@ Seeder: |- # Kind: Struct
       // Method
       Status(context.Context) ([]migrate.SeedStatus, error)
   }
+SessionSetting: |- # Kind: Struct
+  struct {
+      // Field
+      Matches func([]sqllex.Token) bool
+      // Field
+      Read string
+      // Field
+      Restore string
+  }
 StatementPredicate: func([]sqllex.Token) bool # Kind: Func
 TableLockSQL: |- # Kind: Struct
   struct {
@@ -672,7 +726,7 @@ WithBeforeRun: func(func(context.Context, migrate.MigrationRunHookContext) error
 WithDirectivePrefixes: func(string, ...string) func(*migrate.settings) # Kind: Func
 WithDriverMultiStatements: func(bool) func(*sqlexec.backendOptions) # Kind: Func
 WithHistoryTable: func(string) func(*sqlexec.backendOptions) # Kind: Func
-WithLock: func(sqlexec.LockMode) func(*sqlexec.backendOptions) # Kind: Func
+WithLock: func(backendspec.LockMode) func(*sqlexec.backendOptions) # Kind: Func
 WithLockTimeout: func(time.Duration) func(*migrate.settings) # Kind: Func
 WithLogger: func(*slog.Logger) func(*migrate.settings) # Kind: Func
 WithNamespace: func(string) func(*sqlexec.backendOptions) # Kind: Func

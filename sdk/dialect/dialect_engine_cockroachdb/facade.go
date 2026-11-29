@@ -32,12 +32,12 @@ import (
 // each sets a single value, the last one winning.
 type Option = postgres.Option
 
-// New creates the CockroachDB dialect: the PostgreSQL dialect, named cockroachdb and in
-// the postgres family, with CockroachDB's types, functions and schema rules, hidden
-// columns included. It rejects the PostgreSQL syntax CockroachDB does not support.
+// New creates the CockroachDB dialect as the PostgreSQL dialect named cockroachdb, in the
+// postgres family, with CockroachDB's types, functions and schema rules, hidden columns
+// included. It rejects the PostgreSQL syntax CockroachDB does not support.
 //
 // Takes options (...Option) which apply after the CockroachDB settings, such as
-// WithSearchPath or the parser limits.
+// WithServerVersion, WithSearchPath or the parser limits.
 //
 // Returns dialect.Dialect which is the CockroachDB dialect.
 func New(options ...Option) dialect.Dialect {
@@ -46,28 +46,40 @@ func New(options ...Option) dialect.Dialect {
 
 // WithName sets the name the dialect reports in its facts.
 //
-// New names it cockroachdb; a caller's WithName replaces that. The family stays postgres,
-// so type mappings and drivers keep resolving.
+// New names it cockroachdb, and a caller's WithName replaces that. The family stays
+// postgres, so type mappings and drivers keep resolving.
 //
 // Takes name (string) which is the dialect name to report.
 //
 // Returns Option which applies the name.
 func WithName(name string) Option {
-	return postgres.WithName(name)
+	return postgres.Options.WithName(name)
 }
 
 // WithSearchPath sets the initial schema search order, defaulting to public. Migrations
 // create unqualified objects in the first existing schema, and generated names omit
 // schemas on the path.
 //
-// Names follow unquoted identifier rules; "$user" is omitted, and migrations may later
+// Names follow unquoted identifier rules. "$user" is omitted, and migrations may later
 // change the path.
 //
-// Takes schemas (...string) which are the schemas, in order; none keeps the default.
+// Takes schemas (...string) which are the schemas, in order. None keeps the default.
 //
 // Returns Option which applies the search path.
 func WithSearchPath(schemas ...string) Option {
 	return postgres.WithSearchPath(schemas...)
+}
+
+// WithServerVersion selects the CockroachDB release used for SQL analysis.
+//
+// Supported releases are 26.0 and later. All supported releases use the same SQL rules.
+// Generator construction and dialect_registry.New reject unsupported versions.
+//
+// Takes version (string) which specifies major[.minor[.patch]], or is empty for 26.4.
+//
+// Returns Option which replaces any earlier version setting.
+func WithServerVersion(version string) Option {
+	return postgres.Options.WithServerVersion(version)
 }
 
 // WithMaxParseDepth sets how deep a statement may nest, in subqueries, parentheses and
@@ -75,31 +87,31 @@ func WithSearchPath(schemas ...string) Option {
 //
 // Deeply nested input could otherwise overflow the goroutine stack with a fatal error
 // that no recover can catch. The default, dialect_registry.DefaultMaxParseDepth, leaves
-// realistic queries unaffected; lower it to harden against hostile input or raise it for
+// realistic queries unaffected. Lower it to harden against hostile input or raise it for
 // unusually nested generated queries. A statement that nests deeper fails with an error
 // wrapping seagull.ErrLimit.
 //
-// Takes depth (int) which is the maximum nesting depth; a value below 1 keeps the
+// Takes depth (int) which is the maximum nesting depth. A value below 1 keeps the
 // default, and one above dialect_registry.MaxParseDepthCeiling is held at the ceiling.
 //
 // Returns Option which applies the depth cap to the dialect.
 func WithMaxParseDepth(depth int) Option {
-	return postgres.WithMaxParseDepth(depth)
+	return postgres.Options.WithMaxParseDepth(depth)
 }
 
 // WithMaxTokensPerStatement sets how many tokens one statement may hold.
 //
-// The budget bounds the memory and work an adversarially long statement costs: a script
+// The budget bounds the memory and work an adversarially long statement costs. A script
 // is tokenised no further into a statement than the budget, and a statement over it that
 // the parser would walk fails with an error wrapping seagull.ErrLimit. The default,
 // dialect_registry.DefaultMaxTokensPerStatement, leaves realistic statements unaffected,
 // generated SQL with large IN lists included. A statement the parser does not walk, such
 // as a large seed INSERT inside a migration, is not refused.
 //
-// Takes limit (int) which is the maximum token count; a value below 1 keeps the default,
+// Takes limit (int) which is the maximum token count. A value below 1 keeps the default,
 // and one above dialect_registry.MaxTokensPerStatementCeiling is held at the ceiling.
 //
 // Returns Option which applies the token budget to the dialect.
 func WithMaxTokensPerStatement(limit int) Option {
-	return postgres.WithMaxTokensPerStatement(limit)
+	return postgres.Options.WithMaxTokensPerStatement(limit)
 }

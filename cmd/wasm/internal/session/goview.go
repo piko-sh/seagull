@@ -23,77 +23,62 @@ import (
 	"go/ast"
 	"go/format"
 	"go/token"
-	"reflect"
-	"slices"
-	"strconv"
 	"strings"
 
 	"seagull.sh/seagull/cmd/internal/assemble"
+	"seagull.sh/seagull/sdk/analysis"
 	"seagull.sh/seagull/sdk/emit"
 )
 
 const (
-	// rowSuffix ends the name of a query's generated row type.
-	rowSuffix = "Row"
-
-	// paramsSuffix ends the name of a query's generated parameter type.
-	paramsSuffix = "Params"
-
 	// contextType is the type of a generated method's first parameter.
 	contextType = "context.Context"
-
-	// jsonTag is the struct tag key that names a row field's column.
-	jsonTag = "json"
 )
 
-// goIndex reads what the generated files say about each query: their declarations, parsed
-// once per run by the index sgl describe uses and shared by every query view, and how
-// their fields' json tags name columns.
+// goIndex reads the declarations the generated files hold for each query, parsed once per
+// run by the index sgl describe uses and shared by every query view.
 type goIndex struct {
 	// declarations holds the generated files' methods, types and string constants.
 	declarations *assemble.GoIndex
-
-	// tags says how the generated fields' json tags name their columns.
-	tags jsonTagStyle
 }
 
 // newGoIndex parses the generated Go files. A file that does not parse is skipped.
 //
 // Takes files ([]emit.GeneratedFile) which are the generated files.
-// Takes tags (jsonTagStyle) which says how the fields' json tags name their columns.
 //
 // Returns *goIndex which indexes their declarations.
-func newGoIndex(files []emit.GeneratedFile, tags jsonTagStyle) *goIndex {
-	return &goIndex{declarations: assemble.NewGoIndex(files), tags: tags}
+func newGoIndex(files []emit.GeneratedFile) *goIndex {
+	return &goIndex{declarations: assemble.NewGoIndex(files)}
 }
 
 // describe reads what the generated code says about a query. Its method and the SQL it
-// sends are found as sgl describe finds them: a method on the querier type wins over a
-// runtime builder's method of the same name.
+// sends are found as sgl describe finds them, where a method on the querier type wins
+// over a runtime builder's method of the same name.
 //
-// Takes query (*emit.AnalysedQuery) which is described.
+// Takes query (*analysis.Query) which supplies the SQL query.
+// Takes naming (*emit.QueryNaming) which supplies the emitted Go names for the query.
 //
-// Returns generatedQuery which is empty when the query's method was not generated.
-func (index *goIndex) describe(query *emit.AnalysedQuery) generatedQuery {
-	method := index.declarations.Method(query.Name)
+// Returns generatedQuery which is empty when the method was not generated.
+func (index *goIndex) describe(query *analysis.Query, naming *emit.QueryNaming) generatedQuery {
+	method := index.declarations.Method(naming.Method)
 	if method == nil {
 		return generatedQuery{file: "", signature: "", types: "", sql: "", constant: "", countSQL: "", parameterTypes: nil, columnTypes: nil, rowType: "", line: 0}
 	}
 	position := index.declarations.FileSet().Position(method.Pos())
-	constant, sql, found := index.declarations.SQLConst(query.Name)
+	constant, sql, found := index.declarations.SQLConst(naming.Method)
 	if !found {
-		constant, sql = "", ""
+		constant = ""
 	}
-	rowType := index.rowType(query.Name, method)
+	rowType := naming.Row
 	return generatedQuery{
 		file:           position.Filename,
 		signature:      index.render(&ast.FuncDecl{Doc: nil, Recv: method.Recv, Name: method.Name, Type: method.Type, Body: nil}),
-		types:          index.typeDeclarations(query.Name, method, rowType),
+		types:          index.typeDeclarations(naming.Params, method, rowType),
 		sql:            sql,
 		constant:       constant,
 		countSQL:       index.constant(index.declarations.BuilderConstant(method, assemble.BuilderCountMethod)),
-		parameterTypes: index.parameterTypes(method),
-		columnTypes:    index.columnTypes(query, rowType),
+		parameterTypes: index.parameterTypes(method, naming.Params),
+		columnTypes:    index.columnTypes(query, naming),
 		rowType:        rowType,
 		line:           position.Line,
 	}
@@ -112,70 +97,20 @@ func (index *goIndex) constant(name string) string {
 	return value
 }
 
-// rowType identifies the struct returned by a query or its builder, preferring the
-// query's own row type.
+// parameterTypes reads parameter types from the generated method or its parameter struct.
 //
-// For a struct without exported fields, such as a runtime builder, it searches the types
-// returned by its methods. Each type is examined once, so chaining methods that return
-// the same builder cannot cause a loop.
+// Takes method (*ast.FuncDecl) which declares the generated method.
+// Takes params (string) which names the generated parameter struct, if any.
 //
-// Takes name (string) which is the query's name.
-// Takes method (*ast.FuncDecl) which is the query's method.
-//
-// Returns string which is the struct's name, or empty when the query returns no rows.
-func (index *goIndex) rowType(name string, method *ast.FuncDecl) string {
-	if index.structType(name+rowSuffix) != nil {
-		return name + rowSuffix
-	}
-	pending := index.returnedTypes(method)
-	visited := map[string]bool{}
-	for len(pending) > 0 {
-		candidate := pending[0]
-		pending = pending[1:]
-		if visited[candidate] {
-			continue
-		}
-		visited[candidate] = true
-		structure := index.structType(candidate)
-		switch {
-		case structure == nil || candidate == name+paramsSuffix:
-		case hasExportedField(structure):
-			return candidate
-		default:
-			for _, terminal := range index.declarations.MethodsOf(candidate) {
-				pending = append(pending, index.returnedTypes(terminal)...)
-			}
-		}
-	}
-	return ""
-}
-
-// returnedTypes lists the local exported type names a method's results name.
-//
-// Takes method (*ast.FuncDecl) which is inspected.
-//
-// Returns []string which holds the names in order of appearance.
-func (*goIndex) returnedTypes(method *ast.FuncDecl) []string {
-	if method.Type.Results == nil {
-		return nil
-	}
-	return assemble.LocalTypeNames(method.Type.Results)
-}
-
-// parameterTypes lists the Go type of each query parameter, by position: the method's
-// parameters after the context, or the fields of its parameter struct when it takes one.
-//
-// Takes method (*ast.FuncDecl) which is the query's method.
-//
-// Returns []string which holds the rendered types.
-func (index *goIndex) parameterTypes(method *ast.FuncDecl) []string {
+// Returns []string which lists the rendered query parameter types in order.
+func (index *goIndex) parameterTypes(method *ast.FuncDecl, params string) []string {
 	fields := expandFields(method.Type.Params)
 	if len(fields) > 0 && index.render(fields[0].expression) == contextType {
 		fields = fields[1:]
 	}
 	if len(fields) == 1 {
 		name := typeName(fields[0].expression)
-		if structure := index.structType(name); structure != nil && strings.HasSuffix(name, paramsSuffix) {
+		if structure := index.structType(name); structure != nil && name == params {
 			fields = expandFields(structure.Fields)
 		}
 	}
@@ -186,98 +121,53 @@ func (index *goIndex) parameterTypes(method *ast.FuncDecl) []string {
 	return types
 }
 
-// columnTypes lists the Go type of each result column, by position, from the json tags of
-// the struct the query's rows are read into and of the structs its sgl.embed groups
-// become. Where the fields carry no json tags, they are matched by name, as namedTypes
-// describes.
+// columnTypes looks up the generated field type of each projected column.
 //
-// Takes query (*emit.AnalysedQuery) which holds the columns.
-// Takes rowType (string) which names the struct the rows are read into, or is empty.
+// Takes query (*analysis.Query) which lists the result columns in SQL order.
+// Takes naming (*emit.QueryNaming) which supplies the emitted Go names for the query.
 //
-// Returns []string which holds the rendered types, empty where a column's field is not
-// found.
-func (index *goIndex) columnTypes(query *emit.AnalysedQuery, rowType string) []string {
-	row := index.structType(rowType)
-	if row == nil {
+// Returns []string which holds the rendered types, or is nil if the field count differs.
+// An empty entry marks a missing field.
+func (index *goIndex) columnTypes(query *analysis.Query, naming *emit.QueryNaming) []string {
+	if len(naming.ColumnFields) != len(query.OutputColumns) {
 		return nil
 	}
-	if index.tags.omitted {
-		return index.namedTypes(query, row)
+	flat := index.structFields(naming.Row)
+	groups := make(map[string]map[string]ast.Expr, len(naming.Embeds))
+	for _, group := range naming.Embeds {
+		groups[group.Group] = index.structFields(group.Type)
 	}
-	tagged, embeds := splitRowFields(expandFields(row.Fields))
-	groups := map[string]map[string][]ast.Expr{}
-	types := make([]string, 0, len(query.OutputColumns))
-	for position := range query.OutputColumns {
-		column := &query.OutputColumns[position]
-		fields := tagged
-		if column.IsEmbedded {
-			fields = index.embedGroup(groups, embeds, embedName(column))
+	types := make([]string, len(query.OutputColumns))
+	for pos := range query.OutputColumns {
+		fields := flat
+		if column := &query.OutputColumns[pos]; column.IsEmbedded {
+			fields = groups[embedName(column)]
 		}
-		types = append(types, index.takeField(fields, index.tags.name(column.Name)))
+		if expression := fields[naming.ColumnFields[pos]]; expression != nil {
+			types[pos] = index.render(expression)
+		}
 	}
 	return types
 }
 
-// namedTypes matches result columns to untagged row fields and returns their Go types,
-// ignoring case and underscores when comparing names.
+// structFields indexes the named fields declared by one generated struct.
 //
-// Takes query (*emit.AnalysedQuery) which holds the columns.
-// Takes row (*ast.StructType) which is the struct the rows are read into.
+// Takes name (string) which identifies the generated struct.
 //
-// Returns []string which holds the rendered types, empty where no field matches, or nil
-// when the query has an sgl.embed group, whose fields cannot be told apart this way.
-func (index *goIndex) namedTypes(query *emit.AnalysedQuery, row *ast.StructType) []string {
-	if slices.ContainsFunc(query.OutputColumns, func(column emit.OutputColumn) bool { return column.IsEmbedded }) {
+// Returns map[string]ast.Expr which maps field names to their type expressions, or is nil
+// for an unknown struct.
+func (index *goIndex) structFields(name string) map[string]ast.Expr {
+	structure := index.structType(name)
+	if structure == nil {
 		return nil
 	}
-	fields := map[string][]ast.Expr{}
-	for _, field := range expandFields(row.Fields) {
-		key := comparableName(field.name)
-		fields[key] = append(fields[key], field.expression)
-	}
-	types := make([]string, 0, len(query.OutputColumns))
-	for position := range query.OutputColumns {
-		types = append(types, index.takeField(fields, comparableName(query.OutputColumns[position].Name)))
-	}
-	return types
-}
-
-// embedGroup returns the tagged fields of the struct an sgl.embed group becomes. Groups
-// take the row's untagged fields in the order the groups first appear among the columns.
-//
-// Takes groups (map[string]map[string][]ast.Expr) which caches the groups seen so far.
-// Takes embeds ([]goField) which holds the row's untagged fields.
-// Takes name (string) which names the group, as embedName does.
-//
-// Returns map[string][]ast.Expr which maps each column name to its field types.
-func (index *goIndex) embedGroup(groups map[string]map[string][]ast.Expr, embeds []goField, name string) map[string][]ast.Expr {
-	if fields, found := groups[name]; found {
-		return fields
-	}
-	fields := map[string][]ast.Expr{}
-	if position := len(groups); position < len(embeds) {
-		if structure := index.structType(typeName(embeds[position].expression)); structure != nil {
-			fields, _ = splitRowFields(expandFields(structure.Fields))
+	fields := make(map[string]ast.Expr, len(structure.Fields.List))
+	for _, field := range structure.Fields.List {
+		for _, ident := range field.Names {
+			fields[ident.Name] = field.Type
 		}
 	}
-	groups[name] = fields
 	return fields
-}
-
-// takeField renders and removes the first field tagged with a column's name, so a
-// repeated column name takes the next field.
-//
-// Takes fields (map[string][]ast.Expr) which maps column names to field types.
-// Takes column (string) which is the column's name.
-//
-// Returns string which is the rendered type, or empty when no field is left.
-func (index *goIndex) takeField(fields map[string][]ast.Expr, column string) string {
-	remaining := fields[column]
-	if len(remaining) == 0 {
-		return ""
-	}
-	fields[column] = remaining[1:]
-	return index.render(remaining[0])
 }
 
 // typeDeclarations renders the declarations of the local types a method takes and
@@ -285,13 +175,13 @@ func (index *goIndex) takeField(fields map[string][]ast.Expr, column string) str
 // types their exported fields use. Structs with no exported or embedded field, such as a
 // runtime builder, are left out.
 //
-// Takes name (string) which is the query's name.
+// Takes params (string) which names the generated parameter struct.
 // Takes method (*ast.FuncDecl) which is the query's method.
 // Takes rowType (string) which names the struct the rows are read into, or is empty.
 //
 // Returns string which holds the declarations, separated by blank lines.
-func (index *goIndex) typeDeclarations(name string, method *ast.FuncDecl, rowType string) string {
-	pending := append(assemble.LocalTypeNames(method.Type), rowType, name+paramsSuffix)
+func (index *goIndex) typeDeclarations(params string, method *ast.FuncDecl, rowType string) string {
+	pending := append(assemble.LocalTypeNames(method.Type), rowType, params)
 	seen := map[string]bool{}
 	var rendered []string
 	for len(pending) > 0 {
@@ -344,16 +234,6 @@ func (index *goIndex) render(node any) string {
 	return buffer.String()
 }
 
-// jsonTagStyle says how the generated fields' json tags name the columns they hold, so a
-// column's field can be found by its tag.
-type jsonTagStyle struct {
-	// name returns the name a column's json tag carries, as go.json_tags.case writes it.
-	name func(column string) string
-
-	// omitted reports that the fields carry no json tags, as go.json_tags.omit asks.
-	omitted bool
-}
-
 // generatedQuery is what the generated code says about one query.
 type generatedQuery struct {
 	// file is the generated file holding the method, or empty.
@@ -375,8 +255,8 @@ type generatedQuery struct {
 	// or empty for any other query.
 	countSQL string
 
-	// rowType names the struct each row is read into: the query's own row type, a table's
-	// model or a row type queries share; it is empty when the query returns no rows.
+	// rowType names the struct each row is read into, whether the query's own row type, a
+	// table's model or a row type queries share. It is empty when the query returns no rows.
 	rowType string
 
 	// parameterTypes holds the Go type of each parameter by position.
@@ -389,26 +269,13 @@ type generatedQuery struct {
 	line int
 }
 
-// goField is one field or parameter of a declaration: a name and its type.
+// goField is one field or parameter of a declaration, with a name and its type.
 type goField struct {
 	// expression is the field's type.
 	expression ast.Expr
 
-	// tag is the field's struct tag without quotes, or empty.
-	tag reflect.StructTag
-
 	// name is the field's name, or empty for an embedded or unnamed field.
 	name string
-}
-
-// comparableName returns a name in lower case without underscores, so a column's name and
-// the field the generated code names after it compare equal.
-//
-// Takes name (string) which is a column's or a field's name.
-//
-// Returns string which is the comparable form.
-func comparableName(name string) string {
-	return strings.ToLower(strings.ReplaceAll(name, "_", ""))
 }
 
 // expandFields lists the fields of a field list, one per name.
@@ -422,41 +289,15 @@ func expandFields(list *ast.FieldList) []goField {
 	}
 	var fields []goField
 	for _, field := range list.List {
-		tag := reflect.StructTag("")
-		if field.Tag != nil {
-			if unquoted, err := strconv.Unquote(field.Tag.Value); err == nil {
-				tag = reflect.StructTag(unquoted)
-			}
-		}
 		if len(field.Names) == 0 {
-			fields = append(fields, goField{expression: field.Type, tag: tag, name: ""})
+			fields = append(fields, goField{expression: field.Type, name: ""})
 			continue
 		}
 		for _, name := range field.Names {
-			fields = append(fields, goField{expression: field.Type, tag: tag, name: name.Name})
+			fields = append(fields, goField{expression: field.Type, name: name.Name})
 		}
 	}
 	return fields
-}
-
-// splitRowFields splits a row struct's fields into those a json tag names, keyed by the
-// tag's name in field order, and the untagged ones an sgl.embed group becomes.
-//
-// Takes fields ([]goField) which are the struct's fields.
-//
-// Returns tagged (map[string][]ast.Expr) which maps each tag name to its field types.
-// Returns embeds ([]goField) which holds the untagged fields in order.
-func splitRowFields(fields []goField) (tagged map[string][]ast.Expr, embeds []goField) {
-	tagged = map[string][]ast.Expr{}
-	for _, field := range fields {
-		name, _, _ := strings.Cut(field.tag.Get(jsonTag), ",")
-		if name == "" || name == "-" {
-			embeds = append(embeds, field)
-			continue
-		}
-		tagged[name] = append(tagged[name], field.expression)
-	}
-	return tagged, embeds
 }
 
 // exportedFieldTypes lists the local type names a struct's exported fields use.

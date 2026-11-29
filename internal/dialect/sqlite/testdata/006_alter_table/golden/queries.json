@@ -7,6 +7,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "settings",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "bigint",
@@ -18,6 +25,13 @@
       },
       {
         "Name": "setting_key",
+        "Origin": {
+          "Column": "setting_key",
+          "Table": {
+            "Name": "settings",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -29,6 +43,13 @@
       {
         "Name": "value",
         "Nullable": true,
+        "Origin": {
+          "Column": "value",
+          "Table": {
+            "Name": "settings",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -40,6 +61,13 @@
       {
         "Name": "description",
         "Nullable": true,
+        "Origin": {
+          "Column": "description",
+          "Table": {
+            "Name": "settings",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -55,6 +83,13 @@
         "Kind": "none",
         "Name": "setting_key",
         "Number": 1,
+        "Origin": {
+          "Column": "setting_key",
+          "Table": {
+            "Name": "settings",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"

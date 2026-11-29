@@ -32,20 +32,20 @@ import (
 	"seagull.sh/seagull/internal/dialect/martian"
 	"seagull.sh/seagull/internal/dialect/postgres"
 	"seagull.sh/seagull/internal/emit"
+	"seagull.sh/seagull/internal/gomodel"
 	"seagull.sh/seagull/internal/logging"
-	"seagull.sh/seagull/internal/sqlmodel"
 	"seagull.sh/seagull/internal/testkit/knownfailure"
 )
 
 type silentEmitter struct{}
 
-func (silentEmitter) Emit(context.Context, *emit.Request) ([]sqlmodel.GeneratedFile, error) {
+func (silentEmitter) Emit(context.Context, *emit.Request) ([]gomodel.GeneratedFile, error) {
 	return nil, nil
 }
 
 type panickingEmitter struct{}
 
-func (panickingEmitter) Emit(context.Context, *emit.Request) ([]sqlmodel.GeneratedFile, error) {
+func (panickingEmitter) Emit(context.Context, *emit.Request) ([]gomodel.GeneratedFile, error) {
 	panic("emit boom")
 }
 

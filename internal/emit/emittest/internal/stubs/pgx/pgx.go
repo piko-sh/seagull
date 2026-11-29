@@ -16,10 +16,11 @@
 // oppression. We built this to empower people, not to enable those who would
 // strip others of their rights and dignity.
 
-// Package pgx stands in for github.com/jackc/pgx/v5 in the runtime lane of emittest: it
+// Package pgx stands in for github.com/jackc/pgx/v5 in the runtime lane of emittest. It
 // declares the types and functions generated pgx code refers to, with the methods it
-// calls, so the lane builds without a network. The harness's recorder implements the
-// connection.
+// calls, so the lane builds without a network.
+//
+// The harness's recorder implements the connection.
 package pgx
 
 import (
@@ -147,7 +148,7 @@ type CopyFromSource interface {
 	Err() error
 }
 
-// Tx is a transaction: a connection that commits or rolls back.
+// Tx is a transaction, which is a connection that commits or rolls back.
 type Tx interface {
 	// Begin starts a nested transaction.
 	//

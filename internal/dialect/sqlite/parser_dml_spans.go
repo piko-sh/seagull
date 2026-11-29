@@ -19,8 +19,6 @@
 package sqlite
 
 import (
-	"slices"
-
 	"seagull.sh/seagull/internal/dialect/ast"
 	"seagull.sh/seagull/internal/dialect/dialectkit"
 	"seagull.sh/seagull/internal/dialect/sqlite/lexical"
@@ -45,15 +43,15 @@ var (
 	}
 )
 
-// recordValuesRow records one parenthesised VALUES row of an INSERT: its span and its
-// items' spans for the top-level statement, and each item's expression as a clause
-// expression, its subqueries left unanalysed.
+// recordValuesRow records one parenthesised VALUES row of an INSERT. It records its span
+// and its items' spans for the top-level statement, and each item's expression as a
+// clause expression, its subqueries left unanalysed.
 //
 // Takes open (int) which is the index of the row's "(".
 // Takes closing (int) which is the index of its ")".
 func (p *parser) recordValuesRow(open, closing int) {
 	p.spans.AddValuesRow(dialectkit.ValuesRow(p.Tokens, open, closing, valuesRowTokens, p.spans))
-	p.recordClauseExpressions(ast.ClauseInsertValue, p.reparse(open+1, closing, true, false))
+	p.clauseExpressions.Record(ast.ClauseInsertValue, p.reparse(open+1, closing, true, false), p.suppressClauses)
 }
 
 // parseCondition parses the condition of a WHERE or HAVING clause, as
@@ -65,7 +63,7 @@ func (p *parser) recordValuesRow(open, closing int) {
 func (p *parser) parseCondition(clause ast.Clause) int {
 	start := p.Position
 	p.parseWhereExpression()
-	p.recordClauseExpressions(clause, p.conditionExpressions(start, p.Position))
+	p.clauseExpressions.Record(clause, p.conditionExpressions(start, p.Position), p.suppressClauses)
 	return start
 }
 
@@ -99,43 +97,11 @@ func (p *parser) conditionExpressions(start, end int) []ast.Expression {
 	return []ast.Expression{expression}
 }
 
-// recordClauseExpressions records the expressions a clause holds, unless the parser is
-// inside a clause whose names the analyser must not check, such as an upsert action that
-// names the excluded row.
-//
-// Takes clause (ast.Clause) which is the clause.
-// Takes expressions ([]ast.Expression) which are its expressions.
-func (p *parser) recordClauseExpressions(clause ast.Clause, expressions []ast.Expression) {
-	if p.suppressClauses {
-		return
-	}
-	for _, expression := range expressions {
-		if expression != nil {
-			p.clauseExpressions = append(p.clauseExpressions, ast.ClauseExpression{Expression: expression, Clause: clause})
-		}
-	}
-}
-
-// takeClauseExpressions removes and returns the clause expressions recorded since mark,
-// so each query takes the expressions of its own clauses.
-//
-// Takes mark (int) which is the count of clause expressions before the query's clauses.
-//
-// Returns []ast.ClauseExpression which holds the query's clause expressions.
-func (p *parser) takeClauseExpressions(mark int) []ast.ClauseExpression {
-	if mark >= len(p.clauseExpressions) {
-		return nil
-	}
-	taken := slices.Clone(p.clauseExpressions[mark:])
-	p.clauseExpressions = p.clauseExpressions[:mark]
-	return taken
-}
-
 // reparse reads skipped tokens as expressions for clause-reference tracking.
 //
 // It uses a separate parser so partial or unsupported syntax does not affect statement
 // analysis. The parser shares this parser's interrupt, and a panic in it is not caught
-// here: it fails the whole statement through the engine's recovery.
+// here, so it fails the whole statement through the engine's recovery.
 //
 // Takes start (int) which is the index of the first token.
 // Takes end (int) which is one past the index of the last token.
@@ -155,7 +121,7 @@ func (p *parser) reparse(start, end int, list, subqueries bool) (expressions []a
 		before := scratch.Position
 		expressions = append(expressions, scratch.parseExpression())
 		if list {
-			scratch.skipSortModifiers()
+			scratch.SkipSortModifiers(false)
 		}
 		if !list || scratch.Current().Kind != tokenComma || scratch.Position == before {
 			break
@@ -178,34 +144,7 @@ func (p *parser) checkSortList(start, end int) {
 	}
 	scratch := p.newChildParser(p.Tokens[start:end:end])
 	scratch.skipSubqueries = true
-	for !scratch.AtEnd() {
-		before := scratch.Position
-		scratch.parseExpression()
-		for scratch.MatchKeyword("COLLATE") && !scratch.AtEnd() {
-			scratch.Advance()
-		}
-		scratch.skipSortModifiers()
-		if scratch.Current().Kind != tokenComma || scratch.Position == before {
-			break
-		}
-		scratch.Advance()
-	}
-	if !scratch.AtEnd() {
-		p.recordSyntaxError(dialectkit.NewParseError(p.Tokens[start+scratch.Position], "expected ',' or the end of the ORDER BY list"))
-	}
-}
-
-// skipSortModifiers consumes the direction and NULLS placement that may follow an ORDER
-// BY key.
-func (p *parser) skipSortModifiers() {
-	if !p.MatchKeyword("ASC") {
-		p.MatchKeyword("DESC")
-	}
-	if p.MatchKeyword("NULLS") {
-		if !p.MatchKeyword("FIRST") {
-			p.MatchKeyword("LAST")
-		}
-	}
+	p.recordSyntaxError(scratch.ReadSortList(tokenComma, scratch.parseExpression, false, nil))
 }
 
 // locate records where a column reference or function call parsed from the tokens
@@ -234,8 +173,8 @@ func (p *parser) locate(expression ast.Expression, first int) ast.Expression {
 }
 
 // recordAssignment records the columns and value of one assignment of an UPDATE's SET
-// clause, among the tokens from start up to end: a column or a parenthesised column list,
-// "=", and the value or a parenthesised list of values.
+// clause, among the tokens from start up to end. These are a column or a parenthesised
+// column list, "=", and the value or a parenthesised list of values.
 //
 // Takes start (int) which is the index of the assignment's first token.
 // Takes end (int) which is one past the index of its last token.
@@ -254,15 +193,15 @@ func (p *parser) recordAssignment(start, end int) {
 			})
 		}
 	}
-	p.recordClauseExpressions(ast.ClauseSetTarget, targets)
+	p.clauseExpressions.Record(ast.ClauseSetTarget, targets, p.suppressClauses)
 	valueStart := equals + 1
 	if p.Tokens[start].Kind == tokenLeftParen && valueStart+1 < end && p.Tokens[valueStart].Kind == tokenLeftParen &&
 		p.Tokens[end-1].Kind == tokenRightParen && !p.Tokens[valueStart+1].IsKeyword(tokenIdentifier, keywordSELECT) &&
 		!p.Tokens[valueStart+1].IsKeyword(tokenIdentifier, keywordWITH) {
-		p.recordClauseExpressions(ast.ClauseSetValue, p.reparse(valueStart+1, end-1, true, true))
+		p.clauseExpressions.Record(ast.ClauseSetValue, p.reparse(valueStart+1, end-1, true, true), p.suppressClauses)
 		return
 	}
-	p.recordClauseExpressions(ast.ClauseSetValue, p.reparse(valueStart, end, false, true))
+	p.clauseExpressions.Record(ast.ClauseSetValue, p.reparse(valueStart, end, false, true), p.suppressClauses)
 }
 
 // assignmentOperator returns the index of the "=" outside every parenthesis that splits

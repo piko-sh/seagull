@@ -1,0 +1,47 @@
+[
+  {
+    "Code": "Q005",
+    "Column": 8,
+    "EndColumn": 25,
+    "EndLine": 8,
+    "Filename": "bookings.sql",
+    "Line": 8,
+    "Message": "the engine has no operator - between date and numeric",
+    "Origin": "query",
+    "Severity": "warning",
+    "Subject": {
+      "Kind": "operator",
+      "Name": "-(date, numeric)"
+    }
+  },
+  {
+    "Code": "Q005",
+    "Column": 8,
+    "EndColumn": 22,
+    "EndLine": 11,
+    "Filename": "bookings.sql",
+    "Line": 11,
+    "Message": "the engine has no operator + between float8 and date",
+    "Origin": "query",
+    "Severity": "warning",
+    "Subject": {
+      "Kind": "operator",
+      "Name": "+(float8, date)"
+    }
+  },
+  {
+    "Code": "Q005",
+    "Column": 8,
+    "EndColumn": 23,
+    "EndLine": 14,
+    "Filename": "bookings.sql",
+    "Line": 14,
+    "Message": "the engine has no operator - between int4 and date",
+    "Origin": "query",
+    "Severity": "warning",
+    "Subject": {
+      "Kind": "operator",
+      "Name": "-(int4, date)"
+    }
+  }
+]

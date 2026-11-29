@@ -22,8 +22,10 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"os"
 	"regexp"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -36,6 +38,7 @@ import (
 	"seagull.sh/seagull/sdk/dialect/dialect_engine_sqlite"
 	"seagull.sh/seagull/sdk/dialect/dialect_registry"
 	"seagull.sh/seagull/sdk/emit"
+	"seagull.sh/seagull/sdk/emit/emit_kit"
 	"seagull.sh/seagull/sdk/migrate"
 	"seagull.sh/seagull/sdk/migrate/migrate_backend_sqlite"
 )
@@ -133,6 +136,7 @@ func TestOptionsRefuseValuesTheyCannotUse(t *testing.T) {
 		{name: "a dialect without a name", option: cli.WithDialect("", stockDialect), message: "WithDialect needs a name"},
 		{name: "a dialect without a factory", option: cli.WithDialect("acme", nil), message: `WithDialect("acme") needs a value it can use`},
 		{name: "an emitter without a name", option: cli.WithEmitter("", func(*cli.EmitterRequest) (emit.EmitterPort, error) { return nil, nil }), message: "WithEmitter needs a name"},
+		{name: "an emitter with an unselectable name", option: cli.WithEmitter("my driver", func(*cli.EmitterRequest) (emit.EmitterPort, error) { return nil, nil }), message: `WithEmitter("my driver") needs a valid go.driver name`},
 		{name: "an emitter without a factory", option: cli.WithEmitter("acme", nil), message: `WithEmitter("acme") needs a value it can use`},
 		{name: "a migration backend without a name", option: cli.WithMigrationBackend("", stockBackend), message: "WithMigrationBackend needs a name"},
 		{name: "a migration backend without a factory", option: cli.WithMigrationBackend("acme", nil), message: `WithMigrationBackend("acme") needs a value it can use`},
@@ -277,4 +281,87 @@ func TestCustomDialectEmitterAndDriver(t *testing.T) {
 	}, "migrate", "status", "--dsn", dsn)
 	requireCode(t, result, 2)
 	assert.Contains(t, result.Stderr, "no database driver")
+}
+
+type reservationCounter struct {
+	recordingEmitter
+	reservations int
+}
+
+func (r *reservationCounter) Reserve(info *dialect.Facts, style *emit.Style) emit.Reservation {
+	r.reservations++
+	return emit_kit.DefaultReservation(info, style)
+}
+
+func TestSchemaSourceSessionsReuseValidatedGenerators(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name, source, command, table    string
+		status, reservations, infoReads int
+	}{
+		{"static validation", "schema_from: never-opened.db", "config validate", "", 0, 2, 4},
+		{"migrations", "", "schema dump", "from_migrations", 0, 2, 4},
+		{"declared file", "schema_path: declared.sql", "schema dump", "from_declared", 0, 2, 4},
+		{"live source", "schema_from: live.db", "schema dump", "from_live", 0, 2, 4},
+		{"explicit live source", "schema_path: missing.sql", "schema dump --from-db live.db", "from_live", 0, 2, 4},
+		{"migrations-only comparison", "schema_path: missing.sql", "schema diff --dsn live.db", "from_migrations", 1, 2, 5},
+		{"analysis only", "schema_path: declared.sql", "analyse --format json", "from_declared", 0, 0, 1},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			project := clitest.NewProject(t)
+			project.Write("sgl.yaml", "databases:\n  - name: active\n    dialect: lite\n    migrations: migrations\n    "+tc.source+
+				"\n    go: {driver: counting, out: gen/active}\n  - name: idle\n    dialect: lite\n    schema_from: never-opened.db\n    go: {driver: counting, out: gen/idle}\n")
+			project.Write("migrations/1_init.up.sql", "CREATE TABLE from_migrations (id INTEGER);")
+			project.Write("declared.sql", "CREATE TABLE from_declared (id INTEGER);")
+			db, err := sql.Open("sqlite", project.Path("live.db"))
+			require.NoError(t, err)
+			_, err = db.ExecContext(t.Context(), "CREATE TABLE from_live (id INTEGER)")
+			require.NoError(t, err)
+			require.NoError(t, db.Close())
+			var reads, factories int
+			counter := &reservationCounter{}
+			options := []cli.Option{
+				cli.WithDialect("lite", func(dialect_registry.Options) (dialect.Dialect, error) {
+					factories++
+					return fakedialect.ObserveInfo(dialect_engine_sqlite.New(dialect_engine_sqlite.WithName("lite")), func() { reads++ }), nil
+				}),
+				cli.WithEmitter("counting", func(*cli.EmitterRequest) (emit.EmitterPort, error) { return counter, nil }),
+				cli.WithDriver("lite", "sqlite"),
+			}
+			args := strings.Fields(tc.command)
+			if args[0] != "config" {
+				args = append(args, "--database", "active")
+			}
+			got := project.RunWith(t.Context(), options, args...)
+			requireCode(t, got, tc.status)
+			if tc.table != "" {
+				require.Contains(t, got.Stdout+got.Stderr, tc.table)
+			}
+			t.Logf("generators=%d dialectFactories=%d metadataReads=%d", counter.reservations, factories, reads)
+			require.Equal(t, tc.reservations, counter.reservations, "generator constructions")
+			require.Equal(t, max(1, tc.reservations), factories, "dialect factory calls")
+			require.Equal(t, tc.infoReads, reads, "dialect metadata calls")
+			_, err = os.Stat(project.Path("never-opened.db"))
+			require.ErrorIs(t, err, os.ErrNotExist)
+		})
+	}
+}
+
+func TestInvalidUnselectedGeneratorPrecedesSelectedSchemaIO(t *testing.T) {
+	t.Parallel()
+	p := clitest.NewProject(t)
+	p.Write("sgl.yaml", "databases:\n  - name: selected\n    dialect: sqlite\n    schema_from: never-opened.db\n    go: {out: gen/selected}\n"+
+		"  - name: invalid\n    dialect: sqlite\n    go: {out: gen/invalid, interface: {enabled: true, name: DBTX}}\n")
+	validation := p.Run("config", "validate")
+	requireCode(t, validation, 2)
+	require.Contains(t, validation.Stderr, `sgl: sgl.yaml: database "invalid": the interface name "DBTX"`)
+	for _, command := range [][]string{{"generate", "--database", "selected"}, {"schema", "dump", "--database", "unknown"}} {
+		got := p.Run(command...)
+		requireCode(t, got, 2)
+		require.Equal(t, validation.Stderr, got.Stderr)
+	}
+	_, err := os.Stat(p.Path("never-opened.db"))
+	require.ErrorIs(t, err, os.ErrNotExist)
 }

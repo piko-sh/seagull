@@ -32,8 +32,8 @@
 // history and seed tables are qualified by the schema that was current when the run
 // began, so such a SET cannot move them, and the session is closed when the run ends, so
 // the setting reaches neither the application's queries nor a later run. A migration
-// applied by a later run therefore starts from the search path its connection gives; a
-// migration that depends on a path should set it itself. MySQL and MariaDB runs work the
-// same way with the database DATABASE() names, so a USE in a migration moves the later
-// statements of the run but not the history and seed tables.
+// applied by a later run therefore starts from the search path its connection gives, and
+// a migration that depends on a path should set it itself. MySQL and MariaDB runs work
+// the same way with the database DATABASE() names, so a USE in a migration moves the
+// later statements of the run but not the history and seed tables.
 package sqlexec

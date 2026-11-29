@@ -28,6 +28,7 @@ import (
 	"seagull.sh/seagull/internal/app"
 	"seagull.sh/seagull/internal/dialect"
 	"seagull.sh/seagull/internal/emit"
+	"seagull.sh/seagull/internal/gomodel"
 	"seagull.sh/seagull/internal/sqlmodel"
 )
 
@@ -46,6 +47,9 @@ const (
 // recordingEmitter captures the catalogue and analysed queries a generation produces, so
 // invariants can be asserted against them. It emits no files.
 type recordingEmitter struct {
+	// types is the mapping supplied with the recorded queries.
+	types gomodel.GoTypeResolver
+
 	// catalogue is the catalogue captured from the most recent Emit call.
 	catalogue *sqlmodel.Catalogue
 
@@ -57,11 +61,12 @@ type recordingEmitter struct {
 //
 // Takes request (*emit.Request) which carries the catalogue and analysed queries.
 //
-// Returns []sqlmodel.GeneratedFile which is always nil.
+// Returns []gomodel.GeneratedFile which is always nil.
 // Returns error which is always nil.
-func (emitter *recordingEmitter) Emit(_ context.Context, request *emit.Request) ([]sqlmodel.GeneratedFile, error) {
+func (emitter *recordingEmitter) Emit(_ context.Context, request *emit.Request) ([]gomodel.GeneratedFile, error) {
 	emitter.catalogue = request.Catalogue
 	emitter.queries = request.Queries
+	emitter.types = request.Types
 	return nil, nil
 }
 
@@ -111,12 +116,14 @@ func runGenerate(
 		return nil, nil, err
 	}
 	result, err := generator.Generate(ctx, app.Input{
-		Package:      packageName,
-		PackagePath:  "",
-		Migrations:   virtualFiles(migrations, queries),
-		Queries:      nil,
-		MigrationDir: migrationDirectory,
-		QueryDir:     queryDirectory,
+		AnalysisInput: app.AnalysisInput{
+			Migrations:   virtualFiles(migrations, queries),
+			Queries:      nil,
+			MigrationDir: migrationDirectory,
+			QueryDir:     queryDirectory,
+		},
+		Package:     packageName,
+		PackagePath: "",
 	})
 	return emitter, result, err
 }

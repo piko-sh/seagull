@@ -30,11 +30,11 @@ import (
 // A directive line is a line comment that begins its line with the lexicon's prefix and
 // opens a call or a dotted name with the canonical prefix or an alias, such as `--
 // sgl.query(` or `-- sgl(`, or binds a parameter, such as `-- $1 as sgl.param(` or `--
-// {name:String} as sgl.param(`: a placeholder written in any form, then as, then an
-// accepted prefix and a dot. The continuation lines of a directive whose parentheses stay
-// open are stripped with it. The text is read under the lexicon's rules, so a line inside
-// a string, a quoted identifier or a block comment is never touched. Directives written
-// with a foreign prefix belong to another tool and are kept.
+// {name:String} as sgl.param(`. A binding is a placeholder written in any form, then as,
+// then an accepted prefix and a dot. The continuation lines of a directive whose
+// parentheses stay open are stripped with it. The text is read under the lexicon's rules,
+// so a line inside a string, a quoted identifier or a block comment is never touched.
+// Directives written with a foreign prefix belong to another tool and are kept.
 //
 // Takes sql (string) which is the raw SQL text possibly containing directives.
 // Takes lexicon (Lexicon) which is how the dialect writes SQL.
@@ -50,8 +50,8 @@ func StripDirectives(sql string, lexicon Lexicon, prefixes namespace.Set) string
 }
 
 // IsDirectiveText reports whether the text of a directive comment opens a directive with
-// the canonical prefix or an alias: a call or a dotted name, such as sgl.query( or sgl(,
-// or a parameter binding, such as $1 as sgl.param.
+// the canonical prefix or an alias. The directive is a call or a dotted name, such as
+// sgl.query( or sgl(, or a parameter binding, such as $1 as sgl.param.
 //
 // Takes body (string) which is the comment's text after its prefix.
 // Takes prefixes (namespace.Set) which names the directive prefixes to recognise.
@@ -70,8 +70,8 @@ func IsDirectiveText(body string, prefixes namespace.Set) bool {
 	return parameter
 }
 
-// directiveLines returns the lines of the directive comments to strip: each directive
-// line and the continuation lines below it while its parentheses stay open.
+// directiveLines returns the lines of the directive comments to strip. These are each
+// directive line and the continuation lines below it while its parentheses stay open.
 //
 // Takes comments ([]DirectiveComment) which are the text's directive comments in order.
 // Takes lines (LineIndex) which indexes the text's lines.

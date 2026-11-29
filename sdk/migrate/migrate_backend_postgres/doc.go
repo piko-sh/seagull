@@ -27,7 +27,7 @@
 //
 // [NewPgBouncer] is for a connection that reaches the server through PgBouncer, or
 // another pooler, in transaction mode, where a session-level advisory lock does not
-// survive: it holds a table lock instead. For CockroachDB or TimescaleDB pick
+// survive. It holds a table lock instead. For CockroachDB or TimescaleDB pick
 // migrate_backend_cockroachdb or migrate_backend_timescaledb.
 //
 // The options every backend accepts, such as [migrate.WithNamespace],

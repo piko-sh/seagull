@@ -106,7 +106,7 @@ concepts:
       cockroachdb: {status: equivalent, twin: postgres}
       timescaledb: {status: equivalent, twin: postgres}
       mysql: {status: variant}
-      mariadb: {status: equivalent, twin: mysql}
+      mariadb: {status: variant}
       duckdb: {status: variant}
       clickhouse: {status: variant}
       clickhouse-native: {status: variant}
@@ -463,7 +463,7 @@ concepts:
       cockroachdb: {status: variant}
       timescaledb: {status: equivalent, twin: postgres}
       mysql: {status: variant}
-      mariadb: {status: equivalent, twin: mysql}
+      mariadb: {status: variant}
       duckdb: {status: variant}
       clickhouse: {status: unsupported, reason: ClickHouse has no transactions.}
       clickhouse-native: {status: unsupported, reason: ClickHouse has no transactions.}

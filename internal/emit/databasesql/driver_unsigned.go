@@ -19,49 +19,22 @@
 package databasesql
 
 import (
-	"go/ast"
-
-	"piko.sh/goastutil"
-
-	"seagull.sh/seagull/internal/gogen"
 	"seagull.sh/seagull/internal/sqlmodel"
 )
 
-// unsignedBindingWidth is the width of an unsigned integer whose high values fall outside
-// the signed range database/sql converts.
-const unsignedBindingWidth = 64
+const (
+	// unsignedBindingWidth is the width of an unsigned integer whose high values fall
+	// outside the signed range database/sql converts.
+	unsignedBindingWidth = 64
 
-// BindElement keeps exact unsigned values and NULL byte slices in expanded lists.
-//
-// Takes access (ast.Expr) which reads a scalar slice element.
-// Takes parameter (*sqlmodel.QueryParameter) which holds the SQL element type.
-//
-// Returns ast.Expr which wraps the element when the driver needs it.
-func (s *sqlDriver) BindElement(access ast.Expr, parameter *sqlmodel.QueryParameter) ast.Expr {
-	if bindsNullableBinary(s.profile, parameter) {
-		return driverBinaryAccess(s.vocabulary, access)
-	}
-	if bindsAsUnsigned(s.profile, parameter) {
-		return driverUnsignedAccess(s.vocabulary, access)
-	}
-	return access
-}
+	// suffixUnsignedArguments names the helper that keeps a runtime builder's wide unsigned
+	// values exact.
+	suffixUnsignedArguments = "UnsignedArguments"
 
-// BindRuntimeArguments keeps exact unsigned values and NULL byte slices in runtime
-// filters.
-//
-// Takes access (ast.Expr) which reads the assembled argument slice.
-//
-// Returns ast.Expr which converts the arguments only for drivers that need it.
-func (s *sqlDriver) BindRuntimeArguments(access ast.Expr) ast.Expr {
-	if s.profile.bindsUnsignedAsText {
-		access = goastutil.CallExpr(goastutil.CachedIdent(s.vocabulary.Helper("UnsignedArguments")), access)
-	}
-	if s.profile.bindsNilSlicesAsEmpty {
-		access = goastutil.CallExpr(goastutil.CachedIdent(s.vocabulary.Helper("BinaryArguments")), access)
-	}
-	return access
-}
+	// suffixBinaryArguments names the helper that keeps a runtime builder's NULL byte
+	// slices.
+	suffixBinaryArguments = "BinaryArguments"
+)
 
 // bindsAsUnsigned reports whether a parameter is a wide unsigned integer the driver binds
 // through exact decimal text.
@@ -74,41 +47,4 @@ func bindsAsUnsigned(profile *driverProfile, parameter *sqlmodel.QueryParameter)
 	sqlType := &parameter.SQLType
 	return profile.bindsUnsignedAsText && sqlType.Category == sqlmodel.TypeCategoryInteger && sqlType.Unsigned &&
 		sqlType.Width == unsignedBindingWidth
-}
-
-// anyParameterBindsAsUnsigned reports whether the package needs the unsigned wrapper.
-//
-// Takes profile (*driverProfile) which describes native driver binding.
-// Takes queries ([]*sqlmodel.AnalysedQuery) which holds the emitted queries.
-//
-// Returns bool which is true when a runtime builder or a wide unsigned parameter needs
-// it.
-func anyParameterBindsAsUnsigned(profile *driverProfile, queries []*sqlmodel.AnalysedQuery) bool {
-	if !profile.bindsUnsignedAsText {
-		return false
-	}
-	for _, query := range queries {
-		if query.DynamicRuntime {
-			return true
-		}
-		for index := range query.Parameters {
-			if bindsAsUnsigned(profile, &query.Parameters[index]) {
-				return true
-			}
-		}
-	}
-	return false
-}
-
-// driverUnsignedAccess wraps a parameter access in the unsigned wrapper.
-//
-// Takes vocabulary (gogen.Vocabulary) which names the generated helpers.
-// Takes access (ast.Expr) which reads a scalar or an expanded slice element.
-//
-// Returns ast.Expr which is the wrapped access.
-func driverUnsignedAccess(vocabulary gogen.Vocabulary, access ast.Expr) ast.Expr {
-	return &ast.CompositeLit{
-		Type: goastutil.CachedIdent(vocabulary.Helper("DriverUnsigned")),
-		Elts: []ast.Expr{&ast.KeyValueExpr{Key: goastutil.CachedIdent(identWrappedValue), Value: access}},
-	}
 }

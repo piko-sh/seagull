@@ -126,8 +126,8 @@ func importBlock(lines []string) string {
 	}
 }
 
-// referenced reports whether a file uses an import: by its name, or by the package name
-// assumed from its path when it has none. A blank or dot import always counts.
+// referenced reports whether a file uses an import, either by its name, or by the package
+// name assumed from its path when it has none. A blank or dot import always counts.
 //
 // Takes spec (*ast.ImportSpec) which is the import.
 // Takes used (map[string]bool) which holds the qualifiers the file uses.
@@ -158,9 +158,9 @@ func qualifiers(file *ast.File) map[string]bool {
 	return used
 }
 
-// assumedPackageName returns the package name an import path is assumed to declare: its
-// last element, or the one before a major version element, without a go- prefix and cut
-// at the first character an identifier cannot hold.
+// assumedPackageName returns the package name an import path is assumed to declare, which
+// is its last element, or the one before a major version element, without a go- prefix
+// and cut at the first character an identifier cannot hold.
 //
 // Takes importPath (string) which is the import path.
 //

@@ -7,6 +7,13 @@
     "OutputColumns": [
       {
         "Name": "harbour",
+        "Origin": {
+          "Column": "harbour",
+          "Table": {
+            "Name": "landings",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "varchar"
@@ -103,6 +110,9 @@
       }
     ],
     "ReadOnly": true,
+    "RowShape": {
+      "Grouped": true
+    },
     "SQL": "-- sgl.query(name: TableMacro, command: many)\nSELECT species, sum(kg) AS kg FROM harbour_landings($1) GROUP BY species;",
     "Template": "SELECT ⟨c0:species⟩, ⟨c1 aliased:sum(kg)⟩ AS kg FROM harbour_landings(⟨p0⟩) GROUP BY species;⟨arguments p0⟩"
   },

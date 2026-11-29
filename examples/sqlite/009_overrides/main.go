@@ -17,8 +17,8 @@
 // strip others of their rights and dignity.
 
 // Command 009_overrides applies its migrations to a SQLite database, then runs the
-// example in example.go: a chip shop menu is read back with its own Status and Pence
-// types, chosen by a column override in sgl.yaml and sgl.column directives.
+// example in example.go. It reads a chip shop menu back with the shop's own Status and
+// Pence types, chosen by a column override in sgl.yaml and by sgl.column directives.
 //
 // Run it with `go run .`, or `go run . -db menu.db` to keep the database.
 package main

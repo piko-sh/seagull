@@ -29,6 +29,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -73,7 +74,7 @@ const (
 	commandWaitDelay = 10 * time.Second
 )
 
-// DriverSource returns the driver file of a runner: it imports the driver for its side
+// DriverSource returns the driver file of a runner, which imports the driver for its side
 // effect and declares the name the driver registers as databaseDriver, the name the
 // runner opens its database with.
 //
@@ -120,7 +121,7 @@ func ModuleVersion(t *testing.T, modulePath string) string {
 }
 
 // Requirements returns the modules a go.mod requires, from its require directives only,
-// written alone or in a block; replace and exclude directives are not requirements.
+// written alone or in a block. Replace and exclude directives are not requirements.
 //
 // Takes manifest ([]byte) which is the go.mod's content.
 //
@@ -200,6 +201,9 @@ func buildRunner(ctx context.Context, t *testing.T, suite *Suite, caseDirectory 
 		writeFile(t, filepath.Join(directory, generatedPackage, filepath.FromSlash(file.Name)), file.Content)
 	}
 	copyRunnerSources(t, caseDirectory, directory)
+	if suite.Prepare == nil {
+		writeFile(t, filepath.Join(directory, "case_migrations.go"), runnerMigrationSource(CaseMigrations(t, caseDirectory)))
+	}
 	writeFile(t, filepath.Join(directory, driverSource), []byte(DriverSource(suite.Driver)))
 	module := RunnerModuleFile(RunnerModule, map[string]string{suite.Driver.Module: ModuleVersion(t, suite.Driver.Module)})
 	writeFile(t, filepath.Join(directory, moduleFile), []byte(module))
@@ -211,6 +215,35 @@ func buildRunner(ctx context.Context, t *testing.T, suite *Suite, caseDirectory 
 	}
 	RunGo(ctx, t, directory, suite.BuildEnvironment, "build", "-o", binary, ".")
 	return binary
+}
+
+// runnerMigrationSource supplies the in-process runner with the same ordered migration
+// files that drove generation. An individual case may interleave data between migrations.
+//
+// Takes files ([]Migration) which contains the forward migrations in execution order.
+//
+// Returns []byte which is the runner module's migration source.
+func runnerMigrationSource(files []Migration) []byte {
+	var source strings.Builder
+	source.WriteString("package main\n\nimport (\n\t\"context\"\n\t\"database/sql\"\n)\n\nvar caseMigrations = []string{\n")
+	for _, file := range files {
+		source.WriteString("\t")
+		source.WriteString(strconv.Quote(file.Content))
+		source.WriteString(",\n")
+	}
+	source.WriteString(`}
+
+// applyCaseMigrations installs the fixture on the connection the generated queries use.
+func applyCaseMigrations(ctx context.Context, database *sql.DB) error {
+	for _, migration := range caseMigrations {
+		if _, err := database.ExecContext(ctx, migration); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+`)
+	return []byte(source.String())
 }
 
 // copyRunnerSources copies a case's runner.go as the runner's main.go, and the Go files

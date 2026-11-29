@@ -5,6 +5,10 @@
 Catalogue: |- # Kind: Struct
   struct {
       // Field
+      TypeDeclarations []sqlmodel.TypeDeclaration
+      // Field
+      FieldDeclarations []sqlmodel.FieldDeclaration
+      // Field
       Schemas map[string]*sqlmodel.Schema
       // Field
       Extensions map[string]struct {}
@@ -34,6 +38,10 @@ Catalogue: |- # Kind: Struct
       // Method
       OnSearchPath(string) bool
       // Method
+      OriginColumn(sqlmodel.ColumnOrigin) *sqlmodel.Column
+      // Method
+      RelationColumns() func(func(sqlmodel.TableName, []sqlmodel.Column) bool)
+      // Method
       ResolveNamedType(sqlmodel.SQLType) sqlmodel.SQLType
       // Method
       SchemaNamesFor(string) []string
@@ -49,13 +57,15 @@ Column: |- # Kind: Struct
       // Field
       Origin sqlmodel.MigrationOrigin
       // Field
-      GoTypeOverride *sqlmodel.GoType
+      Source *sqlmodel.ColumnOrigin
+      // Field
+      Declaration *sqlmodel.TypeDeclaration
       // Field
       NullableOverride *bool
       // Field
       NonNullElements *bool
       // Field
-      StructTags map[string]string
+      FieldDeclarations []sqlmodel.FieldDeclaration
       // Field
       SQLType sqlmodel.SQLType
       // Field
@@ -72,9 +82,18 @@ Column: |- # Kind: Struct
       IsArray bool
       // Field
       Hidden bool
+      // Field
+      WriteOnly bool
 
       // Method
       ValueType() sqlmodel.SQLType
+  }
+ColumnOrigin: |- # Kind: Struct
+  struct {
+      // Field
+      Table sqlmodel.TableName
+      // Field
+      Column string
   }
 DataChange: ast.DataChange # Kind: Type
 DataChangeDelete: ast.DataChange # Kind: Type
@@ -93,6 +112,8 @@ Dialect: |- # Kind: Struct
 Facts: |- # Kind: Struct
   struct {
       // Field
+      OperatorFeatures map[string]ast.ExpressionFeature
+      // Field
       Placeholders dialect.Placeholders
       // Field
       IdentifierQuote dialect.IdentifierQuote
@@ -101,7 +122,7 @@ Facts: |- # Kind: Struct
       // Field
       Family string
       // Field
-      CommentPrefix string
+      Comments ast.CommentStyle
       // Field
       TextType string
       // Field
@@ -115,8 +136,6 @@ Facts: |- # Kind: Struct
       // Field
       Pagination dialect.PaginationSyntax
       // Field
-      JSONOperators []string
-      // Field
       Drivers []string
       // Field
       Lexical sqllex.Rules
@@ -128,7 +147,16 @@ Facts: |- # Kind: Struct
       Returning ast.DataChange
       // Field
       Ordering dialect.OrderingSyntax
+
+      // Method
+      Clone() dialect.Facts
+      // Method
+      JSONOperators() []string
+      // Method
+      Quoting() dialect.IdentifierQuote
   }
+GeneratedKind: sqlmodel.GeneratedKind # Kind: Type
+GeneratedKindEngine: sqlmodel.GeneratedKind # Kind: Type
 MaxTypeDepth: int # Kind: Type
 MigrationOrigin: |- # Kind: Struct
   struct {
@@ -178,6 +206,25 @@ Placeholders: |- # Kind: Struct
       PositionalForm() dialect.PlaceholderSigil
       // Method
       Read(string) (dialect.PlaceholderReading, bool)
+  }
+RangeType: |- # Kind: Struct
+  struct {
+      // Field
+      Subtype *sqlmodel.SQLType
+      // Field
+      Name string
+      // Field
+      Schema string
+      // Field
+      Peer sqlmodel.TableName
+      // Field
+      Array sqlmodel.TypeArray
+      // Field
+      Comment string
+      // Field
+      Origin sqlmodel.MigrationOrigin
+      // Field
+      Multirange bool
   }
 SQLType: |- # Kind: Struct
   struct {
@@ -237,14 +284,19 @@ Schema: |- # Kind: Struct
       // Field
       CompositeTypes map[string]*sqlmodel.CompositeType
       // Field
+      RangeTypes map[string]*sqlmodel.RangeType
+      // Field
       Sequences map[string]*sqlmodel.Sequence
       // Field
       Domains map[string]*sqlmodel.Domain
       // Field
       Name string
   }
+ServerVersionPattern: func() string # Kind: Func
 Table: |- # Kind: Struct
   struct {
+      // Field
+      ColumnsReason diag.ResolutionReason
       // Field
       Name string
       // Field
@@ -282,6 +334,13 @@ TemporalKindDate: sqlmodel.TemporalKind # Kind: Type
 TemporalKindInterval: sqlmodel.TemporalKind # Kind: Type
 TemporalKindTime: sqlmodel.TemporalKind # Kind: Type
 TemporalKindTimestamp: sqlmodel.TemporalKind # Kind: Type
+TypeArray: |- # Kind: Struct
+  struct {
+      // Field
+      Name string
+      // Field
+      Comment string
+  }
 TypeCategoryAggregateState: sqlmodel.SQLTypeCategory # Kind: Type
 TypeCategoryArray: sqlmodel.SQLTypeCategory # Kind: Type
 TypeCategoryBinary: sqlmodel.SQLTypeCategory # Kind: Type
@@ -302,3 +361,14 @@ TypeCategoryText: sqlmodel.SQLTypeCategory # Kind: Type
 TypeCategoryUUID: sqlmodel.SQLTypeCategory # Kind: Type
 TypeCategoryUnion: sqlmodel.SQLTypeCategory # Kind: Type
 TypeCategoryUnknown: sqlmodel.SQLTypeCategory # Kind: Type
+TypeDeclaration: |- # Kind: Struct
+  struct {
+      // Field
+      Target string
+      // Field
+      Text string
+      // Field
+      Filename string
+      // Field
+      Span diag.TextSpan
+  }

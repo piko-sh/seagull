@@ -22,6 +22,7 @@ import (
 	"slices"
 	"strings"
 
+	"seagull.sh/seagull/internal/dialect"
 	"seagull.sh/seagull/internal/dialect/ast"
 	"seagull.sh/seagull/internal/sqlmodel"
 )
@@ -31,69 +32,72 @@ const (
 	// values of the type the bounds meet in.
 	seriesFunction = "generate_series"
 
-	// catalogueSchema is the schema PostgreSQL's built-in functions live in, which a call
-	// may name.
+	// catalogueSchema is the schema of PostgreSQL's built-in types and functions.
 	catalogueSchema = "pg_catalog"
 )
 
-// TypedTableValuedFunctionColumns resolves argument-dependent columns for
-// generate_series, unnest, record-population functions and overloaded set-returning
-// functions. Calls whose arguments do not determine their columns are left to
-// TableValuedFunctionColumns.
+// TypedTableValuedFunction resolves argument-dependent columns for generate_series,
+// unnest, record-population functions and overloaded set-returning functions. Calls whose
+// arguments do not determine their columns are left to TableValuedFunctionColumns.
 //
 // Takes catalogue (*sqlmodel.Catalogue) which defines the composite types and tables an
-// argument's type may name; nil defines none.
+// argument's type may name. A nil catalogue defines none.
 // Takes functionName (string) which is the function's name as the reference writes it.
 // Takes argumentTypes ([]sqlmodel.SQLType) which holds the types of its arguments.
 //
-// Returns []ast.ScopedColumn which holds the typed columns, or nil.
-func (engine *Dialect) TypedTableValuedFunctionColumns(
+// Returns dialect.TableFunctionResult which holds the typed result, or no columns.
+func (engine *Dialect) TypedTableValuedFunction(
 	catalogue *sqlmodel.Catalogue,
 	functionName string,
 	argumentTypes []sqlmodel.SQLType,
-) []ast.ScopedColumn {
+) dialect.TableFunctionResult {
 	schemaName, bareName := splitQualifiedName(strings.ToLower(functionName))
 	if schemaName != "" && schemaName != catalogueSchema {
-		return nil
+		return dialect.TableFunctionResult{}
 	}
 	switch bareName {
 	case seriesFunction:
 		if seriesType, typed := engine.seriesType(argumentTypes); typed {
-			return []ast.ScopedColumn{{Name: seriesFunction, SQLType: seriesType, Nullable: false}}
+			return dialect.TableFunctionResult{Columns: []ast.ScopedColumn{{Origin: sqlmodel.ColumnOrigin{}, Name: seriesFunction, SQLType: seriesType, Nullable: false}}, RowType: nil}
 		}
 	case multipleArrayUnnest:
-		return engine.unnestColumns(argumentTypes)
+		return engine.unnestResult(catalogue, argumentTypes)
 	case "json_populate_record", "jsonb_populate_record", "json_populate_recordset", "jsonb_populate_recordset":
 		if len(argumentTypes) > 0 {
-			return rowColumns(catalogue, argumentTypes[0])
+			return rowResult(catalogue, argumentTypes[0])
 		}
 	default:
 		if _, listed := tableValuedFunctionColumns[bareName]; !listed && engine.functions != nil &&
 			setReturningShape(engine.functions.Functions[bareName], bareName) == nil {
-			return selectedOverloadShape(engine.functions, bareName, argumentTypes)
+			return dialect.TableFunctionResult{Columns: selectedOverloadShape(engine.functions, bareName, argumentTypes), RowType: nil}
 		}
 	}
-	return nil
+	return dialect.TableFunctionResult{}
 }
 
-// unnestColumns types the column of an unnest of one array by the array's element type,
+// unnestResult types the column of an unnest of one array by the array's element type,
 // and the columns of an unnest of a value that is no array, such as the TimescaleDB
 // toolkit's timevector, by the overload its type selects.
 //
+// Takes catalogue (*sqlmodel.Catalogue) which describes named composite elements.
 // Takes argumentTypes ([]sqlmodel.SQLType) which holds the types of the call's arguments.
 //
-// Returns []ast.ScopedColumn which holds the typed columns, or nil.
-func (engine *Dialect) unnestColumns(argumentTypes []sqlmodel.SQLType) []ast.ScopedColumn {
+// Returns dialect.TableFunctionResult which describes the element and its fields.
+func (engine *Dialect) unnestResult(catalogue *sqlmodel.Catalogue, argumentTypes []sqlmodel.SQLType) dialect.TableFunctionResult {
 	if len(argumentTypes) != 1 {
-		return nil
+		return dialect.TableFunctionResult{}
 	}
 	if argumentTypes[0].Category != sqlmodel.TypeCategoryArray {
-		return selectedOverloadShape(engine.functions, multipleArrayUnnest, argumentTypes)
+		return dialect.TableFunctionResult{Columns: selectedOverloadShape(engine.functions, multipleArrayUnnest, argumentTypes), RowType: nil}
 	}
 	if argumentTypes[0].ElementType == nil {
-		return nil
+		return dialect.TableFunctionResult{}
 	}
-	return []ast.ScopedColumn{{Name: multipleArrayUnnest, SQLType: *argumentTypes[0].ElementType, Nullable: true}}
+	element := *argumentTypes[0].ElementType
+	if result := rowResult(catalogue, element); result.Columns != nil {
+		return result
+	}
+	return dialect.TableFunctionResult{Columns: []ast.ScopedColumn{{Origin: sqlmodel.ColumnOrigin{}, Name: multipleArrayUnnest, SQLType: element, Nullable: true}}, RowType: nil}
 }
 
 // seriesType types generate_series values from their bounds and interval.
@@ -101,7 +105,7 @@ func (engine *Dialect) unnestColumns(argumentTypes []sqlmodel.SQLType) []ast.Sco
 // Temporal bounds yield timestamps, while numeric bounds use their common type. An
 // interval step disambiguates unknown temporal bounds.
 //
-// Takes argumentTypes ([]sqlmodel.SQLType) which holds the types of the call's arguments:
+// Takes argumentTypes ([]sqlmodel.SQLType) which holds the types of the call's arguments,
 // the bounds, then the step and any time zone.
 //
 // Returns sqlmodel.SQLType which is the type of the values.
@@ -125,8 +129,8 @@ func (engine *Dialect) seriesType(argumentTypes []sqlmodel.SQLType) (sqlmodel.SQ
 }
 
 // temporalSeriesType returns the type of the values a series between points in time
-// gives: a timestamp when every bound of known type is one without a time zone, and a
-// timestamp with time zone otherwise, as a date bound is stepped as one.
+// gives. This is a timestamp when every bound of known type is one without a time zone,
+// and a timestamp with time zone otherwise, as a date bound is stepped as one.
 //
 // Takes start (sqlmodel.SQLType) which is the first bound's type.
 // Takes stop (sqlmodel.SQLType) which is the second bound's type.
@@ -142,8 +146,8 @@ func (engine *Dialect) temporalSeriesType(start, stop sqlmodel.SQLType) sqlmodel
 	return engine.NormaliseTypeName("timestamptz")
 }
 
-// numericSeriesType returns the type of the values a series between numbers gives: the
-// type its bounds meet in, a bound of unknown type taking the other's.
+// numericSeriesType returns the type of the values a series between numbers gives, which
+// is the type its bounds meet in, a bound of unknown type taking the other's.
 //
 // Takes start (sqlmodel.SQLType) which is the first bound's type.
 // Takes stop (sqlmodel.SQLType) which is the second bound's type.
@@ -163,28 +167,28 @@ func (*Dialect) numericSeriesType(start, stop sqlmodel.SQLType) (sqlmodel.SQLTyp
 	}
 }
 
-// rowColumns returns the columns of a row type an argument names: the fields of a
+// rowResult returns the columns of a row type an argument names. They are the fields of a
 // composite type, or the columns of a table, each of which may be NULL, as a row built
 // from a JSON document that lacks a key holds NULL there.
 //
-// Takes catalogue (*sqlmodel.Catalogue) which defines the composite types and tables; nil
-// defines none.
+// Takes catalogue (*sqlmodel.Catalogue) which defines the composite types and tables. A
+// nil catalogue defines none.
 // Takes rowType (sqlmodel.SQLType) which is the argument's type.
 //
-// Returns []ast.ScopedColumn which holds the columns, or nil when the type names no row
-// type the catalogue defines.
-func rowColumns(catalogue *sqlmodel.Catalogue, rowType sqlmodel.SQLType) []ast.ScopedColumn {
+// Returns dialect.TableFunctionResult which carries the composite identity and fields. A
+// type without a row definition supplies no columns.
+func rowResult(catalogue *sqlmodel.Catalogue, rowType sqlmodel.SQLType) dialect.TableFunctionResult {
 	if catalogue == nil {
-		return nil
+		return dialect.TableFunctionResult{}
 	}
 	resolved := catalogue.ResolveNamedType(rowType)
 	if resolved.Category == sqlmodel.TypeCategoryComposite {
 		if schema := catalogue.LookupSchema(resolved.Schema); schema != nil {
-			if columns := resolveCompositeColumns(catalogue, schema, resolved); columns != nil {
-				for index := range columns {
-					columns[index].Nullable = true
+			if result := resolveCompositeColumns(catalogue, schema, resolved); result.Columns != nil {
+				for index := range result.Columns {
+					result.Columns[index].Nullable = true
 				}
-				return columns
+				return result
 			}
 		}
 	}
@@ -195,8 +199,8 @@ func rowColumns(catalogue *sqlmodel.Catalogue, rowType sqlmodel.SQLType) []ast.S
 // argument types, preferring concrete matches over any-type arguments. If a selected
 // overload has no known shape, resolution falls back to the function name alone.
 //
-// Takes functions (*ast.FunctionCatalogue) which holds the dialect's functions; nil holds
-// none.
+// Takes functions (*ast.FunctionCatalogue) which holds the dialect's functions. A nil
+// value holds none.
 // Takes functionName (string) which is the function's bare name.
 // Takes argumentTypes ([]sqlmodel.SQLType) which holds the types of the call's arguments.
 //
@@ -248,10 +252,11 @@ func knownType(sqlType sqlmodel.SQLType) bool {
 	return sqlType.Category != sqlmodel.TypeCategoryUnknown || sqlType.EngineName != ""
 }
 
-// overloadAccepts reports whether a signature takes arguments of the given types: no more
-// than it declares unless it is variadic, each of the declared type where both types are
-// known, a declared type of no name being the wildcard, which an exact match refuses for
-// an argument of known type.
+// overloadAccepts reports whether a signature takes arguments of the given types.
+//
+// It takes no more than it declares unless it is variadic, each of the declared type
+// where both types are known, a declared type of no name being the wildcard, which an
+// exact match refuses for an argument of known type.
 //
 // Takes signature (*sqlmodel.Function) which is the overload.
 // Takes argumentTypes ([]sqlmodel.SQLType) which holds the types of the call's arguments.

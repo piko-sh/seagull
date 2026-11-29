@@ -28,8 +28,8 @@ Use `database/sql` or `clickhouse` instead when that is your chosen API. The sel
 
 ## Connect the application with the matching driver
 
-Add the driver dependency. With database/sql, import its registration package and open the registered driver name; with pgx or native ClickHouse, construct the matching connection or pool. Pass that connection to the generated `store.New`.
+Add the driver dependency. With database/sql, import its registration package and open the registered driver name. With pgx or native ClickHouse, construct the matching connection or pool. Pass that connection to the generated `store.New`.
 
 Run `sgl generate` after changing the emitter, then update the constructor and any changed method signatures. Compile the caller and test a nullable value, an empty result and a failed query against the actual driver. The [generated API reference](../reference/generated-go.md#queriergo) lists the accepted connection types.
 
-The stock CLI's linked drivers are independent of this choice. A custom CLI must register and link the drivers it uses for migration or introspection; see [custom CLI composition](custom-cli.md).
+The stock CLI's linked drivers are independent of this choice. A custom CLI must register and link the drivers it uses for migration or introspection, as shown in [custom CLI composition](custom-cli.md).

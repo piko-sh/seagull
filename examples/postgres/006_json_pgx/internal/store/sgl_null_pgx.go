@@ -21,11 +21,42 @@ func (n *Null[T]) ScanText(value pgtype.Text) error {
 		*n = Null[T]{}
 		return nil
 	}
-	if target, ok := any(&n.V).(*string); ok {
+	switch target := any(&n.V).(type) {
+	case *string:
 		*target, n.Valid = value.String, true
 		return nil
+	case *time.Time:
+		return n.scanTimeText(value.String)
+	case *time.Duration:
+		var interval pgtype.Interval
+		if err := interval.Scan(value.String); err != nil {
+			return err
+		}
+		return n.ScanInterval(interval)
+	case *[16]byte:
+		var uuid pgtype.UUID
+		if err := uuid.Scan(value.String); err != nil {
+			return err
+		}
+		return n.ScanUUID(uuid)
 	}
 	return n.Scan(value.String)
+}
+
+func (n *Null[T]) scanTimeText(text string) error {
+	var instant pgtype.Timestamptz
+	if instant.Scan(text) == nil {
+		return n.ScanTimestamptz(instant)
+	}
+	var wall pgtype.Timestamp
+	if wall.Scan(text) == nil {
+		return n.ScanTimestamp(wall)
+	}
+	var day pgtype.Date
+	if err := day.Scan(text); err != nil {
+		return err
+	}
+	return n.ScanDate(day)
 }
 
 func (n *Null[T]) ScanInt64(value pgtype.Int8) error {
@@ -107,6 +138,11 @@ func (n *Null[T]) ScanUUID(value pgtype.UUID) error {
 		*n = Null[T]{}
 		return nil
 	}
+	if target, ok := any(&n.V).(*[16]byte); ok {
+		*target = value.Bytes
+		n.Valid = true
+		return nil
+	}
 	if target, ok := any(&n.V).(interface{ UnmarshalBinary(data []byte) error }); ok {
 		if err := target.UnmarshalBinary(value.Bytes[:]); err != nil {
 			return fmt.Errorf("sgl: reading a UUID: %w", err)
@@ -161,6 +197,24 @@ func (n Null[T]) IntervalValue() (pgtype.Interval, error) {
 		return pgtype.Interval{}, err
 	}
 	return interval, nil
+}
+
+func (n Null[T]) UUIDValue() (pgtype.UUID, error) {
+	if !n.Valid {
+		return pgtype.UUID{}, nil
+	}
+	if bytes, ok := any(n.V).([16]byte); ok {
+		return pgtype.UUID{Bytes: bytes, Valid: true}, nil
+	}
+	written, err := n.Value()
+	if err != nil {
+		return pgtype.UUID{}, err
+	}
+	var uuid pgtype.UUID
+	if err := uuid.Scan(written); err != nil {
+		return pgtype.UUID{}, err
+	}
+	return uuid, nil
 }
 
 func (n *Null[T]) scanTime(at time.Time, infinity pgtype.InfinityModifier, valid bool, value driver.Valuer) error {

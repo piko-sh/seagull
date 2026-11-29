@@ -1,0 +1,14 @@
+CREATE SCHEMA other;
+CREATE TABLE other.items (id INT PRIMARY KEY, label STRING);
+CREATE TABLE items (id INT PRIMARY KEY, label STRING);
+CREATE TABLE things (id INT PRIMARY KEY, label STRING);
+CREATE TABLE stock (id INT PRIMARY KEY, label STRING);
+CREATE VIEW other_items AS SELECT id, label FROM other.items;
+CREATE VIEW named_like_items AS WITH items AS (SELECT id, label FROM things) SELECT id, label FROM items;
+CREATE VIEW nested_like_items AS WITH items AS (SELECT id, label FROM things) SELECT id, label FROM (SELECT id, label FROM items) AS inner_items;
+ALTER TABLE items RENAME TO renamed_items;
+DROP TABLE renamed_items;
+CREATE VIEW stock_view AS SELECT id, label FROM stock;
+ALTER TABLE other.items RENAME TO other_renamed;
+ALTER TABLE stock SET SCHEMA other;
+DROP TABLE stock;

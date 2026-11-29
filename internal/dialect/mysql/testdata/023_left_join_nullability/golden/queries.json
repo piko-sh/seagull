@@ -7,6 +7,12 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "books"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int",
@@ -18,6 +24,12 @@
       },
       {
         "Name": "title",
+        "Origin": {
+          "Column": "title",
+          "Table": {
+            "Name": "books"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "varchar",
@@ -30,6 +42,12 @@
       {
         "Name": "author_name",
         "Nullable": true,
+        "Origin": {
+          "Column": "name",
+          "Table": {
+            "Name": "authors"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "varchar",

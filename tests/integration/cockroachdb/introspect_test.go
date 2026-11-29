@@ -50,6 +50,7 @@ const (
 	featureSchema        = "introspect_features"
 	featureMigration     = `
 CREATE TYPE mood AS ENUM ('sad', 'ok', 'happy');
+COMMENT ON TYPE mood IS 'severity label';
 CREATE TABLE readings (
 	id INT8 PRIMARY KEY,
 	scores INT4[] NOT NULL,
@@ -119,6 +120,8 @@ func TestIntrospectionDescribesCockroachDBFeatures(t *testing.T) {
 
 	schema := database.Schemas[featureSchema]
 	require.NotNil(t, schema)
+	require.NotNil(t, schema.Enums["mood"])
+	assert.Equal(t, "severity label", schema.Enums["mood"].Comment)
 
 	assert.ElementsMatch(t, []string{"readings"}, slices.Collect(maps.Keys(schema.Tables)))
 	assert.ElementsMatch(t, []string{"reading_labels"}, slices.Collect(maps.Keys(schema.Views)))

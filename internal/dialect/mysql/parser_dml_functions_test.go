@@ -198,8 +198,8 @@ func TestACastTypesTheParameterItConvertsWithTheModifiersOfItsType(t *testing.T)
 			wantEngineName: "decimal", wantPrecision: new(10), wantScale: new(2)},
 		{name: "a parameter converted to a length", sql: "SELECT CONVERT(?, CHAR(20)) AS a",
 			wantEngineName: "char", wantLength: new(20)},
-		{name: "a parameter in an expression cast to a fractional-second precision",
-			sql:            "SELECT CAST(COALESCE(?, NOW()) AS DATETIME(3)) AS a",
+		{name: "a parameter cast to a fractional-second precision",
+			sql:            "SELECT CAST(? AS DATETIME(3)) AS a",
 			wantEngineName: "datetime", wantPrecision: new(3)},
 		{name: "a parameter cast to a type written without modifiers", sql: "SELECT CAST(? AS DECIMAL) AS a",
 			wantEngineName: "decimal"},
@@ -289,7 +289,7 @@ func TestTaggingFunctionArgumentsGrowsLinearlyWithTheParameters(t *testing.T) {
 	t.Parallel()
 
 	const smaller = 5_000
-	engine := New(WithMaxTokensPerStatement(dialectkit.MaxTokensPerStatementCeiling))
+	engine := New(Options.WithMaxTokensPerStatement(dialectkit.MaxTokensPerStatementCeiling))
 
 	testCases := []struct {
 		name string
@@ -325,4 +325,20 @@ func TestTaggingFunctionArgumentsGrowsLinearlyWithTheParameters(t *testing.T) {
 			scaling.Linear(t, analyse(smaller), analyse(4*smaller))
 		})
 	}
+}
+
+func TestCastKeepsTheDomainOfNestedParameterExpressions(t *testing.T) {
+	t.Parallel()
+	for _, query := range []string{
+		"SELECT CAST(COALESCE(?, NOW()) AS DATETIME(3))",
+		"SELECT CAST(? + price AS DECIMAL(8,2)) FROM prices",
+	} {
+		analysis, _ := analyseStatement(t, query)
+		require.Len(t, analysis.ParameterReferences, 1)
+		require.Nil(t, analysis.ParameterReferences[0].CastType, query)
+	}
+	analysis, _ := analyseStatement(t, "SELECT CAST(CAST(? AS DATE) AS UNSIGNED)")
+	require.Len(t, analysis.ParameterReferences, 1)
+	require.NotNil(t, analysis.ParameterReferences[0].CastType)
+	require.Equal(t, sqlmodel.TemporalKindDate, analysis.ParameterReferences[0].CastType.Temporal)
 }

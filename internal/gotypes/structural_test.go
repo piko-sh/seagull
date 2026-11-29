@@ -24,6 +24,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"seagull.sh/seagull/internal/emit"
+	"seagull.sh/seagull/internal/gomodel"
 	"seagull.sh/seagull/internal/sqlmodel"
 )
 
@@ -36,37 +37,37 @@ func TestStructuralMappingReadsAttributesNotNames(t *testing.T) {
 		name     string
 		sqlType  sqlmodel.SQLType
 		nullable bool
-		want     sqlmodel.GoType
+		want     gomodel.GoType
 	}{
-		{name: "an 8-bit signed integer", sqlType: sqlmodel.NewIntegerType("WHOLE8", 8, false), want: sqlmodel.GoType{Name: "int8"}},
-		{name: "a 16-bit signed integer", sqlType: sqlmodel.NewIntegerType("WHOLE16", 16, false), want: sqlmodel.GoType{Name: "int16"}},
-		{name: "a 24-bit integer widens to 32 bits", sqlType: sqlmodel.NewIntegerType("WHOLE24", 24, false), want: sqlmodel.GoType{Name: "int32"}},
-		{name: "a 32-bit signed integer", sqlType: sqlmodel.NewIntegerType("WHOLE32", 32, false), want: sqlmodel.GoType{Name: "int32"}},
-		{name: "a 64-bit signed integer", sqlType: sqlmodel.NewIntegerType("WHOLE64", 64, false), want: sqlmodel.GoType{Name: "int64"}},
-		{name: "an unsigned 8-bit integer", sqlType: sqlmodel.NewIntegerType("UWHOLE8", 8, true), want: sqlmodel.GoType{Name: "uint8"}},
-		{name: "an unsigned 16-bit integer", sqlType: sqlmodel.NewIntegerType("UWHOLE16", 16, true), want: sqlmodel.GoType{Name: "uint16"}},
-		{name: "an unsigned 32-bit integer", sqlType: sqlmodel.NewIntegerType("UWHOLE32", 32, true), want: sqlmodel.GoType{Name: "uint32"}},
-		{name: "an unsigned 64-bit integer", sqlType: sqlmodel.NewIntegerType("UWHOLE64", 64, true), nullable: true, want: sqlmodel.GoType{Name: "*uint64"}},
-		{name: "a 128-bit integer goes through the BigInt slot", sqlType: sqlmodel.NewIntegerType("WHOLE128", 128, false), want: sqlmodel.GoType{Name: "string"}},
-		{name: "an integer of unknown width is lossless", sqlType: sqlmodel.NewSQLType(sqlmodel.TypeCategoryInteger, "WHOLE"), want: sqlmodel.GoType{Name: "int64"}},
-		{name: "a 32-bit float", sqlType: sqlmodel.NewFloatType("REAL32", 32), want: sqlmodel.GoType{Name: "float32"}},
-		{name: "a 64-bit float", sqlType: sqlmodel.NewFloatType("REAL64", 64), nullable: true, want: sqlmodel.GoType{Name: "*float64"}},
-		{name: "a float of unknown width", sqlType: sqlmodel.NewSQLType(sqlmodel.TypeCategoryFloat, "REAL"), want: sqlmodel.GoType{Name: "float64"}},
-		{name: "a decimal goes through the Decimal slot", sqlType: sqlmodel.NewSQLType(sqlmodel.TypeCategoryDecimal, "EXACT"), want: sqlmodel.GoType{Package: goPackageDecimal, Name: "Decimal"}},
-		{name: "money is the text the engine writes", sqlType: monetary, nullable: true, want: sqlmodel.GoType{Name: "*string"}},
-		{name: "a date", sqlType: sqlmodel.NewTemporalType("DAYSTAMP", sqlmodel.TemporalKindDate, false), want: sqlmodel.GoType{Package: "time", Name: "Time"}},
-		{name: "a zoned timestamp", sqlType: sqlmodel.NewTemporalType("MOMENTZ", sqlmodel.TemporalKindTimestamp, true), nullable: true, want: sqlmodel.GoType{Package: "time", Name: "*Time"}},
-		{name: "a time of day goes through the TimeOfDay slot", sqlType: sqlmodel.NewTemporalType("CLOCK", sqlmodel.TemporalKindTime, false), want: sqlmodel.GoType{Package: "time", Name: "Time"}},
-		{name: "a zoned time of day is text", sqlType: sqlmodel.NewTemporalType("CLOCKZ", sqlmodel.TemporalKindTime, true), nullable: true, want: sqlmodel.GoType{Name: "*string"}},
-		{name: "an interval goes through the Interval slot", sqlType: sqlmodel.NewTemporalType("SPAN", sqlmodel.TemporalKindInterval, false), want: sqlmodel.GoType{Name: "string"}},
-		{name: "an IP address", sqlType: sqlmodel.NewNetworkType("ADDRESS", sqlmodel.NetworkKindAddress), want: sqlmodel.GoType{Package: "net/netip", Name: "Addr"}},
-		{name: "a network prefix has no single Go type", sqlType: sqlmodel.NewNetworkType("NETWORK", sqlmodel.NetworkKindPrefix), want: sqlmodel.GoType{Name: "any"}},
-		{name: "a boolean", sqlType: sqlmodel.NewSQLType(sqlmodel.TypeCategoryBoolean, "FLAG"), nullable: true, want: sqlmodel.GoType{Name: "*bool"}},
-		{name: "binary is a byte slice even when nullable", sqlType: sqlmodel.NewSQLType(sqlmodel.TypeCategoryBinary, "BLOB"), nullable: true, want: sqlmodel.GoType{Name: "[]byte"}},
-		{name: "JSON uses the inline type", sqlType: sqlmodel.NewSQLType(sqlmodel.TypeCategoryJSON, "DOCUMENT"), nullable: true, want: sqlmodel.GoType{Name: emit.InlineJSONTypeName}},
-		{name: "a UUID", sqlType: sqlmodel.NewSQLType(sqlmodel.TypeCategoryUUID, "IDENT"), want: sqlmodel.GoType{Package: "github.com/google/uuid", Name: "UUID"}},
-		{name: "an enum is a string", sqlType: sqlmodel.NewSQLType(sqlmodel.TypeCategoryEnum, "mood"), want: sqlmodel.GoType{Name: "string"}},
-		{name: "an unknown type is any", sqlType: sqlmodel.NewSQLType(sqlmodel.TypeCategoryUnknown, "mystery"), want: sqlmodel.GoType{Name: "any"}},
+		{name: "an 8-bit signed integer", sqlType: sqlmodel.NewIntegerType("WHOLE8", 8, false), want: gomodel.GoType{Name: "int8"}},
+		{name: "a 16-bit signed integer", sqlType: sqlmodel.NewIntegerType("WHOLE16", 16, false), want: gomodel.GoType{Name: "int16"}},
+		{name: "a 24-bit integer widens to 32 bits", sqlType: sqlmodel.NewIntegerType("WHOLE24", 24, false), want: gomodel.GoType{Name: "int32"}},
+		{name: "a 32-bit signed integer", sqlType: sqlmodel.NewIntegerType("WHOLE32", 32, false), want: gomodel.GoType{Name: "int32"}},
+		{name: "a 64-bit signed integer", sqlType: sqlmodel.NewIntegerType("WHOLE64", 64, false), want: gomodel.GoType{Name: "int64"}},
+		{name: "an unsigned 8-bit integer", sqlType: sqlmodel.NewIntegerType("UWHOLE8", 8, true), want: gomodel.GoType{Name: "uint8"}},
+		{name: "an unsigned 16-bit integer", sqlType: sqlmodel.NewIntegerType("UWHOLE16", 16, true), want: gomodel.GoType{Name: "uint16"}},
+		{name: "an unsigned 32-bit integer", sqlType: sqlmodel.NewIntegerType("UWHOLE32", 32, true), want: gomodel.GoType{Name: "uint32"}},
+		{name: "an unsigned 64-bit integer", sqlType: sqlmodel.NewIntegerType("UWHOLE64", 64, true), nullable: true, want: gomodel.GoType{Name: "*uint64"}},
+		{name: "a 128-bit integer goes through the BigInt slot", sqlType: sqlmodel.NewIntegerType("WHOLE128", 128, false), want: gomodel.GoType{Name: "string"}},
+		{name: "an integer of unknown width is lossless", sqlType: sqlmodel.NewSQLType(sqlmodel.TypeCategoryInteger, "WHOLE"), want: gomodel.GoType{Name: "int64"}},
+		{name: "a 32-bit float", sqlType: sqlmodel.NewFloatType("REAL32", 32), want: gomodel.GoType{Name: "float32"}},
+		{name: "a 64-bit float", sqlType: sqlmodel.NewFloatType("REAL64", 64), nullable: true, want: gomodel.GoType{Name: "*float64"}},
+		{name: "a float of unknown width", sqlType: sqlmodel.NewSQLType(sqlmodel.TypeCategoryFloat, "REAL"), want: gomodel.GoType{Name: "float64"}},
+		{name: "a decimal goes through the Decimal slot", sqlType: sqlmodel.NewSQLType(sqlmodel.TypeCategoryDecimal, "EXACT"), want: gomodel.GoType{Package: goPackageDecimal, Name: "Decimal"}},
+		{name: "money is the text the engine writes", sqlType: monetary, nullable: true, want: gomodel.GoType{Name: "*string"}},
+		{name: "a date", sqlType: sqlmodel.NewTemporalType("DAYSTAMP", sqlmodel.TemporalKindDate, false), want: gomodel.GoType{Package: "time", Name: "Time"}},
+		{name: "a zoned timestamp", sqlType: sqlmodel.NewTemporalType("MOMENTZ", sqlmodel.TemporalKindTimestamp, true), nullable: true, want: gomodel.GoType{Package: "time", Name: "*Time"}},
+		{name: "a time of day goes through the TimeOfDay slot", sqlType: sqlmodel.NewTemporalType("CLOCK", sqlmodel.TemporalKindTime, false), want: gomodel.GoType{Package: "time", Name: "Time"}},
+		{name: "a zoned time of day is text", sqlType: sqlmodel.NewTemporalType("CLOCKZ", sqlmodel.TemporalKindTime, true), nullable: true, want: gomodel.GoType{Name: "*string"}},
+		{name: "an interval goes through the Interval slot", sqlType: sqlmodel.NewTemporalType("SPAN", sqlmodel.TemporalKindInterval, false), want: gomodel.GoType{Name: "string"}},
+		{name: "an IP address", sqlType: sqlmodel.NewNetworkType("ADDRESS", sqlmodel.NetworkKindAddress), want: gomodel.GoType{Package: "net/netip", Name: "Addr"}},
+		{name: "a network prefix has no single Go type", sqlType: sqlmodel.NewNetworkType("NETWORK", sqlmodel.NetworkKindPrefix), want: gomodel.GoType{Name: "any"}},
+		{name: "a boolean", sqlType: sqlmodel.NewSQLType(sqlmodel.TypeCategoryBoolean, "FLAG"), nullable: true, want: gomodel.GoType{Name: "*bool"}},
+		{name: "binary is a byte slice even when nullable", sqlType: sqlmodel.NewSQLType(sqlmodel.TypeCategoryBinary, "BLOB"), nullable: true, want: gomodel.GoType{Name: "[]byte"}},
+		{name: "JSON uses the inline type", sqlType: sqlmodel.NewSQLType(sqlmodel.TypeCategoryJSON, "DOCUMENT"), nullable: true, want: gomodel.GoType{Name: emit.InlineJSONTypeName}},
+		{name: "a UUID", sqlType: sqlmodel.NewSQLType(sqlmodel.TypeCategoryUUID, "IDENT"), want: gomodel.GoType{Package: "github.com/google/uuid", Name: "UUID"}},
+		{name: "an enum is a string", sqlType: sqlmodel.NewSQLType(sqlmodel.TypeCategoryEnum, "mood"), want: gomodel.GoType{Name: "string"}},
+		{name: "an unknown type is any", sqlType: sqlmodel.NewSQLType(sqlmodel.TypeCategoryUnknown, "mystery"), want: gomodel.GoType{Name: "any"}},
 	}
 	table := NewTypeMapper(nil).BuildMappingTable(nil)
 	for _, testCase := range tests {
@@ -88,29 +89,29 @@ func TestStructuralMappingRecursesIntoComposites(t *testing.T) {
 	mapType := sqlmodel.NewSQLType(sqlmodel.TypeCategoryMap, "Map")
 	mapType.KeyType = &text
 	mapType.ElementType = &counter
-	require.Equal(t, sqlmodel.NewGoMap(sqlmodel.GoType{Name: "string"}, sqlmodel.GoType{Name: "uint32"}), table.Resolve(mapType, false))
+	require.Equal(t, gomodel.NewGoMap(gomodel.GoType{Name: "string"}, gomodel.GoType{Name: "uint32"}), table.Resolve(mapType, false))
 
 	nullableCounter := counter
 	nullableCounter.Nullable = true
 	mapOfNullable := mapType
 	mapOfNullable.ElementType = &nullableCounter
-	require.Equal(t, sqlmodel.NewGoMap(sqlmodel.GoType{Name: "string"}, sqlmodel.GoType{Name: "*uint32"}), table.Resolve(mapOfNullable, true))
+	require.Equal(t, gomodel.NewGoMap(gomodel.GoType{Name: "string"}, gomodel.GoType{Name: "*uint32"}), table.Resolve(mapOfNullable, true))
 
 	addressList := sqlmodel.SQLType{Category: sqlmodel.TypeCategoryArray, EngineName: "Array", ElementType: &address}
-	require.Equal(t, sqlmodel.GoType{Package: "net/netip", Name: "[]Addr"}, table.Resolve(addressList, false))
+	require.Equal(t, gomodel.GoType{Package: "net/netip", Name: "[]Addr"}, table.Resolve(addressList, false))
 
 	listKey := mapType
 	listKey.KeyType = &addressList
-	require.Equal(t, sqlmodel.GoType{Name: "any"}, table.Resolve(listKey, false), "a slice cannot key a Go map")
+	require.Equal(t, gomodel.GoType{Name: "any"}, table.Resolve(listKey, false), "a slice cannot key a Go map")
 
 	tuple := sqlmodel.NewSQLType(sqlmodel.TypeCategoryStruct, "Tuple")
 	tuple.StructFields = []sqlmodel.StructField{
 		{Name: "visit_count", SQLType: counter},
 		{Name: "origin", SQLType: address},
 	}
-	expected := sqlmodel.NewGoStruct([]sqlmodel.GoField{
-		{Name: "VisitCount", Tag: `json:"visit_count"`, Type: sqlmodel.GoType{Name: "uint32"}},
-		{Name: "Origin", Tag: `json:"origin"`, Type: sqlmodel.GoType{Package: "net/netip", Name: "Addr"}},
+	expected := gomodel.NewGoStruct([]gomodel.GoField{
+		{Name: "VisitCount", Tag: `json:"visit_count"`, Type: gomodel.GoType{Name: "uint32"}},
+		{Name: "Origin", Tag: `json:"origin"`, Type: gomodel.GoType{Package: "net/netip", Name: "Addr"}},
 	})
 	require.Equal(t, expected, table.Resolve(tuple, false))
 
@@ -120,16 +121,16 @@ func TestStructuralMappingRecursesIntoComposites(t *testing.T) {
 
 	unnamed := tuple
 	unnamed.StructFields = []sqlmodel.StructField{{Name: "_1", SQLType: counter, Positional: true}}
-	require.Equal(t, sqlmodel.GoType{Name: "[]any"}, table.Resolve(unnamed, false), "a positional tuple holds its fields in order")
-	require.Equal(t, sqlmodel.GoType{Name: "[]any"}, table.Resolve(unnamed, true), "a positional tuple is never a pointer")
+	require.Equal(t, gomodel.GoType{Name: "[]any"}, table.Resolve(unnamed, false), "a positional tuple holds its fields in order")
+	require.Equal(t, gomodel.GoType{Name: "[]any"}, table.Resolve(unnamed, true), "a positional tuple is never a pointer")
 
 	unnamedList := sqlmodel.NewSQLType(sqlmodel.TypeCategoryArray, "Array")
 	unnamedList.ElementType = &unnamed
-	require.Equal(t, sqlmodel.GoType{Name: "[][]any"}, table.Resolve(unnamedList, false), "a list of positional tuples")
+	require.Equal(t, gomodel.GoType{Name: "[][]any"}, table.Resolve(unnamedList, false), "a list of positional tuples")
 
 	fieldless := tuple
 	fieldless.StructFields = nil
-	require.Equal(t, sqlmodel.GoType{Name: "any"}, table.Resolve(fieldless, false), "a struct of no fields")
+	require.Equal(t, gomodel.GoType{Name: "any"}, table.Resolve(fieldless, false), "a struct of no fields")
 
 	repeated := tuple
 	repeated.StructFields = []sqlmodel.StructField{{Name: "a_b", SQLType: text}, {Name: "a-b", SQLType: text}}
@@ -158,14 +159,14 @@ func TestStructuralMappingKeepsArrayElementNullability(t *testing.T) {
 	nullableCounter.Nullable = true
 
 	plain := sqlmodel.SQLType{Category: sqlmodel.TypeCategoryArray, EngineName: "Array", ElementType: &counter}
-	require.Equal(t, sqlmodel.GoType{Name: "[]uint32"}, table.Resolve(plain, false))
-	require.Equal(t, sqlmodel.GoType{Name: "[]uint32"}, table.Resolve(plain, true), "a NULL array is a nil slice")
+	require.Equal(t, gomodel.GoType{Name: "[]uint32"}, table.Resolve(plain, false))
+	require.Equal(t, gomodel.GoType{Name: "[]uint32"}, table.Resolve(plain, true), "a NULL array is a nil slice")
 
 	ofNullable := sqlmodel.SQLType{Category: sqlmodel.TypeCategoryArray, EngineName: "Array", ElementType: &nullableCounter}
-	require.Equal(t, sqlmodel.GoType{Name: "[]*uint32"}, table.Resolve(ofNullable, false), "a NULL element needs a pointer")
+	require.Equal(t, gomodel.GoType{Name: "[]*uint32"}, table.Resolve(ofNullable, false), "a NULL element needs a pointer")
 
 	nested := sqlmodel.SQLType{Category: sqlmodel.TypeCategoryArray, EngineName: "Array", ElementType: &ofNullable}
-	require.Equal(t, sqlmodel.GoType{Name: "[][]*uint32"}, table.Resolve(nested, false))
+	require.Equal(t, gomodel.GoType{Name: "[][]*uint32"}, table.Resolve(nested, false))
 }
 
 func TestStructuralMappingGivesEveryStructFieldADistinctName(t *testing.T) {

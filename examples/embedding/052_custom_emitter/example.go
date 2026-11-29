@@ -45,7 +45,7 @@ const (
 	indexVariable = "QueryIndex"
 )
 
-// indexEmitter wraps another emitter and adds query_index.go: a list of every query in
+// indexEmitter wraps another emitter and adds query_index.go, a list of every query in
 // the package with its method, its command and whether it only reads, for a documentation
 // page, metric labels or an admin screen. It passes on every optional interface the
 // generator asks the emitter it was given for, adding the names its own file declares to
@@ -65,6 +65,8 @@ var (
 	_ emit.CheckerPort = (*indexEmitter)(nil)
 
 	_ emit.NullElementBinderPort = (*indexEmitter)(nil)
+
+	_ emit.NullTypePort = (*indexEmitter)(nil)
 )
 
 // Emit generates the wrapped emitter's files and appends the index.
@@ -142,6 +144,18 @@ func (e indexEmitter) BindsNullElements(info *dialect.Facts) bool {
 	return true
 }
 
+// DeclaresNullType passes on whether the wrapped emitter declares the generated Null
+// type. Without it the generator would take the wrapper for one that does not, and give
+// nullable values pointer types instead of Null[T].
+//
+// Returns bool which is the wrapped emitter's answer, or false when it gives none.
+func (e indexEmitter) DeclaresNullType() bool {
+	if declarer, ok := e.base.(emit.NullTypePort); ok {
+		return declarer.DeclaresNullType()
+	}
+	return false
+}
+
 // queryIndex writes query_index.go. It starts with the style's header, so WriteFiles
 // recognises it as generated, and is formatted with go/format. Each query's method is the
 // name the naming plan gives it, which the wrapped emitter declares, rather than one
@@ -186,11 +200,13 @@ func generate(ctx context.Context, project fs.FS) (*seagull.Result, error) {
 		return nil, err
 	}
 	result, err := generator.Generate(ctx, seagull.Input{
-		Migrations:   project,
-		Queries:      nil,
-		Package:      "store",
-		MigrationDir: "db/migrations",
-		QueryDir:     "db/queries",
+		AnalysisInput: seagull.AnalysisInput{
+			Migrations:   project,
+			Queries:      nil,
+			MigrationDir: "db/migrations",
+			QueryDir:     "db/queries",
+		},
+		Package: "store",
 	})
 	if err != nil {
 		return nil, err

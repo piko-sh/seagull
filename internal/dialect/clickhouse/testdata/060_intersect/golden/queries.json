@@ -7,6 +7,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "a",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "UInt64",
@@ -20,6 +27,9 @@
     ],
     "ReadOnly": true,
     "ResultShape": {
+      "Compound": true
+    },
+    "RowShape": {
       "Compound": true
     },
     "SQL": "-- sgl.query(InBoth, many)\nSELECT id FROM a INTERSECT SELECT id FROM b;",

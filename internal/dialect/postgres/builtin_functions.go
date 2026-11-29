@@ -41,7 +41,7 @@ var (
 	builtinFunctionSpecSource string
 
 	// builtinFunctionSpec decodes builtinFunctionSpecSource the first time a catalogue is
-	// built and keeps the decode error, which every dialect built from it reports; the
+	// built and keeps the decode error, which every dialect built from it reports. The
 	// signatures that decoded are registered regardless.
 	builtinFunctionSpec = dialectkit.EmbeddedFunctionSpec(builtinFunctionSpecSource)
 )
@@ -69,7 +69,7 @@ type FunctionCatalogueBuilder struct {
 // embedded catalogue that did not decode, so the dialect returns it from every ApplyDDL
 // and AnalyseQuery rather than working quietly from a partial catalogue.
 //
-// Takes err (error) which is the problem; nil is ignored.
+// Takes err (error) which is the problem, where nil is ignored.
 func (b *FunctionCatalogueBuilder) ReportError(err error) {
 	if err != nil {
 		b.problems = append(b.problems, err)
@@ -161,6 +161,15 @@ func (b *FunctionCatalogueBuilder) JSONB() sqlmodel.SQLType { return b.Type("jso
 // Returns sqlmodel.SQLType which is the type.
 func (b *FunctionCatalogueBuilder) UUID() sqlmodel.SQLType { return b.Type("uuid") }
 
+// Array returns the one-dimensional array of an element type, such as text[].
+//
+// Takes element (sqlmodel.SQLType) which is the element type.
+//
+// Returns sqlmodel.SQLType which is the array type.
+func (*FunctionCatalogueBuilder) Array(element sqlmodel.SQLType) sqlmodel.SQLType {
+	return arrayTypeOf(element, 1)
+}
+
 // Any returns the wildcard type used for polymorphic arguments.
 //
 // Returns sqlmodel.SQLType which is the type.
@@ -168,15 +177,16 @@ func (*FunctionCatalogueBuilder) Any() sqlmodel.SQLType {
 	return sqlmodel.NewSQLType(sqlmodel.TypeCategoryUnknown, "")
 }
 
-// registerBuiltinFunctions registers the built-in signatures of builtin_functions.spec.
-// Their types resolve through the builder's type table, extra types included, and a
-// signature whose line names no NULL behaviour returns NULL when any argument is NULL.
+// RegisterFunctionSpec adds PostgreSQL or flavour-specific built-in signatures. Their
+// types resolve through the builder's type table, extra types included, and a signature
+// whose line names no NULL behaviour returns NULL when any argument is NULL.
 //
 // Takes loadSpecification (func() (*dialectkit.FunctionSpec, error)) which gives the
 // decoded signatures.
 //
-// Returns error when the signatures did not all decode; those that did are registered.
-func (b *FunctionCatalogueBuilder) registerBuiltinFunctions(loadSpecification func() (*dialectkit.FunctionSpec, error)) error {
+// Returns error when the signatures did not all decode, and those that did are
+// registered.
+func (b *FunctionCatalogueBuilder) RegisterFunctionSpec(loadSpecification func() (*dialectkit.FunctionSpec, error)) error {
 	specification, err := loadSpecification()
 	specification.Register(dialectkit.FunctionSpecHooks{
 		ResolveType:        b.specType,
@@ -186,9 +196,9 @@ func (b *FunctionCatalogueBuilder) registerBuiltinFunctions(loadSpecification fu
 	return err
 }
 
-// specType resolves a type spelling of builtin_functions.spec: the wildcard spelling to
-// the wildcard type, an array spelling such as text[] to the array of its element type,
-// and every other spelling through the builder's type table.
+// specType resolves a type spelling of builtin_functions.spec. It resolves the wildcard
+// spelling to the wildcard type, an array spelling such as text[] to the array of its
+// element type, and every other spelling through the builder's type table.
 //
 // Takes spelling (string) which is the type spelling.
 //
@@ -207,7 +217,7 @@ func (b *FunctionCatalogueBuilder) specType(spelling string) sqlmodel.SQLType {
 // without exporting the embedded field.
 type catalogueBuilder = dialectkit.CatalogueBuilder
 
-// buildFunctionCatalogue assembles the PostgreSQL function catalogue: the built-in
+// buildFunctionCatalogue assembles the PostgreSQL function catalogue from the built-in
 // signatures of builtin_functions.spec less the withheld ones, then any extra functions.
 //
 // Takes loadSpecification (func() (*dialectkit.FunctionSpec, error)) which gives the
@@ -221,7 +231,7 @@ type catalogueBuilder = dialectkit.CatalogueBuilder
 //
 // Returns *ast.FunctionCatalogue which lists every registered function signature.
 // Returns error when the built-in signatures did not all decode or an extra registration
-// reported a problem; the catalogue still holds what was registered.
+// reported a problem, and the catalogue still holds what was registered.
 func buildFunctionCatalogue(
 	loadSpecification func() (*dialectkit.FunctionSpec, error),
 	extraFunctions []func(*FunctionCatalogueBuilder),
@@ -229,7 +239,7 @@ func buildFunctionCatalogue(
 	types *ast.TypeCatalogue,
 ) (*ast.FunctionCatalogue, error) {
 	builder := &FunctionCatalogueBuilder{catalogueBuilder: dialectkit.NewTypedCatalogueBuilder(types.Types), problems: nil}
-	if err := builder.registerBuiltinFunctions(loadSpecification); err != nil {
+	if err := builder.RegisterFunctionSpec(loadSpecification); err != nil {
 		builder.ReportError(fmt.Errorf("registering the built-in functions: %w", err))
 	}
 	for name := range withheld {
@@ -241,8 +251,8 @@ func buildFunctionCatalogue(
 	return builder.Catalogue, errors.Join(builder.problems...)
 }
 
-// nullOnNull is the NULL behaviour of a built-in signature whose spec line names none:
-// NULL when any argument is NULL.
+// nullOnNull is the NULL behaviour of a built-in signature whose spec line names none,
+// which is NULL when any argument is NULL.
 //
 // Returns sqlmodel.FunctionNullableBehaviour which is FunctionNullableReturnsNullOnNull.
 func nullOnNull(_ string, _ bool) sqlmodel.FunctionNullableBehaviour {

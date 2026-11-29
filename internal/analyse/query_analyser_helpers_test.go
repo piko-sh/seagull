@@ -26,6 +26,7 @@ import (
 
 	"seagull.sh/seagull/internal/diag"
 	"seagull.sh/seagull/internal/diagbuild"
+	"seagull.sh/seagull/internal/dialect"
 	"seagull.sh/seagull/internal/dialect/ast"
 	"seagull.sh/seagull/internal/directive"
 	"seagull.sh/seagull/internal/namespace"
@@ -371,17 +372,17 @@ func TestPropagateCatalogueColumnOverridesHonoursTheSourceSchema(t *testing.T) {
 	engine := &fakedialect.Engine{NormaliseTypeNameFunc: func(name string, _ ...int) sqlmodel.SQLType {
 		return sqlmodel.SQLType{Category: sqlmodel.TypeCategoryUUID, EngineName: name}
 	}}
-	analyser := NewQueryAnalyser(engine, catalogue, directive.PrefixPolicy{Prefixes: namespace.Default(), RequireCanonical: false})
+	analyser := NewQueryAnalyser(dialect.ForAnalysis(engine), catalogue, directive.PrefixPolicy{Prefixes: namespace.Default(), RequireCanonical: false})
 
 	columns := analyser.propagateCatalogueColumnOverrides([]sqlmodel.OutputColumn{
-		{Name: "code", SQLType: textType, SourceTable: "users", SourceColumn: "code"},
-		{Name: "audit_code", SQLType: textType, SourceSchema: "audit", SourceTable: "users", SourceColumn: "code"},
-	}, &directive.DirectiveBlock{})
+		{Name: "code", SQLType: textType, Origin: sqlmodel.ColumnOrigin{Table: sqlmodel.TableName{Schema: "public", Name: "users"}, Column: "code"}},
+		{Name: "audit_code", SQLType: textType, Origin: sqlmodel.ColumnOrigin{Table: sqlmodel.TableName{Schema: "audit", Name: "users"}, Column: "code"}},
+	}, &directive.DirectiveBlock{}, nil)
 
 	require.Equal(t, sqlmodel.TypeCategoryText, columns[0].SQLType.Category, "the public column has no override")
 	require.False(t, columns[0].Nullable)
 	require.Equal(t, sqlmodel.TypeCategoryUUID, columns[1].SQLType.Category, "the audit column's override applies")
-	require.True(t, columns[1].Nullable)
+	require.False(t, columns[1].Nullable, "nullability comes from resolution, where the catalogue has already folded the override in")
 }
 
 func TestPropagateCatalogueColumnOverridesFollowsTheProjectedType(t *testing.T) {
@@ -389,7 +390,7 @@ func TestPropagateCatalogueColumnOverridesFollowsTheProjectedType(t *testing.T) 
 
 	uuidType := sqlmodel.SQLType{Category: sqlmodel.TypeCategoryUUID, EngineName: "uuid"}
 	textType := sqlmodel.SQLType{Category: sqlmodel.TypeCategoryText, EngineName: "text"}
-	override := sqlmodel.GoType{Package: "example.com/ids", Name: "ID"}
+	override := sqlmodel.TypeDeclaration{Text: "example.com/ids.ID"}
 	testCases := []struct {
 		name      string
 		projected sqlmodel.SQLType
@@ -397,7 +398,7 @@ func TestPropagateCatalogueColumnOverridesFollowsTheProjectedType(t *testing.T) 
 		keeps     bool
 	}{
 		{name: "the column as it is keeps the override", projected: uuidType, keeps: true},
-		{name: "the column made nullable by an outer join keeps the override", projected: uuidType, nullable: true, keeps: true},
+		{name: "the column made nullable by an outer join keeps its type override and its nullability", projected: uuidType, nullable: true, keeps: true},
 		{name: "a cast to the column's own type keeps the override", projected: sqlmodel.SQLType{Category: sqlmodel.TypeCategoryUUID, EngineName: "UUID"}, keeps: true},
 		{name: "a cast to another type drops the override", projected: textType, keeps: false},
 	}
@@ -408,25 +409,26 @@ func TestPropagateCatalogueColumnOverridesFollowsTheProjectedType(t *testing.T) 
 			catalogue := fakedialect.NewCatalogue("public")
 			catalogue.Schemas["public"].Tables["users"] = &sqlmodel.Table{
 				Name: "users", Schema: "public", Columns: []sqlmodel.Column{{
-					Name: "id", SQLType: uuidType, GoTypeOverride: new(override), SQLTypeOverride: "uuid", NullableOverride: new(false),
+					Name: "id", SQLType: uuidType, Declaration: new(override), SQLTypeOverride: "uuid", NullableOverride: new(false),
 				}},
 			}
 			engine := &fakedialect.Engine{NormaliseTypeNameFunc: func(name string, _ ...int) sqlmodel.SQLType {
 				return sqlmodel.SQLType{Category: sqlmodel.TypeCategoryUUID, EngineName: name}
 			}}
-			analyser := NewQueryAnalyser(engine, catalogue, directive.PrefixPolicy{Prefixes: namespace.Default(), RequireCanonical: false})
+			analyser := NewQueryAnalyser(dialect.ForAnalysis(engine), catalogue, directive.PrefixPolicy{Prefixes: namespace.Default(), RequireCanonical: false})
 
 			columns := analyser.propagateCatalogueColumnOverrides([]sqlmodel.OutputColumn{
-				{Name: "id", SQLType: testCase.projected, Nullable: testCase.nullable, SourceTable: "users", SourceColumn: "id"},
-			}, &directive.DirectiveBlock{})
+				{Name: "id", SQLType: testCase.projected, Nullable: testCase.nullable, Origin: sqlmodel.ColumnOrigin{Table: sqlmodel.TableName{Schema: "public", Name: "users"}, Column: "id"}},
+			}, &directive.DirectiveBlock{}, nil)
 
-			require.False(t, columns[0].Nullable, "a nullable override holds whatever the projection's type")
+			require.Equal(t, testCase.nullable, columns[0].Nullable,
+				"the catalogue folds a nullable override into the column, so the query keeps the nullability it derived, an outer join's included")
 			if testCase.keeps {
-				require.Equal(t, &override, columns[0].GoTypeOverride)
+				require.Equal(t, &override, columns[0].Declaration)
 				require.Equal(t, sqlmodel.TypeCategoryUUID, columns[0].SQLType.Category)
 				return
 			}
-			require.Nil(t, columns[0].GoTypeOverride)
+			require.Nil(t, columns[0].Declaration)
 			require.Equal(t, textType, columns[0].SQLType)
 		})
 	}
@@ -445,7 +447,7 @@ func helperAnalyser(t *testing.T) *QueryAnalyser {
 	engine := &fakedialect.Engine{NormaliseTypeNameFunc: func(name string, _ ...int) sqlmodel.SQLType {
 		return sqlmodel.NewSQLType(sqlmodel.TypeCategoryUUID, name)
 	}}
-	analyser := NewQueryAnalyser(engine, catalogue, directive.PrefixPolicy{Prefixes: namespace.Default(), RequireCanonical: false})
+	analyser := NewQueryAnalyser(dialect.ForAnalysis(engine), catalogue, directive.PrefixPolicy{Prefixes: namespace.Default(), RequireCanonical: false})
 	analyser.SetElementNullability(resolve.NewElementNullability(func(sqlmodel.SQLType) bool { return true }, false, nil))
 	return analyser
 }
@@ -453,7 +455,6 @@ func helperAnalyser(t *testing.T) *QueryAnalyser {
 func TestApplyQueryColumnOverridesAppliesEachDirectiveToItsColumn(t *testing.T) {
 	t.Parallel()
 
-	parsed := sqlmodel.GoType{Package: "example.com/ids", Name: "ID"}
 	testCases := []struct {
 		override       *directive.ColumnOverride
 		check          func(t *testing.T, column sqlmodel.OutputColumn)
@@ -470,21 +471,10 @@ func TestApplyQueryColumnOverridesAppliesEachDirectiveToItsColumn(t *testing.T) 
 				t.Helper()
 				require.True(t, column.Nullable)
 			}},
-		{name: "a go_type the directive parser read", override: &directive.ColumnOverride{Name: "id", GoType: "example.com/ids.ID", ParsedGoType: &parsed},
+		{name: "a declared destination retains its original spelling", override: &directive.ColumnOverride{Name: "id", Declaration: &sqlmodel.TypeDeclaration{Text: "not a type"}},
 			check: func(t *testing.T, column sqlmodel.OutputColumn) {
 				t.Helper()
-				require.Equal(t, &parsed, column.GoTypeOverride)
-				require.NotSame(t, &parsed, column.GoTypeOverride, "the column holds its own copy")
-			}},
-		{name: "a go_type the directive parser could not read", override: &directive.ColumnOverride{Name: "id", GoType: "not a type"},
-			check: func(t *testing.T, column sqlmodel.OutputColumn) {
-				t.Helper()
-				require.Nil(t, column.GoTypeOverride)
-			}},
-		{name: "struct tags", override: &directive.ColumnOverride{Name: "id", StructTags: map[string]string{"json": "id"}},
-			check: func(t *testing.T, column sqlmodel.OutputColumn) {
-				t.Helper()
-				require.Equal(t, map[string]string{"json": "id"}, column.StructTags)
+				require.Equal(t, "not a type", column.Declaration.Text)
 			}},
 		{name: "a column the query does not return", override: &directive.ColumnOverride{Name: "idd", SQLType: "uuid"},
 			wantDiagnostic: "Q036",
@@ -533,11 +523,11 @@ func TestApplyElementNullabilityFollowsTheColumnTheCatalogueAndTheAnalysis(t *te
 		{name: "the column's own directive", column: sqlmodel.OutputColumn{Name: "labels", SQLType: tags}, wantNullable: false,
 			overrides: []*directive.ColumnOverride{{Name: "LABELS", NonNullElements: new(true)}}},
 		{name: "the catalogue column it projects as its own type", wantNullable: false,
-			column: sqlmodel.OutputColumn{Name: "tags", SQLType: tags, SourceTable: "users", SourceColumn: "tags"}},
+			column: sqlmodel.OutputColumn{Name: "tags", SQLType: tags, Origin: sqlmodel.ColumnOrigin{Table: sqlmodel.TableName{Schema: "public", Name: "users"}, Column: "tags"}}},
 		{name: "a catalogue column it projects as another type", wantNullable: true,
-			column: sqlmodel.OutputColumn{Name: "tags", SQLType: numbers, SourceTable: "users", SourceColumn: "tags"}},
+			column: sqlmodel.OutputColumn{Name: "tags", SQLType: numbers, Origin: sqlmodel.ColumnOrigin{Table: sqlmodel.TableName{Schema: "public", Name: "users"}, Column: "tags"}}},
 		{name: "a catalogue column the catalogue does not hold", wantNullable: true,
-			column: sqlmodel.OutputColumn{Name: "tags", SQLType: tags, SourceTable: "people", SourceColumn: "tags"}},
+			column: sqlmodel.OutputColumn{Name: "tags", SQLType: tags, Origin: sqlmodel.ColumnOrigin{Table: sqlmodel.TableName{Schema: "public", Name: "people"}, Column: "tags"}}},
 		{name: "elements the analysis knows are never NULL", column: sqlmodel.OutputColumn{Name: "labels", SQLType: tags},
 			elementsKnown: []bool{true}, wantNullable: false},
 	}

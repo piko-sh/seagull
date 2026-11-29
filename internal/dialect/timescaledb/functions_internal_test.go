@@ -76,8 +76,8 @@ func TestFunctionCatalogueKeepsEverySignature(t *testing.T) {
 		signatures += len(overloads)
 	}
 
-	require.Len(t, functions, 515)
-	require.Equal(t, 870, signatures)
+	require.Len(t, functions, 512)
+	require.Equal(t, 868, signatures)
 }
 
 func TestAFunctionSpecThatDidNotDecodeFailsEveryStatement(t *testing.T) {
@@ -96,13 +96,13 @@ func TestAFunctionSpecThatDidNotDecodeFailsEveryStatement(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
 
-			engine := postgres.New(postgres.WithExtraFunctions(func(builder *postgres.FunctionCatalogueBuilder) {
+			engine := postgres.New(postgres.Options.WithExtraFunctions(func(builder *postgres.FunctionCatalogueBuilder) {
 				registerFunctionSpec(builder, testCase.loadSpecification)
 			}))
 			statements, err := engine.ParseStatements(t.Context(), "CREATE TABLE t (id int); SELECT 1")
 			require.NoError(t, err)
 
-			_, applyErr := engine.ApplyDDL(t.Context(), statements[0])
+			_, applyErr := engine.ApplyDDL(t.Context(), nil, statements[0])
 			_, analyseErr := engine.AnalyseQuery(t.Context(), nil, statements[1])
 
 			if testCase.wantErr == nil {

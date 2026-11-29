@@ -43,7 +43,7 @@ func TestPostgresInferredNumericTypesMatchTheServer(t *testing.T) {
 }
 
 func TestPostgresInferredPlaceholderTypesMatchTheServer(t *testing.T) {
-	harness.CheckPostgresParameterTypes(t, &harness.TypeSuite{
+	harness.CheckParameterTypes(t, &harness.TypeSuite{
 		Dialect:   func() dialect.Dialect { return dialect_engine_postgres.New() },
 		Database:  openMigrationDatabase(t),
 		Probe:     nil,
@@ -53,5 +53,5 @@ func TestPostgresInferredPlaceholderTypesMatchTheServer(t *testing.T) {
 		Rows:      harness.PostgresNumericRows(),
 		Queries:   harness.PostgresParameterProbes(),
 		Width:     true,
-	})
+	}, harness.PostgresPreparedTypes)
 }

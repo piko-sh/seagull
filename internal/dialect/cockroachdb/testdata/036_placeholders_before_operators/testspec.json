@@ -1,0 +1,4 @@
+{
+  "description": "CockroachDB 26.4 types a placeholder before % and a STRING column, its built-in trigram similarity test, as the column's STRING, and one before & and an INT8 column as an INT8, as it types one after the operator, so each takes the column's type and name.",
+  "expectedDiagnosticCount": 0
+}

@@ -7,6 +7,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "logs",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "UInt64",
@@ -19,6 +26,13 @@
       },
       {
         "Name": "ts",
+        "Origin": {
+          "Column": "ts",
+          "Table": {
+            "Name": "logs",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "temporal",
           "EngineName": "DateTime",
@@ -31,6 +45,13 @@
       },
       {
         "Name": "level",
+        "Origin": {
+          "Column": "level",
+          "Table": {
+            "Name": "logs",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "String"
@@ -41,6 +62,13 @@
       },
       {
         "Name": "message",
+        "Origin": {
+          "Column": "message",
+          "Table": {
+            "Name": "logs",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "String"
@@ -56,6 +84,13 @@
         "Kind": "none",
         "Name": "id",
         "Number": 1,
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "logs",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "UInt64",

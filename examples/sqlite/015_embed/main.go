@@ -17,7 +17,7 @@
 // strip others of their rights and dignity.
 
 // Command 015_embed applies its migrations to a SQLite database, then runs the example in
-// example.go: boats are read with their harbour and their skipper as nested structs.
+// example.go. It reads boats with their harbour and their skipper as nested structs.
 //
 // Run it with `go run .`, or `go run . -db fleet.db` to keep the database.
 package main

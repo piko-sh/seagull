@@ -32,17 +32,19 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"seagull.sh/seagull/internal/migrate"
+	"seagull.sh/seagull/internal/migrate/sqlexec/backendspec"
 )
 
 var errLeaseRowTaken = errors.New("UNIQUE constraint failed: lease.id")
 
 type leaseTable struct {
-	owner         string
-	mu            sync.Mutex
-	expiresAt     int64
-	created       bool
-	held          bool
-	refuseInserts bool
+	owner          string
+	mu             sync.Mutex
+	expiresAt      int64
+	created        bool
+	held           bool
+	refuseInserts  bool
+	refuseRenewals bool
 }
 
 type leaseConnector struct{ table *leaseTable }
@@ -91,6 +93,9 @@ func (conn leaseConn) ExecContext(_ context.Context, query string, arguments []d
 		table.held, table.owner, table.expiresAt = true, text(0), millis(1)
 		return leaseResult(1), nil
 	case strings.HasPrefix(query, "UPDATE"):
+		if table.refuseRenewals {
+			return nil, errors.New("database is locked")
+		}
 		if !table.held || table.owner != text(1) {
 			return leaseResult(0), nil
 		}
@@ -148,6 +153,41 @@ func (table *leaseTable) state() (owner string, held bool) {
 	return table.owner, table.held
 }
 
+func (table *leaseTable) takeOver(owner string) {
+	table.mu.Lock()
+	defer table.mu.Unlock()
+	table.owner = owner
+}
+
+func (table *leaseTable) failRenewals(fail bool) {
+	table.mu.Lock()
+	defer table.mu.Unlock()
+	table.refuseRenewals = fail
+}
+
+func (table *leaseTable) expiry() time.Time {
+	table.mu.Lock()
+	defer table.mu.Unlock()
+	return time.UnixMilli(table.expiresAt)
+}
+
+func newQuickLeaseLock(term, renewal time.Duration) *leaseLock {
+	lock := newLeaseLock("sgl_migration_lock_lease", "migration", backendspec.QuestionPlaceholder)
+	lock.term, lock.renewal, lock.skew = term, renewal, 0
+	return lock
+}
+
+func awaitLostLease(t *testing.T, handle lockHandle) error {
+	t.Helper()
+	select {
+	case <-handle.lost.Done():
+		return context.Cause(handle.lost)
+	case <-time.After(10 * time.Second):
+		require.FailNow(t, "the lease was never reported lost")
+		return nil
+	}
+}
+
 func openLeaseDatabase(t *testing.T) (*sql.DB, *leaseTable) {
 	t.Helper()
 	table := &leaseTable{}
@@ -160,7 +200,7 @@ func TestLeaseLockSerialisesRunsAndReleases(t *testing.T) {
 	t.Parallel()
 
 	database, table := openLeaseDatabase(t)
-	lock := newLeaseLock("sgl_migration_lock_lease", "migration", questionPlaceholder)
+	lock := newLeaseLock("sgl_migration_lock_lease", "migration", backendspec.QuestionPlaceholder)
 
 	handle, err := lock.Acquire(t.Context(), database)
 	require.NoError(t, err)
@@ -184,7 +224,7 @@ func TestLeaseLockReleaseOnCancelledContextStillDeletes(t *testing.T) {
 	t.Parallel()
 
 	database, table := openLeaseDatabase(t)
-	lock := newLeaseLock("sgl_seed_lock_lease", "seed", questionPlaceholder)
+	lock := newLeaseLock("sgl_seed_lock_lease", "seed", backendspec.QuestionPlaceholder)
 	handle, err := lock.Acquire(t.Context(), database)
 	require.NoError(t, err)
 
@@ -200,7 +240,7 @@ func TestLeaseLockTakesOverAnExpiredLease(t *testing.T) {
 
 	database, table := openLeaseDatabase(t)
 	table.created, table.held, table.owner, table.expiresAt = true, true, "stale", time.Now().Add(-time.Minute).UnixMilli()
-	lock := newLeaseLock("sgl_migration_lock_lease", "migration", questionPlaceholder)
+	lock := newLeaseLock("sgl_migration_lock_lease", "migration", backendspec.QuestionPlaceholder)
 
 	handle, err := lock.TryAcquire(t.Context(), database)
 	require.NoError(t, err)
@@ -210,12 +250,48 @@ func TestLeaseLockTakesOverAnExpiredLease(t *testing.T) {
 	require.NoError(t, lock.Release(t.Context(), handle))
 }
 
+func TestLeaseLockToleratesAClockThatRunsAhead(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		ahead    time.Duration
+		takeOver bool
+	}{
+		{name: "a clock ahead by less than the skew cannot take an unexpired lease", ahead: leaseTerm + leaseClockSkew/2, takeOver: false},
+		{name: "a lease past its expiry by more than the skew is taken over", ahead: leaseTerm + leaseClockSkew + time.Second, takeOver: true},
+	}
+	for _, testCase := range tests {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			database, table := openLeaseDatabase(t)
+			taken := time.Now()
+			table.created, table.held, table.owner, table.expiresAt = true, true, "holder", taken.Add(leaseTerm).UnixMilli()
+			lock := newLeaseLock("sgl_migration_lock_lease", "migration", backendspec.QuestionPlaceholder)
+			lock.now = func() time.Time { return taken.Add(testCase.ahead) }
+
+			handle, err := lock.TryAcquire(t.Context(), database)
+
+			owner, _ := table.state()
+			if !testCase.takeOver {
+				require.ErrorIs(t, err, migrate.ErrLockNotAcquired)
+				require.Equal(t, "holder", owner)
+				return
+			}
+			require.NoError(t, err)
+			require.NotEqual(t, "holder", owner)
+			require.NoError(t, lock.Release(t.Context(), handle))
+		})
+	}
+}
+
 func TestLeaseLockReportsAnInsertThatFailsWithNoHolder(t *testing.T) {
 	t.Parallel()
 
 	database, table := openLeaseDatabase(t)
 	table.refuseInserts = true
-	lock := newLeaseLock("sgl_migration_lock_lease", "migration", questionPlaceholder)
+	lock := newLeaseLock("sgl_migration_lock_lease", "migration", backendspec.QuestionPlaceholder)
 
 	_, err := lock.Acquire(t.Context(), database)
 	require.ErrorIs(t, err, errLeaseRowTaken, "an insert that fails with no lease held is an error, not a wait")
@@ -227,7 +303,7 @@ func TestLeaseLockAcquireStopsWhenContextEnds(t *testing.T) {
 
 	database, table := openLeaseDatabase(t)
 	table.created, table.held, table.owner, table.expiresAt = true, true, "other", time.Now().Add(time.Hour).UnixMilli()
-	lock := newLeaseLock("sgl_migration_lock_lease", "migration", questionPlaceholder)
+	lock := newLeaseLock("sgl_migration_lock_lease", "migration", backendspec.QuestionPlaceholder)
 
 	cause := errors.New("the run was stopped")
 	ctx, cancel := context.WithCancelCause(t.Context())
@@ -240,19 +316,88 @@ func TestLeaseLockExtendReportsALostLease(t *testing.T) {
 	t.Parallel()
 
 	database, table := openLeaseDatabase(t)
-	lock := newLeaseLock("sgl_migration_lock_lease", "migration", questionPlaceholder)
+	lock := newLeaseLock("sgl_migration_lock_lease", "migration", backendspec.QuestionPlaceholder)
 	handle, err := lock.Acquire(t.Context(), database)
 	require.NoError(t, err)
 
-	held, err := lock.extend(t.Context(), database, handle.name)
+	held, err := lock.extend(t.Context(), database, handle.name, lock.expiry())
 	require.NoError(t, err)
 	require.True(t, held)
 
-	table.mu.Lock()
-	table.owner = "another run"
-	table.mu.Unlock()
-	held, err = lock.extend(t.Context(), database, handle.name)
+	table.takeOver("another run")
+	held, err = lock.extend(t.Context(), database, handle.name, lock.expiry())
 	require.NoError(t, err)
 	require.False(t, held, "a lease another run holds is no longer this run's")
 	require.NoError(t, lock.Release(t.Context(), handle))
+}
+
+func TestLeaseLockTakenOverByAnotherRunIsReportedLost(t *testing.T) {
+	t.Parallel()
+
+	database, table := openLeaseDatabase(t)
+	lock := newQuickLeaseLock(time.Minute, 5*time.Millisecond)
+	handle, err := lock.Acquire(t.Context(), database)
+	require.NoError(t, err)
+	require.NoError(t, handle.confirm(t.Context()))
+
+	table.takeOver("another run")
+
+	require.ErrorIs(t, awaitLostLease(t, handle), ErrLockLost)
+	require.ErrorIs(t, handle.confirm(t.Context()), ErrLockLost, "the run stops before its next migration")
+	require.NoError(t, lock.Release(t.Context(), handle))
+	owner, held := table.state()
+	require.True(t, held, "releasing a lost lease leaves the other run's lease alone")
+	require.Equal(t, "another run", owner)
+}
+
+func TestLeaseLockPastItsTermIsConfirmedByRenewingIt(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		arrange func(table *leaseTable)
+		name    string
+		wantErr bool
+	}{
+		{name: "a lease no other run took is renewed and stays held", arrange: func(*leaseTable) {}},
+		{name: "a lease the database will not renew may have been taken over", arrange: func(table *leaseTable) { table.failRenewals(true) }, wantErr: true},
+		{name: "a lease another run took over is lost", arrange: func(table *leaseTable) { table.takeOver("another run") }, wantErr: true},
+	}
+	for _, testCase := range tests {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			database, table := openLeaseDatabase(t)
+			lock := newQuickLeaseLock(50*time.Millisecond, time.Hour)
+			handle, err := lock.Acquire(t.Context(), database)
+			require.NoError(t, err)
+			t.Cleanup(func() { require.NoError(t, lock.Release(context.Background(), handle)) })
+			taken := table.expiry()
+			require.NoError(t, handle.confirm(t.Context()), "a lease within its term is held")
+
+			time.Sleep(80 * time.Millisecond)
+			testCase.arrange(table)
+			err = handle.confirm(t.Context())
+
+			if testCase.wantErr {
+				require.ErrorIs(t, err, ErrLockLost)
+				return
+			}
+			require.NoError(t, err)
+			require.True(t, table.expiry().After(taken), "the lease was renewed")
+		})
+	}
+}
+
+func TestLeaseLockRenewedWithinItsTermIsNotReportedLost(t *testing.T) {
+	t.Parallel()
+
+	database, _ := openLeaseDatabase(t)
+	lock := newQuickLeaseLock(200*time.Millisecond, 10*time.Millisecond)
+	handle, err := lock.Acquire(t.Context(), database)
+	require.NoError(t, err)
+
+	time.Sleep(500 * time.Millisecond)
+	require.NoError(t, handle.confirm(t.Context()), "renewals keep the lease past its first term")
+	require.NoError(t, lock.Release(t.Context(), handle))
+	require.NoError(t, handle.confirm(t.Context()), "a released lease is not reported lost")
 }

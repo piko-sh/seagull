@@ -152,8 +152,8 @@ func Encode(arguments []Argument) []byte {
 	return []byte(builder.String())
 }
 
-// Quote writes bytes as a Go interpreted string, escaping every byte outside
-// printable ASCII, so invalid UTF-8 survives exactly.
+// Quote writes bytes as a Go interpreted string, escaping every byte outside printable
+// ASCII, so invalid UTF-8 survives exactly.
 //
 // Takes data ([]byte) which is the value to quote.
 //

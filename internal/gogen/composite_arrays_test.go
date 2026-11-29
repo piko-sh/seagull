@@ -18,6 +18,8 @@
 
 package gogen
 
+import "seagull.sh/seagull/internal/testkit/emitfixture"
+
 import (
 	"testing"
 
@@ -39,16 +41,16 @@ func TestCompositeArrayParametersListsArraysOfCompositesWithoutAnOverride(t *tes
 		Name:   "public",
 		Tables: map[string]*sqlmodel.Table{"solutions": {Name: "solutions", Schema: "public"}},
 	}}}
-	override := &sqlmodel.GoType{Composite: nil, Package: "example.com/pairs", Name: "Pairs"}
+	override := &sqlmodel.TypeDeclaration{Text: "example.com/pairs.Pairs"}
 	query := &sqlmodel.AnalysedQuery{Parameters: []sqlmodel.QueryParameter{
 		{Name: "pairs", SQLType: arrayOf(pair)},
 		{Name: "grid", SQLType: arrayOf(arrayOf(row))},
 		{Name: "pair", SQLType: pair},
 		{Name: "names", SQLType: arrayOf(text)},
-		{Name: "chosen", SQLType: arrayOf(pair), GoTypeOverride: override},
+		{Name: "chosen", SQLType: arrayOf(pair), Declaration: override},
 	}}
 
-	found := CompositeArrayParameters(nil, catalogue, query)
+	found := CompositeArrayParameters(emitfixture.Mappings(nil, query), catalogue, query)
 
 	require.Equal(t, []CompositeArrayParameter{{Name: "pairs", TypeName: "pair"}, {Name: "grid", TypeName: "solutions"}}, found)
 }

@@ -20,6 +20,7 @@ package duckdb
 
 import (
 	"seagull.sh/seagull/internal/dialect/ast"
+	"seagull.sh/seagull/internal/dialect/dialectkit"
 	"seagull.sh/seagull/internal/sqlmodel"
 )
 
@@ -27,7 +28,7 @@ const (
 	// mapEngineName is the engine name of a DuckDB MAP type.
 	mapEngineName = "map"
 
-	// mapListArguments is the number of arguments map(keys, values) takes: a list of the
+	// mapListArguments is the number of arguments map(keys, values) takes, a list of the
 	// keys and a list of the values.
 	mapListArguments = 2
 
@@ -53,7 +54,7 @@ func resolveMapFromLists(argumentTypes []sqlmodel.SQLType) (*ast.FunctionResolut
 }
 
 // resolveMapLiteral resolves a MAP {key: value, ...} literal, whose arguments are each
-// entry's key followed by its value: a map from the keys' common type to the values'
+// entry's key followed by its value, as a map from the keys' common type to the values'
 // common type, whose values may be NULL when any value may be. A literal is never NULL.
 //
 // Takes argumentTypes ([]sqlmodel.SQLType) which are the keys and values, alternately.
@@ -75,8 +76,8 @@ func resolveMapLiteral(argumentTypes []sqlmodel.SQLType) (*ast.FunctionResolutio
 }
 
 // resolveMapFromEntries resolves map_from_entries, a map built from a list of entries,
-// each a struct whose first field is the key and second the value, whatever their names;
-// NULL when the list is.
+// each a struct whose first field is the key and second the value, whatever their names,
+// and NULL when the list is.
 //
 // Takes argumentTypes ([]sqlmodel.SQLType) which are the list of entries.
 //
@@ -92,8 +93,8 @@ func resolveMapFromEntries(argumentTypes []sqlmodel.SQLType) (*ast.FunctionResol
 	return mapResolution(built, sqlmodel.FunctionNullableReturnsNullOnNull), nil
 }
 
-// commonEntryType returns the type DuckDB gives a map literal's keys or values: their
-// common type, each wider one winning, NULL-able when any of them may be NULL, and
+// commonEntryType returns the type DuckDB gives a map literal's keys or values. That is
+// their common type, each wider one winning, NULL-able when any of them may be NULL, and
 // unknown when none is known.
 //
 // Takes entries ([]sqlmodel.SQLType) which are the keys' or the values' types.
@@ -113,7 +114,7 @@ func commonEntryType(entries []sqlmodel.SQLType) sqlmodel.SQLType {
 // widerEntryType widens map keys or values using DuckDB's numeric rules.
 //
 // Unknown types take the known type. Numeric pairs widen within integers, decimals and
-// floats; other pairs keep the first type.
+// floats, and other pairs keep the first type.
 //
 // Takes current (sqlmodel.SQLType) which is the common type so far.
 // Takes next (sqlmodel.SQLType) which is the next entry's type.
@@ -126,7 +127,7 @@ func widerEntryType(current, next sqlmodel.SQLType) sqlmodel.SQLType {
 	case next.Category == sqlmodel.TypeCategoryUnknown:
 		return current
 	case current.Category == sqlmodel.TypeCategoryInteger && next.Category == sqlmodel.TypeCategoryInteger:
-		if promotionRank(next) > promotionRank(current) {
+		if dialectkit.IntegerPromotionRank(next) > dialectkit.IntegerPromotionRank(current) {
 			return next
 		}
 		return current

@@ -24,8 +24,8 @@ import (
 
 // groupingKeys tracks grouping keys omitted from some result rows.
 //
-// Source columns become nullable when their key is omitted; expression keys are tracked
-// by their select aliases.
+// Source columns become nullable when their key is omitted, and expression keys are
+// tracked by their select aliases.
 type groupingKeys struct {
 	// columns holds the source columns the keys read.
 	columns map[groupingKeyColumn]struct{}

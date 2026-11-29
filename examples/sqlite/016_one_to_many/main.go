@@ -17,7 +17,7 @@
 // strip others of their rights and dignity.
 
 // Command 016_one_to_many applies its migrations to a SQLite database, then runs the
-// example in example.go: chip shop orders are listed once each, with their lines as a
+// example in example.go. It lists chip shop orders once each, with their lines as a
 // slice, from a join that repeats every order.
 //
 // Run it with `go run .`, or `go run . -db chippy.db` to keep the database.

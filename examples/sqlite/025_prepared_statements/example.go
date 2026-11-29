@@ -65,7 +65,7 @@ func run(ctx context.Context, database *sql.DB, output io.Writer) error {
 	}
 	defer func() { _ = prepared.Close() }()
 
-	// *store.PreparedDBTX is a DBTX: every method of these Queries runs its prepared
+	// *store.PreparedDBTX is a DBTX, so every method of these Queries runs its prepared
 	// statement instead of sending the SQL text again.
 	queries := store.New(prepared)
 

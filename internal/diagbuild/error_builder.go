@@ -27,8 +27,8 @@ import (
 )
 
 const (
-	// similarityThresholdDivisor sets the edit distance a suggestion may be from the input:
-	// one more than a third of the input's runes.
+	// similarityThresholdDivisor sets the edit distance a suggestion may be from the input,
+	// which is one more than a third of the input's runes.
 	similarityThresholdDivisor = 3
 
 	// minimumDistanceThreshold is the smallest edit distance allowed for an input of more
@@ -69,6 +69,7 @@ func NewErrorBuilder(filename string) ErrorBuilder {
 // Returns diag.SourceError which carries the supplied span, code, and message.
 func (builder ErrorBuilder) At(span TextSpan, code, message string) diag.SourceError {
 	return diag.SourceError{
+		Origin:     diag.OriginUnspecified,
 		Filename:   builder.Filename,
 		Message:    message,
 		Code:       code,
@@ -78,6 +79,7 @@ func (builder ErrorBuilder) At(span TextSpan, code, message string) diag.SourceE
 		EndColumn:  span.EndColumn,
 		Severity:   diag.SeverityError,
 		Suggestion: "",
+		Subject:    nil,
 	}
 }
 
@@ -324,10 +326,10 @@ func (builder ErrorBuilder) AliasPrefix(span TextSpan, alias, canonical string) 
 //
 // The directive is ignored, so the diagnostic is a warning naming how to enable the
 // prefix. Once the prefix is listed after the canonical one it is an alias, which
-// formatting the directives rewrites to the canonical prefix; rewriting every directive
-// to a named prefix is not suggested, since it would rewrite them to the foreign one. The
-// message names no command: an embedding program has no sgl, and the sgl command adds its
-// own hint.
+// formatting the directives rewrites to the canonical prefix, but rewriting every
+// directive to a named prefix is not suggested, since it would rewrite them to the
+// foreign one. The message names no command, because an embedding program has no sgl, and
+// the sgl command adds its own hint.
 //
 // Takes span (TextSpan) which is the source span of the foreign directive name.
 // Takes commentPrefix (string) which is the dialect's line-comment prefix.
@@ -349,7 +351,7 @@ func (builder ErrorBuilder) ForeignPrefix(span TextSpan, commentPrefix, directiv
 // MutuallyExclusiveKeywordArgument reports two keyword arguments declared on the same
 // directive call when only one of them may be set at a time.
 //
-// The span points at the second of the two; the quick-fix is to delete it.
+// The span points at the second of the two, and the quick-fix is to delete it.
 //
 // Takes span (TextSpan) which is the source span of the second argument.
 // Takes directiveName (string) which is the directive both arguments were given on.

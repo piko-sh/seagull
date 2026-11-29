@@ -1,0 +1,7 @@
+{
+  "description": "From 26.1 ClickHouse unites values with no common type as a Variant of their own types, so if(i8 > f4, i8, f4) is Variant(Float32, Int64), as are multiIf, CASE and UNION columns. No driver path reads a Variant into a Go type, so each such column is refused with Q059. Values that do share a type, such as Int32 and Float32 in Float64, are still read.",
+  "expectedDiagnosticCount": 4,
+  "diagnostics": [
+    {"severity": "error", "code": "Q059", "messageContains": "it holds a Variant"}
+  ]
+}

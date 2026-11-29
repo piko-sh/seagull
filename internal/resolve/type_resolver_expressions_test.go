@@ -2031,7 +2031,7 @@ func TestResolveExpressionTypeReturnsTheInterruptionThatStoppedTheDialect(t *tes
 				require.NoError(t, err)
 			}
 			require.False(t, dataModifying, "an interrupted call is not taken to modify data")
-			require.Empty(t, resolver.takeNotices(), "an interruption is no problem with the query")
+			require.Empty(t, resolver.noted(), "an interruption is no problem with the query")
 		})
 	}
 }

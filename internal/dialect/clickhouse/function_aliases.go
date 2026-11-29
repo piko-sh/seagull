@@ -29,8 +29,8 @@ import (
 )
 
 const (
-	// aliasLineFields is how many words a line of the alias table holds: the alias, then the
-	// function it names.
+	// aliasLineFields is how many words a line of the alias table holds, the alias and then
+	// the function it names.
 	aliasLineFields = 2
 )
 
@@ -41,9 +41,9 @@ var (
 	//go:embed builtin_function_aliases.spec
 	functionAliasSource string
 
-	// functionAliasTable decodes functionAliasSource the first time it is read: the aliases
-	// of every line that decoded, and an error naming each line that did not, which every
-	// function catalogue New builds reports.
+	// functionAliasTable decodes functionAliasSource the first time it is read. It holds the
+	// aliases of every line that decoded, and an error naming each line that did not, which
+	// every function catalogue New builds reports.
 	functionAliasTable = sync.OnceValues(func() (map[string]string, error) {
 		aliases, err := parseFunctionAliases(functionAliasSource)
 		if err != nil {
@@ -88,7 +88,7 @@ func functionAliases() map[string]string {
 	return aliases
 }
 
-// parseFunctionAliases decodes an alias table: one alias and the function it names per
+// parseFunctionAliases decodes an alias table of one alias and the function it names per
 // line, separated by spaces, with blank lines and lines starting with # ignored. An alias
 // may be listed again in another case, as ClickHouse lists DATE_DIFF and date_diff, when
 // it names the same function.
@@ -129,8 +129,8 @@ func parseFunctionAliases(source string) (map[string]string, error) {
 	return aliases, errors.Join(problems...)
 }
 
-// canonicalFunctionName returns the function a name calls: the function an alias names,
-// or the name itself.
+// canonicalFunctionName returns the function a name calls, either the function an alias
+// names or the name itself.
 //
 // Takes name (string) which is the name a call uses.
 //

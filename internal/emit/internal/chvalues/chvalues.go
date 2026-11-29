@@ -19,11 +19,12 @@
 package chvalues
 
 import (
-	"embed"
 	"strings"
 
+	"seagull.sh/seagull/internal/emit/emitkit"
+
 	"seagull.sh/seagull/internal/gogen/helpers"
-	"seagull.sh/seagull/internal/sqlmodel"
+	"seagull.sh/seagull/internal/gomodel"
 )
 
 const (
@@ -38,6 +39,9 @@ const (
 	// holding it also holds File.
 	AppendingFile = "clickhouse_appending.go"
 
+	// ColumnsFile holds the stand-alone column slice writer for native batches.
+	ColumnsFile = "clickhouse_columns.go"
+
 	// appendingSourceName is the name of the conversion's source file.
 	appendingSourceName = "source/clickhouse_appending.go"
 
@@ -49,71 +53,13 @@ const (
 	BatchParameters = 1024
 )
 
-var (
-	// Helpers lists the helper-prefix suffixes of the identifiers the value helper's file
-	// declares, so an emitter can reserve them.
-	Helpers = []string{
-		"ClickHouseComposite", "ClickHouseEpoch", "ClickHouseFollow", "ClickHouseHasText", "ClickHouseHoldsNull",
-		"ClickHouseIsNumber", "ClickHouseIsNumberText", "ClickHouseMaxDepth", "ClickHouseMethods",
-		"ClickHouseMoment", "ClickHouseNanosecondDigits", "ClickHouseDigitGroup", "ClickHouseReadElement",
-		"ClickHouseNumber", "ClickHouseParseShape", "ClickHouseQuotedEscaper", "ClickHouseReadElements",
-		"ClickHouseReadName", "ClickHouseReadShape", "ClickHouseRefusalCleaner", "ClickHouseResolve",
-		"ClickHouseScalar", "ClickHouseShape", "ClickHouseText", "ClickHouseTextEscaper", "ClickHouseTime",
-		"ClickHouseTupleElements", "ClickHouseUnsigned", "ClickHouseValue", "ClickHouseWhole",
-		"ClickHouseAddress", "ClickHouseShapes", "ClickHouseShapedValue", "ClickHouseFloatValue", "ClickHouseNumberText", "ClickHouseFloatBits",
-		"ClickHouseAppendElement", "ClickHouseAppendNumber", "ClickHouseAppendComposite",
-		"ClickHouseAppendArray", "ClickHouseAppendMap", "ClickHouseAppendTuple",
-	}
-
-	// EncodedHelpers lists the helper-prefix suffixes of the identifiers the value helper's
-	// file declares besides Helpers when a JSON parameter is bound as the document its value
-	// encodes to.
-	EncodedHelpers = []string{"ClickHouseEncoded", "ClickHouseEncodedDocument"}
-
-	// NullableHelpers lists the helper-prefix suffixes of the identifiers the value helper's
-	// file declares besides Helpers when a runtime builder binds a nullable parameter held
-	// through a pointer.
-	NullableHelpers = []string{suffixNullable}
-
-	// DurationHelpers lists the helper-prefix suffixes of the identifiers the value helper's
-	// file declares besides Helpers when a parameter holds a time of day, which is bound
-	// from a time.Duration.
-	DurationHelpers = []string{"ClickHouseDuration"}
-
-	// Sentinels lists the suffixes of the unexported sentinel errors the value helper's file
-	// declares.
-	Sentinels = []string{"ClickHouseShape", "ClickHouseValue"}
-
-	// AppendingHelpers lists the helper-prefix suffixes of the identifiers the conversion's
-	// file declares, so the native emitter can reserve them.
-	AppendingHelpers = []string{
-		suffixAppendRow, "AppendNativeShapedRow", "AppendNativeValue", "AppendNativeHolds", "AppendNativeChecked", "AppendNativeDriverMap",
-		"AppendNative", "AppendNativeAddressKind", "AppendNativeAddress", "AppendNativeType", "AppendNativeTarget",
-		"AppendNativeTuple", "AppendNativePointer", "AppendNativeList", "AppendNativeMap", "AppendNativeFields",
-		"AppendNativeItem", "AppendNativeEntry", "AppendNativeFieldName", "AppendNativeUnknown", "AppendNativeBasic",
-		"AppendNativeConverted", "AppendNativeKindType", "AppendNativeConvertedAt", "AppendNativeFieldsChange",
-		"AppendNativeContainer",
-	}
-
-	// AppendingSentinels lists the suffixes of the unexported sentinel errors the
-	// conversion's file declares.
-	AppendingSentinels = []string{"ClickHouseAppend"}
-)
-
-// source holds the sources of the value helper, the conversion and the reading of JSON
-// documents.
-//
-//go:embed source/clickhouse_values.go source/clickhouse_appending.go
-//go:embed source/clickhouse_documents.go
-var source embed.FS
-
-// preparedSources caches immutable parsed helper templates for this emitter.
-var preparedSources = helpers.NewSources(source, "source")
-
 // ValueParts says which optional helpers clickhouse_values.go holds.
 type ValueParts struct {
+	// Writers lists distinct typed formatters referenced by the generated package.
+	Writers []string
+
 	// Shapes holds descriptors collected while emitting the generated package's queries.
-	Shapes *Shapes
+	Shapes Shapes
 
 	// Documents includes sglClickHouseEncoded, which binds a JSON parameter as the document
 	// its value encodes to.
@@ -136,34 +82,48 @@ type ValueParts struct {
 // Takes packageName (string) which is the generated package's name.
 // Takes parts (ValueParts) which says which optional helpers the file holds.
 //
-// Returns sqlmodel.GeneratedFile which is the rendered file.
+// Returns gomodel.GeneratedFile which is the rendered file.
 // Returns error when the source cannot be read or rendered.
-func Values(vocabulary helpers.Vocabulary, packageName string, parts ValueParts) (sqlmodel.GeneratedFile, error) {
+func Values(vocabulary helpers.Vocabulary, packageName string, parts ValueParts) (gomodel.GeneratedFile, error) {
 	shapes, err := parts.Shapes.code(vocabulary)
 	if err != nil {
-		return sqlmodel.GeneratedFile{Name: "", Content: nil}, err
+		return gomodel.GeneratedFile{Name: "", Content: nil}, err
 	}
+	writers := "[]func(any) " + vocabulary.Helper("ClickHouseVerbatim") + "{" + strings.Join(parts.Writers, ",") + "}"
 	return renderData(File, sourceName, vocabulary, &helpers.Data{
 		Flags:   map[string]bool{"json": parts.Documents, "positional": parts.Nullables, "durations": parts.Durations},
-		Values:  map[string]any{"writesDurations": parts.Durations, "shapes": shapes},
+		Values:  map[string]any{"writesDurations": parts.Durations, "shapes": shapes, "writers": helpers.Code{Text: writers, Imports: nil}},
 		Renames: nil,
 		Package: packageName,
 	})
 }
 
-// Appending renders clickhouse_appending.go: sglAppendNativeRow, which checks every IP
-// address the values of a row a native batch appends hold against its type and converts a
-// value holding a Map into the driver's own Go types, before appending the row.
+// Appending renders clickhouse_appending.go, which holds sglAppendNativeRow. That helper
+// checks every IP address the values of a row a native batch appends hold against its
+// type and converts a value holding a Map into the driver's own Go types, before
+// appending the row.
 //
 // It reads its shapes with the value helper's parser, so the package also needs File.
 //
 // Takes vocabulary (helpers.Vocabulary) which names the generated package's identifiers.
 // Takes packageName (string) which is the generated package's name.
 //
-// Returns sqlmodel.GeneratedFile which is the rendered file.
+// Returns gomodel.GeneratedFile which is the rendered file.
 // Returns error when the source cannot be read or rendered.
-func Appending(vocabulary helpers.Vocabulary, packageName string) (sqlmodel.GeneratedFile, error) {
+func Appending(vocabulary helpers.Vocabulary, packageName string) (gomodel.GeneratedFile, error) {
 	return render(AppendingFile, appendingSourceName, vocabulary, packageName)
+}
+
+// Columns renders the typed native column writer. Its only dependency is the driver's
+// Append method, so a scalar-only batch needs no shape parser.
+//
+// Takes vocabulary (helpers.Vocabulary) which names the generated helpers.
+// Takes packageName (string) which names the generated Go package.
+//
+// Returns gomodel.GeneratedFile which contains the generated helper source.
+// Returns error when the helper cannot be rendered.
+func Columns(vocabulary helpers.Vocabulary, packageName string) (gomodel.GeneratedFile, error) {
+	return render(ColumnsFile, ColumnsFile, vocabulary, packageName)
 }
 
 // render renders one of the embedded sources into a generated file.
@@ -173,9 +133,9 @@ func Appending(vocabulary helpers.Vocabulary, packageName string) (sqlmodel.Gene
 // Takes vocabulary (helpers.Vocabulary) which names the generated package's identifiers.
 // Takes packageName (string) which is the generated package's name.
 //
-// Returns sqlmodel.GeneratedFile which is the rendered file.
+// Returns gomodel.GeneratedFile which is the rendered file.
 // Returns error when the source cannot be read or rendered.
-func render(name, sourcePath string, vocabulary helpers.Vocabulary, packageName string) (sqlmodel.GeneratedFile, error) {
+func render(name, sourcePath string, vocabulary helpers.Vocabulary, packageName string) (gomodel.GeneratedFile, error) {
 	return renderData(name, sourcePath, vocabulary, &helpers.Data{Flags: nil, Values: nil, Renames: nil, Package: packageName})
 }
 
@@ -187,8 +147,8 @@ func render(name, sourcePath string, vocabulary helpers.Vocabulary, packageName 
 // Takes vocabulary (helpers.Vocabulary) which names the generated package's identifiers.
 // Takes data (*helpers.Data) which holds the flags, values and package name.
 //
-// Returns sqlmodel.GeneratedFile which is the rendered file.
+// Returns gomodel.GeneratedFile which is the rendered file.
 // Returns error when the source cannot be read or rendered.
-func renderData(name, sourcePath string, vocabulary helpers.Vocabulary, data *helpers.Data) (sqlmodel.GeneratedFile, error) {
-	return preparedSources.File(name, strings.TrimPrefix(sourcePath, "source/"), vocabulary, data)
+func renderData(name, sourcePath string, vocabulary helpers.Vocabulary, data *helpers.Data) (gomodel.GeneratedFile, error) {
+	return emitkit.ClickHouseValuesSources.File(name, strings.TrimPrefix(sourcePath, "source/"), vocabulary, data)
 }

@@ -19,6 +19,7 @@
 package harness
 
 import (
+	"slices"
 	"strings"
 
 	"seagull.sh/seagull/sdk/dialect"
@@ -184,6 +185,22 @@ func DuckDBNumericProbes() []string {
 	return NumericProbes(numericFixtureTable, postgresNumericColumns, duckDBNumericFunctions, duckDBNumericPairs, true)
 }
 
+// DuckDBParameterProbes returns probe queries over the DuckDB fixture whose placeholders
+// take their type from the column or call around them. DuckDB types a placeholder only
+// where its context fixes the type, so it leaves the others untyped.
+//
+// Returns []string which holds the queries.
+func DuckDBParameterProbes() []string {
+	probes := slices.Clone(PostgresParameterProbes())
+	for _, column := range postgresNumericColumns {
+		probes = append(probes, "SELECT "+column+" AS v FROM numbers WHERE "+column+" = $1")
+	}
+	return append(probes,
+		"INSERT INTO numbers (i2, i4, i8, f4, f8, n) VALUES ($1, $2, $3, $4, $5, $6)",
+		"UPDATE numbers SET n = $1 WHERE i8 = $2",
+	)
+}
+
 // DuckDBTypeName reads a type name typeof gives a DuckDB numeric result.
 //
 // Takes name (string) which is the name.
@@ -270,6 +287,9 @@ func ClickHouseTypeName(name string) (ReportedType, bool) {
 	}
 	if strings.HasPrefix(normalised, "Decimal") {
 		return ReportedType{Category: dialect.TypeCategoryDecimal, Width: 0, Unsigned: false}, true
+	}
+	if strings.HasPrefix(normalised, "Variant(") {
+		return ReportedType{Category: dialect.TypeCategoryUnion, Width: 0, Unsigned: false}, true
 	}
 	reported, known := clickHouseTypeNames[normalised]
 	return reported, known

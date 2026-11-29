@@ -29,6 +29,24 @@ var (
 	errSglClickHouseValue       = errors.New("sgl: cannot write the value of a ClickHouse parameter")
 )
 
+type sglClickHouseVerbatim string
+
+func (text sglClickHouseVerbatim) String() string {
+	return string(text)
+}
+
+func sglClickHouseUnsignedValue[T uint | uint8 | uint16 | uint32 | uint64](value T) sglClickHouseVerbatim {
+	return sglClickHouseVerbatim(strconv.FormatUint(uint64(value), 10))
+}
+
+func sglClickHouseBoolValue(value bool) sglClickHouseVerbatim {
+	return sglClickHouseVerbatim(strconv.FormatBool(value))
+}
+
+func sglClickHouseTextValue(value string) sglClickHouseVerbatim {
+	return sglClickHouseVerbatim(sglClickHouseTextEscaper.Replace(value))
+}
+
 type sglClickHouseShape struct {
 	names     []string
 	elements  []sglClickHouseShape
@@ -39,34 +57,14 @@ type sglClickHouseShape struct {
 	kind      byte
 }
 
-var sglClickHouseShapes = []sglClickHouseShape{{kind: 110, digits: -1, prepared: true, checked: false, driverMap: false, names: []string{}, elements: []sglClickHouseShape{}}, {kind: 113, digits: -1, prepared: true, checked: false, driverMap: false, names: []string{}, elements: []sglClickHouseShape{}}}
+var sglClickHouseShapes = []sglClickHouseShape{{kind: 113, digits: -1, prepared: true, checked: false, driverMap: false, names: []string{}, elements: []sglClickHouseShape{}}, {kind: 110, digits: -1, prepared: true, checked: false, driverMap: false, names: []string{}, elements: []sglClickHouseShape{}}}
 
-func sglClickHouseValue(value any, shape string) string {
-	parsed, err := sglClickHouseParseShape(shape)
-	if err == nil {
-		return sglClickHouseShapedValue(value, parsed)
-	}
-	return sglClickHouseRefusalCleaner.Replace(err.Error()) + "\t"
-}
-
-func sglClickHouseShapedValue(value any, shape sglClickHouseShape) string {
+func sglClickHouseShapedValue(value any, shape sglClickHouseShape) sglClickHouseVerbatim {
 	text, err := sglClickHouseWhole(reflect.ValueOf(value), shape)
 	if err != nil {
-		return sglClickHouseRefusalCleaner.Replace(err.Error()) + "\t"
+		return sglClickHouseVerbatim(sglClickHouseRefusalCleaner.Replace(err.Error()) + "\t")
 	}
-	return text
-}
-
-func sglClickHouseFloatValue(value any, shape string, named bool) any {
-	current, err := sglClickHouseFollow(reflect.ValueOf(value), 0)
-	if err == nil && !current.IsValid() {
-		return "NULL"
-	}
-	text := sglClickHouseValue(value, shape)
-	if named {
-		return sglClickHouseTextEscaper.Replace(text)
-	}
-	return text
+	return sglClickHouseVerbatim(text)
 }
 
 func sglClickHouseWhole(value reflect.Value, shape sglClickHouseShape) (string, error) {
@@ -531,98 +529,6 @@ func sglClickHouseUnsigned(text string) string {
 	return text
 }
 
-func sglClickHouseParseShape(text string) (sglClickHouseShape, error) {
-	shape, rest, err := sglClickHouseReadShape(text, 0)
-	if err == nil && rest != "" {
-		err = fmt.Errorf("%w: %q has %q left over", errSglClickHouseShape, text, rest)
-	}
-	return shape, err
-}
-
-func sglClickHouseReadShape(text string, depth int) (sglClickHouseShape, string, error) {
-	shape := sglClickHouseShape{names: nil, elements: nil, digits: -1, kind: 0, checked: false, driverMap: false, prepared: false}
-	if text == "" || depth > sglClickHouseMaxDepth {
-		return shape, "", fmt.Errorf("%w: a shape is missing or nests too deeply", errSglClickHouseShape)
-	}
-	shape.kind, text = text[0], text[1:]
-	switch shape.kind {
-	case 'q', 'n', 'd', 'a', '4', '6', 'f', 'F':
-		return shape, text, nil
-	case 't':
-		shape.digits = 0
-		if text != "" && text[0] >= '0' && text[0] <= '9' {
-			shape.digits, text = int(text[0]-'0'), text[1:]
-		}
-		return shape, text, nil
-	case '[':
-		return sglClickHouseReadElements(shape, text, depth, ']')
-	case '{':
-		return sglClickHouseReadElements(shape, text, depth, '}')
-	case '(':
-		return sglClickHouseReadElements(shape, text, depth, ')')
-	}
-	return shape, "", fmt.Errorf("%w: %q is not a shape", errSglClickHouseShape, shape.kind)
-}
-
-func sglClickHouseReadElements(shape sglClickHouseShape, text string, depth int, closing byte) (sglClickHouseShape, string, error) {
-	for {
-		var err error
-		if shape, text, err = sglClickHouseReadElement(shape, text, depth); err != nil {
-			return shape, "", err
-		}
-		if text == "" {
-			return shape, "", fmt.Errorf("%w: %q is not closed", errSglClickHouseShape, string(shape.kind))
-		}
-		switch {
-		case text[0] == closing && (shape.kind != '{' || len(shape.elements) == 2):
-			return shape, text[1:], nil
-		case shape.kind == '(' && text[0] == ',', shape.kind == '{' && text[0] == ':' && len(shape.elements) == 1:
-			text = text[1:]
-		default:
-			return shape, "", fmt.Errorf("%w: %q is out of place", errSglClickHouseShape, text[:1])
-		}
-	}
-}
-
-func sglClickHouseReadElement(shape sglClickHouseShape, text string, depth int) (sglClickHouseShape, string, error) {
-	name := ""
-	if shape.kind == '(' && strings.HasPrefix(text, "'") {
-		var err error
-		if name, text, err = sglClickHouseReadName(text); err != nil {
-			return shape, "", err
-		}
-	}
-	element, rest, err := sglClickHouseReadShape(text, depth+1)
-	if err != nil {
-		return shape, "", err
-	}
-	shape.elements = append(shape.elements, element)
-	shape.names = append(shape.names, name)
-	return shape, rest, nil
-}
-
-func sglClickHouseReadName(text string) (name string, rest string, err error) {
-	var written strings.Builder
-	index := 1
-	for index < len(text) {
-		if text[index] != '\'' {
-			written.WriteByte(text[index])
-			index++
-			continue
-		}
-		if index+1 < len(text) && text[index+1] == '\'' {
-			written.WriteByte('\'')
-			index += 2
-			continue
-		}
-		if index+1 < len(text) && text[index+1] == '=' {
-			return written.String(), text[index+2:], nil
-		}
-		break
-	}
-	return "", "", fmt.Errorf("%w: a tuple field's name is not closed by '=", errSglClickHouseShape)
-}
-
 func sglClickHouseNumberText(value reflect.Value) (string, error) {
 	if sglClickHouseIsNumber(value) {
 		return sglClickHouseNumber(value), nil
@@ -630,9 +536,20 @@ func sglClickHouseNumberText(value reflect.Value) (string, error) {
 	return sglClickHouseText(value)
 }
 
+func sglClickHouseFloat32Text(value float32) string {
+	return strconv.FormatUint(uint64(math.Float32bits(value)), 10)
+}
+
+func sglClickHouseFloat64Text(value float64) string {
+	return strconv.FormatUint(math.Float64bits(value), 10)
+}
+
 func sglClickHouseFloatBits(value reflect.Value, narrow bool) (string, error) {
 	const floatBits = 64
-	const decimalBase = 10
+	if narrow && value.Kind() == reflect.Float32 {
+		single, _ := reflect.TypeAssert[float32](value.Convert(reflect.TypeFor[float32]()))
+		return sglClickHouseFloat32Text(single), nil
+	}
 	var number float64
 	if value.Kind() == reflect.Float32 || value.Kind() == reflect.Float64 {
 		number = value.Float()
@@ -648,7 +565,7 @@ func sglClickHouseFloatBits(value reflect.Value, narrow bool) (string, error) {
 		number = parsed
 	}
 	if narrow {
-		return strconv.FormatUint(uint64(math.Float32bits(float32(number))), decimalBase), nil
+		return sglClickHouseFloat32Text(float32(number)), nil
 	}
-	return strconv.FormatUint(math.Float64bits(number), decimalBase), nil
+	return sglClickHouseFloat64Text(number), nil
 }

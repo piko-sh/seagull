@@ -1,0 +1,36 @@
+{
+  "description": "MariaDB refuses a second view or sequence of a name, a table under a view's name, a view under a table's (1050), and a second function of a name whatever its arguments (1304), without OR REPLACE, which replaces each.",
+  "expectedDiagnosticCount": 5,
+  "diagnostics": [
+    {
+      "code": "Q067",
+      "severity": "error",
+      "filename": "001_schema.up.sql",
+      "onLine": 3
+    },
+    {
+      "code": "Q067",
+      "severity": "error",
+      "filename": "001_schema.up.sql",
+      "onLine": 5
+    },
+    {
+      "code": "Q067",
+      "severity": "error",
+      "filename": "001_schema.up.sql",
+      "onLine": 6
+    },
+    {
+      "code": "Q067",
+      "severity": "error",
+      "filename": "001_schema.up.sql",
+      "onLine": 8
+    },
+    {
+      "code": "Q067",
+      "severity": "error",
+      "filename": "001_schema.up.sql",
+      "onLine": 11
+    }
+  ]
+}

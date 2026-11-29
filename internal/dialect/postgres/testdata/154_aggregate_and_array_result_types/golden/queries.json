@@ -1,0 +1,161 @@
+[
+  {
+    "Command": "one",
+    "Filename": "readings.sql",
+    "Line": 1,
+    "Name": "BitAggregates",
+    "OutputColumns": [
+      {
+        "Name": "xor_total",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int8",
+          "Width": 64
+        }
+      },
+      {
+        "Name": "and_count",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int4",
+          "Width": 32
+        }
+      },
+      {
+        "Name": "or_small",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int2",
+          "Width": 16
+        }
+      },
+      {
+        "Name": "xor_flags",
+        "Nullable": true,
+        "SQLType": {
+          "BinaryForm": true,
+          "Category": "text",
+          "EngineName": "bit",
+          "Length": 8
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "RowShape": {
+      "ItemsShapeRows": true
+    },
+    "SQL": "-- sgl.query(name: BitAggregates, command: one)\nSELECT bit_xor(total) AS xor_total, bit_and(count) AS and_count, bit_or(small) AS or_small, bit_xor(flags) AS xor_flags\nFROM readings;",
+    "Template": "SELECT ⟨c0 aliased:bit_xor(total)⟩ AS xor_total, ⟨c1 aliased:bit_and(count)⟩ AS and_count, ⟨c2 aliased:bit_or(small)⟩ AS or_small, ⟨c3 aliased:bit_xor(flags)⟩ AS xor_flags\\nFROM readings;"
+  },
+  {
+    "Command": "one",
+    "Filename": "readings.sql",
+    "Line": 5,
+    "Name": "Deviations",
+    "OutputColumns": [
+      {
+        "Name": "deviation",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "float",
+          "EngineName": "float8",
+          "Width": 64
+        }
+      },
+      {
+        "Name": "population_deviation",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "float",
+          "EngineName": "float8",
+          "Width": 64
+        }
+      },
+      {
+        "Name": "spread",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "decimal",
+          "EngineName": "numeric"
+        }
+      },
+      {
+        "Name": "sample_spread",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "decimal",
+          "EngineName": "numeric"
+        }
+      },
+      {
+        "Name": "sum_narrow",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "float",
+          "EngineName": "float4",
+          "Width": 32
+        }
+      },
+      {
+        "Name": "sum_ratio",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "float",
+          "EngineName": "float8",
+          "Width": 64
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "RowShape": {
+      "ItemsShapeRows": true
+    },
+    "SQL": "-- sgl.query(name: Deviations, command: one)\nSELECT stddev(ratio) AS deviation, stddev_pop(narrow) AS population_deviation, variance(count) AS spread,\n    var_samp(amount) AS sample_spread, sum(narrow) AS sum_narrow, sum(ratio) AS sum_ratio\nFROM readings;",
+    "Template": "SELECT ⟨c0 aliased:stddev(ratio)⟩ AS deviation, ⟨c1 aliased:stddev_pop(narrow)⟩ AS population_deviation, ⟨c2 aliased:variance(count)⟩ AS spread,\\n    ⟨c3 aliased:var_samp(amount)⟩ AS sample_spread, ⟨c4 aliased:sum(narrow)⟩ AS sum_narrow, ⟨c5 aliased:sum(ratio)⟩ AS sum_ratio\\nFROM readings;"
+  },
+  {
+    "Command": "many",
+    "Filename": "readings.sql",
+    "Line": 10,
+    "Name": "Texts",
+    "OutputColumns": [
+      {
+        "Name": "parts",
+        "SQLType": {
+          "Category": "array",
+          "ElementType": {
+            "Category": "text",
+            "EngineName": "text",
+            "Nullable": true
+          },
+          "EngineName": "text[]"
+        }
+      },
+      {
+        "Name": "parts_with_nulls",
+        "SQLType": {
+          "Category": "array",
+          "ElementType": {
+            "Category": "text",
+            "EngineName": "text",
+            "Nullable": true
+          },
+          "EngineName": "text[]"
+        }
+      },
+      {
+        "Name": "formatted",
+        "SQLType": {
+          "Category": "text",
+          "EngineName": "text"
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: Texts, command: many)\nSELECT string_to_array(label, ',') AS parts, string_to_array(label, ',', '') AS parts_with_nulls,\n    to_char(ratio, '999D99') AS formatted\nFROM readings;",
+    "Template": "SELECT ⟨c0 aliased:string_to_array(label, ',')⟩ AS parts, ⟨c1 aliased:string_to_array(label, ',', '')⟩ AS parts_with_nulls,\\n    ⟨c2 aliased:to_char(ratio, '999D99')⟩ AS formatted\\nFROM readings;"
+  }
+]

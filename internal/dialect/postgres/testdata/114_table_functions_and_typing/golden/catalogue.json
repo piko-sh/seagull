@@ -7,6 +7,7 @@
     "public": {
       "CompositeTypes": {
         "__sgl_udf_two_outs__int4_c0__row": {
+          "Anonymous": true,
           "Fields": [
             {
               "GeneratedKind": "none",
@@ -129,6 +130,7 @@
             ],
             "BodySQL": " BEGIN INSERT INTO users (id, name) VALUES (1, p_name) RETURNING id INTO p_id; END ",
             "DataAccess": "modifies-data",
+            "IsProcedure": true,
             "Language": "plpgsql",
             "MinArguments": 2,
             "Name": "create_user",
@@ -186,8 +188,9 @@
               "Statement": 4
             },
             "ReturnType": {
-              "Category": "unknown",
-              "EngineName": "users"
+              "Category": "composite",
+              "EngineName": "users",
+              "Schema": "public"
             }
           }
         ],
@@ -205,6 +208,7 @@
             ],
             "BodySQL": " DELETE FROM users WHERE id \u003c older ",
             "DataAccess": "modifies-data",
+            "IsProcedure": true,
             "Language": "sql",
             "MinArguments": 1,
             "Name": "tidy",
@@ -299,8 +303,9 @@
               "Statement": 3
             },
             "ReturnType": {
-              "Category": "unknown",
-              "EngineName": "users"
+              "Category": "composite",
+              "EngineName": "users",
+              "Schema": "public"
             },
             "ReturnsSet": true
           }

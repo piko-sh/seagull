@@ -4,7 +4,7 @@ package generated
 
 import "context"
 
-const listusers = `SELECT id, name, email FROM users ORDER BY name;`
+const listUsers = `SELECT id, name, email FROM users ORDER BY name;`
 
 type ListUsersRow struct {
 	ID    int32        `json:"id"`
@@ -13,7 +13,7 @@ type ListUsersRow struct {
 }
 
 func (queries *Queries) ListUsers(ctx context.Context) ([]ListUsersRow, error) {
-	rows, err := queries.reader.QueryContext(ctx, listusers)
+	rows, err := queries.reader.QueryContext(ctx, listUsers)
 	if err != nil {
 		return nil, err
 	}

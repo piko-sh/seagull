@@ -27,6 +27,12 @@ import (
 // fully parsed representation of the -- sgl.query(...) comment lines that precede a SQL
 // statement.
 type DirectiveBlock struct {
+	// TypeDeclarations records each declared destination type in source order.
+	TypeDeclarations []sqlmodel.TypeDeclaration
+
+	// FieldDeclarations records field annotations with their original spans.
+	FieldDeclarations []sqlmodel.FieldDeclaration
+
 	// Name holds the positional or keyword name argument from sgl.query, or nil when absent.
 	Name *NameDirective
 
@@ -36,7 +42,7 @@ type DirectiveBlock struct {
 
 	// Description holds header prose without comment markers or trailing spaces, preserving
 	// line breaks and paragraph separators. Directive lines and their continuations are
-	// excluded; headers without prose yield an empty string.
+	// excluded, and headers without prose yield an empty string.
 	Description string
 
 	// Parameters holds placeholder-binding directives and standalone sgl.sortable inputs.
@@ -59,9 +65,9 @@ type DirectiveBlock struct {
 }
 
 // ColumnOverride represents one -- sgl.column(name, type:, go_type:, nullable:,
-// non_null_elements:, struct_tags:) directive. Populated by applyHeaderCall in the
-// directive parser; consumed by the query analyser after output-column inference and by
-// the catalogue builder when the directive is parsed from a migration file.
+// non_null_elements:, struct_tags:) directive. It is populated by applyHeaderCall in the
+// directive parser, and consumed by the query analyser after output-column inference and
+// by the catalogue builder when the directive is parsed from a migration file.
 //
 // Name is either an output column name (when the directive appears in a query header) or
 // a qualified table.column name (when it appears in a migration file above a CREATE
@@ -75,13 +81,8 @@ type ColumnOverride struct {
 	// declared.
 	NonNullElements *bool
 
-	// ParsedGoType holds GoType as ParseGoTypeOverride reads it, so a consumer need not
-	// parse it again, or is nil when there is no go_type or the generator cannot use it.
-	ParsedGoType *sqlmodel.GoType
-
-	// StructTags holds the struct tags the `struct_tags:` keyword argument declares, by key,
-	// or is nil when it was not declared or could not be read.
-	StructTags map[string]string
+	// Declaration holds the raw destination and its source position, when supplied.
+	Declaration *sqlmodel.TypeDeclaration
 
 	// Name is the output column or table.column reference targeted by the override.
 	Name string
@@ -89,12 +90,6 @@ type ColumnOverride struct {
 	// SQLType carries the `type:` keyword argument value when set. When empty, no SQL-type
 	// override was declared.
 	SQLType string
-
-	// GoType carries the `go_type:` keyword argument value when set.
-	//
-	// ParseGoTypeOverride reads the type name, optional import path, pointer or slice
-	// prefixes and generic arguments. When empty, no Go-type override was declared.
-	GoType string
 
 	// Span covers the column call's parentheses and their contents.
 	Span diagbuild.TextSpan
@@ -104,10 +99,15 @@ type ColumnOverride struct {
 
 	// TypeSpan holds the source range of the `type:` keyword-argument value when present.
 	TypeSpan diagbuild.TextSpan
+}
 
-	// GoTypeSpan holds the source range of the `go_type:` keyword- argument value when
-	// present.
-	GoTypeSpan diagbuild.TextSpan
+// DeclaresTypeOrNullability reports whether the query column directive overrides the
+// source column's type, destination, or nullability. Field annotations alone leave those
+// declarations intact.
+//
+// Returns bool which reports whether the directive overrides the source declaration.
+func (override *ColumnOverride) DeclaresTypeOrNullability() bool {
+	return override.SQLType != "" || override.Nullable != nil || override.NonNullElements != nil || override.Declaration != nil
 }
 
 // EmbedDirective describes a request to group a table's projected columns into a nested
@@ -122,7 +122,7 @@ type EmbedDirective struct {
 	// table is referenced once and its alias is taken from the FROM clause.
 	From string
 
-	// As overrides the Go field and type name; empty defaults to the table.
+	// As overrides the Go field and type name, and empty defaults to the table.
 	As string
 
 	// Span covers the embed call's parentheses and their contents.
@@ -189,8 +189,8 @@ type ParameterDirective struct {
 	MaxValue *int
 
 	// NonNullElements holds what the `non_null_elements:` keyword argument declares of the
-	// parameter's array elements and map values: true for non-null, false for nullable, or
-	// nil when it was not declared.
+	// parameter's array elements and map values. It is true for non-null, false for
+	// nullable, or nil when it was not declared.
 	NonNullElements *bool
 
 	// Name holds the declared parameter name.
@@ -230,8 +230,8 @@ type ParameterDirective struct {
 	// (?N) syntax.
 	IsNamed bool
 
-	// IsOptional indicates the parameter may be omitted (the `optional: true` quality);
-	// supplying nil binds NULL without removing its predicate.
+	// IsOptional indicates the parameter may be omitted (the `optional: true` quality).
+	// Supplying nil binds NULL without removing its predicate.
 	IsOptional bool
 
 	// IsSlice indicates the parameter expands to multiple placeholders at call time (the

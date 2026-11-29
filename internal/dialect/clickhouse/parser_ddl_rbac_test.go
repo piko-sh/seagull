@@ -33,14 +33,14 @@ func TestDDL_CreateUserDropUser(t *testing.T) {
 	createMutation, err := applyDDL(t, "CREATE USER alice IDENTIFIED BY 'secret'")
 	require.NoError(t, err)
 	require.NotNil(t, createMutation)
-	assert.Equal(t, ast.MutationCreateUser, createMutation.Kind)
-	assert.Equal(t, "alice", createMutation.EngineSpecific["USER_NAME"])
+	assert.Equal(t, ast.MutationCreateUser, createMutation.Kind())
+	assert.Equal(t, "alice", createMutation.Op.(ast.AccessOperation).AccessObject().Name)
 
 	dropMutation, err := applyDDL(t, "DROP USER alice")
 	require.NoError(t, err)
 	require.NotNil(t, dropMutation)
-	assert.Equal(t, ast.MutationDropUser, dropMutation.Kind)
-	assert.Equal(t, "alice", dropMutation.EngineSpecific["USER_NAME"])
+	assert.Equal(t, ast.MutationDropUser, dropMutation.Kind())
+	assert.Equal(t, "alice", dropMutation.Op.(ast.AccessOperation).AccessObject().Name)
 }
 
 func TestDDL_CreateRoleAlterRoleDropRole(t *testing.T) {
@@ -49,18 +49,18 @@ func TestDDL_CreateRoleAlterRoleDropRole(t *testing.T) {
 	createMutation, err := applyDDL(t, "CREATE ROLE admin")
 	require.NoError(t, err)
 	require.NotNil(t, createMutation)
-	assert.Equal(t, ast.MutationCreateRole, createMutation.Kind)
-	assert.Equal(t, "admin", createMutation.EngineSpecific["ROLE_NAME"])
+	assert.Equal(t, ast.MutationCreateRole, createMutation.Kind())
+	assert.Equal(t, "admin", createMutation.Op.(ast.AccessOperation).AccessObject().Name)
 
 	alterMutation, err := applyDDL(t, "ALTER ROLE admin SETTINGS max_memory_usage = 1000")
 	require.NoError(t, err)
 	require.NotNil(t, alterMutation)
-	assert.Equal(t, ast.MutationAlterRole, alterMutation.Kind)
+	assert.Equal(t, ast.MutationAlterRole, alterMutation.Kind())
 
 	dropMutation, err := applyDDL(t, "DROP ROLE admin")
 	require.NoError(t, err)
 	require.NotNil(t, dropMutation)
-	assert.Equal(t, ast.MutationDropRole, dropMutation.Kind)
+	assert.Equal(t, ast.MutationDropRole, dropMutation.Kind())
 }
 
 func TestDDL_CreateRowPolicy(t *testing.T) {
@@ -69,8 +69,8 @@ func TestDDL_CreateRowPolicy(t *testing.T) {
 	mutation, err := applyDDL(t, "CREATE ROW POLICY p1 ON users USING id = 1 TO alice")
 	require.NoError(t, err)
 	require.NotNil(t, mutation)
-	assert.Equal(t, ast.MutationCreatePolicy, mutation.Kind)
-	assert.Equal(t, "p1", mutation.EngineSpecific["POLICY_NAME"])
+	assert.Equal(t, ast.MutationCreatePolicy, mutation.Kind())
+	assert.Equal(t, "p1", mutation.Op.(ast.AccessOperation).AccessObject().Name)
 }
 
 func TestDDL_CreateQuota(t *testing.T) {
@@ -79,8 +79,8 @@ func TestDDL_CreateQuota(t *testing.T) {
 	mutation, err := applyDDL(t, "CREATE QUOTA q1 FOR INTERVAL 1 day MAX queries = 100")
 	require.NoError(t, err)
 	require.NotNil(t, mutation)
-	assert.Equal(t, ast.MutationCreateQuota, mutation.Kind)
-	assert.Equal(t, "q1", mutation.EngineSpecific["QUOTA_NAME"])
+	assert.Equal(t, ast.MutationCreateQuota, mutation.Kind())
+	assert.Equal(t, "q1", mutation.Op.(ast.AccessOperation).AccessObject().Name)
 }
 
 func TestDDL_CreateSettingsProfile(t *testing.T) {
@@ -89,8 +89,8 @@ func TestDDL_CreateSettingsProfile(t *testing.T) {
 	mutation, err := applyDDL(t, "CREATE SETTINGS PROFILE p1 SETTINGS max_memory_usage = 1000")
 	require.NoError(t, err)
 	require.NotNil(t, mutation)
-	assert.Equal(t, ast.MutationCreateSettingsProfile, mutation.Kind)
-	assert.Equal(t, "p1", mutation.EngineSpecific["PROFILE_NAME"])
+	assert.Equal(t, ast.MutationCreateSettingsProfile, mutation.Kind())
+	assert.Equal(t, "p1", mutation.Op.(ast.AccessOperation).AccessObject().Name)
 }
 
 func TestDDL_GrantRevoke(t *testing.T) {
@@ -99,15 +99,15 @@ func TestDDL_GrantRevoke(t *testing.T) {
 	grantMutation, err := applyDDL(t, "GRANT SELECT ON db.t TO alice")
 	require.NoError(t, err)
 	require.NotNil(t, grantMutation)
-	assert.Equal(t, ast.MutationGrantManagement, grantMutation.Kind)
-	assert.Equal(t, "GRANT", grantMutation.EngineSpecific["RBAC_KIND"])
-	assert.Contains(t, grantMutation.EngineSpecific["STATEMENT_BODY"], "SELECT")
+	assert.Equal(t, ast.MutationGrantManagement, grantMutation.Kind())
+	require.IsType(t, &ast.Grant{}, grantMutation.Op)
+	assert.Contains(t, grantMutation.Op.(*ast.Grant).Body, "SELECT")
 
 	revokeMutation, err := applyDDL(t, "REVOKE SELECT ON db.t FROM alice")
 	require.NoError(t, err)
 	require.NotNil(t, revokeMutation)
-	assert.Equal(t, ast.MutationGrantManagement, revokeMutation.Kind)
-	assert.Equal(t, "REVOKE", revokeMutation.EngineSpecific["RBAC_KIND"])
+	assert.Equal(t, ast.MutationGrantManagement, revokeMutation.Kind())
+	require.IsType(t, &ast.Revoke{}, revokeMutation.Op)
 }
 
 func TestRBAC_CreateUserOrReplaceParsesName(t *testing.T) {
@@ -116,7 +116,7 @@ func TestRBAC_CreateUserOrReplaceParsesName(t *testing.T) {
 	mutation, err := applyDDL(t, `CREATE USER OR REPLACE alice IDENTIFIED BY 'secret'`)
 	require.NoError(t, err)
 	require.NotNil(t, mutation)
-	assert.Equal(t, "alice", mutation.EngineSpecific[engineKeyUserName])
+	assert.Equal(t, "alice", mutation.Op.(ast.AccessOperation).AccessObject().Name)
 }
 
 func TestRBAC_CreateUserIfNotExistsStillParses(t *testing.T) {
@@ -125,7 +125,7 @@ func TestRBAC_CreateUserIfNotExistsStillParses(t *testing.T) {
 	mutation, err := applyDDL(t, `CREATE USER IF NOT EXISTS bob`)
 	require.NoError(t, err)
 	require.NotNil(t, mutation)
-	assert.Equal(t, "bob", mutation.EngineSpecific[engineKeyUserName])
+	assert.Equal(t, "bob", mutation.Op.(ast.AccessOperation).AccessObject().Name)
 }
 
 func TestRBACDropAndAlterRecordWhetherTheySaidIfExists(t *testing.T) {
@@ -151,8 +151,8 @@ func TestRBACDropAndAlterRecordWhetherTheySaidIfExists(t *testing.T) {
 			mutation, err := applyDDL(t, testCase.sql)
 			require.NoError(t, err)
 			require.NotNil(t, mutation)
-			assert.Equal(t, testCase.wantKind, mutation.Kind)
-			assert.Equal(t, testCase.wantIfExists, mutation.IfExists)
+			assert.Equal(t, testCase.wantKind, mutation.Kind())
+			assert.Equal(t, testCase.wantIfExists, mutation.Op.(ast.AccessOperation).AccessObject().IfExists)
 		})
 	}
 }

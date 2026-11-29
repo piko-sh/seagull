@@ -1,0 +1,58 @@
+[
+  {
+    "Code": "Q010",
+    "Column": 1,
+    "EndColumn": 8,
+    "EndLine": 2,
+    "Filename": "001_schema.up.sql",
+    "Line": 2,
+    "Message": "failed to interpret DDL: syntax error near \"COMMENT\": unrecognised statement: expected a statement such as SELECT, INSERT or ALTER",
+    "Origin": "migration",
+    "Severity": "error"
+  },
+  {
+    "Code": "Q010",
+    "Column": 1,
+    "Filename": "001_schema.up.sql",
+    "Line": 3,
+    "Message": "cannot drop column score of table events because index score_index reads it",
+    "Origin": "migration",
+    "Severity": "error"
+  },
+  {
+    "Code": "Q010",
+    "Column": 1,
+    "Filename": "001_schema.up.sql",
+    "Line": 4,
+    "Message": "cannot drop column label of table events because projection by_label reads it",
+    "Origin": "migration",
+    "Severity": "error"
+  },
+  {
+    "Code": "Q010",
+    "Column": 1,
+    "Filename": "001_schema.up.sql",
+    "Line": 5,
+    "Message": "cannot rename column label of table events because projection by_label reads it",
+    "Origin": "migration",
+    "Severity": "error"
+  },
+  {
+    "Code": "Q068",
+    "Column": 1,
+    "Filename": "001_schema.up.sql",
+    "Line": 6,
+    "Message": "constraint missing not found in table events",
+    "Origin": "migration",
+    "Severity": "error"
+  },
+  {
+    "Code": "Q068",
+    "Column": 1,
+    "Filename": "001_schema.up.sql",
+    "Line": 7,
+    "Message": "table absent not found in schema default",
+    "Origin": "migration",
+    "Severity": "error"
+  }
+]

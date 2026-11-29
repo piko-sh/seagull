@@ -7,7 +7,13 @@
     "Filename": "readings.sql",
     "Line": 4,
     "Message": "unknown function \"any_value\"",
-    "Severity": "warning"
+    "Origin": "query",
+    "Severity": "warning",
+    "Subject": {
+      "Kind": "function",
+      "Name": "any_value",
+      "Reason": "unknown"
+    }
   },
   {
     "Code": "Q005",
@@ -17,7 +23,13 @@
     "Filename": "readings.sql",
     "Line": 5,
     "Message": "unknown function \"regexp_like\"",
-    "Severity": "warning"
+    "Origin": "query",
+    "Severity": "warning",
+    "Subject": {
+      "Kind": "function",
+      "Name": "regexp_like",
+      "Reason": "unknown"
+    }
   },
   {
     "Code": "Q005",
@@ -27,7 +39,13 @@
     "Filename": "readings.sql",
     "Line": 6,
     "Message": "unknown function \"bin_to_uuid\"",
-    "Severity": "warning"
+    "Origin": "query",
+    "Severity": "warning",
+    "Subject": {
+      "Kind": "function",
+      "Name": "bin_to_uuid",
+      "Reason": "unknown"
+    }
   },
   {
     "Code": "Q005",
@@ -37,7 +55,13 @@
     "Filename": "readings.sql",
     "Line": 7,
     "Message": "unknown function \"is_uuid\"",
-    "Severity": "warning"
+    "Origin": "query",
+    "Severity": "warning",
+    "Subject": {
+      "Kind": "function",
+      "Name": "is_uuid",
+      "Reason": "unknown"
+    }
   },
   {
     "Code": "Q005",
@@ -47,7 +71,13 @@
     "Filename": "readings.sql",
     "Line": 8,
     "Message": "unknown function \"uuid_to_bin\"",
-    "Severity": "warning"
+    "Origin": "query",
+    "Severity": "warning",
+    "Subject": {
+      "Kind": "function",
+      "Name": "uuid_to_bin",
+      "Reason": "unknown"
+    }
   },
   {
     "Code": "Q005",
@@ -57,7 +87,13 @@
     "Filename": "readings.sql",
     "Line": 9,
     "Message": "unknown function \"json_storage_size\"",
-    "Severity": "warning"
+    "Origin": "query",
+    "Severity": "warning",
+    "Subject": {
+      "Kind": "function",
+      "Name": "json_storage_size",
+      "Reason": "unknown"
+    }
   },
   {
     "Code": "Q005",
@@ -67,7 +103,13 @@
     "Filename": "readings.sql",
     "Line": 10,
     "Message": "unknown function \"grouping\"",
-    "Severity": "warning"
+    "Origin": "query",
+    "Severity": "warning",
+    "Subject": {
+      "Kind": "function",
+      "Name": "grouping",
+      "Reason": "unknown"
+    }
   },
   {
     "Code": "Q005",
@@ -77,7 +119,12 @@
     "Filename": "readings.sql",
     "Line": 27,
     "Message": "no matching overload for function \"regexp_instr\" with 3 arguments",
-    "Severity": "warning"
+    "Origin": "query",
+    "Severity": "warning",
+    "Subject": {
+      "Kind": "function",
+      "Name": "regexp_instr"
+    }
   },
   {
     "Code": "Q005",
@@ -87,7 +134,12 @@
     "Filename": "readings.sql",
     "Line": 28,
     "Message": "no matching overload for function \"regexp_substr\" with 4 arguments",
-    "Severity": "warning"
+    "Origin": "query",
+    "Severity": "warning",
+    "Subject": {
+      "Kind": "function",
+      "Name": "regexp_substr"
+    }
   },
   {
     "Code": "Q005",
@@ -97,7 +149,12 @@
     "Filename": "readings.sql",
     "Line": 29,
     "Message": "no matching overload for function \"regexp_replace\" with 5 arguments",
-    "Severity": "warning"
+    "Origin": "query",
+    "Severity": "warning",
+    "Subject": {
+      "Kind": "function",
+      "Name": "regexp_replace"
+    }
   },
   {
     "Code": "Q005",
@@ -107,6 +164,11 @@
     "Filename": "readings.sql",
     "Line": 30,
     "Message": "no matching overload for function \"lag\" with 3 arguments",
-    "Severity": "warning"
+    "Origin": "query",
+    "Severity": "warning",
+    "Subject": {
+      "Kind": "function",
+      "Name": "lag"
+    }
   }
 ]

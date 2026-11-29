@@ -29,7 +29,7 @@ type CommentStyle struct {
 // ParsedStatement.Raw.
 //
 // Each dialect defines its own concrete type that satisfies ParsedStatementRaw. The
-// analyser never inspects the contents; it passes statements back to the same dialect for
+// analyser never inspects the contents. It passes statements back to the same dialect for
 // DDL application or query analysis.
 type ParsedStatementRaw interface {
 	// IsParsedStatement is a marker method that distinguishes parsed statement types from
@@ -37,8 +37,17 @@ type ParsedStatementRaw interface {
 	IsParsedStatement()
 }
 
+// StatementClassifier is a parsed statement that identifies its principal SQL operation,
+// including the statement following a WITH clause.
+type StatementClassifier interface {
+	// PrincipalKeyword returns the operation the parser classified, or empty when unknown.
+	//
+	// Returns string which is empty for an unclassified statement.
+	PrincipalKeyword() string
+}
+
 // ParsedStatement is an opaque wrapper around an engine-native AST node. The analyser
-// never inspects the contents: it passes statements back to the dialect for DDL
+// never inspects the contents and passes statements back to the dialect for DDL
 // application or query analysis.
 type ParsedStatement struct {
 	// Raw holds the engine-native AST node, whose concrete type depends on the dialect (e.g.

@@ -51,8 +51,8 @@ func (folding IdentifierFolding) String() string {
 	return enumName(folding, identifierFoldingNames[:], "IdentifierFolding")
 }
 
-// IdentifierCase describes how a dialect treats the letter case of identifiers: how it
-// folds an unquoted one, and whether names then match regardless of case.
+// IdentifierCase describes how a dialect treats the letter case of identifiers, meaning
+// how it folds an unquoted one, and whether names then match regardless of case.
 //
 // A dialect's parser applies the folding to the identifiers it reads, using whether each
 // was quoted, so the names that reach the analyser are already canonical. The analyser
@@ -69,8 +69,8 @@ type IdentifierCase struct {
 	Insensitive bool
 }
 
-// Fold returns the canonical spelling of an identifier: the name folded as the dialect
-// folds an unquoted identifier, or the name unchanged when it was quoted.
+// Fold returns the canonical spelling of an identifier. That is the name folded as the
+// dialect folds an unquoted identifier, or the name unchanged when it was quoted.
 //
 // Takes name (string) which is the identifier as written, without its quotes.
 // Takes quoted (bool) which is true when the identifier was written quoted.
@@ -90,9 +90,9 @@ func (c IdentifierCase) Fold(name string, quoted bool) string {
 	}
 }
 
-// Key returns the form of a canonical name the analyser compares and keys maps by: the
-// name itself in a case-sensitive dialect, and its lower-case form in a case-insensitive
-// one.
+// Key returns the form of a canonical name the analyser compares and keys maps by. That
+// is the name itself in a case-sensitive dialect, and its lower-case form in a
+// case-insensitive one.
 //
 // Takes name (string) which is a canonical name, as Fold or the dialect's parser produced
 // it.

@@ -1,0 +1,7 @@
+{
+  "description": "From 25.12 ClickHouse refuses a MODIFY COLUMN that makes a Nullable column non-Nullable when neither the statement nor the column gives a DEFAULT to replace its NULLs, even on an empty table, so the migration is refused.",
+  "expectedDiagnosticCount": 1,
+  "diagnostics": [
+    {"severity": "error", "code": "Q010", "messageContains": "making it non-Nullable needs a DEFAULT"}
+  ]
+}

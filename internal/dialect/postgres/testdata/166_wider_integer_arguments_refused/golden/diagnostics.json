@@ -1,0 +1,77 @@
+[
+  {
+    "Code": "Q005",
+    "Column": 8,
+    "EndColumn": 14,
+    "EndLine": 2,
+    "Filename": "labels.sql",
+    "Line": 2,
+    "Message": "no overload of function \"repeat\" takes these argument types: the engine does not convert an argument to the type its parameter declares; cast the argument",
+    "Origin": "query",
+    "Severity": "error",
+    "Subject": {
+      "Kind": "function",
+      "Name": "repeat"
+    }
+  },
+  {
+    "Code": "Q005",
+    "Column": 8,
+    "EndColumn": 12,
+    "EndLine": 5,
+    "Filename": "labels.sql",
+    "Line": 5,
+    "Message": "no overload of function \"left\" takes these argument types: the engine does not convert an argument to the type its parameter declares; cast the argument",
+    "Origin": "query",
+    "Severity": "error",
+    "Subject": {
+      "Kind": "function",
+      "Name": "left"
+    }
+  },
+  {
+    "Code": "Q005",
+    "Column": 8,
+    "EndColumn": 13,
+    "EndLine": 8,
+    "Filename": "labels.sql",
+    "Line": 8,
+    "Message": "no overload of function \"round\" takes these argument types: the engine does not convert an argument to the type its parameter declares; cast the argument",
+    "Origin": "query",
+    "Severity": "error",
+    "Subject": {
+      "Kind": "function",
+      "Name": "round"
+    }
+  },
+  {
+    "Code": "Q005",
+    "Column": 8,
+    "EndColumn": 11,
+    "EndLine": 11,
+    "Filename": "labels.sql",
+    "Line": 11,
+    "Message": "no overload of function \"lag\" takes these argument types: the engine does not convert an argument to the type its parameter declares; cast the argument",
+    "Origin": "query",
+    "Severity": "error",
+    "Subject": {
+      "Kind": "function",
+      "Name": "lag"
+    }
+  },
+  {
+    "Code": "Q005",
+    "Column": 8,
+    "EndColumn": 14,
+    "EndLine": 14,
+    "Filename": "labels.sql",
+    "Line": 14,
+    "Message": "no overload of function \"repeat\" takes these argument types: the engine does not convert an argument to the type its parameter declares; cast the argument",
+    "Origin": "query",
+    "Severity": "error",
+    "Subject": {
+      "Kind": "function",
+      "Name": "repeat"
+    }
+  }
+]

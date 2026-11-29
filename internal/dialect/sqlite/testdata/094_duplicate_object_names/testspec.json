@@ -1,0 +1,24 @@
+{
+  "description": "SQLite refuses a second view of a name, a table under a view's name and a view under a table's.",
+  "expectedDiagnosticCount": 3,
+  "diagnostics": [
+    {
+      "code": "Q067",
+      "severity": "error",
+      "filename": "001_schema.up.sql",
+      "onLine": 3
+    },
+    {
+      "code": "Q067",
+      "severity": "error",
+      "filename": "001_schema.up.sql",
+      "onLine": 4
+    },
+    {
+      "code": "Q067",
+      "severity": "error",
+      "filename": "001_schema.up.sql",
+      "onLine": 5
+    }
+  ]
+}

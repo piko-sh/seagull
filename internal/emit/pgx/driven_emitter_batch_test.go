@@ -35,12 +35,13 @@ func TestBatchReturnsTheErrorClosingItsResultsReports(t *testing.T) {
 		absents []string
 	}{
 		{
-			name:    "an insert queued once per row",
+			name:    "a plain insert grouped by the bind limit",
 			queries: "-- sgl.query(InsertEvents, batch)\nINSERT INTO events (id, action) VALUES ($1, $2);\n",
 			method:  "InsertEvents",
 			wants: []string{
+				"batch.Queue(query, args...)",
 				"results := queries.db.SendBatch(ctx, batch)\n" +
-					"\tfor range params {\n" +
+					"\tfor range batch.QueuedQueries {\n" +
 					"\t\tif _, err := results.Exec(); err != nil {\n" +
 					"\t\t\tif closeErr := results.Close(); closeErr != nil && !errors.Is(closeErr, err) {\n" +
 					"\t\t\t\treturn errors.Join(err, closeErr)\n" +
@@ -57,8 +58,14 @@ func TestBatchReturnsTheErrorClosingItsResultsReports(t *testing.T) {
 			queries: "-- sgl.query(UpsertEvents, batch)\n" +
 				"INSERT INTO events (id, action) VALUES ($1, $2) ON CONFLICT (id) DO UPDATE SET action = EXCLUDED.action;\n",
 			method:  "UpsertEvents",
-			wants:   []string{"return errors.Join(err, closeErr)", "\treturn results.Close()"},
-			absents: []string{"defer results.Close()"},
+			wants:   []string{"batch.Queue(upsertEventsSQL, &bulkRow.ID, &bulkRow.Action)", "return errors.Join(err, closeErr)", "\treturn results.Close()"},
+			absents: []string{"defer results.Close()", "values.String()"},
+		},
+		{
+			name:    "a row expression is evaluated in a separate statement for each item",
+			queries: "-- sgl.query(InsertEvents, batch)\nINSERT INTO events (id, action) VALUES ($1 + 1, $2);\n",
+			method:  "InsertEvents",
+			wants:   []string{"batch.Queue(insertEventsSQL,"}, absents: []string{"values.String()"},
 		},
 	}
 

@@ -14,7 +14,7 @@ Create a continuous aggregate over a hypertable, refresh it, and read its typed 
 
 ## Create the hourly summary
 
-Start with a [hypertable](timescaledb.md) and a server with TimescaleDB and Toolkit installed. Add this migration after the readings table:
+Start with a [hypertable](timescaledb.md) and a server with TimescaleDB and Toolkit installed. Add this migration after the readings table.
 
 ```sql
 -- sgl.migration(no_transaction: true)
@@ -29,7 +29,7 @@ FROM readings
 GROUP BY bucket, buoy;
 ```
 
-The view uses `materialized_only = true`, so it contains only refreshed data. Add the refresh and read queries:
+The view uses `materialized_only = true`, so it contains only refreshed data. Add the refresh and read queries next.
 
 ```sql
 -- sgl.query(RefreshHourly, exec)
@@ -45,7 +45,7 @@ ORDER BY bucket, buoy;
 
 ## Refresh outside a transaction
 
-Run `sgl generate`, apply the migrations, and construct `store.New(database)`. After writing readings, call the refresh on the connection rather than through `RunInTx`:
+Run `sgl generate`, apply the migrations, and construct `store.New(database)`. After writing readings, call the refresh on the connection rather than through `RunInTx`.
 
 ```go
 	if err := queries.RefreshHourly(ctx); err != nil {
@@ -54,7 +54,7 @@ Run `sgl generate`, apply the migrations, and construct `store.New(database)`. A
 	fmt.Fprintln(output, "refreshing outside a transaction: done")
 ```
 
-Then read the hourly rows:
+Then read the hourly rows.
 
 ```go
 	hours, err := queries.HourlyStats(ctx)
@@ -64,18 +64,18 @@ Then read the hourly rows:
 	fmt.Fprintf(output, "after the refresh, hourly_readings has %d rows:\n", len(hours))
 ```
 
-Choose refresh ranges or a refresh policy that meet your application’s freshness requirements; generation infers the view’s columns but never refreshes its data.
+Choose refresh ranges or a refresh policy that meet your application’s freshness requirements, because generation infers the view’s columns but never refreshes its data.
 
 ## Check the refresh and summaries
 
-From the Seagull repository root, run the continuous-aggregate example:
+From the Seagull repository root, run the continuous-aggregate example.
 
 ```sh
 cd examples/timescaledb/033_timescale_continuous_aggregates
 go test .
 ```
 
-Set `SGL_EXAMPLE_DSN` to a disposable database before running this server-backed test; without it, the test skips. See [running examples](run-examples.md) for connection setup.
+Set `SGL_EXAMPLE_DSN` to a disposable database before running this server-backed test, because without it the test skips. See [running examples](run-examples.md) for connection setup.
 
 The complete example produces:
 
@@ -99,4 +99,4 @@ the whole night, rolled up from the hourly summaries:
 
 The example applies migrations with `migrate_backend_postgres.New()`, so its view migration declares `no_transaction: true`. `sgl migrate` and `migrate_backend_timescaledb.New()` recognise this statement and run it outside a transaction without the directive. The server also refuses `refresh_continuous_aggregate` inside a transaction, as the example output demonstrates.
 
-See the [dialects/timescaledb reference](../reference/dialects/timescaledb.md) for the complete contract. The [example browser](https://seagull.sh/examples/) exposes other engine variants; use their actual SQL rather than changing only the dialect name.
+See the [dialects/timescaledb reference](../reference/dialects/timescaledb.md) for the complete contract. The [example browser](https://seagull.sh/examples/) exposes other engine variants. Use their actual SQL rather than changing only the dialect name.

@@ -19,14 +19,12 @@
 package sqlexec
 
 import (
-	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"testing"
 	"testing/fstest"
-	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -161,7 +159,7 @@ func TestInterruptedMigrationResumesAtTheExactStatement(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
 
-			store := newProgressStore()
+			store := newHistoryFake()
 			database := store.open()
 			t.Cleanup(func() { _ = database.Close() })
 			executor, err := NewExecutor(database, SQLite(), testCase.options...)
@@ -195,7 +193,7 @@ func TestInterruptedMigrationResumesAtTheExactStatement(t *testing.T) {
 func TestMySQLStatementTwoOfThreeFailsThenResumes(t *testing.T) {
 	t.Parallel()
 
-	store := newProgressStore()
+	store := newHistoryFake()
 	database := store.open()
 	t.Cleanup(func() { _ = database.Close() })
 	files := fstest.MapFS{
@@ -229,7 +227,7 @@ func TestMySQLStatementTwoOfThreeFailsThenResumes(t *testing.T) {
 	require.False(t, row.dirty)
 }
 
-func TestLegacyDirtyMigrationIsUpgradedAndGuarded(t *testing.T) {
+func TestDirtyMigrationWithoutASplitterVersionIsGuarded(t *testing.T) {
 	t.Parallel()
 
 	testCases := []struct {
@@ -256,8 +254,8 @@ func TestLegacyDirtyMigrationIsUpgradedAndGuarded(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
 
-			store := newProgressStore()
-			store.createLegacyTable()
+			store := newHistoryFake()
+			store.createTable()
 			store.setRow(1, progressRow{name: "boats", checksum: checksumOf(sixStatementContent()), dirty: true, lastStatement: &testCase.lastStatement})
 			database := store.open()
 			t.Cleanup(func() { _ = database.Close() })
@@ -265,13 +263,11 @@ func TestLegacyDirtyMigrationIsUpgradedAndGuarded(t *testing.T) {
 			require.NoError(t, err)
 
 			statuses, err := migrator.Status(t.Context())
-			require.NoError(t, err, "status must read a history table that predates the progress columns")
+			require.NoError(t, err)
 			require.True(t, statuses[0].Dirty)
-			require.False(t, store.hasColumns(splitterVersionColumn), "status must not upgrade the table")
 
 			_, upError := migrator.Up(t.Context())
 
-			require.True(t, store.hasColumns(splitterVersionColumn, statementsHashColumn), "up must upgrade the table under the lock")
 			require.Equal(t, testCase.wantRun, store.userStatements())
 			if !testCase.wantMismatch {
 				require.NoError(t, upError)
@@ -300,57 +296,6 @@ func minimalSpec() BackendSpec {
 	spec.TableLock = nil
 	spec.DefaultLock = LockNone
 	return spec
-}
-
-func TestHistoryUpgradeToleratesAConcurrentUpgrade(t *testing.T) {
-	t.Parallel()
-
-	testCases := []struct {
-		name         string
-		addedByOther bool
-		wantError    bool
-	}{
-		{name: "another process added the column first", addedByOther: true, wantError: false},
-		{name: "the column cannot be added", addedByOther: false, wantError: true},
-	}
-
-	for _, testCase := range testCases {
-		t.Run(testCase.name, func(t *testing.T) {
-			t.Parallel()
-
-			store := newProgressStore()
-			store.refuseAlter = true
-			store.addedByOther = testCase.addedByOther
-			database := store.open()
-			t.Cleanup(func() { _ = database.Close() })
-			executor, err := NewExecutor(database, SQLite())
-			require.NoError(t, err)
-
-			ctx, cancel := context.WithTimeout(t.Context(), time.Second)
-			defer cancel()
-			ensureError := executor.EnsureMigrationTable(ctx)
-			if testCase.wantError {
-				require.ErrorContains(t, ensureError, "upgrading migration table")
-				return
-			}
-			require.NoError(t, ensureError)
-		})
-	}
-}
-
-func TestEnsureMigrationTableAddsTheProgressColumnsOnce(t *testing.T) {
-	t.Parallel()
-
-	store := newProgressStore()
-	database := store.open()
-	t.Cleanup(func() { _ = database.Close() })
-	executor, err := NewExecutor(database, SQLite())
-	require.NoError(t, err)
-
-	require.NoError(t, executor.EnsureMigrationTable(t.Context()))
-	require.NoError(t, executor.EnsureMigrationTable(t.Context()))
-
-	require.True(t, store.hasColumns(splitterVersionColumn, statementsHashColumn))
 }
 
 func TestMigrationRunsInATransactionOnlyWhereItCan(t *testing.T) {
@@ -388,7 +333,7 @@ func TestMigrationRunsInATransactionOnlyWhereItCan(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
 
-			store := newProgressStore()
+			store := newHistoryFake()
 			database := store.open()
 			t.Cleanup(func() { _ = database.Close() })
 			executor, err := NewExecutor(database, testCase.backend)
@@ -427,7 +372,7 @@ func TestSeedsCommitWithTheirRecordWhereTheEngineAllows(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
 
-			store := newProgressStore()
+			store := newHistoryFake()
 			database := store.open()
 			t.Cleanup(func() { _ = database.Close() })
 			executor, err := NewSeedExecutor(database, testCase.backend)
@@ -456,7 +401,7 @@ func TestSeedsRunWholeOrSplitAsTheDriverAllows(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
 
-			store := newProgressStore()
+			store := newHistoryFake()
 			database := store.open()
 			t.Cleanup(func() { _ = database.Close() })
 			executor, err := NewSeedExecutor(database, testCase.backend)
@@ -494,7 +439,7 @@ func TestBackendSplit(t *testing.T) {
 func TestMalformedMigrationRunsNothing(t *testing.T) {
 	t.Parallel()
 
-	store := newProgressStore()
+	store := newHistoryFake()
 	database := store.open()
 	t.Cleanup(func() { _ = database.Close() })
 	executor, err := NewExecutor(database, SQLite())
@@ -510,7 +455,7 @@ func TestMalformedMigrationRunsNothing(t *testing.T) {
 func TestAClickHouseSeedThatStopsPartwayResumesAfterItsLastCompletedStatement(t *testing.T) {
 	t.Parallel()
 
-	store := newProgressStore()
+	store := newHistoryFake()
 	database := store.open()
 	t.Cleanup(func() { _ = database.Close() })
 	executor, err := NewSeedExecutor(database, ClickHouse())
@@ -529,7 +474,7 @@ func TestAClickHouseSeedThatStopsPartwayResumesAfterItsLastCompletedStatement(t 
 func TestAClickHouseSeedThatChangedSinceItStoppedIsRefused(t *testing.T) {
 	t.Parallel()
 
-	store := newProgressStore()
+	store := newHistoryFake()
 	database := store.open()
 	t.Cleanup(func() { _ = database.Close() })
 	executor, err := NewSeedExecutor(database, ClickHouse())
@@ -547,4 +492,40 @@ func TestAClickHouseSeedThatChangedSinceItStoppedIsRefused(t *testing.T) {
 	require.NoError(t, executor.ExecuteSeed(t.Context(), migrate.SeedRecord{Name: "s", Checksum: "changed", Content: []byte("STMT_0 x; STMT_1 b;"), Version: 1}),
 		"reseeding clears the progress, so the changed seed runs from the start")
 	require.Equal(t, []string{"STMT_0 x", "STMT_1 b"}, store.userStatements())
+}
+
+func TestACustomAppendOnlyMigrationThatStopsPartWayResumesAfterItsLastStatement(t *testing.T) {
+	t.Parallel()
+
+	spec := minimalSpec()
+	spec.TransactionalDDL = false
+	spec.AppendOnlyHistory = true
+	spec.CreateProgressTable = func(table string) string { return "CREATE TABLE IF NOT EXISTS " + table + " (version INTEGER)" }
+	store := newHistoryFake()
+	database := store.open()
+	t.Cleanup(func() { _ = database.Close() })
+	executor, err := NewExecutor(database, Custom(spec))
+	require.NoError(t, err)
+	require.NoError(t, executor.EnsureMigrationTable(t.Context()))
+
+	store.loseConnectionAt("STMT_2 c")
+	err = executor.ExecuteMigration(t.Context(), threeStatementRecord(), migrate.MigrationDirectionUp, true)
+	require.ErrorIs(t, err, errConnectionLost)
+
+	store.reconnect()
+	store.resetExecuted()
+	require.NoError(t, executor.ExecuteMigration(t.Context(), threeStatementRecord(), migrate.MigrationDirectionUp, true))
+	require.Equal(t, []string{"STMT_2 c"}, store.userStatements())
+}
+
+func TestACustomAppendOnlySpecWithoutAProgressTableIsRefused(t *testing.T) {
+	t.Parallel()
+
+	spec := minimalSpec()
+	spec.AppendOnlyHistory = true
+
+	_, err := NewExecutor(fakeDatabase(t), Custom(spec))
+
+	require.ErrorIs(t, err, migrate.ErrInvalidConfig)
+	require.ErrorContains(t, err, "AppendOnlyHistory needs CreateProgressTable")
 }

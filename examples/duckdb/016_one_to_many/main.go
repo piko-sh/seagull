@@ -17,8 +17,8 @@
 // strip others of their rights and dignity.
 
 // Command 016_one_to_many applies its migrations to an in-memory DuckDB database, then
-// runs the example in example.go: chip shop orders are collapsed from a LEFT JOIN into
-// one row each, with their lines as a slice.
+// runs the example in example.go. It collapses chip shop orders from a LEFT JOIN into one
+// row each, with their lines as a slice.
 //
 // Run it with `go run .`, or `go run . -db example.duckdb` to keep the database in a
 // file.

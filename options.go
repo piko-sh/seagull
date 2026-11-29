@@ -28,14 +28,18 @@ import (
 
 // WithEmitter sets the emitter that turns the analysed queries into Go.
 //
-// The built-in emitters are the providers under sdk/emit: emit_driver_databasesql, the
-// default, for database/sql with placeholders from the dialect's metadata;
-// emit_driver_pgx for pgx/v5's native interfaces; and emit_driver_clickhouse for the
-// native clickhouse-go/v2 driver. Each one's New returns the emitter to pass here. An
-// emitter of your own implements sdk/emit's EmitterPort, and emit_kit and emit_testkit
-// help write and check one.
+// The built-in emitters are the providers under sdk/emit:
 //
-// Takes emitter (emit.EmitterPort) which generates the Go source; nil is an error.
+//   - emit_driver_databasesql, the default, for database/sql with placeholders from the
+//     dialect's metadata.
+//   - emit_driver_pgx for pgx/v5's native interfaces.
+//   - emit_driver_clickhouse for the native clickhouse-go/v2 driver.
+//
+// Each one's New returns the emitter to pass here. An emitter of your own implements
+// sdk/emit's EmitterPort, and emit_kit and emit_testkit help write and check one.
+//
+// Takes emitter (emit.EmitterPort) which generates the Go source. A nil emitter is an
+// error.
 //
 // Returns Option which sets the emitter.
 func WithEmitter(emitter emit.EmitterPort) Option {
@@ -47,34 +51,33 @@ func WithEmitter(emitter emit.EmitterPort) Option {
 // The default is DefaultPreset(). WithDirectivePrefixes and WithForeignDirectivePrefixes
 // apply on top of it whatever the order of the options.
 //
-// Takes chosen (Preset) which is the preset to use; New validates it.
+// Takes chosen (Preset) which is the preset to use. New validates it.
 //
 // Returns Option which sets the preset.
 func WithPreset(chosen Preset) Option {
 	return app.WithPreset(chosen)
 }
 
-// WithDirectivePrefixes sets the directive prefixes recognised in SQL comments: the
-// canonical prefix diagnostics render and the aliases accepted as synonyms, replacing the
-// preset's.
+// WithDirectivePrefixes replaces the canonical directive prefix and its accepted aliases.
 //
-// Takes canonical (string) which is the canonical prefix, such as sgl.
-// Takes aliases (...string) which are further prefixes accepted as synonyms.
+// New rejects invalid or repeated prefixes with ErrInvalidPrefix.
 //
-// Returns Option which sets the prefixes; New rejects an invalid or repeated prefix with
-// ErrInvalidPrefix.
-func WithDirectivePrefixes(canonical string, aliases ...string) Option {
+// Takes canonical (string) which names the prefix used in diagnostics.
+// Takes aliases (...string) which lists other accepted prefixes.
+//
+// Returns AnalysisOption which applies the prefixes.
+func WithDirectivePrefixes(canonical string, aliases ...string) AnalysisOption {
 	return app.WithDirectivePrefixes(canonical, aliases...)
 }
 
-// WithForeignDirectivePrefixes sets the prefixes that belong to another tool, replacing
-// the preset's. A directive written with one is reported with a Q051 warning rather than
-// parsed.
+// WithForeignDirectivePrefixes replaces the prefixes reserved for other tools.
 //
-// Takes prefixes (...string) which are the foreign prefixes; none clears them.
+// Analysis reports a Q051 warning for directives with these prefixes.
 //
-// Returns Option which sets the foreign prefixes.
-func WithForeignDirectivePrefixes(prefixes ...string) Option {
+// Takes prefixes (...string) which lists foreign prefixes, or clears the list when empty.
+//
+// Returns AnalysisOption which sets the foreign prefixes.
+func WithForeignDirectivePrefixes(prefixes ...string) AnalysisOption {
 	return app.WithForeignDirectivePrefixes(prefixes...)
 }
 
@@ -88,7 +91,7 @@ func WithForeignDirectivePrefixes(prefixes ...string) Option {
 // them, their struct tags and element choice included, so a later change to them does not
 // reach the generator.
 //
-// Returns Option which adds the overrides; New rejects with ErrInvalidConfig an override
+// Returns Option which adds the overrides. New rejects with ErrInvalidConfig an override
 // that names both or neither of a SQL type and a column, a malformed column reference, or
 // no Go type name.
 func WithTypeOverrides(overrides ...TypeOverride) Option {
@@ -99,152 +102,139 @@ func WithTypeOverrides(overrides ...TypeOverride) Option {
 // different name. Generated imports use the supplied names.
 //
 // Takes names (map[string]string) which maps import paths to the names their packages
-// declare; it is copied, and later calls add to it.
+// declare. It is copied, and later calls add to it.
 //
-// Returns Option which adds the names; New rejects with ErrInvalidConfig an entry whose
+// Returns Option which adds the names. New rejects with ErrInvalidConfig an entry whose
 // path is not a valid import path or whose name is not a Go identifier.
 func WithPackageNames(names map[string]string) Option {
 	return app.WithPackageNames(names)
 }
 
-// WithCustomFunctions declares SQL functions the dialect does not know, such as those of
-// a loadable extension.
+// WithCustomFunctions declares additional SQL functions for analysis.
 //
-// Takes functions (...CustomFunction) which are appended to any declared before. New
-// copies them, their arguments included, so a later change to them does not reach the
+// New copies the declarations and their argument lists. Later changes do not affect the
 // generator.
 //
-// Returns Option which adds the functions.
-func WithCustomFunctions(functions ...CustomFunction) Option {
+// Takes functions (...CustomFunction) which lists declarations to append to those already
+// configured.
+//
+// Returns AnalysisOption which adds the functions.
+func WithCustomFunctions(functions ...CustomFunction) AnalysisOption {
 	return app.WithCustomFunctions(functions...)
 }
 
-// WithSchemaSource builds the catalogue from an external schema source, such as a live
-// database, instead of replaying the migration files.
+// WithSchemaSource builds the catalogue from an external source instead of replaying
+// migrations.
 //
-// The schema sources are the providers under sdk/schema: schema_source_postgres reads a
-// PostgreSQL-compatible database and schema_source_sqlite a SQLite one. A source of your
-// own implements SchemaSourcePort. The generator works on a copy, excludes runtime tables
-// and resolves view definitions before query analysis.
+// The providers in sdk/schema read declared SQL files and live PostgreSQL or SQLite
+// databases. Analysis copies the catalogue, filters configured runtime tables and
+// resolves views before analysing queries.
 //
-// Takes source (SchemaSourcePort) which builds the catalogue; nil is an error.
+// Takes source (SchemaSourcePort) which provides the schema and must be non-nil.
 //
-// Returns Option which sets the schema source.
-func WithSchemaSource(source SchemaSourcePort) Option {
+// Returns AnalysisOption which sets the schema source.
+func WithSchemaSource(source SchemaSourcePort) AnalysisOption {
 	return app.WithSchemaSource(source)
 }
 
-// WithRuntimeTables excludes migration and seed runtime tables from a schema source's
-// catalogue.
+// WithRuntimeTables selects tables to exclude from an external schema source.
 //
-// Names match without regard to schema or case. The default names the tables the
-// migration runtime of sdk/migrate keeps under its default namespace; a Backend built
-// with another namespace or history table, or with CustomBackend, should pass the table
-// names its Backend.Names reports. This option has no effect without WithSchemaSource.
+// Names match regardless of case or schema. By default, the filter uses sdk/migrate's
+// default bookkeeping table names. For a custom backend or namespace, pass the table
+// names from Backend.Names. New rejects an empty name with ErrInvalidConfig.
 //
-// Takes names (...string) which replace the default; none keeps every table.
+// Takes names (...string) which replaces the exclusion list, or clears it when no names
+// are supplied.
 //
-// Returns Option which sets the names; New rejects an empty name with ErrInvalidConfig.
-func WithRuntimeTables(names ...string) Option {
+// Returns AnalysisOption which configures the schema source filter.
+func WithRuntimeTables(names ...string) AnalysisOption {
 	return app.WithRuntimeTables(names...)
 }
 
-// WithLogger sets the logger a run logs through when its context carries none. A logger
-// bound with ContextWithLogger wins, and without either a run logs through
+// WithLogger sets the fallback logger for runs without a context logger.
+//
+// Takes logger (*slog.Logger) which receives log records, or is nil to use
 // slog.Default().
 //
-// Takes logger (*slog.Logger) which receives the log records; nil keeps the default.
-//
-// Returns Option which sets the logger.
-func WithLogger(logger *slog.Logger) Option {
+// Returns AnalysisOption which sets the logger.
+func WithLogger(logger *slog.Logger) AnalysisOption {
 	return app.WithLogger(logger)
 }
 
-// WithObserver sets the observer that receives a span for each stage of every run, for
-// tracing and metrics. Without it a run reports to the observer carried by its context,
-// which ContextWithObserver in sdk/observe attaches, or to none.
+// WithObserver sets the observer for stage spans, overriding any context observer.
 //
-// The observer implements ObserverPort from sdk/observe, which also lists the stages.
+// Takes observer (observe.ObserverPort) which receives the spans, or is nil to use the
+// context observer if present.
 //
-// Takes observer (observe.ObserverPort) which receives the stage spans; nil keeps the
-// default.
-//
-// Returns Option which sets the observer.
-func WithObserver(observer observe.ObserverPort) Option {
+// Returns AnalysisOption which sets the observer.
+func WithObserver(observer observe.ObserverPort) AnalysisOption {
 	return app.WithObserver(observer)
 }
 
-// WithClock sets the clock that times each run for the trace log. The default is the wall
-// clock, SystemClock in sdk/observe; a test passes a fixed Clock of its own.
+// WithClock selects the clock used to log elapsed generation time.
 //
-// Takes clock (observe.Clock) which supplies the time; nil keeps the default.
+// Takes clock (observe.Clock) which supplies the time, or is nil to use the system clock.
 //
-// Returns Option which sets the clock.
-func WithClock(clock observe.Clock) Option {
+// Returns AnalysisOption which sets the clock.
+func WithClock(clock observe.Clock) AnalysisOption {
 	return app.WithClock(clock)
 }
 
-// WithMaxFileBytes caps the size of each migration and query file.
+// WithMaxFileBytes limits each migration, declared schema file and query file.
 //
-// A larger file stops the run with an error wrapping ErrFileTooLarge. The default is 4
+// Reading a larger file fails with an error wrapping ErrFileTooLarge. The default is 4
 // MiB, and the cap may be at most 1 TiB.
 //
-// Takes limit (int64) which is the maximum size in bytes; it must be positive and at most
-// 1 TiB.
+// Takes limit (int64) which sets the positive per-file limit in bytes.
 //
-// Returns Option which sets the cap.
-func WithMaxFileBytes(limit int64) Option {
+// Returns AnalysisOption which sets the per-file limit.
+func WithMaxFileBytes(limit int64) AnalysisOption {
 	return app.WithMaxFileBytes(limit)
 }
 
-// WithMaxTotalBytes caps the bytes one run reads across every migration and query file,
-// however the files are split.
+// WithMaxTotalBytes limits the total migration, declared schema and query bytes read in
+// one run.
 //
-// Reading past the cap stops the run with an error wrapping ErrLimit. Files are read and
-// processed one at a time, so the cap bounds the input, not the memory held at once. The
-// default is 64 MiB.
+// Exceeding the limit fails with an error wrapping ErrLimit. The default is 64 MiB.
 //
-// Takes limit (int64) which is the maximum total size in bytes; it must be positive.
+// Takes limit (int64) which sets a positive byte budget.
 //
-// Returns Option which sets the cap.
-func WithMaxTotalBytes(limit int64) Option {
+// Returns AnalysisOption which sets the total input limit.
+func WithMaxTotalBytes(limit int64) AnalysisOption {
 	return app.WithMaxTotalBytes(limit)
 }
 
-// WithMaxFiles caps the entries in the migration and query directories.
+// WithMaxFiles limits entries in each migration, declared schema or query directory.
 //
-// A larger directory stops the run with an error wrapping ErrLimit. The default is
-// 10,000.
+// A larger directory fails with an error wrapping ErrLimit. The default is 10,000.
 //
-// Takes limit (int) which is the maximum number of entries; it must be positive.
+// Takes limit (int) which sets a positive entry limit.
 //
-// Returns Option which sets the cap.
-func WithMaxFiles(limit int) Option {
+// Returns AnalysisOption which sets the directory limit.
+func WithMaxFiles(limit int) AnalysisOption {
 	return app.WithMaxFiles(limit)
 }
 
-// WithMaxQueries caps the queries one run analyses, counting every query block of the
-// query files, one whose header is malformed included.
+// WithMaxQueries limits query blocks per run, including blocks with malformed headers.
 //
-// More stop the run with an error wrapping ErrLimit. The default is 100,000.
+// Exceeding the limit fails with an error wrapping ErrLimit. The default is 100,000.
 //
-// Takes limit (int) which is the maximum number of query blocks; it must be positive.
+// Takes limit (int) which sets a positive query limit.
 //
-// Returns Option which sets the cap.
-func WithMaxQueries(limit int) Option {
+// Returns AnalysisOption which sets the query limit.
+func WithMaxQueries(limit int) AnalysisOption {
 	return app.WithMaxQueries(limit)
 }
 
-// WithMaxDiagnostics caps the diagnostics one run reports.
+// WithMaxDiagnostics caps the diagnostics a run reports.
 //
-// The diagnostics past the cap are left out and summarised in one Q066 diagnostic at the
-// highest severity among them, so a run whose errors were left out still fails. The
-// default is 10,000.
+// Q066 summarises omitted diagnostics at their highest severity, so an omitted error
+// still fails the run. The default is 10,000.
 //
-// Takes limit (int) which is the maximum number of diagnostics; it must be positive.
+// Takes limit (int) which sets a positive diagnostic limit.
 //
-// Returns Option which sets the cap.
-func WithMaxDiagnostics(limit int) Option {
+// Returns AnalysisOption which sets the diagnostic limit.
+func WithMaxDiagnostics(limit int) AnalysisOption {
 	return app.WithMaxDiagnostics(limit)
 }
 
@@ -257,4 +247,32 @@ func WithMaxDiagnostics(limit int) Option {
 // Returns Option which sets the behaviour.
 func WithSkipFailingQueries() Option {
 	return app.WithSkipFailingQueries()
+}
+
+// WithNullabilityOverrides sets element nullability for individual columns or SQL types.
+//
+// Takes overrides (...NullabilityOverride) which names each target and its element
+// nullability.
+//
+// Returns AnalysisOption which applies the overrides.
+func WithNullabilityOverrides(overrides ...NullabilityOverride) AnalysisOption {
+	return app.WithNullabilityOverrides(overrides...)
+}
+
+// WithCanonicalPrefixHints requests a hint when a query uses an alias directive prefix.
+//
+// Takes enabled (bool) which enables the setting.
+//
+// Returns AnalysisOption which applies the SQL policy.
+func WithCanonicalPrefixHints(enabled bool) AnalysisOption {
+	return app.WithCanonicalPrefixHints(enabled)
+}
+
+// WithNonNullElements sets the default nullability of SQL collection elements.
+//
+// Takes enabled (bool) which enables the setting.
+//
+// Returns AnalysisOption which applies the SQL policy.
+func WithNonNullElements(enabled bool) AnalysisOption {
+	return app.WithNonNullElements(enabled)
 }

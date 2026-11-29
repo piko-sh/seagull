@@ -27,6 +27,7 @@ import (
 
 	"seagull.sh/seagull"
 	"seagull.sh/seagull/cmd/internal/config"
+	"seagull.sh/seagull/cmd/internal/drivername"
 	"seagull.sh/seagull/sdk/emit"
 )
 
@@ -214,11 +215,14 @@ func TestGoIndexReadsGeneratedCode(t *testing.T) {
 	migrations := fstest.MapFS{"0001_init.up.sql": {Data: []byte("CREATE TABLE authors (id INTEGER PRIMARY KEY, name TEXT NOT NULL);\n")}}
 	queries := fstest.MapFS{"authors.sql": {Data: []byte("-- sgl.query(GetAuthor, one)\nSELECT id, name FROM authors WHERE id = ?;\n")}}
 	configuration := &config.Config{Directives: config.Directives{Prefixes: []string{"sgl"}}}
-	options, built, err := Options(configuration, database("sqlite", driverDatabaseSQL), Factories{})
+	options, built, err := Options(configuration, database("sqlite", drivername.DatabaseSQL), Factories{})
 	require.NoError(t, err)
 	generator, err := seagull.New(built, options...)
 	require.NoError(t, err)
-	result, err := generator.Generate(t.Context(), seagull.Input{Migrations: migrations, Queries: queries, Package: "store"})
+	result, err := generator.Generate(t.Context(), seagull.Input{
+		AnalysisInput: seagull.AnalysisInput{Migrations: migrations, Queries: queries},
+		Package:       "store",
+	})
 	require.NoError(t, err)
 	require.NoError(t, result.Err())
 

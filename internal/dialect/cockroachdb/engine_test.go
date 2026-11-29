@@ -36,6 +36,7 @@ import (
 	"seagull.sh/seagull/internal/dialect/ast"
 	"seagull.sh/seagull/internal/dialect/postgres"
 	"seagull.sh/seagull/internal/emit"
+	"seagull.sh/seagull/internal/gomodel"
 	"seagull.sh/seagull/internal/sqlmodel"
 	"seagull.sh/seagull/internal/testkit/scaling"
 )
@@ -44,7 +45,7 @@ type recordingEmitter struct {
 	queries []*sqlmodel.AnalysedQuery
 }
 
-func (emitter *recordingEmitter) Emit(_ context.Context, request *emit.Request) ([]sqlmodel.GeneratedFile, error) {
+func (emitter *recordingEmitter) Emit(_ context.Context, request *emit.Request) ([]gomodel.GeneratedFile, error) {
 	emitter.queries = request.Queries
 	return nil, nil
 }
@@ -66,14 +67,15 @@ func TestCockroachDB_DDLColumnTypes_StringAndBytes(t *testing.T) {
 	require.NoError(t, parseError)
 	require.NotEmpty(t, statements)
 
-	mutation, applyError := engine.ApplyDDL(t.Context(), statements[0])
+	mutation, applyError := engine.ApplyDDL(t.Context(), nil, statements[0])
 	require.NoError(t, applyError)
-	require.Len(t, mutation.Columns, 4, "a table without a primary key gains the hidden rowid column")
-	assert.True(t, mutation.Columns[3].Hidden)
+	table := mutation.CreatedTable()
+	require.Len(t, table.Columns, 4, "a table without a primary key gains the hidden rowid column")
+	assert.True(t, table.Columns[3].Hidden)
 
-	assert.Equal(t, sqlmodel.TypeCategoryText, mutation.Columns[0].SQLType.Category, "STRING should be text")
-	assert.Equal(t, sqlmodel.TypeCategoryBinary, mutation.Columns[1].SQLType.Category, "BYTES should be bytea")
-	assert.Equal(t, sqlmodel.TypeCategoryText, mutation.Columns[2].SQLType.Category, "STRING(50) should be text")
+	assert.Equal(t, sqlmodel.TypeCategoryText, table.Columns[0].SQLType.Category, "STRING should be text")
+	assert.Equal(t, sqlmodel.TypeCategoryBinary, table.Columns[1].SQLType.Category, "BYTES should be bytea")
+	assert.Equal(t, sqlmodel.TypeCategoryText, table.Columns[2].SQLType.Category, "STRING(50) should be text")
 }
 
 func TestCockroachDB_NormaliseTypeName_ExtraTypes(t *testing.T) {
@@ -149,11 +151,11 @@ func TestCockroachDB_BuiltinFunctions_ExtraFunctions(t *testing.T) {
 	expectedFunctions := []expectedFunction{
 		{key: "unique_rowid", schema: ""},
 		{key: "cluster_logical_timestamp", schema: ""},
-		{key: "cluster_id", schema: crdbInternalSchema},
+		{key: "cluster_id", schema: "crdb_internal"},
 		{key: "gateway_region", schema: ""},
 		{key: "rehome_row", schema: ""},
-		{key: "node_id", schema: crdbInternalSchema},
-		{key: "locality_value", schema: crdbInternalSchema},
+		{key: "node_id", schema: "crdb_internal"},
+		{key: "locality_value", schema: "crdb_internal"},
 		{key: "from_ip", schema: ""},
 		{key: "to_ip", schema: ""},
 		{key: "experimental_strftime", schema: ""},
@@ -187,7 +189,7 @@ func TestNewCockroachDBEngineAppliesPostgresOptions(t *testing.T) {
 		wantErr bool
 	}{
 		{name: "default token budget accepts the statement", options: nil, wantErr: false},
-		{name: "tight token budget rejects the statement", options: []postgres.Option{postgres.WithMaxTokensPerStatement(3)}, wantErr: true},
+		{name: "tight token budget rejects the statement", options: []postgres.Option{postgres.Options.WithMaxTokensPerStatement(3)}, wantErr: true},
 	}
 
 	for _, testCase := range testCases {
@@ -198,7 +200,7 @@ func TestNewCockroachDBEngineAppliesPostgresOptions(t *testing.T) {
 			statements, err := engine.ParseStatements(t.Context(), "CREATE TABLE t (id INT PRIMARY KEY, name STRING)")
 			require.NoError(t, err)
 
-			_, err = engine.ApplyDDL(t.Context(), statements[0])
+			_, err = engine.ApplyDDL(t.Context(), nil, statements[0])
 
 			assert.Equal(t, "cockroachdb", engine.Info().Name)
 			if testCase.wantErr {
@@ -215,10 +217,10 @@ func TestCockroachDBKeepsItsSettingsAlongsideCallerOptions(t *testing.T) {
 	t.Parallel()
 
 	engine := New(
-		postgres.WithExtraFunctions(func(builder *postgres.FunctionCatalogueBuilder) {
+		postgres.Options.WithExtraFunctions(func(builder *postgres.FunctionCatalogueBuilder) {
 			builder.NeverNull("caller_function", nil, builder.Text())
 		}),
-		postgres.WithTypeNormaliserHook(func(string, []int) *sqlmodel.SQLType { return nil }),
+		postgres.Options.WithTypeNormaliserHook(func(string, []int) *sqlmodel.SQLType { return nil }),
 	)
 
 	functions := engine.BuiltinFunctions().Functions
@@ -250,10 +252,10 @@ func TestCockroachDBAddsAHiddenRowIDOnlyWithoutAPrimaryKey(t *testing.T) {
 			engine := New()
 			statements, err := engine.ParseStatements(t.Context(), testCase.sql)
 			require.NoError(t, err)
-			mutation, err := engine.ApplyDDL(t.Context(), statements[0])
+			mutation, err := engine.ApplyDDL(t.Context(), nil, statements[0])
 			require.NoError(t, err)
-			require.Len(t, mutation.Columns, testCase.wantColumn)
-			last := mutation.Columns[len(mutation.Columns)-1]
+			require.Len(t, mutation.CreatedTable().Columns, testCase.wantColumn)
+			last := mutation.CreatedTable().Columns[len(mutation.CreatedTable().Columns)-1]
 			assert.Equal(t, testCase.wantRowID, last.Hidden && last.Name == "rowid")
 			if testCase.wantRowID {
 				assert.True(t, last.HasDefault)
@@ -287,17 +289,17 @@ func TestCockroachDBKeysATableWithoutAPrimaryKeyByItsHiddenRowID(t *testing.T) {
 			engine := New()
 			statements, err := engine.ParseStatements(t.Context(), testCase.sql)
 			require.NoError(t, err)
-			mutation, err := engine.ApplyDDL(t.Context(), statements[0])
+			mutation, err := engine.ApplyDDL(t.Context(), nil, statements[0])
 			require.NoError(t, err)
 
 			hidden := ""
-			for index := range mutation.Columns {
-				if mutation.Columns[index].Hidden {
-					hidden = mutation.Columns[index].Name
+			for index := range mutation.CreatedTable().Columns {
+				if mutation.CreatedTable().Columns[index].Hidden {
+					hidden = mutation.CreatedTable().Columns[index].Name
 				}
 			}
 			require.Equal(t, testCase.wantHidden, hidden)
-			require.Equal(t, testCase.wantPrimaryKey, mutation.PrimaryKey)
+			require.Equal(t, testCase.wantPrimaryKey, mutation.CreatedTable().PrimaryKey)
 		})
 	}
 }
@@ -321,12 +323,12 @@ func TestCockroachDBReplacesTheHiddenKeyWithTheKeyAnAlterTableGives(t *testing.T
 			engine := New()
 			statements, err := engine.ParseStatements(t.Context(), testCase.sql)
 			require.NoError(t, err)
-			mutation, err := engine.ApplyDDL(t.Context(), statements[0])
+			mutation, err := engine.ApplyDDL(t.Context(), nil, statements[0])
 			require.NoError(t, err)
 
-			require.Equal(t, ast.MutationAlterTableAddConstraint, mutation.Kind)
-			require.Equal(t, testCase.wantPrimaryKey, mutation.PrimaryKey)
-			require.True(t, mutation.ReplacesHiddenKey)
+			require.Equal(t, ast.MutationAlterTableAddConstraint, mutation.Kind())
+			require.Equal(t, testCase.wantPrimaryKey, mutation.Op.(*ast.AddConstraint).PrimaryKey)
+			require.True(t, engine.Info().DDL.AddedPrimaryKeyReplacesHidden)
 		})
 	}
 }
@@ -345,7 +347,7 @@ func TestCockroachDBRejectsPostgresPartitionStatements(t *testing.T) {
 			engine := New()
 			statements, err := engine.ParseStatements(t.Context(), sql)
 			require.NoError(t, err)
-			_, err = engine.ApplyDDL(t.Context(), statements[0])
+			_, err = engine.ApplyDDL(t.Context(), nil, statements[0])
 			require.ErrorContains(t, err, "CockroachDB has no PARTITION OF, ATTACH PARTITION or DETACH PARTITION")
 		})
 	}
@@ -370,11 +372,12 @@ func TestCockroachDBKeepsItsOwnPartitioningOnTheTable(t *testing.T) {
 	statements, err := engine.ParseStatements(t.Context(), "CREATE TABLE t (region STRING NOT NULL, id INT NOT NULL, "+
 		"PRIMARY KEY (region, id)) PARTITION BY LIST (region) (PARTITION eu VALUES IN ('eu'), PARTITION rest VALUES IN (DEFAULT))")
 	require.NoError(t, err)
-	mutation, err := engine.ApplyDDL(t.Context(), statements[0])
+	mutation, err := engine.ApplyDDL(t.Context(), nil, statements[0])
 	require.NoError(t, err)
-	require.Equal(t, ast.MutationCreateTable, mutation.Kind)
-	require.Nil(t, mutation.PartitionOf)
-	require.Len(t, mutation.Columns, 2)
+	require.Equal(t, ast.MutationCreateTable, mutation.Kind())
+	table := mutation.CreatedTable()
+	require.Nil(t, table.PartitionOf)
+	require.Len(t, table.Columns, 2)
 }
 
 func TestCockroachDBAnalysesUpsertAsAnInsert(t *testing.T) {
@@ -435,14 +438,16 @@ func TestCockroachDBUpsertParametersTakeTheTargetColumnTypes(t *testing.T) {
 	generator, err := app.New(New(), app.WithEmitter(emitter))
 	require.NoError(t, err)
 	result, err := generator.Generate(t.Context(), app.Input{
-		Package: "crdb",
-		Migrations: fstest.MapFS{
-			"migrations/001_items.up.sql": {Data: []byte("CREATE TABLE items (id INT8 PRIMARY KEY, name STRING NOT NULL);")},
-			"queries/items.sql": {Data: []byte("-- sgl.query(name: SaveItem, command: one)\n" +
-				"UPSERT INTO items (id, name) VALUES ($1, $2) RETURNING id, name;")},
+		AnalysisInput: app.AnalysisInput{
+			Migrations: fstest.MapFS{
+				"migrations/001_items.up.sql": {Data: []byte("CREATE TABLE items (id INT8 PRIMARY KEY, name STRING NOT NULL);")},
+				"queries/items.sql": {Data: []byte("-- sgl.query(name: SaveItem, command: one)\n" +
+					"UPSERT INTO items (id, name) VALUES ($1, $2) RETURNING id, name;")},
+			},
+			MigrationDir: "migrations",
+			QueryDir:     "queries",
 		},
-		MigrationDir: "migrations",
-		QueryDir:     "queries",
+		Package: "crdb",
 	})
 	require.NoError(t, err)
 	require.Empty(t, result.Diagnostics)
@@ -536,18 +541,19 @@ func TestCockroachDBReadsInlineIndexAndFamilyElementsAsNoColumns(t *testing.T) {
 			statements, err := engine.ParseStatements(t.Context(), testCase.sql)
 			require.NoError(t, err)
 			require.Len(t, statements, 1)
-			mutation, err := engine.ApplyDDL(t.Context(), statements[0])
+			mutation, err := engine.ApplyDDL(t.Context(), nil, statements[0])
 			require.NoError(t, err)
 
 			var names []string
-			for index := range mutation.Columns {
-				names = append(names, mutation.Columns[index].Name)
+			for index := range mutation.CreatedTable().Columns {
+				names = append(names, mutation.CreatedTable().Columns[index].Name)
 			}
 			require.Equal(t, testCase.expectedColumns, names)
 			if testCase.uniqueColumns != nil {
-				require.Len(t, mutation.Constraints, 1)
-				require.Equal(t, sqlmodel.ConstraintUnique, mutation.Constraints[0].Kind)
-				require.Equal(t, testCase.uniqueColumns, mutation.Constraints[0].Columns)
+				table := mutation.CreatedTable()
+				require.Len(t, table.Constraints, 1)
+				require.Equal(t, sqlmodel.ConstraintUnique, table.Constraints[0].Kind)
+				require.Equal(t, testCase.uniqueColumns, table.Constraints[0].Columns)
 			}
 		})
 	}
@@ -559,11 +565,12 @@ func TestPostgreSQLKeepsColumnsNamedIndexAndFamily(t *testing.T) {
 	engine := postgres.New()
 	statements, err := engine.ParseStatements(t.Context(), "CREATE TABLE t (id int PRIMARY KEY, index int, family text)")
 	require.NoError(t, err)
-	mutation, err := engine.ApplyDDL(t.Context(), statements[0])
+	mutation, err := engine.ApplyDDL(t.Context(), nil, statements[0])
 	require.NoError(t, err)
-	require.Len(t, mutation.Columns, 3)
-	require.Equal(t, "index", mutation.Columns[1].Name)
-	require.Equal(t, "family", mutation.Columns[2].Name)
+	table := mutation.CreatedTable()
+	require.Len(t, table.Columns, 3)
+	require.Equal(t, "index", table.Columns[1].Name)
+	require.Equal(t, "family", table.Columns[2].Name)
 }
 
 func TestCockroachDBLeavesOutFunctionsItLacks(t *testing.T) {
@@ -719,10 +726,8 @@ func analyseResolutionFixture(
 	generator, err := app.New(New())
 	require.NoError(t, err)
 
-	report, err := generator.Vet(t.Context(), app.Input{
-		Migrations:   os.DirFS(caseDirectory),
-		MigrationDir: "migrations",
-		QueryDir:     "queries",
+	report, err := generator.Preflight(t.Context(), app.Input{
+		AnalysisInput: app.AnalysisInput{Migrations: os.DirFS(caseDirectory), MigrationDir: "migrations", QueryDir: "queries"},
 	})
 	require.NoError(t, err)
 
@@ -762,10 +767,12 @@ func TestAddedPrimaryKeysReplaceTheHiddenOne(t *testing.T) {
 			engine := New()
 			statements, err := engine.ParseStatements(t.Context(), testCase.sql)
 			require.NoError(t, err)
-			mutation, err := engine.ApplyDDL(t.Context(), statements[0])
+			mutation, err := engine.ApplyDDL(t.Context(), nil, statements[0])
 			require.NoError(t, err)
 
-			assert.Equal(t, testCase.wantReplace, mutation.ReplacesHiddenKey)
+			replaces := mutation.Kind() == ast.MutationAlterTableAddConstraint && len(mutation.Op.(*ast.AddConstraint).PrimaryKey) > 0 &&
+				engine.Info().DDL.AddedPrimaryKeyReplacesHidden
+			assert.Equal(t, testCase.wantReplace, replaces)
 		})
 	}
 }
@@ -787,9 +794,9 @@ func TestNamingTheHiddenRowIDIsLinearInTheDeclaredColumns(t *testing.T) {
 		return func() {
 			statements, err := engine.ParseStatements(t.Context(), sql)
 			require.NoError(t, err)
-			mutation, err := engine.ApplyDDL(t.Context(), statements[0])
+			mutation, err := engine.ApplyDDL(t.Context(), nil, statements[0])
 			require.NoError(t, err)
-			require.Equal(t, []string{wantName}, mutation.PrimaryKey)
+			require.Equal(t, []string{wantName}, mutation.CreatedTable().PrimaryKey)
 		}
 	}
 

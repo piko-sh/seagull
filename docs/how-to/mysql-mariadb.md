@@ -10,7 +10,7 @@ order: 690
 
 # Use MySQL and MariaDB
 
-Use the exact `mysql` or `mariadb` dialect and the database/sql emitter. This example registers a boat once with `INSERT IGNORE` and checks whether a later registration was skipped.
+MySQL and MariaDB each have their own dialect, and both generate code through the database/sql emitter. This guide registers a boat once with `INSERT IGNORE` and checks whether a later registration of the same boat was skipped.
 
 ## Configure the connection and duplicate handling
 
@@ -25,7 +25,7 @@ INSERT IGNORE INTO boats (registration, name, kit) VALUES (?, ?, ?);
 
 ## Check whether the registration was inserted
 
-Run `sgl generate`, construct `store.New(database)`, and inspect the affected-row count. Use the [example caller](../../examples/mysql/039_mysql_dialect_features/example.go) for the surrounding registration loop and error handling:
+Run `sgl generate`, construct `store.New(database)`, and inspect the affected-row count, which is zero when the insert was ignored. The [example caller](../../examples/mysql/039_mysql_dialect_features/example.go) holds the surrounding registration loop and error handling:
 
 ```go
 	for _, boat := range boats {
@@ -41,7 +41,7 @@ Run `sgl generate`, construct `store.New(database)`, and inspect the affected-ro
 	}
 ```
 
-Use `ON DUPLICATE KEY UPDATE` when an existing row should change instead. MariaDB’s `RETURNING` support does not extend to MySQL; choose the command for your exact write form.
+Use `ON DUPLICATE KEY UPDATE` when an existing row should change instead. MariaDB supports `RETURNING` but MySQL does not, so choose the command for your exact write form.
 
 ## Check the MySQL write behaviour
 
@@ -52,7 +52,7 @@ cd examples/mysql/039_mysql_dialect_features
 go test .
 ```
 
-Set `SGL_EXAMPLE_DSN` to a disposable database before running this server-backed test; without it, the test skips. See [running examples](run-examples.md) for connection setup.
+Set `SGL_EXAMPLE_DSN` to a disposable database before you run this server-backed test, because the test skips without it. See [running examples](run-examples.md) for connection setup.
 
 The complete example produces:
 
@@ -74,8 +74,10 @@ GROUP_CONCAT   PZ3003 Gull Wing  crossings 1 (uint32), crew: Kerensa the skipper
 
 ## Match SQL mode and transaction semantics
 
-In the default SQL mode, double quotes delimit strings and `||` is logical OR. Use `CONCAT` for concatenation. If the server enables `ANSI_QUOTES`, set `dialect_options.ansi_quotes: true` so generation and migration splitting agree with it.
+In the default SQL mode, double quotes delimit strings and `||` is logical OR, so use `CONCAT` for concatenation. If the server enables `ANSI_QUOTES`, set `dialect_options.ansi_quotes: true` so generation and migration splitting agree with it.
 
-MySQL and MariaDB DDL may commit implicitly. Keep migration recovery separate from transaction rollback, and preserve the dialect’s `DELIMITER` handling for procedural bodies.
+Behaviour also differs between server releases, so set `dialect_options.server_version` to yours, for example `"8.4"`. MySQL 8.4 ignores inline `REFERENCES` clauses and accepts `md5`, while MySQL 9 treats those clauses as foreign keys and has removed `md5`. Without the option, Seagull assumes MySQL 9.7.4 or MariaDB 12.3.3. See [MySQL version differences](../reference/dialects/mysql.md#versions) for the full list.
 
-See the [dialects/mysql reference](../reference/dialects/mysql.md) for the complete contract. The [example browser](https://seagull.sh/examples/) exposes other engine variants; use their actual SQL rather than changing only the dialect name.
+Because MySQL and MariaDB DDL may commit implicitly, a failed migration cannot rely on transaction rollback, so plan its recovery separately and preserve the dialect’s `DELIMITER` handling for procedural bodies.
+
+See the [dialects/mysql reference](../reference/dialects/mysql.md) for the complete contract. The [example browser](https://seagull.sh/examples/) has variants of this example for other engines, so copy their SQL rather than only changing the dialect name.

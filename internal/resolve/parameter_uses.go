@@ -24,7 +24,6 @@ import (
 
 	"seagull.sh/seagull/internal/diag"
 	"seagull.sh/seagull/internal/dialect/ast"
-	"seagull.sh/seagull/internal/directive"
 	"seagull.sh/seagull/internal/sqlmodel"
 )
 
@@ -39,7 +38,7 @@ type problemSet struct {
 
 // add collects a problem unless it was collected before.
 //
-// Takes problem (*Error) which is the problem; nil adds nothing.
+// Takes problem (*Error) which is the problem, where nil adds nothing.
 func (set *problemSet) add(problem *Error) {
 	if problem == nil || set.reported[*problem] {
 		return
@@ -59,7 +58,7 @@ func (set *problemSet) add(problem *Error) {
 // Returns bool which is false when the use fixes no type.
 func (r *TypeResolver) directUse(raw ast.RawParameterReference, scope *ScopeChain) (sqlmodel.SQLType, bool) {
 	unknown := sqlmodel.NewSQLType(sqlmodel.TypeCategoryUnknown, "")
-	if raw.CastType != nil || raw.ColumnReference == nil || raw.EnclosingFunctionName != "" || r.assigned.partial[raw.Number] {
+	if raw.CastType != nil || raw.ColumnReference == nil || raw.EnclosingFunctionName != "" || r.params.assigned.partial[raw.Number] {
 		return unknown, false
 	}
 	if raw.Context != sqlmodel.ParameterContextAssignment && raw.Context != sqlmodel.ParameterContextComparison {
@@ -69,7 +68,7 @@ func (r *TypeResolver) directUse(raw ast.RawParameterReference, scope *ScopeChai
 	if err != nil || column == nil {
 		return unknown, false
 	}
-	if compared, found := r.parameterComparisons[raw.Number]; found && raw.Context == sqlmodel.ParameterContextComparison &&
+	if compared, found := r.params.compared.values[raw.Number]; found && raw.Context == sqlmodel.ParameterContextComparison &&
 		compared.sqlType.Category != column.SQLType.Category {
 		return unknown, false
 	}
@@ -80,7 +79,7 @@ func (r *TypeResolver) directUse(raw ast.RawParameterReference, scope *ScopeChai
 // converts between only explicitly. The first direct use establishes the reference type.
 //
 // Takes directTypes (map[int]sqlmodel.SQLType) which maps each parameter to the type its
-// first such use fixes; the use is recorded there when it is the first.
+// first such use fixes. The use is recorded there when it is the first.
 // Takes existing (*sqlmodel.QueryParameter) which is the parameter as typed so far, or
 // nil.
 // Takes raw (ast.RawParameterReference) which is the use being merged.
@@ -132,14 +131,14 @@ func (r *TypeResolver) typeFlatParameter(ctx context.Context, raw ast.RawParamet
 			sqlType, nullable, resolveError = armType, armNullable, nil
 		}
 	}
-	if compared, found := r.parameterComparisons[raw.Number]; found && compared.nullable {
+	if compared, found := r.params.compared.values[raw.Number]; found && compared.nullable {
 		nullable = true
 	}
 	return sqlType, nullable, resolveError
 }
 
-// fallbackParameterName names a parameter nothing it is compared with names: after the
-// argument a function's signature declares it as, limit or offset, or its position.
+// fallbackParameterName names a parameter that nothing it is compared with names, after
+// the argument a function's signature declares it as, limit or offset, or its position.
 //
 // Takes raw (ast.RawParameterReference) which is the parameter.
 //
@@ -164,8 +163,8 @@ func (r *TypeResolver) fallbackParameterName(raw ast.RawParameterReference) stri
 // a column by its position the column as its target, unless the dialect recorded one or a
 // cast types it.
 //
-// Takes rawParameters ([]ast.RawParameterReference) which are the parameters; they are
-// copied, never changed.
+// Takes rawParameters ([]ast.RawParameterReference) which are the parameters. They are
+// copied and never changed.
 // Takes targets (map[int]ast.ColumnReference) which maps parameter numbers to columns.
 //
 // Returns []ast.RawParameterReference which holds the parameters with their targets.
@@ -185,7 +184,7 @@ func assignPositionalTargets(rawParameters []ast.RawParameterReference, targets 
 	return assigned
 }
 
-// typeLabel names a type for a message: its engine name, or its category when it has
+// typeLabel names a type for a message by its engine name, or by its category when it has
 // none.
 //
 // Takes sqlType (sqlmodel.SQLType) which is the type.
@@ -198,30 +197,29 @@ func typeLabel(sqlType sqlmodel.SQLType) string {
 	return sqlType.Category.String()
 }
 
-// declaredParameterName returns the name a query gives a parameter itself: the name its
-// binding directive gives, or the placeholder's own name.
+// declaredParameterName returns the binding directive's name or the placeholder's own
+// name.
 //
 // Takes raw (ast.RawParameterReference) which is the parameter.
-// Takes directiveNumberMap (map[int]*directive.ParameterDirective) which specifies
-// directives keyed by number.
-// Takes directiveNameMap (map[string]*directive.ParameterDirective) which specifies
-// directives keyed by name.
+// Takes hintsByNumber (map[int]*ParameterHint) which specifies directives keyed by
+// number.
+// Takes hintsByName (map[string]*ParameterHint) which specifies directives keyed by name.
 //
 // Returns string which is the name.
 // Returns bool which is false when the query names the parameter nowhere.
 func declaredParameterName(
 	raw ast.RawParameterReference,
-	directiveNumberMap map[int]*directive.ParameterDirective,
-	directiveNameMap map[string]*directive.ParameterDirective,
+	hintsByNumber map[int]*ParameterHint,
+	hintsByName map[string]*ParameterHint,
 ) (string, bool) {
 	if raw.Name != "" {
-		if parameterDirective, exists := directiveNameMap[raw.Name]; exists {
-			return parameterDirective.Name, true
+		if hint, exists := hintsByName[raw.Name]; exists {
+			return hint.Name, true
 		}
 		return raw.Name, true
 	}
-	if parameterDirective, exists := directiveNumberMap[raw.Number]; exists {
-		return parameterDirective.Name, true
+	if hint, exists := hintsByNumber[raw.Number]; exists {
+		return hint.Name, true
 	}
 	return "", false
 }

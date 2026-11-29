@@ -46,7 +46,7 @@ func (p *parser) parseCreateTable() (*createTableStatement, error) {
 	return created, p.expectSymbol(symbolClose)
 }
 
-// parseTableElement parses one element of CREATE TABLE: a column definition or a
+// parseTableElement parses one element of CREATE TABLE, either a column definition or a
 // table-level PRIMARY KEY.
 //
 // Takes created (*createTableStatement) which receives the element.

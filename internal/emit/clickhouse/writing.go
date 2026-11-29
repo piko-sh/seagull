@@ -20,11 +20,14 @@ package clickhouse
 
 import (
 	"fmt"
+	"seagull.sh/seagull/internal/gogen/goast"
+	"strconv"
 
 	"seagull.sh/seagull/internal/diag"
 	"seagull.sh/seagull/internal/emit"
 	"seagull.sh/seagull/internal/emit/internal/chvalues"
 	"seagull.sh/seagull/internal/gogen"
+	"seagull.sh/seagull/internal/gomodel"
 	"seagull.sh/seagull/internal/sqlmodel"
 )
 
@@ -33,10 +36,10 @@ import (
 // package needs its file.
 //
 // Takes queries ([]*sqlmodel.AnalysedQuery) which are the request's queries.
-// Takes types (sqlmodel.GoTypeResolver) which maps the request's SQL types.
+// Takes types (gomodel.GoTypeResolver) which maps the request's SQL types.
 //
 // Returns bool which is true when a query appends such a value.
-func appendsThroughConversion(queries []*sqlmodel.AnalysedQuery, types sqlmodel.GoTypeResolver) bool {
+func appendsThroughConversion(queries []*sqlmodel.AnalysedQuery, types gomodel.GoTypeResolver) bool {
 	for _, query := range queries {
 		if appendsColumns(query) && appendsRowThroughConversion(query, types) {
 			return true
@@ -50,17 +53,89 @@ func appendsThroughConversion(queries []*sqlmodel.AnalysedQuery, types sqlmodel.
 // Overrides and values checked by chvalues.Appends use sglAppendNativeRow.
 //
 // Takes query (*sqlmodel.AnalysedQuery) which is the query.
-// Takes types (sqlmodel.GoTypeResolver) which maps the request's SQL types.
+// Takes types (gomodel.GoTypeResolver) which maps the request's SQL types.
 //
 // Returns bool which is true when a parameter's value is appended through it.
-func appendsRowThroughConversion(query *sqlmodel.AnalysedQuery, types sqlmodel.GoTypeResolver) bool {
+func appendsRowThroughConversion(query *sqlmodel.AnalysedQuery, types gomodel.GoTypeResolver) bool {
 	for index := range query.Parameters {
 		parameter := &query.Parameters[index]
-		if chvalues.Appends(&parameter.SQLType) || gogen.OverrideChosen(types, parameter.GoTypeOverride, parameter.SQLType) {
+		if chvalues.Appends(&parameter.SQLType) || gogen.OverrideChosen(types, gomodel.ParameterOverride(types, parameter), parameter.SQLType) {
 			return true
 		}
 	}
 	return false
+}
+
+// nativeColumnBatch reports whether every row item takes an exact typed column slice.
+//
+// Takes query (*sqlmodel.AnalysedQuery) which supplies the query being generated.
+// Takes types (gomodel.GoTypeResolver) which resolves SQL types to Go types.
+//
+// Returns bool which reports whether every field supports column-wise append.
+func nativeColumnBatch(query *sqlmodel.AnalysedQuery, types gomodel.GoTypeResolver) bool {
+	if !appendsColumns(query) {
+		return false
+	}
+	for i := range query.Parameters {
+		if _, ok := nativeColumnType(&query.Parameters[i], types); !ok {
+			return false
+		}
+	}
+	return len(query.Parameters) != 0
+}
+
+// nativeColumnType matches the exact slice element accepted by clickhouse-go for a native
+// SQL column. Defined representations and conversion wrappers keep row binding.
+//
+// Takes parameter (*sqlmodel.QueryParameter) which describes the SQL parameter.
+// Takes types (gomodel.GoTypeResolver) which resolves SQL types to Go types.
+//
+// Returns gomodel.GoType which is the resolved element type.
+// Returns bool which reports whether the native column accepts that type.
+func nativeColumnType(parameter *sqlmodel.QueryParameter, types gomodel.GoTypeResolver) (gomodel.GoType, bool) {
+	sqlType := parameter.SQLType
+	if parameter.Nullable || parameter.IsSlice || sqlType.Nullable || gomodel.ParameterOverride(types, parameter) != nil {
+		return gomodel.GoType{}, false
+	}
+	goType := goast.ResolveGoType(sqlType, false, types)
+	pkg, name := nativeColumnElement(&sqlType)
+	return goType, name != "" && goType.Composite == nil && goType.Package == pkg && goType.Name == name
+}
+
+// nativeColumnElement returns the exact element accepted by the column's Append codec.
+//
+// Takes sqlType (*sqlmodel.SQLType) which describes the SQL type.
+//
+// Returns string which is the element's import path, empty for a built-in type.
+// Returns string which is the element type name, empty for an unsupported column.
+func nativeColumnElement(sqlType *sqlmodel.SQLType) (pkg, name string) {
+	const maxIntegerBits = 64
+	switch sqlType.Category {
+	case sqlmodel.TypeCategoryInteger:
+		if sqlType.Width > maxIntegerBits {
+			break
+		}
+		prefix := "int"
+		if sqlType.Unsigned {
+			prefix = "uint"
+		}
+		return "", prefix + strconv.Itoa(sqlType.Width)
+	case sqlmodel.TypeCategoryFloat:
+		return "", "float" + strconv.Itoa(sqlType.Width)
+	case sqlmodel.TypeCategoryText:
+		return "", "string"
+	case sqlmodel.TypeCategoryBoolean:
+		return "", "bool"
+	case sqlmodel.TypeCategoryTemporal:
+		if sqlType.Temporal == sqlmodel.TemporalKindDate || sqlType.Temporal == sqlmodel.TemporalKindTimestamp {
+			return "time", "Time"
+		}
+	case sqlmodel.TypeCategoryUUID:
+		return "github.com/google/uuid", "UUID"
+	default:
+		return "", ""
+	}
+	return "", ""
 }
 
 // appendProblems identifies native batch columns with unsupported map keys.
@@ -94,7 +169,7 @@ func appendProblems(query *sqlmodel.AnalysedQuery) []emit.Problem {
 
 // undecodableMapKey finds nested Map keys the native driver cannot decode.
 //
-// Address, collection and Decimal keys are unsupported (verified on clickhouse-go v2.48).
+// Address and collection keys are unsupported (verified on clickhouse-go v2.51).
 //
 // Takes sqlType (*sqlmodel.SQLType) which is the type.
 // Takes depth (int) which is how deep the type is nested.
@@ -144,8 +219,6 @@ func undecodableKey(key *sqlmodel.SQLType) (string, bool) {
 		return "a Tuple", true
 	case sqlmodel.TypeCategoryMap:
 		return "a Map", true
-	case sqlmodel.TypeCategoryDecimal:
-		return "a Decimal", true
 	default:
 		return "", false
 	}

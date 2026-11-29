@@ -1,0 +1,337 @@
+[
+  {
+    "Command": "many",
+    "Filename": "places.sql",
+    "Line": 1,
+    "Name": "Similar",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "places",
+            "Schema": "public"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int8",
+          "Width": 64
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "places",
+        "SourceTable": "places"
+      }
+    ],
+    "Parameters": [
+      {
+        "Context": "comparison",
+        "Kind": "none",
+        "Name": "label",
+        "Number": 1,
+        "Origin": {
+          "Column": "label",
+          "Table": {
+            "Name": "places",
+            "Schema": "public"
+          }
+        },
+        "SQLType": {
+          "Category": "text",
+          "EngineName": "text"
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: Similar, command: many)\nSELECT id FROM places WHERE label % $1;",
+    "Template": "SELECT ⟨c0:id⟩ FROM places WHERE label % ⟨p0⟩;⟨arguments p0⟩"
+  },
+  {
+    "Command": "many",
+    "Filename": "places.sql",
+    "Line": 4,
+    "Name": "WordSimilar",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "places",
+            "Schema": "public"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int8",
+          "Width": 64
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "places",
+        "SourceTable": "places"
+      }
+    ],
+    "Parameters": [
+      {
+        "Context": "comparison",
+        "Kind": "none",
+        "Name": "label",
+        "Number": 1,
+        "Origin": {
+          "Column": "label",
+          "Table": {
+            "Name": "places",
+            "Schema": "public"
+          }
+        },
+        "SQLType": {
+          "Category": "text",
+          "EngineName": "text"
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: WordSimilar, command: many)\nSELECT id FROM places WHERE label %\u003e $1 OR label %\u003e\u003e $1;",
+    "Template": "SELECT ⟨c0:id⟩ FROM places WHERE label %\u003e ⟨p0⟩ OR label %\u003e\u003e ⟨p0⟩;⟨arguments p0⟩"
+  },
+  {
+    "Command": "many",
+    "Filename": "places.sql",
+    "Line": 7,
+    "Name": "Nearest",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "places",
+            "Schema": "public"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int8",
+          "Width": 64
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "places",
+        "SourceTable": "places"
+      },
+      {
+        "Name": "distance",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "float",
+          "EngineName": "float4",
+          "Width": 32
+        }
+      },
+      {
+        "Name": "word_distance",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "float",
+          "EngineName": "float4",
+          "Width": 32
+        }
+      },
+      {
+        "Name": "strict_distance",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "float",
+          "EngineName": "float4",
+          "Width": 32
+        }
+      },
+      {
+        "Name": "matched",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "boolean",
+          "EngineName": "bool"
+        }
+      }
+    ],
+    "Parameters": [
+      {
+        "Context": "comparison",
+        "Kind": "none",
+        "Name": "label",
+        "Number": 1,
+        "Origin": {
+          "Column": "label",
+          "Table": {
+            "Name": "places",
+            "Schema": "public"
+          }
+        },
+        "SQLType": {
+          "Category": "text",
+          "EngineName": "text"
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "RowShape": {
+      "LiteralLimit": 5,
+      "PicksRows": true
+    },
+    "SQL": "-- sgl.query(name: Nearest, command: many)\nSELECT id, label \u003c-\u003e $1 AS distance, label \u003c\u003c-\u003e $1 AS word_distance, label \u003c\u003c\u003c-\u003e $1 AS strict_distance, label % $1 AS matched\nFROM places\nORDER BY label \u003c-\u003e $1\nLIMIT 5;",
+    "Template": "SELECT ⟨c0:id⟩, ⟨c1 aliased:label \u003c-\u003e ⟨p0⟩⟩ AS distance, ⟨c2 aliased:label \u003c\u003c-\u003e ⟨p0⟩⟩ AS word_distance, ⟨c3 aliased:label \u003c\u003c\u003c-\u003e ⟨p0⟩⟩ AS strict_distance, ⟨c4 aliased:label % ⟨p0⟩⟩ AS matched\\nFROM places\\nORDER BY label \u003c-\u003e ⟨p0⟩\\nLIMIT 5;⟨arguments p0⟩"
+  },
+  {
+    "Command": "many",
+    "Filename": "places.sql",
+    "Line": 13,
+    "Name": "Scores",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "places",
+            "Schema": "public"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int8",
+          "Width": 64
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "places",
+        "SourceTable": "places"
+      },
+      {
+        "Name": "score",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "float",
+          "EngineName": "float4",
+          "Width": 32
+        }
+      },
+      {
+        "Name": "word_score",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "float",
+          "EngineName": "float4",
+          "Width": 32
+        }
+      },
+      {
+        "Name": "grams",
+        "SQLType": {
+          "Category": "array",
+          "ElementType": {
+            "Category": "text",
+            "EngineName": "text",
+            "Nullable": true
+          },
+          "EngineName": "text[]"
+        }
+      }
+    ],
+    "Parameters": [
+      {
+        "Context": "function-argument",
+        "Kind": "none",
+        "Name": "p1",
+        "Number": 1,
+        "SQLType": {
+          "Category": "text",
+          "EngineName": "text"
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: Scores, command: many)\nSELECT id, similarity(label, $1) AS score, word_similarity($1, label) AS word_score, show_trgm(label) AS grams FROM places;",
+    "Template": "SELECT ⟨c0:id⟩, ⟨c1 aliased:similarity(label, ⟨p0⟩)⟩ AS score, ⟨c2 aliased:word_similarity(⟨p0⟩, label)⟩ AS word_score, ⟨c3 aliased:show_trgm(label)⟩ AS grams FROM places;⟨arguments p0⟩"
+  },
+  {
+    "Command": "many",
+    "Filename": "places.sql",
+    "Line": 16,
+    "Name": "Remainders",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "places",
+            "Schema": "public"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int8",
+          "Width": 64
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "places",
+        "SourceTable": "places"
+      },
+      {
+        "Name": "remainder",
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int4",
+          "Width": 32
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: Remainders, command: many)\nSELECT id, stock % 7 AS remainder FROM places WHERE stock % 2 = 0;",
+    "Template": "SELECT ⟨c0:id⟩, ⟨c1 aliased:stock % 7⟩ AS remainder FROM places WHERE stock % 2 = 0;"
+  },
+  {
+    "Command": "many",
+    "Filename": "places.sql",
+    "Line": 19,
+    "Name": "OtherDistances",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "places",
+            "Schema": "public"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int8",
+          "Width": 64
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "places",
+        "SourceTable": "places"
+      },
+      {
+        "Name": "followed",
+        "SQLType": {
+          "Category": "text",
+          "EngineName": "tsquery"
+        }
+      },
+      {
+        "Name": "distance",
+        "SQLType": {
+          "Category": "float",
+          "EngineName": "float8",
+          "Width": 64
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: OtherDistances, command: many)\nSELECT id, query \u003c-\u003e query AS followed, spot \u003c-\u003e point(0, 0) AS distance FROM places;",
+    "Template": "SELECT ⟨c0:id⟩, ⟨c1 aliased:query \u003c-\u003e query⟩ AS followed, ⟨c2 aliased:spot \u003c-\u003e point(0, 0)⟩ AS distance FROM places;"
+  }
+]

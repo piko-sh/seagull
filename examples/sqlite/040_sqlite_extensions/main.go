@@ -17,7 +17,7 @@
 // strip others of their rights and dignity.
 
 // Command 040_sqlite_extensions applies its migrations to a SQLite database, then runs
-// the example in example.go: a harbour guide is searched with FTS5, R*Tree and json_each,
+// the example in example.go. It searches a harbour guide with FTS5, R*Tree and json_each,
 // and a generated column counts each place's tags.
 //
 // Run it with `go run .`, or `go run . -db harbour.db` to keep the database.

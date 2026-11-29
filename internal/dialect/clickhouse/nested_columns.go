@@ -39,10 +39,10 @@ const (
 // declares several columns with.
 //
 // ClickHouse stores a Nested(x T, y U) column n as one array column per field, n.x of
-// type Array(T) and n.y of type Array(U): DESCRIBE, SELECT * and an INSERT's column list
+// type Array(T) and n.y of type Array(U). DESCRIBE, SELECT * and an INSERT's column list
 // see those, and DROP COLUMN n drops them all. A query may still name n itself, which
-// reads the fields as one array of tuples, so n is kept as a hidden column of that type:
-// it can be named, but SELECT * leaves it out.
+// reads the fields as one array of tuples, so n is kept as a hidden column of that type,
+// which can be named but which SELECT * leaves out.
 //
 // Returns []sqlmodel.Column which holds the column, or the columns a Nested column is
 // stored as.
@@ -77,9 +77,9 @@ func (p *parser) parseColumnPath() (string, error) {
 	return name, nil
 }
 
-// nestedColumns returns the columns ClickHouse stores a Nested column as: the column
-// itself, hidden, typed as the array of tuples it reads as, and one array column per
-// field, named after the column and the field.
+// nestedColumns returns the columns ClickHouse stores a Nested column as. These are the
+// column itself, hidden and typed as the array of tuples it reads as, and one array
+// column per field, named after the column and the field.
 //
 // Takes column (*sqlmodel.Column) which is the Nested column, typed as an array of
 // tuples.

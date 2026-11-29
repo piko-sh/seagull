@@ -32,12 +32,12 @@ const (
 	usingJoinTable = "item_labels"
 
 	// usingJoinColumnCount is the number of columns SELECT * returns over items JOIN
-	// item_labels USING (id): id once, then each table's name.
+	// item_labels USING (id). The columns are id once, then each table's name.
 	usingJoinColumnCount = 3
 )
 
 // checkUsingJoinColumnAppearsOnce checks that a join with a USING clause merges the
-// column it names: SELECT * returns it once, so the generated row has as many fields as
+// column it names. SELECT * returns it once, so the generated row has as many fields as
 // the database returns columns, and naming it without a qualifier is not ambiguous.
 //
 // The check joins the base migration's items table with a copy of it named item_labels,
@@ -81,7 +81,8 @@ func checkUsingJoinColumnAppearsOnce(ctx context.Context, _ checkEnvironment, fi
 }
 
 // starColumnProblems describes how a SELECT * over items JOIN item_labels USING (id)
-// differs from the three columns the database returns: id once, then each table's name.
+// differs from the three columns the database returns, id once and then each table's
+// name.
 //
 // Takes columns ([]sqlmodel.OutputColumn) which are the query's output columns.
 //

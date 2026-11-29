@@ -5,6 +5,7 @@
     "Filename": "accounts.sql",
     "Line": 10,
     "Message": "query \"ArchiveAccount\" uses command \"exec\" but produces 1 output columns",
+    "Origin": "query",
     "Severity": "warning"
   }
 ]

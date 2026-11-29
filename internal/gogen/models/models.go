@@ -30,6 +30,7 @@ import (
 	"seagull.sh/seagull/internal/emit"
 	"seagull.sh/seagull/internal/emit/emitkit"
 	"seagull.sh/seagull/internal/gogen/goast"
+	"seagull.sh/seagull/internal/gomodel"
 	"seagull.sh/seagull/internal/observe"
 	"seagull.sh/seagull/internal/sqlmodel"
 )
@@ -57,21 +58,18 @@ type tableKey struct {
 // GenerateWithReferences generates models.go with the table models and named enum and
 // struct types the naming plan declares, so rows and parameters using those types share
 // their declarations. It records the models' identifiers before formatting and observes
-// the formatting stage; a nil reference map records none.
+// the formatting stage, and a nil reference map records none.
 //
-// Takes packageName (string) which names the generated Go package.
-// Takes catalogue (*sqlmodel.Catalogue) which holds the schema models to emit.
-// Takes mappings (sqlmodel.GoTypeResolver) which resolves SQL column types to Go types.
-// Takes naming (*emit.Naming) which holds the planned Go names.
-// Takes style (*emit.Style) which controls the emitted model form.
+// Takes request (*emit.Request) which supplies the package settings and analysed queries.
 // Takes referenced (map[string]struct{}) which contains identifiers already used by
 // generated query declarations.
 //
-// Returns []sqlmodel.GeneratedFile which holds the models.go file, or nothing when the
+// Returns []gomodel.GeneratedFile which holds the models.go file, or nothing when the
 // package declares no model and no named type.
 // Returns error when the context is done, or model generation or formatting fails.
-func GenerateWithReferences(ctx context.Context, packageName string, catalogue *sqlmodel.Catalogue, mappings sqlmodel.GoTypeResolver,
-	naming *emit.Naming, style *emit.Style, referenced map[string]struct{}) ([]sqlmodel.GeneratedFile, error) {
+func GenerateWithReferences(ctx context.Context, request *emit.Request, referenced map[string]struct{}) ([]gomodel.GeneratedFile, error) {
+	packageName, catalogue, mappings := request.Package, request.Catalogue, request.Types
+	naming, style := &request.Naming, &request.Style
 	if cause := context.Cause(ctx); cause != nil {
 		return nil, fmt.Errorf("generating models: %w", cause)
 	}
@@ -84,7 +82,7 @@ func GenerateWithReferences(ctx context.Context, packageName string, catalogue *
 		if !found {
 			return nil, fmt.Errorf("model %s names table %s.%s, which the catalogue does not hold", model.Type, model.Schema, model.Relation)
 		}
-		declarations = append(declarations, buildModelStruct(table, model, mappings, tracker, style))
+		declarations = append(declarations, buildModelStruct(table, model, request, tracker))
 	}
 	for index := range naming.Types {
 		declarations = append(declarations, buildNamedType(&naming.Types[index], mappings, tracker, style)...)
@@ -97,16 +95,12 @@ func GenerateWithReferences(ctx context.Context, packageName string, catalogue *
 		maps.Copy(referenced, goast.UnqualifiedIdentifiers(declarations))
 	}
 	_, end := observe.From(ctx).Start(ctx, observe.StageFormat)
-	content, err := goast.FormatFileWithAST(packageName, tracker, declarations)
+	content, err := goast.FormatDocumentedFile(packageName, "", tracker, declarations, style.ModernIdioms, fieldDocumentation(tables, naming, style))
 	end(err)
 	if err != nil {
 		return nil, fmt.Errorf("formatting models file: %w", err)
 	}
-	content, err = goast.DocumentFields(content, fieldDocumentation(tables, naming, style))
-	if err != nil {
-		return nil, fmt.Errorf("documenting models file: %w", err)
-	}
-	return []sqlmodel.GeneratedFile{{Name: modelsFile, Content: content}}, nil
+	return []gomodel.GeneratedFile{{Name: modelsFile, Content: content}}, nil
 }
 
 // fieldDocumentation returns the doc comment of every model field whose column has a
@@ -167,19 +161,18 @@ func tablesByName(catalogue *sqlmodel.Catalogue) map[tableKey]*sqlmodel.Table {
 //
 // Takes table (*sqlmodel.Table) which defines the table schema.
 // Takes model (*emit.ModelNaming) which names the struct and its fields.
-// Takes mappings (sqlmodel.GoTypeResolver) which defines SQL-to-Go type mappings.
+// Takes request (*emit.Request) which supplies the package settings and analysed queries.
 // Takes tracker (*goast.ImportTracker) which collects required imports.
-// Takes style (*emit.Style) which shapes the fields' struct tags and says whether the
-// struct carries its table's comment.
 //
 // Returns ast.Decl which is the type declaration for the model struct.
-func buildModelStruct(table *sqlmodel.Table, model *emit.ModelNaming, mappings sqlmodel.GoTypeResolver, tracker *goast.ImportTracker, style *emit.Style) ast.Decl {
+func buildModelStruct(table *sqlmodel.Table, model *emit.ModelNaming, request *emit.Request, tracker *goast.ImportTracker) ast.Decl {
+	style, mappings := &request.Style, request.Types
 	var sourceNames []string
 	var columnTags []map[string]string
 	for index := range table.Columns {
 		if model.Fields[index] != "" {
 			sourceNames = append(sourceNames, table.Columns[index].Name)
-			columnTags = append(columnTags, table.Columns[index].StructTags)
+			columnTags = append(columnTags, request.ColumnFieldTags[&table.Columns[index]])
 		}
 	}
 	tags := emitkit.FieldTags(style, sourceNames, columnTags)
@@ -194,7 +187,7 @@ func buildModelStruct(table *sqlmodel.Table, model *emit.ModelNaming, mappings s
 			nullable = *column.NullableOverride
 		}
 		goType := goast.ResolveGoType(column.ValueType(), nullable, mappings)
-		if override := goast.NullableOverride(column.GoTypeOverride, column.ValueType(), nullable); override != nil {
+		if override := goast.NullableOverride(gomodel.ColumnOverride(mappings, column), column.ValueType(), nullable); override != nil {
 			goType = *override
 		}
 		fields = append(fields, &ast.Field{
@@ -229,35 +222,28 @@ func documentation(style *emit.Style, comment string) *ast.CommentGroup {
 // types and SQL nullability.
 //
 // Takes named (*emit.NamedType) which is the named type.
-// Takes mappings (sqlmodel.GoTypeResolver) which maps the struct's field types.
+// Takes mappings (gomodel.GoTypeResolver) which maps the struct's field types.
 // Takes tracker (*goast.ImportTracker) which collects required imports.
 // Takes style (*emit.Style) which shapes a struct's struct tags.
 //
 // Returns []ast.Decl which holds the declarations.
-func buildNamedType(named *emit.NamedType, mappings sqlmodel.GoTypeResolver, tracker *goast.ImportTracker, style *emit.Style) []ast.Decl {
+func buildNamedType(named *emit.NamedType, mappings gomodel.GoTypeResolver, tracker *goast.ImportTracker, style *emit.Style) []ast.Decl {
 	if named.SQLType.Category == sqlmodel.TypeCategoryEnum {
 		return buildNamedEnum(named)
 	}
-	structFields := named.SQLType.StructFields
-	sourceNames := make([]string, len(structFields))
-	for index := range structFields {
-		sourceNames[index] = structFields[index].Name
-	}
-	tags := emitkit.FieldTags(style, sourceNames, nil)
-	fields := make([]*ast.Field, 0, len(structFields))
-	for index := range structFields {
-		fieldType := structFields[index].SQLType
-		goType := sqlmodel.NullAsPointer(goast.ResolveGoType(fieldType, fieldType.Nullable, mappings))
-		fields = append(fields, &ast.Field{
-			Names: []*ast.Ident{goastutil.CachedIdent(named.Fields[index])},
-			Type:  tracker.AddType(goType),
-			Tag:   goast.TagLiteral(emitkit.TagForType(tags[index], goType)),
-		})
+	resolved := emitkit.NamedStructFields(named, mappings, style)
+	fields := make([]*ast.Field, len(resolved))
+	for i, field := range resolved {
+		fields[i] = &ast.Field{
+			Names: []*ast.Ident{goastutil.CachedIdent(field.Name)},
+			Type:  tracker.AddType(field.Type),
+			Tag:   goast.TagLiteral(field.Tag),
+		}
 	}
 	return []ast.Decl{goastutil.GenDeclType(named.Name, goastutil.StructType(fields...))}
 }
 
-// buildNamedEnum constructs a named enum type: the string type, its constants, and its
+// buildNamedEnum constructs a named enum type as a string type with its constants and its
 // Valid method.
 //
 // Takes named (*emit.NamedType) which is the enum's named type.
@@ -284,8 +270,8 @@ func buildNamedEnum(named *emit.NamedType) []ast.Decl {
 	return append(declarations, validMethod(named.Name, nil))
 }
 
-// validMethod constructs an enum type's Valid method: true for a declared value, and
-// false for any other text.
+// validMethod constructs an enum type's Valid method, which returns true for a declared
+// value, and false for any other text.
 //
 // Takes typeName (string) which is the enum's type.
 // Takes cases ([]ast.Expr) which are its constants.

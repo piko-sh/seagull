@@ -68,8 +68,9 @@ func (a *QueryAnalyser) applyRowType(
 	return nil
 }
 
-// modelTable finds the table a model: keyword names, optionally schema-qualified, whose
-// model stands for it: the table itself, or for a partition the table it partitions.
+// modelTable finds the table whose model stands for the one a model: keyword names,
+// optionally schema-qualified. That is the table itself or, for a partition, the table it
+// partitions.
 //
 // Takes written (string) which is the table as the keyword writes it.
 //
@@ -96,8 +97,8 @@ func (a *QueryAnalyser) modelTable(written string) (*sqlmodel.Table, string) {
 	}
 }
 
-// rowTypeProblem says why a query's rows cannot be read into a struct a keyword names:
-// the query returns no rows, or embeds a table.
+// rowTypeProblem says why a query's rows cannot be read into a struct a keyword names,
+// which is that the query returns no rows, or embeds a table.
 //
 // Takes query (*sqlmodel.AnalysedQuery) which is the query.
 // Takes keyword (string) which is the keyword, model or row.

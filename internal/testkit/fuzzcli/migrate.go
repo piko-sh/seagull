@@ -30,11 +30,13 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+
+	"seagull.sh/seagull/internal/testkit/fuzzversions"
 )
 
 const (
 	// migrateVersion is the first byte of a migrate workflow input.
-	migrateVersion = 1
+	migrateVersion = fuzzversions.CLIMigrate
 
 	// migrateHeader is how many bytes precede the operations.
 	migrateHeader = 3
@@ -247,6 +249,7 @@ func (model *migrateModel) addMigration(down bool) {
 // operate runs the operation a byte chooses and checks its exit status against the model,
 // which it updates.
 //
+// Takes t (testing.TB) which is the test.
 // Takes choice (byte) which chooses the operation and its argument.
 func (model *migrateModel) operate(t testing.TB, choice byte) {
 	t.Helper()
@@ -263,6 +266,7 @@ func (model *migrateModel) runUp(t testing.TB, _ int) {
 
 // runDown runs migrate down of one or two migrations.
 //
+// Takes t (testing.TB) which is the test.
 // Takes argument (int) which chooses how many to roll back.
 func (model *migrateModel) runDown(t testing.TB, argument int) {
 	t.Helper()
@@ -272,6 +276,7 @@ func (model *migrateModel) runDown(t testing.TB, argument int) {
 
 // runTo runs migrate to a version.
 //
+// Takes t (testing.TB) which is the test.
 // Takes argument (int) which chooses the target version.
 func (model *migrateModel) runTo(t testing.TB, argument int) {
 	t.Helper()
@@ -528,32 +533,57 @@ func MigrateSeeds() [][]byte {
 	return seeds
 }
 
-// RunMigrate runs a migrate workflow input against the command line and the model.
+// MigrationInput describes the bounded migrations and operations in one CLI workflow.
+type MigrationInput struct {
+	// Operations holds the operation bytes in execution order.
+	Operations []byte
+
+	// Migrations counts the migration files to create.
+	Migrations int
+
+	// Downs selects the migrations with down files by bit position.
+	Downs byte
+}
+
+// DecodeMigrate reads a CLI migration workflow. Extra operation bytes are ignored.
+//
+// Takes data ([]byte) which holds the encoded input.
+//
+// Returns MigrationInput which holds the decoded workflow and borrows its operation bytes
+// from data.
+// Returns bool which reports whether data has a valid header.
+func DecodeMigrate(_ string, data []byte) (MigrationInput, bool) {
+	if len(data) < migrateHeader || data[0] != migrateVersion {
+		return MigrationInput{}, false
+	}
+	return MigrationInput{
+		Migrations: int(data[migrationsByte])%maxMigrations + 1, Downs: data[downsByte],
+		Operations: data[migrateHeader:min(len(data), migrateHeader+maxOperations)],
+	}, true
+}
+
+// Run executes a decoded migrate workflow against the command line and the model.
 //
 // It replaces the project's migrations and seed with the model's, runs each chosen
 // operation and checks the exit status, the tables, the seed's rows and the reported
 // status after every step.
 //
-// Takes data ([]byte) which is the input.
+// Takes t (testing.TB) which reports a failed check.
 // Takes workspace (Workspace) which is an initialised project.
 // Takes dialect (Dialect) which writes the migrations and seed.
 // Takes observe (func() Observation) which reads the database's state.
-func RunMigrate(t testing.TB, data []byte, workspace Workspace, dialect Dialect, observe func() Observation) {
+func (input MigrationInput) Run(t testing.TB, workspace Workspace, dialect Dialect, observe func() Observation) {
 	t.Helper()
-	if len(data) < migrateHeader || data[0] != migrateVersion {
-		t.Skip("unsupported migrate workflow envelope")
-	}
 	model := &migrateModel{workspace: workspace, observe: observe, hasDown: map[int]bool{}, edited: map[int]bool{},
 		dialect: dialect, applied: nil, files: 0, seedRows: 0, seeded: false}
 	for _, name := range []string{"db/migrations/0001_init.up.sql", "db/migrations/0001_init.down.sql", "db/seeds/0001_authors.sql"} {
 		workspace.Remove(name)
 	}
-	migrations, downs := int(data[migrationsByte])%maxMigrations+1, data[downsByte]
-	for version := 1; version <= migrations; version++ {
-		model.addMigration(downs&(1<<(version-1)) != 0)
+	for version := 1; version <= input.Migrations; version++ {
+		model.addMigration(input.Downs&(1<<(version-1)) != 0)
 	}
 	workspace.Write("db/seeds/0001_fill.sql", dialect.Seed)
-	for _, choice := range data[migrateHeader:min(len(data), migrateHeader+maxOperations)] {
+	for _, choice := range input.Operations {
 		model.operate(t, choice)
 		model.check(t)
 	}
@@ -571,6 +601,7 @@ func migrationFile(version int, direction string) string {
 
 // expect checks that a command succeeded or failed as the model says.
 //
+// Takes t (testing.TB) which is the test.
 // Takes result (Result) which is the command's result.
 // Takes succeeds (bool) which is the model's expectation.
 // Takes command (string) which names the command in a failure.

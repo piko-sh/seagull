@@ -26,7 +26,7 @@ import (
 
 	"seagull.sh/seagull/internal/gogen"
 	"seagull.sh/seagull/internal/gogen/goast"
-	"seagull.sh/seagull/internal/sqlmodel"
+	"seagull.sh/seagull/internal/gomodel"
 )
 
 const (
@@ -37,17 +37,15 @@ const (
 	iterSeq2 = "Seq2"
 )
 
-// buildStreamMethod constructs a stream query method that returns a range-over-func
-// iterator: iter.Seq2[Row, error] when the style asks for current idioms, and otherwise
-// the same type spelled func(func(Row, error) bool). The prelude and the call's
-// preparation run inside the iterator, so an error they meet is yielded.
+// buildStreamMethod builds an iterator that runs the query when iteration begins. The
+// iterator yields preparation and execution errors.
 //
-// Takes emission (*gogen.Emission) which is the package's generation.
+// Takes emission (*gogen.PackagePlan) which is the package's generation.
 // Takes query (*gogen.Query) which is the query.
 // Takes prelude (*Prelude) which the iterator starts with.
 //
 // Returns *ast.FuncDecl which is the stream method declaration.
-func buildStreamMethod(emission *gogen.Emission, query *gogen.Query, prelude *Prelude) *ast.FuncDecl {
+func buildStreamMethod(emission *gogen.PackagePlan, query *gogen.Query, prelude *Prelude) *ast.FuncDecl {
 	row := query.Naming.Row
 	call := PrepareCall(emission, query, prelude.Source, YieldGuard(row))
 	dbCall := ConnectionCall(emission, query, emission.Driver.Connection.Query, &call)
@@ -60,21 +58,21 @@ func buildStreamMethod(emission *gogen.Emission, query *gogen.Query, prelude *Pr
 	})
 }
 
-// streamIteratorType constructs the type a stream method returns: iter.Seq2[Row, error],
-// with iter imported under the qualifier the query's file gives it, when the style asks
-// for current idioms, and func(func(Row, error) bool) otherwise.
+// streamIteratorType constructs the type a stream method returns. It is iter.Seq2[Row,
+// error], with iter imported under the qualifier the query's file gives it, when the
+// style asks for current idioms, and func(func(Row, error) bool) otherwise.
 //
-// Takes emission (*gogen.Emission) which holds the style.
+// Takes emission (*gogen.PackagePlan) which holds the style.
 // Takes query (*gogen.Query) which names the row type and collects the file's imports.
 //
 // Returns ast.Expr which is the type.
-func streamIteratorType(emission *gogen.Emission, query *gogen.Query) ast.Expr {
+func streamIteratorType(emission *gogen.PackagePlan, query *gogen.Query) ast.Expr {
 	row := query.Naming.Row
 	if !emission.Request.Style.ModernIdioms {
 		return goastutil.FuncType(goastutil.FieldList(goastutil.Field("", streamYieldType(row))), nil)
 	}
 	return &ast.IndexListExpr{
-		X:       query.Imports.AddType(sqlmodel.GoType{Composite: nil, Package: iterPackage, Name: iterSeq2}),
+		X:       query.Imports.AddType(gomodel.GoType{Composite: nil, Package: iterPackage, Name: iterSeq2}),
 		Indices: []ast.Expr{goastutil.CachedIdent(row), goastutil.CachedIdent(goast.IdentError)},
 	}
 }
@@ -97,15 +95,15 @@ func streamYieldType(rowTypeName string) *ast.FuncType {
 }
 
 // streamIteratorBody constructs the body of the iterator closure after the call's
-// preparation: the call, the error yield, the deferred Close, the scan and yield loop,
-// and the final rows.Err yield.
+// preparation. The body holds the call, the error yield, the deferred Close, the scan and
+// yield loop, and the final rows.Err yield.
 //
-// Takes emission (*gogen.Emission) which names the scan adapter.
+// Takes emission (*gogen.PackagePlan) which names the scan adapter.
 // Takes query (*gogen.Query) which is the query.
 // Takes dbCall (*ast.CallExpr) which runs the query.
 //
 // Returns []ast.Stmt which contains the statements.
-func streamIteratorBody(emission *gogen.Emission, query *gogen.Query, dbCall *ast.CallExpr) []ast.Stmt {
+func streamIteratorBody(emission *gogen.PackagePlan, query *gogen.Query, dbCall *ast.CallExpr) []ast.Stmt {
 	row := query.Naming.Row
 	return []ast.Stmt{
 		goastutil.DefineStmtMulti([]string{goast.IdentRows, goast.IdentErr}, dbCall),
@@ -114,7 +112,7 @@ func streamIteratorBody(emission *gogen.Emission, query *gogen.Query, dbCall *as
 			Body: goastutil.BlockStmt(YieldGuard(row)()...),
 		},
 		closeRows(),
-		ScanRows(emission, query, func(scan Scan, call *ast.CallExpr) []ast.Stmt {
+		ScanRows(emission, query, nil, func(scan Scan, call *ast.CallExpr) []ast.Stmt {
 			return streamScanLoop(query, scan, call)
 		}),
 		goastutil.IfStmt(
@@ -137,25 +135,28 @@ func streamIteratorBody(emission *gogen.Emission, query *gogen.Query, dbCall *as
 // Returns []ast.Stmt which are the statements forming the scan loop body.
 func streamScanLoop(query *gogen.Query, scan Scan, call *ast.CallExpr) []ast.Stmt {
 	row := query.Naming.Row
-	stopUnless := func(value ast.Expr) ast.Stmt {
+	stopUnless := func(value, err ast.Expr) ast.Stmt {
 		return &ast.IfStmt{
-			Cond: &ast.UnaryExpr{Op: token.NOT, X: yieldCall(value, nilOrError(value))},
+			Cond: &ast.UnaryExpr{Op: token.NOT, X: yieldCall(value, err)},
 			Body: goastutil.BlockStmt(goastutil.ReturnStmt()),
 		}
+	}
+	failed := func() ast.Stmt {
+		return stopUnless(zeroRow(row), goastutil.CachedIdent(goast.IdentErr))
 	}
 	statements := []ast.Stmt{
 		goastutil.IfStmt(
 			goastutil.DefineStmt(goast.IdentErr, call),
 			errorIsNotNil(),
-			goastutil.BlockStmt(stopUnless(zeroRow(row)), &ast.BranchStmt{Tok: token.CONTINUE}),
+			goastutil.BlockStmt(failed(), &ast.BranchStmt{Tok: token.CONTINUE}),
 		),
 	}
 	statements = append(statements, scan.Conversions...)
-	statements = append(statements, scan.CheckedConversions(stopUnless(zeroRow(row)), &ast.BranchStmt{Tok: token.CONTINUE})...)
+	statements = append(statements, scan.CheckedConversions(failed(), &ast.BranchStmt{Tok: token.CONTINUE})...)
 	if !scan.embedsFinal {
 		statements = append(statements, BuildEmbedNilCheckStatements(query)...)
 	}
-	return append(statements, stopUnless(goastutil.CachedIdent(goast.IdentRow)))
+	return append(statements, stopUnless(scan.Row(), goastutil.CachedIdent(goast.IdentNil)))
 }
 
 // yieldCall returns the call yield(value, err).
@@ -166,17 +167,4 @@ func streamScanLoop(query *gogen.Query, scan Scan, call *ast.CallExpr) []ast.Stm
 // Returns *ast.CallExpr which is the call.
 func yieldCall(value, err ast.Expr) *ast.CallExpr {
 	return goastutil.CallExpr(goastutil.CachedIdent(identYield), value, err)
-}
-
-// nilOrError returns the error a stream yields with a value: nil with the scanned row,
-// and err with the zero row a failed scan yields.
-//
-// Takes value (ast.Expr) which is the row yielded.
-//
-// Returns ast.Expr which is the error.
-func nilOrError(value ast.Expr) ast.Expr {
-	if identifier, ok := value.(*ast.Ident); ok && identifier.Name == goast.IdentRow {
-		return goastutil.CachedIdent(goast.IdentNil)
-	}
-	return goastutil.CachedIdent(goast.IdentErr)
 }

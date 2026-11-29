@@ -19,6 +19,13 @@
         "Kind": "none",
         "Name": "id",
         "Number": 1,
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "pets",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int8",
@@ -31,6 +38,13 @@
         "Name": "tag",
         "Nullable": true,
         "Number": 2,
+        "Origin": {
+          "Column": "tag",
+          "Table": {
+            "Name": "pets",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -42,6 +56,13 @@
         "Name": "account",
         "Nullable": true,
         "Number": 3,
+        "Origin": {
+          "Column": "account",
+          "Table": {
+            "Name": "pets",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int8",
@@ -54,6 +75,13 @@
         "Name": "weight",
         "Nullable": true,
         "Number": 4,
+        "Origin": {
+          "Column": "weight",
+          "Table": {
+            "Name": "pets",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int4",

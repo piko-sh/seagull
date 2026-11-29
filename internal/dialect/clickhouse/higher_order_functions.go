@@ -28,11 +28,11 @@ const (
 	engineNameUInt32 = "UInt32"
 
 	// minimumLambdaCallArguments is the fewest arguments a higher-order call passing a
-	// lambda has: the lambda and one array.
+	// lambda has. These are the lambda and one array.
 	minimumLambdaCallArguments = 2
 
-	// minimumFoldArguments is the fewest arguments arrayFold takes: the lambda, one array
-	// and the accumulator's starting value.
+	// minimumFoldArguments is the fewest arguments arrayFold takes. These are the lambda,
+	// one array and the accumulator's starting value.
 	minimumFoldArguments = 3
 )
 
@@ -123,8 +123,8 @@ func resolveArraySplitCall(call higherOrderCall) *ast.FunctionResolution {
 }
 
 // resolveArrayElementCall types arrayFirst and arrayLast as an element of the first
-// array: the element type's default when none matches, so NULL only when the elements may
-// be.
+// array. It is the element type's default when none matches, so NULL only when the
+// elements may be.
 //
 // Takes call (higherOrderCall) which is the call.
 //
@@ -218,8 +218,8 @@ func fixedArrayCallResolver(engineName string) func(call higherOrderCall) *ast.F
 	}
 }
 
-// reducedValueType returns the type a reducing function reduces: what the lambda returns,
-// or the array's element type without a lambda.
+// reducedValueType returns the type a reducing function reduces. That is what the lambda
+// returns, or the array's element type without a lambda.
 //
 // Takes call (higherOrderCall) which is the call.
 //

@@ -20,6 +20,7 @@ package mysql
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -36,36 +37,36 @@ import (
 var (
 	// ddlHandlers dispatches DDL statement kinds to their parser entry points.
 	ddlHandlers = [statementKindCount]ddlHandler{
-		statementKindCreateTable: func(p *parser, engine *Dialect) (*ast.CatalogueMutation, error) {
+		statementKindCreateTable: func(p *parser, engine *Dialect) (*ast.SchemaChange, error) {
 			return p.parseCreateTable(engine)
 		},
-		statementKindDropTable: func(p *parser, _ *Dialect) (*ast.CatalogueMutation, error) { return p.parseDropTable() },
-		statementKindAlterTable: func(p *parser, engine *Dialect) (*ast.CatalogueMutation, error) {
+		statementKindDropTable: func(p *parser, _ *Dialect) (*ast.SchemaChange, error) { return p.parseDropTable() },
+		statementKindAlterTable: func(p *parser, engine *Dialect) (*ast.SchemaChange, error) {
 			return p.parseAlterTable(engine)
 		},
-		statementKindCreateView:  func(p *parser, _ *Dialect) (*ast.CatalogueMutation, error) { return p.parseCreateView() },
-		statementKindDropView:    func(p *parser, _ *Dialect) (*ast.CatalogueMutation, error) { return p.parseDropView() },
-		statementKindCreateIndex: func(p *parser, _ *Dialect) (*ast.CatalogueMutation, error) { return p.parseCreateIndex() },
-		statementKindDropIndex:   func(p *parser, _ *Dialect) (*ast.CatalogueMutation, error) { return p.parseDropIndex() },
-		statementKindCreateTrigger: func(p *parser, _ *Dialect) (*ast.CatalogueMutation, error) {
+		statementKindCreateView:  func(p *parser, engine *Dialect) (*ast.SchemaChange, error) { return p.parseCreateView(engine.release) },
+		statementKindDropView:    func(p *parser, _ *Dialect) (*ast.SchemaChange, error) { return p.parseDropView() },
+		statementKindCreateIndex: func(p *parser, engine *Dialect) (*ast.SchemaChange, error) { return p.parseCreateIndex(engine.release) },
+		statementKindDropIndex:   func(p *parser, _ *Dialect) (*ast.SchemaChange, error) { return p.parseDropIndex() },
+		statementKindCreateTrigger: func(p *parser, _ *Dialect) (*ast.SchemaChange, error) {
 			return p.parseCreateOrDropTrigger(statementKindCreateTrigger)
 		},
-		statementKindDropTrigger: func(p *parser, _ *Dialect) (*ast.CatalogueMutation, error) {
+		statementKindDropTrigger: func(p *parser, _ *Dialect) (*ast.SchemaChange, error) {
 			return p.parseCreateOrDropTrigger(statementKindDropTrigger)
 		},
-		statementKindCreateDatabase: func(p *parser, _ *Dialect) (*ast.CatalogueMutation, error) {
+		statementKindCreateDatabase: func(p *parser, _ *Dialect) (*ast.SchemaChange, error) {
 			return p.parseCreateDatabase()
 		},
-		statementKindDropDatabase: func(p *parser, _ *Dialect) (*ast.CatalogueMutation, error) { return p.parseDropDatabase() },
-		statementKindCreateFunction: func(p *parser, engine *Dialect) (*ast.CatalogueMutation, error) {
+		statementKindDropDatabase: func(p *parser, _ *Dialect) (*ast.SchemaChange, error) { return p.parseDropDatabase() },
+		statementKindCreateFunction: func(p *parser, engine *Dialect) (*ast.SchemaChange, error) {
 			return p.parseCreateFunction(engine)
 		},
-		statementKindDropFunction: func(p *parser, _ *Dialect) (*ast.CatalogueMutation, error) { return p.parseDropFunction() },
-		statementKindRenameTable:  func(p *parser, _ *Dialect) (*ast.CatalogueMutation, error) { return p.parseRenameTable() },
-		statementKindCreateSequence: func(p *parser, _ *Dialect) (*ast.CatalogueMutation, error) {
+		statementKindDropFunction: func(p *parser, _ *Dialect) (*ast.SchemaChange, error) { return p.parseDropFunction() },
+		statementKindRenameTable:  func(p *parser, _ *Dialect) (*ast.SchemaChange, error) { return p.parseRenameTable() },
+		statementKindCreateSequence: func(p *parser, _ *Dialect) (*ast.SchemaChange, error) {
 			return p.parseCreateSequence()
 		},
-		statementKindDropSequence: func(p *parser, _ *Dialect) (*ast.CatalogueMutation, error) { return p.parseDropSequence() },
+		statementKindDropSequence: func(p *parser, _ *Dialect) (*ast.SchemaChange, error) { return p.parseDropSequence() },
 	}
 
 	// runOnRules names the words that open a statement, for finding a migration statement
@@ -114,22 +115,28 @@ var (
 // Option configures a MySQL dialect.
 //
 // Options apply in the order given, and a flavour such as mariadb applies its own before
-// the caller's. Every registering option is additive: extra types merge, a later entry
-// replacing an earlier one of the same name; the built-ins WithoutBuiltinFunctions names
-// accumulate and are left out first; extra-function registrations run in order after the
-// built-in catalogue; and the type, cast, promote and function-call hooks chain, the most
-// recently added consulted first, so a caller's hook can override a flavour's while a
-// hook that returns nil falls through to the earlier hooks and then to the built-in
-// rules. WithName, WithReturning, the capability options and the limit options set a
-// single value, the last one winning.
+// the caller's. Every registering option is additive, as follows:
+//   - extra types merge, a later entry replacing an earlier one of the same name.
+//   - the built-ins WithoutBuiltinFunctions names accumulate and are left out first.
+//   - extra-function registrations run in order after the built-in catalogue.
+//   - the type, cast, promote and function-call hooks chain, the most recently added
+//     consulted first, so a caller's hook can override a flavour's while a hook that
+//     returns nil falls through to the earlier hooks and then to the built-in rules.
+//
+// WithName, WithReturning, the capability options and the limit options set a single
+// value, the last one winning.
 type Option func(*settings)
+
+// Options constructs options for the common dialect settings.
+var Options dialectkit.CommonOptions[*settings, *FunctionCatalogueBuilder, Option]
 
 // Dialect is the MySQL implementation of dialect.DialectPort.
 type Dialect struct {
 	// functions is the MySQL function catalogue used for resolution.
 	functions *ast.FunctionCatalogue
 
-	// types is the MySQL type catalogue: the built-in types merged with any extra types.
+	// types is the MySQL type catalogue, holding the built-in types merged with any extra
+	// types.
 	types *ast.TypeCatalogue
 
 	// typeResolver normalises type names through the hooks, the extra types and the built-in
@@ -137,7 +144,7 @@ type Dialect struct {
 	typeResolver *typeResolver
 
 	// initErr is the error building the dialect met, such as built-in signatures that did
-	// not decode, which ApplyDDL and AnalyseQuery return; nil when it was built whole.
+	// not decode, which ApplyDDL and AnalyseQuery return. It is nil when it was built whole.
 	initErr error
 
 	// aliasKeywords lists the keywords the engine refuses as an output column's alias, built
@@ -148,14 +155,32 @@ type Dialect struct {
 	// built once from the settings.
 	reservedNames dialectkit.ReservedNames
 
+	// promotion is the dialect's promotion ladder, the caller's hooks first, built once from
+	// the settings.
+	promotion []dialectkit.PromotionStep
+
 	// settings captures dialect-level overrides for this engine instance.
 	settings settings
+
+	// serverVersion is the release of the server the engine reads SQL for, as the settings
+	// resolve it.
+	serverVersion dialect.ServerVersion
+
+	// release is the MySQL release whose rules the engine follows, or the zero version for a
+	// flavour that numbers its releases its own way.
+	release dialect.ServerVersion
 }
+
+// ConcurrentQueryAnalysis reports whether separate statements can be analysed
+// concurrently.
+//
+// Returns bool which reports whether separate queries may run concurrently.
+func (engine *Dialect) ConcurrentQueryAnalysis() bool { return !engine.settings.SerialQueryHooks }
 
 // New creates the MySQL dialect, named mysql and in the mysql family.
 //
 // Takes options (...Option) which configure the dialect's name, parser limits, types,
-// functions, hooks and capabilities; see Option for how they combine.
+// functions, hooks and capabilities. See Option for how they combine.
 //
 // Returns *Dialect which is the configured dialect.
 func New(options ...Option) *Dialect {
@@ -163,48 +188,56 @@ func New(options ...Option) *Dialect {
 	configured.Name = "mysql"
 	configured.UngroupedColumns = dialect.UngroupedColumnsWarned
 	configured.DroppedColumnIndexes = ast.ColumnIndexesTrim
-	configured.DerivedColumnLists = true
-	configured.RollupFunction = true
-	configured.ConstraintNames = dialect.ConstraintNamesMySQL
+	configured.SchemaRules = schemaRules{}
+	configured.DDL = defaultDDLRules()
+	configured.ServerVersions = dialect.BuiltinServerInfo(Family).Versions
 	for _, option := range options {
 		option(&configured)
 	}
-	return newDialect(configured, builtinFunctionSpec)
+	return newDialect(&configured, builtinFunctionSpec)
 }
 
 // newDialect builds the dialect a configuration describes, keeping any error building it
 // meets for ApplyDDL and AnalyseQuery to report.
 //
-// Takes configured (settings) which is the configuration with every option applied.
+// Takes configured (*settings) which is the configuration with every option applied.
 // Takes loadSpec (func() (*dialectkit.FunctionSpec, error)) which gives the decoded
 // built-in function signatures.
 //
 // Returns *Dialect which is the dialect.
-func newDialect(configured settings, loadSpec func() (*dialectkit.FunctionSpec, error)) *Dialect {
+func newDialect(configured *settings, loadSpec func() (*dialectkit.FunctionSpec, error)) *Dialect {
+	serverVersion, versionErr := configured.ServerVersions.Resolve(configured.ServerVersion)
+	if versionErr != nil {
+		versionErr = fmt.Errorf("%s: %w", configured.Name, versionErr)
+	}
+	release := mySQLRelease(configured, serverVersion)
 	types := buildTypeCatalogue(configured.ExtraTypes)
-	functions, err := buildFunctionCatalogue(loadSpec, configured.ExtraFunctions, configured.WithheldFunctions, types)
+	functions, err := buildFunctionCatalogue(loadSpec, configured, types, serverVersion)
 	if err != nil {
 		err = fmt.Errorf("%s: building the dialect: %w", configured.Name, err)
 	}
-	aliasKeywords, reservedNames := mySQLAliasKeywords, mySQLReservedNames
+	aliasKeywords, reservedNames := mySQLKeywords(release)
 	if configured.AliasRefusals != "" {
 		aliasKeywords = dialectkit.NewAliasKeywords(configured.AliasRefusals, configured.AliasRefusals+" "+configured.BareAliasRefusals)
 		reservedNames = dialectkit.NewReservedNames(configured.AliasRefusals, configured.AliasRefusals)
 	}
 	return &Dialect{
-		settings:      configured,
+		settings:      *configured,
 		types:         types,
 		functions:     functions,
-		typeResolver:  newTypeResolver(configured.TypeNormaliserHooks, configured.ExtraTypes),
-		initErr:       err,
+		typeResolver:  newTypeResolver(configured.TypeNormaliserHooks, configured.ExtraTypes).withRanges(configured.TypeModifierRanges),
+		initErr:       errors.Join(versionErr, err),
 		aliasKeywords: aliasKeywords,
 		reservedNames: reservedNames,
+		serverVersion: serverVersion,
+		release:       release,
+		promotion:     append([]dialectkit.PromotionStep{dialectkit.PromotionHooks(configured.PromoteTypeHooks)}, promotionLadder...),
 	}
 }
 
-// Info describes the MySQL dialect: question-mark parameters, no default schema, and the
-// MySQL expression set, which excludes || string concatenation because MySQL treats || as
-// logical OR.
+// Info describes the MySQL dialect, with question-mark parameters, no default schema, and
+// the MySQL expression set, which excludes || string concatenation because MySQL treats
+// || as logical OR.
 //
 // RETURNING is accepted on no statement unless WithReturning names some, as MariaDB does.
 // The family is always mysql, so MariaDB and a custom WithName keep the MySQL type
@@ -214,44 +247,59 @@ func newDialect(configured settings, loadSpec func() (*dialectkit.FunctionSpec, 
 // Returns dialect.Info which describes the dialect.
 func (engine *Dialect) Info() dialect.Info {
 	info := dialect.Info{
-		Comments:            ast.DefaultSQLCommentStyle(),
-		Lexical:             engine.settings.lexicalRules(),
-		Name:                engine.settings.Name,
-		Family:              Family,
+		NativeJSONSetting: "",
+		Facts: dialect.Facts{
+			Comments:         ast.DefaultSQLCommentStyle(),
+			Lexical:          engine.settings.lexicalRules(),
+			Name:             engine.settings.Name,
+			Family:           Family,
+			OperatorFeatures: engine.operatorFeatures(),
+			Identifiers:      sqlmodel.IdentifierCase{Unquoted: sqlmodel.IdentifierFoldingNone, Insensitive: true},
+			Placeholders:     placeholderForms,
+			Returning:        engine.settings.Returning,
+			IdentifierQuote:  dialect.IdentifierQuote{Open: "`", Close: "`"},
+			Drivers:          []string{driverMySQL},
+			ToJSON:           "",
+			FloatBits:        dialect.FloatBitsSyntax{Single: "", Double: "", Arrow: ""},
+			TextType:         "char",
+			Filters:          dialect.FilterSyntax{Operators: nil, JSONPathFunctions: jsonPathFunctions, Casts: castForms, CastTypes: castTypes},
+			Lists:            listSyntax,
+			Pagination:       paginationSyntax,
+			Ordering:         dialect.OrderingSyntax{NullsFirstAscending: true, NullsFirstDescending: false, NullsByIsNull: true, DistinctNullsDefaultOnly: false},
+			MaxParameters:    maxParameters,
+		},
 		SchemaSearchPath:    []string{""},
 		RowIDAliases:        nil,
 		SystemColumns:       systemColumns,
 		SelectAliases:       ast.ClauseGroupBy | ast.ClauseHaving | ast.ClauseOrderBy,
 		SelectAliasOperands: ast.ClauseGroupBy | ast.ClauseHaving | ast.ClauseOrderBy,
-		OperatorFeatures:    engine.operatorFeatures(),
-		Identifiers:         sqlmodel.IdentifierCase{Unquoted: sqlmodel.IdentifierFoldingNone, Insensitive: true},
-		Placeholders:        placeholderForms,
 		Expressions: (ast.SQLFeaturesBase &^ ast.SQLFeatureStringConcat) |
 			ast.SQLFeatureWindowFunction |
 			ast.SQLFeatureJSONOp |
 			ast.SQLFeatureScalarSubquery |
 			ast.SQLFeatureBitwiseOp,
-		Returning:               engine.settings.Returning,
-		AsyncMutations:          false,
-		ScalarFunctionsInFrom:   false,
-		UngroupedColumns:        engine.settings.UngroupedColumns,
-		ViewsFollowTheirTables:  false,
-		ComputedTemporalAsText:  false,
-		ConstantMembershipLists: false,
-		ColumnLists:             dialect.ColumnListSyntax{ShortCTE: false, SurplusCTE: false, ShortDerived: false, NoDerivedLists: !engine.settings.DerivedColumnLists},
-		ViewsOnRename:           dialect.ViewsBreak,
-		ViewsOnDrop:             dialect.ViewsBreak,
-		IdentifierQuote:         dialect.IdentifierQuote{Open: "`", Close: "`"},
-		Drivers:                 []string{driverMySQL},
-		ToJSON:                  "",
-		FloatBits:               dialect.FloatBitsSyntax{Single: "", Double: "", Arrow: ""},
-		TextType:                "char",
-		Filters:                 dialect.FilterSyntax{Operators: nil, JSONPathFunctions: jsonPathFunctions, Casts: castForms, CastTypes: castTypes},
-		Lists:                   listSyntax,
-		Pagination:              paginationSyntax,
-		Ordering:                dialect.OrderingSyntax{NullsFirstAscending: true, NullsFirstDescending: false, NullsByIsNull: true, DistinctNullsDefaultOnly: false},
-		MaxParameters:           maxParameters,
-		ConstraintNames:         engine.settings.ConstraintNames,
+		AsyncMutations:               false,
+		ScalarFunctionsInFrom:        false,
+		UngroupedColumns:             engine.settings.UngroupedColumns,
+		ViewsFollowTheirTables:       false,
+		ComputedTemporalAsText:       false,
+		ColumnLists:                  dialect.ColumnListSyntax{ShortCTE: false, SurplusCTE: false, ShortDerived: false, NoDerivedLists: !engine.derivedColumnLists()},
+		ViewsOnRename:                dialect.ViewsBreak,
+		ViewsOnDrop:                  dialect.ViewsBreak,
+		ServerVersion:                engine.serverVersion,
+		ServerVersions:               engine.settings.ServerVersions,
+		SchemaRules:                  engine.settings.SchemaRules,
+		DDL:                          engine.settings.DDL,
+		QueryTablesKeepNotNull:       true,
+		FunctionOverloads:            false,
+		DuplicateUniqueRefused:       false,
+		SelectAliasesShadowColumns:   false,
+		ForwardSelectAliases:         false,
+		TableNameQualifiers:          false,
+		NullableCorrelatedSubqueries: false,
+		CoalesceTypedUpToNonNullable: false,
+		RecursiveTypeSteps:           0,
+		BareSelectAliases:            0,
 	}
 	return info.Clone()
 }
@@ -261,7 +309,7 @@ func (engine *Dialect) Info() dialect.Info {
 // A panic while tokenising or classifying is recovered and returned as a
 // dialectkit.PanicError, and its stack is logged once at Warn through the context's
 // logger. The context is checked before each statement is tokenised, and tokenising a
-// statement stops at the dialect's token budget: a statement past it keeps only the
+// statement stops at the dialect's token budget. A statement past it keeps only the
 // tokens read so far, enough to classify it, and fails with an error wrapping
 // dialectkit.ErrTokenBudget once it is applied or analysed, unless it is a statement
 // ApplyDDL passes over.
@@ -300,79 +348,103 @@ func (engine *Dialect) ParseStatements(ctx context.Context, sql string) (results
 	return results, nil
 }
 
-// ApplyDDL applies a DDL statement to the catalogue for the MySQL dialect.
+// ddlProtocol selects the native DDL grammar and preserves this family's error order.
+var ddlProtocol = dialectkit.Protocol[*Dialect, *parsedStatement, *parser]{
+	Operation: "mysql: apply DDL",
+	Ready: func(ctx context.Context, engine *Dialect) error {
+		if err := context.Cause(ctx); err != nil {
+			return err
+		}
+		return engine.initErr
+	},
+	Handles: func(_ *Dialect, parsed *parsedStatement) bool {
+		return int(parsed.kind) < len(ddlHandlers) && ddlHandlers[parsed.kind] != nil
+	},
+	Boundary: func(ctx context.Context, engine *Dialect, parsed *parsedStatement) error {
+		window := dialectkit.TokenWindow[tokenKind]{Source: parsed.source, Tokens: parsed.tokens, Start: parsed.span.Start, End: parsed.span.End, Truncated: parsed.overBudget}
+		return window.CheckRunOn(ctx, ddlBoundaryRules(parsed), tokenEOF, statementTokeniser(engine.settings.lexicalRules().Quotes.DoubleQuote))
+	},
+	Size: func(engine *Dialect, parsed *parsedStatement) error {
+		return engine.settings.Limits.CheckWindow(len(parsed.tokens), parsed.overBudget, min(len(parsed.tokens), engine.settings.Limits.TokensPerStatement()))
+	},
+	Parser: func(ctx context.Context, engine *Dialect, parsed *parsedStatement) (*parser, error) {
+		if err := engine.rejectUnavailableSyntax(parsed.tokens); err != nil {
+			return nil, err
+		}
+		return engine.newStatementParser(dialectkit.WalkGuard(ctx, len(parsed.tokens)), parsed), nil
+	},
+	Run: func(engine *Dialect, parsed *parsedStatement, p *parser) (*ast.SchemaChange, error) {
+		return ddlHandlers[parsed.kind](p, engine)
+	},
+	End: func(p *parser, _ *parsedStatement) error {
+		err := p.RequireStatementEnd(tokenSemicolon)
+		if err != nil {
+			p.recordSyntaxError(err)
+		}
+		return err
+	},
+	Syntax: func(p *parser) error { return p.syntaxError },
+	After: func(_ *Dialect, parsed *parsedStatement, p *parser, m *ast.SchemaChange) (*ast.SchemaChange, error) {
+		if err := unbalancedParenthesis(parsed.tokens); err != nil {
+			return nil, err
+		}
+		if m != nil {
+			m.Notes = append(m.Notes, p.notes...)
+		}
+		return m, nil
+	},
+	Unhandled: func(_ context.Context, _ *Dialect, parsed *parsedStatement) (*ast.SchemaChange, error) {
+		return nil, dialectkit.UnsupportedTypeComment(parsed.tokens, tokenIdentifier)
+	},
+	Failed: dialectkit.DiscardFailedMutation,
+	Checks: [2]dialectkit.DDLCheck{dialectkit.CheckBoundary, dialectkit.CheckSize},
+}
+
+// ddlBoundaryRules selects the missing-separator grammar for a parsed statement.
 //
-// A malformed statement is reported as a returned syntax error, as are tokens left after
-// a complete statement, other than a closing semicolon, and a parenthesis never closed or
-// closing nothing; only the body of a routine or a trigger runs to the end of the
-// statement unread. A panic, in the parser or in a hook, fails the statement rather than
-// the calling apply loop: it is recovered and returned as a dialectkit.PanicError, and
-// its stack is logged once at Warn through the context's logger. It honours the context
-// before dispatch, and the parser's walk stops once the context is done, so the catalogue
-// build loop can be cancelled by the caller; it rejects a statement over the token budget
-// before the parser walks it, limiting the work required by a single statement.
-// Statements without a DDL handler are never walked and so never count against the
-// budget.
+// Takes parsed (*parsedStatement) which supplies the native kind and retained tokens.
+//
+// Returns *dialectkit.RunOnRules[tokenKind] which is nil for a grammar that owns its
+// body.
+func ddlBoundaryRules(parsed *parsedStatement) *dialectkit.RunOnRules[tokenKind] {
+	switch parsed.kind {
+	case statementKindCreateFunction, statementKindCreateTrigger, statementKindUnknown:
+		return nil
+	default:
+	}
+	rules := &runOnRules
+	if parsed.kind == statementKindAlterTable {
+		rules = &alterTableRunOnRules
+	}
+	return rules
+}
+
+// ApplyDDL parses a DDL statement into a catalogue change.
+//
+// Cancellation returns the context's cause before dispatch or during parsing. Handled
+// statements exceeding the token budget fail before parsing. Statements without a DDL
+// handler are exempt from the token budget. Routine and trigger bodies may contain
+// unanalysed SQL.
+//
+// A parser or hook panic returns a dialectkit.PanicError and logs its stack once at Warn.
 //
 // Takes statement (ast.ParsedStatement) which is the DDL statement to apply.
 //
-// Returns *ast.CatalogueMutation which describes the catalogue change, or nil when the
+// Returns *ast.SchemaChange which describes the catalogue change, or nil when the
 // statement kind produces no mutation.
 // Returns error when the statement was parsed by another dialect (wrapping
 // dialect.ErrForeignStatement), is malformed, the context is cancelled, the token budget
 // is exceeded, the walk stops advancing, or the parser panics.
 func (engine *Dialect) ApplyDDL(
 	ctx context.Context,
-	statement ast.ParsedStatement,
-) (mutation *ast.CatalogueMutation, err error) {
-	defer func() { dialectkit.Recover(ctx, "mysql: apply DDL", recover(), &mutation, &err) }()
-
-	parsed, ok := statement.Raw.(*parsedStatement)
-	if !ok {
-		return nil, fmt.Errorf("%w: %T", dialect.ErrForeignStatement, statement.Raw)
-	}
-
-	if cause := context.Cause(ctx); cause != nil {
-		return nil, cause
-	}
-	if engine.initErr != nil {
-		return nil, engine.initErr
-	}
-	if runOnError := engine.settings.checkRunOn(ctx, parsed); runOnError != nil {
-		return nil, runOnError
-	}
-
-	if int(parsed.kind) >= len(ddlHandlers) || ddlHandlers[parsed.kind] == nil {
-		return nil, nil
-	}
-	if budgetError := engine.settings.checkTokenBudget(parsed); budgetError != nil {
-		return nil, budgetError
-	}
-	if syntaxError := engine.rejectUnavailableSyntax(parsed.tokens); syntaxError != nil {
-		return nil, syntaxError
-	}
-
-	p := engine.newStatementParser(dialectkit.WalkGuard(ctx, len(parsed.tokens)), parsed)
-
-	mutation, err = ddlHandlers[parsed.kind](p, engine)
-	if err == nil {
-		err = p.requireStatementEnd()
-	}
-	if p.syntaxError != nil {
-		return nil, p.syntaxError
-	}
-	if err != nil {
-		return nil, err
-	}
-	if balanceError := unbalancedParenthesis(parsed.tokens); balanceError != nil {
-		return nil, balanceError
-	}
-	return mutation, nil
+	_ dialect.DDLTypeLookup, statement ast.ParsedStatement,
+) (mutation *ast.SchemaChange, err error) {
+	return dialectkit.ApplyDDL(ctx, engine, statement, &ddlProtocol)
 }
 
 // AnalyseQuery performs structural analysis of a DML statement for the MySQL dialect.
 //
-// The analysis must consume the whole statement: tokens left after a complete statement
+// The analysis must consume the whole statement. Tokens left after a complete statement
 // fail it with a dialectkit.ParseError naming the first of them, and so does a
 // parenthesis never closed or closing nothing, so nothing is silently dropped. Syntax
 // errors, including expressions nested past the depth cap, are returned as ordinary
@@ -382,9 +454,9 @@ func (engine *Dialect) ApplyDDL(
 // with nothing to analyse, is rejected before the parser walks it, and the walk stops
 // once the context is done or the parser stops advancing, so a single statement cannot
 // drive the analyser into a very long walk. A statement the engine runs that holds
-// nothing to analyse, such as SET or TRUNCATE, yields an empty analysis; one opening with
-// a word that starts no statement is rejected with a dialectkit.ParseError. The analysis
-// of a statement the dialect reads records its conflict action, which is
+// nothing to analyse, such as SET or TRUNCATE, yields an empty analysis, and one opening
+// with a word that starts no statement is rejected with a dialectkit.ParseError. The
+// analysis of a statement the dialect reads records its conflict action, which is
 // ast.ConflictActionNone for any statement but an INSERT or REPLACE that handles
 // conflicting rows.
 //
@@ -413,12 +485,12 @@ func (engine *Dialect) AnalyseQuery(
 	}
 
 	if parsed.overBudget {
-		return nil, engine.settings.checkTokenBudget(parsed)
+		return nil, engine.settings.Limits.CheckWindow(len(parsed.tokens), parsed.overBudget, min(len(parsed.tokens), engine.settings.Limits.TokensPerStatement()))
 	}
 	if int(parsed.kind) >= len(queryAnalysers) || queryAnalysers[parsed.kind] == nil {
 		return analyseUnanalysedStatement(parsed)
 	}
-	if budgetError := engine.settings.checkTokenBudget(parsed); budgetError != nil {
+	if budgetError := engine.settings.Limits.CheckWindow(len(parsed.tokens), parsed.overBudget, min(len(parsed.tokens), engine.settings.Limits.TokensPerStatement())); budgetError != nil {
 		return nil, budgetError
 	}
 	if syntaxError := engine.rejectUnavailableSyntax(parsed.tokens); syntaxError != nil {
@@ -491,8 +563,12 @@ func (engine *Dialect) TableValuedFunctionColumns(functionName string) []ast.Sco
 	if shown, isShow := showResults[functionName]; isShow {
 		result := make([]ast.ScopedColumn, 0, len(shown))
 		for _, column := range shown {
-			result = append(result, ast.ScopedColumn{Name: column.name, SQLType: engine.NormaliseTypeName(column.typeName),
-				Nullable: column.nullable})
+			result = append(result, ast.ScopedColumn{
+				Origin:   sqlmodel.ColumnOrigin{},
+				Name:     column.name,
+				SQLType:  engine.NormaliseTypeName(column.typeName),
+				Nullable: column.nullable,
+			})
 		}
 		return result
 	}
@@ -505,7 +581,7 @@ func (engine *Dialect) TableValuedFunctionColumns(functionName string) []ast.Sco
 	return result
 }
 
-// TableValuedFunctionColumnsFromCatalogue resolves set-returning UDFs.
+// TableValuedFunctionFromCatalogue resolves set-returning UDFs.
 //
 // Looks up the function signature and return type in the catalogue to recover column
 // definitions for composite or set-of return types. An unqualified name is looked up
@@ -515,21 +591,22 @@ func (engine *Dialect) TableValuedFunctionColumns(functionName string) []ast.Sco
 // recovered and returned as a dialectkit.PanicError, and its stack is logged once at Warn
 // through the context's logger.
 //
-// Takes catalogue (*sqlmodel.Catalogue) which is the schema catalogue to search; nil
-// gives no columns.
+// Takes catalogue (*sqlmodel.Catalogue) which is the schema catalogue to search. A nil
+// result gives no columns.
 // Takes functionName (string) which is the table-valued function name, bare or qualified
 // by its schema.
 //
-// Returns []ast.ScopedColumn which lists output columns, or nil when no matching
-// set-returning signature is found.
+// Returns result (dialect.TableFunctionResult) which holds the resolved fields and any
+// declared row type.
 // Returns error which is non-nil only when the lookup panics.
-func (*Dialect) TableValuedFunctionColumnsFromCatalogue(
+func (*Dialect) TableValuedFunctionFromCatalogue(
 	ctx context.Context,
 	catalogue *sqlmodel.Catalogue,
 	functionName string,
-) (columns []ast.ScopedColumn, err error) {
+	_ dialect.FunctionOverloadSelector,
+) (result dialect.TableFunctionResult, err error) {
 	defer func() {
-		dialectkit.Recover(ctx, "mysql: table-valued function columns", recover(), &columns, &err)
+		dialectkit.Recover(ctx, "mysql: table-valued function columns", recover(), &result, &err)
 	}()
 
 	schemaName, bareName := splitQualifiedFunctionName(functionName)
@@ -539,11 +616,11 @@ func (*Dialect) TableValuedFunctionColumnsFromCatalogue(
 				continue
 			}
 			if resolved := resolveCompositeColumns(catalogue, schema, signature.ReturnType); resolved != nil {
-				return resolved, nil
+				return dialect.TableFunctionResult{Columns: resolved, RowType: nil}, nil
 			}
 		}
 	}
-	return nil, nil
+	return dialect.TableFunctionResult{}, nil
 }
 
 // PromoteType consults promotion hooks, then widens integer or float types within the
@@ -554,24 +631,15 @@ func (*Dialect) TableValuedFunctionColumnsFromCatalogue(
 // Takes right (sqlmodel.SQLType) which is the right operand type.
 //
 // Returns sqlmodel.SQLType which is the promoted type for the pair.
-func (engine *Dialect) PromoteType(
-	left sqlmodel.SQLType,
-	right sqlmodel.SQLType,
-) sqlmodel.SQLType {
-	if promoted, answered := dialectkit.FirstHookAnswer(engine.settings.PromoteTypeHooks,
-		func(hook func(left, right sqlmodel.SQLType) *sqlmodel.SQLType) *sqlmodel.SQLType {
-			return hook(left, right)
-		}); answered {
-		return promoted
-	}
-
-	return promoteForMySQL(left, right)
+func (engine *Dialect) PromoteType(left sqlmodel.SQLType, right sqlmodel.SQLType) sqlmodel.SQLType {
+	return dialectkit.Promote(left, right, engine.promotion...)
 }
 
 // CanImplicitCast reports whether MySQL permits an implicit type conversion.
 //
 // It includes conversions used by function arguments while preserving MySQL's rules for
-// mixed-type expressions.
+// mixed-type expressions. A truth value is the integer 0 or 1, so it converts to any
+// number.
 //
 // Takes from (sqlmodel.SQLType) which is the source type.
 // Takes to (sqlmodel.SQLType) which is the destination type.
@@ -587,6 +655,8 @@ func (engine *Dialect) CanImplicitCast(
 	}
 
 	switch {
+	case from.Category == sqlmodel.TypeCategoryBoolean && isNumericCategory(to.Category):
+		return true
 	case from.Category == sqlmodel.TypeCategoryInteger && to.Category == sqlmodel.TypeCategoryFloat:
 		return true
 	case from.Category == sqlmodel.TypeCategoryInteger && to.Category == sqlmodel.TypeCategoryDecimal:
@@ -609,7 +679,7 @@ func (engine *Dialect) CanImplicitCast(
 // Invalid date values can produce NULL, so these conversions may make the result
 // nullable.
 //
-// Takes argument (dialect.CallArgument) which is the value the call passes; MySQL
+// Takes argument (dialect.CallArgument) which is the value the call passes. MySQL
 // converts a computed value as it does a literal.
 // Takes parameter (sqlmodel.SQLType) which is the type the function's parameter declares.
 //
@@ -621,14 +691,14 @@ func (*Dialect) CoerceArgument(argument dialect.CallArgument, parameter sqlmodel
 	}
 	switch argument.Type.Category {
 	case sqlmodel.TypeCategoryText, sqlmodel.TypeCategoryInteger, sqlmodel.TypeCategoryDecimal, sqlmodel.TypeCategoryFloat:
-		return dialect.ArgumentCoercion{MayBeNull: true}, true
+		return dialect.ArgumentCoercion{MayBeNull: true, Untyped: false}, true
 	default:
 		return dialect.ArgumentCoercion{}, false
 	}
 }
 
-// CoreTypes returns MySQL's core types: BOOLEAN, TEXT, BIGINT for counts, JSON, INT for a
-// LIMIT or OFFSET parameter, and no implicit row identifier.
+// CoreTypes returns MySQL's core types. These are BOOLEAN, TEXT, BIGINT for counts, JSON
+// and INT for a LIMIT or OFFSET parameter, with no implicit row identifier.
 //
 // Returns dialect.CoreTypes which holds the core types.
 func (engine *Dialect) CoreTypes() dialect.CoreTypes {
@@ -636,8 +706,8 @@ func (engine *Dialect) CoreTypes() dialect.CoreTypes {
 }
 
 // BinaryResult types the MySQL operators whose result differs from the common type of
-// their operands: - between two temporal values, /, DIV, the bit operators and the JSON
-// arrows.
+// their operands. These are + and - of an INTERVAL, - between two temporal values, /,
+// DIV, the bit operators and the JSON arrows.
 //
 // Takes operator (string) which is the operator.
 // Takes left (sqlmodel.SQLType) which is the left operand's type.
@@ -691,13 +761,36 @@ func (engine *Dialect) ResolveFunctionCall(
 	if engine.functions == nil || !slices.ContainsFunc(engine.functions.Functions[lowered], takesArguments(len(argumentTypes))) {
 		return nil, nil
 	}
+	return engine.resolveBuiltinCall(catalogue, lowered, schema, argumentTypes)
+}
+
+// resolveBuiltinCall types a call of a built-in function through the function-call hooks,
+// then through the MySQL resolver for the release.
+//
+// Takes catalogue (*sqlmodel.Catalogue) which is the schema catalogue, or nil.
+// Takes lowered (string) which is the lower-cased function name.
+// Takes schema (string) which scopes the lookup, or empty for any schema.
+// Takes argumentTypes ([]sqlmodel.SQLType) which carries the call's argument types.
+//
+// Returns *ast.FunctionResolution which describes the call, or nil when no rule types it.
+// Returns error when resolution fails.
+func (engine *Dialect) resolveBuiltinCall(
+	catalogue *sqlmodel.Catalogue,
+	lowered string,
+	schema string,
+	argumentTypes []sqlmodel.SQLType,
+) (*ast.FunctionResolution, error) {
 	if hooked, answered := dialectkit.FirstHookAnswer(engine.settings.FunctionCallHooks,
 		func(hook func(name string, argumentTypes []sqlmodel.SQLType) *ast.FunctionResolution) *ast.FunctionResolution {
 			return hook(lowered, argumentTypes)
 		}); answered {
 		return &hooked, nil
 	}
-	return newFunctionResolver().ResolveFunctionCall(catalogue, name, schema, argumentTypes)
+	result, err := newFunctionResolver(engine.release).ResolveFunctionCall(catalogue, lowered, schema, argumentTypes)
+	if result != nil && schema == "" && !engine.settings.BindParametersAtExecution {
+		result.PrepareWith(engine.functionPreparation(lowered))
+	}
+	return result, err
 }
 
 // operatorFeatures returns the operators the dialect has and the expression feature each
@@ -726,23 +819,17 @@ func (engine *Dialect) operatorFeatures() map[string]ast.ExpressionFeature {
 // Returns *parser which is ready to walk the statement.
 func (engine *Dialect) newStatementParser(interrupt func() error, parsed *parsedStatement) *parser {
 	p := newParser(parsed.tokens)
+	p.Flavour = engine.settings.Flavour
 	p.Interrupt = interrupt
 	p.source = parsed.source
 	p.maxParseDepth = engine.settings.Limits.ParseDepth()
 	p.types = engine.typeResolver
 	p.functions = engine.functions
-	p.rowAliasUnavailable = engine.settings.InsertRowAliasUnavailable
-	p.jsonValueReturningUnavailable = engine.settings.JSONValueReturningUnavailable
-	p.sequences = engine.settings.Sequences
-	p.offsetFetch = engine.settings.OffsetFetch
-	p.rollupForbidsOrderBy = engine.settings.RollupForbidsOrderBy
-	p.noDerivedColumnLists = !engine.settings.DerivedColumnLists
-	p.noRollupFunction = !engine.settings.RollupFunction
+	p.noDerivedColumnLists = !engine.derivedColumnLists()
 	p.aliasKeywords = engine.aliasKeywords
 	p.reservedNames = engine.reservedNames
-	p.createOrReplace = engine.settings.CreateOrReplace
-	p.foldNegatedLiterals = engine.settings.FoldNegatedLiterals
-	p.referencesNeedColumns = engine.settings.ConstraintNames == dialect.ConstraintNamesMariaDB
+	p.inlineReferencesIgnored = beforeMySQL9(engine.release)
+	p.tableReferencesNeedColumns = beforeMySQL9(engine.release)
 	return p
 }
 
@@ -773,67 +860,52 @@ func (engine *Dialect) rejectUnavailableSyntax(tokens []token) error {
 // Every option that registers something adds to what earlier options registered, so a
 // flavour's own settings survive a caller's options of the same kind.
 type settings struct {
-	// AliasRefusals lists the keywords the engine refuses as an alias, after AS or not,
-	// replacing MySQL's when set.
-	AliasRefusals string
+	// SchemaRules is how the engine names unnamed constraints and indexes. It is MySQL's
+	// unless WithSchemaRules sets it.
+	SchemaRules dialect.SchemaRules
 
 	// BareAliasRefusals lists the keywords the engine refuses as an alias written straight
 	// after a select item, replacing MySQL's when set.
 	BareAliasRefusals string
 
-	// ExtraTypes holds the extra type definitions, keyed by lower-cased name. Each
-	// WithExtraTypes merges into it, a later entry replacing an earlier one of the same
-	// name.
-	ExtraTypes map[string]sqlmodel.SQLType
+	// AliasRefusals lists the keywords the engine refuses as an alias, after AS or not,
+	// replacing MySQL's when set.
+	AliasRefusals string
 
-	// Name is the dialect name Info reports. It defaults to "mysql"; flavours such as
-	// mariadb set it through WithName.
-	Name string
+	// FunctionCallHooks holds the ResolveFunctionCall hooks in registration order. The most
+	// recently added hook is consulted first.
+	FunctionCallHooks []func(name string, argumentTypes []sqlmodel.SQLType) *ast.FunctionResolution
 
-	// ExtraFunctions holds the function registrations, run in order after the built-in
-	// catalogue is built.
-	ExtraFunctions []func(*FunctionCatalogueBuilder)
+	// FlavourFunctionSpec loads a flavour's signatures, after the withheld MySQL functions
+	// are removed and before caller-supplied extra functions are added.
+	FlavourFunctionSpec func() (*dialectkit.FunctionSpec, error)
 
 	// WithheldFunctions holds the lower-cased names of the built-in functions left out of
 	// the catalogue, before any extra function registers. Each WithoutBuiltinFunctions adds
 	// to it.
 	WithheldFunctions []string
 
-	// TypeNormaliserHooks holds the NormaliseTypeName hooks in registration order. The most
-	// recently added hook is consulted first.
-	TypeNormaliserHooks []func(name string, modifiers []int) *sqlmodel.SQLType
+	// DDL lists how the engine applies DDL to its schema. It is MySQL's as WithDDLRules
+	// changes it.
+	DDL dialect.DDLRules
 
-	// ImplicitCastHooks holds the CanImplicitCast hooks in registration order. The most
-	// recently added hook is consulted first.
-	ImplicitCastHooks []func(from, to sqlmodel.SQLType) *bool
+	// Common holds the settings shared by base dialects.
+	dialectkit.Common[*FunctionCatalogueBuilder]
 
-	// PromoteTypeHooks holds the PromoteType hooks in registration order. The most recently
-	// added hook is consulted first.
-	PromoteTypeHooks []func(left, right sqlmodel.SQLType) *sqlmodel.SQLType
+	// DerivedColumnListsFrom is the first server release that takes a column list after a
+	// derived table's alias. The zero version means every release takes one.
+	DerivedColumnListsFrom dialect.ServerVersion
 
-	// FunctionCallHooks holds the ResolveFunctionCall hooks in registration order. The most
-	// recently added hook is consulted first.
-	FunctionCallHooks []func(name string, argumentTypes []sqlmodel.SQLType) *ast.FunctionResolution
+	// TypeModifierRanges holds the limits on type modifiers where the flavour differs from
+	// MySQL.
+	TypeModifierRanges TypeModifierRanges
 
-	// Limits caps how deeply a statement may nest, through analysis and expression parsing,
-	// and how many tokens it may hold; a zero limit selects dialectkit's default.
-	Limits dialectkit.Limits
+	// Flavour holds the base grammar and type differences of a derived dialect.
+	Flavour
 
-	// Returning is the set of statements that accept a RETURNING clause; it is empty unless
+	// Returning is the set of statements that accept a RETURNING clause. It is empty unless
 	// WithReturning sets it.
 	Returning ast.DataChange
-
-	// JSONArrowsUnavailable records that the engine lacks the -> and ->> JSON operators, so
-	// a statement using them is rejected rather than generating SQL the server refuses.
-	JSONArrowsUnavailable bool
-
-	// InsertRowAliasUnavailable records that the engine lacks the row alias of INSERT ...
-	// VALUES (...) AS alias, so a statement using it is rejected.
-	InsertRowAliasUnavailable bool
-
-	// JSONValueReturningUnavailable records that the engine's JSON_VALUE lacks the RETURNING
-	// clause, so a call using it is rejected.
-	JSONValueReturningUnavailable bool
 
 	// UngroupedColumns is how the engine treats a column read outside every aggregate of a
 	// query that aggregates without GROUP BY. MySQL's default mode, with ONLY_FULL_GROUP_BY,
@@ -845,64 +917,35 @@ type settings struct {
 	// a quoted identifier rather than a string.
 	ANSIQuotes bool
 
-	// FoldNegatedLiterals selects MariaDB's literal and bound constant negation rules.
-	FoldNegatedLiterals bool
-
-	// Sequences records that the engine has sequences: NEXT VALUE FOR and PREVIOUS VALUE
-	// FOR, and the NEXTVAL, LASTVAL and SETVAL functions, whose first argument names a
-	// sequence rather than a column.
-	Sequences bool
-
-	// RollupFunction records that the engine takes GROUP BY ROLLUP (...) as well as WITH
-	// ROLLUP.
-	RollupFunction bool
-
-	// DerivedColumnLists records that the engine takes a column list after a derived table's
-	// alias.
-	DerivedColumnLists bool
-
-	// RollupForbidsOrderBy records that the engine refuses ORDER BY on a query grouped WITH
-	// ROLLUP, as MariaDB does.
-	RollupForbidsOrderBy bool
-
-	// OffsetFetch records that the engine takes the standard row limit, OFFSET n ROWS and
-	// FETCH {FIRST | NEXT} n ROWS {ONLY | WITH TIES}, beside LIMIT.
-	OffsetFetch bool
-
-	// CreateOrReplace records that a CREATE of a table, index, database or trigger may say
-	// OR REPLACE, replacing an object of the same name.
-	CreateOrReplace bool
+	// FlavourVersions records that a flavour, such as MariaDB, numbers its releases its own
+	// way, so MySQL's release rules, such as the functions MySQL 9 removed, do not apply.
+	FlavourVersions bool
 
 	// DroppedColumnIndexes selects the index dependency rule for column removal.
 	DroppedColumnIndexes ast.ColumnIndexPolicy
-
-	// ConstraintNames selects how the engine names unnamed constraints and indexes.
-	//
-	// MySQL naming is the default. MariaDB naming retains a column's foreign key but does
-	// not retain its check, while MySQL does the opposite.
-	ConstraintNames dialect.ConstraintNaming
 }
 
-// WithConstraintNames names the constraints and indexes a migration leaves unnamed as a
+// WithSchemaRules names the constraints and indexes a migration leaves unnamed as a
 // flavour does, such as MariaDB.
 //
-// Takes naming (dialect.ConstraintNaming) which is the flavour's naming.
+// Takes rules (dialect.SchemaRules) which is the flavour's naming.
 //
 // Returns Option which applies the naming.
-func WithConstraintNames(naming dialect.ConstraintNaming) Option {
+func WithSchemaRules(rules dialect.SchemaRules) Option {
 	return func(configured *settings) {
-		configured.ConstraintNames = naming
+		configured.SchemaRules = rules
 	}
 }
 
-// WithFoldNegatedLiterals selects MariaDB's constant negation rules.
+// WithDDLRules changes how the dialect says its engine applies DDL, starting from MySQL's
+// rules.
 //
-// Takes enabled (bool) which enables literal folding and bound constant promotion.
+// Takes change (func(*dialect.DDLRules)) which sets the flavour's rules.
 //
-// Returns Option which configures parser constant typing.
-func WithFoldNegatedLiterals(enabled bool) Option {
+// Returns Option which applies the change.
+func WithDDLRules(change func(*dialect.DDLRules)) Option {
 	return func(configured *settings) {
-		configured.FoldNegatedLiterals = enabled
+		change(&configured.DDL)
 	}
 }
 
@@ -917,8 +960,8 @@ func WithDroppedColumnIndexes(policy ast.ColumnIndexPolicy) Option {
 	}
 }
 
-// lexicalRules returns the engine's lexical rules for its SQL mode: "..." is a string
-// unless the mode holds ANSI_QUOTES.
+// lexicalRules returns the engine's lexical rules for its SQL mode. Under them "..." is a
+// string unless the mode holds ANSI_QUOTES.
 //
 // Returns sqllex.Rules which describes the engine.
 func (d *settings) lexicalRules() sqllex.Rules {
@@ -928,124 +971,22 @@ func (d *settings) lexicalRules() sqllex.Rules {
 	return lexical.Rules()
 }
 
-// checkRunOn detects adjacent migration statements with a missing semicolon.
-//
-// Routines, triggers, events and unclassified statements are skipped because they may
-// contain nested statements. Statements over the token budget are scanned again to the
-// end, one token at a time in constant memory. This catches missing semicolons even
-// beyond the budget in large INSERT seeds.
-//
-// Takes parsed (*parsedStatement) which is the statement.
-//
-// Returns error which locates the statement that runs on, the context's cause, or the
-// tokeniser's error for a part of the statement read past the budget; nil otherwise.
-func (d *settings) checkRunOn(ctx context.Context, parsed *parsedStatement) error {
-	switch parsed.kind {
-	case statementKindCreateFunction, statementKindCreateTrigger, statementKindUnknown:
-		return nil
-	default:
-	}
-	rules := runOnRules
-	if parsed.kind == statementKindAlterTable {
-		rules = alterTableRunOnRules
-	}
-	next, found, err := d.findRunOn(ctx, parsed, rules)
-	if err != nil || !found {
-		return err
-	}
-	return dialectkit.NewParseError(next, "a semicolon is missing before "+strings.ToUpper(next.Value)+
-		": the statement runs on into the next one")
-}
-
-// findRunOn finds where a statement runs on into the next one.
-//
-// It uses the tokens the statement holds when it is within the token budget. When the
-// statement is over the budget and holds only its first tokens, it reads the statement
-// again from start to end, a token at a time.
-//
-// Takes parsed (*parsedStatement) which is the statement.
-// Takes rules (dialectkit.RunOnRules[tokenKind]) which say how statements begin.
-//
-// Returns token which is the word that opens the next statement.
-// Returns bool which is true when the statement runs on.
-// Returns error which is the context's cause or the tokeniser's error.
-func (d *settings) findRunOn(
-	ctx context.Context,
-	parsed *parsedStatement,
-	rules dialectkit.RunOnRules[tokenKind],
-) (token, bool, error) {
-	if !parsed.overBudget {
-		next, found := dialectkit.RunOnStatement(parsed.source, parsed.tokens, rules)
-		return next, found, nil
-	}
-	read := statementTokeniser(d.lexicalRules().Quotes.DoubleQuote)(parsed.source, parsed.span.Start, parsed.span.End)
-	return dialectkit.RunOnStream(ctx, parsed.source, read, tokenEOF, rules)
-}
-
-// checkTokenBudget rejects a statement holding more tokens than the dialect's budget,
-// including one whose tokenising stopped at a budget, whose full count is not known: it
-// holds more than the tokens it kept, and more than this dialect's budget when that is
-// smaller.
-//
-// Takes parsed (*parsedStatement) which is the statement.
-//
-// Returns error wrapping dialectkit.ErrTokenBudget when the statement is over budget.
-func (d *settings) checkTokenBudget(parsed *parsedStatement) error {
-	if parsed.overBudget {
-		return dialectkit.TokenBudgetExceeded(min(len(parsed.tokens), d.Limits.TokensPerStatement()))
-	}
-	return d.Limits.CheckTokens(len(parsed.tokens))
-}
-
 // ddlHandler is a function that parses a DDL statement into a catalogue mutation.
-type ddlHandler func(*parser, *Dialect) (*ast.CatalogueMutation, error)
+type ddlHandler func(*parser, *Dialect) (*ast.SchemaChange, error)
 
 // queryAnalyser is a function that analyses a DML statement.
 type queryAnalyser func(*parser) (*ast.RawQueryAnalysis, error)
 
-// WithName sets the name the dialect reports in Info, for a flavour built on this
-// dialect. The family stays mysql, so type mappings and drivers keep resolving.
+// WithFlavourFunctionSpec registers the flavour's signatures after MySQL's and before any
+// custom extra functions. The builder resolves their types against the configured type
+// catalogue.
 //
-// Takes name (string) which is the dialect name to report.
+// Takes load (func() (*dialectkit.FunctionSpec, error)) which decodes the signatures.
 //
-// Returns Option which applies the name.
-func WithName(name string) Option {
+// Returns Option which installs the flavour's function specification.
+func WithFlavourFunctionSpec(load func() (*dialectkit.FunctionSpec, error)) Option {
 	return func(configured *settings) {
-		configured.Name = name
-	}
-}
-
-// WithExtraTypes adds named type definitions to the MySQL dialect.
-//
-// Names match without regard to case. Extra definitions override built-ins, and later
-// registrations replace earlier definitions of the same name.
-//
-// Takes types (map[string]sqlmodel.SQLType) which maps each type name to its definition.
-//
-// Returns Option which adds the types.
-func WithExtraTypes(types map[string]sqlmodel.SQLType) Option {
-	return func(configured *settings) {
-		if configured.ExtraTypes == nil {
-			configured.ExtraTypes = make(map[string]sqlmodel.SQLType, len(types))
-		}
-		for name := range types {
-			configured.ExtraTypes[strings.ToLower(name)] = types[name]
-		}
-	}
-}
-
-// WithExtraFunctions registers additional functions after the built-in MySQL function
-// catalogue is built. Repeated calls add registrations, which run in order.
-//
-// Takes register (func(*FunctionCatalogueBuilder)) which adds further signatures to the
-// builder.
-//
-// Returns Option which adds the registration.
-func WithExtraFunctions(register func(*FunctionCatalogueBuilder)) Option {
-	return func(configured *settings) {
-		if register != nil {
-			configured.ExtraFunctions = append(configured.ExtraFunctions, register)
-		}
+		configured.FlavourFunctionSpec = load
 	}
 }
 
@@ -1065,51 +1006,6 @@ func WithoutBuiltinFunctions(names ...string) Option {
 	}
 }
 
-// WithTypeNormaliserHook adds a NormaliseTypeName hook. Hooks are consulted most recent
-// first, before the extra and built-in types; the first non-nil result wins.
-//
-// Takes hook (func(string, []int) *sqlmodel.SQLType) which receives the lower-cased type
-// name and its modifiers and returns the resolved type, or nil to decline.
-//
-// Returns Option which adds the hook.
-func WithTypeNormaliserHook(hook func(string, []int) *sqlmodel.SQLType) Option {
-	return func(configured *settings) {
-		if hook != nil {
-			configured.TypeNormaliserHooks = append(configured.TypeNormaliserHooks, hook)
-		}
-	}
-}
-
-// WithImplicitCastHook adds a CanImplicitCast hook. Hooks are consulted most recent
-// first, before the built-in rules; the first non-nil result wins.
-//
-// Takes hook (func(from, to sqlmodel.SQLType) *bool) which returns whether the cast is
-// allowed, or nil to decline.
-//
-// Returns Option which adds the hook.
-func WithImplicitCastHook(hook func(from, to sqlmodel.SQLType) *bool) Option {
-	return func(configured *settings) {
-		if hook != nil {
-			configured.ImplicitCastHooks = append(configured.ImplicitCastHooks, hook)
-		}
-	}
-}
-
-// WithPromoteTypeHook adds a PromoteType hook. Hooks are consulted most recent first,
-// before the built-in rules; the first non-nil result wins.
-//
-// Takes hook (func(left, right sqlmodel.SQLType) *sqlmodel.SQLType) which returns the
-// promoted type, or nil to decline.
-//
-// Returns Option which adds the hook.
-func WithPromoteTypeHook(hook func(left, right sqlmodel.SQLType) *sqlmodel.SQLType) Option {
-	return func(configured *settings) {
-		if hook != nil {
-			configured.PromoteTypeHooks = append(configured.PromoteTypeHooks, hook)
-		}
-	}
-}
-
 // WithFunctionCallHook adds a hook for resolving built-in function results.
 //
 // Hooks run newest first for registered signatures with matching argument counts. The
@@ -1124,14 +1020,15 @@ func WithPromoteTypeHook(hook func(left, right sqlmodel.SQLType) *sqlmodel.SQLTy
 func WithFunctionCallHook(hook func(name string, argumentTypes []sqlmodel.SQLType) *ast.FunctionResolution) Option {
 	return func(configured *settings) {
 		if hook != nil {
+			configured.SerialQueryHooks = true
 			configured.FunctionCallHooks = append(configured.FunctionCallHooks, hook)
 		}
 	}
 }
 
 // WithReturning sets the statements that accept a RETURNING clause, replacing any set
-// before. MySQL accepts it on none, which is the default; a flavour that accepts it on
-// some, as MariaDB does on INSERT and DELETE, names them.
+// before. MySQL accepts it on none, which is the default, and a flavour that accepts it
+// on some, as MariaDB does on INSERT and DELETE, names them.
 //
 // Takes statements (ast.DataChange) which is the set of statements, or zero for none.
 //
@@ -1142,57 +1039,13 @@ func WithReturning(statements ast.DataChange) Option {
 	}
 }
 
-// WithJSONArrows sets whether the engine has the -> and ->> JSON operators.
-//
-// MySQL has them and they are on by default; a flavour without them, such as MariaDB,
-// turns them off so a statement using them fails with a syntax error naming the operator
-// instead of generating SQL the server rejects.
-//
-// Takes supported (bool) which records whether the operators are available.
-//
-// Returns Option which applies the capability.
-func WithJSONArrows(supported bool) Option {
-	return func(configured *settings) {
-		configured.JSONArrowsUnavailable = !supported
-	}
-}
-
-// WithInsertRowAlias controls whether INSERT VALUES accepts a row alias.
-//
-// It is enabled by default. Dialects without this MySQL syntax disable it so unsupported
-// statements fail during analysis.
-//
-// Takes supported (bool) which records whether the row alias is available.
-//
-// Returns Option which applies the capability.
-func WithInsertRowAlias(supported bool) Option {
-	return func(configured *settings) {
-		configured.InsertRowAliasUnavailable = !supported
-	}
-}
-
-// WithJSONValueReturning sets whether the engine's JSON_VALUE takes a RETURNING clause
-// naming the type of its result, which MySQL 8.0.21 added.
-//
-// It is on by default; a flavour without it, such as MariaDB, turns it off so a call
-// using it fails with a syntax error instead of generating SQL the server rejects.
-//
-// Takes supported (bool) which records whether the clause is available.
-//
-// Returns Option which applies the capability.
-func WithJSONValueReturning(supported bool) Option {
-	return func(configured *settings) {
-		configured.JSONValueReturningUnavailable = !supported
-	}
-}
-
 // WithUngroupedColumns sets how the engine treats a column a query reads outside every
 // aggregate when the query aggregates without GROUP BY, as dialect.Info.UngroupedColumns
 // describes.
 //
 // MySQL rejects such a query in its default mode, whose sql_mode holds
 // ONLY_FULL_GROUP_BY, and returns one row otherwise, so the default is
-// dialect.UngroupedColumnsWarned; a flavour whose default mode accepts the query, such as
+// dialect.UngroupedColumnsWarned. A flavour whose default mode accepts the query, such as
 // MariaDB, sets dialect.UngroupedColumnsNullable.
 //
 // Takes rule (dialect.UngroupedColumnRule) which is how the engine treats the column.
@@ -1219,41 +1072,16 @@ func WithANSIQuotes(enabled bool) Option {
 	}
 }
 
-// WithSequences enables sequence expressions and NEXTVAL, LASTVAL and SETVAL calls, as
-// MariaDB supports them. It reads sequence syntax; the flavour registers function
-// signatures through WithExtraFunctions, and the MySQL default disables sequences.
+// WithDerivedColumnListsFrom sets the first server release that takes a column list after
+// a derived table's alias, as in FROM (SELECT ...) AS d (a, b). Every MySQL release does,
+// and MariaDB does from 11.8.
 //
-// Takes supported (bool) which records whether the engine has sequences.
-//
-// Returns Option which applies the capability.
-func WithSequences(supported bool) Option {
-	return func(configured *settings) {
-		configured.Sequences = supported
-	}
-}
-
-// WithOffsetFetch sets whether the engine takes the standard row limit, OFFSET n ROWS and
-// FETCH {FIRST | NEXT} n ROWS {ONLY | WITH TIES}, beside LIMIT, as MariaDB does. MySQL
-// takes LIMIT alone, which is the default.
-//
-// Takes supported (bool) which records whether the engine takes the standard form.
+// Takes release (dialect.ServerVersion) which is the first release that takes the form.
 //
 // Returns Option which applies the capability.
-func WithOffsetFetch(supported bool) Option {
+func WithDerivedColumnListsFrom(release dialect.ServerVersion) Option {
 	return func(configured *settings) {
-		configured.OffsetFetch = supported
-	}
-}
-
-// WithDerivedColumnLists sets whether the engine takes a column list after a derived
-// table's alias, as in FROM (SELECT ...) AS d (a, b). MySQL does; MariaDB refuses it.
-//
-// Takes supported (bool) which records whether the engine takes the form.
-//
-// Returns Option which applies the capability.
-func WithDerivedColumnLists(supported bool) Option {
-	return func(configured *settings) {
-		configured.DerivedColumnLists = supported
+		configured.DerivedColumnListsFrom = release
 	}
 }
 
@@ -1270,83 +1098,6 @@ func WithAliasRefusals(reserved, bare string) Option {
 	return func(configured *settings) {
 		configured.AliasRefusals = reserved
 		configured.BareAliasRefusals = bare
-	}
-}
-
-// WithRollupFunction sets whether the engine takes GROUP BY ROLLUP (keys) as well as
-// GROUP BY keys WITH ROLLUP. MySQL does; MariaDB refuses it.
-//
-// Takes supported (bool) which records whether the engine takes the form.
-//
-// Returns Option which applies the capability.
-func WithRollupFunction(supported bool) Option {
-	return func(configured *settings) {
-		configured.RollupFunction = supported
-	}
-}
-
-// WithRollupOrderBy sets whether the engine takes ORDER BY on a query grouped WITH
-// ROLLUP. MySQL does; MariaDB refuses it.
-//
-// Takes supported (bool) which records whether the engine takes the form.
-//
-// Returns Option which applies the capability.
-func WithRollupOrderBy(supported bool) Option {
-	return func(configured *settings) {
-		configured.RollupForbidsOrderBy = !supported
-	}
-}
-
-// WithCreateOrReplace permits OR REPLACE for tables, indexes, databases and triggers,
-// dropping an existing object before creating its replacement. The MySQL default permits
-// OR REPLACE only for views.
-//
-// Takes supported (bool) which records whether the engine takes the form.
-//
-// Returns Option which applies the capability.
-func WithCreateOrReplace(supported bool) Option {
-	return func(configured *settings) {
-		configured.CreateOrReplace = supported
-	}
-}
-
-// WithMaxParseDepth sets the maximum parser recursion depth for analysis and expression
-// nesting.
-//
-// Deeply nested user input is otherwise able to overflow the goroutine stack with a
-// fatal, non-recoverable error. The default is high (dialectkit.DefaultMaxParseDepth) so
-// realistic queries are unaffected; lower it to harden against hostile input or raise it,
-// up to dialectkit.MaxParseDepthCeiling, for unusually nested generated queries.
-// Exceeding it fails the statement with an error wrapping dialectkit.ErrParseDepth.
-//
-// Takes depth (int) which is the maximum nesting depth; values below 1 are ignored so the
-// default remains in force.
-//
-// Returns Option which installs the depth cap on a dialect.
-func WithMaxParseDepth(depth int) Option {
-	return func(configured *settings) {
-		configured.Limits = configured.Limits.WithMaxParseDepth(depth)
-	}
-}
-
-// WithMaxTokensPerStatement sets the maximum number of tokens a single statement may
-// contain before the parser refuses to walk it.
-//
-// Some nested shapes cost more than linear time, so the token budget bounds the work
-// required by hostile or runaway input. The default is high
-// (dialectkit.DefaultMaxTokensPerStatement) so realistic queries, including generated
-// ones with large IN lists, are unaffected; lower it to harden against hostile input or
-// raise it, up to dialectkit.MaxTokensPerStatementCeiling, for unusually large generated
-// statements. Tokenising a statement stops at the budget, and a statement past it fails
-// with an error wrapping dialectkit.ErrTokenBudget once it is applied or analysed.
-//
-// Takes limit (int) which is the maximum token count; values below 1 are ignored so the
-// default remains in force.
-//
-// Returns Option which installs the token budget on a dialect.
-func WithMaxTokensPerStatement(limit int) Option {
-	return func(configured *settings) {
-		configured.Limits = configured.Limits.WithMaxTokensPerStatement(limit)
 	}
 }
 
@@ -1380,8 +1131,7 @@ func resolveCompositeColumns(
 	declaringSchema *sqlmodel.Schema,
 	returnType sqlmodel.SQLType,
 ) []ast.ScopedColumn {
-	typeName := returnType.EngineName
-	if typeName == "" || declaringSchema == nil {
+	if returnType.EngineName == "" || declaringSchema == nil {
 		return nil
 	}
 
@@ -1392,13 +1142,14 @@ func resolveCompositeColumns(
 		}
 	}
 
-	compositeType := schema.CompositeTypes[typeName]
+	compositeType := schema.CompositeTypes[returnType.EngineName]
 	if compositeType == nil {
 		return nil
 	}
 	columns := make([]ast.ScopedColumn, len(compositeType.Fields))
 	for index := range compositeType.Fields {
 		columns[index] = ast.ScopedColumn{
+			Origin:   sqlmodel.ColumnOrigin{},
 			Name:     compositeType.Fields[index].Name,
 			SQLType:  compositeType.Fields[index].SQLType,
 			Nullable: compositeType.Fields[index].Nullable,
@@ -1408,7 +1159,7 @@ func resolveCompositeColumns(
 }
 
 // convertsToString reports whether MySQL converts a value of a category to a string where
-// a string is expected: a string, a number, or a date and time.
+// a string is expected, which it does for a string, a number, or a date and time.
 //
 // Takes category (sqlmodel.SQLTypeCategory) which is the value's category.
 //
@@ -1448,8 +1199,9 @@ func booleanAsInteger(sqlType sqlmodel.SQLType) sqlmodel.SQLType {
 }
 
 // mixedCategoryType returns the type MySQL gives a column whose values are of two
-// categories that are not both numbers: a binary string when either is one, the text one
-// when either is text, and a VARCHAR otherwise, as a DATE and an INT meet as text.
+// categories that are not both numbers. It is a binary string when either is one, the
+// text one when either is text, and a VARCHAR otherwise, as a DATE and an INT meet as
+// text.
 //
 // Takes left (sqlmodel.SQLType) which is the first type.
 // Takes right (sqlmodel.SQLType) which is the second type.
@@ -1467,80 +1219,60 @@ func mixedCategoryType(left, right sqlmodel.SQLType) sqlmodel.SQLType {
 	return sqlmodel.NewSQLType(sqlmodel.TypeCategoryText, "varchar")
 }
 
-// mixedSignIntegerType returns the type MySQL gives a signed and an unsigned integer
-// together: the narrowest signed integer wider than the unsigned one and as wide as the
-// signed one, or a DECIMAL when the unsigned one is a BIGINT UNSIGNED, which no signed
-// integer holds.
-//
-// Takes left (sqlmodel.SQLType) which is the first integer type.
-// Takes right (sqlmodel.SQLType) which is the second, of the other signedness.
-//
-// Returns sqlmodel.SQLType which is the common type.
-func mixedSignIntegerType(left, right sqlmodel.SQLType) sqlmodel.SQLType {
-	signed, unsigned := left, right
-	if left.Unsigned {
-		signed, unsigned = right, left
-	}
-	for _, candidate := range []struct {
-		name  string
-		width int
-	}{
-		{name: "smallint", width: widthSmallint},
-		{name: "mediumint", width: widthMediumint},
-		{name: "int", width: widthInt},
-		{name: "bigint", width: widthBigint},
-	} {
-		if candidate.width > unsigned.Width && candidate.width >= signed.Width {
-			return sqlmodel.NewIntegerType(candidate.name, candidate.width, false)
-		}
-	}
-	return sqlmodel.NewSQLType(sqlmodel.TypeCategoryDecimal, "decimal")
-}
-
-// promoteForMySQL returns the type MySQL and MariaDB give a column, a CASE or a function
-// such as IF or GREATEST whose values are of two types: the wider number, the integer
-// that holds a signed and an unsigned one, or the string type of a mixed pair.
+// promotionLadder is the type MySQL and MariaDB give a column, a CASE or a function such
+// as IF or GREATEST whose values are of two types, after the hooks.
 //
 // A side of unknown type, such as a bare NULL, takes the other's type, as the servers
-// type SELECT id, score ... UNION ALL SELECT id, NULL ... with score's BIGINT.
+// type SELECT id, score ... UNION ALL SELECT id, NULL ... with score's BIGINT. Two
+// booleans stay boolean. Otherwise a boolean is the TINYINT MySQL stores it as, a float
+// then a decimal wins across numeric categories, a pair of other categories meets as
+// mixedCategoryType says, a signed and an unsigned integer meet in the narrowest signed
+// integer holding both, and integers and floats give the wider.
+var promotionLadder = []dialectkit.PromotionStep{
+	dialectkit.UnknownGivesWay,
+	bothBooleans,
+	dialectkit.Converting(booleanAsInteger,
+		dialectkit.PromoteAcrossNumericCategories,
+		mixedCategories,
+		dialectkit.IntegersBy(integerLadder),
+		dialectkit.WiderWithin(sqlmodel.TypeCategoryFloat),
+	),
+}
+
+// integerLadder lists MySQL's signed integers a signed and an unsigned integer can meet
+// in, and the DECIMAL a BIGINT UNSIGNED meets any signed integer in.
+var integerLadder = dialectkit.IntegerLadder{
+	Beyond: func() sqlmodel.SQLType { return sqlmodel.NewSQLType(sqlmodel.TypeCategoryDecimal, "decimal") },
+	Signed: []dialectkit.IntegerRung{
+		{Name: "smallint", Width: widthSmallint},
+		{Name: "mediumint", Width: widthMediumint},
+		{Name: "int", Width: widthInt},
+		{Name: "bigint", Width: widthBigint},
+	},
+}
+
+// bothBooleans keeps the left type of two booleans, which MySQL keeps boolean.
+//
+// Takes left (sqlmodel.SQLType) which is the first type.
+// Takes right (sqlmodel.SQLType) which is the second type.
+//
+// Returns sqlmodel.SQLType which is the left type.
+// Returns bool which is false unless both are booleans.
+func bothBooleans(left, right sqlmodel.SQLType) (sqlmodel.SQLType, bool) {
+	return left, left.Category == sqlmodel.TypeCategoryBoolean && right.Category == sqlmodel.TypeCategoryBoolean
+}
+
+// mixedCategories gives the type two values of different categories meet in, as
+// mixedCategoryType says.
 //
 // Takes left (sqlmodel.SQLType) which is the first type.
 // Takes right (sqlmodel.SQLType) which is the second type.
 //
 // Returns sqlmodel.SQLType which is the common type.
-func promoteForMySQL(left, right sqlmodel.SQLType) sqlmodel.SQLType {
-	switch {
-	case left.Category == sqlmodel.TypeCategoryUnknown:
-		return right
-	case right.Category == sqlmodel.TypeCategoryUnknown:
-		return left
+// Returns bool which is false for a pair of one category.
+func mixedCategories(left, right sqlmodel.SQLType) (sqlmodel.SQLType, bool) {
+	if left.Category == right.Category {
+		return sqlmodel.SQLType{}, false
 	}
-	if left.Category == sqlmodel.TypeCategoryBoolean && right.Category == sqlmodel.TypeCategoryBoolean {
-		return left
-	}
-	left, right = booleanAsInteger(left), booleanAsInteger(right)
-	if across, numeric := dialectkit.PromoteAcrossNumericCategories(left, right); numeric {
-		return across
-	}
-	if left.Category != right.Category {
-		return mixedCategoryType(left, right)
-	}
-
-	switch left.Category {
-	case sqlmodel.TypeCategoryInteger:
-		if left.Unsigned != right.Unsigned {
-			return mixedSignIntegerType(left, right)
-		}
-		if promotionRank(right) > promotionRank(left) {
-			return right
-		}
-		return left
-	case sqlmodel.TypeCategoryFloat:
-		if right.Width > left.Width {
-			return right
-		}
-		return left
-	default:
-		return left
-	}
+	return mixedCategoryType(left, right), true
 }

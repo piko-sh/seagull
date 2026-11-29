@@ -47,8 +47,8 @@ const (
 	hexDigitBits = 4
 
 	// placeholderScanStops are the bytes that end the scan for a placeholder's colon after a
-	// brace: the colon itself, either brace, and a newline, none of which a placeholder's
-	// name holds.
+	// brace. They are the colon itself, either brace, and a newline, none of which a
+	// placeholder's name holds.
 	placeholderScanStops = ":{}\n"
 
 	// hexAlphaOffset is the value added to an alphabetic hexadecimal digit (a-f / A-F) when
@@ -102,14 +102,14 @@ const (
 
 	// tokenClickHouseParam is the brace-delimited placeholder `{name:Type}`.
 	//
-	// The token's value is the placeholder body without braces (`name:Type`); the parser
+	// The token's value is the placeholder body without braces (`name:Type`), and the parser
 	// splits on the embedded colon.
 	tokenClickHouseParam
 
 	// tokenArrow is the lambda arrow `->` (e.g. `arrayMap(x -> x + 1, arr)`).
 	//
-	// ClickHouse does not use `->` for JSON access (which postgres does); JSONExtract*
-	// functions handle that.
+	// ClickHouse does not use `->` for JSON access (which postgres does), because
+	// JSONExtract* functions handle that.
 	tokenArrow
 
 	// tokenCast is the postfix `::` cast operator.
@@ -129,9 +129,9 @@ const (
 	tokenEOF
 )
 
-// token is one lexed token: its kind, its decoded value, its source text and byte span,
-// and whether it is a delimited identifier, which keyword matching never treats as a
-// keyword.
+// token is one lexed token, holding its kind, its decoded value, its source text and byte
+// span, and whether it is a delimited identifier, which keyword matching never treats as
+// a keyword.
 type token = dialectkit.Token[tokenKind]
 
 // tokeniser advances over the input byte by byte.
@@ -212,9 +212,9 @@ func (t *tokeniser) emit(kind tokenKind, value string, start int) token {
 	return token{Kind: kind, Value: value, Raw: t.input[start:t.position], Start: start, End: t.position, Quoted: false}
 }
 
-// emitDelimited builds a token read between delimiters: a string literal, or a quoted
-// identifier such as "order" or `order`, which names an object and is never matched as a
-// keyword.
+// emitDelimited builds a token read between delimiters, either a string literal or a
+// quoted identifier such as "order" or `order`, which names an object and is never
+// matched as a keyword.
 //
 // Takes kind (tokenKind) which classifies the token.
 // Takes value (string) which is the text without its delimiters or escapes.
@@ -246,10 +246,10 @@ func (t *tokeniser) readSingleCharToken(character byte) (token, bool) {
 
 // readMultiCharToken routes to the appropriate scanner for multi-byte constructs.
 //
-// Order matters: the colon must be tried before generic operators because `::` and `:`
+// Order matters. The colon must be tried before generic operators because `::` and `:`
 // need separate handling, and a `{` is a placeholder when a name follows it and a brace
 // of a map literal otherwise. For the identifier-start branch the leading UTF-8 codepoint
-// is decoded so a multi-byte rune is correctly recognised; without the decode the
+// is decoded so a multi-byte rune is correctly recognised. Without the decode the
 // function only inspects the high byte and the dispatch falls into readOperator on a
 // Unicode letter.
 //
@@ -296,7 +296,7 @@ func (t *tokeniser) readMultiCharToken(character byte) (token, error) {
 //
 // Returns error when a block comment is unterminated.
 func (t *tokeniser) skipWhitespaceAndComments() error {
-	position, err := lexicalRules.Comments.SkipWhitespaceAndComments(t.input, t.position)
+	position, err := dialectkit.SkipWhitespaceAndComments(commentRules, t.input, t.position)
 	t.position = position
 	return err
 }
@@ -359,7 +359,7 @@ func (t *tokeniser) readHeredoc() (token, bool, error) {
 
 // readQuotedIdentifier reads a double-quoted identifier.
 //
-// ClickHouse accepts both double-quoted and backtick-quoted identifiers; this helper
+// ClickHouse accepts both double-quoted and backtick-quoted identifiers, and this helper
 // handles the double-quote form. A doubled quote ("") or a backslash escape (\") stands
 // for a double quote in the value.
 //
@@ -380,8 +380,8 @@ func (t *tokeniser) readBacktickIdentifier() (token, error) {
 }
 
 // opensPlaceholder reports whether the `{` under the cursor opens a `{name:Type}`
-// placeholder: a name follows it and a type name follows the first colon on its line,
-// each after any blanks, as the shared lexical rules read it.
+// placeholder, which it does when a name follows it and a type name follows the first
+// colon on its line, each after any blanks, as the shared lexical rules read it.
 //
 // A brace followed by anything else, such as the key of the map literal `{'a': 1}`, the
 // `}` of the empty map `{}`, or a name whose colon a value follows, as in the map literal
@@ -391,7 +391,7 @@ func (t *tokeniser) readBacktickIdentifier() (token, error) {
 // elsewhere names no type.
 //
 // The scan stops at the first colon, brace or newline after the brace, so each brace
-// costs only the length of its own placeholder: with no colon before the next brace or
+// costs only the length of its own placeholder. With no colon before the next brace or
 // the end of the line the brace opens a placeholder, which the placeholder reader then
 // reports as malformed.
 //
@@ -448,15 +448,15 @@ func (t *tokeniser) readClickHouseParam() (token, error) {
 	return token{}, dialectkit.ParseErrorAt(t.input, startPosition, startPosition, "unterminated placeholder")
 }
 
-// readNumber reads a numeric literal: a base-prefixed integer (0x / 0o / 0b), or decimal
-// digits with an optional fraction and exponent, including a literal that starts with its
-// decimal point, such as .5.
+// readNumber reads a numeric literal, either a base-prefixed integer (0x / 0o / 0b) or
+// decimal digits with an optional fraction and exponent, including a literal that starts
+// with its decimal point, such as .5.
 //
 // Returns token which is the lexed numeric token.
 // Returns error when a base prefix is not followed by at least one digit.
 func (t *tokeniser) readNumber() (token, error) {
 	startPosition := t.position
-	end, err := lexicalRules.Numbers.ReadNumber(t.input, t.position)
+	end, err := numberRules.ReadNumber(t.input, t.position)
 	if err != nil {
 		return token{}, err
 	}
@@ -584,7 +584,7 @@ func (t *tokeniser) readTwoCharOperator(startPosition int) (token, bool) {
 //
 // The allowed set covers the SQL arithmetic, bitwise, and comparison operators ClickHouse
 // exposes. JDBC-style `?` placeholders are deliberately excluded because ClickHouse SQL
-// uses `{name:Type}` for parameter binding; a stray `?` produces an explicit "unexpected
+// uses `{name:Type}` for parameter binding. A stray `?` produces an explicit "unexpected
 // character" diagnostic rather than silently tokenising as an operator.
 //
 // Takes character (byte) which is the candidate operator byte.
@@ -611,21 +611,17 @@ type singleCharToken struct {
 }
 
 var (
-	// lexicalRules declares ClickHouse lexical rules for the shared scanners: nested block
-	// comments, # line comments, 0x/0o/0b base-prefixed integer literals, and a strict
-	// requirement that a base prefix be followed by at least one digit.
-	lexicalRules = dialectkit.LexicalRules{
-		Comments: dialectkit.CommentRules{
-			NestedBlockComments:          true,
-			DoubleDashRequiresWhitespace: false,
-			HashLineComment:              true,
-		},
-		Numbers: dialectkit.NumberRules{
-			HexPrefix:                true,
-			OctalPrefix:              true,
-			BinaryPrefix:             true,
-			RequireDigitsAfterPrefix: true,
-		},
+	// commentRules are the dialect's comment rules, as its lexical rules declare them.
+	commentRules = lexical.Rules().Comments
+
+	// numberRules declares ClickHouse numeric literals for the shared scanners, with
+	// 0x/0o/0b base-prefixed integer literals, and a strict requirement that a base prefix
+	// be followed by at least one digit.
+	numberRules = dialectkit.NumberRules{
+		HexPrefix:                true,
+		OctalPrefix:              true,
+		BinaryPrefix:             true,
+		RequireDigitsAfterPrefix: true,
 	}
 
 	// literalWords lists the words ClickHouse reads as values rather than names, which the
@@ -648,9 +644,9 @@ var (
 		'}': {kind: tokenRightBrace, ok: true},
 	}
 
-	// twoCharOperators holds the two-character operators ClickHouse exposes: the comparisons
-	// `<=`, `>=`, `<>`, `!=`, logical `&&`, concatenation `||`, and bitwise shifts `<<` and
-	// `>>`.
+	// twoCharOperators holds the two-character operators ClickHouse exposes. These are the
+	// comparisons `<=`, `>=`, `<>`, `!=`, logical `&&`, concatenation `||`, and bitwise
+	// shifts `<<` and `>>`.
 	twoCharOperators = map[string]struct{}{
 		"<=": {}, ">=": {}, "<>": {}, "!=": {}, "||": {},
 		"<<": {}, ">>": {}, "&&": {},
@@ -659,7 +655,7 @@ var (
 
 // decodeStringEscape translates a single backslash-escape character to its expanded byte.
 //
-// An unrecognised escape returns the character after the backslash; the caller has
+// An unrecognised escape returns the character after the backslash, and the caller has
 // already consumed the backslash.
 //
 // Takes escape (byte) which is the character following the backslash.
@@ -686,7 +682,8 @@ func decodeStringEscape(escape byte) byte {
 	}
 }
 
-// heredocOpenerEnd reads the opener of a heredoc at start: $$, or $ then a tag and $.
+// heredocOpenerEnd reads the opener of a heredoc at start, either $$ or $ then a tag and
+// $.
 //
 // Takes input (string) which is the SQL text.
 // Takes start (int) which is the offset of the opening '$'.
@@ -811,8 +808,8 @@ func isIdentPart(character rune) bool {
 }
 
 // decodeQuoted decodes text between two delimiter bytes the way ClickHouse reads every
-// quoted form, string literals, quoted identifiers and the labels of an enum type alike:
-// a doubled delimiter stands for one, and a backslash starts an escape sequence, which
+// quoted form, string literals, quoted identifiers and the labels of an enum type alike.
+// A doubled delimiter stands for one, and a backslash starts an escape sequence, which
 // decodeEscape reads.
 //
 // Takes input (string) which is the text holding the quoted form.

@@ -71,7 +71,9 @@ func TestGeneratedGoPrintsTheMethodAndOnlyTheConstantItSends(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
 
-			assert.Equal(t, testCase.want, generatedGo(assemble.NewGoIndex(testCase.files), testCase.method))
+			goCode, emitted := generatedGo(assemble.NewGoIndex(testCase.files), testCase.method)
+			assert.Equal(t, testCase.want, goCode)
+			assert.Empty(t, emitted)
 		})
 	}
 }

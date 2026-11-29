@@ -62,8 +62,8 @@ const (
 	// is not present in the query output.
 	CodeSortableColumnMissing = "Q011"
 
-	// CodeMultipleStatements indicates a query block contains more than one SQL statement;
-	// only the last is analysed, and the query cannot be generated.
+	// CodeMultipleStatements indicates a query block contains more than one SQL statement.
+	// Only the last is analysed, and the query cannot be generated.
 	CodeMultipleStatements = "Q012"
 
 	// CodeGeneratedColumn indicates a parameter attempts to assign to a generated
@@ -115,7 +115,7 @@ const (
 	//
 	// A dynamic: runtime query could not be rewritten into a COUNT query (the shared
 	// rewriter did not recognise a top-level SELECT), so the generated builder has no
-	// .Count(ctx) support. The query still generates; only the count terminal is
+	// .Count(ctx) support. The query still generates, and only the count terminal is
 	// unavailable.
 	CodeCountRewriteUnavailable = "Q024"
 
@@ -152,10 +152,10 @@ const (
 	// returns to zero before the directive header terminates.
 	CodeUnclosedDirective = "Q032"
 
-	// CodeParameterBindingSyntax indicates a malformed parameter-binding line: the anchor /
-	// "as" keyword / "sgl." prefix / role token did not appear in the expected position. The
-	// diagnostic may carry a Suggestion when the offending token is a near-miss typo of the
-	// expected keyword ("as" / "sgl").
+	// CodeParameterBindingSyntax indicates a malformed parameter-binding line, where the
+	// anchor / "as" keyword / "sgl." prefix / role token did not appear in the expected
+	// position. The diagnostic may carry a Suggestion when the offending token is a
+	// near-miss typo of the expected keyword ("as" / "sgl").
 	CodeParameterBindingSyntax = "Q033"
 
 	// CodeInvalidListLiteral indicates a bracketed list value where the closing token was
@@ -185,7 +185,7 @@ const (
 	// declared on the same directive call when only one of them may be set at a time (e.g.
 	// `type:` and `go_type:` on sgl.column).
 	//
-	// The span points at the second of the two; the quick-fix is to delete that keyword
+	// The span points at the second of the two, and the quick-fix is to delete that keyword
 	// argument.
 	CodeMutuallyExclusiveKeywordArgument = "Q038"
 
@@ -194,7 +194,7 @@ const (
 	// directive continued over more lines than the parser joins.
 	//
 	// Emitted as a defence-in-depth cap so a malformed or hostile input cannot cause
-	// unbounded parsing work; the cap is well above any realistic legitimate directive
+	// unbounded parsing work. The cap is well above any realistic legitimate directive
 	// header.
 	CodeDirectiveLineLimit = "Q039"
 
@@ -211,7 +211,7 @@ const (
 	// on a dialect that reports Info.AsyncMutations as false.
 	//
 	// asyncexec is meaningful only on engines that distinguish mutation acceptance from
-	// completion (e.g. ClickHouse); on other engines it would quietly downgrade to a
+	// completion (e.g. ClickHouse). On other engines it would quietly downgrade to a
 	// synchronous Exec which would hide the intent. This is a hard error so the user picks
 	// exec / execresult / execrows instead.
 	CodeAsyncExecNotSupported = "Q041"
@@ -229,9 +229,10 @@ const (
 	// atomically.
 	CodeMigrationMixedTransaction = "Q043"
 
-	// CodeDirectiveWrongContext indicates a directive was used in the wrong kind of file: a
-	// sgl.migration directive in a query file, or a sgl.query header in a migration file.
-	// The directive is ignored; the warning points the author at the correct one.
+	// CodeDirectiveWrongContext indicates a directive was used in the wrong kind of file,
+	// such as a sgl.migration directive in a query file, or a sgl.query header in a
+	// migration file. The directive is ignored, and the warning points the author at the
+	// correct one.
 	CodeDirectiveWrongContext = "Q044"
 
 	// CodeFunctionDataAccessUndeclared indicates an engine function resolver returned a
@@ -248,8 +249,8 @@ const (
 	//
 	// When a conflict occurs the insert is skipped and RETURNING yields no row, so the
 	// generated QueryRow scan returns the driver no-rows sentinel (sql.ErrNoRows, or
-	// pgx.ErrNoRows for native pgx) on the conflict path. The query is valid; the warning
-	// steers the author towards optional: true (which returns (row, false, nil)),
+	// pgx.ErrNoRows for native pgx) on the conflict path. The query is valid, and the
+	// warning steers the author towards optional: true (which returns (row, false, nil)),
 	// command:exec / execrows, or explicit errors.Is handling.
 	CodeConflictDoNothingReturning = "Q046"
 
@@ -279,15 +280,15 @@ const (
 	// requires the canonical prefix, so a codebase can converge on one spelling.
 	CodeAliasPrefix = "Q050"
 
-	// CodeForeignPrefix indicates a directive written with a foreign prefix: one that
+	// CodeForeignPrefix indicates a directive written with a foreign prefix, one that
 	// belongs to another tool and is not enabled for this run.
 	//
-	// The directive is not parsed; the warning names the prefix and how to enable it or
+	// The directive is not parsed, and the warning names the prefix and how to enable it or
 	// rewrite the file to the canonical prefix.
 	CodeForeignPrefix = "Q051"
 
 	// CodeReturningNotSupported indicates an INSERT, UPDATE or DELETE with a RETURNING
-	// clause on a dialect whose Info reports Returning as false.
+	// clause on a dialect whose Info does not list that kind of statement in Returning.
 	//
 	// The database rejects the statement, so the generated method could only fail at run
 	// time. The analyser judges the clause against the dialect's declared capability, never
@@ -328,9 +329,11 @@ const (
 	CodeEmitterUnsupported = "Q059"
 
 	// CodeBatchShape indicates a batch or copyfrom query whose statement the generated code
-	// cannot repeat for each row: not an INSERT with exactly one VALUES row, a parameter
-	// outside that row, or a row item that is not a placeholder alone where the emitter
-	// needs one.
+	// cannot repeat for each row.
+	//
+	// This happens when the statement is not an INSERT with exactly one VALUES row, has a
+	// parameter outside that row, or has a row item that is not a placeholder alone where
+	// the emitter needs one.
 	CodeBatchShape = "Q060"
 
 	// CodeUnmatchedTypeOverride indicates a type override for a SQL type that names no type
@@ -346,9 +349,9 @@ const (
 	// appears to mean, as the dialect warns, such as MySQL reading || as a logical OR.
 	CodeEngineReading = "Q063"
 
-	// CodeInsertShape indicates an INSERT whose shape the engine refuses: a row giving
-	// another number of values than the statement names target columns, or an INSERT ...
-	// SELECT whose select list gives another number of columns.
+	// CodeInsertShape indicates an INSERT whose shape the engine refuses, such as a row
+	// giving another number of values than the statement names target columns, or an INSERT
+	// ... SELECT whose select list gives another number of columns.
 	CodeInsertShape = "Q064"
 
 	// CodeRowType indicates that a requested model or shared row type cannot represent the
@@ -372,7 +375,7 @@ const (
 	CodePartlyAnalysed = "Q069"
 
 	// CodeRecoveredPanic indicates Seagull, a dialect or code the host supplied panicked
-	// while handling a statement; the panic was recovered and its stack logged.
+	// while handling a statement, and the panic was recovered and its stack logged.
 	CodeRecoveredPanic = "Q070"
 
 	// CodeViewDerivationUnsettled indicates that deriving again the columns of views that
@@ -396,4 +399,13 @@ const (
 	// but whose output columns lack names no other column has, so its rows cannot be read
 	// from a derived table by name.
 	CodeRuntimeBuilderRowNames = "Q075"
+
+	// CodeIndexHintWithoutIndex indicates an index hint, such as MySQL's USE INDEX or
+	// SQLite's INDEXED BY, naming an index the table does not have, which the engine refuses
+	// when the query runs.
+	CodeIndexHintWithoutIndex = "Q076"
+
+	// CodeIgnoredQueryFile indicates a subdirectory of the query directory holding .sql
+	// files, which generation does not read, as it reads the directory's own files only.
+	CodeIgnoredQueryFile = "Q077"
 )

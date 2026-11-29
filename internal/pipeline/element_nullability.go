@@ -20,18 +20,41 @@ package pipeline
 
 import (
 	"context"
+	"fmt"
+	"slices"
 
 	cataloguebuilder "seagull.sh/seagull/internal/catalogue"
-	"seagull.sh/seagull/internal/dialect"
-	"seagull.sh/seagull/internal/emit"
 	"seagull.sh/seagull/internal/gotypes"
 	"seagull.sh/seagull/internal/resolve"
+	"seagull.sh/seagull/internal/sqlanalysis"
 	"seagull.sh/seagull/internal/sqlmodel"
 )
 
+// elementSettings selects the SQL policies shared by standalone analysis and generation.
+//
+// Takes configured ([]gotypes.TypeOverride) which contains the generation overrides.
+//
+// Returns []sqlmodel.ColumnOverride which holds column-specific element policies.
+// Returns []sqlanalysis.NullabilityOverride which holds SQL-type element policies.
+func elementSettings(configured []gotypes.TypeOverride) ([]sqlmodel.ColumnOverride, []sqlanalysis.NullabilityOverride) {
+	var columns []sqlmodel.ColumnOverride
+	var types []sqlanalysis.NullabilityOverride
+	for _, override := range configured {
+		if override.NonNullElements == nil {
+			continue
+		}
+		if override.Column != "" {
+			columns = append(columns, sqlmodel.ColumnOverride{Column: override.Column, NonNullElements: new(*override.NonNullElements), Declaration: nil})
+		} else {
+			types = append(types, sqlanalysis.NullabilityOverride{SQLTypeName: override.SQLTypeName, NonNullElements: *override.NonNullElements, Column: ""})
+		}
+	}
+	return columns, types
+}
+
 // elementNullability returns which elements of arrays and lists, and which values of
-// maps, the generation holds as nullable: those the dialect's engine can hold NULL in,
-// unless the preset or a type override of their type declares them non-null.
+// maps, the generation holds as nullable. These are those the dialect's engine can hold
+// NULL in, unless the preset or a type override of their type declares them non-null.
 //
 // A column's own choice is read from the column when the policy is applied.
 //
@@ -39,23 +62,20 @@ import (
 // composite type names.
 //
 // Returns *resolve.ElementNullability which decides them.
-func (p *Pipeline) elementNullability(catalogue *sqlmodel.Catalogue) *resolve.ElementNullability {
+func (p *Analyser) elementNullability(catalogue *sqlmodel.Catalogue) *resolve.ElementNullability {
 	var holds func(sqlmodel.SQLType) bool
-	if holder, ok := p.dialect.(dialect.ElementNullabilityPort); ok {
+	if holder := p.bound.ElementNullability; holder != nil {
 		holds = holder.HoldsNullElements
 	}
-	mapper := gotypes.NewTypeMapper(p.dialect.BuiltinTypes()).WithSchema(catalogue)
-	var choices []resolve.ElementTypeChoice
-	for _, override := range p.typeOverrides {
-		if override.SQLTypeName == "" || override.NonNullElements == nil {
-			continue
-		}
+	builtins := p.bound.Dialect.BuiltinTypes()
+	choices := make([]resolve.ElementTypeChoice, 0, len(p.typeNullability))
+	for _, override := range p.typeNullability {
 		choices = append(choices, resolve.ElementTypeChoice{
-			SQLType: mapper.ResolveOverrideType(override),
-			NonNull: *override.NonNullElements,
+			SQLType: resolve.DeclaredType(builtins, catalogue, override.SQLTypeName),
+			NonNull: override.NonNullElements,
 		})
 	}
-	return resolve.NewElementNullability(holds, p.settings.NonNullElements, choices)
+	return resolve.NewElementNullability(holds, p.nonNullElements, choices)
 }
 
 // parameterElementNullability adapts element nullability for parameter binding. If the
@@ -68,12 +88,11 @@ func (p *Pipeline) elementNullability(catalogue *sqlmodel.Catalogue) *resolve.El
 // Returns *resolve.ElementNullability which decides the parameters' elements.
 // Returns error which wraps fault.ErrPanic when the emitter's BindsNullElements panicked.
 func (p *Pipeline) parameterElementNullability(ctx context.Context, elements *resolve.ElementNullability) (*resolve.ElementNullability, error) {
-	binder, binds := p.emitter.(emit.NullElementBinderPort)
-	if !binds {
+	binder := p.emitterCapabilities.NullElements
+	if binder == nil {
 		return elements, nil
 	}
-	info := p.dialect.Info()
-	bound, err := bindsNullElements(ctx, binder, new(info.Facts()))
+	bound, err := bindsNullElements(ctx, binder, new(p.info.Facts.Clone()))
 	if err != nil {
 		return nil, err
 	}
@@ -135,4 +154,33 @@ func markColumnElements(columns []sqlmodel.Column, elements *resolve.ElementNull
 		}
 		column.SQLType = marked
 	}
+}
+
+// bindParameterElements applies the emitter's parameter policy to generation's parameter
+// slice. The SQL product retains its independent engine nullability.
+//
+// Takes analysed (*analysis) which holds the SQL facts used to plan generation.
+//
+// Returns error when the emitter failed to describe its binding capabilities.
+func (p *Pipeline) bindParameterElements(ctx context.Context, analysed *analysis) error {
+	if p.emitterCapabilities.NullElements == nil {
+		return nil
+	}
+	policy, err := p.parameterElementNullability(ctx, p.elementNullability(analysed.catalogue))
+	if err != nil {
+		return fmt.Errorf("analysing queries: %w", err)
+	}
+	for index, query := range analysed.queries {
+		if len(analysed.facts[index].ParameterTypes) == 0 {
+			continue
+		}
+		query.Parameters = slices.Clone(query.Parameters)
+		for pos := range query.Parameters {
+			param := &query.Parameters[pos]
+			if !param.IsSlice {
+				param.SQLType = policy.Apply(analysed.facts[index].ParameterTypes[pos], param.NonNullElements)
+			}
+		}
+	}
+	return nil
 }

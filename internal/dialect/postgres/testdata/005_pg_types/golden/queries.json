@@ -7,6 +7,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "typed_data",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int4",
@@ -19,6 +26,13 @@
       {
         "Name": "data",
         "Nullable": true,
+        "Origin": {
+          "Column": "data",
+          "Table": {
+            "Name": "typed_data",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "json",
           "EngineName": "jsonb"
@@ -30,6 +44,13 @@
       {
         "Name": "tags",
         "Nullable": true,
+        "Origin": {
+          "Column": "tags",
+          "Table": {
+            "Name": "typed_data",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "array",
           "ElementType": {
@@ -46,6 +67,13 @@
       {
         "Name": "metadata",
         "Nullable": true,
+        "Origin": {
+          "Column": "metadata",
+          "Table": {
+            "Name": "typed_data",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "json",
           "EngineName": "json"
@@ -57,6 +85,13 @@
       {
         "Name": "ip_addr",
         "Nullable": true,
+        "Origin": {
+          "Column": "ip_addr",
+          "Table": {
+            "Name": "typed_data",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "network",
           "EngineName": "inet",
@@ -68,6 +103,13 @@
       },
       {
         "Name": "unique_id",
+        "Origin": {
+          "Column": "unique_id",
+          "Table": {
+            "Name": "typed_data",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "uuid",
           "EngineName": "uuid"
@@ -79,6 +121,13 @@
       {
         "Name": "price",
         "Nullable": true,
+        "Origin": {
+          "Column": "price",
+          "Table": {
+            "Name": "typed_data",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "decimal",
           "EngineName": "numeric",
@@ -92,6 +141,13 @@
       {
         "Name": "raw_data",
         "Nullable": true,
+        "Origin": {
+          "Column": "raw_data",
+          "Table": {
+            "Name": "typed_data",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "binary",
           "EngineName": "bytea"
@@ -107,6 +163,13 @@
         "Kind": "none",
         "Name": "id",
         "Number": 1,
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "typed_data",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int4",

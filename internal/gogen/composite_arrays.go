@@ -19,6 +19,7 @@
 package gogen
 
 import (
+	"seagull.sh/seagull/internal/gomodel"
 	"seagull.sh/seagull/internal/sqlmodel"
 )
 
@@ -37,21 +38,21 @@ type CompositeArrayParameter struct {
 // number of dimensions, of a composite type or of a table's row type, whose Go type no
 // override chose, for an emitter whose driver cannot bind them to refuse.
 //
-// Takes resolver (sqlmodel.GoTypeResolver) which maps the request's SQL types, and says
+// Takes resolver (gomodel.GoTypeResolver) which maps the request's SQL types, and says
 // which mappings an override chose.
-// Takes catalogue (*sqlmodel.Catalogue) which resolves the elements' type names; nil
-// resolves none.
+// Takes catalogue (*sqlmodel.Catalogue) which resolves the elements' type names, where
+// nil resolves none.
 // Takes query (*sqlmodel.AnalysedQuery) which is the query.
 //
 // Returns []CompositeArrayParameter which holds the parameters, in order, or nil when
 // there are none.
-func CompositeArrayParameters(resolver sqlmodel.GoTypeResolver, catalogue *sqlmodel.Catalogue,
+func CompositeArrayParameters(resolver gomodel.GoTypeResolver, catalogue *sqlmodel.Catalogue,
 	query *sqlmodel.AnalysedQuery) []CompositeArrayParameter {
 	var found []CompositeArrayParameter
 	for index := range query.Parameters {
 		parameter := &query.Parameters[index]
 		if parameter.SQLType.Category != sqlmodel.TypeCategoryArray ||
-			OverrideChosen(resolver, parameter.GoTypeOverride, parameter.SQLType) {
+			OverrideChosen(resolver, gomodel.ParameterOverride(resolver, parameter), parameter.SQLType) {
 			continue
 		}
 		if typeName, composite := compositeElement(catalogue, parameter.SQLType); composite {
@@ -64,7 +65,7 @@ func CompositeArrayParameters(resolver sqlmodel.GoTypeResolver, catalogue *sqlmo
 // compositeElement reports whether an array's elements, through any number of dimensions,
 // are of a composite type or of the row type of a table the catalogue holds.
 //
-// Takes catalogue (*sqlmodel.Catalogue) which resolves the elements' type name; nil
+// Takes catalogue (*sqlmodel.Catalogue) which resolves the elements' type name, where nil
 // resolves none.
 // Takes sqlType (sqlmodel.SQLType) which is the array's type.
 //

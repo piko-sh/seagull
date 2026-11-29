@@ -7,6 +7,7 @@
     "Filename": "aliases.sql",
     "Line": 2,
     "Message": "failed to analyse query \"BareYear\": syntax error near \"year\": this engine reserves YEAR here; quote it to use it as an alias",
+    "Origin": "query",
     "Severity": "error"
   }
 ]

@@ -12,7 +12,7 @@ import (
 const cancelLicenceSQL = `DELETE FROM licences WHERE id = {p_id:UInt64};`
 
 func (queries *Queries) CancelLicence(ctx context.Context, id uint64) error {
-	_, err := queries.writer.ExecContext(ctx, cancelLicenceSQL, clickhouse.Named("p_id", sglClickHouseShapedValue(id, sglClickHouseShapes[0])))
+	_, err := queries.writer.ExecContext(ctx, cancelLicenceSQL, clickhouse.Named("p_id", sglClickHouseUnsignedValue(id)))
 	return err
 }
 
@@ -25,7 +25,7 @@ type IssueLicenceParams struct {
 }
 
 func (queries *Queries) IssueLicence(ctx context.Context, params IssueLicenceParams) error {
-	_, err := queries.writer.ExecContext(ctx, issueLicenceSQL, clickhouse.Named("p_id", sglClickHouseShapedValue(params.ID, sglClickHouseShapes[0])), clickhouse.Named("p_boat", sglClickHouseShapedValue(params.Boat, sglClickHouseShapes[1])), clickhouse.Named("p_expires", sglClickHouseShapedValue(params.Expires, sglClickHouseShapes[2])))
+	_, err := queries.writer.ExecContext(ctx, issueLicenceSQL, clickhouse.Named("p_id", sglClickHouseUnsignedValue(params.ID)), clickhouse.Named("p_boat", sglClickHouseTextValue(params.Boat)), clickhouse.Named("p_expires", sglClickHouseShapedValue(params.Expires, sglClickHouseShapes[0])))
 	return err
 }
 
@@ -67,7 +67,7 @@ DELETE WHERE expires < {p_today:Date}
 SETTINGS mutations_sync = 2;`
 
 func (queries *Queries) PurgeExpired(ctx context.Context, today time.Time) error {
-	_, err := queries.writer.ExecContext(ctx, purgeExpiredSQL, clickhouse.Named("p_today", sglClickHouseShapedValue(today, sglClickHouseShapes[2])))
+	_, err := queries.writer.ExecContext(ctx, purgeExpiredSQL, clickhouse.Named("p_today", sglClickHouseShapedValue(today, sglClickHouseShapes[0])))
 	return err
 }
 
@@ -76,6 +76,6 @@ UPDATE expires = addYears(expires, 1), renewals = renewals + 1
 WHERE id = {p_id:UInt64};`
 
 func (queries *Queries) RenewLicence(ctx context.Context, id uint64) error {
-	_, err := queries.writer.ExecContext(ctx, renewLicenceSQL, clickhouse.Named("p_id", sglClickHouseShapedValue(id, sglClickHouseShapes[0])))
+	_, err := queries.writer.ExecContext(ctx, renewLicenceSQL, clickhouse.Named("p_id", sglClickHouseUnsignedValue(id)))
 	return err
 }

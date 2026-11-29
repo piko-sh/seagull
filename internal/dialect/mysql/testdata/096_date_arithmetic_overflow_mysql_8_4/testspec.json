@@ -1,0 +1,4 @@
+{
+  "description": "MySQL 8.4 gives NULL for a date shifted past its range, as MySQL 9.7 does, so DATE_ADD and a date plus an INTERVAL are nullable, but it clips ADDTIME and SUBTIME of a TIME by a TIME to the TIME range, gives the zero date for FROM_DAYS past 9999-12-31, and gives NULL for TIMEDIFF of a DATETIME and a DATE: ADDTIME of two TIMEs and FROM_DAYS of a NOT NULL column are NOT NULL, while SUBTIME by a string that may hold no time, ADDTIME of a DATETIME and that TIMEDIFF are nullable.",
+  "serverVersion": "8.4"
+}

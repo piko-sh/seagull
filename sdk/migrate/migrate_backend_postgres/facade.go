@@ -20,13 +20,14 @@ package migrate_backend_postgres
 
 import (
 	"seagull.sh/seagull/internal/migrate/sqlexec"
+	"seagull.sh/seagull/internal/migrate/sqlexec/providers/postgres"
 	"seagull.sh/seagull/sdk/migrate"
 )
 
-// New returns the backend for PostgreSQL: $N placeholders, transactional DDL and, by
+// New returns the backend for PostgreSQL, with $N placeholders, transactional DDL and, by
 // default, session-level advisory locks.
 //
-// CockroachDB has no advisory locks; use migrate_backend_cockroachdb.New for it. For
+// CockroachDB has no advisory locks, so use migrate_backend_cockroachdb.New for it. For
 // TimescaleDB use migrate_backend_timescaledb.New, which also recognises the
 // continuous-aggregate statements that cannot run inside a transaction. Behind PgBouncer
 // in transaction mode use [NewPgBouncer].
@@ -37,12 +38,12 @@ import (
 // Returns migrate.Backend which is ready for [migrate.NewMigrator], [migrate.NewSeeder]
 // or [migrate.NewExecutor].
 func New(options ...migrate.BackendOption) migrate.Backend {
-	return sqlexec.Postgres(options...)
+	return sqlexec.Builtin(postgres.Spec, options...)
 }
 
 // NewPgBouncer returns the backend for PostgreSQL behind PgBouncer, or another pooler, in
-// transaction mode, where session-level advisory locks are unavailable: the PostgreSQL
-// backend with [migrate.LockTable] as its default lock mode.
+// transaction mode, where session-level advisory locks are unavailable. It is the
+// PostgreSQL backend with [migrate.LockTable] as its default lock mode.
 //
 // Use it when the database handle reaches the server through such a pooler. With a direct
 // connection or a session-mode pooler, New's advisory lock needs no idle transaction and
@@ -61,5 +62,5 @@ func New(options ...migrate.BackendOption) migrate.Backend {
 // Returns migrate.Backend which is ready for [migrate.NewMigrator], [migrate.NewSeeder]
 // or [migrate.NewExecutor].
 func NewPgBouncer(options ...migrate.BackendOption) migrate.Backend {
-	return sqlexec.PostgresPgBouncer(options...)
+	return sqlexec.Builtin(postgres.PgBouncerSpec, options...)
 }

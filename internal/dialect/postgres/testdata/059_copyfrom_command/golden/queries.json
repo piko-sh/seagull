@@ -18,6 +18,13 @@
         "Kind": "none",
         "Name": "sensor_id",
         "Number": 1,
+        "Origin": {
+          "Column": "sensor_id",
+          "Table": {
+            "Name": "measurements",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int4",
@@ -29,6 +36,13 @@
         "Kind": "none",
         "Name": "value",
         "Number": 2,
+        "Origin": {
+          "Column": "value",
+          "Table": {
+            "Name": "measurements",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "float",
           "EngineName": "float8",
@@ -40,6 +54,13 @@
         "Kind": "none",
         "Name": "recorded_at",
         "Number": 3,
+        "Origin": {
+          "Column": "recorded_at",
+          "Table": {
+            "Name": "measurements",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "temporal",
           "EngineName": "timestamptz",

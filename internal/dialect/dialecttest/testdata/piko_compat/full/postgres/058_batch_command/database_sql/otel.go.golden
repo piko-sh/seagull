@@ -4,8 +4,8 @@ package generated
 
 import "strings"
 
-var queryNameMap = map[string]string{insertauditbatch: "InsertAuditBatch"}
-var queryNamePrefixes = []string{insertauditbatch[:46]}
+var queryNameMap = map[string]string{insertAuditBatch: "InsertAuditBatch"}
+var queryNamePrefixes = []string{insertAuditBatch[:46]}
 var queryNamePrefixNames = []string{"InsertAuditBatch"}
 
 func QueryNameResolver(query string) string {

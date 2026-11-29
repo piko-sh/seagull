@@ -7,6 +7,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "profiles",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int4",
@@ -18,6 +25,13 @@
       },
       {
         "Name": "name",
+        "Origin": {
+          "Column": "name",
+          "Table": {
+            "Name": "profiles",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -28,6 +42,13 @@
       },
       {
         "Name": "role",
+        "Origin": {
+          "Column": "role",
+          "Table": {
+            "Name": "profiles",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -43,6 +64,13 @@
         "Kind": "none",
         "Name": "user_id",
         "Number": 1,
+        "Origin": {
+          "Column": "user_id",
+          "Table": {
+            "Name": "user_profiles",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int4",

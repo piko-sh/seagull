@@ -6,11 +6,25 @@
     "Name": "GetUserUUID",
     "OutputColumns": [
       {
-        "GoTypeOverride": {
-          "Name": "UUID",
-          "Package": "github.com/google/uuid"
+        "Declaration": {
+          "Filename": "users.sql",
+          "Span": {
+            "Column": 28,
+            "EndColumn": 57,
+            "EndLine": 2,
+            "Line": 2
+          },
+          "Target": "id",
+          "Text": "github.com/google/uuid.UUID"
         },
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "users",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "uuid",
           "EngineName": "uuid"
@@ -21,6 +35,13 @@
       },
       {
         "Name": "email",
+        "Origin": {
+          "Column": "email",
+          "Table": {
+            "Name": "users",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "varchar"
@@ -36,6 +57,13 @@
         "Kind": "none",
         "Name": "id",
         "Number": 1,
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "users",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "uuid",
           "EngineName": "uuid"

@@ -19,122 +19,53 @@
 package chvalues
 
 import (
-	"slices"
-
 	"seagull.sh/seagull/internal/emit/emitkit"
+	"seagull.sh/seagull/internal/gogen"
 	"seagull.sh/seagull/internal/sqlmodel"
 )
 
-// FloatParameters copies templates that reconstruct floating-point parameters exactly,
-// for the database/sql driver.
+// FloatWrap returns the rule that rebuilds a float parameter, which the driver binds as
+// its bits, in the SQL around its placeholder, for every float parameter of every query
+// of the database/sql driver. It is nil when the dialect declares no bit types.
 //
-// Takes queries ([]*sqlmodel.AnalysedQuery) which already have typed array lists.
-// Takes transport (FloatTransport) which names the native bit types, or leaves queries
-// unchanged when disabled.
+// Takes transport (FloatTransport) which names the native bit types.
 //
-// Returns []*sqlmodel.AnalysedQuery which keeps caller-owned analyses unchanged.
-func FloatParameters(queries []*sqlmodel.AnalysedQuery, transport FloatTransport) []*sqlmodel.AnalysedQuery {
-	return floatParameters(queries, transport, func(*sqlmodel.AnalysedQuery) bool { return false })
+// Returns *gogen.ParameterWrapRule which is the rule, or nil.
+func FloatWrap(transport FloatTransport) *gogen.ParameterWrapRule {
+	return floatWrap(transport, func(*sqlmodel.AnalysedQuery) bool { return false })
 }
 
-// NativeFloatParameters copies templates that reconstruct floating-point parameters
-// exactly, for the native ClickHouse driver. It keeps columnar batch templates as they
-// are.
+// NativeFloatWrap returns the rule that rebuilds a float parameter in SQL for the native
+// ClickHouse driver, which keeps the values a columnar batch appends as they are. It is
+// nil when the dialect declares no bit types.
 //
-// Takes queries ([]*sqlmodel.AnalysedQuery) which already have typed array lists.
-// Takes transport (FloatTransport) which names the native bit types, or leaves queries
-// unchanged when disabled.
+// Takes transport (FloatTransport) which names the native bit types.
 //
-// Returns []*sqlmodel.AnalysedQuery which keeps caller-owned analyses unchanged.
-func NativeFloatParameters(queries []*sqlmodel.AnalysedQuery, transport FloatTransport) []*sqlmodel.AnalysedQuery {
-	return floatParameters(queries, transport, nativeFloatBatch)
+// Returns *gogen.ParameterWrapRule which is the rule, or nil.
+func NativeFloatWrap(transport FloatTransport) *gogen.ParameterWrapRule {
+	return floatWrap(transport, nativeFloatBatch)
 }
 
-// floatParameters copies the templates of the queries with a floating-point parameter so
-// they reconstruct its value exactly.
+// floatWrap returns the rule that rebuilds the float parameters of the queries a
+// predicate does not keep.
 //
-// Takes queries ([]*sqlmodel.AnalysedQuery) which already have typed array lists.
 // Takes transport (FloatTransport) which names the native bit types.
 // Takes keeps (func(*sqlmodel.AnalysedQuery) bool) which reports a query left as it is.
 //
-// Returns []*sqlmodel.AnalysedQuery which keeps caller-owned analyses unchanged.
-func floatParameters(queries []*sqlmodel.AnalysedQuery, transport FloatTransport, keeps func(*sqlmodel.AnalysedQuery) bool) []*sqlmodel.AnalysedQuery {
+// Returns *gogen.ParameterWrapRule which is the rule, or nil when the transport is off.
+func floatWrap(transport FloatTransport, keeps func(*sqlmodel.AnalysedQuery) bool) *gogen.ParameterWrapRule {
 	if !transport.Enabled() {
-		return queries
-	}
-	var changed []*sqlmodel.AnalysedQuery
-	for index, query := range queries {
-		if keeps(query) {
-			continue
-		}
-		hasFloat := slices.ContainsFunc(query.Parameters, func(parameter sqlmodel.QueryParameter) bool {
-			return holdsFloatValue(&parameter.SQLType)
-		})
-		if !hasFloat {
-			continue
-		}
-		if changed == nil {
-			changed = append([]*sqlmodel.AnalysedQuery(nil), queries...)
-		}
-		copied := *query
-		copied.Template.Segments = floatSegments(query.Template.Segments, query.Parameters, transport)
-		rewriteOptionalTemplates(&copied, func(segments []sqlmodel.SQLSegment) []sqlmodel.SQLSegment {
-			return floatSegments(segments, query.Parameters, transport)
-		})
-		changed[index] = &copied
-	}
-	if changed == nil {
-		return queries
-	}
-	return changed
-}
-
-// floatSegments wraps placeholders while retaining structural clause and row segments.
-//
-// Takes segments ([]sqlmodel.SQLSegment) which are the original template parts.
-// Takes parameters ([]sqlmodel.QueryParameter) which describe native parameter types.
-// Takes transport (FloatTransport) which names the native bit types.
-//
-// Returns []sqlmodel.SQLSegment which keeps values rows usable by batch generation.
-func floatSegments(segments []sqlmodel.SQLSegment, parameters []sqlmodel.QueryParameter, transport FloatTransport) []sqlmodel.SQLSegment {
-	if segments == nil {
 		return nil
 	}
-	result := make([]sqlmodel.SQLSegment, 0, len(segments))
-	for index := range segments {
-		segment := segments[index]
-		segment.Children = floatSegments(segment.Children, parameters, transport)
-		if !bindsFloat(&segment, parameters) {
-			result = append(result, segment)
-			continue
-		}
-		wire, wrap := floatCast(&parameters[segment.Parameter], segment.TypeText, transport)
-		if segment.Kind == sqlmodel.SegmentList {
-			wrap.Before = segment.Text + "(" + wrap.Before
-			wrap.After += ")"
-			segment.Kind = sqlmodel.SegmentParameter
-			segment.Text = ""
-			segment.Negated = false
-		}
-		segment.TypeText = wire
-		before, after := sqlmodel.SQLSegment{}, sqlmodel.SQLSegment{}
-		before.Kind, before.Text = sqlmodel.SegmentText, wrap.Before
-		after.Kind, after.Text = sqlmodel.SegmentText, wrap.After
-		result = append(result, before, segment, after)
+	return &gogen.ParameterWrapRule{
+		Applies: func(query *sqlmodel.AnalysedQuery, parameter *sqlmodel.QueryParameter) bool {
+			return !keeps(query) && holdsFloatValue(&parameter.SQLType)
+		},
+		Wrap: func(parameter *sqlmodel.QueryParameter, typeText string) emitkit.ParameterWrap {
+			wire, affix := floatCast(parameter, typeText, transport)
+			return emitkit.ParameterWrap{Affix: affix, TypeText: wire}
+		},
 	}
-	return result
-}
-
-// bindsFloat reports whether a segment binds a parameter holding floating-point values.
-//
-// Takes segment (*sqlmodel.SQLSegment) which is the template part.
-// Takes parameters ([]sqlmodel.QueryParameter) which describe native parameter types.
-//
-// Returns bool which is true for a placeholder or list of a float parameter.
-func bindsFloat(segment *sqlmodel.SQLSegment, parameters []sqlmodel.QueryParameter) bool {
-	placeholder := segment.Kind == sqlmodel.SegmentParameter || segment.Kind == sqlmodel.SegmentList
-	known := segment.Parameter >= 0 && segment.Parameter < len(parameters)
-	return placeholder && known && holdsFloatValue(&parameters[segment.Parameter].SQLType)
 }
 
 // nativeFloatBatch identifies queries that send values through the columnar protocol.

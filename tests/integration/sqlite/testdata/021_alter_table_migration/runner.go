@@ -38,19 +38,7 @@ func main() {
 
 	ctx := context.Background()
 
-	_, err = conn.ExecContext(ctx, `CREATE TABLE accounts (id INTEGER PRIMARY KEY, username TEXT NOT NULL)`)
-	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
-	}
-
-	_, err = conn.ExecContext(ctx, `ALTER TABLE accounts ADD COLUMN email TEXT`)
-	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
-	}
-
-	_, err = conn.ExecContext(ctx, `ALTER TABLE accounts ADD COLUMN active BOOLEAN NOT NULL DEFAULT 1`)
+	err = applyCaseMigrations(ctx, conn)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)

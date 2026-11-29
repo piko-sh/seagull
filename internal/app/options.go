@@ -26,40 +26,64 @@ import (
 	"maps"
 	"slices"
 
+	"seagull.sh/seagull/internal/bookkeeping"
 	"seagull.sh/seagull/internal/dialect"
-	"seagull.sh/seagull/internal/directive"
 	"seagull.sh/seagull/internal/emit"
 	"seagull.sh/seagull/internal/emit/databasesql"
 	"seagull.sh/seagull/internal/fault"
+	"seagull.sh/seagull/internal/gotypes"
 	"seagull.sh/seagull/internal/observe"
 	"seagull.sh/seagull/internal/pipeline"
 	"seagull.sh/seagull/internal/preset"
 	"seagull.sh/seagull/internal/schema"
+	"seagull.sh/seagull/internal/sqlanalysis"
 	"seagull.sh/seagull/internal/sqlfile"
 	"seagull.sh/seagull/internal/sqlmodel"
 )
 
-var (
-	// defaultRuntimeTables holds the tables the migration runtime keeps under its default
-	// namespace, which WithRuntimeTables replaces.
-	defaultRuntimeTables = []string{
-		"sgl_migrations",
-		"sgl_seeds",
-		"sgl_migration_lock",
-		"sgl_seed_lock",
-		"sgl_migration_lock_lease",
-		"sgl_seed_lock_lease",
-		"sgl_migrations_progress",
-		"sgl_seeds_progress",
+// defaultRuntimeTables holds the bookkeeping tables filtered from a source unless
+// WithRuntimeTables replaces them.
+var defaultRuntimeTables = func() []string {
+	var tables []string
+	for _, name := range bookkeeping.ForNamespace(bookkeeping.DefaultNamespace).RuntimeTables() {
+		tables = append(tables, name)
 	}
-)
+	return tables
+}()
 
 // Option configures a Generator.
-type Option func(*settings)
+type Option interface {
+	// apply updates the generator settings.
+	//
+	// Takes settings (*settings) which receives the option.
+	apply(settings *settings)
+}
+
+// AnalysisOption configures SQL analysis. It may also configure generation.
+type AnalysisOption func(*settings)
+
+// apply applies an SQL analysis option to the settings shared by both entry points.
+//
+// Takes settings (*settings) which receives the option.
+func (option AnalysisOption) apply(settings *settings) {
+	if option == nil {
+		settings.reject("nil analysis option")
+		return
+	}
+	option(settings)
+}
+
+// generationOption configures the generation path.
+type generationOption func(*settings)
+
+// apply applies a generation option.
+//
+// Takes settings (*settings) which receives the option.
+func (option generationOption) apply(settings *settings) { option(settings) }
 
 // settings collects the options passed to New.
 type settings struct {
-	// emitter generates the Go source; nil selects the database/sql emitter.
+	// emitter generates the Go source, and nil selects the database/sql emitter.
 	emitter emit.EmitterPort
 
 	// schemaSource, when set, builds the catalogue in place of the migrations.
@@ -109,7 +133,7 @@ type settings struct {
 	skipFailingQueries bool
 }
 
-// newSettings returns the settings New starts from: the default preset and no options.
+// newSettings returns the settings New starts from, the default preset with no options.
 //
 // Returns *settings which holds the defaults.
 func newSettings() *settings {
@@ -161,19 +185,16 @@ func (s *settings) pipelineConfig(engine dialect.DialectPort) (pipeline.Config, 
 		chosen.Directives.Foreign = s.foreign
 	}
 
-	var buildCatalogue pipeline.CatalogueBuilder
-	if s.schemaSource != nil {
-		buildCatalogue = s.schemaSource.BuildCatalogue
-	}
-	presetSettings := chosen.settings()
-	presetSettings.Style.PackageNames = maps.Clone(s.packageNames)
+	buildCatalogue, schemaDDL := s.sourceReaders()
 
 	return pipeline.Config{
 		Dialect:            engine,
-		Emitter:            s.chosenEmitter(),
+		Emitter:            s.emitter,
 		BuildCatalogue:     buildCatalogue,
+		SchemaDDL:          schemaDDL,
 		RuntimeTables:      slices.Clone(s.runtimeTables),
-		Settings:           &presetSettings,
+		Settings:           &chosen,
+		PackageNames:       maps.Clone(s.packageNames),
 		Clock:              cmp.Or(s.clock, observe.SystemClock()),
 		Logger:             s.logger,
 		Observer:           s.observer,
@@ -184,8 +205,49 @@ func (s *settings) pipelineConfig(engine dialect.DialectPort) (pipeline.Config, 
 	}, nil
 }
 
-// chosenEmitter returns the emitter a generator runs: the one WithEmitter set, or the
-// database/sql emitter, whose placeholders come from the dialect's metadata.
+// sourceReaders selects the replay or catalogue operation supplied by the source.
+//
+// Returns pipeline.CatalogueBuilder which builds the catalogue directly, or nil when the
+// source supplies DDL or no source is set.
+// Returns schema.DDLReaderPort which reads the source's DDL for replay, or nil when the
+// source does not supply DDL.
+func (s *settings) sourceReaders() (pipeline.CatalogueBuilder, schema.DDLReaderPort) {
+	var buildCatalogue pipeline.CatalogueBuilder
+	var schemaDDL schema.DDLReaderPort
+	if ddl, states := s.schemaSource.(schema.DDLSourcePort); states {
+		schemaDDL = ddl
+	} else if s.schemaSource != nil {
+		buildCatalogue = s.schemaSource.BuildCatalogue
+	}
+	return buildCatalogue, schemaDDL
+}
+
+// WithSchemaSource derives a generator for an external source using the validated
+// dialect, analysis policy, emitter and reserved names of this generator.
+//
+// Takes source (schema.SchemaSourcePort) which provides the catalogue or its DDL.
+// Takes runtimeTables (...string) which replace the original runtime-table exclusions.
+//
+// Returns *Generator which reads source for every run.
+// Returns error when the generator was not built by New, or source or a table name is
+// rejected.
+func (g *Generator) WithSchemaSource(source schema.SchemaSourcePort, runtimeTables ...string) (*Generator, error) {
+	if err := g.ready(); err != nil {
+		return nil, err
+	}
+	var selected settings
+	WithSchemaSource(source)(&selected)
+	WithRuntimeTables(runtimeTables...)(&selected)
+	if err := errors.Join(selected.problems...); err != nil {
+		return nil, err
+	}
+	buildCatalogue, ddl := selected.sourceReaders()
+	built := g.pipeline.WithSchemaSource(buildCatalogue, ddl, selected.runtimeTables)
+	return &Generator{pipeline: built, analyser: &Analyser{pipeline: built.Analyser}}, nil
+}
+
+// chosenEmitter returns the emitter a generator runs, either the one WithEmitter set or
+// the database/sql emitter, whose placeholders come from the dialect's metadata.
 //
 // Returns emit.EmitterPort which generates the Go source.
 func (s *settings) chosenEmitter() emit.EmitterPort {
@@ -207,17 +269,17 @@ func (s *settings) reject(format string, arguments ...any) {
 // the database/sql emitter (internal/emit/databasesql), whose placeholders come from the
 // dialect's metadata.
 //
-// Takes emitter (emit.EmitterPort) which generates the Go source; nil is an error.
+// Takes emitter (emit.EmitterPort) which generates the Go source, and nil is an error.
 //
 // Returns Option which sets the emitter.
 func WithEmitter(emitter emit.EmitterPort) Option {
-	return func(collected *settings) {
+	return generationOption(func(collected *settings) {
 		if emitter == nil {
 			collected.reject("WithEmitter: emitter is nil")
 			return
 		}
 		collected.emitter = emitter
-	}
+	})
 }
 
 // WithPreset sets the vocabulary of directives, diagnostics and generated code.
@@ -225,25 +287,24 @@ func WithEmitter(emitter emit.EmitterPort) Option {
 // The default is DefaultPreset(). WithDirectivePrefixes and WithForeignDirectivePrefixes
 // apply on top of it whatever the order of the options.
 //
-// Takes chosen (Preset) which is the preset to use; New validates it.
+// Takes chosen (Preset) which is the preset to use, and New validates it.
 //
 // Returns Option which sets the preset.
 func WithPreset(chosen Preset) Option {
-	return func(collected *settings) {
+	return generationOption(func(collected *settings) {
 		collected.preset = chosen
-	}
+	})
 }
 
-// WithDirectivePrefixes sets the directive prefixes recognised in SQL comments: the
-// canonical prefix diagnostics render and the aliases accepted as synonyms, replacing the
-// preset's.
+// WithDirectivePrefixes sets the canonical prefix used in diagnostics and the aliases
+// accepted in SQL comments.
 //
 // Takes canonical (string) which is the canonical prefix, such as sgl.
 // Takes aliases (...string) which are further prefixes accepted as synonyms.
 //
-// Returns Option which sets the prefixes; New rejects an invalid or repeated prefix with
-// ErrInvalidPrefix.
-func WithDirectivePrefixes(canonical string, aliases ...string) Option {
+// Returns AnalysisOption which sets the prefixes. New rejects an invalid or repeated
+// prefix with ErrInvalidPrefix.
+func WithDirectivePrefixes(canonical string, aliases ...string) AnalysisOption {
 	return func(collected *settings) {
 		collected.directives = &Directives{
 			Canonical:        canonical,
@@ -258,10 +319,11 @@ func WithDirectivePrefixes(canonical string, aliases ...string) Option {
 // the preset's. A directive written with one is reported with a Q051 warning rather than
 // parsed.
 //
-// Takes prefixes (...string) which are the foreign prefixes; none clears them.
+// Takes prefixes (...string) which replaces the foreign prefix list. An empty list clears
+// it.
 //
-// Returns Option which sets the foreign prefixes.
-func WithForeignDirectivePrefixes(prefixes ...string) Option {
+// Returns AnalysisOption which sets the foreign prefixes.
+func WithForeignDirectivePrefixes(prefixes ...string) AnalysisOption {
 	return func(collected *settings) {
 		collected.foreign = slices.Clone(prefixes)
 		collected.foreignSet = true
@@ -278,28 +340,28 @@ func WithForeignDirectivePrefixes(prefixes ...string) Option {
 // them, their struct tags and element choice included, so a later change to them does not
 // reach the generator.
 //
-// Returns Option which adds the overrides; New rejects with ErrInvalidConfig an override
+// Returns Option which adds the overrides. New rejects with ErrInvalidConfig an override
 // that names both or neither of a SQL type and a column, a malformed column reference, or
 // no Go type name.
 func WithTypeOverrides(overrides ...TypeOverride) Option {
-	return func(collected *settings) {
+	return generationOption(func(collected *settings) {
 		collected.typeOverrides = append(collected.typeOverrides, overrides...)
-	}
+	})
 }
 
 // WithPackageNames specifies package names for Go types whose import paths imply a
 // different name. Generated imports use the supplied names.
 //
 // Takes names (map[string]string) which maps import paths to the names their packages
-// declare; it is copied, and later calls add to it.
+// declare, and it is copied, and later calls add to it.
 //
-// Returns Option which adds the names; New rejects with ErrInvalidConfig an entry whose
+// Returns Option which adds the names. New rejects with ErrInvalidConfig an entry whose
 // path is not a valid import path or whose name is not a Go identifier.
 func WithPackageNames(names map[string]string) Option {
-	return func(collected *settings) {
+	return generationOption(func(collected *settings) {
 		for importPath, name := range names {
 			switch {
-			case !directive.IsImportPath(importPath):
+			case !gotypes.IsImportPath(importPath):
 				collected.reject("package name for %q: the path is not a valid import path", importPath)
 			case !preset.IsDeclarableName(name):
 				collected.reject("package name %q for %q is not a Go identifier", name, importPath)
@@ -310,7 +372,7 @@ func WithPackageNames(names map[string]string) Option {
 				collected.packageNames[importPath] = name
 			}
 		}
-	}
+	})
 }
 
 // WithCustomFunctions declares SQL functions the dialect does not know, such as those of
@@ -320,8 +382,8 @@ func WithPackageNames(names map[string]string) Option {
 // copies them, their arguments included, so a later change to them does not reach the
 // generator.
 //
-// Returns Option which adds the functions.
-func WithCustomFunctions(functions ...CustomFunction) Option {
+// Returns AnalysisOption which adds the functions.
+func WithCustomFunctions(functions ...CustomFunction) AnalysisOption {
 	return func(collected *settings) {
 		collected.customFunctions = append(collected.customFunctions, functions...)
 	}
@@ -332,10 +394,10 @@ func WithCustomFunctions(functions ...CustomFunction) Option {
 // The generator works on a copy, excludes runtime tables and resolves view definitions
 // before query analysis.
 //
-// Takes source (schema.SchemaSourcePort) which builds the catalogue; nil is an error.
+// Takes source (schema.SchemaSourcePort) which builds the catalogue and must be non-nil.
 //
-// Returns Option which sets the schema source.
-func WithSchemaSource(source schema.SchemaSourcePort) Option {
+// Returns AnalysisOption which sets the schema source.
+func WithSchemaSource(source schema.SchemaSourcePort) AnalysisOption {
 	return func(collected *settings) {
 		if source == nil {
 			collected.reject("WithSchemaSource: source is nil")
@@ -351,10 +413,12 @@ func WithSchemaSource(source schema.SchemaSourcePort) Option {
 // Names match without regard to schema or case. Custom backends should pass the names
 // reported by Backend.Names. This option has no effect without WithSchemaSource.
 //
-// Takes names (...string) which replace the default; none keeps every table.
+// Takes names (...string) which replaces the default exclusion list. An empty list keeps
+// every table.
 //
-// Returns Option which sets the names; New rejects an empty name with ErrInvalidConfig.
-func WithRuntimeTables(names ...string) Option {
+// Returns AnalysisOption which sets the names. New rejects an empty name with
+// ErrInvalidConfig.
+func WithRuntimeTables(names ...string) AnalysisOption {
 	return func(collected *settings) {
 		if slices.Contains(names, "") {
 			collected.reject("WithRuntimeTables: a table name is empty")
@@ -368,10 +432,10 @@ func WithRuntimeTables(names ...string) Option {
 // bound with ContextWithLogger wins, and without either a run logs through
 // slog.Default().
 //
-// Takes logger (*slog.Logger) which receives the log records; nil keeps the default.
+// Takes logger (*slog.Logger) which receives log records, or is nil to keep the default.
 //
-// Returns Option which sets the logger.
-func WithLogger(logger *slog.Logger) Option {
+// Returns AnalysisOption which sets the logger.
+func WithLogger(logger *slog.Logger) AnalysisOption {
 	return func(collected *settings) {
 		collected.logger = logger
 	}
@@ -381,11 +445,11 @@ func WithLogger(logger *slog.Logger) Option {
 // tracing and metrics. Without it a run reports to the observer carried by its context
 // (see observe.ContextWithObserver), or to none.
 //
-// Takes observer (observe.ObserverPort) which receives the stage spans; nil keeps the
+// Takes observer (observe.ObserverPort) which receives stage spans, or is nil to keep the
 // default.
 //
-// Returns Option which sets the observer.
-func WithObserver(observer observe.ObserverPort) Option {
+// Returns AnalysisOption which sets the observer.
+func WithObserver(observer observe.ObserverPort) AnalysisOption {
 	return func(collected *settings) {
 		collected.observer = observer
 	}
@@ -394,25 +458,24 @@ func WithObserver(observer observe.ObserverPort) Option {
 // WithClock sets the clock that times each run for the trace log. The default is
 // observe.SystemClock.
 //
-// Takes clock (observe.Clock) which supplies the time; nil keeps the default.
+// Takes clock (observe.Clock) which supplies the time, or is nil to keep the default.
 //
-// Returns Option which sets the clock.
-func WithClock(clock observe.Clock) Option {
+// Returns AnalysisOption which sets the clock.
+func WithClock(clock observe.Clock) AnalysisOption {
 	return func(collected *settings) {
 		collected.clock = clock
 	}
 }
 
-// WithMaxFileBytes caps the size of each migration and query file.
+// WithMaxFileBytes caps the size of each migration, declared schema and query file.
 //
 // A larger file stops the run with an error wrapping ErrFileTooLarge. The default is 4
 // MiB, and the cap may be at most 1 TiB.
 //
-// Takes limit (int64) which is the maximum size in bytes; it must be positive and at most
-// 1 TiB.
+// Takes limit (int64) which sets the maximum file size in bytes, from 1 byte to 1 TiB.
 //
-// Returns Option which sets the cap.
-func WithMaxFileBytes(limit int64) Option {
+// Returns AnalysisOption which sets the cap.
+func WithMaxFileBytes(limit int64) AnalysisOption {
 	return func(collected *settings) {
 		if limit <= 0 {
 			collected.reject("WithMaxFileBytes: limit must be positive, got %d", limit)
@@ -426,17 +489,17 @@ func WithMaxFileBytes(limit int64) Option {
 	}
 }
 
-// WithMaxTotalBytes caps the bytes one run reads across every migration and query file,
-// however the files are split.
+// WithMaxTotalBytes caps the bytes one run reads across all migration, declared schema
+// and query files.
 //
 // Reading past the cap stops the run with an error wrapping ErrLimit. Files are read and
 // processed one at a time, so the cap bounds the input, not the memory held at once. The
 // default is 64 MiB.
 //
-// Takes limit (int64) which is the maximum total size in bytes; it must be positive.
+// Takes limit (int64) which sets the positive total byte limit.
 //
-// Returns Option which sets the cap.
-func WithMaxTotalBytes(limit int64) Option {
+// Returns AnalysisOption which sets the cap.
+func WithMaxTotalBytes(limit int64) AnalysisOption {
 	return func(collected *settings) {
 		if limit <= 0 {
 			collected.reject("WithMaxTotalBytes: limit must be positive, got %d", limit)
@@ -446,15 +509,15 @@ func WithMaxTotalBytes(limit int64) Option {
 	}
 }
 
-// WithMaxFiles caps the entries in the migration and query directories.
+// WithMaxFiles caps the entries in the migration, declared schema and query directories.
 //
 // A larger directory stops the run with an error wrapping ErrLimit. The default is
 // 10,000.
 //
-// Takes limit (int) which is the maximum number of entries; it must be positive.
+// Takes limit (int) which sets the positive limit on directory entries.
 //
-// Returns Option which sets the cap.
-func WithMaxFiles(limit int) Option {
+// Returns AnalysisOption which sets the cap.
+func WithMaxFiles(limit int) AnalysisOption {
 	return func(collected *settings) {
 		if limit <= 0 {
 			collected.reject("WithMaxFiles: limit must be positive, got %d", limit)
@@ -469,10 +532,10 @@ func WithMaxFiles(limit int) Option {
 //
 // More stop the run with an error wrapping ErrLimit. The default is 100,000.
 //
-// Takes limit (int) which is the maximum number of query blocks; it must be positive.
+// Takes limit (int) which sets the positive limit on query blocks.
 //
-// Returns Option which sets the cap.
-func WithMaxQueries(limit int) Option {
+// Returns AnalysisOption which sets the cap.
+func WithMaxQueries(limit int) AnalysisOption {
 	return func(collected *settings) {
 		if limit <= 0 {
 			collected.reject("WithMaxQueries: limit must be positive, got %d", limit)
@@ -488,10 +551,10 @@ func WithMaxQueries(limit int) Option {
 // highest severity among them, so a run whose errors were left out still fails. The
 // default is 10,000.
 //
-// Takes limit (int) which is the maximum number of diagnostics; it must be positive.
+// Takes limit (int) which sets the positive limit on diagnostics.
 //
-// Returns Option which sets the cap.
-func WithMaxDiagnostics(limit int) Option {
+// Returns AnalysisOption which sets the cap.
+func WithMaxDiagnostics(limit int) AnalysisOption {
 	return func(collected *settings) {
 		if limit <= 0 {
 			collected.reject("WithMaxDiagnostics: limit must be positive, got %d", limit)
@@ -509,22 +572,22 @@ func WithMaxDiagnostics(limit int) Option {
 //
 // Returns Option which sets the behaviour.
 func WithSkipFailingQueries() Option {
-	return func(collected *settings) {
+	return generationOption(func(collected *settings) {
 		collected.skipFailingQueries = true
-	}
+	})
 }
 
-// cloneTypeOverrides copies type overrides deeply: each override's struct tags and
-// element choice too.
+// cloneTypeOverrides deep-copies overrides, including struct tags and element
+// nullability.
 //
 // Takes overrides ([]TypeOverride) which are the overrides to copy.
 //
-// Returns []sqlmodel.TypeOverride which shares nothing with overrides, or nil for none.
-func cloneTypeOverrides(overrides []TypeOverride) []sqlmodel.TypeOverride {
+// Returns []gotypes.TypeOverride which shares nothing with overrides, or nil for none.
+func cloneTypeOverrides(overrides []TypeOverride) []gotypes.TypeOverride {
 	if overrides == nil {
 		return nil
 	}
-	cloned := make([]sqlmodel.TypeOverride, len(overrides))
+	cloned := make([]gotypes.TypeOverride, len(overrides))
 	for index, override := range overrides {
 		override.StructTags = maps.Clone(override.StructTags)
 		if override.NonNullElements != nil {
@@ -535,8 +598,8 @@ func cloneTypeOverrides(overrides []TypeOverride) []sqlmodel.TypeOverride {
 	return cloned
 }
 
-// cloneCustomFunctions copies custom function declarations deeply: each one's arguments
-// too.
+// cloneCustomFunctions copies custom function declarations deeply, including each one's
+// arguments.
 //
 // Takes functions ([]CustomFunction) which are the declarations to copy.
 //
@@ -552,4 +615,38 @@ func cloneCustomFunctions(functions []CustomFunction) []sqlmodel.CustomFunctionC
 		cloned[index] = function
 	}
 	return cloned
+}
+
+// WithNullabilityOverrides sets column or SQL-type collection element nullability.
+//
+// Takes overrides (...sqlanalysis.NullabilityOverride) which name a column or SQL type.
+//
+// Returns AnalysisOption which applies those declarations.
+func WithNullabilityOverrides(overrides ...sqlanalysis.NullabilityOverride) AnalysisOption {
+	return func(s *settings) {
+		for _, override := range overrides {
+			s.typeOverrides = append(s.typeOverrides, TypeOverride{
+				Column: override.Column, SQLTypeName: override.SQLTypeName, NonNullElements: new(override.NonNullElements),
+				GoName: "", GoPackage: "", StructTags: nil,
+			})
+		}
+	}
+}
+
+// WithCanonicalPrefixHints requests a hint when a query uses an alias directive prefix.
+//
+// Takes enabled (bool) which enables the setting.
+//
+// Returns AnalysisOption which applies the SQL policy.
+func WithCanonicalPrefixHints(enabled bool) AnalysisOption {
+	return func(s *settings) { s.preset.Directives.RequireCanonical = enabled }
+}
+
+// WithNonNullElements sets the default nullability of SQL collection elements.
+//
+// Takes enabled (bool) which enables the setting.
+//
+// Returns AnalysisOption which applies the SQL policy.
+func WithNonNullElements(enabled bool) AnalysisOption {
+	return func(s *settings) { s.preset.NonNullElements = enabled }
 }

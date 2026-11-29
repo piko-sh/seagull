@@ -31,7 +31,9 @@ var (
 	// The expressions are WHERE, ON, and HAVING. JOIN-introducing keywords are included so
 	// that a JOIN's ON expression stops at the next JOIN rather than swallowing the
 	// subsequent JOIN clause (which would prevent the next joined table from being added to
-	// the scope chain and leave its projected columns typed as `any`).
+	// the scope chain and leave its projected columns typed as `any`). FULL is left out, as
+	// MySQL and MariaDB have no FULL JOIN and read FULL as a name, so `ON full.x = c.x`
+	// qualifies a column by the alias FULL.
 	expressionTerminatorKeywords = map[string]struct{}{
 		keywordGROUP: {}, keywordHAVING: {}, keywordORDER: {}, keywordLIMIT: {},
 		keywordOFFSET: {}, "FETCH": {}, keywordFOR: {}, "WINDOW": {},
@@ -40,7 +42,7 @@ var (
 		keywordFROM: {}, keywordWHERE: {}, "INTO": {},
 		"LOCK": {}, "PROCEDURE": {},
 		keywordJOIN: {}, "INNER": {}, "LEFT": {}, "RIGHT": {},
-		"FULL": {}, "CROSS": {}, "NATURAL": {},
+		"CROSS": {}, "NATURAL": {},
 	}
 
 	// joinKeywordTerminators is the subset of expressionTerminatorKeywords whose tokens are
@@ -51,7 +53,7 @@ var (
 	// terminator check must skip it to avoid prematurely ending the surrounding expression
 	// and dropping any parameters that follow.
 	joinKeywordTerminators = map[string]struct{}{
-		"INNER": {}, "LEFT": {}, "RIGHT": {}, "FULL": {}, "CROSS": {}, "NATURAL": {},
+		"INNER": {}, "LEFT": {}, "RIGHT": {}, "CROSS": {}, "NATURAL": {},
 	}
 
 	// whereExpressionTerminatorKeywords is the terminator set used for WHERE and HAVING
@@ -169,9 +171,11 @@ func (p *parser) handleExpressionParen(current token, depth int) (nextDepth int,
 }
 
 // handleExpressionTerminator distinguishes a real JOIN keyword from a function call
-// sharing the same name (LEFT(), RIGHT(), etc.). Consumes the identifier when it is
-// followed by an opening parenthesis, returning false so the caller continues; otherwise
-// returns true so the caller breaks out of the expression scan.
+// sharing the same name (LEFT(), RIGHT(), etc.).
+//
+// Consumes the identifier when it is followed by an opening parenthesis, returning false
+// so the caller continues. Otherwise returns true so the caller breaks out of the
+// expression scan.
 //
 // Takes current (token) which is the candidate terminator token.
 //
@@ -202,7 +206,7 @@ func (*parser) isKeywordTerminator(current token, terminators map[string]struct{
 // parseGroupByClause parses a GROUP BY list with an optional WITH ROLLUP.
 //
 // Each element is parsed as an expression, so a function call or arithmetic over columns
-// is consumed whole and its parameters registered; only plain column references are
+// is consumed whole and its parameters registered, but only plain column references are
 // returned. WITH ROLLUP adds subtotal rows that leave out the keys from the last
 // backwards, and a grand total row that leaves out every key, so every key is one some
 // row leaves out.
@@ -261,7 +265,7 @@ func (p *parser) parseGroupByClause(outputs []ast.RawOutputColumn) ([]ast.Column
 // Returns *ast.GroupingSets which holds the keys, or nil when the engine refuses the
 // form.
 func (p *parser) parseRollupFunction(outputs []ast.RawOutputColumn) ([]ast.ColumnReference, *ast.GroupingSets) {
-	if p.noRollupFunction {
+	if p.NoRollupFunction {
 		p.recordSyntaxError(p.syntaxErrorAt("this engine has no ROLLUP (...) grouping; write GROUP BY keys WITH ROLLUP"))
 		return nil, nil
 	}
@@ -293,15 +297,15 @@ func (p *parser) parseRollupFunction(outputs []ast.RawOutputColumn) ([]ast.Colum
 //
 // Takes outputs ([]ast.RawOutputColumn) which is the select list.
 //
-// Returns ast.Expression which is the key: the element, or the expression of the select
-// item it names by position.
+// Returns ast.Expression which is the key, either the element or the expression of the
+// select item it names by position.
 // Returns ast.ColumnReference which is the element when it is a plain column.
 // Returns bool which is true when the element was a plain column reference.
 func (p *parser) parseGroupingElement(outputs []ast.RawOutputColumn) (ast.Expression, ast.ColumnReference, bool) {
 	start := p.Position
 	first := p.Current()
 	expression := p.parseExpression()
-	p.recordClauseExpressions(ast.ClauseGroupBy, []ast.Expression{expression})
+	p.clauseExpressions.Record(ast.ClauseGroupBy, []ast.Expression{expression}, p.suppressClauses)
 	if p.Position == start+1 && first.Kind == tokenNumber {
 		if position, err := strconv.Atoi(first.Value); err == nil && position >= 1 && position <= len(outputs) &&
 			outputs[position-1].Expression != nil {
@@ -320,8 +324,8 @@ func (p *parser) parseOrderByList() {
 	p.skipTokensUntilTerminatorSet(orderByTerminators)
 }
 
-// missingPaginationValue reports whether a LIMIT or OFFSET has no value: the statement
-// ends, a parenthesis closes, or a clause starts where the value belongs.
+// missingPaginationValue reports whether a LIMIT or OFFSET has no value, because the
+// statement ends, a parenthesis closes, or a clause starts where the value belongs.
 //
 // Returns bool which is true when the value is missing.
 func (p *parser) missingPaginationValue() bool {
@@ -355,15 +359,14 @@ func (p *parser) consumeParameterOrAdvance(context sqlmodel.ParameterContext) {
 
 // parseLimitOffset parses LIMIT and OFFSET clauses in either order.
 func (p *parser) parseLimitOffset() {
-	p.rowLimited = true
 	if p.MatchKeyword(keywordOFFSET) {
 		p.consumeParameterOrAdvance(sqlmodel.ParameterContextOffset)
-		if p.offsetFetch && !p.MatchKeyword("ROWS") {
+		if p.OffsetFetch && !p.MatchKeyword("ROWS") {
 			p.MatchKeyword(keywordROW)
 		}
 	}
 
-	if p.offsetFetch && p.IsKeyword("FETCH") {
+	if p.OffsetFetch && p.IsKeyword("FETCH") {
 		p.parseFetchFirst()
 		return
 	}
@@ -575,9 +578,9 @@ func (p *parser) parseValuesRowElement(tableName string, columnNames []string, c
 	}
 }
 
-// captureAssignedSubquery analyses and consumes a subquery a statement assigns: one used
-// in a SET assignment or inside a value of a VALUES row. Its parameters take their types
-// from it rather than from the column assigned.
+// captureAssignedSubquery analyses and consumes a subquery that a statement assigns in a
+// SET assignment or inside a value of a VALUES row. Its parameters take their types from
+// it rather than from the column assigned.
 func (p *parser) captureAssignedSubquery() {
 	if innerAnalysis, analyseError := p.analyseSubqueryBody(); analyseError == nil {
 		p.predicateSubqueries = append(p.predicateSubqueries, innerAnalysis)
@@ -617,10 +620,9 @@ func (p *parser) scanInsertValueExpression(columnReference *ast.ColumnReference)
 			p.Advance()
 		default:
 			if isParameterToken(current.Kind) {
-				parameterToken := current
 				castType := p.castTypeAround(p.Position)
 				p.Advance()
-				p.registerParameterFromToken(parameterToken, sqlmodel.ParameterContextAssignment, columnReference, castType)
+				p.registerParameterFromToken(current, sqlmodel.ParameterContextAssignment, columnReference, castType)
 				continue
 			}
 			p.Advance()
@@ -629,7 +631,7 @@ func (p *parser) scanInsertValueExpression(columnReference *ast.ColumnReference)
 }
 
 // parseInsertSource reports a parenthesis after an INSERT's column list that opens no
-// query: MySQL takes the rows from VALUES, SET or a query, which may be parenthesised.
+// query. MySQL takes the rows from VALUES, SET or a query, which may be parenthesised.
 //
 // Returns error which is the syntax error at the parenthesis, recorded as the
 // statement's.
@@ -655,16 +657,17 @@ func (p *parser) parseOnDuplicateKeyUpdate(tableName string) error {
 	return nil
 }
 
-// parseSetClause parses the assignment list of an UPDATE SET clause.
+// parseSetClause parses the assignment list of an UPDATE SET clause, refusing a
+// row-valued assignment such as (a, b) = (1, 2), which MySQL and MariaDB do not take.
 //
 // Takes tableName (string) which is the default table for unqualified column references.
 func (p *parser) parseSetClause(tableName string) {
 	for {
 		if p.Current().Kind == tokenLeftParen {
-			p.parseMultiColumnSetClause(tableName)
-		} else {
-			p.parseSingleColumnSetClause(tableName)
+			p.reportSyntaxError("MySQL assigns one column at a time; write each as column = value")
+			return
 		}
+		p.parseSingleColumnSetClause(tableName)
 
 		if p.Current().Kind != tokenComma {
 			break
@@ -715,75 +718,6 @@ func (p *parser) parseSingleColumnSetClause(tableName string) {
 	p.skipSetExpressionWithColumn(columnReference)
 }
 
-// parseMultiColumnSetClause parses a `(c1, c2) = (v1, v2)` assignment, or one whose
-// values a subquery gives, which is analysed as a subquery of the statement.
-//
-// Takes tableName (string) which is the default table for unqualified column references.
-func (p *parser) parseMultiColumnSetClause(tableName string) {
-	listStart := p.Position
-	columnNames, err := p.parseColumnList()
-	if err != nil {
-		p.recordSyntaxError(err)
-	}
-	p.recordSetTargetList(listStart, p.Position)
-
-	if p.Current().Kind == tokenOperator && p.Current().Value == "=" {
-		p.Advance()
-	}
-	valueStart := p.Position
-	defer func() { p.recordSetValues(valueStart, p.Position) }()
-
-	if p.Current().Kind != tokenLeftParen {
-		p.skipSetExpression()
-		return
-	}
-	if p.isSubqueryStart() {
-		p.captureAssignedSubquery()
-		return
-	}
-
-	p.Advance()
-	p.parseMultiColumnSetValues(tableName, columnNames)
-	if p.Current().Kind == tokenRightParen {
-		p.Advance()
-	}
-}
-
-// parseMultiColumnSetValues parses the value tuple in a multi-column SET. A value that
-// stops on a token it cannot take, such as a stray FROM, skips that token, so the tuple
-// always ends.
-//
-// Takes tableName (string) which is the default table for unqualified column references.
-// Takes columnNames ([]string) which is the parsed LHS column list.
-func (p *parser) parseMultiColumnSetValues(tableName string, columnNames []string) {
-	columnIndex := 0
-	for !p.AtEnd() && p.Current().Kind != tokenRightParen {
-		start := p.Position
-		if isParameterToken(p.Current().Kind) {
-			parameterToken := p.Current()
-			columnReference := p.columnReferenceForIndex(tableName, columnNames, columnIndex)
-			p.Advance()
-			p.registerParameterFromToken(parameterToken, sqlmodel.ParameterContextAssignment, columnReference, nil)
-		} else {
-			p.skipSetExpression()
-		}
-		if p.Current().Kind == tokenComma {
-			p.Advance()
-			columnIndex++
-		}
-		if p.Position == start {
-			p.Advance()
-		}
-	}
-}
-
-// skipSetExpression skips the value expression of a SET assignment.
-//
-// Registers any parameter tokens encountered with an unknown context.
-func (p *parser) skipSetExpression() {
-	p.skipSetExpressionWithColumn(nil)
-}
-
 // skipSetExpressionWithColumn walks the RHS of a single SET assignment, stopping at a
 // comma or a SET-clause terminator at depth 0.
 //
@@ -794,14 +728,14 @@ func (p *parser) skipSetExpression() {
 //
 // A parameter that is the operand of a comparison inside the expression (for example the
 // `?` in `SET col = CASE WHEN other >= ? THEN ... END`) takes its type from the compared
-// column, not the assignment target: the scanner remembers the most recent `<column>
+// column, not the assignment target. The scanner remembers the most recent `<column>
 // <comparison-operator>` pair and binds the following parameter to that column. Any other
 // parameter (one that contributes to the assigned value, such as `COALESCE(?, col)`)
 // keeps the assignment-target column reference so it still picks up that column's Go
 // type.
 //
 // Takes setTargetReference (*ast.ColumnReference) which is the column on the left of the
-// SET assignment; nil leaves value parameters with ParameterContextUnknown.
+// SET assignment, where nil leaves value parameters with ParameterContextUnknown.
 func (p *parser) skipSetExpressionWithColumn(setTargetReference *ast.ColumnReference) {
 	tableAlias := ""
 	if setTargetReference != nil {
@@ -890,7 +824,7 @@ func (*parser) isSetExpressionTerminator(current token) bool {
 // comparisonColumnForSetParameter advances the comparison scan over a SET expression.
 //
 // When the previous identifier is immediately followed by a comparison operator, that
-// column is reported so a following parameter is typed from it; for example the parameter
+// column is reported so a following parameter is typed from it. For example the parameter
 // in "WHEN attempt >= ?" is typed from attempt. Any other token clears the pending state.
 //
 // Takes current (token) which is the token being observed.

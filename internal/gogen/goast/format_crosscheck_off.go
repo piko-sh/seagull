@@ -25,14 +25,14 @@ import (
 	"go/token"
 )
 
-// crossCheckFormat returns formatted unchanged; the formatcheck build tag swaps in a
+// crossCheckFormat returns formatted unchanged. The formatcheck build tag swaps in a
 // version that compares it with goimports.
 //
 // Takes formatted ([]byte) which is FormatSource's output.
 //
 // Returns []byte which is formatted, unchanged.
 // Returns error which is always nil.
-func crossCheckFormat(_ *token.FileSet, _ *ast.File, _ []byte, formatted []byte) ([]byte, error) {
+func crossCheckFormat(_ *token.FileSet, _ *ast.File, _ []byte, formatted []byte, _ bool) ([]byte, error) {
 	return formatted, nil
 }
 
@@ -42,4 +42,4 @@ func crossCheckFormat(_ *token.FileSet, _ *ast.File, _ []byte, formatted []byte)
 //
 // Returns []byte which is the formatted source.
 // Returns error when the enabled goimports cross-check reports a mismatch.
-func crossCheckTextFormat(_ []byte, formatted []byte) ([]byte, error) { return formatted, nil }
+func crossCheckTextFormat(_ []byte, formatted []byte, _ bool) ([]byte, error) { return formatted, nil }

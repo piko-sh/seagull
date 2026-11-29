@@ -19,13 +19,11 @@
 package sqlexec
 
 import (
-	"context"
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
 	"fmt"
 	"hash"
-	"time"
 
 	"seagull.sh/seagull/internal/migrate"
 )
@@ -38,16 +36,6 @@ import (
 const splitterVersion = 2
 
 const (
-	// historyColumnWait bounds how long a history upgrade waits for a column another run is
-	// adding to become readable.
-	historyColumnWait = 30 * time.Second
-
-	// historyColumnPollMinimum is the first wait between probes for such a column.
-	historyColumnPollMinimum = 25 * time.Millisecond
-
-	// historyColumnPollMaximum caps the growing wait between probes.
-	historyColumnPollMaximum = 500 * time.Millisecond
-
 	// progressRowPlaceholderVersion is the 1-based bind-parameter index of a progress row's
 	// version.
 	progressRowPlaceholderVersion = 1
@@ -73,26 +61,13 @@ type statementDigest struct {
 	hash hash.Hash
 }
 
-// migrationRun is one execution of a migration: its record, its statements as the backend
-// splits them now, and when it began.
+// migrationRun holds a migration's statement run, history record and checkpoint digest.
 type migrationRun struct {
-	// start is when the execution began.
-	start time.Time
-
-	// session marks, by index, the statements that change a session setting the engine
-	// ignores inside a transaction. It is nil when there are none.
-	session map[int]bool
-
-	// skip marks, by index, the statements execStatements passes over, such as the session
-	// statements a transactional migration runs around its transaction. Nil skips none.
-	skip map[int]bool
+	statementRun
 
 	// digest holds the digest of the statements the run has completed, including any an
 	// interrupted run completed before it.
 	digest statementDigest
-
-	// statements holds the migration's statements in order.
-	statements []string
 
 	// record is the migration as the Migrator passed it.
 	record migrate.MigrationRecord
@@ -136,72 +111,12 @@ func (e *engine) progressReadSQL(table string) string {
 		e.historyReadModifier, e.placeholder(progressRowPlaceholderVersion))
 }
 
-// upgradeHistoryTable adds each of historyColumnAdditions that the history table lacks,
-// then runs the engine's schema checkpoint if it added any. It runs under the migration
-// lock, after the table is created, so a table created by an earlier release gains the
-// columns before anything writes to them.
-//
-// A column is probed with a SELECT that reads it and no rows, which fails when the column
-// does not exist. No engine's error text is interpreted. When adding a column fails, the
-// probe runs again for a while, so a column another process added in the meantime is not
-// an error.
-//
-// Takes runner (queryRunner) which is the connection the migrations run on.
-//
-// Returns error when a missing column cannot be added.
-func (executor *Executor) upgradeHistoryTable(ctx context.Context, runner queryRunner) error {
-	table := executor.historyTable()
-	added := false
-	for _, column := range historyColumnAdditions {
-		if historyHasColumn(ctx, runner, table, column) {
-			continue
-		}
-		if _, addError := runner.ExecContext(ctx, executor.backend.engine.addHistoryColumn(table, column)); addError != nil {
-			if awaitHistoryColumn(ctx, runner, table, column) {
-				continue
-			}
-			return fmt.Errorf("adding column %s to %s: %w", column, table, addError)
-		}
-		added = true
-	}
-	if added {
-		executor.checkpointSchema(ctx, runner)
-	}
-	return nil
-}
-
-// awaitHistoryColumn waits briefly for a history column to become readable.
-//
-// Another run may be adding the column. On CockroachDB, a schema change outlives its
-// session. A column added by a killed run refuses a second add as existing until the
-// change completes and the column can be read.
-//
-// Takes runner (queryRunner) which is the connection the migrations run on.
-// Takes table (string) which is the history table.
-// Takes column (string) which is the column.
-//
-// Returns bool which is true once the column can be read, and false when it still cannot
-// after historyColumnWait or when ctx ends.
-func awaitHistoryColumn(ctx context.Context, runner queryRunner, table, column string) bool {
-	deadline := time.Now().Add(historyColumnWait)
-	wait := historyColumnPollMinimum
-	for {
-		if historyHasColumn(ctx, runner, table, column) {
-			return true
-		}
-		if time.Now().After(deadline) || !waitFor(ctx, wait) {
-			return false
-		}
-		wait = min(wait*2, historyColumnPollMaximum)
-	}
-}
-
 // resumeDigest checks that a retried migration can resume where its interrupted run
 // stopped, and returns the digest of the statements that run completed.
 //
 // A record whose SkipUpTo is -1 resumes nothing and always passes. Otherwise the record
 // must carry the current splitterVersion and the digest of the statements 0..SkipUpTo as
-// they split now; anything else means the statements it completed cannot be matched to
+// they split now. Anything else means the statements it completed cannot be matched to
 // the current split.
 //
 // Takes record (migrate.MigrationRecord) which is the migration to run.
@@ -232,23 +147,6 @@ func resumeDigest(record migrate.MigrationRecord, statements []string) (statemen
 		return digest, mismatch
 	}
 	return digest, nil
-}
-
-// historyHasColumn reports whether a table has a column, by reading the column from no
-// rows.
-//
-// Takes runner (queryRunner) which is the connection to probe on.
-// Takes table (string) which is the validated table name.
-// Takes column (string) which is the column name.
-//
-// Returns bool which is true when the query succeeds.
-func historyHasColumn(ctx context.Context, runner queryRunner, table, column string) bool {
-	rows, queryError := runner.QueryContext(ctx, fmt.Sprintf("SELECT %s FROM %s WHERE 1 = 0", column, table))
-	if queryError != nil {
-		return false
-	}
-	closeError := rows.Close()
-	return closeError == nil && rows.Err() == nil
 }
 
 // newStatementDigest returns the digest of no statements.

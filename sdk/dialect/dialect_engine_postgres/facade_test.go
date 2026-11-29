@@ -36,6 +36,7 @@ func TestDialectEnginePostgresFacadeAPI(t *testing.T) {
 		"New":                       dialect_engine_postgres.New,
 		"WithName":                  dialect_engine_postgres.WithName,
 		"WithSearchPath":            dialect_engine_postgres.WithSearchPath,
+		"WithServerVersion":         dialect_engine_postgres.WithServerVersion,
 		"WithMaxParseDepth":         dialect_engine_postgres.WithMaxParseDepth,
 		"WithMaxTokensPerStatement": dialect_engine_postgres.WithMaxTokensPerStatement,
 	}

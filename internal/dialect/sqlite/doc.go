@@ -23,17 +23,17 @@
 // # Integer widths
 //
 // SQLite stores every integer as a variable-length 1-8 byte value, so a declared width is
-// a preference, not a storage limit: every integer spelling is a signed 64-bit integer
-// and maps to int64. An INTEGER PRIMARY KEY (the rowid alias), every integer column of a
-// STRICT table, the id of an R*Tree table and the results of counts and sums are named
-// BIGINT, so a type override on INTEGER can narrow ordinary columns without narrowing
-// them.
+// a preference, not a storage limit, and every integer spelling is a signed 64-bit
+// integer and maps to int64. An INTEGER PRIMARY KEY (the rowid alias), every integer
+// column of a STRICT table, the id of an R*Tree table and the results of counts and sums
+// are named BIGINT, so a type override on INTEGER can narrow ordinary columns without
+// narrowing them.
 //
 // # STRICT tables
 //
 // A STRICT table (CREATE TABLE ... (...) STRICT, alone or with WITHOUT ROWID in either
 // order, the two separated by a comma) enforces its declared types and permits only INT,
-// INTEGER, REAL, TEXT, BLOB, and ANY; the engine rejects any other spelling at generation
+// INTEGER, REAL, TEXT, BLOB, and ANY. The engine rejects any other spelling at generation
 // time (validateStrictColumnTypes) instead of letting it fail at migration time. STRICT
 // cannot express BIGINT, so widenStrictIntegers gives its integer columns that name in
 // the catalogue to keep them separate from an INTEGER type override. Both ordinary and

@@ -8,6 +8,13 @@
       {
         "Name": "name",
         "Nullable": true,
+        "Origin": {
+          "Column": "name",
+          "Table": {
+            "Name": "users",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -19,6 +26,13 @@
       {
         "Name": "title",
         "Nullable": true,
+        "Origin": {
+          "Column": "title",
+          "Table": {
+            "Name": "posts",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -40,6 +54,13 @@
       {
         "Name": "name",
         "Nullable": true,
+        "Origin": {
+          "Column": "name",
+          "Table": {
+            "Name": "users",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -50,6 +71,13 @@
       },
       {
         "Name": "title",
+        "Origin": {
+          "Column": "title",
+          "Table": {
+            "Name": "posts",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"

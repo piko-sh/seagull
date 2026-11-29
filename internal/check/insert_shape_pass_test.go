@@ -158,7 +158,8 @@ func TestInsertShapePassChecksTheShapeOfAnInsert(t *testing.T) {
 		{name: "an unknown target column", table: "items", columns: []string{"id", "nmae"},
 			want: []string{`Q001 unknown column "nmae" in table "items"`}, wantLine: []int{4}},
 		{name: "an unknown target column reported already", table: "items", columns: []string{"nmae"},
-			prior: []diag.SourceError{{Code: diag.CodeUnknownColumn, Message: `unknown column "nmae" in table "items"`}}, want: []string{}},
+			prior: []diag.SourceError{{Code: diag.CodeUnknownColumn, Message: `unknown column "nmae" in table "items"`,
+				Subject: new(diag.About(diag.SubjectColumn, "nmae"))}}, want: []string{}},
 		{name: "the row identifier and a system column", table: "items", columns: []string{"rowid", "_version"}, want: []string{}},
 	}
 	for _, testCase := range testCases {

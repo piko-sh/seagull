@@ -27,7 +27,8 @@ import (
 
 const (
 	// MaxDiagnosticsPerQuery is the most diagnostics one query block reports, and the most
-	// one pass reports for it; the rest are counted and summarised in one Q066 diagnostic.
+	// one pass reports for it, and the rest are counted and summarised in one Q066
+	// diagnostic.
 	MaxDiagnosticsPerQuery = 1_000
 )
 
@@ -38,7 +39,8 @@ type SourceLines struct {
 	// sql is the text the offsets point into.
 	sql string
 
-	// breaks holds the offset of each line break in sql, in order; nil until first use.
+	// breaks holds the offset of each line break in sql, in order, and is nil until first
+	// use.
 	breaks []int
 
 	// startLine is the file line the text starts on.
@@ -59,7 +61,7 @@ func NewSourceLines(sql string, startLine int) *SourceLines {
 }
 
 // Span turns a range of byte offsets in the text into a span of the file, exactly as
-// diagbuild.SpanOf does: lines are counted from the line the text starts on, columns
+// diagbuild.SpanOf does, so lines are counted from the line the text starts on, columns
 // count bytes from one, and the range is clamped to the text.
 //
 // Takes start (int) which is the offset of the first byte.

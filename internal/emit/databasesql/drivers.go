@@ -25,6 +25,7 @@ import (
 	"seagull.sh/seagull/internal/emit/internal/chvalues"
 	"seagull.sh/seagull/internal/gogen"
 	"seagull.sh/seagull/internal/gogen/goast"
+	"seagull.sh/seagull/internal/gomodel"
 	"seagull.sh/seagull/internal/sqlmodel"
 )
 
@@ -65,20 +66,25 @@ const (
 	importNet = "net"
 )
 
-// driverProfile records how one driver behind database/sql binds and scans values: the
-// facts the generated code must follow that the dialect does not decide.
+// driverProfile records how one driver behind database/sql binds and scans values, which
+// are the facts the generated code must follow that the dialect does not decide.
 type driverProfile struct {
+	// scalarBinds selects typed parameter bindings specific to the driver's scalar protocol.
+	scalarBinds func(gomodel.GoTypeResolver) gogen.BindRules
+
 	// buildsElement reports whether the driver builds a SQL value nested in a LIST, ARRAY,
-	// MAP or STRUCT parameter from its Go value. Nil accepts all elements; lists containing
-	// unsupported elements use inference, while maps or structs containing them are refused.
+	// MAP or STRUCT parameter from its Go value, and nil accepts all elements.
+	//
+	// Lists containing unsupported elements use inference, while maps or structs containing
+	// them are refused.
 	buildsElement func(element *sqlmodel.SQLType) bool
 
 	// module is the driver's module path, empty for the general profile.
 	module string
 
 	// types holds the Go types the driver scans and binds for the structural types whose
-	// built-in defaults it cannot round-trip; a zero slot keeps the default.
-	types sqlmodel.TypeSlots
+	// built-in defaults it cannot round-trip. A zero slot keeps the default.
+	types gomodel.TypeSlots
 
 	// readsAsJSON lists the type categories whose values the driver cannot scan into the Go
 	// slice, map or struct the mapping chooses, which the generated code wraps in the
@@ -112,8 +118,11 @@ type driverProfile struct {
 	cachesUnboundStatements bool
 
 	// reportsRowsAffected reports that the driver's sql.Result counts the rows a statement
-	// changed; clickhouse-go reports none, so execrows and execresult are refused.
+	// changed. clickhouse-go reports none, so execrows and execresult are refused.
 	reportsRowsAffected bool
+
+	// listsAsJSON requires an explicit driver with a bundled JSON table function.
+	listsAsJSON bool
 
 	// bindsUnsignedAsText preserves wide unsigned parameters through decimal text.
 	bindsUnsignedAsText bool
@@ -191,6 +200,17 @@ type driverProfile struct {
 	// parameter or a NULL value of a map parameter, so a parameter's elements are plain
 	// values, and a parameter declaring them nullable is refused.
 	refusesNullElements bool
+
+	// bulkLead is how the driver sends every row of a batch at once when the method owns its
+	// connection, ahead of the multi-row INSERT every driver can run.
+	bulkLead bulkLead
+
+	// readsTextProtocolBytes marks drivers whose text protocol returns text and numbers as
+	// bytes.
+	readsTextProtocolBytes bool
+
+	// upsertsRowByRow reports whether repeated keys in one upsert are applied in row order.
+	upsertsRowByRow bool
 }
 
 var (
@@ -206,7 +226,7 @@ var (
 	documentHolders = []sqlmodel.SQLTypeCategory{sqlmodel.TypeCategoryArray, sqlmodel.TypeCategoryMap, sqlmodel.TypeCategoryStruct}
 
 	// clickHouseEnums says where clickhouse-go's database/sql bridge handles the enum types
-	// a package declares only as Go's own strings: database/sql stores the string it returns
+	// a package declares only as Go's own strings. database/sql stores the string it returns
 	// for an enum value into a named string type, but the slices and maps it returns only
 	// into a slice or map of exactly their type.
 	clickHouseEnums = gogen.EnumStrings{Scan: gogen.EnumSlice | gogen.EnumMap | gogen.EnumNested | gogen.EnumNestedInMap, Bind: 0}
@@ -223,12 +243,13 @@ var (
 		driverMattn:      sqliteProfile(),
 	}
 
-	// generalProfile is the profile of a driver the emitter knows nothing of: the built-in
-	// type defaults, and arrays read as JSON to avoid depending on a driver's array
-	// representation.
+	// generalProfile is the profile of a driver the emitter knows nothing of. It keeps the
+	// built-in type defaults, and reads arrays as JSON to avoid depending on a driver's
+	// array representation.
 	generalProfile = driverProfile{
 		module:                           "",
-		types:                            sqlmodel.TypeSlots{},
+		scalarBinds:                      nil,
+		types:                            gomodel.TypeSlots{},
 		bindsNamedValues:                 false,
 		preparesOnlyInserts:              false,
 		cachesUnboundStatements:          true,
@@ -236,6 +257,7 @@ var (
 		maxBatchParameters:               0,
 		bindsJSONThroughValuer:           false,
 		bindsUnsignedAsText:              false,
+		listsAsJSON:                      false,
 		widensNumbers:                    true,
 		bindsCompositesAsDriverValues:    false,
 		bindsNilSlicesAsEmpty:            false,
@@ -254,29 +276,32 @@ var (
 		readsNestedUnknownsInItsOwnTypes: false,
 		refusesCompositeArrays:           false,
 		refusesNullElements:              false,
+		readsTextProtocolBytes:           false,
+		upsertsRowByRow:                  false,
+		bulkLead:                         bulkLeadNone,
 		buildsElement:                    nil,
 		enums:                            gogen.EnumStrings{},
 	}
 
-	// textSlot is the slot of a value the driver returns as text: string, or a pointer to it
-	// when nullable.
-	textSlot = sqlmodel.TypeSlot{
-		NotNull:  sqlmodel.GoType{Composite: nil, Package: "", Name: "string"},
-		Nullable: sqlmodel.GoType{Composite: nil, Package: "", Name: "*string"},
+	// textSlot is the slot of a value the driver returns as text. It is string, or a pointer
+	// to it when nullable.
+	textSlot = gomodel.TypeSlot{
+		NotNull:  gomodel.GoType{Composite: nil, Package: "", Name: "string"},
+		Nullable: gomodel.GoType{Composite: nil, Package: "", Name: "*string"},
 	}
 
-	// timeSlot is the slot of a value the driver returns as a time.Time: time.Time, or a
-	// pointer to it when nullable.
-	timeSlot = sqlmodel.TypeSlot{
-		NotNull:  sqlmodel.GoType{Composite: nil, Package: "time", Name: "Time"},
-		Nullable: sqlmodel.GoType{Composite: nil, Package: "time", Name: "*Time"},
+	// timeSlot is the slot of a value the driver returns as a time.Time. It is time.Time, or
+	// a pointer to it when nullable.
+	timeSlot = gomodel.TypeSlot{
+		NotNull:  gomodel.GoType{Composite: nil, Package: "time", Name: "Time"},
+		Nullable: gomodel.GoType{Composite: nil, Package: "time", Name: "*Time"},
 	}
 
 	// bigIntegerSlot is the slot of an integer wider than 64 bits that the driver returns as
 	// a *big.Int, nullable or not.
-	bigIntegerSlot = sqlmodel.TypeSlot{
-		NotNull:  sqlmodel.GoType{Composite: nil, Package: importMathBig, Name: "*Int"},
-		Nullable: sqlmodel.GoType{Composite: nil, Package: importMathBig, Name: "*Int"},
+	bigIntegerSlot = gomodel.TypeSlot{
+		NotNull:  gomodel.GoType{Composite: nil, Package: importMathBig, Name: "*Int"},
+		Nullable: gomodel.GoType{Composite: nil, Package: importMathBig, Name: "*Int"},
 	}
 )
 
@@ -303,8 +328,8 @@ func (profile *driverProfile) reading(sqlType sqlmodel.SQLType) gogen.ColumnRead
 }
 
 // readsAsText reports whether the driver returns a value of a SQL type in a type of its
-// own that the generated code reads as text instead: a decimal, an interval or a JSON
-// document, as the profile says.
+// own that the generated code reads as text instead, such as a decimal, an interval or a
+// JSON document, as the profile says.
 //
 // Takes sqlType (sqlmodel.SQLType) which is the column's SQL type.
 //
@@ -323,7 +348,7 @@ func (profile *driverProfile) readsAsText(sqlType sqlmodel.SQLType) bool {
 }
 
 // holdsNestedUnknown reports whether a type is an array or a map holding, as an element
-// or a value at any depth, a value of unknown type; the elements of a tuple, which a
+// or a value at any depth, a value of unknown type. The elements of a tuple, which a
 // driver reads into interface values, do not count.
 //
 // Takes sqlType (*sqlmodel.SQLType) which is the type, or nil.
@@ -336,16 +361,15 @@ func holdsNestedUnknown(sqlType *sqlmodel.SQLType, depth int) bool {
 	}
 	switch sqlType.Category {
 	case sqlmodel.TypeCategoryArray, sqlmodel.TypeCategoryMap:
-		element := sqlType.ElementType
-		return element != nil && (element.Category == sqlmodel.TypeCategoryUnknown || holdsNestedUnknown(element, depth+1))
+		return sqlType.ElementType != nil && (sqlType.ElementType.Category == sqlmodel.TypeCategoryUnknown || holdsNestedUnknown(sqlType.ElementType, depth+1))
 	default:
 		return false
 	}
 }
 
-// profileFor returns the profile of the driver the emitter generates for: the named
-// driver when one was given, and otherwise the first of the dialect's drivers the emitter
-// has a profile for. A dialect listing none of them gets the general profile.
+// profileFor returns the profile of the named driver when one was given, and otherwise of
+// the first of the dialect's drivers the emitter has a profile for. A dialect listing
+// none of them gets the general profile.
 //
 // Takes drivers ([]string) which lists the modules of the dialect's drivers, preferred
 // first.
@@ -356,6 +380,7 @@ func profileFor(drivers []string, driver string) driverProfile {
 	if driver != "" {
 		if profile, found := driverProfiles[driver]; found {
 			profile.module = driver
+			profile.listsAsJSON = driver == driverModernc
 			return profile
 		}
 		return generalProfile
@@ -371,9 +396,9 @@ func profileFor(drivers []string, driver string) driverProfile {
 
 // pgxProfile describes pgx's behaviour through database/sql.
 //
-// It reads time-of-day and interval values as text. Enum slices bind as ordinary strings;
-// unsupported enum nesting is rejected before generation. It binds a decimal held by a
-// pointer with a Decompose method, which database/sql hands it as it is, through the
+// It reads time-of-day and interval values as text. Enum slices bind as ordinary strings,
+// and unsupported enum nesting is rejected before generation. It binds a decimal held by
+// a pointer with a Decompose method, which database/sql hands it as it is, through the
 // value's driver.Valuer.
 //
 // Returns driverProfile which is the profile.
@@ -393,7 +418,10 @@ func pgxProfile() driverProfile {
 // Returns driverProfile which is the profile.
 func mysqlProfile() driverProfile {
 	profile := generalProfile
+	profile.scalarBinds = mysqlScalarBinds
+	profile.readsTextProtocolBytes = true
 	profile.types.TimeOfDay = textSlot
+	profile.upsertsRowByRow = true
 	return profile
 }
 
@@ -414,7 +442,7 @@ func mysqlProfile() driverProfile {
 // the driver panics on a list element of a type it does not know. It binds a MAP
 // parameter only from its own duckdb.Map or duckdb.OrderedMap and a STRUCT only from a
 // map keyed by field name, so map, struct and list-of-struct parameters are converted
-// into those forms; and it binds a nil []byte as an empty BLOB, and before v2.20000 a nil
+// into those forms. It binds a nil []byte as an empty BLOB, and before v2.20000 a nil
 // slice as an empty list, so nullable binary and list parameters are converted too,
 // binding nil as NULL. Since v2.20000 it binds a nil slice as NULL, which a column
 // refusing NULL rejects, so a slice written into one is made non-nil first. It binds a
@@ -428,7 +456,7 @@ func mysqlProfile() driverProfile {
 // type" on an element of an enum, a DECIMAL, a BLOB, a UUID or an INTERVAL (see
 // duckDBBuildsElement), but binds a list a driver.Valuer returns by the types of its Go
 // elements, which DuckDB casts to the parameter's type, so such a list goes through the
-// list-inference wrapper; it infers no map or struct, so a MAP or STRUCT parameter
+// list-inference wrapper. It infers no map or struct, so a MAP or STRUCT parameter
 // holding such an element is refused.
 //
 // Parameterless statements run without a cache. DuckDB can return corrupted rows when
@@ -437,6 +465,7 @@ func mysqlProfile() driverProfile {
 // Returns driverProfile which is the profile.
 func duckDBProfile() driverProfile {
 	profile := generalProfile
+	profile.bulkLead = bulkLeadDuckDBAppender
 	profile.types.BigInt = bigIntegerSlot
 	profile.types.TimeOfDay = timeSlot
 	profile.readsAsJSON = nil
@@ -476,6 +505,7 @@ func duckDBBuildsElement(element *sqlmodel.SQLType) bool {
 func sqliteProfile() driverProfile {
 	profile := generalProfile
 	profile.bindsBytesAsBinary = true
+	profile.upsertsRowByRow = true
 	return profile
 }
 
@@ -498,25 +528,27 @@ func sqliteProfile() driverProfile {
 //
 // Returns driverProfile which is the profile.
 func clickHouseProfile() driverProfile {
-	decimal := sqlmodel.TypeSlot{
-		NotNull:  sqlmodel.GoType{Composite: nil, Package: importShopspringDecimal, Name: "Decimal"},
-		Nullable: sqlmodel.GoType{Composite: nil, Package: importShopspringDecimal, Name: "*Decimal"},
+	decimal := gomodel.TypeSlot{
+		NotNull:  gomodel.GoType{Composite: nil, Package: importShopspringDecimal, Name: "Decimal"},
+		Nullable: gomodel.GoType{Composite: nil, Package: importShopspringDecimal, Name: "*Decimal"},
 	}
-	address := sqlmodel.GoType{Composite: nil, Package: importNet, Name: "IP"}
-	optionalAddress := sqlmodel.GoType{Composite: nil, Package: importNet, Name: "*IP"}
-	fields := sqlmodel.NewGoMap(sqlmodel.GoType{Composite: nil, Package: "", Name: "string"}, sqlmodel.GoType{Composite: nil, Package: "", Name: "any"})
-	types := sqlmodel.TypeSlots{}
+	address := gomodel.GoType{Composite: nil, Package: importNet, Name: "IP"}
+	optionalAddress := gomodel.GoType{Composite: nil, Package: importNet, Name: "*IP"}
+	fields := gomodel.NewGoMap(gomodel.GoType{Composite: nil, Package: "", Name: "string"}, gomodel.GoType{Composite: nil, Package: "", Name: "any"})
+	types := gomodel.TypeSlots{}
 	types.Decimal = decimal
 	types.Money = decimal
 	types.BigInt = bigIntegerSlot
-	types.IPAddress = sqlmodel.TypeSlot{NotNull: address, Nullable: optionalAddress}
-	types.Struct = sqlmodel.TypeSlot{NotNull: fields, Nullable: fields}
-	types.TimeOfDay = sqlmodel.TypeSlot{
-		NotNull:  sqlmodel.GoType{Composite: nil, Package: importTime, Name: "Duration"},
-		Nullable: sqlmodel.GoType{Composite: nil, Package: importTime, Name: "*Duration"},
+	types.IPAddress = gomodel.TypeSlot{NotNull: address, Nullable: optionalAddress}
+	types.Struct = gomodel.TypeSlot{NotNull: fields, Nullable: fields}
+	types.TimeOfDay = gomodel.TypeSlot{
+		NotNull:  gomodel.GoType{Composite: nil, Package: importTime, Name: "Duration"},
+		Nullable: gomodel.GoType{Composite: nil, Package: importTime, Name: "*Duration"},
 	}
 	return driverProfile{
 		module:                           "",
+		listsAsJSON:                      false,
+		scalarBinds:                      nil,
 		types:                            types,
 		bindsNamedValues:                 true,
 		preparesOnlyInserts:              true,
@@ -543,14 +575,17 @@ func clickHouseProfile() driverProfile {
 		readsNestedUnknownsInItsOwnTypes: true,
 		refusesCompositeArrays:           false,
 		refusesNullElements:              false,
+		readsTextProtocolBytes:           false,
+		upsertsRowByRow:                  false,
+		bulkLead:                         bulkLeadClickHouseBatch,
 		buildsElement:                    nil,
 		enums:                            clickHouseEnums,
 	}
 }
 
 // bindsNamedValues reports whether the generated code binds each parameter as a named
-// value: the dialect executes named placeholders and the driver binds them from named
-// values.
+// value, which holds when the dialect executes named placeholders and the driver binds
+// them from named values.
 //
 // Takes profile (*driverProfile) which is the driver's profile.
 // Takes placeholders (dialect.Placeholders) which describes the dialect's placeholders.

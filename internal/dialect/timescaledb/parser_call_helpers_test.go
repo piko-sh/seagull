@@ -31,7 +31,7 @@ import (
 	"seagull.sh/seagull/internal/testkit/scaling"
 )
 
-func applyCallStatement(t *testing.T, sql string) (*ast.CatalogueMutation, error) {
+func applyCallStatement(t *testing.T, sql string) (*ast.SchemaChange, error) {
 	t.Helper()
 
 	engine := New()
@@ -39,7 +39,7 @@ func applyCallStatement(t *testing.T, sql string) (*ast.CatalogueMutation, error
 	require.NoError(t, err)
 	require.Len(t, statements, 1)
 
-	mutation, err := engine.ApplyDDL(t.Context(), statements[0])
+	mutation, err := engine.ApplyDDL(t.Context(), nil, statements[0])
 	require.NotErrorIs(t, err, fault.ErrPanic)
 	return mutation, err
 }
@@ -87,7 +87,7 @@ func TestRemainingCallArgumentsAreCapturedAsWritten(t *testing.T) {
 
 			require.NoError(t, err)
 			require.NotNil(t, mutation)
-			assert.Equal(t, testCase.wantCapture, mutation.EngineSpecific[testCase.key])
+			assert.Equal(t, testCase.wantCapture, mutation.Op.(*ast.RelationMetadata).Attributes[testCase.key])
 		})
 	}
 }
@@ -172,7 +172,7 @@ func TestCapturingCallArgumentsIsLinearInTheirNesting(t *testing.T) {
 		return func() {
 			statements, err := engine.ParseStatements(t.Context(), sql)
 			require.NoError(t, err)
-			_, err = engine.ApplyDDL(t.Context(), statements[0])
+			_, err = engine.ApplyDDL(t.Context(), nil, statements[0])
 			require.NoError(t, err)
 		}
 	}

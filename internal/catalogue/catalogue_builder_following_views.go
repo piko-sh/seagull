@@ -76,6 +76,9 @@ type followingView struct {
 	// declared holds the column names the CREATE VIEW declares, if any.
 	declared []sqlmodel.Column
 
+	// order is the creation sequence used to derive views in a stable order.
+	order int
+
 	// readsAny is true when the definition nests its queries too deeply for the relations it
 	// reads to be listed, so a change to any relation derives the view again.
 	readsAny bool
@@ -99,36 +102,16 @@ func (following *followingView) readsAnyOf(names map[string]struct{}) bool {
 	return false
 }
 
-// followView keeps a view created from a definition, where the engine reads a view's
-// definition anew whenever a query reads it, so its columns follow later changes to its
-// tables.
+// changedRelations finds folded relation names affected by a rename, move or inherited
+// table change.
 //
-// Takes view (*sqlmodel.View) which is the view just created.
-// Takes mutation (*ast.CatalogueMutation) which holds its definition and declared names.
-func (b *catalogueBuilder) followView(view *sqlmodel.View, mutation *ast.CatalogueMutation) {
-	if mutation.ViewDefinition == nil || !b.engine.Info().ViewsFollowTheirTables {
-		return
-	}
-	reads, readsAny := b.relationsRead(mutation.ViewDefinition)
-	b.followingViews = append(b.followingViews, followingView{
-		view:       view,
-		definition: mutation.ViewDefinition,
-		reads:      reads,
-		declared:   slices.Clone(mutation.Columns),
-		readsAny:   readsAny,
-	})
-}
-
-// changedRelations returns the keys of the names of the relations a mutation may have
-// changed: the table or view it names, the name it gives it, and every table that
-// inherits from the table.
-//
-// Takes mutation (*ast.CatalogueMutation) which is the mutation just applied.
+// Takes target (sqlmodel.TableName) which identifies the relation named in the statement.
+// Takes newName (string) which gives the new name after a rename or move.
 //
 // Returns map[string]struct{} which holds the keys.
-func (b *catalogueBuilder) changedRelations(mutation *ast.CatalogueMutation) map[string]struct{} {
+func (b *catalogueBuilder) changedRelations(target sqlmodel.TableName, newName string) map[string]struct{} {
 	changed := make(map[string]struct{}, 2)
-	for _, name := range []string{mutation.TableName, mutation.NewName} {
+	for _, name := range []string{target.Name, newName} {
 		if name != "" {
 			changed[b.key(name)] = struct{}{}
 		}
@@ -138,9 +121,9 @@ func (b *catalogueBuilder) changedRelations(mutation *ast.CatalogueMutation) map
 	}
 	index := newInheritanceIndex(b.inheritances)
 	for _, table := range []*sqlmodel.Table{
-		b.catalogue.LookupTable(mutation.SchemaName, mutation.TableName),
-		b.catalogue.LookupTable(mutation.SchemaName, mutation.NewName),
-		b.catalogue.LookupTable(mutation.NewName, mutation.TableName),
+		b.catalogue.LookupTable(target.Schema, target.Name),
+		b.catalogue.LookupTable(target.Schema, newName),
+		b.catalogue.LookupTable(newName, target.Name),
 	} {
 		if table == nil {
 			continue
@@ -158,8 +141,7 @@ func (b *catalogueBuilder) changedRelations(mutation *ast.CatalogueMutation) map
 // changed, until none changes.
 //
 // Each round goes through the views in the order they were created, so a view reading an
-// earlier view takes its new columns in the same round. A view the catalogue no longer
-// holds is forgotten.
+// earlier view takes its new columns in the same round.
 //
 // When the views have not settled after maxViewDerivationRounds rounds, or one more round
 // than there are views, a Q071 warning is reported on the statement.
@@ -167,13 +149,14 @@ func (b *catalogueBuilder) changedRelations(mutation *ast.CatalogueMutation) map
 // Takes changed (map[string]struct{}) which holds the keys of the names of the relations
 // the statement changed.
 func (b *catalogueBuilder) deriveFollowingViews(ctx context.Context, changed map[string]struct{}) {
-	if !slices.ContainsFunc(b.followingViews, func(following followingView) bool { return following.readsAnyOf(changed) }) {
+	affected := b.followingViews.affected(changed, b.key)
+	if len(affected) == 0 {
 		return
 	}
 	b.applyPendingColumnOverrides()
 	dirty := changed
-	for range min(len(b.followingViews)+1, maxViewDerivationRounds) {
-		dirty = b.deriveRound(ctx, dirty)
+	for range min(len(b.followingViews.byView)+1, maxViewDerivationRounds) {
+		dirty = b.deriveRound(ctx, dirty, affected)
 		if len(dirty) == 0 || ctx.Err() != nil {
 			return
 		}
@@ -185,32 +168,24 @@ func (b *catalogueBuilder) deriveFollowingViews(ctx context.Context, changed map
 }
 
 // deriveRound derives again, in creation order, every following view that reads a
-// relation named in dirty or a view whose columns changed earlier in the round, and
-// forgets every view the catalogue no longer holds.
+// relation named in dirty or a view whose columns changed earlier in the round.
 //
 // Takes dirty (map[string]struct{}) which holds the keys of the names of the relations
 // that changed.
+// Takes affected ([]*followingView) which lists dependent views in creation order.
 //
 // Returns map[string]struct{} which holds the keys of the names of the views whose
 // columns changed.
-func (b *catalogueBuilder) deriveRound(ctx context.Context, dirty map[string]struct{}) map[string]struct{} {
+func (b *catalogueBuilder) deriveRound(ctx context.Context, dirty map[string]struct{}, affected []*followingView) map[string]struct{} {
 	changed := make(map[string]struct{})
-	kept := b.followingViews[:0]
-	for index := range b.followingViews {
-		following := b.followingViews[index]
-		if !b.holdsView(following.view) {
-			continue
-		}
-		kept = append(kept, following)
+	for _, following := range affected {
 		if ctx.Err() != nil || (!following.readsAnyOf(dirty) && !following.readsAnyOf(changed)) {
 			continue
 		}
-		if b.deriveViewAgain(ctx, &following) {
+		if b.deriveViewAgain(ctx, following) {
 			changed[b.key(following.view.Name)] = struct{}{}
 		}
 	}
-	clear(b.followingViews[len(kept):])
-	b.followingViews = kept
 	return changed
 }
 
@@ -224,22 +199,19 @@ func (b *catalogueBuilder) holdsView(view *sqlmodel.View) bool {
 	return schema != nil && schema.Views[b.key(view.Name)] == view
 }
 
-// relationsRead lists the tables and views a view's definition reads, in every query it
-// nests: its FROM and JOIN items, its CTEs, its compound branches, its derived tables and
-// the subqueries its expressions and predicates hold.
+// relationsRead finds the stored relations used by a view, including references inside
+// nested queries.
+//
+// A CTE name in scope refers to the CTE.
 //
 // Takes definition (*ast.RawQueryAnalysis) which is the definition.
 //
-// Returns map[string]struct{} which holds the keys of the names it reads.
+// Returns map[relationName]struct{} which holds the relations it reads.
 // Returns bool which is true when the queries nest more deeply than
 // resolve.MaxExpressionResolveDepth, so the list may be incomplete.
-func (b *catalogueBuilder) relationsRead(definition *ast.RawQueryAnalysis) (map[string]struct{}, bool) {
-	reads := make(map[string]struct{})
-	type nestedQuery struct {
-		query *ast.RawQueryAnalysis
-		depth int
-	}
-	pending := []nestedQuery{{query: definition, depth: 0}}
+func (b *catalogueBuilder) relationsRead(definition *ast.RawQueryAnalysis) (map[relationName]struct{}, bool) {
+	reads := make(map[relationName]struct{})
+	pending := []scopedQuery{{query: definition, ctes: nil, depth: 0}}
 	for len(pending) > 0 {
 		current := pending[len(pending)-1]
 		pending = pending[:len(pending)-1]
@@ -249,30 +221,46 @@ func (b *catalogueBuilder) relationsRead(definition *ast.RawQueryAnalysis) (map[
 		if current.depth >= resolve.MaxExpressionResolveDepth {
 			return reads, true
 		}
-		for _, query := range b.readRelations(current.query, reads) {
-			pending = append(pending, nestedQuery{query: query, depth: current.depth + 1})
-		}
+		pending = append(pending, b.readRelations(current, reads)...)
 	}
 	return reads, false
 }
 
+// scopedQuery is a query a view's definition nests, with the CTE names its FROM and JOIN
+// items can name.
+type scopedQuery struct {
+	// query is the query.
+	query *ast.RawQueryAnalysis
+
+	// ctes holds the keys of the names of the CTEs in scope.
+	ctes map[string]struct{}
+
+	// depth is how deeply the query nests in the definition.
+	depth int
+}
+
 // readRelations records the tables and views one query reads directly and returns the
-// queries it nests.
+// queries it nests, each with the CTE names in its scope.
 //
-// Takes query (*ast.RawQueryAnalysis) which is the query.
-// Takes reads (map[string]struct{}) which receives the keys of the names it reads.
+// The query's own CTEs are in scope in its body and in every query it nests. A CTE's body
+// sees the CTEs written before it, or every CTE of the WITH clause when it is recursive.
 //
-// Returns []*ast.RawQueryAnalysis which holds the queries it nests.
-func (b *catalogueBuilder) readRelations(query *ast.RawQueryAnalysis, reads map[string]struct{}) []*ast.RawQueryAnalysis {
-	read := func(tables []ast.TableReference, joins []ast.JoinClause) {
+// Takes current (scopedQuery) which is the query and the CTE names in its scope.
+// Takes reads (map[relationName]struct{}) which receives the relations it reads.
+//
+// Returns []scopedQuery which holds the queries it nests.
+func (b *catalogueBuilder) readRelations(current scopedQuery, reads map[relationName]struct{}) []scopedQuery {
+	query := current.query
+	ctes := b.withCTENames(current.ctes, query.CTEDefinitions)
+	read := func(tables []ast.TableReference, joins []ast.JoinClause, scope map[string]struct{}) {
 		for index := range tables {
-			reads[b.key(tables[index].Name)] = struct{}{}
+			b.readRelation(tables[index], scope, reads)
 		}
 		for index := range joins {
-			reads[b.key(joins[index].Table.Name)] = struct{}{}
+			b.readRelation(joins[index].Table, scope, reads)
 		}
 	}
-	read(query.FromTables, query.JoinClauses)
+	read(query.FromTables, query.JoinClauses, ctes)
 	nested := slices.Clone(query.PredicateSubqueries)
 	nested = append(nested, query.InsertSelect)
 	for index := range query.CompoundBranches {
@@ -281,16 +269,88 @@ func (b *catalogueBuilder) readRelations(query *ast.RawQueryAnalysis, reads map[
 	for index := range query.RawDerivedTables {
 		nested = append(nested, query.RawDerivedTables[index].InnerQuery)
 	}
+	nested = appendExpressionSubqueries(nested, query.OutputColumns, query.ClauseExpressions)
+	scoped := make([]scopedQuery, 0, len(nested))
+	for _, inner := range nested {
+		scoped = append(scoped, scopedQuery{query: inner, ctes: ctes, depth: current.depth + 1})
+	}
 	for index := range query.CTEDefinitions {
 		definition := &query.CTEDefinitions[index]
-		read(definition.FromTables, definition.JoinClauses)
-		nested = append(nested, definition.Query)
-		for branch := range definition.CompoundBranches {
-			nested = append(nested, definition.CompoundBranches[branch].Query)
+		visible := query.CTEDefinitions[:index]
+		if definition.IsRecursive {
+			visible = query.CTEDefinitions
 		}
-		nested = appendExpressionSubqueries(nested, definition.OutputColumns, nil)
+		scope := b.withCTENames(current.ctes, visible)
+		read(definition.FromTables, definition.JoinClauses, scope)
+		body := []*ast.RawQueryAnalysis{definition.Query}
+		for branch := range definition.CompoundBranches {
+			body = append(body, definition.CompoundBranches[branch].Query)
+		}
+		body = appendExpressionSubqueries(body, definition.OutputColumns, nil)
+		for _, inner := range body {
+			scoped = append(scoped, scopedQuery{query: inner, ctes: scope, depth: current.depth + 1})
+		}
 	}
-	return appendExpressionSubqueries(nested, query.OutputColumns, query.ClauseExpressions)
+	return scoped
+}
+
+// withCTENames returns the CTE names in scope together with the names of more CTEs.
+//
+// Takes outer (map[string]struct{}) which holds the keys of the names already in scope,
+// and is not changed.
+// Takes definitions ([]ast.RawCTEDefinition) which are the CTEs coming into scope.
+//
+// Returns map[string]struct{} which holds the keys of every name in scope, outer itself
+// when no CTE comes into scope.
+func (b *catalogueBuilder) withCTENames(outer map[string]struct{}, definitions []ast.RawCTEDefinition) map[string]struct{} {
+	if len(definitions) == 0 {
+		return outer
+	}
+	names := maps.Clone(outer)
+	if names == nil {
+		names = make(map[string]struct{}, len(definitions))
+	}
+	for index := range definitions {
+		names[b.key(definitions[index].Name)] = struct{}{}
+	}
+	return names
+}
+
+// readRelation records the table or view a FROM or JOIN item names, unless the name is a
+// CTE's. An unqualified name stands for the relation the search path finds, or for one
+// the schema unqualified objects are created in would hold when none exists yet.
+//
+// Takes reference (ast.TableReference) which is the item.
+// Takes ctes (map[string]struct{}) which holds the keys of the CTE names in scope.
+// Takes reads (map[relationName]struct{}) which receives the relation.
+func (b *catalogueBuilder) readRelation(reference ast.TableReference, ctes map[string]struct{}, reads map[relationName]struct{}) {
+	if reference.Name == "" {
+		return
+	}
+	key := b.key(reference.Name)
+	if reference.Schema != "" {
+		reads[relationName{schema: b.key(reference.Schema), name: key}] = struct{}{}
+		return
+	}
+	if _, isCTE := ctes[key]; isCTE {
+		return
+	}
+	schemaName := b.creationSchema()
+	if schema := b.schemaHolding("", func(candidate *sqlmodel.Schema) bool { return schemaHoldsTableOrView(candidate, key) }); schema != nil {
+		schemaName = schema.Name
+	}
+	reads[relationName{schema: b.key(schemaName), name: key}] = struct{}{}
+}
+
+// schemaHoldsTableOrView reports whether a schema holds a table or a view under a name
+// key.
+//
+// Takes schema (*sqlmodel.Schema) which is the schema to search.
+// Takes key (string) which is the key of the name.
+//
+// Returns bool which is true when such a relation exists.
+func schemaHoldsTableOrView(schema *sqlmodel.Schema, key string) bool {
+	return schema.Tables[key] != nil || schema.Views[key] != nil
 }
 
 // deriveViewAgain refreshes a view's columns from its definition, preserving comments and
@@ -301,8 +361,8 @@ func (b *catalogueBuilder) readRelations(query *ast.RawQueryAnalysis, reads map[
 //
 // Returns bool which is true when the view's columns changed.
 func (b *catalogueBuilder) deriveViewAgain(ctx context.Context, following *followingView) bool {
-	columns, problems := b.resolveViewColumns(ctx, following.definition)
-	if slices.ContainsFunc(problems, leavesColumnsUnresolved) {
+	columns, relation := b.resolveQueryColumns(ctx, following.definition)
+	if slices.ContainsFunc(relation.Problems, leavesColumnsUnresolved) {
 		return false
 	}
 	nameDeclaredColumns(columns, following.declared)
@@ -311,10 +371,11 @@ func (b *catalogueBuilder) deriveViewAgain(ctx context.Context, following *follo
 		columns[index].Origin = following.view.Origin
 		b.keepViewColumnSettings(&columns[index], following.view.Columns)
 	}
-	if reflect.DeepEqual(columns, following.view.Columns) {
+	if reflect.DeepEqual(columns, following.view.Columns) && following.view.ColumnsReason == relation.ColumnsReason {
 		return false
 	}
 	following.view.Columns = columns
+	following.view.ColumnsReason = relation.ColumnsReason
 	return true
 }
 
@@ -335,8 +396,8 @@ func (b *catalogueBuilder) keepViewColumnSettings(column *sqlmodel.Column, previ
 	if earlier.SQLTypeOverride != "" {
 		column.SQLTypeOverride = earlier.SQLTypeOverride
 	}
-	if earlier.GoTypeOverride != nil {
-		column.GoTypeOverride = cloneGoType(earlier.GoTypeOverride)
+	if earlier.Declaration != nil {
+		column.Declaration = earlier.Declaration
 	}
 	if earlier.NullableOverride != nil {
 		column.NullableOverride = new(*earlier.NullableOverride)
@@ -344,8 +405,8 @@ func (b *catalogueBuilder) keepViewColumnSettings(column *sqlmodel.Column, previ
 	if earlier.NonNullElements != nil {
 		column.NonNullElements = new(*earlier.NonNullElements)
 	}
-	if earlier.StructTags != nil {
-		column.StructTags = maps.Clone(earlier.StructTags)
+	if earlier.FieldDeclarations != nil {
+		column.FieldDeclarations = slices.Clone(earlier.FieldDeclarations)
 	}
 }
 
@@ -390,8 +451,8 @@ func appendExpressionSubqueries(
 }
 
 // leavesColumnsUnresolved reports whether a problem found resolving a view's definition
-// leaves its columns unknown: it names a column or relation that is no longer there, or
-// the dialect's analysis of it holds a nil node.
+// leaves its columns unknown, because it names a column or relation that is no longer
+// there, or the dialect's analysis of it holds a nil node.
 //
 // Takes problem (*resolve.Error) which is the problem.
 //

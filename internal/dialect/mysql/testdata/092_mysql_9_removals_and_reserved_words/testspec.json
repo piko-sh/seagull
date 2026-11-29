@@ -1,0 +1,10 @@
+{
+  "description": "By default the dialect reads SQL as MySQL 9.7 does: MD5, SHA and SHA1, which MySQL 9 removed, are unknown functions (Q005) while SHA2 is known, and EXTERNAL, which MySQL 9 reserves, is refused as an unquoted alias (Q010) but taken quoted, as LIBRARY is.",
+  "expectedDiagnosticCount": 4,
+  "diagnostics": [
+    {"code": "Q005", "severity": "warning", "messageContains": "\"md5\""},
+    {"code": "Q005", "severity": "warning", "messageContains": "\"sha\""},
+    {"code": "Q005", "severity": "warning", "messageContains": "\"sha1\""},
+    {"code": "Q010", "severity": "error", "onLine": 5, "messageContains": "this engine reserves EXTERNAL"}
+  ]
+}

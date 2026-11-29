@@ -256,12 +256,8 @@ func typedAssign(target reflect.Value, value fuzztyped.Value) error {
 		}
 		target.SetUint(number)
 		return nil
-	case target.CanFloat() && value.Kind == fuzztyped.KindFloat:
-		target.SetFloat(value.Float())
-		if target.Type().Bits() == scalarBits || math.IsNaN(value.Float()) || math.IsInf(value.Float(), 0) || float64(float32(value.Float())) == value.Float() {
-			return nil
-		}
-		return errors.New("float parameter loses precision")
+	case target.CanFloat():
+		return typedAssignFloat(target, value)
 	case target.Kind() == reflect.String && value.Kind == fuzztyped.KindText:
 		target.SetString(value.Text)
 		return nil
@@ -270,6 +266,36 @@ func typedAssign(target reflect.Value, value fuzztyped.Value) error {
 		return nil
 	case target.Kind() == reflect.Slice && value.Kind == fuzztyped.KindList:
 		return typedAssignList(target, value)
+	default:
+		return fmt.Errorf("generated parameter %s cannot hold %s", target.Type(), value.Kind)
+	}
+}
+
+// typedAssignFloat constructs a binary32 argument from its original word. Binary64 inputs
+// can also bind a narrower parameter when the conversion is exact.
+//
+// Takes target (reflect.Value) which is the settable float parameter.
+// Takes value (fuzztyped.Value) which is the generated float or binary32 word.
+//
+// Returns error when the word cannot be parsed, a binary64 value loses precision in a
+// float32 parameter, or the value kind does not fit the parameter.
+func typedAssignFloat(target reflect.Value, value fuzztyped.Value) error {
+	switch {
+	case value.Kind == fuzztyped.KindFloat32Word && target.Type() == reflect.TypeFor[float32]():
+		const width = 32
+		word, err := strconv.ParseUint(value.Text, scalarBase, width)
+		if err != nil {
+			return err
+		}
+		target.Set(reflect.ValueOf(math.Float32frombits(uint32(word))))
+		return nil
+	case value.Kind == fuzztyped.KindFloat:
+		number := value.Float()
+		target.SetFloat(number)
+		if target.Type().Bits() == scalarBits || math.IsNaN(number) || math.IsInf(number, 0) || float64(float32(number)) == number {
+			return nil
+		}
+		return errors.New("float parameter loses precision")
 	default:
 		return fmt.Errorf("generated parameter %s cannot hold %s", target.Type(), value.Kind)
 	}
@@ -336,6 +362,12 @@ func typedObserve(value reflect.Value, shape string) (fuzztyped.Value, error) {
 			items = append(items, item)
 		}
 		return fuzztyped.List(items...), nil
+	case shape == fuzztyped.KindFloat32Word:
+		bits, ok := reflect.TypeAssert[float32](current)
+		if !ok {
+			return fuzztyped.Null(), fmt.Errorf("expected a float32 result, received %s", current.Type())
+		}
+		return fuzztyped.Integer(int64(math.Float32bits(bits))), nil
 	case kind == fuzztyped.KindTime || kind == fuzztyped.KindInstant:
 		return typedObserveTime(current, kind)
 	case kind == fuzztyped.KindDecimal:

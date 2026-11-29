@@ -21,8 +21,8 @@ package postgres
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
-	"maps"
 	"slices"
 	"strings"
 
@@ -34,6 +34,10 @@ import (
 	"seagull.sh/seagull/internal/sqllex"
 	"seagull.sh/seagull/internal/sqlmodel"
 )
+
+// bareSelectAliases lists the clauses where PostgreSQL reads a select-list alias only as
+// a whole item, taking ORDER BY total but not ORDER BY total + 1.
+const bareSelectAliases = ast.ClauseGroupBy | ast.ClauseOrderBy
 
 var (
 	// statementAnalysers dispatches each DML statement kind to the parser routine that
@@ -50,58 +54,60 @@ var (
 	// ddlHandlers dispatches each DDL statement kind to the parser routine that produces the
 	// corresponding catalogue mutation.
 	ddlHandlers = [statementKindCount]ddlHandler{
-		statementKindCreateTable: func(p *parser, engine *Dialect) (*ast.CatalogueMutation, error) {
+		statementKindCreateTable: func(p *parser, engine *Dialect) (*ast.SchemaChange, error) {
 			return p.parseCreateTable(engine)
 		},
-		statementKindDropTable: func(p *parser, _ *Dialect) (*ast.CatalogueMutation, error) { return p.parseDropTable() },
-		statementKindAlterTable: func(p *parser, engine *Dialect) (*ast.CatalogueMutation, error) {
+		statementKindDropTable: func(p *parser, _ *Dialect) (*ast.SchemaChange, error) { return p.parseDropTable() },
+		statementKindAlterTable: func(p *parser, engine *Dialect) (*ast.SchemaChange, error) {
 			return p.parseAlterTable(engine)
 		},
-		statementKindCreateView: func(p *parser, _ *Dialect) (*ast.CatalogueMutation, error) { return p.parseCreateView() },
-		statementKindDropView:   func(p *parser, _ *Dialect) (*ast.CatalogueMutation, error) { return p.parseDropView() },
-		statementKindAlterView:  func(p *parser, _ *Dialect) (*ast.CatalogueMutation, error) { return p.parseAlterView() },
-		statementKindCreateIndex: func(p *parser, _ *Dialect) (*ast.CatalogueMutation, error) {
+		statementKindCreateView: func(p *parser, _ *Dialect) (*ast.SchemaChange, error) { return p.parseCreateView() },
+		statementKindDropView:   func(p *parser, _ *Dialect) (*ast.SchemaChange, error) { return p.parseDropView() },
+		statementKindAlterView:  func(p *parser, _ *Dialect) (*ast.SchemaChange, error) { return p.parseAlterView() },
+		statementKindCreateIndex: func(p *parser, _ *Dialect) (*ast.SchemaChange, error) {
 			return p.parseCreateIndex()
 		},
-		statementKindDropIndex: func(p *parser, _ *Dialect) (*ast.CatalogueMutation, error) { return p.parseDropIndex() },
-		statementKindCreateTrigger: func(p *parser, _ *Dialect) (*ast.CatalogueMutation, error) {
+		statementKindDropIndex: func(p *parser, _ *Dialect) (*ast.SchemaChange, error) { return p.parseDropIndex() },
+		statementKindCreateTrigger: func(p *parser, _ *Dialect) (*ast.SchemaChange, error) {
 			return p.parseCreateOrDropTrigger(statementKindCreateTrigger)
 		},
-		statementKindDropTrigger: func(p *parser, _ *Dialect) (*ast.CatalogueMutation, error) {
+		statementKindDropTrigger: func(p *parser, _ *Dialect) (*ast.SchemaChange, error) {
 			return p.parseCreateOrDropTrigger(statementKindDropTrigger)
 		},
-		statementKindCreateType: func(p *parser, engine *Dialect) (*ast.CatalogueMutation, error) {
+		statementKindCreateType: func(p *parser, engine *Dialect) (*ast.SchemaChange, error) {
 			return p.parseCreateType(engine)
 		},
-		statementKindAlterType: func(p *parser, _ *Dialect) (*ast.CatalogueMutation, error) { return p.parseAlterType() },
-		statementKindDropType:  func(p *parser, _ *Dialect) (*ast.CatalogueMutation, error) { return p.parseDropType() },
-		statementKindCreateFunction: func(p *parser, engine *Dialect) (*ast.CatalogueMutation, error) {
+		statementKindAlterType: func(p *parser, _ *Dialect) (*ast.SchemaChange, error) { return p.parseAlterType() },
+		statementKindDropType:  func(p *parser, _ *Dialect) (*ast.SchemaChange, error) { return p.parseDropType() },
+		statementKindCreateFunction: func(p *parser, engine *Dialect) (*ast.SchemaChange, error) {
 			return p.parseCreateFunction(engine)
 		},
-		statementKindDropFunction: func(p *parser, _ *Dialect) (*ast.CatalogueMutation, error) {
-			return p.parseDropFunction()
+		statementKindDropFunction: func(p *parser, engine *Dialect) (*ast.SchemaChange, error) {
+			return p.parseDropFunction(engine)
 		},
-		statementKindCreateSchema: func(p *parser, _ *Dialect) (*ast.CatalogueMutation, error) {
+		statementKindCreateSchema: func(p *parser, _ *Dialect) (*ast.SchemaChange, error) {
 			return p.parseCreateSchema()
 		},
-		statementKindDropSchema: func(p *parser, _ *Dialect) (*ast.CatalogueMutation, error) { return p.parseDropSchema() },
-		statementKindCreateExtension: func(p *parser, _ *Dialect) (*ast.CatalogueMutation, error) {
+		statementKindDropSchema: func(p *parser, _ *Dialect) (*ast.SchemaChange, error) { return p.parseDropSchema() },
+		statementKindCreateExtension: func(p *parser, _ *Dialect) (*ast.SchemaChange, error) {
 			return p.parseCreateExtension()
 		},
-		statementKindDropExtension: func(p *parser, _ *Dialect) (*ast.CatalogueMutation, error) {
+		statementKindDropExtension: func(p *parser, _ *Dialect) (*ast.SchemaChange, error) {
 			return p.parseDropExtension()
 		},
-		statementKindCreateSequence: func(p *parser, _ *Dialect) (*ast.CatalogueMutation, error) {
+		statementKindCreateSequence: func(p *parser, _ *Dialect) (*ast.SchemaChange, error) {
 			return p.parseCreateSequence()
 		},
-		statementKindDropSequence: func(p *parser, _ *Dialect) (*ast.CatalogueMutation, error) {
+		statementKindDropSequence: func(p *parser, _ *Dialect) (*ast.SchemaChange, error) {
 			return p.parseDropSequence()
 		},
-		statementKindComment: func(p *parser, _ *Dialect) (*ast.CatalogueMutation, error) { return p.parseComment() },
-		statementKindSetSearchPath: func(p *parser, _ *Dialect) (*ast.CatalogueMutation, error) {
+		statementKindComment: func(p *parser, engine *Dialect) (*ast.SchemaChange, error) {
+			return p.parseComment(engine.settings.DDL.ProtectedCatalogTypeArray)
+		},
+		statementKindSetSearchPath: func(p *parser, _ *Dialect) (*ast.SchemaChange, error) {
 			return p.parseSearchPath()
 		},
-		statementKindAlterSequence: func(p *parser, _ *Dialect) (*ast.CatalogueMutation, error) {
+		statementKindAlterSequence: func(p *parser, _ *Dialect) (*ast.SchemaChange, error) {
 			return p.parseAlterSequence()
 		},
 	}
@@ -148,73 +154,100 @@ var (
 // Option configures a PostgreSQL dialect.
 //
 // Options apply in the order given, and a flavour such as cockroachdb applies its own
-// before the caller's. Every registering option is additive: extra types merge, a later
-// entry replacing an earlier one of the same name; extra-function registrations run in
-// order after the built-in catalogue; statement extensions and post-parse hooks are
-// consulted in order; and the type, cast and promote hooks chain, the most recently added
-// consulted first, so a caller's hook can override a flavour's while a hook that returns
-// nil falls through to the earlier hooks and then to the built-in rules. WithName,
-// WithLexicalRules and the limit options set a single value, the last one winning.
+// before the caller's. Every registering option is additive, as follows:
+//   - extra types merge, a later entry replacing an earlier one of the same name.
+//   - extra-function registrations run in order after the built-in catalogue.
+//   - statement extensions and post-parse hooks are consulted in order.
+//   - the type, cast and promote hooks chain, the most recently added consulted first, so
+//     a caller's hook can override a flavour's while a hook that returns nil falls
+//     through to the earlier hooks and then to the built-in rules.
+//
+// WithName, WithLexicalRules and the limit options set a single value, the last one
+// winning.
 type Option func(*settings)
+
+// Options constructs options for the common dialect settings.
+var Options dialectkit.CommonOptions[*settings, *FunctionCatalogueBuilder, Option]
 
 // Dialect is the PostgreSQL implementation of dialect.DialectPort.
 type Dialect struct {
-	// functions holds the built-in PostgreSQL function catalogue plus any extra signatures
-	// supplied via the dialect options.
-	functions *ast.FunctionCatalogue
+	// initErr is the error building the dialect met, such as built-in signatures that did
+	// not decode, which ApplyDDL and AnalyseQuery return, or nil when it was built whole.
+	initErr error
 
-	// types holds the built-in PostgreSQL type catalogue plus any extra definitions supplied
-	// via the dialect options.
-	types *ast.TypeCatalogue
+	// aliasKeywords lists the keywords the engine refuses as an output column's alias, built
+	// once from the settings so each statement's parser shares it.
+	aliasKeywords dialectkit.AliasKeywords
+
+	// reservedNames lists the keywords the engine refuses as a table's or a column's name,
+	// built once from the settings so each statement's parser shares it.
+	reservedNames dialectkit.ReservedNames
 
 	// typeResolver normalises type names through the hooks, the extra types and the built-in
 	// types.
 	typeResolver *typeResolver
 
 	// accessors maps each accessor type, by lower-cased name, to the names of the functions
-	// that return it, when the dialect was built WithAccessorArrows; nil otherwise.
+	// that return it, when the dialect was built WithAccessorArrows. It is nil otherwise.
 	accessors map[string][]string
-
-	// settings stores the active dialect configuration and override hooks.
-	settings settings
 
 	// withheldFunctions holds the lower-cased names of the built-in functions the dialect
 	// leaves out, which ResolveFunctionCall never resolves.
 	withheldFunctions map[string]struct{}
 
-	// initErr is the error building the dialect met, such as built-in signatures that did
-	// not decode, which ApplyDDL and AnalyseQuery return; nil when it was built whole.
-	initErr error
+	// tokenise reads one statement's tokens under the dialect's comment rules. Tests swap it
+	// to count the work lexStatements does.
+	tokenise dialectkit.StatementTokeniser[tokenKind]
 
-	// reservedNames lists the keywords the engine refuses as a table's or a column's name,
-	// built once from the settings so each statement's parser shares it.
-	reservedNames dialectkit.ReservedNames
+	// types holds the built-in PostgreSQL type catalogue plus any extra definitions supplied
+	// via the dialect options.
+	types *ast.TypeCatalogue
 
-	// aliasKeywords lists the keywords the engine refuses as an output column's alias, built
-	// once from the settings so each statement's parser shares it.
-	aliasKeywords dialectkit.AliasKeywords
+	// functions holds the built-in PostgreSQL function catalogue plus any extra signatures
+	// supplied via the dialect options.
+	functions *ast.FunctionCatalogue
+
+	// promotion is the dialect's promotion ladder, the caller's hooks first, built once from
+	// the settings.
+	promotion []dialectkit.PromotionStep
+
+	// settings stores the active dialect configuration and override hooks.
+	settings settings
 
 	// info is the description Info hands out copies of, built once from the settings so the
 	// parser can read it without copying it for every statement.
 	info dialect.Info
+
+	// serverVersion is the release of the server the engine reads SQL for, as the settings
+	// resolve it.
+	serverVersion dialect.ServerVersion
 }
+
+// ConcurrentQueryAnalysis reports whether separate statements can be analysed
+// concurrently.
+//
+// Returns bool which reports whether separate queries may run concurrently.
+func (engine *Dialect) ConcurrentQueryAnalysis() bool { return !engine.settings.SerialQueryHooks }
 
 // New creates the PostgreSQL dialect, named postgres and in the postgres family.
 //
 // Takes options (...Option) which configure the dialect's name, parser limits, types,
-// functions and hooks; see Option for how they combine.
+// functions and hooks. See Option for how they combine.
 //
 // Returns *Dialect which is the configured dialect.
 //
 // A built-in function catalogue that did not decode whole, or a problem an extra function
-// registration reported, does not stop the dialect being built: every ApplyDDL and
-// AnalyseQuery returns it instead.
+// registration reported, does not stop the dialect being built, because every ApplyDDL
+// and AnalyseQuery returns it instead.
 func New(options ...Option) *Dialect {
 	configured := settings{}
 	configured.Name = "postgres"
 	configured.LexicalRules = lexical.Rules()
-	configured.ConstraintNames = dialect.ConstraintNamesPostgres
+	configured.SchemaRules = schemaRules{}
+	configured.DDL = defaultDDLRules()
+	configured.ServerVersions = dialect.BuiltinServerInfo(Family).Versions
 	configured.Ordering = dialect.OrderingSyntax{NullsFirstAscending: false, NullsFirstDescending: true, NullsByIsNull: false, DistinctNullsDefaultOnly: false}
+	configured.SystemColumns = systemColumns
 	for _, option := range options {
 		option(&configured)
 	}
@@ -235,6 +268,12 @@ func newDialect(configured *settings, loadSpecification func() (*dialectkit.Func
 	for _, name := range configured.WithheldFunctions {
 		withheld[name] = struct{}{}
 	}
+	serverVersion, versionErr := configured.ServerVersions.Resolve(configured.ServerVersion)
+	if versionErr != nil {
+		versionErr = fmt.Errorf("%s: %w", configured.Name, versionErr)
+	} else if configured.ddlForVersion != nil {
+		configured.ddlForVersion(&configured.DDL, serverVersion)
+	}
 	types := buildTypeCatalogue(configured.ExtraTypes)
 	functions, err := buildFunctionCatalogue(loadSpecification, configured.ExtraFunctions, withheld, types)
 	if err != nil {
@@ -251,10 +290,13 @@ func newDialect(configured *settings, loadSpecification func() (*dialectkit.Func
 		typeResolver:      newTypeResolver(configured.TypeNormaliserHooks, configured.ExtraTypes),
 		accessors:         accessors,
 		withheldFunctions: withheld,
-		initErr:           err,
+		initErr:           errors.Join(versionErr, err),
 		reservedNames:     postgresReservedNames,
 		aliasKeywords:     postgresAliasKeywords,
 		info:              dialect.Info{},
+		serverVersion:     serverVersion,
+		tokenise:          statementTokeniser(configured.LexicalRules.Comments, !configured.CockroachDBClauses),
+		promotion:         append([]dialectkit.PromotionStep{dialectkit.PromotionHooks(configured.PromoteTypeHooks)}, promotionLadder...),
 	}
 	if configured.ReservedColumns != "" || configured.ReservedTables != "" {
 		engine.reservedNames = dialectkit.NewReservedNames(configured.ReservedColumns, configured.ReservedTables)
@@ -266,13 +308,13 @@ func newDialect(configured *settings, loadSpecification func() (*dialectkit.Func
 	return engine
 }
 
-// Info describes the PostgreSQL dialect: dollar-numbered parameters, the public default
-// schema, RETURNING support and the PostgreSQL expression set.
+// Info describes the PostgreSQL dialect, with dollar-numbered parameters, the public
+// default schema, RETURNING support and the PostgreSQL expression set.
 //
 // Its lexical rules are PostgreSQL's unless WithLexicalRules replaced them. The family is
 // always postgres, so flavours built on this dialect, and a custom WithName, keep the
-// postgres type mappings and drivers. Each call returns a copy the caller owns: changing
-// its slices or maps changes neither the dialect nor another caller's copy.
+// postgres type mappings and drivers. Each call returns a copy the caller owns, and
+// changing its slices or maps changes neither the dialect nor another caller's copy.
 //
 // Returns dialect.Info which describes the dialect.
 func (engine *Dialect) Info() dialect.Info {
@@ -283,15 +325,15 @@ func (engine *Dialect) Info() dialect.Info {
 // dialect.
 //
 // The dialect's lexical rules (PostgreSQL's unless WithLexicalRules replaced them) decide
-// where each statement begins and ends; each statement is then tokenised in place, so
+// where each statement begins and ends. Each statement is then tokenised in place, so
 // Location and Length are the byte span of the statement's first to last significant
 // token in sql. A statement is tokenised no further than the per-statement token budget,
-// so a huge statement costs no more memory than the budget allows; ApplyDDL and
+// so a huge statement costs no more memory than the budget allows, and ApplyDDL and
 // AnalyseQuery refuse such a statement when they would walk it. Registered
 // StatementExtensions may override the built-in classification so child engines can claim
-// their own statement shapes; each is handed its own copy of the statement's tokens. The
-// context is checked before each statement is tokenised and classified. A panic, in the
-// dialect or in an extension's Classify, is recovered and returned as a
+// their own statement shapes, and each is handed its own copy of the statement's tokens.
+// The context is checked before each statement is tokenised and classified. A panic, in
+// the dialect or in an extension's Classify, is recovered and returned as a
 // dialectkit.PanicError, and its stack is logged once at Warn through the context's
 // logger.
 //
@@ -327,58 +369,104 @@ func (engine *Dialect) ParseStatements(ctx context.Context, sql string) (results
 	return results, nil
 }
 
-// ApplyDDL applies a DDL statement to the catalogue for the PostgreSQL dialect.
+// ddlContext supplies the read-only schema preceding a replayed statement. A standalone
+// parse has only the dialect's configured type information.
+type ddlContext struct {
+	// engine is the dialect that parses and applies the statement.
+	engine *Dialect
+
+	// types looks up types created earlier in the replay, or is nil for a standalone parse.
+	types dialect.DDLTypeLookup
+}
+
+// ddlProtocol selects the native DDL grammar and preserves this family's error order.
+var ddlProtocol = dialectkit.Protocol[ddlContext, *parsedStatement, *parser]{
+	Operation: "postgres: apply DDL",
+	Ready: func(ctx context.Context, ddl ddlContext) error {
+		if err := context.Cause(ctx); err != nil {
+			return err
+		}
+		return ddl.engine.initErr
+	},
+	Handles: func(ddl ddlContext, parsed *parsedStatement) bool { return ddl.engine.hasDDLHandler(parsed) },
+	Boundary: func(ctx context.Context, ddl ddlContext, parsed *parsedStatement) error {
+		window := dialectkit.TokenWindow[tokenKind]{Source: parsed.source, Tokens: parsed.tokens, Start: parsed.start, End: parsed.end, Truncated: parsed.overBudget}
+		return window.CheckRunOn(ctx, ddlBoundaryRules(parsed), tokenEOF, ddl.engine.tokenise)
+	},
+	Size: func(ddl ddlContext, parsed *parsedStatement) error {
+		return ddl.engine.settings.Limits.CheckWindow(len(parsed.tokens), parsed.overBudget, len(parsed.tokens))
+	},
+	Parser: func(ctx context.Context, ddl ddlContext, parsed *parsedStatement) (*parser, error) {
+		cursor := ddl.engine.newStatementParser(dialectkit.WalkGuard(ctx, len(parsed.tokens)), parsed)
+		cursor.ddlTypes = ddl.types
+		return cursor, nil
+	},
+	Run: func(ddl ddlContext, parsed *parsedStatement, p *parser) (*ast.SchemaChange, error) {
+		m, _, err := ddl.engine.dispatchDDL(p, parsed)
+		return m, err
+	},
+	End: func(p *parser, _ *parsedStatement) error {
+		return p.recordSyntaxError(p.RequireStatementEnd(tokenSemicolon))
+	},
+	Syntax: func(p *parser) error { return p.syntax.err },
+	After: func(ddl ddlContext, parsed *parsedStatement, p *parser, change *ast.SchemaChange) (*ast.SchemaChange, error) {
+		return ddl.engine.finishDDL(parsed, p, change)
+	},
+	Unhandled: func(ctx context.Context, ddl ddlContext, parsed *parsedStatement) (*ast.SchemaChange, error) {
+		p := ddl.engine.newStatementParser(dialectkit.WalkGuard(ctx, len(parsed.tokens)), parsed)
+		if err := p.syntax.err; err != nil {
+			return nil, err
+		}
+		return ddl.engine.finishDDL(parsed, p, nil)
+	},
+	Failed: nil,
+	Checks: [2]dialectkit.DDLCheck{dialectkit.CheckSize, dialectkit.CheckBoundary},
+}
+
+// ddlBoundaryRules selects the missing-separator grammar for a parsed statement.
 //
-// A malformed statement is reported as a returned syntax error. A panic, in the parser,
-// an extension or a hook, fails the statement rather than the calling apply loop: it is
-// recovered and returned as a dialectkit.PanicError, and its stack is logged once at Warn
-// through the context's logger. It returns the context's cause once the context is done,
-// before dispatch or when the parser's walk stops, so a long-running catalogue build can
-// be cancelled by the caller; it rejects a statement over the per-statement token budget
-// before the parser walks it. A part of the statement the parser does not analyse, such
-// as a view body nested beyond the parse depth limit, is listed in the mutation's
-// UnanalysedParts.
+// Takes parsed (*parsedStatement) which supplies the native kind and retained tokens.
 //
+// Returns *dialectkit.RunOnRules[tokenKind] which is nil for a grammar that owns its
+// body.
+func ddlBoundaryRules(parsed *parsedStatement) *dialectkit.RunOnRules[tokenKind] {
+	if parsed.kind == statementKindCreateFunction || parsed.kind == statementKindCreateSchema {
+		return nil
+	}
+	rules := &runOnRules
+	if parsed.kind == statementKindAlterTable {
+		rules = &alterTableRunOnRules
+	}
+	return rules
+}
+
+// ApplyDDL parses a DDL statement into a catalogue change.
+//
+// Cancellation returns the context's cause before dispatch or during parsing. Handled
+// statements exceeding the token budget fail before parsing. UnanalysedParts records
+// unsupported parts, including view bodies beyond the depth limit.
+//
+// A parser or hook panic returns a dialectkit.PanicError and logs its stack once at Warn.
+//
+// Takes types (dialect.DDLTypeLookup) which supplies the type identities the replayed
+// migrations have created so far.
 // Takes statement (ast.ParsedStatement) which is the DDL statement to apply.
 //
-// Returns mutation (*ast.CatalogueMutation) which describes the catalogue change.
+// Returns mutation (*ast.SchemaChange) which describes the catalogue change.
 // Returns err (error) which is non-nil when the statement was parsed by another dialect
 // (wrapping dialect.ErrForeignStatement), is malformed, a hook fails, the parser panics,
 // or the context is cancelled.
 func (engine *Dialect) ApplyDDL(
 	ctx context.Context,
-	statement ast.ParsedStatement,
-) (mutation *ast.CatalogueMutation, err error) {
-	defer func() { dialectkit.Recover(ctx, "postgres: apply DDL", recover(), &mutation, &err) }()
-
-	parsed, ok := statement.Raw.(*parsedStatement)
-	if !ok {
-		return nil, fmt.Errorf("%w: %T", dialect.ErrForeignStatement, statement.Raw)
-	}
-
-	if ctxErr := context.Cause(ctx); ctxErr != nil {
-		return nil, ctxErr
-	}
-	if engine.initErr != nil {
-		return nil, engine.initErr
-	}
-
-	if engine.hasDDLHandler(parsed) {
-		if budgetErr := engine.checkTokenBudget(parsed); budgetErr != nil {
-			return nil, budgetErr
-		}
-	}
-	if runOnError := checkRunOn(ctx, parsed); runOnError != nil {
-		return nil, runOnError
-	}
-
-	return engine.applyParsedDDL(ctx, parsed)
+	types dialect.DDLTypeLookup, statement ast.ParsedStatement,
+) (mutation *ast.SchemaChange, err error) {
+	return dialectkit.ApplyDDL(ctx, ddlContext{engine: engine, types: types}, statement, &ddlProtocol)
 }
 
 // AnalyseQuery performs structural analysis of a DML statement for the PostgreSQL
 // dialect.
 //
-// The analysis must consume the whole statement: tokens left after a complete statement
+// The analysis must consume the whole statement. Tokens left after a complete statement
 // fail it with a dialectkit.ParseError naming the first of them, so nothing is silently
 // dropped. A statement with no analysing routine is analysed as empty only when it opens
 // with a word that starts a statement holding nothing to analyse, such as SET or
@@ -390,7 +478,8 @@ func (engine *Dialect) ApplyDDL(
 // done.
 //
 // Takes catalogue (*sqlmodel.Catalogue) which is the schema the query runs against, which
-// tells what a user-defined function called in a FROM clause returns; nil holds none.
+// tells what a user-defined function called in a FROM clause returns, where nil holds
+// none.
 // Takes statement (ast.ParsedStatement) which is the DML statement to analyse.
 //
 // Returns analysis (*ast.RawQueryAnalysis) which describes the query structure.
@@ -422,7 +511,7 @@ func (engine *Dialect) AnalyseQuery(
 		}
 		return &ast.RawQueryAnalysis{}, nil
 	}
-	if budgetErr := engine.checkTokenBudget(parsed); budgetErr != nil {
+	if budgetErr := engine.settings.Limits.CheckWindow(len(parsed.tokens), parsed.overBudget, len(parsed.tokens)); budgetErr != nil {
 		return nil, budgetErr
 	}
 
@@ -434,14 +523,21 @@ func (engine *Dialect) AnalyseQuery(
 	if err == nil {
 		err = statementParser.requireEnd()
 	}
+	hints := indexHintMarkers(parsed.tokens, statementParser.CockroachDBClauses)
 	if statementParser.syntax.err != nil {
-		return nil, explainForeignPlaceholder(statementParser.syntax.err, parsed.tokens)
+		return nil, explainForeignPlaceholder(statementParser.syntax.err, parsed.tokens, hints)
 	}
 	if err != nil {
-		return nil, explainForeignPlaceholder(err, parsed.tokens)
+		return nil, explainForeignPlaceholder(err, parsed.tokens, hints)
+	}
+	if statementParser.syntax.unmodelled != nil {
+		return nil, statementParser.syntax.unmodelled
+	}
+	if len(*statementParser.indexHints) > 0 && analysis.Detail == nil {
+		analysis.Detail = &queryDetail{indexHints: slices.Clone(*statementParser.indexHints)}
 	}
 	warnings := statementWarnings{kept: analysis.Warnings, leftOut: 0}
-	foreignPlaceholderWarnings(parsed.tokens, &warnings)
+	foreignPlaceholderWarnings(parsed.tokens, hints, &warnings)
 	untypedParameterWarnings(analysis, statementParser.untypedPlaces(), parsed.tokens, &warnings)
 	analysis.Warnings = warnings.finish()
 	engine.recordStatementSpans(statementParser, analysis, parsed, statement)
@@ -466,7 +562,7 @@ func (engine *Dialect) BuiltinTypes() *ast.TypeCatalogue {
 //
 // A name matches a built-in or extra type whatever its letter case, and an unknown name
 // is folded to lower case, as an unquoted identifier is. When no modifiers are passed, a
-// name written with a double-quoted word or a modifier list is read as a column type is:
+// name written with a double-quoted word or a modifier list is read as a column type is.
 // "Shapes"."Pair" names the type Pair in the schema Shapes, keeping their letters, a
 // quoted word names a built-in or extra type only when written in lower case, so "Point"
 // is not point, and numeric(10,2) has precision 10 and scale 2.
@@ -479,9 +575,9 @@ func (engine *Dialect) NormaliseTypeName(name string, modifiers ...int) sqlmodel
 	return engine.typeResolver.normalise(name, modifiers...)
 }
 
-// TableValuedFunctionColumns returns output columns for a known function: a built-in
-// table-valued function's, or else those its set-returning signatures in the dialect's
-// function catalogue agree on, extra functions included, such as a flavour's.
+// TableValuedFunctionColumns returns output columns for a known function. They are a
+// built-in table-valued function's, or else those its set-returning signatures in the
+// dialect's function catalogue agree on, extra functions included, such as a flavour's.
 //
 // Takes functionName (string) which is the table-valued function name.
 //
@@ -491,9 +587,9 @@ func (engine *Dialect) TableValuedFunctionColumns(functionName string) []ast.Sco
 	return builtinTableFunctionColumns(engine.functions, functionName)
 }
 
-// TableValuedFunctionColumnsFromCatalogue resolves user-defined functions returning
-// composite, set-of, or inline RETURNS TABLE column lists by looking up the function
-// signature in the catalogue.
+// TableValuedFunctionFromCatalogue resolves user-defined functions returning composite,
+// set-of, or inline RETURNS TABLE column lists by looking up the function signature in
+// the catalogue.
 //
 // The functionName may be a bare identifier, found through the catalogue's search path in
 // order, as PostgreSQL resolves it, or a schema-qualified "schema.name" reference, found
@@ -504,20 +600,23 @@ func (engine *Dialect) TableValuedFunctionColumns(functionName string) []ast.Sco
 //
 // Takes catalogue (*sqlmodel.Catalogue) which holds the registered function signatures.
 // Takes functionName (string) which is the bare or schema-qualified function name.
+// Takes selectOverload (dialect.FunctionOverloadSelector) which selects the routine
+// overload for the supplied argument types.
 //
-// Returns columns ([]ast.ScopedColumn) which lists the output columns, or nil when no
-// matching set-returning function is found.
+// Returns result (dialect.TableFunctionResult) which holds the resolved fields and any
+// declared row type.
 // Returns err (error) which is non-nil only when the lookup panics.
-func (*Dialect) TableValuedFunctionColumnsFromCatalogue(
+func (*Dialect) TableValuedFunctionFromCatalogue(
 	ctx context.Context,
 	catalogue *sqlmodel.Catalogue,
 	functionName string,
-) (columns []ast.ScopedColumn, err error) {
+	selectOverload dialect.FunctionOverloadSelector,
+) (result dialect.TableFunctionResult, err error) {
 	defer func() {
-		dialectkit.Recover(ctx, "postgres: table-valued function columns", recover(), &columns, &err)
+		dialectkit.Recover(ctx, "postgres: table-valued function columns", recover(), &result, &err)
 	}()
 
-	return catalogueTableFunctionColumns(catalogue, functionName), nil
+	return catalogueTableFunctionResult(catalogue, functionName, selectOverload), nil
 }
 
 // PromoteType consults registered hooks, then returns the wider type within the same
@@ -529,34 +628,17 @@ func (*Dialect) TableValuedFunctionColumnsFromCatalogue(
 //
 // Returns sqlmodel.SQLType which is the first hook result, the wider of the two when both
 // share a numeric category, the winning number across categories, otherwise left.
-func (engine *Dialect) PromoteType(
-	left sqlmodel.SQLType,
-	right sqlmodel.SQLType,
-) sqlmodel.SQLType {
-	promoted, answered := dialectkit.FirstHookAnswer(engine.settings.PromoteTypeHooks,
-		func(hook func(left, right sqlmodel.SQLType) *sqlmodel.SQLType) *sqlmodel.SQLType {
-			return hook(left, right)
-		})
-	if answered {
-		return promoted
-	}
+func (engine *Dialect) PromoteType(left sqlmodel.SQLType, right sqlmodel.SQLType) sqlmodel.SQLType {
+	return dialectkit.Promote(left, right, engine.promotion...)
+}
 
-	if across, numeric := dialectkit.PromoteAcrossNumericCategories(left, right); numeric {
-		return across
-	}
-	if left.Category != right.Category {
-		return left
-	}
-
-	switch left.Category {
-	case sqlmodel.TypeCategoryInteger, sqlmodel.TypeCategoryFloat:
-		if right.Width > left.Width {
-			return right
-		}
-		return left
-	default:
-		return left
-	}
+// promotionLadder is PostgreSQL's promotion after the hooks, which gives a float, then a
+// decimal, across numeric categories, the left type across any other categories, and the
+// wider integer or float within one.
+var promotionLadder = []dialectkit.PromotionStep{
+	dialectkit.PromoteAcrossNumericCategories,
+	dialectkit.KeepLeftAcrossCategories,
+	dialectkit.WiderWithin(sqlmodel.TypeCategoryInteger, sqlmodel.TypeCategoryFloat),
 }
 
 // CanImplicitCast reports whether PostgreSQL allows an implicit conversion. A decimal
@@ -590,6 +672,47 @@ func (engine *Dialect) CanImplicitCast(
 	}
 }
 
+// RefusesArgument reports whether the engine refuses a function argument its parameter's
+// category or CanImplicitCast would accept.
+//
+// PostgreSQL passes a smallint to an integer parameter but refuses a bigint, and passes a
+// real to a double precision parameter but refuses the reverse. A dialect with
+// Flavour.ImplicitNarrowing passes both. A dialect with Flavour.StrictNumericArguments
+// refuses an integer for a float or decimal parameter and a decimal for a float one, as
+// CockroachDB does, unless the argument is a constant, which it types from the parameter.
+//
+// Takes argument (dialect.CallArgument) which is the value the call passes.
+// Takes parameter (sqlmodel.SQLType) which is the parameter's declared type.
+//
+// Returns bool which is true when the engine refuses the argument.
+func (engine *Dialect) RefusesArgument(argument dialect.CallArgument, parameter sqlmodel.SQLType) bool {
+	from, to := argument.Type, parameter
+	if engine.settings.StrictNumericArguments && !argument.Constant {
+		switch {
+		case from.Category == sqlmodel.TypeCategoryInteger && to.Category == sqlmodel.TypeCategoryFloat,
+			from.Category == sqlmodel.TypeCategoryInteger && to.Category == sqlmodel.TypeCategoryDecimal,
+			from.Category == sqlmodel.TypeCategoryDecimal && to.Category == sqlmodel.TypeCategoryFloat:
+			return true
+		}
+	}
+	if engine.settings.ImplicitNarrowing || from.Category != to.Category {
+		return false
+	}
+	fromRank, fromRanked := narrowingRanks[strings.ToLower(from.EngineName)]
+	toRank, toRanked := narrowingRanks[strings.ToLower(to.EngineName)]
+	return fromRanked && toRanked && fromRank > toRank
+}
+
+// narrowingRanks orders the integer and floating-point types by width, so a type passes
+// to a parameter of an equal or higher rank of its category.
+var narrowingRanks = map[string]int{
+	"int2":   1,
+	"int4":   2,
+	"int8":   3,
+	"float4": 1,
+	"float8": 2,
+}
+
 // CoerceArgument recognises PostgreSQL function-argument conversions beyond
 // CanImplicitCast. A quoted literal is read as the parameter's type, which never makes
 // the result nullable.
@@ -601,7 +724,7 @@ func (engine *Dialect) CanImplicitCast(
 func (*Dialect) CoerceArgument(argument dialect.CallArgument, _ sqlmodel.SQLType) (dialect.ArgumentCoercion, bool) {
 	switch {
 	case argument.Literal && argument.Type.Category == sqlmodel.TypeCategoryText:
-		return dialect.ArgumentCoercion{MayBeNull: false}, true
+		return dialect.ArgumentCoercion{MayBeNull: false, Untyped: false}, true
 	default:
 		return dialect.ArgumentCoercion{}, false
 	}
@@ -615,10 +738,10 @@ func (*Dialect) CoerceArgument(argument dialect.CallArgument, _ sqlmodel.SQLType
 // Takes candidates ([]sqlmodel.SQLType) which holds the overloads' declared types.
 //
 // Returns sqlmodel.SQLType which is the chosen type.
-// Returns bool which is false when PostgreSQL would find the call ambiguous: numbers none
-// of which is float8, or types of different categories none of which is a string. It is
-// always false when parameters are typed from their context, as CockroachDB refuses a
-// placeholder whose overloads disagree on its type rather than preferring one.
+// Returns bool which is false when PostgreSQL would find the call ambiguous, as for
+// numbers none of which is float8, or types of different categories none of which is a
+// string. It is always false when parameters are typed from their context, as CockroachDB
+// refuses a placeholder whose overloads disagree on its type rather than preferring one.
 func (engine *Dialect) UntypedArgumentType(candidates []sqlmodel.SQLType) (sqlmodel.SQLType, bool) {
 	if engine.settings.ParametersTypedFromContext {
 		return sqlmodel.SQLType{}, false
@@ -641,8 +764,9 @@ func (engine *Dialect) UntypedArgumentType(candidates []sqlmodel.SQLType) (sqlmo
 	return candidates[preferred], true
 }
 
-// CoreTypes returns PostgreSQL's core types: boolean, text, bigint for counts, json,
-// integer for a LIMIT or OFFSET parameter, no implicit row identifier, and void.
+// CoreTypes returns PostgreSQL's core types. These are boolean, text, bigint for counts,
+// json, integer for a LIMIT or OFFSET parameter and void, with no implicit row
+// identifier.
 //
 // Returns dialect.CoreTypes which holds the core types.
 func (engine *Dialect) CoreTypes() dialect.CoreTypes {
@@ -650,9 +774,9 @@ func (engine *Dialect) CoreTypes() dialect.CoreTypes {
 }
 
 // BinaryResult types the PostgreSQL operators whose result differs from the common type
-// of their operands: temporal arithmetic, such as the interval between two timestamps, a
-// division of integers where the flavour makes it exact, concatenation, JSON extraction,
-// the operators that test and yield a boolean, and the shifts.
+// of their operands. These are temporal arithmetic, such as the interval between two
+// timestamps, a division of integers where the flavour makes it exact, concatenation,
+// JSON extraction, the operators that test and yield a boolean, and the shifts.
 //
 // Takes operator (string) which is the operator.
 // Takes left (sqlmodel.SQLType) which is the left operand's type.
@@ -686,8 +810,8 @@ func (engine *Dialect) UnaryResult(operator string, _ sqlmodel.SQLType) (sqlmode
 //
 // Takes catalogue (*sqlmodel.Catalogue) which provides the registered functions to
 // overload resolve against.
-// Takes name (string) which is the function name to resolve; its schema qualifier does
-// not change how the built-in rules type it.
+// Takes name (string) which is the function name to resolve, and whose schema qualifier
+// does not change how the built-in rules type it.
 // Takes argumentTypes ([]sqlmodel.SQLType) which gives the actual argument types of the
 // call.
 //
@@ -730,11 +854,21 @@ func (engine *Dialect) ResolveFunctionCall(
 // returns signatures of its own, so a caller may change them without changing what a
 // later call returns.
 //
+// A dialect with Flavour.BuiltinTrigrams loads none for pg_trgm, whose functions it has
+// without the extension or not at all, and one with Flavour.BuiltinFuzzyMatching none for
+// fuzzystrmatch.
+//
 // Takes name (string) which is the extension to look up.
 //
 // Returns []*sqlmodel.Function which lists the extension signatures, or nil when the
 // extension is unknown.
-func (*Dialect) LoadExtensionFunctions(name string) []*sqlmodel.Function {
+func (engine *Dialect) LoadExtensionFunctions(name string) []*sqlmodel.Function {
+	if engine.settings.BuiltinTrigrams && name == extensionTrigrams {
+		return nil
+	}
+	if engine.settings.BuiltinFuzzyMatching && name == extensionFuzzyMatching {
+		return nil
+	}
 	return copyExtensionFunctions(lookupExtensionFunctions(name))
 }
 
@@ -743,26 +877,32 @@ func (*Dialect) LoadExtensionFunctions(name string) []*sqlmodel.Function {
 // Returns dialect.Info which describes the dialect, holding slices and maps of its own.
 func (engine *Dialect) describe() dialect.Info {
 	info := dialect.Info{
-		Comments:            ast.DefaultSQLCommentStyle(),
-		Lexical:             engine.settings.LexicalRules,
-		Name:                engine.settings.Name,
-		Family:              Family,
+		NativeJSONSetting: "",
+		Facts: dialect.Facts{
+			Comments:         ast.DefaultSQLCommentStyle(),
+			Lexical:          engine.settings.LexicalRules,
+			Name:             engine.settings.Name,
+			Family:           Family,
+			OperatorFeatures: operatorFeatures,
+			Identifiers:      sqlmodel.IdentifierCase{Unquoted: sqlmodel.IdentifierFoldingLower, Insensitive: false},
+			Placeholders:     placeholderSyntax(),
+			Returning:        ast.DataChangeInsert | ast.DataChangeUpdate | ast.DataChangeDelete,
+			IdentifierQuote:  dialect.IdentifierQuote{Open: `"`, Close: `"`},
+			Drivers:          []string{driverPgx},
+			ToJSON:           "to_json",
+			FloatBits:        dialect.FloatBitsSyntax{Single: "", Double: "", Arrow: ""},
+			TextType:         "text",
+			Filters:          dialect.FilterSyntax{Operators: filterOperators, JSONPathFunctions: nil, Casts: castForms, CastTypes: castTypes},
+			Lists:            listSyntax,
+			Pagination:       paginationSyntax,
+			Ordering:         engine.settings.Ordering,
+			MaxParameters:    maxParameters,
+		},
 		SchemaSearchPath:    engine.searchPath(),
 		RowIDAliases:        nil,
-		SystemColumns:       systemColumns,
+		SystemColumns:       engine.settings.SystemColumns,
 		SelectAliases:       ast.ClauseGroupBy | ast.ClauseOrderBy,
 		SelectAliasOperands: 0,
-		OperatorFeatures:    operatorFeatures,
-		Identifiers:         sqlmodel.IdentifierCase{Unquoted: sqlmodel.IdentifierFoldingLower, Insensitive: false},
-		Placeholders: dialect.Placeholders{
-			Sigils: []dialect.PlaceholderSigil{
-				{Prefix: "$", Suffix: "", TypeSeparator: "", Kind: dialect.PlaceholderNumbered},
-				{Prefix: ":", Suffix: "", TypeSeparator: "", Kind: dialect.PlaceholderNamed},
-			},
-			Execution:  dialect.PlaceholderSigil{Prefix: "$", Suffix: "", TypeSeparator: "", Kind: dialect.PlaceholderNumbered},
-			Positional: dialect.PlaceholderSigil{},
-			NamePrefix: "",
-		},
 		Expressions: ast.SQLFeaturesBase |
 			ast.SQLFeatureScalarSubquery |
 			ast.SQLFeatureWindowFunction |
@@ -770,32 +910,49 @@ func (engine *Dialect) describe() dialect.Info {
 			ast.SQLFeatureJSONOp |
 			ast.SQLFeatureBitwiseOp |
 			ast.SQLFeatureStructFieldAccess,
-		Returning:               ast.DataChangeInsert | ast.DataChangeUpdate | ast.DataChangeDelete,
-		AsyncMutations:          false,
-		ScalarFunctionsInFrom:   true,
-		UngroupedColumns:        dialect.UngroupedColumnsRejected,
-		ViewsFollowTheirTables:  false,
-		ComputedTemporalAsText:  false,
-		ConstantMembershipLists: false,
-		ColumnLists:             dialect.ColumnListSyntax{ShortCTE: !engine.settings.StrictColumnLists, SurplusCTE: false, ShortDerived: true, NoDerivedLists: false},
-		ViewsOnRename:           engine.settings.ViewsOnRename,
-		ViewsOnDrop:             dialect.ViewsRefuse,
-		IdentifierQuote:         dialect.IdentifierQuote{Open: `"`, Close: `"`},
-		Drivers:                 []string{driverPgx},
-		ToJSON:                  "to_json",
-		FloatBits:               dialect.FloatBitsSyntax{Single: "", Double: "", Arrow: ""},
-		TextType:                "text",
-		Filters:                 dialect.FilterSyntax{Operators: filterOperators, JSONPathFunctions: nil, Casts: castForms, CastTypes: castTypes},
-		Lists:                   listSyntax,
-		Pagination:              paginationSyntax,
-		Ordering:                engine.settings.Ordering,
-		ConstraintNames:         engine.settings.ConstraintNames,
-		MaxParameters:           maxParameters,
+		AsyncMutations:               false,
+		ScalarFunctionsInFrom:        true,
+		UngroupedColumns:             dialect.UngroupedColumnsRejected,
+		ViewsFollowTheirTables:       false,
+		ComputedTemporalAsText:       false,
+		ColumnLists:                  dialect.ColumnListSyntax{ShortCTE: !engine.settings.StrictColumnLists, SurplusCTE: false, ShortDerived: true, NoDerivedLists: false},
+		ViewsOnRename:                engine.settings.ViewsOnRename,
+		ViewsOnDrop:                  dialect.ViewsRefuse,
+		SchemaRules:                  engine.settings.SchemaRules,
+		DDL:                          engine.settings.DDL,
+		QueryTablesKeepNotNull:       false,
+		FunctionOverloads:            true,
+		DuplicateUniqueRefused:       false,
+		SelectAliasesShadowColumns:   false,
+		ForwardSelectAliases:         false,
+		TableNameQualifiers:          false,
+		NullableCorrelatedSubqueries: false,
+		CoalesceTypedUpToNonNullable: false,
+		RecursiveTypeSteps:           0,
+		BareSelectAliases:            bareSelectAliases,
+		ServerVersion:                engine.serverVersion,
+		ServerVersions:               engine.settings.ServerVersions,
 	}
 	return info.Clone()
 }
 
-// classify classifies one lexed statement: by its leading words, by the flavour's INSERT
+// placeholderSyntax returns the placeholder forms PostgreSQL accepts. $1 is numbered and
+// :name is named, and statements execute with $N.
+//
+// Returns dialect.Placeholders which holds the forms.
+func placeholderSyntax() dialect.Placeholders {
+	return dialect.Placeholders{
+		Sigils: []dialect.PlaceholderSigil{
+			{Prefix: "$", Suffix: "", TypeSeparator: "", Kind: dialect.PlaceholderNumbered},
+			{Prefix: ":", Suffix: "", TypeSeparator: "", Kind: dialect.PlaceholderNamed},
+		},
+		Execution:  dialect.PlaceholderSigil{Prefix: "$", Suffix: "", TypeSeparator: "", Kind: dialect.PlaceholderNumbered},
+		Positional: dialect.PlaceholderSigil{},
+		NamePrefix: "",
+	}
+}
+
+// classify classifies one lexed statement by its leading words, by the flavour's INSERT
 // words, and then by the first statement extension that claims it.
 //
 // Takes sql (string) which is the script the statement was read from.
@@ -826,28 +983,20 @@ func (engine *Dialect) classify(sql string, statement dialectkit.LexedStatement[
 	}
 }
 
-// applyParsedDDL runs the statement's handler and the post-parse hooks, with a parser
-// whose walk stops once the context is done or the walk stops advancing; the stopped walk
-// unwinds to ApplyDDL, which returns its error.
+// finishDDL records unanalysed clauses and invokes the PostgreSQL extension hooks.
 //
-// Takes parsed (*parsedStatement) which is the classified statement.
+// Takes parsed (*parsedStatement) which identifies the statement kind.
+// Takes statementParser (*parser) which consumed the statement.
+// Takes mutation (*ast.SchemaChange) which may be nil for an unhandled statement.
 //
-// Returns *ast.CatalogueMutation which describes the catalogue change.
-// Returns error when the statement is malformed or a hook fails.
-func (engine *Dialect) applyParsedDDL(ctx context.Context, parsed *parsedStatement) (*ast.CatalogueMutation, error) {
-	statementParser := engine.newStatementParser(dialectkit.WalkGuard(ctx, len(parsed.tokens)), parsed)
-
-	mutation, err := engine.dispatchDDL(statementParser, parsed)
-	if statementParser.syntax.err != nil {
-		return nil, statementParser.syntax.err
-	}
-	if err != nil {
-		return mutation, err
+// Returns *ast.SchemaChange which is the grammar's result.
+// Returns error when a post-parse hook fails.
+func (engine *Dialect) finishDDL(parsed *parsedStatement, statementParser *parser, mutation *ast.SchemaChange) (*ast.SchemaChange, error) {
+	if statementParser.syntax.unmodelled != nil {
+		return nil, statementParser.syntax.unmodelled
 	}
 	if mutation != nil {
-		for _, part := range statementParser.unanalysedParts {
-			ast.WithUnanalysedPart(part)(mutation)
-		}
+		mutation.UnanalysedParts = append(mutation.UnanalysedParts, statementParser.unanalysedParts...)
 	}
 
 	if len(engine.settings.PostParseHooks) > 0 {
@@ -883,42 +1032,21 @@ func (engine *Dialect) searchPath() []string {
 // Returns *parser which is ready to walk the statement.
 func (engine *Dialect) newStatementParser(interrupt func() error, parsed *parsedStatement) *parser {
 	statementParser := newParser(parsed.tokens)
+	statementParser.Flavour = engine.settings.Flavour
 	statementParser.Interrupt = interrupt
 	statementParser.maxParseDepth = engine.settings.Limits.ParseDepth()
 	statementParser.types = engine.typeResolver
 	statementParser.functions = engine.functions
 	statementParser.source = parsed.source
 	statementParser.insertKeywords = engine.settings.InsertKeywords
-	statementParser.aliasNamesSingleColumnFunctions = engine.settings.AliasNamesSingleColumnFunctions
-	statementParser.indexOptions = engine.settings.InlineIndexElements
-	statementParser.tableScopedIndexNames = engine.settings.TableScopedIndexNames
-	statementParser.expressionIndexElements = engine.settings.ConstraintNames == dialect.ConstraintNamesCockroachDB
-	statementParser.namedNotNull = engine.settings.ConstraintNames == dialect.ConstraintNamesPostgres
-	statementParser.strictColumnLists = engine.settings.StrictColumnLists
-	statementParser.noGroupingModifiers = engine.settings.NoGroupingModifiers
-	statementParser.emptyKeywordCalls = engine.settings.EmptyKeywordCalls
-	statementParser.distinctOnColumnsOnly = engine.settings.DistinctOnColumnsOnly
+	statementParser.namedNotNull = engine.settings.DDL.NotNullConstraintsNamed
 	statementParser.reservedNames = engine.reservedNames
 	statementParser.aliasKeywords = engine.aliasKeywords
-	statementParser.computedColumnShorthand = engine.settings.ComputedColumnShorthand
-	statementParser.notVisibleColumns = engine.settings.NotVisibleColumns
-	statementParser.asOfSystemTime = engine.settings.AsOfSystemTime
-	statementParser.parametersTypedFromContext = engine.settings.ParametersTypedFromContext
+	statementParser.checksTypeModifiers = true
+	const firstSQLJSONTypeMajor = 17
+	statementParser.jsonTypeKeyword = engine.serverVersion.AtLeast(firstSQLJSONTypeMajor, 0)
 	statementParser.highestNumberedPlaceholder = highestPlaceholderNumber(parsed.tokens)
 	return statementParser
-}
-
-// checkTokenBudget reports a statement over the per-statement token budget: one whose
-// tokenising stopped at a budget, or one holding more tokens than the dialect's budget.
-//
-// Takes parsed (*parsedStatement) which is the classified statement.
-//
-// Returns error which wraps dialectkit.ErrTokenBudget, or nil when the statement fits.
-func (engine *Dialect) checkTokenBudget(parsed *parsedStatement) error {
-	if parsed.overBudget {
-		return dialectkit.TokenBudgetExceeded(len(parsed.tokens))
-	}
-	return engine.settings.Limits.CheckTokens(len(parsed.tokens))
 }
 
 // hasDDLHandler reports whether a built-in handler or the owning extension will parse the
@@ -934,41 +1062,33 @@ func (engine *Dialect) hasDDLHandler(parsed *parsedStatement) bool {
 	return parsed.extensionOwner >= 0 && parsed.extensionOwner < len(engine.settings.StatementExtensions)
 }
 
-// dispatchDDL routes a parsed statement to its handler.
-//
-// Built-in kinds dispatch through the ddlHandlers array; extension kinds (from
-// pgext.StatementKindExtensionBase up) dispatch through the cached extensionOwner index
-// recorded on parsedStatement during ParseStatements, avoiding the per-dispatch
-// re-Classify scan. The function rejects any extension kind that did not pass through
-// ParseStatements (extensionOwner == -1) or whose owner index points outside the current
-// extension registry. Both shapes indicate a caller has hand-rolled a parsedStatement
-// with inconsistent fields, so the safer response is to decline and let the post-parse
-// hook chain run rather than risk reading past the registry. It returns (nil, nil) when
-// no handler claims the statement so the post-parse hook chain still runs (hooks may want
-// to observe even non-matched statements).
+// dispatchDDL runs the DDL handler for a built-in or extension statement. If no handler
+// claims the statement or its extension owner is invalid, post-parse hooks still run.
 //
 // Takes p (*parser) which is positioned at the start of the statement tokens.
 // Takes parsed (*parsedStatement) which carries the statement kind and extension owner.
 //
-// Returns *ast.CatalogueMutation which describes the catalogue change, or nil.
+// Returns *ast.SchemaChange which describes the catalogue change, or nil.
+// Returns bool which is true when a handler read the statement.
 // Returns error when the claiming handler fails.
 func (engine *Dialect) dispatchDDL(
 	p *parser,
 	parsed *parsedStatement,
-) (*ast.CatalogueMutation, error) {
-	kind := parsed.kind
-	if kind < pgext.StatementKindExtensionBase {
-		if int(kind) < len(ddlHandlers) && ddlHandlers[kind] != nil {
-			return ddlHandlers[kind](p, engine)
+) (*ast.SchemaChange, bool, error) {
+	if parsed.kind < pgext.StatementKindExtensionBase {
+		if int(parsed.kind) < len(ddlHandlers) && ddlHandlers[parsed.kind] != nil {
+			mutation, err := ddlHandlers[parsed.kind](p, engine)
+			return mutation, true, err
 		}
-		return nil, nil
+		return nil, false, nil
 	}
 	if parsed.extensionOwner < 0 || parsed.extensionOwner >= len(engine.settings.StatementExtensions) {
-		return nil, nil
+		return nil, false, nil
 	}
 	ctx := newParserContext(p, engine)
 	owner := engine.settings.StatementExtensions[parsed.extensionOwner]
-	return owner.Parse(ctx, kind)
+	mutation, err := owner.Parse(ctx, parsed.kind)
+	return mutation, true, err
 }
 
 // settings holds configuration for a PostgreSQL variant. Flavours such as CockroachDB,
@@ -978,9 +1098,9 @@ func (engine *Dialect) dispatchDDL(
 // Every option that registers something adds to what earlier options registered, so a
 // flavour's own settings survive a caller's options of the same kind.
 type settings struct {
-	// ReservedColumns lists the keywords the engine refuses as a column's name in a
-	// definition, replacing PostgreSQL's when set.
-	ReservedColumns string
+	// SchemaRules is how the engine names an unnamed constraint or index. It is PostgreSQL's
+	// unless WithSchemaRules sets it.
+	SchemaRules dialect.SchemaRules
 
 	// ReservedTables lists the keywords the engine refuses as a table's name in a
 	// definition, replacing PostgreSQL's when set.
@@ -990,50 +1110,35 @@ type settings struct {
 	// after a select item, replacing PostgreSQL's when set.
 	BareAliasRefusals string
 
-	// ExtraTypes holds the extra type definitions, keyed by lower-cased name. Each
-	// WithExtraTypes merges into it, a later entry replacing an earlier one of the same
-	// name.
-	ExtraTypes map[string]sqlmodel.SQLType
+	// ReservedColumns lists the keywords the engine refuses as a column's name in a
+	// definition, replacing PostgreSQL's when set.
+	ReservedColumns string
 
-	// Name is the dialect name Info reports. It defaults to "postgres"; flavours such as
-	// cockroachdb or timescaledb set it through WithName.
-	Name string
+	// StatementExtensions lets child engines recognise and parse SQL statements postgres
+	// does not natively support.
+	//
+	// Extensions are consulted in registration order. Extension claims override built-in
+	// classifications even when the built-in classifier already returned a non-unknown kind.
+	// This is required to recognise function-call-form DDL like TimescaleDB's `SELECT
+	// create_hypertable(...)` which the built-in classifier would otherwise route as a
+	// SELECT. Only kinds from pgext.StatementKindExtensionBase up are honoured, and an
+	// extension that returns a built-in kind is ignored.
+	StatementExtensions []pgext.StatementExtensionPort
 
-	// ExtraFunctions holds the function registrations, run in order after the built-in
-	// catalogue is built.
-	ExtraFunctions []func(*FunctionCatalogueBuilder)
+	// SystemColumns lists the columns the engine gives every table without the table
+	// declaring them. It is set by WithSystemColumns, and PostgreSQL's when not.
+	SystemColumns []string
 
 	// WithheldFunctions holds the lower-cased names of the built-in functions left out of
 	// the catalogue, before any extra function registers. Each WithoutBuiltinFunctions adds
 	// to it.
 	WithheldFunctions []string
 
-	// TypeNormaliserHooks holds the NormaliseTypeName hooks in registration order. The most
-	// recently added hook is consulted first.
-	TypeNormaliserHooks []func(name string, modifiers []int) *sqlmodel.SQLType
-
-	// ImplicitCastHooks holds the CanImplicitCast hooks in registration order. The most
-	// recently added hook is consulted first.
-	ImplicitCastHooks []func(from, to sqlmodel.SQLType) *bool
-
-	// PromoteTypeHooks holds the PromoteType hooks in registration order. The most recently
-	// added hook is consulted first.
-	PromoteTypeHooks []func(left, right sqlmodel.SQLType) *sqlmodel.SQLType
-
-	// StatementExtensions lets child engines recognise and parse SQL statements postgres
-	// does not natively support.
-	//
-	// Extensions are consulted in registration order. Extension claims override built-in
-	// classifications even when the built-in classifier already returned a non-unknown kind;
-	// this is required to recognise function-call-form DDL like TimescaleDB's `SELECT
-	// create_hypertable(...)` which the built-in classifier would otherwise route as a
-	// SELECT. Only kinds from pgext.StatementKindExtensionBase up are honoured; an extension
-	// that returns a built-in kind is ignored.
-	StatementExtensions []pgext.StatementExtensionPort
-
 	// PostParseHooks run in registration order after successful DDL dispatch, including
-	// extension handlers and statements with no handler. Used by child engines to enrich
-	// mutations with engine-specific metadata; the mutation may be nil.
+	// extension handlers and statements with no handler.
+	//
+	// Used by child engines to enrich mutations with engine-specific metadata. The mutation
+	// may be nil.
 	PostParseHooks []pgext.PostParseHook
 
 	// InsertKeywords holds the upper-cased words that open an INSERT besides INSERT itself,
@@ -1049,598 +1154,34 @@ type settings struct {
 	AccessorTypes []string
 
 	// SearchPath lists the schemas the database's sessions start with on their search path,
-	// in order, as WithSearchPath sets them; empty for PostgreSQL's public alone.
+	// in order, as WithSearchPath sets them. It is empty for PostgreSQL's public alone.
 	SearchPath []string
 
-	// LexicalRules decide where ParseStatements splits a script into statements, and Info
-	// reports them as the dialect's lexical rules. New starts from PostgreSQL's rules; a
-	// flavour replaces them with its own through WithLexicalRules.
+	// LexicalRules controls statement splitting and comment skipping and is reported through
+	// Info.
 	LexicalRules sqllex.Rules
 
-	// Limits caps recursion through analyseSelect (subquery, CTE and compound-branch
-	// nesting) and the expression chain, and the number of tokens one statement may hold.
-	// Its zero value selects the dialectkit defaults.
-	Limits dialectkit.Limits
+	// ddlForVersion finalises the flavour's DDL facts once the configured release has been
+	// resolved, including the default release.
+	ddlForVersion func(*dialect.DDLRules, dialect.ServerVersion)
 
-	// AliasNamesSingleColumnFunctions makes the alias of a table function that returns one
-	// column name that column, whatever the function calls it. It is set by
-	// WithAliasNamesSingleColumnFunctions.
-	AliasNamesSingleColumnFunctions bool
+	// DDL lists how the engine applies DDL to its schema. It is PostgreSQL's as WithDDLRules
+	// changes it.
+	DDL dialect.DDLRules
 
-	// DecimalIntegerDivision makes / between two integers return numeric. It is set by
-	// WithDecimalIntegerDivision.
-	DecimalIntegerDivision bool
+	// Common holds the settings shared by base dialects.
+	dialectkit.Common[*FunctionCatalogueBuilder]
 
-	// InlineIndexElements reads INDEX, UNIQUE INDEX, INVERTED INDEX, VECTOR INDEX and FAMILY
-	// elements of a CREATE TABLE as declarations rather than as columns, and the USING HASH
-	// and STORING options of a primary key or unique constraint. It is set by
-	// WithInlineIndexElements.
-	InlineIndexElements bool
-
-	// TableScopedIndexNames permits table-qualified drops and names local to each owner.
-	TableScopedIndexNames bool
-
-	// ViewsOnRename is what renaming a table does to the views that read it.
-	ViewsOnRename dialect.ViewDependencyRule
-
-	// ConstraintNames is how the engine names an unnamed constraint or index. It is
-	// PostgreSQL's unless WithConstraintNames sets it.
-	ConstraintNames dialect.ConstraintNaming
-
-	// DistinctOnColumnsOnly matches DISTINCT ON keys to ORDER BY keys only when both are
-	// column references.
-	DistinctOnColumnsOnly bool
+	// Flavour holds the base grammar and type differences of a derived dialect.
+	Flavour
 
 	// Ordering is where the engine sorts NULL and how it writes a placement. It is set by
 	// WithOrdering, and PostgreSQL's when not.
 	Ordering dialect.OrderingSyntax
-
-	// NoGroupingModifiers refuses ROLLUP, CUBE and GROUPING SETS in GROUP BY.
-	NoGroupingModifiers bool
-
-	// EmptyKeywordCalls takes keyword functions such as CURRENT_DATE() written with empty
-	// parentheses, which PostgreSQL refuses.
-	EmptyKeywordCalls bool
-
-	// StrictColumnLists refuses a CTE or view column list that names fewer columns than the
-	// CTE's or view's query returns.
-	StrictColumnLists bool
-
-	// ComputedColumnShorthand reads AS (expression) STORED or VIRTUAL after a column's type
-	// as a computed column. It is set by WithComputedColumnShorthand.
-	ComputedColumnShorthand bool
-
-	// NotVisibleColumns reads NOT VISIBLE on a column as hiding it from SELECT *. It is set
-	// by WithNotVisibleColumns.
-	NotVisibleColumns bool
-
-	// AsOfSystemTime reads AS OF SYSTEM TIME after the FROM clause of a query. It is set by
-	// WithAsOfSystemTime.
-	AsOfSystemTime bool
-
-	// ParametersTypedFromContext reports that the engine types a parameter from what its
-	// place wants. It is set by WithParametersTypedFromContext.
-	ParametersTypedFromContext bool
 }
 
 // ddlHandler is a function that parses a DDL statement into a catalogue mutation.
-type ddlHandler func(*parser, *Dialect) (*ast.CatalogueMutation, error)
-
-// WithName sets the name the dialect reports in Info, for a flavour built on this
-// dialect. The family stays postgres, so type mappings and drivers keep resolving.
-//
-// Takes name (string) which is the dialect name to report.
-//
-// Returns Option which applies the name.
-func WithName(name string) Option {
-	return func(configured *settings) {
-		configured.Name = name
-	}
-}
-
-// WithExtraTypes adds named type definitions to the PostgreSQL dialect.
-//
-// Names are folded to lower case, so an unquoted type name matches whatever its case, and
-// a quoted one only when written in lower case, as PostgreSQL keeps "Point" apart from
-// point. Extra definitions override built-ins, and later registrations replace earlier
-// definitions of the same name. Within one call, names that differ only in case are taken
-// in sorted order, so the one that sorts last wins, whatever order the map gives them in.
-//
-// Takes types (map[string]sqlmodel.SQLType) which maps each type name to its definition.
-//
-// Returns Option which adds the types.
-func WithExtraTypes(types map[string]sqlmodel.SQLType) Option {
-	return func(configured *settings) {
-		if configured.ExtraTypes == nil {
-			configured.ExtraTypes = make(map[string]sqlmodel.SQLType, len(types))
-		}
-		for _, name := range slices.Sorted(maps.Keys(types)) {
-			configured.ExtraTypes[strings.ToLower(name)] = types[name]
-		}
-	}
-}
-
-// WithExtraFunctions registers additional functions after the built-in PostgreSQL
-// function catalogue is built. Repeated calls add registrations, which run in order.
-//
-// Takes register (func(*FunctionCatalogueBuilder)) which adds further signatures to the
-// builder.
-//
-// Returns Option which adds the registration.
-func WithExtraFunctions(register func(*FunctionCatalogueBuilder)) Option {
-	return func(configured *settings) {
-		if register != nil {
-			configured.ExtraFunctions = append(configured.ExtraFunctions, register)
-		}
-	}
-}
-
-// WithoutBuiltinFunctions removes all overloads of the named built-in functions.
-//
-// Names match without regard to case, and repeated calls accumulate. Extra functions are
-// registered afterwards, allowing replacement signatures.
-//
-// Takes names (...string) which name the built-in functions to leave out.
-//
-// Returns Option which leaves them out.
-func WithoutBuiltinFunctions(names ...string) Option {
-	return func(configured *settings) {
-		for _, name := range names {
-			configured.WithheldFunctions = append(configured.WithheldFunctions, strings.ToLower(name))
-		}
-	}
-}
-
-// WithTypeNormaliserHook adds a NormaliseTypeName hook. Hooks are consulted most recent
-// first, before the extra and built-in types; the first non-nil result wins.
-//
-// A quoted type name holding an upper-case letter is never passed to a hook, as it names
-// no type spelt in lower case.
-//
-// Takes hook (func(string, []int) *sqlmodel.SQLType) which receives the lower-cased type
-// name and its modifiers and returns the resolved type, or nil to decline.
-//
-// Returns Option which adds the hook.
-func WithTypeNormaliserHook(hook func(string, []int) *sqlmodel.SQLType) Option {
-	return func(configured *settings) {
-		if hook != nil {
-			configured.TypeNormaliserHooks = append(configured.TypeNormaliserHooks, hook)
-		}
-	}
-}
-
-// WithImplicitCastHook adds a CanImplicitCast hook. Hooks are consulted most recent
-// first, before the built-in rules; the first non-nil result wins.
-//
-// Takes hook (func(from, to sqlmodel.SQLType) *bool) which returns whether the cast is
-// allowed, or nil to decline.
-//
-// Returns Option which adds the hook.
-func WithImplicitCastHook(hook func(from, to sqlmodel.SQLType) *bool) Option {
-	return func(configured *settings) {
-		if hook != nil {
-			configured.ImplicitCastHooks = append(configured.ImplicitCastHooks, hook)
-		}
-	}
-}
-
-// WithPromoteTypeHook adds a PromoteType hook. Hooks are consulted most recent first,
-// before the built-in rules; the first non-nil result wins.
-//
-// Takes hook (func(left, right sqlmodel.SQLType) *sqlmodel.SQLType) which returns the
-// promoted type, or nil to decline.
-//
-// Returns Option which adds the hook.
-func WithPromoteTypeHook(hook func(left, right sqlmodel.SQLType) *sqlmodel.SQLType) Option {
-	return func(configured *settings) {
-		if hook != nil {
-			configured.PromoteTypeHooks = append(configured.PromoteTypeHooks, hook)
-		}
-	}
-}
-
-// WithStatementExtensions registers statement extensions that recognise and parse SQL
-// beyond the built-in grammar, including specialised forms of built-in statement kinds.
-//
-// Extensions are appended in declaration order and consulted in that order; the first
-// that claims a statement parses it. An extension that returns a kind below
-// pgext.StatementKindExtensionBase is ignored. A valid claim overrides the built-in
-// classification, as needed for forms such as SELECT create_hypertable(...).
-//
-// Takes extensions (...pgext.StatementExtensionPort) which are appended in declaration
-// order; a nil extension is left out.
-//
-// Returns Option which adds the extensions.
-func WithStatementExtensions(extensions ...pgext.StatementExtensionPort) Option {
-	return func(configured *settings) {
-		for _, extension := range extensions {
-			if extension != nil {
-				configured.StatementExtensions = append(configured.StatementExtensions, extension)
-			}
-		}
-	}
-}
-
-// WithPostParseHook registers a hook that runs after successful DDL dispatch, including
-// extension handlers and statements with no handler. Hooks run in declaration order.
-//
-// Takes hook (pgext.PostParseHook) which runs after each built-in DDL handler.
-//
-// Returns Option which adds the hook.
-func WithPostParseHook(hook pgext.PostParseHook) Option {
-	return func(configured *settings) {
-		if hook != nil {
-			configured.PostParseHooks = append(configured.PostParseHooks, hook)
-		}
-	}
-}
-
-// WithInsertKeywords registers additional words that begin INSERT-like statements.
-//
-// This supports dialect forms such as CockroachDB's UPSERT. Registrations accumulate.
-// These statements do not accept ON CONFLICT, and their analysis records that they
-// replace a conflicting row, as ON CONFLICT DO UPDATE does.
-//
-// Takes keywords (...string) which are the words, matched without regard to case.
-//
-// Returns Option which adds the words.
-func WithInsertKeywords(keywords ...string) Option {
-	return func(configured *settings) {
-		for _, keyword := range keywords {
-			if keyword != "" {
-				configured.InsertKeywords = append(configured.InsertKeywords, strings.ToUpper(keyword))
-			}
-		}
-	}
-}
-
-// WithRowValueTypeHook adds a hook for typing a relation used as a value.
-//
-// The newest hook is tried first. A nil result falls through to earlier hooks and then
-// PostgreSQL's default behaviour.
-//
-// Takes hook (func(dialect.RowRelation) *sqlmodel.SQLType) which returns the row's type,
-// or nil to leave the relation to the earlier hooks and the built-in rule.
-//
-// Returns Option which adds the hook.
-func WithRowValueTypeHook(hook func(relation dialect.RowRelation) *sqlmodel.SQLType) Option {
-	return func(configured *settings) {
-		if hook != nil {
-			configured.RowValueTypeHooks = append(configured.RowValueTypeHooks, hook)
-		}
-	}
-}
-
-// WithAliasNamesSingleColumnFunctions makes a table function's alias name its single
-// output column.
-//
-// This follows CockroachDB's rules. An explicit column alias list still takes precedence.
-//
-// Returns Option which sets the rule.
-func WithAliasNamesSingleColumnFunctions() Option {
-	return func(configured *settings) {
-		configured.AliasNamesSingleColumnFunctions = true
-	}
-}
-
-// WithAccessorArrows types value -> accessor as the equivalent accessor-function call,
-// selecting an overload from the value type. The result is unknown when no overload
-// matches or matching return types disagree; JSON arrows keep their usual meaning.
-//
-// Takes accessorTypes (...string) which name the accessor types, as the dialect's type
-// table spells them; a later call adds to them.
-//
-// Returns Option which sets the rule.
-func WithAccessorArrows(accessorTypes ...string) Option {
-	return func(configured *settings) {
-		configured.AccessorTypes = append(configured.AccessorTypes, accessorTypes...)
-	}
-}
-
-// WithDecimalIntegerDivision makes / between two integers return numeric, the exact
-// quotient, as CockroachDB divides them, where PostgreSQL truncates the quotient to an
-// integer. CockroachDB's // is its integer division.
-//
-// Returns Option which sets the rule.
-func WithDecimalIntegerDivision() Option {
-	return func(configured *settings) {
-		configured.DecimalIntegerDivision = true
-	}
-}
-
-// WithInlineIndexElements enables CockroachDB index and column-family declarations inside
-// CREATE TABLE.
-//
-// Unique indexes become unique constraints. The parser also accepts hash-sharding and
-// stored-column options on keys.
-//
-// Returns Option which sets the rule.
-func WithInlineIndexElements() Option {
-	return func(configured *settings) {
-		configured.InlineIndexElements = true
-	}
-}
-
-// WithReservedNames sets the keywords the engine refuses, unquoted, as a column's and a
-// table's name in a definition, in place of PostgreSQL's.
-//
-// Takes columns (string) which lists, separated by spaces, the keywords refused as a
-// column's name.
-// Takes tables (string) which lists the keywords refused as a table's name.
-//
-// Returns Option which applies the lists.
-func WithReservedNames(columns, tables string) Option {
-	return func(configured *settings) {
-		configured.ReservedColumns = columns
-		configured.ReservedTables = tables
-	}
-}
-
-// WithBareAliasRefusals sets the keywords the engine refuses, unquoted, as an alias
-// written straight after a select item, in place of PostgreSQL's.
-//
-// Takes words (string) which lists the keywords, separated by spaces.
-//
-// Returns Option which applies the list.
-func WithBareAliasRefusals(words string) Option {
-	return func(configured *settings) {
-		configured.BareAliasRefusals = words
-	}
-}
-
-// WithConstraintNames names the constraints and indexes a migration leaves unnamed as a
-// flavour does, such as CockroachDB, where PostgreSQL's naming does not apply.
-//
-// Takes naming (dialect.ConstraintNaming) which is the flavour's naming.
-//
-// Returns Option which applies the naming.
-func WithConstraintNames(naming dialect.ConstraintNaming) Option {
-	return func(configured *settings) {
-		configured.ConstraintNames = naming
-	}
-}
-
-// WithViewsRefusingRename refuses to rename a table a view reads, as CockroachDB does,
-// where PostgreSQL keeps the view reading the renamed table.
-//
-// Returns Option which applies the rule.
-func WithViewsRefusingRename() Option {
-	return func(configured *settings) {
-		configured.ViewsOnRename = dialect.ViewsRefuse
-	}
-}
-
-// WithOrdering sets where the engine sorts NULL and how it writes a NULL placement, for a
-// flavour that sorts NULL as the smallest value, as CockroachDB does, where PostgreSQL
-// sorts it as the largest.
-//
-// Takes ordering (dialect.OrderingSyntax) which describes the engine's NULL ordering.
-//
-// Returns Option which applies it.
-func WithOrdering(ordering dialect.OrderingSyntax) Option {
-	return func(configured *settings) {
-		configured.Ordering = ordering
-	}
-}
-
-// WithDistinctOnColumnsOnly matches a DISTINCT ON key to an ORDER BY key only when both
-// are column references, as CockroachDB does, so an expression key with an ORDER BY is
-// refused. PostgreSQL matches expressions too.
-//
-// Returns Option which applies the rule.
-func WithDistinctOnColumnsOnly() Option {
-	return func(configured *settings) {
-		configured.DistinctOnColumnsOnly = true
-	}
-}
-
-// WithEmptyKeywordCalls takes CURRENT_DATE(), CURRENT_TIME(), CURRENT_TIMESTAMP(),
-// LOCALTIME(), LOCALTIMESTAMP(), CURRENT_USER() and SESSION_USER(), which CockroachDB
-// reads as calls. PostgreSQL refuses each with a syntax error.
-//
-// Returns Option which applies the rule.
-func WithEmptyKeywordCalls() Option {
-	return func(configured *settings) {
-		configured.EmptyKeywordCalls = true
-	}
-}
-
-// WithoutGroupingModifiers refuses ROLLUP (...), CUBE (...) and GROUPING SETS (...) in
-// GROUP BY, which CockroachDB does not implement.
-//
-// Returns Option which applies the rule.
-func WithoutGroupingModifiers() Option {
-	return func(configured *settings) {
-		configured.NoGroupingModifiers = true
-	}
-}
-
-// WithStrictColumnLists refuses a CTE or view column list naming fewer columns than the
-// CTE's or view's query returns, as CockroachDB does, where PostgreSQL renames only the
-// leading columns. A table or derived table alias list may still name fewer, on both
-// engines.
-//
-// Returns Option which applies the rule.
-func WithStrictColumnLists() Option {
-	return func(configured *settings) {
-		configured.StrictColumnLists = true
-	}
-}
-
-// WithTableScopedIndexNames enables index names local to each owning table.
-//
-// Returns Option which also permits table-qualified index drops.
-func WithTableScopedIndexNames() Option {
-	return func(configured *settings) {
-		configured.TableScopedIndexNames = true
-	}
-}
-
-// WithComputedColumnShorthand reads AS (expression) STORED or VIRTUAL after a column's
-// type as a computed column, CockroachDB's form of GENERATED ALWAYS AS (expression), so
-// an INSERT leaves the column out, as it does a generated one. PostgreSQL requires the
-// GENERATED ALWAYS keywords.
-//
-// Returns Option which sets the rule.
-func WithComputedColumnShorthand() Option {
-	return func(configured *settings) {
-		configured.ComputedColumnShorthand = true
-	}
-}
-
-// WithNotVisibleColumns reads NOT VISIBLE on a column as hiding it from SELECT * and t.*,
-// as CockroachDB does, while a query can still name it. PostgreSQL has no hidden columns.
-//
-// Returns Option which sets the rule.
-func WithNotVisibleColumns() Option {
-	return func(configured *settings) {
-		configured.NotVisibleColumns = true
-	}
-}
-
-// WithAsOfSystemTime enables CockroachDB historical and follower reads through AS OF
-// SYSTEM TIME without changing column types. The clause requires a constant time on the
-// top-level query and rejects parameters.
-//
-// Returns Option which sets the rule.
-func WithAsOfSystemTime() Option {
-	return func(configured *settings) {
-		configured.AsOfSystemTime = true
-	}
-}
-
-// WithParametersTypedFromContext enables CockroachDB-style parameter inference, including
-// text for any-type function arguments and integers for LIMIT or OFFSET. Only parameters
-// first encountered as operands of NULL tests remain subject to untyped-parameter
-// warnings.
-//
-// Returns Option which sets the rule.
-func WithParametersTypedFromContext() Option {
-	return func(configured *settings) {
-		configured.ParametersTypedFromContext = true
-	}
-}
-
-// WithSearchPath sets the initial schema search order, defaulting to public. Migrations
-// create unqualified objects in the first existing schema, and generated names omit
-// schemas on the path.
-//
-// Names follow unquoted identifier rules; "$user" is omitted, and migrations may later
-// change the path.
-//
-// Takes schemas (...string) which are the schemas, in order; none keeps the default.
-//
-// Returns Option which applies the search path.
-func WithSearchPath(schemas ...string) Option {
-	return func(configured *settings) {
-		configured.SearchPath = slices.DeleteFunc(slices.Clone(schemas), func(schema string) bool {
-			return schema == currentUserSchema || schema == ""
-		})
-	}
-}
-
-// WithLexicalRules replaces the lexical rules ParseStatements splits a script with, and
-// that Info reports, for a flavour whose statement boundaries or transaction rules differ
-// from PostgreSQL's. The rules should describe PostgreSQL's quoting and comments, because
-// each statement is still read by the PostgreSQL tokeniser.
-//
-// Takes rules (sqllex.Rules) which are the flavour's lexical rules, such as those its own
-// lexical package returns.
-//
-// Returns Option which applies the rules to the dialect.
-func WithLexicalRules(rules sqllex.Rules) Option {
-	return func(configured *settings) {
-		configured.LexicalRules = rules
-	}
-}
-
-// WithMaxParseDepth sets the maximum parser recursion depth across analysis and
-// expression nesting.
-//
-// Deeply nested user input is otherwise able to overflow the goroutine stack with a
-// fatal, non-recoverable error that the engine's recover guards cannot catch. The default
-// is high (dialectkit.DefaultMaxParseDepth) so realistic queries are unaffected; lower it
-// to harden against hostile input or raise it for unusually nested generated queries.
-// Exceeding it fails the statement with an error wrapping dialectkit.ErrParseDepth.
-//
-// Takes depth (int) which is the maximum nesting depth; values below 1 are ignored so the
-// default remains in force, and values above dialectkit.MaxParseDepthCeiling are held at
-// the ceiling.
-//
-// Returns Option which applies the depth cap to the dialect.
-func WithMaxParseDepth(depth int) Option {
-	return func(configured *settings) {
-		configured.Limits = configured.Limits.WithMaxParseDepth(depth)
-	}
-}
-
-// WithMaxTokensPerStatement sets the maximum number of tokens one statement may hold.
-//
-// The budget bounds the memory and work an adversarially long statement costs: a script
-// is tokenised no further into a statement than the budget, and a statement over it that
-// the parser would walk fails with an error wrapping dialectkit.ErrTokenBudget. The
-// default is high (dialectkit.DefaultMaxTokensPerStatement) so realistic statements,
-// including generated SQL with large IN lists, are unaffected; lower it to harden against
-// hostile input or raise it for unusually large generated statements. A statement the
-// parser does not walk, such as a large seed INSERT inside a migration, is not refused.
-//
-// Takes limit (int) which is the maximum token count; values below 1 are ignored so the
-// default remains in force, and values above dialectkit.MaxTokensPerStatementCeiling are
-// held at the ceiling.
-//
-// Returns Option which applies the token budget to the dialect.
-func WithMaxTokensPerStatement(limit int) Option {
-	return func(configured *settings) {
-		configured.Limits = configured.Limits.WithMaxTokensPerStatement(limit)
-	}
-}
-
-// checkRunOn detects adjacent migration statements with a missing semicolon. It skips
-// functions, procedures and schemas that can contain statements, and recognises privilege
-// uses of CREATE in GRANT or REVOKE.
-//
-// Takes parsed (*parsedStatement) which is the statement.
-//
-// Returns error which locates the statement that runs on, the error reading a statement
-// over the token budget met, or nil.
-func checkRunOn(ctx context.Context, parsed *parsedStatement) error {
-	if parsed.kind == statementKindCreateFunction || parsed.kind == statementKindCreateSchema {
-		return nil
-	}
-	rules := runOnRules
-	if parsed.kind == statementKindAlterTable {
-		rules = alterTableRunOnRules
-	}
-	next, found, err := findRunOn(ctx, parsed, rules)
-	if err != nil {
-		return err
-	}
-	if !found {
-		return nil
-	}
-	return dialectkit.NewParseError(next, "a semicolon is missing before "+strings.ToUpper(next.Value)+
-		": the statement runs on into the next one")
-}
-
-// findRunOn finds where a statement runs on into the next one. A statement over the token
-// budget kept only its first tokens, so its whole span is read again a token at a time,
-// in constant memory, to find a run-on past them.
-//
-// Takes parsed (*parsedStatement) which is the statement.
-// Takes rules (dialectkit.RunOnRules[tokenKind]) which say which words open a statement.
-//
-// Returns token which is the first token of the statement it runs on into.
-// Returns bool which is true when the statement runs on.
-// Returns error which is the context's cause once it is done, or the error re-reading a
-// statement over the budget met.
-func findRunOn(ctx context.Context, parsed *parsedStatement, rules dialectkit.RunOnRules[tokenKind]) (token, bool, error) {
-	if !parsed.overBudget {
-		next, found := dialectkit.RunOnStatement(parsed.source, parsed.tokens, rules)
-		return next, found, nil
-	}
-	return dialectkit.RunOnStream(ctx, parsed.source, readStatementTokens(parsed.source, parsed.start, parsed.end),
-		tokenEOF, rules)
-}
+type ddlHandler func(*parser, *Dialect) (*ast.SchemaChange, error)
 
 // queryAnalyser selects an analyser for the statement's kind.
 //
@@ -1668,23 +1209,56 @@ func queryAnalyser(parsed *parsedStatement) func(*parser) (*ast.RawQueryAnalysis
 	}
 }
 
-// catalogueTableFunctionColumns resolves the output columns of a user-defined
-// set-returning function, as TableValuedFunctionColumnsFromCatalogue describes.
+// catalogueTableFunctionResult resolves the output columns of a user-defined
+// set-returning function, as TableValuedFunctionFromCatalogue describes.
 //
-// Takes catalogue (*sqlmodel.Catalogue) which holds the registered function signatures;
-// nil holds none.
+// Takes catalogue (*sqlmodel.Catalogue) which holds the registered function signatures. A
+// nil argument holds none.
 // Takes functionName (string) which is the bare or schema-qualified function name.
+// Takes selectOverload (dialect.FunctionOverloadSelector) which selects the routine
+// overload for the supplied argument types.
 //
-// Returns []ast.ScopedColumn which lists the output columns, or nil when no matching
-// set-returning function is found.
-func catalogueTableFunctionColumns(catalogue *sqlmodel.Catalogue, functionName string) []ast.ScopedColumn {
+// Returns dialect.TableFunctionResult which describes the columns and whole-row type. A
+// function with no known result shape gives no columns.
+func catalogueTableFunctionResult(catalogue *sqlmodel.Catalogue, functionName string, selectOverload dialect.FunctionOverloadSelector) dialect.TableFunctionResult {
 	schemaName, bareName := splitQualifiedName(functionName)
-	for schema, overloads := range catalogue.FunctionsOnPath(schemaName, bareName) {
-		if columns := overloadColumns(catalogue, schema, bareName, overloads); columns != nil {
-			return columns
+	var selected *sqlmodel.Function
+	if selectOverload != nil && catalogueFunctionOverloaded(catalogue, schemaName, bareName) {
+		selected = selectOverload()
+		if selected == nil {
+			return dialect.TableFunctionResult{}
 		}
 	}
-	return nil
+	for schema, overloads := range catalogue.FunctionsOnPath(schemaName, bareName) {
+		if selected != nil {
+			if slices.Contains(overloads, selected) {
+				return signatureColumns(catalogue, schema, bareName, selected)
+			}
+			continue
+		}
+		if result := overloadColumns(catalogue, schema, bareName, overloads); result.Columns != nil {
+			return result
+		}
+	}
+	return dialect.TableFunctionResult{}
+}
+
+// catalogueFunctionOverloaded reports whether a path contains several signatures.
+//
+// Takes catalogue (*sqlmodel.Catalogue) which holds the declarations.
+// Takes schemaName (string) which qualifies the name, or is empty for the search path.
+// Takes name (string) which is the unqualified function name.
+//
+// Returns bool which is true when argument matching can select a different signature.
+func catalogueFunctionOverloaded(catalogue *sqlmodel.Catalogue, schemaName, name string) bool {
+	count := 0
+	for _, overloads := range catalogue.FunctionsOnPath(schemaName, name) {
+		count += len(overloads)
+		if count > 1 {
+			return true
+		}
+	}
+	return false
 }
 
 // splitQualifiedName splits "schema.name" into ("schema", "name").
@@ -1704,35 +1278,36 @@ func splitQualifiedName(qualifiedName string) (schema string, name string) {
 }
 
 // overloadColumns resolves output columns from the first function overload with a known
-// result shape, preferring set-returning overloads. Composite and table-row results
-// expose their fields; base types expose one column named after the function or its sole
-// output parameter.
+// result shape, preferring set-returning overloads.
+//
+// Composite and table-row results expose their fields. Base types expose one column named
+// after the function or its sole output parameter.
 //
 // Takes catalogue (*sqlmodel.Catalogue) which is searched for composite return types.
 // Takes schema (*sqlmodel.Schema) which declares the overloads.
 // Takes functionName (string) which is the bare function name.
 // Takes signatures ([]*sqlmodel.Function) which are the schema's overloads of the
-// function; a nil entry is skipped.
+// function. A nil entry is skipped.
 //
-// Returns []ast.ScopedColumn which lists the output columns, or nil when no overload
-// resolves to columns.
+// Returns dialect.TableFunctionResult which describes the columns and row type, or holds
+// no columns when no overload resolves.
 func overloadColumns(
 	catalogue *sqlmodel.Catalogue,
 	schema *sqlmodel.Schema,
 	functionName string,
 	signatures []*sqlmodel.Function,
-) []ast.ScopedColumn {
+) dialect.TableFunctionResult {
 	for _, returnsSet := range []bool{true, false} {
 		for _, signature := range signatures {
 			if signature == nil || signature.ReturnsSet != returnsSet {
 				continue
 			}
-			if columns := signatureColumns(catalogue, schema, functionName, signature); columns != nil {
-				return columns
+			if result := signatureColumns(catalogue, schema, functionName, signature); result.Columns != nil {
+				return result
 			}
 		}
 	}
-	return nil
+	return dialect.TableFunctionResult{}
 }
 
 // signatureColumns returns the columns one row of a function's result has.
@@ -1743,24 +1318,24 @@ func overloadColumns(
 // Takes functionName (string) which is the bare function name.
 // Takes signature (*sqlmodel.Function) which is the overload.
 //
-// Returns []ast.ScopedColumn which lists the columns, or nil when the result's shape is
-// not known.
+// Returns dialect.TableFunctionResult which describes the signature's fields and
+// whole-row type when its shape is known.
 func signatureColumns(
 	catalogue *sqlmodel.Catalogue,
 	schema *sqlmodel.Schema,
 	functionName string,
 	signature *sqlmodel.Function,
-) []ast.ScopedColumn {
-	if columns := resolveCompositeColumns(catalogue, schema, signature.ReturnType); columns != nil {
-		return columns
+) dialect.TableFunctionResult {
+	if result := resolveCompositeColumns(catalogue, schema, signature.ReturnType); result.Columns != nil {
+		return result
 	}
-	if columns := rowTypeColumns(catalogue, signature.ReturnType); columns != nil {
-		return columns
+	if result := rowTypeColumns(catalogue, signature.ReturnType); result.Columns != nil {
+		return result
 	}
 	if column, isBase := baseTypeColumn(catalogue, cmp.Or(signature.ResultName, functionName), signature.ReturnType); isBase {
-		return []ast.ScopedColumn{column}
+		return dialect.TableFunctionResult{Columns: []ast.ScopedColumn{column}, RowType: nil}
 	}
-	return nil
+	return dialect.TableFunctionResult{}
 }
 
 // rowTypeColumns resolves a function's table-row return type to its columns. Every column
@@ -1770,24 +1345,32 @@ func signatureColumns(
 // Takes catalogue (*sqlmodel.Catalogue) which holds the tables.
 // Takes returnType (sqlmodel.SQLType) which is the function's return type.
 //
-// Returns []ast.ScopedColumn which lists the columns, or nil when the return type names
-// no table.
-func rowTypeColumns(catalogue *sqlmodel.Catalogue, returnType sqlmodel.SQLType) []ast.ScopedColumn {
-	if catalogue == nil || returnType.Category != sqlmodel.TypeCategoryUnknown || returnType.EngineName == "" {
-		return nil
+// Returns dialect.TableFunctionResult which describes the row and its visible fields, or
+// holds no columns when the return type names no table.
+func rowTypeColumns(catalogue *sqlmodel.Catalogue, returnType sqlmodel.SQLType) dialect.TableFunctionResult {
+	if catalogue == nil || returnType.EngineName == "" ||
+		(returnType.Category != sqlmodel.TypeCategoryUnknown && returnType.Category != sqlmodel.TypeCategoryComposite) {
+		return dialect.TableFunctionResult{}
 	}
 	table := catalogue.LookupTable(returnType.Schema, returnType.EngineName)
 	if table == nil {
-		return nil
+		return dialect.TableFunctionResult{}
 	}
 	columns := make([]ast.ScopedColumn, 0, len(table.Columns))
 	for index := range table.Columns {
 		if table.Columns[index].Hidden {
 			continue
 		}
-		columns = append(columns, ast.ScopedColumn{Name: table.Columns[index].Name, SQLType: table.Columns[index].SQLType, Nullable: true})
+		columns = append(columns, ast.ScopedColumn{
+			Origin:   sqlmodel.ColumnOrigin{},
+			Name:     table.Columns[index].Name,
+			SQLType:  table.Columns[index].SQLType,
+			Nullable: true,
+		})
 	}
-	return columns
+	row := sqlmodel.NewSQLType(sqlmodel.TypeCategoryComposite, cmp.Or(table.Name, returnType.EngineName))
+	row.Schema = cmp.Or(table.Schema, returnType.Schema)
+	return dialect.TableFunctionResult{Columns: columns, RowType: &row}
 }
 
 // baseTypeColumn returns the one column a function returning a base type, or a set of
@@ -1806,7 +1389,7 @@ func baseTypeColumn(catalogue *sqlmodel.Catalogue, columnName string, returnType
 		strings.EqualFold(resolved.EngineName, recordTypeName) {
 		return ast.ScopedColumn{}, false
 	}
-	return ast.ScopedColumn{Name: columnName, SQLType: resolved, Nullable: true}, true
+	return ast.ScopedColumn{Origin: sqlmodel.ColumnOrigin{}, Name: columnName, SQLType: resolved, Nullable: true}, true
 }
 
 // resolveCompositeColumns finds the columns of a composite return type.
@@ -1818,46 +1401,53 @@ func baseTypeColumn(catalogue *sqlmodel.Catalogue, columnName string, returnType
 // Takes returnType (sqlmodel.SQLType) which carries the composite type name and optional
 // schema qualifier.
 //
-// Returns []ast.ScopedColumn which lists the composite fields, or nil when no matching
-// composite type is found.
+// Returns dialect.TableFunctionResult which holds the composite fields and the type that
+// declares them. A missing composite gives no columns.
 func resolveCompositeColumns(
 	catalogue *sqlmodel.Catalogue,
 	declaringSchema *sqlmodel.Schema,
 	returnType sqlmodel.SQLType,
-) []ast.ScopedColumn {
+) dialect.TableFunctionResult {
 	typeName := returnType.EngineName
 	if typeName == "" {
-		return nil
+		return dialect.TableFunctionResult{}
 	}
 
 	schema := declaringSchema
 	if returnType.Schema != "" && (declaringSchema == nil || returnType.Schema != declaringSchema.Name) {
 		if catalogue == nil {
-			return nil
+			return dialect.TableFunctionResult{}
 		}
 		targetSchema := catalogue.Schemas[catalogue.Key(returnType.Schema)]
 		if targetSchema == nil {
-			return nil
+			return dialect.TableFunctionResult{}
 		}
 		schema = targetSchema
 	}
 	if schema == nil {
-		return nil
+		return dialect.TableFunctionResult{}
 	}
 
 	compositeType := schema.CompositeTypes[typeName]
 	if compositeType == nil {
-		return nil
+		return dialect.TableFunctionResult{}
 	}
 	columns := make([]ast.ScopedColumn, len(compositeType.Fields))
 	for index := range compositeType.Fields {
 		columns[index] = ast.ScopedColumn{
+			Origin:   sqlmodel.ColumnOrigin{},
 			Name:     compositeType.Fields[index].Name,
 			SQLType:  compositeType.Fields[index].SQLType,
 			Nullable: compositeType.Fields[index].Nullable,
 		}
 	}
-	return columns
+	result := dialect.TableFunctionResult{Columns: columns, RowType: nil}
+	if !compositeType.Anonymous {
+		row := sqlmodel.NewSQLType(sqlmodel.TypeCategoryComposite, cmp.Or(compositeType.Name, typeName))
+		row.Schema = cmp.Or(compositeType.Schema, schema.Name)
+		result.RowType = &row
+	}
+	return result
 }
 
 // preferredStringCandidate picks the string type PostgreSQL gives an argument of unknown

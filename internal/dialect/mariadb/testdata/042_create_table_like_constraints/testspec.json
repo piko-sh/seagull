@@ -1,0 +1,4 @@
+{
+  "description": "MariaDB 12.3 CREATE TABLE ... LIKE copies every check under its own name (length, aa_length, CONSTRAINT_1), which DROP CONSTRAINT then reaches on the copy, and copies no foreign key.",
+  "expectedDiagnosticCount": 0
+}

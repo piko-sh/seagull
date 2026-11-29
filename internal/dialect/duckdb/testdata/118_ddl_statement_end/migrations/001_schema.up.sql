@@ -1,0 +1,7 @@
+INSTALL httpfs FROM core;
+LOAD httpfs;
+CREATE SEQUENCE ticket_numbers START WITH 100 INCREMENT BY 10 MAXVALUE 100000 NO CYCLE;
+CREATE TABLE tickets (id INTEGER PRIMARY KEY DEFAULT nextval('ticket_numbers'), title VARCHAR NOT NULL);
+CREATE TYPE ticket_meta AS STRUCT(priority INTEGER, tags VARCHAR[]);
+CREATE VIEW open_tickets AS SELECT id, title FROM tickets;
+DROP VIEW IF EXISTS gone CASCADE;

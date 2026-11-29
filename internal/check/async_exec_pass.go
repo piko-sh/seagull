@@ -36,18 +36,19 @@ const asyncExecNotSupportedMessage = "asyncexec is only supported on engines tha
 // capability flag and recommends asyncexec over exec when the underlying statement is an
 // asynchronous mutation.
 //
-// The recommendation applies only to exec queries; row-producing commands are excluded.
+// The recommendation applies only to exec queries, and row-producing commands are
+// excluded.
 //
 // Two diagnostic paths exist. Q041 is a hard error when the query declares asyncexec but
-// the engine reports Info().AsyncMutations == false; this prevents a silent downgrade to
+// the engine reports Info().AsyncMutations == false, which prevents a silent downgrade to
 // synchronous Exec on engines that lack the distinction between mutation acceptance and
 // completion. Q040 is a hint when the query declares exec on an engine that supports
-// async mutations and the dialect marked the statement as an asynchronous mutation; the
-// user is nudged to declare asyncexec so the generated method reflects the
+// async mutations and the dialect marked the statement as an asynchronous mutation, and
+// nudges the user to declare asyncexec so the generated method reflects the
 // fire-and-forget semantics.
 type asyncExecPass struct {
 	// dialect holds what the pass reads of the dialect, its name and asynchronous-mutation
-	// capability; nil when there is no dialect, and both diagnostic paths then skip.
+	// capability, and is nil when there is no dialect, so both diagnostic paths skip.
 	dialect *dialectFacts
 }
 

@@ -1,0 +1,11 @@
+[
+  {
+    "Code": "Q076",
+    "Column": 1,
+    "Filename": "c040q.sql",
+    "Line": 13,
+    "Message": "index hint names index \"posts_by_title\", which table \"posts\" does not have, so the engine refuses the query",
+    "Origin": "query",
+    "Severity": "warning"
+  }
+]

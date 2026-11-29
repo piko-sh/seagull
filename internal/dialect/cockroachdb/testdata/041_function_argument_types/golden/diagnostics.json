@@ -1,0 +1,167 @@
+[
+  {
+    "Code": "Q005",
+    "Column": 8,
+    "EndColumn": 11,
+    "EndLine": 2,
+    "Filename": "c041q.sql",
+    "Line": 2,
+    "Message": "no overload of function \"sin\" takes these argument types: the engine does not convert an argument to the type its parameter declares; cast the argument",
+    "Origin": "query",
+    "Severity": "error",
+    "Subject": {
+      "Kind": "function",
+      "Name": "sin"
+    }
+  },
+  {
+    "Code": "Q005",
+    "Column": 8,
+    "EndColumn": 11,
+    "EndLine": 5,
+    "Filename": "c041q.sql",
+    "Line": 5,
+    "Message": "no overload of function \"sin\" takes these argument types: the engine does not convert an argument to the type its parameter declares; cast the argument",
+    "Origin": "query",
+    "Severity": "error",
+    "Subject": {
+      "Kind": "function",
+      "Name": "sin"
+    }
+  },
+  {
+    "Code": "Q005",
+    "Column": 8,
+    "EndColumn": 11,
+    "EndLine": 8,
+    "Filename": "c041q.sql",
+    "Line": 8,
+    "Message": "no overload of function \"sin\" takes these argument types: the engine does not convert an argument to the type its parameter declares; cast the argument",
+    "Origin": "query",
+    "Severity": "error",
+    "Subject": {
+      "Kind": "function",
+      "Name": "sin"
+    }
+  },
+  {
+    "Code": "Q005",
+    "Column": 8,
+    "EndColumn": 12,
+    "EndLine": 11,
+    "Filename": "c041q.sql",
+    "Line": 11,
+    "Message": "no overload of function \"sqrt\" takes these argument types: the engine does not convert an argument to the type its parameter declares; cast the argument",
+    "Origin": "query",
+    "Severity": "error",
+    "Subject": {
+      "Kind": "function",
+      "Name": "sqrt"
+    }
+  },
+  {
+    "Code": "Q005",
+    "Column": 8,
+    "EndColumn": 11,
+    "EndLine": 14,
+    "Filename": "c041q.sql",
+    "Line": 14,
+    "Message": "no overload of function \"exp\" takes these argument types: the engine does not convert an argument to the type its parameter declares; cast the argument",
+    "Origin": "query",
+    "Severity": "error",
+    "Subject": {
+      "Kind": "function",
+      "Name": "exp"
+    }
+  },
+  {
+    "Code": "Q005",
+    "Column": 8,
+    "EndColumn": 15,
+    "EndLine": 17,
+    "Filename": "c041q.sql",
+    "Line": 17,
+    "Message": "no overload of function \"degrees\" takes these argument types: the engine does not convert an argument to the type its parameter declares; cast the argument",
+    "Origin": "query",
+    "Severity": "error",
+    "Subject": {
+      "Kind": "function",
+      "Name": "degrees"
+    }
+  },
+  {
+    "Code": "Q005",
+    "Column": 8,
+    "EndColumn": 13,
+    "EndLine": 20,
+    "Filename": "c041q.sql",
+    "Line": 20,
+    "Message": "no overload of function \"round\" takes these argument types: the engine does not convert an argument to the type its parameter declares; cast the argument",
+    "Origin": "query",
+    "Severity": "error",
+    "Subject": {
+      "Kind": "function",
+      "Name": "round"
+    }
+  },
+  {
+    "Code": "Q005",
+    "Column": 8,
+    "EndColumn": 11,
+    "EndLine": 23,
+    "Filename": "c041q.sql",
+    "Line": 23,
+    "Message": "no overload of function \"pow\" takes these argument types: the engine does not convert an argument to the type its parameter declares; cast the argument",
+    "Origin": "query",
+    "Severity": "error",
+    "Subject": {
+      "Kind": "function",
+      "Name": "pow"
+    }
+  },
+  {
+    "Code": "Q005",
+    "Column": 8,
+    "EndColumn": 11,
+    "EndLine": 26,
+    "Filename": "c041q.sql",
+    "Line": 26,
+    "Message": "no overload of function \"mod\" takes these argument types: the engine does not convert an argument to the type its parameter declares; cast the argument",
+    "Origin": "query",
+    "Severity": "error",
+    "Subject": {
+      "Kind": "function",
+      "Name": "mod"
+    }
+  },
+  {
+    "Code": "Q005",
+    "Column": 8,
+    "EndColumn": 19,
+    "EndLine": 32,
+    "Filename": "c041q.sql",
+    "Line": 32,
+    "Message": "no matching overload for function \"to_tsvector\" with 1 arguments",
+    "Origin": "query",
+    "Severity": "warning",
+    "Subject": {
+      "Kind": "function",
+      "Name": "to_tsvector"
+    }
+  },
+  {
+    "Code": "Q005",
+    "Column": 8,
+    "EndColumn": 13,
+    "EndLine": 35,
+    "Filename": "c041q.sql",
+    "Line": 35,
+    "Message": "no matching overload for function \"btrim\" with 2 arguments",
+    "Origin": "query",
+    "Severity": "warning",
+    "Subject": {
+      "Kind": "function",
+      "Name": "btrim"
+    }
+  }
+]

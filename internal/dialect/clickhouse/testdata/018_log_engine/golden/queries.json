@@ -7,6 +7,13 @@
     "OutputColumns": [
       {
         "Name": "name",
+        "Origin": {
+          "Column": "name",
+          "Table": {
+            "Name": "flags",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "String"
@@ -17,6 +24,13 @@
       },
       {
         "Name": "enabled",
+        "Origin": {
+          "Column": "enabled",
+          "Table": {
+            "Name": "flags",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "boolean",
           "EngineName": "Bool"

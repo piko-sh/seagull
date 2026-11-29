@@ -706,7 +706,7 @@ func TestTerminatorOfFallsBackToTheDefault(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
 
-			info := &dialect.Info{Lexical: sqllex.Rules{Terminator: testCase.terminator}}
+			info := &dialect.Info{Facts: dialect.Facts{Lexical: sqllex.Rules{Terminator: testCase.terminator}}}
 
 			require.Equal(t, testCase.expected, terminatorOf(info))
 		})

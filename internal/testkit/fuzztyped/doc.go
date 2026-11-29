@@ -26,5 +26,7 @@
 // them, and every result is compared, kind by kind, with the value the package's own
 // per-engine storage and equality rules give. Expression inputs evaluate arithmetic,
 // comparison, LIKE, BETWEEN, NULLIF, concatenation and sampled scalar functions with
-// several uncast parameters in the select list, WHERE, JOIN, INSERT and UPDATE.
+// several uncast parameters in the select list, WHERE, JOIN, INSERT and UPDATE. Collation
+// cases sort an output alias or a source column and bind text on either side of a
+// collated comparison, under the native visibility and comparison rules.
 package fuzztyped

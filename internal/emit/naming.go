@@ -22,24 +22,25 @@ import (
 	"seagull.sh/seagull/internal/sqlmodel"
 )
 
-// Naming is a package's naming plan: every name the generated code declares, and the
-// qualifier of every package it imports, chosen once for the whole package so that no two
-// collide and every emitter writes the same names.
+// Naming is a package's naming plan, holding every name the generated code declares, and
+// the qualifier of every package it imports, chosen once for the whole package so that no
+// two collide and every emitter writes the same names.
 //
 // The pipeline plans it before emission, after asking the emitter what it reserves (see
 // ReserverPort), and passes it in Request.Naming. An emitter takes each name from the
-// plan and never derives one itself; a name a slice holds no entry for is one the query
+// plan and never derives one itself. A name a slice holds no entry for is one the query
 // does not need. The zero Naming means no plan was made.
 //
 // The plan guarantees that the package-level names it chooses (SQL constants, types,
 // variables, model and named types, enum constants) are unique among themselves and
 // differ from every import qualifier and every declaration, method and file the emitter
-// reserves; that a method argument or local it chooses differs from the emitter's locals
-// and receiver, every import qualifier, every package-level name a method body may refer
-// to and every other argument or local of the same method; and that the fields it chooses
-// are unique within their struct. Every name is a valid Go identifier, and every exported
-// name it chooses is exported. The plan is deterministic: the same request and
-// reservation give the same plan whatever the order of the queries.
+// reserves. It guarantees that a method argument or local it chooses differs from the
+// emitter's locals and receiver, every import qualifier, every package-level name a
+// method body may refer to and every other argument or local of the same method. It also
+// guarantees that the fields it chooses are unique within their struct. Every name is a
+// valid Go identifier, and every exported name it chooses is exported. The plan is
+// deterministic, so the same request and reservation give the same plan whatever the
+// order of the queries.
 type Naming struct {
 	// Files maps query source files to their generated Go filenames. Names avoid collisions
 	// and Go filename conventions that would hide or restrict the files.
@@ -54,7 +55,7 @@ type Naming struct {
 	Interface string
 
 	// Models names the model of each catalogue table the package declares one for, in
-	// declaration order: by table name, then by schema.
+	// declaration order, which is by table name, then by schema.
 	Models []ModelNaming
 
 	// Types lists the named Go types the package declares for enum and structured SQL types,
@@ -70,14 +71,16 @@ type Naming struct {
 // A name the query does not need is empty, and a slice it does not need is nil. A slice
 // the query needs is exactly as long as the slice of the query it is parallel to.
 type QueryNaming struct {
-	// Method is the Queries method that runs the query, such as GetUser: a snake_case query
-	// name becomes PascalCase with common initialisms; other names have their first letter
-	// upper-cased. The name is made unique among the Queries methods.
+	// Method is the Queries method that runs the query, such as GetUser, made unique among
+	// the Queries methods.
+	//
+	// A snake_case query name becomes PascalCase with common initialisms, and other names
+	// have their first letter upper-cased.
 	Method string
 
-	// SQLConstant is the package-level constant holding the query's SQL: the query's name in
-	// lower camel case (as Style.SQLConstantLowerCase says) followed by
-	// Style.SQLConstantSuffix, such as getUserSQL, made unique in the package.
+	// SQLConstant is the package-level constant holding the query's SQL, named by the
+	// query's name in lower camel case followed by Style.SQLConstantSuffix, such as
+	// getUserSQL, made unique in the package.
 	SQLConstant string
 
 	// CountConstant is the package-level constant holding the SQL that counts the rows a
@@ -133,7 +136,8 @@ type QueryNaming struct {
 	ParameterFields []string
 
 	// ColumnFields holds, parallel to AnalysedQuery.OutputColumns, the field each column is
-	// read into: a field of Row, or for an embedded column a field of its embed's struct.
+	// read into. That is a field of Row, or for an embedded column a field of its embed's
+	// struct.
 	ColumnFields []string
 
 	// ColumnLocals holds, parallel to AnalysedQuery.OutputColumns, the local variable each
@@ -212,7 +216,7 @@ type Reservation struct {
 	Locals []string
 
 	// Imports lists the import paths the generated files may use, in the order their
-	// qualifiers are claimed: of two paths implying the same package name, the first keeps
+	// qualifiers are claimed. Of two paths implying the same package name, the first keeps
 	// it.
 	Imports []string
 

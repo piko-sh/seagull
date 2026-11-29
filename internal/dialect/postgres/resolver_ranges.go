@@ -91,8 +91,8 @@ func namedArgumentType(catalogue *sqlmodel.Catalogue, argumentTypes []sqlmodel.S
 	return resolved, resolved.Category != sqlmodel.TypeCategoryUnknown
 }
 
-// enumResolution is the resolution of an enum support function returning a type: never
-// NULL, read-only and neither an aggregate nor a set.
+// enumResolution is the resolution of an enum support function returning a type, which is
+// never NULL, read-only and neither an aggregate nor a set.
 //
 // Takes returnType (sqlmodel.SQLType) which is the type the called function returns.
 //
@@ -125,24 +125,38 @@ func ignoreCatalogue(
 }
 
 // resolveRangeBound types lower and upper of a range as its element type, such as a
-// timestamptz for a tstzrange: NULL for an empty range or an unbounded side, so the bound
-// may be NULL whatever the range. lower and upper of text are the catalogue's.
+// timestamptz for a tstzrange, or NULL for an empty range or an unbounded side, so the
+// bound may be NULL whatever the range. lower and upper of text are the catalogue's.
 //
+// Takes catalogue (*sqlmodel.Catalogue) which supplies declared range identities.
 // Takes argumentTypes ([]sqlmodel.SQLType) which holds the types of the call's arguments.
 //
-// Returns *ast.FunctionResolution which types the call, or nil when the argument is not a
-// built-in range.
+// Returns *ast.FunctionResolution which types the call when the range is known.
 // Returns error which is always nil.
-func resolveRangeBound(argumentTypes []sqlmodel.SQLType) (*ast.FunctionResolution, error) {
+func resolveRangeBound(catalogue *sqlmodel.Catalogue, argumentTypes []sqlmodel.SQLType) (*ast.FunctionResolution, error) {
 	if len(argumentTypes) != 1 || argumentTypes[0].Category != sqlmodel.TypeCategoryRange {
 		return nil, nil
 	}
-	element, known := rangeElementTypes[strings.ToLower(argumentTypes[0].EngineName)]
-	if !known {
-		return nil, nil
+	result := sqlmodel.SQLType{}
+	argument := &argumentTypes[0]
+	if argument.Schema != "" {
+		member := declaredRange(catalogue, argument.Schema, argument.EngineName)
+		if member != nil && member.Multirange {
+			member = declaredRange(catalogue, member.Peer.Schema, member.Peer.Name)
+		}
+		if member == nil || member.Subtype == nil {
+			return nil, nil
+		}
+		result = *member.Subtype
+	} else {
+		element, known := rangeElementTypes[strings.ToLower(argument.EngineName)]
+		if !known {
+			return nil, nil
+		}
+		result = builtinTypeMap[element]
 	}
 	return &ast.FunctionResolution{
-		ReturnType:        builtinTypeMap[element],
+		ReturnType:        result,
 		NullingArgument:   0,
 		NullableBehaviour: sqlmodel.FunctionNullableCalledOnNull,
 		DataAccess:        sqlmodel.DataAccessReadOnly,
@@ -155,21 +169,33 @@ func resolveRangeBound(argumentTypes []sqlmodel.SQLType) (*ast.FunctionResolutio
 // resolveRangeAggregate types range_agg as the multirange of its ranges' type, such as
 // int4multirange for int4range, NULL for a group with no rows.
 //
+// Takes catalogue (*sqlmodel.Catalogue) which supplies declared range identities.
 // Takes argumentTypes ([]sqlmodel.SQLType) which holds the types of the call's arguments.
 //
-// Returns *ast.FunctionResolution which types the call, or nil when the argument is not a
-// built-in range.
+// Returns *ast.FunctionResolution which types the call when the range is known.
 // Returns error which is always nil.
-func resolveRangeAggregate(argumentTypes []sqlmodel.SQLType) (*ast.FunctionResolution, error) {
+func resolveRangeAggregate(catalogue *sqlmodel.Catalogue, argumentTypes []sqlmodel.SQLType) (*ast.FunctionResolution, error) {
 	if len(argumentTypes) == 0 || argumentTypes[0].Category != sqlmodel.TypeCategoryRange {
 		return nil, nil
 	}
-	element, isRange := strings.CutSuffix(strings.ToLower(argumentTypes[0].EngineName), rangeSuffix)
-	if !isRange || strings.HasSuffix(element, "multi") {
-		return nil, nil
+	result := argumentTypes[0]
+	if result.Schema != "" {
+		member := declaredRange(catalogue, result.Schema, result.EngineName)
+		if member == nil {
+			return nil, nil
+		}
+		if !member.Multirange {
+			result.Schema, result.EngineName = member.Peer.Schema, member.Peer.Name
+		}
+	} else {
+		element, isRange := strings.CutSuffix(strings.ToLower(result.EngineName), rangeSuffix)
+		if !isRange || strings.HasSuffix(element, "multi") {
+			return nil, nil
+		}
+		result = sqlmodel.NewSQLType(sqlmodel.TypeCategoryRange, element+multirangeSuffix)
 	}
 	return &ast.FunctionResolution{
-		ReturnType:        sqlmodel.NewSQLType(sqlmodel.TypeCategoryRange, element+multirangeSuffix),
+		ReturnType:        result,
 		NullingArgument:   0,
 		NullableBehaviour: sqlmodel.FunctionNullableCalledOnNull,
 		DataAccess:        sqlmodel.DataAccessReadOnly,
@@ -177,4 +203,22 @@ func resolveRangeAggregate(argumentTypes []sqlmodel.SQLType) (*ast.FunctionResol
 		ReturnsSet:        false,
 		ElementsKnown:     false,
 	}, nil
+}
+
+// declaredRange finds a previously resolved range or multirange by its exact owner.
+//
+// Takes catalogue (*sqlmodel.Catalogue) which holds the resolved schemas, or nil.
+// Takes schema (string) which is the owning schema's name.
+// Takes name (string) which is the range or multirange name.
+//
+// Returns *sqlmodel.RangeType which is the declared range, or nil when none is held.
+func declaredRange(catalogue *sqlmodel.Catalogue, schema, name string) *sqlmodel.RangeType {
+	if catalogue == nil {
+		return nil
+	}
+	owner := catalogue.Schemas[catalogue.Key(schema)]
+	if owner == nil {
+		return nil
+	}
+	return owner.RangeTypes[catalogue.Key(name)]
 }

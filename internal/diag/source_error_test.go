@@ -111,3 +111,27 @@ func TestErrorSeverityRefusesWhatItCannotName(t *testing.T) {
 	_, err := diag.ErrorSeverity(9).MarshalText()
 	require.Error(t, err)
 }
+
+func TestSourceOriginKeepsItsWireNames(t *testing.T) {
+	t.Parallel()
+
+	for origin, name := range map[diag.SourceOrigin]string{
+		diag.OriginMigration: "migration", diag.OriginQuery: "query", diag.OriginSchema: "schema",
+	} {
+		encoded, err := json.Marshal(diag.SourceError{Origin: origin})
+		require.NoError(t, err)
+		require.Contains(t, string(encoded), `"Origin":"`+name+`"`)
+		var decoded diag.SourceError
+		require.NoError(t, json.Unmarshal(encoded, &decoded))
+		require.Equal(t, origin, decoded.Origin)
+	}
+	encoded, err := json.Marshal(diag.SourceError{})
+	require.NoError(t, err)
+	require.NotContains(t, string(encoded), `"Origin"`)
+	var legacy diag.SourceError
+	require.NoError(t, json.Unmarshal([]byte(`{"Filename":"old.sql"}`), &legacy))
+	require.True(t, legacy.Origin.IsZero())
+	require.Error(t, json.Unmarshal([]byte(`{"Origin":"other"}`), &legacy))
+	_, err = json.Marshal(diag.SourceError{Origin: diag.SourceOrigin(255)})
+	require.Error(t, err)
+}

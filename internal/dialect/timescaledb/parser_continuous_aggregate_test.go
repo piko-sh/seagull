@@ -29,6 +29,7 @@ import (
 	"seagull.sh/seagull/internal/dialect/dialectkit"
 	"seagull.sh/seagull/internal/dialect/timescaledb"
 	"seagull.sh/seagull/internal/fault"
+	"seagull.sh/seagull/internal/testkit"
 )
 
 func TestContinuousAggregate_Basic(t *testing.T) {
@@ -43,14 +44,15 @@ func TestContinuousAggregate_Basic(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, statements, 1)
 
-	mutation, err := engine.ApplyDDL(t.Context(), statements[0])
+	mutation, err := engine.ApplyDDL(t.Context(), nil, statements[0])
 	require.NoError(t, err)
 	require.NotNil(t, mutation)
-	assert.Equal(t, ast.MutationCreateView, mutation.Kind)
-	assert.Equal(t, "hourly_temps", mutation.TableName)
-	assert.Equal(t, "true", mutation.EngineSpecific["TIMESCALE_CONTINUOUS_AGGREGATE"])
-	assert.Equal(t, "true", mutation.EngineSpecific["TIMESCALE_CONTINUOUS_FLAG"])
-	assert.NotEmpty(t, mutation.EngineSpecific["TIMESCALE_VIEW_BODY"])
+	assert.Equal(t, ast.MutationCreateView, mutation.Kind())
+	view := testkit.RequireType[*ast.CreateView](t, mutation.Op)
+	assert.Equal(t, "hourly_temps", view.View.Name)
+	assert.Equal(t, "true", view.EngineSpecific["TIMESCALE_CONTINUOUS_AGGREGATE"])
+	assert.Equal(t, "true", view.EngineSpecific["TIMESCALE_CONTINUOUS_FLAG"])
+	assert.NotEmpty(t, view.EngineSpecific["TIMESCALE_VIEW_BODY"])
 }
 
 func TestContinuousAggregate_ViewDefinitionTypesColumns(t *testing.T) {
@@ -65,13 +67,14 @@ func TestContinuousAggregate_ViewDefinitionTypesColumns(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, statements, 1)
 
-	mutation, err := engine.ApplyDDL(t.Context(), statements[0])
+	mutation, err := engine.ApplyDDL(t.Context(), nil, statements[0])
 	require.NoError(t, err)
 	require.NotNil(t, mutation)
-	require.NotNil(t, mutation.ViewDefinition, "continuous aggregate must carry a parsed view definition for column typing")
-	require.Len(t, mutation.ViewDefinition.OutputColumns, 2)
-	assert.Equal(t, "bucket", mutation.ViewDefinition.OutputColumns[0].Name)
-	assert.Equal(t, "avg_temp", mutation.ViewDefinition.OutputColumns[1].Name)
+	view := testkit.RequireType[*ast.CreateView](t, mutation.Op)
+	require.NotNil(t, view.Definition, "continuous aggregate must carry a parsed view definition for column typing")
+	require.Len(t, view.Definition.OutputColumns, 2)
+	assert.Equal(t, "bucket", view.Definition.OutputColumns[0].Name)
+	assert.Equal(t, "avg_temp", view.Definition.OutputColumns[1].Name)
 }
 
 func TestContinuousAggregate_MaterializedOnly(t *testing.T) {
@@ -85,10 +88,10 @@ func TestContinuousAggregate_MaterializedOnly(t *testing.T) {
 	statements, err := engine.ParseStatements(t.Context(), sql)
 	require.NoError(t, err)
 
-	mutation, err := engine.ApplyDDL(t.Context(), statements[0])
+	mutation, err := engine.ApplyDDL(t.Context(), nil, statements[0])
 	require.NoError(t, err)
 	require.NotNil(t, mutation)
-	assert.Equal(t, "true", mutation.EngineSpecific["TIMESCALE_MATERIALIZED_ONLY"])
+	assert.Equal(t, "true", mutation.Op.(*ast.CreateView).EngineSpecific["TIMESCALE_MATERIALIZED_ONLY"])
 }
 
 func TestContinuousAggregate_WithNoData(t *testing.T) {
@@ -102,10 +105,10 @@ func TestContinuousAggregate_WithNoData(t *testing.T) {
 	statements, err := engine.ParseStatements(t.Context(), sql)
 	require.NoError(t, err)
 
-	mutation, err := engine.ApplyDDL(t.Context(), statements[0])
+	mutation, err := engine.ApplyDDL(t.Context(), nil, statements[0])
 	require.NoError(t, err)
 	require.NotNil(t, mutation)
-	assert.Equal(t, "false", mutation.EngineSpecific["TIMESCALE_WITH_DATA"])
+	assert.Equal(t, "false", mutation.Op.(*ast.CreateView).EngineSpecific["TIMESCALE_WITH_DATA"])
 }
 
 func TestContinuousAggregate_SchemaQualified(t *testing.T) {
@@ -119,11 +122,12 @@ func TestContinuousAggregate_SchemaQualified(t *testing.T) {
 	statements, err := engine.ParseStatements(t.Context(), sql)
 	require.NoError(t, err)
 
-	mutation, err := engine.ApplyDDL(t.Context(), statements[0])
+	mutation, err := engine.ApplyDDL(t.Context(), nil, statements[0])
 	require.NoError(t, err)
 	require.NotNil(t, mutation)
-	assert.Equal(t, "analytics", mutation.SchemaName)
-	assert.Equal(t, "hourly_temps", mutation.TableName)
+	view := testkit.RequireType[*ast.CreateView](t, mutation.Op)
+	assert.Equal(t, "analytics", view.View.Schema)
+	assert.Equal(t, "hourly_temps", view.View.Name)
 }
 
 func TestContinuousAggregate_CTEBody(t *testing.T) {
@@ -138,10 +142,10 @@ func TestContinuousAggregate_CTEBody(t *testing.T) {
 	statements, err := engine.ParseStatements(t.Context(), sql)
 	require.NoError(t, err)
 
-	mutation, err := engine.ApplyDDL(t.Context(), statements[0])
+	mutation, err := engine.ApplyDDL(t.Context(), nil, statements[0])
 	require.NoError(t, err)
 	require.NotNil(t, mutation)
-	body := mutation.EngineSpecific["TIMESCALE_VIEW_BODY"]
+	body := mutation.Op.(*ast.CreateView).EngineSpecific["TIMESCALE_VIEW_BODY"]
 	assert.Contains(t, body, "WITH source")
 	assert.Contains(t, body, "GROUP BY bucket")
 }
@@ -157,10 +161,10 @@ func TestContinuousAggregate_PreservesUnknownReloption(t *testing.T) {
 	statements, err := engine.ParseStatements(t.Context(), sql)
 	require.NoError(t, err)
 
-	mutation, err := engine.ApplyDDL(t.Context(), statements[0])
+	mutation, err := engine.ApplyDDL(t.Context(), nil, statements[0])
 	require.NoError(t, err)
 	require.NotNil(t, mutation)
-	assert.Equal(t, "value", mutation.EngineSpecific["TIMESCALE_RELOPTION_TIMESCALEDB.FUTURE_OPTION"],
+	assert.Equal(t, "value", mutation.Op.(*ast.CreateView).EngineSpecific["TIMESCALE_RELOPTION_TIMESCALEDB.FUTURE_OPTION"],
 		"unknown timescaledb.* reloptions must be preserved verbatim")
 }
 
@@ -175,10 +179,10 @@ func TestContinuousAggregate_ViewBodyRoundTripsStringLiterals(t *testing.T) {
 	statements, err := engine.ParseStatements(t.Context(), sql)
 	require.NoError(t, err)
 
-	mutation, err := engine.ApplyDDL(t.Context(), statements[0])
+	mutation, err := engine.ApplyDDL(t.Context(), nil, statements[0])
 	require.NoError(t, err)
 	require.NotNil(t, mutation)
-	body := mutation.EngineSpecific["TIMESCALE_VIEW_BODY"]
+	body := mutation.Op.(*ast.CreateView).EngineSpecific["TIMESCALE_VIEW_BODY"]
 	assert.Contains(t, body, "'1 hour'", "string literals must round-trip with surrounding quotes")
 	assert.Contains(t, body, "'sensor'")
 }
@@ -222,11 +226,11 @@ func TestContinuousAggregate_ViewBodyRoundTripsNonPlainLiterals(t *testing.T) {
 			require.NoError(t, err)
 			require.Len(t, statements, 1)
 
-			mutation, err := engine.ApplyDDL(t.Context(), statements[0])
+			mutation, err := engine.ApplyDDL(t.Context(), nil, statements[0])
 			require.NoError(t, err)
 			require.NotNil(t, mutation)
 
-			body := mutation.EngineSpecific["TIMESCALE_VIEW_BODY"]
+			body := mutation.Op.(*ast.CreateView).EngineSpecific["TIMESCALE_VIEW_BODY"]
 			assert.Contains(t, body, testCase.mustContain,
 				"captured view body must re-wrap non-plain literals with their delimiters, got %q", body)
 		})
@@ -243,10 +247,10 @@ func TestContinuousAggregate_DoesNotClaimWhenContinuousMentionedInBody(t *testin
 	statements, err := engine.ParseStatements(t.Context(), sql)
 	require.NoError(t, err)
 
-	mutation, err := engine.ApplyDDL(t.Context(), statements[0])
+	mutation, err := engine.ApplyDDL(t.Context(), nil, statements[0])
 	require.NoError(t, err)
 	require.NotNil(t, mutation)
-	assert.Empty(t, mutation.EngineSpecific["TIMESCALE_CONTINUOUS_AGGREGATE"])
+	assert.Empty(t, mutation.Op.(*ast.CreateView).EngineSpecific["TIMESCALE_CONTINUOUS_AGGREGATE"])
 }
 
 func TestContinuousAggregate_RegularMaterializedViewUnaffected(t *testing.T) {
@@ -258,10 +262,10 @@ func TestContinuousAggregate_RegularMaterializedViewUnaffected(t *testing.T) {
 	statements, err := engine.ParseStatements(t.Context(), sql)
 	require.NoError(t, err)
 
-	mutation, err := engine.ApplyDDL(t.Context(), statements[0])
+	mutation, err := engine.ApplyDDL(t.Context(), nil, statements[0])
 	require.NoError(t, err)
 	require.NotNil(t, mutation)
-	assert.Empty(t, mutation.EngineSpecific["TIMESCALE_CONTINUOUS_AGGREGATE"])
+	assert.Empty(t, mutation.Op.(*ast.CreateView).EngineSpecific["TIMESCALE_CONTINUOUS_AGGREGATE"])
 }
 
 func TestContinuousAggregate_BareReloptionKeysMeanTrue(t *testing.T) {
@@ -291,14 +295,15 @@ func TestContinuousAggregate_BareReloptionKeysMeanTrue(t *testing.T) {
 			require.NoError(t, err)
 			require.Len(t, statements, 1)
 
-			mutation, err := engine.ApplyDDL(t.Context(), statements[0])
+			mutation, err := engine.ApplyDDL(t.Context(), nil, statements[0])
 
 			require.NoError(t, err)
 			require.NotNil(t, mutation)
-			assert.Equal(t, ast.MutationCreateView, mutation.Kind)
-			assert.Equal(t, "true", mutation.EngineSpecific["TIMESCALE_CONTINUOUS_AGGREGATE"])
-			assert.Equal(t, "true", mutation.EngineSpecific["TIMESCALE_CONTINUOUS_FLAG"])
-			assert.Equal(t, testCase.wantMaterialisedOn, mutation.EngineSpecific["TIMESCALE_MATERIALIZED_ONLY"])
+			assert.Equal(t, ast.MutationCreateView, mutation.Kind())
+			view := testkit.RequireType[*ast.CreateView](t, mutation.Op)
+			assert.Equal(t, "true", view.EngineSpecific["TIMESCALE_CONTINUOUS_AGGREGATE"])
+			assert.Equal(t, "true", view.EngineSpecific["TIMESCALE_CONTINUOUS_FLAG"])
+			assert.Equal(t, testCase.wantMaterialisedOn, view.EngineSpecific["TIMESCALE_MATERIALIZED_ONLY"])
 		})
 	}
 }
@@ -321,12 +326,12 @@ func TestContinuousAggregateWithDataClauseKeepsTypedColumns(t *testing.T) {
 			statements, err := engine.ParseStatements(t.Context(), sql)
 			require.NoError(t, err)
 
-			mutation, err := engine.ApplyDDL(t.Context(), statements[0])
+			mutation, err := engine.ApplyDDL(t.Context(), nil, statements[0])
 			require.NoError(t, err)
 			require.NotNil(t, mutation)
-			require.NotNil(t, mutation.ViewDefinition, "the body before WITH [NO] DATA must still be analysed")
-			names := make([]string, 0, len(mutation.ViewDefinition.OutputColumns))
-			for _, column := range mutation.ViewDefinition.OutputColumns {
+			require.NotNil(t, mutation.Op.(*ast.CreateView).Definition, "the body before WITH [NO] DATA must still be analysed")
+			names := make([]string, 0, len(mutation.Op.(*ast.CreateView).Definition.OutputColumns))
+			for _, column := range mutation.Op.(*ast.CreateView).Definition.OutputColumns {
 				names = append(names, column.Name)
 			}
 			assert.Equal(t, []string{"bucket", "location_id", "mean_temperature", "sample_count"}, names)
@@ -344,12 +349,13 @@ func TestContinuousAggregate_ModernColumnstoreReloptions(t *testing.T) {
 	statements, err := engine.ParseStatements(t.Context(), sql)
 	require.NoError(t, err)
 
-	mutation, err := engine.ApplyDDL(t.Context(), statements[0])
+	mutation, err := engine.ApplyDDL(t.Context(), nil, statements[0])
 	require.NoError(t, err)
 	require.NotNil(t, mutation)
-	assert.Equal(t, "true", mutation.EngineSpecific["TIMESCALE_COLUMNSTORE_ENABLED"])
-	assert.Equal(t, "device_id", mutation.EngineSpecific["TIMESCALE_SEGMENTBY"])
-	assert.Equal(t, "ts DESC", mutation.EngineSpecific["TIMESCALE_ORDERBY"])
+	view := testkit.RequireType[*ast.CreateView](t, mutation.Op)
+	assert.Equal(t, "true", view.EngineSpecific["TIMESCALE_COLUMNSTORE_ENABLED"])
+	assert.Equal(t, "device_id", view.EngineSpecific["TIMESCALE_SEGMENTBY"])
+	assert.Equal(t, "ts DESC", view.EngineSpecific["TIMESCALE_ORDERBY"])
 }
 
 func TestContinuousAggregateBodiesAreKeptWithoutTheirDataClause(t *testing.T) {
@@ -375,8 +381,9 @@ func TestContinuousAggregateBodiesAreKeptWithoutTheirDataClause(t *testing.T) {
 
 			mutation := applyOne(t, timescaledb.New(), header+testCase.body)
 
-			assert.Equal(t, testCase.wantBody, mutation.EngineSpecific["TIMESCALE_VIEW_BODY"])
-			assert.Equal(t, testCase.wantWithData, mutation.EngineSpecific["TIMESCALE_WITH_DATA"])
+			view := testkit.RequireType[*ast.CreateView](t, mutation.Op)
+			assert.Equal(t, testCase.wantBody, view.EngineSpecific["TIMESCALE_VIEW_BODY"])
+			assert.Equal(t, testCase.wantWithData, view.EngineSpecific["TIMESCALE_WITH_DATA"])
 		})
 	}
 }
@@ -401,7 +408,7 @@ func TestAMalformedContinuousAggregateFailsTheStatement(t *testing.T) {
 			statements, err := engine.ParseStatements(t.Context(), testCase.sql)
 			require.NoError(t, err)
 
-			_, err = engine.ApplyDDL(t.Context(), statements[0])
+			_, err = engine.ApplyDDL(t.Context(), nil, statements[0])
 
 			require.NotErrorIs(t, err, fault.ErrPanic)
 			var parseError *dialectkit.ParseError

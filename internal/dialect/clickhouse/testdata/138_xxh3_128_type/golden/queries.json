@@ -1,0 +1,60 @@
+[
+  {
+    "Command": "many",
+    "Filename": "hashes.sql",
+    "Line": 1,
+    "Name": "Hashes",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "payloads",
+            "Schema": "default"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "UInt64",
+          "Unsigned": true,
+          "Width": 64
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "payloads",
+        "SourceTable": "payloads"
+      },
+      {
+        "Name": "hash64",
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "UInt64",
+          "Unsigned": true,
+          "Width": 64
+        }
+      },
+      {
+        "Name": "hash128",
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "UInt128",
+          "Unsigned": true,
+          "Width": 128
+        }
+      },
+      {
+        "Name": "note_hash128",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "UInt128",
+          "Unsigned": true,
+          "Width": 128
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: Hashes, command: many)\nSELECT id, xxh3(body) AS hash64, xxh3_128(body) AS hash128, xxh3_128(note) AS note_hash128 FROM payloads;",
+    "Template": "SELECT ⟨c0:id⟩, ⟨c1 aliased:xxh3(body)⟩ AS hash64, ⟨c2 aliased:xxh3_128(body)⟩ AS hash128, ⟨c3 aliased:xxh3_128(note)⟩ AS note_hash128 FROM payloads;"
+  }
+]

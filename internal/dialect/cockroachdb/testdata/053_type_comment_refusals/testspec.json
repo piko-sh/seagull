@@ -1,0 +1,4 @@
+{
+  "description": "CockroachDB refuses comments on its built-in types and does not accept the PostgreSQL multiword and bracket type grammar in these targets.",
+  "expectedDiagnosticCount": 6
+}

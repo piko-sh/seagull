@@ -52,7 +52,7 @@ func (p *parser) columnListBeforeAs(offset int) bool {
 }
 
 // parseSingleCTE consumes one CTE entry from the WITH list. Returns more=true when the
-// caller should keep iterating because a trailing comma promised another entry;
+// caller should keep iterating because a trailing comma promised another entry, and
 // more=false otherwise.
 //
 // Recognises the optional trailing `MATERIALIZED` and `NOT MATERIALIZED` qualifiers the

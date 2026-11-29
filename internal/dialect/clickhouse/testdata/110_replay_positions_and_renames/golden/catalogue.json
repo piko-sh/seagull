@@ -21,6 +21,233 @@
                 "EngineName": "Int64",
                 "Width": 64
               }
+            },
+            {
+              "GeneratedKind": "engine",
+              "Hidden": true,
+              "IsGenerated": true,
+              "Name": "_part",
+              "Origin": {
+                "Filename": "001_schema.up.sql",
+                "Statement": 12
+              },
+              "SQLType": {
+                "Category": "text",
+                "EngineName": "String"
+              }
+            },
+            {
+              "GeneratedKind": "engine",
+              "Hidden": true,
+              "IsGenerated": true,
+              "Name": "_part_index",
+              "Origin": {
+                "Filename": "001_schema.up.sql",
+                "Statement": 12
+              },
+              "SQLType": {
+                "Category": "integer",
+                "EngineName": "UInt64",
+                "Unsigned": true,
+                "Width": 64
+              }
+            },
+            {
+              "GeneratedKind": "engine",
+              "Hidden": true,
+              "IsGenerated": true,
+              "Name": "_part_starting_offset",
+              "Origin": {
+                "Filename": "001_schema.up.sql",
+                "Statement": 12
+              },
+              "SQLType": {
+                "Category": "integer",
+                "EngineName": "UInt64",
+                "Unsigned": true,
+                "Width": 64
+              }
+            },
+            {
+              "GeneratedKind": "engine",
+              "Hidden": true,
+              "IsGenerated": true,
+              "Name": "_part_uuid",
+              "Origin": {
+                "Filename": "001_schema.up.sql",
+                "Statement": 12
+              },
+              "SQLType": {
+                "Category": "uuid",
+                "EngineName": "UUID"
+              }
+            },
+            {
+              "GeneratedKind": "engine",
+              "Hidden": true,
+              "IsGenerated": true,
+              "Name": "_partition_id",
+              "Origin": {
+                "Filename": "001_schema.up.sql",
+                "Statement": 12
+              },
+              "SQLType": {
+                "Category": "text",
+                "EngineName": "String"
+              }
+            },
+            {
+              "GeneratedKind": "engine",
+              "Hidden": true,
+              "IsGenerated": true,
+              "Name": "_sample_factor",
+              "Origin": {
+                "Filename": "001_schema.up.sql",
+                "Statement": 12
+              },
+              "SQLType": {
+                "Category": "float",
+                "EngineName": "Float64",
+                "Width": 64
+              }
+            },
+            {
+              "GeneratedKind": "engine",
+              "Hidden": true,
+              "IsGenerated": true,
+              "Name": "_part_offset",
+              "Origin": {
+                "Filename": "001_schema.up.sql",
+                "Statement": 12
+              },
+              "SQLType": {
+                "Category": "integer",
+                "EngineName": "UInt64",
+                "Unsigned": true,
+                "Width": 64
+              }
+            },
+            {
+              "GeneratedKind": "engine",
+              "Hidden": true,
+              "IsGenerated": true,
+              "Name": "_part_granule_offset",
+              "Origin": {
+                "Filename": "001_schema.up.sql",
+                "Statement": 12
+              },
+              "SQLType": {
+                "Category": "integer",
+                "EngineName": "UInt64",
+                "Unsigned": true,
+                "Width": 64
+              }
+            },
+            {
+              "GeneratedKind": "engine",
+              "Hidden": true,
+              "IsGenerated": true,
+              "Name": "_part_data_version",
+              "Origin": {
+                "Filename": "001_schema.up.sql",
+                "Statement": 12
+              },
+              "SQLType": {
+                "Category": "integer",
+                "EngineName": "UInt64",
+                "Unsigned": true,
+                "Width": 64
+              }
+            },
+            {
+              "GeneratedKind": "engine",
+              "Hidden": true,
+              "IsGenerated": true,
+              "Name": "_disk_name",
+              "Origin": {
+                "Filename": "001_schema.up.sql",
+                "Statement": 12
+              },
+              "SQLType": {
+                "Category": "text",
+                "EngineName": "String"
+              }
+            },
+            {
+              "GeneratedKind": "engine",
+              "Hidden": true,
+              "IsGenerated": true,
+              "Name": "_row_exists",
+              "Origin": {
+                "Filename": "001_schema.up.sql",
+                "Statement": 12
+              },
+              "SQLType": {
+                "Category": "integer",
+                "EngineName": "UInt8",
+                "Unsigned": true,
+                "Width": 8
+              }
+            },
+            {
+              "GeneratedKind": "engine",
+              "Hidden": true,
+              "IsGenerated": true,
+              "Name": "_block_number",
+              "Origin": {
+                "Filename": "001_schema.up.sql",
+                "Statement": 12
+              },
+              "SQLType": {
+                "Category": "integer",
+                "EngineName": "UInt64",
+                "Unsigned": true,
+                "Width": 64
+              }
+            },
+            {
+              "GeneratedKind": "engine",
+              "Hidden": true,
+              "IsGenerated": true,
+              "Name": "_block_offset",
+              "Origin": {
+                "Filename": "001_schema.up.sql",
+                "Statement": 12
+              },
+              "SQLType": {
+                "Category": "integer",
+                "EngineName": "UInt64",
+                "Unsigned": true,
+                "Width": 64
+              }
+            },
+            {
+              "GeneratedKind": "engine",
+              "Hidden": true,
+              "IsGenerated": true,
+              "Name": "_table",
+              "Origin": {
+                "Filename": "001_schema.up.sql",
+                "Statement": 12
+              },
+              "SQLType": {
+                "Category": "text",
+                "EngineName": "String"
+              }
+            },
+            {
+              "GeneratedKind": "engine",
+              "Hidden": true,
+              "IsGenerated": true,
+              "Name": "_database",
+              "Origin": {
+                "Filename": "001_schema.up.sql",
+                "Statement": 12
+              },
+              "SQLType": {
+                "Category": "text",
+                "EngineName": "String"
+              }
             }
           ],
           "Name": "moved",
@@ -56,6 +283,233 @@
             {
               "GeneratedKind": "none",
               "Name": "label",
+              "Origin": {
+                "Filename": "001_schema.up.sql",
+                "Statement": 8
+              },
+              "SQLType": {
+                "Category": "text",
+                "EngineName": "String"
+              }
+            },
+            {
+              "GeneratedKind": "engine",
+              "Hidden": true,
+              "IsGenerated": true,
+              "Name": "_part",
+              "Origin": {
+                "Filename": "001_schema.up.sql",
+                "Statement": 8
+              },
+              "SQLType": {
+                "Category": "text",
+                "EngineName": "String"
+              }
+            },
+            {
+              "GeneratedKind": "engine",
+              "Hidden": true,
+              "IsGenerated": true,
+              "Name": "_part_index",
+              "Origin": {
+                "Filename": "001_schema.up.sql",
+                "Statement": 8
+              },
+              "SQLType": {
+                "Category": "integer",
+                "EngineName": "UInt64",
+                "Unsigned": true,
+                "Width": 64
+              }
+            },
+            {
+              "GeneratedKind": "engine",
+              "Hidden": true,
+              "IsGenerated": true,
+              "Name": "_part_starting_offset",
+              "Origin": {
+                "Filename": "001_schema.up.sql",
+                "Statement": 8
+              },
+              "SQLType": {
+                "Category": "integer",
+                "EngineName": "UInt64",
+                "Unsigned": true,
+                "Width": 64
+              }
+            },
+            {
+              "GeneratedKind": "engine",
+              "Hidden": true,
+              "IsGenerated": true,
+              "Name": "_part_uuid",
+              "Origin": {
+                "Filename": "001_schema.up.sql",
+                "Statement": 8
+              },
+              "SQLType": {
+                "Category": "uuid",
+                "EngineName": "UUID"
+              }
+            },
+            {
+              "GeneratedKind": "engine",
+              "Hidden": true,
+              "IsGenerated": true,
+              "Name": "_partition_id",
+              "Origin": {
+                "Filename": "001_schema.up.sql",
+                "Statement": 8
+              },
+              "SQLType": {
+                "Category": "text",
+                "EngineName": "String"
+              }
+            },
+            {
+              "GeneratedKind": "engine",
+              "Hidden": true,
+              "IsGenerated": true,
+              "Name": "_sample_factor",
+              "Origin": {
+                "Filename": "001_schema.up.sql",
+                "Statement": 8
+              },
+              "SQLType": {
+                "Category": "float",
+                "EngineName": "Float64",
+                "Width": 64
+              }
+            },
+            {
+              "GeneratedKind": "engine",
+              "Hidden": true,
+              "IsGenerated": true,
+              "Name": "_part_offset",
+              "Origin": {
+                "Filename": "001_schema.up.sql",
+                "Statement": 8
+              },
+              "SQLType": {
+                "Category": "integer",
+                "EngineName": "UInt64",
+                "Unsigned": true,
+                "Width": 64
+              }
+            },
+            {
+              "GeneratedKind": "engine",
+              "Hidden": true,
+              "IsGenerated": true,
+              "Name": "_part_granule_offset",
+              "Origin": {
+                "Filename": "001_schema.up.sql",
+                "Statement": 8
+              },
+              "SQLType": {
+                "Category": "integer",
+                "EngineName": "UInt64",
+                "Unsigned": true,
+                "Width": 64
+              }
+            },
+            {
+              "GeneratedKind": "engine",
+              "Hidden": true,
+              "IsGenerated": true,
+              "Name": "_part_data_version",
+              "Origin": {
+                "Filename": "001_schema.up.sql",
+                "Statement": 8
+              },
+              "SQLType": {
+                "Category": "integer",
+                "EngineName": "UInt64",
+                "Unsigned": true,
+                "Width": 64
+              }
+            },
+            {
+              "GeneratedKind": "engine",
+              "Hidden": true,
+              "IsGenerated": true,
+              "Name": "_disk_name",
+              "Origin": {
+                "Filename": "001_schema.up.sql",
+                "Statement": 8
+              },
+              "SQLType": {
+                "Category": "text",
+                "EngineName": "String"
+              }
+            },
+            {
+              "GeneratedKind": "engine",
+              "Hidden": true,
+              "IsGenerated": true,
+              "Name": "_row_exists",
+              "Origin": {
+                "Filename": "001_schema.up.sql",
+                "Statement": 8
+              },
+              "SQLType": {
+                "Category": "integer",
+                "EngineName": "UInt8",
+                "Unsigned": true,
+                "Width": 8
+              }
+            },
+            {
+              "GeneratedKind": "engine",
+              "Hidden": true,
+              "IsGenerated": true,
+              "Name": "_block_number",
+              "Origin": {
+                "Filename": "001_schema.up.sql",
+                "Statement": 8
+              },
+              "SQLType": {
+                "Category": "integer",
+                "EngineName": "UInt64",
+                "Unsigned": true,
+                "Width": 64
+              }
+            },
+            {
+              "GeneratedKind": "engine",
+              "Hidden": true,
+              "IsGenerated": true,
+              "Name": "_block_offset",
+              "Origin": {
+                "Filename": "001_schema.up.sql",
+                "Statement": 8
+              },
+              "SQLType": {
+                "Category": "integer",
+                "EngineName": "UInt64",
+                "Unsigned": true,
+                "Width": 64
+              }
+            },
+            {
+              "GeneratedKind": "engine",
+              "Hidden": true,
+              "IsGenerated": true,
+              "Name": "_table",
+              "Origin": {
+                "Filename": "001_schema.up.sql",
+                "Statement": 8
+              },
+              "SQLType": {
+                "Category": "text",
+                "EngineName": "String"
+              }
+            },
+            {
+              "GeneratedKind": "engine",
+              "Hidden": true,
+              "IsGenerated": true,
+              "Name": "_database",
               "Origin": {
                 "Filename": "001_schema.up.sql",
                 "Statement": 8
@@ -142,6 +596,233 @@
                 "EngineName": "Int32",
                 "Width": 32
               }
+            },
+            {
+              "GeneratedKind": "engine",
+              "Hidden": true,
+              "IsGenerated": true,
+              "Name": "_part",
+              "Origin": {
+                "Filename": "001_schema.up.sql",
+                "Statement": 1
+              },
+              "SQLType": {
+                "Category": "text",
+                "EngineName": "String"
+              }
+            },
+            {
+              "GeneratedKind": "engine",
+              "Hidden": true,
+              "IsGenerated": true,
+              "Name": "_part_index",
+              "Origin": {
+                "Filename": "001_schema.up.sql",
+                "Statement": 1
+              },
+              "SQLType": {
+                "Category": "integer",
+                "EngineName": "UInt64",
+                "Unsigned": true,
+                "Width": 64
+              }
+            },
+            {
+              "GeneratedKind": "engine",
+              "Hidden": true,
+              "IsGenerated": true,
+              "Name": "_part_starting_offset",
+              "Origin": {
+                "Filename": "001_schema.up.sql",
+                "Statement": 1
+              },
+              "SQLType": {
+                "Category": "integer",
+                "EngineName": "UInt64",
+                "Unsigned": true,
+                "Width": 64
+              }
+            },
+            {
+              "GeneratedKind": "engine",
+              "Hidden": true,
+              "IsGenerated": true,
+              "Name": "_part_uuid",
+              "Origin": {
+                "Filename": "001_schema.up.sql",
+                "Statement": 1
+              },
+              "SQLType": {
+                "Category": "uuid",
+                "EngineName": "UUID"
+              }
+            },
+            {
+              "GeneratedKind": "engine",
+              "Hidden": true,
+              "IsGenerated": true,
+              "Name": "_partition_id",
+              "Origin": {
+                "Filename": "001_schema.up.sql",
+                "Statement": 1
+              },
+              "SQLType": {
+                "Category": "text",
+                "EngineName": "String"
+              }
+            },
+            {
+              "GeneratedKind": "engine",
+              "Hidden": true,
+              "IsGenerated": true,
+              "Name": "_sample_factor",
+              "Origin": {
+                "Filename": "001_schema.up.sql",
+                "Statement": 1
+              },
+              "SQLType": {
+                "Category": "float",
+                "EngineName": "Float64",
+                "Width": 64
+              }
+            },
+            {
+              "GeneratedKind": "engine",
+              "Hidden": true,
+              "IsGenerated": true,
+              "Name": "_part_offset",
+              "Origin": {
+                "Filename": "001_schema.up.sql",
+                "Statement": 1
+              },
+              "SQLType": {
+                "Category": "integer",
+                "EngineName": "UInt64",
+                "Unsigned": true,
+                "Width": 64
+              }
+            },
+            {
+              "GeneratedKind": "engine",
+              "Hidden": true,
+              "IsGenerated": true,
+              "Name": "_part_granule_offset",
+              "Origin": {
+                "Filename": "001_schema.up.sql",
+                "Statement": 1
+              },
+              "SQLType": {
+                "Category": "integer",
+                "EngineName": "UInt64",
+                "Unsigned": true,
+                "Width": 64
+              }
+            },
+            {
+              "GeneratedKind": "engine",
+              "Hidden": true,
+              "IsGenerated": true,
+              "Name": "_part_data_version",
+              "Origin": {
+                "Filename": "001_schema.up.sql",
+                "Statement": 1
+              },
+              "SQLType": {
+                "Category": "integer",
+                "EngineName": "UInt64",
+                "Unsigned": true,
+                "Width": 64
+              }
+            },
+            {
+              "GeneratedKind": "engine",
+              "Hidden": true,
+              "IsGenerated": true,
+              "Name": "_disk_name",
+              "Origin": {
+                "Filename": "001_schema.up.sql",
+                "Statement": 1
+              },
+              "SQLType": {
+                "Category": "text",
+                "EngineName": "String"
+              }
+            },
+            {
+              "GeneratedKind": "engine",
+              "Hidden": true,
+              "IsGenerated": true,
+              "Name": "_row_exists",
+              "Origin": {
+                "Filename": "001_schema.up.sql",
+                "Statement": 1
+              },
+              "SQLType": {
+                "Category": "integer",
+                "EngineName": "UInt8",
+                "Unsigned": true,
+                "Width": 8
+              }
+            },
+            {
+              "GeneratedKind": "engine",
+              "Hidden": true,
+              "IsGenerated": true,
+              "Name": "_block_number",
+              "Origin": {
+                "Filename": "001_schema.up.sql",
+                "Statement": 1
+              },
+              "SQLType": {
+                "Category": "integer",
+                "EngineName": "UInt64",
+                "Unsigned": true,
+                "Width": 64
+              }
+            },
+            {
+              "GeneratedKind": "engine",
+              "Hidden": true,
+              "IsGenerated": true,
+              "Name": "_block_offset",
+              "Origin": {
+                "Filename": "001_schema.up.sql",
+                "Statement": 1
+              },
+              "SQLType": {
+                "Category": "integer",
+                "EngineName": "UInt64",
+                "Unsigned": true,
+                "Width": 64
+              }
+            },
+            {
+              "GeneratedKind": "engine",
+              "Hidden": true,
+              "IsGenerated": true,
+              "Name": "_table",
+              "Origin": {
+                "Filename": "001_schema.up.sql",
+                "Statement": 1
+              },
+              "SQLType": {
+                "Category": "text",
+                "EngineName": "String"
+              }
+            },
+            {
+              "GeneratedKind": "engine",
+              "Hidden": true,
+              "IsGenerated": true,
+              "Name": "_database",
+              "Origin": {
+                "Filename": "001_schema.up.sql",
+                "Statement": 1
+              },
+              "SQLType": {
+                "Category": "text",
+                "EngineName": "String"
+              }
             }
           ],
           "Name": "placed",
@@ -180,6 +861,233 @@
                 "Category": "text",
                 "EngineName": "String"
               }
+            },
+            {
+              "GeneratedKind": "engine",
+              "Hidden": true,
+              "IsGenerated": true,
+              "Name": "_part",
+              "Origin": {
+                "Filename": "001_schema.up.sql",
+                "Statement": 9
+              },
+              "SQLType": {
+                "Category": "text",
+                "EngineName": "String"
+              }
+            },
+            {
+              "GeneratedKind": "engine",
+              "Hidden": true,
+              "IsGenerated": true,
+              "Name": "_part_index",
+              "Origin": {
+                "Filename": "001_schema.up.sql",
+                "Statement": 9
+              },
+              "SQLType": {
+                "Category": "integer",
+                "EngineName": "UInt64",
+                "Unsigned": true,
+                "Width": 64
+              }
+            },
+            {
+              "GeneratedKind": "engine",
+              "Hidden": true,
+              "IsGenerated": true,
+              "Name": "_part_starting_offset",
+              "Origin": {
+                "Filename": "001_schema.up.sql",
+                "Statement": 9
+              },
+              "SQLType": {
+                "Category": "integer",
+                "EngineName": "UInt64",
+                "Unsigned": true,
+                "Width": 64
+              }
+            },
+            {
+              "GeneratedKind": "engine",
+              "Hidden": true,
+              "IsGenerated": true,
+              "Name": "_part_uuid",
+              "Origin": {
+                "Filename": "001_schema.up.sql",
+                "Statement": 9
+              },
+              "SQLType": {
+                "Category": "uuid",
+                "EngineName": "UUID"
+              }
+            },
+            {
+              "GeneratedKind": "engine",
+              "Hidden": true,
+              "IsGenerated": true,
+              "Name": "_partition_id",
+              "Origin": {
+                "Filename": "001_schema.up.sql",
+                "Statement": 9
+              },
+              "SQLType": {
+                "Category": "text",
+                "EngineName": "String"
+              }
+            },
+            {
+              "GeneratedKind": "engine",
+              "Hidden": true,
+              "IsGenerated": true,
+              "Name": "_sample_factor",
+              "Origin": {
+                "Filename": "001_schema.up.sql",
+                "Statement": 9
+              },
+              "SQLType": {
+                "Category": "float",
+                "EngineName": "Float64",
+                "Width": 64
+              }
+            },
+            {
+              "GeneratedKind": "engine",
+              "Hidden": true,
+              "IsGenerated": true,
+              "Name": "_part_offset",
+              "Origin": {
+                "Filename": "001_schema.up.sql",
+                "Statement": 9
+              },
+              "SQLType": {
+                "Category": "integer",
+                "EngineName": "UInt64",
+                "Unsigned": true,
+                "Width": 64
+              }
+            },
+            {
+              "GeneratedKind": "engine",
+              "Hidden": true,
+              "IsGenerated": true,
+              "Name": "_part_granule_offset",
+              "Origin": {
+                "Filename": "001_schema.up.sql",
+                "Statement": 9
+              },
+              "SQLType": {
+                "Category": "integer",
+                "EngineName": "UInt64",
+                "Unsigned": true,
+                "Width": 64
+              }
+            },
+            {
+              "GeneratedKind": "engine",
+              "Hidden": true,
+              "IsGenerated": true,
+              "Name": "_part_data_version",
+              "Origin": {
+                "Filename": "001_schema.up.sql",
+                "Statement": 9
+              },
+              "SQLType": {
+                "Category": "integer",
+                "EngineName": "UInt64",
+                "Unsigned": true,
+                "Width": 64
+              }
+            },
+            {
+              "GeneratedKind": "engine",
+              "Hidden": true,
+              "IsGenerated": true,
+              "Name": "_disk_name",
+              "Origin": {
+                "Filename": "001_schema.up.sql",
+                "Statement": 9
+              },
+              "SQLType": {
+                "Category": "text",
+                "EngineName": "String"
+              }
+            },
+            {
+              "GeneratedKind": "engine",
+              "Hidden": true,
+              "IsGenerated": true,
+              "Name": "_row_exists",
+              "Origin": {
+                "Filename": "001_schema.up.sql",
+                "Statement": 9
+              },
+              "SQLType": {
+                "Category": "integer",
+                "EngineName": "UInt8",
+                "Unsigned": true,
+                "Width": 8
+              }
+            },
+            {
+              "GeneratedKind": "engine",
+              "Hidden": true,
+              "IsGenerated": true,
+              "Name": "_block_number",
+              "Origin": {
+                "Filename": "001_schema.up.sql",
+                "Statement": 9
+              },
+              "SQLType": {
+                "Category": "integer",
+                "EngineName": "UInt64",
+                "Unsigned": true,
+                "Width": 64
+              }
+            },
+            {
+              "GeneratedKind": "engine",
+              "Hidden": true,
+              "IsGenerated": true,
+              "Name": "_block_offset",
+              "Origin": {
+                "Filename": "001_schema.up.sql",
+                "Statement": 9
+              },
+              "SQLType": {
+                "Category": "integer",
+                "EngineName": "UInt64",
+                "Unsigned": true,
+                "Width": 64
+              }
+            },
+            {
+              "GeneratedKind": "engine",
+              "Hidden": true,
+              "IsGenerated": true,
+              "Name": "_table",
+              "Origin": {
+                "Filename": "001_schema.up.sql",
+                "Statement": 9
+              },
+              "SQLType": {
+                "Category": "text",
+                "EngineName": "String"
+              }
+            },
+            {
+              "GeneratedKind": "engine",
+              "Hidden": true,
+              "IsGenerated": true,
+              "Name": "_database",
+              "Origin": {
+                "Filename": "001_schema.up.sql",
+                "Statement": 9
+              },
+              "SQLType": {
+                "Category": "text",
+                "EngineName": "String"
+              }
             }
           ],
           "Name": "view_source",
@@ -207,6 +1115,13 @@
                 "Category": "integer",
                 "EngineName": "Int64",
                 "Width": 64
+              },
+              "Source": {
+                "Column": "id",
+                "Table": {
+                  "Name": "view_source",
+                  "Schema": "default"
+                }
               }
             },
             {
@@ -219,6 +1134,13 @@
               "SQLType": {
                 "Category": "text",
                 "EngineName": "String"
+              },
+              "Source": {
+                "Column": "label",
+                "Table": {
+                  "Name": "view_source",
+                  "Schema": "default"
+                }
               }
             }
           ],

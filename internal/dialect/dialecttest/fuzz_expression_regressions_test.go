@@ -55,7 +55,7 @@ func TestNegativeCastResultTypesAcrossDialects(t *testing.T) {
 }
 
 func TestNumericPrefixesPreserveConstantAndRuntimeTypes(t *testing.T) {
-	for _, engine := range []dialect.DialectPort{mysql.New(), mariadb.New(), mariadb.New(mysql.WithName("custom"))} {
+	for _, engine := range []dialect.DialectPort{mysql.New(), mariadb.New(), mariadb.New(mysql.Options.WithName("custom"))} {
 		t.Run(engine.Info().Name, func(t *testing.T) {
 			for _, expression := range []string{
 				"-CAST(-8.0 AS SIGNED)", "-CAST(-8e0 AS SIGNED)", "-CAST(-8.5 AS SIGNED)",
@@ -108,7 +108,7 @@ func expressionQuery(t *testing.T, engine dialect.DialectPort, schema, source st
 		path.Join(migrationDirectory, "001_schema.up.sql"): &fstest.MapFile{Data: []byte(schema)},
 		path.Join(queryDirectory, "query.sql"):             &fstest.MapFile{Data: []byte(source)},
 	}
-	report, err := generator.Vet(t.Context(), fuzzInput(files))
+	report, err := generator.Preflight(t.Context(), fuzzInput(files))
 	require.NoError(t, err)
 	for _, diagnostic := range report.Diagnostics {
 		require.NotEqual(t, diag.SeverityError, diagnostic.Severity, "%+v", diagnostic)
@@ -118,7 +118,7 @@ func expressionQuery(t *testing.T, engine dialect.DialectPort, schema, source st
 }
 
 func TestBoundNegationPreservesParameterTypes(t *testing.T) {
-	for _, engine := range []dialect.DialectPort{mysql.New(), mariadb.New(), mariadb.New(mysql.WithName("renamed"))} {
+	for _, engine := range []dialect.DialectPort{mysql.New(), mariadb.New(), mariadb.New(mysql.Options.WithName("renamed"))} {
 		t.Run(engine.Info().Name, func(t *testing.T) {
 			for _, expression := range []string{
 				"-CAST(? AS SIGNED)", "-CAST(? AS UNSIGNED)", "-(CAST(? AS SIGNED)-2)",

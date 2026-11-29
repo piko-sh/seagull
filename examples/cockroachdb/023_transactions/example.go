@@ -47,9 +47,9 @@ type sqlStateError interface {
 }
 
 // run opens two accounts in a transaction it manages itself, then makes two transfers
-// with RunInTx: one commits, and one breaks the balance check part-way and rolls back.
-// Last, it pays interest with a read-then-write transaction that another client's deposit
-// interrupts, which CockroachDB aborts and retrySerialisable runs again.
+// with RunInTx, where one commits and one breaks the balance check part-way and rolls
+// back. Last, it pays interest with a read-then-write transaction that another client's
+// deposit interrupts, which CockroachDB aborts and retrySerialisable runs again.
 //
 // Takes database (*sql.DB) which is a migrated database.
 // Takes output (io.Writer) which receives each step and the balances.
@@ -142,7 +142,7 @@ func openAccounts(ctx context.Context, database *sql.DB, queries *store.Queries)
 // Takes to (int64) which is the account to credit.
 // Takes amount (int64) which is the sum to move, in pence.
 //
-// Returns error when either update fails; the transaction is then rolled back.
+// Returns error when either update fails, and the transaction is then rolled back.
 func transfer(ctx context.Context, database *sql.DB, queries *store.Queries, from, to, amount int64) error {
 	return queries.RunInTx(ctx, database, func(inTransaction *store.Queries) error {
 		if err := inTransaction.Deposit(ctx, store.DepositParams{Amount: amount, ID: to}); err != nil {
@@ -189,8 +189,8 @@ func payInterest(ctx context.Context, database *sql.DB, queries *store.Queries, 
 // time CockroachDB aborts the transaction with SQLSTATE 40001, up to maxAttempts.
 //
 // The generated RunInTx commits or rolls back once and returns the error, so on
-// CockroachDB a caller retries itself. work must be safe to run more than once: each
-// attempt starts again from its first read, and anything work does outside the
+// CockroachDB a caller retries itself. work must be safe to run more than once, because
+// each attempt starts again from its first read, and anything work does outside the
 // transaction happens once per attempt. Under heavy contention, wait a short, jittered
 // while between attempts as well.
 //

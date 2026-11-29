@@ -33,6 +33,7 @@ import (
 	emit_clickhouse "seagull.sh/seagull/internal/emit/clickhouse"
 	"seagull.sh/seagull/internal/emit/databasesql"
 	"seagull.sh/seagull/internal/emit/pgx"
+	"seagull.sh/seagull/internal/gomodel"
 	"seagull.sh/seagull/internal/sqlmodel"
 )
 
@@ -305,7 +306,8 @@ func declaredParametersFollowColumnOverrides(t *testing.T) (bool, string) {
 	for _, query := range generated.queries {
 		restating := strings.HasSuffix(query.Name, "Restated")
 		for _, parameter := range query.Parameters {
-			overridden := parameter.GoTypeOverride != nil && parameter.GoTypeOverride.Name == override.GoName
+			chosen := gomodel.ParameterOverride(generated.types, &parameter)
+			overridden := chosen != nil && chosen.Name == override.GoName
 			if overridden != restating {
 				wrong = append(wrong, fmt.Sprintf("%s @p%d overridden %t", query.Name, parameter.Number, overridden))
 			}
@@ -326,7 +328,8 @@ func projectionsFollowColumnOverrides(t *testing.T) (bool, string) {
 	for _, query := range generated.queries {
 		restating := strings.HasSuffix(query.Name, "Restated")
 		for _, column := range query.OutputColumns {
-			overridden := column.GoTypeOverride != nil && column.GoTypeOverride.Name == override.GoName
+			chosen := gomodel.OutputOverride(generated.types, &column)
+			overridden := chosen != nil && chosen.Name == override.GoName
 			if overridden != restating {
 				wrong = append(wrong, fmt.Sprintf("%s %s overridden %t", query.Name, column.Name, overridden))
 			}
@@ -406,7 +409,7 @@ func TestTypeCheckReportsRealErrorsOnly(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
 
-			problems := typeCheck(t, []sqlmodel.GeneratedFile{
+			problems := typeCheck(t, []gomodel.GeneratedFile{
 				{Name: "value.go", Content: []byte(testCase.source)},
 				{Name: "schema.sql", Content: []byte("not go")},
 			})

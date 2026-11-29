@@ -7,6 +7,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "timed",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "UInt64",
@@ -19,6 +26,13 @@
       },
       {
         "Name": "micro_ts",
+        "Origin": {
+          "Column": "micro_ts",
+          "Table": {
+            "Name": "timed",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "temporal",
           "EngineName": "DateTime64",
@@ -32,6 +46,13 @@
       },
       {
         "Name": "nano_ts",
+        "Origin": {
+          "Column": "nano_ts",
+          "Table": {
+            "Name": "timed",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "temporal",
           "EngineName": "DateTime64",
@@ -50,6 +71,13 @@
         "Kind": "none",
         "Name": "id",
         "Number": 1,
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "timed",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "UInt64",

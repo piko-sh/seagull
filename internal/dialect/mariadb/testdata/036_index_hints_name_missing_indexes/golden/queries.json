@@ -1,0 +1,171 @@
+[
+  {
+    "Command": "many",
+    "Filename": "hinted.sql",
+    "Line": 1,
+    "Name": "UseExisting",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "keyed"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int",
+          "Width": 32
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "keyed",
+        "SourceTable": "keyed"
+      }
+    ],
+    "ReadOnly": true,
+    "ResultShape": {
+      "Named": [
+        0
+      ]
+    },
+    "SQL": "-- sgl.query(name: UseExisting, command: many)\nSELECT id FROM keyed USE INDEX (b, b_2, c, fk_named) FORCE INDEX FOR ORDER BY (PRIMARY) IGNORE KEY (a, uq_named, IDX_LATER)\nORDER BY id;",
+    "Template": "SELECT ⟨c0:id⟩ FROM keyed USE INDEX (b, b_2, c, fk_named) FORCE INDEX FOR ORDER BY (PRIMARY) IGNORE KEY (a, uq_named, IDX_LATER)\\nORDER BY id;"
+  },
+  {
+    "Command": "many",
+    "Filename": "hinted.sql",
+    "Line": 5,
+    "Name": "UseMissing",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "keyed"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int",
+          "Width": 32
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "keyed",
+        "SourceTable": "keyed"
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: UseMissing, command: many)\nSELECT id FROM keyed USE INDEX (missing_index);",
+    "Template": "SELECT ⟨c0:id⟩ FROM keyed USE INDEX (missing_index);"
+  },
+  {
+    "Command": "many",
+    "Filename": "hinted.sql",
+    "Line": 8,
+    "Name": "ForeignKeyName",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "keyed"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int",
+          "Width": 32
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "keyed",
+        "SourceTable": "keyed"
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: ForeignKeyName, command: many)\nSELECT id FROM keyed IGNORE INDEX (keyed_ibfk_1);",
+    "Template": "SELECT ⟨c0:id⟩ FROM keyed IGNORE INDEX (keyed_ibfk_1);"
+  },
+  {
+    "Command": "many",
+    "Filename": "hinted.sql",
+    "Line": 11,
+    "Name": "ViewHint",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "keyed_view"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int",
+          "Width": 32
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "keyed_view",
+        "SourceTable": "keyed_view"
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: ViewHint, command: many)\nSELECT id FROM keyed_view USE INDEX (b);",
+    "Template": "SELECT ⟨c0:id⟩ FROM keyed_view USE INDEX (b);"
+  },
+  {
+    "Command": "exec",
+    "Filename": "hinted.sql",
+    "Line": 14,
+    "Name": "UpdateMissing",
+    "SQL": "-- sgl.query(name: UpdateMissing, command: exec)\nUPDATE keyed FORCE INDEX (missing_index) SET b = 1 WHERE id = 1;",
+    "Template": "UPDATE keyed FORCE INDEX (missing_index) SET b = 1 WHERE id = 1;"
+  },
+  {
+    "Command": "exec",
+    "Filename": "hinted.sql",
+    "Line": 17,
+    "Name": "DeleteHinted",
+    "SQL": "-- sgl.query(name: DeleteHinted, command: exec)\nDELETE FROM keyed USE INDEX (b) WHERE id = 1;",
+    "Template": "DELETE FROM keyed USE INDEX (b) WHERE id = 1;"
+  },
+  {
+    "Command": "exec",
+    "Filename": "hinted.sql",
+    "Line": 20,
+    "Name": "DeleteMissing",
+    "SQL": "-- sgl.query(name: DeleteMissing, command: exec)\nDELETE FROM keyed AS k IGNORE INDEX (missing_index) WHERE k.id = 1;",
+    "Template": "DELETE FROM keyed AS k IGNORE INDEX (missing_index) WHERE k.id = 1;"
+  },
+  {
+    "Command": "many",
+    "Filename": "hinted.sql",
+    "Line": 23,
+    "Name": "CommonTableHint",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "keyed"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int",
+          "Width": 32
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "recent",
+        "SourceTable": "recent"
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: CommonTableHint, command: many)\nWITH recent AS (SELECT id FROM keyed) SELECT id FROM recent USE INDEX (PRIMARY);",
+    "Template": "WITH recent AS (SELECT id FROM keyed) SELECT ⟨c0:id⟩ FROM recent USE INDEX (PRIMARY);"
+  }
+]

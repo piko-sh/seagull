@@ -31,13 +31,17 @@ import (
 	"seagull.sh/seagull/sdk/dialect"
 )
 
-// assembledDatabase retains the validated dialect and immutable base options.
+// assembledDatabase holds the validated generator and the dialect selected for one
+// database.
 type assembledDatabase struct {
+	// generator supplies the shared settings and the migrations-only schema.
+	generator *seagull.Generator
+
+	// info describes the dialect for driver, schema source and backend selection.
+	info *dialect.Facts
+
 	// dialect is the validated SQL dialect implementation.
 	dialect dialect.Dialect
-
-	// options holds immutable base settings to copy for each session.
-	options []seagull.Option
 }
 
 // project is a loaded configuration and the databases one command works on.
@@ -71,11 +75,26 @@ func (p *project) directory() string {
 // Returns error when the file cannot be found or read, is invalid, names an unknown
 // dialect or driver, or has no database of that name.
 func (inv *invocation) loadProject(database string) (*project, error) {
+	return inv.readProject(database, false)
+}
+
+// readProject validates and selects project databases before opening SQL sources.
+//
+// Takes database (string) which selects one database or all when empty.
+// Takes analysisOnly (bool) which selects SQL-only validation.
+//
+// Returns *project which identifies the selected databases.
+// Returns error when the file, selection or settings are invalid.
+func (inv *invocation) readProject(database string, analysisOnly bool) (*project, error) {
 	path, err := inv.configFile()
 	if err != nil {
 		return nil, err
 	}
-	loaded, err := config.Load(path)
+	load := config.Load
+	if analysisOnly {
+		load = config.LoadForAnalysis
+	}
+	loaded, err := load(path)
 	if err != nil {
 		return nil, inv.configurationError(err)
 	}
@@ -83,6 +102,9 @@ func (inv *invocation) loadProject(database string) (*project, error) {
 	for index := range loaded.Databases {
 		inv.redactor.Add(loaded.Databases[index].Migrate.DSN)
 		inv.redactor.Add(loaded.Databases[index].SchemaFrom)
+		if analysisOnly {
+			continue
+		}
 		built, err := inv.checkDatabase(loaded, &loaded.Databases[index])
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", inv.display(path), err)
@@ -97,7 +119,7 @@ func (inv *invocation) loadProject(database string) (*project, error) {
 }
 
 // configurationError names the configuration file in an error from config.Load the way
-// sgl prints every path: relative to the working directory when it is inside it.
+// sgl prints every path, relative to the working directory when it is inside it.
 //
 // Takes err (error) which is the failure.
 //
@@ -110,8 +132,8 @@ func (inv *invocation) configurationError(err error) error {
 	return fmt.Errorf("%s: %w", inv.display(fileErr.Path), fileErr.Err)
 }
 
-// configFile returns the configuration file: the -c path, or the one found by searching
-// upwards from the working directory.
+// configFile returns the configuration file, either the -c path or the one found by
+// searching upwards from the working directory.
 //
 // Returns string which is the file's path.
 // Returns error which wraps config.ErrNotFound when there is none.
@@ -128,37 +150,24 @@ func (inv *invocation) configFile() (string, error) {
 // Takes configuration (*config.Config) which holds the directive prefixes.
 // Takes database (*config.Database) which is checked.
 //
-// Returns assembledDatabase which holds the validated dialect and base options.
+// Returns assembledDatabase which holds the validated dialect, metadata and generator.
 // Returns error when configuration or generator validation fails.
 func (inv *invocation) checkDatabase(configuration *config.Config, database *config.Database) (assembledDatabase, error) {
-	assembled, err := inv.assembleDatabase(configuration, database)
+	built, err := inv.buildDialect(database)
 	if err != nil {
 		return assembledDatabase{}, err
 	}
-	if _, err := seagull.New(assembled.dialect, assembled.options...); err != nil {
-		return assembledDatabase{}, usageError("database %q: %w", database.Name, err)
-	}
-	return assembled, nil
-}
-
-// assembleDatabase creates a database's dialect and the generator options its
-// configuration sets.
-//
-// Takes configuration (*config.Config) which holds the directive prefixes.
-// Takes database (*config.Database) which is assembled.
-//
-// Returns assembledDatabase which holds the dialect and base options.
-// Returns error which is a usage error when the dialect, the driver or a Go type in the
-// configuration cannot be used.
-func (inv *invocation) assembleDatabase(configuration *config.Config, database *config.Database) (assembledDatabase, error) {
-	if err := inv.knownDialect(database); err != nil {
-		return assembledDatabase{}, err
-	}
-	options, built, err := assemble.Options(configuration, database, inv.factories())
+	info := new(built.Info())
+	options, err := assemble.GeneratorOptions(configuration, database, info, inv.factories())
 	if err != nil {
 		return assembledDatabase{}, asUsageError(err)
 	}
-	return assembledDatabase{dialect: built, options: options}, nil
+	options = append(options, seagull.WithLogger(inv.generatorLogger), seagull.WithSkipFailingQueries())
+	generator, err := seagull.New(built, options...)
+	if err != nil {
+		return assembledDatabase{}, usageError("database %q: %w", database.Name, err)
+	}
+	return assembledDatabase{generator: generator, dialect: built, info: info}, nil
 }
 
 // factories returns the dialects and emitters registered with this binary.

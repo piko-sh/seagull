@@ -35,14 +35,14 @@ const (
 	maxMacroTypingDepth = 8
 
 	// maxMacroTypingCalls bounds how many macro calls one resolution types in all, across
-	// every body it follows, so macros that each call many others cannot multiply the work;
-	// once spent, every further call is left untyped.
+	// every body it follows, so macros that each call many others cannot multiply the work.
+	// Once spent, every further call is left untyped.
 	maxMacroTypingCalls = 256
 )
 
-// macroTyping is what one resolution shares across the macro bodies it types: the bodies
-// parsed so far, the types already worked out for each macro and argument types, the
-// macros being typed, and the calls typed so far.
+// macroTyping is the state one resolution shares across the macro bodies it types. It
+// holds the bodies parsed so far, the types already worked out for each macro and
+// argument types, the macros being typed, and the calls typed so far.
 type macroTyping struct {
 	// engine supplies the type normaliser, the operator typing and the built-in functions.
 	engine *Dialect
@@ -218,7 +218,7 @@ func (typer *macroTyper) typeOf(ctx context.Context, expression ast.Expression) 
 	}
 }
 
-// typeOfStruct types a struct constructor in a macro body as the struct it builds: a
+// typeOfStruct types a struct constructor in a macro body as the struct it builds, with a
 // field for each name, in order, of the type of the value at the same position, each of
 // which may hold NULL. The struct itself is never NULL, so it is not strict.
 //
@@ -240,7 +240,7 @@ func (typer *macroTyper) typeOfStruct(ctx context.Context, structure *ast.Struct
 	return typedExpression{sqlType: structType, strict: false}
 }
 
-// typeOfColumn types a name in a macro body: a parameter takes its argument's type, and
+// typeOfColumn types a name in a macro body. A parameter takes its argument's type, and
 // any other name is unknown.
 //
 // Takes column (*ast.ColumnRefExpression) which is the name.
@@ -255,7 +255,7 @@ func (typer *macroTyper) typeOfColumn(column *ast.ColumnRefExpression) typedExpr
 	return typedExpression{sqlType: sqlmodel.NewSQLType(sqlmodel.TypeCategoryUnknown, ""), strict: false}
 }
 
-// typeOfBinary types a binary operator: by DuckDB's operator rules where they fix the
+// typeOfBinary types a binary operator by DuckDB's operator rules where they fix the
 // result, and otherwise by the wider of two numeric operands.
 //
 // Takes expression (*ast.BinaryOpExpression) which is the operator.
@@ -277,9 +277,9 @@ func (typer *macroTyper) typeOfBinary(ctx context.Context, expression *ast.Binar
 	return typedExpression{sqlType: typer.widerNumeric(left.sqlType, right.sqlType), strict: strict}
 }
 
-// widerNumeric returns the type DuckDB gives arithmetic over two numeric operands: the
-// operand of the wider category, a decimal or a float over an integer, and the promoted
-// type within one category.
+// widerNumeric returns the type DuckDB gives arithmetic over two numeric operands, which
+// is the operand of the wider category, a decimal or a float over an integer, and the
+// promoted type within one category.
 //
 // Takes left (sqlmodel.SQLType) which is the left operand's type.
 // Takes right (sqlmodel.SQLType) which is the right operand's type.
@@ -295,7 +295,7 @@ func (typer *macroTyper) widerNumeric(left, right sqlmodel.SQLType) sqlmodel.SQL
 	return left
 }
 
-// typeOfUnary types a unary operator: NOT as a boolean, and a sign as its operand.
+// typeOfUnary types a unary operator, NOT as a boolean and a sign as its operand.
 //
 // Takes expression (*ast.UnaryOpExpression) which is the operator.
 //
@@ -308,9 +308,9 @@ func (typer *macroTyper) typeOfUnary(ctx context.Context, expression *ast.UnaryO
 	return operand
 }
 
-// typeOfCall types a call in a macro body: of a built-in whose return type follows from
-// its arguments, of a built-in by the overload its arguments match, or of another macro
-// by its own body.
+// typeOfCall types a call in a macro body, whether of a built-in whose return type
+// follows from its arguments, of a built-in by the overload its arguments match, or of
+// another macro by its own body.
 //
 // Takes call (*ast.FunctionCallExpression) which is the call.
 //
@@ -461,11 +461,11 @@ func (engine *Dialect) parseMacroBody(ctx context.Context, body string) (ast.Exp
 }
 
 // findScalarMacro finds the scalar macro a call names that takes as many arguments as the
-// call gives: in the call's schema, or, for an unqualified call, in the first schema on
-// the catalogue's search path that holds one.
+// call gives, looking in the call's schema or, for an unqualified call, in the first
+// schema on the catalogue's search path that holds one.
 //
-// Takes catalogue (*sqlmodel.Catalogue) which holds the macros; its schemas and functions
-// are looked up under the keys it files them by.
+// Takes catalogue (*sqlmodel.Catalogue) which holds the macros, and whose schemas and
+// functions are looked up under the keys it files them by.
 // Takes name (string) which is the macro's name.
 // Takes schema (string) which is the call's schema qualifier, or empty.
 // Takes argumentCount (int) which is how many arguments the call gives.
@@ -483,8 +483,8 @@ func findScalarMacro(catalogue *sqlmodel.Catalogue, name string, schema string, 
 	return nil
 }
 
-// numericRank orders the numeric categories by how DuckDB widens arithmetic over them: an
-// integer, then a decimal, then a float.
+// numericRank orders the numeric categories by how DuckDB widens arithmetic over them,
+// which is an integer, then a decimal, then a float.
 //
 // Takes sqlType (sqlmodel.SQLType) which is a numeric type.
 //

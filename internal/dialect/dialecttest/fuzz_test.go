@@ -34,6 +34,7 @@ import (
 const (
 	stalledInputDeadline = 50 * time.Millisecond
 	stalledInputBudget   = 2 * time.Second
+	generousInputDeadline = time.Minute
 )
 
 type stallingDialect struct {
@@ -57,6 +58,7 @@ func TestGenerateInvariantProblemsStopsAnInputAtItsDeadline(t *testing.T) {
 		migration   string
 		query       string
 		expectError []error
+		deadline    time.Duration
 	}{
 		{
 			name:        "an input that generates keeps every invariant",
@@ -65,6 +67,7 @@ func TestGenerateInvariantProblemsStopsAnInputAtItsDeadline(t *testing.T) {
 			migration:   martianGoldenMigration,
 			query:       martianUnknownColumnQuery,
 			expectError: nil,
+			deadline:    generousInputDeadline,
 		},
 		{
 			name:        "an input whose SQL is not valid still keeps every invariant",
@@ -73,6 +76,7 @@ func TestGenerateInvariantProblemsStopsAnInputAtItsDeadline(t *testing.T) {
 			migration:   "CREATE TABLE items (id WHOLE64 PRIMARY KEY, name TEXTUAL DEFAULT 'x);",
 			query:       "SELECT || FROM",
 			expectError: nil,
+			deadline:    generousInputDeadline,
 		},
 		{
 			name:        "a dialect that stalls until its context is done fails the input at its deadline",
@@ -81,6 +85,7 @@ func TestGenerateInvariantProblemsStopsAnInputAtItsDeadline(t *testing.T) {
 			migration:   martianGoldenMigration,
 			query:       martianGoldenQuery,
 			expectError: []error{errFuzzInputDeadline},
+			deadline:    stalledInputDeadline,
 		},
 		{
 			name:        "generation failing with neither a limit nor malformed SQL fails the input",
@@ -89,6 +94,7 @@ func TestGenerateInvariantProblemsStopsAnInputAtItsDeadline(t *testing.T) {
 			migration:   martianGoldenMigration,
 			query:       martianGoldenQuery,
 			expectError: []error{errUnexpectedGenerateError, context.Canceled},
+			deadline:    generousInputDeadline,
 		},
 	}
 
@@ -96,7 +102,7 @@ func TestGenerateInvariantProblemsStopsAnInputAtItsDeadline(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
 
-			problems, err := generateInvariantProblems(testCase.ctx, testCase.engine, testCase.migration, testCase.query, stalledInputDeadline)
+			problems, err := generateInvariantProblems(testCase.ctx, testCase.engine, testCase.migration, testCase.query, testCase.deadline)
 			require.Empty(t, problems)
 			if len(testCase.expectError) == 0 {
 				require.NoError(t, err)
@@ -142,5 +148,5 @@ func FuzzGenerateSeedsFromGoldenCases(f *testing.F) {
 	} {
 		writeFuzzCaseFile(f, directory, name, content)
 	}
-	FuzzGenerate(f, newMartian, directory)
+	FuzzGenerate(f, func() dialect.DialectPort { return newMartian("") }, directory)
 }

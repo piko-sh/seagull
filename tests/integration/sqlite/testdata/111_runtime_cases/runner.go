@@ -43,10 +43,7 @@ func run() error {
 	}
 	defer conn.Close()
 	conn.SetMaxOpenConns(1)
-	if _, err = conn.ExecContext(ctx, `CREATE TABLE items ( id INTEGER PRIMARY KEY, kind TEXT NOT NULL, score INTEGER NOT NULL DEFAULT 0 )`); err != nil {
-		return err
-	}
-	if _, err = conn.ExecContext(ctx, `CREATE TABLE entries ( id INTEGER PRIMARY KEY, action TEXT NOT NULL, actor TEXT NOT NULL )`); err != nil {
+	if err = applyCaseMigrations(ctx, conn); err != nil {
 		return err
 	}
 	queries := db.New(conn)

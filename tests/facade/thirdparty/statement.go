@@ -53,12 +53,12 @@ type statement struct {
 	// caller is the expression holding the Queries the statement runs on.
 	caller string
 
-	// query is the expression holding the SQL: the query's constant, or the local the method
-	// spliced it into.
+	// query is the expression holding the SQL, either the query's constant or the local the
+	// method spliced it into.
 	query string
 
-	// arguments is what follows the SQL in the driver call: each argument after a comma, or
-	// the arguments local spread, or nothing.
+	// arguments is what follows the SQL in the driver call. That is each argument after a
+	// comma, or the arguments local spread, or nothing.
 	arguments string
 }
 
@@ -71,9 +71,9 @@ type placedEdit struct {
 	at int
 }
 
-// access returns the expression reading a parameter: a field of the value holding the
-// query's Params struct, or that value itself when the query passes its one parameter
-// alone.
+// access returns the expression reading a parameter. It reads a field of the value
+// holding the query's Params struct, or that value itself when the query passes its one
+// parameter alone.
 //
 // Takes holder (string) which is the expression holding the parameters.
 // Takes index (int) which is the parameter's index.
@@ -86,8 +86,8 @@ func (rendered *query) access(holder string, index int) string {
 	return holder + fieldSeparator + rendered.naming.ParameterFields[index]
 }
 
-// holder returns the expression a method reads its parameters from: the Params argument,
-// or the argument of a lone parameter.
+// holder returns the expression a method reads its parameters from, either the Params
+// argument or the argument of a lone parameter.
 //
 // Returns string which is the expression, or empty for a query without parameters.
 func (rendered *query) holder() string {
@@ -139,9 +139,9 @@ func (current *generation) prepareStatement(file *source, rendered *query, failu
 	return statement{caller: receiver, query: localQuery, arguments: spreadArguments}
 }
 
-// listEdits returns the edit of each slice parameter's list: one placeholder per element,
-// numbered on from the list's first number, or the dialect's test for an empty list in
-// place of the operator and the list.
+// listEdits returns the edit of each slice parameter's list. Each edit writes one
+// placeholder per element, numbered on from the list's first number, or the dialect's
+// test for an empty list in place of the operator and the list.
 //
 // Takes rendered (*query) which is the query.
 // Takes holder (string) which is the expression holding the parameters.
@@ -190,9 +190,9 @@ func (current *generation) sortEdits(rendered *query, holder string) []placedEdi
 }
 
 // firstNumbers returns, for each slice parameter, the expression of the number its first
-// element takes: slices are numbered after every other argument, each after the elements
-// of the slices before it. An anonymous form numbers nothing, so every list starts at
-// zero.
+// element takes, since slices are numbered after every other argument, each after the
+// elements of the slices before it. An anonymous form numbers nothing, so every list
+// starts at zero.
 //
 // Takes rendered (*query) which is the query.
 // Takes holder (string) which is the expression holding the parameters.
@@ -217,8 +217,8 @@ func firstNumbers(rendered *query, holder string, kind dialect.PlaceholderKind) 
 	return firsts
 }
 
-// argumentCount returns the expression of how many values a statement binds: one per
-// argument, and one per element of a slice.
+// argumentCount returns the expression of how many values a statement binds, counting one
+// per argument and one per element of a slice.
 //
 // Takes rendered (*query) which is the query.
 // Takes holder (string) which is the expression holding the parameters.

@@ -16,11 +16,11 @@
 // oppression. We built this to empower people, not to enable those who would
 // strip others of their rights and dignity.
 
-// Command 049_presets white-labels Seagull: it generates this example's store package
-// with the stock vocabulary, converts the queries to the acme. prefix, and generates
+// Command 049_presets white-labels Seagull by generating this example's store package
+// with the stock vocabulary, converting the queries to the acme. prefix, and generating
 // again with Acme's preset, its own header, helper names and query-names file.
 //
-// Run it with `go run .`; it writes into a temporary directory, or into the directory
+// Run it with `go run .`. It writes into a temporary directory, or into the directory
 // given with -out.
 package main
 

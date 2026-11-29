@@ -27,6 +27,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"seagull.sh/seagull/internal/diagbuild"
+	mysqllexical "seagull.sh/seagull/internal/dialect/mysql/lexical"
 	"seagull.sh/seagull/internal/namespace"
 )
 
@@ -69,6 +70,11 @@ func addDirectiveSeeds(f *testing.F) {
 
 func FuzzDirective(f *testing.F) {
 	addDirectiveSeeds(f)
+	f.Add("-- seagull.migration(no_transaction: true)\nSELECT 1;")
+	f.Add("--- sgl.migration(no_transaction: true)")
+	f.Add("SELECT 1--- sgl.migration(no_transaction: true)\n2;\n  -- sgl.migration(no_transaction: true)")
+	f.Add("-- sgl.migration(no_transacton: true)")
+	f.Add("-- piko.migration(no_transaction: true)")
 
 	f.Fuzz(func(t *testing.T, input string) {
 		if len(input) > fuzzMaxDirectiveBytes {
@@ -91,5 +97,20 @@ func FuzzDirective(f *testing.F) {
 
 		_ = NoTransactionRequired(input, NeutralLexicon(), namespace.Default())
 		_ = ScanMigration(input, NeutralLexicon(), namespace.Default())
+
+		mysql := NeutralLexicon()
+		mysql.Rules = mysqllexical.Rules()
+		prefixes := namespace.Default()
+		for _, lexicon := range []Lexicon{NeutralLexicon(), mysql} {
+			requested, err := RequestsNoTransaction(input, lexicon, prefixes)
+			full := readMigration(input, ScanTokens(lexicon.Rules, input), lexicon, prefixes, "")
+			if full.transactionProblem != nil {
+				require.ErrorIs(t, err, ErrMalformedMigrationDirective)
+				require.False(t, requested)
+				continue
+			}
+			require.NoError(t, err)
+			require.Equal(t, full.result.NoTransaction, requested)
+		}
 	})
 }

@@ -40,14 +40,14 @@ func (lock *pinningLock) Acquire(ctx context.Context, database *sql.DB) (lockHan
 		return lockHandle{}, err
 	}
 	if !lock.transactional {
-		return lockHandle{connection: connection, transaction: nil, name: "pinned"}, nil
+		return sessionLockHandle(connection, "pinned"), nil
 	}
 	transaction, err := connection.BeginTx(ctx, nil)
 	if err != nil {
 		_ = connection.Close()
 		return lockHandle{}, err
 	}
-	return lockHandle{connection: connection, transaction: transaction, name: "pinned"}, nil
+	return tableLockHandle(connection, transaction, nil, "pinned"), nil
 }
 
 func (lock *pinningLock) TryAcquire(ctx context.Context, database *sql.DB) (lockHandle, error) {
@@ -82,14 +82,14 @@ func TestTableLockRunsMigrationsOnSeparateConnection(t *testing.T) {
 	executor, _ := executorWithLock(t, strategy)
 
 	require.NoError(t, executor.AcquireLock(t.Context()))
-	held := executor.held
+	held := executor.runs.current()
 	require.NotNil(t, held.handle.connection)
 	require.NotNil(t, held.workConnection)
-	require.Same(t, held.workConnection, executor.queryExecutor())
-	require.NotSame(t, held.handle.connection, executor.queryExecutor())
+	require.Same(t, held.workConnection, executor.runs.current().runner)
+	require.NotSame(t, held.handle.connection, executor.runs.current().runner)
 
 	require.NoError(t, executor.ReleaseLock(t.Context()))
-	require.Nil(t, executor.held)
+	require.Same(t, executor.runs.idle, executor.runs.current())
 	require.Equal(t, int32(1), strategy.releases.Load())
 }
 
@@ -100,11 +100,11 @@ func TestAdvisoryLockRunsMigrationsOnLockConnection(t *testing.T) {
 	executor, database := executorWithLock(t, strategy)
 
 	require.NoError(t, executor.TryAcquireLock(t.Context()))
-	require.Nil(t, executor.held.workConnection)
-	require.Same(t, executor.held.handle.connection, executor.queryExecutor())
+	require.Nil(t, executor.runs.current().workConnection)
+	require.Same(t, executor.runs.current().handle.connection, executor.runs.current().runner)
 
 	require.NoError(t, executor.ReleaseLock(t.Context()))
-	require.Same(t, database, executor.queryExecutor())
+	require.Same(t, database, executor.runs.current().runner)
 }
 
 func TestTableLockReleasedWhenWorkConnectionUnavailable(t *testing.T) {
@@ -119,7 +119,7 @@ func TestTableLockReleasedWhenWorkConnectionUnavailable(t *testing.T) {
 	err := executor.AcquireLock(ctx)
 
 	require.ErrorContains(t, err, "pinning migration connection")
-	require.Nil(t, executor.held)
+	require.Same(t, executor.runs.idle, executor.runs.current())
 	require.Equal(t, int32(1), strategy.releases.Load())
 	database.SetMaxOpenConns(2)
 	require.NoError(t, executor.TryAcquireLock(t.Context()), "a failed acquisition must free the in-process slot")

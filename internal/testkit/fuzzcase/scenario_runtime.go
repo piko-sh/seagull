@@ -26,6 +26,8 @@ import (
 	"strconv"
 	"strings"
 	"unicode/utf8"
+
+	"seagull.sh/seagull/internal/testkit/engineprofile"
 )
 
 const (
@@ -68,7 +70,7 @@ type RuntimeCase struct {
 	// Engine selects native declarations and documented representation limits.
 	Engine string
 
-	// Kind selects one stable value family.
+	// Kind selects one value family.
 	Kind string
 
 	// Values supplies the rows inserted through generated methods.
@@ -105,10 +107,10 @@ type RuntimeCase struct {
 //
 // Returns []Capability which includes explicit exclusions alongside admitted types.
 func RuntimeCapabilities(engine string) []Capability {
-	capabilities := runtimeOrderedCapabilities(engine)
+	capabilities := typeCapabilities(engine)
 	for index := range capabilities {
 		capability := &capabilities[index]
-		if engine == engineSQLite && capability.Feature == typeFeaturePrefix+typedDecimal {
+		if engine == engineprofile.SQLite && capability.Feature == typeFeaturePrefix+typedDecimal {
 			capability.Status = capabilityUnsupportedExact
 			capability.Reason = "SQLite numeric affinity does not preserve arbitrary decimal coefficients."
 		}
@@ -132,7 +134,7 @@ func RuntimeSeeds(engine string) [][]byte {
 			seeds = append(seeds, []byte{RuntimeVersion, byte(index), 1, byte(boundary), 0, 0, 0, 0})
 		}
 		seeds = append(seeds, []byte{RuntimeVersion, byte(index), 0}, []byte{RuntimeVersion, byte(index), runtimeRowsBound, 1})
-		if engine != engineClickHouse || kind != typedArray {
+		if engine != engineprofile.ClickHouse || kind != typedArray {
 			seeds = append(seeds, []byte{RuntimeVersion, byte(index), 2, scenarioNullFlag})
 		}
 	}
@@ -196,7 +198,7 @@ func RuntimeSchema(engine string) []string {
 		}
 		kind := strings.TrimPrefix(capability.Feature, typeFeaturePrefix)
 		identifier, value, suffix := "BIGINT NOT NULL", capability.NativeType, ""
-		if engine == engineClickHouse {
+		if engine == engineprofile.ClickHouse {
 			identifier, suffix = "Int64", " ENGINE = Memory"
 			if kind != typedArray {
 				value = clickHouseNullable(value)
@@ -223,11 +225,11 @@ func RuntimeQueries(engine string, shape int) string {
 		suffix := RuntimeSuffix(kind)
 		first, second := "$1", "$2"
 		switch engine {
-		case engineMySQL, engineMariaDB:
+		case engineprofile.MySQL, engineprofile.MariaDB:
 			first, second = "?", "?"
-		case engineSQLite:
+		case engineprofile.SQLite:
 			first, second = "?1", "?2"
-		case engineClickHouse:
+		case engineprofile.ClickHouse:
 			native := capability.NativeType
 			if kind != typedArray {
 				native = clickHouseNullable(native)
@@ -315,31 +317,6 @@ func runtimeSigned(bits uint64) int64 {
 	return -1 - int64(magnitude)
 }
 
-// runtimeOrderedCapabilities freezes version 12 family indices independently of
-// manifests.
-//
-// Takes engine (string) which selects native representation contracts.
-//
-// Returns []Capability which retains the original thirteen family positions.
-func runtimeOrderedCapabilities(engine string) []Capability {
-	available := typeCapabilities(engine)
-	if len(available) == 0 {
-		return nil
-	}
-	var ordered []Capability
-	for _, kind := range typedKinds {
-		entry := Capability{Feature: typeFeaturePrefix + kind, NativeType: "", CastType: "", Status: capabilityUnclassified, Reason: "The independent manifest has no contract for this family."}
-		for _, capability := range available {
-			if capability.Feature == entry.Feature {
-				entry = capability
-				break
-			}
-		}
-		ordered = append(ordered, entry)
-	}
-	return ordered
-}
-
 // RuntimeShapeSeeds reaches each projection shape with populated nullable rows.
 //
 // Takes engine (string) which selects admitted independent value families.
@@ -382,7 +359,7 @@ func runtimeProjectionSeeds(engine string, mode byte) [][]byte {
 
 // runtimeSelectedFamily bounds selection even when every capability is excluded.
 //
-// Takes capabilities ([]Capability) which retains fixed family positions.
+// Takes capabilities ([]Capability) which lists every family in typedKinds order.
 // Takes choice (byte) which selects a starting position.
 //
 // Returns string which names an admitted independent family.
@@ -411,7 +388,7 @@ func runtimeValues(engine, kind string, data []byte, countByte, boundary byte) [
 	values := make([]TypedValue, 0, count)
 	for index := range count {
 		selectedValue := boundary + byte(index)
-		if engine == engineClickHouse && kind == typedArray {
+		if engine == engineprofile.ClickHouse && kind == typedArray {
 			selectedValue &= ^byte(scenarioNullFlag)
 		}
 		value := scenarioValue(kind, selectedValue)

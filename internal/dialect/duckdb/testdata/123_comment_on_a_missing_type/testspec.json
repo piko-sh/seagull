@@ -1,0 +1,8 @@
+{
+  "description": "DuckDB 2.0 takes COMMENT ON TYPE for an enum or a type it names, such as a STRUCT, and refuses it for a type it does not hold (Catalog Error: Type with name weather does not exist) and for a built-in one (an internal system entry).",
+  "expectedDiagnosticCount": 2,
+  "diagnostics": [
+    {"code": "Q068", "severity": "error", "filename": "001_schema.up.sql", "onLine": 5, "messageContains": "type weather not found"},
+    {"code": "Q068", "severity": "error", "filename": "001_schema.up.sql", "onLine": 6, "messageContains": "type INTEGER not found"}
+  ]
+}

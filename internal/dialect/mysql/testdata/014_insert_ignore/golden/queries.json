@@ -16,6 +16,12 @@
         "Kind": "none",
         "Name": "email",
         "Number": 1,
+        "Origin": {
+          "Column": "email",
+          "Table": {
+            "Name": "unique_emails"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "varchar",

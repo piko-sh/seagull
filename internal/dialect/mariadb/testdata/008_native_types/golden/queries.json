@@ -7,6 +7,12 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "devices"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int",
@@ -18,6 +24,12 @@
       },
       {
         "Name": "public_id",
+        "Origin": {
+          "Column": "public_id",
+          "Table": {
+            "Name": "devices"
+          }
+        },
         "SQLType": {
           "Category": "uuid",
           "EngineName": "uuid"
@@ -29,6 +41,12 @@
       {
         "Name": "owner",
         "Nullable": true,
+        "Origin": {
+          "Column": "owner",
+          "Table": {
+            "Name": "devices"
+          }
+        },
         "SQLType": {
           "Category": "uuid",
           "EngineName": "uuid"
@@ -40,6 +58,12 @@
       {
         "Name": "last_ip4",
         "Nullable": true,
+        "Origin": {
+          "Column": "last_ip4",
+          "Table": {
+            "Name": "devices"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "inet4"
@@ -50,6 +74,12 @@
       },
       {
         "Name": "last_ip6",
+        "Origin": {
+          "Column": "last_ip6",
+          "Table": {
+            "Name": "devices"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "inet6"
@@ -60,6 +90,12 @@
       },
       {
         "Name": "embedding",
+        "Origin": {
+          "Column": "embedding",
+          "Table": {
+            "Name": "devices"
+          }
+        },
         "SQLType": {
           "Category": "binary",
           "EngineName": "vector"
@@ -95,6 +131,12 @@
         "Kind": "none",
         "Name": "id",
         "Number": 1,
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "devices"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int",
@@ -106,6 +148,12 @@
         "Kind": "none",
         "Name": "public_id",
         "Number": 2,
+        "Origin": {
+          "Column": "public_id",
+          "Table": {
+            "Name": "devices"
+          }
+        },
         "SQLType": {
           "Category": "uuid",
           "EngineName": "uuid"
@@ -117,6 +165,12 @@
         "Name": "owner",
         "Nullable": true,
         "Number": 3,
+        "Origin": {
+          "Column": "owner",
+          "Table": {
+            "Name": "devices"
+          }
+        },
         "SQLType": {
           "Category": "uuid",
           "EngineName": "uuid"
@@ -128,6 +182,12 @@
         "Name": "last_ip4",
         "Nullable": true,
         "Number": 4,
+        "Origin": {
+          "Column": "last_ip4",
+          "Table": {
+            "Name": "devices"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "inet4"
@@ -138,6 +198,12 @@
         "Kind": "none",
         "Name": "last_ip6",
         "Number": 5,
+        "Origin": {
+          "Column": "last_ip6",
+          "Table": {
+            "Name": "devices"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "inet6"
@@ -148,6 +214,12 @@
         "Kind": "none",
         "Name": "embedding",
         "Number": 6,
+        "Origin": {
+          "Column": "embedding",
+          "Table": {
+            "Name": "devices"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -165,6 +237,12 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "devices"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int",
@@ -176,6 +254,12 @@
       },
       {
         "Name": "ip_text",
+        "Origin": {
+          "Column": "last_ip6",
+          "Table": {
+            "Name": "devices"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "inet6"
@@ -214,6 +298,12 @@
         "Kind": "none",
         "Name": "public_id",
         "Number": 1,
+        "Origin": {
+          "Column": "public_id",
+          "Table": {
+            "Name": "devices"
+          }
+        },
         "SQLType": {
           "Category": "uuid",
           "EngineName": "uuid"

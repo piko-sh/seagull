@@ -7,6 +7,12 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "products"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int",
@@ -33,6 +39,12 @@
         "Kind": "none",
         "Name": "id",
         "Number": 1,
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "products"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int",
@@ -52,6 +64,12 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "products"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int",
@@ -78,6 +96,12 @@
         "Kind": "none",
         "Name": "id",
         "Number": 1,
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "products"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int",

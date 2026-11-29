@@ -26,7 +26,8 @@ import (
 	"io/fs"
 
 	"piko.sh/safedisk"
-	"seagull.sh/seagull/internal/sqlmodel"
+
+	"seagull.sh/seagull/internal/gomodel"
 )
 
 const (
@@ -69,13 +70,12 @@ type generatedOutputDirectory interface {
 // generatedFileNameSet returns the names of the files a generation run will actually
 // write.
 //
-// Only files carrying content are included; it is the keep set to pass to
-// pruneStaleGeneratedFiles.
+// Only files with content are included.
 //
-// Takes files ([]sqlmodel.GeneratedFile) which are the freshly generated files.
+// Takes files ([]gomodel.GeneratedFile) which are the freshly generated files.
 //
 // Returns map[string]struct{} which is the set of names that must survive a prune.
-func generatedFileNameSet(files []sqlmodel.GeneratedFile) map[string]struct{} {
+func generatedFileNameSet(files []gomodel.GeneratedFile) map[string]struct{} {
 	names := make(map[string]struct{}, len(files))
 	for _, file := range files {
 		if len(file.Content) == 0 {
@@ -98,8 +98,8 @@ func generatedFileNameSet(files []sqlmodel.GeneratedFile) map[string]struct{} {
 //
 // Takes directory (generatedOutputDirectory) which is the output directory sandbox.
 // Takes keep (map[string]struct{}) which is the set of filenames about to be written.
-// Takes headers (...string) which are the generated-file header lines that mark a file as
-// generated: the current header and any it replaced.
+// Takes headers (...string) which are the current generated-file header and any it
+// replaced, the lines that mark a file as generated.
 //
 // Returns error when the directory cannot be listed or a stale file cannot be inspected
 // or removed for an unexpected reason.
@@ -144,7 +144,7 @@ func pruneStaleGeneratedFiles(directory generatedOutputDirectory, keep map[strin
 //
 // Takes directory (generatedOutputDirectory) which is the output directory sandbox.
 // Takes name (string) which is the candidate file name.
-// Takes headers ([]string) which are the generated-file header lines to match; an empty
+// Takes headers ([]string) which are the generated-file header lines to match. An empty
 // header matches nothing.
 //
 // Returns bool which is true when the file starts with one of the headers.

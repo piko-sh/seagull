@@ -26,18 +26,17 @@ import (
 	"go/printer"
 	"go/token"
 	"go/types"
-	"slices"
+	"seagull.sh/seagull/internal/testkit/emitfixture"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 	"piko.sh/goastutil"
 
-	"seagull.sh/seagull/internal/dialect"
-	"seagull.sh/seagull/internal/dialect/clickhouse"
 	"seagull.sh/seagull/internal/emit"
-	"seagull.sh/seagull/internal/emit/emitkit"
 	"seagull.sh/seagull/internal/emit/internal/chvalues"
 	"seagull.sh/seagull/internal/gogen"
+	"seagull.sh/seagull/internal/gomodel"
 	"seagull.sh/seagull/internal/sqlmodel"
 )
 
@@ -153,7 +152,7 @@ func TestValuesRendersTheHelperForThePackage(t *testing.T) {
 	require.Equal(t, chvalues.File, file.Name)
 	content := string(file.Content)
 	require.Contains(t, content, "package store")
-	require.Contains(t, content, "func acmeClickHouseValue(value any, shape string) string {")
+	require.Contains(t, content, "func acmeClickHouseValue(value any, shape string) acmeClickHouseVerbatim {")
 	require.Contains(t, content, `errors.New("acme: cannot write the value of a ClickHouse parameter")`)
 	require.NotContains(t, content, "sgl")
 
@@ -164,40 +163,28 @@ func TestValuesRendersTheHelperForThePackage(t *testing.T) {
 	checked, err := config.Check("store", fileSet, []*ast.File{syntax}, nil)
 	require.NoError(t, err)
 
-	listed := make([]string, 0, len(chvalues.Helpers)+len(chvalues.Sentinels))
-	for _, suffix := range chvalues.Helpers {
-		listed = append(listed, "acme"+suffix)
-	}
-	for _, suffix := range chvalues.Sentinels {
-		listed = append(listed, "errAcme"+suffix)
-	}
-	slices.Sort(listed)
-	require.Equal(t, checked.Scope().Names(), listed, "Helpers and Sentinels list every declaration of the helper file")
+	emitfixture.CheckDeclarations(t, "values", checked.Scope().Names())
 }
 
 func TestValuesHoldsTheOptionalHelpersOnlyWhenAParameterNeedsThem(t *testing.T) {
 	t.Parallel()
 
 	testCases := []struct {
-		name    string
-		helpers []string
-		parts   chvalues.ValueParts
+		name  string
+		parts chvalues.ValueParts
 	}{
-		{name: "no parameter bound as its document", parts: chvalues.ValueParts{}, helpers: chvalues.Helpers},
+		{name: "no parameter bound as its document", parts: chvalues.ValueParts{}},
 		{
-			name:    "a parameter bound as its document",
-			parts:   chvalues.ValueParts{Documents: true, Nullables: false},
-			helpers: slices.Concat(chvalues.Helpers, chvalues.EncodedHelpers),
+			name:  "a parameter bound as its document",
+			parts: chvalues.ValueParts{Documents: true, Nullables: false},
 		},
 		{
-			name:    "a runtime builder binding a nullable decimal",
-			parts:   chvalues.ValueParts{Documents: false, Nullables: true},
-			helpers: slices.Concat(chvalues.Helpers, chvalues.NullableHelpers),
+			name:  "a runtime builder binding a nullable decimal",
+			parts: chvalues.ValueParts{Documents: false, Nullables: true},
 		},
 		{
-			name:    "a parameter holding a time of day",
-			parts:   chvalues.ValueParts{Durations: true},
-			helpers: slices.Concat(chvalues.Helpers, chvalues.DurationHelpers),
+			name:  "a parameter holding a time of day",
+			parts: chvalues.ValueParts{Durations: true},
 		},
 	}
 	for _, testCase := range testCases {
@@ -214,15 +201,7 @@ func TestValuesHoldsTheOptionalHelpersOnlyWhenAParameterNeedsThem(t *testing.T) 
 			checked, err := (&types.Config{Importer: importer.Default()}).Check("store", fileSet, []*ast.File{syntax, codec}, nil)
 			require.NoError(t, err)
 
-			listed := []string{"acmeJSONMarshal", "acmeJSONUnmarshal"}
-			for _, suffix := range testCase.helpers {
-				listed = append(listed, "acme"+suffix)
-			}
-			for _, suffix := range chvalues.Sentinels {
-				listed = append(listed, "errAcme"+suffix)
-			}
-			slices.Sort(listed)
-			require.Equal(t, listed, checked.Scope().Names())
+			emitfixture.CheckDeclarations(t, strings.ReplaceAll(testCase.name, " ", "_"), checked.Scope().Names())
 		})
 	}
 }
@@ -283,7 +262,10 @@ func TestAppendingRendersTheConversionBesideTheValueHelper(t *testing.T) {
 	require.NotContains(t, content, "sgl")
 
 	fileSet := token.NewFileSet()
-	files := []sqlmodel.GeneratedFile{values, appending}
+	columns, err := chvalues.Columns(acmeVocabulary(), "store")
+	require.NoError(t, err)
+	require.Equal(t, chvalues.ColumnsFile, columns.Name)
+	files := []gomodel.GeneratedFile{values, appending, columns}
 	syntax := make([]*ast.File, 0, len(files))
 	for _, file := range files {
 		parsed, err := parser.ParseFile(fileSet, file.Name, file.Content, parser.AllErrors)
@@ -294,15 +276,7 @@ func TestAppendingRendersTheConversionBesideTheValueHelper(t *testing.T) {
 	checked, err := config.Check("store", fileSet, syntax, nil)
 	require.NoError(t, err)
 
-	listed := make([]string, 0, len(chvalues.Helpers)+len(chvalues.Sentinels)+len(chvalues.AppendingHelpers)+len(chvalues.AppendingSentinels))
-	for _, suffix := range slices.Concat(chvalues.Helpers, chvalues.AppendingHelpers) {
-		listed = append(listed, "acme"+suffix)
-	}
-	for _, suffix := range slices.Concat(chvalues.Sentinels, chvalues.AppendingSentinels) {
-		listed = append(listed, "errAcme"+suffix)
-	}
-	slices.Sort(listed)
-	require.Equal(t, checked.Scope().Names(), listed, "the helpers and sentinels lists name every declaration of the two files")
+	emitfixture.CheckDeclarations(t, "appending", checked.Scope().Names())
 }
 
 func TestAppendsRoutesAValueHoldingAnAddressOrAMapOfTuples(t *testing.T) {
@@ -371,73 +345,23 @@ func TestAppendRowNamesEachValueAfterItsParameter(t *testing.T) {
 	require.Equal(t, `acmeAppendNativeRow(batch.Append, "('id'=a,'host'=4,'it''s'=[6])", item.ID, item.Host, item.Its)`, printed.String())
 }
 
-func TestArrayListsTypesASliceParametersPlaceholderAsAnArray(t *testing.T) {
-	t.Parallel()
-
-	info := dialect.Wrap(clickhouse.New()).Info()
-	list := sqlmodel.SQLSegment{Kind: sqlmodel.SegmentList, Parameter: 1, Text: "IN ", TypeText: "UInt64"}
-	query := &sqlmodel.AnalysedQuery{
-		Name: "Find",
-		Parameters: []sqlmodel.QueryParameter{
-			{Name: "kind", SQLType: typeOf(sqlmodel.TypeCategoryText)},
-			{Name: "ids", IsSlice: true, SQLType: typeOf(sqlmodel.TypeCategoryInteger)},
-		},
-		Template: sqlmodel.SQLTemplate{Segments: []sqlmodel.SQLSegment{
-			{Kind: sqlmodel.SegmentText, Text: "SELECT id FROM t WHERE "},
-			{Kind: sqlmodel.SegmentFilter, Present: true, Children: []sqlmodel.SQLSegment{
-				{Kind: sqlmodel.SegmentText, Text: "kind = "},
-				{Kind: sqlmodel.SegmentParameter, Parameter: 0, TypeText: "String"},
-				{Kind: sqlmodel.SegmentText, Text: " AND id "},
-				list,
-			}},
-		}},
-		CountTemplate: &sqlmodel.SQLTemplate{Segments: []sqlmodel.SQLSegment{
-			{Kind: sqlmodel.SegmentText, Text: "SELECT count() FROM t WHERE id "},
-			list,
-		}},
-	}
-	plain := &sqlmodel.AnalysedQuery{Name: "Plain", Template: sqlmodel.SQLTemplate{Segments: []sqlmodel.SQLSegment{{Kind: sqlmodel.SegmentText, Text: "SELECT 1"}}}}
-	queries := []*sqlmodel.AnalysedQuery{plain, query}
-
-	changed := chvalues.ArrayLists(queries)
-
-	require.Same(t, plain, changed[0])
-	require.NotSame(t, query, changed[1])
-	require.Equal(t, "UInt64", query.Template.Segments[1].Children[3].TypeText, "the queries passed in never change")
-	require.Equal(t, "UInt64", query.CountTemplate.Segments[1].TypeText, "the queries passed in never change")
-	renderer := &emitkit.Renderer{
-		Query:        changed[1],
-		Form:         info.Placeholders.Execution,
-		Placeholders: info.Placeholders,
-		Quote:        info.IdentifierQuote,
-		Lists:        info.Lists,
-		ListMode:     emitkit.ListAsWritten,
-	}
-	rendered, err := emitkit.Render(changed[1].Template, renderer)
-	require.NoError(t, err)
-	require.Equal(t, "SELECT id FROM t WHERE kind = {p_kind:String} AND id IN ({p_ids:Array(UInt64)})", rendered.SQL)
-	count, err := emitkit.Render(*changed[1].CountTemplate, renderer)
-	require.NoError(t, err)
-	require.Equal(t, "SELECT count() FROM t WHERE id IN ({p_ids:Array(UInt64)})", count.SQL)
-
-	unchanged := []*sqlmodel.AnalysedQuery{plain}
-	require.Equal(t, unchanged, chvalues.ArrayLists(unchanged))
-}
-
 func TestCompiledShapesAreSharedWithinThePackage(t *testing.T) {
-	var shapes chvalues.Shapes
+	var refs gogen.TableReferences
+	var tables gogen.LookupTables
 	vocabulary := acmeVocabulary()
 	parameter := sqlmodel.QueryParameter{SQLType: typeOf(sqlmodel.TypeCategoryInteger)}
-	first := shapes.Bind(vocabulary, ast.NewIdent("value"), &parameter)
-	second := shapes.Bind(vocabulary, ast.NewIdent("value"), &parameter)
+	first := chvalues.BindShape(vocabulary, &refs, ast.NewIdent("value"), &parameter, nil)
+	second := chvalues.BindShape(vocabulary, &refs, ast.NewIdent("value"), &parameter, nil)
+	tables.Collect(&refs)
 	var before, after bytes.Buffer
 	require.NoError(t, printer.Fprint(&before, token.NewFileSet(), first))
 	require.NoError(t, printer.Fprint(&after, token.NewFileSet(), second))
 	require.Equal(t, before.String(), after.String())
 	require.Equal(t, "acmeClickHouseShapedValue(value, acmeClickHouseShapes[0])", before.String())
 	parameter.SQLType = typeOf(sqlmodel.TypeCategoryText)
-	shapes.Bind(vocabulary, ast.NewIdent("value"), &parameter)
-	file, err := chvalues.Values(vocabulary, "store", chvalues.ValueParts{Shapes: &shapes})
+	chvalues.BindShape(vocabulary, &refs, ast.NewIdent("value"), &parameter, nil)
+	tables.Collect(&refs)
+	file, err := chvalues.Values(vocabulary, "store", chvalues.ValueParts{Shapes: tables.Keys(vocabulary.Helper("ClickHouseShapes"))})
 	require.NoError(t, err)
 	syntax, err := parser.ParseFile(token.NewFileSet(), file.Name, file.Content, 0)
 	require.NoError(t, err)

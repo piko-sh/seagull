@@ -7,6 +7,12 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "shipments"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int",
@@ -54,6 +60,12 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "shipments"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int",
@@ -65,6 +77,7 @@
       },
       {
         "Name": "follow_up",
+        "Nullable": true,
         "SQLType": {
           "Category": "temporal",
           "EngineName": "datetime",
@@ -73,6 +86,7 @@
       },
       {
         "Name": "day_before",
+        "Nullable": true,
         "SQLType": {
           "Category": "temporal",
           "EngineName": "date",

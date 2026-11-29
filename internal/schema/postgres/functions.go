@@ -275,10 +275,10 @@ func groupFunctionParameterRows(rows []functionParameterRow) []introspectedFunct
 // buildFunctionSignature converts an introspected function into the signature the
 // analyser resolves calls against.
 //
-// Only IN, INOUT, and VARIADIC parameters become arguments; OUT and TABLE parameters
-// describe the result. The trailing defaultCount arguments are optional, so the minimum
-// argument count is the number of arguments without a default. A VARIADIC parameter
-// without a default therefore needs at least one value, matching PostgreSQL.
+// Only IN, INOUT, and VARIADIC parameters become arguments, while OUT and TABLE
+// parameters describe the result. The trailing defaultCount arguments are optional, so
+// the minimum argument count is the number of arguments without a default. A VARIADIC
+// parameter without a default therefore needs at least one value, matching PostgreSQL.
 //
 // Takes function (introspectedFunction) which is the gathered function.
 // Takes schemaName (string) which is the owning schema.

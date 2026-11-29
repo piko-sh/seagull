@@ -236,7 +236,7 @@ func TestDiagnosticAnalyser_RunsTheReturningSupportPass(t *testing.T) {
 	subject := returningContext(analysis)
 	subject.Query.OutputColumns = []sqlmodel.OutputColumn{{Name: "id"}, {Name: "name"}}
 
-	diagnostics := NewDiagnosticAnalyser(returningEngine(0), fakedialect.NewCatalogue("main")).Analyse(t.Context(), subject)
+	diagnostics := NewDiagnosticAnalyser(dialect.ForAnalysis(returningEngine(0)), fakedialect.NewCatalogue("main")).Analyse(t.Context(), subject)
 
 	codes := make([]string, 0, len(diagnostics))
 	for _, diagnostic := range diagnostics {

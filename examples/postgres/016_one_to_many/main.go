@@ -17,7 +17,7 @@
 // strip others of their rights and dignity.
 
 // Command 016_one_to_many applies its migrations to a PostgreSQL database, then runs the
-// example in example.go: chip shop orders are listed once each, with their lines as a
+// example in example.go. It lists chip shop orders once each, with their lines as a
 // slice, from a join that repeats every order.
 //
 // Run it with `go run . -dsn postgres://user:password@localhost:5432/example`, or set

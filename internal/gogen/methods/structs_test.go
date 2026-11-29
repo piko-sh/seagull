@@ -98,7 +98,7 @@ func TestOutputStructsTakeTheirNamesFromThePlan(t *testing.T) {
 
 	require.Len(t, declarations, 2)
 	require.Equal(t, "type ListOrdersBuyer struct {\n\tName *string `json:\"name\"`\n}", renderDecl(t, declarations[0]))
-	require.Equal(t, "type ListOrdersRow struct {\n\tFooBar\tstring\t`json:\"foo_bar\"`\n\tFooBar2\t*string\t`json:\"foo__bar\"`\n\tBuyer\t*ListOrdersBuyer\n}",
+	require.Equal(t, "type ListOrdersRow struct {\n\tFooBar\tstring\t\t\t`json:\"foo_bar\"`\n\tFooBar2\t*string\t\t\t`json:\"foo__bar\"`\n\tBuyer\t*ListOrdersBuyer\t`json:\"buyer\"`\n}",
 		renderDecl(t, declarations[1]))
 	require.Equal(t, []string{"&row.FooBar", "&row.FooBar2", "&row.Buyer.Name"}, renderExpressions(t, BuildScan(emission, query).Arguments))
 }

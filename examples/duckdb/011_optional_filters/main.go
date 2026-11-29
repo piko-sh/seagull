@@ -17,8 +17,8 @@
 // strip others of their rights and dignity.
 
 // Command 011_optional_filters applies its migrations to an in-memory DuckDB database,
-// then runs the example in example.go: one boat trip search runs four ways, each optional
-// filter switched on or off by a pointer field.
+// then runs the example in example.go. It runs one boat trip search four ways, switching
+// each optional filter on or off by a pointer field.
 //
 // Run it with `go run .`, or `go run . -db example.duckdb` to keep the database in a
 // file.

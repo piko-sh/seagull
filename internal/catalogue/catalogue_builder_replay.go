@@ -25,62 +25,67 @@ import (
 	"seagull.sh/seagull/internal/sqlmodel"
 )
 
-// columnMutations lists the mutation kinds that act on the one column ColumnName names,
-// which IfColumnExists can make conditional.
-var columnMutations = map[ast.MutationKind]struct{}{
-	ast.MutationAlterTableDropColumn:   {},
-	ast.MutationAlterTableAlterColumn:  {},
-	ast.MutationAlterTableRenameColumn: {},
-}
-
 // skipsMissingTarget reports whether a mutation written with IF EXISTS names a table,
 // view, type or column that is missing, so it changes nothing, as the database skips it.
 //
-// Takes mutation (*ast.CatalogueMutation) which is the mutation.
+// Takes mutation (*ast.SchemaChange) which is the mutation.
 //
 // Returns bool which is true when the mutation is to be skipped.
-func (b *catalogueBuilder) skipsMissingTarget(mutation *ast.CatalogueMutation) bool {
-	exists := b.targetExists(mutation)
-	if mutation.IfExists && !exists {
-		return true
+func (b *catalogueBuilder) skipsMissingTarget(mutation *ast.SchemaChange) bool {
+	switch drop := mutation.Op.(type) {
+	case *ast.RenameRelation:
+		return drop.IfExists && !b.relationTargetExists(drop.Table, drop.TargetKind)
+	case *ast.MoveRelation:
+		return drop.IfExists && !b.relationTargetExists(drop.Table, drop.TargetKind)
+	case *ast.DropTable:
+		return drop.IfExists && !b.relationTargetExists(drop.Relation, ast.ObjectKindAny)
+	case *ast.DropView:
+		return drop.IfExists && !b.relationTargetExists(drop.Relation, ast.ObjectKindAny)
 	}
-	if !mutation.IfColumnExists || !exists {
-		return false
+	if target := mutation.AlteredTable(); target != nil {
+		var column string
+		var ifColumnExists bool
+		switch op := mutation.Op.(type) {
+		case *ast.AlterColumn:
+			column, ifColumnExists = op.Column, op.IfColumnExists
+		case *ast.RenameColumn:
+			column, ifColumnExists = op.From, op.IfColumnExists
+		case *ast.DropColumn:
+			column, ifColumnExists = op.Name, op.IfColumnExists
+		}
+		if !target.IfExists && !ifColumnExists {
+			return false
+		}
+		exists := b.relationTargetExists(target.Table, ast.ObjectKindAny)
+		if !exists {
+			return target.IfExists
+		}
+		return ifColumnExists && b.catalogue.FindColumn(target.Table.Schema, target.Table.Name, column) == nil
 	}
-	if _, onColumn := columnMutations[mutation.Kind]; !onColumn {
-		return false
-	}
-	return b.catalogue.FindColumn(mutation.SchemaName, mutation.TableName, mutation.ColumnName) == nil
+	return false
 }
 
-// targetExists reports whether the table, view, sequence or type a mutation acts on
-// exists. A mutation restricted to one kind of object looks for an object of that kind
-// alone.
+// relationTargetExists reports whether the written name resolves to the requested kind of
+// relation along the current search path.
 //
-// Takes mutation (*ast.CatalogueMutation) which is the mutation.
+// Takes target (sqlmodel.TableName) which names the relation to look up.
+// Takes kind (ast.ObjectKind) which identifies the requested object kind.
 //
-// Returns bool which is true when the object exists, or the mutation names none.
-func (b *catalogueBuilder) targetExists(mutation *ast.CatalogueMutation) bool {
-	if mutation.TableName != "" {
-		table := func() bool { return b.catalogue.LookupTable(mutation.SchemaName, mutation.TableName) != nil }
-		view := func() bool { return b.catalogue.LookupView(mutation.SchemaName, mutation.TableName) != nil }
-		sequence := func() bool { return b.catalogue.LookupSequence(mutation.SchemaName, mutation.TableName) != nil }
-		switch mutation.TargetKind {
-		case ast.ObjectKindTable:
-			return table()
-		case ast.ObjectKindView:
-			return view()
-		case ast.ObjectKindSequence:
-			return sequence()
-		default:
-			return table() || view() || sequence()
-		}
+// Returns bool which reports whether the requested relation exists.
+func (b *catalogueBuilder) relationTargetExists(target sqlmodel.TableName, kind ast.ObjectKind) bool {
+	table := func() bool { return b.catalogue.LookupTable(target.Schema, target.Name) != nil }
+	view := func() bool { return b.catalogue.LookupView(target.Schema, target.Name) != nil }
+	sequence := func() bool { return b.catalogue.LookupSequence(target.Schema, target.Name) != nil }
+	switch kind {
+	case ast.ObjectKindTable:
+		return table()
+	case ast.ObjectKindView, ast.ObjectKindMaterializedView:
+		return view()
+	case ast.ObjectKindSequence:
+		return sequence()
+	default:
+		return table() || view() || sequence()
 	}
-	if mutation.EnumName != "" {
-		schema, _ := b.lookupType(mutation.SchemaName, mutation.EnumName)
-		return schema != nil
-	}
-	return true
 }
 
 // placementIndex returns where a placement puts a column among a table's columns.
@@ -176,17 +181,15 @@ func qualifiedName(schemaName, name string) string {
 	return schemaName + "." + name
 }
 
-// missingDropTarget reports a DROP statement whose object is missing: nothing for one
-// written IF EXISTS, which the database skips, and a Q068 error otherwise, as the
-// database refuses it.
+// missingDropTarget reports a missing object unless the DROP specifies IF EXISTS.
 //
-// Takes mutation (*ast.CatalogueMutation) which is the DROP mutation.
+// Takes ifExists (bool) which records whether the DROP has an IF EXISTS guard.
 // Takes format (string) which describes the missing object.
 // Takes arguments (...any) which fill format.
 //
 // Returns error which is nil for IF EXISTS, and otherwise wraps errUnknownObject.
-func missingDropTarget(mutation *ast.CatalogueMutation, format string, arguments ...any) error {
-	if mutation.IfExists {
+func missingDropTarget(ifExists bool, format string, arguments ...any) error {
+	if ifExists {
 		return nil
 	}
 	return unknownObject(format, arguments...)

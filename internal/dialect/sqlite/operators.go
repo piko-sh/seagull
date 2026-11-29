@@ -64,9 +64,9 @@ var (
 	rowIDAliases = []string{"rowid", "_rowid_", "oid"}
 )
 
-// coreTypes returns SQLite's core types, each through the dialect's normaliser: BOOLEAN,
-// TEXT, BIGINT for counts and the rowid, JSON, INTEGER for a LIMIT or OFFSET parameter,
-// and no void type.
+// coreTypes returns SQLite's core types, each through the dialect's normaliser. These are
+// BOOLEAN, TEXT, BIGINT for counts and the rowid, JSON, INTEGER for a LIMIT or OFFSET
+// parameter, and no void type.
 //
 // Returns dialect.CoreTypes which holds the core types.
 func (engine *Dialect) coreTypes() dialect.CoreTypes {
@@ -101,6 +101,32 @@ func (engine *Dialect) binaryResult(operator string, _ sqlmodel.SQLType) (sqlmod
 		return engine.NormaliseTypeName("any"), sqlmodel.FunctionNullableCalledOnNull, true
 	default:
 		return sqlmodel.SQLType{}, sqlmodel.FunctionNullableReturnsNullOnNull, false
+	}
+}
+
+// OpenBinaryResult keeps SQLite numeric results open when the bound storage class can
+// select integer or floating-point arithmetic. A known REAL operand selects REAL.
+//
+// Takes operator (string) which is the infix operator.
+// Takes left (sqlmodel.SQLType) which is the left operand's effective type.
+// Takes right (sqlmodel.SQLType) which is the right operand's effective type.
+// Takes first (dialect.PreparedPeer) which classifies the left operand.
+// Takes second (dialect.PreparedPeer) which classifies the right operand.
+//
+// Returns sqlmodel.SQLType which is REAL, or unknown when the bound values decide it.
+// Returns bool which is true for arithmetic with a marker operand.
+func (engine *Dialect) OpenBinaryResult(operator string, left, right sqlmodel.SQLType, first, second dialect.PreparedPeer) (sqlmodel.SQLType, bool) {
+	if first != dialect.PreparedMarker && second != dialect.PreparedMarker {
+		return sqlmodel.SQLType{}, false
+	}
+	switch operator {
+	case "+", "-", "*", "/", "%":
+		if left.Category == sqlmodel.TypeCategoryFloat || right.Category == sqlmodel.TypeCategoryFloat {
+			return engine.NormaliseTypeName("real"), true
+		}
+		return sqlmodel.NewSQLType(sqlmodel.TypeCategoryUnknown, ""), true
+	default:
+		return sqlmodel.SQLType{}, false
 	}
 }
 

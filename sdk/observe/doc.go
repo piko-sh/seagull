@@ -22,10 +22,10 @@
 // Seagull carries no telemetry dependency of its own. When a stage begins it calls Start
 // on an [ObserverPort] with the [Stage], such as [StageGenerate] or [StageMigrateUp], and
 // when the stage ends it calls the function Start returned, once, with the stage's error
-// or nil. Stages nest: a generation reports [StageGenerate] around [StageCatalogue],
+// or nil. Stages nest. A generation reports [StageGenerate] around [StageCatalogue],
 // [StageAnalyse] (with [StageAnalyseQuery] for each query), [StagePlan] and [StageEmit],
 // so an observer whose Start returns a context carrying its span gives the nested stages
-// their parent. The stages describe Seagull's own work; they do not trace the queries the
+// their parent. The stages describe Seagull's own work. They do not trace the queries the
 // generated code runs.
 //
 // # Choosing the observer
@@ -41,7 +41,7 @@
 //
 // # Clock
 //
-// [Clock] is the time source the generator and the migration executor read: the generator
+// [Clock] is the time source the generator and the migration executor read. The generator
 // times each run for its trace log, and the executor records migration and seed durations
 // and the applied time of history rows written without running a migration. [SystemClock]
 // is the default. Pass a fixed Clock with seagull.WithClock to make the generator's
@@ -65,7 +65,7 @@
 //
 //	generator, err := seagull.New(engine, seagull.WithObserver(stageLogger{logger: logger}))
 //
-// or, for the runs under one context only:
+// Or, for the runs under one context only, carry it on the context.
 //
 //	ctx = observe.ContextWithObserver(ctx, stageLogger{logger: logger})
 package observe

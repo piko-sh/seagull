@@ -306,6 +306,17 @@ func TestParseType_DateTime64(t *testing.T) {
 	assert.Equal(t, 3, *result.SQLType.Precision)
 }
 
+func TestParseType_BareDateTime64TakesTheDefaultPrecision(t *testing.T) {
+	t.Parallel()
+
+	result, err := parseClickHouseType("DateTime64", defaultMaxTypeParseDepth)
+	require.NoError(t, err)
+	assert.Equal(t, sqlmodel.TypeCategoryTemporal, result.SQLType.Category)
+	assert.Equal(t, "DateTime64", result.SQLType.EngineName)
+	require.NotNil(t, result.SQLType.Precision)
+	assert.Equal(t, 3, *result.SQLType.Precision, "ClickHouse 26.8 gives a bare DateTime64 a precision of 3")
+}
+
 func TestParseType_DateTime64WithTimezone(t *testing.T) {
 	t.Parallel()
 
@@ -379,7 +390,6 @@ func TestParseType_MalformedReturnsError(t *testing.T) {
 		"Tuple(",
 		"Map(",
 		"Decimal(",
-		"DateTime64",
 		"DateTime64(",
 		"Decimal(18 4)",
 		"UInt32 trailing",
@@ -638,8 +648,9 @@ func TestEnumLabelsWithQuotesSurviveDDLAndPlaceholders(t *testing.T) {
 
 			mutation, err := applyDDL(t, testCase.sql)
 			require.NoError(t, err)
-			require.Len(t, mutation.Columns, 1)
-			assert.Equal(t, testCase.want, mutation.Columns[0].SQLType.EnumValues)
+			table := mutation.CreatedTable()
+			require.Len(t, table.Columns, 1)
+			assert.Equal(t, testCase.want, table.Columns[0].SQLType.EnumValues)
 		})
 	}
 
@@ -655,8 +666,9 @@ func TestAggregateFunctionStatesWithoutArgumentsParse(t *testing.T) {
 	mutation, err := applyDDL(t, "CREATE TABLE s (k String, d AggregateFunction(count), q AggregateFunction(quantiles(0.5, 0.9), UInt64)) "+
 		"ENGINE = AggregatingMergeTree() ORDER BY k")
 	require.NoError(t, err)
-	require.Len(t, mutation.Columns, 3)
-	assert.Equal(t, sqlmodel.TypeCategoryAggregateState, mutation.Columns[1].SQLType.Category)
-	assert.Equal(t, "AggregateFunction(count)", mutation.Columns[1].SQLType.EngineName)
-	assert.Equal(t, "AggregateFunction(quantiles, UInt64)", mutation.Columns[2].SQLType.EngineName)
+	table := mutation.CreatedTable()
+	require.Len(t, table.Columns, 3)
+	assert.Equal(t, sqlmodel.TypeCategoryAggregateState, table.Columns[1].SQLType.Category)
+	assert.Equal(t, "AggregateFunction(count)", table.Columns[1].SQLType.EngineName)
+	assert.Equal(t, "AggregateFunction(quantiles, UInt64)", table.Columns[2].SQLType.EngineName)
 }

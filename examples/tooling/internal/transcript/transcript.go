@@ -20,7 +20,7 @@
 // transcript.txt, running sgl in-process, and fails when a command's output or exit
 // status no longer matches the recording.
 //
-// A transcript is a shell session:
+// A transcript is a shell session like the one below.
 //
 //	# Lines starting with # narrate; blank lines separate steps.
 //	$ sgl vet --strict
@@ -30,8 +30,8 @@
 // A line starting "$ " is a command. The lines after it, up to "# exit N", are what it
 // printed, standard output and standard error together in the order they were written,
 // and N is its exit status. Commands starting "sgl" or "go tool sgl" run through
-// cli.MainContext; cat, cd, cp and mkdir are carried out by the test itself. Arguments
-// are separated by spaces, with no quoting.
+// cli.MainContext, while cat, cd, cp and mkdir are carried out by the test itself.
+// Arguments are separated by spaces, with no quoting.
 //
 // The session runs in a temporary copy of the example's directory, so commands that write
 // files never touch the committed ones. Times such as 2026-05-01 09:30:00 are recorded as
@@ -89,7 +89,7 @@ var (
 
 	// stockDrivers names the database/sql driver the stock sgl binary opens for each dialect
 	// family, so `sgl dialects` prints what it prints. Only the SQLite driver is linked
-	// here; the examples use no other database.
+	// here, as the examples use no other database.
 	stockDrivers = []cli.Option{
 		cli.WithDriver("clickhouse", "clickhouse"),
 		cli.WithDriver("mysql", "mysql"),
@@ -244,6 +244,7 @@ func (s *shell) path(name string) string {
 // Takes prepare (Prepare) which readies the copy before the first command, or is nil.
 func Replay(t *testing.T, prepare Prepare) {
 	t.Helper()
+	t.Setenv("SGL_GENERATION_CACHE", "off")
 	checkLeaks(t)
 	recorded, err := os.ReadFile(File)
 	if err != nil {

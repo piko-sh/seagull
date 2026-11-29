@@ -27,6 +27,7 @@ import (
 	"strings"
 
 	"seagull.sh/seagull/internal/migrate"
+	"seagull.sh/seagull/internal/migrate/sqlexec/backendspec"
 	"seagull.sh/seagull/internal/panicguard"
 	"seagull.sh/seagull/internal/sqllex"
 )
@@ -35,8 +36,9 @@ const (
 	// customEngineName names a Custom backend whose spec gives no name.
 	customEngineName = "custom"
 
-	// maxPlaceholderIndex is the highest bind-parameter index any executor statement uses:
-	// the last column of the history INSERT. Custom renders the markers up to it once.
+	// maxPlaceholderIndex is the highest bind-parameter index any executor statement uses,
+	// which is the last column of the history INSERT. Custom renders the markers up to it
+	// once.
 	maxPlaceholderIndex = insertPlaceholderStatementsHash
 )
 
@@ -44,164 +46,21 @@ const (
 // BackendSpec.
 var errInvalidSpec = fmt.Errorf("invalid backend spec: %w", migrate.ErrInvalidConfig)
 
-// BackendSpec describes the run-time migration SQL of a database engine that has no
-// built-in Backend, so a third-party engine can drive NewMigrator, NewSeeder and the
-// executors through CustomBackend.
+// BackendSpec describes a database/sql migration backend.
+type BackendSpec = backendspec.BackendSpec
+
+// AdvisoryLockSQL renders SQL for a session-scoped named lock with a bounded wait.
 //
-// Table names passed to the renderers have passed the same safe-identifier check as the
-// built-in backends use, so a renderer can interpolate them directly.
-//
-// CustomBackend calls each renderer once, for the names and bind-parameter markers the
-// backend uses, and the executors reuse what it returned; a renderer that panics there
-// makes the executor constructors return an error wrapping migrate.ErrInvalidConfig.
-// Split and the Rules callbacks run on each file instead, and a panic in one of them
-// fails that call with an error rather than the program.
-type BackendSpec struct {
-	// Placeholder renders the bind-parameter marker for a 1-based index, such as "$1" or
-	// "?". Required.
-	Placeholder func(index int) string
+// The first column of each lock query reports 1 or true for a held lock, 0 or false
+// otherwise, and NULL on error.
+type AdvisoryLockSQL = backendspec.AdvisoryLockSQL
 
-	// CreateHistoryTable renders idempotent DDL for the migration history table. It is
-	// required; AddHistoryColumn upgrades tables missing columns introduced later.
-	CreateHistoryTable func(table string) string
-
-	// CreateSeedTable renders the idempotent DDL of the seed history table, with the columns
-	// version, name, checksum, applied_at and duration_ms. Required.
-	CreateSeedTable func(table string) string
-
-	// InsertSeed renders the required statement recording an applied seed. Repeated
-	// insertion of a version must succeed without adding another row.
-	InsertSeed func(table, versionPlaceholder, namePlaceholder, checksumPlaceholder, durationPlaceholder string) string
-
-	// TableExists renders the required query counting a named table in the current schema.
-	// The name is its sole bind parameter.
-	TableExists func(tablePlaceholder string) string
-
-	// DeleteHistory renders a synchronous deletion of a history row by version. Nil uses a
-	// standard DELETE statement.
-	DeleteHistory func(table, versionPlaceholder string) string
-
-	// ClearSeedHistory renders the statement that empties the seed history on reseed. Nil
-	// uses DELETE FROM <table>.
-	ClearSeedHistory func(table string) string
-
-	// AddHistoryColumn renders the DDL that adds a nullable column to a history table that
-	// lacks it: splitter_version, an integer, or statements_hash, text holding a
-	// 64-character hexadecimal digest. Nil uses ALTER TABLE <table> ADD COLUMN <column> with
-	// INTEGER or VARCHAR(64).
-	AddHistoryColumn func(table, column string) string
-
-	// Split divides migration or seed files into executable statements.
-	//
-	// Nil splits under Rules, as the generator splits files; custom splitting must remain
-	// stable for safe migration resumption. A panic in it is returned as an error matching
-	// the generator's ErrPanic, with its stack logged once at warning level.
-	Split func(content string) ([]string, error)
-
-	// AdvisoryLock, when set, lets the backend take LockAdvisory.
-	AdvisoryLock *AdvisoryLockSQL
-
-	// TableLock, when set, lets the backend take LockTable.
-	TableLock *TableLockSQL
-
-	// Name identifies the engine in error messages. Empty means "custom".
-	Name string
-
-	// HistoryReadModifier follows the history table in the applied-versions SELECT, such as
-	// " FINAL". Usually empty.
-	HistoryReadModifier string
-
-	// SchemaCheckpoint is a statement run after each migration is applied or rolled back,
-	// and after the history table gains a column, such as DuckDB's CHECKPOINT, which moves
-	// the schema changes from the write-ahead log into the database file.
-	//
-	// It is best-effort: a failure is logged and the run goes on. Empty runs nothing.
-	SchemaCheckpoint string
-
-	// Rules defines the engine's lexical rules for statement splitting and transaction
-	// detection. Zero uses standard SQL.
-	Rules sqllex.Rules
-
-	// DefaultLock is the lock mode used when WithLock is not given. The zero value means
-	// LockNone; LockAdvisory, LockTable and LockLease need AdvisoryLock, TableLock and
-	// LeaseLock respectively.
-	DefaultLock LockMode
-
-	// LeaseLock lets the backend take LockLease, a lease row in a lock table, for an engine
-	// with no session locks. The engine must accept CREATE TABLE IF NOT EXISTS, a primary
-	// key that admits one row, and DELETE, INSERT and UPDATE with the spec's placeholders.
-	LeaseLock bool
-
-	// TransactionalDDL reports that DDL runs inside transactions, so each migration and its
-	// history row commit together. When false every migration takes the non-transactional
-	// path, which tracks progress statement by statement unless AppendOnlyHistory is set.
-	TransactionalDDL bool
-
-	// TransactionalSeeds reports that a seed's SQL and its history row can commit together
-	// in one transaction. When false a seed runs on its own and is recorded after it
-	// succeeds.
-	TransactionalSeeds bool
-
-	// AppendOnlyHistory reports that the engine cannot UPDATE history rows in place, so an
-	// up migration records one completed row on success instead of tracking progress.
-	AppendOnlyHistory bool
-
-	// MultiStatementSeeds reports that the driver runs a whole seed file in one call;
-	// otherwise each seed is split and run statement by statement.
-	MultiStatementSeeds bool
-}
-
-// AdvisoryLockSQL renders a session-scoped named lock that a query takes with a bounded
-// wait, in the manner of MySQL's GET_LOCK. Each lock query returns one row whose first
-// column is 1 or true when the lock is held, 0 or false when it is not, or NULL on error.
-type AdvisoryLockSQL struct {
-	// Name, when set, renders a query on the locking session whose one row and column is the
-	// lock name to use for key, such as one scoped to the current schema. Nil uses key
-	// itself.
-	Name func(key string) string
-
-	// Wait renders the required advisory-lock wait query with one lock-name bind.
-	//
-	// The query should wait for a bounded time on the server, as MySQL's GET_LOCK(name, 5)
-	// does. A zero result is retried until cancellation, with at least half a second between
-	// the start of each attempt to prevent tight polling.
-	Wait func(namePlaceholder string) string
-
-	// Try renders the query that takes the lock name as its one bind parameter and takes the
-	// lock only when it is free. Required.
-	Try func(namePlaceholder string) string
-
-	// Release renders the statement that takes the lock name as its one bind parameter and
-	// releases the lock. Required.
-	Release func(namePlaceholder string) string
-}
-
-// TableLockSQL renders a lock held as a row lock on a single-row lock table inside an
-// open transaction.
-//
-// Before each migration or seed the executor runs SELECT 1 in that transaction, to
-// confirm it is still open, and returns ErrLockLost when it is not.
-type TableLockSQL struct {
-	// Create renders the idempotent DDL of the lock table, with an integer lock_id column
-	// kept to the single value 1 by the CHECK constraint named constraint. Required.
-	Create func(table, constraint string) string
-
-	// InsertRow renders the statement that inserts the row lock_id = 1, doing nothing when
-	// it exists. Required.
-	InsertRow func(table string) string
-
-	// Lock renders the required query that waits for the table's row lock.
-	Lock func(table string) string
-
-	// TryLock renders the required non-blocking row-lock query. A held lock must report
-	// SQLSTATE 55P03, through a SQLState method or as "SQLSTATE 55P03" in the message, or a
-	// message containing "could not obtain lock".
-	TryLock func(table string) string
-}
+// TableLockSQL holds the SQL that acquires a lock on a table row.
+type TableLockSQL = backendspec.TableLockSQL
 
 // Custom returns the backend a BackendSpec describes, for a database engine with no
-// built-in Backend. The spec and the options are validated as the built-in backends' are;
-// a problem is recorded in the Backend and returned by the executor constructors.
+// built-in Backend. The spec and the options are validated as the built-in backends' are,
+// and a problem is recorded in the Backend and returned by the executor constructors.
 //
 // Takes spec (BackendSpec) which describes the engine's migration SQL.
 // Takes options (...BackendOption) which set the namespace, history table and lock mode.
@@ -215,6 +74,21 @@ func Custom(spec BackendSpec, options ...BackendOption) Backend { //nolint:gocri
 	return renderBackend(base, options)
 }
 
+// Builtin constructs a backend from an unmodified in-tree provider specification. Its
+// splitter and procedural predicate depend only on the file and immutable rules.
+//
+// Takes spec (func() BackendSpec) which supplies the built-in SQL backend specification.
+// Takes options (...BackendOption) which configures the backend.
+//
+// Returns Backend which holds the configured backend.
+func Builtin(spec func() BackendSpec, options ...BackendOption) Backend {
+	backend := Custom(spec(), options...)
+	if backend.engine != nil {
+		backend.engine.builtinSplit = true
+	}
+	return backend
+}
+
 // engineFromSpec converts a BackendSpec into an engine and validates it.
 //
 // Takes spec (*BackendSpec) which describes the engine.
@@ -226,15 +100,14 @@ func engineFromSpec(spec *BackendSpec) (*engine, error) {
 		placeholder:         spec.Placeholder,
 		createHistoryTable:  spec.CreateHistoryTable,
 		createSeedTable:     spec.CreateSeedTable,
-		createProgressTable: nil,
+		createProgressTable: spec.CreateProgressTable,
 		insertSeed:          spec.InsertSeed,
 		tableExists:         spec.TableExists,
 		deleteHistory:       spec.DeleteHistory,
 		clearSeedHistory:    spec.ClearSeedHistory,
 		split:               nil,
-		addHistoryColumn:    spec.AddHistoryColumn,
 		qualifyTable:        nil,
-		rules:               spec.Rules,
+		rules:               sqllex.CloneRules(spec.Rules),
 		ansiQuotesRules:     nil,
 		locks:               map[LockMode]lockFactory{LockNone: noLocks},
 		name:                spec.Name,
@@ -242,23 +115,26 @@ func engineFromSpec(spec *BackendSpec) (*engine, error) {
 		historyReadModifier: spec.HistoryReadModifier,
 		schemaCheckpoint:    spec.SchemaCheckpoint,
 		sessionSettings:     nil,
-		appliedAtUpgrade:    nil,
 		defaultLock:         spec.DefaultLock,
 		transactionalDDL:    spec.TransactionalDDL,
 		transactionalSeeds:  spec.TransactionalSeeds,
-		appendOnlyHistory:   spec.AppendOnlyHistory,
+		progress:            rowStore{},
 		multiStatementSeeds: spec.MultiStatementSeeds,
+		builtinSplit:        false,
+	}
+	if err := configureSessions(built, spec); err != nil {
+		return nil, err
 	}
 	if built.name == "" {
 		built.name = customEngineName
 	}
-	if spec.Split == nil {
-		built.split = lexicalSplitter(spec.Rules)
-	} else {
-		built.split = guardedSplitter(built.name, trimmedSplitter(spec.Split))
+	if spec.AppendOnlyHistory {
+		built.progress = appendOnlyStore{}
 	}
-	if built.addHistoryColumn == nil {
-		built.addHistoryColumn = addColumnRenderer(standardHistoryColumnTypes)
+	if spec.Split == nil {
+		built.split = lexicalSplitter(built.rules)
+	} else {
+		built.split = guardedSplitter(built.name, built.rules, trimmedSplitter(spec.Split))
 	}
 	if built.defaultLock == 0 {
 		built.defaultLock = LockNone
@@ -269,6 +145,32 @@ func engineFromSpec(spec *BackendSpec) (*engine, error) {
 		return nil, err
 	}
 	return built, nil
+}
+
+// configureSessions copies the session policies into the immutable backend.
+//
+// Takes built (*engine) which receives the validated settings.
+// Takes spec (*BackendSpec) which contains the provider's settings.
+//
+// Returns error when a policy lacks its query or operation.
+func configureSessions(built *engine, spec *BackendSpec) error {
+	if spec.ANSIQuotesRules != nil {
+		built.ansiQuotesRules = new(sqllex.CloneRules(*spec.ANSIQuotesRules))
+	}
+	if schema := spec.SchemaSession; schema != nil {
+		if schema.Query == "" || schema.Qualify == nil {
+			return fmt.Errorf("%w: SchemaSession requires Query and Qualify", errInvalidSpec)
+		}
+		built.currentSchemaSQL, built.qualifyTable = schema.Query, schema.Qualify
+	}
+	if setting := spec.SessionSetting; setting != nil {
+		if setting.Matches == nil || setting.Read == "" || strings.Count(setting.Restore, "%s") != 1 {
+			return fmt.Errorf("%w: SessionSetting requires Matches, Read and one %%s placeholder in Restore", errInvalidSpec)
+		}
+		copied := *setting
+		built.sessionSettings = &copied
+	}
+	return nil
 }
 
 // addCustomLocks adds the lock modes a spec describes to an engine, checking that each
@@ -296,7 +198,40 @@ func addCustomLocks(built *engine, spec *BackendSpec) []error {
 	if spec.LeaseLock {
 		built.locks[LockLease] = leaseLocks(spec.Placeholder)
 	}
+	for _, protocol := range spec.LockProtocols {
+		mode, factory := protocolLock(protocol)
+		if factory == nil {
+			problems = append(problems, fmt.Errorf("%w: unknown LockProtocol %d", errInvalidSpec, protocol))
+			continue
+		}
+		if _, used := built.locks[mode]; used {
+			problems = append(problems, fmt.Errorf("%w: duplicate %s lock", errInvalidSpec, mode))
+			continue
+		}
+		built.locks[mode] = factory
+	}
 	return problems
+}
+
+// protocolLock selects the executor for a native lock protocol.
+//
+// Takes protocol (backendspec.LockProtocol) which identifies its acquisition semantics.
+//
+// Returns LockMode which the protocol supplies.
+// Returns lockFactory which is nil for an unrecognised protocol.
+func protocolLock(protocol backendspec.LockProtocol) (LockMode, lockFactory) {
+	switch protocol {
+	case backendspec.PostgreSQLAdvisory:
+		return LockAdvisory, postgresAdvisoryLocks
+	case backendspec.PostgreSQLTable:
+		return LockTable, postgresTableLocks
+	case backendspec.MySQLAdvisory:
+		return LockAdvisory, mysqlAdvisoryLocks
+	case backendspec.CockroachDBTable:
+		return LockTable, cockroachDBTableLocks
+	default:
+		return 0, nil
+	}
 }
 
 // validateEngine checks that an engine renders everything a Backend needs and supports
@@ -313,8 +248,8 @@ func validateEngine(candidate *engine) error {
 		"InsertSeed":         candidate.insertSeed != nil,
 		"TableExists":        candidate.tableExists != nil,
 		"Split":              candidate.split != nil,
-		"AddHistoryColumn":   candidate.addHistoryColumn != nil,
 	})}
+	problems = append(problems, candidate.progress.validate(candidate))
 	if _, supported := candidate.locks[candidate.defaultLock]; !supported {
 		problems = append(problems, fmt.Errorf("%w: the default lock mode %s needs its lock SQL", errInvalidSpec, candidate.defaultLock))
 	}
@@ -345,7 +280,7 @@ func checkRenderers(part string, present map[string]bool) error {
 //
 // Returns lockFactory which builds the migration and seed locks.
 func customAdvisoryLocks(statements AdvisoryLockSQL, placeholder func(int) string, engineName string) lockFactory {
-	return func(names Names, _ bool) lockPair {
+	return func(names Names) lockPair {
 		return lockPair{
 			migration: newCustomAdvisoryLock(statements, placeholder, names.LockKey, engineName),
 			seed:      newCustomAdvisoryLock(statements, placeholder, names.SeedLockKey, engineName+" seed"),
@@ -359,7 +294,7 @@ func customAdvisoryLocks(statements AdvisoryLockSQL, placeholder func(int) strin
 //
 // Returns lockFactory which builds the migration and seed locks.
 func customTableLocks(statements TableLockSQL) lockFactory {
-	return func(names Names, _ bool) lockPair {
+	return func(names Names) lockPair {
 		return lockPair{
 			migration: newTableLock(statements, names.MigrationLock, names.MigrationLockConstraint, "migration table"),
 			seed:      newTableLock(statements, names.SeedLock, names.SeedLockConstraint, "seed table"),
@@ -396,12 +331,11 @@ func trimmedSplitter(split func(content string) ([]string, error)) func(content 
 //
 // Returns Backend which records err for the executor constructors to return.
 func failedBackend(err error) Backend {
-	return Backend{err: err, engine: nil, migrationLock: nil, seedLock: nil, names: namesFor(DefaultNamespace), lockMode: 0}
+	return Backend{err: err, sql: nil, engine: nil, migrationLock: nil, seedLock: nil, names: namesFor(DefaultNamespace), lockMode: 0}
 }
 
-// renderBackend applies options to a Custom engine and calls the spec's renderers once
-// for everything the backend renders: its lock statements, as buildBackend renders them,
-// and every statement the executors build, which renderedEngine keeps.
+// renderBackend applies options and renders the lock and unqualified bookkeeping SQL for
+// a custom backend.
 //
 // Renderer panics are recovered, logged once with their stack through the default logger,
 // and stored in the Backend. Executor constructors then report them before a migration
@@ -421,156 +355,26 @@ func renderBackend(base *engine, options []BackendOption) (backend Backend) {
 		panicError := panicguard.Recovered(context.Background(), "rendering the "+base.name+" backend's SQL", recovered)
 		backend = failedBackend(fmt.Errorf("%w: %w", errInvalidSpec, panicError))
 	}()
-	backend = buildBackend(base, options)
-	if backend.err != nil {
-		return backend
-	}
-	backend.engine = renderedEngine(backend.engine, backend.historyTable(), backend.seedTable())
-	return backend
+	return buildBackend(base, options)
 }
 
-// renderedEngine returns a copy of a Custom engine whose renderers answer from SQL the
-// spec's renderers gave here, once, for the tables and bind-parameter markers the
-// executors pass them.
-//
-// Custom engines have no session schema, so executors use unqualified table names. The
-// stored SQL covers the tables and bind markers they use; other inputs still call the
-// original renderer.
-//
-// Takes base (*engine) which is the Custom engine.
-// Takes historyTable (string) which is the backend's migration history table.
-// Takes seedTable (string) which is the backend's seed history table.
-//
-// Returns *engine which renders from the stored SQL.
-func renderedEngine(base *engine, historyTable, seedTable string) *engine {
-	rendered := *base
-	markers := make([]string, maxPlaceholderIndex)
-	for index := range markers {
-		markers[index] = base.placeholder(index + 1)
-	}
-	rendered.placeholder = func(index int) string {
-		if index >= 1 && index <= len(markers) {
-			return markers[index-1]
-		}
-		return base.placeholder(index)
-	}
-	rendered.createHistoryTable = renderedFor(historyTable, base.createHistoryTable)
-	rendered.createSeedTable = renderedFor(seedTable, base.createSeedTable)
-	rendered.tableExists = renderedFor(markers[0], base.tableExists)
-	rendered.clearSeedHistory = renderedFor(seedTable, base.clearSeedHistory)
-	rendered.deleteHistory = renderedDeleteHistory(historyTable, markers[0], base.deleteHistory)
-	rendered.addHistoryColumn = renderedAddHistoryColumn(historyTable, base.addHistoryColumn)
-	rendered.insertSeed = renderedInsertSeed(seedTable, markers, base.insertSeed)
-	return &rendered
-}
-
-// renderedFor renders input once and returns a renderer that answers input with that
-// text, passing any other input to render.
-//
-// Takes input (string) which is the input the executors pass.
-// Takes render (func(string) string) which is the spec's renderer, or nil.
-//
-// Returns func(string) string which is the stored renderer, or nil when render is nil.
-func renderedFor(input string, render func(string) string) func(string) string {
-	if render == nil {
-		return nil
-	}
-	text := render(input)
-	return func(candidate string) string {
-		if candidate == input {
-			return text
-		}
-		return render(candidate)
-	}
-}
-
-// renderedDeleteHistory renders a spec's history delete once for the history table and
-// the first marker.
-//
-// Takes table (string) which is the history table.
-// Takes marker (string) which is the version's bind-parameter marker.
-// Takes render (func(string, string) string) which is the spec's renderer, or nil.
-//
-// Returns func(string, string) string which is the stored renderer, or nil when render is
-// nil.
-func renderedDeleteHistory(table, marker string, render func(table, versionPlaceholder string) string) func(table, versionPlaceholder string) string {
-	if render == nil {
-		return nil
-	}
-	text := render(table, marker)
-	return func(candidateTable, candidateMarker string) string {
-		if candidateTable == table && candidateMarker == marker {
-			return text
-		}
-		return render(candidateTable, candidateMarker)
-	}
-}
-
-// renderedAddHistoryColumn renders a spec's history column addition once for each of
-// historyColumnAdditions.
-//
-// Takes table (string) which is the history table.
-// Takes render (func(string, string) string) which is the spec's renderer.
-//
-// Returns func(string, string) string which is the stored renderer.
-func renderedAddHistoryColumn(table string, render func(table, column string) string) func(table, column string) string {
-	texts := make(map[string]string, len(historyColumnAdditions))
-	for _, column := range historyColumnAdditions {
-		texts[column] = render(table, column)
-	}
-	return func(candidateTable, column string) string {
-		if text, rendered := texts[column]; rendered && candidateTable == table {
-			return text
-		}
-		return render(candidateTable, column)
-	}
-}
-
-// renderedInsertSeed renders a spec's seed insert once for the seed table and the markers
-// the seed executor binds.
-//
-// Takes table (string) which is the seed table.
-// Takes markers ([]string) which holds the rendered markers from index 1.
-// Takes render (func(string, string, string, string, string) string) which is the spec's
-// renderer.
-//
-// Returns func(string, string, string, string, string) string which is the stored
-// renderer.
-func renderedInsertSeed(
-	table string,
-	markers []string,
-	render func(table, version, name, checksum, duration string) string,
-) func(table, version, name, checksum, duration string) string {
-	key := [...]string{
-		table,
-		markers[seedPlaceholderVersion-1],
-		markers[seedPlaceholderName-1],
-		markers[seedPlaceholderChecksum-1],
-		markers[seedPlaceholderDurationMs-1],
-	}
-	text := render(key[0], key[seedPlaceholderVersion], key[seedPlaceholderName], key[seedPlaceholderChecksum], key[seedPlaceholderDurationMs])
-	return func(candidateTable, version, name, checksum, duration string) string {
-		if [...]string{candidateTable, version, name, checksum, duration} == key {
-			return text
-		}
-		return render(candidateTable, version, name, checksum, duration)
-	}
-}
-
-// guardedSplitter returns a splitter that runs a spec's splitter, which parses migration
-// and seed files while the lock is held, under a guard that returns a panic in it as an
-// error matching the generator's ErrPanic, with the stack logged once through ctx's
-// logger.
+// guardedSplitter converts a custom splitter panic to an error matching ErrPanic and logs
+// its stack once.
 //
 // Takes engineName (string) which names the engine in the error.
-// Takes split (func(string) ([]string, error)) which is the spec's splitter.
+// Takes rules (sqllex.Rules) which supplies the dialect's lexical rules.
+// Takes split (func(content string) ([]string, error)) which is the spec's splitter.
 //
-// Returns func(context.Context, string) ([]string, error) which is the guarded splitter.
-func guardedSplitter(engineName string, split func(content string) ([]string, error)) func(ctx context.Context, content string) ([]string, error) {
+// Returns statementSplitter which is the guarded splitter.
+func guardedSplitter(engineName string, rules sqllex.Rules, split func(content string) ([]string, error)) statementSplitter {
 	operation := engineName + " backend Split"
-	return func(ctx context.Context, content string) ([]string, error) {
-		return panicguard.RunValue(ctx, operation, func() ([]string, error) {
+	return func(ctx context.Context, content string, tokens *sqllex.StatementTokens) ([]string, error) {
+		statements, err := panicguard.RunValue(ctx, operation, func() ([]string, error) {
 			return split(content)
 		})
+		if err == nil && tokens != nil {
+			*tokens = sqllex.TokeniseStatements(rules, statements)
+		}
+		return statements, err
 	}
 }

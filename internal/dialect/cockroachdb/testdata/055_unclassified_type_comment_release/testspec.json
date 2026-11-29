@@ -1,0 +1,5 @@
+{
+  "description": "Qualified type descriptor restrictions from CockroachDB 26.4.0 do not apply to unverified release 26.3.0.",
+  "serverVersion": "26.3.0",
+  "expectedDiagnosticCount": 0
+}

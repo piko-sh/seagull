@@ -18,10 +18,17 @@
 
 package fuzzcase
 
-import "fmt"
+import (
+	"fmt"
 
-// migrationVersion selects the stable schema-operation decoder.
-const migrationVersion = 4
+	"seagull.sh/seagull/internal/testkit/engineprofile"
+
+	"seagull.sh/seagull/internal/testkit/fuzzversions"
+)
+
+// migrationVersion is the first byte of a table, column, index and view operation
+// sequence.
+const migrationVersion = fuzzversions.Migration
 
 const (
 	// migrationCreateTable starts or resets the scratch table.
@@ -54,7 +61,7 @@ const (
 	// migrationDropView ends the projection-view lifecycle.
 	migrationDropView
 
-	// migrationOperationCount fixes the assigned schema operation identifiers.
+	// migrationOperationCount is the number of schema operations.
 	migrationOperationCount
 )
 
@@ -94,7 +101,7 @@ type migrationState struct {
 // statement advances dependencies and writes one supported schema operation.
 //
 // Takes engine (string) which selects engine-specific DDL spelling.
-// Takes operation (byte) which names a stable schema operation.
+// Takes operation (byte) which names a schema operation.
 //
 // Returns string which is a valid statement in the updated model state.
 func (state *migrationState) statement(engine string, operation byte) string {
@@ -136,7 +143,7 @@ func (state *migrationState) statement(engine string, operation byte) string {
 			next = "fuzz_stage"
 		}
 		statement := migrationAlterTable + state.table + " RENAME TO " + next + migrationTerminator
-		if engine == engineClickHouse {
+		if engine == engineprofile.ClickHouse {
 			statement = "RENAME TABLE " + state.table + " TO " + next + migrationTerminator
 		}
 		state.table = next
@@ -152,10 +159,10 @@ func (state *migrationState) statement(engine string, operation byte) string {
 func (state *migrationState) addColumn(engine string) string {
 	state.extra = "extra"
 	integer := "BIGINT"
-	if engine == engineSQLite {
+	if engine == engineprofile.SQLite {
 		integer = "INTEGER"
 	}
-	if engine == engineClickHouse {
+	if engine == engineprofile.ClickHouse {
 		integer = "Nullable(Int64)"
 	}
 	return migrationAlterTable + state.table + " ADD COLUMN extra " + integer + migrationTerminator
@@ -199,7 +206,7 @@ func (state *migrationState) auxiliary(engine string, operation byte) string {
 	if state.indexed {
 		return "CREATE INDEX fuzz_model_index ON fuzz_items (category, id);"
 	}
-	if mysqlFamily(engine) {
+	if engineprofile.InFamily(engine, engineprofile.MySQL) {
 		return "DROP INDEX fuzz_model_index ON fuzz_items;"
 	}
 	return "DROP INDEX fuzz_model_index;"
@@ -217,7 +224,7 @@ func MigrationSeeds(engine string) [][]byte {
 		{migrationVersion, migrationCreateView, migrationDropView},
 		{migrationVersion, migrationCreateTable, migrationCreateView, migrationAddColumn, migrationRenameTable, migrationRenameColumn, migrationDropView, migrationDropColumn, migrationDropTable},
 	}
-	if engine != engineClickHouse {
+	if engine != engineprofile.ClickHouse {
 		seeds = append(seeds,
 			[]byte{migrationVersion, migrationCreateIndex, migrationDropIndex},
 			[]byte{migrationVersion, migrationCreateTable, migrationCreateIndex, migrationCreateView, migrationRenameTable, migrationDropView, migrationDropIndex, migrationDropTable})
@@ -229,20 +236,34 @@ func MigrationSeeds(engine string) [][]byte {
 // DecodeMigration constructs bounded valid operation sequences independently of replay.
 //
 // Takes engine (string) which selects supported SQL syntax.
-// Takes data ([]byte) which holds the version followed by fixed operation identifiers.
+// Takes data ([]byte) which holds the model byte followed by operation choices.
 //
-// Returns Migration which supplies SQL after the original two-table schema.
+// Returns Migration which supplies SQL after the two-table fixture schema.
 // Returns bool which is false for unsupported envelopes or index operations.
 func DecodeMigration(engine string, data []byte) (Migration, bool) {
-	if len(data) == 0 || len(data) > MaxBytes || !knownMigrationVersion(data[0]) || !supportsShape(engine, shapeSelect) {
+	if len(data) == 0 || len(data) > MaxBytes || !supportsShape(engine, shapeSelect) {
 		return Migration{}, false
 	}
-	if data[0] == indexMigrationVersion {
+	switch data[0] {
+	case migrationVersion:
+		return decodeObjectMigration(engine, data)
+	case indexMigrationVersion:
 		return decodeIndexMigration(engine, data)
-	}
-	if data[0] == indexScopeMigrationVersion {
+	case indexScopeMigrationVersion:
 		return decodeIndexScopeMigration(engine, data)
+	default:
+		return Migration{}, false
 	}
+}
+
+// decodeObjectMigration emits bounded table, column, index and view operations.
+//
+// Takes engine (string) which selects supported SQL syntax.
+// Takes data ([]byte) which has passed envelope validation.
+//
+// Returns Migration which supplies one statement per bounded operation.
+// Returns bool which excludes ordinary indexes on the ClickHouse Memory fixture.
+func decodeObjectMigration(engine string, data []byte) (Migration, bool) {
 	operations := data[1:]
 	if len(operations) == 0 {
 		operations = []byte{0}
@@ -252,19 +273,10 @@ func DecodeMigration(engine string, data []byte) (Migration, bool) {
 	state := migrationState{table: "", extra: "", indexed: false, viewed: false}
 	for _, operation := range operations {
 		operation %= migrationOperationCount
-		if engine == engineClickHouse && (operation == migrationCreateIndex || operation == migrationDropIndex) {
+		if engine == engineprofile.ClickHouse && (operation == migrationCreateIndex || operation == migrationDropIndex) {
 			return Migration{}, false
 		}
 		model.Steps = append(model.Steps, state.statement(engine, operation))
 	}
 	return model, true
-}
-
-// knownMigrationVersion reports whether a version byte selects a migration decoder.
-//
-// Takes version (byte) which is the first input byte.
-//
-// Returns bool which is true for the plain, index and index scope versions.
-func knownMigrationVersion(version byte) bool {
-	return version == migrationVersion || version == indexMigrationVersion || version == indexScopeMigrationVersion
 }

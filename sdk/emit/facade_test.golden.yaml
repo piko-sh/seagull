@@ -28,6 +28,8 @@ AnalysedQuery: |- # Kind: Struct
       // Field
       Description string
       // Field
+      GroupedProjection *sqlmodel.GroupedProjection
+      // Field
       CountTemplate *sqlmodel.SQLTemplate
       // Field
       FilteredTemplate *sqlmodel.SQLTemplate
@@ -50,6 +52,8 @@ AnalysedQuery: |- # Kind: Struct
       // Field
       AllowedColumns []sqlmodel.AllowedColumn
       // Field
+      RowShape sqlmodel.RowShape
+      // Field
       ResultShape sqlmodel.ResultShape
       // Field
       Line int
@@ -71,9 +75,17 @@ CheckerPort: |- # Kind: Interface
       Check(*emit.Request) []emit.Problem
   }
 CodeEmitterUnsupported: string # Kind: Type
+ColumnOrigin: |- # Kind: Struct
+  struct {
+      // Field
+      Table sqlmodel.TableName
+      // Field
+      Column string
+  }
+ColumnOverride: func(gomodel.GoTypeResolver, *sqlmodel.Column) *gomodel.GoType # Kind: Func
 EmitterPort: |- # Kind: Interface
   interface {
-      Emit(context.Context, *emit.Request) ([]sqlmodel.GeneratedFile, error)
+      Emit(context.Context, *emit.Request) ([]gomodel.GeneratedFile, error)
   }
 ErrorSeverity: diag.ErrorSeverity # Kind: Type
 GeneratedFile: |- # Kind: Struct
@@ -86,7 +98,7 @@ GeneratedFile: |- # Kind: Struct
 GoType: |- # Kind: Struct
   struct {
       // Field
-      Composite *sqlmodel.GoComposite
+      Composite *gomodel.GoComposite
       // Field
       Package string
       // Field
@@ -94,7 +106,8 @@ GoType: |- # Kind: Struct
   }
 GoTypeResolver: |- # Kind: Interface
   interface {
-      Resolve(sqlmodel.SQLType, bool) sqlmodel.GoType
+      Override(*sqlmodel.TypeDeclaration, *sqlmodel.SQLType) *gomodel.GoType
+      Resolve(sqlmodel.SQLType, bool) gomodel.GoType
   }
 InlineJSONTypeName: string # Kind: Type
 ModelNaming: |- # Kind: Struct
@@ -141,9 +154,9 @@ NullElementBinderPort: |- # Kind: Interface
 OutputColumn: |- # Kind: Struct
   struct {
       // Field
-      GoTypeOverride *sqlmodel.GoType
+      Origin sqlmodel.ColumnOrigin
       // Field
-      StructTags map[string]string
+      Declaration *sqlmodel.TypeDeclaration
       // Field
       Name string
       // Field
@@ -167,10 +180,12 @@ OutputColumn: |- # Kind: Struct
       // Field
       EmbedIsOuter bool
   }
+OutputOverride: func(gomodel.GoTypeResolver, *sqlmodel.OutputColumn) *gomodel.GoType # Kind: Func
 ParameterDirectiveKind: sqlmodel.ParameterDirectiveKind # Kind: Type
 ParameterDirectiveNone: sqlmodel.ParameterDirectiveKind # Kind: Type
 ParameterDirectiveParam: sqlmodel.ParameterDirectiveKind # Kind: Type
 ParameterDirectiveSortable: sqlmodel.ParameterDirectiveKind # Kind: Type
+ParameterOverride: func(gomodel.GoTypeResolver, *sqlmodel.QueryParameter) *gomodel.GoType # Kind: Func
 Problem: |- # Kind: Struct
   struct {
       // Field
@@ -238,11 +253,13 @@ QueryNaming: |- # Kind: Struct
 QueryParameter: |- # Kind: Struct
   struct {
       // Field
+      Origin sqlmodel.ColumnOrigin
+      // Field
       DefaultLimit *int
       // Field
       MaxLimit *int
       // Field
-      GoTypeOverride *sqlmodel.GoType
+      Declaration *sqlmodel.TypeDeclaration
       // Field
       NonNullElements *bool
       // Field
@@ -272,9 +289,13 @@ QueryParameter: |- # Kind: Struct
 Request: |- # Kind: Struct
   struct {
       // Field
+      ColumnFieldTags map[*sqlmodel.Column]map[string]string
+      // Field
+      OutputFieldTags map[*sqlmodel.OutputColumn]map[string]string
+      // Field
       Catalogue *sqlmodel.Catalogue
       // Field
-      Types sqlmodel.GoTypeResolver
+      Types gomodel.GoTypeResolver
       // Field
       Package string
       // Field
@@ -287,6 +308,11 @@ Request: |- # Kind: Struct
       Naming emit.Naming
       // Field
       Dialect dialect.Facts
+
+      // Method
+      ColumnTags(string, string, string) map[string]string
+      // Method
+      OutputTags(*sqlmodel.AnalysedQuery, int) map[string]string
   }
 Reservation: |- # Kind: Struct
   struct {
@@ -309,6 +335,8 @@ ReserverPort: |- # Kind: Interface
   }
 ResultShape: |- # Kind: Struct
   struct {
+      // Field
+      Grouped []int
       // Field
       Named []int
       // Field
@@ -354,12 +382,14 @@ SQLTemplate: |- # Kind: Struct
 SegmentColumn: sqlmodel.SQLSegmentKind # Kind: Type
 SegmentFilter: sqlmodel.SQLSegmentKind # Kind: Type
 SegmentList: sqlmodel.SQLSegmentKind # Kind: Type
+SegmentNativeJSON: sqlmodel.SQLSegmentKind # Kind: Type
 SegmentOrderBy: sqlmodel.SQLSegmentKind # Kind: Type
 SegmentPagination: sqlmodel.SQLSegmentKind # Kind: Type
 SegmentParameter: sqlmodel.SQLSegmentKind # Kind: Type
 SegmentStar: sqlmodel.SQLSegmentKind # Kind: Type
 SegmentText: sqlmodel.SQLSegmentKind # Kind: Type
 SegmentValuesRow: sqlmodel.SQLSegmentKind # Kind: Type
+SegmentWrap: sqlmodel.SQLSegmentKind # Kind: Type
 SeverityError: diag.ErrorSeverity # Kind: Type
 SeverityHint: diag.ErrorSeverity # Kind: Type
 SeverityWarning: diag.ErrorSeverity # Kind: Type
@@ -372,7 +402,7 @@ Style: |- # Kind: Struct
       // Field
       ErrorPrefix string
       // Field
-      JSONScanInto sqlmodel.GoType
+      JSONScanInto gomodel.GoType
       // Field
       PackageNames map[string]string
       // Field
@@ -385,8 +415,6 @@ Style: |- # Kind: Struct
       Interface emit.Interface
       // Field
       JSONTags emit.JSONTags
-      // Field
-      SQLConstantLowerCase bool
       // Field
       KeepStars bool
       // Field
@@ -404,42 +432,42 @@ Style: |- # Kind: Struct
   }
 TypeDefaulterPort: |- # Kind: Interface
   interface {
-      DefaultTypes(*dialect.Facts) sqlmodel.TypeSlots
+      DefaultTypes(*dialect.Facts) gomodel.TypeSlots
   }
 TypeSlot: |- # Kind: Struct
   struct {
       // Field
-      NotNull sqlmodel.GoType
+      NotNull gomodel.GoType
       // Field
-      Nullable sqlmodel.GoType
+      Nullable gomodel.GoType
 
       // Method
       IsZero() bool
       // Method
-      Resolved() sqlmodel.TypeSlot
+      Resolved() gomodel.TypeSlot
   }
 TypeSlots: |- # Kind: Struct
   struct {
       // Field
-      Decimal sqlmodel.TypeSlot
+      Decimal gomodel.TypeSlot
       // Field
-      Money sqlmodel.TypeSlot
+      Money gomodel.TypeSlot
       // Field
-      BigInt sqlmodel.TypeSlot
+      BigInt gomodel.TypeSlot
       // Field
-      JSON sqlmodel.TypeSlot
+      JSON gomodel.TypeSlot
       // Field
-      Interval sqlmodel.TypeSlot
+      Interval gomodel.TypeSlot
       // Field
-      TimeOfDay sqlmodel.TypeSlot
+      TimeOfDay gomodel.TypeSlot
       // Field
-      IPAddress sqlmodel.TypeSlot
+      IPAddress gomodel.TypeSlot
       // Field
-      Enum sqlmodel.TypeSlot
+      Enum gomodel.TypeSlot
       // Field
-      Map sqlmodel.TypeSlot
+      Map gomodel.TypeSlot
       // Field
-      Struct sqlmodel.TypeSlot
+      Struct gomodel.TypeSlot
       // Field
-      JSONScanInto sqlmodel.TypeSlot
+      JSONScanInto gomodel.TypeSlot
   }

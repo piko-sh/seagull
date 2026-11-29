@@ -7,6 +7,7 @@
     "Filename": "lists.sql",
     "Line": 9,
     "Message": "CTE \"named\" has 2 columns but its column list names 1; this engine needs a name for every column",
+    "Origin": "query",
     "Severity": "error"
   },
   {
@@ -17,6 +18,7 @@
     "Filename": "lists.sql",
     "Line": 13,
     "Message": "derived table \"named\" has 2 columns but its column list names 1; this engine needs a name for every column",
+    "Origin": "query",
     "Severity": "error"
   }
 ]

@@ -19,10 +19,10 @@
 // Package example replays transcript.txt, a terminal session that vets this project and
 // the broken one beside it.
 //
-// The transcript is a shell session: a "$ " line is a command, the lines after it are
+// The transcript is a shell session. A "$ " line is a command, the lines after it are
 // what it printed (stdout and stderr together), "# exit N" is its exit status, and other
-// "#" lines narrate. sgl runs in-process in a temporary copy of this directory. Run
-// `go test . -update` to record it again.
+// "#" lines narrate. sgl runs in-process in a temporary copy of this directory.
+// Run `go test . -update` to record it again.
 package example
 
 import (

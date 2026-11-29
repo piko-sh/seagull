@@ -7,6 +7,7 @@
     "Filename": "001_schema.up.sql",
     "Line": 2,
     "Message": "failed to interpret DDL: syntax error near \")\": MariaDB needs the referenced columns after REFERENCES harbours",
+    "Origin": "migration",
     "Severity": "error"
   },
   {
@@ -17,6 +18,7 @@
     "Filename": "001_schema.up.sql",
     "Line": 3,
     "Message": "failed to interpret DDL: syntax error near \")\": MariaDB needs the referenced columns after REFERENCES harbours",
+    "Origin": "migration",
     "Severity": "error"
   },
   {
@@ -27,6 +29,7 @@
     "Filename": "001_schema.up.sql",
     "Line": 5,
     "Message": "failed to interpret DDL: syntax error near \"REFERENCES\": MODIFY and CHANGE take no REFERENCES clause; add the foreign key with ADD FOREIGN KEY",
+    "Origin": "migration",
     "Severity": "error"
   },
   {
@@ -37,6 +40,7 @@
     "Filename": "001_schema.up.sql",
     "Line": 6,
     "Message": "failed to interpret DDL: syntax error near \"REFERENCES\": MODIFY and CHANGE take no REFERENCES clause; add the foreign key with ADD FOREIGN KEY",
+    "Origin": "migration",
     "Severity": "error"
   }
 ]

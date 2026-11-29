@@ -20,6 +20,32 @@
                 "EngineName": "Int32",
                 "Width": 32
               }
+            },
+            {
+              "GeneratedKind": "engine",
+              "Hidden": true,
+              "IsGenerated": true,
+              "Name": "_table",
+              "Origin": {
+                "Filename": "001_schema.up.sql"
+              },
+              "SQLType": {
+                "Category": "text",
+                "EngineName": "String"
+              }
+            },
+            {
+              "GeneratedKind": "engine",
+              "Hidden": true,
+              "IsGenerated": true,
+              "Name": "_database",
+              "Origin": {
+                "Filename": "001_schema.up.sql"
+              },
+              "SQLType": {
+                "Category": "text",
+                "EngineName": "String"
+              }
             }
           ],
           "Name": "from",
@@ -41,6 +67,34 @@
                 "Category": "integer",
                 "EngineName": "Int32",
                 "Width": 32
+              }
+            },
+            {
+              "GeneratedKind": "engine",
+              "Hidden": true,
+              "IsGenerated": true,
+              "Name": "_table",
+              "Origin": {
+                "Filename": "001_schema.up.sql",
+                "Statement": 2
+              },
+              "SQLType": {
+                "Category": "text",
+                "EngineName": "String"
+              }
+            },
+            {
+              "GeneratedKind": "engine",
+              "Hidden": true,
+              "IsGenerated": true,
+              "Name": "_database",
+              "Origin": {
+                "Filename": "001_schema.up.sql",
+                "Statement": 2
+              },
+              "SQLType": {
+                "Category": "text",
+                "EngineName": "String"
               }
             }
           ],
@@ -64,6 +118,34 @@
                 "Category": "integer",
                 "EngineName": "Int32",
                 "Width": 32
+              }
+            },
+            {
+              "GeneratedKind": "engine",
+              "Hidden": true,
+              "IsGenerated": true,
+              "Name": "_table",
+              "Origin": {
+                "Filename": "001_schema.up.sql",
+                "Statement": 1
+              },
+              "SQLType": {
+                "Category": "text",
+                "EngineName": "String"
+              }
+            },
+            {
+              "GeneratedKind": "engine",
+              "Hidden": true,
+              "IsGenerated": true,
+              "Name": "_database",
+              "Origin": {
+                "Filename": "001_schema.up.sql",
+                "Statement": 1
+              },
+              "SQLType": {
+                "Category": "text",
+                "EngineName": "String"
               }
             }
           ],

@@ -2,7 +2,7 @@
 
 package generated
 
-var queryNameMap = map[string]string{listevents: "ListEvents"}
+var queryNameMap = map[string]string{listEvents: "ListEvents"}
 
 func QueryNameResolver(query string) string {
 	return queryNameMap[query]

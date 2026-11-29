@@ -24,12 +24,14 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"seagull.sh/seagull/internal/testkit/fuzzcase"
+	"seagull.sh/seagull/internal/testkit/fuzzmodels"
 	"seagull.sh/seagull/internal/testkit/fuzznative"
 	"seagull.sh/seagull/internal/testkit/fuzzruntime"
 )
@@ -46,9 +48,6 @@ const (
 
 	// queryModeFamilies bounds the seeds kept for each feature set.
 	queryModeFamilies = 1
-
-	// modeInputDeadline bounds one input run through every mode.
-	modeInputDeadline = 4 * databaseInputDeadline
 
 	// modeFieldSeparator joins a row's canonical fields, the ASCII unit separator.
 	modeFieldSeparator = "\x1f"
@@ -136,15 +135,16 @@ func FuzzQueryModes(f *testing.F, suite NativeFuzzSuite) {
 		f.Add(seed)
 	}
 	worker := newModeWorker(f)
+	var metadata sync.Once
 	f.Fuzz(func(t *testing.T, data []byte) {
-		scenario, ok := fuzzcase.DecodeScenario(suite.Engine, data)
+		scenario, ok := fuzzmodels.Scenario.Decode(suite.Engine, data)
 		if !ok || (data[0] != fuzzcase.TypedVersion && data[0] != fuzzcase.QueryGrammarVersion) {
 			t.Skip("the mode oracle reads version 8 and 14 scenarios")
 		}
 		if slices.ContainsFunc(scenario.Queries, func(query fuzzcase.ScenarioQuery) bool { return query.Writes }) {
 			t.Skip("the mode oracle runs read queries")
 		}
-		runQueryModes(t, suite, worker, scenario)
+		runQueryModes(t, suite, worker, scenario, &metadata)
 	})
 }
 
@@ -157,8 +157,8 @@ func FuzzQueryModes(f *testing.F, suite NativeFuzzSuite) {
 func queryModeSeeds(engine string) [][]byte {
 	var seeds [][]byte
 	seen := map[string]int{}
-	for _, seed := range fuzzcase.ScenarioSeeds(engine) {
-		scenario, ok := fuzzcase.DecodeScenario(engine, seed)
+	for _, seed := range fuzzmodels.Scenario.Seeds(engine) {
+		scenario, ok := fuzzmodels.Scenario.Decode(engine, seed)
 		if !ok || slices.ContainsFunc(scenario.Queries, func(query fuzzcase.ScenarioQuery) bool { return query.Writes }) {
 			continue
 		}
@@ -188,15 +188,16 @@ func queryModeSeeds(engine string) [][]byte {
 // Takes suite (NativeFuzzSuite) which supplies connections and the driver.
 // Takes worker (*modeWorker) which owns the helper.
 // Takes scenario (fuzzcase.Scenario) which supplies the schema, data and queries.
-func runQueryModes(t *testing.T, suite NativeFuzzSuite, worker *modeWorker, scenario fuzzcase.Scenario) {
+func runQueryModes(t *testing.T, suite NativeFuzzSuite, worker *modeWorker, scenario fuzzcase.Scenario, metadata *sync.Once) {
 	t.Helper()
-	ctx, cancel := context.WithTimeoutCause(t.Context(), scaled(modeInputDeadline), errFuzzInputDeadline)
+	ctx, cancel := withScaledBudget(t.Context(), BudgetModes, len(comparedModes(suite.Engine)), len(executionModes(suite.Engine)), errFuzzInputDeadline)
 	defer cancel()
 	catalogue, calls := modeCatalogue(scenario)
 	packages := queryModePackages(ctx, t, suite, scenario, catalogue)
 	process := worker.start(t, suite, packages)
 	database, connection := suite.OpenNative(t)
 	database.SetMaxOpenConns(1)
+	metadata.Do(func() { writeFuzzEngineMetadata(ctx, t, database, suite.Engine) })
 	fuzzApply(ctx, t, database, append(slices.Clone(scenario.Schema), scenario.Inserts...))
 	require.NoError(t, database.Close())
 	results := map[string][]fuzznative.ModeResult{}
@@ -225,8 +226,8 @@ func runQueryModes(t *testing.T, suite NativeFuzzSuite, worker *modeWorker, scen
 // Returns []modePackage which starts with the database/sql package.
 func queryModePackages(ctx context.Context, t *testing.T, suite NativeFuzzSuite, scenario fuzzcase.Scenario, catalogue string) []modePackage {
 	t.Helper()
-	packages := make([]modePackage, 0, len(executionModes(suite.Engine)))
-	for _, mode := range executionModes(suite.Engine) {
+	packages := make([]modePackage, 0, len(comparedModes(suite.Engine)))
+	for _, mode := range comparedModes(suite.Engine) {
 		files, err := generateMode(ctx, suite, mode, scenario.Schema, catalogue)
 		if err != nil && mode == modeSQL {
 			if _, plain := generateMode(ctx, suite, mode, scenario.Schema, modeCatalogueMany(scenario)); plain == nil {

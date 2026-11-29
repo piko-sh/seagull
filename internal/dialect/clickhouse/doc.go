@@ -16,26 +16,12 @@
 // oppression. We built this to empower people, not to enable those who would
 // strip others of their rights and dignity.
 
-// Package clickhouse is the dialect for ClickHouse. It implements dialect.DialectPort:
-// SQL parsing, the type system, the built-in function and type catalogues, and Info.
+// Package clickhouse parses and types ClickHouse SQL.
 //
-// ClickHouse diverges from the SQL-standard family that postgres and mysql inhabit in
-// three notable ways the dialect must handle.
+// Named placeholders use {name:Type}. Nullable(T) supplies the underlying type and a
+// separate nullability flag. Table storage clauses retain reconstructed SQL, which can
+// differ from the original formatting and quoting.
 //
-// Parameter binding uses the brace form `{name:Type}`, which carries both the placeholder
-// identifier and its ClickHouse-native type tag. The dialect describes the form in
-// Info.Placeholders, as a named form with a type, executed as written, so the emitters
-// bind each value to its placeholder by name.
-//
-// ClickHouse type names encode nullability as `Nullable(T)`. The type parser returns the
-// unwrapped type and a separate nullability flag, which column and placeholder parsing
-// apply to the catalogue column or parameter type.
-//
-// `CREATE TABLE ... ENGINE = MergeTree() PARTITION BY ... ORDER BY ... SETTINGS ...`
-// carries query-planning metadata that codegen does not interpret. The parser captures
-// reconstructed clause text into CatalogueMutation.EngineSpecific for inspection by
-// callers. The stored text does not preserve the original formatting or quoting.
-//
-// Migrations run through migrate_backend_clickhouse.New, which has no lock because
-// ClickHouse has no advisory locks; concurrent migrators rely on external coordination.
+// The migration backend runs without a default lock. Concurrent migrators need external
+// coordination.
 package clickhouse

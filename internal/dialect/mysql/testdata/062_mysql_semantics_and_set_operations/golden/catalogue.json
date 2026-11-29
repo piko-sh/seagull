@@ -178,6 +178,12 @@
                 "Category": "integer",
                 "EngineName": "int",
                 "Width": 32
+              },
+              "Source": {
+                "Column": "id",
+                "Table": {
+                  "Name": "people"
+                }
               }
             },
             {
@@ -191,6 +197,12 @@
                 "Category": "text",
                 "EngineName": "varchar",
                 "Length": 50
+              },
+              "Source": {
+                "Column": "first_name",
+                "Table": {
+                  "Name": "people"
+                }
               }
             }
           ],

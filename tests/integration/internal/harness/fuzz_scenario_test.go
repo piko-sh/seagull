@@ -23,6 +23,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"seagull.sh/seagull/internal/testkit/engineprofile"
 	"seagull.sh/seagull/internal/testkit/fuzzcase"
 	"seagull.sh/seagull/sdk/dialect"
 )
@@ -64,7 +65,7 @@ func TestScenarioTruthCountDetectsWrongCounts(t *testing.T) {
 }
 
 func TestSQLiteScenarioTypesRejectUnsafeAffinity(t *testing.T) {
-	scenario, ok := fuzzcase.DecodeScenario(engineSQLite, []byte{fuzzcase.TypedVersion, 1, 0})
+	scenario, ok := fuzzcase.DecodeScenario(engineprofile.SQLite, []byte{fuzzcase.TypedVersion, 1, 0})
 	require.True(t, ok, "missing decimal fixture")
 	require.Equal(t, "type/decimal", scenario.Features[0], "missing decimal fixture")
 	for _, storage := range []string{"integer", "real"} {
@@ -81,7 +82,7 @@ func TestSQLiteScenarioTypesRejectUnsafeAffinity(t *testing.T) {
 }
 
 func TestSQLiteScenarioTypesIgnoreScenariosWithoutFeatures(t *testing.T) {
-	handled, problem := scenarioSQLiteType(fuzzcase.Scenario{Engine: engineSQLite}, dialect.SQLType{Category: dialect.TypeCategoryDecimal}, "text")
+	handled, problem := scenarioSQLiteType(fuzzcase.Scenario{Engine: engineprofile.SQLite}, dialect.SQLType{Category: dialect.TypeCategoryDecimal}, "text")
 	require.False(t, handled)
 	require.Empty(t, problem)
 }

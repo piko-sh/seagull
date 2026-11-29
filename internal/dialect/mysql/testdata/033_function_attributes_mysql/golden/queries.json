@@ -21,6 +21,12 @@
         "Kind": "none",
         "Name": "id",
         "Number": 1,
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "items"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int",

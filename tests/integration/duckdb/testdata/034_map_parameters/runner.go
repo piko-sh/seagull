@@ -45,11 +45,7 @@ func run() error {
 	defer conn.Close()
 
 	ctx := context.Background()
-	_, err = conn.ExecContext(ctx, `CREATE TABLE fleets (
-		id     INTEGER PRIMARY KEY,
-		fees   MAP(VARCHAR, INTEGER) NOT NULL,
-		extras MAP(VARCHAR, VARCHAR)
-	)`)
+	err = applyCaseMigrations(ctx, conn)
 	if err != nil {
 		return err
 	}

@@ -23,7 +23,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"math"
 	"slices"
 	"strings"
 	"testing"
@@ -34,6 +33,7 @@ import (
 
 	"seagull.sh/seagull/internal/diag"
 	"seagull.sh/seagull/internal/diagbuild"
+	"seagull.sh/seagull/internal/dialect"
 	"seagull.sh/seagull/internal/dialect/ast"
 	"seagull.sh/seagull/internal/dialect/dialectkit"
 	"seagull.sh/seagull/internal/dialect/postgres"
@@ -64,6 +64,16 @@ func setupBuilder() (*catalogueBuilder, *fakedialect.Engine) {
 	}
 	builder := newCatalogueBuilder(engine, namespace.Default())
 	return builder, engine
+}
+
+func setupOverloadingBuilder() *catalogueBuilder {
+	engine := &fakedialect.Engine{
+		SchemaSearchPathFunc: func() []string { return []string{"public"} },
+	}
+	info := engine.Info()
+	info.FunctionOverloads = true
+	engine.InfoFunc = func() dialect.Info { return info }
+	return newCatalogueBuilder(engine, namespace.Default())
 }
 
 func applyMigration(t *testing.T, builder *catalogueBuilder, filename, migration string, index int) []diag.SourceError {
@@ -128,15 +138,13 @@ func TestCatalogueBuilder_ApplyCreateTable(t *testing.T) {
 		builder, _ := setupBuilder()
 		ctx := t.Context()
 
-		err := builder.applyMutation(ctx, &ast.CatalogueMutation{
-			Kind:       ast.MutationCreateTable,
-			SchemaName: "public",
-			TableName:  "users",
+		err := builder.applyMutation(ctx, ast.NewSchemaChange(&ast.CreateTable{
+			Table: sqlmodel.TableName{Schema: "public", Name: "users"},
 			Columns: []sqlmodel.Column{
 				{Name: "id", SQLType: sqlmodel.SQLType{Category: sqlmodel.TypeCategoryInteger, EngineName: "integer"}},
 				{Name: "email", SQLType: sqlmodel.SQLType{Category: sqlmodel.TypeCategoryText, EngineName: "text"}, Nullable: true},
 			},
-		})
+		}))
 
 		require.NoError(t, err)
 		table := builder.Catalogue().Schemas["public"].Tables["users"]
@@ -157,14 +165,12 @@ func TestCatalogueBuilder_ApplyCreateTable(t *testing.T) {
 		)
 		ctx := t.Context()
 
-		err := builder.applyMutation(ctx, &ast.CatalogueMutation{
-			Kind:       ast.MutationCreateTable,
-			SchemaName: "public",
-			TableName:  "users",
+		err := builder.applyMutation(ctx, ast.NewSchemaChange(&ast.CreateTable{
+			Table: sqlmodel.TableName{Schema: "public", Name: "users"},
 			Columns: []sqlmodel.Column{
 				{Name: "id", SQLType: sqlmodel.SQLType{Category: sqlmodel.TypeCategoryInteger}},
 			},
-		})
+		}))
 
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "already exists")
@@ -176,16 +182,14 @@ func TestCatalogueBuilder_ApplyCreateTable(t *testing.T) {
 		builder, _ := setupBuilder()
 		ctx := t.Context()
 
-		err := builder.applyMutation(ctx, &ast.CatalogueMutation{
-			Kind:       ast.MutationCreateTable,
-			SchemaName: "public",
-			TableName:  "accounts",
-			PrimaryKey: []string{"id"},
+		err := builder.applyMutation(ctx, ast.NewSchemaChange(&ast.CreateTable{
+			Table:           sqlmodel.TableName{Schema: "public", Name: "accounts"},
+			RelationStorage: ast.RelationStorage{PrimaryKey: []string{"id"}},
 			Columns: []sqlmodel.Column{
 				{Name: "id", SQLType: sqlmodel.SQLType{Category: sqlmodel.TypeCategoryInteger, EngineName: "integer"}},
 				{Name: "name", SQLType: sqlmodel.SQLType{Category: sqlmodel.TypeCategoryText, EngineName: "text"}},
 			},
-		})
+		}))
 
 		require.NoError(t, err)
 		table := builder.Catalogue().Schemas["public"].Tables["accounts"]
@@ -199,15 +203,13 @@ func TestCatalogueBuilder_ApplyCreateTable(t *testing.T) {
 		builder, _ := setupBuilder()
 		ctx := t.Context()
 
-		err := builder.applyMutation(ctx, &ast.CatalogueMutation{
-			Kind:       ast.MutationCreateTable,
-			SchemaName: "public",
-			TableName:  "items",
+		err := builder.applyMutation(ctx, ast.NewSchemaChange(&ast.CreateTable{
+			Table: sqlmodel.TableName{Schema: "public", Name: "items"},
 			Columns: []sqlmodel.Column{
 				{Name: "id", SQLType: sqlmodel.SQLType{Category: sqlmodel.TypeCategoryInteger}, Nullable: false},
 				{Name: "description", SQLType: sqlmodel.SQLType{Category: sqlmodel.TypeCategoryText}, Nullable: true},
 			},
-		})
+		}))
 
 		require.NoError(t, err)
 		table := builder.Catalogue().Schemas["public"].Tables["items"]
@@ -222,10 +224,8 @@ func TestCatalogueBuilder_ApplyCreateTable(t *testing.T) {
 		builder, _ := setupBuilder()
 		ctx := t.Context()
 
-		err := builder.applyMutation(ctx, &ast.CatalogueMutation{
-			Kind:       ast.MutationCreateTable,
-			SchemaName: "public",
-			TableName:  "orders",
+		err := builder.applyMutation(ctx, ast.NewSchemaChange(&ast.CreateTable{
+			Table: sqlmodel.TableName{Schema: "public", Name: "orders"},
 			Columns: []sqlmodel.Column{
 				{Name: "id", SQLType: sqlmodel.SQLType{Category: sqlmodel.TypeCategoryInteger}},
 				{Name: "user_id", SQLType: sqlmodel.SQLType{Category: sqlmodel.TypeCategoryInteger}},
@@ -234,7 +234,7 @@ func TestCatalogueBuilder_ApplyCreateTable(t *testing.T) {
 				{Name: "pk_orders", Kind: sqlmodel.ConstraintPrimaryKey, Columns: []string{"id"}},
 				{Name: "fk_orders_user", Kind: sqlmodel.ConstraintForeignKey, Columns: []string{"user_id"}, ForeignTable: "users", ForeignColumns: []string{"id"}},
 			},
-		})
+		}))
 
 		require.NoError(t, err)
 		table := builder.Catalogue().Schemas["public"].Tables["orders"]
@@ -249,16 +249,14 @@ func TestCatalogueBuilder_ApplyCreateTable(t *testing.T) {
 		builder, _ := setupBuilder()
 		ctx := t.Context()
 
-		err := builder.applyMutation(ctx, &ast.CatalogueMutation{
-			Kind:              ast.MutationCreateTable,
-			SchemaName:        "public",
-			TableName:         "search_index",
+		err := builder.applyMutation(ctx, ast.NewSchemaChange(&ast.CreateTable{
+			Table:             sqlmodel.TableName{Schema: "public", Name: "search_index"},
 			IsVirtual:         true,
 			VirtualModuleName: "fts5",
 			Columns: []sqlmodel.Column{
 				{Name: "content", SQLType: sqlmodel.SQLType{Category: sqlmodel.TypeCategoryText}},
 			},
-		})
+		}))
 
 		require.NoError(t, err)
 		table := builder.Catalogue().Schemas["public"].Tables["search_index"]
@@ -272,14 +270,12 @@ func TestCatalogueBuilder_ApplyCreateTable(t *testing.T) {
 		builder, _ := setupBuilder()
 		ctx := t.Context()
 
-		err := builder.applyMutation(ctx, &ast.CatalogueMutation{
-			Kind:       ast.MutationCreateTable,
-			SchemaName: "analytics",
-			TableName:  "events",
+		err := builder.applyMutation(ctx, ast.NewSchemaChange(&ast.CreateTable{
+			Table: sqlmodel.TableName{Schema: "analytics", Name: "events"},
 			Columns: []sqlmodel.Column{
 				{Name: "id", SQLType: sqlmodel.SQLType{Category: sqlmodel.TypeCategoryInteger}},
 			},
-		})
+		}))
 
 		require.NoError(t, err)
 		require.Contains(t, builder.Catalogue().Schemas, "analytics")
@@ -292,21 +288,17 @@ func TestCatalogueBuilder_ApplyCreateTable(t *testing.T) {
 		builder, _ := setupBuilder()
 		ctx := t.Context()
 
-		_ = builder.applyMutation(ctx, &ast.CatalogueMutation{
-			Kind:       ast.MutationCreateEnum,
-			SchemaName: "public",
-			EnumName:   "status",
-			EnumValues: []string{"active", "inactive"},
-		})
+		_ = builder.applyMutation(ctx, ast.NewSchemaChange(&ast.CreateEnum{
+			Type:   sqlmodel.TableName{Schema: "public", Name: "status"},
+			Values: []string{"active", "inactive"},
+		}))
 
-		err := builder.applyMutation(ctx, &ast.CatalogueMutation{
-			Kind:       ast.MutationCreateTable,
-			SchemaName: "public",
-			TableName:  "accounts",
+		err := builder.applyMutation(ctx, ast.NewSchemaChange(&ast.CreateTable{
+			Table: sqlmodel.TableName{Schema: "public", Name: "accounts"},
 			Columns: []sqlmodel.Column{
 				{Name: "state", SQLType: sqlmodel.SQLType{Category: sqlmodel.TypeCategoryUnknown, EngineName: "status"}},
 			},
-		})
+		}))
 
 		require.NoError(t, err)
 		table := builder.Catalogue().Schemas["public"].Tables["accounts"]
@@ -326,11 +318,7 @@ func TestCatalogueBuilder_ApplyDropTable(t *testing.T) {
 		)
 		ctx := t.Context()
 
-		err := builder.applyMutation(ctx, &ast.CatalogueMutation{
-			Kind:       ast.MutationDropTable,
-			SchemaName: "public",
-			TableName:  "users",
-		})
+		err := builder.applyMutation(ctx, ast.NewDropTable(sqlmodel.TableName{Schema: "public", Name: "users"}, false))
 
 		require.NoError(t, err)
 		assert.NotContains(t, builder.Catalogue().Schemas["public"].Tables, "users")
@@ -342,11 +330,7 @@ func TestCatalogueBuilder_ApplyDropTable(t *testing.T) {
 		builder, _ := setupBuilder()
 		ctx := t.Context()
 
-		err := builder.applyMutation(ctx, &ast.CatalogueMutation{
-			Kind:       ast.MutationDropTable,
-			SchemaName: "public",
-			TableName:  "ghost",
-		})
+		err := builder.applyMutation(ctx, ast.NewDropTable(sqlmodel.TableName{Schema: "public", Name: "ghost"}, false))
 
 		require.ErrorIs(t, err, errUnknownObject)
 	})
@@ -357,12 +341,7 @@ func TestCatalogueBuilder_ApplyDropTable(t *testing.T) {
 		builder, _ := setupBuilder()
 		ctx := t.Context()
 
-		err := builder.applyMutation(ctx, &ast.CatalogueMutation{
-			Kind:       ast.MutationDropTable,
-			SchemaName: "public",
-			TableName:  "ghost",
-			IfExists:   true,
-		})
+		err := builder.applyMutation(ctx, ast.NewDropTable(sqlmodel.TableName{Schema: "public", Name: "ghost"}, true))
 
 		require.NoError(t, err)
 	})
@@ -379,14 +358,12 @@ func TestCatalogueBuilder_ApplyAlterTableAddColumn(t *testing.T) {
 		)
 		ctx := t.Context()
 
-		err := builder.applyMutation(ctx, &ast.CatalogueMutation{
-			Kind:       ast.MutationAlterTableAddColumn,
-			SchemaName: "public",
-			TableName:  "users",
+		err := builder.applyMutation(ctx, ast.NewSchemaChange(&ast.AddColumn{
+			AlterTableTarget: ast.AlterTable("public", "users"),
 			Columns: []sqlmodel.Column{
 				{Name: "email", SQLType: sqlmodel.SQLType{Category: sqlmodel.TypeCategoryText, EngineName: "text"}},
 			},
-		})
+		}))
 
 		require.NoError(t, err)
 		table := builder.Catalogue().Schemas["public"].Tables["users"]
@@ -400,14 +377,12 @@ func TestCatalogueBuilder_ApplyAlterTableAddColumn(t *testing.T) {
 		builder, _ := setupBuilder()
 		ctx := t.Context()
 
-		err := builder.applyMutation(ctx, &ast.CatalogueMutation{
-			Kind:       ast.MutationAlterTableAddColumn,
-			SchemaName: "public",
-			TableName:  "missing",
+		err := builder.applyMutation(ctx, ast.NewSchemaChange(&ast.AddColumn{
+			AlterTableTarget: ast.AlterTable("public", "missing"),
 			Columns: []sqlmodel.Column{
 				{Name: "col"},
 			},
-		})
+		}))
 
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "not found")
@@ -421,12 +396,7 @@ func TestCatalogueBuilder_ApplyAlterTableAddColumn(t *testing.T) {
 		)
 		ctx := t.Context()
 
-		err := builder.applyMutation(ctx, &ast.CatalogueMutation{
-			Kind:       ast.MutationAlterTableAddColumn,
-			SchemaName: "public",
-			TableName:  "users",
-			Columns:    nil,
-		})
+		err := builder.applyMutation(ctx, ast.NewSchemaChange(&ast.AddColumn{AlterTableTarget: ast.AlterTable("public", "users"), Columns: nil}))
 
 		require.NoError(t, err)
 		assert.Len(t, builder.Catalogue().Schemas["public"].Tables["users"].Columns, 1)
@@ -446,12 +416,10 @@ func TestCatalogueBuilder_ApplyAlterTableDropColumn(t *testing.T) {
 		)
 		ctx := t.Context()
 
-		err := builder.applyMutation(ctx, &ast.CatalogueMutation{
-			Kind:       ast.MutationAlterTableDropColumn,
-			SchemaName: "public",
-			TableName:  "users",
-			ColumnName: "email",
-		})
+		err := builder.applyMutation(ctx, ast.NewSchemaChange(&ast.DropColumn{
+			AlterTableTarget: ast.AlterTable("public", "users"),
+			Name:             "email",
+		}))
 
 		require.NoError(t, err)
 		table := builder.Catalogue().Schemas["public"].Tables["users"]
@@ -466,12 +434,10 @@ func TestCatalogueBuilder_ApplyAlterTableDropColumn(t *testing.T) {
 		builder, _ := setupBuilder()
 		ctx := t.Context()
 
-		err := builder.applyMutation(ctx, &ast.CatalogueMutation{
-			Kind:       ast.MutationAlterTableDropColumn,
-			SchemaName: "public",
-			TableName:  "missing",
-			ColumnName: "col",
-		})
+		err := builder.applyMutation(ctx, ast.NewSchemaChange(&ast.DropColumn{
+			AlterTableTarget: ast.AlterTable("public", "missing"),
+			Name:             "col",
+		}))
 
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "not found")
@@ -505,8 +471,11 @@ func TestCatalogueBuilder_ApplyAlterTableDropColumnTakesColumnsUnderAPrefix(t *t
 				sqlmodel.Column{Name: "note"},
 			)
 
-			err := builder.applyMutation(t.Context(), ast.NewCatalogueMutation(ast.MutationAlterTableDropColumn, "public", "flights",
-				ast.WithColumnName(testCase.column), ast.WithDroppedColumnPrefix(testCase.prefix)))
+			err := builder.applyMutation(t.Context(), ast.NewSchemaChange(&ast.DropColumn{
+				AlterTableTarget: ast.AlterTable("public", "flights"),
+				Name:             testCase.column,
+				NestedPrefix:     testCase.prefix,
+			}))
 
 			require.NoError(t, err)
 			require.Equal(t, testCase.wantColumns, columnNamesOf(builder.Catalogue().Schemas["public"].Tables["flights"].Columns))
@@ -525,15 +494,11 @@ func TestCatalogueBuilder_ApplyAlterTableAlterColumn(t *testing.T) {
 		)
 		ctx := t.Context()
 
-		err := builder.applyMutation(ctx, &ast.CatalogueMutation{
-			Kind:       ast.MutationAlterTableAlterColumn,
-			SchemaName: "public",
-			TableName:  "users",
-			ColumnName: "email",
-			Columns: []sqlmodel.Column{
-				{Name: "email", SQLType: sqlmodel.SQLType{Category: sqlmodel.TypeCategoryText, EngineName: "text"}, Nullable: true},
-			},
-		})
+		err := builder.applyMutation(ctx, ast.NewSchemaChange(&ast.AlterColumn{
+			AlterTableTarget: ast.AlterTable("public", "users"),
+			Column:           "email",
+			Action:           &ast.ReplaceColumn{Definition: sqlmodel.Column{Name: "email", SQLType: sqlmodel.SQLType{Category: sqlmodel.TypeCategoryText, EngineName: "text"}, Nullable: true}},
+		}))
 
 		require.NoError(t, err)
 		table := builder.Catalogue().Schemas["public"].Tables["users"]
@@ -547,15 +512,11 @@ func TestCatalogueBuilder_ApplyAlterTableAlterColumn(t *testing.T) {
 		builder, _ := setupBuilder()
 		ctx := t.Context()
 
-		err := builder.applyMutation(ctx, &ast.CatalogueMutation{
-			Kind:       ast.MutationAlterTableAlterColumn,
-			SchemaName: "public",
-			TableName:  "missing",
-			ColumnName: "col",
-			Columns: []sqlmodel.Column{
-				{Name: "col"},
-			},
-		})
+		err := builder.applyMutation(ctx, ast.NewSchemaChange(&ast.AlterColumn{
+			AlterTableTarget: ast.AlterTable("public", "missing"),
+			Column:           "col",
+			Action:           &ast.ReplaceColumn{Definition: sqlmodel.Column{Name: "col"}},
+		}))
 
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "not found")
@@ -569,15 +530,11 @@ func TestCatalogueBuilder_ApplyAlterTableAlterColumn(t *testing.T) {
 		)
 		ctx := t.Context()
 
-		err := builder.applyMutation(ctx, &ast.CatalogueMutation{
-			Kind:       ast.MutationAlterTableAlterColumn,
-			SchemaName: "public",
-			TableName:  "users",
-			ColumnName: "ghost",
-			Columns: []sqlmodel.Column{
-				{Name: "ghost"},
-			},
-		})
+		err := builder.applyMutation(ctx, ast.NewSchemaChange(&ast.AlterColumn{
+			AlterTableTarget: ast.AlterTable("public", "users"),
+			Column:           "ghost",
+			Action:           &ast.ReplaceColumn{Definition: sqlmodel.Column{Name: "ghost"}},
+		}))
 
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "column ghost not found")
@@ -591,13 +548,10 @@ func TestCatalogueBuilder_ApplyAlterTableAlterColumn(t *testing.T) {
 		)
 		ctx := t.Context()
 
-		err := builder.applyMutation(ctx, &ast.CatalogueMutation{
-			Kind:       ast.MutationAlterTableAlterColumn,
-			SchemaName: "public",
-			TableName:  "users",
-			ColumnName: "id",
-			Columns:    nil,
-		})
+		err := builder.applyMutation(ctx, ast.NewSchemaChange(&ast.AlterColumn{
+			AlterTableTarget: ast.AlterTable("public", "users"),
+			Column:           "id",
+		}))
 
 		require.NoError(t, err)
 
@@ -616,13 +570,11 @@ func TestCatalogueBuilder_ApplyAlterTableRenameColumn(t *testing.T) {
 		)
 		ctx := t.Context()
 
-		err := builder.applyMutation(ctx, &ast.CatalogueMutation{
-			Kind:       ast.MutationAlterTableRenameColumn,
-			SchemaName: "public",
-			TableName:  "users",
-			ColumnName: "email",
-			NewName:    "email_address",
-		})
+		err := builder.applyMutation(ctx, ast.NewSchemaChange(&ast.RenameColumn{
+			AlterTableTarget: ast.AlterTable("public", "users"),
+			From:             "email",
+			To:               "email_address",
+		}))
 
 		require.NoError(t, err)
 		assert.Equal(t, "email_address", builder.Catalogue().Schemas["public"].Tables["users"].Columns[0].Name)
@@ -636,13 +588,11 @@ func TestCatalogueBuilder_ApplyAlterTableRenameColumn(t *testing.T) {
 		)
 		ctx := t.Context()
 
-		err := builder.applyMutation(ctx, &ast.CatalogueMutation{
-			Kind:       ast.MutationAlterTableRenameColumn,
-			SchemaName: "public",
-			TableName:  "users",
-			ColumnName: "ghost",
-			NewName:    "spectre",
-		})
+		err := builder.applyMutation(ctx, ast.NewSchemaChange(&ast.RenameColumn{
+			AlterTableTarget: ast.AlterTable("public", "users"),
+			From:             "ghost",
+			To:               "spectre",
+		}))
 
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "column ghost not found")
@@ -660,12 +610,13 @@ func TestCatalogueBuilder_ApplyAlterTableRenameTable(t *testing.T) {
 		)
 		ctx := t.Context()
 
-		err := builder.applyMutation(ctx, &ast.CatalogueMutation{
-			Kind:       ast.MutationAlterTableRenameTable,
-			SchemaName: "public",
-			TableName:  "users",
-			NewName:    "accounts",
-		})
+		err := builder.applyMutation(ctx, ast.NewSchemaChange(&ast.RenameRelation{
+			AlteredRelation: ast.AlteredRelation{
+				AlterTableTarget: ast.AlterTable("public", "users"),
+				TargetKind:       ast.ObjectKindAny,
+			},
+			NewName: "accounts",
+		}))
 
 		require.NoError(t, err)
 		schema := builder.Catalogue().Schemas["public"]
@@ -680,12 +631,13 @@ func TestCatalogueBuilder_ApplyAlterTableRenameTable(t *testing.T) {
 		builder, _ := setupBuilder()
 		ctx := t.Context()
 
-		err := builder.applyMutation(ctx, &ast.CatalogueMutation{
-			Kind:       ast.MutationAlterTableRenameTable,
-			SchemaName: "public",
-			TableName:  "missing",
-			NewName:    "renamed",
-		})
+		err := builder.applyMutation(ctx, ast.NewSchemaChange(&ast.RenameRelation{
+			AlteredRelation: ast.AlteredRelation{
+				AlterTableTarget: ast.AlterTable("public", "missing"),
+				TargetKind:       ast.ObjectKindAny,
+			},
+			NewName: "renamed",
+		}))
 
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "not found")
@@ -705,12 +657,13 @@ func TestCatalogueBuilder_ApplyAlterTableSetSchema(t *testing.T) {
 		builder.catalogue.Schemas["archive"] = newEmptySchema("archive")
 		ctx := t.Context()
 
-		err := builder.applyMutation(ctx, &ast.CatalogueMutation{
-			Kind:       ast.MutationAlterTableSetSchema,
-			SchemaName: "public",
-			TableName:  "users",
-			NewName:    "archive",
-		})
+		err := builder.applyMutation(ctx, ast.NewSchemaChange(&ast.MoveRelation{
+			AlteredRelation: ast.AlteredRelation{
+				AlterTableTarget: ast.AlterTable("public", "users"),
+				TargetKind:       ast.ObjectKindAny,
+			},
+			NewSchema: "archive",
+		}))
 
 		require.NoError(t, err)
 		assert.NotContains(t, builder.Catalogue().Schemas["public"].Tables, "users")
@@ -724,12 +677,13 @@ func TestCatalogueBuilder_ApplyAlterTableSetSchema(t *testing.T) {
 		builder, _ := setupBuilder()
 		ctx := t.Context()
 
-		err := builder.applyMutation(ctx, &ast.CatalogueMutation{
-			Kind:       ast.MutationAlterTableSetSchema,
-			SchemaName: "public",
-			TableName:  "missing",
-			NewName:    "other",
-		})
+		err := builder.applyMutation(ctx, ast.NewSchemaChange(&ast.MoveRelation{
+			AlteredRelation: ast.AlteredRelation{
+				AlterTableTarget: ast.AlterTable("public", "missing"),
+				TargetKind:       ast.ObjectKindAny,
+			},
+			NewSchema: "other",
+		}))
 
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "not found")
@@ -743,12 +697,13 @@ func TestCatalogueBuilder_ApplyAlterTableSetSchema(t *testing.T) {
 		)
 		ctx := t.Context()
 
-		err := builder.applyMutation(ctx, &ast.CatalogueMutation{
-			Kind:       ast.MutationAlterTableSetSchema,
-			SchemaName: "public",
-			TableName:  "logs",
-			NewName:    "reporting",
-		})
+		err := builder.applyMutation(ctx, ast.NewSchemaChange(&ast.MoveRelation{
+			AlteredRelation: ast.AlteredRelation{
+				AlterTableTarget: ast.AlterTable("public", "logs"),
+				TargetKind:       ast.ObjectKindAny,
+			},
+			NewSchema: "reporting",
+		}))
 
 		require.NoError(t, err)
 		require.Contains(t, builder.Catalogue().Schemas, "reporting")
@@ -762,12 +717,10 @@ func TestCatalogueBuilder_ApplyCreateEnum(t *testing.T) {
 	builder, _ := setupBuilder()
 	ctx := t.Context()
 
-	err := builder.applyMutation(ctx, &ast.CatalogueMutation{
-		Kind:       ast.MutationCreateEnum,
-		SchemaName: "public",
-		EnumName:   "mood",
-		EnumValues: []string{"happy", "sad", "neutral"},
-	})
+	err := builder.applyMutation(ctx, ast.NewSchemaChange(&ast.CreateEnum{
+		Type:   sqlmodel.TableName{Schema: "public", Name: "mood"},
+		Values: []string{"happy", "sad", "neutral"},
+	}))
 
 	require.NoError(t, err)
 	enum := builder.Catalogue().Schemas["public"].Enums["mood"]
@@ -791,12 +744,10 @@ func TestCatalogueBuilder_ApplyAlterEnumAddValue(t *testing.T) {
 			Values: []string{"happy", "sad"},
 		}
 
-		err := builder.applyMutation(ctx, &ast.CatalogueMutation{
-			Kind:       ast.MutationAlterEnumAddValue,
-			SchemaName: "public",
-			EnumName:   "mood",
-			EnumValues: []string{"neutral"},
-		})
+		err := builder.applyMutation(ctx, ast.NewSchemaChange(&ast.AlterEnumAddValue{
+			Type:   sqlmodel.TableName{Schema: "public", Name: "mood"},
+			Values: []string{"neutral"},
+		}))
 
 		require.NoError(t, err)
 		assert.Equal(t, []string{"happy", "sad", "neutral"}, builder.Catalogue().Schemas["public"].Enums["mood"].Values)
@@ -808,12 +759,10 @@ func TestCatalogueBuilder_ApplyAlterEnumAddValue(t *testing.T) {
 		builder, _ := setupBuilder()
 		ctx := t.Context()
 
-		err := builder.applyMutation(ctx, &ast.CatalogueMutation{
-			Kind:       ast.MutationAlterEnumAddValue,
-			SchemaName: "public",
-			EnumName:   "ghost",
-			EnumValues: []string{"value"},
-		})
+		err := builder.applyMutation(ctx, ast.NewSchemaChange(&ast.AlterEnumAddValue{
+			Type:   sqlmodel.TableName{Schema: "public", Name: "ghost"},
+			Values: []string{"value"},
+		}))
 
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "enum ghost not found")
@@ -834,12 +783,11 @@ func TestCatalogueBuilder_ApplyAlterEnumRenameValue(t *testing.T) {
 			Values: []string{"red", "green", "blue"},
 		}
 
-		err := builder.applyMutation(ctx, &ast.CatalogueMutation{
-			Kind:       ast.MutationAlterEnumRenameValue,
-			SchemaName: "public",
-			EnumName:   "colour",
-			EnumValues: []string{"green", "lime"},
-		})
+		err := builder.applyMutation(ctx, ast.NewSchemaChange(&ast.AlterEnumRenameValue{
+			Type: sqlmodel.TableName{Schema: "public", Name: "colour"},
+			From: "green",
+			To:   "lime",
+		}))
 
 		require.NoError(t, err)
 		assert.Equal(t, []string{"red", "lime", "blue"}, builder.Catalogue().Schemas["public"].Enums["colour"].Values)
@@ -851,18 +799,17 @@ func TestCatalogueBuilder_ApplyAlterEnumRenameValue(t *testing.T) {
 		builder, _ := setupBuilder()
 		ctx := t.Context()
 
-		err := builder.applyMutation(ctx, &ast.CatalogueMutation{
-			Kind:       ast.MutationAlterEnumRenameValue,
-			SchemaName: "public",
-			EnumName:   "ghost",
-			EnumValues: []string{"old", "new"},
-		})
+		err := builder.applyMutation(ctx, ast.NewSchemaChange(&ast.AlterEnumRenameValue{
+			Type: sqlmodel.TableName{Schema: "public", Name: "ghost"},
+			From: "old",
+			To:   "new",
+		}))
 
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "enum ghost not found")
 	})
 
-	t.Run("fewer than two values is a no-op", func(t *testing.T) {
+	t.Run("an empty label is a valid new value", func(t *testing.T) {
 		t.Parallel()
 
 		builder, _ := setupBuilder()
@@ -873,15 +820,14 @@ func TestCatalogueBuilder_ApplyAlterEnumRenameValue(t *testing.T) {
 			Values: []string{"red"},
 		}
 
-		err := builder.applyMutation(ctx, &ast.CatalogueMutation{
-			Kind:       ast.MutationAlterEnumRenameValue,
-			SchemaName: "public",
-			EnumName:   "colour",
-			EnumValues: []string{"red"},
-		})
+		err := builder.applyMutation(ctx, ast.NewSchemaChange(&ast.AlterEnumRenameValue{
+			Type: sqlmodel.TableName{Schema: "public", Name: "colour"},
+			From: "red",
+			To:   "",
+		}))
 
 		require.NoError(t, err)
-		assert.Equal(t, []string{"red"}, builder.Catalogue().Schemas["public"].Enums["colour"].Values)
+		assert.Equal(t, []string{""}, builder.Catalogue().Schemas["public"].Enums["colour"].Values)
 	})
 }
 
@@ -894,11 +840,7 @@ func TestCatalogueBuilder_ApplyDropEnum(t *testing.T) {
 		Name: "mood",
 	}
 
-	err := builder.applyMutation(ctx, &ast.CatalogueMutation{
-		Kind:       ast.MutationDropEnum,
-		SchemaName: "public",
-		EnumName:   "mood",
-	})
+	err := builder.applyMutation(ctx, ast.NewSchemaChange(&ast.DropEnum{Type: sqlmodel.TableName{Schema: "public", Name: "mood"}}))
 
 	require.NoError(t, err)
 	assert.NotContains(t, builder.Catalogue().Schemas["public"].Enums, "mood")
@@ -910,15 +852,13 @@ func TestCatalogueBuilder_ApplyCreateCompositeType(t *testing.T) {
 	builder, _ := setupBuilder()
 	ctx := t.Context()
 
-	err := builder.applyMutation(ctx, &ast.CatalogueMutation{
-		Kind:       ast.MutationCreateCompositeType,
-		SchemaName: "public",
-		EnumName:   "address",
-		Columns: []sqlmodel.Column{
+	err := builder.applyMutation(ctx, ast.NewSchemaChange(&ast.CreateCompositeType{
+		Type: sqlmodel.TableName{Schema: "public", Name: "address"},
+		Fields: []sqlmodel.Column{
 			{Name: "street", SQLType: sqlmodel.SQLType{Category: sqlmodel.TypeCategoryText, EngineName: "text"}},
 			{Name: "city", SQLType: sqlmodel.SQLType{Category: sqlmodel.TypeCategoryText, EngineName: "text"}},
 		},
-	})
+	}))
 
 	require.NoError(t, err)
 	composite := builder.Catalogue().Schemas["public"].CompositeTypes["address"]
@@ -942,11 +882,7 @@ func TestCatalogueBuilder_ApplyDropType(t *testing.T) {
 			Name: "address",
 		}
 
-		err := builder.applyMutation(ctx, &ast.CatalogueMutation{
-			Kind:       ast.MutationDropType,
-			SchemaName: "public",
-			EnumName:   "address",
-		})
+		err := builder.applyMutation(ctx, ast.NewSchemaChange(&ast.DropType{Type: sqlmodel.TableName{Schema: "public", Name: "address"}}))
 
 		require.NoError(t, err)
 		assert.NotContains(t, builder.Catalogue().Schemas["public"].CompositeTypes, "address")
@@ -961,11 +897,7 @@ func TestCatalogueBuilder_ApplyDropType(t *testing.T) {
 			Name: "status",
 		}
 
-		err := builder.applyMutation(ctx, &ast.CatalogueMutation{
-			Kind:       ast.MutationDropType,
-			SchemaName: "public",
-			EnumName:   "status",
-		})
+		err := builder.applyMutation(ctx, ast.NewSchemaChange(&ast.DropType{Type: sqlmodel.TableName{Schema: "public", Name: "status"}}))
 
 		require.NoError(t, err)
 		assert.NotContains(t, builder.Catalogue().Schemas["public"].Enums, "status")
@@ -979,11 +911,7 @@ func TestCatalogueBuilder_ApplyDropType(t *testing.T) {
 		builder.catalogue.Schemas["public"].Enums["dual"] = &sqlmodel.Enum{Name: "dual"}
 		builder.catalogue.Schemas["public"].CompositeTypes["dual"] = &sqlmodel.CompositeType{Name: "dual"}
 
-		err := builder.applyMutation(ctx, &ast.CatalogueMutation{
-			Kind:       ast.MutationDropType,
-			SchemaName: "public",
-			EnumName:   "dual",
-		})
+		err := builder.applyMutation(ctx, ast.NewSchemaChange(&ast.DropType{Type: sqlmodel.TableName{Schema: "public", Name: "dual"}}))
 
 		require.NoError(t, err)
 		assert.NotContains(t, builder.Catalogue().Schemas["public"].Enums, "dual")
@@ -1000,9 +928,8 @@ func TestCatalogueBuilder_ApplyCreateFunction(t *testing.T) {
 		builder, _ := setupBuilder()
 		ctx := t.Context()
 
-		err := builder.applyMutation(ctx, &ast.CatalogueMutation{
-			Kind:       ast.MutationCreateFunction,
-			SchemaName: "public",
+		err := builder.applyMutation(ctx, ast.NewSchemaChange(&ast.CreateFunction{
+			Name: sqlmodel.TableName{Schema: "public", Name: "greet"},
 			Function: ast.NewFunctionDefinition(&sqlmodel.Function{
 				Name:       "greet",
 				Language:   "plpgsql",
@@ -1011,7 +938,7 @@ func TestCatalogueBuilder_ApplyCreateFunction(t *testing.T) {
 					{Name: "name", Type: sqlmodel.SQLType{Category: sqlmodel.TypeCategoryText, EngineName: "text"}},
 				},
 			}),
-		})
+		}))
 
 		require.NoError(t, err)
 		overloads := builder.Catalogue().Schemas["public"].Functions["greet"]
@@ -1023,7 +950,7 @@ func TestCatalogueBuilder_ApplyCreateFunction(t *testing.T) {
 	t.Run("replaces existing function with matching signature", func(t *testing.T) {
 		t.Parallel()
 
-		builder, _ := setupBuilder()
+		builder := setupOverloadingBuilder()
 		ctx := t.Context()
 
 		original := &sqlmodel.Function{
@@ -1036,9 +963,8 @@ func TestCatalogueBuilder_ApplyCreateFunction(t *testing.T) {
 		}
 		builder.catalogue.Schemas["public"].Functions["greet"] = []*sqlmodel.Function{original}
 
-		err := builder.applyMutation(ctx, &ast.CatalogueMutation{
-			Kind:       ast.MutationCreateFunction,
-			SchemaName: "public",
+		err := builder.applyMutation(ctx, ast.NewSchemaChange(&ast.CreateFunction{
+			Name: sqlmodel.TableName{Schema: "public", Name: "greet"},
 			Function: ast.NewFunctionDefinition(&sqlmodel.Function{
 				Name:       "greet",
 				Language:   "plpgsql",
@@ -1047,7 +973,8 @@ func TestCatalogueBuilder_ApplyCreateFunction(t *testing.T) {
 					{Name: "name", Type: sqlmodel.SQLType{Category: sqlmodel.TypeCategoryText, EngineName: "text"}},
 				},
 			}),
-		})
+			Replaces: true,
+		}))
 
 		require.NoError(t, err)
 		overloads := builder.Catalogue().Schemas["public"].Functions["greet"]
@@ -1059,7 +986,7 @@ func TestCatalogueBuilder_ApplyCreateFunction(t *testing.T) {
 	t.Run("adds overload with different argument types", func(t *testing.T) {
 		t.Parallel()
 
-		builder, _ := setupBuilder()
+		builder := setupOverloadingBuilder()
 		ctx := t.Context()
 
 		existing := &sqlmodel.Function{
@@ -1070,16 +997,15 @@ func TestCatalogueBuilder_ApplyCreateFunction(t *testing.T) {
 		}
 		builder.catalogue.Schemas["public"].Functions["process"] = []*sqlmodel.Function{existing}
 
-		err := builder.applyMutation(ctx, &ast.CatalogueMutation{
-			Kind:       ast.MutationCreateFunction,
-			SchemaName: "public",
+		err := builder.applyMutation(ctx, ast.NewSchemaChange(&ast.CreateFunction{
+			Name: sqlmodel.TableName{Schema: "public", Name: "process"},
 			Function: ast.NewFunctionDefinition(&sqlmodel.Function{
 				Name: "process",
 				Arguments: []sqlmodel.FunctionArgument{
 					{Name: "val", Type: sqlmodel.SQLType{Category: sqlmodel.TypeCategoryText, EngineName: "text"}},
 				},
 			}),
-		})
+		}))
 
 		require.NoError(t, err)
 		assert.Len(t, builder.Catalogue().Schemas["public"].Functions["process"], 2)
@@ -1091,11 +1017,10 @@ func TestCatalogueBuilder_ApplyCreateFunction(t *testing.T) {
 		builder, _ := setupBuilder()
 		ctx := t.Context()
 
-		err := builder.applyMutation(ctx, &ast.CatalogueMutation{
-			Kind:       ast.MutationCreateFunction,
-			SchemaName: "public",
-			Function:   nil,
-		})
+		err := builder.applyMutation(ctx, ast.NewSchemaChange(&ast.CreateFunction{
+			Name:     sqlmodel.TableName{Schema: "public", Name: ""},
+			Function: nil,
+		}))
 
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "missing function signature")
@@ -1107,15 +1032,14 @@ func TestCatalogueBuilder_ApplyCreateFunction(t *testing.T) {
 		builder, _ := setupBuilder()
 		ctx := t.Context()
 
-		err := builder.applyMutation(ctx, &ast.CatalogueMutation{
-			Kind:       ast.MutationCreateFunction,
-			SchemaName: "public",
+		err := builder.applyMutation(ctx, ast.NewSchemaChange(&ast.CreateFunction{
+			Name: sqlmodel.TableName{Schema: "public", Name: "strict_fn"},
 			Function: ast.NewFunctionDefinition(&sqlmodel.Function{
 				Name:     "strict_fn",
 				Language: "plpgsql",
 				IsStrict: true,
 			}),
-		})
+		}))
 
 		require.NoError(t, err)
 		function := builder.Catalogue().Schemas["public"].Functions["strict_fn"][0]
@@ -1135,11 +1059,10 @@ func TestCatalogueBuilder_ApplyDropFunction(t *testing.T) {
 			{Name: "greet"},
 		}
 
-		err := builder.applyMutation(ctx, &ast.CatalogueMutation{
-			Kind:       ast.MutationDropFunction,
-			SchemaName: "public",
-			TableName:  "greet",
-		})
+		err := builder.applyMutation(ctx, ast.NewSchemaChange(&ast.DropFunction{
+			Name:      sqlmodel.TableName{Schema: "public", Name: ""},
+			DropGuard: ast.DropGuard{IfExists: false},
+		}))
 
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "DROP FUNCTION mutation missing function signature")
@@ -1156,13 +1079,10 @@ func TestCatalogueBuilder_ApplyDropFunction(t *testing.T) {
 			{Name: "process", Arguments: []sqlmodel.FunctionArgument{{Name: "a", Type: sqlmodel.SQLType{Category: sqlmodel.TypeCategoryText}}}},
 		}
 
-		err := builder.applyMutation(ctx, &ast.CatalogueMutation{
-			Kind:       ast.MutationDropFunction,
-			SchemaName: "public",
-			Function: ast.NewFunctionDefinition(&sqlmodel.Function{
-				Name: "process",
-			}),
-		})
+		err := builder.applyMutation(ctx, ast.NewSchemaChange(&ast.DropFunction{
+			Name:      sqlmodel.TableName{Schema: "public", Name: "process"},
+			DropGuard: ast.DropGuard{IfExists: false},
+		}))
 
 		require.NoError(t, err)
 		assert.NotContains(t, builder.Catalogue().Schemas["public"].Functions, "process")
@@ -1178,16 +1098,13 @@ func TestCatalogueBuilder_ApplyDropFunction(t *testing.T) {
 			{Name: "process", Arguments: []sqlmodel.FunctionArgument{{Name: "a", Type: sqlmodel.SQLType{Category: sqlmodel.TypeCategoryText, EngineName: "text"}}}},
 		}
 
-		err := builder.applyMutation(ctx, &ast.CatalogueMutation{
-			Kind:       ast.MutationDropFunction,
-			SchemaName: "public",
-			Function: ast.NewFunctionDefinition(&sqlmodel.Function{
-				Name: "process",
-				Arguments: []sqlmodel.FunctionArgument{
-					{Name: "a", Type: sqlmodel.SQLType{Category: sqlmodel.TypeCategoryInteger, EngineName: "integer"}},
-				},
-			}),
-		})
+		err := builder.applyMutation(ctx, ast.NewSchemaChange(&ast.DropFunction{
+			Name:      sqlmodel.TableName{Schema: "public", Name: "process"},
+			DropGuard: ast.DropGuard{IfExists: false},
+			Arguments: []sqlmodel.FunctionArgument{
+				{Name: "a", Type: sqlmodel.SQLType{Category: sqlmodel.TypeCategoryInteger, EngineName: "integer"}},
+			},
+		}))
 
 		require.NoError(t, err)
 		remaining := builder.Catalogue().Schemas["public"].Functions["process"]
@@ -1205,10 +1122,7 @@ func TestCatalogueBuilder_ApplyCreateSchema(t *testing.T) {
 		builder, _ := setupBuilder()
 		ctx := t.Context()
 
-		err := builder.applyMutation(ctx, &ast.CatalogueMutation{
-			Kind:       ast.MutationCreateSchema,
-			SchemaName: "analytics",
-		})
+		err := builder.applyMutation(ctx, ast.NewSchemaChange(&ast.CreateSchema{Name: "analytics"}))
 
 		require.NoError(t, err)
 		require.Contains(t, builder.Catalogue().Schemas, "analytics")
@@ -1222,10 +1136,7 @@ func TestCatalogueBuilder_ApplyCreateSchema(t *testing.T) {
 		builder, _ := setupBuilder()
 		ctx := t.Context()
 
-		err := builder.applyMutation(ctx, &ast.CatalogueMutation{
-			Kind:       ast.MutationCreateSchema,
-			SchemaName: "public",
-		})
+		err := builder.applyMutation(ctx, ast.NewSchemaChange(&ast.CreateSchema{Name: "public"}))
 
 		require.NoError(t, err)
 
@@ -1243,10 +1154,7 @@ func TestCatalogueBuilder_ApplyDropSchema(t *testing.T) {
 		ctx := t.Context()
 		builder.catalogue.Schemas["temp"] = newEmptySchema("temp")
 
-		err := builder.applyMutation(ctx, &ast.CatalogueMutation{
-			Kind:       ast.MutationDropSchema,
-			SchemaName: "temp",
-		})
+		err := builder.applyMutation(ctx, ast.NewSchemaChange(&ast.DropSchema{Name: "temp"}))
 
 		require.NoError(t, err)
 		assert.NotContains(t, builder.Catalogue().Schemas, "temp")
@@ -1258,10 +1166,7 @@ func TestCatalogueBuilder_ApplyDropSchema(t *testing.T) {
 		builder, _ := setupBuilder()
 		ctx := t.Context()
 
-		err := builder.applyMutation(ctx, &ast.CatalogueMutation{
-			Kind:       ast.MutationDropSchema,
-			SchemaName: "ghost",
-		})
+		err := builder.applyMutation(ctx, ast.NewSchemaChange(&ast.DropSchema{Name: "ghost"}))
 
 		require.NoError(t, err)
 	})
@@ -1276,15 +1181,13 @@ func TestCatalogueBuilder_ApplyCreateView(t *testing.T) {
 		builder, _ := setupBuilder()
 		ctx := t.Context()
 
-		err := builder.applyMutation(ctx, &ast.CatalogueMutation{
-			Kind:       ast.MutationCreateView,
-			SchemaName: "public",
-			TableName:  "active_users",
+		err := builder.applyMutation(ctx, ast.NewSchemaChange(&ast.CreateView{
+			View: sqlmodel.TableName{Schema: "public", Name: "active_users"},
 			Columns: []sqlmodel.Column{
 				{Name: "id", SQLType: sqlmodel.SQLType{Category: sqlmodel.TypeCategoryInteger}},
 				{Name: "email", SQLType: sqlmodel.SQLType{Category: sqlmodel.TypeCategoryText}},
 			},
-		})
+		}))
 
 		require.NoError(t, err)
 		view := builder.Catalogue().Schemas["public"].Views["active_users"]
@@ -1308,11 +1211,7 @@ func TestCatalogueBuilder_ApplyDropView(t *testing.T) {
 			Name: "active_users",
 		}
 
-		err := builder.applyMutation(ctx, &ast.CatalogueMutation{
-			Kind:       ast.MutationDropView,
-			SchemaName: "public",
-			TableName:  "active_users",
-		})
+		err := builder.applyMutation(ctx, ast.NewDropView(sqlmodel.TableName{Schema: "public", Name: "active_users"}, false))
 
 		require.NoError(t, err)
 		assert.NotContains(t, builder.Catalogue().Schemas["public"].Views, "active_users")
@@ -1324,11 +1223,7 @@ func TestCatalogueBuilder_ApplyDropView(t *testing.T) {
 		builder, _ := setupBuilder()
 		ctx := t.Context()
 
-		err := builder.applyMutation(ctx, &ast.CatalogueMutation{
-			Kind:       ast.MutationDropView,
-			SchemaName: "public",
-			TableName:  "ghost",
-		})
+		err := builder.applyMutation(ctx, ast.NewDropView(sqlmodel.TableName{Schema: "public", Name: "ghost"}, false))
 
 		require.ErrorIs(t, err, errUnknownObject)
 	})
@@ -1345,12 +1240,10 @@ func TestCatalogueBuilder_ApplyCreateIndex(t *testing.T) {
 		)
 		ctx := t.Context()
 
-		err := builder.applyMutation(ctx, &ast.CatalogueMutation{
-			Kind:       ast.MutationCreateIndex,
-			SchemaName: "public",
-			TableName:  "users",
-			NewName:    "idx_users_email",
-		})
+		err := builder.applyMutation(ctx, ast.NewSchemaChange(&ast.CreateIndex{
+			Table: sqlmodel.TableName{Schema: "public", Name: "users"},
+			Index: ast.NewIndex("idx_users_email", nil, false, false),
+		}))
 
 		require.NoError(t, err)
 		table := builder.Catalogue().Schemas["public"].Tables["users"]
@@ -1364,34 +1257,45 @@ func TestCatalogueBuilder_ApplyCreateIndex(t *testing.T) {
 		builder, _ := setupBuilder()
 		ctx := t.Context()
 
-		err := builder.applyMutation(ctx, &ast.CatalogueMutation{
-			Kind:       ast.MutationCreateIndex,
-			SchemaName: "public",
-			TableName:  "missing",
-			NewName:    "idx_test",
-		})
+		err := builder.applyMutation(ctx, ast.NewSchemaChange(&ast.CreateIndex{
+			Table: sqlmodel.TableName{Schema: "public", Name: "missing"},
+			Index: ast.NewIndex("idx_test", nil, false, false),
+		}))
 
 		require.ErrorIs(t, err, errUnknownObject)
 		assert.Equal(t, diag.CodeUnknownObject, mutationErrorCode(err))
 	})
 
-	t.Run("index on a view is accepted without a record", func(t *testing.T) {
+	t.Run("index on a materialized view is accepted without a record", func(t *testing.T) {
 		t.Parallel()
 
 		builder, _ := setupBuilder()
 		ctx := t.Context()
-		builder.catalogue.Schemas["public"].Views["order_totals"] = &sqlmodel.View{
-			Name: "order_totals",
-		}
+		view := &sqlmodel.View{Name: "order_totals", Kind: sqlmodel.ViewMaterialized}
+		builder.catalogue.Schemas["public"].Views["order_totals"] = view
 
-		err := builder.applyMutation(ctx, &ast.CatalogueMutation{
-			Kind:       ast.MutationCreateIndex,
-			SchemaName: "public",
-			TableName:  "order_totals",
-			NewName:    "idx_order_totals",
-		})
+		err := builder.applyMutation(ctx, ast.NewSchemaChange(&ast.CreateIndex{
+			Table: sqlmodel.TableName{Schema: "public", Name: "order_totals"},
+			Index: ast.NewIndex("idx_order_totals", nil, false, false),
+		}))
 
 		require.NoError(t, err)
+	})
+
+	t.Run("index on a plain view is refused, as every engine refuses it", func(t *testing.T) {
+		t.Parallel()
+
+		builder, _ := setupBuilder()
+		ctx := t.Context()
+		builder.catalogue.Schemas["public"].Views["order_totals"] = &sqlmodel.View{Name: "order_totals"}
+
+		err := builder.applyMutation(ctx, ast.NewSchemaChange(&ast.CreateIndex{
+			Table: sqlmodel.TableName{Schema: "public", Name: "order_totals"},
+			Index: ast.NewIndex("idx_order_totals", nil, false, false),
+		}))
+
+		require.ErrorIs(t, err, errViewIndexed)
+		require.ErrorContains(t, err, "cannot create an index on view order_totals")
 	})
 }
 
@@ -1404,10 +1308,7 @@ func TestCatalogueBuilder_ApplyCreateExtension(t *testing.T) {
 		builder, _ := setupBuilder()
 		ctx := t.Context()
 
-		err := builder.applyMutation(ctx, &ast.CatalogueMutation{
-			Kind:      ast.MutationCreateExtension,
-			TableName: "pgcrypto",
-		})
+		err := builder.applyMutation(ctx, ast.NewSchemaChange(&ast.CreateExtension{Name: "pgcrypto"}))
 
 		require.NoError(t, err)
 		assert.Contains(t, builder.Catalogue().Extensions, "pgcrypto")
@@ -1430,10 +1331,7 @@ func TestCatalogueBuilder_ApplyCreateExtension(t *testing.T) {
 		builder := newCatalogueBuilder(engine, namespace.Default())
 		ctx := t.Context()
 
-		err := builder.applyMutation(ctx, &ast.CatalogueMutation{
-			Kind:      ast.MutationCreateExtension,
-			TableName: "uuid-ossp",
-		})
+		err := builder.applyMutation(ctx, ast.NewSchemaChange(&ast.CreateExtension{Name: "uuid-ossp"}))
 
 		require.NoError(t, err)
 		assert.Contains(t, builder.Catalogue().Extensions, "uuid-ossp")
@@ -1449,13 +1347,10 @@ func TestCatalogueBuilder_ApplyCreateSequence(t *testing.T) {
 	builder, _ := setupBuilder()
 	ctx := t.Context()
 
-	err := builder.applyMutation(ctx, &ast.CatalogueMutation{
-		Kind:          ast.MutationCreateSequence,
-		SchemaName:    "public",
-		SequenceName:  "users_id_seq",
-		OwnedByTable:  "users",
-		OwnedByColumn: "id",
-	})
+	err := builder.applyMutation(ctx, ast.NewSchemaChange(&ast.CreateSequence{
+		Sequence: sqlmodel.TableName{Schema: "public", Name: "users_id_seq"},
+		Owner:    sqlmodel.ColumnOrigin{Table: sqlmodel.TableName{Name: "users"}, Column: "id"},
+	}))
 
 	require.NoError(t, err)
 	sequence := builder.Catalogue().Schemas["public"].Sequences["users_id_seq"]
@@ -1478,11 +1373,10 @@ func TestCatalogueBuilder_ApplyDropSequence(t *testing.T) {
 			Name: "users_id_seq",
 		}
 
-		err := builder.applyMutation(ctx, &ast.CatalogueMutation{
-			Kind:         ast.MutationDropSequence,
-			SchemaName:   "public",
-			SequenceName: "users_id_seq",
-		})
+		err := builder.applyMutation(ctx, ast.NewSchemaChange(&ast.DropSequence{
+			Sequence:  sqlmodel.TableName{Schema: "public", Name: "users_id_seq"},
+			DropGuard: ast.DropGuard{IfExists: false},
+		}))
 
 		require.NoError(t, err)
 		assert.NotContains(t, builder.Catalogue().Schemas["public"].Sequences, "users_id_seq")
@@ -1494,12 +1388,10 @@ func TestCatalogueBuilder_ApplyDropSequence(t *testing.T) {
 		builder, _ := setupBuilder()
 		ctx := t.Context()
 
-		err := builder.applyMutation(ctx, &ast.CatalogueMutation{
-			Kind:         ast.MutationDropSequence,
-			SchemaName:   "public",
-			SequenceName: "ghost",
-			IfExists:     true,
-		})
+		err := builder.applyMutation(ctx, ast.NewSchemaChange(&ast.DropSequence{
+			Sequence:  sqlmodel.TableName{Schema: "public", Name: "ghost"},
+			DropGuard: ast.DropGuard{IfExists: true},
+		}))
 
 		require.NoError(t, err)
 	})
@@ -1516,14 +1408,12 @@ func TestCatalogueBuilder_ApplyAddConstraint(t *testing.T) {
 		)
 		ctx := t.Context()
 
-		err := builder.applyMutation(ctx, &ast.CatalogueMutation{
-			Kind:       ast.MutationAlterTableAddConstraint,
-			SchemaName: "public",
-			TableName:  "users",
+		err := builder.applyMutation(ctx, ast.NewSchemaChange(&ast.AddConstraint{
+			AlterTableTarget: ast.AlterTable("public", "users"),
 			Constraints: []sqlmodel.Constraint{
 				{Name: "pk_users", Kind: sqlmodel.ConstraintPrimaryKey, Columns: []string{"id"}},
 			},
-		})
+		}))
 
 		require.NoError(t, err)
 		table := builder.Catalogue().Schemas["public"].Tables["users"]
@@ -1540,14 +1430,12 @@ func TestCatalogueBuilder_ApplyAddConstraint(t *testing.T) {
 		)
 		ctx := t.Context()
 
-		err := builder.applyMutation(ctx, &ast.CatalogueMutation{
-			Kind:       ast.MutationAlterTableAddConstraint,
-			SchemaName: "public",
-			TableName:  "users",
+		err := builder.applyMutation(ctx, ast.NewSchemaChange(&ast.AddConstraint{
+			AlterTableTarget: ast.AlterTable("public", "users"),
 			Constraints: []sqlmodel.Constraint{
 				{Name: "uq_users_email", Kind: sqlmodel.ConstraintUnique, Columns: []string{"email"}},
 			},
-		})
+		}))
 
 		require.NoError(t, err)
 		table := builder.Catalogue().Schemas["public"].Tables["users"]
@@ -1563,10 +1451,8 @@ func TestCatalogueBuilder_ApplyAddConstraint(t *testing.T) {
 		)
 		ctx := t.Context()
 
-		err := builder.applyMutation(ctx, &ast.CatalogueMutation{
-			Kind:       ast.MutationAlterTableAddConstraint,
-			SchemaName: "public",
-			TableName:  "orders",
+		err := builder.applyMutation(ctx, ast.NewSchemaChange(&ast.AddConstraint{
+			AlterTableTarget: ast.AlterTable("public", "orders"),
 			Constraints: []sqlmodel.Constraint{
 				{
 					Name:           "fk_orders_user",
@@ -1576,7 +1462,7 @@ func TestCatalogueBuilder_ApplyAddConstraint(t *testing.T) {
 					ForeignColumns: []string{"id"},
 				},
 			},
-		})
+		}))
 
 		require.NoError(t, err)
 		table := builder.Catalogue().Schemas["public"].Tables["orders"]
@@ -1590,14 +1476,12 @@ func TestCatalogueBuilder_ApplyAddConstraint(t *testing.T) {
 		builder, _ := setupBuilder()
 		ctx := t.Context()
 
-		err := builder.applyMutation(ctx, &ast.CatalogueMutation{
-			Kind:       ast.MutationAlterTableAddConstraint,
-			SchemaName: "public",
-			TableName:  "missing",
+		err := builder.applyMutation(ctx, ast.NewSchemaChange(&ast.AddConstraint{
+			AlterTableTarget: ast.AlterTable("public", "missing"),
 			Constraints: []sqlmodel.Constraint{
 				{Name: "pk_test", Kind: sqlmodel.ConstraintPrimaryKey},
 			},
-		})
+		}))
 
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "not found")
@@ -1625,12 +1509,10 @@ func TestCatalogueBuilder_ApplyDropConstraint(t *testing.T) {
 			},
 		}
 
-		err := builder.applyMutation(ctx, &ast.CatalogueMutation{
-			Kind:           ast.MutationAlterTableDropConstraint,
-			SchemaName:     "public",
-			TableName:      "users",
-			ConstraintName: "uq_users_email",
-		})
+		err := builder.applyMutation(ctx, ast.NewSchemaChange(&ast.DropConstraint{
+			AlterTableTarget: ast.AlterTable("public", "users"),
+			Name:             "uq_users_email",
+		}))
 
 		require.NoError(t, err)
 		table := builder.Catalogue().Schemas["public"].Tables["users"]
@@ -1644,12 +1526,10 @@ func TestCatalogueBuilder_ApplyDropConstraint(t *testing.T) {
 		builder, _ := setupBuilder()
 		ctx := t.Context()
 
-		err := builder.applyMutation(ctx, &ast.CatalogueMutation{
-			Kind:           ast.MutationAlterTableDropConstraint,
-			SchemaName:     "public",
-			TableName:      "missing",
-			ConstraintName: "pk_test",
-		})
+		err := builder.applyMutation(ctx, ast.NewSchemaChange(&ast.DropConstraint{
+			AlterTableTarget: ast.AlterTable("public", "missing"),
+			Name:             "pk_test",
+		}))
 
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "not found")
@@ -1662,9 +1542,7 @@ func TestCatalogueBuilder_ApplyComment(t *testing.T) {
 	builder, _ := setupBuilder()
 	ctx := t.Context()
 
-	err := builder.applyMutation(ctx, &ast.CatalogueMutation{
-		Kind: ast.MutationComment,
-	})
+	err := builder.applyMutation(ctx, ast.NewSchemaChange(&ast.Comment{}))
 
 	require.NoError(t, err)
 }
@@ -1702,15 +1580,13 @@ func TestCatalogueBuilder_ApplyMigration(t *testing.T) {
 					{Location: 0, Length: 50},
 				}, nil
 			},
-			ApplyDDLFunc: func(_ context.Context, _ ast.ParsedStatement) (*ast.CatalogueMutation, error) {
-				return &ast.CatalogueMutation{
-					Kind:       ast.MutationCreateTable,
-					SchemaName: "public",
-					TableName:  "users",
+			ApplyDDLFunc: func(_ context.Context, _ ast.ParsedStatement) (*ast.SchemaChange, error) {
+				return ast.NewSchemaChange(&ast.CreateTable{
+					Table: sqlmodel.TableName{Schema: "public", Name: "users"},
 					Columns: []sqlmodel.Column{
 						{Name: "id", SQLType: sqlmodel.SQLType{Category: sqlmodel.TypeCategoryInteger, EngineName: "integer"}},
 					},
-				}, nil
+				}), nil
 			},
 		}
 		builder := newCatalogueBuilder(engine, namespace.Default())
@@ -1738,19 +1614,17 @@ func TestCatalogueBuilder_ApplyMigration(t *testing.T) {
 					{Location: 21, Length: 30},
 				}, nil
 			},
-			ApplyDDLFunc: func(_ context.Context, _ ast.ParsedStatement) (*ast.CatalogueMutation, error) {
+			ApplyDDLFunc: func(_ context.Context, _ ast.ParsedStatement) (*ast.SchemaChange, error) {
 				callCount++
 				if callCount == 1 {
 					return nil, errors.New("unsupported DDL")
 				}
-				return &ast.CatalogueMutation{
-					Kind:       ast.MutationCreateTable,
-					SchemaName: "public",
-					TableName:  "items",
+				return ast.NewSchemaChange(&ast.CreateTable{
+					Table: sqlmodel.TableName{Schema: "public", Name: "items"},
 					Columns: []sqlmodel.Column{
 						{Name: "id", SQLType: sqlmodel.SQLType{Category: sqlmodel.TypeCategoryInteger}},
 					},
-				}, nil
+				}), nil
 			},
 		}
 		builder := newCatalogueBuilder(engine, namespace.Default())
@@ -1772,7 +1646,7 @@ func TestCatalogueBuilder_ApplyMigration(t *testing.T) {
 					{Location: 0, Length: 10},
 				}, nil
 			},
-			ApplyDDLFunc: func(_ context.Context, _ ast.ParsedStatement) (*ast.CatalogueMutation, error) {
+			ApplyDDLFunc: func(_ context.Context, _ ast.ParsedStatement) (*ast.SchemaChange, error) {
 				return nil, nil
 			},
 		}
@@ -1800,15 +1674,14 @@ func TestCatalogueBuilder_PlpgsqlBodyCallingWriterIsModifying(t *testing.T) {
 	}
 	builder.catalogue.Schemas["public"].Functions["write_audit"] = []*sqlmodel.Function{writer}
 
-	err := builder.applyMutation(ctx, &ast.CatalogueMutation{
-		Kind:       ast.MutationCreateFunction,
-		SchemaName: "public",
+	err := builder.applyMutation(ctx, ast.NewSchemaChange(&ast.CreateFunction{
+		Name: sqlmodel.TableName{Schema: "public", Name: "on_insert_trigger"},
 		Function: ast.NewFunctionDefinition(&sqlmodel.Function{
 			Name:     "on_insert_trigger",
 			Language: "plpgsql",
 			BodySQL:  "BEGIN PERFORM write_audit(NEW.id); RETURN NEW; END;",
 		}),
-	})
+	}))
 	require.NoError(t, err)
 
 	caller := builder.Catalogue().Schemas["public"].Functions["on_insert_trigger"][0]
@@ -1830,9 +1703,7 @@ func TestCatalogueBuilder_ApplyMutation_UnknownKind(t *testing.T) {
 	builder, _ := setupBuilder()
 	ctx := t.Context()
 
-	err := builder.applyMutation(ctx, &ast.CatalogueMutation{
-		Kind: ast.MutationKind(math.MaxUint8),
-	})
+	err := builder.applyMutation(ctx, &ast.SchemaChange{})
 
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "unknown mutation kind")
@@ -1847,10 +1718,7 @@ func TestCatalogueBuilder_ApplyTriggerMutations(t *testing.T) {
 		builder, _ := setupBuilder()
 		ctx := t.Context()
 
-		err := builder.applyMutation(ctx, &ast.CatalogueMutation{
-			Kind:        ast.MutationCreateTrigger,
-			TriggerName: "trg_audit",
-		})
+		err := builder.applyMutation(ctx, ast.NewSchemaChange(&ast.CreateTrigger{Trigger: sqlmodel.TableName{Name: "trg_audit"}}))
 
 		require.NoError(t, err)
 	})
@@ -1861,10 +1729,7 @@ func TestCatalogueBuilder_ApplyTriggerMutations(t *testing.T) {
 		builder, _ := setupBuilder()
 		ctx := t.Context()
 
-		err := builder.applyMutation(ctx, &ast.CatalogueMutation{
-			Kind:        ast.MutationDropTrigger,
-			TriggerName: "trg_audit",
-		})
+		err := builder.applyMutation(ctx, ast.NewSchemaChange(&ast.DropTrigger{Trigger: sqlmodel.TableName{Name: "trg_audit"}}))
 
 		require.NoError(t, err)
 	})
@@ -1876,10 +1741,11 @@ func TestCatalogueBuilder_ApplyDropIndex(t *testing.T) {
 	builder, _ := setupBuilder()
 	ctx := t.Context()
 
-	err := builder.applyMutation(ctx, &ast.CatalogueMutation{
-		Kind:    ast.MutationDropIndex,
-		NewName: "idx_some_index",
-	})
+	err := builder.applyMutation(ctx, ast.NewSchemaChange(&ast.DropIndex{
+		Index:     sqlmodel.TableName{Schema: "", Name: "idx_some_index"},
+		Table:     sqlmodel.TableName{},
+		DropGuard: ast.DropGuard{IfExists: false},
+	}))
 
 	require.NoError(t, err)
 }
@@ -1894,17 +1760,17 @@ func TestCatalogueBuilder_OriginPropagation(t *testing.T) {
 		ctx := t.Context()
 
 		origin := sqlmodel.MigrationOrigin{Filename: "001_init.sql", Index: 0}
-		err := builder.applyMutation(ctx, &ast.CatalogueMutation{
-			Kind:       ast.MutationCreateTable,
-			SchemaName: "public",
-			TableName:  "users",
-			Origin:     origin,
-			Columns: []sqlmodel.Column{
-				{Name: "id", SQLType: sqlmodel.SQLType{Category: sqlmodel.TypeCategoryInteger}},
+		err := builder.applyMutation(ctx, &ast.SchemaChange{
+			Op: &ast.CreateTable{
+				Table: sqlmodel.TableName{Schema: "public", Name: "users"},
+				Columns: []sqlmodel.Column{
+					{Name: "id", SQLType: sqlmodel.SQLType{Category: sqlmodel.TypeCategoryInteger}},
+				},
+				Constraints: []sqlmodel.Constraint{
+					{Name: "pk_users", Kind: sqlmodel.ConstraintPrimaryKey, Columns: []string{"id"}},
+				},
 			},
-			Constraints: []sqlmodel.Constraint{
-				{Name: "pk_users", Kind: sqlmodel.ConstraintPrimaryKey, Columns: []string{"id"}},
-			},
+			Origin: origin,
 		})
 
 		require.NoError(t, err)
@@ -1923,14 +1789,14 @@ func TestCatalogueBuilder_OriginPropagation(t *testing.T) {
 		ctx := t.Context()
 
 		origin := sqlmodel.MigrationOrigin{Filename: "002_add_email.sql", Index: 1}
-		err := builder.applyMutation(ctx, &ast.CatalogueMutation{
-			Kind:       ast.MutationAlterTableAddColumn,
-			SchemaName: "public",
-			TableName:  "users",
-			Origin:     origin,
-			Columns: []sqlmodel.Column{
-				{Name: "email", SQLType: sqlmodel.SQLType{Category: sqlmodel.TypeCategoryText}},
+		err := builder.applyMutation(ctx, &ast.SchemaChange{
+			Op: &ast.AddColumn{
+				AlterTableTarget: ast.AlterTable("public", "users"),
+				Columns: []sqlmodel.Column{
+					{Name: "email", SQLType: sqlmodel.SQLType{Category: sqlmodel.TypeCategoryText}},
+				},
 			},
+			Origin: origin,
 		})
 
 		require.NoError(t, err)
@@ -1948,14 +1814,10 @@ func TestCatalogueBuilder_ApplyAsyncDataMutations(t *testing.T) {
 		builder, _ := setupBuilder()
 		ctx := t.Context()
 
-		err := builder.applyMutation(ctx, &ast.CatalogueMutation{
-			Kind:       ast.MutationAsyncDataUpdate,
-			SchemaName: "public",
-			TableName:  "users",
-			EngineSpecific: map[string]string{
-				"ASYNC_BODY": "UPDATE name = 'x' WHERE id = 1",
-			},
-		})
+		err := builder.applyMutation(ctx, ast.NewSchemaChange(&ast.AsyncDataUpdate{
+			Target: sqlmodel.TableName{Schema: "public", Name: "users"},
+			Body:   "UPDATE name = 'x' WHERE id = 1",
+		}))
 		require.NoError(t, err)
 	})
 
@@ -1965,14 +1827,10 @@ func TestCatalogueBuilder_ApplyAsyncDataMutations(t *testing.T) {
 		builder, _ := setupBuilder()
 		ctx := t.Context()
 
-		err := builder.applyMutation(ctx, &ast.CatalogueMutation{
-			Kind:       ast.MutationAsyncDataDelete,
-			SchemaName: "public",
-			TableName:  "users",
-			EngineSpecific: map[string]string{
-				"ASYNC_BODY": "DELETE WHERE id = 1",
-			},
-		})
+		err := builder.applyMutation(ctx, ast.NewSchemaChange(&ast.AsyncDataDelete{
+			Target: sqlmodel.TableName{Schema: "public", Name: "users"},
+			Body:   "DELETE WHERE id = 1",
+		}))
 		require.NoError(t, err)
 	})
 }
@@ -1980,94 +1838,67 @@ func TestCatalogueBuilder_ApplyAsyncDataMutations(t *testing.T) {
 func TestCatalogueBuilder_MutationHandlersComplete(t *testing.T) {
 	t.Parallel()
 
-	explicitSwitchKinds := map[ast.MutationKind]struct{}{
-		ast.MutationCreateTable:    {},
-		ast.MutationCreateFunction: {},
-		ast.MutationCreateView:     {},
+	operations := []ast.SchemaOp{
+		&ast.AlterEnumAddValue{}, &ast.AlterEnumRenameValue{}, &ast.AlterPolicy{},
+		&ast.AlterQuota{}, &ast.AlterRole{}, &ast.AlterSettingsProfile{},
+		&ast.AddColumn{}, &ast.AddConstraint{}, &ast.AddProjection{},
+		&ast.AddSkippingIndex{}, &ast.AddStatistics{}, &ast.AlterColumn{},
+		&ast.RelationMetadata{}, &ast.DropColumn{}, &ast.DropConstraint{},
+		&ast.DropProjection{}, &ast.DropSkippingIndex{}, &ast.DropStatistics{},
+		&ast.MaterializeColumn{}, &ast.MaterializeTTL{}, &ast.MaterializeIndex{},
+		&ast.MaterializeProjection{}, &ast.MaterializeStatistics{}, &ast.ModifyColumnProperty{},
+		&ast.ModifyQuery{}, &ast.ModifyRefresh{}, &ast.ModifyStatistics{},
+		&ast.PartitionAction{}, &ast.RenameColumn{}, &ast.RenameConstraint{},
+		&ast.RenameRelation{}, &ast.MoveRelation{}, &ast.AlterTypeRename{},
+		&ast.AlterTypeSetSchema{}, &ast.AlterUser{}, &ast.AsyncDataDelete{},
+		&ast.AsyncDataUpdate{}, &ast.AttachPartition{}, &ast.AttachTable{},
+		&ast.Backup{}, &ast.Comment{}, &ast.CreateCompositeType{},
+		&ast.CreateDictionary{}, &ast.CreateDomain{}, &ast.CreateEnum{}, &ast.CreateRange{},
+		&ast.CreateExtension{}, &ast.CreateFunction{}, &ast.CreateIndex{},
+		&ast.CreatePolicy{}, &ast.CreateQuota{}, &ast.CreateRole{},
+		&ast.CreateSchema{}, &ast.CreateSequence{}, &ast.CreateSettingsProfile{},
+		&ast.CreateTable{}, &ast.CreateTrigger{}, &ast.CreateUser{},
+		&ast.CreateView{}, &ast.DetachPartition{}, &ast.DetachTable{},
+		&ast.DropDictionary{}, &ast.DropEnum{}, &ast.DropExtension{},
+		&ast.DropFunction{}, &ast.DropIndex{}, &ast.DropPolicy{},
+		&ast.DropQuota{}, &ast.DropRole{}, &ast.DropSchema{},
+		&ast.DropSequence{}, &ast.DropSettingsProfile{}, &ast.DropTable{},
+		&ast.DropTrigger{}, &ast.DropType{}, &ast.DropUser{},
+		&ast.DropView{}, &ast.ExchangeTables{}, &ast.Grant{},
+		&ast.Revoke{}, &ast.KillMutation{}, &ast.KillQuery{},
+		&ast.ResetSearchPath{}, &ast.Restore{}, &ast.SetSearchPath{},
 	}
-
-	for kind := ast.MutationKind(0); kind.IsValid(); kind++ {
-		if _, isExplicit := explicitSwitchKinds[kind]; isExplicit {
-			continue
+	seen := make(map[ast.MutationKind]bool)
+	for _, op := range operations {
+		change := ast.NewSchemaChange(op)
+		seen[change.Kind()] = true
+		builder := newCatalogueBuilder(postgres.New(), namespace.Default())
+		err := builder.dispatchMutation(t.Context(), change)
+		if err != nil {
+			assert.NotContains(t, err.Error(), "unknown mutation kind", "%T has no handler", op)
 		}
-		assert.NotNil(t, mutationHandlers[kind], "mutation kind %d has no handler and is not in the explicit switch", kind)
 	}
+	for kind := ast.MutationKind(0); kind.IsValid(); kind++ {
+		assert.True(t, seen[kind], "mutation kind %d has no tested operation", kind)
+	}
+	builder := newCatalogueBuilder(postgres.New(), namespace.Default())
+	require.ErrorContains(t, builder.dispatchMutation(t.Context(), ast.NewSchemaChange(nil)), "unknown mutation kind")
+
 }
 
-func TestCatalogueBuilder_ApplyMigrationColumnOverridesGoType(t *testing.T) {
+func TestMigrationColumnDeclarationsPreserveTheirSource(t *testing.T) {
 	t.Parallel()
-
-	testCases := []struct {
-		name         string
-		goType       string
-		wantCode     string
-		wantSeverity diag.ErrorSeverity
-		wantApplied  bool
-	}{
-		{
-			name:        "the standard library's UUID is applied",
-			goType:      "uuid.UUID",
-			wantApplied: true,
-		},
-		{
-			name:         "malformed qualified type is reported as unusable",
-			goType:       "pkg.",
-			wantCode:     diag.CodeUnusableGoTypeOverride,
-			wantSeverity: diag.SeverityError,
-			wantApplied:  false,
-		},
-		{
-			name:         "spaced name is reported as unusable",
-			goType:       "bad type",
-			wantCode:     diag.CodeUnusableGoTypeOverride,
-			wantSeverity: diag.SeverityError,
-			wantApplied:  false,
-		},
-		{
-			name:         "map type is reported as unusable",
-			goType:       "map[string]int",
-			wantCode:     diag.CodeUnusableGoTypeOverride,
-			wantSeverity: diag.SeverityError,
-			wantApplied:  false,
-		},
-		{
-			name:         "numeric type name is reported as unusable",
-			goType:       "example.com/menu.123",
-			wantCode:     diag.CodeUnusableGoTypeOverride,
-			wantSeverity: diag.SeverityError,
-			wantApplied:  false,
-		},
-		{
-			name:        "valid qualified type is applied",
-			goType:      "github.com/google/uuid.UUID",
-			wantApplied: true,
-		},
-	}
-
-	for _, testCase := range testCases {
-		t.Run(testCase.name, func(t *testing.T) {
-			t.Parallel()
-
+	for _, spelling := range []string{"uuid.UUID", "pkg.", "bad type", "map[string]int", "example.com/menu.123", "github.com/google/uuid.UUID"} {
+		t.Run(spelling, func(t *testing.T) {
 			builder, _ := setupBuilderWithTable("users", sqlmodel.NewColumn("id", sqlmodel.SQLType{}, false))
 			span := diagbuild.TextSpan{Line: 3, Column: 30, EndLine: 3, EndColumn: 40}
-			overrides := []syntax.MigrationColumnOverride{{Table: "users", Column: "id", GoType: testCase.goType, GoTypeSpan: span}}
-
-			diagnostics := builder.applyMigrationColumnOverrides(builder.readColumnDirectives(overrides), "001_init.up.sql")
-
-			column := builder.Catalogue().FindColumn("", "users", "id")
-			require.NotNil(t, column)
-			if testCase.wantApplied {
-				assert.Empty(t, diagnostics)
-				assert.NotNil(t, column.GoTypeOverride)
-				return
-			}
-			require.Len(t, diagnostics, 1)
-			assert.Equal(t, testCase.wantCode, diagnostics[0].Code)
-			assert.Equal(t, testCase.wantSeverity, diagnostics[0].Severity)
-			assert.Equal(t, "001_init.up.sql", diagnostics[0].Filename)
-			assert.Equal(t, []int{3, 30, 3, 40}, []int{diagnostics[0].Line, diagnostics[0].Column, diagnostics[0].EndLine, diagnostics[0].EndColumn})
-			assert.Contains(t, diagnostics[0].Message, testCase.goType)
-			assert.Nil(t, column.GoTypeOverride)
+			directives := []syntax.MigrationColumnOverride{{Table: "users", Column: "id", GoType: spelling, GoTypeSpan: span}}
+			filename := "001_init.up.sql"
+			diagnostics := builder.applyMigrationColumnOverrides(builder.readColumnDirectives(directives, filename), filename)
+			require.Empty(t, diagnostics)
+			decl := builder.Catalogue().FindColumn("", "users", "id").Declaration
+			require.Equal(t, &sqlmodel.TypeDeclaration{Text: spelling, Target: "users.id", Filename: filename, Span: span}, decl)
+			require.Contains(t, builder.Catalogue().TypeDeclarations, *decl)
 		})
 	}
 }
@@ -2077,84 +1908,76 @@ func TestApplyMigrationReadOnlyOverride(t *testing.T) {
 
 	tests := []struct {
 		name       string
-		mutation   *ast.CatalogueMutation
+		mutation   *ast.SchemaChange
 		readOnly   *bool
-		assertions func(t *testing.T, mutation *ast.CatalogueMutation)
+		assertions func(t *testing.T, mutation *ast.SchemaChange)
 	}{
 		{
-			name: "nil mutation does not panic",
-			mutation: &ast.CatalogueMutation{
-				Kind: ast.MutationCreateTable,
-			},
+			name:     "nil mutation does not panic",
+			mutation: ast.NewSchemaChange(&ast.CreateTable{Table: sqlmodel.TableName{Schema: "", Name: ""}}),
 			readOnly: nil,
-			assertions: func(t *testing.T, mutation *ast.CatalogueMutation) {
+			assertions: func(t *testing.T, mutation *ast.SchemaChange) {
 				t.Helper()
 
-				assert.Nil(t, mutation.Function)
+				assert.Equal(t, ast.MutationCreateTable, mutation.Kind())
 			},
 		},
 		{
-			name: "non-CreateFunction mutation kind is a no-op",
-			mutation: &ast.CatalogueMutation{
-				Kind: ast.MutationCreateTable,
-				Function: ast.NewFunctionDefinition(&sqlmodel.Function{
-					Name:       "irrelevant",
-					DataAccess: sqlmodel.DataAccessUnknown,
-				}),
-			},
+			name:     "non-CreateFunction mutation kind is a no-op",
+			mutation: ast.NewSchemaChange(&ast.CreateTable{Table: sqlmodel.TableName{Schema: "", Name: ""}}),
 			readOnly: new(true),
-			assertions: func(t *testing.T, mutation *ast.CatalogueMutation) {
+			assertions: func(t *testing.T, mutation *ast.SchemaChange) {
 				t.Helper()
 
-				assert.Equal(t, sqlmodel.DataAccessUnknown, mutation.Function.DataAccess)
+				assert.Equal(t, ast.MutationCreateTable, mutation.Kind())
 			},
 		},
 		{
 			name: "CreateFunction with override true sets DataAccessReadOnly",
-			mutation: &ast.CatalogueMutation{
-				Kind: ast.MutationCreateFunction,
+			mutation: ast.NewSchemaChange(&ast.CreateFunction{
+				Name: sqlmodel.TableName{Schema: "", Name: "my_reader"},
 				Function: ast.NewFunctionDefinition(&sqlmodel.Function{
 					Name:       "my_reader",
 					DataAccess: sqlmodel.DataAccessUnknown,
 				}),
-			},
+			}),
 			readOnly: new(true),
-			assertions: func(t *testing.T, mutation *ast.CatalogueMutation) {
+			assertions: func(t *testing.T, mutation *ast.SchemaChange) {
 				t.Helper()
 
-				assert.Equal(t, sqlmodel.DataAccessReadOnly, mutation.Function.DataAccess)
+				assert.Equal(t, sqlmodel.DataAccessReadOnly, mutation.Op.(*ast.CreateFunction).Function.DataAccess)
 			},
 		},
 		{
 			name: "CreateFunction with override false sets DataAccessModifiesData",
-			mutation: &ast.CatalogueMutation{
-				Kind: ast.MutationCreateFunction,
+			mutation: ast.NewSchemaChange(&ast.CreateFunction{
+				Name: sqlmodel.TableName{Schema: "", Name: "my_writer"},
 				Function: ast.NewFunctionDefinition(&sqlmodel.Function{
 					Name:       "my_writer",
 					DataAccess: sqlmodel.DataAccessUnknown,
 				}),
-			},
+			}),
 			readOnly: new(false),
-			assertions: func(t *testing.T, mutation *ast.CatalogueMutation) {
+			assertions: func(t *testing.T, mutation *ast.SchemaChange) {
 				t.Helper()
 
-				assert.Equal(t, sqlmodel.DataAccessModifiesData, mutation.Function.DataAccess)
+				assert.Equal(t, sqlmodel.DataAccessModifiesData, mutation.Op.(*ast.CreateFunction).Function.DataAccess)
 			},
 		},
 		{
 			name: "CreateFunction with no override remains unchanged",
-			mutation: &ast.CatalogueMutation{
-				Kind: ast.MutationCreateFunction,
+			mutation: ast.NewSchemaChange(&ast.CreateFunction{
+				Name: sqlmodel.TableName{Schema: "", Name: "no_override"},
 				Function: ast.NewFunctionDefinition(&sqlmodel.Function{
 					Name:       "no_override",
 					DataAccess: sqlmodel.DataAccessUnknown,
 				}),
-			},
+			}),
 			readOnly: nil,
-			assertions: func(t *testing.T, mutation *ast.CatalogueMutation) {
+			assertions: func(t *testing.T, mutation *ast.SchemaChange) {
 				t.Helper()
 
-				assert.Equal(t, sqlmodel.DataAccessUnknown, mutation.Function.DataAccess)
+				assert.Equal(t, sqlmodel.DataAccessUnknown, mutation.Op.(*ast.CreateFunction).Function.DataAccess)
 			},
 		},
 	}
@@ -2174,12 +1997,12 @@ func TestApplyAlterTableAlterColumnChangesOnlyNullability(t *testing.T) {
 
 	testCases := []struct {
 		name         string
-		option       ast.CatalogueMutationOption
+		option       ast.SetNullability
 		nullable     bool
 		wantNullable bool
 	}{
-		{name: "set not null", option: ast.WithColumnNullability(false), nullable: true, wantNullable: false},
-		{name: "drop not null", option: ast.WithColumnNullability(true), nullable: false, wantNullable: true},
+		{name: "set not null", option: ast.SetNullability(false), nullable: true, wantNullable: false},
+		{name: "drop not null", option: ast.SetNullability(true), nullable: false, wantNullable: true},
 	}
 
 	for _, testCase := range testCases {
@@ -2190,8 +2013,11 @@ func TestApplyAlterTableAlterColumnChangesOnlyNullability(t *testing.T) {
 				sqlmodel.Column{Name: "name", SQLType: sqlmodel.NewSQLType(sqlmodel.TypeCategoryText, "varchar"), Nullable: testCase.nullable, HasDefault: true},
 			)
 
-			err := builder.applyMutation(t.Context(), ast.NewCatalogueMutation(ast.MutationAlterTableAlterColumn, "public", "boats",
-				ast.WithColumnName("NAME"), testCase.option))
+			err := builder.applyMutation(t.Context(), ast.NewSchemaChange(&ast.AlterColumn{
+				AlterTableTarget: ast.AlterTable("public", "boats"),
+				Column:           "NAME",
+				Action:           testCase.option,
+			}))
 
 			require.NoError(t, err)
 			column := builder.Catalogue().Schemas["public"].Tables["boats"].Columns[0]
@@ -2228,7 +2054,7 @@ func TestCatalogueBuilder_ApplyMigrationColumnOverridesHonoursTheSchema(t *testi
 			}
 
 			diagnostics := builder.applyMigrationColumnOverrides(builder.readColumnDirectives(
-				[]syntax.MigrationColumnOverride{{Table: testCase.table, Column: "code", SQLType: "uuid"}}), "001_init.up.sql")
+				[]syntax.MigrationColumnOverride{{Table: testCase.table, Column: "code", SQLType: "uuid"}}, "001_init.up.sql"), "001_init.up.sql")
 
 			require.Empty(t, diagnostics)
 			assert.Equal(t, "uuid", builder.catalogue.Schemas[testCase.wantSchema].Tables["users"].Columns[0].SQLTypeOverride)
@@ -2242,23 +2068,28 @@ func TestApplyAlterTableAlterColumnAnnotatesAView(t *testing.T) {
 
 	builder, _ := setupBuilder()
 	ctx := t.Context()
-	require.NoError(t, builder.applyMutation(ctx, &ast.CatalogueMutation{
-		Kind:       ast.MutationCreateView,
-		SchemaName: "public",
-		TableName:  "hourly",
-		Columns:    []sqlmodel.Column{{Name: "bucket", SQLType: sqlmodel.SQLType{Category: sqlmodel.TypeCategoryTemporal}}},
-	}))
+	require.NoError(t, builder.applyMutation(ctx, ast.NewSchemaChange(&ast.CreateView{
+		View:    sqlmodel.TableName{Schema: "public", Name: "hourly"},
+		Columns: []sqlmodel.Column{{Name: "bucket", SQLType: sqlmodel.SQLType{Category: sqlmodel.TypeCategoryTemporal}}},
+	})))
 
-	annotation := ast.NewCatalogueMutation(ast.MutationAlterTableAlterColumn, "", "hourly",
-		ast.WithEngineSpecific(map[string]string{"POLICY": "refresh"}))
+	annotation := ast.NewSchemaChange(&ast.RelationMetadata{
+		Relation:   sqlmodel.TableName{Schema: "", Name: "hourly"},
+		Attributes: map[string]string{"POLICY": "refresh"},
+	})
 	require.NoError(t, builder.applyMutation(ctx, annotation))
 
-	nullability := ast.NewCatalogueMutation(ast.MutationAlterTableAlterColumn, "", "hourly",
-		ast.WithColumnName("bucket"), ast.WithColumnNullability(false))
+	nullability := ast.NewSchemaChange(&ast.AlterColumn{
+		AlterTableTarget: ast.AlterTable("", "hourly"),
+		Column:           "bucket",
+		Action:           ast.SetNullability(false),
+	})
 	require.Error(t, builder.applyMutation(ctx, nullability))
 
-	missing := ast.NewCatalogueMutation(ast.MutationAlterTableAlterColumn, "", "nowhere",
-		ast.WithEngineSpecific(map[string]string{"POLICY": "refresh"}))
+	missing := ast.NewSchemaChange(&ast.RelationMetadata{
+		Relation:   sqlmodel.TableName{Schema: "", Name: "nowhere"},
+		Attributes: map[string]string{"POLICY": "refresh"},
+	})
 	require.Error(t, builder.applyMutation(ctx, missing))
 }
 
@@ -2271,13 +2102,17 @@ func TestApplyMigrationReportsAMutationErrorOnItsStatement(t *testing.T) {
 		ParseStatementsFunc: func(_ context.Context, _ string) ([]ast.ParsedStatement, error) {
 			return []ast.ParsedStatement{{Location: 0, Length: 31}, {Location: 34, Length: 40}}, nil
 		},
-		ApplyDDLFunc: func(_ context.Context, statement ast.ParsedStatement) (*ast.CatalogueMutation, error) {
+		ApplyDDLFunc: func(_ context.Context, statement ast.ParsedStatement) (*ast.SchemaChange, error) {
 			if statement.Location == 0 {
-				return &ast.CatalogueMutation{Kind: ast.MutationCreateTable, SchemaName: "public", TableName: "users",
-					Columns: []sqlmodel.Column{{Name: "id", SQLType: sqlmodel.SQLType{Category: sqlmodel.TypeCategoryInteger}}}}, nil
+				return ast.NewSchemaChange(&ast.CreateTable{
+					Table:   sqlmodel.TableName{Schema: "public", Name: "users"},
+					Columns: []sqlmodel.Column{{Name: "id", SQLType: sqlmodel.SQLType{Category: sqlmodel.TypeCategoryInteger}}},
+				}), nil
 			}
-			return &ast.CatalogueMutation{Kind: ast.MutationAlterTableAddColumn, SchemaName: "public", TableName: "nowhere",
-				Columns: []sqlmodel.Column{{Name: "x", SQLType: sqlmodel.SQLType{Category: sqlmodel.TypeCategoryInteger}}}}, nil
+			return ast.NewSchemaChange(&ast.AddColumn{
+				AlterTableTarget: ast.AlterTable("public", "nowhere"),
+				Columns:          []sqlmodel.Column{{Name: "x", SQLType: sqlmodel.SQLType{Category: sqlmodel.TypeCategoryInteger}}},
+			}), nil
 		},
 	}
 	builder := newCatalogueBuilder(engine, namespace.Default())
@@ -2365,20 +2200,16 @@ func TestEnumsNamedInsideAColumnTypeAreResolved(t *testing.T) {
 
 			builder, _ := setupBuilder()
 			ctx := t.Context()
-			require.NoError(t, builder.applyMutation(ctx, &ast.CatalogueMutation{
-				Kind:       ast.MutationCreateEnum,
-				SchemaName: "public",
-				EnumName:   "mood",
-				EnumValues: []string{"happy", "sad"},
-			}))
+			require.NoError(t, builder.applyMutation(ctx, ast.NewSchemaChange(&ast.CreateEnum{
+				Type:   sqlmodel.TableName{Schema: "public", Name: "mood"},
+				Values: []string{"happy", "sad"},
+			})))
 			declared := testCase.column
 
-			require.NoError(t, builder.applyMutation(ctx, &ast.CatalogueMutation{
-				Kind:       ast.MutationCreateTable,
-				SchemaName: "public",
-				TableName:  "people",
-				Columns:    []sqlmodel.Column{{Name: "feelings", SQLType: declared, Nullable: true}},
-			}))
+			require.NoError(t, builder.applyMutation(ctx, ast.NewSchemaChange(&ast.CreateTable{
+				Table:   sqlmodel.TableName{Schema: "public", Name: "people"},
+				Columns: []sqlmodel.Column{{Name: "feelings", SQLType: declared, Nullable: true}},
+			})))
 
 			column := builder.Catalogue().Schemas["public"].Tables["people"].Columns[0]
 			enum := testCase.enumAt(&column.SQLType)
@@ -2398,7 +2229,7 @@ func emptyMigrationEngine() *fakedialect.Engine {
 		ParseStatementsFunc: func(_ context.Context, _ string) ([]ast.ParsedStatement, error) {
 			return []ast.ParsedStatement{{Location: 0, Length: 1}, {Location: 1, Length: 1}}, nil
 		},
-		ApplyDDLFunc: func(_ context.Context, _ ast.ParsedStatement) (*ast.CatalogueMutation, error) {
+		ApplyDDLFunc: func(_ context.Context, _ ast.ParsedStatement) (*ast.SchemaChange, error) {
 			return nil, nil
 		},
 	}
@@ -2471,12 +2302,12 @@ func TestApplyMigrationReportsADialectFailureOnItsStatement(t *testing.T) {
 				ParseStatementsFunc: func(_ context.Context, _ string) ([]ast.ParsedStatement, error) {
 					return []ast.ParsedStatement{{Location: 0, Length: 32}, {Location: 34, Length: 17}, {Location: 52, Length: 32}}, nil
 				},
-				ApplyDDLFunc: func(_ context.Context, statement ast.ParsedStatement) (*ast.CatalogueMutation, error) {
+				ApplyDDLFunc: func(_ context.Context, statement ast.ParsedStatement) (*ast.SchemaChange, error) {
 					if statement.Location == 34 {
 						return nil, testCase.failure
 					}
 					name := map[int]string{0: "users", 52: "items"}[statement.Location]
-					return ast.NewCatalogueMutation(ast.MutationCreateTable, "public", name), nil
+					return ast.NewSchemaChange(&ast.CreateTable{Table: sqlmodel.TableName{Schema: "public", Name: name}}), nil
 				},
 			}
 			builder := newCatalogueBuilder(engine, namespace.Default())
@@ -2500,7 +2331,7 @@ func TestApplyMigrationRecoversAPanicInTheDialect(t *testing.T) {
 	testCases := []struct {
 		name       string
 		parse      func(context.Context, string) ([]ast.ParsedStatement, error)
-		apply      func(context.Context, ast.ParsedStatement) (*ast.CatalogueMutation, error)
+		apply      func(context.Context, ast.ParsedStatement) (*ast.SchemaChange, error)
 		wantLine   int
 		wantTables []string
 	}{
@@ -2514,11 +2345,11 @@ func TestApplyMigrationRecoversAPanicInTheDialect(t *testing.T) {
 		{
 			name:  "interpreting a statement",
 			parse: nil,
-			apply: func(_ context.Context, statement ast.ParsedStatement) (*ast.CatalogueMutation, error) {
+			apply: func(_ context.Context, statement ast.ParsedStatement) (*ast.SchemaChange, error) {
 				if statement.Location == 34 {
 					panic("apply")
 				}
-				return ast.NewCatalogueMutation(ast.MutationCreateTable, "public", names[statement.Location]), nil
+				return ast.NewSchemaChange(&ast.CreateTable{Table: sqlmodel.TableName{Schema: "public", Name: names[statement.Location]}}), nil
 			},
 			wantLine:   3,
 			wantTables: []string{"items", "users"},
@@ -2526,12 +2357,14 @@ func TestApplyMigrationRecoversAPanicInTheDialect(t *testing.T) {
 		{
 			name:  "an additional mutation that is nil",
 			parse: nil,
-			apply: func(_ context.Context, statement ast.ParsedStatement) (*ast.CatalogueMutation, error) {
+			apply: func(_ context.Context, statement ast.ParsedStatement) (*ast.SchemaChange, error) {
 				if statement.Location == 34 {
-					return &ast.CatalogueMutation{Kind: ast.MutationCreateTable, SchemaName: "public", TableName: "broken",
-						AdditionalMutations: []*ast.CatalogueMutation{nil}}, nil
+					return &ast.SchemaChange{
+						Op:                  &ast.CreateTable{Table: sqlmodel.TableName{Schema: "public", Name: "broken"}},
+						AdditionalMutations: []*ast.SchemaChange{nil},
+					}, nil
 				}
-				return ast.NewCatalogueMutation(ast.MutationCreateTable, "public", names[statement.Location]), nil
+				return ast.NewSchemaChange(&ast.CreateTable{Table: sqlmodel.TableName{Schema: "public", Name: names[statement.Location]}}), nil
 			},
 			wantLine:   0,
 			wantTables: []string{"broken", "items", "users"},
@@ -2599,11 +2432,11 @@ func TestApplyMigrationReturnsCancellationAsAnError(t *testing.T) {
 					}
 					return []ast.ParsedStatement{{Location: 0, Length: 32}, {Location: 34, Length: 32}}, nil
 				},
-				ApplyDDLFunc: func(_ context.Context, statement ast.ParsedStatement) (*ast.CatalogueMutation, error) {
+				ApplyDDLFunc: func(_ context.Context, statement ast.ParsedStatement) (*ast.SchemaChange, error) {
 					if statement.Location == testCase.cancelsAt {
 						cancel(cause)
 					}
-					return ast.NewCatalogueMutation(ast.MutationCreateTable, "public", fmt.Sprintf("t%d", statement.Location)), nil
+					return ast.NewSchemaChange(&ast.CreateTable{Table: sqlmodel.TableName{Schema: "public", Name: fmt.Sprintf("t%d", statement.Location)}}), nil
 				},
 			}
 			builder := newCatalogueBuilder(engine, namespace.Default())
@@ -2631,8 +2464,10 @@ func TestApplyMigrationReportsThePartsTheDialectCouldNotAnalyse(t *testing.T) {
 			wantLine: 3, wantColumn: 12},
 		{name: "a part with no place", part: ast.Warning{Message: "the view body was not analysed", Span: ast.Span{Start: 0, End: 0}},
 			wantLine: 3, wantColumn: 1},
-		{name: "a part placed past the text", part: ast.Warning{Message: "the view body was not analysed",
-			Span: ast.Span{Start: 400, End: 410}}, wantLine: 3, wantColumn: 1},
+		{name: "a part placed past the text", part: ast.Warning{
+			Message: "the view body was not analysed",
+			Span:    ast.Span{Start: 400, End: 410},
+		}, wantLine: 3, wantColumn: 1},
 	}
 
 	for _, testCase := range testCases {
@@ -2644,11 +2479,14 @@ func TestApplyMigrationReportsThePartsTheDialectCouldNotAnalyse(t *testing.T) {
 				ParseStatementsFunc: func(_ context.Context, _ string) ([]ast.ParsedStatement, error) {
 					return []ast.ParsedStatement{{Location: 0, Length: 32}, {Location: 34, Length: 20}}, nil
 				},
-				ApplyDDLFunc: func(_ context.Context, statement ast.ParsedStatement) (*ast.CatalogueMutation, error) {
+				ApplyDDLFunc: func(_ context.Context, statement ast.ParsedStatement) (*ast.SchemaChange, error) {
 					if statement.Location == 0 {
-						return ast.NewCatalogueMutation(ast.MutationCreateTable, "public", "users"), nil
+						return ast.NewSchemaChange(&ast.CreateTable{Table: sqlmodel.TableName{Schema: "public", Name: "users"}}), nil
 					}
-					return ast.NewCatalogueMutation(ast.MutationCreateView, "public", "v", ast.WithUnanalysedPart(testCase.part)), nil
+					return &ast.SchemaChange{
+						Op:              &ast.CreateView{View: sqlmodel.TableName{Schema: "public", Name: "v"}},
+						UnanalysedParts: []ast.Warning{testCase.part},
+					}, nil
 				},
 			}
 			builder := newCatalogueBuilder(engine, namespace.Default())
@@ -2696,7 +2534,7 @@ func TestAnUnknownMigrationColumnDirectiveIsReportedOnItsLine(t *testing.T) {
 			builder, _ := setupBuilderWithTable("users", sqlmodel.NewColumn("id", sqlmodel.SQLType{}, false))
 			overrides := []syntax.MigrationColumnOverride{{Table: "users", Column: "missing", GoTypeSpan: testCase.span}}
 
-			diagnostics := builder.applyMigrationColumnOverrides(builder.readColumnDirectives(overrides), "001_init.up.sql")
+			diagnostics := builder.applyMigrationColumnOverrides(builder.readColumnDirectives(overrides, "001_init.up.sql"), "001_init.up.sql")
 
 			require.Len(t, diagnostics, 1)
 			assert.Equal(t, diag.CodeUnknownOverrideMigrationColumn, diagnostics[0].Code)
@@ -2887,7 +2725,7 @@ func TestStatementsRequireNoTransactionReadsEachStatementsSignificantTokens(t *t
 			statements := slices.Clone(testCase.statements)
 			slices.SortFunc(statements, func(left, right ast.ParsedStatement) int { return cmp.Compare(left.Location, right.Location) })
 
-			assert.Equal(t, testCase.want, statementsRequireNoTransaction(testCase.predicate, tokens, statements))
+			assert.Equal(t, testCase.want, migrationStatementTokens(tokens, statements).First(testCase.predicate) >= 0)
 		})
 	}
 }
@@ -2905,26 +2743,27 @@ func TestColumnDirectivesAreReadOnceForTheirMigration(t *testing.T) {
 		{Table: "users", Column: "missing", GoType: "string"},
 	}
 
-	directives := builder.readColumnDirectives(overrides)
+	directives := builder.readColumnDirectives(overrides, "001_init.up.sql")
 
 	require.Len(t, directives, 3)
-	require.NotNil(t, directives[0].goType)
-	assert.Equal(t, "UUID", directives[0].goType.Name)
-	assert.Equal(t, map[string]string{"json": "id"}, directives[0].tags)
-	assert.Nil(t, directives[1].goType)
-	assert.NotEmpty(t, directives[1].goTypeProblem)
+	require.NotNil(t, directives[0].declaration)
+	assert.Equal(t, "github.com/google/uuid.UUID", directives[0].declaration.Text)
+	require.NotNil(t, directives[0].field)
+	assert.Equal(t, `json:"id"`, directives[0].field.Text)
+	require.NotNil(t, directives[1].declaration)
+	assert.Equal(t, "not a type", directives[1].declaration.Text)
 
 	builder.pendingColumnDirectives = directives
 	builder.applyPendingColumnOverrides()
 	builder.applyPendingColumnOverrides()
 
 	id := builder.catalogue.FindColumn("", "users", "id")
-	require.NotNil(t, id.GoTypeOverride)
-	assert.NotSame(t, directives[0].goType, id.GoTypeOverride)
-	assert.Nil(t, builder.catalogue.FindColumn("", "users", "email").GoTypeOverride)
+	require.NotNil(t, id.Declaration)
+	assert.Equal(t, directives[0].declaration, id.Declaration)
+	assert.Equal(t, directives[1].declaration, builder.catalogue.FindColumn("", "users", "email").Declaration)
 
 	diagnostics := builder.applyMigrationColumnOverrides(directives, "001_init.up.sql")
-	assert.Equal(t, []string{diag.CodeUnusableGoTypeOverride, diag.CodeUnknownOverrideMigrationColumn}, codesOf(diagnostics))
+	assert.Equal(t, []string{diag.CodeUnknownOverrideMigrationColumn}, codesOf(diagnostics))
 }
 
 func TestAColumnDirectiveNamesAColumnByTheDialectsIdentifierRules(t *testing.T) {
@@ -2981,7 +2820,7 @@ func TestAColumnDirectiveNamesAColumnByTheDialectsIdentifierRules(t *testing.T) 
 			}
 			overrides := []syntax.MigrationColumnOverride{{Table: testCase.table, Column: testCase.column, SQLType: "uuid"}}
 
-			diagnostics := builder.applyMigrationColumnOverrides(builder.readColumnDirectives(overrides), "001_init.up.sql")
+			diagnostics := builder.applyMigrationColumnOverrides(builder.readColumnDirectives(overrides, "001_init.up.sql"), "001_init.up.sql")
 
 			if testCase.wantSuggestion != "" {
 				require.Len(t, diagnostics, 1)
@@ -3001,7 +2840,7 @@ func TestAColumnDirectiveNamesAColumnByTheDialectsIdentifierRules(t *testing.T) 
 	}
 }
 
-func TestADeeplyNestedMigrationGoTypeIsRefusedOnceAndQuickly(t *testing.T) {
+func TestViewsRetainOneDeclarationForDeeplyNestedMigrationTypes(t *testing.T) {
 	t.Parallel()
 
 	testCases := []struct {
@@ -3029,10 +2868,14 @@ func TestADeeplyNestedMigrationGoTypeIsRefusedOnceAndQuickly(t *testing.T) {
 				var err error
 				diagnostics, err = builder.ApplyMigration(ctx, "001_items.up.sql", []byte(migration.String()), 0)
 				require.NoError(t, err)
+				require.Len(t, builder.Catalogue().TypeDeclarations, 1)
+				require.Equal(t, goType, builder.Catalogue().TypeDeclarations[0].Text)
 			})
-
-			require.Equal(t, []string{diag.CodeUnusableGoTypeOverride}, codesOf(diagnostics))
-			assert.Equal(t, 2, diagnostics[0].Line)
+			require.Empty(t, diagnostics)
 		})
 	}
+}
+
+func newCatalogueBuilder(engine dialect.DialectPort, prefixes namespace.Set) *catalogueBuilder {
+	return newReplayBuilder(dialect.ForAnalysis(engine), prefixes)
 }

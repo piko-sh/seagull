@@ -33,6 +33,7 @@ import (
 	"seagull.sh/seagull/internal/emit"
 	"seagull.sh/seagull/internal/emit/emitkit"
 	"seagull.sh/seagull/internal/gogen/generate"
+	"seagull.sh/seagull/internal/gomodel"
 	"seagull.sh/seagull/internal/gotypes"
 	"seagull.sh/seagull/internal/sqlmodel"
 )
@@ -71,23 +72,23 @@ type Queries struct {
 `
 )
 
-func defaultMappings() sqlmodel.GoTypeResolver {
+func defaultMappings() *gotypes.MappingTable {
 	return &gotypes.MappingTable{
 		Mappings: []gotypes.Mapping{
 			{
 				SQLCategory: sqlmodel.TypeCategoryInteger,
-				NotNull:     sqlmodel.GoType{Name: "int64"},
-				Nullable:    sqlmodel.GoType{Name: "*int64"},
+				NotNull:     gomodel.GoType{Name: "int64"},
+				Nullable:    gomodel.GoType{Name: "*int64"},
 			},
 			{
 				SQLCategory: sqlmodel.TypeCategoryText,
-				NotNull:     sqlmodel.GoType{Name: "string"},
-				Nullable:    sqlmodel.GoType{Name: "*string"},
+				NotNull:     gomodel.GoType{Name: "string"},
+				Nullable:    gomodel.GoType{Name: "*string"},
 			},
 			{
 				SQLCategory: sqlmodel.TypeCategoryBoolean,
-				NotNull:     sqlmodel.GoType{Name: "bool"},
-				Nullable:    sqlmodel.GoType{Name: "*bool"},
+				NotNull:     gomodel.GoType{Name: "bool"},
+				Nullable:    gomodel.GoType{Name: "*bool"},
 			},
 		},
 	}
@@ -100,7 +101,7 @@ func requireValidGo(t *testing.T, name, source string) {
 	require.NoErrorf(t, err, "generated source must be valid Go:\n%s", source)
 }
 
-func requireTypeChecks(t *testing.T, files []sqlmodel.GeneratedFile) {
+func requireTypeChecks(t *testing.T, files []gomodel.GeneratedFile) {
 	t.Helper()
 	fileSet := token.NewFileSet()
 
@@ -121,7 +122,7 @@ func requireTypeChecks(t *testing.T, files []sqlmodel.GeneratedFile) {
 }
 
 func TestPgxEmitQuerier(t *testing.T) {
-	result, err := emitkit.Querier("testpkg", emit.Naming{}, pgxQuerier)
+	result, err := emitkit.Querier("testpkg", pgxQuerier, false, nil)
 	require.NoError(t, err)
 
 	source := string(result.Content)
@@ -138,7 +139,7 @@ func TestPgxEmitQuerier(t *testing.T) {
 }
 
 func TestPgxEmitQuerierNoDatabaseSQL(t *testing.T) {
-	result, err := emitkit.Querier("testpkg", emit.Naming{}, pgxQuerier)
+	result, err := emitkit.Querier("testpkg", pgxQuerier, false, nil)
 	require.NoError(t, err)
 
 	source := string(result.Content)
@@ -360,7 +361,7 @@ func TestPgxEmitWritesNoPreparedOrEmptyFiles(t *testing.T) {
 	}
 }
 
-func findFile(t *testing.T, files []sqlmodel.GeneratedFile, name string) sqlmodel.GeneratedFile {
+func findFile(t *testing.T, files []gomodel.GeneratedFile, name string) gomodel.GeneratedFile {
 	t.Helper()
 	for _, file := range files {
 		if file.Name == name {
@@ -368,7 +369,7 @@ func findFile(t *testing.T, files []sqlmodel.GeneratedFile, name string) sqlmode
 		}
 	}
 	require.Failf(t, "generated file not found", "no generated file is named %q", name)
-	return sqlmodel.GeneratedFile{Name: "", Content: nil}
+	return gomodel.GeneratedFile{Name: "", Content: nil}
 }
 
 func TestPgxQueriesTypeCheck(t *testing.T) {

@@ -23,3 +23,9 @@ import "errors"
 // ErrForeignStatement is returned when a dialect is handed a statement another dialect
 // parsed, which it cannot read.
 var ErrForeignStatement = errors.New("the statement was parsed by another dialect")
+
+// ErrArgumentsRefused is wrapped by a FunctionResolverPort's error when the engine
+// refuses a call for the types of its arguments, such as DuckDB's sum over an INTERVAL.
+// The analyser reports it as an error on the call, with the error's own text, rather than
+// typing the call.
+var ErrArgumentsRefused = errors.New("the engine refuses the call for its argument types")

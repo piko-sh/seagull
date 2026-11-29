@@ -404,6 +404,13 @@
               "SQLType": {
                 "Category": "text",
                 "EngineName": "text"
+              },
+              "Source": {
+                "Column": "code",
+                "Table": {
+                  "Name": "plain",
+                  "Schema": "main"
+                }
               }
             },
             {
@@ -417,6 +424,13 @@
               "SQLType": {
                 "Category": "text",
                 "EngineName": "text"
+              },
+              "Source": {
+                "Column": "note",
+                "Table": {
+                  "Name": "plain",
+                  "Schema": "main"
+                }
               }
             }
           ],

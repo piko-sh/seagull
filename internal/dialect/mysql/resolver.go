@@ -22,7 +22,9 @@ import (
 	"slices"
 	"strings"
 
+	"seagull.sh/seagull/internal/dialect"
 	"seagull.sh/seagull/internal/dialect/ast"
+	"seagull.sh/seagull/internal/dialect/dialectkit"
 	"seagull.sh/seagull/internal/sqlmodel"
 )
 
@@ -43,9 +45,16 @@ const (
 	// bigintTypeName names BIGINT in the type table.
 	bigintTypeName = "bigint"
 
+	// maxBigintRoundedDigits is the most digits FLOOR or CEIL of a DECIMAL may need for
+	// MySQL to give a BIGINT rather than a DECIMAL.
+	maxBigintRoundedDigits = 18
+
 	// timestampAddShiftedArgument is the position of the value TIMESTAMPADD shifts, after
 	// its unit and interval.
 	timestampAddShiftedArgument = 2
+
+	// minArgumentsTimeDifference is the argument count of TIMEDIFF.
+	minArgumentsTimeDifference = 2
 )
 
 // doubleSummedCategories lists the argument categories SUM and AVG add up as a DOUBLE.
@@ -54,8 +63,8 @@ var doubleSummedCategories = []sqlmodel.SQLTypeCategory{
 }
 
 // shiftedDateArguments maps each function that shifts a date and time to the position of
-// the value it shifts: the first argument, or for TIMESTAMPADD the one after its unit and
-// interval.
+// the value it shifts. That is the first argument, or for TIMESTAMPADD the one after its
+// unit and interval.
 var shiftedDateArguments = map[string]int{
 	"date_add": 0, "date_sub": 0, "adddate": 0, "subdate": 0, "addtime": 0, "subtime": 0,
 	"timestampadd": timestampAddShiftedArgument,
@@ -63,13 +72,27 @@ var shiftedDateArguments = map[string]int{
 
 // functionResolver implements dialect.FunctionResolverPort for polymorphic MySQL
 // functions whose return types depend on their argument types.
-type functionResolver struct{}
+type functionResolver struct {
+	// nullsPastTimeRange reports that MySQL 9's rules for values past a range apply.
+	//
+	// ADDTIME and SUBTIME of a TIME give NULL there, FROM_DAYS of a day number past
+	// 9999-12-31 gives NULL, and TIMEDIFF takes a DATE beside a DATETIME. MySQL 8.4 and
+	// MariaDB clip the TIME, give the zero date and make that TIMEDIFF NULL instead.
+	nullsPastTimeRange bool
+
+	// widensRoundedIntegers reports MySQL's typing of FLOOR and CEIL of an integer as a
+	// BIGINT of the same signedness. MariaDB keeps the integer's own type.
+	widensRoundedIntegers bool
+}
 
 // newFunctionResolver creates a new MySQL function resolver.
 //
+// Takes release (dialect.ServerVersion) which is the MySQL release whose rules the
+// resolver follows, or the zero version for a flavour such as MariaDB.
+//
 // Returns *functionResolver which resolves polymorphic call sites.
-func newFunctionResolver() *functionResolver {
-	return &functionResolver{}
+func newFunctionResolver(release dialect.ServerVersion) *functionResolver {
+	return &functionResolver{nullsPastTimeRange: fromMySQL9(release), widensRoundedIntegers: !release.IsZero()}
 }
 
 // ResolveFunctionCall resolves a polymorphic MySQL function call.
@@ -80,14 +103,13 @@ func newFunctionResolver() *functionResolver {
 //
 // Takes _ (*sqlmodel.Catalogue) which is the catalogue context (unused).
 // Takes name (string) which is the function name to resolve.
-// Takes _ (string) which is the schema scope (unused).
 // Takes argumentTypes ([]sqlmodel.SQLType) which carries the actual argument types
 // provided at the call site.
 //
 // Returns *ast.FunctionResolution which describes the chosen signature, or nil when no
 // polymorphic rule applies.
 // Returns error when resolution fails.
-func (*functionResolver) ResolveFunctionCall(
+func (r *functionResolver) ResolveFunctionCall(
 	_ *sqlmodel.Catalogue,
 	name string,
 	_ string,
@@ -117,19 +139,19 @@ func (*functionResolver) ResolveFunctionCall(
 	case "json_unquote", "concat", "concat_ws":
 		return resolveTextReturn()
 	case "floor", "ceil", "ceiling":
-		return resolveFloorCeil(argumentTypes)
+		return r.resolveFloorCeil(argumentTypes)
 	case "mod":
 		return resolveMod(argumentTypes)
 	case "sum", "avg":
 		return resolveSumOrAvg(argumentTypes)
-	case "min", "max", "bit_and", "bit_or", "bit_xor":
-		return resolveIdentityAggregate(argumentTypes)
 	case "count":
 		return resolveCount()
-	case "nullif", "first_value", "last_value", "nth_value", "lag", "lead":
+	case "nullif", "nth_value":
 		return resolveIdentityFunction(argumentTypes)
+	case "lag", "lead":
+		return resolveShiftedValue(argumentTypes)
 	default:
-		return resolveTemporalFunction(strings.ToLower(name), argumentTypes)
+		return r.resolveTemporalFunction(strings.ToLower(name), argumentTypes)
 	}
 }
 
@@ -148,7 +170,7 @@ func ShiftedDateArgument(name string) (position int, shifts bool) {
 }
 
 // resolveTemporalFunction types date and time calls whose result depends on their
-// arguments.
+// arguments or on the release.
 //
 // Takes name (string) which is the lower-cased function name.
 // Takes argumentTypes ([]sqlmodel.SQLType) which carries the actual argument types at the
@@ -157,25 +179,107 @@ func ShiftedDateArgument(name string) (position int, shifts bool) {
 // Returns *ast.FunctionResolution which describes the result, or nil for a function it
 // does not type.
 // Returns error which is always nil.
-func resolveTemporalFunction(name string, argumentTypes []sqlmodel.SQLType) (*ast.FunctionResolution, error) {
+func (r *functionResolver) resolveTemporalFunction(name string, argumentTypes []sqlmodel.SQLType) (*ast.FunctionResolution, error) {
 	if shifted, shifts := ShiftedDateArgument(name); shifts {
-		return resolveDateArithmetic(argumentTypes, shifted)
+		return r.resolveDateArithmetic(name, argumentTypes, shifted)
 	}
 	switch name {
 	case "unix_timestamp":
 		return resolveUnixTimestamp(argumentTypes)
 	case "extract":
 		return resolveExtract(argumentTypes)
+	case "from_days":
+		return r.resolveFromDays(argumentTypes)
+	case "timediff":
+		return r.resolveTimeDifference(argumentTypes)
 	default:
 		return nil, nil
 	}
+}
+
+// resolveFromDays types FROM_DAYS as a DATE.
+//
+// MySQL 9 gives NULL for a day number before 0000-01-01 or after 9999-12-31, so the
+// result may be NULL over any argument there. MySQL 8.4 and MariaDB give the zero date
+// instead, which is NULL only for a NULL argument.
+//
+// Takes argumentTypes ([]sqlmodel.SQLType) which carries the day number's type.
+//
+// Returns *ast.FunctionResolution which describes the DATE result, or nil when the call
+// has no argument.
+// Returns error which is always nil.
+func (r *functionResolver) resolveFromDays(argumentTypes []sqlmodel.SQLType) (*ast.FunctionResolution, error) {
+	if len(argumentTypes) < minArgumentsSingleArgumentFunction {
+		return nil, nil
+	}
+	behaviour := sqlmodel.FunctionNullableReturnsNullOnNull
+	if r.nullsPastTimeRange {
+		behaviour = sqlmodel.FunctionNullableCalledOnNull
+	}
+	return &ast.FunctionResolution{
+		ReturnType:        sqlmodel.NewTemporalType("date", sqlmodel.TemporalKindDate, false),
+		NullableBehaviour: behaviour,
+		NullingArgument:   0,
+		DataAccess:        sqlmodel.DataAccessReadOnly,
+		IsAggregate:       false,
+		ReturnsSet:        false,
+		ElementsKnown:     false,
+	}, nil
+}
+
+// resolveTimeDifference types TIMEDIFF as a TIME.
+//
+// The engine gives NULL when its two values are of different kinds, such as a DATETIME
+// and a TIME, or a string that holds no time, so the result is NULL only for a NULL
+// argument when both values are dates and times of the same kind. MySQL 9 also takes a
+// DATE beside a DATETIME.
+//
+// Takes argumentTypes ([]sqlmodel.SQLType) which carries the two values' types.
+//
+// Returns *ast.FunctionResolution which describes the TIME result, or nil when the call
+// does not pass two values.
+// Returns error which is always nil.
+func (r *functionResolver) resolveTimeDifference(argumentTypes []sqlmodel.SQLType) (*ast.FunctionResolution, error) {
+	if len(argumentTypes) != minArgumentsTimeDifference {
+		return nil, nil
+	}
+	behaviour := sqlmodel.FunctionNullableCalledOnNull
+	if r.sameTemporalKind(argumentTypes[0], argumentTypes[1]) {
+		behaviour = sqlmodel.FunctionNullableReturnsNullOnNull
+	}
+	return &ast.FunctionResolution{
+		ReturnType:        sqlmodel.NewTemporalType("time", sqlmodel.TemporalKindTime, false),
+		NullableBehaviour: behaviour,
+		NullingArgument:   0,
+		DataAccess:        sqlmodel.DataAccessReadOnly,
+		IsAggregate:       false,
+		ReturnsSet:        false,
+		ElementsKnown:     false,
+	}, nil
+}
+
+// sameTemporalKind reports whether TIMEDIFF takes two values together. It does for two
+// dates and times of one kind, or on MySQL 9 for a DATE and a DATETIME.
+//
+// Takes left (sqlmodel.SQLType) which is the first value's type.
+// Takes right (sqlmodel.SQLType) which is the second value's type.
+//
+// Returns bool which is true when the engine subtracts the two values.
+func (r *functionResolver) sameTemporalKind(left, right sqlmodel.SQLType) bool {
+	if !isTemporalValue(left) || !isTemporalValue(right) {
+		return false
+	}
+	if left.Temporal == right.Temporal {
+		return true
+	}
+	return r.nullsPastTimeRange && left.Temporal != sqlmodel.TemporalKindTime && right.Temporal != sqlmodel.TemporalKindTime
 }
 
 // resolveExtract types EXTRACT(unit FROM value) as a BIGINT, which holds every unit. It
 // is NULL when the value is, and may be NULL whatever its value when that is a string or
 // a number, which MySQL reads as a date and time and which may hold none.
 //
-// Takes argumentTypes ([]sqlmodel.SQLType) which carries the value's type; the parser
+// Takes argumentTypes ([]sqlmodel.SQLType) which carries the value's type, as the parser
 // leaves the unit out of the arguments.
 //
 // Returns *ast.FunctionResolution which describes the BIGINT result, or nil when the call
@@ -200,10 +304,12 @@ func resolveExtract(argumentTypes []sqlmodel.SQLType) (*ast.FunctionResolution, 
 	}, nil
 }
 
-// resolveIf computes the return type for the IF conditional function.
+// resolveIf computes the return type for the IF conditional function as the promoted type
+// of its two results, NULL only when either result may be. A NULL condition picks the
+// second result.
 //
 // Takes argumentTypes ([]sqlmodel.SQLType) which carries the actual argument types at the
-// call site.
+// call site, each marked nullable when the argument may be NULL.
 //
 // Returns *ast.FunctionResolution which describes the promoted branch type, or nil when
 // too few arguments are present.
@@ -213,11 +319,11 @@ func resolveIf(argumentTypes []sqlmodel.SQLType) (*ast.FunctionResolution, error
 		return nil, nil
 	}
 
-	returnType := promoteTypes(argumentTypes[1], argumentTypes[2])
+	returnType := promote(argumentTypes[1], argumentTypes[2])
 
 	return &ast.FunctionResolution{
 		ReturnType:        returnType,
-		NullableBehaviour: sqlmodel.FunctionNullableCalledOnNull,
+		NullableBehaviour: nullableUnless(argumentTypes[1].Nullable || argumentTypes[2].Nullable),
 		NullingArgument:   0,
 		DataAccess:        sqlmodel.DataAccessReadOnly,
 		IsAggregate:       false,
@@ -240,7 +346,7 @@ func resolveIfNull(argumentTypes []sqlmodel.SQLType) (*ast.FunctionResolution, e
 		return nil, nil
 	}
 
-	returnType := promoteTypes(argumentTypes[0], argumentTypes[1])
+	returnType := promote(argumentTypes[0], argumentTypes[1])
 	returnType.Nullable = argumentTypes[0].Nullable && argumentTypes[1].Nullable
 
 	return &ast.FunctionResolution{
@@ -254,9 +360,9 @@ func resolveIfNull(argumentTypes []sqlmodel.SQLType) (*ast.FunctionResolution, e
 	}, nil
 }
 
-// resolveNvl2 computes the return type for MariaDB's NVL2(test, if_not_null, if_null):
-// the promoted type of the two results. MariaDB reports it as NULL when any argument may
-// be, its test included.
+// resolveNvl2 computes the return type for MariaDB's NVL2(test, if_not_null, if_null),
+// which is the promoted type of the two results. MariaDB reports it as NULL when any
+// argument may be, its test included.
 //
 // Takes argumentTypes ([]sqlmodel.SQLType) which carries the actual argument types at the
 // call site, each marked nullable when the argument may be NULL.
@@ -269,7 +375,7 @@ func resolveNvl2(argumentTypes []sqlmodel.SQLType) (*ast.FunctionResolution, err
 		return nil, nil
 	}
 
-	returnType := promoteTypes(argumentTypes[1], argumentTypes[2])
+	returnType := promote(argumentTypes[1], argumentTypes[2])
 	returnType.Nullable = argumentTypes[0].Nullable || argumentTypes[1].Nullable || argumentTypes[2].Nullable
 
 	return &ast.FunctionResolution{
@@ -284,9 +390,11 @@ func resolveNvl2(argumentTypes []sqlmodel.SQLType) (*ast.FunctionResolution, err
 }
 
 // resolveDecodeOracle computes the return type for MariaDB's DECODE_ORACLE(value, search,
-// result [, search, result ...] [, default]): the promoted type of its results and
-// default. Without a default it is NULL when no search matches; with one it is NULL only
-// when a result or the default may be.
+// result [, search, result ...] [, default]) as the promoted type of its results and
+// default.
+//
+// Without a default it is NULL when no search matches, and with one it is NULL only when
+// a result or the default may be.
 //
 // Takes argumentTypes ([]sqlmodel.SQLType) which carries the actual argument types at the
 // call site, each marked nullable when the argument may be NULL.
@@ -325,7 +433,8 @@ func resolveDecodeOracle(argumentTypes []sqlmodel.SQLType) (*ast.FunctionResolut
 }
 
 // nullableUnless returns the NULL behaviour of a result whose nullability its arguments
-// decide: never NULL when they make it so, and otherwise left to the call.
+// decide. The result is never NULL when they make it so, and otherwise the behaviour is
+// left to the call.
 //
 // Takes nullable (bool) which is true when the result may be NULL.
 //
@@ -361,7 +470,7 @@ func promoteArgumentTypes(argumentTypes []sqlmodel.SQLType) sqlmodel.SQLType {
 			continue
 		}
 
-		result = promoteTypes(result, argumentTypes[index])
+		result = promote(result, argumentTypes[index])
 	}
 
 	if !initialised {
@@ -468,8 +577,11 @@ func resolveTextReturn() (*ast.FunctionResolution, error) {
 
 // resolveFloorCeil determines the result type of MySQL's rounding functions.
 //
-// Floating-point and integer arguments retain their types, while DECIMAL produces BIGINT.
-// Other arguments produce DOUBLE.
+// MySQL types an integer argument as a BIGINT of the same signedness, and MariaDB keeps
+// the integer's type. Both type a floating-point argument as a DOUBLE. A DECIMAL produces
+// BIGINT when its whole part, with one more digit for the rounding, fits in 18 digits,
+// and otherwise a DECIMAL of that many digits and no scale, as CEIL of a DECIMAL(30, 2)
+// is a DECIMAL(29, 0). Other arguments produce DOUBLE.
 //
 // Takes argumentTypes ([]sqlmodel.SQLType) which carries the actual argument types at the
 // call site.
@@ -477,24 +589,52 @@ func resolveTextReturn() (*ast.FunctionResolution, error) {
 // Returns *ast.FunctionResolution which describes the result, or nil when no argument is
 // present.
 // Returns error when resolution fails.
-func resolveFloorCeil(argumentTypes []sqlmodel.SQLType) (*ast.FunctionResolution, error) {
+func (r *functionResolver) resolveFloorCeil(argumentTypes []sqlmodel.SQLType) (*ast.FunctionResolution, error) {
 	if len(argumentTypes) < minArgumentsSingleArgumentFunction {
 		return nil, nil
 	}
 
 	returnType := builtinTypeMap[doubleTypeName]
-	if category := argumentTypes[0].Category; category == sqlmodel.TypeCategoryFloat || category == sqlmodel.TypeCategoryInteger {
-		returnType = argumentTypes[0]
-	} else if category == sqlmodel.TypeCategoryDecimal {
-		returnType = builtinTypeMap[bigintTypeName]
+	switch argument := argumentTypes[0]; {
+	case argument.Category == sqlmodel.TypeCategoryInteger && r.widensRoundedIntegers:
+		returnType = sqlmodel.NewIntegerType(bigintTypeName, widthBigint, argument.Unsigned)
+	case argument.Category == sqlmodel.TypeCategoryInteger:
+		returnType = argument
+	case argument.Category == sqlmodel.TypeCategoryDecimal:
+		returnType = roundedDecimalType(argument)
 	}
 
 	return numericResolution(returnType, sqlmodel.FunctionNullableReturnsNullOnNull), nil
 }
 
+// roundedDecimalType types FLOOR or CEIL of a DECIMAL as a BIGINT while the whole part
+// and a digit for the rounding fit in maxBigintRoundedDigits, and a DECIMAL of no scale
+// past it. A DECIMAL of unknown precision gives a BIGINT.
+//
+// Takes decimal (sqlmodel.SQLType) which is the argument's type.
+//
+// Returns sqlmodel.SQLType which is the rounded value's type.
+func roundedDecimalType(decimal sqlmodel.SQLType) sqlmodel.SQLType {
+	if decimal.Precision == nil {
+		return builtinTypeMap[bigintTypeName]
+	}
+	digits := *decimal.Precision + 1
+	if decimal.Scale != nil {
+		digits -= *decimal.Scale
+	}
+	if digits <= maxBigintRoundedDigits {
+		return builtinTypeMap[bigintTypeName]
+	}
+	rounded := builtinTypeMap["decimal"]
+	rounded.Precision = &digits
+	rounded.Scale = new(0)
+	return rounded
+}
+
 // resolveAbs computes the return type for ABS, which MySQL types as its argument's
-// numeric type: an INT stays an INT and a BIGINT a BIGINT, so a BIGINT is never read into
-// a 32-bit integer; any other argument, read as a number, gives a DOUBLE.
+// numeric type, except that a signed integer gives a BIGINT, as the absolute value of the
+// smallest TINYINT or INT, such as 128, is past its type. Any other argument, read as a
+// number, gives a DOUBLE.
 //
 // Takes argumentTypes ([]sqlmodel.SQLType) which carries the actual argument types at the
 // call site.
@@ -508,14 +648,17 @@ func resolveAbs(argumentTypes []sqlmodel.SQLType) (*ast.FunctionResolution, erro
 	}
 
 	returnType := builtinTypeMap[doubleTypeName]
-	if isNumericCategory(argumentTypes[0].Category) {
+	switch {
+	case argumentTypes[0].Category == sqlmodel.TypeCategoryInteger && !argumentTypes[0].Unsigned:
+		returnType = builtinTypeMap[bigintTypeName]
+	case isNumericCategory(argumentTypes[0].Category):
 		returnType = argumentTypes[0]
 	}
 
 	return numericResolution(returnType, sqlmodel.FunctionNullableReturnsNullOnNull), nil
 }
 
-// resolveRound computes the return type for ROUND and TRUNCATE: a DECIMAL argument keeps
+// resolveRound computes the return type for ROUND and TRUNCATE. A DECIMAL argument keeps
 // its DECIMAL type, as MySQL rounds it exactly, an integer gives a BIGINT, and any other
 // argument gives a DOUBLE.
 //
@@ -542,8 +685,8 @@ func resolveRound(argumentTypes []sqlmodel.SQLType) (*ast.FunctionResolution, er
 	return numericResolution(returnType, sqlmodel.FunctionNullableReturnsNullOnNull), nil
 }
 
-// isNumericCategory reports whether a category holds numbers: integers, decimals and
-// floating-point values.
+// isNumericCategory reports whether a category holds integers, decimals or floating-point
+// values.
 //
 // Takes category (sqlmodel.SQLTypeCategory) which is the category.
 //
@@ -555,7 +698,7 @@ func isNumericCategory(category sqlmodel.SQLTypeCategory) bool {
 
 // numericResolution builds the resolution of a read-only scalar function.
 //
-// Takes returnType (sqlmodel.SQLType) which is the result's type; its nullability is
+// Takes returnType (sqlmodel.SQLType) which is the result's type, whose nullability is
 // cleared, as the behaviour decides it.
 // Takes behaviour (sqlmodel.FunctionNullableBehaviour) which says when the result is
 // NULL.
@@ -668,30 +811,6 @@ func resolveSumOrAvg(argumentTypes []sqlmodel.SQLType) (*ast.FunctionResolution,
 	}, nil
 }
 
-// resolveIdentityAggregate returns the argument type for MIN/MAX.
-//
-// Takes argumentTypes ([]sqlmodel.SQLType) which carries the actual argument types at the
-// call site.
-//
-// Returns *ast.FunctionResolution which echoes the first argument type as the aggregate
-// result, or nil when no argument is present.
-// Returns error when resolution fails.
-func resolveIdentityAggregate(argumentTypes []sqlmodel.SQLType) (*ast.FunctionResolution, error) {
-	if len(argumentTypes) < minArgumentsSingleArgumentFunction {
-		return nil, nil
-	}
-
-	return &ast.FunctionResolution{
-		ReturnType:        argumentTypes[0],
-		NullableBehaviour: sqlmodel.FunctionNullableCalledOnNull,
-		NullingArgument:   0,
-		DataAccess:        sqlmodel.DataAccessReadOnly,
-		IsAggregate:       true,
-		ReturnsSet:        false,
-		ElementsKnown:     false,
-	}, nil
-}
-
 // resolveIdentityFunction returns the first argument type for non-aggregate identity
 // functions such as NULLIF and the value window functions FIRST_VALUE, LAST_VALUE, LAG,
 // and LEAD.
@@ -718,11 +837,36 @@ func resolveIdentityFunction(argumentTypes []sqlmodel.SQLType) (*ast.FunctionRes
 	}, nil
 }
 
+// resolveShiftedValue infers the type and nullability of LAG and LEAD from their
+// arguments.
+//
+// A missing default makes the result nullable beyond the partition boundary. With a
+// default the result is nullable when an argument is nullable. MariaDB accepts no
+// default.
+//
+// Takes argumentTypes ([]sqlmodel.SQLType) which describes the call argument types.
+//
+// Returns *ast.FunctionResolution which types the call, or nil without arguments.
+// Returns error which is always nil.
+func resolveShiftedValue(argumentTypes []sqlmodel.SQLType) (*ast.FunctionResolution, error) {
+	resolution, err := resolveIdentityFunction(argumentTypes)
+	if resolution != nil {
+		resolution.NullableBehaviour = sqlmodel.FunctionNullableNullWithoutArgument
+		resolution.NullingArgument = dialectkit.ShiftedValueDefaultArgument
+	}
+	return resolution, err
+}
+
 // resolveDateArithmetic determines the result type of date and time arithmetic.
 //
-// It follows the input's temporal type. String or numeric inputs produce strings, which
-// may be NULL when they do not represent a valid date or time.
+// It follows the input's temporal type. String or numeric inputs produce strings. The
+// result may be NULL whatever the arguments, because a string may hold no valid date or
+// time, and a value shifted past the range of its type, such as 9999-12-31 plus a day, is
+// NULL on every release. Only ADDTIME and SUBTIME of a TIME by a TIME on MySQL 8.4 and
+// MariaDB clip the result to the range instead, so they are NULL only for a NULL
+// argument.
 //
+// Takes name (string) which is the lower-cased function name.
 // Takes argumentTypes ([]sqlmodel.SQLType) which carries the actual argument types at the
 // call site.
 // Takes shifted (int) which is the position of the value the call shifts.
@@ -730,20 +874,25 @@ func resolveIdentityFunction(argumentTypes []sqlmodel.SQLType) (*ast.FunctionRes
 // Returns *ast.FunctionResolution which describes the shifted value's type, or nil when
 // the call has no value at that position.
 // Returns error which is always nil.
-func resolveDateArithmetic(argumentTypes []sqlmodel.SQLType, shifted int) (*ast.FunctionResolution, error) {
+func (r *functionResolver) resolveDateArithmetic(name string, argumentTypes []sqlmodel.SQLType, shifted int) (*ast.FunctionResolution, error) {
 	if len(argumentTypes) <= shifted {
 		return nil, nil
 	}
 	value := argumentTypes[shifted]
 	returnType := sqlmodel.NewTemporalType("datetime", sqlmodel.TemporalKindTimestamp, false)
-	behaviour := sqlmodel.FunctionNullableReturnsNullOnNull
+	behaviour := sqlmodel.FunctionNullableCalledOnNull
 	switch {
 	case value.Category == sqlmodel.TypeCategoryTemporal && value.Temporal == sqlmodel.TemporalKindTime:
 		returnType = value
 		returnType.Nullable = false
+		if r.clipsTime(name, argumentTypes) {
+			behaviour = sqlmodel.FunctionNullableReturnsNullOnNull
+		}
+	case value.Category == sqlmodel.TypeCategoryTemporal && value.Temporal == sqlmodel.TemporalKindDate && shiftsByDays(name, argumentTypes):
+		returnType = value
+		returnType.Nullable = false
 	case value.Category != sqlmodel.TypeCategoryTemporal && value.Category != sqlmodel.TypeCategoryUnknown:
 		returnType = sqlmodel.NewSQLType(sqlmodel.TypeCategoryText, "varchar")
-		behaviour = sqlmodel.FunctionNullableCalledOnNull
 	}
 	return &ast.FunctionResolution{
 		ReturnType:        returnType,
@@ -756,11 +905,52 @@ func resolveDateArithmetic(argumentTypes []sqlmodel.SQLType, shifted int) (*ast.
 	}, nil
 }
 
+// shiftsByDays reports whether a call shifts its date by whole days or longer units, by
+// an INTERVAL such as INTERVAL 1 MONTH, by a number of days given to ADDDATE or SUBDATE,
+// or by a TIMESTAMPADD unit such as DAY. A DATE shifted so stays a DATE.
+//
+// Takes name (string) which is the lower-cased function name.
+// Takes argumentTypes ([]sqlmodel.SQLType) which carries the call's argument types.
+//
+// Returns bool which is true when the shift counts whole days.
+func shiftsByDays(name string, argumentTypes []sqlmodel.SQLType) bool {
+	if len(argumentTypes) < minArgumentsTimeDifference {
+		return false
+	}
+	amount := argumentTypes[1]
+	switch name {
+	case "date_add", "date_sub":
+		return isDayInterval(amount)
+	case "adddate", "subdate":
+		return isDayInterval(amount) || amount.Category == sqlmodel.TypeCategoryInteger
+	case "timestampadd":
+		return isDayInterval(argumentTypes[0])
+	default:
+		return false
+	}
+}
+
+// clipsTime reports whether a call shifting a TIME clips its result to the TIME range
+// rather than giving NULL past it, as ADDTIME and SUBTIME of a TIME by a TIME do on MySQL
+// 8.4 and MariaDB.
+//
+// Takes name (string) which is the lower-cased function name.
+// Takes argumentTypes ([]sqlmodel.SQLType) which carries the call's argument types.
+//
+// Returns bool which is true when the result is NULL only for a NULL argument.
+func (r *functionResolver) clipsTime(name string, argumentTypes []sqlmodel.SQLType) bool {
+	if r.nullsPastTimeRange || (name != "addtime" && name != "subtime") || len(argumentTypes) < minArgumentsTimeDifference {
+		return false
+	}
+	amount := argumentTypes[1]
+	return amount.Category == sqlmodel.TypeCategoryTemporal && amount.Temporal == sqlmodel.TemporalKindTime
+}
+
 // resolveUnixTimestamp types UNIX_TIMESTAMP from the argument's fractional-second
 // precision.
 //
-// Whole seconds yield BIGINT; possible fractional seconds yield DECIMAL. The result may
-// be NULL for out-of-range dates.
+// Whole seconds yield BIGINT, and possible fractional seconds yield DECIMAL. The result
+// may be NULL for out-of-range dates.
 //
 // Takes argumentTypes ([]sqlmodel.SQLType) which carries the actual argument types at the
 // call site.
@@ -804,19 +994,12 @@ func resolveCount() (*ast.FunctionResolution, error) {
 	}, nil
 }
 
-// promoteTypes returns the type MySQL gives two SQL types together, as promoteForMySQL
-// does, with an unknown type giving way to the other.
+// promote gives the type MySQL gives two types together, without the hooks.
 //
-// Takes left (sqlmodel.SQLType) which is the left operand type.
-// Takes right (sqlmodel.SQLType) which is the right operand type.
+// Takes left (sqlmodel.SQLType) which is the first type.
+// Takes right (sqlmodel.SQLType) which is the second type.
 //
-// Returns sqlmodel.SQLType which is the promoted SQL type.
-func promoteTypes(left sqlmodel.SQLType, right sqlmodel.SQLType) sqlmodel.SQLType {
-	if left.Category == sqlmodel.TypeCategoryUnknown {
-		return right
-	}
-	if right.Category == sqlmodel.TypeCategoryUnknown {
-		return left
-	}
-	return promoteForMySQL(left, right)
+// Returns sqlmodel.SQLType which is the common type.
+func promote(left, right sqlmodel.SQLType) sqlmodel.SQLType {
+	return dialectkit.Promote(left, right, promotionLadder...)
 }

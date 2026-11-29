@@ -16,9 +16,9 @@
 // oppression. We built this to empower people, not to enable those who would
 // strip others of their rights and dignity.
 
-// Command 021_upserts applies its migrations to a SQLite database, then runs the example
-// in example.go: deliveries are booked with INSERT ... ON CONFLICT DO UPDATE, and new
-// items are added with ON CONFLICT DO NOTHING.
+// Command 021_upserts applies its migrations to a SQLite database and runs the example in
+// example.go to book deliveries with INSERT ... ON CONFLICT DO UPDATE and add new items
+// with ON CONFLICT DO NOTHING.
 //
 // Run it with `go run .`, or `go run . -db stock.db` to keep the database.
 package main

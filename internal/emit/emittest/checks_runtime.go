@@ -85,7 +85,7 @@ type callVisit func(caseName string, call *laneCall) []string
 // holds for the dialect. The check does not apply when the lane holds none of the cases.
 //
 // Takes caseNames ([]string) which are the cases.
-// Takes labels ([]string) which are the calls to visit; nil visits every call.
+// Takes labels ([]string) which are the calls to visit, where nil visits every call.
 // Takes visit (callVisit) which examines one call.
 //
 // Returns knownfailure.Outcome which holds every problem.
@@ -146,8 +146,8 @@ func describeCall(caseName string, call *laneCall) string {
 	return fmt.Sprintf("case %s, %s (%s call)", caseName, call.query, call.label)
 }
 
-// reachedDriver reports why a call sent nothing to examine: it never ran, it panicked, or
-// no statement reached the driver.
+// reachedDriver reports why a call sent nothing to examine, such as that it never ran, it
+// panicked, or no statement reached the driver.
 //
 // Takes caseName (string) which is the call's case.
 // Takes call (*laneCall) which is the call.
@@ -197,9 +197,9 @@ func checkSliceArguments(ctx context.Context, current *subject) knownfailure.Out
 	})
 }
 
-// listProblem says how a statement fails to send a slice: an empty IN list, or a list
-// whose placeholders do not number the slice's elements where no argument carries the
-// whole slice.
+// listProblem says how a statement fails to send a slice, such as an empty IN list, or a
+// list whose placeholders do not number the slice's elements where no argument carries
+// the whole slice.
 //
 // Takes statement (laneStatement) which is the statement.
 // Takes call (*laneCall) which is the call that sent it.
@@ -276,9 +276,10 @@ func checkEmptySliceSemantics(ctx context.Context, current *subject) knownfailur
 	})
 }
 
-// bindsEmptyArray reports a statement that binds an empty array: in an exclusion, where
-// NULL would exclude every row, never a nil one; in a membership, where NULL matches no
-// row just as an empty array does, a nil one too.
+// bindsEmptyArray reports a statement that binds an empty array. In an exclusion, where
+// NULL would exclude every row, it reports it for an empty slice and never a nil one, and
+// in a membership, where NULL matches no row just as an empty array does, for a nil one
+// too.
 //
 // Takes statement (laneStatement) which is the statement.
 // Takes excluded (bool) which is true for NOT IN.
@@ -458,9 +459,9 @@ func orderByProblem(text, terminator string, current *subject) string {
 }
 
 // checkRuntimeBuilderClauses checks that a runtime builder inserts its filter, order and
-// pagination where they belong in a base query that already orders, limits or filters:
-// each clause once and in order, and the filter joined to a base condition with OR only
-// inside parentheses.
+// pagination where they belong in a base query that already orders, limits or filters,
+// with each clause once and in order, and the filter joined to a base condition with OR
+// only inside parentheses.
 //
 // Takes current (*subject) which is the dialect under test.
 //
@@ -636,7 +637,7 @@ func checkJSONColumnsReadIntoTheirGoType(ctx context.Context, current *subject) 
 }
 
 // boundAsBytes reports each argument of a call that reached the driver as bytes, which no
-// value of the JSON case should: its documents are text and its keys numbers.
+// value of the JSON case should, because its documents are text and its keys numbers.
 //
 // Takes caseName (string) which is the call's case.
 // Takes call (*laneCall) which is the call.

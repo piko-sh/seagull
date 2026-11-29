@@ -31,7 +31,7 @@ import (
 // to ASCII case. It keeps its own list of the queries left to search rather than
 // recursing, so queries nested to any depth are searched.
 //
-// Takes analysis (*ast.RawQueryAnalysis) which is the query; nil finds nothing.
+// Takes analysis (*ast.RawQueryAnalysis) which is the query, and nil finds nothing.
 // Takes name (string) which is the function name.
 //
 // Returns *ast.FunctionCallExpression which is the call, or nil when there is none.
@@ -56,10 +56,10 @@ func FindProjectionCall(analysis *ast.RawQueryAnalysis, name string) *ast.Functi
 }
 
 // FindClauseCall returns the first call to a function, compared without regard to ASCII
-// case, in the clause expressions of a query: its WHERE, HAVING, join conditions, GROUP
-// BY, ORDER BY and SET.
+// case, in the WHERE, HAVING, join condition, GROUP BY, ORDER BY and SET expressions of a
+// query.
 //
-// Takes analysis (*ast.RawQueryAnalysis) which is the query; nil finds nothing.
+// Takes analysis (*ast.RawQueryAnalysis) which is the query, and nil finds nothing.
 // Takes name (string) which is the function name.
 //
 // Returns *ast.FunctionCallExpression which is the call, or nil when there is none.
@@ -82,7 +82,7 @@ func FindClauseCall(analysis *ast.RawQueryAnalysis, name string) *ast.FunctionCa
 // The walk keeps its own stack rather than recursing, so a tree of any depth, such as a
 // long chain of operators, is searched to the end.
 //
-// Takes expression (ast.Expression) which is the tree; nil finds nothing.
+// Takes expression (ast.Expression) which is the tree, and nil finds nothing.
 // Takes name (string) which is the function name.
 //
 // Returns *ast.FunctionCallExpression which is the call, or nil when there is none.

@@ -8,6 +8,12 @@
       {
         "Name": "price",
         "Nullable": true,
+        "Origin": {
+          "Column": "price",
+          "Table": {
+            "Name": "items"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int",
@@ -19,6 +25,12 @@
       },
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "items"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int",
@@ -30,6 +42,12 @@
       },
       {
         "Name": "name",
+        "Origin": {
+          "Column": "name",
+          "Table": {
+            "Name": "items"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "varchar",
@@ -52,6 +70,12 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "item_view"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int",
@@ -63,6 +87,12 @@
       },
       {
         "Name": "name",
+        "Origin": {
+          "Column": "name",
+          "Table": {
+            "Name": "item_view"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "varchar",

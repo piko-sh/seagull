@@ -58,7 +58,7 @@ func run() error {
 	}
 
 	var healthy uint8
-	if err := conn.QueryRowContext(ctx, "CHECK TABLE noop").Scan(&healthy); err != nil {
+	if err := conn.QueryRowContext(ctx, "CHECK TABLE noop SETTINGS check_query_single_value_result = 1").Scan(&healthy); err != nil {
 		return fmt.Errorf("check table: %w", err)
 	}
 

@@ -62,11 +62,13 @@ func run(ctx context.Context, project fs.FS, directory string, check bool, outpu
 	}
 
 	result, err := generator.Generate(ctx, seagull.Input{
-		Migrations:   project,
-		Queries:      nil,
-		Package:      "store",
-		MigrationDir: "db/migrations",
-		QueryDir:     "db/queries",
+		AnalysisInput: seagull.AnalysisInput{
+			Migrations:   project,
+			Queries:      nil,
+			MigrationDir: "db/migrations",
+			QueryDir:     "db/queries",
+		},
+		Package: "store",
 	})
 	if err != nil {
 		return false, err
@@ -99,9 +101,9 @@ func run(ctx context.Context, project fs.FS, directory string, check bool, outpu
 	return false, nil
 }
 
-// outOfDate lists the files WriteFiles would change: a generated file that is missing or
-// differs, and a file an earlier run generated that this run no longer does, such as the
-// file of a deleted query, which WriteFiles would remove.
+// outOfDate lists the files WriteFiles would change. These are a generated file that is
+// missing or differs, and a file an earlier run generated that this run no longer does,
+// such as the file of a deleted query, which WriteFiles would remove.
 //
 // Takes result (*seagull.Result) which is the generation to compare.
 // Takes directory (string) which holds the package as it is now.

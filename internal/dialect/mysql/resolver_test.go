@@ -23,6 +23,8 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"seagull.sh/seagull/internal/dialect"
+	"seagull.sh/seagull/internal/dialect/ast"
 	"seagull.sh/seagull/internal/sqlmodel"
 )
 
@@ -47,13 +49,82 @@ func TestIfNullIsNullOnlyWhenBothArgumentsMayBe(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
 
-			resolution, err := newFunctionResolver().ResolveFunctionCall(nil, "IFNULL", "", []sqlmodel.SQLType{testCase.first, testCase.second})
+			resolution, err := newFunctionResolver(dialect.ServerVersion{}).ResolveFunctionCall(nil, "IFNULL", "", []sqlmodel.SQLType{testCase.first, testCase.second})
 			require.NoError(t, err)
 			require.NotNil(t, resolution)
 			require.Equal(t, sqlmodel.TypeCategoryInteger, resolution.ReturnType.Category)
 			nullable := resolution.NullableBehaviour != sqlmodel.FunctionNullableNeverNull
 			require.Equal(t, testCase.wantNullable, nullable)
 			require.Equal(t, testCase.wantNullable, resolution.ReturnType.Nullable)
+		})
+	}
+}
+
+func TestIfIsNullOnlyWhenAResultMayBe(t *testing.T) {
+	t.Parallel()
+
+	integer := func(nullable bool) sqlmodel.SQLType {
+		sqlType := sqlmodel.NewIntegerType("int", widthInt, false)
+		sqlType.Nullable = nullable
+		return sqlType
+	}
+	testCases := []struct {
+		name                     string
+		condition, first, second sqlmodel.SQLType
+		wantNullable             bool
+	}{
+		{name: "two results that are never NULL", condition: integer(false), first: integer(false), second: integer(false), wantNullable: false},
+		{name: "a nullable condition picks the second result", condition: integer(true), first: integer(false), second: integer(false), wantNullable: false},
+		{name: "a nullable first result", condition: integer(false), first: integer(true), second: integer(false), wantNullable: true},
+		{name: "a nullable second result", condition: integer(false), first: integer(false), second: integer(true), wantNullable: true},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			resolution, err := newFunctionResolver(dialect.ServerVersion{}).ResolveFunctionCall(nil, "IF", "",
+				[]sqlmodel.SQLType{testCase.condition, testCase.first, testCase.second})
+			require.NoError(t, err)
+			require.NotNil(t, resolution)
+			require.Equal(t, sqlmodel.TypeCategoryInteger, resolution.ReturnType.Category)
+			require.Equal(t, testCase.wantNullable, resolution.NullableBehaviour != sqlmodel.FunctionNullableNeverNull)
+		})
+	}
+}
+
+func TestFloorAndCeilOfAnIntegerFollowTheEngine(t *testing.T) {
+	t.Parallel()
+
+	mySQL := dialect.ServerVersion{Major: 9, Minor: 7, Patch: 4}
+	testCases := []struct {
+		name         string
+		release      dialect.ServerVersion
+		argument     sqlmodel.SQLType
+		wantName     string
+		wantWidth    int
+		wantUnsigned bool
+		wantCategory sqlmodel.SQLTypeCategory
+	}{
+		{name: "MySQL widens an INT to a BIGINT", release: mySQL, argument: sqlmodel.NewIntegerType("int", widthInt, false),
+			wantName: bigintTypeName, wantWidth: widthBigint, wantUnsigned: false, wantCategory: sqlmodel.TypeCategoryInteger},
+		{name: "MySQL keeps an unsigned integer unsigned", release: mySQL, argument: sqlmodel.NewIntegerType("tinyint", widthTinyint, true),
+			wantName: bigintTypeName, wantWidth: widthBigint, wantUnsigned: true, wantCategory: sqlmodel.TypeCategoryInteger},
+		{name: "MariaDB keeps the integer's type", release: dialect.ServerVersion{}, argument: sqlmodel.NewIntegerType("int", widthInt, false),
+			wantName: "int", wantWidth: widthInt, wantUnsigned: false, wantCategory: sqlmodel.TypeCategoryInteger},
+		{name: "a FLOAT gives a DOUBLE", release: mySQL, argument: builtinTypeMap["float"],
+			wantName: doubleTypeName, wantWidth: builtinTypeMap[doubleTypeName].Width, wantUnsigned: false, wantCategory: sqlmodel.TypeCategoryFloat},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			resolution, err := newFunctionResolver(testCase.release).ResolveFunctionCall(nil, "CEIL", "", []sqlmodel.SQLType{testCase.argument})
+			require.NoError(t, err)
+			require.NotNil(t, resolution)
+			require.Equal(t, testCase.wantCategory, resolution.ReturnType.Category)
+			require.Equal(t, testCase.wantName, resolution.ReturnType.EngineName)
+			require.Equal(t, testCase.wantWidth, resolution.ReturnType.Width)
+			require.Equal(t, testCase.wantUnsigned, resolution.ReturnType.Unsigned)
 		})
 	}
 }
@@ -68,32 +139,95 @@ func TestDateArithmeticTypesTheValueItShifts(t *testing.T) {
 	clock := sqlmodel.NewTemporalType("time", sqlmodel.TemporalKindTime, false)
 	unit := sqlmodel.NewSQLType(sqlmodel.TypeCategoryText, "text")
 	unknown := sqlmodel.NewSQLType(sqlmodel.TypeCategoryUnknown, "")
+	dayInterval := sqlmodel.NewSQLType(sqlmodel.TypeCategoryUnknown, dayIntervalTypeName)
+	hourInterval := sqlmodel.NewSQLType(sqlmodel.TypeCategoryUnknown, intervalTypeName)
 	testCases := []struct {
-		name          string
-		function      string
-		arguments     []sqlmodel.SQLType
-		wantEngine    string
-		wantNullOnAny bool
+		name       string
+		function   string
+		arguments  []sqlmodel.SQLType
+		wantEngine string
 	}{
-		{name: "DATE_ADD of a string gives a string", function: "date_add", arguments: []sqlmodel.SQLType{text, unknown}, wantEngine: "varchar", wantNullOnAny: true},
-		{name: "DATE_SUB of a number gives a string", function: "date_sub", arguments: []sqlmodel.SQLType{integer, unknown}, wantEngine: "varchar", wantNullOnAny: true},
-		{name: "ADDDATE of a date gives a date and time", function: "adddate", arguments: []sqlmodel.SQLType{date, integer}, wantEngine: "datetime"},
+		{name: "DATE_ADD of a string gives a string", function: "date_add", arguments: []sqlmodel.SQLType{text, unknown}, wantEngine: "varchar"},
+		{name: "DATE_SUB of a number gives a string", function: "date_sub", arguments: []sqlmodel.SQLType{integer, unknown}, wantEngine: "varchar"},
+		{name: "ADDDATE of a date by days gives a date", function: "adddate", arguments: []sqlmodel.SQLType{date, integer}, wantEngine: "date"},
+		{name: "DATE_ADD of a date by a month gives a date", function: "date_add", arguments: []sqlmodel.SQLType{date, dayInterval}, wantEngine: "date"},
+		{name: "DATE_SUB of a date by an hour gives a date and time", function: "date_sub", arguments: []sqlmodel.SQLType{date, hourInterval}, wantEngine: "datetime"},
+		{name: "ADDDATE of a date by an hour gives a date and time", function: "adddate", arguments: []sqlmodel.SQLType{date, hourInterval}, wantEngine: "datetime"},
 		{name: "SUBDATE of a date and time gives a date and time", function: "subdate", arguments: []sqlmodel.SQLType{datetime, integer}, wantEngine: "datetime"},
 		{name: "ADDTIME of a time gives a time", function: "addtime", arguments: []sqlmodel.SQLType{clock, text}, wantEngine: "time"},
-		{name: "SUBTIME of a string gives a string", function: "subtime", arguments: []sqlmodel.SQLType{text, text}, wantEngine: "varchar", wantNullOnAny: true},
+		{name: "SUBTIME of a string gives a string", function: "subtime", arguments: []sqlmodel.SQLType{text, text}, wantEngine: "varchar"},
 		{name: "DATE_ADD of a parameter gives a date and time", function: "date_add", arguments: []sqlmodel.SQLType{unknown, unknown}, wantEngine: "datetime"},
-		{name: "TIMESTAMPADD shifts its third argument", function: "timestampadd", arguments: []sqlmodel.SQLType{unit, integer, text}, wantEngine: "varchar", wantNullOnAny: true},
+		{name: "TIMESTAMPADD shifts its third argument", function: "timestampadd", arguments: []sqlmodel.SQLType{unit, integer, text}, wantEngine: "varchar"},
 		{name: "TIMESTAMPADD of a date and time gives a date and time", function: "timestampadd", arguments: []sqlmodel.SQLType{unit, integer, datetime}, wantEngine: "datetime"},
+		{name: "TIMESTAMPADD of a date by days gives a date", function: "timestampadd", arguments: []sqlmodel.SQLType{dayInterval, integer, date}, wantEngine: "date"},
+		{name: "TIMESTAMPADD of a date by hours gives a date and time", function: "timestampadd", arguments: []sqlmodel.SQLType{unit, integer, date}, wantEngine: "datetime"},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
 
-			resolution, err := newFunctionResolver().ResolveFunctionCall(nil, testCase.function, "", testCase.arguments)
+			resolution, err := newFunctionResolver(dialect.ServerVersion{}).ResolveFunctionCall(nil, testCase.function, "", testCase.arguments)
 			require.NoError(t, err)
 			require.NotNil(t, resolution)
 			require.Equal(t, testCase.wantEngine, resolution.ReturnType.EngineName)
-			require.Equal(t, testCase.wantNullOnAny, resolution.NullableBehaviour == sqlmodel.FunctionNullableCalledOnNull)
+			require.Equal(t, sqlmodel.FunctionNullableCalledOnNull, resolution.NullableBehaviour,
+				"a value shifted past the range of its type is NULL")
+		})
+	}
+}
+
+func TestTimeArithmeticNullsPastTheRangeOnMySQL9Only(t *testing.T) {
+	t.Parallel()
+
+	clock := sqlmodel.NewTemporalType("time", sqlmodel.TemporalKindTime, false)
+	date := sqlmodel.NewTemporalType("date", sqlmodel.TemporalKindDate, false)
+	datetime := sqlmodel.NewTemporalType("datetime", sqlmodel.TemporalKindTimestamp, false)
+	text := sqlmodel.NewSQLType(sqlmodel.TypeCategoryText, "varchar")
+	integer := sqlmodel.NewIntegerType("int", widthInt, false)
+	mySQL9 := dialect.ServerVersion{Major: 9, Minor: 7, Patch: 4}
+	mySQL84 := dialect.ServerVersion{Major: 8, Minor: 4, Patch: 0}
+	flavour := dialect.ServerVersion{}
+	testCases := []struct {
+		name      string
+		release   dialect.ServerVersion
+		function  string
+		arguments []sqlmodel.SQLType
+		want      sqlmodel.FunctionNullableBehaviour
+	}{
+		{name: "ADDTIME of a time by a time is NULL past the range on MySQL 9", release: mySQL9, function: "addtime",
+			arguments: []sqlmodel.SQLType{clock, clock}, want: sqlmodel.FunctionNullableCalledOnNull},
+		{name: "ADDTIME of a time by a time clips on MySQL 8.4", release: mySQL84, function: "addtime",
+			arguments: []sqlmodel.SQLType{clock, clock}, want: sqlmodel.FunctionNullableReturnsNullOnNull},
+		{name: "SUBTIME of a time by a time clips on a flavour", release: flavour, function: "subtime",
+			arguments: []sqlmodel.SQLType{clock, clock}, want: sqlmodel.FunctionNullableReturnsNullOnNull},
+		{name: "ADDTIME of a time by a string may hold no time on MySQL 8.4", release: mySQL84, function: "addtime",
+			arguments: []sqlmodel.SQLType{clock, text}, want: sqlmodel.FunctionNullableCalledOnNull},
+		{name: "ADDTIME of a date and time is NULL past the range on MySQL 8.4", release: mySQL84, function: "addtime",
+			arguments: []sqlmodel.SQLType{datetime, clock}, want: sqlmodel.FunctionNullableCalledOnNull},
+		{name: "FROM_DAYS is NULL past the range on MySQL 9", release: mySQL9, function: "from_days",
+			arguments: []sqlmodel.SQLType{integer}, want: sqlmodel.FunctionNullableCalledOnNull},
+		{name: "FROM_DAYS gives the zero date past the range on MySQL 8.4", release: mySQL84, function: "from_days",
+			arguments: []sqlmodel.SQLType{integer}, want: sqlmodel.FunctionNullableReturnsNullOnNull},
+		{name: "TIMEDIFF of two times is NULL only for a NULL argument", release: mySQL9, function: "timediff",
+			arguments: []sqlmodel.SQLType{clock, clock}, want: sqlmodel.FunctionNullableReturnsNullOnNull},
+		{name: "TIMEDIFF of a date and time and a time is NULL", release: mySQL9, function: "timediff",
+			arguments: []sqlmodel.SQLType{datetime, clock}, want: sqlmodel.FunctionNullableCalledOnNull},
+		{name: "TIMEDIFF of a date and time and a date subtracts on MySQL 9", release: mySQL9, function: "timediff",
+			arguments: []sqlmodel.SQLType{datetime, date}, want: sqlmodel.FunctionNullableReturnsNullOnNull},
+		{name: "TIMEDIFF of a date and time and a date is NULL on MySQL 8.4", release: mySQL84, function: "timediff",
+			arguments: []sqlmodel.SQLType{datetime, date}, want: sqlmodel.FunctionNullableCalledOnNull},
+		{name: "TIMEDIFF of a string may hold no time", release: mySQL9, function: "timediff",
+			arguments: []sqlmodel.SQLType{text, clock}, want: sqlmodel.FunctionNullableCalledOnNull},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			resolution, err := newFunctionResolver(testCase.release).ResolveFunctionCall(nil, testCase.function, "", testCase.arguments)
+
+			require.NoError(t, err)
+			require.NotNil(t, resolution)
+			require.Equal(t, testCase.want, resolution.NullableBehaviour)
 		})
 	}
 }
@@ -150,7 +284,7 @@ func TestUnixTimestampIsExactWhereTheValueHasFractionalSeconds(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
 
-			resolution, err := newFunctionResolver().ResolveFunctionCall(nil, "unix_timestamp", "", []sqlmodel.SQLType{testCase.argument})
+			resolution, err := newFunctionResolver(dialect.ServerVersion{}).ResolveFunctionCall(nil, "unix_timestamp", "", []sqlmodel.SQLType{testCase.argument})
 			require.NoError(t, err)
 			require.NotNil(t, resolution)
 			require.Equal(t, testCase.wantCategory, resolution.ReturnType.Category)
@@ -176,11 +310,79 @@ func TestExtractMayBeNullOverAStringReadAsADate(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
 
-			resolution, err := newFunctionResolver().ResolveFunctionCall(nil, "extract", "", []sqlmodel.SQLType{testCase.value})
+			resolution, err := newFunctionResolver(dialect.ServerVersion{}).ResolveFunctionCall(nil, "extract", "", []sqlmodel.SQLType{testCase.value})
 			require.NoError(t, err)
 			require.NotNil(t, resolution)
 			require.Equal(t, "bigint", resolution.ReturnType.EngineName)
 			require.Equal(t, testCase.wantNullable, resolution.NullableBehaviour)
+		})
+	}
+}
+
+func TestSpecTypesFromArgumentAsTheRemovedResolverDid(t *testing.T) {
+	t.Parallel()
+
+	functions := New().BuiltinFunctions().Functions
+	testCases := []struct {
+		name      string
+		aggregate bool
+	}{
+		{name: "min", aggregate: true},
+		{name: "max", aggregate: true},
+		{name: "bit_and", aggregate: true},
+		{name: "bit_or", aggregate: true},
+		{name: "bit_xor", aggregate: true},
+		{name: "first_value", aggregate: false},
+		{name: "last_value", aggregate: false},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			signatures := functions[testCase.name]
+			require.NotEmpty(t, signatures)
+			for _, signature := range signatures {
+				require.Equal(t, 1, signature.ReturnTypeFromArgument)
+				expected := sqlmodel.FunctionNullableCalledOnNull
+				if testCase.name == "min" || testCase.name == "max" {
+					expected = sqlmodel.FunctionNullableNoValues
+				}
+				require.Equal(t, expected, signature.NullableBehaviour)
+				require.Zero(t, signature.NullingArgument)
+				require.Zero(t, signature.NullUnlessLiteral)
+				require.Zero(t, signature.NullOnNonNumeric)
+				require.Equal(t, testCase.aggregate, signature.IsAggregate)
+				require.False(t, signature.ReturnsSet)
+				require.Equal(t, sqlmodel.DataAccessReadOnly, signature.DataAccess)
+			}
+		})
+	}
+}
+
+func TestPreparedInputsBelongToTheResolvedNumericBuiltin(t *testing.T) {
+	t.Parallel()
+	arguments := []sqlmodel.SQLType{sqlmodel.NewSQLType(sqlmodel.TypeCategoryUnknown, ""), builtinTypeMap["int"]}
+	hooked := New(WithFunctionCallHook(func(name string, _ []sqlmodel.SQLType) *ast.FunctionResolution {
+		if name == "mod" {
+			return numericResolution(builtinTypeMap["text"], sqlmodel.FunctionNullableCalledOnNull)
+		}
+		return nil
+	}))
+	for _, tc := range []struct {
+		name     string
+		engine   *Dialect
+		schema   string
+		prepared bool
+	}{
+		{"unqualified builtin", New(), "", true},
+		{"qualified name", New(), "custom", false},
+		{"custom hook", hooked, "", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			match, err := tc.engine.ResolveFunctionCall(t.Context(), nil, "mod", tc.schema, arguments)
+			require.NoError(t, err)
+			require.NotNil(t, match)
+			require.Equal(t, tc.prepared, match.Preparation() != nil)
 		})
 	}
 }

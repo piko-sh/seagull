@@ -1,0 +1,7 @@
+{
+  "description": "untuple spreads a tuple, so ClickHouse refuses it over a value that is no tuple, and so does the analysis.",
+  "expectedDiagnosticCount": 1,
+  "diagnostics": [
+    {"severity": "error", "code": "Q004", "messageContains": "untuple spreads a tuple"}
+  ]
+}

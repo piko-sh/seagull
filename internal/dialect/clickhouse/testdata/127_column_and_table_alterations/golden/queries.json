@@ -7,6 +7,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "pets",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "Int64",
@@ -18,6 +25,13 @@
       },
       {
         "Name": "tag",
+        "Origin": {
+          "Column": "tag",
+          "Table": {
+            "Name": "pets",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "String"
@@ -28,6 +42,13 @@
       },
       {
         "Name": "age",
+        "Origin": {
+          "Column": "age",
+          "Table": {
+            "Name": "pets",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "Int64",
@@ -39,6 +60,13 @@
       },
       {
         "Name": "weight",
+        "Origin": {
+          "Column": "weight",
+          "Table": {
+            "Name": "pets",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "float",
           "EngineName": "Float64",
@@ -50,6 +78,13 @@
       },
       {
         "Name": "height",
+        "Origin": {
+          "Column": "height",
+          "Table": {
+            "Name": "pets",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "Int64",

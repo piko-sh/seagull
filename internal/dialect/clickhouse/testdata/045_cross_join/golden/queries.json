@@ -7,6 +7,13 @@
     "OutputColumns": [
       {
         "Name": "c",
+        "Origin": {
+          "Column": "c",
+          "Table": {
+            "Name": "colors",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "String"
@@ -17,6 +24,13 @@
       },
       {
         "Name": "s",
+        "Origin": {
+          "Column": "s",
+          "Table": {
+            "Name": "sizes",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "String"

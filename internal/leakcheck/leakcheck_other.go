@@ -23,7 +23,7 @@ package leakcheck
 import "go.uber.org/goleak"
 
 var (
-	// baseOptions holds the ignore rules every package shares. It is empty: an ignore rule
-	// every package shared would hide real leaks in the packages that do not need it.
+	// baseOptions holds the ignore rules every package shares. It is empty because an ignore
+	// rule every package shared would hide real leaks in the packages that do not need it.
 	baseOptions []goleak.Option
 )

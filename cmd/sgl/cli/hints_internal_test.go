@@ -67,7 +67,7 @@ func TestCommandHintNamesTheCommandThatResolvesALibraryError(t *testing.T) {
 		{
 			name: "a lost lock is checked before running again",
 			err:  fmt.Errorf("applying migration 3: %w", migrate.ErrLockLost),
-			want: "run `sgl migrate status` to see where the run stopped, and check the server's and any pooler's idle timeouts before running again",
+			want: "run `sgl migrate status` to see where the run stopped, and find out why the lock was lost, such as an idle timeout that ended a table lock or another run that took over the lease, before running again",
 		},
 		{
 			name: "a migration that failed for another reason has no hint",

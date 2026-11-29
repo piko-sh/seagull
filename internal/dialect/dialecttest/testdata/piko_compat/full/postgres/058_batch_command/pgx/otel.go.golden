@@ -2,8 +2,20 @@
 
 package generated
 
-var queryNameMap = map[string]string{insertauditbatch: "InsertAuditBatch"}
+import "strings"
+
+var queryNameMap = map[string]string{insertAuditBatch: "InsertAuditBatch"}
+var queryNamePrefixes = []string{insertAuditBatch[:46]}
+var queryNamePrefixNames = []string{"InsertAuditBatch"}
 
 func QueryNameResolver(query string) string {
-	return queryNameMap[query]
+	if name, ok := queryNameMap[query]; ok {
+		return name
+	}
+	for index, prefix := range queryNamePrefixes {
+		if strings.HasPrefix(query, prefix) {
+			return queryNamePrefixNames[index]
+		}
+	}
+	return ""
 }

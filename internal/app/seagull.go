@@ -26,37 +26,41 @@ import (
 
 	"seagull.sh/seagull/internal/diag"
 	"seagull.sh/seagull/internal/dialect"
+	"seagull.sh/seagull/internal/emit"
 	"seagull.sh/seagull/internal/fault"
+	"seagull.sh/seagull/internal/gomodel"
+	"seagull.sh/seagull/internal/gotypes"
 	"seagull.sh/seagull/internal/logging"
-	"seagull.sh/seagull/internal/panicguard"
 	"seagull.sh/seagull/internal/pipeline"
+	"seagull.sh/seagull/internal/sqlanalysis"
 	"seagull.sh/seagull/internal/sqlmodel"
 )
 
-// Input names the SQL one run reads.
-type Input struct {
-	// Migrations holds the migration files, such as an embed.FS or os.DirFS. It may be nil
-	// when the generator has a SchemaSourcePort.
+// AnalysisInput names the migrations and queries to analyse.
+type AnalysisInput struct {
+	// Migrations holds the migration files, or nil when a schema source supplies them.
 	Migrations fs.FS
 
-	// Queries holds the query files. It may be the same file system as Migrations; nil reads
-	// the queries from Migrations.
+	// Queries holds the query files. Nil reads queries from Migrations.
 	Queries fs.FS
 
-	// Package is the Go package name of the generated files. Only Generate needs it.
-	Package string
-
-	// PackagePath is the generated package's import path, used to leave its own override
-	// types unqualified. Only Generate uses it; empty keeps overrides as named.
-	PackagePath string
-
-	// MigrationDir is the slash-separated directory of the migration files within
-	// Migrations; empty means its root.
+	// MigrationDir is the migration directory within Migrations. Empty means its root.
 	MigrationDir string
 
-	// QueryDir is the slash-separated directory of the query files within Queries; empty
-	// means its root.
+	// QueryDir is the query directory within Queries. Empty means its root.
 	QueryDir string
+}
+
+// Input supplies SQL sources and names the Go package to generate.
+type Input struct {
+	// AnalysisInput supplies the SQL sources.
+	AnalysisInput
+
+	// Package is the generated package name.
+	Package string
+
+	// PackagePath identifies local types when an override names the generated package.
+	PackagePath string
 }
 
 // Result is the outcome of Generate.
@@ -72,20 +76,20 @@ type Result struct {
 	// Files holds the generated files. It is empty when any diagnostic has error severity,
 	// except under WithSkipFailingQueries, where it holds every query's but those with an
 	// error of their own, unless an error that is no one query's own stopped generation.
-	Files []sqlmodel.GeneratedFile
+	Files []gomodel.GeneratedFile
 
 	// Diagnostics holds every diagnostic of the run, in source order.
 	//
-	// Diagnostics with the same code, severity, file, span and message are reported once.
-	// Beyond the WithMaxDiagnostics cap, a closing Q066 diagnostic summarises the rest and
-	// carries their highest severity.
+	// Diagnostics with the same code, severity, input origin, file, span and message are
+	// reported once. Beyond the WithMaxDiagnostics cap, a closing Q066 diagnostic summarises
+	// the rest and carries their highest severity.
 	Diagnostics []diag.SourceError
 
 	// QueryCount is the number of queries analysed.
 	QueryCount int
 
 	// Partial reports a result generated under WithSkipFailingQueries that leaves out at
-	// least one query with an error diagnostic of its own: Files holds the rest of the
+	// least one query with an error diagnostic of its own. Files holds the rest of the
 	// package, which WriteFiles writes, and Err still reports the errors.
 	Partial bool
 }
@@ -98,14 +102,20 @@ func (r *Result) Err() error {
 	return diagnosticsErr(r.Diagnostics)
 }
 
-// DetailedResult is the outcome of GenerateDetailed: generated files, the first checker
-// report and the schema catalogue from one analysis. Each result owns its mutable data
-// independently of other calls and the schema source.
+// DetailedResult is the outcome of GenerateDetailed, holding the generated files, the
+// first checker report and the schema catalogue from one analysis. Each result owns its
+// mutable data independently of other calls and the schema source.
 type DetailedResult struct {
+	// QueryNames maps each emitted SQL query to its generated type, field and method names.
+	QueryNames map[string]emit.QueryNaming
+
+	// Analysis holds the SQL product before emitter checks.
+	Analysis *sqlanalysis.Analysis
+
 	// Result holds the same outcome as Generate, including partial generation.
 	Result *Result
 
-	// Report holds the same first-pass analysis and checker diagnostics as Vet.
+	// Report holds the the analysed queries and first generation checker findings.
 	Report *Report
 
 	// Catalogue holds the schema before emission.
@@ -115,18 +125,17 @@ type DetailedResult struct {
 	CatalogueDiagnostics []diag.SourceError
 }
 
-// Report is the outcome of Vet: the analysed queries and every diagnostic, without
-// generated code.
+// Report contains the analysed queries and the findings from generation preflight.
 type Report struct {
 	// Diagnostics holds every diagnostic of the run, in source order.
 	//
-	// Diagnostics with the same code, severity, file, span and message are reported once.
-	// Beyond the WithMaxDiagnostics cap, a closing Q066 diagnostic summarises the rest and
-	// carries their highest severity.
+	// Diagnostics with the same code, severity, input origin, file, span and message are
+	// reported once. Beyond the WithMaxDiagnostics cap, a closing Q066 diagnostic summarises
+	// the rest and carries their highest severity.
 	Diagnostics []diag.SourceError
 
-	// Queries holds the analysed queries: their parameters, output columns, nullability and
-	// directives.
+	// Queries holds the analysed queries with their parameters, output columns, nullability
+	// and directives.
 	Queries []*sqlmodel.AnalysedQuery
 }
 
@@ -142,9 +151,9 @@ func (r *Report) Err() error {
 // slots and the emitter's and built-in defaults.
 //
 // Set SQLTypeName to override every column of that type, or Column ("table.column" or
-// "schema.table.column") to override one column as a migration go_type directive does; a
+// "schema.table.column") to override one column as a migration go_type directive does. A
 // go_type directive on that column still wins.
-type TypeOverride = sqlmodel.TypeOverride
+type TypeOverride = gotypes.TypeOverride
 
 // CustomFunction declares a SQL function the dialect does not know, such as one from a
 // loadable extension, so queries and views that call it can be analysed. New rejects a
@@ -154,6 +163,9 @@ type CustomFunction = sqlmodel.CustomFunctionConfig
 // Generator turns SQL into Go for one dialect. It holds no state between runs and is safe
 // for concurrent use.
 type Generator struct {
+	// analyser shares the SQL stages of the generation pipeline.
+	analyser *Analyser
+
 	// pipeline runs each stage of a generation.
 	pipeline *pipeline.Pipeline
 }
@@ -177,24 +189,18 @@ func New(engine dialect.DialectPort, options ...Option) (*Generator, error) {
 			settings.reject("New: option %d is nil", index)
 			continue
 		}
-		option(settings)
+		option.apply(settings)
 	}
 	config, err := settings.pipelineConfig(engine)
 	if err != nil {
 		return nil, err
 	}
-	info, err := dialectInfo(logging.WithFallbackLogger(context.Background(), settings.logger), engine)
-	if err != nil {
-		return nil, err
-	}
-	if err := validateDialectInfo(&info); err != nil {
-		return nil, err
-	}
+	config.Emitter = settings.chosenEmitter()
 	built, err := pipeline.New(config)
 	if err != nil {
 		return nil, err
 	}
-	return &Generator{pipeline: built}, nil
+	return &Generator{pipeline: built, analyser: &Analyser{pipeline: built.Analyser}}, nil
 }
 
 // Generate analyses queries against the migration schema and emits Go source when
@@ -203,11 +209,11 @@ func New(engine dialect.DialectPort, options ...Option) (*Generator, error) {
 //
 // Takes input (Input) which names the migrations, the queries and the package.
 //
-// Returns *Result which holds the generated files and every diagnostic; Result.Err
+// Returns *Result which holds the generated files and every diagnostic, and Result.Err
 // reports error-severity diagnostics.
-// Returns error when there is a fatal problem: invalid input, unreadable files, a limit
-// exceeded, cancellation, an emitter failure, a panic recovered from a dialect or host
-// call (ErrPanic), or a generator not made by New (ErrInvalidConfig).
+// Returns error when there is a fatal problem, such as invalid input, unreadable files, a
+// limit exceeded, cancellation, an emitter failure, a panic recovered from a dialect or
+// host call (ErrPanic), or a generator not made by New (ErrInvalidConfig).
 func (g *Generator) Generate(ctx context.Context, input Input) (*Result, error) {
 	if err := g.ready(); err != nil {
 		return nil, err
@@ -227,8 +233,8 @@ func (g *Generator) Generate(ctx context.Context, input Input) (*Result, error) 
 }
 
 // GenerateDetailed generates code and returns the report and catalogue from the same run,
-// avoiding separate Generate, Vet and Catalogue passes. The report reflects the first
-// checker pass even when partial generation retries with fewer queries.
+// including independent SQL facts and generation checker findings. The report reflects
+// the first checker pass even when partial generation retries with fewer queries.
 //
 // Takes input (Input) which names the migrations, queries and generated package.
 //
@@ -242,16 +248,33 @@ func (g *Generator) GenerateDetailed(ctx context.Context, input Input) (*Detaile
 	if err != nil {
 		return nil, err
 	}
-	generation := details.Generation
 	return &DetailedResult{
-		Result: &Result{Header: g.pipeline.Header(), Files: generation.Files, Diagnostics: generation.Diagnostics,
-			Methods: generation.Methods, QueryCount: len(generation.Queries), Partial: generation.Partial},
+		QueryNames: details.QueryNames,
+		Analysis:   details.Analysis,
+		Result: &Result{Header: g.pipeline.Header(), Files: details.Generation.Files, Diagnostics: details.Generation.Diagnostics,
+			Methods: details.Generation.Methods, QueryCount: len(details.Generation.Queries), Partial: details.Generation.Partial},
 		Report:    &Report{Queries: details.Queries, Diagnostics: details.Diagnostics},
 		Catalogue: details.Catalogue, CatalogueDiagnostics: details.CatalogueDiagnostics,
 	}, nil
 }
 
-// Vet analyses every query as Generate does but emits no code, for checks in CI and
+// Check validates the destination package and runs generation preflight.
+//
+// Takes input (Input) which supplies the SQL and names the destination package.
+//
+// Returns *Report which holds the generation checker findings.
+// Returns error when the package or input is invalid.
+func (g *Generator) Check(ctx context.Context, input Input) (*Report, error) {
+	if err := g.ready(); err != nil {
+		return nil, err
+	}
+	if err := CheckPackageName(input.Package); err != nil {
+		return nil, err
+	}
+	return g.Preflight(ctx, input)
+}
+
+// Preflight analyses every query as Generate does but emits no code, for checks in CI and
 // editors.
 //
 // Takes input (Input) which names the migrations and queries. A valid Package enables
@@ -259,7 +282,7 @@ func (g *Generator) GenerateDetailed(ctx context.Context, input Input) (*Detaile
 //
 // Returns *Report which holds the analysed queries and every diagnostic.
 // Returns error when there is a fatal problem, as Generate does.
-func (g *Generator) Vet(ctx context.Context, input Input) (*Report, error) {
+func (g *Generator) Preflight(ctx context.Context, input Input) (*Report, error) {
 	if err := g.ready(); err != nil {
 		return nil, err
 	}
@@ -270,11 +293,12 @@ func (g *Generator) Vet(ctx context.Context, input Input) (*Report, error) {
 	return &Report{Diagnostics: diagnostics, Queries: queries}, nil
 }
 
-// Catalogue builds the schema catalogue alone: from the schema source when the generator
+// Catalogue builds the schema catalogue alone, from the schema source when the generator
 // has one, and by replaying the migrations otherwise. It holds the custom functions and
 // column type overrides, as the analysis sees it.
 //
-// Takes input (Input) which names the migrations; the queries and package are ignored.
+// Takes input (Input) which names the migrations, and the queries and package are
+// ignored.
 //
 // Returns *sqlmodel.Catalogue which holds the schema.
 // Returns []diag.SourceError which holds the diagnostics found while building it.
@@ -305,7 +329,7 @@ type pipelineRequest Input
 //
 // Returns fs.FS which holds the migration files, or nil.
 // Returns string which is the directory within them.
-func (r pipelineRequest) MigrationSource() (fs.FS, string) {
+func (r AnalysisInput) MigrationSource() (fs.FS, string) {
 	return r.Migrations, r.MigrationDir
 }
 
@@ -313,7 +337,7 @@ func (r pipelineRequest) MigrationSource() (fs.FS, string) {
 //
 // Returns fs.FS which holds the query files, or nil to read them from the migrations.
 // Returns string which is the directory within them.
-func (r pipelineRequest) QuerySource() (fs.FS, string) {
+func (r AnalysisInput) QuerySource() (fs.FS, string) {
 	return r.Queries, r.QueryDir
 }
 
@@ -334,7 +358,8 @@ func (r pipelineRequest) PackageImportPath() string {
 // ContextWithLogger returns a copy of ctx that carries logger, so a generation run with
 // that context logs through it. It wins over a logger set with WithLogger.
 //
-// Takes logger (*slog.Logger) which receives the log records; nil returns ctx unchanged.
+// Takes logger (*slog.Logger) which receives the log records, and nil returns ctx
+// unchanged.
 //
 // Returns context.Context which carries the logger.
 func ContextWithLogger(ctx context.Context, logger *slog.Logger) context.Context {
@@ -351,16 +376,4 @@ func requireDialect(engine dialect.DialectPort) error {
 		return fmt.Errorf("seagull.New needs a dialect: %w", fault.ErrNoSource)
 	}
 	return nil
-}
-
-// dialectInfo asks a dialect for its Info, turning a panic into an error.
-//
-// Takes engine (dialect.DialectPort) which is the dialect.
-//
-// Returns dialect.Info which describes the dialect.
-// Returns error which wraps ErrPanic when the dialect panicked.
-func dialectInfo(ctx context.Context, engine dialect.DialectPort) (dialect.Info, error) {
-	return panicguard.RunValue(ctx, "dialect Info", func() (dialect.Info, error) {
-		return engine.Info(), nil
-	})
 }

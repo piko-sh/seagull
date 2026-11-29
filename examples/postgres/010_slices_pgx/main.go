@@ -17,7 +17,7 @@
 // strip others of their rights and dignity.
 
 // Command 010_slices_pgx applies its migrations to a PostgreSQL database through a
-// pgxpool pool, then runs the example in example.go: beach huts are found and booked by
+// pgxpool pool, then runs the example in example.go. It finds and books beach huts by
 // passing Go slices to IN lists, sent as arrays to = ANY.
 //
 // Run it with `go run . -dsn postgres://user:password@localhost:5432/example`, or set

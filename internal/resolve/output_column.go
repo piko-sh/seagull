@@ -53,8 +53,8 @@ func ArgumentTypesMatch(left []sqlmodel.FunctionArgument, right []sqlmodel.Funct
 // Returns sqlmodel.OutputColumn which carries only the name, type, and nullability.
 func NewOutputColumn(name string, sqlType sqlmodel.SQLType, nullable bool) sqlmodel.OutputColumn {
 	return sqlmodel.OutputColumn{
-		GoTypeOverride:  nil,
-		StructTags:      nil,
+		Origin:          sqlmodel.ColumnOrigin{},
+		Declaration:     nil,
 		Name:            name,
 		SourceTable:     "",
 		SourceSchema:    "",

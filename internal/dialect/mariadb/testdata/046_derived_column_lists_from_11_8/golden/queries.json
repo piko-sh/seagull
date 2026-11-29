@@ -1,0 +1,92 @@
+[
+  {
+    "Command": "many",
+    "Filename": "derived_lists.sql",
+    "Line": 1,
+    "Name": "FullDerived",
+    "OutputColumns": [
+      {
+        "Name": "x",
+        "Origin": {
+          "Column": "k",
+          "Table": {
+            "Name": "a"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int",
+          "Width": 32
+        },
+        "SourceColumn": "x",
+        "SourceQualifier": "d"
+      },
+      {
+        "Name": "y",
+        "Nullable": true,
+        "Origin": {
+          "Column": "v",
+          "Table": {
+            "Name": "a"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int",
+          "Width": 32
+        },
+        "SourceColumn": "y",
+        "SourceQualifier": "d"
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: FullDerived, command: many)\nSELECT d.x, d.y FROM (SELECT k, v FROM a) AS d (x, y);",
+    "Template": "SELECT ⟨c0:d.x⟩, ⟨c1:d.y⟩ FROM (SELECT k, v FROM a) AS d (x, y);"
+  },
+  {
+    "Command": "one",
+    "Filename": "derived_lists.sql",
+    "Line": 4,
+    "Name": "RenamedDerived",
+    "OutputColumns": [
+      {
+        "Name": "x",
+        "Origin": {
+          "Column": "k",
+          "Table": {
+            "Name": "a"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int",
+          "Width": 32
+        },
+        "SourceColumn": "x",
+        "SourceQualifier": "d"
+      }
+    ],
+    "Parameters": [
+      {
+        "Context": "comparison",
+        "Kind": "none",
+        "Name": "k",
+        "Number": 1,
+        "Origin": {
+          "Column": "k",
+          "Table": {
+            "Name": "a"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int",
+          "Width": 32
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: RenamedDerived, command: one)\nSELECT x FROM (SELECT k FROM a WHERE k = :k) AS d (x);",
+    "Template": "SELECT ⟨c0:x⟩ FROM (SELECT k FROM a WHERE k = ⟨p0⟩) AS d (x);⟨arguments p0⟩"
+  }
+]

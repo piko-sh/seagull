@@ -7,6 +7,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "prices",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "UInt64",
@@ -19,6 +26,13 @@
       },
       {
         "Name": "amount",
+        "Origin": {
+          "Column": "amount",
+          "Table": {
+            "Name": "prices",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "decimal",
           "EngineName": "Decimal",
@@ -31,6 +45,13 @@
       },
       {
         "Name": "fee",
+        "Origin": {
+          "Column": "fee",
+          "Table": {
+            "Name": "prices",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "decimal",
           "EngineName": "Decimal64",
@@ -43,6 +64,13 @@
       },
       {
         "Name": "micro_amount",
+        "Origin": {
+          "Column": "micro_amount",
+          "Table": {
+            "Name": "prices",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "decimal",
           "EngineName": "Decimal128",
@@ -60,6 +88,13 @@
         "Kind": "none",
         "Name": "id",
         "Number": 1,
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "prices",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "UInt64",

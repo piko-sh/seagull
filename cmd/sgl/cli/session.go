@@ -19,6 +19,7 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
@@ -26,7 +27,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"slices"
 	"strconv"
 	"strings"
 	"testing/fstest"
@@ -40,7 +40,7 @@ import (
 	"seagull.sh/seagull/sdk/dialect/dialect_engine_duckdb"
 	"seagull.sh/seagull/sdk/dialect/dialect_engine_postgres"
 	"seagull.sh/seagull/sdk/dialect/dialect_engine_sqlite"
-	"seagull.sh/seagull/sdk/observe"
+	"seagull.sh/seagull/sdk/schema/schema_source_files"
 	"seagull.sh/seagull/sdk/schema/schema_source_postgres"
 	"seagull.sh/seagull/sdk/schema/schema_source_sqlite"
 )
@@ -53,11 +53,14 @@ const (
 	maxGoModPrefixBytes = 64 << 10
 )
 
-// session is one database ready for generation: its dialect, its generator, the input it
-// reads, and any connection the schema source holds open.
+// session is one database ready for generation, holding its dialect, its generator, the
+// input it reads, and any connection the schema source holds open.
 type session struct {
 	// dialect is the database's dialect.
 	dialect dialect.Dialect
+
+	// info describes the selected dialect.
+	info *dialect.Facts
 
 	// generator generates and vets the database's queries.
 	generator *seagull.Generator
@@ -84,24 +87,22 @@ func (s *session) Close() error {
 
 // sessionOptions adjusts how a session is opened.
 type sessionOptions struct {
-	// observer receives the generator's stage spans, or is nil.
-	observer observe.ObserverPort
-
 	// schemaDSN, when set, builds the catalogue from this live database instead of the
-	// configured schema_from or the migrations.
+	// configured schema source.
 	schemaDSN string
 
-	// migrationsOnly ignores schema_from, so the catalogue always comes from the migrations.
+	// migrationsOnly builds the catalogue from migrations even when a schema source is
+	// configured.
 	migrationsOnly bool
 }
 
-// openSession assembles the dialect, emitter, preset and generator for one database.
+// openSession opens one validated database with the schema the command selects.
 //
 // Takes loaded (*project) which holds the configuration.
 // Takes database (*config.Database) which is the database.
 // Takes options (sessionOptions) which adjust the session.
 //
-// Returns *session which is ready to use; Close releases it.
+// Returns *session which is ready to use, and Close releases it.
 // Returns error when the configuration cannot be used or a schema source cannot connect.
 func (inv *invocation) openSession(ctx context.Context, loaded *project, database *config.Database, options sessionOptions) (*session, error) {
 	assembled, err := inv.assembledDatabase(loaded, database)
@@ -109,52 +110,101 @@ func (inv *invocation) openSession(ctx context.Context, loaded *project, databas
 		return nil, err
 	}
 	built := assembled.dialect
-	generatorOptions := slices.Clone(assembled.options)
-	generatorOptions = append(generatorOptions, seagull.WithLogger(inv.generatorLogger), seagull.WithSkipFailingQueries())
-	if options.observer != nil {
-		generatorOptions = append(generatorOptions, seagull.WithObserver(options.observer))
-	}
 
 	input, inputErr := inv.sessionInput(loaded, database)
 	if inputErr != nil {
 		return nil, inputErr
 	}
-	opened := &session{dialect: built, generator: nil, database: database, connection: nil, input: input}
+	opened := &session{dialect: built, info: assembled.info, generator: assembled.generator, database: database, connection: nil, input: input}
 	schemaDSN, schemaDirectory, err := inv.schemaConnection(loaded, database, options)
 	if err != nil {
 		return nil, err
 	}
-	if schemaDSN == "" {
+	switch {
+	case schemaDSN != "":
+		if err := inv.openSchemaSource(ctx, opened, assembled.info, anchorDSN(assembled.info.Family, schemaDSN, schemaDirectory)); err != nil {
+			return nil, err
+		}
+	case database.SchemaPath != "" && !options.migrationsOnly:
+		source, err := inv.declaredSource(loaded, database, built)
+		if err != nil {
+			return nil, err
+		}
+		opened.generator, err = assembled.generator.WithSchemaSource(source, []string{}...)
+		if err != nil {
+			return nil, usageError("database %q: %w", database.Name, err)
+		}
+	default:
 		if err := inv.requireMigrationDirectory(loaded, database); err != nil {
 			return nil, err
 		}
 	}
-	if schemaDSN != "" {
-		schemaDSN = anchorDSN(built.Info().Family, schemaDSN, schemaDirectory)
-		if err := inv.requireSchemaFile(built.Info().Family, schemaDSN); err != nil {
-			return nil, err
-		}
-		source, connection, sourceErr := inv.schemaSource(ctx, database, built, schemaDSN)
-		if sourceErr != nil {
-			return nil, sourceErr
-		}
-		opened.connection = connection
-		generatorOptions = append(generatorOptions,
-			seagull.WithSchemaSource(source),
-			seagull.WithRuntimeTables(bookkeepingTables(database, new(built.Info()), inv.settings.backends)...),
-		)
-	}
-
-	opened.generator, err = seagull.New(built, generatorOptions...)
-	if err != nil {
-		return nil, errors.Join(usageError("database %q: %w", database.Name, err), opened.Close())
-	}
 	return opened, nil
 }
 
-// schemaConnection chooses the live database a session builds its catalogue from: the one
-// the command names, or the configured schema_from unless the session reads only the
-// migrations.
+// declaredSource opens the SQL schema file or directory named by schema_path.
+//
+// Takes loaded (*project) which locates the configuration.
+// Takes database (*config.Database) which identifies the declared schema.
+// Takes built (dialect.Dialect) which replays the SQL.
+//
+// Returns seagull.SchemaSourcePort which supplies the declared DDL.
+// Returns error when the configured location cannot be found.
+func (inv *invocation) declaredSource(loaded *project, database *config.Database, built dialect.Dialect) (seagull.SchemaSourcePort, error) {
+	if _, err := os.Stat(database.SchemaPath); err != nil {
+		return nil, usageError("database %q: schema_path %s in %s: %w", database.Name, inv.display(database.SchemaPath), inv.display(loaded.path), err)
+	}
+	root, name := schemaFileLocation(database.SchemaPath)
+	return schema_source_files.New(os.DirFS(root), name, built), nil
+}
+
+// schemaFileLocation splits a configured absolute path for io/fs. Scripts retain their
+// path from the volume root so diagnostics can locate them even when a query has the same
+// filename.
+//
+// Takes name (string) which is the resolved schema_path.
+//
+// Returns root (string) which is the volume root.
+// Returns file (string) which is the slash-separated path within root.
+func schemaFileLocation(name string) (root, file string) {
+	root = filepath.VolumeName(name) + string(filepath.Separator)
+	file = strings.TrimPrefix(filepath.Clean(name), root)
+	return root, cmp.Or(filepath.ToSlash(file), ".")
+}
+
+// openSchemaSource connects a session to the live database its catalogue is built from,
+// and binds the session's generator to read it.
+//
+// Takes opened (*session) which receives the connection and the generator.
+// Takes info (*dialect.Facts) which describes the selected dialect.
+// Takes schemaDSN (string) which is the live database, anchored to the configuration.
+//
+// Returns error when the source cannot connect or the generator cannot be built, and the
+// connection is closed then.
+func (inv *invocation) openSchemaSource(ctx context.Context, opened *session, info *dialect.Facts, schemaDSN string) error {
+	built, database := opened.dialect, opened.database
+	if err := inv.requireSchemaFile(info.Family, schemaDSN); err != nil {
+		return err
+	}
+	source, connection, err := inv.schemaSource(ctx, database, built, info.Family, schemaDSN)
+	if err != nil {
+		return err
+	}
+	opened.connection = connection
+	tables := bookkeepingTables(database, info, inv.settings.backends)
+	if tables == nil {
+		tables = []string{}
+	}
+	opened.generator, err = opened.generator.WithSchemaSource(source, tables...)
+	if err != nil {
+		return errors.Join(usageError("database %q: %w", database.Name, err), opened.Close())
+	}
+	return nil
+}
+
+// schemaConnection chooses the live database a session builds its catalogue from, which
+// is the one the command names, or the configured schema_from unless the session reads
+// only the migrations.
 //
 // Takes loaded (*project) which holds the configuration file's location.
 // Takes database (*config.Database) which holds schema_from.
@@ -182,24 +232,32 @@ func (inv *invocation) schemaConnection(loaded *project, database *config.Databa
 // Returns seagull.Input which reads them from disk.
 // Returns error when the query directory the configuration names does not exist.
 func (inv *invocation) sessionInput(loaded *project, database *config.Database) (seagull.Input, error) {
-	queries, err := inv.queryFiles(loaded, database)
+	input, err := inv.analysisInput(loaded, database)
 	if err != nil {
 		return seagull.Input{}, err
 	}
-	return seagull.Input{
-		Migrations:   os.DirFS(database.Migrations),
-		Queries:      queries,
-		Package:      database.Go.Package,
-		PackagePath:  packageImportPath(database.Go.Out),
-		MigrationDir: "",
-		QueryDir:     "",
-	}, nil
+	return seagull.Input{AnalysisInput: input, Package: database.Go.Package, PackagePath: packageImportPath(database.Go.Out)}, nil
+}
+
+// analysisInput names the SQL migrations and queries on disk.
+//
+// Takes loaded (*project) which locates the configuration.
+// Takes database (*config.Database) which names the source directories.
+//
+// Returns seagull.AnalysisInput which opens the SQL sources.
+// Returns error when the named query directory is missing.
+func (inv *invocation) analysisInput(loaded *project, database *config.Database) (seagull.AnalysisInput, error) {
+	queries, err := inv.queryFiles(loaded, database)
+	if err != nil {
+		return seagull.AnalysisInput{}, err
+	}
+	return seagull.AnalysisInput{Migrations: os.DirFS(database.Migrations), Queries: queries, MigrationDir: "", QueryDir: ""}, nil
 }
 
 // queryFiles opens a database's query directory.
 //
 // A configuration that leaves queries out names the default directory, db/queries next to
-// the configuration file; when that does not exist the database has no queries, so a
+// the configuration file. When that does not exist the database has no queries, so a
 // project can generate its models alone. A query directory the configuration names that
 // does not exist is an error naming it.
 //
@@ -248,24 +306,25 @@ func (inv *invocation) requireMigrationDirectory(loaded *project, database *conf
 //
 // Takes database (*config.Database) which names the dialect.
 // Takes built (dialect.Dialect) which normalises the database's type names.
+// Takes family (string) which identifies the introspection provider.
 // Takes dsn (string) which is the connection string.
 //
 // Returns seagull.SchemaSourcePort which builds the catalogue from the database.
 // Returns *sql.DB which the caller closes.
 // Returns error when the dialect has no introspection or the database cannot be reached.
-func (inv *invocation) schemaSource(ctx context.Context, database *config.Database, built dialect.Dialect, dsn string) (seagull.SchemaSourcePort, *sql.DB, error) {
-	if !hasIntrospection(built.Info().Family) {
-		return nil, nil, usageError("database %q: dialect %s cannot be introspected; build the schema from migrations instead", database.Name, database.Dialect)
+func (inv *invocation) schemaSource(ctx context.Context, database *config.Database, built dialect.Dialect, family, dsn string) (seagull.SchemaSourcePort, *sql.DB, error) {
+	if !hasIntrospection(family) {
+		return nil, nil, usageError("database %q: dialect %s cannot be introspected; use migrations or schema_path to build the schema", database.Name, database.Dialect)
 	}
-	connection, err := inv.openDatabase(ctx, database, built, dsn)
+	connection, err := inv.openDatabase(ctx, database, family, dsn)
 	if err != nil {
 		return nil, nil, err
 	}
-	return introspector(connection, built), connection, nil
+	return introspector(connection, built, family), connection, nil
 }
 
-// driverFor returns the database/sql driver this binary opens for a database: the one
-// registered with WithDriver for the dialect's name, or else for its family.
+// driverFor returns the database/sql driver this binary opens for a database. It is the
+// one registered with WithDriver for the dialect's name, or else for its family.
 //
 // Takes database (*config.Database) which names the dialect.
 // Takes family (string) which is the dialect's Facts.Family.
@@ -291,15 +350,15 @@ func (inv *invocation) driverFor(database *config.Database, family string) (stri
 // error stream's redactor first, so nothing printed afterwards can carry its secrets.
 //
 // Takes database (*config.Database) which names the dialect.
-// Takes built (dialect.Dialect) which gives the dialect's family.
+// Takes family (string) which identifies the dialect family.
 // Takes dsn (string) which is the connection string.
 //
 // Returns *sql.DB which the caller closes.
 // Returns error which is a usage error when there is no driver, or a database error, with
 // the connection string redacted, when the database cannot be reached.
-func (inv *invocation) openDatabase(ctx context.Context, database *config.Database, built dialect.Dialect, dsn string) (*sql.DB, error) {
+func (inv *invocation) openDatabase(ctx context.Context, database *config.Database, family, dsn string) (*sql.DB, error) {
 	inv.redactor.Add(dsn)
-	driverName, err := inv.driverFor(database, built.Info().Family)
+	driverName, err := inv.driverFor(database, family)
 	if err != nil {
 		return nil, err
 	}
@@ -317,24 +376,24 @@ func (inv *invocation) openDatabase(ctx context.Context, database *config.Databa
 	return connection, nil
 }
 
-// assembledDatabase reuses validated options or assembles a manually constructed project.
+// assembledDatabase reuses a validated generator or validates a manually built project.
 //
 // Takes loaded (*project) which holds the project and any validated settings.
 // Takes database (*config.Database) which identifies the database to assemble.
 //
-// Returns assembledDatabase which holds the dialect and immutable base options.
+// Returns assembledDatabase which holds the selected dialect, metadata and generator.
 // Returns error when the settings cannot be assembled.
 func (inv *invocation) assembledDatabase(loaded *project, database *config.Database) (assembledDatabase, error) {
 	if assembled, found := loaded.assembled[database]; found {
 		return assembled, nil
 	}
-	return inv.assembleDatabase(loaded.config, database)
+	return inv.checkDatabase(loaded.config, database)
 }
 
-// packageImportPath finds the import path of the package generated into a directory: the
-// module path of the nearest go.mod at or above it, followed by the directory's path
-// within the module. Only the first maxGoModPrefixBytes bytes of a go.mod are read, which
-// hold its module directive.
+// packageImportPath finds the import path of the package generated into a directory,
+// which is the module path of the nearest go.mod at or above it, followed by the
+// directory's path within the module. Only the first maxGoModPrefixBytes bytes of a
+// go.mod are read, which hold its module directive.
 //
 // Takes directory (string) which is the output directory.
 //
@@ -415,19 +474,20 @@ func declaredModule(content []byte) string {
 // introspector returns the source that introspects an open database of a dialect whose
 // family hasIntrospection accepts.
 //
-// Takes connection (*sql.DB) which is the open database; the caller keeps it.
+// Takes connection (*sql.DB) which is the open database, and the caller keeps it.
 // Takes built (dialect.Dialect) which normalises the database's type names.
+// Takes family (string) which identifies the introspection provider.
 //
 // Returns seagull.SchemaSourcePort which builds the catalogue from the database.
-func introspector(connection *sql.DB, built dialect.Dialect) seagull.SchemaSourcePort {
-	if built.Info().Family == dialect_engine_sqlite.Family {
+func introspector(connection *sql.DB, built dialect.Dialect, family string) seagull.SchemaSourcePort {
+	if family == dialect_engine_sqlite.Family {
 		return schema_source_sqlite.New(connection, built)
 	}
 	return schema_source_postgres.New(connection, built)
 }
 
 // hasIntrospection reports whether a dialect family can be introspected. DuckDB has no
-// introspection provider, so its schema always comes from the migrations.
+// introspection provider, so its schema comes from SQL files.
 //
 // Takes family (string) which is the dialect family.
 //

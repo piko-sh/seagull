@@ -5,11 +5,14 @@ package generated
 import (
 	"context"
 	"errors"
+	"strconv"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
-const insertauditbatch = `INSERT INTO audit_log (action, detail) VALUES ($1, $2);`
+const insertAuditBatch = `INSERT INTO audit_log (action, detail) VALUES ($1, $2);`
 
 type InsertAuditBatchParams struct {
 	Action string
@@ -17,12 +20,42 @@ type InsertAuditBatchParams struct {
 }
 
 func (queries *Queries) InsertAuditBatch(ctx context.Context, params []InsertAuditBatchParams) error {
-	batch := &pgx.Batch{QueuedQueries: make([]*pgx.QueuedQuery, 0, len(params))}
-	for _, item := range params {
-		batch.Queue(insertauditbatch, item.Action, item.Detail)
+	bulkRows := make([]struct {
+		Action pgtype.Text
+	}, len(params))
+	batch := &pgx.Batch{QueuedQueries: make([]*pgx.QueuedQuery, 0, (len(params)+32766)/32767)}
+	var query string
+	for offset := 0; offset < len(params); offset += 32767 {
+		end := min(offset+32767, len(params))
+		chunk := params[offset:end]
+		args := make([]any, 0, len(chunk)*2)
+		for i, item := range chunk {
+			bulkRow := &bulkRows[offset+i]
+			bulkRow.Action = pgtype.Text{String: item.Action, Valid: true}
+			args = append(args, &bulkRow.Action, item.Detail)
+		}
+		if offset == 0 || len(chunk) < 32767 {
+			var values strings.Builder
+			values.Grow(47 + len(chunk)*18)
+			values.WriteString(insertAuditBatch[:46])
+			for i := range chunk {
+				if i > 0 {
+					values.WriteString(", ")
+				}
+				var digits [20]byte
+				values.WriteString("($")
+				values.Write(strconv.AppendInt(digits[:0], int64(i*2+1), 10))
+				values.WriteString(", $")
+				values.Write(strconv.AppendInt(digits[:0], int64(i*2+2), 10))
+				values.WriteString(")")
+			}
+			values.WriteString(insertAuditBatch[54:])
+			query = values.String()
+		}
+		batch.Queue(query, args...)
 	}
 	results := queries.db.SendBatch(ctx, batch)
-	for range params {
+	for range batch.QueuedQueries {
 		if _, err := results.Exec(); err != nil {
 			if closeErr := results.Close(); closeErr != nil && !errors.Is(closeErr, err) {
 				return errors.Join(err, closeErr)

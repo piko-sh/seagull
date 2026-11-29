@@ -129,7 +129,7 @@ func (p *parser) comparedCallType(parameterPosition int) *sqlmodel.SQLType {
 	if _, keyword := keywordsOpeningNoCall[p.Tokens[open-1].Keyword(tokenIdentifier)]; keyword {
 		return nil
 	}
-	return builtinResultType(p.functions, strings.ToLower(p.Tokens[open-1].Value))
+	return p.functions.KnownResultType(strings.ToLower(p.Tokens[open-1].Value))
 }
 
 // resolveLikeContext infers the LIKE-style context for a parameter.
@@ -138,7 +138,7 @@ func (p *parser) comparedCallType(parameterPosition int) *sqlmodel.SQLType {
 // operator within the current predicate and returns its LHS column reference, falling
 // through to a wider scan of the LHS expression when the immediate-left token is not
 // itself a column. DuckDB's regex operators (the ~ family) are handled via the
-// comparison-operator path; SIMILAR TO (two tokens) is not detected here.
+// comparison-operator path. SIMILAR TO (two tokens) is not detected here.
 //
 // Takes parameterPosition (int) which is the parameter's token index.
 //
@@ -147,105 +147,10 @@ func (p *parser) comparedCallType(parameterPosition int) *sqlmodel.SQLType {
 // Returns *ast.ColumnReference which holds the LHS column when one can be identified,
 // else nil.
 func (p *parser) resolveLikeContext(parameterPosition int) (sqlmodel.ParameterContext, *ast.ColumnReference) {
-	likePosition, found := p.findEnclosingLikeOperator(parameterPosition)
-	if !found {
-		return sqlmodel.ParameterContextUnknown, nil
-	}
-	return sqlmodel.ParameterContextLike, p.resolveLikeOperatorColumn(likePosition)
-}
-
-// findEnclosingLikeOperator uses the cached parenthesis index to locate the pattern
-// operator enclosing parameterPosition, respecting boolean and clause boundaries.
-//
-// Takes parameterPosition (int) which is the parameter's token index.
-//
-// Returns int which is the LIKE-style operator's token index when found.
-// Returns bool which is true when an operator was located.
-func (p *parser) findEnclosingLikeOperator(parameterPosition int) (int, bool) {
-	return p.parenthesisScanIndex().EnclosingLikeOperator(parameterPosition)
-}
-
-// resolveLikeOperatorColumn picks the column reference associated with a LIKE operator's
-// left-hand side, first inspecting the immediately preceding token (skipping a single
-// NOT) and falling back to a scan of the wider LHS expression for shapes like `(a || b)
-// LIKE ?`.
-//
-// Takes likePosition (int) which is the LIKE-style operator's token index.
-//
-// Returns *ast.ColumnReference which is the inferred LHS column or nil when none can be
-// identified.
-func (p *parser) resolveLikeOperatorColumn(likePosition int) *ast.ColumnReference {
-	columnPosition := likePosition - 1
-	if columnPosition >= 0 && p.Tokens[columnPosition].Kind == tokenIdentifier &&
-		p.Tokens[columnPosition].IsKeyword(tokenIdentifier, "NOT") {
-		columnPosition--
-	}
-	if columnReference := p.extractColumnReference(columnPosition); columnReference != nil && !isKeywordColumnReference(columnReference) {
-		return columnReference
-	}
-	return p.findColumnInExpressionRange(p.findLikeExpressionStart(likePosition), likePosition-1)
-}
-
-// findLikeExpressionStart locates the first token of the LHS expression preceding a
-// LIKE-style operator by walking back to the previous predicate boundary or the start of
-// the token stream.
-//
-// Takes likePosition (int) which is the LIKE keyword's token index.
-//
-// Returns int which is the token index where the LHS starts (0 when no boundary precedes
-// it).
-func (p *parser) findLikeExpressionStart(likePosition int) int {
-	parenDepth := 0
-	for index := likePosition - 1; index >= 0; index-- {
-		current := p.Tokens[index]
-		switch current.Kind {
-		case tokenRightParen:
-			parenDepth++
-			continue
-		case tokenLeftParen:
-			if parenDepth > 0 {
-				parenDepth--
-				continue
-			}
-			return index + 1
-		default:
-		}
-		if parenDepth > 0 {
-			continue
-		}
-		if current.Kind == tokenIdentifier && isLikeBoundaryKeyword(current.Keyword(tokenIdentifier)) {
-			return index + 1
-		}
-	}
-	return 0
-}
-
-// findColumnInExpressionRange scans [start, end] forward for the first identifier that
-// looks like a column, skipping function names, SQL types, aliases, and reserved keywords
-// so complex LHS expressions still resolve to a meaningful column.
-//
-// Takes start (int) which is the inclusive start of the range.
-// Takes end (int) which is the inclusive end of the range.
-//
-// Returns *ast.ColumnReference which is the first column found, or nil when none is
-// plausible.
-func (p *parser) findColumnInExpressionRange(start, end int) *ast.ColumnReference {
-	if end < start || end >= len(p.Tokens) {
-		return nil
-	}
-	for index := start; index <= end; index++ {
-		current := p.Tokens[index]
-		if current.Kind != tokenIdentifier {
-			continue
-		}
-		if isLikelyColumnIdentifier(p.Tokens, index) {
-			return p.extractColumnReference(index)
-		}
-		if isQualifiedColumnTail(p.Tokens, index) {
-			return p.extractColumnReference(index)
-		}
-	}
-	return nil
+	operand := dialectkit.PatternOperand[tokenKind]{Cursor: &p.Cursor, Classify: p.classifyScanToken,
+		Opening: p.findMatchingLeftParen, Column: p.extractColumnReference,
+		NonColumn: isPatternNonColumn, Dot: tokenDot, OpenParen: tokenLeftParen}
+	return p.parenthesisScanIndex().PatternParameter(parameterPosition, operand.MatchedColumn)
 }
 
 // resolveContextFromPrecedingOperator infers a parameter's context from a comparison or
@@ -269,6 +174,7 @@ func (p *parser) resolveContextFromPrecedingOperator(parameterPosition int) (sql
 	beforeOperator := parameterPosition - 2
 
 	if previousToken.Kind == tokenOperator && isComparisonOperator(previousToken.Value) {
+		beforeOperator = dialectkit.BeforeCollation(&p.Cursor, beforeOperator, tokenIdentifier, tokenString, tokenDot)
 		columnReference := p.extractColumnReferenceOrParenthesised(beforeOperator)
 		if columnReference != nil {
 			return sqlmodel.ParameterContextComparison, columnReference
@@ -396,7 +302,7 @@ func (p *parser) detectParameterContext(parameterPosition int) (sqlmodel.Paramet
 // The metadata is computed purely from the token stream around parameterPosition, so it
 // is valid for every registration path (the expression-tree scalar/TVF argument parser
 // and the WHERE/HAVING flat scan alike). It is a no-op when the placeholder does not sit
-// directly in a function/TVF argument list; the resolver only consumes the fields when
+// directly in a function/TVF argument list. The resolver only consumes the fields when
 // the placeholder is also tagged ParameterContextFunctionArgument, so leaving them unset
 // is safe.
 //
@@ -462,8 +368,8 @@ func (p *parser) qualifiedFunctionName(namePosition int) string {
 // inside deeper parentheses or brackets.
 //
 // Placeholders are registered left to right, so the scan for each call resumes from where
-// the previous placeholder in the same call stopped; a call with n placeholder arguments
-// is scanned once rather than n times.
+// the previous placeholder in the same call stopped, so a call with n placeholder
+// arguments is scanned once rather than n times.
 //
 // Takes openParen (int) which is the index of the call's opening parenthesis.
 // Takes parameterPosition (int) which is the parameter token's index.
@@ -695,20 +601,7 @@ func (p *parser) opensSubquery(leftParenPosition int) bool {
 //
 // Returns int which is the matching '(' index, or -1 when nothing matches.
 func (p *parser) findMatchingLeftParen(rightParenPosition int) int {
-	depth := 0
-	for index := rightParenPosition; index >= 0; index-- {
-		switch p.Tokens[index].Kind {
-		case tokenRightParen:
-			depth++
-		case tokenLeftParen:
-			depth--
-			if depth == 0 {
-				return index
-			}
-		default:
-		}
-	}
-	return -1
+	return dialectkit.MatchingOpening(p.Tokens, rightParenPosition, tokenLeftParen, tokenRightParen)
 }
 
 // scanForColumnReference scans tokens in [startPosition, endPosition) for the first
@@ -798,109 +691,18 @@ func (p *parser) appendTypeArrayBrackets(builder *strings.Builder) {
 	}
 }
 
-// builtinResultType returns the result type of a built-in function whose overloads all
-// return the same known type.
+// isPatternNonColumn reports whether a bare word names a keyword or a type.
 //
-// Takes functions (*ast.FunctionCatalogue) which is the built-in catalogue, or nil.
-// Takes name (string) which is the lower-cased function name.
+// Takes word (string) which is the upper-case word to classify.
 //
-// Returns *sqlmodel.SQLType which is the shared result type, or nil when the function is
-// not a built-in or its overloads disagree.
-func builtinResultType(functions *ast.FunctionCatalogue, name string) *sqlmodel.SQLType {
-	if functions == nil {
-		return nil
-	}
-	signatures := functions.Functions[name]
-	if len(signatures) == 0 || signatures[0].ReturnType.Category == sqlmodel.TypeCategoryUnknown {
-		return nil
-	}
-	resultType := signatures[0].ReturnType
-	for _, signature := range signatures[1:] {
-		if signature.ReturnType.Category != resultType.Category || signature.ReturnType.EngineName != resultType.EngineName {
-			return nil
-		}
-	}
-	return &resultType
-}
-
-// isKeywordColumnReference reports whether a column reference's bare column name is
-// actually a SQL keyword (LIKE, AND, etc.) rather than a column. Edge case for malformed
-// input like "LIKE ?" at position 0 where the backward walk would otherwise treat the
-// keyword itself as the LHS column.
-//
-// Takes columnReference (*ast.ColumnReference) which is the candidate column reference.
-//
-// Returns bool which is true when the bare column name is a keyword.
-func isKeywordColumnReference(columnReference *ast.ColumnReference) bool {
-	if columnReference == nil || columnReference.TableAlias != "" {
-		return false
-	}
-	upper := strings.ToUpper(columnReference.ColumnName)
-	return isLikePatternKeyword(upper) || isLikeBoundaryKeyword(upper) || isReservedNonColumnKeyword(upper)
-}
-
-// isLikelyColumnIdentifier checks whether the identifier at position looks like a column
-// rather than a function, type, alias, or reserved keyword by inspecting neighbouring
-// tokens.
-//
-// Takes tokens ([]token) which is the parser's token slice.
-// Takes position (int) which is the candidate identifier's index.
-//
-// Returns bool which is true when the identifier looks like a column.
-func isLikelyColumnIdentifier(tokens []token, position int) bool {
-	if position < 0 || position >= len(tokens) {
-		return false
-	}
-	current := tokens[position]
-	if current.Kind != tokenIdentifier {
-		return false
-	}
-	if position+1 < len(tokens) && tokens[position+1].Kind == tokenLeftParen {
-		return false
-	}
-	if position+1 < len(tokens) && tokens[position+1].Kind == tokenDot {
-		return false
-	}
-	if position > 0 && tokens[position-1].Kind == tokenIdentifier &&
-		tokens[position-1].IsKeyword(tokenIdentifier, "AS") {
-		return false
-	}
-	upper := current.Keyword(tokenIdentifier)
-	if isLikeBoundaryKeyword(upper) || isLikePatternKeyword(upper) {
-		return false
-	}
-	if isReservedNonColumnKeyword(upper) {
-		return false
-	}
-	return true
-}
-
-// isQualifiedColumnTail reports whether the identifier at position is the column half of
-// a qualified `<alias>.<column>` reference, so the leftmost-column scan does not skip it.
-//
-// Takes tokens ([]token) which is the parser's token slice.
-// Takes position (int) which is the candidate identifier's index.
-//
-// Returns bool which is true for the column half of `<alias>.<column>`.
-func isQualifiedColumnTail(tokens []token, position int) bool {
-	if position < 2 {
-		return false
-	}
-	if tokens[position-1].Kind != tokenDot {
-		return false
-	}
-	if tokens[position-2].Kind != tokenIdentifier {
-		return false
-	}
-	if position+1 < len(tokens) && tokens[position+1].Kind == tokenLeftParen {
-		return false
-	}
-	return true
+// Returns bool which rules out a column in a pattern operand.
+func isPatternNonColumn(word string) bool {
+	return isLikePatternKeyword(word) || isLikeBoundaryKeyword(word) || isReservedNonColumnKeyword(word)
 }
 
 // isReservedNonColumnKeyword lists identifier values that must not be treated as column
-// references when scanning a LIKE LHS: casts, type names, literals, and modifier keywords
-// that lex as identifiers.
+// references when scanning a LIKE LHS, such as casts, type names, literals, and modifier
+// keywords that lex as identifiers.
 //
 // Takes keyword (string) which is the upper-case identifier value.
 //
@@ -920,9 +722,10 @@ func isReservedNonColumnKeyword(keyword string) bool {
 }
 
 // isLikePatternKeyword reports whether a keyword introduces a DuckDB string pattern match
-// (LIKE, ILIKE, or GLOB). DuckDB has no RLIKE or MATCH operator; SIMILAR TO is two tokens
-// and is not detected here, and regex matching uses the ~ family of operators handled
-// elsewhere.
+// (LIKE, ILIKE, or GLOB).
+//
+// DuckDB has no RLIKE or MATCH operator. SIMILAR TO is two tokens and is not detected
+// here, and regex matching uses the ~ family of operators handled elsewhere.
 //
 // Takes keyword (string) which is the upper-case identifier value.
 //
@@ -960,9 +763,10 @@ func isFunctionCallName(value string) bool {
 	return true
 }
 
-// isComparisonOperator reports whether operator compares its operands to a boolean: the
-// equality and ordering operators, the regular-expression and LIKE operators, ^@ (starts
-// with), the list containment operators @> and <@, and && (overlaps).
+// isComparisonOperator reports whether operator compares its operands to a boolean. Such
+// operators are the equality and ordering operators, the regular-expression and LIKE
+// operators, ^@ (starts with), the list containment operators @> and <@, and &&
+// (overlaps).
 //
 // Takes operator (string) which is the operator literal.
 //

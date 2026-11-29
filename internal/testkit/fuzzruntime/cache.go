@@ -81,8 +81,8 @@ const (
 
 // ProgramCache owns a bounded store of compiled fuzz helpers.
 //
-// A worker holds the exclusive lease until Close. A stale lease requires explicit
-// operator inspection before removal.
+// A worker holds the exclusive lease until Close. A lease left by a dead worker of the
+// same campaign command is taken over. Any other stale lease needs an operator.
 type ProgramCache struct {
 	// root contains only managed cache entries and the ownership marker.
 	root string
@@ -428,6 +428,9 @@ func OpenProgramCache(root string, maximumBytes int64, maximumEntries int) (*Pro
 	if err := ownProgramCache(absolute); err != nil {
 		return nil, err
 	}
+	if err := takeOverDeadLease(absolute); err != nil {
+		return nil, err
+	}
 	if err := os.Mkdir(filepath.Join(absolute, cacheLeaseDirectory), cacheDirectoryMode); err != nil {
 		return nil, fmt.Errorf("compiled cache ownership: %w", err)
 	}
@@ -617,11 +620,7 @@ func readBounded(reader io.Reader, limit int64) ([]byte, error) {
 //
 // Returns error when the worker identity cannot be recorded safely.
 func recordCacheLease(root string) error {
-	owner := struct {
-		CommandToken string
-
-		PID int
-	}{CommandToken: os.Getenv(cacheCampaignVariable), PID: os.Getpid()}
+	owner := cacheLeaseOwner{CommandToken: os.Getenv(cacheCampaignVariable), PID: os.Getpid()}
 	content, err := json.Marshal(owner)
 	if err != nil {
 		return fmt.Errorf("encoding compiled cache lease: %w", err)

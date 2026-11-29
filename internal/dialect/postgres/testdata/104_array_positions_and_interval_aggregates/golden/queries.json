@@ -7,6 +7,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "tasks",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int4",
@@ -73,6 +80,13 @@
     "OutputColumns": [
       {
         "Name": "project",
+        "Origin": {
+          "Column": "project",
+          "Table": {
+            "Name": "tasks",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -165,6 +179,10 @@
       }
     ],
     "ReadOnly": true,
+    "RowShape": {
+      "Grouped": true,
+      "ItemsShapeRows": true
+    },
     "SQL": "-- sgl.query(name: TimeSpent, command: many)\nSELECT project, sum(spent) AS total, avg(spent) AS average,\n       percentile_cont(0.5) WITHIN GROUP (ORDER BY spent) AS median_spent,\n       percentile_cont(ARRAY[0.5, 0.9]) WITHIN GROUP (ORDER BY spent) AS spent_percentiles,\n       percentile_cont(0.5) WITHIN GROUP (ORDER BY estimate_hours) AS median_estimate,\n       percentile_disc(0.5) WITHIN GROUP (ORDER BY spent DESC) AS picked_spent,\n       percentile_disc(ARRAY[0.25, 0.75]) WITHIN GROUP (ORDER BY estimate_hours) AS estimate_quartiles,\n       mode() WITHIN GROUP (ORDER BY estimate_hours) AS usual_estimate\nFROM tasks\nGROUP BY project;",
     "Template": "SELECT ⟨c0:project⟩, ⟨c1 aliased:sum(spent)⟩ AS total, ⟨c2 aliased:avg(spent)⟩ AS average,\\n       ⟨c3 aliased:percentile_cont(0.5) WITHIN GROUP (ORDER BY spent)⟩ AS median_spent,\\n       ⟨c4 aliased:percentile_cont(ARRAY[0.5, 0.9]) WITHIN GROUP (ORDER BY spent)⟩ AS spent_percentiles,\\n       ⟨c5 aliased:percentile_cont(0.5) WITHIN GROUP (ORDER BY estimate_hours)⟩ AS median_estimate,\\n       ⟨c6 aliased:percentile_disc(0.5) WITHIN GROUP (ORDER BY spent DESC)⟩ AS picked_spent,\\n       ⟨c7 aliased:percentile_disc(ARRAY[0.25, 0.75]) WITHIN GROUP (ORDER BY estimate_hours)⟩ AS estimate_quartiles,\\n       ⟨c8 aliased:mode() WITHIN GROUP (ORDER BY estimate_hours)⟩ AS usual_estimate\\nFROM tasks\\nGROUP BY project;"
   }

@@ -24,24 +24,24 @@ import (
 	"strings"
 
 	"seagull.sh/seagull/internal/dialect/ast"
+	"seagull.sh/seagull/internal/sqlmodel"
 )
 
 // attachDeclaredIndexes adds the FULLTEXT and other non-unique indexes the statement
 // declared to its mutation, as index mutations applied after it, and clears the queue.
 //
-// Takes mutation (*ast.CatalogueMutation) which is the statement's mutation.
-func (p *parser) attachDeclaredIndexes(mutation *ast.CatalogueMutation) {
+// Takes mutation (*ast.SchemaChange) which is the statement's mutation.
+// Takes table (sqlmodel.TableName) which names the table that owns the indexes.
+func (p *parser) attachDeclaredIndexes(mutation *ast.SchemaChange, table sqlmodel.TableName) {
 	for _, index := range p.declaredIndexes {
-		created := ast.NewCatalogueMutation(
-			ast.MutationCreateIndex,
-			mutation.SchemaName,
-			mutation.TableName,
-			ast.WithIndexDefinition(index.name, index.columns, false),
-			ast.WithIndexScope(ast.IndexNamesInTable),
-		)
-		if index.fullText {
-			ast.WithFullTextIndex()(created)
-		}
+		created := ast.NewSchemaChange(&ast.CreateIndex{
+			Table:          table,
+			Index:          ast.NewIndex(index.name, index.columns, false, index.fullText),
+			IndexScope:     ast.IndexNamesInTable,
+			Elements:       nil,
+			ReadingClauses: nil,
+			IfNotExists:    false,
+		})
 		mutation.AdditionalMutations = append(mutation.AdditionalMutations, created)
 	}
 	p.declaredIndexes = nil

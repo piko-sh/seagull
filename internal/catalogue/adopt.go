@@ -32,7 +32,7 @@ import (
 // An empty schema or search path is filled from the dialect, and objects, functions
 // included, are rekeyed using its identifier rules.
 //
-// Takes catalogue (*sqlmodel.Catalogue) which is updated in place; nil is ignored.
+// Takes catalogue (*sqlmodel.Catalogue) which is updated in place, and nil is ignored.
 // Takes info (*dialect.Info) which describes the dialect the catalogue is analysed with.
 func Adopt(catalogue *sqlmodel.Catalogue, info *dialect.Info) {
 	if catalogue == nil {
@@ -53,16 +53,25 @@ func Adopt(catalogue *sqlmodel.Catalogue, info *dialect.Info) {
 			schemas[catalogue.Key(name)] = nil
 			continue
 		}
-		schema.Tables = rekeyed(catalogue, schema.Tables, func(table *sqlmodel.Table) string { return table.Name })
-		schema.Views = rekeyed(catalogue, schema.Views, func(view *sqlmodel.View) string { return view.Name })
-		schema.Enums = rekeyed(catalogue, schema.Enums, func(enum *sqlmodel.Enum) string { return enum.Name })
-		schema.CompositeTypes = rekeyed(catalogue, schema.CompositeTypes, func(composite *sqlmodel.CompositeType) string { return composite.Name })
-		schema.Sequences = rekeyed(catalogue, schema.Sequences, func(sequence *sqlmodel.Sequence) string { return sequence.Name })
-		schema.Domains = rekeyed(catalogue, schema.Domains, func(domain *sqlmodel.Domain) string { return domain.Name })
-		schema.Functions = rekeyedFunctions(catalogue, schema.Functions)
+		rekeySchema(catalogue, schema)
 		schemas[catalogue.Key(name)] = schema
 	}
 	catalogue.Schemas = schemas
+}
+
+// rekeySchema files each object in a schema under the catalogue's identifier rules.
+//
+// Takes catalogue (*sqlmodel.Catalogue) which supplies the identifier rules.
+// Takes schema (*sqlmodel.Schema) which has its object maps rebuilt in place.
+func rekeySchema(catalogue *sqlmodel.Catalogue, schema *sqlmodel.Schema) {
+	schema.Tables = rekeyed(catalogue, schema.Tables, func(table *sqlmodel.Table) string { return table.Name })
+	schema.Views = rekeyed(catalogue, schema.Views, func(view *sqlmodel.View) string { return view.Name })
+	schema.Enums = rekeyed(catalogue, schema.Enums, func(enum *sqlmodel.Enum) string { return enum.Name })
+	schema.CompositeTypes = rekeyed(catalogue, schema.CompositeTypes, func(composite *sqlmodel.CompositeType) string { return composite.Name })
+	schema.RangeTypes = rekeyed(catalogue, schema.RangeTypes, func(r *sqlmodel.RangeType) string { return r.Name })
+	schema.Sequences = rekeyed(catalogue, schema.Sequences, func(sequence *sqlmodel.Sequence) string { return sequence.Name })
+	schema.Domains = rekeyed(catalogue, schema.Domains, func(domain *sqlmodel.Domain) string { return domain.Name })
+	schema.Functions = rekeyedFunctions(catalogue, schema.Functions)
 }
 
 // LeaveOutTables removes the tables with the given names from every schema of a catalogue
@@ -71,8 +80,8 @@ func Adopt(catalogue *sqlmodel.Catalogue, info *dialect.Info) {
 // A live database holds tables no migration describes, such as the history, seed and lock
 // tables of the migration runtime, and generated code should not model them.
 //
-// Takes catalogue (*sqlmodel.Catalogue) which is updated in place; nil is ignored.
-// Takes names ([]string) which are the tables to leave out; none leaves every table.
+// Takes catalogue (*sqlmodel.Catalogue) which is updated in place, and nil is ignored.
+// Takes names ([]string) which are the tables to leave out, and none leaves every table.
 func LeaveOutTables(catalogue *sqlmodel.Catalogue, names []string) {
 	if catalogue == nil || len(names) == 0 {
 		return
@@ -95,7 +104,7 @@ func LeaveOutTables(catalogue *sqlmodel.Catalogue, names []string) {
 // catalogue's identifier rules, falling back to the old key for an object with no name.
 //
 // Takes catalogue (*sqlmodel.Catalogue) which supplies the identifier rules.
-// Takes objects (map[string]*T) which is the map to rekey; nil stays nil.
+// Takes objects (map[string]*T) which is the map to rekey, and nil stays nil.
 // Takes nameOf (func(*T) string) which reads an object's name.
 //
 // Returns map[string]*T which holds the rekeyed objects.
@@ -122,8 +131,8 @@ func rekeyed[T any](catalogue *sqlmodel.Catalogue, objects map[string]*T, nameOf
 // result does not depend on map order.
 //
 // Takes catalogue (*sqlmodel.Catalogue) which supplies the identifier rules.
-// Takes functions (map[string][]*sqlmodel.Function) which is the map to rekey; nil stays
-// nil.
+// Takes functions (map[string][]*sqlmodel.Function) which is the map to rekey, and nil
+// stays nil.
 //
 // Returns map[string][]*sqlmodel.Function which holds the rekeyed overloads.
 func rekeyedFunctions(catalogue *sqlmodel.Catalogue, functions map[string][]*sqlmodel.Function) map[string][]*sqlmodel.Function {

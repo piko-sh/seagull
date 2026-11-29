@@ -19,10 +19,13 @@
 package databasesql
 
 import (
+	"fmt"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 
+	"github.com/stretchr/testify/require"
+	"seagull.sh/seagull/internal/gogen"
 	"seagull.sh/seagull/internal/sqlmodel"
 )
 
@@ -51,13 +54,34 @@ func TestBindsAsUnsigned(t *testing.T) {
 	})
 }
 
-func TestAnyParameterBindsAsUnsigned(t *testing.T) {
+func TestBindingWrappersHoldTheUnsignedWrapper(t *testing.T) {
 	duckDB := duckDBProfile()
 	wide := &sqlmodel.AnalysedQuery{Parameters: []sqlmodel.QueryParameter{{SQLType: sqlmodel.NewIntegerType("unsigned", 64, true)}}}
 	narrow := &sqlmodel.AnalysedQuery{Parameters: []sqlmodel.QueryParameter{{SQLType: sqlmodel.NewIntegerType("unsigned", 32, true)}}}
 	runtime := &sqlmodel.AnalysedQuery{DynamicRuntime: true}
-	assert.True(t, anyParameterBindsAsUnsigned(&duckDB, []*sqlmodel.AnalysedQuery{narrow, wide}))
-	assert.True(t, anyParameterBindsAsUnsigned(&duckDB, []*sqlmodel.AnalysedQuery{runtime}))
-	assert.False(t, anyParameterBindsAsUnsigned(&duckDB, []*sqlmodel.AnalysedQuery{narrow}))
-	assert.False(t, anyParameterBindsAsUnsigned(&generalProfile, []*sqlmodel.AnalysedQuery{wide, runtime}))
+	testCases := []struct {
+		name    string
+		profile *driverProfile
+		queries []*sqlmodel.AnalysedQuery
+		wants   bool
+	}{
+		{name: "a wide unsigned parameter", profile: &duckDB, queries: []*sqlmodel.AnalysedQuery{narrow, wide}, wants: true},
+		{name: "a runtime builder", profile: &duckDB, queries: []*sqlmodel.AnalysedQuery{runtime}, wants: true},
+		{name: "a narrow unsigned parameter", profile: &duckDB, queries: []*sqlmodel.AnalysedQuery{narrow}, wants: false},
+		{name: "a driver binding them itself", profile: &generalProfile, queries: []*sqlmodel.AnalysedQuery{wide, runtime}, wants: false},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			for i, q := range testCase.queries {
+				q.Name = fmt.Sprintf("Query%d", i)
+				q.Template = sqlmodel.SQLTemplate{Segments: []sqlmodel.SQLSegment{{Kind: sqlmodel.SegmentText, Text: "SELECT 1"}}}
+			}
+			request := testRequest("store", testCase.queries, nil)
+			driver := newSQLDriver(request, testCase.profile, false)
+			plan, err := gogen.NewPackagePlan(t.Context(), request, &gogen.Driver{Binds: driver.rules()})
+			require.NoError(t, err)
+			wrappers, _ := driver.bindingWrappers(plan)
+			assert.Equal(t, testCase.wants, wrappers.Unsigned)
+		})
+	}
 }

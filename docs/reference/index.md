@@ -18,6 +18,7 @@ Look up syntax, defaults, contracts, support and failure behaviour.
 - [Compatibility](compatibility.md)
 - [Known limitations](limitations.md)
 - [Generator API](generator-api.md)
+- [SQL analysis API](analysis-api.md)
 - [Query commands](query-commands.md)
 - [Runtime query builder](runtime-builder.md)
 - [Generated Go API](generated-go.md)
@@ -42,7 +43,6 @@ Look up syntax, defaults, contracts, support and failure behaviour.
 
 ## Embedding
 
-- [Playground and WASM](playground-wasm.md)
 - [SQL model](sql-model.md)
 
 ## Extensions
@@ -51,14 +51,14 @@ The Go API is the root package, `seagull.sh/seagull`, and the `sdk` kit, with on
 extension point. Each area declares the contracts a program can implement as ports and
 holds its built-in implementations as provider packages named `<area>_<role>_<impl>`,
 such as `dialect_engine_postgres` or `migrate_backend_sqlite`. The dialect area has no
-port: its built-in engines sit behind an opaque handle.
+port, because its built-in engines sit behind an opaque handle.
 
-- [Dialect API](dialect-api.md): `sdk/dialect`
-- [Emit API](emit-api.md): `sdk/emit`
-- [Migrate API](migrate-api.md): `sdk/migrate`, with the lexical rules a backend splits
+- [Dialect API](dialect-api.md) for `sdk/dialect`
+- [Emit API](emit-api.md) for `sdk/emit`
+- [Migrate API](migrate-api.md) for `sdk/migrate`, with the lexical rules a backend splits
   its files under
-- [Schema API](schema-api.md): `sdk/schema`
-- [Observe API](observe-api.md): `sdk/observe`
+- [Schema API](schema-api.md) for `sdk/schema`
+- [Observe API](observe-api.md) for `sdk/observe`
 
 ## Orientation
 
@@ -66,4 +66,4 @@ port: its built-in engines sit behind an opaque handle.
 
 ## Diagnostics
 
-- [Diagnostic codes](diagnostics.md): generated directly from the engine’s registry.
+- [Diagnostic codes](diagnostics.md), generated directly from the engine’s registry.

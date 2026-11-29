@@ -21,8 +21,11 @@ package chvalues
 import (
 	"strings"
 
+	"seagull.sh/seagull/internal/emit"
+	"seagull.sh/seagull/internal/gogen"
 	"seagull.sh/seagull/internal/gogen/goast"
 	"seagull.sh/seagull/internal/gogen/helpers"
+	"seagull.sh/seagull/internal/gomodel"
 	"seagull.sh/seagull/internal/sqlmodel"
 )
 
@@ -46,14 +49,6 @@ const (
 	typeModifiers = "*[]"
 )
 
-// DocumentHelpers lists the helper-prefix suffixes of the identifiers the reading's file
-// declares, so an emitter can reserve them.
-var DocumentHelpers = []string{
-	"ClickHouseDocumentDepth", "ReadClickHouseDocuments", "ClickHouseDocumentText", "ReadClickHouseText",
-	"ReadClickHouseLooseText", "ClickHouseMayHold", "ClickHouseLooseType", "ClickHouseLoose", "ClickHouseLooseInterface",
-	"ClickHouseLooseList", "ClickHouseLooseMap", "ClickHouseLooseDocument",
-}
-
 // Documents renders the shared reader for driver-decoded ClickHouse JSON documents.
 //
 // Both emitters use the same reader, preserving the same JSON bytes for stored documents.
@@ -63,13 +58,14 @@ var DocumentHelpers = []string{
 // Takes jsonType (helpers.Code) which writes the package's JSON type, as JSONType gives
 // it.
 //
-// Returns sqlmodel.GeneratedFile which is the rendered file.
+// Returns gomodel.GeneratedFile which is the rendered file.
 // Returns error when the source cannot be read or rendered.
-func Documents(vocabulary helpers.Vocabulary, packageName string, jsonType helpers.Code) (sqlmodel.GeneratedFile, error) {
+func Documents(vocabulary helpers.Vocabulary, packageName string, jsonType helpers.Code) (gomodel.GeneratedFile, error) {
 	return renderData(DocumentsFile, documentsSourceName, vocabulary, &helpers.Data{
 		Flags: map[string]bool{"standIns": false},
 		Values: map[string]any{
 			"documentType": DocumentType(),
+			"variantType":  helpers.Code{Text: "chcol.Variant", Imports: []string{DocumentPackage}},
 			"jsonType":     jsonType,
 		},
 		Renames: nil,
@@ -86,13 +82,13 @@ func DocumentType() helpers.Code {
 }
 
 // JSONType returns the Go type the request's JSON slot maps a document to, as a helper
-// file writes it: the package's own JSON type by its name, and a type of another package
-// qualified by the name its import path implies, with the import.
+// file writes it. The package's own JSON type is written by its name, and a type of
+// another package is qualified by the name its import path implies, with the import.
 //
-// Takes types (sqlmodel.GoTypeResolver) which maps the request's SQL types.
+// Takes types (gomodel.GoTypeResolver) which maps the request's SQL types.
 //
 // Returns helpers.Code which writes the type.
-func JSONType(types sqlmodel.GoTypeResolver) helpers.Code {
+func JSONType(types gomodel.GoTypeResolver) helpers.Code {
 	var document sqlmodel.SQLType
 	document.Category = sqlmodel.TypeCategoryJSON
 	resolved := goast.ResolveGoType(document, false, types)
@@ -104,6 +100,24 @@ func JSONType(types sqlmodel.GoTypeResolver) helpers.Code {
 	return helpers.Code{Text: modifiers + goast.AssumedPackageName(resolved.Package) + "." + name, Imports: []string{resolved.Package}}
 }
 
+// DocumentMarshal names the default encoder of the driver's documents when a query can
+// return one. Bind-only packages need no knowledge of the driver document type.
+//
+// Takes request (*emit.Request) which holds the query output columns and package
+// vocabulary.
+//
+// Returns string which names the encoder, or is empty when no output holds JSON.
+func DocumentMarshal(request *emit.Request) string {
+	for _, query := range request.Queries {
+		for index := range query.OutputColumns {
+			if HoldsJSON(&query.OutputColumns[index].SQLType) {
+				return gogen.NewVocabulary(request).Helper("ClickHouseMarshal")
+			}
+		}
+	}
+	return ""
+}
+
 // HoldsJSON reports whether a type is a JSON document or holds one at any depth, which
 // clickhouse-go hands a scan adapter decoded into its own chcol.JSON.
 //
@@ -111,13 +125,13 @@ func JSONType(types sqlmodel.GoTypeResolver) helpers.Code {
 //
 // Returns bool which is true when the SQL type contains a document.
 func HoldsJSON(sqlType *sqlmodel.SQLType) bool {
-	return holdsJSON(sqlType, 0)
+	return sqlmodel.HoldsJSON(sqlType)
 }
 
 // MapsJSON reports Maps whose non-null JSON values require entry-by-entry reading.
 //
-// The driver's OrderedMap can read entries individually; ordinary Go maps panic while the
-// row is built (clickhouse-go v2.48 to v2.51).
+// The driver's OrderedMap can read entries individually, but ordinary Go maps panic while
+// the row is built (clickhouse-go v2.48 to v2.51).
 //
 // Takes sqlType (*sqlmodel.SQLType) which is the type, or nil.
 //
@@ -146,27 +160,6 @@ func NestsJSONMap(sqlType *sqlmodel.SQLType) bool {
 	return false
 }
 
-// holdsJSON reports whether a type is or holds a JSON document, within a bounded depth.
-//
-// Takes sqlType (*sqlmodel.SQLType) which is the type, or nil.
-// Takes depth (int) which is how deep the type is nested.
-//
-// Returns bool which is true when it holds one.
-func holdsJSON(sqlType *sqlmodel.SQLType, depth int) bool {
-	if sqlType == nil || depth >= sqlmodel.MaxTypeDepth {
-		return false
-	}
-	if sqlType.Category == sqlmodel.TypeCategoryJSON {
-		return true
-	}
-	for _, part := range typeParts(sqlType) {
-		if holdsJSON(part, depth+1) {
-			return true
-		}
-	}
-	return false
-}
-
 // holdsJSONMap reports whether a type is or holds a Map MapsJSON reports, within a
 // bounded depth.
 //
@@ -189,8 +182,8 @@ func holdsJSONMap(sqlType *sqlmodel.SQLType, depth int) bool {
 	return false
 }
 
-// typeParts returns the types a type holds directly: an Array's element, a Map's key and
-// value, and a Tuple's elements.
+// typeParts returns the types a type holds directly. These are an Array's element, a
+// Map's key and value, and a Tuple's elements.
 //
 // Takes sqlType (*sqlmodel.SQLType) which is the type.
 //

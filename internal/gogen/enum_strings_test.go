@@ -18,6 +18,8 @@
 
 package gogen
 
+import "seagull.sh/seagull/internal/testkit/emitfixture"
+
 import (
 	"testing"
 
@@ -105,13 +107,13 @@ func TestEnumStringsScanOnlyTheShapesTheDriverNeeds(t *testing.T) {
 
 	nullable := sqlmodel.OutputColumn{Name: "maybe", SQLType: enumType, Nullable: true}
 	array := sqlmodel.OutputColumn{Name: "moods", SQLType: enumArray(false)}
-	overridden := sqlmodel.OutputColumn{Name: "mood", SQLType: enumType, GoTypeOverride: &sqlmodel.GoType{Composite: nil, Package: "", Name: "Feeling"}}
+	overridden := sqlmodel.OutputColumn{Name: "mood", SQLType: enumType, Declaration: &sqlmodel.TypeDeclaration{Text: "Feeling"}}
 
 	require.Equal(t, EnumHolding{Name: "Mood", Shape: EnumValue, Pointer: true}, EnumStrings{Scan: EnumValue, Bind: 0}.Scanned(&nullable, namedEnums()))
 	require.Equal(t, EnumHolding{}, EnumStrings{Scan: EnumValue, Bind: 0}.Scanned(&array, namedEnums()))
 	require.Equal(t, EnumHolding{Name: "Mood", Shape: EnumSlice, Pointer: false}, EnumStrings{Scan: EnumSlice, Bind: 0}.Scanned(&array, namedEnums()))
 	require.Equal(t, EnumHolding{}, EnumStrings{Scan: EnumSlice, Bind: 0}.Scanned(&nullable, namedEnums()))
-	require.Equal(t, EnumHolding{}, EnumStrings{Scan: EnumValue | EnumSlice, Bind: 0}.Scanned(&overridden, namedEnums()))
+	require.Equal(t, EnumHolding{}, EnumStrings{Scan: EnumValue | EnumSlice, Bind: 0}.Scanned(&overridden, emitfixture.Mappings(namedEnums(), &sqlmodel.AnalysedQuery{OutputColumns: []sqlmodel.OutputColumn{overridden}})))
 }
 
 func TestEnumStringsLeaveANestedShapeAsItIs(t *testing.T) {

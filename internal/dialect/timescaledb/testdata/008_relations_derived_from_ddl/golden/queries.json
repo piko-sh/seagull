@@ -7,6 +7,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "metrics_2026",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int8",
@@ -18,6 +25,13 @@
       },
       {
         "Name": "recorded_on",
+        "Origin": {
+          "Column": "recorded_on",
+          "Table": {
+            "Name": "metrics_2026",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "temporal",
           "EngineName": "date",
@@ -30,6 +44,13 @@
       {
         "Name": "reading",
         "Nullable": true,
+        "Origin": {
+          "Column": "reading",
+          "Table": {
+            "Name": "metrics_2026",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "float",
           "EngineName": "float8",
@@ -42,6 +63,13 @@
       {
         "Name": "device",
         "Nullable": true,
+        "Origin": {
+          "Column": "device",
+          "Table": {
+            "Name": "metrics_2026",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -63,6 +91,13 @@
     "OutputColumns": [
       {
         "Name": "last_value",
+        "Origin": {
+          "Column": "last_value",
+          "Table": {
+            "Name": "metric_numbers",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int8",
@@ -85,6 +120,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "snapshots",
+            "Schema": "archive"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int8",
@@ -97,6 +139,13 @@
       },
       {
         "Name": "taken_at",
+        "Origin": {
+          "Column": "taken_at",
+          "Table": {
+            "Name": "snapshots",
+            "Schema": "archive"
+          }
+        },
         "SQLType": {
           "Category": "temporal",
           "EngineName": "timestamptz",

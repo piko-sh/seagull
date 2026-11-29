@@ -7,6 +7,7 @@
     "Filename": "articles.sql",
     "Line": 2,
     "Message": "query \"CreateArticle\" has a RETURNING clause on its INSERT, but the mysql dialect does not support RETURNING on any statement",
+    "Origin": "query",
     "Severity": "error"
   },
   {
@@ -17,6 +18,7 @@
     "Filename": "articles.sql",
     "Line": 8,
     "Message": "query \"RenameArticle\" has a RETURNING clause on its UPDATE, but the mysql dialect does not support RETURNING on any statement",
+    "Origin": "query",
     "Severity": "error"
   },
   {
@@ -27,6 +29,7 @@
     "Filename": "articles.sql",
     "Line": 11,
     "Message": "query \"DeleteArticle\" has a RETURNING clause on its DELETE, but the mysql dialect does not support RETURNING on any statement",
+    "Origin": "query",
     "Severity": "error"
   }
 ]

@@ -17,6 +17,12 @@
         "Kind": "none",
         "Name": "id",
         "Number": 1,
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "accounts"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int",
@@ -28,6 +34,12 @@
         "Kind": "none",
         "Name": "name",
         "Number": 2,
+        "Origin": {
+          "Column": "name",
+          "Table": {
+            "Name": "accounts"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "varchar",
@@ -55,6 +67,12 @@
         "Kind": "none",
         "Name": "total",
         "Number": 1,
+        "Origin": {
+          "Column": "total",
+          "Table": {
+            "Name": "orders"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int",

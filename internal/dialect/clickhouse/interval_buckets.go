@@ -43,8 +43,8 @@ var dateBucketUnits = map[string]bool{"Week": true, "Month": true, "Quarter": tr
 
 // resolveStartOfInterval types an interval bucket from its value and unit.
 //
-// Weeks and larger units yield Date; fractional units yield DateTime64; other units yield
-// DateTime. Nullability follows the value.
+// Weeks and larger units yield Date, fractional units yield DateTime64, and other units
+// yield DateTime. Nullability follows the value.
 //
 // Takes argumentTypes ([]sqlmodel.SQLType) which are the call's argument types.
 //
@@ -81,10 +81,11 @@ func resolveStartOfInterval(argumentTypes []sqlmodel.SQLType) *ast.FunctionResol
 	}
 }
 
-// resolveTransform types transform(value, from, to[, default]) as ClickHouse does: as the
-// value when the call gives no default, since the replacements must then be of the
-// value's type, and otherwise as the common type of the replacements' elements and the
-// default. The result is NULL when an argument is.
+// resolveTransform types transform(value, from, to[, default]) as ClickHouse does.
+//
+// It types it as the value when the call gives no default, since the replacements must
+// then be of the value's type, and otherwise as the common type of the replacements'
+// elements and the default. The result is NULL when an argument is.
 //
 // Takes argumentTypes ([]sqlmodel.SQLType) which are the call's argument types.
 //

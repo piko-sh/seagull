@@ -7,6 +7,7 @@
     "Filename": "grouping.sql",
     "Line": 5,
     "Message": "failed to analyse query \"Rollup\": syntax error near \"ROLLUP\": this engine has no ROLLUP, CUBE or GROUPING SETS grouping",
+    "Origin": "query",
     "Severity": "error"
   },
   {
@@ -17,6 +18,7 @@
     "Filename": "grouping.sql",
     "Line": 8,
     "Message": "failed to analyse query \"Cube\": syntax error near \"CUBE\": this engine has no ROLLUP, CUBE or GROUPING SETS grouping",
+    "Origin": "query",
     "Severity": "error"
   },
   {
@@ -27,6 +29,7 @@
     "Filename": "grouping.sql",
     "Line": 11,
     "Message": "failed to analyse query \"Sets\": syntax error near \"GROUPING\": this engine has no ROLLUP, CUBE or GROUPING SETS grouping",
+    "Origin": "query",
     "Severity": "error"
   }
 ]

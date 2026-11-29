@@ -33,11 +33,26 @@ type declaredIndex struct {
 	fullText bool
 }
 
+// collectedIndexHints holds the index hints a statement gives, shared between the parsers
+// that read it, and how many of them it held when one parser started, so the query that
+// parser finishes takes the hints given since that no nested query took.
+type collectedIndexHints struct {
+	// hints holds the statement's hints so far.
+	hints *[]ast.IndexHint
+
+	// from is how many hints there were when the parser started.
+	from int
+}
+
 // queryDetail is what the MySQL dialect records about a query beyond the neutral
-// analysis: its full-text searches, which a check compares with the FULLTEXT indexes.
+// analysis. It holds the query's full-text searches, which a check compares with the
+// FULLTEXT indexes, and its index hints, which a check compares with the tables' indexes.
 type queryDetail struct {
 	// fullTextSearches are the query's MATCH ... AGAINST searches.
 	fullTextSearches []ast.FullTextSearch
+
+	// indexHints are the query's USE, FORCE and IGNORE INDEX hints.
+	indexHints []ast.IndexHint
 }
 
 // EngineDetail marks queryDetail as the dialect's detail.
@@ -48,6 +63,13 @@ func (*queryDetail) EngineDetail() {}
 // Returns []ast.FullTextSearch which holds them in the order the query writes them.
 func (detail *queryDetail) FullTextSearches() []ast.FullTextSearch {
 	return detail.fullTextSearches
+}
+
+// IndexHints returns the query's USE, FORCE and IGNORE INDEX hints.
+//
+// Returns []ast.IndexHint which holds them in the order the query writes them.
+func (detail *queryDetail) IndexHints() []ast.IndexHint {
+	return detail.indexHints
 }
 
 // fullTextSearchOf reads the column list of a MATCH (...) clause.

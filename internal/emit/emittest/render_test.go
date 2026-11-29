@@ -253,10 +253,10 @@ func TestCatalogueDeclaresTheEnumAndOverridesItsTablesHold(t *testing.T) {
 	require.Equal(t, enumValueList, enum.Values)
 	mood := schema.Tables[catalogue.Identifiers.Key(tableFeelings)].Columns[1]
 	require.Equal(t, syntax.enumType(), mood.SQLType)
-	require.Nil(t, mood.GoTypeOverride)
+	require.Nil(t, mood.Declaration)
 	notes := schema.Tables[catalogue.Identifiers.Key(tableNotes)].Columns
-	require.Equal(t, &sqlmodel.GoType{Package: "html/template", Name: "HTML"}, notes[1].GoTypeOverride)
-	require.Equal(t, &sqlmodel.GoType{Package: "go/token", Name: "Pos"}, notes[2].GoTypeOverride)
+	require.Equal(t, "html/template.HTML", notes[1].Declaration.Text)
+	require.Equal(t, "go/token.Pos", notes[2].Declaration.Text)
 	require.True(t, notes[2].Nullable)
 }
 

@@ -29,7 +29,7 @@ import (
 
 // run lets out beach huts by passing Go slices where the SQL has an IN list. A binding
 // such as ?1 as sgl.param(beaches, kind: slice) makes the parameter a slice, and the
-// generated method rewrites IN (?1) to one ? per element at call time; the generated SQL
+// generated method rewrites IN (?1) to one ? per element at call time. The generated SQL
 // already writes every other ?N as a plain ?, the only placeholder MySQL takes. An empty
 // slice turns IN (?1) into IN (SELECT NULL FROM DUAL WHERE FALSE), which matches nothing.
 //

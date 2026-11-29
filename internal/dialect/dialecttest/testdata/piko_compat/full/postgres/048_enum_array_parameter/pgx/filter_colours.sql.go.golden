@@ -4,7 +4,7 @@ package generated
 
 import "context"
 
-const filtercolours = `SELECT id, name FROM items WHERE colour = ANY($1::colour[]);`
+const filterColours = `SELECT id, name FROM items WHERE colour = ANY($1::colour[]);`
 
 type FilterColoursRow struct {
 	ID   int32  `json:"id"`
@@ -12,21 +12,25 @@ type FilterColoursRow struct {
 }
 
 func (queries *Queries) FilterColours(ctx context.Context, colour []string) ([]FilterColoursRow, error) {
-	rows, err := queries.db.Query(ctx, filtercolours, colour)
+	rows, err := queries.db.Query(ctx, filterColours, colour)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	var results []FilterColoursRow
 	if rows.Next() {
-		var row FilterColoursRow
-		scanArgs := []any{&row.ID, &row.Name}
+		scanned := &struct {
+			row     FilterColoursRow
+			targets [2]any
+		}{}
+		row := &scanned.row
+		scanned.targets = [2]any{&row.ID, &row.Name}
 		for more := true; more; more = rows.Next() {
-			row = FilterColoursRow{}
-			if err := rows.Scan(scanArgs...); err != nil {
+			*row = FilterColoursRow{}
+			if err := rows.Scan(scanned.targets[:]...); err != nil {
 				return nil, err
 			}
-			results = append(results, row)
+			results = append(results, *row)
 		}
 	}
 	if err := rows.Err(); err != nil {

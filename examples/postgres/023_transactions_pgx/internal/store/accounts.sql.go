@@ -32,14 +32,18 @@ func (queries *Queries) ListAccounts(ctx context.Context) ([]ListAccountsRow, er
 	defer rows.Close()
 	var results []ListAccountsRow
 	if rows.Next() {
-		var row ListAccountsRow
-		scanArgs := []any{&row.ID, &row.Owner, &row.Balance}
+		scanned := &struct {
+			row     ListAccountsRow
+			targets [3]any
+		}{}
+		row := &scanned.row
+		scanned.targets = [3]any{&row.ID, &row.Owner, &row.Balance}
 		for more := true; more; more = rows.Next() {
-			row = ListAccountsRow{}
-			if err := rows.Scan(scanArgs...); err != nil {
+			*row = ListAccountsRow{}
+			if err := rows.Scan(scanned.targets[:]...); err != nil {
 				return nil, err
 			}
-			results = append(results, row)
+			results = append(results, *row)
 		}
 	}
 	if err := rows.Err(); err != nil {

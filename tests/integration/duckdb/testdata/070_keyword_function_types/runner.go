@@ -42,10 +42,9 @@ func run() error {
 	defer connection.Close()
 	connection.SetMaxOpenConns(1)
 	ctx := context.Background()
-	for _, statement := range []string{
-		`CREATE TABLE events (id INTEGER PRIMARY KEY)`,
+	for _, statement := range append(caseMigrations,
 		`INSERT INTO events VALUES (1)`,
-	} {
+	) {
 		if _, err := connection.ExecContext(ctx, statement); err != nil {
 			return err
 		}

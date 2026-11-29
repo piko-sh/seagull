@@ -17,8 +17,8 @@
 // strip others of their rights and dignity.
 
 // Command 011_optional_filters applies its migrations to a PostgreSQL database, then runs
-// the example in example.go: one boat trip search runs four ways, each optional filter
-// switched on or off by a pointer.
+// the example in example.go. It runs one boat trip search four ways, switching each
+// optional filter on or off by a pointer.
 //
 // Run it with `go run . -dsn postgres://user:password@localhost:5432/example`, or set
 // DATABASE_URL instead of passing -dsn. Give it an empty database of its own, as the

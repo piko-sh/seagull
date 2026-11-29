@@ -77,7 +77,7 @@ CREATE TABLE ledger (id INTEGER PRIMARY KEY, amount REAL NOT NULL) STRICT;`,
 			replayed := replayCatalogue(t, os.DirFS(directory))
 			introspected := introspectCatalogue(t, database)
 
-			assert.Equal(t, tt.wantTables, slices.Sorted(maps.Keys(mainSchema(introspected).Tables)))
+			assert.Equal(t, tt.wantTables, tableNamesOf(mainSchema(introspected)))
 			assert.Empty(t, compareMainSchemas(replayed, introspected))
 			assert.Empty(t, compareTableKinds(mainSchema(keyedByFoldedName(replayed)), mainSchema(keyedByFoldedName(introspected))))
 		})
@@ -129,5 +129,14 @@ func visibleColumnNames(columns []dialect.Column) []string {
 			names = append(names, column.Name)
 		}
 	}
+	return names
+}
+
+func tableNamesOf(schema *dialect.Schema) []string {
+	names := make([]string, 0, len(schema.Tables))
+	for _, table := range schema.Tables {
+		names = append(names, table.Name)
+	}
+	slices.Sort(names)
 	return names
 }

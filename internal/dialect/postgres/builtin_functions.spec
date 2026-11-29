@@ -67,7 +67,7 @@ random() float8 never-null
 random(min int4, max int4) int4
 random(min int8, max int8) int8
 random(min numeric, max numeric) numeric
-setseed(seed float8) float8
+setseed(seed float8) void
 factorial(x int8) numeric
 gcd(a int8, b int8) int8
 gcd(a int4, b int4) int4
@@ -225,6 +225,7 @@ to_date(text text, format text) date
 to_char(timestamp timestamptz, format text) text empty-text-nulls=1
 to_char(interval interval, format text) text empty-text-nulls=1
 to_char(value numeric, format text) text empty-text-nulls=1
+to_char(value float8, format text) text empty-text-nulls=1
 isfinite(value date) bool
 isfinite(value timestamptz) bool
 isfinite(value interval) bool
@@ -245,7 +246,7 @@ jsonb_build_array(value any) jsonb never-null variadic=0
 
 to_json(value any) json
 to_jsonb(value any) jsonb
-row_to_json(record any) json
+row_to_json(record any) any
 array_to_json(array any) json
 array_to_json(array any, pretty bool) json
 json_array_length(json json) int4
@@ -290,8 +291,8 @@ array_remove(array any, element any) any
 array_replace(array any, from any, to any) any
 array_to_string(array any, delimiter text) text
 array_to_string(array any, delimiter text, null_string text) text
-string_to_array(string text, delimiter text) any
-string_to_array(string text, delimiter text, null_string text) any
+string_to_array(string text, delimiter text) text[]
+string_to_array(string text, delimiter text, null_string text) text[]
 cardinality(array any) int4
 trim_array(array any, n int4) any return-type-from=1
 
@@ -326,9 +327,9 @@ enum_last(value any) any never-null return-type-from=1
 enum_range(value any, upper any?) any never-null
 
 sum(x any) any called-on-null aggregate
-avg(x any) any called-on-null aggregate
-min(x any) any called-on-null aggregate
-max(x any) any called-on-null aggregate
+avg(x any) any null-without-values aggregate
+min(x any) any null-without-values aggregate return-type-from=1
+max(x any) any null-without-values aggregate return-type-from=1
 unnest(x any) any called-on-null variadic=1 returns-set
 json_populate_record(base any, from_json json) any called-on-null
 json_populate_recordset(base any, from_json json) any called-on-null returns-set
@@ -362,7 +363,7 @@ jsonb_object_agg(key any, value any) jsonb called-on-null aggregate
 
 percentile_cont(fraction any, value any) any called-on-null aggregate
 percentile_disc(fraction any, value any) any called-on-null aggregate
-mode(value any) any called-on-null aggregate
+mode(value any) any called-on-null aggregate return-type-from=1
 
 any_value(value any) any called-on-null aggregate return-type-from=1
 
@@ -378,12 +379,12 @@ regr_slope(y float8, x float8) float8 called-on-null aggregate
 regr_sxx(y float8, x float8) float8 called-on-null aggregate
 regr_sxy(y float8, x float8) float8 called-on-null aggregate
 regr_syy(y float8, x float8) float8 called-on-null aggregate
-stddev(x any) numeric called-on-null aggregate
-stddev_pop(x any) numeric called-on-null aggregate
-stddev_samp(x any) numeric called-on-null aggregate
-variance(x any) numeric called-on-null aggregate
-var_pop(x any) numeric called-on-null aggregate
-var_samp(x any) numeric called-on-null aggregate
+stddev(x any) any called-on-null aggregate
+stddev_pop(x any) any called-on-null aggregate
+stddev_samp(x any) any called-on-null aggregate
+variance(x any) any called-on-null aggregate
+var_pop(x any) any called-on-null aggregate
+var_samp(x any) any called-on-null aggregate
 
 row_number() int8 never-null
 rank() int8 never-null
@@ -393,8 +394,8 @@ cume_dist() float8 never-null
 percent_rank() float8 never-null
 lag(expression any, offset int4, default any) any called-on-null min-arguments=1
 lead(expression any, offset int4, default any) any called-on-null min-arguments=1
-first_value(expression any) any called-on-null
-last_value(expression any) any called-on-null
+first_value(expression any) any called-on-null return-type-from=1
+last_value(expression any) any called-on-null return-type-from=1
 nth_value(expression any, n int4) any called-on-null
 
 nullif(value1 any, value2 any) any called-on-null
@@ -417,12 +418,12 @@ pg_typeof(value any) text
 pg_column_size(value any) int4
 pg_table_size(table text) int8
 pg_total_relation_size(table text) int8
-obj_description(oid int4, catalog text) text called-on-null
-obj_description(oid int4) text called-on-null
+obj_description(oid oid, catalog text) text called-on-null
+obj_description(oid oid) text called-on-null
 obj_description(object regclass, catalog text) text called-on-null
-col_description(table int4, column int4) text called-on-null
+col_description(table oid, column int4) text called-on-null
 col_description(table regclass, column int4) text called-on-null
-shobj_description(object int4, catalog text) text called-on-null
+shobj_description(object oid, catalog text) text called-on-null
 gen_random_uuid() uuid never-null
 pg_size_pretty(size int8) text
 pg_size_pretty(size numeric) text
@@ -500,6 +501,3 @@ strip(vector tsvector) tsvector
 length(vector tsvector) int4
 numnode(query tsquery) int4
 querytree(query tsquery) text
-similarity(a text, b text) float4
-word_similarity(a text, b text) float4
-strict_word_similarity(a text, b text) float4

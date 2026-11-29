@@ -17,7 +17,7 @@
 // strip others of their rights and dignity.
 
 // Command 002_commands applies its migrations to a SQLite database, then runs the example
-// in example.go: boats are moored, looked up, listed, sent to sea and scrapped, one query
+// in example.go. It moors, looks up, lists, sends to sea and scraps boats, with one query
 // per command kind.
 //
 // Run it with `go run .`, or `go run . -db harbour.db` to keep the database.

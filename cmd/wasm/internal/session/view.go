@@ -24,6 +24,7 @@ import (
 
 	"seagull.sh/seagull"
 	"seagull.sh/seagull/cmd/internal/assemble"
+	"seagull.sh/seagull/sdk/analysis"
 	"seagull.sh/seagull/sdk/dialect"
 	"seagull.sh/seagull/sdk/emit"
 )
@@ -88,8 +89,8 @@ var (
 	}
 
 	// emptyResponse is a response with every slice empty, describing a run that did not
-	// complete. Callers copy it by assignment; its slices have no capacity, so appending to
-	// a copy never writes into the shared value.
+	// complete. Callers copy it by assignment, and its slices have no capacity, so appending
+	// to a copy never writes into the shared value.
 	emptyResponse = Response{
 		Config:      nil,
 		Catalogue:   nil,
@@ -148,7 +149,7 @@ type Response struct {
 	OK bool `json:"ok"`
 
 	// Partial reports that Files leave out at least one query with an error of its own, as a
-	// run that skips failing queries does; those queries are marked Skipped, and
+	// run that skips failing queries does. Those queries are marked Skipped, and
 	// Counts.Errors still counts their errors.
 	Partial bool `json:"partial"`
 
@@ -190,6 +191,9 @@ type ConfigView struct {
 	// Package is the generated package's name.
 	Package string `json:"package"`
 
+	// SchemaPath names a declared SQL schema file or directory.
+	SchemaPath string `json:"schemaPath,omitempty"`
+
 	// Migrations is the migration directory.
 	Migrations string `json:"migrations"`
 
@@ -199,8 +203,8 @@ type ConfigView struct {
 	// InterfaceName is go.interface.name, the name of the interface of the query methods.
 	InterfaceName string `json:"interfaceName"`
 
-	// JSONCase is go.json_tags.case: snake, camel, pascal, or empty for the names as
-	// written.
+	// JSONCase is go.json_tags.case, one of snake, camel or pascal, or empty for the names
+	// as written.
 	JSONCase string `json:"jsonCase"`
 
 	// Warnings holds the configuration the playground cannot honour.
@@ -294,14 +298,14 @@ type QueryView struct {
 	// its method, or empty when the header holds none.
 	Description string `json:"description"`
 
-	// RowType names the struct each row is read into: the query's own row type, a table's
-	// model or a row type queries share; it is empty when the query returns no rows or its
-	// method was not generated.
+	// RowType names the struct each row is read into, whether the query's own row type, a
+	// table's model or a row type queries share. It is empty when the query returns no rows
+	// or its method was not generated.
 	RowType string `json:"rowType"`
 
-	// RowKind says which RowType is: "own" for the query's own row type, "model" for a
-	// table's model, as a model: keyword or go.reuse_models chooses, and "shared" for a row
-	// type a row: keyword names; it is empty when RowType is.
+	// RowKind says which RowType is, being "own" for the query's own row type, "model" for a
+	// table's model, as a model keyword or go.reuse_models chooses, and "shared" for a row
+	// type a row keyword names. It is empty when RowType is.
 	RowKind string `json:"rowKind"`
 
 	// SQLSent is the SQL the generated method sends.
@@ -409,7 +413,7 @@ type ResultColumnView struct {
 	// Source is the table column it reads, as table.column, or empty.
 	Source string `json:"source"`
 
-	// Embedded names the sgl.embed group the column belongs to, its as: name or else its
+	// Embedded names the sgl.embed group the column belongs to, by its as name or else its
 	// table, or is empty for a column that is not embedded.
 	Embedded string `json:"embedded"`
 
@@ -440,14 +444,18 @@ func respond(files map[string]string, resolved *project, outcome *passes, stages
 	response.Diagnostics = diagnosticViews(files, resolved, outcome.result.Diagnostics)
 	response.Counts = countDiagnostics(outcome.result.Diagnostics)
 	response.Partial = outcome.result.Partial
-	index := newGoIndex(outcome.result.Files, resolved.jsonTags())
-	response.Queries = make([]QueryView, 0, len(outcome.report.Queries))
-	for _, query := range outcome.report.Queries {
-		view := queryView(files, resolved, query, index)
+	response.Catalogue = catalogueView(files, resolved, outcome.analysis.Catalogue)
+	if len(outcome.analysis.Queries) == 0 {
+		return response
+	}
+	index := newGoIndex(outcome.result.Files)
+	response.Queries = make([]QueryView, 0, len(outcome.analysis.Queries))
+	for _, query := range outcome.analysis.Queries {
+		naming := outcome.names[query.Name]
+		view := queryView(files, resolved, query, index, outcome.namedRows[query.Name], &naming)
 		view.Skipped = response.Partial && view.Signature == ""
 		response.Queries = append(response.Queries, view)
 	}
-	response.Catalogue = catalogueView(files, resolved, outcome.catalogue)
 	return response
 }
 
@@ -490,12 +498,14 @@ func countDiagnostics(diagnostics []seagull.SourceError) Counts {
 // queryView describes one analysed query and its generated Go.
 //
 // Takes files (map[string]string) which maps request paths to contents.
-// Takes resolved (*project) which maps file names back to request paths.
-// Takes query (*emit.AnalysedQuery) which is described.
-// Takes index (*goIndex) which holds the parsed generated code.
+// Takes resolved (*project) which locates source files.
+// Takes query (*analysis.Query) which supplies the analysed SQL.
+// Takes index (*goIndex) which holds the generated declarations.
+// Takes namedRow (string) which names an explicitly shared row, if any.
+// Takes naming (*emit.QueryNaming) which supplies the emitted Go names for the query.
 //
-// Returns QueryView which describes the query.
-func queryView(files map[string]string, resolved *project, query *emit.AnalysedQuery, index *goIndex) QueryView {
+// Returns QueryView which describes the SQL and any generated Go method.
+func queryView(files map[string]string, resolved *project, query *analysis.Query, index *goIndex, namedRow string, naming *emit.QueryNaming) QueryView {
 	written := strings.TrimSpace(query.SQL)
 	view := QueryView{
 		Name:           query.Name,
@@ -517,15 +527,15 @@ func queryView(files map[string]string, resolved *project, query *emit.AnalysedQ
 		AllowedColumns: allowedColumnNames(query.AllowedColumns),
 		Sortable:       sortableColumns(query),
 		GroupBy:        nonNil(slices.Clone(query.GroupByKey)),
-		Line:           query.Line,
+		Line:           query.DirectiveLine,
 		GoLine:         0,
 		ReadOnly:       query.ReadOnly,
 		Dynamic:        query.DynamicRuntime,
 		Optional:       query.Optional,
 		Skipped:        false,
 	}
-	generated := index.describe(query)
-	view.RowType, view.RowKind = generated.rowType, rowKind(query, generated.rowType)
+	generated := index.describe(query, naming)
+	view.RowType, view.RowKind = generated.rowType, rowKind(naming, namedRow, generated.rowType)
 	view.GoFile, view.GoLine = generated.file, generated.line
 	view.CountSQL = generated.countSQL
 	view.Signature, view.Types = generated.signature, generated.types
@@ -537,31 +547,31 @@ func queryView(files map[string]string, resolved *project, query *emit.AnalysedQ
 	return view
 }
 
-// rowKind says which struct a query's rows are read into: its own row type, a row type a
-// row: keyword names, or otherwise a table's model.
+// rowKind classifies the struct used for a result row.
 //
-// Takes query (*emit.AnalysedQuery) which is described.
-// Takes rowType (string) which names the struct, or is empty.
+// Takes naming (*emit.QueryNaming) which supplies the emitted Go names for the query.
+// Takes namedRow (string) which names an explicitly shared row, if any.
+// Takes rowType (string) which names the result struct.
 //
-// Returns string which is rowKindOwn, rowKindShared or rowKindModel, or empty when
-// rowType is.
-func rowKind(query *emit.AnalysedQuery, rowType string) string {
+// Returns string which is rowKindOwn, rowKindShared or rowKindModel, or empty for no
+// struct.
+func rowKind(naming *emit.QueryNaming, namedRow, rowType string) string {
 	switch {
 	case rowType == "":
 		return ""
-	case rowType == query.Name+rowSuffix:
-		return rowKindOwn
-	case query.RowType != "":
+	case namedRow != "":
 		return rowKindShared
-	default:
+	case naming.SharedRow:
 		return rowKindModel
+	default:
+		return rowKindOwn
 	}
 }
 
 // paramViews describes a query's parameters.
 //
 // Takes parameters ([]emit.QueryParameter) which are described.
-// Takes goTypes ([]string) which holds the Go type of each parameter by position; it may
+// Takes goTypes ([]string) which holds the Go type of each parameter by position, and may
 // be shorter than parameters.
 //
 // Returns []ParamView which holds one entry per parameter.
@@ -587,7 +597,7 @@ func paramViews(parameters []emit.QueryParameter, goTypes []string) []ParamView 
 // columnViews describes a query's result columns.
 //
 // Takes columns ([]emit.OutputColumn) which are described.
-// Takes goTypes ([]string) which holds the Go type of each column by position; it may be
+// Takes goTypes ([]string) which holds the Go type of each column by position, and may be
 // shorter than columns.
 //
 // Returns []ResultColumnView which holds one entry per column.
@@ -618,8 +628,8 @@ func columnViews(columns []emit.OutputColumn, goTypes []string) []ResultColumnVi
 	return views
 }
 
-// embedName names the sgl.embed group a column belongs to: its as: name, or its table
-// when the model leaves the name empty, as the emitter names it.
+// embedName names the sgl.embed group a column belongs to as the emitter names it, using
+// its as name, or its table when the model leaves the name empty.
 //
 // Takes column (*emit.OutputColumn) which is an embedded column.
 //
@@ -646,10 +656,10 @@ func allowedColumnNames(allowed []emit.AllowedColumn) []string {
 
 // sortableColumns lists the columns a query's sgl.sortable directives allow, each once.
 //
-// Takes query (*emit.AnalysedQuery) which holds the parameters the directives declare.
+// Takes query (*analysis.Query) which holds the parameters the directives declare.
 //
 // Returns []string which holds the columns in the order they are declared.
-func sortableColumns(query *emit.AnalysedQuery) []string {
+func sortableColumns(query *analysis.Query) []string {
 	var columns []string
 	for index := range query.Parameters {
 		columns = append(columns, query.Parameters[index].SortableColumns...)

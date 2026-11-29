@@ -17,9 +17,10 @@
 // strip others of their rights and dignity.
 
 // Package goldenjson projects values into the curated, layout-independent form that
-// golden files record: empty fields left out, keys sorted, and enumerations written by
-// name.
+// golden files record, with empty fields left out, keys sorted, and enumerations written
+// by name.
 //
 // The dialect golden suite and the pipeline golden harness share it, so both pin
-// behaviour rather than struct layout. Test-only: no production code imports it.
+// behaviour rather than struct layout. It is test-only, and no production code imports
+// it.
 package goldenjson

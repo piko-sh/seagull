@@ -17,8 +17,8 @@
 // strip others of their rights and dignity.
 
 // Command 002_commands applies its migrations to a PostgreSQL database, then runs the
-// example in example.go: boats are moored, moved, looked up, listed, sent to sea and
-// scrapped, one query per command kind.
+// example in example.go. It moors, moves, looks up, lists, sends to sea and scraps boats,
+// with one query per command kind.
 //
 // Run it with `go run . -dsn postgres://user:password@localhost:5432/example`, or set
 // DATABASE_URL instead of passing -dsn. Give it an empty database of its own, as the

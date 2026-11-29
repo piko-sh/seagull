@@ -32,6 +32,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"seagull.sh/seagull/internal/testkit/engineprofile"
 	"seagull.sh/seagull/internal/testkit/fuzzcase"
 	"seagull.sh/seagull/sdk/dialect"
 	"seagull.sh/seagull/sdk/schema"
@@ -85,9 +86,9 @@ type fuzzSchemaIndex struct {
 // Panics in the watchdog callback if replay ignores cancellation.
 func runFuzzMigrationSequence(t *testing.T, suite FuzzSuite, model fuzzcase.Migration, metadata *sync.Once) {
 	t.Helper()
-	ctx, cancel := context.WithTimeoutCause(t.Context(), scaled(databaseInputDeadline), errFuzzInputDeadline)
+	ctx, cancel := withBudget(t.Context(), BudgetInput, errFuzzInputDeadline)
 	defer cancel()
-	watchdog := time.AfterFunc(scaled(databaseWatchdogDeadline), func() { panic("migration fuzz input ignored cancellation: " + t.Name()) })
+	watchdog := time.AfterFunc(watchdog(BudgetInput), func() { panic("migration fuzz input ignored cancellation: " + t.Name()) })
 	defer watchdog.Stop()
 	database := suite.Open(t)
 	database.SetMaxOpenConns(1)
@@ -146,9 +147,9 @@ func observeFuzzMigration(ctx context.Context, t *testing.T, database *sql.DB, s
 	var source schema.SchemaSourcePort
 	scope := ""
 	switch {
-	case suite.Engine == engineSQLite:
+	case suite.Engine == engineprofile.SQLite:
 		source = schema_source_sqlite.New(database, suite.Dialect())
-	case isPostgresFamily(suite.Engine):
+	case engineprofile.InFamily(suite.Engine, engineprofile.Postgres):
 		source = schema_source_postgres.New(database, suite.Dialect())
 		scope = fuzzValue(fuzzScalar(ctx, t, database, "SELECT current_schema()"))
 	default:

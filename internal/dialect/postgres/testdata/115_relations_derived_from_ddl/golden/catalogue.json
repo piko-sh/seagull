@@ -244,6 +244,13 @@
                 "Category": "integer",
                 "EngineName": "int8",
                 "Width": 64
+              },
+              "Source": {
+                "Column": "id",
+                "Table": {
+                  "Name": "invoices",
+                  "Schema": "billing"
+                }
               }
             },
             {
@@ -256,6 +263,13 @@
               "SQLType": {
                 "Category": "decimal",
                 "EngineName": "numeric"
+              },
+              "Source": {
+                "Column": "total",
+                "Table": {
+                  "Name": "invoices",
+                  "Schema": "billing"
+                }
               }
             }
           ],
@@ -548,6 +562,13 @@
               "SQLType": {
                 "Category": "text",
                 "EngineName": "text"
+              },
+              "Source": {
+                "Column": "note",
+                "Table": {
+                  "Name": "readings",
+                  "Schema": "public"
+                }
               }
             }
           ],
@@ -632,6 +653,13 @@
               "SQLType": {
                 "Category": "text",
                 "EngineName": "text"
+              },
+              "Source": {
+                "Column": "note",
+                "Table": {
+                  "Name": "readings",
+                  "Schema": "public"
+                }
               }
             }
           ],

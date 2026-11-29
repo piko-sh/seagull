@@ -17,7 +17,35 @@
 # oppression. We built this to empower people, not to enable those who would
 # strip others of their rights and dignity.
 
-# Record the fuzz coordinator before replacing this wrapper with its test binary.
-set -euo pipefail
-printf '%s\n' "$$" > "${SEAGULL_FUZZ_COORDINATOR_PID:?Missing coordinator file}"
-exec "$@"
+# hack/lib/fuzz-exec.sh - Record the fuzz coordinator, then run the test binary
+#
+# Go runs each fuzz test binary through this wrapper with
+# -exec='bash hack/lib/fuzz-exec.sh'. It records its own process ID, which
+# becomes the coordinator's once exec replaces the wrapper with the binary, so
+# the campaign can interrupt exactly that process.
+#
+# The wrapper does not source lib/init.sh: that would change the test binary's
+# working directory to the repository root and load libraries on every launch.
+# It sets the same strict options itself.
+#
+# Usage:
+#   bash ./hack/lib/fuzz-exec.sh <test binary> [arguments]
+#
+# Environment:
+#   SEAGULL_FUZZ_COORDINATOR_PID - File that receives the coordinator process ID
+
+set -o errexit
+set -o nounset
+set -o pipefail
+
+# main records the coordinator before replacing this wrapper with its test binary.
+# Globals:
+#   SEAGULL_FUZZ_COORDINATOR_PID - Read
+# Arguments:
+#   $@ - Test binary and its arguments
+main() {
+    printf '%s\n' "$$" > "${SEAGULL_FUZZ_COORDINATOR_PID:?Missing coordinator file}"
+    exec "$@"
+}
+
+main "$@"

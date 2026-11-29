@@ -64,19 +64,22 @@ func TestValidateStaysSmallAndFastForManyDatabases(t *testing.T) {
 }
 
 func TestValidateOutputDirectoriesGrowsLinearly(t *testing.T) {
-	nested := func(count int) []Database {
+	t.Parallel()
+
+	const smallerCount, largerCount = 5_000, 20_000
+	comparisons := func(count int) int {
 		databases := make([]Database, 0, count)
 		for index := range count {
 			databases = append(databases, Database{Name: fmt.Sprintf("d%d", index), Go: Go{Out: fmt.Sprintf("gen/%d/%d", index%7, index)}})
 		}
-		return databases
+		counted := 0
+		_ = outputDirectoryProblems(databases, "", &counted)
+		return counted
 	}
-	smaller, larger := nested(5_000), nested(20_000)
+	pairs := func(count int) int { return count * (count - 1) / 2 }
 
-	scaling.Linear(t,
-		func() { _ = validateOutputDirectories(smaller, "") },
-		func() { _ = validateOutputDirectories(larger, "") },
-	)
+	scaling.LinearCount(t, comparisons(smallerCount), comparisons(largerCount))
+	require.False(t, scaling.GrowsLinearly(pairs(smallerCount), pairs(largerCount)), "comparing every pair would fail the check")
 }
 
 func TestValidateReportsTheFirstProblemsAndCountsTheRest(t *testing.T) {
@@ -101,7 +104,7 @@ func TestValidateReportsTheFirstProblemsAndCountsTheRest(t *testing.T) {
 			for index := range testCase.problems {
 				config.Databases = append(config.Databases, Database{
 					Name: fmt.Sprintf("d%d", index), Dialect: "sqlite",
-					Go:      Go{Package: "Bad", Driver: "database/sql", Out: fmt.Sprintf("out/%d", index)},
+					Go:      Go{Package: "1bad", Driver: "database/sql", Out: fmt.Sprintf("out/%d", index)},
 					Migrate: Migrate{Namespace: "sgl"},
 				})
 			}
@@ -109,7 +112,7 @@ func TestValidateReportsTheFirstProblemsAndCountsTheRest(t *testing.T) {
 			err := config.Validate()
 
 			require.ErrorIs(t, err, ErrInvalid)
-			require.Equal(t, min(testCase.problems, maxReportedProblems), strings.Count(err.Error(), `go.package "Bad"`))
+			require.Equal(t, min(testCase.problems, maxReportedProblems), strings.Count(err.Error(), `go.package "1bad"`))
 			if testCase.contains != "" {
 				require.ErrorContains(t, err, testCase.contains)
 			}
@@ -193,8 +196,12 @@ func TestValidateRefusesGeneratedCodeOptionsItCannotUse(t *testing.T) {
 	}{
 		{name: "an unknown json case", goBlock: `{ json_tags: { case: kebab } }`, problem: `go.json_tags.case "kebab" must be snake, camel or pascal`},
 		{name: "json among the struct tags", goBlock: `{ struct_tags: { json: "{name}" } }`, problem: "go.struct_tags cannot give json"},
-		{name: "an interface name that is no identifier", goBlock: `{ interface: { enabled: true, name: "My Querier" } }`, problem: `go.interface.name "My Querier" is not a Go identifier`},
-		{name: "struct tags on a SQL type override", goBlock: `{ types: { overrides: [ { sql: uuid, struct_tags: { validate: uuid } } ] } }`, problem: `struct_tags apply to a column override, not to sql "uuid"`},
+		{name: "an interface name that is no identifier", goBlock: `{ interface: { enabled: true, name: "My Querier" } }`, problem: `go.interface.name "My Querier" must be a Go identifier`},
+		{name: "struct tags on a SQL type override", goBlock: `{ types: { overrides: [ { sql: uuid, struct_tags: { validate: uuid } } ] } }`, problem: `struct_tags can only be set on a column override`},
+		{name: "a struct tag key a tag cannot hold", goBlock: `{ struct_tags: { "my key": "{name}" } }`, problem: "database \"app\": go.struct_tags "},
+		{name: "a query-names file that is no Go file", goBlock: `{ query_names: { enabled: true, file: names, func: QueryName } }`, problem: `go.query_names.file "names" must be a plain .go file name`},
+		{name: "a query-names function that is no identifier", goBlock: `{ query_names: { enabled: true, file: names.go, func: "1Name" } }`, problem: `go.query_names.func "1Name" must be a Go identifier other than the blank identifier`},
+		{name: "a package that is the blank identifier", goBlock: `{ package: _ }`, problem: `go.package "_" must be a Go identifier other than the blank identifier`},
 	} {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
@@ -204,6 +211,28 @@ func TestValidateRefusesGeneratedCodeOptionsItCannotUse(t *testing.T) {
 
 			require.ErrorIs(t, err, ErrInvalid)
 			require.ErrorContains(t, err, testCase.problem)
+		})
+	}
+}
+
+func TestValidateAcceptsWhatTheLibraryAccepts(t *testing.T) {
+	t.Parallel()
+
+	for _, testCase := range []struct {
+		name    string
+		goBlock string
+	}{
+		{name: "a package name with capitals", goBlock: `{ package: Store }`},
+		{name: "an interface name outside ASCII", goBlock: `{ interface: { enabled: true, name: "Querïer" } }`},
+		{name: "a json case the library names", goBlock: `{ json_tags: { case: camel } }`},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			data := "databases:\n  - name: app\n    dialect: postgres\n    go: " + testCase.goBlock + "\n"
+			_, err := Parse([]byte(data), false)
+
+			require.NoError(t, err)
 		})
 	}
 }
@@ -242,10 +271,10 @@ databases:
 	require.ErrorIs(t, err, ErrInvalid)
 	for _, expected := range []string{
 		"version 2 is not supported",
-		`"Bad-Prefix" must be lower case`,
-		`"sgl" is listed twice`,
+		`directives.prefixes[0] "Bad-Prefix" must match [a-z][a-z0-9_]{0,31}`,
+		`directives.prefixes[2] "sgl" appears more than once`,
 		"dialect is required",
-		`go.package "Not-A-Package"`,
+		`go.package "Not-A-Package" must be a Go identifier other than the blank identifier`,
 		`go.driver "Not A Driver"`,
 		`migrate.lock "sometimes"`,
 		`migrate.namespace "1bad"`,
@@ -254,10 +283,10 @@ databases:
 		"overrides[0]: go, non_null_elements or struct_tags is required",
 		"overrides[1]: set exactly one of sql and column",
 		`column "b" must be table.column`,
-		"custom_functions[0]: name is required",
-		"custom_functions[0]: returns is required",
-		`nullable "maybe"`,
-		"min_args is larger",
+		"custom_functions[0].name is required",
+		"custom_functions[0].returns is required",
+		`custom_functions[0].nullable "maybe" must be null_on_null, never_null or called_on_null`,
+		"custom_functions[0].min_args 3 is larger than the 1 declared arguments",
 		`database "app": the name is used more than once`,
 	} {
 		require.Contains(t, err.Error(), expected)
@@ -275,7 +304,7 @@ func TestValidateCustomFunctionNullability(t *testing.T) {
 	for _, value := range []string{"never", "always", "maybe"} {
 		data := "databases:\n  - name: app\n    dialect: sqlite\n    custom_functions: [ { name: f, returns: text, nullable: " + value + " } ]\n"
 		_, err := Parse([]byte(data), false)
-		require.ErrorContains(t, err, "must be null_on_null, never_null or called_on_null", value)
+		require.ErrorContains(t, err, `custom_functions[0].nullable "`+value+`" must be null_on_null, never_null or called_on_null`)
 	}
 }
 
@@ -291,7 +320,7 @@ func TestValidateCustomFunctionDataAccess(t *testing.T) {
 	for _, value := range []string{"volatile", "writes", "READ_ONLY"} {
 		data := "databases:\n  - name: app\n    dialect: sqlite\n    custom_functions: [ { name: f, returns: text, data_access: " + value + " } ]\n"
 		_, err := Parse([]byte(data), false)
-		require.ErrorContains(t, err, "must be read_only or modifies_data", value)
+		require.ErrorContains(t, err, `custom_functions[0].data_access "`+value+`" must be read_only or modifies_data`)
 	}
 }
 
@@ -362,4 +391,27 @@ databases:
 
 	require.ErrorIs(t, err, ErrInvalid)
 	require.Contains(t, err.Error(), "seeds and migrations need directories of their own")
+}
+
+func TestValidateUsesDerivedMigrationNames(t *testing.T) {
+	t.Parallel()
+
+	for _, testCase := range []struct{ name, namespace, history, field string }{
+		{name: "namespace derives a long lock constraint", namespace: strings.Repeat("a", 57), history: "", field: "migrate.namespace"},
+		{name: "history collides with seed progress", namespace: "acme", history: "ACME_SEEDS_PROGRESS", field: "migrate.history_table"},
+		{name: "distinct history", namespace: "acme", history: "schema_versions", field: ""},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			data := fmt.Sprintf("databases:\n  - name: app\n    dialect: sqlite\n    migrate: {namespace: %q, history_table: %q}\n", testCase.namespace, testCase.history)
+			_, err := Parse([]byte(data), false)
+			if testCase.field == "" {
+				require.NoError(t, err)
+				return
+			}
+			require.ErrorIs(t, err, ErrInvalid)
+			require.ErrorContains(t, err, testCase.field)
+		})
+	}
 }

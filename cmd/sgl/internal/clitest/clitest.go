@@ -125,11 +125,10 @@ func (p *Project) Run(arguments ...string) Result {
 	return p.RunWith(p.tb.Context(), nil, arguments...)
 }
 
-// RunWith runs sgl in the project with a context and extra options, as the stock binary
-// does: the stock drivers are registered first. Standard input is empty, so no command
-// reads the terminal the tests run in.
+// RunWith runs sgl in the project with a context and extra options, registering the stock
+// drivers first as the stock binary does. Standard input is empty, so no command reads
+// the terminal the tests run in.
 //
-// Takes ctx (context.Context) which the command runs under.
 // Takes options ([]cli.Option) which are passed after the stock drivers, streams and
 // directory, so they can replace any of them.
 // Takes arguments (...string) which are the command line after the program name.

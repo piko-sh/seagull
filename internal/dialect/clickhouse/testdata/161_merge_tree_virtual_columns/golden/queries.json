@@ -1,0 +1,316 @@
+[
+  {
+    "Command": "many",
+    "Filename": "virtual_columns.sql",
+    "Line": 1,
+    "Name": "PartsOfEvents",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "events",
+            "Schema": "default"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "UInt64",
+          "Unsigned": true,
+          "Width": 64
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "events",
+        "SourceTable": "events"
+      },
+      {
+        "Name": "_part",
+        "Origin": {
+          "Column": "_part",
+          "Table": {
+            "Name": "events",
+            "Schema": "default"
+          }
+        },
+        "SQLType": {
+          "Category": "text",
+          "EngineName": "String"
+        },
+        "SourceColumn": "_part",
+        "SourceQualifier": "events",
+        "SourceTable": "events"
+      },
+      {
+        "Name": "_part_index",
+        "Origin": {
+          "Column": "_part_index",
+          "Table": {
+            "Name": "events",
+            "Schema": "default"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "UInt64",
+          "Unsigned": true,
+          "Width": 64
+        },
+        "SourceColumn": "_part_index",
+        "SourceQualifier": "events",
+        "SourceTable": "events"
+      },
+      {
+        "Name": "_part_offset",
+        "Origin": {
+          "Column": "_part_offset",
+          "Table": {
+            "Name": "events",
+            "Schema": "default"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "UInt64",
+          "Unsigned": true,
+          "Width": 64
+        },
+        "SourceColumn": "_part_offset",
+        "SourceQualifier": "events",
+        "SourceTable": "events"
+      },
+      {
+        "Name": "_partition_id",
+        "Origin": {
+          "Column": "_partition_id",
+          "Table": {
+            "Name": "events",
+            "Schema": "default"
+          }
+        },
+        "SQLType": {
+          "Category": "text",
+          "EngineName": "String"
+        },
+        "SourceColumn": "_partition_id",
+        "SourceQualifier": "events",
+        "SourceTable": "events"
+      },
+      {
+        "Name": "_partition_value",
+        "Origin": {
+          "Column": "_partition_value",
+          "Table": {
+            "Name": "events",
+            "Schema": "default"
+          }
+        },
+        "SQLType": {
+          "Category": "struct",
+          "EngineName": "Tuple",
+          "StructFields": [
+            {
+              "Name": "_1",
+              "Positional": true,
+              "SQLType": {
+                "Category": "temporal",
+                "EngineName": "Date",
+                "Temporal": "date"
+              }
+            }
+          ]
+        },
+        "SourceColumn": "_partition_value",
+        "SourceQualifier": "events",
+        "SourceTable": "events"
+      },
+      {
+        "Name": "_row_exists",
+        "Origin": {
+          "Column": "_row_exists",
+          "Table": {
+            "Name": "events",
+            "Schema": "default"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "UInt8",
+          "Unsigned": true,
+          "Width": 8
+        },
+        "SourceColumn": "_row_exists",
+        "SourceQualifier": "events",
+        "SourceTable": "events"
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: PartsOfEvents, command: many)\nSELECT id, _part, _part_index, _part_offset, _partition_id, _partition_value, _row_exists FROM events;",
+    "Template": "SELECT ⟨c0:id⟩, ⟨c1:_part⟩, ⟨c2:_part_index⟩, ⟨c3:_part_offset⟩, ⟨c4:_partition_id⟩, ⟨c5:_partition_value⟩, ⟨c6:_row_exists⟩ FROM events;"
+  },
+  {
+    "Command": "many",
+    "Filename": "virtual_columns.sql",
+    "Line": 4,
+    "Name": "TablesOfCounters",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "counters",
+            "Schema": "default"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "UInt64",
+          "Unsigned": true,
+          "Width": 64
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "counters",
+        "SourceTable": "counters"
+      },
+      {
+        "Name": "_table",
+        "Origin": {
+          "Column": "_table",
+          "Table": {
+            "Name": "counters",
+            "Schema": "default"
+          }
+        },
+        "SQLType": {
+          "Category": "text",
+          "EngineName": "String"
+        },
+        "SourceColumn": "_table",
+        "SourceQualifier": "counters",
+        "SourceTable": "counters"
+      },
+      {
+        "Name": "_database",
+        "Origin": {
+          "Column": "_database",
+          "Table": {
+            "Name": "counters",
+            "Schema": "default"
+          }
+        },
+        "SQLType": {
+          "Category": "text",
+          "EngineName": "String"
+        },
+        "SourceColumn": "_database",
+        "SourceQualifier": "counters",
+        "SourceTable": "counters"
+      },
+      {
+        "Name": "_part_uuid",
+        "Origin": {
+          "Column": "_part_uuid",
+          "Table": {
+            "Name": "counters",
+            "Schema": "default"
+          }
+        },
+        "SQLType": {
+          "Category": "uuid",
+          "EngineName": "UUID"
+        },
+        "SourceColumn": "_part_uuid",
+        "SourceQualifier": "counters",
+        "SourceTable": "counters"
+      },
+      {
+        "Name": "_block_number",
+        "Origin": {
+          "Column": "_block_number",
+          "Table": {
+            "Name": "counters",
+            "Schema": "default"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "UInt64",
+          "Unsigned": true,
+          "Width": 64
+        },
+        "SourceColumn": "_block_number",
+        "SourceQualifier": "counters",
+        "SourceTable": "counters"
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: TablesOfCounters, command: many)\nSELECT id, _table, _database, _part_uuid, _block_number FROM counters;",
+    "Template": "SELECT ⟨c0:id⟩, ⟨c1:_table⟩, ⟨c2:_database⟩, ⟨c3:_part_uuid⟩, ⟨c4:_block_number⟩ FROM counters;"
+  },
+  {
+    "Command": "many",
+    "Filename": "virtual_columns.sql",
+    "Line": 7,
+    "Name": "StarLeavesThemOut",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "events",
+            "Schema": "default"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "UInt64",
+          "Unsigned": true,
+          "Width": 64
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "events",
+        "SourceTable": "events"
+      },
+      {
+        "Name": "day",
+        "Origin": {
+          "Column": "day",
+          "Table": {
+            "Name": "events",
+            "Schema": "default"
+          }
+        },
+        "SQLType": {
+          "Category": "temporal",
+          "EngineName": "Date",
+          "Temporal": "date"
+        },
+        "SourceColumn": "day",
+        "SourceQualifier": "events",
+        "SourceTable": "events"
+      },
+      {
+        "Name": "label",
+        "Origin": {
+          "Column": "label",
+          "Table": {
+            "Name": "events",
+            "Schema": "default"
+          }
+        },
+        "SQLType": {
+          "Category": "text",
+          "EngineName": "String"
+        },
+        "SourceColumn": "label",
+        "SourceQualifier": "events",
+        "SourceTable": "events"
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: StarLeavesThemOut, command: many)\nSELECT * FROM events;",
+    "Template": "SELECT ⟨star 0=events.id 1=events.day 2=events.label:*⟩ FROM events;"
+  }
+]

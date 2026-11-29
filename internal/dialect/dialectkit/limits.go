@@ -40,10 +40,11 @@ const (
 // Limits holds a dialect's parse limits. A field that is not positive selects the
 // default, and one above its ceiling is held at the ceiling.
 type Limits struct {
-	// MaxParseDepth caps how deep a statement may nest; zero selects DefaultMaxParseDepth.
+	// MaxParseDepth caps how deep a statement may nest, and zero selects
+	// DefaultMaxParseDepth.
 	MaxParseDepth int
 
-	// MaxTokensPerStatement caps how many tokens one statement may hold; zero selects
+	// MaxTokensPerStatement caps how many tokens one statement may hold, and zero selects
 	// DefaultMaxTokensPerStatement.
 	MaxTokensPerStatement int
 }
@@ -82,7 +83,7 @@ func (limits Limits) CheckTokens(count int) error {
 
 // WithMaxParseDepth returns the limits with a new parse depth limit.
 //
-// Takes depth (int) which is the new limit; a value below 1 leaves the limits as they
+// Takes depth (int) which is the new limit. A value below 1 leaves the limits as they
 // are, and one above MaxParseDepthCeiling is held at the ceiling.
 //
 // Returns Limits which holds the new limit.
@@ -96,7 +97,7 @@ func (limits Limits) WithMaxParseDepth(depth int) Limits {
 
 // WithMaxTokensPerStatement returns the limits with a new per-statement token budget.
 //
-// Takes count (int) which is the new budget; a value below 1 leaves the limits as they
+// Takes count (int) which is the new budget. A value below 1 leaves the limits as they
 // are, and one above MaxTokensPerStatementCeiling is held at the ceiling.
 //
 // Returns Limits which holds the new budget.
@@ -106,4 +107,20 @@ func (limits Limits) WithMaxTokensPerStatement(count int) Limits {
 	}
 	limits.MaxTokensPerStatement = min(count, MaxTokensPerStatementCeiling)
 	return limits
+}
+
+// CheckWindow checks a statement's retained token count and its splitter's truncation
+// flag. Dialects keep the budget named by their public errors when a statement is parsed
+// and analysed with different limits.
+//
+// Takes count (int) which is the number of retained tokens.
+// Takes truncated (bool) which reports a statement whose remaining tokens were omitted.
+// Takes truncatedLimit (int) which names the applicable limit in the truncation error.
+//
+// Returns error which wraps ErrTokenBudget when the statement exceeds its budget.
+func (limits Limits) CheckWindow(count int, truncated bool, truncatedLimit int) error {
+	if truncated {
+		return TokenBudgetExceeded(truncatedLimit)
+	}
+	return limits.CheckTokens(count)
 }

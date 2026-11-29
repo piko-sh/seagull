@@ -46,12 +46,12 @@ const (
 //
 // A directive comment, `-- <prefix>(`, `-- <prefix>.<role>(` or `-- <anchor> as
 // <prefix>.<role>`, written with an alias of prefixes is rewritten to the canonical
-// prefix. Its spacing is normalised: one space after the comment opener, single spaces
+// prefix. Its spacing is normalised to one space after the comment opener, single spaces
 // between tokens, none inside brackets or before a comma, and one after a comma. The
-// comment lines directly below a directive whose brackets stay open continue it; they
+// comment lines directly below a directive whose brackets stay open continue it. They
 // keep their indentation after the comment opener and are normalised the same way. The
 // file is read under the lexicon's rules, so a line inside a string, a quoted identifier,
-// a dollar-quoted body or a block comment is never touched; quoted directive values
+// a dollar-quoted body or a block comment is never touched. Quoted directive values
 // follow the directive grammar, in which a backslash escapes the byte after it. Text
 // after a directive's closing parenthesis is preserved apart from trailing whitespace.
 // Quoted values and comments that are not directives are unchanged. Line endings are
@@ -159,7 +159,7 @@ func canonicalHead(text string, prefixes namespace.Set) (string, bool) {
 	return canonicalParameter(text, prefixes)
 }
 
-// opensCall reports whether the text after a prefix opens a directive call: `(` or
+// opensCall reports whether the text after a prefix opens a directive call with `(` or
 // `.<role>(`.
 //
 // Takes rest (string) which is the text after the prefix.

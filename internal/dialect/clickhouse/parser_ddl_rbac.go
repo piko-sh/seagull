@@ -44,114 +44,94 @@ const (
 
 	// keywordProfile is the RBAC object keyword for SETTINGS PROFILE statements.
 	keywordProfile = "PROFILE"
-
-	// engineKeyUserName is the EngineSpecific key under which a parsed user name is kept.
-	engineKeyUserName = "USER_NAME"
-
-	// engineKeyRoleName is the EngineSpecific key under which a parsed role name is kept.
-	engineKeyRoleName = "ROLE_NAME"
-
-	// engineKeyPolicyName is the EngineSpecific key under which a parsed policy name is
-	// stored.
-	engineKeyPolicyName = "POLICY_NAME"
-
-	// engineKeyQuotaName is the EngineSpecific key under which a parsed quota name is
-	// stored.
-	engineKeyQuotaName = "QUOTA_NAME"
-
-	// engineKeyProfileName is the EngineSpecific key under which a parsed profile name is
-	// stored.
-	engineKeyProfileName = "PROFILE_NAME"
-
-	// engineKeyRBACKind is the EngineSpecific key recording the GRANT or REVOKE kind.
-	engineKeyRBACKind = "RBAC_KIND"
 )
 
 // parseCreateUser handles `CREATE USER [IF NOT EXISTS | OR REPLACE] name [, ...] [...]`.
 //
-// Returns *ast.CatalogueMutation which is the parsed CREATE USER mutation.
+// Returns *ast.SchemaChange which is the parsed CREATE USER mutation.
 // Returns error when the statement cannot be parsed.
-func (p *parser) parseCreateUser() (*ast.CatalogueMutation, error) {
-	return p.parseRBACCreate(keywordUser, ast.MutationCreateUser, engineKeyUserName)
+func (p *parser) parseCreateUser() (*ast.SchemaChange, error) {
+	return p.parseRBACCreate(keywordUser, &ast.CreateUser{})
 }
 
 // parseCreateRole handles `CREATE ROLE [IF NOT EXISTS | OR REPLACE] name [, ...] [...]`.
 //
-// Returns *ast.CatalogueMutation which is the parsed CREATE ROLE mutation.
+// Returns *ast.SchemaChange which is the parsed CREATE ROLE mutation.
 // Returns error when the statement cannot be parsed.
-func (p *parser) parseCreateRole() (*ast.CatalogueMutation, error) {
-	return p.parseRBACCreate(keywordRole, ast.MutationCreateRole, engineKeyRoleName)
+func (p *parser) parseCreateRole() (*ast.SchemaChange, error) {
+	return p.parseRBACCreate(keywordRole, &ast.CreateRole{})
 }
 
 // parseCreatePolicy handles `CREATE [ROW] POLICY [IF NOT EXISTS | OR REPLACE] name [,
 // ...] [...]`.
 //
-// Returns *ast.CatalogueMutation which is the parsed CREATE POLICY mutation.
+// Returns *ast.SchemaChange which is the parsed CREATE POLICY mutation.
 // Returns error when the statement cannot be parsed.
-func (p *parser) parseCreatePolicy() (*ast.CatalogueMutation, error) {
+func (p *parser) parseCreatePolicy() (*ast.SchemaChange, error) {
 	if _, err := p.ExpectKeyword(keywordCreate); err != nil {
 		return nil, err
 	}
 	p.skipCreatePrefixesInParser()
 	p.MatchKeyword(keywordRow)
-	return p.captureRBACPolicyOrProfile(keywordPolicy, ast.MutationCreatePolicy, engineKeyPolicyName, true)
+	return p.captureRBACPolicyOrProfile(keywordPolicy, &ast.CreatePolicy{}, true)
 }
 
 // parseCreateQuota handles `CREATE QUOTA [IF NOT EXISTS | OR REPLACE] name [, ...]
 // [...]`.
 //
-// Returns *ast.CatalogueMutation which is the parsed CREATE QUOTA mutation.
+// Returns *ast.SchemaChange which is the parsed CREATE QUOTA mutation.
 // Returns error when the statement cannot be parsed.
-func (p *parser) parseCreateQuota() (*ast.CatalogueMutation, error) {
-	return p.parseRBACCreate(keywordQuota, ast.MutationCreateQuota, engineKeyQuotaName)
+func (p *parser) parseCreateQuota() (*ast.SchemaChange, error) {
+	return p.parseRBACCreate(keywordQuota, &ast.CreateQuota{})
 }
 
 // parseCreateSettingsProfile handles `CREATE SETTINGS PROFILE [IF NOT EXISTS | OR
 // REPLACE] name [, ...] [...]`.
 //
-// Returns *ast.CatalogueMutation which is the parsed CREATE SETTINGS PROFILE mutation.
+// Returns *ast.SchemaChange which is the parsed CREATE SETTINGS PROFILE mutation.
 // Returns error when the statement cannot be parsed.
-func (p *parser) parseCreateSettingsProfile() (*ast.CatalogueMutation, error) {
+func (p *parser) parseCreateSettingsProfile() (*ast.SchemaChange, error) {
 	if _, err := p.ExpectKeyword(keywordCreate); err != nil {
 		return nil, err
 	}
 	p.skipCreatePrefixesInParser()
 	p.MatchKeyword(keywordSettings)
-	return p.captureRBACPolicyOrProfile(keywordProfile, ast.MutationCreateSettingsProfile, engineKeyProfileName, true)
+	return p.captureRBACPolicyOrProfile(keywordProfile, &ast.CreateSettingsProfile{}, true)
 }
 
 // captureRBACPolicyOrProfile consolidates the parse-name-and-body step shared by the
 // POLICY and PROFILE variants of CREATE, ALTER, and DROP.
 //
-// When isCreate is true the modifier branch matches matchIfNotExists (CREATE); otherwise
-// it matches matchIfExists (ALTER and DROP).
+// When isCreate is true the modifier branch matches MatchIfNotExists (CREATE). Otherwise
+// it matches MatchIfExists (ALTER and DROP).
 //
 // Takes objectKeyword (string) which is the trailing object word (POLICY or PROFILE).
-// Takes kind (ast.MutationKind) which is the mutation kind to emit.
-// Takes nameKey (string) which is the EngineSpecific key under which to store the name.
+// Takes operation (ast.AccessOperation) which receives the parsed access clause.
 // Takes isCreate (bool) which selects the CREATE rather than the ALTER/DROP modifier
 // shape.
 //
-// Returns *ast.CatalogueMutation which is the parsed mutation.
+// Returns *ast.SchemaChange which is the parsed mutation.
 // Returns error when the object keyword is missing or the name cannot be parsed.
-func (p *parser) captureRBACPolicyOrProfile(objectKeyword string, kind ast.MutationKind, nameKey string, isCreate bool) (*ast.CatalogueMutation, error) {
+func (p *parser) captureRBACPolicyOrProfile(objectKeyword string, operation ast.AccessOperation, isCreate bool) (*ast.SchemaChange, error) {
 	if !p.MatchKeyword(objectKeyword) {
 		return nil, dialectkit.NewParseError(p.Current(), "expected "+objectKeyword)
 	}
 	ifExists := false
+	var err error
 	if isCreate {
-		p.matchRBACCreateModifiers()
+		err = p.matchRBACCreateModifiers()
 	} else {
-		ifExists = p.matchIfExists()
+		ifExists, err = p.MatchIfExists()
+	}
+	if err != nil {
+		return nil, err
 	}
 	name, err := p.parseIdentifierOrKeyword()
 	if err != nil {
 		return nil, err
 	}
-	return ast.NewCatalogueMutation(kind, "", "", ast.WithIfExists(ifExists), ast.WithEngineSpecific(map[string]string{
-		nameKey:                name,
-		engineKeyStatementBody: p.consumeRemainderAsText(),
-	})), nil
+	*operation.AccessObject() = ast.AccessClause{Name: name, IfExists: ifExists, Body: p.consumeRemainderAsText(), Cluster: ""}
+	return ast.NewSchemaChange(operation), nil
 }
 
 // matchRBACCreateModifiers consumes the optional create modifier that ClickHouse RBAC
@@ -159,26 +139,28 @@ func (p *parser) captureRBACPolicyOrProfile(objectKeyword string, kind ast.Mutat
 // REPLACE] name`.
 //
 // The pre-keyword skipCreatePrefixesInParser only covers the `CREATE OR REPLACE TABLE`
-// shape used by tables and views; for RBAC the modifier follows the keyword, so without
+// shape used by tables and views. For RBAC the modifier follows the keyword, so without
 // this consume `OR REPLACE` would be misread as the object name. Only one of the two
 // modifiers is legal, so a single branch suffices.
-func (p *parser) matchRBACCreateModifiers() {
+//
+// Returns error when OR is not followed by REPLACE, or IF by NOT EXISTS.
+func (p *parser) matchRBACCreateModifiers() error {
 	if p.MatchKeyword("OR") {
-		p.MatchKeyword("REPLACE")
-		return
+		_, err := p.ExpectKeyword("REPLACE")
+		return err
 	}
-	p.matchIfNotExists()
+	_, err := p.MatchIfNotExists()
+	return err
 }
 
 // parseRBACCreate is the shared body of the RBAC CREATE handlers (USER, ROLE, QUOTA).
 //
 // Takes objectKeyword (string) which is the object word to match after CREATE.
-// Takes kind (ast.MutationKind) which is the mutation kind to emit.
-// Takes nameKey (string) which is the EngineSpecific key under which to store the name.
+// Takes operation (ast.AccessOperation) which receives the parsed access clause.
 //
-// Returns *ast.CatalogueMutation which is the parsed CREATE mutation.
+// Returns *ast.SchemaChange which is the parsed CREATE mutation.
 // Returns error when the object keyword is missing or the name cannot be parsed.
-func (p *parser) parseRBACCreate(objectKeyword string, kind ast.MutationKind, nameKey string) (*ast.CatalogueMutation, error) {
+func (p *parser) parseRBACCreate(objectKeyword string, operation ast.AccessOperation) (*ast.SchemaChange, error) {
 	if _, err := p.ExpectKeyword(keywordCreate); err != nil {
 		return nil, err
 	}
@@ -186,199 +168,192 @@ func (p *parser) parseRBACCreate(objectKeyword string, kind ast.MutationKind, na
 	if !p.MatchKeyword(objectKeyword) {
 		return nil, dialectkit.NewParseError(p.Current(), "expected "+objectKeyword)
 	}
-	p.matchRBACCreateModifiers()
+	if err := p.matchRBACCreateModifiers(); err != nil {
+		return nil, err
+	}
 	name, err := p.parseIdentifierOrKeyword()
 	if err != nil {
 		return nil, err
 	}
-	return ast.NewCatalogueMutation(kind, "", "", ast.WithEngineSpecific(map[string]string{
-		nameKey:                name,
-		engineKeyStatementBody: p.consumeRemainderAsText(),
-	})), nil
+	*operation.AccessObject() = ast.AccessClause{Name: name, Body: p.consumeRemainderAsText(), Cluster: "", IfExists: false}
+	return ast.NewSchemaChange(operation), nil
 }
 
 // parseAlterUser handles `ALTER USER [IF EXISTS] name [, ...] [...]`.
 //
-// Returns *ast.CatalogueMutation which is the parsed ALTER USER mutation.
+// Returns *ast.SchemaChange which is the parsed ALTER USER mutation.
 // Returns error when the statement cannot be parsed.
-func (p *parser) parseAlterUser() (*ast.CatalogueMutation, error) {
-	return p.parseRBACAlter(keywordUser, ast.MutationAlterUser, engineKeyUserName)
+func (p *parser) parseAlterUser() (*ast.SchemaChange, error) {
+	return p.parseRBACAlter(keywordUser, &ast.AlterUser{})
 }
 
 // parseAlterRole handles `ALTER ROLE [IF EXISTS] name [, ...] [...]`.
 //
-// Returns *ast.CatalogueMutation which is the parsed ALTER ROLE mutation.
+// Returns *ast.SchemaChange which is the parsed ALTER ROLE mutation.
 // Returns error when the statement cannot be parsed.
-func (p *parser) parseAlterRole() (*ast.CatalogueMutation, error) {
-	return p.parseRBACAlter(keywordRole, ast.MutationAlterRole, engineKeyRoleName)
+func (p *parser) parseAlterRole() (*ast.SchemaChange, error) {
+	return p.parseRBACAlter(keywordRole, &ast.AlterRole{})
 }
 
 // parseAlterPolicy handles `ALTER [ROW] POLICY [IF EXISTS] name [, ...] [...]`.
 //
-// Returns *ast.CatalogueMutation which is the parsed ALTER POLICY mutation.
+// Returns *ast.SchemaChange which is the parsed ALTER POLICY mutation.
 // Returns error when the statement cannot be parsed.
-func (p *parser) parseAlterPolicy() (*ast.CatalogueMutation, error) {
+func (p *parser) parseAlterPolicy() (*ast.SchemaChange, error) {
 	if _, err := p.ExpectKeyword("ALTER"); err != nil {
 		return nil, err
 	}
 	p.MatchKeyword(keywordRow)
-	return p.captureRBACPolicyOrProfile(keywordPolicy, ast.MutationAlterPolicy, engineKeyPolicyName, false)
+	return p.captureRBACPolicyOrProfile(keywordPolicy, &ast.AlterPolicy{}, false)
 }
 
 // parseAlterQuota handles `ALTER QUOTA [IF EXISTS] name [, ...] [...]`.
 //
-// Returns *ast.CatalogueMutation which is the parsed ALTER QUOTA mutation.
+// Returns *ast.SchemaChange which is the parsed ALTER QUOTA mutation.
 // Returns error when the statement cannot be parsed.
-func (p *parser) parseAlterQuota() (*ast.CatalogueMutation, error) {
-	return p.parseRBACAlter(keywordQuota, ast.MutationAlterQuota, engineKeyQuotaName)
+func (p *parser) parseAlterQuota() (*ast.SchemaChange, error) {
+	return p.parseRBACAlter(keywordQuota, &ast.AlterQuota{})
 }
 
 // parseAlterSettingsProfile handles `ALTER SETTINGS PROFILE [IF EXISTS] name [, ...]
 // [...]`.
 //
-// Returns *ast.CatalogueMutation which is the parsed ALTER SETTINGS PROFILE mutation.
+// Returns *ast.SchemaChange which is the parsed ALTER SETTINGS PROFILE mutation.
 // Returns error when the statement cannot be parsed.
-func (p *parser) parseAlterSettingsProfile() (*ast.CatalogueMutation, error) {
+func (p *parser) parseAlterSettingsProfile() (*ast.SchemaChange, error) {
 	if _, err := p.ExpectKeyword("ALTER"); err != nil {
 		return nil, err
 	}
 	p.MatchKeyword(keywordSettings)
-	return p.captureRBACPolicyOrProfile(keywordProfile, ast.MutationAlterSettingsProfile, engineKeyProfileName, false)
+	return p.captureRBACPolicyOrProfile(keywordProfile, &ast.AlterSettingsProfile{}, false)
 }
 
 // parseRBACAlter is the shared body of the RBAC ALTER handlers (USER, ROLE, QUOTA).
 //
 // Takes objectKeyword (string) which is the object word to match after ALTER.
-// Takes kind (ast.MutationKind) which is the mutation kind to emit.
-// Takes nameKey (string) which is the EngineSpecific key under which to store the name.
+// Takes operation (ast.AccessOperation) which receives the parsed access clause.
 //
-// Returns *ast.CatalogueMutation which is the parsed ALTER mutation.
+// Returns *ast.SchemaChange which is the parsed ALTER mutation.
 // Returns error when the object keyword is missing or the name cannot be parsed.
-func (p *parser) parseRBACAlter(objectKeyword string, kind ast.MutationKind, nameKey string) (*ast.CatalogueMutation, error) {
-	return p.parseRBACAlterOrDrop("ALTER", objectKeyword, kind, nameKey)
+func (p *parser) parseRBACAlter(objectKeyword string, operation ast.AccessOperation) (*ast.SchemaChange, error) {
+	return p.parseRBACAlterOrDrop("ALTER", objectKeyword, operation)
 }
 
 // parseDropUser handles `DROP USER [IF EXISTS] name [, ...] [ON CLUSTER c]`.
 //
-// Returns *ast.CatalogueMutation which is the parsed DROP USER mutation.
+// Returns *ast.SchemaChange which is the parsed DROP USER mutation.
 // Returns error when the statement cannot be parsed.
-func (p *parser) parseDropUser() (*ast.CatalogueMutation, error) {
-	return p.parseRBACDrop(keywordUser, ast.MutationDropUser, engineKeyUserName)
+func (p *parser) parseDropUser() (*ast.SchemaChange, error) {
+	return p.parseRBACDrop(keywordUser, &ast.DropUser{})
 }
 
 // parseDropRole handles `DROP ROLE [IF EXISTS] name [, ...] [ON CLUSTER c]`.
 //
-// Returns *ast.CatalogueMutation which is the parsed DROP ROLE mutation.
+// Returns *ast.SchemaChange which is the parsed DROP ROLE mutation.
 // Returns error when the statement cannot be parsed.
-func (p *parser) parseDropRole() (*ast.CatalogueMutation, error) {
-	return p.parseRBACDrop(keywordRole, ast.MutationDropRole, engineKeyRoleName)
+func (p *parser) parseDropRole() (*ast.SchemaChange, error) {
+	return p.parseRBACDrop(keywordRole, &ast.DropRole{})
 }
 
 // parseDropPolicy handles `DROP [ROW] POLICY [IF EXISTS] name [, ...] [...]`.
 //
-// Returns *ast.CatalogueMutation which is the parsed DROP POLICY mutation.
+// Returns *ast.SchemaChange which is the parsed DROP POLICY mutation.
 // Returns error when the statement cannot be parsed.
-func (p *parser) parseDropPolicy() (*ast.CatalogueMutation, error) {
+func (p *parser) parseDropPolicy() (*ast.SchemaChange, error) {
 	if _, err := p.ExpectKeyword(keywordDrop); err != nil {
 		return nil, err
 	}
 	p.MatchKeyword(keywordRow)
-	return p.captureRBACPolicyOrProfile(keywordPolicy, ast.MutationDropPolicy, engineKeyPolicyName, false)
+	return p.captureRBACPolicyOrProfile(keywordPolicy, &ast.DropPolicy{}, false)
 }
 
 // parseDropQuota handles `DROP QUOTA [IF EXISTS] name [, ...] [ON CLUSTER c]`.
 //
-// Returns *ast.CatalogueMutation which is the parsed DROP QUOTA mutation.
+// Returns *ast.SchemaChange which is the parsed DROP QUOTA mutation.
 // Returns error when the statement cannot be parsed.
-func (p *parser) parseDropQuota() (*ast.CatalogueMutation, error) {
-	return p.parseRBACDrop(keywordQuota, ast.MutationDropQuota, engineKeyQuotaName)
+func (p *parser) parseDropQuota() (*ast.SchemaChange, error) {
+	return p.parseRBACDrop(keywordQuota, &ast.DropQuota{})
 }
 
 // parseDropSettingsProfile handles `DROP SETTINGS PROFILE [IF EXISTS] name [, ...]
 // [...]`.
 //
-// Returns *ast.CatalogueMutation which is the parsed DROP SETTINGS PROFILE mutation.
+// Returns *ast.SchemaChange which is the parsed DROP SETTINGS PROFILE mutation.
 // Returns error when the statement cannot be parsed.
-func (p *parser) parseDropSettingsProfile() (*ast.CatalogueMutation, error) {
+func (p *parser) parseDropSettingsProfile() (*ast.SchemaChange, error) {
 	if _, err := p.ExpectKeyword(keywordDrop); err != nil {
 		return nil, err
 	}
 	p.MatchKeyword(keywordSettings)
-	return p.captureRBACPolicyOrProfile(keywordProfile, ast.MutationDropSettingsProfile, engineKeyProfileName, false)
+	return p.captureRBACPolicyOrProfile(keywordProfile, &ast.DropSettingsProfile{}, false)
 }
 
 // parseRBACDrop is the shared body of the RBAC DROP handlers (USER, ROLE, QUOTA).
 //
 // Takes objectKeyword (string) which is the object word to match after DROP.
-// Takes kind (ast.MutationKind) which is the mutation kind to emit.
-// Takes nameKey (string) which is the EngineSpecific key under which to store the name.
+// Takes operation (ast.AccessOperation) which receives the parsed access clause.
 //
-// Returns *ast.CatalogueMutation which is the parsed DROP mutation.
+// Returns *ast.SchemaChange which is the parsed DROP mutation.
 // Returns error when the object keyword is missing or the name cannot be parsed.
-func (p *parser) parseRBACDrop(objectKeyword string, kind ast.MutationKind, nameKey string) (*ast.CatalogueMutation, error) {
-	return p.parseRBACAlterOrDrop(keywordDrop, objectKeyword, kind, nameKey)
+func (p *parser) parseRBACDrop(objectKeyword string, operation ast.AccessOperation) (*ast.SchemaChange, error) {
+	return p.parseRBACAlterOrDrop(keywordDrop, objectKeyword, operation)
 }
 
 // parseRBACAlterOrDrop consolidates the ALTER and DROP RBAC paths.
 //
-// Both forms use matchIfExists. An optional `ON CLUSTER <name>` clause is captured under
+// Both forms use MatchIfExists. An optional `ON CLUSTER <name>` clause is captured under
 // engineClauseOnCluster before the remainder of the statement is consumed so the cluster
 // qualifier is preserved separately from the trailing statement body.
 //
 // Takes verb (string) which is the leading keyword (ALTER or DROP).
 // Takes objectKeyword (string) which is the object word to match after the verb.
-// Takes kind (ast.MutationKind) which is the mutation kind to emit.
-// Takes nameKey (string) which is the EngineSpecific key under which to store the name.
+// Takes operation (ast.AccessOperation) which receives the parsed access clause.
 //
-// Returns *ast.CatalogueMutation which is the parsed mutation.
+// Returns *ast.SchemaChange which is the parsed mutation.
 // Returns error when the object keyword is missing or the name cannot be parsed.
-func (p *parser) parseRBACAlterOrDrop(verb, objectKeyword string, kind ast.MutationKind, nameKey string) (*ast.CatalogueMutation, error) {
+func (p *parser) parseRBACAlterOrDrop(verb, objectKeyword string, operation ast.AccessOperation) (*ast.SchemaChange, error) {
 	if _, err := p.ExpectKeyword(verb); err != nil {
 		return nil, err
 	}
 	if !p.MatchKeyword(objectKeyword) {
 		return nil, dialectkit.NewParseError(p.Current(), "expected "+objectKeyword)
 	}
-	ifExists := p.matchIfExists()
+	ifExists, err := p.MatchIfExists()
+	if err != nil {
+		return nil, err
+	}
 	name, err := p.parseIdentifierOrKeyword()
 	if err != nil {
 		return nil, err
 	}
-	engineSpecific := map[string]string{
-		nameKey: name,
+	*operation.AccessObject() = ast.AccessClause{
+		Name:     name,
+		Cluster:  p.matchOnCluster(),
+		IfExists: ifExists,
+		Body:     p.consumeRemainderAsText(),
 	}
-	if cluster := p.matchOnCluster(); cluster != "" {
-		engineSpecific[engineClauseOnCluster] = cluster
-	}
-	engineSpecific[engineKeyStatementBody] = p.consumeRemainderAsText()
-	return ast.NewCatalogueMutation(kind, "", "", ast.WithIfExists(ifExists), ast.WithEngineSpecific(engineSpecific)), nil
+	return ast.NewSchemaChange(operation), nil
 }
 
 // parseGrant handles `GRANT priv [, ...] ON target TO principal [, ...] [WITH GRANT
 // OPTION]`.
 //
-// Returns *ast.CatalogueMutation which is the parsed GRANT mutation.
+// Returns *ast.SchemaChange which is the parsed GRANT mutation.
 // Returns error when the statement cannot be parsed.
-func (p *parser) parseGrant() (*ast.CatalogueMutation, error) {
+func (p *parser) parseGrant() (*ast.SchemaChange, error) {
 	if _, err := p.ExpectKeyword("GRANT"); err != nil {
 		return nil, err
 	}
-	return ast.NewCatalogueMutation(ast.MutationGrantManagement, "", "", ast.WithEngineSpecific(map[string]string{
-		engineKeyRBACKind:      "GRANT",
-		engineKeyStatementBody: p.consumeRemainderAsText(),
-	})), nil
+	return ast.NewSchemaChange(&ast.Grant{Body: p.consumeRemainderAsText()}), nil
 }
 
 // parseRevoke handles `REVOKE priv [, ...] ON target FROM principal [, ...]`.
 //
-// Returns *ast.CatalogueMutation which is the parsed REVOKE mutation.
+// Returns *ast.SchemaChange which is the parsed REVOKE mutation.
 // Returns error when the statement cannot be parsed.
-func (p *parser) parseRevoke() (*ast.CatalogueMutation, error) {
+func (p *parser) parseRevoke() (*ast.SchemaChange, error) {
 	if _, err := p.ExpectKeyword("REVOKE"); err != nil {
 		return nil, err
 	}
-	return ast.NewCatalogueMutation(ast.MutationGrantManagement, "", "", ast.WithEngineSpecific(map[string]string{
-		engineKeyRBACKind:      "REVOKE",
-		engineKeyStatementBody: p.consumeRemainderAsText(),
-	})), nil
+	return ast.NewSchemaChange(&ast.Revoke{Body: p.consumeRemainderAsText()}), nil
 }

@@ -149,7 +149,7 @@ func TestScopeChainUsingColumnNullability(t *testing.T) {
 		{name: "inner join takes the left column", joinKind: ast.JoinInner, wantNullable: false, wantSource: "a"},
 		{name: "left join keeps the left column", joinKind: ast.JoinLeft, wantNullable: false, wantSource: "a"},
 		{name: "right join takes the right column", joinKind: ast.JoinRight, wantNullable: false, wantSource: "b"},
-		{name: "full join coalesces both nullable sides", joinKind: ast.JoinFull, wantNullable: true, wantSource: ""},
+		{name: "full join of keys that are never NULL coalesces them", joinKind: ast.JoinFull, wantNullable: false, wantSource: ""},
 	}
 
 	for _, testCase := range tests {
@@ -253,7 +253,7 @@ func registerRelation(scope *ScopeChain, relation registeredRelation) {
 	columns := []ast.ScopedColumn{scopedColumn("id", sqlmodel.TypeCategoryInteger, false)}
 	switch relation.kind {
 	case "cte":
-		scope.AddCTEAsTable(relation.alias, columns, relation.joinKind)
+		scope.AddCTEAsTable(relation.alias, &ResolvedCTE{columns: columns}, relation.joinKind)
 	case "derived":
 		scope.AddDerivedTable(DerivedTableReference{Alias: relation.alias, Columns: columns, JoinKind: relation.joinKind, Source: DerivedSourceSubquery})
 	default:

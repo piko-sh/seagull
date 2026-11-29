@@ -16,11 +16,11 @@
 // oppression. We built this to empower people, not to enable those who would
 // strip others of their rights and dignity.
 
-// Package preset holds the form of a preset the generation stages consume: the directive
-// prefixes, the generated-file header, the helper and error prefixes, the type slots and
-// the optional query-names file, with the defaults and the rules that decide whether they
-// can be used.
+// Package preset holds the form of a preset the generation stages consume. It covers the
+// directive prefixes, the generated-file header, the helper and error prefixes, the type
+// slots and the optional query-names file, with the defaults and the rules that decide
+// whether they can be used.
 //
-// The public Preset is defined in the app package, which converts it to Settings; this
+// The public Preset is defined in the app package, which converts it to Settings. This
 // package never names it.
 package preset

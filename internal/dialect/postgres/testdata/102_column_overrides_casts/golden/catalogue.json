@@ -22,11 +22,18 @@
               }
             },
             {
-              "GeneratedKind": "none",
-              "GoTypeOverride": {
-                "Name": "Addr",
-                "Package": "net/netip"
+              "Declaration": {
+                "Filename": "001_hosts.up.sql",
+                "Span": {
+                  "Column": 36,
+                  "EndColumn": 52,
+                  "EndLine": 1,
+                  "Line": 1
+                },
+                "Target": "hosts.addr",
+                "Text": "net/netip.Addr"
               },
+              "GeneratedKind": "none",
               "Name": "addr",
               "Origin": {
                 "Filename": "001_hosts.up.sql"
@@ -38,11 +45,18 @@
               }
             },
             {
-              "GeneratedKind": "none",
-              "GoTypeOverride": {
-                "Name": "HTML",
-                "Package": "html/template"
+              "Declaration": {
+                "Filename": "001_hosts.up.sql",
+                "Span": {
+                  "Column": 37,
+                  "EndColumn": 57,
+                  "EndLine": 2,
+                  "Line": 2
+                },
+                "Target": "hosts.label",
+                "Text": "html/template.HTML"
               },
+              "GeneratedKind": "none",
               "Name": "label",
               "Origin": {
                 "Filename": "001_hosts.up.sql"
@@ -53,11 +67,18 @@
               }
             },
             {
-              "GeneratedKind": "none",
-              "GoTypeOverride": {
-                "Name": "URL",
-                "Package": "html/template"
+              "Declaration": {
+                "Filename": "001_hosts.up.sql",
+                "Span": {
+                  "Column": 36,
+                  "EndColumn": 55,
+                  "EndLine": 3,
+                  "Line": 3
+                },
+                "Target": "hosts.code",
+                "Text": "html/template.URL"
               },
+              "GeneratedKind": "none",
               "Name": "code",
               "Origin": {
                 "Filename": "001_hosts.up.sql"
@@ -95,5 +116,40 @@
   },
   "SearchPath": [
     "public"
+  ],
+  "TypeDeclarations": [
+    {
+      "Filename": "001_hosts.up.sql",
+      "Span": {
+        "Column": 36,
+        "EndColumn": 52,
+        "EndLine": 1,
+        "Line": 1
+      },
+      "Target": "hosts.addr",
+      "Text": "net/netip.Addr"
+    },
+    {
+      "Filename": "001_hosts.up.sql",
+      "Span": {
+        "Column": 37,
+        "EndColumn": 57,
+        "EndLine": 2,
+        "Line": 2
+      },
+      "Target": "hosts.label",
+      "Text": "html/template.HTML"
+    },
+    {
+      "Filename": "001_hosts.up.sql",
+      "Span": {
+        "Column": 36,
+        "EndColumn": 55,
+        "EndLine": 3,
+        "Line": 3
+      },
+      "Target": "hosts.code",
+      "Text": "html/template.URL"
+    }
   ]
 }

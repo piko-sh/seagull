@@ -27,7 +27,7 @@ import (
 	"seagull.sh/seagull/examples/sqlite/040_sqlite_extensions/internal/store"
 )
 
-// places is the harbour guide. Each place covers a box on a map measured in metres;
+// places is the harbour guide. Each place covers a box on a map measured in metres, and
 // R*Tree stores coordinates as 32-bit floats, which hold whole numbers like these
 // exactly.
 var places = []store.AddPlaceParams{
@@ -78,7 +78,7 @@ var places = []store.AddPlaceParams{
 func run(ctx context.Context, database *sql.DB, output io.Writer) error {
 	queries := store.New(database)
 
-	// tag_count is a generated column: SQLite works it out from tags, and RETURNING hands it
+	// tag_count is a generated column. SQLite works it out from tags, and RETURNING hands it
 	// back. A query that tried to write it would fail, and sgl vet reports Q013 before it
 	// gets that far. The trigger in the migration copies each new place into the FTS5 and
 	// R*Tree tables.
@@ -90,7 +90,7 @@ func run(ctx context.Context, database *sql.DB, output io.Writer) error {
 		fmt.Fprintf(output, "added %d %-16s tag_count=%d\n", added.ID, place.Name, added.TagCount)
 	}
 
-	// FTS5 full-text search: MATCH takes a query in FTS5 syntax, gull* matches any word
+	// FTS5 full-text search. MATCH takes a query in FTS5 syntax, gull* matches any word
 	// starting gull, rank orders the best match first, and snippet marks the matching words.
 	found, err := queries.SearchDescriptions(ctx, "gull*")
 	if err != nil {
@@ -105,7 +105,7 @@ func run(ctx context.Context, database *sql.DB, output io.Writer) error {
 		fmt.Fprintf(output, "  %-12s %s\n", place.Name, excerpt)
 	}
 
-	// R*Tree: which boxes contain a point, answered from the spatial index.
+	// R*Tree answers which boxes contain a point from the spatial index.
 	for _, point := range []store.PlacesAtParams{{X: 12, Y: 4}, {X: 70, Y: 20}} {
 		here, err := queries.PlacesAt(ctx, point)
 		if err != nil {

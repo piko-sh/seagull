@@ -50,8 +50,8 @@ type DialectView struct {
 	// Placeholder is a sample parameter placeholder, such as $1 or ?.
 	Placeholder string `json:"placeholder"`
 
-	// Drivers lists the go.driver values the dialect accepts: database/sql always, pgx for
-	// the PostgreSQL family and clickhouse for ClickHouse.
+	// Drivers lists the go.driver values the dialect accepts, always database/sql, plus pgx
+	// for the PostgreSQL family and clickhouse for ClickHouse.
 	Drivers []string `json:"drivers"`
 
 	// PreparedDrivers lists the drivers among Drivers that take go.prepared.

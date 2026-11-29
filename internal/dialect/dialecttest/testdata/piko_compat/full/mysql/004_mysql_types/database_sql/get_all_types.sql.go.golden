@@ -10,7 +10,7 @@ import (
 	"piko.sh/piko/wdk/maths"
 )
 
-const getalltypes = `SELECT
+const getAllTypes = `SELECT
     id, tiny_col, small_col, medium_col, int_col, big_col,
     float_col, double_col, decimal_col,
     char_col, varchar_col, tinytext_col, text_col, mediumtext_col, longtext_col,
@@ -53,7 +53,7 @@ type GetAllTypesRow struct {
 
 func (queries *Queries) GetAllTypes(ctx context.Context, id int32) (GetAllTypesRow, error) {
 	var row GetAllTypesRow
-	err := queries.reader.QueryRowContext(ctx, getalltypes, id).Scan(pikoScanNumber(&row.ID), &row.TinyCol, &row.SmallCol, &row.MediumCol, &row.IntCol, &row.BigCol, &row.FloatCol, &row.DoubleCol, &row.DecimalCol, &row.CharCol, &row.VarcharCol, &row.TinytextCol, &row.TextCol, &row.MediumtextCol, &row.LongtextCol, &row.BinaryCol, &row.VarbinaryCol, &row.TinyblobCol, &row.BlobCol, &row.MediumblobCol, &row.LongblobCol, &row.DateCol, &row.TimeCol, &row.DatetimeCol, &row.TimestampCol, &row.YearCol, &row.JSONCol, &row.BoolCol)
+	err := queries.reader.QueryRowContext(ctx, getAllTypes, int64(id)).Scan(pikoScanNumber(&row.ID), &row.TinyCol, &row.SmallCol, &row.MediumCol, &row.IntCol, &row.BigCol, &row.FloatCol, &row.DoubleCol, &row.DecimalCol, &row.CharCol, &row.VarcharCol, &row.TinytextCol, &row.TextCol, &row.MediumtextCol, &row.LongtextCol, &row.BinaryCol, &row.VarbinaryCol, &row.TinyblobCol, &row.BlobCol, &row.MediumblobCol, &row.LongblobCol, &row.DateCol, &row.TimeCol, &row.DatetimeCol, &row.TimestampCol, &row.YearCol, &row.JSONCol, &row.BoolCol)
 	if err != nil {
 		return GetAllTypesRow{}, err
 	}

@@ -29,6 +29,7 @@ import (
 	"seagull.sh/seagull/internal/dialect/postgres"
 	"seagull.sh/seagull/internal/dialect/timescaledb"
 	"seagull.sh/seagull/internal/sqlmodel"
+	"seagull.sh/seagull/internal/testkit"
 )
 
 func TestTimescaleDBEngine_SatisfiesTheDialectContract(t *testing.T) {
@@ -74,7 +75,7 @@ func TestNewTimescaleDBEngineAppliesPostgresOptions(t *testing.T) {
 		wantErr bool
 	}{
 		{name: "default token budget accepts the statement", options: nil, wantErr: false},
-		{name: "tight token budget rejects the statement", options: []postgres.Option{postgres.WithMaxTokensPerStatement(3)}, wantErr: true},
+		{name: "tight token budget rejects the statement", options: []postgres.Option{postgres.Options.WithMaxTokensPerStatement(3)}, wantErr: true},
 	}
 
 	for _, testCase := range testCases {
@@ -85,7 +86,7 @@ func TestNewTimescaleDBEngineAppliesPostgresOptions(t *testing.T) {
 			statements, err := engine.ParseStatements(t.Context(), "CREATE HYPERTABLE readings (ts TIMESTAMPTZ NOT NULL, value DOUBLE PRECISION)")
 			require.NoError(t, err)
 
-			_, err = engine.ApplyDDL(t.Context(), statements[0])
+			_, err = engine.ApplyDDL(t.Context(), nil, statements[0])
 
 			assert.Equal(t, "timescaledb", engine.Info().Name)
 			if testCase.wantErr {
@@ -102,11 +103,11 @@ func TestTimescaleDBKeepsItsSettingsAlongsideCallerOptions(t *testing.T) {
 	t.Parallel()
 
 	engine := timescaledb.New(
-		postgres.WithExtraFunctions(func(builder *postgres.FunctionCatalogueBuilder) {
+		postgres.Options.WithExtraFunctions(func(builder *postgres.FunctionCatalogueBuilder) {
 			builder.NeverNull("caller_function", nil, builder.Text())
 		}),
-		postgres.WithExtraTypes(map[string]sqlmodel.SQLType{"caller_type": sqlmodel.NewSQLType(sqlmodel.TypeCategoryUUID, "caller_type")}),
-		postgres.WithTypeNormaliserHook(func(string, []int) *sqlmodel.SQLType { return nil }),
+		postgres.Options.WithExtraTypes(map[string]sqlmodel.SQLType{"caller_type": sqlmodel.NewSQLType(sqlmodel.TypeCategoryUUID, "caller_type")}),
+		postgres.Options.WithTypeNormaliserHook(func(string, []int) *sqlmodel.SQLType { return nil }),
 	)
 
 	functions := engine.BuiltinFunctions().Functions
@@ -134,23 +135,29 @@ func TestTimescaleDBReadsPostgresPartitionStatements(t *testing.T) {
 			engine := timescaledb.New()
 			statements, err := engine.ParseStatements(t.Context(), testCase.sql)
 			require.NoError(t, err)
-			mutation, err := engine.ApplyDDL(t.Context(), statements[0])
+			mutation, err := engine.ApplyDDL(t.Context(), nil, statements[0])
 			require.NoError(t, err)
-			require.Equal(t, testCase.wantKind, mutation.Kind)
-			require.Equal(t, "m1", mutation.TableName)
-			require.NotNil(t, mutation.PartitionOf)
-			require.Equal(t, "m", mutation.PartitionOf.Name)
+			require.Equal(t, testCase.wantKind, mutation.Kind())
+			if created := mutation.CreatedTable(); created != nil {
+				require.Equal(t, "m1", created.Table.Name)
+				require.NotNil(t, created.PartitionOf)
+				require.Equal(t, "m", created.PartitionOf.Name)
+			} else {
+				link := mutation.Op.(interface{ LinkedPartition() *ast.PartitionLink }).LinkedPartition()
+				require.Equal(t, "m1", link.Partition.Name)
+				require.Equal(t, "m", link.Table.Name)
+			}
 		})
 	}
 }
 
-func applyTimescaleDDL(t *testing.T, sql string) (*ast.CatalogueMutation, error) {
+func applyTimescaleDDL(t *testing.T, sql string) (*ast.SchemaChange, error) {
 	t.Helper()
 	engine := timescaledb.New()
 	statements, err := engine.ParseStatements(t.Context(), sql)
 	require.NoError(t, err)
 	require.Len(t, statements, 1)
-	return engine.ApplyDDL(t.Context(), statements[0])
+	return engine.ApplyDDL(t.Context(), nil, statements[0])
 }
 
 func TestCreateHypertable_RegclassCast(t *testing.T) {
@@ -159,8 +166,9 @@ func TestCreateHypertable_RegclassCast(t *testing.T) {
 	mutation, err := applyTimescaleDDL(t, `SELECT create_hypertable('readings'::regclass, 'ts'::name)`)
 	require.NoError(t, err)
 	require.NotNil(t, mutation)
-	assert.Equal(t, "readings", mutation.TableName)
-	assert.Equal(t, "ts", mutation.EngineSpecific["TIMESCALE_TIME_COLUMN"])
+	metadata := testkit.RequireType[*ast.RelationMetadata](t, mutation.Op)
+	assert.Equal(t, "readings", metadata.Relation.Name)
+	assert.Equal(t, "ts", metadata.Attributes["TIMESCALE_TIME_COLUMN"])
 }
 
 func TestRetentionPolicy_RegclassCast(t *testing.T) {
@@ -185,16 +193,17 @@ func TestCreateHypertable_InlineNamedConstraint(t *testing.T) {
 	mutation, err := applyTimescaleDDL(t, `CREATE HYPERTABLE t (val INTEGER CONSTRAINT pos CHECK (val > 0), ts TIMESTAMPTZ NOT NULL)`)
 	require.NoError(t, err)
 	require.NotNil(t, mutation)
-	require.GreaterOrEqual(t, len(mutation.Columns), 2)
-	assert.Equal(t, "val", mutation.Columns[0].Name)
+	table := mutation.CreatedTable()
+	require.GreaterOrEqual(t, len(table.Columns), 2)
+	assert.Equal(t, "val", table.Columns[0].Name)
 
-	assert.Equal(t, "int4", mutation.Columns[0].SQLType.EngineName)
-	assert.Equal(t, sqlmodel.TypeCategoryInteger, mutation.Columns[0].SQLType.Category)
-	assert.NotContains(t, mutation.Columns[0].SQLType.EngineName, "CONSTRAINT")
+	assert.Equal(t, "int4", table.Columns[0].SQLType.EngineName)
+	assert.Equal(t, sqlmodel.TypeCategoryInteger, table.Columns[0].SQLType.Category)
+	assert.NotContains(t, table.Columns[0].SQLType.EngineName, "CONSTRAINT")
 
-	assert.Equal(t, "ts", mutation.Columns[1].Name)
-	assert.Equal(t, "timestamptz", mutation.Columns[1].SQLType.EngineName)
-	assert.Equal(t, sqlmodel.TypeCategoryTemporal, mutation.Columns[1].SQLType.Category)
+	assert.Equal(t, "ts", table.Columns[1].Name)
+	assert.Equal(t, "timestamptz", table.Columns[1].SQLType.EngineName)
+	assert.Equal(t, sqlmodel.TypeCategoryTemporal, table.Columns[1].SQLType.Category)
 }
 
 func TestApplyDDL_RejectsMalformedTimescaleStatements(t *testing.T) {
@@ -217,7 +226,7 @@ func TestApplyDDL_RejectsMalformedTimescaleStatements(t *testing.T) {
 			require.NoError(t, err)
 			require.Len(t, statements, 1)
 
-			_, err = engine.ApplyDDL(t.Context(), statements[0])
+			_, err = engine.ApplyDDL(t.Context(), nil, statements[0])
 
 			assert.Error(t, err)
 		})

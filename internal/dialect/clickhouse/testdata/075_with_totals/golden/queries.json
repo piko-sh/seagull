@@ -7,6 +7,13 @@
     "OutputColumns": [
       {
         "Name": "cat",
+        "Origin": {
+          "Column": "cat",
+          "Table": {
+            "Name": "t",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "String"
@@ -26,6 +33,10 @@
       }
     ],
     "ReadOnly": true,
+    "RowShape": {
+      "Grouped": true,
+      "ItemsShapeRows": true
+    },
     "SQL": "-- sgl.query(SumByCat, many)\nSELECT cat, sum(val) AS s FROM t GROUP BY cat WITH TOTALS;",
     "Template": "SELECT ⟨c0:cat⟩, ⟨c1 aliased:sum(val)⟩ AS s FROM t GROUP BY cat WITH TOTALS;"
   }

@@ -1,0 +1,9 @@
+{
+  "description": "MySQL 9.7 takes its window functions, ROW_NUMBER, RANK, DENSE_RANK, NTILE, LAG, LEAD, FIRST_VALUE, LAST_VALUE, NTH_VALUE, PERCENT_RANK and CUME_DIST, only with an OVER clause, inline or naming a window, and refuses a call without one (error 1064).",
+  "expectedDiagnosticCount": 3,
+  "diagnostics": [
+    {"code": "Q010", "severity": "error", "filename": "scores.sql", "onLine": 8, "messageContains": "ROW_NUMBER needs an OVER clause"},
+    {"code": "Q010", "severity": "error", "filename": "scores.sql", "onLine": 11, "messageContains": "LAG needs an OVER clause"},
+    {"code": "Q010", "severity": "error", "filename": "scores.sql", "onLine": 14, "messageContains": "LAST_VALUE needs an OVER clause"}
+  ]
+}

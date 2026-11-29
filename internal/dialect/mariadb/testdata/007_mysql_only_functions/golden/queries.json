@@ -8,6 +8,12 @@
       {
         "Name": "label",
         "Nullable": true,
+        "Origin": {
+          "Column": "label",
+          "Table": {
+            "Name": "readings"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "varchar",
@@ -67,6 +73,10 @@
         }
       }
     ],
+    "RowShape": {
+      "Grouped": true,
+      "ItemsShapeRows": true
+    },
     "SQL": "-- sgl.query(name: MySQLOnlyFunctions, command: many)\nSELECT\n    label,\n    ANY_VALUE(tally) AS any_tally,\n    REGEXP_LIKE(label, '^a') AS starts_with_a,\n    BIN_TO_UUID(MAX(token)) AS token_text,\n    IS_UUID(label) AS label_is_uuid,\n    UUID_TO_BIN(UUID()) AS fresh_token,\n    JSON_STORAGE_SIZE(MAX(document)) AS document_size,\n    GROUPING(label) AS label_grouped\nFROM readings\nGROUP BY label WITH ROLLUP;",
     "Template": "SELECT\\n    ⟨c0:label⟩,\\n    ⟨c1 aliased:ANY_VALUE(tally)⟩ AS any_tally,\\n    ⟨c2 aliased:REGEXP_LIKE(label, '^a')⟩ AS starts_with_a,\\n    ⟨c3 aliased:BIN_TO_UUID(MAX(token))⟩ AS token_text,\\n    ⟨c4 aliased:IS_UUID(label)⟩ AS label_is_uuid,\\n    ⟨c5 aliased:UUID_TO_BIN(UUID())⟩ AS fresh_token,\\n    ⟨c6 aliased:JSON_STORAGE_SIZE(MAX(document))⟩ AS document_size,\\n    ⟨c7 aliased:GROUPING(label)⟩ AS label_grouped\\nFROM readings\\nGROUP BY label WITH ROLLUP;"
   },
@@ -78,6 +88,12 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "readings"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "bigint",
@@ -130,6 +146,9 @@
       }
     ],
     "ReadOnly": true,
+    "RowShape": {
+      "ItemsShapeRows": true
+    },
     "SQL": "-- sgl.query(name: ArgumentsMariaDBTakes, command: many)\nSELECT\n    id,\n    REGEXP_INSTR(label, 'a') AS first_a,\n    REGEXP_SUBSTR(label, '[0-9]+') AS label_number,\n    REGEXP_REPLACE(label, 'a', 'b') AS replaced,\n    LAG(tally, 1) OVER (ORDER BY id) AS previous_tally,\n    LEAD(tally) OVER (ORDER BY id) AS next_tally\nFROM readings;",
     "Template": "SELECT\\n    ⟨c0:id⟩,\\n    ⟨c1 aliased:REGEXP_INSTR(label, 'a')⟩ AS first_a,\\n    ⟨c2 aliased:REGEXP_SUBSTR(label, '[0-9]+')⟩ AS label_number,\\n    ⟨c3 aliased:REGEXP_REPLACE(label, 'a', 'b')⟩ AS replaced,\\n    ⟨c4 aliased:LAG(tally, 1) OVER (ORDER BY id)⟩ AS previous_tally,\\n    ⟨c5 aliased:LEAD(tally) OVER (ORDER BY id)⟩ AS next_tally\\nFROM readings;"
   },
@@ -141,6 +160,12 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "readings"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "bigint",
@@ -179,6 +204,9 @@
         }
       }
     ],
+    "RowShape": {
+      "ItemsShapeRows": true
+    },
     "SQL": "-- sgl.query(name: ArgumentsOnlyMySQLTakes, command: many)\nSELECT\n    id,\n    REGEXP_INSTR(label, 'a', 2) AS later_a,\n    REGEXP_SUBSTR(label, '[0-9]+', 1, 2) AS second_number,\n    REGEXP_REPLACE(label, 'a', 'b', 1, 1) AS first_replaced,\n    LAG(tally, 1, 0) OVER (ORDER BY id) AS previous_tally\nFROM readings;",
     "Template": "SELECT\\n    ⟨c0:id⟩,\\n    ⟨c1 aliased:REGEXP_INSTR(label, 'a', 2)⟩ AS later_a,\\n    ⟨c2 aliased:REGEXP_SUBSTR(label, '[0-9]+', 1, 2)⟩ AS second_number,\\n    ⟨c3 aliased:REGEXP_REPLACE(label, 'a', 'b', 1, 1)⟩ AS first_replaced,\\n    ⟨c4 aliased:LAG(tally, 1, 0) OVER (ORDER BY id)⟩ AS previous_tally\\nFROM readings;"
   }

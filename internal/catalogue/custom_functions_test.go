@@ -207,14 +207,14 @@ func TestValidateCustomFunctions(t *testing.T) {
 		config      sqlmodel.CustomFunctionConfig
 		wantMessage string
 	}{
-		{name: "no name", config: sqlmodel.CustomFunctionConfig{ReturnType: "text"}, wantMessage: "custom function 1: the name is empty"},
-		{name: "no return type", config: sqlmodel.CustomFunctionConfig{Name: "f"}, wantMessage: "custom function 1 (f): the return type is empty"},
-		{name: "negative minimum", config: sqlmodel.CustomFunctionConfig{Name: "f", ReturnType: "text", MinArguments: -1}, wantMessage: "negative"},
+		{name: "no name", config: sqlmodel.CustomFunctionConfig{ReturnType: "text"}, wantMessage: "custom function 1: invalid configuration: Name is required"},
+		{name: "no return type", config: sqlmodel.CustomFunctionConfig{Name: "f"}, wantMessage: "custom function 1 (f): invalid configuration: ReturnType is required"},
+		{name: "negative minimum", config: sqlmodel.CustomFunctionConfig{Name: "f", ReturnType: "text", MinArguments: -1}, wantMessage: "MinArguments -1 must not be negative"},
 		{name: "minimum above arguments", config: sqlmodel.CustomFunctionConfig{Name: "f", ReturnType: "text", MinArguments: 2, Arguments: []string{"text"}}, wantMessage: "larger than the 1 declared"},
-		{name: "variadic without arguments", config: sqlmodel.CustomFunctionConfig{Name: "f", ReturnType: "text", IsVariadic: true}, wantMessage: "variadic"},
-		{name: "argument without type", config: sqlmodel.CustomFunctionConfig{Name: "f", ReturnType: "text", Arguments: []string{"text", " "}}, wantMessage: "argument 2 has no type"},
-		{name: "bad nullable", config: sqlmodel.CustomFunctionConfig{Name: "f", ReturnType: "text", Nullable: "sometimes"}, wantMessage: "unrecognised nullable behaviour \"sometimes\""},
-		{name: "bad data access", config: sqlmodel.CustomFunctionConfig{Name: "f", ReturnType: "text", DataAccess: "volatile"}, wantMessage: "unrecognised data access \"volatile\""},
+		{name: "variadic without arguments", config: sqlmodel.CustomFunctionConfig{Name: "f", ReturnType: "text", IsVariadic: true}, wantMessage: "IsVariadic needs at least one argument to repeat"},
+		{name: "argument without type", config: sqlmodel.CustomFunctionConfig{Name: "f", ReturnType: "text", Arguments: []string{"text", " "}}, wantMessage: "Arguments[1] has no type"},
+		{name: "bad nullable", config: sqlmodel.CustomFunctionConfig{Name: "f", ReturnType: "text", Nullable: "sometimes"}, wantMessage: `Nullable "sometimes" must be null_on_null, never_null or called_on_null`},
+		{name: "bad data access", config: sqlmodel.CustomFunctionConfig{Name: "f", ReturnType: "text", DataAccess: "volatile"}, wantMessage: `DataAccess "volatile" must be read_only or modifies_data`},
 	}
 
 	for _, testCase := range tests {
@@ -230,8 +230,31 @@ func TestValidateCustomFunctions(t *testing.T) {
 
 	require.NoError(t, ValidateCustomFunctions(nil))
 	require.NoError(t, ValidateCustomFunctions([]sqlmodel.CustomFunctionConfig{
-		{Name: "f", ReturnType: "text", Nullable: "NEVER_NULL", DataAccess: "read_only", Arguments: []string{"text"}, MinArguments: 1, IsVariadic: true},
+		{Name: "f", ReturnType: "text", Nullable: "never_null", DataAccess: "read_only", Arguments: []string{"text"}, MinArguments: 1, IsVariadic: true},
 	}))
+}
+
+func TestCustomFunctionProblemsReportsEveryUnusableField(t *testing.T) {
+	t.Parallel()
+
+	problems := CustomFunctionProblems(&sqlmodel.CustomFunctionConfig{
+		Nullable: "maybe", DataAccess: "writes", Arguments: []string{"text", ""}, MinArguments: 3,
+	})
+
+	described := make([]string, 0, len(problems))
+	for _, problem := range problems {
+		require.ErrorIs(t, problem, fault.ErrInvalidConfig)
+		described = append(described, problem.Describe(problem.Field))
+	}
+	assert.Equal(t, []string{
+		"Name is required",
+		"ReturnType is required",
+		`Nullable "maybe" must be null_on_null, never_null or called_on_null`,
+		`DataAccess "writes" must be read_only or modifies_data`,
+		"Arguments[1] has no type",
+		"MinArguments 3 is larger than the 2 declared arguments",
+	}, described)
+	assert.Empty(t, CustomFunctionProblems(&sqlmodel.CustomFunctionConfig{Name: "f", ReturnType: "text"}))
 }
 
 func TestParseNullableBehaviour(t *testing.T) {
@@ -245,23 +268,20 @@ func TestParseNullableBehaviour(t *testing.T) {
 	}{
 		{name: "never_null", input: "never_null", expected: sqlmodel.FunctionNullableNeverNull},
 		{name: "called_on_null", input: "called_on_null", expected: sqlmodel.FunctionNullableCalledOnNull},
-		{name: "returns_null_on_null", input: "returns_null_on_null", expected: sqlmodel.FunctionNullableReturnsNullOnNull},
+		{name: "null_on_null", input: "null_on_null", expected: sqlmodel.FunctionNullableReturnsNullOnNull},
+		{name: "an undocumented alias is refused", input: "returns_null_on_null", expected: sqlmodel.FunctionNullableReturnsNullOnNull, expectError: true},
 		{name: "empty string", input: "", expected: sqlmodel.FunctionNullableReturnsNullOnNull},
 		{name: "unknown value", input: "something_unexpected", expected: sqlmodel.FunctionNullableReturnsNullOnNull, expectError: true},
-		{name: "case insensitive", input: "NEVER_NULL", expected: sqlmodel.FunctionNullableNeverNull},
+		{name: "another case is refused, as sgl.yaml refuses it", input: "NEVER_NULL", expected: sqlmodel.FunctionNullableReturnsNullOnNull, expectError: true},
 	}
 
 	for _, testCase := range tests {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
 
-			result, parseError := parseNullableBehaviour(testCase.input)
+			result, err := sqlmodel.ResolveCustomNullability(sqlmodel.CustomNullability(testCase.input))
 			assert.Equal(t, testCase.expected, result)
-			if testCase.expectError {
-				assert.Error(t, parseError)
-			} else {
-				assert.NoError(t, parseError)
-			}
+			assert.Equal(t, testCase.expectError, err != nil)
 		})
 	}
 }
@@ -277,7 +297,8 @@ func TestParseDataAccess(t *testing.T) {
 	}{
 		{name: "empty is read-only", input: "", expected: sqlmodel.DataAccessReadOnly},
 		{name: "read_only", input: "read_only", expected: sqlmodel.DataAccessReadOnly},
-		{name: "modifies_data", input: "MODIFIES_DATA", expected: sqlmodel.DataAccessModifiesData},
+		{name: "modifies_data", input: "modifies_data", expected: sqlmodel.DataAccessModifiesData},
+		{name: "another case is refused", input: "MODIFIES_DATA", expected: sqlmodel.DataAccessReadOnly, expectError: true},
 		{name: "unknown value", input: "volatile", expected: sqlmodel.DataAccessReadOnly, expectError: true},
 	}
 
@@ -285,13 +306,9 @@ func TestParseDataAccess(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
 
-			result, parseError := parseDataAccess(testCase.input)
+			result, err := sqlmodel.ResolveCustomDataAccess(sqlmodel.CustomDataAccess(testCase.input))
 			assert.Equal(t, testCase.expected, result)
-			if testCase.expectError {
-				assert.Error(t, parseError)
-			} else {
-				assert.NoError(t, parseError)
-			}
+			assert.Equal(t, testCase.expectError, err != nil)
 		})
 	}
 }

@@ -39,6 +39,8 @@ import (
 	"seagull.sh/seagull/internal/emit"
 	"seagull.sh/seagull/internal/emit/databasesql"
 	"seagull.sh/seagull/internal/fault"
+	"seagull.sh/seagull/internal/gomodel"
+	"seagull.sh/seagull/internal/gotypes"
 	"seagull.sh/seagull/internal/logging"
 	"seagull.sh/seagull/internal/observe"
 	"seagull.sh/seagull/internal/preset"
@@ -123,8 +125,8 @@ var emptyQueries = fstest.MapFS{"queries": &fstest.MapFile{Mode: fs.ModeDir}}
 func TestNewRejectsInvalidConfig(t *testing.T) {
 	t.Parallel()
 
-	invalidSettings := preset.DefaultSettings()
-	invalidSettings.Style.Header = "not a header"
+	invalidSettings := preset.Default()
+	invalidSettings.Header = "not a header"
 
 	tests := []struct {
 		name    string
@@ -185,8 +187,8 @@ func TestGenerate(t *testing.T) {
 			name:   "empty query directory succeeds with an empty catalogue",
 			source: &mockCatalogueProvider{},
 			emitter: &fakedialect.Emitter{
-				EmitFunc: func(_ context.Context, _ *emit.Request) ([]sqlmodel.GeneratedFile, error) {
-					return []sqlmodel.GeneratedFile{{Name: "querier.go"}, {Name: "prepared.go"}, {Name: "query_names.go"}}, nil
+				EmitFunc: func(_ context.Context, _ *emit.Request) ([]gomodel.GeneratedFile, error) {
+					return []gomodel.GeneratedFile{{Name: "querier.go"}, {Name: "prepared.go"}, {Name: "query_names.go"}}, nil
 				},
 			},
 			input:     testRequest{packageName: "testdb", queries: emptyQueries, queryDirectory: "queries"},
@@ -218,7 +220,7 @@ func TestGenerate(t *testing.T) {
 			name:   "emitter error is propagated",
 			source: &mockCatalogueProvider{},
 			emitter: &fakedialect.Emitter{
-				EmitFunc: func(_ context.Context, request *emit.Request) ([]sqlmodel.GeneratedFile, error) {
+				EmitFunc: func(_ context.Context, request *emit.Request) ([]gomodel.GeneratedFile, error) {
 					return nil, fmt.Errorf("emitting models for %s: %w", request.Package, errors.New("emitter failed"))
 				},
 			},
@@ -345,6 +347,45 @@ func TestGenerateReadsMigrationsAndQueriesFromOneFileSystem(t *testing.T) {
 	require.Len(t, emitter.Requests, 1)
 	assert.Equal(t, "store", emitter.Requests[0].Package)
 	assert.Equal(t, "mock", emitter.Requests[0].Dialect.Name)
+}
+
+func TestGenerateWarnsAboutQueryFilesInASubdirectory(t *testing.T) {
+	t.Parallel()
+
+	files := fstest.MapFS{
+		"db/migrations/001_init.up.sql":  &fstest.MapFile{Data: []byte("CREATE TABLE t (id int);")},
+		"db/queries/q.sql":               &fstest.MapFile{Data: []byte("-- sgl.query(Get, one)\nSELECT 1;\n")},
+		"db/queries/reports/monthly.sql": &fstest.MapFile{Data: []byte("-- sgl.query(Monthly, one)\nSELECT 2;\n")},
+		"db/queries/fixtures/notes.txt":  &fstest.MapFile{Data: []byte("not a query")},
+	}
+	engine := &fakedialect.Engine{
+		ParseStatementsFunc: func(_ context.Context, sql string) ([]ast.ParsedStatement, error) {
+			return []ast.ParsedStatement{{Raw: nil, Location: 0, Length: len(sql)}}, nil
+		},
+		AnalyseQueryFunc: func(context.Context, *sqlmodel.Catalogue, ast.ParsedStatement) (*ast.RawQueryAnalysis, error) {
+			return &ast.RawQueryAnalysis{}, nil
+		},
+	}
+	generator, err := New(Config{Dialect: engine, Emitter: &fakedialect.Emitter{}})
+	require.NoError(t, err)
+
+	generation, err := generator.Generate(t.Context(), testRequest{
+		packageName:        "store",
+		migrations:         files,
+		migrationDirectory: "db/migrations",
+		queryDirectory:     "db/queries",
+	})
+
+	require.NoError(t, err)
+	assert.Len(t, generation.Queries, 1, "the subdirectory's query is not generated")
+	var warned []string
+	for _, diagnostic := range generation.Diagnostics {
+		if diagnostic.Code == diag.CodeIgnoredQueryFile {
+			assert.Equal(t, diag.SeverityWarning, diagnostic.Severity)
+			warned = append(warned, diagnostic.Filename)
+		}
+	}
+	assert.Equal(t, []string{"reports"}, warned, "only the subdirectory holding .sql files is reported")
 }
 
 func TestGenerateEnforcesLimits(t *testing.T) {
@@ -611,7 +652,7 @@ func TestGenerateAdoptsASchemaSourceThatHoldsNilEntries(t *testing.T) {
 				return catalogue, nil, nil
 			}}
 			generator, err := New(Config{Dialect: queryingEngine(), Emitter: &fakedialect.Emitter{}, BuildCatalogue: source.BuildCatalogue,
-				TypeOverrides: []sqlmodel.TypeOverride{{SQLTypeName: "citext", GoName: "string"}}})
+				TypeOverrides: []gotypes.TypeOverride{{SQLTypeName: "citext", GoName: "string"}}})
 			require.NoError(t, err)
 
 			generation, err := generator.Generate(t.Context(), oneQueryRequest())
@@ -649,7 +690,7 @@ func TestGenerateNamesThePackageWhoseEmissionFailed(t *testing.T) {
 	t.Parallel()
 
 	failure := errors.New("the template is broken")
-	emitter := &fakedialect.Emitter{EmitFunc: func(context.Context, *emit.Request) ([]sqlmodel.GeneratedFile, error) {
+	emitter := &fakedialect.Emitter{EmitFunc: func(context.Context, *emit.Request) ([]gomodel.GeneratedFile, error) {
 		return nil, failure
 	}}
 	generator, err := New(Config{Dialect: queryingEngine(), Emitter: emitter, BuildCatalogue: (&mockCatalogueProvider{}).BuildCatalogue})
@@ -845,4 +886,60 @@ func TestAQueryFileReadOnlyInPartIsReported(t *testing.T) {
 	assert.Equal(t, 67, truncated[0].Line)
 	assert.Equal(t, diag.SeverityError, truncated[0].Severity)
 	assert.Contains(t, truncated[0].Message, "the query file holds more than 64")
+}
+
+type preparationRecorder struct {
+	fakedialect.Emitter
+	prepared [][]string
+	written  [][]string
+}
+
+func (e *preparationRecorder) PreparerFor(owner emit.EmitterPort) emit.PackagePreparer {
+	if owner != e {
+		return nil
+	}
+	return e.preparePackage
+}
+
+func (e *preparationRecorder) preparePackage(request *emit.Request) emit.PreparedPackage {
+	e.prepared = append(e.prepared, emittedNames(request))
+	var problems []emit.Problem
+	for _, query := range request.Queries {
+		if query.Name == "Unsupported" {
+			problems = append(problems, emit.Problem{Query: query, Code: diag.CodeEmitterUnsupported, Message: "driver refuses the query", Severity: diag.SeverityError})
+		}
+	}
+	return emit.PreparedPackage{
+		Problems: problems,
+		Write: func(ctx context.Context) ([]gomodel.GeneratedFile, error) {
+			e.written = append(e.written, emittedNames(request))
+			return generatedFiles(ctx, request)
+		},
+	}
+}
+
+func TestVetAndPartialGenerationUseTheCheckedPackage(t *testing.T) {
+	t.Parallel()
+
+	recorder := &preparationRecorder{}
+	pipeline, err := New(Config{Dialect: queryingEngine(), Emitter: recorder, BuildCatalogue: (&mockCatalogueProvider{}).BuildCatalogue, SkipFailingQueries: true})
+	require.NoError(t, err)
+	request := queryFiles([]byte("-- sgl.query(Touch, exec)\nUPDATE t SET a = 1;\n\n-- sgl.query(Unsupported, exec)\nUPDATE t SET a = 2;\n"))
+	original := []string{"Touch", "Unsupported"}
+
+	_, diagnostics, err := pipeline.Vet(t.Context(), request)
+	require.NoError(t, err)
+	require.Len(t, diagnostics, 1)
+	require.Equal(t, diag.CodeEmitterUnsupported, diagnostics[0].Code)
+	require.Equal(t, [][]string{original}, recorder.prepared)
+	require.Empty(t, recorder.written)
+
+	result, err := pipeline.Generate(t.Context(), request)
+	require.NoError(t, err)
+	require.True(t, result.Partial)
+	require.Len(t, result.Files, 1)
+	require.Equal(t, diagnostics, result.Diagnostics)
+	require.Equal(t, [][]string{original, original, {"Touch"}}, recorder.prepared)
+	require.Equal(t, [][]string{{"Touch"}}, recorder.written)
+	require.Empty(t, recorder.Requests)
 }

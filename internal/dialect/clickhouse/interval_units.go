@@ -31,7 +31,7 @@ const (
 	messageUnknownIntervalUnit = "unknown interval unit: expected a unit such as NANOSECOND, MICROSECOND, " +
 		"MILLISECOND, SECOND, MINUTE, HOUR, DAY, WEEK, MONTH, QUARTER or YEAR"
 
-	// intervalStringFields is how many words the string of INTERVAL 'n unit' holds: the
+	// intervalStringFields is how many words the string of INTERVAL 'n unit' holds, the
 	// value and its unit.
 	intervalStringFields = 2
 )
@@ -66,7 +66,7 @@ var (
 
 // readUnitArgument reads a leading bare interval unit as a function argument.
 //
-// Date-shifting functions receive an interval; date-difference functions receive the
+// Date-shifting functions receive an interval, and date-difference functions receive the
 // unit's name as a String.
 //
 // Takes name (string) which is the function's name.

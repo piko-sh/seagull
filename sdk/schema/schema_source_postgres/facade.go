@@ -28,12 +28,12 @@ import (
 // New creates a source that reads the schema of a live PostgreSQL, CockroachDB or
 // TimescaleDB database.
 //
-// Takes database (*sql.DB) which is the connection pool to query; the caller owns it.
+// Takes database (*sql.DB) which is the connection pool to query. The caller owns it.
 // Takes typeNormaliser (schema.TypeNormaliserPort) which converts the database's type
-// names to SQL types; pass the dialect the generator uses, such as
+// names to SQL types. Pass the dialect the generator uses, such as
 // dialect_engine_postgres.New().
 //
-// Returns schema.SchemaSourcePort which is ready to build catalogues; its BuildCatalogue
+// Returns schema.SchemaSourcePort which is ready to build catalogues. Its BuildCatalogue
 // fails when either argument is nil.
 func New(database *sql.DB, typeNormaliser schema.TypeNormaliserPort) schema.SchemaSourcePort {
 	return postgres.New(database, typeNormaliser)

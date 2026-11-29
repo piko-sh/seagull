@@ -7,6 +7,12 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "counters"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int unsigned",
@@ -19,6 +25,12 @@
       },
       {
         "Name": "page_views",
+        "Origin": {
+          "Column": "page_views",
+          "Table": {
+            "Name": "counters"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "bigint unsigned",
@@ -31,6 +43,12 @@
       },
       {
         "Name": "small_counter",
+        "Origin": {
+          "Column": "small_counter",
+          "Table": {
+            "Name": "counters"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "smallint unsigned",
@@ -43,6 +61,12 @@
       },
       {
         "Name": "tiny_flag",
+        "Origin": {
+          "Column": "tiny_flag",
+          "Table": {
+            "Name": "counters"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "tinyint unsigned",
@@ -55,6 +79,12 @@
       },
       {
         "Name": "medium_counter",
+        "Origin": {
+          "Column": "medium_counter",
+          "Table": {
+            "Name": "counters"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "mediumint unsigned",
@@ -72,6 +102,12 @@
         "Kind": "none",
         "Name": "id",
         "Number": 1,
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "counters"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int unsigned",
@@ -95,6 +131,12 @@
         "Kind": "none",
         "Name": "id",
         "Number": 1,
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "counters"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int unsigned",

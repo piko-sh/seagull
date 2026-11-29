@@ -27,6 +27,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"seagull.sh/seagull/internal/diag"
+	mysqllexical "seagull.sh/seagull/internal/dialect/mysql/lexical"
 	"seagull.sh/seagull/internal/namespace"
 	"seagull.sh/seagull/internal/sqllex"
 )
@@ -301,6 +302,45 @@ func TestParseMigrationCapsTheDiagnosticsOfOneFile(t *testing.T) {
 	assert.Equal(t, diag.SeverityError, notice.Severity)
 	assert.Equal(t, "and 10 more diagnostics were left out", notice.Message)
 	assert.Equal(t, 1, notice.Line)
+}
+
+func TestMigrationWithoutADirectiveCommentNeedsNoTokenStorage(t *testing.T) {
+	lexicon, prefixes := NeutralLexicon(), namespace.Default()
+	const content = "CREATE TABLE birds(id INTEGER); INSERT INTO birds VALUES (1);"
+	for _, sql := range []string{content, "-- Create the table.\n" + content} {
+		requested, err := RequestsNoTransaction(sql, lexicon, prefixes)
+		require.NoError(t, err)
+		require.False(t, requested)
+		allocs := testing.AllocsPerRun(10, func() { _, _ = RequestsNoTransaction(sql, lexicon, prefixes) })
+		require.Zero(t, allocs)
+	}
+	prefixes.Aliases = []string{"bird"}
+	requested, err := RequestsNoTransaction("-- bird.migration(no_transaction: true)\n"+content, lexicon, prefixes)
+	require.NoError(t, err)
+	require.True(t, requested)
+}
+
+func TestMigrationDirectiveCandidatesCanHaveOverlappingOpeners(t *testing.T) {
+	t.Parallel()
+
+	const directive = "-- sgl.migration(no_transaction: true)"
+	lexicon, prefixes := NeutralLexicon(), namespace.Default()
+	lexicon.Rules = mysqllexical.Rules()
+	for _, test := range []struct {
+		content   string
+		requested bool
+	}{
+		{content: "-" + directive},
+		{content: "SELECT 1-" + directive + "\n2;"},
+		{content: "SELECT '" + directive + "';"},
+		{content: "/* " + directive + " */"},
+		{content: "SELECT 1-" + directive + "\n2;\n  " + directive, requested: true},
+	} {
+		require.True(t, mayHaveMigrationDirective(test.content, lexicon.LinePrefix, prefixes), test.content)
+		requested, err := RequestsNoTransaction(test.content, lexicon, prefixes)
+		require.NoError(t, err)
+		require.Equal(t, test.requested, requested, test.content)
+	}
 }
 
 func TestRequestsNoTransactionRefusesADirectiveItCannotReadForCertain(t *testing.T) {

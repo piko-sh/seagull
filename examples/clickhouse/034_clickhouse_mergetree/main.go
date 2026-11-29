@@ -17,12 +17,12 @@
 // strip others of their rights and dignity.
 
 // Command 034_clickhouse_mergetree applies its migrations to a ClickHouse database, then
-// runs the example in example.go: a harbour's berths, catches and species totals are kept
-// in ReplacingMergeTree, SummingMergeTree and AggregatingMergeTree tables and read with
-// FINAL and PREWHERE.
+// runs the example in example.go. It keeps a harbour's berths, catches and species totals
+// in ReplacingMergeTree, SummingMergeTree and AggregatingMergeTree tables and reads them
+// with FINAL and PREWHERE.
 //
 // Run it with `go run .` against a local server, or `go run . -dsn <dsn>` to choose the
-// database; give it an empty one.
+// database. Give it an empty one.
 package main
 
 import (

@@ -82,8 +82,8 @@ func (rows *fuzzRows) Err() error {
 // Returns error which is always nil.
 func (rows *fuzzRows) Values() ([]any, error) { return fuzzRowValues(rows.query), nil }
 
-// Scan copies the selected row into destinations or reports the injected failure.
-// It closes count results after scanning, including failed scans.
+// Scan copies the selected row into destinations or reports the injected failure. It
+// closes count results after scanning, including failed scans.
 //
 // Takes destinations (...any) which holds scan targets in column order.
 //

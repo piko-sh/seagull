@@ -111,17 +111,23 @@ func NormaliseFields(replacement any, onlySameKind bool, names ...string) func(v
 // Both sides pass through the suite's Normalise before they are compared, so values a run
 // cannot reproduce compare equal. Numbers keep the digits they were written with, so a
 // 64-bit integer that differs from the golden only past what a float64 holds still fails
-// the comparison.
+// the comparison. Each member of the patch replaces the golden's member of the same name
+// before the comparison. A suite records no golden it would patch, since the golden
+// describes another release's output.
 //
+// Takes t (*testing.T) which reports a failed check.
 // Takes goldenPath (string) which is the golden file's path.
 // Takes output ([]byte) which is the runner's output.
 // Takes suite (*Suite) which says whether to update and how to normalise.
-func assertGolden(t *testing.T, goldenPath string, output []byte, suite *Suite) {
+// Takes patch (json.RawMessage) which holds the golden's members that the case's
+// serverVersions entry for the suite's release replaces, or is nil.
+func assertGolden(t *testing.T, goldenPath string, output []byte, suite *Suite, patch json.RawMessage) {
 	t.Helper()
 
 	pretty, err := PrettyJSON(output)
 	require.NoError(t, err, "the runner printed invalid JSON:\n%s", output)
 	if suite.Update {
+		require.Empty(t, patch, "%s is patched on this suite's server version, so record it with a suite whose server needs no patch", goldenPath)
 		writeFile(t, goldenPath, pretty)
 		t.Logf("updated golden file: %s", goldenPath)
 		return
@@ -132,6 +138,8 @@ func assertGolden(t *testing.T, goldenPath string, output []byte, suite *Suite) 
 		require.FailNowf(t, "golden file not found", "%s (run with -update to record it)", goldenPath)
 	}
 	require.NoError(t, err)
+	expected, err = patchGolden(expected, patch)
+	require.NoError(t, err, "patching the golden file %s for the suite's server version", goldenPath)
 
 	normalisedExpected, err := Normalised(expected, suite.Normalise)
 	require.NoError(t, err, "the golden file %s holds invalid JSON", goldenPath)

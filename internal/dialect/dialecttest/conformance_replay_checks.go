@@ -80,7 +80,7 @@ type ReplayFixture struct {
 	// dialect has them.
 	DerivedRelations string
 
-	// DerivedQueries reads each relation DerivedRelations creates; every query must analyse
+	// DerivedQueries reads each relation DerivedRelations creates. Every query must analyse
 	// without a diagnostic, its columns typed.
 	DerivedQueries string
 
@@ -90,12 +90,12 @@ type ReplayFixture struct {
 
 	// AcceptedForms lists migrations, each run after Fixture.BaseMigration on its own, that
 	// the engine accepts, such as its CREATE OR REPLACE forms, names qualified by their
-	// database, settings of the search path and constraint clauses; each must replay without
+	// database, settings of the search path and constraint clauses. Each must replay without
 	// an error, as a refused migration stops generation.
 	AcceptedForms []string
 
 	// RenamedRelations lists the tables and views Renames leaves, each holding the columns
-	// id and name; items must be gone.
+	// id and name, and items must be gone.
 	RenamedRelations []string
 
 	// KeyColumnsNullable is true when the engine lets a primary-key column of the tables
@@ -264,7 +264,7 @@ func checkViewStarsExpandToTheirColumns(ctx context.Context, _ checkEnvironment,
 	return outcomeOf(append(problems, untypedViewColumns(catalogue)...))
 }
 
-// checkViewsFollowTheirTablesAsTheDialectSays checks Info.ViewsFollowTheirTables: once a
+// checkViewsFollowTheirTablesAsTheDialectSays checks Info.ViewsFollowTheirTables. Once a
 // column is added to items, the views star_view and qualified_view, which read it through
 // a star, hold the new column where the engine reads a view's definition anew for every
 // query, and keep the columns the star stood for when they were created otherwise.

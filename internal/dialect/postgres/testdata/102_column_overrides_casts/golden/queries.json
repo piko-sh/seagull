@@ -7,6 +7,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "hosts",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int4",
@@ -20,13 +27,27 @@
     "Parameters": [
       {
         "Context": "comparison",
-        "GoTypeOverride": {
-          "Name": "Addr",
-          "Package": "net/netip"
+        "Declaration": {
+          "Filename": "001_hosts.up.sql",
+          "Span": {
+            "Column": 36,
+            "EndColumn": 52,
+            "EndLine": 1,
+            "Line": 1
+          },
+          "Target": "hosts.addr",
+          "Text": "net/netip.Addr"
         },
         "Kind": "none",
         "Name": "addr",
         "Number": 1,
+        "Origin": {
+          "Column": "addr",
+          "Table": {
+            "Name": "hosts",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "network",
           "EngineName": "inet",
@@ -35,13 +56,27 @@
       },
       {
         "Context": "cast",
-        "GoTypeOverride": {
-          "Name": "Addr",
-          "Package": "net/netip"
+        "Declaration": {
+          "Filename": "001_hosts.up.sql",
+          "Span": {
+            "Column": 36,
+            "EndColumn": 52,
+            "EndLine": 1,
+            "Line": 1
+          },
+          "Target": "hosts.addr",
+          "Text": "net/netip.Addr"
         },
         "Kind": "none",
         "Name": "addr_2",
         "Number": 2,
+        "Origin": {
+          "Column": "addr",
+          "Table": {
+            "Name": "hosts",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "network",
           "EngineName": "inet",
@@ -50,13 +85,27 @@
       },
       {
         "Context": "cast",
-        "GoTypeOverride": {
-          "Name": "Addr",
-          "Package": "net/netip"
+        "Declaration": {
+          "Filename": "001_hosts.up.sql",
+          "Span": {
+            "Column": 36,
+            "EndColumn": 52,
+            "EndLine": 1,
+            "Line": 1
+          },
+          "Target": "hosts.addr",
+          "Text": "net/netip.Addr"
         },
         "Kind": "none",
         "Name": "addr_3",
         "Number": 3,
+        "Origin": {
+          "Column": "addr",
+          "Table": {
+            "Name": "hosts",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "network",
           "EngineName": "inet",
@@ -65,13 +114,27 @@
       },
       {
         "Context": "unknown",
-        "GoTypeOverride": {
-          "Name": "Addr",
-          "Package": "net/netip"
+        "Declaration": {
+          "Filename": "001_hosts.up.sql",
+          "Span": {
+            "Column": 36,
+            "EndColumn": 52,
+            "EndLine": 1,
+            "Line": 1
+          },
+          "Target": "hosts.addr",
+          "Text": "net/netip.Addr"
         },
         "Kind": "none",
         "Name": "addr_4",
         "Number": 4,
+        "Origin": {
+          "Column": "addr",
+          "Table": {
+            "Name": "hosts",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "network",
           "EngineName": "inet",
@@ -102,6 +165,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "hosts",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int4",
@@ -115,13 +185,27 @@
     "Parameters": [
       {
         "Context": "in-list",
-        "GoTypeOverride": {
-          "Name": "Addr",
-          "Package": "net/netip"
+        "Declaration": {
+          "Filename": "001_hosts.up.sql",
+          "Span": {
+            "Column": 36,
+            "EndColumn": 52,
+            "EndLine": 1,
+            "Line": 1
+          },
+          "Target": "hosts.addr",
+          "Text": "net/netip.Addr"
         },
         "Kind": "none",
         "Name": "addr",
         "Number": 1,
+        "Origin": {
+          "Column": "addr",
+          "Table": {
+            "Name": "hosts",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "network",
           "EngineName": "inet",
@@ -130,13 +214,27 @@
       },
       {
         "Context": "cast",
-        "GoTypeOverride": {
-          "Name": "Addr",
-          "Package": "net/netip"
+        "Declaration": {
+          "Filename": "001_hosts.up.sql",
+          "Span": {
+            "Column": 36,
+            "EndColumn": 52,
+            "EndLine": 1,
+            "Line": 1
+          },
+          "Target": "hosts.addr",
+          "Text": "net/netip.Addr"
         },
         "Kind": "none",
         "Name": "addr_2",
         "Number": 2,
+        "Origin": {
+          "Column": "addr",
+          "Table": {
+            "Name": "hosts",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "network",
           "EngineName": "inet",
@@ -145,13 +243,27 @@
       },
       {
         "Context": "in-list",
-        "GoTypeOverride": {
-          "Name": "Addr",
-          "Package": "net/netip"
+        "Declaration": {
+          "Filename": "001_hosts.up.sql",
+          "Span": {
+            "Column": 36,
+            "EndColumn": 52,
+            "EndLine": 1,
+            "Line": 1
+          },
+          "Target": "hosts.addr",
+          "Text": "net/netip.Addr"
         },
         "Kind": "none",
         "Name": "addr_3",
         "Number": 3,
+        "Origin": {
+          "Column": "addr",
+          "Table": {
+            "Name": "hosts",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "network",
           "EngineName": "inet",
@@ -182,6 +294,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "hosts",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int4",
@@ -195,13 +314,27 @@
     "Parameters": [
       {
         "Context": "cast",
-        "GoTypeOverride": {
-          "Name": "Addr",
-          "Package": "net/netip"
+        "Declaration": {
+          "Filename": "001_hosts.up.sql",
+          "Span": {
+            "Column": 36,
+            "EndColumn": 52,
+            "EndLine": 1,
+            "Line": 1
+          },
+          "Target": "hosts.addr",
+          "Text": "net/netip.Addr"
         },
         "Kind": "none",
         "Name": "addr_from",
         "Number": 1,
+        "Origin": {
+          "Column": "addr",
+          "Table": {
+            "Name": "hosts",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "network",
           "EngineName": "inet",
@@ -210,13 +343,27 @@
       },
       {
         "Context": "cast",
-        "GoTypeOverride": {
-          "Name": "Addr",
-          "Package": "net/netip"
+        "Declaration": {
+          "Filename": "001_hosts.up.sql",
+          "Span": {
+            "Column": 36,
+            "EndColumn": 52,
+            "EndLine": 1,
+            "Line": 1
+          },
+          "Target": "hosts.addr",
+          "Text": "net/netip.Addr"
         },
         "Kind": "none",
         "Name": "addr_to",
         "Number": 2,
+        "Origin": {
+          "Column": "addr",
+          "Table": {
+            "Name": "hosts",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "network",
           "EngineName": "inet",
@@ -225,13 +372,27 @@
       },
       {
         "Context": "unknown",
-        "GoTypeOverride": {
-          "Name": "Addr",
-          "Package": "net/netip"
+        "Declaration": {
+          "Filename": "001_hosts.up.sql",
+          "Span": {
+            "Column": 36,
+            "EndColumn": 52,
+            "EndLine": 1,
+            "Line": 1
+          },
+          "Target": "hosts.addr",
+          "Text": "net/netip.Addr"
         },
         "Kind": "none",
         "Name": "addr_from_2",
         "Number": 3,
+        "Origin": {
+          "Column": "addr",
+          "Table": {
+            "Name": "hosts",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "network",
           "EngineName": "inet",
@@ -240,13 +401,27 @@
       },
       {
         "Context": "unknown",
-        "GoTypeOverride": {
-          "Name": "Addr",
-          "Package": "net/netip"
+        "Declaration": {
+          "Filename": "001_hosts.up.sql",
+          "Span": {
+            "Column": 36,
+            "EndColumn": 52,
+            "EndLine": 1,
+            "Line": 1
+          },
+          "Target": "hosts.addr",
+          "Text": "net/netip.Addr"
         },
         "Kind": "none",
         "Name": "addr_to_2",
         "Number": 4,
+        "Origin": {
+          "Column": "addr",
+          "Table": {
+            "Name": "hosts",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "network",
           "EngineName": "inet",
@@ -266,6 +441,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "hosts",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int4",
@@ -279,13 +461,27 @@
     "Parameters": [
       {
         "Context": "comparison",
-        "GoTypeOverride": {
-          "Name": "HTML",
-          "Package": "html/template"
+        "Declaration": {
+          "Filename": "001_hosts.up.sql",
+          "Span": {
+            "Column": 37,
+            "EndColumn": 57,
+            "EndLine": 2,
+            "Line": 2
+          },
+          "Target": "hosts.label",
+          "Text": "html/template.HTML"
         },
         "Kind": "none",
         "Name": "label",
         "Number": 1,
+        "Origin": {
+          "Column": "label",
+          "Table": {
+            "Name": "hosts",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -323,13 +519,27 @@
       },
       {
         "Context": "comparison",
-        "GoTypeOverride": {
-          "Name": "URL",
-          "Package": "html/template"
+        "Declaration": {
+          "Filename": "001_hosts.up.sql",
+          "Span": {
+            "Column": 36,
+            "EndColumn": 55,
+            "EndLine": 3,
+            "Line": 3
+          },
+          "Target": "hosts.code",
+          "Text": "html/template.URL"
         },
         "Kind": "none",
         "Name": "code",
         "Number": 5,
+        "Origin": {
+          "Column": "code",
+          "Table": {
+            "Name": "hosts",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "varchar"
@@ -371,6 +581,13 @@
         "Kind": "none",
         "Name": "id",
         "Number": 1,
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "hosts",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int4",
@@ -379,13 +596,27 @@
       },
       {
         "Context": "assignment",
-        "GoTypeOverride": {
-          "Name": "Addr",
-          "Package": "net/netip"
+        "Declaration": {
+          "Filename": "001_hosts.up.sql",
+          "Span": {
+            "Column": 36,
+            "EndColumn": 52,
+            "EndLine": 1,
+            "Line": 1
+          },
+          "Target": "hosts.addr",
+          "Text": "net/netip.Addr"
         },
         "Kind": "none",
         "Name": "addr",
         "Number": 2,
+        "Origin": {
+          "Column": "addr",
+          "Table": {
+            "Name": "hosts",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "network",
           "EngineName": "inet",
@@ -424,13 +655,27 @@
     "Parameters": [
       {
         "Context": "assignment",
-        "GoTypeOverride": {
-          "Name": "Addr",
-          "Package": "net/netip"
+        "Declaration": {
+          "Filename": "001_hosts.up.sql",
+          "Span": {
+            "Column": 36,
+            "EndColumn": 52,
+            "EndLine": 1,
+            "Line": 1
+          },
+          "Target": "hosts.addr",
+          "Text": "net/netip.Addr"
         },
         "Kind": "none",
         "Name": "addr",
         "Number": 1,
+        "Origin": {
+          "Column": "addr",
+          "Table": {
+            "Name": "hosts",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "network",
           "EngineName": "inet",
@@ -439,13 +684,27 @@
       },
       {
         "Context": "assignment",
-        "GoTypeOverride": {
-          "Name": "HTML",
-          "Package": "html/template"
+        "Declaration": {
+          "Filename": "001_hosts.up.sql",
+          "Span": {
+            "Column": 37,
+            "EndColumn": 57,
+            "EndLine": 2,
+            "Line": 2
+          },
+          "Target": "hosts.label",
+          "Text": "html/template.HTML"
         },
         "Kind": "none",
         "Name": "label",
         "Number": 2,
+        "Origin": {
+          "Column": "label",
+          "Table": {
+            "Name": "hosts",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -466,6 +725,13 @@
         "Kind": "none",
         "Name": "id",
         "Number": 4,
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "hosts",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int4",

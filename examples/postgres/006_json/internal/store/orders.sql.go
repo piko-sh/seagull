@@ -79,12 +79,16 @@ func (queries *Queries) OrdersWithFish(ctx context.Context, fish string) ([]Orde
 	}
 	defer rows.Close()
 	results := []OrdersWithFishRow{}
-	for rows.Next() {
+	if rows.Next() {
 		var row OrdersWithFishRow
-		if err := rows.Scan(&row.ID, &row.Customer, &row.Extras, &row.DeliveryAddress); err != nil {
-			return nil, err
+		scanArgs := []any{&row.ID, &row.Customer, &row.Extras, &row.DeliveryAddress}
+		for more := true; more; more = rows.Next() {
+			row = OrdersWithFishRow{}
+			if err := rows.Scan(scanArgs...); err != nil {
+				return nil, err
+			}
+			results = append(results, row)
 		}
-		results = append(results, row)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

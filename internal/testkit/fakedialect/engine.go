@@ -25,6 +25,7 @@ import (
 	"seagull.sh/seagull/internal/dialect"
 	"seagull.sh/seagull/internal/dialect/ast"
 	"seagull.sh/seagull/internal/emit"
+	"seagull.sh/seagull/internal/gomodel"
 	"seagull.sh/seagull/internal/sqllex"
 	"seagull.sh/seagull/internal/sqlmodel"
 )
@@ -44,18 +45,18 @@ const (
 
 // Engine is a programmable dialect. Each method calls the function field named after it
 // when that field is set, and otherwise returns the default its own documentation
-// describes; Info assembles its fields from the function fields named after the metadata
-// it reports.
+// describes, and Info assembles its fields from the function fields named after the
+// metadata it reports.
 //
 // A panic in a function field is not recovered and reaches the caller, so the fake can
-// stand in for a dialect that breaks the panic contract; a field that returns a
+// stand in for a dialect that breaks the panic contract. A field that returns a
 // *dialectkit.PanicError stands in for one that keeps it.
 type Engine struct {
 	// ParseStatementsFunc replaces ParseStatements.
 	ParseStatementsFunc func(ctx context.Context, sql string) ([]ast.ParsedStatement, error)
 
 	// ApplyDDLFunc replaces ApplyDDL.
-	ApplyDDLFunc func(ctx context.Context, statement ast.ParsedStatement) (*ast.CatalogueMutation, error)
+	ApplyDDLFunc func(ctx context.Context, statement ast.ParsedStatement) (*ast.SchemaChange, error)
 
 	// AnalyseQueryFunc replaces AnalyseQuery.
 	AnalyseQueryFunc func(ctx context.Context, catalogue *sqlmodel.Catalogue, statement ast.ParsedStatement) (*ast.RawQueryAnalysis, error)
@@ -133,9 +134,9 @@ func (engine *Engine) ParseStatements(ctx context.Context, sql string) ([]ast.Pa
 //
 // Takes statement (ast.ParsedStatement) which is the parsed SQL statement.
 //
-// Returns *ast.CatalogueMutation which is the schema mutation, or nil without a callback.
+// Returns *ast.SchemaChange which is the schema mutation, or nil without a callback.
 // Returns error when the callback fails.
-func (engine *Engine) ApplyDDL(ctx context.Context, statement ast.ParsedStatement) (*ast.CatalogueMutation, error) {
+func (engine *Engine) ApplyDDL(ctx context.Context, _ dialect.DDLTypeLookup, statement ast.ParsedStatement) (*ast.SchemaChange, error) {
 	if engine.ApplyDDLFunc != nil {
 		return engine.ApplyDDLFunc(ctx, statement)
 	}
@@ -275,7 +276,8 @@ func (engine *Engine) BuiltinTypes() *ast.TypeCatalogue {
 //
 // Takes functionName (string) which names the table-valued function.
 //
-// Returns []ast.ScopedColumn which holds the callback columns, or nil.
+// Returns []ast.ScopedColumn which holds the callback's columns, or nil without a
+// callback.
 func (engine *Engine) TableValuedFunctionColumns(functionName string) []ast.ScopedColumn {
 	if engine.TableValuedFunctionColumnsFunc != nil {
 		return engine.TableValuedFunctionColumnsFunc(functionName)
@@ -285,7 +287,7 @@ func (engine *Engine) TableValuedFunctionColumns(functionName string) []ast.Scop
 
 // Info describes the fake dialect.
 //
-// InfoFunc replaces all metadata when set; otherwise individual callbacks override
+// InfoFunc replaces all metadata when set. Otherwise individual callbacks override
 // defaultInfo's fields.
 //
 // Returns dialect.Info which holds the configured dialect metadata.
@@ -325,7 +327,7 @@ func (engine *Engine) Info() dialect.Info {
 // otherwise records the request and returns no output.
 type Emitter struct {
 	// EmitFunc replaces the default behaviour of Emit when set.
-	EmitFunc func(ctx context.Context, request *emit.Request) ([]sqlmodel.GeneratedFile, error)
+	EmitFunc func(ctx context.Context, request *emit.Request) ([]gomodel.GeneratedFile, error)
 
 	// Requests records every request Emit received, in order.
 	Requests []*emit.Request
@@ -336,9 +338,9 @@ type Emitter struct {
 //
 // Takes request (*emit.Request) which describes the package and queries to emit.
 //
-// Returns []sqlmodel.GeneratedFile which holds the callback-generated files, or nil.
+// Returns []gomodel.GeneratedFile which holds the callback-generated files, or nil.
 // Returns error when the callback fails.
-func (emitter *Emitter) Emit(ctx context.Context, request *emit.Request) ([]sqlmodel.GeneratedFile, error) {
+func (emitter *Emitter) Emit(ctx context.Context, request *emit.Request) ([]gomodel.GeneratedFile, error) {
 	emitter.Requests = append(emitter.Requests, request)
 	if emitter.EmitFunc != nil {
 		return emitter.EmitFunc(ctx, request)
@@ -351,28 +353,30 @@ func (emitter *Emitter) Emit(ctx context.Context, request *emit.Request) ([]sqlm
 type CatalogueResolverEngine struct {
 	*Engine
 
-	// FromCatalogueFunc replaces TableValuedFunctionColumnsFromCatalogue.
+	// FromCatalogueFunc supplies the columns for TableValuedFunctionFromCatalogue.
 	FromCatalogueFunc func(ctx context.Context, catalogue *sqlmodel.Catalogue, functionName string) ([]ast.ScopedColumn, error)
 }
 
-// TableValuedFunctionColumnsFromCatalogue calls FromCatalogueFunc when it is set, and
-// otherwise returns no columns. A panic in FromCatalogueFunc is not recovered.
+// TableValuedFunctionFromCatalogue calls FromCatalogueFunc when it is set, and otherwise
+// returns no columns. A panic in FromCatalogueFunc is not recovered.
 //
 // Takes catalogue (*sqlmodel.Catalogue) which supplies the schema objects available to
 // the query.
 // Takes functionName (string) which names the table-valued function.
 //
-// Returns []ast.ScopedColumn which holds the callback columns, or nil.
+// Returns dialect.TableFunctionResult which holds the callback columns.
 // Returns error when the callback fails.
-func (e *CatalogueResolverEngine) TableValuedFunctionColumnsFromCatalogue(
+func (e *CatalogueResolverEngine) TableValuedFunctionFromCatalogue(
 	ctx context.Context,
 	catalogue *sqlmodel.Catalogue,
 	functionName string,
-) ([]ast.ScopedColumn, error) {
+	_ dialect.FunctionOverloadSelector,
+) (dialect.TableFunctionResult, error) {
 	if e.FromCatalogueFunc != nil {
-		return e.FromCatalogueFunc(ctx, catalogue, functionName)
+		columns, err := e.FromCatalogueFunc(ctx, catalogue, functionName)
+		return dialect.TableFunctionResult{Columns: columns, RowType: nil}, err
 	}
-	return nil, nil
+	return dialect.TableFunctionResult{}, nil
 }
 
 // FunctionResolverEngine is an Engine that also resolves function calls itself.
@@ -404,8 +408,8 @@ func (e *FunctionResolverEngine) ResolveFunctionCall(
 	return e.ResolveFunc(ctx, name, argumentTypes)
 }
 
-// DefaultCoreTypes returns the fake dialect's core types: a boolean, text, a 64-bit
-// count, JSON, a 32-bit row count and a 64-bit row identifier, named as the type
+// DefaultCoreTypes returns the fake dialect's core types. These are a boolean, text, a
+// 64-bit count, JSON, a 32-bit row count and a 64-bit row identifier, named as the type
 // resolver's tests spell them, and no void type.
 //
 // Returns dialect.CoreTypes which holds the default core types.
@@ -430,9 +434,11 @@ func DefaultCoreTypes() dialect.CoreTypes {
 // Returns *sqlmodel.Catalogue which holds the empty schema.
 func NewCatalogue(schema string) *sqlmodel.Catalogue {
 	return &sqlmodel.Catalogue{
-		DefaultSchema: schema,
-		SearchPath:    []string{schema},
-		Identifiers:   sqlmodel.IdentifierCase{Unquoted: sqlmodel.IdentifierFoldingNone, Insensitive: true},
+		TypeDeclarations:  nil,
+		FieldDeclarations: nil,
+		DefaultSchema:     schema,
+		SearchPath:        []string{schema},
+		Identifiers:       sqlmodel.IdentifierCase{Unquoted: sqlmodel.IdentifierFoldingNone, Insensitive: true},
 		Schemas: map[string]*sqlmodel.Schema{
 			schema: {
 				Name:           schema,
@@ -441,6 +447,7 @@ func NewCatalogue(schema string) *sqlmodel.Catalogue {
 				Enums:          make(map[string]*sqlmodel.Enum),
 				Functions:      make(map[string][]*sqlmodel.Function),
 				CompositeTypes: make(map[string]*sqlmodel.CompositeType),
+				RangeTypes:     nil,
 				Sequences:      make(map[string]*sqlmodel.Sequence),
 				Domains:        make(map[string]*sqlmodel.Domain),
 			},
@@ -468,44 +475,29 @@ func NewTable(name string, columns ...sqlmodel.Column) *sqlmodel.Table {
 		PartitionOf:       nil,
 		Origin:            sqlmodel.MigrationOrigin{},
 		IsVirtual:         false,
+		ColumnsReason:     "",
 		IsWithoutRowID:    false,
 	}
 }
 
-// defaultInfo returns the fake dialect's Info before the function fields replace any of
-// it; Info documents the defaults.
+// defaultFacts gives the fake dialect its SQL syntax and naming rules.
 //
-// Returns dialect.Info which holds the defaults.
-func defaultInfo() dialect.Info {
-	return dialect.Info{
-		Comments:                ast.CommentStyle{LinePrefix: "--"},
-		Lexical:                 dollarLexicalRules(),
-		Name:                    "mock",
-		Family:                  "mock",
-		SchemaSearchPath:        []string{"public"},
-		RowIDAliases:            []string{"rowid", "_rowid_", "oid"},
-		SystemColumns:           nil,
-		SelectAliases:           ast.ClauseGroupBy | ast.ClauseOrderBy,
-		SelectAliasOperands:     0,
-		OperatorFeatures:        nil,
-		Placeholders:            dollarPlaceholders(),
-		Expressions:             allExpressionFeatures,
-		Identifiers:             sqlmodel.IdentifierCase{Unquoted: sqlmodel.IdentifierFoldingNone, Insensitive: true},
-		Returning:               ast.DataChangeInsert | ast.DataChangeUpdate | ast.DataChangeDelete,
-		AsyncMutations:          false,
-		ScalarFunctionsInFrom:   false,
-		UngroupedColumns:        dialect.UngroupedColumnsNullable,
-		ViewsFollowTheirTables:  false,
-		ComputedTemporalAsText:  false,
-		ConstantMembershipLists: false,
-		ColumnLists:             dialect.ColumnListSyntax{ShortCTE: false, SurplusCTE: false, ShortDerived: false, NoDerivedLists: false},
-		ViewsOnRename:           dialect.ViewsFollow,
-		ViewsOnDrop:             dialect.ViewsFollow,
-		IdentifierQuote:         dialect.IdentifierQuote{Open: `"`, Close: `"`},
-		Drivers:                 nil,
-		ToJSON:                  "",
-		FloatBits:               dialect.FloatBitsSyntax{Single: "", Double: "", Arrow: ""},
-		TextType:                "",
+// Returns dialect.Facts which describes the fake engine.
+func defaultFacts() dialect.Facts {
+	return dialect.Facts{
+		Comments:         ast.CommentStyle{LinePrefix: "--"},
+		Lexical:          dollarLexicalRules(),
+		Name:             "mock",
+		Family:           "mock",
+		OperatorFeatures: nil,
+		Placeholders:     dollarPlaceholders(),
+		Identifiers:      sqlmodel.IdentifierCase{Unquoted: sqlmodel.IdentifierFoldingNone, Insensitive: true},
+		Returning:        ast.DataChangeInsert | ast.DataChangeUpdate | ast.DataChangeDelete,
+		IdentifierQuote:  dialect.IdentifierQuote{Open: `"`, Close: `"`},
+		Drivers:          nil,
+		ToJSON:           "",
+		FloatBits:        dialect.FloatBitsSyntax{Single: "", Double: "", Arrow: ""},
+		TextType:         "",
 		Filters: dialect.FilterSyntax{
 			Operators:         nil,
 			JSONPathFunctions: nil,
@@ -517,22 +509,71 @@ func defaultInfo() dialect.Info {
 			EmptyExclusion:  "NOT IN (SELECT NULL WHERE FALSE)",
 			ArrayMembership: dialect.Affix{},
 			ArrayExclusion:  dialect.Affix{},
+			JSONMembership:  dialect.Affix{},
+			JSONExclusion:   dialect.Affix{},
+			SliceType:       dialect.Affix{},
 		},
-		Ordering: dialect.OrderingSyntax{NullsFirstAscending: false, NullsFirstDescending: false, NullsByIsNull: false, DistinctNullsDefaultOnly: false},
-		Pagination: dialect.PaginationSyntax{
-			Limit:                   dialect.Affix{Before: "LIMIT ", After: ""},
-			Offset:                  dialect.Affix{Before: "OFFSET ", After: ""},
-			UnboundedLimit:          "",
-			OffsetFirst:             false,
-			CompoundBindsLastBranch: false,
-			DerivedOrderLimit:       "",
-		},
-		MaxParameters:   0,
-		ConstraintNames: dialect.ConstraintNamesNone,
+		Ordering:      dialect.OrderingSyntax{NullsFirstAscending: false, NullsFirstDescending: false, NullsByIsNull: false, DistinctNullsDefaultOnly: false},
+		Pagination:    defaultPagination(),
+		MaxParameters: 0,
 	}
 }
 
-// dollarLexicalRules returns the default lexical rules: standard SQL, with $1 read as a
+// defaultInfo returns the fake dialect's Info before the function fields replace any of
+// it. Info documents the defaults.
+//
+// Returns dialect.Info which holds the defaults.
+func defaultInfo() dialect.Info {
+	return dialect.Info{
+		NativeJSONSetting:            "",
+		Facts:                        defaultFacts(),
+		SchemaSearchPath:             []string{"public"},
+		RowIDAliases:                 []string{"rowid", "_rowid_", "oid"},
+		SystemColumns:                nil,
+		SelectAliases:                ast.ClauseGroupBy | ast.ClauseOrderBy,
+		SelectAliasOperands:          0,
+		Expressions:                  allExpressionFeatures,
+		AsyncMutations:               false,
+		ScalarFunctionsInFrom:        false,
+		UngroupedColumns:             dialect.UngroupedColumnsNullable,
+		ViewsFollowTheirTables:       false,
+		ComputedTemporalAsText:       false,
+		ColumnLists:                  dialect.ColumnListSyntax{ShortCTE: false, SurplusCTE: false, ShortDerived: false, NoDerivedLists: false},
+		ViewsOnRename:                dialect.ViewsFollow,
+		ViewsOnDrop:                  dialect.ViewsFollow,
+		ServerVersions:               dialect.ServerVersionRange{},
+		ServerVersion:                dialect.ServerVersion{},
+		SchemaRules:                  dialect.UnnamedSchemaRules{},
+		DDL:                          dialect.DDLRules{},
+		QueryTablesKeepNotNull:       false,
+		FunctionOverloads:            false,
+		DuplicateUniqueRefused:       false,
+		SelectAliasesShadowColumns:   false,
+		ForwardSelectAliases:         false,
+		TableNameQualifiers:          false,
+		NullableCorrelatedSubqueries: false,
+		CoalesceTypedUpToNonNullable: false,
+		RecursiveTypeSteps:           0,
+		BareSelectAliases:            0,
+	}
+}
+
+// defaultPagination returns the default pagination syntax, LIMIT and OFFSET with no
+// unbounded limit.
+//
+// Returns dialect.PaginationSyntax which holds the syntax.
+func defaultPagination() dialect.PaginationSyntax {
+	return dialect.PaginationSyntax{
+		Limit:                   dialect.Affix{Before: "LIMIT ", After: ""},
+		Offset:                  dialect.Affix{Before: "OFFSET ", After: ""},
+		UnboundedLimit:          "",
+		OffsetFirst:             false,
+		CompoundBindsLastBranch: false,
+		DerivedOrderLimit:       "",
+	}
+}
+
+// dollarLexicalRules returns the default lexical rules, standard SQL with $1 read as a
 // parameter.
 //
 // Returns sqllex.Rules which holds the rules.
@@ -542,8 +583,8 @@ func dollarLexicalRules() sqllex.Rules {
 	return rules
 }
 
-// dollarPlaceholders returns the default placeholder description: numbered $1
-// placeholders, written and executed alike.
+// dollarPlaceholders returns the default placeholder description. It describes numbered
+// $1 placeholders, written and executed alike.
 //
 // Returns dialect.Placeholders which is the description.
 func dollarPlaceholders() dialect.Placeholders {

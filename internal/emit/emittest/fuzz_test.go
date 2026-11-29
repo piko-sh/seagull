@@ -78,7 +78,10 @@ func checkParameterlessBatch(t *testing.T, name, driver, command string, factory
 			}
 			generator, err := app.New(engine, app.WithEmitter(factory()))
 			require.NoError(t, err)
-			result, err := generator.GenerateDetailed(t.Context(), app.Input{Package: "generated", Migrations: files, MigrationDir: "migrations", QueryDir: "queries"})
+			result, err := generator.GenerateDetailed(t.Context(), app.Input{
+				AnalysisInput: app.AnalysisInput{Migrations: files, MigrationDir: "migrations", QueryDir: "queries"},
+				Package:       "generated",
+			})
 			require.NoError(t, err)
 			for _, diagnostic := range result.Result.Diagnostics {
 				require.NotEqual(t, diag.CodeRecoveredPanic, diagnostic.Code)

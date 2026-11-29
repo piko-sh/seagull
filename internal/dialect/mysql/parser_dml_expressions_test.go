@@ -223,7 +223,7 @@ func TestTaggingPredicateParametersGrowsLinearlyWithTheParameters(t *testing.T) 
 	t.Parallel()
 
 	const smaller = 2_500
-	engine := New(WithMaxTokensPerStatement(dialectkit.MaxTokensPerStatementCeiling))
+	engine := New(Options.WithMaxTokensPerStatement(dialectkit.MaxTokensPerStatementCeiling))
 
 	analyse := func(count int) func() {
 		sql := "SELECT " + strings.TrimSuffix(strings.Repeat("a IN (?, ?) OR b BETWEEN ? AND ? OR ", count), " OR ") + " AS p FROM t"

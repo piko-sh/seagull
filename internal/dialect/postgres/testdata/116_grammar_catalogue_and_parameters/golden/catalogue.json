@@ -1,5 +1,8 @@
 {
   "DefaultSchema": "public",
+  "Extensions": {
+    "pg_trgm": {}
+  },
   "Identifiers": {
     "Unquoted": "lower"
   },
@@ -14,7 +17,7 @@
               "Name": "id",
               "Origin": {
                 "Filename": "001_schema.up.sql",
-                "Statement": 1
+                "Statement": 2
               },
               "SQLType": {
                 "Category": "integer",
@@ -27,7 +30,7 @@
               "Name": "name",
               "Origin": {
                 "Filename": "001_schema.up.sql",
-                "Statement": 1
+                "Statement": 2
               },
               "SQLType": {
                 "Category": "text",
@@ -40,7 +43,7 @@
               "Nullable": true,
               "Origin": {
                 "Filename": "001_schema.up.sql",
-                "Statement": 1
+                "Statement": 2
               },
               "SQLType": {
                 "Category": "decimal",
@@ -57,14 +60,14 @@
               "Name": "items_pkey",
               "Origin": {
                 "Filename": "001_schema.up.sql",
-                "Statement": 1
+                "Statement": 2
               }
             }
           ],
           "Name": "items",
           "Origin": {
             "Filename": "001_schema.up.sql",
-            "Statement": 1
+            "Statement": 2
           },
           "PrimaryKey": [
             "id"
@@ -102,11 +105,112 @@
             "NullableBehaviour": "called-on-null",
             "Origin": {
               "Filename": "001_schema.up.sql",
-              "Statement": 4
+              "Statement": 5
             },
             "ReturnType": {
               "Category": "text",
               "EngineName": "text"
+            }
+          }
+        ],
+        "show_trgm": [
+          {
+            "Arguments": [
+              {
+                "Type": {
+                  "Category": "text",
+                  "EngineName": "text"
+                }
+              }
+            ],
+            "DataAccess": "read-only",
+            "Name": "show_trgm",
+            "NullableBehaviour": "returns-null-on-null",
+            "ReturnType": {
+              "Category": "array",
+              "ElementType": {
+                "Category": "text",
+                "EngineName": "text"
+              },
+              "EngineName": "text[]"
+            }
+          }
+        ],
+        "similarity": [
+          {
+            "Arguments": [
+              {
+                "Type": {
+                  "Category": "text",
+                  "EngineName": "text"
+                }
+              },
+              {
+                "Type": {
+                  "Category": "text",
+                  "EngineName": "text"
+                }
+              }
+            ],
+            "DataAccess": "read-only",
+            "Name": "similarity",
+            "NullableBehaviour": "returns-null-on-null",
+            "ReturnType": {
+              "Category": "float",
+              "EngineName": "float4",
+              "Width": 32
+            }
+          }
+        ],
+        "strict_word_similarity": [
+          {
+            "Arguments": [
+              {
+                "Type": {
+                  "Category": "text",
+                  "EngineName": "text"
+                }
+              },
+              {
+                "Type": {
+                  "Category": "text",
+                  "EngineName": "text"
+                }
+              }
+            ],
+            "DataAccess": "read-only",
+            "Name": "strict_word_similarity",
+            "NullableBehaviour": "returns-null-on-null",
+            "ReturnType": {
+              "Category": "float",
+              "EngineName": "float4",
+              "Width": 32
+            }
+          }
+        ],
+        "word_similarity": [
+          {
+            "Arguments": [
+              {
+                "Type": {
+                  "Category": "text",
+                  "EngineName": "text"
+                }
+              },
+              {
+                "Type": {
+                  "Category": "text",
+                  "EngineName": "text"
+                }
+              }
+            ],
+            "DataAccess": "read-only",
+            "Name": "word_similarity",
+            "NullableBehaviour": "returns-null-on-null",
+            "ReturnType": {
+              "Category": "float",
+              "EngineName": "float4",
+              "Width": 32
             }
           }
         ]
@@ -120,7 +224,7 @@
               "Name": "id",
               "Origin": {
                 "Filename": "001_schema.up.sql",
-                "Statement": 3
+                "Statement": 4
               },
               "SQLType": {
                 "Category": "integer",
@@ -133,7 +237,7 @@
               "Name": "row",
               "Origin": {
                 "Filename": "001_schema.up.sql",
-                "Statement": 3
+                "Statement": 4
               },
               "SQLType": {
                 "Category": "integer",
@@ -151,14 +255,14 @@
               "Name": "marks_pkey",
               "Origin": {
                 "Filename": "001_schema.up.sql",
-                "Statement": 3
+                "Statement": 4
               }
             }
           ],
           "Name": "marks",
           "Origin": {
             "Filename": "001_schema.up.sql",
-            "Statement": 3
+            "Statement": 4
           },
           "PrimaryKey": [
             "id"
@@ -172,7 +276,7 @@
               "Name": "id",
               "Origin": {
                 "Filename": "001_schema.up.sql",
-                "Statement": 2
+                "Statement": 3
               },
               "SQLType": {
                 "Category": "integer",
@@ -185,7 +289,7 @@
               "Name": "location",
               "Origin": {
                 "Filename": "001_schema.up.sql",
-                "Statement": 2
+                "Statement": 3
               },
               "SQLType": {
                 "Category": "geometric",
@@ -197,7 +301,7 @@
               "Name": "label",
               "Origin": {
                 "Filename": "001_schema.up.sql",
-                "Statement": 2
+                "Statement": 3
               },
               "SQLType": {
                 "Category": "text",
@@ -209,7 +313,7 @@
               "Name": "body",
               "Origin": {
                 "Filename": "001_schema.up.sql",
-                "Statement": 2
+                "Statement": 3
               },
               "SQLType": {
                 "Category": "binary",
@@ -221,7 +325,7 @@
               "Name": "doc",
               "Origin": {
                 "Filename": "001_schema.up.sql",
-                "Statement": 2
+                "Statement": 3
               },
               "SQLType": {
                 "Category": "json",
@@ -233,7 +337,7 @@
               "Name": "created",
               "Origin": {
                 "Filename": "001_schema.up.sql",
-                "Statement": 2
+                "Statement": 3
               },
               "SQLType": {
                 "Category": "temporal",
@@ -249,7 +353,7 @@
               "Name": "tags",
               "Origin": {
                 "Filename": "001_schema.up.sql",
-                "Statement": 2
+                "Statement": 3
               },
               "SQLType": {
                 "Category": "text",
@@ -263,7 +367,7 @@
               "Nullable": true,
               "Origin": {
                 "Filename": "001_schema.up.sql",
-                "Statement": 2
+                "Statement": 3
               },
               "SQLType": {
                 "Category": "text",
@@ -280,14 +384,14 @@
               "Name": "places_pkey",
               "Origin": {
                 "Filename": "001_schema.up.sql",
-                "Statement": 2
+                "Statement": 3
               }
             }
           ],
           "Name": "places",
           "Origin": {
             "Filename": "001_schema.up.sql",
-            "Statement": 2
+            "Statement": 3
           },
           "PrimaryKey": [
             "id"

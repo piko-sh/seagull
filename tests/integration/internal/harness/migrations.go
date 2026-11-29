@@ -68,7 +68,9 @@ type HistoryEntry struct {
 }
 
 // MigrationFiles returns the migrations and seed of the shared lifecycle, written for one
-// engine: an up and a down migration that create and drop MigrationTable, an up and a
+// engine.
+//
+// These are an up and a down migration that create and drop MigrationTable, an up and a
 // down migration that add and drop a colour column, and a seed that empties the table and
 // inserts two rows.
 //
@@ -90,8 +92,9 @@ func MigrationFiles(createWidgets, addColour, dropColour, clearWidgets string) f
 }
 
 // MigratorLifecycle drives a migrator and a seeder through their whole lifecycle on a
-// database: status before the history table exists, up, validate, an up with nothing
-// pending, seed, reseed, an edited applied migration refused, and down to nothing.
+// database. The steps are status before the history table exists, up, validate, an up
+// with nothing pending, seed, reseed, an edited applied migration refused, and down to
+// nothing.
 //
 // Settle waits for a change to become visible, which an engine that applies mutations
 // asynchronously needs.

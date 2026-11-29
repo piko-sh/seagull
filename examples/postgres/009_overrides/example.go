@@ -32,24 +32,25 @@ import (
 // Seagull would infer:
 //
 //   - sgl.yaml's types.decimal slot maps every NUMERIC to string, the server's exact
-//     text, in place of apd.Decimal, so the module needs no decimal package; a slot
-//     changes models.go and parameters as well as returned columns;
-//   - sgl.yaml's types.overrides gives menu_items.status the type menu.Status;
+//     text, in place of apd.Decimal, so the module needs no decimal package. A slot
+//     changes models.go and parameters as well as returned columns.
+//   - sgl.yaml's types.overrides gives menu_items.status the type menu.Status.
 //   - sgl.column(menu_items.price, go_type: ...) in the migration gives price the type
-//     menu.Price in every query that returns the column as it is;
+//     menu.Price in every query that returns the column as it is.
 //   - sgl.column(kcal, type: bigint, nullable: false) in ListMenu types nutrition ->>
-//     'kcal', which is nullable text, as the number every document holds; a cast,
-//     (nutrition ->> 'kcal')::bigint, would type it too, and make the server check it;
+//     'kcal', which is nullable text, as the number every document holds. A cast,
+//     (nutrition ->> 'kcal')::bigint, would type it too, and make the server check it.
 //   - in CheapestPerSection, MIN(price) is a new value, so the migration's override no
-//     longer applies and the aggregate could be NULL; sgl.column(cheapest, go_type: ...,
+//     longer applies and the aggregate could be NULL. sgl.column(cheapest, go_type: ...,
 //     nullable: false) makes it menu.Price again, as every group has a row.
 //
 // Column overrides also reach models.go and the parameters bound to those columns, so
 // AddItemParams takes a menu.Status and a menu.Price.
 //
-// sgl vet catches mistakes in overrides: Q036 for a query override naming a column the
-// query does not return, Q037 for an override naming a table column that does not exist,
-// Q038 for type: and go_type: together, and Q049 for a go_type the generator cannot use.
+// sgl vet catches mistakes in overrides, reporting Q036 for a query override naming a
+// column the query does not return, Q037 for an override naming a table column that does
+// not exist, Q038 for type: and go_type: together, and Q049 for a go_type the generator
+// cannot use.
 //
 // Takes database (*sql.DB) which is a migrated database.
 // Takes output (io.Writer) which receives the menu and the cheapest item per section.

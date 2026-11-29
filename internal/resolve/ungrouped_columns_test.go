@@ -36,8 +36,7 @@ func ungroupedBuilder(rule dialect.UngroupedColumnRule) *ScopeBuilder {
 	info := engine.Info()
 	info.UngroupedColumns = rule
 	engine.InfoFunc = func() dialect.Info { return info }
-	catalogue := base.catalogue
-	return NewScopeBuilder(engine, catalogue, NewTypeResolver(catalogue, NewFunctionResolver(engine.BuiltinFunctions(), catalogue, engine), engine))
+	return NewScopeBuilder(engine, base.catalogue, NewTypeResolver(base.catalogue, NewFunctionResolver(engine.BuiltinFunctions(), base.catalogue, engine), engine))
 }
 
 func salesQuery(groupBy []ast.ColumnReference, items ...ast.RawOutputColumn) *ast.RawQueryAnalysis {

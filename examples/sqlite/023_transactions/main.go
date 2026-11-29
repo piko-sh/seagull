@@ -17,8 +17,8 @@
 // strip others of their rights and dignity.
 
 // Command 023_transactions applies its migrations to a SQLite database, then runs the
-// example in example.go: two accounts are opened in one transaction, and two transfers
-// run with RunInTx, one committing and one rolled back by a CHECK constraint.
+// example in example.go. It opens two accounts in one transaction and runs two transfers
+// with RunInTx, one committing and one rolled back by a CHECK constraint.
 //
 // Run it with `go run .`, or `go run . -db bank.db` to keep the database.
 package main

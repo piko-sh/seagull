@@ -38,7 +38,7 @@ const (
 )
 
 // Version holds the released semver of the seagull library module, without the leading v.
-// Release builds set it using: go build -ldflags "-X seagull.sh/seagull.Version=1.0.0".
+// Release builds set it with go build -ldflags "-X seagull.sh/seagull.Version=1.0.0".
 var Version string
 
 func init() {

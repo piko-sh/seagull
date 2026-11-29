@@ -29,7 +29,7 @@ import (
 
 func unknownTable(line int) diag.SourceError {
 	return diag.SourceError{
-		Filename: "articles.sql", Message: `unknown table or alias "articles"`, Code: diag.CodeUnknownColumn,
+		Origin: diag.OriginQuery, Filename: "articles.sql", Message: `unknown table or alias "articles"`, Code: diag.CodeUnknownColumn,
 		Line: line, Column: 1, EndLine: line, EndColumn: 70, Severity: diag.SeverityWarning,
 	}
 }
@@ -76,7 +76,7 @@ func TestCollectDiagnosticsReportsIdenticalDiagnosticsOnce(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
 
-			assert.Equal(t, testCase.expected, collectDiagnostics(DefaultMaxDiagnostics, testCase.lists...))
+			assert.Equal(t, testCase.expected, collectDiagnostics(DefaultMaxDiagnostics, "", testCase.lists...))
 		})
 	}
 }
@@ -121,7 +121,7 @@ func TestDiagnosticCollectorKeepsTheFirstUpToItsCapAndSummarisesTheRest(t *testi
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
 
-			collector := newDiagnosticCollector(testCase.limit)
+			collector := newDiagnosticCollector(testCase.limit, "")
 			collector.add(testCase.diagnostics...)
 			collected := collector.collected()
 			if testCase.wantNotice == "" {
@@ -141,7 +141,7 @@ func TestDiagnosticCollectorKeepsTheFirstUpToItsCapAndSummarisesTheRest(t *testi
 func TestDiagnosticCollectorHandsOutCopiesItKeepsGathering(t *testing.T) {
 	t.Parallel()
 
-	collector := newDiagnosticCollector(DefaultMaxDiagnostics)
+	collector := newDiagnosticCollector(DefaultMaxDiagnostics, "")
 	collector.add(unknownTable(1))
 	first := collector.collected()
 	first[0].Message = "changed"
@@ -157,7 +157,7 @@ func TestDiagnosticCollectorHandsOutCopiesItKeepsGathering(t *testing.T) {
 func TestDiagnosticCollectorHoldsNoMoreThanItsCap(t *testing.T) {
 	t.Parallel()
 
-	collector := newDiagnosticCollector(10)
+	collector := newDiagnosticCollector(10, "")
 	for line := range 10_000 {
 		collector.add(unknownTable(line + 1))
 	}
@@ -166,4 +166,39 @@ func TestDiagnosticCollectorHoldsNoMoreThanItsCap(t *testing.T) {
 	collected := collector.collected()
 	require.Len(t, collected, 11)
 	assert.Equal(t, "and 9990 more diagnostics were left out", collected[10].Message)
+}
+
+func TestDiagnosticCollectorHintsWhereAMissingObjectShouldComeFrom(t *testing.T) {
+	t.Parallel()
+
+	const hint = "check that a migration creates it"
+	column := diag.About(diag.SubjectColumn, "nmae")
+	testCases := []struct {
+		name       string
+		diagnostic diag.SourceError
+		want       string
+	}{
+		{name: "an unknown column", want: hint,
+			diagnostic: diag.SourceError{Code: diag.CodeUnknownColumn, Severity: diag.SeverityWarning, Subject: new(column)}},
+		{name: "an unknown table", want: hint,
+			diagnostic: diag.SourceError{Code: diag.CodeUnknownTable, Severity: diag.SeverityWarning, Subject: new(diag.About(diag.SubjectRelation, "t"))}},
+		{name: "a did you mean suggestion is kept", want: "name",
+			diagnostic: diag.SourceError{Code: diag.CodeUnknownColumn, Severity: diag.SeverityWarning, Subject: new(column), Suggestion: "name"}},
+		{name: "a problem about no object", want: "",
+			diagnostic: diag.SourceError{Code: diag.CodeUnknownColumn, Severity: diag.SeverityWarning}},
+		{name: "an error such as a broken view", want: "",
+			diagnostic: diag.SourceError{Code: diag.CodeUnknownTable, Severity: diag.SeverityError, Subject: new(diag.About(diag.SubjectRelation, "v"))}},
+		{name: "another code", want: "",
+			diagnostic: diag.SourceError{Code: diag.CodeUnknownFunction, Severity: diag.SeverityWarning, Subject: new(diag.About(diag.SubjectFunction, "f"))}},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			collected := collectDiagnostics(DefaultMaxDiagnostics, hint, []diag.SourceError{testCase.diagnostic})
+
+			require.Len(t, collected, 1)
+			assert.Equal(t, testCase.want, collected[0].Suggestion)
+		})
+	}
 }

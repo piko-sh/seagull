@@ -29,9 +29,8 @@ func TestMigrateBackendMysqlFacadeAPI(t *testing.T) {
 	t.Parallel()
 
 	surface := apitest.Surface{
-		"WithServerWideLockKey": migrate_backend_mysql.WithServerWideLockKey,
-		"WithANSIQuotes":        migrate_backend_mysql.WithANSIQuotes,
-		"New":                   migrate_backend_mysql.New,
+		"WithANSIQuotes": migrate_backend_mysql.WithANSIQuotes,
+		"New":            migrate_backend_mysql.New,
 	}
 
 	apitest.Check(t, surface, "facade_test.golden.yaml")

@@ -43,7 +43,7 @@ const (
 // argument types and selects the most specific match.
 //
 // A function a migration creates is keyed by the schema that holds it as well as its
-// name, so same-named functions in two schemas never replace each other: a qualified call
+// name, so same-named functions in two schemas never replace each other. A qualified call
 // reaches its schema's function, and an unqualified call the function of the first schema
 // on the search path, ahead of a built-in of the same signature.
 //
@@ -62,6 +62,10 @@ type FunctionResolver struct {
 	// engine holds the engine type system used for implicit cast checks and engine-specific
 	// function resolution.
 	engine dialect.TypeSystemPort
+
+	// capabilities holds the optional ports the engine implements, resolved once when the
+	// resolver is built.
+	capabilities dialect.Capabilities
 }
 
 // NewFunctionResolver creates a function resolver by merging built-in functions from the
@@ -82,15 +86,33 @@ func NewFunctionResolver(
 	catalogue *sqlmodel.Catalogue,
 	engine dialect.TypeSystemPort,
 ) *FunctionResolver {
+	return newFunctionResolver(builtins, catalogue, engine, new(dialect.CapabilitiesOf(engine)))
+}
+
+// newFunctionResolver indexes the overloads available at this point in catalogue replay.
+//
+// Takes builtins (*ast.FunctionCatalogue) which holds the built-in overloads.
+// Takes catalogue (*sqlmodel.Catalogue) which supplies user-declared overloads.
+// Takes engine (dialect.TypeSystemPort) which supplies SQL type operations.
+// Takes capabilities (*dialect.Capabilities) which holds that engine's optional ports.
+//
+// Returns *FunctionResolver which resolves against the merged index.
+func newFunctionResolver(
+	builtins *ast.FunctionCatalogue,
+	catalogue *sqlmodel.Catalogue,
+	engine dialect.TypeSystemPort,
+	capabilities *dialect.Capabilities,
+) *FunctionResolver {
 	merged := make(map[string][]functionCandidate)
 
 	mergeBuiltinFunctions(merged, builtins)
 	mergeCatalogueFunctions(merged, catalogue)
 
 	return &FunctionResolver{
-		functions: merged,
-		catalogue: catalogue,
-		engine:    engine,
+		functions:    merged,
+		catalogue:    catalogue,
+		engine:       engine,
+		capabilities: *capabilities,
 	}
 }
 
@@ -141,7 +163,7 @@ func (r *FunctionResolver) ArgumentType(name string, ordinal int) (sqlmodel.SQLT
 	return r.argumentTypeAmong(name, ordinal, -1)
 }
 
-// ArgumentTypeAtArity is ArgumentType for a call of a known number of arguments: only the
+// ArgumentTypeAtArity is ArgumentType for a call of a known number of arguments. Only the
 // overloads that accept that many arguments are considered, so a call whose argument
 // count picks one overload, as pg_advisory_lock($1) picks the one taking a bigint, types
 // a placeholder passed to it.
@@ -226,7 +248,7 @@ func (r *FunctionResolver) SharesArgumentType(name string, ordinal int) bool {
 // call-site position, so a placeholder passed there can be named after it.
 //
 // It returns a name only when every overload the call can reach that accepts an argument
-// at the position names it the same; overloads that name it differently, or leave it
+// at the position names it the same. Overloads that name it differently, or leave it
 // unnamed, give no name.
 //
 // Takes name (string) which is the function name, optionally "schema.name".
@@ -238,7 +260,7 @@ func (r *FunctionResolver) ArgumentName(name string, ordinal int) (string, bool)
 	return r.argumentNameAmong(name, ordinal, -1)
 }
 
-// ArgumentNameAtArity is ArgumentName for a call of a known number of arguments: only the
+// ArgumentNameAtArity is ArgumentName for a call of a known number of arguments. Only the
 // overloads that accept that many arguments are considered.
 //
 // Takes name (string) which is the function name, optionally "schema.name".
@@ -328,8 +350,8 @@ func (r *FunctionResolver) argumentTypeAmong(name string, ordinal, arity int) (s
 	case arity < 0:
 		return sqlmodel.SQLType{}, false
 	}
-	chooser, chooses := r.engine.(dialect.UntypedArgumentPort)
-	if !chooses {
+	chooser := r.capabilities.UntypedArguments
+	if chooser == nil {
 		return sqlmodel.SQLType{}, false
 	}
 	return chooser.UntypedArgumentType(applicable)
@@ -369,11 +391,11 @@ func (r *FunctionResolver) argumentNameAmong(name string, ordinal, arity int) (s
 }
 
 // resolveCall finds the best matching overload for a call whose arguments may be passed
-// by name: positional arguments fill the leading parameters and each named argument the
+// by name. Positional arguments fill the leading parameters and each named argument the
 // parameter of its name, and an overload lacking a named parameter, or leaving a required
 // one unfilled, does not match.
 //
-// When no overload matches, the dialect's own resolver is asked; a panic it recovered is
+// When no overload matches, the dialect's own resolver is asked. A panic it recovered is
 // the call's problem in place of the unknown-function one.
 //
 // Takes name (string) which is the function name to resolve.
@@ -402,6 +424,12 @@ func (r *FunctionResolver) resolveCall(
 	if len(candidates) > 0 {
 		bestMatch, ambiguous = r.findBestCandidate(candidates, arguments)
 	}
+	if bestMatch == nil && r.argumentsRefused(candidates, arguments) {
+		return nil, newError(diag.CodeUnknownFunction,
+			"no overload of function %q takes these argument types: the engine does not convert an argument to "+
+				"the type its parameter declares; cast the argument", name).about(diag.SubjectFunction, name).
+			withSeverity(diag.SeverityError), nil
+	}
 	if bestMatch == nil {
 		resolved, problem, err := r.tryEngineResolver(ctx, name, schema, engineArgumentTypes)
 		switch {
@@ -412,10 +440,10 @@ func (r *FunctionResolver) resolveCall(
 		case problem != nil:
 			return nil, problem, nil
 		case len(candidates) == 0:
-			return nil, newError(diag.CodeUnknownFunction, "unknown function %q", name), nil
+			return nil, newError(diag.CodeUnknownFunction, "unknown function %q", name).unresolved(diag.SubjectFunction, name, diag.ReasonUnknown), nil
 		default:
 			return nil, newError(diag.CodeUnknownFunction, "no matching overload for function %q with %d arguments",
-				name, len(arguments)), nil
+				name, len(arguments)).about(diag.SubjectFunction, name), nil
 		}
 	}
 
@@ -429,12 +457,12 @@ func (r *FunctionResolver) resolveCall(
 	if ambiguous && match.notice == nil {
 		match.notice = newError(diag.CodeUnknownFunction,
 			"function %q is not unique for an argument of unknown type: several overloads fit it equally, so the engine refuses the call; cast the argument to the type of the overload meant",
-			name).withSeverity(diag.SeverityWarning)
+			name).about(diag.SubjectFunction, name).withSeverity(diag.SeverityWarning)
 	}
 	return match, nil, nil
 }
 
-// matchCandidate types a call of the overload it matched: by the overload's return type,
+// matchCandidate types a call of the overload it matched by the overload's return type,
 // by the argument the overload names as giving it, or, when the overload leaves it
 // unknown, by the engine's own resolver where it types the call.
 //
@@ -469,12 +497,14 @@ func (r *FunctionResolver) matchCandidate(
 			return nil, err
 		}
 		if resolved != nil {
+			applyAggregateNullability(resolved, candidate)
 			return resolved, nil
 		}
 		notice = problem
 	}
 
 	return &FunctionMatch{
+		preparation:       nil,
 		returnType:        returnType,
 		nullableBehaviour: candidate.NullableBehaviour,
 		nullingArgument:   candidate.NullingArgument,
@@ -486,6 +516,17 @@ func (r *FunctionResolver) matchCandidate(
 		elementsKnown:     false,
 		notice:            notice,
 	}, nil
+}
+
+// applyAggregateNullability takes the nonempty-input guarantee of a catalogue overload
+// whose result type was supplied by the dialect's polymorphic resolver.
+//
+// Takes match (*FunctionMatch) which receives the overload's guarantee.
+// Takes candidate (*sqlmodel.Function) which declares the overload.
+func applyAggregateNullability(match *FunctionMatch, candidate *sqlmodel.Function) {
+	if candidate.NullableBehaviour == sqlmodel.FunctionNullableNoValues || candidate.NullableBehaviour == sqlmodel.FunctionNullableNoFiniteValues {
+		match.nullableBehaviour = candidate.NullableBehaviour
+	}
 }
 
 // conversionMayGiveNull reports whether argument conversion can make a function result
@@ -539,7 +580,7 @@ func (r *FunctionResolver) convertsToNull(expected sqlmodel.SQLType, argument ca
 //
 // Qualified calls search their schema and then the built-ins. Unqualified calls search
 // schemas in search-path order, then the built-ins. Catalogue functions follow the
-// catalogue's identifier matching rules; built-in names are matched without regard to
+// catalogue's identifier matching rules, and built-in names are matched without regard to
 // case.
 //
 // Takes name (string) which is the called function's unqualified name.
@@ -686,7 +727,7 @@ func (r *FunctionResolver) findBestCandidate(
 	if len(tied) == 0 {
 		return nil, false
 	}
-	if _, chooses := r.engine.(dialect.UntypedArgumentPort); chooses && len(exactPool) > 1 && hasUntypedArgument(arguments) {
+	if r.capabilities.UntypedArguments != nil && len(exactPool) > 1 && hasUntypedArgument(arguments) {
 		return r.settleTie(exactPool, arguments)
 	}
 	if len(tied) == 1 {
@@ -716,24 +757,21 @@ func hasUntypedArgument(arguments []callArgument) bool {
 // Returns *sqlmodel.Function which is the chosen overload, or the first tied one.
 // Returns bool which is true when the engine would refuse the call as ambiguous.
 func (r *FunctionResolver) settleTie(tied []*sqlmodel.Function, arguments []callArgument) (*sqlmodel.Function, bool) {
-	chooser, chooses := r.engine.(dialect.UntypedArgumentPort)
-	if !chooses || slices.ContainsFunc(arguments, func(argument callArgument) bool { return argument.name != "" }) {
+	chooser := r.capabilities.UntypedArguments
+	if chooser == nil || slices.ContainsFunc(arguments, func(argument callArgument) bool { return argument.name != "" }) {
 		return tied[0], false
 	}
 	remaining := tied
 	untyped := false
 	for ordinal := range arguments {
+		if r.bindsUntyped(remaining, arguments[ordinal], ordinal) && !declaresOneType(remaining, ordinal) {
+			return tied[0], true
+		}
 		if arguments[ordinal].sqlType.Category != sqlmodel.TypeCategoryUnknown {
 			continue
 		}
 		untyped = true
-		declared := make([]sqlmodel.SQLType, 0, len(remaining))
-		for _, candidate := range remaining {
-			if slot, ok := functionArgumentSlot(candidate, ordinal); ok {
-				declared = append(declared, candidate.Arguments[slot].Type)
-			}
-		}
-		chosen, chose := chooser.UntypedArgumentType(declared)
+		chosen, chose := chooser.UntypedArgumentType(declaredArgumentTypes(remaining, ordinal))
 		if !chose {
 			return tied[0], true
 		}
@@ -746,6 +784,73 @@ func (r *FunctionResolver) settleTie(tied []*sqlmodel.Function, arguments []call
 		return tied[0], untyped
 	}
 	return remaining[0], false
+}
+
+// declaredArgumentTypes lists the types overloads declare at an argument, skipping any
+// overload without a parameter there.
+//
+// Takes candidates ([]*sqlmodel.Function) which are the overloads.
+// Takes ordinal (int) which is the argument's position.
+//
+// Returns []sqlmodel.SQLType which holds the declared types, in overload order.
+func declaredArgumentTypes(candidates []*sqlmodel.Function, ordinal int) []sqlmodel.SQLType {
+	declared := make([]sqlmodel.SQLType, 0, len(candidates))
+	for _, candidate := range candidates {
+		if slot, ok := functionArgumentSlot(candidate, ordinal); ok {
+			declared = append(declared, candidate.Arguments[slot].Type)
+		}
+	}
+	return declared
+}
+
+// bindsUntyped reports whether every overload takes an argument through a conversion the
+// engine marks untyped, as DuckDB takes a string literal for a date.
+//
+// Takes candidates ([]*sqlmodel.Function) which are the tied overloads.
+// Takes argument (callArgument) which is the argument.
+// Takes ordinal (int) which is the argument's position.
+//
+// Returns bool which is true when each overload converts the argument untyped.
+func (r *FunctionResolver) bindsUntyped(candidates []*sqlmodel.Function, argument callArgument, ordinal int) bool {
+	if argument.name != "" || len(candidates) == 0 {
+		return false
+	}
+	for _, candidate := range candidates {
+		slot, ok := functionArgumentSlot(candidate, ordinal)
+		if !ok {
+			return false
+		}
+		coercion, coerced := r.coerceArgument(argument, candidate.Arguments[slot].Type)
+		if !coerced || !coercion.Untyped {
+			return false
+		}
+	}
+	return true
+}
+
+// declaresOneType reports whether every overload declares one type at an argument.
+//
+// Takes candidates ([]*sqlmodel.Function) which are the overloads.
+// Takes ordinal (int) which is the argument's position.
+//
+// Returns bool which is true when the declared types are equal.
+func declaresOneType(candidates []*sqlmodel.Function, ordinal int) bool {
+	var first *sqlmodel.SQLType
+	for _, candidate := range candidates {
+		slot, ok := functionArgumentSlot(candidate, ordinal)
+		if !ok {
+			return false
+		}
+		declared := candidate.Arguments[slot].Type
+		if first == nil {
+			first = &declared
+			continue
+		}
+		if !functionArgumentTypesEqual(*first, declared) {
+			return false
+		}
+	}
+	return true
 }
 
 // scoreCandidate scores a single candidate overload against the actual arguments by
@@ -795,7 +900,7 @@ func (r *FunctionResolver) scoreCandidate(
 	return totalScore, exactCount, true
 }
 
-// scoreCall scores a candidate overload against a call's arguments: positionally when no
+// scoreCall scores a candidate overload against a call's arguments, positionally when no
 // argument is named, and otherwise by matching each named argument to the parameter of
 // its name.
 //
@@ -832,7 +937,7 @@ func (r *FunctionResolver) scoreCall(
 // tryEngineResolver attempts to resolve a function call through the engine's own
 // resolver, if the engine implements dialect.FunctionResolverPort.
 //
-// An error the resolver returns is sorted by engineFailure: a recovered panic is the
+// An error the resolver returns is sorted by engineFailure. A recovered panic is the
 // call's Q070 problem, an interruption is returned, and any other error means the engine
 // does not resolve the call.
 //
@@ -851,13 +956,16 @@ func (r *FunctionResolver) tryEngineResolver(
 	schema string,
 	argumentTypes []sqlmodel.SQLType,
 ) (*FunctionMatch, *Error, error) {
-	engineResolver, ok := r.engine.(dialect.FunctionResolverPort)
-	if !ok {
+	engineResolver := r.capabilities.Functions
+	if engineResolver == nil {
 		return nil, nil, nil
 	}
 	resolution, resolveError := engineResolver.ResolveFunctionCall(ctx, r.catalogue, name, schema, argumentTypes)
 	if resolveError != nil {
 		problem, err := engineFailure(ctx, resolveError, fmt.Sprintf("function %q", name))
+		if problem != nil {
+			problem.about(diag.SubjectFunction, name)
+		}
 		return nil, problem, err
 	}
 	if resolution == nil {
@@ -872,6 +980,7 @@ func (r *FunctionResolver) tryEngineResolver(
 			"engine resolver returned function %q without a declared data access; defaulting to read-only", name)
 	}
 	return &FunctionMatch{
+		preparation:       resolution.Preparation(),
 		returnType:        resolution.ReturnType,
 		nullableBehaviour: resolution.NullableBehaviour,
 		nullingArgument:   resolution.NullingArgument,
@@ -902,6 +1011,9 @@ func (r *FunctionResolver) tryEngineResolver(
 //
 // Returns int which is the match score from 0 (no match) to 3 (exact match).
 func (r *FunctionResolver) scoreArgument(expected sqlmodel.SQLType, argument callArgument) int {
+	if r.refusesArgument(argument, expected) {
+		return 0
+	}
 	if score := r.castScore(expected, argument.sqlType); score > 0 {
 		return score
 	}
@@ -920,11 +1032,11 @@ func (r *FunctionResolver) scoreArgument(expected sqlmodel.SQLType, argument cal
 // Returns dialect.ArgumentCoercion which says how the engine converts the argument.
 // Returns bool which is false when the engine does not convert it, or has no say.
 func (r *FunctionResolver) coerceArgument(argument callArgument, parameter sqlmodel.SQLType) (dialect.ArgumentCoercion, bool) {
-	coercer, ok := r.engine.(dialect.ArgumentCoercerPort)
-	if !ok {
+	coercer := r.capabilities.ArgumentCoercion
+	if coercer == nil {
 		return dialect.ArgumentCoercion{}, false
 	}
-	return coercer.CoerceArgument(dialect.CallArgument{Type: argument.sqlType, Literal: argument.literal}, parameter)
+	return coercer.CoerceArgument(argument.engineArgument(), parameter)
 }
 
 // castScore scores how well an argument type matches a parameter type by category and the
@@ -971,11 +1083,59 @@ func (r *FunctionResolver) castScore(expected sqlmodel.SQLType, actual sqlmodel.
 	return 0
 }
 
+// refusesArgument reports whether the engine refuses an argument its parameter's type
+// would otherwise accept, through dialect.ArgumentRefuserPort.
+//
+// Takes argument (callArgument) which is the argument.
+// Takes parameter (sqlmodel.SQLType) which is the parameter's declared type.
+//
+// Returns bool which is true when the engine refuses it.
+func (r *FunctionResolver) refusesArgument(argument callArgument, parameter sqlmodel.SQLType) bool {
+	refuser := r.capabilities.ArgumentRefusal
+	return refuser != nil && refuser.RefusesArgument(argument.engineArgument(), parameter)
+}
+
+// argumentsRefused reports whether a call no overload takes would match one but for the
+// arguments the engine refuses, as PostgreSQL refuses repeat(text, bigint), so the call
+// is refused rather than left unknown.
+//
+// Takes candidates ([]*sqlmodel.Function) which are the overloads the call reaches.
+// Takes arguments ([]callArgument) which holds the call's arguments in order.
+//
+// Returns bool which is true when refused arguments alone stop an overload matching.
+func (r *FunctionResolver) argumentsRefused(candidates []*sqlmodel.Function, arguments []callArgument) bool {
+	if r.capabilities.ArgumentRefusal == nil {
+		return false
+	}
+	if slices.ContainsFunc(arguments, func(argument callArgument) bool { return argument.name != "" }) {
+		return false
+	}
+	return slices.ContainsFunc(candidates, func(candidate *sqlmodel.Function) bool {
+		if len(candidate.Arguments) == 0 || !acceptsArgumentCount(candidate, len(arguments)) {
+			return false
+		}
+		refused := false
+		for position := range arguments {
+			parameter := candidate.Arguments[min(position, len(candidate.Arguments)-1)].Type
+			switch {
+			case r.refusesArgument(arguments[position], parameter):
+				refused = true
+			case r.scoreArgument(parameter, arguments[position]) == 0:
+				return false
+			}
+		}
+		return refused
+	})
+}
+
 // FunctionMatch holds the result of function overload resolution.
 type FunctionMatch struct {
 	// notice is a problem worth reporting about a call that still resolved, such as an
 	// engine resolution that declared no data access, or nil.
 	notice *Error
+
+	// preparation computes the input and result domains for a dialect-resolved call.
+	preparation ast.FunctionPreparation
 
 	// returnType holds the SQL type returned by the matched function overload.
 	returnType sqlmodel.SQLType
@@ -1019,18 +1179,18 @@ type functionCandidate struct {
 	schema string
 
 	// key is the key the catalogue files a created function under, which a called name's key
-	// must equal for the call to reach it; it is empty for a built-in.
+	// must equal for the call to reach it. It is empty for a built-in.
 	key string
 
-	// builtin reports a function of the dialect rather than of the catalogue: an unqualified
+	// builtin reports a function of the dialect rather than of the catalogue. An unqualified
 	// call always reaches it, and a qualified one when it declares no schema or the
 	// qualifier's.
 	builtin bool
 }
 
-// callArgument is one argument of a call as overload resolution sees it: its type,
-// whether it may be NULL, whether the query writes it as a literal and, when the call
-// passes it by name, the name of the parameter it is passed as.
+// callArgument is one argument of a call as overload resolution sees it. It holds its
+// type, whether it may be NULL, whether the query writes it as a literal and, when the
+// call passes it by name, the name of the parameter it is passed as.
 type callArgument struct {
 	// name is the parameter the argument is passed as, or empty for a positional argument.
 	name string
@@ -1044,6 +1204,17 @@ type callArgument struct {
 	// literal reports an argument the query writes as a literal, which a dialect's
 	// ArgumentCoercerPort may read as the type of the parameter it is passed to.
 	literal bool
+
+	// constant reports an argument the query writes as a literal or as arithmetic on
+	// literals.
+	constant bool
+}
+
+// engineArgument returns the argument as a dialect sees it.
+//
+// Returns dialect.CallArgument which holds its type and how it is written.
+func (argument callArgument) engineArgument() dialect.CallArgument {
+	return dialect.CallArgument{Type: argument.sqlType, Literal: argument.literal, Constant: argument.constant}
 }
 
 // exactArgumentMatches counts the typed arguments of a call, other than the one at skip,
@@ -1144,8 +1315,8 @@ func mergeOrAppendSignature(
 // searchPathRank returns where a schema sits among the schemas a call searches, built-ins
 // and other schemas ranking after every searched one.
 //
-// Takes searchPath ([]string) which holds the searched schema keys in order: the call's
-// qualifier alone, or the search path.
+// Takes searchPath ([]string) which holds the searched schema keys in order, either the
+// call's qualifier alone or the search path.
 // Takes candidate (functionCandidate) which is the overload to rank.
 //
 // Returns int which is the rank.
@@ -1195,7 +1366,7 @@ func sharesResultType(signature *sqlmodel.Function, slot int) bool {
 // Takes signature (*sqlmodel.Function) which is the overload.
 // Takes slot (int) which is the declared argument index.
 //
-// Returns bool which is true when NULL there is a value rather than an absent one; an
+// Returns bool which is true when NULL there is a value rather than an absent one. An
 // argument declared NotNull never takes NULL.
 func argumentAcceptsNull(signature *sqlmodel.Function, slot int) bool {
 	if slot >= 0 && slot < len(signature.Arguments) && signature.Arguments[slot].NotNull {
@@ -1242,7 +1413,7 @@ func functionArgumentSlot(signature *sqlmodel.Function, ordinal int) (int, bool)
 
 // functionArgumentTypesEqual reports whether two declared argument types are the same
 // when deciding whether competing overloads agree at an ordinal. Category plus engine
-// name is sufficient: two arguments sharing both are interchangeable for
+// name is sufficient, because two arguments sharing both are interchangeable for
 // back-propagation.
 //
 // Takes left (sqlmodel.SQLType) which is the first SQL type to compare.
@@ -1281,9 +1452,9 @@ func nullableArgumentTypes(arguments []callArgument) []sqlmodel.SQLType {
 	return types
 }
 
-// arrangeArguments places a call's arguments on a signature's parameters: positional
-// arguments on the leading parameters, and each named argument on the parameter of its
-// name.
+// arrangeArguments places a call's arguments on a signature's parameters, putting
+// positional arguments on the leading parameters and each named argument on the parameter
+// of its name.
 //
 // Takes candidate (*sqlmodel.Function) which is the overload.
 // Takes arguments ([]callArgument) which holds the call's arguments in order.
@@ -1315,7 +1486,7 @@ func arrangeArguments(candidate *sqlmodel.Function, arguments []callArgument) (m
 // argumentCount arguments.
 //
 // A variadic candidate's MinArguments is authoritative, so a zero minimum lets a call
-// such as json_build_object() pass no arguments; a non-variadic candidate with a zero
+// such as json_build_object() pass no arguments. A non-variadic candidate with a zero
 // minimum derives it from the arguments' optional flags.
 //
 // Takes candidate (*sqlmodel.Function) which is the overload to check.

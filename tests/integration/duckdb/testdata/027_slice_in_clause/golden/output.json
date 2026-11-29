@@ -9,5 +9,19 @@
       "id": 3,
       "name": "Carol"
     }
-  ]
+  ],
+  "repeated_slice_counts": {
+    "empty": {
+      "in_then_not_in": 0,
+      "not_in_then_in": 0
+    },
+    "nil": {
+      "in_then_not_in": 0,
+      "not_in_then_in": 0
+    },
+    "populated": {
+      "in_then_not_in": 0,
+      "not_in_then_in": 0
+    }
+  }
 }

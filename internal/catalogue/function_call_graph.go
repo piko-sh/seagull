@@ -28,8 +28,8 @@ import (
 )
 
 // signatureIndex resolves the names function bodies call to the overloads a call can
-// reach: the catalogue's own functions, keyed as the catalogue keys them, ahead of the
-// dialect's built-in functions, keyed by their lower-case names.
+// reach. The catalogue's own functions, keyed as the catalogue keys them, come ahead of
+// the dialect's built-in functions, keyed by their lower-case names.
 type signatureIndex struct {
 	// catalogue supplies the identifier rules the catalogue keys its functions by.
 	catalogue *sqlmodel.Catalogue
@@ -43,8 +43,8 @@ type signatureIndex struct {
 	builtins map[string][]*sqlmodel.Function
 }
 
-// lookup returns the overloads a called name reaches: the created functions its key
-// names, or else the built-in functions of its lower-case name.
+// lookup returns the overloads a called name reaches, either the created functions its
+// key names or else the built-in functions of its lower-case name.
 //
 // Takes calledName (string) which is the name as the body calls it, optionally qualified
 // by a schema.
@@ -87,8 +87,8 @@ func (index signatureIndex) lookup(calledName string) ([]*sqlmodel.Function, boo
 // function's body calls.
 // Takes calledTableFunctions (map[*sqlmodel.Function][]string) which records the names of
 // the table-valued functions each analysed body reads as FROM items.
-// Takes builtins (*ast.FunctionCatalogue) which holds the dialect's built-in functions;
-// nil holds none.
+// Takes builtins (*ast.FunctionCatalogue) which holds the dialect's built-in functions,
+// and nil holds none.
 func propagateDataAccess(
 	catalogue *sqlmodel.Catalogue,
 	calledFunctions map[*sqlmodel.Function][]string,
@@ -112,8 +112,8 @@ func propagateDataAccess(
 // builtinSignatureIndex files the dialect's built-in functions under their lower-case
 // names, and under those names qualified by the schema a built-in declares.
 //
-// Takes builtins (*ast.FunctionCatalogue) which holds the built-in functions; nil holds
-// none.
+// Takes builtins (*ast.FunctionCatalogue) which holds the built-in functions, and nil
+// holds none.
 //
 // Returns map[string][]*sqlmodel.Function which maps each name to its overloads.
 func builtinSignatureIndex(builtins *ast.FunctionCatalogue) map[string][]*sqlmodel.Function {

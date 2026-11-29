@@ -1,0 +1,74 @@
+[
+  {
+    "Command": "many",
+    "Filename": "schedules.sql",
+    "Line": 1,
+    "Name": "ShiftSchedules",
+    "OutputColumns": [
+      {
+        "Name": "added_day",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "temporal",
+          "EngineName": "date",
+          "Temporal": "date"
+        }
+      },
+      {
+        "Name": "plus_interval",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "temporal",
+          "EngineName": "date",
+          "Temporal": "date"
+        }
+      },
+      {
+        "Name": "added_time",
+        "SQLType": {
+          "Category": "temporal",
+          "EngineName": "time",
+          "Temporal": "time"
+        }
+      },
+      {
+        "Name": "subtracted_text",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "temporal",
+          "EngineName": "time",
+          "Temporal": "time"
+        }
+      },
+      {
+        "Name": "added_datetime",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "temporal",
+          "EngineName": "datetime",
+          "Temporal": "timestamp"
+        }
+      },
+      {
+        "Name": "from_days",
+        "SQLType": {
+          "Category": "temporal",
+          "EngineName": "date",
+          "Temporal": "date"
+        }
+      },
+      {
+        "Name": "date_difference",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "temporal",
+          "EngineName": "time",
+          "Temporal": "time"
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: ShiftSchedules, command: many)\nSELECT\n    DATE_ADD(due_on, INTERVAL 1 DAY) AS added_day,\n    due_on + INTERVAL 1 DAY AS plus_interval,\n    ADDTIME(opens, opens) AS added_time,\n    SUBTIME(opens, '01:00:00') AS subtracted_text,\n    ADDTIME(due_at, opens) AS added_datetime,\n    FROM_DAYS(span_days) AS from_days,\n    TIMEDIFF(due_at, due_on) AS date_difference\nFROM schedules;",
+    "Template": "SELECT\\n    ⟨c0 aliased:DATE_ADD(due_on, INTERVAL 1 DAY)⟩ AS added_day,\\n    ⟨c1 aliased:due_on + INTERVAL 1 DAY⟩ AS plus_interval,\\n    ⟨c2 aliased:ADDTIME(opens, opens)⟩ AS added_time,\\n    ⟨c3 aliased:SUBTIME(opens, '01:00:00')⟩ AS subtracted_text,\\n    ⟨c4 aliased:ADDTIME(due_at, opens)⟩ AS added_datetime,\\n    ⟨c5 aliased:FROM_DAYS(span_days)⟩ AS from_days,\\n    ⟨c6 aliased:TIMEDIFF(due_at, due_on)⟩ AS date_difference\\nFROM schedules;"
+  }
+]

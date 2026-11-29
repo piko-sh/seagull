@@ -28,7 +28,6 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -40,10 +39,6 @@ const (
 
 	// nameDigestBytes is how many bytes of the test name's digest an isolated name keeps.
 	nameDigestBytes = 8
-
-	// cleanupTimeout bounds each clean-up the harness registers, so a server that has gone
-	// away cannot hold the test binary open.
-	cleanupTimeout = 30 * time.Second
 
 	// urlSchemeSeparator separates a URL-style connection string's scheme from its host.
 	urlSchemeSeparator = "://"
@@ -78,8 +73,8 @@ func IsolatedSchema(t *testing.T, driver, connection string) (*sql.DB, string) {
 
 // IsolatedDatabase creates a database of the test's own on the server the connection
 // string names, drops it when the test ends, and returns a pool on it, with the
-// connection string that pool opened: the server's, naming the new database, its
-// parameters kept.
+// connection string that pool opened. That string is the server's, naming the new
+// database, with its parameters kept.
 //
 // Takes driver (string) which is the database/sql driver name.
 // Takes connection (string) which is the server's connection string, URL-style or a
@@ -112,7 +107,7 @@ func UniqueName(t *testing.T) string {
 }
 
 // WithDatabase returns a connection string naming another database on the same server,
-// its parameters kept: the path after the host of a URL-style string, or what follows the
+// its parameters kept. The path after the host of a URL-style string, or what follows the
 // last slash of a go-sql-driver/mysql data source name, is replaced, or added when there
 // is none.
 //
@@ -133,20 +128,20 @@ func WithDatabase(connection, name string) string {
 	return rewritten
 }
 
-// CleanupContext returns the context a clean-up runs under: the test's values without its
-// cancellation, which has already happened when clean-ups run, ending with a cause once
-// cleanupTimeout has passed.
+// CleanupContext returns the context a clean-up runs under, which holds the test's values
+// without its cancellation, which has already happened when clean-ups run, ending with a
+// cause once BudgetCleanup has passed.
 //
 // Takes t (*testing.T) which supplies the original context values.
 //
 // Returns context.Context which bounds the clean-up.
 // Returns context.CancelFunc which releases it.
 func CleanupContext(t *testing.T) (context.Context, context.CancelFunc) {
-	return context.WithTimeoutCause(context.WithoutCancel(t.Context()), cleanupTimeout, errCleanupTimeout)
+	return withBudget(context.WithoutCancel(t.Context()), BudgetCleanup, errCleanupTimeout)
 }
 
-// hostStart returns where the host of a connection string starts: after the scheme of a
-// URL-style string, or at its start.
+// hostStart returns where the host of a connection string starts, after the scheme of a
+// URL-style string, or else at its start.
 //
 // Takes address (string) which is the connection string without its parameters.
 //

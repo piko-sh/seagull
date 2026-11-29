@@ -1,0 +1,149 @@
+[
+  {
+    "Code": "Q005",
+    "Column": 1,
+    "Filename": "places.sql",
+    "Line": 1,
+    "Message": "operator % between text and unknown needs the pg_trgm extension, which no migration creates; add CREATE EXTENSION IF NOT EXISTS pg_trgm to a migration",
+    "Origin": "query",
+    "Severity": "warning",
+    "Subject": {
+      "Kind": "operator",
+      "Name": "%(text, unknown)"
+    }
+  },
+  {
+    "Code": "Q005",
+    "Column": 1,
+    "Filename": "places.sql",
+    "Line": 4,
+    "Message": "operator %\u003e between text and unknown needs the pg_trgm extension, which no migration creates; add CREATE EXTENSION IF NOT EXISTS pg_trgm to a migration",
+    "Origin": "query",
+    "Severity": "warning",
+    "Subject": {
+      "Kind": "operator",
+      "Name": "%\u003e(text, unknown)"
+    }
+  },
+  {
+    "Code": "Q005",
+    "Column": 1,
+    "Filename": "places.sql",
+    "Line": 4,
+    "Message": "operator %\u003e\u003e between text and unknown needs the pg_trgm extension, which no migration creates; add CREATE EXTENSION IF NOT EXISTS pg_trgm to a migration",
+    "Origin": "query",
+    "Severity": "warning",
+    "Subject": {
+      "Kind": "operator",
+      "Name": "%\u003e\u003e(text, unknown)"
+    }
+  },
+  {
+    "Code": "Q005",
+    "Column": 12,
+    "EndColumn": 24,
+    "EndLine": 8,
+    "Filename": "places.sql",
+    "Line": 8,
+    "Message": "operator \u003c-\u003e between text and unknown needs the pg_trgm extension, which no migration creates; add CREATE EXTENSION IF NOT EXISTS pg_trgm to a migration",
+    "Origin": "query",
+    "Severity": "warning",
+    "Subject": {
+      "Kind": "operator",
+      "Name": "\u003c-\u003e(text, unknown)"
+    }
+  },
+  {
+    "Code": "Q005",
+    "Column": 38,
+    "EndColumn": 51,
+    "EndLine": 8,
+    "Filename": "places.sql",
+    "Line": 8,
+    "Message": "operator \u003c\u003c-\u003e between text and unknown needs the pg_trgm extension, which no migration creates; add CREATE EXTENSION IF NOT EXISTS pg_trgm to a migration",
+    "Origin": "query",
+    "Severity": "warning",
+    "Subject": {
+      "Kind": "operator",
+      "Name": "\u003c\u003c-\u003e(text, unknown)"
+    }
+  },
+  {
+    "Code": "Q005",
+    "Column": 70,
+    "EndColumn": 84,
+    "EndLine": 8,
+    "Filename": "places.sql",
+    "Line": 8,
+    "Message": "operator \u003c\u003c\u003c-\u003e between text and unknown needs the pg_trgm extension, which no migration creates; add CREATE EXTENSION IF NOT EXISTS pg_trgm to a migration",
+    "Origin": "query",
+    "Severity": "warning",
+    "Subject": {
+      "Kind": "operator",
+      "Name": "\u003c\u003c\u003c-\u003e(text, unknown)"
+    }
+  },
+  {
+    "Code": "Q005",
+    "Column": 105,
+    "EndColumn": 115,
+    "EndLine": 8,
+    "Filename": "places.sql",
+    "Line": 8,
+    "Message": "operator % between text and unknown needs the pg_trgm extension, which no migration creates; add CREATE EXTENSION IF NOT EXISTS pg_trgm to a migration",
+    "Origin": "query",
+    "Severity": "warning",
+    "Subject": {
+      "Kind": "operator",
+      "Name": "%(text, unknown)"
+    }
+  },
+  {
+    "Code": "Q005",
+    "Column": 12,
+    "EndColumn": 22,
+    "EndLine": 14,
+    "Filename": "places.sql",
+    "Line": 14,
+    "Message": "unknown function \"similarity\"",
+    "Origin": "query",
+    "Severity": "warning",
+    "Subject": {
+      "Kind": "function",
+      "Name": "similarity",
+      "Reason": "unknown"
+    }
+  },
+  {
+    "Code": "Q005",
+    "Column": 44,
+    "EndColumn": 59,
+    "EndLine": 14,
+    "Filename": "places.sql",
+    "Line": 14,
+    "Message": "unknown function \"word_similarity\"",
+    "Origin": "query",
+    "Severity": "warning",
+    "Subject": {
+      "Kind": "function",
+      "Name": "word_similarity",
+      "Reason": "unknown"
+    }
+  },
+  {
+    "Code": "Q005",
+    "Column": 86,
+    "EndColumn": 95,
+    "EndLine": 14,
+    "Filename": "places.sql",
+    "Line": 14,
+    "Message": "unknown function \"show_trgm\"",
+    "Origin": "query",
+    "Severity": "warning",
+    "Subject": {
+      "Kind": "function",
+      "Name": "show_trgm",
+      "Reason": "unknown"
+    }
+  }
+]

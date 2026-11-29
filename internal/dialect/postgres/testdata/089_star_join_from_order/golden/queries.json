@@ -7,6 +7,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "zebras",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int4",
@@ -18,6 +25,13 @@
       },
       {
         "Name": "stripe_count",
+        "Origin": {
+          "Column": "stripe_count",
+          "Table": {
+            "Name": "zebras",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int4",
@@ -29,6 +43,13 @@
       },
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "apples",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int4",
@@ -40,6 +61,13 @@
       },
       {
         "Name": "zebra_id",
+        "Origin": {
+          "Column": "zebra_id",
+          "Table": {
+            "Name": "apples",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int4",
@@ -51,6 +79,13 @@
       },
       {
         "Name": "variety",
+        "Origin": {
+          "Column": "variety",
+          "Table": {
+            "Name": "apples",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"

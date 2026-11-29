@@ -152,14 +152,14 @@ func TestParserDepthLimitPreventsStackOverflow(t *testing.T) {
 		statements, err := engine.ParseStatements(t.Context(), sql)
 		require.NoError(t, err)
 		require.NotEmpty(t, statements)
-		_, _ = engine.ApplyDDL(t.Context(), statements[0])
+		_, _ = engine.ApplyDDL(t.Context(), nil, statements[0])
 	})
 }
 
 func TestParserDepthLimitIsConfigurable(t *testing.T) {
 	t.Parallel()
 
-	engine := New(WithMaxParseDepth(8))
+	engine := New(Options.WithMaxParseDepth(8))
 	sql := "SELECT " + strings.Repeat("(", 64) + "1" + strings.Repeat(")", 64) + " FROM t"
 	statements, err := engine.ParseStatements(t.Context(), sql)
 	require.NoError(t, err)

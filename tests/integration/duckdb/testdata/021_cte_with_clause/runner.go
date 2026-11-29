@@ -40,11 +40,7 @@ func main() {
 
 	ctx := context.Background()
 
-	_, err = conn.ExecContext(ctx, `CREATE TABLE categories (
-		id INTEGER PRIMARY KEY,
-		name VARCHAR NOT NULL,
-		parent_id INTEGER
-	)`)
+	err = applyCaseMigrations(ctx, conn)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)

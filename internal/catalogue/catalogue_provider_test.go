@@ -62,10 +62,10 @@ func TestNewMigrationCatalogueProvider(t *testing.T) {
 	engine := &fakedialect.Engine{}
 	fileReader := &fakefs.FileReader{}
 
-	provider := NewMigrationCatalogueProvider(engine, fileReader, "/migrations", namespace.Default(), Seed{})
+	provider := NewMigrationCatalogueProvider(dialect.ForAnalysis(engine), fileReader, "/migrations", namespace.Default(), Seed{})
 
 	require.NotNil(t, provider)
-	assert.Equal(t, engine, provider.engine)
+	assert.Equal(t, engine, provider.bound.Dialect)
 	assert.Equal(t, fileReader, provider.fileReader)
 	assert.Equal(t, "/migrations", provider.directory)
 }
@@ -113,18 +113,16 @@ func TestMigrationCatalogueProvider_BuildCatalogue(t *testing.T) {
 						{Location: 0, Length: len(sql)},
 					}, nil
 				},
-				ApplyDDLFunc: func(_ context.Context, _ ast.ParsedStatement) (*ast.CatalogueMutation, error) {
-					return &ast.CatalogueMutation{
-						Kind:       ast.MutationCreateTable,
-						SchemaName: "public",
-						TableName:  "users",
+				ApplyDDLFunc: func(_ context.Context, _ ast.ParsedStatement) (*ast.SchemaChange, error) {
+					return ast.NewSchemaChange(&ast.CreateTable{
+						Table: sqlmodel.TableName{Schema: "public", Name: "users"},
 						Columns: []sqlmodel.Column{
 							{
 								Name:    "id",
 								SQLType: sqlmodel.SQLType{EngineName: "integer"},
 							},
 						},
-					}, nil
+					}), nil
 				},
 			},
 			fileReader: &fakefs.FileReader{
@@ -147,7 +145,7 @@ func TestMigrationCatalogueProvider_BuildCatalogue(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
 
-			provider := NewMigrationCatalogueProvider(testCase.engine, testCase.fileReader, testCase.directory, namespace.Default(), Seed{})
+			provider := NewMigrationCatalogueProvider(dialect.ForAnalysis(testCase.engine), testCase.fileReader, testCase.directory, namespace.Default(), Seed{})
 			ctx := t.Context()
 
 			catalogue, diagnostics, err := provider.BuildCatalogue(ctx)
@@ -176,6 +174,34 @@ func migrationDirectory(files map[string]string) *fakefs.FileReader {
 		reader.Files["/migrations/"+name] = []byte(files[name])
 	}
 	return reader
+}
+
+type listingRecorder struct {
+	*fakefs.FileReader
+	directories []string
+}
+
+func (reader *listingRecorder) ReadDir(ctx context.Context, directory string) ([]os.DirEntry, error) {
+	reader.directories = append(reader.directories, directory)
+	return reader.FileReader.ReadDir(ctx, directory)
+}
+
+func TestBuildCatalogueReportsIgnoredNamesFromTheListingItReplays(t *testing.T) {
+	t.Parallel()
+
+	files := migrationDirectory(map[string]string{"001_init.up.sql": "first", "schema.sql": "ignored"})
+	files.Directories["/migrations"] = append(files.Directories["/migrations"], &fakefs.DirEntry{EntryName: "old", Directory: true})
+	files.Directories["/migrations/old"] = []os.DirEntry{&fakefs.DirEntry{EntryName: "old.sql"}}
+	reader := &listingRecorder{FileReader: files, directories: nil}
+	recorder := &replayRecorder{}
+	provider := NewMigrationCatalogueProvider(dialect.ForAnalysis(recorder.engine()), reader, "/migrations", namespace.Default(), Seed{})
+	_, diagnostics, err := provider.BuildCatalogue(t.Context())
+	require.NoError(t, err)
+	require.Equal(t, []string{"first"}, recorder.replayed)
+	require.Len(t, diagnostics, 2)
+	require.Equal(t, "schema.sql", diagnostics[0].Filename)
+	require.Equal(t, "old/old.sql", diagnostics[1].Filename)
+	require.Equal(t, []string{"/migrations", "/migrations/old"}, reader.directories)
 }
 
 func TestBuildCatalogueReplaysMigrationsAsTheMigrationRunnerSelectsThem(t *testing.T) {
@@ -210,7 +236,7 @@ func TestBuildCatalogueReplaysMigrationsAsTheMigrationRunnerSelectsThem(t *testi
 			t.Parallel()
 
 			recorder := &replayRecorder{}
-			provider := NewMigrationCatalogueProvider(recorder.engine(), migrationDirectory(testCase.files), "/migrations", namespace.Default(), Seed{})
+			provider := NewMigrationCatalogueProvider(dialect.ForAnalysis(recorder.engine()), migrationDirectory(testCase.files), "/migrations", namespace.Default(), Seed{})
 
 			_, diagnostics, err := provider.BuildCatalogue(t.Context())
 			require.NoError(t, err)
@@ -231,7 +257,7 @@ func TestBuildCatalogueRefusesADirectoryWithoutAnUpMigration(t *testing.T) {
 
 	recorder := &replayRecorder{}
 	files := migrationDirectory(map[string]string{"001_schema.sql": "schema", "002_orders.sql": "orders"})
-	provider := NewMigrationCatalogueProvider(recorder.engine(), files, "/migrations", namespace.Default(), Seed{})
+	provider := NewMigrationCatalogueProvider(dialect.ForAnalysis(recorder.engine()), files, "/migrations", namespace.Default(), Seed{})
 
 	_, diagnostics, err := provider.BuildCatalogue(t.Context())
 	require.NoError(t, err)
@@ -247,7 +273,7 @@ func TestBuildCatalogueReportsTwoMigrationsSharingAVersion(t *testing.T) {
 
 	recorder := &replayRecorder{}
 	files := migrationDirectory(map[string]string{"1_users.up.sql": "users", "1_orders.up.sql": "orders", "2_more.up.sql": "more"})
-	provider := NewMigrationCatalogueProvider(recorder.engine(), files, "/migrations", namespace.Default(), Seed{})
+	provider := NewMigrationCatalogueProvider(dialect.ForAnalysis(recorder.engine()), files, "/migrations", namespace.Default(), Seed{})
 
 	_, diagnostics, err := provider.BuildCatalogue(t.Context())
 	require.NoError(t, err)
@@ -267,7 +293,7 @@ func TestBuildCatalogueRefusesAnUpMigrationHoldingAnotherToolsDownSection(t *tes
 		"1_users.up.sql": "-- +goose Up\nCREATE TABLE users (id INT);\n\n-- +goose Down\nDROP TABLE users;\n",
 		"2_more.up.sql":  "CREATE TABLE more (id INT);\n",
 	})
-	provider := NewMigrationCatalogueProvider(recorder.engine(), files, "/migrations", namespace.Default(), Seed{})
+	provider := NewMigrationCatalogueProvider(dialect.ForAnalysis(recorder.engine()), files, "/migrations", namespace.Default(), Seed{})
 
 	_, diagnostics, err := provider.BuildCatalogue(t.Context())
 
@@ -308,7 +334,7 @@ func TestBuildCatalogueReturnsACancellationDuringTheLastMigrationAsAnError(t *te
 					}
 					return []ast.ParsedStatement{{Location: 0, Length: len(sql)}}, nil
 				},
-				ApplyDDLFunc: func(context.Context, ast.ParsedStatement) (*ast.CatalogueMutation, error) {
+				ApplyDDLFunc: func(context.Context, ast.ParsedStatement) (*ast.SchemaChange, error) {
 					if testCase.cancelOn == "apply" {
 						cancel(cause)
 					}
@@ -319,7 +345,7 @@ func TestBuildCatalogueReturnsACancellationDuringTheLastMigrationAsAnError(t *te
 			if testCase.cancelOn == "apply" {
 				files = migrationDirectory(map[string]string{"1_last.up.sql": "last"})
 			}
-			provider := NewMigrationCatalogueProvider(engine, files, "/migrations", namespace.Default(), Seed{})
+			provider := NewMigrationCatalogueProvider(dialect.ForAnalysis(engine), files, "/migrations", namespace.Default(), Seed{})
 
 			catalogue, diagnostics, err := provider.BuildCatalogue(ctx)
 
@@ -375,7 +401,7 @@ func TestBuildCatalogueRecoversAPanicInTheDialect(t *testing.T) {
 			t.Parallel()
 
 			seed := Seed{CustomFunctions: []sqlmodel.CustomFunctionConfig{{Name: "touch", ReturnType: "int"}}, ColumnOverrides: nil}
-			provider := NewMigrationCatalogueProvider(testCase.engine, migrationDirectory(map[string]string{"1_init.up.sql": "init"}),
+			provider := NewMigrationCatalogueProvider(dialect.ForAnalysis(testCase.engine), migrationDirectory(map[string]string{"1_init.up.sql": "init"}),
 				"/migrations", namespace.Default(), seed)
 
 			var (

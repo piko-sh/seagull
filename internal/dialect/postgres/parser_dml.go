@@ -58,7 +58,7 @@ func (p *parser) analyseSelect() (*ast.RawQueryAnalysis, error) {
 		p.checkDistinctOnOrder(orderByStart, p.Position, analysis.OutputColumns)
 	}
 	p.parseSelectTail()
-	analysis.ClauseExpressions = append(analysis.ClauseExpressions, p.takeClauseExpressions(mark)...)
+	analysis.ClauseExpressions = append(analysis.ClauseExpressions, p.clauseExpressions.Take(mark)...)
 
 	p.finaliseSelectAnalysis(analysis)
 	if err := dialectkit.SplitCompoundArms(analysis, p.gathered(), extents); err != nil {
@@ -91,7 +91,7 @@ func (p *parser) analyseSelectArm() (*ast.RawQueryAnalysis, error) {
 		if err := p.parseValuesRows(analysis); err != nil {
 			return nil, err
 		}
-		analysis.ClauseExpressions = p.takeClauseExpressions(mark)
+		analysis.ClauseExpressions = p.clauseExpressions.Take(mark)
 		return analysis, nil
 	}
 
@@ -99,6 +99,7 @@ func (p *parser) analyseSelectArm() (*ast.RawQueryAnalysis, error) {
 		return nil, err
 	}
 
+	dialectkit.RecordTokenRange(p.spans, dialectkit.SpanSelectKeyword, p.Tokens, p.Position-1, p.Position)
 	p.parseQuantifier()
 
 	if err := p.parseProjection(analysis); err != nil {
@@ -111,7 +112,7 @@ func (p *parser) analyseSelectArm() (*ast.RawQueryAnalysis, error) {
 	}
 	dialectkit.RecordTokenRange(p.spans, dialectkit.SpanFrom, p.Tokens, fromStart, p.Position)
 
-	p.parseSelectWhereIfPresent(analysis)
+	p.parseSelectWhereIfPresent()
 
 	if err := p.parseGroupByIfPresent(analysis); err != nil {
 		return nil, err
@@ -124,16 +125,16 @@ func (p *parser) analyseSelectArm() (*ast.RawQueryAnalysis, error) {
 		dialectkit.RecordTokenRange(p.spans, dialectkit.SpanHaving, p.Tokens, start, p.Position)
 	}
 
-	if err := p.parseWindowClauseIfPresent(); err != nil {
+	if err := p.parseWindowClauseIfPresent(analysis); err != nil {
 		return nil, err
 	}
 
-	analysis.ClauseExpressions = p.takeClauseExpressions(mark)
+	analysis.ClauseExpressions = p.clauseExpressions.Take(mark)
 	return analysis, nil
 }
 
 // parseTableCommand parses a TABLE name arm, PostgreSQL's shorthand for SELECT * FROM
-// name: the arm outputs every column of the table.
+// name, so the arm outputs every column of the table.
 //
 // Takes analysis (*ast.RawQueryAnalysis) which receives the star and the table.
 //
@@ -142,7 +143,7 @@ func (p *parser) analyseSelectArm() (*ast.RawQueryAnalysis, error) {
 func (p *parser) parseTableCommand(analysis *ast.RawQueryAnalysis) (*ast.RawQueryAnalysis, error) {
 	p.Advance()
 	p.MatchKeyword("ONLY")
-	schema, name, err := p.requireSchemaQualifiedName()
+	schema, name, err := p.requireRelationName()
 	if err != nil {
 		return nil, err
 	}
@@ -204,11 +205,18 @@ func (p *parser) adoptChildState(child *parser) {
 // records where it is written.
 func (p *parser) parseQuantifier() {
 	start := p.Position
+	kind := ast.QuantifierNone
 	if p.MatchKeyword("DISTINCT") {
-		p.parseDistinctOn()
+		kind = ast.QuantifierDistinct
+		if p.parseDistinctOn() {
+			kind = ast.QuantifierDistinctOn
+		}
 	}
-	p.MatchKeyword(keywordALL)
+	if p.MatchKeyword(keywordALL) && kind == ast.QuantifierNone {
+		kind = ast.QuantifierAll
+	}
 	dialectkit.RecordTokenRange(p.spans, dialectkit.SpanQuantifier, p.Tokens, start, p.Position)
+	p.spans.RecordQuantifier(kind)
 }
 
 // parseProjection parses the select list of a SELECT arm and records where it and each of
@@ -239,7 +247,8 @@ func (p *parser) parseProjection(analysis *ast.RawQueryAnalysis) error {
 }
 
 // selectListIsEmpty reports whether the select list a SELECT arm starts at the cursor is
-// empty: the statement or its parentheses end, or a clause keyword follows at once.
+// empty because the statement or its parentheses end, or a clause keyword follows at
+// once.
 //
 // Returns bool which is true for an empty select list.
 func (p *parser) selectListIsEmpty() bool {
@@ -253,15 +262,12 @@ func (p *parser) selectListIsEmpty() bool {
 
 // parseSelectWhereIfPresent parses the WHERE clause of a SELECT arm when present and
 // records where it is written.
-//
-// Takes analysis (*ast.RawQueryAnalysis) which receives the HasWhereClause flag.
-func (p *parser) parseSelectWhereIfPresent(analysis *ast.RawQueryAnalysis) {
+func (p *parser) parseSelectWhereIfPresent() {
 	if !p.IsKeyword(keywordWHERE) {
 		return
 	}
 	start := p.Position
 	p.Advance()
-	analysis.HasWhereClause = true
 	conditionStart := p.parseCondition(ast.ClauseWhere)
 	dialectkit.RecordTokenRange(p.spans, dialectkit.SpanWhere, p.Tokens, start, p.Position)
 	dialectkit.RecordTokenRange(p.spans, dialectkit.SpanWhereCondition, p.Tokens, conditionStart, p.Position)
@@ -310,24 +316,31 @@ func (p *parser) parsePaginationIfPresent() {
 	dialectkit.ExtendTokenRange(p.spans, dialectkit.SpanPagination, p.Tokens, start, p.Position)
 }
 
-// parseWindowClauseIfPresent consumes a WINDOW clause: one or more `name AS (window
-// specification)` definitions.
+// parseWindowClauseIfPresent consumes a WINDOW clause, which holds one or more `name AS
+// (window specification)` definitions.
+//
+// Takes analysis (*ast.RawQueryAnalysis) which receives the named windows and their frame
+// information.
 //
 // Returns error when a definition is malformed.
-func (p *parser) parseWindowClauseIfPresent() error {
+func (p *parser) parseWindowClauseIfPresent(analysis *ast.RawQueryAnalysis) error {
 	if !p.MatchKeyword("WINDOW") {
 		return nil
 	}
+	analysis.NamedWindowFrames = make(map[string]bool)
 	for {
+		name := p.Current().Value
 		if _, err := p.requireIdentifierOrKeyword(); err != nil {
 			return err
 		}
 		if err := p.requireKeyword(keywordAS); err != nil {
 			return err
 		}
-		if err := p.parseParenthesisedWindowSpecification(); err != nil {
+		includesCurrent, err := p.parseParenthesisedWindowSpecification()
+		if err != nil {
 			return err
 		}
+		analysis.NamedWindowFrames[name] = includesCurrent
 		if p.Current().Kind != tokenComma {
 			return nil
 		}
@@ -437,15 +450,16 @@ func (p *parser) parseOrderByIfPresent() {
 	_ = p.requireKeyword(keywordBY)
 	listStart := p.Position
 	p.parseOrderByList()
-	p.checkSortList(listStart, p.Position)
-	p.recordClauseExpressions(ast.ClauseOrderBy, p.reparse(listStart, p.Position, true, false))
+	p.clauseExpressions.Record(ast.ClauseOrderBy, p.readSortKeys(listStart, p.Position), p.suppressClauses)
 	dialectkit.RecordTokenRange(p.spans, dialectkit.SpanOrderBy, p.Tokens, start, p.Position)
 }
 
 // parseLimitOffsetIfPresent consumes a LIMIT, FETCH, or OFFSET clause.
 func (p *parser) parseLimitOffsetIfPresent() {
 	if p.IsKeyword(keywordLIMIT) || p.IsKeyword(keywordFETCH) || p.IsKeyword(keywordOFFSET) {
+		start := p.Position
 		p.parseLimitOffset()
+		p.pagination = dialectkit.ReadPagination(p.Tokens[start:p.Position], tokenIdentifier, tokenNumber, tokenComma, placeholderTokenKinds.IsParameter)
 	}
 }
 
@@ -454,7 +468,12 @@ func (p *parser) parseLimitOffsetIfPresent() {
 // Takes analysis (*ast.RawQueryAnalysis) which receives parameter references, derived
 // tables, and table-valued function records.
 func (p *parser) finaliseAnalysis(analysis *ast.RawQueryAnalysis) {
-	analysis.RowLimited = analysis.RowLimited || p.rowLimited
+	if p.pagination.Effect != dialectkit.PaginationAbsent {
+		analysis.RowLimited = true
+		analysis.LiteralLimit = p.pagination.LiteralLimit
+		analysis.LimitParameter = p.spans.Span(p.pagination.Parameter.Start, p.pagination.Parameter.End)
+		analysis.PaginationKeepsFirst = p.pagination.Effect == dialectkit.PaginationKeepsFirst
+	}
 	analysis.ParameterReferences = p.parameterReferences
 	analysis.RawDerivedTables = p.rawDerivedTables
 	analysis.PredicateSubqueries = p.predicateSubqueries
@@ -465,7 +484,7 @@ func (p *parser) finaliseAnalysis(analysis *ast.RawQueryAnalysis) {
 // analyseInsert parses an INSERT statement into a raw query analysis.
 //
 // The analysis records what the statement's ON CONFLICT clause does with a conflicting
-// row, or that it has none; a statement a flavour's insert keyword opens, such as UPSERT,
+// row, or that it has none. A statement a flavour's insert keyword opens, such as UPSERT,
 // replaces a conflicting row. An INSERT without a clause whose WITH list changes data
 // leaves it unrecorded, since a skip in one of those statements can still empty its
 // result.
@@ -485,7 +504,7 @@ func (p *parser) analyseInsert() (*ast.RawQueryAnalysis, error) {
 	opening := p.Advance()
 	p.MatchKeyword("INTO")
 
-	schema, tableName, err := p.requireSchemaQualifiedName()
+	schema, tableName, err := p.requireRelationName()
 	if err != nil {
 		return nil, err
 	}
@@ -509,7 +528,7 @@ func (p *parser) analyseInsert() (*ast.RawQueryAnalysis, error) {
 		p.leaveNestedQueriesToInsertQuery(derivedTables, predicateSubqueries)
 	}
 	analysis.InsertSelect = insertSelect
-	analysis.ClauseExpressions = p.takeClauseExpressions(mark)
+	analysis.ClauseExpressions = p.clauseExpressions.Take(mark)
 
 	if err := p.parseInsertConflictClause(analysis, opening, tableName); err != nil {
 		return nil, err
@@ -560,7 +579,7 @@ func (p *parser) parseInsertConflictClause(analysis *ast.RawQueryAnalysis, openi
 		return conflictErr
 	}
 	analysis.ConflictAction = conflictAction
-	analysis.ClauseExpressions = append(analysis.ClauseExpressions, p.takeClauseExpressions(conflictMark)...)
+	analysis.ClauseExpressions = append(analysis.ClauseExpressions, p.clauseExpressions.Take(conflictMark)...)
 	return nil
 }
 
@@ -685,8 +704,11 @@ func (p *parser) analyseUpdate() (*ast.RawQueryAnalysis, error) {
 	}
 	p.MatchKeyword("ONLY")
 
-	schema, tableName, err := p.requireSchemaQualifiedName()
+	schema, tableName, err := p.requireRelationName()
 	if err != nil {
+		return nil, err
+	}
+	if err := p.parseIndexHint(ast.TableReference{Schema: schema, Name: tableName, Alias: ""}); err != nil {
 		return nil, err
 	}
 	alias := p.parseUpdateAlias()
@@ -701,14 +723,14 @@ func (p *parser) analyseUpdate() (*ast.RawQueryAnalysis, error) {
 		return nil, err
 	}
 
-	p.parseWhereOrCurrentOf(analysis)
+	p.parseWhereOrCurrentOf()
 
 	if err := p.parseReturningIfPresent(analysis); err != nil {
 		return nil, err
 	}
 
 	p.finaliseAnalysis(analysis)
-	analysis.ClauseExpressions = p.takeClauseExpressions(mark)
+	analysis.ClauseExpressions = p.clauseExpressions.Take(mark)
 	return analysis, nil
 }
 
@@ -750,17 +772,13 @@ func (p *parser) parseAdditionalFromClause(analysis *ast.RawQueryAnalysis) error
 // parseWhereOrCurrentOf consumes an optional WHERE clause, including the
 // Postgres-specific WHERE CURRENT OF <cursor> form used in UPDATE and DELETE.
 //
-// It sets analysis.HasWhereClause when a WHERE keyword is matched, including the cursor
-// form, and records the clause span for source rewriting.
-//
-// Takes analysis (*ast.RawQueryAnalysis) which receives the HasWhereClause flag.
-func (p *parser) parseWhereOrCurrentOf(analysis *ast.RawQueryAnalysis) {
+// It records the clause span, including the cursor form, for source rewriting.
+func (p *parser) parseWhereOrCurrentOf() {
 	if !p.IsKeyword(keywordWHERE) {
 		return
 	}
 	start := p.Position
 	p.Advance()
-	analysis.HasWhereClause = true
 	conditionStart := p.Position
 	if p.MatchKeyword(keywordCURRENT) {
 		p.MatchKeyword("OF")
@@ -791,8 +809,11 @@ func (p *parser) analyseDelete() (*ast.RawQueryAnalysis, error) {
 	}
 	p.MatchKeyword("ONLY")
 
-	schema, tableName, err := p.requireSchemaQualifiedName()
+	schema, tableName, err := p.requireRelationName()
 	if err != nil {
+		return nil, err
+	}
+	if err := p.parseIndexHint(ast.TableReference{Schema: schema, Name: tableName, Alias: ""}); err != nil {
 		return nil, err
 	}
 	alias := p.parseDeleteAlias()
@@ -802,14 +823,14 @@ func (p *parser) analyseDelete() (*ast.RawQueryAnalysis, error) {
 		return nil, err
 	}
 
-	p.parseWhereOrCurrentOf(analysis)
+	p.parseWhereOrCurrentOf()
 
 	if err := p.parseReturningIfPresent(analysis); err != nil {
 		return nil, err
 	}
 
 	p.finaliseAnalysis(analysis)
-	analysis.ClauseExpressions = p.takeClauseExpressions(mark)
+	analysis.ClauseExpressions = p.clauseExpressions.Take(mark)
 	return analysis, nil
 }
 
@@ -868,6 +889,7 @@ func (p *parser) analyseCall() (*ast.RawQueryAnalysis, error) {
 	if p.Current().Kind != tokenLeftParen {
 		return nil, p.syntaxError("expected '(' to open the procedure's arguments")
 	}
+	p.callTarget = true
 	call := p.parseFunctionCall(name, schema)
 	p.recordCallResult(analysis, schema, name, call)
 
@@ -876,8 +898,8 @@ func (p *parser) analyseCall() (*ast.RawQueryAnalysis, error) {
 }
 
 // recordCallResult records the row a CALL of a procedure the catalogue knows returns,
-// when the procedure has output parameters: the call as a FROM item and every one of its
-// columns as the statement's output.
+// when the procedure has output parameters. It records the call as a FROM item and every
+// one of its columns as the statement's output.
 //
 // Takes analysis (*ast.RawQueryAnalysis) which receives the output columns.
 // Takes schema (string) which is the procedure's schema as the call writes it, or empty.
@@ -888,7 +910,7 @@ func (p *parser) recordCallResult(analysis *ast.RawQueryAnalysis, schema, name s
 	if schema != "" {
 		qualifiedName = schema + "." + qualifiedName
 	}
-	if len(catalogueTableFunctionColumns(p.catalogue, qualifiedName)) == 0 {
+	if len(catalogueTableFunctionResult(p.catalogue, qualifiedName, nil).Columns) == 0 {
 		return
 	}
 	var arguments []ast.Expression
@@ -908,12 +930,14 @@ func (p *parser) recordCallResult(analysis *ast.RawQueryAnalysis, schema, name s
 }
 
 // parseDistinctOn consumes a DISTINCT ON (expr, ...) clause.
-func (p *parser) parseDistinctOn() {
+//
+// Returns bool which is true when ON followed DISTINCT.
+func (p *parser) parseDistinctOn() bool {
 	if !p.MatchKeyword(keywordON) {
-		return
+		return false
 	}
 	if p.Current().Kind != tokenLeftParen {
-		return
+		return true
 	}
 	p.Advance()
 	p.distinctOnKeys = []string{}
@@ -929,4 +953,5 @@ func (p *parser) parseDistinctOn() {
 	if p.Current().Kind == tokenRightParen {
 		p.Advance()
 	}
+	return true
 }

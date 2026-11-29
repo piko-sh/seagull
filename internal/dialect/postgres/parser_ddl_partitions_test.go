@@ -64,18 +64,19 @@ func TestAPartitionsElementListDeclaresItsKeyConstraintsAndNotNullColumns(t *tes
 			mutation := applyDDL(t, testCase.sql)
 
 			require.NotNil(t, mutation)
-			require.Equal(t, ast.MutationCreateTable, mutation.Kind)
-			require.Equal(t, &ast.TableReference{Schema: mutation.PartitionOf.Schema, Name: "r", Alias: ""}, mutation.PartitionOf)
-			require.Equal(t, testCase.wantPrimaryKey, mutation.PrimaryKey)
+			require.Equal(t, ast.MutationCreateTable, mutation.Kind())
+			table := mutation.CreatedTable()
+			require.Equal(t, &sqlmodel.TableName{Schema: table.PartitionOf.Schema, Name: "r"}, table.PartitionOf)
+			require.Equal(t, testCase.wantPrimaryKey, table.PrimaryKey)
 			var kinds []sqlmodel.ConstraintKind
-			for _, constraint := range mutation.Constraints {
+			for _, constraint := range mutation.CreatedTable().Constraints {
 				kinds = append(kinds, constraint.Kind)
 			}
 			require.Equal(t, testCase.wantConstraints, kinds)
 			var notNull []string
 			for _, additional := range mutation.AdditionalMutations {
-				require.True(t, additional.SetsNotNull)
-				notNull = append(notNull, additional.ColumnName)
+				require.True(t, (additional.Op.(*ast.AlterColumn).Action == ast.SetNullability(false)))
+				notNull = append(notNull, additional.Op.(*ast.AlterColumn).Column)
 			}
 			require.Equal(t, testCase.wantNotNull, notNull)
 		})

@@ -22,13 +22,17 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+
+	"seagull.sh/seagull/internal/testkit/engineprofile"
+
+	"seagull.sh/seagull/internal/testkit/fuzzversions"
 )
 
-// grammarVersion selects the composable grammar without changing version one.
-const grammarVersion = 2
+// grammarVersion is the first byte of a composable expression grammar input.
+const grammarVersion = fuzzversions.Grammar
 
-// grammarSourceCount bounds the permanently assigned relation operations.
-const grammarSourceCount = 5
+// grammarSourceCount is the number of relation operations.
+const grammarSourceCount = sourceDerived + 1
 
 // expressionDepth bounds nested expression nodes.
 const expressionDepth = 5
@@ -88,83 +92,83 @@ const expressionColumn = "column"
 const expressionLiteral = "literal"
 
 const (
-	// sourceTable identifies a stable grammar operation.
+	// sourceTable reads the items table alone.
 	sourceTable = iota
 
-	// sourceLeftJoin identifies a stable grammar operation.
+	// sourceLeftJoin joins the peers table to the items with LEFT JOIN.
 	sourceLeftJoin
 
-	// sourceInnerJoin identifies a stable grammar operation.
+	// sourceInnerJoin joins the peers table to the items with INNER JOIN.
 	sourceInnerJoin
 
-	// sourceCTE identifies a stable grammar operation.
+	// sourceCTE reads the items through a common table expression.
 	sourceCTE
 
-	// sourceDerived identifies a stable grammar operation.
+	// sourceDerived reads the items through a derived table.
 	sourceDerived
 )
 
 const (
-	// numericColumn identifies a stable grammar operation.
+	// numericColumn reads a column of the relation.
 	numericColumn = iota
 
-	// numericLiteral identifies a stable grammar operation.
+	// numericLiteral writes a bounded integer literal.
 	numericLiteral
 
-	// numericParameter identifies a stable grammar operation.
+	// numericParameter binds a logical integer parameter.
 	numericParameter
 
-	// numericAdd identifies a stable grammar operation.
+	// numericAdd adds two numeric operands.
 	numericAdd
 
-	// numericSubtract identifies a stable grammar operation.
+	// numericSubtract subtracts one numeric operand from another.
 	numericSubtract
 
-	// numericCoalesce identifies a stable grammar operation.
+	// numericCoalesce takes the first non-NULL of two numeric operands.
 	numericCoalesce
 
-	// numericCase identifies a stable grammar operation.
+	// numericCase chooses between two numeric operands by a predicate.
 	numericCase
 
-	// numericNegate identifies a stable grammar operation.
+	// numericNegate negates a numeric operand.
 	numericNegate
-
-	// numericOperationCount counts the numeric grammar operations.
-	numericOperationCount
 )
+
+// numericOperationCount counts the numeric grammar operations.
+const numericOperationCount = numericNegate + 1
 
 const (
-	// booleanComparison identifies a stable grammar operation.
+	// booleanComparison compares two numeric operands.
 	booleanComparison = iota
 
-	// booleanAnd identifies a stable grammar operation.
+	// booleanAnd joins two predicates with AND.
 	booleanAnd
 
-	// booleanOr identifies a stable grammar operation.
+	// booleanOr joins two predicates with OR.
 	booleanOr
 
-	// booleanNot identifies a stable grammar operation.
+	// booleanNot negates a predicate.
 	booleanNot
 
-	// booleanNull identifies a stable grammar operation.
+	// booleanNull tests a numeric operand with IS NULL.
 	booleanNull
 
-	// booleanNotNull identifies a stable grammar operation.
+	// booleanNotNull tests a numeric operand with IS NOT NULL.
 	booleanNotNull
 
-	// booleanIn identifies a stable grammar operation.
+	// booleanIn tests membership of a two-element list.
 	booleanIn
 
-	// booleanNotIn identifies a stable grammar operation.
+	// booleanNotIn tests non-membership of a two-element list.
 	booleanNotIn
-
-	// booleanOperationCount counts the Boolean grammar operations.
-	booleanOperationCount
 )
+
+// booleanOperationCount counts the Boolean grammar operations.
+const booleanOperationCount = booleanNotIn + 1
 
 // expression is a typed node in the independent query grammar.
 type expression struct {
-	// operation is a stable decoder operation.
+	// operation names the SQL operation the node renders.
 	operation string
 
 	// children holds operands with types determined by the operation.
@@ -176,7 +180,7 @@ type expression struct {
 
 // grammarReader decodes bounded numeric and Boolean expression trees.
 type grammarReader struct {
-	// model owns the versioned choices.
+	// model owns the input choices.
 	model Model
 
 	// position identifies the next choice byte.
@@ -252,7 +256,7 @@ func (m Model) writeGrammar(projections []expression, predicate expression, rena
 	writer.parameter = func(identity int) string {
 		value := values[identity]
 		occurrences = append(occurrences, value)
-		if mysqlFamily(m.Engine) {
+		if engineprofile.InFamily(m.Engine, engineprofile.MySQL) {
 			bindings = append(bindings, value)
 			return "?"
 		}
@@ -283,11 +287,11 @@ func (m Model) writeGrammar(projections []expression, predicate expression, rena
 // Returns string which can be used in a CAST expression.
 func (m Model) integerType() string {
 	switch m.Engine {
-	case engineClickHouse:
+	case engineprofile.ClickHouse:
 		return "Int64"
-	case engineSQLite:
+	case engineprofile.SQLite:
 		return "INTEGER"
-	case engineMySQL, engineMariaDB:
+	case engineprofile.MySQL, engineprofile.MariaDB:
 		return "SIGNED"
 	default:
 		return "BIGINT"
@@ -356,7 +360,7 @@ func (m Model) grammarRelation(aliases [2]string) (prefix, relation string) {
 
 // next consumes a byte, using zero after the end of the input.
 //
-// Returns byte which selects a stable operation or operand.
+// Returns byte which selects an operation or operand.
 func (r *grammarReader) next() byte {
 	value := r.model.at(r.position)
 	r.position++
@@ -435,15 +439,11 @@ func (r *grammarReader) boolean(depth int) expression {
 		}
 		return expression{operation: operation, value: 0, children: []expression{r.numeric(depth - 1)}}
 	default:
-		operation := "IN"
-		if r.model.at(r.position-1)%booleanOperationCount == booleanNotIn {
-			operation = "NOT IN"
+		operation := "NOT IN"
+		if r.model.at(r.position-1)%booleanOperationCount == booleanIn {
+			operation = "IN"
 		}
 		operands := []expression{r.numeric(depth - 1), r.numeric(depth - 1), r.numeric(depth - 1)}
-		if r.model.Engine == engineClickHouse {
-			operands[1] = constantMembershipOperand(operands[1])
-			operands[2] = constantMembershipOperand(operands[2])
-		}
 		return expression{operation: operation, value: 0, children: operands}
 	}
 }
@@ -463,7 +463,7 @@ func (w expressionWriter) write(node expression) string {
 
 // body renders one operation and recursively renders its operands.
 //
-// Takes node (expression) which has a stable operation and typed children.
+// Takes node (expression) which has an operation and typed children.
 //
 // Returns string which is the SQL expression body.
 func (w expressionWriter) body(node expression) string {
@@ -504,26 +504,11 @@ func (m Model) Variants() []Query {
 	return []Query{m.grammarQuery(true, false), m.grammarQuery(false, true)}
 }
 
-// constantMembershipOperand removes row dependencies from a ClickHouse set element.
-//
-// Takes node (expression) which preserves its constants, parameters and operations.
-//
-// Returns expression which can appear in a native constant membership set.
-func constantMembershipOperand(node expression) expression {
-	if node.operation == expressionColumn {
-		node.operation = expressionLiteral
-	}
-	for index := range node.children {
-		node.children[index] = constantMembershipOperand(node.children[index])
-	}
-	return node
-}
-
 // grammarSeeds covers relations, modifiers and typed expression operations.
 //
 // Takes engine (string) which selects an admitted dialect.
 //
-// Returns [][]byte which contains stable compositional examples.
+// Returns [][]byte which contains compositional examples.
 func grammarSeeds(engine string) [][]byte {
 	if !supportsShape(engine, shapeSelect) {
 		return nil
@@ -534,12 +519,10 @@ func grammarSeeds(engine string) [][]byte {
 	}
 	for source := range grammarSourceCount {
 		for _, flags := range []byte{0, 1, grammarDistinct, grammarGrouped, grammarWindow, grammarDistinct | grammarGrouped | 1} {
-
 			seeds = append(seeds, []byte{grammarVersion, byte(source), flags, maxRows, seedLower, seedUpper, 1, 2, 0, 0, numericAdd, 0, 1, 1, 2, 0, 1, 0, numericAdd, 2, 0, 0, 0, 1, 2, 1})
 		}
 	}
 	for operation := range byte(numericOperationCount) {
-
 		seeds = append(seeds,
 			[]byte{grammarVersion, 1, 1, maxRows, seedLower, seedUpper, 1, 2, 0, 0, operation, 2, 0, 2, 1, 2, 0, 2, 1},
 			[]byte{grammarVersion, 0, 0, maxRows, seedLower, seedUpper, 1, 2, 0, 0, 0, 0, operation, 2, 0, 2, 1, 2, 0, 2, 1},

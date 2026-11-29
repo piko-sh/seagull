@@ -22,6 +22,8 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+
+	"seagull.sh/seagull/internal/testkit/engineprofile"
 )
 
 const (
@@ -115,31 +117,13 @@ func defaultable(family string) bool {
 //
 // Returns string which is the literal.
 func defaultLiteral(engine, family string) string {
-	if engine == engineClickHouse && family == FamilyTimestampTZ {
+	if engine == engineprofile.ClickHouse && family == FamilyTimestampTZ {
 		return defaults[FamilyTimestamp]
 	}
-	if engine == engineClickHouse && family == FamilyBoolean {
+	if engine == engineprofile.ClickHouse && family == FamilyBoolean {
 		return "true"
 	}
 	return defaults[family]
-}
-
-// isPostgresFamily reports engines speaking PostgreSQL DDL.
-//
-// Takes engine (string) which names the dialect.
-//
-// Returns bool which is true for PostgreSQL, TimescaleDB and CockroachDB.
-func isPostgresFamily(engine string) bool {
-	return engine == enginePostgres || engine == engineTimescale || engine == engineCockroachDB
-}
-
-// isMySQLFamily reports engines speaking MySQL DDL.
-//
-// Takes engine (string) which names the dialect.
-//
-// Returns bool which is true for MySQL and MariaDB.
-func isMySQLFamily(engine string) bool {
-	return engine == engineMySQL || engine == engineMariaDB
 }
 
 // nativeType spells a column's base type without nullability.
@@ -153,16 +137,16 @@ func nativeType(engine string, target *column) string {
 		return target.enum
 	}
 	switch {
-	case isPostgresFamily(engine):
+	case engineprofile.InFamily(engine, engineprofile.Postgres):
 		return postgresTypes[target.family]
-	case isMySQLFamily(engine):
+	case engineprofile.InFamily(engine, engineprofile.MySQL):
 		if target.family == FamilyEnum {
 			return "ENUM('a', 'b')"
 		}
 		return mysqlTypes[target.family]
-	case engine == engineSQLite:
+	case engine == engineprofile.SQLite:
 		return sqliteTypes[target.family]
-	case engine == engineDuckDB:
+	case engine == engineprofile.DuckDB:
 		return duckdbTypes[target.family]
 	default:
 		return clickhouseTypes[target.family]
@@ -177,7 +161,7 @@ func nativeType(engine string, target *column) string {
 // Returns string which is the type a definition or MODIFY COLUMN names.
 func columnType(engine string, target *column) string {
 	native := nativeType(engine, target)
-	if engine == engineClickHouse && target.nullable {
+	if engine == engineprofile.ClickHouse && target.nullable {
 		return "Nullable(" + native + ")"
 	}
 	return native
@@ -198,7 +182,7 @@ func definition(engine string, target *column, stored bool) string {
 	if target.hasDefault {
 		text += " DEFAULT " + defaultLiteral(engine, target.family)
 	}
-	if !target.nullable && engine != engineClickHouse {
+	if !target.nullable && engine != engineprofile.ClickHouse {
 		text += notNull
 	}
 	return text
@@ -213,15 +197,15 @@ func definition(engine string, target *column, stored bool) string {
 func generatedType(engine string, stored bool) string {
 	storage := map[bool]string{true: "STORED", false: "VIRTUAL"}[stored]
 	switch {
-	case engine == enginePostgres || engine == engineTimescale:
+	case engine == engineprofile.Postgres || engine == engineprofile.TimescaleDB:
 		return "BIGINT GENERATED ALWAYS AS (" + generatedExpression + ") STORED"
-	case engine == engineCockroachDB:
+	case engine == engineprofile.CockroachDB:
 		return "BIGINT AS (" + generatedExpression + ") " + storage
-	case isMySQLFamily(engine):
+	case engineprofile.InFamily(engine, engineprofile.MySQL):
 		return "BIGINT AS (" + generatedExpression + ") " + storage
-	case engine == engineSQLite:
+	case engine == engineprofile.SQLite:
 		return "INTEGER GENERATED ALWAYS AS (" + generatedExpression + ") " + storage
-	case engine == engineDuckDB:
+	case engine == engineprofile.DuckDB:
 		return "BIGINT GENERATED ALWAYS AS (" + generatedExpression + ") VIRTUAL"
 	default:
 		if stored {
@@ -238,7 +222,7 @@ func generatedType(engine string, stored bool) string {
 //
 // Returns string which is the constraint clause.
 func checkClause(engine, name string) string {
-	if engine == engineClickHouse {
+	if engine == engineprofile.ClickHouse {
 		return "CONSTRAINT " + name + " CHECK " + checkExpression
 	}
 	return "CONSTRAINT " + name + " CHECK (" + checkExpression + ")"
@@ -272,11 +256,11 @@ func list(names []string) string {
 func createTable(engine string, table *relation, definitions []string) string {
 	statement := fmt.Sprintf("CREATE TABLE %s (%s)", qualified(table), list(definitions))
 	switch {
-	case engine == engineClickHouse && table.partitioned:
+	case engine == engineprofile.ClickHouse && table.partitioned:
 		return statement + mergeTree + " PARTITION BY id % 4" + orderByID
-	case engine == engineClickHouse:
+	case engine == engineprofile.ClickHouse:
 		return statement + mergeTree + orderByID
-	case table.partitioned && isMySQLFamily(engine):
+	case table.partitioned && engineprofile.InFamily(engine, engineprofile.MySQL):
 		return statement + " PARTITION BY HASH (id) PARTITIONS 2"
 	case table.partitioned:
 		return statement + " PARTITION BY RANGE (id)"

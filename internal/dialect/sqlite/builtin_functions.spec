@@ -147,11 +147,11 @@ jsonb_group_object(name text, value any) blob never-null aggregate
 count() bigint never-null aggregate
 count(x any) bigint never-null aggregate
 total(x any) real never-null aggregate
-avg(x any) real called-on-null aggregate
+avg(x any) real null-without-finite-values aggregate
 sum(x any) any called-on-null aggregate
 group_concat(x any) text called-on-null aggregate
-max(x any) any called-on-null aggregate
-min(x any) any called-on-null aggregate
+max(x any) any null-without-values aggregate
+min(x any) any null-without-values aggregate
 group_concat(x any, separator text) text called-on-null aggregate
 string_agg(x any, separator text) text called-on-null aggregate
 
@@ -164,8 +164,8 @@ percent_rank() real never-null
 
 lag(expression any, offset integer, default any) any called-on-null min-arguments=1
 lead(expression any, offset integer, default any) any called-on-null min-arguments=1
-first_value(expression any) any called-on-null
-last_value(expression any) any called-on-null
+first_value(expression any) any called-on-null return-type-from=1
+last_value(expression any) any called-on-null return-type-from=1
 nth_value(expression any, n integer) any called-on-null
 
 highlight(table text, column_index integer, open_tag text, close_tag text) text called-on-null

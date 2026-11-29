@@ -18,7 +18,10 @@
 
 package resolve
 
-import "seagull.sh/seagull/internal/dialect/ast"
+import (
+	"seagull.sh/seagull/internal/dialect/ast"
+	"seagull.sh/seagull/internal/sqlmodel"
+)
 
 // DerivedTableSource identifies the origin of a derived (virtual) table in the FROM
 // clause.
@@ -42,6 +45,9 @@ const (
 // in the catalogue. The scope builder registers one for each ARRAY JOIN, table-valued
 // function and subquery in FROM position a dialect reports.
 type DerivedTableReference struct {
+	// FunctionResultType identifies the declared composite returned by a table function.
+	FunctionResultType *sqlmodel.SQLType
+
 	// Using describes the columns the derived table's join merges, or nil.
 	Using *ast.JoinUsing
 

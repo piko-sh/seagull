@@ -7,6 +7,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "feeds",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "UInt64",
@@ -19,6 +26,13 @@
       },
       {
         "Name": "title",
+        "Origin": {
+          "Column": "title",
+          "Table": {
+            "Name": "feeds",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "String"
@@ -29,6 +43,13 @@
       },
       {
         "Name": "published",
+        "Origin": {
+          "Column": "published",
+          "Table": {
+            "Name": "feeds",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "temporal",
           "EngineName": "DateTime",
@@ -71,6 +92,10 @@
       "Named": [
         2
       ]
+    },
+    "RowShape": {
+      "LimitParameter": 1,
+      "PicksRows": true
     },
     "SQL": "-- sgl.query(RecentFeeds, many)\nSELECT id, title, published\nFROM feeds\nORDER BY published DESC\nLIMIT {page_size:UInt32} OFFSET {page_offset:UInt32};",
     "Template": "SELECT ⟨c0:id⟩, ⟨c1:title⟩, ⟨c2:published⟩\\nFROM feeds\\nORDER BY published DESC\\nLIMIT ⟨p0 UInt32⟩ OFFSET ⟨p1 UInt32⟩;⟨arguments p0 p1⟩"

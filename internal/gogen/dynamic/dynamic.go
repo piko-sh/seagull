@@ -31,12 +31,25 @@ import (
 	"seagull.sh/seagull/internal/gogen"
 	"seagull.sh/seagull/internal/gogen/goast"
 	"seagull.sh/seagull/internal/gogen/methods"
+	"seagull.sh/seagull/internal/gomodel"
 	"seagull.sh/seagull/internal/sqlmodel"
 )
 
 const (
 	// orderByKeyword starts the ORDER BY a sortable query writes.
 	orderByKeyword = " ORDER BY "
+
+	// directionAscending and directionDescending are the SQL sort directions.
+	directionAscending = "ASC"
+
+	// directionDescending names the descending sort direction.
+	directionDescending = "DESC"
+
+	// identBeforeOrder and identAfterOrder name the two constant parts of sortable SQL.
+	identBeforeOrder = "beforeOrder"
+
+	// identAfterOrder names the SQL fragment after ordering.
+	identAfterOrder = "afterOrder"
 
 	// directionSeparator separates a sortable column from its direction.
 	directionSeparator = " "
@@ -84,7 +97,7 @@ func UsesSortable(queries []*sqlmodel.AnalysedQuery) bool {
 	return false
 }
 
-// Prelude returns what the method of a dynamic query does before it runs the query: it
+// Prelude returns what the method of a dynamic query does before it runs the query. It
 // settles the pagination parameters and, for a sortable query, writes the ORDER BY the
 // caller chose into the query local at the place rendering marked, and runs that local.
 //
@@ -131,8 +144,8 @@ func buildDynamicParamsStruct(query *gogen.Query) ast.Decl {
 		switch {
 		case parameter.IsOptional:
 			goType := goast.ResolveGoType(parameter.SQLType, false, query.Types)
-			if parameter.GoTypeOverride != nil {
-				goType = *parameter.GoTypeOverride
+			if chosen := gomodel.ParameterOverride(query.Types, parameter); chosen != nil {
+				goType = *chosen
 			}
 			fields = append(fields, goastutil.Field(field, goastutil.StarExpr(query.Imports.AddType(goType))))
 		case parameter.Kind == sqlmodel.ParameterDirectiveSortable:
@@ -243,68 +256,68 @@ func buildOrderByEnum(query *gogen.Query, columns []string) []ast.Decl {
 
 // buildSortableQueryInit constructs the query local and the ORDER BY written into it.
 //
-// When the ORDER BY goes before the end of the SQL constant, such as before a LIMIT, a
-// locking clause or the statement's terminator, the constant is split at the place: the
-// local starts from the head, the ORDER BY is appended, and the tail follows it.
-// Otherwise the ORDER BY is appended to the whole constant.
+// Every ORDER BY the caller may choose is a constant, made of the SQL constant with the
+// column and the direction appended, or, when the ORDER BY goes before the end of the
+// SQL, such as before a LIMIT, a locking clause or the statement's terminator, the text
+// before and after the place, held in constants of the method, around them. Go joins
+// constants when it compiles, so choosing an order allocates nothing.
 //
 // Takes query (*gogen.Query) which is the sortable query.
 // Takes sortable (int) which is the index of its sortable parameter.
 // Takes point (int) which is the offset of the ORDER BY in the SQL constant.
 //
-// Returns []ast.Stmt which holds the query local's definition and the ORDER BY append.
+// Returns []ast.Stmt which holds the query local's definition and the ORDER BY choice.
 func buildSortableQueryInit(query *gogen.Query, sortable, point int) []ast.Stmt {
 	constant := methods.SQLConstant(query)
-	orderBy := buildSortableOrderByAppend(query, sortable)
-	if point >= len(query.Rendered.SQL) {
-		return append([]ast.Stmt{goastutil.DefineStmt(goast.IdentQuery, constant)}, orderBy...)
+	statements := []ast.Stmt{goastutil.DefineStmt(goast.IdentQuery, constant)}
+	sql := query.Rendered.SQL
+	parts := sortableParts{before: constant, after: nil}
+	if point < len(sql) {
+		statements = append(statements, &ast.DeclStmt{Decl: &ast.GenDecl{
+			Tok: token.CONST,
+			Specs: []ast.Spec{&ast.ValueSpec{
+				Names:  []*ast.Ident{goastutil.CachedIdent(identBeforeOrder), goastutil.CachedIdent(identAfterOrder)},
+				Values: []ast.Expr{goast.StringLiteral(sql[:point]), goast.StringLiteral(sql[point:])},
+			}},
+		}})
+		parts = sortableParts{before: goastutil.CachedIdent(identBeforeOrder), after: goastutil.CachedIdent(identAfterOrder)}
 	}
-	statements := []ast.Stmt{
-		goastutil.DefineStmt(goast.IdentQuery, &ast.SliceExpr{X: constant, High: goastutil.IntLit(point)}),
-	}
-	statements = append(statements, orderBy...)
-	return append(statements, goastutil.AssignStmt(
-		goastutil.CachedIdent(goast.IdentQuery),
-		&ast.BinaryExpr{
-			X:  goastutil.CachedIdent(goast.IdentQuery),
-			Op: token.ADD,
-			Y:  &ast.SliceExpr{X: constant, Low: goastutil.IntLit(point)},
-		},
-	))
+	return append(statements, buildSortableOrderBy(query, sortable, parts)...)
 }
 
-// sortableQueryConcatAssign builds the statement `query = query + (prefix +
-// string(params.<field>))`, used to append a validated ORDER BY column or direction onto
-// the running query string.
-//
-// Takes prefix (string) which is the literal SQL fragment prepended to the field value.
-// Takes field (ast.Expr) which reads the params struct field to convert and append.
-//
-// Returns ast.Stmt which is the append assignment.
-func sortableQueryConcatAssign(prefix string, field ast.Expr) ast.Stmt {
-	return goastutil.AssignStmt(
-		goastutil.CachedIdent(goast.IdentQuery),
-		&ast.BinaryExpr{
-			X:  goastutil.CachedIdent(goast.IdentQuery),
-			Op: token.ADD,
-			Y: &ast.BinaryExpr{
-				X:  goastutil.StrLit(prefix),
-				Op: token.ADD,
-				Y:  goastutil.CallExpr(goastutil.CachedIdent(goast.IdentString), field),
-			},
-		},
-	)
+// sortableParts is the SQL a sortable query's ORDER BY is written between.
+type sortableParts struct {
+	// before is the constant before the ORDER BY.
+	before ast.Expr
+
+	// after is the constant after the ORDER BY, or nil when it ends the SQL.
+	after ast.Expr
 }
 
-// buildSortableOrderByAppend constructs the conditional ORDER BY append statements that
-// operate on an existing "query" local variable: the column only when it is one the
-// directive lists, and the direction only when it is ascending or descending.
+// assign returns the statement that sets the query local to the SQL with an ORDER BY
+// written between its parts, as one constant expression.
+//
+// Takes orderBy (string) which is the ORDER BY clause, with its leading space.
+//
+// Returns ast.Stmt which is the assignment.
+func (parts sortableParts) assign(orderBy string) ast.Stmt {
+	var joined ast.Expr = &ast.BinaryExpr{X: parts.before, Op: token.ADD, Y: goast.StringLiteral(orderBy)}
+	if parts.after != nil {
+		joined = &ast.BinaryExpr{X: joined, Op: token.ADD, Y: parts.after}
+	}
+	return goastutil.AssignStmt(goastutil.CachedIdent(goast.IdentQuery), joined)
+}
+
+// buildSortableOrderBy constructs the switch that sets the query local to the SQL with
+// the ORDER BY the caller chose. It takes the column only when it is one the directive
+// lists, and the direction only when it is ascending or descending.
 //
 // Takes query (*gogen.Query) which is the sortable query.
 // Takes sortable (int) which is the index of its sortable parameter.
+// Takes parts (sortableParts) which is the SQL the ORDER BY is written between.
 //
-// Returns []ast.Stmt which contains the conditional ORDER BY append.
-func buildSortableOrderByAppend(query *gogen.Query, sortable int) []ast.Stmt {
+// Returns []ast.Stmt which contains the switch.
+func buildSortableOrderBy(query *gogen.Query, sortable int, parts sortableParts) []ast.Stmt {
 	columns := query.Analysed.Parameters[sortable].SortableColumns
 	if len(columns) == 0 {
 		return nil
@@ -313,18 +326,26 @@ func buildSortableOrderByAppend(query *gogen.Query, sortable int) []ast.Stmt {
 	sortField := goastutil.SelectorExprFrom(parametersArgument, query.Naming.ParameterFields[sortable])
 	directionField := goastutil.SelectorExprFrom(parametersArgument, query.Naming.DirectionField)
 
-	directionSwitch := &ast.SwitchStmt{
-		Tag: directionField,
-		Body: goastutil.BlockStmt(&ast.CaseClause{
-			List: []ast.Expr{goastutil.CachedIdent(identOrderAscending), goastutil.CachedIdent(identOrderDescending)},
-			Body: []ast.Stmt{sortableQueryConcatAssign(directionSeparator, directionField)},
-		}),
-	}
 	clauses := make([]ast.Stmt, len(columns))
 	for index, column := range columns {
+		orderBy := orderByKeyword + sortableColumn(query, column)
+		directions := &ast.SwitchStmt{
+			Tag: directionField,
+			Body: goastutil.BlockStmt(
+				&ast.CaseClause{
+					List: []ast.Expr{goastutil.CachedIdent(identOrderAscending)},
+					Body: []ast.Stmt{parts.assign(orderBy + directionSeparator + directionAscending)},
+				},
+				&ast.CaseClause{
+					List: []ast.Expr{goastutil.CachedIdent(identOrderDescending)},
+					Body: []ast.Stmt{parts.assign(orderBy + directionSeparator + directionDescending)},
+				},
+				&ast.CaseClause{List: nil, Body: []ast.Stmt{parts.assign(orderBy)}},
+			),
+		}
 		clauses[index] = &ast.CaseClause{
 			List: []ast.Expr{goastutil.StrLit(column)},
-			Body: []ast.Stmt{sortableColumnAppend(query, column), directionSwitch},
+			Body: []ast.Stmt{directions},
 		}
 	}
 	return []ast.Stmt{&ast.SwitchStmt{
@@ -333,15 +354,13 @@ func buildSortableOrderByAppend(query *gogen.Query, sortable int) []ast.Stmt {
 	}}
 }
 
-// sortableColumnAppend appends ORDER BY and a sortable column to the query local, the
-// column written as the query's output names it and quoted, so a mixed-case or reserved
-// name orders by that column.
+// sortableColumn quotes a sortable output, qualified when it belongs to a derived result.
 //
-// Takes query (*gogen.Query) which is the sortable query.
-// Takes column (string) which is the column as the directive lists it.
+// Takes query (*gogen.Query) which supplies the query being generated.
+// Takes column (string) which names the column.
 //
-// Returns ast.Stmt which appends the clause.
-func sortableColumnAppend(query *gogen.Query, column string) ast.Stmt {
+// Returns string which names the sortable SQL column.
+func sortableColumn(query *gogen.Query, column string) string {
 	name := column
 	outputs := query.Analysed.OutputColumns
 	if index := slices.IndexFunc(outputs, func(output sqlmodel.OutputColumn) bool {
@@ -353,8 +372,8 @@ func sortableColumnAppend(query *gogen.Query, column string) ast.Stmt {
 	if query.Renderer != nil {
 		quoted = query.Renderer.Quote.Quote(name)
 	}
-	return goastutil.AssignStmt(
-		goastutil.CachedIdent(goast.IdentQuery),
-		&ast.BinaryExpr{X: goastutil.CachedIdent(goast.IdentQuery), Op: token.ADD, Y: goastutil.StrLit(orderByKeyword + quoted)},
-	)
+	if query.GroupedProjection != nil {
+		quoted = query.GroupedProjection.Qualifier + "." + quoted
+	}
+	return quoted
 }

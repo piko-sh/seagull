@@ -82,9 +82,13 @@ func TestClickHouseBatchesCommitEachChunk(t *testing.T) {
 	db := sql.OpenDB(batchConnector{log: log})
 	t.Cleanup(func() { _ = db.Close() })
 	rows := []string{"a", "b", "c", "refused", "e"}
-	failed, err := sglClickHouseBatches(t.Context(), db, "INSERT INTO t (v) VALUES (?)", len(rows), 2, func(statement *sql.Stmt, index int) error {
-		_, err := statement.ExecContext(t.Context(), rows[index])
-		return err
+	failed, err := sglClickHouseBatches(t.Context(), db, "INSERT INTO t (v) VALUES (?)", len(rows), 2, func(statement *sql.Stmt, index, end int) error {
+		for ; index < end; index++ {
+			if _, err := statement.ExecContext(t.Context(), rows[index]); err != nil {
+				return err
+			}
+		}
+		return nil
 	})
 	require.ErrorContains(t, err, "refused")
 	require.Equal(t, 2, failed, "the chunk starting at row 2 failed")

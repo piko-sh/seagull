@@ -25,6 +25,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"seagull.sh/seagull/internal/dialect/ast"
+	"seagull.sh/seagull/internal/testkit"
 )
 
 func TestARoutineBodyIsKeptExactlyAsTheSourceWritesIt(t *testing.T) {
@@ -84,10 +85,11 @@ func TestARoutineBodyIsKeptExactlyAsTheSourceWritesIt(t *testing.T) {
 
 			mutation := applyDDL(t, testCase.sql)
 
-			require.Equal(t, ast.MutationCreateFunction, mutation.Kind)
-			require.NotNil(t, mutation.Function)
-			assert.Equal(t, testCase.wantBody, mutation.Function.BodySQL)
-			assert.Equal(t, testCase.wantLanguage, mutation.Function.Language)
+			require.Equal(t, ast.MutationCreateFunction, mutation.Kind())
+			routine := testkit.RequireType[*ast.CreateFunction](t, mutation.Op)
+			require.NotNil(t, routine.Function)
+			assert.Equal(t, testCase.wantBody, routine.Function.BodySQL)
+			assert.Equal(t, testCase.wantLanguage, routine.Function.Language)
 		})
 	}
 }

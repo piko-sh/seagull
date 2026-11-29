@@ -7,6 +7,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "products",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "UInt64",
@@ -19,6 +26,13 @@
       },
       {
         "Name": "tags",
+        "Origin": {
+          "Column": "tags",
+          "Table": {
+            "Name": "products",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "array",
           "ElementType": {
@@ -33,6 +47,13 @@
       },
       {
         "Name": "scores",
+        "Origin": {
+          "Column": "scores",
+          "Table": {
+            "Name": "products",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "array",
           "ElementType": {
@@ -48,6 +69,13 @@
       },
       {
         "Name": "optional_codes",
+        "Origin": {
+          "Column": "optional_codes",
+          "Table": {
+            "Name": "products",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "array",
           "ElementType": {
@@ -70,6 +98,13 @@
         "Kind": "none",
         "Name": "id",
         "Number": 1,
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "products",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "UInt64",

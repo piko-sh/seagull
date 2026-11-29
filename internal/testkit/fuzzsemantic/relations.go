@@ -24,6 +24,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"seagull.sh/seagull/internal/testkit/engineprofile"
 )
 
 const (
@@ -648,8 +650,8 @@ func checkUnion(_ *Case, observed results) []string {
 
 // checkSetOperations requires INTERSECT and EXCEPT to hold the branches' common and
 // first-only values once each. ClickHouse runs its bare forms under its default ALL
-// modes, so they must hold every first-branch row the second branch does or does not
-// hold, and its DISTINCT forms are held to the distinct rule.
+// modes, which since 26 follow the SQL multiset rule, and its DISTINCT forms are held to
+// the distinct rule.
 //
 // Takes c (*Case) which selects the engine's semantics.
 // Takes observed (results) which holds the branches and the compounds.
@@ -672,10 +674,42 @@ func checkSetOperations(c *Case, observed results) []string {
 	labels := c.setLabels()[2:]
 	problems := make([]string, 0, len(labels))
 	for _, label := range labels {
-		bag := c.Engine == engineClickHouse && (label == labelIntersect || label == labelExcept)
-		problems = append(problems, checkSetOperation(label, observed[label].Rows, expectations[label], bag)...)
+		bag := c.Engine == engineprofile.ClickHouse && (label == labelIntersect || label == labelExcept)
+		expected := expectations[label]
+		if bag {
+			expected = multisetOperation(observed[labelBranchItems].Rows, observed[labelBranchPeers].Rows, label == labelIntersect)
+		}
+		problems = append(problems, checkSetOperation(label, observed[label].Rows, expected, bag)...)
 	}
 	return problems
+}
+
+// multisetOperation applies INTERSECT ALL or EXCEPT ALL by the SQL multiset rule. A row
+// the first branch holds m times and the second n times is kept min(m, n) times by
+// INTERSECT ALL and max(m - n, 0) times by EXCEPT ALL.
+//
+// Takes first ([][]Cell) which holds the first branch's rows.
+// Takes second ([][]Cell) which holds the second branch's rows.
+// Takes intersect (bool) which is true for INTERSECT ALL and false for EXCEPT ALL.
+//
+// Returns [][]Cell which holds the rows the rule keeps.
+func multisetOperation(first, second [][]Cell, intersect bool) [][]Cell {
+	unmatched := make(map[string]int, len(second))
+	for _, row := range second {
+		unmatched[rowKey(row)]++
+	}
+	var rows [][]Cell
+	for _, row := range first {
+		key := rowKey(row)
+		matched := unmatched[key] > 0
+		if matched {
+			unmatched[key]--
+		}
+		if matched == intersect {
+			rows = append(rows, row)
+		}
+	}
+	return rows
 }
 
 // checkSetOperation checks one INTERSECT or EXCEPT read against its rule.
@@ -683,7 +717,7 @@ func checkSetOperations(c *Case, observed results) []string {
 // Takes label (string) which names the read.
 // Takes rows ([][]Cell) which holds what it returned.
 // Takes expected ([][]Cell) which holds the first branch's rows the rule keeps.
-// Takes bag (bool) which is true under ClickHouse's ALL modes, which keep every such row.
+// Takes bag (bool) which is true under ClickHouse's ALL modes, which keep duplicates.
 //
 // Returns []string which describes the disagreements.
 func checkSetOperation(label string, rows, expected [][]Cell, bag bool) []string {

@@ -20,8 +20,8 @@ package clickhouse
 
 import (
 	"context"
+	"errors"
 	"fmt"
-	"strings"
 
 	"seagull.sh/seagull/internal/dialect"
 	"seagull.sh/seagull/internal/dialect/ast"
@@ -51,13 +51,15 @@ var (
 	// Every kind has an entry. The non-DDL kinds (Select / Insert) and the Unknown sentinel
 	// map to nil, which ApplyDDL treats as a statement that changes no catalogue, returning
 	// no mutation without walking it.
-	ddlParserDispatch = map[statementKind]func(*parser) (*ast.CatalogueMutation, error){
+	ddlParserDispatch = map[statementKind]func(*parser) (*ast.SchemaChange, error){
 		statementKindCreateTable:            (*parser).parseCreateTable,
 		statementKindDropTable:              (*parser).parseDropTable,
 		statementKindAlterTable:             (*parser).parseAlterTable,
 		statementKindCreateView:             (*parser).parseCreateView,
 		statementKindCreateMaterializedView: (*parser).parseCreateMaterializedView,
 		statementKindCreateDictionary:       (*parser).parseCreateDictionary,
+		statementKindCreateIndex:            (*parser).parseCreateIndex,
+		statementKindDropIndex:              (*parser).parseDropIndex,
 		statementKindCreateFunction:         (*parser).parseCreateFunction,
 		statementKindCreateDatabase:         (*parser).parseCreateDatabase,
 		statementKindDropView:               (*parser).parseDropView,
@@ -119,10 +121,10 @@ var (
 	// clickHouseNumericRanks assigns a synthetic widening rank to every numeric ClickHouse
 	// type the engine recognises.
 	//
-	// Larger ranks denote wider or more general types within their category; the PromoteType
+	// Larger ranks denote wider or more general types within their category. The PromoteType
 	// LCT helper compares ranks to choose the dominant operand when both sides share a
 	// category. Types absent from this table fall back to rank 0 and lose to a recognised
-	// type with a higher rank; ties preserve the left operand.
+	// type with a higher rank, and ties preserve the left operand.
 	clickHouseNumericRanks = map[string]int{
 		"UInt8":      1,
 		"Int8":       1,
@@ -176,24 +178,33 @@ var (
 
 // Option configures a ClickHouse dialect.
 //
-// Options apply in the order given. Every registering option is additive: extra types
-// merge, a later entry replacing an earlier one of the same name; extra-function
-// registrations run in order after the built-in catalogue; and the type, cast and promote
-// hooks chain, the most recently added consulted first, so a later hook can override an
-// earlier one while a hook that returns nil falls through to the earlier hooks and then
-// to the built-in rules. WithName, WithJoinUseNulls, WithGroupByUseNulls and the limit
-// options set a single value, the last one winning.
+// Options apply in the order given. Every registering option is additive, as follows:
+//   - extra types merge, a later entry replacing an earlier one of the same name.
+//   - extra-function registrations run in order after the built-in catalogue.
+//   - the type, cast and promote hooks chain, the most recently added consulted first, so
+//     a later hook can override an earlier one while a hook that returns nil falls
+//     through to the earlier hooks and then to the built-in rules.
 //
-// Hooks are host code the dialect calls without a guard of its own: a hook that panics
+// WithName, WithJoinUseNulls, WithGroupByUseNulls and the limit options set a single
+// value, the last one winning.
+//
+// Hooks are host code the dialect calls without a guard of its own. A hook that panics
 // inside ApplyDDL or AnalyseQuery fails that statement with a dialectkit.PanicError, and
 // elsewhere the panic goes on to the guard where Seagull called the dialect.
 type Option func(*settings)
+
+// Options constructs options for the common dialect settings.
+var Options dialectkit.CommonOptions[*settings, *FunctionCatalogueBuilder, Option]
 
 // Dialect is the ClickHouse implementation of dialect.DialectPort.
 //
 // It composes the tokeniser, classifier, DDL parser, DML parser, builtin types, and
 // builtin functions into a single dialect that the analyser drives.
 type Dialect struct {
+	// tokenise reads one statement's tokens. New sets it to statementTokens, and tests swap
+	// it to count the work ParseStatements does.
+	tokenise dialectkit.StatementTokeniser[tokenKind]
+
 	// functions is the ClickHouse built-in function catalogue plus any extra signatures
 	// supplied through the options.
 	functions *ast.FunctionCatalogue
@@ -210,34 +221,53 @@ type Dialect struct {
 	// catalogue, types and limits.
 	functionResolver *functionResolver
 
-	// initErr is what went wrong while New built the function catalogue: a line of the
-	// built-in spec or the alias table that did not decode, or a WithExtraFunctions
+	// initErr is what went wrong while New built the function catalogue, such as a line of
+	// the built-in spec or the alias table that did not decode, or a WithExtraFunctions
 	// registration that panicked. ApplyDDL and AnalyseQuery return it, since New returns no
 	// error.
 	initErr error
 
+	// promotion is the dialect's promotion ladder, the caller's hooks first, built once from
+	// the settings.
+	promotion []dialectkit.PromotionStep
+
 	// settings holds the resolved per-variant configuration and hooks.
 	settings settings
+
+	// serverVersion is the release of the server the engine reads SQL for, as the settings
+	// resolve it.
+	serverVersion dialect.ServerVersion
 }
+
+// ConcurrentQueryAnalysis reports whether separate statements can be analysed
+// concurrently.
+//
+// Returns bool which reports whether separate queries may run concurrently.
+func (engine *Dialect) ConcurrentQueryAnalysis() bool { return !engine.settings.SerialQueryHooks }
 
 // New creates the ClickHouse dialect, named clickhouse and in the clickhouse family.
 //
-// A WithExtraFunctions registration that panics cannot crash New: the panic is recovered,
-// its stack logged once at Warn through the default logger, and every ApplyDDL and
-// AnalyseQuery then returns it as a dialectkit.PanicError, as they do an error decoding
-// the built-in function catalogue.
+// A WithExtraFunctions registration that panics cannot crash New, because the panic is
+// recovered, its stack logged once at Warn through the default logger, and every ApplyDDL
+// and AnalyseQuery then returns it as a dialectkit.PanicError, as they do an error
+// decoding the built-in function catalogue.
 //
 // Takes options (...Option) which configure the dialect's name, parser limits, types,
-// functions, hooks and assumed join_use_nulls setting; see Option for how they combine.
+// functions, hooks and assumed join_use_nulls setting. See Option for how they combine.
 //
 // Returns *Dialect which is the configured dialect.
 func New(options ...Option) *Dialect {
 	configured := settings{}
 	configured.Name = "clickhouse"
+	configured.ServerVersions = dialect.BuiltinServerInfo(Family).Versions
 	for _, option := range options {
 		option(&configured)
 	}
 
+	serverVersion, versionErr := configured.ServerVersions.Resolve(configured.ServerVersion)
+	if versionErr != nil {
+		versionErr = fmt.Errorf("%s: %w", configured.Name, versionErr)
+	}
 	types := buildTypeCatalogue(configured.ExtraTypes)
 	functions, initErr := buildFunctionCatalogue(embeddedTables, configured.ExtraFunctions, types)
 	typeResolver := newTypeResolver(configured.TypeNormaliserHooks, configured.ExtraTypes, configured.resolvedMaxTypeParseDepth())
@@ -247,12 +277,15 @@ func New(options ...Option) *Dialect {
 		functions:        functions,
 		typeResolver:     typeResolver,
 		functionResolver: newDialectFunctionResolver(functions, typeResolver, configured.Limits),
-		initErr:          initErr,
+		initErr:          errors.Join(versionErr, initErr),
+		serverVersion:    serverVersion,
+		tokenise:         statementTokens,
+		promotion:        append([]dialectkit.PromotionStep{dialectkit.PromotionHooks(configured.PromoteTypeHooks)}, promotionLadder...),
 	}
 }
 
-// Info describes the ClickHouse dialect: `{name:Type}` parameters, the default database
-// as the search path, case-sensitive identifiers, no RETURNING, and asynchronous
+// Info describes the ClickHouse dialect, with `{name:Type}` parameters, the default
+// database as the search path, case-sensitive identifiers, no RETURNING, and asynchronous
 // mutations, since ClickHouse runs ALTER UPDATE and ALTER DELETE as background mutations
 // and so supports the asyncexec query command.
 //
@@ -266,18 +299,32 @@ func New(options ...Option) *Dialect {
 // Returns dialect.Info which describes the dialect.
 func (engine *Dialect) Info() dialect.Info {
 	info := dialect.Info{
-		Comments:            ast.DefaultSQLCommentStyle(),
-		Lexical:             lexical.Rules(),
-		Name:                engine.settings.Name,
-		Family:              Family,
+		NativeJSONSetting: engine.nativeJSONSetting(),
+		Facts: dialect.Facts{
+			Comments:         ast.DefaultSQLCommentStyle(),
+			Lexical:          lexical.Rules(),
+			Name:             engine.settings.Name,
+			Family:           Family,
+			OperatorFeatures: operatorFeatures,
+			Identifiers:      sqlmodel.IdentifierCase{Unquoted: sqlmodel.IdentifierFoldingNone, Insensitive: false},
+			Placeholders:     placeholders(),
+			Returning:        0,
+			IdentifierQuote:  dialect.IdentifierQuote{Open: "`", Close: "`"},
+			Drivers:          []string{driverClickHouse},
+			ToJSON:           "",
+			FloatBits:        dialect.FloatBitsSyntax{Single: floatBitsSingle, Double: floatBitsDouble, Arrow: lambdaArrow},
+			TextType:         "String",
+			Filters:          dialect.FilterSyntax{Operators: filterOperators, JSONPathFunctions: nil, Casts: castForms, CastTypes: castTypes},
+			Lists:            listSyntax,
+			Pagination:       paginationSyntax,
+			Ordering:         dialect.OrderingSyntax{NullsFirstAscending: false, NullsFirstDescending: false, NullsByIsNull: false, DistinctNullsDefaultOnly: false},
+			MaxParameters:    maxParameters,
+		},
 		SchemaSearchPath:    []string{"default"},
 		RowIDAliases:        nil,
-		SystemColumns:       systemColumns,
+		SystemColumns:       nil,
 		SelectAliases:       selectAliases,
 		SelectAliasOperands: 0,
-		OperatorFeatures:    operatorFeatures,
-		Identifiers:         sqlmodel.IdentifierCase{Unquoted: sqlmodel.IdentifierFoldingNone, Insensitive: false},
-		Placeholders:        placeholders(),
 		Expressions: ast.SQLFeaturesBase |
 			ast.SQLFeatureScalarSubquery |
 			ast.SQLFeatureWindowFunction |
@@ -286,27 +333,28 @@ func (engine *Dialect) Info() dialect.Info {
 			ast.SQLFeatureBitwiseOp |
 			ast.SQLFeatureLambda |
 			ast.SQLFeatureStructFieldAccess,
-		Returning:               0,
-		AsyncMutations:          true,
-		ScalarFunctionsInFrom:   false,
-		UngroupedColumns:        dialect.UngroupedColumnsRejected,
-		ViewsFollowTheirTables:  false,
-		ComputedTemporalAsText:  false,
-		ConstantMembershipLists: true,
-		ColumnLists:             dialect.ColumnListSyntax{ShortCTE: false, SurplusCTE: false, ShortDerived: false, NoDerivedLists: false},
-		ViewsOnRename:           dialect.ViewsBreak,
-		ViewsOnDrop:             dialect.ViewsBreak,
-		IdentifierQuote:         dialect.IdentifierQuote{Open: "`", Close: "`"},
-		Drivers:                 []string{driverClickHouse},
-		ToJSON:                  "",
-		FloatBits:               dialect.FloatBitsSyntax{Single: floatBitsSingle, Double: floatBitsDouble, Arrow: lambdaArrow},
-		TextType:                "String",
-		Filters:                 dialect.FilterSyntax{Operators: filterOperators, JSONPathFunctions: nil, Casts: castForms, CastTypes: castTypes},
-		Lists:                   listSyntax,
-		Pagination:              paginationSyntax,
-		Ordering:                dialect.OrderingSyntax{NullsFirstAscending: false, NullsFirstDescending: false, NullsByIsNull: false, DistinctNullsDefaultOnly: false},
-		MaxParameters:           maxParameters,
-		ConstraintNames:         dialect.ConstraintNamesNone,
+		AsyncMutations:               true,
+		ScalarFunctionsInFrom:        false,
+		UngroupedColumns:             dialect.UngroupedColumnsRejected,
+		ViewsFollowTheirTables:       false,
+		ComputedTemporalAsText:       false,
+		ColumnLists:                  dialect.ColumnListSyntax{ShortCTE: false, SurplusCTE: false, ShortDerived: false, NoDerivedLists: false},
+		ViewsOnRename:                dialect.ViewsBreak,
+		ViewsOnDrop:                  dialect.ViewsBreak,
+		ServerVersion:                engine.serverVersion,
+		ServerVersions:               engine.settings.ServerVersions,
+		SchemaRules:                  dialect.UnnamedSchemaRules{},
+		DDL:                          ddlRules(),
+		QueryTablesKeepNotNull:       false,
+		FunctionOverloads:            false,
+		DuplicateUniqueRefused:       false,
+		SelectAliasesShadowColumns:   true,
+		ForwardSelectAliases:         true,
+		TableNameQualifiers:          true,
+		NullableCorrelatedSubqueries: true,
+		CoalesceTypedUpToNonNullable: true,
+		RecursiveTypeSteps:           engine.recursiveTypeSteps(),
+		BareSelectAliases:            0,
 	}
 	return info.Clone()
 }
@@ -316,7 +364,7 @@ func (engine *Dialect) Info() dialect.Info {
 // The returned slice carries the engine-private payload (token stream plus classified
 // kind) on each ParsedStatement so downstream handlers can resume parsing without
 // re-tokenising. A statement is tokenised only as far as the per-statement token budget,
-// enough to classify it, and ApplyDDL and AnalyseQuery refuse it; the context is checked
+// enough to classify it, and ApplyDDL and AnalyseQuery refuse it. The context is checked
 // before each statement.
 //
 // A panic while tokenising or classifying is recovered and returned as a
@@ -334,7 +382,7 @@ func (engine *Dialect) ParseStatements(ctx context.Context, sql string) (results
 	if ctxErr := context.Cause(ctx); ctxErr != nil {
 		return nil, ctxErr
 	}
-	statements, lexErr := dialectkit.LexStatements(ctx, lexical.Rules(), sql, statementTokens, tokenEOF,
+	statements, lexErr := dialectkit.LexStatements(ctx, lexical.Rules(), sql, engine.tokenise, tokenEOF,
 		engine.settings.Limits.TokensPerStatement())
 	if lexErr != nil {
 		return nil, lexErr
@@ -359,63 +407,82 @@ func (engine *Dialect) ParseStatements(ctx context.Context, sql string) (results
 	return results, nil
 }
 
-// ApplyDDL applies a DDL statement to the catalogue for the ClickHouse dialect.
+// ddlProtocol selects the native DDL grammar and preserves this family's error order.
+var ddlProtocol = dialectkit.Protocol[*Dialect, *parsedStatement, *parser]{
+	Operation: "clickhouse: apply DDL",
+	Ready: func(ctx context.Context, engine *Dialect) error {
+		if engine.initErr != nil {
+			return engine.initErr
+		}
+		return context.Cause(ctx)
+	},
+	Handles: func(_ *Dialect, parsed *parsedStatement) bool { return ddlParserDispatch[parsed.kind] != nil },
+	Boundary: func(ctx context.Context, _ *Dialect, parsed *parsedStatement) error {
+		window := dialectkit.TokenWindow[tokenKind]{Source: parsed.source, Tokens: parsed.tokens, Start: parsed.start, End: parsed.end, Truncated: parsed.overBudget}
+		return window.CheckRunOn(ctx, ddlBoundaryRules(parsed), tokenEOF, statementTokens)
+	},
+	Size: func(engine *Dialect, parsed *parsedStatement) error {
+		return engine.settings.Limits.CheckWindow(len(parsed.tokens), parsed.overBudget, len(parsed.tokens))
+	},
+	Parser: func(ctx context.Context, engine *Dialect, parsed *parsedStatement) (*parser, error) {
+		if err := unbalancedBracket(parsed.tokens); err != nil {
+			return nil, err
+		}
+		return engine.newStatementParser(dialectkit.WalkGuard(ctx, len(parsed.tokens)), parsed), nil
+	},
+	Run: func(_ *Dialect, parsed *parsedStatement, p *parser) (*ast.SchemaChange, error) {
+		return ddlParserDispatch[parsed.kind](p)
+	},
+	End:    func(p *parser, _ *parsedStatement) error { return p.RequireStatementEnd(tokenSemicolon) },
+	Syntax: func(p *parser) error { return p.syntaxError },
+	After:  nil,
+	Unhandled: func(_ context.Context, _ *Dialect, parsed *parsedStatement) (*ast.SchemaChange, error) {
+		return nil, unanalysedStatementError(parsed.tokens)
+	},
+	Failed: nil,
+	Checks: [2]dialectkit.DDLCheck{dialectkit.CheckBoundary, dialectkit.CheckSize},
+}
+
+// ddlBoundaryRules selects the missing-separator grammar for a parsed statement.
 //
-// Syntax errors in the statement are returned as ordinary errors, as is a statement that
-// opens with no ClickHouse statement word, such as a misspelt SELECT, or one whose
-// parentheses or brackets do not balance. A panic while the statement is applied, a
-// parser bug or a hook that panics, cannot crash the calling apply loop: it is recovered
-// and returned as a dialectkit.PanicError, and its stack is logged once at Warn through
-// the context's logger. It returns the context's cause before dispatch so the catalogue
-// build loop can be cancelled by the caller, stops a walk once the context is done, and
-// refuses to walk a statement longer than the configured token budget. A statement kind
-// the catalogue ignores is a no-op whatever its length.
+// Takes parsed (*parsedStatement) which supplies the native kind and retained tokens.
+//
+// Returns *dialectkit.RunOnRules[tokenKind] which is nil for a grammar that owns its
+// body.
+func ddlBoundaryRules(parsed *parsedStatement) *dialectkit.RunOnRules[tokenKind] {
+	switch parsed.kind {
+	case statementKindUnknown, statementKindGrant, statementKindRevoke:
+		return nil
+	default:
+	}
+	rules := &runOnRules
+	if parsed.kind == statementKindAlterTable {
+		rules = &alterTableRunOnRules
+	}
+	return rules
+}
+
+// ApplyDDL parses a DDL statement into a catalogue change.
+//
+// Cancellation returns the context's cause before dispatch or during parsing. Handled
+// statements exceeding the token budget fail before parsing. Ignored statements are
+// exempt from the token budget. Unknown statement keywords and unbalanced brackets or
+// parentheses are syntax errors.
+//
+// A parser or hook panic returns a dialectkit.PanicError and logs its stack once at Warn.
 //
 // Takes statement (ast.ParsedStatement) which carries the classified tokens to apply.
 //
-// Returns *ast.CatalogueMutation which is the catalogue change, or nil for a no-op kind.
+// Returns *ast.SchemaChange which is the catalogue change, or nil for a no-op kind.
 // Returns error when another dialect parsed the statement, wrapping
 // dialect.ErrForeignStatement, or when New could not build the dialect's function
 // catalogue, the statement is malformed, the token budget is exceeded, the walk stops
 // advancing, the context is cancelled, or a parser invariant panics.
 func (engine *Dialect) ApplyDDL(
 	ctx context.Context,
-	statement ast.ParsedStatement,
-) (mutation *ast.CatalogueMutation, err error) {
-	defer func() { dialectkit.Recover(ctx, "clickhouse: apply DDL", recover(), &mutation, &err) }()
-
-	parsed, ok := statement.Raw.(*parsedStatement)
-	if !ok {
-		return nil, fmt.Errorf("%w: %T", dialect.ErrForeignStatement, statement.Raw)
-	}
-	if engine.initErr != nil {
-		return nil, engine.initErr
-	}
-	if ctxErr := context.Cause(ctx); ctxErr != nil {
-		return nil, ctxErr
-	}
-	if runOnError := checkRunOn(ctx, parsed); runOnError != nil {
-		return nil, runOnError
-	}
-
-	handler, found := ddlParserDispatch[parsed.kind]
-	if !found || handler == nil {
-		return nil, nil
-	}
-
-	statementParser, budgetErr := engine.newStatementParser(dialectkit.WalkGuard(ctx, len(parsed.tokens)), parsed)
-	if budgetErr != nil {
-		return nil, budgetErr
-	}
-	if balanceErr := unbalancedBracket(parsed.tokens); balanceErr != nil {
-		return nil, balanceErr
-	}
-
-	mutation, err = handler(statementParser)
-	if statementParser.syntaxError != nil {
-		return nil, statementParser.syntaxError
-	}
-	return mutation, err
+	_ dialect.DDLTypeLookup, statement ast.ParsedStatement,
+) (mutation *ast.SchemaChange, err error) {
+	return dialectkit.ApplyDDL(ctx, engine, statement, &ddlProtocol)
 }
 
 // AnalyseQuery performs structural analysis of a DML statement for the ClickHouse
@@ -424,11 +491,12 @@ func (engine *Dialect) ApplyDDL(
 // Syntax errors in the statement are returned as ordinary errors, among them parentheses
 // or brackets that do not balance, an empty select item and an AS with no alias after it.
 // A panic while the statement is analysed, a parser bug or a hook that panics, cannot
-// crash the calling analyser: it is recovered and returned as a dialectkit.PanicError,
-// and its stack is logged once at Warn through the context's logger. The walk stops once
-// the context is done, and statements longer than the configured token budget are refused
-// before any parsing begins.
+// crash the calling analyser, because it is recovered and returned as a
+// dialectkit.PanicError, and its stack is logged once at Warn through the context's
+// logger. The walk stops once the context is done, and statements longer than the
+// configured token budget are refused before any parsing begins.
 //
+// Takes catalogue (*sqlmodel.Catalogue) which provides type and function context.
 // Takes statement (ast.ParsedStatement) which carries the classified tokens to analyse.
 //
 // Returns *ast.RawQueryAnalysis which is the structural analysis result.
@@ -439,7 +507,7 @@ func (engine *Dialect) ApplyDDL(
 // cancelled.
 func (engine *Dialect) AnalyseQuery(
 	ctx context.Context,
-	_ *sqlmodel.Catalogue,
+	catalogue *sqlmodel.Catalogue,
 	statement ast.ParsedStatement,
 ) (analysis *ast.RawQueryAnalysis, err error) {
 	defer func() { dialectkit.Recover(ctx, "clickhouse: analyse query", recover(), &analysis, &err) }()
@@ -460,10 +528,10 @@ func (engine *Dialect) AnalyseQuery(
 	}
 	analyser := statementAnalysers[parsed.kind]
 
-	statementParser, budgetErr := engine.newStatementParser(dialectkit.WalkGuard(ctx, len(parsed.tokens)), parsed)
-	if budgetErr != nil {
-		return nil, budgetErr
+	if err := engine.settings.Limits.CheckWindow(len(parsed.tokens), parsed.overBudget, len(parsed.tokens)); err != nil {
+		return nil, err
 	}
+	statementParser := engine.newStatementParser(dialectkit.WalkGuard(ctx, len(parsed.tokens)), parsed)
 	if balanceErr := unbalancedBracket(parsed.tokens); balanceErr != nil {
 		return nil, balanceErr
 	}
@@ -473,13 +541,16 @@ func (engine *Dialect) AnalyseQuery(
 	if braceErr := statementParser.misplacedBrace(); braceErr != nil {
 		return nil, braceErr
 	}
+	if literalErr := statementParser.checkMapLiterals(catalogue, analysis); literalErr != nil {
+		return nil, literalErr
+	}
 	if statementParser.syntaxError != nil {
 		return nil, statementParser.syntaxError
 	}
 	if err != nil {
 		return analysis, err
 	}
-	if endErr := statementParser.requireEnd(); endErr != nil {
+	if endErr := statementParser.RequireStatementEnd(tokenSemicolon); endErr != nil {
 		return nil, endErr
 	}
 	if matcherErr := rejectColumnsMatcher(analysis); matcherErr != nil {
@@ -548,57 +619,110 @@ func (*Dialect) TableValuedFunctionColumns(functionName string) []ast.ScopedColu
 
 // PromoteType returns the wider type when both operands belong to a numeric category.
 //
-// ClickHouse follows a least-common-type rule: within the integer family the wider bit
-// width wins; mixing a floating-point operand with anything numeric collapses to the
-// float (Float64 if either side is Float64, else the wider float width); mixing a decimal
-// operand with an integer keeps the decimal; mixing across non-numeric categories returns
-// the left operand unchanged. Within a category, unrecognised engine names have rank
-// zero; a recognised higher-ranked type wins, while ties preserve the left operand.
+// ClickHouse follows a least-common-type rule:
+//   - within the integer family the wider bit width wins.
+//   - mixing a floating-point operand with anything numeric collapses to the float
+//     (Float64 if either side is Float64, else the wider float width).
+//   - mixing a decimal operand with an integer keeps the decimal.
+//   - mixing across non-numeric categories returns the left operand unchanged.
+//
+// Within a category, unrecognised engine names have rank zero. A recognised higher-ranked
+// type wins, while ties preserve the left operand.
 //
 // Takes left (sqlmodel.SQLType) which is the existing operand type.
 // Takes right (sqlmodel.SQLType) which is the candidate type the caller wants to fold in.
 //
 // Returns sqlmodel.SQLType which is the promoted type or the left operand when no
 // promotion applies.
-func (engine *Dialect) PromoteType(
-	left sqlmodel.SQLType,
-	right sqlmodel.SQLType,
-) sqlmodel.SQLType {
-	promoted, answered := dialectkit.FirstHookAnswer(engine.settings.PromoteTypeHooks,
-		func(hook func(left, right sqlmodel.SQLType) *sqlmodel.SQLType) *sqlmodel.SQLType {
-			return hook(left, right)
-		})
-	if answered {
-		return promoted
-	}
-	if !isPromotableNumericCategory(left.Category) || !isPromotableNumericCategory(right.Category) {
-		return left
-	}
-	if left.Category != right.Category {
-		return crossCategoryNumericPromotion(left, right)
-	}
-	if left.Category == sqlmodel.TypeCategoryInteger {
-		return promoteSameCategoryInteger(left, right)
-	}
-	if clickHouseNumericTypeRank(right.EngineName) > clickHouseNumericTypeRank(left.EngineName) {
-		return right
-	}
-	return left
+func (engine *Dialect) PromoteType(left sqlmodel.SQLType, right sqlmodel.SQLType) sqlmodel.SQLType {
+	return dialectkit.Promote(left, right, engine.promotion...)
 }
 
-// CoalesceTypedUpToNonNullable reports that ClickHouse types coalesce and ifNull only by
-// their arguments up to the first that cannot be NULL.
+// promotionLadder applies ClickHouse's built-in common-type rules when no hook answers.
+var promotionLadder = []dialectkit.PromotionStep{
+	variantsJoin,
+	keepLeftUnlessNumbers,
+	numbersAcrossCategories,
+	integersOrVariant,
+	higherRankedNumber,
+}
+
+// variantsJoin unites a pair that meets in a Variant without a promotion, as joinsVariant
+// says.
 //
+// Takes left (sqlmodel.SQLType) which is the first type.
+// Takes right (sqlmodel.SQLType) which is the second type.
+//
+// Returns sqlmodel.SQLType which is the Variant.
+// Returns bool which is false for any other pair.
+func variantsJoin(left, right sqlmodel.SQLType) (sqlmodel.SQLType, bool) {
+	if !joinsVariant(left, right) {
+		return sqlmodel.SQLType{}, false
+	}
+	return variantOf(left, right), true
+}
+
+// keepLeftUnlessNumbers keeps the left type unless both types are numbers.
+//
+// Takes left (sqlmodel.SQLType) which is the first type.
+// Takes right (sqlmodel.SQLType) which is the second type.
+//
+// Returns sqlmodel.SQLType which is the left type.
+// Returns bool which is false when both are numbers.
+func keepLeftUnlessNumbers(left, right sqlmodel.SQLType) (sqlmodel.SQLType, bool) {
+	return left, !isPromotableNumericCategory(left.Category) || !isPromotableNumericCategory(right.Category)
+}
+
+// numbersAcrossCategories gives the supertype of two numbers of different categories, or
+// a Variant of both where they have none.
+//
+// Takes left (sqlmodel.SQLType) which is the first number's type.
+// Takes right (sqlmodel.SQLType) which is the second number's type.
+//
+// Returns sqlmodel.SQLType which is the supertype or the Variant.
+// Returns bool which is false for numbers of one category.
+func numbersAcrossCategories(left, right sqlmodel.SQLType) (sqlmodel.SQLType, bool) {
+	if left.Category == right.Category {
+		return sqlmodel.SQLType{}, false
+	}
+	return unitedWhereUncommon(left, right, crossCategoryNumericPromotion(left, right)), true
+}
+
+// integersOrVariant gives the supertype of two integers, or a Variant of both where they
+// have none.
+//
+// Takes left (sqlmodel.SQLType) which is the first integer type.
+// Takes right (sqlmodel.SQLType) which is the second integer type.
+//
+// Returns sqlmodel.SQLType which is the supertype or the Variant.
+// Returns bool which is false unless both are integers.
+func integersOrVariant(left, right sqlmodel.SQLType) (sqlmodel.SQLType, bool) {
+	if left.Category != sqlmodel.TypeCategoryInteger {
+		return sqlmodel.SQLType{}, false
+	}
+	return unitedWhereUncommon(left, right, promoteSameCategoryInteger(left, right)), true
+}
+
+// higherRankedNumber gives the higher-ranked of two numbers of one category, the left on
+// a tie or for an engine name it does not rank.
+//
+// Takes left (sqlmodel.SQLType) which is the first number's type.
+// Takes right (sqlmodel.SQLType) which is the second number's type.
+//
+// Returns sqlmodel.SQLType which is the higher-ranked type.
 // Returns bool which is always true.
-func (*Dialect) CoalesceTypedUpToNonNullable() bool {
-	return true
+func higherRankedNumber(left, right sqlmodel.SQLType) (sqlmodel.SQLType, bool) {
+	if clickHouseNumericTypeRank(right.EngineName) > clickHouseNumericTypeRank(left.EngineName) {
+		return right, true
+	}
+	return left, true
 }
 
 // CanImplicitCast reports whether ClickHouse converts a value of one type to another
 // implicitly, as it does for a function argument or a branch of a conditional.
 //
 // A type converts to any type of its own category, and a number widens across the numeric
-// categories the way ClickHouse's arithmetic does: an integer to a float or a decimal,
+// categories the way ClickHouse's arithmetic does, an integer to a float or a decimal,
 // and a decimal to a float, never the reverse. The configured ImplicitCastHooks are
 // consulted first, most recent first, and a non-nil result overrides the default.
 //
@@ -620,8 +744,8 @@ func (engine *Dialect) CanImplicitCast(
 	return from.Category == to.Category || widensNumerically(from.Category, to.Category)
 }
 
-// CoreTypes returns ClickHouse's core types: Bool, String, UInt64 for counts and for a
-// LIMIT or OFFSET parameter, JSON, and no implicit row identifier.
+// CoreTypes returns ClickHouse's core types. These are Bool, String, UInt64 for counts
+// and for a LIMIT or OFFSET parameter, JSON, and no implicit row identifier.
 //
 // Returns dialect.CoreTypes which holds the core types.
 func (*Dialect) CoreTypes() dialect.CoreTypes {
@@ -629,9 +753,9 @@ func (*Dialect) CoreTypes() dialect.CoreTypes {
 }
 
 // BinaryResult types the ClickHouse operators whose result differs from the common type
-// of their operands: || and the arithmetic operators, whose integer results widen by
-// ClickHouse's own rules, so a Float64 times an integer is a Float64 and a UInt8 plus a
-// UInt8 is a UInt16.
+// of their operands. These are || and the arithmetic operators, whose integer results
+// widen by ClickHouse's own rules, so a Float64 times an integer is a Float64 and a UInt8
+// plus a UInt8 is a UInt16.
 //
 // Takes operator (string) which is the operator.
 // Takes left (sqlmodel.SQLType) which is the left operand's type.
@@ -666,7 +790,7 @@ func (*Dialect) UnaryResult(operator string, operand sqlmodel.SQLType) (sqlmodel
 // catalogue cannot express the return type from argument types alone.
 //
 // A call of a function created as a lambda is typed from its body, parsed with the
-// dialect's types, hooks and limits; each body is typed at most once for each set of
+// dialect's types, hooks and limits. Each body is typed at most once for each set of
 // argument types, a function its own body reaches again gives no type, and typing gives
 // up with no opinion past a budget, so recursive or heavily nested functions cannot hang
 // the caller. A panic while the call is resolved, such as one while a function created as
@@ -700,6 +824,17 @@ func (engine *Dialect) ResolveFunctionCall(
 	return resolution, err
 }
 
+// nativeJSONSetting names the output setting that includes JSON paths from SharedData.
+//
+// Returns string which is empty on releases before flattened serialisation was available.
+func (engine *Dialect) nativeJSONSetting() string {
+	const flattenedMajor, flattenedMinor = 25, 6
+	if engine.serverVersion.AtLeast(flattenedMajor, flattenedMinor) {
+		return "output_format_native_use_flattened_dynamic_and_json_serialization"
+	}
+	return ""
+}
+
 // newStatementParser creates a parser over a statement's tokens configured with the
 // dialect's limits, refusing statements longer than the per-statement token budget. Its
 // walk, and the walks of the parsers it starts for nested constructs, share the
@@ -711,62 +846,30 @@ func (engine *Dialect) ResolveFunctionCall(
 // Takes parsed (*parsedStatement) which is the statement.
 //
 // Returns *parser which is the configured parser positioned at the statement start.
-// Returns error which wraps dialectkit.ErrTokenBudget when the statement holds more
-// tokens than the budget allows.
-func (engine *Dialect) newStatementParser(interrupt func() error, parsed *parsedStatement) (*parser, error) {
-	if err := parsed.checkTokenBudget(engine.settings.Limits); err != nil {
-		return nil, err
-	}
-	tokens := parsed.tokens
-	statementParser := newParser(tokens)
+func (engine *Dialect) newStatementParser(interrupt func() error, parsed *parsedStatement) *parser {
+	statementParser := newParser(parsed.tokens)
 	statementParser.Interrupt = interrupt
 	statementParser.maxParseDepth = engine.settings.Limits.ParseDepth()
 	statementParser.types = engine.typeResolver
 	statementParser.joinUseNulls = engine.settings.JoinUseNulls
-	if enabled, found := statementSetting(tokens, settingJoinUseNulls); found {
+	if enabled, found := statementSetting(parsed.tokens, settingJoinUseNulls); found {
 		statementParser.joinUseNulls = enabled
 	}
 	statementParser.groupByUseNulls = engine.settings.GroupByUseNulls
-	if enabled, found := statementSetting(tokens, settingGroupByUseNulls); found {
+	if enabled, found := statementSetting(parsed.tokens, settingGroupByUseNulls); found {
 		statementParser.groupByUseNulls = enabled
 	}
-	return statementParser, nil
+	return statementParser
 }
 
-// settings holds the configuration of a ClickHouse dialect: its name, its extra types and
-// functions, the type-system hooks, the parser limits and the join_use_nulls setting it
-// assumes.
+// settings holds a ClickHouse dialect's name, its extra types and functions, the
+// type-system hooks, the parser limits and the join_use_nulls setting it assumes.
 //
 // Every option that registers something adds to what earlier options registered, so a
 // flavour's own settings survive a caller's options of the same kind.
 type settings struct {
-	// ExtraTypes holds the extra type definitions, keyed by lower-cased name. Each
-	// WithExtraTypes merges into it, a later entry replacing an earlier one of the same
-	// name.
-	ExtraTypes map[string]sqlmodel.SQLType
-
-	// Name is the dialect name Info reports; New sets it to clickhouse.
-	Name string
-
-	// ExtraFunctions holds the function registrations, run in order after the built-in
-	// catalogue is built.
-	ExtraFunctions []func(*FunctionCatalogueBuilder)
-
-	// TypeNormaliserHooks holds the NormaliseTypeName hooks in registration order. The most
-	// recently added hook is consulted first.
-	TypeNormaliserHooks []func(name string, modifiers []int) *sqlmodel.SQLType
-
-	// ImplicitCastHooks holds the CanImplicitCast hooks in registration order. The most
-	// recently added hook is consulted first.
-	ImplicitCastHooks []func(from, to sqlmodel.SQLType) *bool
-
-	// PromoteTypeHooks holds the PromoteType hooks in registration order. The most recently
-	// added hook is consulted first.
-	PromoteTypeHooks []func(left, right sqlmodel.SQLType) *sqlmodel.SQLType
-
-	// Limits caps recursion through analysis and expression parsing and the token count of a
-	// single statement; a zero field selects the shared default.
-	Limits dialectkit.Limits
+	// Common holds the settings shared by base dialects.
+	dialectkit.Common[*FunctionCatalogueBuilder]
 
 	// MaxTypeParseDepth caps wrapper nesting inside a type name (Array(Array(...)) and
 	// similar). Zero selects defaultMaxTypeParseDepth.
@@ -836,7 +939,7 @@ func (p *parser) recordMutationClauses(analysis *ast.RawQueryAnalysis) {
 	if !probe.MatchKeyword("ALTER") || !probe.MatchKeyword("TABLE") {
 		return
 	}
-	probe.matchIfExists()
+	_, _ = probe.MatchIfExists()
 	database, name, err := probe.parseDatabaseQualifiedName()
 	if err != nil {
 		return
@@ -872,99 +975,6 @@ func (p *parser) recordMutationClauses(analysis *ast.RawQueryAnalysis) {
 	p.recordSpan(dialectkit.SpanWhereCondition, where+1, conditionEnd)
 }
 
-// WithName sets the name the dialect reports in Info, for a flavour built on this
-// dialect. The family stays clickhouse, so type mappings and drivers keep resolving.
-//
-// Takes name (string) which is the dialect name to report.
-//
-// Returns Option which applies the name.
-func WithName(name string) Option {
-	return func(configured *settings) {
-		configured.Name = name
-	}
-}
-
-// WithExtraTypes adds named type definitions to the ClickHouse dialect.
-//
-// Names match without regard to case. Extra definitions override built-ins, and later
-// registrations replace earlier definitions of the same name.
-//
-// Takes types (map[string]sqlmodel.SQLType) which maps each type name to its definition.
-//
-// Returns Option which adds the types.
-func WithExtraTypes(types map[string]sqlmodel.SQLType) Option {
-	return func(configured *settings) {
-		if configured.ExtraTypes == nil {
-			configured.ExtraTypes = make(map[string]sqlmodel.SQLType, len(types))
-		}
-		for name := range types {
-			configured.ExtraTypes[canonicaliseTypeName(name)] = types[name]
-		}
-	}
-}
-
-// WithExtraFunctions registers additional functions after the built-in ClickHouse
-// function catalogue is built, such as executable user-defined functions the server loads
-// from its configuration. Repeated calls add registrations, which run in order.
-//
-// Takes register (func(*FunctionCatalogueBuilder)) which adds further signatures to the
-// builder.
-//
-// Returns Option which adds the registration.
-func WithExtraFunctions(register func(*FunctionCatalogueBuilder)) Option {
-	return func(configured *settings) {
-		if register != nil {
-			configured.ExtraFunctions = append(configured.ExtraFunctions, register)
-		}
-	}
-}
-
-// WithTypeNormaliserHook adds a NormaliseTypeName hook. Hooks are consulted most recent
-// first, before the extra and built-in types, both for a whole type name and for each
-// bare type name inside a wrapper such as Array(...); the first non-nil result wins.
-//
-// Takes hook (func(string, []int) *sqlmodel.SQLType) which receives the type name and its
-// modifiers and returns the resolved type, or nil to decline.
-//
-// Returns Option which adds the hook.
-func WithTypeNormaliserHook(hook func(string, []int) *sqlmodel.SQLType) Option {
-	return func(configured *settings) {
-		if hook != nil {
-			configured.TypeNormaliserHooks = append(configured.TypeNormaliserHooks, hook)
-		}
-	}
-}
-
-// WithImplicitCastHook adds a CanImplicitCast hook. Hooks are consulted most recent
-// first, before the built-in rules; the first non-nil result wins.
-//
-// Takes hook (func(from, to sqlmodel.SQLType) *bool) which returns whether the cast is
-// allowed, or nil to decline.
-//
-// Returns Option which adds the hook.
-func WithImplicitCastHook(hook func(from, to sqlmodel.SQLType) *bool) Option {
-	return func(configured *settings) {
-		if hook != nil {
-			configured.ImplicitCastHooks = append(configured.ImplicitCastHooks, hook)
-		}
-	}
-}
-
-// WithPromoteTypeHook adds a PromoteType hook. Hooks are consulted most recent first,
-// before the built-in rules; the first non-nil result wins.
-//
-// Takes hook (func(left, right sqlmodel.SQLType) *sqlmodel.SQLType) which returns the
-// promoted type, or nil to decline.
-//
-// Returns Option which adds the hook.
-func WithPromoteTypeHook(hook func(left, right sqlmodel.SQLType) *sqlmodel.SQLType) Option {
-	return func(configured *settings) {
-		if hook != nil {
-			configured.PromoteTypeHooks = append(configured.PromoteTypeHooks, hook)
-		}
-	}
-}
-
 // WithJoinUseNulls sets the join_use_nulls value assumed during analysis.
 //
 // Enable it when unmatched outer-join rows should produce NULLs. The default is false,
@@ -993,58 +1003,16 @@ func WithGroupByUseNulls(enabled bool) Option {
 	}
 }
 
-// WithMaxParseDepth sets the maximum parser recursion depth for analysis and expression
-// nesting.
-//
-// Deeply nested user input is otherwise able to overflow the goroutine stack with a
-// fatal, non-recoverable error. The default is high (dialectkit.DefaultMaxParseDepth) so
-// realistic queries are unaffected; lower it to harden against hostile input or raise it
-// for unusually nested generated queries. Exceeding it fails the statement with an error
-// wrapping dialectkit.ErrParseDepth.
-//
-// Takes depth (int) which is the maximum nesting depth; values below 1 are ignored so the
-// default remains in force, and a value above dialectkit.MaxParseDepthCeiling is held at
-// the ceiling.
-//
-// Returns Option which applies the depth cap to the dialect.
-func WithMaxParseDepth(depth int) Option {
-	return func(configured *settings) {
-		configured.Limits = configured.Limits.WithMaxParseDepth(depth)
-	}
-}
-
-// WithMaxTokensPerStatement sets the maximum number of tokens a single statement may hold
-// before the parser refuses to walk it.
-//
-// The budget bounds the work required by an adversarially long statement, its tokenising
-// included: a statement is tokenised only as far as the budget, so one huge statement
-// costs no more memory than the budget allows. The default is generous
-// (dialectkit.DefaultMaxTokensPerStatement) so realistic and generated statements are
-// unaffected; lower it to harden against hostile input or raise it for unusually large
-// generated statements. Exceeding it fails the statement with an error wrapping
-// dialectkit.ErrTokenBudget.
-//
-// Takes limit (int) which is the maximum token count; values below 1 are ignored so the
-// default remains in force, and a value above dialectkit.MaxTokensPerStatementCeiling is
-// held at the ceiling.
-//
-// Returns Option which applies the token budget to the dialect.
-func WithMaxTokensPerStatement(limit int) Option {
-	return func(configured *settings) {
-		configured.Limits = configured.Limits.WithMaxTokensPerStatement(limit)
-	}
-}
-
 // WithMaxTypeParseDepth sets the maximum wrapper nesting the type-name parser accepts.
 //
 // Type names such as Array(Array(Tuple(...))) are parsed recursively, so unbounded
 // nesting would otherwise exhaust the goroutine stack. The default
 // (defaultMaxTypeParseDepth) is also the most it can be, sqlmodel.MaxTypeDepth, the depth
 // to which Seagull follows a type's parts, such as when it checks that clickhouse-go can
-// read a result; lower it to harden against hostile input. Exceeding it fails the type
+// read a result. Lower it to harden against hostile input. Exceeding it fails the type
 // with an error wrapping dialectkit.ErrParseDepth.
 //
-// Takes depth (int) which is the maximum wrapper nesting; values below 1 are ignored so
+// Takes depth (int) which is the maximum wrapper nesting. Values below 1 are ignored so
 // the default remains in force, and a value above sqlmodel.MaxTypeDepth is held at
 // sqlmodel.MaxTypeDepth.
 //
@@ -1055,53 +1023,6 @@ func WithMaxTypeParseDepth(depth int) Option {
 			configured.MaxTypeParseDepth = min(depth, sqlmodel.MaxTypeDepth)
 		}
 	}
-}
-
-// checkRunOn detects adjacent migration statements with a missing semicolon. It skips
-// GRANT, REVOKE and unclassified statements, and reads every token of a statement over
-// the token budget again, one at a time, so a missing semicolon past the budget is found
-// too.
-//
-// Takes parsed (*parsedStatement) which is the statement.
-//
-// Returns error which locates the statement that runs on, the context's cause, or the
-// error that stopped the statement being read again; nil when the statement ends where it
-// should.
-func checkRunOn(ctx context.Context, parsed *parsedStatement) error {
-	switch parsed.kind {
-	case statementKindUnknown, statementKindGrant, statementKindRevoke:
-		return nil
-	default:
-	}
-	rules := runOnRules
-	if parsed.kind == statementKindAlterTable {
-		rules = alterTableRunOnRules
-	}
-	next, found, err := findRunOn(ctx, parsed, rules)
-	if err != nil || !found {
-		return err
-	}
-	return dialectkit.NewParseError(next, "a semicolon is missing before "+strings.ToUpper(next.Value)+
-		": the statement runs on into the next one")
-}
-
-// findRunOn finds the word that opens the next statement where a statement runs on into
-// it: among the statement's tokens, or, for a statement over the token budget, among
-// every token of its span, read again one at a time in constant memory.
-//
-// Takes parsed (*parsedStatement) which is the statement.
-// Takes rules (dialectkit.RunOnRules[tokenKind]) which say how statements open.
-//
-// Returns token which is the word that opens the next statement.
-// Returns bool which is true when the statement runs on.
-// Returns error which is the context's cause or the error that stopped the statement
-// being read again.
-func findRunOn(ctx context.Context, parsed *parsedStatement, rules dialectkit.RunOnRules[tokenKind]) (token, bool, error) {
-	if !parsed.overBudget {
-		next, found := dialectkit.RunOnStatement(parsed.source, parsed.tokens, rules)
-		return next, found, nil
-	}
-	return dialectkit.RunOnStream(ctx, parsed.source, statementTokens(parsed.source, parsed.start, parsed.end), tokenEOF, rules)
 }
 
 // rejectColumnsMatcher rejects dynamic COLUMNS matchers in queries.
@@ -1129,7 +1050,7 @@ func rejectColumnsMatcher(analysis *ast.RawQueryAnalysis) error {
 }
 
 // widensNumerically reports whether ClickHouse widens a number of one category to another
-// implicitly: an integer to a float or a decimal, and a decimal to a float.
+// implicitly, as it does an integer to a float or a decimal, and a decimal to a float.
 //
 // Takes from (sqlmodel.SQLTypeCategory) which is the source category.
 // Takes to (sqlmodel.SQLTypeCategory) which is the target category.
@@ -1187,7 +1108,7 @@ func alterTableAsyncBody(tokens []token, interrupt func() error) (string, ast.Da
 	if !probe.MatchKeyword("ALTER") || !probe.MatchKeyword("TABLE") {
 		return "", 0, false
 	}
-	probe.matchIfExists()
+	_, _ = probe.MatchIfExists()
 	if _, _, err := probe.parseDatabaseQualifiedName(); err != nil {
 		return "", 0, false
 	}
@@ -1240,7 +1161,7 @@ func promoteSameCategoryInteger(left, right sqlmodel.SQLType) sqlmodel.SQLType {
 
 // noCommonType returns the unknown type for values without a common ClickHouse type.
 //
-// A server may return a Variant holding each value's own type or reject the query.
+// unitedWhereUncommon turns it into the Variant the server gives.
 //
 // Returns sqlmodel.SQLType which is the unknown type.
 func noCommonType() sqlmodel.SQLType {
@@ -1249,8 +1170,8 @@ func noCommonType() sqlmodel.SQLType {
 
 // isPromotableNumericCategory reports whether a SQLType category participates in the
 // ClickHouse numeric promotion matrix. Integer, floating-point, and fixed-point decimal
-// categories qualify; all other categories fall through to the left operand at the call
-// site.
+// categories qualify, and all other categories fall through to the left operand at the
+// call site.
 //
 // Takes category (sqlmodel.SQLTypeCategory) which classifies the candidate type.
 //
@@ -1301,7 +1222,7 @@ func crossCategoryNumericPromotion(left, right sqlmodel.SQLType) sqlmodel.SQLTyp
 // clickHouseNumericTypeRank returns a synthetic rank for a numeric engine type name.
 //
 // Higher ranks denote wider or more general types within their category. Unknown engine
-// names produce rank 0, below every recognised type; equal ranks preserve the left
+// names produce rank 0, below every recognised type, and equal ranks preserve the left
 // operand in PromoteType.
 //
 // Takes engineName (string) which is the ClickHouse type spelling.

@@ -20,7 +20,7 @@
 // example.go, which takes the embedded migrations through UpTo, Up, Down, Status and
 // Validate, including a migration with no down file and an applied file edited later.
 //
-// Run it with `go run .`, or `go run . -db birdwatch.db` to keep the database; a second
+// Run it with `go run .`, or `go run . -db birdwatch.db` to keep the database. A second
 // run against the same file starts from where the first one left it.
 package main
 

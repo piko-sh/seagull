@@ -18,13 +18,14 @@
 
 package fuzzcase
 
-import "fmt"
+import (
+	"fmt"
 
-// valueVersion selects exact text, binary, NULL and SQLite storage models.
-const valueVersion = 5
+	"seagull.sh/seagull/internal/testkit/engineprofile"
+)
 
-// valueShapeStart follows the original and extended query identifiers.
-const valueShapeStart = 28
+// valueShapeStart is the first exact text, binary, NULL and SQLite storage family.
+const valueShapeStart = extendedShapeStart + extendedShapeCount
 
 const (
 	// shapeExactValues compares text and binary parameters.
@@ -37,7 +38,7 @@ const (
 	shapeSQLiteAffinity
 )
 
-// valueShapeCount fixes the assigned value-family identifiers.
+// valueShapeCount is the number of exact value families.
 const valueShapeCount = 3
 
 // valuePayloadByte starts the bounded binary and text payload.
@@ -69,7 +70,7 @@ const (
 	valueAffinityInteger = 5
 )
 
-// valueFeatures names the stable exact-value families.
+// valueFeatures names the exact value families in shape order.
 var valueFeatures = [...]string{"text-binary-values", "nullable-values", "sqlite-affinity"}
 
 // valueMigration adds the third bounded table for exact value observations.
@@ -78,13 +79,13 @@ var valueFeatures = [...]string{"text-binary-values", "nullable-values", "sqlite
 func (m Model) valueMigration() string {
 	integer, text, binary, suffix := "BIGINT", "TEXT", "BYTEA", ""
 	switch m.Engine {
-	case engineSQLite:
+	case engineprofile.SQLite:
 		integer, binary = "INTEGER", "BLOB"
-	case engineMySQL, engineMariaDB:
+	case engineprofile.MySQL, engineprofile.MariaDB:
 		binary = "VARBINARY(32)"
-	case engineDuckDB:
+	case engineprofile.DuckDB:
 		binary = "BLOB"
-	case engineClickHouse:
+	case engineprofile.ClickHouse:
 		integer, text, binary, suffix = "Int64", "Nullable(String)", "Nullable(String)", " ENGINE = Memory"
 	}
 	if m.Shape == shapeSQLiteAffinity {
@@ -160,9 +161,9 @@ func (m Model) valueQuery() Query {
 			seen[identity] = true
 		}
 		switch m.Engine {
-		case engineClickHouse:
+		case engineprofile.ClickHouse:
 			return fmt.Sprintf("{p%d:Nullable(String)}", identity+1)
-		case engineSQLite, engineMySQL, engineMariaDB:
+		case engineprofile.SQLite, engineprofile.MySQL, engineprofile.MariaDB:
 			return fmt.Sprintf("?%d", identity+1)
 		default:
 			return fmt.Sprintf("$%d", identity+1)
@@ -202,14 +203,21 @@ func (m Model) valueBody(parameter func(int) string) string {
 //
 // Returns bool which enables the independent SQLite storage-class oracle.
 func (m Model) SQLiteAffinity() bool {
-	return m.at(0) == valueVersion && m.Shape == shapeSQLiteAffinity
+	return m.valueFamily() && m.Shape == shapeSQLiteAffinity
 }
 
 // ExactValues reports whether output storage kinds belong to the value contract.
 //
 // Returns bool which distinguishes numeric, text and binary result representations.
 func (m Model) ExactValues() bool {
-	return m.at(0) == valueVersion
+	return m.valueFamily()
+}
+
+// valueFamily reports whether the model is a query family over the exact value table.
+//
+// Returns bool which is false for a grammar input and the integer families.
+func (m Model) valueFamily() bool {
+	return m.at(0) == Version && m.Shape >= valueShapeStart
 }
 
 // SQLiteStorageClasses supplies independent expected storage for every inserted row.
@@ -230,17 +238,17 @@ func (m Model) SQLiteStorageClasses() []string {
 // Returns [][]byte which reaches every enabled value oracle.
 func valueSeeds(engine string) [][]byte {
 	var seeds [][]byte
-	for shape := range valueShapeCount {
-		if !supportsShape(engine, valueShapeStart+shape) {
+	for shape := valueShapeStart; shape < shapeCount; shape++ {
+		if !supportsShape(engine, shape) {
 			continue
 		}
 		for _, rows := range []byte{0, 1, maxRows} {
 			for _, flags := range []byte{0, valueNullLabel, valueNullPayload, valueNullLabel | valueNullPayload} {
-				seeds = append(seeds, []byte{valueVersion, byte(shape), flags, rows, 0, 0, 2, 1, 0, valueInvalidByte, valueSecondInvalidByte, '\'', '\\'})
+				seeds = append(seeds, []byte{Version, byte(shape), flags, rows, 0, 0, 2, 1, 0, valueInvalidByte, valueSecondInvalidByte, '\'', '\\'})
 			}
 		}
-		seeds = append(seeds, []byte{valueVersion, byte(shape), valueEmptyText, maxRows}, []byte{valueVersion, byte(shape), valueNullText, maxRows},
-			[]byte{valueVersion, byte(shape), 1, maxRows})
+		seeds = append(seeds, []byte{Version, byte(shape), valueEmptyText, maxRows}, []byte{Version, byte(shape), valueNullText, maxRows},
+			[]byte{Version, byte(shape), 1, maxRows})
 	}
 	return seeds
 }

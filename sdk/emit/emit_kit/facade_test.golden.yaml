@@ -31,6 +31,7 @@ ExecutionForm: func(*dialect.Facts, *sqlmodel.AnalysedQuery) dialect.Placeholder
 ListArray: emitkit.ListMode # Kind: Type
 ListAsWritten: emitkit.ListMode # Kind: Type
 ListExpand: emitkit.ListMode # Kind: Type
+ListJSON: emitkit.ListMode # Kind: Type
 ListMode: emitkit.ListMode # Kind: Type
 Marks: |- # Kind: Struct
   struct {
@@ -48,6 +49,7 @@ Marks: |- # Kind: Struct
       Lists []emitkit.ListMark
   }
 MethodName: func(string) (string, error) # Kind: Func
+NativeJSONSettingEnabled: func(context.Context, dialect.Dialect, string) bool # Kind: Func
 NewSegmentSet: func(...sqlmodel.SQLSegmentKind) emitkit.SegmentSet # Kind: Func
 Render: func(sqlmodel.SQLTemplate, *emitkit.Renderer) (emitkit.Rendered, error) # Kind: Func
 Rendered: |- # Kind: Struct
@@ -81,6 +83,8 @@ Renderer: |- # Kind: Struct
       ListMode emitkit.ListMode
       // Field
       KeepStars bool
+      // Field
+      NativeJSON bool
   }
 ReservationFor: func(emit.EmitterPort, *dialect.Facts, *emit.Style) emit.Reservation # Kind: Func
 Row: |- # Kind: Struct

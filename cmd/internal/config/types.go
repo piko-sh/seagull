@@ -18,6 +18,8 @@
 
 package config
 
+import "seagull.sh/seagull/sdk/migrate"
+
 const (
 	// CurrentVersion is the configuration schema version the config package reads.
 	CurrentVersion = 1
@@ -29,7 +31,7 @@ const (
 	MaxDatabases = 256
 
 	// DefaultNamespace prefixes the tables and locks migrations persist.
-	DefaultNamespace = "sgl"
+	DefaultNamespace = migrate.DefaultNamespace
 
 	// DefaultDriver is the driver API generated code targets when none is set.
 	DefaultDriver = "database/sql"
@@ -74,7 +76,7 @@ type Config struct {
 
 // Directives configures which comment prefixes mark directives.
 type Directives struct {
-	// Prefixes lists the accepted prefixes; the first is canonical.
+	// Prefixes lists the accepted prefixes, and the first is canonical.
 	Prefixes []string `json:"prefixes,omitempty" yaml:"prefixes,omitempty"`
 
 	// RequireCanonical reports a hint wherever an alias prefix is used.
@@ -100,6 +102,9 @@ type Database struct {
 
 	// Seeds is the seed directory.
 	Seeds string `json:"seeds,omitempty" yaml:"seeds,omitempty"`
+
+	// SchemaPath names a declared SQL schema file or directory.
+	SchemaPath string `json:"schema_path,omitempty" yaml:"schema_path,omitempty"`
 
 	// SchemaFrom builds the catalogue from a live database instead of migrations.
 	SchemaFrom string `json:"schema_from,omitempty" yaml:"schema_from,omitempty"`
@@ -134,8 +139,12 @@ type DialectOptions struct {
 	// server's default).
 	ANSIQuotes *bool `json:"ansi_quotes,omitempty" yaml:"ansi_quotes,omitempty"`
 
+	// ServerVersion selects the SQL server release as major[.minor[.patch]]. An empty string
+	// selects the dialect default.
+	ServerVersion string `json:"server_version,omitempty" yaml:"server_version,omitempty"`
+
 	// SearchPath lists schemas used to resolve unqualified names in PostgreSQL and its
-	// flavours. Unqualified objects are created in the first existing schema; empty uses
+	// flavours. Unqualified objects are created in the first existing schema, and empty uses
 	// public alone.
 	SearchPath []string `json:"search_path,omitempty" yaml:"search_path,omitempty"`
 
@@ -154,8 +163,8 @@ type CustomFunction struct {
 	// Name is the function name.
 	Name string `json:"name" yaml:"name"`
 
-	// Returns is the SQL return type.
-	Returns string `json:"returns" yaml:"returns"`
+	// ReturnType is the SQL return type.
+	ReturnType string `json:"returns" yaml:"returns"`
 
 	// Nullable is "null_on_null" (the default), "never_null" or "called_on_null".
 	Nullable string `json:"nullable,omitempty" yaml:"nullable,omitempty"`
@@ -164,21 +173,24 @@ type CustomFunction struct {
 	// calling the function to the writer.
 	DataAccess string `json:"data_access,omitempty" yaml:"data_access,omitempty"`
 
-	// Args lists the argument SQL types.
-	Args []string `json:"args,omitempty" yaml:"args,omitempty"`
+	// Arguments lists the argument SQL types.
+	Arguments []string `json:"args,omitempty" yaml:"args,omitempty"`
 
-	// MinArgs is the minimum argument count for optional trailing arguments.
-	MinArgs int `json:"min_args,omitempty" yaml:"min_args,omitempty"`
+	// MinArguments is the minimum argument count for optional trailing arguments.
+	MinArguments int `json:"min_args,omitempty" yaml:"min_args,omitempty"`
 
-	// Aggregate reports whether the function aggregates rows.
-	Aggregate bool `json:"aggregate,omitempty" yaml:"aggregate,omitempty"`
+	// IsAggregate reports whether the function aggregates rows.
+	IsAggregate bool `json:"aggregate,omitempty" yaml:"aggregate,omitempty"`
 
-	// Variadic reports whether the last argument repeats.
-	Variadic bool `json:"variadic,omitempty" yaml:"variadic,omitempty"`
+	// IsVariadic reports whether the last argument repeats.
+	IsVariadic bool `json:"variadic,omitempty" yaml:"variadic,omitempty"`
 }
 
 // Go configures generated code.
 type Go struct {
+	// ModernIdioms enables modern Go idioms by default.
+	ModernIdioms *bool `json:"modern_idioms,omitempty" yaml:"modern_idioms,omitempty"`
+
 	// QueryNames configures the query-name lookup.
 	QueryNames QueryNames `json:"query_names" yaml:"query_names"`
 
@@ -224,8 +236,8 @@ type Go struct {
 	// generated Null[T] value type.
 	NullablePointers bool `json:"nullable_pointers,omitempty" yaml:"nullable_pointers,omitempty"`
 
-	// DocComments writes doc comments from the SQL: a query's description on its method, and
-	// a table's or column's comment on its model or field.
+	// DocComments writes doc comments from the SQL, putting a query's description on its
+	// method, and a table's or column's comment on its model or field.
 	DocComments bool `json:"doc_comments,omitempty" yaml:"doc_comments,omitempty"`
 
 	// ReuseModels reads the rows of every query whose rows are a table's model into the
@@ -249,8 +261,8 @@ type Interface struct {
 
 // JSONTags shapes the json tags of generated fields.
 type JSONTags struct {
-	// Case is the case style of the names: snake, camel or pascal, or empty for the column's
-	// name as it is written.
+	// Case is the case style of the names, one of snake, camel or pascal, or empty for the
+	// column's name as it is written.
 	Case string `json:"case,omitempty" yaml:"case,omitempty"`
 
 	// Omit leaves the json tags out.
@@ -295,14 +307,14 @@ type Types struct {
 	// IPAddress is the Go type for columns holding a single IP address.
 	IPAddress string `json:"ip_address,omitempty" yaml:"ip_address,omitempty"`
 
-	// Enum is the Go type for every enum, such as "string". Empty keeps the default: the
-	// named Go type the generated package declares for each enum, with a constant for each
-	// value, or string where it declares none.
+	// Enum is the Go type for every enum, such as "string". Empty keeps the default, which
+	// is the named Go type the generated package declares for each enum, with a constant for
+	// each value, or string where it declares none.
 	Enum string `json:"enum,omitempty" yaml:"enum,omitempty"`
 
 	// PackageNames maps an import path to the name its package declares, for a package an
 	// override or a type slot names whose name its path does not imply, such as a directory
-	// named apart from its package; the generated code imports the package under that name.
+	// named apart from its package. The generated code imports the package under that name.
 	PackageNames map[string]string `json:"package_names,omitempty" yaml:"package_names,omitempty"`
 
 	// Overrides replaces the Go type for one SQL type or one column.
@@ -310,7 +322,7 @@ type Types struct {
 
 	// NonNullElements declares the elements of arrays and lists, and the values of maps,
 	// non-null where the engine can hold NULL among them, as in a PostgreSQL array or a
-	// DuckDB list, so they are not pointers; a column or an override can still declare them
+	// DuckDB list, so they are not pointers. A column or an override can still declare them
 	// nullable.
 	NonNullElements bool `json:"non_null_elements,omitempty" yaml:"non_null_elements,omitempty"`
 }
@@ -323,8 +335,8 @@ type Override struct {
 	NonNullElements *bool `json:"non_null_elements,omitempty" yaml:"non_null_elements,omitempty"`
 
 	// StructTags lists, by key, struct tags every generated field holding the column
-	// carries, such as validate: "required,email"; json among them replaces the json tag.
-	// Only a column override takes them.
+	// carries, such as validate: "required,email", and json among them replaces the json
+	// tag. Only a column override takes them.
 	StructTags map[string]string `json:"struct_tags,omitempty" yaml:"struct_tags,omitempty"`
 
 	// SQL is the SQL type name, such as "public.mood".
@@ -340,7 +352,7 @@ type Override struct {
 
 // Migrate configures the migration run time.
 type Migrate struct {
-	// DSN is the connection string; ${env:NAME} is expanded.
+	// DSN is the connection string, and ${env:NAME} is expanded.
 	DSN string `json:"dsn,omitempty" yaml:"dsn,omitempty"`
 
 	// Namespace prefixes the persisted tables and locks.

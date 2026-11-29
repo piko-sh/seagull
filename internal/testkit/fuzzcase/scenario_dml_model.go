@@ -22,6 +22,8 @@ import (
 	"maps"
 	"slices"
 	"strconv"
+
+	"seagull.sh/seagull/internal/testkit/engineprofile"
 )
 
 const (
@@ -135,7 +137,7 @@ func (decoder *dmlDecoder) row() DMLRow {
 	row := decoder.values(decoder.next(), decoder.next())
 	row.NilBytes = identity&dmlNilFlag != 0
 	row.ID = 1 + int64(identity&^(dmlNilFlag|scenarioNullFlag))%dmlKeySpace
-	if decoder.engine == engineClickHouse {
+	if decoder.engine == engineprofile.ClickHouse {
 		row.ID = decoder.fresh
 		decoder.fresh++
 	}
@@ -201,12 +203,12 @@ func (decoder *dmlDecoder) batchRows(keyed bool) []DMLRow {
 	rows := make([]DMLRow, 1+int(shape)%dmlBatchBound)
 	for index := range rows {
 		rows[index] = decoder.row()
-		if !keyed && decoder.engine != engineClickHouse {
+		if !keyed && decoder.engine != engineprofile.ClickHouse {
 			rows[index].ID = decoder.fresh
 			decoder.fresh++
 		}
 	}
-	if shape&dmlConflictFlag != 0 && decoder.engine != engineClickHouse {
+	if shape&dmlConflictFlag != 0 && decoder.engine != engineprofile.ClickHouse {
 		rows[0].ID = 1 + int64(shape&^(dmlConflictFlag|dmlBulkFlag))%dmlKeySpace
 	}
 	return rows
@@ -249,7 +251,7 @@ func (model *dmlModel) insert(step *DMLStep) {
 	seen := map[int64]bool{}
 	for _, row := range step.Rows {
 		_, exists := model.rows[row.ID]
-		if (exists || seen[row.ID]) && model.engine != engineClickHouse {
+		if (exists || seen[row.ID]) && model.engine != engineprofile.ClickHouse {
 			step.Fails = true
 			return
 		}
@@ -354,7 +356,7 @@ func (model *dmlModel) state() []DMLRow {
 //
 // Returns bool which is false for ClickHouse, whose driver reports none.
 func engineCountsRows(engine string) bool {
-	return engine != engineClickHouse
+	return engine != engineprofile.ClickHouse
 }
 
 // countsChangedRows reports whether the driver counts changed rather than matched rows.
@@ -363,7 +365,7 @@ func engineCountsRows(engine string) bool {
 //
 // Returns bool which is true for MySQL and MariaDB without CLIENT_FOUND_ROWS.
 func countsChangedRows(engine string) bool {
-	return mysqlFamily(engine)
+	return engineprofile.InFamily(engine, engineprofile.MySQL)
 }
 
 // sameValue compares two modelled values as the engine compares stored values.

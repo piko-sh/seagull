@@ -28,8 +28,8 @@ import (
 	"seagull.sh/seagull/internal/emit"
 	"seagull.sh/seagull/internal/emit/emitkit"
 	"seagull.sh/seagull/internal/fault"
+	"seagull.sh/seagull/internal/gomodel"
 	"seagull.sh/seagull/internal/gotypes"
-	"seagull.sh/seagull/internal/sqlmodel"
 )
 
 var (
@@ -42,7 +42,7 @@ var (
 // request. While the pipeline generates named enum and struct types, it also gives the
 // type mapping the plan's namer, so the request's types resolve to them.
 //
-// Takes request (*emit.Request) which is the request about to be emitted; its Naming is
+// Takes request (*emit.Request) which is the request about to be emitted. Its Naming is
 // set.
 // Takes mappings (*gotypes.MappingTable) which is the request's type mapping.
 //
@@ -62,7 +62,7 @@ func (p *Pipeline) planNaming(request *emit.Request, mappings *gotypes.MappingTa
 }
 
 // validateReservedNames checks the configured style against the names the emitter
-// reserves: an enabled query-names file the emitter already writes, or a query-names
+// reserves. An enabled query-names file the emitter already writes, or a query-names
 // function or an enabled interface's name the generated package already declares or
 // imports, is a configuration error.
 //
@@ -72,6 +72,9 @@ func (p *Pipeline) planNaming(request *emit.Request, mappings *gotypes.MappingTa
 //
 // Returns error which wraps fault.ErrInvalidConfig for the first collision, or nil.
 func validateReservedNames(reservation emit.Reservation, style *emit.Style, info *dialect.Facts) error {
+	if !style.QueryNames.Enabled && !style.Interface.Enabled {
+		return nil
+	}
 	var request emit.Request
 	request.Style = *style
 	request.Dialect = *info
@@ -103,11 +106,11 @@ func problemDiagnostics(problems []emit.Problem) []diag.SourceError {
 // checkGeneratedFileNames refuses an emission holding two files of one name, which
 // writing would silently collapse into one.
 //
-// Takes files ([]sqlmodel.GeneratedFile) which are the generated files.
+// Takes files ([]gomodel.GeneratedFile) which are the generated files.
 //
 // Returns error which wraps errDuplicateGeneratedFile naming the first repeated file, or
 // nil.
-func checkGeneratedFileNames(files []sqlmodel.GeneratedFile) error {
+func checkGeneratedFileNames(files []gomodel.GeneratedFile) error {
 	seen := make(map[string]struct{}, len(files))
 	for index := range files {
 		if _, duplicate := seen[files[index].Name]; duplicate {

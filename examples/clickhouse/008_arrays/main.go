@@ -17,11 +17,11 @@
 // strip others of their rights and dignity.
 
 // Command 008_arrays applies its migrations to a ClickHouse database, then runs the
-// example in example.go: hauls of fish with Array columns are landed and read back as Go
-// slices.
+// example in example.go. It lands hauls of fish with Array columns and reads them back as
+// Go slices.
 //
 // Run it with `go run .` against a local server, or `go run . -dsn <dsn>` to choose the
-// database; give it an empty one.
+// database. Give it an empty one.
 package main
 
 import (

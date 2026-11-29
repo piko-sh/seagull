@@ -1,0 +1,4 @@
+{
+  "description": "CockroachDB 26.4 keeps tables, views, sequences and types in one namespace, so each refuses a name any other holds (relation or type already exists), a type a sequence's name (tickets) included. IF NOT EXISTS leaves an object of the name alone.",
+  "expectedDiagnosticCount": 7
+}

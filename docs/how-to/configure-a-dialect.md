@@ -11,35 +11,23 @@ order: 940
 Configure a built-in engine when your database speaks one of the built-in dialects' SQL
 but needs a name of its own, another search path or tighter parser limits. Each engine's
 options set those values, `dialect_registry` sets them from plain data, and a custom
-`sgl` binary registers the configured engine under a name `sgl.yaml` can select. The
-dialects are the built-in engines: dialects written outside Seagull are not supported
-yet.
-
-## What you import
-
-| Package | Import path | What it gives you |
-|---|---|---|
-| `dialect_engine_*` | `seagull.sh/seagull/sdk/dialect/dialect_engine_postgres` and the others | `New` and the engine's options |
-| `dialect` | `seagull.sh/seagull/sdk/dialect` | `Dialect`, which `New` returns, and `Facts`, which its `Info` returns |
-| `dialect_registry` | `seagull.sh/seagull/sdk/dialect/dialect_registry` | `New` and `Options`, which build a built-in engine by name from plain data, as `sgl.yaml` does |
-| `cli` | `seagull.sh/seagull/cmd/sgl/cli` | `WithDialect`, which registers the configured engine in a custom binary |
-| `seagull` | `seagull.sh/seagull` | `seagull.New`, which takes the dialect |
+`sgl` binary registers the configured engine under a name `sgl.yaml` can select. Only
+the built-in engines can be configured this way, because dialects written outside
+Seagull are not supported yet.
 
 ## Configure the engine
 
-Every engine takes `WithName`, `WithMaxParseDepth` and `WithMaxTokensPerStatement`. The
-rest are the engine's own:
-
-| Engines | Options of their own |
-|---|---|
-| `dialect_engine_postgres`, `dialect_engine_cockroachdb`, `dialect_engine_timescaledb` | `WithSearchPath`, the schemas unqualified names resolve in, `public` alone by default |
-| `dialect_engine_mysql`, `dialect_engine_mariadb` | `WithANSIQuotes`, for a server whose `sql_mode` holds `ANSI_QUOTES`, and `WithReturning`, the statements that accept a `RETURNING` clause |
-| `dialect_engine_clickhouse` | `WithJoinUseNulls` and `WithGroupByUseNulls`, the server settings analysis assumes, and `WithMaxTypeParseDepth`, how deep a type name may nest |
-| `dialect_engine_sqlite`, `dialect_engine_duckdb` | None beyond the common three |
+Start from the `dialect_engine_*` package for the SQL your database speaks. Every engine
+takes `WithName`, `WithServerVersion`, `WithMaxParseDepth` and
+`WithMaxTokensPerStatement`, where `WithServerVersion` names a server release, such as
+`"8.4"`, from the [releases each engine supports](../reference/configuration.md#server-versions).
+Some engines add options of their own, such as `WithSearchPath` on the PostgreSQL family
+or `WithANSIQuotes` on MySQL and MariaDB, and the [dialect API](../reference/dialect-api.md#providers)
+lists them for each engine.
 
 This constructor is for HarbourDB, a database whose server speaks PostgreSQL's SQL. It
 gives the dialect HarbourDB's name, its schemas and a lower parse depth, ahead of the
-caller's options:
+caller's options.
 
 ```go
 package harbourdb
@@ -62,14 +50,14 @@ func New(options ...dialect_engine_postgres.Option) dialect.Dialect {
 
 Options apply in the order they are given, and each sets one value, the last one given
 winning, so a caller's `WithSearchPath` replaces HarbourDB's. `WithName` keeps the
-family: `harbourdb.New().Info()` reports `harbourdb` as its `Name` and `postgres` as its
+family, which means `harbourdb.New().Info()` reports `harbourdb` as its `Name` and `postgres` as its
 `Family`, so diagnostics and configuration name your dialect while type mappings, drivers
 and migration backends keep resolving through the family. The parser limits ignore a
 value below 1 and hold one above its ceiling, `dialect_registry.MaxParseDepthCeiling`
-(4,096) or `dialect_registry.MaxTokensPerStatementCeiling` (1,000,000); a statement past a
+(4,096) or `dialect_registry.MaxTokensPerStatementCeiling` (1,000,000). A statement past a
 limit is refused with an error matching `seagull.ErrLimit`.
 
-Pass the dialect to the generator as any other:
+Pass the dialect to the generator as you would any other.
 
 ```go
 generator, err := seagull.New(harbourdb.New())
@@ -77,11 +65,11 @@ generator, err := seagull.New(harbourdb.New())
 
 ## Build it by name
 
-`dialect_registry.New` builds the same engines from a name and a plain-data `Options`,
-whose fields mirror the options: `Name`, `SearchPath`, `ANSIQuotes`, `Returning`,
-`JoinUseNulls`, `GroupByUseNulls`, `MaxParseDepth`, `MaxTokensPerStatement` and
-`MaxTypeParseDepth`. It is what `sgl` calls with a database's `dialect` and
-[`dialect_options`](../reference/configuration.md#dialect-options-dialect_options):
+If you need to build the engine from data rather than code, use `dialect_registry.New`.
+It builds the same engines from a name and a plain-data `Options`, whose fields mirror
+the engine options, such as `Name`, `SearchPath` and `MaxParseDepth`. This is what `sgl`
+calls with a database's `dialect` and
+[`dialect_options`](../reference/configuration.md#dialect-options-dialect_options).
 
 ```go
 engine, err := dialect_registry.New("postgres", dialect_registry.Options{
@@ -93,18 +81,19 @@ if err != nil {
 }
 ```
 
-The registry refuses what an engine's options would quietly adjust: a negative limit, a
-limit above its ceiling, a blank `Name` or the built-in name of another family, and an
-option the named dialect does not take are each a `*dialect_registry.OptionError`
+The registry refuses what an engine's options would quietly adjust. A negative limit, a
+limit above its ceiling, a blank `Name` or the built-in name of another family, a
+`ServerVersion` the dialect does not support, and an option the named dialect does not
+take are each a `*dialect_registry.OptionError`
 wrapping `dialect_registry.ErrInvalidOption`, which `dialect_registry.OptionErrors` lists. A name `dialect_registry.Names` does not list is
 `dialect_registry.ErrUnknownDialect`.
 
 ## Register it in a custom CLI
 
 `sgl.yaml` names a dialect by the key it is registered under. Register HarbourDB's in a
-[custom binary](custom-cli.md) with `cli.WithDialect`; its factory receives the
+[custom binary](custom-cli.md) with `cli.WithDialect`. Its factory receives the
 database's `dialect_options`, so the binary's defaults apply only where the file sets
-nothing:
+nothing.
 
 ```go
 package main

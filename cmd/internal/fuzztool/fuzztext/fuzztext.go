@@ -59,8 +59,8 @@ var lineBoundaries = []rune{'\n', '\r', '\v', '\f', 0x1c, 0x1d, 0x1e, 0x85, 0x20
 
 // IsSpace reports whether a rune is whitespace for stripping and splitting.
 //
-// It adds the four information separators to Unicode white space, as the
-// earlier tooling did, so seeds and corpora split the same way.
+// It adds the four information separators to Unicode white space, as the earlier tooling
+// did, so seeds and corpora split the same way.
 //
 // Takes character (rune) which is the rune to classify.
 //
@@ -101,8 +101,8 @@ func Fields(text string) []string {
 
 // SplitLines splits text at every line boundary, dropping the boundaries.
 //
-// A boundary is \n, \r, \r\n, \v, \f, an information separator, NEL or a line
-// or paragraph separator. A trailing boundary adds no empty line.
+// A boundary is \n, \r, \r\n, \v, \f, an information separator, NEL or a line or
+// paragraph separator. A trailing boundary adds no empty line.
 //
 // Takes text (string) which is the text to split.
 //

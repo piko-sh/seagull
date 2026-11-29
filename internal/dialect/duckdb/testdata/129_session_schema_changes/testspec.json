@@ -1,0 +1,9 @@
+{
+  "description": "DuckDB accepts a computed search path. After RESET and a literal schema selection, an invalid USE leaves the tide type and the new readings table in harbour.",
+  "expectedDiagnosticCount": 3,
+  "diagnostics": [
+    {"code": "Q069", "severity": "warning", "filename": "001_schema.up.sql", "onLine": 4},
+    {"code": "Q010", "severity": "error", "filename": "001_schema.up.sql", "onLine": 7},
+    {"code": "Q069", "severity": "warning", "filename": "001_schema.up.sql", "onLine": 10}
+  ]
+}

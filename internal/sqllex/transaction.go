@@ -47,15 +47,15 @@ var (
 // significant tokens.
 //
 // Strings, quoted identifiers and executable comments reach the predicate as whole
-// tokens; their contents are not scanned as words. Ordinary comments and whitespace are
-// omitted. A panic in the predicate, or in the rules' ProceduralBlock callback while the
-// script is split, stops the check and is returned as an error.
+// tokens, and their contents are not scanned as words. Ordinary comments and whitespace
+// are omitted. A panic in the predicate, or in the rules' ProceduralBlock callback while
+// the script is split, stops the check and is returned as an error.
 //
 // Takes rules (Rules) which describes the engine's lexical rules.
 // Takes text (string) which is the script.
 //
-// Returns bool which is true when a statement matches the predicate; false when none does
-// or the rules have no predicate.
+// Returns bool which is true when a statement matches the predicate, and false when none
+// does or the rules have no predicate.
 // Returns error which is an *Error when the script cannot be split, or wraps a
 // *CallbackError, and so ErrRulesCallback, when a rules callback panics.
 func RequiresNoTransaction(rules Rules, text string) (bool, error) {
@@ -100,6 +100,75 @@ func SignificantTokens(rules Rules, text string) []Token {
 		}
 		tokens = append(tokens, token)
 	}
+}
+
+// StatementTokens holds the significant tokens for each statement in a file. All
+// classification passes share its statement boundaries.
+type StatementTokens [][]Token
+
+// statementClassification keeps statement-relative tokens for the migration runner.
+type statementClassification struct {
+	// statements holds tokens for completed statements.
+	statements StatementTokens
+
+	// current accumulates tokens for the current statement.
+	current []Token
+
+	// partial reports whether a token crosses a custom delimiter.
+	partial bool
+}
+
+// SplitWithTokens splits the script and collects the significant tokens from the same
+// scan. Each token's byte offsets are relative to its statement text.
+//
+// Takes rules (Rules) which supplies the dialect's lexical rules.
+// Takes text (string) which contains the SQL script.
+//
+// Returns []Statement which lists the split statements.
+// Returns StatementTokens which holds statement-relative significant tokens.
+// Returns error which reports a failure to split the script.
+func SplitWithTokens(rules Rules, text string) ([]Statement, StatementTokens, error) {
+	splitter := newSplitter(rules, text)
+	var classification statementClassification
+	splitter.classification = &classification
+	result, err := splitter.run()
+	if err != nil {
+		return nil, nil, err
+	}
+	return result.statements, classification.statements, nil
+}
+
+// TokeniseStatements scans each statement returned by a backend splitter, retaining the
+// offsets relative to that statement expected by backend predicates.
+//
+// Takes rules (Rules) which supplies the dialect's lexical rules.
+// Takes statements ([]string) which contains the SQL text of each statement.
+//
+// Returns StatementTokens which holds the significant tokens of each statement with
+// statement-relative offsets.
+func TokeniseStatements(rules Rules, statements []string) StatementTokens {
+	result := make(StatementTokens, len(statements))
+	for i, statement := range statements {
+		result[i] = SignificantTokens(rules, statement)
+	}
+	return result
+}
+
+// First returns the index of the first matching statement, or -1.
+//
+// Takes predicate (StatementPredicate) which tests a statement's significant tokens.
+//
+// Returns int which is the zero-based index of the first match, or -1 for no match or a
+// nil predicate.
+func (statements StatementTokens) First(predicate StatementPredicate) int {
+	if predicate != nil {
+		for i, tokens := range statements {
+			if predicate(tokens) {
+				return i
+			}
+		}
+	}
+	return -1
 }
 
 // ControlsTransaction reports whether a statement opens, ends or rolls back a

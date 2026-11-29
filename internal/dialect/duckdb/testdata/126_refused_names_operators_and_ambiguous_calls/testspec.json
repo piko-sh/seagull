@@ -1,0 +1,8 @@
+{
+  "description": "DuckDB 2.0 reads an unquoted AT after a dot (a bare AT column is refused, in the parser tests); it has no difference of two times, though it moves a time by an interval; and it refuses year('2024-01-01') as ambiguous among its DATE, TIMESTAMP, TIMESTAMPTZ and INTERVAL overloads. sum of an earlier select-list alias runs.",
+  "expectedDiagnosticCount": 2,
+  "diagnostics": [
+    {"code": "Q005", "severity": "warning", "filename": "shifts.sql", "onLine": 5, "messageContains": "no operator - between time and time"},
+    {"code": "Q005", "severity": "warning", "filename": "shifts.sql", "onLine": 11, "messageContains": "\"year\" is not unique"}
+  ]
+}

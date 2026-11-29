@@ -31,9 +31,9 @@ import (
 
 // parseCreateView parses a CREATE VIEW statement.
 //
-// Returns *ast.CatalogueMutation which describes the new view.
+// Returns *ast.SchemaChange which describes the new view.
 // Returns error when the view name, column list or query cannot be parsed.
-func (p *parser) parseCreateView() (*ast.CatalogueMutation, error) {
+func (p *parser) parseCreateView() (*ast.SchemaChange, error) {
 	if _, err := p.ExpectKeyword(keywordCREATE); err != nil {
 		return nil, err
 	}
@@ -43,7 +43,7 @@ func (p *parser) parseCreateView() (*ast.CatalogueMutation, error) {
 		return nil, err
 	}
 
-	ifNotExists, err := p.matchIfNotExists()
+	ifNotExists, err := p.MatchIfNotExists()
 	if err != nil {
 		return nil, err
 	}
@@ -76,9 +76,13 @@ func (p *parser) parseCreateView() (*ast.CatalogueMutation, error) {
 		columnNames = inferViewColumnNames(p.Tokens, bodyStart)
 	}
 
-	mutation := ast.NewCatalogueMutation(ast.MutationCreateView, "", viewName, ast.WithIfNotExists(ifNotExists))
-	mutation.ViewDefinition = definition
-	mutation.Columns = dialectkit.ColumnsFromNames(columnNames)
+	view := ast.NewCreateView(sqlmodel.TableName{Schema: "", Name: viewName})
+	view.IfNotExists = ifNotExists
+	view.IndexScope = ast.IndexNamesBesideRelations
+	mutation := ast.NewSchemaChange(view)
+	view.Definition = definition
+	view.Columns = dialectkit.ColumnsFromNames(columnNames)
+	view.UndeclaredColumns = ast.UndeclaredColumnsRefused
 	mutation.UnanalysedParts = unanalysed
 	return mutation, nil
 }
@@ -91,8 +95,8 @@ func (p *parser) parseCreateView() (*ast.CatalogueMutation, error) {
 // read to the end of the statement, fails the statement with its syntax error. A query
 // nested more deeply than the parse depth limit is consumed without being analysed and
 // reported as an unanalysed part, so the statement still applies with untyped columns. A
-// panic or an interrupt in the analyser is not caught here: it fails the whole statement
-// through ApplyDDL's recovery.
+// panic or an interrupt in the analyser is not caught here, so it fails the whole
+// statement through ApplyDDL's recovery.
 //
 // Takes columnNames ([]string) which is the declared column list overlaid onto the
 // inferred projection names.
@@ -101,15 +105,15 @@ func (p *parser) parseCreateView() (*ast.CatalogueMutation, error) {
 //
 // Returns *ast.RawQueryAnalysis which describes the query, or nil when it was not
 // analysed.
-// Returns []ast.Warning which holds the query when it was not analysed, saying why; nil
-// otherwise.
+// Returns []ast.Warning which holds the query when it was not analysed, saying why, or
+// nil otherwise.
 // Returns error which is the query's syntax error.
 func (p *parser) analyseViewBody(columnNames []string, subject string) (*ast.RawQueryAnalysis, []ast.Warning, error) {
 	bodyStart := p.Position
 	viewParser := p.newChildParser(p.Tokens[bodyStart:])
 	analysis, err := viewParser.analyseSelect()
 	if err == nil {
-		err = viewParser.requireEnd()
+		err = viewParser.RequireStatementEnd(tokenSemicolon)
 	}
 	if viewParser.syntaxError != nil {
 		err = viewParser.syntaxError
@@ -127,7 +131,7 @@ func (p *parser) analyseViewBody(columnNames []string, subject string) (*ast.Raw
 	p.Position = len(p.Tokens)
 
 	if len(columnNames) > 0 && !slices.ContainsFunc(analysis.OutputColumns, dialectkit.IsStarColumn) {
-		if overlayErr := dialectkit.OverlayViewColumnNames(analysis, columnNames, dialectkit.UndeclaredColumnsRefused); overlayErr != nil {
+		if overlayErr := dialectkit.OverlayViewColumnNames(analysis, columnNames, ast.UndeclaredColumnsRefused); overlayErr != nil {
 			return nil, nil, dialectkit.NewParseError(p.Current(), overlayErr.Error())
 		}
 	}
@@ -137,15 +141,15 @@ func (p *parser) analyseViewBody(columnNames []string, subject string) (*ast.Raw
 
 // parseDropView parses a DROP VIEW statement.
 //
-// Returns *ast.CatalogueMutation which describes the dropped view, marked IF EXISTS when
-// the statement says so.
+// Returns *ast.SchemaChange which describes the dropped view, marked IF EXISTS when the
+// statement says so.
 // Returns error when the view name cannot be parsed.
-func (p *parser) parseDropView() (*ast.CatalogueMutation, error) {
+func (p *parser) parseDropView() (*ast.SchemaChange, error) {
 	if err := p.expectKeywordSequence(keywordDROP, "VIEW"); err != nil {
 		return nil, err
 	}
 
-	ifExists, err := p.matchIfExists()
+	ifExists, err := p.MatchIfExists()
 	if err != nil {
 		return nil, err
 	}
@@ -155,17 +159,17 @@ func (p *parser) parseDropView() (*ast.CatalogueMutation, error) {
 		return nil, err
 	}
 
-	return ast.NewCatalogueMutation(ast.MutationDropView, "", viewName, ast.WithIfExists(ifExists)), nil
+	return ast.NewDropView(sqlmodel.TableName{Schema: "", Name: viewName}, ifExists), nil
 }
 
-// parseCreateIndex parses a CREATE [UNIQUE] INDEX statement: the index and table names,
-// the parenthesised list of indexed columns and expressions, and the condition of a
-// partial index.
+// parseCreateIndex parses a CREATE [UNIQUE] INDEX statement, which holds the index and
+// table names, the parenthesised list of indexed columns and expressions, and the
+// condition of a partial index.
 //
-// Returns *ast.CatalogueMutation which records the indexed table.
+// Returns *ast.SchemaChange which records the indexed table.
 // Returns error when a name or the indexed list is missing, the list is unmatched, or the
 // condition does not read.
-func (p *parser) parseCreateIndex() (*ast.CatalogueMutation, error) {
+func (p *parser) parseCreateIndex() (*ast.SchemaChange, error) {
 	if _, err := p.ExpectKeyword(keywordCREATE); err != nil {
 		return nil, err
 	}
@@ -174,7 +178,7 @@ func (p *parser) parseCreateIndex() (*ast.CatalogueMutation, error) {
 		return nil, err
 	}
 
-	ifNotExists, err := p.matchIfNotExists()
+	ifNotExists, err := p.MatchIfNotExists()
 	if err != nil {
 		return nil, err
 	}
@@ -198,26 +202,38 @@ func (p *parser) parseCreateIndex() (*ast.CatalogueMutation, error) {
 		return nil, err
 	}
 	columns := dialectkit.IndexColumnNames(p.Tokens[start+1:p.Position-1], tokenIdentifier, tokenComma)
+	reads := expressionReads(p.Tokens[start+1 : p.Position-1])
 
 	if p.MatchKeyword(keywordWHERE) {
+		reads = append(reads, expressionReads(p.Tokens[p.Position:])...)
 		p.conditionExpressions(p.Position, len(p.Tokens))
 		p.Position = len(p.Tokens)
 	}
 
-	return ast.NewCatalogueMutation(ast.MutationCreateIndex, "", tableName, ast.WithIndexDefinition(indexName, columns, unique), ast.WithIfNotExists(ifNotExists)), nil
+	index := &ast.CreateIndex{
+		Table:          sqlmodel.TableName{Schema: "", Name: tableName},
+		Index:          ast.NewIndex(indexName, columns, unique, false),
+		IndexScope:     ast.IndexNamesBesideRelations,
+		IfNotExists:    ifNotExists,
+		Elements:       nil,
+		ReadingClauses: nil,
+	}
+	mutation := ast.NewSchemaChange(index)
+	index.ReadingClauses = []ast.ReadingClause{{Name: indexName, Column: "", Reads: reads}}
+	return mutation, nil
 }
 
 // parseDropIndex parses a DROP INDEX statement.
 //
-// Returns *ast.CatalogueMutation which records the drop kind, marked IF EXISTS when the
+// Returns *ast.SchemaChange which records the drop kind, marked IF EXISTS when the
 // statement says so.
 // Returns error when the index name cannot be parsed.
-func (p *parser) parseDropIndex() (*ast.CatalogueMutation, error) {
+func (p *parser) parseDropIndex() (*ast.SchemaChange, error) {
 	if err := p.expectKeywordSequence(keywordDROP, "INDEX"); err != nil {
 		return nil, err
 	}
 
-	ifExists, err := p.matchIfExists()
+	ifExists, err := p.MatchIfExists()
 	if err != nil {
 		return nil, err
 	}
@@ -227,7 +243,11 @@ func (p *parser) parseDropIndex() (*ast.CatalogueMutation, error) {
 		return nil, err
 	}
 
-	return ast.NewCatalogueMutation(ast.MutationDropIndex, "", "", ast.WithIfExists(ifExists), ast.WithNewName(indexName)), nil
+	return ast.NewSchemaChange(&ast.DropIndex{
+		Index:     sqlmodel.TableName{Schema: "", Name: indexName},
+		Table:     sqlmodel.TableName{},
+		DropGuard: ast.DropGuard{IfExists: ifExists},
+	}), nil
 }
 
 // parseCreateVirtualTable parses a CREATE VIRTUAL TABLE statement and extracts
@@ -235,15 +255,15 @@ func (p *parser) parseDropIndex() (*ast.CatalogueMutation, error) {
 //
 // Takes engine (*Dialect) which supplies type normalisation for inferred columns.
 //
-// Returns *ast.CatalogueMutation which describes the virtual table.
+// Returns *ast.SchemaChange which describes the virtual table.
 // Returns error when the table name, the USING clause or its module name is missing, or
 // the module arguments are unmatched.
-func (p *parser) parseCreateVirtualTable(engine *Dialect) (*ast.CatalogueMutation, error) {
+func (p *parser) parseCreateVirtualTable(engine *Dialect) (*ast.SchemaChange, error) {
 	if err := p.expectKeywordSequence(keywordCREATE, "VIRTUAL", keywordTABLE); err != nil {
 		return nil, err
 	}
 
-	if _, err := p.matchIfNotExists(); err != nil {
+	if _, err := p.MatchIfNotExists(); err != nil {
 		return nil, err
 	}
 
@@ -262,12 +282,11 @@ func (p *parser) parseCreateVirtualTable(engine *Dialect) (*ast.CatalogueMutatio
 	}
 
 	if p.Current().Kind != tokenLeftParen {
-		return ast.NewCatalogueMutation(
-			ast.MutationCreateTable,
-			"",
-			tableName,
-			ast.WithVirtualModule(moduleName),
-		), nil
+		tableOp := ast.NewCreateTable(sqlmodel.TableName{Schema: "", Name: tableName})
+		tableOp.IndexScope = ast.IndexNamesBesideRelations
+		tableOp.VirtualModuleName = moduleName
+		tableOp.IsVirtual = true
+		return ast.NewSchemaChange(tableOp), nil
 	}
 
 	argumentTokens, err := p.collectParenthesised()
@@ -278,14 +297,13 @@ func (p *parser) parseCreateVirtualTable(engine *Dialect) (*ast.CatalogueMutatio
 	lowerModule := strings.ToLower(moduleName)
 	columns, primaryKeyColumns := extractVirtualTableColumns(tableName, lowerModule, argumentTokens, engine)
 
-	return ast.NewCatalogueMutation(
-		ast.MutationCreateTable,
-		"",
-		tableName,
-		ast.WithVirtualModule(lowerModule),
-		ast.WithColumns(columns),
-		ast.WithPrimaryKey(primaryKeyColumns),
-	), nil
+	tableOp := ast.NewCreateTable(sqlmodel.TableName{Schema: "", Name: tableName})
+	tableOp.Columns = columns
+	tableOp.IndexScope = ast.IndexNamesBesideRelations
+	tableOp.VirtualModuleName = lowerModule
+	tableOp.IsVirtual = true
+	tableOp.PrimaryKey = primaryKeyColumns
+	return ast.NewSchemaChange(tableOp), nil
 }
 
 // parseTableName parses an optionally schema-qualified table name and returns the table
@@ -294,30 +312,19 @@ func (p *parser) parseCreateVirtualTable(engine *Dialect) (*ast.CatalogueMutatio
 // Returns string which is the bare table name.
 // Returns error when no identifier is found.
 func (p *parser) parseTableName() (string, error) {
-	name, err := p.parseIdentifierOrKeyword()
+	parts, err := dialectkit.ReadQualifiedName(&p.Cursor, tokenDot, p.parseIdentifierOrKeyword, dialectkit.OneQualifier)
 	if err != nil {
 		return "", err
 	}
-
-	if p.Current().Kind == tokenDot {
-		p.Advance()
-		tableName, tableError := p.parseIdentifierOrKeyword()
-		if tableError != nil {
-			return "", tableError
-		}
-		return tableName, nil
-	}
-
-	return name, nil
+	return parts.Part(parts.Len() - 1).Value, nil
 }
 
-// parseCreateTrigger parses a CREATE TRIGGER statement up to its target table and ignores
-// the action body.
+// parseCreateTrigger reads the trigger target and skips the body through its final END.
 //
-// Returns *ast.CatalogueMutation which records the trigger name and target table.
+// Returns *ast.SchemaChange which records the trigger name and target table.
 // Returns error when the trigger name, the ON keyword or the target table cannot be
 // parsed.
-func (p *parser) parseCreateTrigger() (*ast.CatalogueMutation, error) {
+func (p *parser) parseCreateTrigger() (*ast.SchemaChange, error) {
 	if _, err := p.ExpectKeyword(keywordCREATE); err != nil {
 		return nil, err
 	}
@@ -327,7 +334,7 @@ func (p *parser) parseCreateTrigger() (*ast.CatalogueMutation, error) {
 		return nil, err
 	}
 
-	if _, err := p.matchIfNotExists(); err != nil {
+	if _, err := p.MatchIfNotExists(); err != nil {
 		return nil, err
 	}
 
@@ -363,25 +370,37 @@ func (p *parser) parseCreateTrigger() (*ast.CatalogueMutation, error) {
 		return nil, fmt.Errorf("parsing trigger table: %w", err)
 	}
 
-	return ast.NewCatalogueMutation(
-		ast.MutationCreateTrigger,
-		"",
-		tableName,
-		ast.WithTriggerName(triggerName),
-	), nil
+	p.skipTriggerBody()
+
+	return ast.NewSchemaChange(&ast.CreateTrigger{
+		Trigger: sqlmodel.TableName{Name: triggerName, Schema: ""},
+		Table:   sqlmodel.TableName{Name: tableName, Schema: ""},
+	}), nil
+}
+
+// skipTriggerBody consumes the trigger steps through their final END.
+func (p *parser) skipTriggerBody() {
+	for !p.AtEnd() {
+		if p.Current().Kind == tokenSemicolon && p.Peek().IsKeyword(tokenIdentifier, "END") {
+			p.Advance()
+			p.Advance()
+			break
+		}
+		p.Advance()
+	}
 }
 
 // parseDropTrigger parses a DROP TRIGGER statement.
 //
-// Returns *ast.CatalogueMutation which records the dropped trigger, marked IF EXISTS when
-// the statement says so.
+// Returns *ast.SchemaChange which records the dropped trigger, marked IF EXISTS when the
+// statement says so.
 // Returns error when the trigger name cannot be parsed.
-func (p *parser) parseDropTrigger() (*ast.CatalogueMutation, error) {
+func (p *parser) parseDropTrigger() (*ast.SchemaChange, error) {
 	if err := p.expectKeywordSequence(keywordDROP, "TRIGGER"); err != nil {
 		return nil, err
 	}
 
-	ifExists, err := p.matchIfExists()
+	ifExists, err := p.MatchIfExists()
 	if err != nil {
 		return nil, err
 	}
@@ -391,13 +410,11 @@ func (p *parser) parseDropTrigger() (*ast.CatalogueMutation, error) {
 		return nil, err
 	}
 
-	return ast.NewCatalogueMutation(
-		ast.MutationDropTrigger,
-		"",
-		"",
-		ast.WithTriggerName(triggerName),
-		ast.WithIfExists(ifExists),
-	), nil
+	return ast.NewSchemaChange(&ast.DropTrigger{
+		Trigger:   sqlmodel.TableName{Name: triggerName, Schema: ""},
+		DropGuard: ast.DropGuard{IfExists: ifExists},
+		Table:     sqlmodel.TableName{},
+	}), nil
 }
 
 // inferViewColumnNames extracts column names from the SELECT projection that follows
@@ -464,9 +481,9 @@ func findSelectStart(tokens []token, start int) int {
 // skipWithClause walks past a WITH cte-list of the form `[RECURSIVE] name AS (...) [,
 // name AS (...)] ...`.
 //
-// The first token after the last CTE body is returned. The function is conservative: any
-// deviation from the expected structure leaves the cursor where it found the unexpected
-// token, letting the caller fall through.
+// The first token after the last CTE body is returned. The function is conservative, so
+// any deviation from the expected structure leaves the cursor where it found the
+// unexpected token, letting the caller fall through.
 //
 // Takes tokens ([]token) which is the token stream.
 // Takes start (int) which is the index of the first token after WITH.
@@ -681,7 +698,7 @@ func extractVirtualTableColumns(tableName, lowerModule string, tokens []token, e
 }
 
 // extractFTS5Columns derives the searchable columns of an FTS5 virtual table from its
-// argument list and appends FTS5's two hidden columns: `rank`, and the column named after
+// argument list and appends FTS5's two hidden columns, `rank` and the column named after
 // the table that a full-text query matches against. SELECT * leaves both out.
 //
 // Takes tableName (string) which is the FTS5 table's name.
@@ -746,7 +763,7 @@ func isFTS5Option(segment []token) bool {
 //
 // The first column is the 64-bit integer id, which is the table's rowid and so defaults
 // when an INSERT leaves it out. The coordinate columns are 32-bit floats for rtree and
-// 32-bit integers for rtree_i32; SQLite stores 0 for a coordinate an INSERT leaves out,
+// 32-bit integers for rtree_i32. SQLite stores 0 for a coordinate an INSERT leaves out,
 // so no id or coordinate is ever NULL. An auxiliary column, written with a leading +,
 // keeps its declared type and may be NULL.
 //

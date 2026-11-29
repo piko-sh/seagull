@@ -10,8 +10,8 @@
         "Nullable": true,
         "SQLType": {
           "Category": "float",
-          "EngineName": "float8",
-          "Width": 64
+          "EngineName": "float4",
+          "Width": 32
         }
       },
       {
@@ -25,6 +25,9 @@
       }
     ],
     "ReadOnly": true,
+    "RowShape": {
+      "ItemsShapeRows": true
+    },
     "SQL": "-- sgl.query(name: SumPrices, command: one)\nSELECT SUM(price) AS total_price, SUM(discount) AS total_discount FROM products;",
     "Template": "SELECT ⟨c0 aliased:SUM(price)⟩ AS total_price, ⟨c1 aliased:SUM(discount)⟩ AS total_discount FROM products;"
   }

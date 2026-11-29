@@ -81,6 +81,10 @@ type goldenSpec struct {
 	// Description says what the case covers.
 	Description string `json:"description"`
 
+	// ServerVersion is the release of the database server the case's dialect assumes, such
+	// as 8.4, or empty for the dialect's default.
+	ServerVersion string `json:"serverVersion"`
+
 	// Diagnostics lists diagnostics that must appear among the run's.
 	Diagnostics []goldenDiagnostic `json:"diagnostics"`
 
@@ -110,8 +114,8 @@ type goldenDiagnostic struct {
 	Filename string `json:"filename"`
 }
 
-// goldenReport is what one golden case found: the problems reported as failures and the
-// notes logged.
+// goldenReport holds the problems one golden case reported as failures and the notes it
+// logged.
 type goldenReport struct {
 	// problems describes each way the run differs from the case's expectations.
 	problems []string
@@ -151,20 +155,23 @@ func WithUpdate(update bool) GoldenOption {
 //
 // Cases are subdirectories containing testspec.json, migrations and queries. A
 // testspec.json holding a key the kit does not know fails its case, so a misspelt key
-// cannot turn an expectation off. WithUpdate re-records the curated JSON output and
-// removes stale goldens. A nil newDialect stops the test before any case runs, and a case
-// whose dialect panics fails alone, its stack logged.
+// cannot turn an expectation off. A case whose testspec.json names a serverVersion runs
+// with a dialect assuming that release, and fails when the dialect's Info reports
+// another. WithUpdate re-records the curated JSON output and removes stale goldens. A nil
+// newDialect stops the test before any case runs, and a case whose dialect panics fails
+// alone, its stack logged.
 //
 // Takes t (*testing.T) which reports test failures.
-// Takes newDialect (func() dialect.DialectPort) which returns a fresh dialect for each
-// case.
+// Takes newDialect (func(serverVersion string) dialect.DialectPort) which returns a fresh
+// dialect for each case, assuming the server release the case names, or the dialect's
+// default for an empty release.
 // Takes directory (string) which holds the case directories, such as testdata.
 // Takes options (...GoldenOption) which configure the run, such as WithUpdate.
-func RunGolden(t *testing.T, newDialect func() dialect.DialectPort, directory string, options ...GoldenOption) {
+func RunGolden(t *testing.T, newDialect func(serverVersion string) dialect.DialectPort, directory string, options ...GoldenOption) {
 	t.Helper()
 
-	if problems := validateNewDialect(newDialect); len(problems) > 0 {
-		t.Fatalf("dialecttest: invalid RunGolden arguments:\n%s", strings.Join(problems, "\n"))
+	if newDialect == nil {
+		t.Fatal("dialecttest: invalid RunGolden arguments:\nnewDialect is nil")
 	}
 	settings := goldenSettings{update: false}
 	for _, option := range options {
@@ -232,8 +239,10 @@ func goldenCases(directory string) ([]string, error) {
 // the dialect or the generator into a problem, so one broken case fails alone. The
 // panic's stack is logged once and kept out of the problem.
 //
-// Takes logf (func(string, ...any)) which logs the stack, such as t.Logf.
-// Takes newDialect (func() dialect.DialectPort) which returns a fresh dialect.
+// Takes logf (func(format string, arguments ...any)) which logs the stack, such as
+// t.Logf.
+// Takes newDialect (func(serverVersion string) dialect.DialectPort) which returns a fresh
+// dialect assuming a server release.
 // Takes caseDirectory (string) which is the case directory.
 // Takes settings (goldenSettings) which selects comparing or re-recording.
 //
@@ -241,7 +250,7 @@ func goldenCases(directory string) ([]string, error) {
 func runGoldenCaseRecovered(
 	ctx context.Context,
 	logf func(format string, arguments ...any),
-	newDialect func() dialect.DialectPort,
+	newDialect func(serverVersion string) dialect.DialectPort,
 	caseDirectory string,
 	settings goldenSettings,
 ) (report goldenReport) {
@@ -251,21 +260,53 @@ func runGoldenCaseRecovered(
 			report = goldenReport{problems: []string{fmt.Sprintf("case panicked: %v", recovered)}, notes: nil}
 		}
 	}()
-	return runGoldenCase(ctx, newDialect(), caseDirectory, settings)
+	return runGoldenCase(ctx, newDialect, caseDirectory, settings)
 }
 
-// runGoldenCase generates one case and compares the output with its golden files, or
-// re-records them.
+// serverVersionProblem reports a dialect that does not assume the server release a case
+// names.
 //
-// Takes engine (dialect.DialectPort) which is a fresh dialect.
+// Takes engine (dialect.DialectPort) which is the case's dialect.
+// Takes serverVersion (string) which is the release the case names, or empty.
+//
+// Returns string which describes the problem, or is empty when the case names no release
+// or the dialect assumes it.
+func serverVersionProblem(engine dialect.DialectPort, serverVersion string) string {
+	if serverVersion == "" {
+		return ""
+	}
+	want, err := dialect.ParseServerVersion(serverVersion)
+	if err != nil {
+		return fmt.Sprintf("%s: serverVersion: %v", specFile, err)
+	}
+	if got := engine.Info().ServerVersion; got != want {
+		return fmt.Sprintf("%s names server version %s, but the dialect assumes %s", specFile, want, got)
+	}
+	return ""
+}
+
+// runGoldenCase generates one case with a fresh dialect assuming the server release the
+// case names, and compares the output with its golden files, or re-records them.
+//
+// Takes newDialect (func(serverVersion string) dialect.DialectPort) which returns a fresh
+// dialect assuming a server release.
 // Takes caseDirectory (string) which is the case directory.
 // Takes settings (goldenSettings) which selects comparing or re-recording.
 //
 // Returns goldenReport which holds the case's problems and notes.
-func runGoldenCase(ctx context.Context, engine dialect.DialectPort, caseDirectory string, settings goldenSettings) goldenReport {
+func runGoldenCase(
+	ctx context.Context,
+	newDialect func(serverVersion string) dialect.DialectPort,
+	caseDirectory string,
+	settings goldenSettings,
+) goldenReport {
 	specification, err := loadGoldenSpec(caseDirectory)
 	if err != nil {
 		return goldenProblem(err.Error())
+	}
+	engine := newDialect(specification.ServerVersion)
+	if problem := serverVersionProblem(engine, specification.ServerVersion); problem != "" {
+		return goldenProblem(problem)
 	}
 	emitter := &recordingEmitter{}
 	generator, err := app.New(engine, app.WithEmitter(emitter), app.WithCustomFunctions(specification.CustomFunctions...))
@@ -274,12 +315,14 @@ func runGoldenCase(ctx context.Context, engine dialect.DialectPort, caseDirector
 	}
 
 	result, err := generator.Generate(ctx, app.Input{
-		Package:      goldenPackage,
-		PackagePath:  "",
-		Migrations:   os.DirFS(caseDirectory),
-		Queries:      nil,
-		MigrationDir: "migrations",
-		QueryDir:     "queries",
+		AnalysisInput: app.AnalysisInput{
+			Migrations:   os.DirFS(caseDirectory),
+			Queries:      nil,
+			MigrationDir: "migrations",
+			QueryDir:     "queries",
+		},
+		Package:     goldenPackage,
+		PackagePath: "",
 	})
 	if specification.ShouldError {
 		if err == nil {

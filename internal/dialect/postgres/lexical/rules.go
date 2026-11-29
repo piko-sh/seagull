@@ -25,14 +25,14 @@ import (
 // Rules returns PostgreSQL's lexical rules.
 //
 // Strings are '...' with doubled quotes, E'...' with backslash escapes, B'...' and X'...'
-// bit strings, N'...' national character strings and dollar-quoted $tag$...$tag$ bodies;
+// bit strings, N'...' national character strings and dollar-quoted $tag$...$tag$ bodies.
 // "..." is a quoted identifier. Comments are -- and nesting /* */. Parameters are $1 and
-// :name, where :name stands where an operand is expected: a colon written directly after
-// an operand separates the bounds of an array slice, as in tags[lo:hi]. An identifier may
-// continue with '$'. A terminator inside parentheses does not end the statement, as in
-// psql, and BEGIN opens a procedural block in DO and in CREATE FUNCTION, PROCEDURE and
-// TRIGGER statements. CONCURRENTLY anywhere, or a leading VACUUM, marks a statement that
-// cannot run inside a transaction.
+// :name, where :name stands where an operand is expected, because a colon written
+// directly after an operand separates the bounds of an array slice, as in tags[lo:hi]. An
+// identifier may continue with '$'. A terminator inside parentheses does not end the
+// statement, as in psql, and BEGIN opens a procedural block in DO and in CREATE FUNCTION,
+// PROCEDURE and TRIGGER statements. CONCURRENTLY anywhere, or a leading VACUUM, marks a
+// statement that cannot run inside a transaction.
 //
 // Returns sqllex.Rules which describes PostgreSQL.
 func Rules() sqllex.Rules {
@@ -73,8 +73,9 @@ func Rules() sqllex.Rules {
 	}
 }
 
-// proceduralBlock reports whether a statement can hold a BEGIN ... END body: a DO, or a
-// CREATE [OR REPLACE] [TEMP | TEMPORARY] [CONSTRAINT] FUNCTION, PROCEDURE or TRIGGER.
+// proceduralBlock reports whether a statement is a DO, or a CREATE [OR REPLACE] [TEMP |
+// TEMPORARY] [CONSTRAINT] FUNCTION, PROCEDURE or TRIGGER, the statements that can hold a
+// BEGIN ... END body.
 //
 // Takes leadingWords ([]string) which holds the statement's upper-cased leading words.
 //
@@ -121,8 +122,8 @@ func requiresNoTransaction(tokens []sqllex.Token) bool {
 }
 
 // refusedInTransaction reports the commands PostgreSQL refuses inside a transaction
-// block: VACUUM, CREATE or DROP of a database or tablespace, REINDEX of a database or the
-// system catalogues, CLUSTER of every table and DISCARD ALL.
+// block. These are VACUUM, CREATE or DROP of a database or tablespace, REINDEX of a
+// database or the system catalogues, CLUSTER of every table and DISCARD ALL.
 //
 // Takes tokens ([]sqllex.Token) which are the statement's significant tokens.
 //

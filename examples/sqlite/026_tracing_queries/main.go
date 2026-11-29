@@ -17,7 +17,7 @@
 // strip others of their rights and dignity.
 
 // Command 026_tracing_queries applies its migrations to a SQLite database, then runs the
-// example in example.go: a wrapping DBTX logs every query by the name go.query_names
+// example in example.go. A wrapping DBTX logs every query by the name go.query_names
 // gives it, inside RunInTx as well as outside.
 //
 // Run it with `go run .`, or `go run . -db rota.db` to keep the database.

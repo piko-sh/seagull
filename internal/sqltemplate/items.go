@@ -183,7 +183,7 @@ func (b *builder) clauseNodes() []*node {
 		return nil
 	}
 	nodes := make([]*node, 0, clauseCount)
-	if filter := b.filterNode(compound); filter != nil && !b.filtersResult() {
+	if filter := b.filterNode(compound); filter != nil && !b.plan.filtersResult {
 		nodes = append(nodes, filter)
 	}
 	return append(nodes,
@@ -192,16 +192,16 @@ func (b *builder) clauseNodes() []*node {
 	)
 }
 
-// selectsRows reports whether the statement is a SELECT that is not compound: one the
-// dialect recorded a select list for that writes no table.
+// selectsRows reports whether the statement is a SELECT that is not compound, meaning the
+// dialect recorded a select list for it and it writes no table.
 //
 // Returns bool which is true for such a SELECT.
 func (b *builder) selectsRows() bool {
 	return b.spans.Projection.Known() && b.input.Analysis.InsertTarget.Name == ""
 }
 
-// filterNode makes the node of the WHERE condition: the condition when written, the place
-// after FROM, or after the select list of a SELECT without FROM, when not.
+// filterNode makes the node of the WHERE condition. It is the condition when written, and
+// when not, the place after FROM, or after the select list of a SELECT without FROM.
 //
 // Takes compound (bool) which is true for a compound statement, which has no WHERE of its
 // own.
@@ -230,8 +230,8 @@ func (b *builder) filterNode(compound bool) *node {
 	return &node{children: nil, segment: segment, span: ast.Span{Start: place.End, End: place.End}, priority: priorityClause, leaf: false}
 }
 
-// clauseNode makes the node of an ORDER BY or pagination clause: the clause when written,
-// and its place otherwise.
+// clauseNode makes the node of an ORDER BY or pagination clause. The node covers the
+// clause when it is written, and its place otherwise.
 //
 // Takes kind (sqlmodel.SQLSegmentKind) which is the clause's segment kind.
 // Takes written (ast.Span) which is the clause's span, relative to the statement.
@@ -250,8 +250,8 @@ func (b *builder) clauseNode(kind sqlmodel.SQLSegmentKind, written ast.Span, pla
 	return &node{children: nil, segment: segment, span: span, priority: priorityClause, leaf: false}
 }
 
-// orderByPlace returns the place an ORDER BY goes when the statement writes none: the
-// place the dialect recorded, which knows the clauses its engine applies after the
+// orderByPlace returns the place an ORDER BY goes when the statement writes none. That is
+// the place the dialect recorded, which knows the clauses its engine applies after the
 // ordering, such as ClickHouse's LIMIT n BY, or, when it recorded none, the place before
 // the pagination, locking and trailing clauses.
 //
@@ -264,8 +264,8 @@ func (b *builder) orderByPlace() int {
 }
 
 // placeBefore returns the place a clause goes that precedes the first of some clauses
-// written in the statement: the end of the last token before it, or of the statement when
-// none is written.
+// written in the statement. That is the end of the last token before it, or of the
+// statement when none is written.
 //
 // Takes following (...ast.Span) which are the clauses, relative to the statement.
 //

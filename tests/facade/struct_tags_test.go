@@ -19,6 +19,12 @@
 package facade_test
 
 import (
+	"context"
+	"strings"
+
+	"seagull.sh/seagull/sdk/analysis"
+	"seagull.sh/seagull/sdk/dialect"
+	"seagull.sh/seagull/sdk/emit"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -145,7 +151,7 @@ func TestStructTagsAGeneratedFieldCannotCarryAreRefused(t *testing.T) {
 		override seagull.TypeOverride
 		problem  string
 	}{
-		{name: "tags on a SQL type override", override: seagull.TypeOverride{SQLTypeName: "text", StructTags: map[string]string{"validate": "required"}}, problem: "only a column override takes them"},
+		{name: "tags on a SQL type override", override: seagull.TypeOverride{SQLTypeName: "text", StructTags: map[string]string{"validate": "required"}}, problem: "StructTags can only be set on a column override"},
 		{name: "a key holding a space", override: seagull.TypeOverride{Column: "posts.title", StructTags: map[string]string{"my key": "x"}}, problem: `struct tag key "my key"`},
 	} {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -173,16 +179,109 @@ func TestAStructTagsDirectiveThatIsNoTagIsReported(t *testing.T) {
 	generator, err := seagull.New(target.engine(), seagull.WithEmitter(target.emitter()))
 	require.NoError(t, err)
 
-	report, err := generator.Vet(t.Context(), featureProjectInput(target, queries))
-
+	input := featureProjectInput(target, queries)
+	sql, err := generator.Analyser().Analyse(t.Context(), input.AnalysisInput)
 	require.NoError(t, err)
+	require.NoError(t, sql.Err())
+	require.Len(t, sql.Queries, 1)
+
+	report, err := generator.Generate(t.Context(), input)
+	require.NoError(t, err)
+	require.Error(t, report.Err())
+	require.Empty(t, report.Files)
 	var messages []string
 	for _, diagnostic := range report.Diagnostics {
-		if diagnostic.Code == seagull.CodeInvalidKeywordArgumentValue {
-			messages = append(messages, diagnostic.Message)
+		if diagnostic.Code != seagull.CodeInvalidKeywordArgumentValue {
+			continue
 		}
+		span := analysis.Span{Line: diagnostic.Line, Column: diagnostic.Column, EndLine: diagnostic.EndLine, EndColumn: diagnostic.EndColumn}
+		if strings.HasSuffix(diagnostic.Filename, ".up.sql") {
+			require.Equal(t, analysis.Span{Line: 6, Column: 28, EndLine: 6, EndColumn: 51}, span)
+		} else {
+			require.Equal(t, analysis.Span{Line: 2, Column: 32, EndLine: 2, EndColumn: 47}, span)
+		}
+		messages = append(messages, diagnostic.Message)
 	}
-	require.Len(t, messages, 2)
-	require.Contains(t, messages[0]+messages[1], "struct_tags for posts.title")
-	require.Contains(t, messages[0]+messages[1], `struct_tags for column "id"`)
+	require.ElementsMatch(t, []string{
+		`struct_tags for posts.title: the struct tag "required" must be written as key:"value" pairs separated by spaces`,
+		`struct_tags for column "id": the struct tag "db:\"a\" db:\"b\"" gives the key db more than once`,
+	}, messages)
+}
+
+func TestExternalSchemaFieldTagsReachThirdPartyEmitters(t *testing.T) {
+	t.Parallel()
+	target := featureTargets[0]
+	target.migration += "CREATE VIEW headlines AS SELECT title AS heading FROM posts;\n"
+	queries := "-- sgl.query(ListHeadlines, many)\n-- sgl.column(label, struct_tags: 'json:\"published\"')\n" +
+		"WITH source_rows AS (SELECT heading FROM headlines) SELECT heading AS label, length(heading) AS length FROM source_rows;\n"
+	input := featureProjectInput(target, queries)
+	analyser, err := seagull.NewAnalyser(target.engine())
+	require.NoError(t, err)
+	catalogue, diagnostics, err := analyser.Catalogue(t.Context(), input.AnalysisInput)
+	require.NoError(t, err)
+	require.Empty(t, diagnostics)
+	column := catalogue.FindColumn("", "posts", "title")
+	require.NotNil(t, column)
+	declaration := dialect.FieldDeclaration{Text: `db:"headline" json:"external"`, Filename: "declared.sql",
+		Span: analysis.Span{Line: 9, Column: 4, EndLine: 9, EndColumn: 28}}
+	column.FieldDeclarations = []dialect.FieldDeclaration{declaration}
+	source := seagull.WithSchemaSource(&sharedSchema{catalogue: catalogue})
+	var request *emit.Request
+	emitter := emitterFunc(func(_ context.Context, received *emit.Request) ([]emit.GeneratedFile, error) {
+		request = received
+		return nil, nil
+	})
+	generator, err := seagull.New(target.engine(), source, seagull.WithEmitter(emitter),
+		seagull.WithTypeOverrides(seagull.TypeOverride{Column: "posts.title", StructTags: map[string]string{"db": "configured", "yaml": "title"}}))
+	require.NoError(t, err)
+	result, err := generator.Generate(t.Context(), input)
+	require.NoError(t, err)
+	require.NoError(t, result.Err())
+	require.NotNil(t, request)
+	require.Equal(t, map[string]string{"db": "headline", "json": "external", "yaml": "title"}, request.ColumnTags("", "headlines", "heading"))
+	require.Len(t, request.Queries, 1)
+	require.Equal(t, map[string]string{"db": "headline", "json": "published", "yaml": "title"}, request.OutputTags(request.Queries[0], 0))
+	require.Empty(t, request.OutputTags(request.Queries[0], 1))
+	require.Empty(t, request.OutputTags(request.Queries[0], -1))
+	require.Empty(t, request.ColumnTags("", "posts", "missing"))
+
+	column.FieldDeclarations[0].Text = "broken"
+	result, err = generator.Generate(t.Context(), input)
+	require.NoError(t, err)
+	require.Error(t, result.Err())
+	require.Len(t, result.Diagnostics, 1)
+	problem := result.Diagnostics[0]
+	require.Equal(t, seagull.CodeInvalidKeywordArgumentValue, problem.Code)
+	require.Equal(t, "declared.sql", problem.Filename)
+	require.Equal(t, declaration.Span, analysis.Span{Line: problem.Line, Column: problem.Column, EndLine: problem.EndLine, EndColumn: problem.EndColumn})
+	require.Contains(t, problem.Message, "struct_tags for posts.title")
+}
+
+func TestFieldTagsAlonePreserveInheritedTypeAndDestination(t *testing.T) {
+	t.Parallel()
+	target := featureTargets[0]
+	target.migration += "-- sgl.column(posts.title, type: 'varchar')\n-- sgl.column(posts.title, go_type: 'example.com/fieldtypes.Label')\n"
+	queries := "-- sgl.query(ListTitles, many)\n-- sgl.column(label, struct_tags: 'db:\"headline\"')\n" +
+		"SELECT title AS label FROM posts;\n"
+	input := featureProjectInput(target, queries)
+	analyser, err := seagull.NewAnalyser(target.engine())
+	require.NoError(t, err)
+	report, err := analyser.Analyse(t.Context(), input.AnalysisInput)
+	require.NoError(t, err)
+	require.NoError(t, report.Err())
+	column := report.Queries[0].OutputColumns[0]
+	require.Equal(t, "varchar", column.SQLType.EngineName)
+	files := generateFeatureProject(t, target, queries, seagull.DefaultPreset())
+	require.Regexp(t, `Label\s+fieldtypes\.Label\s+`+"`"+`json:"label" db:"headline"`, files["posts.sql.go"])
+}
+
+func TestConfiguredAndMigrationFieldTagsProduceIdenticalFiles(t *testing.T) {
+	t.Parallel()
+	target := featureTargets[0]
+	declared := target
+	declared.migration += "-- sgl.column(posts.title, struct_tags: 'db:\"headline\" validate:\"required\"')\n"
+	fromMigration := generateFeatureProject(t, declared, tagQueries, seagull.DefaultPreset())
+	fromConfig := generateFeatureProject(t, target, tagQueries, seagull.DefaultPreset(), seagull.WithTypeOverrides(
+		seagull.TypeOverride{Column: "posts.title", StructTags: map[string]string{"db": "headline", "validate": "required"}}))
+	require.Equal(t, fromMigration, fromConfig)
 }

@@ -28,15 +28,6 @@ import (
 	"case_runner/db"
 )
 
-const schema = `CREATE TABLE plain (code TEXT PRIMARY KEY, note TEXT);
-CREATE TABLE IF NOT EXISTS plain (id INTEGER PRIMARY KEY);
-CREATE TABLE pairs (left_id INTEGER, right_id INTEGER, note TEXT, PRIMARY KEY (left_id, right_id));
-CREATE TABLE strict_keys (code TEXT PRIMARY KEY, note TEXT) STRICT;
-CREATE TABLE numbered (id INTEGER PRIMARY KEY, note TEXT);
-CREATE VIEW IF NOT EXISTS plain_view (plain_code, plain_note) AS SELECT * FROM plain;
-CREATE VIEW IF NOT EXISTS plain_view AS SELECT code FROM plain;
-`
-
 var seed = []string{
 	`INSERT INTO plain VALUES (NULL, 'no key'), ('a', 'keyed')`,
 	`INSERT INTO pairs VALUES (NULL, NULL, 'unkeyed'), (1, 2, 'keyed')`,
@@ -65,7 +56,7 @@ func main() {
 	conn.SetMaxOpenConns(1)
 
 	ctx := context.Background()
-	for _, statement := range append([]string{schema}, seed...) {
+	for _, statement := range append(caseMigrations, seed...) {
 		if _, err := conn.ExecContext(ctx, statement); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)

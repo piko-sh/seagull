@@ -1,0 +1,10 @@
+CREATE TABLE boats (id int);
+CREATE VIEW boat_ids AS SELECT id FROM boats;
+CREATE SEQUENCE tickets;
+CREATE SEQUENCE boats;
+CREATE SEQUENCE boat_ids;
+CREATE TABLE tickets (x int);
+CREATE VIEW tickets AS SELECT 1 AS x;
+CREATE SEQUENCE IF NOT EXISTS boats;
+CREATE TABLE spare (x int);
+CREATE OR REPLACE SEQUENCE spare;

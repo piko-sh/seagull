@@ -1,0 +1,67 @@
+[
+  {
+    "Code": "Q010",
+    "Column": 36,
+    "EndColumn": 37,
+    "EndLine": 4,
+    "Filename": "001_schema.up.sql",
+    "Line": 4,
+    "Message": "failed to interpret DDL: syntax error near \"0\": length for type varchar must be at least 1",
+    "Origin": "migration",
+    "Severity": "error"
+  },
+  {
+    "Code": "Q010",
+    "Column": 66,
+    "EndColumn": 71,
+    "EndLine": 5,
+    "Filename": "001_schema.up.sql",
+    "Line": 5,
+    "Message": "failed to interpret DDL: syntax error near \"INDEX\": PostgreSQL has no INDEX or FAMILY element in CREATE TABLE; create the index with CREATE INDEX",
+    "Origin": "migration",
+    "Severity": "error"
+  },
+  {
+    "Code": "Q010",
+    "Column": 13,
+    "EndColumn": 15,
+    "EndLine": 6,
+    "Filename": "001_schema.up.sql",
+    "Line": 6,
+    "Message": "failed to interpret DDL: syntax error near \"IF\": this CREATE VIEW does not take IF NOT EXISTS",
+    "Origin": "migration",
+    "Severity": "error"
+  },
+  {
+    "Code": "Q005",
+    "Column": 8,
+    "EndColumn": 14,
+    "EndLine": 5,
+    "Filename": "t017q.sql",
+    "Line": 5,
+    "Message": "no overload of function \"repeat\" takes these argument types: the engine does not convert an argument to the type its parameter declares; cast the argument",
+    "Origin": "query",
+    "Severity": "error",
+    "Subject": {
+      "Kind": "function",
+      "Name": "repeat"
+    }
+  },
+  {
+    "Code": "Q001",
+    "Column": 52,
+    "EndColumn": 59,
+    "EndLine": 8,
+    "Filename": "t017q.sql",
+    "Line": 8,
+    "Message": "unknown column \"doubled\"; the select list's alias \"doubled\" stands only alone in ORDER BY, not inside an expression",
+    "Origin": "query",
+    "Severity": "warning",
+    "Subject": {
+      "Kind": "column",
+      "Name": "doubled",
+      "Reason": "unknown"
+    },
+    "Suggestion": "check the spelling, and check that a migration creates it"
+  }
+]

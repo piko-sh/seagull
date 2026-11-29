@@ -55,12 +55,12 @@ const (
 	maxDollarParameterNumber = 65535
 
 	// minimumStructExtractTokens is the smallest token offset from the opening parenthesis
-	// of struct_extract(struct, 'field') to its closing one: four tokens, spanning the
+	// of struct_extract(struct, 'field') to its closing one. The four tokens span the
 	// opening parenthesis, the struct, the comma and the field name.
 	minimumStructExtractTokens = 4
 
 	// minimumStructInsertArguments is the fewest arguments a struct_insert call that adds a
-	// field takes: the struct and one field.
+	// field takes. They are the struct and one field.
 	minimumStructInsertArguments = 2
 )
 
@@ -128,6 +128,9 @@ const (
 	// statementKindAlterView identifies ALTER VIEW statements.
 	statementKindAlterView
 
+	// statementKindSessionPath sets or restores the migration session's schema search path.
+	statementKindSessionPath
+
 	// statementKindComment identifies COMMENT ON statements.
 	statementKindComment
 
@@ -167,6 +170,9 @@ var (
 		keywordDROP:   classifyDropStatement,
 		"ALTER":       classifyAlterStatement,
 		keywordWITH:   classifyWithStatement,
+		keywordSET:    classifySessionPath,
+		"RESET":       classifySessionPath,
+		"PRAGMA":      classifySessionPath,
 	}
 
 	// firstWordStaticKinds maps leading keywords whose statement kind is fully determined
@@ -186,20 +192,22 @@ var (
 		keywordINSTALL:     statementKindInstall,
 		keywordLOAD:        statementKindLoad,
 		"COMMENT":          statementKindComment,
+		"USE":              statementKindSessionPath,
 	}
 
 	// createObjectKinds maps the keyword following CREATE (and any prefixes) to the matching
 	// statement kind.
 	createObjectKinds = map[string]statementKind{
-		keywordTABLE:  statementKindCreateTable,
-		"VIEW":        statementKindCreateView,
-		"INDEX":       statementKindCreateIndex,
-		keywordUNIQUE: statementKindCreateIndex,
-		keywordTYPE:   statementKindCreateType,
-		"FUNCTION":    statementKindCreateFunction,
-		keywordMACRO:  statementKindCreateMacro,
-		keywordSCHEMA: statementKindCreateSchema,
-		"SEQUENCE":    statementKindCreateSequence,
+		keywordTABLE:   statementKindCreateTable,
+		"VIEW":         statementKindCreateView,
+		"MATERIALIZED": statementKindCreateView,
+		"INDEX":        statementKindCreateIndex,
+		keywordUNIQUE:  statementKindCreateIndex,
+		keywordTYPE:    statementKindCreateType,
+		"FUNCTION":     statementKindCreateFunction,
+		keywordMACRO:   statementKindCreateMacro,
+		keywordSCHEMA:  statementKindCreateSchema,
+		"SEQUENCE":     statementKindCreateSequence,
 	}
 
 	// dmlKeywords maps DML-introducing keywords to their statement kind.
@@ -254,19 +262,22 @@ type argumentOrdinalCursor struct {
 	ordinal int
 }
 
-// statementState holds what every parser over one statement shares: the first syntax
-// error found while walking it, and the string literal keys of its subscripts.
+// statementState holds the first syntax error found while walking one statement and the
+// string literal keys of its subscripts, which every parser over the statement shares.
 //
 // The expression chain returns expressions rather than errors, so a malformed token
-// stream found deep inside it is recorded here instead; the parser and every child parser
+// stream found deep inside it is recorded here instead. The parser and every child parser
 // spawned for the same statement share one state, and ApplyDDL or AnalyseQuery return the
 // recorded error.
 type statementState struct {
+	// unmodelled is the first qualified relation whose catalogue the source cannot identify.
+	unmodelled *dialectkit.UnmodelledRelation
+
 	// firstSyntaxError is the earliest recorded syntax error, or nil when none was recorded.
 	firstSyntaxError error
 
 	// warnings maps the offset of the token each warning is about to the warning, so a
-	// clause parsed twice warns once; nil until first used.
+	// clause parsed twice warns once. It is nil until first used.
 	warnings map[int]ast.Warning
 
 	// tokens are the tokens of the statement, which every parser sharing the state walks
@@ -291,6 +302,7 @@ type statementState struct {
 func newStatementState(tokens []token) *statementState {
 	return &statementState{
 		firstSyntaxError:           nil,
+		unmodelled:                 nil,
 		warnings:                   nil,
 		tokens:                     tokens,
 		highestNumberedPlaceholder: 0,
@@ -333,6 +345,10 @@ func (state *statementState) sortedWarnings() []ast.Warning {
 // its Interrupt stops, or a parser bug that panics, unwinds to the engine's entry point,
 // which fails the statement with it.
 type parser struct {
+	// pagination records whether the query has a row bound and whether it keeps a first
+	// input row.
+	pagination dialectkit.Pagination
+
 	// reservedNames lists the keywords the engine refuses, unquoted, as a table's or a
 	// column's name in a definition.
 	reservedNames dialectkit.ReservedNames
@@ -342,36 +358,37 @@ type parser struct {
 	aliasKeywords dialectkit.AliasKeywords
 
 	// types resolves type names in casts through the dialect's hooks, extra types and
-	// built-in types; nil resolves through the built-in DuckDB types alone.
+	// built-in types. A nil value resolves through the built-in DuckDB types alone.
 	types *typeResolver
 
 	// functions is the dialect's built-in function catalogue, which types a parameter
-	// compared with a built-in call; nil leaves such a parameter typed from its column.
+	// compared with a built-in call. A nil value leaves such a parameter typed from its
+	// column.
 	functions *ast.FunctionCatalogue
 
 	// catalogue is the schema a query is analysed against, which lists the columns of a
-	// table a PIVOT or UNPIVOT reads; nil when parsing DDL.
+	// table a PIVOT or UNPIVOT reads. It is nil when parsing DDL.
 	catalogue *sqlmodel.Catalogue
 
 	// source is the script the statement's tokens were read from, so captured text can be
-	// sliced from it exactly as written; empty when the tokens were built without it.
+	// sliced from it exactly as written. It is empty when the tokens were built without it.
 	source string
 
 	// parenthesisIndex answers the enclosing-parenthesis and enclosing-LIKE lookups the
-	// parameter-context scans make; nil until first used.
+	// parameter-context scans make. It is nil until first used.
 	parenthesisIndex *dialectkit.ParenthesisScanIndex
 
 	// lambdaScopes answers which lambdas and list comprehensions declare a name at each
-	// token; nil until first used.
+	// token. It is nil until first used.
 	lambdaScopes *lambdaScopeIndex
 
 	// statement records the first syntax error found by a parse function that cannot return
-	// one, and the statement's subscript keys; child parsers for the same statement share
+	// one, and the statement's subscript keys. Child parsers for the same statement share
 	// it.
 	statement *statementState
 
 	// argumentCursors maps a call's opening-parenthesis index to the progress of its
-	// argument-ordinal scan; nil until first used.
+	// argument-ordinal scan. It is nil until first used.
 	argumentCursors map[int]argumentOrdinalCursor
 
 	// namedParameterMap maps a named parameter's identifier to the sequential number it was
@@ -396,7 +413,7 @@ type parser struct {
 
 	// parameterReferences collects every bind parameter discovered while walking the
 	// statement.
-	parameterReferences []ast.RawParameterReference
+	parameterReferences dialectkit.ParameterReferences
 
 	// rawDerivedTables holds derived table references observed in FROM clauses for later
 	// analysis.
@@ -412,19 +429,19 @@ type parser struct {
 	rawTableValuedFunctions []ast.RawTableValuedFunctionReference
 
 	// fromOrder receives the names the items of the FROM clause being parsed are visible
-	// under, in order; nil outside a FROM clause.
+	// under, in order. It is nil outside a FROM clause.
 	fromOrder *[]string
 
 	// argumentNames maps the number of each parameter a call passes by name to that name.
 	argumentNames map[int]string
 
-	// spans records the spans of the top-level statement; it is nil in every other parser,
+	// spans records the spans of the top-level statement. It is nil in every other parser,
 	// so a nested query's clauses are never recorded as the statement's.
 	spans *dialectkit.SpanRecorder
 
 	// clauseExpressions collects the expressions of the clauses parsed so far whose query
 	// has not taken them yet.
-	clauseExpressions []ast.ClauseExpression
+	clauseExpressions dialectkit.ClauseExpressions
 
 	// itemSpans holds the spans of the items of the select list or RETURNING clause parsed
 	// last.
@@ -436,7 +453,7 @@ type parser struct {
 	// It is nil otherwise.
 	insertProjectionColumns []string
 
-	// Cursor walks the statement's tokens; its keyword matching never matches a quoted
+	// Cursor walks the statement's tokens, and its keyword matching never matches a quoted
 	// identifier.
 	dialectkit.Cursor[tokenKind]
 
@@ -474,7 +491,7 @@ type parser struct {
 	insertProjectionIndex int
 
 	// aliasStart is the index of the token an output column's alias starts at, or of the
-	// token after its expression when it has none; -1 before the alias is looked for.
+	// token after its expression when it has none. It is -1 before the alias is looked for.
 	aliasStart int
 
 	// hasDataModifyingCTE is set when a CTE uses INSERT, UPDATE, or DELETE.
@@ -495,10 +512,6 @@ type parser struct {
 	// pivotArm records that the query being parsed has a PIVOT or UNPIVOT statement as an
 	// arm, whose ORDER BY names the pivot's columns rather than its source's.
 	pivotArm bool
-
-	// rowLimited records that the query this parser analyses has a LIMIT, OFFSET or FETCH
-	// clause.
-	rowLimited bool
 }
 
 // newParser builds a parser over the given token stream with the default parse depth cap.
@@ -510,7 +523,7 @@ func newParser(tokens []token) *parser {
 	return &parser{
 		reservedNames:           dialectkit.NewReservedNames(duckDBReservedColumns, duckDBReservedTables),
 		aliasKeywords:           duckDBAliasKeywords,
-		rowLimited:              false,
+		pagination:              dialectkit.Pagination{},
 		types:                   nil,
 		functions:               nil,
 		catalogue:               nil,
@@ -583,21 +596,30 @@ func (p *parser) parseIdentifierOrKeyword() (string, error) {
 // Returns name (string) which is the unqualified identifier.
 // Returns err (error) when the identifier cannot be parsed.
 func (p *parser) parseSchemaQualifiedName() (schema string, name string, err error) {
-	first, parseError := p.parseIdentifierOrKeyword()
-	if parseError != nil {
-		return "", "", parseError
+	parts, err := dialectkit.ReadQualifiedName(&p.Cursor, tokenDot, p.parseIdentifierOrKeyword, dialectkit.OneQualifier)
+	if err != nil {
+		return "", "", err
 	}
+	schema, name = parts.LocalPair()
+	return schema, name, nil
+}
 
-	if p.Current().Kind == tokenDot {
-		p.Advance()
-		second, secondError := p.parseIdentifierOrKeyword()
-		if secondError != nil {
-			return "", "", secondError
-		}
-		return first, second, nil
+// parseRelationName reads DuckDB's optional catalogue and schema qualifiers. A written
+// catalogue cannot bind to the current schema source's local names.
+//
+// Returns schema (string) which contains the schema qualifier, if any.
+// Returns name (string) which contains the final identifier.
+// Returns err (error) when the name cannot be parsed.
+func (p *parser) parseRelationName() (schema, name string, err error) {
+	parts, err := dialectkit.ReadQualifiedName(&p.Cursor, tokenDot, p.parseIdentifierOrKeyword, func(count int) bool { return count < dialectkit.CatalogueRelationParts })
+	if err != nil {
+		return "", "", err
 	}
-
-	return "", first, nil
+	if parts.Len() == dialectkit.CatalogueRelationParts && p.statement.unmodelled == nil {
+		p.statement.unmodelled = parts.Unmodelled(p.source)
+	}
+	schema, name = parts.LocalPair()
+	return schema, name, nil
 }
 
 // skipParenthesised consumes a balanced parenthesised group starting at the current
@@ -792,41 +814,12 @@ func (p *parser) registerParameterFromToken(
 	case parameterToken.Kind == tokenNamedParam:
 		number = p.registerNamedParameter(parameterToken, context, columnReference, castType)
 	default:
-		number = p.registerSequentialParameter(context, columnReference, castType)
+		number = p.parameterReferences.AddSequential(&p.parameterCount, context, columnReference, castType).Number
 	}
 	if registered, known := p.placeholderNumbers[parameterToken.Start]; known {
 		return registered
 	}
 	p.placeholderNumbers[parameterToken.Start] = number
-	return number
-}
-
-// registerSequentialParameter assigns the next sequential parameter number and records
-// the reference.
-//
-// Takes context (sqlmodel.ParameterContext) which records where the parameter appears.
-// Takes columnReference (*ast.ColumnReference) which is the inferred target column, or
-// nil when none is known.
-// Takes castType (*sqlmodel.SQLType) which is the inline cast type, or nil when no cast
-// applies.
-//
-// Returns int which is the newly assigned parameter number.
-func (p *parser) registerSequentialParameter(
-	context sqlmodel.ParameterContext,
-	columnReference *ast.ColumnReference,
-	castType *sqlmodel.SQLType,
-) int {
-	p.parameterCount++
-	number := p.parameterCount
-	p.parameterReferences = append(p.parameterReferences, ast.RawParameterReference{
-		Number:                number,
-		Context:               context,
-		ColumnReference:       columnReference,
-		CastType:              castType,
-		Name:                  "",
-		EnclosingFunctionName: "",
-		ArgumentOrdinal:       0,
-	})
 	return number
 }
 
@@ -1111,7 +1104,7 @@ func classifyDMLKeyword(value string) (statementKind, bool) {
 }
 
 // highestPlaceholderNumber returns the highest number a numbered placeholder is written
-// with among a statement's tokens: $N, or ?N.
+// with among a statement's tokens, as $N or ?N.
 //
 // Takes tokens ([]token) which are the statement's tokens.
 //
@@ -1154,4 +1147,25 @@ func tokenView(tokens []token, start, end int) []token {
 		return nil
 	}
 	return tokens[start:end:end]
+}
+
+// PrincipalKeyword returns the outer query operation the parser classified, including
+// after a WITH clause.
+//
+// Returns string which names the operation, or empty for a statement of another kind.
+func (statement *parsedStatement) PrincipalKeyword() string {
+	switch statement.kind {
+	case statementKindSelect:
+		return "SELECT"
+	case statementKindInsert:
+		return "INSERT"
+	case statementKindUpdate:
+		return "UPDATE"
+	case statementKindDelete:
+		return "DELETE"
+	case statementKindValues:
+		return "VALUES"
+	default:
+		return ""
+	}
 }

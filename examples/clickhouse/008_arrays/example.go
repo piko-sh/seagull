@@ -29,8 +29,8 @@ import (
 
 // run lands four hauls of fish and reads them back. An Array(T) column arrives as a Go
 // slice of T's type, so species, an Array(String), is []string and weights_kg, an
-// Array(UInt32), is []uint32, in result rows and in parameters alike: LandHaul takes the
-// slices and binds each as one {species:Array(String)} value.
+// Array(UInt32), is []uint32, in result rows and in parameters alike, and LandHaul takes
+// the slices and binds each as one {species:Array(String)} value.
 //
 // HaulsWith filters with has(species, {fish:String}), which looks inside the array on the
 // server. An Array column cannot be Nullable in ClickHouse, so an empty haul is an empty

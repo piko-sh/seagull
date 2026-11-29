@@ -23,10 +23,10 @@ table main.tags (primary key id)
   note_id integer not null
   name text not null
 
-Vet of a query with readonly: maybe
+Analysis of a query with readonly: maybe
   notes.sql:1:38: error[Q028]: invalid value "maybe" for keyword argument "readonly"; allowed: true, false
-Report.Err with an error diagnostic: ErrDiagnostics
-New without a dialect: ErrInvalidConfig, ErrNoSource
-New with the prefix Acme: ErrInvalidConfig, ErrInvalidPrefix
+Analysis.Err with an error diagnostic: ErrDiagnostics
+NewAnalyser without a dialect: ErrInvalidConfig, ErrNoSource
+NewAnalyser with the prefix Acme: ErrInvalidConfig, ErrInvalidPrefix
 Generate into package my-store: ErrInvalidConfig
-Vet with WithMaxFileBytes(32): ErrLimit, ErrFileTooLarge
+Analyse with WithMaxFileBytes(32): ErrLimit, ErrFileTooLarge

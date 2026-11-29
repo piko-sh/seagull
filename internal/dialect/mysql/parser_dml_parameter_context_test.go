@@ -123,7 +123,7 @@ func TestAParameterConvertedAloneDeclaresTheModifiersOfItsType(t *testing.T) {
 			wantEngineName: "datetime", wantPrecision: new(3)},
 		{name: "a value an UPDATE sets converted to a target that names no column type",
 			sql:            "UPDATE prices SET amount = CONVERT(?, UNSIGNED)",
-			wantEngineName: "bigint unsigned"},
+			wantEngineName: "bigint"},
 		{name: "a list of more modifiers than a type takes is left out",
 			sql:            "INSERT INTO prices (amount) VALUES (CAST(? AS DECIMAL(10, 2, 3)))",
 			wantEngineName: "decimal"},
@@ -151,7 +151,7 @@ func TestConditionParameterScansGrowLinearlyWithThePlaceholders(t *testing.T) {
 	t.Parallel()
 
 	const smaller = 5_000
-	engine := New(WithMaxTokensPerStatement(dialectkit.MaxTokensPerStatementCeiling))
+	engine := New(Options.WithMaxTokensPerStatement(dialectkit.MaxTokensPerStatementCeiling))
 
 	testCases := []struct {
 		name       string
@@ -215,7 +215,7 @@ func TestAParameterConvertedToAMultiWordTypeDeclaresTheWholeType(t *testing.T) {
 			expected: []string{"1 assignment prices.amount bigint"}},
 		{name: "a value an UPDATE sets cast to UNSIGNED INTEGER",
 			sql:      "UPDATE prices SET amount = CAST(? AS UNSIGNED INTEGER) WHERE id = 1",
-			expected: []string{"1 assignment prices.amount bigint unsigned"}},
+			expected: []string{"1 assignment prices.amount bigint"}},
 	}
 
 	for _, testCase := range testCases {

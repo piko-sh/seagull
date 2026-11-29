@@ -63,10 +63,8 @@ func generateElementProject(t *testing.T, engine dialect.Dialect, files map[stri
 	generator, err := seagull.New(engine, options...)
 	require.NoError(t, err)
 	result, err := generator.Generate(t.Context(), seagull.Input{
-		Package:      "store",
-		Migrations:   project,
-		MigrationDir: "db/migrations",
-		QueryDir:     "db/queries",
+		AnalysisInput: seagull.AnalysisInput{Migrations: project, MigrationDir: "db/migrations", QueryDir: "db/queries"},
+		Package:       "store",
 	})
 	require.NoError(t, err)
 	require.Empty(t, result.Diagnostics)
@@ -360,7 +358,8 @@ func TestDuckDBRefusesAParameterDeclaringNullableElements(t *testing.T) {
 	generator, err := seagull.New(dialect_engine_duckdb.New())
 	require.NoError(t, err)
 	result, err := generator.Generate(t.Context(), seagull.Input{
-		Package: "store", Migrations: project, MigrationDir: "db/migrations", QueryDir: "db/queries",
+		AnalysisInput: seagull.AnalysisInput{Migrations: project, MigrationDir: "db/migrations", QueryDir: "db/queries"},
+		Package:       "store",
 	})
 	require.NoError(t, err)
 	require.Len(t, result.Diagnostics, 1)

@@ -36,6 +36,9 @@ const (
 	// KindFloat is a binary64 value held in Bits.
 	KindFloat = "float"
 
+	// KindFloat32Word holds the unsigned decimal word of a binary32 parameter in Text.
+	KindFloat32Word = "float32 word"
+
 	// KindText is text held in Text.
 	KindText = "text"
 
@@ -67,7 +70,7 @@ const (
 	floatBits = 64
 )
 
-// Value is one typed value: a scalar, NULL or a list of values.
+// Value is one typed value, a scalar, NULL or a list of values.
 type Value struct {
 	// Kind identifies the value family.
 	Kind string
@@ -84,8 +87,8 @@ type Value struct {
 
 // Equal compares two values exactly and by kind.
 //
-// Floats compare by bits, so negative zero differs from zero and every NaN payload is
-// distinct. Decimals compare numerically, so 1.50 equals 1.5.
+// Binary64 storage treats all NaNs as equal and distinguishes the signs of zero. Decimals
+// compare numerically, so 1.50 equals 1.5.
 //
 // Takes other (Value) which is the value to compare with.
 //
@@ -187,7 +190,7 @@ func Boolean(truth bool) Value {
 
 // Scalar returns a value of a kind held in Text.
 //
-// Takes kind (string) which is KindDecimal, KindTime or KindInstant.
+// Takes kind (string) which identifies the representation.
 // Takes text (string) which is the exact spelling.
 //
 // Returns Value which holds it.

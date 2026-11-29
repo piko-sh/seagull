@@ -32,16 +32,23 @@ func TestCreateIndexOwnsKeysAndPreservesExistingDefinition(t *testing.T) {
 	t.Parallel()
 
 	builder, _ := setupBuilderWithTable("items", sqlmodel.Column{Name: "id"}, sqlmodel.Column{Name: "category"})
-	mutation := ast.NewCatalogueMutation(ast.MutationCreateIndex, "public", "items", ast.WithIndexDefinition("item_key", []string{"category", "id"}, true))
+	mutation := ast.NewSchemaChange(&ast.CreateIndex{
+		Table: sqlmodel.TableName{Schema: "public", Name: "items"},
+		Index: ast.NewIndex("item_key", []string{"category", "id"}, true, false),
+	})
 	mutation.Origin = sqlmodel.MigrationOrigin{Filename: "001_items.up.sql", Statement: 2}
-	require.NoError(t, builder.applyCreateIndex(mutation))
+	require.NoError(t, builder.applyMutation(t.Context(), mutation))
 	table := builder.Catalogue().LookupTable("public", "items")
 	require.Len(t, table.Indexes, 1)
 	require.Equal(t, mutation.Origin, table.Indexes[0].Origin)
-	mutation.Index.Columns[0] = "id"
+	mutation.Op.(*ast.CreateIndex).Index.Columns[0] = "id"
 	require.Equal(t, []string{"category", "id"}, table.Indexes[0].Columns)
-	repeated := ast.NewCatalogueMutation(ast.MutationCreateIndex, "public", "items", ast.WithIndexDefinition("item_key", []string{"id"}, false), ast.WithIfNotExists(true))
-	require.NoError(t, builder.applyCreateIndex(repeated))
+	repeated := ast.NewSchemaChange(&ast.CreateIndex{
+		Table:       sqlmodel.TableName{Schema: "public", Name: "items"},
+		Index:       ast.NewIndex("item_key", []string{"id"}, false, false),
+		IfNotExists: true,
+	})
+	require.NoError(t, builder.applyMutation(t.Context(), repeated))
 	require.Len(t, table.Indexes, 1)
 	require.Equal(t, []string{"category", "id"}, table.Indexes[0].Columns)
 	require.True(t, table.Indexes[0].IsUnique)
@@ -86,9 +93,13 @@ func TestDropIndexRespectsSchemaSearchOrderAndTableOwnership(t *testing.T) {
 			second := &sqlmodel.Table{Name: "other", Schema: "later", Indexes: []sqlmodel.Index{{Name: "shared_key", Columns: []string{"id"}}}}
 			builder.catalogue.Schemas["later"] = &sqlmodel.Schema{Name: "later", Tables: map[string]*sqlmodel.Table{"other": second}}
 			builder.catalogue.SearchPath = []string{"public", "later"}
-			mutation := ast.NewCatalogueMutation(ast.MutationDropIndex, testCase.schemaName, testCase.tableName, ast.WithNewName("shared_key"))
+			mutation := ast.NewSchemaChange(&ast.DropIndex{
+				Index:     sqlmodel.TableName{Schema: testCase.schemaName, Name: "shared_key"},
+				Table:     sqlmodel.TableName{Schema: testCase.schemaName, Name: testCase.tableName},
+				DropGuard: ast.DropGuard{IfExists: false},
+			})
 
-			require.NoError(t, builder.applyDropIndex(mutation))
+			require.NoError(t, builder.applyMutation(t.Context(), mutation))
 
 			require.Equal(t, testCase.wantFirst, first.Indexes)
 			require.Len(t, second.Indexes, testCase.wantSecond)
@@ -141,8 +152,7 @@ func TestDroppingAColumnFollowsTheIndexPolicy(t *testing.T) {
 			table := builder.Catalogue().LookupTable("public", "items")
 			table.Indexes = testCase.indexes
 			shared := slices.Clone(testCase.indexes[0].Columns)
-			mutation := ast.NewCatalogueMutation(ast.MutationAlterTableDropColumn, "public", "items",
-				ast.WithColumnName("category"), ast.WithDroppedColumnIndexes(testCase.policy))
+			mutation := &ast.DropColumn{AlterTableTarget: ast.AlterTable("public", "items"), Name: "category", Indexes: testCase.policy}
 
 			err := builder.applyAlterTableDropColumn(mutation)
 
@@ -166,7 +176,7 @@ func TestColumnRenameUpdatesInheritedIndexKeys(t *testing.T) {
 	child := &sqlmodel.Table{Name: "child", Schema: "public", Columns: []sqlmodel.Column{{Name: "id"}}, Indexes: []sqlmodel.Index{{Name: "child_key", Columns: []string{"id"}}}}
 	builder.catalogue.Schemas["public"].Tables["child"] = child
 	builder.recordInheritance(child, []*sqlmodel.Table{parent}, map[string]struct{}{})
-	mutation := ast.NewCatalogueMutation(ast.MutationAlterTableRenameColumn, "public", "items", ast.WithColumnName("id"), ast.WithNewName("renamed"))
+	mutation := &ast.RenameColumn{AlterTableTarget: ast.AlterTable("public", "items"), From: "id", To: "renamed"}
 	require.NoError(t, builder.applyAlterTableRenameColumn(mutation))
 	require.Equal(t, []string{"renamed"}, parent.Indexes[0].Columns)
 	require.Equal(t, []string{"renamed"}, child.Indexes[0].Columns)
@@ -181,7 +191,7 @@ func TestColumnDropRemovesInheritedIndexesWithoutTouchingIndependentKeys(t *test
 	child := &sqlmodel.Table{Name: "child", Schema: "public", Columns: []sqlmodel.Column{{Name: "id"}, {Name: "category"}}, Indexes: []sqlmodel.Index{{Name: "child_key", Columns: []string{"category"}}, {Name: "independent_key", Columns: []string{"id"}}}}
 	builder.catalogue.Schemas["public"].Tables["child"] = child
 	builder.recordInheritance(child, []*sqlmodel.Table{parent}, map[string]struct{}{})
-	mutation := ast.NewCatalogueMutation(ast.MutationAlterTableDropColumn, "public", "items", ast.WithColumnName("category"), ast.WithDroppedColumnIndexes(ast.ColumnIndexesDrop))
+	mutation := &ast.DropColumn{AlterTableTarget: ast.AlterTable("public", "items"), Name: "category", Indexes: ast.ColumnIndexesDrop}
 	require.NoError(t, builder.applyAlterTableDropColumn(mutation))
 	require.Empty(t, parent.Indexes)
 	require.Equal(t, []sqlmodel.Index{{Name: "independent_key", Columns: []string{"id"}}}, child.Indexes)
@@ -195,8 +205,12 @@ func TestIndexNamesRemainIndependentAcrossSchemas(t *testing.T) {
 	parent.Indexes = []sqlmodel.Index{{Name: "shared_key", Columns: []string{"id"}}}
 	other := &sqlmodel.Table{Name: "other", Schema: "later", Columns: []sqlmodel.Column{{Name: "id"}}}
 	builder.catalogue.Schemas["later"] = &sqlmodel.Schema{Name: "later", Tables: map[string]*sqlmodel.Table{"other": other}}
-	mutation := ast.NewCatalogueMutation(ast.MutationCreateIndex, "later", "other", ast.WithIndexDefinition("shared_key", []string{"id"}, true), ast.WithIfNotExists(true))
-	require.NoError(t, builder.applyCreateIndex(mutation))
+	mutation := ast.NewSchemaChange(&ast.CreateIndex{
+		Table:       sqlmodel.TableName{Schema: "later", Name: "other"},
+		Index:       ast.NewIndex("shared_key", []string{"id"}, true, false),
+		IfNotExists: true,
+	})
+	require.NoError(t, builder.applyMutation(t.Context(), mutation))
 	require.Len(t, other.Indexes, 1)
 	require.True(t, other.Indexes[0].IsUnique)
 	require.False(t, parent.Indexes[0].IsUnique)
@@ -207,11 +221,14 @@ func TestCreateIndexIfNotExistsSharesNamesWithRelations(t *testing.T) {
 
 	builder, _ := setupBuilderWithTable("items", sqlmodel.Column{Name: "id"})
 	table := builder.Catalogue().LookupTable("public", "items")
-	mutation := ast.NewCatalogueMutation(ast.MutationCreateIndex, "public", "items",
-		ast.WithIndexDefinition("items", []string{"id"}, false), ast.WithIfNotExists(true))
-	mutation.IndexScope = ast.IndexNamesInRelations
+	mutation := ast.NewSchemaChange(&ast.CreateIndex{
+		Table:       sqlmodel.TableName{Schema: "public", Name: "items"},
+		Index:       ast.NewIndex("items", []string{"id"}, false, false),
+		IfNotExists: true,
+	})
+	mutation.Op.(*ast.CreateIndex).IndexScope = ast.IndexNamesInRelations
 
-	require.NoError(t, builder.applyCreateIndex(mutation))
+	require.NoError(t, builder.applyMutation(t.Context(), mutation))
 
 	require.Empty(t, table.Indexes, "a table of the index's name makes IF NOT EXISTS skip it")
 }
@@ -223,7 +240,11 @@ func TestDroppingAnIndexDropsTheUniqueConstraintItBacks(t *testing.T) {
 	table := builder.Catalogue().LookupTable("public", "items")
 	table.Constraints = []sqlmodel.Constraint{{Name: "items_id_key", Kind: sqlmodel.ConstraintUnique, Columns: []string{"id"}}}
 
-	require.NoError(t, builder.applyDropIndex(ast.NewCatalogueMutation(ast.MutationDropIndex, "", "", ast.WithNewName("items_id_key"))))
+	require.NoError(t, builder.applyMutation(t.Context(), ast.NewSchemaChange(&ast.DropIndex{
+		Index:     sqlmodel.TableName{Schema: "", Name: "items_id_key"},
+		Table:     sqlmodel.TableName{},
+		DropGuard: ast.DropGuard{IfExists: false},
+	})))
 
 	require.Empty(t, table.Constraints)
 }

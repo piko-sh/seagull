@@ -7,6 +7,13 @@
     "OutputColumns": [
       {
         "Name": "team_id",
+        "Origin": {
+          "Column": "team_id",
+          "Table": {
+            "Name": "team_members",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int4",
@@ -30,6 +37,10 @@
       }
     ],
     "ReadOnly": true,
+    "RowShape": {
+      "Grouped": true,
+      "ItemsShapeRows": true
+    },
     "SQL": "-- sgl.query(name: TeamRosters, command: many)\nSELECT team_id, array_agg(name) AS member_names FROM team_members GROUP BY team_id;",
     "Template": "SELECT ⟨c0:team_id⟩, ⟨c1 aliased:array_agg(name)⟩ AS member_names FROM team_members GROUP BY team_id;"
   }

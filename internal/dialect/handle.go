@@ -20,11 +20,11 @@ package dialect
 
 import "seagull.sh/seagull/internal/sqlmodel"
 
-// Dialect is a SQL dialect as the generator and the tools around it hold one: the facts
-// generated code reads about it, and how it names its types.
+// Dialect is a SQL dialect as the generator and the tools around it hold one, made of the
+// facts generated code reads about it and how it names its types.
 //
 // A built-in engine's New and the registry's New make one. The zero Dialect holds no
-// dialect: the generator refuses it, its Info is the zero Facts, and every type it names
+// dialect. The generator refuses it, its Info is the zero Facts, and every type it names
 // is of the unknown category.
 //
 // Dialect implements TypeNormaliserPort for use with live schema sources.
@@ -43,7 +43,7 @@ func (handle Dialect) Info() Facts {
 		return Facts{}
 	}
 	info := handle.port.Info()
-	return info.Facts()
+	return info.Facts.Clone()
 }
 
 // NormaliseTypeName converts a dialect-specific type name and optional modifiers

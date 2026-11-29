@@ -28,12 +28,6 @@ import (
 	"case_runner/db"
 )
 
-const schema = `CREATE TABLE documents (
-    id INTEGER PRIMARY KEY,
-    data JSON
-);
-`
-
 const document = `{"b": [1, 2.50], "a": "<é & 😀>"}`
 
 const seed = `INSERT INTO documents (id, data) VALUES (1, '{"b": [1, 2.50], "a": "<é & 😀>"}')`
@@ -102,7 +96,7 @@ func run() error {
 	}
 	defer conn.Close()
 	conn.SetMaxOpenConns(1)
-	if _, err = conn.ExecContext(ctx, schema); err != nil {
+	if err = applyCaseMigrations(ctx, conn); err != nil {
 		return err
 	}
 	queries := db.New(conn)

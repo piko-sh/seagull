@@ -32,6 +32,7 @@ import (
 	"seagull.sh/seagull/internal/emit/emitkit"
 	"seagull.sh/seagull/internal/gogen"
 	"seagull.sh/seagull/internal/gogen/goast"
+	"seagull.sh/seagull/internal/gomodel"
 	"seagull.sh/seagull/internal/gotypes"
 	"seagull.sh/seagull/internal/preset"
 	"seagull.sh/seagull/internal/sqlmodel"
@@ -41,29 +42,34 @@ const importSQL = "database/sql"
 
 var dollar = dialect.PlaceholderSigil{Prefix: "$", Suffix: "", TypeSeparator: "", Kind: dialect.PlaceholderNumbered}
 
-type namedBinder struct{}
-
-func (namedBinder) Bind(access ast.Expr, parameter *sqlmodel.QueryParameter, _ *goast.ImportTracker) ast.Expr {
-	return goastutil.CallExpr(goastutil.SelectorExpr("driver", "Named"), goastutil.StrLit(parameter.Name), access)
+func namedRules() gogen.BindRules {
+	return gogen.BindRules{{
+		Name:    "Named",
+		Sites:   gogen.BindValue,
+		Applies: func(*sqlmodel.QueryParameter) bool { return true },
+		Wrap: func(access ast.Expr, parameter *sqlmodel.QueryParameter, _ gogen.BindTarget) ast.Expr {
+			return goastutil.CallExpr(goastutil.SelectorExpr("driver", "Named"), goastutil.StrLit(parameter.Name), access)
+		},
+	}}
 }
 
 var statementParameters = []emitkit.DBTXParameter{
-	{Name: "ctx", Type: sqlmodel.GoType{Composite: nil, Package: "context", Name: "Context"}, Variadic: false},
-	{Name: "query", Type: sqlmodel.GoType{Composite: nil, Package: "", Name: "string"}, Variadic: false},
-	{Name: "args", Type: sqlmodel.GoType{Composite: nil, Package: "", Name: "any"}, Variadic: true},
+	{Name: "ctx", Type: gomodel.GoType{Composite: nil, Package: "context", Name: "Context"}, Variadic: false},
+	{Name: "query", Type: gomodel.GoType{Composite: nil, Package: "", Name: "string"}, Variadic: false},
+	{Name: "args", Type: gomodel.GoType{Composite: nil, Package: "", Name: "any"}, Variadic: true},
 }
 
 var placeholderPattern = regexp.MustCompile(`\$[0-9]+|\?[0-9]*|:[a-z_]+|\{[a-z_]+:[A-Za-z0-9]+\}`)
 
 func testRequest() *emit.Request {
-	settings := preset.DefaultSettings()
+	settings := preset.Default()
 	return &emit.Request{
 		Catalogue:         nil,
 		Types:             nil,
 		Package:           "db",
-		Style:             settings.Style,
+		Style:             preset.StyleOf(&settings, nil),
 		Queries:           nil,
-		DirectivePrefixes: settings.Prefixes.Accepted(),
+		DirectivePrefixes: preset.Prefixes(settings.Directives).Accepted(),
 		Naming:            emit.Naming{},
 		Dialect:           dialect.Facts{Name: "test", Family: "test"},
 	}
@@ -83,7 +89,7 @@ func question(numbered bool) dialect.PlaceholderSigil {
 
 func testDialectInfo(execution, positional dialect.PlaceholderSigil) dialect.Facts {
 	info := dialect.Facts{}
-	info.CommentPrefix = "--"
+	info.Comments.LinePrefix = "--"
 	info.Name = "test"
 	info.Family = "test"
 	info.Placeholders = dialect.Placeholders{
@@ -105,59 +111,67 @@ func testDialectInfo(execution, positional dialect.PlaceholderSigil) dialect.Fac
 
 func testDriver() *gogen.Driver {
 	return &gogen.Driver{
-		Binder:  nil,
-		Reader:  nil,
-		Helpers: nil,
-		Batch:   nil,
+		Binds:        nil,
+		Capabilities: gogen.Capabilities{},
+		Helpers:      nil,
+		Bulk:         nil,
 		Querier: emitkit.QuerierSpec{
 			Transactions: nil,
 			Connections:  emitkit.Connections{Reader: goast.IdentReader, Writer: goast.IdentWriter},
 			DBTX: []emitkit.DBTXMethod{
-				{Name: "ExecContext", Parameters: statementParameters, Results: []sqlmodel.GoType{{Composite: nil, Package: importSQL, Name: "Result"}, {Composite: nil, Package: "", Name: "error"}}},
-				{Name: "QueryContext", Parameters: statementParameters, Results: []sqlmodel.GoType{{Composite: nil, Package: importSQL, Name: "*Rows"}, {Composite: nil, Package: "", Name: "error"}}},
-				{Name: "QueryRowContext", Parameters: statementParameters, Results: []sqlmodel.GoType{{Composite: nil, Package: importSQL, Name: "*Row"}}},
+				{Name: "ExecContext", Parameters: statementParameters, Results: []gomodel.GoType{{Composite: nil, Package: importSQL, Name: "Result"}, {Composite: nil, Package: "", Name: "error"}}},
+				{Name: "QueryContext", Parameters: statementParameters, Results: []gomodel.GoType{{Composite: nil, Package: importSQL, Name: "*Rows"}, {Composite: nil, Package: "", Name: "error"}}},
+				{Name: "QueryRowContext", Parameters: statementParameters, Results: []gomodel.GoType{{Composite: nil, Package: importSQL, Name: "*Row"}}},
 			},
 			Replica:  false,
 			WrapDBTX: false,
 		},
 		Connection: gogen.Connection{
-			ExecResult:         &sqlmodel.GoType{Composite: nil, Package: importSQL, Name: "Result"},
+			ExecResult:         &gomodel.GoType{Composite: nil, Package: importSQL, Name: "Result"},
 			Query:              "QueryContext",
 			QueryRow:           "QueryRowContext",
 			Exec:               "ExecContext",
 			Reader:             goast.IdentReader,
 			Writer:             goast.IdentWriter,
 			CountScan:          "",
-			NoRows:             sqlmodel.GoType{Composite: nil, Package: importSQL, Name: "ErrNoRows"},
+			NoRows:             gomodel.GoType{Composite: nil, Package: importSQL, Name: "ErrNoRows"},
 			RowsAffectedErrors: true,
 		},
 		Lists: emitkit.ListExpand,
 	}
 }
 
-func testEmission(info dialect.Facts, mappings sqlmodel.GoTypeResolver, driver *gogen.Driver) *gogen.Emission {
+func testEmission(info dialect.Facts, mappings gomodel.GoTypeResolver, driver *gogen.Driver) *gogen.PackagePlan {
 	request := testRequest()
 	request.Package = "mypkg"
 	request.Dialect = info
 	request.Types = mappings
-	return gogen.NewEmission(request, driver)
+	return mustPlan(request, driver)
 }
 
-func indexedEmission(numbered bool) *gogen.Emission {
+func mustPlan(request *emit.Request, driver *gogen.Driver) *gogen.PackagePlan {
+	plan, err := gogen.NewPackagePlan(context.Background(), request, driver)
+	if err != nil {
+		panic(err)
+	}
+	return plan
+}
+
+func indexedEmission(numbered bool) *gogen.PackagePlan {
 	return testEmission(testDialectInfo(question(numbered), dialect.PlaceholderSigil{}), textMappings(), testDriver())
 }
 
-func textMappings() sqlmodel.GoTypeResolver {
+func textMappings() gomodel.GoTypeResolver {
 	return &gotypes.MappingTable{Mappings: []gotypes.Mapping{
 		{
 			SQLCategory: sqlmodel.TypeCategoryInteger,
-			NotNull:     sqlmodel.GoType{Composite: nil, Package: "", Name: "int64"},
-			Nullable:    sqlmodel.GoType{Composite: nil, Package: "", Name: "*int64"},
+			NotNull:     gomodel.GoType{Composite: nil, Package: "", Name: "int64"},
+			Nullable:    gomodel.GoType{Composite: nil, Package: "", Name: "*int64"},
 		},
 		{
 			SQLCategory: sqlmodel.TypeCategoryText,
-			NotNull:     sqlmodel.GoType{Composite: nil, Package: "", Name: "string"},
-			Nullable:    sqlmodel.GoType{Composite: nil, Package: "", Name: "*string"},
+			NotNull:     gomodel.GoType{Composite: nil, Package: "", Name: "string"},
+			Nullable:    gomodel.GoType{Composite: nil, Package: "", Name: "*string"},
 		},
 	}}
 }
@@ -179,39 +193,61 @@ func textParam(name string, number int) sqlmodel.QueryParameter {
 	}
 }
 
-func emitFile(ctx context.Context, emission *gogen.Emission, mappings sqlmodel.GoTypeResolver, filename string, queries []*sqlmodel.AnalysedQuery) (sqlmodel.GeneratedFile, error) {
+func emitFile(ctx context.Context, emission *gogen.PackagePlan, mappings gomodel.GoTypeResolver, filename string, queries []*sqlmodel.AnalysedQuery) (gomodel.GeneratedFile, error) {
 	emission.Request.Types = mappings
 	for _, query := range queries {
 		withTemplate(query)
 	}
 	emission.Request.Queries = queries
-	return emitQueryFile(ctx, emission, filename, queries)
+	plan, err := gogen.NewPackagePlan(ctx, emission.Request, emission.Driver)
+	if err != nil {
+		return gomodel.GeneratedFile{}, err
+	}
+	file, err := planQueryFile(plan, filename, queries)
+	if err != nil {
+		return gomodel.GeneratedFile{}, err
+	}
+	var tables gogen.LookupTables
+	tables.Collect(&file.tables)
+	return file.render(ctx, plan)
 }
 
-func dollarEmission() *gogen.Emission {
+func dollarEmission() *gogen.PackagePlan {
 	return testEmission(testDialectInfo(dollar, dialect.PlaceholderSigil{}), textMappings(), testDriver())
 }
 
-func bracedEmission() *gogen.Emission {
+func bracedEmission() *gogen.PackagePlan {
 	braced := dialect.PlaceholderSigil{Prefix: "{", Suffix: "}", TypeSeparator: ":", Kind: dialect.PlaceholderNamed}
 	return testEmission(testDialectInfo(braced, dollar), textMappings(), testDriver())
 }
 
-func namedEmission(numbered bool) *gogen.Emission {
+func namedEmission(numbered bool) *gogen.PackagePlan {
 	driver := testDriver()
-	driver.Binder = namedBinder{}
+	driver.Binds = namedRules()
 	return testEmission(testDialectInfo(question(numbered), dialect.PlaceholderSigil{}), textMappings(), driver)
 }
 
-func emitQueriesFor(ctx context.Context, emission *gogen.Emission, queries []*sqlmodel.AnalysedQuery) ([]sqlmodel.GeneratedFile, error) {
+func emitQueriesFor(ctx context.Context, emission *gogen.PackagePlan, queries []*sqlmodel.AnalysedQuery) ([]gomodel.GeneratedFile, error) {
 	for _, query := range queries {
 		withTemplate(query)
 	}
 	emission.Request.Queries = queries
-	return emitQueries(ctx, emission)
+	plan, err := gogen.NewPackagePlan(ctx, emission.Request, emission.Driver)
+	if err != nil {
+		return nil, err
+	}
+	files, err := emitQueries(ctx, plan, &packageDeclarations{})
+	if err != nil {
+		return nil, err
+	}
+	if len(queries) == 0 {
+		return files, nil
+	}
+	helpers, err := sharedHelperFiles(ctx, plan)
+	return append(files, helpers...), err
 }
 
-func queryNamesFor(ctx context.Context, queries []*sqlmodel.AnalysedQuery) (sqlmodel.GeneratedFile, error) {
+func queryNamesFor(ctx context.Context, queries []*sqlmodel.AnalysedQuery) (gomodel.GeneratedFile, error) {
 	emission := testEmission(testDialectInfo(dollar, dialect.PlaceholderSigil{}), textMappings(), testDriver())
 	emission.Request.Package = "generated"
 	for _, query := range queries {
@@ -219,7 +255,11 @@ func queryNamesFor(ctx context.Context, queries []*sqlmodel.AnalysedQuery) (sqlm
 	}
 	emission.Request.Queries = queries
 	emission.Request.Style.QueryNames = emit.QueryNames{Enabled: true, File: "query_names.go", Function: "QueryName"}
-	return queryNamesFile(ctx, emission)
+	plan, err := gogen.NewPackagePlan(ctx, emission.Request, emission.Driver)
+	if err != nil {
+		return gomodel.GeneratedFile{}, err
+	}
+	return queryNamesFile(ctx, plan)
 }
 
 func sqlText(value string) sqlmodel.SQLSegment {

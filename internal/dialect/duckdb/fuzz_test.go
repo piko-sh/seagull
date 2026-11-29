@@ -43,5 +43,7 @@ func FuzzLexicalProfile(f *testing.F) {
 }
 
 func TestFuzzCorpusAudit(t *testing.T) {
-	dialecttest.AuditFuzzCorpus(t, func() dialect.DialectPort { return duckdb.New() }, "testdata")
+	dialecttest.AuditFuzzCorpus(t, func(serverVersion string) dialect.DialectPort {
+		return duckdb.New(duckdb.Options.WithServerVersion(serverVersion))
+	}, "testdata")
 }

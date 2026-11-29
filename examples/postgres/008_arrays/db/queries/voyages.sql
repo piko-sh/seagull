@@ -6,7 +6,7 @@ SELECT id, boat, ports, catch_kg, sightings FROM voyages ORDER BY id;
 
 -- sgl.query(VoyagesCallingAt, many)
 -- $1 as sgl.param(port)
-SELECT boat, ports[1] AS first_port, cardinality(ports) AS stops
+SELECT boat, ports[1] AS first_port, cardinality(ports)::bigint AS stops
 FROM voyages
 WHERE $1::text = ANY(ports)
 ORDER BY id;

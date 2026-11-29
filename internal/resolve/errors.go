@@ -24,6 +24,7 @@ import (
 	"fmt"
 
 	"seagull.sh/seagull/internal/diag"
+	"seagull.sh/seagull/internal/dialect"
 	"seagull.sh/seagull/internal/dialect/ast"
 	"seagull.sh/seagull/internal/fault"
 )
@@ -44,7 +45,7 @@ type Span struct {
 	// Start is the byte offset of the first byte.
 	Start int
 
-	// End is the byte offset one past the last byte; zero when the span is unknown.
+	// End is the byte offset one past the last byte, or zero when the span is unknown.
 	End int
 }
 
@@ -66,6 +67,9 @@ type Error struct {
 	// Suggestion is the name the query most likely meant, or empty.
 	Suggestion string
 
+	// Subject is the object the problem is about, or the zero Subject.
+	Subject diag.Subject
+
 	// Span locates the problem in the statement, or is zero when unknown.
 	Span Span
 
@@ -86,6 +90,7 @@ func newError(code string, format string, arguments ...any) *Error {
 		Message:    fmt.Sprintf(format, arguments...),
 		Suggestion: "",
 		Span:       Span{Start: 0, End: 0},
+		Subject:    diag.Subject{},
 		Severity:   diag.SeverityWarning,
 	}
 }
@@ -107,6 +112,29 @@ func (e *Error) withSuggestion(suggestion string) *Error {
 	return e
 }
 
+// about records the object the problem is about.
+//
+// Takes kind (diag.SubjectKind) which is the sort of object.
+// Takes name (string) which is its name as the query writes it.
+//
+// Returns *Error which is the error, for chaining.
+func (e *Error) about(kind diag.SubjectKind, name string) *Error {
+	e.Subject = diag.About(kind, name)
+	return e
+}
+
+// unresolved identifies the name that resolution failed to bind and its cause.
+//
+// Takes kind (diag.SubjectKind) which identifies the object.
+// Takes name (string) which is its name in the query.
+// Takes reason (diag.ResolutionReason) which explains the lookup failure.
+//
+// Returns *Error which carries the subject.
+func (e *Error) unresolved(kind diag.SubjectKind, name string, reason diag.ResolutionReason) *Error {
+	e.Subject = diag.Subject{Kind: kind, Name: name, Reason: reason}
+	return e
+}
+
 // withSeverity sets how serious the problem is.
 //
 // Takes severity (diag.ErrorSeverity) which is the severity.
@@ -117,8 +145,9 @@ func (e *Error) withSeverity(severity diag.ErrorSeverity) *Error {
 	return e
 }
 
-// ExtractErrorCode returns the diagnostic code a resolution failure carries: the code of
-// the Error it is or wraps, or the expression-type code for a failure that carries none.
+// ExtractErrorCode returns the diagnostic code a resolution failure carries. That is the
+// code of the Error it is or wraps, or the expression-type code for a failure that
+// carries none.
 //
 // Takes err (error) which is the failure.
 //
@@ -138,8 +167,9 @@ func depthLimitError(format string, arguments ...any) *Error {
 	return newError(diag.CodeDepthLimit, format, arguments...)
 }
 
-// asError returns a failure as a resolution Error: the Error it is or wraps, or, for a
-// failure that carries no code, one reported as an expression that could not be typed.
+// asError returns a failure as a resolution Error. That is the Error it is or wraps, or,
+// for a failure that carries no code, one reported as an expression that could not be
+// typed.
 //
 // Takes err (error) which is the failure.
 //
@@ -154,7 +184,7 @@ func asError(err error) *Error {
 // locatedAt returns a failure placed at a span the dialect recorded, when it has no place
 // of its own. The failure is copied, never changed, as some are shared.
 //
-// Takes err (error) which is the failure; nil stays nil.
+// Takes err (error) which is the failure. Nil stays nil.
 // Takes span (ast.Span) which is where the expression that failed is written.
 //
 // Returns error which is the failure, placed where it could be.
@@ -174,14 +204,14 @@ func locatedAt(err error, span ast.Span) error {
 // interrupted reports whether a failure is a context being cancelled or running out of
 // time, which stops the analysis rather than being reported as a problem with the query.
 //
-// Takes err (error) which is the failure; nil is no interruption.
+// Takes err (error) which is the failure. Nil is no interruption.
 //
 // Returns bool which is true for an interruption.
 func interrupted(err error) bool {
 	return errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)
 }
 
-// contextFailure returns why a context is done: its error, joined by its cause when the
+// contextFailure returns why a context is done, as its error joined by its cause when the
 // cause says more.
 //
 // Returns error which matches the context's error and its cause, or nil while the context
@@ -205,7 +235,7 @@ func contextFailure(ctx context.Context) error {
 // recovered is a problem to report where the query asks for what failed. Any other error
 // means the dialect has no opinion, and the analyser carries on without its answer.
 //
-// Takes err (error) which is the dialect's error; nil means it returned none.
+// Takes err (error) which is the dialect's error. Nil means it returned none.
 // Takes subject (string) which names what the dialect was asked to resolve, such as
 // `function "lower"`.
 //
@@ -222,6 +252,8 @@ func engineFailure(ctx context.Context, err error, subject string) (*Error, erro
 	case errors.Is(err, fault.ErrPanic):
 		return newError(diag.CodeRecoveredPanic, "the dialect failed to resolve %s: %v", subject, err).
 			withSeverity(diag.SeverityError), nil
+	case errors.Is(err, dialect.ErrArgumentsRefused):
+		return newError(diag.CodeUnknownFunction, "%s: %v", subject, err).withSeverity(diag.SeverityError), nil
 	default:
 		return nil, nil
 	}

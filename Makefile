@@ -67,6 +67,10 @@ test-short: ## Run the library and CLI tests with -short
 test-race: ## Run the library and CLI tests under the race detector
 	@$(HACK_DIR)/test/test.sh race
 
+.PHONY: test-timing
+test-timing: ## Run the wall-clock scaling checks alone, one test at a time
+	@$(HACK_DIR)/test/test.sh timing
+
 .PHONY: test-golden
 test-golden: ## Compare the golden snapshots
 	@$(HACK_DIR)/test/test.sh golden
@@ -114,6 +118,16 @@ test-coverage-cli-total: ## Report CLI statement coverage
 .PHONY: test-update-badges
 test-update-badges: ## Re-measure coverage and rewrite the README shields
 	@$(HACK_DIR)/test/coverage.sh update-badges
+
+##@ Benchmark
+
+.PHONY: bench-runtime
+bench-runtime: ## Benchmark the generated code on every driver. ARGS=live adds the live suites; flags such as -count=6 pass through
+	@$(HACK_DIR)/test/bench.sh runtime $(ARGS)
+
+.PHONY: bench-generator
+bench-generator: ## Benchmark the generator. ARGS passes flags such as -count=6 or -bench=Generate through
+	@$(HACK_DIR)/test/bench.sh generator $(ARGS)
 
 ##@ Lint
 
@@ -176,6 +190,22 @@ generate-config-schema: ## Regenerate the config JSON Schema
 generate-config-schema-validate: ## Check the committed config JSON Schema is current
 	@$(HACK_DIR)/generate/config-schema.sh --validate
 
+.PHONY: generate-analysis-schema
+generate-analysis-schema: ## Regenerate the SQL analysis JSON Schema
+	@$(HACK_DIR)/generate/config-schema.sh --analysis
+
+.PHONY: generate-analysis-schema-validate
+generate-analysis-schema-validate: ## Check the committed SQL analysis schema
+	@$(HACK_DIR)/generate/config-schema.sh --analysis --validate
+
+.PHONY: generate-checks
+generate-checks: ## Regenerate the suite adapters and fuzz campaign list
+	@$(HACK_DIR)/generate/checks.sh
+
+.PHONY: generate-checks-validate
+generate-checks-validate: ## Check that the suite adapters and fuzz list are current
+	@$(HACK_DIR)/generate/checks.sh --validate
+
 .PHONY: generate-examples
 generate-examples: ## Regenerate the example projects' generated code
 	@$(HACK_DIR)/generate/examples.sh
@@ -198,7 +228,7 @@ generate-tutorials-validate: ## Check the committed tutorial checkpoints are cur
 check: lint-vet lint-vet-tags lint-go lint-scripts go-mod-verify generate-all-validate ## Every gate that does not run a test suite
 
 .PHONY: check-all
-check-all: check test test-compile ## check plus the test suites and compile suite
+check-all: check test test-timing test-compile ## check plus the test suites, timing lane and compile suite
 
 ##@ Clean
 

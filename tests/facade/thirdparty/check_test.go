@@ -154,3 +154,5 @@ func TestCheckAcceptsWhatTheEmitterGenerates(t *testing.T) {
 
 	require.Empty(t, thirdparty.New().Check(request))
 }
+
+func (nameResolver) Override(*dialect.TypeDeclaration, *dialect.SQLType) *seagull.GoType { return nil }

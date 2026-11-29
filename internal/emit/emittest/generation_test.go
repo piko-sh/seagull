@@ -35,8 +35,8 @@ import (
 	"seagull.sh/seagull/internal/dialect/postgres"
 	"seagull.sh/seagull/internal/emit"
 	"seagull.sh/seagull/internal/fault"
+	"seagull.sh/seagull/internal/gomodel"
 	"seagull.sh/seagull/internal/logging"
-	"seagull.sh/seagull/internal/sqlmodel"
 )
 
 const (
@@ -67,7 +67,7 @@ func recordedSubject(t *testing.T, engine dialect.DialectPort, generations map[s
 	return current
 }
 
-func generatedFiles(files ...sqlmodel.GeneratedFile) *caseResult {
+func generatedFiles(files ...gomodel.GeneratedFile) *caseResult {
 	generated := &app.Result{Header: recordedHeader, Files: files}
 	return &caseResult{generated: generated, again: generated, reversed: generated}
 }
@@ -77,8 +77,8 @@ func refusedGeneration(code, message string) *caseResult {
 	return &caseResult{generated: &app.Result{Header: recordedHeader, Diagnostics: []diag.SourceError{refusal}}}
 }
 
-func goFile(name, source string) sqlmodel.GeneratedFile {
-	return sqlmodel.GeneratedFile{Name: name, Content: []byte(recordedHeader + "\n\n" + source)}
+func goFile(name, source string) gomodel.GeneratedFile {
+	return gomodel.GeneratedFile{Name: name, Content: []byte(recordedHeader + "\n\n" + source)}
 }
 
 func replaced(t *testing.T, source, fragment, replacement string) string {

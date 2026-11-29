@@ -19,11 +19,11 @@
 // Package diag defines the diagnostics Seagull reports against SQL sources.
 //
 // A SourceError carries a stable code (Q001 onwards), a severity and the file, line and
-// column it was raised at. Severity decides whether generation is blocked: errors stop
-// it, warnings and hints do not. The codes are listed in diagnostic_codes.go and never
-// reused.
+// column it was raised at. Severity decides whether generation is blocked. Errors stop
+// it, but warnings and hints do not. The codes are listed in diagnostic_codes.go and
+// never reused.
 //
 // Present lays a diagnostic out for display, with its source line and carets under the
-// span, and WriteText prints the result for a terminal. Neither reads a file: the caller
-// supplies the source line, so every front end renders diagnostics the same way.
+// span, and WriteText prints the result for a terminal. Neither reads a file, because the
+// caller supplies the source line, so every front end renders diagnostics the same way.
 package diag

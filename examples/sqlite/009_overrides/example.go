@@ -31,21 +31,22 @@ import (
 // run fills a chip shop menu and reads it back. Four overrides replace the Go types
 // Seagull would infer:
 //
-//   - sgl.yaml's types.overrides gives menu_items.status the type menu.Status;
+//   - sgl.yaml's types.overrides gives menu_items.status the type menu.Status.
 //   - sgl.column(menu_items.price_pence, go_type: ...) in the migration gives price_pence
-//     the type menu.Pence in every query that returns the column as it is;
+//     the type menu.Pence in every query that returns the column as it is.
 //   - sgl.column(kcal, type: integer) in ListMenu types json_extract, which is any by
-//     default because its type depends on the document;
+//     default because its type depends on the document.
 //   - in CheapestPerSection, MIN(price_pence) is a new value, so the migration's override
-//     no longer applies and the aggregate could be NULL; sgl.column(cheapest, go_type:
+//     no longer applies and the aggregate could be NULL. sgl.column(cheapest, go_type:
 //     ..., nullable: false) makes it menu.Pence again, as every group has a row.
 //
 // Column overrides also reach models.go and the parameters bound to those columns, so
 // AddItemParams takes a menu.Status and a menu.Pence.
 //
-// sgl vet catches mistakes in overrides: Q036 for a query override naming a column the
-// query does not return, Q037 for an override naming a table column that does not exist,
-// Q038 for type: and go_type: together, and Q049 for a go_type the generator cannot use.
+// sgl vet catches mistakes in overrides, reporting Q036 for a query override naming a
+// column the query does not return, Q037 for an override naming a table column that does
+// not exist, Q038 for type: and go_type: together, and Q049 for a go_type the generator
+// cannot use.
 //
 // Takes database (*sql.DB) which is a migrated database.
 // Takes output (io.Writer) which receives the menu and the cheapest item per section.

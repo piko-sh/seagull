@@ -7,6 +7,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "duckdb_types",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int4",
@@ -19,6 +26,13 @@
       {
         "Name": "tiny_val",
         "Nullable": true,
+        "Origin": {
+          "Column": "tiny_val",
+          "Table": {
+            "Name": "duckdb_types",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int1",
@@ -31,6 +45,13 @@
       {
         "Name": "small_val",
         "Nullable": true,
+        "Origin": {
+          "Column": "small_val",
+          "Table": {
+            "Name": "duckdb_types",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int2",
@@ -43,6 +64,13 @@
       {
         "Name": "big_val",
         "Nullable": true,
+        "Origin": {
+          "Column": "big_val",
+          "Table": {
+            "Name": "duckdb_types",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int8",
@@ -55,6 +83,13 @@
       {
         "Name": "huge_val",
         "Nullable": true,
+        "Origin": {
+          "Column": "huge_val",
+          "Table": {
+            "Name": "duckdb_types",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "hugeint",
@@ -67,6 +102,13 @@
       {
         "Name": "utiny_val",
         "Nullable": true,
+        "Origin": {
+          "Column": "utiny_val",
+          "Table": {
+            "Name": "duckdb_types",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "utinyint",
@@ -80,6 +122,13 @@
       {
         "Name": "usmall_val",
         "Nullable": true,
+        "Origin": {
+          "Column": "usmall_val",
+          "Table": {
+            "Name": "duckdb_types",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "usmallint",
@@ -93,6 +142,13 @@
       {
         "Name": "uint_val",
         "Nullable": true,
+        "Origin": {
+          "Column": "uint_val",
+          "Table": {
+            "Name": "duckdb_types",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "uinteger",
@@ -106,6 +162,13 @@
       {
         "Name": "ubig_val",
         "Nullable": true,
+        "Origin": {
+          "Column": "ubig_val",
+          "Table": {
+            "Name": "duckdb_types",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "ubigint",
@@ -119,6 +182,13 @@
       {
         "Name": "blob_val",
         "Nullable": true,
+        "Origin": {
+          "Column": "blob_val",
+          "Table": {
+            "Name": "duckdb_types",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "binary",
           "EngineName": "blob"
@@ -130,6 +200,13 @@
       {
         "Name": "ts_s",
         "Nullable": true,
+        "Origin": {
+          "Column": "ts_s",
+          "Table": {
+            "Name": "duckdb_types",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "temporal",
           "EngineName": "timestamp_s",
@@ -142,6 +219,13 @@
       {
         "Name": "ts_ms",
         "Nullable": true,
+        "Origin": {
+          "Column": "ts_ms",
+          "Table": {
+            "Name": "duckdb_types",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "temporal",
           "EngineName": "timestamp_ms",
@@ -154,6 +238,13 @@
       {
         "Name": "ts_ns",
         "Nullable": true,
+        "Origin": {
+          "Column": "ts_ns",
+          "Table": {
+            "Name": "duckdb_types",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "temporal",
           "EngineName": "timestamp_ns",

@@ -18,10 +18,10 @@
 
 // Package emit_driver_pgx is the emitter for pgx v5's native interfaces.
 //
-// The code it generates calls pgx directly rather than through database/sql: Exec, Query
-// and QueryRow, with SendBatch for batches and CopyFrom for bulk loads. Seagull does not
-// import pgx itself; the generated source refers to pgx's types, so the application's
-// module requires github.com/jackc/pgx/v5. [New] returns the emitter as an
+// The code it generates calls pgx directly rather than through database/sql, using Exec,
+// Query and QueryRow, with SendBatch for batches and CopyFrom for bulk loads. Seagull
+// does not import pgx itself. The generated source refers to pgx's types, so the
+// application's module requires github.com/jackc/pgx/v5. [New] returns the emitter as an
 // emit.EmitterPort for seagull.WithEmitter.
 //
 // # Choosing it
@@ -30,12 +30,12 @@
 // such as PostgreSQL, CockroachDB or TimescaleDB. For the standard database/sql
 // interfaces, which work with every dialect, choose emit_driver_databasesql, and for
 // clickhouse-go v2's native interface choose emit_driver_clickhouse. In sgl.yaml it is
-// go.driver: pgx.
+// chosen with go.driver set to pgx.
 //
 // # Generated code
 //
 // The generated DBTX is satisfied by a *pgxpool.Pool, a *pgx.Conn or a pgx.Tx. The
-// querier offers New, WithTx and RunInTx; it has no NewWithReplica and no prepared.go,
+// querier offers New, WithTx and RunInTx. It has no NewWithReplica and no prepared.go,
 // since pgx keeps its own statement cache. A batch query sends one statement per item in
 // a pgx.Batch, and a copyfrom query uses COPY. A slice parameter binds as one array
 // argument, its IN list written as = ANY($1), so pgx caches one prepared statement per

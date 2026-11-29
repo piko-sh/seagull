@@ -21,12 +21,13 @@
 // It holds what both the analyser and the migration run time need without the directive
 // semantics. SQL text is read under a dialect's Lexicon, its sqllex rules and directive
 // comment prefix, so a comment opener inside a string, a quoted identifier, a
-// dollar-quoted body or a block comment is never taken for a directive: the directive
-// comments of a text, the scan of a migration's directives (no_transaction, read-only and
-// column overrides, misplaced query headers, foreign prefixes), StripDirectives, which
-// removes directive comment lines from a query, and FormatSource, which rewrites
-// directives into their canonical form. The argument grammar inside a directive call is
-// Seagull's own, with its own small lexer and call-argument parser, and ValidateCall
-// checks a parsed call against the arguments its directive accepts, so ParseMigration can
-// report what is wrong with a migration's directives without the directive package.
+// dollar-quoted body or a block comment is never taken for a directive. This covers the
+// directive comments of a text, the scan of a migration's directives (no_transaction,
+// read-only and column overrides, misplaced query headers, foreign prefixes),
+// StripDirectives, which removes directive comment lines from a query, and FormatSource,
+// which rewrites directives into their canonical form. The argument grammar inside a
+// directive call is Seagull's own, with its own small lexer and call-argument parser, and
+// ValidateCall checks a parsed call against the arguments its directive accepts, so
+// ParseMigration can report what is wrong with a migration's directives without the
+// directive package.
 package syntax

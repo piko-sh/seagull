@@ -417,8 +417,8 @@ func (l *Lexer) locate(offset int) (physicalLine, column int) {
 }
 
 // SigilForm is the shape of a parameter anchor the lexer recognises at the start of a
-// line: the text that opens it and, for a form that encloses its name, the text that
-// closes it.
+// line. It holds the text that opens the anchor and, for a form that encloses its name,
+// the text that closes it.
 type SigilForm struct {
 	// Prefix opens the anchor, such as "$", ":" or "{".
 	Prefix string

@@ -57,7 +57,7 @@ const (
 	// KeywordArgumentInt accepts an integer literal.
 	KeywordArgumentInt
 
-	// KeywordArgumentIdentifier accepts a bare identifier; when AllowedValues is set the
+	// KeywordArgumentIdentifier accepts a bare identifier. When AllowedValues is set the
 	// identifier must match one of the listed values (case-insensitive).
 	KeywordArgumentIdentifier
 
@@ -68,8 +68,9 @@ const (
 	// KeywordArgumentQualifiedIdentifier accepts a dotted identifier such as `orders.id`.
 	KeywordArgumentQualifiedIdentifier
 
-	// KeywordArgumentGoName accepts a name the generated code can export: a letter with an
-	// upper-case form, then letters, digits and underscores, such as GetUser or get_user.
+	// KeywordArgumentGoName accepts a name the generated code can export. Such a name is a
+	// letter with an upper-case form, then letters, digits and underscores, such as GetUser
+	// or get_user.
 	KeywordArgumentGoName
 )
 
@@ -147,7 +148,7 @@ var (
 			},
 			{
 				// Struct tags for the column's generated field, written as Go writes them (e.g.
-				// 'validate:\"required\" db:\"email\"'); a json tag among them replaces the generated
+				// 'validate:\"required\" db:\"email\"'). A json tag among them replaces the generated
 				// one.
 				Name:          keywordStructTags,
 				Kind:          KeywordArgumentString,
@@ -162,7 +163,7 @@ var (
 type KeywordArgumentKind uint8
 
 // PositionalSpec describes one positional argument a directive accepts. Each positional
-// has a name and may be passed positionally or by name; validation routes a keyword
+// has a name and may be passed positionally or by name, and validation routes a keyword
 // argument whose key matches a positional name into the corresponding slot.
 type PositionalSpec struct {
 	// Name is the name shown in errors, also accepted as a keyword argument key for keyword
@@ -197,8 +198,8 @@ type KeywordArgumentSpec struct {
 	Required bool
 }
 
-// CallSpec declares the arguments one directive call accepts: its positional slots, each
-// of which may also be passed by name, and its keyword arguments.
+// CallSpec declares the arguments one directive call accepts. These are its positional
+// slots, each of which may also be passed by name, and its keyword arguments.
 type CallSpec struct {
 	// Positionals lists the positional arguments in declaration order.
 	Positionals []PositionalSpec
@@ -239,8 +240,8 @@ func (spec *CallSpec) KeywordArgument(key string) (*KeywordArgumentSpec, bool) {
 	return nil, false
 }
 
-// ArgumentNames returns the name of every argument the call accepts: the positional slots
-// in declaration order, then the keyword arguments in display order.
+// ArgumentNames returns the name of every argument the call accepts, the positional slots
+// in declaration order and then the keyword arguments in display order.
 //
 // Returns []string which holds the names.
 func (spec *CallSpec) ArgumentNames() []string {

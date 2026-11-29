@@ -7,7 +7,14 @@
     "Filename": "settings.sql",
     "Line": 8,
     "Message": "unknown column \"rowid\"",
-    "Severity": "warning"
+    "Origin": "query",
+    "Severity": "warning",
+    "Subject": {
+      "Kind": "column",
+      "Name": "rowid",
+      "Reason": "unknown"
+    },
+    "Suggestion": "check the spelling, and check that a migration creates it"
   },
   {
     "Code": "Q001",
@@ -17,6 +24,13 @@
     "Filename": "settings.sql",
     "Line": 11,
     "Message": "unknown column \"rowid\"",
-    "Severity": "warning"
+    "Origin": "query",
+    "Severity": "warning",
+    "Subject": {
+      "Kind": "column",
+      "Name": "rowid",
+      "Reason": "unknown"
+    },
+    "Suggestion": "check the spelling, and check that a migration creates it"
   }
 ]

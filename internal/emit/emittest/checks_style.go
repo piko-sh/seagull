@@ -30,7 +30,7 @@ import (
 	"strings"
 
 	"seagull.sh/seagull/internal/app"
-	"seagull.sh/seagull/internal/sqlmodel"
+	"seagull.sh/seagull/internal/gomodel"
 	"seagull.sh/seagull/internal/testkit/knownfailure"
 )
 
@@ -190,8 +190,10 @@ func (checked *checkedPackage) declarationsNamed(name string) int {
 }
 
 // rowStructNames adds the names of the structs the package declares that a method's
-// result holds its rows in: directly, through a pointer, in a slice, as a parameter of a
-// function it returns, such as a stream's yield, or as a type argument of another
+// result holds its rows in.
+//
+// The rows may be held directly, through a pointer, in a slice, as a parameter of a
+// function the result returns, such as a stream's yield, or as a type argument of another
 // package's type, such as iter.Seq2.
 //
 // Takes candidate (types.Type) which is the result's type.
@@ -256,7 +258,7 @@ func checkQuerierInterface(ctx context.Context, current *subject) knownfailure.O
 //
 // Returns []string which describes each problem.
 func interfaceProblems(generated *app.Result, checked *checkedPackage) []string {
-	if !slices.ContainsFunc(generated.Files, func(file sqlmodel.GeneratedFile) bool { return file.Name == interfaceFile }) {
+	if !slices.ContainsFunc(generated.Files, func(file gomodel.GeneratedFile) bool { return file.Name == interfaceFile }) {
 		return []string{"the generation wrote no " + interfaceFile + " though the preset asks for the interface"}
 	}
 	if checked == nil || checked.types == nil {
@@ -303,8 +305,8 @@ func receivesQueries(function *ast.FuncDecl) bool {
 }
 
 // checkFieldTags checks that every field holding a column, in the models and in the rows
-// the general cases' methods return, carries the tags the corpus preset asks for: a json
-// tag first, with the omitempty option, and a db tag naming the same column.
+// the general cases' methods return, carries the tags the corpus preset asks for, which
+// are a json tag first, with the omitempty option, and a db tag naming the same column.
 //
 // Takes current (*subject) which is the dialect under test.
 //
@@ -486,8 +488,9 @@ func nilRowsProblems(caseName string, call *laneCall) []string {
 }
 
 // checkRowTypes checks that the queries naming a table's model or a shared row type read
-// their rows into it: each method's rows are of that struct, which the package declares
-// once, and no Row struct of the query's own is declared, over the row types case.
+// their rows into it. Each method's rows must be of that struct, which the package
+// declares once, and no Row struct of the query's own is declared, over the row types
+// case.
 //
 // Takes current (*subject) which is the dialect under test.
 //

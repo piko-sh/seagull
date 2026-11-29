@@ -26,6 +26,7 @@ import (
 
 	"seagull.sh/seagull/internal/app"
 	"seagull.sh/seagull/internal/dialect"
+	"seagull.sh/seagull/internal/gomodel"
 	"seagull.sh/seagull/internal/sqllex"
 	"seagull.sh/seagull/internal/sqlmodel"
 )
@@ -48,7 +49,7 @@ func TestFuzzStaticMappingRejectsChangedSQLBindingsAndOutputs(t *testing.T) {
    err = records.Scan(scanArgs...)
    return result, err
  }`
-	info := &dialect.Info{Lexical: sqllex.Rules{Parameters: sqllex.ParameterRules{DollarNumbers: true}}, Placeholders: dialect.Placeholders{Sigils: []dialect.PlaceholderSigil{{Prefix: "$", Kind: dialect.PlaceholderNumbered}}, Execution: dialect.PlaceholderSigil{Prefix: "$", Kind: dialect.PlaceholderNumbered}}}
+	info := &dialect.Info{Facts: dialect.Facts{Lexical: sqllex.Rules{Parameters: sqllex.ParameterRules{DollarNumbers: true}}, Placeholders: dialect.Placeholders{Sigils: []dialect.PlaceholderSigil{{Prefix: "$", Kind: dialect.PlaceholderNumbered}}, Execution: dialect.PlaceholderSigil{Prefix: "$", Kind: dialect.PlaceholderNumbered}}}}
 	query := &sqlmodel.AnalysedQuery{Name: "FuzzQuery", SQL: sql,
 		Parameters:    []sqlmodel.QueryParameter{{Name: "id", Number: 1}, {Name: "category", Number: 2}},
 		OutputColumns: []sqlmodel.OutputColumn{{Name: "id"}, {Name: "category"}},
@@ -67,20 +68,24 @@ func TestFuzzStaticMappingRejectsChangedSQLBindingsAndOutputs(t *testing.T) {
 		{name: "changed column mapping", before: "json:\"id\"", after: "json:\"score\""},
 		{name: "wrong executed constant", before: "ctx, querySQL,", after: "ctx, \"SELECT score, category FROM fuzz_items WHERE id >= $1 AND category < $2\","},
 	}
-	for _, testCase := range cases {
-		t.Run(testCase.name, func(t *testing.T) {
-			text := source
-			if testCase.before != "" {
-				text = strings.Replace(text, testCase.before, testCase.after, 1)
-			}
-			checked := typeCheck([]sqlmodel.GeneratedFile{{Name: "query.go", Content: []byte(text)}})
-			require.Empty(t, checked.problems)
-			problems := fuzzStaticMappingProblems(checked, info, generated)
-			if testCase.before == "" {
-				require.Empty(t, problems)
-			} else {
-				require.NotEmpty(t, problems)
-			}
-		})
+	block := strings.Replace(source, "scanArgs := []any", "var scanned struct { targets [2]any }; scanned.targets = [2]any", 1)
+	block = strings.Replace(block, "records.Scan(scanArgs...)", "records.Scan(scanned.targets[:]...)", 1)
+	for shape, fixture := range map[string]string{"slice": source, "block": block} {
+		for _, testCase := range cases {
+			t.Run(shape+"/"+testCase.name, func(t *testing.T) {
+				text := fixture
+				if testCase.before != "" {
+					text = strings.Replace(text, testCase.before, testCase.after, 1)
+				}
+				checked := typeCheck([]gomodel.GeneratedFile{{Name: "query.go", Content: []byte(text)}})
+				require.Empty(t, checked.problems)
+				problems := fuzzStaticMappingProblems(checked, info, generated)
+				if testCase.before == "" {
+					require.Empty(t, problems)
+				} else {
+					require.NotEmpty(t, problems)
+				}
+			})
+		}
 	}
 }

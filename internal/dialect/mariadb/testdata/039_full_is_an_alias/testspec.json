@@ -1,0 +1,8 @@
+{
+  "description": "MariaDB, like MySQL, has no FULL JOIN. FULL after a table is its alias, so boats full JOIN crews is an inner join of boats, named full, and crews, and ON full.id = crews.boat_id reads the alias, written in the same case, as the server compares aliases by case. FULL OUTER JOIN, and FULL after a table that has an alias already, are syntax errors (1064).",
+  "expectedDiagnosticCount": 2,
+  "diagnostics": [
+    {"code": "Q010", "severity": "error", "filename": "crews.sql", "onLine": 5, "messageContains": "OUTER"},
+    {"code": "Q010", "severity": "error", "filename": "crews.sql", "onLine": 8, "messageContains": "FULL"}
+  ]
+}

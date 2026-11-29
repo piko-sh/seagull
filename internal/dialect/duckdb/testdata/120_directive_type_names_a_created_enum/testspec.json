@@ -1,0 +1,3 @@
+{
+  "description": "A type: in sgl.column or sgl.param that names an enum the migrations create takes that enum, alone and as an array element, instead of an unknown type read as any; a migration-level sgl.column type: is resolved the same way."
+}

@@ -100,7 +100,7 @@ func (p *parser) parseWhereExpression() {
 
 // parseJoinConditionExpression skips a JOIN ON predicate. A join condition is genuinely
 // followed by the next JOIN, so the JOIN-introducing keywords remain terminators here
-// (via expressionTerminators); the handleExpressionTerminator function-call exemption
+// (via expressionTerminators), and the handleExpressionTerminator function-call exemption
 // still distinguishes LEFT()/RIGHT() calls from JOIN starters.
 func (p *parser) parseJoinConditionExpression() {
 	p.parseExpressionUntilTerminator(expressionTerminators)
@@ -184,8 +184,8 @@ func (p *parser) isDistinctFrom(current token) bool {
 
 // handleExpressionTerminator distinguishes a real JOIN keyword from a function call
 // sharing the same name (LEFT(), RIGHT(), etc.). Consumes the identifier when it is
-// followed by an opening parenthesis, returning false so the caller continues; otherwise
-// returns true so the caller breaks out of the expression scan.
+// followed by an opening parenthesis, returning false so the caller continues, and
+// otherwise returns true so the caller breaks out of the expression scan.
 //
 // Takes current (token) which is the candidate terminator token.
 //
@@ -205,7 +205,7 @@ func (p *parser) handleExpressionTerminator(current token) bool {
 // the enclosing function name and the 0-based argument ordinal on the freshly registered
 // parameter, so the analyser can look the function up and back-propagate the declared
 // argument type. The AST function-call path records the same metadata via
-// markFunctionArgumentParameters; this branch covers the flat WHERE/ON scan path (for
+// markFunctionArgumentParameters. This branch covers the flat WHERE/ON scan path (for
 // example LENGTH(?) > 0) which never descends into parseFunctionArguments.
 func (p *parser) handleParameterInExpression() {
 	parameterPosition := p.Position
@@ -229,8 +229,9 @@ func (p *parser) handleParameterInExpression() {
 }
 
 // resolveScannedParameterContext infers where a placeholder met by a token scan sits,
-// from the tokens around it: a comparison with a column, a pattern match, a BETWEEN
-// bound, a comparison with a function result, or the enclosing IN list, CAST or call.
+// from the tokens around it, such as a comparison with a column, a pattern match, a
+// BETWEEN bound, a comparison with a function result, or the enclosing IN list, CAST or
+// call.
 //
 // Takes parameterPosition (int) which is the placeholder's token index.
 //
@@ -304,7 +305,7 @@ func (p *parser) resolveBetweenColumn(parameterPosition int) *ast.ColumnReferenc
 		columnPosition--
 	}
 	columnReference := p.extractColumnReference(columnPosition)
-	if columnReference == nil || isKeywordColumnReference(columnReference) {
+	if columnReference == nil || dialectkit.KeywordColumn(columnReference, isPatternNonColumn) {
 		return nil
 	}
 	return columnReference
@@ -419,7 +420,7 @@ func (p *parser) uniformResultType(name string, arity int) *sqlmodel.SQLType {
 }
 
 // bindComparisonOperand types the placeholders an expression comparison's right operand
-// introduced from its left operand: a column gives its column, and a function call whose
+// introduced from its left operand. A column gives its column, and a function call whose
 // result type does not depend on its arguments gives that type.
 //
 // Takes left (ast.Expression) which is the comparison's left operand.
@@ -771,7 +772,7 @@ func (p *parser) parseCollateSuffix(expression ast.Expression) ast.Expression {
 	return expression
 }
 
-// parsePrimaryExpression parses the highest-precedence expression atom: literals,
+// parsePrimaryExpression parses the highest-precedence expression atom, such as literals,
 // parameters, identifiers, function calls, and subqueries.
 //
 // Returns ast.Expression which is the parsed atom.
@@ -1050,7 +1051,7 @@ func (p *parser) parseFunctionArguments(loweredName string) []ast.Expression {
 // metadata is preserved.
 //
 // The boundary is the parameterReferences slice length rather than the parameter-count
-// watermark: references are always appended, so referenceCountBefore..end is exactly the
+// watermark. References are always appended, so referenceCountBefore..end is exactly the
 // set added by this argument, which is correct even for out-of-order numbered
 // placeholders (for example ?3 then ?1) where the watermark would not advance.
 //
@@ -1099,8 +1100,8 @@ func (p *parser) markPragmaArgumentParameters(referenceCountBefore int) {
 }
 
 // newParameterReferences yields the parameter references recorded since a mark that
-// introduced a parameter number above the mark's count: the placeholders an operand
-// parsed after the mark wrote for the first time.
+// introduced a parameter number above the mark's count. These are the placeholders an
+// operand parsed after the mark wrote for the first time.
 //
 // Only the references after the mark are visited, so tagging an operand's placeholders
 // costs no more than the operand holds.
@@ -1142,8 +1143,8 @@ func (p *parser) parseFunctionOrderByClause() {
 }
 
 // parseWindowSuffix parses the OVER clause that may follow an aggregate or window
-// function call: a parenthesised window specification, or the name of a window the
-// statement's WINDOW clause defines.
+// function call. The clause holds either a parenthesised window specification or the name
+// of a window the statement's WINDOW clause defines.
 //
 // Takes innerFunction (*ast.FunctionCallExpression) which is the inner function to wrap.
 //
@@ -1152,24 +1153,29 @@ func (p *parser) parseWindowSuffix(innerFunction *ast.FunctionCallExpression) as
 	p.Advance()
 
 	if p.Current().Kind != tokenLeftParen {
+		name := ""
 		if p.Current().Kind == tokenIdentifier && !nonExpressionKeywords[p.Current().Keyword(tokenIdentifier)] {
-			p.Advance()
+			name = strings.ToLower(p.Advance().Value)
 		} else {
 			p.recordSyntaxError(dialectkit.NewParseError(p.Current(), "expected a window name or specification"))
 		}
-		return &ast.WindowFunctionExpression{Function: innerFunction}
+		return &ast.WindowFunctionExpression{Function: innerFunction, WindowName: name, FrameIncludesCurrent: false}
 	}
-	p.parseWindowSpecification()
+	includesCurrent := p.parseWindowSpecification()
 
-	return &ast.WindowFunctionExpression{Function: innerFunction}
+	return &ast.WindowFunctionExpression{Function: innerFunction, WindowName: "", FrameIncludesCurrent: includesCurrent}
 }
 
-// parseWindowSpecification parses a parenthesised window specification: an optional base
-// window name, PARTITION BY, ORDER BY and a frame.
-func (p *parser) parseWindowSpecification() {
+// parseWindowSpecification parses a parenthesised window specification, which holds an
+// optional base window name, PARTITION BY, ORDER BY and a frame.
+//
+// Returns bool which reports whether every frame includes its current row.
+func (p *parser) parseWindowSpecification() bool {
+	includesCurrent := true
 	p.Advance()
 
 	if p.Current().Kind == tokenIdentifier && !p.IsKeyword("PARTITION", keywordORDER, "ROWS", "RANGE", "GROUPS") {
+		includesCurrent = false
 		p.Advance()
 	}
 
@@ -1185,29 +1191,35 @@ func (p *parser) parseWindowSpecification() {
 	if p.MatchKeyword(keywordORDER) {
 		p.MatchKeyword("BY")
 		p.parseExpression()
-		p.skipSortModifiers()
+		p.SkipSortModifiers(false)
 		for p.Current().Kind == tokenComma {
 			p.Advance()
 			p.parseExpression()
-			p.skipSortModifiers()
+			p.SkipSortModifiers(false)
 		}
 	}
 
 	if p.IsKeyword("ROWS", "RANGE", "GROUPS") {
-		p.skipWindowFrame()
+		includesCurrent = dialectkit.ParseWindowFrame(&p.Cursor, tokenNumber, true, p.parseExpression)
 	}
 	p.closeParenthesis()
+	return includesCurrent
 }
 
 // parseWindowClause parses the WINDOW clause of a SELECT, which names the window
 // specifications its OVER clauses may refer to.
 //
+// Takes analysis (*ast.RawQueryAnalysis) which receives the named windows and their frame
+// information.
+//
 // Returns bool which is true when the statement writes a WINDOW clause.
-func (p *parser) parseWindowClause() bool {
+func (p *parser) parseWindowClause(analysis *ast.RawQueryAnalysis) bool {
 	if !p.MatchKeyword("WINDOW") {
 		return false
 	}
+	analysis.NamedWindowFrames = make(map[string]bool)
 	for {
+		name := strings.ToLower(p.Current().Value)
 		if p.Current().Kind != tokenIdentifier {
 			p.recordSyntaxError(dialectkit.NewParseError(p.Current(), "expected a window name"))
 			return true
@@ -1218,50 +1230,12 @@ func (p *parser) parseWindowClause() bool {
 			p.recordSyntaxError(dialectkit.NewParseError(p.Current(), "expected a window specification"))
 			return true
 		}
-		p.parseWindowSpecification()
+		analysis.NamedWindowFrames[name] = p.parseWindowSpecification()
 		if p.Current().Kind != tokenComma {
 			return true
 		}
 		p.Advance()
 	}
-}
-
-// skipWindowFrame consumes a ROWS, RANGE, or GROUPS window frame clause.
-func (p *parser) skipWindowFrame() {
-	p.Advance()
-	if p.MatchKeyword(keywordBETWEEN) {
-		p.skipFrameBound()
-		p.MatchKeyword(keywordAND)
-		p.skipFrameBound()
-	} else {
-		p.skipFrameBound()
-	}
-	p.MatchKeyword("EXCLUDE")
-	p.MatchKeyword("CURRENT")
-	p.MatchKeyword("ROW")
-	p.MatchKeyword(keywordGROUP)
-	p.MatchKeyword("TIES")
-	p.IsKeyword("NO", "OTHERS")
-	if p.MatchKeyword("NO") {
-		p.MatchKeyword("OTHERS")
-	}
-}
-
-// skipFrameBound consumes one bound of a window frame clause (CURRENT ROW, UNBOUNDED
-// PRECEDING, expression PRECEDING, etc.).
-func (p *parser) skipFrameBound() {
-	if p.MatchKeyword("CURRENT") {
-		p.MatchKeyword("ROW")
-		return
-	}
-	if p.MatchKeyword("UNBOUNDED") {
-		p.MatchKeyword("PRECEDING")
-		p.MatchKeyword("FOLLOWING")
-		return
-	}
-	p.parseExpression()
-	p.MatchKeyword("PRECEDING")
-	p.MatchKeyword("FOLLOWING")
 }
 
 // parseScalarSubquery parses a parenthesised SELECT used as a scalar expression, merging
@@ -1503,15 +1477,15 @@ func isComparisonOperator(operator string) bool {
 
 // numberLiteralType types SQLite numeric literals from their scanned shape and value.
 //
-// Integers are named INTEGER when they fit in 32 bits and BIGINT otherwise; both names
-// normalise to signed 64-bit integers. Out-of-range values, fractions and exponents are
-// REAL.
+// Integers are named INTEGER when they fit in 32 bits and BIGINT otherwise, and both
+// names normalise to signed 64-bit integers. Out-of-range values, fractions and exponents
+// are REAL.
 //
 // Takes text (string) which is the literal's source text.
 //
 // Returns string which is the type name the literal normalises from.
 func numberLiteralType(text string) string {
-	if lexicalRules.Numbers.ClassifyNumber(text) != dialectkit.NumberInteger {
+	if numberRules.ClassifyNumber(text) != dialectkit.NumberInteger {
 		return literalTypeReal
 	}
 	digits, isHex := strings.CutPrefix(strings.ToLower(text), "0x")

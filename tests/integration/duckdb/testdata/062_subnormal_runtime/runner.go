@@ -42,13 +42,13 @@ func run() error {
 	defer connection.Close()
 	connection.SetMaxOpenConns(1)
 	ctx := context.Background()
-	if _, err := connection.ExecContext(ctx, `CREATE TABLE fuzz_floats (value DOUBLE PRECISION NOT NULL)`); err != nil {
-		return err
-	}
-	if _, err := connection.ExecContext(ctx, `CREATE TABLE fuzz_nullable (value DOUBLE PRECISION)`); err != nil {
+	if err := applyCaseMigrations(ctx, connection); err != nil {
 		return err
 	}
 	queries := db.New(connection)
+	if err := checkBinary32(ctx, connection, queries); err != nil {
+		return err
+	}
 	values := []float64{math.SmallestNonzeroFloat64, -math.SmallestNonzeroFloat64, float64(math.SmallestNonzeroFloat32), -float64(math.SmallestNonzeroFloat32), 1, math.MaxFloat64, 0}
 	for _, value := range values {
 		if err := queries.AddFloat(ctx, value); err != nil {
@@ -108,4 +108,56 @@ func run() error {
 		return fmt.Errorf("NULL: %d, %v", count, err)
 	}
 	return json.NewEncoder(os.Stdout).Encode("ok")
+}
+
+func checkBinary32(ctx context.Context, connection *sql.DB, queries *db.Queries) error {
+	words := []uint32{0, 1, 0x80000000, 0x3f800000, 0x7f800001, 0x7fa12345, 0xff800123, 0x7fc00123, 0x7f800000, 0xff800000}
+	var batch []db.CopyBinary32Params
+	for i, word := range words {
+		value := math.Float32frombits(word)
+		optional := db.NullOf(value)
+		if i == 0 {
+			optional = db.Null[float32]{}
+		}
+		if err := queries.AddBinary32(ctx, db.AddBinary32Params{ID: int32(i), Value: value, Optional: optional}); err != nil {
+			return err
+		}
+		batch = append(batch, db.CopyBinary32Params{ID: int32(len(words) + i), Value: value, Optional: optional})
+	}
+	if err := queries.CopyBinary32(ctx, batch); err != nil {
+		return err
+	}
+	for i := range batch {
+		batch[i].ID += int32(len(words))
+	}
+	tx, err := connection.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err := queries.WithTx(tx).CopyBinary32(ctx, batch); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	for offset := range 3 {
+		for i, word := range words {
+			rows, err := queries.ReadBinary32(ctx, int32(offset*len(words)+i))
+			if err != nil {
+				return err
+			}
+			if len(rows) != 1 {
+				return fmt.Errorf("binary32 %08x returned %d rows", word, len(rows))
+			}
+			row := rows[0]
+			if got := math.Float32bits(row.Value); got != word {
+				return fmt.Errorf("binary32 method %d stored %08x for %08x", offset, got, word)
+			}
+			if row.Optional.Valid != (i != 0) || row.Optional.Valid && math.Float32bits(row.Optional.V) != word {
+				return fmt.Errorf("binary32 method %d nullable value for %08x: %+v", offset, word, row.Optional)
+			}
+		}
+	}
+	return nil
 }

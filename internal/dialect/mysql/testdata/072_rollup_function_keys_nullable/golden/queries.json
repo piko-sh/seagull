@@ -8,6 +8,12 @@
       {
         "Name": "k",
         "Nullable": true,
+        "Origin": {
+          "Column": "k",
+          "Table": {
+            "Name": "rt"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int",
@@ -27,6 +33,10 @@
       }
     ],
     "ReadOnly": true,
+    "RowShape": {
+      "Grouped": true,
+      "ItemsShapeRows": true
+    },
     "SQL": "-- sgl.query(name: Rollup, command: many)\nSELECT k, count(*) AS n FROM rt GROUP BY ROLLUP (k);",
     "Template": "SELECT ⟨c0:k⟩, ⟨c1 aliased:count(*)⟩ AS n FROM rt GROUP BY ROLLUP (k);"
   },
@@ -39,6 +49,12 @@
       {
         "Name": "k",
         "Nullable": true,
+        "Origin": {
+          "Column": "k",
+          "Table": {
+            "Name": "rt"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int",
@@ -58,6 +74,10 @@
       }
     ],
     "ReadOnly": true,
+    "RowShape": {
+      "Grouped": true,
+      "ItemsShapeRows": true
+    },
     "SQL": "-- sgl.query(name: WithRollup, command: many)\nSELECT k, count(*) AS n FROM rt GROUP BY k WITH ROLLUP;",
     "Template": "SELECT ⟨c0:k⟩, ⟨c1 aliased:count(*)⟩ AS n FROM rt GROUP BY k WITH ROLLUP;"
   }

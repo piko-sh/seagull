@@ -53,8 +53,8 @@ const (
 // type-system port used for bottom-up expression inference.
 //
 // Returns error when the definition or its signature is nil, a body has no resolver, or
-// bottom-up resolution of the body returns an error. TypeCategoryUnknown is not an error;
-// callers may want a diagnostic but the function still registers.
+// bottom-up resolution of the body returns an error. TypeCategoryUnknown is not an error,
+// and callers may want a diagnostic but the function still registers.
 func analyseFunctionBody(ctx context.Context, definition *ast.FunctionDefinition, resolver *resolve.TypeResolver) error {
 	if definition == nil || definition.Function == nil {
 		return errors.New("analyse function body: nil signature")
@@ -96,21 +96,22 @@ func analyseFunctionBody(ctx context.Context, definition *ast.FunctionDefinition
 func newFunctionBodyScope(scope *resolve.ScopeChain, parameters []string) *resolve.ScopeChain {
 	columns := make([]ast.ScopedColumn, 0, len(parameters))
 	for _, name := range parameters {
-		columns = append(columns, ast.ScopedColumn{
+		columns = append(columns, ast.ScopedColumn{Origin: sqlmodel.ColumnOrigin{},
 			Name:     name,
 			SQLType:  sqlmodel.NewSQLType(sqlmodel.TypeCategoryUnknown, ""),
 			Nullable: true,
 		})
 	}
 	scope.Tables[scope.Key(functionBodyParameterAlias)] = &resolve.ScopedTable{
-		Name:           functionBodyParameterAlias,
-		Alias:          functionBodyParameterAlias,
-		Columns:        columns,
-		CatalogueTable: nil,
-		Function:       false,
-		IsWithoutRowID: true,
-		Schema:         "",
-		JoinKind:       ast.JoinInner,
+		FunctionResultType: nil,
+		Name:               functionBodyParameterAlias,
+		Alias:              functionBodyParameterAlias,
+		Columns:            columns,
+		CatalogueTable:     nil,
+		Function:           false,
+		IsWithoutRowID:     true,
+		Schema:             "",
+		JoinKind:           ast.JoinInner,
 	}
 	return scope
 }

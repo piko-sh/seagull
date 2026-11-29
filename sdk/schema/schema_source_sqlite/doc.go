@@ -20,11 +20,9 @@
 // the generator can analyse queries against an existing database instead of replaying
 // migration files.
 //
-// The source [New] returns implements [schema.SchemaSourcePort] through PRAGMA commands.
-// It covers the tables, virtual tables, views and indexes of the main schema, leaves out
-// SQLite's internal tables and the shadow tables a virtual table keeps its data in, and
-// marks a column SQLite hides from SELECT * as hidden, as migration replay does for the
-// same DDL. Pass dialect_engine_sqlite as the type normaliser.
+// The source replays CREATE statements from sqlite_master with the same SQLite dialect
+// used by the generator. It includes main-schema tables, virtual tables, views and
+// indexes, excluding internal tables and virtual table shadow tables.
 //
 // # Usage
 //
@@ -33,5 +31,5 @@
 //	    seagull.WithSchemaSource(schema_source_sqlite.New(database, engine)),
 //	)
 //
-// The caller opens and closes the database; the source only reads from it.
+// The caller opens and closes the database, and the source only reads from it.
 package schema_source_sqlite

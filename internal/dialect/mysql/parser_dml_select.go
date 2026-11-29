@@ -178,7 +178,7 @@ func (p *parser) parseCTEColumnNames() ([]string, error) {
 	if p.Current().Kind != tokenLeftParen || p.IsKeyword(keywordAS) {
 		return nil, nil
 	}
-	if p.peekForAS() {
+	if !p.GroupFollowedByKeyword(tokenLeftParen, tokenRightParen, "AS") {
 		return nil, nil
 	}
 	return p.parseColumnList()
@@ -204,37 +204,6 @@ func (*parser) populateCTEDefinition(
 	definition.Query = analysis
 
 	definition.ParameterReferences = analysis.ParameterReferences
-}
-
-// peekForAS reports whether the parenthesised group at the current position is followed
-// by an AS keyword.
-//
-// Returns bool which is true when no trailing AS keyword was found, used to disambiguate
-// column lists from subqueries.
-func (p *parser) peekForAS() bool {
-	saved := p.Position
-	depth := 0
-	for index := p.Position; index < len(p.Tokens); index++ {
-		current := p.Tokens[index]
-		if current.Kind == tokenLeftParen {
-			depth++
-			continue
-		}
-		if current.Kind != tokenRightParen {
-			continue
-		}
-		depth--
-		if depth != 0 {
-			continue
-		}
-		if index+1 < len(p.Tokens) && p.Tokens[index+1].Kind == tokenIdentifier &&
-			p.Tokens[index+1].IsKeyword(tokenIdentifier, keywordAS) {
-			return false
-		}
-		break
-	}
-	p.Position = saved
-	return true
 }
 
 // parseOutputColumns parses the comma-separated SELECT projection list.
@@ -318,8 +287,9 @@ func (p *parser) parseOneOutputColumn() (ast.RawOutputColumn, error) {
 	return column, nil
 }
 
-// parseOutputColumnAlias parses the optional alias clause on a projection entry: AS and a
-// name, or a name or string written directly after the item, as in SELECT 1 'one'.
+// parseOutputColumnAlias parses the optional alias clause on a projection entry, either
+// AS and a name, or a name or string written directly after the item, as in SELECT 1
+// 'one'.
 //
 // Takes column (*ast.RawOutputColumn) which is updated with the parsed alias when one is
 // present.
@@ -447,7 +417,7 @@ func (p *parser) parseFromItem(tables *[]ast.TableReference, joins *[]ast.JoinCl
 // condition, and appends it to joins.
 //
 // When the joined source is a parenthesised join, its first table takes the outer join's
-// kind and its own joins follow it; under a LEFT join every join, derived table and table
+// kind and its own joins follow it. Under a LEFT join every join, derived table and table
 // function inside takes the outer kind too, because every table inside the parentheses
 // can then be missing.
 //
@@ -459,6 +429,7 @@ func (p *parser) parseFromItem(tables *[]ast.TableReference, joins *[]ast.JoinCl
 func (p *parser) appendExplicitJoin(joinKind ast.JoinKind, natural bool, joins *[]ast.JoinClause) error {
 	p.MatchKeyword(keywordLATERAL)
 
+	directSubquery := p.isSubqueryStart()
 	insertAt := len(*joins)
 	derivedAt := len(p.rawDerivedTables)
 	functionsAt := len(p.rawTableValuedFunctions)
@@ -471,7 +442,12 @@ func (p *parser) appendExplicitJoin(joinKind ast.JoinKind, natural bool, joins *
 		*joins = slices.Insert(*joins, insertAt, ast.JoinClause{Kind: joinKind, Table: *tableReference, Using: nil})
 	}
 
+	on := p.Position
 	using, err := p.parseJoinCondition(natural)
+	if directSubquery && len(p.rawDerivedTables) > derivedAt && p.Position == on+2 &&
+		p.Tokens[on].IsKeyword(tokenIdentifier, "ON") && p.Tokens[on+1].IsKeyword(tokenIdentifier, "TRUE") {
+		p.rawDerivedTables[derivedAt].JoinOnTrue = true
+	}
 	if err != nil || using == nil {
 		return err
 	}
@@ -524,7 +500,7 @@ func (p *parser) parseTableSource(joinKind ast.JoinKind, joins *[]ast.JoinClause
 	if err != nil {
 		return nil, err
 	}
-	if err := p.skipIndexHints(); err != nil {
+	if err := p.parseIndexHints(reference); err != nil {
 		return nil, err
 	}
 	if reference.Alias != "" {
@@ -545,8 +521,8 @@ func (p *parser) recordFromItem(name string) {
 }
 
 // parseParenthesisedJoin parses a parenthesised FROM item, such as (a JOIN b ON ...) or
-// (a), flattening it into the enclosing FROM clause: its first table is returned and its
-// joins are appended to joins.
+// (a), flattening it into the enclosing FROM clause, so its first table is returned and
+// its joins are appended to joins.
 //
 // Takes joinKind (ast.JoinKind) which classifies the join context of the item.
 // Takes joins (*[]ast.JoinClause) which receives the joins inside the parentheses.
@@ -609,13 +585,16 @@ func (p *parser) appendParenthesisedCommaItem(joins *[]ast.JoinClause) error {
 	return nil
 }
 
-// skipIndexHints consumes MySQL index hint clauses such as USE INDEX and FORCE INDEX
-// following a table reference.
+// parseIndexHints reads the MySQL index hints following a table reference, such as USE
+// INDEX (by_email) and FORCE INDEX FOR ORDER BY (PRIMARY), and records each one that
+// names indexes, which the engine refuses when the table has no index of a name given.
+//
+// Takes reference (ast.TableReference) which is the table the hints follow.
 //
 // Returns error when a hint's index list parentheses are unmatched.
-func (p *parser) skipIndexHints() error {
+func (p *parser) parseIndexHints(reference ast.TableReference) error {
 	for p.IsKeyword("USE", "FORCE", keywordIGNORE) {
-		p.Advance()
+		clause := strings.ToUpper(p.Advance().Value) + " INDEX"
 		p.MatchKeyword("INDEX")
 		p.MatchKeyword(keywordKEY)
 		p.MatchKeyword(keywordFOR)
@@ -624,8 +603,22 @@ func (p *parser) skipIndexHints() error {
 		p.MatchKeyword(keywordBY)
 		p.MatchKeyword(keywordGROUP)
 		p.MatchKeyword(keywordBY)
-		if err := p.skipParenthesisedIfPresent(); err != nil {
+		if p.Current().Kind != tokenLeftParen {
+			continue
+		}
+		inner, err := p.collectParenthesised()
+		if err != nil {
 			return err
+		}
+		var names []string
+		for _, named := range inner {
+			if named.Kind == tokenIdentifier {
+				names = append(names, named.Value)
+			}
+		}
+		if len(names) > 0 && p.indexHints.hints != nil {
+			*p.indexHints.hints = append(*p.indexHints.hints, ast.IndexHint{Query: nil, Clause: clause, Table: reference, Names: names,
+				CommonTablesRefused: p.CommonTableHintsRefused, ViewsIgnored: false})
 		}
 	}
 	return nil
@@ -833,6 +826,7 @@ func (p *parser) parseDerivedTable(joinKind ast.JoinKind) error {
 	}
 
 	p.rawDerivedTables = append(p.rawDerivedTables, ast.RawDerivedTableReference{
+		JoinOnTrue:  false,
 		Alias:       alias,
 		ColumnNames: columnNames,
 		InnerQuery:  innerAnalysis,
@@ -899,7 +893,7 @@ func (p *parser) parseTableValuedFunction(joinKind ast.JoinKind) {
 }
 
 // parseJSONTableColumns parses the parenthesised COLUMNS clause of JSON_TABLE, flattening
-// NESTED PATH clauses, and appends a definition for every output column: a typed PATH or
+// NESTED PATH clauses, and appends a definition for every output column. A typed PATH or
 // EXISTS PATH column takes its declared type, and a FOR ORDINALITY column is an unsigned
 // integer.
 //
@@ -957,7 +951,7 @@ func (p *parser) parseJSONTableColumn(definitions []ast.TVFColumnDefinition) []a
 	name := p.Advance().Value
 	if p.MatchKeyword(keywordFOR) {
 		p.MatchKeyword("ORDINALITY")
-		return append(definitions, ast.TVFColumnDefinition{Name: name, TypeName: "int unsigned"})
+		return append(definitions, ast.TVFColumnDefinition{ScalarAlias: false, Name: name, TypeName: "int unsigned"})
 	}
 	var typeName strings.Builder
 	typeName.WriteString(p.parseTypeNameWords(keywordEXISTS, "PATH"))
@@ -969,7 +963,7 @@ func (p *parser) parseJSONTableColumn(definitions []ast.TVFColumnDefinition) []a
 		p.Advance()
 	}
 	p.skipJSONValueHandlers()
-	return append(definitions, ast.TVFColumnDefinition{Name: name, TypeName: typeName.String()})
+	return append(definitions, ast.TVFColumnDefinition{ScalarAlias: false, Name: name, TypeName: typeName.String()})
 }
 
 // parseTVFColumnDefinitions parses the parenthesised column-definition list that may
@@ -989,8 +983,9 @@ func (p *parser) parseTVFColumnDefinitions() []ast.TVFColumnDefinition {
 			typeName = p.parseColumnListTypeName()
 		}
 		definitions = append(definitions, ast.TVFColumnDefinition{
-			Name:     name,
-			TypeName: typeName,
+			ScalarAlias: false,
+			Name:        name,
+			TypeName:    typeName,
 		})
 		if p.Current().Kind != tokenComma {
 			break
@@ -1068,8 +1063,8 @@ func (p *parser) parseValuesFirstRow() []ast.RawOutputColumn {
 	return outputColumns
 }
 
-// startsQuery reports whether a token is a word a query starts with: SELECT, WITH or
-// VALUES.
+// startsQuery reports whether a token is SELECT, WITH or VALUES, the words a query starts
+// with.
 //
 // Takes current (token) which is the token.
 //

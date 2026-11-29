@@ -19,19 +19,15 @@
 package harness
 
 import (
-	"context"
 	"testing"
 	"testing/fstest"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"seagull.sh/seagull/internal/testkit/engineprofile"
 	"seagull.sh/seagull/sdk/migrate"
 )
-
-// encodingDeadline bounds applying the encoded migration and seed.
-const encodingDeadline = time.Minute
 
 // CheckFileEncodings applies a migration and a seed an editor saved with a UTF-8 byte
 // order mark and CRLF line endings, through the engine's real migration and seed
@@ -41,11 +37,11 @@ const encodingDeadline = time.Minute
 // Takes suite (NativeFuzzSuite) which opens the database.
 func CheckFileEncodings(t *testing.T, suite NativeFuzzSuite) {
 	t.Helper()
-	ctx, cancel := context.WithTimeoutCause(t.Context(), scaled(encodingDeadline), errFuzzInputDeadline)
+	ctx, cancel := withBudget(t.Context(), BudgetEncoding, errFuzzInputDeadline)
 	defer cancel()
 	database, _ := suite.OpenNative(t)
 	table := "CREATE TABLE encoded (id BIGINT NOT NULL)"
-	if suite.Engine == engineClickHouse {
+	if suite.Engine == engineprofile.ClickHouse {
 		table = "CREATE TABLE encoded (id Int64) ENGINE = MergeTree ORDER BY id"
 	}
 	files := fstest.MapFS{

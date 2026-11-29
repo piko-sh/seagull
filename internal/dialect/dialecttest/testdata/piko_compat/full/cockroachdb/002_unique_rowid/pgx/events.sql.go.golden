@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-const generateid = `SELECT unique_rowid() AS new_id;`
+const generateID = `SELECT unique_rowid() AS new_id;`
 
 type GenerateIDRow struct {
 	NewID int64 `json:"new_id"`
@@ -20,14 +20,14 @@ func (queries *Queries) GenerateID(ctx context.Context) (GenerateIDRow, error) {
 	}{}
 	row := &scanned.row
 	scanned.targets = [1]any{&row.NewID}
-	err := queries.db.QueryRow(ctx, generateid).Scan(scanned.targets[:]...)
+	err := queries.db.QueryRow(ctx, generateID).Scan(scanned.targets[:]...)
 	if err != nil {
 		return GenerateIDRow{}, err
 	}
 	return *row, nil
 }
 
-const getevent = `SELECT id, name, occurred_at FROM events WHERE id = $1;`
+const getEvent = `SELECT id, name, occurred_at FROM events WHERE id = $1;`
 
 type GetEventRow struct {
 	ID         int64     `json:"id"`
@@ -42,7 +42,7 @@ func (queries *Queries) GetEvent(ctx context.Context, id int64) (GetEventRow, er
 	}{}
 	row := &scanned.row
 	scanned.targets = [3]any{&row.ID, &row.Name, &row.OccurredAt}
-	err := queries.db.QueryRow(ctx, getevent, id).Scan(scanned.targets[:]...)
+	err := queries.db.QueryRow(ctx, getEvent, id).Scan(scanned.targets[:]...)
 	if err != nil {
 		return GetEventRow{}, err
 	}

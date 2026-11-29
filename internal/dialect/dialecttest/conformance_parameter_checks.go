@@ -53,8 +53,8 @@ var (
 	// take from the columns they are compared with, in order.
 	namedParameterNames = []string{"id_from", "id_to", "id", "name"}
 
-	// conditionStatementFormats write a placeholder where a condition stands: the whole
-	// WHERE condition, an operand of AND and the condition of a CASE branch.
+	// conditionStatementFormats write a placeholder as the whole WHERE condition, an operand
+	// of AND and the condition of a CASE branch.
 	conditionStatementFormats = []string{
 		"SELECT id FROM items WHERE %s;",
 		"SELECT id FROM items WHERE id > 0 AND %s;",
@@ -128,7 +128,7 @@ func analyseOneStatement(ctx context.Context, engine dialect.DialectPort, statem
 }
 
 // parameterExpressionProblems describes how the parameter expressions of an analysis of
-// comparedParameterStatementFormat differ from its placeholders: the select list must
+// comparedParameterStatementFormat differ from its placeholders. The select list must
 // hold the first placeholder's parameter and the clauses the second's, each once.
 //
 // Takes label (string) which names the statement for messages.
@@ -152,9 +152,9 @@ func parameterExpressionProblems(label string, analysis *ast.RawQueryAnalysis) [
 		label, describePlacedParameters(want), describePlacedParameters(got))}
 }
 
-// placeholderNumber returns the number of the parameter a placeholder span stands for:
-// the span's own number for a numbered or anonymous form, and for a named form the number
-// of the parameter reference of its name.
+// placeholderNumber returns the number of the parameter a placeholder span stands for,
+// which is the span's own number for a numbered or anonymous form, and for a named form
+// the number of the parameter reference of its name.
 //
 // Takes analysis (*ast.RawQueryAnalysis) which holds the parameter references.
 // Takes span (*ast.PlaceholderSpan) which is the placeholder.
@@ -348,19 +348,19 @@ func checkCoalescedParametersTakeTheirSiblingsType(ctx context.Context, _ checkE
 	return outcomeOf(problems)
 }
 
-// checkQuantifiedArrayParametersAreArraysOfTheComparedType checks, for a dialect that
-// compares a value with each element of an array, that the parameter of id = ANY($1) and
-// id <> ALL($1) is an array of id's integer type, named after id.
+// checkQuantifiedArrayParametersAreArraysOfTheComparedType checks, for a dialect whose
+// Info.Lists gives an array form, that the parameter of id = ANY($1) and id <> ALL($1) is
+// an array of id's integer type, named after id.
 //
 // Takes fixture (*Fixture) which supplies the dialect and its base migration.
 //
 // Returns checkOutcome which holds any problem found.
 func checkQuantifiedArrayParametersAreArraysOfTheComparedType(ctx context.Context, _ checkEnvironment, fixture *Fixture) checkOutcome {
-	if !fixture.QuantifiedArrays {
-		return notApplicable("the fixture does not compare a value with the elements of an array")
-	}
 	engine := fixture.NewDialect()
 	info := engine.Info()
+	if info.Lists.ArrayMembership == (dialect.Affix{}) {
+		return notApplicable("Info.Lists gives no array form, so the dialect compares no value with the elements of an array")
+	}
 	if len(info.Placeholders.Sigils) == 0 {
 		return notApplicable("Info.Placeholders lists no form a query may write a placeholder in")
 	}

@@ -48,8 +48,8 @@ const (
 	databaseSchemaVariable = "DATABASE_SCHEMA="
 )
 
-// upMigrationPattern matches the name of a forward migration as the migration runner and
-// the generator read one: <version>_<name>.up.sql, capturing the version.
+// upMigrationPattern matches the name of a forward migration, <version>_<name>.up.sql, as
+// the migration runner and the generator read one, capturing the version.
 var upMigrationPattern = regexp.MustCompile(`^0*(\d+)_.+\.up\.sql$`)
 
 // Schemas runs each case of a server suite in a schema of its own, as the PostgreSQL
@@ -171,8 +171,8 @@ type Migration struct {
 	Content string
 }
 
-// CaseName returns the name of the schema or database a case runs in: test_ and the case
-// directory's name, with each hyphen an underscore.
+// CaseName returns the name of the schema or database a case runs in. That is test_
+// followed by the case directory's name, with each hyphen an underscore.
 //
 // Takes caseDirectory (string) which is the case's directory.
 //
@@ -182,7 +182,7 @@ func CaseName(caseDirectory string) string {
 }
 
 // CaseMigrations reads a case's forward migrations, the files the generator replays, in
-// the order the migration runner applies them: by version, then by name. Down migrations
+// the order the migration runner applies them, by version, then by name. Down migrations
 // and any other file are left out.
 //
 // Takes caseDirectory (string) which is the case's directory.
@@ -249,7 +249,7 @@ func migrationVersion(name string) string {
 	return match[1]
 }
 
-// openServer opens the suite's server; the caller closes it.
+// openServer opens the suite's server. The caller closes it.
 //
 // Takes driverName (string) which is the database/sql driver name.
 // Takes connectionString (string) which is the server's connection string.

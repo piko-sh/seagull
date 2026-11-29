@@ -124,6 +124,9 @@ func (s *duckDBStandInStore) query(query string, arguments []driver.NamedValue) 
 	if match := standInReadPattern.FindStringSubmatch(query); match != nil && !s.tables[match[1]] {
 		return nil, errors.New("Catalog Error: Table with name " + match[1] + " does not exist!")
 	}
+	if strings.HasPrefix(query, "SELECT count(*) FROM ") {
+		return &standInRows{columns: []string{"count"}, values: [][]driver.Value{{int64(0)}}}, nil
+	}
 	return &standInRows{columns: []string{"version"}, values: nil}, nil
 }
 
@@ -477,9 +480,9 @@ func TestMigrateAndSeedRunTheDuckDBBackend(t *testing.T) {
 		"splitter_version, statements_hash) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)")
 	assert.Contains(t, statements, "INSERT INTO sgl_seeds (version, name, checksum, duration_ms) VALUES ($1, $2, $3, $4) ON CONFLICT (version) DO NOTHING")
 	historyDDL := statementStartingWith(statements, "CREATE TABLE IF NOT EXISTS sgl_migrations")
-	assert.Contains(t, historyDDL, "applied_at     TIMESTAMPTZ NOT NULL DEFAULT current_timestamp")
+	assert.Contains(t, historyDDL, "applied_at       TIMESTAMPTZ NOT NULL DEFAULT current_timestamp")
 	for _, statement := range statements {
-		assert.NotRegexp(t, `pg_advisory|GET_LOCK|FOR UPDATE|_lock\b`, statement, "DuckDB takes no lock")
+		assert.NotRegexp(t, `pg_advisory|GET_LOCK|FOR UPDATE|_lock\b`, statement, "DuckDB takes no session or table lock, only its lease")
 	}
 }
 
@@ -522,7 +525,7 @@ func TestDuckDBCannotBeIntrospected(t *testing.T) {
 
 	result := project.RunWith(ctx, options, "schema", "dump", "--from-db", dsn)
 	requireCode(t, result, 2)
-	assert.Contains(t, result.Stderr, "dialect duckdb cannot be introspected; build the schema from migrations instead")
+	assert.Contains(t, result.Stderr, "dialect duckdb cannot be introspected; use migrations or schema_path to build the schema")
 
 	result = project.RunWith(ctx, options, "schema", "diff", "--dsn", dsn)
 	requireCode(t, result, 2)
@@ -601,4 +604,19 @@ func TestMigrateToTheCurrentVersionRefusesAnEditedMigration(t *testing.T) {
 	requireCode(t, result, 4)
 	assert.NotContains(t, result.Stdout, "already at version")
 	assert.Contains(t, result.Stderr, "checksum")
+}
+
+func TestMigrateToBelowADirtyMigrationRefusesToRollItBack(t *testing.T) {
+	t.Parallel()
+
+	project, dsn := dirtyProject(t)
+
+	result := project.Run("migrate", "to", "1", "--dsn", dsn)
+
+	requireCode(t, result, 4)
+	assert.NotContains(t, result.Stdout, "already at version", "a dirty migration above the target is not taken as reached")
+	assert.Contains(t, result.Stderr, "cannot roll back while a migration is dirty: migration 2 is dirty")
+	assert.Contains(t, result.Stderr, "hint: finish migration 2 with `sgl migrate up`, or record how many of its statements ran with `sgl migrate repair 2`, then roll back")
+	status := project.Run("migrate", "status", "--dsn", dsn)
+	assert.Contains(t, status.Stdout, "harbours  dirty", "nothing is rolled back")
 }

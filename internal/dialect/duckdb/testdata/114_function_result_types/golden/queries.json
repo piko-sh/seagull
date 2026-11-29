@@ -1,0 +1,118 @@
+[
+  {
+    "Command": "many",
+    "Filename": "readings.sql",
+    "Line": 1,
+    "Name": "Fallbacks",
+    "OutputColumns": [
+      {
+        "Name": "id_unless_total",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int4",
+          "Width": 32
+        }
+      },
+      {
+        "Name": "id_or_total",
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int8",
+          "Width": 64
+        }
+      },
+      {
+        "Name": "spare_or_total",
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int8",
+          "Width": 64
+        }
+      },
+      {
+        "Name": "spare_or_spare",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int8",
+          "Width": 64
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: Fallbacks, command: many)\nSELECT nullif(id, total) AS id_unless_total, ifnull(id, total) AS id_or_total, ifnull(spare, total) AS spare_or_total,\n    ifnull(spare, spare) AS spare_or_spare\nFROM readings;",
+    "Template": "SELECT ⟨c0 aliased:nullif(id, total)⟩ AS id_unless_total, ⟨c1 aliased:ifnull(id, total)⟩ AS id_or_total, ⟨c2 aliased:ifnull(spare, total)⟩ AS spare_or_total,\\n    ⟨c3 aliased:ifnull(spare, spare)⟩ AS spare_or_spare\\nFROM readings;"
+  },
+  {
+    "Command": "many",
+    "Filename": "readings.sql",
+    "Line": 6,
+    "Name": "Rounding",
+    "OutputColumns": [
+      {
+        "Name": "even_amount",
+        "SQLType": {
+          "Category": "decimal",
+          "EngineName": "numeric",
+          "Precision": 10,
+          "Scale": 2
+        }
+      },
+      {
+        "Name": "banker_ratio",
+        "SQLType": {
+          "Category": "float",
+          "EngineName": "float8",
+          "Width": 64
+        }
+      },
+      {
+        "Name": "even_id",
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int4",
+          "Width": 32
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: Rounding, command: many)\nSELECT round_even(amount, 0) AS even_amount, roundbankers(ratio, 1) AS banker_ratio, round_even(id, 0) AS even_id\nFROM readings;",
+    "Template": "SELECT ⟨c0 aliased:round_even(amount, 0)⟩ AS even_amount, ⟨c1 aliased:roundbankers(ratio, 1)⟩ AS banker_ratio, ⟨c2 aliased:round_even(id, 0)⟩ AS even_id\\nFROM readings;"
+  },
+  {
+    "Command": "many",
+    "Filename": "readings.sql",
+    "Line": 10,
+    "Name": "Arrays",
+    "OutputColumns": [
+      {
+        "Name": "document_keys",
+        "SQLType": {
+          "Category": "array",
+          "ElementType": {
+            "Category": "text",
+            "EngineName": "varchar",
+            "Nullable": true
+          },
+          "EngineName": "varchar[]"
+        }
+      },
+      {
+        "Name": "parts",
+        "SQLType": {
+          "Category": "array",
+          "ElementType": {
+            "Category": "text",
+            "EngineName": "varchar",
+            "Nullable": true
+          },
+          "EngineName": "varchar[]"
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: Arrays, command: many)\nSELECT json_keys(document) AS document_keys, string_to_array(label, ',') AS parts FROM readings;",
+    "Template": "SELECT ⟨c0 aliased:json_keys(document)⟩ AS document_keys, ⟨c1 aliased:string_to_array(label, ',')⟩ AS parts FROM readings;"
+  }
+]

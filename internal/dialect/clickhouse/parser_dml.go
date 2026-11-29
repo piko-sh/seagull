@@ -75,7 +75,7 @@ const (
 	kwWindow = "WINDOW"
 
 	// functionUntuple names untuple, which spreads a tuple into one value per element, as
-	// the parser compares a keyword: in upper case.
+	// the parser compares a keyword, in upper case.
 	functionUntuple = "UNTUPLE"
 
 	// kwAs is the AS alias keyword.
@@ -239,7 +239,8 @@ var (
 	// stopJoinOnClause is the stop-keyword set used while reading the ON predicate of a
 	// JOIN.
 	//
-	// It contains the same keywords as stopFromClause; their order does not affect matching.
+	// It contains the same keywords as stopFromClause, and their order does not affect
+	// matching.
 	stopJoinOnClause = []string{
 		kwWhere, kwPrewhere, kwGroup, kwHaving, kwOrder, kwLimit, kwOffset, kwSettings, kwFormat,
 		kwUnion, kwIntersect, kwExcept, kwJoin, kwInner, kwLeft, kwRight, kwFull, kwCross,
@@ -270,11 +271,12 @@ var (
 		kwInner, kwLeft, kwRight, kwFull, kwCross, kwOn, "USING",
 		kwPrewhere, kwArray, kwFinal, "SAMPLE", kwAsof, kwSemi, kwAnti,
 		kwWindow, kwWith, "RECURSIVE", kwBy, kwTies, kwFill,
-		kwQualify, kwAny, kwAll, kwGlobal,
+		kwQualify, kwAny, kwAll, kwGlobal, "NATURAL", "STREAM",
 	}
 
 	// projectionStopKeywords is the stop-keyword set that terminates a single projection
-	// item: the trailing alias keyword and every clause that can follow the SELECT list.
+	// item. It holds the trailing alias keyword and every clause that can follow the SELECT
+	// list.
 	projectionStopKeywords = []string{kwAs, kwFrom, kwWhere, kwGroup, kwHaving, kwOrder, kwLimit, kwOffset, kwSettings, kwFormat, kwUnion, kwIntersect, kwExcept}
 
 	// expressionKeywords are the keywords that start an expression rather than name a
@@ -339,15 +341,15 @@ type limitValue struct {
 
 // analyseSelect parses a SELECT statement into a RawQueryAnalysis.
 //
-// It handles every ClickHouse SELECT shape the engine accepts: WITH CTE clauses (regular
-// and recursive), the SELECT projection list with optional DISTINCT and DISTINCT ON, FROM
-// tables, subqueries, and table functions with optional FINAL and SAMPLE, INNER, LEFT,
-// RIGHT, FULL, CROSS, ASOF, SEMI, and ANTI joins, ARRAY JOIN and LEFT ARRAY JOIN,
-// PREWHERE and WHERE, GROUP BY with optional WITH ROLLUP, WITH CUBE, or WITH TOTALS,
-// HAVING, WINDOW, ORDER BY with optional ASC, DESC, NULLS FIRST, NULLS LAST, and WITH
-// FILL, LIMIT in both `LIMIT n` and `LIMIT m, n` forms with optional BY and OFFSET,
-// SETTINGS assignments, UNION, INTERSECT, and EXCEPT compound branches, and a FORMAT
-// specifier.
+// It handles every ClickHouse SELECT shape the engine accepts. These cover WITH CTE
+// clauses (regular and recursive), the SELECT projection list with optional DISTINCT and
+// DISTINCT ON, FROM tables, subqueries, and table functions with optional FINAL and
+// SAMPLE, INNER, LEFT, RIGHT, FULL, CROSS, ASOF, SEMI, and ANTI joins, ARRAY JOIN and
+// LEFT ARRAY JOIN, PREWHERE and WHERE, GROUP BY with optional WITH ROLLUP, WITH CUBE, or
+// WITH TOTALS, HAVING, WINDOW, ORDER BY with optional ASC, DESC, NULLS FIRST, NULLS LAST,
+// and WITH FILL, LIMIT in both `LIMIT n` and `LIMIT m, n` forms with optional BY and
+// OFFSET, SETTINGS assignments, UNION, INTERSECT, and EXCEPT compound branches, and a
+// FORMAT specifier.
 //
 // The parser is bounded by maxParseDepth so adversarial inputs that nest subqueries
 // unboundedly do not blow the stack. The arms of a flat UNION / INTERSECT / EXCEPT chain
@@ -370,6 +372,10 @@ func (p *parser) analyseSelect() (*ast.RawQueryAnalysis, error) {
 	}
 	if err := p.analyseCompoundBranches(analysis); err != nil {
 		return nil, err
+	}
+	if len(analysis.CompoundBranches) != 0 {
+		analysis.LiteralLimit = nil
+		analysis.LimitParameter = ast.Span{}
 	}
 	if p.strayItem != nil && p.syntaxError == nil {
 		p.recordSyntaxError(p.strayItem)
@@ -435,12 +441,18 @@ func (p *parser) analyseSelectHeader(analysis *ast.RawQueryAnalysis) error {
 	}
 
 	quantifierStart := p.Position
-	if p.MatchKeyword("DISTINCT") && p.MatchKeyword(kwOn) {
-		if err := p.skipParenthesised(); err != nil {
-			return err
+	kind := ast.QuantifierNone
+	if p.MatchKeyword("DISTINCT") {
+		kind = ast.QuantifierDistinct
+		if p.MatchKeyword(kwOn) {
+			kind = ast.QuantifierDistinctOn
+			if err := p.skipParenthesised(); err != nil {
+				return err
+			}
 		}
 	}
 	p.recordSpan(dialectkit.SpanQuantifier, quantifierStart, p.Position)
+	p.spans.RecordQuantifier(kind)
 	return p.parseProjectionList(analysis)
 }
 
@@ -473,8 +485,9 @@ func (p *parser) analyseSelectGroupings(analysis *ast.RawQueryAnalysis) error {
 	return nil
 }
 
-// parseGroupByBody handles the body of a GROUP BY clause: the BY keyword check, the
-// column list, and the optional WITH ROLLUP, WITH CUBE, or WITH TOTALS trailing modifier.
+// parseGroupByBody handles the body of a GROUP BY clause. It checks the BY keyword and
+// reads the column list and the optional WITH ROLLUP, WITH CUBE, or WITH TOTALS trailing
+// modifier.
 //
 // ClickHouse extends the SQL grammar with two extra forms. `GROUP BY ALL` groups by every
 // non-aggregate column in the projection list, and the presence of the modifier is
@@ -482,12 +495,12 @@ func (p *parser) analyseSelectGroupings(analysis *ast.RawQueryAnalysis) error {
 // every supplied tuple in turn, equivalent to UNION ALL across one GROUP BY per set, and
 // the parenthesised tuple list body is captured in the detail too.
 //
-// Both forms are detected by peeking the first keyword after BY; on match the regular
+// Both forms are detected by peeking the first keyword after BY. On match the regular
 // column-list parser is bypassed because the grammar following ALL or GROUPING SETS does
 // not contain a normal column reference list.
 //
 // GROUPING SETS, ROLLUP (...) and CUBE (...) in the list, and WITH ROLLUP or WITH CUBE
-// after it, group some rows by fewer keys: the keys they leave out are recorded as the
+// after it, group some rows by fewer keys. The keys they leave out are recorded as the
 // analysis's grouping sets, which fill such a key with its type's default value unless
 // group_by_use_nulls is on.
 //
@@ -534,10 +547,10 @@ func (p *parser) parseGroupByBody(analysis *ast.RawQueryAnalysis) error {
 
 // parseGroupingSetsBody consumes the body of a `GROUP BY GROUPING SETS (...)` clause.
 //
-// The leading GROUPING and SETS tokens have not been consumed; the helper advances past
-// both, captures the parenthesised body as flat text, and records it in the analysis's
-// detail so a later consumer can re-emit or further parse the grouping list. Each key of
-// the sets is recorded as a GROUP BY expression.
+// The leading GROUPING and SETS tokens have not been consumed, so the helper advances
+// past both, captures the parenthesised body as flat text, and records it in the
+// analysis's detail so a later consumer can re-emit or further parse the grouping list.
+// Each key of the sets is recorded as a GROUP BY expression.
 //
 // Takes analysis (*ast.RawQueryAnalysis) which is the analysis to populate.
 //
@@ -576,8 +589,8 @@ func (p *parser) parseGroupingSetsBody(analysis *ast.RawQueryAnalysis) ([]ast.Ex
 // flat CompoundBranches list on the primary analysis. No arm re-enters analyseSelect, so
 // a chain of N arms consumes a single analysis depth level rather than N, and the
 // analyser sees every arm when it resolves and promotes the branch types. Each arm's
-// parameter references are the statement's too: the arm is parsed by this parser, which
-// numbers its placeholders as the statement numbers them, so they join the primary
+// parameter references are the statement's too, because the arm is parsed by this parser,
+// which numbers its placeholders as the statement numbers them, so they join the primary
 // analysis's list, which holds every parameter nested below it.
 //
 // Takes analysis (*ast.RawQueryAnalysis) which is the primary arm's analysis.
@@ -630,8 +643,8 @@ func (p *parser) parseCTEList(analysis *ast.RawQueryAnalysis) error {
 // MATERIALIZED qualifier on a CTE definition.
 //
 // The qualifier is recorded in the definition's detail. The NOT branch is peeked rather
-// than matched directly because NOT is also a generic predicate keyword; the qualifier is
-// only consumed when the next token is MATERIALIZED.
+// than matched directly because NOT is also a generic predicate keyword, and the
+// qualifier is only consumed when the next token is MATERIALIZED.
 //
 // Takes definition (*ast.RawCTEDefinition) which is the CTE entry whose detail should be
 // populated.
@@ -660,11 +673,6 @@ func (p *parser) captureCTEMaterializedQualifier(definition *ast.RawCTEDefinitio
 func (p *parser) parseProjectionColumn(analysis *ast.RawQueryAnalysis) (ast.RawOutputColumn, error) {
 	if star, ok := p.tryParseStarProjection(); ok {
 		return star, nil
-	}
-	if p.IsKeyword(functionUntuple) && p.Peek().Kind == tokenLeftParen {
-		return ast.RawOutputColumn{}, dialectkit.NewParseError(p.Current(), "untuple(...) in a select list "+
-			"gives one column for each element of the tuple, which the analysis cannot type; select the elements "+
-			"instead, as t.1 and t.2 or tupleElement(t, 'name')")
 	}
 
 	saved := p.Position
@@ -846,8 +854,8 @@ func (p *parser) consumeExpressionUntilCommaOrKeyword(analysis *ast.RawQueryAnal
 // (`col`, `t.col`) NOT followed by a paren (which would mean a function call) and not a
 // keyword that starts an expression, such as CASE.
 //
-// On success advances the cursor past the reference and returns table alias + column
-// name; on miss returns false with the cursor unchanged.
+// On success it advances the cursor past the reference and returns table alias + column
+// name. On a miss it returns false with the cursor unchanged.
 //
 // Returns tableAlias (string), the qualifier portion of a qualified reference, or "" for
 // a bare-column form.
@@ -941,11 +949,12 @@ func (p *parser) parseOptionalAlias() (string, bool, error) {
 // expression as an infix operator such as `+`, `=`, `IN`, or `AND`.
 //
 // parseProjectionColumn uses it to disambiguate `SELECT col, ...` (direct column) from
-// `SELECT col + 1, ...` or `SELECT col * 2, ...` (computed expression; the tokeniser
-// gives `*` its own star kind, which after a column can only be multiplication). Without
-// this check the direct-column branch consumes `col` and leaves the binary operator
-// dangling, corrupting subsequent projection parsing. The keyword set is owned by
-// infixOperatorKeywords at package level so the membership test is a single map fetch.
+// `SELECT col + 1, ...` or `SELECT col * 2, ...` (computed expression, where the
+// tokeniser gives `*` its own star kind, which after a column can only be
+// multiplication). Without this check the direct-column branch consumes `col` and leaves
+// the binary operator dangling, corrupting subsequent projection parsing. The keyword set
+// is owned by infixOperatorKeywords at package level so the membership test is a single
+// map fetch.
 //
 // Returns bool which is true when the current token continues an expression.
 func (p *parser) cursorLooksLikeOperator() bool {
@@ -1016,7 +1025,7 @@ func (p *parser) parseFromTrailingModifiers(analysis *ast.RawQueryAnalysis) erro
 // parseFromJoinChain processes the JOIN chain that may follow the initial table
 // reference. A comma joins the next source as CROSS JOIN does, as ClickHouse reads it.
 //
-// Each JOIN reads a fresh source and its ON or USING qualifier; ON predicates run through
+// Each JOIN reads a fresh source and its ON or USING qualifier. ON predicates run through
 // the parameter tracker because ClickHouse parameters can appear in join conditions.
 //
 // Takes analysis (*ast.RawQueryAnalysis) which is the analysis to populate.
@@ -1172,6 +1181,7 @@ func (p *parser) parseFromDerivedSubquery(analysis *ast.RawQueryAnalysis, joinKi
 	}
 	p.mergeNestedParameterReferences(analysis, nested, nestedAnalysis)
 	analysis.RawDerivedTables = append(analysis.RawDerivedTables, ast.RawDerivedTableReference{
+		JoinOnTrue:  false,
 		InnerQuery:  nestedAnalysis,
 		Alias:       alias,
 		ColumnNames: columnNames,
@@ -1228,7 +1238,7 @@ func (p *parser) parseFromQualifiedTable(analysis *ast.RawQueryAnalysis, joinKin
 }
 
 // parseFromTableValuedFunction handles a table-valued function call like `numbers(10)
-// [AS] alias`. The argument list is consumed opaquely; downstream resolution maps the
+// [AS] alias`. The argument list is consumed opaquely, and downstream resolution maps the
 // function name to its declared column shape.
 //
 // The argument list is not analysed, so argument types are not inferred from the
@@ -1273,10 +1283,10 @@ func (p *parser) parseWhereClause(analysis *ast.RawQueryAnalysis) {
 
 // parseGroupByColumns reads the GROUP BY column list.
 //
-// ClickHouse allows expressions and column ordinals (`GROUP BY 1, 2`); the helper records
-// direct column references and reparses the consumed expressions. A ROLLUP (...) or CUBE
-// (...) element groups some rows by fewer of its keys rather than calling a function. A
-// key that is an integer alone names the select item at that position.
+// ClickHouse allows expressions and column ordinals (`GROUP BY 1, 2`), and the helper
+// records direct column references and reparses the consumed expressions. A ROLLUP (...)
+// or CUBE (...) element groups some rows by fewer of its keys rather than calling a
+// function. A key that is an integer alone names the select item at that position.
 //
 // Takes analysis (*ast.RawQueryAnalysis) which is the analysis to populate.
 //
@@ -1317,8 +1327,8 @@ func (p *parser) parseGroupByColumns(analysis *ast.RawQueryAnalysis) (groupByKey
 	return keys, nil
 }
 
-// groupingKeys returns the keys a plain GROUP BY element stands for: the element, or, for
-// an integer alone, the expression of the select item at that position.
+// groupingKeys returns the keys a plain GROUP BY element stands for, either the element
+// itself or, for an integer alone, the expression of the select item at that position.
 //
 // Takes start (int) which is the index of the element's first token.
 // Takes expressions ([]ast.Expression) which holds the element as parsed.
@@ -1344,7 +1354,7 @@ func (p *parser) groupingKeys(start int, expressions []ast.Expression, outputs [
 // against the analysis. A placeholder that is the whole row count is tagged as a LIMIT
 // parameter, and one that is the whole offset as an OFFSET parameter, so its default and
 // max are applied as on every other dialect. The first expression's stop list includes
-// the top-level comma so the `LIMIT m, n` form parses correctly: in that form the first
+// the top-level comma so the `LIMIT m, n` form parses correctly. In that form the first
 // expression is the offset and the second is the row count.
 //
 // A LIMIT n BY clause ends at the next LIMIT or OFFSET, so `LIMIT 1 BY id LIMIT
@@ -1593,8 +1603,8 @@ func retagLimitValue(analysis *ast.RawQueryAnalysis, value limitValue, context s
 // appendTableReference adds the table to the FROM list, and also records a JoinClause
 // when the join kind is non-Inner so downstream consumers can track per-join nullability.
 //
-// The first FROM entry is always treated as inner-joined; subsequent joined entries need
-// both the FromTables append and the JoinClauses append.
+// The first FROM entry is always treated as inner-joined, while subsequent joined entries
+// need both the FromTables append and the JoinClauses append.
 //
 // Takes analysis (*ast.RawQueryAnalysis) which is the analysis to populate.
 // Takes reference (ast.TableReference) which is the table reference to append.

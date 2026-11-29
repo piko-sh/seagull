@@ -17,7 +17,7 @@
 // strip others of their rights and dignity.
 
 // Command 015_embed applies its migrations to an in-memory DuckDB database, then runs the
-// example in example.go: boats are read back with their harbour as a nested struct and
+// example in example.go. It reads boats back with their harbour as a nested struct and
 // their skipper as a pointer that is nil when the boat has none.
 //
 // Run it with `go run .`, or `go run . -db example.duckdb` to keep the database in a

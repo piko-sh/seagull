@@ -19,10 +19,10 @@
 // Package example replays transcript.txt, a terminal session that describes queries,
 // dumps the schema and diffs it against a database that has drifted.
 //
-// The transcript is a shell session: a "$ " line is a command, the lines after it are
+// The transcript is a shell session. A "$ " line is a command, the lines after it are
 // what it printed (stdout and stderr together), "# exit N" is its exit status, and other
-// "#" lines narrate. sgl runs in-process in a temporary copy of this directory. Run
-// `go test . -update` to record it again.
+// "#" lines narrate. sgl runs in-process in a temporary copy of this directory.
+// Run `go test . -update` to record it again.
 package example
 
 import (
@@ -42,8 +42,8 @@ func TestTranscript(t *testing.T) {
 	transcript.Replay(t, driftedDatabase)
 }
 
-// driftedDatabase writes drift.db: the migrations applied, then two changes made by
-// hand that no migration records.
+// driftedDatabase writes drift.db, which has the migrations applied and then two changes
+// made by hand that no migration records.
 //
 // Takes t (*testing.T) which is the test.
 // Takes directory (string) which is the working copy of the example.

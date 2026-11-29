@@ -20,89 +20,11 @@ package catalogue
 
 import (
 	"slices"
-	"strconv"
 	"strings"
-	"unicode/utf8"
 
 	"seagull.sh/seagull/internal/dialect"
 	"seagull.sh/seagull/internal/sqlmodel"
 )
-
-const (
-	// postgresNameBytes is the most bytes PostgreSQL keeps of a name.
-	postgresNameBytes = 63
-
-	// postgresAdditionBytes bounds the joined column names PostgreSQL builds a name from.
-	postgresAdditionBytes = 2*(postgresNameBytes+1) - 1
-
-	// labelPrimaryKey ends the name of a primary key.
-	labelPrimaryKey = "pkey"
-
-	// labelUnique ends the name of a unique constraint, and of a CockroachDB unique index.
-	labelUnique = "key"
-
-	// labelIndex ends the name of an index.
-	labelIndex = "idx"
-
-	// labelForeignKey ends the name of a foreign key.
-	labelForeignKey = "fkey"
-
-	// labelCheck ends the name of a PostgreSQL check and starts that of a CockroachDB one.
-	labelCheck = "check"
-
-	// labelNotNull ends the name of a PostgreSQL NOT NULL constraint.
-	labelNotNull = "not_null"
-
-	// mysqlPrimary is the name MySQL gives every primary key.
-	mysqlPrimary = "PRIMARY"
-
-	// mysqlForeignKeyInfix joins a table's name and a number in a MySQL foreign key's name.
-	mysqlForeignKeyInfix = "_ibfk_"
-
-	// mysqlCheckInfix joins a table's name and a number in a MySQL check's name.
-	mysqlCheckInfix = "_chk_"
-
-	// mariaDBCheckPrefix starts the name of a MariaDB check declared on its table.
-	mariaDBCheckPrefix = "CONSTRAINT_"
-
-	// mysqlKeySuffixes bounds the numbered names MySQL tries for a key.
-	mysqlKeySuffixes = 100
-
-	// nameSeparator joins the parts of a name.
-	nameSeparator = "_"
-)
-
-// namesConstraints reports whether the dialect gives unnamed constraints names.
-//
-// Returns bool which is false for an engine without default names.
-func (b *catalogueBuilder) namesConstraints() bool {
-	return b.constraintNames != dialect.ConstraintNamesNone
-}
-
-// postgresFamily reports whether the dialect names constraints as PostgreSQL or
-// CockroachDB does.
-//
-// Returns bool which is true for either.
-func (b *catalogueBuilder) postgresFamily() bool {
-	return b.constraintNames == dialect.ConstraintNamesPostgres || b.constraintNames == dialect.ConstraintNamesCockroachDB
-}
-
-// mysqlFamily reports whether the dialect names constraints as MySQL or MariaDB does.
-//
-// Returns bool which is true for either.
-func (b *catalogueBuilder) mysqlFamily() bool {
-	return b.constraintNames == dialect.ConstraintNamesMySQL || b.constraintNames == dialect.ConstraintNamesMariaDB
-}
-
-// generatedNumbers holds the last numbers a statement gave MySQL foreign key and check
-// names, each numbered on its own.
-type generatedNumbers struct {
-	// foreignKey is the last foreign key number.
-	foreignKey int
-
-	// check is the last check number.
-	check int
-}
 
 // nameConstraints names the constraints from the given position on that the migration
 // left unnamed, as the engine names them, and keeps of a check's columns only the table's
@@ -112,18 +34,12 @@ type generatedNumbers struct {
 // Takes from (int) which is the position of the first constraint the statement adds.
 // Takes creating (bool) which is true when the statement creates the table.
 func (b *catalogueBuilder) nameConstraints(table *sqlmodel.Table, from int, creating bool) {
-	if !b.namesConstraints() {
-		return
-	}
-	var numbers generatedNumbers
-	if !creating {
-		numbers = b.highestGeneratedNumbers(table)
-	}
+	namer := b.rules.ConstraintNamer(table, creating)
 	unnamed := make([]bool, len(table.Constraints))
 	for index := from; index < len(table.Constraints); index++ {
-		unnamed[index] = b.nameConstraint(table, &table.Constraints[index], &numbers)
+		unnamed[index] = b.nameConstraint(namer, table, &table.Constraints[index])
 	}
-	if b.mysqlFamily() {
+	if b.info.DDL.ForeignKeysNeedIndexes {
 		b.addImplicitIndexes(table, from, unnamed)
 	}
 }
@@ -131,55 +47,42 @@ func (b *catalogueBuilder) nameConstraints(table *sqlmodel.Table, from int, crea
 // nameConstraint names one constraint a statement adds when the migration left it
 // unnamed, and keeps of a check's columns only the table's columns it reads.
 //
+// Takes namer (dialect.ConstraintNamer) which names the statement's constraints.
 // Takes table (*sqlmodel.Table) which holds the constraint.
 // Takes constraint (*sqlmodel.Constraint) which is the constraint.
-// Takes numbers (*generatedNumbers) which number MySQL's foreign keys and checks.
 //
 // Returns bool which is true when the constraint was unnamed.
-func (b *catalogueBuilder) nameConstraint(table *sqlmodel.Table, constraint *sqlmodel.Constraint, numbers *generatedNumbers) bool {
+func (b *catalogueBuilder) nameConstraint(namer dialect.ConstraintNamer, table *sqlmodel.Table, constraint *sqlmodel.Constraint) bool {
 	var references []string
-	if constraint.Kind == sqlmodel.ConstraintCheck && (b.postgresFamily() || b.constraintNames == dialect.ConstraintNamesMySQL) {
+	if constraint.Kind == sqlmodel.ConstraintCheck && b.info.DDL.ChecksRecordReadColumns {
 		references = b.tableColumns(table, constraint.Columns)
 		constraint.Columns = distinctNames(references)
 	}
-	if constraint.Kind == sqlmodel.ConstraintUnique && b.mysqlFamily() {
+	if constraint.Kind == sqlmodel.ConstraintUnique && b.info.DDL.ForeignKeysNeedIndexes {
 		b.dropImplicitIndexes(table, constraint.Columns)
 	}
 	if constraint.Name != "" {
 		return false
 	}
-	switch {
-	case constraint.Kind == sqlmodel.ConstraintPrimaryKey && b.constraintNames == dialect.ConstraintNamesPostgres:
-		constraint.Name = b.postgresRelationName(table, "", labelPrimaryKey, true)
-	case constraint.Kind == sqlmodel.ConstraintPrimaryKey && b.constraintNames == dialect.ConstraintNamesCockroachDB:
-		constraint.Name = b.cockroachName(table, table.Name+nameSeparator+labelPrimaryKey, "")
-	case constraint.Kind == sqlmodel.ConstraintPrimaryKey:
-	case b.constraintNames == dialect.ConstraintNamesPostgres:
-		constraint.Name = b.postgresConstraintName(table, constraint, references)
-	case b.constraintNames == dialect.ConstraintNamesCockroachDB:
-		constraint.Name = b.cockroachConstraintName(table, constraint, references)
-	default:
-		constraint.Name = b.mysqlConstraintName(table, constraint, numbers)
-	}
+	constraint.Name = namer.Name(nameScope{builder: b}, table, constraint, references)
 	return true
 }
 
 // withPrimaryKeyConstraint adds a constraint recording a primary key ahead of the
 // constraints a statement declares, when none of them records it, so that the key gets
-// the engine's name for it. MySQL names every key PRIMARY, which a drop reads without
-// one.
+// the engine's name for it, on an engine that records a primary key as a constraint.
 //
 // Takes constraints ([]sqlmodel.Constraint) which are the declared constraints.
 // Takes primaryKey ([]string) which is the key's columns.
-// Takes previous (string) which names the key the table had before, which CockroachDB
-// keeps, or is empty.
+// Takes previous (string) which names the key the table had before, kept where a
+// replacing key takes the old key's name, or is empty.
 //
 // Returns []sqlmodel.Constraint which leads with the key's constraint when one is added.
 func (b *catalogueBuilder) withPrimaryKeyConstraint(constraints []sqlmodel.Constraint, primaryKey []string, previous string) []sqlmodel.Constraint {
-	if !b.postgresFamily() || len(primaryKey) == 0 || slices.ContainsFunc(constraints, isPrimaryKeyConstraint) {
+	if !b.info.DDL.PrimaryKeyConstraintRecorded || len(primaryKey) == 0 || slices.ContainsFunc(constraints, isPrimaryKeyConstraint) {
 		return constraints
 	}
-	if b.constraintNames != dialect.ConstraintNamesCockroachDB {
+	if !b.info.DDL.ReplacedPrimaryKeyKeepsName {
 		previous = ""
 	}
 	key := sqlmodel.Constraint{Name: previous, ForeignTable: "", Columns: slices.Clone(primaryKey), ForeignColumns: nil,
@@ -189,9 +92,9 @@ func (b *catalogueBuilder) withPrimaryKeyConstraint(constraints []sqlmodel.Const
 
 // declaredKeys returns the constraints created with a table.
 //
-// A primary key constraint leads the result. On PostgreSQL, a unique constraint that
-// repeats the primary key or an earlier unique key is omitted because the keys share one
-// index. The index keeps either name when the first key was unnamed.
+// A primary key constraint leads the result. Where repeated keys share an index, a unique
+// constraint that repeats the primary key or an earlier unique key is omitted. The index
+// keeps either name when the first key was unnamed.
 //
 // Takes primaryKey ([]string) which is the table's primary key.
 // Takes declared ([]sqlmodel.Constraint) which are the declared constraints.
@@ -199,7 +102,7 @@ func (b *catalogueBuilder) withPrimaryKeyConstraint(constraints []sqlmodel.Const
 // Returns []sqlmodel.Constraint which is a copy holding the constraints the table gets.
 func (b *catalogueBuilder) declaredKeys(primaryKey []string, declared []sqlmodel.Constraint) []sqlmodel.Constraint {
 	constraints := b.withPrimaryKeyConstraint(slices.Clone(declared), primaryKey, "")
-	if b.constraintNames != dialect.ConstraintNamesPostgres {
+	if !b.info.DDL.RepeatedKeysShareIndex {
 		return constraints
 	}
 	var keys []int
@@ -233,11 +136,11 @@ func (b *catalogueBuilder) declaredKeys(primaryKey []string, declared []sqlmodel
 }
 
 // forgetCopiedKeyNames clears the names of the primary and unique keys a CREATE TABLE
-// copies from another table, as PostgreSQL names the copied indexes for the new table.
+// copies from another table, on an engine that names the copied keys afresh.
 //
 // Takes constraints ([]sqlmodel.Constraint) which are the copied constraints.
 func (b *catalogueBuilder) forgetCopiedKeyNames(constraints []sqlmodel.Constraint) {
-	if b.constraintNames != dialect.ConstraintNamesPostgres {
+	if !b.info.DDL.CopiedKeysRenamed {
 		return
 	}
 	for index := range constraints {
@@ -245,6 +148,43 @@ func (b *catalogueBuilder) forgetCopiedKeyNames(constraints []sqlmodel.Constrain
 			constraints[index].Name = ""
 		}
 	}
+}
+
+// copiedLikeConstraints selects the constraints that CREATE TABLE LIKE copies with the
+// source indexes.
+//
+// Foreign keys are omitted. When check names must be unique across the database, copied
+// checks are ordered by their old names and renamed for the new table.
+//
+// Takes constraints ([]sqlmodel.Constraint) which are the copied constraints.
+//
+// Returns []sqlmodel.Constraint which holds the constraints the new table takes.
+func (b *catalogueBuilder) copiedLikeConstraints(constraints []sqlmodel.Constraint) []sqlmodel.Constraint {
+	if !b.info.DDL.CopiedTablesKeepIndexes {
+		return constraints
+	}
+	constraints = slices.DeleteFunc(constraints, func(constraint sqlmodel.Constraint) bool {
+		return constraint.Kind == sqlmodel.ConstraintForeignKey
+	})
+	if !b.info.DDL.ConstraintNamesPerDatabase {
+		return constraints
+	}
+	var positions []int
+	var checks []sqlmodel.Constraint
+	for index := range constraints {
+		if constraints[index].Kind == sqlmodel.ConstraintCheck {
+			positions = append(positions, index)
+			checks = append(checks, constraints[index])
+		}
+	}
+	slices.SortStableFunc(checks, func(left, right sqlmodel.Constraint) int {
+		return strings.Compare(strings.ToLower(left.Name), strings.ToLower(right.Name))
+	})
+	for order, position := range positions {
+		constraints[position] = checks[order]
+		constraints[position].Name = ""
+	}
+	return constraints
 }
 
 // isPrimaryKeyConstraint reports whether a constraint records a primary key.
@@ -279,103 +219,49 @@ func primaryKeyName(table *sqlmodel.Table) string {
 //
 // Returns string which is the name, or empty when the engine gives none.
 func (b *catalogueBuilder) nameIndex(table *sqlmodel.Table, index *sqlmodel.Index, elements []string) string {
-	if len(elements) == 0 {
-		elements = index.Columns
-	}
-	elements = indexColumnNames(elements)
-	switch b.constraintNames {
-	case dialect.ConstraintNamesPostgres:
-		return b.postgresRelationName(table, postgresAddition(elements), labelIndex, false)
-	case dialect.ConstraintNamesCockroachDB:
-		label := labelIndex
-		if index.IsUnique {
-			label = labelUnique
-		}
-		return b.cockroachName(table, table.Name+nameSeparator+strings.Join(elements, nameSeparator)+nameSeparator+label, "")
-	case dialect.ConstraintNamesMySQL, dialect.ConstraintNamesMariaDB:
-		return b.mysqlKeyName(table, index.Columns)
-	default:
-		return ""
-	}
+	return b.rules.NameIndex(nameScope{builder: b}, table, index, elements)
 }
 
-// postgresConstraintName names a unique, check or foreign key constraint as PostgreSQL
-// does.
-//
-// Takes table (*sqlmodel.Table) which holds the constraint.
-// Takes constraint (*sqlmodel.Constraint) which is the constraint.
-// Takes references ([]string) which are the columns a check reads.
-//
-// Returns string which is the name.
-func (b *catalogueBuilder) postgresConstraintName(table *sqlmodel.Table, constraint *sqlmodel.Constraint, references []string) string {
-	switch constraint.Kind {
-	case sqlmodel.ConstraintUnique:
-		return b.postgresRelationName(table, postgresAddition(constraint.Columns), labelUnique, true)
-	case sqlmodel.ConstraintForeignKey:
-		return b.postgresConstraintOnlyName(table, postgresAddition(constraint.Columns), labelForeignKey)
-	case sqlmodel.ConstraintNotNull:
-		return b.postgresNotNullName(table, constraint.Columns[0])
-	default:
-		column := ""
-		if distinct := distinctNames(references); len(distinct) == 1 {
-			column = distinct[0]
-		}
-		return b.postgresConstraintOnlyName(table, column, labelCheck)
-	}
+// nameScope answers a dialect's SchemaRules from the catalogue being built.
+type nameScope struct {
+	// builder is the catalogue builder whose catalogue the names are chosen in.
+	builder *catalogueBuilder
 }
 
-// postgresNotNullName names the NOT NULL constraint PostgreSQL 18 gives a column that
-// declares no name for it: the table, the column and not_null, numbered past the names
-// the schema's constraints hold.
+// SameName reports whether two names name one object, as the dialect compares names.
 //
-// Takes table (*sqlmodel.Table) which holds the column.
-// Takes column (string) which is the column's name.
+// Takes left (string) which is one name.
+// Takes right (string) which is the other.
 //
-// Returns string which is the name.
-func (b *catalogueBuilder) postgresNotNullName(table *sqlmodel.Table, column string) string {
-	return b.postgresConstraintOnlyName(table, column, labelNotNull)
+// Returns bool which is true when they name one object.
+func (scope nameScope) SameName(left, right string) bool {
+	return scope.builder.sameName(left, right)
 }
 
-// postgresRelationName chooses the name of an index, or of the key an index backs, as
-// PostgreSQL's ChooseRelationName does: free among the schema's relations and, for a key,
-// its constraints, numbering the label until it is.
+// RelationNamed reports whether the schema holding a table has a relation of the name.
 //
-// Takes table (*sqlmodel.Table) which the index is on.
-// Takes addition (string) which is the joined column names, or empty.
-// Takes label (string) which ends the name.
-// Takes constraint (bool) which is true when the name is also a constraint's.
+// Takes table (*sqlmodel.Table) which places the schema.
+// Takes name (string) which is the candidate.
 //
-// Returns string which is the name.
-func (b *catalogueBuilder) postgresRelationName(table *sqlmodel.Table, addition, label string, constraint bool) string {
-	schema := b.catalogue.Schemas[b.key(table.Schema)]
-	for pass := 0; ; pass++ {
-		name := postgresObjectName(table.Name, addition, numberedLabel(label, pass))
-		if !b.relationNamed(schema, name) && (!constraint || !b.constraintNamed(schema, name)) {
-			return name
-		}
-	}
+// Returns bool which is true when the name is taken.
+func (scope nameScope) RelationNamed(table *sqlmodel.Table, name string) bool {
+	return scope.builder.relationNamed(scope.builder.catalogue.Schemas[scope.builder.key(table.Schema)], name)
 }
 
-// postgresConstraintOnlyName chooses the name of a check or foreign key as PostgreSQL's
-// ChooseConstraintName does: free among the schema's constraints.
+// ConstraintNamed reports whether any table of the schema holding a table has a
+// constraint of the name.
 //
-// Takes table (*sqlmodel.Table) which holds the constraint.
-// Takes addition (string) which is the column part, or empty.
-// Takes label (string) which ends the name.
+// Takes table (*sqlmodel.Table) which places the schema.
+// Takes name (string) which is the candidate.
 //
-// Returns string which is the name.
-func (b *catalogueBuilder) postgresConstraintOnlyName(table *sqlmodel.Table, addition, label string) string {
-	schema := b.catalogue.Schemas[b.key(table.Schema)]
-	for pass := 0; ; pass++ {
-		name := postgresObjectName(table.Name, addition, numberedLabel(label, pass))
-		if !b.constraintNamed(schema, name) {
-			return name
-		}
-	}
+// Returns bool which is true when the name is taken.
+func (scope nameScope) ConstraintNamed(table *sqlmodel.Table, name string) bool {
+	return scope.builder.constraintNamed(scope.builder.catalogue.Schemas[scope.builder.key(table.Schema)], name)
 }
 
-// relationNamed reports whether a schema holds a relation of the name: a table, view,
-// sequence or index, counting the index behind each primary key and unique constraint.
+// relationNamed reports whether a schema holds a relation of the name, whether a table,
+// view, sequence or index, counting the index behind each primary key and unique
+// constraint.
 //
 // Takes schema (*sqlmodel.Schema) which is the schema, or nil.
 // Takes name (string) which is the candidate.
@@ -428,42 +314,6 @@ func (b *catalogueBuilder) tableConstraintNamed(table *sqlmodel.Table, name stri
 	return slices.ContainsFunc(table.Constraints, func(constraint sqlmodel.Constraint) bool { return b.sameName(constraint.Name, name) })
 }
 
-// cockroachConstraintName names a unique, check or foreign key constraint as CockroachDB
-// does.
-//
-// Takes table (*sqlmodel.Table) which holds the constraint.
-// Takes constraint (*sqlmodel.Constraint) which is the constraint.
-// Takes references ([]string) which are the columns a check reads, in order and with
-// repeats.
-//
-// Returns string which is the name.
-func (b *catalogueBuilder) cockroachConstraintName(table *sqlmodel.Table, constraint *sqlmodel.Constraint, references []string) string {
-	switch constraint.Kind {
-	case sqlmodel.ConstraintUnique:
-		return b.cockroachName(table, table.Name+nameSeparator+strings.Join(constraint.Columns, nameSeparator)+nameSeparator+labelUnique, "")
-	case sqlmodel.ConstraintForeignKey:
-		return b.cockroachName(table, table.Name+nameSeparator+strings.Join(constraint.Columns, nameSeparator)+nameSeparator+labelForeignKey, nameSeparator)
-	default:
-		return b.cockroachName(table, strings.Join(append([]string{labelCheck}, references...), nameSeparator), "")
-	}
-}
-
-// cockroachName numbers a name until no constraint or index of the table holds it, as
-// CockroachDB does.
-//
-// Takes table (*sqlmodel.Table) which is the table.
-// Takes base (string) which is the name.
-// Takes separator (string) which goes before the number.
-//
-// Returns string which is the free name.
-func (b *catalogueBuilder) cockroachName(table *sqlmodel.Table, base, separator string) string {
-	name := base
-	for number := 1; b.tableConstraintNamed(table, name) || b.tableIndexNamed(table, name); number++ {
-		name = base + separator + strconv.Itoa(number)
-	}
-	return name
-}
-
 // tableIndexNamed reports whether a table has an index of the name.
 //
 // Takes table (*sqlmodel.Table) which is the table.
@@ -474,163 +324,11 @@ func (b *catalogueBuilder) tableIndexNamed(table *sqlmodel.Table, name string) b
 	return slices.ContainsFunc(table.Indexes, func(index sqlmodel.Index) bool { return b.sameName(index.Name, name) })
 }
 
-// mysqlConstraintName names a unique, check or foreign key constraint as MySQL or MariaDB
-// does.
+// addImplicitIndexes adds the indexes an engine whose foreign keys need indexes creates
+// for them.
 //
-// Takes table (*sqlmodel.Table) which holds the constraint.
-// Takes constraint (*sqlmodel.Constraint) which is the constraint.
-// Takes numbers (*generatedNumbers) which number the statement's foreign keys and checks.
-//
-// Returns string which is the name.
-func (b *catalogueBuilder) mysqlConstraintName(table *sqlmodel.Table, constraint *sqlmodel.Constraint, numbers *generatedNumbers) string {
-	switch {
-	case constraint.Kind == sqlmodel.ConstraintUnique:
-		return b.mysqlKeyName(table, constraint.Columns)
-	case constraint.Kind == sqlmodel.ConstraintCheck && b.constraintNames == dialect.ConstraintNamesMariaDB:
-		return mariaDBCheckName(table, &numbers.check)
-	case constraint.Kind == sqlmodel.ConstraintCheck:
-		numbers.check++
-		return table.Name + mysqlCheckInfix + strconv.Itoa(numbers.check)
-	default:
-		numbers.foreignKey++
-		return b.foreignKeyPrefix(table.Name) + strconv.Itoa(numbers.foreignKey)
-	}
-}
-
-// foreignKeyPrefix returns what an unnamed foreign key's generated name starts with:
-// MySQL's table name and _ibfk_, or nothing on MariaDB, which since 12 names one by its
-// number alone.
-//
-// Takes tableName (string) which is the table's name.
-//
-// Returns string which is the prefix.
-func (b *catalogueBuilder) foreignKeyPrefix(tableName string) string {
-	if b.constraintNames == dialect.ConstraintNamesMariaDB {
-		return ""
-	}
-	return tableName + mysqlForeignKeyInfix
-}
-
-// mysqlKeyName names a key after its first column as MySQL does, numbering the name from
-// _2 when the table has a key of that name.
-//
-// Takes table (*sqlmodel.Table) which holds the key.
-// Takes columns ([]string) which are the key's columns.
-//
-// Returns string which is the name.
-func (b *catalogueBuilder) mysqlKeyName(table *sqlmodel.Table, columns []string) string {
-	if len(columns) == 0 {
-		return ""
-	}
-	taken := func(name string) bool {
-		return strings.EqualFold(name, mysqlPrimary) || b.tableIndexNamed(table, name) ||
-			slices.ContainsFunc(table.Constraints, func(constraint sqlmodel.Constraint) bool {
-				return constraint.Kind == sqlmodel.ConstraintUnique && strings.EqualFold(constraint.Name, name)
-			})
-	}
-	if !taken(columns[0]) {
-		return columns[0]
-	}
-	for number := 2; number < mysqlKeySuffixes; number++ {
-		if name := columns[0] + nameSeparator + strconv.Itoa(number); !taken(name) {
-			return name
-		}
-	}
-	return ""
-}
-
-// mariaDBCheckName names a check declared on its table as MariaDB does, CONSTRAINT_ and
-// the first number from the statement's counter on that no check of the table uses.
-//
-// Takes table (*sqlmodel.Table) which holds the check.
-// Takes counter (*int) which is the last number the statement tried.
-//
-// Returns string which is the name.
-func mariaDBCheckName(table *sqlmodel.Table, counter *int) string {
-	for {
-		*counter++
-		name := mariaDBCheckPrefix + strconv.Itoa(*counter)
-		if !slices.ContainsFunc(table.Constraints, func(constraint sqlmodel.Constraint) bool {
-			return constraint.Kind == sqlmodel.ConstraintCheck && strings.EqualFold(constraint.Name, name)
-		}) {
-			return name
-		}
-	}
-}
-
-// highestGeneratedNumbers returns the highest numbers of the MySQL foreign key and check
-// names generated for a table, from which ALTER TABLE numbers the next. MariaDB numbers
-// its checks from one in every statement.
-//
-// Takes table (*sqlmodel.Table) which is the table.
-//
-// Returns generatedNumbers which holds zero where the table has none.
-func (b *catalogueBuilder) highestGeneratedNumbers(table *sqlmodel.Table) generatedNumbers {
-	var numbers generatedNumbers
-	if !b.mysqlFamily() {
-		return numbers
-	}
-	for _, constraint := range table.Constraints {
-		switch {
-		case constraint.Kind == sqlmodel.ConstraintForeignKey:
-			if number, generated := generatedNumber(constraint.Name, b.foreignKeyPrefix(table.Name)); generated {
-				numbers.foreignKey = max(numbers.foreignKey, number)
-			}
-		case constraint.Kind == sqlmodel.ConstraintCheck && b.constraintNames == dialect.ConstraintNamesMySQL:
-			if number, generated := generatedNumber(constraint.Name, table.Name+mysqlCheckInfix); generated {
-				numbers.check = max(numbers.check, number)
-			}
-		default:
-		}
-	}
-	return numbers
-}
-
-// generatedNumber reads the number of a name MySQL generated: a prefix and digits.
-//
-// Takes name (string) which is the name.
-// Takes prefix (string) which is the table's name and the infix.
-//
-// Returns int which is the number.
-// Returns bool which is false when the name is not of that form.
-func generatedNumber(name, prefix string) (int, bool) {
-	if len(name) <= len(prefix) || !strings.EqualFold(name[:len(prefix)], prefix) {
-		return 0, false
-	}
-	number, err := strconv.Atoi(name[len(prefix):])
-	return number, err == nil && number > 0
-}
-
-// renameGeneratedNames renames the foreign keys and checks whose names MySQL generated
-// from a table's name, as renaming the table renames them. MariaDB names neither after
-// the table.
-//
-// Takes table (*sqlmodel.Table) which is the renamed table, under its old name.
-// Takes newName (string) which is its new name.
-func (b *catalogueBuilder) renameGeneratedNames(table *sqlmodel.Table, newName string) {
-	if !b.mysqlFamily() {
-		return
-	}
-	for index := range table.Constraints {
-		constraint := &table.Constraints[index]
-		infix := mysqlForeignKeyInfix
-		switch {
-		case constraint.Kind == sqlmodel.ConstraintCheck && b.constraintNames == dialect.ConstraintNamesMySQL:
-			infix = mysqlCheckInfix
-		case constraint.Kind != sqlmodel.ConstraintForeignKey, b.constraintNames == dialect.ConstraintNamesMariaDB:
-			continue
-		}
-		if _, generated := generatedNumber(constraint.Name, table.Name+infix); generated {
-			constraint.Name = newName + infix + constraint.Name[len(table.Name)+len(infix):]
-		}
-	}
-}
-
-// addImplicitIndexes adds the indexes MySQL creates for foreign keys.
-//
-// A foreign key needs an index whose leading columns match its columns. An implicit index
-// takes the foreign key's name, or a name based on its first column when MySQL generated
-// the key name. MySQL 9.7 and MariaDB 12.3 replace an implicit index for an earlier
+// A foreign key needs an index whose leading columns match its columns. The dialect names
+// an implicit index. MySQL 9.7 and MariaDB 12.3 replace an implicit index for an earlier
 // foreign key on the same columns with one for the new key.
 //
 // Takes table (*sqlmodel.Table) which holds the foreign keys.
@@ -646,10 +344,7 @@ func (b *catalogueBuilder) addImplicitIndexes(table *sqlmodel.Table, from int, u
 		if position < 0 && b.servedByIndex(table, constraint.Columns) {
 			continue
 		}
-		name := constraint.Name
-		if _, generated := generatedNumber(name, table.Name+mysqlForeignKeyInfix); unnamed[index] || generated || b.tableIndexNamed(table, name) {
-			name = b.mysqlKeyName(table, constraint.Columns)
-		}
+		name := b.rules.ImplicitIndexName(nameScope{builder: b}, table, &constraint, unnamed[index])
 		created := sqlmodel.Index{Name: name, Columns: slices.Clone(constraint.Columns), Origin: constraint.Origin,
 			IsUnique: false, IsPrimary: false, IsFullText: false}
 		if position < 0 {
@@ -662,8 +357,8 @@ func (b *catalogueBuilder) addImplicitIndexes(table *sqlmodel.Table, from int, u
 	}
 }
 
-// takeImplicitIndex removes the index MySQL created for an earlier foreign key that alone
-// serves a new foreign key's columns, so the new key's index replaces it.
+// takeImplicitIndex removes the index the engine created for an earlier foreign key that
+// alone serves a new foreign key's columns, so the new key's index replaces it.
 //
 // Takes table (*sqlmodel.Table) which holds the index.
 // Takes columns ([]string) which are the new foreign key's columns.
@@ -735,8 +430,8 @@ func (b *catalogueBuilder) leadsWith(key, columns []string) bool {
 	return true
 }
 
-// dropImplicitIndexes drops the indexes MySQL created for foreign keys that a new key on
-// the given columns serves instead, as MySQL drops them.
+// dropImplicitIndexes drops the indexes the engine created for foreign keys that a new
+// key on the given columns serves instead, as MySQL drops them.
 //
 // Takes table (*sqlmodel.Table) which gains the key.
 // Takes columns ([]string) which are the new key's columns.
@@ -790,105 +485,56 @@ func distinctNames(names []string) []string {
 	return distinct
 }
 
-// indexColumnNames makes the names of an index's elements unique by numbering a repeat,
-// as PostgreSQL and CockroachDB do.
+// otherObjectNamed returns the kind of an object of another kind that holds a name the
+// engine refuses an object of the created kind, as a PostgreSQL table's row type holds
+// its name against a type.
 //
-// Takes elements ([]string) which name the elements.
+// Takes schema (*sqlmodel.Schema) which is the schema the object goes to.
+// Takes name (string) which is the object's name.
+// Takes created (dialect.ObjectKind) which is the kind of the object created.
 //
-// Returns []string which holds the unique names.
-func indexColumnNames(elements []string) []string {
-	names := make([]string, 0, len(elements))
-	for _, original := range elements {
-		name := original
-		for number := 1; slices.Contains(names, name); number++ {
-			suffix := strconv.Itoa(number)
-			name = clipBytes(original, postgresNameBytes-len(suffix)) + suffix
-		}
-		names = append(names, name)
+// Returns dialect.ObjectKind which is the kind of the object holding the name.
+// Returns bool which is false when no such object holds it.
+func (b *catalogueBuilder) otherObjectNamed(schema *sqlmodel.Schema, name string, created dialect.ObjectKind) (dialect.ObjectKind, bool) {
+	port := b.bound.ObjectNames
+	if port == nil || schema == nil {
+		return created, false
 	}
-	return names
-}
-
-// postgresAddition joins column names as PostgreSQL does for a name, stopping once the
-// result is longer than a name may be.
-//
-// Takes names ([]string) which are the column names.
-//
-// Returns string which is the joined names.
-func postgresAddition(names []string) string {
-	var joined strings.Builder
-	for _, name := range names {
-		if joined.Len() > 0 {
-			joined.WriteString(nameSeparator)
-		}
-		joined.WriteString(name)
-		if joined.Len() > postgresNameBytes {
-			break
+	key := b.key(name)
+	held := map[dialect.ObjectKind]bool{
+		dialect.ObjectTable:    schema.Tables[key] != nil,
+		dialect.ObjectView:     schema.Views[key] != nil,
+		dialect.ObjectSequence: schema.Sequences[key] != nil,
+		dialect.ObjectType:     typeTaken(schema, key),
+	}
+	for _, kind := range []dialect.ObjectKind{dialect.ObjectTable, dialect.ObjectView, dialect.ObjectSequence, dialect.ObjectType} {
+		if held[kind] && kind != created && port.RefusesTakenName(created, kind) {
+			return kind, true
 		}
 	}
-	result := joined.String()
-	if len(result) > postgresAdditionBytes {
-		result = result[:postgresAdditionBytes]
-	}
-	return result
+	return created, false
 }
 
-// postgresObjectName builds a name from a table name, an optional addition and a label as
-// PostgreSQL's makeObjectName does, cutting the longer part first so that the whole fits
-// in 63 bytes.
+// refuseOtherObjectName applies otherObjectNamed to a statement that creates an object.
+// IF NOT EXISTS makes the statement change nothing instead.
 //
-// Takes first (string) which is the table's name.
-// Takes second (string) which is the addition, or empty.
-// Takes label (string) which ends the name.
+// Takes schema (*sqlmodel.Schema) which is the schema the object goes to.
+// Takes name (string) which is the object's name.
+// Takes created (dialect.ObjectKind) which is the kind of the object created.
+// Takes ifNotExists (bool) which is true when the statement said IF NOT EXISTS.
 //
-// Returns string which is the name.
-func postgresObjectName(first, second, label string) string {
-	first = clipBytes(first, postgresNameBytes)
-	overhead := len(label) + 1
-	if second != "" {
-		overhead++
+// Returns bool which is true when another object holds the name.
+// Returns error when the statement is refused.
+func (b *catalogueBuilder) refuseOtherObjectName(schema *sqlmodel.Schema, name string, created dialect.ObjectKind, ifNotExists bool) (bool, error) {
+	held, taken := b.otherObjectNamed(schema, name, created)
+	switch {
+	case !taken:
+		return false, nil
+	case ifNotExists:
+		return true, nil
+	case held == dialect.ObjectType:
+		return true, duplicateObject("type %s already exists", qualifiedName(schema.Name, name))
+	default:
+		return true, duplicateObject(relationExistsFormat, qualifiedName(schema.Name, name))
 	}
-	available := postgresNameBytes - overhead
-	firstLength, secondLength := len(first), len(second)
-	for firstLength+secondLength > available {
-		if firstLength > secondLength {
-			firstLength--
-		} else {
-			secondLength--
-		}
-	}
-	name := clipBytes(first, firstLength)
-	if second != "" {
-		name += nameSeparator + clipBytes(second, secondLength)
-	}
-	return name + nameSeparator + label
-}
-
-// numberedLabel appends a number after the unnumbered label has been tried.
-//
-// Takes label (string) which is the label.
-// Takes pass (int) which counts the names already tried.
-//
-// Returns string which is the label, numbered when pass is positive.
-func numberedLabel(label string, pass int) string {
-	if pass == 0 {
-		return label
-	}
-	return label + strconv.Itoa(pass)
-}
-
-// clipBytes cuts a name to at most a number of bytes without splitting a character.
-//
-// Takes name (string) which is the name.
-// Takes limit (int) which is the most bytes to keep.
-//
-// Returns string which is the cut name.
-func clipBytes(name string, limit int) string {
-	if len(name) <= limit {
-		return name
-	}
-	for limit > 0 && !utf8.RuneStart(name[limit]) {
-		limit--
-	}
-	return name[:limit]
 }

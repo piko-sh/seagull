@@ -17,23 +17,74 @@
 # oppression. We built this to empower people, not to enable those who would
 # strip others of their rights and dignity.
 
-# Test the fuzz tool's packages, then exercise runner failure handling without starting databases.
-set -euo pipefail
+# hack/test/fuzz-runner-test.sh - Test the fuzz tool and the fuzz runner
+#
+# Tests the fuzz tool's packages, then exercises the runner's argument checks,
+# failure handling, resource limits, interruption, cleanup and stage plans
+# against a stub Go command, without starting databases.
+#
+# Usage:
+#   ./hack/test/fuzz-runner-test.sh
+#
+# Exit codes:
+#   0 - Every check passed
+#   1 - A check failed
 
-repository="$(cd "$(dirname "$0")/../.." && pwd)"
-(cd "$repository" && "${GO:-go}" test -count=1 ./cmd/internal/fuzztool/...)
+# Repository holding this script, resolved before init.sh changes directory.
+REPOSITORY="$(cd "$(dirname "$0")/../.." && pwd)"
+readonly REPOSITORY
 
-runner="$(cd "$(dirname "$0")" && pwd)/fuzz.sh"
-fixture=$(mktemp -d "${TMPDIR:-/tmp}/seagull-runner-test.XXXXXXXX")
-trap 'rm -rf "$fixture"' EXIT
-mkdir "$fixture/cache" "$fixture/modules" "$fixture/artefacts"
-# The runner uses this build, since GO below is a stub.
-(cd "$repository" && "${GO:-go}" build -o "$fixture/fuzztool" ./cmd/internal/fuzztool)
-export SEAGULL_FUZZ_TOOL="$fixture/fuzztool"
-export SEAGULL_RUNNER_FIXTURE="$fixture"
-export SEAGULL_FUZZ_ROOT="$fixture/managed"
-export TMPDIR="$fixture/artefacts"
-export GO="$fixture/go"
+# The fuzz runner under test, resolved before init.sh changes directory.
+RUNNER="$(cd "$(dirname "$0")" && pwd)/fuzz.sh"
+readonly RUNNER
+
+# shellcheck source=../lib/init.sh
+source "$(dirname "$0")/../lib/init.sh"
+
+# Temporary fixture directory holding the stub Go command and every campaign.
+FIXTURE=""
+
+# remove_fixture deletes the temporary fixture directory.
+# Globals:
+#   FIXTURE - Read
+remove_fixture() {
+    rm -rf "$FIXTURE"
+}
+
+# test_tool_packages runs the fuzz tool's Go tests.
+# Globals:
+#   REPOSITORY - Read
+#   GO - Read
+test_tool_packages() {
+    (cd "$REPOSITORY" && "${GO}" test -count=1 ./cmd/internal/fuzztool/...)
+}
+
+# create_fixture builds the fuzz tool into a temporary fixture and points the runner at it.
+# The runner uses this build, since GO becomes a stub.
+# Globals:
+#   FIXTURE - Set
+#   REPOSITORY - Read
+#   GO - Read, then set to the stub and exported
+#   SEAGULL_FUZZ_TOOL, SEAGULL_RUNNER_FIXTURE, SEAGULL_FUZZ_ROOT, TMPDIR - Set and exported
+create_fixture() {
+    FIXTURE=$(mktemp -d "${TMPDIR:-/tmp}/seagull-runner-test.XXXXXXXX")
+    trap remove_fixture EXIT
+    mkdir "$FIXTURE/cache" "$FIXTURE/modules" "$FIXTURE/artefacts"
+    (cd "$REPOSITORY" && "${GO}" build -o "$FIXTURE/fuzztool" ./cmd/internal/fuzztool)
+    export SEAGULL_FUZZ_TOOL="$FIXTURE/fuzztool"
+    export SEAGULL_RUNNER_FIXTURE="$FIXTURE"
+    export SEAGULL_FUZZ_ROOT="$FIXTURE/managed"
+    export TMPDIR="$FIXTURE/artefacts"
+    export GO="$FIXTURE/go"
+    write_go_stub
+    chmod +x "$GO"
+}
+
+# write_go_stub writes the stub Go command that imitates each runner mode.
+# SEAGULL_RUNNER_MODE selects the failure the stub imitates.
+# Globals:
+#   GO - Read, the stub's path
+write_go_stub() {
 cat > "$GO" <<'STUB'
 #!/bin/bash
 set -eu
@@ -117,150 +168,255 @@ if [[ "${SEAGULL_RUNNER_MODE:-}" == cleanup-fail ]]; then
     exit 1
 fi
 STUB
-chmod +x "$GO"
+}
 
 # rejects requires the runner to fail the supplied invocation.
+# Globals:
+#   RUNNER - Read
+#   FIXTURE - Read
+# Arguments:
+#   $@ - Runner arguments
+# Outputs:
+#   Writes the runner's output to FIXTURE/rejected.log
 rejects() {
-    if bash "$runner" "$@" > "$fixture/rejected.log" 2>&1; then
+    if bash "$RUNNER" "$@" > "$FIXTURE/rejected.log" 2>&1; then
         printf 'Runner accepted an invalid or unsuccessful command: %s\n' "$*" >&2
         exit 1
     fi
 }
 
-bash "$runner" list > "$fixture/registry"
-[[ $(wc -l < "$fixture/registry") == 246 ]]
-rejects soak --rounds 0
-rejects soak --rounds 1001
-rejects soak --time 1s
-rejects run --target sqlite/workflow-soak
-rejects run --target sqllex/split --rounds 1
-SEAGULL_RUNNER_MODE=incomplete-soak rejects soak --engine sqlite --rounds 3
-bash "$runner" soak --engine sqlite --rounds 3 > "$fixture/soak.log"
-soak_artefacts=$(sed -n 's/^Campaign logs: //p' "$fixture/soak.log")
-grep -q 'passed' "$soak_artefacts/results.tsv"
-grep -Fq 'workflow-soak completed 3 rounds' "$soak_artefacts/sqlite-workflow-soak.log"
-rejects run
-rejects seeds --time 1s
-rejects list --workers 2
-rejects run --target absent --time 1s
-rejects run --target sqllex/split --time 0s
-rejects run --target sqllex/split --time 999999h
-rejects run --target sqllex/split --workers 0
-rejects run --target sqlite/native-values --workers 2
-rejects list --lane fast --lane fast
-rejects seeds --target sqlite_cgo/query
-SEAGULL_FUZZ_MIN_FREE_MB=9999999 rejects seeds --target sqllex/split
-SEAGULL_RUNNER_MODE=empty rejects run --target sqllex/split --time 1s
-SEAGULL_RUNNER_MODE=fail rejects seeds --target sqllex/split
-# A resumed campaign reruns its failed target from fresh metadata.
-failed_campaign=$(sed -n 's/^Campaign logs: //p' "$fixture/rejected.log")
-[[ -d "$failed_campaign/sqllex-split-metadata" ]]
-bash "$runner" seeds --target sqllex/split --resume "$failed_campaign" > "$fixture/resumed.log"
-[[ $(tail -n 1 "$failed_campaign/results.tsv" | cut -f2) == passed ]]
-# A failing seed gate stops a mutation run before it mutates.
-SEAGULL_RUNNER_MODE=fail rejects run --target sqllex/split --time 1s
-artefacts=$(sed -n 's/^Campaign logs: //p' "$fixture/rejected.log")
-[[ $(cut -f2 "$artefacts/results.tsv") == seed-audit-failed && ! -e "$artefacts/sqllex-split.log" ]]
+# check_arguments checks the registry, soak rounds and argument validation.
+# Globals:
+#   RUNNER - Read
+#   FIXTURE - Read
+check_arguments() {
+    local soak_artefacts
 
-SEAGULL_RUNNER_MODE=early rejects run --target sqllex/split --time 1s
-SEAGULL_RUNNER_MODE=mutation-fail rejects run --target sqllex/split --time 1s
-SEAGULL_RUNNER_MODE=cleanup-fail rejects run --target sqllex/split --time 1s
+    bash "$RUNNER" list > "$FIXTURE/registry"
+    [[ $(wc -l < "$FIXTURE/registry") == 271 ]]
+    rejects soak --rounds 0
+    rejects soak --rounds 1001
+    rejects soak --time 1s
+    rejects run --target sqlite/workflow-soak
+    rejects run --target sqllex/split --rounds 1
+    SEAGULL_RUNNER_MODE=incomplete-soak rejects soak --engine sqlite --rounds 3
+    bash "$RUNNER" soak --engine sqlite --rounds 3 > "$FIXTURE/soak.log"
+    soak_artefacts=$(sed -n 's/^Campaign logs: //p' "$FIXTURE/soak.log")
+    grep -q 'passed' "$soak_artefacts/results.tsv"
+    grep -Fq 'workflow-soak completed 3 rounds' "$soak_artefacts/sqlite-workflow-soak.log"
+    rejects run
+    rejects seeds --time 1s
+    rejects list --workers 2
+    rejects run --target absent --time 1s
+    rejects run --target sqllex/split --time 0s
+    rejects run --target sqllex/split --time 999999h
+    rejects run --target sqllex/split --workers 0
+    rejects run --target sqlite/native-values --workers 2
+    rejects list --lane fast --lane fast
+    rejects seeds --target sqlite_cgo/query
+    SEAGULL_FUZZ_MIN_FREE_MB=9999999 rejects seeds --target sqllex/split
+}
 
-SEAGULL_RUNNER_MODE=slow bash "$runner" run --target sqllex/split --time 1s > "$fixture/success.log"
-artefacts=$(sed -n 's/^Campaign logs: //p' "$fixture/success.log")
-[[ -s "$artefacts/sqllex-split-seed-audit.log" ]]
-grep -q '^target_reached=true$' "$artefacts/sqllex-split-timing.txt"
-grep -q '^setup_seconds=' "$artefacts/sqllex-split-timing.txt"
-grep -q '^mutation_and_minimisation_seconds=' "$artefacts/sqllex-split-timing.txt"
-grep -q '^mutation_budget_completed=true$' "$artefacts/sqllex-split-timing.txt"
-setup=$(sed -n 's/^setup_seconds=//p' "$artefacts/sqllex-split-timing.txt")
-mutation=$(sed -n 's/^mutation_and_minimisation_seconds=//p' "$artefacts/sqllex-split-timing.txt")
-(( setup >= 2 && mutation >= 1 ))
-grep -q 'passed' "$artefacts/results.tsv"
-SEAGULL_RUNNER_MODE=partial bash "$runner" run --target sqllex/split --time 1s > "$fixture/partial.log"
-artefacts=$(sed -n 's/^Campaign logs: //p' "$fixture/partial.log")
-grep -q '^partial output survives the timer$' "$artefacts/sqllex-split.log"
-# The storage limit runs start from empty managed roots, so the logs of the earlier runs
-# do not count towards the limit.
-resource_root="$fixture/resource-managed"
-SEAGULL_FUZZ_ROOT="$resource_root" SEAGULL_RUNNER_MODE=resource rejects run --target sqllex/split --time 10s --max-disk-mib 2
-artefacts=$(sed -n 's/^Campaign logs: //p' "$fixture/rejected.log")
-grep -q 'resource-stopped' "$artefacts/results.tsv"
-[[ ! -d "$resource_root/active" ]]
-rm "$resource_root/oversized"
-mkdir "$SEAGULL_FUZZ_ROOT/active"
-rejects seeds --target sqllex/split
-rmdir "$SEAGULL_FUZZ_ROOT/active"
-ln -s "$fixture/managed" "$fixture/symlink"
-SEAGULL_FUZZ_ROOT="$fixture/symlink" rejects seeds --target sqllex/split
-audit_resource_root="$fixture/audit-resource-managed"
-SEAGULL_FUZZ_ROOT="$audit_resource_root" SEAGULL_RUNNER_MODE=audit-resource rejects run --target sqllex/split --time 1s --max-disk-mib 2
-artefacts=$(sed -n 's/^Campaign logs: //p' "$fixture/rejected.log")
-grep -q 'resource-stopped' "$artefacts/results.tsv"
-rm "$audit_resource_root/oversized"
+# check_seed_failures checks failed seeds, resumption and the mutation seed gate.
+# Globals:
+#   RUNNER - Read
+#   FIXTURE - Read
+check_seed_failures() {
+    local failed_campaign artefacts
 
-bash "$runner" run --target sqllex/split --time 1h > "$fixture/interrupted.log" 2>&1 &
-runner_pid=$!
-coordinator=""
-for ((attempt=0; attempt<200; attempt++)); do
-    artefacts=$(sed -n 's/^Campaign logs: //p' "$fixture/interrupted.log")
-    coordinator="$artefacts/sqllex-split-metadata/coordinator.pid"
-    [[ ! -s "$coordinator" ]] || break
-    sleep 0.05
-done
-[[ -s "$coordinator" ]]
-read -r child_pid < "$coordinator"
-kill -TERM "$runner_pid"
-if wait "$runner_pid"; then printf 'Interrupted campaign passed.\n' >&2; exit 1; fi
-[[ ! -d "$SEAGULL_FUZZ_ROOT/active" ]]
-if kill -0 "$child_pid" 2>/dev/null; then printf 'Interrupted campaign left its command running.\n' >&2; exit 1; fi
-grep -q '^interrupted$' "$artefacts/sqllex-split-metadata/outcome.txt"
+    SEAGULL_RUNNER_MODE=empty rejects run --target sqllex/split --time 1s
+    SEAGULL_RUNNER_MODE=fail rejects seeds --target sqllex/split
+    # A resumed campaign reruns its failed target from fresh metadata.
+    failed_campaign=$(sed -n 's/^Campaign logs: //p' "$FIXTURE/rejected.log")
+    [[ -d "$failed_campaign/sqllex-split-metadata" ]]
+    bash "$RUNNER" seeds --target sqllex/split --resume "$failed_campaign" > "$FIXTURE/resumed.log"
+    [[ $(tail -n 1 "$failed_campaign/results.tsv" | cut -f2) == passed ]]
+    # A failing seed gate stops a mutation run before it mutates.
+    SEAGULL_RUNNER_MODE=fail rejects run --target sqllex/split --time 1s
+    artefacts=$(sed -n 's/^Campaign logs: //p' "$FIXTURE/rejected.log")
+    [[ $(cut -f2 "$artefacts/results.tsv") == seed-audit-failed && ! -e "$artefacts/sqllex-split.log" ]]
+}
 
-touch "$SEAGULL_FUZZ_ROOT/programs/disposable" "$SEAGULL_FUZZ_ROOT/cache/disposable" "$SEAGULL_FUZZ_ROOT/tmp/disposable" "$SEAGULL_FUZZ_ROOT/runs/retained-failure"
-bash "$runner" clean --scope all > "$fixture/preview.log"
-[[ -f "$SEAGULL_FUZZ_ROOT/cache/disposable" && -f "$SEAGULL_FUZZ_ROOT/tmp/disposable" ]]
-mkdir "$SEAGULL_FUZZ_ROOT/programs/lease"
-rejects clean --scope cache --apply yes
-rmdir "$SEAGULL_FUZZ_ROOT/programs/lease"
-bash "$runner" clean --scope cache --apply yes > "$fixture/clean-cache.log"
-[[ ! -f "$SEAGULL_FUZZ_ROOT/cache/disposable" && ! -f "$SEAGULL_FUZZ_ROOT/programs/disposable" && -f "$SEAGULL_FUZZ_ROOT/tmp/disposable" ]]
-bash "$runner" clean --scope temporary --apply yes > "$fixture/clean-temporary.log"
-[[ ! -f "$SEAGULL_FUZZ_ROOT/tmp/disposable" && -f "$SEAGULL_FUZZ_ROOT/runs/retained-failure" ]]
-rejects clean --scope missing
-rejects clean --target sqllex/split
-rejects clean --apply maybe
-rejects list --scope all
-printf '{"name": "Bad Name"}\n' > "$fixture/manifest.json"
-rejects intake --source "$fixture/cache" --manifest "$fixture/manifest.json"
+# check_mutation checks mutation failures, timings and partial output.
+# Globals:
+#   RUNNER - Read
+#   FIXTURE - Read
+check_mutation() {
+    local artefacts setup mutation
 
+    SEAGULL_RUNNER_MODE=early rejects run --target sqllex/split --time 1s
+    SEAGULL_RUNNER_MODE=mutation-fail rejects run --target sqllex/split --time 1s
+    SEAGULL_RUNNER_MODE=cleanup-fail rejects run --target sqllex/split --time 1s
+
+    SEAGULL_RUNNER_MODE=slow bash "$RUNNER" run --target sqllex/split --time 1s > "$FIXTURE/success.log"
+    artefacts=$(sed -n 's/^Campaign logs: //p' "$FIXTURE/success.log")
+    [[ -s "$artefacts/sqllex-split-seed-audit.log" ]]
+    grep -q '^target_reached=true$' "$artefacts/sqllex-split-timing.txt"
+    grep -q '^setup_seconds=' "$artefacts/sqllex-split-timing.txt"
+    grep -q '^mutation_and_minimisation_seconds=' "$artefacts/sqllex-split-timing.txt"
+    grep -q '^mutation_budget_completed=true$' "$artefacts/sqllex-split-timing.txt"
+    setup=$(sed -n 's/^setup_seconds=//p' "$artefacts/sqllex-split-timing.txt")
+    mutation=$(sed -n 's/^mutation_and_minimisation_seconds=//p' "$artefacts/sqllex-split-timing.txt")
+    (( setup >= 2 && mutation >= 1 ))
+    grep -q 'passed' "$artefacts/results.tsv"
+    SEAGULL_RUNNER_MODE=partial bash "$RUNNER" run --target sqllex/split --time 1s > "$FIXTURE/partial.log"
+    artefacts=$(sed -n 's/^Campaign logs: //p' "$FIXTURE/partial.log")
+    grep -q '^partial output survives the timer$' "$artefacts/sqllex-split.log"
+}
+
+# check_storage checks the storage limit, the workspace lock and symlink refusal.
+# The storage limit runs start from empty managed roots, so the logs of the earlier
+# runs do not count towards the limit.
+# Globals:
+#   FIXTURE - Read
+#   SEAGULL_FUZZ_ROOT - Read
+check_storage() {
+    local resource_root audit_resource_root artefacts
+
+    resource_root="$FIXTURE/resource-managed"
+    SEAGULL_FUZZ_ROOT="$resource_root" SEAGULL_RUNNER_MODE=resource rejects run --target sqllex/split --time 10s --max-disk-mib 2
+    artefacts=$(sed -n 's/^Campaign logs: //p' "$FIXTURE/rejected.log")
+    grep -q 'resource-stopped' "$artefacts/results.tsv"
+    [[ ! -d "$resource_root/active" ]]
+    rm "$resource_root/oversized"
+    mkdir "$SEAGULL_FUZZ_ROOT/active"
+    rejects seeds --target sqllex/split
+    rmdir "$SEAGULL_FUZZ_ROOT/active"
+    ln -s "$FIXTURE/managed" "$FIXTURE/symlink"
+    SEAGULL_FUZZ_ROOT="$FIXTURE/symlink" rejects seeds --target sqllex/split
+    audit_resource_root="$FIXTURE/audit-resource-managed"
+    SEAGULL_FUZZ_ROOT="$audit_resource_root" SEAGULL_RUNNER_MODE=audit-resource rejects run --target sqllex/split --time 1s --max-disk-mib 2
+    artefacts=$(sed -n 's/^Campaign logs: //p' "$FIXTURE/rejected.log")
+    grep -q 'resource-stopped' "$artefacts/results.tsv"
+    rm "$audit_resource_root/oversized"
+}
+
+# check_interrupt checks that a terminated campaign stops its command and releases its lock.
+# Globals:
+#   RUNNER - Read
+#   FIXTURE - Read
+#   SEAGULL_FUZZ_ROOT - Read
+check_interrupt() {
+    local runner_pid coordinator attempt artefacts child_pid
+
+    bash "$RUNNER" run --target sqllex/split --time 1h > "$FIXTURE/interrupted.log" 2>&1 &
+    runner_pid=$!
+    coordinator=""
+    for ((attempt=0; attempt<200; attempt++)); do
+        artefacts=$(sed -n 's/^Campaign logs: //p' "$FIXTURE/interrupted.log")
+        coordinator="$artefacts/sqllex-split-metadata/coordinator.pid"
+        if [[ -s "$coordinator" ]]; then
+            break
+        fi
+        sleep 0.05
+    done
+    [[ -s "$coordinator" ]]
+    read -r child_pid < "$coordinator"
+    kill -TERM "$runner_pid"
+    if wait "$runner_pid"; then
+        printf 'Interrupted campaign passed.\n' >&2
+        exit 1
+    fi
+    [[ ! -d "$SEAGULL_FUZZ_ROOT/active" ]]
+    if kill -0 "$child_pid" 2>/dev/null; then
+        printf 'Interrupted campaign left its command running.\n' >&2
+        exit 1
+    fi
+    grep -q '^interrupted$' "$artefacts/sqllex-split-metadata/outcome.txt"
+}
+
+# check_cleanup checks cleanup previews, scopes, leases and option validation.
+# Globals:
+#   RUNNER - Read
+#   FIXTURE - Read
+#   SEAGULL_FUZZ_ROOT - Read
+check_cleanup() {
+    touch "$SEAGULL_FUZZ_ROOT/programs/disposable" "$SEAGULL_FUZZ_ROOT/cache/disposable" "$SEAGULL_FUZZ_ROOT/tmp/disposable" "$SEAGULL_FUZZ_ROOT/runs/retained-failure"
+    bash "$RUNNER" clean --scope all > "$FIXTURE/preview.log"
+    [[ -f "$SEAGULL_FUZZ_ROOT/cache/disposable" && -f "$SEAGULL_FUZZ_ROOT/tmp/disposable" ]]
+    mkdir "$SEAGULL_FUZZ_ROOT/programs/lease"
+    rejects clean --scope cache --apply yes
+    rmdir "$SEAGULL_FUZZ_ROOT/programs/lease"
+    bash "$RUNNER" clean --scope cache --apply yes > "$FIXTURE/clean-cache.log"
+    [[ ! -f "$SEAGULL_FUZZ_ROOT/cache/disposable" && ! -f "$SEAGULL_FUZZ_ROOT/programs/disposable" && -f "$SEAGULL_FUZZ_ROOT/tmp/disposable" ]]
+    bash "$RUNNER" clean --scope temporary --apply yes > "$FIXTURE/clean-temporary.log"
+    [[ ! -f "$SEAGULL_FUZZ_ROOT/tmp/disposable" && -f "$SEAGULL_FUZZ_ROOT/runs/retained-failure" ]]
+    rejects clean --scope missing
+    rejects clean --target sqllex/split
+    rejects clean --apply maybe
+    rejects list --scope all
+    printf '{"name": "Bad Name"}\n' > "$FIXTURE/manifest.json"
+    rejects intake --source "$FIXTURE/cache" --manifest "$FIXTURE/manifest.json"
+}
+
+# check_stages checks stage plans, stage option validation and stage runs.
 # Stages print their plan without running anything.
-for stage in A:228 B:201 C:36 D:9 E:17; do
-    bash "$runner" campaign --stage "${stage%%:*}" --dry-run yes > "$fixture/stage.log"
-    grep -q "^Targets: ${stage##*:}, run one at a time.$" "$fixture/stage.log"
-done
-grep -q '^mutation  1h         1        sqlite/native-typed$' <(bash "$runner" campaign --stage C --dry-run yes)
-grep -q '^stress    200x       1        sqlite/migration-kill$' "$fixture/stage.log"
-if grep -q 'clickhouse/concurrent-migrators' "$fixture/stage.log"; then printf 'Stage E runs an unsupported check.\n' >&2; exit 1; fi
-rejects campaign --stage F --dry-run yes
-rejects campaign --stage B --time 1s
-rejects campaign --stage D --rounds 3
-rejects seeds --stage A
-rejects campaign --dry-run maybe
-rejects list --dry-run yes
-rejects run --target sqlite/golden-sweep --time 1s
-rejects run --target sqlite/migration-kill --time 1s
-rejects seeds --target sqlite/migration-kill
-rejects campaign --rounds 3 --time 1s
-bash "$runner" campaign --stage A --target sqllex/split > "$fixture/stage-a.log"
-bash "$runner" campaign --stage D --engine sqlite > "$fixture/stage-d.log"
-artefacts=$(sed -n 's/^Campaign logs: //p' "$fixture/stage-d.log")
-grep -Fq 'workflow-soak completed 500 rounds' "$artefacts/sqlite-workflow-soak.log"
-SEAGULL_RUNNER_MODE=incomplete-soak rejects campaign --stage D
-grep -q '^Stage D stopped at sqlite/workflow-soak' "$fixture/rejected.log"
-bash "$runner" stress --engine sqlite --rounds 3 > "$fixture/stress.log"
-artefacts=$(sed -n 's/^Campaign logs: //p' "$fixture/stress.log")
-[[ $(grep -c passed "$artefacts/results.tsv") == 2 ]]
-SEAGULL_RUNNER_MODE=stress-skip rejects stress --target sqlite/migration-kill --rounds 2
-SEAGULL_RUNNER_MODE=stress-short rejects stress --target sqlite/concurrent-migrators --rounds 2
+# Globals:
+#   RUNNER - Read
+#   FIXTURE - Read
+check_stages() {
+    local stage artefacts
 
-printf 'Fuzz runner checks passed.\n' 
+    for stage in A:251 B:220 C:40 D:10 E:19; do
+        bash "$RUNNER" campaign --stage "${stage%%:*}" --dry-run yes > "$FIXTURE/stage.log"
+        grep -q "^Targets: ${stage##*:}, run one at a time.$" "$FIXTURE/stage.log"
+    done
+    grep -q '^mutation  1h         1        sqlite/native-typed$' <(bash "$RUNNER" campaign --stage C --dry-run yes)
+    grep -q '^stress    200x       1        sqlite/migration-kill$' "$FIXTURE/stage.log"
+    if grep -q 'clickhouse/concurrent-migrators' "$FIXTURE/stage.log"; then
+        printf 'Stage E runs an unsupported check.\n' >&2
+        exit 1
+    fi
+    rejects campaign --stage F --dry-run yes
+    rejects campaign --stage B --time 1s
+    rejects campaign --stage D --rounds 3
+    rejects seeds --stage A
+    rejects campaign --dry-run maybe
+    rejects list --dry-run yes
+    rejects run --target sqlite/golden-sweep --time 1s
+    rejects run --target sqlite/migration-kill --time 1s
+    rejects seeds --target sqlite/migration-kill
+    rejects campaign --rounds 3 --time 1s
+    bash "$RUNNER" campaign --stage A --target sqllex/split > "$FIXTURE/stage-a.log"
+    bash "$RUNNER" campaign --stage D --engine sqlite > "$FIXTURE/stage-d.log"
+    artefacts=$(sed -n 's/^Campaign logs: //p' "$FIXTURE/stage-d.log")
+    grep -Fq 'workflow-soak completed 500 rounds' "$artefacts/sqlite-workflow-soak.log"
+    SEAGULL_RUNNER_MODE=incomplete-soak rejects campaign --stage D
+    grep -q '^Stage D stopped at sqlite/workflow-soak' "$FIXTURE/rejected.log"
+}
+
+# check_stress checks stress runs, skipped runs and short runs.
+# Globals:
+#   RUNNER - Read
+#   FIXTURE - Read
+check_stress() {
+    local artefacts
+
+    bash "$RUNNER" stress --engine sqlite --rounds 3 > "$FIXTURE/stress.log"
+    artefacts=$(sed -n 's/^Campaign logs: //p' "$FIXTURE/stress.log")
+    [[ $(grep -c passed "$artefacts/results.tsv") == 2 ]]
+    SEAGULL_RUNNER_MODE=stress-skip rejects stress --target sqlite/migration-kill --rounds 2
+    SEAGULL_RUNNER_MODE=stress-short rejects stress --target sqlite/concurrent-migrators --rounds 2
+}
+
+# main tests the fuzz tool, then runs every runner check in order.
+# Arguments:
+#   $@ - Unused
+# Outputs:
+#   Writes a confirmation to stdout once every check passes
+main() {
+    test_tool_packages
+    create_fixture
+    check_arguments
+    check_seed_failures
+    check_mutation
+    check_storage
+    check_interrupt
+    check_cleanup
+    check_stages
+    check_stress
+
+    printf 'Fuzz runner checks passed.\n'
+}
+
+main "$@"

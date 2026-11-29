@@ -1,0 +1,48 @@
+{
+  "description": "DuckDB refuses a second view, sequence, type or macro of a name, whatever the macro's arguments, a table under a view's name and a view under a table's, without OR REPLACE, which replaces each. A UNIQUE constraint over the columns, in their order, of one the table has is refused too (\"already has the constraint UNIQUE(name)\"), though one over the primary key's columns is not.",
+  "expectedDiagnosticCount": 7,
+  "diagnostics": [
+    {
+      "code": "Q067",
+      "severity": "error",
+      "filename": "001_schema.up.sql",
+      "onLine": 3
+    },
+    {
+      "code": "Q067",
+      "severity": "error",
+      "filename": "001_schema.up.sql",
+      "onLine": 5
+    },
+    {
+      "code": "Q067",
+      "severity": "error",
+      "filename": "001_schema.up.sql",
+      "onLine": 6
+    },
+    {
+      "code": "Q067",
+      "severity": "error",
+      "filename": "001_schema.up.sql",
+      "onLine": 8
+    },
+    {
+      "code": "Q067",
+      "severity": "error",
+      "filename": "001_schema.up.sql",
+      "onLine": 11
+    },
+    {
+      "code": "Q067",
+      "severity": "error",
+      "filename": "001_schema.up.sql",
+      "onLine": 14
+    },
+    {
+      "code": "Q067",
+      "severity": "error",
+      "filename": "001_schema.up.sql",
+      "onLine": 18
+    }
+  ]
+}

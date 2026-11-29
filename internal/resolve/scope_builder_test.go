@@ -949,10 +949,10 @@ func TestResolveSilentColumnsKeepsUnresolvedColumns(t *testing.T) {
 	scope := builder.TypeResolver.NewRootScope(ScopeKindQuery)
 	builder.addRawTablesToScope(t.Context(), &ast.RawQueryAnalysis{FromTables: []ast.TableReference{{Name: "t"}}}, scope)
 
-	columns := builder.resolveSilentColumns(t.Context(), []ast.RawOutputColumn{
+	columns := builder.resolveSilentColumns(t.Context(), &ast.RawQueryAnalysis{OutputColumns: []ast.RawOutputColumn{
 		{Name: "x", ColumnName: "x"},
 		{Name: "missing", ColumnName: "missing"},
-	}, scope)
+	}}, scope)
 
 	require.Len(t, columns, 2)
 	require.Equal(t, "missing", columns[1].Name)
@@ -1354,7 +1354,7 @@ func TestSilentScopeBuildingRecordsTheDepthLimitItReaches(t *testing.T) {
 			builder.addRawTablesToScope(t.Context(), testCase.raw, scope)
 			builder.addRawTablesToScope(t.Context(), testCase.raw, scope)
 
-			limits := builder.TypeResolver.TakeDepthLimits()
+			limits := builder.TypeResolver.DepthLimits()
 			if !testCase.wantLimit {
 				require.Empty(t, limits)
 				return
@@ -1461,7 +1461,7 @@ func TestEveryWayIntoANestedQueryContinuesTheEnclosingDepth(t *testing.T) {
 			scope := scopeAtDepth(builder.TypeResolver.NewRootScope(ScopeKindQuery), testCase.depth)
 
 			problems := testCase.enter(t.Context(), builder, scope)
-			problems = append(problems, builder.TypeResolver.TakeDepthLimits()...)
+			problems = append(problems, builder.TypeResolver.DepthLimits()...)
 
 			limited := slices.ContainsFunc(problems, func(problem *Error) bool { return problem.Code == diag.CodeDepthLimit })
 			require.Equal(t, testCase.wantLimit, limited, "%v", problems)
@@ -1492,7 +1492,7 @@ func TestScalarSubqueriesAndDerivedTablesShareOneDepthBudget(t *testing.T) {
 				sqlType, _, _ = builder.TypeResolver.ResolveExpressionType(ctx, subquery, builder.TypeResolver.NewRootScope(ScopeKindQuery), nil)
 			})
 
-			limits := builder.TypeResolver.TakeDepthLimits()
+			limits := builder.TypeResolver.DepthLimits()
 			require.Equal(t, testCase.wantLimit, len(limits) > 0, "%v", limits)
 			if !testCase.wantLimit {
 				require.Equal(t, sqlmodel.TypeCategoryInteger, sqlType.Category)
@@ -1527,4 +1527,26 @@ func alternatingSubqueries(levels int) *ast.ScalarSubqueryExpression {
 		inner = &ast.RawQueryAnalysis{OutputColumns: []ast.RawOutputColumn{{Name: "x", Expression: subquery}}}
 	}
 	return subquery
+}
+
+func TestEachStoredQueryGetsItsOwnScopeAndTheBoundDialect(t *testing.T) {
+	t.Parallel()
+	reads := 0
+	engine := &fakedialect.Engine{InfoFunc: func() dialect.Info { reads++; return (&fakedialect.Engine{}).Info() }}
+	bound := dialect.ForAnalysis(engine)
+	require.Zero(t, reads)
+	catalogue := fakedialect.NewCatalogue("public")
+	first := NewCatalogueResolver(bound, catalogue).ForQuery()
+	firstScope := first.NewRootScope(ScopeKindQuery)
+	firstScope.AddCTE("first_only", nil)
+	second := NewCatalogueResolver(bound, catalogue).ForQuery()
+	_, found := second.NewRootScope(ScopeKindQuery).CTE("first_only")
+	require.False(t, found)
+	require.NotSame(t, first.query, second.query)
+	require.Same(t, engine, second.ScopeBuilder().capabilities.Dialect)
+	require.Same(t, engine, second.functionResolver.capabilities.Dialect)
+	require.Equal(t, 1, reads)
+	independent := NewCatalogueScopeBuilder(engine, catalogue)
+	require.NotSame(t, first.query, independent.TypeResolver.query)
+	require.Equal(t, 2, reads)
 }

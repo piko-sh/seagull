@@ -2,7 +2,7 @@
 
 package generated
 
-var queryNameMap = map[string]string{listsensors: "ListSensors"}
+var queryNameMap = map[string]string{listSensors: "ListSensors"}
 
 func QueryNameResolver(query string) string {
 	return queryNameMap[query]

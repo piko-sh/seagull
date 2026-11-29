@@ -25,7 +25,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"seagull.sh/seagull/internal/sqlmodel"
+	"seagull.sh/seagull/internal/gomodel"
 )
 
 func TestTypeCheckReportsRealErrorsOnly(t *testing.T) {
@@ -81,7 +81,7 @@ func TestTypeCheckReportsRealErrorsOnly(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
 
-			checked := typeCheck([]sqlmodel.GeneratedFile{
+			checked := typeCheck([]gomodel.GeneratedFile{
 				{Name: "value.go", Content: []byte(testCase.source)},
 				{Name: "schema.sql", Content: []byte("not go")},
 			})

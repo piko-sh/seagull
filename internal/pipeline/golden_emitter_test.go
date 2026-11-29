@@ -22,6 +22,7 @@ import (
 	"context"
 
 	"seagull.sh/seagull/internal/emit"
+	"seagull.sh/seagull/internal/gomodel"
 	"seagull.sh/seagull/internal/sqlmodel"
 )
 
@@ -30,7 +31,7 @@ type recordingCodeEmitter struct {
 	catalogue *sqlmodel.Catalogue
 }
 
-func (emitter *recordingCodeEmitter) Emit(_ context.Context, request *emit.Request) ([]sqlmodel.GeneratedFile, error) {
+func (emitter *recordingCodeEmitter) Emit(_ context.Context, request *emit.Request) ([]gomodel.GeneratedFile, error) {
 	emitter.catalogue = request.Catalogue
 	emitter.queries = request.Queries
 	return nil, nil

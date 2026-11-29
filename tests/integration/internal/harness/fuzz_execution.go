@@ -32,7 +32,9 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"seagull.sh/seagull/internal/testkit/engineprofile"
 	"seagull.sh/seagull/internal/testkit/fuzzcase"
+	"seagull.sh/seagull/internal/testkit/fuzzmodels"
 	"seagull.sh/seagull/sdk/migrate"
 	"seagull.sh/seagull/sdk/migrate/migrate_backend_clickhouse"
 	"seagull.sh/seagull/sdk/migrate/migrate_backend_cockroachdb"
@@ -44,12 +46,6 @@ import (
 )
 
 const (
-	// executionInputDeadline bounds each complete migration workflow.
-	executionInputDeadline = 40 * time.Second
-
-	// executionWatchdogDeadline stops a worker whose workflow ignores cancellation.
-	executionWatchdogDeadline = 2 * executionInputDeadline
-
 	// executionChangedMigration is the migration the changed and repair steps edit.
 	executionChangedMigration = "migrations/0001_step.up.sql"
 )
@@ -300,15 +296,8 @@ func FuzzMigrationExecution(f *testing.F, suite NativeFuzzSuite) {
 	if suite.OpenNative == nil || suite.Driver.Name == "" || len(fuzzcase.ExecutionCapabilities(suite.Engine)) == 0 {
 		require.Fail(f, "incomplete migration execution suite")
 	}
-	for _, seed := range fuzzcase.ExecutionSeeds() {
-		f.Add(seed)
-	}
 	var metadata sync.Once
-	f.Fuzz(func(t *testing.T, data []byte) {
-		model, ok := fuzzcase.DecodeExecution(suite.Engine, data)
-		if !ok {
-			t.Skip("unsupported migration execution envelope")
-		}
+	fuzzmodels.RunFuzz(f, suite.Engine, fuzzmodels.Execution, func(t *testing.T, _ []byte, model fuzzcase.ExecutionCase) {
 		runMigrationExecution(t, suite, model, &metadata)
 	})
 }
@@ -324,9 +313,9 @@ func FuzzMigrationExecution(f *testing.F, suite NativeFuzzSuite) {
 // Panics in the watchdog callback if a workflow ignores cancellation.
 func runMigrationExecution(t *testing.T, suite NativeFuzzSuite, model fuzzcase.ExecutionCase, metadata *sync.Once) {
 	t.Helper()
-	ctx, cancel := context.WithTimeoutCause(t.Context(), scaled(executionInputDeadline), errFuzzInputDeadline)
+	ctx, cancel := withBudget(t.Context(), BudgetExecution, errFuzzInputDeadline)
 	defer cancel()
-	watchdog := time.AfterFunc(scaled(executionWatchdogDeadline), func() { panic("migration execution ignored cancellation: " + t.Name()) })
+	watchdog := time.AfterFunc(watchdog(BudgetExecution), func() { panic("migration execution ignored cancellation: " + t.Name()) })
 	defer watchdog.Stop()
 	database, connection := suite.OpenNative(t)
 	state := migrationExecution{database: database, connection: connection, suite: suite, model: model,
@@ -361,17 +350,17 @@ func runMigrationExecution(t *testing.T, suite NativeFuzzSuite, model fuzzcase.E
 // Returns migrate.Backend which retains the engine's default locking guarantees.
 func executionBackend(engine string, options ...migrate.BackendOption) migrate.Backend {
 	switch engine {
-	case enginePostgres:
+	case engineprofile.Postgres:
 		return migrate_backend_postgres.New(options...)
-	case engineTimescaleDB:
+	case engineprofile.TimescaleDB:
 		return migrate_backend_timescaledb.New(options...)
-	case engineCockroachDB:
+	case engineprofile.CockroachDB:
 		return migrate_backend_cockroachdb.New(options...)
-	case engineMySQL, engineMariaDB:
+	case engineprofile.MySQL, engineprofile.MariaDB:
 		return migrate_backend_mysql.New(options...)
-	case engineClickHouse:
+	case engineprofile.ClickHouse:
 		return migrate_backend_clickhouse.New(options...)
-	case engineDuckDB:
+	case engineprofile.DuckDB:
 		return migrate_backend_duckdb.New(options...)
 	default:
 		return migrate_backend_sqlite.New(options...)

@@ -16,7 +16,7 @@
 // oppression. We built this to empower people, not to enable those who would
 // strip others of their rights and dignity.
 
-// Package rowscan holds the row helpers the database introspectors share: closing a
-// result set into the caller's error, collecting a single text column, and reporting why
-// a cancelled introspection stopped.
+// Package rowscan holds the row helpers the database introspectors share, which close a
+// result set into the caller's error, collect a single text column, and report why a
+// cancelled introspection stopped.
 package rowscan

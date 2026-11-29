@@ -30,6 +30,7 @@ import (
 	"seagull.sh/seagull/internal/dialect/ast"
 	"seagull.sh/seagull/internal/dialect/dialectkit"
 	"seagull.sh/seagull/internal/fault"
+	"seagull.sh/seagull/internal/sqlmodel"
 )
 
 func TestViewBodyAnalysisLetsAStoppedWalkUnwindToTheEntryPoint(t *testing.T) {
@@ -140,7 +141,7 @@ func TestAViewBodyTheParserDoesNotAnalyseIsReportedOnTheMutation(t *testing.T) {
 			name:        "a table created from a prepared statement",
 			sql:         "CREATE TABLE t2 AS EXECUTE fetch_rows (1)",
 			body:        "EXECUTE fetch_rows (1)",
-			wantMessage: "not a query Seagull analyses",
+			wantMessage: "not a query that can be analysed",
 			wantColumns: nil,
 		},
 	}
@@ -152,8 +153,13 @@ func TestAViewBodyTheParserDoesNotAnalyseIsReportedOnTheMutation(t *testing.T) {
 
 			require.NoError(t, err)
 			require.NotNil(t, mutation)
-			assert.Nil(t, mutation.ViewDefinition)
-			assert.Equal(t, testCase.wantColumns, columnNames(mutation.Columns))
+			assert.Nil(t, mutation.QueryDefinition())
+			switch op := mutation.Op.(type) {
+			case *ast.CreateView:
+				assert.Equal(t, testCase.wantColumns, columnNames(op.Columns))
+			case *ast.CreateTable:
+				assert.Equal(t, testCase.wantColumns, columnNames(op.Columns))
+			}
 			require.Len(t, mutation.UnanalysedParts, 1)
 			part := mutation.UnanalysedParts[0]
 			assert.Contains(t, part.Message, testCase.wantMessage)
@@ -185,9 +191,9 @@ func TestAViewBodyThatIsAnyQueryFormIsAnalysed(t *testing.T) {
 
 			require.NoError(t, err)
 			require.NotNil(t, mutation)
-			require.NotNil(t, mutation.ViewDefinition)
+			require.NotNil(t, mutation.QueryDefinition())
 			assert.Empty(t, mutation.UnanalysedParts)
-			assert.Equal(t, testCase.wantColumns, outputNames(mutation.ViewDefinition))
+			assert.Equal(t, testCase.wantColumns, outputNames(mutation.QueryDefinition()))
 		})
 	}
 }
@@ -243,7 +249,7 @@ func TestACommentIsReadFromAnyStringConstant(t *testing.T) {
 
 			require.NoError(t, err)
 			require.NotNil(t, mutation)
-			assert.Equal(t, testCase.want, mutation.Comment)
+			assert.Equal(t, testCase.want, mutation.Op.(*ast.Comment).Text)
 		})
 	}
 }
@@ -252,27 +258,54 @@ func TestAlterSequenceChangesOnlyASequence(t *testing.T) {
 	t.Parallel()
 
 	testCases := []struct {
-		wantMutation *ast.CatalogueMutation
+		wantMutation *ast.SchemaChange
 		name         string
 		sql          string
 	}{
 		{
 			name: "a rename",
 			sql:  "ALTER SEQUENCE orders_id_seq RENAME TO order_numbers",
-			wantMutation: ast.NewCatalogueMutation(ast.MutationAlterTableRenameTable, "", "orders_id_seq",
-				ast.WithNewName("order_numbers"), ast.WithIfExists(false), ast.WithTargetKind(ast.ObjectKindSequence)),
+			wantMutation: ast.NewSchemaChange(&ast.RenameRelation{
+				AlteredRelation: ast.AlteredRelation{
+					AlterTableTarget: ast.AlterTableTarget{
+						Table:    sqlmodel.TableName{Schema: "", Name: "orders_id_seq"},
+						IfExists: false,
+						Only:     false,
+					},
+					TargetKind: ast.ObjectKindSequence,
+				},
+				NewName: "order_numbers",
+			}),
 		},
 		{
 			name: "a qualified rename under IF EXISTS",
 			sql:  "ALTER SEQUENCE IF EXISTS sales.orders_id_seq RENAME TO order_numbers",
-			wantMutation: ast.NewCatalogueMutation(ast.MutationAlterTableRenameTable, "sales", "orders_id_seq",
-				ast.WithNewName("order_numbers"), ast.WithIfExists(true), ast.WithTargetKind(ast.ObjectKindSequence)),
+			wantMutation: ast.NewSchemaChange(&ast.RenameRelation{
+				AlteredRelation: ast.AlteredRelation{
+					AlterTableTarget: ast.AlterTableTarget{
+						Table:    sqlmodel.TableName{Schema: "sales", Name: "orders_id_seq"},
+						IfExists: true,
+						Only:     false,
+					},
+					TargetKind: ast.ObjectKindSequence,
+				},
+				NewName: "order_numbers",
+			}),
 		},
 		{
 			name: "a move to another schema",
 			sql:  "ALTER SEQUENCE orders_id_seq SET SCHEMA archive",
-			wantMutation: ast.NewCatalogueMutation(ast.MutationAlterTableSetSchema, "", "orders_id_seq",
-				ast.WithNewName("archive"), ast.WithIfExists(false), ast.WithTargetKind(ast.ObjectKindSequence)),
+			wantMutation: ast.NewSchemaChange(&ast.MoveRelation{
+				AlteredRelation: ast.AlteredRelation{
+					AlterTableTarget: ast.AlterTableTarget{
+						Table:    sqlmodel.TableName{Schema: "", Name: "orders_id_seq"},
+						IfExists: false,
+						Only:     false,
+					},
+					TargetKind: ast.ObjectKindSequence,
+				},
+				NewSchema: "archive",
+			}),
 		},
 		{name: "a change of options alone", sql: "ALTER SEQUENCE orders_id_seq INCREMENT BY 10 RESTART", wantMutation: nil},
 		{name: "a change of owner", sql: "ALTER SEQUENCE orders_id_seq OWNED BY orders.id", wantMutation: nil},
@@ -333,9 +366,9 @@ func TestCreateViewReadsTheClausesBeforeAs(t *testing.T) {
 
 			mutation := applyDDL(t, testCase.sql)
 
-			require.NotNil(t, mutation.ViewDefinition)
+			require.NotNil(t, mutation.Op.(*ast.CreateView).Definition)
 			var names []string
-			for _, column := range mutation.ViewDefinition.OutputColumns {
+			for _, column := range mutation.Op.(*ast.CreateView).Definition.OutputColumns {
 				names = append(names, column.Name)
 			}
 			assert.Equal(t, testCase.wantNames, names)
@@ -395,7 +428,7 @@ func TestDropStatementsRecordWhetherTheTargetMayBeMissing(t *testing.T) {
 			mutation := applyDDL(t, testCase.sql)
 
 			require.NotNil(t, mutation)
-			assert.Equal(t, testCase.wantIfExists, mutation.IfExists)
+			assert.Equal(t, testCase.wantIfExists, mutation.ConditionalDrop())
 		})
 	}
 }
@@ -414,14 +447,14 @@ func TestAlterPrimaryKeyGivesTheTableItsNewKey(t *testing.T) {
 		{
 			name:           "where the flavour reads index options",
 			sql:            "ALTER TABLE t ALTER PRIMARY KEY USING COLUMNS (b, a DESC)",
-			options:        []Option{WithInlineIndexElements()},
+			options:        []Option{WithFlavour(Flavour{InlineIndexElements: true})},
 			wantKind:       ast.MutationAlterTableAddConstraint,
 			wantPrimaryKey: []string{"b", "a"},
 		},
 		{
 			name:           "with index options after the list",
 			sql:            "ALTER TABLE t ALTER PRIMARY KEY USING COLUMNS (id) USING HASH WITH (bucket_count = 4)",
-			options:        []Option{WithInlineIndexElements()},
+			options:        []Option{WithFlavour(Flavour{InlineIndexElements: true})},
 			wantKind:       ast.MutationAlterTableAddConstraint,
 			wantPrimaryKey: []string{"id"},
 		},
@@ -439,9 +472,13 @@ func TestAlterPrimaryKeyGivesTheTableItsNewKey(t *testing.T) {
 			mutation, err := applyWithContext(t.Context(), New(testCase.options...), testCase.sql)
 
 			require.NoError(t, err)
-			assert.Equal(t, testCase.wantKind, mutation.Kind)
-			assert.Equal(t, testCase.wantPrimaryKey, mutation.PrimaryKey)
-			assert.Equal(t, testCase.wantColumn, mutation.ColumnName)
+			assert.Equal(t, testCase.wantKind, mutation.Kind())
+			switch op := mutation.Op.(type) {
+			case *ast.AddConstraint:
+				assert.Equal(t, testCase.wantPrimaryKey, op.PrimaryKey)
+			case *ast.AlterColumn:
+				assert.Equal(t, testCase.wantColumn, op.Column)
+			}
 		})
 	}
 }
@@ -461,7 +498,7 @@ func TestAMalformedAlterPrimaryKeyFailsTheStatement(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
 
-			_, err := applyWithContext(t.Context(), New(WithInlineIndexElements()), testCase.sql)
+			_, err := applyWithContext(t.Context(), New(WithFlavour(Flavour{InlineIndexElements: true})), testCase.sql)
 
 			var parseError *dialectkit.ParseError
 			require.ErrorAs(t, err, &parseError)

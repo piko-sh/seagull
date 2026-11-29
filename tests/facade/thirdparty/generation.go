@@ -35,8 +35,8 @@ const (
 	defaultMaxBinds = 65535
 )
 
-// generation is one emission: the request, the names the helpers take, and every query
-// rendered for database/sql.
+// generation is one emission, holding the request, the names the helpers take, and every
+// query rendered for database/sql.
 type generation struct {
 	// request is the request being emitted.
 	request *emit.Request
@@ -44,7 +44,7 @@ type generation struct {
 	// helpers names the generated helpers.
 	helpers helperNames
 
-	// queries holds the rendered queries in planning order: by source file, then name.
+	// queries holds the rendered queries in planning order, by source file, then name.
 	queries []*query
 }
 
@@ -99,9 +99,9 @@ func (current *generation) labelSharedSQL() error {
 	return nil
 }
 
-// files writes every file of the package, in a fixed order: the query files by name, then
-// the models, the querier, the helpers, the query-names lookup and the interface of the
-// query methods.
+// files writes every file of the package in a fixed order. The query files come first by
+// name, then the models, the querier, the helpers, the query-names lookup and the
+// interface of the query methods.
 //
 // Returns []emit.GeneratedFile which holds the files.
 // Returns error when the context ends or a file does not format.
@@ -145,8 +145,8 @@ func (current *generation) queryFile(filename string) (emit.GeneratedFile, error
 	return file.generated(current.request.Naming.Files[filename], current.request)
 }
 
-// maxBinds returns the most values one statement binds: the dialect's limit, or a
-// conservative default when it sets none.
+// maxBinds returns the most values one statement binds, the dialect's limit or, when it
+// sets none, a conservative default.
 //
 // Returns int which is the limit.
 func (current *generation) maxBinds() int {
@@ -177,8 +177,8 @@ type query struct {
 	form dialect.PlaceholderSigil
 }
 
-// newQuery renders one query of a request: its template, its count template when it is a
-// runtime builder that counts, and its row template when it is a batch.
+// newQuery renders one query of a request. It renders its template, its count template
+// when it is a runtime builder that counts, and its row template when it is a batch.
 //
 // Takes request (*emit.Request) which is the request.
 // Takes index (int) which is the query's index in Request.Queries and Naming.Queries.
@@ -252,7 +252,7 @@ func newRenderer(request *emit.Request, analysed *emit.AnalysedQuery) *emit_kit.
 	renderer := &emit_kit.Renderer{}
 	renderer.KeepStars = request.Style.KeepStars
 	renderer.Query = analysed
-	renderer.Quote = info.IdentifierQuote
+	renderer.Quote = info.Quoting()
 	renderer.Lists = info.Lists
 	renderer.Form = emit_kit.ExecutionForm(info, analysed)
 	renderer.Placeholders = info.Placeholders

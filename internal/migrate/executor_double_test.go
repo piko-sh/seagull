@@ -33,6 +33,7 @@ type mockExecutor struct {
 	applied             []migrate.AppliedMigration
 	preApplied          []migrate.AppliedMigration
 	tryLockError        error
+	acquisitions        int
 	locked              bool
 	tableCreated        bool
 	lastUsedTransaction bool
@@ -43,6 +44,7 @@ func (*mockExecutor) EnsureMigrationTable(_ context.Context) error {
 }
 
 func (executor *mockExecutor) AcquireLock(_ context.Context) error {
+	executor.acquisitions++
 	executor.locked = true
 	return nil
 }

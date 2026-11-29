@@ -7,6 +7,7 @@
     "Filename": "get_ambiguous.sql",
     "Line": 1,
     "Message": "ambiguous column reference \"name\"",
+    "Origin": "query",
     "Severity": "warning"
   }
 ]

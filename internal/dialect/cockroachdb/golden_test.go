@@ -25,10 +25,13 @@ import (
 	"seagull.sh/seagull/internal/dialect"
 	"seagull.sh/seagull/internal/dialect/cockroachdb"
 	"seagull.sh/seagull/internal/dialect/dialecttest"
+	"seagull.sh/seagull/internal/dialect/postgres"
 )
 
 var updateGoldenFiles = flag.Bool("update", false, "Update golden files")
 
 func TestGoldens(t *testing.T) {
-	dialecttest.RunGolden(t, func() dialect.DialectPort { return cockroachdb.New() }, "testdata", dialecttest.WithUpdate(*updateGoldenFiles))
+	dialecttest.RunGolden(t, func(serverVersion string) dialect.DialectPort {
+		return cockroachdb.New(postgres.Options.WithServerVersion(serverVersion))
+	}, "testdata", dialecttest.WithUpdate(*updateGoldenFiles))
 }

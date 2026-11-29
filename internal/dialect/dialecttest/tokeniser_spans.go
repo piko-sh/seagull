@@ -49,7 +49,8 @@ const (
 	TokenString
 )
 
-// Token is one token from a dialect's own tokeniser: where it starts and its class.
+// Token is one token from a dialect's own tokeniser, holding where it starts and its
+// class.
 type Token struct {
 	// Position is the byte offset of the token's first byte.
 	Position int
@@ -186,7 +187,7 @@ func (comparison *spanComparison) report(offset int, format string, arguments ..
 // end-of-input token.
 // Takes skipNoise (NoiseSkipper) which skips noise the dialect's way.
 //
-// Returns []string which describes each difference; empty when the spans agree.
+// Returns []string which describes each difference, and is empty when the spans agree.
 func CompareTokeniserSpans(rules sqllex.Rules, source string, tokens []Token, skipNoise NoiseSkipper) []string {
 	lexedTokens, err := sqllex.Tokens(rules, source)
 	if err != nil {

@@ -56,6 +56,7 @@ const (
 	databaseSQLRecorder      = "databasesql"
 	clickHouseTarget         = "clickhouse"
 	runtimeBaseCondition     = "id >= 1001"
+	runtimeListSelect        = "SELECT id FROM fuzz_items WHERE id "
 	runtimeBaseSelect        = "SELECT id, score FROM fuzz_items WHERE " + runtimeBaseCondition
 	runtimeOperationKinds    = 12
 	runtimeListKinds         = 9
@@ -119,6 +120,10 @@ func FuzzGeneratedRuntime(f *testing.F) {
 				f.Add(target.name, emitter.name, sequence)
 			}
 		}
+	}
+
+	for _, engine := range []string{"sqlite", "duckdb", "postgres", clickHouseTarget} {
+		f.Add(engine, databaseSQLRecorder, []byte{9, 117, 21, 105})
 	}
 	root := f.TempDir()
 	processes := make(map[string]*fuzzruntime.Process)
@@ -200,7 +205,13 @@ func (checker *runtimeChecker) apply(step int, operation byte) {
 	case operationPlain:
 		checker.terminal(step, runtimeBaseSelect)
 	case operationList:
-		checker.terminal(step, "SELECT id FROM fuzz_items WHERE id "+checker.listPredicate(operation))
+		membership := runtimeListPredicate(operation)
+		checker.terminal(step, runtimeListSelect+membership)
+		if checker.facts.Placeholders.Execution.Kind != dialect.PlaceholderAnonymous {
+			exclusion := "NOT " + membership
+			checker.terminal(step, runtimeListSelect+membership+" AND id "+exclusion)
+			checker.terminal(step, runtimeListSelect+exclusion+" AND id "+membership)
+		}
 	case operationBatch:
 		checker.batch(step, operation)
 	case operationOptional:
@@ -220,18 +231,6 @@ func (checker *runtimeChecker) appendOrder(operation byte) {
 		return
 	}
 	checker.order += ", id " + direction
-}
-
-func (checker *runtimeChecker) listPredicate(operation byte) string {
-	count := int(operation/runtimeOperationKinds) % runtimeListKinds
-	if count == 0 {
-		return checker.facts.Lists.EmptyMembership
-	}
-	values := make([]string, 0, count)
-	for index := range count {
-		values = append(values, strconv.Itoa(runtimeListBase+index))
-	}
-	return "IN (" + strings.Join(values, ", ") + ")"
 }
 
 func (checker *runtimeChecker) next(missing string) fuzzruntime.Call {
@@ -275,6 +274,18 @@ func (checker *runtimeChecker) batch(step int, operation byte) {
 	require.True(checker.t, slices.Equal(want, got), "batch reordered rows or columns: want %v, got %v", want, got)
 }
 
+func runtimeListPredicate(operation byte) string {
+	count := int(operation/runtimeOperationKinds) % runtimeListKinds
+	if count == 0 {
+		return "IN (SELECT NULL WHERE FALSE)"
+	}
+	values := make([]string, 0, count)
+	for index := range count {
+		values = append(values, strconv.Itoa(runtimeListBase+index))
+	}
+	return "IN (" + strings.Join(values, ", ") + ")"
+}
+
 func buildFuzzRuntime(t *testing.T, directory string, target dialectTarget, emitter emitterTarget) *fuzzruntime.Process {
 	t.Helper()
 	ctx, cancel := context.WithTimeoutCause(t.Context(), compileInputDeadline, errRuntimeDeadline)
@@ -306,7 +317,10 @@ func generateRuntimePackage(ctx context.Context, t *testing.T, directory string,
 		"migrations/001_fuzz.up.sql": &fstest.MapFile{Data: []byte(strings.Join(model.Migrations(), "\n"))},
 		"queries/fuzz.sql":           &fstest.MapFile{Data: []byte(runtimeQueries(target.name))},
 	}
-	result, err := generator.Generate(ctx, seagull.Input{Package: generatedPackage, Migrations: files, MigrationDir: "migrations", QueryDir: "queries"})
+	result, err := generator.Generate(ctx, seagull.Input{
+		AnalysisInput: seagull.AnalysisInput{Migrations: files, MigrationDir: "migrations", QueryDir: "queries"},
+		Package:       generatedPackage,
+	})
 	require.NoError(t, err)
 	require.NoError(t, result.Err())
 	writePackage(t, filepath.Join(directory, generatedPackage), result.Files)
@@ -326,6 +340,14 @@ func runtimeQueries(engine string) string {
 	if engine == clickHouseTarget {
 		optionalFirst, optionalSecond = "{minimum:Nullable(Int64)}", "{category:Nullable(Int64)}"
 	}
+	listParams := "-- " + anchor + " as sgl.param(ids, kind: slice)\n"
+	in := " IN (" + placeholder + ")"
+	notIn := " NOT IN (" + placeholder + ")"
+	listQueries := "-- sgl.query(FuzzList, many)\n" + listParams + "SELECT id FROM fuzz_items WHERE id" + in + ";\n"
+	if placeholder != "?" {
+		listQueries += "-- sgl.query(FuzzListInThenNotIn, many)\n" + listParams + "SELECT id FROM fuzz_items WHERE id" + in + " AND id" + notIn + ";\n" +
+			"-- sgl.query(FuzzListNotInThenIn, many)\n" + listParams + "SELECT id FROM fuzz_items WHERE id" + notIn + " AND id" + in + ";\n"
+	}
 	return "-- sgl.query(FuzzBuilder, many, dynamic: runtime)\nSELECT id, score FROM fuzz_items WHERE id >= " + placeholder + ";\n" +
 		"-- sgl.query(FuzzPlain, many)\nSELECT id, score FROM fuzz_items WHERE id >= " + placeholder + ";\n" +
 		"-- sgl.query(FuzzOther, many)\nSELECT id, score FROM fuzz_items WHERE id < " + placeholder + ";\n" +
@@ -333,7 +355,7 @@ func runtimeQueries(engine string) string {
 		optionalSecond + " as sgl.param(category, optional: true)\n" +
 		"SELECT id, score FROM fuzz_items WHERE id > 0 AND (id >= " + optionalFirst + " OR " + optionalFirst + " IS NULL) AND (category = " +
 		optionalSecond + " OR " + optionalSecond + " IS NULL);\n" +
-		"-- sgl.query(FuzzList, many)\n-- " + anchor + " as sgl.param(ids, kind: slice)\nSELECT id FROM fuzz_items WHERE id IN (" + placeholder + ");\n" +
+		listQueries +
 		"-- sgl.query(FuzzInsert, batch)\nINSERT INTO fuzz_items (id, category) VALUES (" + placeholder + ", " + second + ");\n"
 }
 

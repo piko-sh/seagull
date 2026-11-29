@@ -1,5 +1,5 @@
 {
-  "description": "Bindings and runtime filters preserve subnormal floats.",
+  "description": "Bindings and runtime filters preserve subnormal floats. Float32 parameters retain their stored IEEE 754 bits, including signalling NaN payloads.",
   "expectedDiagnostics": [
     "Q022",
     "Q022",

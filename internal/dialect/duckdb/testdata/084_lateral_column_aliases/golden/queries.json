@@ -38,6 +38,13 @@
       {
         "Name": "span",
         "Nullable": true,
+        "Origin": {
+          "Column": "wingspan",
+          "Table": {
+            "Name": "gulls",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "float",
           "EngineName": "float8",
@@ -69,6 +76,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "name",
+          "Table": {
+            "Name": "gulls",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "varchar"

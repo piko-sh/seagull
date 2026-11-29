@@ -22,6 +22,8 @@ import (
 	"slices"
 	"strings"
 
+	"seagull.sh/seagull/internal/sqlmodel"
+
 	"seagull.sh/seagull/internal/dialect/ast"
 	"seagull.sh/seagull/internal/dialect/dialectkit"
 )
@@ -242,7 +244,7 @@ func (p *parser) parseCTEColumnNames() ([]string, error) {
 	if p.Current().Kind != tokenLeftParen || p.IsKeyword(keywordAS) {
 		return nil, nil
 	}
-	if p.peekForAS() {
+	if !p.GroupFollowedByKeyword(tokenLeftParen, tokenRightParen, "AS") {
 		return nil, nil
 	}
 	return p.parseColumnList()
@@ -269,37 +271,6 @@ func (*parser) populateCTEDefinition(
 	definition.Query = analysis
 
 	definition.ParameterReferences = analysis.ParameterReferences
-}
-
-// peekForAS looks ahead past a balanced parenthesis run to detect whether a CTE column
-// list precedes AS rather than the body.
-//
-// Returns bool which is true when the current parenthesis run is the CTE column list,
-// false when it is the body.
-func (p *parser) peekForAS() bool {
-	saved := p.Position
-	depth := 0
-	for index := p.Position; index < len(p.Tokens); index++ {
-		current := p.Tokens[index]
-		if current.Kind == tokenLeftParen {
-			depth++
-			continue
-		}
-		if current.Kind != tokenRightParen {
-			continue
-		}
-		depth--
-		if depth != 0 {
-			continue
-		}
-		if index+1 < len(p.Tokens) && p.Tokens[index+1].Kind == tokenIdentifier &&
-			p.Tokens[index+1].IsKeyword(tokenIdentifier, keywordAS) {
-			return false
-		}
-		break
-	}
-	p.Position = saved
-	return true
 }
 
 // parseColumnList parses a parenthesised comma-separated list of column identifiers.
@@ -336,7 +307,7 @@ func (p *parser) parseColumnList() ([]string, error) {
 
 // parseOutputColumns parses the SELECT or RETURNING projection list. A select list may
 // end in a comma before the clause that follows it, as DuckDB allows, but may not be
-// empty: SELECT followed directly by FROM is a syntax error, as it is in DuckDB.
+// empty, so SELECT followed directly by FROM is a syntax error, as it is in DuckDB.
 //
 // Takes selectList (bool) which is true for a SELECT's list, which may end in a comma.
 //
@@ -418,8 +389,8 @@ func (p *parser) parseOneOutputColumn() (ast.RawOutputColumn, error) {
 }
 
 // rejectStarModifier reports a syntax error for an EXCLUDE, REPLACE or RENAME list after
-// a star: the star's columns are expanded from the catalogue, which cannot leave out,
-// replace or rename one, so the generated code would not match the query's columns.
+// a star, because the star's columns are expanded from the catalogue, which cannot leave
+// out, replace or rename one, so the generated code would not match the query's columns.
 //
 // Returns error which is the recorded syntax error, or nil when no modifier follows.
 func (p *parser) rejectStarModifier() error {
@@ -468,8 +439,8 @@ func (p *parser) parseReturningClause() ([]ast.RawOutputColumn, error) {
 }
 
 // endsSelectList reports whether the current token ends a select list after a trailing
-// comma: the end of the statement or of a parenthesised query, or the keyword of a clause
-// that follows the select list.
+// comma. It does at the end of the statement or of a parenthesised query, or at the
+// keyword of a clause that follows the select list.
 //
 // Returns bool which is true when the select list ends here.
 func (p *parser) endsSelectList() bool {
@@ -597,6 +568,7 @@ func (p *parser) appendExplicitJoin(joinKind ast.JoinKind, natural bool, joins *
 		return p.parseFilteringJoin()
 	}
 
+	directSubquery := p.isSubqueryStart()
 	insertAt := len(*joins)
 	derivedAt := len(p.rawDerivedTables)
 	functionsAt := len(p.rawTableValuedFunctions)
@@ -609,7 +581,12 @@ func (p *parser) appendExplicitJoin(joinKind ast.JoinKind, natural bool, joins *
 		*joins = slices.Insert(*joins, insertAt, ast.JoinClause{Kind: joinKind, Table: *tableReference, Using: nil})
 	}
 
+	on := p.Position
 	using := p.parseJoinCondition(natural)
+	if directSubquery && len(p.rawDerivedTables) > derivedAt && p.Position == on+2 &&
+		p.Tokens[on].IsKeyword(tokenIdentifier, "ON") && p.Tokens[on+1].IsKeyword(tokenIdentifier, "TRUE") {
+		p.rawDerivedTables[derivedAt].JoinOnTrue = true
+	}
 	switch {
 	case using == nil:
 	case tableReference != nil:
@@ -642,7 +619,7 @@ func (p *parser) parseFilteringJoin() error {
 	p.parseJoinCondition(false)
 
 	side := &ast.RawQueryAnalysis{}
-	side.ClauseExpressions = p.takeClauseExpressions(conditionMark)
+	side.ClauseExpressions = p.clauseExpressions.Take(conditionMark)
 	side.ReadOnly = true
 	side.FromTables = sideTables
 	side.JoinClauses = sideJoins
@@ -655,9 +632,9 @@ func (p *parser) parseFilteringJoin() error {
 	return nil
 }
 
-// parseTableSource parses a table source: a derived table, a parenthesised join, a
-// table-valued function or a base table, followed by any PIVOT or UNPIVOT applied to it
-// and any TABLESAMPLE clause.
+// parseTableSource parses a table source, then any PIVOT or UNPIVOT applied to it and any
+// TABLESAMPLE clause. The source is a derived table, a parenthesised join, a table-valued
+// function or a base table.
 //
 // Takes joinKind (ast.JoinKind) which records how the source is joined into the FROM
 // clause.
@@ -776,6 +753,7 @@ func (p *parser) recordRenamedTable(table ast.TableReference, columnNames []stri
 	inner.OutputColumns = []ast.RawOutputColumn{{Expression: nil, Name: "", TableAlias: "", ColumnName: "", IsStar: true}}
 	inner.ReadOnly = true
 	p.rawDerivedTables = append(p.rawDerivedTables, ast.RawDerivedTableReference{
+		JoinOnTrue:  false,
 		Alias:       table.Alias,
 		ColumnNames: columnNames,
 		InnerQuery:  inner,
@@ -839,7 +817,7 @@ func (p *parser) parseParenthesisedJoin(joinKind ast.JoinKind, joins *[]ast.Join
 			"merges columns with USING, so the tables inside keep their own names; join ON a condition to name the join")
 		return lead, nil
 	}
-	p.groupAliasedJoin(ast.RawDerivedTableReference{Alias: aliasToken.Value, ColumnNames: nil, InnerQuery: nil,
+	p.groupAliasedJoin(ast.RawDerivedTableReference{JoinOnTrue: false, Alias: aliasToken.Value, ColumnNames: nil, InnerQuery: nil,
 		JoinKind: joinKind, Using: nil}, lead, joins, start)
 	return nil, nil
 }
@@ -894,7 +872,7 @@ func (p *parser) markJoinGroup(joins int) joinGroupMark {
 // and copies their parameters while retaining every parameter on the statement.
 //
 // Takes reference (ast.RawDerivedTableReference) which holds the alias and the join kind
-// of the item; its InnerQuery is set here.
+// of the item, and whose InnerQuery is set here.
 // Takes lead (*ast.TableReference) which is the first table inside the parentheses, or
 // nil when it was a derived table or a table function.
 // Takes joins (*[]ast.JoinClause) which holds the FROM clause's joins.
@@ -915,7 +893,7 @@ func (p *parser) groupAliasedJoin(reference ast.RawDerivedTableReference, lead *
 	p.rawTableValuedFunctions = p.rawTableValuedFunctions[:start.tableFunctions]
 	inner.PredicateSubqueries = slices.Clone(p.predicateSubqueries[start.predicateSubqueries:])
 	p.predicateSubqueries = p.predicateSubqueries[:start.predicateSubqueries]
-	inner.ClauseExpressions = p.takeClauseExpressions(start.clauseExpressions)
+	inner.ClauseExpressions = p.clauseExpressions.Take(start.clauseExpressions)
 	inner.ParameterReferences = slices.Clone(p.parameterReferences[start.parameters:])
 	if p.fromOrder != nil {
 		inner.FromOrder = slices.Clone((*p.fromOrder)[start.fromItems:])
@@ -970,7 +948,7 @@ func (p *parser) parseTableReference() (ast.TableReference, []string, error) {
 		return ast.TableReference{}, nil, p.syntaxErrorAt("expected a table name")
 	}
 
-	schema, name, nameError := p.parseSchemaQualifiedName()
+	schema, name, nameError := p.parseRelationName()
 	if nameError != nil {
 		p.recordSyntaxError(nameError)
 		return ast.TableReference{}, nil, nameError
@@ -1011,8 +989,8 @@ func (p *parser) parseTableAlias() string {
 	return ""
 }
 
-// isBareTableAlias reports whether the current token is an alias written without AS: an
-// identifier that does not start a join or the next clause.
+// isBareTableAlias reports whether the current token is an alias written without AS,
+// which is an identifier that does not start a join or the next clause.
 //
 // Returns bool which is true for a bare alias.
 func (p *parser) isBareTableAlias() bool {
@@ -1029,9 +1007,9 @@ func (p *parser) skipTableSample() {
 	p.skipSampleSpecification()
 }
 
-// skipSampleSpecification consumes a sample specification: a size, such as 10%, 10
-// PERCENT or 50 ROWS, or a method with its size in parentheses, optionally followed by a
-// parenthesised method and seed and a REPEATABLE (seed).
+// skipSampleSpecification consumes a sample specification. It is either a size, such as
+// 10%, 10 PERCENT or 50 ROWS, or a method with its size in parentheses, optionally
+// followed by a parenthesised method and seed and a REPEATABLE (seed).
 func (p *parser) skipSampleSpecification() {
 	if p.Current().Kind == tokenIdentifier && p.Peek().Kind == tokenLeftParen {
 		p.Advance()
@@ -1055,9 +1033,9 @@ func (p *parser) skipSampleSpecification() {
 	}
 }
 
-// isSubqueryStart reports whether the cursor sits on a "(" that begins a subquery: a
-// SELECT, WITH, VALUES, FROM-first, PIVOT or UNPIVOT query, or a parenthesised query that
-// is itself one.
+// isSubqueryStart reports whether the cursor sits on a "(" that begins a subquery, which
+// is a SELECT, WITH, VALUES, FROM-first, PIVOT or UNPIVOT query, or a parenthesised query
+// that is itself one.
 //
 // Returns bool which is true when the parenthesis opens a subquery.
 func (p *parser) isSubqueryStart() bool {
@@ -1129,6 +1107,7 @@ func (p *parser) parseDerivedTable(joinKind ast.JoinKind) error {
 	}
 
 	p.rawDerivedTables = append(p.rawDerivedTables, ast.RawDerivedTableReference{
+		JoinOnTrue:  false,
 		Alias:       alias,
 		ColumnNames: columnNames,
 		InnerQuery:  innerAnalysis,
@@ -1200,7 +1179,7 @@ func (p *parser) parseWithOrdinality() *ast.ScopedColumn {
 	}
 	p.Advance()
 	p.Advance()
-	return &ast.ScopedColumn{Name: ordinalityColumnName, SQLType: builtinTypeMap["bigint"], Nullable: false}
+	return &ast.ScopedColumn{Origin: sqlmodel.ColumnOrigin{}, Name: ordinalityColumnName, SQLType: builtinTypeMap["bigint"], Nullable: false}
 }
 
 // consumeTVFName consumes the optional schema qualifier and function identifier of a
@@ -1241,8 +1220,9 @@ func (p *parser) parseTVFColumnDefinitions() []ast.TVFColumnDefinition {
 			}
 		}
 		definitions = append(definitions, ast.TVFColumnDefinition{
-			Name:     name,
-			TypeName: typeName,
+			ScalarAlias: false,
+			Name:        name,
+			TypeName:    typeName,
 		})
 		if p.Current().Kind != tokenComma {
 			break

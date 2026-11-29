@@ -40,12 +40,7 @@ func main() {
 
 	ctx := context.Background()
 
-	_, err = conn.ExecContext(ctx, `CREATE TABLE sales (
-		id INTEGER PRIMARY KEY,
-		employee VARCHAR NOT NULL,
-		amount INTEGER NOT NULL,
-		sale_date VARCHAR NOT NULL
-	)`)
+	err = applyCaseMigrations(ctx, conn)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)

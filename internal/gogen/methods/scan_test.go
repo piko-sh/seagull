@@ -19,7 +19,6 @@
 package methods
 
 import (
-	"go/ast"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -27,47 +26,45 @@ import (
 
 	"seagull.sh/seagull/internal/dialect"
 	"seagull.sh/seagull/internal/gogen"
+	"seagull.sh/seagull/internal/gomodel"
 	"seagull.sh/seagull/internal/gotypes"
 	"seagull.sh/seagull/internal/sqlmodel"
 )
 
-type convertingReader struct{}
-
-func (convertingReader) ColumnReading(sqlType sqlmodel.SQLType) gogen.ColumnReading {
-	if sqlType.Category == sqlmodel.TypeCategoryArray {
-		return gogen.ColumnReadConverted
+func convertingReader() gogen.Capabilities {
+	return gogen.Capabilities{
+		Reading: func(sqlType sqlmodel.SQLType) gogen.ColumnReading {
+			if sqlType.Category == sqlmodel.TypeCategoryArray {
+				return gogen.ColumnReadConverted
+			}
+			return gogen.ColumnReadAsIs
+		},
+		ConvertingScan: gogen.NamedScan("sglScanDriverComposite"),
 	}
-	return gogen.ColumnReadAsIs
 }
 
-func (convertingReader) ConvertingScan(destination ast.Expr) ast.Expr {
-	return goastutil.CallExpr(goastutil.CachedIdent("sglScanDriverComposite"), destination)
+func convertingReaderWithoutAdapter() gogen.Capabilities {
+	return gogen.Capabilities{Reading: func(sqlmodel.SQLType) gogen.ColumnReading { return gogen.ColumnReadConverted }}
 }
 
-type convertingReaderWithoutAdapter struct{}
-
-func (convertingReaderWithoutAdapter) ColumnReading(sqlmodel.SQLType) gogen.ColumnReading {
-	return gogen.ColumnReadConverted
-}
-
-type rawReader struct{}
-
-func (rawReader) ColumnReading(sqlType sqlmodel.SQLType) gogen.ColumnReading {
-	if sqlType.Category == sqlmodel.TypeCategoryStruct {
-		return gogen.ColumnReadRaw
+func rawReader() gogen.Capabilities {
+	return gogen.Capabilities{
+		Reading: func(sqlType sqlmodel.SQLType) gogen.ColumnReading {
+			if sqlType.Category == sqlmodel.TypeCategoryStruct {
+				return gogen.ColumnReadRaw
+			}
+			return gogen.ColumnReadAsIs
+		},
+		Raw: &gogen.RawReading{
+			Type: func(sqlmodel.SQLType) gomodel.GoType {
+				return gomodel.NewGoMap(gomodel.GoType{Composite: nil, Package: "", Name: "string"}, gomodel.GoType{Composite: nil, Package: "", Name: "any"})
+			},
+			Converter: "sglReadNativeColumn",
+		},
 	}
-	return gogen.ColumnReadAsIs
 }
 
-func (rawReader) RawType(sqlmodel.SQLType) sqlmodel.GoType {
-	return sqlmodel.NewGoMap(sqlmodel.GoType{Composite: nil, Package: "", Name: "string"}, sqlmodel.GoType{Composite: nil, Package: "", Name: "any"})
-}
-
-func (rawReader) ConvertRaw(destination, raw ast.Expr) ast.Expr {
-	return goastutil.CallExpr(goastutil.CachedIdent("sglReadNativeColumn"), destination, raw)
-}
-
-func enumEmission(t *testing.T, enums gogen.EnumStrings) *gogen.Emission {
+func enumEmission(t *testing.T, enums gogen.EnumStrings) *gogen.PackagePlan {
 	t.Helper()
 	driver := testDriver()
 	driver.Enums = enums
@@ -221,19 +218,19 @@ func TestGroupedLocalsReadEnumsThroughGoStrings(t *testing.T) {
 
 	source := renderDecl(t, GroupedManyMethod(emission, query, StaticPrelude(query)))
 
-	require.Contains(t, source, "var "+locals[1]+" Mood")
-	require.Contains(t, source, "var "+locals[2]+" *Mood")
-	require.Contains(t, source, "rows.Scan(&"+locals[0]+", (*string)(&"+locals[1]+"), &raw.Maybe, &"+locals[3]+")")
-	require.Contains(t, source, locals[2]+" = (*Mood)(raw.Maybe)")
+	require.Contains(t, source, "scanArgs := []any{&scanned.values."+locals[0]+", (*string)(&scanned.values."+locals[1]+"), &raw.Maybe, &scanned.values."+locals[3]+"}")
+	require.Contains(t, source, "rows.Scan(scanArgs...)")
+	require.Contains(t, source, "raw = zeroRaw")
+	require.Contains(t, source, "scanned.values."+locals[2]+" = (*Mood)(raw.Maybe)")
 }
 
 func textArrayColumn(name string) sqlmodel.OutputColumn {
 	return sqlmodel.OutputColumn{Name: name, SQLType: sqlmodel.SQLType{Category: sqlmodel.TypeCategoryArray, ElementType: &sqlmodel.SQLType{Category: sqlmodel.TypeCategoryText}}}
 }
 
-func convertingEmission(reader gogen.ColumnReader) *gogen.Emission {
+func convertingEmission(reader gogen.Capabilities) *gogen.PackagePlan {
 	driver := testDriver()
-	driver.Reader = reader
+	driver.Capabilities = reader
 	return testEmission(testDialectInfo(dollar, dialect.PlaceholderSigil{}), textMappings(), driver)
 }
 
@@ -241,7 +238,7 @@ func TestBuildScanReadsConvertedColumnsThroughTheDriversAdapter(t *testing.T) {
 	t.Parallel()
 
 	overridden := textArrayColumn("labels")
-	overridden.GoTypeOverride = &sqlmodel.GoType{Composite: nil, Package: "example.com/labels", Name: "Labels"}
+	overridden.Declaration = &sqlmodel.TypeDeclaration{Text: "example.com/labels.Labels"}
 	embedded := textArrayColumn("tags")
 	embedded.IsEmbedded = true
 	embedded.EmbedTable = "users"
@@ -249,22 +246,22 @@ func TestBuildScanReadsConvertedColumnsThroughTheDriversAdapter(t *testing.T) {
 	columns := []sqlmodel.OutputColumn{textColumn("id", false), textArrayColumn("tags"), overridden, embedded}
 	testCases := []struct {
 		name      string
-		reader    gogen.ColumnReader
+		reader    gogen.Capabilities
 		arguments []string
 	}{
 		{
 			name:      "a reader with a converting adapter",
-			reader:    convertingReader{},
+			reader:    convertingReader(),
 			arguments: []string{"&row.ID", "sglScanDriverComposite(&row.Tags)", "&row.Labels", "sglScanDriverComposite(&row.Buyer.Tags)"},
 		},
 		{
 			name:      "a reader without a converting adapter",
-			reader:    convertingReaderWithoutAdapter{},
+			reader:    convertingReaderWithoutAdapter(),
 			arguments: []string{"&row.ID", "&row.Tags", "&row.Labels", "&row.Buyer.Tags"},
 		},
 		{
 			name:      "no reader",
-			reader:    nil,
+			reader:    gogen.Capabilities{},
 			arguments: []string{"&row.ID", "&row.Tags", "&row.Labels", "&row.Buyer.Tags"},
 		},
 	}
@@ -292,7 +289,7 @@ func TestBuildScanReadsConvertedColumnsThroughTheDriversAdapter(t *testing.T) {
 func TestGroupedLocalsReadConvertedColumnsThroughTheDriversAdapter(t *testing.T) {
 	t.Parallel()
 
-	emission := convertingEmission(convertingReader{})
+	emission := convertingEmission(convertingReader())
 	query := queryFor(t, emission, &sqlmodel.AnalysedQuery{
 		Name:          "ListOrders",
 		Filename:      "orders.sql",
@@ -313,11 +310,11 @@ func structColumn(name string) sqlmodel.OutputColumn {
 	return sqlmodel.OutputColumn{Name: name, SQLType: sqlmodel.SQLType{Category: sqlmodel.TypeCategoryStruct, StructFields: []sqlmodel.StructField{field}}}
 }
 
-func rawQuery(t *testing.T, emission *gogen.Emission, command sqlmodel.QueryCommand) *gogen.Query {
+func rawQuery(t *testing.T, emission *gogen.PackagePlan, command sqlmodel.QueryCommand) *gogen.Query {
 	t.Helper()
 
 	overridden := structColumn("pinned")
-	overridden.GoTypeOverride = &sqlmodel.GoType{Composite: nil, Package: "example.com/pins", Name: "Pin"}
+	overridden.Declaration = &sqlmodel.TypeDeclaration{Text: "example.com/pins.Pin"}
 	return queryFor(t, emission, &sqlmodel.AnalysedQuery{
 		Name:          "ListFields",
 		Filename:      "fields.sql",
@@ -330,7 +327,7 @@ func rawQuery(t *testing.T, emission *gogen.Emission, command sqlmodel.QueryComm
 func TestBuildScanReadsRawColumnsIntoALocalAndConvertsThemAfterTheScan(t *testing.T) {
 	t.Parallel()
 
-	emission := convertingEmission(rawReader{})
+	emission := convertingEmission(rawReader())
 	scan := BuildScan(emission, rawQuery(t, emission, sqlmodel.QueryCommandMany))
 
 	require.Equal(t, []string{"&row.ID", "&raw.Fields", "&row.Pinned"}, renderExpressions(t, scan.Arguments))
@@ -359,7 +356,7 @@ func TestEveryReadingMethodChecksTheConversionOfARawColumn(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
 
-			emission := convertingEmission(rawReader{})
+			emission := convertingEmission(rawReader())
 			query := rawQuery(t, emission, testCase.command)
 			method, err := Method(emission, query, StaticPrelude(query))
 			require.NoError(t, err)
@@ -374,7 +371,7 @@ func TestEveryReadingMethodChecksTheConversionOfARawColumn(t *testing.T) {
 func TestGroupedLocalsReadRawColumnsAndConvertThemAfterTheScan(t *testing.T) {
 	t.Parallel()
 
-	emission := convertingEmission(rawReader{})
+	emission := convertingEmission(rawReader())
 	query := queryFor(t, emission, &sqlmodel.AnalysedQuery{
 		Name:          "ListOrders",
 		Filename:      "orders.sql",

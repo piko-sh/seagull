@@ -27,6 +27,12 @@
 # shellcheck source=../lib/init.sh
 source "$(dirname "$0")/../lib/init.sh"
 
+# Retain the selected Go installation for both the build and its canonical-image stamp.
+export SEAGULL_STAMP_GO="$GO"
+
+# Route every build through the wrapper that stamps the linked image.
+GO="${SEAGULL_ROOT}/hack/build/sgl-build"
+
 # Platforms the release workflow publishes.
 readonly SEAGULL_PLATFORMS=(linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 windows/arm64)
 

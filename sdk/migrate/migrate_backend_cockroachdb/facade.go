@@ -20,14 +20,15 @@ package migrate_backend_cockroachdb
 
 import (
 	"seagull.sh/seagull/internal/migrate/sqlexec"
+	"seagull.sh/seagull/internal/migrate/sqlexec/providers/cockroachdb"
 	"seagull.sh/seagull/sdk/migrate"
 )
 
-// New returns the backend for CockroachDB: PostgreSQL's SQL with a table lock by default,
-// since CockroachDB has no advisory lock functions.
+// New returns the backend for CockroachDB. It uses PostgreSQL's SQL with a table lock by
+// default, since CockroachDB has no advisory lock functions.
 //
 // The lock transaction turns on enable_durable_locking_for_serializable, so a range split
-// or move during a schema change cannot drop the lock; that needs CockroachDB v23.2 or
+// or move during a schema change cannot drop the lock. That needs CockroachDB v23.2 or
 // later, and an older server fails the lock with [migrate.ErrUnsupportedLock]. The
 // transaction refers to the lock table by its descriptor ID, so it holds no lease on the
 // database or schema that a migration's CREATE FUNCTION or CREATE SCHEMA would wait for.
@@ -36,7 +37,7 @@ import (
 // open, returning [migrate.ErrLockLost] when it is not.
 //
 // Migrations do not run in transactions, because CockroachDB does not make schema changes
-// atomic with the rest of a transaction: each statement runs on its own, and a migration
+// atomic with the rest of a transaction. Each statement runs on its own, and a migration
 // that fails part-way stays dirty and resumes at the statement that failed.
 //
 // Takes options (...migrate.BackendOption) which set the namespace, history table and
@@ -45,5 +46,5 @@ import (
 // Returns migrate.Backend which is ready for [migrate.NewMigrator], [migrate.NewSeeder]
 // or [migrate.NewExecutor].
 func New(options ...migrate.BackendOption) migrate.Backend {
-	return sqlexec.CockroachDB(options...)
+	return sqlexec.Builtin(cockroachdb.Spec, options...)
 }

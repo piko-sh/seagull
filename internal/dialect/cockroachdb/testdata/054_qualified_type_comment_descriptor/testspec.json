@@ -1,0 +1,5 @@
+{
+  "description": "CockroachDB 26.4.0 refuses type comments on table, view and materialized view records, on a qualified domain and on an enum’s implicit array. An earlier record keeps the later enum's comment. Explicit enums and composites accept comments.",
+  "serverVersion": "26.4.0",
+  "expectedDiagnosticCount": 8
+}

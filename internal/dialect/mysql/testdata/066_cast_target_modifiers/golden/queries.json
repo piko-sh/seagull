@@ -6,11 +6,24 @@
     "Name": "PriceConversions",
     "OutputColumns": [
       {
-        "GoTypeOverride": {
-          "Name": "Decimal",
-          "Package": "github.com/shopspring/decimal"
+        "Declaration": {
+          "Filename": "001_schema.up.sql",
+          "Span": {
+            "Column": 39,
+            "EndColumn": 78,
+            "EndLine": 1,
+            "Line": 1
+          },
+          "Target": "prices.amount",
+          "Text": "github.com/shopspring/decimal.Decimal"
         },
         "Name": "same_amount",
+        "Origin": {
+          "Column": "amount",
+          "Table": {
+            "Name": "prices"
+          }
+        },
         "SQLType": {
           "Category": "decimal",
           "EngineName": "decimal",
@@ -23,6 +36,12 @@
       },
       {
         "Name": "wider_amount",
+        "Origin": {
+          "Column": "amount",
+          "Table": {
+            "Name": "prices"
+          }
+        },
         "SQLType": {
           "Category": "decimal",
           "EngineName": "decimal",
@@ -43,6 +62,12 @@
       },
       {
         "Name": "listed_precisely",
+        "Origin": {
+          "Column": "listed_at",
+          "Table": {
+            "Name": "prices"
+          }
+        },
         "SQLType": {
           "Category": "temporal",
           "EngineName": "datetime",
@@ -67,13 +92,26 @@
     "Parameters": [
       {
         "Context": "cast",
-        "GoTypeOverride": {
-          "Name": "Decimal",
-          "Package": "github.com/shopspring/decimal"
+        "Declaration": {
+          "Filename": "001_schema.up.sql",
+          "Span": {
+            "Column": 39,
+            "EndColumn": 78,
+            "EndLine": 1,
+            "Line": 1
+          },
+          "Target": "prices.amount",
+          "Text": "github.com/shopspring/decimal.Decimal"
         },
         "Kind": "none",
         "Name": "amount",
         "Number": 1,
+        "Origin": {
+          "Column": "amount",
+          "Table": {
+            "Name": "prices"
+          }
+        },
         "SQLType": {
           "Category": "decimal",
           "EngineName": "decimal",
@@ -94,13 +132,26 @@
     "Parameters": [
       {
         "Context": "assignment",
-        "GoTypeOverride": {
-          "Name": "Decimal",
-          "Package": "github.com/shopspring/decimal"
+        "Declaration": {
+          "Filename": "001_schema.up.sql",
+          "Span": {
+            "Column": 39,
+            "EndColumn": 78,
+            "EndLine": 1,
+            "Line": 1
+          },
+          "Target": "prices.amount",
+          "Text": "github.com/shopspring/decimal.Decimal"
         },
         "Kind": "none",
         "Name": "amount",
         "Number": 1,
+        "Origin": {
+          "Column": "amount",
+          "Table": {
+            "Name": "prices"
+          }
+        },
         "SQLType": {
           "Category": "decimal",
           "EngineName": "decimal",
@@ -113,6 +164,12 @@
         "Kind": "none",
         "Name": "id",
         "Number": 2,
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "prices"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int",
@@ -146,6 +203,12 @@
         "Kind": "none",
         "Name": "id",
         "Number": 2,
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "prices"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int",

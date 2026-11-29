@@ -24,6 +24,9 @@
     "scan ratio": "ok",
     "scan row": "ok",
     "scan tags": "ok",
+    "slice labels": "ok",
+    "slice notes": "ok",
+    "slice payloads": "ok",
     "written note": "ok"
   },
   "probes": [

@@ -81,6 +81,13 @@
                 "Category": "integer",
                 "EngineName": "int4",
                 "Width": 32
+              },
+              "Source": {
+                "Column": "id",
+                "Table": {
+                  "Name": "items",
+                  "Schema": "main"
+                }
               }
             },
             {
@@ -93,6 +100,13 @@
               "SQLType": {
                 "Category": "text",
                 "EngineName": "varchar"
+              },
+              "Source": {
+                "Column": "code",
+                "Table": {
+                  "Name": "items",
+                  "Schema": "main"
+                }
               }
             },
             {
@@ -106,6 +120,13 @@
               "SQLType": {
                 "Category": "text",
                 "EngineName": "varchar"
+              },
+              "Source": {
+                "Column": "name",
+                "Table": {
+                  "Name": "items",
+                  "Schema": "main"
+                }
               }
             }
           ],

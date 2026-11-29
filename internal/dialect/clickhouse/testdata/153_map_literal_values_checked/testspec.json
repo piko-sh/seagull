@@ -1,0 +1,7 @@
+{
+  "description": "ClickHouse reads a map literal in the rows of INSERT ... VALUES as data of the column's type, so each key and value must be a literal of the map's key or value type: an integer for an integer, a number for a float, a string for text, or NULL. A string where a number belongs, a float where an integer belongs, or an expression, is refused, as ClickHouse 26.8 refuses it.",
+  "expectedDiagnosticCount": 5,
+  "diagnostics": [
+    {"severity": "error", "code": "Q010", "messageContains": "is no literal of its type"}
+  ]
+}

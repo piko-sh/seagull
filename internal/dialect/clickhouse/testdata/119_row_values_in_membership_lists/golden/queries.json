@@ -1,0 +1,249 @@
+[
+  {
+    "Command": "many",
+    "Filename": "membership.sql",
+    "Line": 1,
+    "Name": "ColumnsInWhere",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "items",
+            "Schema": "default"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "Int64",
+          "Width": 64
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "items",
+        "SourceTable": "items"
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(ColumnsInWhere, many)\nSELECT id FROM items WHERE id NOT IN (a, b);",
+    "Template": "SELECT ⟨c0:id⟩ FROM items WHERE id NOT IN (a, b);"
+  },
+  {
+    "Command": "many",
+    "Filename": "membership.sql",
+    "Line": 4,
+    "Name": "QualifiedColumnInWhere",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "items",
+            "Schema": "default"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "Int64",
+          "Width": 64
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "i",
+        "SourceTable": "items"
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(QualifiedColumnInWhere, many)\nSELECT i.id FROM items i WHERE i.id IN (i.a, 3);",
+    "Template": "SELECT ⟨c0:i.id⟩ FROM items i WHERE i.id IN (i.a, 3);"
+  },
+  {
+    "Command": "many",
+    "Filename": "membership.sql",
+    "Line": 7,
+    "Name": "ColumnsInSelectList",
+    "OutputColumns": [
+      {
+        "Name": "member",
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "UInt8",
+          "Unsigned": true,
+          "Width": 8
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(ColumnsInSelectList, many)\nSELECT id IN (a, b) AS member FROM items;",
+    "Template": "SELECT ⟨c0 aliased:id IN (a, b)⟩ AS member FROM items;"
+  },
+  {
+    "Command": "many",
+    "Filename": "membership.sql",
+    "Line": 10,
+    "Name": "ColumnInNestedQuery",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "items",
+            "Schema": "default"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "Int64",
+          "Width": 64
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "items",
+        "SourceTable": "items"
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(ColumnInNestedQuery, many)\nSELECT id FROM items WHERE id IN (SELECT a FROM items WHERE b IN (a, 1));",
+    "Template": "SELECT ⟨c0:id⟩ FROM items WHERE id IN (SELECT a FROM items WHERE b IN (a, 1));"
+  },
+  {
+    "Command": "many",
+    "Filename": "membership.sql",
+    "Line": 13,
+    "Name": "ConstantList",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "items",
+            "Schema": "default"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "Int64",
+          "Width": 64
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "items",
+        "SourceTable": "items"
+      }
+    ],
+    "Parameters": [
+      {
+        "Context": "comparison",
+        "Kind": "none",
+        "Name": "p",
+        "Number": 1,
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "items",
+            "Schema": "default"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "Int64",
+          "Width": 64
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(ConstantList, many)\nSELECT id FROM items WHERE id IN (1, 2 + 3, {p:Int64});",
+    "Template": "SELECT ⟨c0:id⟩ FROM items WHERE id IN (1, 2 + 3, ⟨p0 Int64⟩);⟨arguments p0⟩"
+  },
+  {
+    "Command": "many",
+    "Filename": "membership.sql",
+    "Line": 16,
+    "Name": "SubqueryList",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "items",
+            "Schema": "default"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "Int64",
+          "Width": 64
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "items",
+        "SourceTable": "items"
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(SubqueryList, many)\nSELECT id FROM items WHERE id IN (SELECT a FROM items);",
+    "Template": "SELECT ⟨c0:id⟩ FROM items WHERE id IN (SELECT a FROM items);"
+  },
+  {
+    "Command": "many",
+    "Filename": "membership.sql",
+    "Line": 19,
+    "Name": "NullableColumnInSelectList",
+    "OutputColumns": [
+      {
+        "Name": "member",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "UInt8",
+          "Unsigned": true,
+          "Width": 8
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(NullableColumnInSelectList, many)\nSELECT id IN (a, n) AS member FROM items;",
+    "Template": "SELECT ⟨c0 aliased:id IN (a, n)⟩ AS member FROM items;"
+  },
+  {
+    "Command": "many",
+    "Filename": "membership.sql",
+    "Line": 22,
+    "Name": "NullConstantInSelectList",
+    "OutputColumns": [
+      {
+        "Name": "member",
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "UInt8",
+          "Unsigned": true,
+          "Width": 8
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(NullConstantInSelectList, many)\nSELECT id IN (1, NULL) AS member FROM items;",
+    "Template": "SELECT ⟨c0 aliased:id IN (1, NULL)⟩ AS member FROM items;"
+  },
+  {
+    "Command": "many",
+    "Filename": "membership.sql",
+    "Line": 25,
+    "Name": "NullableValueInSelectList",
+    "OutputColumns": [
+      {
+        "Name": "member",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "UInt8",
+          "Unsigned": true,
+          "Width": 8
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(NullableValueInSelectList, many)\nSELECT n IN (1, 2) AS member FROM items;",
+    "Template": "SELECT ⟨c0 aliased:n IN (1, 2)⟩ AS member FROM items;"
+  }
+]

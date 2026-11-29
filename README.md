@@ -4,7 +4,7 @@
 
 **Plain SQL. Type-safe Go.**
 
-Seagull checks queries against your migrations and generates the Go to call them. Pure Go. No database needed to generate.
+Seagull checks queries against your migrations and generates the Go to call them. It is written in pure Go and needs no running database to generate code.
 
 <img src="docs/images/seagull-chip.svg" alt="Seagull" width="320"/>
 
@@ -51,7 +51,7 @@ SELECT id, email, display_name FROM users WHERE id = $1;
 func (queries *Queries) GetUser(ctx context.Context, id int64) (GetUserRow, error)
 ```
 
-Parameter types and nullable fields come from your schema. The SQL stays runnable in your database client.
+Parameter types and nullable fields come from your schema, and the SQL stays runnable in your database client.
 
 ### Why Seagull
 
@@ -59,15 +59,15 @@ Your Go application talks directly to the database through its driver. Seagull g
 and read results, giving you a typed API without a separate service between your application and the database.
 
 You write the SQL, so you choose the joins, filters, selected columns and grouping. An ORM can make complex joins
-awkward to express or hide the queries it runs. With Seagull, the query stays visible: you can run it in your database
+awkward to express or hide the queries it runs. With Seagull the query stays visible, so you can run it in your database
 client, inspect its query plan and tune it yourself.
 
 [sqlc](https://sqlc.dev/) is a good tool that takes the same approach, and I recommend trying it. I kept finding issues
 with how it typed complex queries, which I felt were largely due to its core's focus on PostgreSQL. Those issues may
 have been resolved since, and I still recommend the project.
 
-I also wanted to embed the generator in Piko without cgo. When I started development on Seagull (Piko Querier), this was a
-dependency that sqlc had. Avoiding cgo as a mandatory dependency, was a hard-requirement for Piko.
+I also wanted to embed the generator in Piko without cgo. When I started work on Seagull, then called Piko Querier, sqlc
+depended on cgo, and avoiding a mandatory cgo dependency was a hard requirement for Piko.
 
 ---
 
@@ -151,10 +151,12 @@ func main() {
 		log.Fatal(err)
 	}
 	result, err := generator.Generate(context.Background(), seagull.Input{
-		Migrations:   os.DirFS("."),
-		Package:      "store",
-		MigrationDir: "db/migrations",
-		QueryDir:     "db/queries",
+		AnalysisInput: seagull.AnalysisInput{
+			Migrations:   os.DirFS("."),
+			MigrationDir: "db/migrations",
+			QueryDir:     "db/queries",
+		},
+		Package: "store",
 	})
 	if err != nil {
 		log.Fatal(err)
@@ -202,15 +204,17 @@ separate database server. The [examples README](examples/README.md) explains the
 
 ## Documentation
 
-- [Getting started](docs/tutorials/01-first-query.md) - build a first SQLite application.
-- [CLI reference](docs/reference/cli.md) - commands and flags.
-- [Configuration](docs/reference/configuration.md) - dialects, drivers and output settings.
-- [SQL directives](docs/reference/directives.md) - query names, result shapes and type overrides.
-- [Type mapping](docs/reference/type-mapping.md) - SQL types and their Go equivalents.
-- [Migrations](docs/reference/migration-runtime.md) - apply migrations and seeds from Go.
-- [Embedding Seagull](docs/reference/generator-api.md) - use the generator as a library.
-- [Known limitations](docs/reference/limitations.md) - where analysis is less precise than the engine, with workarounds.
-- [Full documentation](docs/index.md) - tutorials, guides and reference.
+The documentation is organised into tutorials, how-to guides, reference and explanation. These pages are the best places to start:
+
+- [Getting started](docs/tutorials/01-first-query.md) builds a first SQLite application.
+- [CLI reference](docs/reference/cli.md) lists the commands and flags.
+- [Configuration](docs/reference/configuration.md) covers dialects, drivers and output settings.
+- [SQL directives](docs/reference/directives.md) covers query names, result shapes and type overrides.
+- [Type mapping](docs/reference/type-mapping.md) maps SQL types to their Go equivalents, including the generated `Null[T]` wrapper for nullable values.
+- [Migrations](docs/reference/migration-runtime.md) applies migrations and seeds from Go.
+- [Embedding Seagull](docs/reference/generator-api.md) uses the generator as a library.
+- [Known limitations](docs/reference/limitations.md) explains where analysis is less precise than the engine, with workarounds.
+- [Full documentation](docs/index.md) holds every tutorial, guide and reference page.
 
 ---
 
@@ -221,6 +225,6 @@ how to submit pull requests, and coding standards.
 
 ---
 
-## License
+## Licence
 
 Distributed under the Apache 2.0 License. See [LICENSE](LICENSE) for more information.

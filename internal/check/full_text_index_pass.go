@@ -114,7 +114,7 @@ func (p *fullTextIndexPass) searchProblem(subject *DiagnosticContext, search ast
 	}
 }
 
-// searchSources are the tables a search's columns may be read from: those of the query it
+// searchSources are the tables a search's columns may be read from, those of the query it
 // is in, by the name each is referred to by.
 type searchSources struct {
 	// tables maps each lower-cased alias, or table name without one, to its table, nil for a
@@ -130,8 +130,9 @@ type searchSources struct {
 	complete bool
 }
 
-// sourcesOf gathers the tables a search reads: the query's scope for a search of the
-// query itself, and the FROM clause of the nested query a search sits in otherwise.
+// sourcesOf gathers the tables a search reads. These are the query's scope for a search
+// of the query itself, and otherwise the FROM clause of the nested query the search sits
+// in.
 //
 // Takes subject (*DiagnosticContext) which holds the query and its scope.
 // Takes search (ast.FullTextSearch) which is the search.

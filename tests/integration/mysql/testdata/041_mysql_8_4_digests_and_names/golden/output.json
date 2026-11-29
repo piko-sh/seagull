@@ -1,0 +1,28 @@
+{
+  "catalogued": "added",
+  "digests": [
+    {
+      "external": "north",
+      "id": 1,
+      "library": "charts",
+      "md5_digest": "8d8d1437907bca79900ac5f0ea1f5c73",
+      "sha1_digest": "3c1836f3a69c98f75ea3c5cb3054a8e1afcca366",
+      "sha_digest": "3099447db4c86031e3abed926b0de38cf1ec852b"
+    },
+    {
+      "external": "south",
+      "id": 2,
+      "library": null,
+      "md5_digest": "50fd76e33fe5b9617c5ca99008af8904",
+      "sha1_digest": null,
+      "sha_digest": "7e3fb5d99b37e07fcb9f0c90fd94bfeb96f93045"
+    }
+  ],
+  "swapped_names": [
+    {
+      "external": "charts",
+      "library": "north"
+    }
+  ],
+  "uncatalogued": "added"
+}

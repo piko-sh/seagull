@@ -32,7 +32,7 @@ import (
 
 	"seagull.sh/seagull/internal/emit"
 	"seagull.sh/seagull/internal/gogen/goast"
-	"seagull.sh/seagull/internal/sqlmodel"
+	"seagull.sh/seagull/internal/gomodel"
 )
 
 const (
@@ -80,10 +80,10 @@ type interfaceMethods struct {
 // read gathers the query methods one query file declares, and the imports their
 // signatures need.
 //
-// Takes file (*sqlmodel.GeneratedFile) which is the query file.
+// Takes file (*gomodel.GeneratedFile) which is the query file.
 //
 // Returns error when the file does not parse or a signature does not print.
-func (collected *interfaceMethods) read(file *sqlmodel.GeneratedFile) error {
+func (collected *interfaceMethods) read(file *gomodel.GeneratedFile) error {
 	fileSet := token.NewFileSet()
 	parsed, err := parser.ParseFile(fileSet, file.Name, file.Content, parser.ParseComments)
 	if err != nil {
@@ -122,7 +122,7 @@ func (collected *interfaceMethods) useImports(signature *ast.FuncType, imported 
 	}
 }
 
-// source writes the interface file's source: its package clause, its imports, the
+// source writes the interface file's source. That is its package clause, its imports, the
 // interface with its methods by name, and the assertion that *Queries implements it.
 //
 // Takes packageName (string) which is the generated package's name.
@@ -165,15 +165,15 @@ func (collected *interfaceMethods) source(packageName, name string) string {
 // Takes packageName (string) which is the generated package's name.
 // Takes naming (emit.Naming) which is the package's naming plan, whose Interface names
 // the interface, or is empty when the style asks for none.
-// Takes files ([]sqlmodel.GeneratedFile) which are the package's generated files, with or
+// Takes files ([]gomodel.GeneratedFile) which are the package's generated files, with or
 // without their header.
 //
-// Returns sqlmodel.GeneratedFile which is the file, or the zero file when the plan names
+// Returns gomodel.GeneratedFile which is the file, or the zero file when the plan names
 // no interface.
 // Returns error when a query file does not parse or the interface does not format.
-func QuerierInterface(packageName string, naming emit.Naming, files []sqlmodel.GeneratedFile) (sqlmodel.GeneratedFile, error) {
+func QuerierInterface(packageName string, naming emit.Naming, files []gomodel.GeneratedFile) (gomodel.GeneratedFile, error) {
 	if naming.Interface == "" {
-		return sqlmodel.GeneratedFile{Name: "", Content: nil}, nil
+		return gomodel.GeneratedFile{Name: "", Content: nil}, nil
 	}
 	queryFiles := make(map[string]bool, len(naming.Files))
 	for _, name := range naming.Files {
@@ -185,23 +185,23 @@ func QuerierInterface(packageName string, naming emit.Naming, files []sqlmodel.G
 			continue
 		}
 		if err := collected.read(&files[index]); err != nil {
-			return sqlmodel.GeneratedFile{Name: "", Content: nil}, err
+			return gomodel.GeneratedFile{Name: "", Content: nil}, err
 		}
 	}
 	fileSet := token.NewFileSet()
 	parsed, err := parser.ParseFile(fileSet, interfaceFile, collected.source(packageName, naming.Interface), parser.ParseComments)
 	if err != nil {
-		return sqlmodel.GeneratedFile{Name: "", Content: nil}, fmt.Errorf("writing the interface %s: %w", naming.Interface, err)
+		return gomodel.GeneratedFile{Name: "", Content: nil}, fmt.Errorf("writing the interface %s: %w", naming.Interface, err)
 	}
-	content, err := goast.FormatSource(fileSet, parsed)
+	content, err := goast.FormatSource(fileSet, parsed, false)
 	if err != nil {
-		return sqlmodel.GeneratedFile{Name: "", Content: nil}, fmt.Errorf("formatting the interface %s: %w", naming.Interface, err)
+		return gomodel.GeneratedFile{Name: "", Content: nil}, fmt.Errorf("formatting the interface %s: %w", naming.Interface, err)
 	}
-	return sqlmodel.GeneratedFile{Name: interfaceFile, Content: content}, nil
+	return gomodel.GeneratedFile{Name: interfaceFile, Content: content}, nil
 }
 
-// importedPackages maps each qualifier a file's imports declare to its package: an
-// import's alias, or the name its path implies.
+// importedPackages maps each qualifier a file's imports declare to its package. The
+// qualifier is an import's alias, or the name its path implies.
 //
 // Takes file (*ast.File) which is the parsed file.
 //

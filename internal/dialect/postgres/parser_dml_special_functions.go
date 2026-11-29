@@ -31,7 +31,7 @@ import (
 // It maps them to PostgreSQL's underlying function calls for type resolution.
 // Comma-separated calls use the ordinary parser.
 //
-// Takes name (string) which is the function name; the cursor is on its '('.
+// Takes name (string) which is the function name, with the cursor on its '('.
 //
 // Returns ast.Expression which is the call, or nil when name is not one of these
 // functions or the call uses commas.
@@ -88,7 +88,7 @@ func (p *parser) usesCommaArguments() bool {
 	return false
 }
 
-// parseExtractCall parses EXTRACT(field FROM source); the field is a text argument.
+// parseExtractCall parses EXTRACT(field FROM source), whose field is a text argument.
 //
 // Returns ast.Expression which is the extract(field, source) call.
 func (p *parser) parseExtractCall() ast.Expression {

@@ -17,8 +17,8 @@
 // strip others of their rights and dignity.
 
 // Command 048_custom_functions registers slugify, a Go function, with the SQLite driver,
-// then runs the example in example.go: Seagull types the queries that call slugify once
-// it is declared, and the generated methods run it inside SQLite.
+// then runs the example in example.go. Once slugify is declared, Seagull types the
+// queries that call it, and the generated methods run it inside SQLite.
 //
 // Run it with `go run .`, or `go run . -db articles.db` to keep the database.
 package main
@@ -51,8 +51,8 @@ func init() {
 	sqlitedriver.MustRegisterDeterministicScalarFunction("slugify", 1, callSlugify)
 }
 
-// callSlugify adapts slugify to the driver's calling convention: NULL gives NULL, and
-// text gives its slug.
+// callSlugify adapts slugify to the driver's calling convention, where NULL gives NULL
+// and text gives its slug.
 //
 // Takes arguments ([]driver.Value) which holds the one SQL argument.
 //

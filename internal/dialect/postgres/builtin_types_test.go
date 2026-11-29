@@ -177,7 +177,7 @@ func TestNormaliseTypeNameAsksTheHooksForTheNameAndModifiersAWrittenTypeHolds(t 
 			answer := sqlmodel.NewSQLType(sqlmodel.TypeCategoryText, "answered")
 			asked := false
 			var askedModifiers []int
-			engine := New(WithTypeNormaliserHook(func(name string, modifiers []int) *sqlmodel.SQLType {
+			engine := New(Options.WithTypeNormaliserHook(func(name string, modifiers []int) *sqlmodel.SQLType {
 				if name != "widget" {
 					return nil
 				}
@@ -191,4 +191,23 @@ func TestNormaliseTypeNameAsksTheHooksForTheNameAndModifiersAWrittenTypeHolds(t 
 			assert.Equal(t, testCase.wantEngineName, resolved.EngineName)
 		})
 	}
+}
+
+func TestQualifiedTypeNamesRespectTheRegisteredSchema(t *testing.T) {
+	t.Parallel()
+
+	price := sqlmodel.NewSQLType(sqlmodel.TypeCategoryDecimal, "price")
+	price.Schema = "shop"
+	engine := New(Options.WithExtraTypes(map[string]sqlmodel.SQLType{"price": price}))
+	assert.Equal(t, price, engine.NormaliseTypeName(`"shop"."price"`))
+	assert.Equal(t, price, engine.NormaliseTypeName("price"))
+
+	unknown := sqlmodel.NewSQLType(sqlmodel.TypeCategoryUnknown, "price")
+	unknown.Schema = "other"
+	assert.Equal(t, unknown, engine.NormaliseTypeName(`"other"."price"`))
+
+	local := sqlmodel.NewSQLType(sqlmodel.TypeCategoryUnknown, "character varying")
+	local.Schema = "shop"
+	assert.Equal(t, local, engine.NormaliseTypeName(`shop."character varying"`))
+	assert.Equal(t, sqlmodel.TypeCategoryText, engine.NormaliseTypeName(`pg_catalog."varchar"`).Category)
 }

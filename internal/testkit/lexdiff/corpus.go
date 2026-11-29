@@ -76,10 +76,10 @@ type corpusDirectory struct {
 	path string
 }
 
-// Corpus returns every SQL file the repository holds as test data for the engines named:
-// the dialect golden cases under internal/dialect/<engine>/testdata, the compatibility
-// inputs under internal/dialect/dialecttest/testdata/*/inputs/<engine>, and the
-// integration cases under tests/integration/<engine>/testdata.
+// Corpus returns every SQL file the repository holds as test data for the engines named.
+// These are the dialect golden cases under internal/dialect/<engine>/testdata, the
+// compatibility inputs under internal/dialect/dialecttest/testdata/*/inputs/<engine>, and
+// the integration cases under tests/integration/<engine>/testdata.
 //
 // Takes engines (...string) which name the engines, as their directory names spell them.
 //

@@ -150,13 +150,13 @@ func TestCockroachDBBackendIsDurablyLockedAndNotTransactional(t *testing.T) {
 	require.True(t, ok, "CockroachDB's seed lock is its own table lock")
 	require.Equal(t, "SELECT 'sgl_seed_lock'::REGCLASS::OID::INT8", seedLock.idSQL)
 	require.Equal(t, *newPostgresTableLock("sgl_migration_lock", "sgl_migration_lock_single_row", "migration table"), migrationLock.base,
-		"CockroachDB must lock the same table and row as PostgreSQL, so earlier releases still exclude it")
+		"CockroachDB must lock the same table and row as PostgreSQL, so a runner using either lock excludes the other")
 }
 
 func TestCockroachDBTableLockLocksTheRowByIDInADurableTransaction(t *testing.T) {
 	t.Parallel()
 
-	locks := cockroachDBTableLocks(namesFor(DefaultNamespace), false)
+	locks := cockroachDBTableLocks(namesFor(DefaultNamespace))
 	tests := []struct {
 		name    string
 		lock    lockStrategy
@@ -232,7 +232,7 @@ func TestCockroachDBTableLockReportsAFailedDurableLockingSetting(t *testing.T) {
 
 			store := &durableLockStore{setError: testCase.setError}
 			database := openDurableLockDB(t, store)
-			lock := cockroachDBTableLocks(namesFor(DefaultNamespace), false).migration
+			lock := cockroachDBTableLocks(namesFor(DefaultNamespace)).migration
 
 			_, err := lock.Acquire(t.Context(), database)
 

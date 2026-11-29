@@ -20,7 +20,7 @@
 //
 // Seagull reads a directory of SQL migrations and a directory of annotated queries,
 // replays the migrations into a schema catalogue, analyses every query against it with
-// full type and nullability inference, and emits Go: typed row structs, one method per
+// full type and nullability inference, and emits Go as typed row structs, one method per
 // query, enum types and transaction helpers. Each SQL dialect is a pure-Go analyser, so
 // nothing needs cgo or a running database to generate code.
 //
@@ -52,10 +52,12 @@
 //
 // The public surface is seagull and the areas under seagull.sh/seagull/sdk:
 //
-//   - seagull: [New], the [Generator] and its options, [WriteFiles], the diagnostics.
-//   - sdk/dialect: the dialect contract, dialect_engine_* engines and dialect_registry.
-//   - sdk/emit: the code emitter contract and the emit_driver_* emitters.
-//   - sdk/migrate: runs migrations and seed files, with migrate_backend_* backends.
-//   - sdk/schema: reads the schema from a live database, with schema_source_* sources.
-//   - sdk/observe: the observer and clock that trace and time each stage of a run.
+//   - seagull holds [New], the [Generator] and its options, [WriteFiles] and the
+//     diagnostics.
+//   - sdk/dialect holds the dialect contract, dialect_engine_* engines and
+//     dialect_registry.
+//   - sdk/emit holds the code emitter contract and the emit_driver_* emitters.
+//   - sdk/migrate runs migrations and seed files, with migrate_backend_* backends.
+//   - sdk/schema reads the schema from a live database, with schema_source_* sources.
+//   - sdk/observe holds the observer and clock that trace and time each stage of a run.
 package seagull

@@ -7,6 +7,13 @@
     "OutputColumns": [
       {
         "Name": "name",
+        "Origin": {
+          "Column": "name",
+          "Table": {
+            "Name": "products",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -17,6 +24,13 @@
       },
       {
         "Name": "price",
+        "Origin": {
+          "Column": "price",
+          "Table": {
+            "Name": "products",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "float",
           "EngineName": "real",
@@ -42,6 +56,13 @@
         "Kind": "none",
         "Name": "category",
         "Number": 1,
+        "Origin": {
+          "Column": "category",
+          "Table": {
+            "Name": "products",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -52,6 +73,13 @@
         "Kind": "none",
         "Name": "category_2",
         "Number": 2,
+        "Origin": {
+          "Column": "category",
+          "Table": {
+            "Name": "products",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"

@@ -7,6 +7,13 @@
     "OutputColumns": [
       {
         "Name": "cat",
+        "Origin": {
+          "Column": "cat",
+          "Table": {
+            "Name": "t",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "String"
@@ -30,6 +37,10 @@
       }
     ],
     "ReadOnly": true,
+    "RowShape": {
+      "Grouped": true,
+      "ItemsShapeRows": true
+    },
     "SQL": "-- sgl.query(GroupedVals, many)\nSELECT cat, groupArray(val) AS vals FROM t GROUP BY cat;",
     "Template": "SELECT ⟨c0:cat⟩, ⟨c1 aliased:groupArray(val)⟩ AS vals FROM t GROUP BY cat;"
   }

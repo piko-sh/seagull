@@ -33,7 +33,7 @@
       }
     ],
     "Command": "many",
-    "CountTemplate": "SELECT COUNT(*) FROM (SELECT ⟨c0:id⟩, ⟨c1:grp⟩, ⟨c2:score⟩ FROM items WHERE score IS NOT NULL ORDER BY score DESC LIMIT 10) AS result_rows⟨where⟩",
+    "CountTemplate": "SELECT COUNT(*) FROM ⟨wrap AS result_rows:SELECT ⟨c0:id⟩, ⟨c1:grp⟩, ⟨c2:score⟩ FROM items WHERE score IS NOT NULL ORDER BY score DESC LIMIT 10⟩⟨where⟩",
     "DynamicRuntime": true,
     "Filename": "builders.sql",
     "Line": 1,
@@ -41,6 +41,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "items",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int8",
@@ -52,6 +59,13 @@
       },
       {
         "Name": "grp",
+        "Origin": {
+          "Column": "grp",
+          "Table": {
+            "Name": "items",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int8",
@@ -64,6 +78,13 @@
       {
         "Name": "score",
         "Nullable": true,
+        "Origin": {
+          "Column": "score",
+          "Table": {
+            "Name": "items",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int4",
@@ -81,8 +102,12 @@
         2
       ]
     },
+    "RowShape": {
+      "LiteralLimit": 10,
+      "PicksRows": true
+    },
     "SQL": "-- sgl.query(name: TopItems, command: many, dynamic: runtime)\nSELECT id, grp, score FROM items WHERE score IS NOT NULL ORDER BY score DESC LIMIT 10;",
-    "Template": "SELECT * FROM (SELECT ⟨c0:id⟩, ⟨c1:grp⟩, ⟨c2:score⟩ FROM items WHERE score IS NOT NULL ORDER BY score DESC LIMIT 10) AS result_rows⟨where⟩⟨order⟩⟨pagination⟩;"
+    "Template": "SELECT * FROM ⟨wrap AS result_rows:SELECT ⟨c0:id⟩, ⟨c1:grp⟩, ⟨c2:score⟩ FROM items WHERE score IS NOT NULL ORDER BY score DESC LIMIT 10⟩⟨where⟩⟨order⟩⟨pagination⟩;"
   },
   {
     "AllowedColumns": [
@@ -108,7 +133,7 @@
       }
     ],
     "Command": "many",
-    "CountTemplate": "SELECT COUNT(*) FROM (SELECT ⟨c0:id⟩, ⟨c1:grp⟩ FROM items ORDER BY id LIMIT ⟨p0⟩ OFFSET ⟨p1⟩) AS result_rows⟨where⟩⟨arguments p0 p1⟩",
+    "CountTemplate": "SELECT COUNT(*) FROM ⟨wrap AS result_rows:SELECT ⟨c0:id⟩, ⟨c1:grp⟩ FROM items ORDER BY id LIMIT ⟨p0⟩ OFFSET ⟨p1⟩⟩⟨where⟩⟨arguments p0 p1⟩",
     "DynamicRuntime": true,
     "Filename": "builders.sql",
     "Line": 4,
@@ -116,6 +141,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "items",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int8",
@@ -127,6 +159,13 @@
       },
       {
         "Name": "grp",
+        "Origin": {
+          "Column": "grp",
+          "Table": {
+            "Name": "items",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int8",
@@ -168,8 +207,12 @@
         0
       ]
     },
+    "RowShape": {
+      "LimitParameter": 1,
+      "PicksRows": true
+    },
     "SQL": "-- sgl.query(name: ItemPage, command: many, dynamic: runtime)\nSELECT id, grp FROM items ORDER BY id LIMIT $1 OFFSET $2;",
-    "Template": "SELECT * FROM (SELECT ⟨c0:id⟩, ⟨c1:grp⟩ FROM items ORDER BY id LIMIT ⟨p0⟩ OFFSET ⟨p1⟩) AS result_rows⟨where⟩⟨order⟩⟨pagination⟩;⟨arguments p0 p1⟩"
+    "Template": "SELECT * FROM ⟨wrap AS result_rows:SELECT ⟨c0:id⟩, ⟨c1:grp⟩ FROM items ORDER BY id LIMIT ⟨p0⟩ OFFSET ⟨p1⟩⟩⟨where⟩⟨order⟩⟨pagination⟩;⟨arguments p0 p1⟩"
   },
   {
     "AllowedColumns": [
@@ -195,7 +238,7 @@
       }
     ],
     "Command": "many",
-    "CountTemplate": "SELECT COUNT(*) FROM (SELECT ⟨c0:id⟩, ⟨c1:grp⟩ FROM items ORDER BY id OFFSET 5 ROWS FETCH FIRST 10 ROWS ONLY) AS result_rows⟨where⟩",
+    "CountTemplate": "SELECT COUNT(*) FROM ⟨wrap AS result_rows:SELECT ⟨c0:id⟩, ⟨c1:grp⟩ FROM items ORDER BY id OFFSET 5 ROWS FETCH FIRST 10 ROWS ONLY⟩⟨where⟩",
     "DynamicRuntime": true,
     "Filename": "builders.sql",
     "Line": 7,
@@ -203,6 +246,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "items",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int8",
@@ -214,6 +264,13 @@
       },
       {
         "Name": "grp",
+        "Origin": {
+          "Column": "grp",
+          "Table": {
+            "Name": "items",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int8",
@@ -231,8 +288,12 @@
         0
       ]
     },
+    "RowShape": {
+      "LiteralLimit": 10,
+      "PicksRows": true
+    },
     "SQL": "-- sgl.query(name: LaterItems, command: many, dynamic: runtime)\nSELECT id, grp FROM items ORDER BY id OFFSET 5 ROWS FETCH FIRST 10 ROWS ONLY;",
-    "Template": "SELECT * FROM (SELECT ⟨c0:id⟩, ⟨c1:grp⟩ FROM items ORDER BY id OFFSET 5 ROWS FETCH FIRST 10 ROWS ONLY) AS result_rows⟨where⟩⟨order⟩⟨pagination⟩;"
+    "Template": "SELECT * FROM ⟨wrap AS result_rows:SELECT ⟨c0:id⟩, ⟨c1:grp⟩ FROM items ORDER BY id OFFSET 5 ROWS FETCH FIRST 10 ROWS ONLY⟩⟨where⟩⟨order⟩⟨pagination⟩;"
   },
   {
     "AllowedColumns": [
@@ -268,7 +329,7 @@
       }
     ],
     "Command": "many",
-    "CountTemplate": "SELECT COUNT(*) FROM (SELECT DISTINCT ON (grp) ⟨c0:id⟩, ⟨c1:grp⟩, ⟨c2:score⟩ FROM items WHERE score IS NOT NULL ORDER BY grp, score DESC) AS result_rows⟨where⟩",
+    "CountTemplate": "SELECT COUNT(*) FROM ⟨wrap AS result_rows:SELECT DISTINCT ON (grp) ⟨c0:id⟩, ⟨c1:grp⟩, ⟨c2:score⟩ FROM items WHERE score IS NOT NULL ORDER BY grp, score DESC⟩⟨where⟩",
     "DynamicRuntime": true,
     "Filename": "builders.sql",
     "Line": 10,
@@ -276,6 +337,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "items",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int8",
@@ -287,6 +355,13 @@
       },
       {
         "Name": "grp",
+        "Origin": {
+          "Column": "grp",
+          "Table": {
+            "Name": "items",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int8",
@@ -299,6 +374,13 @@
       {
         "Name": "score",
         "Nullable": true,
+        "Origin": {
+          "Column": "score",
+          "Table": {
+            "Name": "items",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int4",
@@ -317,7 +399,87 @@
         2
       ]
     },
+    "RowShape": {
+      "PicksRows": true,
+      "Quantifier": "distinct_on"
+    },
     "SQL": "-- sgl.query(name: BestPerGroup, command: many, dynamic: runtime)\nSELECT DISTINCT ON (grp) id, grp, score FROM items WHERE score IS NOT NULL ORDER BY grp, score DESC;",
-    "Template": "SELECT * FROM (SELECT DISTINCT ON (grp) ⟨c0:id⟩, ⟨c1:grp⟩, ⟨c2:score⟩ FROM items WHERE score IS NOT NULL ORDER BY grp, score DESC) AS result_rows⟨where⟩⟨order⟩⟨pagination⟩;"
+    "Template": "SELECT * FROM ⟨wrap AS result_rows:SELECT DISTINCT ON (grp) ⟨c0:id⟩, ⟨c1:grp⟩, ⟨c2:score⟩ FROM items WHERE score IS NOT NULL ORDER BY grp, score DESC⟩⟨where⟩⟨order⟩⟨pagination⟩;"
+  },
+  {
+    "AllowedColumns": [
+      {
+        "Name": "id",
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int8",
+          "Width": 64
+        },
+        "SourceColumn": "id",
+        "SourceExpression": "id"
+      },
+      {
+        "Name": "grp",
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int8",
+          "Width": 64
+        },
+        "SourceColumn": "grp",
+        "SourceExpression": "grp"
+      }
+    ],
+    "Command": "many",
+    "CountTemplate": "SELECT COUNT(*) FROM ⟨wrap AS result_rows:SELECT ⟨c0:i.id⟩, ⟨c1:i.grp⟩ FROM items i ORDER BY i.id LIMIT 3⟩⟨where⟩",
+    "DynamicRuntime": true,
+    "Filename": "builders.sql",
+    "Line": 13,
+    "Name": "AliasedPage",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "items",
+            "Schema": "public"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int8",
+          "Width": 64
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "i",
+        "SourceTable": "items"
+      },
+      {
+        "Name": "grp",
+        "Origin": {
+          "Column": "grp",
+          "Table": {
+            "Name": "items",
+            "Schema": "public"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int8",
+          "Width": 64
+        },
+        "SourceColumn": "grp",
+        "SourceQualifier": "i",
+        "SourceTable": "items"
+      }
+    ],
+    "ReadOnly": true,
+    "ReadsResultRows": true,
+    "RowShape": {
+      "LiteralLimit": 3,
+      "PicksRows": true
+    },
+    "SQL": "-- sgl.query(name: AliasedPage, command: many, dynamic: runtime)\nSELECT i.id, i.grp FROM items i ORDER BY i.id LIMIT 3;",
+    "Template": "SELECT * FROM ⟨wrap AS result_rows:SELECT ⟨c0:i.id⟩, ⟨c1:i.grp⟩ FROM items i ORDER BY i.id LIMIT 3⟩⟨where⟩⟨order⟩⟨pagination⟩;"
   }
 ]

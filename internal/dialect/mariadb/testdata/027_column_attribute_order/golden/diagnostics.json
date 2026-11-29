@@ -7,6 +7,7 @@
     "Filename": "001_schema.up.sql",
     "Line": 7,
     "Message": "failed to interpret DDL: syntax error near \"NOT\": MariaDB takes only a REFERENCES clause after a column's CHECK",
+    "Origin": "migration",
     "Severity": "error"
   },
   {
@@ -17,6 +18,7 @@
     "Filename": "001_schema.up.sql",
     "Line": 8,
     "Message": "failed to interpret DDL: syntax error near \"CHECK\": MariaDB ends a column definition at its REFERENCES clause",
+    "Origin": "migration",
     "Severity": "error"
   },
   {
@@ -27,6 +29,7 @@
     "Filename": "001_schema.up.sql",
     "Line": 9,
     "Message": "failed to interpret DDL: syntax error near \"CONSTRAINT\": MariaDB names only a REFERENCES clause in a column definition",
+    "Origin": "migration",
     "Severity": "error"
   },
   {
@@ -37,6 +40,7 @@
     "Filename": "001_schema.up.sql",
     "Line": 10,
     "Message": "failed to interpret DDL: syntax error near \"CHECK\": MariaDB takes only a REFERENCES clause after a column's CHECK",
+    "Origin": "migration",
     "Severity": "error"
   }
 ]

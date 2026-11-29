@@ -25,6 +25,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"seagull.sh/seagull/internal/testkit/engineprofile"
 )
 
 // TypedValue preserves a scalar or collection without lossy JSON numbers.
@@ -152,7 +154,7 @@ func (value TypedValue) Literal(engine string) (string, error) {
 		if math.IsNaN(number) || math.IsInf(number, 0) {
 			return "", errors.New("non-finite float requires an engine constructor")
 		}
-		if engine == engineClickHouse {
+		if engine == engineprofile.ClickHouse {
 			return "reinterpretAsFloat64(toUInt64('" + strconv.FormatUint(value.Bits, decimalBase) + "'))", nil
 		}
 		return strconv.FormatFloat(number, 'e', -1, scalarBitWidth), nil
@@ -195,19 +197,19 @@ func (value TypedValue) Binding(engine string) (any, error) {
 	case typedArray:
 		return value.arrayBinding(engine)
 	case typedUnsigned:
-		if postgresFamily(engine) || engine == engineDuckDB {
+		if engineprofile.InFamily(engine, engineprofile.Postgres) || engine == engineprofile.DuckDB {
 			return value.Number, nil
 		}
 	case typedBinary:
-		if engine == engineClickHouse {
-			return clickHouseParameterText(string(value.Bytes)), nil
+		if engine == engineprofile.ClickHouse {
+			return clickHouseParameter(clickHouseParameterText(string(value.Bytes))), nil
 		}
 	case typedText:
-		if engine == engineClickHouse {
-			return clickHouseParameterText(value.Text), nil
+		if engine == engineprofile.ClickHouse {
+			return clickHouseParameter(clickHouseParameterText(value.Text)), nil
 		}
 	case typedTimestamptz:
-		if engine == engineClickHouse {
+		if engine == engineprofile.ClickHouse {
 			return value.temporalBinding(engine)
 		}
 	}
@@ -221,7 +223,7 @@ func (value TypedValue) Binding(engine string) (any, error) {
 // Returns any which keeps raw text separate from the named parameter wire format.
 // Returns error when the value cannot be represented by the driver.
 func (value TypedValue) PositionalBinding(engine string) (any, error) {
-	if engine != engineClickHouse {
+	if engine != engineprofile.ClickHouse {
 		return value.Binding(engine)
 	}
 	if err := value.Validate(); err != nil {
@@ -258,7 +260,7 @@ func (value TypedValue) arrayLiteral(engine string) (string, error) {
 		literals[index] = literal
 	}
 	prefix := ""
-	if postgresFamily(engine) {
+	if engineprofile.InFamily(engine, engineprofile.Postgres) {
 		prefix = "ARRAY"
 	}
 	return prefix + "[" + strings.Join(literals, ", ") + "]", nil
@@ -282,7 +284,7 @@ func (value TypedValue) arrayBinding(engine string) (any, error) {
 		}
 		numbers[index] = number
 	}
-	if engine == engineClickHouse {
+	if engine == engineprofile.ClickHouse {
 		return numbers, nil
 	}
 	literal, err := value.arrayLiteral(engine)
@@ -302,7 +304,7 @@ func (value TypedValue) arrayBinding(engine string) (any, error) {
 // Returns string which retains wall time or native UTC notation.
 // Returns error when a zoned timestamp is malformed.
 func (value TypedValue) temporalBinding(engine string) (string, error) {
-	if engine != engineClickHouse || value.Kind != typedTimestamptz {
+	if engine != engineprofile.ClickHouse || value.Kind != typedTimestamptz {
 		return value.Number, nil
 	}
 	instant, err := time.Parse(time.RFC3339Nano, value.Number)
@@ -321,6 +323,19 @@ func (value TypedValue) temporalBinding(engine string) (string, error) {
 // Returns TypedValue which retains the supplied representation.
 func TypedNumber(kind, number string, scale int) TypedValue {
 	return TypedValue{Kind: kind, Number: number, Scale: scale, Text: "", Bytes: nil, Elements: nil, Bits: 0, Null: false}
+}
+
+// clickHouseParameter is escaped parameter text the driver sends unchanged.
+//
+// clickhouse-go escapes a string bound by name itself but sends a fmt.Stringer's text as
+// it is, so the independently escaped text is not escaped twice.
+type clickHouseParameter string
+
+// String returns the escaped text.
+//
+// Returns string which is the text the server reads.
+func (text clickHouseParameter) String() string {
+	return string(text)
 }
 
 // clickHouseParameterText independently escapes the server's text parameter format.

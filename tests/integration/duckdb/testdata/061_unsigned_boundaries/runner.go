@@ -44,10 +44,7 @@ func run() error {
 	defer connection.Close()
 	connection.SetMaxOpenConns(1)
 	ctx := context.Background()
-	if _, err := connection.ExecContext(ctx, "CREATE TABLE unsigned_values (value UBIGINT NOT NULL)"); err != nil {
-		return err
-	}
-	if _, err := connection.ExecContext(ctx, "CREATE TABLE unsigned_optional (value UBIGINT)"); err != nil {
+	if err := applyCaseMigrations(ctx, connection); err != nil {
 		return err
 	}
 	queries := db.New(connection)

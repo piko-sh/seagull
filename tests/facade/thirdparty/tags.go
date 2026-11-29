@@ -53,16 +53,18 @@ const (
 	camelCase = "camel"
 )
 
-// fieldTags writes the struct tags of the fields holding columns: a json tag as the style
-// shapes it, then the style's own struct tags and each column's, a column's taking
-// precedence. {name} in a value stands for the column's name made safe for a tag and
-// unique in the struct.
+// fieldTags writes the struct tags of the fields holding columns. These are a json tag as
+// the style shapes it, then the style's own struct tags and each column's, a column's
+// taking precedence.
+//
+// {name} in a value stands for the column's name made safe for a tag and unique in the
+// struct.
 //
 // Takes style (*emit.Style) which holds the json tag settings and the project's struct
 // tags. fieldTags does not change it.
 // Takes names ([]string) which are the columns' names, in field order.
 // Takes columnTags ([]map[string]string) which holds, parallel to names, each column's
-// own struct tags, or nil for a column with none; it may be shorter than names, or nil.
+// own struct tags, or nil for a column with none. It may be shorter than names, or nil.
 //
 // Returns []string which holds, parallel to names, each field's tag without its back
 // quotes, or empty for a field with none.
@@ -98,7 +100,7 @@ func fieldTags(style *emit.Style, names []string, columnTags []map[string]string
 	return tags
 }
 
-// tagSource writes a field's tags: json first, then the others by key, {name} in each
+// tagSource writes a field's tags, json first, then the others by key, {name} in each
 // value replaced by the field's name.
 //
 // Takes values (map[string]string) which maps each key to its value.
@@ -125,7 +127,7 @@ func tagSource(values map[string]string, name string) string {
 	return strings.Join(written, " ")
 }
 
-// safeJSONName makes a name usable in a json tag: each rune encoding/json does not accept
+// safeJSONName makes a name usable in a json tag. Each rune encoding/json does not accept
 // there becomes an underscore, and a name left empty, or one json reads as leaving the
 // field out, becomes field.
 //
@@ -145,7 +147,7 @@ func safeJSONName(name string) string {
 	return safe
 }
 
-// uniqueNames makes names unique in order: the first of each name stays as it is, and a
+// uniqueNames makes names unique in order. The first of each name stays as it is, and a
 // later one takes the first of name2, name3 and so on not yet taken.
 //
 // Takes names ([]string) which are the names, in order.
@@ -171,7 +173,8 @@ func uniqueNames(names []string) []string {
 	return unique
 }
 
-// casedName joins a name's words in a case style: snake, camel, or Pascal for any other.
+// casedName joins a name's words in a case style. The style is snake or camel, and Pascal
+// for any other.
 //
 // Takes words ([]string) which are the name's words.
 // Takes style (string) which is the case style.
@@ -225,8 +228,9 @@ func nameWords(name string) []string {
 	return appendWord(words, current)
 }
 
-// startsWord reports whether the capital at an index starts a word: after a lower-case
-// letter or a digit, or as the last capital of a run before a lower-case letter.
+// startsWord reports whether the capital at an index starts a word, which it does after a
+// lower-case letter or a digit, or as the last capital of a run before a lower-case
+// letter.
 //
 // Takes runes ([]rune) which hold the name.
 // Takes index (int) which is the capital's index, after the first.

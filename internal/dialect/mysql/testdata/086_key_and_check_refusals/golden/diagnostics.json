@@ -5,6 +5,7 @@
     "Filename": "001_schema.up.sql",
     "Line": 2,
     "Message": "check constraint gauges_chk_2 of table gauges uses column low, so it cannot be dropped or renamed",
+    "Origin": "migration",
     "Severity": "error"
   },
   {
@@ -13,6 +14,7 @@
     "Filename": "001_schema.up.sql",
     "Line": 3,
     "Message": "check constraint gauges_chk_2 of table gauges uses column high, so it cannot be dropped or renamed",
+    "Origin": "migration",
     "Severity": "error"
   },
   {
@@ -21,6 +23,7 @@
     "Filename": "001_schema.up.sql",
     "Line": 4,
     "Message": "check constraint gauges_chk_1 of table gauges uses column level, so it cannot be dropped or renamed",
+    "Origin": "migration",
     "Severity": "error"
   },
   {
@@ -29,6 +32,7 @@
     "Filename": "001_schema.up.sql",
     "Line": 5,
     "Message": "check constraint gauges_chk_2 of table gauges uses column low, so it cannot be dropped or renamed",
+    "Origin": "migration",
     "Severity": "error"
   },
   {
@@ -39,6 +43,7 @@
     "Filename": "001_schema.up.sql",
     "Line": 6,
     "Message": "failed to interpret DDL: syntax error at end of input: MySQL keeps every primary key column NOT NULL, so id cannot be declared NULL",
+    "Origin": "migration",
     "Severity": "error"
   },
   {
@@ -49,6 +54,7 @@
     "Filename": "001_schema.up.sql",
     "Line": 7,
     "Message": "failed to interpret DDL: syntax error at end of input: MySQL keeps every primary key column NOT NULL, so id cannot be declared NULL",
+    "Origin": "migration",
     "Severity": "error"
   },
   {
@@ -57,6 +63,7 @@
     "Filename": "001_schema.up.sql",
     "Line": 9,
     "Message": "column id of table keys_kept is in a primary key, so it cannot be declared NULL",
+    "Origin": "migration",
     "Severity": "error"
   },
   {
@@ -65,6 +72,7 @@
     "Filename": "001_schema.up.sql",
     "Line": 10,
     "Message": "key name i is already used in table twice_indexed",
+    "Origin": "migration",
     "Severity": "error"
   },
   {
@@ -73,6 +81,7 @@
     "Filename": "001_schema.up.sql",
     "Line": 11,
     "Message": "key name b_index is already used in table keys_kept",
+    "Origin": "migration",
     "Severity": "error"
   },
   {
@@ -81,6 +90,43 @@
     "Filename": "001_schema.up.sql",
     "Line": 12,
     "Message": "key name a is already used in table keys_kept",
+    "Origin": "migration",
+    "Severity": "error"
+  },
+  {
+    "Code": "Q067",
+    "Column": 1,
+    "Filename": "001_schema.up.sql",
+    "Line": 13,
+    "Message": "key name k is already used in table twice_unique",
+    "Origin": "migration",
+    "Severity": "error"
+  },
+  {
+    "Code": "Q067",
+    "Column": 1,
+    "Filename": "001_schema.up.sql",
+    "Line": 14,
+    "Message": "constraint twice_check already exists in table twice_checked",
+    "Origin": "migration",
+    "Severity": "error"
+  },
+  {
+    "Code": "Q067",
+    "Column": 1,
+    "Filename": "001_schema.up.sql",
+    "Line": 15,
+    "Message": "constraint twice_key already exists in table twice_referenced",
+    "Origin": "migration",
+    "Severity": "error"
+  },
+  {
+    "Code": "Q067",
+    "Column": 1,
+    "Filename": "001_schema.up.sql",
+    "Line": 18,
+    "Message": "constraint later_check already exists in table checked_later",
+    "Origin": "migration",
     "Severity": "error"
   }
 ]

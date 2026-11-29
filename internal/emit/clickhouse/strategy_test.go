@@ -159,9 +159,9 @@ func TestNativeDriverBindsAnEnumParameterAsItIs(t *testing.T) {
 		"{maybe:Nullable(Enum8('calm' = 1, 'stormy' = 2))}, {moods:Array(Enum8('calm' = 1, 'stormy' = 2))});\n")
 	method := methodSource(t, files["events.sql.go"], "InsertItem")
 
-	require.Contains(t, method, `clickhouse.Named("p_mood", sglClickHouseShapedValue(params.Mood, sglClickHouseShapes[1]))`)
-	require.Contains(t, method, `clickhouse.Named("p_maybe", sglClickHouseShapedValue(params.Maybe, sglClickHouseShapes[1]))`)
-	require.Contains(t, method, `clickhouse.Named("p_moods", sglClickHouseShapedValue(params.Moods, sglClickHouseShapes[2]))`)
+	require.Contains(t, method, `clickhouse.Named("p_mood", sglClickHouseShapedValue(params.Mood, sglClickHouseShapes[0]))`)
+	require.Contains(t, method, `clickhouse.Named("p_maybe", sglClickHouseShapedValue(params.Maybe, sglClickHouseShapes[0]))`)
+	require.Contains(t, method, `clickhouse.Named("p_moods", sglClickHouseShapedValue(params.Moods, sglClickHouseShapes[1]))`)
 	require.NotContains(t, files, "convert_strings.go")
 }
 
@@ -170,10 +170,12 @@ func generateNativeDiagnostics(t *testing.T, schema, queries string) (map[string
 	generator, err := app.New(dialect_clickhouse.New(), app.WithEmitter(emit_clickhouse.New()))
 	require.NoError(t, err)
 	result, err := generator.Generate(t.Context(), app.Input{
-		Package:      "store",
-		Migrations:   fstest.MapFS{"migrations/0001_init.up.sql": {Data: []byte(schema)}, "queries/events.sql": {Data: []byte(queries)}},
-		MigrationDir: "migrations",
-		QueryDir:     "queries",
+		AnalysisInput: app.AnalysisInput{
+			Migrations:   fstest.MapFS{"migrations/0001_init.up.sql": {Data: []byte(schema)}, "queries/events.sql": {Data: []byte(queries)}},
+			MigrationDir: "migrations",
+			QueryDir:     "queries",
+		},
+		Package: "store",
 	})
 	require.NoError(t, err)
 	generated := make(map[string]string, len(result.Files))
@@ -251,7 +253,7 @@ func TestNativeDriverBindsANestedEnumByNameAsText(t *testing.T) {
 		"INSERT INTO shapes (id, grid) VALUES ({id:UInt64} + 1, {grid:Array(Array("+enum+"))});\n")
 
 	require.Empty(t, diagnostics)
-	require.Contains(t, methodSource(t, files["events.sql.go"], "InsertShape"), `clickhouse.Named("p_grid", sglClickHouseShapedValue(params.Grid, sglClickHouseShapes[2]))`)
+	require.Contains(t, methodSource(t, files["events.sql.go"], "InsertShape"), `clickhouse.Named("p_grid", sglClickHouseShapedValue(params.Grid, sglClickHouseShapes[1]))`)
 	require.Contains(t, methodSource(t, files["events.sql.go"], "InsertShapes"), "sglClickHouseShapedValue(item.Grid")
 }
 
@@ -338,10 +340,8 @@ func generateNativeFromStyled(t *testing.T, style func(*app.Preset), schema, que
 		"queries/events.sql":          {Data: []byte(queries)},
 	}
 	result, err := generator.Generate(t.Context(), app.Input{
-		Package:      "store",
-		Migrations:   files,
-		MigrationDir: "migrations",
-		QueryDir:     "queries",
+		AnalysisInput: app.AnalysisInput{Migrations: files, MigrationDir: "migrations", QueryDir: "queries"},
+		Package:       "store",
 	})
 	require.NoError(t, err)
 
@@ -382,9 +382,9 @@ func TestNativeEmitterBindsEveryParameterAsAPrefixedNamedValue(t *testing.T) {
 	require.Contains(t, source,
 		"VALUES ({p_id:UInt64}, {p_host:String}, {p_note:Nullable(String)}, {p_day:Date}, {p_in_stock:Bool})")
 	require.Contains(t, methodSource(t, source, "InsertEvent"),
-		`return queries.db.Exec(ctx, insertEventSQL, clickhouse.Named("p_id", sglClickHouseShapedValue(params.ID, sglClickHouseShapes[2])), `+
-			`clickhouse.Named("p_host", sglClickHouseShapedValue(params.Host, sglClickHouseShapes[0])), clickhouse.Named("p_note", sglClickHouseShapedValue(params.Note, sglClickHouseShapes[0])), `+
-			`clickhouse.Named("p_day", sglClickHouseShapedValue(params.Day, sglClickHouseShapes[3])), clickhouse.Named("p_in_stock", sglClickHouseShapedValue(params.InStock, sglClickHouseShapes[2])))`)
+		`return queries.db.Exec(ctx, insertEventSQL, clickhouse.Named("p_id", sglClickHouseUnsignedValue(params.ID)), `+
+			`clickhouse.Named("p_host", sglClickHouseTextValue(params.Host)), clickhouse.Named("p_note", sglClickHouseOptionalValue(params.Note.Ptr(), sglClickHouseTextValue)), `+
+			`clickhouse.Named("p_day", sglClickHouseShapedValue(params.Day, sglClickHouseShapes[0])), clickhouse.Named("p_in_stock", sglClickHouseBoolValue(params.InStock)))`)
 }
 
 func TestNativeEmitterPrefixesReservedKeywordParameters(t *testing.T) {
@@ -394,8 +394,8 @@ func TestNativeEmitterPrefixesReservedKeywordParameters(t *testing.T) {
 	require.NotContains(t, source, "{limit:")
 	require.NotContains(t, source, "{offset:")
 	require.Contains(t, methodSource(t, source, "PageEvents"),
-		`queries.db.Query(ctx, pageEventsSQL, clickhouse.Named("p_limit", sglClickHouseShapedValue(params.Limit, sglClickHouseShapes[2])), `+
-			`clickhouse.Named("p_offset", sglClickHouseShapedValue(params.Offset, sglClickHouseShapes[2])))`)
+		`queries.db.Query(ctx, pageEventsSQL, clickhouse.Named("p_limit", sglClickHouseSignedValue(params.Limit)), `+
+			`clickhouse.Named("p_offset", sglClickHouseSignedValue(params.Offset)))`)
 }
 
 func TestNativeEmitterBindsAnArrayParameterAsOneNamedValue(t *testing.T) {
@@ -403,7 +403,7 @@ func TestNativeEmitterBindsAnArrayParameterAsOneNamedValue(t *testing.T) {
 
 	require.Contains(t, source, "WHERE id IN {p_ids:Array(UInt64)}")
 	require.Contains(t, methodSource(t, source, "EventsByIDs"),
-		`queries.db.Query(ctx, eventsByIDsSQL, clickhouse.Named("p_ids", sglClickHouseShapedValue(ids, sglClickHouseShapes[1])))`)
+		`queries.db.Query(ctx, eventsByIDsSQL, clickhouse.Named("p_ids", sglClickHouseArray(ids, sglClickHouseAppendUnsigned)))`)
 }
 
 func TestNativeEmitterBindsARepeatedPlaceholderOnce(t *testing.T) {
@@ -411,7 +411,7 @@ func TestNativeEmitterBindsARepeatedPlaceholderOnce(t *testing.T) {
 	method := methodSource(t, source, "EventByHost")
 
 	require.Contains(t, source, "WHERE host = {p_host:String} OR note = {p_host:String}")
-	require.Equal(t, 1, strings.Count(method, `clickhouse.Named("p_host", sglClickHouseShapedValue(host, sglClickHouseShapes[0]))`))
+	require.Equal(t, 1, strings.Count(method, `clickhouse.Named("p_host", sglClickHouseTextValue(host))`))
 }
 
 func TestNativeEmitterNamesMatchTheirPlaceholders(t *testing.T) {
@@ -447,7 +447,8 @@ func TestNativeEmitterWritesTheParameterHelper(t *testing.T) {
 
 	helper, ok := files["clickhouse_values.go"]
 	require.True(t, ok, "the native emitter must write the parameter helper when a query binds parameters")
-	require.Contains(t, helper, "func sglClickHouseValue(value any, shape string) string")
+	require.Contains(t, helper, "func sglClickHouseShapedValue(value any, shape sglClickHouseShape) sglClickHouseVerbatim")
+	require.NotContains(t, helper, "func sglClickHouseValue(")
 }
 
 func TestNativeEmitterOmitsTheParameterHelperWithoutParameters(t *testing.T) {
@@ -455,4 +456,62 @@ func TestNativeEmitterOmitsTheParameterHelperWithoutParameters(t *testing.T) {
 
 	_, ok := files["clickhouse_values.go"]
 	require.False(t, ok, "a package that binds no parameters needs no parameter helper")
+}
+
+func TestStructuredParameterWritersShareTheirTypedLayout(t *testing.T) {
+	t.Parallel()
+	const schema = "CREATE TABLE records (id UInt64, tags Map(String, Array(Nullable(Int32))), payload Tuple(label String, total Int64)) ENGINE = MergeTree ORDER BY id;"
+	const statement = "INSERT INTO records (tags, payload) VALUES ({tags:Map(String, Array(Nullable(Int32)))}, {payload:Tuple(label String, total Int64)});"
+	files := generateNativeFrom(t, schema, "-- sgl.query(StoreRecord, exec)\n"+statement+"\n-- sgl.query(StoreAgain, exec)\n"+statement)
+	require.Contains(t, files["events.sql.go"], "sglClickHouseWriters[0]")
+	require.Contains(t, files["events.sql.go"], "sglClickHouseWriters[1]")
+	writers := files["clickhouse_values.go"]
+	require.Contains(t, writers, "value.Label")
+	require.Contains(t, writers, "value.Total")
+	require.Contains(t, writers, "sglClickHouseAppendPairs")
+	require.NotContains(t, writers, "reflect.")
+	require.NotContains(t, writers, "sglClickHouseShapedValue")
+}
+
+func TestFloatBindingsShareTheCompiledShapeAcrossQueryForms(t *testing.T) {
+	t.Parallel()
+	const schema = "CREATE TABLE records (value Float64) ENGINE = MergeTree ORDER BY value;"
+	const query = "SELECT value FROM records WHERE has(mapValues({values:Map(String, Float64)}), value);"
+	files := generateNativeFrom(t, schema, "-- sgl.query(FindValues, many)\n"+query+"\n-- sgl.query(BrowseValues, many, dynamic: runtime)\n"+query)
+
+	methods := files["events.sql.go"]
+	require.Contains(t, methods, "sglClickHouseShapes[0], true)")
+	require.Contains(t, methods, "sglClickHouseShapes[0], false)")
+	require.NotContains(t, methods, "sglClickHouseShapes[1]")
+	require.NotContains(t, files["clickhouse_values.go"], "func sglClickHouseParseShape(")
+}
+
+func TestScalarFloatBindingsUseTheirGoWidth(t *testing.T) {
+	t.Parallel()
+	const schema = "CREATE TABLE records (small Float32, large Float64) ENGINE = Memory;"
+	const statement = "SELECT small FROM records WHERE small = {small:Float32} AND large = {large:Float64};"
+	files := generateNativeFrom(t, schema, "-- sgl.query(FindNumbers, many)\n"+statement+"\n-- sgl.query(BrowseNumbers, many, dynamic: runtime)\n"+statement)
+
+	methods := files["events.sql.go"]
+	require.Contains(t, methods, "sglClickHouseVerbatim(sglClickHouseFloat32Text(")
+	require.Contains(t, methods, "sglClickHouseVerbatim(sglClickHouseFloat64Text(")
+	require.NotContains(t, methods, "sglClickHouseFloatValue(")
+	require.NotContains(t, files["clickhouse_values.go"], "reflect.")
+}
+
+func TestNullablePrimitiveBindingUsesTheConfiguredRepresentation(t *testing.T) {
+	t.Parallel()
+	const schema = "CREATE TABLE records (label Nullable(String), total Nullable(Int32)) ENGINE = Memory;"
+	const statement = "-- sgl.query(StoreRecord, exec)\nINSERT INTO records (label, total) VALUES ({label:Nullable(String)}, {total:Nullable(Int32)});"
+	for _, pointers := range []bool{false, true} {
+		files := generateNativeFromStyled(t, func(p *app.Preset) { p.NullablePointers = pointers }, schema, statement)
+		access := ""
+		if !pointers {
+			access = ".Ptr()"
+		}
+		method := methodSource(t, files["events.sql.go"], "StoreRecord")
+		require.Contains(t, method, "sglClickHouseOptionalValue(params.Label"+access+", sglClickHouseTextValue)")
+		require.Contains(t, method, "sglClickHouseOptionalValue(params.Total"+access+", sglClickHouseSignedValue)")
+		require.NotContains(t, files["clickhouse_values.go"], "reflect.")
+	}
 }

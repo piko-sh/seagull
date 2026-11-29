@@ -21,5 +21,5 @@
 // It wraps goleak with the ignore list every package shares, so each package's
 // goleak_test.go is a single call. Ignore rules that only some packages need, such as
 // IgnoreNetworkPollers for packages holding real sockets, are passed by those packages
-// alone. Test-only: no production code imports it.
+// alone. The package is for tests only, and no production code imports it.
 package leakcheck

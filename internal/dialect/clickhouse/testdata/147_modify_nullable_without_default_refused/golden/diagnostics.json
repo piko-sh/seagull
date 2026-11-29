@@ -1,0 +1,11 @@
+[
+  {
+    "Code": "Q010",
+    "Column": 1,
+    "Filename": "001_schema.up.sql",
+    "Line": 2,
+    "Message": "column title of table notes may hold NULL, so making it non-Nullable needs a DEFAULT to replace its NULLs",
+    "Origin": "migration",
+    "Severity": "error"
+  }
+]

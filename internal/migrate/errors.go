@@ -32,8 +32,9 @@ var (
 	// process already holds the migration lock.
 	ErrLockNotAcquired = errors.New("migration lock is already held")
 
-	// ErrLockTimeout is the cause of a lock acquisition that WithLockTimeout cut short: the
-	// lock was still held elsewhere when the timeout passed. The acquisition error wraps it.
+	// ErrLockTimeout is the cause of a lock acquisition that WithLockTimeout cut short
+	// because the lock was still held elsewhere when the timeout passed. The acquisition
+	// error wraps it.
 	ErrLockTimeout = errors.New("timed out waiting for the lock")
 
 	// ErrHistoryEditingUnsupported is returned by Migrator.Force, Migrator.PlanRepair and
@@ -64,19 +65,19 @@ var (
 	// it, or reseed.
 	ErrSeedChangedSinceInterrupted = errors.New("the seed stopped partway and has changed since")
 
-	// ErrTransactionControl rejects transaction commands in a migration file.
+	// ErrTransactionControl rejects transaction commands in a migration or seed file.
 	//
-	// The runner owns the migration transaction. A COMMIT inside the file would leave later
-	// statements and the history row outside it. A migration marked
+	// The runner owns the transaction a migration or seed runs in. A COMMIT inside the file
+	// would leave later statements and the history row outside it. A migration marked
 	// sgl.migration(no_transaction: true) is recorded statement by statement.
-	ErrTransactionControl = errors.New("a migration controls its own transaction")
+	ErrTransactionControl = errors.New("a migration or seed controls its own transaction")
 
 	// ErrSettingInsideTransaction rejects ineffective session setting changes.
 	//
 	// A setting such as SQLite's PRAGMA foreign_keys has no effect inside a transaction. The
-	// runner applies it before the transaction opens or after it commits, and rejects
-	// changes between other statements.
-	ErrSettingInsideTransaction = errors.New("a migration changes a setting the engine ignores inside its transaction")
+	// runner applies it before the transaction of a migration or seed opens or after it
+	// commits, and rejects changes between other statements.
+	ErrSettingInsideTransaction = errors.New("a migration or seed changes a setting the engine ignores inside its transaction")
 
 	// ErrInvalidConfig is returned by New and NewSeeder, and by the sqlexec constructors,
 	// for a configuration that cannot be used. It is the generator's sentinel of the same
@@ -199,8 +200,8 @@ type LockAcquisitionError struct {
 	// Cause holds the underlying error from the lock acquisition attempt.
 	Cause error
 
-	// Lock names the lock that was not acquired: "migration" or "seed". Empty means the
-	// migration lock.
+	// Lock names the lock that was not acquired, either "migration" or "seed". Empty means
+	// the migration lock.
 	Lock string
 }
 
@@ -292,7 +293,7 @@ func (*NoDownMigrationError) Is(target error) bool {
 
 // DirtyMigrationError is returned when a dirty (partially-applied) migration blocks
 // further progress. If the dirty migration matches the next pending version it can be
-// retried automatically; otherwise manual intervention is required.
+// retried automatically, and otherwise manual intervention is required.
 type DirtyMigrationError struct {
 	// Version holds the numeric version of the dirty migration.
 	Version int64
@@ -329,8 +330,8 @@ func (e *UnknownMigrationError) Error() string {
 
 // LaterMigrationError is returned by Migrator.Force when the history records a migration
 // after the one to force, so forcing it would not make it the last applied migration.
-// Roll the later migrations back first, or force the later one instead; a dirty one is
-// resolved with Migrator.Repair.
+// Roll the later migrations back first, or force the later one instead, while a dirty one
+// is resolved with Migrator.Repair.
 type LaterMigrationError struct {
 	// Version holds the version that was to be forced.
 	Version int64

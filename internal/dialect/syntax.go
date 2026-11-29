@@ -23,20 +23,31 @@ import (
 	"strings"
 
 	"seagull.sh/seagull/internal/dialect/ast"
+	"seagull.sh/seagull/internal/sqllex"
 )
 
-// IdentifierQuote is how a dialect delimits an identifier: the text before it and the
-// text after it. An identifier containing the closing text has it doubled, as SQL escapes
-// a quote inside a delimited identifier.
+// backslash escapes the byte after it inside a quoted token whose escape rule allows it.
+const backslash = `\`
+
+// IdentifierQuote is how a dialect delimits an identifier, with the text before it and
+// the text after it. Facts.Quoting gives the one that escapes the closing text, and any
+// backslash, inside an identifier as the dialect's lexical rules say.
 type IdentifierQuote struct {
 	// Open is the text before the identifier, such as a double quote or a backtick.
 	Open string
 
 	// Close is the text after the identifier, usually the same as Open.
 	Close string
+
+	// escape is how the closing text is escaped inside the identifier, which Facts.Quoting
+	// reads from the lexical rules. The zero value doubles it, as standard SQL does.
+	escape sqllex.EscapeMode
 }
 
-// Quote delimits an identifier, doubling any closing text inside it.
+// Quote delimits an identifier, escaping any closing text inside it.
+//
+// The closing text is doubled, or follows a backslash where the escape rule takes only a
+// backslash. A backslash is itself escaped where the rule reads one as an escape.
 //
 // Takes name (string) which is the raw identifier.
 //
@@ -46,7 +57,38 @@ func (quote IdentifierQuote) Quote(name string) string {
 	if quote.Close == "" {
 		return name
 	}
-	return quote.Open + strings.ReplaceAll(name, quote.Close, quote.Close+quote.Close) + quote.Close
+	escaped := name
+	if quote.escape != sqllex.EscapeDoubled {
+		escaped = strings.ReplaceAll(escaped, backslash, backslash+backslash)
+	}
+	closing := quote.Close + quote.Close
+	if quote.escape == sqllex.EscapeBackslash {
+		closing = backslash + quote.Close
+	}
+	return quote.Open + strings.ReplaceAll(escaped, quote.Close, closing) + quote.Close
+}
+
+// identifierEscape returns the escape rule of the quoted identifiers an opening text
+// starts under a dialect's quote rules.
+//
+// A [...] identifier escapes its closing bracket by doubling it.
+//
+// Takes open (string) which is the text before the identifier.
+// Takes quotes (*sqllex.QuoteRules) which are the dialect's quote rules.
+//
+// Returns sqllex.EscapeMode which is the rule, doubling when the opening text starts no
+// quoted identifier.
+// Returns bool which is true when the opening text starts a quoted identifier.
+func identifierEscape(open string, quotes *sqllex.QuoteRules) (sqllex.EscapeMode, bool) {
+	switch {
+	case open == `"` && quotes.DoubleQuote == sqllex.DoubleQuoteIdentifier:
+		return quotes.DoubleQuoteEscape, true
+	case open == "`" && quotes.Backticks:
+		return quotes.BacktickEscape, true
+	case open == "[" && quotes.Brackets:
+		return sqllex.EscapeDoubled, true
+	}
+	return sqllex.EscapeDoubled, false
 }
 
 // FilterSyntax describes what the generated runtime query builder may write into a
@@ -137,14 +179,14 @@ type FloatBitsSyntax struct {
 // dialect that gives the column a type of its own, as PostgreSQL types it text, writes a
 // test that takes its type from the value tested instead, such as "= ANY('{}')".
 type ListSyntax struct {
-	// EmptyMembership is written in place of IN and its list when the slice is empty: a test
-	// no row passes, whatever the type of the value tested, such as "IN (SELECT NULL WHERE
-	// FALSE)" or "= ANY('{}')".
+	// EmptyMembership is written in place of IN and its list when the slice is empty. It is
+	// a test no row passes, whatever the type of the value tested, such as "IN (SELECT NULL
+	// WHERE FALSE)" or "= ANY('{}')".
 	EmptyMembership string
 
-	// EmptyExclusion is written in place of NOT IN and its list when the slice is empty: a
-	// test every row passes, whatever the type of the value tested, such as "NOT IN (SELECT
-	// NULL WHERE FALSE)" or "<> ALL('{}')".
+	// EmptyExclusion is written in place of NOT IN and its list when the slice is empty. It
+	// is a test every row passes, whatever the type of the value tested, such as "NOT IN
+	// (SELECT NULL WHERE FALSE)" or "<> ALL('{}')".
 	EmptyExclusion string
 
 	// ArrayMembership is written around one placeholder bound to the whole slice as an
@@ -156,6 +198,19 @@ type ListSyntax struct {
 	// in place of NOT IN and its list, such as "<> ALL(" and ")". It is zero when
 	// ArrayMembership is.
 	ArrayExclusion Affix
+
+	// JSONMembership encloses a placeholder bound to one JSON array in place of IN and its
+	// list.
+	JSONMembership Affix
+
+	// JSONExclusion encloses the same placeholder in place of NOT IN and its list. Both JSON
+	// forms are zero when the dialect has no such syntax.
+	JSONExclusion Affix
+
+	// SliceType is written around the type of a typed placeholder that binds a whole slice
+	// in an IN list, such as "Array(" and ")" for ClickHouse's {ids:Array(UInt32)}. It is
+	// zero when the dialect has no typed placeholder form.
+	SliceType Affix
 }
 
 // PaginationSyntax describes how a dialect writes the row limit and offset that the
@@ -208,9 +263,9 @@ type OrderingSyntax struct {
 	DistinctNullsDefaultOnly bool
 }
 
-// CastForm is one way a dialect writes a conversion of a value to a type: the text before
-// the value, between the value and the type, and after the type, such as "CAST(", " AS "
-// and ")".
+// CastForm is one way a dialect writes a conversion of a value to a type. It holds the
+// text before the value, between the value and the type, and after the type, such as
+// "CAST(", " AS " and ")".
 type CastForm struct {
 	// Before is written before the value.
 	Before string

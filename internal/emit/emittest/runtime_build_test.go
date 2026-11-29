@@ -36,7 +36,7 @@ import (
 	"seagull.sh/seagull/internal/dialect"
 	"seagull.sh/seagull/internal/emit/emittest/internal/pgxrecorder"
 	"seagull.sh/seagull/internal/emit/emittest/internal/stubs/pgx"
-	"seagull.sh/seagull/internal/sqlmodel"
+	"seagull.sh/seagull/internal/gomodel"
 )
 
 type unreadableFS struct{}
@@ -229,7 +229,7 @@ func TestTheLaneLeavesOutAPackageTheCompilerRejects(t *testing.T) {
 }
 
 func builtCase(source string) *caseState {
-	state := &caseState{result: &caseResult{generated: &app.Result{Files: []sqlmodel.GeneratedFile{{Name: "answer.go", Content: []byte(source)}}}}}
+	state := &caseState{result: &caseResult{generated: &app.Result{Files: []gomodel.GeneratedFile{{Name: "answer.go", Content: []byte(source)}}}}}
 	state.generateOnce.Do(func() {})
 	return state
 }
@@ -298,7 +298,7 @@ func TestMarkedValuesTakeTheDialectsPositionalPlaceholders(t *testing.T) {
 			t.Parallel()
 
 			outcome := &laneOutcome{Statements: []laneStatement{{SQL: testCase.sql}}}
-			info := &dialect.Info{Placeholders: testCase.placeholders}
+			info := &dialect.Info{Facts: dialect.Facts{Placeholders: testCase.placeholders}}
 
 			writeMarkedPlaceholders(outcome, info)
 
@@ -318,7 +318,7 @@ func TestACopyFromRowRecordedByThePgxHarnessTakesTheDialectsPlaceholders(t *test
 	recorded := pgxrecorder.Take()
 	require.Len(t, recorded, 1)
 	outcome := &laneOutcome{Statements: []laneStatement{{SQL: recorded[0].SQL}}}
-	info := &dialect.Info{Placeholders: dialect.Placeholders{Execution: dialect.PlaceholderSigil{Prefix: ":", Kind: dialect.PlaceholderNumbered}}}
+	info := &dialect.Info{Facts: dialect.Facts{Placeholders: dialect.Placeholders{Execution: dialect.PlaceholderSigil{Prefix: ":", Kind: dialect.PlaceholderNumbered}}}}
 
 	writeMarkedPlaceholders(outcome, info)
 

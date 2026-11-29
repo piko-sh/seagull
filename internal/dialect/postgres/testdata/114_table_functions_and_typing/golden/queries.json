@@ -338,6 +338,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "users",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int4",
@@ -679,6 +686,13 @@
         "Kind": "none",
         "Name": "id",
         "Number": 1,
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "users",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int4",
@@ -690,6 +704,13 @@
         "Kind": "none",
         "Name": "new_name",
         "Number": 2,
+        "Origin": {
+          "Column": "name",
+          "Table": {
+            "Name": "users",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -700,6 +721,13 @@
         "Kind": "none",
         "Name": "old_name",
         "Number": 3,
+        "Origin": {
+          "Column": "name",
+          "Table": {
+            "Name": "users",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -717,6 +745,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "users",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int4",
@@ -729,6 +764,13 @@
       {
         "Name": "doc",
         "Nullable": true,
+        "Origin": {
+          "Column": "doc",
+          "Table": {
+            "Name": "users",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "BinaryForm": true,
           "Category": "text",

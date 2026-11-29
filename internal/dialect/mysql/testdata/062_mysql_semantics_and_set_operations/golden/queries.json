@@ -7,6 +7,12 @@
     "OutputColumns": [
       {
         "Name": "first_name",
+        "Origin": {
+          "Column": "first_name",
+          "Table": {
+            "Name": "people"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "varchar",
@@ -57,6 +63,10 @@
       }
     ],
     "ReadOnly": true,
+    "RowShape": {
+      "Grouped": true,
+      "ItemsShapeRows": true
+    },
     "SQL": "-- sgl.query(name: BusyNames, command: many)\nSELECT first_name, count(*) AS total, sum(visits) AS visit_total\nFROM people\nGROUP BY first_name\nHAVING total \u003e ? AND visit_total * 2 \u003e ?\nORDER BY total * 2 DESC;",
     "Template": "SELECT ⟨c0:first_name⟩, ⟨c1 aliased:count(*)⟩ AS total, ⟨c2 aliased:sum(visits)⟩ AS visit_total\\nFROM people\\nGROUP BY first_name\\nHAVING total \u003e ⟨p0⟩ AND visit_total * 2 \u003e ⟨p1⟩\\nORDER BY total * 2 DESC;⟨arguments p0 p1⟩"
   },
@@ -68,6 +78,12 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "people"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int",
@@ -90,8 +106,8 @@
         "Name": "remainder",
         "SQLType": {
           "Category": "integer",
-          "EngineName": "int",
-          "Width": 32
+          "EngineName": "bigint",
+          "Width": 64
         }
       },
       {
@@ -115,8 +131,8 @@
         "Name": "third",
         "SQLType": {
           "Category": "integer",
-          "EngineName": "int",
-          "Width": 32
+          "EngineName": "bigint",
+          "Width": 64
         }
       }
     ],
@@ -132,6 +148,12 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "people"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int",
@@ -189,6 +211,12 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "people"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int",
@@ -223,6 +251,12 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "people"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int",
@@ -255,6 +289,12 @@
       },
       {
         "Name": "visit_count",
+        "Origin": {
+          "Column": "visits",
+          "Table": {
+            "Name": "people"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int",
@@ -316,6 +356,12 @@
         "Kind": "none",
         "Name": "visits",
         "Number": 1,
+        "Origin": {
+          "Column": "visits",
+          "Table": {
+            "Name": "people"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int",
@@ -329,6 +375,10 @@
       "Named": [
         0
       ]
+    },
+    "RowShape": {
+      "Compound": true,
+      "LiteralLimit": 1
     },
     "SQL": "-- sgl.query(name: NewestAndOldest, command: many)\n(SELECT id, first_name FROM people WHERE visits \u003e ? ORDER BY id DESC LIMIT 1)\nUNION ALL\n(SELECT id, first_name FROM archived_people ORDER BY id LIMIT 1)\nORDER BY id;",
     "Template": "(SELECT id, first_name FROM people WHERE visits \u003e ⟨p0⟩ ORDER BY id DESC LIMIT 1)\\nUNION ALL\\n(SELECT id, first_name FROM archived_people ORDER BY id LIMIT 1)\\nORDER BY id;⟨arguments p0⟩"
@@ -370,6 +420,9 @@
     ],
     "ReadOnly": true,
     "ResultShape": {
+      "Compound": true
+    },
+    "RowShape": {
       "Compound": true
     },
     "SQL": "-- sgl.query(name: WithDefaults, command: many)\nVALUES ROW(0, 'nobody') UNION ALL SELECT id, first_name FROM people WHERE id = ?;",
@@ -439,6 +492,12 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "newest_and_oldest"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int",
@@ -450,6 +509,12 @@
       },
       {
         "Name": "first_name",
+        "Origin": {
+          "Column": "first_name",
+          "Table": {
+            "Name": "newest_and_oldest"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "varchar",

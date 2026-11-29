@@ -33,16 +33,6 @@ import (
 
 type results map[string]any
 
-const schema = `CREATE TYPE mood AS ENUM ('calm', 'stormy');
-CREATE TABLE logs (
-  id INTEGER PRIMARY KEY,
-  moods MAP(VARCHAR, mood),
-  counts MAP(mood, INTEGER),
-  entry STRUCT(note VARCHAR, feeling mood),
-  history STRUCT(feelings mood[]),
-  entries STRUCT(feeling mood)[]
-);`
-
 func (r results) record(name string, read func() (any, error)) {
 	value, err := read()
 	if err != nil {
@@ -73,7 +63,7 @@ func main() {
 	conn.SetMaxOpenConns(1)
 
 	ctx := context.Background()
-	if _, err := conn.ExecContext(ctx, schema); err != nil {
+	if err := applyCaseMigrations(ctx, conn); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}

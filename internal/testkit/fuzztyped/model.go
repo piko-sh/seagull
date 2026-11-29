@@ -19,12 +19,17 @@
 package fuzztyped
 
 import (
+	"encoding/binary"
 	"fmt"
 	"strings"
+
+	"seagull.sh/seagull/internal/testkit/engineprofile"
+
+	"seagull.sh/seagull/internal/testkit/fuzzversions"
 )
 
 // Version is the decoder version byte of typed value and expression inputs.
-const Version = 15
+const Version = fuzzversions.Typed
 
 // MaxBytes bounds one structured input.
 const MaxBytes = 4096
@@ -44,6 +49,9 @@ const (
 
 	// choiceStart is the first value choice.
 	choiceStart = 4
+
+	// float32WordBytes is the size of the bit pattern following a ClickHouse float case.
+	float32WordBytes = 4
 
 	// expressionRowWidth is the number of choice bytes per expression row.
 	expressionRowWidth = 3
@@ -225,8 +233,7 @@ func Decode(engine string, data []byte) (Case, bool) {
 	if len(data) == 0 || len(data) > MaxBytes || data[0] != Version || !Supported(engine) {
 		return Case{}, false
 	}
-	body := strings.TrimSuffix(string(data), RegressionMarker)
-	choices := choiceReader{data: []byte(body), position: choiceStart}
+	choices := choiceReader{data: data, position: choiceStart}
 	result := Case{Engine: engine, Family: "", Data: append([]byte(nil), data...), Calls: nil, Inserts: nil,
 		Mode: decodeMode(engine, choices.at(modeByte))}
 	rows := 1 + int(choices.at(countByte))%maxRows
@@ -239,6 +246,16 @@ func Decode(engine string, data []byte) (Case, bool) {
 	}
 	result.Family = usable[selected].name
 	result.Calls = decodeValues(engine, usable[selected], rows, &choices)
+	if result.Family == "Float" && float32WordQuery(engine) != "" && len(data)-choices.position >= float32WordBytes {
+		word := binary.BigEndian.Uint32(data[choices.position:])
+		expected := Integer(int64(word))
+		shape := KindInteger
+		if engine == engineprofile.DuckDB {
+			shape = KindFloat32Word
+		}
+		result.Calls = append(result.Calls, Call{Method: "ReadFloat32Word", Arguments: []Value{Scalar(KindFloat32Word, expected.Text)},
+			Names: nil, Shapes: []string{shape}, Want: [][]Value{{expected}}, Exec: false})
+	}
 	return result, true
 }
 
@@ -266,9 +283,9 @@ func decodeMode(engine string, choice byte) Mode {
 func ModeSupported(engine string, mode Mode) bool {
 	switch mode {
 	case ModePrepared:
-		return engine != engineClickHouse
+		return engine != engineprofile.ClickHouse
 	case ModeNative:
-		return engine == enginePostgres || engine == engineTimescale || engine == engineCockroach || engine == engineClickHouse
+		return engine == engineprofile.Postgres || engine == engineprofile.TimescaleDB || engine == engineprofile.CockroachDB || engine == engineprofile.ClickHouse
 	default:
 		return true
 	}
@@ -309,7 +326,7 @@ func decodeValues(engine string, entry *family, rows int, choices *choiceReader)
 			calls = append(calls, Call{Method: method + entry.name, Arguments: []Value{filter}, Names: nil, Shapes: []string{KindInteger}, Want: matched, Exec: false})
 		}
 	}
-	if engine != engineClickHouse {
+	if engine != engineprofile.ClickHouse {
 		target := choices.next() % rows
 		value, after := entry.choose(engine, choices.next())
 		if keepsEqualFloat(engine, stored[target], after) {
@@ -332,7 +349,7 @@ func decodeValues(engine string, entry *family, rows int, choices *choiceReader)
 //
 // Returns bool which is true when the stored value stays.
 func keepsEqualFloat(engine string, before, after Value) bool {
-	return engine == engineDuckDB && before.Kind == KindFloat && after.Kind == KindFloat && before.Float() == after.Float()
+	return engine == engineprofile.DuckDB && before.Kind == KindFloat && after.Kind == KindFloat && before.Float() == after.Float()
 }
 
 // valueShape describes a value's kind with its list members' kinds.

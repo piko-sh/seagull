@@ -23,16 +23,23 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+
+	"seagull.sh/seagull/internal/testkit/engineprofile"
+
+	"seagull.sh/seagull/internal/testkit/fuzzversions"
 )
 
 // MaxBytes bounds a structured input.
 const MaxBytes = 4096
 
-// Version is the stable decoder version stored in corpus inputs.
-const Version = 1
+// Version is the first byte of a query family input.
+const Version = fuzzversions.Value
 
-// shapeCount is the number of permanently assigned query shapes.
-const shapeCount = shapeNotIn + 1
+// baseShapeCount is the number of query families over the two integer tables.
+const baseShapeCount = shapeNotIn + 1
+
+// shapeCount is the number of query families an input chooses from.
+const shapeCount = valueShapeStart + valueShapeCount
 
 const (
 	// shapeSelect selects the select query family.
@@ -144,32 +151,6 @@ const seedUpper = 7
 // tableColumns records the model table width.
 const tableColumns = 3
 
-const (
-	// engineClickHouse names the ClickHouse dialect.
-	engineClickHouse = "clickhouse"
-
-	// engineDuckDB names the DuckDB dialect.
-	engineDuckDB = "duckdb"
-
-	// enginePostgres names the PostgreSQL dialect.
-	enginePostgres = "postgres"
-
-	// engineCockroach names the CockroachDB dialect, which qualifies index drops by table.
-	engineCockroach = "cockroachdb"
-
-	// engineTimescale names the TimescaleDB dialect.
-	engineTimescale = "timescaledb"
-
-	// engineSQLite names the SQLite dialect.
-	engineSQLite = "sqlite"
-
-	// engineMySQL names the dialect without conditional CREATE INDEX syntax.
-	engineMySQL = "mysql"
-
-	// engineMariaDB names the dialect that preserves compound unique keys.
-	engineMariaDB = "mariadb"
-)
-
 // selectID starts single-column projections.
 const selectID = "SELECT i.id"
 
@@ -184,7 +165,7 @@ type Model struct {
 	// Data retains the bounded bytes used to choose values and operations.
 	Data []byte
 
-	// Shape identifies a permanently assigned query family.
+	// Shape identifies the query family, or the relation of a grammar input.
 	Shape int
 
 	// Flags selects pagination, comments and predicate variants.
@@ -230,7 +211,7 @@ func (m Model) Migrations() []string {
 		fmt.Sprintf("CREATE TABLE fuzz_items (id %s NOT NULL, score %s, category %s NOT NULL)%s;", integer, nullable, integer, suffix),
 		fmt.Sprintf("CREATE TABLE fuzz_peers (id %s NOT NULL, score %s)%s;", integer, nullable, suffix),
 	}
-	if m.at(0) == valueVersion {
+	if m.valueFamily() {
 		statements = append(statements, m.valueMigration())
 	}
 	return statements
@@ -251,7 +232,7 @@ func (m Model) Inserts() []string {
 			result = append(result, fmt.Sprintf("INSERT INTO fuzz_peers (id, score) VALUES (%d, %s)", row+1, score))
 		}
 	}
-	if m.at(0) == valueVersion {
+	if m.valueFamily() {
 		result = append(result, m.valueInserts()...)
 	}
 	return result
@@ -261,26 +242,26 @@ func (m Model) Inserts() []string {
 //
 // Returns Query which includes reference results and binding expectations.
 func (m Model) Query() Query {
-	if m.at(0) == valueVersion {
+	if m.valueFamily() {
 		return m.valueQuery()
 	}
 	if m.at(0) == grammarVersion {
 		return m.grammarQuery(false, false)
 	}
-	return m.versionOneQuery()
+	return m.familyQuery()
 }
 
-// versionOneQuery preserves the original corpus's query and binding interpretation.
+// familyQuery renders a fixed query family over the two integer tables.
 //
-// Returns Query which follows the original fixed-family decoder.
-func (m Model) versionOneQuery() Query {
+// Returns Query which binds two logical integer parameters.
+func (m Model) familyQuery() Query {
 	values := []int64{int64(m.at(valueByte)%parameterRange) - seedLower, int64(m.at(valueByte+1)%parameterRange) + 2}
 	var bindings, occurrences []int64
 	seen := make(map[int]bool)
 	parameter := func(index int) string {
 		value := values[index]
 		occurrences = append(occurrences, value)
-		if mysqlFamily(m.Engine) {
+		if engineprofile.InFamily(m.Engine, engineprofile.MySQL) {
 			bindings = append(bindings, value)
 			return "?"
 		}
@@ -352,7 +333,7 @@ func (m Model) ending(columns int) string {
 // Returns int which is its output width.
 // Returns bool which reports a data mutation.
 func (m Model) body(parameter func(int) string) (string, int, bool) {
-	if m.at(0) == extendedVersion {
+	if m.Shape >= extendedShapeStart {
 		return m.extendedBody(parameter)
 	}
 	from := " FROM fuzz_items i"
@@ -412,10 +393,10 @@ func (m Model) advancedBody(parameter func(int) string) (string, int, bool) {
 		return "SELECT chosen.id FROM (SELECT id FROM fuzz_items WHERE id > " + parameter(0) + ") chosen", 1, false
 	case shapeSetReturning:
 		call := "generate_series(0, 2)"
-		if m.Engine == engineDuckDB {
+		if m.Engine == engineprofile.DuckDB {
 			call = "unnest([0, 1, 2])"
 		}
-		if m.Engine == engineClickHouse {
+		if m.Engine == engineprofile.ClickHouse {
 			call = "arrayJoin([0, 1, 2])"
 		}
 		return "SELECT i.id, " + call + " AS expanded" + from, 2, false
@@ -439,44 +420,39 @@ func (m Model) trailingSQL(count bool) string {
 	if m.Shape == shapeLocking && !count {
 		return " FOR UPDATE"
 	}
-	if m.Engine == engineClickHouse && m.Shape == shapeCorrelated {
+	if m.Engine == engineprofile.ClickHouse && m.Shape == shapeCorrelated {
 		return " SETTINGS allow_experimental_correlated_subqueries = 1"
 	}
 	return ""
 }
 
-// Decode reads a versioned input without consulting a fixture directory.
+// Decode reads a query family or grammar input without consulting a fixture directory.
 //
 // Takes engine (string) which names the dialect.
-// Takes data ([]byte) which holds the version and model choices.
+// Takes data ([]byte) which holds the model byte and its choices.
 //
 // Returns Model which owns a copy of the input.
-// Returns bool which is false for an unsupported version, shape or size.
+// Returns bool which is false for another model, an unsupported shape or an oversized
+// input.
 func Decode(engine string, data []byte) (Model, bool) {
-	if len(data) == 0 || len(data) > MaxBytes || !knownModelVersion(data[0]) {
+	if len(data) == 0 || len(data) > MaxBytes || (data[0] != Version && data[0] != grammarVersion) {
 		return Model{}, false
 	}
 	m := Model{Engine: engine, Data: append([]byte(nil), data...), Shape: 0, Flags: 0, Rows: 0}
-	m.Shape = int(m.at(1)) % shapeCount
 	m.Flags = m.at(2)
 	m.Rows = int(m.at(rowCountByte)) % (maxRows + 1)
 	if data[0] == grammarVersion {
 		m.Shape = int(m.at(1)) % grammarSourceCount
 		return m, supportsShape(engine, shapeSelect)
 	}
-	if data[0] == extendedVersion {
-		m.Shape = extendedShapeStart + int(m.at(1))%extendedShapeCount
-	}
-	if data[0] == valueVersion {
-		m.Shape = valueShapeStart + int(m.at(1))%valueShapeCount
-	}
+	m.Shape = int(m.at(1)) % shapeCount
 	return m, supportsShape(engine, m.Shape)
 }
 
 // supportsShape reports whether an engine supports a modelled query family.
 //
 // Takes engine (string) which names the dialect.
-// Takes shape (int) which is a stable query family.
+// Takes shape (int) which is a query family.
 //
 // Returns bool which reports support in both the engine and Seagull.
 func supportsShape(engine string, shape int) bool {
@@ -492,7 +468,7 @@ func supportsShape(engine string, shape int) bool {
 	case shapeLocking:
 		return capability.locking
 	case shapeSQLiteAffinity:
-		return engine == engineSQLite
+		return engine == engineprofile.SQLite
 	case shapeExactValues, shapeNullableValues, shapeBranchClauses, shapeBulkInsert:
 		return true
 	case shapeQualify:
@@ -511,7 +487,7 @@ func supportsShape(engine string, shape int) bool {
 // Returns [][]byte which includes empty, singleton and populated data sets.
 func Seeds(engine string) [][]byte {
 	var seeds [][]byte
-	for shape := range shapeCount {
+	for shape := range baseShapeCount {
 		if supportsShape(engine, shape) {
 			for _, rows := range []byte{0, 1, maxRows} {
 				seeds = append(seeds, []byte{Version, byte(shape), rows % categoryCount, rows, seedLower, seedUpper, 1, 2, scoreOffset})
@@ -523,33 +499,6 @@ func Seeds(engine string) [][]byte {
 	return append(seeds, valueSeeds(engine)...)
 }
 
-// mysqlFamily reports whether an engine speaks the MySQL protocol and SQL dialect.
-//
-// Takes engine (string) which names the dialect.
-//
-// Returns bool which is true for MySQL and MariaDB.
-func mysqlFamily(engine string) bool {
-	return engine == engineMySQL || engine == engineMariaDB
-}
-
-// postgresFamily reports whether an engine speaks the PostgreSQL dialect.
-//
-// Takes engine (string) which names the dialect.
-//
-// Returns bool which is true for PostgreSQL, CockroachDB and TimescaleDB.
-func postgresFamily(engine string) bool {
-	return engine == enginePostgres || engine == engineCockroach || engine == engineTimescale
-}
-
-// knownModelVersion reports whether a version byte selects a Model decoder.
-//
-// Takes version (byte) which is the first input byte.
-//
-// Returns bool which is true for the original, grammar, extended and value versions.
-func knownModelVersion(version byte) bool {
-	return version == Version || version == grammarVersion || version == extendedVersion || version == valueVersion
-}
-
 // scratchColumnTypes names the integer column types and table suffix of a fixture table.
 //
 // Takes engine (string) which names the dialect.
@@ -559,9 +508,9 @@ func knownModelVersion(version byte) bool {
 // Returns suffix (string) which follows the column list.
 func scratchColumnTypes(engine string) (integer, nullable, suffix string) {
 	switch engine {
-	case engineSQLite:
+	case engineprofile.SQLite:
 		return "INTEGER", "INTEGER", ""
-	case engineClickHouse:
+	case engineprofile.ClickHouse:
 		return "Int64", "Nullable(Int64)", " ENGINE = Memory"
 	default:
 		return "BIGINT", "BIGINT", ""
@@ -576,9 +525,9 @@ func scratchColumnTypes(engine string) (integer, nullable, suffix string) {
 // Returns string which is the native placeholder.
 func integerPlaceholder(engine string, number int) string {
 	switch engine {
-	case engineClickHouse:
+	case engineprofile.ClickHouse:
 		return fmt.Sprintf("{p%d:Int64}", number)
-	case engineSQLite:
+	case engineprofile.SQLite:
 		return fmt.Sprintf("?%d", number)
 	default:
 		return fmt.Sprintf("$%d", number)

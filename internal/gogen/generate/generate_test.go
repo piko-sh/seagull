@@ -31,7 +31,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
+	"testing/fstest"
 
 	"github.com/stretchr/testify/require"
 
@@ -39,17 +41,29 @@ import (
 	"seagull.sh/seagull/internal/emit"
 	"seagull.sh/seagull/internal/gogen"
 	"seagull.sh/seagull/internal/gogen/goast"
+	"seagull.sh/seagull/internal/gogen/helpers"
+	"seagull.sh/seagull/internal/gomodel"
 	"seagull.sh/seagull/internal/sqlmodel"
 	"seagull.sh/seagull/internal/testkit"
 )
 
 type stubHelpers struct {
-	err   error
-	files []sqlmodel.GeneratedFile
+	template   string
+	references []string
+	err        error
+	files      []gomodel.GeneratedFile
 }
 
-func (helpers stubHelpers) Helpers(*emit.Request) ([]sqlmodel.GeneratedFile, error) {
-	return helpers.files, helpers.err
+func (stub stubHelpers) Helpers(emission *gogen.PackagePlan, _ *gogen.LookupTables, references map[string]struct{}) ([]gomodel.GeneratedFile, error) {
+	for _, name := range stub.references {
+		references[name] = struct{}{}
+	}
+	if stub.template != "" {
+		sources := helpers.NewSources(fstest.MapFS{"extension.go": {Data: []byte(stub.template)}}, ".")
+		file, err := sources.File("extension.go", "extension.go", emission.Vocabulary, &helpers.Data{Package: emission.Request.Package})
+		return append(stub.files, file), err
+	}
+	return stub.files, stub.err
 }
 
 type awkwardText struct {
@@ -67,7 +81,7 @@ var awkwardTexts = []awkwardText{
 	{name: "invalid UTF-8", suffix: "InvalidUTF8", text: "a\xff\xfeb"},
 }
 
-func generatedFileByName(t *testing.T, files []sqlmodel.GeneratedFile, name string) sqlmodel.GeneratedFile {
+func generatedFileByName(t *testing.T, files []gomodel.GeneratedFile, name string) gomodel.GeneratedFile {
 	t.Helper()
 	for index := range files {
 		if files[index].Name == name {
@@ -75,16 +89,16 @@ func generatedFileByName(t *testing.T, files []sqlmodel.GeneratedFile, name stri
 		}
 	}
 	require.Failf(t, "generated file not found", "expected a generated file named %q, got %d files", name, len(files))
-	return sqlmodel.GeneratedFile{Name: "", Content: nil}
+	return gomodel.GeneratedFile{Name: "", Content: nil}
 }
 
-func stubDriver(files ...sqlmodel.GeneratedFile) *gogen.Driver {
+func stubDriver(files ...gomodel.GeneratedFile) *gogen.Driver {
 	driver := testDriver()
 	driver.Helpers = stubHelpers{err: nil, files: files}
 	return driver
 }
 
-func fileNames(files []sqlmodel.GeneratedFile) []string {
+func fileNames(files []gomodel.GeneratedFile) []string {
 	names := make([]string, 0, len(files))
 	for _, file := range files {
 		names = append(names, file.Name)
@@ -96,8 +110,8 @@ func TestPackageAppliesHeaderAndDropsEmptyFiles(t *testing.T) {
 	t.Parallel()
 
 	files, err := Package(t.Context(), testRequest(), stubDriver(
-		sqlmodel.GeneratedFile{Name: "extra.go", Content: []byte("package db\n")},
-		sqlmodel.GeneratedFile{Name: "empty.go", Content: nil},
+		gomodel.GeneratedFile{Name: "extra.go", Content: []byte("package db\n")},
+		gomodel.GeneratedFile{Name: "empty.go", Content: nil},
 	))
 	require.NoError(t, err)
 
@@ -112,7 +126,7 @@ func TestPackageWithoutHeaderLeavesContentAlone(t *testing.T) {
 
 	request := testRequest()
 	request.Style.Header = ""
-	files, err := Package(t.Context(), request, stubDriver(sqlmodel.GeneratedFile{Name: "extra.go", Content: []byte("package db\n")}))
+	files, err := Package(t.Context(), request, stubDriver(gomodel.GeneratedFile{Name: "extra.go", Content: []byte("package db\n")}))
 	require.NoError(t, err)
 
 	require.Equal(t, []string{"querier.go", "extra.go"}, fileNames(files))
@@ -138,6 +152,88 @@ func TestPackageWritesQueryNamesFileOnlyWhenEnabled(t *testing.T) {
 		if file.Name == "query_names.go" {
 			require.Contains(t, string(file.Content), "func QueryName(query string) string")
 		}
+	}
+}
+
+func TestBulkStringImportPreservesPackageNames(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		iface     string
+		lookup    string
+		query     string
+		opaque    string
+		template  string
+		pairOnly  bool
+		wantAlias string
+	}{
+		{name: "ordinary", wantAlias: "unsafe"},
+		{name: "interface", iface: "unsafe", wantAlias: "unsafe2"},
+		{name: "query lookup", lookup: "unsafe", wantAlias: "unsafe2"},
+		{name: "Piko SQL constant", query: "Unsafe", wantAlias: "unsafe2"},
+		{name: "two occupied", query: "Unsafe", iface: "unsafe2", wantAlias: "unsafe3"},
+		{name: "opaque driver declarations", opaque: "const unsafe, unsafe2 = 1, 2", wantAlias: "unsafe3"},
+		{name: "dormant driver template", template: "package source\nvar unsafe int\n", wantAlias: "unsafe2"},
+		{name: "pair alone", iface: "unsafe", pairOnly: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			emission := indexedEmission(true)
+			request := emission.Request
+			request.Style.Interface = emit.Interface{Enabled: tt.iface != "", Name: tt.iface}
+			request.Style.QueryNames = emit.QueryNames{Enabled: tt.lookup != "", File: "query_names.go", Function: tt.lookup}
+			request.Style.SQLConstantSuffix = ""
+			query := tt.query
+			if query == "" {
+				query = "DeleteJobs"
+			}
+			request.Queries = []*sqlmodel.AnalysedQuery{withTemplate(&sqlmodel.AnalysedQuery{
+				Name: query, Filename: "jobs.sql", Command: sqlmodel.QueryCommandExec, SQL: "DELETE FROM jobs",
+			})}
+			root := gogen.SuffixBulkColumn
+			if tt.pairOnly {
+				root = gogen.SuffixBulkPair
+			}
+			driver := stubHelpers{references: []string{emission.Vocabulary.Helper(root)}, template: tt.template}
+			if tt.opaque != "" {
+				driver.files = []gomodel.GeneratedFile{{Name: "extension.go", Content: []byte("package " + request.Package + "\n" + tt.opaque + "\n")}}
+			}
+			emission.Driver.Helpers = driver
+			files, err := Package(t.Context(), request, emission.Driver)
+			require.NoError(t, err)
+			if tt.template != "" {
+				require.NotContains(t, fileNames(files), "extension.go")
+			}
+			bulk := generatedFileByName(t, files, "bulk_arguments.go")
+			if tt.pairOnly {
+				require.NotContains(t, string(bulk.Content), `"unsafe"`)
+				require.NotContains(t, string(bulk.Content), ".StringData(")
+			} else {
+				require.Contains(t, string(bulk.Content), tt.wantAlias+` "unsafe"`)
+				require.Contains(t, string(bulk.Content), tt.wantAlias+".StringData(")
+			}
+			fset := token.NewFileSet()
+			parsed := make([]*ast.File, 0, len(files))
+			for _, file := range files {
+				tree, parseErr := parser.ParseFile(fset, file.Name, file.Content, parser.AllErrors)
+				require.NoError(t, parseErr)
+				parsed = append(parsed, tree)
+			}
+			config := types.Config{Importer: importer.Default()}
+			pkg, err := config.Check(request.Package, fset, parsed, nil)
+			require.NoError(t, err)
+			if tt.iface != "" {
+				require.IsType(t, (*types.TypeName)(nil), pkg.Scope().Lookup(tt.iface))
+			}
+			if tt.lookup != "" {
+				require.IsType(t, (*types.Func)(nil), pkg.Scope().Lookup(tt.lookup))
+			}
+			if tt.query != "" {
+				require.IsType(t, (*types.Const)(nil), pkg.Scope().Lookup("unsafe"))
+			}
+		})
 	}
 }
 
@@ -309,7 +405,7 @@ func awkwardQueries(texts []awkwardText) []*sqlmodel.AnalysedQuery {
 	return queries
 }
 
-func generateAwkwardPackage(t *testing.T, texts []awkwardText) []sqlmodel.GeneratedFile {
+func generateAwkwardPackage(t *testing.T, texts []awkwardText) []gomodel.GeneratedFile {
 	t.Helper()
 	emission := indexedEmission(true)
 	emission.Request.Queries = awkwardQueries(texts)
@@ -377,7 +473,7 @@ func TestDropEmptyFilesKeepsTheFilesWithContentInOrder(t *testing.T) {
 
 	testCases := []struct {
 		name  string
-		files []sqlmodel.GeneratedFile
+		files []gomodel.GeneratedFile
 		want  []string
 	}{
 		{
@@ -387,7 +483,7 @@ func TestDropEmptyFilesKeepsTheFilesWithContentInOrder(t *testing.T) {
 		},
 		{
 			name: "every empty file is dropped",
-			files: []sqlmodel.GeneratedFile{
+			files: []gomodel.GeneratedFile{
 				{Name: "a.go", Content: nil},
 				{Name: "b.go", Content: []byte{}},
 			},
@@ -395,7 +491,7 @@ func TestDropEmptyFilesKeepsTheFilesWithContentInOrder(t *testing.T) {
 		},
 		{
 			name: "the files with content keep their order around the dropped ones",
-			files: []sqlmodel.GeneratedFile{
+			files: []gomodel.GeneratedFile{
 				{Name: "a.go", Content: []byte("package a\n")},
 				{Name: "b.go", Content: nil},
 				{Name: "c.go", Content: []byte("package c\n")},
@@ -416,4 +512,44 @@ func TestDropEmptyFilesKeepsTheFilesWithContentInOrder(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestQueryFilesPlanIndexesIndependentlyAndRenderAfterTheirOrdinalsAreAssigned(t *testing.T) {
+	t.Parallel()
+	a := withTemplate(&sqlmodel.AnalysedQuery{Name: "RemoveA", Filename: "a.sql", Command: sqlmodel.QueryCommandExec, SQL: "DELETE FROM t WHERE k=$1", Parameters: []sqlmodel.QueryParameter{textParam("first", 1)}})
+	b := withTemplate(&sqlmodel.AnalysedQuery{Name: "RemoveB", Filename: "b.sql", Command: sqlmodel.QueryCommandExec, SQL: "DELETE FROM t WHERE k=$1", Parameters: []sqlmodel.QueryParameter{textParam("second", 1)}})
+	request := testRequest()
+	request.Dialect = testDialectInfo(dollar, dollar)
+	request.Queries = []*sqlmodel.AnalysedQuery{b, a}
+	request.Types = textMappings()
+	driver := testDriver()
+	driver.Binds = gogen.BindRules{{Name: "typed", Sites: gogen.BindValue, Applies: func(*sqlmodel.QueryParameter) bool { return true }, Wrap: func(_ ast.Expr, p *sqlmodel.QueryParameter, target gogen.BindTarget) ast.Expr {
+		return target.Tables.Index("descriptors", p.Name)
+	}}}
+	plan, err := gogen.NewPackagePlan(t.Context(), request, driver)
+	require.NoError(t, err)
+	inputs := []*sqlmodel.AnalysedQuery{a, b}
+	files := make([]queryFile, 2)
+	failures := make([]error, 2)
+	var workers sync.WaitGroup
+	for i := range inputs {
+		workers.Go(func() { files[i], failures[i] = planQueryFile(plan, inputs[i].Filename, inputs[i:i+1]) })
+	}
+	workers.Wait()
+	var tables gogen.LookupTables
+	for i := range files {
+		require.NoError(t, failures[i])
+		tables.Collect(&files[i].tables)
+	}
+	require.Equal(t, []string{"first", "second"}, tables.Keys("descriptors"))
+	content := make([]gomodel.GeneratedFile, 2)
+	for i := range files {
+		workers.Go(func() { content[i], failures[i] = files[i].render(t.Context(), plan) })
+	}
+	workers.Wait()
+	for _, err := range failures {
+		require.NoError(t, err)
+	}
+	require.Contains(t, string(content[0].Content), "descriptors[0]")
+	require.Contains(t, string(content[1].Content), "descriptors[1]")
 }

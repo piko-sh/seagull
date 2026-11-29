@@ -49,7 +49,11 @@ type batchReporter struct {
 //
 // Returns pgx.BatchResults which reads each statement's result.
 func (reporter batchReporter) SendBatch(ctx context.Context, batch *pgx.Batch) pgx.BatchResults {
-	fmt.Fprintf(reporter.output, "sending one pgx.Batch of %d INSERT statements\n", batch.Len())
+	noun := "statements"
+	if batch.Len() == 1 {
+		noun = "statement"
+	}
+	fmt.Fprintf(reporter.output, "sending one pgx.Batch of %d INSERT %s\n", batch.Len(), noun)
 	return reporter.Pool.SendBatch(ctx, batch)
 }
 
@@ -62,17 +66,19 @@ func (reporter batchReporter) SendBatch(ctx context.Context, batch *pgx.Batch) p
 func run(ctx context.Context, pool *pgxpool.Pool, output io.Writer) error {
 	queries := store.New(batchReporter{Pool: pool, output: output})
 
-	// RecordReadings is a batch query. With go.driver: pgx the generated method queues one
-	// INSERT per row in a pgx.Batch and sends them together, without waiting for each reply,
-	// then reads every result. pgx runs a batch in one implicit transaction, so a failing
-	// row undoes the whole batch. It returns only error.
+	// RecordReadings is a batch query. With go.driver: pgx the generated method packs the
+	// rows into multi-row INSERTs of up to 16,383 rows, the most that four columns fit in
+	// PostgreSQL's 65,535 bind variables, queues them in one pgx.Batch and sends them
+	// together, then reads every result. A week of readings fits in one INSERT. pgx runs a
+	// batch in one implicit transaction, so a failing row undoes the whole batch. It returns
+	// only error.
 	harbour := tideReadings("harbour")
 	if err := queries.RecordReadings(ctx, harbour); err != nil {
 		return fmt.Errorf("recording the harbour readings: %w", err)
 	}
 	fmt.Fprintf(output, "harbour: the batch recorded %d readings\n", len(harbour))
 
-	// LoadReadings is a copyfrom query: pgx streams the rows with PostgreSQL's COPY
+	// LoadReadings is a copyfrom query, so pgx streams the rows with PostgreSQL's COPY
 	// protocol, the quickest way to load many rows, and returns how many the server copied.
 	// The table and columns come from the INSERT, and the VALUES list only says which field
 	// fills which column. Both queries insert the same columns, so their Params structs

@@ -1,0 +1,191 @@
+[
+  {
+    "Command": "many",
+    "Filename": "copies.sql",
+    "Line": 1,
+    "Name": "StagedRows",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "staged",
+            "Schema": "default"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "Int64",
+          "Width": 64
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "staged",
+        "SourceTable": "staged"
+      },
+      {
+        "Name": "label",
+        "Nullable": true,
+        "Origin": {
+          "Column": "label",
+          "Table": {
+            "Name": "staged",
+            "Schema": "default"
+          }
+        },
+        "SQLType": {
+          "Category": "text",
+          "EngineName": "String"
+        },
+        "SourceColumn": "label",
+        "SourceQualifier": "staged",
+        "SourceTable": "staged"
+      },
+      {
+        "Name": "score",
+        "Origin": {
+          "Column": "score",
+          "Table": {
+            "Name": "staged",
+            "Schema": "default"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "Int64",
+          "Width": 64
+        },
+        "SourceColumn": "score",
+        "SourceQualifier": "staged",
+        "SourceTable": "staged"
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(StagedRows, many)\nSELECT id, label, score FROM staged;",
+    "Template": "SELECT ⟨c0:id⟩, ⟨c1:label⟩, ⟨c2:score⟩ FROM staged;"
+  },
+  {
+    "Command": "many",
+    "Filename": "copies.sql",
+    "Line": 4,
+    "Name": "MemoryRows",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "events_memory",
+            "Schema": "default"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "UInt8",
+          "Unsigned": true,
+          "Width": 8
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "events_memory",
+        "SourceTable": "events_memory"
+      },
+      {
+        "Name": "note",
+        "Origin": {
+          "Column": "note",
+          "Table": {
+            "Name": "events_memory",
+            "Schema": "default"
+          }
+        },
+        "SQLType": {
+          "Category": "text",
+          "EngineName": "String"
+        },
+        "SourceColumn": "note",
+        "SourceQualifier": "events_memory",
+        "SourceTable": "events_memory"
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(MemoryRows, many)\nSELECT id, note FROM events_memory;",
+    "Template": "SELECT ⟨c0:id⟩, ⟨c1:note⟩ FROM events_memory;"
+  },
+  {
+    "Command": "many",
+    "Filename": "copies.sql",
+    "Line": 7,
+    "Name": "CopyRows",
+    "OutputColumns": [
+      {
+        "Name": "one",
+        "Origin": {
+          "Column": "one",
+          "Table": {
+            "Name": "events_copy",
+            "Schema": "default"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "UInt8",
+          "Unsigned": true,
+          "Width": 8
+        },
+        "SourceColumn": "one",
+        "SourceQualifier": "events_copy",
+        "SourceTable": "events_copy"
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(CopyRows, many)\nSELECT one FROM events_copy;",
+    "Template": "SELECT ⟨c0:one⟩ FROM events_copy;"
+  },
+  {
+    "Command": "many",
+    "Filename": "copies.sql",
+    "Line": 10,
+    "Name": "ViewRows",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "staged_view",
+            "Schema": "default"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "Int64",
+          "Width": 64
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "staged_view",
+        "SourceTable": "staged_view"
+      },
+      {
+        "Name": "label",
+        "Nullable": true,
+        "Origin": {
+          "Column": "label",
+          "Table": {
+            "Name": "staged_view",
+            "Schema": "default"
+          }
+        },
+        "SQLType": {
+          "Category": "text",
+          "EngineName": "String"
+        },
+        "SourceColumn": "label",
+        "SourceQualifier": "staged_view",
+        "SourceTable": "staged_view"
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(ViewRows, many)\nSELECT id, label FROM staged_view;",
+    "Template": "SELECT ⟨c0:id⟩, ⟨c1:label⟩ FROM staged_view;"
+  }
+]

@@ -31,6 +31,25 @@ type Span struct {
 	End int
 }
 
+// SelectQuantifier is the quantifier written after SELECT.
+type SelectQuantifier uint8
+
+const (
+	// QuantifierNone is a SELECT with no quantifier.
+	QuantifierNone SelectQuantifier = iota
+
+	// QuantifierAll is SELECT ALL, which keeps duplicate rows as no quantifier does.
+	QuantifierAll
+
+	// QuantifierDistinct is SELECT DISTINCT, or MySQL's DISTINCTROW, which compares every
+	// output column.
+	QuantifierDistinct
+
+	// QuantifierDistinctOn is SELECT DISTINCT ON (...), which keeps one row for each value
+	// of its keys, picked by the statement's order.
+	QuantifierDistinctOn
+)
+
 // Known reports whether the span covers anything.
 //
 // Returns bool which is true when the span covers at least one byte.
@@ -63,6 +82,9 @@ type StatementSpans struct {
 	// compound branches.
 	Placeholders []PlaceholderSpan
 
+	// SortKeys locates each ORDER BY key's expression and its trailing sort modifiers.
+	SortKeys []SortKeySpan `json:",omitempty"`
+
 	// ProjectionItems lists the items of the top-level select list, parallel to
 	// OutputColumns as the dialect returns them, a star being one item.
 	ProjectionItems []ItemSpan
@@ -83,8 +105,15 @@ type StatementSpans struct {
 	// empty.
 	Literals []Span
 
+	// SelectKeyword locates the top-level SELECT following any WITH clause.
+	SelectKeyword Span `json:",omitzero"`
+
 	// Quantifier covers a DISTINCT, DISTINCT ON (...) or ALL after SELECT.
 	Quantifier Span
+
+	// QuantifierKind says which quantifier Quantifier covers, as the parser read it, so no
+	// later stage reads it back from the text.
+	QuantifierKind SelectQuantifier
 
 	// Projection covers the top-level select list, after SELECT and any quantifier and
 	// before FROM.
@@ -167,6 +196,15 @@ type ListSpan struct {
 
 	// Negated reports NOT IN.
 	Negated bool
+}
+
+// SortKeySpan locates an ORDER BY operand and any direction, operator or NULL placement.
+type SortKeySpan struct {
+	// Expression covers the native sort expression.
+	Expression Span
+
+	// Modifiers covers everything after the expression, including the separating space.
+	Modifiers Span
 }
 
 // ItemSpan locates one item of a select list or a RETURNING clause.

@@ -7,6 +7,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "audit_log",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int4",
@@ -18,6 +25,13 @@
       },
       {
         "Name": "action",
+        "Origin": {
+          "Column": "action",
+          "Table": {
+            "Name": "audit_log",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -28,6 +42,13 @@
       },
       {
         "Name": "created_at",
+        "Origin": {
+          "Column": "created_at",
+          "Table": {
+            "Name": "audit_log",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "temporal",
           "EngineName": "timestamptz",
@@ -45,6 +66,13 @@
         "Kind": "none",
         "Name": "action",
         "Number": 1,
+        "Origin": {
+          "Column": "action",
+          "Table": {
+            "Name": "audit_log",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"

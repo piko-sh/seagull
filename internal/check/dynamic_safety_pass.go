@@ -36,8 +36,8 @@ import (
 // the base SQL, so the user understands the merged predicates will be ANDed against the
 // static filter rather than producing a duplicate WHERE. Q023 and Q024 report a count
 // template that wraps the query and a query with none. A statement terminator needs no
-// diagnostic: the builder writes its additions at the places the query's template marks,
-// before it.
+// diagnostic, because the builder writes its additions at the places the query's template
+// marks, before it.
 type dynamicSafetyPass struct{}
 
 // Analyse validates sortable parameter column references and reports the runtime-builder
@@ -80,8 +80,8 @@ func (*dynamicSafetyPass) Analyse(_ context.Context, subject *DiagnosticContext)
 }
 
 // baseQueryShapeDiagnostics emits the runtime-builder-only diagnostics that observe the
-// shape of the base SQL: an existing WHERE clause (Q022), a count that wraps the query
-// (Q023) and a query with no count (Q024).
+// shape of the base SQL. These cover an existing WHERE clause (Q022), a count that wraps
+// the query (Q023) and a query with no count (Q024).
 //
 // It is kept separate so the main Analyse path stays focused on sortable column safety.
 //
@@ -112,7 +112,7 @@ func baseQueryShapeDiagnostics(subject *DiagnosticContext) []diag.SourceError {
 		))
 	}
 
-	if subject.CountWrapped {
+	if countsResultRows(subject.Query) {
 		diagnostics = append(diagnostics, diagbuild.Block(
 			subject.Filename,
 			subject.Query.Line,
@@ -180,12 +180,22 @@ func lowercasedOutputColumnNameSet(columns []sqlmodel.OutputColumn) map[string]s
 //
 // Returns bool which is true when running the statement again changes data again.
 func changesData(subject *DiagnosticContext) bool {
-	raw := subject.RawAnalysis
-	if raw == nil {
+	if subject.RawAnalysis == nil {
 		return false
 	}
-	if raw.ChangesData || raw.DataChange != 0 {
+	if subject.RawAnalysis.ChangesData || subject.RawAnalysis.DataChange != 0 {
 		return true
 	}
-	return !subject.Query.ReadOnly && !raw.Spans.Locking.Known()
+	return !subject.Query.ReadOnly && !subject.RawAnalysis.Spans.Locking.Known()
+}
+
+// countsResultRows reports whether a count template counts an outer projection, a
+// compound query or a query that changes the shape of its input rows.
+//
+// Takes query (*sqlmodel.AnalysedQuery) which is the query.
+//
+// Returns bool which is true when its count wraps it.
+func countsResultRows(query *sqlmodel.AnalysedQuery) bool {
+	shape := &query.RowShape
+	return query.CountTemplate != nil && (query.ReadsResultRows || shape.Compound || shape.ShapesRows())
 }

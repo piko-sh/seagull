@@ -17,7 +17,7 @@
 // strip others of their rights and dignity.
 
 // Command 007_enums applies its migrations to a PostgreSQL database, then runs the
-// example in example.go: boats are given statuses from a PostgreSQL enum and listed,
+// example in example.go. It gives boats statuses from a PostgreSQL enum and lists them,
 // first as the enum type Seagull generates and then as the harbour's own harbour.Status.
 //
 // Run it with `go run . -dsn postgres://user:password@localhost:5432/example`, or set

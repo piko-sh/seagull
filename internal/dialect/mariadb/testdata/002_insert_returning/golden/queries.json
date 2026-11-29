@@ -14,6 +14,12 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "articles"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int",
@@ -25,6 +31,12 @@
       },
       {
         "Name": "title",
+        "Origin": {
+          "Column": "title",
+          "Table": {
+            "Name": "articles"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "varchar",
@@ -41,6 +53,12 @@
         "Kind": "none",
         "Name": "title",
         "Number": 1,
+        "Origin": {
+          "Column": "title",
+          "Table": {
+            "Name": "articles"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "varchar",
@@ -52,6 +70,12 @@
         "Kind": "none",
         "Name": "body",
         "Number": 2,
+        "Origin": {
+          "Column": "body",
+          "Table": {
+            "Name": "articles"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -69,6 +93,12 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "articles"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int",
@@ -80,6 +110,12 @@
       },
       {
         "Name": "title",
+        "Origin": {
+          "Column": "title",
+          "Table": {
+            "Name": "articles"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "varchar",
@@ -91,6 +127,12 @@
       },
       {
         "Name": "body",
+        "Origin": {
+          "Column": "body",
+          "Table": {
+            "Name": "articles"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -102,6 +144,12 @@
       {
         "Name": "published_at",
         "Nullable": true,
+        "Origin": {
+          "Column": "published_at",
+          "Table": {
+            "Name": "articles"
+          }
+        },
         "SQLType": {
           "Category": "temporal",
           "EngineName": "datetime",
@@ -118,6 +166,12 @@
         "Kind": "none",
         "Name": "id",
         "Number": 1,
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "articles"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int",

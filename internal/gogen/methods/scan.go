@@ -21,20 +21,23 @@ package methods
 import (
 	"go/ast"
 	"go/token"
-	"go/types"
+	"slices"
 	"strconv"
 	"strings"
 
 	"piko.sh/goastutil"
 
-	"seagull.sh/seagull/internal/emit/emitkit"
 	"seagull.sh/seagull/internal/gogen"
 	"seagull.sh/seagull/internal/gogen/goast"
+	"seagull.sh/seagull/internal/gomodel"
 	"seagull.sh/seagull/internal/sqlmodel"
 )
 
 // Scan holds scan destinations, raw locals and conversions for one result row.
 type Scan struct {
+	// row reads the value when the row and scan targets share one allocation.
+	row ast.Expr
+
 	// Declarations allocates temporary destinations needed before scanning.
 	Declarations []ast.Stmt
 
@@ -49,6 +52,16 @@ type Scan struct {
 
 	// embedsFinal reports whether conversions already finish nullable embeds.
 	embedsFinal bool
+}
+
+// Row returns the expression that reads the scanned row as a value.
+//
+// Returns ast.Expr which is row, or *row when the row lives in a block.
+func (scan Scan) Row() ast.Expr {
+	if scan.row != nil {
+		return scan.row
+	}
+	return goastutil.CachedIdent(goast.IdentRow)
 }
 
 // CheckedConversions returns the statements running a scan's checked conversions, each as
@@ -73,15 +86,30 @@ func (scan Scan) CheckedConversions(failure ...ast.Stmt) []ast.Stmt {
 	return statements
 }
 
-// rawField is one field of the raw local: the strings, or the driver's own Go values, a
-// column is scanned into before they are converted into the column's target.
+// rawStorage declares a raw scan destination once and restores its zero value between
+// rows. Saving that value uses the inferred type of the generated raw struct.
+//
+// Returns []ast.Stmt which allocates the raw scan storage before iteration.
+// Returns []ast.Stmt which resets that storage before scanning another row.
+func (scan Scan) rawStorage() (setup, reset []ast.Stmt) {
+	if len(scan.Declarations) == 0 {
+		return nil, nil
+	}
+	const zeroRaw = "zeroRaw"
+	setup = append(slices.Clone(scan.Declarations), goastutil.DefineStmt(zeroRaw, goastutil.CachedIdent(goast.IdentRaw)))
+	reset = []ast.Stmt{goastutil.AssignStmt(goastutil.CachedIdent(goast.IdentRaw), goastutil.CachedIdent(zeroRaw))}
+	return setup, reset
+}
+
+// rawField is one field of the raw local, which holds the strings, or the driver's own Go
+// values, a column is scanned into before they are converted into the column's target.
 type rawField struct {
 	// target is the field or local the column is read into.
 	target ast.Expr
 
 	// raw is the Go type the driver fills for a column it reads raw, or nil for a column
 	// read through Go's own strings.
-	raw *sqlmodel.GoType
+	raw *gomodel.GoType
 
 	// name is the field's name.
 	name string
@@ -90,9 +118,9 @@ type rawField struct {
 	holding gogen.EnumHolding
 }
 
-// BuildMethodParams constructs the parameter field list of a query method: the context,
-// then the query's one parameter as an argument of its own, or its Params struct, as the
-// naming plan names them.
+// BuildMethodParams constructs the parameter field list of a query method. The list is
+// the context, then the query's one parameter as an argument of its own, or its Params
+// struct, as the naming plan names them.
 //
 // Takes query (*gogen.Query) which is the query.
 //
@@ -105,8 +133,8 @@ func BuildMethodParams(query *gogen.Query) *ast.FieldList {
 }
 
 // BuildArgumentParams constructs the parameter field list of the arguments a query takes,
-// without a context: the query's one parameter as an argument of its own, or its Params
-// struct, as the naming plan names them, or none.
+// without a context. The list is the query's one parameter as an argument of its own, or
+// its Params struct, as the naming plan names them, or empty.
 //
 // Takes query (*gogen.Query) which is the query.
 //
@@ -125,16 +153,16 @@ func BuildArgumentParams(query *gogen.Query) *ast.FieldList {
 // BuildScan builds scan destinations and conversions for a generated result row.
 //
 // A NOT NULL enum value scans through a conversion of its field's address, such as
-// (*string)(&row.Mood); a nullable one, or a slice, scans into a field of the raw local
+// (*string)(&row.Mood). A nullable one, or a slice, scans into a field of the raw local
 // and is converted into its field after the scan.
 //
-// Takes emission (*gogen.Emission) which names the scan adapter and says which enums the
-// driver fills only as strings.
+// Takes emission (*gogen.PackagePlan) which names the scan adapter and says which enums
+// the driver fills only as strings.
 // Takes query (*gogen.Query) which holds the columns, their names and the wrapped
 // columns.
 //
 // Returns Scan which reads the row.
-func BuildScan(emission *gogen.Emission, query *gogen.Query) Scan {
+func BuildScan(emission *gogen.PackagePlan, query *gogen.Query) Scan {
 	columns := query.Analysed.OutputColumns
 	embedFields := make(map[string]string, len(query.Naming.Embeds))
 	for _, embed := range query.Naming.Embeds {
@@ -182,9 +210,10 @@ func BuildEmbedPreAllocStatements(query *gogen.Query) []ast.Stmt {
 //
 // The sentinel must have a nilable Go type for the generated `field == nil` comparison to
 // compile. Selection uses columnFieldIsNilable, which assumes nullable columns use
-// nilable Go types and checks the spelling of overrides for non-null columns. A nullable:
-// false override can therefore cause a column to be skipped as a sentinel. A group with
-// no nilable column emits no nil check (the pre-allocated embed pointer stays non-nil).
+// nilable Go types and checks the spelling of overrides for non-null columns. A
+// `nullable: false` override can therefore cause a column to be skipped as a sentinel. A
+// group with no nilable column emits no nil check (the pre-allocated embed pointer stays
+// non-nil).
 //
 // Takes query (*gogen.Query) which defines the output columns and their names.
 //
@@ -241,55 +270,50 @@ func BuildErrCheck(zeroValues ...ast.Expr) *ast.IfStmt {
 	}
 }
 
-// buildScan constructs how a row is read into targets.
+// buildScan constructs how a row is read into targets, each column as the query's read
+// plan says.
 //
-// A column the query's SQL wraps in the dialect's to-JSON function scans through the JSON
-// scan adapter, an array the driver returns in its text form through the array scanner, a
-// column the driver reads converted through the driver's converting scan adapter, since
-// its SQL is not wrapped, and a column whose Go type an override chose through the
-// driver's override scan adapter where the driver has one.
-//
-// Takes emission (*gogen.Emission) which names the scan adapter and says which enums the
-// driver fills only as strings.
+// Takes emission (*gogen.PackagePlan) which names the scan adapter and says which enums
+// the driver fills only as strings.
 // Takes query (*gogen.Query) which holds the columns and their names.
 // Takes target (func(index int) ast.Expr) which reads the field or local a column is read
 // into.
 //
 // Returns Scan which reads the row.
-func buildScan(emission *gogen.Emission, query *gogen.Query, target func(index int) ast.Expr) Scan {
+func buildScan(emission *gogen.PackagePlan, query *gogen.Query, target func(index int) ast.Expr) Scan {
 	columns := query.Analysed.OutputColumns
-	scan := Scan{Declarations: nil, Arguments: make([]ast.Expr, 0, len(columns)), Conversions: nil, Checked: nil, embedsFinal: false}
+	scan := Scan{row: nil, Declarations: nil, Arguments: make([]ast.Expr, 0, len(columns)), Conversions: nil, Checked: nil, embedsFinal: false}
 	var raws []rawField
 	taken := make(map[string]bool)
 	for index := range columns {
 		destination := target(index)
-		kind, wrapped := query.Rendered.Marks.Wrapped[index]
-		holding := emission.Driver.Enums.Scanned(&columns[index], query.Types)
-		switch {
-		case emission.ReadsRaw(&columns[index]):
-			field := rawField{target: destination, raw: new(emission.RawType(columns[index].SQLType)), name: unclaimed(query.Naming.ColumnFields[index], taken), holding: holding}
+		read := &query.Reads[index]
+		switch read.Kind {
+		case gogen.ReadRaw:
+			field := rawField{target: destination, raw: new(emission.RawType(columns[index].SQLType)), name: unclaimed(query.Naming.ColumnFields[index], taken), holding: read.Holding}
 			raws = append(raws, field)
 			scan.Arguments = append(scan.Arguments, goastutil.AddressExpr(rawSelector(field.name)))
-		case emission.ConvertsColumn(&columns[index], wrapped):
-			scan.Arguments = append(scan.Arguments, emission.ConvertingScan(goastutil.AddressExpr(destination)))
-		case wrapped && kind == emitkit.ColumnWrapJSON:
+		case gogen.ReadConverting:
+			scan.Arguments = append(scan.Arguments, emission.ConvertingScan(goastutil.AddressExpr(destination), ColumnGoType(query, index), query.Imports))
+		case gogen.ReadJSON:
 			scan.Arguments = append(scan.Arguments, emission.Vocabulary.ScanIntoCall(goastutil.AddressExpr(destination), query.Imports))
-		case emission.ReadsArrayText(&columns[index]):
+		case gogen.ReadArrayText:
 			scanner := goastutil.CachedIdent(emission.Vocabulary.Helper(gogen.SuffixScanArray))
 			scan.Arguments = append(scan.Arguments, goastutil.CallExpr(scanner, goastutil.AddressExpr(destination)))
-		case holding.Null:
-			scan.Arguments = append(scan.Arguments, goastutil.AddressExpr(destination))
-		case holding.Shape == gogen.EnumValue && !holding.Pointer:
-			address := holding
+		case gogen.ReadEnumAddress:
+			address := read.Holding
 			address.Pointer = true
 			scan.Arguments = append(scan.Arguments, address.Strings(goastutil.AddressExpr(destination), emission.Vocabulary))
-		case holding.Shape != 0:
-			field := rawField{target: destination, raw: nil, name: unclaimed(query.Naming.ColumnFields[index], taken), holding: holding}
+		case gogen.ReadEnumStrings:
+			field := rawField{target: destination, raw: nil, name: unclaimed(query.Naming.ColumnFields[index], taken), holding: read.Holding}
 			raws = append(raws, field)
 			scan.Arguments = append(scan.Arguments, goastutil.AddressExpr(rawSelector(field.name)))
-		case emission.ReadsOverride(&columns[index]):
+		case gogen.ReadOverride:
 			scan.Arguments = append(scan.Arguments, emission.OverrideScan(goastutil.AddressExpr(destination), &columns[index]))
-		case emission.Driver.Connection.ScansNarrowNumbers && narrowNumber(ColumnGoType(query, index)):
+		case gogen.ReadParentText:
+			scanner := &ast.StarExpr{X: goastutil.CachedIdent(emission.Vocabulary.Helper(gogen.SuffixParentText))}
+			scan.Arguments = append(scan.Arguments, goastutil.CallExpr(&ast.ParenExpr{X: scanner}, goastutil.AddressExpr(destination)))
+		case gogen.ReadNarrowNumber:
 			scanner := goastutil.CachedIdent(emission.Vocabulary.Helper(gogen.SuffixScanNumber))
 			scan.Arguments = append(scan.Arguments, goastutil.CallExpr(scanner, goastutil.AddressExpr(destination)))
 		default:
@@ -322,8 +346,8 @@ func rawSelector(field string) ast.Expr {
 	return goastutil.SelectorExprFrom(goastutil.CachedIdent(goast.IdentRaw), field)
 }
 
-// unclaimed returns a name no other field of the raw local has: the name, or the name
-// with the first number from 2 that makes it unique, and claims it.
+// unclaimed returns and claims a name no other field of the raw local has. That is the
+// name itself, or the name with the first number from 2 that makes it unique.
 //
 // Takes name (string) which is the name wanted.
 // Takes taken (map[string]bool) which holds the names claimed so far.
@@ -338,42 +362,15 @@ func unclaimed(name string, taken map[string]bool) string {
 	return claimed
 }
 
-// narrowNumber reports whether a Go type is one of the number types database/sql fills
-// from a driver's int64 or float64 through text. These are int, a narrower integer and
-// float32.
-//
-// Takes goType (sqlmodel.GoType) which is the Go type.
-//
-// Returns bool which is true for such a type.
-func narrowNumber(goType sqlmodel.GoType) bool {
-	if goType.Composite != nil || goType.Package != "" {
-		return false
-	}
-	object := types.Universe.Lookup(goType.Name)
-	if object == nil {
-		return false
-	}
-	basic, ok := object.Type().(*types.Basic)
-	if !ok {
-		return false
-	}
-	switch basic.Kind() {
-	case types.Int, types.Int8, types.Int16, types.Int32, types.Uint8, types.Uint16, types.Uint32, types.Float32:
-		return true
-	default:
-		return false
-	}
-}
-
 // nullTest writes the test of whether a nullable value is NULL. That is a Null[T]'s Valid
 // flag negated, or a comparison of a pointer, slice or map with nil.
 //
 // Takes value (ast.Expr) which reads the value.
-// Takes goType (sqlmodel.GoType) which is the value's Go type.
+// Takes goType (gomodel.GoType) which is the value's Go type.
 //
 // Returns ast.Expr which is the test.
-func nullTest(value ast.Expr, goType sqlmodel.GoType) ast.Expr {
-	if sqlmodel.IsNullValue(goType) {
+func nullTest(value ast.Expr, goType gomodel.GoType) ast.Expr {
+	if gomodel.IsNullValue(goType) {
 		return &ast.UnaryExpr{Op: token.NOT, X: goastutil.SelectorExprFrom(value, goast.FieldNullValid)}
 	}
 	return &ast.BinaryExpr{X: value, Op: token.EQL, Y: goastutil.CachedIdent(goast.IdentNil)}
@@ -383,11 +380,11 @@ func nullTest(value ast.Expr, goType sqlmodel.GoType) ast.Expr {
 // Null[T]'s Valid flag, or a comparison of a pointer, slice or map with nil.
 //
 // Takes value (ast.Expr) which reads the value.
-// Takes goType (sqlmodel.GoType) which is the value's Go type.
+// Takes goType (gomodel.GoType) which is the value's Go type.
 //
 // Returns ast.Expr which is the test.
-func presenceTest(value ast.Expr, goType sqlmodel.GoType) ast.Expr {
-	if sqlmodel.IsNullValue(goType) {
+func presenceTest(value ast.Expr, goType gomodel.GoType) ast.Expr {
+	if gomodel.IsNullValue(goType) {
 		return goastutil.SelectorExprFrom(value, goast.FieldNullValid)
 	}
 	return &ast.BinaryExpr{X: value, Op: token.NEQ, Y: goastutil.CachedIdent(goast.IdentNil)}
@@ -403,7 +400,7 @@ func presenceTest(value ast.Expr, goType sqlmodel.GoType) ast.Expr {
 // Returns bool which is true when a nilable column was found.
 func nilableSentinel(query *gogen.Query, columns []int) (int, bool) {
 	for _, column := range columns {
-		if columnFieldIsNilable(&query.Analysed.OutputColumns[column]) {
+		if columnFieldIsNilable(&query.Analysed.OutputColumns[column], query.Types) {
 			return column, true
 		}
 	}
@@ -416,14 +413,15 @@ func nilableSentinel(query *gogen.Query, columns []int) (int, bool) {
 // an explicit Go type override. It does not inspect the query's type mapping table.
 //
 // Takes column (*sqlmodel.OutputColumn) which is the column to inspect.
+// Takes types (gomodel.GoTypeResolver) which resolves SQL types to Go types.
 //
 // Returns bool which is true when the column's field can be compared against nil.
-func columnFieldIsNilable(column *sqlmodel.OutputColumn) bool {
+func columnFieldIsNilable(column *sqlmodel.OutputColumn, types gomodel.GoTypeResolver) bool {
 	if column.Nullable {
 		return true
 	}
-	if column.GoTypeOverride != nil {
-		return goTypeNameIsNilable(column.GoTypeOverride.Name)
+	if chosen := gomodel.OutputOverride(types, column); chosen != nil {
+		return goTypeNameIsNilable(chosen.Name)
 	}
 	return false
 }

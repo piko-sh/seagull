@@ -166,8 +166,8 @@ func TestAViewColumnKeepsItsDirectiveWhenTheViewFollowsItsTable(t *testing.T) {
 	require.Equal(t, []string{"id", "name", "price"}, columnNamesOf(view.Columns))
 	require.NotNil(t, view.Columns[1].NullableOverride)
 	require.False(t, *view.Columns[1].NullableOverride)
-	require.NotNil(t, view.Columns[1].GoTypeOverride)
-	require.Equal(t, "Name", view.Columns[1].GoTypeOverride.Name)
+	require.NotNil(t, view.Columns[1].Declaration)
+	require.Equal(t, "example.com/kinds.Name", view.Columns[1].Declaration.Text)
 }
 
 func TestAFollowingViewTakesTheChangesOfWhatItReadsInOneStatement(t *testing.T) {
@@ -272,4 +272,30 @@ func TestDerivingFollowingViewsGrowsLinearlyWithInterleavedTablesAndViews(t *tes
 	}
 
 	scaling.Linear(t, replay(interleaved(50)), replay(interleaved(200)))
+}
+
+func TestFollowingViewsIndexKeepsOnlyCurrentDefinitions(t *testing.T) {
+	t.Parallel()
+
+	builder := newCatalogueBuilder(sqlite.New(), namespace.Default())
+	diagnostics := applyMigration(t, builder, "001.sql", `
+CREATE TABLE old_source (id INTEGER);
+CREATE TABLE new_source (name TEXT);
+CREATE VIEW listing AS SELECT * FROM old_source;
+CREATE VIEW nested AS SELECT * FROM listing;
+DROP VIEW listing;
+CREATE VIEW listing AS SELECT * FROM new_source;
+`, 0)
+	require.Empty(t, diagnostics)
+	affected := func(name string) []string {
+		views := builder.followingViews.affected(map[string]struct{}{name: {}}, builder.key)
+		names := make([]string, 0, len(views))
+		for _, following := range views {
+			names = append(names, following.view.Name)
+		}
+		return names
+	}
+	require.Empty(t, affected("old_source"))
+	require.Equal(t, []string{"nested", "listing"}, affected("new_source"))
+	require.Equal(t, []string{"name"}, viewColumnNames(t, builder.Catalogue(), "nested"))
 }

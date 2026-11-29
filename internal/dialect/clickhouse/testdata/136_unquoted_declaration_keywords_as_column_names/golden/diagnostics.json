@@ -1,0 +1,35 @@
+[
+  {
+    "Code": "Q010",
+    "Column": 52,
+    "EndColumn": 53,
+    "EndLine": 1,
+    "Filename": "001_unquoted_index.up.sql",
+    "Line": 1,
+    "Message": "failed to interpret DDL: syntax error near \")\": expected an expression and TYPE after the index's name",
+    "Origin": "migration",
+    "Severity": "error"
+  },
+  {
+    "Code": "Q010",
+    "Column": 62,
+    "EndColumn": 63,
+    "EndLine": 1,
+    "Filename": "002_unquoted_constraint.up.sql",
+    "Line": 1,
+    "Message": "failed to interpret DDL: syntax error near \")\": expected CHECK or ASSUME after the constraint's name",
+    "Origin": "migration",
+    "Severity": "error"
+  },
+  {
+    "Code": "Q010",
+    "Column": 62,
+    "EndColumn": 63,
+    "EndLine": 1,
+    "Filename": "003_unquoted_projection.up.sql",
+    "Line": 1,
+    "Message": "failed to interpret DDL: syntax error near \")\": expected the projection's query in parentheses",
+    "Origin": "migration",
+    "Severity": "error"
+  }
+]

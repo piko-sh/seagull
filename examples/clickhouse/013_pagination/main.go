@@ -17,11 +17,11 @@
 // strip others of their rights and dignity.
 
 // Command 013_pagination applies its migrations to a ClickHouse database, then runs the
-// example in example.go: a log of rock pool finds is read a page at a time, with a
-// default and a maximum page size, and searched with an optional filter.
+// example in example.go. It reads a log of rock pool finds a page at a time, with a
+// default and a maximum page size, and searches it with an optional filter.
 //
 // Run it with `go run .` against a local server, or `go run . -dsn <dsn>` to choose the
-// database; give it an empty one.
+// database. Give it an empty one.
 package main
 
 import (

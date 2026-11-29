@@ -34,8 +34,8 @@ type ListOrdersOrderLines struct {
 }
 
 type ListOrdersRow struct {
-	Orders     ListOrdersOrders
-	OrderLines []ListOrdersOrderLines
+	Orders     ListOrdersOrders       `json:"orders"`
+	OrderLines []ListOrdersOrderLines `json:"order_lines"`
 }
 
 func (queries *Queries) ListOrders(ctx context.Context) ([]ListOrdersRow, error) {
@@ -46,26 +46,44 @@ func (queries *Queries) ListOrders(ctx context.Context) ([]ListOrdersRow, error)
 	defer rows.Close()
 	groupIndex := make(map[int64]int)
 	results := []ListOrdersRow{}
-	for rows.Next() {
-		var ordersID int64
-		var ordersCustomer string
-		var orderLinesID Null[int64]
-		var orderLinesDish Null[string]
-		var orderLinesQuantity Null[int32]
-		if err := rows.Scan(&ordersID, &ordersCustomer, &orderLinesID, &orderLinesDish, &orderLinesQuantity); err != nil {
-			return nil, err
+	if rows.Next() {
+		var scanned struct {
+			values struct {
+				ordersID           int64
+				ordersCustomer     string
+				orderLinesID       Null[int64]
+				orderLinesDish     Null[string]
+				orderLinesQuantity Null[int32]
+			}
+			open       int
+			OrderLines []ListOrdersOrderLines
 		}
-		if entry, exists := groupIndex[ordersID]; exists {
-			if orderLinesID.Valid {
-				results[entry].OrderLines = append(results[entry].OrderLines, ListOrdersOrderLines{ID: orderLinesID, Dish: orderLinesDish, Quantity: orderLinesQuantity})
+		scanArgs := []any{&scanned.values.ordersID, &scanned.values.ordersCustomer, &scanned.values.orderLinesID, &scanned.values.orderLinesDish, &scanned.values.orderLinesQuantity}
+		zeroValues := scanned.values
+		for more := true; more; more = rows.Next() {
+			scanned.values = zeroValues
+			if err := rows.Scan(scanArgs...); err != nil {
+				return nil, err
 			}
-		} else {
-			entry := len(results)
-			groupIndex[ordersID] = entry
-			results = append(results, ListOrdersRow{Orders: ListOrdersOrders{ID: ordersID, Customer: ordersCustomer}})
-			if orderLinesID.Valid {
-				results[entry].OrderLines = append(results[entry].OrderLines, ListOrdersOrderLines{ID: orderLinesID, Dish: orderLinesDish, Quantity: orderLinesQuantity})
+			entry, exists := groupIndex[scanned.values.ordersID]
+			if !exists {
+				entry = len(results)
+				groupIndex[scanned.values.ordersID] = entry
+				results = append(results, ListOrdersRow{Orders: ListOrdersOrders{ID: scanned.values.ordersID, Customer: scanned.values.ordersCustomer}})
 			}
+			if entry != scanned.open {
+				if len(scanned.OrderLines) > 0 {
+					results[scanned.open].OrderLines = append(results[scanned.open].OrderLines, scanned.OrderLines...)
+					scanned.OrderLines = scanned.OrderLines[:0]
+				}
+				scanned.open = entry
+			}
+			if scanned.values.orderLinesID.Valid {
+				scanned.OrderLines = append(scanned.OrderLines, ListOrdersOrderLines{ID: scanned.values.orderLinesID, Dish: scanned.values.orderLinesDish, Quantity: scanned.values.orderLinesQuantity})
+			}
+		}
+		if len(scanned.OrderLines) > 0 {
+			results[scanned.open].OrderLines = append(results[scanned.open].OrderLines, scanned.OrderLines...)
 		}
 	}
 	if err := rows.Err(); err != nil {

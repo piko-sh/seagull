@@ -1,0 +1,3 @@
+CREATE TABLE berths (id INTEGER PRIMARY KEY, pontoon INTEGER NOT NULL);
+CREATE VIEW pontoons AS SELECT pontoon FROM berths;
+DROP TABLE berths CASCADE;

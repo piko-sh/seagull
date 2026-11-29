@@ -7,6 +7,12 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "logs"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int",
@@ -18,6 +24,12 @@
       },
       {
         "Name": "message",
+        "Origin": {
+          "Column": "message",
+          "Table": {
+            "Name": "logs"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -28,6 +40,12 @@
       },
       {
         "Name": "level",
+        "Origin": {
+          "Column": "level",
+          "Table": {
+            "Name": "logs"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "varchar",
@@ -39,6 +57,12 @@
       },
       {
         "Name": "created_at",
+        "Origin": {
+          "Column": "created_at",
+          "Table": {
+            "Name": "logs"
+          }
+        },
         "SQLType": {
           "Category": "temporal",
           "EngineName": "datetime",
@@ -79,6 +103,10 @@
         3
       ]
     },
+    "RowShape": {
+      "LimitParameter": 2,
+      "PicksRows": true
+    },
     "SQL": "-- sgl.query(name: PaginatedLogs, command: many)\nSELECT id, message, level, created_at FROM logs ORDER BY created_at DESC LIMIT ?, ?;",
     "Template": "SELECT ⟨c0:id⟩, ⟨c1:message⟩, ⟨c2:level⟩, ⟨c3:created_at⟩ FROM logs ORDER BY created_at DESC LIMIT ⟨p0⟩, ⟨p1⟩;⟨arguments p0 p1⟩"
   },
@@ -90,6 +118,12 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "logs"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int",
@@ -101,6 +135,12 @@
       },
       {
         "Name": "message",
+        "Origin": {
+          "Column": "message",
+          "Table": {
+            "Name": "logs"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -111,6 +151,12 @@
       },
       {
         "Name": "level",
+        "Origin": {
+          "Column": "level",
+          "Table": {
+            "Name": "logs"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "varchar",
@@ -122,6 +168,12 @@
       },
       {
         "Name": "created_at",
+        "Origin": {
+          "Column": "created_at",
+          "Table": {
+            "Name": "logs"
+          }
+        },
         "SQLType": {
           "Category": "temporal",
           "EngineName": "datetime",
@@ -150,6 +202,10 @@
       "Named": [
         3
       ]
+    },
+    "RowShape": {
+      "LimitParameter": 1,
+      "PicksRows": true
     },
     "SQL": "-- sgl.query(name: RecentLogs, command: many)\nSELECT id, message, level, created_at FROM logs ORDER BY created_at DESC LIMIT ?;",
     "Template": "SELECT ⟨c0:id⟩, ⟨c1:message⟩, ⟨c2:level⟩, ⟨c3:created_at⟩ FROM logs ORDER BY created_at DESC LIMIT ⟨p0⟩;⟨arguments p0⟩"

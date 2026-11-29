@@ -20,6 +20,7 @@ package resolve
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -28,7 +29,6 @@ import (
 	"seagull.sh/seagull/internal/diag"
 	"seagull.sh/seagull/internal/dialect"
 	"seagull.sh/seagull/internal/dialect/ast"
-	"seagull.sh/seagull/internal/directive"
 	"seagull.sh/seagull/internal/sqlmodel"
 	"seagull.sh/seagull/internal/testkit/fakedialect"
 )
@@ -341,7 +341,7 @@ func TestTypeResolver_ResolveParameters(t *testing.T) {
 	tests := []struct {
 		name            string
 		rawParameters   []ast.RawParameterReference
-		directives      []*directive.ParameterDirective
+		directives      []ParameterHint
 		wantParameters  []sqlmodel.QueryParameter
 		wantDiagnostics int
 	}{
@@ -425,7 +425,7 @@ func TestTypeResolver_ResolveParameters(t *testing.T) {
 					Context: sqlmodel.ParameterContextComparison,
 				},
 			},
-			directives: []*directive.ParameterDirective{
+			directives: []ParameterHint{
 				{
 					Number:   1,
 					Name:     "user_id",
@@ -451,7 +451,7 @@ func TestTypeResolver_ResolveParameters(t *testing.T) {
 					Context: sqlmodel.ParameterContextUnknown,
 				},
 			},
-			directives: []*directive.ParameterDirective{
+			directives: []ParameterHint{
 				{
 					Number: 1,
 					Name:   "user_email",
@@ -566,7 +566,7 @@ func TestTypeResolver_ResolveParameters(t *testing.T) {
 		{
 			name:          "a directive for a placeholder the query lacks adds no parameter",
 			rawParameters: []ast.RawParameterReference{},
-			directives: []*directive.ParameterDirective{
+			directives: []ParameterHint{
 				{
 					Number: 1,
 					Name:   "page_size",
@@ -586,7 +586,7 @@ func TestTypeResolver_ResolveParameters(t *testing.T) {
 
 			directives := testCase.directives
 			if directives == nil {
-				directives = []*directive.ParameterDirective{}
+				directives = []ParameterHint{}
 			}
 
 			rawAnalysis := &ast.RawQueryAnalysis{ParameterReferences: testCase.rawParameters}
@@ -631,7 +631,7 @@ func TestTypeResolver_ResolveParameters_LimitContextDoesNotMaskComparison(t *tes
 		},
 	}
 
-	parameters, _ := resolver.ResolveParameters(ctx, rawAnalysis, scope, []*directive.ParameterDirective{})
+	parameters, _ := resolver.ResolveParameters(ctx, rawAnalysis, scope, []ParameterHint{})
 
 	require.Len(t, parameters, 1)
 	assert.False(t, parameters[0].IsPaginationBound(),
@@ -653,7 +653,7 @@ func TestTypeResolver_ResolveParameters_LimitContextKeptWhenComparisonUnresolved
 		},
 	}
 
-	parameters, _ := resolver.ResolveParameters(ctx, rawAnalysis, scope, []*directive.ParameterDirective{})
+	parameters, _ := resolver.ResolveParameters(ctx, rawAnalysis, scope, []ParameterHint{})
 
 	require.Len(t, parameters, 1)
 	assert.True(t, parameters[0].IsPaginationBound(),
@@ -767,7 +767,7 @@ func TestTypeResolver_ResolveParameters_SubqueryScope(t *testing.T) {
 			}
 
 			parameters, diagnostics := resolver.ResolveParameters(
-				t.Context(), rawAnalysis, testCase.outerScope(), []*directive.ParameterDirective{},
+				t.Context(), rawAnalysis, testCase.outerScope(), []ParameterHint{},
 			)
 
 			assert.Empty(t, diagnostics, "no unknown-column diagnostic expected")
@@ -809,7 +809,7 @@ func TestTypeResolver_ResolveParameters_DerivedTableScope(t *testing.T) {
 
 	outerScope := NewRootScopeChain(ScopeKindQuery, testScopeRules)
 	parameters, diagnostics := resolver.ResolveParameters(
-		t.Context(), rawAnalysis, outerScope, []*directive.ParameterDirective{},
+		t.Context(), rawAnalysis, outerScope, []ParameterHint{},
 	)
 
 	assert.Empty(t, diagnostics)
@@ -859,7 +859,7 @@ func TestTypeResolver_ResolveParameters_InsertSelectScope(t *testing.T) {
 	)
 
 	parameters, diagnostics := resolver.ResolveParameters(
-		t.Context(), rawAnalysis, outerScope, []*directive.ParameterDirective{},
+		t.Context(), rawAnalysis, outerScope, []ParameterHint{},
 	)
 
 	assert.Empty(t, diagnostics, "no unknown-alias/ambiguous diagnostic expected")
@@ -932,7 +932,7 @@ func TestTypeResolver_ResolveParameters_CTEBodyScope(t *testing.T) {
 	)
 
 	parameters, diagnostics := resolver.ResolveParameters(
-		t.Context(), rawAnalysis, mainScope, []*directive.ParameterDirective{},
+		t.Context(), rawAnalysis, mainScope, []ParameterHint{},
 	)
 
 	assert.Empty(t, diagnostics, "CTE-body id must resolve in the CTE scope, not raise Q002 in the outer scope")
@@ -985,7 +985,7 @@ func TestTypeResolver_ResolveParameters_CTEParameterUnresolvedDefersToFlatPass(t
 	)
 
 	parameters, diagnostics := resolver.ResolveParameters(
-		t.Context(), rawAnalysis, mainScope, []*directive.ParameterDirective{},
+		t.Context(), rawAnalysis, mainScope, []ParameterHint{},
 	)
 
 	assert.Empty(t, diagnostics)
@@ -1047,7 +1047,7 @@ func TestTypeResolver_ResolveParameters_PredicateSubqueryScope(t *testing.T) {
 	)
 
 	parameters, diagnostics := resolver.ResolveParameters(
-		t.Context(), rawAnalysis, outerScope, []*directive.ParameterDirective{},
+		t.Context(), rawAnalysis, outerScope, []ParameterHint{},
 	)
 
 	assert.Empty(t, diagnostics, "subquery-local av2 must resolve in the subquery scope, no false Q001")
@@ -1095,7 +1095,7 @@ func TestTypeResolver_ResolveParameters_PredicateSubqueryUnknownAliasStillErrors
 	)
 
 	_, diagnostics := resolver.ResolveParameters(
-		t.Context(), rawAnalysis, outerScope, []*directive.ParameterDirective{},
+		t.Context(), rawAnalysis, outerScope, []ParameterHint{},
 	)
 
 	require.NotEmpty(t, diagnostics, "an unknown alias inside a predicate subquery must still raise a diagnostic")
@@ -1137,7 +1137,7 @@ func TestTypeResolver_ResolveParameters_FunctionArgument(t *testing.T) {
 	}
 	scope := NewRootScopeChain(ScopeKindQuery, testScopeRules)
 
-	parameters, diagnostics := resolver.ResolveParameters(t.Context(), rawAnalysis, scope, []*directive.ParameterDirective{})
+	parameters, diagnostics := resolver.ResolveParameters(t.Context(), rawAnalysis, scope, []ParameterHint{})
 
 	assert.Empty(t, diagnostics)
 	require.Len(t, parameters, 2)
@@ -1184,7 +1184,7 @@ func TestTypeResolver_ResolveParameters_SubqueryOverDerivedTable(t *testing.T) {
 	}
 	outerScope := NewRootScopeChain(ScopeKindQuery, testScopeRules)
 
-	parameters, diagnostics := resolver.ResolveParameters(t.Context(), rawAnalysis, outerScope, []*directive.ParameterDirective{})
+	parameters, diagnostics := resolver.ResolveParameters(t.Context(), rawAnalysis, outerScope, []ParameterHint{})
 
 	assert.Empty(t, diagnostics, "email must resolve against the derived table's projected columns")
 	require.Len(t, parameters, 1)
@@ -1232,7 +1232,7 @@ func TestTypeResolver_ResolveParameters_IndependentNestedNumberingNotSuppressed(
 	)
 
 	parameters, diagnostics := resolver.ResolveParameters(
-		t.Context(), rawAnalysis, outerScope, []*directive.ParameterDirective{},
+		t.Context(), rawAnalysis, outerScope, []ParameterHint{},
 	)
 
 	assert.Empty(t, diagnostics, "the outer parameter resolves; no false diagnostic")
@@ -1272,7 +1272,7 @@ func TestTypeResolver_ResolveParameters_SubqueryOverView(t *testing.T) {
 
 	outerScope := NewRootScopeChain(ScopeKindQuery, testScopeRules)
 	parameters, diagnostics := resolver.ResolveParameters(
-		t.Context(), rawAnalysis, outerScope, []*directive.ParameterDirective{},
+		t.Context(), rawAnalysis, outerScope, []ParameterHint{},
 	)
 
 	assert.Empty(t, diagnostics, "a subquery over a view must resolve, not raise Q001")
@@ -1319,7 +1319,7 @@ func TestTypeResolver_ResolveParameters_SubqueryOverTableValuedFunction(t *testi
 
 	outerScope := NewRootScopeChain(ScopeKindQuery, testScopeRules)
 	parameters, diagnostics := resolver.ResolveParameters(
-		t.Context(), rawAnalysis, outerScope, []*directive.ParameterDirective{},
+		t.Context(), rawAnalysis, outerScope, []ParameterHint{},
 	)
 
 	assert.Empty(t, diagnostics, "je.value from a json_each table-valued function in an EXISTS subquery must resolve in the subquery scope, no false Q001")
@@ -1357,7 +1357,7 @@ func TestTypeResolver_ResolveParameters_SubqueryOverUnknownTableValuedFunctionSt
 
 	outerScope := NewRootScopeChain(ScopeKindQuery, testScopeRules)
 	_, diagnostics := resolver.ResolveParameters(
-		t.Context(), rawAnalysis, outerScope, []*directive.ParameterDirective{},
+		t.Context(), rawAnalysis, outerScope, []ParameterHint{},
 	)
 
 	require.NotEmpty(t, diagnostics, "an unknown table-valued function must not silently resolve; je stays unresolved and a diagnostic is raised")
@@ -1427,11 +1427,11 @@ func TestResolveParameterName(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name               string
-		raw                ast.RawParameterReference
-		directiveNumberMap map[int]*directive.ParameterDirective
-		directiveNameMap   map[string]*directive.ParameterDirective
-		want               string
+		name          string
+		raw           ast.RawParameterReference
+		hintsByNumber map[int]*ParameterHint
+		hintsByName   map[string]*ParameterHint
+		want          string
 	}{
 		{
 			name: "raw name used when no directive matches",
@@ -1439,9 +1439,9 @@ func TestResolveParameterName(t *testing.T) {
 				Number: 1,
 				Name:   "user_email",
 			},
-			directiveNumberMap: map[int]*directive.ParameterDirective{},
-			directiveNameMap:   map[string]*directive.ParameterDirective{},
-			want:               "user_email",
+			hintsByNumber: map[int]*ParameterHint{},
+			hintsByName:   map[string]*ParameterHint{},
+			want:          "user_email",
 		},
 		{
 			name: "directive name map overrides raw name",
@@ -1449,9 +1449,9 @@ func TestResolveParameterName(t *testing.T) {
 				Number: 1,
 				Name:   "email",
 			},
-			directiveNumberMap: map[int]*directive.ParameterDirective{},
-			directiveNameMap: map[string]*directive.ParameterDirective{
-				"email": {Number: 1, Name: "user_email", DirectiveName: "email"},
+			hintsByNumber: map[int]*ParameterHint{},
+			hintsByName: map[string]*ParameterHint{
+				"email": {Number: 1, Name: "user_email", LookupName: "email"},
 			},
 			want: "user_email",
 		},
@@ -1460,20 +1460,20 @@ func TestResolveParameterName(t *testing.T) {
 			raw: ast.RawParameterReference{
 				Number: 1,
 			},
-			directiveNumberMap: map[int]*directive.ParameterDirective{
+			hintsByNumber: map[int]*ParameterHint{
 				1: {Number: 1, Name: "page_size"},
 			},
-			directiveNameMap: map[string]*directive.ParameterDirective{},
-			want:             "page_size",
+			hintsByName: map[string]*ParameterHint{},
+			want:        "page_size",
 		},
 		{
 			name: "default p{N} fallback when no name or directive",
 			raw: ast.RawParameterReference{
 				Number: 5,
 			},
-			directiveNumberMap: map[int]*directive.ParameterDirective{},
-			directiveNameMap:   map[string]*directive.ParameterDirective{},
-			want:               "p5",
+			hintsByNumber: map[int]*ParameterHint{},
+			hintsByName:   map[string]*ParameterHint{},
+			want:          "p5",
 		},
 		{
 			name: "raw name takes precedence over number directive",
@@ -1481,11 +1481,11 @@ func TestResolveParameterName(t *testing.T) {
 				Number: 1,
 				Name:   "from_sql",
 			},
-			directiveNumberMap: map[int]*directive.ParameterDirective{
+			hintsByNumber: map[int]*ParameterHint{
 				1: {Number: 1, Name: "from_directive"},
 			},
-			directiveNameMap: map[string]*directive.ParameterDirective{},
-			want:             "from_sql",
+			hintsByName: map[string]*ParameterHint{},
+			want:        "from_sql",
 		},
 		{
 			name: "column reference name used when no explicit name or directive",
@@ -1496,9 +1496,9 @@ func TestResolveParameterName(t *testing.T) {
 				},
 				Context: sqlmodel.ParameterContextComparison,
 			},
-			directiveNumberMap: map[int]*directive.ParameterDirective{},
-			directiveNameMap:   map[string]*directive.ParameterDirective{},
-			want:               "user_id",
+			hintsByNumber: map[int]*ParameterHint{},
+			hintsByName:   map[string]*ParameterHint{},
+			want:          "user_id",
 		},
 		{
 			name: "directive number overrides column reference name",
@@ -1509,11 +1509,11 @@ func TestResolveParameterName(t *testing.T) {
 				},
 				Context: sqlmodel.ParameterContextComparison,
 			},
-			directiveNumberMap: map[int]*directive.ParameterDirective{
+			hintsByNumber: map[int]*ParameterHint{
 				1: {Number: 1, Name: "actor"},
 			},
-			directiveNameMap: map[string]*directive.ParameterDirective{},
-			want:             "actor",
+			hintsByName: map[string]*ParameterHint{},
+			want:        "actor",
 		},
 		{
 			name: "limit context defaults to limit",
@@ -1521,9 +1521,9 @@ func TestResolveParameterName(t *testing.T) {
 				Number:  1,
 				Context: sqlmodel.ParameterContextLimit,
 			},
-			directiveNumberMap: map[int]*directive.ParameterDirective{},
-			directiveNameMap:   map[string]*directive.ParameterDirective{},
-			want:               "limit",
+			hintsByNumber: map[int]*ParameterHint{},
+			hintsByName:   map[string]*ParameterHint{},
+			want:          "limit",
 		},
 		{
 			name: "offset context defaults to offset",
@@ -1531,9 +1531,9 @@ func TestResolveParameterName(t *testing.T) {
 				Number:  1,
 				Context: sqlmodel.ParameterContextOffset,
 			},
-			directiveNumberMap: map[int]*directive.ParameterDirective{},
-			directiveNameMap:   map[string]*directive.ParameterDirective{},
-			want:               "offset",
+			hintsByNumber: map[int]*ParameterHint{},
+			hintsByName:   map[string]*ParameterHint{},
+			want:          "offset",
 		},
 		{
 			name: "function argument context falls through to pN when no column reference",
@@ -1541,9 +1541,9 @@ func TestResolveParameterName(t *testing.T) {
 				Number:  3,
 				Context: sqlmodel.ParameterContextFunctionArgument,
 			},
-			directiveNumberMap: map[int]*directive.ParameterDirective{},
-			directiveNameMap:   map[string]*directive.ParameterDirective{},
-			want:               "p3",
+			hintsByNumber: map[int]*ParameterHint{},
+			hintsByName:   map[string]*ParameterHint{},
+			want:          "p3",
 		},
 		{
 			name: "function argument takes the signature's argument name",
@@ -1553,9 +1553,9 @@ func TestResolveParameterName(t *testing.T) {
 				EnclosingFunctionName: "scale_price",
 				ArgumentOrdinal:       1,
 			},
-			directiveNumberMap: map[int]*directive.ParameterDirective{},
-			directiveNameMap:   map[string]*directive.ParameterDirective{},
-			want:               "factor",
+			hintsByNumber: map[int]*ParameterHint{},
+			hintsByName:   map[string]*ParameterHint{},
+			want:          "factor",
 		},
 		{
 			name: "a schema-qualified call takes its schema's argument name",
@@ -1565,9 +1565,9 @@ func TestResolveParameterName(t *testing.T) {
 				EnclosingFunctionName: "public.scale_price",
 				ArgumentOrdinal:       0,
 			},
-			directiveNumberMap: map[int]*directive.ParameterDirective{},
-			directiveNameMap:   map[string]*directive.ParameterDirective{},
-			want:               "amount",
+			hintsByNumber: map[int]*ParameterHint{},
+			hintsByName:   map[string]*ParameterHint{},
+			want:          "amount",
 		},
 		{
 			name: "overloads that disagree on the name fall back to pN",
@@ -1577,9 +1577,9 @@ func TestResolveParameterName(t *testing.T) {
 				EnclosingFunctionName: "describe",
 				ArgumentOrdinal:       0,
 			},
-			directiveNumberMap: map[int]*directive.ParameterDirective{},
-			directiveNameMap:   map[string]*directive.ParameterDirective{},
-			want:               "p2",
+			hintsByNumber: map[int]*ParameterHint{},
+			hintsByName:   map[string]*ParameterHint{},
+			want:          "p2",
 		},
 		{
 			name: "an unnamed signature argument falls back to pN",
@@ -1589,9 +1589,9 @@ func TestResolveParameterName(t *testing.T) {
 				EnclosingFunctionName: "p1",
 				ArgumentOrdinal:       0,
 			},
-			directiveNumberMap: map[int]*directive.ParameterDirective{},
-			directiveNameMap:   map[string]*directive.ParameterDirective{},
-			want:               "p4",
+			hintsByNumber: map[int]*ParameterHint{},
+			hintsByName:   map[string]*ParameterHint{},
+			want:          "p4",
 		},
 		{
 			name: "a directive outranks the signature's argument name",
@@ -1601,9 +1601,9 @@ func TestResolveParameterName(t *testing.T) {
 				EnclosingFunctionName: "scale_price",
 				ArgumentOrdinal:       1,
 			},
-			directiveNumberMap: map[int]*directive.ParameterDirective{1: {Number: 1, Name: "multiplier"}},
-			directiveNameMap:   map[string]*directive.ParameterDirective{},
-			want:               "multiplier",
+			hintsByNumber: map[int]*ParameterHint{1: {Number: 1, Name: "multiplier"}},
+			hintsByName:   map[string]*ParameterHint{},
+			want:          "multiplier",
 		},
 	}
 
@@ -1611,7 +1611,7 @@ func TestResolveParameterName(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
 
-			got := signatureNamingResolver().parameterName(testCase.raw, testCase.directiveNumberMap, testCase.directiveNameMap)
+			got := signatureNamingResolver().parameterName(testCase.raw, testCase.hintsByNumber, testCase.hintsByName)
 			assert.Equal(t, testCase.want, got)
 		})
 	}
@@ -1759,28 +1759,28 @@ func TestFindColumnInCatalogue(t *testing.T) {
 
 	t.Run("nil catalogue returns false", func(t *testing.T) {
 		t.Parallel()
-		resolver := &TypeResolver{}
+		resolver := &TypeResolver{Resolver: &Resolver{}}
 		_, ok := resolver.findColumnInCatalogue(&ast.ColumnReference{ColumnName: "id"})
 		assert.False(t, ok)
 	})
 
 	t.Run("nil reference returns false", func(t *testing.T) {
 		t.Parallel()
-		resolver := &TypeResolver{catalogue: fakedialect.NewCatalogue("public")}
+		resolver := &TypeResolver{Resolver: &Resolver{catalogue: fakedialect.NewCatalogue("public")}}
 		_, ok := resolver.findColumnInCatalogue(nil)
 		assert.False(t, ok)
 	})
 
 	t.Run("empty column name returns false", func(t *testing.T) {
 		t.Parallel()
-		resolver := &TypeResolver{catalogue: fakedialect.NewCatalogue("public")}
+		resolver := &TypeResolver{Resolver: &Resolver{catalogue: fakedialect.NewCatalogue("public")}}
 		_, ok := resolver.findColumnInCatalogue(&ast.ColumnReference{})
 		assert.False(t, ok)
 	})
 
 	t.Run("empty schemas return false", func(t *testing.T) {
 		t.Parallel()
-		resolver := &TypeResolver{catalogue: fakedialect.NewCatalogue("public")}
+		resolver := &TypeResolver{Resolver: &Resolver{catalogue: fakedialect.NewCatalogue("public")}}
 		_, ok := resolver.findColumnInCatalogue(&ast.ColumnReference{ColumnName: "id"})
 		assert.False(t, ok)
 	})
@@ -1789,7 +1789,7 @@ func TestFindColumnInCatalogue(t *testing.T) {
 		t.Parallel()
 		catalogue := fakedialect.NewCatalogue("public")
 		catalogue.Schemas["public"].Tables["users"] = fakedialect.NewTable("users", intColumn("id", false), textColumn("name", false))
-		resolver := &TypeResolver{catalogue: catalogue}
+		resolver := &TypeResolver{Resolver: &Resolver{catalogue: catalogue}}
 		match, ok := resolver.findColumnInCatalogue(&ast.ColumnReference{ColumnName: "name"})
 		require.True(t, ok)
 		assert.Equal(t, "text", match.sqlType.EngineName)
@@ -1805,7 +1805,7 @@ func TestFindColumnInCatalogue(t *testing.T) {
 			IsArray:         true,
 			ArrayDimensions: 1,
 		})
-		resolver := &TypeResolver{catalogue: catalogue}
+		resolver := &TypeResolver{Resolver: &Resolver{catalogue: catalogue}}
 		match, ok := resolver.findColumnInCatalogue(&ast.ColumnReference{ColumnName: "tags"})
 		require.True(t, ok)
 
@@ -1819,7 +1819,7 @@ func TestFindColumnInCatalogue(t *testing.T) {
 		t.Parallel()
 		catalogue := fakedialect.NewCatalogue("public")
 		catalogue.Schemas["public"].Tables["users"] = fakedialect.NewTable("users", textColumn("email", true))
-		resolver := &TypeResolver{catalogue: catalogue}
+		resolver := &TypeResolver{Resolver: &Resolver{catalogue: catalogue}}
 		match, ok := resolver.findColumnInCatalogue(&ast.ColumnReference{ColumnName: "email"})
 		require.True(t, ok)
 		assert.True(t, match.nullable)
@@ -1830,7 +1830,7 @@ func TestFindColumnInCatalogue(t *testing.T) {
 		catalogue := fakedialect.NewCatalogue("public")
 		catalogue.Schemas["public"].Tables["users"] = fakedialect.NewTable("users", intColumn("id", false))
 		catalogue.Schemas["public"].Tables["orders"] = fakedialect.NewTable("orders", intColumn("id", false))
-		resolver := &TypeResolver{catalogue: catalogue}
+		resolver := &TypeResolver{Resolver: &Resolver{catalogue: catalogue}}
 		_, ok := resolver.findColumnInCatalogue(&ast.ColumnReference{ColumnName: "id"})
 		assert.False(t, ok)
 	})
@@ -1840,7 +1840,7 @@ func TestFindColumnInCatalogue(t *testing.T) {
 		catalogue := fakedialect.NewCatalogue("public")
 		catalogue.Schemas["public"].Tables["users"] = fakedialect.NewTable("users", textColumn("email", false))
 		catalogue.Schemas["public"].Tables["accounts"] = fakedialect.NewTable("accounts", textColumn("email", true))
-		resolver := &TypeResolver{catalogue: catalogue}
+		resolver := &TypeResolver{Resolver: &Resolver{catalogue: catalogue}}
 		match, ok := resolver.findColumnInCatalogue(&ast.ColumnReference{
 			TableAlias: "users",
 			ColumnName: "email",
@@ -1853,7 +1853,7 @@ func TestFindColumnInCatalogue(t *testing.T) {
 		t.Parallel()
 		catalogue := fakedialect.NewCatalogue("public")
 		catalogue.Schemas["public"].Tables["users"] = fakedialect.NewTable("users", textColumn("email", false))
-		resolver := &TypeResolver{catalogue: catalogue}
+		resolver := &TypeResolver{Resolver: &Resolver{catalogue: catalogue}}
 		_, ok := resolver.findColumnInCatalogue(&ast.ColumnReference{
 			TableAlias: "ghost",
 			ColumnName: "email",
@@ -1865,7 +1865,7 @@ func TestFindColumnInCatalogue(t *testing.T) {
 		t.Parallel()
 		catalogue := fakedialect.NewCatalogue("public")
 		catalogue.Schemas["public"].Tables["users"] = fakedialect.NewTable("users", textColumn("Email", false))
-		resolver := &TypeResolver{catalogue: catalogue}
+		resolver := &TypeResolver{Resolver: &Resolver{catalogue: catalogue}}
 		_, ok := resolver.findColumnInCatalogue(&ast.ColumnReference{ColumnName: "EMAIL"})
 		assert.True(t, ok)
 	})
@@ -1874,7 +1874,7 @@ func TestFindColumnInCatalogue(t *testing.T) {
 		t.Parallel()
 		catalogue := fakedialect.NewCatalogue("public")
 		catalogue.Schemas["public"].Tables["Users"] = fakedialect.NewTable("Users", textColumn("email", false))
-		resolver := &TypeResolver{catalogue: catalogue}
+		resolver := &TypeResolver{Resolver: &Resolver{catalogue: catalogue}}
 		_, ok := resolver.findColumnInCatalogue(&ast.ColumnReference{
 			TableAlias: "USERS",
 			ColumnName: "email",
@@ -1888,7 +1888,7 @@ func TestFindColumnInCatalogue(t *testing.T) {
 		for index, name := range []string{"a", "b", "c", "d", "e"} {
 			catalogue.Schemas["public"].Tables[name] = fakedialect.NewTable(name, intColumn("id", index%2 == 0))
 		}
-		resolver := &TypeResolver{catalogue: catalogue}
+		resolver := &TypeResolver{Resolver: &Resolver{catalogue: catalogue}}
 		_, ok := resolver.findColumnInCatalogue(&ast.ColumnReference{ColumnName: "id"})
 		assert.False(t, ok, "five tables share id; lookup must reject as ambiguous")
 	})
@@ -1898,7 +1898,7 @@ func TestFindColumnInCatalogue(t *testing.T) {
 		catalogue := fakedialect.NewCatalogue("public")
 		catalogue.Schemas["empty"] = nil
 		catalogue.Schemas["public"].Tables["users"] = fakedialect.NewTable("users", intColumn("id", false))
-		resolver := &TypeResolver{catalogue: catalogue}
+		resolver := &TypeResolver{Resolver: &Resolver{catalogue: catalogue}}
 		_, ok := resolver.findColumnInCatalogue(&ast.ColumnReference{ColumnName: "id"})
 		assert.True(t, ok)
 	})
@@ -1908,7 +1908,7 @@ func TestFindColumnInCatalogue(t *testing.T) {
 		catalogue := fakedialect.NewCatalogue("public")
 		catalogue.Schemas["public"].Tables["ghost"] = nil
 		catalogue.Schemas["public"].Tables["users"] = fakedialect.NewTable("users", intColumn("id", false))
-		resolver := &TypeResolver{catalogue: catalogue}
+		resolver := &TypeResolver{Resolver: &Resolver{catalogue: catalogue}}
 		_, ok := resolver.findColumnInCatalogue(&ast.ColumnReference{ColumnName: "id"})
 		assert.True(t, ok)
 	})
@@ -2034,12 +2034,12 @@ func TestApplyDirectiveKind(t *testing.T) {
 
 	tests := []struct {
 		name            string
-		directive       *directive.ParameterDirective
+		directive       ParameterHint
 		assertParameter func(t *testing.T, parameter *sqlmodel.QueryParameter)
 	}{
 		{
 			name: "optional sets nullable and isOptional",
-			directive: &directive.ParameterDirective{
+			directive: ParameterHint{
 				Number:     1,
 				Name:       "filter",
 				IsOptional: true,
@@ -2052,7 +2052,7 @@ func TestApplyDirectiveKind(t *testing.T) {
 		},
 		{
 			name: "slice sets isSlice",
-			directive: &directive.ParameterDirective{
+			directive: ParameterHint{
 				Number:  1,
 				Name:    "ids",
 				IsSlice: true,
@@ -2064,7 +2064,7 @@ func TestApplyDirectiveKind(t *testing.T) {
 		},
 		{
 			name: "sortable sets columns from directive",
-			directive: &directive.ParameterDirective{
+			directive: ParameterHint{
 				Number:  1,
 				Name:    "sort",
 				Kind:    sqlmodel.ParameterDirectiveSortable,
@@ -2078,7 +2078,7 @@ func TestApplyDirectiveKind(t *testing.T) {
 		},
 		{
 			name: "default and max populate limit bounds",
-			directive: &directive.ParameterDirective{
+			directive: ParameterHint{
 				Number:       1,
 				Name:         "page_size",
 				DefaultValue: new(20),
@@ -2094,7 +2094,7 @@ func TestApplyDirectiveKind(t *testing.T) {
 		},
 		{
 			name: "param kind makes no special modification",
-			directive: &directive.ParameterDirective{
+			directive: ParameterHint{
 				Number: 1,
 				Name:   "value",
 				Kind:   sqlmodel.ParameterDirectiveParam,
@@ -2120,9 +2120,10 @@ func TestApplyDirectiveKind(t *testing.T) {
 			if testCase.directive.Kind != sqlmodel.ParameterDirectiveSortable {
 				parameterTypes[testCase.directive.Number] = &sqlmodel.QueryParameter{Number: testCase.directive.Number}
 			}
-			resolver.applyParameterDirectives(parameterTypes, []*directive.ParameterDirective{testCase.directive})
+			hints := []ParameterHint{testCase.directive}
+			resolver.applyParameterHints(parameterTypes, hints)
 
-			parameter, ok := parameterTypes[testCase.directive.Number]
+			parameter, ok := parameterTypes[hints[0].Number]
 			require.True(t, ok, "expected a parameter for number %d", testCase.directive.Number)
 			testCase.assertParameter(t, parameter)
 		})
@@ -2364,7 +2365,7 @@ func TestApplyParameterDirectives(t *testing.T) {
 			},
 		}
 
-		resolver.applyParameterDirectives(parameterTypes, []*directive.ParameterDirective{
+		resolver.applyParameterHints(parameterTypes, []ParameterHint{
 			{
 				Number:   1,
 				Name:     "user_id",
@@ -2384,7 +2385,7 @@ func TestApplyParameterDirectives(t *testing.T) {
 		resolver := newTestTypeResolver()
 		parameterTypes := map[int]*sqlmodel.QueryParameter{}
 
-		resolver.applyParameterDirectives(parameterTypes, []*directive.ParameterDirective{
+		resolver.applyParameterHints(parameterTypes, []ParameterHint{
 			{
 				Number: 2,
 				Name:   "skip",
@@ -2400,7 +2401,7 @@ func TestApplyParameterDirectives(t *testing.T) {
 		resolver := newTestTypeResolver()
 		parameterTypes := map[int]*sqlmodel.QueryParameter{}
 
-		resolver.applyParameterDirectives(parameterTypes, []*directive.ParameterDirective{
+		resolver.applyParameterHints(parameterTypes, []ParameterHint{
 			{
 				Name:    "sort",
 				Kind:    sqlmodel.ParameterDirectiveSortable,
@@ -2432,7 +2433,7 @@ func TestApplyParameterDirectives(t *testing.T) {
 			},
 		}
 
-		resolver.applyParameterDirectives(parameterTypes, []*directive.ParameterDirective{
+		resolver.applyParameterHints(parameterTypes, []ParameterHint{
 			{
 				Number:   1,
 				Name:     "user_id",
@@ -2700,7 +2701,7 @@ func TestApplyCastColumnSource(t *testing.T) {
 		t.Parallel()
 		output := &sqlmodel.OutputColumn{}
 
-		applyCastColumnSource(output, &ast.CastExpression{Inner: resolverColumnRef("wm", "version_role_id")}, resolverMemberScope())
+		newTestTypeResolver().applyCastColumnSource(output, &ast.CastExpression{Inner: resolverColumnRef("wm", "version_role_id")}, resolverMemberScope())
 
 		assert.Equal(t, "version_role_id", output.SourceColumn)
 		assert.Equal(t, "workspace_members_with_latest_version", output.SourceTable)
@@ -2711,7 +2712,7 @@ func TestApplyCastColumnSource(t *testing.T) {
 		t.Parallel()
 		output := &sqlmodel.OutputColumn{}
 
-		applyCastColumnSource(output, &ast.CastExpression{Inner: &ast.FunctionCallExpression{FunctionName: "now"}}, resolverMemberScope())
+		newTestTypeResolver().applyCastColumnSource(output, &ast.CastExpression{Inner: &ast.FunctionCallExpression{FunctionName: "now"}}, resolverMemberScope())
 
 		assert.Empty(t, output.SourceColumn)
 		assert.Empty(t, output.SourceTable)
@@ -2721,7 +2722,7 @@ func TestApplyCastColumnSource(t *testing.T) {
 		t.Parallel()
 		output := &sqlmodel.OutputColumn{}
 
-		applyCastColumnSource(output, &ast.CastExpression{Inner: resolverColumnRef("wm", "nonexistent")}, resolverMemberScope())
+		newTestTypeResolver().applyCastColumnSource(output, &ast.CastExpression{Inner: resolverColumnRef("wm", "nonexistent")}, resolverMemberScope())
 
 		assert.Empty(t, output.SourceColumn)
 	})
@@ -2949,10 +2950,10 @@ func TestColumnSpanFindsTheNamedReference(t *testing.T) {
 func TestLocateColumnProblemPlacesOnlyUnplacedProblems(t *testing.T) {
 	t.Parallel()
 
-	resolver := &TypeResolver{clauseExpressions: []ast.ClauseExpression{{
+	resolver := &TypeResolver{params: &parameterFacts{clauseExpressions: []ast.ClauseExpression{{
 		Expression: &ast.ColumnRefExpression{TableAlias: "", ColumnName: "titel", Span: ast.Span{Start: 12, End: 17}},
 		Clause:     ast.ClauseWhere,
-	}}}
+	}}}}
 	reference := &ast.ColumnReference{TableAlias: "", ColumnName: "titel"}
 
 	problem := newError(diag.CodeUnknownColumn, "unknown column %q", "titel")
@@ -2986,7 +2987,7 @@ func TestTypeResolver_ResolveParameters_ReportsAnUnknownInsertTargetOnce(t *test
 	}
 
 	_, diagnostics := resolver.ResolveParameters(
-		t.Context(), rawAnalysis, NewRootScopeChain(ScopeKindQuery, testScopeRules), []*directive.ParameterDirective{},
+		t.Context(), rawAnalysis, NewRootScopeChain(ScopeKindQuery, testScopeRules), []ParameterHint{},
 	)
 
 	require.Len(t, diagnostics, 1, "one unknown qualifier is one problem: %v", diagnostics)
@@ -3000,8 +3001,8 @@ func newOverrideTestResolver(t *testing.T) (*TypeResolver, *ScopeChain) {
 	text := sqlmodel.NewSQLType(sqlmodel.TypeCategoryText, "text")
 	table := fakedialect.NewTable("hosts",
 		sqlmodel.Column{Name: "id", SQLType: sqlmodel.NewIntegerType("int4", 32, false)},
-		sqlmodel.Column{Name: "addr", SQLType: address, GoTypeOverride: &sqlmodel.GoType{Package: "example.com/net", Name: "Addr"}},
-		sqlmodel.Column{Name: "label", SQLType: text, GoTypeOverride: &sqlmodel.GoType{Package: "example.com/net", Name: "Label"}},
+		sqlmodel.Column{Name: "addr", SQLType: address, Declaration: &sqlmodel.TypeDeclaration{Text: "example.com/net.Addr"}},
+		sqlmodel.Column{Name: "label", SQLType: text, Declaration: &sqlmodel.TypeDeclaration{Text: "example.com/net.Label"}},
 		sqlmodel.Column{Name: "crew", SQLType: listOf(text)},
 	)
 	catalogue := fakedialect.NewCatalogue("public")
@@ -3147,8 +3148,8 @@ func TestAColumnOverrideReachesAParameterDeclaringTheColumnsType(t *testing.T) {
 			got := make([]string, 0, len(parameters))
 			for index := range parameters {
 				override := ""
-				if parameters[index].GoTypeOverride != nil {
-					override = parameters[index].GoTypeOverride.Name
+				if parameters[index].Declaration != nil {
+					override = strings.TrimPrefix(parameters[index].Declaration.Text, "example.com/net.")
 				}
 				got = append(got, override)
 			}
@@ -3179,8 +3180,8 @@ func TestAColumnOverrideReachesADeclaredParameterInACTEBody(t *testing.T) {
 	parameters, _ := resolver.ResolveParameters(t.Context(), analysis, scope, nil)
 
 	require.Len(t, parameters, 1)
-	require.NotNil(t, parameters[0].GoTypeOverride)
-	require.Equal(t, "Addr", parameters[0].GoTypeOverride.Name)
+	require.NotNil(t, parameters[0].Declaration)
+	require.Equal(t, "example.com/net.Addr", parameters[0].Declaration.Text)
 }
 
 func TestReadsAsComputedTime(t *testing.T) {

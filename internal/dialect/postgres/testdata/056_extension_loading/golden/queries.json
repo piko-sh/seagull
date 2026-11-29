@@ -13,6 +13,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "tokens",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "uuid",
           "EngineName": "uuid"
@@ -23,6 +30,13 @@
       },
       {
         "Name": "value",
+        "Origin": {
+          "Column": "value",
+          "Table": {
+            "Name": "tokens",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -38,6 +52,13 @@
         "Kind": "none",
         "Name": "value",
         "Number": 1,
+        "Origin": {
+          "Column": "value",
+          "Table": {
+            "Name": "tokens",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"

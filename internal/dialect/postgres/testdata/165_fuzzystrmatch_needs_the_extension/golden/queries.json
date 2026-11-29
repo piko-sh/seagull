@@ -1,0 +1,44 @@
+[
+  {
+    "Command": "many",
+    "Filename": "people2.sql",
+    "Line": 1,
+    "Name": "Matches",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "people",
+            "Schema": "public"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int8",
+          "Width": 64
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "people",
+        "SourceTable": "people"
+      },
+      {
+        "Name": "distance",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "unknown"
+        }
+      },
+      {
+        "Name": "sound",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "unknown"
+        }
+      }
+    ],
+    "SQL": "-- sgl.query(name: Matches, command: many)\nSELECT id, levenshtein(surname, 'smith') AS distance, soundex(surname) AS sound FROM people;",
+    "Template": "SELECT ⟨c0:id⟩, ⟨c1 aliased:levenshtein(surname, 'smith')⟩ AS distance, ⟨c2 aliased:soundex(surname)⟩ AS sound FROM people;"
+  }
+]

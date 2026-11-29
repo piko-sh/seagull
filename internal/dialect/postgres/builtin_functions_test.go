@@ -82,8 +82,8 @@ func TestBuiltinFunctionCatalogueKeepsEverySignature(t *testing.T) {
 		signatures += len(overloads)
 	}
 
-	require.Len(t, functions, 334)
-	require.Equal(t, 451, signatures)
+	require.Len(t, functions, 331)
+	require.Equal(t, 449, signatures)
 }
 
 func TestArrayToJSONRendersAnArrayAsJSON(t *testing.T) {
@@ -103,7 +103,7 @@ func TestBuiltinFunctionsResolveThroughExtraTypes(t *testing.T) {
 	t.Parallel()
 
 	override := sqlmodel.NewSQLType(sqlmodel.TypeCategoryText, "custom_text")
-	functions := New(WithExtraTypes(map[string]sqlmodel.SQLType{"text": override})).BuiltinFunctions().Functions
+	functions := New(Options.WithExtraTypes(map[string]sqlmodel.SQLType{"text": override})).BuiltinFunctions().Functions
 
 	require.Equal(t, override, functions["upper"][0].ReturnType)
 	require.Equal(t, sqlmodel.FunctionNullableReturnsNullOnNull, functions["upper"][0].NullableBehaviour)

@@ -57,9 +57,16 @@ func TestASetOfTheSearchPathReplaysAsTheSearchPath(t *testing.T) {
 			mutation := applyDDL(t, testCase.sql)
 
 			require.NotNil(t, mutation)
-			require.Equal(t, testCase.wantKind, mutation.Kind)
-			require.Equal(t, testCase.wantSchema, mutation.SearchPath)
-			require.Equal(t, testCase.wantLocal, mutation.Local)
+			require.Equal(t, testCase.wantKind, mutation.Kind())
+			switch op := mutation.Op.(type) {
+			case *ast.SetSearchPath:
+				require.Equal(t, testCase.wantSchema, op.Schemas)
+				require.Equal(t, testCase.wantLocal, op.Local)
+			case *ast.ResetSearchPath:
+				require.Equal(t, testCase.wantLocal, op.Local)
+			default:
+				t.Fatalf("unexpected search path operation %T", op)
+			}
 		})
 	}
 }

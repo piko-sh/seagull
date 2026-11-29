@@ -117,7 +117,7 @@ func TestOrderByAddsRows(t *testing.T) {
 			}
 			resolver.ResolveProjection(t.Context(), analysis.OutputColumns, nil, scope)
 
-			require.Equal(t, testCase.expected, resolver.OrderByAddsRows(t.Context(), analysis, scope))
+			require.Equal(t, testCase.expected, resolver.ResolveQuery(t.Context(), analysis, scope).OrderByAddsRows)
 		})
 	}
 }
@@ -129,15 +129,15 @@ func TestOrderByAddsRowsLeavesTheResolverAsItFoundIt(t *testing.T) {
 	scope := NewRootScopeChain(ScopeKindQuery, testScopeRules)
 	scope.AddTable(ast.TableReference{Name: "items"}, ast.JoinInner, items)
 	enclosingCall := call("lower", column("name"))
-	resolver.resolvedCalls = map[*ast.FunctionCallExpression]resolvedCall{enclosingCall: {aggregate: true}}
+	resolver.query.calls[enclosingCall] = resolvedCall{aggregate: true}
 	analysis := &ast.RawQueryAnalysis{ClauseExpressions: []ast.ClauseExpression{
 		{Clause: ast.ClauseOrderBy, Expression: call("lower", column("missing"))},
 		{Clause: ast.ClauseOrderBy, Expression: call("generate_series")},
 	}}
 
-	require.True(t, resolver.OrderByAddsRows(t.Context(), analysis, scope))
-	require.Empty(t, resolver.takeNotices())
-	require.Equal(t, map[*ast.FunctionCallExpression]resolvedCall{enclosingCall: {aggregate: true}}, resolver.resolvedCalls)
+	require.True(t, resolver.ResolveQuery(t.Context(), analysis, scope).OrderByAddsRows)
+	require.Empty(t, resolver.noted())
+	require.Equal(t, resolvedCall{aggregate: true}, resolver.query.calls[enclosingCall])
 }
 
 func TestOrderByAddsRowsIsFalseWithoutAQueryOrOnceInterrupted(t *testing.T) {
@@ -171,7 +171,7 @@ func TestOrderByAddsRowsIsFalseWithoutAQueryOrOnceInterrupted(t *testing.T) {
 			scope := NewRootScopeChain(ScopeKindQuery, testScopeRules)
 			scope.AddTable(ast.TableReference{Name: "items"}, ast.JoinInner, items)
 
-			require.False(t, resolver.OrderByAddsRows(ctx, testCase.analysis, scope))
+			require.False(t, resolver.ResolveQuery(ctx, testCase.analysis, scope).OrderByAddsRows)
 		})
 	}
 }

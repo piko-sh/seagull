@@ -67,17 +67,19 @@ var structuredSpanChecks = []func(*spanCorpus, spanSubject) []string{
 // Takes newDialect (func() dialect.DialectPort) which creates an isolated engine.
 func FuzzStructuredQuery(f *testing.F, newDialect func() dialect.DialectPort) {
 	f.Helper()
-	name := newDialect().Info().Name
-	for _, seed := range slices.Concat(fuzzcase.Seeds(name), fuzzcase.ScenarioSeeds(name), fuzzcase.HistorySeeds(name),
-		fuzzcase.CommandSeeds(name), fuzzcase.RejectionSeeds()) {
-		f.Add(seed)
-	}
+	info := newDialect().Info()
+	name := info.Name
+	storedTypes := addStructuredQuerySeeds(f, &info)
 	f.Fuzz(func(t *testing.T, data []byte) {
 		if scenario, ok := fuzzcase.DecodeScenario(name, data); ok {
 			checkScenarioGeneration(t, newDialect, scenario)
 			return
 		}
 		if history, ok := fuzzcase.DecodeHistory(name, data); ok {
+			checkDeclaredTypeOwner(t, newDialect, name, data)
+			if storedTypes {
+				checkStoredTypeHistory(t, newDialect, name, data)
+			}
 			checkScenarioGeneration(t, newDialect, history.Direct)
 			scenario := history.Direct
 			scenario.Schema = append(append([]string(nil), history.Initial...), history.Steps...)
@@ -98,6 +100,32 @@ func FuzzStructuredQuery(f *testing.F, newDialect func() dialect.DialectPort) {
 		}
 		checkStructuredQuery(t, newDialect, model)
 	})
+}
+
+// addStructuredQuerySeeds registers the structured histories in their corpus order.
+//
+// Takes f (*testing.F) which receives the seeds.
+// Takes info (*dialect.Info) which describes the dialect and its server version.
+//
+// Returns bool which is true when the stored-type histories apply to the dialect.
+func addStructuredQuerySeeds(f *testing.F, info *dialect.Info) bool {
+	f.Helper()
+	name := info.Name
+	addDeclaredTypeSeeds(f, name)
+	storedTypes := addStoredTypeSeeds(f, info)
+	for _, seed := range slices.Concat(fuzzcase.Seeds(name), fuzzcase.ScenarioSeeds(name), fuzzcase.HistorySeeds(name),
+		fuzzcase.CommandSeeds(name), fuzzcase.RejectionSeeds()) {
+		f.Add(seed)
+	}
+	if storedTypes {
+		for _, variant := range []byte{
+			0, postgresIdentifierLimit - identifierPrefixLength, identifierUTF8 | 1,
+			identifierQuoted | 2, identifierQuoted | identifierUTF8 | 2,
+		} {
+			f.Add([]byte{fuzzcase.HistoryVersion, storedIdentifierHistory, storedTypeHistory, variant})
+		}
+	}
+	return storedTypes
 }
 
 // checkStructuredQuery checks analysis, source spans and metamorphic equivalence.
@@ -256,11 +284,10 @@ func structuredFilesGeneration(ctx context.Context, t *testing.T, engine dialect
 func checkIndependentQueryOrder(ctx context.Context, t *testing.T, newDialect func() dialect.DialectPort, model fuzzcase.Model) {
 	t.Helper()
 	query := model.Query()
-	first := query.SQL
-	second := strings.Replace(first, "name: FuzzQuery", "name: OtherQuery", 1)
+	second := strings.Replace(query.SQL, "name: FuzzQuery", "name: OtherQuery", 1)
 	firstFile, secondFile := path.Join(queryDirectory, "a.sql"), path.Join(queryDirectory, "b.sql")
-	before := structuredFilesGeneration(ctx, t, newDialect(), model, map[string]string{firstFile: first, secondFile: second})
-	after := structuredFilesGeneration(ctx, t, newDialect(), model, map[string]string{firstFile: second, secondFile: first})
+	before := structuredFilesGeneration(ctx, t, newDialect(), model, map[string]string{firstFile: query.SQL, secondFile: second})
+	after := structuredFilesGeneration(ctx, t, newDialect(), model, map[string]string{firstFile: second, secondFile: query.SQL})
 	if len(before.Report.Queries) != 2 || len(after.Report.Queries) != 2 || len(before.Result.Files) == 0 || len(after.Result.Files) == 0 {
 		t.Fatal("independent query files did not reach their oracle")
 	}
@@ -328,12 +355,9 @@ func sameTransformedQueryMeaning(left, right *sqlmodel.AnalysedQuery) bool {
 // Returns app.Input which reads the files from their usual directories.
 func fuzzInput(files fs.FS) app.Input {
 	return app.Input{
-		Package:      fuzzPackageName,
-		PackagePath:  "",
-		Queries:      nil,
-		Migrations:   files,
-		MigrationDir: migrationDirectory,
-		QueryDir:     queryDirectory,
+		AnalysisInput: app.AnalysisInput{Queries: nil, Migrations: files, MigrationDir: migrationDirectory, QueryDir: queryDirectory},
+		Package:       fuzzPackageName,
+		PackagePath:   "",
 	}
 }
 
@@ -373,6 +397,10 @@ func FuzzGenerateFiles(f *testing.F, newDialect func() dialect.DialectPort, dire
 		}
 	}
 	f.Add([]byte(`{"version":1,"files":[{"name":"migrations/001_empty.up.sql","sql":""}]}`))
+	f.Add([]byte(`{"version":1,"files":[
+		{"name":"migrations/001_shared.up.sql","sql":"CREATE TABLE ;"},
+		{"name":"queries/001_shared.up.sql","sql":"-- sgl.query(Broken, one)\nSELECT 'unterminated;"}
+	]}`))
 	f.Fuzz(func(t *testing.T, data []byte) {
 		bundle, err := fuzzcase.DecodeBundle(data)
 		if err != nil {
@@ -465,7 +493,7 @@ func readFuzzBundle(t testing.TB, directory string) fuzzcase.Bundle {
 		t.Fatal(err)
 	}
 	defer root.Close()
-	bundle := fuzzcase.Bundle{Version: fuzzcase.Version, Origin: directory, Files: nil, Functions: nil}
+	bundle := fuzzcase.Bundle{Version: fuzzcase.BundleVersion, Origin: directory, Files: nil, Functions: nil}
 	files := root.FS()
 	for _, subdirectory := range []string{migrationDirectory, queryDirectory} {
 		names, err := fs.Glob(files, subdirectory+"/*.sql")

@@ -26,14 +26,15 @@ import (
 	"seagull.sh/seagull/internal/dialect/ast"
 	"seagull.sh/seagull/internal/dialect/dialectkit"
 	"seagull.sh/seagull/internal/dialect/postgres/pgext"
+	"seagull.sh/seagull/internal/sqlmodel"
 )
 
 var (
 	// timescaleReloptionMap maps a lower-cased `timescaledb.*` reloption key to its
 	// TIMESCALE_* EngineSpecific key.
 	//
-	// Centralising the mapping as a package-level table keeps the registration declarative;
-	// adding a new reloption is a single map entry rather than another case arm. Keys are
+	// Centralising the mapping as a package-level table keeps the registration declarative,
+	// so adding a new reloption is a single map entry rather than another case arm. Keys are
 	// stored lower-cased so the lookup helper can compare without allocating a normalised
 	// key on every call.
 	//
@@ -42,8 +43,8 @@ var (
 	// keys (`timescaledb.enable_columnstore`, `timescaledb.segmentby`,
 	// `timescaledb.orderby`) so reloption bodies produced by either generation of the
 	// toolkit lift into the same EngineSpecific surface. Downstream consumers should treat
-	// the columnstore and compression keys as semantically equivalent; the legacy keys are
-	// preserved verbatim where they appeared in the SQL.
+	// the columnstore and compression keys as semantically equivalent, and the legacy keys
+	// are preserved verbatim where they appeared in the SQL.
 	timescaleReloptionMap = map[string]string{
 		"timescaledb.continuous":                   "TIMESCALE_CONTINUOUS_FLAG",
 		"timescaledb.materialized_only":            "TIMESCALE_MATERIALIZED_ONLY",
@@ -72,10 +73,10 @@ var (
 // Takes p (pgext.ParserContext) which is the parser context positioned at the CREATE
 // keyword.
 //
-// Returns *ast.CatalogueMutation which is a MutationCreateView carrying the
+// Returns *ast.SchemaChange which is a MutationCreateView carrying the
 // continuous-aggregate marker in EngineSpecific.
 // Returns error when the statement cannot be parsed.
-func parseCreateContinuousAggregate(p pgext.ParserContext) (*ast.CatalogueMutation, error) {
+func parseCreateContinuousAggregate(p pgext.ParserContext) (*ast.SchemaChange, error) {
 	if err := p.ExpectKeyword("CREATE"); err != nil {
 		return nil, err
 	}
@@ -98,14 +99,16 @@ func parseCreateContinuousAggregate(p pgext.ParserContext) (*ast.CatalogueMutati
 		return nil, fmt.Errorf("continuous aggregate name: %w", err)
 	}
 
-	mutation := ast.NewCatalogueMutation(ast.MutationCreateView, schema, name, ast.WithEngineSpecific(map[string]string{
+	view := ast.NewCreateView(sqlmodel.TableName{Schema: schema, Name: name})
+	view.EngineSpecific = map[string]string{
 		"TIMESCALE_CONTINUOUS_AGGREGATE": literalTrue,
-	}))
+	}
+	mutation := ast.NewSchemaChange(view)
 	if ifNotExists {
-		mutation.EngineSpecific["TIMESCALE_IF_NOT_EXISTS"] = literalTrue
+		view.EngineSpecific["TIMESCALE_IF_NOT_EXISTS"] = literalTrue
 	}
 
-	if applyErr := applyContinuousAggregateReloptions(p, mutation, name); applyErr != nil {
+	if applyErr := applyContinuousAggregateReloptions(p, view, name); applyErr != nil {
 		return nil, applyErr
 	}
 
@@ -117,13 +120,13 @@ func parseCreateContinuousAggregate(p pgext.ParserContext) (*ast.CatalogueMutati
 	if err != nil {
 		return nil, fmt.Errorf("continuous aggregate %q: %w", name, err)
 	}
-	mutation.ViewDefinition = viewDefinition
+	view.Definition = viewDefinition
 
 	body, withData := captureViewBody(p)
 	if body != "" {
-		mutation.EngineSpecific["TIMESCALE_VIEW_BODY"] = body
+		view.EngineSpecific["TIMESCALE_VIEW_BODY"] = body
 	}
-	mutation.EngineSpecific["TIMESCALE_WITH_DATA"] = withData
+	view.EngineSpecific["TIMESCALE_WITH_DATA"] = withData
 	return mutation, nil
 }
 
@@ -137,13 +140,11 @@ func parseCreateContinuousAggregate(p pgext.ParserContext) (*ast.CatalogueMutati
 //
 // Takes p (pgext.ParserContext) which is the parser context positioned just after the
 // view name.
-// Takes mutation (*ast.CatalogueMutation) which has the outgoing EngineSpecific map
-// populated.
-// Takes name (string) which is the view name; used in error wrapping so callers see which
-// statement failed.
+// Takes view (*ast.CreateView) which receives the parsed storage options.
+// Takes name (string) which is the view name used in error messages.
 //
 // Returns error when the WITH clause is missing or the reloption body cannot be parsed.
-func applyContinuousAggregateReloptions(p pgext.ParserContext, mutation *ast.CatalogueMutation, name string) error {
+func applyContinuousAggregateReloptions(p pgext.ParserContext, view *ast.CreateView, name string) error {
 	if !p.MatchKeyword("WITH") {
 		return dialectkit.NewParseError(p.CurrentToken(), fmt.Sprintf("continuous aggregate %q: missing WITH clause", name))
 	}
@@ -153,10 +154,10 @@ func applyContinuousAggregateReloptions(p pgext.ParserContext, mutation *ast.Cat
 	}
 	for key, value := range reloptions {
 		if matched := timescaleReloptionToEngineSpecific(key); matched != "" {
-			mutation.EngineSpecific[matched] = value
+			view.EngineSpecific[matched] = value
 			continue
 		}
-		mutation.EngineSpecific["TIMESCALE_RELOPTION_"+strings.ToUpper(key)] = value
+		view.EngineSpecific["TIMESCALE_RELOPTION_"+strings.ToUpper(key)] = value
 	}
 	return nil
 }
@@ -204,8 +205,8 @@ func captureViewBody(p pgext.ParserContext) (body string, withData string) {
 // aggregate after its body.
 //
 // Takes tokens ([]pgext.Token) which are the statement's tokens.
-// Takes bodyStart (int) which is the index of the body's first token; a clause must start
-// after it.
+// Takes bodyStart (int) which is the index of the body's first token, and a clause must
+// start after it.
 //
 // Returns int which is the index of the clause's WITH, or len(tokens) when the statement
 // has no such clause.

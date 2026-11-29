@@ -5,6 +5,7 @@
     "Filename": "q.sql",
     "Line": 1,
     "Message": "query \"RingGull\" uses command \"one\" but produces no output columns",
+    "Origin": "query",
     "Severity": "warning"
   },
   {
@@ -15,6 +16,7 @@
     "Filename": "q.sql",
     "Line": 2,
     "Message": "query \"RingGull\" has a RETURNING clause on its INSERT, but the clickhouse dialect does not support RETURNING on any statement",
+    "Origin": "query",
     "Severity": "error"
   }
 ]

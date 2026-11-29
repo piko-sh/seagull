@@ -30,6 +30,7 @@ import (
 	"seagull.sh/seagull/internal/dialect/ast"
 	"seagull.sh/seagull/internal/dialect/dialectkit"
 	"seagull.sh/seagull/internal/sqlmodel"
+	"seagull.sh/seagull/internal/testkit"
 )
 
 func TestApplyDDL_CreateFunctionParameterModes(t *testing.T) {
@@ -100,11 +101,11 @@ func TestApplyDDL_CreateFunctionParameterModes(t *testing.T) {
 
 			mutation := applyDDL(t, testCase.sql)
 
-			require.NotNil(t, mutation.Function)
-			signature := mutation.Function
+			require.NotNil(t, mutation.Op.(*ast.CreateFunction).Function)
+			signature := mutation.Op.(*ast.CreateFunction).Function
 			assert.Equal(t, testCase.wantArguments, argumentNames(signature.Arguments))
 			assert.Equal(t, testCase.wantReturnType, signature.ReturnType.EngineName)
-			assert.Equal(t, testCase.wantColumns, columnNames(mutation.Columns))
+			assert.Equal(t, testCase.wantColumns, columnNames(mutation.Op.(*ast.CreateFunction).Columns))
 			assert.Equal(t, testCase.wantVariadic, signature.IsVariadic)
 			assert.Equal(t, testCase.wantReturnsSet, signature.ReturnsSet)
 		})
@@ -136,10 +137,11 @@ func TestOutputParametersNameTheResult(t *testing.T) {
 
 			mutation := applyDDL(t, testCase.sql)
 
-			require.NotNil(t, mutation.Function)
-			require.Equal(t, testCase.wantResultName, mutation.Function.ResultName)
-			require.Equal(t, testCase.wantReturnType, mutation.Function.ReturnType.EngineName)
-			require.Equal(t, testCase.wantColumns, columnNames(mutation.Columns))
+			routine := testkit.RequireType[*ast.CreateFunction](t, mutation.Op)
+			require.NotNil(t, routine.Function)
+			require.Equal(t, testCase.wantResultName, routine.Function.ResultName)
+			require.Equal(t, testCase.wantReturnType, routine.Function.ReturnType.EngineName)
+			require.Equal(t, testCase.wantColumns, columnNames(routine.Columns))
 		})
 	}
 }
@@ -224,21 +226,23 @@ func TestApplyDDL_CreateAndDropDomain(t *testing.T) {
 
 			mutation := applyDDL(t, testCase.sql)
 			require.NotNil(t, mutation)
-			assert.Equal(t, ast.MutationCreateDomain, mutation.Kind)
-			assert.Equal(t, testCase.wantSchema, mutation.SchemaName)
-			assert.Equal(t, testCase.wantName, mutation.EnumName)
-			require.Len(t, mutation.Columns, 1)
-			assert.Equal(t, testCase.wantBase, mutation.Columns[0].SQLType.EngineName)
-			assert.Equal(t, testCase.wantDimensions, mutation.Columns[0].ArrayDimensions)
-			assert.Equal(t, !testCase.wantNotNull, mutation.Columns[0].Nullable)
+			assert.Equal(t, ast.MutationCreateDomain, mutation.Kind())
+			createDomain := testkit.RequireType[*ast.CreateDomain](t, mutation.Op)
+			assert.Equal(t, testCase.wantSchema, createDomain.Type.Schema)
+			assert.Equal(t, testCase.wantName, createDomain.Type.Name)
+			require.NotNil(t, createDomain.Base)
+			assert.Equal(t, testCase.wantBase, createDomain.Base.SQLType.EngineName)
+			assert.Equal(t, testCase.wantDimensions, createDomain.Base.ArrayDimensions)
+			assert.Equal(t, !testCase.wantNotNull, createDomain.Base.Nullable)
 		})
 	}
 
 	dropped := applyDDL(t, "DROP DOMAIN IF EXISTS billing.tags CASCADE")
 	require.NotNil(t, dropped)
-	assert.Equal(t, ast.MutationDropType, dropped.Kind)
-	assert.Equal(t, "billing", dropped.SchemaName)
-	assert.Equal(t, "tags", dropped.EnumName)
+	assert.Equal(t, ast.MutationDropType, dropped.Kind())
+	dropType := testkit.RequireType[*ast.DropType](t, dropped.Op)
+	assert.Equal(t, "billing", dropType.Type.Schema)
+	assert.Equal(t, "tags", dropType.Type.Name)
 }
 
 func TestAFunctionArgumentDefaultIsWrittenWithDefaultOrAnEqualsSign(t *testing.T) {
@@ -265,12 +269,12 @@ func TestAFunctionArgumentDefaultIsWrittenWithDefaultOrAnEqualsSign(t *testing.T
 
 			mutation := applyDDL(t, testCase.sql)
 
-			require.NotNil(t, mutation.Function)
-			optional := make([]bool, 0, len(mutation.Function.Arguments))
-			for _, argument := range mutation.Function.Arguments {
+			require.NotNil(t, mutation.Op.(*ast.CreateFunction).Function)
+			optional := make([]bool, 0, len(mutation.Op.(*ast.CreateFunction).Function.Arguments))
+			for _, argument := range mutation.Op.(*ast.CreateFunction).Function.Arguments {
 				optional = append(optional, argument.IsOptional)
 			}
-			require.Equal(t, testCase.names, argumentNames(mutation.Function.Arguments))
+			require.Equal(t, testCase.names, argumentNames(mutation.Op.(*ast.CreateFunction).Function.Arguments))
 			require.Equal(t, testCase.optional, optional)
 		})
 	}
@@ -349,7 +353,14 @@ func TestFieldListsAtTheCompositeLimitAreKeptWhole(t *testing.T) {
 
 			require.NoError(t, err)
 			require.NotNil(t, mutation)
-			assert.Len(t, mutation.Columns, maxReturnsTableColumns)
+			switch op := mutation.Op.(type) {
+			case *ast.CreateFunction:
+				assert.Len(t, op.Columns, maxReturnsTableColumns)
+			case *ast.CreateCompositeType:
+				assert.Len(t, op.Fields, maxReturnsTableColumns)
+			default:
+				t.Fatalf("unexpected operation %T", op)
+			}
 		})
 	}
 }
@@ -377,7 +388,7 @@ func TestDropTypeFunctionAndSchemaRecordWhetherTheTargetMayBeMissing(t *testing.
 			mutation := applyDDL(t, testCase.sql)
 
 			require.NotNil(t, mutation)
-			assert.Equal(t, testCase.wantIfExists, mutation.IfExists)
+			assert.Equal(t, testCase.wantIfExists, mutation.ConditionalDrop())
 		})
 	}
 }

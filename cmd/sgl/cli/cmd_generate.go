@@ -32,6 +32,12 @@ import (
 
 // generateFlags holds the generate command's flags.
 type generateFlags struct {
+	// lockError prevents writing a usable output when coordination was denied.
+	lockError error
+
+	// output is the resolved directory held for this generation.
+	output string
+
 	// database names one database, or is empty for every one.
 	database string
 
@@ -62,7 +68,7 @@ func (f generateFlags) writes() bool {
 // Returns int which is the exit status.
 func (inv *invocation) runGenerate(ctx context.Context, arguments []string) int {
 	flags := inv.newFlags("generate", "generate [--check] [--diff] [--dry-run] [--timings] [--database name]")
-	options := generateFlags{database: "", check: false, diff: false, dryRun: false, timings: false}
+	options := generateFlags{lockError: nil, output: "", database: "", check: false, diff: false, dryRun: false, timings: false}
 	flags.StringVar(&options.database, databaseFlag, inv.database, "generate only the `name`d database")
 	flags.BoolVar(&options.check, "check", false, "exit 1 when the generated code is out of date; write nothing")
 	flags.BoolVar(&options.diff, "diff", false, "print a unified diff of what would change; write nothing")
@@ -82,7 +88,7 @@ func (inv *invocation) runGenerate(ctx context.Context, arguments []string) int 
 	}
 	exitStatus := exitOK
 	for _, database := range loaded.databases {
-		hasFindings, err := inv.generateDatabase(ctx, loaded, database, options)
+		hasFindings, err := inv.generateTarget(ctx, loaded, database, options)
 		if err != nil {
 			return inv.fail(err)
 		}
@@ -93,28 +99,32 @@ func (inv *invocation) runGenerate(ctx context.Context, arguments []string) int 
 	return exitStatus
 }
 
-// generateDatabase generates, compares and writes one database's code.
+// generateDatabase generates, compares and optionally writes one database's Go code.
 //
-// Takes loaded (*project) which holds the configuration.
-// Takes database (*config.Database) which is generated.
-// Takes options (generateFlags) which are the command's flags.
+// Takes loaded (*project) which holds the project configuration.
+// Takes database (*config.Database) which selects the database to generate.
+// Takes options (generateFlags) which controls publication and reporting.
+// Takes store (*generationStore) which holds the receipt sandbox, or is nil to disable
+// reuse.
 //
-// Returns bool which is true when the database has error diagnostics or, under --check,
-// out-of-date code.
-// Returns error when there is a failure that ends the command.
-func (inv *invocation) generateDatabase(ctx context.Context, loaded *project, database *config.Database, options generateFlags) (bool, error) {
+// Returns bool which reports error diagnostics or an out-of-date result in check mode.
+// Returns error when generation cannot finish.
+func (inv *invocation) generateDatabase(ctx context.Context, loaded *project, database *config.Database, options generateFlags, store *generationStore) (bool, error) {
 	var timings *assemble.StageTimer
-	sessionSettings := sessionOptions{observer: nil, schemaDSN: "", migrationsOnly: false}
 	if options.timings {
 		timings = assemble.NewStageTimer(observe.SystemClock())
-		sessionSettings.observer = timings
+		ctx = observe.ContextWithObserver(ctx, timings)
 	}
-	opened, err := inv.openSession(ctx, loaded, database, sessionSettings)
+	opened, err := inv.openSession(ctx, loaded, database, sessionOptions{schemaDSN: "", migrationsOnly: false})
 	if err != nil {
 		return false, err
 	}
 	defer func() { _ = opened.Close() }()
 
+	snapshot, hit, err := inv.reusableGeneration(ctx, loaded, opened, options, store)
+	if err != nil || hit {
+		return false, err
+	}
 	result, err := opened.generator.Generate(ctx, opened.input)
 	if timings != nil {
 		writeTimings(inv.streams.Stderr, database.Name, timings.Stages())
@@ -133,14 +143,18 @@ func (inv *invocation) generateDatabase(ctx context.Context, loaded *project, da
 	}
 
 	headers := append([]string{result.Header}, database.Go.LegacyHeaders...)
-	changes, err := planChanges(database.Go.Out, result.Files, headers, options.diff)
+	changes, err := planChanges(options.output, database.Go.Out, result.Files, headers, options.diff)
 	if err != nil {
 		return false, err
 	}
 	if result.Partial {
 		return true, inv.applyPartialChanges(database, result, changes, errorCount, options)
 	}
-	return inv.applyChanges(database, result, changes, options)
+	findingsRemain, err := inv.applyChanges(database, result, changes, options)
+	if err == nil && !findingsRemain {
+		inv.recordGeneration(ctx, snapshot, store, result)
+	}
+	return findingsRemain, err
 }
 
 // applyPartialChanges writes the results for queries that passed analysis.
@@ -184,7 +198,7 @@ func (inv *invocation) applyChanges(database *config.Database, result *seagull.R
 	}
 	if options.check {
 		if len(changes) == 0 {
-			fmt.Fprintf(inv.streams.Stdout, "%s: generated code is up to date\n", database.Name)
+			inv.reportUpToDate(database)
 			return false, nil
 		}
 		fmt.Fprintf(inv.streams.Stderr, "%[1]s: database %[2]q: generated code in %[3]s is out of date; run `%[1]s generate`\n",
@@ -199,14 +213,16 @@ func (inv *invocation) applyChanges(database *config.Database, result *seagull.R
 		return false, nil
 	}
 
-	if err := os.MkdirAll(database.Go.Out, directoryPermissions); err != nil {
+	if options.lockError != nil {
+		return false, fmt.Errorf("coordinating %s: %w", database.Go.Out, options.lockError)
+	}
+	if err := os.MkdirAll(options.output, directoryPermissions); err != nil {
 		return false, fmt.Errorf("creating %s: %w", database.Go.Out, err)
 	}
-	if err := seagull.WriteFiles(database.Go.Out, result, seagull.WithLegacyHeaders(database.Go.LegacyHeaders...)); err != nil {
+	if err := seagull.WriteFiles(options.output, result, seagull.WithLegacyHeaders(database.Go.LegacyHeaders...)); err != nil {
 		return false, fmt.Errorf("database %q: writing %s: %w", database.Name, database.Go.Out, err)
 	}
-	fmt.Fprintf(inv.streams.Stdout, "%s: %d queries, %d files in %s (%d changed)\n",
-		database.Name, result.QueryCount, len(result.Files), inv.display(database.Go.Out), len(changes))
+	inv.reportGenerated(database, result.QueryCount, len(result.Files), len(changes))
 	return false, nil
 }
 

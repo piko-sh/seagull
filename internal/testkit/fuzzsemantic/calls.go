@@ -21,6 +21,8 @@ package fuzzsemantic
 import (
 	"slices"
 	"strconv"
+
+	"seagull.sh/seagull/internal/testkit/engineprofile"
 )
 
 const (
@@ -388,7 +390,7 @@ func (c Case) compoundCalls() []Call {
 	if c.enabled(featureSetOperations) {
 		calls = append(calls, static(labelIntersect, methodIntersect, nil), static(labelExcept, methodExcept, nil))
 	}
-	if c.enabled(featureSetOperations) && c.Engine == engineClickHouse {
+	if c.enabled(featureSetOperations) && c.Engine == engineprofile.ClickHouse {
 		calls = append(calls, static(labelIntersectDistinct, methodIntersectDistinct, nil), static(labelExceptDistinct, methodExceptDistinct, nil))
 	}
 	return calls
@@ -400,7 +402,7 @@ func (c Case) compoundCalls() []Call {
 // DISTINCT forms.
 func (c *Case) setLabels() []string {
 	labels := []string{labelBranchItems, labelBranchPeers, labelIntersect, labelExcept}
-	if c.Engine == engineClickHouse {
+	if c.Engine == engineprofile.ClickHouse {
 		labels = append(labels, labelIntersectDistinct, labelExceptDistinct)
 	}
 	return labels
@@ -412,7 +414,7 @@ func (c *Case) setLabels() []string {
 // the LIMIT n BY builder.
 func (c *Case) limitedBuilders() []limitedBuilder {
 	builders := []limitedBuilder{{method: methodLimitBuilder, full: labelLimitFull, where: labelLimitWhere, count: labelLimitCount}}
-	if c.Engine == engineClickHouse {
+	if c.Engine == engineprofile.ClickHouse {
 		builders = append(builders, limitedBuilder{method: methodLimitByBuilder, full: labelLimitByFull, where: labelLimitByWhere, count: labelLimitByCount})
 	}
 	return builders

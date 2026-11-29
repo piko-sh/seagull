@@ -24,10 +24,12 @@ import (
 	"strings"
 
 	"seagull.sh/seagull/internal/testkit/fuzzbuilder"
+
+	"seagull.sh/seagull/internal/testkit/fuzzversions"
 )
 
 // SemanticVersion is the decoder version byte of semantic relation inputs.
-const SemanticVersion = 19
+const SemanticVersion = fuzzversions.Semantic
 
 // MaxBytes bounds one structured input.
 const MaxBytes = 1024
@@ -223,15 +225,13 @@ func Decode(engine string, data []byte) (Case, bool) {
 	if len(data) == 0 || len(data) > MaxBytes || data[0] != SemanticVersion || !Supported(engine) {
 		return Case{}, false
 	}
-	original := data
-	data = []byte(strings.TrimSuffix(string(data), fuzzbuilder.RegressionMarker))
 	at := func(index int) byte {
 		if index < len(data) {
 			return data[index]
 		}
 		return 0
 	}
-	result := Case{Engine: engine, Data: append([]byte(nil), original...), Items: nil, Peers: nil,
+	result := Case{Engine: engine, Data: append([]byte(nil), data...), Items: nil, Peers: nil,
 		Predicate: int(at(predicateByte)) % len(predicates), Parameter: int64(at(parameterByte)%parameterChoices) - parameterOffset,
 		Pivot: int(at(pivotByte)), PageSize: 1 + int(at(pageByte)%pageChoices), Descending: at(pageByte)/pageChoices%2 == 1,
 		Mode: decodeMode(engine, at(modeByte))}

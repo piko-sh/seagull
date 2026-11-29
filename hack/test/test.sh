@@ -23,6 +23,7 @@
 #   ./hack/test/test.sh quick                Library and CLI, default lane (the default)
 #   ./hack/test/test.sh short                Library and CLI, -short
 #   ./hack/test/test.sh race                 The race detector
+#   ./hack/test/test.sh timing               The wall-clock scaling checks, alone
 #   ./hack/test/test.sh golden               Golden snapshots
 #   ./hack/test/test.sh compile              The compile suite
 #   ./hack/test/test.sh integration [suite]  The database integration suites, or one
@@ -34,9 +35,6 @@
 
 # shellcheck source=../lib/init.sh
 source "$(dirname "$0")/../lib/init.sh"
-
-# Module directories that carry their own test suite in the default lane.
-readonly TEST_MODULE_DIRS=(. cmd/sgl cmd/seagull tests/facade tests/integration/internal/harness)
 
 # The database integration suites, one module each, all behind the `integration` tag.
 INTEGRATION_DIRS=()
@@ -51,15 +49,15 @@ FAILED=()
 
 # run_modules runs go test in every module directory.
 # Globals:
-#   TEST_MODULE_DIRS - Read
 #   SEAGULL_ROOT - Read
 # Arguments:
 #   $@ - Flags for go test
 run_modules() {
-    for dir in "${TEST_MODULE_DIRS[@]}"; do
+    local dir
+    while IFS= read -r dir; do
         seagull::log::info "go test $* ($dir)"
         ( cd "${SEAGULL_ROOT}/${dir}" && "${GO}" test "$@" ./... ) || return 1
-    done
+    done < <(seagull::go::test_dirs)
 }
 
 # suite_timeout prints the go test timeout of an integration suite. CockroachDB's schema
@@ -118,6 +116,7 @@ run_suite_dir() {
 #   Writes one package directory per line, relative to SEAGULL_ROOT
 golden_packages() {
     grep -rlE --include='*_test.go' 'flag\.Bool\("update"' "${SEAGULL_ROOT}" \
+        | seagull::util::reject_ignored_paths \
         | grep -v '/tests/integration/' \
         | xargs -r -n1 dirname \
         | sed "s#^${SEAGULL_ROOT}#.#" \
@@ -139,13 +138,45 @@ test_race() {
     run_modules -race -count=1 -timeout=40m
 }
 
+# Module directories whose packages hold wall-clock scaling checks.
+readonly TIMING_MODULE_DIRS=(. cmd/sgl cmd/wasm)
+
+# timing_packages prints the packages of a module that hold a wall-clock scaling check,
+# leaving out the modules nested inside it.
+# Arguments:
+#   $1 - Module directory, relative to SEAGULL_ROOT
+# Outputs:
+#   One package directory per line, relative to the module
+timing_packages() {
+    ( cd "${SEAGULL_ROOT}/$1" \
+        && grep -rlE 'scaling\.(Linear|Within)\(' --include='*_test.go' . \
+        | xargs -r -n1 dirname | sort -u \
+        | grep -vE '^\./(\.|cmd/sgl|cmd/wasm|cmd/seagull|tests|examples|testdata)' )
+}
+
+# test_timing runs the wall-clock scaling checks in a lane of their own. Elsewhere they run
+# their workloads without comparing times. Here one package and one test run at a time,
+# so no other work slows the timed runs, and the budgets stay as written.
+# Globals:
+#   TIMING_MODULE_DIRS - Read
+#   SEAGULL_ROOT - Read
+test_timing() {
+    local dir packages=()
+    for dir in "${TIMING_MODULE_DIRS[@]}"; do
+        mapfile -t packages < <(timing_packages "$dir")
+        [[ ${#packages[@]} -gt 0 ]] || continue
+        seagull::log::info "go test -p 1 -parallel 1 (timing lane, $dir: ${#packages[@]} packages)"
+        ( cd "${SEAGULL_ROOT}/${dir}" && SEAGULL_TIMING_LANE=1 "${GO}" test -p 1 -parallel 1 -count=1 "${packages[@]}" ) || return 1
+    done
+}
+
 # test_golden compares the golden snapshots.
 test_golden() {
     local dirs=() dir
     while IFS= read -r dir; do
         dirs+=("$dir")
     done < <(golden_packages)
-    "${GO}" test -count=1 "${dirs[@]}"
+    SGL_GENERATION_CACHE=off "${GO}" test -count=1 "${dirs[@]}"
 }
 
 # test_golden_update re-records the golden snapshots.
@@ -153,7 +184,7 @@ test_golden_update() {
     local dir
     while IFS= read -r dir; do
         seagull::log::info "go test ${dir} -update"
-        "${GO}" test -count=1 "$dir" -update
+        SGL_GENERATION_CACHE=off "${GO}" test -count=1 "$dir" -update
     done < <(golden_packages)
 }
 
@@ -280,6 +311,7 @@ Commands:
     quick                Run the library and CLI tests in the default lane (default)
     short                Run the library and CLI tests with -short
     race                 Run the library and CLI tests under the race detector
+    timing               Run the wall-clock scaling checks alone, one test at a time
     golden               Compare the golden snapshots
     golden-update        Re-record the golden snapshots
     compile              Run the compile suite over every case and emitter
@@ -314,6 +346,10 @@ main() {
 
         race)
             test_race
+            ;;
+
+        timing)
+            test_timing
             ;;
 
         golden)

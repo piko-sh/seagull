@@ -42,4 +42,8 @@ var (
 	_ dialect.ResultCheckerPort = (*Dialect)(nil)
 
 	_ dialect.ArgumentCoercerPort = (*Dialect)(nil)
+
+	_ dialect.UntypedArgumentPort = (*Dialect)(nil)
+
+	_ dialect.OperatorRequirementPort = (*Dialect)(nil)
 )

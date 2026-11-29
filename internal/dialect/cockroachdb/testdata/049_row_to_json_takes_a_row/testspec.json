@@ -1,0 +1,4 @@
+{
+  "description": "CockroachDB 26.4 takes a row in row_to_json, a table's, a derived table's or a ROW(...), and refuses a scalar value, a column or the row of a function returning one value (function row_to_json(integer) does not exist, 42883).",
+  "expectedDiagnosticCount": 2
+}

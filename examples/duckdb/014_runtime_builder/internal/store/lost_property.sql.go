@@ -52,8 +52,8 @@ WHERE claimed = false`
 
 type SearchUnclaimedBuilder struct {
 	queries      *Queries
-	predicates   []sglPredicate
-	orders       []string
+	predicates   sglParts[sglPredicate]
+	orders       sglParts[sglOrdering]
 	limit        int
 	offset       int
 	pendingError error
@@ -71,7 +71,7 @@ func (builder *SearchUnclaimedBuilder) Where(column string, operator string, val
 		}
 		return builder
 	}
-	builder.predicates = append(builder.predicates, predicate)
+	builder.predicates.add(predicate)
 	return builder
 }
 
@@ -83,7 +83,7 @@ func (builder *SearchUnclaimedBuilder) OrderBy(column string, direction string) 
 		}
 		return builder
 	}
-	builder.orders = append(builder.orders, order)
+	builder.orders.add(order)
 	return builder
 }
 
@@ -102,13 +102,17 @@ func (builder *SearchUnclaimedBuilder) buildQuery() (string, []any, error) {
 		return "", nil, builder.pendingError
 	}
 	args := make([]any, 0, sglFilterCount(builder.predicates)+sglPaginationCount(builder.limit, builder.offset))
-	filter, args := sglFilterInto(builder.predicates, 1, args)
-	pagination, args := sglPaginationInto(builder.limit, builder.offset, 1+sglFilterCount(builder.predicates), args)
+	var query sglStatement
+	query.begin(searchUnclaimedSQL, sglFilterSize(builder.predicates, 1)+sglOrderSize(builder.orders)+sglPaginationSize(builder.limit, builder.offset))
+	query.whereOpen(70, builder.predicates)
+	args = query.whereClose(85, true, builder.predicates, 1, args)
+	query.order(85, 85, false, builder.orders)
+	args = query.paginate(85, builder.limit, builder.offset, 1+sglFilterCount(builder.predicates), args)
 	args = sglBinaryArguments(sglUnsignedArguments(args))
 	if err := sglCheckBinds(len(args)); err != nil {
 		return "", nil, err
 	}
-	return sglSplice(searchUnclaimedSQL, sglWhereOpen(filter, 70, true), sglWhereClose(filter, 85, true), sglOrder(builder.orders, 85, 85, false), sglAt(pagination, 85)), args, nil
+	return query.String(), args, nil
 }
 
 func (builder *SearchUnclaimedBuilder) All(ctx context.Context) ([]SearchUnclaimedRow, error) {
@@ -123,6 +127,9 @@ func (builder *SearchUnclaimedBuilder) All(ctx context.Context) ([]SearchUnclaim
 	defer rows.Close()
 	var items []SearchUnclaimedRow
 	if rows.Next() {
+		if builder.limit > 0 {
+			items = make([]SearchUnclaimedRow, 0, min(builder.limit, 256))
+		}
 		var row SearchUnclaimedRow
 		scanArgs := []any{&row.ID, &row.Item, &row.Colour, &row.FoundAt, &row.DaysHeld}
 		for more := true; more; more = rows.Next() {
@@ -140,12 +147,12 @@ func (builder *SearchUnclaimedBuilder) All(ctx context.Context) ([]SearchUnclaim
 }
 
 func (builder *SearchUnclaimedBuilder) One(ctx context.Context) (SearchUnclaimedRow, error) {
-	query, args, err := builder.buildQuery()
-	if err != nil {
-		return SearchUnclaimedRow{}, err
+	query, args, buildErr := builder.buildQuery()
+	if buildErr != nil {
+		return SearchUnclaimedRow{}, buildErr
 	}
 	var row SearchUnclaimedRow
-	err = builder.queries.reader.QueryRowContext(ctx, query, args...).Scan(&row.ID, &row.Item, &row.Colour, &row.FoundAt, &row.DaysHeld)
+	err := builder.queries.reader.QueryRowContext(ctx, query, args...).Scan(&row.ID, &row.Item, &row.Colour, &row.FoundAt, &row.DaysHeld)
 	if err != nil {
 		return SearchUnclaimedRow{}, err
 	}
@@ -157,12 +164,15 @@ func (builder *SearchUnclaimedBuilder) buildCountQuery() (string, []any, error) 
 		return "", nil, builder.pendingError
 	}
 	args := make([]any, 0, sglFilterCount(builder.predicates))
-	filter, args := sglFilterInto(builder.predicates, 1, args)
+	var query sglStatement
+	query.begin(searchUnclaimedCountSQL, sglFilterSize(builder.predicates, 1))
+	query.whereOpen(41, builder.predicates)
+	args = query.whereClose(56, true, builder.predicates, 1, args)
 	args = sglBinaryArguments(sglUnsignedArguments(args))
 	if err := sglCheckBinds(len(args)); err != nil {
 		return "", nil, err
 	}
-	return sglSplice(searchUnclaimedCountSQL, sglWhereOpen(filter, 41, true), sglWhereClose(filter, 56, true)), args, nil
+	return query.String(), args, nil
 }
 
 func (builder *SearchUnclaimedBuilder) Count(ctx context.Context) (int64, error) {

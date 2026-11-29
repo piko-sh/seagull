@@ -77,7 +77,7 @@ func TestStorageParametersAreRecordedOnTheTablesMutation(t *testing.T) {
 
 			mutation := applyDDL(t, testCase.sql)
 
-			assert.Equal(t, testCase.want, mutation.EngineSpecific)
+			assert.Equal(t, testCase.want, mutation.CreatedTable().EngineSpecific)
 		})
 	}
 }
@@ -100,7 +100,7 @@ func TestAMalformedStorageParameterListFailsTheStatement(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
 
-			err := applyWith(t, New(WithInlineIndexElements()), testCase.sql)
+			err := applyWith(t, New(WithFlavour(Flavour{InlineIndexElements: true})), testCase.sql)
 
 			var parseError *dialectkit.ParseError
 			require.ErrorAs(t, err, &parseError)
@@ -129,10 +129,10 @@ func TestAHashShardedPrimaryKeyIsRecordedOnTheTablesMutation(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
 
-			mutation, err := applyWithContext(t.Context(), New(WithInlineIndexElements()), testCase.sql)
+			mutation, err := applyWithContext(t.Context(), New(WithFlavour(Flavour{InlineIndexElements: true})), testCase.sql)
 
 			require.NoError(t, err)
-			buckets, sharded := mutation.EngineSpecific[pgext.EngineSpecificHashShardBuckets]
+			buckets, sharded := mutation.CreatedTable().EngineSpecific[pgext.EngineSpecificHashShardBuckets]
 			assert.Equal(t, testCase.wantSharded, sharded)
 			assert.Equal(t, testCase.wantBuckets, buckets)
 		})
@@ -145,7 +145,7 @@ func TestStorageParameterValuesAreReadInLinearTime(t *testing.T) {
 	statement := func(depth int) string {
 		return "CREATE TABLE t (id int) WITH (x = " + strings.Repeat("(", depth) + "1" + strings.Repeat(")", depth) + ")"
 	}
-	engine := New(WithMaxTokensPerStatement(dialectkit.MaxTokensPerStatementCeiling))
+	engine := New(Options.WithMaxTokensPerStatement(dialectkit.MaxTokensPerStatementCeiling))
 	apply := func(sql string) func() {
 		return func() {
 			require.NoError(t, applyWith(t, engine, sql))

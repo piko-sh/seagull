@@ -115,12 +115,11 @@ func TestRenamingAnEnumValueLeavesASharedValueListAlone(t *testing.T) {
 	shared := []string{"red", "green"}
 	builder.catalogue.Schemas["public"].Enums["colour"] = &sqlmodel.Enum{Name: "colour", Schema: "public", Values: shared}
 
-	require.NoError(t, builder.applyAlterEnumRenameValue(&ast.CatalogueMutation{
-		Kind:       ast.MutationAlterEnumRenameValue,
-		SchemaName: "public",
-		EnumName:   "colour",
-		EnumValues: []string{"green", "lime"},
-	}))
+	require.NoError(t, builder.applyMutation(t.Context(), ast.NewSchemaChange(&ast.AlterEnumRenameValue{
+		Type: sqlmodel.TableName{Schema: "public", Name: "colour"},
+		From: "green",
+		To:   "lime",
+	})))
 
 	require.Equal(t, []string{"red", "lime"}, builder.catalogue.Schemas["public"].Enums["colour"].Values)
 	require.Equal(t, []string{"red", "green"}, shared)
@@ -157,12 +156,10 @@ func TestAddingAnEnumValueReachesEveryTypeThatNamesTheEnum(t *testing.T) {
 	public.Functions["swap"] = []*sqlmodel.Function{{Name: "swap", ReturnType: mood(),
 		Arguments: []sqlmodel.FunctionArgument{{Name: "m", Type: mood()}}}}
 
-	require.NoError(t, builder.applyMutation(t.Context(), &ast.CatalogueMutation{
-		Kind:       ast.MutationAlterEnumAddValue,
-		SchemaName: "public",
-		EnumName:   "mood",
-		EnumValues: []string{"b"},
-	}))
+	require.NoError(t, builder.applyMutation(t.Context(), ast.NewSchemaChange(&ast.AlterEnumAddValue{
+		Type:   sqlmodel.TableName{Schema: "public", Name: "mood"},
+		Values: []string{"b"},
+	})))
 
 	want := []string{"a", "b"}
 	columns := public.Tables["t"].Columns
@@ -207,15 +204,14 @@ func TestARelationWhoseQueryAnalysisHoldsANilNodeIsReportedAndKeepsItsDeclaredCo
 
 			builder, _ := setupBuilder()
 			builder.statement = statementSite{filename: "001.up.sql", line: 4}
-			mutation := &ast.CatalogueMutation{
-				Kind:       testCase.kind,
-				SchemaName: "public",
-				TableName:  "totals",
-				Columns:    []sqlmodel.Column{{Name: "v"}},
-				ViewDefinition: &ast.RawQueryAnalysis{
-					OutputColumns: []ast.RawOutputColumn{{Name: "v", Expression: (*ast.FunctionCallExpression)(nil)}},
-				},
+			name := sqlmodel.TableName{Schema: "public", Name: "totals"}
+			columns := []sqlmodel.Column{{Name: "v"}}
+			query := &ast.RawQueryAnalysis{OutputColumns: []ast.RawOutputColumn{{Name: "v", Expression: (*ast.FunctionCallExpression)(nil)}}}
+			var op ast.SchemaOp = &ast.CreateTable{Table: name, Columns: columns, Definition: query}
+			if testCase.kind == ast.MutationCreateView {
+				op = &ast.CreateView{View: name, Columns: columns, Definition: query}
 			}
+			mutation := ast.NewSchemaChange(op)
 
 			require.NotPanics(t, func() { require.NoError(t, builder.applyMutation(t.Context(), mutation)) })
 
@@ -224,7 +220,7 @@ func TestARelationWhoseQueryAnalysisHoldsANilNodeIsReportedAndKeepsItsDeclaredCo
 			require.Equal(t, diag.CodeInternalNilGuard, problem.Code)
 			require.Equal(t, diag.SeverityError, problem.Severity)
 			require.Equal(t, 4, problem.Line)
-			columns := relationColumns(builder.catalogue, "totals")
+			columns = relationColumns(builder.catalogue, "totals")
 			require.Len(t, columns, 1)
 			require.Equal(t, "v", columns[0].Name)
 		})

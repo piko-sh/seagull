@@ -1,0 +1,4 @@
+{
+  "description": "PostgreSQL 18 keeps tables, views and sequences in one namespace, and a table or view gives its row type its name, so a type and a table or view refuse each other's name (relation or type already exists). A sequence refuses a type's name, but a type may take a sequence's (tickets). IF NOT EXISTS leaves a relation of the name alone.",
+  "expectedDiagnosticCount": 6
+}

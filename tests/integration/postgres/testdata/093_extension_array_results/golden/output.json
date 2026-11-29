@@ -1,0 +1,67 @@
+{
+  "attributes": [
+    {
+      "attribute_keys": [
+        "size",
+        "colour"
+      ],
+      "attribute_values": [
+        "2",
+        "blue"
+      ],
+      "flattened": [
+        "size",
+        "2",
+        "colour",
+        "blue"
+      ],
+      "grams": [
+        "  w",
+        " wo",
+        "ord",
+        "rd ",
+        "wor"
+      ],
+      "id": 1,
+      "pairs": [
+        [
+          "size",
+          "2"
+        ],
+        [
+          "colour",
+          "blue"
+        ]
+      ]
+    },
+    {
+      "attribute_keys": [
+        "note"
+      ],
+      "attribute_values": [
+        null
+      ],
+      "flattened": [
+        "note",
+        null
+      ],
+      "grams": [
+        "  g",
+        " go",
+        "go "
+      ],
+      "id": 2,
+      "pairs": [
+        [
+          "note",
+          null
+        ]
+      ]
+    }
+  ],
+  "values": [
+    {
+      "attribute_value": null
+    }
+  ]
+}

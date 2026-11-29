@@ -20,6 +20,8 @@ package dialectkit
 
 import (
 	"strings"
+
+	"seagull.sh/seagull/internal/sqllex"
 )
 
 const (
@@ -32,54 +34,20 @@ const (
 	versionedExecutableCommentOpener = "/*M!"
 )
 
-// LexicalRules declares the lexical rules that vary between SQL dialects.
-//
-// Each engine constructs one value describing its dialect and passes the embedded rule
-// sets to the shared scanners, so the scanning code itself never branches on a dialect
-// name: every difference is a data value here.
-type LexicalRules struct {
-	// Comments describes how the dialect recognises line and block comments.
-	Comments CommentRules
-
-	// Numbers describes which base-prefixed integer literals the dialect accepts.
-	Numbers NumberRules
-}
-
-// CommentRules captures the dialect-specific variations in SQL comment syntax. The shared
-// comment scanner reproduces every engine's behaviour by reading these flags rather than
-// by holding per-dialect code paths.
-type CommentRules struct {
-	// DoubleDashRequiresWhitespace gates whether a "--" sequence begins a line comment.
-	//
-	// When set, a "--" begins a line comment only when the next byte is whitespace or a
-	// control character (any byte at or below a space, including a newline, a carriage
-	// return, or end of input). MySQL requires this so that "a--b" is not misread as a
-	// comment; the other dialects treat "--" as a comment unconditionally.
-	DoubleDashRequiresWhitespace bool
-
-	// HashLineComment makes a "#" begin a line comment that runs to end of line. MySQL and
-	// ClickHouse accept this form; the other dialects do not.
-	HashLineComment bool
-
-	// NestedBlockComments makes "/* ... */" comments nest, so an inner "/*" must be balanced
-	// by a matching "*/" before the outer comment closes.
-	//
-	// Postgres, DuckDB, and ClickHouse nest; MySQL and SQLite close on the first "*/".
-	NestedBlockComments bool
-}
-
 // SkipWhitespaceAndComments advances past a run of whitespace and SQL comments starting
 // at position, honouring the dialect's comment rules. It stops at the first byte that is
 // neither whitespace nor part of a comment.
 //
+// Takes rules (sqllex.CommentRules) which are the dialect's comment rules, the ones its
+// lexical rules declare.
 // Takes input (string) which is the source being scanned.
 // Takes position (int) which is the byte offset to begin scanning from.
 //
 // Returns int which is the byte offset of the first non-whitespace, non-comment byte (or
 // the length of input when the remainder is whitespace and comments).
 // Returns error when a block comment is opened but never closed before end of input.
-func (rules CommentRules) SkipWhitespaceAndComments(input string, position int) (int, error) {
-	return rules.skip(input, position, false)
+func SkipWhitespaceAndComments(rules sqllex.CommentRules, input string, position int) (int, error) {
+	return skipComments(rules, input, position, false)
 }
 
 // SkipToExecutableComment advances past whitespace and comments as
@@ -90,20 +58,22 @@ func (rules CommentRules) SkipWhitespaceAndComments(input string, position int) 
 // comment or an ordinary block comment stays part of that comment. The scan reads each
 // byte once, so its cost grows linearly with the text it skips.
 //
+// Takes rules (sqllex.CommentRules) which are the dialect's comment rules.
 // Takes input (string) which is the source being scanned.
 // Takes position (int) which is the byte offset to begin scanning from.
 //
 // Returns int which is the byte offset of the first byte that is neither whitespace nor
-// part of an ordinary comment: an executable comment's opener, another token, or the
-// length of input.
+// part of an ordinary comment, such as an executable comment's opener, another token, or
+// the length of input.
 // Returns error when a block comment is opened but never closed before end of input.
-func (rules CommentRules) SkipToExecutableComment(input string, position int) (int, error) {
-	return rules.skip(input, position, true)
+func SkipToExecutableComment(rules sqllex.CommentRules, input string, position int) (int, error) {
+	return skipComments(rules, input, position, true)
 }
 
-// skip advances past whitespace and comments, stopping in front of an executable comment
-// when stopAtExecutable is set.
+// skipComments advances past whitespace and comments, stopping in front of an executable
+// comment when stopAtExecutable is set.
 //
+// Takes rules (sqllex.CommentRules) which are the dialect's comment rules.
 // Takes input (string) which is the source being scanned.
 // Takes position (int) which is the byte offset to begin scanning from.
 // Takes stopAtExecutable (bool) which makes an executable comment end the run instead of
@@ -111,9 +81,9 @@ func (rules CommentRules) SkipToExecutableComment(input string, position int) (i
 //
 // Returns int which is the offset where the run ends.
 // Returns error when a block comment is opened but never closed before end of input.
-func (rules CommentRules) skip(input string, position int, stopAtExecutable bool) (int, error) {
+func skipComments(rules sqllex.CommentRules, input string, position int, stopAtExecutable bool) (int, error) {
 	for position < len(input) {
-		next, err := rules.skipOne(input, position, stopAtExecutable)
+		next, err := skipOne(rules, input, position, stopAtExecutable)
 		if err != nil || next == position {
 			return next, err
 		}
@@ -124,6 +94,7 @@ func (rules CommentRules) skip(input string, position int, stopAtExecutable bool
 
 // skipOne advances past the whitespace byte or the comment that begins at position.
 //
+// Takes rules (sqllex.CommentRules) which are the dialect's comment rules.
 // Takes input (string) which is the source being scanned.
 // Takes position (int) which is the offset of the candidate, inside input.
 // Takes stopAtExecutable (bool) which leaves an executable comment unskipped.
@@ -131,12 +102,12 @@ func (rules CommentRules) skip(input string, position int, stopAtExecutable bool
 // Returns int which is the offset after the whitespace or comment, or position when
 // neither begins there, or an executable comment does and stopAtExecutable is set.
 // Returns error when a block comment is opened but never closed before end of input.
-func (rules CommentRules) skipOne(input string, position int, stopAtExecutable bool) (int, error) {
+func skipOne(rules sqllex.CommentRules, input string, position int, stopAtExecutable bool) (int, error) {
 	character := input[position]
 	switch {
 	case character == ' ' || character == '\t' || character == '\n' || character == '\r':
 		return position + 1, nil
-	case rules.startsDoubleDashComment(input, position), rules.HashLineComment && character == '#':
+	case startsDoubleDashComment(rules, input, position), rules.HashLineComments && character == '#':
 		return consumeToLineEnd(input, position), nil
 	case character == '/' && position+1 < len(input) && input[position+1] == '*':
 		if stopAtExecutable && ExecutableCommentOpenerLength(input, position) > 0 {
@@ -151,11 +122,12 @@ func (rules CommentRules) skipOne(input string, position int, stopAtExecutable b
 // startsDoubleDashComment reports whether a "--" line comment begins at position under
 // the dialect's rules.
 //
+// Takes rules (sqllex.CommentRules) which are the dialect's comment rules.
 // Takes input (string) which is the source being scanned.
 // Takes position (int) which is the candidate comment start.
 //
 // Returns bool which is true when a line comment begins at position.
-func (rules CommentRules) startsDoubleDashComment(input string, position int) bool {
+func startsDoubleDashComment(rules sqllex.CommentRules, input string, position int) bool {
 	if position+1 >= len(input) || input[position] != '-' || input[position+1] != '-' {
 		return false
 	}

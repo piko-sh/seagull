@@ -24,29 +24,29 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
-	"piko.sh/goastutil"
 
 	"seagull.sh/seagull/internal/dialect"
 	"seagull.sh/seagull/internal/gogen"
+	"seagull.sh/seagull/internal/gomodel"
 	"seagull.sh/seagull/internal/gotypes"
 	"seagull.sh/seagull/internal/sqlmodel"
 )
 
-type rawReader struct{}
-
-func (rawReader) ColumnReading(sqlType sqlmodel.SQLType) gogen.ColumnReading {
-	if sqlType.Category == sqlmodel.TypeCategoryStruct {
-		return gogen.ColumnReadRaw
+func rawReader() gogen.Capabilities {
+	return gogen.Capabilities{
+		Reading: func(sqlType sqlmodel.SQLType) gogen.ColumnReading {
+			if sqlType.Category == sqlmodel.TypeCategoryStruct {
+				return gogen.ColumnReadRaw
+			}
+			return gogen.ColumnReadAsIs
+		},
+		Raw: &gogen.RawReading{
+			Type: func(sqlmodel.SQLType) gomodel.GoType {
+				return gomodel.NewGoMap(gomodel.GoType{Composite: nil, Package: "", Name: "string"}, gomodel.GoType{Composite: nil, Package: "", Name: "any"})
+			},
+			Converter: "sglReadNativeColumn",
+		},
 	}
-	return gogen.ColumnReadAsIs
-}
-
-func (rawReader) RawType(sqlmodel.SQLType) sqlmodel.GoType {
-	return sqlmodel.NewGoMap(sqlmodel.GoType{Composite: nil, Package: "", Name: "string"}, sqlmodel.GoType{Composite: nil, Package: "", Name: "any"})
-}
-
-func (rawReader) ConvertRaw(destination, raw ast.Expr) ast.Expr {
-	return goastutil.CallExpr(goastutil.CachedIdent("sglReadNativeColumn"), destination, raw)
 }
 
 func TestRuntimeBuilderTerminalsReadAndBindEnumsThroughGoStringsForADriverThatNeedsIt(t *testing.T) {
@@ -68,8 +68,9 @@ func TestRuntimeBuilderTerminalsReadAndBindEnumsThroughGoStringsForADriverThatNe
 	source := renderDecls(t, BuildRuntimeBuilderDeclarations(emission, queryFor(t, emission, query)))
 
 	require.Equal(t, 2, strings.Count(source, "args = append(args, string(builder.params.Kind))"), "the query and its count bind the enum as a string")
-	require.Contains(t, source, "if err := rows.Scan(&row.ID, &row.Title, &raw.Mood); err != nil {")
-	require.Contains(t, source, "err = builder.queries.reader.QueryRowContext(ctx, query, args...).Scan(&row.ID, &row.Title, &raw.Mood)")
+	require.Contains(t, source, "scanArgs := []any{&row.ID, &row.Title, &raw.Mood}")
+	require.Contains(t, source, "if err := rows.Scan(scanArgs...); err != nil {")
+	require.Contains(t, source, "err := builder.queries.reader.QueryRowContext(ctx, query, args...).Scan(&row.ID, &row.Title, &raw.Mood)")
 	require.Equal(t, 2, strings.Count(source, "row.Mood = (*Mood)(raw.Mood)"), "All and One convert the raw value")
 }
 
@@ -77,7 +78,7 @@ func TestRuntimeBuilderTerminalsConvertARawColumnAfterTheScan(t *testing.T) {
 	t.Parallel()
 
 	driver := testDriver()
-	driver.Reader = rawReader{}
+	driver.Capabilities = rawReader()
 	emission := testEmission(testDialectInfo(dollar, dialect.PlaceholderSigil{}), textMappings(), driver)
 	query := runtimeBuilderQuery()
 	field := sqlmodel.StructField{Name: "label", SQLType: sqlmodel.SQLType{Category: sqlmodel.TypeCategoryText}}
@@ -88,7 +89,7 @@ func TestRuntimeBuilderTerminalsConvertARawColumnAfterTheScan(t *testing.T) {
 	source := renderDecls(t, BuildRuntimeBuilderDeclarations(emission, queryFor(t, emission, query)))
 
 	require.Contains(t, source, "if err := rows.Scan(&row.ID, &row.Title, &raw.Fields); err != nil {")
-	require.Contains(t, source, "if err := sglReadNativeColumn(&row.Fields, raw.Fields); err != nil {\n\t\t\treturn nil, err\n\t\t}")
+	require.Contains(t, source, "if err := sglReadNativeColumn(&row.Fields, raw.Fields); err != nil {\n\t\t\t\treturn nil, err\n\t\t\t}")
 	require.Contains(t, source, "if err != nil {\n\t\treturn SearchPostsRow{}, err\n\t}\n\tif err := sglReadNativeColumn(&row.Fields, raw.Fields); err != nil {\n\t\treturn SearchPostsRow{}, err\n\t}\n\treturn row, nil")
 }
 

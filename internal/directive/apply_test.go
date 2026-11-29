@@ -270,7 +270,7 @@ func TestApplyColumnHeaderCall_TypeOnly(t *testing.T) {
 	override := result.ColumnOverrides[0]
 	assert.Equal(t, "id", override.Name)
 	assert.Equal(t, "int8", override.SQLType)
-	assert.Equal(t, "", override.GoType)
+	assert.Nil(t, override.Declaration)
 	assert.Empty(t, diagnostics)
 }
 
@@ -536,39 +536,18 @@ func TestBuildParameterDirective_NamedAnchorMarksIsNamed(t *testing.T) {
 	assert.Equal(t, sqlmodel.ParameterDirectiveParam, directive.Kind)
 }
 
-func TestApplyColumnHeaderCall_StructTags(t *testing.T) {
+func TestApplyColumnHeaderCallKeepsFieldDeclarations(t *testing.T) {
 	t.Parallel()
-
-	for _, testCase := range []struct {
-		want    map[string]string
-		name    string
-		line    string
-		problem string
-	}{
-		{name: "one tag", line: `-- sgl.column(email, struct_tags: 'validate:"required,email"')`, want: map[string]string{"validate": "required,email"}},
-		{name: "several tags", line: `-- sgl.column(email, struct_tags: 'validate:"email" db:"{name}"')`, want: map[string]string{"validate": "email", "db": "{name}"}},
-		{name: "json replaces the json tag", line: `-- sgl.column(password_hash, struct_tags: 'json:"-"')`, want: map[string]string{"json": "-"}},
-		{name: "beside a Go type", line: `-- sgl.column(id, go_type: "github.com/google/uuid.UUID", struct_tags: 'validate:"uuid"')`, want: map[string]string{"validate": "uuid"}},
-		{name: "a value that is no tag", line: `-- sgl.column(email, struct_tags: 'required')`, problem: `struct_tags for column "email"`},
-		{name: "a repeated key", line: `-- sgl.column(email, struct_tags: 'db:"a" db:"b"')`, problem: "more than once"},
-	} {
-		t.Run(testCase.name, func(t *testing.T) {
+	for _, value := range []string{`validate:"required,email"`, `db:"a" db:"b"`, "required"} {
+		t.Run(value, func(t *testing.T) {
 			t.Parallel()
-
-			block, diagnostics := parseSQL(t, newTestParser(), "-- sgl.query(GetUser, one)\n"+testCase.line+"\nSELECT 1;")
-
-			require.Len(t, block.ColumnOverrides, 1)
-			if testCase.problem != "" {
-				require.Len(t, diagnostics, 1)
-				require.Equal(t, diag.CodeInvalidKeywordArgumentValue, diagnostics[0].Code)
-				require.Equal(t, diag.SeverityError, diagnostics[0].Severity)
-				require.Contains(t, diagnostics[0].Message, testCase.problem)
-				require.Equal(t, 2, diagnostics[0].Line)
-				require.Nil(t, block.ColumnOverrides[0].StructTags)
-				return
-			}
+			sql := "-- sgl.query(GetUser, one)\n-- sgl.column(email, struct_tags: '" + value + "')\nSELECT 1;"
+			block, diagnostics := parseSQL(t, newTestParser(), sql)
 			require.Empty(t, diagnostics)
-			require.Equal(t, testCase.want, block.ColumnOverrides[0].StructTags)
+			require.Len(t, block.FieldDeclarations, 1)
+			require.Equal(t, value, block.FieldDeclarations[0].Text)
+			require.Equal(t, "email", block.FieldDeclarations[0].Target)
+			require.Equal(t, 2, block.FieldDeclarations[0].Span.Line)
 		})
 	}
 }

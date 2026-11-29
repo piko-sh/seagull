@@ -22,10 +22,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
-	"go/scanner"
-	"go/token"
 	"slices"
-	"strings"
 
 	"seagull.sh/seagull/internal/emit"
 	"seagull.sh/seagull/internal/emit/emitkit"
@@ -34,7 +31,7 @@ import (
 	"seagull.sh/seagull/internal/gogen/goast"
 	"seagull.sh/seagull/internal/gogen/helpers"
 	"seagull.sh/seagull/internal/gogen/methods"
-	"seagull.sh/seagull/internal/sqlmodel"
+	"seagull.sh/seagull/internal/gomodel"
 )
 
 // queryNames gathers the entries of the query-names lookup.
@@ -73,8 +70,8 @@ func (names *queryNames) add(constant, label string, rendered *emitkit.Rendered,
 	}
 }
 
-// addQuery names the SQL constants a query runs: its own, and a runtime builder's count
-// and filtered constants when it has them.
+// addQuery names the SQL constants a query runs, its own and, when it has them, a runtime
+// builder's count and filtered constants.
 //
 // Takes query (*gogen.Query) which is the rendered query.
 // Takes repeatsRow (bool) which is true when the driver repeats a batch's VALUES row.
@@ -101,12 +98,12 @@ func (names *queryNames) addQuery(query *gogen.Query, repeatsRow bool) {
 // The error-labelling helpers are included when the style asks for labelled errors, and
 // the bind-limit helper whenever slice-list or runtime builder helpers need it.
 //
-// Takes emission (*gogen.Emission) which is the package's generation.
+// Takes emission (*gogen.PackagePlan) which is the package's generation.
 //
-// Returns []sqlmodel.GeneratedFile which holds the helper files.
+// Returns []gomodel.GeneratedFile which holds the helper files.
 // Returns error when a query cannot be rendered, a helper cannot be, or the context is
 // done.
-func sharedHelperFiles(ctx context.Context, emission *gogen.Emission) ([]sqlmodel.GeneratedFile, error) {
+func sharedHelperFiles(ctx context.Context, emission *gogen.PackagePlan) ([]gomodel.GeneratedFile, error) {
 	expandsLists, err := expandsAnyList(ctx, emission)
 	if err != nil {
 		return nil, err
@@ -145,17 +142,17 @@ func sharedHelperFiles(ctx context.Context, emission *gogen.Emission) ([]sqlmode
 	return files, nil
 }
 
-// styleHelperFiles renders the helpers a package needs whatever its queries bind: the
-// labelling of errors, when the style asks for it, and the sort direction type, when a
-// query is sortable.
+// styleHelperFiles renders the helpers a package needs whatever its queries bind. These
+// are the labelling of errors, when the style asks for it, and the sort direction type,
+// when a query is sortable.
 //
-// Takes emission (*gogen.Emission) which is the package's generation.
+// Takes emission (*gogen.PackagePlan) which is the package's generation.
 //
-// Returns []sqlmodel.GeneratedFile which holds the helper files, or none.
+// Returns []gomodel.GeneratedFile which holds the helper files, or none.
 // Returns error when a helper cannot be rendered.
-func styleHelperFiles(emission *gogen.Emission) ([]sqlmodel.GeneratedFile, error) {
+func styleHelperFiles(emission *gogen.PackagePlan) ([]gomodel.GeneratedFile, error) {
 	packageName, vocabulary := emission.Request.Package, emission.Vocabulary
-	var files []sqlmodel.GeneratedFile
+	var files []gomodel.GeneratedFile
 	if vocabulary.WrapsErrors() {
 		wrapping, err := helpers.ErrorWrapping(packageName, vocabulary)
 		if err != nil {
@@ -176,11 +173,11 @@ func styleHelperFiles(emission *gogen.Emission) ([]sqlmodel.GeneratedFile, error
 // expandsAnyList reports whether any of a package's queries splices a slice's list into
 // its SQL at run time.
 //
-// Takes emission (*gogen.Emission) which is the package's generation.
+// Takes emission (*gogen.PackagePlan) which is the package's generation.
 //
 // Returns bool which is true when a query expands a list.
 // Returns error when a query cannot be rendered or the context is done.
-func expandsAnyList(ctx context.Context, emission *gogen.Emission) (bool, error) {
+func expandsAnyList(ctx context.Context, emission *gogen.PackagePlan) (bool, error) {
 	for _, analysed := range emission.Request.Queries {
 		if err := stopped(ctx, "shared helpers for "+emission.Request.Package); err != nil {
 			return false, err
@@ -196,31 +193,25 @@ func expandsAnyList(ctx context.Context, emission *gogen.Emission) (bool, error)
 	return false, nil
 }
 
-// queryNamesFile renders the query-names file. Its lookup names the query any SQL the
-// package runs came from, for labelling telemetry.
+// queryNamesFile generates the lookup from executed SQL to query labels.
 //
-// The lookup maps every query's SQL constant, and a runtime builder's count and filtered
-// constants, to the query's label, in the naming plan's order. A constant whose SQL an
-// earlier constant already holds is left out. SQL the generated code edits at run time is
-// named by the longest prefix it starts with, which is each such constant up to its first
-// edit. Such edits write a slice's list, a sortable ORDER BY, a runtime builder's
-// additions or the rows of a batch whose driver repeats the VALUES row. A copyfrom query
-// whose method runs no SQL text is left out.
+// The first query with identical SQL wins. For SQL edited at runtime, the longest
+// matching prefix wins. Methods that execute no SQL text are omitted.
 //
-// Takes emission (*gogen.Emission) which is the package's generation.
+// Takes emission (*gogen.PackagePlan) which is the package's generation.
 //
-// Returns sqlmodel.GeneratedFile which contains the query-names file.
+// Returns gomodel.GeneratedFile which contains the query-names file.
 // Returns error when a query cannot be rendered, the file cannot be, or the context is
 // done.
-func queryNamesFile(ctx context.Context, emission *gogen.Emission) (sqlmodel.GeneratedFile, error) {
+func queryNamesFile(ctx context.Context, emission *gogen.PackagePlan) (gomodel.GeneratedFile, error) {
 	names := &queryNames{exact: nil, prefixes: nil, seenExact: make(map[string]bool), seenPrefixes: make(map[string]bool)}
 	for _, analysed := range gogen.PlanOrder(emission.Request.Queries) {
 		if err := stopped(ctx, "query names for "+emission.Request.Package); err != nil {
-			return sqlmodel.GeneratedFile{Name: "", Content: nil}, err
+			return gomodel.GeneratedFile{Name: "", Content: nil}, err
 		}
 		query, err := emission.Query(analysed, goast.NewImportTracker())
 		if err != nil {
-			return sqlmodel.GeneratedFile{Name: "", Content: nil}, err
+			return gomodel.GeneratedFile{Name: "", Content: nil}, err
 		}
 		runsSQL, repeatsRow := gogen.StatementRun(emission.Driver, query)
 		if !runsSQL {
@@ -245,21 +236,21 @@ func queryNamesFile(ctx context.Context, emission *gogen.Emission) (sqlmodel.Gen
 // the package uses it. A struct field that happens to be called JSON does count, which at
 // worst emits an unused type.
 //
-// Takes emission (*gogen.Emission) which is the package's generation.
+// Takes emission (*gogen.PackagePlan) which is the package's generation.
 // Takes referenced (map[string]struct{}) which holds the unqualified identifiers of the
 // files generated so far.
 //
-// Returns sqlmodel.GeneratedFile which is the helper file, or one with empty content.
+// Returns gomodel.GeneratedFile which is the helper file, or one with empty content.
 // Returns error when the helper cannot be rendered or the context is done.
-func inlineJSONFile(ctx context.Context, emission *gogen.Emission, referenced map[string]struct{}) (sqlmodel.GeneratedFile, error) {
+func inlineJSONFile(ctx context.Context, emission *gogen.PackagePlan, referenced map[string]struct{}) (gomodel.GeneratedFile, error) {
 	if err := stopped(ctx, "inline JSON helpers for "+emission.Request.Package); err != nil {
-		return sqlmodel.GeneratedFile{Name: "", Content: nil}, err
+		return gomodel.GeneratedFile{Name: "", Content: nil}, err
 	}
 	_, needsType := referenced[emit.InlineJSONTypeName]
 	needsType = needsType && !declaredByPlan(&emission.Request.Naming, emit.InlineJSONTypeName)
 	_, needsScanInto := referenced[emission.Vocabulary.InlineScanInto()]
 	if !needsType && !needsScanInto {
-		return sqlmodel.GeneratedFile{Name: "", Content: nil}, nil
+		return gomodel.GeneratedFile{Name: "", Content: nil}, nil
 	}
 	return helpers.InlineJSON(emission.Request.Package, emission.Vocabulary, needsScanInto, needsType)
 }
@@ -271,13 +262,13 @@ func inlineJSONFile(ctx context.Context, emission *gogen.Emission, referenced ma
 // renders none when the code does not refer to the type, or when a model or named type of
 // the package has the name.
 //
-// Takes emission (*gogen.Emission) which is the package's generation.
+// Takes emission (*gogen.PackagePlan) which is the package's generation.
 // Takes referenced (map[string]struct{}) which holds the unqualified identifiers of the
 // files generated so far.
 //
-// Returns []sqlmodel.GeneratedFile which holds the helper files, or none.
+// Returns []gomodel.GeneratedFile which holds the helper files, or none.
 // Returns error when a helper cannot be rendered or the context is done.
-func inlineNullFiles(ctx context.Context, emission *gogen.Emission, referenced map[string]struct{}) ([]sqlmodel.GeneratedFile, error) {
+func inlineNullFiles(ctx context.Context, emission *gogen.PackagePlan, referenced map[string]struct{}) ([]gomodel.GeneratedFile, error) {
 	if err := stopped(ctx, "the Null type for "+emission.Request.Package); err != nil {
 		return nil, err
 	}
@@ -286,40 +277,40 @@ func inlineNullFiles(ctx context.Context, emission *gogen.Emission, referenced m
 		return nil, nil
 	}
 	connection := &emission.Driver.Connection
-	file, err := helpers.InlineNull(emission.Request.Package, emission.Vocabulary, connection.NativeValues)
+	file, err := helpers.InlineNull(emission.Request.Package, emission.Vocabulary, connection.NativeValues, emission.Driver.Capabilities.ReadsTextProtocolBytes)
 	if err != nil {
 		return nil, err
 	}
 	if connection.NullMethods == nil {
-		return []sqlmodel.GeneratedFile{file}, nil
+		return []gomodel.GeneratedFile{file}, nil
 	}
 	driverMethods, err := connection.NullMethods(emission.Request.Package, emission.Vocabulary)
 	if err != nil {
 		return nil, fmt.Errorf("emitting the driver's Null methods: %w", err)
 	}
-	return []sqlmodel.GeneratedFile{file, driverMethods}, nil
+	return []gomodel.GeneratedFile{file, driverMethods}, nil
 }
 
 // convertStringsFile renders the string conversion helpers used by a package.
 //
 // The returned file has empty content when no conversions are used.
 //
-// Takes emission (*gogen.Emission) which is the package's generation.
+// Takes emission (*gogen.PackagePlan) which is the package's generation.
 // Takes referenced (map[string]struct{}) which holds the unqualified identifiers of the
 // files generated so far.
 //
-// Returns sqlmodel.GeneratedFile which is the helper file, or one with empty content.
+// Returns gomodel.GeneratedFile which is the helper file, or one with empty content.
 // Returns error when the helpers cannot be rendered or the context is done.
-func convertStringsFile(ctx context.Context, emission *gogen.Emission, referenced map[string]struct{}) (sqlmodel.GeneratedFile, error) {
+func convertStringsFile(ctx context.Context, emission *gogen.PackagePlan, referenced map[string]struct{}) (gomodel.GeneratedFile, error) {
 	if err := stopped(ctx, "string conversions for "+emission.Request.Package); err != nil {
-		return sqlmodel.GeneratedFile{Name: "", Content: nil}, err
+		return gomodel.GeneratedFile{Name: "", Content: nil}, err
 	}
 	_, convertsSlices := referenced[emission.Vocabulary.Helper(gogen.SuffixConvertStrings)]
 	_, convertsPointers := referenced[emission.Vocabulary.Helper(gogen.SuffixConvertStringPointers)]
 	_, convertsMaps := referenced[emission.Vocabulary.Helper(gogen.SuffixConvertStringMap)]
 	_, dereferences := referenced[emission.Vocabulary.Helper(gogen.SuffixDereference)]
 	if !convertsSlices && !convertsPointers && !convertsMaps {
-		return sqlmodel.GeneratedFile{Name: "", Content: nil}, nil
+		return gomodel.GeneratedFile{Name: "", Content: nil}, nil
 	}
 	conversions := helpers.StringConversions{
 		Slices: convertsSlices, Pointers: convertsPointers, Maps: convertsMaps, Dereferences: dereferences,
@@ -347,35 +338,4 @@ func declaredByPlan(naming *emit.Naming, name string) bool {
 		}
 	}
 	return false
-}
-
-// unqualifiedIdentifiers scans every Go file and collects the identifiers that are not
-// preceded by a dot, which covers every reference to a package-level declaration of the
-// generated package.
-//
-// Takes files ([]sqlmodel.GeneratedFile) which are the generated files.
-//
-// Returns map[string]struct{} which holds the unqualified identifier names.
-func unqualifiedIdentifiers(files []sqlmodel.GeneratedFile) map[string]struct{} {
-	names := make(map[string]struct{})
-	fileSet := token.NewFileSet()
-	for _, file := range files {
-		if !strings.HasSuffix(file.Name, ".go") {
-			continue
-		}
-		var tokens scanner.Scanner
-		tokens.Init(fileSet.AddFile(file.Name, -1, len(file.Content)), file.Content, nil, 0)
-		previous := token.ILLEGAL
-		for {
-			_, kind, literal := tokens.Scan()
-			if kind == token.EOF {
-				break
-			}
-			if kind == token.IDENT && previous != token.PERIOD {
-				names[literal] = struct{}{}
-			}
-			previous = kind
-		}
-	}
-	return names
 }

@@ -23,6 +23,7 @@ import (
 	"unicode/utf8"
 
 	"seagull.sh/seagull/internal/dialect/dialectkit"
+	"seagull.sh/seagull/internal/dialect/mysql/lexical"
 	"seagull.sh/seagull/internal/sqllex"
 )
 
@@ -48,8 +49,8 @@ const (
 	// tokenNumber marks an integer, decimal, or scientific literal.
 	tokenNumber
 
-	// tokenString marks a quoted string literal: '...', or "..." where the SQL mode reads it
-	// as a string.
+	// tokenString marks a quoted string literal, written '...', or "..." where the SQL mode
+	// reads it as a string.
 	tokenString
 
 	// tokenHexString marks an X'...' hexadecimal literal.
@@ -108,21 +109,16 @@ const (
 )
 
 var (
-	// lexicalRules declares MySQL lexical rules for the shared scanners: "--" line comments
-	// that require trailing whitespace, "#" line comments, non-nesting block comments, and
-	// 0x/0b base-prefixed integer literals (MySQL has no 0o octal form).
-	lexicalRules = dialectkit.LexicalRules{
-		Comments: dialectkit.CommentRules{
-			DoubleDashRequiresWhitespace: true,
-			HashLineComment:              true,
-			NestedBlockComments:          false,
-		},
-		Numbers: dialectkit.NumberRules{
-			HexPrefix:                true,
-			BinaryPrefix:             true,
-			OctalPrefix:              false,
-			RequireDigitsAfterPrefix: false,
-		},
+	// commentRules are the dialect's comment rules, as its lexical rules declare them.
+	commentRules = lexical.Rules().Comments
+
+	// numberRules declares MySQL numeric literals for the shared scanners, with 0x and 0b
+	// base-prefixed integer literals but no 0o octal form.
+	numberRules = dialectkit.NumberRules{
+		HexPrefix:                true,
+		BinaryPrefix:             true,
+		OctalPrefix:              false,
+		RequireDigitsAfterPrefix: false,
 	}
 
 	// twoCharacterOperators lists the two-character operators recognised by the tokeniser.
@@ -142,9 +138,9 @@ var (
 	singleCharacterTokens = [256]tokenKind{}
 )
 
-// token is a lexical unit produced by the MySQL tokeniser: the shared dialectkit token
-// over MySQL's own kinds, so a delimited identifier carries Quoted and never matches a
-// keyword.
+// token is a lexical unit produced by the MySQL tokeniser. It is the shared dialectkit
+// token over MySQL's own kinds, so a delimited identifier carries Quoted and never
+// matches a keyword.
 type token = dialectkit.Token[tokenKind]
 
 var (
@@ -301,11 +297,11 @@ func (t *tokeniser) readMultiCharacterToken(character byte) (token, error) {
 
 // skipWhitespaceAndComments advances past whitespace and SQL comments.
 //
-// An executable comment, /*!NNNNN ... */ or /*M!NNNNNN ... */, is not skipped: the server
-// runs its contents, so only its delimiters and version number are passed over and the
-// contents are read as SQL. An opener written inside a line comment or an ordinary block
-// comment is part of that comment. Each byte is read once, so the cost grows linearly
-// with the text skipped.
+// An executable comment, /*!NNNNN ... */ or /*M!NNNNNN ... */, is not skipped, because
+// the server runs its contents, so only its delimiters and version number are passed over
+// and the contents are read as SQL. An opener written inside a line comment or an
+// ordinary block comment is part of that comment. Each byte is read once, so the cost
+// grows linearly with the text skipped.
 //
 // Returns error when a block comment is left unterminated.
 func (t *tokeniser) skipWhitespaceAndComments() error {
@@ -313,7 +309,7 @@ func (t *tokeniser) skipWhitespaceAndComments() error {
 		if t.enterExecutableComment() || t.leaveExecutableComment() {
 			continue
 		}
-		position, err := lexicalRules.Comments.SkipToExecutableComment(t.input, t.position)
+		position, err := dialectkit.SkipToExecutableComment(commentRules, t.input, t.position)
 		if err != nil {
 			return err
 		}
@@ -365,8 +361,8 @@ func (t *tokeniser) readString() (token, error) {
 }
 
 // readEscapedQuoted scans text between two delimiter bytes the way MySQL's default mode
-// reads a quoted string: a doubled delimiter stands for one, and a backslash escapes the
-// byte after it.
+// reads a quoted string, where a doubled delimiter stands for one, and a backslash
+// escapes the byte after it.
 //
 // Takes delimiter (byte) which opens and closes the text.
 // Takes kind (tokenKind) which classifies the produced token.
@@ -463,8 +459,8 @@ func (t *tokeniser) readBacktickIdentifier() (token, error) {
 }
 
 // readQuotedIdentifier scans a double-quoted name, read as an identifier as under
-// ANSI_QUOTES. Only a doubled quote escapes a quote: MySQL reads a backslash in a quoted
-// identifier as itself, so "a\" names a\.
+// ANSI_QUOTES. Only a doubled quote escapes a quote, because MySQL reads a backslash in a
+// quoted identifier as itself, so "a\" names a\.
 //
 // Returns token which holds the decoded identifier.
 // Returns error when the identifier is not terminated before end of input.
@@ -493,16 +489,16 @@ func (t *tokeniser) readDelimitedIdentifier(delimiter byte) (token, error) {
 	return identifier, nil
 }
 
-// readNumber scans a numeric literal: a 0x or 0b base-prefixed integer, or decimal digits
-// with an optional fractional part and exponent, including a leading-dot literal such as
-// .5.
+// readNumber scans a numeric literal, either a 0x or 0b base-prefixed integer or decimal
+// digits with an optional fractional part and exponent, including a leading-dot literal
+// such as .5.
 //
 // Returns token which holds the raw numeric text.
 // Returns error when the literal cannot be scanned.
 func (t *tokeniser) readNumber() (token, error) {
 	startPosition := t.position
 
-	end, err := lexicalRules.Numbers.ReadNumber(t.input, t.position)
+	end, err := numberRules.ReadNumber(t.input, t.position)
 	if err != nil {
 		return noToken, err
 	}
@@ -518,7 +514,7 @@ func (t *tokeniser) readNumber() (token, error) {
 // mid-code-point as they would be by a byte-at-a-time scan.
 //
 // Returns token which holds the identifier text.
-// Returns error which is always nil; the signature aligns with peer readers.
+// Returns error which is always nil. The signature aligns with peer readers.
 func (t *tokeniser) readIdentifier() (token, error) {
 	startPosition := t.position
 	for t.position < len(t.input) {
@@ -635,8 +631,9 @@ func (t *tokeniser) readColonToken() (token, error) {
 	return t.emit(tokenOperator, startPosition, ":"), nil
 }
 
-// followsOperand reports whether the byte before an offset ends an operand: a name, a
-// number, a string or quoted name, or a closing bracket, written with no space between.
+// followsOperand reports whether the byte before an offset ends an operand, such as a
+// name, a number, a string or quoted name, or a closing bracket, written with no space
+// between.
 //
 // Takes offset (int) which is the offset of the byte after the candidate operand.
 //
@@ -787,7 +784,7 @@ func mysqlBackslashEscape(character byte) byte {
 
 // isIdentifierStart reports whether a rune may start an identifier.
 //
-// An ASCII fast-path admits ASCII letters and underscore directly; any rune above the
+// An ASCII fast-path admits ASCII letters and underscore directly, and any rune above the
 // ASCII range is admitted when unicode.IsLetter recognises it, so Unicode-named columns
 // such as accented or CJK identifiers tokenise as single identifiers.
 //
@@ -802,8 +799,8 @@ func isIdentifierStart(character rune) bool {
 // isIdentifierPart reports whether a rune may continue an identifier.
 //
 // This is the identifier-start set plus decimal digits. The ASCII fast-path guards the
-// rune into the ASCII range before the digit check so the comparison never loses data;
-// non-ASCII runes are admitted when unicode.IsLetter or unicode.IsDigit recognises them.
+// rune into the ASCII range before the digit check so the comparison never loses data.
+// Non-ASCII runes are admitted when unicode.IsLetter or unicode.IsDigit recognises them.
 //
 // Takes character (rune) which is the rune to test.
 //

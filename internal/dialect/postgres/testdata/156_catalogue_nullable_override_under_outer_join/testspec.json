@@ -1,0 +1,3 @@
+{
+  "description": "A migration's nullable: false on a column makes the column non-null where it is read directly, but a LEFT JOIN still makes it nullable on the outer side, as the engine returns NULL for an unmatched row."
+}

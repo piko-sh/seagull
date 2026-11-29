@@ -1,0 +1,121 @@
+[
+  {
+    "Code": "Q001",
+    "Column": 12,
+    "EndColumn": 28,
+    "EndLine": 2,
+    "Filename": "virtual_columns.sql",
+    "Line": 2,
+    "Message": "unknown column \"_partition_value\"",
+    "Origin": "query",
+    "Severity": "warning",
+    "Subject": {
+      "Kind": "column",
+      "Name": "_partition_value",
+      "Reason": "unknown"
+    },
+    "Suggestion": "check the spelling, and check that a migration creates it"
+  },
+  {
+    "Code": "Q001",
+    "Column": 12,
+    "EndColumn": 17,
+    "EndLine": 5,
+    "Filename": "virtual_columns.sql",
+    "Line": 5,
+    "Message": "unknown column \"_path\"",
+    "Origin": "query",
+    "Severity": "warning",
+    "Subject": {
+      "Kind": "column",
+      "Name": "_path",
+      "Reason": "unknown"
+    },
+    "Suggestion": "check the spelling, and check that a migration creates it"
+  },
+  {
+    "Code": "Q001",
+    "Column": 12,
+    "EndColumn": 22,
+    "EndLine": 8,
+    "Filename": "virtual_columns.sql",
+    "Line": 8,
+    "Message": "unknown column \"_shard_num\"",
+    "Origin": "query",
+    "Severity": "warning",
+    "Subject": {
+      "Kind": "column",
+      "Name": "_shard_num",
+      "Reason": "unknown"
+    },
+    "Suggestion": "check the spelling, and check that a migration creates it"
+  },
+  {
+    "Code": "Q001",
+    "Column": 12,
+    "EndColumn": 17,
+    "EndLine": 11,
+    "Filename": "virtual_columns.sql",
+    "Line": 11,
+    "Message": "unknown column \"_part\"",
+    "Origin": "query",
+    "Severity": "warning",
+    "Subject": {
+      "Kind": "column",
+      "Name": "_part",
+      "Reason": "unknown"
+    },
+    "Suggestion": "check the spelling, and check that a migration creates it"
+  },
+  {
+    "Code": "Q001",
+    "Column": 12,
+    "EndColumn": 18,
+    "EndLine": 14,
+    "Filename": "virtual_columns.sql",
+    "Line": 14,
+    "Message": "unknown column \"_table\"",
+    "Origin": "query",
+    "Severity": "warning",
+    "Subject": {
+      "Kind": "column",
+      "Name": "_table",
+      "Reason": "unknown"
+    },
+    "Suggestion": "check the spelling, and check that a migration creates it"
+  },
+  {
+    "Code": "Q001",
+    "Column": 12,
+    "EndColumn": 17,
+    "EndLine": 17,
+    "Filename": "virtual_columns.sql",
+    "Line": 17,
+    "Message": "unknown column \"_part\"",
+    "Origin": "query",
+    "Severity": "warning",
+    "Subject": {
+      "Kind": "column",
+      "Name": "_part",
+      "Reason": "unknown"
+    },
+    "Suggestion": "check the spelling, and check that a migration creates it"
+  },
+  {
+    "Code": "Q001",
+    "Column": 12,
+    "EndColumn": 21,
+    "EndLine": 20,
+    "Filename": "virtual_columns.sql",
+    "Line": 20,
+    "Message": "unknown column \"_database\"",
+    "Origin": "query",
+    "Severity": "warning",
+    "Subject": {
+      "Kind": "column",
+      "Name": "_database",
+      "Reason": "unknown"
+    },
+    "Suggestion": "check the spelling, and check that a migration creates it"
+  }
+]

@@ -1,0 +1,4 @@
+{
+  "description": "PostgreSQL does not pass a bigint to a function's integer parameter: repeat, left and round with a bigint count, lag with a bigint offset and repeat by count(*) are refused. An integer, a smallint, a literal, a cast and a parameter are passed, set_bit takes its bigint position, mod has a bigint overload, and obj_description's oid takes a bigint.",
+  "expectedDiagnosticCount": 5
+}

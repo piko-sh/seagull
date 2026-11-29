@@ -88,8 +88,10 @@ func checkElementsTheEngineCanHoldNullInArePointers(ctx context.Context, _ check
 
 // checkAggregatedNonNullElementsAreNotPointers checks that the elements of an array or a
 // list an aggregate collects from a column that is never NULL are never NULL either,
-// whatever the engine could hold in such a type: the analysis proves them non-null, so
-// the default that makes such elements pointers does not apply.
+// whatever the engine could hold in such a type.
+//
+// The analysis proves them non-null, so the default that makes such elements pointers
+// does not apply.
 //
 // Takes fixture (*Fixture) which supplies the dialect and its SQL.
 //
@@ -259,8 +261,8 @@ func checkBracketedValuesLeaveLaterParametersTheirColumns(ctx context.Context, _
 // Takes engine (dialect.DialectPort) which is the dialect.
 // Takes fixture (*Fixture) which supplies the migration.
 // Takes statement (string) which is the INSERT.
-// Takes wantName (string) which is the parameter's name: the column's, or the one its
-// placeholder gives it.
+// Takes wantName (string) which is the parameter's name, either the column's or the one
+// its placeholder gives it.
 //
 // Returns []string which describes each problem found.
 func bracketedValueProblems(ctx context.Context, engine dialect.DialectPort, fixture *Fixture, statement, wantName string) []string {

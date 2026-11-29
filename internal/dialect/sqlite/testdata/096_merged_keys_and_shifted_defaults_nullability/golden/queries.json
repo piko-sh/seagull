@@ -1,0 +1,424 @@
+[
+  {
+    "Command": "many",
+    "Filename": "crews.sql",
+    "Line": 1,
+    "Name": "InnerUsingNullableKey",
+    "OutputColumns": [
+      {
+        "Name": "berth",
+        "Origin": {
+          "Column": "berth",
+          "Table": {
+            "Name": "crews",
+            "Schema": "main"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "integer",
+          "Width": 64
+        },
+        "SourceColumn": "berth",
+        "SourceQualifier": "crews",
+        "SourceTable": "crews"
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: InnerUsingNullableKey, command: many)\nSELECT berth FROM crews JOIN boats USING (berth);",
+    "Template": "SELECT ⟨c0:berth⟩ FROM crews JOIN boats USING (berth);"
+  },
+  {
+    "Command": "many",
+    "Filename": "crews.sql",
+    "Line": 4,
+    "Name": "LeftUsingNullableKey",
+    "OutputColumns": [
+      {
+        "Name": "berth",
+        "Nullable": true,
+        "Origin": {
+          "Column": "berth",
+          "Table": {
+            "Name": "crews",
+            "Schema": "main"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "integer",
+          "Width": 64
+        },
+        "SourceColumn": "berth",
+        "SourceQualifier": "crews",
+        "SourceTable": "crews"
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: LeftUsingNullableKey, command: many)\nSELECT berth FROM crews LEFT JOIN boats USING (berth);",
+    "Template": "SELECT ⟨c0:berth⟩ FROM crews LEFT JOIN boats USING (berth);"
+  },
+  {
+    "Command": "many",
+    "Filename": "crews.sql",
+    "Line": 7,
+    "Name": "FullUsingKey",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "bigint",
+          "Width": 64
+        },
+        "SourceColumn": "id"
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: FullUsingKey, command: many)\nSELECT id FROM crews FULL JOIN boats USING (id);",
+    "Template": "SELECT ⟨c0:id⟩ FROM crews FULL JOIN boats USING (id);"
+  },
+  {
+    "Command": "many",
+    "Filename": "crews.sql",
+    "Line": 10,
+    "Name": "FullUsingNullableKey",
+    "OutputColumns": [
+      {
+        "Name": "berth",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "integer",
+          "Width": 64
+        },
+        "SourceColumn": "berth"
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: FullUsingNullableKey, command: many)\nSELECT berth FROM crews FULL JOIN boats USING (berth);",
+    "Template": "SELECT ⟨c0:berth⟩ FROM crews FULL JOIN boats USING (berth);"
+  },
+  {
+    "Command": "many",
+    "Filename": "crews.sql",
+    "Line": 13,
+    "Name": "ShiftedWithDefault",
+    "OutputColumns": [
+      {
+        "Name": "previous_size",
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "integer",
+          "Width": 64
+        }
+      },
+      {
+        "Name": "next_size",
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "integer",
+          "Width": 64
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "RowShape": {
+      "ItemsShapeRows": true
+    },
+    "SQL": "-- sgl.query(name: ShiftedWithDefault, command: many)\nSELECT lag(size, 1, 0) OVER (ORDER BY id) AS previous_size, lead(size, 1, 0) OVER (ORDER BY id) AS next_size FROM crews;",
+    "Template": "SELECT ⟨c0 aliased:lag(size, 1, 0) OVER (ORDER BY id)⟩ AS previous_size, ⟨c1 aliased:lead(size, 1, 0) OVER (ORDER BY id)⟩ AS next_size FROM crews;"
+  },
+  {
+    "Command": "many",
+    "Filename": "crews.sql",
+    "Line": 16,
+    "Name": "ShiftedWithoutDefault",
+    "OutputColumns": [
+      {
+        "Name": "previous_size",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "integer",
+          "Width": 64
+        }
+      },
+      {
+        "Name": "defaulted_to_berth",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "integer",
+          "Width": 64
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "RowShape": {
+      "ItemsShapeRows": true
+    },
+    "SQL": "-- sgl.query(name: ShiftedWithoutDefault, command: many)\nSELECT lag(size) OVER (ORDER BY id) AS previous_size, lag(size, 1, berth) OVER (ORDER BY id) AS defaulted_to_berth FROM crews;",
+    "Template": "SELECT ⟨c0 aliased:lag(size) OVER (ORDER BY id)⟩ AS previous_size, ⟨c1 aliased:lag(size, 1, berth) OVER (ORDER BY id)⟩ AS defaulted_to_berth FROM crews;"
+  },
+  {
+    "Command": "one",
+    "Filename": "crews.sql",
+    "Line": 19,
+    "Name": "CountPagination",
+    "OutputColumns": [
+      {
+        "Name": "kept",
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "bigint",
+          "Width": 64
+        }
+      },
+      {
+        "Name": "still_kept",
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "bigint",
+          "Width": 64
+        }
+      },
+      {
+        "Name": "empty_limit",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "bigint",
+          "Width": 64
+        }
+      },
+      {
+        "Name": "skipped",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "bigint",
+          "Width": 64
+        }
+      },
+      {
+        "Name": "grouped",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "bigint",
+          "Width": 64
+        }
+      },
+      {
+        "Name": "rejected",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "bigint",
+          "Width": 64
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: CountPagination, command: one)\nSELECT (SELECT count(*) FROM crews WHERE size \u003c 0 LIMIT 1) AS kept,\n       (SELECT count(*) FROM crews LIMIT 3 OFFSET 0) AS still_kept,\n       (SELECT count(*) FROM crews LIMIT 0) AS empty_limit,\n       (SELECT count(*) FROM crews LIMIT 1 OFFSET 1) AS skipped,\n       (SELECT count(*) FROM crews WHERE size \u003c 0 GROUP BY size LIMIT 1) AS grouped,\n       (SELECT count(*) FROM crews HAVING count(*) \u003c 0 LIMIT 1) AS rejected;",
+    "Template": "SELECT ⟨c0 aliased:(SELECT count(*) FROM crews WHERE size \u003c 0 LIMIT 1)⟩ AS kept,\\n       ⟨c1 aliased:(SELECT count(*) FROM crews LIMIT 3 OFFSET 0)⟩ AS still_kept,\\n       ⟨c2 aliased:(SELECT count(*) FROM crews LIMIT 0)⟩ AS empty_limit,\\n       ⟨c3 aliased:(SELECT count(*) FROM crews LIMIT 1 OFFSET 1)⟩ AS skipped,\\n       ⟨c4 aliased:(SELECT count(*) FROM crews WHERE size \u003c 0 GROUP BY size LIMIT 1)⟩ AS grouped,\\n       ⟨c5 aliased:(SELECT count(*) FROM crews HAVING count(*) \u003c 0 LIMIT 1)⟩ AS rejected;"
+  },
+  {
+    "Command": "many",
+    "Filename": "crews.sql",
+    "Line": 27,
+    "Name": "AggregateFrames",
+    "OutputColumns": [
+      {
+        "Name": "smallest",
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "integer",
+          "Width": 64
+        }
+      },
+      {
+        "Name": "largest",
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "integer",
+          "Width": 64
+        }
+      },
+      {
+        "Name": "mean_size",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "float",
+          "EngineName": "real",
+          "Width": 64
+        }
+      },
+      {
+        "Name": "nullable_input",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "integer",
+          "Nullable": true,
+          "Width": 64
+        }
+      },
+      {
+        "Name": "before_row",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "integer",
+          "Width": 64
+        }
+      },
+      {
+        "Name": "after_row",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "integer",
+          "Width": 64
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "RowShape": {
+      "ItemsShapeRows": true
+    },
+    "SQL": "-- sgl.query(name: AggregateFrames, command: many)\nSELECT min(size) OVER () AS smallest,\n       max(size) OVER (ORDER BY id ROWS BETWEEN 1 PRECEDING AND CURRENT ROW) AS largest,\n       avg(size) OVER (ORDER BY id RANGE BETWEEN CURRENT ROW AND UNBOUNDED FOLLOWING) AS mean_size,\n       min(berth) OVER () AS nullable_input,\n       max(size) OVER (ORDER BY id ROWS BETWEEN 1 PRECEDING AND 1 PRECEDING) AS before_row,\n       min(size) OVER (ORDER BY id ROWS BETWEEN 1 FOLLOWING AND 2 FOLLOWING) AS after_row\nFROM crews;",
+    "Template": "SELECT ⟨c0 aliased:min(size) OVER ()⟩ AS smallest,\\n       ⟨c1 aliased:max(size) OVER (ORDER BY id ROWS BETWEEN 1 PRECEDING AND CURRENT ROW)⟩ AS largest,\\n       ⟨c2 aliased:avg(size) OVER (ORDER BY id RANGE BETWEEN CURRENT ROW AND UNBOUNDED FOLLOWING)⟩ AS mean_size,\\n       ⟨c3 aliased:min(berth) OVER ()⟩ AS nullable_input,\\n       ⟨c4 aliased:max(size) OVER (ORDER BY id ROWS BETWEEN 1 PRECEDING AND 1 PRECEDING)⟩ AS before_row,\\n       ⟨c5 aliased:min(size) OVER (ORDER BY id ROWS BETWEEN 1 FOLLOWING AND 2 FOLLOWING)⟩ AS after_row\\nFROM crews;"
+  },
+  {
+    "Command": "many",
+    "Filename": "crews.sql",
+    "Line": 36,
+    "Name": "FrameExclusions",
+    "OutputColumns": [
+      {
+        "Name": "excluded",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "integer",
+          "Width": 64
+        }
+      },
+      {
+        "Name": "excluded_group",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "integer",
+          "Width": 64
+        }
+      },
+      {
+        "Name": "kept_tie",
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "integer",
+          "Width": 64
+        }
+      },
+      {
+        "Name": "filtered",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "integer",
+          "Width": 64
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "RowShape": {
+      "ItemsShapeRows": true
+    },
+    "SQL": "-- sgl.query(name: FrameExclusions, command: many)\nSELECT min(size) OVER (ORDER BY id ROWS CURRENT ROW EXCLUDE CURRENT ROW) AS excluded,\n       max(size) OVER (ORDER BY id GROUPS CURRENT ROW EXCLUDE GROUP) AS excluded_group,\n       min(size) OVER (ORDER BY id RANGE CURRENT ROW EXCLUDE TIES) AS kept_tie,\n       min(size) FILTER (WHERE size \u003c 0) OVER () AS filtered\nFROM crews;",
+    "Template": "SELECT ⟨c0 aliased:min(size) OVER (ORDER BY id ROWS CURRENT ROW EXCLUDE CURRENT ROW)⟩ AS excluded,\\n       ⟨c1 aliased:max(size) OVER (ORDER BY id GROUPS CURRENT ROW EXCLUDE GROUP)⟩ AS excluded_group,\\n       ⟨c2 aliased:min(size) OVER (ORDER BY id RANGE CURRENT ROW EXCLUDE TIES)⟩ AS kept_tie,\\n       ⟨c3 aliased:min(size) FILTER (WHERE size \u003c 0) OVER ()⟩ AS filtered\\nFROM crews;"
+  },
+  {
+    "Command": "many",
+    "Filename": "crews.sql",
+    "Line": 43,
+    "Name": "FiniteAverage",
+    "OutputColumns": [
+      {
+        "Name": "finite_mean",
+        "SQLType": {
+          "Category": "float",
+          "EngineName": "real",
+          "Width": 64
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "RowShape": {
+      "ItemsShapeRows": true
+    },
+    "SQL": "-- sgl.query(name: FiniteAverage, command: many)\nSELECT avg(CAST(size AS INTEGER)) OVER () AS finite_mean FROM crews;",
+    "Template": "SELECT ⟨c0 aliased:avg(CAST(size AS INTEGER)) OVER ()⟩ AS finite_mean FROM crews;"
+  },
+  {
+    "Command": "many",
+    "Filename": "crews.sql",
+    "Line": 46,
+    "Name": "NamedFrames",
+    "OutputColumns": [
+      {
+        "Name": "named_min",
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "integer",
+          "Width": 64
+        }
+      },
+      {
+        "Name": "named_max",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "integer",
+          "Width": 64
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "RowShape": {
+      "ItemsShapeRows": true
+    },
+    "SQL": "-- sgl.query(name: NamedFrames, command: many)\nSELECT min(size) OVER kept AS named_min, max(size) OVER skipped AS named_max\nFROM crews\nWINDOW kept AS (ORDER BY id ROWS CURRENT ROW),\n       skipped AS (ORDER BY id ROWS BETWEEN 1 PRECEDING AND 1 PRECEDING);",
+    "Template": "SELECT ⟨c0 aliased:min(size) OVER kept⟩ AS named_min, ⟨c1 aliased:max(size) OVER skipped⟩ AS named_max\\nFROM crews\\nWINDOW kept AS (ORDER BY id ROWS CURRENT ROW),\\n       skipped AS (ORDER BY id ROWS BETWEEN 1 PRECEDING AND 1 PRECEDING);"
+  },
+  {
+    "Command": "one",
+    "Filename": "crews.sql",
+    "Line": 52,
+    "Name": "CommaPagination",
+    "OutputColumns": [
+      {
+        "Name": "kept",
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "bigint",
+          "Width": 64
+        }
+      },
+      {
+        "Name": "skipped",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "bigint",
+          "Width": 64
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: CommaPagination, command: one)\nSELECT (SELECT count(*) LIMIT 0, 1) AS kept, (SELECT count(*) LIMIT 1, 1) AS skipped;",
+    "Template": "SELECT ⟨c0 aliased:(SELECT count(*) LIMIT 0, 1)⟩ AS kept, ⟨c1 aliased:(SELECT count(*) LIMIT 1, 1)⟩ AS skipped;"
+  }
+]

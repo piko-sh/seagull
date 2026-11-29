@@ -23,8 +23,8 @@
 // them. The cli package links no database driver itself, so a custom binary imports the
 // drivers it needs and passes cli.WithDriver for each.
 //
-// The drivers are all pure Go, so a binary that uses them builds with CGO_ENABLED=0: pgx
-// for the PostgreSQL family (PostgreSQL, CockroachDB, TimescaleDB), go-sql-driver/mysql
-// for MySQL and MariaDB, modernc.org/sqlite for SQLite, and clickhouse-go for ClickHouse.
-// DuckDB has no pure-Go driver, so it has none here.
+// The drivers are all pure Go, so a binary that uses them builds with CGO_ENABLED=0. They
+// are pgx for the PostgreSQL family (PostgreSQL, CockroachDB, TimescaleDB),
+// go-sql-driver/mysql for MySQL and MariaDB, modernc.org/sqlite for SQLite, and
+// clickhouse-go for ClickHouse. DuckDB has no pure-Go driver, so it has none here.
 package drivers

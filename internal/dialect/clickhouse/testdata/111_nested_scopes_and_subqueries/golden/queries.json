@@ -7,6 +7,13 @@
     "OutputColumns": [
       {
         "Name": "author_id",
+        "Origin": {
+          "Column": "author_id",
+          "Table": {
+            "Name": "books",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "Int32",
@@ -27,6 +34,10 @@
       }
     ],
     "ReadOnly": true,
+    "RowShape": {
+      "Grouped": true,
+      "ItemsShapeRows": true
+    },
     "SQL": "-- sgl.query(name: AuthorTitles, command: many)\nWITH author_books AS (\n    SELECT d.author_id, d.title FROM (SELECT author_id, title FROM books) d\n)\nSELECT author_id, count(*) AS book_count FROM author_books GROUP BY author_id;",
     "Template": "WITH author_books AS (\\n    SELECT d.author_id, d.title FROM (SELECT author_id, title FROM books) d\\n)\\nSELECT ⟨c0:author_id⟩, ⟨c1 aliased:count(*)⟩ AS book_count FROM author_books GROUP BY author_id;"
   },
@@ -38,6 +49,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "authors",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "Int32",
@@ -49,6 +67,13 @@
       },
       {
         "Name": "name",
+        "Origin": {
+          "Column": "name",
+          "Table": {
+            "Name": "authors",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "String"
@@ -70,6 +95,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "authors",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "Int32",
@@ -81,6 +113,13 @@
       },
       {
         "Name": "name",
+        "Origin": {
+          "Column": "name",
+          "Table": {
+            "Name": "authors",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "String"
@@ -102,6 +141,13 @@
     "OutputColumns": [
       {
         "Name": "title",
+        "Origin": {
+          "Column": "title",
+          "Table": {
+            "Name": "books",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "String"
@@ -112,6 +158,13 @@
       },
       {
         "Name": "name",
+        "Origin": {
+          "Column": "name",
+          "Table": {
+            "Name": "authors",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "String"
@@ -133,6 +186,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "authors",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "Int32",
@@ -143,6 +203,13 @@
       },
       {
         "Name": "name",
+        "Origin": {
+          "Column": "name",
+          "Table": {
+            "Name": "authors",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "String"
@@ -187,6 +254,9 @@
     "ResultShape": {
       "Compound": true
     },
+    "RowShape": {
+      "Compound": true
+    },
     "SQL": "-- sgl.query(name: DerivedTableInALaterArm, command: many)\nSELECT id, name FROM authors UNION ALL SELECT d.id, d.title FROM (SELECT id, title FROM books) d;",
     "Template": "SELECT id, name FROM authors UNION ALL SELECT d.id, d.title FROM (SELECT id, title FROM books) d;"
   },
@@ -198,6 +268,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "authors",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "Int32",
@@ -239,6 +316,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "authors",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "Int32",
@@ -283,6 +367,9 @@
     ],
     "ReadOnly": true,
     "ResultShape": {
+      "Compound": true
+    },
+    "RowShape": {
       "Compound": true
     },
     "SQL": "-- sgl.query(name: NullInTheFirstBranch, command: many)\nSELECT NULL AS name UNION ALL SELECT name FROM authors;",

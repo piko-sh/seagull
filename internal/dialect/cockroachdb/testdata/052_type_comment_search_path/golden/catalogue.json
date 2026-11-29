@@ -1,0 +1,43 @@
+{
+  "DefaultSchema": "public",
+  "Identifiers": {
+    "Unquoted": "lower"
+  },
+  "Schemas": {
+    "public": {
+      "Name": "public"
+    },
+    "reports": {
+      "Enums": {
+        "Int4": {
+          "Comment": "Visible even with implicit system schema",
+          "Name": "Int4",
+          "Origin": {
+            "Filename": "001_schema.up.sql",
+            "Statement": 2
+          },
+          "Schema": "reports",
+          "Values": [
+            "four"
+          ]
+        },
+        "int4": {
+          "Comment": "Qualified user type",
+          "Name": "int4",
+          "Origin": {
+            "Filename": "001_schema.up.sql",
+            "Statement": 1
+          },
+          "Schema": "reports",
+          "Values": [
+            "four"
+          ]
+        }
+      },
+      "Name": "reports"
+    }
+  },
+  "SearchPath": [
+    "public"
+  ]
+}

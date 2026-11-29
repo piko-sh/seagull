@@ -32,6 +32,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"seagull.sh/seagull/internal/testkit/engineprofile"
 	"seagull.sh/seagull/internal/testkit/fuzzcase"
 	"seagull.sh/seagull/sdk/migrate"
 )
@@ -39,9 +40,6 @@ import (
 const (
 	// workflowRoundBound limits explicitly requested soak rounds.
 	workflowRoundBound = 1000
-
-	// workflowDeadline bounds one complete native workflow.
-	workflowDeadline = 2 * time.Minute
 
 	// workflowControlByte locates runtime driver and transaction choices.
 	workflowControlByte = 4
@@ -54,9 +52,6 @@ const (
 
 	// workflowTransactionFlag identifies optional committed sentinel writes.
 	workflowTransactionFlag = 16
-
-	// workflowWatchdogDeadline stops a worker whose workflow ignores cancellation.
-	workflowWatchdogDeadline = 2 * workflowDeadline
 
 	// workflowRoundsVariable names the variable that asks for more soak rounds.
 	workflowRoundsVariable = "SEAGULL_FUZZ_SOAK_ROUNDS"
@@ -126,7 +121,7 @@ func (state *nativeWorkflow) down(ctx context.Context, t *testing.T) {
 	require.Equal(t, 1, count, "workflow down reverted the wrong number of migrations")
 	state.status(ctx, t, false)
 	query := fuzzRelationsQuery(state.model.Engine)
-	if state.model.Engine == engineSQLite {
+	if state.model.Engine == engineprofile.SQLite {
 		query = "SELECT name FROM sqlite_schema WHERE type = 'table'"
 	}
 	for _, row := range fuzzRows(ctx, t, state.database, query, nil) {
@@ -258,9 +253,9 @@ func workflowRounds(t *testing.T) int {
 // Panics in the watchdog callback if the workflow ignores cancellation.
 func runNativeWorkflow(t *testing.T, suite NativeFuzzSuite, worker *nativeWorker, model fuzzcase.RuntimeCase) {
 	t.Helper()
-	ctx, cancel := context.WithTimeoutCause(t.Context(), scaled(workflowDeadline), errFuzzInputDeadline)
+	ctx, cancel := withBudget(t.Context(), BudgetWorkflow, errFuzzInputDeadline)
 	defer cancel()
-	watchdog := time.AfterFunc(scaled(workflowWatchdogDeadline), func() { panic("native workflow ignored cancellation: " + t.Name()) })
+	watchdog := time.AfterFunc(watchdog(BudgetWorkflow), func() { panic("native workflow ignored cancellation: " + t.Name()) })
 	defer watchdog.Stop()
 	database, connection := suite.OpenNative(t)
 	state := nativeWorkflow{database: database, connection: connection, worker: worker, suite: suite, model: model,
@@ -300,7 +295,7 @@ func workflowFiles(model fuzzcase.RuntimeCase) fstest.MapFS {
 		up = append(up, statement)
 		down = append(down, "DROP TABLE "+table+";")
 		clearing := "DELETE FROM " + table + ";"
-		if model.Engine == engineClickHouse {
+		if model.Engine == engineprofile.ClickHouse {
 			clearing = "TRUNCATE TABLE " + table + ";"
 		}
 		seeds = append(seeds, clearing)

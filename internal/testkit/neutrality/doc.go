@@ -29,28 +29,29 @@
 //     spelling only an engine uses, such as int4, float8, timestamptz, bpchar, jsonb,
 //     bytea, varchar2, serial, tinyint, mediumtext, hugeint, inet or money. ClickHouse
 //     names whose lower-case forms are Go spellings are matched with their exact
-//     capitalisation instead: Nullable, LowCardinality, FixedString, DateTime64, Int128,
-//     Int256 and UInt8 to UInt256. The narrow ClickHouse names Int16, Int32, Int64,
-//     Float32 and Float64 are not matched at all, because Go spells sql.NullInt64's field
-//     and reflect's kinds the same way.
+//     capitalisation instead. These are Nullable, LowCardinality, FixedString,
+//     DateTime64, Int128, Int256 and UInt8 to UInt256. The narrow ClickHouse names Int16,
+//     Int32, Int64, Float32 and Float64 are not matched at all, because Go spells
+//     sql.NullInt64's field and reflect's kinds the same way.
 //   - The Go spellings int8 and Int8 are also the PostgreSQL bigint and ClickHouse Int8.
-//     They count only where the literal decides something: a map key, a switch case, an
-//     operand of == or !=, or the value of a const or var declaration. Elsewhere, such as
-//     a call argument naming a Go type, they are taken as Go.
+//     They count only where the literal decides something, as a map key, a switch case,
+//     an operand of == or !=, or the value of a const or var declaration. Elsewhere, such
+//     as a call argument naming a Go type, they are taken as Go.
 //   - Map keys. A string-literal key of a map composite literal counts when its
 //     lower-case form is any listed type name, so a lookup table keyed by engine
 //     spellings is caught whatever the capitalisation.
-//   - The default schema: the literal public.
-//   - Engine families: a literal naming an engine, such as postgres, mysql, sqlite,
-//     duckdb or clickhouse, and any selector whose name begins with Family, such as a
-//     dialect's Family constant or dialect.Info's Family field, since nothing in the core
-//     may switch on a family.
-//   - Placeholder decisions: a literal that is wholly a placeholder ($, $1, ?, @p1 or a
-//     ClickHouse {name:Type}). The core writes placeholders from the dialect's
-//     placeholder description instead. Lone braces are not matched; the code generator
+//   - The default schema, the literal public.
+//   - Engine families, meaning a literal naming an engine, such as postgres, mysql,
+//     sqlite, duckdb or clickhouse, and any selector whose name begins with Family, such
+//     as a dialect's Family constant or dialect.Info's Family field, since nothing in the
+//     core may switch on a family.
+//   - Placeholder decisions, meaning a literal that is wholly a placeholder ($, $1, ?,
+//     @p1 or a ClickHouse {name:Type}). The core writes placeholders from the dialect's
+//     placeholder description instead. Lone braces are not matched. The code generator
 //     writes them for Go.
-//   - Engine operators and pseudo-columns: ||, ->, ->>, #>, #>>, @>, <@, ?|, ?&, ::,
-//     ILIKE, GLOB, REGEXP, RLIKE, SIMILAR TO, and rowid, _rowid_, ctid, xmin and xmax.
+//   - Engine operators and pseudo-columns. The operators are ||, ->, ->>, #>, #>>, @>,
+//     <@, ?|, ?&, ::, ILIKE, GLOB, REGEXP, RLIKE and SIMILAR TO, and the pseudo-columns
+//     are rowid, _rowid_, ctid, xmin and xmax.
 //
 // Struct tags, import paths and arguments to the generator's Go-name builders (Ident,
 // NewIdent, CachedIdent, SelectorExpr, SelectorExprFrom, KeyValueIdent and AddImport) are

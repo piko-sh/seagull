@@ -1,0 +1,10 @@
+CREATE TABLE documents (id INT8 PRIMARY KEY, body JSONB, title VARCHAR(200), price DECIMAL(10, 2), stamp TIMESTAMP(6), wide DECIMAL(1001), flags BIT(0));
+CREATE TYPE revision AS (bodies JSONB[]);
+CREATE TABLE json_arrays (id INT8 PRIMARY KEY, bodies JSONB[]);
+ALTER TABLE documents ADD COLUMN history JSON[];
+ALTER TABLE documents ALTER COLUMN body TYPE JSONB[];
+CREATE TABLE fine_stamps (stamp TIMESTAMP(7));
+CREATE TABLE scaled (price DECIMAL(5, 6));
+CREATE TABLE negative_scale (price DECIMAL(5, -2));
+CREATE TABLE empty_title (title VARCHAR(0));
+CREATE TABLE empty_varbit (flags VARBIT(0));

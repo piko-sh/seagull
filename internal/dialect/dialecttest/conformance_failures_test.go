@@ -50,7 +50,7 @@ type perturbedPostgres struct {
 	info                func(dialect.Info) dialect.Info
 	parse               func(ctx context.Context, base *postgres.Dialect, sql string) ([]ast.ParsedStatement, error)
 	analyse             func(analysis *ast.RawQueryAnalysis)
-	apply               func(ctx context.Context, base *postgres.Dialect, parsed ast.ParsedStatement) (*ast.CatalogueMutation, error)
+	apply               func(ctx context.Context, base *postgres.Dialect, parsed ast.ParsedStatement) (*ast.SchemaChange, error)
 	builtinTypes        func(types *ast.TypeCatalogue) *ast.TypeCatalogue
 	ignoresCancellation bool
 }
@@ -83,9 +83,9 @@ func (p perturbedPostgres) AnalyseQuery(ctx context.Context, catalogue *sqlmodel
 	return analysis, err
 }
 
-func (p perturbedPostgres) ApplyDDL(ctx context.Context, parsed ast.ParsedStatement) (*ast.CatalogueMutation, error) {
+func (p perturbedPostgres) ApplyDDL(ctx context.Context, types dialect.DDLTypeLookup, parsed ast.ParsedStatement) (*ast.SchemaChange, error) {
 	if p.apply == nil {
-		return p.Dialect.ApplyDDL(ctx, parsed)
+		return p.Dialect.ApplyDDL(ctx, types, parsed)
 	}
 	return p.apply(ctx, p.Dialect, parsed)
 }
@@ -164,7 +164,7 @@ func infoEdit(edit func(info *dialect.Info)) perturbedPostgres {
 }
 
 func appliesNothing() perturbedPostgres {
-	return perturbedPostgres{apply: func(context.Context, *postgres.Dialect, ast.ParsedStatement) (*ast.CatalogueMutation, error) {
+	return perturbedPostgres{apply: func(context.Context, *postgres.Dialect, ast.ParsedStatement) (*ast.SchemaChange, error) {
 		return nil, nil
 	}}
 }
@@ -283,6 +283,10 @@ func TestEachCheckReportsHowADialectFailsIt(t *testing.T) {
 			expect: "SELECT * over a USING join should return 3 columns, got 0"},
 		{check: "TrailingTokensRejected", fixture: perturbedFixture(lenientParser()),
 			expect: `the tokens " ) )" after a complete statement must produce an error diagnostic, got []`},
+		{check: "DDLIfWithoutExistsRejected", fixture: perturbedFixture(appliesNothing()),
+			expect: `the migration statement "DROP TABLE IF items;" must produce an error diagnostic`},
+		{check: "DDLTrailingTokensRejected", fixture: perturbedFixture(appliesNothing()),
+			expect: `the migration statement "DROP TABLE items bogus;" must produce an error diagnostic`},
 		{check: "UnrecognisedStatementRejected", fixture: perturbedFixture(lenientParser()),
 			expect: `"SELEC id FROM items;" must be rejected with a Q010 parse error, got []`},
 		{check: "UnbalancedConditionRejected", fixture: perturbedFixture(lenientParser()),
@@ -384,6 +388,16 @@ func TestEachCheckReportsHowADialectFailsIt(t *testing.T) {
 			declared.Restating, declared.Differing = declared.Differing, declared.Restating
 			fixture.DeclaredParameters = &declared
 		}), expect: "declares value's own type or none, so it must take the column override of declared_items.value"},
+		{check: "AnalysisMatchesGeneration", fixture: postgresFixture(func(fixture *dialecttest.Fixture) {
+			alternate := false
+			fixture.NewDialect = func() dialect.DialectPort {
+				alternate = !alternate
+				if alternate {
+					return postgres.New()
+				}
+				return perturbedPostgres{Dialect: postgres.New(), analyse: renamesColumnsOfStarlessQueries}
+			}
+		}), expect: "standalone and generated analysis differ"},
 		{check: "ColumnOverridesFollowProjectedTypes", fixture: postgresFixture(func(fixture *dialecttest.Fixture) {
 			declared := *fixture.DeclaredParameters
 			declared.Projections, declared.CastProjections = declared.CastProjections, declared.Projections
@@ -403,6 +417,9 @@ func TestEachCheckReportsHowADialectFailsIt(t *testing.T) {
 			expect: `the placeholder "$2" is not the sole element of an IN list but records one`},
 		{check: "ValuesTupleItemsAreCommaSeparated", fixture: perturbedFixture(analysisEdit(dropsSpans)),
 			expect: "an INSERT ... VALUES records no VALUES rows"},
+		{check: "PaginationSetsRowLimited", fixture: perturbedFixture(analysisEdit(func(analysis *ast.RawQueryAnalysis) {
+			analysis.RowLimited = false
+		})), expect: "LIMIT 2\" has RowLimited=false, want true"},
 		{check: "OrderByPlaceIsRecorded", fixture: perturbedFixture(analysisEdit(dropsSpans)),
 			expect: "a query must record OrderByPlace as a zero-width span inside it, got {Start:0 End:0}"},
 		{check: "TemplatesRenderTheKeptSQL", fixture: perturbedFixture(analysisEdit(dropsSpans)),

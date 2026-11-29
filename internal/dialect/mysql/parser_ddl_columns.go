@@ -24,7 +24,6 @@ import (
 	"slices"
 	"strings"
 
-	"seagull.sh/seagull/internal/dialect"
 	"seagull.sh/seagull/internal/dialect/ast"
 	"seagull.sh/seagull/internal/dialect/dialectkit"
 	"seagull.sh/seagull/internal/sqlmodel"
@@ -77,8 +76,8 @@ var (
 	}
 
 	// binaryCharacterSetTypes maps each character type to the binary type MySQL makes of it
-	// when it is declared CHARACTER SET binary: VARCHAR(n) becomes VARBINARY(n) and TEXT a
-	// BLOB.
+	// when it is declared CHARACTER SET binary, so VARCHAR(n) becomes VARBINARY(n) and TEXT
+	// a BLOB.
 	binaryCharacterSetTypes = map[string]string{
 		"char": "binary", "varchar": "varbinary", "tinytext": "tinyblob", "text": "blob",
 		"mediumtext": "mediumblob", "longtext": "longblob",
@@ -96,8 +95,8 @@ type typeAttributes struct {
 }
 
 // parseMySQLColumnDefinition parses one column definition inside CREATE TABLE or ALTER
-// TABLE: the name, the data type with its numeric and character set attributes, and the
-// column attributes that follow.
+// TABLE, made of the name, the data type with its numeric and character set attributes,
+// and the column attributes that follow.
 //
 // Takes engine (*Dialect) which supplies type normalisation for the column's SQL type.
 // Takes changesColumn (bool) which is true for the definition MODIFY or CHANGE gives.
@@ -126,7 +125,7 @@ func (p *parser) parseMySQLColumnDefinition(engine *Dialect, changesColumn bool)
 		column.HasDefault = true
 	}
 
-	keys := columnKeys{name: "", constraints: nil, mariaDB: engine.settings.ConstraintNames == dialect.ConstraintNamesMariaDB,
+	keys := columnKeys{name: "", constraints: nil, mariaDB: engine.settings.MariaDBColumnDefinitions,
 		named: false, changesColumn: changesColumn}
 	isPrimaryKey, err := p.parseMySQLColumnConstraints(&column, &keys)
 	if err != nil {
@@ -182,20 +181,30 @@ func (p *parser) takeColumnConstraints() []sqlmodel.Constraint {
 // attachColumnConstraints adds the constraints the column definitions of an ALTER TABLE
 // action declare to the action, as a constraint addition applied after it.
 //
-// Takes mutation (*ast.CatalogueMutation) which is the action.
+// Takes mutation (*ast.SchemaChange) which is the action.
 // Takes schema (string) which is the schema name of the target table.
 // Takes tableName (string) which is the target table name.
-func (p *parser) attachColumnConstraints(mutation *ast.CatalogueMutation, schema, tableName string) {
+func (p *parser) attachColumnConstraints(mutation *ast.SchemaChange, schema, tableName string) {
 	if constraints := p.takeColumnConstraints(); len(constraints) > 0 {
 		mutation.AdditionalMutations = append(mutation.AdditionalMutations,
-			ast.NewCatalogueMutation(ast.MutationAlterTableAddConstraint, schema, tableName, ast.WithConstraints(constraints)))
+			ast.NewSchemaChange(&ast.AddConstraint{
+				AlterTableTarget: ast.AlterTable(schema, tableName),
+				Constraints:      constraints,
+				ConstraintName:   "",
+				Check:            "",
+				PrimaryKey:       nil,
+				ReadingClauses:   nil,
+				IndexScope:       ast.IndexNamesInSchema,
+				IfNotExists:      false,
+				FromDefinition:   false,
+			}))
 	}
 }
 
-// parseColumnType parses the data type of a column definition: the type name, including
-// two-word spellings such as DOUBLE PRECISION or NATIONAL VARCHAR, its modifiers, the
-// UNSIGNED, SIGNED and ZEROFILL attributes, and the CHARACTER SET, CHARSET and COLLATE
-// clauses mysqldump writes after a character type.
+// parseColumnType parses the data type of a column definition. That is the type name,
+// including two-word spellings such as DOUBLE PRECISION or NATIONAL VARCHAR, its
+// modifiers, the UNSIGNED, SIGNED and ZEROFILL attributes, and the CHARACTER SET, CHARSET
+// and COLLATE clauses mysqldump writes after a character type.
 //
 // Takes engine (*Dialect) which normalises the parsed type name and modifiers.
 //
@@ -260,9 +269,9 @@ func (p *parser) extendTypeName(first string) string {
 	return first
 }
 
-// parseTypeAttributes consumes the attributes that may follow a type name and its
-// modifiers, in any order: UNSIGNED, SIGNED, ZEROFILL, CHARACTER SET or CHARSET with a
-// character set name, COLLATE with a collation name, and the BINARY, ASCII, UNICODE and
+// parseTypeAttributes consumes, in any order, the attributes that may follow a type name
+// and its modifiers. These are UNSIGNED, SIGNED, ZEROFILL, CHARACTER SET or CHARSET with
+// a character set name, COLLATE with a collation name, and the BINARY, ASCII, UNICODE and
 // BYTE shorthands.
 //
 // Returns typeAttributes which says whether the type was declared UNSIGNED and whether
@@ -404,10 +413,10 @@ func (p *parser) parseEnumValues(limit int, refusal string) ([]string, error) {
 	return values, nil
 }
 
-// enumMemberValue reads the value of the ENUM or SET member written at the current token,
-// as MySQL reads it: the text of a string literal, or the bytes a hexadecimal literal
-// (X'61' or 0x61) or a bit literal (B'1100001' or 0b1100001) spells, so 0x61 is the value
-// a.
+// enumMemberValue reads the value of the ENUM or SET member written at the current token
+// as MySQL reads it. That is the text of a string literal, or the bytes a hexadecimal
+// literal (X'61' or 0x61) or a bit literal (B'1100001' or 0b1100001) spells, so 0x61 is
+// the value a.
 //
 // It consumes nothing.
 //
@@ -456,12 +465,12 @@ func (p *parser) decodedMemberValue(value string, decoded bool) (string, bool, e
 	return value, true, nil
 }
 
-// parseTypeModifiers consumes the parenthesised modifiers that may follow a type name, as
-// MySQL writes them: one to maxTypeModifiers unsigned numbers separated by commas, such
-// as the length of VARCHAR(255) or the precision and scale of DECIMAL(10, 2), each read
-// as typeModifierMagnitude reads it.
+// parseTypeModifiers consumes the parenthesised modifiers that may follow a type name.
+// MySQL writes one to maxTypeModifiers unsigned numbers separated by commas, such as the
+// length of VARCHAR(255) or the precision and scale of DECIMAL(10, 2), each read as
+// typeModifierMagnitude reads it.
 //
-// The values of an ENUM or SET are not modifiers; parseEnumOrSetType reads them.
+// The values of an ENUM or SET are not modifiers, and parseEnumOrSetType reads them.
 //
 // Returns []int which holds the modifiers in order, or nil when no list follows the name.
 // Returns error which is a dialectkit.ParseError when a modifier is not a number, the
@@ -502,22 +511,22 @@ func (p *parser) parseTypeModifiers() ([]int, error) {
 }
 
 // parseColumnTypeModifiers consumes the modifiers of a column type as parseTypeModifiers
-// does, and refuses FLOAT(p) with a precision past maxDoublePrecision bits, as MySQL
-// does.
+// does, and refuses modifiers outside the ranges the engine takes, such as DECIMAL(66) or
+// FLOAT(p) with a precision past maxDoublePrecision bits.
 //
 // Takes lower (string) which is the lower-cased type name the modifiers follow.
 //
 // Returns []int which holds the modifiers in order, or nil when no list follows the name.
 // Returns error which is a dialectkit.ParseError when the list is malformed, or at the
-// precision of a FLOAT MySQL refuses.
+// first modifier of a list the engine refuses.
 func (p *parser) parseColumnTypeModifiers(lower string) ([]int, error) {
 	precision := p.Peek()
 	modifiers, err := p.parseTypeModifiers()
 	if err != nil {
 		return nil, err
 	}
-	if floatPrecisionRefused(lower, modifiers) {
-		refusal := dialectkit.NewParseError(precision, floatPrecisionRefusal)
+	if reason := columnModifierRefusal(lower, modifiers, p.types.modifierRanges()); reason != "" {
+		refusal := dialectkit.NewParseError(precision, reason)
 		p.recordSyntaxError(refusal)
 		return nil, refusal
 	}
@@ -535,7 +544,7 @@ func (p *parser) isColumnAttributeStart() bool {
 
 // parseMySQLColumnConstraints applies every column attribute that follows the data type.
 //
-// The loop stops at the first token that opens no attribute; the caller then requires a
+// The loop stops at the first token that opens no attribute. The caller then requires a
 // ',' or ')' there, so an attribute the parser does not know fails the statement instead
 // of becoming the name of a phantom column.
 //
@@ -660,9 +669,9 @@ func (p *parser) parseOneMySQLColumnConstraint(column *sqlmodel.Column, keys *co
 }
 
 // parseMySQLSecondaryConstraint handles the column attributes that do not set
-// nullability, default or key: CHECK, REFERENCES, the generated-column forms, ON UPDATE,
-// COMMENT, the character set and collation clauses, CONSTRAINT names and the storage and
-// visibility options.
+// nullability, default or key. These are CHECK, REFERENCES, the generated-column forms,
+// ON UPDATE, COMMENT, the character set and collation clauses, CONSTRAINT names and the
+// storage and visibility options.
 //
 // Takes column (*sqlmodel.Column) which receives any generated-column flags discovered in
 // the clause.
@@ -685,17 +694,7 @@ func (p *parser) parseMySQLSecondaryConstraint(column *sqlmodel.Column, keys *co
 		check.Columns = distinctFold(append(check.Columns, named...))
 		return true, err
 	case p.IsKeyword(keywordREFERENCES):
-		if keys.changesColumn {
-			return true, p.syntaxErrorAt("MODIFY and CHANGE take no REFERENCES clause; add the foreign key with ADD FOREIGN KEY")
-		}
-		if keys.named && !keys.mariaDB {
-			return true, p.syntaxErrorAt("MySQL names no REFERENCES clause in a column definition; name the foreign key " +
-				"in a table constraint")
-		}
-		foreignTable, foreignColumns, err := p.parseMySQLForeignKeyReference()
-		keys.add(sqlmodel.Constraint{Name: "", Kind: sqlmodel.ConstraintForeignKey, Columns: []string{column.Name},
-			ForeignTable: foreignTable, ForeignColumns: foreignColumns, Origin: sqlmodel.MigrationOrigin{}})
-		return true, err
+		return true, p.parseColumnReferences(column.Name, keys)
 	case p.MatchKeyword("GENERATED"):
 		if _, err := p.ExpectKeyword("ALWAYS"); err != nil {
 			return false, err
@@ -724,12 +723,63 @@ func (p *parser) parseMySQLSecondaryConstraint(column *sqlmodel.Column, keys *co
 	return p.parseColumnStorageOption(column)
 }
 
-// parseColumnStorageOption consumes the column options that change neither the column's
-// type nor its nullability: VISIBLE and INVISIBLE, COLUMN_FORMAT, STORAGE, SRID, the
-// engine attributes, MariaDB's COMPRESSED, and type attributes written after the column
-// attributes.
+// parseColumnReferences parses the REFERENCES clause of a column definition, which
+// declares a foreign key on the column, or which the engine ignores, as MySQL 8.4 does.
 //
-// An INVISIBLE column is hidden: SELECT * and an INSERT without a column list leave it
+// Takes columnName (string) which is the column the clause follows.
+// Takes keys (*columnKeys) which receives the foreign key.
+//
+// Returns error when the clause is malformed, follows a CONSTRAINT name MySQL refuses, or
+// is in a MODIFY or CHANGE definition, which takes none.
+func (p *parser) parseColumnReferences(columnName string, keys *columnKeys) error {
+	if keys.changesColumn {
+		return p.syntaxErrorAt("MODIFY and CHANGE take no REFERENCES clause; add the foreign key with ADD FOREIGN KEY")
+	}
+	if keys.named && !keys.mariaDB {
+		return p.syntaxErrorAt("MySQL names no REFERENCES clause in a column definition; name the foreign key " +
+			"in a table constraint")
+	}
+	clauseStart := p.Position
+	foreignTable, foreignColumns, err := p.parseMySQLForeignKeyReference(false)
+	if p.inlineReferencesIgnored {
+		p.noteIgnoredReferences(clauseStart, columnName, foreignTable, foreignColumns)
+		return err
+	}
+	keys.add(sqlmodel.Constraint{Name: "", Kind: sqlmodel.ConstraintForeignKey, Columns: []string{columnName},
+		ForeignTable: foreignTable, ForeignColumns: foreignColumns, Origin: sqlmodel.MigrationOrigin{}})
+	return err
+}
+
+// noteIgnoredReferences warns that the engine ignores the REFERENCES clause just read, as
+// MySQL 8.4 does, and says how to declare the foreign key instead.
+//
+// Takes clauseStart (int) which is the index of the clause's REFERENCES token.
+// Takes columnName (string) which is the column the clause follows.
+// Takes foreignTable (string) which is the table the clause references.
+// Takes foreignColumns ([]string) which are the columns it references, or nil when it
+// lists none.
+func (p *parser) noteIgnoredReferences(clauseStart int, columnName, foreignTable string, foreignColumns []string) {
+	clauseEnd := max(p.Position, clauseStart+1)
+	if clauseEnd > len(p.Tokens) {
+		return
+	}
+	declaration := fmt.Sprintf("FOREIGN KEY (%s) REFERENCES %s (...), listing the referenced columns", columnName, foreignTable)
+	if len(foreignColumns) > 0 {
+		declaration = fmt.Sprintf("FOREIGN KEY (%s) REFERENCES %s (%s)", columnName, foreignTable, strings.Join(foreignColumns, ", "))
+	}
+	p.notes = append(p.notes, ast.Warning{
+		Message: "MySQL 8.4 ignores a REFERENCES clause in a column definition and creates no foreign key; " +
+			"declare it as a table constraint, " + declaration,
+		Span: ast.Span{Start: p.Tokens[clauseStart].Start, End: p.Tokens[clauseEnd-1].End},
+	})
+}
+
+// parseColumnStorageOption consumes the column options that change neither the column's
+// type nor its nullability. These are VISIBLE and INVISIBLE, COLUMN_FORMAT, STORAGE,
+// SRID, the engine attributes, MariaDB's COMPRESSED, and type attributes written after
+// the column attributes.
+//
+// An INVISIBLE column is hidden, so SELECT * and an INSERT without a column list leave it
 // out, while a query may still name it.
 //
 // Takes column (*sqlmodel.Column) which INVISIBLE hides and VISIBLE shows.
@@ -760,7 +810,7 @@ func (p *parser) parseColumnStorageOption(column *sqlmodel.Column) (bool, error)
 	return false, nil
 }
 
-// expectOptionValue consumes the value of an option: an identifier, number or string.
+// expectOptionValue consumes the value of an option, an identifier, number or string.
 //
 // Returns error when no value follows.
 func (p *parser) expectOptionValue() error {
@@ -869,8 +919,8 @@ func (p *parser) parseOnUpdateClause() error {
 }
 
 // skipForeignKeyActions consumes the trailing MATCH clause and the ON DELETE and ON
-// UPDATE referential actions of a foreign key: RESTRICT, CASCADE, SET NULL, SET DEFAULT
-// or NO ACTION.
+// UPDATE referential actions of a foreign key, each one of RESTRICT, CASCADE, SET NULL,
+// SET DEFAULT or NO ACTION.
 func (p *parser) skipForeignKeyActions() {
 	for {
 		if p.MatchKeyword("MATCH") {
@@ -898,9 +948,9 @@ func (p *parser) skipForeignKeyActions() {
 	}
 }
 
-// skipIndexOptions consumes trailing index option clauses: USING BTREE or HASH, COMMENT,
-// KEY_BLOCK_SIZE, WITH PARSER, VISIBLE, INVISIBLE, the engine attributes, and the M and
-// DISTANCE options of a MariaDB vector index.
+// skipIndexOptions consumes trailing index option clauses, such as USING BTREE or HASH,
+// COMMENT, KEY_BLOCK_SIZE, WITH PARSER, VISIBLE, INVISIBLE, the engine attributes, and
+// the M and DISTANCE options of a MariaDB vector index.
 func (p *parser) skipIndexOptions() {
 	for {
 		switch {
@@ -924,9 +974,9 @@ func (p *parser) skipIndexOptions() {
 	}
 }
 
-// typeModifierMagnitude reads the magnitude of a type modifier from its number token: a
-// decimal, hexadecimal or binary integer, or a fraction or exponent, which is truncated.
-// A magnitude past dialectkit.MaxTypeModifier is held at it.
+// typeModifierMagnitude reads the magnitude of a type modifier from its number token, as
+// a decimal, hexadecimal or binary integer, or as a truncated fraction or exponent. A
+// magnitude past dialectkit.MaxTypeModifier is held at it.
 //
 // Takes number (token) which is the modifier's number, without its sign.
 //
@@ -936,7 +986,7 @@ func typeModifierMagnitude(number token) (int, bool) {
 	if number.Kind != tokenNumber {
 		return 0, false
 	}
-	return lexicalRules.Numbers.TypeModifierMagnitude(number.Value)
+	return numberRules.TypeModifierMagnitude(number.Value)
 }
 
 // hexLiteralBytes decodes the digits of a hexadecimal literal into the bytes they spell.

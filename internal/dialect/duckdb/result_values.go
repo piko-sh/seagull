@@ -61,17 +61,17 @@ const (
 )
 
 var (
-	// compositeKeyCategories lists the categories of the MAP keys duckdb-go cannot read: the
-	// types that hold other values, and since v2.20000 the BLOB and UUID it reads as []byte,
-	// which cannot be a Go map key.
+	// compositeKeyCategories lists the categories of the MAP keys duckdb-go cannot read,
+	// which are the types that hold other values, and since v2.20000 the BLOB and UUID it
+	// reads as []byte, which cannot be a Go map key.
 	compositeKeyCategories = []sqlmodel.SQLTypeCategory{
 		sqlmodel.TypeCategoryArray, sqlmodel.TypeCategoryStruct, sqlmodel.TypeCategoryMap, sqlmodel.TypeCategoryUnion,
 		sqlmodel.TypeCategoryBinary, sqlmodel.TypeCategoryUUID,
 	}
 
 	// deepTypeReason says why a value whose type nests too deeply to check is refused.
-	deepTypeReason = fmt.Sprintf("its type nests %d or more levels deep, deeper than Seagull checks that duckdb-go "+
-		"can read it", sqlmodel.MaxTypeDepth)
+	deepTypeReason = fmt.Sprintf("its type nests %d or more levels deep, deeper than the generator checks that "+
+		"duckdb-go can read it", sqlmodel.MaxTypeDepth)
 )
 
 // typeSearch is what a search through the parts of a result's type found.
@@ -109,7 +109,7 @@ func (*Dialect) UnreadableResult(sqlType sqlmodel.SQLType) (dialect.ResultProble
 // The root is at depth 0, and each nested type adds one level. The search skips types at
 // sqlmodel.MaxTypeDepth or deeper and reports that it reached the limit.
 //
-// Takes sqlType (*sqlmodel.SQLType) which is the type; nil holds nothing.
+// Takes sqlType (*sqlmodel.SQLType) which is the type, where nil holds nothing.
 // Takes depth (int) which is the type's depth.
 // Takes matches (func(*sqlmodel.SQLType) bool) which reports a type searched for.
 //
@@ -138,12 +138,12 @@ func searchResultType(sqlType *sqlmodel.SQLType, depth int, matches func(*sqlmod
 	return result
 }
 
-// typeParts yields the types a type holds directly: its struct fields' and union members'
-// types, then its element and key types.
+// typeParts yields the types a type holds directly, its struct fields' and union members'
+// types first, then its element and key types.
 //
 // Takes sqlType (*sqlmodel.SQLType) which is the type, not nil.
 //
-// Returns iter.Seq[*sqlmodel.SQLType] which yields each part; an absent element or key
+// Returns iter.Seq[*sqlmodel.SQLType] which yields each part. An absent element or key
 // type is yielded as nil.
 func typeParts(sqlType *sqlmodel.SQLType) iter.Seq[*sqlmodel.SQLType] {
 	return func(yield func(*sqlmodel.SQLType) bool) {

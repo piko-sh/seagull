@@ -19,7 +19,6 @@
 package directive
 
 import (
-	"fmt"
 	"strconv"
 	"strings"
 
@@ -29,7 +28,6 @@ import (
 	"seagull.sh/seagull/internal/diagbuild"
 	"seagull.sh/seagull/internal/directive/syntax"
 	"seagull.sh/seagull/internal/sqlmodel"
-	"seagull.sh/seagull/internal/structtag"
 )
 
 const (
@@ -181,9 +179,11 @@ func applyHeaderCall(result *DirectiveBlock, spec *DirectiveSpec, call *syntax.C
 }
 
 // applySortableHeaderCall builds a sortable parameter directive from a standalone
-// sortable(name, [columns]) call. Sortable does not bind a placeholder, so it carries no
-// anchor or number here; ResolveParameters assigns it a number after the bound parameters
-// so it appears last in the generated params struct.
+// sortable(name, [columns]) call.
+//
+// Sortable does not bind a placeholder, so it carries no anchor or number here.
+// ResolveParameters assigns it a number after the bound parameters so it appears last in
+// the generated params struct.
 //
 // Takes result (*DirectiveBlock) which receives the sortable directive.
 // Takes spec (*DirectiveSpec) which supplies the directive name and slots.
@@ -312,7 +312,7 @@ func applyColumnHeaderCall(result *DirectiveBlock, call *syntax.CallArguments, e
 	override.Name = name
 	override.NameSpan = nameSpan
 
-	var sawType, sawGoType bool
+	var sawType bool
 	var goTypeSpan diagbuild.TextSpan
 	for index := range call.KeywordArguments {
 		keywordArgument := &call.KeywordArguments[index]
@@ -322,28 +322,24 @@ func applyColumnHeaderCall(result *DirectiveBlock, call *syntax.CallArguments, e
 			override.TypeSpan = keywordArgument.ValueSpan
 			sawType = true
 		case "go_type":
-			override.GoType = keywordArgument.Value.Raw
-			override.GoTypeSpan = keywordArgument.ValueSpan
+			override.Declaration = &sqlmodel.TypeDeclaration{Target: name, Text: keywordArgument.Value.Raw, Filename: errorBuilder.Filename, Span: keywordArgument.ValueSpan}
 			goTypeSpan = keywordArgument.Span
-			sawGoType = true
 		case "nullable":
 			override.Nullable = new(strings.EqualFold(keywordArgument.Value.Raw, literalTrue))
 		case keywordNonNullElements:
 			override.NonNullElements = new(strings.EqualFold(keywordArgument.Value.Raw, literalTrue))
 		case keywordStructTags:
-			*diagnostics = append(*diagnostics, readStructTags(override, keywordArgument, errorBuilder)...)
+			result.FieldDeclarations = append(result.FieldDeclarations, sqlmodel.FieldDeclaration{
+				Target: name, Text: keywordArgument.Value.Raw, Filename: errorBuilder.Filename, Span: keywordArgument.ValueSpan,
+			})
 		}
 	}
 
-	if sawType && sawGoType {
+	if sawType && override.Declaration != nil {
 		*diagnostics = append(*diagnostics, errorBuilder.MutuallyExclusiveKeywordArgument(goTypeSpan, directiveName, "type", "go_type"))
 	}
-	if sawGoType {
-		goType, problem := ParseGoTypeOverride(override.GoType)
-		override.ParsedGoType = goType
-		if problem != "" {
-			*diagnostics = append(*diagnostics, unusableGoTypeDiagnostic(override, problem, errorBuilder))
-		}
+	if override.Declaration != nil {
+		result.TypeDeclarations = append(result.TypeDeclarations, *override.Declaration)
 	}
 
 	if !named {
@@ -352,33 +348,10 @@ func applyColumnHeaderCall(result *DirectiveBlock, call *syntax.CallArguments, e
 	result.ColumnOverrides = append(result.ColumnOverrides, override)
 }
 
-// readStructTags reads a column directive's struct_tags value into its override,
-// reporting a value that is not a struct tag as Go writes one, or holds a tag a generated
-// field cannot carry, as a Q028 error on the value.
-//
-// Takes override (*ColumnOverride) which receives the tags and names the column.
-// Takes keywordArgument (*syntax.ParsedKeywordArgument) which holds the value and its
-// span.
-// Takes errorBuilder (diagbuild.ErrorBuilder) which builds source-mapped diagnostics.
-//
-// Returns []diag.SourceError which holds the diagnostic, or nil when the tags are usable.
-func readStructTags(override *ColumnOverride, keywordArgument *syntax.ParsedKeywordArgument, errorBuilder diagbuild.ErrorBuilder) []diag.SourceError {
-	tags, err := structtag.Parse(keywordArgument.Value.Raw)
-	if err != nil {
-		return []diag.SourceError{errorBuilder.At(
-			keywordArgument.ValueSpan,
-			diag.CodeInvalidKeywordArgumentValue,
-			fmt.Sprintf("struct_tags for column %q: %s", override.Name, err),
-		)}
-	}
-	override.StructTags = tags
-	return nil
-}
-
 // buildParameterDirective converts a parsed parameter-binding call into a
 // ParameterDirective AST node.
 //
-// Positional 0 supplies the parameter name when present; a name: keyword supplies it
+// Positional 0 supplies the parameter name when present, and a name: keyword supplies it
 // otherwise. Other positional and keyword arguments fill the slots the spec declares.
 //
 // Takes spec (*DirectiveSpec) which supplies the directive name and slots.

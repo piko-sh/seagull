@@ -26,32 +26,25 @@ import (
 	"seagull.sh/seagull/internal/sqlmodel"
 )
 
-// parseOrderByList reads the body of an ORDER BY clause and records one OrderByColumn
-// entry per comma-separated column expression.
+// parseOrderByList reads ORDER BY keys and their direction, null ordering, collation and
+// WITH FILL clauses.
 //
-// Each entry captures the expression text plus its trailing direction (ASC / DESC), nulls
-// placement (NULLS FIRST / NULLS LAST), and any WITH FILL [FROM .. TO .. STEP ..] body.
+// The key itself is consumed via the parameter-tracking capture so `{name:Type}`
+// placeholders inside it still register against analysis.ParameterReferences. Modifiers
+// stop the key's scan via stopAfterOrderByColumn so a key holding nested commas, such as
+// the tuple `(a, b)`, stays one key.
 //
-// The expression body itself is consumed via the parameter-tracking capture so
-// `{name:Type}` placeholders inside the body still register against
-// analysis.ParameterReferences. Modifiers stop the expression scan via
-// stopAfterOrderByColumn so the per-column direction and fill bodies attach to the right
-// column even when an expression contains nested commas (e.g. tuple syntax `(a, b)`).
-//
-// Takes analysis (*ast.RawQueryAnalysis) whose OrderByColumns and parameter references
-// are populated.
+// Takes analysis (*ast.RawQueryAnalysis) which receives the named windows and their frame
+// information.
 func (p *parser) parseOrderByList(analysis *ast.RawQueryAnalysis) {
 	for {
 		if p.AtEnd() {
 			return
 		}
-		column := p.parseOrderByColumn(analysis)
-		if column.Expression == "" && column.Direction == ast.OrderDirectionUnspecified &&
-			column.Nulls == ast.OrderNullsUnspecified && !column.HasFill {
+		if !p.parseOrderByKey(analysis) {
 			p.recordSyntaxError(dialectkit.NewParseError(p.Current(), "expected an ORDER BY key"))
 			return
 		}
-		analysis.OrderByColumns = append(analysis.OrderByColumns, column)
 		if p.Current().Kind != tokenComma {
 			return
 		}
@@ -59,48 +52,28 @@ func (p *parser) parseOrderByList(analysis *ast.RawQueryAnalysis) {
 	}
 }
 
-// parseOrderByColumn reads a single ORDER BY entry.
-//
-// The expression body is reconstructed from tokens. ASC / DESC, NULLS FIRST / NULLS LAST,
-// and WITH FILL [FROM .. TO .. STEP ..] modifiers are recognised and recorded on the
-// returned OrderByColumn. A COLLATE 'locale' modifier between the nulls placement and
-// WITH FILL is accepted.
+// parseOrderByKey reads a single ORDER BY key and its modifiers. A COLLATE 'locale'
+// modifier between the nulls placement and WITH FILL is accepted.
 //
 // Takes analysis (*ast.RawQueryAnalysis) which is the analysis to register any captured
 // parameter references against.
 //
-// Returns ast.OrderByColumn which is the populated entry.
-func (p *parser) parseOrderByColumn(analysis *ast.RawQueryAnalysis) ast.OrderByColumn {
+// Returns bool which is false when nothing that makes a key was read.
+func (p *parser) parseOrderByKey(analysis *ast.RawQueryAnalysis) bool {
 	start := p.Position
 	expression := p.captureOrderByPart(analysis)
 	if !p.wholeExpression(start, p.Position) {
 		p.recordSyntaxError(dialectkit.NewParseError(p.Tokens[start], "expected each ORDER BY key to be one expression"))
 	}
 	addClauseExpressions(analysis, ast.ClauseOrderBy, p.reparseExpression(start, p.Position))
-	column := ast.OrderByColumn{}
-	column.Expression = strings.TrimSpace(expression)
-	column.Direction = p.matchOrderDirection()
-	column.Nulls = p.matchOrderNullsPlacement()
+	direction := p.MatchKeyword(kwAsc) || p.MatchKeyword(kwDesc)
+	nulls := p.matchOrderNullsPlacement()
 	p.matchOrderCollation()
-	if p.MatchKeyword(kwWith) && p.MatchKeyword(kwFill) {
-		column.HasFill = true
-		p.parseOrderByFillBoundaries(analysis, &column)
+	fill := p.MatchKeyword(kwWith) && p.MatchKeyword(kwFill)
+	if fill {
+		p.skipOrderByFillBoundaries(analysis)
 	}
-	return column
-}
-
-// matchOrderDirection consumes an optional ASC or DESC keyword.
-//
-// Returns ast.OrderDirection which is the matched direction, or OrderDirectionUnspecified
-// when no direction keyword appears at the cursor.
-func (p *parser) matchOrderDirection() ast.OrderDirection {
-	if p.MatchKeyword(kwAsc) {
-		return ast.OrderDirectionAsc
-	}
-	if p.MatchKeyword(kwDesc) {
-		return ast.OrderDirectionDesc
-	}
-	return ast.OrderDirectionUnspecified
+	return strings.TrimSpace(expression) != "" || direction || nulls || fill
 }
 
 // matchOrderNullsPlacement consumes an optional `NULLS FIRST` or `NULLS LAST` clause.
@@ -108,22 +81,18 @@ func (p *parser) matchOrderDirection() ast.OrderDirection {
 // When NULLS is followed by an unexpected token the parser rewinds so the caller can
 // re-interpret it as part of the next modifier.
 //
-// Returns ast.OrderNullsPlacement which is the matched placement, or
-// OrderNullsUnspecified when no placement clause appears at the cursor.
-func (p *parser) matchOrderNullsPlacement() ast.OrderNullsPlacement {
+// Returns bool which is true when a placement clause was consumed.
+func (p *parser) matchOrderNullsPlacement() bool {
 	if !p.IsKeyword(kwNulls) {
-		return ast.OrderNullsUnspecified
+		return false
 	}
 	saved := p.Position
 	p.Advance()
-	if p.MatchKeyword(kwFirst) {
-		return ast.OrderNullsFirst
-	}
-	if p.MatchKeyword(kwLast) {
-		return ast.OrderNullsLast
+	if p.MatchKeyword(kwFirst) || p.MatchKeyword(kwLast) {
+		return true
 	}
 	p.Position = saved
-	return ast.OrderNullsUnspecified
+	return false
 }
 
 // matchOrderCollation consumes an optional COLLATE 'locale' modifier, which sorts a
@@ -136,29 +105,14 @@ func (p *parser) matchOrderCollation() {
 	p.Advance()
 }
 
-// parseOrderByFillBoundaries consumes any combination of `FROM expr`, `TO expr`, and
-// `STEP expr` clauses that may follow `WITH FILL` on an ORDER BY column. Each boundary
-// body is reconstructed from tokens onto the OrderByColumn.
+// skipOrderByFillBoundaries consumes any combination of `FROM expr`, `TO expr`, and `STEP
+// expr` clauses that may follow `WITH FILL` on an ORDER BY key.
 //
-// Takes analysis (*ast.RawQueryAnalysis), the analysis to register any captured parameter
-// references against.
-// Takes column (*ast.OrderByColumn), the column whose Fill fields should be populated.
-func (p *parser) parseOrderByFillBoundaries(
-	analysis *ast.RawQueryAnalysis, column *ast.OrderByColumn,
-) {
+// Takes analysis (*ast.RawQueryAnalysis) which receives the bound parameters.
+func (p *parser) skipOrderByFillBoundaries(analysis *ast.RawQueryAnalysis) {
 	for p.IsKeyword(kwFrom, kwTo, kwStep) {
-		keyword := p.Current().Keyword(tokenIdentifier)
 		p.Advance()
-		body := p.captureOrderByPart(analysis)
-		body = strings.TrimSpace(body)
-		switch keyword {
-		case kwFrom:
-			column.FillFrom = body
-		case kwTo:
-			column.FillTo = body
-		case kwStep:
-			column.FillStep = body
-		}
+		p.captureOrderByPart(analysis)
 	}
 }
 
@@ -194,8 +148,8 @@ func (p *parser) parseLimitWithModifier(analysis *ast.RawQueryAnalysis) {
 //
 // Used by clauses that need both the parameter-tracking side effect and the literal SQL
 // text of the captured expression (e.g. LIMIT WITH FILL bodies). The returned text joins
-// tokens with a single space because the tokeniser strips inter-token whitespace;
-// consumers that care about formatting should normalise further. Parameter placeholders
+// tokens with a single space because the tokeniser strips inter-token whitespace.
+// Consumers that care about formatting should normalise further. Parameter placeholders
 // render as `{name:Type}` exactly as in the source.
 //
 // Takes analysis (*ast.RawQueryAnalysis) which is the analysis to register parameters
@@ -269,7 +223,7 @@ func (p *parser) captureExpression(
 // parseSettingsClause reads the body of a SETTINGS clause, `name = value, ...`,
 // registering any placeholder in a value. The settings a query sets that change its
 // analysis, such as join_use_nulls and group_by_use_nulls, are read before the statement
-// is walked; see statementSetting.
+// is walked (see statementSetting).
 //
 // Takes analysis (*ast.RawQueryAnalysis) which receives any placeholders.
 func (p *parser) parseSettingsClause(analysis *ast.RawQueryAnalysis) {
@@ -279,15 +233,11 @@ func (p *parser) parseSettingsClause(analysis *ast.RawQueryAnalysis) {
 // analysePrewhere parses a PREWHERE clause, which ClickHouse applies like a WHERE before
 // reading the other columns, so a statement's FROM clause covers it.
 //
-// PREWHERE is treated as a WHERE for count-rewrite purposes; it sets HasWhereClause so
-// the downstream rewriter takes the WHERE path even on PREWHERE-only queries.
-//
 // Takes analysis (*ast.RawQueryAnalysis) which is the analysis to populate.
 func (p *parser) analysePrewhere(analysis *ast.RawQueryAnalysis) {
 	if !p.MatchKeyword(kwPrewhere) {
 		return
 	}
-	analysis.HasWhereClause = true
 	start := p.Position
 	p.consumeExpressionTrackingParams(analysis, sqlmodel.ParameterContextComparison, stopAfterPrewhere...)
 	p.parseCondition(analysis, ast.ClauseWhere, start)
@@ -299,6 +249,7 @@ func (p *parser) analysePrewhere(analysis *ast.RawQueryAnalysis) {
 //
 // Takes analysis (*ast.RawQueryAnalysis) which is the analysis to populate.
 func (p *parser) analyseLimitClauses(analysis *ast.RawQueryAnalysis) {
+	first := p.Position
 	for p.IsKeyword(kwLimit) {
 		start := p.Position
 		p.Advance()
@@ -306,6 +257,9 @@ func (p *parser) analyseLimitClauses(analysis *ast.RawQueryAnalysis) {
 			p.tail.rowShaping = append(p.tail.rowShaping, p.tailPart(start, p.Position))
 			continue
 		}
+		pagination := dialectkit.ReadPagination(p.Tokens[start:p.Position], tokenIdentifier, tokenNumber, tokenComma, placeholderTokenKinds.IsParameter)
+		analysis.LiteralLimit = pagination.LiteralLimit
+		analysis.LimitParameter = p.spans.Span(pagination.Parameter.Start, pagination.Parameter.End)
 		p.tail.pagination = p.tail.pagination.widened(p.tailPart(start, p.Position))
 	}
 	if p.IsKeyword(kwOffset) {
@@ -314,21 +268,17 @@ func (p *parser) analyseLimitClauses(analysis *ast.RawQueryAnalysis) {
 		p.parseOffsetClause(analysis)
 		p.tail.pagination = p.tail.pagination.widened(p.tailPart(start, p.Position))
 	}
+	if first != p.Position {
+		pagination := dialectkit.ReadPagination(p.Tokens[first:p.Position], tokenIdentifier, tokenNumber, tokenComma, placeholderTokenKinds.IsParameter)
+		analysis.PaginationKeepsFirst = pagination.Effect == dialectkit.PaginationKeepsFirst
+	}
 }
 
 // analyseTrailingClauses parses the SETTINGS and FORMAT clauses that close a SELECT arm.
 //
 // Takes analysis (*ast.RawQueryAnalysis) which is the analysis to populate.
 func (p *parser) analyseTrailingClauses(analysis *ast.RawQueryAnalysis) {
-	if p.IsKeyword(kwSettings) {
-		start := p.Position
-		p.Advance()
-		if p.AtEnd() || p.IsKeyword(kwFormat) {
-			p.recordSyntaxError(dialectkit.NewParseError(p.Current(), "expected a setting after SETTINGS"))
-		}
-		p.parseSettingsClause(analysis)
-		p.tail.trailing = p.tail.trailing.widened(p.tailPart(start, p.Position))
-	}
+	p.analyseOutputSettings(analysis)
 	if p.IsKeyword(kwFormat) {
 		start := p.Position
 		p.Advance()
@@ -336,6 +286,22 @@ func (p *parser) analyseTrailingClauses(analysis *ast.RawQueryAnalysis) {
 			p.recordSyntaxError(dialectkit.NewParseError(p.Current(), "expected a format name after FORMAT"))
 		}
 		p.Advance()
+		p.tail.trailing = p.tail.trailing.widened(p.tailPart(start, p.Position))
+		p.analyseOutputSettings(analysis)
+	}
+}
+
+// analyseOutputSettings records the settings before or after the output format.
+//
+// Takes analysis (*ast.RawQueryAnalysis) which receives the recorded settings.
+func (p *parser) analyseOutputSettings(analysis *ast.RawQueryAnalysis) {
+	if p.IsKeyword(kwSettings) {
+		start := p.Position
+		p.Advance()
+		if p.AtEnd() || p.IsKeyword(kwFormat) {
+			p.recordSyntaxError(dialectkit.NewParseError(p.Current(), "expected a setting after SETTINGS"))
+		}
+		p.parseSettingsClause(analysis)
 		p.tail.trailing = p.tail.trailing.widened(p.tailPart(start, p.Position))
 	}
 }
@@ -413,7 +379,6 @@ func (p *parser) analyseSelectFilters(analysis *ast.RawQueryAnalysis) {
 	}
 	start := p.Position
 	p.Advance()
-	analysis.HasWhereClause = true
 	conditionStart := p.Position
 	p.parseWhereClause(analysis)
 	p.parseCondition(analysis, ast.ClauseWhere, conditionStart)
@@ -424,7 +389,7 @@ func (p *parser) analyseSelectFilters(analysis *ast.RawQueryAnalysis) {
 // analyseSelectTail parses the optional QUALIFY clause and the ORDER BY, LIMIT, SETTINGS,
 // and FORMAT clauses of a SELECT arm.
 //
-// QUALIFY filters rows after window-function evaluation; it mirrors the HAVING clause
+// QUALIFY filters rows after window-function evaluation. It mirrors the HAVING clause
 // shape and is parsed with the same expression helper. The clause's presence is recorded
 // in the analysis's detail so a later consumer knows of it without re-scanning the SQL.
 //
@@ -481,12 +446,12 @@ func recordLimitFill(analysis *ast.RawQueryAnalysis, keyword string, body string
 // recover the original SQL surface syntax that the tokeniser strips during lexing. All
 // other token kinds emit their value verbatim.
 //
-// The identifier round-trip is lossy for delimited identifiers: the tokeniser unwraps
-// backtick and double-quoted identifiers to their bare value, and this helper ignores the
-// token's Delimited flag and source text. A name that originally required quoting (a
-// keyword, or one containing spaces or special characters) is re-emitted bare here. A
-// consumer that re-runs this text through ClickHouse must not assume the output preserves
-// the original delimited form.
+// The identifier round-trip is lossy for delimited identifiers, because the tokeniser
+// unwraps backtick and double-quoted identifiers to their bare value, and this helper
+// ignores the token's Delimited flag and source text. A name that originally required
+// quoting (a keyword, or one containing spaces or special characters) is re-emitted bare
+// here. A consumer that re-runs this text through ClickHouse must not assume the output
+// preserves the original delimited form.
 //
 // Takes builder (*strings.Builder), the target output buffer.
 // Takes candidate (token), the token whose text should be appended.

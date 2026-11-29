@@ -7,6 +7,12 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "type_test"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int",
@@ -19,6 +25,12 @@
       {
         "Name": "tiny_col",
         "Nullable": true,
+        "Origin": {
+          "Column": "tiny_col",
+          "Table": {
+            "Name": "type_test"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "tinyint",
@@ -31,6 +43,12 @@
       {
         "Name": "small_col",
         "Nullable": true,
+        "Origin": {
+          "Column": "small_col",
+          "Table": {
+            "Name": "type_test"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "smallint",
@@ -43,6 +61,12 @@
       {
         "Name": "medium_col",
         "Nullable": true,
+        "Origin": {
+          "Column": "medium_col",
+          "Table": {
+            "Name": "type_test"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "mediumint",
@@ -55,6 +79,12 @@
       {
         "Name": "int_col",
         "Nullable": true,
+        "Origin": {
+          "Column": "int_col",
+          "Table": {
+            "Name": "type_test"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int",
@@ -67,6 +97,12 @@
       {
         "Name": "big_col",
         "Nullable": true,
+        "Origin": {
+          "Column": "big_col",
+          "Table": {
+            "Name": "type_test"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "bigint",
@@ -79,6 +115,12 @@
       {
         "Name": "float_col",
         "Nullable": true,
+        "Origin": {
+          "Column": "float_col",
+          "Table": {
+            "Name": "type_test"
+          }
+        },
         "SQLType": {
           "Category": "float",
           "EngineName": "float",
@@ -91,6 +133,12 @@
       {
         "Name": "double_col",
         "Nullable": true,
+        "Origin": {
+          "Column": "double_col",
+          "Table": {
+            "Name": "type_test"
+          }
+        },
         "SQLType": {
           "Category": "float",
           "EngineName": "double",
@@ -103,6 +151,12 @@
       {
         "Name": "decimal_col",
         "Nullable": true,
+        "Origin": {
+          "Column": "decimal_col",
+          "Table": {
+            "Name": "type_test"
+          }
+        },
         "SQLType": {
           "Category": "decimal",
           "EngineName": "decimal",
@@ -116,6 +170,12 @@
       {
         "Name": "char_col",
         "Nullable": true,
+        "Origin": {
+          "Column": "char_col",
+          "Table": {
+            "Name": "type_test"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "char",
@@ -128,6 +188,12 @@
       {
         "Name": "varchar_col",
         "Nullable": true,
+        "Origin": {
+          "Column": "varchar_col",
+          "Table": {
+            "Name": "type_test"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "varchar",
@@ -140,6 +206,12 @@
       {
         "Name": "tinytext_col",
         "Nullable": true,
+        "Origin": {
+          "Column": "tinytext_col",
+          "Table": {
+            "Name": "type_test"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "tinytext"
@@ -151,6 +223,12 @@
       {
         "Name": "text_col",
         "Nullable": true,
+        "Origin": {
+          "Column": "text_col",
+          "Table": {
+            "Name": "type_test"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -162,6 +240,12 @@
       {
         "Name": "mediumtext_col",
         "Nullable": true,
+        "Origin": {
+          "Column": "mediumtext_col",
+          "Table": {
+            "Name": "type_test"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "mediumtext"
@@ -173,6 +257,12 @@
       {
         "Name": "longtext_col",
         "Nullable": true,
+        "Origin": {
+          "Column": "longtext_col",
+          "Table": {
+            "Name": "type_test"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "longtext"
@@ -184,6 +274,12 @@
       {
         "Name": "binary_col",
         "Nullable": true,
+        "Origin": {
+          "Column": "binary_col",
+          "Table": {
+            "Name": "type_test"
+          }
+        },
         "SQLType": {
           "Category": "binary",
           "EngineName": "binary"
@@ -195,6 +291,12 @@
       {
         "Name": "varbinary_col",
         "Nullable": true,
+        "Origin": {
+          "Column": "varbinary_col",
+          "Table": {
+            "Name": "type_test"
+          }
+        },
         "SQLType": {
           "Category": "binary",
           "EngineName": "varbinary"
@@ -206,6 +308,12 @@
       {
         "Name": "tinyblob_col",
         "Nullable": true,
+        "Origin": {
+          "Column": "tinyblob_col",
+          "Table": {
+            "Name": "type_test"
+          }
+        },
         "SQLType": {
           "Category": "binary",
           "EngineName": "tinyblob"
@@ -217,6 +325,12 @@
       {
         "Name": "blob_col",
         "Nullable": true,
+        "Origin": {
+          "Column": "blob_col",
+          "Table": {
+            "Name": "type_test"
+          }
+        },
         "SQLType": {
           "Category": "binary",
           "EngineName": "blob"
@@ -228,6 +342,12 @@
       {
         "Name": "mediumblob_col",
         "Nullable": true,
+        "Origin": {
+          "Column": "mediumblob_col",
+          "Table": {
+            "Name": "type_test"
+          }
+        },
         "SQLType": {
           "Category": "binary",
           "EngineName": "mediumblob"
@@ -239,6 +359,12 @@
       {
         "Name": "longblob_col",
         "Nullable": true,
+        "Origin": {
+          "Column": "longblob_col",
+          "Table": {
+            "Name": "type_test"
+          }
+        },
         "SQLType": {
           "Category": "binary",
           "EngineName": "longblob"
@@ -250,6 +376,12 @@
       {
         "Name": "date_col",
         "Nullable": true,
+        "Origin": {
+          "Column": "date_col",
+          "Table": {
+            "Name": "type_test"
+          }
+        },
         "SQLType": {
           "Category": "temporal",
           "EngineName": "date",
@@ -262,6 +394,12 @@
       {
         "Name": "time_col",
         "Nullable": true,
+        "Origin": {
+          "Column": "time_col",
+          "Table": {
+            "Name": "type_test"
+          }
+        },
         "SQLType": {
           "Category": "temporal",
           "EngineName": "time",
@@ -274,6 +412,12 @@
       {
         "Name": "datetime_col",
         "Nullable": true,
+        "Origin": {
+          "Column": "datetime_col",
+          "Table": {
+            "Name": "type_test"
+          }
+        },
         "SQLType": {
           "Category": "temporal",
           "EngineName": "datetime",
@@ -286,6 +430,12 @@
       {
         "Name": "timestamp_col",
         "Nullable": true,
+        "Origin": {
+          "Column": "timestamp_col",
+          "Table": {
+            "Name": "type_test"
+          }
+        },
         "SQLType": {
           "Category": "temporal",
           "EngineName": "timestamp",
@@ -299,6 +449,12 @@
       {
         "Name": "year_col",
         "Nullable": true,
+        "Origin": {
+          "Column": "year_col",
+          "Table": {
+            "Name": "type_test"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "year",
@@ -311,6 +467,12 @@
       {
         "Name": "json_col",
         "Nullable": true,
+        "Origin": {
+          "Column": "json_col",
+          "Table": {
+            "Name": "type_test"
+          }
+        },
         "SQLType": {
           "Category": "json",
           "EngineName": "json"
@@ -322,6 +484,12 @@
       {
         "Name": "bool_col",
         "Nullable": true,
+        "Origin": {
+          "Column": "bool_col",
+          "Table": {
+            "Name": "type_test"
+          }
+        },
         "SQLType": {
           "Category": "boolean",
           "EngineName": "tinyint"
@@ -337,6 +505,12 @@
         "Kind": "none",
         "Name": "id",
         "Number": 1,
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "type_test"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int",

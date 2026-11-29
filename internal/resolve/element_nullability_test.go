@@ -132,8 +132,7 @@ func TestElementNullabilityMarksTheElementsTheEngineCanHoldNullIn(t *testing.T) 
 			holds:   holdsEveryElement,
 			elementPaths: func(result sqlmodel.SQLType) []bool {
 				mapped := result.StructFields[0].SQLType
-				outer := mapped.ElementType
-				return []bool{!mapped.KeyType.Nullable, outer.Nullable, outer.ElementType.Nullable, outer.ElementType.ElementType.Nullable}
+				return []bool{!mapped.KeyType.Nullable, mapped.ElementType.Nullable, mapped.ElementType.ElementType.Nullable, mapped.ElementType.ElementType.ElementType.Nullable}
 			},
 		},
 	} {

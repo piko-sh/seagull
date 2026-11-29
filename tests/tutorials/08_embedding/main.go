@@ -45,8 +45,15 @@ func run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	input := seagull.Input{Package: "store", Migrations: os.DirFS("../01_first_query"), MigrationDir: "db/migrations", QueryDir: "db/queries"}
-	report, err := generator.Vet(ctx, input)
+	input := seagull.Input{
+		AnalysisInput: seagull.AnalysisInput{
+			Migrations:   os.DirFS("../01_first_query"),
+			MigrationDir: "db/migrations",
+			QueryDir:     "db/queries",
+		},
+		Package: "store",
+	}
+	report, err := generator.Analyser().Analyse(ctx, input.AnalysisInput)
 	if err != nil {
 		return err
 	}

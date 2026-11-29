@@ -1,0 +1,379 @@
+{
+  "DefaultSchema": "public",
+  "Extensions": {
+    "fuzzystrmatch": {}
+  },
+  "Identifiers": {
+    "Unquoted": "lower"
+  },
+  "Schemas": {
+    "public": {
+      "Functions": {
+        "daitch_mokotoff": [
+          {
+            "Arguments": [
+              {
+                "Type": {
+                  "Category": "text",
+                  "EngineName": "text"
+                }
+              }
+            ],
+            "DataAccess": "read-only",
+            "Name": "daitch_mokotoff",
+            "NullableBehaviour": "called-on-null",
+            "ReturnType": {
+              "Category": "array",
+              "ElementType": {
+                "Category": "text",
+                "EngineName": "text"
+              },
+              "EngineName": "text[]"
+            }
+          }
+        ],
+        "difference": [
+          {
+            "Arguments": [
+              {
+                "Type": {
+                  "Category": "text",
+                  "EngineName": "text"
+                }
+              },
+              {
+                "Type": {
+                  "Category": "text",
+                  "EngineName": "text"
+                }
+              }
+            ],
+            "DataAccess": "read-only",
+            "Name": "difference",
+            "NullableBehaviour": "returns-null-on-null",
+            "ReturnType": {
+              "Category": "integer",
+              "EngineName": "int4",
+              "Width": 32
+            }
+          }
+        ],
+        "dmetaphone": [
+          {
+            "Arguments": [
+              {
+                "Type": {
+                  "Category": "text",
+                  "EngineName": "text"
+                }
+              }
+            ],
+            "DataAccess": "read-only",
+            "Name": "dmetaphone",
+            "NullableBehaviour": "returns-null-on-null",
+            "ReturnType": {
+              "Category": "text",
+              "EngineName": "text"
+            }
+          }
+        ],
+        "dmetaphone_alt": [
+          {
+            "Arguments": [
+              {
+                "Type": {
+                  "Category": "text",
+                  "EngineName": "text"
+                }
+              }
+            ],
+            "DataAccess": "read-only",
+            "Name": "dmetaphone_alt",
+            "NullableBehaviour": "returns-null-on-null",
+            "ReturnType": {
+              "Category": "text",
+              "EngineName": "text"
+            }
+          }
+        ],
+        "levenshtein": [
+          {
+            "Arguments": [
+              {
+                "Type": {
+                  "Category": "text",
+                  "EngineName": "text"
+                }
+              },
+              {
+                "Type": {
+                  "Category": "text",
+                  "EngineName": "text"
+                }
+              }
+            ],
+            "DataAccess": "read-only",
+            "Name": "levenshtein",
+            "NullableBehaviour": "returns-null-on-null",
+            "ReturnType": {
+              "Category": "integer",
+              "EngineName": "int4",
+              "Width": 32
+            }
+          },
+          {
+            "Arguments": [
+              {
+                "Type": {
+                  "Category": "text",
+                  "EngineName": "text"
+                }
+              },
+              {
+                "Type": {
+                  "Category": "text",
+                  "EngineName": "text"
+                }
+              },
+              {
+                "Type": {
+                  "Category": "integer",
+                  "EngineName": "int4",
+                  "Width": 32
+                }
+              },
+              {
+                "Type": {
+                  "Category": "integer",
+                  "EngineName": "int4",
+                  "Width": 32
+                }
+              },
+              {
+                "Type": {
+                  "Category": "integer",
+                  "EngineName": "int4",
+                  "Width": 32
+                }
+              }
+            ],
+            "DataAccess": "read-only",
+            "Name": "levenshtein",
+            "NullableBehaviour": "returns-null-on-null",
+            "ReturnType": {
+              "Category": "integer",
+              "EngineName": "int4",
+              "Width": 32
+            }
+          }
+        ],
+        "levenshtein_less_equal": [
+          {
+            "Arguments": [
+              {
+                "Type": {
+                  "Category": "text",
+                  "EngineName": "text"
+                }
+              },
+              {
+                "Type": {
+                  "Category": "text",
+                  "EngineName": "text"
+                }
+              },
+              {
+                "Type": {
+                  "Category": "integer",
+                  "EngineName": "int4",
+                  "Width": 32
+                }
+              }
+            ],
+            "DataAccess": "read-only",
+            "Name": "levenshtein_less_equal",
+            "NullableBehaviour": "returns-null-on-null",
+            "ReturnType": {
+              "Category": "integer",
+              "EngineName": "int4",
+              "Width": 32
+            }
+          },
+          {
+            "Arguments": [
+              {
+                "Type": {
+                  "Category": "text",
+                  "EngineName": "text"
+                }
+              },
+              {
+                "Type": {
+                  "Category": "text",
+                  "EngineName": "text"
+                }
+              },
+              {
+                "Type": {
+                  "Category": "integer",
+                  "EngineName": "int4",
+                  "Width": 32
+                }
+              },
+              {
+                "Type": {
+                  "Category": "integer",
+                  "EngineName": "int4",
+                  "Width": 32
+                }
+              },
+              {
+                "Type": {
+                  "Category": "integer",
+                  "EngineName": "int4",
+                  "Width": 32
+                }
+              },
+              {
+                "Type": {
+                  "Category": "integer",
+                  "EngineName": "int4",
+                  "Width": 32
+                }
+              }
+            ],
+            "DataAccess": "read-only",
+            "Name": "levenshtein_less_equal",
+            "NullableBehaviour": "returns-null-on-null",
+            "ReturnType": {
+              "Category": "integer",
+              "EngineName": "int4",
+              "Width": 32
+            }
+          }
+        ],
+        "metaphone": [
+          {
+            "Arguments": [
+              {
+                "Type": {
+                  "Category": "text",
+                  "EngineName": "text"
+                }
+              },
+              {
+                "Type": {
+                  "Category": "integer",
+                  "EngineName": "int4",
+                  "Width": 32
+                }
+              }
+            ],
+            "DataAccess": "read-only",
+            "Name": "metaphone",
+            "NullableBehaviour": "returns-null-on-null",
+            "ReturnType": {
+              "Category": "text",
+              "EngineName": "text"
+            }
+          }
+        ],
+        "soundex": [
+          {
+            "Arguments": [
+              {
+                "Type": {
+                  "Category": "text",
+                  "EngineName": "text"
+                }
+              }
+            ],
+            "DataAccess": "read-only",
+            "Name": "soundex",
+            "NullableBehaviour": "returns-null-on-null",
+            "ReturnType": {
+              "Category": "text",
+              "EngineName": "text"
+            }
+          }
+        ],
+        "text_soundex": [
+          {
+            "Arguments": [
+              {
+                "Type": {
+                  "Category": "text",
+                  "EngineName": "text"
+                }
+              }
+            ],
+            "DataAccess": "read-only",
+            "Name": "text_soundex",
+            "NullableBehaviour": "returns-null-on-null",
+            "ReturnType": {
+              "Category": "text",
+              "EngineName": "text"
+            }
+          }
+        ]
+      },
+      "Name": "public",
+      "Tables": {
+        "people": {
+          "Columns": [
+            {
+              "GeneratedKind": "none",
+              "Name": "id",
+              "Origin": {
+                "Filename": "001_schema.up.sql",
+                "Statement": 1
+              },
+              "SQLType": {
+                "Category": "integer",
+                "EngineName": "int8",
+                "Width": 64
+              }
+            },
+            {
+              "GeneratedKind": "none",
+              "Name": "surname",
+              "Origin": {
+                "Filename": "001_schema.up.sql",
+                "Statement": 1
+              },
+              "SQLType": {
+                "Category": "text",
+                "EngineName": "text"
+              }
+            }
+          ],
+          "Constraints": [
+            {
+              "Columns": [
+                "id"
+              ],
+              "Kind": "primary-key",
+              "Name": "people_pkey",
+              "Origin": {
+                "Filename": "001_schema.up.sql",
+                "Statement": 1
+              }
+            }
+          ],
+          "Name": "people",
+          "Origin": {
+            "Filename": "001_schema.up.sql",
+            "Statement": 1
+          },
+          "PrimaryKey": [
+            "id"
+          ],
+          "Schema": "public"
+        }
+      }
+    }
+  },
+  "SearchPath": [
+    "public"
+  ]
+}

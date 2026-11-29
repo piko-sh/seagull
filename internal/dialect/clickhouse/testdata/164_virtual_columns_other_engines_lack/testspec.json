@@ -1,0 +1,4 @@
+{
+  "description": "A table has only the virtual columns of its own engine, so a query naming another engine's is refused, as ClickHouse refuses it: a MergeTree table without a partition key has no _partition_value, and none has _path or _shard_num.",
+  "expectedDiagnosticCount": 7
+}

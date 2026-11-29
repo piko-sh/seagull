@@ -7,6 +7,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "items",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int8",
@@ -68,6 +75,9 @@
       }
     ],
     "ReadOnly": true,
+    "RowShape": {
+      "PicksRows": true
+    },
     "SQL": "-- sgl.query(name: Nearest, command: many)\nSELECT id, embedding \u003c-\u003e $1::vector AS distance, embedding \u003c=\u003e $1::vector AS cosine, embedding \u003c#\u003e $1::vector AS inner_product\nFROM items ORDER BY embedding \u003c-\u003e $1::vector LIMIT $2::int;",
     "Template": "SELECT ⟨c0:id⟩, ⟨c1 aliased:embedding \u003c-\u003e ⟨p0⟩::vector⟩ AS distance, ⟨c2 aliased:embedding \u003c=\u003e ⟨p0⟩::vector⟩ AS cosine, ⟨c3 aliased:embedding \u003c#\u003e ⟨p0⟩::vector⟩ AS inner_product\\nFROM items ORDER BY embedding \u003c-\u003e ⟨p0⟩::vector LIMIT ⟨p1⟩::int;⟨arguments p0 p1⟩"
   },
@@ -101,6 +111,9 @@
     ],
     "ReadOnly": true,
     "ResultShape": {
+      "Compound": true
+    },
+    "RowShape": {
       "Compound": true
     },
     "SQL": "-- sgl.query(name: Labelled, command: many)\nSELECT id, label FROM items UNION ALL VALUES (0, 'none');",

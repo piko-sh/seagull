@@ -20,6 +20,12 @@
         "Kind": "none",
         "Name": "id",
         "Number": 1,
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "pets"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "bigint",
@@ -32,6 +38,12 @@
         "Name": "owner",
         "Nullable": true,
         "Number": 2,
+        "Origin": {
+          "Column": "owner",
+          "Table": {
+            "Name": "pets"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "bigint",
@@ -44,6 +56,12 @@
         "Name": "weight",
         "Nullable": true,
         "Number": 3,
+        "Origin": {
+          "Column": "weight",
+          "Table": {
+            "Name": "pets"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int",
@@ -56,6 +74,12 @@
         "Name": "tag",
         "Nullable": true,
         "Number": 4,
+        "Origin": {
+          "Column": "tag",
+          "Table": {
+            "Name": "pets"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "varchar",
@@ -68,6 +92,12 @@
         "Name": "vet",
         "Nullable": true,
         "Number": 5,
+        "Origin": {
+          "Column": "vet",
+          "Table": {
+            "Name": "pets"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "bigint",

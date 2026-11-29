@@ -7,6 +7,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "gauges",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "bigint",
@@ -19,6 +26,13 @@
       {
         "Name": "reading",
         "Nullable": true,
+        "Origin": {
+          "Column": "reading",
+          "Table": {
+            "Name": "gauges",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "integer",
@@ -31,6 +45,13 @@
       {
         "Name": "level",
         "Nullable": true,
+        "Origin": {
+          "Column": "level",
+          "Table": {
+            "Name": "gauges",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "integer",
@@ -42,6 +63,13 @@
       },
       {
         "Name": "depth",
+        "Origin": {
+          "Column": "depth",
+          "Table": {
+            "Name": "gauges",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "integer",
@@ -53,6 +81,13 @@
       },
       {
         "Name": "scale",
+        "Origin": {
+          "Column": "scale",
+          "Table": {
+            "Name": "gauges",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "integer",
@@ -64,6 +99,13 @@
       },
       {
         "Name": "offset_value",
+        "Origin": {
+          "Column": "offset_value",
+          "Table": {
+            "Name": "gauges",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "integer",

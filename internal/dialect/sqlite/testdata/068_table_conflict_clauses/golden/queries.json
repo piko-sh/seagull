@@ -7,6 +7,13 @@
     "OutputColumns": [
       {
         "Name": "account_id",
+        "Origin": {
+          "Column": "account_id",
+          "Table": {
+            "Name": "databases",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -17,6 +24,13 @@
       },
       {
         "Name": "region",
+        "Origin": {
+          "Column": "region",
+          "Table": {
+            "Name": "databases",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -27,6 +41,13 @@
       },
       {
         "Name": "arn",
+        "Origin": {
+          "Column": "arn",
+          "Table": {
+            "Name": "databases",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -38,6 +59,13 @@
       {
         "Name": "name",
         "Nullable": true,
+        "Origin": {
+          "Column": "name",
+          "Table": {
+            "Name": "databases",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -53,6 +81,13 @@
         "Kind": "none",
         "Name": "account_id",
         "Number": 1,
+        "Origin": {
+          "Column": "account_id",
+          "Table": {
+            "Name": "databases",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -72,6 +107,13 @@
       {
         "Name": "engine",
         "Nullable": true,
+        "Origin": {
+          "Column": "engine",
+          "Table": {
+            "Name": "engines",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -83,6 +125,13 @@
       {
         "Name": "version",
         "Nullable": true,
+        "Origin": {
+          "Column": "version",
+          "Table": {
+            "Name": "engines",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"

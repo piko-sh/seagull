@@ -10,7 +10,7 @@ order: 560
 
 # Name and trace generated queries
 
-Wrap the generated `DBTX` to attach a query name to a log entry or span. The application wrapper owns query timing and tracing; generator observers measure generation, not application database calls.
+To see which generated query produced a log entry or span, wrap the generated `DBTX` interface and look up each statement's name. Timing and tracing of database calls belong to this wrapper, because the generator's own observers measure only generation.
 
 ## Generate the query-name lookup
 
@@ -37,13 +37,13 @@ func (t tracer) ExecContext(ctx context.Context, query string, arguments ...any)
 }
 ```
 
-Its `trace` method obtains the name with `store.QueryName(query)`. Forward `QueryContext` and `QueryRowContext` in the same way, then construct `Queries` from the wrapper:
+The wrapper's `trace` method obtains the name with `store.QueryName(query)`. Forward `QueryContext` and `QueryRowContext` in the same way, then construct `Queries` from the wrapper:
 
 ```go
 	queries := store.New(tracer{inner: database, output: output, scope: "db"})
 ```
 
-Generated calls now pass through the tracer. Keep parameter values out of logs unless the application permits them.
+Every generated call on these queries passes through the tracer, so it can name every statement your application runs. Keep parameter values out of logs unless the application permits them.
 
 ## Preserve tracing in a transaction
 
@@ -59,7 +59,7 @@ func (t tracer) WrapDBTX(inner any) any {
 }
 ```
 
-The transaction-bound queries now pass through the wrapper too. Without this method, those calls use the bare transaction and bypass the trace. With pgx, wrap the transaction yourself before passing it to `WithTx`.
+With this method in place, transaction-bound queries pass through the wrapper too, whereas without it they use the bare transaction and bypass the trace. With pgx, wrap the transaction yourself before passing it to `WithTx`.
 
 See [wrapping a transaction](../reference/generated-go.md#wrapping-a-transaction-wrapdbtx) for the hook contract and the [complete tracer](../../examples/sqlite/026_tracing_queries/example.go) for its fields and forwarding methods.
 

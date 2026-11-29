@@ -1,0 +1,38 @@
+{
+  "aggregates": {
+    "or_small": 6,
+    "sum_narrow": 4,
+    "sum_small": "6",
+    "xor_total": 908
+  },
+  "logarithms": [
+    {
+      "characters": 4,
+      "grams": [
+        "  w",
+        " wo",
+        "ord",
+        "rd ",
+        "wor"
+      ],
+      "id": 1,
+      "ln_small": "0.69314718055994530942",
+      "log_total": "2.0000000000000000000",
+      "taken_year": 2024,
+      "whole_quotient": 33
+    },
+    {
+      "characters": 2,
+      "grams": [
+        "  g",
+        " go",
+        "go "
+      ],
+      "id": 2,
+      "ln_small": "1.3862943611198906188",
+      "log_total": "3.0000000000000000000",
+      "taken_year": 2025,
+      "whole_quotient": 333
+    }
+  ]
+}

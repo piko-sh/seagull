@@ -91,7 +91,7 @@ func TestCallsDataModifyingFunction(t *testing.T) {
 			t.Parallel()
 
 			resolver := newTypeResolverWithCatalogue(dataAccessCatalogue())
-			assert.Equal(t, testCase.want, resolver.CallsDataModifyingFunction(t.Context(), testCase.analysis, setupTypeResolverScope()))
+			assert.Equal(t, testCase.want, resolver.ResolveQuery(t.Context(), testCase.analysis, setupTypeResolverScope()).ChangesData)
 			assert.Empty(t, resolver.notices, "typing the calls leaves no notices behind")
 		})
 	}
@@ -126,7 +126,7 @@ func TestFunctionsCalledInFromDecideWhetherTheQueryChangesData(t *testing.T) {
 
 			resolver := newTypeResolverWithCatalogue(dataAccessCatalogue())
 			analysis := &ast.RawQueryAnalysis{RawTableValuedFunctions: []ast.RawTableValuedFunctionReference{testCase.reference}}
-			require.Equal(t, testCase.want, resolver.CallsDataModifyingFunction(t.Context(), analysis, setupTypeResolverScope()))
+			require.Equal(t, testCase.want, resolver.ResolveQuery(t.Context(), analysis, setupTypeResolverScope()).ChangesData)
 		})
 	}
 }
@@ -162,7 +162,7 @@ func TestCallsDataModifyingFunctionStopsWhenTheDialectIsInterrupted(t *testing.T
 			catalogue := dataAccessCatalogue()
 			resolver := NewTypeResolver(catalogue, NewFunctionResolver(&ast.FunctionCatalogue{}, catalogue, engine), engine)
 
-			modifying := resolver.CallsDataModifyingFunction(t.Context(), testCase.analysis, setupTypeResolverScope())
+			modifying := resolver.ResolveQuery(t.Context(), testCase.analysis, setupTypeResolverScope()).ChangesData
 
 			require.False(t, modifying, "an interrupted call is not taken to modify data")
 			require.Equal(t, []string{"probe"}, asked)
@@ -214,7 +214,7 @@ func TestCallsDataModifyingFunctionWalksEachNestedQueryOnce(t *testing.T) {
 
 			modifying := true
 			scaling.Within(t, time.Second, func(ctx context.Context) {
-				modifying = resolver.CallsDataModifyingFunction(ctx, analysis, setupTypeResolverScope())
+				modifying = resolver.ResolveQuery(ctx, analysis, setupTypeResolverScope()).ChangesData
 			})
 
 			require.False(t, modifying)
@@ -256,9 +256,9 @@ func TestCallsDataModifyingFunctionTakesAQueryDeeperThanItReadsToChangeData(t *t
 				{Expression: comparedWithOne(chainedSum(testCase.first, testCase.terms)), Clause: ast.ClauseWhere},
 			}}
 
-			require.Equal(t, testCase.want, resolver.CallsDataModifyingFunction(t.Context(), analysis, setupTypeResolverScope()))
+			require.Equal(t, testCase.want, resolver.ResolveQuery(t.Context(), analysis, setupTypeResolverScope()).ChangesData)
 
-			limits := resolver.TakeDepthLimits()
+			limits := resolver.DepthLimits()
 			if !testCase.wantLimit {
 				require.Empty(t, limits)
 				return
@@ -267,7 +267,6 @@ func TestCallsDataModifyingFunctionTakesAQueryDeeperThanItReadsToChangeData(t *t
 			require.Equal(t, diag.CodeDepthLimit, limits[0].Code)
 			require.Equal(t, diag.SeverityWarning, limits[0].Severity)
 			require.Contains(t, limits[0].Message, "is taken to change data")
-			require.Empty(t, resolver.TakeDepthLimits(), "taking the limits clears them")
 		})
 	}
 }

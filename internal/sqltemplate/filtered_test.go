@@ -47,7 +47,7 @@ type filteredCase struct {
 func resultFiltered(names ...string) func(input *sqltemplate.Input) {
 	return func(input *sqltemplate.Input) {
 		input.Query.DynamicRuntime = true
-		input.ItemsWrapCount = true
+		input.Query.RowShape.ItemsShapeRows = true
 		for _, name := range names {
 			input.Query.OutputColumns = append(input.Query.OutputColumns, sqlmodel.OutputColumn{Name: name})
 		}
@@ -63,10 +63,10 @@ func TestBuildWrapsAQueryWhoseConditionsFilterItsResultRows(t *testing.T) {
 			engine:   postgres.New(),
 			sql:      "SELECT i.id, row_number() OVER (ORDER BY i.id) AS rn FROM items i WHERE i.grp = $1 ORDER BY i.id",
 			template: "SELECT i.id, row_number() OVER (ORDER BY i.id) AS rn FROM items i WHERE i.grp = ⟨p0⟩ ⟨order:ORDER BY i.id⟩⟨pagination⟩⟨arguments p0⟩",
-			count:    "SELECT COUNT(*) FROM (SELECT i.id, row_number() OVER (ORDER BY i.id) AS rn FROM items i WHERE i.grp = ⟨p0⟩) sub⟨arguments p0⟩",
-			filtered: "SELECT * FROM (SELECT i.id, row_number() OVER (ORDER BY i.id) AS rn FROM items i WHERE i.grp = ⟨p0⟩ ORDER BY i.id) AS result_rows" +
+			count:    "SELECT COUNT(*) FROM ⟨wrap sub:SELECT i.id, row_number() OVER (ORDER BY i.id) AS rn FROM items i WHERE i.grp = ⟨p0⟩⟩⟨arguments p0⟩",
+			filtered: "SELECT * FROM ⟨wrap AS result_rows:SELECT i.id, row_number() OVER (ORDER BY i.id) AS rn FROM items i WHERE i.grp = ⟨p0⟩ ORDER BY i.id⟩" +
 				"⟨where⟩⟨order⟩⟨pagination⟩⟨arguments p0⟩",
-			filteredCount: "SELECT COUNT(*) FROM (SELECT i.id, row_number() OVER (ORDER BY i.id) AS rn FROM items i WHERE i.grp = ⟨p0⟩ ORDER BY i.id) AS result_rows" +
+			filteredCount: "SELECT COUNT(*) FROM ⟨wrap AS result_rows:SELECT i.id, row_number() OVER (ORDER BY i.id) AS rn FROM items i WHERE i.grp = ⟨p0⟩ ORDER BY i.id⟩" +
 				"⟨where⟩⟨arguments p0⟩",
 			configure: resultFiltered("id", "rn"),
 		},
@@ -75,9 +75,9 @@ func TestBuildWrapsAQueryWhoseConditionsFilterItsResultRows(t *testing.T) {
 			engine:        postgres.New(),
 			sql:           "SELECT kind, count(*) AS n FROM items GROUP BY kind;",
 			template:      "SELECT kind, count(*) AS n FROM items GROUP BY kind⟨order⟩⟨pagination⟩;",
-			count:         "SELECT COUNT(*) FROM (SELECT kind, count(*) AS n FROM items GROUP BY kind) sub",
-			filtered:      "SELECT * FROM (SELECT kind, count(*) AS n FROM items GROUP BY kind) AS result_rows⟨where⟩⟨order⟩⟨pagination⟩;",
-			filteredCount: "SELECT COUNT(*) FROM (SELECT kind, count(*) AS n FROM items GROUP BY kind) AS result_rows⟨where⟩",
+			count:         "SELECT COUNT(*) FROM ⟨wrap sub:SELECT kind, count(*) AS n FROM items GROUP BY kind⟩",
+			filtered:      "SELECT * FROM ⟨wrap AS result_rows:SELECT kind, count(*) AS n FROM items GROUP BY kind⟩⟨where⟩⟨order⟩⟨pagination⟩;",
+			filteredCount: "SELECT COUNT(*) FROM ⟨wrap AS result_rows:SELECT kind, count(*) AS n FROM items GROUP BY kind⟩⟨where⟩",
 			configure:     resultFiltered("kind", "n"),
 		},
 		{
@@ -85,10 +85,10 @@ func TestBuildWrapsAQueryWhoseConditionsFilterItsResultRows(t *testing.T) {
 			engine:   mysql.New(),
 			sql:      "SELECT kind, count(*) AS n FROM items GROUP BY kind ORDER BY n DESC FOR UPDATE",
 			template: "SELECT kind, count(*) AS n FROM items GROUP BY kind ⟨order:ORDER BY n DESC⟩⟨pagination⟩ FOR UPDATE",
-			count:    "SELECT COUNT(*) FROM (SELECT kind, count(*) AS n FROM items GROUP BY kind) sub",
-			filtered: "SELECT * FROM (SELECT kind, count(*) AS n FROM items GROUP BY kind ORDER BY n DESC LIMIT 18446744073709551615 FOR UPDATE) AS result_rows" +
+			count:    "SELECT COUNT(*) FROM ⟨wrap sub:SELECT kind, count(*) AS n FROM items GROUP BY kind⟩",
+			filtered: "SELECT * FROM ⟨wrap AS result_rows:SELECT kind, count(*) AS n FROM items GROUP BY kind ORDER BY n DESC LIMIT 18446744073709551615 FOR UPDATE⟩" +
 				"⟨where⟩⟨order⟩⟨pagination⟩",
-			filteredCount: "SELECT COUNT(*) FROM (SELECT kind, count(*) AS n FROM items GROUP BY kind ORDER BY n DESC FOR UPDATE) AS result_rows⟨where⟩",
+			filteredCount: "SELECT COUNT(*) FROM ⟨wrap AS result_rows:SELECT kind, count(*) AS n FROM items GROUP BY kind ORDER BY n DESC FOR UPDATE⟩⟨where⟩",
 			configure:     resultFiltered("kind", "n"),
 		},
 		{
@@ -96,17 +96,30 @@ func TestBuildWrapsAQueryWhoseConditionsFilterItsResultRows(t *testing.T) {
 			engine:        clickhouse.New(),
 			sql:           "SELECT kind, count() AS n FROM items GROUP BY kind SETTINGS max_threads = 1",
 			template:      "SELECT kind, count() AS n FROM items GROUP BY kind⟨order⟩⟨pagination⟩ SETTINGS max_threads = 1",
-			count:         "SELECT COUNT(*) FROM (SELECT kind, count() AS n FROM items GROUP BY kind) sub SETTINGS max_threads = 1",
-			filtered:      "SELECT * FROM (SELECT kind, count() AS n FROM items GROUP BY kind SETTINGS max_threads = 1) AS result_rows⟨where⟩⟨order⟩⟨pagination⟩",
-			filteredCount: "SELECT COUNT(*) FROM (SELECT kind, count() AS n FROM items GROUP BY kind SETTINGS max_threads = 1) AS result_rows⟨where⟩",
+			count:         "SELECT COUNT(*) FROM ⟨wrap sub:SELECT kind, count() AS n FROM items GROUP BY kind⟩ SETTINGS max_threads = 1",
+			filtered:      "SELECT * FROM ⟨wrap AS result_rows:SELECT kind, count() AS n FROM items GROUP BY kind SETTINGS max_threads = 1⟩⟨where⟩⟨order⟩⟨pagination⟩",
+			filteredCount: "SELECT COUNT(*) FROM ⟨wrap AS result_rows:SELECT kind, count() AS n FROM items GROUP BY kind SETTINGS max_threads = 1⟩⟨where⟩",
 			configure:     resultFiltered("kind", "n"),
+		},
+		{
+			name:          "a typed list binds the slice as the dialect's slice type in every template",
+			engine:        clickhouse.New(),
+			sql:           "SELECT kind, count() AS n FROM items WHERE id IN ({ids:UInt64}) GROUP BY kind",
+			template:      "SELECT kind, count() AS n FROM items WHERE id ⟨in p0 Array(UInt64):IN ⟩ GROUP BY kind⟨order⟩⟨pagination⟩⟨arguments p0⟩",
+			count:         "SELECT COUNT(*) FROM ⟨wrap sub:SELECT kind, count() AS n FROM items WHERE id ⟨in p0 Array(UInt64):IN ⟩ GROUP BY kind⟩⟨arguments p0⟩",
+			filtered:      "SELECT * FROM ⟨wrap AS result_rows:SELECT kind, count() AS n FROM items WHERE id ⟨in p0 Array(UInt64):IN ⟩ GROUP BY kind⟩⟨where⟩⟨order⟩⟨pagination⟩⟨arguments p0⟩",
+			filteredCount: "SELECT COUNT(*) FROM ⟨wrap AS result_rows:SELECT kind, count() AS n FROM items WHERE id ⟨in p0 Array(UInt64):IN ⟩ GROUP BY kind⟩⟨where⟩⟨arguments p0⟩",
+			configure: func(input *sqltemplate.Input) {
+				resultFiltered("kind", "n")(input)
+				input.Query.Parameters[0].IsSlice = true
+			},
 		},
 		{
 			name:      "output names that collide leave no filtered form and no condition",
 			engine:    postgres.New(),
 			sql:       "SELECT a.id, b.id, count(*) AS n FROM a JOIN b ON b.a = a.id GROUP BY a.id, b.id",
 			template:  "SELECT a.id, b.id, count(*) AS n FROM a JOIN b ON b.a = a.id GROUP BY a.id, b.id⟨order⟩⟨pagination⟩",
-			count:     "SELECT COUNT(*) FROM (SELECT a.id, b.id, count(*) AS n FROM a JOIN b ON b.a = a.id GROUP BY a.id, b.id) sub",
+			count:     "SELECT COUNT(*) FROM ⟨wrap sub:SELECT a.id, b.id, count(*) AS n FROM a JOIN b ON b.a = a.id GROUP BY a.id, b.id⟩",
 			configure: resultFiltered("id", "id", "n"),
 		},
 		{
@@ -114,7 +127,7 @@ func TestBuildWrapsAQueryWhoseConditionsFilterItsResultRows(t *testing.T) {
 			engine:    postgres.New(),
 			sql:       "SELECT kind, count(*) AS n FROM a GROUP BY kind UNION ALL SELECT kind, count(*) AS n FROM b GROUP BY kind",
 			template:  "SELECT kind, count(*) AS n FROM a GROUP BY kind UNION ALL SELECT kind, count(*) AS n FROM b GROUP BY kind⟨order⟩⟨pagination⟩",
-			count:     "SELECT COUNT(*) FROM (SELECT kind, count(*) AS n FROM a GROUP BY kind UNION ALL SELECT kind, count(*) AS n FROM b GROUP BY kind) sub",
+			count:     "SELECT COUNT(*) FROM ⟨wrap sub:SELECT kind, count(*) AS n FROM a GROUP BY kind UNION ALL SELECT kind, count(*) AS n FROM b GROUP BY kind⟩",
 			configure: resultFiltered("kind", "n"),
 		},
 	}
@@ -161,8 +174,8 @@ func TestBuildWrapsAQueryThatPicksItsOwnRows(t *testing.T) {
 			name:      "a plain query with its own LIMIT is read and counted as the rows it returns",
 			engine:    postgres.New(),
 			sql:       "SELECT id, region, score FROM players WHERE score > $1 ORDER BY score DESC LIMIT 10",
-			template:  "SELECT * FROM (SELECT id, region, score FROM players WHERE score > ⟨p0⟩ ORDER BY score DESC LIMIT 10) AS result_rows⟨where⟩⟨order⟩⟨pagination⟩⟨arguments p0⟩",
-			count:     "SELECT COUNT(*) FROM (SELECT id, region, score FROM players WHERE score > ⟨p0⟩ ORDER BY score DESC LIMIT 10) AS result_rows⟨where⟩⟨arguments p0⟩",
+			template:  "SELECT * FROM ⟨wrap AS result_rows:SELECT id, region, score FROM players WHERE score > ⟨p0⟩ ORDER BY score DESC LIMIT 10⟩⟨where⟩⟨order⟩⟨pagination⟩⟨arguments p0⟩",
+			count:     "SELECT COUNT(*) FROM ⟨wrap AS result_rows:SELECT id, region, score FROM players WHERE score > ⟨p0⟩ ORDER BY score DESC LIMIT 10⟩⟨where⟩⟨arguments p0⟩",
 			reads:     true,
 			configure: runtimeColumns("id", "region", "score"),
 		},
@@ -170,8 +183,8 @@ func TestBuildWrapsAQueryThatPicksItsOwnRows(t *testing.T) {
 			name:      "OFFSET and FETCH stay inside the derived table",
 			engine:    postgres.New(),
 			sql:       "SELECT id FROM players ORDER BY id OFFSET 5 ROWS FETCH FIRST 10 ROWS ONLY",
-			template:  "SELECT * FROM (SELECT id FROM players ORDER BY id OFFSET 5 ROWS FETCH FIRST 10 ROWS ONLY) AS result_rows⟨where⟩⟨order⟩⟨pagination⟩",
-			count:     "SELECT COUNT(*) FROM (SELECT id FROM players ORDER BY id OFFSET 5 ROWS FETCH FIRST 10 ROWS ONLY) AS result_rows⟨where⟩",
+			template:  "SELECT * FROM ⟨wrap AS result_rows:SELECT id FROM players ORDER BY id OFFSET 5 ROWS FETCH FIRST 10 ROWS ONLY⟩⟨where⟩⟨order⟩⟨pagination⟩",
+			count:     "SELECT COUNT(*) FROM ⟨wrap AS result_rows:SELECT id FROM players ORDER BY id OFFSET 5 ROWS FETCH FIRST 10 ROWS ONLY⟩⟨where⟩",
 			reads:     true,
 			configure: runtimeColumns("id"),
 		},
@@ -179,8 +192,8 @@ func TestBuildWrapsAQueryThatPicksItsOwnRows(t *testing.T) {
 			name:      "the statement's terminator follows the places of the builder's clauses",
 			engine:    postgres.New(),
 			sql:       "SELECT id FROM players ORDER BY id LIMIT 10;",
-			template:  "SELECT * FROM (SELECT id FROM players ORDER BY id LIMIT 10) AS result_rows⟨where⟩⟨order⟩⟨pagination⟩;",
-			count:     "SELECT COUNT(*) FROM (SELECT id FROM players ORDER BY id LIMIT 10) AS result_rows⟨where⟩",
+			template:  "SELECT * FROM ⟨wrap AS result_rows:SELECT id FROM players ORDER BY id LIMIT 10⟩⟨where⟩⟨order⟩⟨pagination⟩;",
+			count:     "SELECT COUNT(*) FROM ⟨wrap AS result_rows:SELECT id FROM players ORDER BY id LIMIT 10⟩⟨where⟩",
 			reads:     true,
 			configure: runtimeColumns("id"),
 		},
@@ -188,8 +201,8 @@ func TestBuildWrapsAQueryThatPicksItsOwnRows(t *testing.T) {
 			name:      "a MySQL limit with an offset and a parameter needs no limit of its own to keep the order",
 			engine:    mysql.New(),
 			sql:       "SELECT id, region FROM players ORDER BY id LIMIT 5, ?",
-			template:  "SELECT * FROM (SELECT id, region FROM players ORDER BY id LIMIT 5, ⟨p0⟩) AS result_rows⟨where⟩⟨order⟩⟨pagination⟩⟨arguments p0⟩",
-			count:     "SELECT COUNT(*) FROM (SELECT id, region FROM players ORDER BY id LIMIT 5, ⟨p0⟩) AS result_rows⟨where⟩⟨arguments p0⟩",
+			template:  "SELECT * FROM ⟨wrap AS result_rows:SELECT id, region FROM players ORDER BY id LIMIT 5, ⟨p0⟩⟩⟨where⟩⟨order⟩⟨pagination⟩⟨arguments p0⟩",
+			count:     "SELECT COUNT(*) FROM ⟨wrap AS result_rows:SELECT id, region FROM players ORDER BY id LIMIT 5, ⟨p0⟩⟩⟨where⟩⟨arguments p0⟩",
 			reads:     true,
 			configure: runtimeColumns("id", "region"),
 		},
@@ -197,8 +210,8 @@ func TestBuildWrapsAQueryThatPicksItsOwnRows(t *testing.T) {
 			name:      "MySQL keeps an aggregate query's own limit inside the derived table",
 			engine:    mysql.New(),
 			sql:       "SELECT kind, count(*) AS n FROM items GROUP BY kind ORDER BY n DESC LIMIT 3",
-			template:  "SELECT * FROM (SELECT kind, count(*) AS n FROM items GROUP BY kind ORDER BY n DESC LIMIT 3) AS result_rows⟨where⟩⟨order⟩⟨pagination⟩",
-			count:     "SELECT COUNT(*) FROM (SELECT kind, count(*) AS n FROM items GROUP BY kind ORDER BY n DESC LIMIT 3) AS result_rows⟨where⟩",
+			template:  "SELECT * FROM ⟨wrap AS result_rows:SELECT kind, count(*) AS n FROM items GROUP BY kind ORDER BY n DESC LIMIT 3⟩⟨where⟩⟨order⟩⟨pagination⟩",
+			count:     "SELECT COUNT(*) FROM ⟨wrap AS result_rows:SELECT kind, count(*) AS n FROM items GROUP BY kind ORDER BY n DESC LIMIT 3⟩⟨where⟩",
 			reads:     true,
 			configure: resultFiltered("kind", "n"),
 		},
@@ -206,8 +219,8 @@ func TestBuildWrapsAQueryThatPicksItsOwnRows(t *testing.T) {
 			name:      "ClickHouse LIMIT n BY",
 			engine:    clickhouse.New(),
 			sql:       "SELECT id, region FROM players ORDER BY score DESC LIMIT 1 BY region",
-			template:  "SELECT * FROM (SELECT id, region FROM players ORDER BY score DESC LIMIT 1 BY region) AS result_rows⟨where⟩⟨order⟩⟨pagination⟩",
-			count:     "SELECT COUNT(*) FROM (SELECT id, region FROM players ORDER BY score DESC LIMIT 1 BY region) AS result_rows⟨where⟩",
+			template:  "SELECT * FROM ⟨wrap AS result_rows:SELECT id, region FROM players ORDER BY score DESC LIMIT 1 BY region⟩⟨where⟩⟨order⟩⟨pagination⟩",
+			count:     "SELECT COUNT(*) FROM ⟨wrap AS result_rows:SELECT id, region FROM players ORDER BY score DESC LIMIT 1 BY region⟩⟨where⟩",
 			reads:     true,
 			configure: runtimeColumns("id", "region"),
 		},
@@ -215,8 +228,8 @@ func TestBuildWrapsAQueryThatPicksItsOwnRows(t *testing.T) {
 			name:      "ClickHouse LIMIT n BY and a LIMIT keep their trailing clauses inside the derived table",
 			engine:    clickhouse.New(),
 			sql:       "SELECT id, kind FROM items ORDER BY id LIMIT 2 BY kind LIMIT 10 SETTINGS max_threads = 1",
-			template:  "SELECT * FROM (SELECT id, kind FROM items ORDER BY id LIMIT 2 BY kind LIMIT 10 SETTINGS max_threads = 1) AS result_rows⟨where⟩⟨order⟩⟨pagination⟩",
-			count:     "SELECT COUNT(*) FROM (SELECT id, kind FROM items ORDER BY id LIMIT 2 BY kind LIMIT 10 SETTINGS max_threads = 1) AS result_rows⟨where⟩",
+			template:  "SELECT * FROM ⟨wrap AS result_rows:SELECT id, kind FROM items ORDER BY id LIMIT 2 BY kind LIMIT 10 SETTINGS max_threads = 1⟩⟨where⟩⟨order⟩⟨pagination⟩",
+			count:     "SELECT COUNT(*) FROM ⟨wrap AS result_rows:SELECT id, kind FROM items ORDER BY id LIMIT 2 BY kind LIMIT 10 SETTINGS max_threads = 1⟩⟨where⟩",
 			reads:     true,
 			configure: runtimeColumns("id", "kind"),
 		},
@@ -224,8 +237,8 @@ func TestBuildWrapsAQueryThatPicksItsOwnRows(t *testing.T) {
 			name:      "DuckDB QUALIFY",
 			engine:    duckdb.New(),
 			sql:       "SELECT id, region FROM players QUALIFY row_number() OVER (PARTITION BY region ORDER BY score DESC) = 1",
-			template:  "SELECT * FROM (SELECT id, region FROM players QUALIFY row_number() OVER (PARTITION BY region ORDER BY score DESC) = 1) AS result_rows⟨where⟩⟨order⟩⟨pagination⟩",
-			count:     "SELECT COUNT(*) FROM (SELECT id, region FROM players QUALIFY row_number() OVER (PARTITION BY region ORDER BY score DESC) = 1) AS result_rows⟨where⟩",
+			template:  "SELECT * FROM ⟨wrap AS result_rows:SELECT id, region FROM players QUALIFY row_number() OVER (PARTITION BY region ORDER BY score DESC) = 1⟩⟨where⟩⟨order⟩⟨pagination⟩",
+			count:     "SELECT COUNT(*) FROM ⟨wrap AS result_rows:SELECT id, region FROM players QUALIFY row_number() OVER (PARTITION BY region ORDER BY score DESC) = 1⟩⟨where⟩",
 			reads:     true,
 			configure: runtimeColumns("id", "region"),
 		},
@@ -233,8 +246,8 @@ func TestBuildWrapsAQueryThatPicksItsOwnRows(t *testing.T) {
 			name:      "PostgreSQL DISTINCT ON keeps its own WHERE and the row its order picks",
 			engine:    postgres.New(),
 			sql:       "SELECT DISTINCT ON (region) id, region FROM players WHERE score > $1 ORDER BY region, score DESC",
-			template:  "SELECT * FROM (SELECT DISTINCT ON (region) id, region FROM players WHERE score > ⟨p0⟩ ORDER BY region, score DESC) AS result_rows⟨where⟩⟨order⟩⟨pagination⟩⟨arguments p0⟩",
-			count:     "SELECT COUNT(*) FROM (SELECT DISTINCT ON (region) id, region FROM players WHERE score > ⟨p0⟩ ORDER BY region, score DESC) AS result_rows⟨where⟩⟨arguments p0⟩",
+			template:  "SELECT * FROM ⟨wrap AS result_rows:SELECT DISTINCT ON (region) id, region FROM players WHERE score > ⟨p0⟩ ORDER BY region, score DESC⟩⟨where⟩⟨order⟩⟨pagination⟩⟨arguments p0⟩",
+			count:     "SELECT COUNT(*) FROM ⟨wrap AS result_rows:SELECT DISTINCT ON (region) id, region FROM players WHERE score > ⟨p0⟩ ORDER BY region, score DESC⟩⟨where⟩⟨arguments p0⟩",
 			reads:     true,
 			configure: runtimeColumns("id", "region"),
 		},
@@ -242,8 +255,8 @@ func TestBuildWrapsAQueryThatPicksItsOwnRows(t *testing.T) {
 			name:      "DuckDB DISTINCT ON",
 			engine:    duckdb.New(),
 			sql:       "SELECT DISTINCT ON (region) id, region FROM players ORDER BY region, score DESC",
-			template:  "SELECT * FROM (SELECT DISTINCT ON (region) id, region FROM players ORDER BY region, score DESC) AS result_rows⟨where⟩⟨order⟩⟨pagination⟩",
-			count:     "SELECT COUNT(*) FROM (SELECT DISTINCT ON (region) id, region FROM players ORDER BY region, score DESC) AS result_rows⟨where⟩",
+			template:  "SELECT * FROM ⟨wrap AS result_rows:SELECT DISTINCT ON (region) id, region FROM players ORDER BY region, score DESC⟩⟨where⟩⟨order⟩⟨pagination⟩",
+			count:     "SELECT COUNT(*) FROM ⟨wrap AS result_rows:SELECT DISTINCT ON (region) id, region FROM players ORDER BY region, score DESC⟩⟨where⟩",
 			reads:     true,
 			configure: runtimeColumns("id", "region"),
 		},
@@ -252,7 +265,7 @@ func TestBuildWrapsAQueryThatPicksItsOwnRows(t *testing.T) {
 			engine:    postgres.New(),
 			sql:       "SELECT DISTINCT region FROM players WHERE score > $1 ORDER BY region",
 			template:  "SELECT DISTINCT region FROM players WHERE ⟨where:score > ⟨p0⟩⟩ ⟨order:ORDER BY region⟩⟨pagination⟩⟨arguments p0⟩",
-			count:     "SELECT COUNT(*) FROM (SELECT DISTINCT region FROM players WHERE ⟨where:score > ⟨p0⟩⟩) sub⟨arguments p0⟩",
+			count:     "SELECT COUNT(*) FROM ⟨wrap sub:SELECT DISTINCT region FROM players WHERE ⟨where:score > ⟨p0⟩⟩⟩⟨arguments p0⟩",
 			configure: runtimeColumns("region"),
 		},
 		{
@@ -269,7 +282,7 @@ func TestBuildWrapsAQueryThatPicksItsOwnRows(t *testing.T) {
 			engine:    postgres.New(),
 			sql:       "SELECT DISTINCT ON (region) region, score + 1 FROM players ORDER BY region",
 			template:  "SELECT DISTINCT ON (region) region, score + 1 FROM players ⟨order:ORDER BY region⟩⟨pagination⟩",
-			count:     "SELECT COUNT(*) FROM (SELECT DISTINCT ON (region) region, score + 1 FROM players) sub",
+			count:     "SELECT COUNT(*) FROM ⟨wrap sub:SELECT DISTINCT ON (region) region, score + 1 FROM players⟩",
 			problems:  []string{diag.CodeRuntimeBuilderRowNames},
 			configure: runtimeColumns("region", ""),
 		},
@@ -299,9 +312,6 @@ func TestBuildWrapsAQueryThatPicksItsOwnRows(t *testing.T) {
 			require.Equal(t, testCase.template, compact(t, &built.Template))
 			require.Equal(t, testCase.count, compact(t, built.CountTemplate))
 			require.Equal(t, testCase.reads, built.ReadsResultRows)
-			if testCase.reads {
-				require.True(t, built.CountWrapped)
-			}
 			require.Nil(t, built.FilteredTemplate)
 			require.Nil(t, built.FilteredCountTemplate)
 		})

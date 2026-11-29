@@ -87,6 +87,7 @@ var (
 		GeneratedKindNone:    "none",
 		GeneratedKindVirtual: "virtual",
 		GeneratedKindStored:  "stored",
+		GeneratedKindEngine:  "engine",
 	}
 
 	// functionDataAccessNames names each FunctionDataAccess, indexed by its value.
@@ -103,6 +104,9 @@ var (
 		FunctionNullableReturnsNullOnNull:    "returns-null-on-null",
 		FunctionNullableNeverNull:            "never-null",
 		FunctionNullableNullWhenArgumentNull: "null-when-argument-null",
+		FunctionNullableNullWithoutArgument:  "null-without-argument",
+		FunctionNullableNoValues:             "null-without-values",
+		FunctionNullableNoFiniteValues:       "null-without-finite-values",
 	}
 
 	// constraintKindNames names each ConstraintKind, indexed by the kind's value.

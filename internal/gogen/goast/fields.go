@@ -25,22 +25,21 @@ import (
 
 	"piko.sh/goastutil"
 
+	"seagull.sh/seagull/internal/gomodel"
 	"seagull.sh/seagull/internal/sqlmodel"
 )
 
-// NullableOverride returns a go_type override, wrapping its name in a pointer when the
-// column or parameter is nullable, so a nullable column declared with `go_type:
-// github.com/google/uuid.UUID` becomes `*uuid.UUID`. A slice that holds an array stays a
-// slice, as an array's default Go type does, since a nil slice is NULL.
+// NullableOverride adds a pointer to a nullable type override. An array mapped to a slice
+// keeps its slice type because a nil slice represents SQL NULL.
 //
-// Takes override (*sqlmodel.GoType) which is the declared override, or nil when none was
+// Takes override (*gomodel.GoType) which is the declared override, or nil when none was
 // declared.
 // Takes sqlType (sqlmodel.SQLType) which is the value's SQL type.
 // Takes nullable (bool) which is true when the value permits NULL.
 //
-// Returns *sqlmodel.GoType which is the resolved override, or nil when no override was
+// Returns *gomodel.GoType which is the resolved override, or nil when no override was
 // declared.
-func NullableOverride(override *sqlmodel.GoType, sqlType sqlmodel.SQLType, nullable bool) *sqlmodel.GoType {
+func NullableOverride(override *gomodel.GoType, sqlType sqlmodel.SQLType, nullable bool) *gomodel.GoType {
 	if override == nil {
 		return nil
 	}
@@ -50,7 +49,7 @@ func NullableOverride(override *sqlmodel.GoType, sqlType sqlmodel.SQLType, nulla
 	if sqlType.Category == sqlmodel.TypeCategoryArray && strings.HasPrefix(override.Name, "[]") {
 		return override
 	}
-	return &sqlmodel.GoType{
+	return &gomodel.GoType{
 		Composite: override.Composite,
 		Package:   override.Package,
 		Name:      "*" + override.Name,

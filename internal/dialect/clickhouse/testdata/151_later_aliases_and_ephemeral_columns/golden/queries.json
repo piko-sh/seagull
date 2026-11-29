@@ -1,0 +1,230 @@
+[
+  {
+    "Command": "many",
+    "Filename": "readings.sql",
+    "Line": 1,
+    "Name": "LaterAlias",
+    "OutputColumns": [
+      {
+        "Name": "z",
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "Int64",
+          "Width": 64
+        }
+      },
+      {
+        "Name": "y",
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "Int64",
+          "Width": 64
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(LaterAlias, many)\nSELECT y + 1 AS z, id * 2 AS y FROM readings;",
+    "Template": "SELECT ⟨c0 aliased:y + 1⟩ AS z, id * 2 AS y FROM readings;"
+  },
+  {
+    "Command": "many",
+    "Filename": "readings.sql",
+    "Line": 4,
+    "Name": "LaterAliasShadowsColumn",
+    "OutputColumns": [
+      {
+        "Name": "next",
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "Int64",
+          "Width": 64
+        }
+      },
+      {
+        "Name": "x",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "readings",
+            "Schema": "default"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "Int64",
+          "Width": 64
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "readings",
+        "SourceTable": "readings"
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(LaterAliasShadowsColumn, many)\nSELECT x + 1 AS next, id AS x FROM readings;",
+    "Template": "SELECT ⟨c0 aliased:x + 1⟩ AS next, id AS x FROM readings;"
+  },
+  {
+    "Command": "many",
+    "Filename": "readings.sql",
+    "Line": 7,
+    "Name": "ChainOfLaterAliases",
+    "OutputColumns": [
+      {
+        "Name": "a",
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "UInt64",
+          "Unsigned": true,
+          "Width": 64
+        }
+      },
+      {
+        "Name": "c",
+        "SQLType": {
+          "Category": "text",
+          "EngineName": "String"
+        }
+      },
+      {
+        "Name": "b",
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "UInt64",
+          "Unsigned": true,
+          "Width": 64
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(ChainOfLaterAliases, many)\nSELECT b + 1 AS a, toString(id) AS c, length(c) AS b FROM readings;",
+    "Template": "SELECT ⟨c0 aliased:b + 1⟩ AS a, toString(id) AS c, length(c) AS b FROM readings;"
+  },
+  {
+    "Command": "many",
+    "Filename": "readings.sql",
+    "Line": 10,
+    "Name": "StarLeavesOutEphemeral",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "readings",
+            "Schema": "default"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "Int64",
+          "Width": 64
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "readings",
+        "SourceTable": "readings"
+      },
+      {
+        "Name": "x",
+        "Origin": {
+          "Column": "x",
+          "Table": {
+            "Name": "readings",
+            "Schema": "default"
+          }
+        },
+        "SQLType": {
+          "Category": "text",
+          "EngineName": "String"
+        },
+        "SourceColumn": "x",
+        "SourceQualifier": "readings",
+        "SourceTable": "readings"
+      },
+      {
+        "Name": "doubled",
+        "Origin": {
+          "Column": "doubled",
+          "Table": {
+            "Name": "readings",
+            "Schema": "default"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "Int64",
+          "Width": 64
+        },
+        "SourceColumn": "doubled",
+        "SourceQualifier": "readings",
+        "SourceTable": "readings"
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(StarLeavesOutEphemeral, many)\nSELECT * FROM readings;",
+    "Template": "SELECT ⟨star 0=readings.id 1=readings.x 2=readings.doubled:*⟩ FROM readings;"
+  },
+  {
+    "Command": "exec",
+    "Filename": "readings.sql",
+    "InsertColumns": [
+      "id",
+      "x",
+      "raw"
+    ],
+    "InsertTarget": {
+      "Name": "readings"
+    },
+    "Line": 13,
+    "Name": "InsertEphemeral",
+    "Parameters": [
+      {
+        "Context": "assignment",
+        "Kind": "none",
+        "Name": "id",
+        "Number": 1,
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "readings",
+            "Schema": "default"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "Int64",
+          "Width": 64
+        }
+      },
+      {
+        "Context": "assignment",
+        "Kind": "none",
+        "Name": "x",
+        "Number": 2,
+        "Origin": {
+          "Column": "x",
+          "Table": {
+            "Name": "readings",
+            "Schema": "default"
+          }
+        },
+        "SQLType": {
+          "Category": "text",
+          "EngineName": "String"
+        }
+      },
+      {
+        "Context": "assignment",
+        "Kind": "none",
+        "Name": "raw",
+        "Number": 3,
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "Int64",
+          "Width": 64
+        }
+      }
+    ],
+    "SQL": "-- sgl.query(InsertEphemeral, exec)\nINSERT INTO readings (id, x, raw) VALUES ({id:Int64}, {x:String}, {raw:Int64});",
+    "Template": "INSERT INTO readings (id, x, raw) VALUES ⟨values:(⟨p0 Int64⟩, ⟨p1 String⟩, ⟨p2 Int64⟩)⟩;⟨arguments p0 p1 p2⟩"
+  }
+]

@@ -23,6 +23,8 @@ import (
 	"database/sql"
 	"database/sql/driver"
 	"errors"
+	"math"
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -50,6 +52,7 @@ type recordingAppender struct {
 	failAt  int
 	rows    [][]driver.Value
 	flushed [][][]driver.Value
+	buffers []*driver.Value
 	cleared int
 }
 
@@ -57,7 +60,8 @@ func (appender *recordingAppender) AppendRow(values ...driver.Value) error {
 	if appender.failAt >= 0 && values[0] == int64(appender.failAt) {
 		return errors.New("refused")
 	}
-	appender.rows = append(appender.rows, values)
+	appender.buffers = append(appender.buffers, &values[0])
+	appender.rows = append(appender.rows, slices.Clone(values))
 	return nil
 }
 
@@ -92,9 +96,10 @@ func appendRows(t *testing.T, ctx context.Context, rows, chunk int, appender *re
 	db := sql.OpenDB(appendingConnector{})
 	t.Cleanup(func() { _ = db.Close() })
 	open := func(driver.Conn) (sglDuckDBAppender, error) { return appender, nil }
-	return sglDuckDBAppend(ctx, db, rows, chunk, open, func(appender sglDuckDBAppender, checker driver.NamedValueChecker, index int) error {
+	return sglDuckDBAppend(ctx, db, rows, chunk, 5, open, func(appender sglDuckDBAppender, checker driver.NamedValueChecker, index int, values []driver.Value) error {
 		label := "row"
-		return sglDuckDBAppendRow(appender, checker, index, int32(index), &label, nullableText{text: "t", valid: index%2 == 0}, []string{"a"})
+		copy(values, []driver.Value{index, int32(index), &label, nullableText{text: "t", valid: index%2 == 0}, []string{"a"}})
+		return sglDuckDBAppendRow(appender, checker, values)
 	})
 }
 
@@ -107,6 +112,9 @@ func TestDuckDBAppendConvertsEachValueAsDatabaseSQLDoes(t *testing.T) {
 	require.True(t, appended)
 	require.Zero(t, failed)
 	require.Len(t, appender.flushed, 2, "one flush for each chunk")
+	require.Len(t, appender.buffers, 3)
+	require.Same(t, appender.buffers[0], appender.buffers[1])
+	require.Same(t, appender.buffers[0], appender.buffers[2], "reuse the same slots across chunk boundaries")
 	require.Equal(t, []driver.Value{int64(0), int64(0), "row", "t", []string{"a"}}, appender.flushed[0][0])
 	require.Equal(t, []driver.Value{int64(1), int64(1), "row", nil, []string{"a"}}, appender.flushed[0][1])
 	require.Len(t, appender.flushed[1], 1)
@@ -140,10 +148,20 @@ func TestDuckDBAppendLeavesTheStatementsToAConnectionWithoutAnAppender(t *testin
 	db := sql.OpenDB(appendingConnector{})
 	t.Cleanup(func() { _ = db.Close() })
 	open := func(driver.Conn) (sglDuckDBAppender, error) { return nil, errors.New("no appender here") }
-	appended, failed, err := sglDuckDBAppend(t.Context(), db, 3, 2, open, func(sglDuckDBAppender, driver.NamedValueChecker, int) error {
+	appended, failed, err := sglDuckDBAppend(t.Context(), db, 3, 2, 1, open, func(sglDuckDBAppender, driver.NamedValueChecker, int, []driver.Value) error {
 		return errors.New("no row should be appended")
 	})
 	require.NoError(t, err)
 	require.False(t, appended)
 	require.Zero(t, failed)
+}
+
+func TestDuckDBAppenderKeepsThePhysicalFloat32Type(t *testing.T) {
+	t.Parallel()
+	const word = 0xff800123
+	input := math.Float32frombits(word)
+	got, ok := sglDuckDBAppendFloat32Pointer(&input).(float32)
+	require.True(t, ok)
+	require.Equal(t, uint32(word), math.Float32bits(got))
+	require.Nil(t, sglDuckDBAppendFloat32Pointer(nil))
 }

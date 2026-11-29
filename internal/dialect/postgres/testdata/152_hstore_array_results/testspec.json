@@ -1,0 +1,4 @@
+{
+  "description": "Once a migration creates the hstore extension, akeys, avals and hstore_to_array return a text array and hstore_to_matrix a two-dimensional one, as PostgreSQL 18 types them, rather than text. skeys and svals return a row of text per key or value, and a value may be NULL.",
+  "expectedDiagnosticCount": 0
+}

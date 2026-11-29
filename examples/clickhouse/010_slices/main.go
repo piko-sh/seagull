@@ -17,11 +17,11 @@
 // strip others of their rights and dignity.
 
 // Command 010_slices applies its migrations to a ClickHouse database, then runs the
-// example in example.go: beach huts are found and booked by passing Go slices as Array
+// example in example.go. It finds and books beach huts by passing Go slices as Array
 // parameters.
 //
 // Run it with `go run .` against a local server, or `go run . -dsn <dsn>` to choose the
-// database; give it an empty one. Keep mutations_sync=2 in the DSN so each booking has
+// database. Give it an empty one. Keep mutations_sync=2 in the DSN so each booking has
 // finished before the huts are counted.
 package main
 

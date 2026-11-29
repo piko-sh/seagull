@@ -8,6 +8,13 @@
       {
         "Name": "id",
         "Nullable": true,
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "boats",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "bigint",
@@ -20,6 +27,13 @@
       {
         "Name": "crew",
         "Nullable": true,
+        "Origin": {
+          "Column": "crew",
+          "Table": {
+            "Name": "boats",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "integer",
@@ -39,6 +53,10 @@
       }
     ],
     "ReadOnly": true,
+    "RowShape": {
+      "Grouped": true,
+      "ItemsShapeRows": true
+    },
     "SQL": "-- sgl.query(name: CrewByBoat, command: many)\nSELECT b.id, b.crew, count(h.id) AS harbours\nFROM harbours h\nLEFT JOIN boats b ON b.harbour_id = h.id\nGROUP BY b.id;",
     "Template": "SELECT ⟨c0:b.id⟩, ⟨c1:b.crew⟩, ⟨c2 aliased:count(h.id)⟩ AS harbours\\nFROM harbours h\\nLEFT JOIN boats b ON b.harbour_id = h.id\\nGROUP BY b.id;"
   }

@@ -19,6 +19,7 @@
 package resolve
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"maps"
@@ -28,16 +29,15 @@ import (
 	"seagull.sh/seagull/internal/diag"
 	"seagull.sh/seagull/internal/dialect"
 	"seagull.sh/seagull/internal/dialect/ast"
-	"seagull.sh/seagull/internal/directive"
 	"seagull.sh/seagull/internal/observe"
 	"seagull.sh/seagull/internal/sqlmodel"
 )
 
 const (
-	// MaxExpressionResolveDepth bounds the analyser's recursion through an expression tree:
-	// type resolution here, and the walks the checks and the catalogue builder make over the
-	// same trees. A deeply nested expression, which a dialect's own parse-depth cap admits,
-	// would otherwise overflow the stack.
+	// MaxExpressionResolveDepth bounds the analyser's recursion through an expression tree,
+	// which covers type resolution here and the walks the checks and the catalogue builder
+	// make over the same trees. A deeply nested expression, which a dialect's own
+	// parse-depth cap admits, would otherwise overflow the stack.
 	MaxExpressionResolveDepth = 256
 
 	// maxInferExpressionNameDepth caps how deep CAST and COALESCE chains may recurse during
@@ -45,145 +45,45 @@ const (
 	maxInferExpressionNameDepth = 64
 )
 
-// TypeResolver performs bottom-up expression type inference, resolving raw output columns
-// and parameter references from the dialect into fully typed results. This is where
-// column references are looked up in the scope chain and function calls go through
-// overload resolution.
-//
-// A TypeResolver is not safe for concurrent use: it keeps state while it types a query,
-// such as the notices it collects, the depth it has reached and the comparisons of the
-// query's parameters. Use one per goroutine.
+// TypeResolver resolves expression, output column and parameter types for one query.
 type TypeResolver struct {
-	// engine holds the dialect's type normalisation, promotion, and casting rules.
-	engine dialect.TypeSystemPort
+	*Resolver
 
-	// catalogue holds the database catalogue for table and type lookups.
-	catalogue *sqlmodel.Catalogue
+	// query holds what the typing learns for the whole query, shared by every copy.
+	query *Resolution
 
-	// functionResolver holds the function overload resolver for function call expressions.
-	functionResolver *FunctionResolver
+	// item is the clause or select-list expression presently being recorded.
+	item *ast.Expression
 
-	// operatorFeatures maps each operator that needs one to the expression feature it
-	// requires, read once from the dialect's Info.
-	operatorFeatures map[string]ast.ExpressionFeature
+	// lambda is the innermost lambda whose body is being recorded.
+	lambda *ast.LambdaExpression
 
-	// argumentNames maps the number of each parameter of the query being resolved that a
-	// call passes by name to that name; it is set for the duration of ResolveParameters.
-	argumentNames map[int]string
+	// params holds facts for the query's parameters, or is empty outside parameter
+	// resolution.
+	params *parameterFacts
 
-	// clauseExpressions holds the clause expressions of the query being resolved, where a
-	// problem with a compared column finds the column's position; it is set for the duration
-	// of ResolveParameters.
-	clauseExpressions []ast.ClauseExpression
+	// compared records the comparison facts for each parameter when collection is enabled.
+	compared *comparisons
 
-	// assigned holds the parameters the query being resolved assigns to a column only as
-	// part of a larger expression, which the column's type does not type; it is set for the
-	// duration of ResolveParameters.
-	assigned assignedParameters
+	// notices collects diagnostics from expressions that still produced a type.
+	notices *noticeSink
 
-	// notices collects the problems found while typing an expression that still typed, such
-	// as a function an engine resolved without declaring its data access; the output column
-	// resolution reports and clears them.
-	notices []*Error
-
-	// depthLimits holds distinct depth warnings from silent resolution walks.
-	//
-	// TakeDepthLimits reports and clears them after the query is resolved.
-	depthLimits []*Error
-
-	// parameterComparisons maps the number of each parameter of the query being resolved
-	// that an expression compares, where the dialect placed it in the expression, to what it
-	// is compared with; it is set for the duration of ResolveParameters.
-	parameterComparisons map[int]comparedValue
-
-	// comparedParameters receives, while the comparisons of a query's parameters are
-	// collected, what each parameter a predicate compares is compared with; nil otherwise.
-	comparedParameters map[int]comparedValue
-
-	// parameterColumns maps the number of each parameter of the query being resolved that a
-	// predicate compares with a column, lists against one or bounds by one to that column;
-	// it is set for the duration of ResolveParameters.
-	parameterColumns map[int]comparedColumn
-
-	// comparedColumns receives, while the comparisons of a query's parameters are collected,
-	// the column each parameter a predicate compares is compared with; nil otherwise.
-	comparedColumns map[int]comparedColumn
-
-	// parameterPatterns holds the number of each parameter of the query being resolved that
-	// a pattern-matching predicate matches a value against; it is set for the duration of
-	// ResolveParameters.
-	parameterPatterns map[int]bool
-
-	// comparedPatterns receives, while the comparisons of a query's parameters are
-	// collected, the number of each parameter a pattern-matching predicate matches a value
-	// against; nil otherwise.
-	comparedPatterns map[int]bool
-
-	// parameterNames maps the number of each parameter of the query being resolved that a
-	// predicate compares with a column to the name the column gives it; it is set for the
-	// duration of ResolveParameters.
-	parameterNames map[int]comparedName
-
-	// comparedNames receives, while the comparisons of a query's parameters are collected,
-	// the name the column a predicate compares each parameter with gives it; nil otherwise.
-	comparedNames map[int]comparedName
-
-	// lambdaParameters holds the parameters of the lambdas whose bodies are being typed,
-	// innermost last; a name one declares refers to it while its body is typed.
-	lambdaParameters []lambdaParameter
-
-	// offeredElements holds the elements of the lists a call passes, offered to the lambda
-	// argument of the call typed next, which takes them; nil otherwise.
-	offeredElements []listElement
-
-	// typedArguments holds, while the lambda arguments of a call are typed, the arguments of
-	// the call already typed, by the expression written for each, so a lambda binding that
-	// stands for one of them, as the list a reduce folds does, takes its type without typing
-	// it again; nil otherwise.
+	// typedArguments maps call arguments to their known types while resolving lambdas.
 	typedArguments map[ast.Expression]callArgument
 
-	// resolvedCalls records properties of the chosen overload for each call typed while
-	// resolving a select list or ORDER BY, so later checks use the same overloads. It is nil
-	// outside that resolution.
-	resolvedCalls map[*ast.FunctionCallExpression]resolvedCall
+	// lambdaParameters holds active lambda bindings with the innermost last.
+	lambdaParameters []lambdaParameter
 
-	// core holds the dialect's types for the values the resolver types itself, read once
-	// from the dialect.
-	core dialect.CoreTypes
-
-	// scopeRules holds the dialect's name-resolution rules, which the scopes the resolver
-	// and its scope builders create are rooted in.
-	scopeRules ScopeRules
-
-	// expressions is the set of expression kinds the dialect supports, read once from its
-	// Info.
-	expressions ast.ExpressionFeature
-
-	// computedTemporalAsText types a computed date or timestamp as text, read once from the
-	// dialect's Info.
-	computedTemporalAsText bool
-
-	// constantMembership refuses an IN list holding a value read from the row, read once
-	// from the dialect's Info.
-	constantMembership bool
-
-	// columnLists says which column lists of another length than their relation the engine
-	// takes, read once from the dialect's Info.
-	columnLists dialect.ColumnListSyntax
-
-	// ungroupedColumns is how the engine treats a column read outside every aggregate of a
-	// query that aggregates without GROUP BY, read once from the dialect's Info.
-	ungroupedColumns dialect.UngroupedColumnRule
+	// offeredElements holds element types offered to the next call's lambda arguments, or
+	// nil when none are available.
+	offeredElements []listElement
 
 	// expressionDepth bounds recursion through ResolveExpressionType so a deeply nested
 	// expression tree cannot overflow the goroutine stack (a fatal, non-recoverable error).
-	// The increment/decrement is balanced per call, so reusing a resolver across queries is
-	// safe.
 	expressionDepth int
 }
 
-// NewTypeResolver creates a type resolver with the given catalogue, function resolver,
-// and dialect.
+// NewTypeResolver creates the type resolver of one query over a resolver of its own.
 //
 // Takes catalogue (*sqlmodel.Catalogue) which specifies the database catalogue for
 // lookups.
@@ -198,38 +98,7 @@ func NewTypeResolver(
 	functionResolver *FunctionResolver,
 	engine TypeRules,
 ) *TypeResolver {
-	info := engine.Info()
-	return &TypeResolver{
-		catalogue:              catalogue,
-		functionResolver:       functionResolver,
-		engine:                 engine,
-		operatorFeatures:       info.OperatorFeatures,
-		core:                   engine.CoreTypes(),
-		scopeRules:             ScopeRulesFor(engine),
-		expressions:            info.Expressions,
-		argumentNames:          nil,
-		clauseExpressions:      nil,
-		assigned:               assignedParameters{embedded: nil, partial: nil, calls: nil, operands: nil},
-		parameterComparisons:   nil,
-		comparedParameters:     nil,
-		parameterColumns:       nil,
-		comparedColumns:        nil,
-		parameterPatterns:      nil,
-		comparedPatterns:       nil,
-		parameterNames:         nil,
-		comparedNames:          nil,
-		notices:                nil,
-		depthLimits:            nil,
-		lambdaParameters:       nil,
-		offeredElements:        nil,
-		typedArguments:         nil,
-		resolvedCalls:          nil,
-		ungroupedColumns:       info.UngroupedColumns,
-		computedTemporalAsText: info.ComputedTemporalAsText,
-		constantMembership:     info.ConstantMembershipLists,
-		columnLists:            info.ColumnLists,
-		expressionDepth:        0,
-	}
+	return NewResolver(catalogue, functionResolver, engine).ForQuery()
 }
 
 // NewRootScope creates the outermost scope of a chain under the dialect's scope rules.
@@ -246,10 +115,10 @@ func (r *TypeResolver) NewRootScope(kind ScopeKind) *ScopeChain {
 // expression types.
 //
 // Every projected column the SQL returns has an output column, so a generated scan has a
-// destination for each: one that cannot be resolved is kept as a nullable column of
+// destination for each. One that cannot be resolved is kept as a nullable column of
 // unknown type, with the problem reported. Resolution stops without a diagnostic when the
-// context is cancelled or the dialect's resolver is interrupted; the caller reports the
-// cancellation.
+// context is cancelled or the dialect's resolver is interrupted, and the caller reports
+// the cancellation.
 //
 // Takes rawColumns ([]ast.RawOutputColumn) which specifies the unresolved output columns.
 // Takes scope (*ScopeChain) which provides visible tables and columns for name
@@ -273,12 +142,12 @@ func (r *TypeResolver) ResolveOutputColumns(
 // query parameters using the scope chain for context-based type inference and directive
 // declarations for overrides.
 //
-// Takes rawAnalysis (*ast.RawQueryAnalysis) which holds the unresolved query: its flat
-// parameter list plus the subqueries whose parameters need their own scope.
+// Takes rawAnalysis (*ast.RawQueryAnalysis) which contains the query's placeholders and
+// nested queries.
 // Takes scope (*ScopeChain) which provides visible tables and columns for name
 // resolution.
-// Takes parameterDirectives ([]*directive.ParameterDirective) which specifies the
-// directive overrides for parameters.
+// Takes hints ([]ParameterHint) which holds the declared overrides in source order.
+// Sortable hints receive their assigned ordinals.
 //
 // Returns []sqlmodel.QueryParameter which holds the fully typed parameters in ordinal
 // order.
@@ -287,17 +156,18 @@ func (r *TypeResolver) ResolveParameters(
 	ctx context.Context,
 	rawAnalysis *ast.RawQueryAnalysis,
 	scope *ScopeChain,
-	parameterDirectives []*directive.ParameterDirective,
+	hints []ParameterHint,
 ) ([]sqlmodel.QueryParameter, []*Error) {
 	ctx, end := observe.From(ctx).Start(ctx, observe.StageResolveParameters)
 	defer end(nil)
 
-	directiveNumberMap := make(map[int]*directive.ParameterDirective, len(parameterDirectives))
-	directiveNameMap := make(map[string]*directive.ParameterDirective, len(parameterDirectives))
-	for _, parameterDirective := range parameterDirectives {
-		directiveNumberMap[parameterDirective.Number] = parameterDirective
-		if parameterDirective.DirectiveName != "" {
-			directiveNameMap[parameterDirective.DirectiveName] = parameterDirective
+	hintsByNumber := make(map[int]*ParameterHint, len(hints))
+	hintsByName := make(map[string]*ParameterHint, len(hints))
+	for index := range hints {
+		hint := &hints[index]
+		hintsByNumber[hint.Number] = hint
+		if hint.LookupName != "" {
+			hintsByName[hint.LookupName] = hint
 		}
 	}
 
@@ -306,35 +176,30 @@ func (r *TypeResolver) ResolveParameters(
 	var rawParameters []ast.RawParameterReference
 	if rawAnalysis != nil {
 		rawParameters = rawAnalysis.ParameterReferences
-		compared := r.collectComparedParameters(ctx, rawAnalysis, scope)
-		r.parameterComparisons, r.parameterColumns = compared.values, compared.columns
-		r.parameterPatterns, r.parameterNames = compared.patterns, compared.names
-		r.argumentNames = rawAnalysis.ArgumentNames
-		r.clauseExpressions = rawAnalysis.ClauseExpressions
-		r.assigned = classifyAssignedParameters(rawAnalysis)
-		defer func() {
-			r.argumentNames, r.clauseExpressions = nil, nil
-			r.assigned = assignedParameters{embedded: nil, partial: nil, calls: nil, operands: nil}
-			r.parameterComparisons, r.parameterColumns, r.parameterPatterns, r.parameterNames = nil, nil, nil, nil
-		}()
+		r = r.withParameterFacts(&parameterFacts{
+			argumentNames:     rawAnalysis.ArgumentNames,
+			clauseExpressions: rawAnalysis.ClauseExpressions,
+			assigned:          classifyAssignedParameters(rawAnalysis),
+			compared:          r.collectComparedParameters(ctx, rawAnalysis, scope),
+		})
 	}
 
 	subqueryParameters := make(map[int]bool)
 	pass := &subqueryParameterPass{
-		parameterTypes:     parameterTypes,
-		directiveNumberMap: directiveNumberMap,
-		directiveNameMap:   directiveNameMap,
-		handled:            subqueryParameters,
-		rootIdentities:     parameterIdentitySet(rawParameters),
+		parameterTypes: parameterTypes,
+		hintsByNumber:  hintsByNumber,
+		hintsByName:    hintsByName,
+		handled:        subqueryParameters,
+		rootIdentities: parameterIdentitySet(rawParameters),
 	}
 	r.resolveSubqueryParameters(ctx, rawAnalysis, scope, pass)
 
 	flat := flatParameterPass{scope: scope, armScopes: r.compoundArmScopes(ctx, rawAnalysis, scope), skip: subqueryParameters}
 	rawParameters = assignPositionalTargets(rawParameters, positionalTargets(rawAnalysis, scope))
-	diagnostics := r.mergeRawParameters(ctx, rawParameters, flat, directiveNumberMap, directiveNameMap, parameterTypes)
+	diagnostics := r.mergeRawParameters(ctx, rawParameters, flat, hintsByNumber, hintsByName, parameterTypes)
 
 	markQuantifiedArrays(parameterTypes, rawAnalysis)
-	r.applyParameterDirectives(parameterTypes, parameterDirectives)
+	r.applyParameterHints(parameterTypes, hints)
 
 	parameters := collectParameters(parameterTypes)
 	disambiguateParameterNames(parameters)
@@ -346,15 +211,13 @@ func (r *TypeResolver) ResolveParameters(
 	return parameters, diagnostics
 }
 
-// TakeDepthLimits returns the depth limits the silent scope builder and the data-access
-// walk reached since they were last taken, one of each, and clears them, so a walk that
-// stopped short is reported rather than silent.
+// DepthLimits returns the depth limits the silent scope builder and the data-access walk
+// reached while the query was typed, one of each, so a walk that stopped short is
+// reported rather than silent.
 //
 // Returns []*Error which holds a CodeDepthLimit warning per limit reached, or nil.
-func (r *TypeResolver) TakeDepthLimits() []*Error {
-	limits := r.depthLimits
-	r.depthLimits = nil
-	return limits
+func (r *TypeResolver) DepthLimits() []*Error {
+	return r.query.depthLimits
 }
 
 // noteDepthLimit records, once, a depth limit a walk that reports nothing as it goes
@@ -362,21 +225,20 @@ func (r *TypeResolver) TakeDepthLimits() []*Error {
 //
 // Takes problem (*Error) which is the CodeDepthLimit warning.
 func (r *TypeResolver) noteDepthLimit(problem *Error) {
-	for _, limit := range r.depthLimits {
+	for _, limit := range r.query.depthLimits {
 		if *limit == *problem {
 			return
 		}
 	}
-	r.depthLimits = append(r.depthLimits, problem)
+	r.query.depthLimits = append(r.query.depthLimits, problem)
 }
 
-// takeNotices returns the notices collected since they were last taken, one of each
-// problem noted more than once, in the order first noted, and clears them.
+// noted returns the notices collected, one of each problem noted more than once, in the
+// order first noted.
 //
 // Returns []*Error which holds the notices.
-func (r *TypeResolver) takeNotices() []*Error {
-	notices := r.notices
-	r.notices = nil
+func (r *TypeResolver) noted() []*Error {
+	notices := r.notices.list
 	if len(notices) < 2 {
 		return notices
 	}
@@ -393,8 +255,8 @@ func (r *TypeResolver) takeNotices() []*Error {
 }
 
 // resolveSingleOutputColumn resolves a single raw output column into one or more typed
-// output columns. Star expressions expand to multiple columns; column references and
-// expressions each produce one, even when they cannot be resolved.
+// output columns. Star expressions expand to multiple columns, while column references
+// and expressions each produce one, even when they cannot be resolved.
 //
 // Takes raw (ast.RawOutputColumn) which specifies the unresolved output column.
 // Takes scope (*ScopeChain) which specifies the scope chain for column lookups.
@@ -423,8 +285,54 @@ func (r *TypeResolver) resolveSingleOutputColumn(
 		columns, problem := r.resolveColumnRefOutput(raw, scope)
 		return columns, problem, nil
 	}
+	if spreading := r.capabilities.SpreadingCalls; spreading != nil {
+		if tuple, spread := spreading.SpreadArgument(raw.Expression); spread {
+			return r.resolveSpreadOutput(ctx, raw, tuple, spreading, scope, dataModifying)
+		}
+	}
 
 	return r.resolveExpressionOutput(ctx, raw, scope, dataModifying)
+}
+
+// resolveSpreadOutput resolves an item that spreads a tuple into one column per element,
+// as ClickHouse untuple does, each named as the dialect names it.
+//
+// Takes raw (ast.RawOutputColumn) which is the item.
+// Takes tuple (ast.Expression) which is the tuple spread.
+// Takes spreading (dialect.SpreadingCallPort) which names the columns.
+// Takes scope (*ScopeChain) which resolves the tuple's names.
+// Takes dataModifying (*bool) which is set to true if the tuple modifies data.
+//
+// Returns []sqlmodel.OutputColumn which holds a column per element.
+// Returns *Error which says the value spread is no tuple, or nil.
+// Returns error which is the interruption that stopped resolution, or nil.
+func (r *TypeResolver) resolveSpreadOutput(
+	ctx context.Context,
+	raw ast.RawOutputColumn,
+	tuple ast.Expression,
+	spreading dialect.SpreadingCallPort,
+	scope *ScopeChain,
+	dataModifying *bool,
+) ([]sqlmodel.OutputColumn, *Error, error) {
+	sqlType, nullable, err := r.resolveExpressionType(ctx, tuple, scope, dataModifying)
+	if interrupted(err) {
+		return nil, nil, err
+	}
+	if err != nil {
+		return []sqlmodel.OutputColumn{unresolvedOutputColumn(cmp.Or(raw.Name, "?column?"))}, asError(err), nil
+	}
+	if sqlType.Category != sqlmodel.TypeCategoryStruct || len(sqlType.StructFields) == 0 {
+		problem := newError(diag.CodeExpressionTypeError, "untuple spreads a tuple, and its argument is a %s", sqlType.EngineName).
+			withSeverity(diag.SeverityError)
+		return []sqlmodel.OutputColumn{unresolvedOutputColumn(cmp.Or(raw.Name, "?column?"))}, problem, nil
+	}
+	names := spreading.SpreadNames(raw.Name, sqlType)
+	columns := make([]sqlmodel.OutputColumn, len(sqlType.StructFields))
+	for index := range sqlType.StructFields {
+		element := sqlType.StructFields[index].SQLType
+		columns[index] = NewOutputColumn(names[index], element, nullable || element.Nullable)
+	}
+	return columns, nil, nil
 }
 
 // resolveColumnRefOutput resolves a projected column and its source metadata.
@@ -478,12 +386,12 @@ func (*TypeResolver) resolveColumnRefOutput(
 		Name:            outputName,
 		SQLType:         column.SQLType,
 		Nullable:        column.Nullable,
+		Origin:          column.Origin,
 		SourceTable:     sourceTable,
 		SourceSchema:    sourceSchema,
 		SourceColumn:    sourceColumn,
 		SourceQualifier: sourceQualifier,
-		GoTypeOverride:  nil,
-		StructTags:      nil,
+		Declaration:     nil,
 		EmbedTable:      "",
 		EmbedName:       "",
 		IsEmbedded:      false,
@@ -535,9 +443,9 @@ func (r *TypeResolver) resolveExpressionOutput(
 		sqlType = r.core.Text
 	}
 	output := NewOutputColumn(outputName, sqlType, nullable)
-	castLimited := applyCastColumnSource(&output, raw.Expression, scope)
+	castLimited := r.applyCastColumnSource(&output, raw.Expression, scope)
 	if nameLimited || castLimited {
-		r.notices = append(r.notices, depthLimitError(
+		r.notices.add(depthLimitError(
 			"the expression of output column %q nests casts or COALESCE calls more than %d deep, so its name or source was not followed",
 			outputName, maxInferExpressionNameDepth))
 	}
@@ -545,10 +453,9 @@ func (r *TypeResolver) resolveExpressionOutput(
 	return []sqlmodel.OutputColumn{output}, problem, nil
 }
 
-// compoundArmScopes builds a scope for each other arm of a compound query, chained to the
-// query's scope, holding the arm's own relations. The arms of a query nested
-// MaxExpressionResolveDepth or more levels deep get none, and the limit is recorded for
-// TakeDepthLimits.
+// compoundArmScopes builds a child scope with each compound branch's own relations.
+//
+// At MaxExpressionResolveDepth it records a depth warning and creates no scopes.
 //
 // Takes rawAnalysis (*ast.RawQueryAnalysis) which is the query, or nil.
 // Takes scope (*ScopeChain) which is the query's scope.
@@ -559,7 +466,7 @@ func (r *TypeResolver) compoundArmScopes(ctx context.Context, rawAnalysis *ast.R
 		return nil
 	}
 	if scope.nestedTooDeeply() {
-		r.subqueryScopeBuilder().noteSilentDepthLimit()
+		r.ScopeBuilder().noteSilentDepthLimit()
 		return nil
 	}
 	scopes := make([]*ScopeChain, 0, len(rawAnalysis.CompoundBranches))
@@ -569,7 +476,7 @@ func (r *TypeResolver) compoundArmScopes(ctx context.Context, rawAnalysis *ast.R
 			continue
 		}
 		armScope := NewScopeChain(ScopeKindSubquery, scope)
-		r.subqueryScopeBuilder().addRawTablesToScope(ctx, arm, armScope)
+		r.ScopeBuilder().addRawTablesToScope(ctx, arm, armScope)
 		scopes = append(scopes, armScope)
 	}
 	return scopes
@@ -607,23 +514,19 @@ func (r *TypeResolver) resolveParameterInArms(
 // references.
 // Takes flat (flatParameterPass) which holds the scopes and the numbers to leave to the
 // subquery pass.
-// Takes directiveNumberMap (map[int]*directive.ParameterDirective) which specifies
-// directives keyed by number.
-// Takes directiveNameMap (map[string]*directive.ParameterDirective) which specifies
-// directives keyed by name.
+// Takes hintsByNumber (map[int]*ParameterHint) which maps ordinals to declarations.
+// Takes hintsByName (map[string]*ParameterHint) which maps names to declarations.
 // Takes parameterTypes (map[int]*sqlmodel.QueryParameter) which accumulates the merged
 // parameters keyed by number.
 //
-// Returns []*Error which holds the problems found, each reported once: the parameters an
-// INSERT assigns to the columns of a table the catalogue does not hold all name the same
-// unknown table, which is one problem, not one per parameter. The merge stops when the
-// context is done.
+// Returns []*Error which lists each problem once, including one error for an unknown
+// INSERT target shared by several parameters. The merge stops when the context is done.
 func (r *TypeResolver) mergeRawParameters(
 	ctx context.Context,
 	rawParameters []ast.RawParameterReference,
 	flat flatParameterPass,
-	directiveNumberMap map[int]*directive.ParameterDirective,
-	directiveNameMap map[string]*directive.ParameterDirective,
+	hintsByNumber map[int]*ParameterHint,
+	hintsByName map[string]*ParameterHint,
 	parameterTypes map[int]*sqlmodel.QueryParameter,
 ) []*Error {
 	problems := problemSet{diagnostics: nil, reported: make(map[Error]bool)}
@@ -642,8 +545,9 @@ func (r *TypeResolver) mergeRawParameters(
 			problems.add(r.locateColumnProblem(asError(resolveError), raw.ColumnReference))
 		}
 		problems.add(r.conflictingUse(directTypes, parameterTypes[raw.Number], raw, scope))
-		r.upsertParameterType(parameterTypes, raw, sqlType, nullable, directiveNumberMap, directiveNameMap)
-		r.recordParameterColumn(parameterTypes[raw.Number], raw, scope)
+		repeated := parameterTypes[raw.Number] != nil
+		r.upsertParameterType(parameterTypes, raw, sqlType, nullable, hintsByNumber, hintsByName)
+		r.recordParameterColumn(parameterTypes[raw.Number], raw, scope, repeated)
 	}
 
 	return problems.diagnostics
@@ -653,7 +557,7 @@ func (r *TypeResolver) mergeRawParameters(
 // that column's name, when the problem has no place of its own and one of the query's
 // clauses names the column where the dialect recorded its position.
 //
-// Takes problem (*Error) which is the problem; it is copied, never changed.
+// Takes problem (*Error) which is the problem. It is copied and never changed.
 // Takes reference (*ast.ColumnReference) which is the compared column, or nil.
 //
 // Returns *Error which is the problem, placed at the column when its position is known.
@@ -661,8 +565,8 @@ func (r *TypeResolver) locateColumnProblem(problem *Error, reference *ast.Column
 	if problem == nil || reference == nil || problem.Span.Known() {
 		return problem
 	}
-	for index := range r.clauseExpressions {
-		if span, found := columnSpan(r.clauseExpressions[index].Expression, reference); found {
+	for index := range r.params.clauseExpressions {
+		if span, found := columnSpan(r.params.clauseExpressions[index].Expression, reference); found {
 			located := *problem
 			located.Span = Span{Start: span.Start, End: span.End}
 			return &located
@@ -671,26 +575,22 @@ func (r *TypeResolver) locateColumnProblem(problem *Error, reference *ast.Column
 	return problem
 }
 
-// upsertParameterType records a resolved parameter in parameterTypes by number: it merges
-// the type into an existing entry following cast and promotion rules, or inserts a new
-// entry with the resolved display name. The flat outer pass and the subquery pass share
-// it for identical merge semantics.
+// upsertParameterType records or merges a parameter's type by number using cast and
+// promotion rules.
 //
 // Takes parameterTypes (map[int]*sqlmodel.QueryParameter) which accumulates parameters.
 // Takes raw (ast.RawParameterReference) which is the parameter being recorded.
 // Takes sqlType (sqlmodel.SQLType) which is the resolved type.
 // Takes nullable (bool) which indicates whether the reference context is nullable.
-// Takes directiveNumberMap (map[int]*directive.ParameterDirective) which specifies
-// directives keyed by number.
-// Takes directiveNameMap (map[string]*directive.ParameterDirective) which specifies
-// directives keyed by name.
+// Takes hintsByNumber (map[int]*ParameterHint) which maps ordinals to declarations.
+// Takes hintsByName (map[string]*ParameterHint) which maps names to declarations.
 func (r *TypeResolver) upsertParameterType(
 	parameterTypes map[int]*sqlmodel.QueryParameter,
 	raw ast.RawParameterReference,
 	sqlType sqlmodel.SQLType,
 	nullable bool,
-	directiveNumberMap map[int]*directive.ParameterDirective,
-	directiveNameMap map[string]*directive.ParameterDirective,
+	hintsByNumber map[int]*ParameterHint,
+	hintsByName map[string]*ParameterHint,
 ) {
 	if existing, exists := parameterTypes[raw.Number]; exists {
 		if raw.Name != "" {
@@ -706,15 +606,16 @@ func (r *TypeResolver) upsertParameterType(
 		return
 	}
 	parameterTypes[raw.Number] = &sqlmodel.QueryParameter{
+		Origin:          sqlmodel.ColumnOrigin{},
 		Number:          raw.Number,
-		Name:            r.parameterName(raw, directiveNumberMap, directiveNameMap),
+		Name:            r.parameterName(raw, hintsByNumber, hintsByName),
 		Placeholder:     raw.Name,
 		SQLType:         sqlType,
 		Nullable:        nullable,
 		Context:         raw.Context,
 		DefaultLimit:    nil,
 		MaxLimit:        nil,
-		GoTypeOverride:  nil,
+		Declaration:     nil,
 		NonNullElements: nil,
 		SortableColumns: nil,
 		IsSlice:         false,
@@ -724,7 +625,8 @@ func (r *TypeResolver) upsertParameterType(
 }
 
 // mergeExistingParameterType merges a newly resolved type into an existing parameter
-// entry. Cast types take precedence; otherwise the engine's type promotion rules apply.
+// entry. Cast types take precedence, and otherwise the engine's type promotion rules
+// apply.
 //
 // Takes existing (*sqlmodel.QueryParameter) which specifies the parameter to update.
 // Takes sqlType (sqlmodel.SQLType) which specifies the newly resolved type.
@@ -747,86 +649,85 @@ func (r *TypeResolver) mergeExistingParameterType(
 	}
 }
 
-// applyParameterDirectives applies directive overrides (type hints, nullability, kind) to
-// the merged parameter map.
+// applyParameterHints applies directive overrides (type hints, nullability, kind) to the
+// merged parameter map.
 //
-// A sortable directive, which no placeholder stands for, creates its own entry; any other
-// directive for a number no placeholder has adds nothing, since the check passes report
-// it (Q042) and a parameter for it would bind nothing.
+// A sortable directive creates a parameter without a placeholder. Other directives
+// without a matching placeholder leave parameters unchanged and are reported by Q042.
 //
 // Takes parameterTypes (map[int]*sqlmodel.QueryParameter) which specifies the parameters
 // to update.
-// Takes parameterDirectives ([]*directive.ParameterDirective) which specifies the
-// directives to apply.
-func (r *TypeResolver) applyParameterDirectives(
+// Takes hints ([]ParameterHint) which holds the declared overrides in source order.
+func (r *TypeResolver) applyParameterHints(
 	parameterTypes map[int]*sqlmodel.QueryParameter,
-	parameterDirectives []*directive.ParameterDirective,
+	hints []ParameterHint,
 ) {
-	assignSortableNumbers(parameterTypes, parameterDirectives)
+	assignSortableNumbers(parameterTypes, hints)
 
-	for _, parameterDirective := range parameterDirectives {
-		parameter, found := directiveParameter(parameterTypes, parameterDirective)
+	for index := range hints {
+		hint := &hints[index]
+		parameter, found := hintedParameter(parameterTypes, hint)
 		if !found {
 			continue
 		}
-		r.applyParameterDirective(parameter, parameterDirective)
+		r.applyParameterHint(parameter, hint)
 	}
 }
 
-// applyParameterDirective applies one directive's name, type, nullability, limits and
-// kind to its parameter. A declared type replaces any go_type the parameter took from the
-// column it is compared with.
+// applyParameterHint applies one directive's name, type, nullability, limits and kind to
+// its parameter. A declared type replaces any go_type the parameter took from the column
+// it is compared with.
 //
 // Takes parameter (*sqlmodel.QueryParameter) which receives the directive.
-// Takes parameterDirective (*directive.ParameterDirective) which is the directive.
-func (r *TypeResolver) applyParameterDirective(
+// Takes hint (*ParameterHint) which is the directive.
+func (r *TypeResolver) applyParameterHint(
 	parameter *sqlmodel.QueryParameter,
-	parameterDirective *directive.ParameterDirective,
+	hint *ParameterHint,
 ) {
-	parameter.Name = parameterDirective.Name
-	if parameterDirective.Anchor != parameterDirective.Name {
-		parameter.Placeholder = parameterDirective.Anchor
+	parameter.Name = hint.Name
+	if hint.Anchor != hint.Name {
+		parameter.Placeholder = hint.Anchor
 	}
 
-	if parameterDirective.TypeHint != nil {
-		parameter.SQLType = r.resolveCustomType(r.engine.NormaliseTypeName(*parameterDirective.TypeHint))
-		parameter.GoTypeOverride = nil
+	if hint.TypeHint != nil {
+		parameter.SQLType = r.resolveCustomType(r.engine.NormaliseTypeName(*hint.TypeHint))
+		parameter.Origin = sqlmodel.ColumnOrigin{}
+		parameter.Declaration = nil
 	}
-	if parameterDirective.Nullable != nil {
-		parameter.Nullable = *parameterDirective.Nullable
+	if hint.Nullable != nil {
+		parameter.Nullable = *hint.Nullable
 	}
-	if parameterDirective.NonNullElements != nil {
-		parameter.NonNullElements = new(*parameterDirective.NonNullElements)
+	if hint.NonNullElements != nil {
+		parameter.NonNullElements = new(*hint.NonNullElements)
 	}
 
-	parameter.IsSlice = parameterDirective.IsSlice
-	parameter.IsOptional = parameterDirective.IsOptional
-	if parameterDirective.IsOptional {
+	parameter.IsSlice = hint.IsSlice
+	parameter.IsOptional = hint.IsOptional
+	if hint.IsOptional {
 		parameter.Nullable = true
 	}
-	if parameterDirective.DefaultValue != nil {
-		parameter.DefaultLimit = parameterDirective.DefaultValue
+	if hint.DefaultValue != nil {
+		parameter.DefaultLimit = hint.DefaultValue
 	}
-	if parameterDirective.MaxValue != nil {
-		parameter.MaxLimit = parameterDirective.MaxValue
+	if hint.MaxValue != nil {
+		parameter.MaxLimit = hint.MaxValue
 	}
 
-	parameter.Kind = parameterDirective.Kind
-	r.applyDirectiveKind(parameter, parameterDirective)
+	parameter.Kind = hint.Kind
+	r.applyHintKind(parameter, hint)
 }
 
-// applyDirectiveKind copies the sortable allow-list and makes a sortable parameter
+// applyHintKind copies the sortable allow-list and makes a sortable parameter
 // non-nullable. Other parameter kinds need no changes here.
 //
 // Takes parameter (*sqlmodel.QueryParameter) which specifies the parameter to modify.
-// Takes parameterDirective (*directive.ParameterDirective) which specifies the directive
-// with kind and constraints.
-func (*TypeResolver) applyDirectiveKind(
+// Takes hint (*ParameterHint) which supplies the parameter kind and constraints.
+func (*TypeResolver) applyHintKind(
 	parameter *sqlmodel.QueryParameter,
-	parameterDirective *directive.ParameterDirective,
+	hint *ParameterHint,
 ) {
-	if parameterDirective.Kind == sqlmodel.ParameterDirectiveSortable {
-		parameter.SortableColumns = parameterDirective.Columns
+	if hint.Kind == sqlmodel.ParameterDirectiveSortable {
+		parameter.SortableColumns = hint.Columns
 		parameter.Nullable = false
 	}
 }
@@ -866,19 +767,19 @@ func (*TypeResolver) expandStar(
 // dialect placed it in compares it with, the called function's signature, or the usage
 // context, in that order. A parameter a predicate compares with an expression that is no
 // column alone, such as my_macro(col), takes no type from a column the dialect records
-// for it: it takes the expression's type, or none when that is unknown. A parameter a
+// for it. It takes the expression's type, or none when that is unknown. A parameter a
 // statement assigns to a column only as part of a larger expression skips the column and
 // is typed from the expression (resolveEmbeddedParameterType). A function argument is
 // nullable when the signature takes NULL there as a value. When the column reference
 // cannot be resolved against the scope chain the resolver falls back to a catalogue-wide
 // lookup so subquery parameters (whose inner scope the dialect does not preserve) still
-// get a type; ambiguous fallbacks let the original Q001/Q002 diagnostic stand.
+// get a type, and ambiguous fallbacks let the original Q001/Q002 diagnostic stand.
 //
 // Takes raw (ast.RawParameterReference) which specifies the raw parameter to resolve.
 // Takes scope (*ScopeChain) which specifies the scope chain for column reference lookups.
 //
 // Returns sqlmodel.SQLType which holds the inferred SQL type.
-// Returns bool which indicates whether the parameter is nullable; an explicit type that
+// Returns bool which indicates whether the parameter is nullable. An explicit type that
 // is itself nullable, such as ClickHouse's {name:Nullable(String)}, makes it so.
 // Returns error which indicates a scope resolution failure that the catalogue fallback
 // could not disambiguate.
@@ -887,6 +788,23 @@ func (r *TypeResolver) resolveParameterType(
 	raw ast.RawParameterReference,
 	scope *ScopeChain,
 ) (sqlmodel.SQLType, bool, error) {
+	sqlType, nullable, err := r.parameterContextType(ctx, raw, scope)
+	if prepared, found := r.params.compared.prepared[raw.Number]; found && raw.CastType == nil && err == nil {
+		sqlType = prepared
+	}
+	return sqlType, nullable, err
+}
+
+// parameterContextType reads the type and nullability given by a reference's ordinary
+// cast, column, comparison, assignment or function context.
+//
+// Takes raw (ast.RawParameterReference) which identifies the use.
+// Takes scope (*ScopeChain) which resolves the surrounding names.
+//
+// Returns sqlmodel.SQLType which is the contextual type.
+// Returns bool which reports whether the use permits NULL.
+// Returns error when the reference cannot resolve in this scope.
+func (r *TypeResolver) parameterContextType(ctx context.Context, raw ast.RawParameterReference, scope *ScopeChain) (sqlmodel.SQLType, bool, error) {
 	if raw.CastType != nil {
 		return r.resolveCustomType(*raw.CastType), raw.CastType.Nullable, nil
 	}
@@ -897,7 +815,7 @@ func (r *TypeResolver) resolveParameterType(
 	if raw.ColumnReference != nil && !embedded && !r.comparedWithExpression(raw.Number) {
 		return r.resolveColumnReferencedParameterType(raw, scope)
 	}
-	if compared, found := r.parameterComparisons[raw.Number]; found {
+	if compared, found := r.params.compared.values[raw.Number]; found {
 		return compared.sqlType, compared.nullable, nil
 	}
 
@@ -911,7 +829,7 @@ func (r *TypeResolver) resolveParameterType(
 }
 
 // resolveFunctionArgumentParameterType types a parameter passed to a function from the
-// function's signature: by the parameter's name when the call passes it by name, and by
+// function's signature, by the parameter's name when the call passes it by name, and by
 // its position otherwise.
 //
 // Takes raw (ast.RawParameterReference) which is the parameter, with its enclosing
@@ -922,7 +840,7 @@ func (r *TypeResolver) resolveParameterType(
 // Returns bool which is true when the signature takes NULL there as a value.
 // Returns error which is always nil.
 func (r *TypeResolver) resolveFunctionArgumentParameterType(raw ast.RawParameterReference) (sqlmodel.SQLType, bool, error) {
-	if argumentName, named := r.argumentNames[raw.Number]; named && argumentName != "" {
+	if argumentName, named := r.params.argumentNames[raw.Number]; named && argumentName != "" {
 		nullable := r.functionResolver.namedArgumentAcceptsNull(raw.EnclosingFunctionName, argumentName)
 		if argumentType, resolved := r.functionResolver.NamedArgumentType(raw.EnclosingFunctionName, argumentName); resolved {
 			return r.resolveCustomType(argumentType), nullable, nil
@@ -962,7 +880,7 @@ func (r *TypeResolver) resolveLikeParameterType(
 	if err == nil {
 		return likeType, false, nil
 	}
-	if _, compared := r.parameterComparisons[raw.Number]; compared {
+	if _, compared := r.params.compared.values[raw.Number]; compared {
 		return likeType, false, nil
 	}
 	if _, ok := r.findColumnInCatalogue(raw.ColumnReference); ok {
@@ -992,16 +910,15 @@ func (r *TypeResolver) resolveColumnReferencedParameterType(
 	raw ast.RawParameterReference,
 	scope *ScopeChain,
 ) (sqlmodel.SQLType, bool, error) {
-	reference := raw.ColumnReference
-	column, _, err := scope.ResolveColumn(reference.TableAlias, reference.ColumnName)
+	column, _, err := scope.ResolveColumn(raw.ColumnReference.TableAlias, raw.ColumnReference.ColumnName)
 	if err != nil {
-		if compared, found := r.parameterComparisons[raw.Number]; found {
+		if compared, found := r.params.compared.values[raw.Number]; found {
 			return compared.sqlType, compared.nullable, nil
 		}
-		if fallback, ok := r.findColumnInCatalogue(reference); ok {
+		if fallback, ok := r.findColumnInCatalogue(raw.ColumnReference); ok {
 			return fallback.sqlType, fallback.nullable, nil
 		}
-		if bare, ok := resolveBareColumnFallback(scope, reference); ok {
+		if bare, ok := resolveBareColumnFallback(scope, raw.ColumnReference); ok {
 			return bare.SQLType, bare.Nullable, nil
 		}
 		return sqlmodel.NewSQLType(sqlmodel.TypeCategoryUnknown, ""), false, err
@@ -1016,7 +933,7 @@ func (r *TypeResolver) resolveColumnReferencedParameterType(
 //
 // It searches every schema and returns the column's type only when exactly one table
 // holds it. A non-empty TableAlias narrows the search to tables with that name (per the
-// SQL convention of using bare table names as default aliases); an empty TableAlias scans
+// SQL convention of using bare table names as default aliases). An empty TableAlias scans
 // all tables and refuses ambiguous results so the genuine Q001/Q002 diagnostic can fire.
 // Comparison follows the catalogue's identifier rules. Views are skipped because their
 // column types come from a SELECT body that this fallback does not re-resolve.
@@ -1037,24 +954,22 @@ func (r *TypeResolver) findColumnInCatalogue(
 // duplicate names.
 //
 // Takes raw (ast.RawParameterReference) which specifies the raw parameter reference.
-// Takes directiveNumberMap (map[int]*directive.ParameterDirective) which specifies
-// directives keyed by number.
-// Takes directiveNameMap (map[string]*directive.ParameterDirective) which specifies
-// directives keyed by name.
+// Takes hintsByNumber (map[int]*ParameterHint) which maps ordinals to declarations.
+// Takes hintsByName (map[string]*ParameterHint) which maps names to declarations.
 //
 // Returns string which holds the resolved parameter name.
 func (r *TypeResolver) parameterName(
 	raw ast.RawParameterReference,
-	directiveNumberMap map[int]*directive.ParameterDirective,
-	directiveNameMap map[string]*directive.ParameterDirective,
+	hintsByNumber map[int]*ParameterHint,
+	hintsByName map[string]*ParameterHint,
 ) string {
-	if name, named := declaredParameterName(raw, directiveNumberMap, directiveNameMap); named {
+	if name, named := declaredParameterName(raw, hintsByNumber, hintsByName); named {
 		return name
 	}
-	if argumentName, named := r.argumentNames[raw.Number]; named && argumentName != "" {
+	if argumentName, named := r.params.argumentNames[raw.Number]; named && argumentName != "" {
 		return argumentName
 	}
-	compared, comparedFound := r.parameterNames[raw.Number]
+	compared, comparedFound := r.params.compared.names[raw.Number]
 	if comparedFound && compared.bound {
 		return compared.name
 	}
@@ -1087,17 +1002,6 @@ func (r *TypeResolver) resolveContextOnlyParameterType(parameterContext sqlmodel
 	return sqlmodel.NewSQLType(sqlmodel.TypeCategoryUnknown, "")
 }
 
-// TypeRules is the part of a dialect the type resolver reads: the type system and the
-// supported expression kinds from its Info.
-type TypeRules interface {
-	dialect.TypeSystemPort
-
-	// Info describes the dialect.
-	//
-	// Returns dialect.Info which holds the dialect's capabilities.
-	Info() dialect.Info
-}
-
 // catalogueColumnMatch holds the type information for a column found by a catalogue-wide
 // lookup.
 type catalogueColumnMatch struct {
@@ -1117,12 +1021,12 @@ type flatParameterPass struct {
 	skip map[int]bool
 
 	// armScopes holds the scopes of the other arms of a compound query, in which a parameter
-	// the query's scope cannot resolve is looked for; nil for a query of one arm.
+	// the query's scope cannot resolve is looked for, or nil for a query of one arm.
 	armScopes []*ScopeChain
 }
 
-// unresolvedOutputColumn is the column a projection that cannot be resolved stands for:
-// nullable and of unknown type, so it still takes a scan destination.
+// unresolvedOutputColumn is the column a projection that cannot be resolved stands for,
+// which is nullable and of unknown type, so it still takes a scan destination.
 //
 // Takes name (string) which is the column's name.
 //
@@ -1173,35 +1077,36 @@ func placedReferenceSpan(column *ast.ColumnRefExpression, reference *ast.ColumnR
 	return column.Span, true
 }
 
-// directiveParameter finds the parameter a directive describes. Only a sortable
-// directive, whose placeholder the ORDER BY it builds supplies, adds a parameter the SQL
-// does not reference.
+// hintedParameter finds the parameter a directive describes. Only a sortable directive,
+// whose placeholder the ORDER BY it builds supplies, adds a parameter the SQL does not
+// reference.
 //
 // Takes parameterTypes (map[int]*sqlmodel.QueryParameter) which maps parameter numbers to
 // the parameters found so far, and receives a sortable directive's parameter.
-// Takes parameterDirective (*directive.ParameterDirective) which is the directive.
+// Takes hint (*ParameterHint) which is the directive.
 //
 // Returns *sqlmodel.QueryParameter which is the parameter.
 // Returns bool which is false when the directive describes no parameter.
-func directiveParameter(
+func hintedParameter(
 	parameterTypes map[int]*sqlmodel.QueryParameter,
-	parameterDirective *directive.ParameterDirective,
+	hint *ParameterHint,
 ) (*sqlmodel.QueryParameter, bool) {
-	if parameter, exists := parameterTypes[parameterDirective.Number]; exists {
+	if parameter, exists := parameterTypes[hint.Number]; exists {
 		return parameter, true
 	}
-	if parameterDirective.Kind != sqlmodel.ParameterDirectiveSortable {
+	if hint.Kind != sqlmodel.ParameterDirectiveSortable {
 		return nil, false
 	}
 	parameter := &sqlmodel.QueryParameter{
-		Number:          parameterDirective.Number,
-		Name:            parameterDirective.Name,
+		Origin:          sqlmodel.ColumnOrigin{},
+		Number:          hint.Number,
+		Name:            hint.Name,
 		Placeholder:     "",
 		SQLType:         sqlmodel.NewSQLType(sqlmodel.TypeCategoryUnknown, ""),
 		Nullable:        false,
 		DefaultLimit:    nil,
 		MaxLimit:        nil,
-		GoTypeOverride:  nil,
+		Declaration:     nil,
 		NonNullElements: nil,
 		SortableColumns: nil,
 		IsSlice:         false,
@@ -1209,7 +1114,7 @@ func directiveParameter(
 		Kind:            sqlmodel.ParameterDirectiveNone,
 		Context:         sqlmodel.ParameterContextComparison,
 	}
-	parameterTypes[parameterDirective.Number] = parameter
+	parameterTypes[hint.Number] = parameter
 	return parameter, true
 }
 
@@ -1261,6 +1166,8 @@ func nameNestingReachesLimit(expression ast.Expression, depth int) bool {
 	switch typed := expression.(type) {
 	case *ast.CastExpression:
 		return typed != nil && nameNestingReachesLimit(typed.Inner, depth+1)
+	case *ast.CollateExpression:
+		return typed != nil && nameNestingReachesLimit(typed.Inner, depth+1)
 	case *ast.CoalesceExpression:
 		if typed == nil {
 			return false
@@ -1293,6 +1200,11 @@ func inferExpressionNameDepth(expression ast.Expression, depth int) string {
 		return inferColumnRefName(typed)
 	case *ast.CastExpression:
 		return inferCastName(typed, depth)
+	case *ast.CollateExpression:
+		if typed != nil {
+			return inferExpressionNameDepth(typed.Inner, depth+1)
+		}
+		return ""
 	case *ast.CoalesceExpression:
 		return inferCoalesceName(typed, depth)
 	case *ast.FunctionCallExpression:
@@ -1305,8 +1217,8 @@ func inferExpressionNameDepth(expression ast.Expression, depth int) string {
 }
 
 // inferScalarSubqueryName returns the name of the one column a scalar subquery selects,
-// as an unaliased scalar subquery takes it: its alias or column name, or the name its
-// expression infers.
+// as an unaliased scalar subquery takes it. That is its alias or column name, or the name
+// its expression infers.
 //
 // Takes expression (*ast.ScalarSubqueryExpression) which is the scalar subquery.
 // Takes depth (int) which is the current recursion depth.
@@ -1390,8 +1302,8 @@ func inferFunctionCallName(expression *ast.FunctionCallExpression) string {
 	return expression.FunctionName
 }
 
-// positionalName is the name a parameter falls back to when nothing names it: p and its
-// number.
+// positionalName returns the name a parameter falls back to when nothing names it, p
+// followed by its number.
 //
 // Takes number (int) which is the parameter's number.
 //
@@ -1451,17 +1363,15 @@ func disambiguateParameterNames(parameters []sqlmodel.QueryParameter) {
 	}
 }
 
-// assignSortableNumbers gives each standalone sortable directive a parameter number after
-// the highest bound placeholder (and any other directive) so sortable inputs appear last
-// in the generated params struct and never collide with a bound placeholder. Sortable
-// directives bind no placeholder, so they start with number zero until assigned here.
+// assignSortableNumbers assigns numbers to unbound sortable directives after all bound
+// placeholders and numbered directives.
 //
-// Takes parameterTypes (map[int]*sqlmodel.QueryParameter) whose keys are the bound
-// placeholder numbers resolved so far.
-// Takes parameterDirectives ([]*directive.ParameterDirective) which are mutated in place.
+// Takes parameterTypes (map[int]*sqlmodel.QueryParameter) which maps each resolved
+// placeholder number to its type.
+// Takes hints ([]ParameterHint) which are mutated in place.
 func assignSortableNumbers(
 	parameterTypes map[int]*sqlmodel.QueryParameter,
-	parameterDirectives []*directive.ParameterDirective,
+	hints []ParameterHint,
 ) {
 	maxNumber := 0
 	for number := range parameterTypes {
@@ -1469,15 +1379,17 @@ func assignSortableNumbers(
 			maxNumber = number
 		}
 	}
-	for _, parameterDirective := range parameterDirectives {
-		if parameterDirective.Kind != sqlmodel.ParameterDirectiveSortable && parameterDirective.Number > maxNumber {
-			maxNumber = parameterDirective.Number
+	for index := range hints {
+		hint := &hints[index]
+		if hint.Kind != sqlmodel.ParameterDirectiveSortable && hint.Number > maxNumber {
+			maxNumber = hint.Number
 		}
 	}
-	for _, parameterDirective := range parameterDirectives {
-		if parameterDirective.Kind == sqlmodel.ParameterDirectiveSortable {
+	for index := range hints {
+		hint := &hints[index]
+		if hint.Kind == sqlmodel.ParameterDirectiveSortable {
 			maxNumber++
-			parameterDirective.Number = maxNumber
+			hint.Number = maxNumber
 		}
 	}
 }
@@ -1519,7 +1431,7 @@ func expandQualifiedStar(tableAlias string, scope *ScopeChain) ([]sqlmodel.Outpu
 		return outputColumns, nil
 	}
 	return nil, newError(diag.CodeUnknownTable, "unknown table %q in SELECT *", tableAlias).
-		withSuggestion(scope.suggest(tableAlias, scope.relationNames))
+		unresolved(diag.SubjectRelation, tableAlias, diag.ReasonUnknown).withSuggestion(scope.suggest(tableAlias, scope.relationNames))
 }
 
 // scopedTableStarColumns expands every column of a scoped table, attributing each to the
@@ -1553,6 +1465,7 @@ func starOutputColumn(
 	sourceQualifier string,
 ) sqlmodel.OutputColumn {
 	output := NewOutputColumn(column.Name, column.SQLType, column.Nullable)
+	output.Origin = column.Origin
 	output.SourceTable = sourceTable
 	output.SourceSchema = sourceSchema
 	output.SourceColumn = column.Name

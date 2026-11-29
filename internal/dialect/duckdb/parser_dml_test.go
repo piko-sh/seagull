@@ -19,6 +19,7 @@
 package duckdb
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -2259,7 +2260,7 @@ func TestParseStatements_Multiple(t *testing.T) {
 	require.Len(t, statements, 2, "should split multiple statements on semicolons")
 }
 
-func TestAnalyseQuery_HasWhereClause(t *testing.T) {
+func TestAnalyseQuery_WhereSpan(t *testing.T) {
 	t.Parallel()
 
 	catalogue := buildTestCatalogue()
@@ -2282,7 +2283,7 @@ func TestAnalyseQuery_HasWhereClause(t *testing.T) {
 			t.Parallel()
 			analysis := analyseQuery(t, catalogue, testCase.sql)
 			require.NotNil(t, analysis)
-			assert.Equal(t, testCase.want, analysis.HasWhereClause)
+			assert.Equal(t, testCase.want, analysis.Spans.Where.Known())
 		})
 	}
 }
@@ -2561,8 +2562,10 @@ func TestAnalyseQuery_SetOperationArmsKeepTheirOwnStructure(t *testing.T) {
 		`SELECT id FROM users WHERE id = $1 UNION SELECT id FROM users GROUP BY id UNION ALL SELECT 1 ORDER BY 1`)
 
 	require.Len(t, analysis.CompoundBranches, 2)
-	assert.True(t, analysis.HasWhereClause)
-	assert.False(t, analysis.CompoundBranches[0].Query.HasWhereClause)
+	assert.True(t, slices.ContainsFunc(analysis.ClauseExpressions, func(expression ast.ClauseExpression) bool {
+		return expression.Clause == ast.ClauseWhere
+	}))
+	assert.False(t, analysis.CompoundBranches[0].Query.Spans.Where.Known())
 	assert.NotEmpty(t, analysis.CompoundBranches[0].Query.GroupByColumns)
 	assert.True(t, analysis.ReadOnly)
 	assert.True(t, analysis.CompoundBranches[1].Query.ReadOnly)
@@ -3316,7 +3319,7 @@ func TestParseDML_ColumnNamedLikeJoinKeywordKeepsParameters(t *testing.T) {
 	t.Parallel()
 
 	catalogue := buildTestCatalogue()
-	analysis := analyseQuery(t, catalogue, `SELECT id FROM users WHERE left = $1 AND id = $2`)
+	analysis := analyseQuery(t, catalogue, `SELECT id FROM users WHERE "left" = $1 AND id = $2`)
 	require.Len(t, analysis.ParameterReferences, 2,
 		"a column named like a JOIN keyword must not drop following parameters")
 }

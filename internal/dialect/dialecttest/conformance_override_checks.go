@@ -25,6 +25,7 @@ import (
 
 	"seagull.sh/seagull/internal/app"
 	"seagull.sh/seagull/internal/diag"
+	"seagull.sh/seagull/internal/gomodel"
 	"seagull.sh/seagull/internal/sqlmodel"
 )
 
@@ -79,7 +80,8 @@ type DeclaredParameterFixture struct {
 
 	// CastProjections holds queries like Projections' whose every output column returns
 	// value cast to another type, including declared_view's other, so none takes the
-	// override: the column override describes the column's own values, not the cast's.
+	// override, because the column override describes the column's own values, not the
+	// cast's.
 	CastProjections string
 }
 
@@ -154,7 +156,7 @@ func declaredParameterProblems(
 		}
 		for index := range query.Parameters {
 			parameter := &query.Parameters[index]
-			if takesDeclaredOverride(parameter, overrides) != overrides {
+			if takesDeclaredOverride(emitter.types, parameter, overrides) != overrides {
 				problems = append(problems, declaredOverrideProblem(label, query.Name, parameter, overrides))
 			}
 		}
@@ -173,20 +175,21 @@ func errorDiagnostics(diagnostics []diag.SourceError) []diag.SourceError {
 	})
 }
 
-// takesDeclaredOverride reports whether a parameter took an override the check gives: the
-// one of declared_items.value when it should take that one, and any when it should take
-// none.
+// takesDeclaredOverride checks the configured parameter override, accepting any override
+// when overrides is false.
 //
+// Takes types (gomodel.GoTypeResolver) which resolves the fixture's Go types.
 // Takes parameter (*sqlmodel.QueryParameter) which is the parameter.
 // Takes overrides (bool) which is true when the parameter should take value's override.
 //
 // Returns bool which is true when its Go type is an override the check looks for.
-func takesDeclaredOverride(parameter *sqlmodel.QueryParameter, overrides bool) bool {
-	if parameter.GoTypeOverride == nil {
+func takesDeclaredOverride(types gomodel.GoTypeResolver, parameter *sqlmodel.QueryParameter, overrides bool) bool {
+	chosen := gomodel.ParameterOverride(types, parameter)
+	if chosen == nil {
 		return false
 	}
-	return !overrides || (parameter.GoTypeOverride.Package == declaredOverridePackage &&
-		parameter.GoTypeOverride.Name == declaredOverrideName)
+	return !overrides || (chosen.Package == declaredOverridePackage &&
+		chosen.Name == declaredOverrideName)
 }
 
 // declaredOverrideProblem describes a parameter whose Go type does not follow the rule.
@@ -211,16 +214,15 @@ func declaredOverrideProblem(label, queryName string, parameter *sqlmodel.QueryP
 // checkColumnOverridesFollowProjectedTypes verifies that projections preserve column
 // overrides appropriately.
 //
-// Unchanged columns and casts to their own type keep the override; casts to another type
-// discard it.
+// Unchanged columns and casts to their own type keep the override, while casts to another
+// type discard it.
 //
 // Takes fixture (*Fixture) which supplies the dialect and its queries.
 //
 // Returns checkOutcome which lists every output column that takes the override wrongly or
 // misses it.
 func checkColumnOverridesFollowProjectedTypes(ctx context.Context, _ checkEnvironment, fixture *Fixture) checkOutcome {
-	declared := fixture.DeclaredParameters
-	if declared == nil {
+	if fixture.DeclaredParameters == nil {
 		return notApplicable("Fixture.DeclaredParameters is not set")
 	}
 	var problems []string
@@ -229,8 +231,8 @@ func checkColumnOverridesFollowProjectedTypes(ctx context.Context, _ checkEnviro
 		label     string
 		overrides bool
 	}{
-		{queries: declared.Projections, label: "Projections", overrides: true},
-		{queries: declared.CastProjections, label: "CastProjections", overrides: false},
+		{queries: fixture.DeclaredParameters.Projections, label: "Projections", overrides: true},
+		{queries: fixture.DeclaredParameters.CastProjections, label: "CastProjections", overrides: false},
 	} {
 		problems = append(problems, projectedColumnProblems(ctx, fixture, group.queries, group.label, group.overrides)...)
 	}
@@ -275,7 +277,7 @@ func projectedColumnProblems(ctx context.Context, fixture *Fixture, queries, lab
 		}
 		for index := range query.OutputColumns {
 			column := &query.OutputColumns[index]
-			if takesProjectedOverride(column) == overrides {
+			if takesProjectedOverride(emitter.types, column) == overrides {
 				continue
 			}
 			problems = append(problems, projectedOverrideProblem(label, query.Name, column, overrides))
@@ -287,12 +289,14 @@ func projectedColumnProblems(ctx context.Context, fixture *Fixture, queries, lab
 // takesProjectedOverride reports whether an output column took the override of
 // declared_items.value.
 //
+// Takes types (gomodel.GoTypeResolver) which resolves the fixture's Go types.
 // Takes column (*sqlmodel.OutputColumn) which is the output column.
 //
 // Returns bool which is true when its Go type is that override.
-func takesProjectedOverride(column *sqlmodel.OutputColumn) bool {
-	return column.GoTypeOverride != nil && column.GoTypeOverride.Package == declaredOverridePackage &&
-		column.GoTypeOverride.Name == declaredOverrideName
+func takesProjectedOverride(types gomodel.GoTypeResolver, column *sqlmodel.OutputColumn) bool {
+	chosen := gomodel.OutputOverride(types, column)
+	return chosen != nil && chosen.Package == declaredOverridePackage &&
+		chosen.Name == declaredOverrideName
 }
 
 // projectedOverrideProblem describes an output column whose Go type does not follow the

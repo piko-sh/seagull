@@ -26,6 +26,7 @@ import (
 
 	"seagull.sh/seagull/internal/dialect/ast"
 	"seagull.sh/seagull/internal/dialect/timescaledb"
+	"seagull.sh/seagull/internal/testkit"
 )
 
 func TestPolicy_AddCompressionPolicy(t *testing.T) {
@@ -36,14 +37,15 @@ func TestPolicy_AddCompressionPolicy(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, statements, 1)
 
-	mutation, err := engine.ApplyDDL(t.Context(), statements[0])
+	mutation, err := engine.ApplyDDL(t.Context(), nil, statements[0])
 	require.NoError(t, err)
 	require.NotNil(t, mutation)
-	assert.Equal(t, ast.MutationAlterTableAlterColumn, mutation.Kind)
-	assert.Equal(t, "readings", mutation.TableName)
-	assert.Equal(t, "add_compression_policy", mutation.EngineSpecific["TIMESCALE_POLICY_OP"])
-	assert.Equal(t, "readings", mutation.EngineSpecific["TIMESCALE_TABLE"])
-	assert.Contains(t, mutation.EngineSpecific["TIMESCALE_POLICY_ARGS"], "INTERVAL")
+	assert.Equal(t, ast.MutationAlterTableAlterColumn, mutation.Kind())
+	metadata := testkit.RequireType[*ast.RelationMetadata](t, mutation.Op)
+	assert.Equal(t, "readings", metadata.Relation.Name)
+	assert.Equal(t, "add_compression_policy", metadata.Attributes["TIMESCALE_POLICY_OP"])
+	assert.Equal(t, "readings", metadata.Attributes["TIMESCALE_TABLE"])
+	assert.Contains(t, metadata.Attributes["TIMESCALE_POLICY_ARGS"], "INTERVAL")
 }
 
 func TestPolicy_AddColumnstorePolicy(t *testing.T) {
@@ -53,11 +55,12 @@ func TestPolicy_AddColumnstorePolicy(t *testing.T) {
 	statements, err := engine.ParseStatements(t.Context(), `SELECT add_columnstore_policy('readings', after => INTERVAL '7 days')`)
 	require.NoError(t, err)
 
-	mutation, err := engine.ApplyDDL(t.Context(), statements[0])
+	mutation, err := engine.ApplyDDL(t.Context(), nil, statements[0])
 	require.NoError(t, err)
 	require.NotNil(t, mutation)
-	assert.Equal(t, "add_columnstore_policy", mutation.EngineSpecific["TIMESCALE_POLICY_OP"])
-	assert.Equal(t, "readings", mutation.TableName)
+	metadata := testkit.RequireType[*ast.RelationMetadata](t, mutation.Op)
+	assert.Equal(t, "add_columnstore_policy", metadata.Attributes["TIMESCALE_POLICY_OP"])
+	assert.Equal(t, "readings", metadata.Relation.Name)
 }
 
 func TestPolicy_RemoveCompressionPolicy(t *testing.T) {
@@ -67,11 +70,12 @@ func TestPolicy_RemoveCompressionPolicy(t *testing.T) {
 	statements, err := engine.ParseStatements(t.Context(), `SELECT remove_compression_policy('readings')`)
 	require.NoError(t, err)
 
-	mutation, err := engine.ApplyDDL(t.Context(), statements[0])
+	mutation, err := engine.ApplyDDL(t.Context(), nil, statements[0])
 	require.NoError(t, err)
 	require.NotNil(t, mutation)
-	assert.Equal(t, "remove_compression_policy", mutation.EngineSpecific["TIMESCALE_POLICY_OP"])
-	assert.Equal(t, "readings", mutation.TableName)
+	metadata := testkit.RequireType[*ast.RelationMetadata](t, mutation.Op)
+	assert.Equal(t, "remove_compression_policy", metadata.Attributes["TIMESCALE_POLICY_OP"])
+	assert.Equal(t, "readings", metadata.Relation.Name)
 }
 
 func TestPolicy_AddRetentionPolicy(t *testing.T) {
@@ -81,11 +85,12 @@ func TestPolicy_AddRetentionPolicy(t *testing.T) {
 	statements, err := engine.ParseStatements(t.Context(), `SELECT add_retention_policy('readings', INTERVAL '30 days')`)
 	require.NoError(t, err)
 
-	mutation, err := engine.ApplyDDL(t.Context(), statements[0])
+	mutation, err := engine.ApplyDDL(t.Context(), nil, statements[0])
 	require.NoError(t, err)
 	require.NotNil(t, mutation)
-	assert.Equal(t, "add_retention_policy", mutation.EngineSpecific["TIMESCALE_POLICY_OP"])
-	assert.Equal(t, "readings", mutation.TableName)
+	metadata := testkit.RequireType[*ast.RelationMetadata](t, mutation.Op)
+	assert.Equal(t, "add_retention_policy", metadata.Attributes["TIMESCALE_POLICY_OP"])
+	assert.Equal(t, "readings", metadata.Relation.Name)
 }
 
 func TestPolicy_RemoveRetentionPolicy(t *testing.T) {
@@ -95,10 +100,10 @@ func TestPolicy_RemoveRetentionPolicy(t *testing.T) {
 	statements, err := engine.ParseStatements(t.Context(), `SELECT remove_retention_policy('readings')`)
 	require.NoError(t, err)
 
-	mutation, err := engine.ApplyDDL(t.Context(), statements[0])
+	mutation, err := engine.ApplyDDL(t.Context(), nil, statements[0])
 	require.NoError(t, err)
 	require.NotNil(t, mutation)
-	assert.Equal(t, "remove_retention_policy", mutation.EngineSpecific["TIMESCALE_POLICY_OP"])
+	assert.Equal(t, "remove_retention_policy", mutation.Op.(*ast.RelationMetadata).Attributes["TIMESCALE_POLICY_OP"])
 }
 
 func TestPolicy_AddContinuousAggregatePolicy(t *testing.T) {
@@ -109,12 +114,13 @@ func TestPolicy_AddContinuousAggregatePolicy(t *testing.T) {
 	statements, err := engine.ParseStatements(t.Context(), sql)
 	require.NoError(t, err)
 
-	mutation, err := engine.ApplyDDL(t.Context(), statements[0])
+	mutation, err := engine.ApplyDDL(t.Context(), nil, statements[0])
 	require.NoError(t, err)
 	require.NotNil(t, mutation)
-	assert.Equal(t, "add_continuous_aggregate_policy", mutation.EngineSpecific["TIMESCALE_POLICY_OP"])
-	assert.Equal(t, "hourly_temps", mutation.TableName)
-	assert.Contains(t, mutation.EngineSpecific["TIMESCALE_POLICY_ARGS"], "start_offset")
+	metadata := testkit.RequireType[*ast.RelationMetadata](t, mutation.Op)
+	assert.Equal(t, "add_continuous_aggregate_policy", metadata.Attributes["TIMESCALE_POLICY_OP"])
+	assert.Equal(t, "hourly_temps", metadata.Relation.Name)
+	assert.Contains(t, metadata.Attributes["TIMESCALE_POLICY_ARGS"], "start_offset")
 }
 
 func TestPolicy_RemoveContinuousAggregatePolicy(t *testing.T) {
@@ -124,10 +130,10 @@ func TestPolicy_RemoveContinuousAggregatePolicy(t *testing.T) {
 	statements, err := engine.ParseStatements(t.Context(), `SELECT remove_continuous_aggregate_policy('hourly_temps')`)
 	require.NoError(t, err)
 
-	mutation, err := engine.ApplyDDL(t.Context(), statements[0])
+	mutation, err := engine.ApplyDDL(t.Context(), nil, statements[0])
 	require.NoError(t, err)
 	require.NotNil(t, mutation)
-	assert.Equal(t, "remove_continuous_aggregate_policy", mutation.EngineSpecific["TIMESCALE_POLICY_OP"])
+	assert.Equal(t, "remove_continuous_aggregate_policy", mutation.Op.(*ast.RelationMetadata).Attributes["TIMESCALE_POLICY_OP"])
 }
 
 func TestPolicy_AddReorderPolicy(t *testing.T) {
@@ -137,11 +143,12 @@ func TestPolicy_AddReorderPolicy(t *testing.T) {
 	statements, err := engine.ParseStatements(t.Context(), `SELECT add_reorder_policy('readings', 'readings_ts_device_idx')`)
 	require.NoError(t, err)
 
-	mutation, err := engine.ApplyDDL(t.Context(), statements[0])
+	mutation, err := engine.ApplyDDL(t.Context(), nil, statements[0])
 	require.NoError(t, err)
 	require.NotNil(t, mutation)
-	assert.Equal(t, "add_reorder_policy", mutation.EngineSpecific["TIMESCALE_POLICY_OP"])
-	assert.Equal(t, "readings", mutation.TableName)
+	metadata := testkit.RequireType[*ast.RelationMetadata](t, mutation.Op)
+	assert.Equal(t, "add_reorder_policy", metadata.Attributes["TIMESCALE_POLICY_OP"])
+	assert.Equal(t, "readings", metadata.Relation.Name)
 }
 
 func TestPolicy_AddJob(t *testing.T) {
@@ -151,11 +158,12 @@ func TestPolicy_AddJob(t *testing.T) {
 	statements, err := engine.ParseStatements(t.Context(), `SELECT add_job('my_proc', '1h', config => '{"a":1}'::jsonb)`)
 	require.NoError(t, err)
 
-	mutation, err := engine.ApplyDDL(t.Context(), statements[0])
+	mutation, err := engine.ApplyDDL(t.Context(), nil, statements[0])
 	require.NoError(t, err)
 	require.NotNil(t, mutation)
-	assert.Equal(t, "add_job", mutation.EngineSpecific["TIMESCALE_POLICY_OP"])
-	assert.Equal(t, "my_proc", mutation.EngineSpecific["TIMESCALE_JOB_PROC"])
+	metadata := testkit.RequireType[*ast.RelationMetadata](t, mutation.Op)
+	assert.Equal(t, "add_job", metadata.Attributes["TIMESCALE_POLICY_OP"])
+	assert.Equal(t, "my_proc", metadata.Attributes["TIMESCALE_JOB_PROC"])
 }
 
 func TestPolicy_AlterJob(t *testing.T) {
@@ -165,11 +173,12 @@ func TestPolicy_AlterJob(t *testing.T) {
 	statements, err := engine.ParseStatements(t.Context(), `SELECT alter_job(1000, scheduled => false)`)
 	require.NoError(t, err)
 
-	mutation, err := engine.ApplyDDL(t.Context(), statements[0])
+	mutation, err := engine.ApplyDDL(t.Context(), nil, statements[0])
 	require.NoError(t, err)
 	require.NotNil(t, mutation)
-	assert.Equal(t, "alter_job", mutation.EngineSpecific["TIMESCALE_POLICY_OP"])
-	assert.Equal(t, "1000", mutation.EngineSpecific["TIMESCALE_JOB_ID"])
+	metadata := testkit.RequireType[*ast.RelationMetadata](t, mutation.Op)
+	assert.Equal(t, "alter_job", metadata.Attributes["TIMESCALE_POLICY_OP"])
+	assert.Equal(t, "1000", metadata.Attributes["TIMESCALE_JOB_ID"])
 }
 
 func TestPolicy_DeleteJob(t *testing.T) {
@@ -179,11 +188,12 @@ func TestPolicy_DeleteJob(t *testing.T) {
 	statements, err := engine.ParseStatements(t.Context(), `SELECT delete_job(1000)`)
 	require.NoError(t, err)
 
-	mutation, err := engine.ApplyDDL(t.Context(), statements[0])
+	mutation, err := engine.ApplyDDL(t.Context(), nil, statements[0])
 	require.NoError(t, err)
 	require.NotNil(t, mutation)
-	assert.Equal(t, "delete_job", mutation.EngineSpecific["TIMESCALE_POLICY_OP"])
-	assert.Equal(t, "1000", mutation.EngineSpecific["TIMESCALE_JOB_ID"])
+	metadata := testkit.RequireType[*ast.RelationMetadata](t, mutation.Op)
+	assert.Equal(t, "delete_job", metadata.Attributes["TIMESCALE_POLICY_OP"])
+	assert.Equal(t, "1000", metadata.Attributes["TIMESCALE_JOB_ID"])
 }
 
 func TestPolicy_RunJob(t *testing.T) {
@@ -193,11 +203,12 @@ func TestPolicy_RunJob(t *testing.T) {
 	statements, err := engine.ParseStatements(t.Context(), `SELECT run_job(1000)`)
 	require.NoError(t, err)
 
-	mutation, err := engine.ApplyDDL(t.Context(), statements[0])
+	mutation, err := engine.ApplyDDL(t.Context(), nil, statements[0])
 	require.NoError(t, err)
 	require.NotNil(t, mutation)
-	assert.Equal(t, "run_job", mutation.EngineSpecific["TIMESCALE_POLICY_OP"])
-	assert.Equal(t, "1000", mutation.EngineSpecific["TIMESCALE_JOB_ID"])
+	metadata := testkit.RequireType[*ast.RelationMetadata](t, mutation.Op)
+	assert.Equal(t, "run_job", metadata.Attributes["TIMESCALE_POLICY_OP"])
+	assert.Equal(t, "1000", metadata.Attributes["TIMESCALE_JOB_ID"])
 }
 
 func TestPolicy_AddDimensionLegacyColumn(t *testing.T) {
@@ -207,13 +218,14 @@ func TestPolicy_AddDimensionLegacyColumn(t *testing.T) {
 	statements, err := engine.ParseStatements(t.Context(), `SELECT add_dimension('readings', 'device_id', number_partitions => 4)`)
 	require.NoError(t, err)
 
-	mutation, err := engine.ApplyDDL(t.Context(), statements[0])
+	mutation, err := engine.ApplyDDL(t.Context(), nil, statements[0])
 	require.NoError(t, err)
 	require.NotNil(t, mutation)
-	assert.Equal(t, "add_dimension", mutation.EngineSpecific["TIMESCALE_POLICY_OP"])
-	assert.Equal(t, "readings", mutation.TableName)
-	assert.Equal(t, "device_id", mutation.EngineSpecific["TIMESCALE_TIME_COLUMN"])
-	assert.Empty(t, mutation.EngineSpecific["TIMESCALE_DIMENSION_BUILDER"])
+	metadata := testkit.RequireType[*ast.RelationMetadata](t, mutation.Op)
+	assert.Equal(t, "add_dimension", metadata.Attributes["TIMESCALE_POLICY_OP"])
+	assert.Equal(t, "readings", metadata.Relation.Name)
+	assert.Equal(t, "device_id", metadata.Attributes["TIMESCALE_TIME_COLUMN"])
+	assert.Empty(t, metadata.Attributes["TIMESCALE_DIMENSION_BUILDER"])
 }
 
 func TestPolicy_AddDimensionChunkTimeInterval(t *testing.T) {
@@ -223,13 +235,14 @@ func TestPolicy_AddDimensionChunkTimeInterval(t *testing.T) {
 	statements, err := engine.ParseStatements(t.Context(), `SELECT add_dimension('readings', 'ts', chunk_time_interval => INTERVAL '1 day')`)
 	require.NoError(t, err)
 
-	mutation, err := engine.ApplyDDL(t.Context(), statements[0])
+	mutation, err := engine.ApplyDDL(t.Context(), nil, statements[0])
 	require.NoError(t, err)
 	require.NotNil(t, mutation)
-	assert.Equal(t, "add_dimension", mutation.EngineSpecific["TIMESCALE_POLICY_OP"])
-	assert.Equal(t, "readings", mutation.TableName)
-	assert.Equal(t, "ts", mutation.EngineSpecific["TIMESCALE_TIME_COLUMN"])
-	assert.Contains(t, mutation.EngineSpecific["TIMESCALE_POLICY_ARGS"], "chunk_time_interval")
+	metadata := testkit.RequireType[*ast.RelationMetadata](t, mutation.Op)
+	assert.Equal(t, "add_dimension", metadata.Attributes["TIMESCALE_POLICY_OP"])
+	assert.Equal(t, "readings", metadata.Relation.Name)
+	assert.Equal(t, "ts", metadata.Attributes["TIMESCALE_TIME_COLUMN"])
+	assert.Contains(t, metadata.Attributes["TIMESCALE_POLICY_ARGS"], "chunk_time_interval")
 }
 
 func TestPolicy_AddDimensionByRange(t *testing.T) {
@@ -239,11 +252,12 @@ func TestPolicy_AddDimensionByRange(t *testing.T) {
 	statements, err := engine.ParseStatements(t.Context(), `SELECT add_dimension('readings', by_range('device_id', INTERVAL '1 day'))`)
 	require.NoError(t, err)
 
-	mutation, err := engine.ApplyDDL(t.Context(), statements[0])
+	mutation, err := engine.ApplyDDL(t.Context(), nil, statements[0])
 	require.NoError(t, err)
 	require.NotNil(t, mutation)
-	assert.Equal(t, "by_range", mutation.EngineSpecific["TIMESCALE_DIMENSION_BUILDER"])
-	assert.Equal(t, "device_id", mutation.EngineSpecific["TIMESCALE_TIME_COLUMN"])
+	metadata := testkit.RequireType[*ast.RelationMetadata](t, mutation.Op)
+	assert.Equal(t, "by_range", metadata.Attributes["TIMESCALE_DIMENSION_BUILDER"])
+	assert.Equal(t, "device_id", metadata.Attributes["TIMESCALE_TIME_COLUMN"])
 }
 
 func TestPolicy_AddDimensionByHash(t *testing.T) {
@@ -253,11 +267,12 @@ func TestPolicy_AddDimensionByHash(t *testing.T) {
 	statements, err := engine.ParseStatements(t.Context(), `SELECT add_dimension('readings', by_hash('device_id', 4))`)
 	require.NoError(t, err)
 
-	mutation, err := engine.ApplyDDL(t.Context(), statements[0])
+	mutation, err := engine.ApplyDDL(t.Context(), nil, statements[0])
 	require.NoError(t, err)
 	require.NotNil(t, mutation)
-	assert.Equal(t, "by_hash", mutation.EngineSpecific["TIMESCALE_DIMENSION_BUILDER"])
-	assert.Equal(t, "device_id", mutation.EngineSpecific["TIMESCALE_TIME_COLUMN"])
+	metadata := testkit.RequireType[*ast.RelationMetadata](t, mutation.Op)
+	assert.Equal(t, "by_hash", metadata.Attributes["TIMESCALE_DIMENSION_BUILDER"])
+	assert.Equal(t, "device_id", metadata.Attributes["TIMESCALE_TIME_COLUMN"])
 }
 
 func TestPolicy_SetChunkTimeInterval(t *testing.T) {
@@ -267,11 +282,12 @@ func TestPolicy_SetChunkTimeInterval(t *testing.T) {
 	statements, err := engine.ParseStatements(t.Context(), `SELECT set_chunk_time_interval('readings', INTERVAL '12 hours')`)
 	require.NoError(t, err)
 
-	mutation, err := engine.ApplyDDL(t.Context(), statements[0])
+	mutation, err := engine.ApplyDDL(t.Context(), nil, statements[0])
 	require.NoError(t, err)
 	require.NotNil(t, mutation)
-	assert.Equal(t, "set_chunk_time_interval", mutation.EngineSpecific["TIMESCALE_POLICY_OP"])
-	assert.Equal(t, "readings", mutation.TableName)
+	metadata := testkit.RequireType[*ast.RelationMetadata](t, mutation.Op)
+	assert.Equal(t, "set_chunk_time_interval", metadata.Attributes["TIMESCALE_POLICY_OP"])
+	assert.Equal(t, "readings", metadata.Relation.Name)
 }
 
 func TestPolicy_SetIntegerNowFunc(t *testing.T) {
@@ -281,11 +297,12 @@ func TestPolicy_SetIntegerNowFunc(t *testing.T) {
 	statements, err := engine.ParseStatements(t.Context(), `SELECT set_integer_now_func('readings', 'now_epoch')`)
 	require.NoError(t, err)
 
-	mutation, err := engine.ApplyDDL(t.Context(), statements[0])
+	mutation, err := engine.ApplyDDL(t.Context(), nil, statements[0])
 	require.NoError(t, err)
 	require.NotNil(t, mutation)
-	assert.Equal(t, "set_integer_now_func", mutation.EngineSpecific["TIMESCALE_POLICY_OP"])
-	assert.Equal(t, "readings", mutation.TableName)
+	metadata := testkit.RequireType[*ast.RelationMetadata](t, mutation.Op)
+	assert.Equal(t, "set_integer_now_func", metadata.Attributes["TIMESCALE_POLICY_OP"])
+	assert.Equal(t, "readings", metadata.Relation.Name)
 }
 
 func TestPolicy_EnableChunkSkipping(t *testing.T) {
@@ -295,10 +312,10 @@ func TestPolicy_EnableChunkSkipping(t *testing.T) {
 	statements, err := engine.ParseStatements(t.Context(), `SELECT enable_chunk_skipping('readings', 'device_id')`)
 	require.NoError(t, err)
 
-	mutation, err := engine.ApplyDDL(t.Context(), statements[0])
+	mutation, err := engine.ApplyDDL(t.Context(), nil, statements[0])
 	require.NoError(t, err)
 	require.NotNil(t, mutation)
-	assert.Equal(t, "enable_chunk_skipping", mutation.EngineSpecific["TIMESCALE_POLICY_OP"])
+	assert.Equal(t, "enable_chunk_skipping", mutation.Op.(*ast.RelationMetadata).Attributes["TIMESCALE_POLICY_OP"])
 }
 
 func TestPolicy_DisableChunkSkipping(t *testing.T) {
@@ -308,10 +325,10 @@ func TestPolicy_DisableChunkSkipping(t *testing.T) {
 	statements, err := engine.ParseStatements(t.Context(), `SELECT disable_chunk_skipping('readings', 'device_id')`)
 	require.NoError(t, err)
 
-	mutation, err := engine.ApplyDDL(t.Context(), statements[0])
+	mutation, err := engine.ApplyDDL(t.Context(), nil, statements[0])
 	require.NoError(t, err)
 	require.NotNil(t, mutation)
-	assert.Equal(t, "disable_chunk_skipping", mutation.EngineSpecific["TIMESCALE_POLICY_OP"])
+	assert.Equal(t, "disable_chunk_skipping", mutation.Op.(*ast.RelationMetadata).Attributes["TIMESCALE_POLICY_OP"])
 }
 
 func TestSelectFormJobCallsKeepTheirParametersInQueries(t *testing.T) {

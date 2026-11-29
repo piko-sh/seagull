@@ -17,8 +17,8 @@
 // strip others of their rights and dignity.
 
 // Command 020_returning applies its migrations to a SQLite database, then runs the
-// example in example.go: orders are placed, cancelled and served, and each write hands
-// back the rows it touched through RETURNING.
+// example in example.go. It places, cancels and serves orders, and each write hands back
+// the rows it touched through RETURNING.
 //
 // Run it with `go run .`, or `go run . -db orders.db` to keep the database.
 package main

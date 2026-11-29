@@ -1,0 +1,4 @@
+{
+  "description": "The clauses CockroachDB takes after a DDL statement's body are read to the statement's end: a table's LOCALITY, an index's USING HASH, STORING, WHERE and NOT VISIBLE, and a sequence's PER NODE CACHE.",
+  "expectedDiagnosticCount": 0
+}

@@ -20,19 +20,21 @@
 // migration files, such as a live database.
 //
 // By default Seagull builds its schema catalogue by replaying the DDL in the migration
-// files. A [SchemaSourcePort] builds the catalogue instead: on every run the generator
+// files. A [SchemaSourcePort] builds the catalogue instead. On every run the generator
 // calls its BuildCatalogue, works on a copy of the result, leaves out the migration
 // runtime tables and analyses each query against it. Pass a source to the generator with
-// seagull.WithSchemaSource; the Migrations field of seagull.Input is then not needed,
+// seagull.WithSchemaSource. The Migrations field of seagull.Input is then not needed,
 // although Queries still is.
 //
-// The package names what a source works with beside the catalogue it returns, the
-// Catalogue of sdk/dialect: [SourceError], [SeverityError] and [SeverityWarning] for the
-// diagnostics it reports beside it, and [TypeNormaliserPort], the part of a dialect that
-// turns the database's type names into SQL types.
+// Beside the catalogue it returns, the Catalogue of sdk/dialect, a source works with what
+// this package names. These are [SourceError], [SeverityError] and [SeverityWarning] for
+// the diagnostics it reports, and [TypeNormaliserPort], the part of a dialect that turns
+// the database's type names into SQL types.
 //
 // # Providers
 //
+//   - schema_source_files replays a declared SQL file or the immediate .sql files in a
+//     directory, in lexical filename order. It works with every dialect.
 //   - schema_source_postgres reads a live PostgreSQL, CockroachDB or TimescaleDB database
 //     through pg_catalog and information_schema.
 //   - schema_source_sqlite reads a live SQLite database through PRAGMA commands.
@@ -48,7 +50,7 @@
 //	}
 //	result, err := generator.Generate(ctx, seagull.Input{Queries: queries, Package: "store"})
 //
-// The caller opens and closes the database; the source only reads from it.
+// The caller opens and closes the database, and the source only reads from it.
 //
 // # Writing a source
 //

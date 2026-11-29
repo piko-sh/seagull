@@ -1,0 +1,29 @@
+[
+  {
+    "Code": "Q068",
+    "Column": 1,
+    "Filename": "001_schema.up.sql",
+    "Line": 3,
+    "Message": "relation ships referenced by a foreign key does not exist",
+    "Origin": "migration",
+    "Severity": "error"
+  },
+  {
+    "Code": "Q068",
+    "Column": 1,
+    "Filename": "001_schema.up.sql",
+    "Line": 4,
+    "Message": "column name referenced by a foreign key does not exist in table harbours",
+    "Origin": "migration",
+    "Severity": "error"
+  },
+  {
+    "Code": "Q068",
+    "Column": 1,
+    "Filename": "001_schema.up.sql",
+    "Line": 6,
+    "Message": "relation docks referenced by a foreign key does not exist",
+    "Origin": "migration",
+    "Severity": "error"
+  }
+]

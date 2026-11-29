@@ -20,7 +20,7 @@ sgl describe ListBooksByAuthor
 
 The output includes its SQL, parameters, result columns and generated signature. In the [library example](../../examples/tooling/043_describe_and_schema), the nullable subtitle becomes `Null[string]`, while the author-name parameter is a non-null string.
 
-For machine-readable output or a project with several databases:
+For machine-readable output or a project with several databases, add `--format json` and `--database`.
 
 ```sh
 sgl --database library describe ListBooksByAuthor --format json
@@ -28,21 +28,23 @@ sgl --database library describe ListBooksByAuthor --format json
 
 ## Read the migration catalogue
 
+To see the schema that queries are checked against, dump the catalogue that Seagull builds from your migrations.
+
 ```sh
 sgl schema dump --format sql
 ```
 
-This prints approximate DDL for the schema the migrations describe. Use the default JSON format when you need the catalogue's structured fields.
+The SQL format prints approximate DDL for that schema. Use the default JSON format when you need the catalogue's structured fields.
 
 ## Compare with the database
 
-For SQLite or the PostgreSQL family, compare a live database with the migration catalogue:
+For SQLite or the PostgreSQL family, compare a live database with the migration catalogue.
 
 ```sh
 sgl --database library schema diff --dsn file:library.db
 ```
 
-Choose the database and connection string for your project. A matching schema exits 0; drift exits 1. In the [tested transcript](../../examples/tooling/043_describe_and_schema/transcript.txt), a changed database produces:
+Choose the database and connection string for your project. A matching schema exits 0, and drift exits 1. In the [tested transcript](../../examples/tooling/043_describe_and_schema/transcript.txt), a changed database produces this output.
 
 ```text
 + column main.books.isbn is in the database but not the migrations

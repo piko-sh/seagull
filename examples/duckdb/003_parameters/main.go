@@ -17,8 +17,8 @@
 // strip others of their rights and dignity.
 
 // Command 003_parameters applies its migrations to an in-memory DuckDB database, then
-// runs the example in example.go: a ferry timetable is filled, searched two ways, and
-// seats are booked, each query taking a Params struct named from the SQL.
+// runs the example in example.go. It fills a ferry timetable, searches it two ways and
+// books seats, and each query takes a Params struct named from the SQL.
 //
 // Run it with `go run .`, or `go run . -db example.duckdb` to keep the database in a
 // file.

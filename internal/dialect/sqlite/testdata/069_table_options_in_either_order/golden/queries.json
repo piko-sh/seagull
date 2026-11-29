@@ -7,6 +7,13 @@
     "OutputColumns": [
       {
         "Name": "name",
+        "Origin": {
+          "Column": "name",
+          "Table": {
+            "Name": "settings",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -17,6 +24,13 @@
       },
       {
         "Name": "level",
+        "Origin": {
+          "Column": "level",
+          "Table": {
+            "Name": "settings",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "bigint",
@@ -33,6 +47,13 @@
         "Kind": "none",
         "Name": "level",
         "Number": 1,
+        "Origin": {
+          "Column": "level",
+          "Table": {
+            "Name": "settings",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "bigint",
@@ -52,6 +73,13 @@
     "OutputColumns": [
       {
         "Name": "name",
+        "Origin": {
+          "Column": "name",
+          "Table": {
+            "Name": "flags",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -62,6 +90,13 @@
       },
       {
         "Name": "enabled",
+        "Origin": {
+          "Column": "enabled",
+          "Table": {
+            "Name": "flags",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "bigint",
@@ -78,6 +113,13 @@
         "Kind": "none",
         "Name": "enabled",
         "Number": 1,
+        "Origin": {
+          "Column": "enabled",
+          "Table": {
+            "Name": "flags",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "bigint",

@@ -21,7 +21,8 @@
 // a reviewed diff rather than an accident.
 //
 // A facade test lists every exported name in a Surface, each mapped to a value that
-// stands for it, and calls Check with the path of the golden file:
+// stands for it, and calls Check with the path of the golden file. A typical test looks
+// like this.
 //
 //	func TestFacadeAPI(t *testing.T) {
 //		surface := apitest.Surface{
@@ -37,13 +38,13 @@
 // interface, and a function or a constant for itself. A generic member is listed with its
 // type parameters instantiated.
 //
-// Check renders each entry through reflection, sorted by name and marked with its kind: a
+// Check renders each entry through reflection, sorted by name and marked with its kind. A
 // struct shows its exported fields, a count of its unexported ones and the methods of a
 // pointer to it, an interface shows its methods, a function its signature and any other
 // value its type.
 //
-// When a change to the surface is intended, record the golden file again and review the
-// diff:
+// When a change to the surface is intended, record the golden file again with the command
+// below and review the diff.
 //
 //	go test ./path -update-api
 //
@@ -51,6 +52,6 @@
 // registers for its own golden files. A test binary that imports apitest must not
 // register -update-api itself.
 //
-// Check is safe to call from parallel tests that use different golden files. Test-only:
-// no production code imports it.
+// Check is safe to call from parallel tests that use different golden files. It is
+// test-only, and no production code imports it.
 package apitest

@@ -7,6 +7,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "items",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "bigint",
@@ -49,6 +56,13 @@
         "Name": "threshold",
         "Nullable": true,
         "Number": 2,
+        "Origin": {
+          "Column": "stock",
+          "Table": {
+            "Name": "items",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "integer",
@@ -82,6 +96,13 @@
         "Kind": "none",
         "Name": "name",
         "Number": 5,
+        "Origin": {
+          "Column": "name",
+          "Table": {
+            "Name": "items",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -100,6 +121,13 @@
     "OutputColumns": [
       {
         "Name": "name",
+        "Origin": {
+          "Column": "name",
+          "Table": {
+            "Name": "items",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -131,6 +159,10 @@
       }
     ],
     "ReadOnly": true,
+    "RowShape": {
+      "Grouped": true,
+      "ItemsShapeRows": true
+    },
     "SQL": "-- sgl.query(name: CountBusyNames, command: many)\nSELECT name, count(*) AS total\nFROM items\nGROUP BY name\nHAVING count(*) + 1 \u003e= ?;",
     "Template": "SELECT ⟨c0:name⟩, ⟨c1 aliased:count(*)⟩ AS total\\nFROM items\\nGROUP BY name\\nHAVING count(*) + 1 \u003e= ⟨p0⟩;⟨arguments p0⟩"
   }

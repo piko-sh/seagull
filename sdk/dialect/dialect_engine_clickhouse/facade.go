@@ -35,11 +35,11 @@ type Option = clickhouse.Option
 
 // New creates the ClickHouse dialect, named clickhouse and in the clickhouse family.
 //
-// An error decoding the built-in function catalogue does not stop New: every statement
+// An error decoding the built-in function catalogue does not stop New. Every statement
 // the dialect replays or analyses reports it.
 //
-// Takes options (...Option) which set the dialect's name, the join_use_nulls and
-// group_by_use_nulls settings it assumes, and its parser limits.
+// Takes options (...Option) which set the dialect's name, the server release and the
+// join_use_nulls and group_by_use_nulls settings it assumes, and its parser limits.
 //
 // Returns dialect.Dialect which is the configured dialect.
 func New(options ...Option) dialect.Dialect {
@@ -53,7 +53,7 @@ func New(options ...Option) dialect.Dialect {
 //
 // Returns Option which applies the name.
 func WithName(name string) Option {
-	return clickhouse.WithName(name)
+	return clickhouse.Options.WithName(name)
 }
 
 // WithJoinUseNulls sets the join_use_nulls value assumed during analysis.
@@ -80,38 +80,51 @@ func WithGroupByUseNulls(enabled bool) Option {
 	return clickhouse.WithGroupByUseNulls(enabled)
 }
 
+// WithServerVersion selects the ClickHouse release used for SQL analysis.
+//
+// Supported releases are 26.0 and later. From 26.5, recursive CTEs can widen their column
+// types. Earlier releases keep the anchor types. Generator construction and
+// dialect_registry.New reject unsupported versions.
+//
+// Takes version (string) which specifies major[.minor[.patch]], or is empty for 26.8.
+//
+// Returns Option which replaces any earlier version setting.
+func WithServerVersion(version string) Option {
+	return clickhouse.Options.WithServerVersion(version)
+}
+
 // WithMaxParseDepth sets how deep a statement may nest, in subqueries, parentheses and
 // other recursive constructs, before the parser refuses it.
 //
 // Deeply nested input could otherwise overflow the goroutine stack with a fatal error
 // that no recover can catch. The default, dialect_registry.DefaultMaxParseDepth, leaves
-// realistic queries unaffected; lower it to harden against hostile input or raise it for
+// realistic queries unaffected. Lower it to harden against hostile input or raise it for
 // unusually nested generated queries. A statement that nests deeper fails with an error
 // wrapping seagull.ErrLimit.
 //
-// Takes depth (int) which is the maximum nesting depth; a value below 1 keeps the
+// Takes depth (int) which is the maximum nesting depth. A value below 1 keeps the
 // default, and one above dialect_registry.MaxParseDepthCeiling is held at the ceiling.
 //
 // Returns Option which applies the depth cap to the dialect.
 func WithMaxParseDepth(depth int) Option {
-	return clickhouse.WithMaxParseDepth(depth)
+	return clickhouse.Options.WithMaxParseDepth(depth)
 }
 
 // WithMaxTokensPerStatement sets how many tokens one statement may hold.
 //
-// The budget bounds the memory and work an adversarially long statement costs: a script
+// The budget bounds the memory and work an adversarially long statement costs. A script
 // is tokenised no further into a statement than the budget, and a statement over it that
 // the parser would walk fails with an error wrapping seagull.ErrLimit. The default,
 // dialect_registry.DefaultMaxTokensPerStatement, leaves realistic statements unaffected,
 // generated SQL with large IN lists included. A statement the parser does not walk, such
 // as a large seed INSERT inside a migration, is not refused.
 //
-// Takes limit (int) which is the maximum token count; a value below 1 keeps the default,
+// Takes limit (int) which is the maximum token count. A value below 1 keeps the default,
 // and one above dialect_registry.MaxTokensPerStatementCeiling is held at the ceiling.
 //
 // Returns Option which applies the token budget to the dialect.
 func WithMaxTokensPerStatement(limit int) Option {
-	return clickhouse.WithMaxTokensPerStatement(limit)
+	return clickhouse.Options.WithMaxTokensPerStatement(limit)
 }
 
 // WithMaxTypeParseDepth sets the maximum wrapper nesting the type-name parser accepts.
@@ -119,10 +132,10 @@ func WithMaxTokensPerStatement(limit int) Option {
 // Type names such as Array(Array(Tuple(...))) are parsed recursively, so unbounded
 // nesting would otherwise exhaust the goroutine stack. The default is also the most it
 // can be, dialect.MaxTypeDepth, the depth to which Seagull follows a type's parts, such
-// as when it checks that clickhouse-go can read a result; lower it to harden against
+// as when it checks that clickhouse-go can read a result. Lower it to harden against
 // hostile input. A type that nests deeper fails with an error wrapping seagull.ErrLimit.
 //
-// Takes depth (int) which is the maximum wrapper nesting; a value below 1 keeps the
+// Takes depth (int) which is the maximum wrapper nesting. A value below 1 keeps the
 // default, and one above dialect.MaxTypeDepth is held at dialect.MaxTypeDepth.
 //
 // Returns Option which applies the type depth cap to the dialect.

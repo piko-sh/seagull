@@ -30,7 +30,7 @@ import (
 // run adds two tasks, completes the first and lists them all, through the methods sgl
 // generated from db/queries/tasks.sql.
 //
-// The code is what it would be on PostgreSQL; the differences are in the database.
+// The code is what it would be on PostgreSQL, and the differences are in the database.
 // CockroachDB fills id with unique_rowid(), a large int64 built from the time and the
 // node, so IDs are neither 1 and 2 nor the same from one run to the next, and the list
 // prints titles instead. CockroachDB uses SERIALIZABLE isolation by default and may abort

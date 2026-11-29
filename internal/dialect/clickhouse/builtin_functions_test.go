@@ -615,7 +615,7 @@ func TestBuiltinFunctionCatalogueKeepsEverySignature(t *testing.T) {
 	}
 
 	require.Len(t, functions, 1416)
-	require.Equal(t, 1573, signatures)
+	require.Equal(t, 1572, signatures)
 }
 
 func TestBuiltinFunctionsKeepTheirSpellingUnderALowerCasedKey(t *testing.T) {
@@ -637,7 +637,7 @@ func TestBuiltinFunctionsKeepTheirSpellingUnderALowerCasedKey(t *testing.T) {
 func TestBuiltinFunctionsIgnoreExtraTypes(t *testing.T) {
 	t.Parallel()
 
-	engine := New(WithExtraTypes(map[string]sqlmodel.SQLType{
+	engine := New(Options.WithExtraTypes(map[string]sqlmodel.SQLType{
 		"String": sqlmodel.NewSQLType(sqlmodel.TypeCategoryText, "CustomString"),
 	}))
 
@@ -835,7 +835,7 @@ func TestExtraFunctionRegistrationsFileSignaturesAsTheirMethodSays(t *testing.T)
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
 
-			engine := New(WithExtraFunctions(testCase.register))
+			engine := New(Options.WithExtraFunctions(testCase.register))
 			require.NoError(t, engine.initErr)
 			signatures := engine.BuiltinFunctions().Functions[testCase.key]
 			require.Len(t, signatures, 1)

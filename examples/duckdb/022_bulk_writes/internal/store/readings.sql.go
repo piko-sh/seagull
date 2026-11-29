@@ -26,11 +26,15 @@ func (queries *Queries) RecordReadings(ctx context.Context, params []RecordReadi
 		return nil
 	}
 	if db, owns := queries.writer.(*sql.DB); owns {
-		appended, _, err := sglDuckDBAppend(ctx, db, len(params), 16383, func(conn driver.Conn) (sglDuckDBAppender, error) {
+		appended, _, err := sglDuckDBAppend(ctx, db, len(params), 16383, 4, func(conn driver.Conn) (sglDuckDBAppender, error) {
 			return duckdb.NewAppenderWithColumns(conn, "", "", "readings", []string{"station", "minute", "height_cm", "note"})
-		}, func(appender sglDuckDBAppender, checker driver.NamedValueChecker, index int) error {
+		}, func(appender sglDuckDBAppender, checker driver.NamedValueChecker, index int, values []driver.Value) error {
 			item := &params[index]
-			return sglDuckDBAppendRow(appender, checker, item.Station, item.Minute, item.HeightCm, item.Note)
+			values[0] = item.Station
+			values[1] = int64(item.Minute)
+			values[2] = int64(item.HeightCm)
+			values[3] = item.Note
+			return sglDuckDBAppendRow(appender, checker, values)
 		})
 		if err != nil {
 			return err
@@ -39,31 +43,46 @@ func (queries *Queries) RecordReadings(ctx context.Context, params []RecordReadi
 			return nil
 		}
 	}
+	var query string
 	for offset := 0; offset < len(params); offset += 16383 {
 		end := min(offset+16383, len(params))
 		chunk := params[offset:end]
-		args := make([]any, 0, len(chunk)*4)
-		var values strings.Builder
-		values.Grow(64 + len(chunk)*34)
-		values.WriteString(recordReadingsSQL[:63])
-		for i, item := range chunk {
-			if i > 0 {
-				values.WriteString(", ")
+		args := make([]any, len(chunk)*4)
+		sglBulkColumn(args, chunk, 0, 4, func(item RecordReadingsParams) string {
+			return item.Station
+		})
+		sglBulkColumn(args, chunk, 1, 4, func(item RecordReadingsParams) int32 {
+			return item.Minute
+		})
+		sglBulkColumn(args, chunk, 2, 4, func(item RecordReadingsParams) int32 {
+			return item.HeightCm
+		})
+		sglBulkColumn(args, chunk, 3, 4, func(item RecordReadingsParams) Null[string] {
+			return item.Note
+		})
+		if offset == 0 || len(chunk) < 16383 {
+			var values strings.Builder
+			values.Grow(64 + len(chunk)*34)
+			values.WriteString(recordReadingsSQL[:63])
+			for i := range chunk {
+				if i > 0 {
+					values.WriteString(", ")
+				}
+				var digits [20]byte
+				values.WriteString("($")
+				values.Write(strconv.AppendInt(digits[:0], int64(i*4+1), 10))
+				values.WriteString(", $")
+				values.Write(strconv.AppendInt(digits[:0], int64(i*4+2), 10))
+				values.WriteString(", $")
+				values.Write(strconv.AppendInt(digits[:0], int64(i*4+3), 10))
+				values.WriteString(", $")
+				values.Write(strconv.AppendInt(digits[:0], int64(i*4+4), 10))
+				values.WriteString(")")
 			}
-			var digits [20]byte
-			values.WriteString("($")
-			values.Write(strconv.AppendInt(digits[:0], int64(i*4+1), 10))
-			values.WriteString(", $")
-			values.Write(strconv.AppendInt(digits[:0], int64(i*4+2), 10))
-			values.WriteString(", $")
-			values.Write(strconv.AppendInt(digits[:0], int64(i*4+3), 10))
-			values.WriteString(", $")
-			values.Write(strconv.AppendInt(digits[:0], int64(i*4+4), 10))
-			values.WriteString(")")
-			args = append(args, item.Station, item.Minute, item.HeightCm, item.Note)
+			values.WriteString(recordReadingsSQL[79:])
+			query = values.String()
 		}
-		values.WriteString(recordReadingsSQL[79:])
-		if _, err := queries.writer.ExecContext(ctx, values.String(), args...); err != nil {
+		if _, err := queries.writer.ExecContext(ctx, query, args...); err != nil {
 			return err
 		}
 	}

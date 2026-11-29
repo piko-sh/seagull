@@ -68,7 +68,7 @@ type RecordLandingRow struct {
 
 func (queries *Queries) RecordLanding(ctx context.Context, params RecordLandingParams) (RecordLandingRow, error) {
 	var row RecordLandingRow
-	err := queries.writer.QueryRowContext(ctx, recordLandingSQL, params.Species, params.Quay, params.Boxes, params.Fish, params.WeightG, params.LengthCm, params.WaterTemp, params.OnIce, params.LandedAt, params.LandedOn, params.CatchID, params.AuctionLot, sglNonNil(params.Tag), params.Notes).Scan(&row.ID)
+	err := queries.writer.QueryRowContext(ctx, recordLandingSQL, params.Species, params.Quay, params.Boxes, params.Fish, params.WeightG, params.LengthCm, sglDuckDBFloat32(params.WaterTemp), params.OnIce, params.LandedAt, params.LandedOn, params.CatchID, params.AuctionLot, sglNonNil(params.Tag), params.Notes).Scan(&row.ID)
 	if err != nil {
 		return RecordLandingRow{}, err
 	}

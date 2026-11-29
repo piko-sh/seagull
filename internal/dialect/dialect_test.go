@@ -60,10 +60,12 @@ func TestInfoCloneKeepsNilCollectionsNilAndCopiesValues(t *testing.T) {
 		{
 			name: "populated",
 			info: dialect.Info{
-				Name:             "probe",
-				Drivers:          []string{"example.com/driver"},
+				Facts: dialect.Facts{
+					Name:    "probe",
+					Drivers: []string{"example.com/driver"},
+					Filters: dialect.FilterSyntax{Operators: []string{"@>"}, JSONPathFunctions: nil, Casts: nil, CastTypes: nil},
+				},
 				SchemaSearchPath: []string{"public", "extra"},
-				Filters:          dialect.FilterSyntax{Operators: []string{"@>"}, JSONPathFunctions: nil, Casts: nil, CastTypes: nil},
 			},
 		},
 	}

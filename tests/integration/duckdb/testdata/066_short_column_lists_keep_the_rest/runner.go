@@ -25,11 +25,9 @@ func main() {
 	defer database.Close()
 	database.SetMaxOpenConns(1)
 	ctx := context.Background()
-	for _, statement := range []string{
-		`CREATE TABLE items (id BIGINT NOT NULL, label VARCHAR NOT NULL, note VARCHAR)`,
-		`CREATE VIEW renamed_items (item_id) AS SELECT id, label, note FROM items`,
+	for _, statement := range append(caseMigrations,
 		`INSERT INTO items VALUES (1, 'first', NULL), (2, 'second', 'kept')`,
-	} {
+	) {
 		if _, err := database.ExecContext(ctx, statement); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)

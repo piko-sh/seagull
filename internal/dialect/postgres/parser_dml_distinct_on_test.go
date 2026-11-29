@@ -45,13 +45,13 @@ func TestCheckDistinctOnOrderMatchesTheLeadingOrderByKeys(t *testing.T) {
 		{
 			name:        "an expression key matching columns only",
 			sql:         "SELECT DISTINCT ON (lower(name)) name FROM users ORDER BY lower(name), id",
-			options:     []Option{WithDistinctOnColumnsOnly()},
+			options:     []Option{WithFlavour(Flavour{DistinctOnColumnsOnly: true})},
 			wantRefusal: true,
 		},
 		{
 			name:    "a column key matching columns only",
 			sql:     "SELECT DISTINCT ON (name) name FROM users ORDER BY name, id",
-			options: []Option{WithDistinctOnColumnsOnly()},
+			options: []Option{WithFlavour(Flavour{DistinctOnColumnsOnly: true})},
 		},
 	}
 

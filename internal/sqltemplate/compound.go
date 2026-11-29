@@ -24,25 +24,17 @@ import (
 )
 
 const (
-	// rowsWrapOpen opens the derived table a statement is wrapped in.
-	rowsWrapOpen = "SELECT * FROM ("
+	// rowsAlias names the native result of a derived table.
+	rowsAlias = "result_rows"
 
-	// rowsWrapClose closes the derived table, whose rows a builder filters, orders and
+	// rowsFrom introduces a derived table whose rows are projected.
+	rowsFrom = "SELECT * FROM "
+
+	// rowsAliasClause names the derived table, whose rows a builder filters, orders and
 	// limits. Its alias holds no generator vocabulary, so a preset's own prefix is the only
 	// one its generated code names.
-	rowsWrapClose = ") AS result_rows"
+	rowsAliasClause = " AS " + rowsAlias
 )
-
-// wrapsCompound reports whether a builder query's compound statement is wrapped in a
-// derived table before the builder orders or limits it. Some dialects apply an ORDER BY
-// or limit written after a compound statement to its last branch alone.
-//
-// Returns bool which is true when the statement is wrapped.
-func (b *builder) wrapsCompound() bool {
-	query := b.input.Query
-	return (query.IsDynamic || query.DynamicRuntime) && len(b.input.Analysis.CompoundBranches) > 0 &&
-		b.input.Info != nil && b.input.Info.Pagination.CompoundBindsLastBranch
-}
 
 // wrappedCompound writes the template of a wrapped compound statement. The statement
 // keeps its own ORDER BY and limit inside the derived table, and the builder's ordering
@@ -67,7 +59,7 @@ func (b *builder) wrappedCompound(root *node) ([]sqlmodel.SQLSegment, bool) {
 // Returns []sqlmodel.SQLSegment which holds the segments.
 // Returns bool which is false when the segments cannot be written.
 func (b *builder) wrappedRows(root *node, places ...sqlmodel.SQLSegmentKind) ([]sqlmodel.SQLSegment, bool) {
-	segments, trailing, ok := b.wrapStatement(root, rowsWrapOpen, b.derivedOrderLimit(), places)
+	segments, trailing, ok := b.wrapStatement(root, rowsFrom, b.derivedOrderLimit(), places)
 	if !ok {
 		return nil, false
 	}
@@ -84,8 +76,12 @@ func (b *builder) wrappedRows(root *node, places ...sqlmodel.SQLSegmentKind) ([]
 // Returns []sqlmodel.SQLSegment which holds the segments.
 // Returns bool which is false when the segments cannot be written.
 func (b *builder) derivedCount(root *node, places ...sqlmodel.SQLSegmentKind) ([]sqlmodel.SQLSegment, bool) {
-	segments, _, ok := b.wrapStatement(root, countWrapOpen, "", places)
-	return segments, ok
+	segments, _, ok := b.wrapStatement(root, countFrom, "", places)
+	if !ok || b.derivedEnd() == b.statementEnd() {
+		return segments, ok
+	}
+	trailing, ok := b.segmentsWithin(root, ast.Span{Start: b.derivedEnd(), End: b.statementEnd()}, nativeTreatment)
+	return append(segments, trailing...), ok
 }
 
 // wrapStatement writes what precedes the statement, open, the statement with its own
@@ -104,7 +100,7 @@ func (b *builder) derivedCount(root *node, places ...sqlmodel.SQLSegmentKind) ([
 // Returns ok (bool) which is false when the segments cannot be written.
 func (b *builder) wrapStatement(root *node, open, limit string, places []sqlmodel.SQLSegmentKind) (
 	segments, trailing []sqlmodel.SQLSegment, ok bool) {
-	start, end := b.statement.Location, b.statementEnd()
+	start, end := b.statement.Location, b.derivedEnd()
 	split := end
 	if limit != "" {
 		split = b.placeBefore(b.spans.Locking, b.spans.Trailing)
@@ -112,19 +108,29 @@ func (b *builder) wrapStatement(root *node, open, limit string, places []sqlmode
 	leading, leadingOK := b.segmentsWithin(root, ast.Span{Start: root.span.Start, End: start}, nil)
 	head, headOK := b.segmentsWithin(root, ast.Span{Start: start, End: split}, countTreatment)
 	tail, tailOK := b.segmentsWithin(root, ast.Span{Start: split, End: end}, countTreatment)
-	trailing, trailingOK := b.segmentsWithin(root, ast.Span{Start: end, End: root.span.End}, countTreatment)
+	trailing, trailingOK := b.segmentsWithin(root, ast.Span{Start: end, End: root.span.End}, resultTailTreatment)
 	if !leadingOK || !headOK || !tailOK || !trailingOK {
 		return nil, nil, false
 	}
-	segments = appendText(leading, open)
-	segments = append(segments, head...)
-	segments = appendText(segments, limit)
-	segments = append(segments, tail...)
-	segments = appendText(trimTrailingSpace(segments), rowsWrapClose)
+	inner := append(appendText(head, limit), tail...)
+	segments = append(appendText(leading, open), derivedTable(trimTrailingSpace(inner), rowsAliasClause))
 	for _, kind := range places {
 		segments = append(segments, placeSegment(kind))
 	}
 	return segments, trailing, true
+}
+
+// derivedTable marks the complete native query that an outer projection or count reads.
+//
+// Takes query ([]sqlmodel.SQLSegment) which holds the inner statement.
+// Takes alias (string) which is the alias clause as written after the closing
+// parenthesis.
+//
+// Returns sqlmodel.SQLSegment which preserves the scope boundary when rendering.
+func derivedTable(query []sqlmodel.SQLSegment, alias string) sqlmodel.SQLSegment {
+	segment := placeSegment(sqlmodel.SegmentWrap)
+	segment.Text, segment.Children = alias, query
+	return segment
 }
 
 // derivedOrderLimit returns the limit written inside the derived table so the engine

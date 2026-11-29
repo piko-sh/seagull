@@ -14,7 +14,7 @@ Run Seagull's checks before compiling the application so a SQL change cannot lea
 
 ## Add the checks to the build
 
-Run these commands from the directory containing `sgl.yaml`:
+Run these commands from the directory containing `sgl.yaml`.
 
 ```sh
 go tool sgl config validate
@@ -24,19 +24,17 @@ go tool sgl generate --check --diff
 go test ./...
 ```
 
-`generate --check` writes nothing. It exits 1 when files differ, and `--diff` shows the change. Regenerate locally, review the SQL and generated API together, then commit the output.
-
-`vet --strict` also fails on warnings. If an upgrade adds a diagnostic, resolve it or review the new behaviour before updating the pinned version.
+`vet --strict` fails on warnings as well as errors. `generate --check` writes nothing but exits 1 when the committed files differ from fresh output, and `--diff` shows the change. If it fails, regenerate locally, review the SQL and generated API together, then commit the output.
 
 ## Report findings to the CI service
 
-For GitHub Actions annotations, use:
+For GitHub Actions annotations, use the `github` format.
 
 ```sh
 go tool sgl vet --strict --format github
 ```
 
-For a service that consumes SARIF, write the same findings to an artefact:
+For a service that consumes SARIF, write the same findings to an artefact.
 
 ```sh
 go tool sgl vet --strict --format sarif > seagull.sarif
@@ -46,6 +44,6 @@ Configure that service to collect the file even when vet fails. The [CI example 
 
 ## Test execution separately
 
-Run the application's database tests against a disposable database with the expected migrations applied. Generation checks SQL and types; the tests check execution through the real driver.
+Run the application's database tests against a disposable database with the expected migrations applied. Generation checks SQL and types, and the tests check execution through the real driver.
 
 A generation run can write a partial package when one query has an error, then exit 1. Keep the failure visible in CI. When the CI system cancels a job, it sends `sgl` SIGTERM and `sgl` exits 143 rather than the 130 of Ctrl-C, so a script that treats 130 as an interrupted run should accept both. See [troubleshooting](troubleshoot.md) for query errors and [the CLI reference](../reference/cli.md#exit-codes) for exit statuses.

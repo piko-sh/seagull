@@ -219,6 +219,7 @@ linters:
             - "!**/tests/integration/**"
           allow:
             - seagull.sh/seagull/internal/apitest
+            - seagull.sh/seagull/internal/helpergen
             - seagull.sh/seagull/internal/leakcheck
             - seagull.sh/seagull/internal/logging
             - seagull.sh/seagull/internal/panicguard
@@ -241,6 +242,21 @@ linters:
           deny:
             - pkg: seagull.sh/seagull/internal
               desc: an integration suite uses the facades, and of the internal packages only the test tooling, the dialect facts kit and the seed executor
+        corpus-reducer-reads-only-saved-formats:
+          list-mode: lax
+          files:
+            - "**/cmd/internal/fuzztool/corpus/candidates.go"
+          allow:
+            - seagull.sh/seagull/internal/testkit/fuzzversions$
+          deny:
+            - pkg: seagull.sh/seagull/internal/testkit
+              desc: reducing a saved input reads the test model's format without linking any oracle
+            - pkg: seagull.sh/seagull/internal/apitest
+              desc: the reducer is independent of API snapshots
+            - pkg: seagull.sh/seagull/internal/dialect
+              desc: the reducer is independent of production dialects and conformance tests
+            - pkg: seagull.sh/seagull/internal/emit
+              desc: the reducer is independent of emitters and conformance tests
         test-tooling-only-in-tests:
           list-mode: lax
           files:
@@ -251,6 +267,7 @@ linters:
             - "!**/internal/dialect/dialecttest/**"
             - "!**/internal/emit/emittest/**"
             - "!**/sdk/emit/emit_testkit/**"
+            - "!**/cmd/internal/fuzztool/corpus/candidates.go"
           deny:
             - pkg: seagull.sh/seagull/internal/testkit
               desc: the test kit is for tests only
@@ -537,6 +554,13 @@ linters:
       - path: testdata/
         linters: [ revive ]
         text: "line-length-limit|file-length-limit|function-length|argument-limit|function-result-limit|cyclomatic|cognitive-complexity|max-public-structs|max-control-nesting|empty-lines|superfluous-else|early-return|indent-error-flow|unnecessary-stmt|var-declaration|comment-spacings|use-any|increment-decrement|bare-return|bool-literal-in-expr|empty-block|var-naming|receiver-naming|error-naming|exported|package-comments|package-directory-mismatch|time-naming|unhandled-error|error-strings|blank-imports|dot-imports|unused-parameter|unused-receiver|confusing-results|unexported-return|modifies-parameter|confusing-naming|modifies-value-receiver|add-constant|use-slices-sort|epoch-naming|use-errors-new|use-fmt-print|unnecessary-format|unnecessary-if|if-return|useless-break|redundant-import-alias|redundant-build-tag|redundant-test-main-exit|inefficient-map-lookup|time-date|range|optimize-operands-order|context-as-argument"
+
+      - path: internal/helpergen/tpl_[^/]+\.go$
+        linters: [ revive ]
+        text: "add-constant|function-length|line-length-limit"
+
+      - path: internal/helpergen/tpl_[^/]+\.go$
+        linters: [ dupl ]
 
       - linters: [ decorder ]
         text: "var must not be placed after var"

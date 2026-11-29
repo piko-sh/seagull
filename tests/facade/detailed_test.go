@@ -31,8 +31,47 @@ import (
 	"seagull.sh/seagull"
 	"seagull.sh/seagull/sdk/dialect/dialect_engine_sqlite"
 	"seagull.sh/seagull/sdk/emit"
+	"seagull.sh/seagull/sdk/emit/emit_driver_databasesql"
 	"seagull.sh/seagull/sdk/observe"
 )
+
+type checkingDriver interface {
+	emit.EmitterPort
+	emit.CheckerPort
+}
+
+type decoratedSQL struct {
+	checkingDriver
+	checks int
+	writes int
+}
+
+func (e *decoratedSQL) Check(request *emit.Request) []emit.Problem {
+	e.checks++
+	return append(e.checkingDriver.Check(request), emit.Problem{Code: "WRAPPED", Message: "decorator checked the request", Severity: seagull.SeverityWarning})
+}
+
+func (e *decoratedSQL) Emit(ctx context.Context, request *emit.Request) ([]emit.GeneratedFile, error) {
+	e.writes++
+	return e.checkingDriver.Emit(ctx, request)
+}
+
+func TestGenerationHonoursTheMethodsOfAnEmbeddedEmitter(t *testing.T) {
+	t.Parallel()
+	wrapped, ok := emit_driver_databasesql.New().(checkingDriver)
+	require.True(t, ok)
+	driver := &decoratedSQL{checkingDriver: wrapped}
+	generator, err := seagull.New(dialect_engine_sqlite.New(), seagull.WithEmitter(driver))
+	require.NoError(t, err)
+	result, err := generator.Generate(t.Context(), tasksInput)
+	require.NoError(t, err)
+	require.NoError(t, result.Err())
+	require.NotEmpty(t, result.Files)
+	require.Len(t, result.Diagnostics, 1)
+	require.Equal(t, "WRAPPED", result.Diagnostics[0].Code)
+	require.Equal(t, 1, driver.checks)
+	require.Equal(t, 1, driver.writes)
+}
 
 type detailedChecker struct {
 	checks, emissions int
@@ -85,12 +124,16 @@ func TestGenerateDetailedMatchesSeparatePasses(t *testing.T) {
 			require.NoError(t, err)
 			result, err := generator.Generate(t.Context(), input)
 			require.NoError(t, err)
-			report, err := generator.Vet(t.Context(), input)
+			report, err := generator.Analyser().Analyse(t.Context(), input.AnalysisInput)
 			require.NoError(t, err)
 			catalogue, diagnostics, err := generator.Catalogue(t.Context(), input)
 			require.NoError(t, err)
 			require.Equal(t, result, details.Result)
-			require.Equal(t, report, details.Report)
+			require.Len(t, details.QueryNames, len(result.Methods))
+			for query, method := range result.Methods {
+				require.Equal(t, method, details.QueryNames[query].Method)
+			}
+			require.Equal(t, report, details.Analysis)
 			require.Equal(t, catalogue, details.Catalogue)
 			require.Equal(t, diagnostics, details.CatalogueDiagnostics)
 		})
@@ -113,7 +156,7 @@ func TestGenerateDetailedPreservesFirstCheckerPass(t *testing.T) {
 	}
 	other, err := seagull.New(dialect_engine_sqlite.New(), seagull.WithEmitter(new(detailedChecker)), seagull.WithSkipFailingQueries())
 	require.NoError(t, err)
-	report, err := other.Vet(t.Context(), tasksInput)
+	report, err := other.Check(t.Context(), tasksInput)
 	require.NoError(t, err)
 	require.Equal(t, report, details.Report)
 }
@@ -137,6 +180,11 @@ func TestGenerateDetailedOwnsReturnedDataAndUsesOneAnalysis(t *testing.T) {
 	}
 	details.Catalogue.Schemas["main"].Tables["tasks"].Columns[0].Name = "changed catalogue"
 	details.Report.Queries[0].OutputColumns[0].Name = "changed report"
+	name := details.Report.Queries[0].Name
+	fields := details.QueryNames[name].ColumnFields
+	require.NotEmpty(t, fields)
+	originalField := fields[0]
+	fields[0] = "ChangedField"
 	details.Result.Files[0].Content[0] = '!'
 	again, err := generator.GenerateDetailed(t.Context(), input)
 	require.NoError(t, err)
@@ -144,6 +192,7 @@ func TestGenerateDetailedOwnsReturnedDataAndUsesOneAnalysis(t *testing.T) {
 	require.Equal(t, "id", again.Catalogue.Schemas["main"].Tables["tasks"].Columns[0].Name)
 	require.NotEqual(t, "changed report", again.Report.Queries[0].OutputColumns[0].Name)
 	require.NotEqual(t, byte('!'), again.Result.Files[0].Content[0])
+	require.Equal(t, originalField, again.QueryNames[name].ColumnFields[0])
 }
 
 func TestGenerateDetailedFatalErrors(t *testing.T) {

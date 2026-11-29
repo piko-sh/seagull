@@ -37,7 +37,7 @@ import (
 const schemaUsage = `Usage: %[1]s schema dump [--from-db DSN] [--format json|sql] | %[1]s schema diff [--dsn DSN]
 
 Subcommands:
-  dump  Print the schema the migrations build, or one read from a live database
+  dump  Print the configured schema, or read it from a live database
   diff  Compare a live database with the schema the migrations build
 
 Run "%[1]s schema <subcommand> -h" for its flags.
@@ -142,7 +142,7 @@ func (inv *invocation) runSchema(ctx context.Context, arguments []string) int {
 // Returns schemaDump which is the printed form of the catalogue.
 // Returns error when the catalogue cannot be built.
 func (inv *invocation) dumpDatabase(ctx context.Context, loaded *project, selected *config.Database, fromDB string) (schemaDump, error) {
-	opened, err := inv.openSession(ctx, loaded, selected, sessionOptions{observer: nil, schemaDSN: fromDB, migrationsOnly: false})
+	opened, err := inv.openSession(ctx, loaded, selected, sessionOptions{schemaDSN: fromDB, migrationsOnly: false})
 	if err != nil {
 		return schemaDump{}, err
 	}
@@ -169,7 +169,7 @@ func (inv *invocation) dumpDatabase(ctx context.Context, loaded *project, select
 func (inv *invocation) runSchemaDump(ctx context.Context, arguments []string) int {
 	flags := inv.newFlags("schema dump", "schema dump [--from-db DSN] [--format json|sql] [--database name]")
 	database := flags.String(databaseFlag, inv.database, "dump only the `name`d database")
-	fromDB := flags.String("from-db", "", "introspect the live database at this `DSN` instead of replaying the migrations")
+	fromDB := flags.String("from-db", "", "introspect the live database at this `DSN` in place of the configured schema source")
 	format := flags.String("format", formatJSON, "output format: json or sql")
 	positional, status, proceed := flags.parse(arguments)
 	if !proceed {

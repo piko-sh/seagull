@@ -7,6 +7,12 @@
     "Filename": "items.sql",
     "Line": 8,
     "Message": "unknown function \"some_unknown_function\"",
-    "Severity": "warning"
+    "Origin": "query",
+    "Severity": "warning",
+    "Subject": {
+      "Kind": "function",
+      "Name": "some_unknown_function",
+      "Reason": "unknown"
+    }
   }
 ]

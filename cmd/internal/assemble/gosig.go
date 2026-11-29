@@ -154,9 +154,9 @@ func (index *GoIndex) Constant(name string) (string, bool) {
 	return value, found
 }
 
-// SentConstant finds the constant holding the SQL a method sends: the first package-level
-// string constant its body names, where a field or method name after a dot does not
-// count.
+// SentConstant finds the constant holding the SQL a method sends. It is the first
+// package-level string constant the method's body names, not counting a field or method
+// name after a dot.
 //
 // Takes method (*ast.FuncDecl) which is searched.
 //
@@ -168,9 +168,10 @@ func (index *GoIndex) SentConstant(method *ast.FuncDecl) string {
 	return firstReference(method.Body, index.constants)
 }
 
-// BuilderConstant finds the constant a runtime-built query's builder sends: the one the
-// named method of the builder type the query's method returns names, such as the query
-// BuilderQueryMethod or the count query BuilderCountMethod assembles.
+// BuilderConstant finds the constant a runtime-built query's builder sends. It is the
+// constant named in one method of the builder type that the query's method returns, such
+// as BuilderQueryMethod, which assembles the query, or BuilderCountMethod, which
+// assembles the count query.
 //
 // Takes method (*ast.FuncDecl) which is the query's method.
 // Takes builderMethod (string) which names the builder method to search.
@@ -194,8 +195,8 @@ func (index *GoIndex) BuilderConstant(method *ast.FuncDecl, builderMethod string
 }
 
 // Signature prints a query's generated method and the struct types its parameters and
-// results use, as Go source: each type declaration, then the method's declaration without
-// its body.
+// results use, as Go source. It prints each type declaration, then the method's
+// declaration without its body.
 //
 // Takes name (string) which is the method's name.
 //
@@ -222,9 +223,9 @@ func (index *GoIndex) Signature(name string) string {
 	return buffer.String()
 }
 
-// SQLConst finds the SQL a query's generated method runs: the first package-level string
-// constant its body refers to or, for a runtime-built query whose method only returns its
-// builder, the first one the builder's BuilderQueryMethod refers to.
+// SQLConst finds the SQL a query's generated method runs. It is the first package-level
+// string constant the method's body refers to or, for a runtime-built query whose method
+// only returns its builder, the first one the builder's BuilderQueryMethod refers to.
 //
 // Takes name (string) which is the method's name.
 //

@@ -221,8 +221,8 @@ func (response *Response) redact(connection string) {
 	response.Panic = redactConnection(response.Panic, connection)
 }
 
-// Exchange runs one model and validates the complete response envelope.
-// A worker must call Exchange and Close sequentially on a process.
+// Exchange runs one model and validates the complete response envelope. A worker must
+// call Exchange and Close sequentially on a process.
 //
 // Takes connection (string) which names the isolated database.
 // Takes data ([]byte) which contains the versioned independent model.
@@ -239,7 +239,8 @@ func (process *Process) Exchange(ctx context.Context, connection string, data []
 //
 // Returns error when the helper exits unsuccessfully or cannot be reaped.
 //
-// Concurrency: The worker calls Close after its last exchange.
+// Spawns a goroutine to wait for the helper, and the worker calls Close after its last
+// exchange.
 func (process *Process) Close() error {
 	if process.closed {
 		return nil

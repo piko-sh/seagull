@@ -19,6 +19,12 @@
                 "Category": "integer",
                 "EngineName": "int",
                 "Width": 32
+              },
+              "Source": {
+                "Column": "id",
+                "Table": {
+                  "Name": "items"
+                }
               }
             },
             {
@@ -31,6 +37,12 @@
               "SQLType": {
                 "Category": "text",
                 "EngineName": "text"
+              },
+              "Source": {
+                "Column": "label",
+                "Table": {
+                  "Name": "items"
+                }
               }
             },
             {
@@ -46,6 +58,12 @@
                 "EngineName": "decimal",
                 "Precision": 10,
                 "Scale": 2
+              },
+              "Source": {
+                "Column": "price",
+                "Table": {
+                  "Name": "items"
+                }
               }
             }
           ],
@@ -63,7 +81,6 @@
             {
               "GeneratedKind": "none",
               "Name": "id",
-              "Nullable": true,
               "Origin": {
                 "Filename": "001_schema.up.sql",
                 "Statement": 3

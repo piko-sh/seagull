@@ -28,7 +28,7 @@ import (
 )
 
 const (
-	// yieldArguments is how many arguments an iterator's yield takes: a row and an error.
+	// yieldArguments is how many arguments an iterator's yield takes, a row and an error.
 	yieldArguments = 2
 
 	// pairResults is how many results a method returning a value beside its error has.
@@ -77,10 +77,11 @@ func (labeller *errorLabeller) visit(block *ast.BlockStmt, nested bool) {
 	})
 }
 
-// labelReturn labels the error a return statement hands back: its last value, or, for a
-// method returning a value beside its error from one call, the call's error.
+// labelReturn labels the error a return statement hands back. That error is its last
+// value, or, for a method returning a value beside its error from one call, the call's
+// error.
 //
-// Takes statement (*ast.ReturnStmt) which is the statement; it is changed in place.
+// Takes statement (*ast.ReturnStmt) which is the statement, and is changed in place.
 func (labeller *errorLabeller) labelReturn(statement *ast.ReturnStmt) {
 	switch {
 	case len(statement.Results) == labeller.results:
@@ -102,7 +103,7 @@ func (labeller *errorLabeller) labelReturn(statement *ast.ReturnStmt) {
 
 // labelYield labels the error a stream's iterator yields beside a row.
 //
-// Takes call (*ast.CallExpr) which is a call; only a call of yield is changed.
+// Takes call (*ast.CallExpr) which is a call. Only a call of yield is changed.
 func (labeller *errorLabeller) labelYield(call *ast.CallExpr) {
 	function, isIdent := call.Fun.(*ast.Ident)
 	if !isIdent || function.Name != identYield || len(call.Args) != yieldArguments {
@@ -113,8 +114,8 @@ func (labeller *errorLabeller) labelYield(call *ast.CallExpr) {
 	}
 }
 
-// settled reports whether an error expression needs no label: nil, or a call already
-// labelling one.
+// settled reports whether an error expression needs no label, as for nil, or a call
+// already labelling one.
 //
 // Takes failure (ast.Expr) which is the expression.
 //
@@ -143,15 +144,17 @@ func (labeller *errorLabeller) settled(failure ast.Expr) bool {
 
 // LabelErrors makes a generated method return every error it meets labelled with a name,
 // through the package's sglWrapError and sglWrapResult helpers, so errors.Is still finds
-// the error beneath: the error each return statement of the method's own body hands back,
-// nil left alone, and the error a stream's iterator yields.
+// the error beneath.
+//
+// It labels the error each return statement of the method's own body hands back, nil left
+// alone, and the error a stream's iterator yields.
 //
 // An error already labelled, such as a batch's naming the row its statement starts at, is
 // left as it is.
 //
 // Takes vocabulary (gogen.Vocabulary) which names the helpers and the error prefix.
 // Takes name (string) which names the method in the label, after the error prefix.
-// Takes declaration (*ast.FuncDecl) which is the method; it is changed in place.
+// Takes declaration (*ast.FuncDecl) which is the method, and is changed in place.
 func LabelErrors(vocabulary gogen.Vocabulary, name string, declaration *ast.FuncDecl) {
 	if declaration == nil || declaration.Body == nil {
 		return

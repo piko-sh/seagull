@@ -30,6 +30,7 @@ import (
 	"seagull.sh/seagull/internal/dialect/ast"
 	"seagull.sh/seagull/internal/dialect/dialectkit"
 	"seagull.sh/seagull/internal/dialect/postgres/pgext"
+	"seagull.sh/seagull/internal/sqlmodel"
 )
 
 type viewLikeExtension struct{}
@@ -43,7 +44,7 @@ func (viewLikeExtension) Classify(tokens []pgext.Token) statementKind {
 	return statementKindFoobar
 }
 
-func (viewLikeExtension) Parse(p pgext.ParserContext, _ statementKind) (*ast.CatalogueMutation, error) {
+func (viewLikeExtension) Parse(p pgext.ParserContext, _ statementKind) (*ast.SchemaChange, error) {
 	p.Advance()
 	p.Advance()
 	_, name, err := p.ParseQualifiedName()
@@ -53,8 +54,8 @@ func (viewLikeExtension) Parse(p pgext.ParserContext, _ statementKind) (*ast.Cat
 	if expectErr := p.ExpectKeyword("AS"); expectErr != nil {
 		return nil, expectErr
 	}
-	mutation := ast.NewCatalogueMutation(ast.MutationCreateView, "", name)
-	mutation.ViewDefinition, _ = p.AnalyseViewBody(nil)
+	mutation := ast.NewSchemaChange(&ast.CreateView{View: sqlmodel.TableName{Schema: "", Name: name}})
+	mutation.Op.(*ast.CreateView).Definition, _ = p.AnalyseViewBody(nil)
 	p.ConsumeRemainder()
 	return mutation, nil
 }
@@ -66,7 +67,7 @@ func (capturingExtension) Classify(tokens []pgext.Token) statementKind {
 	return 0
 }
 
-func (capturingExtension) Parse(p pgext.ParserContext, _ statementKind) (*ast.CatalogueMutation, error) {
+func (capturingExtension) Parse(p pgext.ParserContext, _ statementKind) (*ast.SchemaChange, error) {
 	if err := p.ExpectKeyword("CAPTURE"); err != nil {
 		return nil, err
 	}
@@ -75,16 +76,15 @@ func (capturingExtension) Parse(p pgext.ParserContext, _ statementKind) (*ast.Ca
 	current := p.CurrentToken()
 	head := p.EngineSpecificFromTokens(1, 3)
 	body := p.ConsumeRemainderAsText()
-	return &ast.CatalogueMutation{
-		Kind:      ast.MutationCreateTable,
-		TableName: current.Value,
-		EngineSpecific: map[string]string{
+	return ast.NewSchemaChange(&ast.CreateTable{
+		Table: sqlmodel.TableName{Schema: "", Name: current.Value},
+		RelationStorage: ast.RelationStorage{EngineSpecific: map[string]string{
 			"HEAD":   head,
 			"BODY":   body,
 			"QUOTED": strconv.FormatBool(current.Quoted),
 			"RAW":    current.Raw,
-		},
-	}, nil
+		}},
+	}), nil
 }
 
 func contextOver(t *testing.T, sql string) *parserContext {
@@ -268,7 +268,7 @@ func TestAnExtensionsViewBodyIsReportedAsTheBuiltInViewsIs(t *testing.T) {
 			}
 			require.NoError(t, err)
 			require.NotNil(t, mutation)
-			assert.Equal(t, testCase.wantDefinition, mutation.ViewDefinition != nil)
+			assert.Equal(t, testCase.wantDefinition, mutation.Op.(*ast.CreateView).Definition != nil)
 			assert.Len(t, mutation.UnanalysedParts, testCase.wantUnanalysed)
 		})
 	}
@@ -395,15 +395,16 @@ func TestParserContextCapturesSourceTextAsWritten(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, statements, 1)
 
-	mutation, err := engine.ApplyDDL(t.Context(), statements[0])
+	mutation, err := engine.ApplyDDL(t.Context(), nil, statements[0])
 	require.NoError(t, err)
 	require.NotNil(t, mutation)
 
-	assert.Equal(t, "Device Id", mutation.TableName, "Tokens returns a copy the caller cannot use to change the parser")
-	assert.Equal(t, "true", mutation.EngineSpecific["QUOTED"])
-	assert.Equal(t, `"Device Id"`, mutation.EngineSpecific["RAW"])
-	assert.Equal(t, `"Device Id"   =`, mutation.EngineSpecific["HEAD"])
-	assert.Equal(t, `"Device Id"   =  'it''s',  E'a\nb', $tag$ x $$ y $tag$, "select"`, mutation.EngineSpecific["BODY"])
+	table := mutation.CreatedTable()
+	assert.Equal(t, "Device Id", table.Table.Name, "Tokens returns a copy the caller cannot use to change the parser")
+	assert.Equal(t, "true", table.EngineSpecific["QUOTED"])
+	assert.Equal(t, `"Device Id"`, table.EngineSpecific["RAW"])
+	assert.Equal(t, `"Device Id"   =`, table.EngineSpecific["HEAD"])
+	assert.Equal(t, `"Device Id"   =  'it''s',  E'a\nb', $tag$ x $$ y $tag$, "select"`, table.EngineSpecific["BODY"])
 }
 
 func TestParserContextKeywordMatchingRejectsQuotedIdentifiers(t *testing.T) {
@@ -413,10 +414,10 @@ func TestParserContextKeywordMatchingRejectsQuotedIdentifiers(t *testing.T) {
 	statements, err := engine.ParseStatements(t.Context(), `CREATE FOOBAR "TABLE"`)
 	require.NoError(t, err)
 
-	mutation, err := engine.ApplyDDL(t.Context(), statements[0])
+	mutation, err := engine.ApplyDDL(t.Context(), nil, statements[0])
 	require.NoError(t, err)
 	require.NotNil(t, mutation)
-	assert.Equal(t, "TABLE", mutation.TableName)
+	assert.Equal(t, "TABLE", mutation.CreatedTable().Table.Name)
 
 	statements, err = engine.ParseStatements(t.Context(), `CREATE "FOOBAR" widgets`)
 	require.NoError(t, err)

@@ -7,6 +7,12 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "invoices"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "bigint",
@@ -18,6 +24,12 @@
       },
       {
         "Name": "shop",
+        "Origin": {
+          "Column": "shop",
+          "Table": {
+            "Name": "invoices"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "varchar",
@@ -58,6 +70,10 @@
         0
       ]
     },
+    "RowShape": {
+      "LimitParameter": 2,
+      "PicksRows": true
+    },
     "SQL": "-- sgl.query(name: InvoicePage, command: many)\nSELECT id, shop FROM invoices ORDER BY id OFFSET ? ROWS FETCH NEXT ? ROWS ONLY;",
     "Template": "SELECT ⟨c0:id⟩, ⟨c1:shop⟩ FROM invoices ORDER BY id OFFSET ⟨p0⟩ ROWS FETCH NEXT ⟨p1⟩ ROWS ONLY;⟨arguments p0 p1⟩"
   },
@@ -69,6 +85,12 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "invoices"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "bigint",
@@ -80,6 +102,12 @@
       },
       {
         "Name": "amount",
+        "Origin": {
+          "Column": "amount",
+          "Table": {
+            "Name": "invoices"
+          }
+        },
         "SQLType": {
           "Category": "decimal",
           "EngineName": "decimal",
@@ -96,6 +124,9 @@
       "Named": [
         1
       ]
+    },
+    "RowShape": {
+      "PicksRows": true
     },
     "SQL": "-- sgl.query(name: TopInvoices, command: many)\nSELECT id, amount FROM invoices ORDER BY amount DESC FETCH FIRST 3 ROWS WITH TIES;",
     "Template": "SELECT ⟨c0:id⟩, ⟨c1:amount⟩ FROM invoices ORDER BY amount DESC FETCH FIRST 3 ROWS WITH TIES;"
@@ -193,6 +224,12 @@
         "Kind": "none",
         "Name": "shop",
         "Number": 1,
+        "Origin": {
+          "Column": "shop",
+          "Table": {
+            "Name": "invoices"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "varchar",
@@ -204,6 +241,12 @@
         "Kind": "none",
         "Name": "amount",
         "Number": 2,
+        "Origin": {
+          "Column": "amount",
+          "Table": {
+            "Name": "invoices"
+          }
+        },
         "SQLType": {
           "Category": "decimal",
           "EngineName": "decimal",
@@ -216,6 +259,12 @@
         "Kind": "none",
         "Name": "items",
         "Number": 3,
+        "Origin": {
+          "Column": "items",
+          "Table": {
+            "Name": "invoices"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int",
@@ -227,6 +276,12 @@
         "Kind": "none",
         "Name": "issued",
         "Number": 4,
+        "Origin": {
+          "Column": "issued",
+          "Table": {
+            "Name": "invoices"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "varchar",
@@ -276,6 +331,9 @@
     "ResultShape": {
       "Compound": true
     },
+    "RowShape": {
+      "Compound": true
+    },
     "SQL": "-- sgl.query(name: ShopsWithDefault, command: many)\nVALUES ('none', 0) UNION ALL SELECT shop, items FROM invoices WHERE items \u003e ?;",
     "Template": "VALUES ('none', 0) UNION ALL SELECT shop, items FROM invoices WHERE items \u003e ⟨p0⟩;⟨arguments p0⟩"
   },
@@ -287,6 +345,12 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "invoices"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "bigint",
@@ -298,6 +362,12 @@
       },
       {
         "Name": "amount",
+        "Origin": {
+          "Column": "amount",
+          "Table": {
+            "Name": "invoices"
+          }
+        },
         "SQLType": {
           "Category": "decimal",
           "EngineName": "decimal",
@@ -316,6 +386,10 @@
         1
       ]
     },
+    "RowShape": {
+      "Compound": true,
+      "LiteralLimit": 1
+    },
     "SQL": "-- sgl.query(name: CheapestAndDearest, command: many)\n(SELECT id, amount FROM invoices ORDER BY amount LIMIT 1) UNION ALL (SELECT id, amount FROM invoices ORDER BY amount DESC LIMIT 1);",
     "Template": "(SELECT id, amount FROM invoices ORDER BY amount LIMIT 1) UNION ALL (SELECT id, amount FROM invoices ORDER BY amount DESC LIMIT 1);"
   },
@@ -327,6 +401,12 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "invoices"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "bigint",
@@ -374,6 +454,12 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "invoices"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "bigint",
@@ -412,6 +498,9 @@
       }
     ],
     "ReadOnly": true,
+    "RowShape": {
+      "ItemsShapeRows": true
+    },
     "SQL": "-- sgl.query(name: ShopMedians, command: many)\nSELECT id, MEDIAN(amount) OVER (PARTITION BY shop) AS median_amount,\n    PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY amount) OVER (PARTITION BY shop) AS continuous,\n    PERCENTILE_DISC(0.9) WITHIN GROUP (ORDER BY items DESC) OVER () AS discrete\nFROM invoices;",
     "Template": "SELECT ⟨c0:id⟩, ⟨c1 aliased:MEDIAN(amount) OVER (PARTITION BY shop)⟩ AS median_amount,\\n    ⟨c2 aliased:PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY amount) OVER (PARTITION BY shop)⟩ AS continuous,\\n    ⟨c3 aliased:PERCENTILE_DISC(0.9) WITHIN GROUP (ORDER BY items DESC) OVER ()⟩ AS discrete\\nFROM invoices;"
   }

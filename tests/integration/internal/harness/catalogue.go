@@ -143,9 +143,9 @@ func (allowlist Allowlist) stale(checked, used map[string]bool) []string {
 }
 
 // CompareCatalogues lists the differences between a schema replayed from migrations and
-// the schema introspected from a database that ran them: tables, views and enums one side
-// lacks, and the columns, primary keys, partitions' parents, view columns and enum values
-// that differ.
+// the schema introspected from a database that ran them. These are tables, views and
+// enums one side lacks, and the columns, primary keys, partitions' parents, view columns
+// and enum values that differ.
 //
 // A column's type is compared with its schema left out when it is the schema compared,
 // since the two sides name the same schema differently.
@@ -182,12 +182,9 @@ func ReplayCatalogue(t *testing.T, engine dialect.Dialect, migrations fs.FS) *di
 	generator, err := seagull.New(engine)
 	require.NoError(t, err)
 	catalogue, _, err := generator.Catalogue(ctx, seagull.Input{
-		Migrations:   migrations,
-		Queries:      nil,
-		Package:      "",
-		PackagePath:  "",
-		MigrationDir: migrationDirectory,
-		QueryDir:     "",
+		AnalysisInput: seagull.AnalysisInput{Migrations: migrations, Queries: nil, MigrationDir: migrationDirectory, QueryDir: ""},
+		Package:       "",
+		PackagePath:   "",
 	})
 	require.NoError(t, err, "replaying the migrations: %v", context.Cause(ctx))
 	require.NotNil(t, catalogue)
@@ -348,8 +345,8 @@ func describeColumn(column *dialect.Column, schemaName string) [][2]string {
 	}
 }
 
-// describePartition describes the table a table partitions: its name, and its schema when
-// that is not the schema compared, or "no partition".
+// describePartition describes the table a table partitions, giving its name, and its
+// schema when that is not the schema compared, or "no partition".
 //
 // Takes table (*dialect.Table) which is described.
 // Takes schemaName (string) which is the schema compared.
@@ -365,8 +362,8 @@ func describePartition(table *dialect.Table, schemaName string) string {
 	return "partition of " + table.PartitionOf.Name
 }
 
-// describeType describes a SQL type: its category and name, the schema it is in when that
-// is not the schema compared, and its length, precision and scale.
+// describeType describes a SQL type, giving its category and name, the schema it is in
+// when that is not the schema compared, and its length, precision and scale.
 //
 // Takes sqlType (*dialect.SQLType) which is described.
 // Takes schemaName (string) which is the schema compared.

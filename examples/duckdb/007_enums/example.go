@@ -34,21 +34,21 @@ import (
 // generated package unless an override names a type of your own:
 //
 //   - section has no override, so models.go declares store.Section, with a constant for
-//     each value, such as store.SectionFish, and a Valid method; ListMenuRow.Section,
-//     AddItemParams.Section and ItemsInSection's parameter are all a store.Section;
+//     each value, such as store.SectionFish, and a Valid method. ListMenuRow.Section,
+//     AddItemParams.Section and ItemsInSection's parameter are all a store.Section.
 //   - sgl.yaml's types.overrides names the enum type item_status, so every column of that
 //     enum gives menu.Status, as in ListMenuRow.Status, and so does every parameter
-//     compared with or assigned to one, as in SetStatusParams.Status; the generated
-//     package then declares no type for item_status;
+//     compared with or assigned to one, as in SetStatusParams.Status. The generated
+//     package then declares no type for item_status.
 //   - sgl.column(section, go_type: ...) in ItemsInSection gives that one query's returned
-//     Section the type menu.Section; the parameter it compares with stays a
+//     Section the type menu.Section, while the parameter it compares with stays a
 //     store.Section.
 //
 // An enum sorts in the order its values are declared, not alphabetically, so ORDER BY
 // section lists fish, then sides, then puddings. Valid reports whether a value is one the
 // enum declares, so the shop can check a section before it binds it. DuckDB checks each
 // value against the enum as it is stored as well, so a section the enum does not list is
-// refused; DuckDB keeps an enum as a small integer, and its error names that type.
+// refused. DuckDB keeps an enum as a small integer, and its error names that type.
 //
 // Takes database (*sql.DB) which is a migrated database.
 // Takes output (io.Writer) which receives the menu, the fish section and the refusal.

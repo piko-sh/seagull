@@ -24,7 +24,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"seagull.sh/seagull/internal/sqlmodel"
+	"seagull.sh/seagull/internal/gomodel"
 )
 
 func TestFuzzScanOrderDetectsReorderedAndRepeatedDestinations(t *testing.T) {
@@ -48,7 +48,7 @@ func TestFuzzScanOrderDetectsReorderedAndRepeatedDestinations(t *testing.T) {
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
 			text := strings.Replace(source, "&result.ID, &result.Score", testCase.arguments, 1)
-			checked := typeCheck([]sqlmodel.GeneratedFile{{Name: "query.go", Content: []byte(text)}})
+			checked := typeCheck([]gomodel.GeneratedFile{{Name: "query.go", Content: []byte(text)}})
 			require.Empty(t, checked.problems)
 			problems := fuzzScanOrderProblems(checked)
 			if testCase.ordered {

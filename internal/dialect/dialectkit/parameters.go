@@ -18,7 +18,12 @@
 
 package dialectkit
 
-import "fmt"
+import (
+	"fmt"
+
+	"seagull.sh/seagull/internal/dialect/ast"
+	"seagull.sh/seagull/internal/sqlmodel"
+)
 
 // parameterNumberBase is the radix of the digits of a numbered placeholder.
 const parameterNumberBase = 10
@@ -48,4 +53,31 @@ func ReadParameterNumber(input string, start, position, maximum int) (end int, n
 		end++
 	}
 	return end, number, nil
+}
+
+// ParameterReferences records each occurrence of a statement's parameters.
+type ParameterReferences []ast.RawParameterReference
+
+// AddSequential assigns the next unused position to an anonymous parameter.
+//
+// Takes count (*int) which holds the highest parameter number, including explicit ones.
+// Takes context (sqlmodel.ParameterContext) which describes where the parameter occurs.
+// Takes column (*ast.ColumnReference) which is the parameter's target column, when known.
+// Takes castType (*sqlmodel.SQLType) which is its explicitly declared cast, when present.
+//
+// Returns *ast.RawParameterReference which the caller can annotate before the next
+// append.
+func (references *ParameterReferences) AddSequential(count *int, context sqlmodel.ParameterContext, column *ast.ColumnReference, castType *sqlmodel.SQLType) *ast.RawParameterReference {
+	number := *count + 1
+	*count = number
+	*references = append(*references, ast.RawParameterReference{
+		Number:                number,
+		Context:               context,
+		ColumnReference:       column,
+		CastType:              castType,
+		Name:                  "",
+		EnclosingFunctionName: "",
+		ArgumentOrdinal:       0,
+	})
+	return &(*references)[len(*references)-1]
 }

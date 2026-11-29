@@ -167,7 +167,7 @@ func TestResolveIfMixedSignEqualWidthWidensToSigned(t *testing.T) {
 	}
 }
 
-func TestResolveIfOfAUInt64AndAnInt64HasNoCommonType(t *testing.T) {
+func TestResolveIfOfAUInt64AndAnInt64IsAVariant(t *testing.T) {
 	t.Parallel()
 	resolver := newFunctionResolver()
 	argumentTypes := []sqlmodel.SQLType{
@@ -178,8 +178,9 @@ func TestResolveIfOfAUInt64AndAnInt64HasNoCommonType(t *testing.T) {
 	resolution, err := resolver.ResolveFunctionCall(t.Context(), nil, "if", "", argumentTypes)
 	require.NoError(t, err)
 	require.NotNil(t, resolution, "expected a resolution for if(bool, Int64, UInt64)")
-	assert.Equal(t, sqlmodel.TypeCategoryUnknown, resolution.ReturnType.Category,
-		"no integer holds both an Int64 and a UInt64: ClickHouse reads the pair as a Variant, or refuses it")
+	assert.Equal(t, sqlmodel.TypeCategoryUnion, resolution.ReturnType.Category,
+		"no integer holds both an Int64 and a UInt64, so ClickHouse unites them as a Variant")
+	assert.Equal(t, []string{"Int64", "UInt64"}, unionMemberNames(resolution.ReturnType))
 }
 
 func TestResolveCoalesceReturnsFirstNonNullType(t *testing.T) {
@@ -985,5 +986,5 @@ func TestResolveCoalesceTypesOnlyUpToTheFirstNonNullableArgument(t *testing.T) {
 		"a non-nullable first argument is all ClickHouse types")
 	assert.Equal(t, "Float32", resolveCoalesce([]sqlmodel.SQLType{nullableInt16, float32Type}).ReturnType.EngineName,
 		"a nullable first argument meets the next in their supertype")
-	assert.True(t, New().CoalesceTypedUpToNonNullable())
+	assert.True(t, New().Info().CoalesceTypedUpToNonNullable)
 }

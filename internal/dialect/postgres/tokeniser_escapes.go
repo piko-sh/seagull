@@ -67,9 +67,9 @@ const (
 	invalidUnicodeEscapeMessage = "invalid Unicode escape"
 )
 
-// readPrefixedLiteral reads a literal whose quote follows a prefix: E'...' with backslash
-// escapes, B'...' and X'...' bit strings, N'...' national character strings, and U&'...'
-// strings and U&"..." identifiers with Unicode escapes.
+// readPrefixedLiteral reads a literal whose quote follows a prefix, such as E'...' with
+// backslash escapes, B'...' and X'...' bit strings, N'...' national character strings,
+// and U&'...' strings and U&"..." identifiers with Unicode escapes.
 //
 // Takes character (byte) which is the byte at the cursor.
 //
@@ -126,7 +126,8 @@ func (t *tokeniser) readNationalString() (token, error) {
 // Takes delimiter (byte) which is the quote that opens and closes the literal.
 // Takes kind (tokenKind) which is tokenString or tokenIdentifier.
 //
-// Returns token which is the literal's token, its value decoded; an identifier is quoted.
+// Returns token which is the literal's token, its value decoded, and an identifier is
+// quoted.
 // Returns error when the literal is unterminated, the UESCAPE clause is malformed, or an
 // escape is.
 func (t *tokeniser) readUnicodeLiteral(delimiter byte, kind tokenKind) (token, error) {
@@ -156,11 +157,11 @@ func (t *tokeniser) readUnicodeLiteral(delimiter byte, kind tokenKind) (token, e
 // Returns error when UESCAPE names no single character, or one that cannot escape.
 func (t *tokeniser) readUnicodeEscapeClause() (byte, error) {
 	afterLiteral := t.position
-	keyword, err := lexicalRules.Comments.SkipWhitespaceAndComments(t.input, afterLiteral)
+	keyword, err := dialectkit.SkipWhitespaceAndComments(t.comments, t.input, afterLiteral)
 	if err != nil || !hasWordAt(t.input, keyword, "UESCAPE") {
 		return defaultUnicodeEscape, nil
 	}
-	quote, err := lexicalRules.Comments.SkipWhitespaceAndComments(t.input, keyword+len("UESCAPE"))
+	quote, err := dialectkit.SkipWhitespaceAndComments(t.comments, t.input, keyword+len("UESCAPE"))
 	if err != nil || quote >= len(t.input) || t.input[quote] != '\'' {
 		return 0, dialectkit.ParseErrorAt(t.input, keyword, keyword, "expected the escape character after UESCAPE")
 	}
@@ -172,10 +173,10 @@ func (t *tokeniser) readUnicodeEscapeClause() (byte, error) {
 	return escape[0], nil
 }
 
-// readEscapeString reads an E'...' Postgres escape string literal, decoding its backslash
-// escapes: \b, \f, \n, \r and \t, octal \o to \ooo, hexadecimal \xh and \xhh, and Unicode
-// \uXXXX and \UXXXXXXXX; a backslash before any other character stands for that
-// character.
+// readEscapeString reads an E'...' Postgres escape string literal and decodes its
+// backslash escapes. These are \b, \f, \n, \r and \t, octal \o to \ooo, hexadecimal \xh
+// and \xhh, and Unicode \uXXXX and \UXXXXXXXX, and a backslash before any other character
+// stands for that character.
 //
 // Returns token which is the escape string token.
 // Returns error when the literal is unterminated or a Unicode escape is malformed.
@@ -213,7 +214,7 @@ func (t *tokeniser) readEscapeString() (token, error) {
 // decodeBackslashEscape decodes the escape after a backslash in an E'...' string.
 //
 // Takes input (string) which is the text holding the string.
-// Takes position (int) which is the offset of the byte after the backslash; it is within
+// Takes position (int) which is the offset of the byte after the backslash, and is within
 // input.
 // Takes builder (*strings.Builder) which receives the decoded bytes.
 //
@@ -329,7 +330,7 @@ func decodeEscapedRune(input string, position int, builder *strings.Builder) (in
 	return next, true
 }
 
-// decodeUnicodeEscapes decodes the escapes of a U&'...' string or U&"..." identifier: the
+// decodeUnicodeEscapes decodes the escapes of a U&'...' string or U&"..." identifier. The
 // escape character followed by four hexadecimal digits, or by + and six, names a
 // character, a high surrogate followed by a low one names one character, and the escape
 // character written twice stands for itself.
@@ -368,8 +369,8 @@ func decodeUnicodeEscapes(body string, escape byte) (string, bool) {
 	return builder.String(), true
 }
 
-// unicodeEscapeAt reads the code point an escape of a U&'...' literal names: the escape
-// character at index followed by four hexadecimal digits, or by + and six.
+// unicodeEscapeAt reads the code point an escape of a U&'...' literal names. The escape
+// is the escape character at index followed by four hexadecimal digits, or by + and six.
 //
 // Takes body (string) which is the literal's text.
 // Takes index (int) which is the offset of the escape character.
@@ -433,8 +434,8 @@ func isOctalDigit(character byte) bool {
 	return character >= '0' && character <= '7'
 }
 
-// canEscapeUnicode reports whether a character may be the escape character UESCAPE names:
-// anything but a hexadecimal digit, a plus sign, a quote or whitespace.
+// canEscapeUnicode reports whether a character may be the escape character UESCAPE names.
+// Any character may be except a hexadecimal digit, a plus sign, a quote or whitespace.
 //
 // Takes character (byte) which is the candidate.
 //

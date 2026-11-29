@@ -45,6 +45,7 @@ func TestObserveFacadeAPI(t *testing.T) {
 		"StageCatalogueMigration": observe.StageCatalogueMigration,
 		"StageMigrateUp":          observe.StageMigrateUp,
 		"StageMigrateDown":        observe.StageMigrateDown,
+		"StageMigrateTo":          observe.StageMigrateTo,
 		"StageMigrateStatus":      observe.StageMigrateStatus,
 		"StageMigrateValidate":    observe.StageMigrateValidate,
 		"StageMigrateForce":       observe.StageMigrateForce,

@@ -49,21 +49,23 @@ var namedParameterDialects = map[string]func() dialect.Dialect{
 
 func ordersInput(query string) seagull.Input {
 	return seagull.Input{
-		Package: "store",
-		Migrations: fstest.MapFS{
-			"db/migrations/0001_init.up.sql": &fstest.MapFile{Data: []byte(ordersMigration)},
-			"db/queries/orders.sql":          &fstest.MapFile{Data: []byte(query)},
+		AnalysisInput: seagull.AnalysisInput{
+			Migrations: fstest.MapFS{
+				"db/migrations/0001_init.up.sql": &fstest.MapFile{Data: []byte(ordersMigration)},
+				"db/queries/orders.sql":          &fstest.MapFile{Data: []byte(query)},
+			},
+			MigrationDir: "db/migrations",
+			QueryDir:     "db/queries",
 		},
-		MigrationDir: "db/migrations",
-		QueryDir:     "db/queries",
+		Package: "store",
 	}
 }
 
-func vetOrders(t *testing.T, engine dialect.Dialect, query string) *seagull.Report {
+func vetOrders(t *testing.T, engine dialect.Dialect, query string) *seagull.Analysis {
 	t.Helper()
 	generator, err := seagull.New(engine)
 	require.NoError(t, err)
-	report, err := generator.Vet(t.Context(), ordersInput(query))
+	report, err := generator.Analyser().Analyse(t.Context(), ordersInput(query).AnalysisInput)
 	require.NoError(t, err)
 	return report
 }
@@ -76,7 +78,7 @@ func diagnosticCodesOf(diagnostics []seagull.SourceError) []string {
 	return codes
 }
 
-func parametersByName(t *testing.T, report *seagull.Report) map[string]emit.QueryParameter {
+func parametersByName(t *testing.T, report *seagull.Analysis) map[string]emit.QueryParameter {
 	t.Helper()
 	require.Len(t, report.Queries, 1)
 	parameters := make(map[string]emit.QueryParameter, len(report.Queries[0].Parameters))
@@ -199,11 +201,11 @@ func TestBracedPlaceholderRenamedByParamBindsUnderTheParameterName(t *testing.T)
 	generator, err := seagull.New(dialect_engine_clickhouse.New())
 	require.NoError(t, err)
 	result, err := generator.Generate(t.Context(), seagull.Input{
-		Package: "store",
-		Migrations: fstest.MapFS{
-			"db/migrations/0001_init.up.sql": &fstest.MapFile{Data: []byte(
-				"CREATE TABLE orders (id UInt64, customer String, title Nullable(String)) ENGINE = MergeTree ORDER BY id;")},
-			"db/queries/orders.sql": &fstest.MapFile{Data: []byte(`-- sgl.query(OrdersFor, many)
+		AnalysisInput: seagull.AnalysisInput{
+			Migrations: fstest.MapFS{
+				"db/migrations/0001_init.up.sql": &fstest.MapFile{Data: []byte(
+					"CREATE TABLE orders (id UInt64, customer String, title Nullable(String)) ENGINE = MergeTree ORDER BY id;")},
+				"db/queries/orders.sql": &fstest.MapFile{Data: []byte(`-- sgl.query(OrdersFor, many)
 -- {customer:String} as sgl.param(buyer)
 SELECT id, customer FROM orders WHERE customer = {customer:String};
 
@@ -211,9 +213,11 @@ SELECT id, customer FROM orders WHERE customer = {customer:String};
 -- {title:Nullable(String)} as sgl.param(optional: true)
 SELECT id, customer FROM orders WHERE title = {title:Nullable(String)};
 `)},
+			},
+			MigrationDir: "db/migrations",
+			QueryDir:     "db/queries",
 		},
-		MigrationDir: "db/migrations",
-		QueryDir:     "db/queries",
+		Package: "store",
 	})
 	require.NoError(t, err)
 	require.Empty(t, diagnosticCodesOf(result.Diagnostics))

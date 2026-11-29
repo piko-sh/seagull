@@ -1,3 +1,3 @@
 {
-  "description": "Arrays read as JSON keep their order, DISTINCT and compound meaning when the query names them through their table or a derived table."
+  "description": "Arrays retain their native grouping, order and selected rows when their scan projection converts them to JSON. Runtime filters and counts apply to the grouped rows."
 }

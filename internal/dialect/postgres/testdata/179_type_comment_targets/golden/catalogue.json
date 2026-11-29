@@ -1,0 +1,31 @@
+{
+  "DefaultSchema": "public",
+  "Identifiers": {
+    "Unquoted": "lower"
+  },
+  "Schemas": {
+    "public": {
+      "Name": "public"
+    },
+    "reports": {
+      "Enums": {
+        "mood": {
+          "Comment": "The element",
+          "Name": "mood",
+          "Origin": {
+            "Filename": "001_schema.up.sql",
+            "Statement": 1
+          },
+          "Schema": "reports",
+          "Values": [
+            "calm"
+          ]
+        }
+      },
+      "Name": "reports"
+    }
+  },
+  "SearchPath": [
+    "public"
+  ]
+}

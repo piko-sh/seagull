@@ -7,6 +7,13 @@
     "OutputColumns": [
       {
         "Name": "u8",
+        "Origin": {
+          "Column": "u8",
+          "Table": {
+            "Name": "primitives",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "UInt8",
@@ -19,6 +26,13 @@
       },
       {
         "Name": "u16",
+        "Origin": {
+          "Column": "u16",
+          "Table": {
+            "Name": "primitives",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "UInt16",
@@ -31,6 +45,13 @@
       },
       {
         "Name": "u32",
+        "Origin": {
+          "Column": "u32",
+          "Table": {
+            "Name": "primitives",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "UInt32",
@@ -43,6 +64,13 @@
       },
       {
         "Name": "u64",
+        "Origin": {
+          "Column": "u64",
+          "Table": {
+            "Name": "primitives",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "UInt64",
@@ -55,6 +83,13 @@
       },
       {
         "Name": "i8",
+        "Origin": {
+          "Column": "i8",
+          "Table": {
+            "Name": "primitives",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "Int8",
@@ -66,6 +101,13 @@
       },
       {
         "Name": "i16",
+        "Origin": {
+          "Column": "i16",
+          "Table": {
+            "Name": "primitives",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "Int16",
@@ -77,6 +119,13 @@
       },
       {
         "Name": "i32",
+        "Origin": {
+          "Column": "i32",
+          "Table": {
+            "Name": "primitives",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "Int32",
@@ -88,6 +137,13 @@
       },
       {
         "Name": "i64",
+        "Origin": {
+          "Column": "i64",
+          "Table": {
+            "Name": "primitives",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "Int64",
@@ -99,6 +155,13 @@
       },
       {
         "Name": "f32",
+        "Origin": {
+          "Column": "f32",
+          "Table": {
+            "Name": "primitives",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "float",
           "EngineName": "Float32",
@@ -110,6 +173,13 @@
       },
       {
         "Name": "f64",
+        "Origin": {
+          "Column": "f64",
+          "Table": {
+            "Name": "primitives",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "float",
           "EngineName": "Float64",
@@ -121,6 +191,13 @@
       },
       {
         "Name": "s",
+        "Origin": {
+          "Column": "s",
+          "Table": {
+            "Name": "primitives",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "String"
@@ -131,6 +208,13 @@
       },
       {
         "Name": "b",
+        "Origin": {
+          "Column": "b",
+          "Table": {
+            "Name": "primitives",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "boolean",
           "EngineName": "Bool"
@@ -141,6 +225,13 @@
       },
       {
         "Name": "d",
+        "Origin": {
+          "Column": "d",
+          "Table": {
+            "Name": "primitives",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "temporal",
           "EngineName": "Date",
@@ -152,6 +243,13 @@
       },
       {
         "Name": "dt",
+        "Origin": {
+          "Column": "dt",
+          "Table": {
+            "Name": "primitives",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "temporal",
           "EngineName": "DateTime",
@@ -164,6 +262,13 @@
       },
       {
         "Name": "u",
+        "Origin": {
+          "Column": "u",
+          "Table": {
+            "Name": "primitives",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "uuid",
           "EngineName": "UUID"
@@ -179,6 +284,13 @@
         "Kind": "none",
         "Name": "id",
         "Number": 1,
+        "Origin": {
+          "Column": "u64",
+          "Table": {
+            "Name": "primitives",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "UInt64",

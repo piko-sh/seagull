@@ -40,8 +40,8 @@ type ByteBudget struct {
 
 // NewByteBudget creates a budget of limit bytes.
 //
-// Takes limit (int64) which is the most bytes the readers sharing the budget may read; a
-// non-positive value means no cap.
+// Takes limit (int64) which is the most bytes the readers sharing the budget may read,
+// and a non-positive value means no cap.
 //
 // Returns *ByteBudget which starts with nothing spent.
 func NewByteBudget(limit int64) *ByteBudget {
@@ -55,7 +55,7 @@ func NewByteBudget(limit int64) *ByteBudget {
 //
 // Returns error which wraps fault.ErrLimit when the file takes the total past the cap.
 //
-// Concurrency: the budget mutex serialises charges and limit checks.
+// Safe for concurrent use because the budget mutex serialises charges and limit checks.
 func (budget *ByteBudget) spend(filePath string, size int64) error {
 	if budget == nil || budget.limit <= 0 {
 		return nil

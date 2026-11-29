@@ -19,9 +19,9 @@
 package postgres
 
 import (
-	"errors"
 	"fmt"
 	"slices"
+	"strings"
 
 	"seagull.sh/seagull/internal/dialect/ast"
 	"seagull.sh/seagull/internal/dialect/dialectkit"
@@ -29,8 +29,8 @@ import (
 )
 
 // sequenceRelationColumns holds the columns a query reading a sequence as a relation
-// sees, as SELECT * FROM a sequence returns them: its last value, the count of values
-// logged ahead and whether nextval has been called, none of them ever NULL.
+// sees, as SELECT * FROM a sequence returns them. They are its last value, the count of
+// values logged ahead and whether nextval has been called, none of them ever NULL.
 var sequenceRelationColumns = []sqlmodel.Column{
 	sqlmodel.NewColumn("last_value", sqlmodel.NewIntegerType("int8", widthBigint, false), false),
 	sqlmodel.NewColumn("log_cnt", sqlmodel.NewIntegerType("int8", widthBigint, false), false),
@@ -39,28 +39,67 @@ var sequenceRelationColumns = []sqlmodel.Column{
 
 // parseDropTable parses a DROP TABLE statement.
 //
-// Returns *ast.CatalogueMutation which describes the drop mutation.
+// Returns *ast.SchemaChange which describes the drop mutation.
 // Returns error when the schema-qualified name fails to parse.
-func (p *parser) parseDropTable() (*ast.CatalogueMutation, error) {
+func (p *parser) parseDropTable() (*ast.SchemaChange, error) {
 	if err := p.requireKeywordSequence(keywordDROP, keywordTABLE); err != nil {
 		return nil, err
 	}
 
-	ifExists := p.matchIfExists()
-
-	schema, tableName, err := p.parseSchemaQualifiedName()
+	ifExists, err := p.MatchIfExists()
 	if err != nil {
 		return nil, err
 	}
 
-	cascade := p.MatchKeyword(keywordCASCADE)
-	p.MatchKeyword(keywordRESTRICT)
+	return p.parseDropTargets(func() (*ast.SchemaChange, error) {
+		schema, tableName, nameError := p.parseRelationName()
+		if nameError != nil {
+			return nil, nameError
+		}
+		return ast.NewDropTable(sqlmodel.TableName{Schema: schema, Name: tableName}, ifExists), nil
+	}, true)
+}
 
-	mutation := ast.NewCatalogueMutation(ast.MutationDropTable, schema, tableName, ast.WithIfExists(ifExists))
-	if cascade {
-		mutation.EngineSpecific = map[string]string{ast.EngineSpecificCascade: "true"}
+// parseDropTargets reads the comma-separated objects a DROP statement names, then its
+// CASCADE or RESTRICT.
+//
+// Takes target (func() (*ast.SchemaChange, error)) which reads one object and returns the
+// mutation that drops it.
+// Takes recordCascade (bool) which marks every mutation when the statement says CASCADE.
+//
+// Returns *ast.SchemaChange which drops the first object and carries the drops of the
+// others.
+// Returns error when an object fails to parse.
+func (p *parser) parseDropTargets(target func() (*ast.SchemaChange, error), recordCascade bool) (*ast.SchemaChange, error) {
+	var drops []*ast.SchemaChange
+	for {
+		drop, err := target()
+		if err != nil {
+			return nil, err
+		}
+		drops = append(drops, drop)
+		if p.Current().Kind != tokenComma {
+			break
+		}
+		p.Advance()
 	}
-	return mutation, nil
+	if p.MatchKeyword(keywordCASCADE) && recordCascade {
+		for _, drop := range drops {
+			switch op := drop.Op.(type) {
+			case *ast.DropType:
+				op.Cascade = true
+			case *ast.DropExtension:
+				op.Cascade = true
+			case *ast.DropTable:
+				op.Cascade = true
+			case *ast.DropView:
+				op.Cascade = true
+			}
+		}
+	}
+	p.MatchKeyword(keywordRESTRICT)
+	drops[0].AdditionalMutations = drops[1:]
+	return drops[0], nil
 }
 
 // parseAlterTable parses an ALTER TABLE statement and dispatches to the matching action
@@ -68,42 +107,39 @@ func (p *parser) parseDropTable() (*ast.CatalogueMutation, error) {
 //
 // Takes engine (*Dialect) which supplies type-resolution context.
 //
-// Returns *ast.CatalogueMutation which describes the mutation, or nil when no recognised
+// Returns *ast.SchemaChange which describes the mutation, or nil when no recognised
 // action follows.
 // Returns error when a sub-clause fails to parse.
-func (p *parser) parseAlterTable(engine *Dialect) (*ast.CatalogueMutation, error) {
+func (p *parser) parseAlterTable(engine *Dialect) (*ast.SchemaChange, error) {
 	if err := p.requireKeywordSequence("ALTER", keywordTABLE); err != nil {
 		return nil, err
 	}
 
-	ifExists := p.matchIfExists()
+	ifExists, err := p.MatchIfExists()
+	if err != nil {
+		return nil, err
+	}
 	only := p.MatchKeyword("ONLY")
 
-	schema, tableName, err := p.parseSchemaQualifiedName()
+	schema, tableName, err := p.parseRelationName()
 	if err != nil {
 		return nil, err
 	}
 
-	var first, tail *ast.CatalogueMutation
+	var first, tail *ast.SchemaChange
 	for {
+		if !p.AtEnd() && !p.IsKeyword(alterTableActions...) {
+			return first, nil
+		}
+		rename := p.IsKeyword("RENAME")
 		next, parseError := p.parseAlterTableAction(engine, schema, tableName)
 		if parseError != nil {
 			return nil, parseError
 		}
-		p.skipToActionEnd()
-		for _, action := range flattenMutations(next) {
-			action.IfExists, action.Only = ifExists, only
-			switch {
-			case first == nil:
-				first, tail = action, action
-			case tail.Kind == ast.MutationAlterTableAddColumn && action.Kind == ast.MutationAlterTableAddColumn &&
-				tail.IfNotExists == action.IfNotExists:
-				tail.Columns = append(tail.Columns, action.Columns...)
-			default:
-				first.AdditionalMutations = append(first.AdditionalMutations, action)
-				tail = action
-			}
+		if !rename {
+			p.skipToActionEnd()
 		}
+		first, tail = mergeAlterTableActions(first, tail, next, ifExists, only)
 		if p.Current().Kind != tokenComma {
 			return first, nil
 		}
@@ -112,6 +148,68 @@ func (p *parser) parseAlterTable(engine *Dialect) (*ast.CatalogueMutation, error
 			return nil, p.syntaxError(fmt.Sprintf("ALTER TABLE %q: consecutive commas in action list", tableName))
 		}
 	}
+}
+
+// mergeAlterTableActions appends the mutations of one ALTER TABLE action to those of the
+// actions before it. Consecutive ADD COLUMN actions with the same IF NOT EXISTS merge
+// into one mutation, and every other action is chained after the first.
+//
+// Takes first (*ast.SchemaChange) which is the statement's first mutation, or nil.
+// Takes tail (*ast.SchemaChange) which is the mutation recorded last, or nil.
+// Takes next (*ast.SchemaChange) which holds the action's mutations.
+// Takes ifExists (bool) which is true when the statement says IF EXISTS.
+// Takes only (bool) which is true when the statement says ONLY.
+//
+// Returns merged (*ast.SchemaChange) which is the statement's first mutation.
+// Returns last (*ast.SchemaChange) which is the mutation recorded last.
+func mergeAlterTableActions(
+	first, tail, next *ast.SchemaChange,
+	ifExists, only bool,
+) (merged, last *ast.SchemaChange) {
+	merged, last = first, tail
+	for _, action := range flattenMutations(next) {
+		action.SetAlterTableTarget(ifExists, only)
+		switch {
+		case merged == nil:
+			merged, last = action, action
+		case mergeAddedColumns(last, action):
+		default:
+			merged.AdditionalMutations = append(merged.AdditionalMutations, action)
+			last = action
+		}
+	}
+	return merged, last
+}
+
+// mergeAddedColumns combines adjacent ADD COLUMN actions with matching guards.
+//
+// Takes last (*ast.SchemaChange) which holds the preceding change.
+// Takes action (*ast.SchemaChange) which holds the next change to merge.
+//
+// Returns bool which reports whether the new columns were merged into last.
+func mergeAddedColumns(last, action *ast.SchemaChange) bool {
+	if last == nil {
+		return false
+	}
+	previous, ok := last.Op.(*ast.AddColumn)
+	if !ok {
+		return false
+	}
+	added, ok := action.Op.(*ast.AddColumn)
+	if !ok || previous.IfNotExists != added.IfNotExists {
+		return false
+	}
+	previous.Columns = append(previous.Columns, added.Columns...)
+	return true
+}
+
+// alterTableActions lists the words that open an ALTER TABLE action, PostgreSQL's and
+// CockroachDB's. An action opening with any other word is left for the statement-end
+// check to refuse.
+var alterTableActions = []string{
+	"ADD", keywordDROP, keywordALTER, "RENAME", keywordSET, "RESET", "ATTACH", "DETACH", "OWNER", "ENABLE",
+	"DISABLE", "FORCE", "NO", "CLUSTER", "INHERIT", "OF", keywordNOT, "REPLICA", "VALIDATE", "OPTIONS",
+	"CONFIGURE", "PARTITION", "SPLIT", "UNSPLIT", "SCATTER", "RELOCATE", "EXPERIMENTAL_AUDIT", "INJECT",
 }
 
 // parseAlterTableAction parses a single ALTER TABLE action (ADD COLUMN, DROP, ALTER
@@ -123,20 +221,23 @@ func (p *parser) parseAlterTable(engine *Dialect) (*ast.CatalogueMutation, error
 // Takes schema (string) which is the schema name of the target table.
 // Takes tableName (string) which is the target table name.
 //
-// Returns *ast.CatalogueMutation which describes the action, or nil when no recognised
-// action follows.
+// Returns *ast.SchemaChange which describes the action, or nil when no recognised action
+// follows.
 // Returns error when the action sub-clause fails to parse.
 func (p *parser) parseAlterTableAction(
 	engine *Dialect, schema, tableName string,
-) (*ast.CatalogueMutation, error) {
+) (*ast.SchemaChange, error) {
 	if p.MatchKeyword("ADD") {
 		return p.parseAlterTableAdd(engine, schema, tableName)
 	}
 	if p.MatchKeyword(keywordDROP) {
 		return p.parseAlterTableDrop(schema, tableName)
 	}
-	if p.indexOptions && p.IsKeyword(keywordALTER) && p.Peek().IsKeyword(tokenIdentifier, keywordPRIMARY) &&
+	if p.IsKeyword(keywordALTER) && p.Peek().IsKeyword(tokenIdentifier, keywordPRIMARY) &&
 		p.PeekAt(2).IsKeyword(tokenIdentifier, keywordKEY) {
+		if !p.InlineIndexElements {
+			return nil, p.syntaxError("PostgreSQL has no ALTER PRIMARY KEY; drop the primary key and add another")
+		}
 		return p.parseAlterPrimaryKey(schema, tableName)
 	}
 	if p.MatchKeyword("ALTER") {
@@ -161,9 +262,9 @@ func (p *parser) parseAlterTableAction(
 // Takes schema (string) which is the schema name of the target table.
 // Takes tableName (string) which is the target table name.
 //
-// Returns *ast.CatalogueMutation which adds the new primary key.
+// Returns *ast.SchemaChange which adds the new primary key.
 // Returns error when USING COLUMNS or the column list is missing or malformed.
-func (p *parser) parseAlterPrimaryKey(schema, tableName string) (*ast.CatalogueMutation, error) {
+func (p *parser) parseAlterPrimaryKey(schema, tableName string) (*ast.SchemaChange, error) {
 	if err := p.requireKeywordSequence(keywordALTER, keywordPRIMARY, keywordKEY, keywordUSING, "COLUMNS"); err != nil {
 		return nil, err
 	}
@@ -174,7 +275,17 @@ func (p *parser) parseAlterPrimaryKey(schema, tableName string) (*ast.CatalogueM
 	if err := p.skipIndexParameters(); err != nil {
 		return nil, err
 	}
-	return ast.NewCatalogueMutation(ast.MutationAlterTableAddConstraint, schema, tableName, ast.WithPrimaryKey(columns)), nil
+	return ast.NewSchemaChange(&ast.AddConstraint{
+		AlterTableTarget: ast.AlterTable(schema, tableName),
+		PrimaryKey:       columns,
+		IndexScope:       p.indexNameScope(),
+		ConstraintName:   "",
+		Check:            "",
+		Constraints:      nil,
+		ReadingClauses:   nil,
+		IfNotExists:      false,
+		FromDefinition:   false,
+	}), nil
 }
 
 // parseAlterTablePartition parses an ATTACH PARTITION or DETACH PARTITION action.
@@ -185,28 +296,27 @@ func (p *parser) parseAlterPrimaryKey(schema, tableName string) (*ast.CatalogueM
 // Takes schema (string) which is the schema name of the partitioned table.
 // Takes tableName (string) which is the partitioned table's name.
 //
-// Returns *ast.CatalogueMutation which attaches or detaches the partition.
+// Returns *ast.SchemaChange which attaches or detaches the partition.
 // Returns error when the partition's name is missing.
-func (p *parser) parseAlterTablePartition(schema, tableName string) (*ast.CatalogueMutation, error) {
-	kind := ast.MutationAttachPartition
-	if p.IsKeyword("DETACH") {
-		kind = ast.MutationDetachPartition
-	}
+func (p *parser) parseAlterTablePartition(schema, tableName string) (*ast.SchemaChange, error) {
+	detach := p.IsKeyword("DETACH")
 	p.Advance()
 	p.Advance()
 	if p.IsKeyword(keywordFOR, keywordDEFAULT) {
 		return nil, p.syntaxError("expected the name of the partition")
 	}
-	partitionSchema, partitionName, err := p.requireSchemaQualifiedName()
+	partitionSchema, partitionName, err := p.requireRelationName()
 	if err != nil {
 		return nil, err
 	}
-	return ast.NewCatalogueMutation(
-		kind,
-		partitionSchema,
-		partitionName,
-		ast.WithPartitionOf(ast.TableReference{Schema: schema, Name: tableName, Alias: ""}),
-	), nil
+	link := ast.PartitionLink{
+		AlterTableTarget: ast.AlterTable(schema, tableName),
+		Partition:        sqlmodel.TableName{Schema: partitionSchema, Name: partitionName},
+	}
+	if detach {
+		return ast.NewSchemaChange(&ast.DetachPartition{PartitionLink: link}), nil
+	}
+	return ast.NewSchemaChange(&ast.AttachPartition{PartitionLink: link}), nil
 }
 
 // parseAlterTableAdd parses an ALTER TABLE ... ADD action.
@@ -215,11 +325,11 @@ func (p *parser) parseAlterTablePartition(schema, tableName string) (*ast.Catalo
 // Takes schema (string) which is the schema name of the target table.
 // Takes tableName (string) which is the target table name.
 //
-// Returns *ast.CatalogueMutation which describes the add mutation.
+// Returns *ast.SchemaChange which describes the add mutation.
 // Returns error when the added column or constraint fails to parse.
 func (p *parser) parseAlterTableAdd(
 	engine *Dialect, schema, tableName string,
-) (*ast.CatalogueMutation, error) {
+) (*ast.SchemaChange, error) {
 	if p.isPostgresTableConstraint() {
 		primaryKey, constraint, constraintError := p.parsePostgresTableConstraint()
 		if constraintError != nil {
@@ -229,41 +339,54 @@ func (p *parser) parseAlterTableAdd(
 		if constraint != nil {
 			constraints = append(constraints, *constraint)
 		}
-		mutation := ast.NewCatalogueMutation(
-			ast.MutationAlterTableAddConstraint,
-			schema,
-			tableName,
-			ast.WithConstraints(constraints),
-			ast.WithPrimaryKey(primaryKey),
-		)
+		mutation := ast.NewSchemaChange(&ast.AddConstraint{
+			AlterTableTarget: ast.AlterTable(schema, tableName),
+			Constraints:      constraints,
+			PrimaryKey:       primaryKey,
+			IndexScope:       p.indexNameScope(),
+			ConstraintName:   "",
+			Check:            "",
+			ReadingClauses:   nil,
+			IfNotExists:      false,
+			FromDefinition:   false,
+		})
 		mutation.AdditionalMutations = keyColumnsNotNull(schema, tableName, primaryKey)
 		return mutation, nil
 	}
 	p.MatchKeyword(keywordCOLUMN)
-	ifNotExists := p.matchIfNotExists()
+	ifNotExists, err := p.MatchIfNotExists()
+	if err != nil {
+		return nil, err
+	}
 	column, keys, columnError := p.parsePostgresColumnDefinition(engine)
 	if columnError != nil {
 		return nil, columnError
 	}
-	mutation := ast.NewCatalogueMutation(
-		ast.MutationAlterTableAddColumn,
-		schema,
-		tableName,
-		ast.WithColumns([]sqlmodel.Column{column}),
-		ast.WithIfNotExists(ifNotExists),
-	)
+	mutation := ast.NewSchemaChange(&ast.AddColumn{
+		AlterTableTarget: ast.AlterTable(schema, tableName),
+		Columns:          []sqlmodel.Column{column},
+		IfNotExists:      ifNotExists,
+		KeyNames:         nil,
+		AttributeNames:   nil,
+		ReadingClauses:   nil,
+		Placement:        ast.Placement{},
+	})
 	if keys.primaryKey || len(keys.constraints) > 0 {
 		var primaryKey []string
 		if keys.primaryKey {
 			primaryKey = []string{column.Name}
 		}
-		mutation.AdditionalMutations = []*ast.CatalogueMutation{ast.NewCatalogueMutation(
-			ast.MutationAlterTableAddConstraint,
-			schema,
-			tableName,
-			ast.WithPrimaryKey(primaryKey),
-			ast.WithConstraints(keys.constraints),
-		)}
+		mutation.AdditionalMutations = []*ast.SchemaChange{ast.NewSchemaChange(&ast.AddConstraint{
+			AlterTableTarget: ast.AlterTable(schema, tableName),
+			Constraints:      keys.constraints,
+			PrimaryKey:       primaryKey,
+			IndexScope:       p.indexNameScope(),
+			ConstraintName:   "",
+			Check:            "",
+			ReadingClauses:   nil,
+			IfNotExists:      false,
+			FromDefinition:   false,
+		})}
 	}
 	return mutation, nil
 }
@@ -273,38 +396,46 @@ func (p *parser) parseAlterTableAdd(
 // Takes schema (string) which is the schema name of the target table.
 // Takes tableName (string) which is the target table name.
 //
-// Returns *ast.CatalogueMutation which describes the drop mutation.
+// Returns *ast.SchemaChange which describes the drop mutation.
 // Returns error when the dropped item name fails to parse.
-func (p *parser) parseAlterTableDrop(schema, tableName string) (*ast.CatalogueMutation, error) {
+func (p *parser) parseAlterTableDrop(schema, tableName string) (*ast.SchemaChange, error) {
 	if p.MatchKeyword(keywordCONSTRAINT) {
-		p.matchIfExists()
+		ifConstraintExists, err := p.MatchIfExists()
+		if err != nil {
+			return nil, err
+		}
 		constraintName, nameError := p.parseIdentifierOrKeyword()
 		if nameError != nil {
 			return nil, nameError
 		}
-		p.MatchKeyword(keywordCASCADE)
+		cascade := p.MatchKeyword(keywordCASCADE)
 		p.MatchKeyword(keywordRESTRICT)
-		return ast.NewCatalogueMutation(
-			ast.MutationAlterTableDropConstraint,
-			schema,
-			tableName,
-			ast.WithConstraintName(constraintName),
-		), nil
+		return ast.NewSchemaChange(&ast.DropConstraint{
+			AlterTableTarget:   ast.AlterTable(schema, tableName),
+			Name:               constraintName,
+			IfConstraintExists: ifConstraintExists,
+			Cascade:            cascade,
+			PrimaryKey:         false,
+		}), nil
 	}
 	p.MatchKeyword(keywordCOLUMN)
-	ifColumnExists := p.matchIfExists()
+	ifColumnExists, err := p.MatchIfExists()
+	if err != nil {
+		return nil, err
+	}
 	columnName, nameError := p.parseIdentifierOrKeyword()
 	if nameError != nil {
 		return nil, nameError
 	}
-	mutation := ast.NewCatalogueMutation(
-		ast.MutationAlterTableDropColumn,
-		schema,
-		tableName,
-		ast.WithColumnName(columnName),
-		ast.WithDroppedColumnIndexes(ast.ColumnIndexesDrop),
-	)
-	mutation.IfColumnExists = ifColumnExists
+	mutation := ast.NewSchemaChange(&ast.DropColumn{
+		AlterTableTarget: ast.AlterTable(schema, tableName),
+		Name:             columnName,
+		Indexes:          ast.ColumnIndexesDrop,
+		IfColumnExists:   ifColumnExists,
+		Cascade:          p.MatchKeyword(keywordCASCADE),
+		NestedPrefix:     "",
+	})
+	p.MatchKeyword(keywordRESTRICT)
 	return mutation, nil
 }
 
@@ -316,52 +447,69 @@ func (p *parser) parseAlterTableDrop(schema, tableName string) (*ast.CatalogueMu
 // Takes schema (string) which is the schema name of the target table.
 // Takes tableName (string) which is the target table name.
 //
-// Returns *ast.CatalogueMutation which describes the alter mutation.
+// Returns *ast.SchemaChange which describes the alter mutation.
 // Returns error when the column name fails to parse.
-func (p *parser) parseAlterTableAlterColumn(engine *Dialect, schema, tableName string) (*ast.CatalogueMutation, error) {
+func (p *parser) parseAlterTableAlterColumn(engine *Dialect, schema, tableName string) (*ast.SchemaChange, error) {
 	p.MatchKeyword(keywordCOLUMN)
 	columnName, nameError := p.parseIdentifierOrKeyword()
 	if nameError != nil {
 		return nil, nameError
 	}
-	options := []ast.CatalogueMutationOption{ast.WithColumnName(columnName)}
+	change := &ast.AlterColumn{
+		AlterTableTarget: ast.AlterTable(schema, tableName),
+		Column:           columnName,
+		Action:           nil,
+		Placement:        ast.Placement{},
+		IfColumnExists:   false,
+	}
 	switch {
 	case p.IsKeyword(keywordSET) && p.Peek().IsKeyword(tokenIdentifier, keywordNOT):
 		p.Advance()
 		p.Advance()
 		p.MatchKeyword(keywordNULL)
-		options = append(options, ast.WithColumnNullability(false))
+		change.Action = ast.SetNullability(false)
 	case p.IsKeyword(keywordDROP) && p.Peek().IsKeyword(tokenIdentifier, keywordNOT):
 		p.Advance()
 		p.Advance()
 		p.MatchKeyword(keywordNULL)
-		options = append(options, ast.WithColumnNullability(true))
+		change.Action = ast.SetNullability(true)
 	case p.IsKeyword(keywordSET) && p.Peek().IsKeyword(tokenIdentifier, keywordDEFAULT):
-		options = append(options, ast.WithColumnDefault(true))
+		change.Action = ast.SetDefault(true)
 	case p.IsKeyword(keywordDROP) && p.Peek().IsKeyword(tokenIdentifier, keywordDEFAULT):
-		options = append(options, ast.WithColumnDefault(false))
+		change.Action = ast.SetDefault(false)
 	case p.IsKeyword(keywordSET) && p.Peek().IsKeyword(tokenIdentifier, "DATA"):
 		p.Advance()
 		p.Advance()
 		if err := p.requireKeyword(keywordTYPE); err != nil {
 			return nil, err
 		}
-		sqlType, arrayDimensions := p.parseColumnType(engine)
-		options = append(options, ast.WithColumnType(sqlType, arrayDimensions))
+		sqlType, arrayDimensions := p.parseStoredColumnType(engine)
+		change.Action = ast.ColumnType(columnName, sqlType, arrayDimensions)
 	case p.MatchKeyword(keywordTYPE):
-		sqlType, arrayDimensions := p.parseColumnType(engine)
-		options = append(options, ast.WithColumnType(sqlType, arrayDimensions))
+		sqlType, arrayDimensions := p.parseStoredColumnType(engine)
+		change.Action = ast.ColumnType(columnName, sqlType, arrayDimensions)
 	}
 	p.skipToActionEnd()
-	return ast.NewCatalogueMutation(
-		ast.MutationAlterTableAlterColumn,
-		schema,
-		tableName,
-		options...,
-	), nil
+	return ast.NewSchemaChange(change), nil
 }
 
-// skipToActionEnd advances past the rest of an ALTER TABLE action: to the comma that
+// skipAlterActions consumes ALTER actions the catalogue does not follow, separated by
+// commas, each opening with one of the words given. A word that opens none is left for
+// the statement-end check to refuse.
+//
+// Takes words (...string) which are the words that open an action.
+func (p *parser) skipAlterActions(words ...string) {
+	for p.IsKeyword(words...) {
+		p.Advance()
+		p.skipToActionEnd()
+		if p.Current().Kind != tokenComma {
+			return
+		}
+		p.Advance()
+	}
+}
+
+// skipToActionEnd advances past the rest of an ALTER TABLE action, to the comma that
 // starts the next action, outside any parentheses, or to the end of the statement.
 func (p *parser) skipToActionEnd() {
 	for !p.AtEnd() && p.Current().Kind != tokenComma && p.Current().Kind != tokenSemicolon && p.Current().Kind != tokenEOF {
@@ -380,23 +528,25 @@ func (p *parser) skipToActionEnd() {
 // Takes schema (string) which is the schema name of the target table.
 // Takes tableName (string) which is the target table name.
 //
-// Returns *ast.CatalogueMutation which describes the rename mutation.
+// Returns *ast.SchemaChange which describes the rename mutation.
 // Returns error when a renamed name fails to parse.
-func (p *parser) parseAlterTableRename(schema, tableName string) (*ast.CatalogueMutation, error) {
+func (p *parser) parseAlterTableRename(schema, tableName string) (*ast.SchemaChange, error) {
 	if p.MatchKeyword(keywordCONSTRAINT) {
-		return nil, p.skipRenamedName()
+		return p.parseRenameConstraint(schema, tableName)
 	}
 	if p.MatchKeyword("TO") {
 		newName, nameError := p.parseIdentifierOrKeyword()
 		if nameError != nil {
 			return nil, nameError
 		}
-		return ast.NewCatalogueMutation(
-			ast.MutationAlterTableRenameTable,
-			schema,
-			tableName,
-			ast.WithNewName(newName),
-		), nil
+		return ast.NewSchemaChange(&ast.RenameRelation{
+			AlteredRelation: ast.AlteredRelation{
+				AlterTableTarget: ast.AlterTable(schema, tableName),
+				TargetKind:       ast.ObjectKindAny,
+			},
+			NewName:    newName,
+			IndexScope: p.indexNameScope(),
+		}), nil
 	}
 
 	p.MatchKeyword(keywordCOLUMN)
@@ -411,28 +561,41 @@ func (p *parser) parseAlterTableRename(schema, tableName string) (*ast.Catalogue
 	if newError != nil {
 		return nil, newError
 	}
-	return ast.NewCatalogueMutation(
-		ast.MutationAlterTableRenameColumn,
-		schema,
-		tableName,
-		ast.WithColumnName(oldName),
-		ast.WithNewName(newName),
-	), nil
+	return ast.NewSchemaChange(&ast.RenameColumn{
+		AlterTableTarget: ast.AlterTable(schema, tableName),
+		From:             oldName,
+		To:               newName,
+		IfColumnExists:   false,
+	}), nil
 }
 
-// skipRenamedName consumes the old name, TO and the new name of a RENAME of something the
-// catalogue does not record, such as a constraint.
+// parseRenameConstraint parses the old name, TO and the new name of a RENAME CONSTRAINT.
+// CockroachDB takes a rename to the constraint's own name as changing nothing.
 //
+// Takes schema (string) which is the schema name of the target table.
+// Takes tableName (string) which is the target table name.
+//
+// Returns *ast.SchemaChange which renames the constraint.
 // Returns error when a name or TO is missing.
-func (p *parser) skipRenamedName() error {
-	if _, err := p.parseIdentifierOrKeyword(); err != nil {
-		return err
+func (p *parser) parseRenameConstraint(schema, tableName string) (*ast.SchemaChange, error) {
+	oldName, err := p.parseIdentifierOrKeyword()
+	if err != nil {
+		return nil, err
 	}
 	if err := p.requireKeyword("TO"); err != nil {
-		return err
+		return nil, err
 	}
-	_, err := p.parseIdentifierOrKeyword()
-	return err
+	newName, err := p.parseIdentifierOrKeyword()
+	if err != nil {
+		return nil, err
+	}
+	if p.CockroachDBClauses && oldName == newName {
+		return nil, nil
+	}
+	return ast.NewSchemaChange(&ast.RenameConstraint{
+		AlterTableTarget: ast.AlterTable(schema, tableName),
+		From:             oldName, To: newName, IndexScope: p.indexNameScope(),
+	}), nil
 }
 
 // parseAlterTableSet parses an ALTER TABLE ... SET action.
@@ -440,22 +603,23 @@ func (p *parser) skipRenamedName() error {
 // Takes schema (string) which is the schema name of the target table.
 // Takes tableName (string) which is the target table name.
 //
-// Returns *ast.CatalogueMutation which describes the set mutation, or nil when no
-// recognised SET sub-clause is present.
+// Returns *ast.SchemaChange which describes the set mutation, or nil when no recognised
+// SET sub-clause is present.
 // Returns error when the new schema name fails to parse or a parenthesised option list is
 // unbalanced.
-func (p *parser) parseAlterTableSet(schema, tableName string) (*ast.CatalogueMutation, error) {
+func (p *parser) parseAlterTableSet(schema, tableName string) (*ast.SchemaChange, error) {
 	if p.MatchKeyword(keywordSCHEMA) {
 		newSchema, schemaError := p.parseIdentifierOrKeyword()
 		if schemaError != nil {
 			return nil, schemaError
 		}
-		return ast.NewCatalogueMutation(
-			ast.MutationAlterTableSetSchema,
-			schema,
-			tableName,
-			ast.WithNewName(newSchema),
-		), nil
+		return ast.NewSchemaChange(&ast.MoveRelation{
+			AlteredRelation: ast.AlteredRelation{
+				AlterTableTarget: ast.AlterTable(schema, tableName),
+				TargetKind:       ast.ObjectKindAny,
+			},
+			NewSchema: newSchema,
+		}), nil
 	}
 
 	if p.Current().Kind == tokenLeftParen {
@@ -464,221 +628,21 @@ func (p *parser) parseAlterTableSet(schema, tableName string) (*ast.CatalogueMut
 	return nil, nil
 }
 
-// parseAlterView parses an ALTER VIEW or ALTER MATERIALIZED VIEW statement: RENAME TO,
-// SET SCHEMA and RENAME COLUMN change the catalogue, and any other action, such as OWNER
-// TO or SET (...), leaves it as it is.
+// parseCreateIndex parses a CREATE INDEX statement, and where the flavour has them, as
+// CockroachDB does, CREATE INVERTED INDEX and CREATE VECTOR INDEX, whose indexes are
+// named and hinted as any other.
 //
-// Returns *ast.CatalogueMutation which describes the change, or nil when the action
-// changes nothing the catalogue holds.
-// Returns error when a name fails to parse.
-func (p *parser) parseAlterView() (*ast.CatalogueMutation, error) {
-	if err := p.requireKeyword("ALTER"); err != nil {
-		return nil, err
-	}
-	p.MatchKeyword(keywordMATERIALIZED)
-	if err := p.requireKeyword(keywordVIEW); err != nil {
-		return nil, err
-	}
-	ifExists := p.matchIfExists()
-	schema, viewName, err := p.parseSchemaQualifiedName()
-	if err != nil {
-		return nil, err
-	}
-	var mutation *ast.CatalogueMutation
-	switch {
-	case p.MatchKeyword("RENAME"):
-		mutation, err = p.parseAlterTableRename(schema, viewName)
-	case p.MatchKeyword(keywordSET):
-		mutation, err = p.parseAlterTableSet(schema, viewName)
-	}
-	if mutation != nil {
-		mutation.IfExists = ifExists
-	}
-	return mutation, err
-}
-
-// parseCreateView parses a CREATE [MATERIALIZED] VIEW statement: its name, an optional
-// column list, the USING, WITH (...) and TABLESPACE clauses that may come before AS, and
-// the query after AS, which gives the view its columns.
-//
-// Returns *ast.CatalogueMutation which describes the view mutation.
-// Returns error when the view name, column list or a clause fails to parse, AS is
-// missing, or the query is malformed.
-func (p *parser) parseCreateView() (*ast.CatalogueMutation, error) {
-	if err := p.requireKeyword(keywordCREATE); err != nil {
-		return nil, err
-	}
-
-	p.skipOrReplace()
-
-	p.MatchKeyword("TEMP")
-	p.MatchKeyword("TEMPORARY")
-	p.MatchKeyword(keywordMATERIALIZED)
-
-	if err := p.requireKeyword(keywordVIEW); err != nil {
-		return nil, err
-	}
-
-	ifNotExists := p.matchIfNotExists()
-
-	schema, viewName, err := p.parseSchemaQualifiedName()
-	if err != nil {
-		return nil, err
-	}
-
-	var explicitColumnNames []string
-	if p.Current().Kind == tokenLeftParen {
-		names, listError := p.parsePostgresColumnList()
-		if listError != nil {
-			return nil, listError
-		}
-		explicitColumnNames = names
-	}
-
-	mutation := ast.NewCatalogueMutation(ast.MutationCreateView, schema, viewName, ast.WithIfNotExists(ifNotExists))
-
-	if err := p.skipStorageClauses(); err != nil {
-		return nil, err
-	}
-	if err := p.requireKeyword(keywordAS); err != nil {
-		return nil, err
-	}
-	viewDefinition, bodyErr := p.analyseViewBody(explicitColumnNames)
-	if bodyErr != nil {
-		return nil, bodyErr
-	}
-	mutation.ViewDefinition = viewDefinition
-	mutation.Columns = dialectkit.ColumnsFromNames(explicitColumnNames)
-
-	return mutation, nil
-}
-
-// skipOrReplace consumes an optional `OR REPLACE` qualifier when it is present.
-func (p *parser) skipOrReplace() {
-	if p.MatchKeyword("OR") {
-		p.MatchKeyword("REPLACE")
-	}
-}
-
-// analyseViewBody analyses the query body of a CREATE VIEW, CREATE TABLE ... AS or an
-// extension's view-like statement, so the catalogue can store typed columns.
-//
-// A trailing WITH [CASCADED | LOCAL] CHECK OPTION or WITH [NO] DATA belongs to the
-// statement, not its body, so it is left out; anything else left after the body makes it
-// malformed. A malformed body, or one whose analysis stops, fails the statement: its
-// error is recorded as the statement's and returned. A body the parser does not analyse,
-// one that is no query or one nested beyond the parse depth limit, is recorded as an
-// unanalysed part of the statement, which its mutation reports, and gives no analysis, so
-// the catalogue falls back to the declared column names.
-//
-// Takes columnNames ([]string) which is the declared column list overlaid onto the
-// inferred projection names.
-//
-// Returns *ast.RawQueryAnalysis which describes the body, or nil when it was not
-// analysed.
-// Returns error when the body is missing or malformed, or its analysis stops.
-func (p *parser) analyseViewBody(columnNames []string) (*ast.RawQueryAnalysis, error) {
-	body := trimViewBodySuffix(p.Tokens[p.Position:p.statementEnd()])
-	if len(body) == 0 {
-		return nil, p.syntaxError("expected the query the statement is defined by")
-	}
-
-	viewAnalysis, err := p.analyseIsolatedViewBody(body)
-	switch {
-	case errors.Is(err, dialectkit.ErrParseDepth):
-		p.recordUnanalysedPart(body, "the query was not analysed, so the columns it gives are unknown: "+err.Error())
-		return nil, nil
-	case err != nil:
-		return nil, p.recordSyntaxError(err)
-	case viewAnalysis == nil:
-		p.recordUnanalysedPart(body, "the body is not a query Seagull analyses, so the columns it gives are unknown")
-		return nil, nil
-	}
-
-	if len(columnNames) > 0 && !slices.ContainsFunc(viewAnalysis.OutputColumns, dialectkit.IsStarColumn) {
-		undeclared := dialectkit.UndeclaredColumnsKept
-		if p.strictColumnLists {
-			undeclared = dialectkit.UndeclaredColumnsRefused
-		}
-		if err := dialectkit.OverlayViewColumnNames(viewAnalysis, columnNames, undeclared); err != nil {
-			return nil, p.recordSyntaxError(dialectkit.NewParseError(p.Current(), err.Error()))
-		}
-	}
-
-	return viewAnalysis, nil
-}
-
-// recordUnanalysedPart records a part of the statement the parser did not analyse, which
-// the statement's mutation reports.
-//
-// Takes tokens ([]token) which are the part's tokens; there is at least one.
-// Takes message (string) which says what was not analysed and why.
-func (p *parser) recordUnanalysedPart(tokens []token, message string) {
-	p.unanalysedParts = append(p.unanalysedParts, ast.Warning{
-		Message: message,
-		Span:    dialectkit.TokenRangeSpan(tokens, 0, len(tokens)),
-	})
-}
-
-// analyseIsolatedViewBody analyses a view body in a child parser with its own syntax
-// record, requiring the body to end where its tokens do.
-//
-// Takes tokens ([]token) which are the view body's tokens.
-//
-// Returns *ast.RawQueryAnalysis which describes the body, or nil when it is not a query.
-// Returns error when the body is malformed or has tokens left over.
-func (p *parser) analyseIsolatedViewBody(tokens []token) (*ast.RawQueryAnalysis, error) {
-	viewParser := p.newChildParser(tokens)
-	viewParser.syntax = new(syntaxState)
-	viewParser.parameterCount = 0
-	if viewParser.Current().Kind != tokenLeftParen && !startsQuery(viewParser.Current()) {
-		return nil, nil
-	}
-	analysis, err := viewParser.analyseSelect()
-	if err == nil {
-		err = viewParser.requireEnd()
-	}
-	if viewParser.syntax.err != nil {
-		return nil, viewParser.syntax.err
-	}
-	return analysis, err
-}
-
-// parseDropView parses a DROP VIEW statement.
-//
-// Returns *ast.CatalogueMutation which describes the drop mutation.
-// Returns error when the view name fails to parse.
-func (p *parser) parseDropView() (*ast.CatalogueMutation, error) {
-	if err := p.requireKeyword(keywordDROP); err != nil {
-		return nil, err
-	}
-
-	p.MatchKeyword(keywordMATERIALIZED)
-
-	if err := p.requireKeyword(keywordVIEW); err != nil {
-		return nil, err
-	}
-
-	ifExists := p.matchIfExists()
-
-	schema, viewName, err := p.parseSchemaQualifiedName()
-	if err != nil {
-		return nil, err
-	}
-
-	return ast.NewCatalogueMutation(ast.MutationDropView, schema, viewName, ast.WithIfExists(ifExists)), nil
-}
-
-// parseCreateIndex parses a CREATE INDEX statement.
-//
-// Returns *ast.CatalogueMutation which describes the index mutation.
+// Returns *ast.SchemaChange which describes the index mutation.
 // Returns error when the index or table name fails to parse.
-func (p *parser) parseCreateIndex() (*ast.CatalogueMutation, error) {
+func (p *parser) parseCreateIndex() (*ast.SchemaChange, error) {
 	if err := p.requireKeyword(keywordCREATE); err != nil {
 		return nil, err
 	}
 
 	unique := p.MatchKeyword(keywordUNIQUE)
+	if !unique && p.InlineIndexElements && !p.MatchKeyword("INVERTED") {
+		p.MatchKeyword("VECTOR")
+	}
 
 	if err := p.requireKeyword("INDEX"); err != nil {
 		return nil, err
@@ -686,30 +650,14 @@ func (p *parser) parseCreateIndex() (*ast.CatalogueMutation, error) {
 
 	p.MatchKeyword("CONCURRENTLY")
 
-	ifNotExists := p.matchIfNotExists()
-
-	indexName := ""
-	if !p.IsKeyword(keywordON) {
-		name, nameError := p.parseIdentifierOrKeyword()
-		if nameError != nil {
-			return nil, nameError
-		}
-		indexName = name
-	}
-
-	if err := p.requireKeyword(keywordON); err != nil {
+	ifNotExists, err := p.MatchIfNotExists()
+	if err != nil {
 		return nil, err
 	}
 
-	p.MatchKeyword("ONLY")
-
-	schema, tableName, tableError := p.parseSchemaQualifiedName()
-	if tableError != nil {
-		return nil, tableError
-	}
-
-	if p.MatchKeyword(keywordUSING) {
-		p.Advance()
+	indexName, schema, tableName, err := p.parseCreateIndexTarget()
+	if err != nil {
+		return nil, err
 	}
 
 	columns, elements, err := p.parseIndexElements()
@@ -719,49 +667,154 @@ func (p *parser) parseCreateIndex() (*ast.CatalogueMutation, error) {
 	if indexName != "" {
 		elements = nil
 	}
-
-	scope := ast.IndexNamesInRelations
-	if p.tableScopedIndexNames {
-		scope = ast.IndexNamesInTable
+	if err := p.parseCreateIndexOptions(); err != nil {
+		return nil, err
 	}
-	return ast.NewCatalogueMutation(
-		ast.MutationCreateIndex,
-		schema,
-		tableName,
-		ast.WithIndexDefinition(indexName, columns, unique),
-		ast.WithIndexElements(elements),
-		ast.WithIndexScope(scope),
-		ast.WithIfNotExists(ifNotExists),
-	), nil
+
+	return ast.NewSchemaChange(&ast.CreateIndex{
+		Table:          sqlmodel.TableName{Schema: schema, Name: tableName},
+		Index:          ast.NewIndex(indexName, columns, unique, false),
+		Elements:       elements,
+		IndexScope:     p.indexNameScope(),
+		IfNotExists:    ifNotExists,
+		ReadingClauses: nil,
+	}), nil
+}
+
+// parseCreateIndexTarget parses the part of a CREATE INDEX from the index's optional name
+// to the table it indexes, with ONLY and an access method.
+//
+// Returns indexName (string) which is the index's name, or empty when it has none.
+// Returns schema (string) which is the indexed table's schema, if written.
+// Returns tableName (string) which is the indexed table's name.
+// Returns err (error) when a name fails to parse or ON is missing.
+func (p *parser) parseCreateIndexTarget() (indexName, schema, tableName string, err error) {
+	if !p.IsKeyword(keywordON) {
+		indexName, err = p.parseIdentifierOrKeyword()
+		if err != nil {
+			return "", "", "", err
+		}
+	}
+
+	if err := p.requireKeyword(keywordON); err != nil {
+		return "", "", "", err
+	}
+
+	p.MatchKeyword("ONLY")
+
+	schema, tableName, err = p.parseRelationName()
+	if err != nil {
+		return "", "", "", err
+	}
+
+	if p.MatchKeyword(keywordUSING) {
+		p.Advance()
+	}
+	return indexName, schema, tableName, nil
+}
+
+// parseCreateIndexOptions consumes supported CREATE INDEX clauses following the index
+// keys.
+//
+// An unrecognised clause is left for the statement-end check.
+//
+// Returns error when a parenthesised list is unbalanced or malformed, TABLESPACE has no
+// name, or WHERE has no condition.
+func (p *parser) parseCreateIndexOptions() error {
+	var sharding keySharding
+	for {
+		consumed, err := p.parseFlavourIndexOption(&sharding)
+		if err != nil {
+			return err
+		}
+		if consumed || (p.CockroachDBClauses && p.matchIndexVisibility()) {
+			continue
+		}
+		more, err := p.parseCommonIndexOption()
+		if err != nil || !more {
+			return err
+		}
+	}
+}
+
+// parseCommonIndexOption consumes one of the CREATE INDEX clauses every flavour takes,
+// which are INCLUDE (...), NULLS [NOT] DISTINCT, WITH (...), TABLESPACE name or a WHERE
+// predicate, and COVERING (...) where the flavour allows it.
+//
+// Returns bool which is true when a clause was consumed and another may follow.
+// Returns error when a parenthesised list is unbalanced or malformed, TABLESPACE has no
+// name, or WHERE has no condition.
+func (p *parser) parseCommonIndexOption() (bool, error) {
+	switch {
+	case (p.IsKeyword("INCLUDE") || (p.CockroachDBClauses && p.IsKeyword("COVERING")) || p.IsKeyword(keywordWITH)) &&
+		p.Peek().Kind == tokenLeftParen:
+		p.Advance()
+		if err := p.requireSkipParenthesised(); err != nil {
+			return false, err
+		}
+	case p.IsKeyword(keywordNULLS):
+		start := p.Position
+		p.skipNullsDistinct()
+		if p.Position == start {
+			return false, nil
+		}
+	case p.MatchKeyword("TABLESPACE"):
+		if _, err := p.requireIdentifierOrKeyword(); err != nil {
+			return false, err
+		}
+	case p.MatchKeyword(keywordWHERE):
+		if p.AtEnd() {
+			return false, p.syntaxError("expected a condition")
+		}
+		p.parseExpression()
+	default:
+		return false, nil
+	}
+	return true, nil
+}
+
+// matchIndexVisibility consumes VISIBLE, NOT VISIBLE or INVISIBLE, which set whether the
+// planner uses an index.
+//
+// Returns bool which is true when one was consumed.
+func (p *parser) matchIndexVisibility() bool {
+	if p.IsKeyword(keywordNOT) && p.Peek().IsKeyword(tokenIdentifier, "VISIBLE") {
+		p.Advance()
+		p.Advance()
+		return true
+	}
+	return p.MatchKeyword("VISIBLE") || p.MatchKeyword("INVISIBLE")
+}
+
+// indexNameScope returns the namespace the engine gives the name of an index, and of the
+// index behind a primary key or unique constraint. It is the table's on CockroachDB and
+// the schema's relations on PostgreSQL.
+//
+// Returns ast.IndexNameScope which is the namespace.
+func (p *parser) indexNameScope() ast.IndexNameScope {
+	if p.TableScopedIndexNames {
+		return ast.IndexNamesInTable
+	}
+	return ast.IndexNamesInRelations
 }
 
 // parseDropIndex parses a DROP INDEX statement.
 //
-// Returns *ast.CatalogueMutation which describes the drop mutation.
+// Returns *ast.SchemaChange which describes the drop mutation.
 // Returns error when the index name fails to parse.
-func (p *parser) parseDropIndex() (*ast.CatalogueMutation, error) {
+func (p *parser) parseDropIndex() (*ast.SchemaChange, error) {
 	if err := p.requireKeywordSequence(keywordDROP, "INDEX"); err != nil {
 		return nil, err
 	}
 
 	p.MatchKeyword("CONCURRENTLY")
 
-	ifExists := p.matchIfExists()
-
-	var actions []*ast.CatalogueMutation
-	for {
-		action, err := p.parseDropIndexTarget(ifExists)
-		if err != nil {
-			return nil, err
-		}
-		actions = append(actions, action)
-		if p.Current().Kind != tokenComma {
-			break
-		}
-		p.Advance()
+	ifExists, err := p.MatchIfExists()
+	if err != nil {
+		return nil, err
 	}
-	actions[0].AdditionalMutations = actions[1:]
-	return actions[0], nil
+
+	return p.parseDropTargets(func() (*ast.SchemaChange, error) { return p.parseDropIndexTarget(ifExists) }, false)
 }
 
 // parseDropIndexTarget parses one index a DROP INDEX names. Where index names are local
@@ -769,15 +822,15 @@ func (p *parser) parseDropIndex() (*ast.CatalogueMutation, error) {
 //
 // Takes ifExists (bool) which is true when the statement says IF EXISTS.
 //
-// Returns *ast.CatalogueMutation which drops the index.
+// Returns *ast.SchemaChange which drops the index.
 // Returns error when the name fails to parse.
-func (p *parser) parseDropIndexTarget(ifExists bool) (*ast.CatalogueMutation, error) {
-	schema, indexName, err := p.parseSchemaQualifiedName()
+func (p *parser) parseDropIndexTarget(ifExists bool) (*ast.SchemaChange, error) {
+	schema, indexName, err := p.parseRelationName()
 	if err != nil {
 		return nil, err
 	}
 	table := ""
-	if p.tableScopedIndexNames && p.Current().Raw == "@" {
+	if p.TableScopedIndexNames && p.Current().Raw == "@" {
 		p.Advance()
 		table = indexName
 		indexName, err = p.parseIdentifierOrKeyword()
@@ -785,276 +838,53 @@ func (p *parser) parseDropIndexTarget(ifExists bool) (*ast.CatalogueMutation, er
 			return nil, err
 		}
 	}
-	return ast.NewCatalogueMutation(
-		ast.MutationDropIndex, schema, table, ast.WithNewName(indexName), ast.WithIfExists(ifExists),
-	), nil
-}
-
-// parseCreateOrDropTrigger dispatches to the create or drop trigger parser.
-//
-// Takes kind (statementKind) which selects the create or drop branch.
-//
-// Returns *ast.CatalogueMutation which describes the trigger mutation.
-// Returns error when the chosen parser fails.
-func (p *parser) parseCreateOrDropTrigger(kind statementKind) (*ast.CatalogueMutation, error) {
-	if kind == statementKindCreateTrigger {
-		return p.parseCreateTrigger()
-	}
-	return p.parseDropTrigger()
-}
-
-// parseCreateTrigger parses a CREATE [OR REPLACE] [CONSTRAINT] TRIGGER statement.
-//
-// Returns *ast.CatalogueMutation which describes the trigger mutation.
-// Returns error when the trigger name fails to parse.
-func (p *parser) parseCreateTrigger() (*ast.CatalogueMutation, error) {
-	if err := p.requireKeyword(keywordCREATE); err != nil {
-		return nil, err
-	}
-	p.skipOrReplace()
-	p.MatchKeyword(keywordCONSTRAINT)
-	if err := p.requireKeyword("TRIGGER"); err != nil {
-		return nil, err
-	}
-
-	triggerName, err := p.parseIdentifierOrKeyword()
-	if err != nil {
-		return nil, err
-	}
-
-	for !p.AtEnd() && !p.IsKeyword(keywordON) {
-		p.Advance()
-	}
-
-	tableName := ""
-	if p.MatchKeyword(keywordON) {
-		_, name, nameError := p.parseSchemaQualifiedName()
-		if nameError == nil {
-			tableName = name
-		}
-	}
-
-	return ast.NewCatalogueMutation(
-		ast.MutationCreateTrigger,
-		"",
-		tableName,
-		ast.WithTriggerName(triggerName),
-	), nil
-}
-
-// parseDropTrigger parses a DROP TRIGGER statement.
-//
-// Returns *ast.CatalogueMutation which describes the drop mutation.
-// Returns error when the trigger name fails to parse.
-func (p *parser) parseDropTrigger() (*ast.CatalogueMutation, error) {
-	if err := p.requireKeywordSequence(keywordDROP, "TRIGGER"); err != nil {
-		return nil, err
-	}
-
-	ifExists := p.matchIfExists()
-
-	triggerName, err := p.parseIdentifierOrKeyword()
-	if err != nil {
-		return nil, err
-	}
-
-	tableName := ""
-	if p.MatchKeyword(keywordON) {
-		_, name, nameError := p.parseSchemaQualifiedName()
-		if nameError == nil {
-			tableName = name
-		}
-	}
-
-	return ast.NewCatalogueMutation(
-		ast.MutationDropTrigger,
-		"",
-		tableName,
-		ast.WithTriggerName(triggerName),
-		ast.WithIfExists(ifExists),
-	), nil
-}
-
-// parseCreateSequence parses a CREATE SEQUENCE statement. The sequence carries the
-// columns a query reading it as a relation sees.
-//
-// Returns *ast.CatalogueMutation which describes the sequence mutation.
-// Returns error when the sequence name or options fail to parse.
-func (p *parser) parseCreateSequence() (*ast.CatalogueMutation, error) {
-	if err := p.requireKeywordSequence(keywordCREATE, "SEQUENCE"); err != nil {
-		return nil, err
-	}
-
-	ifNotExists := p.matchIfNotExists()
-
-	schema, sequenceName, err := p.parseSchemaQualifiedName()
-	if err != nil {
-		return nil, err
-	}
-
-	ownedByTable, ownedByColumn, ownedError := p.parseSequenceOptions()
-	if ownedError != nil {
-		return nil, ownedError
-	}
-
-	return ast.NewCatalogueMutation(
-		ast.MutationCreateSequence,
-		schema,
-		"",
-		ast.WithSequenceOwner(ownedByTable, ownedByColumn),
-		ast.WithSequence(sequenceName),
-		ast.WithIfNotExists(ifNotExists),
-		ast.WithColumns(slices.Clone(sequenceRelationColumns)),
-	), nil
-}
-
-// parseSequenceOptions parses CREATE SEQUENCE options up to the terminator.
-//
-// Returns ownedTable (string) which is the OWNED BY table when present.
-// Returns ownedColumn (string) which is the OWNED BY column when present.
-// Returns err (error) when the owned-by target fails to parse.
-func (p *parser) parseSequenceOptions() (ownedTable string, ownedColumn string, err error) {
-	var ownedByTable, ownedByColumn string
-	for !p.AtEnd() && p.Current().Kind != tokenSemicolon && p.Current().Kind != tokenEOF {
-		if !p.MatchKeyword("OWNED") {
-			p.Advance()
-			continue
-		}
-		p.MatchKeyword(keywordBY)
-		if p.MatchKeyword("NONE") {
-			continue
-		}
-		table, column, ownedError := p.parseOwnedByTarget()
-		if ownedError != nil {
-			return "", "", ownedError
-		}
-		ownedByTable = table
-		ownedByColumn = column
-	}
-	return ownedByTable, ownedByColumn, nil
-}
-
-// parseOwnedByTarget parses an OWNED BY target of table[.column].
-//
-// Returns tableName (string) which is the owning table name.
-// Returns columnName (string) which is the owning column name when present.
-// Returns err (error) when an identifier fails to parse.
-func (p *parser) parseOwnedByTarget() (tableName string, columnName string, err error) {
-	tableName, nameError := p.parseIdentifierOrKeyword()
-	if nameError != nil {
-		return "", "", nameError
-	}
-	if p.Current().Kind != tokenDot {
-		return tableName, "", nil
-	}
-	p.Advance()
-	columnName, columnError := p.parseIdentifierOrKeyword()
-	if columnError != nil {
-		return "", "", columnError
-	}
-	return tableName, columnName, nil
-}
-
-// parseAlterSequence parses an ALTER SEQUENCE statement: RENAME TO and SET SCHEMA move
-// the sequence, as on a table; its other options leave the catalogue alone.
-//
-// The mutation is restricted to a sequence, so the catalogue never renames or moves a
-// table or view of the same name, as PostgreSQL refuses to.
-//
-// Returns *ast.CatalogueMutation which renames or moves the sequence, or nil when the
-// statement changes only its options.
-// Returns error when the sequence's name or the new name is missing.
-func (p *parser) parseAlterSequence() (*ast.CatalogueMutation, error) {
-	if err := p.requireKeywordSequence(keywordALTER, "SEQUENCE"); err != nil {
-		return nil, err
-	}
-	ifExists := p.matchIfExists()
-	schema, sequenceName, err := p.requireSchemaQualifiedName()
-	if err != nil {
-		return nil, err
-	}
-	kind := ast.MutationAlterTableRenameTable
-	switch {
-	case p.IsKeyword("RENAME") && p.Peek().IsKeyword(tokenIdentifier, keywordTO):
-		p.Advance()
-		p.Advance()
-	case p.IsKeyword(keywordSET) && p.Peek().IsKeyword(tokenIdentifier, keywordSCHEMA):
-		p.Advance()
-		p.Advance()
-		kind = ast.MutationAlterTableSetSchema
-	default:
-		return nil, nil
-	}
-	newName, err := p.requireIdentifierOrKeyword()
-	if err != nil {
-		return nil, err
-	}
-	return ast.NewCatalogueMutation(kind, schema, sequenceName, ast.WithNewName(newName), ast.WithIfExists(ifExists),
-		ast.WithTargetKind(ast.ObjectKindSequence)), nil
-}
-
-// parseDropSequence parses a DROP SEQUENCE statement.
-//
-// Returns *ast.CatalogueMutation which describes the drop mutation.
-// Returns error when the sequence name fails to parse.
-func (p *parser) parseDropSequence() (*ast.CatalogueMutation, error) {
-	if err := p.requireKeywordSequence(keywordDROP, "SEQUENCE"); err != nil {
-		return nil, err
-	}
-
-	ifExists := p.matchIfExists()
-
-	schema, sequenceName, err := p.parseSchemaQualifiedName()
-	if err != nil {
-		return nil, err
-	}
-
-	p.MatchKeyword(keywordCASCADE)
-	p.MatchKeyword(keywordRESTRICT)
-
-	return ast.NewCatalogueMutation(
-		ast.MutationDropSequence,
-		schema,
-		"",
-		ast.WithSequence(sequenceName),
-		ast.WithIfExists(ifExists),
-	), nil
+	return ast.NewSchemaChange(&ast.DropIndex{
+		Index:     sqlmodel.TableName{Schema: schema, Name: indexName},
+		Table:     sqlmodel.TableName{Schema: schema, Name: table},
+		DropGuard: ast.DropGuard{IfExists: ifExists},
+	}), nil
 }
 
 // parseComment parses a COMMENT ON statement.
 //
-// Returns *ast.CatalogueMutation which describes the comment mutation.
+// Takes protectedArray (string) which names an observed system array that refuses
+// comments.
+//
+// Returns *ast.SchemaChange which describes the comment mutation.
 // Returns error when the target identifier fails to parse.
-func (p *parser) parseComment() (*ast.CatalogueMutation, error) {
+func (p *parser) parseComment(protectedArray string) (*ast.SchemaChange, error) {
 	if err := p.requireKeywordSequence("COMMENT", keywordON); err != nil {
 		return nil, err
 	}
 
-	mutation := ast.NewCatalogueMutation(ast.MutationComment, "", "")
+	mutation := &ast.Comment{}
 
-	if parseError := p.parseCommentTarget(mutation); parseError != nil {
+	if parseError := p.parseCommentTarget(mutation, protectedArray); parseError != nil {
 		return nil, parseError
 	}
 
-	mutation.Comment = p.parseCommentValue()
+	mutation.Text = p.parseCommentValue()
 
-	return mutation, nil
+	return ast.NewSchemaChange(mutation), nil
 }
 
 // parseCommentTarget dispatches to the parser for the target object type.
 //
-// Takes mutation (*ast.CatalogueMutation) which is populated with the parsed target.
+// Takes mutation (*ast.Comment) which is populated with the parsed target.
+// Takes protectedArray (string) which names an observed system array that refuses
+// comments.
 //
 // Returns error when the target name fails to parse.
-func (p *parser) parseCommentTarget(mutation *ast.CatalogueMutation) error {
+func (p *parser) parseCommentTarget(mutation *ast.Comment, protectedArray string) error {
 	if p.MatchKeyword(keywordTABLE) {
+		mutation.On = ast.ObjectKindTable
 		return p.parseCommentOnTable(mutation)
 	}
 	if p.MatchKeyword(keywordCOLUMN) {
 		return p.parseCommentOnColumn(mutation)
 	}
 	if p.MatchKeyword(keywordTYPE) {
-		return p.parseCommentOnType(mutation)
+		return p.parseCommentOnType(mutation, protectedArray)
 	}
 	if p.MatchKeyword("FUNCTION") {
 		return p.parseCommentOnFunction(mutation)
@@ -1062,8 +892,14 @@ func (p *parser) parseCommentTarget(mutation *ast.CatalogueMutation) error {
 	if p.MatchKeyword(keywordSCHEMA) {
 		return p.parseCommentOnSchema(mutation)
 	}
-	p.MatchKeyword(keywordMATERIALIZED)
+	if p.IsKeyword(keywordMATERIALIZED) && p.Peek().IsKeyword(tokenIdentifier, keywordVIEW) {
+		p.Advance()
+		p.Advance()
+		mutation.On = ast.ObjectKindMaterializedView
+		return p.parseCommentOnTable(mutation)
+	}
 	if p.MatchKeyword(keywordVIEW) {
+		mutation.On = ast.ObjectKindView
 		return p.parseCommentOnTable(mutation)
 	}
 	for !p.AtEnd() && !p.IsKeyword("IS") {
@@ -1073,105 +909,240 @@ func (p *parser) parseCommentTarget(mutation *ast.CatalogueMutation) error {
 }
 
 // parseCommentOnTable parses the target of COMMENT ON TABLE, VIEW or MATERIALIZED VIEW, a
-// relation the catalogue finds among its tables, then its views.
+// relation the catalogue finds among its tables or its views, as the statement says.
 //
-// Takes mutation (*ast.CatalogueMutation) which is populated with the schema and relation
-// names.
+// Takes mutation (*ast.Comment) which is populated with the schema and relation names.
 //
 // Returns error when the schema-qualified name fails to parse.
-func (p *parser) parseCommentOnTable(mutation *ast.CatalogueMutation) error {
-	schema, tableName, nameError := p.parseSchemaQualifiedName()
+func (p *parser) parseCommentOnTable(mutation *ast.Comment) error {
+	schema, tableName, nameError := p.parseRelationName()
 	if nameError != nil {
 		return nameError
 	}
-	mutation.SchemaName = schema
-	mutation.TableName = tableName
+	mutation.Object.Schema = schema
+	mutation.Object.Name = tableName
 	return nil
 }
 
 // parseCommentOnColumn parses COMMENT ON COLUMN target metadata.
 //
-// Takes mutation (*ast.CatalogueMutation) which is populated with the schema, table, and
-// column names.
+// Takes mutation (*ast.Comment) which is populated with the schema, table, and column
+// names.
 //
 // Returns error when an identifier fails to parse.
-func (p *parser) parseCommentOnColumn(mutation *ast.CatalogueMutation) error {
-	parts := make([]string, 0, maxCommentColumnParts)
-	for {
-		part, partError := p.parseIdentifierOrKeyword()
-		if partError != nil {
-			return partError
-		}
-		parts = append(parts, part)
-		if p.Current().Kind != tokenDot || len(parts) == maxCommentColumnParts {
-			break
-		}
-		p.Advance()
+func (p *parser) parseCommentOnColumn(mutation *ast.Comment) error {
+	parts, err := dialectkit.ReadQualifiedName(&p.Cursor, tokenDot, p.parseIdentifierOrKeyword, func(count int) bool { return count < maxCommentColumnParts })
+	if err != nil {
+		return err
 	}
-	if len(parts) < minCommentColumnParts {
+	if parts.Len() < minCommentColumnParts {
 		return p.syntaxError("expected a column qualified by its table")
 	}
-	parts = parts[max(0, len(parts)-minCommentColumnParts-1):]
-	if len(parts) > minCommentColumnParts {
-		mutation.SchemaName, parts = parts[0], parts[1:]
+	relation := parts.Parent()
+	if p.CrossDatabaseRelations && relation.Len() == dialectkit.CatalogueRelationParts && p.syntax.unmodelled == nil {
+		p.syntax.unmodelled = relation.Unmodelled(p.source)
 	}
-	mutation.TableName = parts[0]
-	mutation.ColumnName = parts[1]
+	mutation.Object.Schema, mutation.Object.Name = relation.LocalPair()
+	mutation.Column = parts.Part(parts.Len() - 1).Value
 	return nil
 }
 
-// parseCommentOnType parses COMMENT ON TYPE target metadata.
+// parseCommentOnType reads a PostgreSQL type expression or a CockroachDB object name. For
+// an unqualified CockroachDB built-in, replay determines whether search_path selects a
+// user type with the same name.
 //
-// Takes mutation (*ast.CatalogueMutation) which is populated with the schema and type
-// names.
+// Takes mutation (*ast.Comment) which is populated with the schema and type names.
+// Takes protectedArray (string) which names an observed system array that refuses
+// comments.
 //
-// Returns error when the schema-qualified name fails to parse.
-func (p *parser) parseCommentOnType(mutation *ast.CatalogueMutation) error {
-	schema, typeName, nameError := p.parseSchemaQualifiedName()
-	if nameError != nil {
-		return nameError
+// Returns error for a malformed target or a qualified CockroachDB built-in.
+func (p *parser) parseCommentOnType(mutation *ast.Comment, protectedArray string) error {
+	start := p.Position
+	nameToken := p.Current()
+	parts, err := p.writtenQualifiedName()
+	if err != nil {
+		return err
 	}
-	mutation.SchemaName = schema
-	mutation.EnumName = typeName
+	if parts.Len() == dialectkit.CatalogueRelationParts {
+		if !p.CockroachDBClauses {
+			p.parseArrayDimensions()
+		}
+		p.unanalysedParts = append(p.unanalysedParts, dialectkit.UnresolvedTypeComment(p.source, p.Tokens[start:p.Position]))
+		return nil
+	}
+	schema, name := parts.LocalPair()
+	quoted := parts.Part(parts.Len() - 1).Quoted
+	mutation.On = ast.ObjectKindType
+	mutation.Object = sqlmodel.TableName{Schema: schema, Name: name}
+	if p.CockroachDBClauses {
+		mutation.SchemaQualifiedType = parts.Len() == 2
+		var message string
+		switch {
+		case protectedArray != "" && name == protectedArray && (schema == "" || schema == catalogueSchema):
+			message = "cannot modify implicit array type " + catalogueSchema + "." + name
+		case (schema == "" || systemSchema(schema)) && p.types.resolveName(name, quoted, nil).Category != sqlmodel.TypeCategoryUnknown:
+			message = fmt.Sprintf("CockroachDB cannot comment on the built-in type %s", name)
+		default:
+			return nil
+		}
+		refusal := dialectkit.NewParseError(nameToken, message)
+		if schema != "" {
+			return p.recordSyntaxError(refusal)
+		}
+		mutation.BuiltinType = &ast.BuiltinTypeComment{Schema: catalogueSchema, Refusal: refusal, CatalogArray: name == protectedArray}
+		return nil
+	}
+
+	p.parsePostgresTypeComment(mutation, quoted)
 	return nil
+}
+
+// parsePostgresTypeComment reads the same modifiers, time-zone qualifiers and array
+// bounds as a column declaration. An SQL type keyword names the built-in even when a
+// user-defined type with the same spelling appears first.
+//
+// Takes mutation (*ast.Comment) which receives the resolved type target.
+// Takes quoted (bool) which reports whether the type name was quoted.
+func (p *parser) parsePostgresTypeComment(mutation *ast.Comment, quoted bool) {
+	target := &mutation.Object
+	if target.Schema == "" && !quoted {
+		name := p.postgresCommentTypeName(target.Name)
+		if p.postgresTypeKeyword(name) {
+			p.parseColumnTypeModifiers(name, false, "")
+			target.Name = p.consumeTypeNameSuffix(name)
+			if target.Name == "integer" {
+				target.Name = builtinTypeMap[name].EngineName
+			}
+			target.Schema = catalogueSchema
+		}
+	}
+	if target.Schema == "" && postgresCatalogTypeName(target.Name) {
+		mutation.BuiltinType = &ast.BuiltinTypeComment{Schema: catalogueSchema, Refusal: nil, CatalogArray: target.Name == "_int4"}
+	}
+	mutation.ArrayType = p.parseArrayDimensions() > 0
+}
+
+// postgresCommentTypeName recognises the SQL character type spellings as well as the
+// multiword names shared with column declarations.
+//
+// Takes first (string) which is the first word of the type name.
+//
+// Returns string which is the canonical type spelling.
+func (p *parser) postgresCommentTypeName(first string) string {
+	if first == "national" && p.IsKeyword("CHARACTER", "CHAR") {
+		p.Advance()
+		first = "character"
+	}
+	if first == "nchar" || first == "char" {
+		first = "character"
+	}
+	return p.consumeMultiWordType(first)
+}
+
+// postgresTypeKeyword reports whether a PostgreSQL SQL type spelling names a built-in
+// directly. Ordinary type identifiers, including int4 and bool, are looked up through
+// search_path.
+//
+// Takes name (string) which is the lower-case type spelling.
+//
+// Returns bool which is true when the spelling names a built-in directly.
+func (p *parser) postgresTypeKeyword(name string) bool {
+	switch name {
+	case "json":
+		return p.jsonTypeKeyword
+	case "int", "integer", "smallint", "bigint", "real", "float", "double precision",
+		"decimal", "dec", "numeric", "boolean", "bit", "bit varying", "character",
+		"character varying", "varchar", "timestamp", "time", "interval":
+		return true
+	default:
+		return false
+	}
+}
+
+// postgresCatalogTypeName reports whether an ordinary identifier is known to name a type
+// in pg_catalog. The type resolver also recognises SQL aliases, serial column shorthands,
+// and the extension-owned citext type.
+//
+// Takes name (string) which is the unqualified type identifier.
+//
+// Returns bool which is true when the identifier names a pg_catalog type.
+func postgresCatalogTypeName(name string) bool {
+	if name == "bpchar" || name == "_int4" {
+		return true
+	}
+	known, ok := builtinTypeMap[name]
+	return ok && known.EngineName == name && name != "citext"
 }
 
 // parseCommentOnFunction parses COMMENT ON FUNCTION target metadata.
 //
-// Takes mutation (*ast.CatalogueMutation) which is populated with the function signature
-// and schema.
+// A function that is not built in is marked for the catalogue to find, as the engine
+// refuses a comment on a function it does not hold. CockroachDB refuses a comment on a
+// built-in function too, so there every function is marked.
+//
+// Takes mutation (*ast.Comment) which is populated with the function signature and
+// schema.
 //
 // Returns error when the schema-qualified name fails to parse or the argument list is
 // unbalanced.
-func (p *parser) parseCommentOnFunction(mutation *ast.CatalogueMutation) error {
+func (p *parser) parseCommentOnFunction(mutation *ast.Comment) error {
 	schema, functionName, nameError := p.parseSchemaQualifiedName()
 	if nameError != nil {
 		return nameError
 	}
-	mutation.SchemaName = schema
-	mutation.Function = ast.NewFunctionReference(schema, functionName)
+	mutation.Object.Schema = schema
+	mutation.Object.Name = functionName
+	mutation.On = ast.ObjectKindFunction
+	builtin := systemSchema(schema) || p.functions != nil && len(p.functions.Functions[strings.ToLower(functionName)]) > 0
+	if !builtin || p.CockroachDBClauses {
+		mutation.RequireObject = true
+	}
 	if p.Current().Kind == tokenLeftParen {
 		return p.requireSkipParenthesised()
 	}
 	return nil
 }
 
-// parseCommentOnSchema parses COMMENT ON SCHEMA target metadata.
+// parseCommentOnSchema parses COMMENT ON SCHEMA target metadata. A schema that is not a
+// system schema is marked for the catalogue to find, as the engine refuses a comment on a
+// schema it does not hold.
 //
-// Takes mutation (*ast.CatalogueMutation) which is populated with the schema name.
+// Takes mutation (*ast.Comment) which is populated with the schema name.
 //
 // Returns error when the schema identifier fails to parse.
-func (p *parser) parseCommentOnSchema(mutation *ast.CatalogueMutation) error {
+func (p *parser) parseCommentOnSchema(mutation *ast.Comment) error {
 	schemaName, nameError := p.parseIdentifierOrKeyword()
 	if nameError != nil {
 		return nameError
 	}
-	mutation.SchemaName = schemaName
+	mutation.Object.Name = schemaName
+	mutation.On = ast.ObjectKindSchema
+	if !systemSchema(schemaName) {
+		mutation.RequireObject = true
+	}
 	return nil
 }
 
+// systemSchema reports whether a schema is one the engine or an extension it ships with
+// keeps for itself, which the catalogue does not hold. PostgreSQL reserves names starting
+// pg_ and information_schema, CockroachDB adds crdb_internal, and TimescaleDB its own.
+//
+// Takes name (string) which is the schema's name.
+//
+// Returns bool which is true for a system schema.
+func systemSchema(name string) bool {
+	lowered := strings.ToLower(name)
+	switch {
+	case strings.HasPrefix(lowered, "pg_"), strings.HasPrefix(lowered, "_timescaledb_"), strings.HasPrefix(lowered, "timescaledb_"):
+		return true
+	default:
+		return lowered == "information_schema" || lowered == "crdb_internal" || lowered == "toolkit_experimental"
+	}
+}
+
 // parseCommentValue consumes the IS '...' or IS NULL trailing value clause. The comment
-// may be written as any string constant: plain, E'...' with escapes, or dollar-quoted.
+// may be written as any string constant, whether plain, E'...' with escapes, or
+// dollar-quoted.
 //
 // Returns string which is the comment, or empty for IS NULL, which removes it.
 func (p *parser) parseCommentValue() string {
@@ -1190,48 +1161,16 @@ func (p *parser) parseCommentValue() string {
 // flattenMutations lists a mutation followed by its additional mutations, each with none
 // of its own, so a statement can carry them all on its first mutation.
 //
-// Takes mutation (*ast.CatalogueMutation) which is the mutation, or nil.
+// Takes mutation (*ast.SchemaChange) which is the mutation, or nil.
 //
-// Returns []*ast.CatalogueMutation which holds the mutations in order, or nil.
-func flattenMutations(mutation *ast.CatalogueMutation) []*ast.CatalogueMutation {
+// Returns []*ast.SchemaChange which holds the mutations in order, or nil.
+func flattenMutations(mutation *ast.SchemaChange) []*ast.SchemaChange {
 	if mutation == nil {
 		return nil
 	}
-	mutations := append([]*ast.CatalogueMutation{mutation}, mutation.AdditionalMutations...)
+	mutations := append([]*ast.SchemaChange{mutation}, mutation.AdditionalMutations...)
 	mutation.AdditionalMutations = nil
 	return mutations
-}
-
-// trimViewBodySuffix drops the clause that may end a view statement after its body: a
-// WITH [CASCADED | LOCAL] CHECK OPTION, or the WITH [NO] DATA of a materialised view.
-//
-// Takes tokens ([]token) which are the tokens after AS in a CREATE VIEW.
-//
-// Returns []token which are the tokens of the body alone.
-func trimViewBodySuffix(tokens []token) []token {
-	count := len(tokens)
-	if count >= 2 && tokens[count-1].IsKeyword(tokenIdentifier, "DATA") {
-		withIndex := count - 2
-		if tokens[withIndex].IsKeyword(tokenIdentifier, "NO") {
-			withIndex--
-		}
-		if withIndex >= 0 && tokens[withIndex].IsKeyword(tokenIdentifier, keywordWITH) {
-			return tokens[:withIndex]
-		}
-		return tokens
-	}
-	if count < checkOptionClauseLength || !tokens[count-1].IsKeyword(tokenIdentifier, "OPTION") ||
-		!tokens[count-2].IsKeyword(tokenIdentifier, keywordCHECK) {
-		return tokens
-	}
-	withIndex := count - checkOptionClauseLength
-	if tokens[withIndex].IsKeyword(tokenIdentifier, "CASCADED") || tokens[withIndex].IsKeyword(tokenIdentifier, "LOCAL") {
-		withIndex--
-	}
-	if withIndex < 0 || !tokens[withIndex].IsKeyword(tokenIdentifier, keywordWITH) {
-		return tokens
-	}
-	return tokens[:withIndex]
 }
 
 // namedPrimaryKey records a primary key the migration names, so dropping the constraint

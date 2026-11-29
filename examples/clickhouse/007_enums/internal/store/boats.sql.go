@@ -18,7 +18,7 @@ type AddBoatParams struct {
 }
 
 func (queries *Queries) AddBoat(ctx context.Context, params AddBoatParams) error {
-	_, err := queries.writer.ExecContext(ctx, addBoatSQL, clickhouse.Named("p_id", sglClickHouseShapedValue(params.ID, sglClickHouseShapes[0])), clickhouse.Named("p_name", sglClickHouseShapedValue(params.Name, sglClickHouseShapes[1])), clickhouse.Named("p_status", sglClickHouseShapedValue(params.Status, sglClickHouseShapes[1])))
+	_, err := queries.writer.ExecContext(ctx, addBoatSQL, clickhouse.Named("p_id", sglClickHouseUnsignedValue(params.ID)), clickhouse.Named("p_name", sglClickHouseTextValue(params.Name)), clickhouse.Named("p_status", sglClickHouseTextValue(params.Status)))
 	return err
 }
 
@@ -31,7 +31,7 @@ type BoatsNotInRow struct {
 }
 
 func (queries *Queries) BoatsNotIn(ctx context.Context, status string) ([]BoatsNotInRow, error) {
-	rows, err := queries.reader.QueryContext(ctx, boatsNotInSQL, clickhouse.Named("p_status", sglClickHouseShapedValue(status, sglClickHouseShapes[1])))
+	rows, err := queries.reader.QueryContext(ctx, boatsNotInSQL, clickhouse.Named("p_status", sglClickHouseTextValue(status)))
 	if err != nil {
 		return nil, err
 	}
@@ -65,12 +65,16 @@ func (queries *Queries) ListBoats(ctx context.Context) ([]ListBoatsRow, error) {
 	}
 	defer rows.Close()
 	var results []ListBoatsRow
-	for rows.Next() {
+	if rows.Next() {
 		var row ListBoatsRow
-		if err := rows.Scan(&row.ID, &row.Name, &row.Status); err != nil {
-			return nil, err
+		scanArgs := []any{&row.ID, &row.Name, &row.Status}
+		for more := true; more; more = rows.Next() {
+			row = ListBoatsRow{}
+			if err := rows.Scan(scanArgs...); err != nil {
+				return nil, err
+			}
+			results = append(results, row)
 		}
-		results = append(results, row)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

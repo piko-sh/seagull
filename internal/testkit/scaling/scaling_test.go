@@ -20,6 +20,7 @@ package scaling
 
 import (
 	"context"
+	"runtime/debug"
 	"testing"
 	"time"
 
@@ -46,22 +47,83 @@ func TestExceedsBudgetComparesElapsedWithTheBudget(t *testing.T) {
 	}
 }
 
-func TestMedianReturnsTheMiddleDuration(t *testing.T) {
+func TestFastestInterleavedComparesTheFastestRunOfEachWorkload(t *testing.T) {
 	testCases := []struct {
-		name      string
-		durations []time.Duration
-		want      time.Duration
+		name        string
+		smaller     []time.Duration
+		larger      []time.Duration
+		wantSmaller time.Duration
+		wantLarger  time.Duration
+		wantLinear  bool
 	}{
-		{name: "an empty set", durations: nil, want: 0},
-		{name: "one run", durations: []time.Duration{time.Second}, want: time.Second},
-		{name: "an outlier is ignored", durations: []time.Duration{time.Millisecond, time.Hour, 2 * time.Millisecond}, want: 2 * time.Millisecond},
+		{
+			name:        "a stall in some runs of linear work is ignored",
+			smaller:     []time.Duration{10 * time.Millisecond, 90 * time.Millisecond, 11 * time.Millisecond, 10 * time.Millisecond, 12 * time.Millisecond},
+			larger:      []time.Duration{400 * time.Millisecond, 40 * time.Millisecond, 41 * time.Millisecond, 300 * time.Millisecond, 42 * time.Millisecond},
+			wantSmaller: 10 * time.Millisecond,
+			wantLarger:  40 * time.Millisecond,
+			wantLinear:  true,
+		},
+		{
+			name:        "quadratic work fails even at its fastest",
+			smaller:     []time.Duration{10 * time.Millisecond, 11 * time.Millisecond, 10 * time.Millisecond, 12 * time.Millisecond, 10 * time.Millisecond},
+			larger:      []time.Duration{170 * time.Millisecond, 160 * time.Millisecond, 165 * time.Millisecond, 200 * time.Millisecond, 161 * time.Millisecond},
+			wantSmaller: 10 * time.Millisecond,
+			wantLarger:  160 * time.Millisecond,
+			wantLinear:  false,
+		},
 	}
 
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
-			assert.Equal(t, testCase.want, median(testCase.durations))
+			var order []string
+			smallerRuns, largerRuns := 0, 0
+			smaller := func() { order = append(order, "smaller") }
+			larger := func() { order = append(order, "larger") }
+			measure := func(workload func()) time.Duration {
+				workload()
+				if order[len(order)-1] == "smaller" {
+					smallerRuns++
+					return testCase.smaller[smallerRuns-1]
+				}
+				largerRuns++
+				return testCase.larger[largerRuns-1]
+			}
+
+			smallerFastest, largerFastest := fastestInterleaved(smaller, larger, measure)
+
+			assert.Equal(t, testCase.wantSmaller, smallerFastest)
+			assert.Equal(t, testCase.wantLarger, largerFastest)
+			assert.Equal(t, testCase.wantLinear, growth(smallerFastest, largerFastest) <= maximumGrowth)
+			require.Len(t, order, 2*runsPerWorkload)
+			for index := range order {
+				want := "smaller"
+				if index%2 == 1 {
+					want = "larger"
+				}
+				assert.Equal(t, want, order[index], "the workloads take turns")
+			}
 		})
 	}
+}
+
+var quadraticSink int
+
+func TestLinearFailsWorkThatGrowsQuadratically(t *testing.T) {
+	work := func(size int) func() {
+		return func() {
+			total := 0
+			for outer := range size {
+				for inner := range size {
+					total += outer ^ inner
+				}
+			}
+			quadraticSink = total
+		}
+	}
+	recorder := &recordingTB{TB: t, failed: false}
+	linear(recorder, work(2_000), work(8_000), true)
+	assert.True(t, recorder.failed, "sixteen times the work fails at its fastest run")
 }
 
 func TestGrowthComparesMediansAboveTheTimingFloor(t *testing.T) {
@@ -116,13 +178,94 @@ func TestAnUntimedRunDoesEachWorkloadOnceAndChecksNoTime(t *testing.T) {
 	assert.Equal(t, 1, larger)
 }
 
-func TestTheExportedHelpersTimeTheWorkOutsideACoverageRun(t *testing.T) {
-	ran := 0
-	Within(t, time.Second, func(context.Context) { ran++ })
-	Linear(t, func() { ran++ }, func() { ran++ })
-	if testing.CoverMode() == "" {
-		assert.GreaterOrEqual(t, ran, 1+2*runsPerWorkload, "timed runs repeat each workload for a median")
-		return
+func TestTheExportedHelpersTimeTheWorkOnlyInTheTimingLane(t *testing.T) {
+	testCases := []struct {
+		name string
+		lane string
+		want func(ran int) bool
+	}{
+		{name: "in the timing lane", lane: "1", want: func(ran int) bool {
+			return testing.CoverMode() != "" || ran >= 1+2*runsPerWorkload
+		}},
+		{name: "outside the timing lane", lane: "", want: func(ran int) bool { return ran == 3 }},
 	}
-	assert.Equal(t, 3, ran, "a coverage run does each workload once")
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Setenv(timingLaneVariable, testCase.lane)
+			ran := 0
+			Within(t, time.Second, func(context.Context) { ran++ })
+			Linear(t, func() { ran++ }, func() { ran++ })
+			assert.True(t, testCase.want(ran), "the workloads ran %d times", ran)
+		})
+	}
+}
+
+func TestATimedRunPausesTheCollectorAndRestoresIt(t *testing.T) {
+	before := debug.SetGCPercent(100)
+	defer debug.SetGCPercent(before)
+	during := 0
+	timeRun(func() {
+		during = debug.SetGCPercent(-1)
+		debug.SetGCPercent(during)
+	})
+	assert.Equal(t, -1, during, "the collector is paused while the workload runs")
+	assert.Equal(t, 100, debug.SetGCPercent(100), "the collector's setting is restored afterwards")
+}
+
+func TestGrowsLinearlyAllowsSixTimesTheWorkAtFourTimesTheInput(t *testing.T) {
+	testCases := []struct {
+		name    string
+		smaller int
+		larger  int
+		want    bool
+	}{
+		{name: "linear work grows four times", smaller: 1_000, larger: 4_000, want: true},
+		{name: "n log n work grows a little more than four times", smaller: 10_000, larger: 48_000, want: true},
+		{name: "work at the limit", smaller: 1_000, larger: 6_000, want: true},
+		{name: "work just past the limit", smaller: 1_000, larger: 6_001, want: false},
+		{name: "quadratic work grows sixteen times", smaller: 1_000 * 1_000, larger: 4_000 * 4_000, want: false},
+		{name: "no work counted at the base size", smaller: 0, larger: 0, want: false},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			assert.Equal(t, testCase.want, GrowsLinearly(testCase.smaller, testCase.larger))
+		})
+	}
+}
+
+type recordingTB struct {
+	testing.TB
+	failed bool
+}
+
+func (r *recordingTB) Helper() {}
+
+func (r *recordingTB) Errorf(string, ...any) {
+	r.failed = true
+}
+
+func (r *recordingTB) FailNow() {
+	r.failed = true
+}
+
+func TestLinearCountFailsWorkThatGrowsQuadratically(t *testing.T) {
+	quadratic := func(size int) int { return size * size }
+	linearWork := func(size int) int { return 3*size + 1 }
+	testCases := []struct {
+		name       string
+		count      func(size int) int
+		wantFailed bool
+	}{
+		{name: "linear work passes", count: linearWork, wantFailed: false},
+		{name: "quadratic work fails", count: quadratic, wantFailed: true},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			recorder := &recordingTB{TB: t, failed: false}
+			LinearCount(recorder, testCase.count(500), testCase.count(2_000))
+			assert.Equal(t, testCase.wantFailed, recorder.failed)
+		})
+	}
 }

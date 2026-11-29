@@ -7,6 +7,12 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "articles"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int",
@@ -18,6 +24,12 @@
       },
       {
         "Name": "title",
+        "Origin": {
+          "Column": "title",
+          "Table": {
+            "Name": "articles"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "varchar",
@@ -29,6 +41,12 @@
       },
       {
         "Name": "status",
+        "Origin": {
+          "Column": "status",
+          "Table": {
+            "Name": "articles"
+          }
+        },
         "SQLType": {
           "Category": "enum",
           "EngineName": "enum",
@@ -45,6 +63,12 @@
       {
         "Name": "tags",
         "Nullable": true,
+        "Origin": {
+          "Column": "tags",
+          "Table": {
+            "Name": "articles"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "set",
@@ -62,6 +86,12 @@
       },
       {
         "Name": "created_at",
+        "Origin": {
+          "Column": "created_at",
+          "Table": {
+            "Name": "articles"
+          }
+        },
         "SQLType": {
           "Category": "temporal",
           "EngineName": "datetime",
@@ -78,6 +108,12 @@
         "Kind": "none",
         "Name": "id",
         "Number": 1,
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "articles"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int",
@@ -97,6 +133,12 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "articles"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int",
@@ -108,6 +150,12 @@
       },
       {
         "Name": "title",
+        "Origin": {
+          "Column": "title",
+          "Table": {
+            "Name": "articles"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "varchar",
@@ -119,6 +167,12 @@
       },
       {
         "Name": "status",
+        "Origin": {
+          "Column": "status",
+          "Table": {
+            "Name": "articles"
+          }
+        },
         "SQLType": {
           "Category": "enum",
           "EngineName": "enum",
@@ -139,6 +193,12 @@
         "Kind": "none",
         "Name": "status",
         "Number": 1,
+        "Origin": {
+          "Column": "status",
+          "Table": {
+            "Name": "articles"
+          }
+        },
         "SQLType": {
           "Category": "enum",
           "EngineName": "enum",

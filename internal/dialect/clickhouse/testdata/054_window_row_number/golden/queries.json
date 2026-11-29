@@ -7,6 +7,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "t",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "UInt64",
@@ -19,6 +26,13 @@
       },
       {
         "Name": "cat",
+        "Origin": {
+          "Column": "cat",
+          "Table": {
+            "Name": "t",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "String"
@@ -38,6 +52,9 @@
       }
     ],
     "ReadOnly": true,
+    "RowShape": {
+      "ItemsShapeRows": true
+    },
     "SQL": "-- sgl.query(Ranked, many)\nSELECT id, cat, row_number() OVER (PARTITION BY cat ORDER BY val DESC) AS rn FROM t;",
     "Template": "SELECT ⟨c0:id⟩, ⟨c1:cat⟩, ⟨c2 aliased:row_number() OVER (PARTITION BY cat ORDER BY val DESC)⟩ AS rn FROM t;"
   }

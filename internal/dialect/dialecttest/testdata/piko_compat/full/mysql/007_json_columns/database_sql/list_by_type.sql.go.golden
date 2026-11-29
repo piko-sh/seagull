@@ -4,7 +4,7 @@ package generated
 
 import "context"
 
-const listbytype = `SELECT id, event_type, payload->>'$.name' AS event_name
+const listByType = `SELECT id, event_type, payload->>'$.name' AS event_name
 FROM events
 WHERE event_type = ?;`
 
@@ -15,7 +15,7 @@ type ListByTypeRow struct {
 }
 
 func (queries *Queries) ListByType(ctx context.Context, eventType string) ([]ListByTypeRow, error) {
-	rows, err := queries.reader.QueryContext(ctx, listbytype, eventType)
+	rows, err := queries.reader.QueryContext(ctx, listByType, eventType)
 	if err != nil {
 		return nil, err
 	}

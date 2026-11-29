@@ -9,15 +9,15 @@ order: 40
 
 # Evolve the database
 
-Add a priority to tasks, then apply and roll back that change in a local database. You will also record a seed separately from the migrations.
+In this lesson we will add a priority to our tasks, then apply and roll back that change in a local database. We will also record a seed, which is tracked separately from the migrations.
 
 ## Starting point
 
-Continue after [search and results](03-search-results.md). The application still creates a fresh database on each run. For the CLI exercise, use a separate `tasks.db` file in your practice directory.
+We continue after [search and results](03-search-results.md). The application still creates a fresh database on each run, so for the CLI steps we will use a separate `tasks.db` file in the practice directory.
 
 ## Step 1: Add the next version
 
-Create `db/migrations/0004_priority.up.sql`:
+This time the migration also gets a reverse file, so that we can roll it back later. Create `db/migrations/0004_priority.up.sql`:
 
 ```sql
 ALTER TABLE tasks ADD COLUMN priority INTEGER NOT NULL DEFAULT 1;
@@ -29,18 +29,20 @@ Create its reverse operation in `db/migrations/0004_priority.down.sql`:
 ALTER TABLE tasks DROP COLUMN priority;
 ```
 
-Append a query to `db/queries/tasks.sql`:
+To read the new column, append a query to `db/queries/tasks.sql`:
 
 ```sql
 -- sgl.query(TaskPriority, one)
 SELECT priority FROM tasks WHERE id = ?;
 ```
 
-Regenerate, then append this code before `run` returns:
+Generate the code again:
 
 ```sh
 ../sgl generate
 ```
+
+Then append this code before the final `return nil` in `run`:
 
 ```go
 	priority, err := queries.TaskPriority(ctx, task.ID)
@@ -49,6 +51,8 @@ Regenerate, then append this code before `run` returns:
 	}
 	fmt.Fprintln(out, "priority:", priority.Priority)
 ```
+
+Run the application:
 
 ```sh
 go run .
@@ -62,11 +66,11 @@ Feed the seagulls in Harbour
 priority: 1
 ```
 
-The task receives the default priority of one.
+Notice that the task received the default priority of one.
 
 ## Step 2: Apply and inspect
 
-Point the CLI at the practice database and check its history:
+Point the CLI at the practice database, then apply the migrations and check its history:
 
 ```sh
 export SGL_DATABASE_URL="file:$PWD/tasks.db"
@@ -76,9 +80,11 @@ export SGL_DATABASE_URL="file:$PWD/tasks.db"
 ../sgl migrate status
 ```
 
-The four versions change from pending to applied. `migrate up` created the tables and columns in this database.
+The first status lists four pending versions, and the second lists them as applied. `migrate up` created the tables and columns in this database.
 
 ## Step 3: Roll back and reapply
+
+Roll back the latest version, check the status and apply it again:
 
 ```sh
 ../sgl migrate down 1
@@ -86,11 +92,11 @@ The four versions change from pending to applied. `migrate up` created the table
 ../sgl migrate up
 ```
 
-Status shows version four pending after the rollback. The next `up` adds the priority column again. Dropping a column loses its values, so this reversal is appropriate for our practice database.
+After the rollback, the status shows version four as pending. The next `up` adds the priority column again. Dropping a column loses its values, which is fine for our practice database but not for one that holds real data.
 
 ## Step 4: Seed this local database
 
-Create `db/seeds/0001_tasks.sql`:
+Seeds hold sample data, which Seagull tracks separately from the schema. Create `db/seeds/0001_tasks.sql`:
 
 ```sql
 INSERT INTO tasks (title) VALUES ('Review the migration');
@@ -103,6 +109,6 @@ Apply it and check the seed history:
 ../sgl seed status
 ```
 
-The seed is recorded as applied. Repeating `seed apply` skips it. Your application still uses its own fresh database, so its output stays the same.
+The seed is recorded as applied, and running `seed apply` again skips it. Our application still uses its own fresh database, so its output stays the same. We have moved a database forwards, backwards and forwards again, and seeded it.
 
-Continue with [testing](05-testing.md). [Migration safety](../explanation/migration-safety.md) explains how this workflow changes for a shared database.
+With the schema settled, we can [test the data layer](05-testing.md). [Migration safety](../explanation/migration-safety.md) explains how this workflow changes for a shared database.

@@ -1,0 +1,9 @@
+{
+  "description": "CockroachDB 26.4 has pg_trgm's % between strings and similarity, a FLOAT8, built in, so neither needs the extension, and accepts CREATE EXTENSION pg_trgm without adding anything. There %> is a syntax error, <-> between strings an unsupported operator and word_similarity unimplemented, so each is a Q005 warning even after the extension is created.",
+  "expectedDiagnosticCount": 3,
+  "diagnostics": [
+    {"code": "Q005", "severity": "warning", "filename": "places.sql", "onLine": 4, "messageContains": "the engine has no operator %> between text and unknown"},
+    {"code": "Q005", "severity": "warning", "filename": "places.sql", "onLine": 7, "messageContains": "the engine has no operator <-> between text and unknown"},
+    {"code": "Q005", "severity": "warning", "filename": "places.sql", "onLine": 11, "messageContains": "unknown function \"word_similarity\""}
+  ]
+}

@@ -45,6 +45,7 @@ type progressRow struct {
 	checksum        string
 	durationMs      int64
 	dirty           bool
+	rollingBack     bool
 }
 
 type seedProgressRow struct {
@@ -52,36 +53,33 @@ type seedProgressRow struct {
 	last     int64
 }
 
-type progressStore struct {
-	mu                 sync.Mutex
-	rows               map[int64]progressRow
-	seedProgress       map[int64]seedProgressRow
-	migrationProgress  map[int64]seedProgressRow
-	timestampAppliedAt bool
-	failures           map[string]error
-	columns            map[string]bool
-	executed           []string
-	transactions       int
-	tableExists        bool
-	refuseAlter        bool
-	addedByOther       bool
-	lost               bool
-	replacing          bool
-	rollbackError      error
-	loseConnectionOn   string
+type historyFake struct {
+	mu                sync.Mutex
+	rows              map[int64]progressRow
+	seedProgress      map[int64]seedProgressRow
+	migrationProgress map[int64]seedProgressRow
+	progressFailures  map[int64]error
+	failures          map[string]error
+	executed          []string
+	transactions      int
+	tableExists       bool
+	lost              bool
+	replacing         bool
+	rollbackError     error
+	loseConnectionOn  string
 }
 
-func newProgressStore() *progressStore {
-	return &progressStore{rows: map[int64]progressRow{}, failures: map[string]error{}, columns: map[string]bool{}}
+func newHistoryFake() *historyFake {
+	return &historyFake{rows: map[int64]progressRow{}, failures: map[string]error{}}
 }
 
-type progressConnector struct{ store *progressStore }
+type progressConnector struct{ store *historyFake }
 
 type progressDriver struct{}
 
-type progressConn struct{ store *progressStore }
+type progressConn struct{ store *historyFake }
 
-type progressTx struct{ store *progressStore }
+type progressTx struct{ store *historyFake }
 
 type progressRows struct {
 	columns []string
@@ -89,67 +87,76 @@ type progressRows struct {
 	cursor  int
 }
 
-func (store *progressStore) open() *sql.DB {
+func (store *historyFake) open() *sql.DB {
 	return sql.OpenDB(progressConnector{store: store})
 }
 
-func (store *progressStore) createLegacyTable() {
+func (store *historyFake) createTable() {
 	store.mu.Lock()
 	defer store.mu.Unlock()
 	store.tableExists = true
 }
 
-func (store *progressStore) setRow(version int64, row progressRow) {
+func (store *historyFake) setRow(version int64, row progressRow) {
 	store.mu.Lock()
 	defer store.mu.Unlock()
 	store.rows[version] = row
 }
 
-func (store *progressStore) row(version int64) (progressRow, bool) {
+func (store *historyFake) row(version int64) (progressRow, bool) {
 	store.mu.Lock()
 	defer store.mu.Unlock()
 	row, exists := store.rows[version]
 	return row, exists
 }
 
-func (store *progressStore) failOn(statement string, err error) {
+func (store *historyFake) failOn(statement string, err error) {
 	store.mu.Lock()
 	defer store.mu.Unlock()
 	store.failures[statement] = err
 }
 
-func (store *progressStore) loseConnectionAt(statement string) {
+func (store *historyFake) failMigrationProgress(last int64, err error) {
+	store.mu.Lock()
+	defer store.mu.Unlock()
+	if store.progressFailures == nil {
+		store.progressFailures = make(map[int64]error)
+	}
+	store.progressFailures[last] = err
+}
+
+func (store *historyFake) loseConnectionAt(statement string) {
 	store.mu.Lock()
 	defer store.mu.Unlock()
 	store.loseConnectionOn = statement
 }
 
-func (store *progressStore) emulateReplacingMergeTree() {
+func (store *historyFake) emulateReplacingMergeTree() {
 	store.mu.Lock()
 	defer store.mu.Unlock()
 	store.replacing = true
 }
 
-func (store *progressStore) failRollbacks(err error) {
+func (store *historyFake) failRollbacks(err error) {
 	store.mu.Lock()
 	defer store.mu.Unlock()
 	store.rollbackError = err
 }
 
-func (store *progressStore) ran(prefix string) bool {
+func (store *historyFake) ran(prefix string) bool {
 	store.mu.Lock()
 	defer store.mu.Unlock()
 	return slices.ContainsFunc(store.executed, func(statement string) bool { return strings.HasPrefix(statement, prefix) })
 }
 
-func (store *progressStore) reconnect() {
+func (store *historyFake) reconnect() {
 	store.mu.Lock()
 	defer store.mu.Unlock()
 	store.lost = false
 	store.loseConnectionOn = ""
 }
 
-func (store *progressStore) userStatements() []string {
+func (store *historyFake) userStatements() []string {
 	store.mu.Lock()
 	defer store.mu.Unlock()
 	var statements []string
@@ -161,36 +168,25 @@ func (store *progressStore) userStatements() []string {
 	return statements
 }
 
-func (store *progressStore) executedStatements() []string {
+func (store *historyFake) executedStatements() []string {
 	store.mu.Lock()
 	defer store.mu.Unlock()
 	return append([]string(nil), store.executed...)
 }
 
-func (store *progressStore) resetExecuted() {
+func (store *historyFake) resetExecuted() {
 	store.mu.Lock()
 	defer store.mu.Unlock()
 	store.executed = nil
 }
 
-func (store *progressStore) transactionCount() int {
+func (store *historyFake) transactionCount() int {
 	store.mu.Lock()
 	defer store.mu.Unlock()
 	return store.transactions
 }
 
-func (store *progressStore) hasColumns(names ...string) bool {
-	store.mu.Lock()
-	defer store.mu.Unlock()
-	for _, name := range names {
-		if !store.columns[name] {
-			return false
-		}
-	}
-	return true
-}
-
-func (store *progressStore) exec(query string, arguments []driver.NamedValue) (driver.Result, error) {
+func (store *historyFake) exec(query string, arguments []driver.NamedValue) (driver.Result, error) {
 	store.mu.Lock()
 	defer store.mu.Unlock()
 	if store.lost {
@@ -211,13 +207,14 @@ func (store *progressStore) exec(query string, arguments []driver.NamedValue) (d
 			store.seedProgress = make(map[int64]seedProgressRow)
 		}
 		store.seedProgress[valueInt64(arguments, 0)] = seedProgressRow{checksum: valueString(arguments, 1), last: valueInt64(arguments, 2)}
-	case strings.HasPrefix(query, "SET "), strings.Contains(query, "MODIFY applied_at"):
-		if strings.Contains(query, "MODIFY applied_at") {
-			store.timestampAppliedAt = false
-		}
+	case strings.HasPrefix(query, "SET "):
 	case strings.HasPrefix(query, "TRUNCATE TABLE sgl_seeds_progress"):
 		store.seedProgress = nil
 	case strings.HasPrefix(query, "INSERT INTO sgl_migrations_progress"):
+		if err, failing := store.progressFailures[valueInt64(arguments, 2)]; failing {
+			delete(store.progressFailures, valueInt64(arguments, 2))
+			return nil, err
+		}
 		if store.migrationProgress == nil {
 			store.migrationProgress = make(map[int64]seedProgressRow)
 		}
@@ -225,12 +222,12 @@ func (store *progressStore) exec(query string, arguments []driver.NamedValue) (d
 	case strings.HasPrefix(query, "CREATE TABLE IF NOT EXISTS sgl_migrations_progress"):
 	case strings.HasPrefix(query, "CREATE TABLE IF NOT EXISTS sgl_migrations"):
 		store.tableExists = true
-	case strings.HasPrefix(query, "ALTER TABLE sgl_migrations ADD COLUMN"):
-		return store.addColumn(query)
 	case strings.HasPrefix(query, "INSERT INTO sgl_migrations"):
 		return store.insert(arguments)
 	case strings.HasPrefix(query, "UPDATE sgl_migrations SET last_statement"):
 		return store.updateProgress(arguments)
+	case strings.HasPrefix(query, "UPDATE sgl_migrations SET dirty = TRUE"):
+		return store.markRollingBack(arguments)
 	case strings.HasPrefix(query, "UPDATE sgl_migrations SET dirty"):
 		row := store.rows[valueInt64(arguments, 2)]
 		row.dirty = valueBool(arguments, 0)
@@ -243,26 +240,7 @@ func (store *progressStore) exec(query string, arguments []driver.NamedValue) (d
 	return driver.RowsAffected(1), nil
 }
 
-func (store *progressStore) addColumn(query string) (driver.Result, error) {
-	fields := strings.Fields(query)
-	column := fields[5]
-	if store.refuseAlter {
-		if store.addedByOther {
-			store.columns[column] = true
-		}
-		return nil, fmt.Errorf("cannot add column %s", column)
-	}
-	if store.columns[column] {
-		return nil, fmt.Errorf("duplicate column name: %s", column)
-	}
-	store.columns[column] = true
-	return driver.RowsAffected(0), nil
-}
-
-func (store *progressStore) insert(arguments []driver.NamedValue) (driver.Result, error) {
-	if !store.columns[splitterVersionColumn] || !store.columns[statementsHashColumn] {
-		return nil, errors.New("no such column: splitter_version")
-	}
+func (store *historyFake) insert(arguments []driver.NamedValue) (driver.Result, error) {
 	version := valueInt64(arguments, 0)
 	var appliedAt time.Time
 	if value, isTime := arguments[3].Value.(time.Time); isTime {
@@ -290,7 +268,21 @@ func (store *progressStore) insert(arguments []driver.NamedValue) (driver.Result
 	return driver.RowsAffected(1), nil
 }
 
-func (store *progressStore) rewrite(arguments []driver.NamedValue) (driver.Result, error) {
+func (store *historyFake) markRollingBack(arguments []driver.NamedValue) (driver.Result, error) {
+	version := valueInt64(arguments, 0)
+	row, exists := store.rows[version]
+	if !exists {
+		return driver.RowsAffected(0), nil
+	}
+	row.dirty = true
+	row.rollingBack = true
+	row.lastStatement = new(int64(-1))
+	row.statementsHash = nil
+	store.rows[version] = row
+	return driver.RowsAffected(1), nil
+}
+
+func (store *historyFake) rewrite(arguments []driver.NamedValue) (driver.Result, error) {
 	version := valueInt64(arguments, 7)
 	row, exists := store.rows[version]
 	if !exists {
@@ -303,11 +295,12 @@ func (store *progressStore) rewrite(arguments []driver.NamedValue) (driver.Resul
 	row.lastStatement = valueOptionalInt64(arguments, 4)
 	row.splitterVersion = valueOptionalInt64(arguments, 5)
 	row.statementsHash = valueOptionalString(arguments, 6)
+	row.rollingBack = false
 	store.rows[version] = row
 	return driver.RowsAffected(1), nil
 }
 
-func (store *progressStore) updateProgress(arguments []driver.NamedValue) (driver.Result, error) {
+func (store *historyFake) updateProgress(arguments []driver.NamedValue) (driver.Result, error) {
 	version := valueInt64(arguments, 3)
 	row, exists := store.rows[version]
 	if !exists {
@@ -320,7 +313,7 @@ func (store *progressStore) updateProgress(arguments []driver.NamedValue) (drive
 	return driver.RowsAffected(1), nil
 }
 
-func (store *progressStore) query(query string, arguments []driver.NamedValue) (driver.Rows, error) {
+func (store *historyFake) query(query string, arguments []driver.NamedValue) (driver.Rows, error) {
 	store.mu.Lock()
 	defer store.mu.Unlock()
 	if store.lost {
@@ -340,14 +333,8 @@ func (store *progressStore) query(query string, arguments []driver.NamedValue) (
 			return &progressRows{columns: []string{"checksum", "last_statement"}}, nil
 		}
 		return &progressRows{columns: []string{"checksum", "last_statement"}, values: [][]driver.Value{{row.checksum, row.last}}}, nil
-	case query == mysqlEngine().currentSchemaSQL:
+	case query == MySQL().engine.currentSchemaSQL:
 		return &progressRows{columns: []string{"database"}, values: [][]driver.Value{{nil}}}, nil
-	case strings.Contains(query, "information_schema.columns"):
-		old := int64(0)
-		if store.timestampAppliedAt {
-			old = 1
-		}
-		return &progressRows{columns: []string{"count"}, values: [][]driver.Value{{old}}}, nil
 	case strings.Contains(query, "sqlite_master"), strings.Contains(query, "information_schema.tables"):
 		exists := int64(0)
 		if store.tableExists {
@@ -357,11 +344,7 @@ func (store *progressStore) query(query string, arguments []driver.NamedValue) (
 	case !store.tableExists:
 		return nil, errors.New("no such table: sgl_migrations")
 	case strings.HasSuffix(query, "WHERE 1 = 0"):
-		column := strings.Fields(query)[1]
-		if !store.columns[column] {
-			return nil, fmt.Errorf("no such column: %s", column)
-		}
-		return &progressRows{columns: []string{column}}, nil
+		return &progressRows{columns: []string{"1"}}, nil
 	case strings.HasPrefix(query, "SELECT count(*) FROM sgl_migrations"):
 		count := int64(0)
 		if _, exists := store.rows[valueInt64(arguments, 0)]; exists {
@@ -369,7 +352,7 @@ func (store *progressStore) query(query string, arguments []driver.NamedValue) (
 		}
 		return &progressRows{columns: []string{"count"}, values: [][]driver.Value{{count}}}, nil
 	case strings.HasPrefix(query, "SELECT version, name"):
-		return store.historyRows(strings.Contains(query, statementsHashColumn))
+		return store.historyRows(query)
 	case strings.HasPrefix(query, "SELECT applied_at, duration_ms FROM sgl_migrations"):
 		row := store.rows[valueInt64(arguments, 0)]
 		var appliedAt driver.Value = row.appliedAt
@@ -378,23 +361,16 @@ func (store *progressStore) query(query string, arguments []driver.NamedValue) (
 		}
 		return &progressRows{columns: []string{"applied_at", "duration_ms"}, values: [][]driver.Value{{appliedAt, row.durationMs}}}, nil
 	}
-	return nil, fmt.Errorf("progressStore: unhandled query %q", query)
+	return nil, fmt.Errorf("historyFake: unhandled query %q", query)
 }
 
-func (store *progressStore) historyRows(withProgress bool) (driver.Rows, error) {
-	if withProgress && !store.columns[statementsHashColumn] {
-		return nil, errors.New("no such column: splitter_version")
-	}
-	columns := []string{"version", "name", "checksum", "applied_at", "duration_ms", "down_checksum", "last_statement", "dirty"}
-	if withProgress {
-		columns = append(columns, splitterVersionColumn, statementsHashColumn)
-	}
-	rows := &progressRows{columns: columns}
+func (store *historyFake) historyRows(query string) (driver.Rows, error) {
+	rows := &progressRows{columns: historyColumns}
 	for _, version := range slices.Sorted(maps.Keys(store.rows)) {
 		row := store.rows[version]
-		values := []driver.Value{version, row.name, row.checksum, time.Unix(0, 0).UTC(), int64(1), optionalValue(row.downChecksum), optionalValue(row.lastStatement), row.dirty}
-		if withProgress {
-			values = append(values, optionalValue(row.splitterVersion), optionalValue(row.statementsHash))
+		values := []driver.Value{
+			version, row.name, row.checksum, time.Unix(0, 0).UTC(), int64(1), optionalValue(row.downChecksum), optionalValue(row.lastStatement), row.dirty,
+			optionalValue(row.splitterVersion), optionalValue(row.statementsHash), row.rollingBack,
 		}
 		rows.values = append(rows.values, values)
 	}

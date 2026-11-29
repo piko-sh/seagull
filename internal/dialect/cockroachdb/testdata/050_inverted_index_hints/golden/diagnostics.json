@@ -1,0 +1,11 @@
+[
+  {
+    "Code": "Q076",
+    "Column": 1,
+    "Filename": "docs.sql",
+    "Line": 10,
+    "Message": "index hint names index \"docs_missing_idx\", which table \"docs\" does not have, so the engine refuses the query",
+    "Origin": "query",
+    "Severity": "warning"
+  }
+]

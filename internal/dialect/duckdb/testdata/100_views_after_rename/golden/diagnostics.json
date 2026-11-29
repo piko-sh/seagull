@@ -7,7 +7,13 @@
     "Filename": "views.sql",
     "Line": 2,
     "Message": "the engine no longer resolves this view: view v reads src, which a migration renamed to dst, and this engine resolves a view's tables by name",
-    "Severity": "error"
+    "Origin": "query",
+    "Severity": "error",
+    "Subject": {
+      "Kind": "relation",
+      "Name": "v",
+      "Reason": "invalid"
+    }
   },
   {
     "Code": "Q001",
@@ -17,7 +23,14 @@
     "Filename": "views.sql",
     "Line": 2,
     "Message": "unknown column \"id\"",
-    "Severity": "warning"
+    "Origin": "query",
+    "Severity": "warning",
+    "Subject": {
+      "Kind": "column",
+      "Name": "id",
+      "Reason": "unknown"
+    },
+    "Suggestion": "check the spelling, and check that a migration creates it"
   },
   {
     "Code": "Q001",
@@ -27,6 +40,13 @@
     "Filename": "views.sql",
     "Line": 2,
     "Message": "unknown column \"label\"",
-    "Severity": "warning"
+    "Origin": "query",
+    "Severity": "warning",
+    "Subject": {
+      "Kind": "column",
+      "Name": "label",
+      "Reason": "unknown"
+    },
+    "Suggestion": "check the spelling, and check that a migration creates it"
   }
 ]

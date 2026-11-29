@@ -23,6 +23,7 @@ import (
 	"unicode/utf8"
 
 	"seagull.sh/seagull/internal/dialect/dialectkit"
+	"seagull.sh/seagull/internal/dialect/sqlite/lexical"
 )
 
 const (
@@ -79,17 +80,16 @@ const (
 )
 
 var (
-	// lexicalRules declares SQLite lexical rules for the shared scanners: plain "--" line
-	// comments, non-nesting block comments, and 0x hexadecimal integer literals (SQLite has
-	// no 0o octal or 0b binary forms).
-	lexicalRules = dialectkit.LexicalRules{
-		Comments: dialectkit.CommentRules{},
-		Numbers: dialectkit.NumberRules{
-			HexPrefix:                true,
-			OctalPrefix:              false,
-			BinaryPrefix:             false,
-			RequireDigitsAfterPrefix: false,
-		},
+	// commentRules are the dialect's comment rules, as its lexical rules declare them.
+	commentRules = lexical.Rules().Comments
+
+	// numberRules declares SQLite numeric literals for the shared scanners, with 0x
+	// hexadecimal integer literals but no 0o octal or 0b binary forms.
+	numberRules = dialectkit.NumberRules{
+		HexPrefix:                true,
+		OctalPrefix:              false,
+		BinaryPrefix:             false,
+		RequireDigitsAfterPrefix: false,
 	}
 
 	// twoCharacterOperators lists every two-character SQL operator recognised by the lexer.
@@ -110,8 +110,8 @@ var (
 	singleCharacterTokens = [256]tokenKind{}
 )
 
-// token is a single lexed SQL token: its kind, decoded value, source text and byte span,
-// and whether it is a delimited identifier, which is never a keyword.
+// token is a single lexed SQL token. It holds its kind, decoded value, source text and
+// byte span, and whether it is a delimited identifier, which is never a keyword.
 type token = dialectkit.Token[tokenKind]
 
 // tokeniser tracks scan progress through a SQL input string.
@@ -228,7 +228,7 @@ func (t *tokeniser) readMultiCharacterToken(character byte) (token, error) {
 //
 // Returns error when a block comment is left unterminated.
 func (t *tokeniser) skipWhitespaceAndComments() error {
-	position, err := lexicalRules.Comments.SkipWhitespaceAndComments(t.input, t.position)
+	position, err := dialectkit.SkipWhitespaceAndComments(commentRules, t.input, t.position)
 	t.position = position
 	return err
 }
@@ -298,7 +298,7 @@ func (t *tokeniser) readBracketIdentifier() (token, error) {
 func (t *tokeniser) readNumber() (token, error) {
 	startPosition := t.position
 
-	end, err := lexicalRules.Numbers.ReadNumber(t.input, t.position)
+	end, err := numberRules.ReadNumber(t.input, t.position)
 	if err != nil {
 		return token{}, err
 	}
@@ -322,8 +322,9 @@ func (t *tokeniser) readIdentifier() (token, error) {
 	return t.emit(tokenIdentifier, t.input[startPosition:t.position], startPosition), nil
 }
 
-// nameEnd returns the offset just past the name starting at start: its identifier
-// characters, and the '$' SQLite reads as part of a name after its first character.
+// nameEnd returns the offset just past the name starting at start, covering its
+// identifier characters and the '$' SQLite reads as part of a name after its first
+// character.
 //
 // Takes start (int) which is the offset of the name's first character.
 //
@@ -452,8 +453,8 @@ func isDigit(character byte) bool {
 
 // isIdentifierStart reports whether the rune may start an unquoted identifier.
 //
-// Runes below utf8.RuneSelf take an ASCII fast-path covering letters and the underscore;
-// any other rune is accepted when unicode.IsLetter reports it as a letter, so non-ASCII
+// Runes below utf8.RuneSelf take an ASCII fast-path covering letters and the underscore.
+// Any other rune is accepted when unicode.IsLetter reports it as a letter, so non-ASCII
 // identifiers using accented or non-Latin letters tokenise correctly.
 //
 // Takes character (rune) which is the decoded code point to test.

@@ -5,6 +5,7 @@ package store
 import (
 	"context"
 	"time"
+	"unsafe"
 
 	"github.com/ClickHouse/clickhouse-go/v2"
 )
@@ -12,7 +13,7 @@ import (
 const completeTaskSQL = `ALTER TABLE tasks UPDATE completed = 1 WHERE id = {p_id:UInt64};`
 
 func (queries *Queries) CompleteTask(ctx context.Context, id uint64) error {
-	return queries.db.Exec(ctx, completeTaskSQL, clickhouse.Named("p_id", sglClickHouseShapedValue(id, sglClickHouseShapes[0])))
+	return queries.db.Exec(ctx, completeTaskSQL, clickhouse.Named("p_id", sglClickHouseUnsignedValue(id)))
 }
 
 const createTaskSQL = `INSERT INTO tasks (id, title) VALUES ({p_id:UInt64}, {p_title:String});`
@@ -23,7 +24,7 @@ type CreateTaskParams struct {
 }
 
 func (queries *Queries) CreateTask(ctx context.Context, params CreateTaskParams) error {
-	return queries.db.Exec(ctx, createTaskSQL, clickhouse.Named("p_id", sglClickHouseShapedValue(params.ID, sglClickHouseShapes[0])), clickhouse.Named("p_title", sglClickHouseShapedValue(params.Title, sglClickHouseShapes[1])))
+	return queries.db.Exec(ctx, createTaskSQL, clickhouse.Named("p_id", sglClickHouseUnsignedValue(params.ID)), clickhouse.Named("p_title", sglClickHouseTextValue(params.Title)))
 }
 
 const getTaskSQL = `SELECT id, title, completed, created_at FROM tasks WHERE id = {p_id:UInt64};`
@@ -42,7 +43,7 @@ func (queries *Queries) GetTask(ctx context.Context, id uint64) (GetTaskRow, err
 	}{}
 	row := &scanned.row
 	scanned.targets = [4]any{&row.ID, &row.Title, &row.Completed, &row.CreatedAt}
-	err := queries.db.QueryRow(ctx, getTaskSQL, clickhouse.Named("p_id", sglClickHouseShapedValue(id, sglClickHouseShapes[0]))).Scan(scanned.targets[:]...)
+	err := queries.db.QueryRow(ctx, getTaskSQL, clickhouse.Named("p_id", sglClickHouseUnsignedValue(id))).Scan(scanned.targets[:]...)
 	if err != nil {
 		return GetTaskRow{}, err
 	}
@@ -66,14 +67,23 @@ func (queries *Queries) ListTasks(ctx context.Context) ([]ListTasksRow, error) {
 	defer rows.Close()
 	var results []ListTasksRow
 	if rows.Next() {
-		var row ListTasksRow
-		scanArgs := []any{&row.ID, &row.Title, &row.Completed, &row.CreatedAt}
+		scanned := &struct {
+			row     ListTasksRow
+			targets [4]any
+		}{}
+		row := &scanned.row
+		scanned.targets = [4]any{&row.ID, &row.Title, &row.Completed, &row.CreatedAt}
 		for more := true; more; more = rows.Next() {
-			row = ListTasksRow{}
-			if err := rows.Scan(scanArgs...); err != nil {
+			*row = ListTasksRow{}
+			if err := rows.Scan(scanned.targets[:]...); err != nil {
 				return nil, err
 			}
-			results = append(results, row)
+			if unsafe.Sizeof(*row) <= 32 || len(results) == cap(results) {
+				results = append(results, *row)
+			} else {
+				results = results[:len(results)+1]
+				results[len(results)-1] = *row
+			}
 		}
 	}
 	if err := rows.Err(); err != nil {

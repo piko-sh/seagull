@@ -35,16 +35,15 @@ var updatePersistedNames = flag.Bool("update-persisted-names", false,
 const recordedPackageQualifier = "migration_sql."
 
 type persistedNames struct {
-	HistoryTable       string   `json:"historyTable"`
-	CreateTableSQL     string   `json:"createTableSQL"`
-	HistoryColumnSQL   []string `json:"historyColumnSQL"`
-	CreateSeedTableSQL string   `json:"createSeedTableSQL"`
-	InsertSeedSQL      string   `json:"insertSeedSQL"`
-	DeleteHistorySQL   string   `json:"deleteHistorySQL"`
-	LockStrategy       string   `json:"lockStrategy"`
-	SeedLockStrategy   string   `json:"seedLockStrategy"`
-	MigrationLockKey   string   `json:"migrationLockKey"`
-	SeedLockKey        string   `json:"seedLockKey"`
+	HistoryTable       string `json:"historyTable"`
+	CreateTableSQL     string `json:"createTableSQL"`
+	CreateSeedTableSQL string `json:"createSeedTableSQL"`
+	InsertSeedSQL      string `json:"insertSeedSQL"`
+	DeleteHistorySQL   string `json:"deleteHistorySQL"`
+	LockStrategy       string `json:"lockStrategy"`
+	SeedLockStrategy   string `json:"seedLockStrategy"`
+	MigrationLockKey   string `json:"migrationLockKey"`
+	SeedLockKey        string `json:"seedLockKey"`
 }
 
 func describePersistedNames(t *testing.T, backend Backend) persistedNames {
@@ -54,7 +53,6 @@ func describePersistedNames(t *testing.T, backend Backend) persistedNames {
 	names := persistedNames{
 		HistoryTable:       backend.historyTable(),
 		CreateTableSQL:     createHistorySQL(backend),
-		HistoryColumnSQL:   historyColumnSQL(backend),
 		CreateSeedTableSQL: createSeedSQL(backend),
 		InsertSeedSQL:      backend.engine.insertSeed(backend.seedTable(), "$1", "$2", "$3", "$4"),
 		LockStrategy:       describeStrategy(backend.migrationLock, false),
@@ -70,14 +68,6 @@ func describePersistedNames(t *testing.T, backend Backend) persistedNames {
 		names.DeleteHistorySQL = backend.engine.deleteHistory(backend.historyTable(), "$1")
 	}
 	return names
-}
-
-func historyColumnSQL(backend Backend) []string {
-	statements := make([]string, 0, len(historyColumnAdditions))
-	for _, column := range historyColumnAdditions {
-		statements = append(statements, backend.engine.addHistoryColumn(backend.historyTable(), column))
-	}
-	return statements
 }
 
 func advisoryLock(strategy lockStrategy) bool {
@@ -144,8 +134,7 @@ func persistedNamesContract(t *testing.T, extra ...BackendOption) map[string]per
 		"cockroachdb":              describePersistedNames(t, CockroachDB(with()...)),
 		"timescaledb":              describePersistedNames(t, TimescaleDB(with()...)),
 		"mysql":                    describePersistedNames(t, MySQL(with()...)),
-		"mysql_with_dsn":           describePersistedNames(t, MySQLWithDSN("user:pass@tcp(localhost:3306)/app", with()...)),
-		"mysql_server_wide_lock":   describePersistedNames(t, MySQL(with(WithServerWideLockKey())...)),
+		"mysql_with_dsn":           describePersistedNames(t, MySQL(with()...)),
 		"clickhouse":               describePersistedNames(t, ClickHouse(with()...)),
 		"sqlite":                   describePersistedNames(t, SQLite(with()...)),
 		"duckdb":                   describePersistedNames(t, DuckDB(with()...)),

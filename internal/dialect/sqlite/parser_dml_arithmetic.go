@@ -100,7 +100,7 @@ func (p *parser) isMulOperator() bool {
 		(p.Current().Value == "/" || p.Current().Value == "%")
 }
 
-// numberSize reads the size of a numeric literal: its value without its sign.
+// numberSize reads the size of a numeric literal, its value without its sign.
 //
 // Takes text (string) which is the literal's source text, decimal or hexadecimal.
 //

@@ -24,11 +24,12 @@ import (
 	"unicode/utf8"
 
 	"piko.sh/goastutil"
+	"seagull.sh/seagull/internal/gogen/helpers"
 
 	"seagull.sh/seagull/internal/emit"
 	"seagull.sh/seagull/internal/gogen/goast"
+	"seagull.sh/seagull/internal/gomodel"
 	"seagull.sh/seagull/internal/namespace"
-	"seagull.sh/seagull/internal/sqlmodel"
 )
 
 const (
@@ -50,11 +51,14 @@ const (
 	SuffixWrapResult = "WrapResult"
 )
 
-// Vocabulary holds the names generated code is written with: the helper identifier
-// prefix, the error text prefix, the directive prefixes stripped from SQL constants, and
-// the JSON scan adapter. It is derived from an emit.Request once per emission and passed
-// to every builder that names a generated helper.
+// Vocabulary holds the helper identifier prefix, the error text prefix, the directive
+// prefixes stripped from SQL constants, and the JSON scan adapter that generated code is
+// written with. It is derived from an emit.Request once per emission and passed to every
+// builder that names a generated helper.
 type Vocabulary struct {
+	// helperRegistry collects templates during the helper stage of generation.
+	helperRegistry *helpers.Registry
+
 	// helperPrefix prefixes every generated helper identifier.
 	helperPrefix string
 
@@ -62,7 +66,7 @@ type Vocabulary struct {
 	errorPrefix string
 
 	// jsonScanInto names the configured JSON scan adapter, or is zero for the inline one.
-	jsonScanInto sqlmodel.GoType
+	jsonScanInto gomodel.GoType
 
 	// directives holds the directive prefixes whose comment lines are stripped from SQL.
 	directives namespace.Set
@@ -72,6 +76,10 @@ type Vocabulary struct {
 
 	// wrapsErrors wraps the errors generated methods return with a label naming the method.
 	wrapsErrors bool
+
+	// spacesDeclarations writes a blank line between every two top-level declarations of
+	// rendered helper sources.
+	spacesDeclarations bool
 }
 
 // NewVocabulary derives the vocabulary of one emission from its request.
@@ -86,14 +94,32 @@ func NewVocabulary(request *emit.Request) Vocabulary {
 		directives.Aliases = request.DirectivePrefixes[1:]
 	}
 	return Vocabulary{
-		helperPrefix: request.Style.HelperPrefix,
-		errorPrefix:  request.Style.ErrorPrefix,
-		jsonScanInto: request.Style.JSONScanInto,
-		directives:   directives,
-		docComments:  request.Style.DocComments,
-		wrapsErrors:  request.Style.WrapErrors,
+		helperRegistry:     nil,
+		helperPrefix:       request.Style.HelperPrefix,
+		errorPrefix:        request.Style.ErrorPrefix,
+		jsonScanInto:       request.Style.JSONScanInto,
+		directives:         directives,
+		docComments:        request.Style.DocComments,
+		wrapsErrors:        request.Style.WrapErrors,
+		spacesDeclarations: request.Style.ModernIdioms,
 	}
 }
+
+// WithHelperRegistry returns a vocabulary that records helper references.
+//
+// Takes registry (*helpers.Registry) which owns the generated package's specialised
+// helper sources.
+//
+// Returns Vocabulary which registers a source when a helper provider prepares it.
+func (v Vocabulary) WithHelperRegistry(registry *helpers.Registry) Vocabulary {
+	v.helperRegistry = registry
+	return v
+}
+
+// HelperRegistry supplies the destination for embedded helpers while planning a package.
+//
+// Returns *helpers.Registry which is nil when rendering a standalone helper.
+func (v Vocabulary) HelperRegistry() *helpers.Registry { return v.helperRegistry }
 
 // Helper returns the name of a generated helper, such as sglMaxBindVariables for the
 // suffix MaxBindVariables.
@@ -119,7 +145,7 @@ func (v Vocabulary) Sentinel(suffix string) string {
 // ErrSglUnknownColumn for the suffix UnknownColumn.
 //
 // The name is Err, then the error prefix in Go casing, then the suffix, so it reads as
-// the error text it carries and stays distinct across presets: an error prefix of acme
+// the error text it carries and stays distinct across presets. An error prefix of acme
 // yields ErrAcmeUnknownColumn and acme_store yields ErrAcmeStoreUnknownColumn. The value
 // is exported so callers of the generated code can match it with errors.Is.
 //
@@ -167,6 +193,14 @@ func (v Vocabulary) DocComments() bool {
 	return v.docComments
 }
 
+// SpacesDeclarations reports whether rendered helper sources have a blank line between
+// every two top-level declarations, as the style's ModernIdioms asks.
+//
+// Returns bool which is true when the declarations are spaced.
+func (v Vocabulary) SpacesDeclarations() bool {
+	return v.spacesDeclarations
+}
+
 // Directives returns the directive prefixes whose comment lines are stripped from the SQL
 // constants of the generated code.
 //
@@ -188,7 +222,7 @@ func (v Vocabulary) ScanIntoCall(target ast.Expr, imports *goast.ImportTracker) 
 	if v.jsonScanInto.Package == "" {
 		return goastutil.CallExpr(goastutil.CachedIdent(v.InlineScanInto()), target)
 	}
-	adapter := sqlmodel.GoType{Composite: nil, Package: v.jsonScanInto.Package, Name: v.jsonScanInto.Name}
+	adapter := gomodel.GoType{Composite: nil, Package: v.jsonScanInto.Package, Name: v.jsonScanInto.Name}
 	return goastutil.CallExpr(imports.AddType(adapter), target)
 }
 

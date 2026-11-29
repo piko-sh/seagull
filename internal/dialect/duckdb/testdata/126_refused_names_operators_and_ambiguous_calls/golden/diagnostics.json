@@ -1,0 +1,32 @@
+[
+  {
+    "Code": "Q005",
+    "Column": 8,
+    "EndColumn": 21,
+    "EndLine": 5,
+    "Filename": "shifts.sql",
+    "Line": 5,
+    "Message": "the engine has no operator - between time and time",
+    "Origin": "query",
+    "Severity": "warning",
+    "Subject": {
+      "Kind": "operator",
+      "Name": "-(time, time)"
+    }
+  },
+  {
+    "Code": "Q005",
+    "Column": 8,
+    "EndColumn": 12,
+    "EndLine": 11,
+    "Filename": "shifts.sql",
+    "Line": 11,
+    "Message": "function \"year\" is not unique for an argument of unknown type: several overloads fit it equally, so the engine refuses the call; cast the argument to the type of the overload meant",
+    "Origin": "query",
+    "Severity": "warning",
+    "Subject": {
+      "Kind": "function",
+      "Name": "year"
+    }
+  }
+]

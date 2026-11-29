@@ -7,6 +7,7 @@
     "Filename": "aliases.sql",
     "Line": 2,
     "Message": "failed to analyse query \"AsNothing\": syntax error near \"nothing\": SQLite reserves NOTHING; quote it to use it as an alias",
+    "Origin": "query",
     "Severity": "error"
   },
   {
@@ -17,6 +18,7 @@
     "Filename": "aliases.sql",
     "Line": 5,
     "Message": "failed to analyse query \"AsNull\": syntax error near \"null\": SQLite reserves NULL; quote it to use it as an alias",
+    "Origin": "query",
     "Severity": "error"
   },
   {
@@ -27,6 +29,7 @@
     "Filename": "aliases.sql",
     "Line": 8,
     "Message": "failed to analyse query \"BareLeft\": syntax error near \"left\": SQLite reserves LEFT after a select item; quote it to use it as an alias",
+    "Origin": "query",
     "Severity": "error"
   }
 ]

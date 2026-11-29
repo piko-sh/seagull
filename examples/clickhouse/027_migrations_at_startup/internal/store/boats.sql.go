@@ -17,7 +17,7 @@ type AddBoatParams struct {
 }
 
 func (queries *Queries) AddBoat(ctx context.Context, params AddBoatParams) error {
-	_, err := queries.writer.ExecContext(ctx, addBoatSQL, clickhouse.Named("p_id", sglClickHouseShapedValue(params.ID, sglClickHouseShapes[0])), clickhouse.Named("p_name", sglClickHouseShapedValue(params.Name, sglClickHouseShapes[1])), clickhouse.Named("p_home_port", sglClickHouseShapedValue(params.HomePort, sglClickHouseShapes[1])))
+	_, err := queries.writer.ExecContext(ctx, addBoatSQL, clickhouse.Named("p_id", sglClickHouseUnsignedValue(params.ID)), clickhouse.Named("p_name", sglClickHouseTextValue(params.Name)), clickhouse.Named("p_home_port", sglClickHouseTextValue(params.HomePort)))
 	return err
 }
 

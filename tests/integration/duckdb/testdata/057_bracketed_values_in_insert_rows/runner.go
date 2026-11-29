@@ -39,14 +39,6 @@ func (r results) record(name string, read func() (any, error)) {
 	r[name] = value
 }
 
-const schema = `CREATE TABLE readings (
-  id INTEGER PRIMARY KEY,
-  scores INTEGER[] NOT NULL,
-  label VARCHAR NOT NULL,
-  flagged BOOLEAN NOT NULL,
-  tags VARCHAR[] NOT NULL
-);`
-
 func main() {
 	conn, err := sql.Open("duckdb", "")
 	if err != nil {
@@ -57,7 +49,7 @@ func main() {
 	conn.SetMaxOpenConns(1)
 
 	ctx := context.Background()
-	if _, err := conn.ExecContext(ctx, schema); err != nil {
+	if err := applyCaseMigrations(ctx, conn); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}

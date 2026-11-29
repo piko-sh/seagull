@@ -8,7 +8,7 @@ order: 0
 
 # Dialect reference
 
-Choose the exact database family member used by the application. SQL recognition, inferred types, emitter support, migration execution and live introspection are separate capabilities.
+Each page covers one member of a database family. SQL recognition, inferred types, emitter support, migration execution and live introspection are separate capabilities.
 
 - [PostgreSQL](postgres.md)
 - [CockroachDB](cockroachdb.md)
@@ -19,12 +19,12 @@ Choose the exact database family member used by the application. SQL recognition
 - [DuckDB](duckdb.md)
 - [ClickHouse](clickhouse.md)
 
-The [driver matrix](../driver-matrix.md) compares generated APIs. All eight dialects generate without a running server. Built-in live introspection covers the PostgreSQL family (PostgreSQL, CockroachDB and TimescaleDB) and SQLite; adding a runtime driver does not add introspection. DuckDB database operations require a custom CLI linking its cgo driver.
+The [driver matrix](../driver-matrix.md) compares generated APIs. All eight dialects generate without a running server. Built-in live introspection covers the PostgreSQL family (PostgreSQL, CockroachDB and TimescaleDB) and SQLite. Adding a runtime driver does not add introspection. Connecting to DuckDB (`migrate`, `seed`, `schema diff`) needs a [custom `sgl` binary](../cli.md#custom-binaries) that links its cgo driver.
 
 The [known limitations](../limitations.md) record the places where a dialect reads SQL less precisely than its engine.
 
-Spanner, BigQuery (GoogleSQL) and SQL Server have no built-in dialect, and third-party dialects are not supported yet.
+Spanner, BigQuery (GoogleSQL) and SQL Server have no built-in dialect, and third-party dialects are not supported.
 
 A dialect either reads a query in full or reports [Q010](../diagnostics.md#q010).
 Malformed or unsupported syntax is rejected at its source location, rather than
-analysing a partial statement. The conformance suite checks this contract.
+analysing a partial statement.

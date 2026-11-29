@@ -39,17 +39,18 @@ import (
 	"seagull.sh/seagull/internal/gogen"
 	"seagull.sh/seagull/internal/gogen/goast"
 	"seagull.sh/seagull/internal/gogen/methods"
+	"seagull.sh/seagull/internal/gomodel"
 	"seagull.sh/seagull/internal/sqlmodel"
 	"seagull.sh/seagull/internal/testkit"
 )
 
-type jsonArrayReader struct{}
-
-func (jsonArrayReader) ColumnReading(sqlType sqlmodel.SQLType) gogen.ColumnReading {
-	if sqlType.Category == sqlmodel.TypeCategoryArray {
-		return gogen.ColumnReadAsJSON
-	}
-	return gogen.ColumnReadAsIs
+func jsonArrayReader() gogen.Capabilities {
+	return gogen.Capabilities{Reading: func(sqlType sqlmodel.SQLType) gogen.ColumnReading {
+		if sqlType.Category == sqlmodel.TypeCategoryArray {
+			return gogen.ColumnReadAsJSON
+		}
+		return gogen.ColumnReadAsIs
+	}}
 }
 
 type adapterImporter struct {
@@ -67,14 +68,16 @@ func (adapterImporter) Default() types.Importer {
 	return importer.Default()
 }
 
-type cancellingBinder struct {
-	cancel context.CancelCauseFunc
-	cause  error
-}
-
-func (binder cancellingBinder) Bind(access ast.Expr, _ *sqlmodel.QueryParameter, _ *goast.ImportTracker) ast.Expr {
-	binder.cancel(binder.cause)
-	return access
+func cancellingRules(cancel context.CancelCauseFunc, cause error) gogen.BindRules {
+	return gogen.BindRules{{
+		Name:    "cancelling",
+		Sites:   gogen.BindValue,
+		Applies: func(*sqlmodel.QueryParameter) bool { return true },
+		Wrap: func(access ast.Expr, _ *sqlmodel.QueryParameter, _ gogen.BindTarget) ast.Expr {
+			cancel(cause)
+			return access
+		},
+	}}
 }
 
 const labelledErrorsProgram = `package mypkg
@@ -448,9 +451,9 @@ func TestPackageCallsAJSONScanAdapterByTheQualifierItImportsItUnder(t *testing.T
 			info := testDialectInfo(question(true), dialect.PlaceholderSigil{})
 			info.ToJSON = "json_array"
 			driver := testDriver()
-			driver.Reader = jsonArrayReader{}
+			driver.Capabilities = jsonArrayReader()
 			emission := testEmission(info, textMappings(), driver)
-			emission.Request.Style.JSONScanInto = sqlmodel.GoType{Package: testCase.path, Name: "ScanInto"}
+			emission.Request.Style.JSONScanInto = gomodel.GoType{Package: testCase.path, Name: "ScanInto"}
 			emission.Request.Style.PackageNames = testCase.packageNames
 			query := &sqlmodel.AnalysedQuery{
 				Name: "ListTags", Filename: "tags.sql", SQL: "SELECT tags FROM posts", Command: sqlmodel.QueryCommandMany, ReadOnly: true,
@@ -488,7 +491,7 @@ func TestEmitQueriesStopsAtTheNextFileOnceTheContextIsCancelled(t *testing.T) {
 	ctx, cancel := context.WithCancelCause(t.Context())
 	t.Cleanup(func() { cancel(nil) })
 	driver := testDriver()
-	driver.Binder = cancellingBinder{cancel: cancel, cause: cause}
+	driver.Binds = cancellingRules(cancel, cause)
 	emission := testEmission(testDialectInfo(question(true), dialect.PlaceholderSigil{}), textMappings(), driver)
 	queries := make([]*sqlmodel.AnalysedQuery, 0, 3)
 	for _, filename := range []string{"a.sql", "b.sql", "c.sql"} {
@@ -689,8 +692,9 @@ func TestEmitQueryFileDynamicQueryEmitsParamsAndSortableScaffolding(t *testing.T
 	assert.Contains(t, source, "if params.PageSize == 0")
 	assert.Contains(t, source, "if params.PageSize > 100")
 
-	assert.Contains(t, source, "query := searchPostsSQL[:46]")
-	assert.Contains(t, source, "query = query + \" ORDER BY \\\"created_at\\\"\"", "a sortable column is written quoted, as the query names it")
+	assert.Contains(t, source, "query := searchPostsSQL")
+	assert.Contains(t, source, "const beforeOrder, afterOrder = `SELECT id, title FROM posts WHERE author = ?1 `, ` LIMIT ?2`")
+	assert.Contains(t, source, "query = beforeOrder + ` ORDER BY \"created_at\"` + afterOrder")
 }
 
 func TestEmitQueryFileDynamicCommandsProduceValidGo(t *testing.T) {
@@ -808,8 +812,8 @@ func TestEmitQueryFileEmbedNameNamesTheFieldAndKeepsSelfJoinSidesApart(t *testin
 
 	assert.Contains(t, source, "type ListEmployeesReport struct")
 	assert.Contains(t, source, "type ListEmployeesManager struct")
-	assert.Regexp(t, `\n\tReport\s+ListEmployeesReport\n`, source)
-	assert.Regexp(t, `\n\tManager\s+\*ListEmployeesManager\n`, source)
+	assert.Regexp(t, `\n\tReport\s+ListEmployeesReport\s+`+"`json:\"Report\"`"+`\n`, source)
+	assert.Regexp(t, `\n\tManager\s+\*ListEmployeesManager\s+`+"`json:\"Manager\"`"+`\n`, source)
 	assert.Contains(t, source, "&row.Report.Name, &embedRows.Manager.Name")
 	assert.Contains(t, source, "row.Manager = &ListEmployeesManager{Name: embedRows.Manager.Name}")
 	assert.Contains(t, source, "if embedRows.Manager.Name != nil {")
@@ -837,10 +841,10 @@ func TestEmitQueryFileGroupedQueryNamesEmbedsAfterTheirEmbedName(t *testing.T) {
 	source := string(file.Content)
 	requireValidGo(t, file.Content)
 
-	assert.Regexp(t, `\n\tOrder\s+ListOrdersWithItemsOrder\n`, source)
-	assert.Regexp(t, `\n\tLineItems\s+\[\]ListOrdersWithItemsLineItems\n`, source)
+	assert.Regexp(t, `\n\tOrder\s+ListOrdersWithItemsOrder\s+`+"`json:\"Order\"`"+`\n`, source)
+	assert.Regexp(t, `\n\tLineItems\s+\[\]ListOrdersWithItemsLineItems\s+`+"`json:\"LineItems\"`"+`\n`, source)
 	assert.Contains(t, source, "Order: ListOrdersWithItemsOrder{")
-	assert.Contains(t, source, "results[entry].LineItems = append(results[entry].LineItems, ListOrdersWithItemsLineItems{")
+	assert.Contains(t, source, "scanned.LineItems = append(scanned.LineItems, ListOrdersWithItemsLineItems{")
 }
 
 func TestEmitQueryFileEmbedQueryEmitsNestedStructs(t *testing.T) {
@@ -1031,7 +1035,7 @@ func TestEmitQueryFileGroupedQueryEmitsGroupingScaffolding(t *testing.T) {
 	assert.Regexp(t, `Items\s+\[\]ListOrdersWithItemsItems`, source)
 
 	assert.Contains(t, source, "groupIndex")
-	assert.Contains(t, source, "entry := len(results)")
+	assert.Contains(t, source, "entry = len(results)")
 	assert.NotContains(t, source, "groupOrder")
 	assert.Contains(t, source, "exists")
 }
@@ -1180,7 +1184,7 @@ func namedPlaceholderQuery() *sqlmodel.AnalysedQuery {
 func TestNamedPlaceholdersTakeTheEngineMarker(t *testing.T) {
 	tests := []struct {
 		name     string
-		emission *gogen.Emission
+		emission *gogen.PackagePlan
 		want     string
 	}{
 		{
@@ -1204,7 +1208,7 @@ func TestNamedPlaceholdersTakeTheEngineMarker(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			query := withTemplate(namedPlaceholderQuery())
 			test.emission.Request.Queries = []*sqlmodel.AnalysedQuery{query}
-			generated, err := test.emission.Query(query, goast.NewImportTracker())
+			generated, err := mustPlan(test.emission.Request, test.emission.Driver).Query(query, goast.NewImportTracker())
 			require.NoError(t, err)
 			require.Equal(t, test.want, generated.Rendered.SQL)
 		})
@@ -1273,7 +1277,7 @@ func TestEmitQueryFileRuntimeBuilderProducesValidGo(t *testing.T) {
 func TestSortableOrderBySplicedBeforeTrailingClause(t *testing.T) {
 	tests := []struct {
 		name     string
-		emission *gogen.Emission
+		emission *gogen.PackagePlan
 		tail     []sqlmodel.SQLSegment
 		wantSQL  string
 		point    int
@@ -1285,7 +1289,7 @@ func TestSortableOrderBySplicedBeforeTrailingClause(t *testing.T) {
 				text(" "), clause(sqlmodel.SegmentOrderBy, text("ORDER BY created_at")),
 				text(" "), clause(sqlmodel.SegmentPagination, text("LIMIT "), parameter(1)),
 			},
-			wantSQL: "SELECT id, title FROM posts WHERE author = ?1  ORDER BY title DESC LIMIT ?2",
+			wantSQL: "SELECT id, title FROM posts WHERE author = ?1  ORDER BY \"title\" DESC LIMIT ?2",
 			point:   46,
 		},
 		{
@@ -1295,7 +1299,7 @@ func TestSortableOrderBySplicedBeforeTrailingClause(t *testing.T) {
 				text(" AND "), parameter(1), text(" > 0"),
 				clause(sqlmodel.SegmentOrderBy), clause(sqlmodel.SegmentPagination), text(";"),
 			},
-			wantSQL: "SELECT id, title FROM posts WHERE author = ?1 AND ?2 > 0 ORDER BY title DESC;",
+			wantSQL: "SELECT id, title FROM posts WHERE author = ?1 AND ?2 > 0 ORDER BY \"title\" DESC;",
 			point:   56,
 		},
 		{
@@ -1305,7 +1309,7 @@ func TestSortableOrderBySplicedBeforeTrailingClause(t *testing.T) {
 				clause(sqlmodel.SegmentOrderBy),
 				text(" "), clause(sqlmodel.SegmentPagination, text("LIMIT "), parameter(1), text(", 10")),
 			},
-			wantSQL: "SELECT id, title FROM posts WHERE author = ? ORDER BY title DESC LIMIT ?, 10",
+			wantSQL: "SELECT id, title FROM posts WHERE author = ? ORDER BY \"title\" DESC LIMIT ?, 10",
 			point:   44,
 		},
 	}
@@ -1328,19 +1332,15 @@ func TestSortableOrderBySplicedBeforeTrailingClause(t *testing.T) {
 				require.NoError(t, err)
 				requireValidGo(t, file.Content)
 
-				generated, err := test.emission.Query(query, goast.NewImportTracker())
+				generated, err := mustPlan(test.emission.Request, test.emission.Driver).Query(query, goast.NewImportTracker())
 				require.NoError(t, err)
 				text := generated.Rendered.SQL
 				require.Equal(t, test.point, generated.Rendered.Marks.OrderBy.Start)
-				require.Equal(t, test.wantSQL, text[:test.point]+" ORDER BY title DESC"+text[test.point:])
+				require.Equal(t, test.wantSQL, text[:test.point]+" ORDER BY \"title\" DESC"+text[test.point:])
 
 				source := string(file.Content)
-				require.Contains(t, source, fmt.Sprintf("query := searchPostsSQL[:%d]", test.point))
-				require.Contains(t, source, fmt.Sprintf("query = query + searchPostsSQL[%d:]", test.point))
-				require.Less(t,
-					strings.Index(source, `query = query + (" ORDER BY " + string(params.Sort))`),
-					strings.Index(source, fmt.Sprintf("query = query + searchPostsSQL[%d:]", test.point)),
-				)
+				require.Contains(t, source, fmt.Sprintf("const beforeOrder, afterOrder = `%s`, `%s`", text[:test.point], text[test.point:]))
+				require.Contains(t, source, "query = beforeOrder + ` ORDER BY \"title\" DESC` + afterOrder")
 			})
 		}
 	}
@@ -1416,11 +1416,12 @@ func TestSortableOrderBySplicedBeforeTheSlicesAreWritten(t *testing.T) {
 			requireValidGo(t, file.Content)
 
 			source := string(file.Content)
-			tailAppend := "query = query + filterPostsSQL[38:]"
+			order := "query = beforeOrder + ` ORDER BY \"id\" DESC` + afterOrder"
 			splice := "query = sglSplice(query, sglList(sglListMark{Empty: ``, Operator: 31, Start: 34, End: 38}, 2, len(params.Tags)))"
-			require.Contains(t, source, "query := filterPostsSQL[:38]")
+			require.Contains(t, source, "const beforeOrder, afterOrder = `SELECT id FROM posts WHERE tag IN (?2)`, ` LIMIT ?1`")
+			require.Contains(t, source, order)
 			require.Contains(t, source, splice)
-			require.Less(t, strings.Index(source, tailAppend), strings.Index(source, splice))
+			require.Less(t, strings.Index(source, order), strings.Index(source, splice))
 		})
 	}
 }
@@ -1428,7 +1429,7 @@ func TestSortableOrderBySplicedBeforeTheSlicesAreWritten(t *testing.T) {
 func TestDynamicQueryArgumentsAreWrappedByTheStrategy(t *testing.T) {
 	tests := []struct {
 		name     string
-		emission *gogen.Emission
+		emission *gogen.PackagePlan
 	}{
 		{name: "sortable query", emission: namedEmission(true)},
 		{name: "sortable query in occurrence order", emission: namedEmission(false)},
@@ -1494,7 +1495,7 @@ func TestDynamicOptionalQueryArgumentsAreWrappedByTheStrategy(t *testing.T) {
 func TestCountConstantIsTheCountTemplateInThePositionalForm(t *testing.T) {
 	tests := []struct {
 		name     string
-		emission *gogen.Emission
+		emission *gogen.PackagePlan
 		want     string
 	}{
 		{name: "a numbered form", emission: indexedEmission(true), want: "const searchPostsCountSQL = `SELECT COUNT(*) FROM posts WHERE author = ?1`"},
@@ -1571,8 +1572,8 @@ func TestEmitQueriesGroupsByFilenameAndEmitsSharedHelpers(t *testing.T) {
 	requireValidGo(t, sliceHelpers.Content)
 
 	assert.Contains(t, string(bindLimits.Content), "const sglMaxBindVariables = 999")
-	assert.Contains(t, string(sliceHelpers.Content), "func sglList(mark sglListMark, first, count int) []sglEdit {")
-	assert.Contains(t, string(bindLimits.Content), "func sglSplice(query string, edits ...[]sglEdit) string {")
+	assert.Contains(t, string(sliceHelpers.Content), "func sglList(mark sglListMark, first, count int) sglListExpansion {")
+	assert.Contains(t, string(sliceHelpers.Content), "func sglSplice(query string, lists ...sglListExpansion) string {")
 }
 
 func TestEmitQueriesEmitsRuntimeBuilderHelperWhenDynamicRuntimeUsed(t *testing.T) {

@@ -20,6 +20,7 @@ package dialecttest_test
 
 import (
 	"context"
+	"maps"
 	"testing"
 	"testing/fstest"
 
@@ -31,6 +32,7 @@ import (
 	"seagull.sh/seagull/internal/dialect/postgres"
 	"seagull.sh/seagull/internal/dialect/timescaledb"
 	"seagull.sh/seagull/internal/emit"
+	"seagull.sh/seagull/internal/gomodel"
 	"seagull.sh/seagull/internal/sqlmodel"
 )
 
@@ -56,7 +58,7 @@ type parityRecorder struct {
 	queries []*sqlmodel.AnalysedQuery
 }
 
-func (recorder *parityRecorder) Emit(_ context.Context, request *emit.Request) ([]sqlmodel.GeneratedFile, error) {
+func (recorder *parityRecorder) Emit(_ context.Context, request *emit.Request) ([]gomodel.GeneratedFile, error) {
 	recorder.queries = request.Queries
 	return nil, nil
 }
@@ -68,13 +70,15 @@ func parityColumns(t *testing.T, engine dialect.DialectPort) map[string]parityCo
 	generator, err := app.New(engine, app.WithEmitter(recorder))
 	require.NoError(t, err)
 	result, err := generator.Generate(t.Context(), app.Input{
-		Migrations: fstest.MapFS{
-			"migrations/001_t.up.sql": &fstest.MapFile{Data: []byte(parityMigration)},
-			"queries/shared.sql":      &fstest.MapFile{Data: []byte(parityQuery)},
+		AnalysisInput: app.AnalysisInput{
+			Migrations: fstest.MapFS{
+				"migrations/001_t.up.sql": &fstest.MapFile{Data: []byte(parityMigration)},
+				"queries/shared.sql":      &fstest.MapFile{Data: []byte(parityQuery)},
+			},
+			MigrationDir: "migrations",
+			QueryDir:     "queries",
 		},
-		Package:      "parity",
-		MigrationDir: "migrations",
-		QueryDir:     "queries",
+		Package: "parity",
 	})
 	require.NoError(t, err)
 	require.NoError(t, result.Err())
@@ -94,15 +98,22 @@ func TestPostgresFlavoursTypeSharedBuiltinsLikePostgres(t *testing.T) {
 	require.Equal(t, parityColumn{category: sqlmodel.TypeCategoryDecimal, engineName: "numeric", nullable: true}, want["sum_big"],
 		"SUM over no rows is NULL, and SUM(bigint) is numeric")
 
-	for name, newFlavour := range map[string]func(...postgres.Option) *postgres.Dialect{
-		"timescaledb": timescaledb.New,
-		"cockroachdb": cockroachdb.New,
+	cockroachDBWant := maps.Clone(want)
+	cockroachDBWant["sum_small"] = parityColumn{category: sqlmodel.TypeCategoryDecimal, engineName: "numeric", nullable: true}
+	cockroachDBWant["sum_real"] = parityColumn{category: sqlmodel.TypeCategoryFloat, engineName: "float8", nullable: true}
+	for name, flavour := range map[string]struct {
+		newFlavour func(...postgres.Option) *postgres.Dialect
+		want       map[string]parityColumn
+	}{
+		"timescaledb": {newFlavour: timescaledb.New, want: want},
+		"cockroachdb": {newFlavour: cockroachdb.New, want: cockroachDBWant},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			require.Equal(t, want, parityColumns(t, newFlavour()),
-				"a flavour's own registrations must not shadow the base dialect's built-ins")
+			require.Equal(t, flavour.want, parityColumns(t, flavour.newFlavour()),
+				"a flavour's own registrations must not shadow the base dialect's built-ins, beyond the sums "+
+					"CockroachDB 26.4 computes as a DECIMAL for any integer and as a FLOAT8 for a REAL")
 		})
 	}
 }

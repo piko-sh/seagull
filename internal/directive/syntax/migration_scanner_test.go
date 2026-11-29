@@ -19,11 +19,9 @@
 package syntax
 
 import (
-	"context"
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -174,7 +172,8 @@ func TestCreatedFunctionName(t *testing.T) {
 			for tokens[start].Kind.IsNoise() {
 				start++
 			}
-			assert.Equal(t, testCase.expected, createdFunctionName(statementHead(tokens, start, make([]sqllex.Token, 0, maxCreateFunctionHeadTokens))))
+			head, _ := statementHead(tokens, start, make([]sqllex.Token, 0, maxCreateFunctionHeadTokens))
+			assert.Equal(t, testCase.expected, createdFunctionName(head))
 		})
 	}
 }
@@ -372,7 +371,8 @@ func TestCreatedFunctionNameStopsAtTheName(t *testing.T) {
 		"CREATE OR REPLACE FUNCTION \"Mixed\".\"Case\"()": "case",
 	} {
 		tokens := Tokens(sqllex.Rules{Quotes: sqllex.QuoteRules{Backticks: true}}, sql)
-		assert.Equal(t, expected, createdFunctionName(statementHead(tokens, 0, make([]sqllex.Token, 0, maxCreateFunctionHeadTokens))), sql)
+		head, _ := statementHead(tokens, 0, make([]sqllex.Token, 0, maxCreateFunctionHeadTokens))
+		assert.Equal(t, expected, createdFunctionName(head), sql)
 	}
 }
 
@@ -398,14 +398,15 @@ func TestScanMigrationReadsManyReadOnlyDirectivesInLinearTime(t *testing.T) {
 	smaller := strings.Repeat(block, 24_000/len(block))
 	larger := strings.Repeat(block, 4*(24_000/len(block)))
 	audited := strings.Repeat(block, 376_000/len(block))
+	headReads := func(content string) int {
+		parse := readMigration(content, ScanTokens(NeutralLexicon().Rules, content), NeutralLexicon(), namespace.Default(), "")
+		assert.Empty(t, parse.result.ReadOnlyOverrides)
+		return parse.headReads
+	}
 
-	scaling.Within(t, 200*time.Millisecond, func(context.Context) {
-		directives := ScanMigration(audited, NeutralLexicon(), namespace.Default())
-		assert.Empty(t, directives.ReadOnlyOverrides)
-	})
-	scaling.Linear(t,
-		func() { ScanMigration(smaller, NeutralLexicon(), namespace.Default()) },
-		func() { ScanMigration(larger, NeutralLexicon(), namespace.Default()) })
+	scaling.LinearCount(t, headReads(smaller), headReads(larger))
+	assert.LessOrEqual(t, headReads(audited), len(ScanTokens(NeutralLexicon().Rules, audited).Tokens),
+		"no token is read twice for a statement head")
 }
 
 func TestRequiresNoTransactionReturnsAPanickingPredicateAsAnError(t *testing.T) {

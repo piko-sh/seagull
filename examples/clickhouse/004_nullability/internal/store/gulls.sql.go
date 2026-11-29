@@ -54,7 +54,7 @@ type RecordSightingParams struct {
 }
 
 func (queries *Queries) RecordSighting(ctx context.Context, params RecordSightingParams) error {
-	_, err := queries.writer.ExecContext(ctx, recordSightingSQL, clickhouse.Named("p_id", sglClickHouseShapedValue(params.ID, sglClickHouseShapes[0])), clickhouse.Named("p_gull_id", sglClickHouseShapedValue(params.GullID, sglClickHouseShapes[0])), clickhouse.Named("p_seen_on", sglClickHouseShapedValue(params.SeenOn, sglClickHouseShapes[1])), clickhouse.Named("p_place", sglClickHouseShapedValue(params.Place, sglClickHouseShapes[2])))
+	_, err := queries.writer.ExecContext(ctx, recordSightingSQL, clickhouse.Named("p_id", sglClickHouseUnsignedValue(params.ID)), clickhouse.Named("p_gull_id", sglClickHouseUnsignedValue(params.GullID)), clickhouse.Named("p_seen_on", sglClickHouseShapedValue(params.SeenOn, sglClickHouseShapes[0])), clickhouse.Named("p_place", sglClickHouseTextValue(params.Place)))
 	return err
 }
 
@@ -67,7 +67,7 @@ type RingGullParams struct {
 }
 
 func (queries *Queries) RingGull(ctx context.Context, params RingGullParams) error {
-	_, err := queries.writer.ExecContext(ctx, ringGullSQL, clickhouse.Named("p_id", sglClickHouseShapedValue(params.ID, sglClickHouseShapes[0])), clickhouse.Named("p_ring", sglClickHouseShapedValue(params.Ring, sglClickHouseShapes[2])), clickhouse.Named("p_nickname", sglClickHouseShapedValue(params.Nickname, sglClickHouseShapes[2])))
+	_, err := queries.writer.ExecContext(ctx, ringGullSQL, clickhouse.Named("p_id", sglClickHouseUnsignedValue(params.ID)), clickhouse.Named("p_ring", sglClickHouseTextValue(params.Ring)), clickhouse.Named("p_nickname", sglClickHouseOptionalValue(params.Nickname.Ptr(), sglClickHouseTextValue)))
 	return err
 }
 

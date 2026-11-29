@@ -17,8 +17,8 @@
 // strip others of their rights and dignity.
 
 // Command 010_slices applies its migrations to an in-memory DuckDB database, then runs
-// the example in example.go: beach huts are found and booked by passing Go slices where
-// the SQL has an IN list.
+// the example in example.go. It finds and books beach huts by passing Go slices where the
+// SQL has an IN list.
 //
 // Run it with `go run .`, or `go run . -db example.duckdb` to keep the database in a
 // file.

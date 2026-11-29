@@ -28,8 +28,8 @@ import (
 const rowLockQueriesFile = "row_locks.sql"
 
 // rowLockShapes place a row-locking clause, written where %s stands, at the end of the
-// statement and at the end of a query nested in it: a CTE body, a derived table, an IN
-// subquery, an EXISTS subquery and a scalar subquery in the select list.
+// statement and at the end of a query nested in it, such as a CTE body, a derived table,
+// an IN subquery, an EXISTS subquery and a scalar subquery in the select list.
 var rowLockShapes = []string{
 	"SELECT id FROM items WHERE id = 1 %s",
 	"WITH locked AS (SELECT id FROM items %s) SELECT id FROM locked",

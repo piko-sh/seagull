@@ -98,7 +98,6 @@ func (p *parser) parseMutationWhere(analysis *ast.RawQueryAnalysis) {
 	}
 	start := p.Position
 	p.Advance()
-	analysis.HasWhereClause = true
 	conditionStart := p.Position
 	p.consumeExpressionTrackingParams(analysis, sqlmodel.ParameterContextComparison, stopAfterMutationWhere...)
 	p.parseCondition(analysis, ast.ClauseWhere, conditionStart)
@@ -106,8 +105,8 @@ func (p *parser) parseMutationWhere(analysis *ast.RawQueryAnalysis) {
 	p.recordSpan(dialectkit.SpanWhereCondition, conditionStart, p.Position)
 }
 
-// parseMutationTail reads what may follow a data-changing statement's body: a RETURNING
-// clause, which is recorded, and a SETTINGS clause.
+// parseMutationTail reads the RETURNING clause, which it records, and the SETTINGS clause
+// that may follow a data-changing statement's body.
 //
 // Takes analysis (*ast.RawQueryAnalysis) which receives the RETURNING clause and any
 // placeholders.
@@ -121,7 +120,7 @@ func (p *parser) parseMutationTail(analysis *ast.RawQueryAnalysis) {
 // parseReturningIfPresent records an optional RETURNING clause.
 //
 // ClickHouse has no RETURNING, but the clause is recorded rather than dropped as unparsed
-// tokens: the analyser judges it against Info.Returning and reports it, pointing at the
+// tokens. The analyser judges it against Info.Returning and reports it, pointing at the
 // keyword. Its expression list is consumed so the rest of the statement still parses.
 //
 // Takes analysis (*ast.RawQueryAnalysis) which receives the returning flag, the keyword's

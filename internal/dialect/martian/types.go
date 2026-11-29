@@ -25,6 +25,7 @@ import (
 
 	"seagull.sh/seagull/internal/dialect"
 	"seagull.sh/seagull/internal/dialect/ast"
+	"seagull.sh/seagull/internal/dialect/dialectkit"
 	"seagull.sh/seagull/internal/sqlmodel"
 )
 
@@ -95,8 +96,9 @@ var (
 		sqlmodel.TypeCategoryDecimal: {sqlmodel.TypeCategoryFloat},
 	}
 
-	// coreTypes holds Martian's core types: FLAG for truth values, TEXTUAL for text, WHOLE64
-	// for counts, row counts and row identifiers, and no JSON or void type.
+	// coreTypes holds Martian's core types. These are FLAG for truth values, TEXTUAL for
+	// text and WHOLE64 for counts, row counts and row identifiers, with no JSON or void
+	// type.
 	coreTypes = dialect.CoreTypes{
 		Boolean:  builtinTypes[typeFlag],
 		Text:     builtinTypes[typeTextual],
@@ -134,28 +136,43 @@ func normaliseTypeName(name string, modifiers []int) sqlmodel.SQLType {
 	return sqlType
 }
 
-// promoteType returns the wider of two types of one category, and the left type
-// otherwise.
+// promotionLadder is Martian's promotion, which gives a float beside an integer on its
+// left, the left type across any other categories, and the wider of two types of one
+// category.
+var promotionLadder = []dialectkit.PromotionStep{
+	floatAfterInteger,
+	dialectkit.KeepLeftAcrossCategories,
+	widerOfOneCategory,
+}
+
+// floatAfterInteger gives the right type where an integer meets a float on its right.
 //
 // Takes left (sqlmodel.SQLType) which is the first operand's type.
 // Takes right (sqlmodel.SQLType) which is the second operand's type.
 //
-// Returns sqlmodel.SQLType which is the promoted type.
-func promoteType(left, right sqlmodel.SQLType) sqlmodel.SQLType {
-	if left.Category != right.Category {
-		if left.Category == sqlmodel.TypeCategoryInteger && right.Category == sqlmodel.TypeCategoryFloat {
-			return right
-		}
-		return left
-	}
+// Returns sqlmodel.SQLType which is the float.
+// Returns bool which is false for any other pair.
+func floatAfterInteger(left, right sqlmodel.SQLType) (sqlmodel.SQLType, bool) {
+	return right, left.Category == sqlmodel.TypeCategoryInteger && right.Category == sqlmodel.TypeCategoryFloat
+}
+
+// widerOfOneCategory gives the wider of two types, the left on a tie.
+//
+// Takes left (sqlmodel.SQLType) which is the first operand's type.
+// Takes right (sqlmodel.SQLType) which is the second operand's type.
+//
+// Returns sqlmodel.SQLType which is the wider type.
+// Returns bool which is always true.
+func widerOfOneCategory(left, right sqlmodel.SQLType) (sqlmodel.SQLType, bool) {
 	if right.Width > left.Width {
-		return right
+		return right, true
 	}
-	return left
+	return left, true
 }
 
 // canImplicitCast reports whether Martian widens a value of one type to another without a
-// cast: within a category always, and across the categories implicitCasts lists.
+// cast, which it does within a category always, and across the categories implicitCasts
+// lists.
 //
 // Takes from (sqlmodel.SQLType) which is the source type.
 // Takes to (sqlmodel.SQLType) which is the target type.

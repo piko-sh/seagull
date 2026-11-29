@@ -19,29 +19,15 @@
 package valuereading
 
 import (
-	"embed"
+	"seagull.sh/seagull/internal/emit/emitkit"
 
 	"seagull.sh/seagull/internal/gogen/helpers"
-	"seagull.sh/seagull/internal/sqlmodel"
+	"seagull.sh/seagull/internal/gomodel"
 )
 
 const (
 	// File is the generated file holding the readers.
 	File = "value_reading.go"
-)
-
-var (
-	// Helpers lists the helper-prefix suffixes of the identifiers the readers' file
-	// declares, so an emitter can reserve them.
-	Helpers = []string{"MapEntries", "OrderedMap", "ReadList", "ReadMap", "ReadScalar", "ScalarHolds", "ScalarKind", "Unreadable"}
-
-	// source holds the readers' source.
-	//
-	//go:embed source/value_reading.go
-	source embed.FS
-
-	// preparedSources caches the parsed source.
-	preparedSources = helpers.NewSources(source, "source")
 )
 
 // Render renders value_reading.go, the readers of a list, a map and a scalar, each
@@ -51,8 +37,8 @@ var (
 // Takes vocabulary (helpers.Vocabulary) which names the generated package's identifiers.
 // Takes packageName (string) which is the generated package's name.
 //
-// Returns sqlmodel.GeneratedFile which is the rendered file.
+// Returns gomodel.GeneratedFile which is the rendered file.
 // Returns error when the source cannot be read or rendered.
-func Render(vocabulary helpers.Vocabulary, packageName string) (sqlmodel.GeneratedFile, error) {
-	return preparedSources.File(File, File, vocabulary, &helpers.Data{Flags: nil, Values: nil, Renames: nil, Package: packageName})
+func Render(vocabulary helpers.Vocabulary, packageName string) (gomodel.GeneratedFile, error) {
+	return emitkit.ValueReadingSources.File(File, File, vocabulary, &helpers.Data{Flags: nil, Values: nil, Renames: nil, Package: packageName})
 }

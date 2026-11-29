@@ -17,7 +17,7 @@
 // strip others of their rights and dignity.
 
 // Command 046_library_generate generates this example's store package from Go, without
-// sgl: it is what a build tool or framework does when it embeds Seagull.
+// sgl, which is what a build tool or framework does when it embeds Seagull.
 //
 // Run it from this directory with `go run .` to write internal/store, or `go run .
 // -check` to write nothing and exit 1 when internal/store is out of date.

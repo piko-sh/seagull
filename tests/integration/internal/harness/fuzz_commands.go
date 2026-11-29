@@ -28,7 +28,9 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"seagull.sh/seagull/internal/testkit/engineprofile"
 	"seagull.sh/seagull/internal/testkit/fuzzcase"
+	"seagull.sh/seagull/internal/testkit/fuzzmodels"
 )
 
 // fatalReporter is the part of testing.TB an oracle stops a test through.
@@ -45,15 +47,8 @@ type fatalReporter interface {
 // Takes suite (FuzzSuite) which creates isolated native databases.
 func FuzzDMLSequence(f *testing.F, suite FuzzSuite) {
 	f.Helper()
-	for _, seed := range fuzzcase.CommandSeeds(suite.Engine) {
-		f.Add(seed)
-	}
 	var metadata sync.Once
-	f.Fuzz(func(t *testing.T, data []byte) {
-		sequence, ok := fuzzcase.DecodeCommands(suite.Engine, data)
-		if !ok {
-			t.Skip("unsupported command envelope")
-		}
+	fuzzmodels.RunFuzz(f, suite.Engine, fuzzmodels.Commands, func(t *testing.T, _ []byte, sequence fuzzcase.CommandSequence) {
 		runFuzzCommands(t, suite, sequence, &metadata)
 	})
 }
@@ -69,9 +64,9 @@ func FuzzDMLSequence(f *testing.F, suite FuzzSuite) {
 // Panics if native work ignores the cancellation deadline.
 func runFuzzCommands(t *testing.T, suite FuzzSuite, sequence fuzzcase.CommandSequence, metadata *sync.Once) {
 	t.Helper()
-	ctx, cancel := context.WithTimeoutCause(t.Context(), scaled(databaseInputDeadline), errFuzzInputDeadline)
+	ctx, cancel := withBudget(t.Context(), BudgetInput, errFuzzInputDeadline)
 	defer cancel()
-	watchdog := time.AfterFunc(scaled(databaseWatchdogDeadline), func() { panic("stateful commands ignored cancellation: " + t.Name()) })
+	watchdog := time.AfterFunc(watchdog(BudgetInput), func() { panic("stateful commands ignored cancellation: " + t.Name()) })
 	defer watchdog.Stop()
 	details := analyseFuzzScenario(ctx, t, suite, sequence.Scenario, false)
 	require.LessOrEqual(t, len(sequence.Steps), len(details.Report.Queries), "the sequence has more commands than queries")
@@ -79,7 +74,7 @@ func runFuzzCommands(t *testing.T, suite FuzzSuite, sequence fuzzcase.CommandSeq
 		database := suite.Open(t)
 		database.SetMaxOpenConns(1)
 		metadata.Do(func() { writeFuzzEngineMetadata(ctx, t, database, suite.Engine) })
-		if suite.Engine == engineClickHouse {
+		if suite.Engine == engineprofile.ClickHouse {
 			fuzzExec(ctx, t, database, "SET mutations_sync = 2", nil)
 		}
 		fuzzApply(ctx, t, database, sequence.Scenario.Schema)
@@ -133,13 +128,13 @@ func checkCommandRows(ctx context.Context, t *testing.T, database *sql.DB, step 
 // Takes index (int) which identifies the command.
 func checkCommandAffected(t fatalReporter, engine string, result sql.Result, step fuzzcase.CommandStep, index int) {
 	t.Helper()
-	if engine == engineClickHouse || result == nil {
+	if engine == engineprofile.ClickHouse || result == nil {
 		return
 	}
 	reported, err := result.RowsAffected()
 	require.NoError(t, err, "command %d reports no affected rows", index)
 	want := step.Affected
-	if engine == engineMySQL || engine == engineMariaDB {
+	if engine == engineprofile.MySQL || engine == engineprofile.MariaDB {
 		want = step.Changed
 	}
 	require.Equal(t, int64(want), reported, "command %d reports the wrong number of affected rows", index)

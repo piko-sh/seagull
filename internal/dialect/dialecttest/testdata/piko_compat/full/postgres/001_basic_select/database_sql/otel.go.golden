@@ -2,7 +2,7 @@
 
 package generated
 
-var queryNameMap = map[string]string{getuser: "GetUser", listusers: "ListUsers"}
+var queryNameMap = map[string]string{getUser: "GetUser", listUsers: "ListUsers"}
 
 func QueryNameResolver(query string) string {
 	return queryNameMap[query]

@@ -54,14 +54,18 @@ func (queries *Queries) FreeHutsInColours(ctx context.Context, params FreeHutsIn
 	defer rows.Close()
 	var results []FreeHutsInColoursRow
 	if rows.Next() {
-		var row FreeHutsInColoursRow
-		scanArgs := []any{&row.Number, &row.Colour}
+		scanned := &struct {
+			row     FreeHutsInColoursRow
+			targets [2]any
+		}{}
+		row := &scanned.row
+		scanned.targets = [2]any{&row.Number, &row.Colour}
 		for more := true; more; more = rows.Next() {
-			row = FreeHutsInColoursRow{}
-			if err := rows.Scan(scanArgs...); err != nil {
+			*row = FreeHutsInColoursRow{}
+			if err := rows.Scan(scanned.targets[:]...); err != nil {
 				return nil, err
 			}
-			results = append(results, row)
+			results = append(results, *row)
 		}
 	}
 	if err := rows.Err(); err != nil {
@@ -94,14 +98,18 @@ func (queries *Queries) HutsOnBeaches(ctx context.Context, params HutsOnBeachesP
 	defer rows.Close()
 	var results []HutsOnBeachesRow
 	if rows.Next() {
-		var row HutsOnBeachesRow
-		scanArgs := []any{&row.Number, &row.Beach, &row.Colour, &row.Booked}
+		scanned := &struct {
+			row     HutsOnBeachesRow
+			targets [4]any
+		}{}
+		row := &scanned.row
+		scanned.targets = [4]any{&row.Number, &row.Beach, &row.Colour, &row.Booked}
 		for more := true; more; more = rows.Next() {
-			row = HutsOnBeachesRow{}
-			if err := rows.Scan(scanArgs...); err != nil {
+			*row = HutsOnBeachesRow{}
+			if err := rows.Scan(scanned.targets[:]...); err != nil {
 				return nil, err
 			}
-			results = append(results, row)
+			results = append(results, *row)
 		}
 	}
 	if err := rows.Err(); err != nil {

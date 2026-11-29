@@ -37,10 +37,10 @@ const sessionTestSchema = `tenant "one"`
 
 var (
 	postgresSession = sessionSchemaBackend{
-		schemaSQL: postgresEngine().currentSchemaSQL, switchSession: "SET search_path TO elsewhere", qualifier: `"tenant ""one""".`,
+		schemaSQL: Postgres().engine.currentSchemaSQL, switchSession: "SET search_path TO elsewhere", qualifier: `"tenant ""one""".`,
 	}
 	mysqlSession = sessionSchemaBackend{
-		schemaSQL: mysqlEngine().currentSchemaSQL, switchSession: "USE elsewhere", qualifier: "`tenant \"one\"`.",
+		schemaSQL: MySQL().engine.currentSchemaSQL, switchSession: "USE elsewhere", qualifier: "`tenant \"one\"`.",
 	}
 )
 
@@ -53,7 +53,6 @@ var sessionSchemaBackends = []sessionSchemaBackend{
 	sessionBackend(postgresSession, "cockroachdb without a lock", CockroachDB(WithLock(LockNone))),
 	sessionBackend(mysqlSession, "mysql", MySQL()),
 	sessionBackend(mysqlSession, "mysql without a lock", MySQL(WithLock(LockNone))),
-	sessionBackend(mysqlSession, "mysql with a server-wide lock key", MySQL(WithServerWideLockKey())),
 }
 
 type sessionStatement struct {
@@ -181,7 +180,7 @@ func (conn *sessionConn) ExecContext(_ context.Context, query string, _ []driver
 func (conn *sessionConn) QueryContext(_ context.Context, query string, _ []driver.NamedValue) (driver.Rows, error) {
 	conn.recorder.record(conn.session, query)
 	switch {
-	case query == postgresEngine().currentSchemaSQL || query == mysqlEngine().currentSchemaSQL:
+	case query == Postgres().engine.currentSchemaSQL || query == MySQL().engine.currentSchemaSQL:
 		return &sessionRows{values: []driver.Value{conn.recorder.schema}}, nil
 	case strings.HasPrefix(query, "SELECT IF(CHAR_LENGTH("):
 		return &sessionRows{values: []driver.Value{"scoped lock"}}, nil
@@ -265,7 +264,7 @@ func TestAMigrationRunKeepsItsHistoryInTheSchemaItStartedIn(t *testing.T) {
 				require.Equal(t, setSession, session, "%s runs on the run's one session", fragment)
 			}
 			require.True(t, recorder.isClosed(setSession), "the run's session is closed, not returned to the pool")
-			require.Equal(t, "sgl_migrations", executor.historyTable(), "outside a run the table is named as the backend names it")
+			require.Equal(t, "sgl_migrations", executor.runs.current().tables.history, "outside a run the table is named as the backend names it")
 		})
 	}
 }
@@ -389,11 +388,11 @@ func TestEnginesWithoutASessionSchemaRunAsBefore(t *testing.T) {
 			require.NoError(t, seeds.EnsureSeedTable(t.Context()))
 			require.NoError(t, seeds.ReleaseSeedLock(t.Context()))
 
-			require.False(t, recorder.asked(postgresEngine().currentSchemaSQL))
-			require.False(t, recorder.asked(mysqlEngine().currentSchemaSQL))
+			require.False(t, recorder.asked(Postgres().engine.currentSchemaSQL))
+			require.False(t, recorder.asked(MySQL().engine.currentSchemaSQL))
 			require.True(t, recorder.asked("SELECT 1 FROM sgl_migrations WHERE 1 = 0"), "the history table is named unqualified")
 			require.True(t, recorder.asked("SELECT 1 FROM sgl_seeds WHERE 1 = 0"), "the seed table is named unqualified")
-			require.Nil(t, executor.held)
+			require.Same(t, executor.runs.idle, executor.runs.current())
 		})
 	}
 }
@@ -403,16 +402,16 @@ func TestAFailedSchemaReadReleasesTheLock(t *testing.T) {
 
 	strategy := &pinningLock{}
 	executor, _ := executorWithLock(t, strategy)
-	broken := *postgresEngine()
+	broken := *Postgres().engine
 	broken.currentSchemaSQL = "SELECT unknown_schema_function()"
-	executor.backend.engine = &broken
+	executor.runs.current().backend.engine = &broken
 
 	err := executor.AcquireLock(t.Context())
 
 	require.ErrorContains(t, err, "preparing the migration session")
-	require.Nil(t, executor.held)
+	require.Same(t, executor.runs.idle, executor.runs.current())
 	require.Equal(t, int32(1), strategy.releases.Load())
-	executor.backend.engine = postgresEngine()
+	executor.runs.current().backend.engine = Postgres().engine
 	require.NoError(t, executor.TryAcquireLock(t.Context()), "a failed acquisition must free the in-process slot")
 	require.NoError(t, executor.ReleaseLock(t.Context()))
 }

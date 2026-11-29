@@ -1,0 +1,3 @@
+{
+  "description": "CREATE INDEX on a view is refused, as SQLite refuses it with views may not be indexed, while the table and the view are still built."
+}

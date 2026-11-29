@@ -35,8 +35,8 @@ const (
 )
 
 // indexExpressionName names an expression element of an index as PostgreSQL names an
-// unnamed index after it: the column, function or cast type it reduces to, case for a
-// CASE expression, or expr.
+// unnamed index after it. The name is the column, function or cast type it reduces to,
+// case for a CASE expression, or expr.
 //
 // Takes element ([]token) which is the element, with any sort order or operator class.
 //
@@ -54,8 +54,8 @@ func indexExpressionName(element []token) string {
 }
 
 // figureExpressionName names an expression as PostgreSQL's FigureColname does for an
-// index: a column or function by its name, a cast by its operand or else its type, and a
-// CASE expression as case.
+// index, naming a column or function by its name, a cast by its operand or else its type,
+// and a CASE expression as case.
 //
 // Takes expression ([]token) which is the expression.
 //

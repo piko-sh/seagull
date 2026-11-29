@@ -17,8 +17,8 @@
 // strip others of their rights and dignity.
 
 // Command 013_pagination applies its migrations to an in-memory DuckDB database, then
-// runs the example in example.go: rock pool finds are read a page at a time, with a
-// default and a maximum page size, then searched with an optional filter and a page.
+// runs the example in example.go. It reads rock pool finds a page at a time, with a
+// default and a maximum page size, then searches them with an optional filter and a page.
 //
 // Run it with `go run .`, or `go run . -db example.duckdb` to keep the database in a
 // file.

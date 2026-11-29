@@ -26,6 +26,7 @@ import (
 	"strings"
 	"sync"
 
+	"seagull.sh/seagull/internal/dialect"
 	"seagull.sh/seagull/internal/sqlmodel"
 )
 
@@ -38,6 +39,12 @@ const (
 
 	// specFlagCalledOnNull marks a signature that is called even with NULL arguments.
 	specFlagCalledOnNull = "called-on-null"
+
+	// specFlagNoValues marks an aggregate that returns NULL on an empty or all-NULL input.
+	specFlagNoValues = "null-without-values"
+
+	// specFlagNoFiniteValues marks an aggregate that can also return NULL on infinities.
+	specFlagNoFiniteValues = "null-without-finite-values"
 
 	// specFlagEmptyTextNulls names the zero-based argument whose empty string makes the
 	// result NULL.
@@ -56,6 +63,9 @@ const (
 
 	// specFlagAggregate marks an aggregate.
 	specFlagAggregate = "aggregate"
+
+	// specFlagWindow marks a window function the engine takes only with an OVER clause.
+	specFlagWindow = "window"
 
 	// specFlagVariadic marks a signature whose last argument repeats and gives its minimum
 	// argument count.
@@ -77,6 +87,12 @@ const (
 	// specFlagSchema names the schema the signature belongs to.
 	specFlagSchema = "schema"
 
+	// specFlagAddedIn names the server release that added the signature.
+	specFlagAddedIn = "added-in"
+
+	// specFlagRemovedIn names the server release that removed the signature.
+	specFlagRemovedIn = "removed-in"
+
 	// specMarkerOptional ends an argument that has a default and may be left out.
 	specMarkerOptional = '?'
 
@@ -84,14 +100,7 @@ const (
 	specMarkerNotNull = '!'
 )
 
-// FunctionSpec is a built-in function catalogue written as text and decoded once, which
-// Register adds to a catalogue builder.
-//
-// A dialect embeds its spec, written in its own type spelling, decodes it with
-// ParseFunctionSpec the first time a catalogue is built, and supplies its own facts
-// through FunctionSpecHooks: how a type spelling resolves, the NULL behaviour a line that
-// names none takes, and where a signature is filed. The text carries no engine facts of
-// its own beyond what each line says.
+// FunctionSpec stores the parsed signatures in a built-in function catalogue.
 //
 // The text holds one signature per line, in registration order. Blank lines and lines
 // starting with # are ignored. A signature line reads
@@ -102,37 +111,34 @@ const (
 // optionally followed by ? when it has a default and may be left out and ! when it must
 // not be NULL, as in round(x decimal, places integer?) decimal. Commas, spaces, ? and !
 // inside parentheses, square brackets or single quotes belong to the type spelling, so a
-// spelling such as map(text, integer) or decimal(18, 3) needs no quoting; a spelling must
+// spelling such as map(text, integer) or decimal(18, 3) needs no quoting. A spelling must
 // not hold a space outside them.
 //
-// The flags are:
+// null-on-null, never-null and called-on-null override the default NULL behaviour.
+// nulling-argument=N makes a NULL in argument N the only nulling input.
+// empty-text-nulls=N, zero-nulls=N and non-numeric-nulls=N also yield NULL for empty
+// text, zero or nonnumeric text in argument N. These flags use zero-based indexes.
 //
-//   - null-on-null, never-null or called-on-null: the NULL behaviour, overriding the
-//     dialect's default;
-//   - nulling-argument=N: the result is NULL only when the zero-based argument N is NULL;
-//   - empty-text-nulls=N: an empty string as the zero-based argument N also makes the
-//     result NULL, so it is nullable unless the call writes that argument as a literal;
-//   - zero-nulls=N: a zero as the zero-based argument N also makes the result NULL, so it
-//     is nullable unless the call writes that argument as a literal;
-//   - non-numeric-nulls=N: text that is no number as the zero-based argument N also makes
-//     the result NULL, so it is nullable when that argument is text or bytes;
-//   - aggregate: the signature is an aggregate;
-//   - variadic=N: the last argument repeats, and a call passes at least N arguments;
-//   - min-arguments=N: a call passes at least N arguments;
-//   - returns-set: the signature returns a set of rows;
-//   - return-type-from=N: the result takes the type of the one-based argument N;
-//   - modifies-data: the signature may modify data, rather than only read it;
-//   - schema=NAME: the signature belongs to the schema NAME.
+// aggregate and window mark aggregates and window functions. Window functions require
+// OVER. null-without-values and null-without-finite-values describe when an aggregate
+// returns NULL. variadic=N repeats the final argument and sets the minimum arity.
+// min-arguments=N sets the minimum arity without repeating an argument.
+//
+// returns-set marks a set-returning function. return-type-from=N uses the type of the
+// one-based argument N. modifies-data marks functions that can write data. schema=NAME
+// sets the function schema. added-in=VERSION includes the first supported release.
+// removed-in=VERSION excludes that release and later ones.
 type FunctionSpec struct {
-	// spellings holds each distinct type spelling once, in order of first use; a signature
-	// names its types by index into it.
+	// spellings holds each distinct type spelling once, in order of first use, and a
+	// signature names its types by index into it.
 	spellings []string
 
 	// signatures holds the decoded signatures in line order.
 	signatures []specSignature
 }
 
-// Register adds every signature in the spec through hooks.Add, in line order.
+// Register adds every signature in the spec through hooks.Add, in line order, whatever
+// release added or removed it.
 //
 // Each registration creates fresh signatures and argument slices. Their SQL types come
 // from hooks.ResolveType, which controls any sharing within those types. A nil spec
@@ -141,6 +147,18 @@ type FunctionSpec struct {
 // Takes hooks (FunctionSpecHooks) which resolve the type spellings, give the default NULL
 // behaviour and file each signature.
 func (s *FunctionSpec) Register(hooks FunctionSpecHooks) {
+	s.RegisterFor(dialect.ServerVersion{}, hooks)
+}
+
+// RegisterFor adds the signatures a server release has through hooks.Add, in line order,
+// as Register does. A signature added in a later release, or removed in this release or
+// an earlier one, is left out.
+//
+// Takes release (dialect.ServerVersion) which is the server release, or the zero version
+// to add every signature.
+// Takes hooks (FunctionSpecHooks) which resolve the type spellings, give the default NULL
+// behaviour and file each signature.
+func (s *FunctionSpec) RegisterFor(release dialect.ServerVersion, hooks FunctionSpecHooks) {
 	if s == nil {
 		return
 	}
@@ -150,6 +168,9 @@ func (s *FunctionSpec) Register(hooks FunctionSpecHooks) {
 	}
 	for index := range s.signatures {
 		entry := &s.signatures[index]
+		if !entry.availableIn(release) {
+			continue
+		}
 		registered := hooks.Add(entry.name, entry.function(types, hooks.DefaultNullability))
 		if registered == nil {
 			continue
@@ -207,6 +228,12 @@ type specSignature struct {
 	// arguments holds the arguments in order.
 	arguments []specArgument
 
+	// addedIn is the server release that added the signature, or zero.
+	addedIn dialect.ServerVersion
+
+	// removedIn is the server release that removed the signature, or zero.
+	removedIn dialect.ServerVersion
+
 	// returnType is the index of the result type's spelling.
 	returnType int
 
@@ -236,6 +263,9 @@ type specSignature struct {
 	// aggregate reports an aggregate.
 	aggregate bool
 
+	// window reports a window function taken only with an OVER clause.
+	window bool
+
 	// variadic reports a signature whose last argument repeats.
 	variadic bool
 
@@ -244,6 +274,23 @@ type specSignature struct {
 
 	// modifiesData reports a signature that may modify data.
 	modifiesData bool
+}
+
+// availableIn reports whether a server release has the signature.
+//
+// Takes release (dialect.ServerVersion) which is the release, or the zero version for any
+// release.
+//
+// Returns bool which is false when the release is older than the one that added the
+// signature, or the one that removed it or newer.
+func (s *specSignature) availableIn(release dialect.ServerVersion) bool {
+	if release.IsZero() {
+		return true
+	}
+	if !s.addedIn.IsZero() && release.Compare(s.addedIn) < 0 {
+		return false
+	}
+	return s.removedIn.IsZero() || release.Compare(s.removedIn) < 0
 }
 
 // function builds the signature a line describes.
@@ -281,6 +328,7 @@ func (s *specSignature) function(
 		function.NullableBehaviour = defaultNullability(s.name, s.aggregate)
 	}
 	function.IsAggregate = s.aggregate
+	function.IsWindowOnly = s.window
 	function.IsVariadic = s.variadic
 	function.MinArguments = s.minArguments
 	function.ReturnsSet = s.returnsSet
@@ -299,7 +347,7 @@ func (s *specSignature) function(
 func (s *specSignature) applyFlag(flag string) error {
 	key, value, hasValue := strings.Cut(flag, "=")
 	switch key {
-	case specFlagNullOnNull, specFlagNeverNull, specFlagCalledOnNull:
+	case specFlagNullOnNull, specFlagNeverNull, specFlagCalledOnNull, specFlagNoValues, specFlagNoFiniteValues:
 		return s.setNullability(flag, specNullability(key), hasValue)
 	case specFlagEmptyTextNulls, specFlagZeroNulls:
 		position, err := specArgumentPosition(flag, value, hasValue)
@@ -335,6 +383,10 @@ func (s *specSignature) applyFlag(flag string) error {
 		}
 		s.schema = value
 		return nil
+	case specFlagAddedIn:
+		return specRelease(flag, value, hasValue, &s.addedIn)
+	case specFlagRemovedIn:
+		return specRelease(flag, value, hasValue, &s.removedIn)
 	}
 	return s.applySwitch(flag, hasValue)
 }
@@ -351,6 +403,8 @@ func (s *specSignature) applySwitch(flag string, hasValue bool) error {
 		return fmt.Errorf("unknown flag %q", flag)
 	case flag == specFlagAggregate:
 		s.aggregate = true
+	case flag == specFlagWindow:
+		s.window = true
 	case flag == specFlagReturnsSet:
 		s.returnsSet = true
 	case flag == specFlagModifiesData:
@@ -380,11 +434,15 @@ func (s *specSignature) setNullability(flag string, nullability sqlmodel.Functio
 	return nil
 }
 
-// validate checks that the positions the flags name fall within the argument list.
+// validate checks that the positions the flags name fall within the argument list, and
+// that a signature is added before it is removed.
 //
 // Returns error when nulling-argument, return-type-from, empty-text-nulls, zero-nulls or
-// non-numeric-nulls names a missing argument.
+// non-numeric-nulls names a missing argument, or removed-in is not after added-in.
 func (s *specSignature) validate() error {
+	if !s.addedIn.IsZero() && !s.removedIn.IsZero() && s.removedIn.Compare(s.addedIn) <= 0 {
+		return fmt.Errorf("%s=%s is not after %s=%s", specFlagRemovedIn, s.removedIn, specFlagAddedIn, s.addedIn)
+	}
 	if s.nullability == sqlmodel.FunctionNullableNullWhenArgumentNull && s.nullingArgument >= len(s.arguments) {
 		return fmt.Errorf("nulling-argument=%d names no argument", s.nullingArgument)
 	}
@@ -606,6 +664,10 @@ func parseSpecArgument(text string) (specArgument, error) {
 // Returns sqlmodel.FunctionNullableBehaviour which is the behaviour.
 func specNullability(flag string) sqlmodel.FunctionNullableBehaviour {
 	switch flag {
+	case specFlagNoValues:
+		return sqlmodel.FunctionNullableNoValues
+	case specFlagNoFiniteValues:
+		return sqlmodel.FunctionNullableNoFiniteValues
 	case specFlagNullOnNull:
 		return sqlmodel.FunctionNullableReturnsNullOnNull
 	case specFlagNeverNull:
@@ -629,6 +691,27 @@ func specCount(flag string, value string, hasValue bool) (int, error) {
 		return 0, fmt.Errorf("flag %q needs a non-negative whole number", flag)
 	}
 	return count, nil
+}
+
+// specRelease parses a flag's server release, once.
+//
+// Takes flag (string) which is the whole flag, for the error.
+// Takes value (string) which is the text after =.
+// Takes hasValue (bool) which is true when the flag has a value.
+// Takes release (*dialect.ServerVersion) which receives the release.
+//
+// Returns error when the flag repeats, or its value is missing or not a version such as
+// 9.0.
+func specRelease(flag string, value string, hasValue bool, release *dialect.ServerVersion) error {
+	if !release.IsZero() {
+		return fmt.Errorf("flag %q repeats the release", flag)
+	}
+	parsed, err := dialect.ParseServerVersion(value)
+	if !hasValue || err != nil || parsed.IsZero() {
+		return fmt.Errorf("flag %q needs a release such as 9.0", flag)
+	}
+	*release = parsed
+	return nil
 }
 
 // specArgumentPosition reads a flag's zero-based argument position and gives it

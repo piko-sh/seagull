@@ -22,16 +22,21 @@ import (
 	"cmp"
 	"context"
 	"database/sql"
+	"fmt"
 	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 
+	"seagull.sh/seagull/internal/testkit/engineprofile"
 	"seagull.sh/seagull/internal/testkit/fuzzcase"
 )
 
+// probeSelect opens every probe query these checks build.
+const probeSelect = "SELECT "
+
 // constantIntegerTypes spells a signed 64-bit integer cast where BIGINT does not fit.
-var constantIntegerTypes = map[string]string{engineMySQL: "SIGNED", engineMariaDB: "SIGNED", engineClickHouse: "Int64"}
+var constantIntegerTypes = map[string]string{engineprofile.MySQL: "SIGNED", engineprofile.MariaDB: "SIGNED", engineprofile.ClickHouse: "Int64"}
 
 // CheckFuzzExpressionRegressions replays numeric and predicate regressions.
 //
@@ -86,7 +91,7 @@ func CheckFuzzConstantNegation(t *testing.T, suite FuzzSuite) {
 	}
 	queries := make([]string, 0, len(expressions))
 	for _, expression := range expressions {
-		queries = append(queries, "SELECT "+expression+" AS v FROM constant_values")
+		queries = append(queries, probeSelect+expression+" AS v FROM constant_values")
 	}
 	CheckTypes(t, &TypeSuite{
 		Dialect: suite.Dialect, Database: suite.Open(t), Parse: suite.ParseType,
@@ -100,13 +105,64 @@ func CheckFuzzConstantNegation(t *testing.T, suite FuzzSuite) {
 	})
 }
 
+// CheckFuzzIntegerArithmeticExtremes compares the inferred types of integer arithmetic
+// over columns holding each width's extreme values with the types MySQL gives them. MySQL
+// computes + - * and ABS of integers as BIGINT, so a result typed with its operands'
+// narrower width would overflow its Go type.
+//
+// Takes t (*testing.T) which reports a result typed narrower or wider than the server's.
+// Takes suite (FuzzSuite) which supplies the MySQL-family engine and isolated database.
+func CheckFuzzIntegerArithmeticExtremes(t *testing.T, suite FuzzSuite) {
+	t.Helper()
+	columns := []string{"i1", "i2", "i3", "i4"}
+	expressions := []string{"%[1]s + %[1]s", "%[1]s - %[1]s - %[1]s", "%[1]s * %[1]s", "ABS(%[1]s)", "-%[1]s"}
+	queries := make([]string, 0, len(columns)*len(expressions))
+	for _, column := range columns {
+		for _, expression := range expressions {
+			queries = append(queries, probeSelect+fmt.Sprintf(expression, column)+" AS v FROM integer_extremes")
+		}
+	}
+	CheckTypes(t, &TypeSuite{
+		Dialect: suite.Dialect, Database: suite.Open(t), Parse: suite.ParseType,
+		Probe: func(ctx context.Context, database *sql.DB, query string) (string, error) {
+			name, err := ColumnTypeProbe(ctx, database, query)
+			require.NoError(t, err, query)
+			return name, err
+		},
+		Allowlist: integerExtremesAllowlist(suite.Engine),
+		Schema: []string{"CREATE TABLE integer_extremes (i1 TINYINT NOT NULL, i2 SMALLINT NOT NULL, i3 MEDIUMINT NOT NULL, " +
+			"i4 INT NOT NULL)"},
+		Rows:    []string{"INSERT INTO integer_extremes VALUES (127, 32767, 8388607, 2147483647), (-128, -32768, -8388608, -2147483648)"},
+		Queries: queries, Width: true,
+	})
+}
+
+// integerExtremesAllowlist accepts the results MariaDB types by their precision, INT
+// where the result fits one. Seagull types them BIGINT, which is wider and holds every
+// value.
+//
+// Takes engine (string) which names the engine.
+//
+// Returns TypeAllowlist which holds MariaDB's narrower results, or nothing elsewhere.
+func integerExtremesAllowlist(engine string) TypeAllowlist {
+	if engine != engineprofile.MariaDB {
+		return TypeAllowlist{}
+	}
+	allowlist := TypeAllowlist{}
+	for _, expression := range []string{"i1 + i1", "i1 - i1 - i1", "i1 * i1", "ABS(i1)", "-i1", "i2 + i2", "i2 - i2 - i2", "ABS(i2)", "-i2", "ABS(i3)"} {
+		key := probeSelect + expression + " AS v FROM integer_extremes" + typeAllowlistSeparator + "inferred integer(64), the database reports INT"
+		allowlist[key] = "MariaDB types integer arithmetic by its result's precision; BIGINT is wider and safe"
+	}
+	return allowlist
+}
+
 // CheckFuzzMigrationDependencies replays dependent and unrelated index alterations.
 //
 // Takes t (*testing.T) which reports native execution or catalogue differences.
 // Takes suite (FuzzSuite) which supplies the supported database adapter.
 func CheckFuzzMigrationDependencies(t *testing.T, suite FuzzSuite) {
 	t.Helper()
-	if suite.Engine == engineClickHouse {
+	if suite.Engine == engineprofile.ClickHouse {
 		t.Skip("The Memory fixture does not support ordinary secondary indexes.")
 	}
 	for name, data := range map[string][]byte{
@@ -127,13 +183,13 @@ func CheckFuzzMigrationDependencies(t *testing.T, suite FuzzSuite) {
 func CheckFuzzBitwisePrefix(t *testing.T, suite FuzzSuite) {
 	t.Helper()
 	expression := "~8"
-	if suite.Engine == engineClickHouse {
+	if suite.Engine == engineprofile.ClickHouse {
 		expression = "bitNot(CAST(8 AS Int64))"
 	}
 	CheckTypes(t, &TypeSuite{
 		Dialect: suite.Dialect, Database: suite.Open(t), Parse: suite.ParseType, Probe: requiredTypeProbe(t, suite),
 		Allowlist: TypeAllowlist{}, Schema: nil,
-		Queries: []string{"SELECT " + expression + " AS v"}, Rows: nil, Width: true,
+		Queries: []string{probeSelect + expression + " AS v"}, Rows: nil, Width: true,
 	})
 }
 

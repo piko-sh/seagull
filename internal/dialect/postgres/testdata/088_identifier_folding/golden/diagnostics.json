@@ -7,7 +7,13 @@
     "Filename": "accounts.sql",
     "Line": 5,
     "Message": "unknown column \"displayname\"",
+    "Origin": "query",
     "Severity": "warning",
+    "Subject": {
+      "Kind": "column",
+      "Name": "displayname",
+      "Reason": "unknown"
+    },
     "Suggestion": "DisplayName"
   }
 ]

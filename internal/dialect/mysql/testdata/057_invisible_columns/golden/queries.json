@@ -7,6 +7,12 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "accounts"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int",
@@ -18,6 +24,12 @@
       },
       {
         "Name": "email",
+        "Origin": {
+          "Column": "email",
+          "Table": {
+            "Name": "accounts"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "varchar",
@@ -29,6 +41,12 @@
       },
       {
         "Name": "region",
+        "Origin": {
+          "Column": "region",
+          "Table": {
+            "Name": "accounts"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "varchar",
@@ -56,6 +74,12 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "accounts"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int",
@@ -67,6 +91,12 @@
       },
       {
         "Name": "email",
+        "Origin": {
+          "Column": "email",
+          "Table": {
+            "Name": "accounts"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "varchar",
@@ -78,6 +108,12 @@
       },
       {
         "Name": "region",
+        "Origin": {
+          "Column": "region",
+          "Table": {
+            "Name": "accounts"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "varchar",
@@ -100,6 +136,12 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "accounts"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int",
@@ -111,6 +153,12 @@
       },
       {
         "Name": "token",
+        "Origin": {
+          "Column": "token",
+          "Table": {
+            "Name": "accounts"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "varchar",
@@ -127,6 +175,12 @@
         "Kind": "none",
         "Name": "id",
         "Number": 1,
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "accounts"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int",
@@ -157,6 +211,12 @@
         "Kind": "none",
         "Name": "id",
         "Number": 1,
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "accounts"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int",
@@ -168,6 +228,12 @@
         "Kind": "none",
         "Name": "email",
         "Number": 2,
+        "Origin": {
+          "Column": "email",
+          "Table": {
+            "Name": "accounts"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "varchar",
@@ -179,6 +245,12 @@
         "Kind": "none",
         "Name": "token",
         "Number": 3,
+        "Origin": {
+          "Column": "token",
+          "Table": {
+            "Name": "accounts"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "varchar",

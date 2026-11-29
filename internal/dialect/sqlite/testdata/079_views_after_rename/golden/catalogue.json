@@ -60,6 +60,13 @@
                 "Category": "integer",
                 "EngineName": "bigint",
                 "Width": 64
+              },
+              "Source": {
+                "Column": "id",
+                "Table": {
+                  "Name": "dst",
+                  "Schema": "main"
+                }
               }
             },
             {
@@ -73,6 +80,13 @@
               "SQLType": {
                 "Category": "text",
                 "EngineName": "text"
+              },
+              "Source": {
+                "Column": "label",
+                "Table": {
+                  "Name": "dst",
+                  "Schema": "main"
+                }
               }
             }
           ],

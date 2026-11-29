@@ -30,20 +30,24 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"seagull.sh/seagull/internal/testkit/engineprofile"
 	"seagull.sh/seagull/sdk/migrate"
 	"seagull.sh/seagull/sdk/migrate/migrate_backend_postgres"
 	"seagull.sh/seagull/tests/integration/internal/harness"
 )
 
-const legacyHistoryDDL = `CREATE TABLE sgl_migrations (
-    version        BIGINT      NOT NULL PRIMARY KEY,
-    name           TEXT        NOT NULL,
-    checksum       TEXT        NOT NULL,
-    applied_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
-    duration_ms    BIGINT      NOT NULL,
-    down_checksum  TEXT,
-    last_statement INTEGER,
-    dirty          BOOLEAN     NOT NULL DEFAULT FALSE
+const historyDDL = `CREATE TABLE sgl_migrations (
+    version          BIGINT      NOT NULL PRIMARY KEY,
+    name             TEXT        NOT NULL,
+    checksum         TEXT        NOT NULL,
+    applied_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
+    duration_ms      BIGINT      NOT NULL,
+    down_checksum    TEXT,
+    last_statement   INTEGER,
+    dirty            BOOLEAN     NOT NULL DEFAULT FALSE,
+    splitter_version INTEGER,
+    statements_hash  VARCHAR(64),
+    rolling_back     BOOLEAN
 )`
 
 func TestPostgresMigratorAndSeederLifecycle(t *testing.T) {
@@ -146,50 +150,6 @@ func openMigrationDatabase(t *testing.T) *sql.DB {
 	return database
 }
 
-func TestPostgresLegacyDirtyMigrationIsUpgradedAndNotResumed(t *testing.T) {
-	ctx := t.Context()
-	database := openMigrationDatabase(t)
-	content := []byte("CREATE TABLE boats (id INT PRIMARY KEY);\nCREATE TABLE harbours (id INT PRIMARY KEY);\n")
-	files := fstest.MapFS{"migrations/0001_boats.up.sql": {Data: content}}
-	for _, statement := range []string{
-		legacyHistoryDDL,
-		"INSERT INTO sgl_migrations (version, name, checksum, duration_ms, last_statement, dirty) VALUES (1, 'boats', '" + harness.ChecksumOf(content) + "', 0, 0, TRUE)",
-		"CREATE TABLE boats (id INT PRIMARY KEY)",
-	} {
-		_, err := database.ExecContext(ctx, statement)
-		require.NoError(t, err)
-	}
-	migrator, err := migrate.NewMigrator(database, migrate_backend_postgres.New(), files, "migrations")
-	require.NoError(t, err)
-
-	statuses, err := migrator.Status(ctx)
-	require.NoError(t, err, "status must read a history table an earlier release created")
-	require.True(t, statuses[0].Dirty)
-
-	_, err = migrator.Up(ctx)
-
-	var mismatch *migrate.ResumeMismatchError
-	require.ErrorAs(t, err, &mismatch)
-	require.Equal(t, 0, mismatch.LastStatement)
-	require.Zero(t, mismatch.RecordedSplitterVersion)
-	require.Equal(t, []harness.HistoryEntry{{Version: 1, Dirty: true, LastStatement: 0}}, harness.ReadHistory(t, database), "a refused migration stays dirty")
-
-	for _, statement := range []string{"DROP TABLE boats", "UPDATE sgl_migrations SET last_statement = -1 WHERE version = 1"} {
-		_, err = database.ExecContext(ctx, statement)
-		require.NoError(t, err)
-	}
-	applied, err := migrator.Up(ctx)
-
-	require.NoError(t, err, "once repaired, the upgraded table resumes the migration from the start")
-	require.Equal(t, 1, applied)
-	var recordedVersion int
-	var statementsHash string
-	require.NoError(t, database.QueryRowContext(ctx, "SELECT splitter_version, statements_hash FROM sgl_migrations WHERE version = 1").Scan(&recordedVersion, &statementsHash))
-	require.Equal(t, 2, recordedVersion, "this release splits statements by splitter version 2")
-	require.Len(t, statementsHash, 64)
-	require.Equal(t, []harness.HistoryEntry{{Version: 1, Dirty: false, LastStatement: 1}}, harness.ReadHistory(t, database))
-}
-
 func TestPostgresMigrationSplitsLikeTheDialect(t *testing.T) {
 	ctx := t.Context()
 	database := openMigrationDatabase(t)
@@ -215,4 +175,8 @@ CREATE INDEX CONCURRENTLY semi_idx ON "semi;colon" (id);
 	require.Equal(t, 1, harness.CountOf(t, database, "SELECT count(*) FROM notes WHERE body = 'it''s; fine'"))
 	require.Equal(t, 1, harness.CountOf(t, database, "SELECT one()"))
 	require.Equal(t, []harness.HistoryEntry{{Version: 1, Dirty: false, LastStatement: 6}}, harness.ReadHistory(t, database))
+}
+
+func TestPostgresRollbackThatStopsPartWayLeavesTheMigrationDirty(t *testing.T) {
+	harness.RollbackThatStopsPartWay(t, openMigrationDatabase, migrate_backend_postgres.New(), engineprofile.Postgres)
 }

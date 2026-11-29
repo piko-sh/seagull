@@ -44,12 +44,12 @@ func TestJSONTableNestedPathsCountAgainstTheParseDepth(t *testing.T) {
 		depth     int
 		wantDepth bool
 	}{
-		{name: "nesting within the limit flattens the columns", options: []Option{WithMaxParseDepth(8)}, depth: 3,
+		{name: "nesting within the limit flattens the columns", options: []Option{Options.WithMaxParseDepth(8)}, depth: 3,
 			wantDepth: false},
-		{name: "nesting past a lowered limit is refused", options: []Option{WithMaxParseDepth(8)}, depth: 64,
+		{name: "nesting past a lowered limit is refused", options: []Option{Options.WithMaxParseDepth(8)}, depth: 64,
 			wantDepth: true},
 		{name: "nesting far past the default limit is refused before the stack runs out",
-			options: []Option{WithMaxTokensPerStatement(dialectkit.MaxTokensPerStatementCeiling)}, depth: 50_000,
+			options: []Option{Options.WithMaxTokensPerStatement(dialectkit.MaxTokensPerStatementCeiling)}, depth: 50_000,
 			wantDepth: true},
 	}
 

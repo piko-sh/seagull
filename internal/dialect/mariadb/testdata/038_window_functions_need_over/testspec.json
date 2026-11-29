@@ -1,0 +1,10 @@
+{
+  "description": "MariaDB 12.3 has MEDIAN, PERCENTILE_CONT and PERCENTILE_DISC only as window functions and refuses a call without an OVER clause (error 1064), as it does a call to LAG or MySQL's other window functions. LAST_VALUE without OVER is MariaDB's plain function giving its last argument, so it is taken.",
+  "expectedDiagnosticCount": 4,
+  "diagnostics": [
+    {"code": "Q010", "severity": "error", "filename": "scores.sql", "onLine": 11, "messageContains": "MEDIAN needs an OVER clause"},
+    {"code": "Q010", "severity": "error", "filename": "scores.sql", "onLine": 14, "messageContains": "PERCENTILE_CONT needs an OVER clause"},
+    {"code": "Q010", "severity": "error", "filename": "scores.sql", "onLine": 17, "messageContains": "PERCENTILE_DISC needs an OVER clause"},
+    {"code": "Q010", "severity": "error", "filename": "scores.sql", "onLine": 20, "messageContains": "LAG needs an OVER clause"}
+  ]
+}

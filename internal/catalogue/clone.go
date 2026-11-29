@@ -29,7 +29,8 @@ import (
 //
 // Maps, slices and pointers are not shared with the original.
 //
-// Takes catalogue (*sqlmodel.Catalogue) which is the catalogue to copy; nil gives nil.
+// Takes catalogue (*sqlmodel.Catalogue) which is the catalogue to copy, and nil gives
+// nil.
 //
 // Returns *sqlmodel.Catalogue which is the copy.
 func Clone(catalogue *sqlmodel.Catalogue) *sqlmodel.Catalogue {
@@ -37,6 +38,8 @@ func Clone(catalogue *sqlmodel.Catalogue) *sqlmodel.Catalogue {
 		return nil
 	}
 	copied := *catalogue
+	copied.TypeDeclarations = slices.Clone(catalogue.TypeDeclarations)
+	copied.FieldDeclarations = slices.Clone(catalogue.FieldDeclarations)
 	copied.SearchPath = slices.Clone(catalogue.SearchPath)
 	copied.Extensions = maps.Clone(catalogue.Extensions)
 	copied.Schemas = clonePointerMap(catalogue.Schemas, cloneSchema)
@@ -52,6 +55,11 @@ func cloneSchema(schema *sqlmodel.Schema) *sqlmodel.Schema {
 	copied := *schema
 	copied.Tables = clonePointerMap(schema.Tables, cloneTable)
 	copied.Views = clonePointerMap(schema.Views, cloneView)
+	copied.RangeTypes = clonePointerMap(schema.RangeTypes, func(r *sqlmodel.RangeType) *sqlmodel.RangeType {
+		result := *r
+		result.Subtype = cloneSQLTypePointer(r.Subtype, 0)
+		return &result
+	})
 	copied.Enums = clonePointerMap(schema.Enums, cloneEnum)
 	copied.CompositeTypes = clonePointerMap(schema.CompositeTypes, cloneCompositeType)
 	copied.Sequences = clonePointerMap(schema.Sequences, cloneSequence)
@@ -107,6 +115,9 @@ func cloneView(view *sqlmodel.View) *sqlmodel.View {
 // Returns *sqlmodel.Enum which is the copy.
 func cloneEnum(enum *sqlmodel.Enum) *sqlmodel.Enum {
 	copied := *enum
+	if enum.Array != nil {
+		copied.Array = new(*enum.Array)
+	}
 	copied.Values = slices.Clone(enum.Values)
 	return &copied
 }
@@ -184,14 +195,19 @@ func cloneColumns(columns []sqlmodel.Column) []sqlmodel.Column {
 func cloneColumn(column *sqlmodel.Column) sqlmodel.Column {
 	copied := *column
 	copied.SQLType = cloneSQLType(column.SQLType)
-	copied.GoTypeOverride = cloneGoType(column.GoTypeOverride)
+	if column.Declaration != nil {
+		copied.Declaration = new(*column.Declaration)
+	}
 	if column.NullableOverride != nil {
 		copied.NullableOverride = new(*column.NullableOverride)
 	}
 	if column.NonNullElements != nil {
 		copied.NonNullElements = new(*column.NonNullElements)
 	}
-	copied.StructTags = maps.Clone(column.StructTags)
+	if column.Source != nil {
+		copied.Source = new(*column.Source)
+	}
+	copied.FieldDeclarations = slices.Clone(column.FieldDeclarations)
 	return copied
 }
 
@@ -239,7 +255,7 @@ func cloneSQLTypeAt(sqlType sqlmodel.SQLType, depth int) sqlmodel.SQLType {
 // cloneSQLTypePointer returns a pointer to a deep copy of a SQL type nested depth levels
 // deep.
 //
-// Takes sqlType (*sqlmodel.SQLType) which is the type to copy; nil gives nil.
+// Takes sqlType (*sqlmodel.SQLType) which is the type to copy, and nil gives nil.
 // Takes depth (int) which is how deeply the type is nested.
 //
 // Returns *sqlmodel.SQLType which points at the copy.
@@ -250,51 +266,12 @@ func cloneSQLTypePointer(sqlType *sqlmodel.SQLType, depth int) *sqlmodel.SQLType
 	return new(cloneSQLTypeAt(*sqlType, depth))
 }
 
-// cloneGoType returns a pointer to a deep copy of a Go type and every type nested in it,
-// down to sqlmodel.MaxTypeDepth levels.
-//
-// Takes goType (*sqlmodel.GoType) which is the type to copy; nil gives nil.
-//
-// Returns *sqlmodel.GoType which points at the copy.
-func cloneGoType(goType *sqlmodel.GoType) *sqlmodel.GoType {
-	return cloneGoTypeAt(goType, 0)
-}
-
-// cloneGoTypeAt copies a Go type nested depth levels deep. A type at
-// sqlmodel.MaxTypeDepth is copied without its composite parts, which it then shares with
-// the original, as cloneSQLTypeAt does for a SQL type.
-//
-// Takes goType (*sqlmodel.GoType) which is the type to copy; nil gives nil.
-// Takes depth (int) which is how deeply the type is nested.
-//
-// Returns *sqlmodel.GoType which points at the copy.
-func cloneGoTypeAt(goType *sqlmodel.GoType, depth int) *sqlmodel.GoType {
-	if goType == nil {
-		return nil
-	}
-	copied := *goType
-	if goType.Composite != nil && depth < sqlmodel.MaxTypeDepth {
-		composite := *goType.Composite
-		composite.Key = cloneGoTypeAt(goType.Composite.Key, depth+1)
-		composite.Value = cloneGoTypeAt(goType.Composite.Value, depth+1)
-		composite.Fields = cloneValues(goType.Composite.Fields, func(field sqlmodel.GoField) sqlmodel.GoField {
-			field.Type = *cloneGoTypeAt(&field.Type, depth+1)
-			return field
-		})
-		composite.Arguments = cloneValues(goType.Composite.Arguments, func(argument sqlmodel.GoType) sqlmodel.GoType {
-			return *cloneGoTypeAt(&argument, depth+1)
-		})
-		copied.Composite = &composite
-	}
-	return &copied
-}
-
 // cloneInteger returns a pointer to a copy of an integer.
 //
-// Takes value (*int) which is the integer to copy; nil gives nil.
+// Takes value (*T) which points to the integer to copy, or is nil to return nil.
 //
-// Returns *int which points at the copy.
-func cloneInteger(value *int) *int {
+// Returns *T which points at the copy.
+func cloneInteger[T int | uint64](value *T) *T {
 	if value == nil {
 		return nil
 	}
@@ -303,10 +280,10 @@ func cloneInteger(value *int) *int {
 
 // clonePointerMap returns a copy of a map whose values are each deep-copied.
 //
-// Takes objects (map[string]*T) which is the map to copy; nil gives nil.
+// Takes objects (map[string]*T) which is the map to copy, and nil gives nil.
 // Takes cloneOne (func(*T) *T) which copies one value.
 //
-// Returns map[string]*T which is the copy; a nil value stays nil.
+// Returns map[string]*T which is the copy, and a nil value stays nil.
 func clonePointerMap[T any](objects map[string]*T, cloneOne func(*T) *T) map[string]*T {
 	if objects == nil {
 		return nil
@@ -324,10 +301,10 @@ func clonePointerMap[T any](objects map[string]*T, cloneOne func(*T) *T) map[str
 
 // cloneEach returns a copy of a slice of pointers whose values are each deep-copied.
 //
-// Takes objects ([]*T) which is the slice to copy; nil gives nil.
+// Takes objects ([]*T) which is the slice to copy, and nil gives nil.
 // Takes cloneOne (func(*T) *T) which copies one value.
 //
-// Returns []*T which is the copy; a nil element stays nil.
+// Returns []*T which is the copy, and a nil element stays nil.
 func cloneEach[T any](objects []*T, cloneOne func(*T) *T) []*T {
 	if objects == nil {
 		return nil
@@ -343,7 +320,7 @@ func cloneEach[T any](objects []*T, cloneOne func(*T) *T) []*T {
 
 // cloneValues returns a copy of a slice whose elements are each copied by cloneOne.
 //
-// Takes values ([]T) which is the slice to copy; nil gives nil.
+// Takes values ([]T) which is the slice to copy, and nil gives nil.
 // Takes cloneOne (func(T) T) which copies one element.
 //
 // Returns []T which is the copy.

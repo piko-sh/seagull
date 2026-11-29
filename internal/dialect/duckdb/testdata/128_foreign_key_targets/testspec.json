@@ -1,0 +1,4 @@
+{
+  "description": "DuckDB 2.0 refuses a foreign key to a table that does not exist (Catalog Error) or to a column it lacks (Binder Error).",
+  "expectedDiagnosticCount": 2
+}

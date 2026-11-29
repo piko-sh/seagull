@@ -29,24 +29,29 @@ import (
 
 func TestReservedGeneratedFiles(t *testing.T) {
 	reservation := emitkit.DefaultReservation(nil, &emit.Style{HelperPrefix: "sgl", ErrorPrefix: "sgl"})
+	require.IsIncreasing(t, reservation.Files)
 	require.ElementsMatch(t, []string{
 		"querier.go",
 		"querier_interface.go",
 		"models.go",
 		"prepared.go",
 		"sortable.go",
+		"bulk_arguments.go",
 		"bind_limits.go",
 		"slice_helpers.go",
 		"runtime_helpers.go",
 		"sgl_json.go",
 		"scan_numbers.go",
+		"scan_text.go",
 		"array_literals.go",
+		"json_lists.go",
 		"required_slices.go",
 		"scan_arrays.go",
 		"sgl_null.go",
 		"sgl_null_pgx.go",
 		"sgl_json_codec.go",
 		"clickhouse_batches.go",
+		"clickhouse_columns.go",
 		"duckdb_appending.go",
 		"driver_values.go",
 		"driver_composites.go",

@@ -2,6 +2,10 @@
   {
     "Command": "many",
     "Filename": "buckets.sql",
+    "GroupedProjection": {
+      "Qualifier": "result_rows",
+      "Rows": "SELECT ⟨star 0=result_rows.bucket 1=result_rows.device_id 2=result_rows.peak:result_rows.*⟩ FROM ⟨wrap AS result_rows(\"bucket\", \"device_id\", \"peak\"):SELECT time_bucket('1 hour', time) AS bucket, device_id, max(temperature) AS peak\\nFROM conditions\\nGROUP BY bucket, device_id\\nORDER BY bucket⟩ ⟨order:ORDER BY result_rows.\"bucket\"⟩;"
+    },
     "Line": 1,
     "Name": "Hourly",
     "OutputColumns": [
@@ -16,6 +20,13 @@
       },
       {
         "Name": "device_id",
+        "Origin": {
+          "Column": "device_id",
+          "Table": {
+            "Name": "conditions",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -36,9 +47,16 @@
     ],
     "ReadOnly": true,
     "ResultShape": {
+      "Grouped": [
+        0
+      ],
       "Named": [
         0
       ]
+    },
+    "RowShape": {
+      "Grouped": true,
+      "ItemsShapeRows": true
     },
     "SQL": "-- sgl.query(name: Hourly, command: many)\nSELECT time_bucket('1 hour', time) AS bucket, device_id, max(temperature) AS peak\nFROM conditions\nGROUP BY bucket, device_id\nORDER BY bucket;",
     "Template": "SELECT ⟨c0 aliased:time_bucket('1 hour', time)⟩ AS bucket, ⟨c1:device_id⟩, ⟨c2 aliased:max(temperature)⟩ AS peak\\nFROM conditions\\nGROUP BY bucket, device_id\\nORDER BY bucket;"
@@ -46,6 +64,10 @@
   {
     "Command": "many",
     "Filename": "buckets.sql",
+    "GroupedProjection": {
+      "Qualifier": "result_rows",
+      "Rows": "SELECT ⟨star 0=result_rows.bucket 1=result_rows.readings:result_rows.*⟩ FROM ⟨wrap AS result_rows(\"bucket\", \"readings\"):SELECT time_bucket('15 minutes', time, '2000-01-01 00:07:00+00') AS bucket, count(*) AS readings\\nFROM conditions\\nGROUP BY bucket⟩;"
+    },
     "Line": 7,
     "Name": "Aligned",
     "OutputColumns": [
@@ -68,6 +90,15 @@
       }
     ],
     "ReadOnly": true,
+    "ResultShape": {
+      "Grouped": [
+        0
+      ]
+    },
+    "RowShape": {
+      "Grouped": true,
+      "ItemsShapeRows": true
+    },
     "SQL": "-- sgl.query(name: Aligned, command: many)\nSELECT time_bucket('15 minutes', time, '2000-01-01 00:07:00+00') AS bucket, count(*) AS readings\nFROM conditions\nGROUP BY bucket;",
     "Template": "SELECT ⟨c0 aliased:time_bucket('15 minutes', time, '2000-01-01 00:07:00+00')⟩ AS bucket, ⟨c1 aliased:count(*)⟩ AS readings\\nFROM conditions\\nGROUP BY bucket;"
   },
@@ -79,6 +110,13 @@
     "OutputColumns": [
       {
         "Name": "bucket",
+        "Origin": {
+          "Column": "bucket",
+          "Table": {
+            "Name": "conditions_daily",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "temporal",
           "EngineName": "timestamptz",
@@ -91,6 +129,13 @@
       },
       {
         "Name": "device_id",
+        "Origin": {
+          "Column": "device_id",
+          "Table": {
+            "Name": "conditions_daily",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -102,6 +147,13 @@
       {
         "Name": "avg_temp",
         "Nullable": true,
+        "Origin": {
+          "Column": "avg_temp",
+          "Table": {
+            "Name": "conditions_daily",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "float",
           "EngineName": "float8",
@@ -147,6 +199,13 @@
         "Kind": "none",
         "Name": "device_id",
         "Number": 1,
+        "Origin": {
+          "Column": "device_id",
+          "Table": {
+            "Name": "conditions",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -154,6 +213,9 @@
       }
     ],
     "ReadOnly": true,
+    "RowShape": {
+      "ItemsShapeRows": true
+    },
     "SQL": "-- sgl.query(name: Percentiles, command: one)\nSELECT approx_percentile(0.95, percentile_agg(temperature)) AS p95,\n       approx_percentile(0.5, uddsketch(100, 0.01, temperature)) AS median\nFROM conditions\nWHERE device_id = $1;",
     "Template": "SELECT ⟨c0 aliased:approx_percentile(0.95, percentile_agg(temperature))⟩ AS p95,\\n       ⟨c1 aliased:approx_percentile(0.5, uddsketch(100, 0.01, temperature))⟩ AS median\\nFROM conditions\\nWHERE device_id = ⟨p0⟩;⟨arguments p0⟩"
   }

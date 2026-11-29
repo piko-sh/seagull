@@ -23,6 +23,7 @@ import (
 	"fmt"
 	"strings"
 
+	"seagull.sh/seagull/internal/bindorder"
 	"seagull.sh/seagull/internal/dialect"
 	"seagull.sh/seagull/internal/sqlmodel"
 )
@@ -57,15 +58,18 @@ const (
 	// ListAsWritten writes the operator and one placeholder in parentheses, bound to the
 	// whole slice as one value, for a driver that expands a slice itself.
 	ListAsWritten
+
+	// ListJSON binds a list as one JSON array in the dialect's membership or exclusion form.
+	ListJSON
 )
 
 const (
-	// ColumnWrapJSON wraps a column in the dialect's to-JSON function; the generated code
-	// decodes the JSON into the column's Go type.
+	// ColumnWrapJSON wraps a column in the dialect's to-JSON function, and the generated
+	// code decodes the JSON into the column's Go type.
 	ColumnWrapJSON ColumnWrapKind = iota
 
-	// ColumnWrapText casts a column to the dialect's text type; the generated code scans the
-	// text.
+	// ColumnWrapText casts a column to the dialect's text type, and the generated code scans
+	// the text.
 	ColumnWrapText
 )
 
@@ -117,10 +121,27 @@ type ColumnWrap struct {
 	Kind ColumnWrapKind
 }
 
-// Renderer says how Render writes a template for one driver: the placeholder form, how
-// slice lists are written, which output columns are wrapped and which clauses are left
-// out. One renderer serves one query, whose parameters and output columns the template's
-// indices refer to.
+// ParameterWrap is how Render wraps one placeholder of a parameter the driver cannot bind
+// as it is, such as a float sent as its bits and rebuilt in SQL.
+type ParameterWrap struct {
+	// Affix is written around the placeholder.
+	Affix dialect.Affix
+
+	// TypeText is the type a typed form writes in the placeholder in place of the
+	// template's.
+	TypeText string
+}
+
+// ParameterWraps chooses a placeholder wrapper by parameter index and SQL type.
+//
+// A nil function or wrapper leaves the placeholder unchanged. Wrapping a slice binds the
+// whole slice as one argument.
+type ParameterWraps func(parameter int) func(typeText string) ParameterWrap
+
+// Renderer says how Render writes a template for one driver, giving the placeholder form,
+// how slice lists are written, which output columns are wrapped and which clauses are
+// left out. One renderer serves one query, whose parameters and output columns the
+// template's indices refer to.
 type Renderer struct {
 	// WrapColumn returns how to wrap the output column at an index, or false to leave it as
 	// it is. A nil WrapColumn wraps no column.
@@ -135,16 +156,16 @@ type Renderer struct {
 	// marks count it, and it binds nothing.
 	Prefix string
 
-	// Quote delimits the identifiers Render writes itself: the columns of an expanded star
+	// Quote delimits the identifiers Render writes itself, the columns of an expanded star
 	// and the alias of a wrapped column.
 	Quote dialect.IdentifierQuote
 
 	// Lists holds the dialect's array forms, which ListArray writes.
 	Lists dialect.ListSyntax
 
-	// Form is the form every placeholder is written in: the dialect's Execution form, or its
-	// positional form where the generated code binds by position. ExecutionForm gives the
-	// one a query executes in.
+	// Form is the form every placeholder is written in, either the dialect's Execution form
+	// or its positional form where the generated code binds by position.
+	// bindorder.ExecutionForm gives the one a query executes in.
 	Form dialect.PlaceholderSigil
 
 	// Placeholders is the dialect's placeholder description, whose NamePrefix a named form
@@ -162,6 +183,10 @@ type Renderer struct {
 	// to the generated columns to keep reads stable after migrations add columns, except
 	// stars marked AsWritten by the template.
 	KeepStars bool
+
+	// NativeJSON enables SegmentNativeJSON when an output column holds an unwrapped native
+	// JSON document. Its zero value renders the query as written.
+	NativeJSON bool
 }
 
 // Rendered is a template written as SQL for one driver.
@@ -169,9 +194,9 @@ type Rendered struct {
 	// SQL is the SQL the generated code executes, or splices at run time.
 	SQL string
 
-	// Arguments lists the arguments the driver binds, in binding order: one per parameter in
-	// number order for a numbered or named form, and one per placeholder occurrence for an
-	// anonymous form. It is nil when the SQL binds none.
+	// Arguments lists the arguments the driver binds, in binding order, with one per
+	// parameter in number order for a numbered or named form, and one per placeholder
+	// occurrence for an anonymous form. It is nil when the SQL binds none.
 	Arguments []Argument
 
 	// Marks locates the parts of SQL the generated code edits at run time.
@@ -204,8 +229,8 @@ type Range struct {
 }
 
 // Marks locates in Rendered.SQL the parts the generated code edits at run time. A mark
-// for a segment the template does not hold is nil; a template holds at most one filter,
-// ORDER BY, pagination and VALUES row segment.
+// for a segment the template does not hold is nil, and a template holds at most one
+// filter, ORDER BY, pagination and VALUES row segment.
 type Marks struct {
 	// Wrapped maps the index of each output column Render wrapped to how it is read, and is
 	// nil when no column was wrapped.
@@ -231,9 +256,9 @@ type Marks struct {
 
 // ListMark locates one slice parameter's list.
 type ListMark struct {
-	// Range covers what Render wrote for the list: the parenthesised placeholder for
-	// ListExpand and ListAsWritten, and the whole array form for ListArray. The generated
-	// code replaces it with one placeholder per element for ListExpand.
+	// Range covers what Render wrote for the list, the parenthesised placeholder for
+	// ListExpand and ListAsWritten or the whole array form for ListArray. The generated code
+	// replaces it with one placeholder per element for ListExpand.
 	Range Range
 
 	// Operator marks the membership operator before a slice list so empty-list expansion can
@@ -253,15 +278,16 @@ type ListMark struct {
 	Negated bool
 }
 
-// FilterMark locates the filter segment: the condition a runtime predicate joins, or the
-// place a WHERE clause goes.
+// FilterMark locates the filter segment, either the condition a runtime predicate joins
+// or the place a WHERE clause goes.
 type FilterMark struct {
 	// Condition covers the condition when Present, and otherwise marks the place where a
 	// WHERE clause goes.
 	Condition Range
 
-	// InsertAt is where a predicate is added: after the condition, which a caller wraps in
-	// parentheses before joining another to it, or at the place a WHERE clause goes.
+	// InsertAt is where a predicate is added, either after the condition, which a caller
+	// wraps in parentheses before joining another to it, or at the place a WHERE clause
+	// goes.
 	InsertAt int
 
 	// Present reports a condition written in the query.
@@ -273,8 +299,11 @@ type renderState struct {
 	// renderer is the renderer the template is written with.
 	renderer *Renderer
 
+	// wraps wraps the placeholders of some parameters.
+	wraps ParameterWraps
+
 	// numbering is the template's parameter numbering.
-	numbering parameterNumbering
+	numbering bindorder.Bindings
 
 	// marks gathers the marks written so far.
 	marks Marks
@@ -317,6 +346,16 @@ func (state *renderState) writeSegment(segment *sqlmodel.SQLSegment) error {
 		return state.writeColumn(segment)
 	case sqlmodel.SegmentStar:
 		return state.writeStar(segment)
+	case sqlmodel.SegmentWrap:
+		state.builder.WriteByte('(')
+		if err := state.writeSegments(segment.Children); err != nil {
+			return err
+		}
+		state.builder.WriteByte(')')
+		state.builder.WriteString(segment.Text)
+		return nil
+	case sqlmodel.SegmentNativeJSON:
+		return state.writeNativeJSON(segment)
 	case sqlmodel.SegmentFilter:
 		return state.writeFilter(segment)
 	case sqlmodel.SegmentOrderBy, sqlmodel.SegmentPagination, sqlmodel.SegmentValuesRow:
@@ -324,6 +363,28 @@ func (state *renderState) writeSegment(segment *sqlmodel.SQLSegment) error {
 	default:
 		return fmt.Errorf("%w: a segment of kind %s cannot be rendered", errRender, segment.Kind)
 	}
+}
+
+// writeNativeJSON writes the output setting when the actual projection still includes a
+// native document. A result converted to text on the server requires no wire setting.
+//
+// Takes segment (*sqlmodel.SQLSegment) which is the output setting segment.
+//
+// Returns error when the segment has children.
+func (state *renderState) writeNativeJSON(segment *sqlmodel.SQLSegment) error {
+	if err := withoutChildren(segment); err != nil {
+		return err
+	}
+	if state.renderer.NativeJSON {
+		for index := range state.renderer.Query.OutputColumns {
+			_, wrapped := state.marks.Wrapped[index]
+			if !wrapped && sqlmodel.HoldsJSON(&state.renderer.Query.OutputColumns[index].SQLType) {
+				state.builder.WriteString(segment.Text)
+				break
+			}
+		}
+	}
+	return nil
 }
 
 // writeText writes a text segment as it is.
@@ -349,14 +410,33 @@ func (state *renderState) writeParameter(segment *sqlmodel.SQLSegment) error {
 	if err := withoutChildren(segment); err != nil {
 		return err
 	}
-	if state.numbering.listed[segment.Parameter] {
+	if state.numbering.Listed[segment.Parameter] {
 		return fmt.Errorf("%w: parameter %d is written both as a list and alone", errRender, segment.Parameter)
 	}
-	placeholder, err := state.placeholder(segment)
+	return state.writePlaceholder(segment, dialect.Affix{Before: "", After: ""})
+}
+
+// writePlaceholder writes one placeholder inside an affix, and inside the renderer's wrap
+// when it wraps the parameter.
+//
+// Takes segment (*sqlmodel.SQLSegment) which is the parameter or list segment.
+// Takes affix (dialect.Affix) which is written around the placeholder and its wrap.
+//
+// Returns error when the placeholder cannot be written.
+func (state *renderState) writePlaceholder(segment *sqlmodel.SQLSegment, affix dialect.Affix) error {
+	written := segment
+	wrap := ParameterWrap{Affix: dialect.Affix{Before: "", After: ""}, TypeText: segment.TypeText}
+	if wrapper := state.wraps.wrapper(segment.Parameter); wrapper != nil {
+		wrap = wrapper(segment.TypeText)
+		retyped := *segment
+		retyped.TypeText = wrap.TypeText
+		written = &retyped
+	}
+	placeholder, err := state.placeholder(written)
 	if err != nil {
 		return err
 	}
-	state.builder.WriteString(placeholder)
+	state.builder.WriteString(affix.Before + wrap.Affix.Before + placeholder + wrap.Affix.After + affix.After)
 	return nil
 }
 
@@ -371,14 +451,17 @@ func (state *renderState) writeList(segment *sqlmodel.SQLSegment) error {
 	if err := withoutChildren(segment); err != nil {
 		return err
 	}
+	if state.wraps.Wraps(segment.Parameter) {
+		return state.writePlaceholder(segment, dialect.Affix{Before: segment.Text + listOpen, After: listClose})
+	}
 	placeholder, err := state.placeholder(segment)
 	if err != nil {
 		return err
 	}
 	affix := dialect.Affix{Before: listOpen, After: listClose}
 	operatorStart := state.builder.Len()
-	if state.renderer.ListMode == ListArray {
-		if affix, err = state.arrayForm(segment.Negated); err != nil {
+	if state.renderer.ListMode == ListArray || state.renderer.ListMode == ListJSON {
+		if affix, err = state.listForm(segment.Negated); err != nil {
 			return err
 		}
 	} else {
@@ -390,7 +473,7 @@ func (state *renderState) writeList(segment *sqlmodel.SQLSegment) error {
 		Range:     Range{Start: start, End: state.builder.Len()},
 		Operator:  Range{Start: operatorStart, End: start},
 		Parameter: segment.Parameter,
-		First:     state.numbering.numbers[segment.Parameter],
+		First:     state.numbering.Numbers[segment.Parameter],
 		Negated:   segment.Negated,
 	})
 	return nil
@@ -427,7 +510,7 @@ func (state *renderState) writeColumn(segment *sqlmodel.SQLSegment) error {
 
 // writeStar writes a star expanded into its columns when the renderer wraps one of them,
 // or, unless the renderer keeps stars, when the template can name every column in its
-// place; and otherwise as it is written.
+// place, and otherwise as it is written.
 //
 // Takes segment (*sqlmodel.SQLSegment) which is the star segment.
 //
@@ -452,9 +535,9 @@ func (state *renderState) writeStar(segment *sqlmodel.SQLSegment) error {
 	return nil
 }
 
-// expands reports whether a star the renderer wraps none of the columns of is expanded:
-// unless the renderer keeps stars or the template marks it AsWritten, when it stands for
-// at least one column and every column has a name.
+// expands reports whether a star the renderer wraps none of the columns of is expanded.
+// Unless the renderer keeps stars or the template marks it AsWritten, it is expanded when
+// it stands for at least one column and every column has a name.
 //
 // Takes segment (*sqlmodel.SQLSegment) which is the star segment.
 //
@@ -598,7 +681,7 @@ func (state *renderState) placeholder(segment *sqlmodel.SQLSegment) (string, err
 	}
 	form := state.renderer.Form
 	if form.Kind != dialect.PlaceholderNamed {
-		return form.Render(state.numbering.numbers[segment.Parameter], "", segment.TypeText), nil
+		return form.Render(state.numbering.Numbers[segment.Parameter], "", segment.TypeText), nil
 	}
 	name := parameters[segment.Parameter].Name
 	if name == "" {
@@ -610,23 +693,28 @@ func (state *renderState) placeholder(segment *sqlmodel.SQLSegment) (string, err
 	return form.Render(0, state.renderer.Placeholders.BoundName(name), segment.TypeText), nil
 }
 
-// arrayForm returns the dialect's array form for a list.
+// listForm returns the dialect's array or JSON form for a list.
 //
 // Takes negated (bool) which is true for NOT IN.
 //
 // Returns dialect.Affix which is written around the placeholder.
 // Returns error when the dialect has no such form.
-func (state *renderState) arrayForm(negated bool) (dialect.Affix, error) {
-	affix := state.renderer.Lists.ArrayMembership
+func (state *renderState) listForm(negated bool) (dialect.Affix, error) {
+	lists := state.renderer.Lists
+	membership, exclusion, kind := lists.ArrayMembership, lists.ArrayExclusion, "array"
+	if state.renderer.ListMode == ListJSON {
+		membership, exclusion, kind = lists.JSONMembership, lists.JSONExclusion, "JSON"
+	}
+	affix := membership
 	if negated {
-		affix = state.renderer.Lists.ArrayExclusion
+		affix = exclusion
 	}
 	if affix.Before == "" && affix.After == "" {
 		operator := "IN"
 		if negated {
 			operator = "NOT IN"
 		}
-		return affix, fmt.Errorf("%w: the dialect has no array form to write %s with", errRender, operator)
+		return affix, fmt.Errorf("%w: the dialect has no %s form to write %s with", errRender, kind, operator)
 	}
 	return affix, nil
 }
@@ -656,6 +744,28 @@ func (state *renderState) wrapFor(column int) (ColumnWrap, bool) {
 		return ColumnWrap{}, false
 	}
 	return state.renderer.WrapColumn(column)
+}
+
+// Wraps reports whether a parameter is wrapped, which binds a slice whole.
+//
+// Takes parameter (int) which is the index into AnalysedQuery.Parameters.
+//
+// Returns bool which is true when the parameter is wrapped.
+func (wraps ParameterWraps) Wraps(parameter int) bool {
+	return wraps.wrapper(parameter) != nil
+}
+
+// wrapper returns how a parameter's placeholders are wrapped.
+//
+// Takes parameter (int) which is the index into AnalysedQuery.Parameters.
+//
+// Returns func(typeText string) ParameterWrap which wraps a placeholder of the parameter,
+// or nil when it is left as it is.
+func (wraps ParameterWraps) wrapper(parameter int) func(typeText string) ParameterWrap {
+	if wraps == nil {
+		return nil
+	}
+	return wraps(parameter)
 }
 
 // wrapsAny reports whether the renderer wraps any column a star stands for.
@@ -698,7 +808,7 @@ func (state *renderState) arguments(order []int) []Argument {
 		arguments[index] = Argument{
 			Name:      "",
 			Parameter: parameter,
-			Expand:    state.numbering.listed[parameter] && state.renderer.ListMode == ListExpand,
+			Expand:    state.numbering.Listed[parameter] && state.renderer.ListMode == ListExpand,
 		}
 		if named {
 			arguments[index].Name = state.renderer.Placeholders.BoundName(state.renderer.Query.Parameters[parameter].Name)
@@ -707,28 +817,27 @@ func (state *renderState) arguments(order []int) []Argument {
 	return arguments
 }
 
-// CommentLine returns a line comment holding a text, opened with the dialect's
-// CommentPrefix, which seagull.New requires, and ending in a newline: the Renderer Prefix
-// that names a query whose SQL another query of the package writes alike.
+// CommentLine returns the text as a SQL comment with the dialect's line prefix and a
+// trailing newline. The renderer uses it to distinguish queries with identical SQL.
 //
 // Takes info (*dialect.Facts) which supplies the comment syntax.
 // Takes text (string) which is the comment's text, such as the query's name.
 //
 // Returns string which is the line.
 func CommentLine(info *dialect.Facts, text string) string {
-	return info.CommentPrefix + " " + text + "\n"
+	return info.Comments.LinePrefix + " " + text + "\n"
 }
 
 // Render writes a template as SQL for one driver, with the order its arguments bind in
 // and the marks the generated code edits at.
 //
-// Parameters are numbered canonically: those written only as single placeholders are
+// Parameters are numbered canonically. Those written only as single placeholders are
 // numbered from one in index order, then the slice parameters, written as lists, continue
 // in index order. Only the parameters the rendered segments bind are numbered, so leaving
 // out a clause renumbers the rest densely. A parameter is written as a placeholder in the
 // renderer's form, a named form binding it under the dialect's NamePrefix and its name.
 // An output column the renderer wraps is written inside the wrap with an alias keeping
-// its name, unless the item names itself; a star covering a wrapped column is expanded
+// its name, unless the item names itself. A star covering a wrapped column is expanded
 // into its columns, quoted, and so is every other star unless the renderer keeps stars or
 // the template marks it AsWritten. The renderer's Prefix is written first.
 //
@@ -737,17 +846,33 @@ func CommentLine(info *dialect.Facts, text string) string {
 //
 // Returns Rendered which holds the SQL, its arguments and its marks.
 // Returns error when the renderer lacks a query or a placeholder form, or the template
-// does not fit the query or the renderer: an index out of range, a parameter written both
-// as a list and alone, a typed form for a placeholder without a type, a list mode the
-// dialect has no array form for, a wrapped column or star column without a name, a
-// repeated or malformed clause segment, or a segment of an unknown kind.
+// does not fit the query or the renderer, such as an index out of range, a parameter
+// written both as a list and alone, a typed form for a placeholder without a type, a list
+// mode the dialect has no array form for, a wrapped column or star column without a name,
+// a repeated or malformed clause segment, or a segment of an unknown kind.
 func Render(template sqlmodel.SQLTemplate, renderer *Renderer) (Rendered, error) {
+	return RenderWrapped(template, renderer, nil)
+}
+
+// RenderWrapped writes a template as Render does, with the placeholders of the parameters
+// wraps names written inside their wraps, as Render writes a column inside its wrap. A
+// wrapped slice parameter is bound whole and numbered with the parameters written alone.
+//
+// Takes template (sqlmodel.SQLTemplate) which is the template to write.
+// Takes renderer (*Renderer) which says how to write it. RenderWrapped does not change
+// it.
+// Takes wraps (ParameterWraps) which wraps some parameters, or is nil.
+//
+// Returns Rendered which holds the SQL, its arguments and its marks.
+// Returns error when Render would.
+func RenderWrapped(template sqlmodel.SQLTemplate, renderer *Renderer, wraps ParameterWraps) (Rendered, error) {
 	if err := validateRenderer(renderer); err != nil {
 		return Rendered{}, err
 	}
 	state := &renderState{
 		renderer:  renderer,
-		numbering: numberParameters(template.Segments, renderer.Omit),
+		wraps:     wraps,
+		numbering: bindorder.ForSegments(template.Segments, renderer.Form, renderer.Omit.Has, wraps.Wraps),
 		marks:     Marks{},
 		builder:   strings.Builder{},
 		marked:    0,
@@ -758,7 +883,7 @@ func Render(template sqlmodel.SQLTemplate, renderer *Renderer) (Rendered, error)
 	}
 	return Rendered{
 		SQL:       state.builder.String(),
-		Arguments: state.arguments(argumentOrder(template.Segments, renderer.Omit, renderer.Form)),
+		Arguments: state.arguments(state.numbering.Order),
 		Marks:     state.marks,
 	}, nil
 }
@@ -777,7 +902,7 @@ func validateRenderer(renderer *Renderer) error {
 		return fmt.Errorf("%w: the renderer names no query", errRender)
 	case renderer.Form.Prefix == "":
 		return fmt.Errorf("%w: the renderer has no placeholder form", errRender)
-	case renderer.ListMode > ListAsWritten:
+	case renderer.ListMode > ListJSON:
 		return fmt.Errorf("%w: list mode %d is unknown", errRender, renderer.ListMode)
 	case renderer.Omit&^omittable != 0:
 		return fmt.Errorf("%w: only ORDER BY and pagination segments can be omitted", errRender)

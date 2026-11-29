@@ -7,6 +7,12 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "profiles"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int",
@@ -33,6 +39,12 @@
         "Name": "display_name",
         "Nullable": true,
         "Number": 1,
+        "Origin": {
+          "Column": "display_name",
+          "Table": {
+            "Name": "profiles"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "varchar",

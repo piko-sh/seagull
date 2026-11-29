@@ -7,6 +7,12 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "vessels"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int",
@@ -19,6 +25,12 @@
       {
         "Name": "harbour",
         "Nullable": true,
+        "Origin": {
+          "Column": "harbour",
+          "Table": {
+            "Name": "vessels"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int",
@@ -31,6 +43,12 @@
       {
         "Name": "home",
         "Nullable": true,
+        "Origin": {
+          "Column": "home",
+          "Table": {
+            "Name": "vessels"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int",
@@ -43,6 +61,12 @@
       {
         "Name": "winter",
         "Nullable": true,
+        "Origin": {
+          "Column": "winter",
+          "Table": {
+            "Name": "vessels"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int",
@@ -55,6 +79,12 @@
       {
         "Name": "spring",
         "Nullable": true,
+        "Origin": {
+          "Column": "spring",
+          "Table": {
+            "Name": "vessels"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int",

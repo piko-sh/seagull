@@ -37,43 +37,6 @@ const (
 )
 
 var (
-	// pragmaStatementColumns maps the pragmas whose reading only a PRAGMA statement gives,
-	// beyond those that also have a table function, to the columns the statement returns, as
-	// SQLite 3.51 and 3.53 give them.
-	pragmaStatementColumns = map[string][]ast.ScopedColumn{
-		"analysis_limit":            {integerColumn("analysis_limit", false)},
-		"auto_vacuum":               {integerColumn("auto_vacuum", false)},
-		"automatic_index":           {integerColumn("automatic_index", false)},
-		"busy_timeout":              {integerColumn("timeout", false)},
-		"cache_size":                {integerColumn("cache_size", false)},
-		"cache_spill":               {integerColumn("cache_spill", false)},
-		"cell_size_check":           {integerColumn("cell_size_check", false)},
-		"checkpoint_fullfsync":      {integerColumn("checkpoint_fullfsync", false)},
-		"data_version":              {integerColumn("data_version", false)},
-		"defer_foreign_keys":        {integerColumn("defer_foreign_keys", false)},
-		"fullfsync":                 {integerColumn("fullfsync", false)},
-		"hard_heap_limit":           {integerColumn("hard_heap_limit", false)},
-		"ignore_check_constraints":  {integerColumn("ignore_check_constraints", false)},
-		"journal_size_limit":        {integerColumn("journal_size_limit", false)},
-		"legacy_alter_table":        {integerColumn("legacy_alter_table", false)},
-		"locking_mode":              {textColumn("locking_mode", false)},
-		"max_page_count":            {integerColumn("max_page_count", false)},
-		"mmap_size":                 {integerColumn("mmap_size", false)},
-		"query_only":                {integerColumn("query_only", false)},
-		"read_uncommitted":          {integerColumn("read_uncommitted", false)},
-		"recursive_triggers":        {integerColumn("recursive_triggers", false)},
-		"reverse_unordered_selects": {integerColumn("reverse_unordered_selects", false)},
-		"secure_delete":             {integerColumn("secure_delete", false)},
-		"soft_heap_limit":           {integerColumn("soft_heap_limit", false)},
-		"synchronous":               {integerColumn("synchronous", false)},
-		"temp_store":                {integerColumn("temp_store", false)},
-		"threads":                   {integerColumn("threads", false)},
-		"trusted_schema":            {integerColumn("trusted_schema", false)},
-		"wal_autocheckpoint":        {integerColumn("wal_autocheckpoint", false)},
-		"wal_checkpoint":            {integerColumn("busy", false), integerColumn("log", false), integerColumn("checkpointed", false)},
-		"writable_schema":           {integerColumn("writable_schema", false)},
-	}
-
 	// pragmaResults maps every pragma whose result the dialect declares, by the name a
 	// PRAGMA statement's analysis reads its rows under, to the columns it returns.
 	pragmaResults = declaredPragmaResults()
@@ -96,7 +59,8 @@ var (
 	}
 
 	// undeclaredPragmas lists the pragmas that return rows whose columns the dialect does
-	// not declare: deprecated ones, which a build may leave out, and the debugging ones.
+	// not declare. These are the deprecated ones, which a build may leave out, and the
+	// debugging ones.
 	undeclaredPragmas = map[string]bool{
 		"count_changes": true, "default_cache_size": true, "empty_result_callbacks": true,
 		"full_column_names": true, "short_column_names": true, "temp_store_directory": true,
@@ -107,7 +71,7 @@ var (
 
 // analysePragma types declared PRAGMA results as table-function columns and returns no
 // rows for settings or unknown pragmas. It rejects parameters, malformed statements and
-// reads with undeclared result columns; PRAGMA analyses are never read-only.
+// reads with undeclared result columns, and PRAGMA analyses are never read-only.
 //
 // Returns *ast.RawQueryAnalysis which reads the statement's result, if any.
 // Returns error which is a dialectkit.ParseError for a parameter, a pragma whose rows are
@@ -183,18 +147,36 @@ func (p *parser) skipPragmaValue() (bool, error) {
 	}
 }
 
-// declaredPragmaResults builds the declared pragma results: those of every pragma with a
+// declaredPragmaResults builds the declared pragma results, those of every pragma with a
 // table function and those only a PRAGMA statement gives.
 //
 // Returns map[string][]ast.ScopedColumn which maps the name a PRAGMA statement's analysis
 // reads each pragma's rows under to its columns.
 func declaredPragmaResults() map[string][]ast.ScopedColumn {
-	results := make(map[string][]ast.ScopedColumn, len(pragmaFunctionColumns)+len(pragmaStatementColumns))
+	integers := [...]string{
+		"analysis_limit", "auto_vacuum", "automatic_index", "cache_size",
+		"cache_spill", "cell_size_check", "checkpoint_fullfsync", "data_version",
+		"defer_foreign_keys", "fullfsync", "hard_heap_limit", "ignore_check_constraints",
+		"journal_size_limit", "legacy_alter_table", "max_page_count", "mmap_size",
+		"query_only", "read_uncommitted", "recursive_triggers", "reverse_unordered_selects",
+		"secure_delete", "soft_heap_limit", "synchronous", "temp_store",
+		"threads", "trusted_schema", "wal_autocheckpoint", "writable_schema",
+	}
+	exceptions := []staticSource{
+		{name: pragmaResultPrefix + "busy_timeout", columns: staticResult{{name: "timeout", kind: requiredInteger}}},
+		{name: pragmaResultPrefix + "locking_mode", columns: staticResult{{name: "locking_mode", kind: requiredText}}},
+		{name: pragmaResultPrefix + "wal_checkpoint", columns: staticResult{{name: "busy", kind: requiredInteger}, {name: "log", kind: requiredInteger},
+			{name: "checkpointed", kind: requiredInteger}}},
+	}
+	results := staticSourceColumns(exceptions, len(pragmaFunctionColumns)+len(integers))
 	for name, columns := range pragmaFunctionColumns {
 		results[pragmaResultPrefix+strings.TrimPrefix(name, pragmaFunctionPrefix)] = columns
 	}
-	for name, columns := range pragmaStatementColumns {
-		results[pragmaResultPrefix+name] = columns
+	columns := make([]ast.ScopedColumn, len(integers))
+	for i, name := range integers {
+		columns[i] = staticColumnTypes[requiredInteger]
+		columns[i].Name = name
+		results[pragmaResultPrefix+name] = columns[i : i+1 : i+1]
 	}
 	return results
 }

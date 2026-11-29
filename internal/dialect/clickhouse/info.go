@@ -24,7 +24,7 @@ import (
 )
 
 const (
-	// Family is the family of ClickHouse: the name Info.Family reports, which tools such as
+	// Family is the family of ClickHouse, the name Info.Family reports, which tools such as
 	// the sgl command key their own choices on, such as which migration backend to use.
 	Family = "clickhouse"
 
@@ -46,7 +46,7 @@ const (
 )
 
 var (
-	// bracedPlaceholder is ClickHouse's only parameter form, {name:Type}: the server binds
+	// bracedPlaceholder is ClickHouse's only parameter form, {name:Type}. The server binds
 	// it by name and parses the value as the type the placeholder names.
 	bracedPlaceholder = dialect.PlaceholderSigil{Prefix: "{", Suffix: "}", TypeSeparator: ":", Kind: dialect.PlaceholderNamed}
 
@@ -56,50 +56,43 @@ var (
 	// server itself binds only the braced form.
 	driverPositionalPlaceholder = dialect.PlaceholderSigil{Prefix: "$", Suffix: "", TypeSeparator: "", Kind: dialect.PlaceholderNumbered}
 
-	// filterOperators are the comparison operators beyond the common ones a runtime
-	// predicate may use: case-insensitive LIKE.
+	// filterOperators are the comparison operators a runtime predicate may use beyond the
+	// common ones. ClickHouse adds only case-insensitive LIKE.
 	filterOperators = []string{"ILIKE"}
-
-	// systemColumns are the virtual columns ClickHouse gives a table without the table
-	// declaring them: those of the MergeTree family, those a Distributed or Merge table
-	// adds, and those of the file-reading engines.
-	systemColumns = []string{
-		"_part", "_part_index", "_part_uuid", "_partition_id", "_partition_value", "_part_offset",
-		"_part_starting_offset", "_part_granule_offset", "_part_data_version", "_sample_factor", "_row_exists",
-		"_block_number", "_block_offset", "_disk_name", "_table", "_database", "_shard_num",
-		"_path", "_file", "_size", "_time",
-	}
 
 	// selectAliases lists clauses where ClickHouse allows select-list aliases.
 	//
-	// Earlier select items can be referenced by later items; forward references are not
+	// Earlier select items can be referenced by later items, but forward references are not
 	// modelled.
 	selectAliases = ast.ClauseWhere | ast.ClauseJoinCondition | ast.ClauseGroupBy | ast.ClauseHaving |
 		ast.ClauseRowShaping | ast.ClauseOrderBy | ast.ClauseSelectList
 
-	// castForms are the conversions a runtime predicate's column may be written with: the
-	// standard CAST(column AS type) and ClickHouse's (column)::type.
+	// castForms are the conversions a runtime predicate's column may be written with, which
+	// are the standard CAST(column AS type) and ClickHouse's (column)::type.
 	castForms = []dialect.CastForm{
 		{Before: "CAST(", Middle: " AS ", After: ")"},
 		{Before: "(", Middle: ")::", After: ""},
 	}
 
-	// castTypes are the types a runtime predicate's column may be converted to: the standard
-	// names ClickHouse reads without regard to case, since its own type names, such as
-	// Int64, are case-sensitive.
+	// castTypes are the types a runtime predicate's column may be converted to. They are the
+	// standard names ClickHouse reads without regard to case, since its own type names, such
+	// as Int64, are case-sensitive.
 	castTypes = []string{"BOOLEAN", "SMALLINT", "INTEGER", "INT", "BIGINT", "REAL", "DOUBLE", "TEXT"}
 
-	// listSyntax is how ClickHouse writes membership in a caller's list: IN and NOT IN a
-	// subquery with no rows for an empty list.
+	// listSyntax is how ClickHouse writes membership in a caller's list, with IN and NOT IN
+	// a subquery with no rows for an empty list.
 	listSyntax = dialect.ListSyntax{
 		EmptyMembership: "IN (SELECT NULL WHERE 0)",
 		EmptyExclusion:  "NOT IN (SELECT NULL WHERE 0)",
 		ArrayMembership: dialect.Affix{},
 		ArrayExclusion:  dialect.Affix{},
+		JSONMembership:  dialect.Affix{},
+		JSONExclusion:   dialect.Affix{},
+		SliceType:       dialect.Affix{Before: "Array(", After: ")"},
 	}
 
-	// paginationSyntax is how ClickHouse writes a row limit and an offset: LIMIT and OFFSET,
-	// each of which may stand alone.
+	// paginationSyntax is how ClickHouse writes a row limit and an offset, with LIMIT and
+	// OFFSET, each of which may stand alone.
 	paginationSyntax = dialect.PaginationSyntax{
 		Limit:                   dialect.Affix{Before: "LIMIT ", After: ""},
 		Offset:                  dialect.Affix{Before: "OFFSET ", After: ""},
@@ -110,9 +103,9 @@ var (
 	}
 )
 
-// placeholders describes ClickHouse's parameter forms: the braced {name:Type} form the
-// server binds, written in the generated SQL with every name prefixed, and the numbered
-// form the driver binds by position.
+// placeholders describes ClickHouse's parameter forms. These are the braced {name:Type}
+// form the server binds, written in the generated SQL with every name prefixed, and the
+// numbered form the driver binds by position.
 //
 // Returns dialect.Placeholders which holds a sigil list of its own.
 func placeholders() dialect.Placeholders {

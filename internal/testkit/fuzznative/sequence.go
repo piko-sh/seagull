@@ -73,8 +73,8 @@ func (response *SequenceResponse) redact(connection string) {
 	response.Panic = redactConnection(response.Panic, connection)
 }
 
-// ExchangeSequence runs one sequence input and validates the response envelope.
-// A worker must call ExchangeSequence and Close sequentially on a process.
+// ExchangeSequence runs one sequence input and validates the response envelope. A worker
+// must call ExchangeSequence and Close sequentially on a process.
 //
 // Takes connection (string) which names the isolated database.
 // Takes data ([]byte) which holds the versioned model input.

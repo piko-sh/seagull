@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-const getarticle = `SELECT id, title, status, tags, created_at FROM articles WHERE id = ?;`
+const getArticle = `SELECT id, title, status, tags, created_at FROM articles WHERE id = ?;`
 
 type GetArticleRow struct {
 	ID        int32        `json:"id"`
@@ -19,7 +19,7 @@ type GetArticleRow struct {
 
 func (queries *Queries) GetArticle(ctx context.Context, id int32) (GetArticleRow, error) {
 	var row GetArticleRow
-	err := queries.reader.QueryRowContext(ctx, getarticle, id).Scan(pikoScanNumber(&row.ID), &row.Title, &row.Status, &row.Tags, &row.CreatedAt)
+	err := queries.reader.QueryRowContext(ctx, getArticle, int64(id)).Scan(pikoScanNumber(&row.ID), &row.Title, &row.Status, &row.Tags, &row.CreatedAt)
 	if err != nil {
 		return GetArticleRow{}, err
 	}

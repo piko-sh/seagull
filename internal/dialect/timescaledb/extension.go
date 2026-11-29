@@ -101,8 +101,8 @@ const (
 
 	// statementKindAddDimension classifies a SELECT add_dimension(...) form. These calls
 	// mutate hypertable metadata in place, so the catalogue treats them as
-	// MutationAlterTableAlterColumn: the existing relation gains an EngineSpecific marker
-	// without a duplicate CREATE TABLE arrival.
+	// MutationAlterTableAlterColumn, and the existing relation gains an EngineSpecific
+	// marker without a duplicate CREATE TABLE arrival.
 	statementKindAddDimension
 
 	// statementKindSetChunkTimeInterval classifies a SELECT set_chunk_time_interval(...)
@@ -144,7 +144,7 @@ const (
 	// It is set explicitly so a contributor can audit the entire range from a single
 	// declaration without counting case arms by hand, and adding a new statement kind
 	// requires incrementing it so audits stay in lockstep. The runtime path does not read
-	// this value; it exists to anchor the audit contract.
+	// this value, and it exists to anchor the audit contract.
 	tsExtensionMaxKinds = 24
 
 	// minTokensForContinuousAggregate is the smallest token count that could form a CREATE
@@ -220,8 +220,8 @@ var (
 )
 
 // tsExtension implements pgext.StatementExtensionPort for TimescaleDB-specific DDL. The
-// classifier inspects the leading tokens of each statement; the parser dispatches to the
-// right builder based on the recognised kind.
+// classifier inspects the leading tokens of each statement, and the parser dispatches to
+// the right builder based on the recognised kind.
 type tsExtension struct{}
 
 // Classify returns a non-zero StatementKind for statements this extension claims.
@@ -262,9 +262,9 @@ func (tsExtension) Classify(tokens []pgext.Token) pgext.StatementKind {
 // Takes kind (pgext.StatementKind) which is the kind Classify returned earlier for this
 // statement.
 //
-// Returns *ast.CatalogueMutation which is the parsed mutation.
+// Returns *ast.SchemaChange which is the parsed mutation.
 // Returns error when the kind is not one this extension owns.
-func (tsExtension) Parse(p pgext.ParserContext, kind pgext.StatementKind) (*ast.CatalogueMutation, error) {
+func (tsExtension) Parse(p pgext.ParserContext, kind pgext.StatementKind) (*ast.SchemaChange, error) {
 	switch kind {
 	case statementKindCreateHypertable:
 		return parseCreateHypertable(p)
@@ -287,7 +287,7 @@ func (tsExtension) Parse(p pgext.ParserContext, kind pgext.StatementKind) (*ast.
 // hypertable-management family handled by parsePolicyCall.
 //
 // The check uses a range comparison rather than a case list so new kinds added to
-// policyClassifierTable do not need a matching dispatcher arm; the parser handles
+// policyClassifierTable do not need a matching dispatcher arm. The parser handles
 // classification through the function-name lookup it performed earlier.
 //
 // Takes kind (pgext.StatementKind) which is the kind to test.
@@ -548,8 +548,8 @@ func alterTargetIsTableOrView(tokens []pgext.Token) bool {
 
 // scanForCompressionSetClause walks forward from the third token of an ALTER statement,
 // looking for a `SET (timescaledb...` payload. The `SET SCHEMA` form is declined so that
-// built-in postgres handlers claim it; the scan continues across additional SET keywords
-// until one matches the compression shape or the tokens are exhausted.
+// built-in postgres handlers claim it, and the scan continues across additional SET
+// keywords until one matches the compression shape or the tokens are exhausted.
 //
 // Takes tokens ([]pgext.Token) which is the statement's token slice.
 //

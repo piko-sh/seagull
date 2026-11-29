@@ -20,6 +20,7 @@ package pgx
 
 import (
 	"seagull.sh/seagull/internal/gogen"
+	"seagull.sh/seagull/internal/gomodel"
 	"seagull.sh/seagull/internal/sqlmodel"
 )
 
@@ -28,14 +29,12 @@ import (
 // them into strings.
 type pgxReader struct {
 	// types maps the request's SQL types.
-	types sqlmodel.GoTypeResolver
+	types gomodel.GoTypeResolver
 }
 
-var _ gogen.ColumnReader = pgxReader{}
-
-// ColumnReading returns how the generated code reads a column of a SQL type: through a
-// cast to text when its Go type is a string pgx cannot scan the type's binary form into,
-// and as it is otherwise.
+// ColumnReading returns how the generated code reads a column of a SQL type. It reads
+// through a cast to text when its Go type is a string pgx cannot scan the type's binary
+// form into, and as it is otherwise.
 //
 // Takes sqlType (sqlmodel.SQLType) which is the column's SQL type.
 //

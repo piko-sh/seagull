@@ -55,15 +55,15 @@ const (
 )
 
 // Surface is the exported API of a package. Each key is a member's exported name, such as
-// "Options", and each value stands for that member: a zero struct such as Options{}, a
-// function such as New, a constant, or a nil pointer to an interface such as
+// "Options", and each value stands for that member, such as a zero struct such as
+// Options{}, a function such as New, a constant, or a nil pointer to an interface such as
 // (*ObserverPort)(nil).
 type Surface map[string]any
 
 // Check compares the snapshot of surface with the golden file at goldenFile and fails the
 // test when they differ, so a change to a package's exported API cannot pass unnoticed.
 //
-// Run the test with -update-api to record the snapshot into goldenFile first; the
+// Run the test with -update-api to record the snapshot into goldenFile first. The
 // comparison then passes and the change shows in the file's diff for review.
 //
 // Takes t (*testing.T) which is the test that fails on a difference.
@@ -147,7 +147,7 @@ func renderSnapshot(surface Surface) ([]byte, error) {
 	return buffer.Bytes(), nil
 }
 
-// generateAPISnapshotYAML builds the YAML node tree of a surface: a mapping from each
+// generateAPISnapshotYAML builds the YAML node tree of a surface, a mapping from each
 // name, in sorted order and marked with its kind, to the member's signature. A signature
 // that spans several lines is written as a literal block.
 //

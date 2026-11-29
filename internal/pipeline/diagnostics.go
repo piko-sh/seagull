@@ -25,9 +25,25 @@ import (
 	"seagull.sh/seagull/internal/diagbuild"
 )
 
-// diagnosticIdentity is what makes two diagnostics the same report: one code, severity,
-// file, span and message. The suggestion is left out, so a repeat that differs only in
-// its suggestion is still a repeat.
+// namedDiagnostics assigns the owning input to each finding that names a file. The caller
+// owns the supplied slice.
+//
+// Takes diagnostics ([]diag.SourceError) which are updated in place.
+// Takes origin (diag.SourceOrigin) which identifies the input that supplied them.
+//
+// Returns []diag.SourceError which is the same slice with origins set.
+func namedDiagnostics(diagnostics []diag.SourceError, origin diag.SourceOrigin) []diag.SourceError {
+	for i := range diagnostics {
+		if diagnostics[i].Filename != "" {
+			diagnostics[i].Origin = origin
+		}
+	}
+	return diagnostics
+}
+
+// diagnosticIdentity holds the code, severity, file, span and message that make two
+// diagnostics the same report. The suggestion is left out, so a repeat that differs only
+// in its suggestion is still a repeat.
 type diagnosticIdentity struct {
 	// filename is the file the diagnostic is reported against.
 	filename string
@@ -52,6 +68,9 @@ type diagnosticIdentity struct {
 
 	// severity is the diagnostic's severity.
 	severity diag.ErrorSeverity
+
+	// origin identifies the input that owns filename.
+	origin diag.SourceOrigin
 }
 
 // diagnosticCollector gathers the diagnostics of a run in the order its stages report
@@ -66,32 +85,45 @@ type diagnosticCollector struct {
 
 	// limiter keeps the first diagnostics up to the cap and counts the rest.
 	limiter *diagbuild.Limiter
+
+	// missingHint is the help an unknown column or relation warning without a suggestion
+	// carries, naming the schema source the run reads.
+	missingHint string
 }
 
 // newDiagnosticCollector creates a collector that keeps at most limit diagnostics.
 //
 // Takes limit (int) which is the most diagnostics kept.
+// Takes missingHint (string) which is the help an unknown column or relation warning
+// carries.
 //
 // Returns *diagnosticCollector which holds nothing yet.
-func newDiagnosticCollector(limit int) *diagnosticCollector {
-	return &diagnosticCollector{kept: make(map[diagnosticIdentity]struct{}), limiter: diagbuild.NewLimiter(limit)}
+func newDiagnosticCollector(limit int, missingHint string) *diagnosticCollector {
+	return &diagnosticCollector{
+		kept:        make(map[diagnosticIdentity]struct{}),
+		limiter:     diagbuild.NewLimiter(limit),
+		missingHint: missingHint,
+	}
 }
 
-// add gathers diagnostics in order. A repeat of a diagnostic kept is skipped; once the
-// cap is reached every further diagnostic is only counted, a repeat of one left out
+// add gathers diagnostics in order. A repeat of a diagnostic kept is skipped, and once
+// the cap is reached every further diagnostic is only counted, a repeat of one left out
 // included, so the memory held stays within the cap.
 //
 // Takes diagnostics (...diag.SourceError) which are gathered.
 func (collector *diagnosticCollector) add(diagnostics ...diag.SourceError) {
-	for index := range diagnostics {
-		identity := identityOf(&diagnostics[index])
+	for _, diagnostic := range diagnostics {
+		if diagnostic.Filename != "" && diagnostic.Origin == diag.OriginUnspecified {
+			diagnostic.Origin = diag.OriginQuery
+		}
+		identity := identityOf(&diagnostic)
 		if _, repeated := collector.kept[identity]; repeated {
 			continue
 		}
 		if !collector.limiter.Full() {
 			collector.kept[identity] = struct{}{}
 		}
-		collector.limiter.Add(diagnostics[index])
+		collector.limiter.Add(collector.hinted(diagnostic))
 	}
 }
 
@@ -108,6 +140,39 @@ func (collector *diagnosticCollector) collected() []diag.SourceError {
 	return slices.Clone(finished)
 }
 
+// hinted gives an unknown column or relation warning without a suggestion the help that
+// names the schema source, so it says where the object should come from.
+//
+// Takes diagnostic (diag.SourceError) which is the diagnostic.
+//
+// Returns diag.SourceError which is the diagnostic, with the help when it applies.
+func (collector *diagnosticCollector) hinted(diagnostic diag.SourceError) diag.SourceError {
+	if !namesMissingObject(&diagnostic) || diagnostic.Suggestion != "" {
+		return diagnostic
+	}
+	diagnostic.Suggestion = collector.missingHint
+	return diagnostic
+}
+
+// namesMissingObject reports whether a diagnostic is a warning that a column or relation
+// the query names is not in the schema.
+//
+// Takes diagnostic (*diag.SourceError) which is the diagnostic.
+//
+// Returns bool which is true for a Q001 or Q003 warning about a column or relation.
+func namesMissingObject(diagnostic *diag.SourceError) bool {
+	if diagnostic.Severity != diag.SeverityWarning {
+		return false
+	}
+	if diagnostic.Code != diag.CodeUnknownColumn && diagnostic.Code != diag.CodeUnknownTable {
+		return false
+	}
+	if diagnostic.Subject == nil || diagnostic.Subject.Reason != "" && diagnostic.Subject.Reason != diag.ReasonUnknown {
+		return false
+	}
+	return diagnostic.Subject.Kind == diag.SubjectColumn || diagnostic.Subject.Kind == diag.SubjectRelation
+}
+
 // identityOf returns the identity of a diagnostic.
 //
 // Takes diagnostic (*diag.SourceError) which is the diagnostic.
@@ -115,6 +180,7 @@ func (collector *diagnosticCollector) collected() []diag.SourceError {
 // Returns diagnosticIdentity which identifies it.
 func identityOf(diagnostic *diag.SourceError) diagnosticIdentity {
 	return diagnosticIdentity{
+		origin:    diagnostic.Origin,
 		filename:  diagnostic.Filename,
 		message:   diagnostic.Message,
 		code:      diagnostic.Code,
@@ -130,14 +196,15 @@ func identityOf(diagnostic *diag.SourceError) diagnosticIdentity {
 // diagnosticCollector gathers them.
 //
 // Takes limit (int) which is the most diagnostics kept.
+// Takes missingHint (string) which is the help an unknown column or relation warning
+// carries.
 // Takes lists (...[]diag.SourceError) which hold each stage's diagnostics, in the order
 // they are reported.
 //
-// Returns []diag.SourceError which holds each distinct diagnostic once, in the order it
-// first appears, up to the limit, then a Q066 diagnostic when any were left out; it is
-// empty, never nil, when there is none.
-func collectDiagnostics(limit int, lists ...[]diag.SourceError) []diag.SourceError {
-	collector := newDiagnosticCollector(limit)
+// Returns []diag.SourceError which lists distinct diagnostics in first-seen order up to
+// the limit, followed by Q066 if any were omitted. An empty result is non-nil.
+func collectDiagnostics(limit int, missingHint string, lists ...[]diag.SourceError) []diag.SourceError {
+	collector := newDiagnosticCollector(limit, missingHint)
 	for _, list := range lists {
 		collector.add(list...)
 	}

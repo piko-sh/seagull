@@ -1,0 +1,4 @@
+{
+  "description": "Aggregates and functions are typed as PostgreSQL 18 types them: bit_and, bit_or and bit_xor keep their argument's type, a smallint, an integer, a bigint or a bit string, rather than leaving it unknown; stddev, stddev_pop, variance and var_samp are double precision over floating-point values and numeric over other numbers; sum of a real is a real; string_to_array returns a text array; and to_char formats a double precision.",
+  "expectedDiagnosticCount": 0
+}

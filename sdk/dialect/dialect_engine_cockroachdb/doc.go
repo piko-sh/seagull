@@ -28,7 +28,7 @@
 //
 // # Family
 //
-// CockroachDB is a PostgreSQL flavour: [New] is the PostgreSQL dialect with CockroachDB's
+// CockroachDB is a PostgreSQL flavour. [New] is the PostgreSQL dialect with CockroachDB's
 // settings made ahead of the caller's. The dialect is named cockroachdb and reports the
 // postgres family, dialect_engine_postgres.Family, so the PostgreSQL type mappings and
 // drivers apply to it.
@@ -36,7 +36,7 @@
 // # Usage
 //
 // [New] returns the dialect as a [dialect.Dialect], ready for seagull.New. Options adjust
-// it:
+// it. For example,
 //
 //	engine := dialect_engine_cockroachdb.New(
 //	    dialect_engine_cockroachdb.WithSearchPath("app", "public"),
@@ -60,7 +60,7 @@
 //
 // Migrations run through migrate_backend_cockroachdb, which serialises runs with a lock
 // table and runs migrations outside transactions. Generated code uses database/sql by
-// default; emit_driver_pgx writes pgx-native code instead. schema_source_postgres reads
-// the catalogue from a live CockroachDB database, and dialect_registry builds this
+// default, and emit_driver_pgx writes pgx-native code instead. schema_source_postgres
+// reads the catalogue from a live CockroachDB database, and dialect_registry builds this
 // dialect by the name cockroachdb, as the sgl command does.
 package dialect_engine_cockroachdb

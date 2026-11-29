@@ -17,11 +17,11 @@
 // strip others of their rights and dignity.
 
 // Command 011_optional_filters applies its migrations to a ClickHouse database, then runs
-// the example in example.go: boat trips are searched with any mix of three optional
+// the example in example.go. It searches boat trips with any mix of three optional
 // filters.
 //
 // Run it with `go run .` against a local server, or `go run . -dsn <dsn>` to choose the
-// database; give it an empty one.
+// database. Give it an empty one.
 package main
 
 import (

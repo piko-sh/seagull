@@ -33,7 +33,7 @@
 // The native driver scans an Enum8 or Enum16 value only into a string or a pointer to
 // one, and a Map only into a map of its own types, and its batch columns append an enum
 // value, a pointer, a slice, a slice of pointers or a map's values only as Go's own
-// string types, so the generated code converts a generated enum type: a NOT NULL value
+// string types, so the generated code converts a generated enum type. A NOT NULL value
 // scans through (*string)(&row.Field), a nullable one through a *string and a map of enum
 // values through a map of strings, each converted after the scan, and a batch appends
 // string(value), (*string)(value), sglConvertStrings[string](value),
@@ -42,36 +42,28 @@
 // scan into the generated types as they are. Check refuses, under Q059, a column holding
 // an enum in a map deeper than as its values, which the driver cannot read, and a value a
 // columnar batch appends holding an enum deeper than the shapes above, which it cannot
-// append; a parameter bound by name is written as text, whatever its shape.
+// append. A parameter bound by name is written as text, whatever its shape.
 //
 // # Addresses and maps in a columnar batch
 //
-// The native driver appends an address to an IPv4 column through netip.Addr.As4, which
-// panics on the zero netip.Addr and on an IPv6 address, and stores the zero address in an
-// IPv6 column as ::. Its batch columns append a Map only from a map of exactly the Go
-// types the driver reads the column as, though an Array or a Tuple takes the generated
-// netip.Addr, *big.Int and structs element by element. A columnar batch whose row holds
-// an IP address, at any depth, or a Map whose values hold a tuple therefore appends each
-// row through the generated sglAppendNativeRow (clickhouse_appending.go), passing the
-// row's shape: it refuses the zero address and an IPv6 address for an IPv4 value with an
-// error naming the parameter, before the row is appended, and converts a value holding a
-// Map whose values hold an address or a tuple, each address into a net.IP and each named
-// tuple into a map[string]any keyed by element name. It reads the shape with the value
-// helper's parser, so the package also holds clickhouse_values.go. Check refuses, under
-// Q059, a value a columnar batch appends holding a Map keyed by a type the driver cannot
-// decode: an IP address, an Array, a Tuple, a Map or a Decimal. A parameter bound by name
-// is checked the same way by sglClickHouseValue, so every path refuses the same
-// addresses.
+// The generated batch checks addresses at every nesting level before appending a row. An
+// invalid address or an IPv6 address in an IPv4 column returns an error naming the
+// parameter. Named parameters enforce the same address rules.
+//
+// The driver requires exact Go map types. The batch converts map values containing
+// addresses to net.IP and named tuples to maps keyed by element name. Check reports Q059
+// for an address, array, tuple or map used as a map key anywhere in the row.
 //
 // This is the high-throughput counterpart to the generic database/sql emitter, as the pgx
-// emitter is for PostgreSQL. It is opt-in: select it with seagull.WithEmitter(New()), or
-// go.driver: clickhouse in sgl.yaml.
+// emitter is for PostgreSQL. It is opt-in, so select it with seagull.WithEmitter(New()),
+// or go.driver: clickhouse in sgl.yaml.
 //
 // # Dependencies
 //
-// The emitter itself does not import clickhouse-go at build time; it only produces source
-// text that references the native driver types. The clickhouse-go/v2 dependency therefore
-// lands only in the module that consumes the generated code, never in Seagull itself.
+// The emitter itself does not import clickhouse-go at build time, and only produces
+// source text that references the native driver types. The clickhouse-go/v2 dependency
+// therefore lands only in the module that consumes the generated code, never in Seagull
+// itself.
 //
 // # Constraints
 //

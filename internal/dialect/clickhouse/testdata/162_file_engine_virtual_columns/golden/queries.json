@@ -1,0 +1,251 @@
+[
+  {
+    "Command": "many",
+    "Filename": "virtual_columns.sql",
+    "Line": 1,
+    "Name": "LocalFiles",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "local_rows",
+            "Schema": "default"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "Int64",
+          "Width": 64
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "local_rows",
+        "SourceTable": "local_rows"
+      },
+      {
+        "Name": "_path",
+        "Origin": {
+          "Column": "_path",
+          "Table": {
+            "Name": "local_rows",
+            "Schema": "default"
+          }
+        },
+        "SQLType": {
+          "Category": "text",
+          "EngineName": "String"
+        },
+        "SourceColumn": "_path",
+        "SourceQualifier": "local_rows",
+        "SourceTable": "local_rows"
+      },
+      {
+        "Name": "_file",
+        "Origin": {
+          "Column": "_file",
+          "Table": {
+            "Name": "local_rows",
+            "Schema": "default"
+          }
+        },
+        "SQLType": {
+          "Category": "text",
+          "EngineName": "String"
+        },
+        "SourceColumn": "_file",
+        "SourceQualifier": "local_rows",
+        "SourceTable": "local_rows"
+      },
+      {
+        "Name": "_size",
+        "Nullable": true,
+        "Origin": {
+          "Column": "_size",
+          "Table": {
+            "Name": "local_rows",
+            "Schema": "default"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "UInt64",
+          "Unsigned": true,
+          "Width": 64
+        },
+        "SourceColumn": "_size",
+        "SourceQualifier": "local_rows",
+        "SourceTable": "local_rows"
+      },
+      {
+        "Name": "_time",
+        "Nullable": true,
+        "Origin": {
+          "Column": "_time",
+          "Table": {
+            "Name": "local_rows",
+            "Schema": "default"
+          }
+        },
+        "SQLType": {
+          "Category": "temporal",
+          "EngineName": "DateTime",
+          "Temporal": "timestamp",
+          "TimeZone": true
+        },
+        "SourceColumn": "_time",
+        "SourceQualifier": "local_rows",
+        "SourceTable": "local_rows"
+      },
+      {
+        "Name": "_table",
+        "Origin": {
+          "Column": "_table",
+          "Table": {
+            "Name": "local_rows",
+            "Schema": "default"
+          }
+        },
+        "SQLType": {
+          "Category": "text",
+          "EngineName": "String"
+        },
+        "SourceColumn": "_table",
+        "SourceQualifier": "local_rows",
+        "SourceTable": "local_rows"
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: LocalFiles, command: many)\nSELECT id, _path, _file, _size, _time, _table FROM local_rows;",
+    "Template": "SELECT ⟨c0:id⟩, ⟨c1:_path⟩, ⟨c2:_file⟩, ⟨c3:_size⟩, ⟨c4:_time⟩, ⟨c5:_table⟩ FROM local_rows;"
+  },
+  {
+    "Command": "many",
+    "Filename": "virtual_columns.sql",
+    "Line": 4,
+    "Name": "RemoteFiles",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "remote_rows",
+            "Schema": "default"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "Int64",
+          "Width": 64
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "remote_rows",
+        "SourceTable": "remote_rows"
+      },
+      {
+        "Name": "_path",
+        "Origin": {
+          "Column": "_path",
+          "Table": {
+            "Name": "remote_rows",
+            "Schema": "default"
+          }
+        },
+        "SQLType": {
+          "Category": "text",
+          "EngineName": "String"
+        },
+        "SourceColumn": "_path",
+        "SourceQualifier": "remote_rows",
+        "SourceTable": "remote_rows"
+      },
+      {
+        "Name": "_file",
+        "Origin": {
+          "Column": "_file",
+          "Table": {
+            "Name": "remote_rows",
+            "Schema": "default"
+          }
+        },
+        "SQLType": {
+          "Category": "text",
+          "EngineName": "String"
+        },
+        "SourceColumn": "_file",
+        "SourceQualifier": "remote_rows",
+        "SourceTable": "remote_rows"
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: RemoteFiles, command: many)\nSELECT id, _path, _file FROM remote_rows;",
+    "Template": "SELECT ⟨c0:id⟩, ⟨c1:_path⟩, ⟨c2:_file⟩ FROM remote_rows;"
+  },
+  {
+    "Command": "many",
+    "Filename": "virtual_columns.sql",
+    "Line": 7,
+    "Name": "BucketFiles",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "bucket_rows",
+            "Schema": "default"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "Int64",
+          "Width": 64
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "bucket_rows",
+        "SourceTable": "bucket_rows"
+      },
+      {
+        "Name": "_path",
+        "Origin": {
+          "Column": "_path",
+          "Table": {
+            "Name": "bucket_rows",
+            "Schema": "default"
+          }
+        },
+        "SQLType": {
+          "Category": "text",
+          "EngineName": "String"
+        },
+        "SourceColumn": "_path",
+        "SourceQualifier": "bucket_rows",
+        "SourceTable": "bucket_rows"
+      },
+      {
+        "Name": "_size",
+        "Nullable": true,
+        "Origin": {
+          "Column": "_size",
+          "Table": {
+            "Name": "bucket_rows",
+            "Schema": "default"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "UInt64",
+          "Unsigned": true,
+          "Width": 64
+        },
+        "SourceColumn": "_size",
+        "SourceQualifier": "bucket_rows",
+        "SourceTable": "bucket_rows"
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: BucketFiles, command: many)\nSELECT id, _path, _size FROM bucket_rows;",
+    "Template": "SELECT ⟨c0:id⟩, ⟨c1:_path⟩, ⟨c2:_size⟩ FROM bucket_rows;"
+  }
+]

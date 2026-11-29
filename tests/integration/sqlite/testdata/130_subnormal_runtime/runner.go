@@ -42,10 +42,7 @@ func run() error {
 	defer connection.Close()
 	connection.SetMaxOpenConns(1)
 	ctx := context.Background()
-	if _, err := connection.ExecContext(ctx, `CREATE TABLE fuzz_floats (value REAL NOT NULL)`); err != nil {
-		return err
-	}
-	if _, err := connection.ExecContext(ctx, `CREATE TABLE fuzz_nullable (value REAL)`); err != nil {
+	if err := applyCaseMigrations(ctx, connection); err != nil {
 		return err
 	}
 	queries := db.New(connection)

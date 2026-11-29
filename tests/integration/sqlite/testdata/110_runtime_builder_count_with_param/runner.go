@@ -44,7 +44,7 @@ func run() error {
 	conn.SetMaxOpenConns(1)
 
 	ctx := context.Background()
-	if _, err := conn.ExecContext(ctx, `CREATE TABLE posts (id INTEGER PRIMARY KEY, author TEXT NOT NULL, title TEXT NOT NULL, views INTEGER NOT NULL)`); err != nil {
+	if err := applyCaseMigrations(ctx, conn); err != nil {
 		return err
 	}
 	if _, err := conn.ExecContext(ctx, `INSERT INTO posts (id, author, title, views) VALUES

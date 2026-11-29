@@ -28,15 +28,6 @@ import (
 	"case_runner/db"
 )
 
-const schema = `CREATE TABLE events (
-    id INTEGER PRIMARY KEY,
-    created_at INTEGER NOT NULL,
-    julian REAL NOT NULL,
-    label TEXT NOT NULL,
-    flag INTEGER NOT NULL
-);
-`
-
 const seed = `INSERT INTO events (id, created_at, julian, label, flag) VALUES (1, 1700000000, 2460000.5, '2024-02-29', 1), (2, 0, 2440587.5, 'not a date', 0), (3, 86400, 2451545.0, '2000-01-01 12:00:00', 2)`
 
 type results map[string]any
@@ -60,7 +51,7 @@ func main() {
 	conn.SetMaxOpenConns(1)
 
 	ctx := context.Background()
-	for _, statement := range []string{schema, seed} {
+	for _, statement := range append(caseMigrations, seed) {
 		if _, err := conn.ExecContext(ctx, statement); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)

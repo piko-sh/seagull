@@ -22,33 +22,11 @@ import (
 	"math"
 	"strings"
 	"time"
+
+	"seagull.sh/seagull/internal/testkit/engineprofile"
 )
 
 const (
-	// enginePostgres names the PostgreSQL dialect.
-	enginePostgres = "postgres"
-
-	// engineTimescale names the TimescaleDB dialect.
-	engineTimescale = "timescaledb"
-
-	// engineCockroach names the CockroachDB dialect.
-	engineCockroach = "cockroachdb"
-
-	// engineMySQL names the MySQL dialect.
-	engineMySQL = "mysql"
-
-	// engineMariaDB names the MariaDB dialect.
-	engineMariaDB = "mariadb"
-
-	// engineSQLite names the SQLite dialect.
-	engineSQLite = "sqlite"
-
-	// engineDuckDB names the DuckDB dialect.
-	engineDuckDB = "duckdb"
-
-	// engineClickHouse names the ClickHouse dialect.
-	engineClickHouse = "clickhouse"
-
 	// wallLayout spells a wall-clock timestamp with up to nine fractional digits.
 	wallLayout = "2006-01-02T15:04:05.999999999"
 
@@ -59,8 +37,8 @@ const (
 	longTextRepeats = 8192
 )
 
-// family describes one value family: its column, its boundary values and the rules that
-// give the value each engine returns and the rows an equality filter admits.
+// family describes one value family, holding its column, its boundary values and the
+// rules that give the value each engine returns and the rows an equality filter admits.
 type family struct {
 	// native gives the column type, empty where the engine has none.
 	native func(engine string) string
@@ -87,9 +65,6 @@ type family struct {
 	required bool
 }
 
-// postgresFamily lists the engines that share PostgreSQL's types.
-var postgresFamily = []string{enginePostgres, engineTimescale, engineCockroach}
-
 // families lists every value family in a stable order inputs index.
 var families = []family{
 	{name: "Float", native: floatType, stored: storedFloat, equal: equalFloat, excluded: nil, filtered: true, required: false,
@@ -100,7 +75,7 @@ var families = []family{
 			wall("2024-02-29T12:34:56.123456789"), wall("1900-01-01T00:00:00"), wall("2262-04-11T23:47:16.854775807"),
 			wall("1000-01-01T00:00:00.5"), wall("9999-12-31T23:59:59.999999"), wall("2038-01-19T03:14:08"), Null()}},
 	{name: "Instant", native: instantType, stored: storedInstant, equal: equalExact, filtered: true, required: false,
-		excluded: map[string]string{engineSQLite: "SQLite has no zoned timestamp type. The drivers store text."},
+		excluded: map[string]string{engineprofile.SQLite: "SQLite has no zoned timestamp type. The drivers store text."},
 		values: []Value{instant("2024-01-01T00:30:00.123456789+14:00"), instant("2023-12-31T23:59:59-12:00"), instant("1969-12-31T23:59:59.9999995Z"),
 			instant("1970-01-01T00:00:01+05:45"), instant("2038-01-19T03:14:07.999999Z"), instant("1950-06-15T08:00:00.000001-03:30"),
 			instant("2262-04-11T23:47:16.854775807Z"), Null()}},
@@ -108,7 +83,7 @@ var families = []family{
 		values: []Value{Text(""), Text("a"), Text("a b "), Text("tab\tline\nfeed\r"), Text("\x01\x1f\x7f"), Text("a\x00b"),
 			Text("\U0001F600\U0001D11E"), Text("é"), Text(strings.Repeat("seagull ", longTextRepeats)), Text("AbC"), Null()}},
 	{name: "Decimal", native: decimalType, stored: storedSame, equal: equalExact, filtered: true, required: false,
-		excluded: map[string]string{engineSQLite: "SQLite numeric affinity keeps no exact 38-digit decimal."},
+		excluded: map[string]string{engineprofile.SQLite: "SQLite numeric affinity keeps no exact 38-digit decimal."},
 		values: []Value{Scalar(KindDecimal, "0"), Scalar(KindDecimal, "1.5"), Scalar(KindDecimal, "-0.0000000001"),
 			Scalar(KindDecimal, "9999999999999999999999999999.9999999999"), Scalar(KindDecimal, "-9999999999999999999999999999.9999999999"),
 			Scalar(KindDecimal, "12345678901234567890.0123456789"), Scalar(KindDecimal, "0.1"), Null()}},
@@ -124,7 +99,7 @@ var families = []family{
 		values: []Value{List(), List(List(Integer(1), Integer(2)), List(Integer(3), Integer(4))), List(List(Null())), List(List(Integer(5))),
 			List(List(Integer(1)), List(Integer(2), Integer(3))), List(List()), Null()}},
 	{name: "Enum", native: enumType, stored: storedSame, equal: equalExact, filtered: true, required: false,
-		excluded: map[string]string{engineSQLite: "SQLite has no enumerated type."},
+		excluded: map[string]string{engineprofile.SQLite: "SQLite has no enumerated type."},
 		values:   []Value{Text("sad"), Text("ok"), Text("happy"), Null()}},
 }
 
@@ -153,12 +128,12 @@ func instant(text string) Value {
 // Returns map[string]string which explains each exclusion.
 func arrayExclusions(cockroach string) map[string]string {
 	result := map[string]string{
-		engineMySQL:   "MySQL has no array type.",
-		engineMariaDB: "MariaDB has no array type.",
-		engineSQLite:  "SQLite has no array type.",
+		engineprofile.MySQL:   "MySQL has no array type.",
+		engineprofile.MariaDB: "MariaDB has no array type.",
+		engineprofile.SQLite:  "SQLite has no array type.",
 	}
 	if cockroach != "" {
-		result[engineCockroach] = cockroach
+		result[engineprofile.CockroachDB] = cockroach
 	}
 	return result
 }

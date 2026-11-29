@@ -29,6 +29,7 @@ import (
 	"seagull.sh/seagull/internal/dialect/dialectkit"
 	"seagull.sh/seagull/internal/fault"
 	"seagull.sh/seagull/internal/sqlmodel"
+	"seagull.sh/seagull/internal/testkit"
 )
 
 func TestParseFunctionArgumentListRejectsMalformedArguments(t *testing.T) {
@@ -66,12 +67,13 @@ func TestApplyDDL_CreateMacroVariants(t *testing.T) {
 			mutation := applyDDL(t, testCase.sql)
 
 			require.NotNil(t, mutation)
-			assert.Equal(t, ast.MutationCreateFunction, mutation.Kind)
-			require.NotNil(t, mutation.Function)
-			assert.Equal(t, testCase.wantName, mutation.Function.Name)
-			require.Len(t, mutation.Function.Arguments, len(testCase.wantOptional))
+			assert.Equal(t, ast.MutationCreateFunction, mutation.Kind())
+			routine := testkit.RequireType[*ast.CreateFunction](t, mutation.Op)
+			require.NotNil(t, routine.Function)
+			assert.Equal(t, testCase.wantName, routine.Function.Name)
+			require.Len(t, routine.Function.Arguments, len(testCase.wantOptional))
 			for index, wantOptional := range testCase.wantOptional {
-				assert.Equalf(t, wantOptional, mutation.Function.Arguments[index].IsOptional, "argument %d", index)
+				assert.Equalf(t, wantOptional, mutation.Op.(*ast.CreateFunction).Function.Arguments[index].IsOptional, "argument %d", index)
 			}
 		})
 	}
@@ -82,11 +84,12 @@ func TestApplyDDL_DefaultedMacroParameterIsNamedLikeOtherParameters(t *testing.T
 
 	mutation := applyDDL(t, `CREATE MACRO add_default(a, b := 5) AS a + b`)
 
-	require.Len(t, mutation.Function.Arguments, 2)
-	assert.Equal(t, "a", mutation.Function.Arguments[0].Name)
-	assert.Equal(t, "b", mutation.Function.Arguments[1].Name)
-	assert.Empty(t, mutation.Function.Arguments[0].Type.EngineName)
-	assert.Empty(t, mutation.Function.Arguments[1].Type.EngineName)
+	routine := testkit.RequireType[*ast.CreateFunction](t, mutation.Op)
+	require.Len(t, routine.Function.Arguments, 2)
+	assert.Equal(t, "a", routine.Function.Arguments[0].Name)
+	assert.Equal(t, "b", routine.Function.Arguments[1].Name)
+	assert.Empty(t, routine.Function.Arguments[0].Type.EngineName)
+	assert.Empty(t, routine.Function.Arguments[1].Type.EngineName)
 }
 
 func TestFunctionArgumentArrayType(t *testing.T) {
@@ -129,7 +132,7 @@ func TestApplyDDL_MacroArgumentArrayDimensionsAreBounded(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, statements, 1)
 
-	_, err = engine.ApplyDDL(t.Context(), statements[0])
+	_, err = engine.ApplyDDL(t.Context(), nil, statements[0])
 
 	require.ErrorIs(t, err, dialectkit.ErrParseDepth)
 }

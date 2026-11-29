@@ -1,0 +1,327 @@
+[
+  {
+    "Command": "many",
+    "Filename": "readings.sql",
+    "Line": 1,
+    "Name": "Numbers",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "readings",
+            "Schema": "public"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int8",
+          "Width": 64
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "readings",
+        "SourceTable": "readings"
+      },
+      {
+        "Name": "amount_scale",
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int4",
+          "Width": 32
+        }
+      },
+      {
+        "Name": "amount_min_scale",
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int4",
+          "Width": 32
+        }
+      },
+      {
+        "Name": "trimmed",
+        "SQLType": {
+          "Category": "decimal",
+          "EngineName": "numeric"
+        }
+      },
+      {
+        "Name": "ratio_log",
+        "SQLType": {
+          "Category": "float",
+          "EngineName": "float8",
+          "Width": 64
+        }
+      },
+      {
+        "Name": "amount_log",
+        "SQLType": {
+          "Category": "decimal",
+          "EngineName": "numeric"
+        }
+      },
+      {
+        "Name": "id_factorial",
+        "SQLType": {
+          "Category": "decimal",
+          "EngineName": "numeric"
+        }
+      },
+      {
+        "Name": "small_gcd",
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int8",
+          "Width": 64
+        }
+      },
+      {
+        "Name": "id_lcm",
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int8",
+          "Width": 64
+        }
+      },
+      {
+        "Name": "amount_gcd",
+        "SQLType": {
+          "Category": "decimal",
+          "EngineName": "numeric"
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: Numbers, command: many)\nSELECT\n    id,\n    scale(amount) AS amount_scale,\n    min_scale(amount) AS amount_min_scale,\n    trim_scale(amount) AS trimmed,\n    log10(ratio) AS ratio_log,\n    log10(amount) AS amount_log,\n    factorial(id) AS id_factorial,\n    gcd(small, small) AS small_gcd,\n    lcm(id, id) AS id_lcm,\n    gcd(amount, amount) AS amount_gcd\nFROM readings;",
+    "Template": "SELECT\\n    ⟨c0:id⟩,\\n    ⟨c1 aliased:scale(amount)⟩ AS amount_scale,\\n    ⟨c2 aliased:min_scale(amount)⟩ AS amount_min_scale,\\n    ⟨c3 aliased:trim_scale(amount)⟩ AS trimmed,\\n    ⟨c4 aliased:log10(ratio)⟩ AS ratio_log,\\n    ⟨c5 aliased:log10(amount)⟩ AS amount_log,\\n    ⟨c6 aliased:factorial(id)⟩ AS id_factorial,\\n    ⟨c7 aliased:gcd(small, small)⟩ AS small_gcd,\\n    ⟨c8 aliased:lcm(id, id)⟩ AS id_lcm,\\n    ⟨c9 aliased:gcd(amount, amount)⟩ AS amount_gcd\\nFROM readings;"
+  },
+  {
+    "Command": "many",
+    "Filename": "readings.sql",
+    "Line": 15,
+    "Name": "Texts",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "readings",
+            "Schema": "public"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int8",
+          "Width": 64
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "readings",
+        "SourceTable": "readings"
+      },
+      {
+        "Name": "day",
+        "SQLType": {
+          "Category": "temporal",
+          "EngineName": "date",
+          "Temporal": "date"
+        }
+      },
+      {
+        "Name": "number",
+        "SQLType": {
+          "Category": "decimal",
+          "EngineName": "numeric"
+        }
+      },
+      {
+        "Name": "pretty",
+        "SQLType": {
+          "Category": "text",
+          "EngineName": "text"
+        }
+      },
+      {
+        "Name": "bytes",
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int8",
+          "Width": 64
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: Texts, command: many)\nSELECT\n    id,\n    to_date(day_text, 'YYYY-MM-DD') AS day,\n    to_number(day_text, '9999') AS number,\n    pg_size_pretty(id) AS pretty,\n    pg_size_bytes(day_text) AS bytes\nFROM readings;",
+    "Template": "SELECT\\n    ⟨c0:id⟩,\\n    ⟨c1 aliased:to_date(day_text, 'YYYY-MM-DD')⟩ AS day,\\n    ⟨c2 aliased:to_number(day_text, '9999')⟩ AS number,\\n    ⟨c3 aliased:pg_size_pretty(id)⟩ AS pretty,\\n    ⟨c4 aliased:pg_size_bytes(day_text)⟩ AS bytes\\nFROM readings;"
+  },
+  {
+    "Command": "many",
+    "Filename": "readings.sql",
+    "Line": 24,
+    "Name": "Paths",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "readings",
+            "Schema": "public"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int8",
+          "Width": 64
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "readings",
+        "SourceTable": "readings"
+      },
+      {
+        "Name": "has_a",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "boolean",
+          "EngineName": "bool"
+        }
+      },
+      {
+        "Name": "a_is_one",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "boolean",
+          "EngineName": "bool"
+        }
+      },
+      {
+        "Name": "first_a",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "json",
+          "EngineName": "jsonb"
+        }
+      },
+      {
+        "Name": "every_a",
+        "SQLType": {
+          "Category": "json",
+          "EngineName": "jsonb"
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: Paths, command: many)\nSELECT\n    id,\n    jsonb_path_exists(doc, '$.a') AS has_a,\n    jsonb_path_match(doc, '$.a == 1') AS a_is_one,\n    jsonb_path_query_first(doc, '$.a') AS first_a,\n    jsonb_path_query_array(doc, '$.a') AS every_a\nFROM readings;",
+    "Template": "SELECT\\n    ⟨c0:id⟩,\\n    ⟨c1 aliased:jsonb_path_exists(doc, '$.a')⟩ AS has_a,\\n    ⟨c2 aliased:jsonb_path_match(doc, '$.a == 1')⟩ AS a_is_one,\\n    ⟨c3 aliased:jsonb_path_query_first(doc, '$.a')⟩ AS first_a,\\n    ⟨c4 aliased:jsonb_path_query_array(doc, '$.a')⟩ AS every_a\\nFROM readings;"
+  },
+  {
+    "Command": "many",
+    "Filename": "readings.sql",
+    "Line": 33,
+    "Name": "PathRows",
+    "OutputColumns": [
+      {
+        "Name": "value",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "json",
+          "EngineName": "jsonb"
+        },
+        "SourceColumn": "value",
+        "SourceQualifier": "value"
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: PathRows, command: many)\nSELECT value FROM readings, jsonb_path_query(doc, '$.items[*]') AS value;",
+    "Template": "SELECT ⟨c0:value⟩ FROM readings, jsonb_path_query(doc, '$.items[*]') AS value;"
+  },
+  {
+    "Command": "one",
+    "Filename": "readings.sql",
+    "Line": 36,
+    "Name": "Aggregates",
+    "OutputColumns": [
+      {
+        "Name": "some_id",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int8",
+          "Width": 64
+        }
+      },
+      {
+        "Name": "id_bits",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int8",
+          "Width": 64
+        }
+      },
+      {
+        "Name": "database_bytes",
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int8",
+          "Width": 64
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "RowShape": {
+      "ItemsShapeRows": true
+    },
+    "SQL": "-- sgl.query(name: Aggregates, command: one)\nSELECT any_value(id) AS some_id, bit_xor(id) AS id_bits, pg_database_size('app') AS database_bytes FROM readings;",
+    "Template": "SELECT ⟨c0 aliased:any_value(id)⟩ AS some_id, ⟨c1 aliased:bit_xor(id)⟩ AS id_bits, ⟨c2 aliased:pg_database_size('app')⟩ AS database_bytes FROM readings;"
+  },
+  {
+    "Command": "one",
+    "Filename": "readings.sql",
+    "Line": 39,
+    "Name": "TryLock",
+    "OutputColumns": [
+      {
+        "Name": "locked",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "boolean",
+          "EngineName": "bool"
+        }
+      }
+    ],
+    "Parameters": [
+      {
+        "Context": "function-argument",
+        "Kind": "none",
+        "Name": "key",
+        "Number": 1,
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int8",
+          "Width": 64
+        }
+      }
+    ],
+    "SQL": "-- sgl.query(name: TryLock, command: one)\nSELECT pg_try_advisory_xact_lock($1) AS locked;",
+    "Template": "SELECT ⟨c0 aliased:pg_try_advisory_xact_lock(⟨p0⟩)⟩ AS locked;⟨arguments p0⟩"
+  },
+  {
+    "Command": "one",
+    "Filename": "readings.sql",
+    "Line": 42,
+    "Name": "TableSize",
+    "OutputColumns": [
+      {
+        "Name": "table_bytes",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "unknown"
+        }
+      }
+    ],
+    "SQL": "-- sgl.query(name: TableSize, command: one)\nSELECT pg_table_size('readings') AS table_bytes;",
+    "Template": "SELECT ⟨c0 aliased:pg_table_size('readings')⟩ AS table_bytes;"
+  }
+]

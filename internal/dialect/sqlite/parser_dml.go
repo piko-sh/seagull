@@ -56,7 +56,7 @@ func (p *parser) analyseSelect() (*ast.RawQueryAnalysis, error) {
 	}
 	mark := len(p.clauseExpressions)
 	p.parseSelectTrailer()
-	analysis.ClauseExpressions = append(analysis.ClauseExpressions, p.takeClauseExpressions(mark)...)
+	analysis.ClauseExpressions = append(analysis.ClauseExpressions, p.clauseExpressions.Take(mark)...)
 
 	p.recordCollectedReferences(analysis)
 	if err := dialectkit.SplitCompoundArms(analysis, p.gathered(), extents); err != nil {
@@ -89,7 +89,7 @@ func (p *parser) analyseSelectArm() (*ast.RawQueryAnalysis, error) {
 			return nil, err
 		}
 		analysis.ReadOnly = true
-		analysis.ClauseExpressions = p.takeClauseExpressions(mark)
+		analysis.ClauseExpressions = p.clauseExpressions.Take(mark)
 		return analysis, nil
 	}
 
@@ -97,9 +97,16 @@ func (p *parser) analyseSelectArm() (*ast.RawQueryAnalysis, error) {
 		return nil, err
 	}
 	quantifierStart := p.Position
-	p.MatchKeyword("DISTINCT")
-	p.MatchKeyword("ALL")
+	kind := ast.QuantifierNone
+	switch {
+	case p.MatchKeyword("DISTINCT"):
+		kind = ast.QuantifierDistinct
+		p.MatchKeyword("ALL")
+	case p.MatchKeyword("ALL"):
+		kind = ast.QuantifierAll
+	}
 	dialectkit.RecordTokenRange(p.spans, dialectkit.SpanQuantifier, p.Tokens, quantifierStart, p.Position)
+	p.spans.RecordQuantifier(kind)
 
 	if err := p.parseProjection(analysis); err != nil {
 		return nil, err
@@ -116,7 +123,7 @@ func (p *parser) analyseSelectArm() (*ast.RawQueryAnalysis, error) {
 	if err := p.parseSelectBody(analysis); err != nil {
 		return nil, err
 	}
-	analysis.ClauseExpressions = p.takeClauseExpressions(mark)
+	analysis.ClauseExpressions = p.clauseExpressions.Take(mark)
 	return analysis, nil
 }
 
@@ -142,15 +149,12 @@ func (p *parser) parseProjection(analysis *ast.RawQueryAnalysis) error {
 
 // parseWhereIfPresent parses a WHERE clause when present, records the expression it holds
 // and where it is written.
-//
-// Takes analysis (*ast.RawQueryAnalysis) which receives the HasWhereClause flag.
-func (p *parser) parseWhereIfPresent(analysis *ast.RawQueryAnalysis) {
+func (p *parser) parseWhereIfPresent() {
 	if !p.IsKeyword(keywordWHERE) {
 		return
 	}
 	start := p.Position
 	p.Advance()
-	analysis.HasWhereClause = true
 	conditionStart := p.parseCondition(ast.ClauseWhere)
 	dialectkit.RecordTokenRange(p.spans, dialectkit.SpanWhere, p.Tokens, start, p.Position)
 	dialectkit.RecordTokenRange(p.spans, dialectkit.SpanWhereCondition, p.Tokens, conditionStart, p.Position)
@@ -189,7 +193,12 @@ func (p *parser) parseReturningIfPresent(analysis *ast.RawQueryAnalysis) error {
 // Takes analysis (*ast.RawQueryAnalysis) which receives the collected references.
 func (p *parser) recordCollectedReferences(analysis *ast.RawQueryAnalysis) {
 	analysis.ReadOnly = true
-	analysis.RowLimited = analysis.RowLimited || p.rowLimited
+	if p.pagination.Effect != dialectkit.PaginationAbsent {
+		analysis.RowLimited = true
+		analysis.LiteralLimit = p.pagination.LiteralLimit
+		analysis.LimitParameter = p.spans.Span(p.pagination.Parameter.Start, p.pagination.Parameter.End)
+		analysis.PaginationKeepsFirst = p.pagination.Effect == dialectkit.PaginationKeepsFirst
+	}
 	analysis.ParameterReferences = p.parameterReferences
 	analysis.RawDerivedTables = p.rawDerivedTables
 	analysis.PredicateSubqueries = p.predicateSubqueries
@@ -209,7 +218,7 @@ func (p *parser) parseSelectBody(analysis *ast.RawQueryAnalysis) error {
 		}
 	}
 
-	p.parseWhereIfPresent(analysis)
+	p.parseWhereIfPresent()
 
 	if p.IsKeyword(keywordGROUP) {
 		start := p.Position
@@ -232,7 +241,7 @@ func (p *parser) parseSelectBody(analysis *ast.RawQueryAnalysis) error {
 		dialectkit.RecordTokenRange(p.spans, dialectkit.SpanHaving, p.Tokens, start, p.Position)
 	}
 
-	p.parseWindowClause()
+	p.parseWindowClause(analysis)
 	return nil
 }
 
@@ -291,7 +300,7 @@ func (p *parser) parseSelectTrailer() {
 		listStart := p.Position
 		p.parseOrderByList()
 		p.checkSortList(listStart, p.Position)
-		p.recordClauseExpressions(ast.ClauseOrderBy, p.reparse(listStart, p.Position, true, true))
+		p.clauseExpressions.Record(ast.ClauseOrderBy, p.reparse(listStart, p.Position, true, true), p.suppressClauses)
 		dialectkit.RecordTokenRange(p.spans, dialectkit.SpanOrderBy, p.Tokens, start, p.Position)
 	}
 
@@ -299,6 +308,7 @@ func (p *parser) parseSelectTrailer() {
 		start := p.Position
 		p.Advance()
 		p.parseLimitOffset()
+		p.pagination = dialectkit.ReadPagination(p.Tokens[start:p.Position], tokenIdentifier, tokenNumber, tokenComma, placeholderTokenKinds.IsParameter)
 		dialectkit.ExtendTokenRange(p.spans, dialectkit.SpanPagination, p.Tokens, start, p.Position)
 	}
 }
@@ -349,7 +359,7 @@ func (p *parser) analyseInsert() (*ast.RawQueryAnalysis, error) {
 		p.leaveNestedQueriesToInsertQuery(derivedTables, predicateSubqueries)
 	}
 	analysis.InsertSelect = insertSelect
-	analysis.ClauseExpressions = p.takeClauseExpressions(mark)
+	analysis.ClauseExpressions = p.clauseExpressions.Take(mark)
 
 	upsert, err := p.skipConflictClauses(tableName)
 	if err != nil {
@@ -446,13 +456,13 @@ func (p *parser) analyseUpdate() (*ast.RawQueryAnalysis, error) {
 		analysis.JoinClauses = joinClauses
 	}
 
-	p.parseWhereIfPresent(analysis)
+	p.parseWhereIfPresent()
 
 	if err := p.parseReturningIfPresent(analysis); err != nil {
 		return nil, err
 	}
 
-	analysis.ClauseExpressions = p.takeClauseExpressions(mark)
+	analysis.ClauseExpressions = p.clauseExpressions.Take(mark)
 	analysis.ParameterReferences = p.parameterReferences
 	analysis.PredicateSubqueries = p.predicateSubqueries
 	analysis.RawDerivedTables = p.rawDerivedTables
@@ -483,7 +493,7 @@ func (p *parser) analyseDelete() (*ast.RawQueryAnalysis, error) {
 	tableName, alias := p.parseTableReference()
 	analysis.FromTables = []ast.TableReference{{Name: tableName, Alias: alias, Schema: ""}}
 
-	p.parseWhereIfPresent(analysis)
+	p.parseWhereIfPresent()
 
 	p.parseSelectTrailer()
 
@@ -491,7 +501,7 @@ func (p *parser) analyseDelete() (*ast.RawQueryAnalysis, error) {
 		return nil, err
 	}
 
-	analysis.ClauseExpressions = p.takeClauseExpressions(mark)
+	analysis.ClauseExpressions = p.clauseExpressions.Take(mark)
 	analysis.ParameterReferences = p.parameterReferences
 	analysis.PredicateSubqueries = p.predicateSubqueries
 	analysis.RawDerivedTables = p.rawDerivedTables
@@ -643,50 +653,10 @@ func (p *parser) parseCTEColumnNames() ([]string, error) {
 	if p.Current().Kind != tokenLeftParen || p.IsKeyword(keywordAS) {
 		return nil, nil
 	}
-	if p.peekForAS() {
+	if !p.GroupFollowedByKeyword(tokenLeftParen, tokenRightParen, "AS") {
 		return nil, nil
 	}
 	return p.parseColumnList()
-}
-
-// peekForAS reports whether a parenthesised group followed by AS lies ahead, used to
-// distinguish CTE column lists from subquery clauses.
-//
-// Returns bool which is true when the lookahead does not find AS after a matching close
-// parenthesis.
-func (p *parser) peekForAS() bool {
-	saved := p.Position
-	depth := 0
-	for index := p.Position; index < len(p.Tokens); index++ {
-		current := p.Tokens[index]
-		if current.Kind == tokenLeftParen {
-			depth++
-			continue
-		}
-		if current.Kind != tokenRightParen {
-			continue
-		}
-		depth--
-		if depth != 0 {
-			continue
-		}
-		if p.isFollowedByAS(index) {
-			return false
-		}
-		break
-	}
-	p.Position = saved
-	return true
-}
-
-// isFollowedByAS reports whether the token after the supplied position is the AS keyword.
-//
-// Takes position (int) which is the index whose successor is checked.
-//
-// Returns bool which is true when the next token is AS.
-func (p *parser) isFollowedByAS(position int) bool {
-	return position+1 < len(p.Tokens) &&
-		p.Tokens[position+1].IsKeyword(tokenIdentifier, keywordAS)
 }
 
 // parseSelectList parses the comma-separated select list.
@@ -743,7 +713,7 @@ func (p *parser) parseSelectList() ([]ast.RawOutputColumn, error) {
 // top-level INSERT ... SELECT projection item to the matching INSERT target column.
 //
 // Only placeholders that do not already carry a column reference are bound, so a deeper
-// comparison/LIKE column reference is preserved; the assignment context and the qualified
+// comparison/LIKE column reference is preserved. The assignment context and the qualified
 // target column reference mirror the VALUES path so the analyser types the placeholder
 // from the target column. The boundary is the parameterReferences length (references are
 // appended) so out-of-order numbered placeholders are handled correctly.
@@ -767,8 +737,8 @@ func (p *parser) bindInsertSelectProjection(referenceCountBefore int, tableName 
 	}
 }
 
-// parseSelectItem parses a single select-list item: a star, a qualified star, or an
-// expression, including a plain or qualified column, with an optional alias.
+// parseSelectItem parses a single select-list item, one of a star, a qualified star, or
+// an expression, including a plain or qualified column, with an optional alias.
 //
 // Returns ast.RawOutputColumn which describes the parsed item.
 // Returns error when the item fails to parse.

@@ -42,6 +42,9 @@ func generatedSyntaxProblems(info *dialect.Info) []string {
 	if (info.Lists.ArrayMembership == dialect.Affix{}) != (info.Lists.ArrayExclusion == dialect.Affix{}) {
 		problems = append(problems, "Info.Lists.ArrayMembership and Info.Lists.ArrayExclusion must be given together")
 	}
+	if (info.Lists.JSONMembership == dialect.Affix{}) != (info.Lists.JSONExclusion == dialect.Affix{}) {
+		problems = append(problems, "Info.Lists.JSONMembership and Info.Lists.JSONExclusion must be given together")
+	}
 	if info.Pagination.Limit == (dialect.Affix{}) {
 		problems = append(problems, "Info.Pagination.Limit must give the text written around a row limit")
 	}

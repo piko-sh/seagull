@@ -1,0 +1,4 @@
+{
+  "description": "PostgreSQL accepts type phrases and array type targets in COMMENT ON TYPE. A migration can also refer to a type created outside the replay.",
+  "expectedDiagnosticCount": 0
+}

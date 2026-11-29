@@ -37,14 +37,17 @@ import (
 	"seagull.sh/seagull/internal/directive/syntax"
 	"seagull.sh/seagull/internal/emit"
 	"seagull.sh/seagull/internal/fault"
+	"seagull.sh/seagull/internal/gomodel"
 	"seagull.sh/seagull/internal/gotypes"
 	"seagull.sh/seagull/internal/logging"
 	"seagull.sh/seagull/internal/observe"
 	"seagull.sh/seagull/internal/panicguard"
+	"seagull.sh/seagull/internal/parallel"
 	"seagull.sh/seagull/internal/preset"
+	"seagull.sh/seagull/internal/schema"
+	"seagull.sh/seagull/internal/sqlanalysis"
 	"seagull.sh/seagull/internal/sqlfile"
 	"seagull.sh/seagull/internal/sqlmodel"
-	"seagull.sh/seagull/internal/structtag"
 )
 
 const (
@@ -55,7 +58,7 @@ const (
 	// those that give no query included.
 	DefaultMaxQueries = 100_000
 
-	// DefaultMaxDiagnostics is the default cap on the diagnostics one run reports; the rest
+	// DefaultMaxDiagnostics is the default cap on the diagnostics one run reports. The rest
 	// are summarised in one Q066 diagnostic.
 	DefaultMaxDiagnostics = 10_000
 
@@ -69,31 +72,35 @@ const (
 	operationCatalogue = "catalogue build"
 )
 
-// Request names the SQL one run reads. The app package adapts its public Input to it, so
-// the pipeline declares no copy of the public request type.
-type Request interface {
+// AnalysisRequest supplies the migration and query files a SQL run reads.
+type AnalysisRequest interface {
 	// MigrationSource returns the migration files and their directory.
 	//
-	// Returns fs.FS which holds the migration files; nil when the catalogue comes from a
+	// Returns fs.FS which holds the migration files, or nil when the catalogue comes from a
 	// schema source.
-	// Returns string which is the slash-separated directory within it; empty means the root.
+	// Returns string which is the slash-separated directory within it. Empty means the root.
 	MigrationSource() (fs.FS, string)
 
 	// QuerySource returns the query files and their directory.
 	//
-	// Returns fs.FS which holds the query files; nil reads them from the migration files.
-	// Returns string which is the slash-separated directory within it; empty means the root.
+	// Returns fs.FS which holds the query files. Nil reads them from the migration files.
+	// Returns string which is the slash-separated directory within it. Empty means the root.
 	QuerySource() (fs.FS, string)
+}
+
+// Request supplies the SQL inputs and the destination package of a generation.
+type Request interface {
+	AnalysisRequest
 
 	// PackageName returns the Go package name of the generated files.
 	//
-	// Returns string which is the package name; only Generate needs it.
+	// Returns string which is the package name. Only Generate needs it.
 	PackageName() string
 
 	// PackageImportPath returns the import path of the generated package, so a Go type an
 	// override names in the package itself is written without importing it.
 	//
-	// Returns string which is the import path, or empty when it is not known; only Generate
+	// Returns string which is the import path, or empty when it is not known. Only Generate
 	// needs it.
 	PackageImportPath() string
 }
@@ -105,24 +112,24 @@ type CatalogueBuilder func(ctx context.Context) (*sqlmodel.Catalogue, []diag.Sou
 // Limits bounds the input one generation reads and the diagnostics it reports. A zero
 // field selects its default.
 type Limits struct {
-	// MaxFileBytes caps the size of each migration and query file; the default is
-	// sqlfile.DefaultMaxFileBytes, and it may not exceed sqlfile.MaxFileBytesCeiling.
+	// MaxFileBytes caps the size of each migration, declared schema and query file. It
+	// defaults to sqlfile.DefaultMaxFileBytes and cannot exceed sqlfile.MaxFileBytesCeiling.
 	MaxFileBytes int64
 
-	// MaxFiles caps the entries in the migration and query directories; the default is
-	// sqlfile.DefaultMaxFiles.
+	// MaxFiles caps entries in each migration, declared schema or query directory. It
+	// defaults to sqlfile.DefaultMaxFiles.
 	MaxFiles int
 
 	// MaxQueries caps the query blocks one generation analyses, counting a block that gives
-	// no query, such as one whose header is malformed; the default is DefaultMaxQueries.
+	// no query, such as one whose header is malformed. The default is DefaultMaxQueries.
 	MaxQueries int
 
-	// MaxTotalBytes caps the bytes one generation reads across every migration and query
-	// file; the default is sqlfile.DefaultMaxTotalBytes.
+	// MaxTotalBytes caps the bytes one generation reads across all migration, declared
+	// schema and query files. It defaults to sqlfile.DefaultMaxTotalBytes.
 	MaxTotalBytes int64
 
-	// MaxDiagnostics caps the diagnostics one run reports; the rest are summarised in one
-	// Q066 diagnostic at the highest severity among them. The default is
+	// MaxDiagnostics caps the diagnostics one run reports, and the rest are summarised in
+	// one Q066 diagnostic at the highest severity among them. The default is
 	// DefaultMaxDiagnostics.
 	MaxDiagnostics int
 }
@@ -132,36 +139,44 @@ type Config struct {
 	// Dialect parses and analyses the SQL.
 	Dialect dialect.DialectPort
 
-	// Emitter generates the Go source. It is required: the caller picks the emitter, the
-	// database/sql one by default.
+	// Emitter generates the Go source. It is required because the caller picks the emitter,
+	// the database/sql one by default.
 	Emitter emit.EmitterPort
 
 	// BuildCatalogue, when set, builds the catalogue in place of replaying the migrations.
 	BuildCatalogue CatalogueBuilder
 
+	// SchemaDDL, when set, states the schema as DDL, which is replayed in place of the
+	// migrations, as they would be. It takes precedence over BuildCatalogue.
+	SchemaDDL schema.DDLReaderPort
+
 	// RuntimeTables names the tables the migration runtime keeps in a database, which a
 	// catalogue from BuildCatalogue leaves out, matched in every schema without regard to
-	// case; nil leaves every table.
+	// case. Nil leaves every table.
 	RuntimeTables []string
 
-	// Settings supplies the vocabulary of directives, diagnostics and generated code; nil
-	// selects preset.DefaultSettings().
-	Settings *preset.Settings
+	// Settings selects the vocabulary for directives, diagnostics and generated code.
+	//
+	// Nil selects preset.Default().
+	Settings *preset.Preset
 
-	// Clock times each generation for the trace log; nil selects observe.SystemClock().
+	// PackageNames supplies Go import aliases for emission.
+	PackageNames map[string]string
+
+	// Clock times each generation for the trace log, and nil selects observe.SystemClock().
 	Clock observe.Clock
 
 	// Logger receives the pipeline's log records when the context carries no logger. Nil
 	// leaves slog.Default() as the fallback.
 	Logger *slog.Logger
 
-	// Observer receives the pipeline's stage spans; nil keeps the observer carried by the
+	// Observer receives the pipeline's stage spans. Nil keeps the observer carried by the
 	// context, or none.
 	Observer observe.ObserverPort
 
 	// TypeOverrides maps SQL types to Go types, ahead of the preset's type slots and the
 	// emitter's and built-in defaults.
-	TypeOverrides []sqlmodel.TypeOverride
+	TypeOverrides []gotypes.TypeOverride
 
 	// CustomFunctions declares functions the dialect does not know, such as those of a
 	// loadable extension.
@@ -179,13 +194,13 @@ type Config struct {
 
 // Generation is the outcome of Generate.
 type Generation struct {
-	// Files holds the generated files: every query's but those left out, or none when an
+	// Files holds the generated files for every query but those left out, or none when an
 	// error diagnostic stopped generation.
-	Files []sqlmodel.GeneratedFile
+	Files []gomodel.GeneratedFile
 
 	// Methods maps the name of each query the files generate to the name of the method that
 	// runs it, as the naming plan gave it, which differs from the query's name where it
-	// would meet another generated name; nil when no files were generated.
+	// would meet another generated name. It is nil when no files were generated.
 	Methods map[string]string
 
 	// Queries holds every analysed query, those left out included.
@@ -203,42 +218,28 @@ type Generation struct {
 // Pipeline runs generations for one dialect, emitter and preset. It holds no state
 // between runs and is safe for concurrent use.
 type Pipeline struct {
-	// dialect parses and analyses the SQL.
-	dialect dialect.DialectPort
+	// Analyser owns the SQL stages shared by generation and standalone analysis.
+	*Analyser
+
+	// typeOverrides selects generation destinations.
+	typeOverrides []gotypes.TypeOverride
 
 	// emitter generates the Go source.
 	emitter emit.EmitterPort
 
-	// buildCatalogue, when set, builds the catalogue in place of the migrations.
-	buildCatalogue CatalogueBuilder
-
-	// runtimeTables names the tables a catalogue from buildCatalogue leaves out.
-	runtimeTables []string
-
-	// clock times each generation; never nil.
-	clock observe.Clock
-
-	// logger, when set, is used when the context carries no logger.
-	logger *slog.Logger
-
-	// observer, when set, replaces the observer carried by the context.
-	observer observe.ObserverPort
-
-	// typeOverrides maps SQL types to Go types.
-	typeOverrides []sqlmodel.TypeOverride
-
-	// customFunctions declares functions the dialect does not know.
-	customFunctions []sqlmodel.CustomFunctionConfig
+	// emitterCapabilities holds the optional ports the emitter implements, resolved once
+	// when New builds the pipeline.
+	emitterCapabilities emit.Capabilities
 
 	// reservation holds the names the emitter's generated code uses, which the naming plan
 	// avoids.
 	reservation emit.Reservation
 
-	// settings holds the validated vocabulary of directives, diagnostics and generated code.
-	settings preset.Settings
+	// typeSlots stores the type destinations selected by the preset.
+	typeSlots gomodel.TypeSlots
 
-	// limits bounds the input, with defaults applied.
-	limits Limits
+	// style holds the preset options for the emitter.
+	style emit.Style
 
 	// namedTypes reports whether the naming plan names enum and struct types and the type
 	// mapping resolves them to the named types, which the generated models declare. A preset
@@ -248,6 +249,51 @@ type Pipeline struct {
 	// skipFailingQueries leaves out each query with an error diagnostic of its own and
 	// generates the rest.
 	skipFailingQueries bool
+}
+
+// Analyser builds catalogue and query facts for one dialect.
+type Analyser struct {
+	// bound holds the adapter and its metadata shared with each catalogue and query builder.
+	bound *dialect.AnalysisDialect
+
+	// buildCatalogue, when set, builds the catalogue in place of the migrations.
+	buildCatalogue CatalogueBuilder
+
+	// schemaDDL, when set, states the schema as DDL replayed in place of the migrations.
+	schemaDDL schema.DDLReaderPort
+
+	// runtimeTables names the tables a catalogue from buildCatalogue leaves out.
+	runtimeTables []string
+
+	// clock times each generation and is never nil.
+	clock observe.Clock
+
+	// logger, when set, is used when the context carries no logger.
+	logger *slog.Logger
+
+	// observer, when set, replaces the observer carried by the context.
+	observer observe.ObserverPort
+
+	// columnNullability holds the configured SQL policies for specific columns.
+	columnNullability []sqlmodel.ColumnOverride
+
+	// typeNullability holds policies for every column with the given SQL type.
+	typeNullability []sqlanalysis.NullabilityOverride
+
+	// customFunctions declares functions the dialect does not know.
+	customFunctions []sqlmodel.CustomFunctionConfig
+
+	// prefixes controls the directive names accepted in SQL.
+	prefixes directive.PrefixPolicy
+
+	// info describes the dialect, read and checked once when New builds the pipeline.
+	info dialect.Info
+
+	// nonNullElements selects the default nullability of collection elements.
+	nonNullElements bool
+
+	// limits bounds the input, with defaults applied.
+	limits Limits
 }
 
 // New creates a pipeline.
@@ -261,70 +307,103 @@ type Pipeline struct {
 // the interface's name, is a name the emitter already uses, or fault.ErrPanic when the
 // dialect's Info or the emitter's naming reservation panicked.
 func New(config Config) (*Pipeline, error) {
-	if config.Dialect == nil {
-		return nil, fmt.Errorf("a dialect is required: %w", fault.ErrNoSource)
-	}
-
-	settings := preset.DefaultSettings()
-	if config.Settings != nil {
-		settings = *config.Settings
-	}
-	if err := settings.Validate(); err != nil {
-		return nil, err
-	}
-
-	limits, err := resolveLimits(config.Limits)
+	analysing, err := NewAnalyser(config)
 	if err != nil {
 		return nil, err
 	}
-	if err := validateTypeOverrides(config.TypeOverrides); err != nil {
-		return nil, err
-	}
-	if err := cataloguebuilder.ValidateCustomFunctions(config.CustomFunctions); err != nil {
-		return nil, err
-	}
-
+	guarded := logging.WithFallbackLogger(context.Background(), config.Logger)
 	emitter := config.Emitter
 	if emitter == nil {
 		return nil, fmt.Errorf("an emitter is required: %w", fault.ErrInvalidConfig)
 	}
-	guarded := logging.WithFallbackLogger(context.Background(), config.Logger)
-	info, err := dialectInfo(guarded, config.Dialect)
+	settings := runSettings(config.Settings)
+	style := preset.StyleOf(&settings, config.PackageNames)
+	facts := analysing.info.Facts.Clone()
+	reservation, err := reservationFor(guarded, emitter, &facts, &style)
 	if err != nil {
 		return nil, err
 	}
-	facts := info.Facts()
-	reservation, err := reservationFor(guarded, emitter, &facts, &settings.Style)
-	if err != nil {
-		return nil, err
-	}
-	if err := validateReservedNames(reservation, &settings.Style, &facts); err != nil {
+	if err := validateReservedNames(reservation, &style, &facts); err != nil {
 		return nil, err
 	}
 
 	return &Pipeline{
-		dialect:            config.Dialect,
-		emitter:            emitter,
-		buildCatalogue:     config.BuildCatalogue,
-		runtimeTables:      slices.Clone(config.RuntimeTables),
-		clock:              cmp.Or(config.Clock, observe.SystemClock()),
-		logger:             config.Logger,
-		observer:           config.Observer,
-		typeOverrides:      config.TypeOverrides,
-		customFunctions:    config.CustomFunctions,
-		settings:           settings,
-		reservation:        reservation,
-		limits:             limits,
-		namedTypes:         true,
-		skipFailingQueries: config.SkipFailingQueries,
+		Analyser:            analysing,
+		style:               style,
+		typeSlots:           settings.Types,
+		typeOverrides:       config.TypeOverrides,
+		emitter:             emitter,
+		emitterCapabilities: emit.CapabilitiesOf(emitter),
+		reservation:         reservation,
+		namedTypes:          true,
+		skipFailingQueries:  config.SkipFailingQueries,
 	}, nil
+}
+
+// NewAnalyser builds the SQL stages without constructing or invoking an emitter.
+//
+// Takes config (Config) which configures the dialect, sources and SQL policy.
+//
+// Returns *Analyser which can analyse SQL.
+// Returns error when the dialect or its configuration is invalid.
+func NewAnalyser(config Config) (*Analyser, error) {
+	if config.Dialect == nil {
+		return nil, fmt.Errorf("a dialect is required: %w", fault.ErrNoSource)
+	}
+	guarded := logging.WithFallbackLogger(context.Background(), config.Logger)
+	bound := dialect.ForAnalysis(config.Dialect)
+	info, err := ReadDialectInfo(guarded, bound)
+	if err != nil {
+		return nil, err
+	}
+
+	settings := runSettings(config.Settings)
+	if err := settings.Validate(); err != nil {
+		return nil, err
+	}
+
+	limits, err := validateConfig(&config)
+	if err != nil {
+		return nil, err
+	}
+
+	columns, types := elementSettings(config.TypeOverrides)
+	return &Analyser{
+		bound:             bound,
+		info:              info,
+		buildCatalogue:    config.BuildCatalogue,
+		schemaDDL:         config.SchemaDDL,
+		runtimeTables:     slices.Clone(config.RuntimeTables),
+		clock:             cmp.Or(config.Clock, observe.SystemClock()),
+		logger:            config.Logger,
+		observer:          config.Observer,
+		columnNullability: columns,
+		typeNullability:   types,
+		customFunctions:   config.CustomFunctions,
+		prefixes:          directive.PrefixPolicy{Prefixes: preset.Prefixes(settings.Directives), RequireCanonical: settings.Directives.RequireCanonical},
+		nonNullElements:   settings.NonNullElements,
+		limits:            limits,
+	}, nil
+}
+
+// runSettings returns the configured preset or its defaults.
+//
+// Takes configured (*preset.Preset) which supplies the preset, or is nil to use the
+// defaults.
+//
+// Returns preset.Preset which holds the selected preset.
+func runSettings(configured *preset.Preset) preset.Preset {
+	if configured != nil {
+		return *configured
+	}
+	return preset.Default()
 }
 
 // Header returns the first line of every file the pipeline generates.
 //
 // Returns string which is the preset's header.
 func (p *Pipeline) Header() string {
-	return p.settings.Style.Header
+	return p.style.Header
 }
 
 // Generate builds the catalogue, analyses queries and emits Go source.
@@ -337,9 +416,9 @@ func (p *Pipeline) Header() string {
 // Returns Generation which holds the generated files, which are empty when generation
 // stopped, the analysed queries, and every diagnostic of the run, in source order, each
 // reported once.
-// Returns error when there is a fatal problem: invalid input, unreadable files, a limit
-// exceeded, cancellation, an emitter failure, or a panic recovered from a host or dialect
-// call, which wraps fault.ErrPanic. Error-severity diagnostics are not errors.
+// Returns error when there is a fatal problem, such as invalid input, unreadable files, a
+// limit exceeded, cancellation, an emitter failure, or a panic recovered from a host or
+// dialect call, which wraps fault.ErrPanic. Error-severity diagnostics are not errors.
 func (p *Pipeline) Generate(ctx context.Context, request Request) (Generation, error) {
 	return p.generate(ctx, request, nil)
 }
@@ -349,7 +428,7 @@ func (p *Pipeline) Generate(ctx context.Context, request Request) (Generation, e
 // emit.CheckerPort what it would refuse, as Generate does before emitting, so a query the
 // emitter cannot serve is reported by vet as well.
 //
-// Takes request (Request) which names the migrations and the queries; the package name
+// Takes request (Request) which names the migrations and the queries. The package name
 // names the package the emitter would check, and a name that is no Go identifier, or the
 // blank identifier, skips that check.
 //
@@ -375,19 +454,19 @@ func (p *Pipeline) Vet(
 	return queries, diagnostics, nil
 }
 
-// Catalogue builds the schema catalogue alone, from the schema source when the pipeline
-// has one and by replaying the migrations otherwise, with the custom functions and column
-// type overrides in place, as the analysis sees it.
+// Catalogue builds the schema from the configured source or the requested migrations.
 //
-// Takes request (Request) which names the migrations; the queries and package are
-// ignored.
+// Takes request (AnalysisRequest) which supplies migrations for schema replay.
 //
 // Returns *sqlmodel.Catalogue which holds the schema.
 // Returns []diag.SourceError which holds the diagnostics found while building it, each
 // reported once.
 // Returns error when there is a fatal problem.
-func (p *Pipeline) Catalogue(ctx context.Context, request Request) (*sqlmodel.Catalogue, []diag.SourceError, error) {
+func (p *Analyser) Catalogue(ctx context.Context, request AnalysisRequest) (*sqlmodel.Catalogue, []diag.SourceError, error) {
 	ctx = p.contextFor(ctx)
+	if err := ctx.Err(); err != nil {
+		return nil, nil, err
+	}
 	var (
 		catalogue   *sqlmodel.Catalogue
 		diagnostics []diag.SourceError
@@ -400,7 +479,7 @@ func (p *Pipeline) Catalogue(ctx context.Context, request Request) (*sqlmodel.Ca
 	if err != nil {
 		return nil, nil, err
 	}
-	return catalogue, collectDiagnostics(p.limits.MaxDiagnostics, diagnostics), nil
+	return catalogue, collectDiagnostics(p.limits.MaxDiagnostics, p.missingObjectHint(), diagnostics), nil
 }
 
 // vet analyses every query and asks the emitter's CheckerPort what it refuses, as Vet
@@ -416,6 +495,10 @@ func (p *Pipeline) vet(ctx context.Context, request Request) ([]*sqlmodel.Analys
 	if err != nil {
 		return nil, nil, err
 	}
+	if err := p.bindParameterElements(ctx, &analysed); err != nil {
+		return nil, nil, err
+	}
+	overrides := p.analyseDestinations(&analysed)
 	packageName := request.PackageName()
 	if !preset.IsDeclarableName(packageName) || (fault.HasErrors(analysed.diagnostics) && (!p.skipFailingQueries || analysed.packageErrors)) {
 		return analysed.queries, analysed.diagnostics, nil
@@ -423,7 +506,7 @@ func (p *Pipeline) vet(ctx context.Context, request Request) ([]*sqlmodel.Analys
 	if err := ctx.Err(); err != nil {
 		return nil, nil, err
 	}
-	generated := generatedPackage{name: packageName, path: request.PackageImportPath()}
+	generated := generatedPackage{name: packageName, path: request.PackageImportPath(), overrides: overrides, details: nil}
 	_, checked, _ := p.checkedRequest(ctx, generated, analysed.catalogue, analysed.acceptedQueries())
 	analysed.collector.add(checked...)
 	return analysed.queries, analysed.collector.collected(), nil
@@ -434,7 +517,7 @@ func (p *Pipeline) vet(ctx context.Context, request Request) ([]*sqlmodel.Analys
 // calls reuses it.
 //
 // Returns context.Context which carries the logger and observer.
-func (p *Pipeline) contextFor(ctx context.Context) context.Context {
+func (p *Analyser) contextFor(ctx context.Context) context.Context {
 	if p.logger != nil {
 		ctx = logging.WithFallbackLogger(ctx, p.logger)
 	}
@@ -449,12 +532,12 @@ func (p *Pipeline) contextFor(ctx context.Context) context.Context {
 // reads share one byte budget, Limits.MaxTotalBytes, and the diagnostics it reports are
 // collected under Limits.MaxDiagnostics.
 //
-// Takes request (Request) which names the migrations and the queries.
+// Takes request (AnalysisRequest) which names the migrations and the queries.
 //
 // Returns analysis which holds the catalogue, the analysed queries, every diagnostic, and
 // which errors are some query's own.
 // Returns error when there is a fatal problem.
-func (p *Pipeline) analyse(ctx context.Context, request Request) (analysis, error) {
+func (p *Analyser) analyse(ctx context.Context, request AnalysisRequest) (analysis, error) {
 	budget := sqlfile.NewByteBudget(p.limits.MaxTotalBytes)
 	queryFiles, queryDirectory, err := p.querySource(request, budget)
 	if err != nil {
@@ -466,33 +549,31 @@ func (p *Pipeline) analyse(ctx context.Context, request Request) (analysis, erro
 		return analysis{}, err
 	}
 
-	collector := newDiagnosticCollector(p.limits.MaxDiagnostics)
+	collector := newDiagnosticCollector(p.limits.MaxDiagnostics, p.missingObjectHint())
 	collector.add(catalogueDiagnostics...)
 	analysed, err := p.analyseQueries(ctx, catalogue, queryFiles, queryDirectory, collector)
 	if err != nil {
 		return analysis{}, fmt.Errorf("analysing queries: %w", err)
 	}
 
-	depthDiagnostics := depthLimitDiagnostics(catalogue, analysed.queries, p.typeOverrides)
-	collector.add(depthDiagnostics...)
 	analysed.catalogue = catalogue
 	analysed.catalogueDiagnostics = catalogueDiagnostics
 	analysed.collector = collector
-	analysed.packageErrors = analysed.packageErrors || fault.HasErrors(catalogueDiagnostics) || fault.HasErrors(depthDiagnostics)
+	analysed.packageErrors = analysed.packageErrors || fault.HasErrors(catalogueDiagnostics)
 	analysed.diagnostics = collector.collected()
 	return analysed, nil
 }
 
 // querySource resolves the file system and directory the queries are read from.
 //
-// Takes request (Request) which names the queries.
+// Takes request (AnalysisRequest) which names the queries.
 // Takes budget (*sqlfile.ByteBudget) which caps the bytes the run reads in total.
 //
 // Returns sqlfile.FileReader which reads the query files.
 // Returns string which is the cleaned query directory.
 // Returns error which wraps fault.ErrNoSource when there is no query file system, or
 // fault.ErrInvalidConfig when the directory is not a valid path.
-func (p *Pipeline) querySource(request Request, budget *sqlfile.ByteBudget) (sqlfile.FileReader, string, error) {
+func (p *Analyser) querySource(request AnalysisRequest, budget *sqlfile.ByteBudget) (sqlfile.FileReader, string, error) {
 	queries, queryDirectory := request.QuerySource()
 	if queries == nil {
 		queries, _ = request.MigrationSource()
@@ -514,32 +595,55 @@ func (p *Pipeline) querySource(request Request, budget *sqlfile.ByteBudget) (sql
 // and sets the overrides before each view, so views and function bodies are analysed with
 // them. A schema source's catalogue is adopted as adoptSchemaSource describes.
 //
-// Takes request (Request) which names the migrations.
+// Takes request (AnalysisRequest) which names the migrations.
 // Takes budget (*sqlfile.ByteBudget) which caps the bytes the run reads in total.
 //
 // Returns *sqlmodel.Catalogue which holds the schema.
 // Returns []diag.SourceError which holds any diagnostics.
 // Returns error when the catalogue cannot be built.
-func (p *Pipeline) buildCatalogueFor(
+func (p *Analyser) buildCatalogueFor(
 	ctx context.Context,
-	request Request,
+	request AnalysisRequest,
 	budget *sqlfile.ByteBudget,
 ) (catalogue *sqlmodel.Catalogue, diagnostics []diag.SourceError, err error) {
 	ctx, end := observe.From(ctx).Start(ctx, observe.StageCatalogue)
 	defer func() { end(err) }()
 
-	info := p.dialect.Info()
+	switch {
+	case p.schemaDDL != nil:
+		catalogue, diagnostics, err = p.replaySchemaDDL(ctx, budget)
+	case p.buildCatalogue != nil:
+		catalogue, diagnostics, err = p.adoptSchemaSource(ctx)
+	default:
+		catalogue, diagnostics, err = p.replayMigrations(ctx, request, budget)
+	}
+	return catalogue, namedDiagnostics(diagnostics, p.catalogueOrigin()), err
+}
+
+// catalogueOrigin identifies the input that supplied the catalogue's files.
+//
+// Returns diag.SourceOrigin which is OriginSchema for schema DDL or a schema source and
+// OriginMigration otherwise.
+func (p *Analyser) catalogueOrigin() diag.SourceOrigin {
+	if p.schemaDDL != nil || p.buildCatalogue != nil {
+		return diag.OriginSchema
+	}
+	return diag.OriginMigration
+}
+
+// missingObjectHint is the help an unknown column or relation warning carries. It names
+// the schema source the run reads, a schema source when one is set and the migrations
+// otherwise.
+//
+// Returns string which is the help.
+func (p *Analyser) missingObjectHint() string {
+	if p.schemaDDL != nil {
+		return "check the spelling, and check that " + p.schemaDDL.SchemaDescription() + " holds it"
+	}
 	if p.buildCatalogue != nil {
-		return p.adoptSchemaSource(ctx, &info)
+		return "check the spelling, and check that the schema source holds it"
 	}
-	catalogue, diagnostics, err = p.replayMigrations(ctx, request, budget)
-	if err != nil {
-		return nil, nil, err
-	}
-	cataloguebuilder.Adopt(catalogue, &info)
-	diagnostics = append(diagnostics, cataloguebuilder.ApplyColumnTypeOverrides(catalogue, p.typeOverrides)...)
-	diagnostics = append(diagnostics, p.unmatchedTypeOverrides(catalogue)...)
-	return catalogue, diagnostics, nil
+	return "check the spelling, and check that a migration creates it"
 }
 
 // adoptSchemaSource prepares a source catalogue for query analysis.
@@ -548,13 +652,11 @@ func (p *Pipeline) buildCatalogueFor(
 // tables, and applies configured functions and type overrides before resolving view
 // definitions.
 //
-// Takes info (*dialect.Info) which describes the dialect.
-//
 // Returns *sqlmodel.Catalogue which holds the schema.
 // Returns []diag.SourceError which holds the source's diagnostics and the overrides'.
 // Returns error when the source fails, panics or returns no catalogue, or the context is
 // cancelled.
-func (p *Pipeline) adoptSchemaSource(ctx context.Context, info *dialect.Info) (*sqlmodel.Catalogue, []diag.SourceError, error) {
+func (p *Analyser) adoptSchemaSource(ctx context.Context) (*sqlmodel.Catalogue, []diag.SourceError, error) {
 	catalogue, diagnostics, err := p.callSchemaSource(ctx)
 	if err != nil {
 		return nil, nil, fmt.Errorf("building catalogue: %w", err)
@@ -564,31 +666,61 @@ func (p *Pipeline) adoptSchemaSource(ctx context.Context, info *dialect.Info) (*
 	}
 	catalogue = cataloguebuilder.Clone(catalogue)
 	dropNilEntries(catalogue)
-	cataloguebuilder.Adopt(catalogue, info)
+	cataloguebuilder.Adopt(catalogue, &p.info)
 	cataloguebuilder.LeaveOutTables(catalogue, p.runtimeTables)
-	cataloguebuilder.MergeCustomFunctions(catalogue, p.dialect, p.customFunctions)
-	diagnostics = append(slices.Clip(diagnostics), cataloguebuilder.ApplyColumnTypeOverrides(catalogue, p.typeOverrides)...)
-	diagnostics = append(diagnostics, p.unmatchedTypeOverrides(catalogue)...)
-	viewDiagnostics, err := cataloguebuilder.TypeViewsFromDefinitions(ctx, p.dialect, catalogue)
+	cataloguebuilder.MergeCustomFunctions(catalogue, p.bound.Dialect, p.customFunctions)
+	diagnostics = append(slices.Clone(diagnostics), cataloguebuilder.ApplyColumnTypeOverrides(catalogue, p.columnNullability)...)
+	diagnostics = append(diagnostics, p.unmatchedElementTypes(catalogue)...)
+	viewDiagnostics, err := cataloguebuilder.TypeViewsFromDefinitions(ctx, p.bound, catalogue)
 	if err != nil {
 		return nil, nil, fmt.Errorf("typing views: %w", err)
 	}
 	return catalogue, append(diagnostics, viewDiagnostics...), nil
 }
 
+// replaySchemaDDL builds the catalogue by replaying the schema source's DDL onto one
+// seeded with the custom functions and column overrides, as the migrations are replayed,
+// and leaves out the runtime tables.
+//
+// Takes budget (*sqlfile.ByteBudget) which the declared schema shares with the queries.
+//
+// Returns *sqlmodel.Catalogue which holds the schema.
+// Returns []diag.SourceError which holds the replay's diagnostics and the overrides'.
+// Returns error when the source fails or panics, or the context is cancelled.
+func (p *Analyser) replaySchemaDDL(ctx context.Context, budget *sqlfile.ByteBudget) (*sqlmodel.Catalogue, []diag.SourceError, error) {
+	scripts, err := panicguard.RunValue(ctx, operationSchemaDDL, func() ([]schema.DDLScript, error) {
+		return p.schemaDDL.ReadDDL(ctx, func(filesystem fs.FS) sqlfile.FileReader {
+			return sqlfile.NewFSReader(filesystem, p.limits.MaxFileBytes, p.limits.MaxFiles).WithBudget(budget)
+		})
+	})
+	if err != nil {
+		return nil, nil, fmt.Errorf("reading the schema source's DDL: %w", err)
+	}
+	catalogue, diagnostics, err := cataloguebuilder.ReplayDDL(ctx, p.bound, scripts, p.prefixes.Prefixes,
+		cataloguebuilder.Seed{CustomFunctions: p.customFunctions, ColumnOverrides: p.columnNullability})
+	if err != nil {
+		return nil, nil, fmt.Errorf("building catalogue: %w", err)
+	}
+	cataloguebuilder.Adopt(catalogue, &p.info)
+	cataloguebuilder.LeaveOutTables(catalogue, p.runtimeTables)
+	diagnostics = append(diagnostics, cataloguebuilder.ApplyColumnTypeOverrides(catalogue, p.columnNullability)...)
+	diagnostics = append(diagnostics, p.unmatchedElementTypes(catalogue)...)
+	return catalogue, diagnostics, nil
+}
+
 // replayMigrations builds the catalogue by replaying the request's migrations onto one
 // seeded with the custom functions and column overrides.
 //
-// Takes request (Request) which names the migrations.
+// Takes request (AnalysisRequest) which names the migrations.
 // Takes budget (*sqlfile.ByteBudget) which caps the bytes the run reads in total.
 //
 // Returns *sqlmodel.Catalogue which holds the schema.
 // Returns []diag.SourceError which holds the replay's diagnostics.
 // Returns error which wraps fault.ErrNoSource when there are no migrations, or the
 // failure to read them.
-func (p *Pipeline) replayMigrations(
+func (p *Analyser) replayMigrations(
 	ctx context.Context,
-	request Request,
+	request AnalysisRequest,
 	budget *sqlfile.ByteBudget,
 ) (*sqlmodel.Catalogue, []diag.SourceError, error) {
 	migrations, migrationDirectory := request.MigrationSource()
@@ -600,17 +732,20 @@ func (p *Pipeline) replayMigrations(
 		return nil, nil, err
 	}
 	reader := sqlfile.NewFSReader(migrations, p.limits.MaxFileBytes, p.limits.MaxFiles).WithBudget(budget)
-	provider := cataloguebuilder.NewMigrationCatalogueProvider(p.dialect, reader, directory, p.settings.Prefixes,
-		cataloguebuilder.Seed{CustomFunctions: p.customFunctions, ColumnOverrides: p.typeOverrides})
+	provider := cataloguebuilder.NewMigrationCatalogueProvider(p.bound, reader, directory, p.prefixes.Prefixes,
+		cataloguebuilder.Seed{CustomFunctions: p.customFunctions, ColumnOverrides: p.columnNullability})
 	catalogue, diagnostics, err := provider.BuildCatalogue(ctx)
 	if err != nil {
 		return nil, nil, fmt.Errorf("building catalogue: %w", err)
 	}
+	cataloguebuilder.Adopt(catalogue, &p.info)
+	diagnostics = append(diagnostics, cataloguebuilder.ApplyColumnTypeOverrides(catalogue, p.columnNullability)...)
+	diagnostics = append(diagnostics, p.unmatchedElementTypes(catalogue)...)
 	return catalogue, diagnostics, nil
 }
 
-// analyseQueries reads and analyses query files one at a time, retaining the analysed
-// queries and their SQL in the result.
+// analyseQueries reads query files in source order and gathers independent block results
+// in that same order.
 //
 // Takes catalogue (*sqlmodel.Catalogue) which holds the schema.
 // Takes reader (sqlfile.FileReader) which reads the query files.
@@ -621,7 +756,7 @@ func (p *Pipeline) replayMigrations(
 // diagnostics of their own, and whether two queries share a name.
 // Returns error when the files cannot be read, the query limit is exceeded, the emitter
 // panics, or the context is cancelled.
-func (p *Pipeline) analyseQueries(
+func (p *Analyser) analyseQueries(
 	ctx context.Context,
 	catalogue *sqlmodel.Catalogue,
 	reader sqlfile.FileReader,
@@ -631,29 +766,30 @@ func (p *Pipeline) analyseQueries(
 	ctx, end := observe.From(ctx).Start(ctx, observe.StageAnalyse)
 	defer func() { end(err) }()
 
-	filenames, err := sqlfile.ListQueryFiles(ctx, reader, directory)
+	listed, err := sqlfile.ListQueryFiles(ctx, reader, directory)
 	if err != nil {
 		return analysis{}, err
 	}
+	for _, subdirectory := range listed.IgnoredSubdirectories {
+		collector.add(diagbuild.Block(subdirectory, 1, diag.CodeIgnoredQueryFile, diag.SeverityWarning,
+			fmt.Sprintf("the query directory's subdirectory %s holds .sql files, which are not read; generation reads "+
+				"only the files directly in the query directory", subdirectory)))
+	}
+	filenames := listed.Names
 
-	analyser := analyse.NewQueryAnalyser(p.dialect, catalogue, directive.PrefixPolicy{
-		Prefixes:         p.settings.Prefixes,
-		RequireCanonical: p.settings.RequireCanonical,
-	})
+	analyser := analyse.NewQueryAnalyser(p.bound, catalogue, p.prefixes)
 	elements := p.elementNullability(catalogue)
-	parameterElements, err := p.parameterElementNullability(ctx, elements)
-	if err != nil {
-		return analysis{}, err
-	}
 	analyser.SetElementNullability(elements)
-	analyser.SetParameterElementNullability(parameterElements)
-	querySyntax := p.querySyntax()
 
 	analysed.collector = collector
-	for _, filename := range filenames {
-		if fileErr := p.analyseQueryFile(ctx, analyser, reader, directory, filename, querySyntax, &analysed); fileErr != nil {
-			return analysis{}, fileErr
+	workers := parallel.Workers(!observe.Attached(ctx) && p.bound.ConcurrentQueries != nil && p.bound.ConcurrentQueries.ConcurrentQueryAnalysis())
+	batch := queryBatch{analyser: analyser, reader: reader, directory: directory, syntax: p.querySyntax(), workers: workers, maxQueries: p.limits.MaxQueries}
+	for len(filenames) > 0 {
+		count := min(workers, len(filenames))
+		if err := batch.run(ctx, filenames[:count], &analysed); err != nil {
+			return analysis{}, err
 		}
+		filenames = filenames[count:]
 	}
 
 	duplicates := check.ValidateDuplicateNames(analysed.queries)
@@ -662,74 +798,15 @@ func (p *Pipeline) analyseQueries(
 	return analysed, nil
 }
 
-// analyseQueryFile reads one query file and analyses each of its queries, recording each
-// query, and each block without one, whose own diagnostics include an error.
-//
-// Every block counts against Limits.MaxQueries, a block that gives no query included, so
-// a file of malformed headers cannot get past the limit.
-//
-// Takes analyser (*analyse.QueryAnalyser) which analyses each query.
-// Takes reader (sqlfile.FileReader) which reads the file.
-// Takes directory (string) which is the query directory.
-// Takes filename (string) which is the file's name within it.
-// Takes querySyntax (sqlfile.QuerySyntax) which says how the file is written.
-// Takes analysed (*analysis) which receives the file's queries, and whose collector
-// receives their diagnostics.
-//
-// Returns error when the file cannot be read, the query limit is exceeded, or the context
-// is cancelled.
-func (p *Pipeline) analyseQueryFile(
-	ctx context.Context,
-	analyser *analyse.QueryAnalyser,
-	reader sqlfile.FileReader,
-	directory, filename string,
-	querySyntax sqlfile.QuerySyntax,
-	analysed *analysis,
-) error {
-	filePath := path.Join(directory, filename)
-	content, err := reader.ReadFile(ctx, filePath)
-	if err != nil {
-		return fmt.Errorf("reading query file %s: %w", filePath, err)
-	}
-	blocks, truncatedLine := sqlfile.SplitQueryFile(content, querySyntax)
-	if truncatedLine > 0 {
-		analysed.collector.add(syntax.TruncatedTextDiagnostic(diagbuild.NewErrorBuilder(filename), truncatedLine, "the query file"))
-	}
-	analysed.blocks += len(blocks)
-	if analysed.blocks > p.limits.MaxQueries {
-		return fmt.Errorf("more than %d query blocks: %w", p.limits.MaxQueries, fault.ErrLimit)
-	}
-	for index := range blocks {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		query, blockDiagnostics := analyser.AnalyseQuery(ctx, blocks[index], filename)
-		analysed.collector.add(blockDiagnostics...)
-		failed := fault.HasErrors(blockDiagnostics)
-		if query == nil {
-			if failed {
-				analysed.failedBlocks++
-			}
-			continue
-		}
-		analysed.queries = append(analysed.queries, query)
-		if failed {
-			analysed.refuse(query)
-		}
-	}
-	return nil
-}
-
-// querySyntax describes how the query files are written: the dialect's lexical rules and
-// directive comment prefix, and the run's directive prefixes and roles.
+// querySyntax describes how the query files are written, with the dialect's lexical rules
+// and directive comment prefix, and the run's directive prefixes and roles.
 //
 // Returns sqlfile.QuerySyntax which SplitQueryFile reads a query file with.
-func (p *Pipeline) querySyntax() sqlfile.QuerySyntax {
-	info := p.dialect.Info()
+func (p *Analyser) querySyntax() sqlfile.QuerySyntax {
 	return sqlfile.QuerySyntax{
-		Prefixes:   p.settings.Prefixes,
+		Prefixes:   p.prefixes.Prefixes,
 		Directives: directive.Roles(),
-		Lexicon:    syntax.Lexicon{LinePrefix: info.Comments.LinePrefix, Rules: info.Lexical},
+		Lexicon:    syntax.Lexicon{LinePrefix: p.info.Comments.LinePrefix, Rules: p.info.Lexical},
 	}
 }
 
@@ -820,8 +897,13 @@ func (p *Pipeline) runGeneration(ctx context.Context, request Request, details *
 		return Generation{}, err
 	}
 	if details != nil {
+		details.Analysis = analysed.product()
 		details.Catalogue = cataloguebuilder.Clone(analysed.catalogue)
-		details.CatalogueDiagnostics = collectDiagnostics(p.limits.MaxDiagnostics, analysed.catalogueDiagnostics)
+		details.CatalogueDiagnostics = collectDiagnostics(p.limits.MaxDiagnostics, p.missingObjectHint(), analysed.catalogueDiagnostics)
+	}
+	overrides := p.analyseDestinations(&analysed)
+	if err := p.bindParameterElements(ctx, &analysed); err != nil {
+		return Generation{}, err
 	}
 	generation := Generation{Files: nil, Queries: analysed.queries, Diagnostics: analysed.diagnostics, Methods: nil, Partial: false}
 
@@ -837,7 +919,7 @@ func (p *Pipeline) runGeneration(ctx context.Context, request Request, details *
 	if details != nil {
 		firstCheck = func() { details.capture(analysed) }
 	}
-	generated := generatedPackage{name: packageName, path: request.PackageImportPath()}
+	generated := generatedPackage{name: packageName, path: request.PackageImportPath(), overrides: overrides, details: details}
 	emitted, err := p.emitAccepted(ctx, generated, analysed.catalogue, analysed.acceptedQueries(), analysed.collector, firstCheck)
 	if err != nil {
 		return Generation{}, err
@@ -861,19 +943,27 @@ func (p *Pipeline) runGeneration(ctx context.Context, request Request, details *
 	return generation, nil
 }
 
-// checkedRequest builds the request an emitter would emit: it builds the type mapping
-// table, plans the package's names, and asks an emitter that implements emit.CheckerPort
-// what it refuses.
+// checkedPackage ties a naming plan to the driver preparation that checked its queries.
+type checkedPackage struct {
+	// request holds the queries and naming plan inspected by the driver.
+	request *emit.Request
+
+	// prepared holds its diagnostics and package writer.
+	prepared emit.PreparedPackage
+}
+
+// checkedRequest builds the request an emitter would emit by building the type mapping
+// table, planning the package's names, and asking an emitter that implements
+// emit.CheckerPort what it refuses. The request holds copies of the queries, which
+// emission may finish, so a retry starts from the analysed queries as they were.
 //
 // Takes generated (generatedPackage) which names the generated package.
 // Takes catalogue (*sqlmodel.Catalogue) which holds the schema.
-// Takes queries ([]*sqlmodel.AnalysedQuery) which are the analysed queries.
+// Takes queries ([]*sqlmodel.AnalysedQuery) which supplies the original queries to copy.
 //
-// Returns *emit.Request which is the request.
-// Returns []diag.SourceError which holds a diagnostic for every name that cannot be
-// planned and for every problem the emitter's CheckerPort finds, or one Q070 error when
-// the emitter's DefaultTypes or Check panicked; the CheckerPort is not asked when a name
-// cannot be planned.
+// Returns checkedPackage which holds the request and the driver preparation.
+// Returns []diag.SourceError which lists naming or emitter diagnostics. A naming failure
+// skips the emitter check. A panic in DefaultTypes or Check produces one Q070 error.
 // Returns []*sqlmodel.AnalysedQuery which holds the queries the plan or the CheckerPort
 // refused with an error, when every error is one query's own, and is nil otherwise.
 func (p *Pipeline) checkedRequest(
@@ -881,43 +971,50 @@ func (p *Pipeline) checkedRequest(
 	generated generatedPackage,
 	catalogue *sqlmodel.Catalogue,
 	queries []*sqlmodel.AnalysedQuery,
-) (*emit.Request, []diag.SourceError, []*sqlmodel.AnalysedQuery) {
+) (checkedPackage, []diag.SourceError, []*sqlmodel.AnalysedQuery) {
 	_, end := observe.From(ctx).Start(ctx, observe.StagePlan)
 	defer end(nil)
-	info := p.dialect.Info()
-	facts := info.Facts()
+	facts := p.info.Facts.Clone()
 	emitterSlots, slotsErr := p.emitterSlots(ctx, &facts)
-	mappings := gotypes.NewTypeMapper(p.dialect.BuiltinTypes()).WithSchema(catalogue).BuildMappingTable(p.typeOverrides, emitterSlots, p.settings.Types)
-	mappings.NullValues = !p.settings.Style.NullablePointers && declaresNullType(p.emitter)
+	mappings := gotypes.NewTypeMapper(p.bound.Dialect.BuiltinTypes()).WithSchema(catalogue).BuildMappingTable(p.typeOverrides, emitterSlots, p.typeSlots)
+	mappings.NullValues = !p.style.NullablePointers && p.emitterCapabilities.DeclaresNullType()
 
 	request := &emit.Request{
+		ColumnFieldTags:   nil,
+		OutputFieldTags:   nil,
 		Catalogue:         modelCatalogue(catalogue, p.elementNullability(catalogue)),
 		Types:             mappings,
 		Package:           generated.name,
 		Dialect:           facts,
-		Queries:           queries,
-		DirectivePrefixes: p.settings.Prefixes.Accepted(),
-		Style:             p.settings.Style,
+		Queries:           cataloguebuilder.CloneQueries(queries),
+		DirectivePrefixes: p.prefixes.Prefixes.Accepted(),
+		Style:             p.style,
 		Naming:            emit.Naming{},
 	}
-	finishGoTypes(request, mappings, generated.path)
+	if generated.overrides != nil {
+		bindFieldTags(request, &generated.overrides.Fields, queries)
+		for index, query := range queries {
+			for field, declaration := range generated.overrides.Queries[query] {
+				request.Queries[index].OutputColumns[field].Declaration = new(declaration)
+			}
+		}
+	}
+	finishGoTypes(request, mappings, generated.path, generated.overrides)
+	checked := checkedPackage{request: request, prepared: emit.PreparedPackage{}}
 	if slotsErr != nil {
-		return request, []diag.SourceError{hostFailure(slotsErr)}, nil
+		return checked, []diag.SourceError{hostFailure(slotsErr)}, nil
 	}
 	planProblems := p.planNaming(request, mappings)
 	diagnostics := problemDiagnostics(planProblems)
 	if fault.HasErrors(diagnostics) {
-		return request, diagnostics, refusedQueries(planProblems)
+		return checked, diagnostics, analysedQueries(refusedQueries(planProblems), request.Queries, queries)
 	}
-	checker, ok := p.emitter.(emit.CheckerPort)
-	if !ok {
-		return request, diagnostics, nil
-	}
-	problems, err := callCheck(ctx, checker, request)
+	prepared, err := p.preparePackage(ctx, request)
 	if err != nil {
-		return request, append(diagnostics, hostFailure(err)), nil
+		return checked, append(diagnostics, hostFailure(err)), nil
 	}
-	return request, append(diagnostics, problemDiagnostics(problems)...), refusedQueries(problems)
+	checked.prepared = prepared
+	return checked, append(diagnostics, problemDiagnostics(prepared.Problems)...), analysedQueries(refusedQueries(prepared.Problems), request.Queries, queries)
 }
 
 // emit builds the type mapping table, plans the package's names, asks an emitter that
@@ -931,11 +1028,11 @@ func (p *Pipeline) checkedRequest(
 // collected and before the emitter is asked for the Go source.
 //
 // Returns attempt which holds the generated files, or none when a name cannot be planned
-// or the emitter refuses the request; a diagnostic for every name that cannot be planned
-// and for every problem the emitter's CheckerPort finds, at its query's file and line,
-// the emitter not being asked to emit when any is an error; the queries the plan or the
-// CheckerPort refused with an error, when every error is one query's own; and the method
-// the plan names for each query.
+// or the emitter refuses the request. It also holds a diagnostic for every name that
+// cannot be planned and for every problem the emitter's CheckerPort finds, at its query's
+// file and line, the emitter not being asked to emit when any is an error. It holds the
+// queries the plan or the CheckerPort refused with an error, when every error is one
+// query's own, and the method the plan names for each query.
 // Returns error when the context is cancelled, the emitter fails or panics, which the
 // error wraps with the package's name, or it generates two files of one name.
 func (p *Pipeline) emit(
@@ -950,7 +1047,7 @@ func (p *Pipeline) emit(
 		return attempt{}, err
 	}
 
-	request, diagnostics, refused := p.checkedRequest(ctx, generated, catalogue, queries)
+	checked, diagnostics, refused := p.checkedRequest(ctx, generated, catalogue, queries)
 	collector.add(diagnostics...)
 	if firstCheck != nil {
 		firstCheck()
@@ -958,8 +1055,12 @@ func (p *Pipeline) emit(
 	if fault.HasErrors(diagnostics) {
 		return attempt{files: nil, diagnostics: diagnostics, refused: refused, methods: nil}, nil
 	}
+	methods := plannedMethods(checked.request)
+	if generated.details != nil {
+		generated.details.captureNames(checked.request)
+	}
 	emitContext, end := observe.From(ctx).Start(ctx, observe.StageEmit)
-	files, err := p.callEmit(emitContext, request)
+	files, err := callEmit(emitContext, checked.prepared)
 	end(err)
 	if err != nil {
 		return attempt{}, fmt.Errorf("emitting package %s: %w", generated.name, err)
@@ -967,7 +1068,27 @@ func (p *Pipeline) emit(
 	if err := checkGeneratedFileNames(files); err != nil {
 		return attempt{}, err
 	}
-	return attempt{files: files, diagnostics: diagnostics, refused: nil, methods: plannedMethods(request)}, nil
+	return attempt{files: files, diagnostics: diagnostics, refused: nil, methods: methods}, nil
+}
+
+// validateConfig checks a configuration's limits, type overrides and custom functions.
+//
+// Takes config (*Config) which is the configuration.
+//
+// Returns Limits which holds the limits with defaults filled in.
+// Returns error which wraps fault.ErrInvalidConfig when one of them is invalid.
+func validateConfig(config *Config) (Limits, error) {
+	limits, err := resolveLimits(config.Limits)
+	if err != nil {
+		return Limits{}, err
+	}
+	if err := validateTypeOverrides(config.TypeOverrides); err != nil {
+		return Limits{}, err
+	}
+	if err := cataloguebuilder.ValidateCustomFunctions(config.CustomFunctions); err != nil {
+		return Limits{}, err
+	}
+	return limits, nil
 }
 
 // resolveLimits applies the defaults to the zero fields of a Limits and rejects negative
@@ -1005,34 +1126,18 @@ func resolveLimits(configured Limits) (Limits, error) {
 	return configured, nil
 }
 
-// validateTypeOverrides validates override targets, Go types, element nullability and
-// struct tags. Each override must name exactly one SQL type or column and specify at
-// least one supported customisation; struct tags require a column target.
+// validateTypeOverrides checks that each override names one SQL type or column and
+// supplies a supported setting.
 //
-// Takes overrides ([]sqlmodel.TypeOverride) which are the configured overrides.
+// Struct tags require a column target.
+//
+// Takes overrides ([]gotypes.TypeOverride) which are the configured overrides.
 //
 // Returns error which wraps fault.ErrInvalidConfig for the first unusable override.
-func validateTypeOverrides(overrides []sqlmodel.TypeOverride) error {
-	for index, override := range overrides {
-		if (override.SQLTypeName == "") == (override.Column == "") {
-			return fmt.Errorf("type override %d must name exactly one of a SQL type and a column: %w",
-				index, fault.ErrInvalidConfig)
-		}
-		if override.GoName == "" && override.NonNullElements == nil && len(override.StructTags) == 0 {
-			return fmt.Errorf("type override %d has no Go type name, no non_null_elements and no struct tags: %w", index, fault.ErrInvalidConfig)
-		}
-		if err := structtag.CheckAll(override.StructTags); err != nil {
-			return fmt.Errorf("type override %d: %w: %w", index, err, fault.ErrInvalidConfig)
-		}
-		if override.Column == "" {
-			if len(override.StructTags) > 0 {
-				return fmt.Errorf("type override %d gives struct tags to the SQL type %s; only a column override takes them: %w",
-					index, override.SQLTypeName, fault.ErrInvalidConfig)
-			}
-			continue
-		}
-		if _, err := cataloguebuilder.ParseColumnReference(override.Column); err != nil {
-			return fmt.Errorf("type override %d: %w", index, err)
+func validateTypeOverrides(overrides []gotypes.TypeOverride) error {
+	for index := range overrides {
+		if problems := TypeOverrideProblems(&overrides[index]); len(problems) > 0 {
+			return fmt.Errorf("type override %d: %w", index, problems[0])
 		}
 	}
 	return nil
@@ -1071,15 +1176,4 @@ func logStopped(ctx context.Context, packageName string, diagnostics int) {
 		slog.String(logFieldPackage, packageName),
 		slog.Int("diagnostics", diagnostics),
 	)
-}
-
-// declaresNullType reports whether an emitter takes nullable values as the generated Null
-// type.
-//
-// Takes emitter (emit.EmitterPort) which is the emitter.
-//
-// Returns bool which is true when it implements emit.NullTypePort and says it does.
-func declaresNullType(emitter emit.EmitterPort) bool {
-	port, ok := emitter.(emit.NullTypePort)
-	return ok && port.DeclaresNullType()
 }

@@ -17,7 +17,7 @@
 // strip others of their rights and dignity.
 
 // Command 017_streaming applies its migrations to a MySQL database, then runs the example
-// in example.go: tide gauge readings are ranged over one row at a time, once to the end
+// in example.go. It ranges over tide gauge readings one row at a time, once to the end
 // and once stopping at the first high reading.
 //
 // Run it with `go run . -dsn 'user:password@tcp(localhost:3306)/tides'`, or set

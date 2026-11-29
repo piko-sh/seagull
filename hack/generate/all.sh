@@ -62,9 +62,12 @@ run_generator() {
 # Arguments:
 #   $@ - Arguments forwarded to each generator
 run_all() {
+    run_generator "Helper templates" "${GENERATE_DIR}/helpers.sh" "$@"
     run_generator "Diagnostic reference" "${GENERATE_DIR}/diagnostics.sh" "$@"
     run_generator "Config JSON Schema" "${GENERATE_DIR}/config-schema.sh" "$@"
+    run_generator "Analysis JSON Schema" "${GENERATE_DIR}/config-schema.sh" --analysis "$@"
     run_generator "Example projects" "${GENERATE_DIR}/examples.sh" "$@"
+    run_generator "Test registry" "${GENERATE_DIR}/checks.sh" "$@"
     run_generator "Tutorial checkpoints" "${GENERATE_DIR}/tutorials.sh" "$@"
 }
 

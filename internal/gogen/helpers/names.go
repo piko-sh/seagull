@@ -116,9 +116,9 @@ func (r *renderer) planMessage(literal *ast.BasicLit) {
 	r.add(edit{start: r.offset(literal.Pos()), end: r.offset(literal.End()), replacement: rewritten, expand: nil})
 }
 
-// rename returns the name an identifier of the source is rendered with: its rename when
-// the data gives one, its name after the vocabulary when it is canonical, and itself
-// otherwise.
+// rename returns the name an identifier of the source is rendered with. This is its
+// rename when the data gives one, its name after the vocabulary when it is canonical, and
+// itself otherwise.
 //
 // Takes name (string) which is the identifier.
 //

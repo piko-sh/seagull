@@ -55,7 +55,7 @@ const (
 	// tokenString is a single-quoted string literal.
 	tokenString
 
-	// tokenPlaceholder is a parameter placeholder such as @p1; its value is the number.
+	// tokenPlaceholder is a parameter placeholder such as @p1, whose value is the number.
 	tokenPlaceholder
 
 	// tokenSymbol is punctuation or an operator.

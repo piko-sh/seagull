@@ -49,10 +49,12 @@ func generatePgx(t *testing.T, queries string) (map[string]string, []diag.Source
 	generator, err := app.New(postgres.New(), app.WithEmitter(pgx.New()))
 	require.NoError(t, err)
 	result, err := generator.Generate(t.Context(), app.Input{
-		Package:      "store",
-		Migrations:   fstest.MapFS{"migrations/0001_init.up.sql": {Data: []byte(auditSchema)}, "queries/audit.sql": {Data: []byte(queries)}},
-		MigrationDir: "migrations",
-		QueryDir:     "queries",
+		AnalysisInput: app.AnalysisInput{
+			Migrations:   fstest.MapFS{"migrations/0001_init.up.sql": {Data: []byte(auditSchema)}, "queries/audit.sql": {Data: []byte(queries)}},
+			MigrationDir: "migrations",
+			QueryDir:     "queries",
+		},
+		Package: "store",
 	})
 	require.NoError(t, err)
 	generated := make(map[string]string, len(result.Files))
@@ -75,7 +77,7 @@ func TestCopyFromWritesTheTargetAndItsColumnsAsTheQueryWritesThem(t *testing.T) 
 			queries: "-- sgl.query(CopyAudit, copyfrom)\nINSERT INTO audit.events (id, action, actor) VALUES ($1, $2, $3);\n",
 			wants: []string{
 				`queries.db.CopyFrom(ctx, pgx.Identifier{"audit", "events"}, []string{"id", "action", "actor"}`,
-				"args[0] = params[i].ID\n\t\targs[1] = params[i].Action\n\t\targs[2] = params[i].Actor\n\t\treturn args, nil",
+				"args[0] = &bulkRow.ID\n\t\targs[1] = &bulkRow.Action\n\t\targs[2] = &bulkRow.Actor\n\t\treturn args, nil",
 			},
 		},
 		{
@@ -88,7 +90,7 @@ func TestCopyFromWritesTheTargetAndItsColumnsAsTheQueryWritesThem(t *testing.T) 
 			queries: "-- sgl.query(CopyShuffled, copyfrom)\nINSERT INTO audit.events (actor, action, id) VALUES ($3, $2, $1);\n",
 			wants: []string{
 				`[]string{"actor", "action", "id"}`,
-				"args[0] = params[i].Actor\n\t\targs[1] = params[i].Action\n\t\targs[2] = params[i].ID\n\t\treturn args, nil",
+				"args[0] = &bulkRow.Actor\n\t\targs[1] = &bulkRow.Action\n\t\targs[2] = &bulkRow.ID\n\t\treturn args, nil",
 			},
 		},
 	}
@@ -127,7 +129,7 @@ func TestBatchQueuesTheStatementOncePerRowWithItsArguments(t *testing.T) {
 
 	require.Empty(t, diagnostics)
 	source := files["audit.sql.go"]
-	require.Contains(t, source, "batch.Queue(upsertEventsSQL, item.ID, item.Action)")
+	require.Contains(t, source, "batch.Queue(upsertEventsSQL, &bulkRow.ID, &bulkRow.Action)")
 	require.Contains(t, source, "results := queries.db.SendBatch(ctx, batch)")
 }
 
@@ -139,13 +141,15 @@ func TestCopyFromBindsABinaryOverrideAsTheBytesItMarshalsItselfTo(t *testing.T) 
 	}))
 	require.NoError(t, err)
 	result, err := generator.Generate(t.Context(), app.Input{
-		Package: "store",
-		Migrations: fstest.MapFS{
-			"migrations/0001_init.up.sql": {Data: []byte("CREATE TABLE tokens (id bytea PRIMARY KEY, raw bytea, label text);\n")},
-			"queries/tokens.sql":          {Data: []byte("-- sgl.query(CopyTokens, copyfrom)\nINSERT INTO tokens (id, raw, label) VALUES ($1, $2, $3);\n")},
+		AnalysisInput: app.AnalysisInput{
+			Migrations: fstest.MapFS{
+				"migrations/0001_init.up.sql": {Data: []byte("CREATE TABLE tokens (id bytea PRIMARY KEY, raw bytea, label text);\n")},
+				"queries/tokens.sql":          {Data: []byte("-- sgl.query(CopyTokens, copyfrom)\nINSERT INTO tokens (id, raw, label) VALUES ($1, $2, $3);\n")},
+			},
+			MigrationDir: "migrations",
+			QueryDir:     "queries",
 		},
-		MigrationDir: "migrations",
-		QueryDir:     "queries",
+		Package: "store",
 	})
 	require.NoError(t, err)
 	require.Empty(t, result.Diagnostics)

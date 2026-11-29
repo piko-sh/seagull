@@ -32,6 +32,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"seagull.sh/seagull/internal/testkit/engineprofile"
 	"seagull.sh/seagull/sdk/migrate"
 	"seagull.sh/seagull/sdk/migrate/migrate_backend_cockroachdb"
 	"seagull.sh/seagull/tests/integration/internal/harness"
@@ -43,17 +44,6 @@ const (
 	harboursTableQuery       = "SELECT count(*) FROM information_schema.tables WHERE table_schema = current_schema() AND table_name = 'harbours'"
 	boatsNameIndexQuery      = "SELECT count(*) FROM pg_indexes WHERE schemaname = current_schema() AND indexname = 'boats_name_key'"
 )
-
-const legacyHistoryDDL = `CREATE TABLE sgl_migrations (
-    version        BIGINT      NOT NULL PRIMARY KEY,
-    name           TEXT        NOT NULL,
-    checksum       TEXT        NOT NULL,
-    applied_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
-    duration_ms    BIGINT      NOT NULL,
-    down_checksum  TEXT,
-    last_statement INTEGER,
-    dirty          BOOLEAN     NOT NULL DEFAULT FALSE
-)`
 
 func TestCockroachDBMigratorAndSeederLifecycle(t *testing.T) {
 	database := openMigrationDatabase(t)
@@ -138,7 +128,7 @@ func TestCockroachDBTableLockSurvivesBackfillingSchemaChanges(t *testing.T) {
 	migrator, err := migrate.NewMigrator(database, backend, files, "migrations",
 		migrate.WithBeforeMigration(probeContender), migrate.WithAfterMigration(probeRow))
 	require.NoError(t, err)
-	ctx, cancel := context.WithTimeoutCause(t.Context(), harness.MigrationDeadline,
+	ctx, cancel := context.WithTimeoutCause(t.Context(), harness.Deadline(harness.BudgetMigration),
 		errors.New("the migrations did not finish within the deadline, so a lock likely blocked a schema change"))
 	defer cancel()
 
@@ -265,50 +255,6 @@ func administer(ctx context.Context, statements ...string) {
 	}
 }
 
-func TestCockroachDBLegacyDirtyMigrationIsUpgradedAndNotResumed(t *testing.T) {
-	ctx := t.Context()
-	database := openMigrationDatabase(t)
-	content := []byte("CREATE TABLE boats (id INT8 PRIMARY KEY);\nCREATE TABLE harbours (id INT8 PRIMARY KEY);\n")
-	files := fstest.MapFS{"migrations/0001_boats.up.sql": {Data: content}}
-	for _, statement := range []string{
-		legacyHistoryDDL,
-		"INSERT INTO sgl_migrations (version, name, checksum, duration_ms, last_statement, dirty) VALUES (1, 'boats', '" + harness.ChecksumOf(content) + "', 0, 0, TRUE)",
-		"CREATE TABLE boats (id INT8 PRIMARY KEY)",
-	} {
-		_, err := database.ExecContext(ctx, statement)
-		require.NoError(t, err)
-	}
-	migrator, err := migrate.NewMigrator(database, migrate_backend_cockroachdb.New(), files, "migrations")
-	require.NoError(t, err)
-
-	statuses, err := migrator.Status(ctx)
-	require.NoError(t, err, "status must read a history table an earlier release created")
-	require.True(t, statuses[0].Dirty)
-
-	_, err = migrator.Up(ctx)
-
-	var mismatch *migrate.ResumeMismatchError
-	require.ErrorAs(t, err, &mismatch)
-	require.Equal(t, 0, mismatch.LastStatement)
-	require.Zero(t, mismatch.RecordedSplitterVersion)
-	require.Equal(t, []harness.HistoryEntry{{Version: 1, Dirty: true, LastStatement: 0}}, harness.ReadHistory(t, database), "a refused migration stays dirty")
-
-	for _, statement := range []string{"DROP TABLE boats", "UPDATE sgl_migrations SET last_statement = -1 WHERE version = 1"} {
-		_, err = database.ExecContext(ctx, statement)
-		require.NoError(t, err)
-	}
-	applied, err := migrator.Up(ctx)
-
-	require.NoError(t, err, "once repaired, the upgraded table resumes the migration from the start")
-	require.Equal(t, 1, applied)
-	var recordedVersion int
-	var statementsHash string
-	require.NoError(t, database.QueryRowContext(ctx, "SELECT splitter_version, statements_hash FROM sgl_migrations WHERE version = 1").Scan(&recordedVersion, &statementsHash))
-	require.Equal(t, 2, recordedVersion, "this release splits statements by splitter version 2")
-	require.Len(t, statementsHash, 64)
-	require.Equal(t, []harness.HistoryEntry{{Version: 1, Dirty: false, LastStatement: 1}}, harness.ReadHistory(t, database))
-}
-
 func TestCockroachDBSeedsCommitWithTheirRecord(t *testing.T) {
 	testCases := []struct {
 		name         string
@@ -349,4 +295,8 @@ func TestCockroachDBSeedsCommitWithTheirRecord(t *testing.T) {
 			require.Equal(t, testCase.wantRows, harness.CountOf(t, database, "SELECT count(*) FROM gulls"))
 		})
 	}
+}
+
+func TestCockroachDBRollbackThatStopsPartWayLeavesTheMigrationDirty(t *testing.T) {
+	harness.RollbackThatStopsPartWay(t, openMigrationDatabase, migrate_backend_cockroachdb.New(), engineprofile.CockroachDB)
 }

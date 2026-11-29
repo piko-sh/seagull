@@ -23,15 +23,15 @@ package sqlmodel
 type SQLTypeCategory uint8
 
 const (
-	// TypeCategoryInteger covers whole numbers of a fixed width, signed or unsigned; Width
+	// TypeCategoryInteger covers whole numbers of a fixed width, signed or unsigned. Width
 	// and Unsigned describe them.
 	TypeCategoryInteger SQLTypeCategory = iota
 
-	// TypeCategoryFloat covers binary floating-point numbers; Width describes them.
+	// TypeCategoryFloat covers binary floating-point numbers, which Width describes.
 	TypeCategoryFloat
 
 	// TypeCategoryDecimal covers exact decimal numbers, with an optional precision and
-	// scale; Monetary marks an amount of money.
+	// scale. Monetary marks an amount of money.
 	TypeCategoryDecimal
 
 	// TypeCategoryBoolean covers truth values.
@@ -43,7 +43,7 @@ const (
 	// TypeCategoryBinary covers byte strings, fixed or varying in length.
 	TypeCategoryBinary
 
-	// TypeCategoryTemporal covers dates, times of day, timestamps and intervals; Temporal
+	// TypeCategoryTemporal covers dates, times of day, timestamps and intervals. Temporal
 	// and TimeZone describe them.
 	TypeCategoryTemporal
 
@@ -53,7 +53,7 @@ const (
 	// TypeCategoryUUID covers universally unique identifiers.
 	TypeCategoryUUID
 
-	// TypeCategoryNetwork covers IP addresses, networks and hardware addresses; Network
+	// TypeCategoryNetwork covers IP addresses, networks and hardware addresses. Network
 	// describes them, and Width the size of an address type that holds one IP version.
 	TypeCategoryNetwork
 
@@ -85,9 +85,9 @@ const (
 	TypeCategoryUnknown
 
 	// TypeCategoryAggregateState covers the intermediate state of an aggregate function,
-	// stored in place of a finalised value; reading the value needs the engine's finalising
-	// function. It is placed after TypeCategoryUnknown so earlier values stay stable in
-	// serialised golden files.
+	// stored in place of a finalised value, and reading the value needs the engine's
+	// finalising function. It is placed after TypeCategoryUnknown so earlier values stay
+	// stable in serialised golden files.
 	TypeCategoryAggregateState
 )
 
@@ -147,7 +147,7 @@ const (
 	// QueryCommandAsyncExec marks a fire-and-forget statement whose completion semantics are
 	// server-side asynchronous.
 	//
-	// ClickHouse ALTER UPDATE and ALTER DELETE are the canonical case: the server accepts
+	// ClickHouse ALTER UPDATE and ALTER DELETE are the canonical case. The server accepts
 	// the statement, queues a background mutation, and the client receives no rows-affected
 	// count. The emitted method returns (error) only and carries a doc comment explaining
 	// the asynchronous lifecycle so callers do not expect synchronous completion. Dialects
@@ -198,20 +198,20 @@ type SQLType struct {
 	// Category classifies the type for structured resolution.
 	Category SQLTypeCategory
 
-	// Temporal says which kind of temporal value the SQL type contains: a date, a time of
-	// day, a timestamp or an interval. It is TemporalKindNone outside the temporal category.
+	// Temporal says whether the SQL type contains a date, a time of day, a timestamp or an
+	// interval. It is TemporalKindNone outside the temporal category.
 	Temporal TemporalKind
 
-	// Network says which kind of network value the SQL type contains: a single IP address,
-	// an address with a prefix length, or a hardware address. It is NetworkKindNone outside
-	// the network category.
+	// Network says whether the SQL type contains a single IP address, an address with a
+	// prefix length, or a hardware address. It is NetworkKindNone outside the network
+	// category.
 	Network NetworkKind
 
 	// Nullable reports whether values can be NULL at the type level.
 	//
 	// ClickHouse uses `Nullable(T)` as a type wrapper, so `Array(Nullable(String))` must
 	// carry the inner nullability on the element type. The Column and Parameter consumers
-	// also carry a separate Nullable flag for outer-column nullability; the type-level flag
+	// also carry a separate Nullable flag for outer-column nullability. The type-level flag
 	// covers inner wrappers where consumer-level nullability cannot reach, such as array
 	// elements, map values, and tuple fields.
 	Nullable bool
@@ -219,8 +219,8 @@ type SQLType struct {
 	// Unsigned reports an integer type that holds no negative values.
 	Unsigned bool
 
-	// TimeZone reports a time or timestamp that is zone-aware: it carries a zone offset, or
-	// it stores an instant shown in the session's time zone.
+	// TimeZone reports a time or timestamp that is zone-aware, which means it carries a zone
+	// offset, or it stores an instant shown in the session's time zone.
 	TimeZone bool
 
 	// Monetary reports an exact decimal type that stores an amount of money in a fixed
@@ -248,34 +248,6 @@ func NewSQLType(category SQLTypeCategory, engineName string) SQLType {
 	return sqlType
 }
 
-// TypeOverride customises a SQL type's or column's Go type, collection element
-// nullability or field tags. Exactly one of SQLTypeName and Column is set.
-type TypeOverride struct {
-	// NonNullElements controls whether collection elements and map values can be NULL where
-	// the engine permits them. Nil keeps the preset's choice.
-	NonNullElements *bool
-
-	// StructTags adds tags to fields using a column override, with {name} replaced by the
-	// field's JSON name. A json key replaces that tag; sgl.column directives take
-	// precedence.
-	StructTags map[string]string
-
-	// SQLTypeName is the SQL type to override (e.g. "public.custom_type").
-	SQLTypeName string
-
-	// Column is the column to override, as "table.column" or "schema.table.column". A column
-	// override changes the Go type of that column wherever a query returns it, as a
-	// migration go_type column directive does, and ranks below such a directive.
-	Column string
-
-	// GoPackage is the Go import path for the target type.
-	GoPackage string
-
-	// GoName selects the override's Go type. Empty preserves the mapped type when only
-	// NonNullElements or StructTags is configured.
-	GoName string
-}
-
 // CustomFunctionConfig declares a function the dialect does not know, such as one a
 // loadable extension provides, so that queries and views calling it can be analysed.
 type CustomFunctionConfig struct {
@@ -287,12 +259,12 @@ type CustomFunctionConfig struct {
 
 	// Nullable specifies the null-handling behaviour. Valid values are "null_on_null"
 	// (default), "never_null", and "called_on_null".
-	Nullable string
+	Nullable CustomNullability
 
 	// DataAccess says whether a call can change data, which decides whether a query that
 	// calls the function is routed to the reader or the writer. Valid values are "read_only"
 	// (default) and "modifies_data".
-	DataAccess string
+	DataAccess CustomDataAccess
 
 	// Arguments lists the SQL type names for each parameter (e.g. "integer", "real", "text",
 	// "blob", "any").

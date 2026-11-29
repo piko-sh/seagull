@@ -34,6 +34,7 @@ func TestDialectEngineCockroachdbFacadeAPI(t *testing.T) {
 		"New":                       dialect_engine_cockroachdb.New,
 		"WithName":                  dialect_engine_cockroachdb.WithName,
 		"WithSearchPath":            dialect_engine_cockroachdb.WithSearchPath,
+		"WithServerVersion":         dialect_engine_cockroachdb.WithServerVersion,
 		"WithMaxParseDepth":         dialect_engine_cockroachdb.WithMaxParseDepth,
 		"WithMaxTokensPerStatement": dialect_engine_cockroachdb.WithMaxTokensPerStatement,
 	}

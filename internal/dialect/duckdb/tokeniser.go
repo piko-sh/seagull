@@ -23,6 +23,7 @@ import (
 	"unicode/utf8"
 
 	"seagull.sh/seagull/internal/dialect/dialectkit"
+	"seagull.sh/seagull/internal/dialect/duckdb/lexical"
 )
 
 const (
@@ -115,30 +116,26 @@ const (
 )
 
 var (
-	// lexicalRules declares DuckDB lexical rules for the shared scanners: nested block
-	// comments, and decimal numeric literals only. DuckDB has no base-prefixed integer
-	// literal, so 0x1F reads as the integer 0 followed by the alias x1F, as DuckDB itself
-	// reads it.
-	lexicalRules = dialectkit.LexicalRules{
-		Comments: dialectkit.CommentRules{
-			NestedBlockComments:          true,
-			DoubleDashRequiresWhitespace: false,
-			HashLineComment:              false,
-		},
-		Numbers: dialectkit.NumberRules{
-			HexPrefix:                false,
-			OctalPrefix:              false,
-			BinaryPrefix:             false,
-			RequireDigitsAfterPrefix: false,
-		},
+	// commentRules are the dialect's comment rules, as its lexical rules declare them.
+	commentRules = lexical.Rules().Comments
+
+	// numberRules declares DuckDB's decimal numeric literals for the shared scanners. DuckDB
+	// has no base-prefixed integer literal, so 0x1F reads as the integer 0 followed by the
+	// alias x1F, as DuckDB itself reads it.
+	numberRules = dialectkit.NumberRules{
+		HexPrefix:                false,
+		OctalPrefix:              false,
+		BinaryPrefix:             false,
+		RequireDigitsAfterPrefix: false,
 	}
 )
 
 // tokenKind classifies a single lexical token in a SQL statement.
 type tokenKind uint8
 
-// token is a single lexical token produced by the tokeniser: its DuckDB kind, its decoded
-// value, its raw source text, its byte span and whether it is a delimited identifier.
+// token is a single lexical token produced by the tokeniser, holding its DuckDB kind, its
+// decoded value, its raw source text, its byte span and whether it is a delimited
+// identifier.
 type token = dialectkit.Token[tokenKind]
 
 // tokeniser walks the SQL input string and produces a sequence of tokens.
@@ -260,7 +257,7 @@ func (t *tokeniser) readMultiCharToken(character byte) (token, error) {
 //
 // Returns error when a block comment is opened but never closed before end of input.
 func (t *tokeniser) skipWhitespaceAndComments() error {
-	position, err := lexicalRules.Comments.SkipWhitespaceAndComments(t.input, t.position)
+	position, err := dialectkit.SkipWhitespaceAndComments(commentRules, t.input, t.position)
 	t.position = position
 	return err
 }
@@ -361,16 +358,17 @@ func (t *tokeniser) readQuotedIdentifier() (token, error) {
 	return identifier, err
 }
 
-// readNumber reads a numeric literal: digits with an optional fraction and exponent, or a
-// leading-dot literal such as .5. As in DuckDB, a single underscore between two digits
-// separates them, as in 1_000_000; the token's value leaves the separators out, while its
-// raw text keeps them.
+// readNumber reads a numeric literal, either digits with an optional fraction and
+// exponent or a leading-dot literal such as .5.
+//
+// As in DuckDB, a single underscore between two digits separates them, as in 1_000_000.
+// The token's value leaves the separators out, while its raw text keeps them.
 //
 // Returns token which is the lexed tokenNumber.
 // Returns error when the literal cannot be read under the dialect's number rules.
 func (t *tokeniser) readNumber() (token, error) {
 	startPosition := t.position
-	end, err := lexicalRules.Numbers.ReadSeparatedNumber(t.input, t.position, digitSeparator)
+	end, err := numberRules.ReadSeparatedNumber(t.input, t.position, digitSeparator)
 	if err != nil {
 		return token{}, err
 	}
@@ -410,7 +408,7 @@ func (t *tokeniser) readQuestionParameter() (token, error) {
 // dollar-quoted string literal ($$...$$ or $tag$...$tag$), or a "$name" named parameter
 // reference.
 //
-// DuckDB supports all three: a digit after the "$" makes a numbered parameter, a "$"
+// DuckDB supports all three. A digit after the "$" makes a numbered parameter, a "$"
 // after the tag a dollar quote, and a name followed by anything else a named parameter.
 //
 // Returns token which is the lexed tokenDollarParam, tokenDollarString or
@@ -438,8 +436,8 @@ func (t *tokeniser) readDollarToken() (token, error) {
 	return t.readDollarQuotedString()
 }
 
-// opensDollarQuote reports whether the "$" at the cursor opens a dollar-quoted string:
-// "$$", or a tag followed by "$". The cursor is left where it was.
+// opensDollarQuote reports whether the "$" at the cursor opens a dollar-quoted string,
+// written as "$$" or as a tag followed by "$". The cursor is left where it was.
 //
 // Returns bool which is true for a dollar-quote opener.
 func (t *tokeniser) opensDollarQuote() bool {
@@ -541,8 +539,9 @@ func (t *tokeniser) readColonToken() (token, error) {
 	return t.emit(tokenOperator, startPosition, ":"), nil
 }
 
-// followsOperand reports whether the byte before an offset ends an operand: a name, a
-// number, a string or quoted name, or a closing bracket, written with no space between.
+// followsOperand reports whether the byte before an offset ends an operand, such as a
+// name, a number, a string or quoted name, or a closing bracket, written with no space
+// between.
 //
 // Takes offset (int) which is the offset of the byte after the candidate operand.
 //
@@ -784,9 +783,10 @@ func isIdentStart(character rune) bool {
 	return dialectkit.IsIdentStart(character)
 }
 
-// isIdentPart reports whether the rune can appear in an unquoted SQL identifier after the
-// first character: any identifier-start rune plus decimal digits. ASCII runes take a fast
-// path; non-ASCII runes are accepted when they are Unicode letters or digits.
+// isIdentPart reports whether the rune is an identifier-start rune or a decimal digit,
+// the runes that can appear in an unquoted SQL identifier after the first character.
+// ASCII runes take a fast path, and non-ASCII runes are accepted when they are Unicode
+// letters or digits.
 //
 // Takes character (rune) which is the rune to classify.
 //

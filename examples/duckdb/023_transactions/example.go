@@ -29,7 +29,8 @@ import (
 )
 
 // run opens two accounts in a transaction it manages itself, then makes two transfers
-// with RunInTx: one commits, and one breaks the balance check part-way and rolls back.
+// with RunInTx, where one commits and one breaks the balance check part-way and rolls
+// back.
 //
 // Takes database (*sql.DB) which is a migrated database.
 // Takes output (io.Writer) which receives each step and the balances.
@@ -107,7 +108,7 @@ func openAccounts(ctx context.Context, database *sql.DB, queries *store.Queries)
 // Takes to (int64) which is the account to credit.
 // Takes amount (int32) which is the sum to move, in pence.
 //
-// Returns error when either update fails; the transaction is then rolled back.
+// Returns error when either update fails, and the transaction is then rolled back.
 func transfer(ctx context.Context, database *sql.DB, queries *store.Queries, from, to int64, amount int32) error {
 	return queries.RunInTx(ctx, database, func(inTransaction *store.Queries) error {
 		if err := inTransaction.Deposit(ctx, store.DepositParams{Amount: amount, ID: to}); err != nil {

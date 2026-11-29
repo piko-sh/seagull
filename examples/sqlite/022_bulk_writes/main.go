@@ -17,8 +17,8 @@
 // strip others of their rights and dignity.
 
 // Command 022_bulk_writes applies its migrations to a SQLite database, then runs the
-// example in example.go: a day of tide readings from two gauges is written with one batch
-// call, which Seagull splits into multi-row INSERTs under SQLite's bind limit.
+// example in example.go. It writes a day of tide readings from two gauges with one batch
+// call, and Seagull splits the call into multi-row INSERTs under SQLite's bind limit.
 //
 // Run it with `go run .`, or `go run . -db tides.db` to keep the database.
 package main

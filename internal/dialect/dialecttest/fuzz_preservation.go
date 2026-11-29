@@ -20,7 +20,6 @@ package dialecttest
 
 import (
 	"fmt"
-	"slices"
 	"strings"
 
 	"seagull.sh/seagull/internal/dialect"
@@ -56,7 +55,7 @@ func templatePreservationProblems(info *dialect.Info, query *sqlmodel.AnalysedQu
 	}
 	want = preservedListTokens(original, want, query.Parameters)
 	got = preservedListTokens(output, got, query.Parameters)
-	if !slices.Equal(want, got) {
+	if !keepsWritten(query, want, got) {
 		return []string{fmt.Sprintf("query %s changed preserved SQL bytes: source %q, output %q", query.Name, source, rendered.SQL)}
 	}
 	return nil

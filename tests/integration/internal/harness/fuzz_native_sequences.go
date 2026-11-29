@@ -22,6 +22,7 @@ import (
 	"context"
 	"encoding/json"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -34,6 +35,7 @@ import (
 	"seagull.sh/seagull"
 	"seagull.sh/seagull/internal/testkit/fuzzbuilder"
 	"seagull.sh/seagull/internal/testkit/fuzzcase"
+	"seagull.sh/seagull/internal/testkit/fuzzmodels"
 	"seagull.sh/seagull/internal/testkit/fuzznative"
 	"seagull.sh/seagull/internal/testkit/fuzzruntime"
 	"seagull.sh/seagull/internal/testkit/fuzztyped"
@@ -110,7 +112,7 @@ func (worker *nativeWorker) prepareSequence(t *testing.T, suite NativeFuzzSuite,
 // Returns sequenceCatalogue which compiles every builder query.
 func builderCatalogue(engine string) sequenceCatalogue {
 	return sequenceCatalogue{runner: "fuzznative.RunBuilder(" + strconv.Quote(engine) + ")", queries: fuzzbuilder.Queries(engine),
-		sources: sequenceModels, schema: fuzzbuilder.Schema(engine), methods: fuzzbuilder.QueryCount()}
+		sources: sequenceModels, schema: fuzzbuilder.Schema(engine), methods: fuzzbuilder.QueryCount(engine)}
 }
 
 // typedCatalogue describes the version 15 typed value and expression catalogue.
@@ -134,7 +136,7 @@ func typedCatalogue(engine string) sequenceCatalogue {
 // Takes suite (NativeFuzzSuite) which supplies native connections and the driver.
 func FuzzGeneratedValues(f *testing.F, suite NativeFuzzSuite) {
 	f.Helper()
-	fuzzSequenceModel(f, suite, fuzztyped.Supported(suite.Engine), fuzztyped.Seeds(suite.Engine), typedCatalogue, checkTypedValues)
+	fuzzSequenceModel(f, suite, fuzztyped.Supported(suite.Engine), fuzzmodels.Typed, typedCatalogue, checkTypedValues)
 }
 
 // fuzzSequenceModel adds a sequence model's seeds and runs each input through check with
@@ -143,24 +145,22 @@ func FuzzGeneratedValues(f *testing.F, suite NativeFuzzSuite) {
 // Takes f (*testing.F) which owns the worker and seeds.
 // Takes suite (NativeFuzzSuite) which supplies native connections and the driver.
 // Takes supported (bool) which is false when the model has no catalogue for the engine.
-// Takes seeds ([][]byte) which holds the model's seeds.
+// Takes model (fuzzmodels.Model[M]) which supplies independent inputs.
 // Takes catalogue (func(string) sequenceCatalogue) which describes the engine's package.
-// Takes check (func(...)) which runs and checks one input.
-func fuzzSequenceModel(f *testing.F, suite NativeFuzzSuite, supported bool, seeds [][]byte, catalogue func(string) sequenceCatalogue,
-	check func(*testing.T, NativeFuzzSuite, *nativeWorker, sequenceCatalogue, []byte)) {
+// Takes check (func(*testing.T, NativeFuzzSuite, *nativeWorker, sequenceCatalogue,
+// []byte, M)) which runs and checks one input.
+func fuzzSequenceModel[M any](f *testing.F, suite NativeFuzzSuite, supported bool, model fuzzmodels.Model[M], catalogue func(string) sequenceCatalogue,
+	check func(*testing.T, NativeFuzzSuite, *nativeWorker, sequenceCatalogue, []byte, M)) {
 	f.Helper()
 	if suite.OpenNative == nil || suite.Dialect == nil || suite.Driver.Module == "" || !supported {
 		require.Fail(f, "incomplete native sequence suite")
-	}
-	for _, seed := range seeds {
-		f.Add(seed)
 	}
 	worker := &nativeWorker{process: nil, cache: nil, temporary: f.TempDir(), shape: -1, metadata: sync.Once{}}
 	f.Cleanup(func() {
 		assert.NoError(f, worker.close())
 	})
 	described := catalogue(suite.Engine)
-	f.Fuzz(func(t *testing.T, data []byte) { check(t, suite, worker, described, data) })
+	fuzzmodels.RunFuzz(f, suite.Engine, model, func(t *testing.T, data []byte, input M) { check(t, suite, worker, described, data, input) })
 }
 
 // checkTypedValues runs one version 15 input in the helper and checks it, skipping an
@@ -171,12 +171,8 @@ func fuzzSequenceModel(f *testing.F, suite NativeFuzzSuite, supported bool, seed
 // Takes worker (*nativeWorker) which owns the helper compiled for the catalogue.
 // Takes catalogue (sequenceCatalogue) which describes the typed value package.
 // Takes data ([]byte) which is the input.
-func checkTypedValues(t *testing.T, suite NativeFuzzSuite, worker *nativeWorker, catalogue sequenceCatalogue, data []byte) {
+func checkTypedValues(t *testing.T, suite NativeFuzzSuite, worker *nativeWorker, catalogue sequenceCatalogue, data []byte, model fuzztyped.Case) {
 	t.Helper()
-	model, ok := fuzztyped.Decode(suite.Engine, data)
-	if !ok {
-		t.Skip("unsupported typed value envelope")
-	}
 	worker.prepareSequence(t, suite, catalogue, sequenceShape(fuzzbuilder.Mode(model.Mode)))
 	response := exchangeSequence(t, suite, worker, sequenceInput{lane: "typed", capabilities: fuzztyped.Capabilities(suite.Engine),
 		schema: catalogue.schema, inserts: model.Inserts, data: data})
@@ -197,7 +193,7 @@ func checkTypedValues(t *testing.T, suite NativeFuzzSuite, worker *nativeWorker,
 // Takes suite (NativeFuzzSuite) which supplies native connections and the driver.
 func FuzzGeneratedBuilder(f *testing.F, suite NativeFuzzSuite) {
 	f.Helper()
-	fuzzSequenceModel(f, suite, fuzzbuilder.Supported(suite.Engine), fuzzbuilder.Seeds(suite.Engine), builderCatalogue, checkBuilderSequence)
+	fuzzSequenceModel(f, suite, fuzzbuilder.Supported(suite.Engine), fuzzmodels.Builder, builderCatalogue, checkBuilderSequence)
 }
 
 // checkBuilderSequence runs one version 16 input in the helper and checks it, skipping an
@@ -208,11 +204,21 @@ func FuzzGeneratedBuilder(f *testing.F, suite NativeFuzzSuite) {
 // Takes worker (*nativeWorker) which owns the helper compiled for the catalogue.
 // Takes catalogue (sequenceCatalogue) which describes the builder package.
 // Takes data ([]byte) which is the input.
-func checkBuilderSequence(t *testing.T, suite NativeFuzzSuite, worker *nativeWorker, catalogue sequenceCatalogue, data []byte) {
+func checkBuilderSequence(t *testing.T, suite NativeFuzzSuite, worker *nativeWorker, catalogue sequenceCatalogue, data []byte, model fuzzbuilder.Case) {
 	t.Helper()
-	model, ok := fuzzbuilder.Decode(suite.Engine, data)
-	if !ok {
-		t.Skip("unsupported runtime builder envelope")
+	if declaration, query := model.RefusedRoutine(); query != "" {
+		catalogue.schema = append(slices.Clone(catalogue.schema), declaration)
+		catalogue.queries = query
+		result := generateSequence(t.Context(), t, suite, catalogue, sequenceShape(model.Mode))
+		require.Error(t, result.Result.Err(), "runtime query calling a writing routine was accepted")
+		var codes []string
+		for _, diagnostic := range result.Result.Diagnostics {
+			if diagnostic.Severity == seagull.SeverityError {
+				codes = append(codes, diagnostic.Code)
+			}
+		}
+		require.Equal(t, []string{"Q072"}, codes, "%s\n%s", declaration, query)
+		return
 	}
 	worker.prepareSequence(t, suite, catalogue, sequenceShape(model.Mode))
 	response := exchangeSequence(t, suite, worker, sequenceInput{lane: "builder", capabilities: fuzzbuilder.Capabilities(suite.Engine),
@@ -250,7 +256,7 @@ func sequenceShape(mode fuzzbuilder.Mode) int {
 // Returns fuzznative.SequenceResponse which holds the helper's observations.
 func exchangeSequence(t *testing.T, suite NativeFuzzSuite, worker *nativeWorker, input sequenceInput) fuzznative.SequenceResponse {
 	t.Helper()
-	ctx, cancel := context.WithTimeoutCause(t.Context(), scaled(databaseInputDeadline), errFuzzInputDeadline)
+	ctx, cancel := withBudget(t.Context(), BudgetInput, errFuzzInputDeadline)
 	defer cancel()
 	database, connection := suite.OpenNative(t)
 	database.SetMaxOpenConns(1)
@@ -303,17 +309,39 @@ func buildSequenceProgram(t *testing.T, suite NativeFuzzSuite, cache *fuzzruntim
 // Returns []emit.GeneratedFile which holds the generated package.
 func sequenceGeneratedFiles(ctx context.Context, t *testing.T, suite NativeFuzzSuite, catalogue sequenceCatalogue, shape int) []emit.GeneratedFile {
 	t.Helper()
-	generator, err := seagull.New(suite.Dialect(), seagull.WithEmitter(modeEmitter(suite, shapeMode(shape))))
-	require.NoError(t, err)
-	input := seagull.Input{Package: "generated", PackagePath: "", Queries: nil, MigrationDir: "migrations", QueryDir: "queries",
-		Migrations: fstest.MapFS{
-			"migrations/001_sequence.up.sql": &fstest.MapFile{Data: []byte(strings.Join(catalogue.schema, "\n"))},
-			"queries/sequence.sql":           &fstest.MapFile{Data: []byte(catalogue.queries)},
-		}}
-	details, err := generator.GenerateDetailed(ctx, input)
-	require.NoError(t, err)
+	details := generateSequence(ctx, t, suite, catalogue, shape)
 	require.NoError(t, details.Result.Err(), "sequence catalogue shape %d", shape)
 	require.Len(t, details.Report.Queries, catalogue.methods, "sequence catalogue did not generate every query")
 	require.NotEmpty(t, details.Result.Files, "sequence catalogue generated no files")
 	return details.Result.Files
+}
+
+// generateSequence runs the public generator for a sequence catalogue.
+//
+// Takes t (*testing.T) which reports failure to construct or run the generator.
+// Takes suite (NativeFuzzSuite) which supplies the dialect and driver.
+// Takes catalogue (sequenceCatalogue) which contains migrations and queries.
+// Takes shape (int) which selects preparation or the dedicated driver.
+//
+// Returns *seagull.DetailedResult which includes any diagnostics the inputs produced.
+func generateSequence(ctx context.Context, t *testing.T, suite NativeFuzzSuite, catalogue sequenceCatalogue, shape int) *seagull.DetailedResult {
+	t.Helper()
+	generator, err := seagull.New(suite.Dialect(), seagull.WithEmitter(modeEmitter(suite, shapeMode(shape))))
+	require.NoError(t, err)
+	input := seagull.Input{
+		AnalysisInput: seagull.AnalysisInput{
+			Queries:      nil,
+			MigrationDir: "migrations",
+			QueryDir:     "queries",
+			Migrations: fstest.MapFS{
+				"migrations/001_sequence.up.sql": &fstest.MapFile{Data: []byte(strings.Join(catalogue.schema, "\n"))},
+				"queries/sequence.sql":           &fstest.MapFile{Data: []byte(catalogue.queries)},
+			},
+		},
+		Package:     "generated",
+		PackagePath: "",
+	}
+	details, err := generator.GenerateDetailed(ctx, input)
+	require.NoError(t, err)
+	return details
 }

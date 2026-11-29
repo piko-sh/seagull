@@ -35,6 +35,17 @@
               }
             }
           ],
+          "Constraints": [
+            {
+              "Columns": [
+                "name"
+              ],
+              "Kind": "unique",
+              "Origin": {
+                "Filename": "001_schema.up.sql"
+              }
+            }
+          ],
           "Name": "categories",
           "Origin": {
             "Filename": "001_schema.up.sql"

@@ -44,8 +44,8 @@ const (
 	// placeholder it leaves to the suite, as the pgx recorder does for a CopyFrom row.
 	recordedValueMark = "\x00"
 
-	// programPrelude declares what every runtime lane program shares: the record of a call,
-	// the run of one call, and how an argument becomes text.
+	// programPrelude declares the record of a call, the run of one call, and how an argument
+	// becomes text, which every runtime lane program shares.
 	programPrelude = `
 type emittestOutcome struct {
 	Package    string              ` + "`json:\"package\"`" + `
@@ -152,23 +152,24 @@ func emittestText(value any) string {
 	// goCommand is the go command, found on PATH.
 	goCommand = "go"
 
-	// laneBuildSettings are the environment settings the program is built with: offline,
-	// with the toolchain at hand, without cgo, and free to complete the program's go.sum.
+	// laneBuildSettings are the environment settings the program is built with, which build
+	// offline, with the toolchain at hand, without cgo, and free to complete the program's
+	// go.sum.
 	laneBuildSettings = "GOFLAGS=-mod=mod GOPROXY=off GOTOOLCHAIN=local CGO_ENABLED=0"
 
 	// mainFile is the program's main file.
 	mainFile = "main.go"
 
-	// maxBuildAttempts bounds how often the program is built: the first build, then one more
-	// after each build failure that names packages to leave out.
+	// maxBuildAttempts bounds how often the program is built, counting the first build, then
+	// one more after each build failure that names packages to leave out.
 	maxBuildAttempts = 2
 
 	// buildFailurePrefix starts the failure of a package the compiler rejected.
 	buildFailurePrefix = "the generated package does not build with the harness:\n"
 )
 
-// recordedValueMarks finds each value mark in recorded SQL: the mark and the value's
-// number.
+// recordedValueMarks finds each value mark in recorded SQL, capturing the mark and the
+// value's number.
 var recordedValueMarks = regexp.MustCompile(recordedValueMark + "([0-9]+)")
 
 // build writes the program and builds it. A package that fails to build is left out with
@@ -196,7 +197,7 @@ func (lane *runtimeLane) build(ctx context.Context, included []*lanePackage) (st
 	return filepath.Join(lane.directory, laneBinary), built, ""
 }
 
-// writeProgram writes the program's module: its manifest, the harness, the harness
+// writeProgram writes the program's module, with its manifest, the harness, the harness
 // modules, the generated packages and the main file.
 //
 // Takes included ([]*lanePackage) which are the packages to build in.
@@ -277,7 +278,7 @@ func (lane *runtimeLane) buildBinary(ctx context.Context) (string, error) {
 }
 
 // excludeFailed marks each package a build failure names as failed, with the compiler's
-// report: the lines after the package's "# path" line, up to the next.
+// report, which is the lines after the package's "# path" line, up to the next.
 //
 // Takes included ([]*lanePackage) which are the packages built.
 // Takes output (string) which is the build's output.
@@ -304,7 +305,7 @@ func excludeFailed(included []*lanePackage, output string) []*lanePackage {
 	return failed
 }
 
-// programSource writes the program's main file: main calls each package's function in
+// programSource writes the program's main file. Its main calls each package's function in
 // turn, and each function calls its package's methods.
 //
 // Takes included ([]*lanePackage) which are the packages to call.

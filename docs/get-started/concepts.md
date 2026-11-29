@@ -25,12 +25,12 @@ A Seagull project contains SQL source, generation settings and a generated Go pa
 
 ## Generation is separate from execution
 
-`generate` builds a catalogue and emits files. `vet` analyses SQL and checks the configured emitter without writing files. `migrate up` changes the database. A generated method sends SQL through the connection you give it. Generating a method does not create its tables in a live database.
+Each command touches a different thing. `generate` builds a catalogue from your migrations and writes Go files, `vet` runs the same analysis and emitter checks without writing anything, and only `migrate up` changes the database. Generating a method therefore does not create its tables in a live database, and the method itself sends SQL through whichever connection you give it.
 
-A SQL error can be a diagnostic without being a Go return error from `Generate`: check both the returned error and `Result.Err()`. At runtime a query can still fail because of constraints, permissions, connectivity, cancellation or concurrent changes.
+A SQL error can be a diagnostic without being a Go return error from `Generate`, so check both the returned error and `Result.Err()`. At runtime a query can still fail because of constraints, permissions, connectivity, cancellation or concurrent changes.
 
 ## Select the right layer
 
-Use the CLI for ordinary projects. Embed the root package, `seagull.sh/seagull`, when integrating generation into another tool. Configure a built-in dialect when your database needs its own name, search path or limits, and implement an `EmitterPort` from `sdk/emit` only when the built-in emitters do not write the Go API you need; see [configure a built-in dialect](../how-to/configure-a-dialect.md) and [write an emitter](../how-to/write-an-emitter.md). Dialects written outside Seagull are not supported yet.
+Use the CLI for ordinary projects. Embed the root package, `seagull.sh/seagull`, when integrating generation into another tool. Configure a built-in dialect when your database needs its own name, search path or limits, and implement an `EmitterPort` from `sdk/emit` only when the built-in emitters do not write the Go API you need. See [configure a built-in dialect](../how-to/configure-a-dialect.md) and [write an emitter](../how-to/write-an-emitter.md). Dialects written outside Seagull are not supported yet.
 
 See [dialects, drivers and emitters](../explanation/dialects-drivers-emitters.md), [project structure](project-structure.md) and the [glossary](../reference/glossary.md).

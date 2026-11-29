@@ -58,6 +58,12 @@ const (
 	// keywordTo separates the converted value from its type in CONVERT.
 	keywordTo = "TO"
 
+	// keywordOffset starts the Martian OFFSET pagination clause.
+	keywordOffset = "OFFSET"
+
+	// keywordFetch starts the Martian FETCH NEXT pagination clause.
+	keywordFetch = "FETCH"
+
 	// symbolComma separates list items.
 	symbolComma = ","
 
@@ -75,12 +81,12 @@ const (
 // implicit alias.
 var reservedWords = []string{
 	keywordAs, keywordFrom, keywordWhere, "ORDER", "BY", "SET", "VALUES", "AND", "OR",
-	keywordNot, "IS", "IN", keywordNull, "ASC", "DESC",
+	keywordNot, "IS", "IN", keywordNull, "ASC", "DESC", keywordOffset, keywordFetch,
 }
 
 // parser builds Martian statements from tokens.
 type parser struct {
-	// input is the text the tokens were read from; their offsets index into it.
+	// input is the text the tokens were read from, and their offsets index into it.
 	input string
 
 	// tokens holds the tokens of the whole input, ending with tokenEnd.
@@ -278,8 +284,8 @@ func (p *parser) parseTableReference() (tableReference, error) {
 	return tableReference{call: nil, table: table, alias: alias}, nil
 }
 
-// parseFromItem reads the item a SELECT reads from: a function call, such as UPPER('a'),
-// or a table, each with an optional alias.
+// parseFromItem reads the item a SELECT reads from, either a function call, such as
+// UPPER('a'), or a table, each with an optional alias.
 //
 // Returns tableReference which is the parsed item.
 // Returns error when the item is malformed.

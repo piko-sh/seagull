@@ -1,0 +1,254 @@
+[
+  {
+    "Command": "many",
+    "Filename": "virtual_columns.sql",
+    "Line": 1,
+    "Name": "NoPartitionValue",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "plain",
+            "Schema": "default"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "Int64",
+          "Width": 64
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "plain",
+        "SourceTable": "plain"
+      },
+      {
+        "Name": "_partition_value",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "unknown"
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: NoPartitionValue, command: many)\nSELECT id, _partition_value FROM plain;",
+    "Template": "SELECT ⟨c0:id⟩, ⟨c1:_partition_value⟩ FROM plain;"
+  },
+  {
+    "Command": "many",
+    "Filename": "virtual_columns.sql",
+    "Line": 4,
+    "Name": "NoPathOnMergeTree",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "plain",
+            "Schema": "default"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "Int64",
+          "Width": 64
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "plain",
+        "SourceTable": "plain"
+      },
+      {
+        "Name": "_path",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "unknown"
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: NoPathOnMergeTree, command: many)\nSELECT id, _path FROM plain;",
+    "Template": "SELECT ⟨c0:id⟩, ⟨c1:_path⟩ FROM plain;"
+  },
+  {
+    "Command": "many",
+    "Filename": "virtual_columns.sql",
+    "Line": 7,
+    "Name": "NoShardOnMergeTree",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "plain",
+            "Schema": "default"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "Int64",
+          "Width": 64
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "plain",
+        "SourceTable": "plain"
+      },
+      {
+        "Name": "_shard_num",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "unknown"
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: NoShardOnMergeTree, command: many)\nSELECT id, _shard_num FROM plain;",
+    "Template": "SELECT ⟨c0:id⟩, ⟨c1:_shard_num⟩ FROM plain;"
+  },
+  {
+    "Command": "many",
+    "Filename": "virtual_columns.sql",
+    "Line": 10,
+    "Name": "NoPartOnMemory",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "cached",
+            "Schema": "default"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "Int64",
+          "Width": 64
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "cached",
+        "SourceTable": "cached"
+      },
+      {
+        "Name": "_part",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "unknown"
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: NoPartOnMemory, command: many)\nSELECT id, _part FROM cached;",
+    "Template": "SELECT ⟨c0:id⟩, ⟨c1:_part⟩ FROM cached;"
+  },
+  {
+    "Command": "many",
+    "Filename": "virtual_columns.sql",
+    "Line": 13,
+    "Name": "NoTableOnNull",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "discarded",
+            "Schema": "default"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "Int64",
+          "Width": 64
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "discarded",
+        "SourceTable": "discarded"
+      },
+      {
+        "Name": "_table",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "unknown"
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: NoTableOnNull, command: many)\nSELECT id, _table FROM discarded;",
+    "Template": "SELECT ⟨c0:id⟩, ⟨c1:_table⟩ FROM discarded;"
+  },
+  {
+    "Command": "many",
+    "Filename": "virtual_columns.sql",
+    "Line": 16,
+    "Name": "NoPartOnFile",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "local_rows",
+            "Schema": "default"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "Int64",
+          "Width": 64
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "local_rows",
+        "SourceTable": "local_rows"
+      },
+      {
+        "Name": "_part",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "unknown"
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: NoPartOnFile, command: many)\nSELECT id, _part FROM local_rows;",
+    "Template": "SELECT ⟨c0:id⟩, ⟨c1:_part⟩ FROM local_rows;"
+  },
+  {
+    "Command": "many",
+    "Filename": "virtual_columns.sql",
+    "Line": 19,
+    "Name": "NoDatabaseOnBuffer",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "buffered",
+            "Schema": "default"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "Int64",
+          "Width": 64
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "buffered",
+        "SourceTable": "buffered"
+      },
+      {
+        "Name": "_database",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "unknown"
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: NoDatabaseOnBuffer, command: many)\nSELECT id, _database FROM buffered;",
+    "Template": "SELECT ⟨c0:id⟩, ⟨c1:_database⟩ FROM buffered;"
+  }
+]

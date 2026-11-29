@@ -118,11 +118,11 @@ var (
 // parsedStatement holds the token slice and classified kind for one top-level SQL
 // statement.
 type parsedStatement struct {
-	// source is the script the statement was read from; token offsets index into it.
+	// source is the script the statement was read from, and token offsets index into it.
 	source string
 
-	// tokens are the lexed tokens that form the statement body; for a statement over the
-	// token budget, only those read before the budget was reached.
+	// tokens are the lexed tokens that form the statement body. For a statement over the
+	// token budget, they are only those read before the budget was reached.
 	tokens []token
 
 	// span is where the statement sits in source, so a statement over the budget can be read
@@ -144,6 +144,10 @@ func (*parsedStatement) IsParsedStatement() {}
 // parser walks a token slice and produces analysis records describing the statement's
 // parameters, derived tables, and other interesting clauses.
 type parser struct {
+	// pagination records whether the query has a row bound and whether it keeps a first
+	// input row.
+	pagination dialectkit.Pagination
+
 	// reservedNames lists the keywords the engine refuses, unquoted, as a table's or a
 	// column's name in a definition.
 	reservedNames dialectkit.ReservedNames
@@ -160,44 +164,51 @@ type parser struct {
 	// constraints, which DROP CONSTRAINT refuses to drop.
 	keyNames []string
 
-	// attributeNames holds the names the column definitions read so far give a DEFAULT or a
-	// COLLATE, which DROP CONSTRAINT drops, leaving the clause.
-	attributeNames []string
+	// attributeNames holds the names the column definitions read so far give a DEFAULT, a
+	// COLLATE or a generated expression, with the column each belongs to, which DROP
+	// CONSTRAINT drops, leaving the clause.
+	attributeNames []ast.ColumnClauseName
+
+	// readingClauses holds the checks, foreign keys and generated columns the definitions
+	// read so far declare, with the columns each reads, which DROP COLUMN refuses to leave
+	// without a column they read.
+	readingClauses []ast.ReadingClause
 
 	// parenthesisIndex answers the enclosing-parenthesis and enclosing-LIKE lookups the
-	// parameter-context scans make; nil until first used.
+	// parameter-context scans make. It is nil until first used.
 	parenthesisIndex *dialectkit.ParenthesisScanIndex
 
 	// groups answers the group, argument-slot and arity lookups the parameter-context scans
-	// make; nil until first used.
+	// make. It is nil until first used.
 	groups *parenthesisGroups
 
 	// likeColumns holds the column each LIKE-style operator's left-hand side names, keyed by
-	// the operator's token index, as the parameter-context scans worked it out; nil until
-	// first used.
+	// the operator's token index, as the parameter-context scans worked it out. It is nil
+	// until first used.
 	likeColumns map[int]*ast.ColumnReference
 
 	// castTypes holds the types placeholders take from the CAST type names the
-	// parameter-context scans read, keyed by the index of the name's first token; nil until
-	// first used.
+	// parameter-context scans read, keyed by the index of the name's first token. It is nil
+	// until first used.
 	castTypes map[int]sqlmodel.SQLType
 
 	// types normalises the type names the statement spells, such as a CAST target, through
-	// the dialect's hooks and extra types; nil resolves through the built-in SQLite rules
-	// alone.
+	// the dialect's hooks and extra types. A nil value resolves through the built-in SQLite
+	// rules alone.
 	types *typeResolver
 
 	// functions is the dialect's function catalogue, which types a placeholder compared with
-	// a call whose result type does not depend on its arguments; nil when the parser was
-	// built outside an engine.
+	// a call whose result type does not depend on its arguments. It is nil when the parser
+	// was built outside an engine.
 	functions *ast.FunctionCatalogue
 
 	// fullTextTables holds the lower-cased names of the catalogue's FTS5 tables, whose
-	// table-named column and table-valued form take a full-text query; nil when unknown.
+	// table-named column and table-valued form take a full-text query. It is nil when
+	// unknown.
 	fullTextTables map[string]bool
 
 	// fullTextSources holds the lower-cased names and aliases by which the FROM clause being
-	// analysed reads an FTS5 table; nil until one is read.
+	// analysed reads an FTS5 table. It is nil until one is read.
 	fullTextSources map[string]bool
 
 	// namedParameterMap remembers the parameter index assigned to each named placeholder for
@@ -215,8 +226,13 @@ type parser struct {
 	scannedSubqueries map[int]*ast.RawQueryAnalysis
 
 	// columnNames holds the names a double-quoted name in the statement may name a column
-	// by, shared with child parsers; nil reads every such name as a column, as for DDL.
+	// by, shared with child parsers. A nil value reads every such name as a column, as for
+	// DDL.
 	columnNames *columnNames
+
+	// indexHints holds the INDEXED BY hints the statement gives, shared with the child
+	// parsers that read its nested queries.
+	indexHints *[]ast.IndexHint
 
 	// warnings maps the offset of the token each warning is about to the warning, shared
 	// with child parsers, so a clause parsed twice warns once.
@@ -249,23 +265,23 @@ type parser struct {
 	rawTableValuedFunctions []ast.RawTableValuedFunctionReference
 
 	// fromOrder receives the names the items of the FROM clause being parsed are visible
-	// under, in order; nil outside a SELECT's FROM clause.
+	// under, in order. It is nil outside a SELECT's FROM clause.
 	fromOrder *[]string
 
 	// parameterReferences collects every observed parameter reference.
-	parameterReferences []ast.RawParameterReference
+	parameterReferences dialectkit.ParameterReferences
 
 	// castTypeStops holds, for each token position, the index of the first ")" or AS after
-	// it, where the search for a CAST's type stops; nil until first used.
+	// it, where the search for a CAST's type stops. It is nil until first used.
 	castTypeStops []int
 
-	// spans records the spans of the top-level statement; it is nil in every other parser,
+	// spans records the spans of the top-level statement. It is nil in every other parser,
 	// so a nested query's clauses are never recorded as the statement's.
 	spans *dialectkit.SpanRecorder
 
 	// clauseExpressions collects the expressions of the clauses parsed so far whose query
 	// has not taken them yet.
-	clauseExpressions []ast.ClauseExpression
+	clauseExpressions dialectkit.ClauseExpressions
 
 	// itemSpans holds the spans of the items of the select list or RETURNING clause parsed
 	// last.
@@ -273,15 +289,19 @@ type parser struct {
 
 	// syntaxError holds the first syntax error met by a parsing step that has no error
 	// return of its own, such as the expression chain. The engine returns it once the
-	// statement has been walked; nil when no such error occurred.
+	// statement has been walked, and it is nil when no such error occurred.
 	syntaxError error
 
-	// Cursor walks the statement's tokens; its keyword matching never treats a delimited
+	// Cursor walks the statement's tokens, and its keyword matching never treats a delimited
 	// identifier as a keyword.
 	dialectkit.Cursor[tokenKind]
 
 	// parameterCount is the highest parameter index assigned so far.
 	parameterCount int
+
+	// indexedTokens counts the tokens the lazily built scan indexes cover. Each index is
+	// built at most once per parser, so tests hold it to linear work.
+	indexedTokens int
 
 	// analysisDepth bounds recursion through analyseSelect across compound branches, CTE
 	// bodies, derived tables, scalar subqueries, and view bodies. Child parsers inherit the
@@ -294,12 +314,12 @@ type parser struct {
 
 	// maxParseDepth is the effective cap for analysisDepth and expressionDepth, which keeps
 	// deeply nested input from overflowing the goroutine stack. The engine sets it from the
-	// dialect and child parsers inherit it; newParser seeds it with
+	// dialect and child parsers inherit it, and newParser seeds it with
 	// dialectkit.DefaultMaxParseDepth.
 	maxParseDepth int
 
-	// aliasStart is the index of the token a select-list item's alias starts at; -1 before
-	// the alias is looked for.
+	// aliasStart is the index of the token a select-list item's alias starts at, or -1
+	// before the alias is looked for.
 	aliasStart int
 
 	// suppressClauses stops clause expressions being recorded, inside a clause whose names
@@ -313,10 +333,6 @@ type parser struct {
 	// endsInValues reports that the arm of a query parsed last is a VALUES list, after which
 	// SQLite takes no ORDER BY or LIMIT.
 	endsInValues bool
-
-	// rowLimited records that the query this parser analyses has a LIMIT, OFFSET or FETCH
-	// clause.
-	rowLimited bool
 }
 
 // newParser creates a parser over the token stream seeded with the default depth cap.
@@ -331,7 +347,8 @@ func newParser(tokens []token) *parser {
 		columnConstraints:       nil,
 		keyNames:                nil,
 		attributeNames:          nil,
-		rowLimited:              false,
+		readingClauses:          nil,
+		pagination:              dialectkit.Pagination{},
 		parenthesisIndex:        nil,
 		groups:                  nil,
 		likeColumns:             nil,
@@ -341,6 +358,7 @@ func newParser(tokens []token) *parser {
 		functions:               nil,
 		fullTextTables:          nil,
 		fullTextSources:         nil,
+		indexHints:              new([]ast.IndexHint),
 		Cursor:                  dialectkit.NewCursor(tokens, tokenIdentifier, tokenEOF),
 		maxParseDepth:           dialectkit.DefaultMaxParseDepth,
 		namedParameterMap:       make(map[string]int),
@@ -358,6 +376,7 @@ func newParser(tokens []token) *parser {
 		itemSpans:               nil,
 		syntaxError:             nil,
 		parameterCount:          0,
+		indexedTokens:           0,
 		analysisDepth:           0,
 		expressionDepth:         0,
 		aliasStart:              -1,
@@ -478,19 +497,6 @@ func (p *parser) recordSyntaxError(err error) {
 	}
 }
 
-// requireEnd checks that the analysis consumed the whole statement, allowing only a
-// trailing semicolon, so tokens the grammar does not understand fail the statement rather
-// than silently dropping the columns and parameters they hold.
-//
-// Returns error which is a dialectkit.ParseError naming the first unparsed token, or nil
-// at the end of the statement.
-func (p *parser) requireEnd() error {
-	for p.Current().Kind == tokenSemicolon {
-		p.Advance()
-	}
-	return p.RequireEnd()
-}
-
 // newChildParser returns a parser over a nested statement's tokens, such as a CTE body,
 // derived table or subquery, that continues this parser's parameter numbering and depth,
 // keeps the numbers its placeholders were registered under, and shares its dialect
@@ -515,6 +521,7 @@ func (p *parser) newChildParser(tokens []token) *parser {
 	child.fullTextSources = maps.Clone(p.fullTextSources)
 	child.columnNames = p.columnNames
 	child.warnings = p.warnings
+	child.indexHints = p.indexHints
 	return child
 }
 
@@ -577,41 +584,12 @@ func (p *parser) registerParameterFromToken(
 	case tokenNamedParameter:
 		number = p.registerNamedParameter(parameterToken, context, columnReference, castType)
 	default:
-		number = p.registerSequentialParameter(context, columnReference, castType)
+		number = p.parameterReferences.AddSequential(&p.parameterCount, context, columnReference, castType).Number
 	}
 	if registered, known := p.placeholderNumbers[parameterToken.Start]; known {
 		return registered
 	}
 	p.placeholderNumbers[parameterToken.Start] = number
-	return number
-}
-
-// registerSequentialParameter assigns the next available index to an anonymous
-// placeholder.
-//
-// Takes context (sqlmodel.ParameterContext) which records where the parameter appears in
-// the statement.
-// Takes columnReference (*ast.ColumnReference) which links the parameter to its target
-// column when known.
-// Takes castType (*sqlmodel.SQLType) which holds an explicit CAST target when present.
-//
-// Returns int which is the newly assigned parameter index.
-func (p *parser) registerSequentialParameter(
-	context sqlmodel.ParameterContext,
-	columnReference *ast.ColumnReference,
-	castType *sqlmodel.SQLType,
-) int {
-	p.parameterCount++
-	number := p.parameterCount
-	p.parameterReferences = append(p.parameterReferences, ast.RawParameterReference{
-		Number:                number,
-		Context:               context,
-		ColumnReference:       columnReference,
-		CastType:              castType,
-		Name:                  "",
-		EnclosingFunctionName: "",
-		ArgumentOrdinal:       0,
-	})
 	return number
 }
 
@@ -633,7 +611,7 @@ func (p *parser) registerNumberedParameter(
 ) int {
 	number, parseError := strconv.Atoi(parameterToken.Value[1:])
 	if parseError != nil || number <= 0 {
-		return p.registerSequentialParameter(context, columnReference, castType)
+		return p.parameterReferences.AddSequential(&p.parameterCount, context, columnReference, castType).Number
 	}
 	p.parameterCount = max(p.parameterCount, number)
 	p.parameterReferences = append(p.parameterReferences, ast.RawParameterReference{
@@ -832,4 +810,25 @@ func classifyWithStatement(tokens []token) statementKind {
 		}
 	}
 	return statementKindSelect
+}
+
+// PrincipalKeyword returns the outer query operation the parser classified, including
+// after a WITH clause.
+//
+// Returns string which names the operation, or empty for a statement of another kind.
+func (statement *parsedStatement) PrincipalKeyword() string {
+	switch statement.kind {
+	case statementKindSelect:
+		return "SELECT"
+	case statementKindInsert:
+		return "INSERT"
+	case statementKindUpdate:
+		return "UPDATE"
+	case statementKindDelete:
+		return "DELETE"
+	case statementKindValues:
+		return "VALUES"
+	default:
+		return ""
+	}
 }

@@ -1,14 +1,14 @@
 ---
 title: Tutorials
-description: Build a task application step by step. The first six lessons use SQLite;
-  then move to PostgreSQL or embed the engine.
+description: Build a task application step by step. The first six lessons use SQLite,
+  and the last two move to PostgreSQL and embed the generator.
 section: Tutorials
 order: 0
 ---
 
 # Tutorials
 
-Build a task application in a disposable practice workspace. The setup supplies the Go module and connection code; you write the SQL and caller a step at a time. The first six lessons use SQLite, then you can try PostgreSQL or embed the generator.
+In these lessons we build a task application in a disposable practice workspace. The setup supplies the Go module and connection code, and we write the SQL and the Go caller a step at a time. The first six lessons use SQLite. The last two move the application to PostgreSQL and embed the generator in a Go tool.
 
 ## Build a task application
 

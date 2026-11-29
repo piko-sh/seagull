@@ -8,6 +8,13 @@
       {
         "Name": "title",
         "Nullable": true,
+        "Origin": {
+          "Column": "title",
+          "Table": {
+            "Name": "notices",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -19,6 +26,13 @@
       {
         "Name": "body",
         "Nullable": true,
+        "Origin": {
+          "Column": "body",
+          "Table": {
+            "Name": "notices",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -52,6 +66,13 @@
       {
         "Name": "title",
         "Nullable": true,
+        "Origin": {
+          "Column": "title",
+          "Table": {
+            "Name": "notices",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -63,6 +84,13 @@
       {
         "Name": "rank",
         "Nullable": true,
+        "Origin": {
+          "Column": "rank",
+          "Table": {
+            "Name": "notices",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "float",
           "EngineName": "real",
@@ -113,6 +141,13 @@
       {
         "Name": "body",
         "Nullable": true,
+        "Origin": {
+          "Column": "body",
+          "Table": {
+            "Name": "notices",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"

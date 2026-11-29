@@ -28,11 +28,11 @@ import (
 )
 
 // ValidateDuplicateNames checks for duplicate query names across all analysed queries,
-// which only a view across every query file can see; per-query diagnostics are the
+// which only a view across every query file can see, while per-query diagnostics are the
 // passes' of DiagnosticAnalyser.
 //
 // Names are compared regardless of letter case and of the underscores between words, as a
-// snake_case name becomes the same method as its PascalCase form: get_user and GetUser
+// snake_case name becomes the same method as its PascalCase form, so get_user and GetUser
 // are duplicates.
 //
 // Takes queries ([]*sqlmodel.AnalysedQuery) which holds the queries to check for

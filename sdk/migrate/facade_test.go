@@ -19,8 +19,11 @@
 package migrate_test
 
 import (
+	"errors"
+	"slices"
 	"testing"
 
+	"seagull.sh/seagull"
 	"seagull.sh/seagull/internal/apitest"
 	"seagull.sh/seagull/sdk/migrate"
 )
@@ -53,7 +56,18 @@ func TestMigrateFacadeAPI(t *testing.T) {
 		"AdvisoryLockSQL": migrate.AdvisoryLockSQL{},
 		"TableLockSQL":    migrate.TableLockSQL{},
 
-		"LockMode": migrate.LockMode(0),
+		"SchemaSession":      migrate.SchemaSession{},
+		"SessionSetting":     migrate.SessionSetting{},
+		"LockProtocol":       migrate.LockProtocol(0),
+		"PostgreSQLAdvisory": migrate.PostgreSQLAdvisory,
+		"PostgreSQLTable":    migrate.PostgreSQLTable,
+		"MySQLAdvisory":      migrate.MySQLAdvisory,
+		"CockroachDBTable":   migrate.CockroachDBTable,
+		"DefaultNamespace":   migrate.DefaultNamespace,
+		"FieldError":         migrate.FieldError{},
+		"CheckNames":         migrate.CheckNames,
+		"LockModeNames":      migrate.LockModeNames,
+		"LockMode":           migrate.LockMode(0),
 
 		"LockAdvisory": migrate.LockAdvisory,
 		"LockTable":    migrate.LockTable,
@@ -152,4 +166,32 @@ func TestMigrateFacadeAPI(t *testing.T) {
 	}
 
 	apitest.Check(t, surface, "facade_test.golden.yaml")
+}
+
+func TestMigrationSettingsVocabulary(t *testing.T) {
+	t.Parallel()
+
+	for _, spelling := range migrate.LockModeNames() {
+		var mode migrate.LockMode
+		if err := mode.UnmarshalText([]byte(spelling)); err != nil || mode.String() != spelling {
+			t.Fatalf("reading %q gave %v, %v", spelling, mode, err)
+		}
+		if err := mode.UnmarshalText([]byte("unknown")); !errors.Is(err, seagull.ErrInvalidConfig) || mode.String() != spelling {
+			t.Fatalf("invalid input changed %q to %v, %v", spelling, mode, err)
+		}
+	}
+	problems := migrate.CheckNames("bad prefix", "bad history")
+	fields := make([]string, 0, len(problems))
+	for _, problem := range problems {
+		if !errors.Is(problem, migrate.ErrInvalidIdentifier) {
+			t.Fatalf("unexpected name error %v", problem)
+		}
+		fields = append(fields, problem.Field)
+	}
+	if !slices.Equal(fields, []string{"Namespace", "HistoryTable"}) {
+		t.Fatalf("name problems for %v", fields)
+	}
+	if problems := migrate.CheckNames(migrate.DefaultNamespace, ""); len(problems) != 0 {
+		t.Fatal(problems)
+	}
 }

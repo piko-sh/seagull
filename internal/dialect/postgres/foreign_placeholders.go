@@ -56,10 +56,15 @@ var (
 // no method parameter and can fail or read a column instead.
 //
 // Takes tokens ([]token) which is the statement's token stream.
+// Takes hints (map[int]struct{}) which holds the offsets of the @ tokens that open an
+// index hint, which are left alone.
 // Takes warnings (*statementWarnings) which receives one warning per such placeholder, in
 // order, while it has room.
-func foreignPlaceholderWarnings(tokens []token, warnings *statementWarnings) {
+func foreignPlaceholderWarnings(tokens []token, hints map[int]struct{}, warnings *statementWarnings) {
 	for index := range tokens {
+		if _, hint := hints[tokens[index].Start]; hint {
+			continue
+		}
 		if isForeignPlaceholder(tokens, index) && warnings.room() {
 			warnings.add(foreignPlaceholderWarning(tokens, index))
 		}
@@ -67,7 +72,8 @@ func foreignPlaceholderWarnings(tokens []token, warnings *statementWarnings) {
 }
 
 // isForeignPlaceholder reports whether the token at index writes a placeholder in another
-// tool's syntax: an @ written right before a name, or a ? where an operand stands.
+// tool's syntax, such as an @ written right before a name, or a ? where an operand
+// stands.
 //
 // Takes tokens ([]token) which is the statement's token stream.
 // Takes index (int) which is the index of the token.
@@ -116,8 +122,8 @@ func writesName(candidate token, after int) bool {
 	return candidate.Kind == tokenIdentifier && !candidate.Quoted && candidate.Start == after
 }
 
-// endsOperand reports whether a token ends an operand: a name other than a keyword an
-// operand follows, a literal, a parameter or a closing bracket.
+// endsOperand reports whether a token ends an operand. Such a token is a name other than
+// a keyword an operand follows, a literal, a parameter or a closing bracket.
 //
 // Takes candidate (token) which is the token.
 //
@@ -144,14 +150,19 @@ func endsOperand(candidate token) bool {
 //
 // Takes err (error) which is the statement's error.
 // Takes tokens ([]token) which is the statement's token stream.
+// Takes hints (map[int]struct{}) which holds the offsets of the @ tokens that open an
+// index hint, which are left alone.
 //
 // Returns error which is the error at the placeholder, or err when it is no syntax error
 // or the statement writes no foreign placeholder.
-func explainForeignPlaceholder(err error, tokens []token) error {
+func explainForeignPlaceholder(err error, tokens []token, hints map[int]struct{}) error {
 	if _, isParseError := errors.AsType[*dialectkit.ParseError](err); !isParseError {
 		return err
 	}
 	for index, current := range tokens {
+		if _, hint := hints[current.Start]; hint {
+			continue
+		}
 		if isForeignPlaceholder(tokens, index) {
 			return dialectkit.NewParseError(current, foreignPlaceholderWarning(tokens, index).Message)
 		}

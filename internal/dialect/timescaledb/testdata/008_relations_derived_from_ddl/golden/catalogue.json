@@ -246,6 +246,13 @@
               "SQLType": {
                 "Category": "text",
                 "EngineName": "text"
+              },
+              "Source": {
+                "Column": "device",
+                "Table": {
+                  "Name": "metrics",
+                  "Schema": "public"
+                }
               }
             }
           ],

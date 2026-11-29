@@ -39,7 +39,7 @@ func (p *parser) parenthesisScanIndex() *dialectkit.ParenthesisScanIndex {
 //
 // Takes index (int) which is the token's position.
 //
-// Returns dialectkit.TokenClass which is the token's role; clause boundaries take
+// Returns dialectkit.TokenClass which is the token's role. Clause boundaries take
 // precedence over pattern operators.
 func (p *parser) classifyScanToken(index int) dialectkit.TokenClass {
 	current := p.Tokens[index]

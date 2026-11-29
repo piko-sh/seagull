@@ -23,10 +23,13 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"reflect"
+	"strings"
+	"testing"
+
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
-	"reflect"
-	"testing"
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 type fakeRows struct {
@@ -84,9 +87,10 @@ func (r *fakeRows) Err() error { return r.endError }
 
 type fakeDB struct {
 	DBTX
-	rows   fakeRows
-	copied [][]any
-	batch  *pgx.Batch
+	rows         fakeRows
+	copied       [][]any
+	batch        *pgx.Batch
+	batchResults fakeBatchResults
 }
 
 func (d *fakeDB) Query(context.Context, string, ...any) (pgx.Rows, error) {
@@ -212,6 +216,20 @@ var ids = func() []int64 {
 	}
 	return v
 }()
+
+func TestLiteralLimitReservesOnlyAfterTheFirstRow(t *testing.T) {
+	db := &fakeDB{}
+	q := New(db)
+	rows, err := q.ListFirstUsers(t.Context())
+	if err != nil || rows != nil {
+		t.Fatalf("empty result: rows=%v err=%v", rows, err)
+	}
+	db.rows.n = 2
+	rows, err = q.ListFirstUsers(t.Context())
+	if err != nil || len(rows) != 2 || cap(rows) != 10 {
+		t.Fatalf("two rows: len=%d cap=%d err=%v", len(rows), cap(rows), err)
+	}
+}
 
 func TestRowsOwnTheirValues(t *testing.T) {
 	db := &fakeDB{rows: fakeRows{n: 1000}}
@@ -363,8 +381,27 @@ func TestGroupedRowsPreserveOrderAndMissingDetails(t *testing.T) {
 	}
 }
 
+func wireUserArguments(types *pgtype.Map, values []any) ([]any, error) {
+	oids := [...]uint32{pgtype.Int8OID, pgtype.TextOID, pgtype.Int4OID}
+	decoded := make([]any, len(values))
+	for index, value := range values {
+		oid := oids[index%len(oids)]
+		encoded, err := types.Encode(oid, pgtype.BinaryFormatCode, value, nil)
+		if err != nil {
+			return nil, err
+		}
+		typ, _ := types.TypeForOID(oid)
+		decoded[index], err = typ.Codec.DecodeValue(types, oid, pgtype.BinaryFormatCode, encoded)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return decoded, nil
+}
+
 func (db *fakeDB) CopyFrom(_ context.Context, _ pgx.Identifier, _ []string, source pgx.CopyFromSource) (int64, error) {
 	var buffer *any
+	types := pgtype.NewMap()
 	for source.Next() {
 		values, err := source.Values()
 		if err != nil {
@@ -374,18 +411,35 @@ func (db *fakeDB) CopyFrom(_ context.Context, _ pgx.Identifier, _ []string, sour
 			return 0, errors.New("CopyFrom allocated another row buffer")
 		}
 		buffer = &values[0]
-		db.copied = append(db.copied, append([]any(nil), values...))
+		row, err := wireUserArguments(types, values)
+		if err != nil {
+			return 0, err
+		}
+		db.copied = append(db.copied, row)
 	}
 	return int64(len(db.copied)), source.Err()
 }
 
-type fakeBatchResults struct{ pgx.BatchResults }
+type fakeBatchResults struct {
+	pgx.BatchResults
+	execErr, closeErr     error
+	execs, failAt, closes int
+}
 
-func (fakeBatchResults) Exec() (pgconn.CommandTag, error) { return pgconn.CommandTag{}, nil }
-func (fakeBatchResults) Close() error                     { return nil }
+func (r *fakeBatchResults) Exec() (pgconn.CommandTag, error) {
+	r.execs++
+	if r.execs == r.failAt {
+		return pgconn.CommandTag{}, r.execErr
+	}
+	return pgconn.CommandTag{}, nil
+}
+func (r *fakeBatchResults) Close() error {
+	r.closes++
+	return r.closeErr
+}
 func (db *fakeDB) SendBatch(_ context.Context, batch *pgx.Batch) pgx.BatchResults {
 	db.batch = batch
-	return fakeBatchResults{}
+	return &db.batchResults
 }
 
 func TestBulkOperationsPreserveEachRowsArguments(t *testing.T) {
@@ -399,11 +453,59 @@ func TestBulkOperationsPreserveEachRowsArguments(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cap(db.batch.QueuedQueries) != 2 || len(db.batch.QueuedQueries) != 2 {
-		t.Fatal("batch capacity differs from input")
+	if len(db.batch.QueuedQueries) != 1 {
+		t.Fatalf("got %d queued statements for two rows", len(db.batch.QueuedQueries))
 	}
-	if db.batch.QueuedQueries[0].Arguments[0] != int64(1) || db.batch.QueuedQueries[1].Arguments[0] != int64(2) {
-		t.Fatal("queued rows share arguments")
+	queued := db.batch.QueuedQueries[0]
+	want := []any{int64(1), "first", int32(10), int64(2), "second", int32(20)}
+	got, err := wireUserArguments(pgtype.NewMap(), queued.Arguments)
+	if err != nil || !reflect.DeepEqual(got, want) || !strings.Contains(queued.SQL, "($1, $2, $3), ($4, $5, $6)") {
+		t.Fatalf("queued statement: %s %v", queued.SQL, queued.Arguments)
+	}
+}
+
+func TestBatchRestartsParametersAndConsumesOneResultPerChunk(t *testing.T) {
+	const rowsPerChunk = 65535 / 3
+	rows := make([]BatchUsersParams, rowsPerChunk+1)
+	for i := range rows {
+		rows[i].ID = int64(i + 1)
+	}
+	db := &fakeDB{}
+	if err := New(db).BatchUsers(t.Context(), rows); err != nil {
+		t.Fatal(err)
+	}
+	if got := len(db.batch.QueuedQueries); got != 2 || db.batchResults.execs != 2 || db.batchResults.closes != 1 {
+		t.Fatalf("queued %d, consumed %d, closed %d", got, db.batchResults.execs, db.batchResults.closes)
+	}
+	first, last := db.batch.QueuedQueries[0], db.batch.QueuedQueries[1]
+	if len(first.Arguments) != 65535 || len(last.Arguments) != 3 {
+		t.Fatalf("unexpected chunk sizes %d and %d", len(first.Arguments), len(last.Arguments))
+	}
+	types := pgtype.NewMap()
+	endRow, err := wireUserArguments(types, first.Arguments[65532:])
+	if err != nil || endRow[0] != int64(rowsPerChunk) || !strings.Contains(first.SQL, "($65533, $65534, $65535)") {
+		t.Fatal("first chunk has the wrong boundary")
+	}
+	lastRow, err := wireUserArguments(types, last.Arguments)
+	if err != nil || lastRow[0] != int64(rowsPerChunk+1) || !strings.Contains(last.SQL, "($1, $2, $3)") || strings.Contains(last.SQL, "$4") {
+		t.Fatalf("last chunk: %s %v", last.SQL, last.Arguments)
+	}
+	statementErr := errors.New("second chunk")
+	closeErr := errors.New("close batch")
+	db.batchResults = fakeBatchResults{failAt: 2, execErr: statementErr, closeErr: closeErr}
+	err = New(db).BatchUsers(t.Context(), rows)
+	if !errors.Is(err, statementErr) || !errors.Is(err, closeErr) || db.batchResults.closes != 1 {
+		t.Fatalf("second chunk and close: %v", err)
+	}
+	db.batchResults = fakeBatchResults{closeErr: closeErr}
+	err = New(db).BatchUsers(t.Context(), rows[:1])
+	if !errors.Is(err, closeErr) || db.batchResults.execs != 1 || db.batchResults.closes != 1 {
+		t.Fatalf("deferred error closing a successful chunk: %v", err)
+	}
+	db.batchResults = fakeBatchResults{}
+	err = New(db).BatchUsers(t.Context(), nil)
+	if err != nil || len(db.batch.QueuedQueries) != 0 || db.batchResults.execs != 0 || db.batchResults.closes != 1 {
+		t.Fatalf("empty batch: %v", err)
 	}
 }
 
@@ -471,3 +573,21 @@ func TestOptionalEmbedsAllocateOnlyForPresentRows(t *testing.T) {
 }
 
 var optionalRowsSink []ListOrderRowsRow
+
+func TestGeneratedLimitReservesOnFirstRow(t *testing.T) {
+	db := &fakeDB{}
+	queries := New(db)
+	for _, tc := range []struct{ rows, bound, want int }{
+		{0, 1000, 0}, {1, 32, 32}, {3, 10000, 256}, {2, 0, 2}, {2, -1, 2},
+	} {
+		db.rows.n = tc.rows
+		page, err := queries.PageUsers(t.Context(), tc.bound)
+		if err != nil || len(page) != tc.rows || cap(page) != tc.want {
+			t.Fatalf("static LIMIT %d with %d rows: len=%d cap=%d err=%v", tc.bound, tc.rows, len(page), cap(page), err)
+		}
+		built, err := queries.SearchUsers().Limit(tc.bound).All(t.Context())
+		if err != nil || len(built) != tc.rows || cap(built) != tc.want {
+			t.Fatalf("builder Limit(%d) with %d rows: len=%d cap=%d err=%v", tc.bound, tc.rows, len(built), cap(built), err)
+		}
+	}
+}

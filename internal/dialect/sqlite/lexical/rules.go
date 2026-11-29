@@ -69,8 +69,8 @@ func Rules() sqllex.Rules {
 	}
 }
 
-// proceduralBlock reports whether a statement can hold a BEGIN ... END body: a CREATE
-// [TEMP | TEMPORARY] TRIGGER.
+// proceduralBlock reports whether a statement is a CREATE [TEMP | TEMPORARY] TRIGGER, the
+// only statement that can hold a BEGIN ... END body.
 //
 // Takes leadingWords ([]string) which holds the statement's upper-cased leading words.
 //
@@ -91,8 +91,8 @@ func proceduralBlock(leadingWords []string) bool {
 	return false
 }
 
-// requiresNoTransaction reports whether a statement cannot run inside a transaction: one
-// that begins with VACUUM.
+// requiresNoTransaction reports whether a statement cannot run inside a transaction,
+// which is one that begins with VACUUM.
 //
 // Takes tokens ([]sqllex.Token) which holds the statement's significant tokens.
 //

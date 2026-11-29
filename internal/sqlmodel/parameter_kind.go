@@ -35,6 +35,6 @@ const (
 	ParameterDirectiveParam
 
 	// ParameterDirectiveSortable defines a sortable input (dynamic ORDER BY) declared with
-	// the standalone sgl.sortable directive; it does not bind a placeholder.
+	// the standalone sgl.sortable directive. It does not bind a placeholder.
 	ParameterDirectiveSortable
 )

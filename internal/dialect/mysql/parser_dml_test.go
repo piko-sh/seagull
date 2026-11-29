@@ -19,6 +19,7 @@
 package mysql
 
 import (
+	"errors"
 	"strconv"
 	"strings"
 	"testing"
@@ -27,6 +28,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"seagull.sh/seagull/internal/dialect/ast"
+	"seagull.sh/seagull/internal/dialect/dialectkit"
 	"seagull.sh/seagull/internal/sqlmodel"
 )
 
@@ -2322,17 +2324,35 @@ func TestAnalyseQuery_InsertReturning(t *testing.T) {
 	})
 }
 
-func TestAnalyseQuery_UpdateMultiColumnSet(t *testing.T) {
+func TestAnalyseQuery_RowValuedAssignmentIsRefused(t *testing.T) {
 	t.Parallel()
 
-	t.Run("update with tuple-style SET clause", func(t *testing.T) {
-		t.Parallel()
-		analysis := analyseQuery(t, "UPDATE users SET (name, email) = (?, ?) WHERE id = 1;")
-		require.NotNil(t, analysis)
-		require.NotEmpty(t, analysis.FromTables)
-		assert.Equal(t, "users", analysis.FromTables[0].Name)
-		require.Len(t, analysis.ParameterReferences, 2)
-	})
+	testCases := []struct {
+		name string
+		sql  string
+	}{
+		{name: "an UPDATE of a list of values", sql: "UPDATE users SET (name, email) = (?, ?) WHERE id = 1"},
+		{name: "an UPDATE from a subquery", sql: "UPDATE users SET (name, email) = (SELECT name, email FROM users LIMIT 1)"},
+		{name: "an UPDATE after a plain assignment", sql: "UPDATE users SET name = ?, (email) = (?)"},
+		{name: "an INSERT ... SET", sql: "INSERT INTO users SET (name, email) = (?, ?)"},
+		{name: "an ON DUPLICATE KEY UPDATE", sql: "INSERT INTO users (id) VALUES (1) ON DUPLICATE KEY UPDATE (name, email) = ('a', 'b')"},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			engine := New()
+			statements, err := engine.ParseStatements(t.Context(), testCase.sql)
+			require.NoError(t, err)
+			require.Len(t, statements, 1)
+			analysis, err := engine.AnalyseQuery(t.Context(), nil, statements[0])
+
+			require.Nil(t, analysis)
+			parseError, ok := errors.AsType[*dialectkit.ParseError](err)
+			require.True(t, ok, "got %v", err)
+			assert.Equal(t, "MySQL assigns one column at a time; write each as column = value", parseError.Message)
+		})
+	}
 }
 
 func TestAnalyseQuery_ForUpdateVariants(t *testing.T) {
@@ -2429,7 +2449,7 @@ func TestAnalyseQuery_JSONArrayElementPath(t *testing.T) {
 	require.Len(t, analysis.OutputColumns, 1)
 }
 
-func TestAnalyseQuery_HasWhereClause(t *testing.T) {
+func TestAnalyseQuery_WhereSpan(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -2452,7 +2472,7 @@ func TestAnalyseQuery_HasWhereClause(t *testing.T) {
 			t.Parallel()
 			analysis := analyseQuery(t, testCase.sql)
 			require.NotNil(t, analysis)
-			assert.Equal(t, testCase.want, analysis.HasWhereClause)
+			assert.Equal(t, testCase.want, analysis.Spans.Where.Known())
 		})
 	}
 }

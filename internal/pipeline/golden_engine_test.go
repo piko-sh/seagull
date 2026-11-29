@@ -169,7 +169,7 @@ func (engine *mockEngine) ParseStatements(_ context.Context, sql string) ([]ast.
 	return results, nil
 }
 
-func (engine *mockEngine) ApplyDDL(_ context.Context, statement ast.ParsedStatement) (*ast.CatalogueMutation, error) {
+func (engine *mockEngine) ApplyDDL(_ context.Context, _ dialect.DDLTypeLookup, statement ast.ParsedStatement) (*ast.SchemaChange, error) {
 	rawIndex, ok := statement.Raw.(mockStatementIndex)
 	if !ok {
 		return nil, fmt.Errorf("mock engine: unexpected statement raw type %T", statement.Raw)
@@ -262,22 +262,26 @@ func (engine *mockEngine) NormaliseTypeName(name string, _ ...int) sqlmodel.SQLT
 
 func (*mockEngine) Info() dialect.Info {
 	return dialect.Info{
-		Comments:              ast.DefaultSQLCommentStyle(),
-		Name:                  "mock",
-		Family:                "mock",
+		Facts: dialect.Facts{
+			Comments:        ast.DefaultSQLCommentStyle(),
+			Name:            "mock",
+			Family:          "mock",
+			Placeholders:    dialect.Placeholders{Sigils: []dialect.PlaceholderSigil{dialect.PlaceholderSigil{Prefix: "$", Suffix: "", TypeSeparator: "", Kind: dialect.PlaceholderNumbered}}, Execution: dialect.PlaceholderSigil{Prefix: "$", Suffix: "", TypeSeparator: "", Kind: dialect.PlaceholderNumbered}, Positional: dialect.PlaceholderSigil{}, NamePrefix: ""},
+			Identifiers:     sqlmodel.IdentifierCase{Unquoted: sqlmodel.IdentifierFoldingNone, Insensitive: true},
+			Returning:       ast.DataChangeInsert | ast.DataChangeUpdate | ast.DataChangeDelete,
+			IdentifierQuote: dialect.IdentifierQuote{Open: `"`, Close: `"`},
+			Drivers:         nil,
+			ToJSON:          "",
+			TextType:        "",
+			Filters:         dialect.FilterSyntax{Operators: nil, JSONPathFunctions: nil},
+			Lists:           dialect.ListSyntax{EmptyMembership: "IN (SELECT NULL WHERE FALSE)", EmptyExclusion: "NOT IN (SELECT NULL WHERE FALSE)"},
+			Pagination:      dialect.PaginationSyntax{Limit: dialect.Affix{Before: "LIMIT ", After: ""}, Offset: dialect.Affix{Before: "OFFSET ", After: ""}},
+			MaxParameters:   0,
+		},
 		SchemaSearchPath:      []string{"public"},
-		Placeholders:          dialect.Placeholders{Sigils: []dialect.PlaceholderSigil{dialect.PlaceholderSigil{Prefix: "$", Suffix: "", TypeSeparator: "", Kind: dialect.PlaceholderNumbered}}, Execution: dialect.PlaceholderSigil{Prefix: "$", Suffix: "", TypeSeparator: "", Kind: dialect.PlaceholderNumbered}, Positional: dialect.PlaceholderSigil{}, NamePrefix: ""},
 		Expressions:           ^ast.ExpressionFeature(0),
-		Identifiers:           sqlmodel.IdentifierCase{Unquoted: sqlmodel.IdentifierFoldingNone, Insensitive: true},
-		Returning:             ast.DataChangeInsert | ast.DataChangeUpdate | ast.DataChangeDelete,
 		AsyncMutations:        false,
 		ScalarFunctionsInFrom: false,
-		IdentifierQuote:       dialect.IdentifierQuote{Open: `"`, Close: `"`},
-		Drivers:               nil,
-		ToJSON:                "",
-		TextType:              "",
-		Filters:               dialect.FilterSyntax{Operators: nil, JSONPathFunctions: nil},
-		MaxParameters:         0,
 	}
 }
 
@@ -434,27 +438,147 @@ func convertColumn(source mockColumn) sqlmodel.Column {
 	}
 }
 
-func convertMutation(source mockMutation) *ast.CatalogueMutation {
-	mutation := &ast.CatalogueMutation{
-		Kind:       parseMutationKind(source.Kind),
-		SchemaName: source.SchemaName,
-		TableName:  source.TableName,
-		ColumnName: source.ColumnName,
-		EnumName:   source.EnumName,
-		EnumValues: source.EnumValues,
-		NewName:    source.NewName,
-		PrimaryKey: source.PrimaryKey,
+func convertMutation(source mockMutation) *ast.SchemaChange {
+	switch parseMutationKind(source.Kind) {
+	case ast.MutationDropTable:
+		return ast.NewDropTable(sqlmodel.TableName{Schema: source.SchemaName, Name: source.TableName}, false)
+	case ast.MutationDropView:
+		return ast.NewDropView(sqlmodel.TableName{Schema: source.SchemaName, Name: source.TableName}, false)
+	case ast.MutationAlterTableRenameTable:
+		return ast.NewSchemaChange(&ast.RenameRelation{
+			AlteredRelation: ast.AlteredRelation{
+				AlterTableTarget: ast.AlterTable(source.SchemaName, source.TableName),
+				TargetKind:       ast.ObjectKindAny,
+			},
+			NewName: source.NewName,
+		})
+	case ast.MutationAlterTableSetSchema:
+		return ast.NewSchemaChange(&ast.MoveRelation{
+			AlteredRelation: ast.AlteredRelation{
+				AlterTableTarget: ast.AlterTable(source.SchemaName, source.TableName),
+				TargetKind:       ast.ObjectKindAny,
+			},
+			NewSchema: source.NewName,
+		})
+	case ast.MutationComment:
+		if source.EnumName != "" {
+			return ast.NewSchemaChange(&ast.Comment{
+				Object: sqlmodel.TableName{Schema: source.SchemaName, Name: source.EnumName},
+				On:     ast.ObjectKindType,
+			})
+		}
+		return ast.NewSchemaChange(&ast.Comment{
+			Object: sqlmodel.TableName{Schema: source.SchemaName, Name: source.TableName},
+			Column: source.ColumnName,
+		})
+	case ast.MutationCreateView:
+		var columns []sqlmodel.Column
+		for _, column := range source.Columns {
+			columns = append(columns, convertColumn(column))
+		}
+		return ast.NewSchemaChange(&ast.CreateView{
+			View:    sqlmodel.TableName{Schema: source.SchemaName, Name: source.TableName},
+			Columns: columns,
+		})
+	case ast.MutationAlterTableAddConstraint:
+		return ast.NewSchemaChange(&ast.AddConstraint{
+			AlterTableTarget: ast.AlterTable(source.SchemaName, source.TableName),
+			PrimaryKey:       source.PrimaryKey,
+		})
+	case ast.MutationAlterTableAddColumn:
+		var columns []sqlmodel.Column
+		for _, c := range source.Columns {
+			columns = append(columns, convertColumn(c))
+		}
+		return ast.NewSchemaChange(&ast.AddColumn{AlterTableTarget: ast.AlterTable(source.SchemaName, source.TableName), Columns: columns})
+	case ast.MutationCreateIndex:
+		return ast.NewSchemaChange(&ast.CreateIndex{
+			Table: sqlmodel.TableName{Schema: source.SchemaName, Name: source.TableName},
+			Index: ast.NewIndex(source.NewName, nil, false, false),
+		})
+	case ast.MutationDropIndex:
+		return ast.NewSchemaChange(&ast.DropIndex{
+			Index: sqlmodel.TableName{Schema: source.SchemaName, Name: source.NewName},
+			Table: sqlmodel.TableName{Schema: source.SchemaName, Name: source.TableName},
+		})
+	case ast.MutationCreateFunction:
+		var definition *ast.FunctionDefinition
+		if source.FunctionSignature != nil {
+			definition = ast.NewFunctionDefinition(convertFunctionSignature(source.TableName, *source.FunctionSignature))
+		}
+		var columns []sqlmodel.Column
+		for _, column := range source.Columns {
+			columns = append(columns, convertColumn(column))
+		}
+		return ast.NewSchemaChange(&ast.CreateFunction{
+			Name:     sqlmodel.TableName{Schema: source.SchemaName, Name: source.TableName},
+			Function: definition,
+			Columns:  columns,
+		})
+	case ast.MutationDropFunction:
+		return ast.NewSchemaChange(&ast.DropFunction{Name: sqlmodel.TableName{Schema: source.SchemaName, Name: source.TableName}})
+	case ast.MutationCreateEnum:
+		return ast.NewSchemaChange(&ast.CreateEnum{
+			Type:   sqlmodel.TableName{Schema: source.SchemaName, Name: source.EnumName},
+			Values: source.EnumValues,
+		})
+	case ast.MutationAlterEnumAddValue:
+		return ast.NewSchemaChange(&ast.AlterEnumAddValue{
+			Type:   sqlmodel.TableName{Schema: source.SchemaName, Name: source.EnumName},
+			Values: source.EnumValues,
+		})
+	case ast.MutationAlterEnumRenameValue:
+		return ast.NewSchemaChange(&ast.AlterEnumRenameValue{
+			Type: sqlmodel.TableName{Schema: source.SchemaName, Name: source.EnumName},
+			From: source.EnumValues[0],
+			To:   source.EnumValues[1],
+		})
+	case ast.MutationDropEnum:
+		return ast.NewSchemaChange(&ast.DropEnum{Type: sqlmodel.TableName{Schema: source.SchemaName, Name: source.EnumName}})
+	case ast.MutationCreateCompositeType:
+		var columns []sqlmodel.Column
+		for _, column := range source.Columns {
+			columns = append(columns, convertColumn(column))
+		}
+		return ast.NewSchemaChange(&ast.CreateCompositeType{
+			Type:   sqlmodel.TableName{Schema: source.SchemaName, Name: source.EnumName},
+			Fields: columns,
+		})
+	case ast.MutationDropType:
+		return ast.NewSchemaChange(&ast.DropType{Type: sqlmodel.TableName{Schema: source.SchemaName, Name: source.EnumName}})
+	case ast.MutationCreateSchema:
+		return ast.NewSchemaChange(&ast.CreateSchema{Name: source.SchemaName})
+	case ast.MutationDropSchema:
+		return ast.NewSchemaChange(&ast.DropSchema{Name: source.SchemaName})
 	}
-
-	for _, column := range source.Columns {
-		mutation.Columns = append(mutation.Columns, convertColumn(column))
+	if parseMutationKind(source.Kind) == ast.MutationCreateExtension {
+		return ast.NewSchemaChange(&ast.CreateExtension{Name: source.TableName, InstallSchema: source.SchemaName})
 	}
-
-	if source.FunctionSignature != nil {
-		mutation.Function = ast.NewFunctionDefinition(convertFunctionSignature(source.TableName, *source.FunctionSignature))
+	if parseMutationKind(source.Kind) == ast.MutationAlterTableDropColumn {
+		return ast.NewSchemaChange(&ast.DropColumn{
+			AlterTableTarget: ast.AlterTable(source.SchemaName, source.TableName),
+			Name:             source.ColumnName,
+		})
 	}
-
-	return mutation
+	if parseMutationKind(source.Kind) == ast.MutationAlterTableRenameColumn {
+		return ast.NewSchemaChange(&ast.RenameColumn{
+			AlterTableTarget: ast.AlterTable(source.SchemaName, source.TableName),
+			From:             source.ColumnName,
+			To:               source.NewName,
+		})
+	}
+	if parseMutationKind(source.Kind) == ast.MutationCreateTable {
+		var columns []sqlmodel.Column
+		for _, c := range source.Columns {
+			columns = append(columns, convertColumn(c))
+		}
+		return ast.NewSchemaChange(&ast.CreateTable{
+			Table:           sqlmodel.TableName{Schema: source.SchemaName, Name: source.TableName},
+			Columns:         columns,
+			RelationStorage: ast.RelationStorage{PrimaryKey: source.PrimaryKey},
+		})
+	}
+	panic("unknown mock schema operation " + source.Kind)
 }
 
 func convertFunctionSignature(name string, source mockFunctionSignature) *sqlmodel.Function {

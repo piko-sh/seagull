@@ -59,3 +59,15 @@ func TestListWritesTheEmptyExclusionForNotIn(t *testing.T) {
 	require.Equal(t, "SELECT id FROM t WHERE id NOT IN (SELECT NULL WHERE 0)", sglSplice(query, sglList(mark, 1, 0)))
 	require.Equal(t, "SELECT id FROM t WHERE id NOT IN (#1,#2)", sglSplice(query, sglList(mark, 1, 2)))
 }
+
+func TestRuntimeStatementWritesSliceMarksAtTheirOriginalOffsets(t *testing.T) {
+	t.Parallel()
+	const sql = "WHERE a IN (#2) AND b = #1"
+	mark := sglListMark{Empty: "IN (SELECT NULL WHERE FALSE)", Operator: 8, Start: 11, End: 15}
+	for _, count := range []int{0, 1, 3} {
+		var statement sglStatement
+		statement.begin(sql, sglListSize(2, count))
+		sglExpandAt(&statement, mark, 2, count)
+		require.Equal(t, sglSplice(sql, sglList(mark, 2, count)), statement.String())
+	}
+}

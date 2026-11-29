@@ -60,7 +60,7 @@ type FunctionCatalogueBuilder struct {
 }
 
 // Integer returns the SQL integer type built-in signatures use for ordinary integer
-// results: INTEGER, a signed 64-bit integer like every SQLite integer.
+// results. That is INTEGER, a signed 64-bit integer like every SQLite integer.
 //
 // Returns sqlmodel.SQLType which is the type.
 func (*FunctionCatalogueBuilder) Integer() sqlmodel.SQLType {
@@ -69,9 +69,10 @@ func (*FunctionCatalogueBuilder) Integer() sqlmodel.SQLType {
 
 // Bigint returns the BIGINT spelling of the 64-bit integer type.
 //
-// It names the results that are genuinely large: count and the window-ranking functions,
-// the connection change counters, last_insert_rowid and unixepoch. The distinct name lets
-// a type override narrow ordinary INTEGER results without narrowing these.
+// It names the results that are genuinely large, such as count and the window-ranking
+// functions, the connection change counters, last_insert_rowid and unixepoch. The
+// distinct name lets a type override narrow ordinary INTEGER results without narrowing
+// these.
 //
 // Returns sqlmodel.SQLType which is the type.
 func (*FunctionCatalogueBuilder) Bigint() sqlmodel.SQLType {
@@ -112,8 +113,8 @@ func (*FunctionCatalogueBuilder) Any() sqlmodel.SQLType {
 // do, and a signature whose line names no NULL behaviour returns NULL when any argument
 // is NULL.
 //
-// Takes spec (*dialectkit.FunctionSpec) which holds the decoded signatures; nil registers
-// none.
+// Takes spec (*dialectkit.FunctionSpec) which holds the decoded signatures. A nil spec
+// registers none.
 func (b *FunctionCatalogueBuilder) registerBuiltinFunctions(spec *dialectkit.FunctionSpec) {
 	spec.Register(dialectkit.FunctionSpecHooks{
 		ResolveType:        specType,
@@ -123,7 +124,7 @@ func (b *FunctionCatalogueBuilder) registerBuiltinFunctions(spec *dialectkit.Fun
 }
 
 // Arg names a single function argument and its SQL type. It aliases the shared toolkit's
-// Arg so call sites keep using the bare name; the registration methods (Add, Args,
+// Arg so call sites keep using the bare name, and the registration methods (Add, Args,
 // NullOnNull, NeverNull, CalledOnNull) are promoted from the embedded shared builder.
 type Arg = dialectkit.Arg
 
@@ -131,8 +132,8 @@ type Arg = dialectkit.Arg
 // without exporting the embedded field.
 type catalogueBuilder = dialectkit.CatalogueBuilder
 
-// buildFunctionCatalogue assembles the SQLite function catalogue: the built-in signatures
-// loadSpec decodes, then any extra functions.
+// buildFunctionCatalogue assembles the SQLite function catalogue from the built-in
+// signatures loadSpec decodes, then any extra functions.
 //
 // Takes loadSpec (func() (*dialectkit.FunctionSpec, error)) which decodes the built-in
 // signatures.
@@ -161,16 +162,17 @@ func buildFunctionCatalogue(
 	return builder.Catalogue, nil
 }
 
-// nullOnNull is the NULL behaviour of a built-in signature whose spec line names none:
-// NULL when any argument is NULL.
+// nullOnNull is the NULL behaviour of a built-in signature whose spec line names none,
+// which is NULL when any argument is NULL.
 //
 // Returns sqlmodel.FunctionNullableBehaviour which is FunctionNullableReturnsNullOnNull.
 func nullOnNull(_ string, _ bool) sqlmodel.FunctionNullableBehaviour {
 	return sqlmodel.FunctionNullableReturnsNullOnNull
 }
 
-// specType resolves a type spelling of builtin_functions.spec: the wildcard spelling to
-// the wildcard type, and every other spelling through SQLite's built-in type normaliser.
+// specType resolves a type spelling of builtin_functions.spec. It resolves the wildcard
+// spelling to the wildcard type, and every other spelling through SQLite's built-in type
+// normaliser.
 //
 // Takes spelling (string) which is the type spelling.
 //

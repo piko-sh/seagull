@@ -10,11 +10,11 @@ order: 680
 
 # Write analytical DuckDB queries
 
-Keep ranking and file-backed analysis in DuckDB SQL, then call the generated methods from Go. Use the first query for the largest landing per harbour; use the second when the input comes from a Parquet file.
+Keep ranking and file-backed analysis in DuckDB SQL, then call the generated methods from Go. The first query finds the largest landing per harbour, and the second shows what to do when the input comes from a Parquet file.
 
 ## Write the analytical projection
 
-In a configured DuckDB project, select the row after computing its window rank:
+In a configured DuckDB project, select the row after computing its window rank.
 
 ```sql
 -- sgl.query(BiggestLandingPerHarbour, many)
@@ -24,7 +24,7 @@ QUALIFY row_number() OVER (PARTITION BY harbour ORDER BY kg DESC) = 1
 ORDER BY harbour;
 ```
 
-For a file-backed relation whose columns the analyser cannot discover, cast the selected values to the types the caller needs:
+For a file-backed relation whose columns the analyser cannot discover, cast the selected values to the types the caller needs.
 
 ```sql
 -- sgl.query(AuctionPrices, many)
@@ -38,7 +38,7 @@ The [migration](../../examples/duckdb/038_duckdb_analytics/db/migrations/0001_la
 
 ## Call with a readable input file
 
-Run `sgl generate`, link DuckDB’s database/sql driver into your application, and construct `store.New(database)`. Read the ranked result:
+Run `sgl generate`, link DuckDB’s database/sql driver into your application, and construct `store.New(database)`. Then read the ranked result.
 
 ```go
 	biggest, err := queries.BiggestLandingPerHarbour(ctx)
@@ -51,7 +51,7 @@ Run `sgl generate`, link DuckDB’s database/sql driver into your application, a
 	}
 ```
 
-For `AuctionPrices`, pass the path to an existing Parquet file as `priceList`:
+For `AuctionPrices`, pass the path to an existing Parquet file as `priceList`.
 
 ```go
 	prices, err := queries.AuctionPrices(ctx, priceList)
@@ -68,7 +68,7 @@ The complete example creates its price-list file before calling the query. Gener
 
 ## Check ranking and file scanning
 
-From the Seagull repository root, run the analytical example:
+From the Seagull repository root, run the analytical example.
 
 ```sh
 cd examples/duckdb/038_duckdb_analytics
@@ -111,6 +111,6 @@ value per boat (landings joined to the Parquet file):
 
 ## Verify external data at execution time
 
-DuckDB runs in process, but its Go driver requires cgo and a C toolchain. Confirm file access and required extensions in the application’s execution environment. A cast tells Seagull the intended result type; the server still validates the value when the query runs.
+DuckDB runs in process, but its Go driver requires cgo and a C toolchain. Confirm file access and required extensions in the application’s execution environment. A cast tells Seagull the intended result type, but the server still validates the value when the query runs.
 
-See the [dialects/duckdb reference](../reference/dialects/duckdb.md) for the complete contract. The [example browser](https://seagull.sh/examples/) exposes other engine variants; use their actual SQL rather than changing only the dialect name.
+See the [dialects/duckdb reference](../reference/dialects/duckdb.md) for the complete contract. The [example browser](https://seagull.sh/examples/) exposes other engine variants. Use their actual SQL rather than changing only the dialect name.

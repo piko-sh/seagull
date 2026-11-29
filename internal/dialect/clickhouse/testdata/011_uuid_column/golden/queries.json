@@ -7,6 +7,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "sessions",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "uuid",
           "EngineName": "UUID"
@@ -17,6 +24,13 @@
       },
       {
         "Name": "user_id",
+        "Origin": {
+          "Column": "user_id",
+          "Table": {
+            "Name": "sessions",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "uuid",
           "EngineName": "UUID"
@@ -27,6 +41,13 @@
       },
       {
         "Name": "created",
+        "Origin": {
+          "Column": "created",
+          "Table": {
+            "Name": "sessions",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "temporal",
           "EngineName": "DateTime",
@@ -44,6 +65,13 @@
         "Kind": "none",
         "Name": "sid",
         "Number": 1,
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "sessions",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "uuid",
           "EngineName": "UUID"

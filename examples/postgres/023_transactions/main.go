@@ -17,8 +17,8 @@
 // strip others of their rights and dignity.
 
 // Command 023_transactions applies its migrations to a PostgreSQL database, then runs the
-// example in example.go: two accounts are opened in one transaction, and two transfers
-// run with RunInTx, one committing and one rolled back by a CHECK constraint.
+// example in example.go. It opens two accounts in one transaction and runs two transfers
+// with RunInTx, one committing and one rolled back by a CHECK constraint.
 //
 // Run it with `go run . -dsn postgres://user:password@localhost:5432/example`, or set
 // DATABASE_URL instead of passing -dsn. Give it an empty database of its own, as the

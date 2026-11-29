@@ -33,6 +33,9 @@
     "ResultShape": {
       "Compound": true
     },
+    "RowShape": {
+      "Compound": true
+    },
     "SQL": "-- sgl.query(name: GetAllUsersUnion, command: many)\nSELECT id, name FROM active_users UNION ALL SELECT id, name FROM archived_users;",
     "Template": "SELECT id, name FROM active_users UNION ALL SELECT id, name FROM archived_users;"
   },
@@ -45,6 +48,13 @@
       {
         "Name": "id",
         "Nullable": true,
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "active_users",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int4",
@@ -57,6 +67,13 @@
       {
         "Name": "name",
         "Nullable": true,
+        "Origin": {
+          "Column": "name",
+          "Table": {
+            "Name": "active_users",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "varchar"
@@ -68,6 +85,9 @@
     ],
     "ReadOnly": true,
     "ResultShape": {
+      "Compound": true
+    },
+    "RowShape": {
       "Compound": true
     },
     "SQL": "-- sgl.query(name: GetCommonUsers, command: many)\nSELECT id, name FROM active_users INTERSECT SELECT id, name FROM archived_users;",
@@ -82,6 +102,13 @@
       {
         "Name": "id",
         "Nullable": true,
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "active_users",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int4",
@@ -94,6 +121,13 @@
       {
         "Name": "name",
         "Nullable": true,
+        "Origin": {
+          "Column": "name",
+          "Table": {
+            "Name": "active_users",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "varchar"
@@ -105,6 +139,9 @@
     ],
     "ReadOnly": true,
     "ResultShape": {
+      "Compound": true
+    },
+    "RowShape": {
       "Compound": true
     },
     "SQL": "-- sgl.query(name: GetActiveOnlyUsers, command: many)\nSELECT id, name FROM active_users EXCEPT SELECT id, name FROM archived_users;",

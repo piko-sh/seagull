@@ -1,0 +1,117 @@
+[
+  {
+    "Command": "many",
+    "Filename": "people.sql",
+    "Line": 1,
+    "Name": "Matches",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "people",
+            "Schema": "public"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int8",
+          "Width": 64
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "people",
+        "SourceTable": "people"
+      },
+      {
+        "Name": "distance",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int4",
+          "Width": 32
+        }
+      },
+      {
+        "Name": "weighted_distance",
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int4",
+          "Width": 32
+        }
+      },
+      {
+        "Name": "bounded_distance",
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int4",
+          "Width": 32
+        }
+      },
+      {
+        "Name": "sound",
+        "SQLType": {
+          "Category": "text",
+          "EngineName": "text"
+        }
+      },
+      {
+        "Name": "likeness",
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int4",
+          "Width": 32
+        }
+      },
+      {
+        "Name": "metaphone_code",
+        "SQLType": {
+          "Category": "text",
+          "EngineName": "text"
+        }
+      },
+      {
+        "Name": "primary_code",
+        "SQLType": {
+          "Category": "text",
+          "EngineName": "text"
+        }
+      },
+      {
+        "Name": "alternative_code",
+        "SQLType": {
+          "Category": "text",
+          "EngineName": "text"
+        }
+      },
+      {
+        "Name": "soundex_codes",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "array",
+          "ElementType": {
+            "Category": "text",
+            "EngineName": "text",
+            "Nullable": true
+          },
+          "EngineName": "text[]"
+        }
+      }
+    ],
+    "Parameters": [
+      {
+        "Context": "function-argument",
+        "Kind": "none",
+        "Name": "p1",
+        "Number": 1,
+        "SQLType": {
+          "Category": "text",
+          "EngineName": "text"
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: Matches, command: many)\nSELECT id,\n       levenshtein(surname, $1) AS distance,\n       levenshtein(surname, 'smith', 1, 2, 3) AS weighted_distance,\n       levenshtein_less_equal(surname, 'smith', 2) AS bounded_distance,\n       soundex(surname) AS sound,\n       difference(surname, 'smith') AS likeness,\n       metaphone(surname, 4) AS metaphone_code,\n       dmetaphone(surname) AS primary_code,\n       dmetaphone_alt(surname) AS alternative_code,\n       daitch_mokotoff(surname) AS soundex_codes\nFROM people;",
+    "Template": "SELECT ⟨c0:id⟩,\\n       ⟨c1 aliased:levenshtein(surname, ⟨p0⟩)⟩ AS distance,\\n       ⟨c2 aliased:levenshtein(surname, 'smith', 1, 2, 3)⟩ AS weighted_distance,\\n       ⟨c3 aliased:levenshtein_less_equal(surname, 'smith', 2)⟩ AS bounded_distance,\\n       ⟨c4 aliased:soundex(surname)⟩ AS sound,\\n       ⟨c5 aliased:difference(surname, 'smith')⟩ AS likeness,\\n       ⟨c6 aliased:metaphone(surname, 4)⟩ AS metaphone_code,\\n       ⟨c7 aliased:dmetaphone(surname)⟩ AS primary_code,\\n       ⟨c8 aliased:dmetaphone_alt(surname)⟩ AS alternative_code,\\n       ⟨c9 aliased:daitch_mokotoff(surname)⟩ AS soundex_codes\\nFROM people;⟨arguments p0⟩"
+  }
+]

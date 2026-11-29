@@ -20,7 +20,7 @@
 // example.go, which migrates it under its own namespace with progress hooks, including a
 // migration that must run outside a transaction, and then applies the seed files.
 //
-// Run it with `go run .`, or `go run . -db chippy.db` to keep the database; a second run
+// Run it with `go run .`, or `go run . -db chippy.db` to keep the database. A second run
 // against the same file applies no migrations and no seeds.
 package main
 

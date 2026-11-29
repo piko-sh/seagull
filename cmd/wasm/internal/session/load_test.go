@@ -192,3 +192,32 @@ func TestLoadRequestReadsADirectoryNamedTwiceOnce(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, request.Files, 4)
 }
+
+func TestLoadRequestGeneratesFromDeclaredSQL(t *testing.T) {
+	t.Parallel()
+
+	for _, schemaPath := range []string{"schema", "schema/items.sql"} {
+		t.Run(schemaPath, func(t *testing.T) {
+			t.Parallel()
+
+			filesystem := fstest.MapFS{
+				"sgl.yaml":                         {Data: []byte("databases:\n  - name: app\n    dialect: sqlite\n    schema_path: " + schemaPath + "\n")},
+				"schema/items.sql":                 {Data: []byte("CREATE TABLE items (id INTEGER NOT NULL);\n")},
+				"db/migrations/0001_ignore.up.sql": {Data: []byte("not SQL")},
+				"db/queries/read.sql":              {Data: []byte("-- sgl.query(ReadItems, many)\nSELECT id FROM items;\n")},
+			}
+			request, err := session.LoadRequest(filesystem)
+			require.NoError(t, err)
+			require.NotContains(t, request.Files, "db/migrations/0001_ignore.up.sql")
+			response := run(t, request.Files, nil)
+			require.True(t, response.OK, response.Error)
+			require.Empty(t, response.Diagnostics)
+			require.Equal(t, schemaPath, response.Config.SchemaPath)
+			require.Contains(t, fileNames(response), "read.sql.go")
+
+			request.Files["schema/items.sql"] += "CREATE TABLE broken (id INTEGER,, name);\n"
+			response = run(t, request.Files, nil)
+			require.Equal(t, "schema/items.sql", findDiagnostic(t, response, "Q010").File)
+		})
+	}
+}

@@ -24,7 +24,7 @@ import (
 	"go/parser"
 	"go/token"
 	"go/types"
-	"slices"
+	"seagull.sh/seagull/internal/testkit/emitfixture"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -35,12 +35,16 @@ import (
 	"seagull.sh/seagull/internal/emit/internal/valuereading"
 	"seagull.sh/seagull/internal/gogen"
 	"seagull.sh/seagull/internal/gogen/helpers"
+	"seagull.sh/seagull/internal/gomodel"
 	"seagull.sh/seagull/internal/sqlmodel"
 )
 
 const chcolStub = `package chcol
 
 type JSON struct{ values map[string]any }
+func (document *JSON) ValuesByPath() map[string]any { return document.values }
+type Variant struct{ value any }
+func (v Variant) Any() any { return v.value }
 
 func (document *JSON) MarshalJSON() ([]byte, error) { return nil, nil }
 `
@@ -69,7 +73,7 @@ func acmeVocabulary() gogen.Vocabulary {
 	return gogen.NewVocabulary(request)
 }
 
-func checkedNames(t *testing.T, files ...sqlmodel.GeneratedFile) []string {
+func checkedNames(t *testing.T, files ...gomodel.GeneratedFile) []string {
 	t.Helper()
 	fileSet := token.NewFileSet()
 	syntax := make([]*ast.File, 0, len(files))
@@ -84,22 +88,12 @@ func checkedNames(t *testing.T, files ...sqlmodel.GeneratedFile) []string {
 	return checked.Scope().Names()
 }
 
-func acmeNames(suffixes ...[]string) []string {
-	concatenated := slices.Concat(suffixes...)
-	listed := make([]string, 0, len(concatenated))
-	for _, suffix := range concatenated {
-		listed = append(listed, "acme"+suffix)
-	}
-	slices.Sort(listed)
-	return listed
-}
-
 func TestRenderCompositesDeclaresOnlyTheReservedHelpers(t *testing.T) {
 	t.Parallel()
 
 	file, err := renderComposites(acmeVocabulary(), "store", compositeParts{documents: false, entries: false})
 	require.NoError(t, err)
-	require.Equal(t, compositesFile, file.Name)
+	require.Equal(t, emitkit.ClickHouseCompositesFile, file.Name)
 	content := string(file.Content)
 	require.Contains(t, content, "package store")
 	require.Contains(t, content, "func acmeScanNativeComposite[T any](dest *T) sql.Scanner {")
@@ -109,8 +103,7 @@ func TestRenderCompositesDeclaresOnlyTheReservedHelpers(t *testing.T) {
 
 	reading, err := valuereading.Render(acmeVocabulary(), "store")
 	require.NoError(t, err)
-	require.Equal(t, acmeNames(compositeHelpers, valuereading.Helpers), checkedNames(t, file, reading),
-		"compositeHelpers lists every declaration of the adapter's file beside the shared readers")
+	emitfixture.CheckDeclarations(t, "plain_composites", checkedNames(t, file, reading))
 }
 
 func TestRenderCompositesReadsJSONDocumentsThroughTheSharedReading(t *testing.T) {
@@ -120,7 +113,7 @@ func TestRenderCompositesReadsJSONDocumentsThroughTheSharedReading(t *testing.T)
 	require.NoError(t, err)
 	documents, err := chvalues.Documents(acmeVocabulary(), "store", helpers.Code{Text: "JSON", Imports: nil})
 	require.NoError(t, err)
-	jsonType := sqlmodel.GeneratedFile{Name: "json.go", Content: []byte("package store\n\ntype JSON []byte\n")}
+	jsonType := gomodel.GeneratedFile{Name: "json.go", Content: []byte("package store\n\ntype JSON []byte\n")}
 	content := string(composites.Content)
 	require.Contains(t, content, "func (scanner *acmeNativeCompositeScanner[T]) DeserializeClickHouseJSON(document *chcol.JSON) error {")
 	require.Contains(t, content, "acmeReadClickHouseDocuments(target, source)")
@@ -130,12 +123,9 @@ func TestRenderCompositesReadsJSONDocumentsThroughTheSharedReading(t *testing.T)
 
 	reading, err := valuereading.Render(acmeVocabulary(), "store")
 	require.NoError(t, err)
-	codec := sqlmodel.GeneratedFile{Name: "codec.go", Content: []byte("package store\n\nfunc acmeJSONMarshal(any) ([]byte, error) { return nil, nil }\n\n" +
+	codec := gomodel.GeneratedFile{Name: "codec.go", Content: []byte("package store\n\nfunc acmeJSONMarshal(any) ([]byte, error) { return nil, nil }\n\n" +
 		"func acmeJSONUnmarshal([]byte, any) error { return nil }\n")}
-	want := append(acmeNames(compositeHelpers, documentHelpers, entriesHelpers, chvalues.DocumentHelpers, valuereading.Helpers), "JSON",
-		"acmeJSONMarshal", "acmeJSONUnmarshal")
-	slices.Sort(want)
-	require.Equal(t, want, checkedNames(t, composites, documents, reading, jsonType, codec), "the helper lists name every declaration of the files")
+	emitfixture.CheckDeclarations(t, "composites", checkedNames(t, composites, documents, reading, jsonType, codec))
 }
 
 func TestColumnReadingConvertsTheValuesTheDriverReadsInGoTypesOfItsOwn(t *testing.T) {
@@ -209,12 +199,11 @@ func TestColumnReadingConvertsTheValuesTheDriverReadsInGoTypesOfItsOwn(t *testin
 		{name: "an array of unnamed tuples holding an address", sqlType: arrayOf(unnamedOf(integer, address)), want: gogen.ColumnReadAsIs},
 		{name: "a named tuple of plain values", sqlType: namedOf(integer, text), want: gogen.ColumnReadAsIs},
 	}
-	driver := &nativeDriver{}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
 
-			require.Equal(t, testCase.want, driver.ColumnReading(testCase.sqlType))
+			require.Equal(t, testCase.want, columnReading(testCase.sqlType))
 		})
 	}
 }
@@ -241,12 +230,11 @@ func TestColumnReadingReadsValuesOfUnknownTypeThroughTheConversion(t *testing.T)
 			StructFields: []sqlmodel.StructField{{Name: "1", Positional: true, SQLType: unknown}}}, want: gogen.ColumnReadAsIs},
 		{name: "text", sqlType: text, want: gogen.ColumnReadAsIs},
 	}
-	driver := &nativeDriver{}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
 
-			require.Equal(t, testCase.want, driver.ColumnReading(testCase.sqlType))
+			require.Equal(t, testCase.want, columnReading(testCase.sqlType))
 		})
 	}
 }
@@ -309,9 +297,9 @@ func TestColumnReadingReadsEveryJSONDocumentThroughTheConversion(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
 
-			require.Equal(t, testCase.want, driver.ColumnReading(testCase.sqlType))
+			require.Equal(t, testCase.want, columnReading(testCase.sqlType))
 			if testCase.raw != "" {
-				require.Equal(t, testCase.raw, emitkit.NewFileImports(&emit.Naming{}).Type(driver.RawType(testCase.sqlType)))
+				require.Equal(t, testCase.raw, emitkit.NewFileImports(&emit.Naming{}).Type(driver.rawType(testCase.sqlType)))
 			}
 		})
 	}

@@ -29,6 +29,7 @@ import (
 
 	"seagull.sh/seagull/internal/app"
 	"seagull.sh/seagull/internal/diag"
+	"seagull.sh/seagull/internal/dialect"
 	"seagull.sh/seagull/internal/dialect/ast"
 	"seagull.sh/seagull/internal/dialect/dialectkit"
 	"seagull.sh/seagull/internal/dialect/dialects"
@@ -132,7 +133,9 @@ func TestReturningOptionDecidesWhetherTheClauseIsReported(t *testing.T) {
 				"migrations/001_items.up.sql": &fstest.MapFile{Data: []byte("CREATE TABLE items (id INT PRIMARY KEY, name VARCHAR(255));")},
 				"queries/items.sql":           &fstest.MapFile{Data: []byte("-- sgl.query(ChangeItem, one)\n" + testCase.query)},
 			}
-			report, err := generator.Vet(t.Context(), app.Input{Migrations: files, MigrationDir: "migrations", QueryDir: "queries"})
+			report, err := generator.Preflight(t.Context(), app.Input{
+				AnalysisInput: app.AnalysisInput{Migrations: files, MigrationDir: "migrations", QueryDir: "queries"},
+			})
 			require.NoError(t, err)
 
 			reported := slices.ContainsFunc(report.Diagnostics, func(diagnostic diag.SourceError) bool {
@@ -276,6 +279,47 @@ func TestNewPassesTheSearchPathToThePostgresFamily(t *testing.T) {
 	}
 }
 
+func TestNewPassesTheServerVersionToEveryDialect(t *testing.T) {
+	t.Parallel()
+
+	testCases := []struct {
+		name     string
+		version  string
+		want     dialect.ServerVersion
+		fallback dialect.ServerVersion
+	}{
+		{name: "postgres", version: "16.4", want: dialect.ServerVersion{Major: 16, Minor: 4, Patch: 0}, fallback: dialect.ServerVersion{Major: 18, Minor: 0, Patch: 0}},
+		{name: "cockroachdb", version: "26.1", want: dialect.ServerVersion{Major: 26, Minor: 1, Patch: 0}, fallback: dialect.ServerVersion{Major: 26, Minor: 4, Patch: 0}},
+		{name: "timescaledb", version: "17", want: dialect.ServerVersion{Major: 17, Minor: 0, Patch: 0}, fallback: dialect.ServerVersion{Major: 18, Minor: 0, Patch: 0}},
+		{name: "mysql", version: "8.4", want: dialect.ServerVersion{Major: 8, Minor: 4, Patch: 0}, fallback: dialect.ServerVersion{Major: 9, Minor: 7, Patch: 4}},
+		{name: "mariadb", version: "11.4.5", want: dialect.ServerVersion{Major: 11, Minor: 4, Patch: 5}, fallback: dialect.ServerVersion{Major: 12, Minor: 3, Patch: 3}},
+		{name: "sqlite", version: "3.45", want: dialect.ServerVersion{Major: 3, Minor: 45, Patch: 0}, fallback: dialect.ServerVersion{Major: 3, Minor: 54, Patch: 1}},
+		{name: "duckdb", version: "2.1", want: dialect.ServerVersion{Major: 2, Minor: 1, Patch: 0}, fallback: dialect.ServerVersion{Major: 2, Minor: 0, Patch: 0}},
+		{name: "clickhouse", version: "26.3", want: dialect.ServerVersion{Major: 26, Minor: 3, Patch: 0}, fallback: dialect.ServerVersion{Major: 26, Minor: 8, Patch: 0}},
+	}
+	require.Len(t, testCases, len(dialects.Names()), "every dialect takes a server version")
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			built, err := dialects.New(testCase.name, dialects.Options{ServerVersion: testCase.version})
+			require.NoError(t, err)
+			assert.Equal(t, testCase.want, built.Info().ServerVersion)
+
+			fallback, err := dialects.New(testCase.name, dialects.Options{})
+			require.NoError(t, err)
+			assert.Equal(t, testCase.fallback, fallback.Info().ServerVersion, "no server version assumes the newest release")
+
+			_, err = dialects.New(testCase.name, dialects.Options{ServerVersion: "1.0"})
+			refused := dialects.OptionErrors(err)
+			require.Len(t, refused, 1)
+			assert.Equal(t, "ServerVersion", refused[0].Option)
+			assert.Equal(t, "1.0", refused[0].Text)
+			assert.NotEmpty(t, refused[0].Supported)
+		})
+	}
+}
+
 func TestNewRejectsUnknownName(t *testing.T) {
 	t.Parallel()
 
@@ -314,6 +358,10 @@ func TestNewRejectsInvalidOptions(t *testing.T) {
 		{name: "ansi_quotes outside the mysql family", dialect: "postgres", options: dialects.Options{ANSIQuotes: &enabled}, message: "ANSIQuotes"},
 		{name: "search_path outside the postgres family", dialect: "mysql", options: dialects.Options{SearchPath: []string{"shop"}},
 			message: "SearchPath"},
+		{name: "a server version before the oldest", dialect: "mysql", options: dialects.Options{ServerVersion: "8.0"},
+			message: `ServerVersion must be a mysql release the dialect supports, 8.4 to 9.x, got "8.0"`},
+		{name: "a server version that is no release", dialect: "sqlite", options: dialects.Options{ServerVersion: "3.54.1-x"},
+			message: `ServerVersion must be a sqlite release the dialect supports, 3.0 or later, got "3.54.1-x"`},
 	}
 	for _, testCase := range cases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -355,6 +403,9 @@ func TestNewNamesEveryOptionItRefuses(t *testing.T) {
 		{name: "an option of three dialects", dialect: "sqlite", options: dialects.Options{SearchPath: []string{"shop"}},
 			message:   "invalid dialect option: invalid configuration: SearchPath applies to postgres, cockroachdb and timescaledb, not sqlite",
 			described: []string{"search_path applies to postgres, cockroachdb and timescaledb, not sqlite"}},
+		{name: "a server version the dialect does not support", dialect: "mariadb", options: dialects.Options{ServerVersion: "8.4"},
+			message:   `invalid dialect option: invalid configuration: ServerVersion must be a mariadb release the dialect supports, 11.4 to 12.x, got "8.4"`,
+			described: []string{`server_version must be a mariadb release the dialect supports, 11.4 to 12.x, got "8.4"`}},
 		{name: "a name of another family", dialect: "clickhouse", options: dialects.Options{Name: "sqlite"},
 			message: "invalid dialect option: invalid configuration: Name must not name a built-in dialect of another family than " +
 				`clickhouse, got "sqlite"`,
@@ -440,7 +491,51 @@ func snakeCase(name string) string {
 	words := map[string]string{
 		"MaxParseDepth": "max_parse_depth", "MaxTokensPerStatement": "max_tokens_per_statement", "MaxTypeParseDepth": "max_type_parse_depth",
 		"Returning": "returning", "JoinUseNulls": "join_use_nulls", "GroupByUseNulls": "group_by_use_nulls", "ANSIQuotes": "ansi_quotes",
-		"SearchPath": "search_path", "Name": "name",
+		"SearchPath": "search_path", "Name": "name", "ServerVersion": "server_version",
 	}
 	return words[name]
+}
+
+func TestServerInfoSurvivesARenamedDialect(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, family, oldest, assumed, supported string
+	}{
+		{"postgres", "postgres", "15.0", "18.0", "15.0 to 18.x"},
+		{"timescaledb", "postgres", "15.0", "18.0", "15.0 to 18.x"},
+		{"cockroachdb", "postgres", "26.0", "26.4", "26.0 or later"},
+		{"mysql", "mysql", "8.4", "9.7.4", "8.4 to 9.x"},
+		{"mariadb", "mysql", "11.4", "12.3.3", "11.4 to 12.x"},
+		{"sqlite", "sqlite", "3.0", "3.54.1", "3.0 or later"},
+		{"duckdb", "duckdb", "2.0", "2.0", "2.0 or later"},
+		{"clickhouse", "clickhouse", "26.0", "26.8", "26.0 or later"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			standard, err := dialects.New(tc.name, dialects.Options{})
+			require.NoError(t, err)
+			policy := standard.Info().ServerVersions
+			require.Equal(t, tc.assumed, standard.Info().ServerVersion.String())
+			require.Equal(t, tc.supported, policy.String())
+			renamed, err := dialects.New(tc.name, dialects.Options{Name: "acme", ServerVersion: tc.oldest})
+			require.NoError(t, err)
+			info := renamed.Info()
+			require.Equal(t, "acme", info.Name)
+			require.Equal(t, tc.family, info.Family)
+			require.Equal(t, tc.oldest, info.ServerVersion.String())
+			require.Equal(t, policy, info.ServerVersions)
+			_, err = dialects.New(tc.name, dialects.Options{Name: "acme", ServerVersion: "0.1"})
+			require.ErrorContains(t, err, tc.supported)
+		})
+	}
+}
+
+func TestASameFamilyAliasKeepsTheOriginalServerRange(t *testing.T) {
+	t.Parallel()
+	engine, err := dialects.New("postgres", dialects.Options{Name: "cockroachdb", ServerVersion: "15"})
+	require.NoError(t, err)
+	info := engine.Info()
+	require.Equal(t, "cockroachdb", info.Name)
+	require.Equal(t, "15.0", info.ServerVersion.String())
+	require.Equal(t, "15.0 to 18.x", info.ServerVersions.String())
 }

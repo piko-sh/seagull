@@ -22,6 +22,8 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+
+	"seagull.sh/seagull/internal/testkit/engineprofile"
 )
 
 const (
@@ -144,7 +146,7 @@ func operationView(state *history, chosen choice) []string {
 	case kind == KindView:
 		state.cover(featureView)
 		return []string{"CREATE VIEW " + name + " AS " + selection}
-	case state.engine == engineClickHouse:
+	case state.engine == engineprofile.ClickHouse:
 		state.cover(featureMaterialised)
 		return []string{"CREATE MATERIALIZED VIEW " + name + mergeTree + orderByID + " AS " + selection}
 	default:
@@ -162,7 +164,7 @@ func operationView(state *history, chosen choice) []string {
 //
 // Returns string which is the statement.
 func dropView(engine string, target *relation) string {
-	if target.kind == KindView || engine == engineClickHouse {
+	if target.kind == KindView || engine == engineprofile.ClickHouse {
 		return "DROP VIEW " + target.name
 	}
 	return "DROP MATERIALIZED VIEW " + target.name

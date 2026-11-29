@@ -7,6 +7,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "t",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "UInt64",
@@ -19,6 +26,13 @@
       },
       {
         "Name": "val",
+        "Origin": {
+          "Column": "val",
+          "Table": {
+            "Name": "t",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "UInt64",
@@ -32,11 +46,17 @@
       {
         "Name": "prev_val",
         "SQLType": {
-          "Category": "unknown"
+          "Category": "integer",
+          "EngineName": "UInt64",
+          "Unsigned": true,
+          "Width": 64
         }
       }
     ],
     "ReadOnly": true,
+    "RowShape": {
+      "ItemsShapeRows": true
+    },
     "SQL": "-- sgl.query(Sequential, many)\nSELECT id, val, lag(val) OVER (ORDER BY ts) AS prev_val FROM t;",
     "Template": "SELECT ⟨c0:id⟩, ⟨c1:val⟩, ⟨c2 aliased:lag(val) OVER (ORDER BY ts)⟩ AS prev_val FROM t;"
   }

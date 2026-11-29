@@ -1,0 +1,11 @@
+[
+  {
+    "Code": "Q010",
+    "Column": 1,
+    "Filename": "001_schema.up.sql",
+    "Line": 5,
+    "Message": "cannot create an index on view order_totals, as only a table or a materialized view can carry one",
+    "Origin": "migration",
+    "Severity": "error"
+  }
+]

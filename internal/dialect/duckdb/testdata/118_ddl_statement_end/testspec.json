@@ -1,0 +1,4 @@
+{
+  "description": "The parts DuckDB takes in a DDL statement are read to the statement's end: INSTALL ... FROM, LOAD, a sequence's options, a type named by a STRUCT and DROP ... CASCADE.",
+  "expectedDiagnosticCount": 0
+}

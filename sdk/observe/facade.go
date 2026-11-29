@@ -71,6 +71,10 @@ const (
 	// StageMigrateDown covers rolling migrations back.
 	StageMigrateDown = observe.StageMigrateDown
 
+	// StageMigrateTo covers bringing the database to a target version, rolling back and
+	// applying under one lock.
+	StageMigrateTo = observe.StageMigrateTo
+
 	// StageMigrateStatus covers reporting the state of every migration.
 	StageMigrateStatus = observe.StageMigrateStatus
 
@@ -135,13 +139,12 @@ func SystemClock() Clock {
 }
 
 // ContextWithObserver returns a copy of ctx carrying observer, so every stage run under
-// the returned context reports to it. It suits an observer per request or per run; an
+// the returned context reports to it. It suits an observer per request or per run, but an
 // observer set with seagull.WithObserver or migrate.WithObserver takes precedence.
 //
-// Passing a nil observer returns ctx unchanged.
-//
-// Takes ctx (context.Context) which is the parent context; nil starts from
+// Passing a nil observer returns ctx unchanged, and a nil ctx starts from
 // context.Background.
+//
 // Takes observer (ObserverPort) which receives the stages run under the returned context.
 //
 // Returns context.Context which carries the observer.

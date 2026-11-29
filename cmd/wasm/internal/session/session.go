@@ -19,7 +19,9 @@
 package session
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -33,14 +35,15 @@ import (
 	"seagull.sh/seagull"
 	"seagull.sh/seagull/cmd/internal/assemble"
 	"seagull.sh/seagull/internal/logging"
-	"seagull.sh/seagull/sdk/dialect"
+	"seagull.sh/seagull/sdk/analysis"
+	"seagull.sh/seagull/sdk/emit"
 	"seagull.sh/seagull/sdk/observe"
 )
 
 const (
 	// ProtocolVersion is the version of the Request and Response shapes. A request may leave
 	// V at zero to mean this version.
-	ProtocolVersion = 1
+	ProtocolVersion = 2
 
 	// MaxFiles is the most files one request may hold.
 	MaxFiles = 64
@@ -64,86 +67,33 @@ const (
 	runOperation = "playground run"
 )
 
-// Request is one playground run: the project's files and any settings the playground
-// applies on top of its sgl.yaml.
+// Request is one playground run, holding the project's files and any settings the
+// playground applies on top of its sgl.yaml.
 type Request struct {
 	// Files maps slash-separated paths relative to the project root, such as
 	// "db/queries/tasks.sql", to file contents.
 	Files map[string]string `json:"files"`
 
-	// Override holds settings applied on top of sgl.yaml.
-	Override Override `json:"override"`
+	// Settings supplies fields of the first database using their sgl.yaml keys.
+	Settings json.RawMessage `json:"settings,omitempty"`
 
-	// V is the protocol version; zero means ProtocolVersion.
+	// V is the protocol version, and zero means ProtocolVersion.
 	V int `json:"v"`
+
+	// SkipFailingQueries enables generation for queries without an error.
+	SkipFailingQueries bool `json:"skip_failing_queries,omitempty"`
 }
 
-// Override holds playground settings applied over sgl.yaml, with zero fields keeping
-// configured values. Options unsupported by the selected dialect are omitted with a
-// warning.
-type Override struct {
-	// Prepared, when set, replaces go.prepared.
-	Prepared *bool `json:"prepared,omitempty"`
-
-	// SkipFailingQueries, when set to true, generates the queries without an error of their
-	// own and leaves out those with one, as sgl generate does, rather than generating
-	// nothing while any query has an error.
-	SkipFailingQueries *bool `json:"skipFailingQueries,omitempty"`
-
-	// GroupByUseNulls, when set, replaces dialect_options.group_by_use_nulls (ClickHouse).
-	GroupByUseNulls *bool `json:"groupByUseNulls,omitempty"`
-
-	// ANSIQuotes, when set, replaces dialect_options.ansi_quotes (MySQL and MariaDB).
-	ANSIQuotes *bool `json:"ansiQuotes,omitempty"`
-
-	// NonNullElements, when set, replaces go.types.non_null_elements.
-	NonNullElements *bool `json:"nonNullElements,omitempty"`
-
-	// KeepStars, when set, replaces go.keep_stars.
-	KeepStars *bool `json:"keepStars,omitempty"`
-
-	// Interface, when set, replaces go.interface.enabled.
-	Interface *bool `json:"interface,omitempty"`
-
-	// JSONOmitEmpty, when set, replaces go.json_tags.omitempty.
-	JSONOmitEmpty *bool `json:"jsonOmitEmpty,omitempty"`
-
-	// JSONOmit, when set, replaces go.json_tags.omit.
-	JSONOmit *bool `json:"jsonOmit,omitempty"`
-
-	// EmptySlices, when set, replaces go.empty_slices.
-	EmptySlices *bool `json:"emptySlices,omitempty"`
-
-	// DocComments, when set, replaces go.doc_comments.
-	DocComments *bool `json:"docComments,omitempty"`
-
-	// ReuseModels, when set, replaces go.reuse_models.
-	ReuseModels *bool `json:"reuseModels,omitempty"`
-
-	// WrapErrors, when set, replaces go.wrap_errors.
-	WrapErrors *bool `json:"wrapErrors,omitempty"`
-
-	// StructTags, when not nil, replaces go.struct_tags.
-	StructTags map[string]string `json:"structTags,omitempty"`
-
-	// PackageNames, when not nil, replaces go.types.package_names.
-	PackageNames map[string]string `json:"packageNames,omitempty"`
-
-	// Dialect, when set, replaces the database's dialect.
-	Dialect string `json:"dialect,omitempty"`
-
-	// Driver, when set, replaces go.driver.
-	Driver string `json:"driver,omitempty"`
-
-	// InterfaceName, when set, replaces go.interface.name.
-	InterfaceName string `json:"interfaceName,omitempty"`
-
-	// JSONCase, when set, replaces go.json_tags.case: snake, camel or pascal.
-	JSONCase string `json:"jsonCase,omitempty"`
-
-	// SearchPath, when not nil, replaces dialect_options.search_path (PostgreSQL,
-	// CockroachDB and TimescaleDB).
-	SearchPath []string `json:"searchPath,omitempty"`
+// UnmarshalJSON reads the request and reports unrecognised protocol fields.
+//
+// Takes data ([]byte) which contains the JSON request.
+//
+// Returns error when decoding fails, including for an unknown field.
+func (r *Request) UnmarshalJSON(data []byte) error {
+	type wire Request
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.DisallowUnknownFields()
+	return decoder.Decode((*wire)(r))
 }
 
 // passes holds the outcome of the three passes of one run.
@@ -151,11 +101,14 @@ type passes struct {
 	// result is the outcome of Generate.
 	result *seagull.Result
 
-	// report is the outcome of Vet.
-	report *seagull.Report
+	// analysis is the SQL product before any generation checks.
+	analysis *analysis.Analysis
 
-	// catalogue is the schema catalogue.
-	catalogue *dialect.Catalogue
+	// namedRows indexes the generated row declarations by query name.
+	namedRows map[string]string
+
+	// names holds the final emitted query names.
+	names map[string]emit.QueryNaming
 }
 
 // Run generates, vets and catalogues a project held in memory.
@@ -167,7 +120,7 @@ type passes struct {
 // Takes request (Request) which holds the project's files and overrides.
 //
 // Returns Response which is ready to encode as JSON. OK is true when the run completed,
-// even when diagnostics stopped code generation; it is false, with Error set, when the
+// even when diagnostics stopped code generation. It is false, with Error set, when the
 // request or its configuration cannot be used or the run fails.
 func Run(ctx context.Context, request Request) Response {
 	return runWithClock(ctx, request, observe.SystemClock())
@@ -187,7 +140,7 @@ func runWithClock(ctx context.Context, request Request, clock observe.Clock) Res
 
 // guarded runs work, setting the response's duration from clock and turning a panic in
 // work into an internal failure. The panic's stack is logged once through the logger ctx
-// carries; the response says only what panicked.
+// carries, and the response says only what panicked.
 //
 // Takes clock (observe.Clock) which times the work.
 // Takes work (func() Response) which is the run.
@@ -221,7 +174,7 @@ func run(ctx context.Context, request Request, clock observe.Clock) Response {
 	if err != nil {
 		return failure(err, nil)
 	}
-	resolved, err := resolveProject(files, request.Override)
+	resolved, err := resolveProject(files, request)
 	if err != nil {
 		return failure(err, nil)
 	}
@@ -251,7 +204,13 @@ func execute(ctx context.Context, built *generator, timer *assemble.StageTimer) 
 	if err != nil {
 		return nil, err
 	}
-	return &passes{result: details.Result, report: details.Report, catalogue: details.Catalogue}, nil
+	rows := make(map[string]string)
+	for _, query := range details.Report.Queries {
+		if query.RowType != "" {
+			rows[query.Name] = query.RowType
+		}
+	}
+	return &passes{result: details.Result, analysis: details.Analysis, namedRows: rows, names: details.QueryNames}, nil
 }
 
 // checkFiles checks a request's files against the limits and normalises their paths.

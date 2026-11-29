@@ -120,9 +120,9 @@ regexp_instr(expression text, pattern text, position int?, occurrence int?, retu
 regexp_substr(expression text, pattern text, position int?, occurrence int?, match_type text?) text called-on-null
 regexp_replace(expression text, pattern text, replacement text, position int?, occurrence int?, match_type text?) text
 
-md5(string text) text
-sha1(string text) text
-sha(string text) text
+md5(string text) text removed-in=9.0
+sha1(string text) text removed-in=9.0
+sha(string text) text removed-in=9.0
 sha2(string text, hash_length int) text called-on-null
 to_base64(string text) text
 from_base64(string text) varbinary called-on-null
@@ -173,7 +173,7 @@ weekofyear(date date) int
 microsecond(time time) int
 to_days(date date) int
 to_seconds(date datetime) bigint
-from_days(days int) date
+from_days(days int) any
 time_to_sec(time time) bigint
 sec_to_time(seconds bigint) time
 timestamp(expression datetime) datetime
@@ -195,7 +195,7 @@ unix_timestamp() bigint called-on-null
 unix_timestamp(date datetime) any
 
 datediff(expr1 date, expr2 date) int
-timediff(expr1 time, expr2 time) time
+timediff(expr1 time, expr2 time) any
 timestampdiff(unit text, expr1 datetime, expr2 datetime) bigint
 timestampadd(unit text, interval int, datetime datetime) any
 date_add(date datetime, interval any) any
@@ -250,13 +250,13 @@ json_objectagg(key text, value any) json called-on-null aggregate
 count() bigint never-null aggregate
 count(x any) bigint never-null aggregate variadic=1
 sum(x any) any called-on-null aggregate
-avg(x any) any called-on-null aggregate
-min(x any) any called-on-null aggregate
-max(x any) any called-on-null aggregate
+avg(x any) any null-without-values aggregate
+min(x any) any null-without-values aggregate return-type-from=1
+max(x any) any null-without-values aggregate return-type-from=1
 group_concat(expression any) text called-on-null aggregate
-bit_and(x any) any called-on-null aggregate
-bit_or(x any) any called-on-null aggregate
-bit_xor(x any) any called-on-null aggregate
+bit_and(x any) any called-on-null aggregate return-type-from=1
+bit_or(x any) any called-on-null aggregate return-type-from=1
+bit_xor(x any) any called-on-null aggregate return-type-from=1
 std(x any) double called-on-null aggregate
 stddev(x any) double called-on-null aggregate
 stddev_pop(x any) double called-on-null aggregate
@@ -268,17 +268,17 @@ var_samp(x any) double called-on-null aggregate
 any_value(x any) any return-type-from=1
 grouping(expression any) int never-null variadic=1
 
-row_number() bigint never-null
-rank() bigint never-null
-dense_rank() bigint never-null
-ntile(n int) int never-null
-lag(expression any, offset int, default any) any called-on-null min-arguments=1
-lead(expression any, offset int, default any) any called-on-null min-arguments=1
-first_value(expression any) any called-on-null
-last_value(expression any) any called-on-null
-nth_value(expression any, n int) any called-on-null
-percent_rank() double never-null
-cume_dist() double never-null
+row_number() bigint never-null window
+rank() bigint never-null window
+dense_rank() bigint never-null window
+ntile(n int) int never-null window
+lag(expression any, offset int, default any) any called-on-null min-arguments=1 window
+lead(expression any, offset int, default any) any called-on-null min-arguments=1 window
+first_value(expression any) any called-on-null window return-type-from=1
+last_value(expression any) any called-on-null window return-type-from=1
+nth_value(expression any, n int) any called-on-null window
+percent_rank() double never-null window
+cume_dist() double never-null window
 
 if(condition boolean, then any, else any) any called-on-null
 ifnull(expr1 any, expr2 any) any called-on-null

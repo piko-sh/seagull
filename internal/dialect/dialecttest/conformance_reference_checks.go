@@ -71,8 +71,8 @@ type unknownReference struct {
 }
 
 // checkReservedWordColumns checks that reserved words delimited as column names stay
-// columns: the catalogue holds exactly the declared columns, and a query selecting and
-// filtering on them keeps its output columns and its parameter.
+// columns, so that the catalogue holds exactly the declared columns, and a query
+// selecting and filtering on them keeps its output columns and its parameter.
 //
 // Takes fixture (*Fixture) which supplies the dialect and its SQL.
 //
@@ -445,13 +445,35 @@ func isSizedInteger(sqlType *sqlmodel.SQLType) bool {
 }
 
 // catalogueColumnNames returns the lower-cased column names of a table, in order, looked
-// up case-insensitively across every schema.
+// up case-insensitively across every schema. A hidden column the engine gives the table,
+// such as a ClickHouse engine's virtual column, is left out.
 //
 // Takes catalogue (*sqlmodel.Catalogue) which holds the schema state.
 // Takes table (string) which is the table name.
 //
 // Returns []string which holds the column names, or nil when the table is absent.
 func catalogueColumnNames(catalogue *sqlmodel.Catalogue, table string) []string {
+	definition := catalogueTable(catalogue, table)
+	if definition == nil {
+		return nil
+	}
+	names := make([]string, 0, len(definition.Columns))
+	for index := range definition.Columns {
+		if engineColumn(&definition.Columns[index]) {
+			continue
+		}
+		names = append(names, strings.ToLower(definition.Columns[index].Name))
+	}
+	return names
+}
+
+// catalogueTable finds a table by name, case-insensitively, across every schema.
+//
+// Takes catalogue (*sqlmodel.Catalogue) which holds the schema state, or nil.
+// Takes table (string) which is the table name.
+//
+// Returns *sqlmodel.Table which is the table, or nil when it is absent.
+func catalogueTable(catalogue *sqlmodel.Catalogue, table string) *sqlmodel.Table {
 	if catalogue == nil {
 		return nil
 	}
@@ -460,17 +482,22 @@ func catalogueColumnNames(catalogue *sqlmodel.Catalogue, table string) []string 
 			continue
 		}
 		for name, definition := range schema.Tables {
-			if !strings.EqualFold(name, table) || definition == nil {
-				continue
+			if strings.EqualFold(name, table) && definition != nil {
+				return definition
 			}
-			names := make([]string, 0, len(definition.Columns))
-			for index := range definition.Columns {
-				names = append(names, strings.ToLower(definition.Columns[index].Name))
-			}
-			return names
 		}
 	}
 	return nil
+}
+
+// engineColumn reports whether a column is one the engine gives a table without the table
+// declaring it.
+//
+// Takes column (*sqlmodel.Column) which is the column.
+//
+// Returns bool which is true for an engine's column.
+func engineColumn(column *sqlmodel.Column) bool {
+	return column.GeneratedKind == sqlmodel.GeneratedKindEngine
 }
 
 // outputColumnNames returns the lower-cased output column names of a query.

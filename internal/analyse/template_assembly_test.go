@@ -24,6 +24,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"seagull.sh/seagull/internal/diag"
+	"seagull.sh/seagull/internal/dialect"
 	"seagull.sh/seagull/internal/dialect/postgres"
 	"seagull.sh/seagull/internal/directive"
 	"seagull.sh/seagull/internal/namespace"
@@ -42,8 +43,9 @@ func analysePostgres(t *testing.T, sql string) (*sqlmodel.AnalysedQuery, []diag.
 		sqlmodel.Column{Name: "kind", SQLType: sqlmodel.SQLType{EngineName: "text", Category: sqlmodel.TypeCategoryText}},
 		sqlmodel.Column{Name: "owner", SQLType: sqlmodel.SQLType{EngineName: "int8", Category: sqlmodel.TypeCategoryInteger}},
 	)
-	analyser := NewQueryAnalyser(postgres.New(), catalogue, directive.PrefixPolicy{Prefixes: namespace.Default(), RequireCanonical: false})
-	return analyser.AnalyseQuery(t.Context(), sqlfile.QueryBlock{SQL: sql, StartLine: 1}, "items.sql")
+	analyser := NewQueryAnalyser(dialect.ForAnalysis(postgres.New()), catalogue, directive.PrefixPolicy{Prefixes: namespace.Default(), RequireCanonical: false})
+	query, problems := analyser.AnalyseQuery(t.Context(), sqlfile.QueryBlock{SQL: sql, StartLine: 1}, "items.sql")
+	return query, problems
 }
 
 func compactTemplate(t *testing.T, template *sqlmodel.SQLTemplate) string {

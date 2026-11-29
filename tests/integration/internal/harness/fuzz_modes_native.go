@@ -20,7 +20,6 @@ package harness
 
 import (
 	"bytes"
-	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -34,6 +33,10 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"seagull.sh/seagull/internal/testkit/engineprofile"
+	"seagull.sh/seagull/internal/testkit/fuzzmodels"
+	"seagull.sh/seagull/internal/testkit/fuzzruntime"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -70,26 +73,27 @@ const (
 // Takes suite (NativeFuzzSuite) which supplies native connections and the driver.
 func FuzzNativeModes(f *testing.F, suite NativeFuzzSuite) {
 	f.Helper()
-	seen := map[string]bool{}
-	for _, seed := range fuzzcase.RuntimeShapeSeeds(suite.Engine) {
-		base := runtimeBase(seed)
-		if !seen[string(base)] {
-			seen[string(base)] = true
-			f.Add(base)
-		}
-	}
+	temporary := f.TempDir()
 	workers := map[string]*nativeWorker{}
 	for _, mode := range executionModes(suite.Engine) {
-		workers[mode] = &nativeWorker{process: nil, cache: nil, temporary: f.TempDir(), shape: -1, metadata: sync.Once{}}
+		workers[mode] = &nativeWorker{process: nil, cache: nil, temporary: temporary, shape: -1, metadata: sync.Once{}}
 	}
+	var cache *fuzzruntime.ProgramCache
 	f.Cleanup(func() {
 		for _, worker := range workers {
+			worker.cache = nil
 			assert.NoError(f, worker.close())
 		}
+		if cache != nil {
+			assert.NoError(f, cache.Close())
+		}
 	})
-	f.Fuzz(func(t *testing.T, data []byte) {
-		if _, ok := fuzzcase.DecodeRuntime(suite.Engine, data); !ok {
-			t.Skip("unsupported native runtime envelope")
+	fuzzmodels.RunFuzz(f, suite.Engine, fuzzmodels.Runtime.WithSeeds(nativeModeSeeds), func(t *testing.T, data []byte, _ fuzzcase.RuntimeCase) {
+		if cache == nil {
+			cache = openProgramCache(t, temporary)
+			for _, worker := range workers {
+				worker.cache = cache
+			}
 		}
 		base := runtimeBase(data)
 		responses := map[string]fuzznative.Response{}
@@ -134,6 +138,24 @@ func runtimeBase(data []byte) []byte {
 	return base
 }
 
+// nativeModeSeeds lists the distinct mode-neutral bases of the runtime shape seeds.
+//
+// Takes engine (string) which selects the seeds.
+//
+// Returns [][]byte which holds each base once.
+func nativeModeSeeds(engine string) [][]byte {
+	var seeds [][]byte
+	seen := map[string]bool{}
+	for _, seed := range fuzzcase.RuntimeShapeSeeds(engine) {
+		base := runtimeBase(seed)
+		if !seen[string(base)] {
+			seen[string(base)] = true
+			seeds = append(seeds, base)
+		}
+	}
+	return seeds
+}
+
 // nativeModeResponse runs one version 12 input in one mode on a fresh database.
 //
 // Takes t (*testing.T) which reports setup failures.
@@ -154,11 +176,11 @@ func nativeModeResponse(t *testing.T, suite NativeFuzzSuite, worker *nativeWorke
 		shape += nativeDriverShape
 	}
 	worker.prepare(t, suite, shape)
-	ctx, cancel := context.WithTimeoutCause(t.Context(), scaled(databaseInputDeadline), errFuzzInputDeadline)
+	ctx, cancel := withBudget(t.Context(), BudgetInput, errFuzzInputDeadline)
 	defer cancel()
 	database, connection := suite.OpenNative(t)
 	database.SetMaxOpenConns(1)
-
+	worker.metadata.Do(func() { writeFuzzEngineMetadata(ctx, t, database, suite.Engine) })
 	fuzzApply(ctx, t, database, fuzzcase.RuntimeSchema(suite.Engine))
 	require.NoError(t, database.Close())
 	response, err := worker.process.Exchange(ctx, connection, model.Data)
@@ -219,7 +241,7 @@ func comparableResponse(original *fuzznative.Response) fuzznative.Response {
 // Returns []string which describes a difference from another driver's recording.
 func recordAcrossDrivers(t *testing.T, suite NativeFuzzSuite, target string, data []byte, observation any) []string {
 	t.Helper()
-	if suite.Engine != engineSQLite {
+	if suite.Engine != engineprofile.SQLite {
 		return nil
 	}
 	directory := os.Getenv(recordingsVariable)
@@ -244,7 +266,6 @@ func recordAcrossDrivers(t *testing.T, suite NativeFuzzSuite, target string, dat
 		// #nosec G304 G703 -- The name was listed inside the recording root.
 		other, err := os.ReadFile(filepath.Join(directory, name))
 		if errors.Is(err, fs.ErrNotExist) {
-
 			continue
 		}
 		require.NoError(t, err)

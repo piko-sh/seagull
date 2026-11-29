@@ -27,6 +27,8 @@ import (
 	"golang.org/x/term"
 
 	"seagull.sh/seagull/cmd/internal/assemble"
+	"seagull.sh/seagull/cmd/internal/drivername"
+	"seagull.sh/seagull/cmd/sgl/internal/buildinfo"
 	"seagull.sh/seagull/sdk/migrate"
 )
 
@@ -53,6 +55,9 @@ type MigrationBackendFactory func(options ...migrate.BackendOption) migrate.Back
 
 // settings holds what the options configured.
 type settings struct {
+	// generationIdentity is the digest supplied by a controlled build.
+	generationIdentity string
+
 	// stdin is the input stream.
 	stdin io.Reader
 
@@ -83,12 +88,15 @@ type settings struct {
 	// asks for confirmation.
 	terminal func(descriptor int) bool
 
-	// directory is the working directory; empty means the process's.
+	// directory is the working directory, and empty means the process's.
 	directory string
 
 	// problems holds what the options could not use, such as a nil factory, which
 	// MainContext reports as a usage error before running anything.
 	problems []error
+
+	// processGeneration permits reuse when the command owns its context and observers.
+	processGeneration bool
 }
 
 // newSettings applies the options to the defaults. A nil option is skipped.
@@ -98,17 +106,19 @@ type settings struct {
 // Returns *settings which holds the result.
 func newSettings(options []Option) *settings {
 	configured := &settings{
-		stdin:     os.Stdin,
-		stdout:    os.Stdout,
-		stderr:    os.Stderr,
-		program:   defaultProgram,
-		dialects:  map[string]DialectFactory{},
-		emitters:  map[string]EmitterFactory{},
-		backends:  map[string]MigrationBackendFactory{},
-		drivers:   map[string]string{},
-		terminal:  term.IsTerminal,
-		directory: "",
-		problems:  nil,
+		generationIdentity: buildinfo.GenerationIdentity,
+		processGeneration:  false,
+		stdin:              os.Stdin,
+		stdout:             os.Stdout,
+		stderr:             os.Stderr,
+		program:            defaultProgram,
+		dialects:           map[string]DialectFactory{},
+		emitters:           map[string]EmitterFactory{},
+		backends:           map[string]MigrationBackendFactory{},
+		drivers:            map[string]string{},
+		terminal:           term.IsTerminal,
+		directory:          "",
+		problems:           nil,
 	}
 	for _, option := range options {
 		if option != nil {
@@ -125,8 +135,8 @@ func (s *settings) dialectNames() []string {
 	return assemble.DialectNames(s.dialects)
 }
 
-// refuse records a problem with a registering option: an empty name, or a value it cannot
-// use.
+// refuse records a problem with a registering option, such as an empty name or a value it
+// cannot use.
 //
 // Takes option (string) which names the option, such as WithDialect.
 // Takes name (string) which is the name the option registers under.
@@ -153,12 +163,13 @@ func (s *settings) err() error {
 	return errors.Join(s.problems...)
 }
 
-// WithDialect registers a dialect under a name, so sgl.yaml can select it with dialect:.
+// WithDialect registers a dialect under a name, so sgl.yaml can select it with the
+// dialect key.
 //
 // A name the stock binary already knows is replaced. An empty name or a nil factory makes
 // the run fail with a usage error.
 //
-// Takes name (string) which is the dialect: value.
+// Takes name (string) which is the dialect value.
 // Takes factory (DialectFactory) which builds the dialect.
 //
 // Returns Option which registers the dialect.
@@ -171,19 +182,21 @@ func WithDialect(name string, factory DialectFactory) Option {
 	}
 }
 
-// WithEmitter registers an emitter under a name, so sgl.yaml can select it with
-// go.driver:.
+// WithEmitter registers an emitter for a go.driver name, replacing any existing entry.
 //
-// A name the stock binary already knows is replaced. An empty name or a nil factory makes
-// the run fail with a usage error.
+// An invalid name or nil factory makes the command fail with a usage error.
 //
-// Takes name (string) which is the go.driver value.
-// Takes factory (EmitterFactory) which builds the emitter.
+// Takes name (string) which names the driver in sgl.yaml.
+// Takes factory (EmitterFactory) which constructs the emitter.
 //
 // Returns Option which registers the emitter.
 func WithEmitter(name string, factory EmitterFactory) Option {
 	return func(s *settings) {
 		if s.refuse("WithEmitter", name, factory == nil) {
+			return
+		}
+		if !drivername.Valid(name) {
+			s.problems = append(s.problems, fmt.Errorf("%w: WithEmitter(%q) needs a valid go.driver name", errInvalidOption, name))
 			return
 		}
 		s.emitters[name] = factory
@@ -218,7 +231,7 @@ func WithMigrationBackend(dialectName string, factory MigrationBackendFactory) O
 // earlier ones, and the binary must import the driver it registers. An empty dialect or
 // driver name makes the run fail with a usage error.
 //
-// Takes dialectName (string) which is a dialect: value, such as duckdb, or a dialect
+// Takes dialectName (string) which is a dialect value, such as duckdb, or a dialect
 // family, such as postgres.
 // Takes driverName (string) which is the name the driver registered with database/sql.
 //
@@ -232,9 +245,9 @@ func WithDriver(dialectName, driverName string) Option {
 	}
 }
 
-// WithName sets the name the CLI prints for itself: in its help and usage, at the start
-// of its error lines, in the commands its hints suggest and in its version line. Without
-// it, the name is sgl; the seagull command passes seagull.
+// WithName sets the name the CLI prints for itself in its help and usage, at the start of
+// its error lines, in the commands its hints suggest and in its version line. Without it,
+// the name is sgl, and the seagull command passes seagull.
 //
 // The SARIF tool name stays sgl, so code scanning keeps one history whichever name ran
 // it. An empty name makes the run fail with a usage error.
@@ -254,9 +267,9 @@ func WithName(name string) Option {
 // WithIO replaces the standard streams, for tests and for programs that capture sgl's
 // output.
 //
-// Takes stdin (io.Reader) which is read for input; nil keeps os.Stdin.
-// Takes stdout (io.Writer) which receives command output; nil keeps os.Stdout.
-// Takes stderr (io.Writer) which receives errors and logs; nil keeps os.Stderr.
+// Takes stdin (io.Reader) which is read for input, where nil keeps os.Stdin.
+// Takes stdout (io.Writer) which receives command output, where nil keeps os.Stdout.
+// Takes stderr (io.Writer) which receives errors and logs, where nil keeps os.Stderr.
 //
 // Returns Option which replaces the streams.
 func WithIO(stdin io.Reader, stdout, stderr io.Writer) Option {
@@ -273,14 +286,14 @@ func WithIO(stdin io.Reader, stdout, stderr io.Writer) Option {
 	}
 }
 
-// WithDirectory runs sgl as if it had been started in a directory: sgl.yaml is searched
-// for from there and relative paths on the command line, including a SQLite database file
-// in --dsn, --from-db or $SGL_DATABASE_URL, resolve against it.
+// WithDirectory runs sgl as if it had been started in a directory. sgl.yaml is searched
+// for from there, and relative paths on the command line, including a SQLite database
+// file in --dsn, --from-db or $SGL_DATABASE_URL, resolve against it.
 //
 // Programs that drive sgl for several projects use it instead of changing the process's
 // directory.
 //
-// Takes directory (string) which is the directory; empty keeps the process's, and a
+// Takes directory (string) which is the directory. Empty keeps the process's, and a
 // relative one is resolved against the process's when sgl starts.
 //
 // Returns Option which sets the directory.

@@ -52,13 +52,13 @@ func TestDDL_BackupRestore(t *testing.T) {
 	backupMutation, err := applyDDL(t, "BACKUP TABLE users TO Disk('archive', 'snap1')")
 	require.NoError(t, err)
 	require.NotNil(t, backupMutation)
-	assert.Equal(t, ast.MutationBackup, backupMutation.Kind)
-	assert.Contains(t, backupMutation.EngineSpecific["STATEMENT_BODY"], "users")
+	assert.Equal(t, ast.MutationBackup, backupMutation.Kind())
+	assert.Contains(t, backupMutation.Op.(*ast.Backup).Body, "users")
 
 	restoreMutation, err := applyDDL(t, "RESTORE TABLE users FROM Disk('archive', 'snap1')")
 	require.NoError(t, err)
 	require.NotNil(t, restoreMutation)
-	assert.Equal(t, ast.MutationRestore, restoreMutation.Kind)
+	assert.Equal(t, ast.MutationRestore, restoreMutation.Kind())
 }
 
 func TestDDL_KillQueryKillMutation(t *testing.T) {
@@ -67,12 +67,12 @@ func TestDDL_KillQueryKillMutation(t *testing.T) {
 	killQueryMutation, err := applyDDL(t, "KILL QUERY WHERE query_id = 'abc' SYNC")
 	require.NoError(t, err)
 	require.NotNil(t, killQueryMutation)
-	assert.Equal(t, ast.MutationKillQuery, killQueryMutation.Kind)
+	assert.Equal(t, ast.MutationKillQuery, killQueryMutation.Kind())
 
 	killMutationMutation, err := applyDDL(t, "KILL MUTATION WHERE mutation_id = 'abc'")
 	require.NoError(t, err)
 	require.NotNil(t, killMutationMutation)
-	assert.Equal(t, ast.MutationKillMutation, killMutationMutation.Kind)
+	assert.Equal(t, ast.MutationKillMutation, killMutationMutation.Kind())
 }
 
 func TestDDL_AttachDetachTable(t *testing.T) {
@@ -81,14 +81,14 @@ func TestDDL_AttachDetachTable(t *testing.T) {
 	attachMutation, err := applyDDL(t, "ATTACH TABLE users")
 	require.NoError(t, err)
 	require.NotNil(t, attachMutation)
-	assert.Equal(t, ast.MutationAttachTable, attachMutation.Kind)
-	assert.Equal(t, "users", attachMutation.TableName)
+	assert.Equal(t, ast.MutationAttachTable, attachMutation.Kind())
+	assert.Equal(t, "users", attachMutation.Op.(*ast.AttachTable).Target.Name)
 
 	detachMutation, err := applyDDL(t, "DETACH TABLE users PERMANENTLY SYNC")
 	require.NoError(t, err)
 	require.NotNil(t, detachMutation)
-	assert.Equal(t, ast.MutationDetachTable, detachMutation.Kind)
-	assert.Equal(t, "users", detachMutation.TableName)
+	assert.Equal(t, ast.MutationDetachTable, detachMutation.Kind())
+	assert.Equal(t, "users", detachMutation.Op.(*ast.DetachTable).Target.Name)
 }
 
 func TestDetachRecordsWhetherItSaidIfExists(t *testing.T) {
@@ -110,8 +110,8 @@ func TestDetachRecordsWhetherItSaidIfExists(t *testing.T) {
 			mutation, err := applyDDL(t, testCase.sql)
 			require.NoError(t, err)
 			require.NotNil(t, mutation)
-			assert.Equal(t, testCase.wantKind, mutation.Kind)
-			assert.Equal(t, testCase.wantIfExists, mutation.IfExists)
+			assert.Equal(t, testCase.wantKind, mutation.Kind())
+			assert.Equal(t, testCase.wantIfExists, mutation.Op.(*ast.DetachTable).IfExists)
 		})
 	}
 }

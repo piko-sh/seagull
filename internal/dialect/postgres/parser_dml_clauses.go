@@ -68,7 +68,8 @@ var (
 
 	// onConflictTargetPredicateTerminators lists the keywords that end the optional WHERE
 	// index-predicate of an ON CONFLICT target at depth zero. The predicate stops before the
-	// DO action; RETURNING guards against a malformed clause that omits the action entirely.
+	// DO action, and RETURNING guards against a malformed clause that omits the action
+	// entirely.
 	onConflictTargetPredicateTerminators = map[string]struct{}{
 		"DO":             {},
 		keywordRETURNING: {},
@@ -119,7 +120,7 @@ type expressionScanAction int
 
 // parseWhereClause reads a WHERE, HAVING or JOIN ON condition and tracks its parameters.
 //
-// The condition must form one complete expression; missing expressions and leftover
+// The condition must form one complete expression, and missing expressions and leftover
 // tokens produce syntax errors.
 //
 // Returns ast.Expression which is the condition, or nil when there is none or it does not
@@ -166,7 +167,7 @@ func (p *parser) skipTokensUntilTerminatorSet(terminators map[string]struct{}) {
 // paren depth, terminates the scan, or advances past inert content.
 //
 // Parameter tokens and `(` are consumed in place because handleParameterInExpression and
-// the depth bump must happen here; the caller's switch reflects that by returning
+// the depth bump must happen here. The caller's switch reflects that by returning
 // expressionScanContinue without invoking advance again.
 //
 // Takes current (token) which is the current token.
@@ -207,7 +208,7 @@ func (p *parser) classifyExpressionToken(current token, depth int, terminators m
 }
 
 // classifyTopLevelToken decides whether a token outside every parenthesis of an
-// expression ends it: an AS OF SYSTEM TIME clause or a terminator keyword does, unless
+// expression ends it. An AS OF SYSTEM TIME clause or a terminator keyword does, unless
 // the keyword is a function's name or starts IS DISTINCT FROM, which is stepped over.
 //
 // Takes current (token) which is the current token.
@@ -269,9 +270,9 @@ func (*parser) isKeywordTerminator(candidate token, terminators map[string]struc
 	return ok
 }
 
-// parseGroupByClause parses the GROUP BY list at the current position: an optional ALL or
-// DISTINCT, then grouping elements, each an expression, a parenthesised list, ROLLUP
-// (...), CUBE (...) or GROUPING SETS (...).
+// parseGroupByClause parses the GROUP BY list at the current position. The list is an
+// optional ALL or DISTINCT, then grouping elements, each an expression, a parenthesised
+// list, ROLLUP (...), CUBE (...) or GROUPING SETS (...).
 //
 // Takes outputs ([]ast.RawOutputColumn) which is the select list, whose items a key in a
 // grouping modifier may name by position.
@@ -288,7 +289,7 @@ func (p *parser) parseGroupByClause(outputs []ast.RawOutputColumn) ([]ast.Column
 		p.MatchKeyword("DISTINCT")
 	}
 	for {
-		if p.isGroupingModifier() && p.noGroupingModifiers {
+		if p.isGroupingModifier() && p.NoGroupingModifiers {
 			_ = p.recordSyntaxError(p.syntaxError("this engine has no ROLLUP, CUBE or GROUPING SETS grouping"))
 			return columns, nil
 		}
@@ -358,8 +359,8 @@ func (p *parser) parseGroupingModifier(outputs []ast.RawOutputColumn, depth int)
 	return keys
 }
 
-// parseGroupingSet parses one element of a grouping modifier's list: a nested modifier, a
-// parenthesised list of keys, possibly empty, or a single key.
+// parseGroupingSet parses one element of a grouping modifier's list, one of a nested
+// modifier, a parenthesised and possibly empty list of keys, or a single key.
 //
 // A modifier nested as deep as the parse depth limit fails the statement with a
 // dialectkit.DepthError, and is skipped without being descended into.
@@ -418,7 +419,7 @@ func (p *parser) skipGroupingModifier() {
 func (p *parser) parseGroupingKey(outputs []ast.RawOutputColumn) ast.Expression {
 	position, isPosition := p.selectItemPosition(len(outputs))
 	expression := p.parseExpression()
-	p.recordClauseExpressions(ast.ClauseGroupBy, []ast.Expression{expression})
+	p.clauseExpressions.Record(ast.ClauseGroupBy, []ast.Expression{expression}, p.suppressClauses)
 	if isPosition && outputs[position-1].Expression != nil {
 		return outputs[position-1].Expression
 	}
@@ -449,11 +450,11 @@ func (p *parser) selectItemPosition(items int) (int, bool) {
 // Returns bool which is true when the element was a plain column reference.
 func (p *parser) parseGroupingElement() (ast.ColumnReference, bool) {
 	if p.Current().Kind == tokenLeftParen && !p.isSubqueryStart() {
-		p.recordClauseExpressions(ast.ClauseGroupBy, p.parseParenthesisedExpressionList())
+		p.clauseExpressions.Record(ast.ClauseGroupBy, p.parseParenthesisedExpressionList(), p.suppressClauses)
 		return ast.ColumnReference{}, false
 	}
 	expression := p.parseExpression()
-	p.recordClauseExpressions(ast.ClauseGroupBy, []ast.Expression{expression})
+	p.clauseExpressions.Record(ast.ClauseGroupBy, []ast.Expression{expression}, p.suppressClauses)
 	column, ok := expression.(*ast.ColumnRefExpression)
 	if !ok {
 		return ast.ColumnReference{}, false
@@ -467,8 +468,8 @@ func (p *parser) parseOrderByList() {
 	p.skipTokensUntilTerminatorSet(orderByTerminators)
 }
 
-// missingPaginationValue reports whether a LIMIT or OFFSET has no value: the statement
-// ends, a parenthesis closes, or a clause starts where the value belongs.
+// missingPaginationValue reports whether a LIMIT or OFFSET has no value because the
+// statement ends, a parenthesis closes, or a clause starts where the value belongs.
 //
 // Returns bool which is true when the value is missing.
 func (p *parser) missingPaginationValue() bool {
@@ -526,8 +527,8 @@ func (p *parser) skipPaginationValue() {
 }
 
 // recordPaginationValue keeps the value a LIMIT or OFFSET clause gives, from start up to
-// the cursor, ranked as PostgreSQL types its parameters: OFFSET before LIMIT, both after
-// the rest of the query.
+// the cursor, ranked as PostgreSQL types its parameters, with OFFSET before LIMIT and
+// both after the rest of the query.
 //
 // Takes context (sqlmodel.ParameterContext) which says whether the value is a limit or an
 // offset.
@@ -543,8 +544,8 @@ func (p *parser) recordPaginationValue(context sqlmodel.ParameterContext, start 
 }
 
 // endsPaginationValue reports whether the token at a position ends a LIMIT, OFFSET or
-// FETCH value: the end of the statement or of its parentheses, or a keyword that starts
-// what follows the value.
+// FETCH value. A value ends at the end of the statement or of its parentheses, or at a
+// keyword that starts what follows the value.
 //
 // Takes position (int) which is the index of the token after the value's first token.
 //
@@ -565,10 +566,10 @@ func (p *parser) endsPaginationValue(position int) bool {
 // retagLimitOffsetParameters re-tags every parameter registered while scanning a LIMIT or
 // OFFSET value with the limit/offset context.
 //
-// The placeholder in LIMIT COALESCE($n, 100) is one such parameter; re-tagging overrides
-// any incidental function-argument context the inner scan assigned. A placeholder in a
-// LIMIT/OFFSET value is an integer row count, so it types as an integer rather than the
-// polymorphic COALESCE argument type.
+// The placeholder in LIMIT COALESCE($n, 100) is one such parameter, and re-tagging
+// overrides any incidental function-argument context the inner scan assigned. A
+// placeholder in a LIMIT/OFFSET value is an integer row count, so it types as an integer
+// rather than the polymorphic COALESCE argument type.
 //
 // Takes referenceCountBefore (int), the parameterReferences length before the value scan.
 // Takes context (sqlmodel.ParameterContext), the limit or offset context to apply.
@@ -583,7 +584,6 @@ func (p *parser) retagLimitOffsetParameters(referenceCountBefore int, context sq
 // parseLimitOffset parses any combination of LIMIT, OFFSET, and FETCH clauses that appear
 // at the end of a SELECT.
 func (p *parser) parseLimitOffset() {
-	p.rowLimited = true
 	p.parseLeadingOffset()
 
 	if p.MatchKeyword(keywordLIMIT) {
@@ -831,7 +831,7 @@ func (p *parser) parseValuesRowElement(tableName string, columnNames []string, c
 // Non-parameter tokens are advanced over so the cursor lands just past the matching
 // closing paren or bracket, the commas inside separating no values of the row. This is
 // used by parseValuesRowElement to keep INSERT parameters inside function calls like
-// COALESCE($1::int, default) properly typed; without it those parameters would be dropped
+// COALESCE($1::int, default) properly typed. Without it those parameters would be dropped
 // and the emitter would default them to *any in the generated params struct. A subquery
 // inside the expression is analysed, so its parameters take their types from it.
 //
@@ -864,24 +864,23 @@ func (p *parser) scanInsertValueExpression(columnReference *ast.ColumnReference)
 // scanInsertValueExpression.
 //
 // Parameter tokens are bound to columnReference and tagged with the type a CAST around
-// the parameter alone or an inline `::type` cast after it declares; everything else is
-// stepped over. Extracted so the surrounding scan keeps its nesting shallow.
+// the parameter alone or an inline `::type` cast after it declares, and everything else
+// is stepped over. Extracted so the surrounding scan keeps its nesting shallow.
 //
 // Takes current (token) which is the current token under inspection.
 // Takes columnReference (*ast.ColumnReference) which is the INSERT column the surrounding
-// parenthesised expression is the value for; every parameter is bound to it.
+// parenthesised expression is the value for, and every parameter is bound to it.
 func (p *parser) handleInsertValueExpressionToken(current token, columnReference *ast.ColumnReference) {
 	if !isParameterToken(current.Kind) {
 		p.Advance()
 		return
 	}
-	parameterToken := current
 	castType := p.castTypeAround(p.Position)
 	p.Advance()
 	if p.Current().Kind == tokenCast {
 		castType = p.consumeInlineCast()
 	}
-	p.registerParameterFromToken(parameterToken, sqlmodel.ParameterContextAssignment, columnReference, castType)
+	p.registerParameterFromToken(current, sqlmodel.ParameterContextAssignment, columnReference, castType)
 }
 
 // parseValuesRows parses a VALUES query, naming its columns column1, column2 and so on
@@ -1166,8 +1165,8 @@ func (p *parser) parseMultiColumnSetClause(tableName string) {
 	}
 }
 
-// captureSetSubquery analyses and consumes a subquery a statement assigns: one used in a
-// SET assignment or as a value of a VALUES row.
+// captureSetSubquery analyses and consumes a subquery that a statement assigns in a SET
+// assignment or as a value of a VALUES row.
 //
 // The subquery resolves its own relations within the statement's surrounding scope, and
 // its parameters take their types from it rather than from the column assigned.
@@ -1219,13 +1218,14 @@ func (p *parser) skipSetExpression() {
 // describes.
 //
 // Parameters encountered inside the RHS are registered with the supplied columnReference
-// as assignment context so they pick up the column's Go type; inline casts (`$N::type`)
-// are honoured too. Passing nil for columnReference preserves the no-context behaviour
-// for sites that bind parameters without a column-aware path.
+// as assignment context so they pick up the column's Go type, and inline casts
+// (`$N::type`) are honoured too. Passing nil for columnReference preserves the no-context
+// behaviour for sites that bind parameters without a column-aware path. for sites that
+// bind parameters without a column-aware path.
 //
 // A parameter that is the operand of a comparison inside the expression (for example the
 // `$1` in `SET col = CASE WHEN other >= $1 THEN ... END`) takes its type from the
-// compared column, not the assignment target: the scanner remembers the most recent
+// compared column, not the assignment target. The scanner remembers the most recent
 // `<column> <comparison-operator>` pair and binds the following parameter to that column
 // with comparison context. Any other parameter (one that contributes to the assigned
 // value, such as `COALESCE($1, col)`) keeps the assignment-target column reference so it
@@ -1354,7 +1354,7 @@ func (*parser) isSetExpressionTerminator(candidate token) bool {
 // comparisonColumnForSetParameter advances the comparison scan over a SET expression.
 //
 // When the previous identifier is immediately followed by a comparison operator, that
-// column is reported so a following parameter is typed from it; for example the parameter
+// column is reported so a following parameter is typed from it. For example the parameter
 // in "WHEN attempt >= $1" is typed from attempt. Any other token clears the pending
 // state.
 //

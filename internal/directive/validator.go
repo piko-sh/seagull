@@ -38,7 +38,7 @@ const (
 )
 
 // exclusiveKeywordPairs lists the pairs of keyword arguments one directive cannot carry
-// together: a parameter cannot both fall back to a value and be dropped when the caller
+// together. A parameter cannot both fall back to a value and be dropped when the caller
 // passes nil, and a query's rows cannot be read into a table's model and a named row at
 // once.
 var exclusiveKeywordPairs = [][2]string{
@@ -58,9 +58,9 @@ type limitBound struct {
 // validateCall enforces directive spec rules against the parsed call.
 //
 // The arguments are checked against the spec as syntax.ValidateCall checks them, then
-// against the rules that span arguments: keyword arguments the directive cannot carry
-// together, and a parameter's default and max, each of which must be non-negative, with
-// the default no greater than the max.
+// against the rules that span arguments. These are keyword arguments the directive cannot
+// carry together, and a parameter's default and max, each of which must be non-negative,
+// with the default no greater than the max.
 //
 // Takes spec (*DirectiveSpec) which declares the directive's parameters.
 // Takes call (*syntax.CallArguments) which holds the parsed call arguments.
@@ -132,7 +132,7 @@ func exclusivePairDiagnostic(spec *DirectiveSpec, call *syntax.CallArguments, pa
 }
 
 // validateLimitBounds checks the default and max a parameter directive gives a numeric
-// parameter: each must be non-negative, since a negative LIMIT fails in the database, and
+// parameter. Each must be non-negative, since a negative LIMIT fails in the database, and
 // the default must not exceed the max, which would cap every call that relies on the
 // default.
 //

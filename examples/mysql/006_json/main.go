@@ -17,8 +17,8 @@
 // strip others of their rights and dignity.
 
 // Command 006_json applies its migrations to a MySQL database, then runs the example in
-// example.go: chip shop orders are stored as JSON documents, read back into Go structs
-// and searched with the -> and ->> operators.
+// example.go. It stores chip shop orders as JSON documents, reads them back into Go
+// structs and searches them with the -> and ->> operators.
 //
 // Run it with `go run . -dsn 'user:password@tcp(localhost:3306)/orders'`, or set
 // DATABASE_URL instead of passing -dsn. Give it an empty database of its own, as the

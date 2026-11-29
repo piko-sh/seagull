@@ -36,7 +36,7 @@ const defaultInitDialect = "postgres"
 //
 // Takes arguments ([]string) which holds the flags.
 //
-// Returns int which is the exit status: 2 when a file already exists.
+// Returns int which is the exit status, 2 when a file already exists.
 func (inv *invocation) runInit(_ context.Context, arguments []string) int {
 	flags := inv.newFlags("init", "init [--dialect name]")
 	dialectName := flags.String("dialect", defaultInitDialect, fmt.Sprintf("the database dialect `name`; %q lists them", inv.program+" dialects"))

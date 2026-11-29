@@ -45,7 +45,7 @@ func RestatesColumnType(declared, column sqlmodel.SQLType) bool {
 // Takes column (*sqlmodel.SQLType) which is the column's type at this level.
 // Takes nested (bool) which is true below the top level, where nullability is part of the
 // type.
-// Takes depth (int) which is the level's depth; types that agree for
+// Takes depth (int) which is the level's depth. Types that agree for
 // sqlmodel.MaxTypeDepth levels do not agree past them.
 //
 // Returns bool which is true when the types agree.
@@ -69,9 +69,9 @@ func sameDeclaredType(declared, column *sqlmodel.SQLType, nested bool, depth int
 		sameDeclaredMembers(declared.UnionMembers, column.UnionMembers, depth+1)
 }
 
-// sameTypeIdentity compares what names a type and its structural attributes: category,
-// engine name, schema when both carry one, width, signedness, temporal and network kind,
-// time zone and money.
+// sameTypeIdentity compares what names a type and its structural attributes. These are
+// category, engine name, schema when both carry one, width, signedness, temporal and
+// network kind, time zone and money.
 //
 // Takes declared (*sqlmodel.SQLType) which is the declared type.
 // Takes column (*sqlmodel.SQLType) which is the column's type.
@@ -90,7 +90,7 @@ func sameTypeIdentity(declared, column *sqlmodel.SQLType) bool {
 }
 
 // sameGivenModifier reports whether a modifier a declaration gives, a length, precision
-// or scale, is the column's; a modifier the declaration leaves out agrees with any.
+// or scale, is the column's. A modifier the declaration leaves out agrees with any.
 //
 // Takes declared (*int) which is the declared modifier, or nil.
 // Takes column (*int) which is the column's modifier, or nil.

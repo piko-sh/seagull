@@ -102,7 +102,10 @@ func refusesQuery(t *testing.T, query string) bool {
 		"migrations/001_boats.up.sql": &fstest.MapFile{Data: []byte("CREATE TABLE boats (id INTEGER NOT NULL, name VARCHAR NOT NULL);\n")},
 		"queries/boats.sql":           &fstest.MapFile{Data: []byte("-- sgl.query(Probe, many)\n" + query + ";\n")},
 	}
-	result, err := generator.Generate(t.Context(), seagull.Input{Package: "db", Migrations: files, MigrationDir: "migrations", QueryDir: "queries"})
+	result, err := generator.Generate(t.Context(), seagull.Input{
+		AnalysisInput: seagull.AnalysisInput{Migrations: files, MigrationDir: "migrations", QueryDir: "queries"},
+		Package:       "db",
+	})
 	require.NoError(t, err)
 	refused := false
 	for _, diagnostic := range result.Diagnostics {

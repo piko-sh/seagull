@@ -56,7 +56,10 @@ func performanceFixture(queryCount, tableCount, perFile int, marker string) seag
 		}
 		files[fmt.Sprintf("queries/q%05d.sql", start)] = &fstest.MapFile{Data: []byte(queries.String())}
 	}
-	return seagull.Input{Migrations: files, Queries: files, MigrationDir: "migrations", QueryDir: "queries", Package: "store"}
+	return seagull.Input{
+		AnalysisInput: seagull.AnalysisInput{Migrations: files, Queries: files, MigrationDir: "migrations", QueryDir: "queries"},
+		Package:       "store",
+	}
 }
 
 func benchmarkGeneration(b *testing.B, engine dialect.Dialect, emitter emit.EmitterPort, input seagull.Input) {
@@ -143,7 +146,7 @@ func BenchmarkStages(b *testing.B) {
 	b.Run("Vet", func(b *testing.B) {
 		b.ReportAllocs()
 		for b.Loop() {
-			report, err := generator.Vet(b.Context(), input)
+			report, err := generator.Analyser().Analyse(b.Context(), input.AnalysisInput)
 			require.NoError(b, err)
 			require.NoError(b, report.Err())
 		}
@@ -174,7 +177,7 @@ func BenchmarkDetailedGeneration(b *testing.B) {
 		for b.Loop() {
 			_, err := generator.Generate(b.Context(), input)
 			require.NoError(b, err)
-			_, err = generator.Vet(b.Context(), input)
+			_, err = generator.Analyser().Analyse(b.Context(), input.AnalysisInput)
 			require.NoError(b, err)
 			_, _, err = generator.Catalogue(b.Context(), input)
 			require.NoError(b, err)

@@ -21,6 +21,13 @@
         "Kind": "none",
         "Name": "user_id",
         "Number": 1,
+        "Origin": {
+          "Column": "user_id",
+          "Table": {
+            "Name": "user_profiles",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int4",
@@ -29,6 +36,10 @@
       }
     ],
     "ReadOnly": true,
+    "RowShape": {
+      "LiteralLimit": 1,
+      "PicksRows": true
+    },
     "SQL": "-- sgl.query(name: GetLinkedProfileID, command: one)\nSELECT (SELECT profile_id FROM user_profiles WHERE user_id = $1 LIMIT 1) AS pid\nFROM profiles\nLIMIT 1;",
     "Template": "SELECT ⟨c0 aliased:(SELECT profile_id FROM user_profiles WHERE user_id = ⟨p0⟩ LIMIT 1)⟩ AS pid\\nFROM profiles\\nLIMIT 1;⟨arguments p0⟩"
   },
@@ -40,6 +51,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "profiles",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int4",
@@ -56,6 +74,13 @@
         "Kind": "none",
         "Name": "user_id",
         "Number": 1,
+        "Origin": {
+          "Column": "user_id",
+          "Table": {
+            "Name": "user_profiles",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int4",
@@ -75,6 +100,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "profiles",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int4",
@@ -86,6 +118,13 @@
       },
       {
         "Name": "name",
+        "Origin": {
+          "Column": "name",
+          "Table": {
+            "Name": "profiles",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "varchar"
@@ -96,6 +135,13 @@
       },
       {
         "Name": "role",
+        "Origin": {
+          "Column": "role",
+          "Table": {
+            "Name": "profiles",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "varchar"
@@ -111,6 +157,13 @@
         "Kind": "none",
         "Name": "user_id",
         "Number": 1,
+        "Origin": {
+          "Column": "user_id",
+          "Table": {
+            "Name": "user_profiles",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int4",

@@ -24,12 +24,13 @@ import (
 	"path"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"seagull.sh/seagull/internal/emit"
 	"seagull.sh/seagull/internal/fault"
+	"seagull.sh/seagull/internal/gomodel"
 	"seagull.sh/seagull/internal/namespace"
-	"seagull.sh/seagull/internal/sqlmodel"
 	"seagull.sh/seagull/internal/structtag"
 )
 
@@ -61,30 +62,114 @@ const (
 var (
 	// headerPattern is the shape Go tooling recognises as a generated-file marker.
 	headerPattern = regexp.MustCompile(`^// Code generated .* DO NOT EDIT\.$`)
-
-	// jsonCases lists the case styles json tags can be written in.
-	jsonCases = []emit.JSONCase{emit.JSONCaseAsWritten, emit.JSONCaseSnake, emit.JSONCaseCamel, emit.JSONCasePascal}
 )
 
-// Settings is the form of a preset the generation stages consume. The app package's
-// Preset, which the root package re-exports, converts to it.
-type Settings struct {
-	// Types holds the preset's type slots.
-	Types sqlmodel.TypeSlots
+// Preset configures directive syntax, diagnostics, generated names and Go types.
+//
+// A Preset is plain data, so an embedder builds its own, starting from DefaultPreset and
+// changing what it needs. Validate reports whether it can be used.
+type Preset struct {
+	// Types selects Go types for categories with multiple possible representations. An unset
+	// slot keeps the emitter or built-in default.
+	Types gomodel.TypeSlots
 
-	// Prefixes holds the directive prefixes recognised in SQL comments.
-	Prefixes namespace.Set
+	// Header is the first line of generated files and must follow the form "// Code
+	// generated <tool>. DO NOT EDIT.".
+	Header string
 
-	// Style controls the names, header and optional files of the generated code.
-	Style emit.Style
+	// HelperPrefix prefixes every generated helper identifier and, capitalised after err,
+	// every generated sentinel error.
+	HelperPrefix string
+
+	// ErrorPrefix prefixes the text of every generated error and, in Go casing after Err,
+	// the name of every exported generated error value.
+	ErrorPrefix string
+
+	// SQLConstantSuffix appends a suffix to the lower camel case query name used for its SQL
+	// constant.
+	//
+	// The default SQL gives getUserSQL for GetUser. An empty suffix uses the query name
+	// alone.
+	SQLConstantSuffix string
+
+	// QueryNames controls the optional query-names file.
+	QueryNames emit.QueryNames
+
+	// StructTags adds tags to generated column fields, substituting the field's JSON name
+	// for {name}.
+	//
+	// Column-specific tags take precedence. JSONTags controls the json tag.
+	StructTags map[string]string
+
+	// Interface generates an interface listing the method of every query, which Queries
+	// implements, so a caller can depend on the methods it uses and a test can stand in for
+	// the database. It is off by default.
+	Interface emit.Interface
+
+	// JSONTags controls whether generated fields have a json tag, its case and its omitempty
+	// option. The zero value writes the column's name as it is written.
+	JSONTags emit.JSONTags
+
+	// Directives names the directive prefixes recognised in SQL comments.
+	Directives Directives
+
+	// NonNullElements defaults collection elements to non-null. Explicit column settings,
+	// type overrides and known nullability take precedence.
+	NonNullElements bool
+
+	// KeepStars preserves SELECT and RETURNING stars in generated SQL. The default expands
+	// them to protect existing methods from later columns added by migrations.
+	KeepStars bool
+
+	// EmptySlices makes a many method, and a runtime builder's All, return an empty slice
+	// rather than nil when no row matches, so encoding/json writes [] rather than null. It
+	// is off by default.
+	EmptySlices bool
+
+	// NullablePointers writes a nullable value as a pointer, *T, rather than as the
+	// generated Null[T] value type.
+	//
+	// A pointer costs an allocation for every non-NULL value a row reads. It is off by
+	// default.
+	NullablePointers bool
+
+	// DocComments enables documentation from query descriptions and table or column
+	// comments.
+	//
+	// The default is off.
+	DocComments bool
+
+	// ReuseModels lets query rows use table models with matching field names, Go types and
+	// tags.
+	//
+	// Model reuse is off by default. Explicit `model:` or `row:` headers take precedence.
+	ReuseModels bool
+
+	// ModernIdioms enables iter.Seq2 streams and blank lines between top-level declarations
+	// by default.
+	ModernIdioms bool
+
+	// WrapErrors wraps every error a generated method returns with a label naming the
+	// method, so a timeout or a syntax error says which query met it while errors.Is and
+	// errors.As still find the error beneath, such as sql.ErrNoRows. It is off by default.
+	WrapErrors bool
+}
+
+// Directives configures the canonical prefix, accepted aliases, foreign prefixes and
+// alias hints.
+type Directives struct {
+	// Canonical is the prefix diagnostics render, such as sgl.
+	Canonical string
+
+	// Aliases lists prefixes accepted as synonyms for Canonical.
+	Aliases []string
+
+	// Foreign lists prefixes reserved for other tools. A directive with one of these
+	// prefixes produces Q051 and is skipped.
+	Foreign []string
 
 	// RequireCanonical reports every directive written with an alias with a Q050 hint.
 	RequireCanonical bool
-
-	// NonNullElements declares the elements of arrays and lists, and the values of maps,
-	// non-null where the engine can hold NULL among them, unless a column or a type override
-	// declares otherwise.
-	NonNullElements bool
 }
 
 // Validate reports whether the settings can be used.
@@ -96,69 +181,78 @@ type Settings struct {
 // enabled interface an identifier name. The json tags' case must be one JSONCase names,
 // and every struct tag one a generated tag can hold, with json left to the json tags.
 //
-// Returns error wrapping fault.ErrInvalidPrefix (itself wrapping fault.ErrInvalidConfig)
-// for a bad prefix, or fault.ErrInvalidConfig for any other problem, when the settings
-// cannot be used, or nil.
-func (s *Settings) Validate() error {
-	if err := validatePrefixes(s.Prefixes); err != nil {
-		return err
+// Returns error which is the first of Problems, wrapping fault.ErrInvalidPrefix (itself
+// wrapping fault.ErrInvalidConfig) for a bad prefix, or fault.ErrInvalidConfig for any
+// other problem, or nil.
+func (s *Preset) Validate() error {
+	if problems := s.Problems(); len(problems) > 0 {
+		return problems[0]
 	}
-	if !headerPattern.MatchString(s.Style.Header) {
-		return fmt.Errorf("%w: header %q must have the shape \"// Code generated <tool>. DO NOT EDIT.\"", fault.ErrInvalidConfig, s.Style.Header)
-	}
-	if !namespace.ValidPrefix(s.Style.HelperPrefix) {
-		return fmt.Errorf("%w: helper prefix %q must match [a-z][a-z0-9_]{0,31}", fault.ErrInvalidPrefix, s.Style.HelperPrefix)
-	}
-	if !namespace.ValidPrefix(s.Style.ErrorPrefix) {
-		return fmt.Errorf("%w: error prefix %q must match [a-z][a-z0-9_]{0,31}", fault.ErrInvalidPrefix, s.Style.ErrorPrefix)
-	}
-	if err := validateQueryNames(s.Style.QueryNames); err != nil {
-		return err
-	}
-	return validateFieldStyle(&s.Style)
+	return nil
 }
 
-// DefaultSettings returns the settings of the default preset: the sgl directive prefix
-// with its seagull alias, the sgl header, helper and error prefixes, the SQL suffix on
-// SQL constant names, the built-in type defaults, and no query-names file.
+// Problems reports every field of the settings that cannot be used, named by its path in
+// Preset, such as Interface.Name or Directives.Aliases[1], in the order Validate checks
+// them.
 //
-// Returns Settings which is a fresh copy of the default settings.
-func DefaultSettings() Settings {
+// Returns []*fault.FieldError which holds one problem per field, or nil.
+func (s *Preset) Problems() []*fault.FieldError {
+	problems := prefixProblems(s.Directives)
+	if !headerPattern.MatchString(s.Header) {
+		problems = append(problems, configProblem("Header", fmt.Sprintf("%q must have the shape \"// Code generated <tool>. DO NOT EDIT.\"", s.Header)))
+	}
+	if !namespace.ValidPrefix(s.HelperPrefix) {
+		problems = append(problems, prefixProblem("HelperPrefix", s.HelperPrefix))
+	}
+	if !namespace.ValidPrefix(s.ErrorPrefix) {
+		problems = append(problems, prefixProblem("ErrorPrefix", s.ErrorPrefix))
+	}
+	problems = append(problems, queryNamesProblems(s.QueryNames)...)
+	return append(problems, fieldStyleProblems(s)...)
+}
+
+// Default returns the sgl preset with the seagull alias, standard type slots, the SQL
+// constant suffix and query-name generation disabled.
+//
+// Returns Preset with independent directive lists.
+func Default() Preset {
 	prefixes := namespace.Default()
-	return Settings{
-		Style: emit.Style{
-			Header:       defaultHeader,
-			HelperPrefix: prefixes.Canonical,
-			ErrorPrefix:  prefixes.Canonical,
-			JSONScanInto: sqlmodel.GoType{Composite: nil, Package: "", Name: ""},
-			PackageNames: nil,
-			QueryNames: emit.QueryNames{
-				Enabled:  false,
-				File:     defaultQueryNamesFile,
-				Function: defaultQueryNamesFunction,
-			},
-			SQLConstantSuffix:    defaultSQLConstantSuffix,
-			SQLConstantLowerCase: false,
-			KeepStars:            false,
-			StructTags:           nil,
-			Interface:            emit.Interface{Enabled: false, Name: DefaultInterfaceName},
-			JSONTags:             emit.JSONTags{Case: emit.JSONCaseAsWritten, Omit: false, OmitEmpty: false},
-			EmptySlices:          false,
-			NullablePointers:     false,
-			DocComments:          false,
-			ReuseModels:          false,
-			ModernIdioms:         true,
-			WrapErrors:           false,
+	return Preset{
+		Header:       defaultHeader,
+		HelperPrefix: prefixes.Canonical,
+		ErrorPrefix:  prefixes.Canonical,
+		QueryNames: emit.QueryNames{
+			Enabled:  false,
+			File:     defaultQueryNamesFile,
+			Function: defaultQueryNamesFunction,
 		},
-		Prefixes:         prefixes,
-		Types:            sqlmodel.TypeSlots{},
-		RequireCanonical: false,
-		NonNullElements:  false,
+		SQLConstantSuffix: defaultSQLConstantSuffix,
+		KeepStars:         false,
+		StructTags:        nil,
+		Interface:         emit.Interface{Enabled: false, Name: DefaultInterfaceName},
+		JSONTags:          emit.JSONTags{Case: emit.JSONCaseAsWritten, Omit: false, OmitEmpty: false},
+		EmptySlices:       false,
+		NullablePointers:  false,
+		DocComments:       false,
+		ReuseModels:       false,
+		ModernIdioms:      true,
+		WrapErrors:        false,
+		Directives:        Directives{Canonical: prefixes.Canonical, Aliases: prefixes.Aliases, Foreign: prefixes.Foreign, RequireCanonical: false},
+		Types:             gomodel.TypeSlots{},
+		NonNullElements:   false,
 	}
 }
 
-// IsDeclarableName reports whether a name can name a Go package or declaration: a Go
-// identifier other than the blank identifier, which declares nothing.
+// JSONCases lists the case styles json tags can be written in besides the names as
+// written, the empty default.
+//
+// Returns []emit.JSONCase which is a copy the caller may change.
+func JSONCases() []emit.JSONCase {
+	return slices.DeleteFunc(emit.JSONCaseAsWritten.Values(), func(style emit.JSONCase) bool { return style == emit.JSONCaseAsWritten })
+}
+
+// IsDeclarableName reports whether a name can name a Go package or declaration, which
+// means a Go identifier other than the blank identifier, which declares nothing.
 //
 // Takes name (string) which is the name.
 //
@@ -167,67 +261,106 @@ func IsDeclarableName(name string) bool {
 	return token.IsIdentifier(name) && name != blankIdentifier
 }
 
-// validateFieldStyle checks the interface's name, the json tags' case and the struct tags
+// fieldStyleProblems checks the interface's name, the json tags' case and the struct tags
 // of a style.
 //
-// Takes style (*emit.Style) which holds them.
+// Takes style (*Preset) which holds them.
 //
-// Returns error wrapping fault.ErrInvalidConfig for the first problem, or nil.
-func validateFieldStyle(style *emit.Style) error {
+// Returns []*fault.FieldError which holds one problem per unusable field, or nil.
+func fieldStyleProblems(style *Preset) []*fault.FieldError {
+	var problems []*fault.FieldError
 	if style.Interface.Enabled && !IsDeclarableName(style.Interface.Name) {
-		return fmt.Errorf("%w: interface name %q must be a Go identifier", fault.ErrInvalidConfig, style.Interface.Name)
+		problems = append(problems, configProblem("Interface.Name", fmt.Sprintf("%q must be a Go identifier", style.Interface.Name)))
 	}
-	if !slices.Contains(jsonCases, style.JSONTags.Case) {
-		return fmt.Errorf("%w: json tag case %q must be snake, camel or pascal, or empty for the names as written", fault.ErrInvalidConfig, style.JSONTags.Case)
+	if !slices.Contains(style.JSONTags.Case.Values(), style.JSONTags.Case) {
+		problems = append(problems, configProblem("JSONTags.Case", fmt.Sprintf("%q must be snake, camel or pascal", style.JSONTags.Case)))
 	}
 	if _, found := style.StructTags[structtag.JSONKey]; found {
-		return fmt.Errorf("%w: struct tags cannot give json, which the json tag settings shape", fault.ErrInvalidConfig)
+		problems = append(problems, configProblem("StructTags", "cannot give json, which the json tag settings shape"))
 	}
 	if err := structtag.CheckAll(style.StructTags); err != nil {
-		return fmt.Errorf("%w: %w", fault.ErrInvalidConfig, err)
+		problems = append(problems, configProblem("StructTags", err.Error()))
 	}
-	return nil
+	return problems
 }
 
-// validatePrefixes checks every directive prefix's shape and that none repeats.
+// prefixProblems checks every directive prefix's shape and that none repeats across the
+// canonical prefix, the aliases and the foreign prefixes.
 //
-// Takes prefixes (namespace.Set) which holds the prefixes to check.
+// Takes prefixes (Directives) which holds the prefixes to check.
 //
-// Returns error wrapping fault.ErrInvalidPrefix for the first problem, or nil.
-func validatePrefixes(prefixes namespace.Set) error {
-	all := slices.Concat([]string{prefixes.Canonical}, prefixes.Aliases, prefixes.Foreign)
-	seen := make(map[string]struct{}, len(all))
-	for _, prefix := range all {
-		if !namespace.ValidPrefix(prefix) {
-			return fmt.Errorf("%w: directive prefix %q must match [a-z][a-z0-9_]{0,31}", fault.ErrInvalidPrefix, prefix)
-		}
-		if _, duplicate := seen[prefix]; duplicate {
-			return fmt.Errorf("%w: directive prefix %q appears more than once", fault.ErrInvalidPrefix, prefix)
-		}
-		seen[prefix] = struct{}{}
+// Returns []*fault.FieldError which holds one problem per bad prefix, each wrapping
+// fault.ErrInvalidPrefix, or nil.
+func prefixProblems(prefixes Directives) []*fault.FieldError {
+	lists := []struct {
+		field    string
+		prefixes []string
+		indexed  bool
+	}{
+		{field: "Directives.Canonical", prefixes: []string{prefixes.Canonical}, indexed: false},
+		{field: "Directives.Aliases", prefixes: prefixes.Aliases, indexed: true},
+		{field: "Directives.Foreign", prefixes: prefixes.Foreign, indexed: true},
 	}
-	return nil
+	var problems []*fault.FieldError
+	seen := make(map[string]struct{})
+	for _, list := range lists {
+		for index, prefix := range list.prefixes {
+			field := list.field
+			if list.indexed {
+				field += "[" + strconv.Itoa(index) + "]"
+			}
+			if !namespace.ValidPrefix(prefix) {
+				problems = append(problems, prefixProblem(field, prefix))
+			}
+			if _, duplicate := seen[prefix]; duplicate {
+				problems = append(problems, &fault.FieldError{Err: fault.ErrInvalidPrefix, Field: field, Rule: fmt.Sprintf("%q appears more than once", prefix)})
+			}
+			seen[prefix] = struct{}{}
+		}
+	}
+	return problems
 }
 
-// validateQueryNames checks an enabled query-names file has a usable file and function
+// queryNamesProblems checks an enabled query-names file has a usable file and function
 // name.
 //
 // Takes names (emit.QueryNames) which holds the query-names settings.
 //
-// Returns error wrapping fault.ErrInvalidConfig for the first problem, or nil.
-func validateQueryNames(names emit.QueryNames) error {
+// Returns []*fault.FieldError which holds one problem per unusable name, or nil.
+func queryNamesProblems(names emit.QueryNames) []*fault.FieldError {
 	if !names.Enabled {
 		return nil
 	}
+	var problems []*fault.FieldError
 	base := strings.TrimSuffix(names.File, goFileSuffix)
-	if !strings.HasSuffix(names.File, goFileSuffix) || path.Base(names.File) != names.File || !token.IsIdentifier(strings.ReplaceAll(base, "-", "_")) {
-		return fmt.Errorf("%w: query-names file %q must be a plain .go file name", fault.ErrInvalidConfig, names.File)
-	}
-	if strings.HasSuffix(base, "_test") || strings.HasPrefix(base, "_") {
-		return fmt.Errorf("%w: query-names file %q would be ignored by the Go tool", fault.ErrInvalidConfig, names.File)
+	switch {
+	case !strings.HasSuffix(names.File, goFileSuffix) || path.Base(names.File) != names.File || !token.IsIdentifier(strings.ReplaceAll(base, "-", "_")):
+		problems = append(problems, configProblem("QueryNames.File", fmt.Sprintf("%q must be a plain .go file name", names.File)))
+	case strings.HasSuffix(base, "_test") || strings.HasPrefix(base, "_"):
+		problems = append(problems, configProblem("QueryNames.File", fmt.Sprintf("%q would be ignored by the Go tool", names.File)))
 	}
 	if !IsDeclarableName(names.Function) {
-		return fmt.Errorf("%w: query-names function %q must be a Go identifier other than the blank identifier", fault.ErrInvalidConfig, names.Function)
+		problems = append(problems, configProblem("QueryNames.Function", fmt.Sprintf("%q must be a Go identifier other than the blank identifier", names.Function)))
 	}
-	return nil
+	return problems
+}
+
+// prefixProblem reports a prefix without the directive-prefix shape.
+//
+// Takes field (string) which names the field.
+// Takes prefix (string) which is the prefix.
+//
+// Returns *fault.FieldError which wraps fault.ErrInvalidPrefix.
+func prefixProblem(field, prefix string) *fault.FieldError {
+	return &fault.FieldError{Err: fault.ErrInvalidPrefix, Field: field, Rule: fmt.Sprintf("%q must match [a-z][a-z0-9_]{0,31}", prefix)}
+}
+
+// configProblem reports a field that cannot be used.
+//
+// Takes field (string) which names the field.
+// Takes rule (string) which says what is wrong.
+//
+// Returns *fault.FieldError which wraps fault.ErrInvalidConfig.
+func configProblem(field, rule string) *fault.FieldError {
+	return &fault.FieldError{Err: fault.ErrInvalidConfig, Field: field, Rule: rule}
 }

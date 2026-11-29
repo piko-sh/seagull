@@ -1,12 +1,12 @@
 ---
-title: Verifying releases
+title: Verify a release
 description: "Verify release archive checksums, signatures and build provenance before installation."
 section: How-to guides
 subsection: Operations
 order: 5
 ---
 
-# Verifying releases
+# Verify a release
 
 Every `sgl` release is built by the `Release` workflow in `.github/workflows/release.yml`,
 from a `v*` tag, on GitHub-hosted runners. Each GitHub release carries, for every
@@ -23,11 +23,13 @@ Inside each archive, `SHA256SUMS` lists the digest of the `sgl` binary, and
 `THIRD-PARTY-NOTICES.txt` holds the licences of every dependency compiled in.
 
 Download the archive, checksum file, signature and certificate from the selected
-release into one directory. The examples below use the filename form for
-`v0.0.0-alpha.1` on linux/amd64; substitute an actually published tag and your platform.
-You need `sha256sum`, cosign and the GitHub CLI for these checks.
+release into one directory. The checks need `sha256sum`, cosign and the GitHub CLI. The
+examples below use the filenames for `v0.0.0-alpha.1` on linux/amd64, so replace them
+with a published tag and your own platform.
 
 ## 1. Check the digest
+
+Check the downloaded archive against the published digests:
 
 ```sh
 sha256sum --check --ignore-missing checksums-sha256.txt
@@ -35,8 +37,9 @@ sha256sum --check --ignore-missing checksums-sha256.txt
 
 ## 2. Check the signature
 
-The certificate must name the release workflow of this repository, at the tag you
-downloaded, and Sigstore must have issued it to GitHub Actions:
+Verify the signature against the certificate. The command requires the certificate to
+name this repository's release workflow at the tag you downloaded, and to have been
+issued by Sigstore to GitHub Actions:
 
 ```sh
 cosign verify-blob \
@@ -51,8 +54,8 @@ cosign verify-blob \
 
 ## 3. Check the build provenance
 
-The workflow also records a SLSA build provenance attestation for every archive. With the
-GitHub CLI:
+The workflow also records a SLSA build provenance attestation for every archive. Verify
+it with the GitHub CLI:
 
 ```sh
 gh attestation verify sgl-0.0.0-alpha.1-linux-amd64.tar.gz --repo piko-sh/seagull
@@ -62,18 +65,18 @@ This confirms which commit, workflow and runner produced the archive.
 
 ## 4. Check the binary
 
-After unpacking:
+Unpack the archive, then check the binary's digest and print its version:
 
 ```sh
 sha256sum --check SHA256SUMS
 ./sgl version
 ```
 
-`sgl version` prints the version the binary was built as; it must match the tag.
+`sgl version` prints the version the binary was built as, which must match the tag.
 
 ## Installing with Go
 
-`go install seagull.sh/seagull/cmd/sgl@v0.0.0-alpha.1` and `go get -tool` build from
-source. The Go checksum database (`sum.golang.org`) verifies the module contents against
-the first download anyone made, so a tag cannot be changed after release without the
-mismatch being reported.
+If you install with `go install seagull.sh/seagull/cmd/sgl@v0.0.0-alpha.1` or
+`go get -tool`, Go builds `sgl` from source and no archive checks apply. The Go checksum
+database (`sum.golang.org`) checks the module contents against the first download anyone
+made, so a tag cannot change after release without Go reporting the mismatch.

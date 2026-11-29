@@ -36,6 +36,7 @@ func TestExpressionKind_ReturnsStableTagPerConcreteType(t *testing.T) {
 		{name: "function call", expression: &FunctionCallExpression{}, expected: "function_call"},
 		{name: "coalesce", expression: &CoalesceExpression{}, expected: "coalesce"},
 		{name: "cast", expression: &CastExpression{}, expected: "cast"},
+		{name: "collate", expression: &CollateExpression{}, expected: "collate"},
 		{name: "literal", expression: &LiteralExpression{}, expected: "literal"},
 		{name: "binary op", expression: &BinaryOpExpression{}, expected: "binary_op"},
 		{name: "comparison", expression: &ComparisonExpression{}, expected: "comparison"},

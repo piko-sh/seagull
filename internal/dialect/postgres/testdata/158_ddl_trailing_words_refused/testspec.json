@@ -1,0 +1,4 @@
+{
+  "description": "A word left after a complete DDL statement is refused rather than dropped: DROP TABLE archive bogus does not drop archive, and an index, a table and a view that end in a word PostgreSQL does not take there, such as a plain view's WITH DATA, are not created.",
+  "expectedDiagnosticCount": 4
+}

@@ -28,7 +28,7 @@ const (
 	// TokenInvalid is the zero TokenKind, which no token the dialect produces carries.
 	TokenInvalid TokenKind = 0
 
-	// TokenIdentifier is a word: a keyword, or a bare or double-quoted identifier. A
+	// TokenIdentifier is a word, either a keyword or a bare or double-quoted identifier. A
 	// double-quoted identifier has Quoted set and never matches a keyword.
 	TokenIdentifier TokenKind = 1
 
@@ -39,8 +39,8 @@ const (
 	// removed and doubled quotes collapsed.
 	TokenString TokenKind = 3
 
-	// TokenEscapeString is an E'...' escape string literal. Value holds its decoded text;
-	// Raw holds it as written.
+	// TokenEscapeString is an E'...' escape string literal. Value holds its decoded text,
+	// and Raw holds it as written.
 	TokenEscapeString TokenKind = 4
 
 	// TokenDollarString is a dollar-quoted string literal, such as $$...$$ or $tag$...$tag$.
@@ -126,7 +126,7 @@ func (k TokenKind) String() string {
 	return "TokenKind(" + strconv.Itoa(int(k)) + ")"
 }
 
-// Token is one token of a postgres statement: its kind, its decoded Value, its Raw source
-// text, its Start and End byte offsets in the script, and whether it is a Quoted
-// identifier.
+// Token is one token of a postgres statement. It holds its kind, its decoded Value, its
+// Raw source text, its Start and End byte offsets in the script, and whether it is a
+// Quoted identifier.
 type Token = dialectkit.Token[TokenKind]

@@ -32,13 +32,17 @@ import (
 
 func TestDuckDBDialectFactsHoldOnTheEngine(t *testing.T) {
 	database := openMigrationDatabase(t)
+	create := "CREATE TABLE facts (id BIGINT PRIMARY KEY, label VARCHAR NOT NULL)"
 	for _, statement := range []string{
-		"CREATE TABLE facts (id BIGINT PRIMARY KEY, label VARCHAR NOT NULL)",
+		create,
 		"INSERT INTO facts (id, label) VALUES (1, 'one'), (2, 'two'), (3, 'three')",
 	} {
 		_, err := database.ExecContext(t.Context(), statement)
 		require.NoError(t, err)
 	}
 
-	dialecttest.RunEngineFacts(t, &dialecttest.EngineFixture{Database: database, Table: "facts", Info: fakedialect.Port(dialect_engine_duckdb.New()).Info()})
+	engine := dialect_engine_duckdb.New()
+	dialecttest.RunEngineFacts(t, &dialecttest.EngineFixture{
+		Database: database, Table: "facts", Dialect: engine, Migration: create, Info: fakedialect.Port(engine).Info(),
+	})
 }

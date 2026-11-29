@@ -144,6 +144,13 @@
               "SQLType": {
                 "Category": "uuid",
                 "EngineName": "uuid"
+              },
+              "Source": {
+                "Column": "id",
+                "Table": {
+                  "Name": "accounts",
+                  "Schema": "public"
+                }
               }
             },
             {
@@ -158,6 +165,13 @@
                 "EngineName": "timestamptz",
                 "Temporal": "timestamp",
                 "TimeZone": true
+              },
+              "Source": {
+                "Column": "created_at",
+                "Table": {
+                  "Name": "accounts",
+                  "Schema": "public"
+                }
               }
             },
             {
@@ -170,6 +184,13 @@
               "SQLType": {
                 "Category": "uuid",
                 "EngineName": "uuid"
+              },
+              "Source": {
+                "Column": "id",
+                "Table": {
+                  "Name": "account_versions",
+                  "Schema": "public"
+                }
               }
             },
             {
@@ -182,6 +203,13 @@
               "SQLType": {
                 "Category": "text",
                 "EngineName": "text"
+              },
+              "Source": {
+                "Column": "status",
+                "Table": {
+                  "Name": "account_versions",
+                  "Schema": "public"
+                }
               }
             },
             {
@@ -194,6 +222,13 @@
               "SQLType": {
                 "Category": "text",
                 "EngineName": "text"
+              },
+              "Source": {
+                "Column": "email",
+                "Table": {
+                  "Name": "account_versions",
+                  "Schema": "public"
+                }
               }
             }
           ],

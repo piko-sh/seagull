@@ -230,3 +230,46 @@ func TestCursorStopsAWalkWithItsInterruptsError(t *testing.T) {
 	require.True(t, dialectkit.IsInterrupt(recovered))
 	require.ErrorIs(t, dialectkit.RecoveredError(t.Context(), "walk", recovered), dialectkit.ErrWalkBudget)
 }
+
+func TestCursorMatchesIfExistsClausesStrictly(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		match     func(*dialectkit.Cursor[testKind]) (bool, error)
+		name      string
+		words     []string
+		wantError string
+		present   bool
+		position  int
+	}{
+		{name: "IF EXISTS", match: (*dialectkit.Cursor[testKind]).MatchIfExists, words: []string{"IF", "EXISTS", "t"}, present: true, position: 2},
+		{name: "no clause", match: (*dialectkit.Cursor[testKind]).MatchIfExists, words: []string{"t"}, position: 0},
+		{name: "IF without EXISTS", match: (*dialectkit.Cursor[testKind]).MatchIfExists, words: []string{"IF", "u"}, wantError: `syntax error near "u": expected keyword EXISTS`},
+		{name: "IF NOT EXISTS", match: (*dialectkit.Cursor[testKind]).MatchIfNotExists, words: []string{"if", "not", "exists", "t"}, present: true, position: 3},
+		{name: "IF EXISTS where NOT EXISTS belongs", match: (*dialectkit.Cursor[testKind]).MatchIfNotExists, words: []string{"IF", "EXISTS", "t"}, wantError: `syntax error near "EXISTS": expected keyword NOT`},
+		{name: "IF NOT without EXISTS", match: (*dialectkit.Cursor[testKind]).MatchIfNotExists, words: []string{"IF", "NOT", "t"}, wantError: `syntax error near "t": expected keyword EXISTS`},
+	}
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			tokens := make([]dialectkit.Token[testKind], 0, len(testCase.words)+1)
+			start := 0
+			for _, value := range testCase.words {
+				tokens = append(tokens, word(value, start))
+				start += len(value) + 1
+			}
+			cursor := newTestCursor(append(tokens, endOfInput(start))...)
+
+			present, err := testCase.match(&cursor)
+
+			if testCase.wantError != "" {
+				require.EqualError(t, err, testCase.wantError)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, testCase.present, present)
+			require.Equal(t, testCase.position, cursor.Position)
+		})
+	}
+}

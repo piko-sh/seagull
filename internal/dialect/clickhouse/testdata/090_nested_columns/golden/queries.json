@@ -7,6 +7,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "flights",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "UInt64",
@@ -19,6 +26,13 @@
       },
       {
         "Name": "legs.colony",
+        "Origin": {
+          "Column": "legs.colony",
+          "Table": {
+            "Name": "flights",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "array",
           "ElementType": {
@@ -33,6 +47,13 @@
       },
       {
         "Name": "legs.minutes",
+        "Origin": {
+          "Column": "legs.minutes",
+          "Table": {
+            "Name": "flights",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "array",
           "ElementType": {
@@ -50,6 +71,13 @@
       },
       {
         "Name": "note",
+        "Origin": {
+          "Column": "note",
+          "Table": {
+            "Name": "flights",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "String"
@@ -60,6 +88,13 @@
       },
       {
         "Name": "legs.altitude",
+        "Origin": {
+          "Column": "legs.altitude",
+          "Table": {
+            "Name": "flights",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "array",
           "ElementType": {
@@ -112,6 +147,13 @@
       },
       {
         "Name": "legs.altitude",
+        "Origin": {
+          "Column": "legs.altitude",
+          "Table": {
+            "Name": "flights",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "array",
           "ElementType": {
@@ -139,6 +181,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "routes",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "UInt64",
@@ -151,6 +200,13 @@
       },
       {
         "Name": "stops",
+        "Origin": {
+          "Column": "stops",
+          "Table": {
+            "Name": "routes",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "array",
           "ElementType": {
@@ -194,6 +250,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "flights",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "UInt64",
@@ -241,6 +304,13 @@
         "Kind": "none",
         "Name": "id",
         "Number": 1,
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "flights",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "UInt64",
@@ -253,6 +323,13 @@
         "Kind": "none",
         "Name": "colonies",
         "Number": 2,
+        "Origin": {
+          "Column": "legs.colony",
+          "Table": {
+            "Name": "flights",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "array",
           "ElementType": {
@@ -267,6 +344,13 @@
         "Kind": "none",
         "Name": "minutes",
         "Number": 3,
+        "Origin": {
+          "Column": "legs.minutes",
+          "Table": {
+            "Name": "flights",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "array",
           "ElementType": {
@@ -284,6 +368,13 @@
         "Kind": "none",
         "Name": "altitudes",
         "Number": 4,
+        "Origin": {
+          "Column": "legs.altitude",
+          "Table": {
+            "Name": "flights",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "array",
           "ElementType": {
@@ -300,6 +391,13 @@
         "Kind": "none",
         "Name": "note",
         "Number": 5,
+        "Origin": {
+          "Column": "note",
+          "Table": {
+            "Name": "flights",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "String"

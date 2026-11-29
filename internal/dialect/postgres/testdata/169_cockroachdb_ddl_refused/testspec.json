@@ -1,0 +1,4 @@
+{
+  "description": "PostgreSQL refuses CockroachDB's DDL: an INDEX or FAMILY element in CREATE TABLE and ALTER PRIMARY KEY, though columns named index and family are taken. ALTER COLUMN of a missing column is refused even for an action the catalogue does not follow, such as SET STATISTICS.",
+  "expectedDiagnosticCount": 4
+}

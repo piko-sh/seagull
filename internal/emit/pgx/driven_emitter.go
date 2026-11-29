@@ -20,13 +20,12 @@ package pgx
 
 import (
 	"context"
-	"fmt"
 
 	"seagull.sh/seagull/internal/dialect"
 	"seagull.sh/seagull/internal/emit"
 	"seagull.sh/seagull/internal/emit/internal/refusal"
 	"seagull.sh/seagull/internal/gogen/generate"
-	"seagull.sh/seagull/internal/sqlmodel"
+	"seagull.sh/seagull/internal/gomodel"
 )
 
 const (
@@ -61,28 +60,23 @@ func New() *Emitter {
 	return &Emitter{}
 }
 
-// DefaultTypes returns the slots pgx reads natively where the built-in defaults are
-// shaped for database/sql: pgx scans an interval into a time.Duration, which the
-// database/sql default of string cannot hold.
+// DefaultTypes returns the pgx default mapping for intervals.
 //
-// Takes info (*dialect.Facts) which is ignored: pgx reads intervals the same way for
-// every dialect it serves.
-//
-// Returns sqlmodel.TypeSlots which holds the Interval slot.
-func (*Emitter) DefaultTypes(_ *dialect.Facts) sqlmodel.TypeSlots {
-	duration := sqlmodel.GoType{Composite: nil, Package: "time", Name: "Duration"}
-	return sqlmodel.TypeSlots{
-		Decimal:      sqlmodel.TypeSlot{},
-		Money:        sqlmodel.TypeSlot{},
-		BigInt:       sqlmodel.TypeSlot{},
-		JSON:         sqlmodel.TypeSlot{},
-		JSONScanInto: sqlmodel.TypeSlot{},
-		Interval:     sqlmodel.TypeSlot{NotNull: duration, Nullable: sqlmodel.GoType{}},
-		TimeOfDay:    sqlmodel.TypeSlot{},
-		IPAddress:    sqlmodel.TypeSlot{},
-		Map:          sqlmodel.TypeSlot{},
-		Struct:       sqlmodel.TypeSlot{},
-		Enum:         sqlmodel.TypeSlot{},
+// Returns gomodel.TypeSlots which holds the Interval slot.
+func (*Emitter) DefaultTypes(_ *dialect.Facts) gomodel.TypeSlots {
+	duration := gomodel.GoType{Composite: nil, Package: "time", Name: "Duration"}
+	return gomodel.TypeSlots{
+		Decimal:      gomodel.TypeSlot{},
+		Money:        gomodel.TypeSlot{},
+		BigInt:       gomodel.TypeSlot{},
+		JSON:         gomodel.TypeSlot{},
+		JSONScanInto: gomodel.TypeSlot{},
+		Interval:     gomodel.TypeSlot{NotNull: duration, Nullable: gomodel.GoType{}},
+		TimeOfDay:    gomodel.TypeSlot{},
+		IPAddress:    gomodel.TypeSlot{},
+		Map:          gomodel.TypeSlot{},
+		Struct:       gomodel.TypeSlot{},
+		Enum:         gomodel.TypeSlot{},
 	}
 }
 
@@ -96,15 +90,37 @@ func (*Emitter) DefaultTypes(_ *dialect.Facts) sqlmodel.TypeSlots {
 // Takes request (*emit.Request) which carries the package, schema, queries, type mappings
 // and style.
 //
-// Returns []sqlmodel.GeneratedFile which holds the generated files.
+// Returns []gomodel.GeneratedFile which holds the generated files.
 // Returns error when the request is refused, or Check finds an error problem, either
 // wrapping emit.ErrRefused, or when code emission fails.
-func (emitter *Emitter) Emit(ctx context.Context, request *emit.Request) ([]sqlmodel.GeneratedFile, error) {
-	if err := refusal.Invalid(generate.ValidateRequest(request)); err != nil {
-		return nil, fmt.Errorf("emitting queries: %w", err)
+func (emitter *Emitter) Emit(ctx context.Context, request *emit.Request) ([]gomodel.GeneratedFile, error) {
+	return refusal.Emit(ctx, request, emitter.preparePackage)
+}
+
+// PreparerFor supplies the package preparer when this emitter owns the Check and Emit
+// calls. An outer emitter embedding it may override either public method.
+//
+// Takes owner (emit.EmitterPort) which receives calls from the pipeline.
+//
+// Returns emit.PackagePreparer which is nil when another emitter owns the calls.
+func (emitter *Emitter) PreparerFor(owner emit.EmitterPort) emit.PackagePreparer {
+	if owner != emitter {
+		return nil
 	}
-	if err := refusal.Error(emitter.Check(request)); err != nil {
-		return nil, fmt.Errorf("emitting queries for %s: %w", request.Package, err)
+	return emitter.preparePackage
+}
+
+// preparePackage checks the request and binds its writer to the selected driver.
+//
+// Takes request (*emit.Request) which holds the queries and options to check.
+//
+// Returns emit.PreparedPackage which carries the problems and the driver-bound writer.
+func (*Emitter) preparePackage(request *emit.Request) emit.PreparedPackage {
+	driver := pgxDriver(request)
+	return emit.PreparedPackage{
+		Problems: pgxProblems(request, driver),
+		Write: func(ctx context.Context) ([]gomodel.GeneratedFile, error) {
+			return generate.Package(ctx, request, driver)
+		},
 	}
-	return generate.Package(ctx, request, pgxDriver(request))
 }

@@ -7,6 +7,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "orders",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "UInt64",
@@ -168,6 +175,9 @@
       }
     ],
     "ReadOnly": true,
+    "RowShape": {
+      "ItemsShapeRows": true
+    },
     "SQL": "-- sgl.query(name: LatencyQuantiles, command: one)\nSELECT quantileExact(latency_ms) AS median_latency, quantileExactLow(0.9)(latency_ms) AS low_p90,\n       quantileExactHigh(0.9)(price) AS high_p90_price, quantileExactWeighted(latency_ms, id) AS weighted,\n       quantileExact(placed_on) AS median_day, quantilesExact(0.5, 0.9)(latency_ms) AS latencies,\n       quantile(latency_ms) AS approximate\nFROM orders;",
     "Template": "SELECT ⟨c0 aliased:quantileExact(latency_ms)⟩ AS median_latency, ⟨c1 aliased:quantileExactLow(0.9)(latency_ms)⟩ AS low_p90,\\n       ⟨c2 aliased:quantileExactHigh(0.9)(price)⟩ AS high_p90_price, ⟨c3 aliased:quantileExactWeighted(latency_ms, id)⟩ AS weighted,\\n       ⟨c4 aliased:quantileExact(placed_on)⟩ AS median_day, ⟨c5 aliased:quantilesExact(0.5, 0.9)(latency_ms)⟩ AS latencies,\\n       ⟨c6 aliased:quantile(latency_ms)⟩ AS approximate\\nFROM orders;"
   }

@@ -42,21 +42,28 @@ func (provider *Source) listViews(ctx context.Context, catalogue *sqlmodel.Catal
 	for rows.Next() {
 		var schemaName, name string
 		var definition sql.NullString
-		if scanError := rows.Scan(&schemaName, &name, &definition); scanError != nil {
+		var materialized bool
+		if scanError := rows.Scan(&schemaName, &name, &definition, &materialized); scanError != nil {
 			return scanError
 		}
 		schema := catalogue.Schemas[schemaName]
 		if schema == nil {
 			continue
 		}
+		kind := sqlmodel.ViewOrdinary
+		if materialized {
+			kind = sqlmodel.ViewMaterialized
+		}
 		schema.Views[name] = &sqlmodel.View{
-			Name:       name,
-			Schema:     schema.Name,
-			Definition: definition.String,
-			Columns:    nil,
-			Broken:     "",
-			Comment:    "",
-			Origin:     sqlmodel.MigrationOrigin{},
+			Name:          name,
+			Schema:        schema.Name,
+			Definition:    definition.String,
+			Columns:       nil,
+			ColumnsReason: "",
+			Broken:        "",
+			Comment:       "",
+			Origin:        sqlmodel.MigrationOrigin{},
+			Kind:          kind,
 		}
 	}
 	return rows.Err()

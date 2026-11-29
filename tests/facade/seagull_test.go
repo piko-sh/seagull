@@ -20,6 +20,7 @@ package facade_test
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"io/fs"
@@ -36,6 +37,7 @@ import (
 
 	"seagull.sh/seagull"
 	"seagull.sh/seagull/internal/testkit/fakedialect"
+	"seagull.sh/seagull/sdk/analysis"
 	"seagull.sh/seagull/sdk/dialect"
 	"seagull.sh/seagull/sdk/dialect/dialect_engine_mysql"
 	"seagull.sh/seagull/sdk/dialect/dialect_engine_postgres"
@@ -64,14 +66,12 @@ INSERT INTO tasks (title) VALUES (?) RETURNING id, title, completed;
 
 var (
 	_ seagull.SchemaSourcePort = schema_source_postgres.New(nil, nil)
-	_ seagull.SchemaSourcePort = schema_source_sqlite.New(nil, nil)
+	_ seagull.SchemaSourcePort = schema_source_sqlite.New(nil, dialect_engine_sqlite.New())
 )
 
 var tasksInput = seagull.Input{
-	Package:      "store",
-	Migrations:   tasksProject(),
-	MigrationDir: "db/migrations",
-	QueryDir:     "db/queries",
+	AnalysisInput: seagull.AnalysisInput{Migrations: tasksProject(), MigrationDir: "db/migrations", QueryDir: "db/queries"},
+	Package:       "store",
 }
 
 type recordingObserver struct {
@@ -193,7 +193,8 @@ func TestGenerateReportsTheMethodThatRunsEachQuery(t *testing.T) {
 			require.NoError(t, err)
 
 			result, err := generator.Generate(t.Context(), seagull.Input{
-				Package: "store", Migrations: project, MigrationDir: "db/migrations", QueryDir: "db/queries",
+				AnalysisInput: seagull.AnalysisInput{Migrations: project, MigrationDir: "db/migrations", QueryDir: "db/queries"},
+				Package:       "store",
 			})
 
 			require.NoError(t, err)
@@ -212,7 +213,8 @@ func TestGenerateReportsErrorDiagnosticsThroughResult(t *testing.T) {
 	require.NoError(t, err)
 
 	result, err := generator.Generate(t.Context(), seagull.Input{
-		Package: "store", Migrations: project, MigrationDir: "db/migrations", QueryDir: "db/queries",
+		AnalysisInput: seagull.AnalysisInput{Migrations: project, MigrationDir: "db/migrations", QueryDir: "db/queries"},
+		Package:       "store",
 	})
 	require.NoError(t, err, "error diagnostics are not fatal")
 	assert.Empty(t, fileNames(result.Files))
@@ -226,7 +228,7 @@ func TestGenerateReportsErrorDiagnosticsThroughResult(t *testing.T) {
 	assert.Contains(t, diagnosticsErr.Error(), "broken.sql")
 }
 
-func TestVetAnalysesWithoutEmitting(t *testing.T) {
+func TestAnalyserReadsQueriesWithoutEmitting(t *testing.T) {
 	t.Parallel()
 
 	generator, err := seagull.New(dialect_engine_sqlite.New())
@@ -234,7 +236,7 @@ func TestVetAnalysesWithoutEmitting(t *testing.T) {
 
 	input := tasksInput
 	input.Package = ""
-	report, err := generator.Vet(t.Context(), input)
+	report, err := generator.Analyser().Analyse(t.Context(), input.AnalysisInput)
 	require.NoError(t, err)
 	require.NoError(t, report.Err())
 	require.Len(t, report.Queries, 2)
@@ -242,7 +244,7 @@ func TestVetAnalysesWithoutEmitting(t *testing.T) {
 	assert.Len(t, report.Queries[1].Parameters, 1)
 }
 
-func TestVetReportsWhatTheEmitterWouldRefuse(t *testing.T) {
+func TestTheSQLProductPrecedesEmitterChecks(t *testing.T) {
 	t.Parallel()
 
 	generator, err := seagull.New(dialect_engine_postgres.New(), seagull.WithEmitter(emit_driver_pgx.New()))
@@ -252,9 +254,12 @@ func TestVetReportsWhatTheEmitterWouldRefuse(t *testing.T) {
 		"queries/items.sql": &fstest.MapFile{Data: []byte("-- sgl.query(CopyItems, copyfrom)\n" +
 			"INSERT INTO items (id, name) VALUES ($1, $2) ON CONFLICT (id) DO NOTHING;\n")},
 	}
-	input := seagull.Input{Migrations: project, Package: "store", MigrationDir: "migrations", QueryDir: "queries"}
+	input := seagull.Input{
+		AnalysisInput: seagull.AnalysisInput{Migrations: project, MigrationDir: "migrations", QueryDir: "queries"},
+		Package:       "store",
+	}
 
-	report, err := generator.Vet(t.Context(), input)
+	report, err := generator.Check(t.Context(), input)
 	require.NoError(t, err)
 	require.Error(t, report.Err())
 	codes := make([]string, 0, len(report.Diagnostics))
@@ -268,7 +273,9 @@ func TestVetReportsWhatTheEmitterWouldRefuse(t *testing.T) {
 	require.Equal(t, report.Diagnostics, result.Diagnostics)
 
 	input.Package = ""
-	unnamed, err := generator.Vet(t.Context(), input)
+	_, err = generator.Check(t.Context(), input)
+	require.ErrorIs(t, err, seagull.ErrInvalidConfig)
+	unnamed, err := generator.Analyser().Analyse(t.Context(), input.AnalysisInput)
 	require.NoError(t, err)
 	require.NoError(t, unnamed.Err())
 }
@@ -293,9 +300,11 @@ func TestSeparateQueryFileSystem(t *testing.T) {
 	require.NoError(t, err)
 
 	result, err := generator.Generate(t.Context(), seagull.Input{
-		Package:    "store",
-		Migrations: fstest.MapFS{"0001_init.up.sql": &fstest.MapFile{Data: []byte(tasksMigration)}},
-		Queries:    fstest.MapFS{"tasks.sql": &fstest.MapFile{Data: []byte(tasksQueries)}},
+		AnalysisInput: seagull.AnalysisInput{
+			Migrations: fstest.MapFS{"0001_init.up.sql": &fstest.MapFile{Data: []byte(tasksMigration)}},
+			Queries:    fstest.MapFS{"tasks.sql": &fstest.MapFile{Data: []byte(tasksQueries)}},
+		},
+		Package: "store",
 	})
 	require.NoError(t, err)
 	require.NoError(t, result.Err())
@@ -450,7 +459,10 @@ func TestDirectivePrefixOptions(t *testing.T) {
 		"queries/tasks.sql": &fstest.MapFile{Data: []byte("-- acme.query(ListTasks, many)\nSELECT id FROM tasks;\n" +
 			"-- sgl.query(Ignored, many)\nSELECT title FROM tasks;\n")},
 	}
-	input := seagull.Input{Package: "store", Migrations: project, MigrationDir: "migrations", QueryDir: "queries"}
+	input := seagull.Input{
+		AnalysisInput: seagull.AnalysisInput{Migrations: project, MigrationDir: "migrations", QueryDir: "queries"},
+		Package:       "store",
+	}
 
 	generator, err := seagull.New(dialect_engine_sqlite.New(),
 		seagull.WithForeignDirectivePrefixes("sgl"),
@@ -458,7 +470,7 @@ func TestDirectivePrefixOptions(t *testing.T) {
 	)
 	require.NoError(t, err)
 
-	report, err := generator.Vet(t.Context(), input)
+	report, err := generator.Analyser().Analyse(t.Context(), input.AnalysisInput)
 	require.NoError(t, err)
 	names := make([]string, 0, len(report.Queries))
 	for _, query := range report.Queries {
@@ -489,7 +501,8 @@ func TestTypeOverridesAndCustomFunctions(t *testing.T) {
 	require.NoError(t, err)
 
 	result, err := generator.Generate(t.Context(), seagull.Input{
-		Package: "store", Migrations: project, MigrationDir: "db/migrations", QueryDir: "db/queries",
+		AnalysisInput: seagull.AnalysisInput{Migrations: project, MigrationDir: "db/migrations", QueryDir: "db/queries"},
+		Package:       "store",
 	})
 	require.NoError(t, err)
 	require.NoError(t, result.Err())
@@ -506,7 +519,10 @@ func TestColumnTypeOverrides(t *testing.T) {
 			"CREATE TABLE notes (id INTEGER PRIMARY KEY, body TEXT NOT NULL, summary TEXT);\n")}
 	project["db/queries/notes.sql"] = &fstest.MapFile{Data: []byte(
 		"-- sgl.query(ListNotes, many)\nSELECT id, body, summary FROM notes;\n")}
-	input := seagull.Input{Package: "store", Migrations: project, MigrationDir: "db/migrations", QueryDir: "db/queries"}
+	input := seagull.Input{
+		AnalysisInput: seagull.AnalysisInput{Migrations: project, MigrationDir: "db/migrations", QueryDir: "db/queries"},
+		Package:       "store",
+	}
 
 	generator, err := seagull.New(dialect_engine_sqlite.New(), seagull.WithTypeOverrides(
 		seagull.TypeOverride{Column: "tasks.title", GoPackage: "example.com/app/title", GoName: "Title"},
@@ -529,7 +545,7 @@ func TestColumnTypeOverrides(t *testing.T) {
 		seagull.TypeOverride{Column: "tasks.titel", GoPackage: "example.com/app/title", GoName: "Title"},
 	))
 	require.NoError(t, err)
-	report, err := unknown.Vet(t.Context(), input)
+	report, err := unknown.Generate(t.Context(), input)
 	require.NoError(t, err)
 	require.Error(t, report.Err())
 	require.NotEmpty(t, report.Diagnostics)
@@ -614,9 +630,11 @@ func TestWithEmitterReceivesTheDialect(t *testing.T) {
 	require.NoError(t, err)
 
 	_, err = generator.Generate(t.Context(), seagull.Input{
-		Package:    "store",
-		Migrations: fstest.MapFS{"0001_t.up.sql": &fstest.MapFile{Data: []byte("CREATE TABLE t (id int);")}},
-		Queries:    fstest.MapFS{"t.sql": &fstest.MapFile{Data: []byte("-- sgl.query(ListT, many)\nSELECT id FROM t;\n")}},
+		AnalysisInput: seagull.AnalysisInput{
+			Migrations: fstest.MapFS{"0001_t.up.sql": &fstest.MapFile{Data: []byte("CREATE TABLE t (id int);")}},
+			Queries:    fstest.MapFS{"t.sql": &fstest.MapFile{Data: []byte("-- sgl.query(ListT, many)\nSELECT id FROM t;\n")}},
+		},
+		Package: "store",
 	})
 	require.NoError(t, err)
 	require.NotNil(t, request)
@@ -641,9 +659,9 @@ func scoredProject() fstest.MapFS {
 	return project
 }
 
-func findQuery(t *testing.T, queries []*emit.AnalysedQuery, name string) *emit.AnalysedQuery {
+func findQuery(t *testing.T, queries []*analysis.Query, name string) *analysis.Query {
 	t.Helper()
-	index := slices.IndexFunc(queries, func(query *emit.AnalysedQuery) bool { return query.Name == name })
+	index := slices.IndexFunc(queries, func(query *analysis.Query) bool { return query.Name == name })
 	require.GreaterOrEqual(t, index, 0, "no query %s", name)
 	return queries[index]
 }
@@ -655,9 +673,7 @@ func TestCustomFunctionsReachViews(t *testing.T) {
 		seagull.CustomFunction{Name: "similarity", ReturnType: "real", Arguments: []string{"text", "text"}, Nullable: "never_null"}))
 	require.NoError(t, err)
 
-	report, err := generator.Vet(t.Context(), seagull.Input{
-		Migrations: scoredProject(), MigrationDir: "db/migrations", QueryDir: "db/queries",
-	})
+	report, err := generator.Analyser().Analyse(t.Context(), seagull.AnalysisInput{Migrations: scoredProject(), MigrationDir: "db/migrations", QueryDir: "db/queries"})
 	require.NoError(t, err)
 	assert.Empty(t, report.Diagnostics)
 	query := findQuery(t, report.Queries, "ListScored")
@@ -670,9 +686,7 @@ func TestCustomFunctionsReachViews(t *testing.T) {
 func TestUnknownFunctionInViewIsReported(t *testing.T) {
 	t.Parallel()
 
-	report, err := mustGenerator(t).Vet(t.Context(), seagull.Input{
-		Migrations: scoredProject(), MigrationDir: "db/migrations", QueryDir: "db/queries",
-	})
+	report, err := mustGenerator(t).Analyser().Analyse(t.Context(), seagull.AnalysisInput{Migrations: scoredProject(), MigrationDir: "db/migrations", QueryDir: "db/queries"})
 	require.NoError(t, err)
 	var unknown []seagull.SourceError
 	for _, diagnostic := range report.Diagnostics {
@@ -707,7 +721,8 @@ func TestColumnTypeOverridesReachViews(t *testing.T) {
 	require.NoError(t, err)
 
 	result, err := generator.Generate(t.Context(), seagull.Input{
-		Package: "store", Migrations: project, MigrationDir: "db/migrations", QueryDir: "db/queries",
+		AnalysisInput: seagull.AnalysisInput{Migrations: project, MigrationDir: "db/migrations", QueryDir: "db/queries"},
+		Package:       "store",
 	})
 	require.NoError(t, err)
 	require.NoError(t, result.Err())
@@ -723,7 +738,10 @@ func sharedSchemaInput(t *testing.T) (*sharedSchema, seagull.Input) {
 	project := tasksProject()
 	project["db/queries/similar.sql"] = &fstest.MapFile{Data: []byte(
 		"-- sgl.query(Similar, many)\nSELECT similarity(title, ?) AS score FROM tasks;\n")}
-	return &sharedSchema{catalogue: schema}, seagull.Input{Package: "store", Queries: project, QueryDir: "db/queries"}
+	return &sharedSchema{catalogue: schema}, seagull.Input{
+		AnalysisInput: seagull.AnalysisInput{Queries: project, QueryDir: "db/queries"},
+		Package:       "store",
+	}
 }
 
 func TestSchemaSourceCatalogueIsLeftUnchanged(t *testing.T) {
@@ -750,7 +768,7 @@ func TestSchemaSourceCatalogueIsLeftUnchanged(t *testing.T) {
 
 	schema := source.catalogue.Schemas["main"]
 	assert.NotContains(t, schema.Functions, "similarity")
-	assert.Nil(t, schema.Tables["tasks"].Columns[1].GoTypeOverride)
+	assert.Nil(t, schema.Tables["tasks"].Columns[1].Declaration)
 }
 
 func TestConcurrentRunsShareOneSchemaSource(t *testing.T) {
@@ -800,7 +818,8 @@ func TestColumnTypeOverridesReachModelsAndParameters(t *testing.T) {
 	require.NoError(t, err)
 
 	result, err := generator.Generate(t.Context(), seagull.Input{
-		Package: "store", Migrations: project, MigrationDir: "db/migrations", QueryDir: "db/queries",
+		AnalysisInput: seagull.AnalysisInput{Migrations: project, MigrationDir: "db/migrations", QueryDir: "db/queries"},
+		Package:       "store",
 	})
 	require.NoError(t, err)
 	require.NoError(t, result.Err(), "%+v", result.Diagnostics)
@@ -844,7 +863,8 @@ func TestSQLTypeOverridesMapEnums(t *testing.T) {
 				seagull.TypeOverride{SQLTypeName: testCase.sqlType, GoPackage: "example.com/app/mood", GoName: "Mood"}))
 			require.NoError(t, err)
 			result, err := generator.Generate(t.Context(), seagull.Input{
-				Package: "store", Migrations: moodProject, MigrationDir: "migrations", QueryDir: "queries",
+				AnalysisInput: seagull.AnalysisInput{Migrations: moodProject, MigrationDir: "migrations", QueryDir: "queries"},
+				Package:       "store",
 			})
 			require.NoError(t, err)
 			require.NoError(t, result.Err())
@@ -876,7 +896,7 @@ func TestFunctionCallsRouteByDataAccessWhereverTheyAppear(t *testing.T) {
 	))
 	require.NoError(t, err)
 
-	report, err := generator.Vet(t.Context(), seagull.Input{Migrations: project, MigrationDir: "migrations", QueryDir: "queries"})
+	report, err := generator.Analyser().Analyse(t.Context(), seagull.AnalysisInput{Migrations: project, MigrationDir: "migrations", QueryDir: "queries"})
 	require.NoError(t, err)
 	readOnly := map[string]bool{}
 	for _, query := range report.Queries {
@@ -907,7 +927,8 @@ func TestUnparsableQueriesReportOnlyTheParseError(t *testing.T) {
 			generator, err := seagull.New(engine)
 			require.NoError(t, err)
 			result, err := generator.Generate(t.Context(), seagull.Input{
-				Package: "store", Migrations: project, MigrationDir: "db/migrations", QueryDir: "db/queries",
+				AnalysisInput: seagull.AnalysisInput{Migrations: project, MigrationDir: "db/migrations", QueryDir: "db/queries"},
+				Package:       "store",
 			})
 			require.NoError(t, err, "unparsable SQL is a diagnostic, not a fatal error")
 			codes := map[string][]string{}
@@ -934,7 +955,7 @@ func TestTimescaleFirstAndLastReturnTheValuesType(t *testing.T) {
 	}
 	generator, err := seagull.New(dialect_engine_timescaledb.New())
 	require.NoError(t, err)
-	report, err := generator.Vet(t.Context(), seagull.Input{Migrations: project, MigrationDir: "migrations", QueryDir: "queries"})
+	report, err := generator.Analyser().Analyse(t.Context(), seagull.AnalysisInput{Migrations: project, MigrationDir: "migrations", QueryDir: "queries"})
 	require.NoError(t, err)
 	query := findQuery(t, report.Queries, "Opening")
 	require.Len(t, query.OutputColumns, 3)
@@ -952,7 +973,7 @@ func TestAnUnknownComparedColumnIsReportedAtItsName(t *testing.T) {
 	}
 	generator, err := seagull.New(dialect_engine_postgres.New())
 	require.NoError(t, err)
-	report, err := generator.Vet(t.Context(), seagull.Input{Migrations: project, MigrationDir: "migrations", QueryDir: "queries"})
+	report, err := generator.Analyser().Analyse(t.Context(), seagull.AnalysisInput{Migrations: project, MigrationDir: "migrations", QueryDir: "queries"})
 	require.NoError(t, err)
 
 	var unknown []seagull.SourceError
@@ -973,9 +994,7 @@ func TestVetReportsEachDiagnosticOnce(t *testing.T) {
 	project := tasksProject()
 	project["db/queries/articles.sql"] = &fstest.MapFile{Data: []byte(
 		"-- sgl.query(CreateArticle, one)\nINSERT INTO articles (title, body, summary) VALUES (?, ?, ?) RETURNING id;\n")}
-	report, err := mustGenerator(t).Vet(t.Context(), seagull.Input{
-		Migrations: project, MigrationDir: "db/migrations", QueryDir: "db/queries",
-	})
+	report, err := mustGenerator(t).Analyser().Analyse(t.Context(), seagull.AnalysisInput{Migrations: project, MigrationDir: "db/migrations", QueryDir: "db/queries"})
 	require.NoError(t, err)
 
 	seen := make(map[seagull.SourceError]bool, len(report.Diagnostics))
@@ -1000,7 +1019,8 @@ func TestGenerateRefusesMigrationsTheRunnerWouldNotApply(t *testing.T) {
 		"db/queries/tasks.sql":        &fstest.MapFile{Data: []byte(tasksQueries)},
 	}
 	result, err := mustGenerator(t).Generate(t.Context(), seagull.Input{
-		Package: "store", Migrations: project, MigrationDir: "db/migrations", QueryDir: "db/queries",
+		AnalysisInput: seagull.AnalysisInput{Migrations: project, MigrationDir: "db/migrations", QueryDir: "db/queries"},
+		Package:       "store",
 	})
 	require.NoError(t, err)
 	require.ErrorIs(t, result.Err(), seagull.ErrDiagnostics)
@@ -1064,7 +1084,7 @@ func TestSchemaSourceViewsAreTypedFromTheirDefinitions(t *testing.T) {
 	require.NoError(t, err)
 	queries := fstest.MapFS{"busy.sql": &fstest.MapFile{Data: []byte("-- sgl.query(ListBusyTitles, many)\nSELECT title, total FROM busy_titles;\n")}}
 
-	catalogue, _, err := generator.Catalogue(t.Context(), seagull.Input{Queries: queries})
+	catalogue, _, err := generator.Catalogue(t.Context(), seagull.Input{AnalysisInput: seagull.AnalysisInput{Queries: queries}})
 	require.NoError(t, err)
 	counts := catalogue.Schemas["main"].Views["task_counts"].Columns
 	assert.False(t, counts[0].Nullable, "tasks.title is NOT NULL")
@@ -1073,7 +1093,7 @@ func TestSchemaSourceViewsAreTypedFromTheirDefinitions(t *testing.T) {
 	assert.Equal(t, dialect.TypeCategoryText, counts[2].SQLType.Category)
 	assert.True(t, counts[2].Nullable, "max over a nullable column can be NULL")
 
-	report, err := generator.Vet(t.Context(), seagull.Input{Queries: queries})
+	report, err := generator.Analyser().Analyse(t.Context(), seagull.AnalysisInput{Queries: queries})
 	require.NoError(t, err)
 	require.NoError(t, report.Err())
 	query := findQuery(t, report.Queries, "ListBusyTitles")
@@ -1106,7 +1126,7 @@ func TestAnUnknownUnqualifiedTableIsNamedWhateverTheDialect(t *testing.T) {
 
 			generator, err := seagull.New(testCase.dialect)
 			require.NoError(t, err)
-			report, err := generator.Vet(t.Context(), seagull.Input{Migrations: project, MigrationDir: "migrations", QueryDir: "queries"})
+			report, err := generator.Analyser().Analyse(t.Context(), seagull.AnalysisInput{Migrations: project, MigrationDir: "migrations", QueryDir: "queries"})
 			require.NoError(t, err)
 
 			var unknown []seagull.SourceError
@@ -1155,7 +1175,7 @@ func TestAGeneratorNotMadeByNewRefusesToRun(t *testing.T) {
 			require.ErrorIs(t, err, seagull.ErrInvalidConfig)
 			assert.Nil(t, detailed)
 
-			report, err := testCase.generator.Vet(t.Context(), tasksInput)
+			report, err := testCase.generator.Analyser().Analyse(t.Context(), tasksInput.AnalysisInput)
 			require.ErrorIs(t, err, seagull.ErrInvalidConfig)
 			assert.Nil(t, report)
 
@@ -1199,7 +1219,10 @@ func TestWithMaxDiagnosticsSummarisesTheDiagnosticsPastTheCap(t *testing.T) {
 	generator, err := seagull.New(dialect_engine_sqlite.New(), seagull.WithMaxDiagnostics(2))
 	require.NoError(t, err)
 
-	result, err := generator.Generate(t.Context(), seagull.Input{Package: "store", Migrations: project, MigrationDir: "db/migrations", QueryDir: "db/queries"})
+	result, err := generator.Generate(t.Context(), seagull.Input{
+		AnalysisInput: seagull.AnalysisInput{Migrations: project, MigrationDir: "db/migrations", QueryDir: "db/queries"},
+		Package:       "store",
+	})
 	require.NoError(t, err)
 	require.Len(t, result.Diagnostics, 3)
 	notice := result.Diagnostics[2]
@@ -1207,4 +1230,78 @@ func TestWithMaxDiagnosticsSummarisesTheDiagnosticsPastTheCap(t *testing.T) {
 	assert.Equal(t, seagull.SeverityError, notice.Severity)
 	require.ErrorIs(t, result.Err(), seagull.ErrDiagnostics)
 	assert.Empty(t, result.Files)
+}
+
+func TestPostgresSetReturningWholeRowTypes(t *testing.T) {
+	t.Parallel()
+
+	const definitions = `CREATE SCHEMA other;
+CREATE TYPE one_field AS (height integer);
+CREATE TYPE other.one_field AS (width integer);
+CREATE TYPE two_fields AS (height integer, width integer);
+CREATE TYPE __sgl_udf_named AS (height integer);
+CREATE TABLE measurements (height integer NOT NULL);
+CREATE FUNCTION singles() RETURNS SETOF one_field LANGUAGE sql AS 'SELECT 17';
+CREATE FUNCTION other.singles() RETURNS SETOF other.one_field LANGUAGE sql AS 'SELECT 19';
+CREATE FUNCTION pairs() RETURNS SETOF two_fields LANGUAGE sql AS 'SELECT 17, 19';
+CREATE FUNCTION named() RETURNS SETOF __sgl_udf_named LANGUAGE sql AS 'SELECT 17';
+CREATE FUNCTION items() RETURNS SETOF measurements LANGUAGE sql AS 'SELECT 17';
+CREATE FUNCTION scalars() RETURNS SETOF integer LANGUAGE sql AS 'SELECT 17';
+CREATE FUNCTION mixed(integer) RETURNS SETOF one_field LANGUAGE sql AS 'SELECT 17';
+CREATE FUNCTION mixed(text) RETURNS SETOF integer LANGUAGE sql AS 'SELECT 17';
+CREATE FUNCTION across(integer) RETURNS SETOF one_field LANGUAGE sql AS 'SELECT 17';
+CREATE FUNCTION other.across(text) RETURNS SETOF integer LANGUAGE sql AS 'SELECT 17';
+CREATE FUNCTION out_one() RETURNS TABLE(height integer) LANGUAGE sql AS 'SELECT 17';
+CREATE FUNCTION out_two() RETURNS TABLE(height integer, width integer) LANGUAGE sql AS 'SELECT 17, 19';`
+	analyser, err := seagull.NewAnalyser(dialect_engine_postgres.New(dialect_engine_postgres.WithSearchPath("public", "other")))
+	require.NoError(t, err)
+	for _, testCase := range []struct {
+		name, from, sqlType string
+		schema              string
+		nullable            bool
+	}{
+		{name: "overload from later schema", from: "across('a'::text) AS r", sqlType: "int4", nullable: true},
+		{name: "composite overload", from: "mixed(1::int) AS r", sqlType: "one_field"},
+		{name: "scalar overload", from: "mixed('a'::text) AS r", sqlType: "int4", nullable: true},
+		{name: "qualified named field", from: "other.singles() AS r", sqlType: "one_field", schema: "other"},
+		{name: "JSON populated recordset", from: `json_populate_recordset(NULL::one_field, '[{"height":17}]') AS r`, sqlType: "one_field"},
+		{name: "unnest named elements", from: "unnest(ARRAY[ROW(17)::one_field]) AS r", sqlType: "one_field"},
+		{name: "one named field", from: "singles() AS r", sqlType: "one_field"},
+		{name: "two named fields", from: "pairs() AS r", sqlType: "two_fields"},
+		{name: "table row type", from: "items() AS r", sqlType: "measurements"},
+		{name: "user type with internal-looking name", from: "named() AS r", sqlType: "__sgl_udf_named"},
+		{name: "column alias", from: "singles() AS r(renamed)", sqlType: "one_field"},
+		{name: "scalar", from: "scalars() AS r", sqlType: "int4", nullable: true},
+		{name: "single output parameter", from: "out_one() AS r", sqlType: "int4", nullable: true},
+		{name: "caller declares a single record field", from: `json_to_recordset('[{"height":17}]') AS r(height integer)`, sqlType: "record"},
+		{name: "two output parameters", from: "out_two() AS r", sqlType: "record"},
+		{name: "single call in ROWS FROM", from: "ROWS FROM (singles()) AS r", sqlType: "one_field"},
+		{name: "several calls in ROWS FROM", from: "ROWS FROM (singles(), scalars()) AS r", sqlType: "record"},
+		{name: "ordinality", from: "singles() WITH ORDINALITY AS r", sqlType: "record"},
+		{name: "unmatched outer join", from: "(VALUES (1)) AS v(n) LEFT JOIN singles() AS r ON false", sqlType: "one_field", nullable: true},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+			input := seagull.AnalysisInput{
+				Migrations: fstest.MapFS{"0001_types.up.sql": {Data: []byte(definitions)}},
+				Queries:    fstest.MapFS{"read.sql": {Data: []byte("-- sgl.query(ReadRow, many)\nSELECT r AS value FROM " + testCase.from + ";")}},
+			}
+			report, err := analyser.Analyse(t.Context(), input)
+			require.NoError(t, err)
+			require.Empty(t, report.Diagnostics)
+			require.Len(t, report.Queries, 1)
+			columns := report.Queries[0].OutputColumns
+			require.Len(t, columns, 1)
+			require.Equal(t, testCase.sqlType, columns[0].SQLType.EngineName)
+			require.Equal(t, testCase.nullable, columns[0].Nullable)
+			if testCase.sqlType == "int4" {
+				require.Equal(t, dialect.TypeCategoryInteger, columns[0].SQLType.Category)
+				return
+			}
+			require.Equal(t, dialect.TypeCategoryComposite, columns[0].SQLType.Category)
+			if testCase.sqlType != "record" {
+				require.Equal(t, cmp.Or(testCase.schema, "public"), columns[0].SQLType.Schema)
+			}
+		})
+	}
 }

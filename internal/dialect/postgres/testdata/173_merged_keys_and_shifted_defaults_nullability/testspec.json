@@ -1,0 +1,3 @@
+{
+  "description": "A key a USING join merges is never NULL after an inner join, as NULL equals nothing, nor after a FULL join where both sides' own key columns are NOT NULL, as it takes the other side's value where one side has no row; a FULL join of nullable keys stays nullable, and a later RIGHT join makes any merged key nullable again. lag and lead are not NULL where the value, the offset and the default are not, and are nullable without a default, which they return past the partition's edge."
+}

@@ -1,0 +1,4 @@
+{
+  "description": "SQLite resolves a view's tables by name, so dropping a table breaks only the views that read it: a view reading a CTE of the same name, even from a subquery, keeps working, while a view reading the dropped table is refused.",
+  "expectedDiagnosticCount": 3
+}

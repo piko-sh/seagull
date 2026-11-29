@@ -1,6 +1,6 @@
 ---
 title: Migrate API
-description: "sdk/migrate applies migrations and seeds at run time: the migrator owns ordering and lifecycle, executors and SQL backends perform the database operations, and the lexical rules split their files."
+description: "sdk/migrate applies migrations and seeds at run time. The migrator owns ordering and lifecycle, while executors and SQL backends perform the database operations and the lexical rules split their files."
 section: Reference
 subsection: Extensions
 order: 1080
@@ -11,14 +11,14 @@ order: 1080
 The migrate area of the `sdk` kit, `seagull.sh/seagull/sdk/migrate`, applies versioned SQL
 migrations and seed files to a database at run time, for a binary that migrates its own
 database or a tool that drives migrations. The migrator owns version ordering and
-lifecycle; executors perform database operations, and SQL backends describe
+lifecycle, while executors perform database operations and SQL backends describe
 engine-specific statements and locking. `migrate.NewMigrator` takes a `*sql.DB` and a
 backend and builds the `database/sql` executor itself, while `migrate.NewMigratorFor`
 accepts any `ExecutorPort`. The package never links the analyser, a dialect or the code
-generator, so a service that only migrates stays small; for that reason it also names the
+generator, so a service that only migrates stays small, and for that reason it also names the
 lexical rule types a custom backend splits its files with.
 
-Persisted names, checksums, lock identity and checkpoint semantics are compatibility contracts. See the [backend implementation guide](../how-to/migration-backend.md) for extension work and the [runtime reference](migration-runtime.md) for execution and recovery behaviour.
+See the [backend implementation guide](../how-to/migration-backend.md) for extension work and the [runtime reference](migration-runtime.md) for execution and recovery behaviour.
 
 ## Providers
 
@@ -30,42 +30,38 @@ to pass to `migrate.NewMigrator` or `migrate.NewSeeder`, and takes the
 
 | Sub-package | What it provides | When to use it |
 |---|---|---|
-| `migrate_backend_postgres` | `New`, with advisory locks; `NewPgBouncer`, with a lock table | PostgreSQL; `NewPgBouncer` behind PgBouncer in transaction mode |
-| `migrate_backend_timescaledb` | `New`: PostgreSQL's backend, which also runs continuous-aggregate statements outside a transaction | TimescaleDB |
+| `migrate_backend_postgres` | `New`, with advisory locks, and `NewPgBouncer`, with a lock table | PostgreSQL, or `NewPgBouncer` behind PgBouncer in transaction mode |
+| `migrate_backend_timescaledb` | `New`, which is PostgreSQL's backend that also runs continuous-aggregate statements outside a transaction | TimescaleDB |
 | `migrate_backend_cockroachdb` | `New`, with a durable lock table and no migration transactions | CockroachDB |
-| `migrate_backend_mysql` | `New`, with `GET_LOCK` locks keyed within the current schema; `WithANSIQuotes` and `WithServerWideLockKey` | MySQL and MariaDB |
-| `migrate_backend_sqlite` | `New`, with no lock | SQLite |
+| `migrate_backend_mysql` | `New`, with `GET_LOCK` locks keyed within the current schema, plus `WithANSIQuotes` | MySQL and MariaDB |
+| `migrate_backend_sqlite` | `New`, with a lease lock | SQLite |
 | `migrate_backend_clickhouse` | `New`, with no lock and no transactions | ClickHouse |
-| `migrate_backend_duckdb` | `New`, with transactions and no lock | DuckDB |
+| `migrate_backend_duckdb` | `New`, with transactions and a lease lock | DuckDB |
 
 An engine no provider covers takes `migrate.CustomBackend(spec, options...)` with a
 `migrate.BackendSpec`, and a store `database/sql` cannot reach implements `ExecutorPort`
 and `SeedExecutorPort`, as the [executor contract](#executor-contract) describes.
 
-Source: [`sdk/migrate/facade.go`](../../sdk/migrate/facade.go).
+The package facade is [`sdk/migrate/facade.go`](../../sdk/migrate/facade.go).
 
 ## Exported package inventory
 
-These declarations are the current `go doc -short` output of each package. Most are
-aliases of the implementation under `internal/`, which a program never imports: run
-`go doc` on a name for its doc comment, and see the [executor contract](#executor-contract)
-for the methods of the ports.
+These declarations are the `go doc -short` output of each package, grouped by purpose.
+`go doc` on a name prints its doc comment, and the
+[executor contract](#executor-contract) gives the methods of the ports.
 
 [Package source](../../sdk/migrate) - [Go package reference](https://pkg.go.dev/seagull.sh/seagull/sdk/migrate)
 
 ### Migrator and seeder
 
-`go doc -short` folds a constant or variable group into its first name, so the migration
-directions sit in the `MigrationDirectionUp` group, and the sentinels (`ErrLockNotAcquired`,
-`ErrLockTimeout`, `ErrLockLost`, `ErrDirtyRollback`, `ErrRepairOutOfDate`,
-`ErrUnsupportedLock` and `ErrInvalidIdentifier`) in the `ErrLockNotAcquired` group. A
+`go doc -short` shows the first declaration in each group. The SDK also exports both
+migration directions and the lock, repair and identifier error sentinels. A
 configuration that cannot be used, a file over its size limit, a panic recovered from a
 hook or a callback and malformed SQL return errors matching the root package's
 `seagull.ErrInvalidConfig`, `seagull.ErrFileTooLarge`, `seagull.ErrPanic` and
 `seagull.ErrMalformedSQL`.
 
 ```go
-const MigrationDirectionUp = migrate.MigrationDirectionUp ...
 var ErrLockNotAcquired = migrate.ErrLockNotAcquired ...
 type AppliedMigration = migrate.AppliedMigration
 type AppliedSeed = migrate.AppliedSeed
@@ -118,11 +114,21 @@ type UnknownMigrationError = migrate.UnknownMigrationError
 
 ### Executors and backends
 
-The `database/sql` executor and the backends it runs. The lock modes (`LockAdvisory`,
-`LockTable` and `LockNone`) sit in the `LockAdvisory` group.
+`LockModeNames()` lists the accepted configuration spellings. `CheckNames` validates the
+namespace and history table together, including every derived name and constraint. The
+available lock modes are `LockAdvisory`, `LockTable`, `LockLease` and `LockNone`.
+A provider chooses a concrete `LockProtocol` when its lock needs native session or
+transaction behaviour. Built-in providers use the same `BackendSpec` as `CustomBackend`.
+
+`backend.Names().RuntimeTables()` iterates over the eight migration and seed history,
+lock, lease and progress tables, yielding a role and the configured table name for each.
+`WithHistoryTable` also changes the migration progress table derived from the history name.
+The `MigrationLockConstraint` and `SeedLockConstraint` fields name the single-row checks.
+`LockKey` and `SeedLockKey` hold the advisory lock keys.
 
 ```go
-const LockAdvisory = sqlexec.LockAdvisory ...
+const PostgreSQLAdvisory = backendspec.PostgreSQLAdvisory ...
+func LockModeNames() []string
 type AdvisoryLockSQL = sqlexec.AdvisoryLockSQL
 type Backend = sqlexec.Backend
     func CustomBackend(spec BackendSpec, options ...BackendOption) Backend
@@ -136,14 +142,19 @@ type Executor = sqlexec.Executor
     func NewExecutor(database *sql.DB, backend Backend, options ...ExecutorOption) (*Executor, error)
 type ExecutorOption = sqlexec.ExecutorOption
     func WithProgressBatchSize(size int) ExecutorOption
+type FieldError = fault.FieldError
+    func CheckNames(namespace, historyTable string) []*FieldError
 type LockMode = sqlexec.LockMode
+type LockProtocol = backendspec.LockProtocol
 type Names = sqlexec.Names
+type SchemaSession = backendspec.SchemaSession
+type SessionSetting = backendspec.SessionSetting
 type TableLockSQL = sqlexec.TableLockSQL
 ```
 
 ### Lexical rules for a backend
 
-Lexical rules describe how an engine writes SQL text: its quoting, comments, placeholders
+Lexical rules describe how an engine writes SQL text, covering its quoting, comments, placeholders
 and statement boundaries, semicolons inside literals and procedural bodies included.
 Generation and the migration runtime split files under the same rules, so they agree on
 where a statement begins and ends. A `BackendSpec` splits its files under `Rules`, and
@@ -151,11 +162,11 @@ where a statement begins and ends. A `BackendSpec` splits its files under `Rules
 transaction. Each `Token` a scan reads carries a `TokenKind`.
 
 Every built-in engine's rules are in its facts, `Facts.Lexical`, whose type `migrate.Rules`
-names: `dialect_engine_postgres.New().Info().Lexical` gives PostgreSQL's, and the other
+names. For example, `dialect_engine_postgres.New().Info().Lexical` gives PostgreSQL's, and the other
 engine providers give theirs the same way. Rules also recognise client commands outside
-SQL statements: `DelimiterCommand` handles MySQL `DELIMITER` lines, and `MetaCommands`
+SQL statements. `DelimiterCommand` handles MySQL `DELIMITER` lines, and `MetaCommands`
 handles psql backslash commands at statement boundaries, including pg_dump's restrict
-lines, which the PostgreSQL-family rules enable. Quoting modes must match the server:
+lines, which the PostgreSQL-family rules enable. Quoting modes must match the server, so
 `dialect_engine_mysql.New().Info().Lexical` reads double quotes as strings, and
 `dialect_engine_mysql.New(dialect_engine_mysql.WithANSIQuotes(true)).Info().Lexical` as
 identifiers, as `dialect_options.ansi_quotes` selects for the CLI.
@@ -167,14 +178,10 @@ The error carries no stack trace. Generation reports such an error as
 [Q070](diagnostics.md#q070) rather than as a syntax error, and malformed SQL itself
 matches `seagull.ErrMalformedSQL`.
 
-`go doc -short` folds the token kinds (`KindWhitespace` and the rest), the escape modes
-and the double-quote meanings into their first names.
+The SDK exports the token kinds, escape modes, double-quote meanings and default
+terminator alongside these types. `go doc -all` lists all constants in the group.
 
 ```go
-const KindWhitespace = sqllex.KindWhitespace ...
-const EscapeDoubled = sqllex.EscapeDoubled ...
-const DoubleQuoteIdentifier = sqllex.DoubleQuoteIdentifier ...
-const DefaultTerminator = sqllex.DefaultTerminator
 type CommentRules = sqllex.CommentRules
 type DoubleQuoteMeaning = sqllex.DoubleQuoteMeaning
 type EscapeMode = sqllex.EscapeMode
@@ -213,7 +220,6 @@ func New(options ...migrate.BackendOption) migrate.Backend
 ```go
 func New(options ...migrate.BackendOption) migrate.Backend
 func WithANSIQuotes(enabled bool) migrate.BackendOption
-func WithServerWideLockKey() migrate.BackendOption
 ```
 
 #### migrate_backend_sqlite
@@ -241,20 +247,19 @@ func New(options ...migrate.BackendOption) migrate.Backend
 a `Backend` are one implementation, and `migrate.CustomBackend` builds a backend from a
 description of an engine's SQL.
 [Other databases and drivers](migration-runtime.md#other-databases-and-drivers) walks
-through both routes. `go doc` shows each port as an alias of its declaration under
-`internal/`; the second block of each is that declaration, written with the names
-`sdk/migrate` exports.
+through both routes. `go doc` shows each port as an alias, and the second block of each is
+the declaration it aliases, written with the names `sdk/migrate` exports.
 
 ```go
 package migrate // import "seagull.sh/seagull/sdk/migrate"
 
 type ExecutorPort = migrate.ExecutorPort
-    ExecutorPort is the port a Migrator runs migrations through: the database
-    operations, the history and the lock.
+    ExecutorPort is the port a Migrator runs migrations through, covering the
+    database operations, the history and the lock.
 
     Implement it for a store that database/sql cannot reach, or one
-    with history tables of its own, and pass it to NewMigratorFor;
-    the Executor that NewExecutor returns is the database/sql implementation,
+    with history tables of its own, and pass it to NewMigratorFor.
+    The Executor that NewExecutor returns is the database/sql implementation,
     and docs/how-to/migration-backend.md walks through writing one.
     Additional methods may be introduced in a minor release under
     docs/reference/compatibility.md.
@@ -331,17 +336,17 @@ type ExecutorPort interface {
 ```
 
 An executor that also implements `HistoryEditorPort` supports `Force`, `PlanRepair` and
-`Repair`; without it they return an error matching `seagull.ErrInvalidConfig` that says
+`Repair`. Without it they return an error matching `seagull.ErrInvalidConfig` that says
 the executor cannot rewrite the history.
 
 ```go
 package migrate // import "seagull.sh/seagull/sdk/migrate"
 
 type HistoryEditorPort = migrate.HistoryEditorPort
-    HistoryEditorPort is the optional port an ExecutorPort also implements when
-    it can rewrite the migration history without running a migration, which the
-    Migrator's Force, PlanRepair and Repair need; the Executor from NewExecutor
-    is one.
+    HistoryEditorPort is the optional port an ExecutorPort also implements
+    when it can rewrite the migration history without running a migration,
+    which the Migrator's Force, PlanRepair and Repair need, and the Executor
+    from NewExecutor is one.
 
     An ExecutorPort without it still runs migrations. The Migrator calls
     RecordApplied and RecordProgress only while it holds the lock, after
@@ -395,10 +400,10 @@ supports `WithNonBlockingLock` on a seeder.
 package migrate // import "seagull.sh/seagull/sdk/migrate"
 
 type SeedExecutorPort = migrate.SeedExecutorPort
-    SeedExecutorPort is the port a Seeder runs seeds through: the database
-    operations, the seed history and the seed lock. Implement it for a store
-    that database/sql cannot reach and pass it to NewSeederFor; NewSeeder builds
-    the database/sql implementation for itself.
+    SeedExecutorPort is the port a Seeder runs seeds through, covering the
+    database operations, the seed history and the seed lock. Implement it
+    for a store that database/sql cannot reach and pass it to NewSeederFor,
+    while NewSeeder builds the database/sql implementation for itself.
 
     Its lock is separate from the migration lock. Additional methods may be
     introduced in a minor release under the compatibility policy.

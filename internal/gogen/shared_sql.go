@@ -22,8 +22,6 @@ import (
 	"slices"
 
 	"seagull.sh/seagull/internal/emit/emitkit"
-	"seagull.sh/seagull/internal/gogen/goast"
-	"seagull.sh/seagull/internal/sqlmodel"
 )
 
 // sqlTexts holds the texts the query-names lookup names queries by, as it gathers them.
@@ -73,57 +71,59 @@ func (texts sqlTexts) claimRendered(rendered *emitkit.Rendered, edit int) bool {
 	return shared
 }
 
-// sharedSQLPrefixes generates identifying comments for queries whose rendered SQL matches
-// an earlier query, so the query-names lookup can distinguish them. It returns no
-// prefixes when the package has no lookup.
+// prefixSQL names a query whose executable text is shared. The offsets belong to the
+// renderings that were just built and no file has observed them yet.
 //
-// Returns map[*sqlmodel.AnalysedQuery]string which maps each such query to its line.
-// Returns error when a query cannot be rendered.
-func (e *Emission) sharedSQLPrefixes() (map[*sqlmodel.AnalysedQuery]string, error) {
-	if e.prefixes != nil {
-		return e.prefixes, nil
+// Takes prefix (string) which is the identifying SQL comment and its newline.
+func (q *Query) prefixSQL(prefix string) {
+	q.Renderer.Prefix = prefix
+	prependSQL(&q.Rendered, prefix)
+	for _, form := range RuntimeForms(q) {
+		prependSQL(form, prefix)
 	}
-	prefixes := make(map[*sqlmodel.AnalysedQuery]string)
-	if e.Request.Style.QueryNames.Enabled {
-		seen := sqlTexts{exact: make(map[string]bool), stems: make(map[string]bool)}
-		for _, analysed := range PlanOrder(e.Request.Queries) {
-			query, err := e.renderQuery(analysed, goast.NewImportTracker(), "")
-			if err != nil {
-				return nil, err
-			}
-			if seen.claim(e.Driver, query) {
-				prefixes[analysed] = emitkit.CommentLine(e.Dialect(), query.Naming.Label)
-			}
+}
+
+// prependSQL writes a prefix before the SQL and moves the runtime edits by its byte
+// length. It is used while building a fresh rendering, before its marks are shared.
+//
+// Takes r (*emitkit.Rendered) which holds the rendered SQL and source offsets.
+// Takes prefix (string) which is the text to prepend.
+func prependSQL(r *emitkit.Rendered, prefix string) {
+	r.SQL = prefix + r.SQL
+	shift := func(area *emitkit.Range) {
+		if area != nil {
+			area.Start += len(prefix)
+			area.End += len(prefix)
 		}
 	}
-	e.prefixes = prefixes
-	return prefixes, nil
+	shift(r.Marks.OrderBy)
+	shift(r.Marks.Pagination)
+	shift(r.Marks.Values)
+	if filter := r.Marks.Filter; filter != nil {
+		shift(&filter.Condition)
+		filter.InsertAt += len(prefix)
+	}
+	for i := range r.Marks.Lists {
+		shift(&r.Marks.Lists[i].Range)
+		shift(&r.Marks.Lists[i].Operator)
+	}
 }
 
 // StatementRun reports whether a query runs SQL and repeats its VALUES row.
 //
-// Copy protocols run no SQL text. Drivers without a batch builder run batch commands as
-// plain statements.
+// Copy protocols run no SQL text. A query no bulk path takes runs as a plain statement.
 //
 // Takes driver (*Driver) which is the driver the package is generated for.
 // Takes query (*Query) which is the query.
 //
-// Returns runsSQL (bool) which is false for a method that runs no SQL text.
-// Returns repeatsRow (bool) which is true when the method edits the SQL from the VALUES
-// row on.
+// Returns bool which is false for a method that runs no SQL text.
+// Returns bool which is true when the method edits the SQL from the VALUES row on.
 func StatementRun(driver *Driver, query *Query) (runsSQL bool, repeatsRow bool) {
-	if driver.Batch == nil {
+	path := driver.Bulk.Path(query)
+	if path == nil {
 		return true, false
 	}
-	switch query.Analysed.Command {
-	case sqlmodel.QueryCommandBatch:
-		return true, driver.Batch.RepeatsRow(query)
-	case sqlmodel.QueryCommandCopyFrom:
-		statement := driver.Batch.CopyStatement(query)
-		return statement != CopyStatementNone, statement == CopyStatementRepeatsRow
-	default:
-		return true, false
-	}
+	return path.Statement != BulkStatementNone, path.Statement == BulkStatementRepeatsRow
 }
 
 // RuntimeForms lists the renderings a runtime builder query runs besides its own. These

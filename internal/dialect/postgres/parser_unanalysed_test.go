@@ -35,9 +35,9 @@ func TestStatementsWithoutAnalysis(t *testing.T) {
 		sql     string
 		message string
 	}{
-		{name: "a misspelt statement", sql: "SELEC id FROM items", message: "not a statement Seagull can analyse"},
+		{name: "a misspelt statement", sql: "SELEC id FROM items", message: "not a statement that can be analysed"},
 		{name: "an unsupported MERGE", sql: "MERGE INTO items USING other s ON s.id = items.id WHEN MATCHED THEN DO NOTHING",
-			message: "not a statement Seagull can analyse"},
+			message: "not a statement that can be analysed"},
 		{name: "parentheses holding no query", sql: "(1)", message: "expected a query inside the parentheses"},
 		{name: "a WITH list before an unanalysed statement", sql: "WITH x AS (SELECT 1) MERGE INTO items USING x ON true WHEN MATCHED THEN DO NOTHING",
 			message: "expected keyword SELECT"},

@@ -17,7 +17,7 @@
 // strip others of their rights and dignity.
 
 // Command 003_parameters applies its migrations to a MySQL database, then runs the
-// example in example.go: a ferry timetable is searched and booked through queries whose
+// example in example.go. It searches and books a ferry timetable through queries whose
 // parameters are named by inference and by binding lines.
 //
 // Run it with `go run . -dsn 'user:password@tcp(localhost:3306)/ferries'`, or set

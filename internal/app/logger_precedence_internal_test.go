@@ -60,14 +60,12 @@ func TestGenerateLogsThroughTheContextLoggerBeforeWithLogger(t *testing.T) {
 			if testCase.bindContext {
 				ctx = ContextWithLogger(ctx, slog.New(slog.NewTextHandler(&contextLogs, traceLevel)))
 			}
-			_, err = generator.Generate(ctx, Input{
-				Package: "store",
-				Migrations: fstest.MapFS{
-					"migrations/0001_init.up.sql": {Data: []byte("CREATE TABLE items (id INTEGER PRIMARY KEY);\n")},
-					"queries/items.sql":           {Data: []byte("-- sgl.query(ListItems, many)\nSELECT id FROM items;\n")},
-				},
+			_, err = generator.Generate(ctx, Input{AnalysisInput: AnalysisInput{Migrations: fstest.MapFS{
+				"migrations/0001_init.up.sql": {Data: []byte("CREATE TABLE items (id INTEGER PRIMARY KEY);\n")},
+				"queries/items.sql":           {Data: []byte("-- sgl.query(ListItems, many)\nSELECT id FROM items;\n")},
+			},
 				MigrationDir: "migrations",
-				QueryDir:     "queries",
+				QueryDir:     "queries"}, Package: "store",
 			})
 			require.NoError(t, err)
 

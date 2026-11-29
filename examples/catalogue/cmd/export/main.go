@@ -17,7 +17,7 @@
 // strip others of their rights and dignity.
 
 // Command export writes the examples manifest the website reads, and copies every
-// variant's files beside it:
+// variant's files beside it. The command line has this form.
 //
 //	go run ./cmd/export -examples .. -out /tmp/examples
 //
@@ -60,7 +60,7 @@ func main() {
 // Takes stdout (io.Writer) which receives the summary.
 // Takes stderr (io.Writer) which receives usage and errors.
 //
-// Returns int which is the exit status: 0 when the export is written, 1 when it fails, 2
+// Returns int which is the exit status, 0 when the export is written, 1 when it fails, 2
 // for a command line that cannot be used.
 func run(ctx context.Context, arguments []string, stdout, stderr io.Writer) int {
 	flags := flag.NewFlagSet("export", flag.ContinueOnError)

@@ -1,13 +1,12 @@
 package main
 
 import (
+	"case_runner/db"
 	"context"
 	"database/sql"
 	"encoding/json"
 	"fmt"
 	"os"
-
-	"case_runner/db"
 )
 
 func outcome(value any, err error) any {
@@ -27,14 +26,11 @@ func main() {
 	conn.SetMaxOpenConns(1)
 
 	ctx := context.Background()
-	for _, statement := range []string{
-		`CREATE TABLE a (id INTEGER PRIMARY KEY, x INTEGER NOT NULL)`,
-		`CREATE TABLE b (id INTEGER PRIMARY KEY, a_id INTEGER NOT NULL, y INTEGER NOT NULL)`,
-		`CREATE TABLE c (id INTEGER PRIMARY KEY, b_id INTEGER NOT NULL, z INTEGER NOT NULL)`,
+	for _, statement := range append(caseMigrations,
 		`INSERT INTO a (id, x) VALUES (1, 10), (2, 20)`,
 		`INSERT INTO b (id, a_id, y) VALUES (1, 1, 100), (2, 99, 200)`,
 		`INSERT INTO c (id, b_id, z) VALUES (1, 1, 1000), (2, 77, 2000)`,
-	} {
+	) {
 		if _, err := conn.ExecContext(ctx, statement); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
@@ -49,7 +45,11 @@ func main() {
 	limitZero, limitZeroErr := queries.CountLimitZero(ctx)
 	plain, plainErr := queries.CountPlain(ctx)
 
+	kept, keptErr := queries.CountKept(ctx)
+	windows, windowsErr := queries.WindowCounts(ctx)
 	result := map[string]any{
+		"count_kept":       outcome(kept, keptErr),
+		"windows":          outcome(windows, windowsErr),
 		"nested_right":     outcome(right, rightErr),
 		"nested_full":      outcome(full, fullErr),
 		"nested_derived":   outcome(derived, derivedErr),

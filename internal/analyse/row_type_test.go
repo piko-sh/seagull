@@ -24,6 +24,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"seagull.sh/seagull/internal/diag"
+	"seagull.sh/seagull/internal/dialect"
 	"seagull.sh/seagull/internal/directive"
 	"seagull.sh/seagull/internal/namespace"
 	"seagull.sh/seagull/internal/sqlmodel"
@@ -88,7 +89,7 @@ func TestApplyRowTypeRecordsWhatTheHeaderAsks(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
 
-			analyser := NewQueryAnalyser(&fakedialect.Engine{}, rowTypeCatalogue(), directive.PrefixPolicy{Prefixes: namespace.Default(), RequireCanonical: false})
+			analyser := NewQueryAnalyser(dialect.ForAnalysis(&fakedialect.Engine{}), rowTypeCatalogue(), directive.PrefixPolicy{Prefixes: namespace.Default(), RequireCanonical: false})
 			query := &sqlmodel.AnalysedQuery{Name: "ListRoles", Command: test.command, DynamicRuntime: test.runtime, OutputColumns: test.columns}
 
 			diagnostics := analyser.applyRowType(query, &test.directives, &directive.DirectiveBlock{}, "queries.sql")

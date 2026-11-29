@@ -16,7 +16,7 @@
 // oppression. We built this to empower people, not to enable those who would
 // strip others of their rights and dignity.
 
-// Package models builds models.go from the naming plan: its table models and named types,
-// an enum as a string type with a constant per value and a Valid method, and a struct of
-// named fields as a struct type.
+// Package models builds models.go from the naming plan, writing its table models and
+// named types, an enum as a string type with a constant per value and a Valid method, and
+// a struct of named fields as a struct type.
 package models

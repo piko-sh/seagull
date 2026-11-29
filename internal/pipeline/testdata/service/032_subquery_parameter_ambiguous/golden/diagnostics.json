@@ -7,6 +7,13 @@
     "Filename": "find_orphan.sql",
     "Line": 1,
     "Message": "unknown column \"email\"",
-    "Severity": "warning"
+    "Origin": "query",
+    "Severity": "warning",
+    "Subject": {
+      "Kind": "column",
+      "Name": "email",
+      "Reason": "unknown"
+    },
+    "Suggestion": "check the spelling, and check that a migration creates it"
   }
 ]

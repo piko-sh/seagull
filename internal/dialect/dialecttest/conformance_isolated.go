@@ -35,12 +35,12 @@ import (
 )
 
 const (
-	// deepNestingDepth is the parenthesis nesting of the deep-nesting check's query: far
-	// beyond any realistic query, so only a depth guard can terminate it cleanly.
+	// deepNestingDepth is the parenthesis nesting of the deep-nesting check's query. It is
+	// far beyond any realistic query, so only a depth guard can terminate it cleanly.
 	deepNestingDepth = 100_000
 
 	// isolatedCheckEnvironment names the environment variable that tells a test binary it is
-	// the subprocess of an isolated check; its value is the subtest's full name.
+	// the subprocess of an isolated check. Its value is the subtest's full name.
 	isolatedCheckEnvironment = "SEAGULL_DIALECTTEST_ISOLATED_CHECK"
 
 	// isolatedCheckMaxStack caps the goroutine stack inside the subprocess, so a dialect

@@ -45,9 +45,16 @@ const (
 	// WithAccessorArrows.
 	accessorArrow = "->"
 
-	// operatorDistance is the distance operator: between geometric shapes, vectors and
-	// geometries a double precision distance, between texts pg_trgm's trigram distance and
-	// between text search queries a query matching one followed by the other.
+	// operatorModulo is the remainder of two numbers, and pg_trgm's similarity test between
+	// two texts.
+	operatorModulo = "%"
+
+	// dateShiftBits is the widest integer PostgreSQL adds to or subtracts from a date.
+	dateShiftBits = 32
+
+	// operatorDistance is the distance operator. It gives a double precision distance
+	// between geometric shapes, vectors and geometries, pg_trgm's trigram distance between
+	// texts, and between text search queries a query matching one followed by the other.
 	operatorDistance = "<->"
 )
 
@@ -82,31 +89,49 @@ var (
 	// jsonTextOperators extract the text of a JSON value by key, index or path.
 	jsonTextOperators = []string{"->>", "#>>"}
 
-	// booleanOperators are the generic operators that test something and yield a boolean:
-	// jsonb key existence, range adjacency and positioning, and the network and geometric
-	// relations.
+	// booleanOperators are the generic operators that test something and yield a boolean,
+	// which are jsonb key existence, range adjacency and positioning, and the network and
+	// geometric relations.
 	booleanOperators = []string{"?", "?|", "?&", "@?", "-|-", "&<", "&>", "<<|", "|>>", "&<|", "|&>", "~="}
 
 	// trigramDistanceOperators give the distance between two texts that pg_trgm's similarity
 	// functions measure, a real number.
 	trigramDistanceOperators = []string{"<<->", "<->>", "<<<->", "<->>>"}
 
-	// distanceOperators give a distance in double precision: between geometric shapes,
+	// wordSimilarityOperators test whether two texts are similar by pg_trgm's word
+	// similarity, <% and %>, or its strict word similarity, <<% and %>>.
+	wordSimilarityOperators = []string{"<%", "%>", "<<%", "%>>"}
+
+	// trigramMatchOperators test whether two texts are similar by pg_trgm's measures, % by
+	// similarity, and the word similarity operators. % between numbers is the remainder
+	// instead.
+	trigramMatchOperators = slices.Concat([]string{operatorModulo}, wordSimilarityOperators)
+
+	// trigramOperators are every operator pg_trgm adds between texts.
+	trigramOperators = slices.Concat(trigramMatchOperators, trigramDistanceOperators, []string{operatorDistance})
+
+	// trigramTextTypes are the types pg_trgm's operators take, text and the types that
+	// convert to it implicitly. A text search query, an XML document or a jsonpath is not
+	// one of them, though each reads as text.
+	trigramTextTypes = []string{"text", "varchar", "char", "name", "citext"}
+
+	// distanceOperators give a distance in double precision between geometric shapes,
 	// pgvector's vectors and PostGIS geometries.
 	distanceOperators = []string{"<#>", "<=>", "<+>", "<~>", "<%>", "<<->>", "<<#>>", "|=|"}
 
 	// oneTypeOperators lists generic distance and bitwise operators whose operands share a
 	// type, letting a parameter inherit the other operand's type. Shifts are excluded
 	// because their operand types can differ.
-	oneTypeOperators = slices.Concat([]string{operatorDistance, "&", "|", "#"}, distanceOperators, trigramDistanceOperators)
+	oneTypeOperators = slices.Concat([]string{operatorDistance, "&", "|", "#"}, distanceOperators, trigramDistanceOperators,
+		wordSimilarityOperators)
 )
 
-// coreTypes returns PostgreSQL's core types, each through the dialect's normaliser:
-// boolean, text, bigint for counts (what COUNT returns), json, integer for a LIMIT or
+// coreTypes returns PostgreSQL's core types, each through the dialect's normaliser, which
+// are boolean, text, bigint for counts (what COUNT returns), json, integer for a LIMIT or
 // OFFSET parameter, no implicit row identifier, and void, which a function such as
 // pg_advisory_lock returns.
 //
-// PostgreSQL itself infers bigint for a LIMIT or OFFSET parameter; integer keeps the
+// PostgreSQL itself infers bigint for a LIMIT or OFFSET parameter. Integer keeps the
 // generated signatures that callers already use and is accepted by the server.
 //
 // Returns dialect.CoreTypes which holds the core types.
@@ -123,7 +148,9 @@ func (engine *Dialect) coreTypes() dialect.CoreTypes {
 }
 
 // binaryResult types PostgreSQL's operators whose result is not the common type of their
-// operands: temporal arithmetic, a division of integers where the flavour makes it exact,
+// operands.
+//
+// These are temporal arithmetic, a division of integers where the flavour makes it exact,
 // arithmetic between a float and another kind of number, concatenation, JSON extraction,
 // the operators that test and yield a boolean, and the shifts.
 //
@@ -147,7 +174,7 @@ func (engine *Dialect) binaryResult(operator string, left, right sqlmodel.SQLTyp
 	if result, applies := engine.accessorArrowResult(operator, left, right); applies {
 		return result, sqlmodel.FunctionNullableReturnsNullOnNull, true
 	}
-	if result, applies := engine.distanceResult(operator, left); applies {
+	if result, applies := engine.distanceResult(operator, left, right); applies {
 		return result, sqlmodel.FunctionNullableReturnsNullOnNull, true
 	}
 	switch {
@@ -160,7 +187,7 @@ func (engine *Dialect) binaryResult(operator string, left, right sqlmodel.SQLTyp
 		return engine.NormaliseTypeName("json"), sqlmodel.FunctionNullableCalledOnNull, true
 	case slices.Contains(jsonTextOperators, operator):
 		return engine.NormaliseTypeName("text"), sqlmodel.FunctionNullableCalledOnNull, true
-	case slices.Contains(booleanOperators, operator), isRelationalShift(operator, left):
+	case slices.Contains(booleanOperators, operator), isRelationalShift(operator, left), isTrigramMatch(operator, left, right):
 		return engine.NormaliseTypeName("boolean"), sqlmodel.FunctionNullableReturnsNullOnNull, true
 	case operator == operatorShiftLeft, operator == operatorShiftRight:
 		return left, sqlmodel.FunctionNullableReturnsNullOnNull, true
@@ -193,17 +220,24 @@ func (engine *Dialect) mixedFloatArithmeticResult(operator string, left, right s
 	return engine.NormaliseTypeName("double precision"), true
 }
 
-// distanceResult types the distance operators: <-> between text search queries is the
-// query matching the first followed by the second, between texts pg_trgm's trigram
-// distance, a real number, as the other trigram distances are, and every other distance a
-// double precision number.
+// distanceResult types the distance operators.
+//
+// <-> between text search queries is the query matching the first followed by the second,
+// between texts pg_trgm's trigram distance, a real number, as the other trigram distances
+// are, and every other distance a double precision number. A left operand of unknown
+// type, such as a placeholder, takes the right operand's type, as PostgreSQL types it.
 //
 // Takes operator (string) which is the operator.
 // Takes left (sqlmodel.SQLType) which is the left operand's type.
+// Takes right (sqlmodel.SQLType) which is the right operand's type.
 //
 // Returns sqlmodel.SQLType which is the result's type.
 // Returns bool which is false when the operator is no distance operator.
-func (engine *Dialect) distanceResult(operator string, left sqlmodel.SQLType) (sqlmodel.SQLType, bool) {
+func (engine *Dialect) distanceResult(operator string, left, right sqlmodel.SQLType) (sqlmodel.SQLType, bool) {
+	if left.Category == sqlmodel.TypeCategoryUnknown {
+		left = right
+		left.Nullable = false
+	}
 	switch {
 	case operator == operatorDistance && left.EngineName == "tsquery":
 		return left, true
@@ -217,8 +251,8 @@ func (engine *Dialect) distanceResult(operator string, left sqlmodel.SQLType) (s
 	}
 }
 
-// integerDivisionResult types / between two integers as numeric when the dialect was
-// built WithDecimalIntegerDivision, as CockroachDB divides them; PostgreSQL truncates the
+// integerDivisionResult types / between two integers as numeric when the dialect uses
+// Flavour.DecimalIntegerDivision, as CockroachDB divides them. PostgreSQL truncates the
 // quotient to an integer, which the structural default already gives.
 //
 // Takes operator (string) which is the operator.
@@ -235,7 +269,7 @@ func (engine *Dialect) integerDivisionResult(operator string, left, right sqlmod
 	return engine.NormaliseTypeName("numeric"), true
 }
 
-// concatenationResult types ||: an array when either side is one, a jsonb document when
+// concatenationResult types || as an array when either side is one, a jsonb document when
 // both are JSON, and text otherwise.
 //
 // Takes left (sqlmodel.SQLType) which is the left operand's type.
@@ -271,7 +305,7 @@ func (engine *Dialect) unaryResult(operator string) (sqlmodel.SQLType, sqlmodel.
 }
 
 // accessorArrowResult types -> between a value and an accessor, as WithAccessorArrows
-// describes: the return type of the overload of the accessor's function that takes the
+// describes, as the return type of the overload of the accessor's function that takes the
 // value's type, other than an accessor form, which may take a state of the same type as
 // an argument of its own.
 //
@@ -334,8 +368,8 @@ func (engine *Dialect) isAccessor(sqlType sqlmodel.SQLType) bool {
 	return accessor
 }
 
-// isRelationalShift reports whether << or >> tests containment rather than shifting:
-// between networks, ranges or geometric shapes it does.
+// isRelationalShift reports whether << or >> tests containment rather than shifting,
+// which it does between networks, ranges or geometric shapes.
 //
 // Takes operator (string) which is the operator.
 // Takes left (sqlmodel.SQLType) which is the left operand's type.
@@ -392,4 +426,109 @@ func accessorFunctions(functions *ast.FunctionCatalogue, accessorTypes []string)
 		}
 	}
 	return accessors
+}
+
+// isTrigramMatch reports whether an operator is one of pg_trgm's similarity tests applied
+// to texts. That is % with a text operand, or one of the operators that only pg_trgm
+// defines.
+//
+// Takes operator (string) which is the operator.
+// Takes left (sqlmodel.SQLType) which is the left operand's type.
+// Takes right (sqlmodel.SQLType) which is the right operand's type.
+//
+// Returns bool which is true for a similarity test.
+func isTrigramMatch(operator string, left, right sqlmodel.SQLType) bool {
+	if !slices.Contains(trigramMatchOperators, operator) {
+		return false
+	}
+	return operator != operatorModulo || isTrigramOperands(left, right)
+}
+
+// isTrigramOperands reports whether an operator's operands are texts pg_trgm compares,
+// with one operand of trigramTextTypes and the other one too or of a type not yet known,
+// as a literal or a placeholder is.
+//
+// Takes left (sqlmodel.SQLType) which is the left operand's type.
+// Takes right (sqlmodel.SQLType) which is the right operand's type.
+//
+// Returns bool which is true for texts.
+func isTrigramOperands(left, right sqlmodel.SQLType) bool {
+	isText := func(sqlType sqlmodel.SQLType) bool {
+		return sqlType.Category == sqlmodel.TypeCategoryText && slices.Contains(trigramTextTypes, sqlType.EngineName)
+	}
+	isUnknown := func(sqlType sqlmodel.SQLType) bool { return sqlType.Category == sqlmodel.TypeCategoryUnknown }
+	return (isText(left) || isUnknown(left)) && (isText(right) || isUnknown(right)) && (isText(left) || isText(right))
+}
+
+// RequiresOperands reports whether the engine has an operator only for some operand
+// types, so the analyser types the operands to ask OperatorRequirement. pg_trgm's
+// operators need the extension between texts, and + and - move a date only by an integer.
+//
+// Takes operator (string) which is the operator.
+//
+// Returns bool which is true for a pg_trgm operator, + and -.
+func (*Dialect) RequiresOperands(operator string) bool {
+	return slices.Contains(trigramOperators, operator) || operator == operatorAdd || operator == operatorSubtract
+}
+
+// OperatorRequirement says what the engine needs to have an operator between two types.
+//
+// pg_trgm's operators between two texts need the pg_trgm extension on PostgreSQL. A
+// dialect with Flavour.BuiltinTrigrams has % built in and none of the others. Between
+// operands other than texts the operator is the engine's own, such as the remainder or a
+// geometric distance, and needs nothing.
+//
+// + and - move a date by a number of days the engine reads as an integer. PostgreSQL has
+// them for an integer and a smallint but not for a bigint, a numeric or a float, and has
+// no number minus a date. A dialect with Flavour.ImplicitNarrowing, as CockroachDB is,
+// takes an integer of any width.
+//
+// Takes operator (string) which is the operator.
+// Takes left (sqlmodel.SQLType) which is the left operand's type.
+// Takes right (sqlmodel.SQLType) which is the right operand's type.
+//
+// Returns dialect.OperatorRequirement which says what the engine needs.
+func (engine *Dialect) OperatorRequirement(operator string, left, right sqlmodel.SQLType) dialect.OperatorRequirement {
+	if operator == operatorAdd || operator == operatorSubtract {
+		return dialect.OperatorRequirement{Extension: "", Missing: engine.lacksDateShift(operator, left, right)}
+	}
+	if !slices.Contains(trigramOperators, operator) || !isTrigramOperands(left, right) {
+		return dialect.OperatorRequirement{Extension: "", Missing: false}
+	}
+	if engine.settings.BuiltinTrigrams {
+		return dialect.OperatorRequirement{Extension: "", Missing: operator != operatorModulo}
+	}
+	return dialect.OperatorRequirement{Extension: extensionTrigrams, Missing: false}
+}
+
+// lacksDateShift reports whether the engine has no + or - between a date and a number.
+//
+// Takes operator (string) which is + or -.
+// Takes left (sqlmodel.SQLType) which is the left operand's type.
+// Takes right (sqlmodel.SQLType) which is the right operand's type.
+//
+// Returns bool which is true when the engine has no such operator.
+func (engine *Dialect) lacksDateShift(operator string, left, right sqlmodel.SQLType) bool {
+	isDate := func(sqlType sqlmodel.SQLType) bool {
+		return sqlType.Category == sqlmodel.TypeCategoryTemporal && sqlType.Temporal == sqlmodel.TemporalKindDate
+	}
+	isNumber := func(sqlType sqlmodel.SQLType) bool {
+		switch sqlType.Category {
+		case sqlmodel.TypeCategoryInteger, sqlmodel.TypeCategoryDecimal, sqlmodel.TypeCategoryFloat:
+			return true
+		default:
+			return false
+		}
+	}
+	shiftsBy := func(sqlType sqlmodel.SQLType) bool {
+		return sqlType.Category == sqlmodel.TypeCategoryInteger && (engine.settings.ImplicitNarrowing || sqlType.Width <= dateShiftBits)
+	}
+	switch {
+	case isDate(left) && isNumber(right):
+		return !shiftsBy(right)
+	case isNumber(left) && isDate(right):
+		return operator == operatorSubtract || !shiftsBy(left)
+	default:
+		return false
+	}
 }

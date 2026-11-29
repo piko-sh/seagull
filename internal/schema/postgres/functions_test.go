@@ -29,6 +29,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	replay "seagull.sh/seagull/internal/catalogue"
+	"seagull.sh/seagull/internal/dialect"
 	pgdialect "seagull.sh/seagull/internal/dialect/postgres"
 	"seagull.sh/seagull/internal/namespace"
 	"seagull.sh/seagull/internal/resolve"
@@ -483,7 +484,7 @@ LANGUAGE sql AS $$ SELECT amount $$;
 CREATE FUNCTION addtax(amount bigint) RETURNS text
 LANGUAGE sql AS $$ SELECT amount::text $$;
 `)}}
-	provider := replay.NewMigrationCatalogueProvider(engine, sqlfile.NewFSReader(migrations, 0, 0), "migrations", namespace.Default(), replay.Seed{})
+	provider := replay.NewMigrationCatalogueProvider(dialect.ForAnalysis(engine), sqlfile.NewFSReader(migrations, 0, 0), "migrations", namespace.Default(), replay.Seed{})
 	replayed, diagnostics, err := provider.BuildCatalogue(t.Context())
 	require.NoError(t, err)
 	require.Empty(t, diagnostics)

@@ -4,7 +4,7 @@ package generated
 
 import "context"
 
-const filtercolours = `SELECT id, name FROM items WHERE colour = ANY($1::colour[]);`
+const filterColours = `SELECT id, name FROM items WHERE colour = ANY($1::colour[]);`
 
 type FilterColoursRow struct {
 	ID   int32  `json:"id"`
@@ -12,7 +12,7 @@ type FilterColoursRow struct {
 }
 
 func (queries *Queries) FilterColours(ctx context.Context, colour []string) ([]FilterColoursRow, error) {
-	rows, err := queries.reader.QueryContext(ctx, filtercolours, colour)
+	rows, err := queries.reader.QueryContext(ctx, filterColours, colour)
 	if err != nil {
 		return nil, err
 	}

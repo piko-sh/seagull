@@ -20,7 +20,7 @@
 // catalogue.
 //
 // ScopeChain models the nested scopes of a query (CTEs, subqueries, LATERAL joins and
-// function parameters) and resolves column references through them; the depth of a scope
+// function parameters) and resolves column references through them. The depth of a scope
 // is the nesting depth of its query, one budget of MaxExpressionResolveDepth levels that
 // every walk into a nested query shares. ScopeBuilder populates a scope chain from a raw
 // query analysis. TypeResolver infers the SQL type and nullability of every output column

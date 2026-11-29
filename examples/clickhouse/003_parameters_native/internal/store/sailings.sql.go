@@ -4,6 +4,7 @@ package store
 
 import (
 	"context"
+	"unsafe"
 
 	"github.com/ClickHouse/clickhouse-go/v2"
 )
@@ -20,7 +21,7 @@ type AddSailingParams struct {
 }
 
 func (queries *Queries) AddSailing(ctx context.Context, params AddSailingParams) error {
-	return queries.db.Exec(ctx, addSailingSQL, clickhouse.Named("p_id", sglClickHouseShapedValue(params.ID, sglClickHouseShapes[0])), clickhouse.Named("p_origin", sglClickHouseShapedValue(params.Origin, sglClickHouseShapes[1])), clickhouse.Named("p_destination", sglClickHouseShapedValue(params.Destination, sglClickHouseShapes[1])), clickhouse.Named("p_departs", sglClickHouseShapedValue(params.Departs, sglClickHouseShapes[1])), clickhouse.Named("p_seats_free", sglClickHouseShapedValue(params.SeatsFree, sglClickHouseShapes[0])))
+	return queries.db.Exec(ctx, addSailingSQL, clickhouse.Named("p_id", sglClickHouseUnsignedValue(params.ID)), clickhouse.Named("p_origin", sglClickHouseTextValue(params.Origin)), clickhouse.Named("p_destination", sglClickHouseTextValue(params.Destination)), clickhouse.Named("p_departs", sglClickHouseTextValue(params.Departs)), clickhouse.Named("p_seats_free", sglClickHouseSignedValue(params.SeatsFree)))
 }
 
 const bookSeatsSQL = `ALTER TABLE sailings
@@ -33,7 +34,7 @@ type BookSeatsParams struct {
 }
 
 func (queries *Queries) BookSeats(ctx context.Context, params BookSeatsParams) error {
-	return queries.db.Exec(ctx, bookSeatsSQL, clickhouse.Named("p_seats", sglClickHouseShapedValue(params.Seats, sglClickHouseShapes[0])), clickhouse.Named("p_sailing_id", sglClickHouseShapedValue(params.SailingID, sglClickHouseShapes[0])))
+	return queries.db.Exec(ctx, bookSeatsSQL, clickhouse.Named("p_seats", sglClickHouseSignedValue(params.Seats)), clickhouse.Named("p_sailing_id", sglClickHouseUnsignedValue(params.SailingID)))
 }
 
 const findSailingsSQL = `SELECT id, origin, destination, departs, seats_free
@@ -55,21 +56,30 @@ type FindSailingsRow struct {
 }
 
 func (queries *Queries) FindSailings(ctx context.Context, params FindSailingsParams) ([]FindSailingsRow, error) {
-	rows, err := queries.db.Query(ctx, findSailingsSQL, clickhouse.Named("p_origin", sglClickHouseShapedValue(params.Origin, sglClickHouseShapes[1])), clickhouse.Named("p_destination", sglClickHouseShapedValue(params.Destination, sglClickHouseShapes[1])))
+	rows, err := queries.db.Query(ctx, findSailingsSQL, clickhouse.Named("p_origin", sglClickHouseTextValue(params.Origin)), clickhouse.Named("p_destination", sglClickHouseTextValue(params.Destination)))
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	var results []FindSailingsRow
 	if rows.Next() {
-		var row FindSailingsRow
-		scanArgs := []any{&row.ID, &row.Origin, &row.Destination, &row.Departs, &row.SeatsFree}
+		scanned := &struct {
+			row     FindSailingsRow
+			targets [5]any
+		}{}
+		row := &scanned.row
+		scanned.targets = [5]any{&row.ID, &row.Origin, &row.Destination, &row.Departs, &row.SeatsFree}
 		for more := true; more; more = rows.Next() {
-			row = FindSailingsRow{}
-			if err := rows.Scan(scanArgs...); err != nil {
+			*row = FindSailingsRow{}
+			if err := rows.Scan(scanned.targets[:]...); err != nil {
 				return nil, err
 			}
-			results = append(results, row)
+			if unsafe.Sizeof(*row) <= 32 || len(results) == cap(results) {
+				results = append(results, *row)
+			} else {
+				results = results[:len(results)+1]
+				results[len(results)-1] = *row
+			}
 		}
 	}
 	if err := rows.Err(); err != nil {
@@ -97,21 +107,30 @@ type SailingsDepartingRow struct {
 }
 
 func (queries *Queries) SailingsDeparting(ctx context.Context, params SailingsDepartingParams) ([]SailingsDepartingRow, error) {
-	rows, err := queries.db.Query(ctx, sailingsDepartingSQL, clickhouse.Named("p_earliest", sglClickHouseShapedValue(params.Earliest, sglClickHouseShapes[1])), clickhouse.Named("p_latest", sglClickHouseShapedValue(params.Latest, sglClickHouseShapes[1])))
+	rows, err := queries.db.Query(ctx, sailingsDepartingSQL, clickhouse.Named("p_earliest", sglClickHouseTextValue(params.Earliest)), clickhouse.Named("p_latest", sglClickHouseTextValue(params.Latest)))
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	var results []SailingsDepartingRow
 	if rows.Next() {
-		var row SailingsDepartingRow
-		scanArgs := []any{&row.ID, &row.Origin, &row.Destination, &row.Departs, &row.SeatsFree}
+		scanned := &struct {
+			row     SailingsDepartingRow
+			targets [5]any
+		}{}
+		row := &scanned.row
+		scanned.targets = [5]any{&row.ID, &row.Origin, &row.Destination, &row.Departs, &row.SeatsFree}
 		for more := true; more; more = rows.Next() {
-			row = SailingsDepartingRow{}
-			if err := rows.Scan(scanArgs...); err != nil {
+			*row = SailingsDepartingRow{}
+			if err := rows.Scan(scanned.targets[:]...); err != nil {
 				return nil, err
 			}
-			results = append(results, row)
+			if unsafe.Sizeof(*row) <= 32 || len(results) == cap(results) {
+				results = append(results, *row)
+			} else {
+				results = results[:len(results)+1]
+				results[len(results)-1] = *row
+			}
 		}
 	}
 	if err := rows.Err(); err != nil {
@@ -133,7 +152,7 @@ func (queries *Queries) SeatsFree(ctx context.Context, sailingID uint64) (SeatsF
 	}{}
 	row := &scanned.row
 	scanned.targets = [1]any{&row.SeatsFree}
-	err := queries.db.QueryRow(ctx, seatsFreeSQL, clickhouse.Named("p_sailing_id", sglClickHouseShapedValue(sailingID, sglClickHouseShapes[0]))).Scan(scanned.targets[:]...)
+	err := queries.db.QueryRow(ctx, seatsFreeSQL, clickhouse.Named("p_sailing_id", sglClickHouseUnsignedValue(sailingID))).Scan(scanned.targets[:]...)
 	if err != nil {
 		return SeatsFreeRow{}, err
 	}

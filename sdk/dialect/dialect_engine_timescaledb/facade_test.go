@@ -34,6 +34,7 @@ func TestDialectEngineTimescaledbFacadeAPI(t *testing.T) {
 		"New":                       dialect_engine_timescaledb.New,
 		"WithName":                  dialect_engine_timescaledb.WithName,
 		"WithSearchPath":            dialect_engine_timescaledb.WithSearchPath,
+		"WithServerVersion":         dialect_engine_timescaledb.WithServerVersion,
 		"WithMaxParseDepth":         dialect_engine_timescaledb.WithMaxParseDepth,
 		"WithMaxTokensPerStatement": dialect_engine_timescaledb.WithMaxTokensPerStatement,
 	}

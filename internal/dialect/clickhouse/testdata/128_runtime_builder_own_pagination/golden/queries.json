@@ -33,7 +33,7 @@
       }
     ],
     "Command": "many",
-    "CountTemplate": "SELECT COUNT(*) FROM (SELECT ⟨c0:id⟩, ⟨c1:grp⟩, ⟨c2:score⟩ FROM items ORDER BY score DESC LIMIT 2 BY grp) AS result_rows⟨where⟩",
+    "CountTemplate": "SELECT COUNT(*) FROM ⟨wrap AS result_rows:SELECT ⟨c0:id⟩, ⟨c1:grp⟩, ⟨c2:score⟩ FROM items ORDER BY score DESC LIMIT 2 BY grp⟩⟨where⟩",
     "DynamicRuntime": true,
     "Filename": "builders.sql",
     "Line": 1,
@@ -41,6 +41,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "items",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "Int64",
@@ -52,6 +59,13 @@
       },
       {
         "Name": "grp",
+        "Origin": {
+          "Column": "grp",
+          "Table": {
+            "Name": "items",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "Int64",
@@ -63,6 +77,13 @@
       },
       {
         "Name": "score",
+        "Origin": {
+          "Column": "score",
+          "Table": {
+            "Name": "items",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "Int64",
@@ -80,8 +101,11 @@
         2
       ]
     },
+    "RowShape": {
+      "PicksRows": true
+    },
     "SQL": "-- sgl.query(name: TopPerGroup, command: many, dynamic: runtime)\nSELECT id, grp, score FROM items ORDER BY score DESC LIMIT 2 BY grp;",
-    "Template": "SELECT * FROM (SELECT ⟨c0:id⟩, ⟨c1:grp⟩, ⟨c2:score⟩ FROM items ORDER BY score DESC LIMIT 2 BY grp) AS result_rows⟨where⟩⟨order⟩⟨pagination⟩;"
+    "Template": "SELECT * FROM ⟨wrap AS result_rows:SELECT ⟨c0:id⟩, ⟨c1:grp⟩, ⟨c2:score⟩ FROM items ORDER BY score DESC LIMIT 2 BY grp⟩⟨where⟩⟨order⟩⟨pagination⟩;"
   },
   {
     "AllowedColumns": [
@@ -117,7 +141,7 @@
       }
     ],
     "Command": "many",
-    "CountTemplate": "SELECT COUNT(*) FROM (SELECT ⟨c0:id⟩, ⟨c1:grp⟩, ⟨c2:score⟩ FROM items WHERE score \u003e ⟨p0 Int64⟩ ORDER BY score DESC LIMIT ⟨p1 UInt64⟩) AS result_rows⟨where⟩⟨arguments p0 p1⟩",
+    "CountTemplate": "SELECT COUNT(*) FROM ⟨wrap AS result_rows:SELECT ⟨c0:id⟩, ⟨c1:grp⟩, ⟨c2:score⟩ FROM items WHERE score \u003e ⟨p0 Int64⟩ ORDER BY score DESC LIMIT ⟨p1 UInt64⟩⟩⟨where⟩⟨arguments p0 p1⟩",
     "DynamicRuntime": true,
     "Filename": "builders.sql",
     "Line": 4,
@@ -125,6 +149,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "items",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "Int64",
@@ -136,6 +167,13 @@
       },
       {
         "Name": "grp",
+        "Origin": {
+          "Column": "grp",
+          "Table": {
+            "Name": "items",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "Int64",
@@ -147,6 +185,13 @@
       },
       {
         "Name": "score",
+        "Origin": {
+          "Column": "score",
+          "Table": {
+            "Name": "items",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "Int64",
@@ -163,6 +208,13 @@
         "Kind": "none",
         "Name": "min",
         "Number": 1,
+        "Origin": {
+          "Column": "score",
+          "Table": {
+            "Name": "items",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "Int64",
@@ -189,7 +241,11 @@
         2
       ]
     },
+    "RowShape": {
+      "LimitParameter": 2,
+      "PicksRows": true
+    },
     "SQL": "-- sgl.query(name: TopItems, command: many, dynamic: runtime)\nSELECT id, grp, score FROM items WHERE score \u003e {min:Int64} ORDER BY score DESC LIMIT {lim:UInt64};",
-    "Template": "SELECT * FROM (SELECT ⟨c0:id⟩, ⟨c1:grp⟩, ⟨c2:score⟩ FROM items WHERE score \u003e ⟨p0 Int64⟩ ORDER BY score DESC LIMIT ⟨p1 UInt64⟩) AS result_rows⟨where⟩⟨order⟩⟨pagination⟩;⟨arguments p0 p1⟩"
+    "Template": "SELECT * FROM ⟨wrap AS result_rows:SELECT ⟨c0:id⟩, ⟨c1:grp⟩, ⟨c2:score⟩ FROM items WHERE score \u003e ⟨p0 Int64⟩ ORDER BY score DESC LIMIT ⟨p1 UInt64⟩⟩⟨where⟩⟨order⟩⟨pagination⟩;⟨arguments p0 p1⟩"
   }
 ]

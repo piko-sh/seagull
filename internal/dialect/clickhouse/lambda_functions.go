@@ -31,7 +31,7 @@ import (
 
 const (
 	// lambdaFunctionLanguage is the language a function created as a lambda, by CREATE
-	// FUNCTION name AS x -> body, is recorded in; its body is the lambda's source text.
+	// FUNCTION name AS x -> body, is recorded in. Its body is the lambda's source text.
 	lambdaFunctionLanguage = "lambda"
 
 	// maxLambdaCallDepth caps how deeply calls to lambda functions are followed into one
@@ -50,10 +50,9 @@ const (
 	maxLambdaTypedNodes = 1 << 16
 )
 
-// lambdaTyping is what typing one call learns about the lambda functions it reaches: the
-// calls already typed, the functions being typed, the bodies already parsed, and what is
-// left of its budget. It lives for one call, since the catalogue may change between
-// calls.
+// lambdaTyping tracks the lambda functions one call reaches, holding the calls already
+// typed, the functions being typed, the bodies already parsed, and what is left of its
+// budget. It lives for one call, since the catalogue may change between calls.
 type lambdaTyping struct {
 	// resolved holds the resolution of each call already typed, nil when the call could not
 	// be typed, keyed by the function and its argument types.
@@ -217,8 +216,9 @@ func (e lambdaEvaluator) typesOf(ctx context.Context, expressions []ast.Expressi
 	return types
 }
 
-// callType types a function the body calls: another lambda function, a function with a
-// dedicated resolver, or a built-in function of the catalogue with a fixed return type.
+// callType types a function the body calls, such as another lambda function, a function
+// with a dedicated resolver, or a built-in function of the catalogue with a fixed return
+// type.
 //
 // Takes call (*ast.FunctionCallExpression) which is the call.
 //
@@ -398,7 +398,7 @@ func (r *functionResolver) parseLambdaSource(ctx context.Context, source string)
 // lookupLambdaFunction finds the created lambda function of a name that takes a number of
 // arguments, searching the catalogue's search path in order.
 //
-// Takes catalogue (*sqlmodel.Catalogue) which holds the created functions; nil finds
+// Takes catalogue (*sqlmodel.Catalogue) which holds the created functions, and nil finds
 // nothing.
 // Takes name (string) which is the function's name.
 // Takes argumentCount (int) which is the number of arguments the call passes.
@@ -435,9 +435,9 @@ func lambdaCallKey(function *sqlmodel.Function, argumentTypes []sqlmodel.SQLType
 	return lambdaCall{function: function, arguments: builder.String()}, true
 }
 
-// writeTypeKey renders a type so that two types render alike only when they are alike:
-// the types it is built from by their own rendering, and every other field as Go syntax
-// prints it, so a field added to the type later still tells two types apart.
+// writeTypeKey renders a type so that two types render alike only when they are alike. It
+// renders the types it is built from by their own rendering, and every other field as Go
+// syntax prints it, so a field added to the type later still tells two types apart.
 //
 // Takes builder (*strings.Builder) which receives the rendering.
 // Takes sqlType (*sqlmodel.SQLType) which is the type.
@@ -485,8 +485,8 @@ func writeTypeKey(builder *strings.Builder, sqlType *sqlmodel.SQLType, depth int
 //
 // Takes builder (*strings.Builder) which receives the rendering.
 // Takes label (string) which names the part, such as a field and its name.
-// Takes nested (*sqlmodel.SQLType) which is the type of the part; nil renders as empty
-// parentheses.
+// Takes nested (*sqlmodel.SQLType) which is the type of the part, and nil renders as
+// empty parentheses.
 // Takes depth (int) which is how deeply the type holding the part is nested.
 //
 // Returns bool which is false when the part nests too deeply to render.

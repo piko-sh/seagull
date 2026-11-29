@@ -23,7 +23,9 @@ import (
 	"unicode/utf8"
 
 	"seagull.sh/seagull/internal/dialect/dialectkit"
+	"seagull.sh/seagull/internal/dialect/postgres/lexical"
 	"seagull.sh/seagull/internal/dialect/postgres/pgext"
+	"seagull.sh/seagull/internal/sqllex"
 )
 
 const (
@@ -102,30 +104,27 @@ const (
 )
 
 var (
-	// lexicalRules declares Postgres lexical rules for the shared scanners: nested block
-	// comments and 0x/0o/0b base-prefixed integer literals.
-	lexicalRules = dialectkit.LexicalRules{
-		Comments: dialectkit.CommentRules{
-			NestedBlockComments:          true,
-			DoubleDashRequiresWhitespace: false,
-			HashLineComment:              false,
-		},
-		Numbers: dialectkit.NumberRules{
-			HexPrefix:                true,
-			OctalPrefix:              true,
-			BinaryPrefix:             true,
-			RequireDigitsAfterPrefix: false,
-		},
+	// numberRules declares Postgres numeric literals for the shared scanners, with 0x, 0o
+	// and 0b base-prefixed integer literals.
+	numberRules = dialectkit.NumberRules{
+		HexPrefix:                true,
+		OctalPrefix:              true,
+		BinaryPrefix:             true,
+		RequireDigitsAfterPrefix: false,
 	}
 
 	// distanceOperatorSpellings holds the distance operators, longest first so the longest
-	// that matches is read: the geometric and full-text <->, the trigram distances of
-	// pg_trgm, the vector distances of pgvector and the PostGIS distances.
+	// that matches is read. They are the geometric and full-text <->, the trigram distances
+	// of pg_trgm, the vector distances of pgvector and the PostGIS distances.
 	distanceOperatorSpellings = []string{
 		"<<<->", "<->>>", "<<->>", "<<#>>",
 		"<<->", "<->>",
 		"<->", "<#>", "<=>", "<+>", "<~>", "<%>", "|=|",
 	}
+
+	// trigramMatchSpellings holds pg_trgm's word similarity operators, longest first, which
+	// PostgreSQL reads as one operator each, as it reads any run of operator characters.
+	trigramMatchSpellings = []string{"<<%", "%>>", "<%", "%>"}
 
 	// twoCharacterOperators holds the set of two-character SQL operators the tokeniser
 	// recognises.
@@ -143,7 +142,7 @@ var (
 type tokenKind = pgext.TokenKind
 
 var (
-	// singleCharTokens maps an ASCII byte to its token kind; the zero kind, TokenInvalid,
+	// singleCharTokens maps an ASCII byte to its token kind. The zero kind, TokenInvalid,
 	// means the byte has no single-character token.
 	singleCharTokens = [256]tokenKind{
 		'(': tokenLeftParen,
@@ -167,6 +166,13 @@ type tokeniser struct {
 
 	// position is the current byte offset within input.
 	position int
+
+	// comments are the comment rules of the dialect's lexical rules, which WithLexicalRules
+	// may replace.
+	comments sqllex.CommentRules
+
+	// clipIdentifiers applies the PostgreSQL server's byte limit to decoded SQL names.
+	clipIdentifiers bool
 }
 
 // next advances and returns the next token from the input.
@@ -192,7 +198,11 @@ func (t *tokeniser) next() (token, error) {
 		return produced, nil
 	}
 
-	return t.readMultiCharToken(character)
+	current, err := t.readMultiCharToken(character)
+	if len(current.Value) > identifierBytes && current.Kind == tokenIdentifier && t.clipIdentifiers {
+		current.Value = clipIdentifier(current.Value, identifierBytes)
+	}
+	return current, err
 }
 
 // emit builds the token that began at start and ends at the cursor, slicing its raw text
@@ -255,7 +265,7 @@ func (t *tokeniser) readMultiCharToken(character byte) (token, error) {
 //
 // Returns error when a block comment is left unterminated.
 func (t *tokeniser) skipWhitespaceAndComments() error {
-	position, err := lexicalRules.Comments.SkipWhitespaceAndComments(t.input, t.position)
+	position, err := dialectkit.SkipWhitespaceAndComments(t.comments, t.input, t.position)
 	t.position = position
 	return err
 }
@@ -323,14 +333,14 @@ func (t *tokeniser) readQuotedIdentifier() (token, error) {
 	return identifier, err
 }
 
-// readNumber reads a numeric literal: digits with an optional fraction and exponent, a
-// leading-dot literal such as .5, or a base-prefixed integer such as 0x1F.
+// readNumber reads a numeric literal, one of digits with an optional fraction and
+// exponent, a leading-dot literal such as .5, or a base-prefixed integer such as 0x1F.
 //
 // Returns token which is the number token.
 // Returns error when scanning fails.
 func (t *tokeniser) readNumber() (token, error) {
 	startPosition := t.position
-	end, err := lexicalRules.Numbers.ReadNumber(t.input, t.position)
+	end, err := numberRules.ReadNumber(t.input, t.position)
 	if err != nil {
 		return token{}, err
 	}
@@ -347,10 +357,10 @@ func (t *tokeniser) readNumber() (token, error) {
 // a byte-at-a-time scan.
 //
 // An unquoted identifier is folded to lower case, as PostgreSQL folds it, so the names
-// the parser hands on are canonical; Raw keeps the spelling as written.
+// the parser hands on are canonical, and Raw keeps the spelling as written.
 //
 // Returns token which is the identifier token.
-// Returns error which is always nil; declared for caller uniformity.
+// Returns error which is always nil, and is declared for caller uniformity.
 func (t *tokeniser) readIdentifier() (token, error) {
 	startPosition := t.position
 	for t.position < len(t.input) {
@@ -433,7 +443,7 @@ func (t *tokeniser) readDollarQuotedString() (token, error) {
 // operator, so :name is a parameter only where an operand is expected.
 //
 // Returns token which is the produced token.
-// Returns error which is always nil; declared for caller uniformity.
+// Returns error which is always nil, and is declared for caller uniformity.
 func (t *tokeniser) readColonToken() (token, error) {
 	startPosition := t.position
 
@@ -459,8 +469,9 @@ func (t *tokeniser) readColonToken() (token, error) {
 	return t.emit(tokenOperator, startPosition, ":"), nil
 }
 
-// followsOperand reports whether the byte before an offset ends an operand: a name, a
-// number, a string or quoted name, or a closing bracket, written with no space between.
+// followsOperand reports whether the byte before an offset ends an operand, such as a
+// name, a number, a string or quoted name, or a closing bracket, written with no space
+// between.
 //
 // Takes offset (int) which is the offset of the byte after the candidate operand.
 //
@@ -490,6 +501,10 @@ func (t *tokeniser) readOperator() (token, error) {
 	}
 
 	if produced, ok := t.readDistanceOperator(startPosition); ok {
+		return produced, nil
+	}
+
+	if produced, ok := t.readSpelledOperator(startPosition, trigramMatchSpellings); ok {
 		return produced, nil
 	}
 
@@ -561,8 +576,20 @@ func (t *tokeniser) readArrowLikeOperator(
 // Returns token which is the produced operator token when matched is true.
 // Returns bool which is true when a distance operator was consumed.
 func (t *tokeniser) readDistanceOperator(startPosition int) (token, bool) {
+	return t.readSpelledOperator(startPosition, distanceOperatorSpellings)
+}
+
+// readSpelledOperator reads the first of a list of operator spellings the input starts
+// with as one token.
+//
+// Takes startPosition (int) which is the start offset of the token.
+// Takes spellings ([]string) which are the spellings, longest first.
+//
+// Returns token which is the produced operator token when matched is true.
+// Returns bool which is true when an operator was consumed.
+func (t *tokeniser) readSpelledOperator(startPosition int, spellings []string) (token, bool) {
 	rest := t.input[t.position:]
-	for _, operator := range distanceOperatorSpellings {
+	for _, operator := range spellings {
 		if strings.HasPrefix(rest, operator) {
 			t.position += len(operator)
 			return t.emit(tokenOperator, startPosition, operator), true
@@ -605,7 +632,7 @@ func (t *tokeniser) readTwoOrThreeCharOperator(startPosition int) (token, bool) 
 // Returns token which is the operator token.
 // Returns error when character is not a recognised operator.
 func (t *tokeniser) readSingleCharOperator(character byte, startPosition int) (token, error) {
-	singleCharacterOperators := "=<>+-/%~&|!#^?@"
+	singleCharacterOperators := "=<>+-/%~&|!#^?@{}"
 	if strings.ContainsRune(singleCharacterOperators, rune(character)) {
 		t.position++
 		return t.emit(tokenOperator, startPosition, string(character)), nil
@@ -616,7 +643,7 @@ func (t *tokeniser) readSingleCharOperator(character byte, startPosition int) (t
 
 // isIdentifierStart reports whether the rune may begin an identifier.
 //
-// ASCII letters and the underscore take a fast path; runes beyond the ASCII range are
+// ASCII letters and the underscore take a fast path. Runes beyond the ASCII range are
 // accepted when unicode.IsLetter reports them as letters, so identifiers named with
 // accented or non-Latin letters begin correctly.
 //
@@ -627,10 +654,10 @@ func isIdentifierStart(character rune) bool {
 	return dialectkit.IsIdentStart(character)
 }
 
-// isIdentifierPart reports whether the rune may appear within an identifier after the
-// first character, namely an identifier-start rune or a digit.
+// isIdentifierPart reports whether the rune is an identifier-start rune or a digit,
+// either of which may appear within an identifier after the first character.
 //
-// ASCII runes take a fast path; runes beyond the ASCII range are accepted when
+// ASCII runes take a fast path. Runes beyond the ASCII range are accepted when
 // unicode.IsLetter or unicode.IsDigit reports them, so Unicode letters and digits inside
 // an identifier body are preserved.
 //
@@ -641,17 +668,21 @@ func isIdentifierPart(character rune) bool {
 	return dialectkit.IsIdentPart(character)
 }
 
-// readStatementTokens starts reading the tokens of input[start:end], as a
-// dialectkit.StatementTokeniser does. Token positions are byte offsets into input, so a
-// statement cut from a larger script keeps its place in it.
+// readStatementTokens reads standalone type spellings that have no server identity.
+var readStatementTokens = statementTokeniser(lexical.Rules().Comments, false)
+
+// statementTokeniser tokenises a script range under the configured comment rules.
 //
-// Takes input (string) which is the SQL text holding the span.
-// Takes start (int) which is the byte offset where scanning begins.
-// Takes end (int) which is the byte offset where scanning stops.
+// Token positions remain byte offsets into the original input.
 //
-// Returns func() (token, error) which reads the next token, giving tokenEOF at the end of
-// the span, or an error when a lexical error occurs.
-func readStatementTokens(input string, start, end int) func() (token, error) {
-	lexer := &tokeniser{input: input[:end], position: start}
-	return lexer.next
+// Takes comments (sqllex.CommentRules) which are the dialect's comment rules.
+// Takes clipIdentifiers (bool) which selects the PostgreSQL server's identifier limit.
+//
+// Returns dialectkit.StatementTokeniser[tokenKind] whose reader gives tokenEOF at the end
+// of the span, or an error when a lexical error occurs.
+func statementTokeniser(comments sqllex.CommentRules, clipIdentifiers bool) dialectkit.StatementTokeniser[tokenKind] {
+	return func(input string, start, end int) func() (token, error) {
+		lexer := &tokeniser{input: input[:end], position: start, comments: comments, clipIdentifiers: clipIdentifiers}
+		return lexer.next
+	}
 }

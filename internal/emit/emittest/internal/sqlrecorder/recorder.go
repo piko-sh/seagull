@@ -17,12 +17,10 @@
 // strip others of their rights and dignity.
 
 // Package sqlrecorder is the runtime harness emittest builds code written against
-// database/sql with: a database/sql driver that records every statement and the arguments
-// it receives, answers every query with no rows, and reports no rows changed.
+// database/sql with. It is a database/sql driver that records every statement and the
+// arguments it receives, answers every query with no rows, and reports no rows changed.
 //
-// emittest compiles this file into the program it builds, as package main, so it uses
-// only the standard library and declares what the harness contract asks for: Statement,
-// Connect and Take.
+// emittest compiles this file as package main with the driver stand-ins.
 package sqlrecorder
 
 import (
@@ -32,10 +30,12 @@ import (
 	"io"
 	"regexp"
 	"sync"
+
+	chdriver "seagull.sh/seagull/internal/emit/emittest/internal/stubs/clickhouse/lib/driver"
 )
 
-// Statement is one statement the driver received: its SQL and its arguments, each as the
-// generated code passed it, a named one as a sql.NamedArg.
+// Statement is one statement the driver received, with its SQL and its arguments, each as
+// the generated code passed it, a named one as a sql.NamedArg.
 type Statement struct {
 	// SQL is the statement's text.
 	SQL string
@@ -318,7 +318,8 @@ func Connect() *sql.DB {
 //
 // Returns []Statement which holds the statements.
 //
-// Concurrency: atomically drains the shared recording under its mutex.
+// Concurrent calls are safe, since it drains the shared recording atomically under its
+// mutex.
 func Take() []Statement {
 	recordedMutex.Lock()
 	defer recordedMutex.Unlock()
@@ -332,12 +333,16 @@ func Take() []Statement {
 // Takes query (string) which is the statement's text.
 // Takes arguments ([]driver.NamedValue) which are its arguments.
 //
-// Concurrency: appends to the shared recording under its mutex.
+// Concurrent calls are safe, since it appends to the shared recording under its mutex.
 func record(query string, arguments []driver.NamedValue) {
 	values := make([]any, 0, len(arguments))
 	for _, argument := range arguments {
 		if argument.Name != "" {
 			values = append(values, sql.Named(argument.Name, argument.Value))
+			continue
+		}
+		if named, ok := argument.Value.(chdriver.NamedValue); ok {
+			values = append(values, sql.Named(named.Name, named.Value))
 			continue
 		}
 		values = append(values, argument.Value)

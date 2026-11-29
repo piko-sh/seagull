@@ -1,0 +1,4 @@
+{
+  "description": "CockroachDB refuses to rename, move or drop only the table a view reads: a table of the same name in another schema, or one a CTE of the view's definition shadows, renames and drops freely, while the table the view does read cannot be renamed, moved to another schema or dropped.",
+  "expectedDiagnosticCount": 3
+}

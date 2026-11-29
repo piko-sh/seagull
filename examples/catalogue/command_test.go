@@ -35,8 +35,8 @@ import (
 
 const (
 	// fakeModeVariable, when set, makes the test binary act as a program RunCommand starts.
-	// Its value says what the program does: fakePrint, fakeDirectory, fakeFlood or
-	// fakeWait.
+	// Its value, one of fakePrint, fakeDirectory, fakeFlood or fakeWait, says what the
+	// program does.
 	fakeModeVariable = "CATALOGUE_FAKE_PROGRAM"
 
 	// fakeStdoutVariable is what the fake program prints to standard output.
@@ -70,7 +70,7 @@ func (e exitedWith) Error() string { return "exit status " + strconv.Itoa(int(e)
 func (e exitedWith) ExitCode() int { return int(e) }
 
 // actAsFakeProgram makes the test binary act as the program fakeModeVariable describes,
-// and exit, when that variable is set; otherwise it returns at once.
+// and exit, when that variable is set. Otherwise it returns at once.
 func actAsFakeProgram() {
 	mode, ok := os.LookupEnv(fakeModeVariable)
 	if !ok {

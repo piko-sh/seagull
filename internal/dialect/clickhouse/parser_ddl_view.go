@@ -30,10 +30,10 @@ import (
 // A recognised clause with a malformed body surfaces a precise diagnostic instead of
 // being silently skipped.
 //
-// Takes mutation (*ast.CatalogueMutation) which receives the parsed security metadata.
+// Takes mutation (*ast.CreateView) which receives the parsed security metadata.
 //
 // Returns error when a recognised clause has a malformed body.
-func (p *parser) parseMaterializedViewSecurityClauses(mutation *ast.CatalogueMutation) error {
+func (p *parser) parseMaterializedViewSecurityClauses(mutation *ast.CreateView) error {
 	for {
 		switch {
 		case p.MatchKeyword(keywordDefiner):
@@ -56,10 +56,10 @@ func (p *parser) parseMaterializedViewSecurityClauses(mutation *ast.CatalogueMut
 
 // captureMVDefinerClause reads the `[=] user` body after the DEFINER keyword.
 //
-// Takes mutation (*ast.CatalogueMutation) which receives the parsed definer name.
+// Takes mutation (*ast.CreateView) which receives the parsed definer name.
 //
 // Returns error when the user identifier is malformed.
-func (p *parser) captureMVDefinerClause(mutation *ast.CatalogueMutation) error {
+func (p *parser) captureMVDefinerClause(mutation *ast.CreateView) error {
 	if p.Current().Kind == tokenOperator && p.Current().Value == "=" {
 		p.Advance()
 	}
@@ -75,13 +75,14 @@ func (p *parser) captureMVDefinerClause(mutation *ast.CatalogueMutation) error {
 // the SQL keyword.
 //
 // The bool reports whether a valid SQL SECURITY form was consumed so the outer loop
-// continues; false means SQL was not followed by SECURITY, ending the modifier loop.
+// continues. A false result means SQL was not followed by SECURITY, ending the modifier
+// loop.
 //
-// Takes mutation (*ast.CatalogueMutation) which receives the parsed security mode.
+// Takes mutation (*ast.CreateView) which receives the parsed security mode.
 //
 // Returns bool which is true when a valid SQL SECURITY form was consumed.
 // Returns error when SECURITY is present but its body is malformed.
-func (p *parser) captureMVSQLSecurityClause(mutation *ast.CatalogueMutation) (bool, error) {
+func (p *parser) captureMVSQLSecurityClause(mutation *ast.CreateView) (bool, error) {
 	if !p.MatchKeyword("SECURITY") {
 		return false, nil
 	}

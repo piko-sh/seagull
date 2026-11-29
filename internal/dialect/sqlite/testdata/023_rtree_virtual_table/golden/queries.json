@@ -7,6 +7,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "spatial_idx",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "bigint",
@@ -23,6 +30,13 @@
         "Kind": "none",
         "Name": "min_x",
         "Number": 1,
+        "Origin": {
+          "Column": "min_x",
+          "Table": {
+            "Name": "spatial_idx",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "float",
           "EngineName": "real",
@@ -34,6 +48,13 @@
         "Kind": "none",
         "Name": "max_x",
         "Number": 2,
+        "Origin": {
+          "Column": "max_x",
+          "Table": {
+            "Name": "spatial_idx",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "float",
           "EngineName": "real",
@@ -45,6 +66,13 @@
         "Kind": "none",
         "Name": "min_y",
         "Number": 3,
+        "Origin": {
+          "Column": "min_y",
+          "Table": {
+            "Name": "spatial_idx",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "float",
           "EngineName": "real",
@@ -56,6 +84,13 @@
         "Kind": "none",
         "Name": "max_y",
         "Number": 4,
+        "Origin": {
+          "Column": "max_y",
+          "Table": {
+            "Name": "spatial_idx",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "float",
           "EngineName": "real",

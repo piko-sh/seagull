@@ -26,12 +26,21 @@
 // in a module of its own, runs it against the suite's database and compares the JSON it
 // prints with the case's golden/output.json.
 //
-// The runner opens its database through the driver the suite names: the harness writes a
+// A suite may run another release of its engine than the dialect's default, as the
+// mysql84 suite runs MySQL 8.4 with the cases of the mysql suite, by building its dialect
+// with that server_version. A case's serverVersions entry for a release says how the case
+// differs there. The entry may skip the case, replace its expected diagnostics, or
+// replace members of its golden output, so one golden serves every release. The suite's
+// release is the one its dialect assumes, and the golden null sweep leaves out a dialect
+// golden whose serverVersion names another.
+//
+// The runner opens its database through the driver the suite names. The harness writes a
 // driver.go beside it that imports the driver and declares its name as the constant
 // databaseDriver, so one runner can run against two drivers of the same engine.
 //
-// The package also holds what the suites share beyond their cases: Main for TestMain, the
-// per-case schemas and databases of the server suites, the migration lifecycle the
-// run-time tests drive, the examples runner, and the comparison of an introspected
-// catalogue with a migration replay. It is test tooling: only the suites import it.
+// The package also holds what the suites share beyond their cases. That is Main for
+// TestMain, the per-case schemas and databases of the server suites, the migration
+// lifecycle the run-time tests drive, the examples runner, and the comparison of an
+// introspected catalogue with a migration replay. It is test tooling, and only the suites
+// import it.
 package harness

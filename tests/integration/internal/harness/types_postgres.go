@@ -21,11 +21,9 @@ package harness
 import (
 	"database/sql"
 	"fmt"
-	"slices"
 	"strings"
 	"testing"
 
-	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"seagull.sh/seagull/sdk/dialect"
@@ -113,66 +111,38 @@ func PostgresParameterProbes() []string {
 		"SELECT mod($1, i4) AS v FROM numbers",
 		"SELECT gcd(i8, $1) AS v FROM numbers",
 		"SELECT i4 + $1 AS v FROM numbers",
+		"SELECT $1 + i4 AS v FROM numbers",
+		"SELECT $1 / i4 AS v FROM numbers",
+		"SELECT ($1 + i4) * f8 AS v FROM numbers",
+		"SELECT $1 + CAST(n AS DECIMAL(12,3)) AS v FROM numbers",
+		"SELECT CAST($1 + i4 AS DECIMAL(12,3)) AS v FROM numbers",
+		"SELECT ($1 + i4)::NUMERIC AS v FROM numbers",
+		"SELECT i8 << $1 AS v FROM numbers",
+		"SELECT CAST(MOD($1,i4) AS DECIMAL(12,3)) AS v FROM numbers",
 		"SELECT n * $1 AS v FROM numbers",
 		"SELECT f8 + $1 AS v FROM numbers",
 		"SELECT GREATEST(i4, $1) AS v FROM numbers",
 	}
 }
 
-// CheckPostgresParameterTypes creates the suite's fixture tables and fails the test for
-// each placeholder whose inferred type differs from the type PostgreSQL prepares it with,
-// unless the allowlist holds the difference. A query the server rejects is skipped.
-//
-// Takes suite (*TypeSuite) which describes the database, the dialect and the probes; its
-// Probe is not used.
-func CheckPostgresParameterTypes(t *testing.T, suite *TypeSuite) {
-	t.Helper()
-
-	ctx := t.Context()
-	connection, err := suite.Database.Conn(ctx)
-	require.NoError(t, err)
-	defer func() { _ = connection.Close() }()
-	for _, statement := range slices.Concat(suite.Schema, suite.Rows) {
-		_, err := connection.ExecContext(ctx, statement)
-		require.NoError(t, err, "running the fixture statement %q", statement)
-	}
-
-	report, messages := analyseProbes(t, suite)
-	parameters := make(map[string][]dialect.SQLType, len(report.Queries))
-	for _, query := range report.Queries {
-		types := make([]dialect.SQLType, len(query.Parameters))
-		for index := range query.Parameters {
-			types[index] = query.Parameters[index].SQLType
-		}
-		parameters[query.Name] = types
-	}
-
-	for index, query := range suite.Queries {
-		names, prepared := preparedParameterTypes(t, connection, index, query)
-		if !prepared {
-			continue
-		}
-		comparePostgresParameters(t, suite, query, parameters[probeName(index)], strings.Split(names, ","), messages[index])
-	}
-}
-
-// preparedParameterTypes prepares a probe query and reads its placeholders' types from
+// PostgresPreparedTypes prepares a probe query and reads its placeholders' types from
 // pg_prepared_statements, logging a query the server rejects.
 //
+// Takes t (*testing.T) which reports a failed check.
 // Takes connection (*sql.Conn) which is the connection holding the fixture.
 // Takes index (int) which is the query's position among the probes.
 // Takes query (string) which is the probe query.
 //
-// Returns string which holds the placeholders' type names, separated by commas.
+// Returns []string which holds the placeholders' type names.
 // Returns bool which is false when the server rejects the query.
-func preparedParameterTypes(t *testing.T, connection *sql.Conn, index int, query string) (string, bool) {
+func PostgresPreparedTypes(t *testing.T, connection *sql.Conn, index int, query string) ([]string, bool) {
 	t.Helper()
 
 	ctx := t.Context()
 	statement := fmt.Sprintf("sgl_parameter_probe_%d", index+1)
 	if _, err := connection.ExecContext(ctx, "PREPARE "+statement+" AS "+query); err != nil {
 		t.Logf("skipped, the server rejects %q: %v", query, err)
-		return "", false
+		return nil, false
 	}
 	var names string
 	err := connection.QueryRowContext(ctx,
@@ -181,34 +151,5 @@ func preparedParameterTypes(t *testing.T, connection *sql.Conn, index int, query
 	require.NoError(t, err)
 	_, err = connection.ExecContext(ctx, "DEALLOCATE "+statement)
 	require.NoError(t, err)
-	return names, true
-}
-
-// comparePostgresParameters fails the test for each placeholder of a probe query whose
-// inferred type differs from the server's and is not allowlisted.
-//
-// Takes suite (*TypeSuite) which holds the allowlist and whether widths are compared.
-// Takes query (string) which is the probe query.
-// Takes inferred ([]dialect.SQLType) which holds the placeholders' inferred types.
-// Takes reported ([]string) which holds the type names the server reports for them.
-// Takes messages ([]string) which holds the analysis diagnostics for the query.
-func comparePostgresParameters(t *testing.T, suite *TypeSuite, query string, inferred []dialect.SQLType, reported, messages []string) {
-	t.Helper()
-
-	if len(inferred) != len(reported) {
-		assert.Failf(t, "the inferred placeholders differ from the server's",
-			"%s: inferred %d placeholders, the server reports %d (%s) %v", query, len(inferred), len(reported), strings.Join(reported, ","), messages)
-		return
-	}
-	for position, name := range reported {
-		expected, known := PostgresTypeName(name)
-		require.Truef(t, known, "the server reports a type the suite cannot read, %q, for %q", name, query)
-		for _, difference := range compareTypes(inferredType{problem: "", sqlType: inferred[position]}, name, expected, suite.Width) {
-			key := fmt.Sprintf("%s $%d%s%s", query, position+1, typeAllowlistSeparator, difference)
-			if _, allowed := suite.Allowlist[key]; allowed {
-				continue
-			}
-			assert.Fail(t, "the inferred placeholder type differs from the server's: "+key)
-		}
-	}
+	return strings.Split(names, ","), true
 }

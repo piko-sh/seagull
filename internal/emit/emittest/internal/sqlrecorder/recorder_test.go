@@ -28,6 +28,8 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+
+	"seagull.sh/seagull/internal/emit/emittest/internal/stubs/clickhouse"
 )
 
 const recorderDriverName = "sqlrecorder"
@@ -49,11 +51,14 @@ func TestRecorderKeepsEveryStatementInOrder(t *testing.T) {
 	var id int64
 	err = database.QueryRowContext(ctx, "SELECT id FROM items WHERE name = ?", []string{"x"}).Scan(&id)
 	require.True(t, errors.Is(err, sql.ErrNoRows))
+	_, err = database.ExecContext(ctx, "DELETE FROM items WHERE id = {id:Int64}", clickhouse.Named("id", int64(8)))
+	require.NoError(t, err)
 
 	require.Equal(t, []Statement{
 		{SQL: "DELETE FROM items WHERE id = $1", Arguments: []any{int64(7)}},
 		{SQL: "SELECT id FROM items WHERE kind = :kind", Arguments: []any{sql.Named("kind", "a")}},
 		{SQL: "SELECT id FROM items WHERE name = ?", Arguments: []any{[]string{"x"}}},
+		{SQL: "DELETE FROM items WHERE id = {id:Int64}", Arguments: []any{sql.Named("id", int64(8))}},
 	}, Take())
 	require.Empty(t, Take())
 }

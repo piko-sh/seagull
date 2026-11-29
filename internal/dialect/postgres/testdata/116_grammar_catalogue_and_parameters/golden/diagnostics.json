@@ -7,6 +7,7 @@
     "Filename": "placeholders.sql",
     "Line": 2,
     "Message": "@label is no parameter here: @ before a name is the absolute value operator, so the statement reads the column label or fails rather than taking a parameter; write $1 or :label",
+    "Origin": "query",
     "Severity": "warning"
   },
   {
@@ -17,6 +18,7 @@
     "Filename": "placeholders.sql",
     "Line": 5,
     "Message": "? is no parameter here: it is the operator that tests whether a jsonb document has a key, so the statement fails; write $1 or :name",
+    "Origin": "query",
     "Severity": "warning"
   },
   {
@@ -27,6 +29,7 @@
     "Filename": "placeholders.sql",
     "Line": 5,
     "Message": "? is no parameter here: it is the operator that tests whether a jsonb document has a key, so the statement fails; write $1 or :name",
+    "Origin": "query",
     "Severity": "warning"
   },
   {
@@ -37,6 +40,7 @@
     "Filename": "placeholders.sql",
     "Line": 8,
     "Message": "the server cannot determine the type of :label, which it meets first as the operand of IS NULL, so every call fails; cast it where it first appears to the type it holds, such as :label::text or :label::bigint",
+    "Origin": "query",
     "Severity": "warning"
   }
 ]

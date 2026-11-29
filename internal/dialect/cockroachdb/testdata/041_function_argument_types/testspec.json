@@ -1,0 +1,4 @@
+{
+  "description": "CockroachDB converts no integer argument to a float or decimal parameter, and no decimal to a float one: sin, sqrt, exp and round of an integer, sin and degrees of a decimal, and pow and mod of a decimal and an integer are refused, while a constant such as -1 or 2 * 3 takes the parameter's type. It has no to_tsvector of JSON and no btrim of bytes, and has left, right, strpos and sha1 of bytes.",
+  "expectedDiagnosticCount": 11
+}

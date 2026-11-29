@@ -31,9 +31,9 @@ const anonymousRowType = "record"
 // RowValueType types a relation's current row using PostgreSQL's rules and configured
 // hooks.
 //
-// Tables and views use their composite type; single-value functions use their value type;
-// other relations use record. Unmatched outer-join rows are NULL. Configured hooks answer
-// first.
+// Tables and views use their composite type, single-value functions use their value type,
+// and other relations use record. Unmatched outer-join rows are NULL. Configured hooks
+// answer first.
 //
 // Takes relation (dialect.RowRelation) which describes the relation.
 //
@@ -45,6 +45,14 @@ func (engine *Dialect) RowValueType(relation dialect.RowRelation) sqlmodel.SQLTy
 		})
 	if answered {
 		return hooked
+	}
+	if relation.FunctionResultType != nil {
+		row := *relation.FunctionResultType
+		if row.EngineName == "" {
+			row.EngineName = anonymousRowType
+		}
+		row.Nullable = relation.OuterJoined
+		return row
 	}
 	if relation.Function && len(relation.Columns) == 1 {
 		value := relation.Columns[0].SQLType

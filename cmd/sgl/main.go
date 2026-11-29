@@ -16,10 +16,10 @@
 // oppression. We built this to empower people, not to enable those who would
 // strip others of their rights and dignity.
 
-// Command sgl is the Seagull command-line tool: it turns SQL migrations and queries into
+// Command sgl is the Seagull command-line tool. It turns SQL migrations and queries into
 // type-safe Go, runs migrations and seeds, and checks SQL for problems.
 //
-// Usage:
+// The command line has this form.
 //
 //	sgl <command> [flags] [args]
 //
@@ -28,7 +28,7 @@
 // The stock binary links the pure-Go database drivers for PostgreSQL, MySQL, SQLite and
 // ClickHouse. To build a customised sgl binary with extra dialects, emitters or database
 // drivers, depend on seagull.sh/seagull/cmd/sgl/cli and write your own main that calls
-// cli.Main with the options you want; the cli package itself links no driver.
+// cli.Main with the options you want. The cli package itself links no driver.
 //
 // The seagull command, seagull.sh/seagull/cmd/seagull, is this tool under the project's
 // name.
@@ -41,7 +41,7 @@ import (
 	"seagull.sh/seagull/cmd/sgl/internal/drivers"
 )
 
-// exit ends the process with a status code; tests stand in for it.
+// exit ends the process with a status code, and tests stand in for it.
 var exit = os.Exit
 
 // main runs the sgl CLI with the stock drivers and exits with the returned status code.

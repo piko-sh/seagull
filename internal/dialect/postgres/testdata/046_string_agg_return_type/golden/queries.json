@@ -7,6 +7,13 @@
     "OutputColumns": [
       {
         "Name": "group_id",
+        "Origin": {
+          "Column": "group_id",
+          "Table": {
+            "Name": "tags",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int4",
@@ -26,6 +33,10 @@
       }
     ],
     "ReadOnly": true,
+    "RowShape": {
+      "Grouped": true,
+      "ItemsShapeRows": true
+    },
     "SQL": "-- sgl.query(name: AggTags, command: many)\nSELECT group_id, string_agg(name, ', ' ORDER BY name) AS tag_list\nFROM tags\nGROUP BY group_id;",
     "Template": "SELECT ⟨c0:group_id⟩, ⟨c1 aliased:string_agg(name, ', ' ORDER BY name)⟩ AS tag_list\\nFROM tags\\nGROUP BY group_id;"
   }

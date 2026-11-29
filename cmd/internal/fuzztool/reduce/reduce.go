@@ -181,7 +181,6 @@ func (value jsonFloat) MarshalJSON() ([]byte, error) {
 
 // Run reduces a failing input and writes the original, the reduction and a summary.
 //
-// Takes ctx (context.Context) which bounds the build and toolchain calls.
 // Takes options (Options) which configures the reduction.
 // Takes signals (<-chan os.Signal) which delivers external interrupts.
 // Takes stdout (io.Writer) which receives the summary.
@@ -297,8 +296,8 @@ func (run *reduction) reduce(output string, packageDirectory string, signals <-c
 	return result, 0
 }
 
-// search confirms the original failure and greedily replaces it with smaller
-// candidates that fail the same way.
+// search confirms the original failure and greedily replaces it with smaller candidates
+// that fail the same way.
 //
 // Takes stderr (io.Writer) which receives refusals.
 //
@@ -486,7 +485,6 @@ func createOutput(output string) (string, error) {
 
 // build compiles the target's test binary once.
 //
-// Takes ctx (context.Context) which bounds the build.
 // Takes options (Options) which names the package and tags.
 // Takes moduleDirectory (string) which is where the build runs.
 // Takes binary (string) which is the binary to write.
@@ -570,7 +568,6 @@ func roundedSeconds(duration time.Duration, fractions float64) jsonFloat {
 
 // gitRevision returns the checked-out revision, or unknown outside a repository.
 //
-// Takes ctx (context.Context) which bounds the call.
 // Takes directory (string) which is inside the repository.
 //
 // Returns string which is the revision.
@@ -586,7 +583,6 @@ func gitRevision(ctx context.Context, directory string) string {
 
 // goVersion returns the go version output, empty when it cannot run.
 //
-// Takes ctx (context.Context) which bounds the call.
 // Takes goCommand (string) which is the Go command.
 //
 // Returns string which is the version line.

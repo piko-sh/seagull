@@ -33,6 +33,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"seagull.sh/seagull"
+	"seagull.sh/seagull/internal/testkit/engineprofile"
 )
 
 const (
@@ -174,7 +175,6 @@ func (audit *functionAudit) check(ctx context.Context, function *specFunction) {
 		call := function.name + "(" + strings.Join(combination, ", ") + ")"
 		isNull, err := audit.callIsNull(ctx, call)
 		if err != nil {
-
 			continue
 		}
 		called = true
@@ -194,7 +194,7 @@ func (audit *functionAudit) check(ctx context.Context, function *specFunction) {
 // Returns bool which is true when the call returned NULL.
 // Returns error when the engine refuses the call.
 func (audit *functionAudit) callIsNull(ctx context.Context, call string) (bool, error) {
-	ctx, cancel := context.WithTimeoutCause(ctx, scaled(databaseStatementDeadline), errFuzzStatementDeadline)
+	ctx, cancel := withBudget(ctx, BudgetStatement, errFuzzStatementDeadline)
 	defer cancel()
 	var isNull bool
 	err := audit.database.QueryRowContext(ctx, "SELECT ("+call+") IS NULL").Scan(&isNull)
@@ -213,7 +213,11 @@ func (audit *functionAudit) typesNullable(ctx context.Context, call string) bool
 		"migrations/0001_empty.up.sql": {Data: []byte("-- The function audit reads no table.\n")},
 		"queries/audit.sql":            {Data: []byte("-- sgl.query(name: Audit, command: one)\nSELECT " + call + " AS result;\n")},
 	}
-	details, err := audit.generator.GenerateDetailed(ctx, seagull.Input{Package: "audit", PackagePath: "", Queries: nil, Migrations: files, MigrationDir: "migrations", QueryDir: "queries"})
+	details, err := audit.generator.GenerateDetailed(ctx, seagull.Input{
+		AnalysisInput: seagull.AnalysisInput{Queries: nil, Migrations: files, MigrationDir: "migrations", QueryDir: "queries"},
+		Package:       "audit",
+		PackagePath:   "",
+	})
 	if err != nil || details.Report == nil || len(details.Report.Queries) != 1 || len(details.Report.Queries[0].OutputColumns) != 1 {
 		return true
 	}
@@ -537,7 +541,7 @@ func auditValues(engine, typeName string) []string {
 //
 // Returns []string which holds the values.
 func auditBlobs(engine string) []string {
-	if isPostgresFamily(engine) {
+	if engineprofile.InFamily(engine, engineprofile.Postgres) {
 		return []string{`'\x00'::bytea`, `'\x6162'::bytea`}
 	}
 	return []string{"X'00'", "X'6162'"}

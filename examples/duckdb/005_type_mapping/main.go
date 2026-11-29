@@ -17,8 +17,8 @@
 // strip others of their rights and dignity.
 
 // Command 005_type_mapping applies its migrations to an in-memory DuckDB database, then
-// runs the example in example.go: one landing of fish is recorded and read back, printing
-// the Go type sgl chose for each column.
+// runs the example in example.go. It records one landing of fish and reads it back,
+// printing the Go type sgl chose for each column.
 //
 // Run it with `go run .`, or `go run . -db example.duckdb` to keep the database in a
 // file.

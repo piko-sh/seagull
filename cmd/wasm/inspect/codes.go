@@ -78,6 +78,9 @@ var unreproducible = map[string]string{
 
 // codeView documents one diagnostic code, with an example where one is reproduced.
 type codeView struct {
+	// Files holds the verified input files for this example.
+	Files map[string]string `json:"files,omitempty"`
+
 	// Example is the diagnostic as the playground presents it, or nil when no short project
 	// reproduces the code.
 	Example *session.DiagnosticView `json:"example"`
@@ -93,8 +96,8 @@ type codeView struct {
 	session.ExplainView
 }
 
-// reproduction is a short project that raises one diagnostic code: a dialect's starter
-// with its query file replaced and, optionally, other files added. A PostgreSQL
+// reproduction is a short project that raises one diagnostic code, made from a dialect's
+// starter with its query file replaced and, optionally, other files added. A PostgreSQL
 // reproduction also adds reproductionSchema.
 type reproduction struct {
 	// files holds the files added to or replaced in the starter.
@@ -267,6 +270,16 @@ var reproductions = map[string]reproduction{
 		queries: "-- sgl.query(name: LatestBooks, command: many, dynamic: runtime)\n" +
 			"SELECT authors.id, books.id FROM books JOIN authors ON authors.id = books.author_id ORDER BY books.id DESC LIMIT 10;\n",
 	},
+	"Q076": {
+		files:   nil,
+		dialect: mysql,
+		queries: "-- sgl.query(GetAuthor, one)\nSELECT id, name FROM authors USE INDEX (no_such_index) WHERE id = ?;\n",
+	},
+	"Q077": {
+		files:   map[string]string{"db/queries/reports/monthly.sql": "-- sgl.query(CountAuthors, one)\nSELECT COUNT(*) AS authors FROM authors;\n"},
+		dialect: sqlite,
+		queries: "-- sgl.query(GetAuthor, one)\nSELECT id, name FROM authors WHERE id = ?1;\n",
+	},
 }
 
 // codeViews documents every diagnostic code, reproducing an example for each code the
@@ -277,38 +290,35 @@ func codeViews(ctx context.Context) []codeView {
 	codes := session.Codes()
 	views := make([]codeView, 0, len(codes))
 	for _, code := range codes {
-		example, dialect := reproduce(ctx, code.Code)
-		views = append(views, codeView{Example: example, Dialect: dialect, Unreproducible: unreproducible[code.Code], ExplainView: code})
+		view := codeView{ExplainView: code, Example: nil, Files: nil, Dialect: "", Unreproducible: unreproducible[code.Code]}
+		view.reproduce(ctx)
+		views = append(views, view)
 	}
 	return views
 }
 
-// reproduce runs a code's reproduction and returns the first diagnostic with that code.
-//
-// Takes code (string) which is the diagnostic code.
-//
-// Returns *session.DiagnosticView which is the diagnostic, or nil when the code has no
-// reproduction or the reproduction no longer raises it.
-// Returns string which names the dialect the run used, or is empty without a diagnostic.
-func reproduce(ctx context.Context, code string) (*session.DiagnosticView, string) {
-	project, found := reproductions[code]
+// reproduce attaches the exact project that produced the displayed diagnostic.
+func (view *codeView) reproduce(ctx context.Context) {
+	project, found := reproductions[view.Code]
 	if !found {
-		return nil, ""
+		return
 	}
 	files, err := projectFiles(project)
 	if err != nil {
-		return nil, ""
+		return
 	}
-	response := session.Run(ctx, session.Request{Files: files, Override: session.Override{}, V: session.ProtocolVersion})
+	response := session.Run(ctx, session.Request{Files: files, Settings: nil, SkipFailingQueries: false, V: session.ProtocolVersion})
 	if response.Config == nil {
-		return nil, ""
+		return
 	}
 	for index := range response.Diagnostics {
-		if response.Diagnostics[index].Code == code {
-			return &response.Diagnostics[index], response.Config.Dialect
+		if response.Diagnostics[index].Code == view.Code {
+			view.Example = &response.Diagnostics[index]
+			view.Dialect = response.Config.Dialect
+			view.Files = files
+			return
 		}
 	}
-	return nil, ""
 }
 
 // projectFiles lays a reproduction over its dialect's starter.

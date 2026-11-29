@@ -40,7 +40,7 @@ var (
 // among files that share a version.
 //
 // Named pipes, sockets and devices are left out, as directories are. It does not reject
-// two files that share a version; DuplicateSeed finds them, so each caller reports the
+// two files that share a version. DuplicateSeed finds them, so each caller reports the
 // collision in its own terms.
 //
 // Takes fileReader (FileReader) which provides filesystem access.
@@ -113,7 +113,7 @@ func readSeedEntry(ctx context.Context, fileReader FileReader, directory string,
 		return SeedFile{}, false, fmt.Errorf("reading seed file %s: %w", filePath, err)
 	}
 
-	checksum, legacy := contentChecksums(content)
+	content, checksum, legacy := readContent(content)
 	return SeedFile{
 		Version:        version,
 		Name:           matches[2],

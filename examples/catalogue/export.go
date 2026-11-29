@@ -71,7 +71,7 @@ type ExportedFile struct {
 	// Role says what the file is for, such as query or generated.
 	Role string `json:"role"`
 
-	// Lang is the file's language for highlighting: go, sql, yaml or text.
+	// Lang is the file's language for highlighting, one of go, sql, yaml or text.
 	Lang string `json:"lang"`
 }
 
@@ -98,8 +98,8 @@ type ExportedVariant struct {
 	Files []ExportedFile `json:"files"`
 }
 
-// Manifest is the JSON the website reads: the curriculum and every variant, with file
-// lists, so the site needs no YAML parser.
+// Manifest is the JSON the website reads, holding the curriculum and every variant, with
+// file lists, so the site needs no YAML parser.
 type Manifest struct {
 	// Engines lists the engines in the curriculum's order.
 	Engines []ExportedEngine `json:"engines"`
@@ -133,7 +133,7 @@ type ExportedEngine struct {
 // pass Validate. The export stops before the next variant once the context is done.
 //
 // Takes examplesDirectory (string) which is the examples directory.
-// Takes out (string) which receives manifest.json and the files; it must be empty or
+// Takes out (string) which receives manifest.json and the files, and must be empty or
 // absent.
 //
 // Returns *Manifest which is the exported manifest.
@@ -160,7 +160,7 @@ func Export(ctx context.Context, examplesDirectory, out string) (*Manifest, erro
 // is not held up by an unfinished example.
 //
 // Takes examplesDirectory (string) which is the examples directory.
-// Takes out (string) which receives manifest.json and the files; it must be empty or
+// Takes out (string) which receives manifest.json and the files, and must be empty or
 // absent.
 //
 // Returns *Manifest which is the exported manifest.

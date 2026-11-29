@@ -23,27 +23,7 @@ import (
 
 	"seagull.sh/seagull/internal/dialect/ast"
 	"seagull.sh/seagull/internal/dialect/dialectkit"
-)
-
-const (
-	// engineKeyPartitionOp is the EngineSpecific key recording the partition operation name.
-	engineKeyPartitionOp = "PARTITION_OP"
-
-	// engineKeyPartitionTarget is the EngineSpecific key recording PART versus PARTITION.
-	engineKeyPartitionTarget = "PARTITION_TARGET"
-
-	// engineKeyPartitionExpr is the EngineSpecific key recording the partition expression.
-	engineKeyPartitionExpr = "PARTITION_EXPR"
-
-	// engineKeyPartitionDest is the EngineSpecific key recording the move destination spec.
-	engineKeyPartitionDest = "PARTITION_DEST"
-
-	// engineKeyPartitionFrom is the EngineSpecific key recording the source table copied
-	// from.
-	engineKeyPartitionFrom = "PARTITION_FROM_TABLE"
-
-	// engineKeyPartitionBackup is the EngineSpecific key recording the WITH NAME backup.
-	engineKeyPartitionBackup = "PARTITION_BACKUP_NAME"
+	"seagull.sh/seagull/internal/sqlmodel"
 )
 
 // parseAlterPartitionOperation handles the partition family of ALTER TABLE actions.
@@ -52,9 +32,8 @@ const (
 // PARTITION expr [FROM source] and ATTACH PARTITION ALL FROM source, DETACH PARTITION /
 // PART expr, DROP PARTITION / PART expr, MOVE PARTITION expr TO {TABLE name | DISK 'name'
 // | VOLUME 'name'}, REPLACE PARTITION expr FROM source, and FETCH PARTITION expr FROM
-// 'path'. The helper captures PARTITION_OP, PARTITION_TARGET (PART versus PARTITION),
-// PARTITION_EXPR, and the optional PARTITION_DEST, PARTITION_BACKUP_NAME and
-// PARTITION_FROM_TABLE metadata.
+// 'path'. Each action carries its target, partition expression and optional source,
+// destination or backup name.
 //
 // Takes database (string) which is the target database name.
 // Takes table (string) which is the target table name.
@@ -62,13 +41,30 @@ const (
 // Takes presetIsPart (bool) which, when true, signals that the caller has already
 // consumed the PART or PARTITION keyword upstream (the `DROP DETACHED PART` / `DROP
 // DETACHED PARTITION` form goes through parseAlterDropDetached, which consumes the
-// keyword before dispatching) so the helper does not re-consume it; when false the helper
+// keyword before dispatching) so the helper does not re-consume it. When false the helper
 // expects PART or PARTITION at the cursor and consumes whichever appears, defaulting to
 // PARTITION when neither is present.
 //
-// Returns *ast.CatalogueMutation which describes the captured partition op.
+// Returns *ast.SchemaChange which describes the captured partition op.
 // Returns error when a malformed tail clause is encountered.
-func (p *parser) parseAlterPartitionOperation(database, table, operation string, presetIsPart bool) (*ast.CatalogueMutation, error) {
+func (p *parser) parseAlterPartitionOperation(database, table, operation string, presetIsPart bool) (*ast.SchemaChange, error) {
+	partition, err := p.readPartitionAction(database, table, operation, presetIsPart)
+	if err != nil {
+		return nil, err
+	}
+	return ast.NewSchemaChange(partition), nil
+}
+
+// readPartitionAction reads the partition operands before the statement modifiers.
+//
+// Takes database (string) which qualifies the target table.
+// Takes table (string) which names the affected table.
+// Takes operation (string) which names the partition operation.
+// Takes presetIsPart (bool) which records that the PART keyword was already consumed.
+//
+// Returns *ast.PartitionAction which holds the selected partition or part.
+// Returns error when an operand is missing or malformed.
+func (p *parser) readPartitionAction(database, table, operation string, presetIsPart bool) (*ast.PartitionAction, error) {
 	isPart := presetIsPart
 	if !presetIsPart {
 		switch {
@@ -84,26 +80,33 @@ func (p *parser) parseAlterPartitionOperation(database, table, operation string,
 	if isPart {
 		target = keywordPart
 	}
-	mutation := ast.NewCatalogueMutation(ast.MutationAlterTablePartition, database, table, ast.WithEngineSpecific(map[string]string{
-		engineKeyPartitionOp:     operation,
-		engineKeyPartitionTarget: target,
-	}))
+	partition := &ast.PartitionAction{
+		Table:         sqlmodel.TableName{Schema: database, Name: table},
+		Action:        operation,
+		Target:        target,
+		ClusterClause: ast.ClusterClause{},
+		Expression:    "",
+		Destination:   "",
+		Source:        sqlmodel.TableName{},
+		Backup:        "",
+		Detached:      false,
+	}
 	if operation == keywordAttach && p.MatchKeyword(kwAll) {
-		mutation.EngineSpecific[engineKeyPartitionExpr] = kwAll
+		partition.Expression = kwAll
 		if p.MatchKeyword(keywordFrom) {
-			_, source, sourceErr := p.parseDatabaseQualifiedName()
+			schema, source, sourceErr := p.parseDatabaseQualifiedName()
 			if sourceErr != nil {
 				return nil, sourceErr
 			}
-			mutation.EngineSpecific[engineKeyPartitionFrom] = source
+			partition.Source = sqlmodel.TableName{Schema: schema, Name: source}
 		}
-		return mutation, nil
+		return partition, nil
 	}
-	mutation.EngineSpecific[engineKeyPartitionExpr] = p.captureAlterPartitionExpression()
-	if err := p.captureAlterPartitionTail(mutation); err != nil {
+	partition.Expression = p.captureAlterPartitionExpression()
+	if err := p.captureAlterPartitionTail(partition); err != nil {
 		return nil, err
 	}
-	return mutation, nil
+	return partition, nil
 }
 
 // captureAlterPartitionExpression reads the partition expression following PARTITION /
@@ -138,21 +141,19 @@ func (p *parser) captureAlterPartitionExpression() string {
 	return strings.TrimSpace(builder.String())
 }
 
-// captureAlterPartitionTail reads the optional destination and backup-name clauses that
-// follow the partition expression. A malformed `WITH` tail (missing NAME, or NAME without
-// a string literal) returns an error so the caller surfaces a diagnostic rather than
-// silently dropping the backup-name capture.
+// captureAlterPartitionTail reads a partition action's destination and optional backup
+// name.
 //
-// Takes mutation (*ast.CatalogueMutation) which receives the captured tail data.
+// Takes partition (*ast.PartitionAction) which receives the parsed partition operands.
 //
 // Returns error when the WITH tail is malformed.
-func (p *parser) captureAlterPartitionTail(mutation *ast.CatalogueMutation) error {
+func (p *parser) captureAlterPartitionTail(partition *ast.PartitionAction) error {
 	for !p.AtEnd() {
 		switch {
 		case p.MatchKeyword(keywordFrom):
-			mutation.EngineSpecific[engineKeyPartitionDest] = p.captureAlterPartitionExpression()
+			partition.Destination = p.captureAlterPartitionExpression()
 		case p.MatchKeyword(keywordTo):
-			p.captureAlterPartitionMoveDestination(mutation)
+			p.captureAlterPartitionMoveDestination(partition)
 		case p.MatchKeyword(keywordWith):
 			if !p.MatchKeyword(keywordName) {
 				return dialectkit.NewParseError(p.Current(), "expected NAME after WITH")
@@ -160,7 +161,7 @@ func (p *parser) captureAlterPartitionTail(mutation *ast.CatalogueMutation) erro
 			if p.Current().Kind != tokenString {
 				return dialectkit.NewParseError(p.Current(), "expected string literal after WITH NAME")
 			}
-			mutation.EngineSpecific[engineKeyPartitionBackup] = p.Current().Value
+			partition.Backup = p.Current().Value
 			p.Advance()
 		default:
 			return nil
@@ -171,22 +172,22 @@ func (p *parser) captureAlterPartitionTail(mutation *ast.CatalogueMutation) erro
 
 // captureAlterPartitionMoveDestination reads the destination spec after a `TO` keyword.
 //
-// Takes mutation (*ast.CatalogueMutation) which receives the destination data.
-func (p *parser) captureAlterPartitionMoveDestination(mutation *ast.CatalogueMutation) {
+// Takes partition (*ast.PartitionAction) which receives the parsed partition operands.
+func (p *parser) captureAlterPartitionMoveDestination(partition *ast.PartitionAction) {
 	if p.IsKeyword("TABLE", "DISK", "VOLUME") {
 		destinationKind := p.Current().Keyword(tokenIdentifier)
 		p.Advance()
 		value := p.captureAlterPartitionExpression()
-		mutation.EngineSpecific[engineKeyPartitionDest] = destinationKind + " " + value
+		partition.Destination = destinationKind + " " + value
 		return
 	}
-	mutation.EngineSpecific[engineKeyPartitionDest] = p.captureAlterPartitionExpression()
+	partition.Destination = p.captureAlterPartitionExpression()
 }
 
 // isPartitionTailKeyword reports whether the identifier marks the end of a partition
 // expression and the start of a destination or backup-name clause.
 //
-// Takes candidate (token) which is the token to test; a delimited identifier never
+// Takes candidate (token) which is the token to test, and a delimited identifier never
 // matches.
 //
 // Returns bool which is true when the identifier is a partition tail keyword.

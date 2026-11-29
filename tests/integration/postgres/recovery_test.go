@@ -40,7 +40,7 @@ func TestPostgresRepairResumesADirtyMigration(t *testing.T) {
 	content := []byte("CREATE TABLE boats (id INT PRIMARY KEY);\nCREATE TABLE harbours (id INT PRIMARY KEY);\n")
 	files := fstest.MapFS{"migrations/0001_boats.up.sql": {Data: content}}
 	for _, statement := range []string{
-		legacyHistoryDDL,
+		historyDDL,
 		"INSERT INTO sgl_migrations (version, name, checksum, duration_ms, last_statement, dirty) VALUES (1, 'boats', '" + harness.ChecksumOf(content) + "', 0, 0, TRUE)",
 		"CREATE TABLE boats (id INT PRIMARY KEY)",
 	} {

@@ -45,13 +45,13 @@ type partitionElements struct {
 // Takes schema (string) which is the partition's schema.
 // Takes tableName (string) which is the partition's name.
 //
-// Returns *ast.CatalogueMutation which creates the partition under its parent.
+// Returns *ast.SchemaChange which creates the partition under its parent.
 // Returns error when OF or the parent name is missing, or the element list is malformed.
-func (p *parser) parsePartitionOf(schema, tableName string) (*ast.CatalogueMutation, error) {
+func (p *parser) parsePartitionOf(schema, tableName string) (*ast.SchemaChange, error) {
 	if err := p.requireKeyword("OF"); err != nil {
 		return nil, err
 	}
-	parentSchema, parentName, err := p.requireSchemaQualifiedName()
+	parentSchema, parentName, err := p.requireRelationName()
 	if err != nil {
 		return nil, err
 	}
@@ -61,22 +61,25 @@ func (p *parser) parsePartitionOf(schema, tableName string) (*ast.CatalogueMutat
 			return nil, err
 		}
 	}
-	p.skipToStatementEnd()
-	mutation := ast.NewCatalogueMutation(
-		ast.MutationCreateTable,
-		schema,
-		tableName,
-		ast.WithPartitionOf(ast.TableReference{Schema: parentSchema, Name: parentName, Alias: ""}),
-		ast.WithPrimaryKey(elements.primaryKey),
-		ast.WithConstraints(elements.constraints),
-	)
+	if err := p.parsePartitionBound(); err != nil {
+		return nil, err
+	}
+	if _, err := p.parseTrailingTableClauses(); err != nil {
+		return nil, err
+	}
+	tableOp := ast.NewCreateTable(sqlmodel.TableName{Schema: schema, Name: tableName})
+	tableOp.PartitionOf = &sqlmodel.TableName{Schema: parentSchema, Name: parentName}
+	tableOp.Constraints = elements.constraints
+	tableOp.IndexScope = p.indexNameScope()
+	tableOp.PrimaryKey = elements.primaryKey
+	mutation := ast.NewSchemaChange(tableOp)
 	mutation.AdditionalMutations = keyColumnsNotNull(schema, tableName, append(elements.notNullColumns, elements.primaryKey...))
 	return mutation, nil
 }
 
 // parsePartitionElements parses the parenthesised element list of a CREATE TABLE ...
-// PARTITION OF: table constraints, and columns, each named with optional WITH OPTIONS and
-// column constraints but no type.
+// PARTITION OF, which holds table constraints and columns, each column named with
+// optional WITH OPTIONS and column constraints but no type.
 //
 // Returns partitionElements which holds what the list declares.
 // Returns error when an element is malformed or the list is not closed.
@@ -109,9 +112,9 @@ func (p *parser) parsePartitionElements() (partitionElements, error) {
 	return elements, nil
 }
 
-// parsePartitionColumnElement parses a column element of a partition's element list: the
-// column's name, an optional WITH OPTIONS, and its constraints, of which NOT NULL and
-// PRIMARY KEY are recorded.
+// parsePartitionColumnElement parses a column element of a partition's element list,
+// which is the column's name, an optional WITH OPTIONS, and its constraints, of which NOT
+// NULL and PRIMARY KEY are recorded.
 //
 // Takes elements (*partitionElements) which receives what the element declares.
 //
@@ -139,4 +142,41 @@ func (p *parser) parsePartitionColumnElement(elements *partitionElements) error 
 		p.Advance()
 	}
 	return nil
+}
+
+// parsePartitionBound consumes the bound of a partition, either DEFAULT or FOR VALUES
+// followed by IN (...), FROM (...) TO (...) or WITH (...).
+//
+// Returns error when the bound is missing or a parenthesis is unbalanced.
+func (p *parser) parsePartitionBound() error {
+	if p.MatchKeyword(keywordDEFAULT) {
+		return nil
+	}
+	if err := p.requireKeywordSequence("FOR", "VALUES"); err != nil {
+		return err
+	}
+	if err := p.requireKeyword("IN", "FROM", keywordWITH); err != nil {
+		return err
+	}
+	ranged := p.Tokens[p.Position-1].IsKeyword(tokenIdentifier, "FROM")
+	if err := p.requirePartitionValues(); err != nil {
+		return err
+	}
+	if !ranged {
+		return nil
+	}
+	if err := p.requireKeyword(keywordTO); err != nil {
+		return err
+	}
+	return p.requirePartitionValues()
+}
+
+// requirePartitionValues consumes the parenthesised values of a partition bound.
+//
+// Returns error when the list is missing or unbalanced.
+func (p *parser) requirePartitionValues() error {
+	if p.Current().Kind != tokenLeftParen {
+		return p.syntaxError("expected '(' to open the partition's values")
+	}
+	return p.requireSkipParenthesised()
 }

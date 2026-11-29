@@ -58,10 +58,11 @@ var (
 		{name: "Value", typeName: "varchar", nullable: true},
 	}
 
-	// showResults maps each SHOW statement whose result the dialect declares, by the name
-	// its analysis reads the rows under, to the columns it returns, as MySQL 8.4 and MariaDB
-	// 11 give them. The names hold a space, so no function a query calls in a FROM clause
-	// can share one.
+	// showResults maps each SHOW statement whose result the dialect declares to the columns
+	// it returns, as MySQL 8.4 and 9.7 and MariaDB 12.3 give them.
+	//
+	// Each is keyed by the name its analysis reads the rows under. The names hold a space,
+	// so no function a query calls in a FROM clause can share one.
 	showResults = map[string][]showColumn{
 		"show warnings":       diagnosticsColumns,
 		"show errors":         diagnosticsColumns,
@@ -161,7 +162,7 @@ func (p *parser) showResultName() (string, bool) {
 }
 
 // shownTablesColumnNames names the first column of SHOW TABLES FROM or IN a database
-// after the database, as the server does; any other statement keeps its declared names.
+// after the database, as the server does. Any other statement keeps its declared names.
 //
 // Takes name (string) which is the name showResults keys the statement's columns by.
 //
@@ -171,7 +172,7 @@ func (p *parser) shownTablesColumnNames(name string) []ast.TVFColumnDefinition {
 		p.Peek().Kind != tokenIdentifier {
 		return nil
 	}
-	return []ast.TVFColumnDefinition{{Name: tablesColumnPrefix + p.Peek().Value, TypeName: ""}}
+	return []ast.TVFColumnDefinition{{ScalarAlias: false, Name: tablesColumnPrefix + p.Peek().Value, TypeName: ""}}
 }
 
 // showCountResultName reads COUNT(*) WARNINGS or COUNT(*) ERRORS.

@@ -27,11 +27,11 @@ const (
 	// countProjection replaces the select list of a query whose rows are the rows it reads.
 	countProjection = " COUNT(*) "
 
-	// countWrapOpen opens the query that counts the rows of a query it wraps.
-	countWrapOpen = "SELECT COUNT(*) FROM ("
+	// countFrom introduces the derived table whose rows are counted.
+	countFrom = "SELECT COUNT(*) FROM "
 
-	// countWrapClose closes it, naming the wrapped query.
-	countWrapClose = ") sub"
+	// countAlias names the counted derived table.
+	countAlias = " sub"
 
 	// countTrailingSeparator separates the clauses that stay last from what precedes them.
 	countTrailingSeparator = " "
@@ -54,56 +54,31 @@ const (
 // Takes root (*node) which is the query's tree.
 //
 // Returns count (sqlmodel.SQLTemplate) which is the count template.
-// Returns wrapped (bool) which is true when it wraps the query.
 // Returns applies (bool) which is false when the query is not a runtime builder query,
 // does not read rows, or has no FROM to count from.
-func (b *builder) countTemplate(root *node) (count sqlmodel.SQLTemplate, wrapped bool, applies bool) {
-	compound := len(b.input.Analysis.CompoundBranches) > 0
-	if !b.input.Query.DynamicRuntime || !compound && !b.selectsRows() {
-		return sqlmodel.SQLTemplate{}, false, false
+func (b *builder) countTemplate(root *node) (count sqlmodel.SQLTemplate, applies bool) {
+	if b.plan.count == countNone {
+		return sqlmodel.SQLTemplate{}, false
 	}
-	wrapped = compound || b.countWraps()
-	cut := b.countCut(compound)
+	cut := b.countCut(b.input.Query.RowShape.Compound)
 	var segments []sqlmodel.SQLSegment
 	var ok bool
-	if wrapped {
+	if b.plan.count == countWrapped {
 		segments, ok = b.wrappedCount(root, cut)
 	} else {
 		segments, ok = b.plainCount(root, cut)
 	}
 	if !ok {
-		return sqlmodel.SQLTemplate{}, false, false
+		return sqlmodel.SQLTemplate{}, false
 	}
 	if trailing := b.absolute(b.spans.Trailing); trailing.Known() {
-		written, trailingOK := b.segmentsWithin(root, trailing, nil)
+		written, trailingOK := b.segmentsWithin(root, trailing, countTreatment)
 		if !trailingOK {
-			return sqlmodel.SQLTemplate{}, false, false
+			return sqlmodel.SQLTemplate{}, false
 		}
 		segments = append(appendText(segments, countTrailingSeparator), written...)
 	}
-	return b.withArguments(segments), wrapped, true
-}
-
-// countWraps reports whether counting a non-compound query requires wrapping it.
-//
-// Wrapping applies when clauses shape the result rows, a select-list item aggregates,
-// holds a window function or returns a set, or the ORDER BY returns a set.
-//
-// Returns bool which is true when its count must wrap it.
-func (b *builder) countWraps() bool {
-	if b.clausesShapeRows() {
-		return true
-	}
-	return b.input.ItemsWrapCount || b.input.OrderByAddsRows
-}
-
-// clausesShapeRows reports whether a clause changes which rows the query returns.
-//
-// It checks GROUP BY, HAVING and quantifiers such as DISTINCT.
-//
-// Returns bool which is true when such a clause is written.
-func (b *builder) clausesShapeRows() bool {
-	return b.spans.GroupBy.Known() || b.spans.Having.Known() || b.spans.Quantifier.Known()
+	return b.withArguments(segments), true
 }
 
 // countCut returns the end offset of the query text retained by its count.
@@ -117,14 +92,14 @@ func (b *builder) clausesShapeRows() bool {
 // Returns int which is the offset into Input.SQL.
 func (b *builder) countCut(compound bool) int {
 	clauses := []ast.Span{b.spans.Locking, b.spans.Trailing, b.spans.Terminator}
-	if !compound && !b.input.OrderByAddsRows {
+	if !compound && !b.input.Query.RowShape.OrderAddsRows {
 		clauses = append(clauses, b.spans.OrderBy)
 	}
 	return b.firstStart(b.statementEnd(), clauses...)
 }
 
-// wrappedCount writes the count that wraps the query: what precedes the statement, then
-// SELECT COUNT(*) FROM ( the statement up to the cut ) sub.
+// wrappedCount writes the count that wraps the query. It writes what precedes the
+// statement, then SELECT COUNT(*) FROM ( the statement up to the cut ) sub.
 //
 // Takes root (*node) which is the query's tree.
 // Takes cut (int) which is where the part the count keeps ends.
@@ -138,13 +113,12 @@ func (b *builder) wrappedCount(root *node, cut int) ([]sqlmodel.SQLSegment, bool
 	if !leadingOK || !innerOK {
 		return nil, false
 	}
-	segments := appendText(leading, countWrapOpen)
-	segments = append(segments, trimTrailingSpace(inner)...)
-	return appendText(segments, countWrapClose), true
+	return append(appendText(leading, countFrom), derivedTable(trimTrailingSpace(inner), countAlias)), true
 }
 
-// plainCount writes the count that replaces the query's select list with COUNT(*): what
-// precedes the select list, COUNT(*), and the query from its FROM up to the cut.
+// plainCount writes the count that replaces the query's select list with COUNT(*). It
+// writes what precedes the select list, COUNT(*), and the query from its FROM up to the
+// cut.
 //
 // Takes root (*node) which is the query's tree.
 // Takes cut (int) which is where the part the count keeps ends.
@@ -166,15 +140,19 @@ func (b *builder) plainCount(root *node, cut int) ([]sqlmodel.SQLSegment, bool) 
 	return append(segments, trimTrailingSpace(body)...), true
 }
 
-// countTreatment says how a count writes a node: the place of an ORDER BY or pagination a
-// runtime builder edits is left out, and such a clause the count keeps, as a compound
-// statement's, becomes plain text, so the count holds no place for them; every other node
-// is kept.
+// countTreatment says how a count writes a node.
+//
+// The place of an ORDER BY or pagination a runtime builder edits is left out, and such a
+// clause the count keeps, as a compound statement's, becomes plain text, so the count
+// holds no place for them, while every other node is kept.
 //
 // Takes current (*node) which is the node.
 //
 // Returns treatment which says how to write it.
 func countTreatment(current *node) treatment {
+	if current.segment.Kind == sqlmodel.SegmentNativeJSON {
+		return leaveOut
+	}
 	if current.segment.Kind != sqlmodel.SegmentOrderBy && current.segment.Kind != sqlmodel.SegmentPagination {
 		return keep
 	}

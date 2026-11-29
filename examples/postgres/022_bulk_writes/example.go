@@ -63,7 +63,7 @@ func run(ctx context.Context, database *sql.DB, output io.Writer) error {
 	counter := &statementCounter{DB: database}
 	queries := store.New(counter)
 
-	// An empty batch is a no-op: nothing is sent to the database.
+	// An empty batch is a no-op, and nothing is sent to the database.
 	if err := queries.RecordReadings(ctx, nil); err != nil {
 		return fmt.Errorf("recording no readings: %w", err)
 	}
@@ -74,9 +74,9 @@ func run(ctx context.Context, database *sql.DB, output io.Writer) error {
 	// A batch query takes a slice of Params, one per row. On database/sql the generated
 	// method writes them as multi-row INSERTs, renumbering the placeholders $1, $2 and on,
 	// chunked so that no statement binds more than 65535 variables, the most the PostgreSQL
-	// protocol can carry: four columns a row allows 16383 rows a statement, so a week from
-	// two gauges takes two. copyfrom generates the same code on database/sql; only the pgx
-	// driver uses COPY.
+	// protocol can carry. Four columns a row allows 16383 rows a statement, so a week from
+	// two gauges takes two. copyfrom generates the same code on database/sql, and only the
+	// pgx driver uses COPY.
 	//
 	// Each chunk is its own statement, so run the call inside RunInTx (concept 23) when
 	// every row must land or none.

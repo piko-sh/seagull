@@ -55,7 +55,7 @@ type definedView struct {
 
 // retypeView analyses one view's definition and applies the result to its columns. A
 // panic in the analysis, and an analysis the dialect left with a nil node, are reported
-// once; the view then keeps its columns and is not analysed again.
+// once, and the view then keeps its columns and is not analysed again.
 //
 // Takes defined (*definedView) which is the view and its parsed definition.
 //
@@ -97,13 +97,13 @@ func (b *catalogueBuilder) applyViewDefinition(ctx context.Context, defined *def
 	if err != nil || analysis == nil || analysis.DataChange != 0 {
 		return false, nil
 	}
-	columns, problems := b.resolveViewColumns(ctx, analysis)
-	if index := slices.IndexFunc(problems, func(problem *resolve.Error) bool {
+	columns, relation := b.resolveQueryColumns(ctx, analysis)
+	if index := slices.IndexFunc(relation.Problems, func(problem *resolve.Error) bool {
 		return problem != nil && problem.Code == diag.CodeInternalNilGuard
 	}); index >= 0 {
-		return false, problems[index]
+		return false, relation.Problems[index]
 	}
-	if len(columns) != len(defined.view.Columns) || hasErrorProblem(problems) {
+	if len(columns) != len(defined.view.Columns) || hasErrorProblem(relation.Problems) {
 		return false, nil
 	}
 	changed := false
@@ -120,8 +120,8 @@ func (b *catalogueBuilder) applyViewDefinition(ctx context.Context, defined *def
 // column metadata unchanged. A panic in the dialect while parsing or analysing a
 // definition is recovered, logged once with its stack, and leaves that view as it was.
 //
-// Takes engine (dialect.DialectPort) which parses and analyses the definitions.
-// Takes catalogue (*sqlmodel.Catalogue) which holds the views; it is changed in place and
+// Takes bound (*dialect.AnalysisDialect) which parses and analyses the definitions.
+// Takes catalogue (*sqlmodel.Catalogue) which holds the views. It is changed in place and
 // must already carry the dialect's identifier rules (see Adopt).
 //
 // Returns []diag.SourceError which holds a Q070 error for each definition whose parsing
@@ -130,14 +130,14 @@ func (b *catalogueBuilder) applyViewDefinition(ctx context.Context, defined *def
 // Returns error when the context is cancelled, wrapping its cause.
 func TypeViewsFromDefinitions(
 	ctx context.Context,
-	engine dialect.DialectPort,
+	bound *dialect.AnalysisDialect,
 	catalogue *sqlmodel.Catalogue,
 ) ([]diag.SourceError, error) {
-	views, diagnostics, err := parseViewDefinitions(ctx, engine, catalogue)
+	views, diagnostics, err := parseViewDefinitions(ctx, bound.Dialect, catalogue)
 	if err != nil || len(views) == 0 {
 		return diagnostics, err
 	}
-	builder := viewTypingBuilder(engine, catalogue)
+	builder := viewTypingBuilder(bound, catalogue)
 	for range len(views) + 1 {
 		changed := false
 		for index := range views {
@@ -211,7 +211,7 @@ func viewPanic(view *sqlmodel.View, doing string, err error) diag.SourceError {
 // viewsWithDefinitions lists the views of a catalogue that carry a definition, in schema
 // and view order.
 //
-// Takes catalogue (*sqlmodel.Catalogue) which holds the views; nil holds none.
+// Takes catalogue (*sqlmodel.Catalogue) which holds the views, and nil holds none.
 //
 // Returns []*sqlmodel.View which holds them.
 func viewsWithDefinitions(catalogue *sqlmodel.Catalogue) []*sqlmodel.View {
@@ -236,15 +236,19 @@ func viewsWithDefinitions(catalogue *sqlmodel.Catalogue) []*sqlmodel.View {
 // viewTypingBuilder returns a catalogue builder over an existing catalogue, for analysing
 // view definitions against it as the migration replay does.
 //
-// Takes engine (dialect.DialectPort) which analyses the definitions.
+// Takes bound (*dialect.AnalysisDialect) which analyses the definitions.
 // Takes catalogue (*sqlmodel.Catalogue) which the definitions are analysed against.
 //
 // Returns *catalogueBuilder which resolves view columns.
-func viewTypingBuilder(engine dialect.DialectPort, catalogue *sqlmodel.Catalogue) *catalogueBuilder {
+func viewTypingBuilder(bound *dialect.AnalysisDialect, catalogue *sqlmodel.Catalogue) *catalogueBuilder {
 	return &catalogueBuilder{
-		engine:                  engine,
+		hasRecordUsers:          false,
+		arrayAliases:            nil,
+		engine:                  bound.Dialect,
+		bound:                   bound,
 		catalogue:               catalogue,
 		calledFunctions:         nil,
+		procedureInputs:         nil,
 		calledTableFunctions:    nil,
 		prefixes:                namespace.Set{Canonical: "", Aliases: nil, Foreign: nil},
 		columnOverrides:         nil,
@@ -255,12 +259,19 @@ func viewTypingBuilder(engine dialect.DialectPort, catalogue *sqlmodel.Catalogue
 		localColumns:            nil,
 		statement:               statementSite{filename: "", line: 0},
 		searchPaths:             newSearchPaths(catalogue.SearchPath),
-		followingViews:          nil,
+		followingViews:          followingViewIndex{},
+		brokenViews:             nil,
 		viewReads:               nil,
 		lexicon:                 syntax.Lexicon{LinePrefix: "", Rules: sqllex.Rules{}},
 		implicitIndexes:         nil,
 		declaredNames:           nil,
-		constraintNames:         dialect.ConstraintNamesNone,
+		tableParts:              nil,
+		extensionFunctions:      nil,
+		viewCalls:               nil,
+		rules:                   dialect.UnnamedSchemaRules{},
+		withoutOrigins:          false,
+		domainComments:          domainCommentScope{},
+		info:                    bound.Info(),
 	}
 }
 
@@ -276,8 +287,8 @@ func hasErrorProblem(problems []*resolve.Error) bool {
 }
 
 // applyAnalysedColumn gives a view column what the analysis of the view's definition
-// concluded about it: a known type, NOT NULL, and the type overrides of the column it
-// projects unchanged where the view column has none.
+// concluded about it. That covers a known type, NOT NULL, and the type overrides of the
+// column it projects unchanged where the view column has none.
 //
 // Takes target (*sqlmodel.Column) which is the view's column, changed in place.
 // Takes analysed (*sqlmodel.Column) which is the analysed column at its position.
@@ -293,12 +304,27 @@ func applyAnalysedColumn(target, analysed *sqlmodel.Column) bool {
 		target.Nullable = false
 		changed = true
 	}
+	return inheritAnalysedDeclarations(target, analysed) || changed
+}
+
+// inheritAnalysedDeclarations fills the column metadata supplied by a view projection.
+//
+// Takes target (*sqlmodel.Column) which receives previously missing metadata.
+// Takes analysed (*sqlmodel.Column) which supplies the projected column metadata.
+//
+// Returns bool which reports whether the target changed.
+func inheritAnalysedDeclarations(target, analysed *sqlmodel.Column) bool {
+	changed := false
 	if target.SQLTypeOverride == "" && analysed.SQLTypeOverride != "" {
 		target.SQLTypeOverride = analysed.SQLTypeOverride
 		changed = true
 	}
-	if target.GoTypeOverride == nil && analysed.GoTypeOverride != nil {
-		target.GoTypeOverride = cloneGoType(analysed.GoTypeOverride)
+	if target.Source == nil && analysed.Source != nil {
+		target.Source = new(*analysed.Source)
+		changed = true
+	}
+	if target.Declaration == nil && analysed.Declaration != nil {
+		target.Declaration = analysed.Declaration
 		changed = true
 	}
 	if target.NullableOverride == nil && analysed.NullableOverride != nil {
@@ -309,8 +335,8 @@ func applyAnalysedColumn(target, analysed *sqlmodel.Column) bool {
 		target.NonNullElements = new(*analysed.NonNullElements)
 		changed = true
 	}
-	if target.StructTags == nil && analysed.StructTags != nil {
-		target.StructTags = maps.Clone(analysed.StructTags)
+	if target.FieldDeclarations == nil && analysed.FieldDeclarations != nil {
+		target.FieldDeclarations = slices.Clone(analysed.FieldDeclarations)
 		changed = true
 	}
 	return changed

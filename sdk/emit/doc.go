@@ -40,10 +40,10 @@
 //
 // # The request
 //
-// A [Request] describes one generated package: its name, the catalogue its models come
-// from, the analysed queries, the [GoTypeResolver] that maps each SQL type to a Go type,
-// the dialect's facts, the [Style] of the generated code and the [Naming] plan, which
-// fixes every name the code declares so that every emitter writes the same names.
+// A [Request] describes one generated package, holding its name, the catalogue its models
+// come from, the analysed queries, the [GoTypeResolver] that maps each SQL type to a Go
+// type, the dialect's facts, the [Style] of the generated code and the [Naming] plan,
+// which fixes every name the code declares so that every emitter writes the same names.
 //
 // Each [AnalysedQuery] holds its [QueryCommand], its typed [QueryParameter] and
 // [OutputColumn] values, and its executable SQL as a [SQLTemplate] of [SQLSegment] parts,
@@ -75,11 +75,12 @@
 // # Writing and checking an emitter
 //
 // A driver API none of them covers needs an EmitterPort of its own. emit_kit holds the
-// building blocks the built-in emitters share: rendering a SQLTemplate for a driver,
-// checking batch shapes and type depths, the default reservation and the row template a
-// batch repeats. emit_testkit holds the conformance suite: its Run drives an emitter
-// through the generator with every dialect a Suite names, and an invented one besides,
-// and checks that the generated packages build and behave as every emitter's must.
+// building blocks the built-in emitters share. They render a SQLTemplate for a driver,
+// check batch shapes and type depths, and give the default reservation and the row
+// template a batch repeats. emit_testkit holds the conformance suite. Its Run drives an
+// emitter through the generator with every dialect a Suite names, and an invented one
+// besides, and checks that the generated packages build and behave as every emitter's
+// must.
 //
 // # Usage
 //
@@ -88,7 +89,7 @@
 //	    return err
 //	}
 //
-// An emitter of one's own implements Emit, and optionally the other ports:
+// An emitter of one's own implements Emit, and optionally the other ports. For example,
 //
 //	type Emitter struct{}
 //

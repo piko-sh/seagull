@@ -1,0 +1,70 @@
+[
+  {
+    "Code": "Q001",
+    "Column": 50,
+    "EndColumn": 57,
+    "EndLine": 5,
+    "Filename": "orders.sql",
+    "Line": 5,
+    "Message": "unknown column \"doubled\"; the select list's alias \"doubled\" stands only alone in ORDER BY, not inside an expression",
+    "Origin": "query",
+    "Severity": "warning",
+    "Subject": {
+      "Kind": "column",
+      "Name": "doubled",
+      "Reason": "unknown"
+    },
+    "Suggestion": "check the spelling, and check that a migration creates it"
+  },
+  {
+    "Code": "Q001",
+    "Column": 54,
+    "EndColumn": 61,
+    "EndLine": 8,
+    "Filename": "orders.sql",
+    "Line": 8,
+    "Message": "unknown column \"doubled\"; the select list's alias \"doubled\" stands only alone in ORDER BY, not inside an expression",
+    "Origin": "query",
+    "Severity": "warning",
+    "Subject": {
+      "Kind": "column",
+      "Name": "doubled",
+      "Reason": "unknown"
+    },
+    "Suggestion": "check the spelling, and check that a migration creates it"
+  },
+  {
+    "Code": "Q001",
+    "Column": 89,
+    "EndColumn": 93,
+    "EndLine": 14,
+    "Filename": "orders.sql",
+    "Line": 14,
+    "Message": "unknown column \"year\"; the select list's alias \"year\" stands only alone in GROUP BY, not inside an expression",
+    "Origin": "query",
+    "Severity": "warning",
+    "Subject": {
+      "Kind": "column",
+      "Name": "year",
+      "Reason": "unknown"
+    },
+    "Suggestion": "check the spelling, and check that a migration creates it"
+  },
+  {
+    "Code": "Q001",
+    "Column": 47,
+    "EndColumn": 52,
+    "EndLine": 23,
+    "Filename": "orders.sql",
+    "Line": 23,
+    "Message": "unknown column \"buyer\"; the select list's alias \"buyer\" stands only alone in ORDER BY, not inside an expression",
+    "Origin": "query",
+    "Severity": "warning",
+    "Subject": {
+      "Kind": "column",
+      "Name": "buyer",
+      "Reason": "unknown"
+    },
+    "Suggestion": "check the spelling, and check that a migration creates it"
+  }
+]

@@ -29,6 +29,7 @@ import (
 	"seagull.sh/seagull/internal/emit"
 	"seagull.sh/seagull/internal/emit/databasesql"
 	"seagull.sh/seagull/internal/fault"
+	"seagull.sh/seagull/internal/gomodel"
 	"seagull.sh/seagull/internal/preset"
 	"seagull.sh/seagull/internal/sqlmodel"
 	"seagull.sh/seagull/internal/testkit/fakedialect"
@@ -105,8 +106,8 @@ func TestNewRejectsAQueryNamesFileOrFunctionTheEmitterUses(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
 
-			settings := preset.DefaultSettings()
-			settings.Style.QueryNames = test.names
+			settings := preset.Default()
+			settings.QueryNames = test.names
 
 			generator, err := New(Config{Dialect: &fakedialect.Engine{}, Emitter: test.emitter, Settings: &settings})
 
@@ -120,8 +121,8 @@ func TestNewRejectsAQueryNamesFileOrFunctionTheEmitterUses(t *testing.T) {
 func TestNewAcceptsAFreeQueryNamesFileAndFunction(t *testing.T) {
 	t.Parallel()
 
-	settings := preset.DefaultSettings()
-	settings.Style.QueryNames = emit.QueryNames{Enabled: true, File: "otel.go", Function: "QueryNameResolver"}
+	settings := preset.Default()
+	settings.QueryNames = emit.QueryNames{Enabled: true, File: "otel.go", Function: "QueryNameResolver"}
 
 	_, err := New(Config{Dialect: &fakedialect.Engine{}, Emitter: databasesql.New(), Settings: &settings})
 
@@ -135,7 +136,7 @@ func TestEmitCarriesTheNamingPlanToTheEmitter(t *testing.T) {
 	generator, err := New(Config{Dialect: &fakedialect.Engine{}, Emitter: emitter})
 	require.NoError(t, err)
 
-	emitted, err := generator.emit(t.Context(), generatedPackage{name: "generated", path: ""}, namingCatalogue(), namingQueries(), newDiagnosticCollector(DefaultMaxDiagnostics), nil)
+	emitted, err := generator.emit(t.Context(), generatedPackage{name: "generated", path: ""}, namingCatalogue(), namingQueries(), newDiagnosticCollector(DefaultMaxDiagnostics, ""), nil)
 
 	require.NoError(t, err)
 	require.Empty(t, emitted.diagnostics)
@@ -151,24 +152,24 @@ func TestEmitCarriesTheNamingPlanToTheEmitter(t *testing.T) {
 	require.Equal(t, "listPeopleSQL", naming.Queries[0].SQLConstant)
 	require.Equal(t, []string{"rows2"}, naming.Queries[0].ParameterFields)
 	require.Equal(t, map[string]string{namingQueries()[0].Name: "ListPeople"}, emitted.methods)
-	require.Equal(t, sqlmodel.GoType{Name: "*Mood"}, emitter.Requests[0].Types.Resolve(moodType(), true))
+	require.Equal(t, gomodel.GoType{Name: "*Mood"}, emitter.Requests[0].Types.Resolve(moodType(), true))
 }
 
 func TestEmitKeepsTheEnumSlotsTypeWhenThePresetNamesOne(t *testing.T) {
 	t.Parallel()
 
-	settings := preset.DefaultSettings()
-	settings.Types.Enum = sqlmodel.TypeSlot{NotNull: sqlmodel.GoType{Name: "string"}, Nullable: sqlmodel.GoType{Name: "*string"}}
+	settings := preset.Default()
+	settings.Types.Enum = gomodel.TypeSlot{NotNull: gomodel.GoType{Name: "string"}, Nullable: gomodel.GoType{Name: "*string"}}
 	emitter := &fakedialect.Emitter{}
 	generator, err := New(Config{Dialect: &fakedialect.Engine{}, Emitter: emitter, Settings: &settings})
 	require.NoError(t, err)
 
-	emitted, err := generator.emit(t.Context(), generatedPackage{name: "generated", path: ""}, namingCatalogue(), namingQueries(), newDiagnosticCollector(DefaultMaxDiagnostics), nil)
+	emitted, err := generator.emit(t.Context(), generatedPackage{name: "generated", path: ""}, namingCatalogue(), namingQueries(), newDiagnosticCollector(DefaultMaxDiagnostics, ""), nil)
 
 	require.NoError(t, err)
 	require.Empty(t, emitted.diagnostics)
 	require.Nil(t, emitter.Requests[0].Naming.Types)
-	require.Equal(t, sqlmodel.GoType{Name: "*string"}, emitter.Requests[0].Types.Resolve(moodType(), true))
+	require.Equal(t, gomodel.GoType{Name: "*string"}, emitter.Requests[0].Types.Resolve(moodType(), true))
 }
 
 func TestEmitNamesEnumsOnceNamedTypesAreOn(t *testing.T) {
@@ -179,7 +180,7 @@ func TestEmitNamesEnumsOnceNamedTypesAreOn(t *testing.T) {
 	require.NoError(t, err)
 	generator.namedTypes = true
 
-	emitted, err := generator.emit(t.Context(), generatedPackage{name: "generated", path: ""}, namingCatalogue(), namingQueries(), newDiagnosticCollector(DefaultMaxDiagnostics), nil)
+	emitted, err := generator.emit(t.Context(), generatedPackage{name: "generated", path: ""}, namingCatalogue(), namingQueries(), newDiagnosticCollector(DefaultMaxDiagnostics, ""), nil)
 
 	require.NoError(t, err)
 	require.Empty(t, emitted.diagnostics)
@@ -187,7 +188,7 @@ func TestEmitNamesEnumsOnceNamedTypesAreOn(t *testing.T) {
 	require.Len(t, naming.Types, 1)
 	require.Equal(t, "Mood", naming.Types[0].Name)
 	require.Equal(t, []string{"MoodHappy", "MoodSad"}, naming.Types[0].Constants)
-	require.Equal(t, sqlmodel.GoType{Name: "*Mood"}, emitter.Requests[0].Types.Resolve(moodType(), true))
+	require.Equal(t, gomodel.GoType{Name: "*Mood"}, emitter.Requests[0].Types.Resolve(moodType(), true))
 }
 
 func TestEmitReportsANameThatCannotBePlanned(t *testing.T) {
@@ -199,7 +200,7 @@ func TestEmitReportsANameThatCannotBePlanned(t *testing.T) {
 	queries := namingQueries()
 	queries[0].Name = "0people"
 
-	emitted, err := generator.emit(t.Context(), generatedPackage{name: "generated", path: ""}, namingCatalogue(), queries, newDiagnosticCollector(DefaultMaxDiagnostics), nil)
+	emitted, err := generator.emit(t.Context(), generatedPackage{name: "generated", path: ""}, namingCatalogue(), queries, newDiagnosticCollector(DefaultMaxDiagnostics, ""), nil)
 
 	require.NoError(t, err)
 	require.Nil(t, emitted.files)
@@ -217,8 +218,8 @@ func TestGenerateRefusesTwoGeneratedFilesOfOneName(t *testing.T) {
 	t.Parallel()
 
 	emitter := &fakedialect.Emitter{
-		EmitFunc: func(_ context.Context, _ *emit.Request) ([]sqlmodel.GeneratedFile, error) {
-			return []sqlmodel.GeneratedFile{{Name: "querier.go"}, {Name: "models.go"}, {Name: "querier.go"}}, nil
+		EmitFunc: func(_ context.Context, _ *emit.Request) ([]gomodel.GeneratedFile, error) {
+			return []gomodel.GeneratedFile{{Name: "querier.go"}, {Name: "models.go"}, {Name: "querier.go"}}, nil
 		},
 	}
 	source := &mockCatalogueProvider{}
@@ -226,11 +227,10 @@ func TestGenerateRefusesTwoGeneratedFilesOfOneName(t *testing.T) {
 	require.NoError(t, err)
 
 	generation, err := generator.Generate(t.Context(), testRequest{packageName: "testdb", queries: emptyQueries, queryDirectory: "queries"})
-	files := generation.Files
 
 	require.ErrorIs(t, err, errDuplicateGeneratedFile)
 	require.ErrorContains(t, err, "querier.go")
-	require.Nil(t, files)
+	require.Nil(t, generation.Files)
 }
 
 func TestEmitReportsTheEmittersCheckerProblemsAsDiagnostics(t *testing.T) {
@@ -266,7 +266,7 @@ func TestEmitReportsTheEmittersCheckerProblemsAsDiagnostics(t *testing.T) {
 			generator, err := New(Config{Dialect: &fakedialect.Engine{}, Emitter: emitter})
 			require.NoError(t, err)
 
-			emitted, err := generator.emit(t.Context(), generatedPackage{name: "generated", path: ""}, namingCatalogue(), namingQueries(), newDiagnosticCollector(DefaultMaxDiagnostics), nil)
+			emitted, err := generator.emit(t.Context(), generatedPackage{name: "generated", path: ""}, namingCatalogue(), namingQueries(), newDiagnosticCollector(DefaultMaxDiagnostics, ""), nil)
 
 			require.NoError(t, err)
 			require.Len(t, emitted.diagnostics, 1)
@@ -287,8 +287,8 @@ func TestNewRejectsAnInterfaceNameTheEmitterUses(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			settings := preset.DefaultSettings()
-			settings.Style.Interface = emit.Interface{Enabled: true, Name: name}
+			settings := preset.Default()
+			settings.Interface = emit.Interface{Enabled: true, Name: name}
 
 			generator, err := New(Config{Dialect: &fakedialect.Engine{}, Emitter: databasesql.New(), Settings: &settings})
 
@@ -302,8 +302,8 @@ func TestNewRejectsAnInterfaceNameTheEmitterUses(t *testing.T) {
 func TestNewAcceptsAFreeInterfaceName(t *testing.T) {
 	t.Parallel()
 
-	settings := preset.DefaultSettings()
-	settings.Style.Interface = emit.Interface{Enabled: true, Name: "Querier"}
+	settings := preset.Default()
+	settings.Interface = emit.Interface{Enabled: true, Name: "Querier"}
 
 	_, err := New(Config{Dialect: &fakedialect.Engine{}, Emitter: databasesql.New(), Settings: &settings})
 

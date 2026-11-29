@@ -10,7 +10,7 @@ import (
 const depositSQL = `UPDATE accounts SET balance = balance + ? WHERE id = ?;`
 
 type DepositParams struct {
-	Amount int32
+	Amount int64
 	ID     int64
 }
 
@@ -59,13 +59,13 @@ type OpenAccountParams struct {
 }
 
 func (queries *Queries) OpenAccount(ctx context.Context, params OpenAccountParams) (sql.Result, error) {
-	return queries.writer.ExecContext(ctx, openAccountSQL, params.Owner, params.Balance)
+	return queries.writer.ExecContext(ctx, openAccountSQL, params.Owner, int64(params.Balance))
 }
 
 const withdrawSQL = `UPDATE accounts SET balance = balance - ? WHERE id = ?;`
 
 type WithdrawParams struct {
-	Amount int32
+	Amount int64
 	ID     int64
 }
 

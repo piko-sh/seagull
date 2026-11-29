@@ -16,7 +16,7 @@
 // oppression. We built this to empower people, not to enable those who would
 // strip others of their rights and dignity.
 
-// Package emit_kit holds the building blocks for writing a code emitter: the tools the
+// Package emit_kit holds the building blocks for writing a code emitter, the tools the
 // built-in emitters share, so that a new emitter renders SQL, checks queries and batches
 // rows the way they do.
 //
@@ -42,7 +42,7 @@
 //	info := &request.Dialect
 //	rendered, err := emit_kit.Render(query.Template, &emit_kit.Renderer{
 //	    Query:        query,
-//	    Quote:        info.IdentifierQuote,
+//	    Quote:        info.Quoting(),
 //	    Lists:        info.Lists,
 //	    Form:         emit_kit.ExecutionForm(info, query),
 //	    Placeholders: info.Placeholders,

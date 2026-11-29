@@ -16,10 +16,10 @@
 // oppression. We built this to empower people, not to enable those who would
 // strip others of their rights and dignity.
 
-// Package sqlmodel holds the data model that emitters and embedders read: the structured
-// SQLType, the schema catalogue with its tables, columns and functions, the analysed
-// query with its typed parameters and output columns, the mapping from SQL types to Go
-// types, and the generated files.
+// Package sqlmodel holds the data model that emitters and embedders read. It covers the
+// structured SQLType, the schema catalogue with its tables, columns and functions, the
+// analysed query with its typed parameters and output columns, the mapping from SQL types
+// to Go types, and the generated files.
 //
 // A dialect and the analyser share these types too, but the vocabulary a dialect hands
 // the analyser, such as parsed statements, expression trees and catalogue mutations,

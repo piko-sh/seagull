@@ -22,6 +22,7 @@ import (
 	"slices"
 	"strconv"
 
+	"seagull.sh/seagull/internal/dialect"
 	"seagull.sh/seagull/internal/dialect/ast"
 	"seagull.sh/seagull/internal/dialect/dialectkit"
 	"seagull.sh/seagull/internal/dialect/postgres/pgext"
@@ -34,11 +35,11 @@ const (
 	minTokensForCreateOrReplace = 4
 
 	// minCommentColumnParts is the number of dotted parts the column of a COMMENT ON COLUMN
-	// has at least: its table and its name.
+	// has at least, its table and its name.
 	minCommentColumnParts = 2
 
 	// maxCommentColumnParts is the number of dotted parts the column of a COMMENT ON COLUMN
-	// has at most: its database, schema, table and name.
+	// has at most, its database, schema, table and name.
 	maxCommentColumnParts = 4
 
 	// indexAfterOrReplace is the token index of the object keyword after CREATE OR REPLACE.
@@ -46,16 +47,16 @@ const (
 )
 
 // statementKind enumerates the top-level SQL statement forms the parser classifies. The
-// built-in kinds are unexported; a pgext.StatementExtensionPort names its own kinds in
-// the reserved range from pgext.StatementKindExtensionBase, and they are dispatched
+// built-in kinds are unexported, and a pgext.StatementExtensionPort names its own kinds
+// in the reserved range from pgext.StatementKindExtensionBase, and they are dispatched
 // through the extension registry rather than the built-in handlers.
 type statementKind = pgext.StatementKind
 
 const (
 	// statementKindUnknown marks a statement whose form cannot be classified from its
 	// leading tokens. Placed first (value 0) so the zero value of statementKind is a safe
-	// decline sentinel for extension Classify callbacks; no built-in kind can accidentally
-	// share the decline value.
+	// decline sentinel for extension Classify callbacks, and no built-in kind can
+	// accidentally share the decline value.
 	statementKindUnknown statementKind = iota
 
 	// statementKindCreateTable marks a CREATE TABLE statement.
@@ -185,6 +186,8 @@ var (
 		"MATERIALIZED": statementKindCreateView,
 		"INDEX":        statementKindCreateIndex,
 		keywordUNIQUE:  statementKindCreateIndex,
+		"INVERTED":     statementKindCreateIndex,
+		"VECTOR":       statementKindCreateIndex,
 		keywordTYPE:    statementKindCreateType,
 		"DOMAIN":       statementKindCreateType,
 		"FUNCTION":     statementKindCreateFunction,
@@ -210,7 +213,7 @@ var (
 // parsedStatement holds the tokens and classification of a single SQL statement extracted
 // from a larger script.
 type parsedStatement struct {
-	// source is the script the statement was read from; token offsets index into it.
+	// source is the script the statement was read from, and token offsets index into it.
 	source string
 
 	// tokens holds the statement's tokens excluding the trailing semicolon.
@@ -248,6 +251,9 @@ func (*parsedStatement) IsParsedStatement() {}
 // syntaxState, so a malformed construct inside a subquery fails the whole statement even
 // when the subquery's caller otherwise falls back to an unknown expression.
 type syntaxState struct {
+	// unmodelled is the first qualified relation whose catalogue the source cannot identify.
+	unmodelled *dialectkit.UnmodelledRelation
+
 	// err is the first syntax error recorded, or nil.
 	err error
 
@@ -260,60 +266,30 @@ type syntaxState struct {
 // parser holds the mutable state used while walking a token stream and extracting
 // parameter and table references.
 type parser struct {
+	// pagination records whether the query has a row bound and whether it keeps a first
+	// input row.
+	pagination dialectkit.Pagination
+
+	// statementConfig is the configuration shared by every cursor of this statement.
+	*statementConfig
+
+	// statementState holds parse results shared across nested cursors.
+	*statementState
+
+	// syntax records errors for this walk. An exploratory child can install its own record.
+	syntax *syntaxState
+
 	// distinctOnKeys holds the canonical text of each DISTINCT ON key of the query, or nil
 	// when it has no DISTINCT ON.
 	distinctOnKeys []string
 
-	// reservedNames lists the keywords the engine refuses, unquoted, as a table's or a
-	// column's name in a definition.
-	reservedNames dialectkit.ReservedNames
-
-	// aliasKeywords lists the keywords the engine refuses, unquoted, as an output column's
-	// alias.
-	aliasKeywords dialectkit.AliasKeywords
-
-	// syntax is the statement-wide syntax error record shared with child parsers.
-	syntax *syntaxState
-
-	// types resolves type names in casts through the dialect's types, extra types and hooks;
-	// nil resolves through the built-in PostgreSQL types alone.
-	types *typeResolver
-
-	// functions is the dialect's built-in function catalogue, which types a parameter
-	// compared with a built-in call; nil leaves such a parameter typed from its column.
-	functions *ast.FunctionCatalogue
-
-	// catalogue is the schema the query runs against, which tells a user-defined function
-	// called in a FROM clause apart by what it returns; nil for DDL.
-	catalogue *sqlmodel.Catalogue
-
 	// parenthesisIndex answers the enclosing-parenthesis and enclosing-LIKE lookups the
-	// parameter-context scans make; nil until first used.
+	// parameter-context scans make. It is nil until first used.
 	parenthesisIndex *dialectkit.ParenthesisScanIndex
 
 	// namedParameterMap deduplicates named parameters by mapping each name to its assigned
 	// positional number.
 	namedParameterMap map[string]int
-
-	// placeholderNumbers preserves assigned placeholder numbers when shared child parsers
-	// revisit the same statement.
-	placeholderNumbers map[int]int
-
-	// scannedSubqueries maps the source offset of the parenthesis opening each subquery a
-	// clause scan analysed to its analysis, shared with child parsers, so a parser that
-	// records the clause's expressions without analysing its subqueries again still gives
-	// each subquery its query.
-	scannedSubqueries map[int]*ast.RawQueryAnalysis
-
-	// rowLocked records that a query anywhere in the statement carried a row-locking clause
-	// (FOR UPDATE, FOR NO KEY UPDATE, FOR SHARE or FOR KEY SHARE). Every child parser shares
-	// it, so a lock in a CTE body, a derived table or a subquery keeps the statement off a
-	// read replica.
-	rowLocked *bool
-
-	// source is the script the statement's tokens were read from, so captured text can be
-	// sliced from it exactly as written; empty when the tokens were built without it.
-	source string
 
 	// insertProjectionTable is the INSERT target table whose columns the current INSERT ...
 	// SELECT projection items are assigned to.
@@ -322,11 +298,11 @@ type parser struct {
 	insertProjectionTable string
 
 	// primaryKeySharding records how USING HASH shards the primary key of the CREATE TABLE
-	// being parsed; its zero value records an unsharded key.
+	// being parsed, and its zero value records an unsharded key.
 	primaryKeySharding keySharding
 
 	// parameterReferences collects every parameter reference found in the statement.
-	parameterReferences []ast.RawParameterReference
+	parameterReferences dialectkit.ParameterReferences
 
 	// rawDerivedTables collects derived-table references found while walking FROM clauses.
 	rawDerivedTables []ast.RawDerivedTableReference
@@ -341,19 +317,19 @@ type parser struct {
 	rawTableValuedFunctions []ast.RawTableValuedFunctionReference
 
 	// fromOrder receives the names the items of the FROM clause being parsed are visible
-	// under, in order; nil outside a FROM clause.
+	// under, in order. It is nil outside a FROM clause.
 	fromOrder *[]string
 
 	// argumentNames maps the number of each parameter a call passes by name to that name.
 	argumentNames map[int]string
 
-	// spans records the spans of the top-level statement; it is nil in every other parser,
+	// spans records the spans of the top-level statement. It is nil in every other parser,
 	// so a nested query's clauses are never recorded as the statement's.
 	spans *dialectkit.SpanRecorder
 
 	// clauseExpressions collects the expressions of the clauses parsed so far whose query
 	// has not taken them yet.
-	clauseExpressions []ast.ClauseExpression
+	clauseExpressions dialectkit.ClauseExpressions
 
 	// itemSpans holds the spans of the items of the select list or RETURNING clause parsed
 	// last.
@@ -365,10 +341,6 @@ type parser struct {
 	// Nil when the parser is not inside an INSERT ... SELECT projection list.
 	insertProjectionColumns []string
 
-	// insertKeywords holds the upper-cased words a flavour adds to INSERT as the opening
-	// word of an INSERT, such as UPSERT.
-	insertKeywords []string
-
 	// paginationValues holds the values of the statement's own LIMIT and OFFSET clauses,
 	// each ranked as PostgreSQL types its parameters.
 	paginationValues []rankedTree
@@ -377,7 +349,7 @@ type parser struct {
 	// a view body nested beyond the depth limit, which the statement's mutation reports.
 	unanalysedParts []ast.Warning
 
-	// Cursor walks the statement's tokens; its keyword matching never matches a quoted
+	// Cursor walks the statement's tokens, and its keyword matching never matches a quoted
 	// identifier.
 	dialectkit.Cursor[tokenKind]
 
@@ -390,7 +362,7 @@ type parser struct {
 	highestNumberedPlaceholder int
 
 	// aliasStart is the index of the token an output column's alias starts at, or of the
-	// token after its expression when it has none; -1 before the alias is looked for.
+	// token after its expression when it has none. It is -1 before the alias is looked for.
 	aliasStart int
 
 	// insertProjectionIndex is the zero-based ordinal of the INSERT ... SELECT projection
@@ -410,15 +382,9 @@ type parser struct {
 	analysisDepth int
 
 	// expressionDepth bounds recursion through the expression precedence chain so deeply
-	// nested parentheses cannot overflow the stack. Mirrors analysisDepth: incremented
+	// nested parentheses cannot overflow the stack. Like analysisDepth, it is incremented
 	// before the recursive descent and decremented after.
 	expressionDepth int
-
-	// maxParseDepth is the effective cap for analysisDepth and expressionDepth;
-	// dialectkit.DefaultMaxParseDepth until the engine sets it from the dialect's limits,
-	// and child parsers inherit it via newChildParser so the global cap holds across
-	// instances.
-	maxParseDepth int
 
 	// hasDataModifyingCTE records that a CTE contained INSERT, UPDATE, or DELETE.
 	hasDataModifyingCTE bool
@@ -435,58 +401,86 @@ type parser struct {
 	// only records the names of a clause another scan has analysed already.
 	skipSubqueries bool
 
-	// aliasNamesSingleColumnFunctions reports whether the alias of a table function that
-	// returns one column names that column whatever the function calls it.
-	aliasNamesSingleColumnFunctions bool
+	// callTarget marks the next function call parsed as the procedure a CALL runs.
+	callTarget bool
+}
 
-	// indexOptions reports whether a primary key or unique constraint may carry USING HASH
-	// and STORING (...).
-	indexOptions bool
+// statementConfig holds grammar and source information fixed for a statement walk.
+type statementConfig struct {
+	// aliasKeywords lists the keywords the engine refuses, unquoted, as an output column's
+	// alias.
+	aliasKeywords dialectkit.AliasKeywords
 
-	// tableScopedIndexNames permits table qualifiers and names local to each owner.
-	tableScopedIndexNames bool
+	// catalogue is the schema the query runs against, which tells a user-defined function
+	// called in a FROM clause apart by what it returns, or nil for DDL.
+	catalogue *sqlmodel.Catalogue
 
-	// expressionIndexElements names every expression element of an unnamed index expr, as
-	// CockroachDB does, where PostgreSQL names it after its function, column or cast.
-	expressionIndexElements bool
+	// ddlTypes contains the named types represented before the current DDL statement.
+	ddlTypes dialect.DDLTypeLookup
 
-	// namedNotNull reads NOT NULL as a constraint, as PostgreSQL 18 does: a column's
+	// functions is the dialect's built-in function catalogue, which types a parameter
+	// compared with a built-in call. Without a hook, the column supplies the parameter type.
+	functions *ast.FunctionCatalogue
+
+	// reservedNames lists the keywords the engine refuses, unquoted, as a table's or a
+	// column's name in a definition.
+	reservedNames dialectkit.ReservedNames
+
+	// types resolves type names in casts through the dialect's types, extra types and hooks.
+	// Without one, resolution uses the built-in PostgreSQL types alone.
+	types *typeResolver
+
+	// source is the script the statement's tokens were read from, so captured text can be
+	// sliced from it exactly as written, or empty when the tokens were built without it.
+	source string
+
+	// insertKeywords holds the upper-cased words a flavour adds to INSERT as the opening
+	// word of an INSERT, such as UPSERT.
+	insertKeywords []string
+
+	// maxParseDepth is the effective cap for analysisDepth and expressionDepth. It is
+	// dialectkit.DefaultMaxParseDepth until the engine sets it from the dialect's limits,
+	// and child parsers inherit it via newChildParser so the global cap holds across
+	// instances.
+	maxParseDepth int
+
+	// Flavour supplies the immutable dialect grammar.
+	Flavour
+
+	// jsonTypeKeyword selects the SQL/JSON type grammar introduced in PostgreSQL 17.
+	jsonTypeKeyword bool
+
+	// checksTypeModifiers refuses the modifiers of a built-in type the engine refuses, in a
+	// statement. A type name written in configuration is read without the check.
+	checksTypeModifiers bool
+
+	// namedNotNull reads NOT NULL as a constraint, as PostgreSQL 18 does. A column's
 	// CONSTRAINT name NOT NULL keeps its name, and [CONSTRAINT name] NOT NULL column is a
 	// table constraint.
 	namedNotNull bool
+}
 
-	// strictColumnLists refuses a view column list naming fewer columns than its query.
-	strictColumnLists bool
+// statementState holds the shared counters and evidence accumulated by nested parsers.
+type statementState struct {
+	// indexHints holds the table@index hints the statement gives, shared with the child
+	// parsers.
+	indexHints *[]ast.IndexHint
 
-	// noGroupingModifiers refuses ROLLUP, CUBE and GROUPING SETS in GROUP BY.
-	noGroupingModifiers bool
+	// placeholderNumbers preserves assigned placeholder numbers when shared child parsers
+	// revisit the same statement.
+	placeholderNumbers map[int]int
 
-	// emptyKeywordCalls takes CURRENT_DATE() and the other keyword functions CockroachDB
-	// also reads as calls with empty parentheses.
-	emptyKeywordCalls bool
+	// rowLocked records that a query anywhere in the statement carried a row-locking clause
+	// (FOR UPDATE, FOR NO KEY UPDATE, FOR SHARE or FOR KEY SHARE). Every child parser shares
+	// it, so a lock in a CTE body, a derived table or a subquery keeps the statement off a
+	// read replica.
+	rowLocked *bool
 
-	// computedColumnShorthand reports whether AS (expression) STORED or VIRTUAL after a
-	// column's type declares a computed column.
-	computedColumnShorthand bool
-
-	// notVisibleColumns reports whether NOT VISIBLE hides a column from SELECT *.
-	notVisibleColumns bool
-
-	// asOfSystemTime reports whether AS OF SYSTEM TIME may follow the FROM clause of a
-	// query.
-	asOfSystemTime bool
-
-	// parametersTypedFromContext reports that the engine types a parameter from what its
-	// place wants, so only a test for NULL leaves one untyped.
-	parametersTypedFromContext bool
-
-	// rowLimited records that the query this parser analyses has a LIMIT, OFFSET or FETCH
-	// clause.
-	rowLimited bool
-
-	// distinctOnColumnsOnly matches a DISTINCT ON key to an ORDER BY key only when both are
-	// column references.
-	distinctOnColumnsOnly bool
+	// scannedSubqueries maps the source offset of the parenthesis opening each subquery a
+	// clause scan analysed to its analysis, shared with child parsers, so a parser that
+	// records the clause's expressions without analysing its subqueries again still gives
+	// each subquery its query.
+	scannedSubqueries map[int]*ast.RawQueryAnalysis
 }
 
 // newParser creates a parser over tokens with the default recursion cap.
@@ -495,63 +489,73 @@ type parser struct {
 //
 // Returns *parser which is ready to analyse the supplied tokens.
 func newParser(tokens []token) *parser {
-	return &parser{
-		reservedNames:           postgresReservedNames,
-		aliasKeywords:           postgresAliasKeywords,
-		rowLimited:              false,
-		syntax:                  new(syntaxState),
-		types:                   nil,
-		functions:               nil,
-		catalogue:               nil,
-		parenthesisIndex:        nil,
-		source:                  "",
-		Cursor:                  dialectkit.NewCursor(tokens, tokenIdentifier, tokenEOF),
-		maxParseDepth:           dialectkit.DefaultMaxParseDepth,
-		namedParameterMap:       make(map[string]int),
-		placeholderNumbers:      make(map[int]int),
-		scannedSubqueries:       make(map[int]*ast.RawQueryAnalysis),
-		insertProjectionTable:   "",
-		primaryKeySharding:      keySharding{buckets: "", hashed: false},
-		parameterReferences:     nil,
-		rawDerivedTables:        nil,
-		predicateSubqueries:     nil,
-		rawTableValuedFunctions: nil,
-		fromOrder:               nil,
-		argumentNames:           nil,
-		spans:                   nil,
-		clauseExpressions:       nil,
-		itemSpans:               nil,
-		aliasStart:              -1,
-		insertProjectionColumns: nil,
-		parameterCount:          0,
+	config := &statementConfig{
+		Flavour:             Flavour{},
+		aliasKeywords:       postgresAliasKeywords,
+		ddlTypes:            nil,
+		catalogue:           nil,
+		checksTypeModifiers: false,
+		jsonTypeKeyword:     true,
+		functions:           nil,
+		insertKeywords:      nil,
+		maxParseDepth:       dialectkit.DefaultMaxParseDepth,
+		namedNotNull:        false,
+		reservedNames:       postgresReservedNames,
+		source:              "",
+		types:               nil,
+	}
+	state := &statementState{
+		indexHints:         new([]ast.IndexHint),
+		placeholderNumbers: make(map[int]int),
+		rowLocked:          new(bool),
+		scannedSubqueries:  make(map[int]*ast.RawQueryAnalysis),
+	}
+	return parserForTokens(tokens, config, state, new(syntaxState))
+}
 
+// parserForTokens starts a cursor with its own offsets and accumulators.
+//
+// Takes tokens ([]token) which holds the cursor's input.
+// Takes config (*statementConfig) which applies to the whole statement.
+// Takes state (*statementState) which shares results across nested cursors.
+// Takes syntax (*syntaxState) which collects errors for this walk.
+//
+// Returns *parser which is positioned before the first token.
+func parserForTokens(tokens []token, config *statementConfig, state *statementState, syntax *syntaxState) *parser {
+	return &parser{
+		statementConfig:            config,
+		statementState:             state,
+		syntax:                     syntax,
+		pagination:                 dialectkit.Pagination{},
+		parenthesisIndex:           nil,
+		Cursor:                     dialectkit.NewCursor(tokens, tokenIdentifier, tokenEOF),
+		namedParameterMap:          make(map[string]int),
+		insertProjectionTable:      "",
+		primaryKeySharding:         keySharding{buckets: "", hashed: false},
+		parameterReferences:        nil,
+		rawDerivedTables:           nil,
+		predicateSubqueries:        nil,
+		rawTableValuedFunctions:    nil,
+		fromOrder:                  nil,
+		argumentNames:              nil,
+		spans:                      nil,
+		clauseExpressions:          nil,
+		itemSpans:                  nil,
+		aliasStart:                 -1,
+		insertProjectionColumns:    nil,
+		parameterCount:             0,
 		highestNumberedPlaceholder: 0,
 		insertProjectionIndex:      0,
 		analysisDepth:              0,
 		expressionDepth:            0,
-		rowLocked:                  new(bool),
 		hasDataModifyingCTE:        false,
 		lastArgumentWasVariadic:    false,
 		suppressClauses:            false,
-		insertKeywords:             nil,
 		skipSubqueries:             false,
-
-		aliasNamesSingleColumnFunctions: false,
-		indexOptions:                    false,
-		tableScopedIndexNames:           false,
-		expressionIndexElements:         false,
-		namedNotNull:                    false,
-		strictColumnLists:               false,
-		distinctOnKeys:                  nil,
-		distinctOnColumnsOnly:           false,
-		noGroupingModifiers:             false,
-		emptyKeywordCalls:               false,
-		computedColumnShorthand:         false,
-		notVisibleColumns:               false,
-		asOfSystemTime:                  false,
-		paginationValues:                nil,
-		unanalysedParts:                 nil,
-		parametersTypedFromContext:      false,
+		distinctOnKeys:             nil,
+		callTarget:                 false,
+		paginationValues:           nil,
+		unanalysedParts:            nil,
 	}
 }
 
@@ -559,7 +563,7 @@ func newParser(tokens []token) *parser {
 // to keep the global depth caps intact across parser instances.
 //
 // Nested constructs (derived tables, scalar subqueries, EXISTS subqueries, CTE bodies,
-// view bodies, IN-list subqueries) spawn a fresh parser; routing every such spawn through
+// view bodies, IN-list subqueries) spawn a fresh parser. Routing every such spawn through
 // this helper guarantees the child continues counting from the parent's analysisDepth and
 // shares the same maxParseDepth, so no nesting path can reset the cap to zero and recurse
 // without bound. parameterCount is also carried so positional bind numbers stay monotonic
@@ -570,40 +574,17 @@ func newParser(tokens []token) *parser {
 // Returns *parser which is the child parser pre-seeded with the inherited depth and
 // parameter state.
 func (p *parser) newChildParser(tokens []token) *parser {
-	child := newParser(tokens)
+	child := parserForTokens(tokens, p.statementConfig, p.statementState, p.syntax)
 	child.Interrupt = p.Interrupt
-	child.reservedNames = p.reservedNames
-	child.aliasKeywords = p.aliasKeywords
-	child.syntax = p.syntax
-	child.types = p.types
-	child.functions = p.functions
-	child.catalogue = p.catalogue
-	child.source = p.source
 	child.parameterCount = p.parameterCount
 	child.highestNumberedPlaceholder = p.highestNumberedPlaceholder
 	child.analysisDepth = p.analysisDepth
 	child.expressionDepth = p.expressionDepth
-	child.maxParseDepth = p.maxParseDepth
-	child.insertKeywords = p.insertKeywords
-	child.aliasNamesSingleColumnFunctions = p.aliasNamesSingleColumnFunctions
-	child.indexOptions = p.indexOptions
-	child.tableScopedIndexNames = p.tableScopedIndexNames
-	child.expressionIndexElements = p.expressionIndexElements
-	child.strictColumnLists = p.strictColumnLists
-	child.distinctOnColumnsOnly = p.distinctOnColumnsOnly
-	child.noGroupingModifiers = p.noGroupingModifiers
-	child.emptyKeywordCalls = p.emptyKeywordCalls
-	child.computedColumnShorthand = p.computedColumnShorthand
-	child.notVisibleColumns = p.notVisibleColumns
-	child.asOfSystemTime = p.asOfSystemTime
-	child.placeholderNumbers = p.placeholderNumbers
-	child.scannedSubqueries = p.scannedSubqueries
-	child.rowLocked = p.rowLocked
 	return child
 }
 
-// isInsertKeyword reports whether the cursor is on a word that opens an INSERT: INSERT,
-// or a word the flavour adds to it.
+// isInsertKeyword reports whether the cursor is on a word that opens an INSERT, either
+// INSERT itself or a word the flavour adds.
 //
 // Returns bool which is true for such a word.
 func (p *parser) isInsertKeyword() bool {
@@ -677,27 +658,47 @@ func (p *parser) parseIdentifierOrKeyword() (string, error) {
 // Returns name (string) which is the trailing identifier.
 // Returns err (error) when an identifier cannot be parsed.
 func (p *parser) parseSchemaQualifiedName() (schema string, name string, err error) {
-	first, parseError := p.parseIdentifierOrKeyword()
-	if parseError != nil {
-		return "", "", parseError
+	return p.readQualifiedName(false)
+}
+
+// parseRelationName reads a relation and accounts for a cross-database reference.
+//
+// Returns schema (string) which contains the schema qualifier, if any.
+// Returns name (string) which contains the final identifier.
+// Returns err (error) when the name cannot be parsed.
+func (p *parser) parseRelationName() (schema, name string, err error) {
+	return p.readQualifiedName(true)
+}
+
+// readQualifiedName reads a name with up to three parts.
+//
+// PostgreSQL treats a written database as the current one. Cross-database dialects need
+// an identified source catalogue.
+//
+// Takes relation (bool) which reports whether the name identifies a relation.
+//
+// Returns schema (string) which contains the schema qualifier, if any.
+// Returns name (string) which contains the final identifier.
+// Returns err (error) when the name cannot be parsed.
+func (p *parser) readQualifiedName(relation bool) (schema, name string, err error) {
+	parts, err := p.writtenQualifiedName()
+	if err != nil {
+		return "", "", err
 	}
-	if p.Current().Kind != tokenDot {
-		return "", first, nil
+	if relation && p.CrossDatabaseRelations && parts.Len() == dialectkit.CatalogueRelationParts && p.syntax.unmodelled == nil {
+		p.syntax.unmodelled = parts.Unmodelled(p.source)
 	}
-	p.Advance()
-	second, secondError := p.parseIdentifierOrKeyword()
-	if secondError != nil {
-		return "", "", secondError
-	}
-	if p.Current().Kind != tokenDot || p.Peek().Kind == tokenStar {
-		return first, second, nil
-	}
-	p.Advance()
-	third, thirdError := p.parseIdentifierOrKeyword()
-	if thirdError != nil {
-		return "", "", thirdError
-	}
-	return second, third, nil
+	schema, name = parts.LocalPair()
+	return schema, name, nil
+}
+
+// writtenQualifiedName keeps the database qualifier so callers that need a schema-local
+// object can distinguish two-part and three-part references.
+//
+// Returns dialectkit.WrittenName[tokenKind] which holds the parts as written.
+// Returns error when a required name part is missing.
+func (p *parser) writtenQualifiedName() (dialectkit.WrittenName[tokenKind], error) {
+	return dialectkit.ReadQualifiedName(&p.Cursor, tokenDot, p.parseIdentifierOrKeyword, func(count int) bool { return count < 2 || count == 2 && p.Peek().Kind != tokenStar })
 }
 
 // skipParenthesised consumes a balanced parenthesised group starting at the current
@@ -730,7 +731,7 @@ func (p *parser) skipParenthesised() error {
 // tokens.
 //
 // The result is a capacity-capped view of the parser's own token slice rather than a
-// copy, so collecting a deeply nested group costs no allocation per level; callers only
+// copy, so collecting a deeply nested group costs no allocation per level. Callers only
 // read it, and an append would reallocate rather than overwrite the parent's tokens.
 //
 // Returns []token which is the slice of tokens between the outer parentheses, or nil for
@@ -764,7 +765,7 @@ func (p *parser) collectParenthesised() ([]token, error) {
 // recordSyntaxError keeps err as the statement's syntax error when none was recorded
 // before, so the first failure is the one reported.
 //
-// Takes err (error) which is the syntax error to record; nil is ignored.
+// Takes err (error) which is the syntax error to record, where nil is ignored.
 //
 // Returns error which is err unchanged, so callers can record and propagate in one step.
 func (p *parser) recordSyntaxError(err error) error {
@@ -829,6 +830,17 @@ func (p *parser) requireSchemaQualifiedName() (schema string, name string, err e
 	return schema, name, p.recordSyntaxError(err)
 }
 
+// requireRelationName consumes a schema-qualified name, recording a syntax error when it
+// is malformed.
+//
+// Returns schema (string) which is the schema qualifier, or "" when absent.
+// Returns name (string) which is the trailing identifier.
+// Returns err (error) when the name cannot be parsed.
+func (p *parser) requireRelationName() (schema string, name string, err error) {
+	schema, name, err = p.parseRelationName()
+	return schema, name, p.recordSyntaxError(err)
+}
+
 // registerParameterFromToken records a parameter reference for a dollar, named, or
 // sequential parameter token.
 //
@@ -852,40 +864,12 @@ func (p *parser) registerParameterFromToken(
 	case tokenNamedParam:
 		number = p.registerNamedParameter(parameterToken, context, columnReference, castType)
 	default:
-		number = p.registerSequentialParameter(context, columnReference, castType)
+		number = p.parameterReferences.AddSequential(&p.parameterCount, context, columnReference, castType).Number
 	}
 	if registered, known := p.placeholderNumbers[parameterToken.Start]; known {
 		return registered
 	}
 	p.placeholderNumbers[parameterToken.Start] = number
-	return number
-}
-
-// registerSequentialParameter allocates the next positional number to a sequential
-// placeholder and records its metadata.
-//
-// Takes context (sqlmodel.ParameterContext) which classifies the parameter's syntactic
-// role.
-// Takes columnReference (*ast.ColumnReference) which is the associated column when known.
-// Takes castType (*sqlmodel.SQLType) which is the explicit cast type when known.
-//
-// Returns int which is the allocated parameter number.
-func (p *parser) registerSequentialParameter(
-	context sqlmodel.ParameterContext,
-	columnReference *ast.ColumnReference,
-	castType *sqlmodel.SQLType,
-) int {
-	p.parameterCount++
-	number := p.parameterCount
-	p.parameterReferences = append(p.parameterReferences, ast.RawParameterReference{
-		Number:                number,
-		Context:               context,
-		ColumnReference:       columnReference,
-		CastType:              castType,
-		Name:                  "",
-		EnclosingFunctionName: "",
-		ArgumentOrdinal:       0,
-	})
 	return number
 }
 
@@ -1030,9 +1014,9 @@ func opensInsert(tokens []token, keywords []string) bool {
 	return false
 }
 
-// classifyParenthesisedQuery returns the kind of a statement opening with a parenthesis:
-// a query, such as (SELECT ...) UNION (SELECT ...), when the first word after the opening
-// parentheses starts one.
+// classifyParenthesisedQuery returns the kind of a statement opening with a parenthesis,
+// which is a query, such as (SELECT ...) UNION (SELECT ...), when the first word after
+// the opening parentheses starts one.
 //
 // Takes tokens ([]token) which is the statement's token stream, opening with '('.
 //
@@ -1060,12 +1044,12 @@ func classifyParenthesisedQuery(tokens []token) statementKind {
 // extension that claimed the statement. The cached index is stored on parsedStatement so
 // dispatchDDL can skip the re-classification scan when the extension's Parse method runs.
 //
-// Extensions are expected to return either 0 (decline) or a kind in their reserved range;
-// any kind below pgext.StatementKindExtensionBase is treated as a misuse and rejected, so
+// Extensions are expected to return either 0 (decline) or a kind in their reserved range.
+// Any kind below pgext.StatementKindExtensionBase is treated as a misuse and rejected, so
 // an extension cannot hijack a built-in handler by returning a raw integer like 1 that
 // happens to alias statementKindCreateTable.
 //
-// Takes tokens ([]token) which is the candidate statement's token slice; each extension
+// Takes tokens ([]token) which is the candidate statement's token slice. Each extension
 // is handed its own copy, so none can change what the parser or another extension reads.
 // Takes extensions ([]pgext.StatementExtensionPort) which is the registry walked in
 // registration order.
@@ -1259,4 +1243,27 @@ func highestPlaceholderNumber(tokens []token) int {
 // Returns bool which is true for dollar or named parameter tokens.
 func isParameterToken(kind tokenKind) bool {
 	return kind == tokenDollarParam || kind == tokenNamedParam
+}
+
+// PrincipalKeyword returns the outer query operation the parser classified, including
+// after a WITH clause.
+//
+// Returns string which names the operation, or empty for a statement of another kind.
+func (statement *parsedStatement) PrincipalKeyword() string {
+	switch statement.kind {
+	case statementKindSelect:
+		return "SELECT"
+	case statementKindInsert:
+		return "INSERT"
+	case statementKindUpdate:
+		return "UPDATE"
+	case statementKindDelete:
+		return "DELETE"
+	case statementKindValues:
+		return "VALUES"
+	case statementKindCall:
+		return "CALL"
+	default:
+		return ""
+	}
 }

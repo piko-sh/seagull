@@ -29,6 +29,7 @@ import (
 	"seagull.sh/seagull/internal/emit/emitkit"
 	"seagull.sh/seagull/internal/gogen"
 	"seagull.sh/seagull/internal/gogen/goast"
+	"seagull.sh/seagull/internal/gomodel"
 	"seagull.sh/seagull/internal/sqlmodel"
 )
 
@@ -99,8 +100,8 @@ func BuildConstant(name, sql string) ast.Decl {
 	}
 }
 
-// BuildParamsStruct constructs a query's Params struct: one field per parameter, named by
-// the naming plan, of the type ParameterType gives it.
+// BuildParamsStruct constructs a query's Params struct, with one field per parameter,
+// named by the naming plan, of the type ParameterType gives it.
 //
 // Takes query (*gogen.Query) which is the query.
 // Takes parameters ([]sqlmodel.QueryParameter) which are the query's parameters, or a
@@ -154,33 +155,34 @@ func EmptyRowStruct(structName string) ast.Decl {
 // per-embed structs followed by a main row struct containing nested embed fields. For
 // group_by queries, non-key embed fields become slices.
 //
-// Takes emission (*gogen.Emission) which holds the style shaping the fields' struct tags.
+// Takes emission (*gogen.PackagePlan) which holds the style shaping the fields' struct
+// tags.
 // Takes query (*gogen.Query) which defines the output columns and their names.
 //
 // Returns []ast.Decl which contains the struct declarations.
-func BuildOutputStructs(emission *gogen.Emission, query *gogen.Query) []ast.Decl {
-	style := &emission.Request.Style
+func BuildOutputStructs(emission *gogen.PackagePlan, query *gogen.Query) []ast.Decl {
+	request := emission.Request
 	if !hasEmbeddedColumns(query.Analysed) {
-		return []ast.Decl{buildColumnStruct(style, query, query.Naming.Row, flatColumns(query.Analysed))}
+		return []ast.Decl{buildColumnStruct(request, query, query.Naming.Row, flatColumns(query.Analysed))}
 	}
 	groups := embedGroups(query)
 	declarations := make([]ast.Decl, 0, len(groups)+1)
 	for index := range groups {
-		declarations = append(declarations, buildColumnStruct(style, query, groups[index].naming.Type, groups[index].Columns))
+		declarations = append(declarations, buildColumnStruct(request, query, groups[index].naming.Type, groups[index].Columns))
 	}
-	return append(declarations, buildEmbedRowStruct(style, query, groups))
+	return append(declarations, buildEmbedRowStruct(request, query, groups))
 }
 
-// ColumnGoType returns the Go type an output column is read into: its go_type override,
-// or the mapped type.
+// ColumnGoType returns the Go type an output column is read into, either its go_type
+// override or the mapped type.
 //
 // Takes query (*gogen.Query) which holds the column.
 // Takes column (int) which is the index into AnalysedQuery.OutputColumns.
 //
-// Returns sqlmodel.GoType which is the type.
-func ColumnGoType(query *gogen.Query, column int) sqlmodel.GoType {
+// Returns gomodel.GoType which is the type.
+func ColumnGoType(query *gogen.Query, column int) gomodel.GoType {
 	output := &query.Analysed.OutputColumns[column]
-	if override := goast.NullableOverride(output.GoTypeOverride, output.SQLType, output.Nullable); override != nil {
+	if override := goast.NullableOverride(gomodel.OutputOverride(query.Types, output), output.SQLType, output.Nullable); override != nil {
 		return *override
 	}
 	return goast.ResolveGoType(output.SQLType, output.Nullable, query.Types)
@@ -248,8 +250,8 @@ func embedGroups(query *gogen.Query) []embedGroup {
 	return groups
 }
 
-// embedGroupName returns the name of the embed group an embedded column belongs to: its
-// EmbedName, or its EmbedTable when the model leaves the name empty.
+// embedGroupName returns the name of the embed group an embedded column belongs to, which
+// is its EmbedName, or its EmbedTable when the model leaves the name empty.
 //
 // Takes column (*sqlmodel.OutputColumn) which is the embedded column.
 //
@@ -259,23 +261,6 @@ func embedGroupName(column *sqlmodel.OutputColumn) string {
 		return column.EmbedName
 	}
 	return column.EmbedTable
-}
-
-// groupByKeyTable extracts the table name from the first group_by key (e.g., "orders.id"
-// -> "orders").
-//
-// Takes query (*sqlmodel.AnalysedQuery) which is the query to inspect.
-//
-// Returns string which is the key table name, or empty string if no group_by is set.
-func groupByKeyTable(query *sqlmodel.AnalysedQuery) string {
-	if len(query.GroupByKey) == 0 {
-		return ""
-	}
-	parts := strings.SplitN(query.GroupByKey[0], ".", 2)
-	if len(parts) == 2 {
-		return parts[0]
-	}
-	return ""
 }
 
 // isGroupByDetailEmbed reports whether a given embed group is a "detail" group in a
@@ -293,31 +278,55 @@ func isGroupByDetailEmbed(group *embedGroup, keyTable string) bool {
 // buildColumnStruct constructs a struct with one field per output column, named by the
 // naming plan and tagged as the style and the column's struct tags say.
 //
-// Takes style (*emit.Style) which shapes the fields' struct tags.
+// Takes request (*emit.Request) which supplies the package settings and analysed queries.
 // Takes query (*gogen.Query) which holds the columns and their names.
 // Takes structName (string) which names the struct.
 // Takes columns ([]int) which are the indices of the struct's columns.
 //
 // Returns ast.Decl which is the type declaration.
-func buildColumnStruct(style *emit.Style, query *gogen.Query, structName string, columns []int) ast.Decl {
-	return goastutil.GenDeclType(structName, goastutil.StructType(columnFields(style, query, columns)...))
+func buildColumnStruct(request *emit.Request, query *gogen.Query, structName string, columns []int) ast.Decl {
+	return goastutil.GenDeclType(structName, goastutil.StructType(columnFields(request, query, columns)...))
 }
 
 // columnFields returns the fields of a struct holding output columns.
 //
-// Takes style (*emit.Style) which shapes the fields' struct tags.
+// Takes request (*emit.Request) which supplies the package settings and analysed queries.
 // Takes query (*gogen.Query) which holds the columns and their names.
 // Takes columns ([]int) which are the indices of the struct's columns.
 //
 // Returns []*ast.Field which holds the fields.
-func columnFields(style *emit.Style, query *gogen.Query, columns []int) []*ast.Field {
+func columnFields(request *emit.Request, query *gogen.Query, columns []int) []*ast.Field {
+	sourceNames, columnTags := columnTagInputs(request, query, columns)
+	return taggedColumnFields(query, columns, emitkit.FieldTags(&request.Style, sourceNames, columnTags))
+}
+
+// columnTagInputs returns the names and struct tags FieldTags reads for some columns.
+//
+// Takes request (*emit.Request) which supplies the package settings and analysed queries.
+// Takes query (*gogen.Query) which holds the columns.
+// Takes columns ([]int) which are the indices of the columns.
+//
+// Returns []string which holds the columns' names.
+// Returns []map[string]string which holds the columns' own struct tags.
+func columnTagInputs(request *emit.Request, query *gogen.Query, columns []int) ([]string, []map[string]string) {
 	sourceNames := make([]string, len(columns))
 	columnTags := make([]map[string]string, len(columns))
 	for position, column := range columns {
 		sourceNames[position] = query.Analysed.OutputColumns[column].Name
-		columnTags[position] = query.Analysed.OutputColumns[column].StructTags
+		columnTags[position] = request.OutputTags(query.Analysed, column)
 	}
-	tags := emitkit.FieldTags(style, sourceNames, columnTags)
+	return sourceNames, columnTags
+}
+
+// taggedColumnFields builds one field per column, named by the naming plan, with the tags
+// FieldTags gave the columns, in the same order.
+//
+// Takes query (*gogen.Query) which holds the columns and their names.
+// Takes columns ([]int) which are the indices of the columns.
+// Takes tags ([]string) which holds each column's tag, parallel to columns.
+//
+// Returns []*ast.Field which holds the fields.
+func taggedColumnFields(query *gogen.Query, columns []int, tags []string) []*ast.Field {
 	fields := make([]*ast.Field, 0, len(columns))
 	for position, column := range columns {
 		goType := ColumnGoType(query, column)
@@ -333,17 +342,24 @@ func columnFields(style *emit.Style, query *gogen.Query, columns []int) []*ast.F
 // buildEmbedRowStruct constructs the main row struct with flat fields and nested embed
 // fields.
 //
-// Inner-join embeds are value types; outer-join embeds are pointer types. In group_by
+// Inner-join embeds are value types, and outer-join embeds are pointer types. In group_by
 // queries, non-key embeds become slice fields.
 //
-// Takes style (*emit.Style) which shapes the flat fields' struct tags.
+// Takes request (*emit.Request) which supplies the package settings and analysed queries.
 // Takes query (*gogen.Query) which holds the columns and their names.
 // Takes groups ([]embedGroup) which are the query's embed groups.
 //
 // Returns ast.Decl which is the struct type declaration.
-func buildEmbedRowStruct(style *emit.Style, query *gogen.Query, groups []embedGroup) ast.Decl {
-	fields := columnFields(style, query, flatColumns(query.Analysed))
-	keyTable := groupByKeyTable(query.Analysed)
+func buildEmbedRowStruct(request *emit.Request, query *gogen.Query, groups []embedGroup) ast.Decl {
+	flat := flatColumns(query.Analysed)
+	names, columnTags := columnTagInputs(request, query, flat)
+	for index := range groups {
+		names = append(names, groups[index].naming.Group)
+		columnTags = append(columnTags, nil)
+	}
+	tags := emitkit.FieldTags(&request.Style, names, columnTags)
+	fields := taggedColumnFields(query, flat, tags[:len(flat)])
+	keyTable, _ := gogen.GroupKey(query.Analysed)
 	for index := range groups {
 		embedType := goastutil.CachedIdent(groups[index].naming.Type)
 		var fieldType ast.Expr = embedType
@@ -353,7 +369,11 @@ func buildEmbedRowStruct(style *emit.Style, query *gogen.Query, groups []embedGr
 		case groups[index].IsOuter:
 			fieldType = goastutil.StarExpr(embedType)
 		}
-		fields = append(fields, goastutil.Field(groups[index].naming.Field, fieldType))
+		fields = append(fields, &ast.Field{
+			Names: []*ast.Ident{goastutil.CachedIdent(groups[index].naming.Field)},
+			Type:  fieldType,
+			Tag:   goast.TagLiteral(tags[len(flat)+index]),
+		})
 	}
 	return goastutil.GenDeclType(query.Naming.Row, goastutil.StructType(fields...))
 }

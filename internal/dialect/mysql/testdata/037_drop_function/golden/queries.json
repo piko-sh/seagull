@@ -7,6 +7,12 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "values_table"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int",
@@ -18,6 +24,12 @@
       },
       {
         "Name": "amount",
+        "Origin": {
+          "Column": "amount",
+          "Table": {
+            "Name": "values_table"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int",
@@ -34,6 +46,12 @@
         "Kind": "none",
         "Name": "id",
         "Number": 1,
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "values_table"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int",

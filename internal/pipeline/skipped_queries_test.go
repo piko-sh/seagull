@@ -30,6 +30,7 @@ import (
 	"seagull.sh/seagull/internal/diag"
 	"seagull.sh/seagull/internal/dialect/ast"
 	"seagull.sh/seagull/internal/emit"
+	"seagull.sh/seagull/internal/gomodel"
 	"seagull.sh/seagull/internal/sqlmodel"
 	"seagull.sh/seagull/internal/testkit/fakedialect"
 )
@@ -73,7 +74,7 @@ func refusingEngine() *fakedialect.Engine {
 		ParseStatementsFunc: func(_ context.Context, sql string) ([]ast.ParsedStatement, error) {
 			return []ast.ParsedStatement{{Raw: rawSQL(sql), Location: 0, Length: len(sql)}}, nil
 		},
-		ApplyDDLFunc: func(_ context.Context, statement ast.ParsedStatement) (*ast.CatalogueMutation, error) {
+		ApplyDDLFunc: func(_ context.Context, statement ast.ParsedStatement) (*ast.SchemaChange, error) {
 			if strings.Contains(string(statement.Raw.(rawSQL)), "BROKEN") {
 				return nil, errors.New("the migration cannot be parsed")
 			}
@@ -96,8 +97,8 @@ func emittedNames(request *emit.Request) []string {
 	return names
 }
 
-func generatedFiles(context.Context, *emit.Request) ([]sqlmodel.GeneratedFile, error) {
-	return []sqlmodel.GeneratedFile{{Name: "querier.go"}}, nil
+func generatedFiles(context.Context, *emit.Request) ([]gomodel.GeneratedFile, error) {
+	return []gomodel.GeneratedFile{{Name: "querier.go"}}, nil
 }
 
 func TestGenerateSkipsAQueryWithErrorsOfItsOwn(t *testing.T) {
@@ -252,6 +253,57 @@ func TestRefusedQueriesNamesEachRefusedQueryOnce(t *testing.T) {
 			t.Parallel()
 
 			require.Equal(t, testCase.want, refusedQueries(testCase.problems))
+		})
+	}
+}
+
+func TestEmissionRetriesLeaveTheAnalysedQueriesAsTheyWere(t *testing.T) {
+	t.Parallel()
+
+	emitter := &refusingEmitter{
+		EmitFunc: generatedFiles,
+		refuse: func(query *sqlmodel.AnalysedQuery) (emit.Problem, bool) {
+			query.Description += " changed by the emitter"
+			return emit.Problem{Query: query, Code: diag.CodeEmitterUnsupported, Message: "unsupported", Severity: diag.SeverityError},
+				query.Name == "CountItems"
+		},
+	}
+	generator, err := New(Config{Dialect: refusingEngine(), Emitter: emitter, SkipFailingQueries: true})
+	require.NoError(t, err)
+
+	generation, err := generator.Generate(t.Context(), skippingInput("CREATE TABLE items (id int);"))
+	require.NoError(t, err)
+
+	require.True(t, generation.Partial)
+	require.Len(t, emitter.Requests, 1)
+	require.Equal(t, []string{"ListItems"}, emittedNames(emitter.Requests[0]))
+	for _, query := range generation.Queries {
+		require.Empty(t, query.Description, "query %s", query.Name)
+	}
+	require.Equal(t, " changed by the emitter", emitter.Requests[0].Queries[0].Description, "the retry starts from the analysed query")
+}
+
+func TestAnalysedQueriesFindsTheQueryEachCopyWasMadeFrom(t *testing.T) {
+	t.Parallel()
+
+	first, second := &sqlmodel.AnalysedQuery{Name: "First"}, &sqlmodel.AnalysedQuery{Name: "Second"}
+	firstCopy, secondCopy, stranger := &sqlmodel.AnalysedQuery{Name: "First"}, &sqlmodel.AnalysedQuery{Name: "Second"}, &sqlmodel.AnalysedQuery{Name: "Other"}
+	requested := []*sqlmodel.AnalysedQuery{firstCopy, secondCopy}
+	analysed := []*sqlmodel.AnalysedQuery{first, second}
+	tests := []struct {
+		name   string
+		copies []*sqlmodel.AnalysedQuery
+		want   []*sqlmodel.AnalysedQuery
+	}{
+		{name: "no refusal", copies: nil, want: nil},
+		{name: "each copy", copies: []*sqlmodel.AnalysedQuery{secondCopy, firstCopy}, want: []*sqlmodel.AnalysedQuery{second, first}},
+		{name: "a query the request does not hold", copies: []*sqlmodel.AnalysedQuery{stranger}, want: []*sqlmodel.AnalysedQuery{}},
+	}
+	for _, testCase := range tests {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			require.Equal(t, testCase.want, analysedQueries(testCase.copies, requested, analysed))
 		})
 	}
 }

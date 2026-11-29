@@ -29,7 +29,7 @@ import (
 //
 // Takes parameterTypes (map[int]*sqlmodel.QueryParameter) which holds the parameters by
 // number, changed in place.
-// Takes rawAnalysis (*ast.RawQueryAnalysis) which is the query; nil marks nothing.
+// Takes rawAnalysis (*ast.RawQueryAnalysis) which is the query, where nil marks nothing.
 func markQuantifiedArrays(parameterTypes map[int]*sqlmodel.QueryParameter, rawAnalysis *ast.RawQueryAnalysis) {
 	numbers := make(map[int]bool)
 	collectQuantifiedArrays(rawAnalysis, numbers, 0)
@@ -41,7 +41,7 @@ func markQuantifiedArrays(parameterTypes map[int]*sqlmodel.QueryParameter, rawAn
 }
 
 // collectQuantifiedArrays adds to numbers each parameter a quantified comparison of a
-// query reads as its array: in the select list, the clauses, the arms of a set operation
+// query reads as its array, in the select list, the clauses, the arms of a set operation
 // and every query nested in them.
 //
 // Takes rawAnalysis (*ast.RawQueryAnalysis) which is the query, or nil.

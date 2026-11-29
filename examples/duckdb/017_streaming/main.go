@@ -17,7 +17,7 @@
 // strip others of their rights and dignity.
 
 // Command 017_streaming applies its migrations to an in-memory DuckDB database, then runs
-// the example in example.go: tide gauge readings are ranged over one row at a time, once
+// the example in example.go. It ranges over tide gauge readings one row at a time, once
 // to the end and once stopping early.
 //
 // Run it with `go run .`, or `go run . -db example.duckdb` to keep the database in a

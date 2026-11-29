@@ -25,11 +25,12 @@ import (
 	"seagull.sh/seagull/internal/dialect/ast"
 	"seagull.sh/seagull/internal/dialect/dialectkit"
 	"seagull.sh/seagull/internal/dialect/postgres/pgext"
+	"seagull.sh/seagull/internal/sqlmodel"
 )
 
 // hypertableCallArguments aggregates the structured information extracted from a SELECT
 // create_hypertable(...) call. The dimension builder is the optional `by_range` /
-// `by_hash` form introduced in TS 2.13+; when absent the legacy
+// `by_hash` form introduced in TS 2.13+, and when it is absent the legacy
 // second-positional-argument shape captures a literal column name only.
 type hypertableCallArguments struct {
 	// table is the targeted table name, optionally schema-qualified.
@@ -48,7 +49,7 @@ type hypertableCallArguments struct {
 
 // dimensionArgument captures the structured form of the second positional argument of a
 // create_hypertable / add_dimension call. The builder field is non-empty only when the
-// argument used the `by_range(...)` / `by_hash(...)` form; otherwise the column field
+// argument used the `by_range(...)` / `by_hash(...)` form, and otherwise the column field
 // holds the legacy bare column reference.
 type dimensionArgument struct {
 	// column is the partitioning column reference.
@@ -61,7 +62,7 @@ type dimensionArgument struct {
 
 // parseCreateHypertable parses the keyword form of a CREATE HYPERTABLE statement.
 //
-// The recognised shape is:
+// The statement has this shape.
 //
 //	CREATE HYPERTABLE [IF NOT EXISTS] [schema.]name (
 //	    column_name type [column_constraint],
@@ -79,10 +80,10 @@ type dimensionArgument struct {
 //
 // Takes p (pgext.ParserContext) which drives the parse.
 //
-// Returns *ast.CatalogueMutation which is the parsed mutation with Kind =
-// MutationCreateTable and EngineSpecific entries marking it as a hypertable.
+// Returns *ast.SchemaChange which is the parsed mutation with Kind = MutationCreateTable
+// and EngineSpecific entries marking it as a hypertable.
 // Returns error which is non-nil when the qualified name or column list fails to parse.
-func parseCreateHypertable(p pgext.ParserContext) (*ast.CatalogueMutation, error) {
+func parseCreateHypertable(p pgext.ParserContext) (*ast.SchemaChange, error) {
 	if err := p.ExpectKeyword("CREATE"); err != nil {
 		return nil, err
 	}
@@ -101,7 +102,8 @@ func parseCreateHypertable(p pgext.ParserContext) (*ast.CatalogueMutation, error
 	}
 
 	if p.CurrentToken().Kind != pgext.TokenLeftParen {
-		mutation := ast.NewCatalogueMutation(ast.MutationCreateTable, schema, name)
+		tableOp := ast.NewCreateTable(sqlmodel.TableName{Schema: schema, Name: name})
+		mutation := ast.NewSchemaChange(tableOp)
 		markHypertable(mutation, ifNotExists)
 		captureHypertableCloneBody(p, mutation)
 		return mutation, nil
@@ -119,28 +121,29 @@ func parseCreateHypertable(p pgext.ParserContext) (*ast.CatalogueMutation, error
 // markHypertable marks a CREATE HYPERTABLE mutation as creating a hypertable, and as
 // changing nothing when the table exists already when the statement said IF NOT EXISTS.
 //
-// Takes mutation (*ast.CatalogueMutation) which receives the markers.
+// Takes mutation (*ast.SchemaChange) which receives the markers.
 // Takes ifNotExists (bool) which is true when the statement said IF NOT EXISTS.
-func markHypertable(mutation *ast.CatalogueMutation, ifNotExists bool) {
-	if mutation.EngineSpecific == nil {
-		mutation.EngineSpecific = map[string]string{}
+func markHypertable(mutation *ast.SchemaChange, ifNotExists bool) {
+	if mutation.CreatedTable().EngineSpecific == nil {
+		mutation.CreatedTable().EngineSpecific = map[string]string{}
 	}
-	mutation.EngineSpecific["TIMESCALE_HYPERTABLE"] = literalTrue
+	mutation.CreatedTable().EngineSpecific["TIMESCALE_HYPERTABLE"] = literalTrue
 	if ifNotExists {
-		mutation.IfNotExists = true
-		mutation.EngineSpecific["TIMESCALE_IF_NOT_EXISTS"] = literalTrue
+		mutation.CreatedTable().IfNotExists = true
+		mutation.CreatedTable().EngineSpecific["TIMESCALE_IF_NOT_EXISTS"] = literalTrue
 	}
 }
 
-// captureHypertableCloneBody handles the early-return branch of parseCreateHypertable:
-// when the token following the qualified name is not `(`, the statement is treated as a
+// captureHypertableCloneBody handles the early-return branch of parseCreateHypertable.
+//
+// When the token following the qualified name is not `(`, the statement is treated as a
 // clone-form or similar non-column-list shape. The remainder is preserved verbatim under
 // TIMESCALE_BODY so downstream consumers can replay the original SQL.
 //
 // Takes p (pgext.ParserContext) which is positioned at the first post-name token.
-// Takes mutation (*ast.CatalogueMutation) which receives the TIMESCALE_BODY entry.
-func captureHypertableCloneBody(p pgext.ParserContext, mutation *ast.CatalogueMutation) {
-	mutation.EngineSpecific["TIMESCALE_BODY"] = p.ConsumeRemainderAsText()
+// Takes mutation (*ast.SchemaChange) which receives the TIMESCALE_BODY entry.
+func captureHypertableCloneBody(p pgext.ParserContext, mutation *ast.SchemaChange) {
+	mutation.CreatedTable().EngineSpecific["TIMESCALE_BODY"] = p.ConsumeRemainderAsText()
 }
 
 // captureHypertableTrailingClauses captures trailing clauses that may follow the
@@ -150,39 +153,22 @@ func captureHypertableCloneBody(p pgext.ParserContext, mutation *ast.CatalogueMu
 //
 // Takes p (pgext.ParserContext) which is positioned just after the column-list
 // close-paren.
-// Takes mutation (*ast.CatalogueMutation) which receives the optional TIMESCALE_TRAILING
+// Takes mutation (*ast.SchemaChange) which receives the optional TIMESCALE_TRAILING
 // entry.
-func captureHypertableTrailingClauses(p pgext.ParserContext, mutation *ast.CatalogueMutation) {
+func captureHypertableTrailingClauses(p pgext.ParserContext, mutation *ast.SchemaChange) {
 	if p.AtEnd() {
 		return
 	}
-	mutation.EngineSpecific["TIMESCALE_TRAILING"] = p.ConsumeRemainderAsText()
+	mutation.CreatedTable().EngineSpecific["TIMESCALE_TRAILING"] = p.ConsumeRemainderAsText()
 }
 
-// parseCreateHypertableCall parses the function-call form of create_hypertable.
-//
-// The recognised shape is:
-//
-//	SELECT create_hypertable('table'::regclass, 'column'::name [, ...])
-//
-// The first two arguments name the table and time column; subsequent positional or named
-// arguments configure partitioning and chunk intervals. The resulting CatalogueMutation
-// references the targeted table by name (extracted from the first argument's literal
-// text) and carries TIMESCALE_HYPERTABLE = "true" in EngineSpecific.
-//
-// Because the targeted table is created by a prior CREATE TABLE statement, this mutation
-// is treated as an annotation: the catalogue should not need to add the columns again.
-// The annotation arrives as a Kind=MutationAlterTableAlterColumn mutation with empty
-// Columns and EngineSpecific markers so downstream consumers can detect "this existing
-// table is now a hypertable" without changing schema state. The bulk of the work is
-// delegated to extractHypertableCallArguments (positional argument extraction) and
-// buildHypertableCallMutation (mutation assembly).
+// parseCreateHypertableCall records a create_hypertable call on an existing table.
 //
 // Takes p (pgext.ParserContext) which drives the parse.
 //
-// Returns the parsed annotation mutation.
-// Returns error on parse failure.
-func parseCreateHypertableCall(p pgext.ParserContext) (*ast.CatalogueMutation, error) {
+// Returns *ast.SchemaChange which records the hypertable settings.
+// Returns error when the call cannot be parsed.
+func parseCreateHypertableCall(p pgext.ParserContext) (*ast.SchemaChange, error) {
 	if err := p.ExpectKeyword("SELECT"); err != nil {
 		return nil, err
 	}
@@ -209,10 +195,10 @@ func parseCreateHypertableCall(p pgext.ParserContext) (*ast.CatalogueMutation, e
 // create_hypertable call (table and dimension) and the remaining opaque tail.
 //
 // The dimension argument can be either a literal column reference (legacy positional
-// form) or a `by_range('column', INTERVAL '1 day')` / `by_hash('column', N)` builder; the
+// form) or a `by_range('column', INTERVAL '1 day')` / `by_hash('column', N)` builder. The
 // helper decodes the latter so the inner column name surfaces on TIMESCALE_TIME_COLUMN
 // while the builder name is recorded separately. The opening paren has already been
-// consumed; an unterminated call is reported at it.
+// consumed, and an unterminated call is reported at it.
 //
 // Takes p (pgext.ParserContext) which is positioned just after the call's opening paren.
 // Takes openParen (pgext.Token) which is the `(` that started the call.
@@ -288,7 +274,7 @@ func extractDimensionArgument(p pgext.ParserContext) (dimensionArgument, error) 
 
 // isKnownDimensionBuilder reports whether name is one of the TimescaleDB dimension
 // constructor function names. The membership list lives next to the call site so the
-// recognised set is defined in one place; the comparison is case-insensitive.
+// recognised set is defined in one place, and the comparison is case-insensitive.
 //
 // Takes name (string) which is the candidate identifier text.
 //
@@ -303,7 +289,7 @@ func isKnownDimensionBuilder(name string) bool {
 
 // extractDimensionBuilderArgument decodes a `by_range('column', INTERVAL '1 day')` /
 // `by_hash('column', N)` form. The first inner argument is required (the partitioning
-// column); subsequent inner arguments are consumed opaquely because they describe
+// column), and subsequent inner arguments are consumed opaquely because they describe
 // partitioning specifics the catalogue does not interpret.
 //
 // Takes p (pgext.ParserContext) which is positioned at the builder identifier.
@@ -336,27 +322,29 @@ func extractDimensionBuilderArgument(p pgext.ParserContext) (dimensionArgument, 
 	return dimensionArgument{column: column, builder: builderName}, nil
 }
 
-// buildHypertableCallMutation assembles the CatalogueMutation emitted for a parsed SELECT
-// create_hypertable() call. The mutation uses MutationAlterTableAlterColumn so the
-// catalogue updates the existing relation instead of refusing the duplicate CREATE TABLE
-// (the targeted table is created by a prior CREATE TABLE statement).
+// buildHypertableCallMutation builds the metadata change for an existing table converted
+// to a hypertable.
 //
 // Takes arguments (hypertableCallArguments) which carries the structured fields extracted
 // by extractHypertableCallArguments.
 //
-// Returns the populated CatalogueMutation.
-func buildHypertableCallMutation(arguments hypertableCallArguments) *ast.CatalogueMutation {
+// Returns *ast.SchemaChange which records the table and hypertable settings.
+func buildHypertableCallMutation(arguments hypertableCallArguments) *ast.SchemaChange {
 	schema, table := splitMaybeSchemaQualified(arguments.table)
-	mutation := ast.NewCatalogueMutation(ast.MutationAlterTableAlterColumn, schema, table, ast.WithEngineSpecific(map[string]string{
-		"TIMESCALE_HYPERTABLE":    literalTrue,
-		"TIMESCALE_TIME_COLUMN":   arguments.timeColumn,
-		"TIMESCALE_ANNOTATE_ONLY": literalTrue,
-	}))
+	metadata := &ast.RelationMetadata{
+		Relation: sqlmodel.TableName{Schema: schema, Name: table},
+		Attributes: map[string]string{
+			"TIMESCALE_HYPERTABLE":    literalTrue,
+			"TIMESCALE_TIME_COLUMN":   arguments.timeColumn,
+			"TIMESCALE_ANNOTATE_ONLY": literalTrue,
+		},
+	}
+	mutation := ast.NewSchemaChange(metadata)
 	if arguments.dimensionBuilder != "" {
-		mutation.EngineSpecific["TIMESCALE_DIMENSION_BUILDER"] = arguments.dimensionBuilder
+		metadata.Attributes["TIMESCALE_DIMENSION_BUILDER"] = arguments.dimensionBuilder
 	}
 	if arguments.extras != "" {
-		mutation.EngineSpecific["TIMESCALE_CALL_EXTRAS"] = arguments.extras
+		metadata.Attributes["TIMESCALE_CALL_EXTRAS"] = arguments.extras
 	}
 	return mutation
 }
@@ -365,7 +353,7 @@ func buildHypertableCallMutation(arguments hypertableCallArguments) *ast.Catalog
 // create_hypertable call.
 //
 // TimescaleDB requires this argument to be a string literal (`'public.readings'`) or a
-// bare identifier; an expression (`some_func()`) is rejected so a caller does not
+// bare identifier. An expression (`some_func()`) is rejected so a caller does not
 // silently capture garbage as the table name. The returned text is the lexer-stripped
 // token value.
 //
@@ -407,7 +395,7 @@ func extractStringArgument(p pgext.ParserContext) (string, error) {
 // form, so the extractors tolerate the cast rather than abort. A `::` not followed by a
 // type name is left in place. The target type may be schema-qualified
 // (`pg_catalog.regclass`) and may carry a balanced parenthesised modifier
-// (`varchar(10)`); both are consumed.
+// (`varchar(10)`), and both are consumed.
 //
 // Takes p (pgext.ParserContext) which is positioned at the argument.
 //

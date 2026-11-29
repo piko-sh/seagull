@@ -26,6 +26,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"seagull.sh/seagull/internal/testkit/scaling"
+	"seagull.sh/seagull/sdk/analysis"
 	"seagull.sh/seagull/sdk/emit"
 )
 
@@ -41,7 +42,7 @@ const builderSource = "package store\n\n" +
 	"func (builder *OtherBuilder) Back() *LoopBuilder { return &LoopBuilder{queries: builder.queries} }\n\n" +
 	"func (builder *LoopBuilder) Count() (int64, error) { return 0, nil }\n"
 
-func TestRowTypeLooksThroughEachBuilderOnce(t *testing.T) {
+func TestRowTypeUsesThePlanForChainedBuilders(t *testing.T) {
 	t.Parallel()
 
 	testCases := []struct {
@@ -64,12 +65,12 @@ func TestRowTypeLooksThroughEachBuilderOnce(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
 
-			index := newGoIndex([]emit.GeneratedFile{{Name: "loop.sql.go", Content: []byte(testCase.source)}}, jsonTagStyle{name: func(column string) string { return column }, omitted: false})
+			index := newGoIndex([]emit.GeneratedFile{{Name: "loop.sql.go", Content: []byte(testCase.source)}})
 			method := index.declarations.Method("Loop")
 			require.NotNil(t, method)
 
 			scaling.Within(t, 100*time.Millisecond, func(context.Context) {
-				require.Equal(t, testCase.want, index.rowType("Loop", method))
+				require.Equal(t, testCase.want, index.describe(&analysis.Query{Name: "Loop"}, &emit.QueryNaming{Method: "Loop", Row: testCase.want}).rowType)
 			})
 		})
 	}

@@ -205,3 +205,26 @@ func TestReadClickHouseDocumentsKeepsANilContainer(t *testing.T) {
 
 	require.Nil(t, target)
 }
+
+func TestDocumentEncoderWritesSortedPathsAndDelegatesConflicts(t *testing.T) {
+	t.Parallel()
+	fallback := `{"driver":"fallback"}`
+	variant := sglClickHouseVariant{value: uint16(702)}
+	for _, sample := range []struct {
+		paths map[string]any
+		want  string
+	}{
+		{map[string]any{"a.name": "ab&c", "a.n": variant, "a-": int8(-7), "empty": sglClickHouseVariant{}}, `{"a":{"n":702,"name":"ab\u0026c"},"a-":-7}`},
+		{map[string]any{"both": int64(1), "both.name": "subpath"}, fallback},
+		{map[string]any{"custom": json.RawMessage(`{"x":1}`)}, fallback},
+	} {
+		document := &sglClickHouseDocument{text: fallback, paths: sample.paths}
+		original, _ := json.Marshal(document)
+		got, err := sglClickHouseMarshal(document)
+		require.NoError(t, err)
+		require.Equal(t, sample.want, string(got))
+		after, err := json.Marshal(document)
+		require.NoError(t, err)
+		require.Equal(t, original, after)
+	}
+}

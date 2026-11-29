@@ -25,6 +25,16 @@ import (
 	"seagull.sh/seagull/internal/sqlmodel"
 )
 
+const (
+	// extensionTrigrams is the name of the pg_trgm extension, which adds the trigram
+	// similarity functions and operators between texts.
+	extensionTrigrams = "pg_trgm"
+
+	// extensionFuzzyMatching is the name of the fuzzystrmatch extension, which adds the
+	// levenshtein, soundex, metaphone and Daitch-Mokotoff functions.
+	extensionFuzzyMatching = "fuzzystrmatch"
+)
+
 var (
 	// typeUUID is the SQL type descriptor for the uuid type.
 	typeUUID = sqlmodel.NewSQLType(sqlmodel.TypeCategoryUUID, "uuid")
@@ -38,15 +48,23 @@ var (
 	// typeFloat8 is the SQL type descriptor for the float8 type.
 	typeFloat8 = sqlmodel.NewFloatType("float8", widthDouble)
 
+	// typeFloat4 is the SQL type descriptor for the float4 type, the real number the pg_trgm
+	// similarity functions return.
+	typeFloat4 = sqlmodel.NewFloatType("float4", widthReal)
+
 	// typeJSON is the SQL type descriptor for the json type.
 	typeJSON = sqlmodel.NewSQLType(sqlmodel.TypeCategoryJSON, "json")
 
 	// typeInteger is the SQL type descriptor for the int4 type.
 	typeInteger = sqlmodel.NewIntegerType("int4", widthInteger, false)
 
-	// typeTextList is the SQL type descriptor the hstore and pg_trgm key and trigram
-	// functions return, a text-category type spelt text[].
-	typeTextList = sqlmodel.NewSQLType(sqlmodel.TypeCategoryText, "text[]")
+	// typeTextList is the SQL type descriptor of the text arrays the hstore and pg_trgm key,
+	// value and trigram functions return.
+	typeTextList = arrayTypeOf(typeText, 1)
+
+	// typeTextMatrix is the SQL type descriptor of the two-dimensional text array
+	// hstore_to_matrix returns, one row of key and value per pair.
+	typeTextMatrix = arrayTypeOf(typeText, 2)
 
 	// extensionRegistry holds the function signatures each supported Postgres extension adds
 	// when installed, keyed by extension name. It is built on the first lookup.
@@ -87,23 +105,52 @@ func buildExtensionRegistry() map[string][]*sqlmodel.Function {
 			extensionFunction("uuid_generate_v5", unnamedArguments(typeUUID, typeText), typeUUID, sqlmodel.FunctionNullableNeverNull),
 			extensionFunction("uuid_nil", nil, typeUUID, sqlmodel.FunctionNullableNeverNull),
 		},
-		"pg_trgm": {
-			extensionFunction("similarity", unnamedArguments(typeText, typeText), typeFloat8, sqlmodel.FunctionNullableReturnsNullOnNull),
-			extensionFunction("word_similarity", unnamedArguments(typeText, typeText), typeFloat8, sqlmodel.FunctionNullableReturnsNullOnNull),
-			extensionFunction("strict_word_similarity", unnamedArguments(typeText, typeText), typeFloat8,
+		extensionTrigrams: {
+			extensionFunction("similarity", unnamedArguments(typeText, typeText), typeFloat4, sqlmodel.FunctionNullableReturnsNullOnNull),
+			extensionFunction("word_similarity", unnamedArguments(typeText, typeText), typeFloat4, sqlmodel.FunctionNullableReturnsNullOnNull),
+			extensionFunction("strict_word_similarity", unnamedArguments(typeText, typeText), typeFloat4,
 				sqlmodel.FunctionNullableReturnsNullOnNull),
 			extensionFunction("show_trgm", unnamedArguments(typeText), typeTextList, sqlmodel.FunctionNullableReturnsNullOnNull),
 		},
 		"hstore": {
 			extensionFunction("akeys", unnamedArguments(typeText), typeTextList, sqlmodel.FunctionNullableReturnsNullOnNull),
 			extensionFunction("avals", unnamedArguments(typeText), typeTextList, sqlmodel.FunctionNullableReturnsNullOnNull),
+			extensionFunction("hstore_to_array", unnamedArguments(typeText), typeTextList, sqlmodel.FunctionNullableReturnsNullOnNull),
+			extensionFunction("hstore_to_matrix", unnamedArguments(typeText), typeTextMatrix, sqlmodel.FunctionNullableReturnsNullOnNull),
+			extensionFunction("skeys", unnamedArguments(typeText), typeText, sqlmodel.FunctionNullableReturnsNullOnNull,
+				sqlmodel.WithReturnsSet()),
+			extensionFunction("svals", unnamedArguments(typeText), typeText, sqlmodel.FunctionNullableCalledOnNull,
+				sqlmodel.WithReturnsSet()),
 			extensionFunction("hstore_to_json", unnamedArguments(typeText), typeJSON, sqlmodel.FunctionNullableReturnsNullOnNull),
 		},
+		extensionFuzzyMatching: fuzzyMatchingFunctions(),
 		"ltree": {
 			extensionFunction("nlevel", unnamedArguments(typeText), typeInteger, sqlmodel.FunctionNullableReturnsNullOnNull),
 			extensionFunction("lca", unnamedArguments(typeText, typeText), typeText, sqlmodel.FunctionNullableReturnsNullOnNull,
 				sqlmodel.WithVariadic(1)),
 		},
+	}
+}
+
+// fuzzyMatchingFunctions builds the signatures the fuzzystrmatch extension adds.
+// daitch_mokotoff returns NULL for a text without a letter it codes, so it may be NULL
+// whatever its argument.
+//
+// Returns []*sqlmodel.Function which holds the signatures.
+func fuzzyMatchingFunctions() []*sqlmodel.Function {
+	return []*sqlmodel.Function{
+		extensionFunction("levenshtein", unnamedArguments(typeText, typeText), typeInteger, sqlmodel.FunctionNullableReturnsNullOnNull),
+		extensionFunction("levenshtein", unnamedArguments(typeText, typeText, typeInteger, typeInteger, typeInteger), typeInteger, sqlmodel.FunctionNullableReturnsNullOnNull),
+		extensionFunction("levenshtein_less_equal", unnamedArguments(typeText, typeText, typeInteger), typeInteger, sqlmodel.FunctionNullableReturnsNullOnNull),
+		extensionFunction("levenshtein_less_equal",
+			unnamedArguments(typeText, typeText, typeInteger, typeInteger, typeInteger, typeInteger), typeInteger, sqlmodel.FunctionNullableReturnsNullOnNull),
+		extensionFunction("soundex", unnamedArguments(typeText), typeText, sqlmodel.FunctionNullableReturnsNullOnNull),
+		extensionFunction("text_soundex", unnamedArguments(typeText), typeText, sqlmodel.FunctionNullableReturnsNullOnNull),
+		extensionFunction("difference", unnamedArguments(typeText, typeText), typeInteger, sqlmodel.FunctionNullableReturnsNullOnNull),
+		extensionFunction("metaphone", unnamedArguments(typeText, typeInteger), typeText, sqlmodel.FunctionNullableReturnsNullOnNull),
+		extensionFunction("dmetaphone", unnamedArguments(typeText), typeText, sqlmodel.FunctionNullableReturnsNullOnNull),
+		extensionFunction("dmetaphone_alt", unnamedArguments(typeText), typeText, sqlmodel.FunctionNullableReturnsNullOnNull),
+		extensionFunction("daitch_mokotoff", unnamedArguments(typeText), typeTextList, sqlmodel.FunctionNullableCalledOnNull),
 	}
 }
 
@@ -155,9 +202,9 @@ func unnamedArguments(types ...sqlmodel.SQLType) []sqlmodel.FunctionArgument {
 }
 
 // copyExtensionFunctions copies registered extension signatures, so the copies share
-// nothing with the registry. A registered signature's types are flat values holding no
-// nested type, list or pointer, so copying each signature and its argument list copies
-// every part of it.
+// nothing with the registry. A registered signature's types hold no list or pointer but
+// the element type of an array, so copying each signature, its argument list and the
+// element types of its arrays copies every part of it.
 //
 // Takes registered ([]*sqlmodel.Function) which are the registered signatures.
 //
@@ -169,8 +216,32 @@ func copyExtensionFunctions(registered []*sqlmodel.Function) []*sqlmodel.Functio
 	functions := make([]*sqlmodel.Function, len(registered))
 	for index, function := range registered {
 		copied := *function
+		copied.ReturnType = copyArrayElements(function.ReturnType)
 		copied.Arguments = slices.Clone(function.Arguments)
+		for argument := range copied.Arguments {
+			copied.Arguments[argument].Type = copyArrayElements(copied.Arguments[argument].Type)
+		}
 		functions[index] = &copied
 	}
 	return functions
+}
+
+// copyArrayElements copies a registered type together with the element types of its
+// arrays, down to sqlmodel.MaxTypeDepth levels.
+//
+// Takes sqlType (sqlmodel.SQLType) which is the type to copy.
+//
+// Returns sqlmodel.SQLType which is the copy.
+func copyArrayElements(sqlType sqlmodel.SQLType) sqlmodel.SQLType {
+	copied := sqlType
+	current := &copied
+	for range sqlmodel.MaxTypeDepth {
+		if current.ElementType == nil {
+			break
+		}
+		element := *current.ElementType
+		current.ElementType = &element
+		current = &element
+	}
+	return copied
 }

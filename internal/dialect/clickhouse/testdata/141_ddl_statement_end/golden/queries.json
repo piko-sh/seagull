@@ -1,0 +1,49 @@
+[
+  {
+    "Command": "many",
+    "Filename": "statement_end.sql",
+    "Line": 1,
+    "Name": "RecentHits",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "recent_hits",
+            "Schema": "default"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "UInt64",
+          "Unsigned": true,
+          "Width": 64
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "recent_hits",
+        "SourceTable": "recent_hits"
+      },
+      {
+        "Name": "url",
+        "Origin": {
+          "Column": "url",
+          "Table": {
+            "Name": "recent_hits",
+            "Schema": "default"
+          }
+        },
+        "SQLType": {
+          "Category": "text",
+          "EngineName": "String"
+        },
+        "SourceColumn": "url",
+        "SourceQualifier": "recent_hits",
+        "SourceTable": "recent_hits"
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: RecentHits, command: many)\nSELECT id, url FROM recent_hits;",
+    "Template": "SELECT ⟨c0:id⟩, ⟨c1:url⟩ FROM recent_hits;"
+  }
+]

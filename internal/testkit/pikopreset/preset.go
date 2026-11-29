@@ -63,22 +63,21 @@ func Preset() app.Preset {
 			Foreign:          nil,
 			RequireCanonical: false,
 		},
-		Header:               header,
-		HelperPrefix:         prefix,
-		ErrorPrefix:          prefix,
-		SQLConstantSuffix:    "",
-		SQLConstantLowerCase: true,
-		NonNullElements:      true,
-		KeepStars:            true,
-		StructTags:           nil,
-		Interface:            app.Interface{Enabled: false, Name: ""},
-		JSONTags:             app.JSONTags{Case: app.JSONCaseAsWritten, Omit: false, OmitEmpty: false},
-		EmptySlices:          false,
-		NullablePointers:     false,
-		DocComments:          false,
-		ReuseModels:          false,
-		ModernIdioms:         false,
-		WrapErrors:           false,
+		Header:            header,
+		HelperPrefix:      prefix,
+		ErrorPrefix:       prefix,
+		SQLConstantSuffix: "",
+		NonNullElements:   true,
+		KeepStars:         true,
+		StructTags:        nil,
+		Interface:         app.Interface{Enabled: false, Name: ""},
+		JSONTags:          app.JSONTags{Case: app.JSONCaseAsWritten, Omit: false, OmitEmpty: false},
+		EmptySlices:       false,
+		NullablePointers:  false,
+		DocComments:       false,
+		ReuseModels:       false,
+		ModernIdioms:      false,
+		WrapErrors:        false,
 		QueryNames: app.QueryNames{
 			Enabled:  true,
 			File:     "otel.go",
@@ -110,7 +109,7 @@ func Preset() app.Preset {
 }
 
 // TypeOverrides returns the type overrides Piko generates with for a dialect, which a
-// preset's slots cannot express since they name an engine's type: for the SQLite family,
+// preset's slots cannot express since they name an engine's type. For the SQLite family,
 // Piko reads INTEGER as int32, or *int32 when nullable, where Seagull reads it as the
 // 64-bit integer it is.
 //

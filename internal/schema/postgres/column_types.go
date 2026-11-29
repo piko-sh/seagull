@@ -36,6 +36,11 @@ const (
 	// typeKindEnum is the pg_type.typtype code of an enum type.
 	typeKindEnum = "e"
 
+	// typeKindRange and typeKindMultirange distinguish a range from its companion.
+	typeKindRange = "r"
+
+	typeKindMultirange = "m"
+
 	// typeKindComposite is the pg_type.typtype code of a composite type.
 	typeKindComposite = "c"
 
@@ -52,7 +57,7 @@ const (
 
 	// attributeTypeColumns selects the type description of the pg_attribute row aliased a,
 	// in the order typeDescription.scanDestinations expects. Arrays are described by their
-	// element type and dimension count; pg_attribute.attndims is unreliable, so any array
+	// element type and dimension count. Since pg_attribute.attndims is unreliable, any array
 	// counts as at least one dimension.
 	attributeTypeColumns = `
 			base_type.typname,
@@ -62,7 +67,7 @@ const (
 			pg_catalog.format_type(a.atttypid, a.atttypmod)`
 
 	// attributeTypeJoins joins the type tables attributeTypeColumns reads. A true array type
-	// is a variable-length type with an element type; fixed-length types such as name and
+	// is a variable-length type with an element type. Fixed-length types such as name and
 	// point also carry an element type but are not arrays.
 	attributeTypeJoins = `
 		 JOIN pg_catalog.pg_type attribute_type ON attribute_type.oid = a.atttypid
@@ -178,11 +183,10 @@ type typeResolver struct {
 
 // resolve follows domains to their base type and normalises it.
 //
-// Enum and composite types the normaliser does not recognise are classified as such and
-// carry their schema, as migration replay does; enum values are attached once the whole
-// catalogue is known. A chain of domains nested more than maxDomainDepth deep is followed
-// that far, the type reached there is normalised, and the domain it stopped at is
-// reported in deepDomain.
+// Declared enum, composite and range types carry their catalogue identity. Enum values
+// are attached once the whole catalogue is known. A chain of domains nested more than
+// maxDomainDepth deep is followed that far, the type reached there is normalised, and the
+// domain it stopped at is reported in deepDomain.
 //
 // Takes description (typeDescription) which describes the column's declared type.
 //
@@ -208,10 +212,7 @@ func (resolver *typeResolver) resolve(description typeDescription) resolvedType 
 		deepDomain = &typeKey{schema: description.schema, name: description.name}
 	}
 
-	sqlType := resolver.typeNormaliser.NormaliseTypeName(description.name, parseTypeModifiers(description.formatted)...)
-	if sqlType.Category == sqlmodel.TypeCategoryUnknown {
-		classifyUserDefinedType(&sqlType, description)
-	}
+	sqlType := resolver.normalise(description)
 
 	return resolvedType{
 		deepDomain: deepDomain,
@@ -219,6 +220,36 @@ func (resolver *typeResolver) resolve(description typeDescription) resolvedType 
 		dimensions: min(dimensions, maxArrayDimensions),
 		notNull:    notNull,
 	}
+}
+
+// normalise uses the named object's catalogue kind before interpreting its spelling as a
+// built-in. A PostgreSQL system type keeps any specialised type the dialect supplies.
+func (resolver *typeResolver) normalise(description typeDescription) sqlmodel.SQLType {
+	var category sqlmodel.SQLTypeCategory
+	switch description.kind {
+	case typeKindEnum:
+		category = sqlmodel.TypeCategoryEnum
+	case typeKindComposite:
+		category = sqlmodel.TypeCategoryComposite
+	case typeKindRange, typeKindMultirange:
+		category = sqlmodel.TypeCategoryRange
+	default:
+		return resolver.normaliseBuiltin(description)
+	}
+	if description.schema == "pg_catalog" {
+		builtin := resolver.normaliseBuiltin(description)
+		if builtin.Category != sqlmodel.TypeCategoryUnknown || category == sqlmodel.TypeCategoryRange {
+			return builtin
+		}
+	}
+	value := sqlmodel.NewSQLType(category, description.name)
+	value.Schema = description.schema
+	return value
+}
+
+// normaliseBuiltin supplies the type modifiers that PostgreSQL recorded for the column.
+func (resolver *typeResolver) normaliseBuiltin(description typeDescription) sqlmodel.SQLType {
+	return resolver.typeNormaliser.NormaliseTypeName(description.name, parseTypeModifiers(description.formatted)...)
 }
 
 // column builds a catalogue column from a described attribute type, warning when its
@@ -273,24 +304,6 @@ func (provider *Source) newTypeResolver(ctx context.Context) (resolver *typeReso
 	return &typeResolver{typeNormaliser: provider.typeNormaliser, domains: domains, problems: nil}, nil
 }
 
-// classifyUserDefinedType marks an unrecognised enum or composite type as such, naming it
-// exactly as the catalogue does so its enum values can be found.
-//
-// Takes sqlType (*sqlmodel.SQLType) which is the normalised type to classify.
-// Takes description (typeDescription) which says what kind of type it is.
-func classifyUserDefinedType(sqlType *sqlmodel.SQLType, description typeDescription) {
-	switch description.kind {
-	case typeKindEnum:
-		sqlType.Category = sqlmodel.TypeCategoryEnum
-	case typeKindComposite:
-		sqlType.Category = sqlmodel.TypeCategoryComposite
-	default:
-		return
-	}
-	sqlType.EngineName = description.name
-	sqlType.Schema = description.schema
-}
-
 // parseTypeModifiers extracts the declared modifiers from format_type text, such as [10
 // 2] from numeric(10,2) or [3] from timestamp(3) with time zone.
 //
@@ -342,15 +355,18 @@ func attachEnumValues(catalogue *sqlmodel.Catalogue) {
 // Takes columns ([]sqlmodel.Column) which are updated in place.
 func attachColumnEnumValues(catalogue *sqlmodel.Catalogue, columns []sqlmodel.Column) {
 	for index := range columns {
-		sqlType := &columns[index].SQLType
-		if sqlType.Category != sqlmodel.TypeCategoryEnum {
-			continue
-		}
-		schema, found := catalogue.Schemas[sqlType.Schema]
-		if !found {
-			continue
-		}
-		if enum, exists := schema.Enums[sqlType.EngineName]; exists {
+		attachTypeEnumValues(catalogue, &columns[index].SQLType)
+	}
+}
+
+// attachTypeEnumValues fills the labels of an enum resolved by its catalogue identity.
+func attachTypeEnumValues(catalogue *sqlmodel.Catalogue, sqlType *sqlmodel.SQLType) {
+	if sqlType.Category != sqlmodel.TypeCategoryEnum {
+		return
+	}
+	schema := catalogue.Schemas[sqlType.Schema]
+	if schema != nil {
+		if enum := schema.Enums[sqlType.EngineName]; enum != nil {
 			sqlType.EnumValues = enum.Values
 		}
 	}

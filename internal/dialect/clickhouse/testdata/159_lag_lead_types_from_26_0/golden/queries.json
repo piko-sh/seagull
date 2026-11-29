@@ -1,0 +1,66 @@
+[
+  {
+    "Command": "many",
+    "Filename": "readings.sql",
+    "Line": 1,
+    "Name": "Neighbours",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "readings",
+            "Schema": "default"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "UInt32",
+          "Unsigned": true,
+          "Width": 32
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "readings",
+        "SourceTable": "readings"
+      },
+      {
+        "Name": "previous_value",
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "Int32",
+          "Width": 32
+        }
+      },
+      {
+        "Name": "next_value",
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "Int32",
+          "Width": 32
+        }
+      },
+      {
+        "Name": "previous_spare",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "Int32",
+          "Nullable": true,
+          "Width": 32
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "ResultShape": {
+      "Named": [
+        0
+      ]
+    },
+    "RowShape": {
+      "ItemsShapeRows": true
+    },
+    "SQL": "-- sgl.query(name: Neighbours, command: many)\nSELECT\n    id,\n    LAG(value) OVER (ORDER BY id) AS previous_value,\n    lead(value, 1, -1) OVER (ORDER BY id) AS next_value,\n    lag(spare) OVER (ORDER BY id) AS previous_spare\nFROM readings\nORDER BY id;",
+    "Template": "SELECT\\n    ⟨c0:id⟩,\\n    ⟨c1 aliased:LAG(value) OVER (ORDER BY id)⟩ AS previous_value,\\n    ⟨c2 aliased:lead(value, 1, -1) OVER (ORDER BY id)⟩ AS next_value,\\n    ⟨c3 aliased:lag(spare) OVER (ORDER BY id)⟩ AS previous_spare\\nFROM readings\\nORDER BY id;"
+  }
+]

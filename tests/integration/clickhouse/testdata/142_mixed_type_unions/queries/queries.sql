@@ -6,11 +6,6 @@ SELECT narrow, short FROM (
 )
 ORDER BY narrow, short;
 
--- sgl.query(NoCommonType, many)
-SELECT total AS wide FROM readings
-UNION ALL
-SELECT offset_value FROM readings;
-
 -- sgl.query(Extremes, many)
 SELECT greatest(count, delta) AS biggest, least(total, small) AS smallest, greatest(total, offset_value) AS widest
 FROM readings

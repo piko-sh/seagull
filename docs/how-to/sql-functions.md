@@ -10,7 +10,7 @@ order: 600
 
 # Declare SQL functions in migrations
 
-Define a SQL function in a migration so the analyser can use its signature when typing calls. This PostgreSQL example combines a scalar price function with a table-valued haul function.
+Seagull can type a call to your own SQL function only if it knows the function's signature, so define the function in a migration where the analyser reads it. This PostgreSQL guide combines a scalar price function with a table-valued haul function.
 
 ## Declare the signature and body in a migration
 
@@ -27,7 +27,7 @@ LANGUAGE sql STABLE
 AS $$ SELECT species, weight_grams FROM catches WHERE boat = boat_name $$;
 ```
 
-`STRICT` gives the scalar function NULL-on-NULL behaviour. `RETURNS TABLE` gives the second function named result columns. Put a representative call in a query file:
+`STRICT` makes the scalar function return NULL when any argument is NULL, and `RETURNS TABLE` gives the second function named result columns that a query can select. Put a representative call in a query file:
 
 ```sql
 -- sgl.query(BoatHaul, many)
@@ -53,7 +53,7 @@ Run `sgl generate`, apply the migrations to PostgreSQL, and construct `store.New
 	return nil
 ```
 
-When a declaration or body leaves behaviour unclear, add a migration `readonly:` assertion only if you know the function’s data access. For functions implemented outside migrations, [register custom metadata](custom-functions.md).
+If a declaration or body leaves the function’s data access unclear, add a migration `readonly:` assertion, but only when you know what the function does. For functions implemented outside migrations, [register custom metadata](custom-functions.md).
 
 ## Check the functions on PostgreSQL
 
@@ -64,7 +64,7 @@ cd examples/postgres/030_functions_in_migrations
 go test .
 ```
 
-Set `SGL_EXAMPLE_DSN` to a disposable database before running this server-backed test; without it, the test skips. See [running examples](run-examples.md) for connection setup.
+Set `SGL_EXAMPLE_DSN` to a disposable database before you run this server-backed test, because the test skips without it. See [running examples](run-examples.md) for connection setup.
 
 The complete example produces:
 
@@ -81,8 +81,8 @@ BoatHaul     on the reader: the Kittiwake's haul
 
 ## Declare data access accurately
 
-Data access controls replica routing, independently of volatility. A function that writes uses the writer; a VOLATILE function that only reads can use the reader. Nullability follows the declaration and inferred body where supported. Keep procedural bodies intact and let the dialect’s lexical rules split the migration.
+Seagull routes a query by what its functions do to data, regardless of their volatility. A function that writes uses the writer, and a VOLATILE function that only reads can use the reader. Nullability follows the declaration and, where supported, the inferred body. Keep procedural bodies intact and let the dialect’s lexical rules split the migration.
 
-When the declaration says nothing about data access, Seagull reads the body. Every statement of a SQL body counts, not only the last: a body that deletes, inserts or updates before its final `SELECT` writes, and so does one that reads a writing function in `FROM`, such as `SELECT * FROM write_audit()`. A procedural body writes when it holds `INSERT`, `UPDATE`, `DELETE`, `TRUNCATE`, `MERGE`, `CREATE`, `DROP` or `ALTER`, runs dynamic SQL with `EXECUTE`, or starts a statement with `CALL`, `COPY`, `REFRESH MATERIALIZED VIEW`, `LOCK`, `NOTIFY`, `GRANT`, `REVOKE`, `VACUUM`, `REINDEX`, `CLUSTER`, `IMPORT FOREIGN SCHEMA`, `COMMENT ON` or `SECURITY LABEL`; a column named `comment`, `lock`, `call` or `copy` does not count. If such a function only reads, declare it `STABLE` or `IMMUTABLE`, or put `-- sgl.migration(readonly: true)` directly above its `CREATE FUNCTION`; the directive applies to that statement alone, not to other overloads of the same name.
+When the declaration says nothing about data access, Seagull reads the body. Every statement of a SQL body counts, not only the last, and a procedural body that runs dynamic SQL or a writing statement counts as a writer. [Reader and writer routing](../reference/directives.md#reader-and-writer-routing) lists the statements that count. If such a function only reads, declare it `STABLE` or `IMMUTABLE`, or put `-- sgl.migration(readonly: true)` directly above its `CREATE FUNCTION`, which applies to that statement alone, not to other overloads of the same name.
 
-See the [directives reference](../reference/directives.md) for the complete contract. The [example browser](https://seagull.sh/examples/) exposes other engine variants; use their actual SQL rather than changing only the dialect name.
+See the [directives reference](../reference/directives.md) for the complete contract. The [example browser](https://seagull.sh/examples/) has variants of this example for other engines, so copy their SQL rather than only changing the dialect name.

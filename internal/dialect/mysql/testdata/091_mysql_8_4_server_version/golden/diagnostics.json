@@ -1,0 +1,35 @@
+[
+  {
+    "Code": "Q063",
+    "Column": 17,
+    "EndColumn": 59,
+    "EndLine": 4,
+    "Filename": "001_schema.up.sql",
+    "Line": 4,
+    "Message": "MySQL 8.4 ignores a REFERENCES clause in a column definition and creates no foreign key; declare it as a table constraint, FOREIGN KEY (harbour) REFERENCES harbours (id)",
+    "Origin": "migration",
+    "Severity": "warning"
+  },
+  {
+    "Code": "Q063",
+    "Column": 14,
+    "EndColumn": 33,
+    "EndLine": 5,
+    "Filename": "001_schema.up.sql",
+    "Line": 5,
+    "Message": "MySQL 8.4 ignores a REFERENCES clause in a column definition and creates no foreign key; declare it as a table constraint, FOREIGN KEY (home) REFERENCES harbours (...), listing the referenced columns",
+    "Origin": "migration",
+    "Severity": "warning"
+  },
+  {
+    "Code": "Q063",
+    "Column": 41,
+    "EndColumn": 73,
+    "EndLine": 8,
+    "Filename": "001_schema.up.sql",
+    "Line": 8,
+    "Message": "MySQL 8.4 ignores a REFERENCES clause in a column definition and creates no foreign key; declare it as a table constraint, FOREIGN KEY (winter) REFERENCES missing_harbours (id)",
+    "Origin": "migration",
+    "Severity": "warning"
+  }
+]

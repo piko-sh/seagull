@@ -1,0 +1,4 @@
+{
+  "description": "ClickHouse 26.8 takes index, constraint and projection as column names written in backticks inside CREATE TABLE beside real INDEX, CONSTRAINT and PROJECTION declarations, and written unquoted in ALTER TABLE ... ADD COLUMN and in a select list, so Seagull accepts each and types the columns.",
+  "expectedDiagnosticCount": 0
+}

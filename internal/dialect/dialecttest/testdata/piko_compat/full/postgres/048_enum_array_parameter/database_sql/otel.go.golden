@@ -2,7 +2,7 @@
 
 package generated
 
-var queryNameMap = map[string]string{filtercolours: "FilterColours"}
+var queryNameMap = map[string]string{filterColours: "FilterColours"}
 
 func QueryNameResolver(query string) string {
 	return queryNameMap[query]

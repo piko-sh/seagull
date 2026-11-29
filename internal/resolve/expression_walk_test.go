@@ -109,18 +109,16 @@ func TestPreorderLeavesOutLambdaBindingsAndNeedsNoRecursion(t *testing.T) {
 func TestPreorderWalksSharedLambdaBindingsInLinearTime(t *testing.T) {
 	t.Parallel()
 
-	walk := func(depth int) func() {
-		expression := reduceChain(depth)
-		return func() {
-			nodes := 0
-			for range preorder(expression) {
-				nodes++
-			}
-			require.Equal(t, 3*depth+1, nodes)
+	walk := func(depth int) int {
+		nodes := 0
+		for range preorder(reduceChain(depth)) {
+			nodes++
 		}
+		require.Equal(t, 3*depth+1, nodes)
+		return nodes
 	}
 
-	scaling.Linear(t, walk(1_000), walk(4_000))
+	scaling.LinearCount(t, walk(1_000), walk(4_000))
 }
 
 func TestPreorderStopsWhenTheLoopEnds(t *testing.T) {

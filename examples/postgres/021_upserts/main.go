@@ -16,9 +16,9 @@
 // oppression. We built this to empower people, not to enable those who would
 // strip others of their rights and dignity.
 
-// Command 021_upserts applies its migrations to a PostgreSQL database, then runs the
-// example in example.go: deliveries are booked with INSERT ... ON CONFLICT DO UPDATE, and
-// new items are added with ON CONFLICT DO NOTHING.
+// Command 021_upserts applies its migrations to a PostgreSQL database and runs the
+// example in example.go to book deliveries with INSERT ... ON CONFLICT DO UPDATE and add
+// new items with ON CONFLICT DO NOTHING.
 //
 // Run it with `go run . -dsn postgres://user:password@localhost:5432/example`, or set
 // DATABASE_URL instead of passing -dsn. Give it an empty database of its own, as the

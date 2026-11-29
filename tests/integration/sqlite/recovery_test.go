@@ -37,7 +37,7 @@ func TestSQLiteRepairResumesADirtyMigration(t *testing.T) {
 	content := []byte("CREATE TABLE boats (id INTEGER PRIMARY KEY);\nCREATE TABLE harbours (id INTEGER PRIMARY KEY);\n")
 	files := fstest.MapFS{"migrations/0001_boats.up.sql": {Data: content}}
 	for _, statement := range []string{
-		legacyHistoryDDL,
+		historyDDL,
 		"INSERT INTO sgl_migrations (version, name, checksum, duration_ms, last_statement, dirty) VALUES (1, 'boats', '" + harness.ChecksumOf(content) + "', 0, 0, 1)",
 		"CREATE TABLE boats (id INTEGER PRIMARY KEY)",
 	} {
@@ -71,7 +71,7 @@ func TestSQLiteRepairMakesAnUnstartedDirtyMigrationPending(t *testing.T) {
 	content := []byte("CREATE TABLE boats (id INTEGER PRIMARY KEY);\nCREATE TABLE harbours (id INTEGER PRIMARY KEY);\n")
 	files := fstest.MapFS{"migrations/0001_boats.up.sql": {Data: content}}
 	for _, statement := range []string{
-		legacyHistoryDDL,
+		historyDDL,
 		"INSERT INTO sgl_migrations (version, name, checksum, duration_ms, last_statement, dirty) VALUES (1, 'boats', 'an older file', 0, 1, 1)",
 	} {
 		_, err := database.ExecContext(ctx, statement)

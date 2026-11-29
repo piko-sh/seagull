@@ -44,6 +44,9 @@ func run() error {
 	connection.SetMaxOpenConns(1)
 	ctx := context.Background()
 	queries := db.New(connection)
+	if err := checkFloat32Bits(ctx, queries); err != nil {
+		return err
+	}
 	values := []float64{math.SmallestNonzeroFloat64, -math.SmallestNonzeroFloat64, float64(math.SmallestNonzeroFloat32), -float64(math.SmallestNonzeroFloat32), 1, math.MaxFloat64, 0}
 	for _, value := range values {
 		if err := queries.AddFloat(ctx, value); err != nil {
@@ -151,4 +154,20 @@ func run() error {
 		}
 	}
 	return json.NewEncoder(os.Stdout).Encode("ok")
+}
+
+func checkFloat32Bits(ctx context.Context, queries *db.Queries) error {
+	for id, word := range []uint32{0, 1, 1 << 31, 0x7f800001, 0x7fa12345, 0xff800123, 0x7fc00123, 0x7f800000, 0xff800000} {
+		if err := queries.AddExactFloat32(ctx, db.AddExactFloat32Params{ID: uint32(id), Value: math.Float32frombits(word)}); err != nil {
+			return fmt.Errorf("store Float32 %08x: %w", word, err)
+		}
+		row, err := queries.ReadExactFloat32Bits(ctx, uint32(id))
+		if err != nil {
+			return fmt.Errorf("read Float32 %08x: %w", word, err)
+		}
+		if row.Bits != word {
+			return fmt.Errorf("Float32 %08x stored as %08x", word, row.Bits)
+		}
+	}
+	return nil
 }

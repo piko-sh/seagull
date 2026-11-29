@@ -126,13 +126,15 @@ func templateBindingProblems(info *dialect.Info, query *sqlmodel.AnalysedQuery, 
 	if err != nil {
 		return []string{fmt.Sprintf("query %s: %v", query.Name, err)}
 	}
-	if !slices.Equal(want, got) {
+	if !keepsWritten(query, want, got) {
 		return []string{fmt.Sprintf("query %s changed parameter identities or positions: want %q, got %q", query.Name, want, got)}
 	}
 	return nil
 }
 
-// sourceBindingTokens replaces original placeholders with parameter identities.
+// sourceBindingTokens replaces original placeholders with parameter identities. A slice
+// parameter's typed placeholder binds the whole slice, so its type reads inside the
+// dialect's slice type, as the template writes it.
 //
 // Takes info (*dialect.Info) which describes accepted forms.
 // Takes parameters ([]sqlmodel.QueryParameter) which holds declared parameters.
@@ -160,7 +162,11 @@ func sourceBindingTokens(info *dialect.Info, parameters []sqlmodel.QueryParamete
 			return nil, fmt.Errorf("source placeholder %q has no parameter", token.Raw)
 		}
 		highest = max(highest, parameters[index].Number)
-		result = append(result, bindingIdentity(index, reading.Type, info.Placeholders.Execution.TypeSeparator != ""))
+		annotation := reading.Type
+		if parameters[index].IsSlice && annotation != "" {
+			annotation = info.Lists.SliceType.Before + annotation + info.Lists.SliceType.After
+		}
+		result = append(result, bindingIdentity(index, annotation, info.Placeholders.Execution.TypeSeparator != ""))
 	}
 	return result, nil
 }

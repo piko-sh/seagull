@@ -17,7 +17,7 @@ type AddDishParams struct {
 }
 
 func (queries *Queries) AddDish(ctx context.Context, params AddDishParams) error {
-	_, err := queries.writer.ExecContext(ctx, addDishSQL, clickhouse.Named("p_id", sglClickHouseShapedValue(params.ID, sglClickHouseShapes[0])), clickhouse.Named("p_dish", sglClickHouseShapedValue(params.Dish, sglClickHouseShapes[1])), clickhouse.Named("p_price_pence", sglClickHouseShapedValue(params.PricePence, sglClickHouseShapes[0])))
+	_, err := queries.writer.ExecContext(ctx, addDishSQL, clickhouse.Named("p_id", sglClickHouseUnsignedValue(params.ID)), clickhouse.Named("p_dish", sglClickHouseTextValue(params.Dish)), clickhouse.Named("p_price_pence", sglClickHouseUnsignedValue(params.PricePence)))
 	return err
 }
 

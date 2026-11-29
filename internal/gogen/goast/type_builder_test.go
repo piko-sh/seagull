@@ -26,12 +26,12 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"seagull.sh/seagull/internal/sqlmodel"
+	"seagull.sh/seagull/internal/gomodel"
 )
 
 func TestImportTrackerBuiltinType(t *testing.T) {
 	tracker := NewImportTracker()
-	expression := tracker.AddType(sqlmodel.GoType{Name: "string"})
+	expression := tracker.AddType(gomodel.GoType{Name: "string"})
 
 	require.NotNil(t, expression)
 	assert.Empty(t, tracker.imports)
@@ -39,7 +39,7 @@ func TestImportTrackerBuiltinType(t *testing.T) {
 
 func TestImportTrackerExternalPackage(t *testing.T) {
 	tracker := NewImportTracker()
-	expression := tracker.AddType(sqlmodel.GoType{Package: "time", Name: "Time"})
+	expression := tracker.AddType(gomodel.GoType{Package: "time", Name: "Time"})
 
 	require.NotNil(t, expression)
 	assert.Contains(t, tracker.imports, "time")
@@ -47,7 +47,7 @@ func TestImportTrackerExternalPackage(t *testing.T) {
 
 func TestImportTrackerPointerType(t *testing.T) {
 	tracker := NewImportTracker()
-	expression := tracker.AddType(sqlmodel.GoType{Package: "time", Name: "*Time"})
+	expression := tracker.AddType(gomodel.GoType{Package: "time", Name: "*Time"})
 
 	require.NotNil(t, expression)
 	assert.Contains(t, tracker.imports, "time")
@@ -55,7 +55,7 @@ func TestImportTrackerPointerType(t *testing.T) {
 
 func TestImportTrackerTypedSliceRegistersElementPackage(t *testing.T) {
 	tracker := NewImportTracker()
-	expression := tracker.AddType(sqlmodel.GoType{Package: "github.com/google/uuid", Name: "[]UUID"})
+	expression := tracker.AddType(gomodel.GoType{Package: "github.com/google/uuid", Name: "[]UUID"})
 
 	require.NotNil(t, expression)
 	assert.Contains(t, tracker.imports, "github.com/google/uuid",
@@ -64,7 +64,7 @@ func TestImportTrackerTypedSliceRegistersElementPackage(t *testing.T) {
 
 func TestImportTrackerSliceType(t *testing.T) {
 	tracker := NewImportTracker()
-	expression := tracker.AddType(sqlmodel.GoType{Name: "[]byte"})
+	expression := tracker.AddType(gomodel.GoType{Name: "[]byte"})
 
 	require.NotNil(t, expression)
 	assert.Empty(t, tracker.imports)
@@ -74,8 +74,8 @@ func TestImportTracker_DistinctPackagesSamePathBaseGetAliased(t *testing.T) {
 	t.Parallel()
 
 	tracker := NewImportTracker()
-	firstExpression := tracker.AddType(sqlmodel.GoType{Package: "github.com/google/uuid", Name: "UUID"})
-	secondExpression := tracker.AddType(sqlmodel.GoType{Package: "myapp/uuid", Name: "UUID"})
+	firstExpression := tracker.AddType(gomodel.GoType{Package: "github.com/google/uuid", Name: "UUID"})
+	secondExpression := tracker.AddType(gomodel.GoType{Package: "myapp/uuid", Name: "UUID"})
 
 	firstSelector, firstOk := firstExpression.(*ast.SelectorExpr)
 	require.True(t, firstOk, "first AddType should return SelectorExpr")
@@ -94,8 +94,8 @@ func TestImportTracker_SamePackageReturnsSameAlias(t *testing.T) {
 	t.Parallel()
 
 	tracker := NewImportTracker()
-	firstExpression := tracker.AddType(sqlmodel.GoType{Package: "github.com/google/uuid", Name: "UUID"})
-	secondExpression := tracker.AddType(sqlmodel.GoType{Package: "github.com/google/uuid", Name: "Nil"})
+	firstExpression := tracker.AddType(gomodel.GoType{Package: "github.com/google/uuid", Name: "UUID"})
+	secondExpression := tracker.AddType(gomodel.GoType{Package: "github.com/google/uuid", Name: "Nil"})
 
 	firstAlias := firstExpression.(*ast.SelectorExpr).X.(*ast.Ident).Name
 	secondAlias := secondExpression.(*ast.SelectorExpr).X.(*ast.Ident).Name
@@ -106,9 +106,9 @@ func TestImportTracker_NumericAliasContinuesIncrementing(t *testing.T) {
 	t.Parallel()
 
 	tracker := NewImportTracker()
-	tracker.AddType(sqlmodel.GoType{Package: "a/uuid", Name: "UUID"})
-	tracker.AddType(sqlmodel.GoType{Package: "b/uuid", Name: "UUID"})
-	thirdExpression := tracker.AddType(sqlmodel.GoType{Package: "c/uuid", Name: "UUID"})
+	tracker.AddType(gomodel.GoType{Package: "a/uuid", Name: "UUID"})
+	tracker.AddType(gomodel.GoType{Package: "b/uuid", Name: "UUID"})
+	thirdExpression := tracker.AddType(gomodel.GoType{Package: "c/uuid", Name: "UUID"})
 
 	thirdAlias := thirdExpression.(*ast.SelectorExpr).X.(*ast.Ident).Name
 	assert.Equal(t, "uuid3", thirdAlias, "third collision keeps incrementing")
@@ -156,24 +156,24 @@ func TestPlannedImportTrackerWritesThePlannedQualifiers(t *testing.T) {
 		"example.com/go-type":         "type_",
 		"github.com/jackc/pgx/v5":     "pgx",
 	})
-	fields := []sqlmodel.GoField{
-		{Name: "Note", Type: sqlmodel.GoType{Package: "gopkg.in/guregu/null.v4", Name: "String"}},
-		{Name: "Price", Type: sqlmodel.GoType{Package: "github.com/Rhymond/go-money", Name: "*Money"}},
-		{Name: "ID", Type: sqlmodel.GoType{Package: "github.com/google/uuid", Name: "UUID"}},
-		{Name: "Other", Type: sqlmodel.GoType{Package: "example.com/other/uuid", Name: "UUID"}},
-		{Name: "Kind", Type: sqlmodel.GoType{Package: "example.com/go-type", Name: "Kind"}},
-		{Name: "Rows", Type: sqlmodel.GoType{Package: "github.com/jackc/pgx/v5", Name: "Rows"}},
-		{Name: "Extra", Type: sqlmodel.GoType{Package: "example.com/money", Name: "Coin"}},
+	fields := []gomodel.GoField{
+		{Name: "Note", Type: gomodel.GoType{Package: "gopkg.in/guregu/null.v4", Name: "String"}},
+		{Name: "Price", Type: gomodel.GoType{Package: "github.com/Rhymond/go-money", Name: "*Money"}},
+		{Name: "ID", Type: gomodel.GoType{Package: "github.com/google/uuid", Name: "UUID"}},
+		{Name: "Other", Type: gomodel.GoType{Package: "example.com/other/uuid", Name: "UUID"}},
+		{Name: "Kind", Type: gomodel.GoType{Package: "example.com/go-type", Name: "Kind"}},
+		{Name: "Rows", Type: gomodel.GoType{Package: "github.com/jackc/pgx/v5", Name: "Rows"}},
+		{Name: "Extra", Type: gomodel.GoType{Package: "example.com/money", Name: "Coin"}},
 	}
 	declaration := &ast.GenDecl{
 		Tok: token.TYPE,
 		Specs: []ast.Spec{&ast.TypeSpec{
 			Name: ast.NewIdent("Row"),
-			Type: tracker.AddType(sqlmodel.NewGoStruct(fields)),
+			Type: tracker.AddType(gomodel.NewGoStruct(fields)),
 		}},
 	}
 
-	content, err := FormatFileWithAST("generated", tracker, []ast.Decl{declaration})
+	content, err := FormatFileWithAST("generated", tracker, []ast.Decl{declaration}, false)
 	require.NoError(t, err)
 	source := string(content)
 
@@ -202,8 +202,8 @@ func TestPlannedImportTrackerKeepsOneQualifierPerPath(t *testing.T) {
 	t.Parallel()
 
 	tracker := NewPlannedImportTracker(map[string]string{"github.com/google/uuid": "uuid3"})
-	first := tracker.AddType(sqlmodel.GoType{Package: "github.com/google/uuid", Name: "UUID"})
-	second := tracker.AddType(sqlmodel.GoType{Package: "github.com/google/uuid", Name: "NullUUID"})
+	first := tracker.AddType(gomodel.GoType{Package: "github.com/google/uuid", Name: "UUID"})
+	second := tracker.AddType(gomodel.GoType{Package: "github.com/google/uuid", Name: "NullUUID"})
 
 	require.Equal(t, "uuid3", first.(*ast.SelectorExpr).X.(*ast.Ident).Name)
 	require.Equal(t, "uuid3", second.(*ast.SelectorExpr).X.(*ast.Ident).Name)

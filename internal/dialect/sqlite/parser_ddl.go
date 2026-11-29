@@ -29,8 +29,8 @@ import (
 )
 
 const (
-	// maxTypeModifiers is how many modifiers a type name takes: a length, or a precision and
-	// a scale.
+	// maxTypeModifiers is how many modifiers a type name takes, either a length or a
+	// precision and a scale.
 	maxTypeModifiers = 2
 )
 
@@ -90,9 +90,9 @@ type tableBodyResult struct {
 //
 // Takes engine (*Dialect) which provides type normalisation.
 //
-// Returns *ast.CatalogueMutation which describes the table to create.
+// Returns *ast.SchemaChange which describes the table to create.
 // Returns error when the statement is malformed.
-func (p *parser) parseCreateTable(engine *Dialect) (*ast.CatalogueMutation, error) {
+func (p *parser) parseCreateTable(engine *Dialect) (*ast.SchemaChange, error) {
 	tableName, ifNotExists, err := p.parseCreateTableHeader()
 	if err != nil {
 		return nil, err
@@ -128,17 +128,16 @@ func (p *parser) parseCreateTable(engine *Dialect) (*ast.CatalogueMutation, erro
 	widenRowidAlias(&body, isWithoutRowID)
 	widenStrictIntegers(&body, isStrict)
 
-	mutation := ast.NewCatalogueMutation(
-		ast.MutationCreateTable,
-		"",
-		tableName,
-		ast.WithColumns(body.columns),
-		ast.WithPrimaryKey(body.primaryKey),
-		ast.WithConstraints(body.constraints),
-		ast.WithWithoutRowID(isWithoutRowID),
-		ast.WithIfNotExists(ifNotExists),
-	)
-	mutation.KeyNames, mutation.AttributeNames = p.takeDeclaredNames()
+	table := ast.NewCreateTable(sqlmodel.TableName{Schema: "", Name: tableName})
+	table.Columns = body.columns
+	table.Constraints = body.constraints
+	table.IfNotExists = ifNotExists
+	table.IndexScope = ast.IndexNamesBesideRelations
+	table.IsWithoutRowID = isWithoutRowID
+	table.PrimaryKey = body.primaryKey
+	mutation := ast.NewSchemaChange(table)
+	table.KeyNames, table.AttributeNames = p.takeDeclaredNames()
+	table.ReadingClauses = p.takeReadingClauses()
 	return mutation, nil
 }
 
@@ -148,22 +147,25 @@ func (p *parser) parseCreateTable(engine *Dialect) (*ast.CatalogueMutation, erro
 // Takes tableName (string) which is the table's name.
 // Takes ifNotExists (bool) which is true when the statement said IF NOT EXISTS.
 //
-// Returns *ast.CatalogueMutation which describes the table to create.
+// Returns *ast.SchemaChange which describes the table to create.
 // Returns error when the query is malformed.
-func (p *parser) parseCreateTableAs(tableName string, ifNotExists bool) (*ast.CatalogueMutation, error) {
+func (p *parser) parseCreateTableAs(tableName string, ifNotExists bool) (*ast.SchemaChange, error) {
 	definition, unanalysed, err := p.analyseViewBody(nil, "table")
 	if err != nil {
 		return nil, err
 	}
-	mutation := ast.NewCatalogueMutation(ast.MutationCreateTable, "", tableName, ast.WithIfNotExists(ifNotExists))
-	mutation.ViewDefinition = definition
+	table := ast.NewCreateTable(sqlmodel.TableName{Schema: "", Name: tableName})
+	table.IfNotExists = ifNotExists
+	table.IndexScope = ast.IndexNamesBesideRelations
+	mutation := ast.NewSchemaChange(table)
+	table.Definition = definition
 	mutation.UnanalysedParts = unanalysed
 	return mutation, nil
 }
 
 // parseTableOptions reads the options written after a CREATE TABLE body as SQLite reads
-// them: WITHOUT ROWID and STRICT, in either order, separated by commas, where the list
-// may open with a comma and an option may be repeated.
+// them. These are WITHOUT ROWID and STRICT, in either order, separated by commas, where
+// the list may open with a comma and an option may be repeated.
 //
 // Returns tableOptions which holds the options read.
 // Returns error when an option is not WITHOUT ROWID or STRICT, or a comma is not followed
@@ -221,7 +223,7 @@ func (p *parser) parseCreateTableHeader() (string, bool, error) {
 		return "", false, err
 	}
 
-	ifNotExists, err := p.matchIfNotExists()
+	ifNotExists, err := p.MatchIfNotExists()
 	if err != nil {
 		return "", false, err
 	}
@@ -233,34 +235,6 @@ func (p *parser) parseCreateTableHeader() (string, bool, error) {
 		return "", false, dialectkit.NewParseError(p.Tokens[p.Position-1], dialectkit.ReservedNameMessage(word, "table"))
 	}
 	return tableName, ifNotExists, nil
-}
-
-// matchIfNotExists consumes an optional IF NOT EXISTS clause.
-//
-// Returns bool which is true when the clause was present.
-// Returns error when IF is not followed by NOT EXISTS.
-func (p *parser) matchIfNotExists() (bool, error) {
-	if !p.MatchKeyword(keywordIF) {
-		return false, nil
-	}
-	if err := p.expectKeywordSequence(keywordNOT, keywordEXISTS); err != nil {
-		return false, err
-	}
-	return true, nil
-}
-
-// matchIfExists consumes an optional IF EXISTS clause.
-//
-// Returns bool which is true when the clause was present.
-// Returns error when IF is not followed by EXISTS.
-func (p *parser) matchIfExists() (bool, error) {
-	if !p.MatchKeyword(keywordIF) {
-		return false, nil
-	}
-	if _, err := p.ExpectKeyword(keywordEXISTS); err != nil {
-		return false, err
-	}
-	return true, nil
 }
 
 // parseCreateTableBody parses the parenthesised body of a CREATE TABLE statement, from
@@ -460,17 +434,26 @@ func (p *parser) parseOneColumnConstraint(column *sqlmodel.Column) (handled bool
 
 	if p.MatchKeyword(keywordUNIQUE) {
 		p.recordColumnName(&p.keyNames)
+		p.columnConstraints = append(p.columnConstraints, sqlmodel.Constraint{Name: p.columnConstraintName,
+			Kind: sqlmodel.ConstraintUnique, Columns: []string{column.Name}, ForeignTable: "", ForeignColumns: nil,
+			Origin: sqlmodel.MigrationOrigin{}})
 		return true, primaryKeyNone, p.skipConflictClause()
 	}
 
 	if p.MatchKeyword(keywordCHECK) {
 		p.recordNamedColumnConstraint(column.Name, sqlmodel.ConstraintCheck)
-		return true, primaryKeyNone, p.skipParenthesised()
+		body, err := p.collectParenthesised()
+		p.readingClauses = append(p.readingClauses, ast.ReadingClause{
+			Name:   p.columnConstraintName,
+			Column: column.Name,
+			Reads:  expressionReads(body),
+		})
+		return true, primaryKeyNone, err
 	}
 
 	if p.MatchKeyword("DEFAULT") {
 		column.HasDefault = true
-		p.recordColumnName(&p.attributeNames)
+		p.recordAttributeName(column.Name)
 		return true, primaryKeyNone, p.skipDefaultValue()
 	}
 
@@ -480,7 +463,7 @@ func (p *parser) parseOneColumnConstraint(column *sqlmodel.Column) (handled bool
 // parsePrimaryKeyColumnConstraint consumes the body of an inline PRIMARY KEY column
 // constraint.
 //
-// The key is not marked defaulted or NOT NULL here: only the rowid alias is both, which
+// The key is not marked defaulted or NOT NULL here. Only the rowid alias is both, which
 // widenRowidAlias decides once the whole table is read, and only a WITHOUT ROWID or
 // STRICT table's key is NOT NULL, which markPrimaryKeyNotNull applies, so a TEXT or INT
 // primary key of a rowid table may hold NULL and still requires a value on INSERT.
@@ -516,7 +499,7 @@ func (p *parser) parsePrimaryKeyColumnConstraint() (primaryKeyOrder, error) {
 // Returns err (error) which is non-nil when the constraint is malformed.
 func (p *parser) parseSecondaryColumnConstraint(column *sqlmodel.Column) (handled bool, primaryKey primaryKeyOrder, err error) {
 	if p.MatchKeyword(keywordCOLLATE) {
-		p.recordColumnName(&p.attributeNames)
+		p.recordAttributeName(column.Name)
 		_, err = p.parseIdentifierOrKeyword()
 		return true, primaryKeyNone, err
 	}
@@ -532,6 +515,7 @@ func (p *parser) parseSecondaryColumnConstraint(column *sqlmodel.Column) (handle
 	}
 
 	if p.IsKeyword("GENERATED", keywordAS) {
+		p.recordAttributeName(column.Name)
 		return true, primaryKeyNone, p.parseGeneratedColumnBody(column)
 	}
 
@@ -567,15 +551,36 @@ func (p *parser) recordColumnName(names *[]string) {
 	}
 }
 
+// recordAttributeName keeps the name a CONSTRAINT clause gives the DEFAULT, COLLATE or
+// generated expression that follows it, when it gives one, with the column it belongs to.
+//
+// Takes columnName (string) which is the column the clause belongs to.
+func (p *parser) recordAttributeName(columnName string) {
+	if p.columnConstraintName != "" {
+		p.attributeNames = append(p.attributeNames, ast.ColumnClauseName{Name: p.columnConstraintName, Column: columnName})
+	}
+}
+
 // takeDeclaredNames returns the key and attribute names the definitions read so far give,
 // and forgets them.
 //
 // Returns keys ([]string) which holds the primary key and unique constraint names.
-// Returns attributes ([]string) which holds the DEFAULT and COLLATE names.
-func (p *parser) takeDeclaredNames() (keys []string, attributes []string) {
+// Returns attributes ([]ast.ColumnClauseName) which holds the DEFAULT, COLLATE and
+// generated expression names, with their columns.
+func (p *parser) takeDeclaredNames() (keys []string, attributes []ast.ColumnClauseName) {
 	keys, attributes = p.keyNames, p.attributeNames
 	p.keyNames, p.attributeNames = nil, nil
 	return keys, attributes
+}
+
+// takeReadingClauses returns the checks, foreign keys and generated columns the
+// definitions read so far declare, with the columns each reads, and forgets them.
+//
+// Returns []ast.ReadingClause which holds them in order.
+func (p *parser) takeReadingClauses() []ast.ReadingClause {
+	clauses := p.readingClauses
+	p.readingClauses = nil
+	return clauses
 }
 
 // takeColumnConstraints returns the named constraints the column definitions read so far
@@ -605,16 +610,18 @@ func (p *parser) parseGeneratedColumnBody(column *sqlmodel.Column) error {
 	if _, err := p.ExpectKeyword(keywordAS); err != nil {
 		return err
 	}
-	if err := p.skipParenthesised(); err != nil {
+	body, err := p.collectParenthesised()
+	if err != nil {
 		return err
 	}
+	p.readingClauses = append(p.readingClauses, ast.ReadingClause{Name: "", Column: column.Name, Reads: expressionReads(body)})
 	column.IsGenerated = true
 	column.GeneratedKind = p.parseGeneratedKind()
 	return nil
 }
 
-// skipConflictClause consumes an optional ON CONFLICT clause and the resolution it names:
-// ROLLBACK, ABORT, FAIL, IGNORE or REPLACE.
+// skipConflictClause consumes an optional ON CONFLICT clause and the resolution it names,
+// which is ROLLBACK, ABORT, FAIL, IGNORE or REPLACE.
 //
 // Returns error when ON is not followed by CONFLICT and a resolution.
 func (p *parser) skipConflictClause() error {
@@ -653,12 +660,12 @@ func (p *parser) parseTypeName() (string, []int, error) {
 	return strings.Join(parts, " "), modifiers, err
 }
 
-// parseTypeModifiers consumes the parenthesised modifiers attached to a type name, as
-// SQLite writes them: one or two numbers, each with an optional sign, as in VARCHAR(255)
-// or DECIMAL(10, -2).
+// parseTypeModifiers consumes the parenthesised modifiers attached to a type name. SQLite
+// writes one or two numbers, each with an optional sign, as in VARCHAR(255) or
+// DECIMAL(10, -2).
 //
 // Returns []int which holds one value per modifier, in order, so a precision and a scale
-// keep their places; nil when the type has no modifiers.
+// keep their places, or nil when the type has no modifiers.
 // Returns error when a modifier is not a number, or the list is not closed after one or
 // two modifiers.
 func (p *parser) parseTypeModifiers() ([]int, error) {
@@ -689,7 +696,7 @@ func (p *parser) parseTypeModifiers() ([]int, error) {
 	return modifiers, nil
 }
 
-// parseTypeModifier consumes one type modifier: a number with an optional + or - sign. A
+// parseTypeModifier consumes one type modifier, a number with an optional + or - sign. A
 // modifier whose magnitude passes dialectkit.MaxTypeModifier is held at it.
 //
 // Returns int which is the modifier's value.
@@ -855,9 +862,11 @@ func (p *parser) parseUniqueConstraint(constraintName string) ([]string, *sqlmod
 // Returns error when the parenthesised CHECK expression is missing or unmatched, or the
 // conflict clause after it is malformed.
 func (p *parser) parseCheckConstraint(constraintName string) ([]string, *sqlmodel.Constraint, error) {
-	if err := p.skipParenthesised(); err != nil {
+	body, err := p.collectParenthesised()
+	if err != nil {
 		return nil, nil, err
 	}
+	p.readingClauses = append(p.readingClauses, ast.ReadingClause{Name: constraintName, Column: "", Reads: expressionReads(body)})
 	if err := p.skipConflictClause(); err != nil {
 		return nil, nil, err
 	}
@@ -893,6 +902,7 @@ func (p *parser) parseForeignKeyConstraint(constraintName string) ([]string, *sq
 	if err != nil {
 		return nil, nil, err
 	}
+	p.readingClauses = append(p.readingClauses, ast.ReadingClause{Name: constraintName, Column: "", Reads: columns})
 	return nil, &sqlmodel.Constraint{
 		Name:           constraintName,
 		Kind:           sqlmodel.ConstraintForeignKey,
@@ -903,8 +913,8 @@ func (p *parser) parseForeignKeyConstraint(constraintName string) ([]string, *sq
 	}, nil
 }
 
-// parseForeignKeyTarget parses what follows the REFERENCES of a foreign key: the parent
-// table, its optional column list, and the actions and deferral that may follow.
+// parseForeignKeyTarget parses what follows the REFERENCES of a foreign key. That is the
+// parent table, its optional column list, and the actions and deferral that may follow.
 //
 // Returns string which is the referenced table name.
 // Returns []string which lists the referenced column names.
@@ -928,8 +938,8 @@ func (p *parser) parseForeignKeyTarget() (string, []string, error) {
 }
 
 // skipForeignKeyActions consumes the clauses that may follow a foreign key's parent
-// table: ON DELETE, ON UPDATE or ON INSERT with an action, MATCH with a name, and then
-// the deferral.
+// table. These are ON DELETE, ON UPDATE or ON INSERT with an action, MATCH with a name,
+// and then the deferral.
 //
 // Returns error when a clause is malformed.
 func (p *parser) skipForeignKeyActions() error {
@@ -953,7 +963,7 @@ func (p *parser) skipForeignKeyActions() error {
 }
 
 // skipForeignKeyAction consumes the action a foreign key takes when its parent row
-// changes: SET NULL, SET DEFAULT, CASCADE, RESTRICT or NO ACTION.
+// changes, one of SET NULL, SET DEFAULT, CASCADE, RESTRICT or NO ACTION.
 //
 // Returns error when no action is written.
 func (p *parser) skipForeignKeyAction() error {
@@ -1029,8 +1039,8 @@ func (p *parser) parseColumnList() ([]string, error) {
 
 // skipColumnIndexModifiers consumes any per-column index modifiers (ASC / DESC / COLLATE
 // <name>) following a column name, in any order. COLLATE is followed by a collation-name
-// identifier which must also be consumed; leaving it behind would make the caller read
-// the collation name as a phantom column.
+// identifier which must also be consumed, because leaving it behind would make the caller
+// read the collation name as a phantom column.
 //
 // Returns error when COLLATE names no collation.
 func (p *parser) skipColumnIndexModifiers() error {
@@ -1047,8 +1057,9 @@ func (p *parser) skipColumnIndexModifiers() error {
 	}
 }
 
-// skipDefaultValue consumes the value that follows DEFAULT: a parenthesised expression, a
-// literal, a name, or a number, string, blob, NULL or current time with a sign.
+// skipDefaultValue consumes the value that follows DEFAULT. That is a parenthesised
+// expression, a literal, a name, or a number, string, blob, NULL or current time with a
+// sign.
 //
 // Returns error when no value follows DEFAULT, or a parenthesised default expression is
 // unmatched.
@@ -1080,14 +1091,14 @@ func (p *parser) skipDefaultValue() error {
 
 // parseDropTable parses a DROP TABLE statement.
 //
-// Returns *ast.CatalogueMutation which describes the table to drop.
+// Returns *ast.SchemaChange which describes the table to drop.
 // Returns error when the statement is malformed.
-func (p *parser) parseDropTable() (*ast.CatalogueMutation, error) {
+func (p *parser) parseDropTable() (*ast.SchemaChange, error) {
 	if err := p.expectKeywordSequence(keywordDROP, keywordTABLE); err != nil {
 		return nil, err
 	}
 
-	ifExists, err := p.matchIfExists()
+	ifExists, err := p.MatchIfExists()
 	if err != nil {
 		return nil, err
 	}
@@ -1097,16 +1108,16 @@ func (p *parser) parseDropTable() (*ast.CatalogueMutation, error) {
 		return nil, err
 	}
 
-	return ast.NewCatalogueMutation(ast.MutationDropTable, "", tableName, ast.WithIfExists(ifExists)), nil
+	return ast.NewDropTable(sqlmodel.TableName{Schema: "", Name: tableName}, ifExists), nil
 }
 
 // parseAlterTable parses an ALTER TABLE statement.
 //
 // Takes engine (*Dialect) which provides type normalisation for ADD COLUMN clauses.
 //
-// Returns *ast.CatalogueMutation which describes the alteration.
+// Returns *ast.SchemaChange which describes the alteration.
 // Returns error when the action is unsupported or the statement is malformed.
-func (p *parser) parseAlterTable(engine *Dialect) (*ast.CatalogueMutation, error) {
+func (p *parser) parseAlterTable(engine *Dialect) (*ast.SchemaChange, error) {
 	if err := p.expectKeywordSequence("ALTER", keywordTABLE); err != nil {
 		return nil, err
 	}
@@ -1140,9 +1151,9 @@ func (p *parser) parseAlterTable(engine *Dialect) (*ast.CatalogueMutation, error
 //
 // Takes tableName (string) which is the target table name.
 //
-// Returns *ast.CatalogueMutation which changes whether the column may hold NULL.
+// Returns *ast.SchemaChange which changes whether the column may hold NULL.
 // Returns error when the action is not SET NOT NULL or DROP NOT NULL.
-func (p *parser) parseAlterTableAlterColumn(tableName string) (*ast.CatalogueMutation, error) {
+func (p *parser) parseAlterTableAlterColumn(tableName string) (*ast.SchemaChange, error) {
 	p.MatchKeyword(keywordCOLUMN)
 	columnName, nameError := p.parseIdentifierOrKeyword()
 	if nameError != nil {
@@ -1160,13 +1171,13 @@ func (p *parser) parseAlterTableAlterColumn(tableName string) (*ast.CatalogueMut
 			return nil, err
 		}
 	}
-	return ast.NewCatalogueMutation(
-		ast.MutationAlterTableAlterColumn,
-		"",
-		tableName,
-		ast.WithColumnName(columnName),
-		ast.WithColumnNullability(nullable),
-	), nil
+	return ast.NewSchemaChange(&ast.AlterColumn{
+		AlterTableTarget: ast.AlterTable("", tableName),
+		Column:           columnName,
+		Action:           ast.SetNullability(nullable),
+		Placement:        ast.Placement{},
+		IfColumnExists:   false,
+	}), nil
 }
 
 // parseAlterTableAdd parses an ALTER TABLE ADD COLUMN action.
@@ -1174,40 +1185,63 @@ func (p *parser) parseAlterTableAlterColumn(tableName string) (*ast.CatalogueMut
 // Takes engine (*Dialect) which provides type normalisation.
 // Takes tableName (string) which is the target table name.
 //
-// Returns *ast.CatalogueMutation which describes the new column.
+// Returns *ast.SchemaChange which describes the new column.
 // Returns error when the column fails to parse.
-func (p *parser) parseAlterTableAdd(engine *Dialect, tableName string) (*ast.CatalogueMutation, error) {
+func (p *parser) parseAlterTableAdd(engine *Dialect, tableName string) (*ast.SchemaChange, error) {
 	if p.IsKeyword(keywordCONSTRAINT, keywordCHECK) {
 		return p.parseAlterTableAddCheck(tableName)
 	}
 	p.MatchKeyword(keywordCOLUMN)
-	column, _, _, columnError := p.parseColumnDefinition(engine)
+	column, primaryKey, _, columnError := p.parseColumnDefinition(engine)
 	if columnError != nil {
 		return nil, columnError
 	}
-	mutation := ast.NewCatalogueMutation(
-		ast.MutationAlterTableAddColumn,
-		"",
-		tableName,
-		ast.WithColumns([]sqlmodel.Column{column}),
-	)
-	mutation.KeyNames, mutation.AttributeNames = p.takeDeclaredNames()
-	if constraints := p.takeColumnConstraints(); len(constraints) > 0 {
-		mutation.AdditionalMutations = append(mutation.AdditionalMutations,
-			ast.NewCatalogueMutation(ast.MutationAlterTableAddConstraint, "", tableName, ast.WithConstraints(constraints)))
+	constraints := p.takeColumnConstraints()
+	if primaryKey != primaryKeyNone {
+		return nil, fmt.Errorf("SQLite cannot add the PRIMARY KEY column %s to an existing table", column.Name)
+	}
+	if slices.ContainsFunc(constraints, func(constraint sqlmodel.Constraint) bool { return constraint.Kind == sqlmodel.ConstraintUnique }) {
+		return nil, fmt.Errorf("SQLite cannot add the UNIQUE column %s to an existing table", column.Name)
+	}
+	added := &ast.AddColumn{
+		AlterTableTarget: ast.AlterTable("", tableName),
+		Columns:          []sqlmodel.Column{column},
+		KeyNames:         nil,
+		AttributeNames:   nil,
+		ReadingClauses:   nil,
+		Placement:        ast.Placement{},
+		IfNotExists:      false,
+	}
+	mutation := ast.NewSchemaChange(added)
+	added.KeyNames, added.AttributeNames = p.takeDeclaredNames()
+	added.ReadingClauses = p.takeReadingClauses()
+	if len(constraints) > 0 {
+		declared := ast.NewSchemaChange(&ast.AddConstraint{
+			AlterTableTarget: ast.AlterTable("", tableName),
+			Constraints:      constraints,
+			ConstraintName:   "",
+			Check:            "",
+			PrimaryKey:       nil,
+			ReadingClauses:   nil,
+			IndexScope:       ast.IndexNamesInSchema,
+			IfNotExists:      false,
+			FromDefinition:   true,
+		})
+		mutation.AdditionalMutations = append(mutation.AdditionalMutations, declared)
 	}
 	return mutation, nil
 }
 
 // parseAlterTableAddCheck parses an ALTER TABLE statement that adds a CHECK constraint.
 //
-// SQLite 3.53 accepts an optional CONSTRAINT name but no other kind of constraint here.
+// SQLite 3.53 accepts an optional CONSTRAINT name but no other kind of constraint here,
+// and refuses a name any constraint clause of the table already gives.
 //
 // Takes tableName (string) which is the target table name.
 //
-// Returns *ast.CatalogueMutation which adds the check.
+// Returns *ast.SchemaChange which adds the check.
 // Returns error when the constraint is not a CHECK or is malformed.
-func (p *parser) parseAlterTableAddCheck(tableName string) (*ast.CatalogueMutation, error) {
+func (p *parser) parseAlterTableAddCheck(tableName string) (*ast.SchemaChange, error) {
 	var constraintName string
 	if p.MatchKeyword(keywordCONSTRAINT) {
 		name, nameError := p.parseIdentifierOrKeyword()
@@ -1223,81 +1257,52 @@ func (p *parser) parseAlterTableAddCheck(tableName string) (*ast.CatalogueMutati
 	if err != nil {
 		return nil, err
 	}
-	return ast.NewCatalogueMutation(ast.MutationAlterTableAddConstraint, "", tableName,
-		ast.WithConstraints([]sqlmodel.Constraint{*constraint})), nil
-}
-
-// parseAlterTableRename parses an ALTER TABLE RENAME action covering both table rename
-// and column rename.
-//
-// Takes tableName (string) which is the target table name.
-//
-// Returns *ast.CatalogueMutation which describes the rename.
-// Returns error when the action is malformed.
-func (p *parser) parseAlterTableRename(tableName string) (*ast.CatalogueMutation, error) {
-	if p.MatchKeyword("TO") {
-		newName, nameError := p.parseIdentifierOrKeyword()
-		if nameError != nil {
-			return nil, nameError
-		}
-		return ast.NewCatalogueMutation(
-			ast.MutationAlterTableRenameTable,
-			"",
-			tableName,
-			ast.WithNewName(newName),
-		), nil
-	}
-
-	p.MatchKeyword(keywordCOLUMN)
-	oldName, oldError := p.parseIdentifierOrKeyword()
-	if oldError != nil {
-		return nil, oldError
-	}
-	if _, err := p.ExpectKeyword("TO"); err != nil {
-		return nil, err
-	}
-	newName, newError := p.parseIdentifierOrKeyword()
-	if newError != nil {
-		return nil, newError
-	}
-	return ast.NewCatalogueMutation(
-		ast.MutationAlterTableRenameColumn,
-		"",
-		tableName,
-		ast.WithColumnName(oldName),
-		ast.WithNewName(newName),
-	), nil
+	return ast.NewSchemaChange(&ast.AddConstraint{
+		AlterTableTarget: ast.AlterTable("", tableName),
+		Constraints:      []sqlmodel.Constraint{*constraint},
+		ConstraintName:   "",
+		Check:            "",
+		PrimaryKey:       nil,
+		ReadingClauses:   p.takeReadingClauses(),
+		IndexScope:       ast.IndexNamesInSchema,
+		IfNotExists:      false,
+		FromDefinition:   false,
+	}), nil
 }
 
 // parseAlterTableDrop parses an ALTER TABLE DROP COLUMN action.
 //
 // Takes tableName (string) which is the target table name.
 //
-// Returns *ast.CatalogueMutation which describes the column to drop.
+// Returns *ast.SchemaChange which describes the column to drop.
 // Returns error when the column name fails to parse.
-func (p *parser) parseAlterTableDrop(tableName string) (*ast.CatalogueMutation, error) {
+func (p *parser) parseAlterTableDrop(tableName string) (*ast.SchemaChange, error) {
 	if p.MatchKeyword(keywordCONSTRAINT) {
 		constraintName, nameError := p.parseIdentifierOrKeyword()
 		if nameError != nil {
 			return nil, nameError
 		}
-		mutation := ast.NewCatalogueMutation(ast.MutationAlterTableDropConstraint, "", tableName,
-			ast.WithConstraintName(constraintName))
-		mutation.RefusesUnknownConstraint = true
-		return mutation, nil
+		return ast.NewSchemaChange(&ast.DropConstraint{
+			AlterTableTarget:   ast.AlterTable("", tableName),
+			Name:               constraintName,
+			PrimaryKey:         false,
+			IfConstraintExists: false,
+			Cascade:            false,
+		}), nil
 	}
 	p.MatchKeyword(keywordCOLUMN)
 	columnName, nameError := p.parseIdentifierOrKeyword()
 	if nameError != nil {
 		return nil, nameError
 	}
-	return ast.NewCatalogueMutation(
-		ast.MutationAlterTableDropColumn,
-		"",
-		tableName,
-		ast.WithColumnName(columnName),
-		ast.WithDroppedColumnIndexes(ast.ColumnIndexesRestrict),
-	), nil
+	return ast.NewSchemaChange(&ast.DropColumn{
+		AlterTableTarget: ast.AlterTable("", tableName),
+		Name:             columnName,
+		Indexes:          ast.ColumnIndexesRestrict,
+		NestedPrefix:     "",
+		IfColumnExists:   false,
+		Cascade:          false,
+	}), nil
 }
 
 // parseGeneratedKind reads the optional STORED or VIRTUAL suffix of a GENERATED column.
@@ -1315,7 +1320,7 @@ func (p *parser) parseGeneratedKind() sqlmodel.GeneratedKind {
 // KEY an alias for the 64-bit rowid.
 //
 // SQLite treats a primary-key column as the rowid alias only when its declared type is
-// exactly "INTEGER" (in any case); "INT", "BIGINT", and other integer spellings instead
+// exactly "INTEGER" (in any case). "INT", "BIGINT", and other integer spellings instead
 // create an ordinary indexed column, so they are excluded.
 //
 // Takes typeName (string) which is the raw declared type spelling.
@@ -1362,10 +1367,9 @@ func widenRowidAlias(body *tableBodyResult, isWithoutRowID bool) {
 	}
 }
 
-// isStrictAllowedType reports whether a declared column datatype is one of the spellings
-// a STRICT table permits: INT, INTEGER, REAL, TEXT, BLOB, or ANY. SQLite rejects any
-// other spelling (SMALLINT, BIGINT, VARCHAR, NUMERIC, BOOLEAN, DATE, ...) at execution
-// time.
+// isStrictAllowedType reports whether a declared column datatype is INT, INTEGER, REAL,
+// TEXT, BLOB or ANY, the spellings a STRICT table permits. SQLite rejects any other
+// spelling (SMALLINT, BIGINT, VARCHAR, NUMERIC, BOOLEAN, DATE, ...) at execution time.
 //
 // Takes declared (string) which is the raw declared type spelling.
 //
@@ -1381,7 +1385,7 @@ func isStrictAllowedType(declared string) bool {
 
 // validateStrictColumnTypes rejects a STRICT table that declares a column with a datatype
 // SQLite's STRICT mode does not permit, turning a runtime migration failure into a loud
-// generation-time error. Every column must name an allowed type; STRICT forbids a
+// generation-time error. Every column must name an allowed type, because STRICT forbids a
 // typeless column.
 //
 // Takes body (*tableBodyResult) whose declaredTypes are checked.
@@ -1426,9 +1430,9 @@ func widenStrictIntegers(body *tableBodyResult, isStrict bool) {
 	}
 }
 
-// typeModifierMagnitude reads the magnitude of a type modifier from its number token: a
-// decimal or hexadecimal integer, or a fraction or exponent, which is truncated. A
-// magnitude past dialectkit.MaxTypeModifier is held at it.
+// typeModifierMagnitude reads the magnitude of a type modifier from its number token, as
+// a decimal or hexadecimal integer, or as a truncated fraction or exponent. A magnitude
+// past dialectkit.MaxTypeModifier is held at it.
 //
 // Takes number (token) which is the modifier's number, without its sign.
 //
@@ -1438,5 +1442,34 @@ func typeModifierMagnitude(number token) (int, bool) {
 	if number.Kind != tokenNumber {
 		return 0, false
 	}
-	return lexicalRules.Numbers.TypeModifierMagnitude(number.Value)
+	return numberRules.TypeModifierMagnitude(number.Value)
+}
+
+// expressionReads lists the words of an expression that may name columns, leaving out
+// function names, qualifiers, the keywords SQLite never reads as a column, and the type a
+// CAST names or the collation a COLLATE names. The catalogue compares them with the
+// table's columns.
+//
+// Takes body ([]token) which is the expression.
+//
+// Returns []string which holds the names in order, with repeats.
+func expressionReads(body []token) []string {
+	var names []string
+	for index, word := range body {
+		if word.Kind != tokenIdentifier {
+			continue
+		}
+		if index+1 < len(body) && (body[index+1].Kind == tokenLeftParen || body[index+1].Kind == tokenDot) {
+			continue
+		}
+		if index > 0 && !body[index-1].Quoted && body[index-1].Kind == tokenIdentifier &&
+			(strings.EqualFold(body[index-1].Value, keywordAS) || strings.EqualFold(body[index-1].Value, keywordCOLLATE)) {
+			continue
+		}
+		if keyword := strings.ToUpper(word.Value); !word.Quoted && (nonExpressionKeywords[keyword] || currentTimeKeywords[keyword]) {
+			continue
+		}
+		names = append(names, word.Value)
+	}
+	return names
 }

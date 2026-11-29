@@ -32,12 +32,12 @@ type PlaceOrderParams struct {
 type PlaceOrderRow struct {
 	ID         int64  `json:"id"`
 	Status     string `json:"status"`
-	PricePence int32  `json:"price_pence"`
+	PricePence int64  `json:"price_pence"`
 }
 
 func (queries *Queries) PlaceOrder(ctx context.Context, params PlaceOrderParams) (PlaceOrderRow, error) {
 	var row PlaceOrderRow
-	err := queries.writer.QueryRowContext(ctx, placeOrderSQL, params.Item, params.Quantity).Scan(&row.ID, &row.Status, sglScanNumber(&row.PricePence))
+	err := queries.writer.QueryRowContext(ctx, placeOrderSQL, params.Item, int64(params.Quantity)).Scan(&row.ID, &row.Status, &row.PricePence)
 	if err != nil {
 		return PlaceOrderRow{}, err
 	}

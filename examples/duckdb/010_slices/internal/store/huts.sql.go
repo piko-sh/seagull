@@ -29,9 +29,7 @@ func (queries *Queries) BookHuts(ctx context.Context, params BookHutsParams) (in
 	}
 	query := sglSplice(bookHutsSQL, sglList(sglListMark{Empty: `IN (SELECT NULL WHERE FALSE)`, Operator: 43, Start: 46, End: 50}, 1, len(params.Numbers)))
 	args := make([]any, 0, len(params.Numbers))
-	for _, v := range params.Numbers {
-		args = append(args, v)
-	}
+	args = sglAppendIDs(args, params.Numbers)
 	results, err := queries.writer.ExecContext(ctx, query, args...)
 	if err != nil {
 		return 0, err

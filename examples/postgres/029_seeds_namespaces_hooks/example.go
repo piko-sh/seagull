@@ -62,8 +62,8 @@ func run(ctx context.Context, database *sql.DB, files fs.FS, output io.Writer) e
 	// time so the output stays the same from run to run.
 	logger := slog.New(slog.NewTextHandler(output, &slog.HandlerOptions{ReplaceAttr: withoutTime}))
 
-	// Hooks run around the migrations: before the run with the pending versions, and after
-	// each migration. Returning an error from a hook stops the run.
+	// Hooks run around the migrations, once before the run with the pending versions and
+	// once after each migration. Returning an error from a hook stops the run.
 	migrator, err := migrate.NewMigrator(database, backend, files, "db/migrations",
 		migrate.WithLogger(logger),
 		migrate.WithBeforeRun(func(_ context.Context, pending migrate.MigrationRunHookContext) error {
@@ -112,7 +112,7 @@ func run(ctx context.Context, database *sql.DB, files fs.FS, output io.Writer) e
 	return seedEdited(ctx, database, backend, files, logger, output)
 }
 
-// seed applies the seed files twice; the second time finds nothing to do.
+// seed applies the seed files twice, and the second time finds nothing to do.
 //
 // Takes database (*sql.DB) which is the migrated database.
 // Takes backend (migrate.Backend) which names the seed table.
@@ -137,8 +137,8 @@ func seed(ctx context.Context, database *sql.DB, backend migrate.Backend, files 
 }
 
 // seedEdited applies a copy of the seed files in which the applied seed has gained a
-// dish. A seed runs once, so the change is not applied; the Seeder logs a warning through
-// the logger instead, naming both checksums.
+// dish. A seed runs once, so the change is not applied, and the Seeder logs a warning
+// through the logger instead, naming both checksums.
 //
 // Takes database (*sql.DB) which is the seeded database.
 // Takes backend (migrate.Backend) which names the seed table.

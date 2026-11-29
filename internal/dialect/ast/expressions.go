@@ -106,6 +106,43 @@ type CastExpression struct {
 // Returns string which holds the expression kind tag.
 func (*CastExpression) expressionKind() string { return "cast" }
 
+// CollateExpression applies a named collation to a value.
+type CollateExpression struct {
+	// Inner holds the value whose comparisons use the collation.
+	Inner Expression
+
+	// Schema qualifies the collation name when the SQL gives a schema.
+	Schema string
+
+	// Name holds the collation's name.
+	Name string
+
+	// Span locates the collation name, including its qualifier, in the parsed SQL.
+	Span Span
+}
+
+// expressionKind identifies a COLLATE expression.
+//
+// Returns string which holds the expression kind tag.
+func (*CollateExpression) expressionKind() string { return "collate" }
+
+// Uncollated returns the value beneath consecutive COLLATE suffixes.
+//
+// Takes expression (Expression) which may carry a collation.
+// Takes limit (int) which bounds the number of suffixes to follow.
+//
+// Returns Expression which is the value reached within the limit.
+func Uncollated(expression Expression, limit int) Expression {
+	for range limit {
+		collation, ok := expression.(*CollateExpression)
+		if !ok || collation == nil {
+			break
+		}
+		expression = collation.Inner
+	}
+	return expression
+}
+
 // LiteralExpression represents a SQL literal value (integer, text, etc.).
 type LiteralExpression struct {
 	// TypeName holds the inferred type name of this literal.
@@ -117,8 +154,8 @@ type LiteralExpression struct {
 // Returns string which holds the expression kind tag.
 func (*LiteralExpression) expressionKind() string { return "literal" }
 
-// BinaryOpExpression represents an arithmetic or string concatenation operator: +, -, *,
-// /, %, ||.
+// BinaryOpExpression represents an arithmetic or string concatenation operator, one of +,
+// -, *, /, % or ||.
 type BinaryOpExpression struct {
 	// Left holds the left-hand operand of the binary operation.
 	Left Expression
@@ -140,8 +177,8 @@ type BinaryOpExpression struct {
 // Returns string which holds the expression kind tag.
 func (*BinaryOpExpression) expressionKind() string { return "binary_op" }
 
-// ComparisonExpression represents a comparison operator that produces a boolean result:
-// =, <>, !=, <, >, <=, >=, LIKE, GLOB, REGEXP, MATCH.
+// ComparisonExpression represents a comparison operator that produces a boolean result,
+// one of =, <>, !=, <, >, <=, >=, LIKE, GLOB, REGEXP or MATCH.
 type ComparisonExpression struct {
 	// Left holds the left-hand operand of the comparison.
 	Left Expression
@@ -153,8 +190,9 @@ type ComparisonExpression struct {
 	Operator string
 
 	// Quantifier is ANY, ALL or SOME for a comparison of Left with each element of the array
-	// Right reads, or each row of the subquery Right is, as in id = ANY($1); the comparison
-	// then compares Left with Right's elements. It is empty for any other comparison.
+	// Right reads, or each row of the subquery Right is, as in id = ANY($1), and the
+	// comparison then compares Left with Right's elements. It is empty for any other
+	// comparison.
 	Quantifier string
 }
 
@@ -222,7 +260,7 @@ type LogicalOpExpression struct {
 // Returns string which holds the expression kind tag.
 func (*LogicalOpExpression) expressionKind() string { return "logical_op" }
 
-// UnaryOpExpression represents a unary operator: -, +, ~, NOT.
+// UnaryOpExpression represents a unary operator, one of -, +, ~ or NOT.
 type UnaryOpExpression struct {
 	// Operand holds the expression the unary operator is applied to.
 	Operand Expression
@@ -274,6 +312,12 @@ func (*ExistsExpression) expressionKind() string { return "exists" }
 type WindowFunctionExpression struct {
 	// Function holds the underlying function call that the window applies to.
 	Function *FunctionCallExpression
+
+	// WindowName names the window in an OVER name clause, or is empty for an inline one.
+	WindowName string
+
+	// FrameIncludesCurrent reports whether every frame includes the current row.
+	FrameIncludesCurrent bool
 }
 
 // expressionKind identifies this expression as a window function.
@@ -386,9 +430,9 @@ type ParameterExpression struct {
 // Returns string which holds the expression kind tag.
 func (*ParameterExpression) expressionKind() string { return "parameter" }
 
-// RowValueExpression is a row constructor, such as (a, b) or ROW(a, b): a value made of
-// the values of its elements, which a comparison with a row of as many elements compares
-// element by element, as in keyset pagination's (created_at, id) < ($1, $2).
+// RowValueExpression is a row constructor, such as (a, b) or ROW(a, b), whose value is
+// made of the values of its elements. A comparison with a row of as many elements
+// compares it element by element, as in keyset pagination's (created_at, id) < ($1, $2).
 type RowValueExpression struct {
 	// Elements holds the row's values in order.
 	Elements []Expression

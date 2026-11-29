@@ -1,0 +1,332 @@
+[
+  {
+    "Command": "many",
+    "Filename": "c040q.sql",
+    "Line": 1,
+    "Name": "RecentPosts",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "recent_posts",
+            "Schema": "public"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int8",
+          "Width": 64
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "recent_posts",
+        "SourceTable": "recent_posts"
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: RecentPosts, command: many)\nSELECT id FROM recent_posts;",
+    "Template": "SELECT ⟨c0:id⟩ FROM recent_posts;"
+  },
+  {
+    "Command": "many",
+    "Filename": "c040q.sql",
+    "Line": 4,
+    "Name": "PostsByScore",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "posts",
+            "Schema": "public"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int8",
+          "Width": 64
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "posts",
+        "SourceTable": "posts"
+      },
+      {
+        "Name": "score",
+        "Origin": {
+          "Column": "score",
+          "Table": {
+            "Name": "posts",
+            "Schema": "public"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int8",
+          "Width": 64
+        },
+        "SourceColumn": "score",
+        "SourceQualifier": "posts",
+        "SourceTable": "posts"
+      }
+    ],
+    "Parameters": [
+      {
+        "Context": "comparison",
+        "Kind": "none",
+        "Name": "score",
+        "Number": 1,
+        "Origin": {
+          "Column": "score",
+          "Table": {
+            "Name": "posts",
+            "Schema": "public"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int8",
+          "Width": 64
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: PostsByScore, command: many)\nSELECT id, score FROM posts@posts_by_score WHERE score \u003e $1;",
+    "Template": "SELECT ⟨c0:id⟩, ⟨c1:score⟩ FROM posts@posts_by_score WHERE score \u003e ⟨p0⟩;⟨arguments p0⟩"
+  },
+  {
+    "Command": "many",
+    "Filename": "c040q.sql",
+    "Line": 7,
+    "Name": "PostsByForcedIndex",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "posts",
+            "Schema": "public"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int8",
+          "Width": 64
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "p",
+        "SourceTable": "posts"
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: PostsByForcedIndex, command: many)\nSELECT p.id FROM posts@{FORCE_INDEX=posts_by_score,ASC} AS p;",
+    "Template": "SELECT ⟨c0:p.id⟩ FROM posts@{FORCE_INDEX=posts_by_score,ASC} AS p;"
+  },
+  {
+    "Command": "many",
+    "Filename": "c040q.sql",
+    "Line": 10,
+    "Name": "PostsByPrimaryIndex",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "posts",
+            "Schema": "public"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int8",
+          "Width": 64
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "posts",
+        "SourceTable": "posts"
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: PostsByPrimaryIndex, command: many)\nSELECT id FROM posts@posts_pkey;",
+    "Template": "SELECT ⟨c0:id⟩ FROM posts@posts_pkey;"
+  },
+  {
+    "Command": "many",
+    "Filename": "c040q.sql",
+    "Line": 13,
+    "Name": "PostsByMissingIndex",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "posts",
+            "Schema": "public"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int8",
+          "Width": 64
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "posts",
+        "SourceTable": "posts"
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: PostsByMissingIndex, command: many)\nSELECT id FROM posts@posts_by_title;",
+    "Template": "SELECT ⟨c0:id⟩ FROM posts@posts_by_title;"
+  },
+  {
+    "Command": "one",
+    "Filename": "c040q.sql",
+    "Line": 16,
+    "Name": "ScoreStatistics",
+    "OutputColumns": [
+      {
+        "Name": "correlation",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "float",
+          "EngineName": "float8",
+          "Width": 64
+        }
+      },
+      {
+        "Name": "pairs",
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int8",
+          "Width": 64
+        }
+      },
+      {
+        "Name": "slope",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "float",
+          "EngineName": "float8",
+          "Width": 64
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "RowShape": {
+      "ItemsShapeRows": true
+    },
+    "SQL": "-- sgl.query(name: ScoreStatistics, command: one)\nSELECT corr(score, weight) AS correlation, regr_count(score, ratio) AS pairs, regr_slope(weight, weight) AS slope FROM posts;",
+    "Template": "SELECT ⟨c0 aliased:corr(score, weight)⟩ AS correlation, ⟨c1 aliased:regr_count(score, ratio)⟩ AS pairs, ⟨c2 aliased:regr_slope(weight, weight)⟩ AS slope FROM posts;"
+  },
+  {
+    "Command": "many",
+    "Filename": "c040q.sql",
+    "Line": 19,
+    "Name": "Rounding",
+    "OutputColumns": [
+      {
+        "Name": "ceiling",
+        "SQLType": {
+          "Category": "float",
+          "EngineName": "float8",
+          "Width": 64
+        }
+      },
+      {
+        "Name": "rounded",
+        "SQLType": {
+          "Category": "float",
+          "EngineName": "float8",
+          "Width": 64
+        }
+      },
+      {
+        "Name": "sine",
+        "SQLType": {
+          "Category": "float",
+          "EngineName": "float8",
+          "Width": 64
+        }
+      },
+      {
+        "Name": "root",
+        "SQLType": {
+          "Category": "decimal",
+          "EngineName": "numeric"
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: Rounding, command: many)\nSELECT ceil(score) AS ceiling, round(ratio, 2) AS rounded, sin(1) AS sine, sqrt(weight) AS root FROM posts;",
+    "Template": "SELECT ⟨c0 aliased:ceil(score)⟩ AS ceiling, ⟨c1 aliased:round(ratio, 2)⟩ AS rounded, ⟨c2 aliased:sin(1)⟩ AS sine, ⟨c3 aliased:sqrt(weight)⟩ AS root FROM posts;"
+  },
+  {
+    "Command": "many",
+    "Filename": "c040q.sql",
+    "Line": 22,
+    "Name": "Matches",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "authors",
+            "Schema": "public"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int8",
+          "Width": 64
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "a",
+        "SourceTable": "authors"
+      },
+      {
+        "Name": "distance",
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int8",
+          "Width": 64
+        }
+      },
+      {
+        "Name": "bounded",
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int8",
+          "Width": 64
+        }
+      },
+      {
+        "Name": "code",
+        "SQLType": {
+          "Category": "text",
+          "EngineName": "text"
+        }
+      },
+      {
+        "Name": "codes",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "array",
+          "ElementType": {
+            "Category": "text",
+            "EngineName": "text",
+            "Nullable": true
+          },
+          "EngineName": "text[]"
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: Matches, command: many)\nSELECT a.id, levenshtein(a.surname, 'smith') AS distance, levenshtein_less_equal(a.surname, 'smith', 2) AS bounded, dmetaphone(a.surname) AS code, daitch_mokotoff(a.surname) AS codes FROM authors AS a;",
+    "Template": "SELECT ⟨c0:a.id⟩, ⟨c1 aliased:levenshtein(a.surname, 'smith')⟩ AS distance, ⟨c2 aliased:levenshtein_less_equal(a.surname, 'smith', 2)⟩ AS bounded, ⟨c3 aliased:dmetaphone(a.surname)⟩ AS code, ⟨c4 aliased:daitch_mokotoff(a.surname)⟩ AS codes FROM authors AS a;"
+  }
+]

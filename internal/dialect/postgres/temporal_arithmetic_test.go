@@ -111,7 +111,7 @@ func TestBinaryResultLeavesOtherTemporalOperandsToTheDefault(t *testing.T) {
 func TestCockroachDBStyleDateDifferenceFollowsTheIntegerType(t *testing.T) {
 	t.Parallel()
 
-	engine := New(WithExtraTypes(map[string]sqlmodel.SQLType{"integer": sqlmodel.NewIntegerType("int8", 64, false)}))
+	engine := New(Options.WithExtraTypes(map[string]sqlmodel.SQLType{"integer": sqlmodel.NewIntegerType("int8", 64, false)}))
 	date := engine.NormaliseTypeName("date")
 
 	result, _, typed := engine.BinaryResult("-", date, date)

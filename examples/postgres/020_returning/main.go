@@ -17,8 +17,8 @@
 // strip others of their rights and dignity.
 
 // Command 020_returning applies its migrations to a PostgreSQL database, then runs the
-// example in example.go: orders are placed, cancelled and served, and each write hands
-// back the rows it touched through RETURNING.
+// example in example.go. It places, cancels and serves orders, and each write hands back
+// the rows it touched through RETURNING.
 //
 // Run it with `go run . -dsn postgres://user:password@localhost:5432/example`, or set
 // DATABASE_URL instead of passing -dsn. Give it an empty database of its own, as the

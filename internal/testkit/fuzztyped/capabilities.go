@@ -22,15 +22,12 @@ import (
 	"slices"
 	"time"
 
+	"seagull.sh/seagull/internal/testkit/engineprofile"
 	"seagull.sh/seagull/internal/testkit/fuzzcase"
 )
 
 // statusExcluded marks an excluded capability.
 const statusExcluded = "excluded"
-
-// RegressionMarker ends a saved reproduction of a finding. No finding about a value is
-// open, so the decoder only removes it, and an input reads the same with or without it.
-const RegressionMarker = "\x00sgl-regression"
 
 // valueRule records a value an engine refuses or changes, which inputs skip or expect.
 type valueRule struct {
@@ -46,30 +43,30 @@ type valueRule struct {
 
 // valueRules lists the engine and driver behaviours the storage rules encode.
 var valueRules = []valueRule{
-	{feature: "value/float-nonfinite", engines: []string{engineMySQL, engineMariaDB},
+	{feature: "value/float-nonfinite", engines: []string{engineprofile.MySQL, engineprofile.MariaDB},
 		reason: "MySQL and MariaDB refuse NaN and the infinities in DOUBLE columns."},
-	{feature: "value/float-nan-null", engines: []string{engineSQLite}, reason: "SQLite stores a NaN REAL as NULL."},
-	{feature: "value/clickhouse-subsecond-before-epoch", engines: []string{engineClickHouse},
+	{feature: "value/float-nan-null", engines: []string{engineprofile.SQLite}, reason: "SQLite stores a NaN REAL as NULL."},
+	{feature: "value/clickhouse-subsecond-before-epoch", engines: []string{engineprofile.ClickHouse},
 		reason: "ClickHouse reads a Unix time between -1 and 0 seconds, such as -0.000001, as after 1970, " +
 			"and every other spelling depends on the column's time zone, so Seagull refuses such a timestamp."},
-	{feature: "value/float-negative-zero", engines: []string{engineSQLite, engineMariaDB}, reason: "The engine stores negative zero as zero."},
-	{feature: "value/float-equal-update", engines: []string{engineDuckDB},
+	{feature: "value/float-negative-zero", engines: []string{engineprofile.SQLite, engineprofile.MariaDB}, reason: "The engine stores negative zero as zero."},
+	{feature: "value/float-equal-update", engines: []string{engineprofile.DuckDB},
 		reason: "DuckDB leaves a float unchanged when an UPDATE writes an equal value, so zero over negative zero keeps negative zero."},
-	{feature: "value/time-round", engines: []string{engineMySQL}, reason: "MySQL rounds fractional seconds to microseconds half up."},
-	{feature: "value/text-nul", engines: postgresFamily, reason: "PostgreSQL and CockroachDB text cannot hold NUL."},
+	{feature: "value/time-round", engines: []string{engineprofile.MySQL}, reason: "MySQL rounds fractional seconds to microseconds half up."},
+	{feature: "value/text-nul", engines: engineprofile.Members(engineprofile.Postgres), reason: "PostgreSQL and CockroachDB text cannot hold NUL."},
 	{feature: "value/time-microseconds", engines: microsecondEngines,
 		reason: "The engine stores microseconds and its Go driver drops the remaining nanoseconds toward the earlier instant."},
-	{feature: "value/time-range", engines: []string{engineMySQL, engineMariaDB, engineClickHouse},
+	{feature: "value/time-range", engines: []string{engineprofile.MySQL, engineprofile.MariaDB, engineprofile.ClickHouse},
 		reason: "DATETIME holds years 1000 to 9999, TIMESTAMP 1970 to 2038 and DateTime64 1900 to 2262."},
-	{feature: "value/array-null", engines: []string{engineClickHouse}, reason: "ClickHouse arrays cannot be NULL. A nil slice is stored empty."},
-	{feature: "value/array-null-member", engines: []string{engineDuckDB},
+	{feature: "value/array-null", engines: []string{engineprofile.ClickHouse}, reason: "ClickHouse arrays cannot be NULL. A nil slice is stored empty."},
+	{feature: "value/array-null-member", engines: []string{engineprofile.DuckDB},
 		reason: "duckdb-go cannot bind a list holding NULL (it panics on []*int64 and nil members), so Seagull types the parameter []int64."},
-	{feature: "value/nested-null", engines: []string{engineClickHouse}, reason: "Array(Array(Int64)) members cannot be NULL."},
-	{feature: "value/nested-ragged", engines: []string{enginePostgres, engineTimescale},
+	{feature: "value/nested-null", engines: []string{engineprofile.ClickHouse}, reason: "Array(Array(Int64)) members cannot be NULL."},
+	{feature: "value/nested-ragged", engines: []string{engineprofile.Postgres, engineprofile.TimescaleDB},
 		reason: "PostgreSQL arrays are rectangular and read an array of empty arrays as one empty array."},
 	{feature: "value/boolean-integer", engines: integerBooleanEngines, reason: "The engine returns comparisons as the integers zero and one."},
 	{feature: "value/ascii-case", engines: asciiCaseEngines, reason: "lower and upper change only ASCII letters."},
-	{feature: "value/like-ascii-fold", engines: []string{engineSQLite}, reason: "SQLite LIKE ignores the case of ASCII letters."},
+	{feature: "value/like-ascii-fold", engines: []string{engineprofile.SQLite}, reason: "SQLite LIKE ignores the case of ASCII letters."},
 }
 
 // Capabilities lists the families, queries, modes and values an engine's inputs leave out
@@ -117,7 +114,7 @@ func Capabilities(engine string) []fuzzcase.Capability {
 // Returns bool which is true for a timestamp less than a second before 1970 on
 // ClickHouse.
 func unsendableEpoch(engine string, value Value) bool {
-	if engine != engineClickHouse || (value.Kind != KindTime && value.Kind != KindInstant) {
+	if engine != engineprofile.ClickHouse || (value.Kind != KindTime && value.Kind != KindInstant) {
 		return false
 	}
 	layout := time.RFC3339Nano

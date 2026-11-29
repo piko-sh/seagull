@@ -36,6 +36,13 @@
                 "Category": "integer",
                 "EngineName": "int4",
                 "Width": 32
+              },
+              "Source": {
+                "Column": "id",
+                "Table": {
+                  "Name": "items",
+                  "Schema": "public"
+                }
               }
             },
             {
@@ -48,9 +55,17 @@
               "SQLType": {
                 "Category": "text",
                 "EngineName": "text"
+              },
+              "Source": {
+                "Column": "name",
+                "Table": {
+                  "Name": "items",
+                  "Schema": "public"
+                }
               }
             }
           ],
+          "Kind": 1,
           "Name": "snapshot",
           "Origin": {
             "Filename": "001_schema.up.sql",
@@ -76,6 +91,13 @@
                 "Category": "integer",
                 "EngineName": "int8",
                 "Width": 64
+              },
+              "Source": {
+                "Column": "id",
+                "Table": {
+                  "Name": "parent",
+                  "Schema": "public"
+                }
               }
             },
             {
@@ -90,6 +112,13 @@
                 "EngineName": "timestamptz",
                 "Temporal": "timestamp",
                 "TimeZone": true
+              },
+              "Source": {
+                "Column": "created_at",
+                "Table": {
+                  "Name": "parent",
+                  "Schema": "public"
+                }
               }
             },
             {
@@ -118,6 +147,13 @@
                 "EngineName": "timestamptz",
                 "Temporal": "timestamp",
                 "TimeZone": true
+              },
+              "Source": {
+                "Column": "updated_at",
+                "Table": {
+                  "Name": "parent",
+                  "Schema": "public"
+                }
               }
             }
           ],
@@ -154,6 +190,13 @@
                 "Category": "integer",
                 "EngineName": "int4",
                 "Width": 32
+              },
+              "Source": {
+                "Column": "id",
+                "Table": {
+                  "Name": "items",
+                  "Schema": "public"
+                }
               }
             },
             {
@@ -166,6 +209,13 @@
               "SQLType": {
                 "Category": "text",
                 "EngineName": "text"
+              },
+              "Source": {
+                "Column": "name",
+                "Table": {
+                  "Name": "items",
+                  "Schema": "public"
+                }
               }
             },
             {
@@ -180,6 +230,13 @@
                 "Category": "integer",
                 "EngineName": "int4",
                 "Width": 32
+              },
+              "Source": {
+                "Column": "price",
+                "Table": {
+                  "Name": "items",
+                  "Schema": "public"
+                }
               }
             },
             {
@@ -543,6 +600,13 @@
                 "Category": "integer",
                 "EngineName": "int4",
                 "Width": 32
+              },
+              "Source": {
+                "Column": "id",
+                "Table": {
+                  "Name": "items",
+                  "Schema": "public"
+                }
               }
             },
             {
@@ -555,6 +619,13 @@
               "SQLType": {
                 "Category": "text",
                 "EngineName": "text"
+              },
+              "Source": {
+                "Column": "name",
+                "Table": {
+                  "Name": "items",
+                  "Schema": "public"
+                }
               }
             },
             {
@@ -569,6 +640,13 @@
                 "Category": "integer",
                 "EngineName": "int4",
                 "Width": 32
+              },
+              "Source": {
+                "Column": "price",
+                "Table": {
+                  "Name": "items",
+                  "Schema": "public"
+                }
               }
             }
           ],
@@ -592,6 +670,13 @@
                 "Category": "integer",
                 "EngineName": "int4",
                 "Width": 32
+              },
+              "Source": {
+                "Column": "id",
+                "Table": {
+                  "Name": "items",
+                  "Schema": "public"
+                }
               }
             },
             {
@@ -604,6 +689,13 @@
               "SQLType": {
                 "Category": "text",
                 "EngineName": "text"
+              },
+              "Source": {
+                "Column": "name",
+                "Table": {
+                  "Name": "items",
+                  "Schema": "public"
+                }
               }
             },
             {
@@ -618,6 +710,13 @@
                 "Category": "integer",
                 "EngineName": "int4",
                 "Width": 32
+              },
+              "Source": {
+                "Column": "price",
+                "Table": {
+                  "Name": "items",
+                  "Schema": "public"
+                }
               }
             }
           ],
@@ -641,6 +740,13 @@
                 "Category": "integer",
                 "EngineName": "int4",
                 "Width": 32
+              },
+              "Source": {
+                "Column": "id",
+                "Table": {
+                  "Name": "items",
+                  "Schema": "public"
+                }
               }
             },
             {
@@ -653,6 +759,13 @@
               "SQLType": {
                 "Category": "text",
                 "EngineName": "text"
+              },
+              "Source": {
+                "Column": "name",
+                "Table": {
+                  "Name": "items",
+                  "Schema": "public"
+                }
               }
             },
             {
@@ -667,6 +780,13 @@
                 "Category": "integer",
                 "EngineName": "int4",
                 "Width": 32
+              },
+              "Source": {
+                "Column": "price",
+                "Table": {
+                  "Name": "items",
+                  "Schema": "public"
+                }
               }
             }
           ],

@@ -80,6 +80,16 @@
       "unpriced": false
     }
   ],
+  "bound_arithmetic": [
+    6,
+    2,
+    6.5,
+    1.6,
+    6,
+    2,
+    6.5,
+    1.6
+  ],
   "ungrouped_title": {
     "title": null,
     "total": 0

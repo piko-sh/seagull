@@ -22,6 +22,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"go/parser"
@@ -39,16 +40,17 @@ import (
 	"seagull.sh/seagull/cmd/sgl/cli"
 	"seagull.sh/seagull/cmd/sgl/internal/clitest"
 	"seagull.sh/seagull/internal/testkit/fuzzcase"
+
+	"seagull.sh/seagull/internal/testkit/fuzzmodels"
+
+	"seagull.sh/seagull/internal/testkit/fuzzcli"
 )
 
 const (
-	cliWorkflowOperations   = 12
 	cliWorkflowOutput       = "internal/store"
 	cliWorkflowQueries      = "queries/read.sql"
 	cliWorkflowPayloadBytes = 64
 )
-
-var cliWorkflowEngines = []string{"postgres", "sqlite", "mysql", "mariadb", "duckdb", "clickhouse", "cockroachdb", "timescaledb"}
 
 type cliFileObservation struct {
 	content  string
@@ -61,22 +63,8 @@ type cliFailingWriter struct{}
 func (cliFailingWriter) Write([]byte) (int, error) { return 0, io.ErrClosedPipe }
 
 func FuzzCLIWorkflow(f *testing.F) {
-	for engine := range len(cliWorkflowEngines) {
-		for operation := range cliWorkflowOperations {
-			for _, choices := range []byte{0, 1, 2} {
-				f.Add([]byte{fuzzcase.InvalidVersion, byte(engine), byte(operation), choices})
-			}
-		}
-	}
-	f.Fuzz(func(t *testing.T, data []byte) {
-		if len(data) < 3 || len(data) > fuzzcase.ScenarioMaxBytes || data[0] != fuzzcase.InvalidVersion {
-			t.Skip("unsupported CLI workflow envelope")
-		}
-		engine := cliWorkflowEngines[int(data[1])%len(cliWorkflowEngines)]
-		var choices byte
-		if len(data) > 3 {
-			choices = data[3]
-		}
+	fuzzmodels.RunFuzz(f, "", fuzzmodels.CLIWorkflow, func(t *testing.T, data []byte, workflow fuzzcli.WorkflowInput) {
+		engine, choices := workflow.Engine, workflow.Choices
 		project := cliWorkflowProject(t, engine, choices)
 		requireCode(t, project.Run("generate"), 0)
 		requireCode(t, project.Run("generate", "--check"), 0)
@@ -88,7 +76,7 @@ func FuzzCLIWorkflow(f *testing.F) {
 		project.Write(cliWorkflowQueries, fmt.Sprintf("-- sgl.query(ReadBoats, many)\nSELECT id, label FROM boats WHERE id >= %d ORDER BY id DESC;\n-- %s\n", int(choices)+1, payload))
 		operations := []func(*testing.T, *clitest.Project){cliReadOnlyWorkflow, cliInvalidConfiguration, cliInvalidMigration, cliPartialQueries,
 			cliMissingQueries, cliDirectoryCollision, cliCancelledGeneration, cliStaleFiles, cliNearHeader, cliUnwritableOutput, cliSymlinkOutput, cliBrokenOutput}
-		operations[int(data[2])%len(operations)](t, project)
+		operations[workflow.Operation%len(operations)](t, project)
 		require.Contains(t, project.Read(cliWorkflowOutput+"/handwritten.go"), "User text "+payload+".")
 	})
 }
@@ -180,20 +168,38 @@ func cliInvalidConfiguration(t *testing.T, project *clitest.Project) {
 
 func cliInvalidMigration(t *testing.T, project *clitest.Project) {
 	t.Helper()
-	project.Write("migrations/0002_broken.up.sql", "CREATE TABLE ;\n")
+	const broken = "migrations/0002_broken.up.sql"
+	project.Write(broken, "CREATE TABLE ;\n")
+	project.Write("queries/0002_broken.up.sql", "-- sgl.query(ReadOther, one)\nSELECT 1 AS id;\n")
+	requireWorkflowSyntaxLocation(t, project, broken)
 	cliRejectedGeneration(t, project, 1)
 }
 
 func cliPartialQueries(t *testing.T, project *clitest.Project) {
 	t.Helper()
-	project.Write("queries/broken.sql", "-- sgl.query(Broken, many)\nSELECT id FROM boats WHERE label = 'unterminated;\n")
+	const broken = "queries/0001_boats.up.sql"
+	project.Write(broken, "-- sgl.query(Broken, many)\nSELECT id FROM boats WHERE label = 'unterminated;\n")
 	requireCode(t, project.Run("generate"), 1)
-	require.False(t, project.Exists(cliWorkflowOutput+"/broken.sql.go"))
+	requireWorkflowSyntaxLocation(t, project, broken)
+	require.False(t, project.Exists(cliWorkflowOutput+"/0001_boats.up.sql.go"))
 	require.Contains(t, project.Read(cliWorkflowOutput+"/read.sql.go"), "ORDER BY id DESC")
 	before := cliSnapshot(t, project)
 	requireCode(t, project.Run("generate", "--check"), 1)
 	require.Equal(t, before, cliSnapshot(t, project))
 	cliParseGenerated(t, project)
+}
+
+func requireWorkflowSyntaxLocation(t *testing.T, project *clitest.Project, filename string) {
+	t.Helper()
+	result := project.Run("vet", "--format", "json")
+	requireCode(t, result, 1)
+	var finding struct {
+		Code string `json:"code"`
+		File string `json:"file"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(result.Stdout), &finding))
+	require.Equal(t, "Q010", finding.Code)
+	require.Equal(t, filename, finding.File)
 }
 
 func cliMissingQueries(t *testing.T, project *clitest.Project) {

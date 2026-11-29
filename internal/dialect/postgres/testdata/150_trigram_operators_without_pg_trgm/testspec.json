@@ -1,0 +1,16 @@
+{
+  "description": "PostgreSQL 18 has pg_trgm's similarity operators and functions only once the extension is installed. Without CREATE EXTENSION pg_trgm in a migration, % between texts, %>, %>>, <->, <<-> and <<<-> between texts, and similarity, word_similarity and show_trgm are each a Q005 warning, as the server refuses them with operator does not exist or function does not exist. % between integers is the remainder and <-> between text search queries or points is built in, so neither needs the extension.",
+  "expectedDiagnosticCount": 10,
+  "diagnostics": [
+    {"code": "Q005", "severity": "warning", "filename": "places.sql", "onLine": 1, "messageContains": "operator % between text and unknown needs the pg_trgm extension"},
+    {"code": "Q005", "severity": "warning", "filename": "places.sql", "onLine": 4, "messageContains": "operator %> between text and unknown needs the pg_trgm extension"},
+    {"code": "Q005", "severity": "warning", "filename": "places.sql", "onLine": 4, "messageContains": "operator %>> between text and unknown needs the pg_trgm extension"},
+    {"code": "Q005", "severity": "warning", "filename": "places.sql", "onLine": 8, "messageContains": "operator <-> between text and unknown needs the pg_trgm extension"},
+    {"code": "Q005", "severity": "warning", "filename": "places.sql", "onLine": 8, "messageContains": "operator <<-> between text and unknown needs the pg_trgm extension"},
+    {"code": "Q005", "severity": "warning", "filename": "places.sql", "onLine": 8, "messageContains": "operator <<<-> between text and unknown needs the pg_trgm extension"},
+    {"code": "Q005", "severity": "warning", "filename": "places.sql", "onLine": 8, "messageContains": "operator % between text and unknown needs the pg_trgm extension"},
+    {"code": "Q005", "severity": "warning", "filename": "places.sql", "onLine": 14, "messageContains": "unknown function \"similarity\""},
+    {"code": "Q005", "severity": "warning", "filename": "places.sql", "onLine": 14, "messageContains": "unknown function \"word_similarity\""},
+    {"code": "Q005", "severity": "warning", "filename": "places.sql", "onLine": 14, "messageContains": "unknown function \"show_trgm\""}
+  ]
+}

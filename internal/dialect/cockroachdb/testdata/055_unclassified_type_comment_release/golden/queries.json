@@ -1,0 +1,21 @@
+[
+  {
+    "Command": "one",
+    "Filename": "one.sql",
+    "Line": 1,
+    "Name": "One",
+    "OutputColumns": [
+      {
+        "Name": "one",
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int8",
+          "Width": 64
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: One, command: one)\nSELECT 1 AS one;",
+    "Template": "SELECT ⟨c0 aliased:1⟩ AS one;"
+  }
+]

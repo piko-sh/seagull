@@ -25,6 +25,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"seagull.sh/seagull/internal/dialect/ast"
+	"seagull.sh/seagull/internal/testkit"
 )
 
 func TestDDL_AlterTablePartitionFreeze(t *testing.T) {
@@ -33,11 +34,11 @@ func TestDDL_AlterTablePartitionFreeze(t *testing.T) {
 	mutation, err := applyDDL(t, "ALTER TABLE events FREEZE PARTITION '2026-01' WITH NAME 'snap1'")
 	require.NoError(t, err)
 	require.NotNil(t, mutation)
-	assert.Equal(t, ast.MutationAlterTablePartition, mutation.Kind)
-	assert.Equal(t, "FREEZE", mutation.EngineSpecific["PARTITION_OP"])
-	assert.Equal(t, "PARTITION", mutation.EngineSpecific["PARTITION_TARGET"])
-	assert.Contains(t, mutation.EngineSpecific["PARTITION_EXPR"], "2026-01")
-	assert.Equal(t, "snap1", mutation.EngineSpecific["PARTITION_BACKUP_NAME"])
+	partition := testkit.RequireType[*ast.PartitionAction](t, mutation.Op)
+	assert.Equal(t, "FREEZE", partition.Action)
+	assert.Equal(t, "PARTITION", partition.Target)
+	assert.Contains(t, partition.Expression, "2026-01")
+	assert.Equal(t, "snap1", partition.Backup)
 }
 
 func TestDDL_AlterTablePartitionMove(t *testing.T) {
@@ -46,10 +47,10 @@ func TestDDL_AlterTablePartitionMove(t *testing.T) {
 	mutation, err := applyDDL(t, "ALTER TABLE events MOVE PARTITION '2026-01' TO DISK 'cold'")
 	require.NoError(t, err)
 	require.NotNil(t, mutation)
-	assert.Equal(t, ast.MutationAlterTablePartition, mutation.Kind)
-	assert.Equal(t, "MOVE", mutation.EngineSpecific["PARTITION_OP"])
-	assert.Contains(t, mutation.EngineSpecific["PARTITION_DEST"], "DISK")
-	assert.Contains(t, mutation.EngineSpecific["PARTITION_DEST"], "cold")
+	partition := testkit.RequireType[*ast.PartitionAction](t, mutation.Op)
+	assert.Equal(t, "MOVE", partition.Action)
+	assert.Contains(t, partition.Destination, "DISK")
+	assert.Contains(t, partition.Destination, "cold")
 }
 
 func TestDDL_AlterTablePartitionAttachAllFrom(t *testing.T) {
@@ -58,10 +59,10 @@ func TestDDL_AlterTablePartitionAttachAllFrom(t *testing.T) {
 	mutation, err := applyDDL(t, "ALTER TABLE events ATTACH PARTITION ALL FROM source_table")
 	require.NoError(t, err)
 	require.NotNil(t, mutation)
-	assert.Equal(t, ast.MutationAlterTablePartition, mutation.Kind)
-	assert.Equal(t, "ATTACH", mutation.EngineSpecific["PARTITION_OP"])
-	assert.Equal(t, "ALL", mutation.EngineSpecific["PARTITION_EXPR"])
-	assert.Equal(t, "source_table", mutation.EngineSpecific["PARTITION_FROM_TABLE"])
+	partition := testkit.RequireType[*ast.PartitionAction](t, mutation.Op)
+	assert.Equal(t, "ATTACH", partition.Action)
+	assert.Equal(t, "ALL", partition.Expression)
+	assert.Equal(t, "source_table", partition.Source.Name)
 }
 
 func TestDDL_AlterTablePartitionDropDetached(t *testing.T) {
@@ -70,9 +71,9 @@ func TestDDL_AlterTablePartitionDropDetached(t *testing.T) {
 	mutation, err := applyDDL(t, "ALTER TABLE events DROP DETACHED PARTITION '2026-01'")
 	require.NoError(t, err)
 	require.NotNil(t, mutation)
-	assert.Equal(t, ast.MutationAlterTablePartition, mutation.Kind)
-	assert.Equal(t, "DROP", mutation.EngineSpecific["PARTITION_OP"])
-	assert.Equal(t, "true", mutation.EngineSpecific["PARTITION_DETACHED"])
+	partition := testkit.RequireType[*ast.PartitionAction](t, mutation.Op)
+	assert.Equal(t, "DROP", partition.Action)
+	assert.True(t, partition.Detached)
 }
 
 func TestDDL_AlterTablePartitionDetachPart(t *testing.T) {
@@ -81,7 +82,7 @@ func TestDDL_AlterTablePartitionDetachPart(t *testing.T) {
 	mutation, err := applyDDL(t, "ALTER TABLE events DETACH PART '2026-01_1_1_0'")
 	require.NoError(t, err)
 	require.NotNil(t, mutation)
-	assert.Equal(t, ast.MutationAlterTablePartition, mutation.Kind)
-	assert.Equal(t, "DETACH", mutation.EngineSpecific["PARTITION_OP"])
-	assert.Equal(t, "PART", mutation.EngineSpecific["PARTITION_TARGET"])
+	partition := testkit.RequireType[*ast.PartitionAction](t, mutation.Op)
+	assert.Equal(t, "DETACH", partition.Action)
+	assert.Equal(t, "PART", partition.Target)
 }

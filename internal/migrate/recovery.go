@@ -31,10 +31,11 @@ import (
 	"seagull.sh/seagull/internal/sqlfile"
 )
 
-// RepairPlan describes what Repair would change, as PlanRepair read it: the applied
-// migrations whose files no longer match their recorded checksums, and the dirty
-// migrations that wait for someone to say which of their statements ran. Repair applies a
-// plan only while the history still matches it.
+// RepairPlan describes what Repair would change, as PlanRepair read it. It lists the
+// applied migrations whose files no longer match their recorded checksums and the dirty
+// migrations that wait for someone to say which of their statements ran.
+//
+// Repair applies a plan only while the history still matches it.
 type RepairPlan struct {
 	// Versions holds the versions the plan was limited to, or is empty when it covers every
 	// migration.
@@ -131,92 +132,88 @@ type RepairResult struct {
 // Earlier pending migrations remain pending, and a later recorded version prevents the
 // change. Migration hooks do not run.
 //
-// Takes version (int64) which is the migration to force; it must have an up file.
+// Takes version (int64) which is the migration to force, and must have an up file.
 //
 // Returns error which is an *UnknownMigrationError when no file has the version, a
 // *LaterMigrationError when a later migration is recorded, ErrHistoryEditingUnsupported
 // when the executor cannot rewrite the history, or the failure to take the lock or write
 // the history, joined with any failure to release the lock.
-func (service *Migrator) Force(ctx context.Context, version int64) (err error) {
-	ctx, logger := logging.From(service.contextFor(ctx))
-	ctx, end := observe.From(ctx).Start(ctx, observe.StageMigrateForce, slog.Int64(logFieldVersion, version))
-	defer func() { end(err) }()
-	editor, editable := service.executor.(HistoryEditorPort)
-	if !editable {
-		return ErrHistoryEditingUnsupported
-	}
-
-	leave, gateError := service.gate.enter(ctx)
-	if gateError != nil {
-		return gateError
-	}
-	defer leave()
-
-	allFiles, readError := readMigrationFiles(ctx, service.callReader(service.fileReader), service.directory)
-	if readError != nil {
-		return readError
-	}
-	upFile, found := upFilesByVersion(allFiles)[version]
-	if !found {
-		return &UnknownMigrationError{Version: version}
-	}
-
-	applied, lockError := service.lockedHistory(ctx)
-	if lockError != nil {
-		return lockError
-	}
-	defer func() { err = service.joinReleaseError(ctx, err) }()
-
-	for index := range applied {
-		if applied[index].Version > version {
-			return &LaterMigrationError{Version: version, Later: applied[index].Version, LaterDirty: applied[index].Dirty}
+func (service *Migrator) Force(ctx context.Context, version int64) error {
+	return service.call(ctx, observe.StageMigrateForce, func(ctx context.Context, lock *callLock, allFiles []sqlfile.MigrationFile) error {
+		editor, editable := service.executor.(HistoryEditorPort)
+		if !editable {
+			return ErrHistoryEditingUnsupported
 		}
-	}
-
-	if recordError := editor.RecordApplied(ctx, upRecord(upFile, buildDownChecksumMap(allFiles)[version], nil)); recordError != nil {
-		return fmt.Errorf("forcing migration %d: %w", version, recordError)
-	}
-	logger.WarnContext(ctx, "forced migration as applied without running it",
-		slog.Int64(logFieldVersion, version),
-		slog.String("name", upFile.Name),
-	)
-	return nil
+		upFile, found := upFilesByVersion(allFiles)[version]
+		if !found {
+			return &UnknownMigrationError{Version: version}
+		}
+		applied, historyError := service.lockedHistory(ctx, lock)
+		if historyError != nil {
+			return historyError
+		}
+		for index := range applied {
+			if applied[index].Version > version {
+				return &LaterMigrationError{Version: version, Later: applied[index].Version, LaterDirty: applied[index].Dirty}
+			}
+		}
+		if recordError := editor.RecordApplied(ctx, upRecord(upFile, buildDownChecksumMap(allFiles)[version], nil)); recordError != nil {
+			return fmt.Errorf("forcing migration %d: %w", version, recordError)
+		}
+		ctx, logger := logging.From(ctx)
+		logger.WarnContext(ctx, "forced migration as applied without running it",
+			slog.Int64(logFieldVersion, version),
+			slog.String("name", upFile.Name),
+		)
+		return nil
+	}, slog.Int64(logFieldVersion, version))
 }
 
 // PlanRepair reads what Repair would change, for someone to review before applying it. It
 // takes no lock and runs no DDL.
 //
-// Takes versions (...int64) which limit the plan to these migrations; none covers every
+// Takes versions (...int64) which limit the plan to these migrations. None covers every
 // migration.
 //
 // Returns *RepairPlan which lists the changed, dirty and missing migrations.
 // Returns error which is an *UnknownMigrationError for a version with neither a file nor
 // a history row, ErrHistoryEditingUnsupported when the executor cannot rewrite the
 // history, or the failure to read the files or the history.
-func (service *Migrator) PlanRepair(ctx context.Context, versions ...int64) (_ *RepairPlan, err error) {
-	ctx = service.contextFor(ctx)
-	ctx, end := observe.From(ctx).Start(ctx, observe.StageMigrateRepairPlan)
-	defer func() { end(err) }()
-	editor, editable := service.executor.(HistoryEditorPort)
-	if !editable {
-		return nil, ErrHistoryEditingUnsupported
+func (service *Migrator) PlanRepair(ctx context.Context, versions ...int64) (plan *RepairPlan, err error) {
+	err = service.call(ctx, observe.StageMigrateRepairPlan, func(ctx context.Context, _ *callLock, allFiles []sqlfile.MigrationFile) error {
+		editor, editable := service.executor.(HistoryEditorPort)
+		if !editable {
+			return ErrHistoryEditingUnsupported
+		}
+		applied, appliedError := service.executor.AppliedVersions(ctx)
+		if appliedError != nil {
+			return fmt.Errorf(errorFormatReadingAppliedVersions, appliedError)
+		}
+		var planError error
+		plan, planError = planRepair(editor, allFiles, applied, versions)
+		return planError
+	})
+	if err != nil {
+		return nil, err
 	}
+	return plan, nil
+}
 
-	leave, gateError := service.gate.enter(ctx)
-	if gateError != nil {
-		return nil, gateError
-	}
-	defer leave()
+// VerifiedStatements holds the migration statements verified under the repair lock.
+type VerifiedStatements []string
 
-	allFiles, readError := readMigrationFiles(ctx, service.callReader(service.fileReader), service.directory)
-	if readError != nil {
-		return nil, readError
-	}
-	applied, appliedError := service.executor.AppliedVersions(ctx)
-	if appliedError != nil {
-		return nil, fmt.Errorf(errorFormatReadingAppliedVersions, appliedError)
-	}
-	return planRepair(editor, allFiles, applied, versions)
+// verifiedProgressWriter records repair progress using statements verified under the
+// lock.
+type verifiedProgressWriter interface {
+	// RecordVerifiedProgress records the completed prefix of a verified migration.
+	//
+	// Takes migration (MigrationRecord) which identifies the dirty migration.
+	// Takes completed (int) which counts the statements already executed.
+	// Takes statements (VerifiedStatements) which holds the split verified under the
+	// migration lock.
+	//
+	// Returns error which reports an invalid checkpoint or a history write failure.
+	RecordVerifiedProgress(context.Context, MigrationRecord, int, VerifiedStatements) error
 }
 
 // Repair applies a reviewed repair plan under the migration lock.
@@ -234,61 +231,52 @@ func (service *Migrator) PlanRepair(ctx context.Context, versions ...int64) (_ *
 // ErrHistoryEditingUnsupported when the executor cannot rewrite the history, or the
 // failure to take the lock or write the history, joined with any failure to release the
 // lock.
-func (service *Migrator) Repair(ctx context.Context, options RepairOptions) (_ RepairResult, err error) {
-	ctx = service.contextFor(ctx)
-	ctx, end := observe.From(ctx).Start(ctx, observe.StageMigrateRepair)
-	defer func() { end(err) }()
-	editor, editable := service.executor.(HistoryEditorPort)
-	if !editable {
-		return RepairResult{}, ErrHistoryEditingUnsupported
-	}
-	if validationError := validateRepairOptions(options); validationError != nil {
-		return RepairResult{}, validationError
-	}
-
-	leave, gateError := service.gate.enter(ctx)
-	if gateError != nil {
-		return RepairResult{}, gateError
-	}
-	defer leave()
-
-	allFiles, readError := readMigrationFiles(ctx, service.callReader(service.fileReader), service.directory)
-	if readError != nil {
-		return RepairResult{}, readError
-	}
-
-	applied, lockError := service.lockedHistory(ctx)
-	if lockError != nil {
-		return RepairResult{}, lockError
-	}
-	defer func() { err = service.joinReleaseError(ctx, err) }()
-
-	current, planError := planRepair(editor, allFiles, applied, options.Plan.Versions)
-	if planError != nil {
-		return RepairResult{}, planError
-	}
-	if current == nil || options.Plan == nil || !reflect.DeepEqual(canonicalPlan(*current), canonicalPlan(*options.Plan)) {
-		return RepairResult{}, ErrRepairOutOfDate
-	}
-	return service.applyRepair(ctx, editor, allFiles, options)
+func (service *Migrator) Repair(ctx context.Context, options RepairOptions) (result RepairResult, err error) {
+	err = service.call(ctx, observe.StageMigrateRepair, func(ctx context.Context, lock *callLock, allFiles []sqlfile.MigrationFile) error {
+		editor, editable := service.executor.(HistoryEditorPort)
+		if !editable {
+			return ErrHistoryEditingUnsupported
+		}
+		if validationError := validateRepairOptions(options); validationError != nil {
+			return validationError
+		}
+		applied, historyError := service.lockedHistory(ctx, lock)
+		if historyError != nil {
+			return historyError
+		}
+		current, planError := planRepair(editor, allFiles, applied, options.Plan.Versions)
+		if planError != nil {
+			return planError
+		}
+		if current == nil || !reflect.DeepEqual(canonicalPlan(*current), canonicalPlan(*options.Plan)) {
+			return ErrRepairOutOfDate
+		}
+		writer, verified := editor.(verifiedProgressWriter)
+		if verified {
+			options.Plan = current
+		}
+		var repairError error
+		result, repairError = service.applyRepair(ctx, editor, allFiles, options, writer)
+		return repairError
+	})
+	return result, err
 }
 
-// lockedHistory takes the migration lock, makes sure the history table exists, and reads
-// the history under the lock. The caller releases the lock when it returns no error.
+// lockedHistory takes the migration lock, makes sure of the history table, and reads the
+// history under the lock.
+//
+// Takes lock (*callLock) which is the call's migration lock.
 //
 // Returns []AppliedMigration which holds the history read under the lock.
 // Returns error which is a *LockAcquisitionError when the lock cannot be taken, or the
-// failure to create or read the history, after the lock is released again.
-func (service *Migrator) lockedHistory(ctx context.Context) ([]AppliedMigration, error) {
-	if lockError := service.acquireLock(ctx); lockError != nil {
-		return nil, &LockAcquisitionError{Cause: lockError, Lock: lockMigration}
-	}
-	if ensureError := service.executor.EnsureMigrationTable(ctx); ensureError != nil {
-		return nil, service.joinReleaseError(ctx, fmt.Errorf(errorFormatEnsuringMigrationTable, ensureError))
+// failure to make sure of or read the history.
+func (service *Migrator) lockedHistory(ctx context.Context, lock *callLock) ([]AppliedMigration, error) {
+	if ensureError := lock.ensureTable(ctx); ensureError != nil {
+		return nil, ensureError
 	}
 	applied, appliedError := service.executor.AppliedVersions(ctx)
 	if appliedError != nil {
-		return nil, service.joinReleaseError(ctx, fmt.Errorf("reading applied versions under lock: %w", appliedError))
+		return nil, fmt.Errorf("reading applied versions under lock: %w", appliedError)
 	}
 	return applied, nil
 }
@@ -299,10 +287,12 @@ func (service *Migrator) lockedHistory(ctx context.Context) ([]AppliedMigration,
 // Takes editor (HistoryEditorPort) which rewrites the history.
 // Takes allFiles ([]sqlfile.MigrationFile) which holds every migration file.
 // Takes options (RepairOptions) which hold the plan and the resolutions.
+// Takes writer (verifiedProgressWriter) which persists a built-in backend's checked
+// split.
 //
 // Returns RepairResult which lists what changed.
-// Returns error when the history cannot be written; what changed before it stays.
-func (*Migrator) applyRepair(ctx context.Context, editor HistoryEditorPort, allFiles []sqlfile.MigrationFile, options RepairOptions) (RepairResult, error) {
+// Returns error when writing history fails. Earlier changes remain in effect.
+func (*Migrator) applyRepair(ctx context.Context, editor HistoryEditorPort, allFiles []sqlfile.MigrationFile, options RepairOptions, writer verifiedProgressWriter) (RepairResult, error) {
 	ctx, logger := logging.From(ctx)
 	upFiles := upFilesByVersion(allFiles)
 	downChecksums := buildDownChecksumMap(allFiles)
@@ -323,6 +313,8 @@ func (*Migrator) applyRepair(ctx context.Context, editor HistoryEditorPort, allF
 		var recordError error
 		if completed == len(dirty.Statements) {
 			recordError = editor.RecordApplied(ctx, record)
+		} else if writer != nil {
+			recordError = writer.RecordVerifiedProgress(ctx, record, completed, dirty.Statements)
 		} else {
 			recordError = editor.RecordProgress(ctx, record, completed)
 		}
@@ -409,7 +401,7 @@ func planRepair(editor HistoryEditorPort, allFiles []sqlfile.MigrationFile, appl
 			}
 			plan.Dirty = append(plan.Dirty, DirtyMigration{
 				Name:          upFile.Name,
-				Statements:    statements,
+				Statements:    slices.Clone(statements),
 				LastStatement: lastCompletedStatement(*row),
 				Version:       row.Version,
 				ChecksumMatch: upFile.MatchesChecksum(row.Checksum),
@@ -429,8 +421,8 @@ func planRepair(editor HistoryEditorPort, allFiles []sqlfile.MigrationFile, appl
 }
 
 // checksumsChanged reports whether an applied migration's files no longer match its
-// history row: the up file always, the down file only when its checksum was recorded, as
-// Up and Down check them.
+// history row. It checks the up file always and the down file only when its checksum was
+// recorded, as Up and Down check them.
 //
 // Takes row (*AppliedMigration) which is the history row.
 // Takes upFile (*sqlfile.MigrationFile) which is the up file now.

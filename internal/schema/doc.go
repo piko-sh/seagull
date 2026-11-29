@@ -16,7 +16,7 @@
 // oppression. We built this to empower people, not to enable those who would
 // strip others of their rights and dignity.
 
-// Package schema holds the schema-source contract: SchemaSourcePort, which builds the
+// Package schema holds the schema-source contract, SchemaSourcePort, which builds the
 // schema catalogue from somewhere other than the migration files, such as a live
 // database.
 //

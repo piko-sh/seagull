@@ -26,21 +26,6 @@ import (
 	"seagull.sh/seagull/internal/sqlmodel"
 )
 
-// UndeclaredColumns is what OverlayViewColumnNames does with the projected columns of a
-// view's query that its declared column list is too short to name.
-type UndeclaredColumns uint8
-
-const (
-	// UndeclaredColumnsKept keeps the projected columns past the end of a shorter declared
-	// list under their own names, as PostgreSQL does.
-	UndeclaredColumnsKept UndeclaredColumns = iota
-
-	// UndeclaredColumnsRefused refuses a declared list shorter than the projection, as
-	// CockroachDB, MySQL, MariaDB, SQLite and ClickHouse do. Where the projection holds a
-	// star, whose width is not known yet, the columns past the end of the list are dropped.
-	UndeclaredColumnsRefused
-)
-
 // ChangingRows returns an analyser that records the kind of row change its statement
 // makes, so the analyser can judge a RETURNING clause against the dialect's
 // Info.Returning.
@@ -65,7 +50,7 @@ func ChangingRows[P any](change ast.DataChange, analyse func(P) (*ast.RawQueryAn
 // result never writes over the items after them, which another analysis may hold.
 //
 // Takes items ([]T) which are the items.
-// Takes count (int) which is how many to keep; it is held to the number of items.
+// Takes count (int) which is how many to keep, and it is held to the number of items.
 //
 // Returns []T which holds the kept items, or nil when count is not positive.
 func KeepFirst[T any](items []T, count int) []T {
@@ -106,50 +91,37 @@ func ColumnsFromNames(names []string) []sqlmodel.Column {
 
 // OverlayViewColumnNames renames a view query's projected columns by the view's declared
 // column list, in order, keeping each column's expression and source so it is still
-// typed. A projected column the list names is no longer a star.
+// typed.
 //
 // Every engine refuses a list longer than a projection with no star, and the undeclared
-// argument says whether a shorter one is taken. Where the projection holds a star the
-// lengths are not compared, a name past the projection's end adds a name-only column, and
-// a refused shorter list drops the columns past its end.
+// argument says whether a shorter one is taken. A projection holding a star is left
+// alone, as its width is not known until the catalogue expands the star, names its
+// columns and compares the lengths.
 //
-// Takes analysis (*ast.RawQueryAnalysis) whose output columns are renamed in place; nil
-// is left alone.
+// Takes analysis (*ast.RawQueryAnalysis) which receives the names in place, if non-nil.
 // Takes names ([]string) which is the declared column list.
-// Takes undeclared (UndeclaredColumns) which says whether a shorter list is taken.
+// Takes undeclared (ast.UndeclaredColumns) which says whether a shorter list is taken.
 //
 // Returns error when the list's length is one the engine refuses.
-func OverlayViewColumnNames(analysis *ast.RawQueryAnalysis, names []string, undeclared UndeclaredColumns) error {
-	if analysis == nil {
+func OverlayViewColumnNames(analysis *ast.RawQueryAnalysis, names []string, undeclared ast.UndeclaredColumns) error {
+	if analysis == nil || slices.ContainsFunc(analysis.OutputColumns, IsStarColumn) {
 		return nil
 	}
-	if projected := len(analysis.OutputColumns); !slices.ContainsFunc(analysis.OutputColumns, IsStarColumn) {
-		if len(names) > projected {
-			return fmt.Errorf("the view's column list has more names than its query has columns (%d names, %d columns); the engine refuses the surplus names", len(names), projected)
-		}
-		if undeclared == UndeclaredColumnsRefused && len(names) < projected {
-			return fmt.Errorf("the view's column list has fewer names than its query has columns (%d names, %d columns); the engine needs a name for every column", len(names), projected)
-		}
+	projected := len(analysis.OutputColumns)
+	if len(names) > projected {
+		return fmt.Errorf("the view's column list has more names than its query has columns (%d names, %d columns); the engine refuses the surplus names", len(names), projected)
+	}
+	if undeclared == ast.UndeclaredColumnsRefused && len(names) < projected {
+		return fmt.Errorf("the view's column list has fewer names than its query has columns (%d names, %d columns); the engine needs a name for every column", len(names), projected)
 	}
 	for columnIndex, name := range names {
-		column := ast.RawOutputColumn{
+		analysis.OutputColumns[columnIndex] = ast.RawOutputColumn{
 			Name:       name,
-			Expression: nil,
-			TableAlias: "",
-			ColumnName: "",
+			Expression: analysis.OutputColumns[columnIndex].Expression,
+			TableAlias: analysis.OutputColumns[columnIndex].TableAlias,
+			ColumnName: analysis.OutputColumns[columnIndex].ColumnName,
 			IsStar:     false,
 		}
-		if columnIndex < len(analysis.OutputColumns) {
-			column.Expression = analysis.OutputColumns[columnIndex].Expression
-			column.ColumnName = analysis.OutputColumns[columnIndex].ColumnName
-			column.TableAlias = analysis.OutputColumns[columnIndex].TableAlias
-			analysis.OutputColumns[columnIndex] = column
-			continue
-		}
-		analysis.OutputColumns = append(analysis.OutputColumns, column)
-	}
-	if undeclared == UndeclaredColumnsRefused && len(names) < len(analysis.OutputColumns) {
-		analysis.OutputColumns = analysis.OutputColumns[:len(names)]
 	}
 	return nil
 }

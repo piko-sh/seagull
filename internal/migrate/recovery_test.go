@@ -633,3 +633,50 @@ func TestRepairAcceptsAPlanThatWentThroughJSON(t *testing.T) {
 
 	require.NoError(t, err, "a plan whose empty lists were written differently is still the current plan")
 }
+
+type reusingHistoryEditor struct {
+	*historyStore
+	statements []string
+}
+
+func (editor *reusingHistoryEditor) SplitStatements(content []byte) ([]string, error) {
+	statements, err := editor.historyStore.SplitStatements(content)
+	editor.statements = append(editor.statements[:0], statements...)
+	return editor.statements, err
+}
+
+func TestRepairRejectsChangedStatementsWhenTheEditorReusesItsBuffer(t *testing.T) {
+	t.Parallel()
+
+	files := threeMigrations()
+	row := appliedRow(2, "orders", "an earlier version of the migration")
+	row.Dirty = true
+	editor := &reusingHistoryEditor{historyStore: newHistoryStore(row), statements: nil}
+	migrator := newRecoveryMigrator(t, editor, files)
+	plan, err := migrator.PlanRepair(t.Context())
+	require.NoError(t, err)
+	require.Len(t, plan.Dirty, 1)
+	reviewed := slices.Clone(plan.Dirty[0].Statements)
+	files["migrations/002_orders.up.sql"].Data = []byte(strings.Replace(addOrders, "VALUES (1)", "VALUES (2)", 1))
+
+	result, err := migrator.Repair(t.Context(), migrate.RepairOptions{Plan: plan, Completed: map[int64]int{2: 1}})
+	require.ErrorIs(t, err, migrate.ErrRepairOutOfDate)
+	require.Empty(t, result.Resolved)
+	require.Equal(t, reviewed, plan.Dirty[0].Statements)
+	require.NotContains(t, editor.events, "record progress")
+}
+
+func TestPlanRepairKeepsTheStatementsOfEachDirtyVersion(t *testing.T) {
+	t.Parallel()
+
+	first := appliedRow(1, "users", createUsers)
+	third := appliedRow(3, "tags", addTags)
+	first.Dirty, third.Dirty = true, true
+	editor := &reusingHistoryEditor{historyStore: newHistoryStore(first, third), statements: nil}
+	migrator := newRecoveryMigrator(t, editor, threeMigrations())
+	plan, err := migrator.PlanRepair(t.Context())
+	require.NoError(t, err)
+	require.Len(t, plan.Dirty, 2)
+	require.Equal(t, []string{"CREATE TABLE users (id int)"}, plan.Dirty[0].Statements)
+	require.Equal(t, []string{"CREATE TABLE tags (id int)"}, plan.Dirty[1].Statements)
+}

@@ -1,0 +1,4 @@
+{
+  "description": "PostgreSQL reads a select-list alias in GROUP BY and ORDER BY only as a whole item. ORDER BY doubled DESC, GROUP BY month and an alias in ROLLUP are taken. Arithmetic, a function call and COLLATE look up their operands in the source tables. COLLATE preserves the projected SQL type, nullability and name. A parameter compared with a collated column takes the column's type.",
+  "expectedDiagnosticCount": 4
+}

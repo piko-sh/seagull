@@ -44,8 +44,8 @@ var (
 	// error-severity diagnostics with errors.Is.
 	ErrDiagnostics = fault.ErrDiagnostics
 
-	// ErrNoSource is returned when a required source is missing: the dialect, the migration
-	// or query file system, or the catalogue returned by a schema source.
+	// ErrNoSource is returned when a required source is missing, such as the dialect, the
+	// migration or query file system, or the catalogue returned by a schema source.
 	//
 	// Empty query directories are allowed. It wraps ErrInvalidConfig.
 	ErrNoSource = fault.ErrNoSource

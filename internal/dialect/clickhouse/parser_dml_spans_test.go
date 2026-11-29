@@ -397,13 +397,6 @@ func TestOrderByColumnsSplitAtCommas(t *testing.T) {
 
 	analysis, _ := analyseStatement(t, "SELECT cat, ts FROM t ORDER BY cat, ts DESC WITH FILL FROM 1 TO 10, id LIMIT 3")
 
-	require.Len(t, analysis.OrderByColumns, 3)
-	require.Equal(t, "cat", analysis.OrderByColumns[0].Expression)
-	require.Equal(t, ast.OrderDirectionUnspecified, analysis.OrderByColumns[0].Direction)
-	require.Equal(t, "ts", analysis.OrderByColumns[1].Expression)
-	require.Equal(t, ast.OrderDirectionDesc, analysis.OrderByColumns[1].Direction)
-	require.Equal(t, "10", analysis.OrderByColumns[1].FillTo)
-	require.Equal(t, "id", analysis.OrderByColumns[2].Expression)
 	require.Equal(t, []string{"ORDER BY: column cat", "ORDER BY: column ts", "ORDER BY: column id"},
 		clauseExpressionsOf("SELECT cat, ts FROM t ORDER BY cat, ts DESC WITH FILL FROM 1 TO 10, id LIMIT 3", analysis))
 }

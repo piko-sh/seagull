@@ -63,6 +63,12 @@
         "Kind": "none",
         "Name": "id",
         "Number": 1,
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "orders"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "bigint unsigned",
@@ -136,6 +142,12 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "orders"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "bigint unsigned",

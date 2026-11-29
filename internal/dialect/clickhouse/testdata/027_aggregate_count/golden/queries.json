@@ -21,6 +21,13 @@
         "Kind": "none",
         "Name": "path",
         "Number": 1,
+        "Origin": {
+          "Column": "path",
+          "Table": {
+            "Name": "visits",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "String"
@@ -28,6 +35,9 @@
       }
     ],
     "ReadOnly": true,
+    "RowShape": {
+      "ItemsShapeRows": true
+    },
     "SQL": "-- sgl.query(VisitCount, one)\nSELECT count(*) AS total FROM visits WHERE path = {path:String};",
     "Template": "SELECT ⟨c0 aliased:count(*)⟩ AS total FROM visits WHERE path = ⟨p0 String⟩;⟨arguments p0⟩"
   }

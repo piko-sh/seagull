@@ -28,8 +28,8 @@ import (
 // codePrefix is the letter every diagnostic code starts with.
 const codePrefix = "Q"
 
-// CodeInfo documents one diagnostic code: its title, the severity it is normally reported
-// with and a Markdown explanation of its cause and fix.
+// CodeInfo documents one diagnostic code with its title, the severity it is normally
+// reported with and a Markdown explanation of its cause and fix.
 type CodeInfo struct {
 	// Code is the stable diagnostic code, such as "Q012".
 	Code string
@@ -55,10 +55,11 @@ var codeTable = []CodeInfo{
 			"expressions in scope. The message names the column and, where one was given, the table or alias it " +
 			"was looked up in.\n\n" +
 			"Seagull cannot infer the type of a column it cannot find, so the generated field or parameter cannot " +
-			"be typed precisely. The diagnostic is a warning because the database may hold objects the " +
-			"migrations do not describe, but it is almost always a typo or a missing migration.\n\n" +
-			"Check the spelling, check that a migration creates the column, and qualify the reference with the " +
-			"right table alias:\n\n" +
+			"be typed precisely. The diagnostic is a warning because the database may hold objects the schema " +
+			"source does not describe, but it is almost always a typo or a column the schema lacks.\n\n" +
+			"Check the spelling, check that the schema source has the column, and qualify the reference with " +
+			"the right table alias. The schema source is the migrations, the SQL files in `schema_path`, or the live " +
+			"database in `schema_from`. A diagnostic without a closer suggestion names the source in use in its help:\n\n" +
 			"```sql\n" +
 			"-- sgl.query(GetUser, one)\n" +
 			"SELECT u.id, u.email FROM users u WHERE u.id = $1;\n" +
@@ -81,10 +82,12 @@ var codeTable = []CodeInfo{
 		Title:    "Unknown table",
 		Severity: SeverityWarning,
 		Explanation: "A table, view, common table expression or table-valued function named in the query is not " +
-			"in the schema catalogue built from the migrations.\n\n" +
+			"in the schema catalogue built from the migrations, the SQL files in `schema_path`, or the live database " +
+			"in `schema_from`.\n\n" +
 			"Without the table Seagull cannot type the columns read from it. Check the spelling and the schema " +
-			"qualification, and check that a migration creates the table. A table-valued function that comes " +
-			"from a database extension can be declared as a custom function in the configuration.",
+			"qualification, and check that the schema source has the table. A diagnostic without a closer " +
+			"suggestion names the source in use in its help. A table-valued function that comes from a database " +
+			"extension can be declared as a custom function in the configuration.",
 	},
 	{
 		Code:     CodeExpressionTypeError,
@@ -113,6 +116,10 @@ var codeTable = []CodeInfo{
 			"from a database extension can be declared under `custom_functions` in the configuration (or with " +
 			"`WithCustomFunctions` when embedding the library), giving its argument types, return type and " +
 			"null behaviour.\n\n" +
+			"An operator the engine has only through an extension no migration creates, such as PostgreSQL's " +
+			"pg_trgm similarity operator `%` between texts, or one the engine lacks between the operands' types, " +
+			"is reported with this code too. Add `CREATE EXTENSION IF NOT EXISTS pg_trgm` to a migration, or " +
+			"write the query with the operators the engine has.\n\n" +
 			"An unknown function may change data, so `NewWithReplica` sends a query that calls one to the writer. " +
 			"A declared custom function is read-only unless it sets `data_access: modifies_data`, so declaring it " +
 			"also sends the query back to the reader; `readonly: true` on the query header overrides the routing " +
@@ -696,8 +703,11 @@ var codeTable = []CodeInfo{
 			"statement, as database/sql and the native ClickHouse batch do, the generated code repeats the " +
 			"statement's `VALUES` row once per row, which needs an `INSERT` with exactly one `VALUES` row and every " +
 			"parameter inside that row; an emitter that sends the rows as data, such as a copy protocol, also " +
-			"needs each item of the row to be a placeholder alone. pgx queues one statement per item for a " +
-			"`batch`, which takes any statement.\n\n" +
+			"needs each item of the row to be a placeholder alone. A pgx `batch` groups plain placeholder " +
+			"inserts and queues other statements individually. database/sql also refuses a `copyfrom` that updates or replaces " +
+			"a conflicting row on an engine that does not apply a multi-row upsert row by row, PostgreSQL, " +
+			"CockroachDB, TimescaleDB and DuckDB, since a key repeated within one chunk would fail or keep only " +
+			"its first row; use `batch` there.\n\n" +
 			"Rewrite the statement as an `INSERT ... VALUES (...)` of one row. Refer to the inserted values in an " +
 			"`ON CONFLICT` or `ON DUPLICATE KEY` clause through the engine's own form, such as `EXCLUDED.column` or " +
 			"`VALUES(column)`, rather than a further parameter.",
@@ -739,7 +749,10 @@ var codeTable = []CodeInfo{
 			"operand of `||` is text by its form, such as a string literal. SQLite reads a name in double quotes " +
 			"that names no column, as in `title LIKE concat(\"%\", ?, \"%\")`, as a string, which a build of " +
 			"SQLite without double-quoted strings rejects instead, so Seagull types it as text and reports this " +
-			"warning; write strings in single quotes. DuckDB ignores the alias of a parenthesised join whose last " +
+			"warning; write strings in single quotes. SQLite reads `generate_series` as the table function of " +
+			"its `series` extension, which neither SQLite driver builds in, so a query reading it fails unless the " +
+			"program loads the extension. Seagull types its `value` column and reports this warning, and a " +
+			"recursive common table expression counts without it. DuckDB ignores the alias of a parenthesised join whose last " +
 			"join merges columns with `USING`, as in `(a JOIN b USING (id)) AS r`, so the tables inside keep their " +
 			"own names and `r` names nothing; join `ON` a condition to name the join. On PostgreSQL, CockroachDB and " +
 			"TimescaleDB, `@name` is the absolute value of the column `name`, or a syntax error, and `?` the operator " +
@@ -749,7 +762,10 @@ var codeTable = []CodeInfo{
 			"the operand of `IS NULL`, an argument of a function taking any type such as `concat`, either operand of " +
 			"arithmetic between two parameters, or one in an `OFFSET` such as `OFFSET :size * :page`, which the server " +
 			"types before the `LIMIT`; on CockroachDB, which types a parameter from what its place wants, the operand " +
-			"of `IS NULL`. Cast it there, as in `$1::text IS NULL`.\n\n" +
+			"of `IS NULL`. Cast it there, as in `$1::text IS NULL`. MySQL 8.4 reads a `REFERENCES` clause in a " +
+			"column definition but ignores it, creating no foreign key, so with `dialect_options.server_version` " +
+			"below 9.0 Seagull records none and reports this warning; declare the foreign key as a table " +
+			"constraint, `FOREIGN KEY (column) REFERENCES parent (id)`.\n\n" +
 			"Write the statement as the engine reads it: join strings with `CONCAT`, and write `OR` for a " +
 			"logical OR:\n\n" +
 			"```sql\n" +
@@ -811,14 +827,19 @@ var codeTable = []CodeInfo{
 		Code:     CodeDuplicateObject,
 		Title:    "Object already exists",
 		Severity: SeverityError,
-		Explanation: "A migration statement creates a table under a name a table in the same schema already " +
-			"holds, adds a column or an enum value that is already there, or renames or moves a table, view, type, " +
+		Explanation: "A migration statement creates a table, view, sequence, type or function under a name an " +
+			"object of that kind in the same schema already holds, a table under a view's name or a view under a " +
+			"table's, adds a column or an enum value that is already there, gives a constraint or an index a name the " +
+			"engine already holds for the table or the schema, or renames or moves a table, view, type, " +
 			"sequence, column or enum value onto a name already taken, as `ALTER TABLE orders RENAME TO invoices` " +
 			"does while a table `invoices` exists. The engine refuses the statement, so the migration fails when it " +
 			"runs, and Seagull does not apply it to the schema it builds: the existing object keeps its name and its " +
-			"columns. A view, sequence, type or function created twice is not checked.\n\n" +
-			"Choose a name no object in the schema holds, drop the existing object first, or write `IF NOT EXISTS` " +
-			"where the statement should do nothing when the object is already there:\n\n" +
+			"columns. A function of other argument types is an overload on PostgreSQL and CockroachDB, and a " +
+			"duplicate on the other engines. On DuckDB, a UNIQUE constraint over the columns of one the table has " +
+			"is a duplicate too.\n\n" +
+			"Choose a name no object in the schema holds, drop the existing object first, write `OR REPLACE` where " +
+			"the engine takes it and the statement should replace the object, or write `IF NOT EXISTS` where the " +
+			"statement should do nothing when the object is already there:\n\n" +
 			"```sql\n" +
 			"CREATE TABLE IF NOT EXISTS invoices (id BIGINT PRIMARY KEY);\n" +
 			"```",
@@ -827,8 +848,9 @@ var codeTable = []CodeInfo{
 		Code:     CodeUnknownObject,
 		Title:    "Object to change does not exist",
 		Severity: SeverityError,
-		Explanation: "A migration statement alters, drops or renames an object that no earlier migration creates, " +
-			"or one of another kind than the statement names, as `DROP VIEW orders` does when `orders` is a table. " +
+		Explanation: "A migration statement alters, drops, renames or comments on an object that no earlier " +
+			"migration creates, or one of another kind than the statement names, as `DROP VIEW orders` does when " +
+			"`orders` is a table. " +
 			"Renaming a column the table does not have, or an enum value the type does not hold, does the same. The " +
 			"engine refuses the statement, so the migration fails when it runs, and Seagull does not apply it to " +
 			"the schema it builds.\n\n" +
@@ -928,6 +950,27 @@ var codeTable = []CodeInfo{
 			"need distinct output column names. Duplicate or unnamed columns cannot be addressed by " +
 			"name, and some engines refuse the derived table the builder uses.\n\n" +
 			"Give the columns distinct aliases, such as `SELECT a.id AS author_id, b.id AS book_id ...`.",
+	},
+	{
+		Code:     CodeIndexHintWithoutIndex,
+		Title:    "Index hint without a matching index",
+		Severity: SeverityWarning,
+		Explanation: "A MySQL or MariaDB `USE INDEX`, `FORCE INDEX` or `IGNORE INDEX` hint, or a SQLite " +
+			"`INDEXED BY` clause, names an index the table it follows does not have, or follows a view, which " +
+			"has no indexes. The engine refuses the query when it runs, MySQL and MariaDB with error 1176 and " +
+			"SQLite with `no such index`. An index of another table does not count, and a foreign key's name is " +
+			"no index name unless the engine created an index of that name for it.\n\n" +
+			"Correct the name, add the index in a migration, or drop the hint. This is a warning because the index " +
+			"may exist outside the migrations it reads.",
+	},
+	{
+		Code:     CodeIgnoredQueryFile,
+		Title:    "Query files in a subdirectory ignored",
+		Severity: SeverityWarning,
+		Explanation: "A subdirectory of the query directory holds `.sql` files. Generation reads only the `.sql` " +
+			"files directly in the query directory, so no code is generated for the queries in the subdirectory.\n\n" +
+			"Move the files up into the query directory, or point the configuration at the subdirectory as a query " +
+			"directory of its own.",
 	},
 }
 

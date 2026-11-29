@@ -95,7 +95,8 @@ func TestColumnTypeAliasKeepsItsWordsInTheColumnType(t *testing.T) {
 
 	mutation, err := applyDDL(t, "CREATE TABLE t (id int unsigned, name character varying(20)) ENGINE = MergeTree ORDER BY id")
 	require.NoError(t, err)
-	require.Len(t, mutation.Columns, 2)
-	assert.Equal(t, "UInt32", mutation.Columns[0].SQLType.EngineName)
-	assert.Equal(t, "String", mutation.Columns[1].SQLType.EngineName)
+	table := mutation.CreatedTable()
+	require.Len(t, table.Columns, 2)
+	assert.Equal(t, "UInt32", table.Columns[0].SQLType.EngineName)
+	assert.Equal(t, "String", table.Columns[1].SQLType.EngineName)
 }

@@ -29,6 +29,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"seagull.sh/seagull/internal/testkit/fuzzmodels"
 	"seagull.sh/seagull/internal/testkit/fuzzsemantic"
 )
 
@@ -59,19 +60,12 @@ func FuzzSemanticRelations(f *testing.F, suite NativeFuzzSuite) {
 	if suite.OpenNative == nil || suite.Dialect == nil || suite.Driver.Module == "" || !fuzzsemantic.Supported(suite.Engine) {
 		require.Fail(f, "incomplete native semantic relation suite")
 	}
-	for _, seed := range fuzzsemantic.Seeds(suite.Engine) {
-		f.Add(seed)
-	}
 	worker := &nativeWorker{process: nil, cache: nil, temporary: f.TempDir(), shape: -1, metadata: sync.Once{}}
 	f.Cleanup(func() {
 		assert.NoError(f, worker.close())
 	})
 	catalogue := semanticCatalogue(suite.Engine)
-	f.Fuzz(func(t *testing.T, data []byte) {
-		model, ok := fuzzsemantic.Decode(suite.Engine, data)
-		if !ok {
-			t.Skip("unsupported semantic relation envelope")
-		}
+	fuzzmodels.RunFuzz(f, suite.Engine, fuzzmodels.Semantic, func(t *testing.T, data []byte, model fuzzsemantic.Case) {
 		worker.prepareSequence(t, suite, catalogue, sequenceShape(model.Mode))
 		response := exchangeSequence(t, suite, worker, sequenceInput{lane: "semantic", capabilities: fuzzsemantic.Capabilities(suite.Engine),
 			schema: catalogue.schema, inserts: model.Inserts(), data: data})

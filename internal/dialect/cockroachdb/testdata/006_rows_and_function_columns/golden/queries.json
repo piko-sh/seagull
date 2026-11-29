@@ -28,6 +28,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "harbours",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int8",
@@ -60,6 +67,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "harbours",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int8",
@@ -71,6 +85,13 @@
       },
       {
         "Name": "name",
+        "Origin": {
+          "Column": "name",
+          "Table": {
+            "Name": "harbours",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -81,6 +102,13 @@
       },
       {
         "Name": "berth_numbers",
+        "Origin": {
+          "Column": "berth_numbers",
+          "Table": {
+            "Name": "harbours",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "array",
           "ElementType": {
@@ -97,6 +125,13 @@
       },
       {
         "Name": "facilities",
+        "Origin": {
+          "Column": "facilities",
+          "Table": {
+            "Name": "harbours",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "json",
           "EngineName": "jsonb"
@@ -296,6 +331,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "harbours",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int8",
@@ -340,6 +382,9 @@
       }
     ],
     "ReadOnly": true,
+    "RowShape": {
+      "ItemsShapeRows": true
+    },
     "SQL": "-- sgl.query(HarbourDocuments, one)\nSELECT json_agg(h) AS harbours FROM harbours h;",
     "Template": "SELECT ⟨c0 aliased:json_agg(h)⟩ AS harbours FROM harbours h;"
   },

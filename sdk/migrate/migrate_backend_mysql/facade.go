@@ -20,18 +20,9 @@ package migrate_backend_mysql
 
 import (
 	"seagull.sh/seagull/internal/migrate/sqlexec"
+	"seagull.sh/seagull/internal/migrate/sqlexec/providers/mysql"
 	"seagull.sh/seagull/sdk/migrate"
 )
-
-// WithServerWideLockKey enables MySQL's legacy server-wide migration lock key.
-//
-// Use it while older processes still share the server so all migrators take the same
-// lock. Other backends ignore it.
-//
-// Returns migrate.BackendOption which keeps the lock keys server-wide.
-func WithServerWideLockKey() migrate.BackendOption {
-	return sqlexec.WithServerWideLockKey()
-}
 
 // WithANSIQuotes makes MySQL and MariaDB migration splitting treat double quotes as
 // identifier delimiters, matching servers with ANSI_QUOTES enabled. Other backends ignore
@@ -44,15 +35,15 @@ func WithANSIQuotes(enabled bool) migrate.BackendOption {
 	return sqlexec.WithANSIQuotes(enabled)
 }
 
-// New returns the backend for MySQL and MariaDB: ? placeholders, statements split under
-// MySQL's lexical rules, DELIMITER lines included, and, by default, GET_LOCK advisory
-// locks keyed within the current schema.
+// New returns the backend for MySQL and MariaDB, with ? placeholders, statements split
+// under MySQL's lexical rules, DELIMITER lines included, and, by default, GET_LOCK
+// advisory locks keyed within the current schema.
 //
 // MySQL commits implicitly around every DDL statement, so migrations do not run in
-// transactions: each statement runs on its own and the history row records the progress,
+// transactions. Each statement runs on its own and the history row records the progress,
 // so a migration that fails part-way stays dirty and resumes after its last completed
 // statement. A seed and its history row commit together in a transaction. Seed files are
-// split, as go-sql-driver/mysql runs one statement per call;
+// split, as go-sql-driver/mysql runs one statement per call, and
 // [migrate.WithDriverMultiStatements] runs them whole when the DSN sets
 // multiStatements=true. A run works on one session and qualifies the history and seed
 // tables with the database current when it began, so a USE in a migration cannot move
@@ -65,5 +56,5 @@ func WithANSIQuotes(enabled bool) migrate.BackendOption {
 // Returns migrate.Backend which is ready for [migrate.NewMigrator], [migrate.NewSeeder]
 // or [migrate.NewExecutor].
 func New(options ...migrate.BackendOption) migrate.Backend {
-	return sqlexec.MySQL(options...)
+	return sqlexec.Builtin(mysql.Spec, options...)
 }

@@ -1,0 +1,4 @@
+{
+  "description": "MySQL 9.7 keeps one namespace for the checks of a database and one for its foreign keys, and refuses a statement whose unnamed check or foreign key gets a generated name, table_chk_n or table_ibfk_n, that a check, or a foreign key, of the same table or another table already holds (3822, 1826), rather than choosing another number. A table rename that renames a generated name onto a held one is refused the same way. A check and a foreign key may share a name, and ALTER TABLE numbers past the highest generated name the table holds.",
+  "expectedDiagnosticCount": 10
+}

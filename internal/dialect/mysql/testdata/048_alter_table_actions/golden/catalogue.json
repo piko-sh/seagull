@@ -11,7 +11,6 @@
             {
               "GeneratedKind": "none",
               "Name": "id",
-              "Nullable": true,
               "Origin": {
                 "Filename": "001_schema.up.sql",
                 "Statement": 3
@@ -25,7 +24,6 @@
             {
               "GeneratedKind": "none",
               "Name": "name",
-              "Nullable": true,
               "Origin": {
                 "Filename": "001_schema.up.sql",
                 "Statement": 3

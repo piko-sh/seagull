@@ -215,7 +215,10 @@ func useStaticQueries(t *testing.T, queries ...string) {
 	t.Cleanup(func() {
 		sglStaticQueries = original
 	})
-	sglStaticQueries = queries
+	sglStaticQueries = make([]sglStaticQuery, len(queries))
+	for index, query := range queries {
+		sglStaticQueries[index] = sglStaticQuery{name: fmt.Sprintf("Query%d", index), sql: query}
+	}
 }
 
 func runEveryRoute(t *testing.T, runner queryRunner, query string) {
@@ -280,7 +283,7 @@ func TestPrepareClosesThePreparedStatementsWhenAStaticQueryFailsToPrepare(t *tes
 	prepared, err := Prepare(t.Context(), database)
 
 	require.ErrorIs(t, err, errFakePrepareRefused)
-	require.ErrorContains(t, err, "preparing statement: ")
+	require.ErrorContains(t, err, "preparing the statement of query Query")
 	require.Nil(t, prepared)
 	require.Equal(t, []string{"prepare " + staticQuery, "close " + staticQuery}, fake.recorded())
 }
@@ -290,12 +293,14 @@ func TestPrepareClosesEveryStatementPreparedBeforeTheOneThatFails(t *testing.T) 
 		name    string
 		queries []string
 		closed  []string
+		failing string
 	}{
-		{name: "the first query fails", queries: []string{"SELECT broken", staticQuery}, closed: nil},
+		{name: "the first query fails", queries: []string{"SELECT broken", staticQuery}, closed: nil, failing: "Query0"},
 		{
 			name:    "a later query fails",
 			queries: []string{staticQuery, "DELETE FROM boats WHERE id = #1", "SELECT broken"},
 			closed:  []string{"close " + staticQuery, "close DELETE FROM boats WHERE id = #1"},
+			failing: "Query2",
 		},
 	}
 
@@ -308,7 +313,8 @@ func TestPrepareClosesEveryStatementPreparedBeforeTheOneThatFails(t *testing.T) 
 
 			require.Nil(t, prepared)
 			require.ErrorIs(t, err, errFakePrepareRefused)
-			require.EqualError(t, err, "preparing statement: "+errFakePrepareRefused.Error())
+			require.EqualError(t, err, "preparing the statement of query "+testCase.failing+": "+errFakePrepareRefused.Error(),
+				"the error names the query whose statement failed")
 			var closed []string
 			for _, event := range fake.recorded() {
 				if strings.HasPrefix(event, "close ") {

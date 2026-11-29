@@ -8,3 +8,4 @@ WithMaxParseDepth: func(int) func(*postgres.settings) # Kind: Func
 WithMaxTokensPerStatement: func(int) func(*postgres.settings) # Kind: Func
 WithName: func(string) func(*postgres.settings) # Kind: Func
 WithSearchPath: func(...string) func(*postgres.settings) # Kind: Func
+WithServerVersion: func(string) func(*postgres.settings) # Kind: Func

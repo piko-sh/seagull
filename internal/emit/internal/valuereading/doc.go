@@ -17,6 +17,6 @@
 // strip others of their rights and dignity.
 
 // Package valuereading renders the reflection readers both the database/sql emitter and
-// the native ClickHouse emitter add to a package that reads a driver's own values: a list
-// into a slice, a map into a map and a scalar into a scalar of its kind.
+// the native ClickHouse emitter add to a package that reads a driver's own values. They
+// read a list into a slice, a map into a map and a scalar into a scalar of its kind.
 package valuereading

@@ -30,22 +30,14 @@ import (
 	"seagull.sh/seagull/internal/sqlmodel"
 )
 
-type stubBatch struct{}
-
-func (stubBatch) Batch(query *gogen.Query) (ast.Decl, error) {
-	return EmptyRowStruct(query.Naming.Method + "Batched"), nil
-}
-
-func (stubBatch) CopyFrom(query *gogen.Query) (ast.Decl, error) {
-	return EmptyRowStruct(query.Naming.Method + "Copied"), nil
-}
-
-func (stubBatch) RepeatsRow(*gogen.Query) bool {
-	return true
-}
-
-func (stubBatch) CopyStatement(*gogen.Query) gogen.CopyStatement {
-	return gogen.CopyStatementAsIs
+func stubBulk() gogen.BulkStrategy {
+	stub := func(suffix string) func(*gogen.Query) (ast.Decl, error) {
+		return func(query *gogen.Query) (ast.Decl, error) { return EmptyRowStruct(query.Naming.Method + suffix), nil }
+	}
+	return gogen.BulkStrategy{
+		{Name: "batched", Commands: []sqlmodel.QueryCommand{sqlmodel.QueryCommandBatch}, Statement: gogen.BulkStatementRepeatsRow, Method: stub("Batched")},
+		{Name: "copied", Commands: []sqlmodel.QueryCommand{sqlmodel.QueryCommandCopyFrom}, Statement: gogen.BulkStatementAsIs, Method: stub("Copied")},
+	}
 }
 
 func purgeQuery(command sqlmodel.QueryCommand) *sqlmodel.AnalysedQuery {
@@ -104,7 +96,7 @@ func TestMethodBuildsTheMethodItsCommandAsksFor(t *testing.T) {
 	t.Parallel()
 
 	testCases := []struct {
-		batch   gogen.BatchBuilder
+		batch   gogen.BulkStrategy
 		name    string
 		command sqlmodel.QueryCommand
 		wants   []string
@@ -145,8 +137,8 @@ func TestMethodBuildsTheMethodItsCommandAsksFor(t *testing.T) {
 			"func (queries *Queries) GetBoat(ctx context.Context, params GetBoatParams) error",
 			"_, err := queries.writer.ExecContext(ctx, getBoatSQL, params.Name)",
 		}},
-		{name: "a batch on a driver with a batch builder", command: sqlmodel.QueryCommandBatch, batch: stubBatch{}, wants: []string{"GetBoatBatched"}},
-		{name: "a copyfrom on a driver with a batch builder", command: sqlmodel.QueryCommandCopyFrom, batch: stubBatch{}, wants: []string{"GetBoatCopied"}},
+		{name: "a batch on a driver with a batch builder", command: sqlmodel.QueryCommandBatch, batch: stubBulk(), wants: []string{"GetBoatBatched"}},
+		{name: "a copyfrom on a driver with a batch builder", command: sqlmodel.QueryCommandCopyFrom, batch: stubBulk(), wants: []string{"GetBoatCopied"}},
 		{name: "an asynchronous mutation", command: sqlmodel.QueryCommandAsyncExec, wants: []string{"return err"}},
 	}
 
@@ -155,7 +147,7 @@ func TestMethodBuildsTheMethodItsCommandAsksFor(t *testing.T) {
 			t.Parallel()
 
 			driver := testDriver()
-			driver.Batch = testCase.batch
+			driver.Bulk = testCase.batch
 			emission := testEmission(testDialectInfo(dollar, dialect.PlaceholderSigil{}), textMappings(), driver)
 			query := queryFor(t, emission, boatQuery(testCase.command, testCase.option))
 

@@ -20,15 +20,14 @@ package mysql
 
 import (
 	"errors"
-	"slices"
 
 	"seagull.sh/seagull/internal/dialect/ast"
 	"seagull.sh/seagull/internal/dialect/dialectkit"
 )
 
 const (
-	// qualifiedNameTokens is the number of tokens of a qualified name: the qualifier, the
-	// dot and the name.
+	// qualifiedNameTokens is the number of tokens of a qualified name. They are the
+	// qualifier, the dot and the name.
 	qualifiedNameTokens = 3
 )
 
@@ -55,21 +54,21 @@ var (
 	}
 )
 
-// recordValuesRow records one parenthesised VALUES row of an INSERT: its span and its
-// items' spans for the top-level statement, and each item's expression as a clause
-// expression, its subqueries left unanalysed.
+// recordValuesRow records one parenthesised VALUES row of an INSERT. It records the row's
+// span and its items' spans for the top-level statement, and each item's expression as a
+// clause expression, its subqueries left unanalysed.
 //
 // Takes open (int) which is the index of the row's "(".
 // Takes closing (int) which is the index of its ")".
 func (p *parser) recordValuesRow(open, closing int) {
 	p.spans.AddValuesRow(dialectkit.ValuesRow(p.Tokens, open, closing, valuesRowTokens, p.spans))
-	p.recordClauseExpressions(ast.ClauseInsertValue, p.reparse(open+1, closing, true, false))
+	p.clauseExpressions.Record(ast.ClauseInsertValue, p.reparse(open+1, closing, true, false), p.suppressClauses)
 }
 
 // parseCondition scans, validates and records a clause's condition.
 //
-// The tokens must form exactly one complete expression; missing or malformed conditions
-// produce syntax errors.
+// The tokens must form exactly one complete expression, and missing or malformed
+// conditions produce syntax errors.
 //
 // Takes clause (ast.Clause) which is the clause the condition belongs to.
 // Takes scan (func()) which steps over the condition, registering its parameters.
@@ -82,51 +81,8 @@ func (p *parser) parseCondition(clause ast.Clause, scan func()) int {
 		p.reportSyntaxError("expected a condition")
 		return start
 	}
-	p.recordClauseExpressions(clause, p.parseConditionStrictly(start, p.Position))
+	p.clauseExpressions.Record(clause, p.parseConditionStrictly(start, p.Position), p.suppressClauses)
 	return start
-}
-
-// recordClauseExpressions records the expressions a clause holds, unless the parser is
-// inside a clause whose names the analyser must not check, such as ON DUPLICATE KEY
-// UPDATE naming the inserted row.
-//
-// Takes clause (ast.Clause) which is the clause.
-// Takes expressions ([]ast.Expression) which are its expressions.
-func (p *parser) recordClauseExpressions(clause ast.Clause, expressions []ast.Expression) {
-	if p.suppressClauses {
-		return
-	}
-	for _, expression := range expressions {
-		if expression != nil {
-			p.clauseExpressions = append(p.clauseExpressions, ast.ClauseExpression{Expression: expression, Clause: clause})
-		}
-	}
-}
-
-// takeClauseExpressions removes and returns the clause expressions recorded since mark,
-// so each query takes the expressions of its own clauses.
-//
-// Takes mark (int) which is the count of clause expressions before the query's clauses.
-//
-// Returns []ast.ClauseExpression which holds the query's clause expressions.
-func (p *parser) takeClauseExpressions(mark int) []ast.ClauseExpression {
-	if mark >= len(p.clauseExpressions) {
-		return nil
-	}
-	taken := slices.Clone(p.clauseExpressions[mark:])
-	p.clauseExpressions = p.clauseExpressions[:mark]
-	return taken
-}
-
-// dropClauseExpressions discards the clause expressions recorded since mark, for a query
-// whose names the analyser does not check, such as a VALUES list whose ORDER BY names its
-// generated columns.
-//
-// Takes mark (int) which is the count of clause expressions to keep.
-func (p *parser) dropClauseExpressions(mark int) {
-	if mark < len(p.clauseExpressions) {
-		p.clauseExpressions = p.clauseExpressions[:mark]
-	}
 }
 
 // reparse reads skipped tokens as expressions for clause-reference tracking. It uses a
@@ -151,7 +107,7 @@ func (p *parser) reparse(start, end int, list, subqueries bool) []ast.Expression
 		before := scratch.Position
 		expressions = append(expressions, scratch.parseExpression())
 		if list {
-			scratch.skipSortModifiers()
+			scratch.SkipSortModifiers(false)
 		}
 		if !list || scratch.Current().Kind != tokenComma || scratch.Position == before {
 			break
@@ -174,32 +130,7 @@ func (p *parser) checkSortList(start, end int) {
 	}
 	scratch := p.newChildParser(p.Tokens[start:end:end])
 	scratch.skipSubqueries = true
-	for !scratch.AtEnd() {
-		before := scratch.Position
-		scratch.parseExpression()
-		for scratch.MatchKeyword("COLLATE") && !scratch.AtEnd() {
-			scratch.Advance()
-		}
-		scratch.skipSortModifiers()
-		if scratch.Current().Kind != tokenComma || scratch.Position == before {
-			break
-		}
-		scratch.Advance()
-	}
-	if !scratch.AtEnd() {
-		p.recordSyntaxError(dialectkit.NewParseError(p.Tokens[start+scratch.Position], "expected ',' or the end of the ORDER BY list"))
-	}
-}
-
-// skipSortModifiers consumes the direction and NULLS placement that may follow an ORDER
-// BY key.
-func (p *parser) skipSortModifiers() {
-	if !p.MatchKeyword(keywordASC) {
-		p.MatchKeyword(keywordDESC)
-	}
-	if p.MatchKeyword(keywordNULLS) && !p.MatchKeyword(keywordFIRST) {
-		p.MatchKeyword(keywordLAST)
-	}
+	p.recordSyntaxError(scratch.ReadSortList(tokenComma, scratch.parseExpression, false, nil))
 }
 
 // locate records where a column reference or function call parsed from the tokens
@@ -228,7 +159,7 @@ func (p *parser) locate(expression ast.Expression, first int) ast.Expression {
 }
 
 // nameSpan returns the span of a possibly qualified function name starting at the token
-// at first: its words and the dots between them.
+// at first, which covers its words and the dots between them.
 //
 // Takes first (int) which is the index of the name's first token.
 //
@@ -254,25 +185,11 @@ func (p *parser) recordSetTarget(start, end int) {
 	if end-start == qualifiedNameTokens {
 		target.TableAlias = p.Tokens[start].Value
 	}
-	p.recordClauseExpressions(ast.ClauseSetTarget, []ast.Expression{target})
+	p.clauseExpressions.Record(ast.ClauseSetTarget, []ast.Expression{target}, p.suppressClauses)
 }
 
-// recordSetTargetList records each column a multi-column assignment of an UPDATE's SET
-// clause assigns, among the tokens from start up to end, as a column reference.
-//
-// Takes start (int) which is the index of the first token of the target list.
-// Takes end (int) which is one past the index of its last token.
-func (p *parser) recordSetTargetList(start, end int) {
-	for index := start; index < end && index < len(p.Tokens); index++ {
-		if p.Tokens[index].Kind == tokenIdentifier {
-			p.recordSetTarget(index, index+1)
-		}
-	}
-}
-
-// recordSetValues records the value an UPDATE's SET clause assigns, among the tokens from
-// start up to end: one expression, or each element of a parenthesised list a multi-column
-// assignment gives.
+// recordSetValues records the value an UPDATE's SET clause assigns among the tokens from
+// start up to end. The value is one expression, or each element of a parenthesised list.
 //
 // Takes start (int) which is the index of the value's first token.
 // Takes end (int) which is one past the index of its last token.
@@ -284,10 +201,10 @@ func (p *parser) recordSetValues(start, end int) {
 		!p.Tokens[start+1].IsKeyword(tokenIdentifier, keywordSELECT) && !p.Tokens[start+1].IsKeyword(tokenIdentifier, keywordWITH) &&
 		!p.Tokens[start+1].IsKeyword(tokenIdentifier, keywordVALUES)
 	if opensList {
-		p.recordClauseExpressions(ast.ClauseSetValue, p.reparse(start+1, end-1, true, false))
+		p.clauseExpressions.Record(ast.ClauseSetValue, p.reparse(start+1, end-1, true, false), p.suppressClauses)
 		return
 	}
-	p.recordClauseExpressions(ast.ClauseSetValue, p.reparse(start, end, false, false))
+	p.clauseExpressions.Record(ast.ClauseSetValue, p.reparse(start, end, false, false), p.suppressClauses)
 }
 
 // recordStatementSpans fills the analysis of the top-level statement with its spans, its

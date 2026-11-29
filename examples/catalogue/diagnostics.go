@@ -34,7 +34,7 @@ import (
 )
 
 const (
-	// vetFindingsExit is the status sgl vet exits with when it reports an error; any other
+	// vetFindingsExit is the status sgl vet exits with when it reports an error. Any other
 	// non-zero status means vet itself failed.
 	vetFindingsExit = 1
 
@@ -67,8 +67,8 @@ type VetResult struct {
 	Unexpected []string
 }
 
-// Differs reports whether the variant failed the check: sgl vet could not run, or the
-// codes it reported are not the codes the variant expects.
+// Differs reports whether the variant failed the check, which happens when sgl vet could
+// not run or the codes it reported are not the codes the variant expects.
 //
 // Returns bool which is true when the variant needs attention.
 func (r *VetResult) Differs() bool {
@@ -116,8 +116,8 @@ type vetSpecial struct {
 
 // vetSpecials lists the variants the diagnostics check cannot treat like the others, by
 // directory relative to the examples directory. A variant with more than one sgl.yaml,
-// such as tooling/041's broken/ project, needs no entry: every sgl.yaml it holds is
-// vetted, as its transcript does with -c.
+// such as tooling/041's broken/ project, needs no entry, because every sgl.yaml it holds
+// is vetted, as its transcript does with -c.
 var vetSpecials = map[string]vetSpecial{
 	"embedding/050_schema_from_live_database": {
 		skip: "schema_from: file:club.db reads a live database that is not committed (the program builds one from legacy/schema.sql when it runs), and sgl refuses a schema source that does not exist",
@@ -143,7 +143,7 @@ type vetFinding struct {
 }
 
 // CompareCodes compares the codes sgl vet reported with the codes a variant expects, as
-// sets: order and repeats do not matter.
+// sets, so order and repeats do not matter.
 //
 // Takes expected ([]string) which is the variant's expected_diagnostics.
 // Takes reported ([]string) which is what sgl vet reported.
@@ -202,14 +202,14 @@ func ParseVetJSON(output []byte) (codes []string, hasError bool, err error) {
 //
 // Takes examplesDirectory (string) which is the examples directory.
 // Takes scratch (string) which is an empty or absent directory the check may copy
-// variants into; the caller removes it.
+// variants into, and the caller removes it.
 // Takes sgl (string) which is the sgl binary to run.
 // Takes goTool (string) which is the go command, for the variants that are their own sgl.
 // Takes run (CommandRunner) which runs each sgl, such as RunCommand.
 //
 // Returns []VetResult which holds one result per variant, in directory order.
 // Returns error when the variants cannot be listed, scratch is not empty, or the context
-// is done; a variant that differs, or that sgl cannot vet, is a result, not an error.
+// is done. A variant that differs, or that sgl cannot vet, is a result, not an error.
 func CheckDiagnostics(ctx context.Context, examplesDirectory, scratch, sgl, goTool string, run CommandRunner) ([]VetResult, error) {
 	variants, err := vetVariants(examplesDirectory)
 	if err != nil {
@@ -308,8 +308,8 @@ func vetVariants(examplesDirectory string) ([]string, error) {
 //
 // Takes result (*VetResult) which receives the outcome.
 // Takes directory (string) which is the variant's directory.
-// Takes scratch (string) which is where a copy is made when overlay is not empty; it must
-// not exist.
+// Takes scratch (string) which is where a copy is made when overlay is not empty, and it
+// must not exist.
 // Takes command ([]string) which is the sgl to run, with any leading arguments.
 // Takes overlay (map[string]string) which maps files to the files copied over them.
 // Takes run (CommandRunner) which runs sgl.
@@ -409,7 +409,7 @@ func runVet(ctx context.Context, directory, config string, command []string, run
 // it replaces.
 //
 // Takes source (string) which is the variant's directory.
-// Takes target (string) which receives the copy; it must not exist.
+// Takes target (string) which receives the copy, and must not exist.
 // Takes overlay (map[string]string) which maps each file to replace to the file, also in
 // the variant, that replaces it.
 //

@@ -56,40 +56,26 @@ func TestBindingCountUsesPlaceholderIdentities(t *testing.T) {
 	}
 }
 
-func TestUnwrapDerivedRemovesOnlyTheBuilderWrapping(t *testing.T) {
-	const inner = "SELECT a FROM x UNION SELECT a FROM y"
-	wrapped := "SELECT * FROM (" + inner + ") AS result_rows LIMIT ?"
-	compound := func(dynamic, runtime bool) *sqlmodel.AnalysedQuery {
-		query := &sqlmodel.AnalysedQuery{IsDynamic: dynamic, DynamicRuntime: runtime}
-		query.ResultShape.Compound = true
-		return query
-	}
-	lastBranch := &dialect.Info{}
-	lastBranch.Pagination.CompoundBindsLastBranch = true
+func TestKeepsWrittenLetsOnlyABuilderQueryWriteMoreAroundItsSQL(t *testing.T) {
+	written := []string{"SELECT", "a", "FROM", "x", "LIMIT", "3"}
+	wrapped := []string{"SELECT", "*", "FROM", "(", "SELECT", "a", "FROM", "x", "LIMIT", "3", ")", "AS", "result_rows"}
+	reordered := []string{"SELECT", "*", "FROM", "(", "SELECT", "a", "FROM", "x", "3", "LIMIT", ")"}
 	cases := []struct {
-		name    string
-		info    *dialect.Info
-		query   *sqlmodel.AnalysedQuery
-		sql     string
-		want    string
-		wrapped bool
+		name     string
+		query    *sqlmodel.AnalysedQuery
+		rendered []string
+		want     bool
 	}{
-		{name: "dynamic", info: lastBranch, query: compound(true, false), sql: wrapped, want: inner + " LIMIT ?", wrapped: true},
-		{name: "runtime", info: lastBranch, query: compound(false, true), sql: wrapped, want: inner + " LIMIT ?", wrapped: true},
-		{name: "static", info: lastBranch, query: compound(false, false), sql: wrapped, want: wrapped, wrapped: false},
-		{name: "whole statement dialect", info: &dialect.Info{}, query: compound(true, false), sql: wrapped, want: wrapped, wrapped: false},
-		{name: "not compound", info: lastBranch, query: &sqlmodel.AnalysedQuery{IsDynamic: true}, sql: wrapped, want: wrapped, wrapped: false},
-		{name: "no wrapping", info: lastBranch, query: compound(true, false), sql: inner, want: inner, wrapped: false},
-		{name: "picked rows", info: &dialect.Info{}, query: &sqlmodel.AnalysedQuery{DynamicRuntime: true, ReadsResultRows: true},
-			sql: "SELECT * FROM (SELECT a FROM x LIMIT 3) AS result_rows LIMIT ?", want: "SELECT a FROM x LIMIT 3 LIMIT ?", wrapped: true},
-		{name: "picked rows of a query that is not a runtime builder", info: &dialect.Info{}, query: &sqlmodel.AnalysedQuery{ReadsResultRows: true},
-			sql: wrapped, want: wrapped, wrapped: false},
+		{name: "a static query rendered as written", query: &sqlmodel.AnalysedQuery{}, rendered: written, want: true},
+		{name: "a static query rendered inside more SQL", query: &sqlmodel.AnalysedQuery{}, rendered: wrapped, want: false},
+		{name: "a runtime builder query inside its derived table", query: &sqlmodel.AnalysedQuery{DynamicRuntime: true}, rendered: wrapped, want: true},
+		{name: "a dynamic query inside its derived table", query: &sqlmodel.AnalysedQuery{IsDynamic: true}, rendered: wrapped, want: true},
+		{name: "a builder query that loses a token", query: &sqlmodel.AnalysedQuery{DynamicRuntime: true}, rendered: wrapped[:9], want: false},
+		{name: "a builder query that reorders its tokens", query: &sqlmodel.AnalysedQuery{DynamicRuntime: true}, rendered: reordered, want: false},
 	}
 	for _, testCase := range cases {
 		t.Run(testCase.name, func(t *testing.T) {
-			got, wrapped := unwrapDerived(testCase.info, testCase.query, testCase.sql)
-			require.Equal(t, testCase.want, got)
-			require.Equal(t, testCase.wrapped, wrapped)
+			require.Equal(t, testCase.want, keepsWritten(testCase.query, written, testCase.rendered))
 		})
 	}
 }

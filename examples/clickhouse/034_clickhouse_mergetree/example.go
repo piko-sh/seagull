@@ -32,20 +32,20 @@ import (
 // engine treats rows that share a sorting key. Every INSERT writes a new part, and
 // ClickHouse merges parts in the background at a time of its choosing:
 //
-//   - berths is a ReplacingMergeTree(version): a merge keeps only the row with the
+//   - berths is a ReplacingMergeTree(version), where a merge keeps only the row with the
 //     highest version for each boat, so moving a boat is an INSERT, not an UPDATE. FINAL
 //     applies that merge as the query reads, so CurrentBerths sees one row a boat
-//     straight away;
-//   - daily_catch is a SummingMergeTree(kilos): a merge adds up kilos across rows with
-//     the same day and species, and FINAL again does it at read time;
+//     straight away.
+//   - daily_catch is a SummingMergeTree(kilos), where a merge adds up kilos across rows
+//     with the same day and species, and FINAL again does it at read time.
 //   - species_stats is an AggregatingMergeTree whose columns hold partial aggregates.
-//     RollUpDay stores sumState and maxState for one day's landings; SpeciesStats
-//     combines every day's states with sumMerge and maxMerge;
+//     RollUpDay stores sumState and maxState for one day's landings. SpeciesStats
+//     combines every day's states with sumMerge and maxMerge.
 //   - landings is a plain MergeTree, and BigLandings filters it with PREWHERE, which
 //     reads the species column first and only then the rest of the rows that match.
 //
 // Seagull reads each engine, FINAL and PREWHERE from the SQL and types the results as
-// usual. A -Merge combinator returns what its function would: the kilos column holds
+// usual. A -Merge combinator returns what its function would. The kilos column holds
 // AggregateFunction(sum, UInt64) states, so sumMerge gives a UInt64, and heaviest holds
 // AggregateFunction(max, UInt32) states, so maxMerge gives a UInt32. Neither is NULL, so
 // Kilos is a uint64 and Heaviest a uint32.

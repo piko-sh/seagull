@@ -12,7 +12,7 @@ import (
 const completeTaskSQL = `ALTER TABLE tasks UPDATE completed = 1 WHERE id = {p_id:UInt64};`
 
 func (queries *Queries) CompleteTask(ctx context.Context, id uint64) error {
-	_, err := queries.writer.ExecContext(ctx, completeTaskSQL, clickhouse.Named("p_id", sglClickHouseShapedValue(id, sglClickHouseShapes[0])))
+	_, err := queries.writer.ExecContext(ctx, completeTaskSQL, clickhouse.Named("p_id", sglClickHouseUnsignedValue(id)))
 	return err
 }
 
@@ -24,7 +24,7 @@ type CreateTaskParams struct {
 }
 
 func (queries *Queries) CreateTask(ctx context.Context, params CreateTaskParams) error {
-	_, err := queries.writer.ExecContext(ctx, createTaskSQL, clickhouse.Named("p_id", sglClickHouseShapedValue(params.ID, sglClickHouseShapes[0])), clickhouse.Named("p_title", sglClickHouseShapedValue(params.Title, sglClickHouseShapes[1])))
+	_, err := queries.writer.ExecContext(ctx, createTaskSQL, clickhouse.Named("p_id", sglClickHouseUnsignedValue(params.ID)), clickhouse.Named("p_title", sglClickHouseTextValue(params.Title)))
 	return err
 }
 
@@ -39,7 +39,7 @@ type GetTaskRow struct {
 
 func (queries *Queries) GetTask(ctx context.Context, id uint64) (GetTaskRow, error) {
 	var row GetTaskRow
-	err := queries.reader.QueryRowContext(ctx, getTaskSQL, clickhouse.Named("p_id", sglClickHouseShapedValue(id, sglClickHouseShapes[0]))).Scan(&row.ID, &row.Title, &row.Completed, &row.CreatedAt)
+	err := queries.reader.QueryRowContext(ctx, getTaskSQL, clickhouse.Named("p_id", sglClickHouseUnsignedValue(id))).Scan(&row.ID, &row.Title, &row.Completed, &row.CreatedAt)
 	if err != nil {
 		return GetTaskRow{}, err
 	}

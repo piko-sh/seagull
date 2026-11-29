@@ -27,7 +27,7 @@ import (
 	"seagull.sh/seagull/internal/sqlmodel"
 )
 
-// parserContext is the concrete pgext.ParserContext implementation; it wraps a *parser
+// parserContext is the concrete pgext.ParserContext implementation, which wraps a *parser
 // and exposes only the methods declared on the interface.
 type parserContext struct {
 	// p is the wrapped parser whose cursor the context drives.
@@ -39,8 +39,8 @@ type parserContext struct {
 
 // newParserContext wraps a *parser for handing to extension code.
 //
-// The wrapper is single-use; do not retain references across the ApplyDDL boundary. The
-// engine is carried so extensions can reuse the engine's type normalisation
+// The wrapper is single-use, so do not retain references across the ApplyDDL boundary.
+// The engine is carried so extensions can reuse the engine's type normalisation
 // (ParseColumnType) instead of reimplementing it.
 //
 // Takes p (*parser) which is the parser to wrap.
@@ -78,7 +78,7 @@ func (c *parserContext) MatchKeyword(name string) bool { return c.p.MatchKeyword
 
 // MatchIfNotExists consumes a trailing `IF NOT EXISTS` clause if present.
 //
-// The NOT token is required; callers that need `IF EXISTS` semantics must use
+// The NOT token is required, and callers that need `IF EXISTS` semantics must use
 // MatchIfExists.
 //
 // Returns bool which is true when the clause was consumed.
@@ -101,7 +101,7 @@ func (c *parserContext) MatchIfNotExists() bool {
 // MatchIfExists consumes a trailing `IF EXISTS` clause if present.
 //
 // A partial match (IF present but EXISTS missing) restores the cursor to the position
-// before IF so subsequent matchers see the original token stream; without the restore an
+// before IF so subsequent matchers see the original token stream. Without the restore an
 // `IF NOT EXISTS` lookahead would leave the cursor on NOT and break later keyword
 // matching.
 //
@@ -183,7 +183,7 @@ func (c *parserContext) ParseColumnList() ([]string, error) {
 // ParseReloptionList parses `( key [= value], ... )` and returns the captured key-value
 // pairs.
 //
-// Values that are single-quoted strings have their quotes stripped; other values are
+// Values that are single-quoted strings have their quotes stripped, and other values are
 // captured as their source text. A key written without `= value`, such as
 // `timescaledb.continuous`, is a boolean option set to true, as in PostgreSQL itself. A
 // key written twice keeps its last value.
@@ -209,14 +209,16 @@ func (c *parserContext) ParseReloptionList() (map[string]string, error) {
 // Takes schema (string) which is the table's schema, empty when the name has none.
 // Takes name (string) which is the table's name.
 //
-// Returns *ast.CatalogueMutation which creates the table the list declares.
+// Returns *ast.SchemaChange which creates the table the list declares.
 // Returns error when the list is missing or malformed, recorded as the statement's.
-func (c *parserContext) ParseTableElements(schema, name string) (*ast.CatalogueMutation, error) {
+func (c *parserContext) ParseTableElements(schema, name string) (*ast.SchemaChange, error) {
 	body, err := c.p.parseCreateTableElements(c.engine)
 	if err != nil {
 		return nil, c.p.recordSyntaxError(err)
 	}
-	return newCreateTableMutation(schema, name, &body), nil
+	mutation := newCreateTableMutation(schema, name, &body)
+	mutation.CreatedTable().IndexScope = c.p.indexNameScope()
+	return mutation, nil
 }
 
 // SkipParenthesised consumes the parenthesised group at the cursor, nested groups
@@ -271,7 +273,7 @@ func (c *parserContext) Tokens() []pgext.Token {
 // AnalyseViewBody analyses the query body at the cursor without consuming any tokens.
 //
 // It delegates to the same view-body analyser the built-in CREATE VIEW handler uses, so
-// an extension's `AS SELECT` body is typed identically to a plain view: a body it does
+// an extension's `AS SELECT` body is typed identically to a plain view. A body it does
 // not analyse is reported on the statement's mutation, and a malformed one fails the
 // statement.
 //

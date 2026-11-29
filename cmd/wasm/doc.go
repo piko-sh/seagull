@@ -24,7 +24,7 @@
 // self.seagull and calls self.seagullReady when provided. Its synchronous functions
 // exchange strings and report failures as JSON objects with an error field.
 //
-// Build with:
+// Build it with this command.
 //
 //	GOOS=js GOARCH=wasm go build -o seagull.wasm .
 //

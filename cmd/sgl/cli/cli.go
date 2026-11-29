@@ -44,8 +44,8 @@ const (
 	// defaultProgram is the name the CLI prints for itself unless WithName sets another.
 	defaultProgram = "sgl"
 
-	// errorFormat is the shared template written to stderr for CLI errors: the program name,
-	// then the error.
+	// errorFormat is the shared template written to stderr for CLI errors. It prints the
+	// program name, then the error.
 	errorFormat = "%s: %v\n"
 
 	// hintFormat is the template of the line naming the command that resolves an error,
@@ -55,8 +55,8 @@ const (
 	// exitOK is the status for a successful run.
 	exitOK = 0
 
-	// exitFindings is the status when the command found problems: error diagnostics, or
-	// generated code that is out of date under --check.
+	// exitFindings is the status when the command found problems, such as error diagnostics,
+	// or generated code that is out of date under --check.
 	exitFindings = 1
 
 	// exitUsage is the status for a malformed command line or an unusable configuration.
@@ -166,6 +166,8 @@ func (inv *invocation) dispatch(ctx context.Context, arguments []string) int {
 		return inv.runInit(ctx, rest)
 	case "generate":
 		return inv.runGenerate(ctx, rest)
+	case "analyse":
+		return inv.runAnalyse(ctx, rest)
 	case "vet":
 		return inv.runVet(ctx, rest)
 	case "fmt":
@@ -208,7 +210,7 @@ func (inv *invocation) dispatchDatabaseCommand(ctx context.Context, command stri
 //
 // The first SIGINT or SIGTERM cancels the run, using the signal as the cancellation
 // cause. A second signal ends the process immediately. A run ended by a signal exits with
-// 128 plus the signal number: 130 for SIGINT and 143 for SIGTERM.
+// 128 plus the signal number, so 130 for SIGINT and 143 for SIGTERM.
 //
 // SIGPIPE is ignored, so a reader that goes away, as head does once it has its lines,
 // fails the next write instead of killing the process part-way through a migration or
@@ -231,7 +233,7 @@ func Main(arguments []string, options ...Option) int {
 // programs that drive cancellation themselves.
 //
 // A run whose context was cancelled with an interrupt cause, as Main's watcher does,
-// exits with 128 plus the signal's number. A panic that escapes the command is recovered:
+// exits with 128 plus the signal's number. A panic that escapes the command is recovered,
 // its stack is logged once at warning level and the run exits with status 3.
 //
 // Takes arguments ([]string) which holds the arguments after the program name.
@@ -248,13 +250,12 @@ func MainContext(ctx context.Context, arguments []string, options ...Option) int
 // Takes signals (<-chan os.Signal) which delivers interrupts.
 // Takes forceExit (func()) which ends the process on a second interrupt.
 // Takes arguments ([]string) which holds the arguments after the program name.
-// Takes options (...Option) which add dialects, emitters, drivers and streams; the
+// Takes options (...Option) which add dialects, emitters, drivers and streams, and the
 // watcher writes its messages to the error stream they choose.
 //
 // Returns int which is the command's exit status.
 //
-// Concurrency: the watcher goroutine it starts has returned, or is about to, by the time
-// it returns.
+// Spawns a watcher goroutine, which has returned, or is about to, by the time it returns.
 func mainWithSignals(signals <-chan os.Signal, forceExit func(), arguments []string, options ...Option) int {
 	ctx, cancel := context.WithCancelCause(context.Background())
 	defer cancel(nil)
@@ -263,6 +264,7 @@ func mainWithSignals(signals <-chan os.Signal, forceExit func(), arguments []str
 	defer close(done)
 
 	configured := newSettings(options)
+	configured.processGeneration = true
 	watcher := &signalWatcher{
 		signals:   signals,
 		done:      done,
@@ -322,6 +324,7 @@ Usage:
 Commands:
   init        Write sgl.yaml, a first migration and an example query
   generate    Generate Go code for every database
+  analyse     Print the versioned SQL analysis as JSON
   vet         Analyse migrations and queries and report problems
   fmt         Canonicalise directive comments in SQL files
   explain     Explain a diagnostic code, such as Q012

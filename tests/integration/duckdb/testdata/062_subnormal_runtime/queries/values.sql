@@ -19,3 +19,12 @@ INSERT INTO fuzz_nullable (value) VALUES ($1);
 
 -- sgl.query(ReadNullable, many, dynamic: runtime)
 SELECT value FROM fuzz_nullable WHERE value = $1;
+
+-- sgl.query(AddBinary32, exec)
+INSERT INTO binary32_values (id, value, optional) VALUES ($1, $2, $3);
+
+-- sgl.query(CopyBinary32, copyfrom)
+INSERT INTO binary32_values (id, value, optional) VALUES ($1, $2, $3);
+
+-- sgl.query(ReadBinary32, many)
+SELECT value, optional FROM binary32_values WHERE id = $1;

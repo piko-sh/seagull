@@ -76,14 +76,10 @@ func narrows(source, target *int) bool {
 	return target != nil && (source == nil || *target < *source)
 }
 
-// applyCastColumnSource records the underlying source column of an output expression that
-// is a column reference wrapped in nothing but CASTs, so a cast-only projection such as
-// page_id::content.uuid_v4 keeps the source metadata a bare column reference would carry.
+// applyCastColumnSource retains column origins through casts and collations.
 //
-// Cast-only projections retain their source for the dynamic runtime builder's allow-list
-// and for column overrides and array wrapping. The expression resolver still determines
-// the cast result's type and nullability. Other expression shapes, such as a function
-// call, arithmetic or COALESCE, are left without a source.
+// Type and nullability still come from the expression. Other computed outputs have no
+// direct source.
 //
 // Takes output (*sqlmodel.OutputColumn) which receives the resolved source metadata.
 // Takes expression (ast.Expression) which is the output column's expression.
@@ -91,7 +87,7 @@ func narrows(source, target *int) bool {
 //
 // Returns bool which is true when the chain of casts ran past the depth limit, so the
 // column behind it was not found.
-func applyCastColumnSource(
+func (r *TypeResolver) applyCastColumnSource(
 	output *sqlmodel.OutputColumn,
 	expression ast.Expression,
 	scope *ScopeChain,
@@ -104,9 +100,21 @@ func applyCastColumnSource(
 	if resolveError != nil || column == nil {
 		return false
 	}
-	if _, isCast := expression.(*ast.CastExpression); isCast && !castPreservesValues(column.SQLType, output.SQLType) {
-		return false
+	value := ast.Uncollated(expression, MaxExpressionResolveDepth)
+	if cast, ok := value.(*ast.CastExpression); ok {
+		if !castPreservesValues(column.SQLType, output.SQLType) {
+			return false
+		}
+		value = ast.Uncollated(cast.Inner, MaxExpressionResolveDepth)
+		for inner, ok := value.(*ast.CastExpression); ok; inner, ok = value.(*ast.CastExpression) {
+			target := r.resolveCustomType(r.engine.NormaliseTypeName(inner.TypeName))
+			if !castPreservesValues(column.SQLType, target) {
+				return false
+			}
+			value = ast.Uncollated(inner.Inner, MaxExpressionResolveDepth)
+		}
 	}
+	output.Origin = column.Origin
 	output.SourceColumn = column.Name
 	if table != nil {
 		output.SourceTable = table.Name
@@ -116,21 +124,17 @@ func applyCastColumnSource(
 	return false
 }
 
-// unwrapCastToColumnRef peels any chain of CAST expressions and returns the column
-// reference they wrap, or nil when the expression is not a column reference behind zero
-// or more casts.
+// unwrapCastToColumnRef follows casts and collations to their source column.
 //
 // Takes expression (ast.Expression) which is the expression to peel.
 //
-// Returns *ast.ColumnRefExpression which is the wrapped column reference, or nil when the
-// expression is not a column behind zero or more casts.
+// Returns *ast.ColumnRefExpression which is the source column, or nil for another value.
 func unwrapCastToColumnRef(expression ast.Expression) *ast.ColumnRefExpression {
 	reference, _ := unwrapCasts(expression)
 	return reference
 }
 
-// unwrapCasts peels a chain of CAST expressions as unwrapCastToColumnRef does, and says
-// when the chain ran past the depth limit.
+// unwrapCasts follows casts and collations and reports when the chain exceeds the limit.
 //
 // Takes expression (ast.Expression) which is the expression to peel.
 //
@@ -142,6 +146,11 @@ func unwrapCasts(expression ast.Expression) (*ast.ColumnRefExpression, bool) {
 		switch typed := expression.(type) {
 		case *ast.ColumnRefExpression:
 			return typed, false
+		case *ast.CollateExpression:
+			if typed == nil {
+				return nil, false
+			}
+			expression = typed.Inner
 		case *ast.CastExpression:
 			if typed == nil {
 				return nil, false
@@ -152,6 +161,7 @@ func unwrapCasts(expression ast.Expression) (*ast.ColumnRefExpression, bool) {
 		}
 	}
 	_, stillCast := expression.(*ast.CastExpression)
+	_, collated := expression.(*ast.CollateExpression)
 	_, column := expression.(*ast.ColumnRefExpression)
-	return nil, stillCast || column
+	return nil, stillCast || collated || column
 }

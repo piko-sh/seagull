@@ -20,13 +20,14 @@ package databasesql
 
 import (
 	"cmp"
-	"embed"
 	"slices"
+	"strconv"
 	"strings"
 
 	"seagull.sh/seagull/internal/emit"
 	"seagull.sh/seagull/internal/emit/emitkit"
 	"seagull.sh/seagull/internal/gogen/helpers"
+	"seagull.sh/seagull/internal/gomodel"
 	"seagull.sh/seagull/internal/sqlmodel"
 )
 
@@ -39,46 +40,13 @@ const (
 	duckDBModule = "github.com/duckdb/duckdb-go/v2"
 )
 
-// sources holds the sources of the helpers the emitter adds to a generated package.
-//
-//go:embed internal/source/driver_values.go internal/source/driver_composites.go
-//go:embed internal/source/prepared.go internal/source/duckdb_appending.go
-//go:embed internal/source/clickhouse_batches.go
-var sources embed.FS
-
-// preparedSources caches immutable parsed helper templates for this emitter.
-var preparedSources = helpers.NewSources(sources, "internal/source")
-
-// driverWrappers says which parameter wrappers driver_values.go holds.
-type driverWrappers struct {
-	// unsigned includes exact wide unsigned parameter conversion.
-	unsigned bool
-
-	// values includes the wrapper binding a parameter through its driver.Valuer.
-	values bool
-
-	// text includes the wrapper binding bytes as text.
-	text bool
-
-	// documents includes the wrapper binding a JSON parameter as the document it encodes to.
-	documents bool
-
-	// binary includes the wrapper binding a binary parameter as the bytes it marshals itself
-	// to.
-	binary bool
-
-	// decimals includes the wrapper binding a decimal held by a pointer that database/sql
-	// would hand the driver as it is.
-	decimals bool
-}
-
 // driverComposites says which parts of driver_composites.go a package needs.
 type driverComposites struct {
 	// binds includes the conversion of parameters into the forms the driver binds.
 	binds bool
 
 	// lists includes the list-inference wrapper, which hands the driver a list it binds by
-	// the types of its elements; it needs binds too.
+	// the types of its elements. It needs binds too.
 	lists bool
 
 	// scans includes the scan adapter reading the forms the driver returns a LIST, STRUCT or
@@ -108,32 +76,10 @@ type driverComposites struct {
 // Takes vocabulary (helpers.Vocabulary) which names the generated package's identifiers.
 // Takes data (*helpers.Data) which holds the flags, values and package name.
 //
-// Returns sqlmodel.GeneratedFile which is the rendered file.
+// Returns gomodel.GeneratedFile which is the rendered file.
 // Returns error when the source cannot be read or rendered.
-func renderSource(name string, vocabulary helpers.Vocabulary, data *helpers.Data) (sqlmodel.GeneratedFile, error) {
-	return preparedSources.File(name, name, vocabulary, data)
-}
-
-// renderDriverValues renders driver_values.go: the wrapper that hands database/sql a
-// parameter through its driver.Valuer, the one that binds a parameter's bytes as text,
-// and the others the package uses.
-//
-// Takes vocabulary (helpers.Vocabulary) which names the generated package's identifiers.
-// Takes packageName (string) which is the generated package's name.
-// Takes wrappers (driverWrappers) which says which wrappers the file holds.
-//
-// Returns sqlmodel.GeneratedFile which is the rendered file.
-// Returns error when the source cannot be rendered.
-func renderDriverValues(vocabulary helpers.Vocabulary, packageName string, wrappers driverWrappers) (sqlmodel.GeneratedFile, error) {
-	return renderSource(driverValueHelperFile, vocabulary, &helpers.Data{
-		Flags: map[string]bool{
-			"value": wrappers.values, "text": wrappers.text, "json": wrappers.documents, "binary": wrappers.binary,
-			"decimal": wrappers.decimals, "unsigned": wrappers.unsigned,
-		},
-		Values:  nil,
-		Renames: nil,
-		Package: packageName,
-	})
+func renderSource(name string, vocabulary helpers.Vocabulary, data *helpers.Data) (gomodel.GeneratedFile, error) {
+	return emitkit.DatabaseSQLSources.File(name, name, vocabulary, data)
 }
 
 // renderDriverComposites renders the parameter conversion and column scan helpers a
@@ -143,9 +89,9 @@ func renderDriverValues(vocabulary helpers.Vocabulary, packageName string, wrapp
 // Takes packageName (string) which is the generated package's name.
 // Takes parts (driverComposites) which says which parts the package uses.
 //
-// Returns sqlmodel.GeneratedFile which is the rendered file.
+// Returns gomodel.GeneratedFile which is the rendered file.
 // Returns error when the source cannot be rendered.
-func renderDriverComposites(vocabulary helpers.Vocabulary, packageName string, parts driverComposites) (sqlmodel.GeneratedFile, error) {
+func renderDriverComposites(vocabulary helpers.Vocabulary, packageName string, parts driverComposites) (gomodel.GeneratedFile, error) {
 	reads := parts.scans || parts.overrides || parts.documentOverrides
 	return renderSource(driverCompositeHelperFile, vocabulary, &helpers.Data{
 		Flags: map[string]bool{
@@ -153,6 +99,7 @@ func renderDriverComposites(vocabulary helpers.Vocabulary, packageName string, p
 			"reads": reads, "ownTypes": parts.ownTypes, "standIns": false,
 		},
 		Values: map[string]any{
+			"orderedMapType": helpers.Code{Text: "duckdb.OrderedMap", Imports: []string{duckDBModule}},
 			"mapType":        helpers.Code{Text: "duckdb.Map", Imports: []string{duckDBModule}},
 			"intervalType":   helpers.Code{Text: "duckdb.Interval", Imports: []string{duckDBModule}},
 			"decimalType":    helpers.Code{Text: "duckdb.Decimal", Imports: []string{duckDBModule}},
@@ -164,32 +111,56 @@ func renderDriverComposites(vocabulary helpers.Vocabulary, packageName string, p
 	})
 }
 
-// renderPrepared renders prepared.go: the PreparedDBTX that prepares every static query
-// once and reuses the statements, inside transactions too.
+// renderPrepared generates a PreparedDBTX that reuses static statements, including within
+// transactions.
 //
 // Takes vocabulary (helpers.Vocabulary) which names the generated package's identifiers.
 // Takes request (*emit.Request) which holds the package name, queries and naming plan.
 // Takes cacheUnbound (bool) which permits caching parameterless native statements.
 //
-// Returns sqlmodel.GeneratedFile which is the rendered file.
+// Returns gomodel.GeneratedFile which is the rendered file.
 // Returns error when the source cannot be rendered.
-func renderPrepared(vocabulary helpers.Vocabulary, request *emit.Request, cacheUnbound bool) (sqlmodel.GeneratedFile, error) {
+func renderPrepared(vocabulary helpers.Vocabulary, request *emit.Request, cacheUnbound bool) (gomodel.GeneratedFile, error) {
 	return renderSource(preparedFile, vocabulary, &helpers.Data{
 		Flags:   nil,
-		Values:  map[string]any{"staticQueries": helpers.Code{Text: "[]string{" + strings.Join(staticConstants(request, cacheUnbound), ", ") + "}", Imports: nil}},
+		Values:  map[string]any{"staticQueries": helpers.Code{Text: staticQueryList(vocabulary, staticQueries(request, cacheUnbound)), Imports: nil}},
 		Renames: nil,
 		Package: request.Package,
 	})
 }
 
-// staticConstants returns static-query SQL constants in naming-plan order. It creates a
-// plan when the request has none.
+// staticQuery is one static query a PreparedDBTX prepares, by name and SQL constant.
+type staticQuery struct {
+	// name is the query's name.
+	name string
+
+	// constant is the query's SQL constant.
+	constant string
+}
+
+// staticQueryList writes the static queries as the Go literal prepared.go holds.
+//
+// Takes vocabulary (helpers.Vocabulary) which names the generated helper type.
+// Takes queries ([]staticQuery) which are the queries, in order.
+//
+// Returns string which is the literal.
+func staticQueryList(vocabulary helpers.Vocabulary, queries []staticQuery) string {
+	typeName := vocabulary.Helper("StaticQuery")
+	elements := make([]string, len(queries))
+	for index, query := range queries {
+		elements[index] = "{name: " + strconv.Quote(query.name) + ", sql: " + query.constant + "}"
+	}
+	return "[]" + typeName + "{" + strings.Join(elements, ", ") + "}"
+}
+
+// staticQueries returns the static queries in naming-plan order. It creates a plan when
+// the request has none.
 //
 // Takes request (*emit.Request) which holds the queries and the naming plan.
 // Takes cacheUnbound (bool) which permits parameterless statements in the cache.
 //
-// Returns []string which holds the constants.
-func staticConstants(request *emit.Request, cacheUnbound bool) []string {
+// Returns []staticQuery which holds the queries.
+func staticQueries(request *emit.Request, cacheUnbound bool) []staticQuery {
 	naming := request.Naming
 	if len(naming.Queries) != len(request.Queries) {
 		var style emitkit.NameStyle
@@ -208,11 +179,11 @@ func staticConstants(request *emit.Request, cacheUnbound bool) []string {
 			cmp.Compare(request.Queries[first].Name, request.Queries[second].Name),
 		)
 	})
-	constants := make([]string, len(order))
+	queries := make([]staticQuery, len(order))
 	for position, index := range order {
-		constants[position] = naming.Queries[index].SQLConstant
+		queries[position] = staticQuery{name: request.Queries[index].Name, constant: naming.Queries[index].SQLConstant}
 	}
-	return constants
+	return queries
 }
 
 // isStaticQuery reports whether a query has a fixed SQL string that does not change at

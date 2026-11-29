@@ -119,7 +119,7 @@ func (p *parser) usesCommaArguments() bool {
 	return false
 }
 
-// parseExtractCall parses EXTRACT(field FROM source); the field is a text argument.
+// parseExtractCall parses EXTRACT(field FROM source), whose field is a text argument.
 //
 // Returns ast.Expression which is the extract(field, source) call.
 func (p *parser) parseExtractCall() ast.Expression {

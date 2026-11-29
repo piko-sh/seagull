@@ -1,0 +1,10 @@
+CREATE TABLE first (x Int8) ENGINE = Memory;
+CREATE TABLE second (x Int8) ENGINE = Memory;
+CREATE TABLE kept (x Int8) ENGINE = Memory;
+DROP TABLE first, second;
+DROP TABLE IF EXISTS gone, kept_not;
+CREATE TABLE expiring (id UInt64, d DateTime, x Int8 TTL d + INTERVAL 1 DAY) ENGINE = MergeTree ORDER BY (id, intHash32(id)) SAMPLE BY intHash32(id) TTL d + INTERVAL 1 MONTH DELETE;
+ALTER TABLE expiring MODIFY TTL d + INTERVAL 2 MONTH;
+ALTER TABLE expiring REMOVE TTL;
+ALTER TABLE expiring MODIFY COLUMN x REMOVE TTL;
+ALTER TABLE expiring REMOVE SAMPLE BY;

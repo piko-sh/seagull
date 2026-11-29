@@ -25,7 +25,7 @@ import (
 
 	"seagull.sh/seagull/internal/dialect"
 	"seagull.sh/seagull/internal/gogen/goast"
-	"seagull.sh/seagull/internal/sqlmodel"
+	"seagull.sh/seagull/internal/gomodel"
 )
 
 // helperElementSeparator separates generated composite elements.
@@ -76,6 +76,9 @@ const (
 	// form into a slice.
 	scanArraysFile = "scan_arrays.go"
 
+	// jsonListsFile holds the encoder for JSON membership subqueries.
+	jsonListsFile = "json_lists.go"
+
 	// arrayLiteralsFile is the generated file holding the writer of a slice as an array's
 	// text form.
 	arrayLiteralsFile = "array_literals.go"
@@ -102,12 +105,14 @@ const (
 //go:embed source/bind_limits.go source/slice_helpers.go source/runtime_helpers.go
 //go:embed source/json.go source/query_names.go source/sortable.go
 //go:embed source/convert_strings.go source/error_wrapping.go source/null.go
-//go:embed source/scan_numbers.go source/json_codec.go source/scan_arrays.go
-//go:embed source/array_literals.go source/required_slices.go
+//go:embed source/scan_numbers.go source/scan_text.go source/json_codec.go
+//go:embed source/scan_arrays.go
+//go:embed source/array_literals.go source/json_lists.go source/required_slices.go
+//go:embed source/driver_values.go source/bulk_arguments.go
 var sources embed.FS
 
-// preparedSources caches immutable parsed helper templates for this emitter.
-var preparedSources = NewSources(sources, "source")
+// SharedSources prepares the shared helper templates for naming and rendering.
+var SharedSources = NewSources(sources, "source")
 
 // RuntimeSyntax is what a runtime builder's helpers write and accept for one dialect.
 type RuntimeSyntax struct {
@@ -191,6 +196,18 @@ type StringConversions struct {
 	Dereferences bool
 }
 
+// BulkArguments renders the helper for boxing blocks of owned scalar arguments.
+//
+// Takes packageName (string) which names the generated Go package.
+// Takes vocabulary (Vocabulary) which names the generated helpers.
+// Takes unsafeQualifier (string) which names the unsafe import in the generated file.
+//
+// Returns gomodel.GeneratedFile which contains the generated helper source.
+// Returns error when the helper cannot be rendered.
+func BulkArguments(packageName string, vocabulary Vocabulary, unsafeQualifier string) (gomodel.GeneratedFile, error) {
+	return renderEmbedded("bulk_arguments.go", vocabulary, &Data{Flags: nil, Values: nil, Renames: map[string]string{"bulkUnsafe": unsafeQualifier}, Package: packageName})
+}
+
 // BindLimits renders bind_limits.go. It holds the most parameters one statement binds and
 // the error returned past it, which the slice expander and the runtime builder share.
 //
@@ -198,9 +215,9 @@ type StringConversions struct {
 // Takes vocabulary (Vocabulary) which names the generated package's identifiers.
 // Takes maxBindVariables (int) which is the most parameters one statement binds.
 //
-// Returns sqlmodel.GeneratedFile which is the rendered file.
+// Returns gomodel.GeneratedFile which is the rendered file.
 // Returns error when the source cannot be rendered.
-func BindLimits(packageName string, vocabulary Vocabulary, maxBindVariables int) (sqlmodel.GeneratedFile, error) {
+func BindLimits(packageName string, vocabulary Vocabulary, maxBindVariables int) (gomodel.GeneratedFile, error) {
 	return renderEmbedded(bindLimitsFile, vocabulary, &Data{
 		Flags:   nil,
 		Values:  map[string]any{"maxBindVariables": maxBindVariables},
@@ -215,9 +232,9 @@ func BindLimits(packageName string, vocabulary Vocabulary, maxBindVariables int)
 // Takes packageName (string) which is the generated package's name.
 // Takes vocabulary (Vocabulary) which names the generated package's identifiers.
 //
-// Returns sqlmodel.GeneratedFile which is the rendered file.
+// Returns gomodel.GeneratedFile which is the rendered file.
 // Returns error when the source cannot be rendered.
-func ErrorWrapping(packageName string, vocabulary Vocabulary) (sqlmodel.GeneratedFile, error) {
+func ErrorWrapping(packageName string, vocabulary Vocabulary) (gomodel.GeneratedFile, error) {
 	return renderEmbedded(ErrorWrappingFile, vocabulary, &Data{Flags: nil, Values: nil, Renames: nil, Package: packageName})
 }
 
@@ -231,9 +248,9 @@ func ErrorWrapping(packageName string, vocabulary Vocabulary) (sqlmodel.Generate
 // Takes form (dialect.PlaceholderSigil) which is the numbered or anonymous form each
 // placeholder is written in.
 //
-// Returns sqlmodel.GeneratedFile which is the rendered file.
+// Returns gomodel.GeneratedFile which is the rendered file.
 // Returns error when the source cannot be rendered.
-func SliceHelpers(packageName string, vocabulary Vocabulary, form dialect.PlaceholderSigil) (sqlmodel.GeneratedFile, error) {
+func SliceHelpers(packageName string, vocabulary Vocabulary, form dialect.PlaceholderSigil) (gomodel.GeneratedFile, error) {
 	return renderEmbedded(sliceHelpersFile, vocabulary, &Data{
 		Flags: nil,
 		Values: map[string]any{
@@ -254,9 +271,9 @@ func SliceHelpers(packageName string, vocabulary Vocabulary, form dialect.Placeh
 // Takes vocabulary (Vocabulary) which names the generated package's identifiers.
 // Takes syntax (*RuntimeSyntax) which is what the helpers write and accept.
 //
-// Returns sqlmodel.GeneratedFile which is the rendered file.
+// Returns gomodel.GeneratedFile which is the rendered file.
 // Returns error when the source cannot be rendered.
-func RuntimeHelpers(packageName string, vocabulary Vocabulary, syntax *RuntimeSyntax) (sqlmodel.GeneratedFile, error) {
+func RuntimeHelpers(packageName string, vocabulary Vocabulary, syntax *RuntimeSyntax) (gomodel.GeneratedFile, error) {
 	before := make([]string, len(syntax.Casts))
 	middle := make([]string, len(syntax.Casts))
 	after := make([]string, len(syntax.Casts))
@@ -277,6 +294,10 @@ func RuntimeHelpers(packageName string, vocabulary Vocabulary, syntax *RuntimeSy
 			"distinctNullsDefaultOnly": syntax.Ordering.DistinctNullsDefaultOnly,
 			"jsonPathOpenings":         syntax.JSONPathOpenings,
 			"rootOperators":            syntax.RootOperators,
+			"arrayMembershipBefore":    syntax.Lists.ArrayMembership.Before,
+			"arrayMembershipAfter":     syntax.Lists.ArrayMembership.After,
+			"arrayExclusionBefore":     syntax.Lists.ArrayExclusion.Before,
+			"arrayExclusionAfter":      syntax.Lists.ArrayExclusion.After,
 			"emptyMembership":          syntax.Lists.EmptyMembership,
 			"emptyExclusion":           syntax.Lists.EmptyExclusion,
 			"limitBefore":              syntax.Pagination.Limit.Before,
@@ -306,10 +327,10 @@ func RuntimeHelpers(packageName string, vocabulary Vocabulary, syntax *RuntimeSy
 // Takes scanInto (bool) which includes the scan adapter.
 // Takes jsonType (bool) which includes the JSON type.
 //
-// Returns sqlmodel.GeneratedFile which is the rendered file.
+// Returns gomodel.GeneratedFile which is the rendered file.
 // Returns error when the source cannot be rendered.
-func InlineJSON(packageName string, vocabulary Vocabulary, scanInto, jsonType bool) (sqlmodel.GeneratedFile, error) {
-	return preparedSources.File(vocabulary.Helper(jsonFileSuffix), jsonSource, vocabulary, &Data{
+func InlineJSON(packageName string, vocabulary Vocabulary, scanInto, jsonType bool) (gomodel.GeneratedFile, error) {
+	return SharedSources.File(vocabulary.Helper(jsonFileSuffix), jsonSource, vocabulary, &Data{
 		Flags:   map[string]bool{"scanInto": scanInto, "jsonType": jsonType},
 		Values:  nil,
 		Renames: nil,
@@ -317,14 +338,25 @@ func InlineJSON(packageName string, vocabulary Vocabulary, scanInto, jsonType bo
 	})
 }
 
+// ScanText renders the scanner for repeated parent values in grouped reads.
+//
+// Takes packageName (string) which names the generated Go package.
+// Takes vocabulary (Vocabulary) which names the generated helpers.
+//
+// Returns gomodel.GeneratedFile which contains the generated helper source.
+// Returns error when the helper cannot be rendered.
+func ScanText(packageName string, vocabulary Vocabulary) (gomodel.GeneratedFile, error) {
+	return renderEmbedded("scan_text.go", vocabulary, &Data{Flags: nil, Values: nil, Renames: nil, Package: packageName})
+}
+
 // ScanNumbers renders the file holding the narrow-number scanner.
 //
 // Takes packageName (string) which is the generated package's name.
 // Takes vocabulary (Vocabulary) which names the generated package's identifiers.
 //
-// Returns sqlmodel.GeneratedFile which is the rendered file.
+// Returns gomodel.GeneratedFile which is the rendered file.
 // Returns error when the source cannot be rendered.
-func ScanNumbers(packageName string, vocabulary Vocabulary) (sqlmodel.GeneratedFile, error) {
+func ScanNumbers(packageName string, vocabulary Vocabulary) (gomodel.GeneratedFile, error) {
 	return renderEmbedded(scanNumbersFile, vocabulary, &Data{Flags: nil, Values: nil, Renames: nil, Package: packageName})
 }
 
@@ -333,10 +365,21 @@ func ScanNumbers(packageName string, vocabulary Vocabulary) (sqlmodel.GeneratedF
 // Takes packageName (string) which is the generated package's name.
 // Takes vocabulary (Vocabulary) which names the generated package's identifiers.
 //
-// Returns sqlmodel.GeneratedFile which is the rendered file.
+// Returns gomodel.GeneratedFile which is the rendered file.
 // Returns error when the source cannot be rendered.
-func ScanArrays(packageName string, vocabulary Vocabulary) (sqlmodel.GeneratedFile, error) {
+func ScanArrays(packageName string, vocabulary Vocabulary) (gomodel.GeneratedFile, error) {
 	return renderEmbedded(scanArraysFile, vocabulary, &Data{Flags: nil, Values: nil, Renames: nil, Package: packageName})
+}
+
+// JSONLists renders the integer and boolean JSON list encoder.
+//
+// Takes packageName (string) which names the generated Go package.
+// Takes vocabulary (Vocabulary) which names the generated helpers.
+//
+// Returns gomodel.GeneratedFile which contains the generated helper source.
+// Returns error when the helper cannot be rendered.
+func JSONLists(packageName string, vocabulary Vocabulary) (gomodel.GeneratedFile, error) {
+	return renderEmbedded(jsonListsFile, vocabulary, &Data{Flags: nil, Values: nil, Renames: nil, Package: packageName})
 }
 
 // ArrayLiterals renders the file holding the writer of a slice as an array's text form.
@@ -344,9 +387,9 @@ func ScanArrays(packageName string, vocabulary Vocabulary) (sqlmodel.GeneratedFi
 // Takes packageName (string) which is the generated package's name.
 // Takes vocabulary (Vocabulary) which names the generated package's identifiers.
 //
-// Returns sqlmodel.GeneratedFile which is the rendered file.
+// Returns gomodel.GeneratedFile which is the rendered file.
 // Returns error when the source cannot be rendered.
-func ArrayLiterals(packageName string, vocabulary Vocabulary) (sqlmodel.GeneratedFile, error) {
+func ArrayLiterals(packageName string, vocabulary Vocabulary) (gomodel.GeneratedFile, error) {
 	return renderEmbedded(arrayLiteralsFile, vocabulary, &Data{Flags: nil, Values: nil, Renames: nil, Package: packageName})
 }
 
@@ -356,9 +399,9 @@ func ArrayLiterals(packageName string, vocabulary Vocabulary) (sqlmodel.Generate
 // Takes packageName (string) which is the generated package's name.
 // Takes vocabulary (Vocabulary) which names the generated package's identifiers.
 //
-// Returns sqlmodel.GeneratedFile which is the rendered file.
+// Returns gomodel.GeneratedFile which is the rendered file.
 // Returns error when the source cannot be rendered.
-func RequiredSlices(packageName string, vocabulary Vocabulary) (sqlmodel.GeneratedFile, error) {
+func RequiredSlices(packageName string, vocabulary Vocabulary) (gomodel.GeneratedFile, error) {
 	return renderEmbedded(requiredSlicesFile, vocabulary, &Data{Flags: nil, Values: nil, Renames: nil, Package: packageName})
 }
 
@@ -368,13 +411,14 @@ func RequiredSlices(packageName string, vocabulary Vocabulary) (sqlmodel.Generat
 // Takes vocabulary (Vocabulary) which names the generated package's identifiers.
 // Takes rawValue (bool) which makes Value return the value as it is, for a native driver,
 // rather than as database/sql writes it.
+// Takes readsTextNumbers (bool) which enables direct scanning of text protocol numbers.
 //
-// Returns sqlmodel.GeneratedFile which is the rendered file.
+// Returns gomodel.GeneratedFile which is the rendered file.
 // Returns error when the source cannot be rendered.
-func InlineNull(packageName string, vocabulary Vocabulary, rawValue bool) (sqlmodel.GeneratedFile, error) {
-	return preparedSources.File(vocabulary.Helper(nullFileSuffix), nullSource, vocabulary, &Data{
+func InlineNull(packageName string, vocabulary Vocabulary, rawValue, readsTextNumbers bool) (gomodel.GeneratedFile, error) {
+	return SharedSources.File(vocabulary.Helper(nullFileSuffix), nullSource, vocabulary, &Data{
 		Flags:   nil,
-		Values:  map[string]any{"rawValue": rawValue},
+		Values:  map[string]any{"rawValue": rawValue, "readsTextNumbers": readsTextNumbers},
 		Renames: nil,
 		Package: packageName,
 	})
@@ -388,10 +432,15 @@ func InlineNull(packageName string, vocabulary Vocabulary, rawValue bool) (sqlmo
 // Takes vocabulary (Vocabulary) which names the generated package's identifiers.
 // Takes decoded ([]Code) which holds the Go types the package decodes JSON columns into,
 // each with the imports it needs, which SetJSONCodec pretouches.
+// Takes defaultMarshal (string) which names the driver encoder, or defaults to
+// json.Marshal.
 //
-// Returns sqlmodel.GeneratedFile which is the rendered file.
+// Returns gomodel.GeneratedFile which is the rendered file.
 // Returns error when the source cannot be rendered.
-func JSONCodec(packageName string, vocabulary Vocabulary, decoded []Code) (sqlmodel.GeneratedFile, error) {
+func JSONCodec(packageName string, vocabulary Vocabulary, decoded []Code, defaultMarshal string) (gomodel.GeneratedFile, error) {
+	if defaultMarshal == "" {
+		defaultMarshal = "json.Marshal"
+	}
 	var builder strings.Builder
 	var imports []string
 	builder.WriteString("[]reflect.Type{")
@@ -403,9 +452,9 @@ func JSONCodec(packageName string, vocabulary Vocabulary, decoded []Code) (sqlmo
 		imports = append(imports, decodedType.Imports...)
 	}
 	builder.WriteString(helperCompositeClose)
-	return preparedSources.File(vocabulary.Helper(jsonCodecFileSuffix), jsonCodecSource, vocabulary, &Data{
+	return SharedSources.File(vocabulary.Helper(jsonCodecFileSuffix), jsonCodecSource, vocabulary, &Data{
 		Flags:   nil,
-		Values:  map[string]any{"jsonTypes": Code{Text: builder.String(), Imports: imports}},
+		Values:  map[string]any{"jsonTypes": Code{Text: builder.String(), Imports: imports}, "defaultMarshal": Code{Text: defaultMarshal, Imports: nil}},
 		Renames: nil,
 		Package: packageName,
 	})
@@ -435,9 +484,9 @@ func AssumedPackageName(importPath string) string {
 // Takes prefixes ([]QueryNamePrefix) which are the prefix entries, in the order they are
 // tried.
 //
-// Returns sqlmodel.GeneratedFile which is the rendered file.
+// Returns gomodel.GeneratedFile which is the rendered file.
 // Returns error when the source cannot be rendered.
-func QueryNames(packageName string, vocabulary Vocabulary, file, function string, exact []QueryName, prefixes []QueryNamePrefix) (sqlmodel.GeneratedFile, error) {
+func QueryNames(packageName string, vocabulary Vocabulary, file, function string, exact []QueryName, prefixes []QueryNamePrefix) (gomodel.GeneratedFile, error) {
 	pairs := make([]string, len(exact))
 	for index, entry := range exact {
 		pairs[index] = entry.Constant + ": " + strconv.Quote(entry.Name)
@@ -448,7 +497,7 @@ func QueryNames(packageName string, vocabulary Vocabulary, file, function string
 		prefixTexts[index] = entry.Constant + "[:" + strconv.Itoa(entry.Length) + "]"
 		names[index] = strconv.Quote(entry.Name)
 	}
-	return preparedSources.File(file, queryNamesSource, vocabulary, &Data{
+	return SharedSources.File(file, queryNamesSource, vocabulary, &Data{
 		Flags: map[string]bool{"prefixed": len(prefixes) > 0},
 		Values: map[string]any{
 			"prefixed":    len(prefixes) > 0,
@@ -469,9 +518,9 @@ func QueryNames(packageName string, vocabulary Vocabulary, file, function string
 // Takes vocabulary (Vocabulary) which names the generated package's identifiers.
 // Takes conversions (StringConversions) which says which functions the file holds.
 //
-// Returns sqlmodel.GeneratedFile which is the rendered file.
+// Returns gomodel.GeneratedFile which is the rendered file.
 // Returns error when the source cannot be rendered.
-func ConvertStrings(packageName string, vocabulary Vocabulary, conversions StringConversions) (sqlmodel.GeneratedFile, error) {
+func ConvertStrings(packageName string, vocabulary Vocabulary, conversions StringConversions) (gomodel.GeneratedFile, error) {
 	return renderEmbedded(ConvertStringsFile, vocabulary, &Data{
 		Flags: map[string]bool{
 			"slice": conversions.Slices, "pointers": conversions.Pointers, "map": conversions.Maps,
@@ -489,9 +538,9 @@ func ConvertStrings(packageName string, vocabulary Vocabulary, conversions Strin
 // Takes packageName (string) which is the generated package's name.
 // Takes vocabulary (Vocabulary) which names the generated package's identifiers.
 //
-// Returns sqlmodel.GeneratedFile which is the rendered file.
+// Returns gomodel.GeneratedFile which is the rendered file.
 // Returns error when the source cannot be rendered.
-func Sortable(packageName string, vocabulary Vocabulary) (sqlmodel.GeneratedFile, error) {
+func Sortable(packageName string, vocabulary Vocabulary) (gomodel.GeneratedFile, error) {
 	return renderEmbedded(sortableFile, vocabulary, &Data{Flags: nil, Values: nil, Renames: nil, Package: packageName})
 }
 
@@ -502,10 +551,10 @@ func Sortable(packageName string, vocabulary Vocabulary) (sqlmodel.GeneratedFile
 // Takes vocabulary (Vocabulary) which names the generated package's identifiers.
 // Takes data (*Data) which holds the flags, values, renames and package name.
 //
-// Returns sqlmodel.GeneratedFile which is the rendered file.
+// Returns gomodel.GeneratedFile which is the rendered file.
 // Returns error when the source cannot be read or rendered.
-func renderEmbedded(name string, vocabulary Vocabulary, data *Data) (sqlmodel.GeneratedFile, error) {
-	return preparedSources.File(name, name, vocabulary, data)
+func renderEmbedded(name string, vocabulary Vocabulary, data *Data) (gomodel.GeneratedFile, error) {
+	return SharedSources.File(name, name, vocabulary, data)
 }
 
 // regexpList writes a []*regexp.Regexp literal compiling each pattern, for a source that

@@ -17,7 +17,7 @@
 // strip others of their rights and dignity.
 
 // Command 022_bulk_writes applies its migrations to an in-memory DuckDB database, then
-// runs the example in example.go: a week of tide gauge readings is written in one batch
+// runs the example in example.go. It writes a week of tide gauge readings in one batch
 // call as multi-row INSERT statements.
 //
 // Run it with `go run .`, or `go run . -db example.duckdb` to keep the database in a

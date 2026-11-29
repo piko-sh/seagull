@@ -60,7 +60,7 @@ func Port(handle dialect.Dialect) dialect.DialectPort {
 // family and defers to that engine for everything else, so a test can stand in for a
 // dialect of a family no built-in engine has.
 //
-// The wrapper implements only the engine's own methods; the optional capabilities the
+// The wrapper implements only the engine's own methods. The optional capabilities the
 // analyser finds by type assertion stay with the engine it wraps.
 //
 // Takes handle (dialect.Dialect) which holds the engine to wrap.
@@ -86,5 +86,19 @@ func Renamed(handle dialect.Dialect, name, family string) dialect.Dialect {
 func InfoPanics(handle dialect.Dialect, value any) dialect.Dialect {
 	return dialect.Wrap(overridden{DialectPort: dialect.Unwrap(handle), info: func(dialect.Info) dialect.Info {
 		panic(value)
+	}})
+}
+
+// ObserveInfo calls observe after the wrapped engine supplies its metadata. The wrapper
+// retains the mandatory dialect methods.
+//
+// Takes handle (dialect.Dialect) which holds the engine.
+// Takes observe (func()) which records the read.
+//
+// Returns dialect.Dialect which reports the wrapped metadata.
+func ObserveInfo(handle dialect.Dialect, observe func()) dialect.Dialect {
+	return dialect.Wrap(overridden{DialectPort: dialect.Unwrap(handle), info: func(info dialect.Info) dialect.Info {
+		observe()
+		return info
 	}})
 }

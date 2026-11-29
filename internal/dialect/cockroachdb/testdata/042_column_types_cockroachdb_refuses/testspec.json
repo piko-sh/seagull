@@ -1,0 +1,4 @@
+{
+  "description": "CockroachDB has not implemented arrays of JSON as a column type, in CREATE TABLE, ADD COLUMN or ALTER COLUMN ... TYPE, though a composite type's field may be one. Its type modifiers differ from PostgreSQL's: a time precision above 6, a decimal scale above its precision or below 0, and an empty varchar or varbit are refused, while DECIMAL(1001) and BIT(0) are taken.",
+  "expectedDiagnosticCount": 8
+}

@@ -113,3 +113,31 @@ func TestFieldsOfACompositeValueTakeTheTypesItsTypeDeclares(t *testing.T) {
 		})
 	}
 }
+
+func TestRecordFieldReadsItsOwnerAndCanBeNullInASeparateValue(t *testing.T) {
+	t.Parallel()
+	catalogue := fakedialect.NewCatalogue("public")
+	kinds := sqlmodel.TableRowType | sqlmodel.ViewRowType
+	integer := sqlmodel.NewSQLType(sqlmodel.TypeCategoryInteger, "int4")
+	rowType := sqlmodel.NewSQLType(sqlmodel.TypeCategoryComposite, "item")
+	rowType.Schema = "public"
+	table := &sqlmodel.Table{Name: "item", Schema: "public", Columns: []sqlmodel.Column{
+		{Name: "v", SQLType: integer, Nullable: false}, {Name: "self", SQLType: rowType, Nullable: true},
+	}}
+	catalogue.Schemas["public"].Tables["item"] = table
+	read, nullable, _, found := compositeField(kinds, catalogue, rowType, "v")
+	require.True(t, found)
+	require.True(t, nullable)
+	require.Equal(t, integer, read)
+
+	nested, _, _, found := compositeField(kinds, catalogue, rowType, "self")
+	require.True(t, found)
+	require.Equal(t, rowType, nested)
+	table.Columns[0].Name = "amount"
+	_, _, names, found := compositeField(kinds, catalogue, nested, "v")
+	require.False(t, found)
+	require.Equal(t, []string{"amount", "self"}, names)
+	read, _, _, found = compositeField(kinds, catalogue, nested, "amount")
+	require.True(t, found)
+	require.Equal(t, integer, read)
+}

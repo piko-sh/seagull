@@ -48,8 +48,8 @@ const (
 // allChecks lists every check the suite runs, in order.
 var allChecks = slices.Concat(staticChecks, runtimeChecks, corpusChecks)
 
-// Suite describes an emitter for Run: how to build it, the dialects it generates for, the
-// optional runtime harness, and the checks it is known to fail today.
+// Suite tells Run how to build an emitter, the dialects it generates for, the optional
+// runtime harness, and the checks it is known to fail today.
 type Suite struct {
 	// KnownFailures records failing checks and their reasons, keyed by check name or
 	// <dialect>/<check>. Listed checks must still fail, and each entry must give a reason.
@@ -59,9 +59,11 @@ type Suite struct {
 	// holds. It must not change info.
 	New func(info *dialect.Facts) emit.EmitterPort
 
-	// Harness, when set, adds the runtime lane: the generated code is built with the
-	// harness's recording stand-in for the driver, and every method of the runtime cases is
-	// called. The runtime checks are skipped without it.
+	// Harness, when set, adds the runtime lane, and the runtime checks are skipped without
+	// it.
+	//
+	// The generated code is built with the harness's recording stand-in for the driver, and
+	// every method of the runtime cases is called.
 	Harness *Harness
 
 	// Name names the emitter in messages.
@@ -71,7 +73,7 @@ type Suite struct {
 	//
 	// Run adds the martian dialect, an invented engine that shares no convention with a real
 	// database, unless one of that name is listed, so every emitter is shown to assume no
-	// real engine; a known failure may name it. The suite serialises access to each dialect.
+	// real engine. A known failure may name it. The suite serialises access to each dialect.
 	Dialects []dialect.Dialect
 
 	// Corpora lists golden-style case directories written in one dialect's SQL, whose output
@@ -107,9 +109,9 @@ type check struct {
 // Run checks an emitter's generation and runtime contracts for each dialect in the suite,
 // and for the martian dialect, which it adds to them.
 //
-// Checks run as subtests. KnownFailures entries must still fail; unexpected failures fail
-// the suite. A check that panics fails with the panic's value, and its stack is logged
-// once.
+// Checks run as subtests. KnownFailures entries must still fail, and unexpected failures
+// fail the suite. A check that panics fails with the panic's value, and its stack is
+// logged once.
 //
 // Takes t (*testing.T) which reports test failures.
 // Takes suite (Suite) which describes the emitter and the dialects to drive it with.
@@ -161,9 +163,9 @@ func withMartian(dialects []dialect.Dialect) []dialect.Dialect {
 	return append(slices.Clone(dialects), dialect.Wrap(martian.New()))
 }
 
-// validateSuite reports what makes a suite unusable: a missing emitter or dialect, two
-// dialects of one name, a corpus for a dialect the suite lacks, and a known failure that
-// names no check or no dialect of the suite, or gives no reason.
+// validateSuite reports what makes a suite unusable, such as a missing emitter or
+// dialect, two dialects of one name, a corpus for a dialect the suite lacks, and a known
+// failure that names no check or no dialect of the suite, or gives no reason.
 //
 // Takes suite (*Suite) which is the suite to validate.
 // Takes checks ([]check) which are the suite's checks.
@@ -197,8 +199,8 @@ func validateSuite(suite *Suite, checks []check) []string {
 	return append(problems, knownFailureTable(suite, checks).Problems()...)
 }
 
-// knownFailureTable returns the suite's known failures with the names their keys may use:
-// a check's name alone covers every dialect, and a dialect's name, a slash and a check's
+// knownFailureTable returns the suite's known failures with the names their keys may use.
+// A check's name alone covers every dialect, and a dialect's name, a slash and a check's
 // name cover that dialect alone.
 //
 // Takes suite (*Suite) which holds the known failures and the dialects.

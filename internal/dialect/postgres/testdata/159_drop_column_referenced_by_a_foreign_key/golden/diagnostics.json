@@ -1,0 +1,29 @@
+[
+  {
+    "Code": "Q010",
+    "Column": 1,
+    "Filename": "001_schema.up.sql",
+    "Line": 4,
+    "Message": "cannot drop column handle of table authors because foreign key posts_author_handle_fkey of table posts references it",
+    "Origin": "migration",
+    "Severity": "error"
+  },
+  {
+    "Code": "Q010",
+    "Column": 1,
+    "Filename": "001_schema.up.sql",
+    "Line": 5,
+    "Message": "cannot drop column id of table authors because foreign key posts_author_id_fkey of table posts references it",
+    "Origin": "migration",
+    "Severity": "error"
+  },
+  {
+    "Code": "Q010",
+    "Column": 1,
+    "Filename": "001_schema.up.sql",
+    "Line": 6,
+    "Message": "cannot drop column id of table comments because foreign key comments_parent_id_fkey of table comments references it",
+    "Origin": "migration",
+    "Severity": "error"
+  }
+]

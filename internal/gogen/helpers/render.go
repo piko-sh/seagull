@@ -28,7 +28,7 @@ import (
 	"strings"
 
 	"seagull.sh/seagull/internal/gogen/goast"
-	"seagull.sh/seagull/internal/sqlmodel"
+	"seagull.sh/seagull/internal/gomodel"
 )
 
 var (
@@ -41,7 +41,7 @@ var (
 	errMissingData = errors.New("missing helper data")
 )
 
-// Vocabulary names the identifiers and message text of a generated package; it is
+// Vocabulary names the identifiers and message text of a generated package, and is
 // satisfied by gogen.Vocabulary.
 type Vocabulary interface {
 	// Helper returns the name of a generated helper with the suffix.
@@ -77,6 +77,13 @@ type Vocabulary interface {
 	//
 	// Returns bool which is false when the rendered file leaves them out.
 	DocComments() bool
+
+	// SpacesDeclarations reports whether a blank line parts every two top-level declarations
+	// of the rendered file.
+	//
+	// Returns bool which is false when the declarations are parted as go/printer parts
+	// declarations it has no positions for.
+	SpacesDeclarations() bool
 }
 
 // Data is what a source is rendered with.
@@ -84,12 +91,12 @@ type Data struct {
 	// Flags holds the value of every flag the source's when directives name.
 	Flags map[string]bool
 
-	// Values holds the value of every key the source's data and inline directives name: a
-	// string, int, rune, bool, []string or Code.
+	// Values holds the value of every key the source's data and inline directives name, each
+	// a string, int, rune, bool, []string or Code.
 	Values map[string]any
 
-	// Renames maps an identifier of the source to the name it is rendered with, as it is;
-	// the vocabulary does not rename it further.
+	// Renames maps an identifier of the source to the name it is rendered with, as it is,
+	// and the vocabulary does not rename it further.
 	Renames map[string]string
 
 	// Package is the package name of the rendered file.
@@ -105,8 +112,7 @@ type Code struct {
 	Imports []string
 }
 
-// renderer holds one rendering of a source: the parsed source and the edits that
-// specialise it.
+// renderer holds the parsed source of one rendering and the edits that specialise it.
 type renderer struct {
 	// vocabulary names the generated package's identifiers.
 	vocabulary Vocabulary
@@ -242,15 +248,15 @@ func (r *renderer) add(change edit) {
 // Takes vocabulary (Vocabulary) which names the generated package's identifiers.
 // Takes data (*Data) which holds the flags, values, renames and package name.
 //
-// Returns sqlmodel.GeneratedFile which is the rendered file.
+// Returns gomodel.GeneratedFile which is the rendered file.
 // Returns error when the source is invalid, its data is incomplete or the result does not
 // format.
-func File(name string, source []byte, vocabulary Vocabulary, data *Data) (sqlmodel.GeneratedFile, error) {
+func File(name string, source []byte, vocabulary Vocabulary, data *Data) (gomodel.GeneratedFile, error) {
 	content, err := render(source, vocabulary, data)
 	if err != nil {
-		return sqlmodel.GeneratedFile{Name: "", Content: nil}, fmt.Errorf("rendering %s: %w", name, err)
+		return gomodel.GeneratedFile{Name: "", Content: nil}, fmt.Errorf("rendering %s: %w", name, err)
 	}
-	return sqlmodel.GeneratedFile{Name: name, Content: content}, nil
+	return gomodel.GeneratedFile{Name: name, Content: content}, nil
 }
 
 // render specialises a helper source for one generated package and returns the formatted
@@ -272,29 +278,79 @@ func render(source []byte, vocabulary Vocabulary, data *Data) ([]byte, error) {
 		return nil, err
 	}
 	specialised := state.text(0, len(source), nil)
-	return finish([]byte(specialised), state.imports)
+	return finish([]byte(specialised), state.imports, spacesDeclarations(vocabulary))
+}
+
+// spacesDeclarations reports whether a vocabulary asks for a blank line between every two
+// top-level declarations.
+//
+// Takes vocabulary (Vocabulary) which is the vocabulary, or nil.
+//
+// Returns bool which is false for a nil vocabulary.
+func spacesDeclarations(vocabulary Vocabulary) bool {
+	return vocabulary != nil && vocabulary.SpacesDeclarations()
 }
 
 // finish sorts out a specialised source's imports, dropping those it no longer uses and
 // adding those its values need, spaces its declarations and formats it.
 //
-// Declarations are spaced as go/printer spaces declarations it has no positions for: one
-// blank line before a declaration with a doc comment or of another kind than the one
-// before it, and none otherwise.
+// Spaced declarations have a blank line between every two, which formatting writes.
+// Otherwise they are spaced as go/printer spaces declarations it has no positions for,
+// with one blank line before a declaration with a doc comment or of another kind than the
+// one before it, and none otherwise.
 //
 // Takes specialised ([]byte) which is the source with every edit applied.
 // Takes needed ([]string) which lists the import paths the written values need.
+// Takes spaced (bool) which asks for a blank line between every two declarations.
 //
 // Returns []byte which is the formatted file.
 // Returns error when the specialised source does not parse or format.
-func finish(specialised []byte, needed []string) ([]byte, error) {
-	fileSet := token.NewFileSet()
-	file, err := parser.ParseFile(fileSet, "specialised.go", specialised, parser.ParseComments|parser.SkipObjectResolution)
+func finish(specialised []byte, needed []string, spaced bool) ([]byte, error) {
+	file, err := parseSpecialised(specialised, needed, spaced)
+	if err != nil {
+		return nil, err
+	}
+	return file.render(nil)
+}
+
+// parseSpecialised parses the embedded template after applying its directives. The same
+// tree supplies its declaration graph and the imports of the emitted file.
+//
+// Takes source ([]byte) which contains the Go source.
+// Takes needed ([]string) which lists import paths required by specialised values.
+// Takes spaced (bool) which selects blank lines between declarations.
+//
+// Returns *specialisedFile which contains the parsed helper.
+// Returns error when the source cannot be parsed.
+func parseSpecialised(source []byte, needed []string, spaced bool) (*specialisedFile, error) {
+	positions := token.NewFileSet()
+	file, err := parser.ParseFile(positions, "specialised.go", source, parser.ParseComments|parser.SkipObjectResolution)
 	if err != nil {
 		return nil, fmt.Errorf("parsing the rendered helper: %w", err)
 	}
+	return &specialisedFile{fileSet: positions, file: file, source: source, needed: needed, spaced: spaced}, nil
+}
+
+// render formats the reachable declarations and their imports. A nil set keeps the full
+// file, as requested by the single-file helpers.
+//
+// Takes keep (map[ast.Decl]bool) which marks declarations to retain.
+//
+// Returns []byte which contains the selected helper source.
+// Returns error when rendering fails.
+func (p *specialisedFile) render(keep map[ast.Decl]bool) ([]byte, error) {
+	fileSet, file, needed, spaced, specialised := p.fileSet, p.file, p.needed, p.spaced, p.source
 	tokens := fileSet.File(file.Package)
-	edits := declarationSpacing(file, tokens, specialised)
+	var edits []edit
+	if keep != nil {
+		file, edits = p.selectDeclarations(keep)
+		if len(file.Decls) == 0 || len(file.Decls) == 1 && isImport(file.Decls[0]) {
+			return nil, nil
+		}
+	}
+	if !spaced {
+		edits = append(edits, declarationSpacing(file, tokens, specialised)...)
+	}
 	edits = append(edits, settleImports(file, tokens, needed))
 	sortEdits(edits)
 	settler := &renderer{
@@ -310,11 +366,36 @@ func finish(specialised []byte, needed []string) ([]byte, error) {
 	}
 	settled := settler.text(0, len(specialised), nil)
 
-	formatted, err := goast.FormatText([]byte(settled))
+	formatted, err := goast.FormatText([]byte(settled), spaced)
 	if err != nil {
 		return nil, fmt.Errorf("formatting the rendered helper: %w", err)
 	}
 	return formatted, nil
+}
+
+// selectDeclarations retains imports and selected declarations, recording removals.
+//
+// Takes keep (map[ast.Decl]bool) which marks declarations to retain.
+//
+// Returns *ast.File which contains the selected declarations.
+// Returns []edit which removes unused source ranges.
+func (p *specialisedFile) selectDeclarations(keep map[ast.Decl]bool) (*ast.File, []edit) {
+	file := *p.file
+	file.Decls = nil
+	tokens := p.fileSet.File(file.Package)
+	var edits []edit
+	for _, decl := range p.file.Decls {
+		if keep[decl] || isImport(decl) {
+			file.Decls = append(file.Decls, decl)
+			continue
+		}
+		start := decl.Pos()
+		if doc := declarationDoc(decl); doc != nil {
+			start = doc.Pos()
+		}
+		edits = append(edits, edit{start: tokens.Offset(start), end: tokens.Offset(decl.End()), expand: nil, replacement: ""})
+	}
+	return &file, edits
 }
 
 // declarationSpacing returns the edits that close every run of blank lines between two

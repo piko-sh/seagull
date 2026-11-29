@@ -21,33 +21,8 @@ package fuzzschema
 import (
 	"slices"
 
+	"seagull.sh/seagull/internal/testkit/engineprofile"
 	"seagull.sh/seagull/internal/testkit/fuzzcase"
-)
-
-const (
-	// enginePostgres names PostgreSQL.
-	enginePostgres = "postgres"
-
-	// engineCockroachDB names CockroachDB.
-	engineCockroachDB = "cockroachdb"
-
-	// engineTimescale names TimescaleDB.
-	engineTimescale = "timescaledb"
-
-	// engineMySQL names MySQL.
-	engineMySQL = "mysql"
-
-	// engineMariaDB names MariaDB.
-	engineMariaDB = "mariadb"
-
-	// engineSQLite names SQLite under either driver.
-	engineSQLite = "sqlite"
-
-	// engineDuckDB names DuckDB.
-	engineDuckDB = "duckdb"
-
-	// engineClickHouse names ClickHouse.
-	engineClickHouse = "clickhouse"
 )
 
 const (
@@ -126,67 +101,69 @@ const (
 
 // unsupported maps each feature to the engines lacking it, with the reason.
 var unsupported = map[string]map[string]string{
-	featureAlterType: {engineSQLite: reasonNoAlterColumn,
-		engineCockroachDB: "CockroachDB changes a column's type only behind the experimental enable_experimental_alter_column_type_general setting, outside a transaction."},
-	featureSetDefault:   {engineSQLite: reasonNoAlterColumn},
-	featureDropDefault:  {engineSQLite: reasonNoAlterColumn},
-	featureSetNotNull:   {engineSQLite: reasonNoAlterColumn},
-	featureDropNotNull:  {engineSQLite: reasonNoAlterColumn},
-	featureAddCheck:     {engineSQLite: reasonCreateOnly, engineDuckDB: reasonDuckDBCreateOnly},
-	featureDropCheck:    {engineSQLite: reasonCreateOnly, engineDuckDB: reasonDuckDBCreateOnly},
-	featureCreateUnique: {engineClickHouse: reasonNoConstraint},
-	featureAddUnique:    {engineClickHouse: reasonNoConstraint},
-	featureDropUnique:   {engineClickHouse: reasonNoConstraint},
-	featureAddPrimaryKey: {engineSQLite: reasonCreateOnly, engineClickHouse: reasonFixedKey, engineCockroachDB: reasonCockroachKey,
-		engineDuckDB: reasonDuckDBCreateOnly},
-	featureDropPrimaryKey: {engineSQLite: reasonCreateOnly, engineClickHouse: reasonFixedKey, engineCockroachDB: reasonCockroachKey,
-		engineDuckDB: reasonDuckDBCreateOnly},
-	featureCreateForeignKey: {engineClickHouse: reasonNoConstraint},
-	featureAddForeignKey:    {engineSQLite: reasonCreateOnly, engineDuckDB: reasonDuckDBCreateOnly, engineClickHouse: reasonNoConstraint},
-	featureDropForeignKey:   {engineSQLite: reasonCreateOnly, engineDuckDB: reasonDuckDBCreateOnly, engineClickHouse: reasonNoConstraint},
-	featureSequence:         {engineMySQL: reasonNoSequence, engineSQLite: reasonNoSequence, engineClickHouse: reasonNoSequence},
-	featureMaterialised: {engineMySQL: reasonNoMaterialised, engineMariaDB: reasonNoMaterialised, engineSQLite: reasonNoMaterialised,
-		engineDuckDB: reasonNoMaterialised},
-	featureAddGenerated: {engineDuckDB: "DuckDB declares generated columns only in CREATE TABLE."},
-	featureEnumType: {engineSQLite: "SQLite has no enums.", engineMySQL: reasonNoEnumType, engineMariaDB: reasonNoEnumType,
-		engineClickHouse: reasonNoEnumType},
-	featureEnumValue: {engineSQLite: "SQLite has no enums.", engineMySQL: reasonNoEnumType, engineMariaDB: reasonNoEnumType,
-		engineClickHouse: reasonNoEnumType, engineDuckDB: "DuckDB cannot add a value to an enum type."},
-	featurePartition: {engineCockroachDB: "CockroachDB partitioning needs an enterprise licence.", engineDuckDB: reasonNoPartition,
-		engineSQLite: reasonNoPartition},
-	featureDetach: {engineMySQL: reasonPartitionNotTable, engineMariaDB: reasonPartitionNotTable, engineClickHouse: reasonPartitionNotTable,
-		engineCockroachDB: reasonNoPartition, engineDuckDB: reasonNoPartition, engineSQLite: reasonNoPartition},
-	featureNamespace: {engineSQLite: "A SQLite schema is an attached database file, which a migration cannot create.",
-		engineMySQL: reasonNamespaceDatabase, engineMariaDB: reasonNamespaceDatabase, engineClickHouse: reasonNamespaceDatabase},
-	featureDropNamespace: {engineSQLite: "A SQLite schema is an attached database file, which a migration cannot create.",
-		engineMySQL: reasonNamespaceDatabase, engineMariaDB: reasonNamespaceDatabase, engineClickHouse: reasonNamespaceDatabase},
-	featureRenameKeyed: {engineDuckDB: "DuckDB refuses to rename a column a key or index uses.",
-		engineClickHouse: "ClickHouse has no unique or foreign keys, and refuses to rename a sorting key column."},
-	featureRenameReferenced: {engineDuckDB: "DuckDB refuses to alter a table another table's foreign key references.",
-		engineClickHouse: reasonNoConstraint},
-	featureDropMaterialisedTable: {enginePostgres: reasonDropTableView, engineCockroachDB: reasonDropTableView, engineTimescale: reasonDropTableView,
-		engineMySQL: reasonDropTableView, engineMariaDB: reasonDropTableView, engineSQLite: reasonDropTableView, engineDuckDB: reasonDropTableView},
-	featureCrossSchemaKey: {engineSQLite: reasonNoNamespace, engineMySQL: reasonNoNamespace, engineMariaDB: reasonNoNamespace,
-		engineClickHouse: reasonNoNamespace, engineDuckDB: "DuckDB keeps a foreign key within its table's schema."},
-	featureModifyDefaulted: {enginePostgres: reasonOnlyClickHouse, engineCockroachDB: reasonOnlyClickHouse, engineTimescale: reasonOnlyClickHouse,
-		engineMySQL: reasonOnlyClickHouse, engineMariaDB: reasonOnlyClickHouse, engineSQLite: reasonOnlyClickHouse, engineDuckDB: reasonOnlyClickHouse},
-	featurePosition: {enginePostgres: reasonNoPosition, engineCockroachDB: reasonNoPosition, engineTimescale: reasonNoPosition,
-		engineSQLite: reasonNoPosition, engineDuckDB: reasonNoPosition},
-	featureRedefine: {enginePostgres: reasonNoRedefine, engineCockroachDB: reasonNoRedefine, engineTimescale: reasonNoRedefine,
-		engineSQLite: reasonNoRedefine, engineDuckDB: reasonNoRedefine, engineClickHouse: reasonNoRedefine},
-	featureDefaultName:         {engineSQLite: reasonNoDefaultName, engineDuckDB: reasonNoDefaultName, engineClickHouse: reasonNoDefaultName},
-	featureColumnConstraint:    {engineSQLite: reasonNoDefaultName, engineDuckDB: reasonNoDefaultName, engineClickHouse: reasonNoDefaultName},
-	familyFeature(FamilyUUID):  {engineSQLite: reasonNoUUID, engineMySQL: reasonNoUUID},
-	familyFeature(FamilyArray): {engineSQLite: reasonNoArray, engineMySQL: reasonNoArray, engineMariaDB: reasonNoArray},
+	featureAlterType: {engineprofile.SQLite: reasonNoAlterColumn,
+		engineprofile.CockroachDB: "CockroachDB changes a column's type only behind the experimental enable_experimental_alter_column_type_general setting, outside a transaction."},
+	featureSetDefault:   {engineprofile.SQLite: reasonNoAlterColumn},
+	featureDropDefault:  {engineprofile.SQLite: reasonNoAlterColumn},
+	featureSetNotNull:   {engineprofile.SQLite: reasonNoAlterColumn},
+	featureDropNotNull:  {engineprofile.SQLite: reasonNoAlterColumn},
+	featureAddCheck:     {engineprofile.SQLite: reasonCreateOnly, engineprofile.DuckDB: reasonDuckDBCreateOnly},
+	featureDropCheck:    {engineprofile.SQLite: reasonCreateOnly, engineprofile.DuckDB: reasonDuckDBCreateOnly},
+	featureCreateUnique: {engineprofile.ClickHouse: reasonNoConstraint},
+	featureAddUnique:    {engineprofile.ClickHouse: reasonNoConstraint},
+	featureDropUnique:   {engineprofile.ClickHouse: reasonNoConstraint},
+	featureAddPrimaryKey: {engineprofile.SQLite: reasonCreateOnly, engineprofile.ClickHouse: reasonFixedKey, engineprofile.CockroachDB: reasonCockroachKey,
+		engineprofile.DuckDB: reasonDuckDBCreateOnly},
+	featureDropPrimaryKey: {engineprofile.SQLite: reasonCreateOnly, engineprofile.ClickHouse: reasonFixedKey, engineprofile.CockroachDB: reasonCockroachKey,
+		engineprofile.DuckDB: reasonDuckDBCreateOnly},
+	featureCreateForeignKey: {engineprofile.ClickHouse: reasonNoConstraint},
+	featureAddForeignKey:    {engineprofile.SQLite: reasonCreateOnly, engineprofile.DuckDB: reasonDuckDBCreateOnly, engineprofile.ClickHouse: reasonNoConstraint},
+	featureDropForeignKey:   {engineprofile.SQLite: reasonCreateOnly, engineprofile.DuckDB: reasonDuckDBCreateOnly, engineprofile.ClickHouse: reasonNoConstraint},
+	featureSequence:         {engineprofile.MySQL: reasonNoSequence, engineprofile.SQLite: reasonNoSequence, engineprofile.ClickHouse: reasonNoSequence},
+	featureMaterialised: {engineprofile.MySQL: reasonNoMaterialised, engineprofile.MariaDB: reasonNoMaterialised, engineprofile.SQLite: reasonNoMaterialised,
+		engineprofile.DuckDB: reasonNoMaterialised},
+	featureAddGenerated: {engineprofile.DuckDB: "DuckDB declares generated columns only in CREATE TABLE."},
+	featureEnumType: {engineprofile.SQLite: "SQLite has no enums.", engineprofile.MySQL: reasonNoEnumType, engineprofile.MariaDB: reasonNoEnumType,
+		engineprofile.ClickHouse: reasonNoEnumType},
+	featureEnumValue: {engineprofile.SQLite: "SQLite has no enums.", engineprofile.MySQL: reasonNoEnumType, engineprofile.MariaDB: reasonNoEnumType,
+		engineprofile.ClickHouse: reasonNoEnumType, engineprofile.DuckDB: "DuckDB cannot add a value to an enum type."},
+	featurePartition: {engineprofile.CockroachDB: "CockroachDB partitioning needs an enterprise licence.", engineprofile.DuckDB: reasonNoPartition,
+		engineprofile.SQLite: reasonNoPartition},
+	featureDetach: {engineprofile.MySQL: reasonPartitionNotTable, engineprofile.MariaDB: reasonPartitionNotTable, engineprofile.ClickHouse: reasonPartitionNotTable,
+		engineprofile.CockroachDB: reasonNoPartition, engineprofile.DuckDB: reasonNoPartition, engineprofile.SQLite: reasonNoPartition},
+	featureNamespace: {engineprofile.SQLite: "A SQLite schema is an attached database file, which a migration cannot create.",
+		engineprofile.MySQL: reasonNamespaceDatabase, engineprofile.MariaDB: reasonNamespaceDatabase, engineprofile.ClickHouse: reasonNamespaceDatabase},
+	featureDropNamespace: {engineprofile.SQLite: "A SQLite schema is an attached database file, which a migration cannot create.",
+		engineprofile.MySQL: reasonNamespaceDatabase, engineprofile.MariaDB: reasonNamespaceDatabase, engineprofile.ClickHouse: reasonNamespaceDatabase},
+	featureRenameKeyed: {engineprofile.DuckDB: "DuckDB refuses to rename a column a key or index uses.",
+		engineprofile.ClickHouse: "ClickHouse has no unique or foreign keys, and refuses to rename a sorting key column."},
+	featureRenameReferenced: {engineprofile.DuckDB: "DuckDB refuses to alter a table another table's foreign key references.",
+		engineprofile.ClickHouse: reasonNoConstraint},
+	featureDropMaterialisedTable: {engineprofile.Postgres: reasonDropTableView, engineprofile.CockroachDB: reasonDropTableView, engineprofile.TimescaleDB: reasonDropTableView,
+		engineprofile.MySQL: reasonDropTableView, engineprofile.MariaDB: reasonDropTableView, engineprofile.SQLite: reasonDropTableView, engineprofile.DuckDB: reasonDropTableView},
+	featureCrossSchemaKey: {engineprofile.SQLite: reasonNoNamespace, engineprofile.MySQL: reasonNoNamespace, engineprofile.MariaDB: reasonNoNamespace,
+		engineprofile.ClickHouse: reasonNoNamespace, engineprofile.DuckDB: "DuckDB keeps a foreign key within its table's schema."},
+	featureModifyDefaulted: {engineprofile.Postgres: reasonOnlyClickHouse, engineprofile.CockroachDB: reasonOnlyClickHouse, engineprofile.TimescaleDB: reasonOnlyClickHouse,
+		engineprofile.MySQL: reasonOnlyClickHouse, engineprofile.MariaDB: reasonOnlyClickHouse, engineprofile.SQLite: reasonOnlyClickHouse, engineprofile.DuckDB: reasonOnlyClickHouse},
+	featurePosition: {engineprofile.Postgres: reasonNoPosition, engineprofile.CockroachDB: reasonNoPosition, engineprofile.TimescaleDB: reasonNoPosition,
+		engineprofile.SQLite: reasonNoPosition, engineprofile.DuckDB: reasonNoPosition},
+	featureRedefine: {engineprofile.Postgres: reasonNoRedefine, engineprofile.CockroachDB: reasonNoRedefine, engineprofile.TimescaleDB: reasonNoRedefine,
+		engineprofile.SQLite: reasonNoRedefine, engineprofile.DuckDB: reasonNoRedefine, engineprofile.ClickHouse: reasonNoRedefine},
+	featureDefaultName: {engineprofile.SQLite: reasonNoDefaultName, engineprofile.DuckDB: reasonNoDefaultName, engineprofile.ClickHouse: reasonNoDefaultName},
+	featureNameClash: {engineprofile.Postgres: reasonPerTableNames, engineprofile.CockroachDB: reasonPerTableNames, engineprofile.TimescaleDB: reasonPerTableNames,
+		engineprofile.MariaDB: reasonPerTableNames, engineprofile.SQLite: reasonPerTableNames, engineprofile.DuckDB: reasonPerTableNames, engineprofile.ClickHouse: reasonPerTableNames},
+	featureColumnConstraint:    {engineprofile.SQLite: reasonNoDefaultName, engineprofile.DuckDB: reasonNoDefaultName, engineprofile.ClickHouse: reasonNoDefaultName},
+	familyFeature(FamilyUUID):  {engineprofile.SQLite: reasonNoUUID, engineprofile.MySQL: reasonNoUUID},
+	familyFeature(FamilyArray): {engineprofile.SQLite: reasonNoArray, engineprofile.MySQL: reasonNoArray, engineprofile.MariaDB: reasonNoArray},
 	familyFeature(FamilyTimestamp): {
-		engineClickHouse: "A ClickHouse DateTime64 stores an instant, shown in the column's or the server's zone, so it is always zone-aware."},
-	familyFeature(FamilyTimestampTZ): {engineSQLite: "SQLite has no zone-aware timestamp type.", engineMySQL: reasonNoZone,
-		engineMariaDB: reasonNoZone},
-	familyFeature(FamilyJSON): {engineSQLite: "SQLite stores JSON as TEXT; it has no JSON type.",
-		engineMariaDB:    "MariaDB JSON is LONGTEXT with an implicit json_valid CHECK, so its catalogue shows text.",
-		engineClickHouse: "The ClickHouse JSON type changed shape across 24.x and 25.x releases, so it is not modelled."},
-	familyFeature(FamilyBinary): {engineClickHouse: "ClickHouse String holds bytes and text alike, with no separate binary type."},
-	familyFeature(FamilyEnum):   {engineSQLite: "SQLite has no enums."},
+		engineprofile.ClickHouse: "A ClickHouse DateTime64 stores an instant, shown in the column's or the server's zone, so it is always zone-aware."},
+	familyFeature(FamilyTimestampTZ): {engineprofile.SQLite: "SQLite has no zone-aware timestamp type.", engineprofile.MySQL: reasonNoZone,
+		engineprofile.MariaDB: reasonNoZone},
+	familyFeature(FamilyJSON): {engineprofile.SQLite: "SQLite stores JSON as TEXT; it has no JSON type.",
+		engineprofile.MariaDB:    "MariaDB JSON is LONGTEXT with an implicit json_valid CHECK, so its catalogue shows text.",
+		engineprofile.ClickHouse: "The ClickHouse JSON type changed shape across 24.x and 25.x releases, so it is not modelled."},
+	familyFeature(FamilyBinary): {engineprofile.ClickHouse: "ClickHouse String holds bytes and text alike, with no separate binary type."},
+	familyFeature(FamilyEnum):   {engineprofile.SQLite: "SQLite has no enums."},
 }
 
 // allFeatures lists every feature a history can use, in a stable order.
@@ -197,7 +174,7 @@ var allFeatures = []string{featureCreateTable, featureDropTable, featureRecreate
 	featureCreateUnique, featureAddUnique, featureDropUnique, featureCreatePrimaryKey, featureAddPrimaryKey,
 	featureDropPrimaryKey, featureCreateForeignKey, featureAddForeignKey, featureDropForeignKey, featureSequence,
 	featureView, featureMaterialised, featureCreateGenerated, featureAddGenerated, featureEnumType, featureEnumValue,
-	featurePartition, featureDetach, featureNamespace, featureDropNamespace, featureDefaultName, featureColumnConstraint}
+	featurePartition, featureDetach, featureNamespace, featureDropNamespace, featureDefaultName, featureColumnConstraint, featureNameClash}
 
 // Supported reports whether the package models an engine.
 //
@@ -205,8 +182,8 @@ var allFeatures = []string{featureCreateTable, featureDropTable, featureRecreate
 //
 // Returns bool which is true for the eight modelled engines.
 func Supported(engine string) bool {
-	return slices.Contains([]string{enginePostgres, engineCockroachDB, engineTimescale, engineMySQL, engineMariaDB,
-		engineSQLite, engineDuckDB, engineClickHouse}, engine)
+	return slices.Contains([]string{engineprofile.Postgres, engineprofile.CockroachDB, engineprofile.TimescaleDB, engineprofile.MySQL, engineprofile.MariaDB,
+		engineprofile.SQLite, engineprofile.DuckDB, engineprofile.ClickHouse}, engine)
 }
 
 // Capabilities lists every feature with whether the engine's histories use it, and the

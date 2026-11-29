@@ -51,8 +51,8 @@ func run(ctx context.Context, database *sql.DB, files fs.FS, output io.Writer) e
 	names := backend.Names()
 	fmt.Fprintf(output, "history tables: %s and %s\n", names.History, names.Seeds)
 
-	// Hooks run around the migrations: before the run with the pending versions, and after
-	// each migration. Returning an error from a hook stops the run.
+	// Hooks run around the migrations, once before the run with the pending versions and
+	// once after each migration. Returning an error from a hook stops the run.
 	migrator, err := migrate.NewMigrator(database, backend, files, "db/migrations",
 		migrate.WithBeforeRun(func(_ context.Context, pending migrate.MigrationRunHookContext) error {
 			fmt.Fprintf(output, "migrating: %d pending, versions %v\n", pending.PendingCount, pending.PendingVersions)

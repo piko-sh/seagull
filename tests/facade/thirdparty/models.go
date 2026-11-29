@@ -26,9 +26,9 @@ import (
 	"seagull.sh/seagull/sdk/emit"
 )
 
-// modelsFile writes models.go: a struct per catalogue table the plan names a model for,
-// and the named enum and struct types the plan declares. A package with neither gets no
-// file.
+// modelsFile writes models.go, with a struct per catalogue table the plan names a model
+// for, and the named enum and struct types the plan declares. A package with neither gets
+// no file.
 //
 // Returns emit.GeneratedFile which is the file.
 // Returns bool which is false when the package needs no file.
@@ -55,9 +55,9 @@ func (current *generation) modelsFile() (emit.GeneratedFile, bool, error) {
 	return generated, true, err
 }
 
-// writeModel writes the struct of one model: a field for each column the plan names, each
-// with the tags fieldTags gives it, and the table's and columns' comments as doc comments
-// when the style asks for them.
+// writeModel writes the struct of one model, with a field for each column the plan names,
+// each with the tags fieldTags gives it, and the table's and columns' comments as doc
+// comments when the style asks for them.
 //
 // Takes file (*source) which is models.go.
 // Takes model (*emit.ModelNaming) which names the model and its fields.
@@ -80,7 +80,7 @@ func (current *generation) writeModel(file *source, model *emit.ModelNaming) boo
 		if model.Fields[index] != "" {
 			held = append(held, index)
 			names = append(names, table.Columns[index].Name)
-			tags = append(tags, table.Columns[index].StructTags)
+			tags = append(tags, current.request.ColumnTags(model.Schema, model.Relation, table.Columns[index].Name))
 		}
 	}
 	written := fieldTags(&current.request.Style, names, tags)
@@ -97,9 +97,9 @@ func (current *generation) writeModel(file *source, model *emit.ModelNaming) boo
 	return declaresJSON
 }
 
-// modelColumnType returns the Go type a model holds a table column in: its go_type
-// override, or the type the mapping gives it, nullable as its directive or the engine
-// says.
+// modelColumnType returns the Go type a model holds a table column in. That is its
+// go_type override, or the type the mapping gives it, nullable as its directive or the
+// engine says.
 //
 // Takes column (*dialect.Column) which is the column.
 //
@@ -109,14 +109,14 @@ func (current *generation) modelColumnType(column *dialect.Column) emit.GoType {
 	if column.NullableOverride != nil {
 		nullable = *column.NullableOverride
 	}
-	if column.GoTypeOverride != nil {
-		return nullableOverride(*column.GoTypeOverride, nullable)
+	if override := emit.ColumnOverride(current.request.Types, column); override != nil {
+		return nullableOverride(*override, nullable)
 	}
 	return current.request.Types.Resolve(column.ValueType(), nullable)
 }
 
-// writeNamedType writes a named type the plan declares: an enum as a string type with a
-// constant per value and a Valid method, and a structured type as a struct.
+// writeNamedType writes a named type the plan declares, writing an enum as a string type
+// with a constant per value and a Valid method, and a structured type as a struct.
 //
 // Takes file (*source) which is models.go.
 // Takes named (*emit.NamedType) which is the type.

@@ -9,7 +9,7 @@ order: 410
 
 # Add optional filters
 
-Let a caller omit individual filters by passing nil. Declare the Go parameter optional and write SQL that explicitly disables the condition when its parameter is NULL.
+A search form often lets the user leave fields blank. To let a caller omit individual filters by passing nil, declare each Go parameter optional and write SQL that disables the condition when its parameter is NULL.
 
 ## Declare each optional predicate
 
@@ -28,11 +28,11 @@ WHERE (?1 IS NULL OR destination = ?1)
 ORDER BY price_pence, id;
 ```
 
-The pointer controls whether a value is present; the `IS NULL OR` expression controls whether the SQL filter applies. Keep both parts when adapting this pattern to another column.
+The pointer controls whether a value is present, and the `IS NULL OR` expression controls whether the SQL filter applies, so keep both parts when you adapt this pattern to another column.
 
 ## Pass nil or a pointer to the desired value
 
-Run `sgl generate` and construct `store.New(database)`. An empty `SearchTripsParams` applies no filters; a non-nil field applies that filter. The [caller](../../examples/sqlite/011_optional_filters/example.go) exercises each choice:
+Run `sgl generate` and construct `store.New(database)`. An empty `SearchTripsParams` applies no filters, and each non-nil field applies its filter. The [caller](../../examples/sqlite/011_optional_filters/example.go) exercises each choice:
 
 ```go
 	searches := []struct {
@@ -46,7 +46,7 @@ Run `sgl generate` and construct `store.New(database)`. An empty `SearchTripsPar
 	}
 ```
 
-Pass the chosen params to `queries.SearchTrips(ctx, params)` and handle its error before reading the returned rows.
+Pass the chosen params to `queries.SearchTrips(ctx, params)`, and handle its error before reading the returned rows.
 
 ## Check omitted and combined filters
 
@@ -57,7 +57,7 @@ cd examples/sqlite/011_optional_filters
 go test .
 ```
 
-The example test provides its local inputs. See its [caller](../../examples/sqlite/011_optional_filters/example.go) for the exact Go API and its [test](../../examples/sqlite/011_optional_filters/main_test.go) for assertions and failure handling.
+The test supplies its own inputs, so it needs no setup. The example's [caller](../../examples/sqlite/011_optional_filters/example.go) shows the exact Go API, and its [test](../../examples/sqlite/011_optional_filters/main_test.go) holds the assertions and failure handling.
 
 The complete example produces:
 
@@ -70,6 +70,6 @@ to Gull Rock with a dog: Seal spotting
 
 ## Keep the SQL NULL test explicit
 
-On PostgreSQL, cast a parameter first encountered in `IS NULL`, for example `$1::text IS NULL`, so the server can type it. On ClickHouse use a nullable placeholder type, such as `{destination:Nullable(String)}`. `optional: true` shapes the Go input but never removes or rewrites the SQL predicate, and cannot be combined with `default:`.
+Some engines need help to type a parameter that appears only in a NULL test. On PostgreSQL, cast a parameter first encountered in `IS NULL`, for example `$1::text IS NULL`, so the server can type it. On ClickHouse use a nullable placeholder type, such as `{destination:Nullable(String)}`. Whatever the engine, `optional: true` only shapes the Go input and never removes or rewrites the SQL predicate, and it cannot be combined with `default:`.
 
-See the [directives reference](../reference/directives.md) for the complete contract. The [example browser](https://seagull.sh/examples/) exposes other engine variants; use their actual SQL rather than changing only the dialect name.
+See the [directives reference](../reference/directives.md) for the complete contract. The [example browser](https://seagull.sh/examples/) has variants of this example for other engines, so copy their SQL rather than only changing the dialect name.

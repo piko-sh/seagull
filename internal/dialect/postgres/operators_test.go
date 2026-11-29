@@ -132,7 +132,7 @@ func accessorDialect(options ...Option) *Dialect {
 	accessor := sqlmodel.NewSQLType(sqlmodel.TypeCategoryUnknown, "accessor_mean")
 	float := sqlmodel.NewSQLType(sqlmodel.TypeCategoryFloat, "float8")
 	integer := sqlmodel.NewIntegerType("int8", widthBigint, false)
-	register := WithExtraFunctions(func(builder *FunctionCatalogueBuilder) {
+	register := Options.WithExtraFunctions(func(builder *FunctionCatalogueBuilder) {
 		builder.Catalogue.Functions["mean"] = []*sqlmodel.Function{
 			{Name: "mean", ReturnType: accessor},
 			{Name: "mean", Arguments: []sqlmodel.FunctionArgument{{Name: "state", Type: state}}, ReturnType: float},

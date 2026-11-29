@@ -1,0 +1,4 @@
+{
+  "description": "untuple(t) as a select item spreads a tuple into one column per element, each typed as its element. Under an alias ClickHouse names them alias.element, or alias.1 for an unnamed element; without one it names them after the whole call, so the analysis takes each element's name. Each type matches the engine on 26.8.",
+  "expectedDiagnosticCount": 0
+}

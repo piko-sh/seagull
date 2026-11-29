@@ -77,7 +77,6 @@ func NewStageTimer(clock observe.Clock) *StageTimer {
 // Start opens a span for a stage and returns the function that closes it. Once the timer
 // is stopped, the span is not timed.
 //
-// Takes ctx (context.Context) which is returned unchanged.
 // Takes stage (observe.Stage) which names the work.
 //
 // Returns context.Context which is ctx unchanged.
@@ -95,7 +94,7 @@ func (timer *StageTimer) Start(ctx context.Context, stage observe.Stage, _ ...sl
 // Stop stops the timer taking further spans. A span already started still records when it
 // ends.
 //
-// Concurrency: holds the timer's mutex.
+// Safe for concurrent use because it holds the timer's mutex.
 func (timer *StageTimer) Stop() {
 	timer.mutex.Lock()
 	defer timer.mutex.Unlock()
@@ -106,7 +105,7 @@ func (timer *StageTimer) Stop() {
 //
 // Returns []StageTiming which is a copy, one entry per stage.
 //
-// Concurrency: holds the timer's mutex.
+// Safe for concurrent use because it holds the timer's mutex.
 func (timer *StageTimer) Stages() []StageTiming {
 	timer.mutex.Lock()
 	defer timer.mutex.Unlock()
@@ -119,7 +118,7 @@ func (timer *StageTimer) Stages() []StageTiming {
 //
 // Returns bool which is false when the timer is stopped and the span is not timed.
 //
-// Concurrency: holds the timer's mutex.
+// Safe for concurrent use because it holds the timer's mutex.
 func (timer *StageTimer) open(stage observe.Stage) bool {
 	timer.mutex.Lock()
 	defer timer.mutex.Unlock()
@@ -139,7 +138,7 @@ func (timer *StageTimer) open(stage observe.Stage) bool {
 // Takes elapsed (time.Duration) which is the span's duration.
 // Takes err (error) which is the span's outcome.
 //
-// Concurrency: holds the timer's mutex.
+// Safe for concurrent use because it holds the timer's mutex.
 func (timer *StageTimer) record(stage observe.Stage, elapsed time.Duration, err error) {
 	timer.mutex.Lock()
 	defer timer.mutex.Unlock()
