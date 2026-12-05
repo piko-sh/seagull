@@ -4,7 +4,7 @@ package generated
 
 import "context"
 
-const listsensors = `SELECT id, name, location FROM sensors;`
+const listSensors = `SELECT id, name, location FROM sensors;`
 
 type ListSensorsRow struct {
 	ID       int32           `json:"id"`
@@ -13,18 +13,24 @@ type ListSensorsRow struct {
 }
 
 func (queries *Queries) ListSensors(ctx context.Context) ([]ListSensorsRow, error) {
-	rows, err := queries.reader.QueryContext(ctx, listsensors)
+	rows, err := queries.reader.QueryContext(ctx, listSensors)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	var results []ListSensorsRow
-	for rows.Next() {
+	if rows.Next() {
 		var row ListSensorsRow
-		if err := rows.Scan(&row.ID, &row.Name, pikoScanDriverComposite(&row.Location)); err != nil {
-			return nil, err
+		scanArgs := []any{&row.ID, &row.Name, pikoScanDuckDBValue(&row.Location, pikoDuckDBStruct(func(out *SensorsLocation, fields map[string]any) bool {
+			return pikoDuckDBField(fields, "latitude", &out.Latitude, pikoDuckDBOptional(pikoDuckDBScalar[float64])) && pikoDuckDBField(fields, "longitude", &out.Longitude, pikoDuckDBOptional(pikoDuckDBScalar[float64])) && pikoDuckDBField(fields, "label", &out.Label, pikoDuckDBOptional(pikoDuckDBScalar[string]))
+		}))}
+		for more := true; more; more = rows.Next() {
+			row = ListSensorsRow{}
+			if err := rows.Scan(scanArgs...); err != nil {
+				return nil, err
+			}
+			results = append(results, row)
 		}
-		results = append(results, row)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

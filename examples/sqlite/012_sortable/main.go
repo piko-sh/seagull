@@ -17,7 +17,7 @@
 // strip others of their rights and dignity.
 
 // Command 012_sortable applies its migrations to a SQLite database, then runs the example
-// in example.go: regatta entries are listed in the orders a caller picks from an
+// in example.go. It lists regatta entries in the orders a caller picks from an
 // allow-list.
 //
 // Run it with `go run .`, or `go run . -db regatta.db` to keep the database.

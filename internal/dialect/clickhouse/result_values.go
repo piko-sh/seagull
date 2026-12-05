@@ -57,7 +57,7 @@ const (
 		"mapKeys(m) and mapValues(m), arrays clickhouse-go reads"
 
 	// undecodableKeyMapReason says why clickhouse-go cannot read a value holding a Map keyed
-	// by a type it cannot decode as a Map's key; it is completed with the key, such as "an
+	// by a type it cannot decode as a Map's key. It is completed with the key, such as "an
 	// Array".
 	undecodableKeyMapReason = "it holds a Map keyed by %s, which clickhouse-go cannot read: it fails to decode the block, " +
 		"whatever the column is read into"
@@ -93,7 +93,7 @@ const (
 	// variantReason says why clickhouse-go cannot read a value holding a Variant into the Go
 	// type Seagull gives it.
 	variantReason = "it holds a Variant, which clickhouse-go reads only into its own chcol.Variant type: both the " +
-		"native driver and database/sql fail to scan it into the Go type Seagull generates"
+		"native driver and database/sql fail to scan it into the generated Go type"
 
 	// variantSuggestion says how to write the query so clickhouse-go reads the value.
 	variantSuggestion = "select the value as text, as toString(x) does, and the name of its type, as variantType(x) does"
@@ -108,9 +108,11 @@ const (
 
 const (
 	// positionTyped is a place the drivers read into the Go type the generated code gives
-	// it: the column itself, an element of an array read so, and a map's value, which the
-	// drivers always read into the map's own Go type. An unnamed Tuple reads there as a
-	// []any.
+	// it.
+	//
+	// Such places are the column itself, an element of an array read so, and a map's value,
+	// which the drivers always read into the map's own Go type. An unnamed Tuple reads there
+	// as a []any.
 	positionTyped tuplePosition = iota
 
 	// positionNamedField is a field of a named Tuple, which the native driver reads into a
@@ -120,14 +122,14 @@ const (
 	positionNamedField
 
 	// positionDynamic is anywhere inside an unnamed Tuple, which the drivers read into a
-	// []any of interface values: there an unnamed Tuple fails or reads as NULL, and an array
+	// []any of interface values. There an unnamed Tuple fails or reads as NULL, and an array
 	// of them loses their elements.
 	positionDynamic
 )
 
 // deepTypeReason says why a value whose type nests too deeply to check is refused.
-var deepTypeReason = fmt.Sprintf("its type nests %d or more levels deep, deeper than Seagull checks that clickhouse-go "+
-	"can read it", sqlmodel.MaxTypeDepth)
+var deepTypeReason = fmt.Sprintf("its type nests %d or more levels deep, deeper than the generator checks that "+
+	"clickhouse-go can read it", sqlmodel.MaxTypeDepth)
 
 // tuplePosition is where a value sits within a result, which decides whether
 // clickhouse-go can read an unnamed Tuple there.
@@ -137,7 +139,7 @@ type tuplePosition int
 //
 // Unsupported value types and nested unnamed tuples are refused before generation to
 // prevent failed scans or lost values. The walk follows a type's parts down to
-// sqlmodel.MaxTypeDepth levels; a type nesting deeper, whose deepest parts go unchecked,
+// sqlmodel.MaxTypeDepth levels. A type nesting deeper, whose deepest parts go unchecked,
 // is refused too, rather than passed as readable.
 //
 // Takes sqlType (sqlmodel.SQLType) which is the type of a column a query returns.
@@ -177,32 +179,6 @@ func (*Dialect) ArrayJoinElement(source sqlmodel.SQLType) (sqlmodel.SQLType, boo
 	}), true
 }
 
-// SelectAliasesShadowColumns reports ClickHouse's default alias precedence under
-// prefer_column_name_to_alias = 0. Select-list aliases shadow same-name columns in
-// SELECT, WHERE and ORDER BY; qualified names still read columns.
-//
-// Returns bool which is always true.
-func (*Dialect) SelectAliasesShadowColumns() bool {
-	return true
-}
-
-// QualifiersNameAliasedTables reports that ClickHouse resolves t.a against a table t the
-// FROM clause aliases (verified on ClickHouse 26.8).
-//
-// Returns bool which is always true.
-func (*Dialect) QualifiersNameAliasedTables() bool {
-	return true
-}
-
-// CorrelatedSubqueriesNullable reports that ClickHouse types a correlated scalar subquery
-// Nullable, returning NULL for a row it matches nothing for, even from count() (verified
-// on ClickHouse 26.8).
-//
-// Returns bool which is always true.
-func (*Dialect) CorrelatedSubqueriesNullable() bool {
-	return true
-}
-
 // unreadableValue finds nested values that clickhouse-go cannot read.
 //
 // This includes unsupported wide integers in Maps and unnamed Tuples, Map keys that
@@ -211,8 +187,8 @@ func (*Dialect) CorrelatedSubqueriesNullable() bool {
 // clickhouse-go v2.48 against ClickHouse 25.4, and v2.51 against 26.8).
 //
 // Takes sqlType (*sqlmodel.SQLType) which is the type.
-// Takes depth (int) which is the type's depth; a part at sqlmodel.MaxTypeDepth or deeper
-// is not walked.
+// Takes depth (int) which is the type's depth, and a part at sqlmodel.MaxTypeDepth or
+// deeper is not walked.
 //
 // Returns dialect.ResultProblem which says why and how to read the value instead.
 // Returns bool which is false when the walked parts of the SQL type contain no such
@@ -243,8 +219,8 @@ func unreadableValue(sqlType *sqlmodel.SQLType, depth int) (dialect.ResultProble
 	}
 }
 
-// unreadableMapKey finds a Map key type clickhouse-go cannot read: an address, a type it
-// cannot decode as a key, or a Decimal, whose value a Go map cannot key by.
+// unreadableMapKey finds a Map key type clickhouse-go cannot read, such as an address, a
+// type it cannot decode as a key, or a Decimal, whose value a Go map cannot key by.
 //
 // Takes key (*sqlmodel.SQLType) which is the key type, or nil.
 //
@@ -266,9 +242,9 @@ func unreadableMapKey(key *sqlmodel.SQLType) (dialect.ResultProblem, bool) {
 	return dialect.ResultProblem{Reason: "", Suggestion: ""}, false
 }
 
-// unreadableTupleValue finds a value a Tuple holds that clickhouse-go fails on: a 128- or
-// 256-bit integer that cannot be NULL as an element of an unnamed Tuple, or such a value
-// as unreadableValue finds inside an element.
+// unreadableTupleValue finds a value a Tuple holds that clickhouse-go fails on, such as a
+// 128- or 256-bit integer that cannot be NULL as an element of an unnamed Tuple, or such
+// a value as unreadableValue finds inside an element.
 //
 // Takes tuple (*sqlmodel.SQLType) which is the Tuple's type.
 // Takes depth (int) which is the Tuple's depth.
@@ -328,8 +304,8 @@ func isWideInteger(sqlType *sqlmodel.SQLType) bool {
 //
 // Takes sqlType (*sqlmodel.SQLType) which is the type.
 // Takes position (tuplePosition) which is where the value sits.
-// Takes depth (int) which is the type's depth; a part at sqlmodel.MaxTypeDepth or deeper
-// is not walked.
+// Takes depth (int) which is the type's depth, and a part at sqlmodel.MaxTypeDepth or
+// deeper is not walked.
 //
 // Returns bool which is true when its walked parts hold one.
 func holdsUnreadableTuple(sqlType *sqlmodel.SQLType, position tuplePosition, depth int) bool {
@@ -375,7 +351,7 @@ func tupleHoldsUnreadableTuple(tuple *sqlmodel.SQLType, position tuplePosition, 
 	return false
 }
 
-// arrayElementPosition returns where the elements of an array at a position sit: inside
+// arrayElementPosition returns where the elements of an array at a position sit. Inside
 // an unnamed Tuple they are read as interface values too, and elsewhere into the array's
 // own Go element type.
 //

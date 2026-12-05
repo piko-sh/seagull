@@ -42,7 +42,7 @@ func run() error {
 	defer connection.Close()
 	connection.SetMaxOpenConns(1)
 	ctx := context.Background()
-	if _, err := connection.ExecContext(ctx, "CREATE TABLE binary_values (value BLOB)"); err != nil {
+	if err := applyCaseMigrations(ctx, connection); err != nil {
 		return err
 	}
 	queries := db.New(connection)

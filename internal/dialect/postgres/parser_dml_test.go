@@ -2131,7 +2131,7 @@ func TestAnalyseQuery_DataModifyingCTE(t *testing.T) {
 	}
 }
 
-func TestAnalyseQuery_HasWhereClause(t *testing.T) {
+func TestAnalyseQuery_WhereSpan(t *testing.T) {
 	t.Parallel()
 
 	catalogue := newPostgresCatalogue()
@@ -2156,7 +2156,7 @@ func TestAnalyseQuery_HasWhereClause(t *testing.T) {
 			t.Parallel()
 			analysis := analyseQuery(t, catalogue, testCase.sql)
 			require.NotNil(t, analysis)
-			assert.Equal(t, testCase.want, analysis.HasWhereClause)
+			assert.Equal(t, testCase.want, analysis.Spans.Where.Known())
 		})
 	}
 }
@@ -3048,7 +3048,7 @@ func TestParserDepthLimitRejectsNestedSubquerySubtypes(t *testing.T) {
 func TestParserDepthLimitIsConfigurable(t *testing.T) {
 	t.Parallel()
 
-	engine := New(WithMaxParseDepth(8))
+	engine := New(Options.WithMaxParseDepth(8))
 
 	t.Run("expression nesting", func(t *testing.T) {
 		t.Parallel()
@@ -3170,6 +3170,7 @@ func TestACallOfAProcedureFindsItsResultByTheCaseOfItsName(t *testing.T) {
 		sqlmodel.WithFunctionName("Archive"))
 	unquoted := sqlmodel.NewFunction(nil, sqlmodel.NewSQLType(sqlmodel.TypeCategoryText, "text"), sqlmodel.FunctionNullableCalledOnNull,
 		sqlmodel.WithFunctionName("archive"))
+	quoted.IsProcedure, unquoted.IsProcedure = true, true
 	catalogue := newPostgresCatalogue()
 	catalogue.Identifiers = New().Info().Identifiers
 	catalogue.Schemas["public"].Functions = map[string][]*sqlmodel.Function{"Archive": {quoted}, "archive": {unquoted}}

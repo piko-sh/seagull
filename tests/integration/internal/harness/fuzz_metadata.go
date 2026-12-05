@@ -29,6 +29,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"seagull.sh/seagull/internal/testkit/engineprofile"
 	"seagull.sh/seagull/internal/testkit/fuzzcase"
 )
 
@@ -66,10 +67,10 @@ func writeFuzzEngineMetadata(ctx context.Context, t *testing.T, database *sql.DB
 	if directory == "" {
 		return
 	}
-	ctx, cancel := context.WithTimeoutCause(ctx, scaled(databaseStatementDeadline), errFuzzStatementDeadline)
+	ctx, cancel := withBudget(ctx, BudgetStatement, errFuzzStatementDeadline)
 	defer cancel()
 	statement := "SELECT version()"
-	if engine == engineSQLite {
+	if engine == engineprofile.SQLite {
 		statement = "SELECT sqlite_version()"
 	}
 	metadata := fuzzEngineMetadata{Engine: engine, Version: "", Process: os.Getpid()}

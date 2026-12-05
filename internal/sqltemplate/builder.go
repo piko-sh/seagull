@@ -23,17 +23,17 @@ import (
 	"slices"
 	"strings"
 
+	"seagull.sh/seagull/internal/bindorder"
 	"seagull.sh/seagull/internal/diag"
 	"seagull.sh/seagull/internal/dialect"
 	"seagull.sh/seagull/internal/dialect/ast"
-	"seagull.sh/seagull/internal/emit/emitkit"
 	"seagull.sh/seagull/internal/sqllex"
 	"seagull.sh/seagull/internal/sqlmodel"
 )
 
 // Input is what Build reads about one query.
 type Input struct {
-	// Info describes the dialect: its placeholder forms and lexical rules.
+	// Info describes the dialect's placeholder forms and lexical rules.
 	Info *dialect.Info
 
 	// Query is the assembled query, whose parameters, output columns and dynamic flags the
@@ -47,10 +47,10 @@ type Input struct {
 	// SQL is the query block's text, which the statements and the kept ranges index.
 	SQL string
 
-	// Tokens optionally holds a successful scan of SQL; Build treats it as immutable.
+	// Tokens optionally holds a successful scan of SQL, which Build treats as immutable.
 	Tokens []sqllex.Token
 
-	// Statements lists the block's statements in order; the last is the query's own.
+	// Statements lists the block's statements in order, and the last is the query's own.
 	Statements []ast.ParsedStatement
 
 	// Kept lists, in order, the ranges of SQL the query's SQL keeps once its directive lines
@@ -63,26 +63,20 @@ type Input struct {
 
 	// Referable parallels Query.OutputColumns and marks star columns that can be safely
 	// referenced by name. A star containing an unreferable column remains intact unless a
-	// column is wrapped; nil treats every star this way.
+	// column is wrapped, and nil treats every star this way.
 	Referable []bool
 
 	// NamedItems lists the select-list items a later item of the same select list names by
 	// their alias, in a dialect with lateral column aliases. Their columns are written as
 	// they are, never wrapped, since a wrap would change what the later item reads.
 	NamedItems []int
-
-	// ItemsWrapCount reports whether a select-list item requires the count to wrap the
-	// query.
-	ItemsWrapCount bool
-
-	// OrderByAddsRows reports an ORDER BY that calls a set-returning function outside any
-	// subquery, such as ORDER BY unnest(tags), which adds a row for each element of the set.
-	// The count wraps the query and keeps the ORDER BY, which makes those rows.
-	OrderByAddsRows bool
 }
 
 // Built is what Build made of a query.
 type Built struct {
+	// GroupedProjection is the native grouped result available for a converted read.
+	GroupedProjection *sqlmodel.GroupedProjection
+
 	// CountTemplate counts the rows a runtime builder query returns, or is nil when counting
 	// does not apply.
 	CountTemplate *sqlmodel.SQLTemplate
@@ -102,9 +96,8 @@ type Built struct {
 	// Template is the query's executable SQL.
 	Template sqlmodel.SQLTemplate
 
-	// CountWrapped reports a count template that counts the query's rows by wrapping it in a
-	// subquery, because its rows are not the rows it reads.
-	CountWrapped bool
+	// LimitParameter is one plus the matched count parameter index, or zero.
+	LimitParameter int
 
 	// ReadsResultRows reports a runtime builder query whose Template reads the statement's
 	// result rows from a derived table, because the statement picks its own rows. A builder
@@ -146,6 +139,13 @@ type builder struct {
 
 	// statement is the query's own statement.
 	statement ast.ParsedStatement
+
+	// plan is what Build writes, chosen from the query's row shape.
+	plan plan
+
+	// nativeJSON reports a result requiring a placement for the dialect's native JSON
+	// setting.
+	nativeJSON bool
 }
 
 // newBuilder starts a Build call.
@@ -156,14 +156,17 @@ type builder struct {
 func newBuilder(input *Input) *builder {
 	statement := input.Statements[len(input.Statements)-1]
 	created := &builder{
+		nativeJSON:  hasNativeJSON(input),
 		input:       input,
 		spans:       &input.Analysis.Spans,
 		occurrences: nil,
 		tokens:      nil,
 		problems:    nil,
 		statement:   statement,
+		plan:        plan{form: formPlain, count: countNone, filtersResult: false},
 	}
 	created.tokens = created.significantTokens(statement)
+	created.plan = planOf(created)
 	return created
 }
 
@@ -177,7 +180,7 @@ func (b *builder) withArguments(segments []sqlmodel.SQLSegment) sqlmodel.SQLTemp
 	template := sqlmodel.SQLTemplate{Segments: coalesceText(segments), Arguments: nil}
 	var facts dialect.Facts
 	facts.Placeholders = b.input.Info.Placeholders
-	template.Arguments = emitkit.ArgumentOrder(template, emitkit.ExecutionForm(&facts, b.input.Query))
+	template.Arguments = bindorder.ArgumentOrder(template.Segments, bindorder.ExecutionForm(&facts, b.input.Query))
 	return template
 }
 
@@ -260,7 +263,8 @@ func (b *builder) scanStatement(statement ast.ParsedStatement) []sqllex.Token {
 }
 
 // lastTokenEndBefore returns the end of the statement's last token that ends at or before
-// an offset: the place a clause that goes before something at that offset is written.
+// an offset. That is the place a clause that goes before something at that offset is
+// written.
 //
 // Takes offset (int) which is the offset into Input.SQL.
 //
@@ -327,14 +331,14 @@ func (b *builder) reusedStatementTokens(statement ast.ParsedStatement) []sqllex.
 // Returns Built which holds the templates, zero when no template could be made.
 // Returns []Problem which holds the problems found.
 func Build(input *Input) (Built, []Problem) {
-	built := Built{CountTemplate: nil, FilteredTemplate: nil, FilteredCountTemplate: nil, InsertTarget: insertTarget(input.Analysis),
-		Template: sqlmodel.SQLTemplate{}, CountWrapped: false, ReadsResultRows: false}
+	built := Built{GroupedProjection: nil, CountTemplate: nil, FilteredTemplate: nil, FilteredCountTemplate: nil, InsertTarget: insertTarget(input.Analysis),
+		Template: sqlmodel.SQLTemplate{}, ReadsResultRows: false, LimitParameter: 0}
 	if input.Analysis == nil || len(input.Statements) == 0 {
 		return built, nil
 	}
 	templateBuilder := newBuilder(input)
 	templateBuilder.checkPrecedingStatements()
-	if !templateBuilder.matchPlaceholders() {
+	if !templateBuilder.matchPlaceholders(&built) {
 		return built, templateBuilder.problems
 	}
 	templateBuilder.checkParameterShapes()
@@ -343,20 +347,20 @@ func Build(input *Input) (Built, []Problem) {
 		return built, templateBuilder.problems
 	}
 	segments, written := templateBuilder.segmentsWithin(root, root.span, nil)
-	if written && templateBuilder.wrapsCompound() {
+	if written && templateBuilder.plan.form == formCompound {
 		segments, written = templateBuilder.wrappedCompound(root)
 	}
 	if !written {
 		templateBuilder.report(diag.CodeInternalNilGuard, ast.Span{}, "the template made from the query's spans could not be written")
 		return built, templateBuilder.problems
 	}
-	if templateBuilder.wrapsPickedRows() && templateBuilder.readableByName() {
+	built.GroupedProjection = templateBuilder.groupedProjection(root)
+	if templateBuilder.plan.form == formPickedRows && templateBuilder.readableByName() {
 		return templateBuilder.pickedRows(root, built)
 	}
 	built.Template = templateBuilder.withArguments(segments)
-	if count, wrapped, applies := templateBuilder.countTemplate(root); applies {
+	if count, applies := templateBuilder.countTemplate(root); applies {
 		built.CountTemplate = &count
-		built.CountWrapped = wrapped
 	}
 	built.FilteredTemplate, built.FilteredCountTemplate = templateBuilder.filteredTemplates(root, built.CountTemplate != nil)
 	return built, templateBuilder.problems

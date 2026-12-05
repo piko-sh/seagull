@@ -76,7 +76,7 @@ func findTable(t *testing.T, schema session.SchemaView, name string) session.Tab
 func TestCatalogueShowsPartitionsSequenceColumnsAndComments(t *testing.T) {
 	t.Parallel()
 
-	response := run(t, map[string]string{"db/migrations/0001_init.up.sql": readingsMigration}, session.Override{Dialect: "postgres"})
+	response := run(t, map[string]string{"db/migrations/0001_init.up.sql": readingsMigration}, settings(fields{"dialect": "postgres"}))
 
 	require.True(t, response.OK, response.Error)
 	require.Zero(t, response.Counts.Errors, response.Diagnostics)
@@ -109,7 +109,7 @@ func TestCatalogueShowsTheCommentsOnViews(t *testing.T) {
 		t.Run(testCase.dialect, func(t *testing.T) {
 			t.Parallel()
 
-			response := run(t, map[string]string{"db/migrations/0001_init.up.sql": testCase.migration}, session.Override{Dialect: testCase.dialect})
+			response := run(t, map[string]string{"db/migrations/0001_init.up.sql": testCase.migration}, settings(fields{"dialect": testCase.dialect}))
 
 			require.True(t, response.OK, response.Error)
 			require.Zero(t, response.Counts.Errors, response.Diagnostics)
@@ -131,7 +131,7 @@ func TestCatalogueShowsTheCommentsOnViews(t *testing.T) {
 func TestCatalogueShowsNoSequenceColumnsWhereTheEngineHasNone(t *testing.T) {
 	t.Parallel()
 
-	response := run(t, map[string]string{"db/migrations/0001_init.up.sql": "CREATE SEQUENCE ticket_numbers;\n"}, session.Override{Dialect: "duckdb"})
+	response := run(t, map[string]string{"db/migrations/0001_init.up.sql": "CREATE SEQUENCE ticket_numbers;\n"}, settings(fields{"dialect": "duckdb"}))
 
 	require.True(t, response.OK, response.Error)
 	require.Len(t, response.Catalogue.Schemas, 1)

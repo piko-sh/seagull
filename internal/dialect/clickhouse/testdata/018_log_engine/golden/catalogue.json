@@ -30,6 +30,32 @@
                 "Category": "boolean",
                 "EngineName": "Bool"
               }
+            },
+            {
+              "GeneratedKind": "engine",
+              "Hidden": true,
+              "IsGenerated": true,
+              "Name": "_table",
+              "Origin": {
+                "Filename": "001_schema.up.sql"
+              },
+              "SQLType": {
+                "Category": "text",
+                "EngineName": "String"
+              }
+            },
+            {
+              "GeneratedKind": "engine",
+              "Hidden": true,
+              "IsGenerated": true,
+              "Name": "_database",
+              "Origin": {
+                "Filename": "001_schema.up.sql"
+              },
+              "SQLType": {
+                "Category": "text",
+                "EngineName": "String"
+              }
             }
           ],
           "Name": "flags",

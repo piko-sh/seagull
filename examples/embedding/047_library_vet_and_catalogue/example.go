@@ -30,19 +30,19 @@ import (
 	"testing/fstest"
 
 	"seagull.sh/seagull"
+	"seagull.sh/seagull/sdk/analysis"
 	"seagull.sh/seagull/sdk/dialect"
 	"seagull.sh/seagull/sdk/dialect/dialect_engine_sqlite"
-	"seagull.sh/seagull/sdk/emit"
 )
 
 // maxFileBytes is a file size limit smaller than any file of the broken project.
 const maxFileBytes = 32
 
 // sentinels are the errors a program embedding the generator matches with errors.Is. Some
-// wrap others: ErrNoSource and ErrInvalidPrefix are ErrInvalidConfig, and ErrFileTooLarge
-// is ErrLimit. The generator reports SQL it cannot parse as a Q010 diagnostic; the
-// resulting DiagnosticsError also matches ErrParse. ErrMalformedSQL identifies malformed
-// SQL returned directly by the migration runner.
+// wrap others, so ErrNoSource and ErrInvalidPrefix are ErrInvalidConfig, and
+// ErrFileTooLarge is ErrLimit. The generator reports SQL it cannot parse as a Q010
+// diagnostic, and the resulting DiagnosticsError also matches ErrParse. ErrMalformedSQL
+// identifies malformed SQL returned directly by the migration runner.
 var sentinels = []struct {
 	err  error
 	name string
@@ -55,28 +55,19 @@ var sentinels = []struct {
 	{err: seagull.ErrFileTooLarge, name: "ErrFileTooLarge"},
 }
 
-// run is a small linter built on Seagull's analysis. It prints what Vet learnt about each
-// query, applies one rule of its own, prints the tables of the schema catalogue, and
-// shows which error sentinels match the ways a run can fail.
+// run analyses the project and prints its queries, lint findings, catalogue and errors.
 //
 // Takes project (fs.FS) which holds db/migrations and db/queries.
 // Takes output (io.Writer) which receives the report.
 //
 // Returns error when the project cannot be analysed.
 func run(ctx context.Context, project fs.FS, output io.Writer) error {
-	generator, err := seagull.New(dialect_engine_sqlite.New())
+	analyser, err := seagull.NewAnalyser(dialect_engine_sqlite.New())
 	if err != nil {
 		return err
 	}
-	input := seagull.Input{
-		Migrations:   project,
-		Queries:      nil,
-		Package:      "",
-		MigrationDir: "db/migrations",
-		QueryDir:     "db/queries",
-	}
-
-	report, err := generator.Vet(ctx, input)
+	input := seagull.AnalysisInput{Migrations: project, MigrationDir: "db/migrations", QueryDir: "db/queries"}
+	report, err := analyser.Analyse(ctx, input)
 	if err != nil {
 		return err
 	}
@@ -93,40 +84,33 @@ func run(ctx context.Context, project fs.FS, output io.Writer) error {
 	}
 	fmt.Fprintf(output, "%d queries, %d lint finding(s)\n\n", len(report.Queries), findings)
 
-	catalogue, _, err := generator.Catalogue(ctx, input)
-	if err != nil {
-		return err
-	}
-	describeCatalogue(output, catalogue)
-
-	return describeFailures(ctx, generator, output)
+	describeCatalogue(output, report.Catalogue)
+	return describeFailures(ctx, analyser, output)
 }
 
-// lint is the linter's own rule: a query that writes but takes no parameter changes every
-// row it touches, which is rarely what its author meant.
+// lint flags write queries that declare no parameters.
 //
-// Takes query (*emit.AnalysedQuery) which is an analysed query.
+// Takes query (*analysis.Query) which is an analysed query.
 //
 // Returns string which describes the finding.
 // Returns bool which is true when the rule found something.
-func lint(query *emit.AnalysedQuery) (string, bool) {
+func lint(query *analysis.Query) (string, bool) {
 	if query.ReadOnly || len(query.Parameters) > 0 {
 		return "", false
 	}
 	return fmt.Sprintf("%s writes without a parameter, so it changes every row", query.Name), true
 }
 
-// describeQuery prints a query's command, whether it only reads, its parameters and its
-// output columns with their types and nullability.
+// describeQuery prints a query's access mode, parameters and result columns.
 //
 // Takes output (io.Writer) which receives the description.
-// Takes query (*emit.AnalysedQuery) which is an analysed query.
-func describeQuery(output io.Writer, query *emit.AnalysedQuery) {
+// Takes query (*analysis.Query) which is an analysed query.
+func describeQuery(output io.Writer, query *analysis.Query) {
 	access := "writes"
 	if query.ReadOnly {
 		access = "reads"
 	}
-	fmt.Fprintf(output, "%s (%s, %s) %s:%d\n", query.Name, query.Command, access, query.Filename, query.Line)
+	fmt.Fprintf(output, "%s (%s, %s) %s:%d\n", query.Name, query.Command, access, query.Filename, query.DirectiveLine)
 	for index := range query.Parameters {
 		parameter := &query.Parameters[index]
 		fmt.Fprintf(output, "  param  %-6s %-6s %s\n", parameter.Name, parameter.SQLType.EngineName, nullability(parameter.Nullable))
@@ -160,57 +144,62 @@ func describeCatalogue(output io.Writer, catalogue *dialect.Catalogue) {
 	fmt.Fprintln(output)
 }
 
-// describeFailures provokes each way a run can fail and prints the sentinels the error
-// matches: error diagnostics come back from Result.Err and Report.Err, the rest from New,
-// Generate and Vet themselves.
+// describeFailures runs invalid inputs and prints the error sentinels they match.
 //
-// Takes generator (*seagull.Generator) which is a working generator.
+// Takes analyser (*seagull.Analyser) which resolves SQL.
 // Takes output (io.Writer) which receives the description.
 //
 // Returns error when a run that should fail succeeds.
-func describeFailures(ctx context.Context, generator *seagull.Generator, output io.Writer) error {
+func describeFailures(ctx context.Context, analyser *seagull.Analyser, output io.Writer) error {
 	broken := fstest.MapFS{
 		"migrations/0001_init.up.sql": {Data: []byte("CREATE TABLE notes (id INTEGER PRIMARY KEY, title TEXT NOT NULL);")},
 		"queries/notes.sql":           {Data: []byte("-- sgl.query(GetNote, one, readonly: maybe)\nSELECT id, title FROM notes WHERE id = ?;\n")},
 	}
-	brokenInput := seagull.Input{Migrations: broken, Queries: nil, Package: "store", MigrationDir: "migrations", QueryDir: "queries"}
+	brokenInput := seagull.Input{
+		AnalysisInput: seagull.AnalysisInput{Migrations: broken, Queries: nil, MigrationDir: "migrations", QueryDir: "queries"},
+		Package:       "store",
+	}
 
-	report, err := generator.Vet(ctx, brokenInput)
+	report, err := analyser.Analyse(ctx, brokenInput.AnalysisInput)
 	if err != nil {
 		return err
 	}
 	diagnosticsErr := report.Err()
 	if diagnostics, ok := errors.AsType[*seagull.DiagnosticsError](diagnosticsErr); ok {
-		fmt.Fprintln(output, "Vet of a query with readonly: maybe")
+		fmt.Fprintln(output, "Analysis of a query with readonly: maybe")
 		for _, diagnostic := range diagnostics.Diagnostics {
 			fmt.Fprintf(output, "  %s:%d:%d: %s[%s]: %s\n", diagnostic.Filename, diagnostic.Line, diagnostic.Column,
 				diagnostic.Severity, diagnostic.Code, diagnostic.Message)
 		}
 	}
 
-	_, noDialectErr := seagull.New(dialect.Dialect{})
+	_, noDialectErr := seagull.NewAnalyser(dialect.Dialect{})
+	generator, err := seagull.New(dialect_engine_sqlite.New())
+	if err != nil {
+		return err
+	}
 
 	badPackage := brokenInput
 	badPackage.Package = "my-store"
 	_, badPackageErr := generator.Generate(ctx, badPackage)
 
-	_, badPrefixErr := seagull.New(dialect_engine_sqlite.New(), seagull.WithDirectivePrefixes("Acme"))
+	_, badPrefixErr := seagull.NewAnalyser(dialect_engine_sqlite.New(), seagull.WithDirectivePrefixes("Acme"))
 
-	limited, err := seagull.New(dialect_engine_sqlite.New(), seagull.WithMaxFileBytes(maxFileBytes))
+	limited, err := seagull.NewAnalyser(dialect_engine_sqlite.New(), seagull.WithMaxFileBytes(maxFileBytes))
 	if err != nil {
 		return err
 	}
-	_, tooLargeErr := limited.Vet(ctx, brokenInput)
+	_, tooLargeErr := limited.Analyse(ctx, brokenInput.AnalysisInput)
 
 	failures := []struct {
 		err  error
 		name string
 	}{
-		{err: diagnosticsErr, name: "Report.Err with an error diagnostic"},
-		{err: noDialectErr, name: "New without a dialect"},
-		{err: badPrefixErr, name: "New with the prefix Acme"},
+		{err: diagnosticsErr, name: "Analysis.Err with an error diagnostic"},
+		{err: noDialectErr, name: "NewAnalyser without a dialect"},
+		{err: badPrefixErr, name: "NewAnalyser with the prefix Acme"},
 		{err: badPackageErr, name: "Generate into package my-store"},
-		{err: tooLargeErr, name: fmt.Sprintf("Vet with WithMaxFileBytes(%d)", maxFileBytes)},
+		{err: tooLargeErr, name: fmt.Sprintf("Analyse with WithMaxFileBytes(%d)", maxFileBytes)},
 	}
 	for _, failure := range failures {
 		if failure.err == nil {

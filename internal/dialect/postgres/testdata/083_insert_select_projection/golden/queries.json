@@ -18,6 +18,13 @@
         "Kind": "none",
         "Name": "id",
         "Number": 1,
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "media_transformations",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "uuid",
           "EngineName": "uuid"
@@ -28,6 +35,13 @@
         "Kind": "none",
         "Name": "source_algorithm",
         "Number": 2,
+        "Origin": {
+          "Column": "source_algorithm",
+          "Table": {
+            "Name": "media_transformations",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -38,6 +52,13 @@
         "Kind": "none",
         "Name": "priority",
         "Number": 3,
+        "Origin": {
+          "Column": "priority",
+          "Table": {
+            "Name": "media_transformations",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int4",

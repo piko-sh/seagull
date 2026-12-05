@@ -114,13 +114,13 @@ func TestNewMariaDBEngineAppliesCallerOptions(t *testing.T) {
 		{
 			name:      "caller token budget is honoured",
 			sql:       "SELECT a, b, c FROM t WHERE a = ?",
-			options:   []mysql.Option{mysql.WithMaxTokensPerStatement(5)},
+			options:   []mysql.Option{mysql.Options.WithMaxTokensPerStatement(5)},
 			wantError: true,
 		},
 		{
 			name:      "caller parse depth is honoured",
 			sql:       "SELECT ((((((((((1)))))))))) FROM t",
-			options:   []mysql.Option{mysql.WithMaxParseDepth(4)},
+			options:   []mysql.Option{mysql.Options.WithMaxParseDepth(4)},
 			wantError: true,
 		},
 	}
@@ -149,10 +149,10 @@ func TestMariaDBKeepsItsOwnSettingsUnderCallerOptions(t *testing.T) {
 	t.Parallel()
 
 	engine := New(
-		mysql.WithExtraFunctions(func(builder *mysql.FunctionCatalogueBuilder) {
+		mysql.Options.WithExtraFunctions(func(builder *mysql.FunctionCatalogueBuilder) {
 			builder.NeverNull("caller_function", nil, builder.Text())
 		}),
-		mysql.WithTypeNormaliserHook(func(string, []int) *sqlmodel.SQLType { return nil }),
+		mysql.Options.WithTypeNormaliserHook(func(string, []int) *sqlmodel.SQLType { return nil }),
 	)
 
 	functions := engine.BuiltinFunctions().Functions
@@ -185,7 +185,7 @@ func TestMariaDBRejectsMySQLOnlySyntax(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
 
-			for _, engine := range []*mysql.Dialect{New(), New(mysql.WithMaxParseDepth(64))} {
+			for _, engine := range []*mysql.Dialect{New(), New(mysql.Options.WithMaxParseDepth(64))} {
 				statements, err := engine.ParseStatements(t.Context(), testCase.sql)
 				require.NoError(t, err)
 
@@ -445,12 +445,14 @@ func TestMariaDBMakesAFloatOfMoreThanTwentyFourBitsADouble(t *testing.T) {
 			statements, err := engine.ParseStatements(t.Context(), "CREATE TABLE t (c "+testCase.columnType+")")
 			require.NoError(t, err)
 			require.Len(t, statements, 1)
-			mutation, err := engine.ApplyDDL(t.Context(), statements[0])
+			mutation, err := engine.ApplyDDL(t.Context(), nil, statements[0])
 			require.NoError(t, err)
-			require.Len(t, mutation.Columns, 1)
+			table := mutation.CreatedTable()
+			require.NotNil(t, table)
+			require.Len(t, table.Columns, 1)
 
-			assert.Equal(t, testCase.wantEngineName, mutation.Columns[0].SQLType.EngineName)
-			assert.Equal(t, testCase.wantWidth, mutation.Columns[0].SQLType.Width)
+			assert.Equal(t, testCase.wantEngineName, table.Columns[0].SQLType.EngineName)
+			assert.Equal(t, testCase.wantWidth, table.Columns[0].SQLType.Width)
 		})
 	}
 }
@@ -475,7 +477,7 @@ func TestMariaDBRefusesAFloatOfMoreThanFiftyThreeBits(t *testing.T) {
 			require.NoError(t, err)
 			require.Len(t, statements, 1)
 
-			mutation, err := engine.ApplyDDL(t.Context(), statements[0])
+			mutation, err := engine.ApplyDDL(t.Context(), nil, statements[0])
 
 			require.Nil(t, mutation)
 			parseError, ok := errors.AsType[*dialectkit.ParseError](err)
@@ -711,7 +713,7 @@ func TestMariaDBReplacesWhatCreateOrReplaceNames(t *testing.T) {
 			name:      "a database",
 			sql:       "CREATE OR REPLACE DATABASE archive",
 			wantKinds: []ast.MutationKind{ast.MutationDropSchema, ast.MutationCreateSchema},
-			wantNames: []string{"", ""},
+			wantNames: []string{"archive", "archive"},
 		},
 		{
 			name:      "a trigger",
@@ -728,15 +730,33 @@ func TestMariaDBReplacesWhatCreateOrReplaceNames(t *testing.T) {
 			engine := New()
 			statements, err := engine.ParseStatements(t.Context(), testCase.sql)
 			require.NoError(t, err)
-			mutation, err := engine.ApplyDDL(t.Context(), statements[0])
+			mutation, err := engine.ApplyDDL(t.Context(), nil, statements[0])
 			require.NoError(t, err)
 			require.NotNil(t, mutation)
 
-			kinds := []ast.MutationKind{mutation.Kind}
-			names := []string{mutation.TableName}
-			for _, additional := range mutation.AdditionalMutations {
-				kinds = append(kinds, additional.Kind)
-				names = append(names, additional.TableName)
+			changes := append([]*ast.SchemaChange{mutation}, mutation.AdditionalMutations...)
+			kinds := make([]ast.MutationKind, 0, len(changes))
+			names := make([]string, 0, len(changes))
+			for _, change := range changes {
+				kinds = append(kinds, change.Kind())
+				var name string
+				switch op := change.Op.(type) {
+				case *ast.CreateTable:
+					name = op.Table.Name
+				case *ast.DropTable:
+					name = op.Relation.Name
+				case *ast.CreateIndex:
+					name = op.Table.Name
+				case *ast.CreateTrigger:
+					name = op.Table.Name
+				case *ast.CreateSchema:
+					name = op.Name
+				case *ast.DropSchema:
+					name = op.Name
+				default:
+					t.Fatalf("unexpected CREATE OR REPLACE operation %T", op)
+				}
+				names = append(names, name)
 			}
 			require.Equal(t, testCase.wantKinds, kinds)
 			require.Equal(t, testCase.wantNames, names)
@@ -751,7 +771,7 @@ func TestMySQLRefusesCreateOrReplaceTable(t *testing.T) {
 	statements, err := engine.ParseStatements(t.Context(), "CREATE OR REPLACE TABLE items (id INT PRIMARY KEY)")
 	require.NoError(t, err)
 
-	_, err = engine.ApplyDDL(t.Context(), statements[0])
+	_, err = engine.ApplyDDL(t.Context(), nil, statements[0])
 
 	require.Error(t, err)
 }

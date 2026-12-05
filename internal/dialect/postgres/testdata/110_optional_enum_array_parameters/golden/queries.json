@@ -8,6 +8,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "things",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int8",
@@ -26,6 +33,13 @@
         "Name": "colours",
         "Nullable": true,
         "Number": 1,
+        "Origin": {
+          "Column": "colours",
+          "Table": {
+            "Name": "things",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "array",
           "ElementType": {
@@ -61,6 +75,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "things",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int8",
@@ -80,6 +101,13 @@
         "NonNullElements": true,
         "Nullable": true,
         "Number": 1,
+        "Origin": {
+          "Column": "favourite",
+          "Table": {
+            "Name": "things",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "array",
           "ElementType": {

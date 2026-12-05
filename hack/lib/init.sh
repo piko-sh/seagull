@@ -18,6 +18,14 @@
 # strip others of their rights and dignity.
 
 # hack/lib/init.sh - Main initialisation script for seagull hack/ scripts
+#
+# This file should be sourced at the top of every hack/ script:
+#   source "$(dirname "$0")/../lib/init.sh"
+#
+# It sets up:
+#   - Strict error handling (errexit, nounset, pipefail)
+#   - SEAGULL_ROOT environment variable
+#   - Sources all library files (logging.sh, util.sh, go.sh)
 
 # Prevent double-sourcing
 if [[ -n "${_SEAGULL_INIT_LOADED:-}" ]]; then

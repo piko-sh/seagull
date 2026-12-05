@@ -44,8 +44,8 @@ const (
 	// keywordAs is the embed keyword argument that names the generated field and type.
 	keywordAs = "as"
 
-	// maxInlineEmbedMarkers is the most inline embed markers read from one query block; the
-	// rest are ignored and reported once.
+	// maxInlineEmbedMarkers is the most inline embed markers read from one query block, and
+	// the rest are ignored and reported once.
 	maxInlineEmbedMarkers = 256
 
 	// maxInlineEmbedNameRunes is the longest table name an inline embed marker may hold.
@@ -76,7 +76,7 @@ type embedInput struct {
 	errorBuilder diagbuild.ErrorBuilder
 
 	// tokens returns the lexical tokens of the query block, whose block comments are read
-	// for inline embed markers when the header declares no embed; nil reads none.
+	// for inline embed markers when the header declares no embed, and nil reads none.
 	tokens func() []sqllex.Token
 
 	// sql holds the raw SQL text.
@@ -92,8 +92,8 @@ type embedInput struct {
 	// markerPrefixes lists the directive prefixes recognised in inline markers.
 	markerPrefixes []string
 
-	// groupByKeys holds the query header's group_by keys, such as orders.id; nil when the
-	// query is not grouped.
+	// groupByKeys holds the query header's group_by keys, such as orders.id, and is nil when
+	// the query is not grouped.
 	groupByKeys []string
 
 	// startLine is the line the query block starts on, which locates diagnostics about an
@@ -144,14 +144,14 @@ type embedBinding struct {
 	// table is the table or view the embed directive names.
 	table string
 
-	// name is the embed's name: its as: value, or the table when as: is absent.
+	// name is the embed's name, taken from its as: value, or the table when as: is absent.
 	name string
 }
 
 // resolveEmbedDirectives binds each embed of a query to one table reference and marks
 // that reference's output columns as embedded.
 //
-// The header directives are the source of embeds; the inline /* sgl.embed(table) */
+// The header directives are the source of embeds, and the inline /* sgl.embed(table) */
 // markers are read only when the header declares none. An embed binds to the reference
 // whose alias its from: value names, or, without from:, to the table's only reference. A
 // column is embedded when the alias that qualifies it is the bound reference's alias, so
@@ -684,8 +684,8 @@ func embedMarkerArgument(text string, prefixes []string) (string, bool) {
 	return "", false
 }
 
-// readInlineMarker reads the name an inline embed marker holds: the text up to the first
-// closing parenthesis of its comment, unless the comment closes first.
+// readInlineMarker reads the name an inline embed marker holds, taking the text up to the
+// first closing parenthesis of its comment unless the comment closes first.
 //
 // Takes comment (sqllex.Token) which is the block comment holding the marker.
 // Takes argument (string) which is the comment's text after the marker's opening
@@ -721,8 +721,8 @@ func validInlineEmbedName(name string) bool {
 }
 
 // validInlineEmbedIdentifier reports whether a part of an inline embed marker's name is a
-// directive identifier: an ASCII letter or underscore followed by letters, digits and
-// underscores.
+// directive identifier, meaning an ASCII letter or underscore followed by letters, digits
+// and underscores.
 //
 // Takes part (string) which is the part.
 //

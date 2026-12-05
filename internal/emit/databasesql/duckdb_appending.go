@@ -21,6 +21,7 @@ package databasesql
 import (
 	"go/ast"
 	"go/token"
+	"reflect"
 	"slices"
 	"strings"
 
@@ -30,6 +31,7 @@ import (
 	"seagull.sh/seagull/internal/gogen"
 	"seagull.sh/seagull/internal/gogen/goast"
 	"seagull.sh/seagull/internal/gogen/helpers"
+	"seagull.sh/seagull/internal/gomodel"
 	"seagull.sh/seagull/internal/sqlmodel"
 )
 
@@ -76,8 +78,6 @@ const (
 )
 
 var (
-	// appendingHelpers lists the suffixes of the helpers duckdb_appending.go declares.
-	appendingHelpers = []string{"DuckDBAppend", "DuckDBAppendChunk", "DuckDBAppendRow", "DuckDBAppender", "DuckDBContextRows"}
 
 	// appendedNumbers gives the width in bits of each Go number type a batch appends. It is
 	// a list rather than a map because its keys are Go type names, which read like engine
@@ -125,7 +125,7 @@ type appendTarget struct {
 // or nil when the method does not append.
 func (s *sqlDriver) appendsThroughDuckDB(query *gogen.Query, row *emitkit.Row, perRow bool) *appendTarget {
 	analysed := query.Analysed
-	if s.profile.module != driverDuckDB || perRow || query.Renderer == nil || len(analysed.InsertColumns) != len(row.Slots) ||
+	if perRow || query.Renderer == nil || len(analysed.InsertColumns) != len(row.Slots) ||
 		len(row.Arguments) != len(analysed.Parameters) || !plainValuesRow(query.Rendered.SQL, row, query.Renderer.Form.Prefix) {
 		return nil
 	}
@@ -135,7 +135,7 @@ func (s *sqlDriver) appendsThroughDuckDB(query *gogen.Query, row *emitkit.Row, p
 	}
 	for slot, argument := range row.Slots {
 		if argument != slot || slices.Index(row.Arguments, row.Arguments[slot]) != slot ||
-			!s.appendsParameter(query, &analysed.Parameters[row.Arguments[slot]]) {
+			!appendsParameter(query, &analysed.Parameters[row.Arguments[slot]]) {
 			return nil
 		}
 	}
@@ -181,19 +181,15 @@ func (s *sqlDriver) appendTarget(analysed *sqlmodel.AnalysedQuery) *appendTarget
 // Takes parameter (*sqlmodel.QueryParameter) which is the parameter.
 //
 // Returns bool which is true when the appender takes the parameter.
-func (s *sqlDriver) appendsParameter(query *gogen.Query, parameter *sqlmodel.QueryParameter) bool {
-	if parameter.IsSlice || parameter.GoTypeOverride != nil {
+func appendsParameter(query *gogen.Query, parameter *sqlmodel.QueryParameter) bool {
+	if parameter.IsSlice || parameter.Declaration != nil {
 		return false
 	}
-	access := goastutil.CachedIdent(identItem)
-	if bound := s.profile.enums.Bound(access, query.Analysed, parameter, query.Types, s.vocabulary); bound != ast.Expr(access) {
-		return false
-	}
-	if bound := s.Bind(access, parameter, query.Imports); bound != ast.Expr(access) {
+	if binding := query.Binding(parameter, gogen.BindValue); binding.Enums || (binding.Envelope != nil && binding.Envelope.Name != suffixDuckDBFloat32) {
 		return false
 	}
 	goType := goast.ResolveGoType(parameter.SQLType, parameter.Nullable, query.Types)
-	if sqlmodel.IsNullValue(goType) {
+	if gomodel.IsNullValue(goType) {
 		goType = goType.Composite.Arguments[0]
 	}
 	if goType.Composite != nil {
@@ -217,7 +213,7 @@ func (s *sqlDriver) appendingStatement(query *gogen.Query, row *emitkit.Row, tar
 	call := goastutil.CallExpr(goastutil.CachedIdent(s.vocabulary.Helper("DuckDBAppend")),
 		goastutil.CachedIdent(goast.IdentCtx), goastutil.CachedIdent(identDB),
 		goastutil.CallExpr(goastutil.CachedIdent("len"), goastutil.CachedIdent(query.Naming.ParamsArgument)),
-		goastutil.IntLit(chunk), s.appenderOpener(query, target), s.rowAppender(query, row))
+		goastutil.IntLit(chunk), goastutil.IntLit(len(row.Arguments)), s.appenderOpener(query, target), s.rowAppender(query, row))
 	offset, failure := s.chunkFailure(query)
 	return ownedWriterStatement(query,
 		goastutil.DefineStmtMulti([]string{identAppended, offset, goast.IdentErr}, call),
@@ -235,17 +231,16 @@ func (s *sqlDriver) appendingStatement(query *gogen.Query, row *emitkit.Row, tar
 //
 // Returns ast.Expr which is the function.
 func (s *sqlDriver) appenderOpener(query *gogen.Query, target *appendTarget) ast.Expr {
-	imports := query.Imports
 	columns := make([]ast.Expr, len(target.columns))
 	for index, column := range target.columns {
 		columns[index] = goastutil.StrLit(column)
 	}
-	open := goastutil.CallExpr(imports.AddType(sqlmodel.GoType{Composite: nil, Package: duckDBModule, Name: "NewAppenderWithColumns"}),
+	open := goastutil.CallExpr(query.Imports.AddType(gomodel.GoType{Composite: nil, Package: duckDBModule, Name: "NewAppenderWithColumns"}),
 		goastutil.CachedIdent(identConn), goastutil.StrLit(""), goastutil.StrLit(target.schema), goastutil.StrLit(target.table),
-		&ast.CompositeLit{Type: &ast.ArrayType{Elt: goastutil.CachedIdent("string")}, Elts: columns})
+		&ast.CompositeLit{Type: &ast.ArrayType{Elt: goastutil.CachedIdent(goast.IdentString)}, Elts: columns})
 	return &ast.FuncLit{
 		Type: &ast.FuncType{
-			Params: goastutil.FieldList(goastutil.Field(identConn, imports.AddType(sqlmodel.GoType{Composite: nil, Package: importDriver, Name: "Conn"}))),
+			Params: goastutil.FieldList(goastutil.Field(identConn, query.Imports.AddType(gomodel.GoType{Composite: nil, Package: importDriver, Name: "Conn"}))),
 			Results: goastutil.FieldList(
 				goastutil.Field("", goastutil.CachedIdent(s.vocabulary.Helper("DuckDBAppender"))),
 				goastutil.Field("", goastutil.CachedIdent(goast.IdentError)),
@@ -262,26 +257,73 @@ func (s *sqlDriver) appenderOpener(query *gogen.Query, target *appendTarget) ast
 //
 // Returns ast.Expr which is the function.
 func (s *sqlDriver) rowAppender(query *gogen.Query, row *emitkit.Row) ast.Expr {
-	values := make([]ast.Expr, 0, len(row.Arguments)+2)
-	values = append(values, goastutil.CachedIdent(identAppender), goastutil.CachedIdent(identChecker))
-	for _, argument := range row.Arguments {
-		values = append(values, goastutil.SelectorExprFrom(goastutil.CachedIdent(identItem), query.Naming.ParameterFields[argument]))
-	}
 	item := &ast.UnaryExpr{Op: token.AND, X: &ast.IndexExpr{
 		X: goastutil.CachedIdent(query.Naming.ParamsArgument), Index: goastutil.CachedIdent(identIndex)}}
+	const fixedStatements = 2
+	body := make([]ast.Stmt, 0, len(row.Arguments)+fixedStatements)
+	body = append(body, goastutil.DefineStmt(identItem, item))
+	values := goastutil.CachedIdent("values")
+	direct := true
+	for column, argument := range row.Arguments {
+		parameter := &query.Analysed.Parameters[argument]
+		goType := goast.ResolveGoType(parameter.SQLType, parameter.Nullable, query.Types)
+		field := goastutil.SelectorExprFrom(goastutil.CachedIdent(identItem), query.Naming.ParameterFields[argument])
+		value, ready := s.appendedValue(parameter.SQLType, goType, field)
+		direct = direct && ready
+		body = append(body, &ast.AssignStmt{Lhs: []ast.Expr{&ast.IndexExpr{X: values, Index: goastutil.IntLit(column)}}, Tok: token.ASSIGN, Rhs: []ast.Expr{value}})
+	}
+	call := goastutil.CallExpr(goastutil.CachedIdent(s.vocabulary.Helper("DuckDBAppendRow")),
+		goastutil.CachedIdent(identAppender), goastutil.CachedIdent(identChecker), values)
+	if direct {
+		call = goastutil.CallExpr(goastutil.SelectorExprFrom(goastutil.CachedIdent(identAppender), "AppendRow"), values)
+		call.Ellipsis = token.Pos(1)
+	}
+	body = append(body, goastutil.ReturnStmt(call))
 	return &ast.FuncLit{
 		Type: &ast.FuncType{
 			Params: goastutil.FieldList(
 				goastutil.Field(identAppender, goastutil.CachedIdent(s.vocabulary.Helper("DuckDBAppender"))),
-				goastutil.Field(identChecker, query.Imports.AddType(sqlmodel.GoType{Composite: nil, Package: importDriver, Name: "NamedValueChecker"})),
+				goastutil.Field(identChecker, query.Imports.AddType(gomodel.GoType{Composite: nil, Package: importDriver, Name: "NamedValueChecker"})),
 				goastutil.Field(identIndex, goastutil.CachedIdent("int")),
+				goastutil.Field("values", &ast.ArrayType{Elt: query.Imports.AddType(gomodel.GoType{Composite: nil, Package: importDriver, Name: "Value"})}),
 			),
 			Results: goastutil.FieldList(goastutil.Field("", goastutil.CachedIdent(goast.IdentError))),
 		},
-		Body: goastutil.BlockStmt(
-			goastutil.DefineStmt(identItem, item),
-			goastutil.ReturnStmt(goastutil.CallExpr(goastutil.CachedIdent(s.vocabulary.Helper("DuckDBAppendRow")), values...)),
-		),
+		Body: goastutil.BlockStmt(body...),
+	}
+}
+
+// appendedValue prepares an already-admitted parameter in duckdb-go's driver form.
+// Nullable wrappers and pointers still need the driver's conversion protocol.
+//
+// Takes sqlType (sqlmodel.SQLType) which describes the SQL type.
+// Takes goType (gomodel.GoType) which describes the mapped Go type.
+// Takes access (ast.Expr) which reads the argument.
+//
+// Returns ast.Expr which supplies the appender argument.
+// Returns bool which reports whether the appender can use the argument directly.
+func (s *sqlDriver) appendedValue(sqlType sqlmodel.SQLType, goType gomodel.GoType, access ast.Expr) (ast.Expr, bool) {
+	if sqlType.Category == sqlmodel.TypeCategoryFloat && sqlType.Width == duckDBFloatWidth {
+		return s.appendedFloat32(goType, access)
+	}
+	if goType.Composite != nil || strings.HasPrefix(goType.Name, "*") {
+		return access, false
+	}
+	if goType.Package != "" {
+		return access, goType.Package == "time" && goType.Name == "Time"
+	}
+	if strings.HasPrefix(goType.Name, "[]") {
+		return access, true
+	}
+	switch gogen.BuiltinKind(goType) {
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Uint8, reflect.Uint16, reflect.Uint32:
+		return goastutil.CallExpr(goastutil.CachedIdent("int64"), access), true
+	case reflect.Float32:
+		return goastutil.CallExpr(goastutil.CachedIdent("float64"), access), true
+	case reflect.Int64, reflect.Float64, reflect.Bool, reflect.String:
+		return access, true
+	default:
+		return access, false
 	}
 }
 
@@ -357,7 +399,7 @@ func appendedGoType(sqlType sqlmodel.SQLType, goPackage, name string) bool {
 	case sqlmodel.TypeCategoryBoolean:
 		return name == "bool"
 	case sqlmodel.TypeCategoryText:
-		return name == "string"
+		return name == goast.IdentString
 	case sqlmodel.TypeCategoryBinary:
 		return name == "[]byte"
 	case sqlmodel.TypeCategoryArray:
@@ -380,7 +422,7 @@ func appendedElement(sqlType sqlmodel.SQLType, name string) bool {
 	case strings.HasPrefix(name, "*"):
 		return false
 	case sqlType.Category == sqlmodel.TypeCategoryText:
-		return name == "string"
+		return name == goast.IdentString
 	case sqlType.Category == sqlmodel.TypeCategoryBoolean:
 		return name == "bool"
 	default:
@@ -424,10 +466,15 @@ func numberFits(sqlType sqlmodel.SQLType, name string) bool {
 // Takes vocabulary (gogen.Vocabulary) which names the generated package's identifiers.
 // Takes packageName (string) which is the generated package's name.
 //
-// Returns sqlmodel.GeneratedFile which is the rendered file.
+// Takes float32Parameters (bool) which enables exact FLOAT arguments.
+//
+// Returns gomodel.GeneratedFile which is the rendered file.
 // Returns error when the source cannot be rendered.
-func renderDuckDBAppending(vocabulary gogen.Vocabulary, packageName string) (sqlmodel.GeneratedFile, error) {
-	return renderSource(duckDBAppendingFile, vocabulary, &helpers.Data{Flags: nil, Values: nil, Renames: nil, Package: packageName})
+func renderDuckDBAppending(vocabulary gogen.Vocabulary, packageName string, float32Parameters bool) (gomodel.GeneratedFile, error) {
+	return renderSource(duckDBAppendingFile, vocabulary, &helpers.Data{
+		Flags: map[string]bool{"float32": float32Parameters}, Values: map[string]any{"appendsFloat32": float32Parameters},
+		Renames: nil, Package: packageName,
+	})
 }
 
 // chunkRows returns how many rows one multi-row statement of a batch carries, as

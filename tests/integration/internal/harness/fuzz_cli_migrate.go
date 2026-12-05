@@ -20,7 +20,6 @@ package harness
 
 import (
 	"bytes"
-	"context"
 	"database/sql"
 	"errors"
 	"io/fs"
@@ -28,21 +27,17 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"sync"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/require"
 
+	"seagull.sh/seagull/internal/testkit/engineprofile"
 	"seagull.sh/seagull/internal/testkit/fuzzcli"
+	"seagull.sh/seagull/internal/testkit/fuzzmodels"
 )
 
 const (
-	// cliCommandDeadline bounds one sgl command of the migrate workflow.
-	cliCommandDeadline = time.Minute
-
-	// cliBuildDeadline bounds building the sgl binary.
-	cliBuildDeadline = 10 * time.Minute
-
 	// cliDirectoryMode is the mode of a project directory the workflow writes.
 	cliDirectoryMode = 0o750
 
@@ -57,12 +52,12 @@ var errCLIDeadline = errors.New("the sgl command did not finish in time")
 // cliTableQueries reads the names of the model's tables, m followed by a number, in the
 // pool's own schema or database, per engine.
 var cliTableQueries = map[string]string{
-	enginePostgres:    `SELECT table_name FROM information_schema.tables WHERE table_schema = current_schema() AND table_name ~ '^m[0-9]+$'`,
-	engineCockroachDB: `SELECT table_name FROM information_schema.tables WHERE table_schema = current_schema() AND table_name ~ '^m[0-9]+$'`,
-	engineTimescaleDB: `SELECT table_name FROM information_schema.tables WHERE table_schema = current_schema() AND table_name ~ '^m[0-9]+$'`,
-	engineMySQL:       `SELECT table_name FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name REGEXP '^m[0-9]+$'`,
-	engineMariaDB:     `SELECT table_name FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name REGEXP '^m[0-9]+$'`,
-	engineClickHouse:  `SELECT name FROM system.tables WHERE database = currentDatabase() AND match(name, '^m[0-9]+$')`,
+	engineprofile.Postgres:    `SELECT table_name FROM information_schema.tables WHERE table_schema = current_schema() AND table_name ~ '^m[0-9]+$'`,
+	engineprofile.CockroachDB: `SELECT table_name FROM information_schema.tables WHERE table_schema = current_schema() AND table_name ~ '^m[0-9]+$'`,
+	engineprofile.TimescaleDB: `SELECT table_name FROM information_schema.tables WHERE table_schema = current_schema() AND table_name ~ '^m[0-9]+$'`,
+	engineprofile.MySQL:       `SELECT table_name FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name REGEXP '^m[0-9]+$'`,
+	engineprofile.MariaDB:     `SELECT table_name FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name REGEXP '^m[0-9]+$'`,
+	engineprofile.ClickHouse:  `SELECT name FROM system.tables WHERE database = currentDatabase() AND match(name, '^m[0-9]+$')`,
 }
 
 // cliWorkspace runs the model's commands through the built binary in a project directory.
@@ -130,7 +125,7 @@ func (workspace *cliWorkspace) Run(arguments ...string) fuzzcli.Result {
 // Returns fuzzcli.Result which is what the command gave.
 func (workspace *cliWorkspace) run(arguments ...string) fuzzcli.Result {
 	workspace.t.Helper()
-	ctx, cancel := context.WithTimeoutCause(workspace.t.Context(), scaled(cliCommandDeadline), errCLIDeadline)
+	ctx, cancel := withBudget(workspace.t.Context(), BudgetCLICommand, errCLIDeadline)
 	defer cancel()
 	command := exec.CommandContext(ctx, workspace.binary, arguments...) //nolint:gosec // the binary this test built
 	command.Dir = workspace.directory
@@ -160,16 +155,15 @@ func FuzzCLIMigrate(f *testing.F, suite NativeFuzzSuite) {
 	f.Helper()
 	query, supported := cliTableQueries[suite.Engine]
 	require.True(f, supported && suite.OpenNative != nil, "the sgl migrate workflow has no lane for %q", suite.Engine)
-	for _, seed := range fuzzcli.MigrateSeeds() {
-		f.Add(seed)
-	}
 	binary := buildSGL(f)
-	f.Fuzz(func(t *testing.T, data []byte) {
+	var metadata sync.Once
+	fuzzmodels.RunFuzz(f, suite.Engine, fuzzmodels.CLIMigrate, func(t *testing.T, _ []byte, input fuzzcli.MigrationInput) {
 		database, connection := suite.OpenNative(t)
+		metadata.Do(func() { writeFuzzEngineMetadata(t.Context(), t, database, suite.Engine) })
 		workspace := &cliWorkspace{t: t, binary: binary, directory: t.TempDir(), connection: connection}
 		result := workspace.run("init", "--dialect", suite.Engine)
 		require.Zero(t, result.Code, "sgl init failed: %s", result.Stderr)
-		fuzzcli.RunMigrate(t, data, workspace, fuzzcli.DialectFor(suite.Engine), func() fuzzcli.Observation {
+		input.Run(t, workspace, fuzzcli.DialectFor(suite.Engine), func() fuzzcli.Observation {
 			return observeCLITables(t, database, query)
 		})
 	})
@@ -186,7 +180,7 @@ func buildSGL(f *testing.F) string {
 	module, found := findCLIModule()
 	require.True(f, found, "cmd/sgl is not above the working directory")
 	binary := filepath.Join(f.TempDir(), "sgl")
-	ctx, cancel := context.WithTimeoutCause(f.Context(), scaled(cliBuildDeadline), errCLIDeadline)
+	ctx, cancel := withBudget(f.Context(), BudgetCLIBuild, errCLIDeadline)
 	defer cancel()
 	build := exec.CommandContext(ctx, "go", "build", "-o", binary, ".") //nolint:gosec // builds the repository's own command
 	build.Dir = module

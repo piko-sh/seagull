@@ -21,6 +21,8 @@ package fuzztyped
 import (
 	"fmt"
 	"strings"
+
+	"seagull.sh/seagull/internal/testkit/engineprofile"
 )
 
 const (
@@ -38,7 +40,7 @@ const (
 // Returns bool which is true for the eight modelled dialects.
 func Supported(engine string) bool {
 	switch engine {
-	case enginePostgres, engineTimescale, engineCockroach, engineMySQL, engineMariaDB, engineSQLite, engineDuckDB, engineClickHouse:
+	case engineprofile.Postgres, engineprofile.TimescaleDB, engineprofile.CockroachDB, engineprofile.MySQL, engineprofile.MariaDB, engineprofile.SQLite, engineprofile.DuckDB, engineprofile.ClickHouse:
 		return true
 	default:
 		return false
@@ -69,9 +71,9 @@ func Schema(engine string) []string {
 	var statements []string
 	identifier, suffix := "BIGINT NOT NULL", ""
 	switch engine {
-	case engineSQLite:
+	case engineprofile.SQLite:
 		identifier = "INTEGER NOT NULL"
-	case engineClickHouse:
+	case engineprofile.ClickHouse:
 		identifier, suffix = "Int64", " ENGINE = Memory"
 	}
 	for _, entry := range admitted(engine) {
@@ -79,7 +81,7 @@ func Schema(engine string) []string {
 		if entry.name == "Enum" && native == "typed_mood" {
 			statements = append(statements, enumDeclaration)
 		}
-		if entry.required && engine != engineClickHouse {
+		if entry.required && engine != engineprofile.ClickHouse {
 			native += " NOT NULL"
 		}
 		statements = append(statements, fmt.Sprintf("CREATE TABLE %s%s (id %s, v %s)%s;", tablePrefix, strings.ToLower(entry.name), identifier, native, suffix))
@@ -105,9 +107,12 @@ func Queries(engine string) string {
 			fmt.Fprintf(&file, "-- sgl.query(Join%s, many)\nSELECT a.id FROM %s a JOIN %s b ON b.id = a.id AND b.v = %s ORDER BY a.id;\n\n",
 				entry.name, table, table, only)
 		}
-		if engine != engineClickHouse {
+		if engine != engineprofile.ClickHouse {
 			fmt.Fprintf(&file, "-- sgl.query(Update%s, exec)\nUPDATE %s SET v = %s WHERE id = %s;\n\n", entry.name, table, value, identifier)
 		}
+	}
+	if query := float32WordQuery(engine); query != "" {
+		file.WriteString("-- sgl.query(ReadFloat32Word, many)\n" + query + ";\n\n")
 	}
 	file.WriteString(expressionQueries(engine))
 	return file.String()
@@ -120,16 +125,36 @@ func Queries(engine string) string {
 // Returns int which is the number of generated methods required.
 func QueryCount(engine string) int {
 	count := len(admittedExpressions(engine))
+	if float32WordQuery(engine) != "" {
+		count++
+	}
 	for _, entry := range admitted(engine) {
 		count += 2
 		if entry.filtered {
 			count += 2
 		}
-		if engine != engineClickHouse {
+		if engine != engineprofile.ClickHouse {
 			count++
 		}
 	}
 	return count
+}
+
+// float32WordQuery returns a parameter with an independent bit-level result.
+//
+// Takes engine (string) which is the engine profile name.
+//
+// Returns string which is the query, or empty for engines other than ClickHouse and
+// DuckDB.
+func float32WordQuery(engine string) string {
+	switch engine {
+	case engineprofile.ClickHouse:
+		return "SELECT CAST(reinterpretAsUInt32({value:Float32}) AS UInt32) AS word"
+	case engineprofile.DuckDB:
+		return "SELECT CAST($1 AS FLOAT) AS word"
+	default:
+		return ""
+	}
 }
 
 // parameter writes the engine's placeholder for the numbered parameter.
@@ -141,11 +166,11 @@ func QueryCount(engine string) int {
 // Returns string which is the placeholder.
 func parameter(engine string, number int, native string) string {
 	switch engine {
-	case engineMySQL, engineMariaDB:
+	case engineprofile.MySQL, engineprofile.MariaDB:
 		return "?"
-	case engineSQLite:
+	case engineprofile.SQLite:
 		return fmt.Sprintf("?%d", number)
-	case engineClickHouse:
+	case engineprofile.ClickHouse:
 		return fmt.Sprintf("{p%d:%s}", number, native)
 	default:
 		return fmt.Sprintf("$%d", number)
@@ -161,11 +186,11 @@ func parameter(engine string, number int, native string) string {
 // Returns value (string) which is the value parameter.
 func placeholders(engine string, entry *family) (identifier, value string) {
 	switch engine {
-	case engineMySQL, engineMariaDB:
+	case engineprofile.MySQL, engineprofile.MariaDB:
 		return "?", "?"
-	case engineSQLite:
+	case engineprofile.SQLite:
 		return "?1", "?2"
-	case engineClickHouse:
+	case engineprofile.ClickHouse:
 		return "{id:Int64}", "{v:" + entry.native(engine) + "}"
 	default:
 		return "$1", "$2"

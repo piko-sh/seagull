@@ -25,6 +25,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"seagull.sh/seagull/internal/dialect/ast"
 	"seagull.sh/seagull/internal/testkit/scaling"
 )
 
@@ -120,5 +121,26 @@ func TestLambdaScopesCostLinearTimeInTheParameters(t *testing.T) {
 
 			scaling.Linear(t, analyse(1_000), analyse(4_000))
 		})
+	}
+}
+
+func TestLogicalChainsRetainSQLPrecedenceAndParentheses(t *testing.T) {
+	t.Parallel()
+
+	analysis, _ := analyseStatement(t, "SELECT 1 WHERE 1=1 OR 2=2 AND 3=3 AND 4=4 OR (5=5 OR 6=6)")
+	require.Len(t, analysis.ClauseExpressions, 1)
+	root, ok := analysis.ClauseExpressions[0].Expression.(*ast.LogicalOpExpression)
+	require.True(t, ok)
+	require.Equal(t, "OR", root.Operator)
+	require.Len(t, root.Operands, 3)
+	for _, group := range []struct {
+		position int
+		count    int
+		operator string
+	}{{position: 1, count: 3, operator: "AND"}, {position: 2, count: 2, operator: "OR"}} {
+		child, ok := root.Operands[group.position].(*ast.LogicalOpExpression)
+		require.True(t, ok)
+		require.Equal(t, group.operator, child.Operator)
+		require.Len(t, child.Operands, group.count)
 	}
 }

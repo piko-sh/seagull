@@ -32,8 +32,23 @@ import (
 	"seagull.sh/seagull/internal/migrate"
 )
 
-// appliedAtLayouts lists the text forms applied_at comes back in: RFC 3339 from most
-// drivers, SQLite's datetime('now'), Go's Time.String form, which modernc.org/sqlite
+const (
+	// splitterVersionColumn is the history column that records the version of the statement
+	// splitter that divided a migration when its progress was recorded.
+	splitterVersionColumn = "splitter_version"
+
+	// statementsHashColumn is the history column that records the digest of the statements a
+	// migration has completed.
+	statementsHashColumn = "statements_hash"
+
+	// rollingBackColumn is the history column that marks a migration whose down migration
+	// runs, or stopped part-way, outside a transaction. NULL and FALSE both mean it is not
+	// rolling back.
+	rollingBackColumn = "rolling_back"
+)
+
+// appliedAtLayouts lists the text forms applied_at comes back in. They are RFC 3339 from
+// most drivers, SQLite's datetime('now'), Go's Time.String form, which modernc.org/sqlite
 // stores when a time.Time is bound to a TEXT column, and the form
 // github.com/mattn/go-sqlite3 stores in the same case.
 var appliedAtLayouts = []string{
@@ -88,54 +103,43 @@ func (fallbacks *appliedAtFallbacks) report(ctx context.Context, table string) {
 	)
 }
 
+// historyColumns lists the history table's columns in scan order.
+var historyColumns = []string{
+	"version", "name", "checksum", "applied_at", "duration_ms", "down_checksum", "last_statement", "dirty",
+	splitterVersionColumn, statementsHashColumn, rollingBackColumn,
+}
+
 // AppliedVersions returns all applied migrations ordered by version ascending. A database
 // without a history table has applied none, so Status and Validate run no DDL.
 //
 // Returns []migrate.AppliedMigration which holds the applied migration records.
 // Returns error when the query or row scanning fails.
-//
-// A table an earlier release created, which no Up has upgraded yet, lacks the
-// splitter_version and statements_hash columns; its rows are read without them, so the
-// migrations it records carry no progress digest. Any other failure of the read is
-// returned, rather than hidden by a read that leaves the progress out.
 func (executor *Executor) AppliedVersions(
 	ctx context.Context,
 ) ([]migrate.AppliedMigration, error) {
-	runner := executor.queryExecutor()
-	table := executor.historyTable()
-	return readUnlessMissing(ctx, runner, executor.backend, table, func() ([]migrate.AppliedMigration, error) {
-		applied, readError := executor.readAppliedVersions(ctx, runner, table, executor.appliedVersionsSQL(table, true), true)
-		if readError == nil {
-			return applied, nil
-		}
-		if historyHasColumn(ctx, runner, table, statementsHashColumn) {
-			return nil, readError
-		}
-		legacy, legacyError := executor.readAppliedVersions(ctx, runner, table, executor.appliedVersionsSQL(table, false), false)
-		if legacyError != nil {
-			return nil, readError
-		}
-		return legacy, nil
+	session := executor.runs.current()
+	runner := session.runner
+	table := session.tables.history
+	return readUnlessMissing(ctx, runner, *session.backend, table, func() ([]migrate.AppliedMigration, error) {
+		return session.readAppliedVersions(ctx, runner, table)
 	})
 }
 
-// readAppliedVersions reads the history table.
+// readAppliedVersions reads every row of the history table.
 //
 // Takes runner (queryRunner) which is the connection to read on.
 // Takes table (string) which is the history table the query reads.
-// Takes query (string) which is the SELECT to run.
-// Takes withProgress (bool) which reports that the SELECT reads the splitter_version and
-// statements_hash columns.
 //
 // Returns []migrate.AppliedMigration which holds the applied migration records.
 // Returns error when the query or row scanning fails, joined with the failure to close
 // the rows when that fails too.
-func (*Executor) readAppliedVersions(
+func (session *runSession) readAppliedVersions(
 	ctx context.Context,
 	runner queryRunner,
-	table, query string,
-	withProgress bool,
+	table string,
 ) (applied []migrate.AppliedMigration, err error) {
+	query := fmt.Sprintf("SELECT %s FROM %s%s ORDER BY version",
+		strings.Join(historyColumns, ", "), table, session.backend.engine.historyReadModifier)
 	rows, queryError := runner.QueryContext(ctx, query)
 	if queryError != nil {
 		return nil, fmt.Errorf("querying applied versions: %w", queryError)
@@ -144,7 +148,7 @@ func (*Executor) readAppliedVersions(
 
 	var fallbacks appliedAtFallbacks
 	for rows.Next() {
-		migration, scanError := scanAppliedMigration(rows, withProgress, &fallbacks)
+		migration, scanError := scanAppliedMigration(rows, &fallbacks)
 		if scanError != nil {
 			return nil, scanError
 		}
@@ -163,7 +167,7 @@ func (*Executor) readAppliedVersions(
 // depending on the direction.
 //
 // Takes runner (execContextRunner) which executes the write. The transactional engines
-// pass the active *sql.Tx; the non-transactional engines (ClickHouse) pass the pinned
+// pass the active *sql.Tx, and the non-transactional engines (ClickHouse) pass the pinned
 // connection / pool directly.
 // Takes migration (migrate.MigrationRecord) which holds the migration metadata.
 // Takes direction (migrate.MigrationDirection) which specifies whether this is an up or
@@ -172,7 +176,7 @@ func (*Executor) readAppliedVersions(
 // Takes durationMs (int64) which is the execution duration in milliseconds.
 //
 // Returns error when the INSERT or DELETE statement fails.
-func (executor *Executor) updateHistory(
+func (session *runSession) updateHistory(
 	ctx context.Context,
 	runner execContextRunner,
 	migration migrate.MigrationRecord,
@@ -181,70 +185,16 @@ func (executor *Executor) updateHistory(
 	durationMs int64,
 ) error {
 	if direction == migrate.MigrationDirectionUp {
-		_, insertError := runner.ExecContext(ctx, executor.historyInsertSQL(),
-			migration.Version, migration.Name, migration.Checksum, appliedAt.UTC(), durationMs,
-			nullableDownChecksum(migration.DownChecksum), nil, false, nil, nil,
-		)
-		if insertError != nil {
+		if insertError := session.insertHistoryRow(ctx, runner, migration, cleanHistoryRow(), appliedAt, durationMs); insertError != nil {
 			return fmt.Errorf("inserting migration record: %w", insertError)
 		}
 		return nil
 	}
 
-	_, deleteError := runner.ExecContext(ctx, executor.deleteHistorySQL(), migration.Version)
+	_, deleteError := runner.ExecContext(ctx, session.statements.deleteHistory, migration.Version)
 	if deleteError != nil {
 		return fmt.Errorf("deleting migration record: %w", deleteError)
 	}
-	return nil
-}
-
-// deleteHistorySQL builds the statement that removes a single migration history row by
-// version, honouring the engine's own statement when it has one (ClickHouse runs a
-// synchronous ALTER TABLE ... DELETE mutation) and falling back to a standard DELETE
-// otherwise.
-//
-// Returns string which is the complete delete statement.
-func (executor *Executor) deleteHistorySQL() string {
-	placeholder := executor.backend.placeholder
-	tableName := executor.historyTable()
-	if executor.backend.engine.deleteHistory != nil {
-		return executor.backend.engine.deleteHistory(tableName, placeholder(1))
-	}
-	return fmt.Sprintf(
-		"DELETE FROM %s WHERE version = %s",
-		tableName,
-		placeholder(1),
-	)
-}
-
-// clearDirty marks a non-transactional migration as successfully completed by setting
-// dirty = FALSE and recording the final duration.
-//
-// Takes version (int64) which identifies the migration record.
-// Takes start (time.Time) which is when execution began, used to compute the final
-// duration.
-//
-// Returns error when the UPDATE statement fails.
-func (executor *Executor) clearDirty(
-	ctx context.Context,
-	version int64,
-	start time.Time,
-) error {
-	placeholder := executor.backend.placeholder
-	durationMs := executor.clock.Now().Sub(start).Milliseconds()
-	updateSQL := fmt.Sprintf(
-		"UPDATE %s SET dirty = %s, duration_ms = %s WHERE version = %s",
-		executor.historyTable(),
-		placeholder(clearDirtyPlaceholderDirty),
-		placeholder(clearDirtyPlaceholderDurationMs),
-		placeholder(clearDirtyPlaceholderVersion),
-	)
-
-	_, updateError := executor.queryExecutor().ExecContext(ctx, updateSQL, false, durationMs, version)
-	if updateError != nil {
-		return fmt.Errorf("clearing dirty flag for migration %d: %w", version, updateError)
-	}
-
 	return nil
 }
 
@@ -273,8 +223,7 @@ func readUnlessMissing[T any](
 		return rows, nil
 	}
 	var count int64
-	existsSQL := backend.engine.tableExists(backend.placeholder(1))
-	if probeError := runner.QueryRowContext(ctx, existsSQL, table).Scan(&count); probeError != nil {
+	if probeError := runner.QueryRowContext(ctx, backend.sql.tableExists, table).Scan(&count); probeError != nil {
 		return nil, readError
 	}
 	if count == 0 {
@@ -286,20 +235,18 @@ func readUnlessMissing[T any](
 // scanAppliedMigration reads one history row.
 //
 // Takes rows (*sql.Rows) which is positioned on the row.
-// Takes withProgress (bool) which reports that the row holds the splitter_version and
-// statements_hash columns after the original eight.
 // Takes fallbacks (*appliedAtFallbacks) which notes a row whose applied_at cannot be
 // read.
 //
 // Returns migrate.AppliedMigration which is the row's migration.
 // Returns error when the row cannot be scanned.
-func scanAppliedMigration(rows *sql.Rows, withProgress bool, fallbacks *appliedAtFallbacks) (migrate.AppliedMigration, error) {
+func scanAppliedMigration(rows *sql.Rows, fallbacks *appliedAtFallbacks) (migrate.AppliedMigration, error) {
 	var migration migrate.AppliedMigration
 	var downChecksum, statementsHash sql.NullString
 	var lastStatement, recordedSplitterVersion sql.NullInt32
-	var dirty sql.NullBool
+	var dirty, rollingBack sql.NullBool
 	var appliedAtRaw any
-	destinations := []any{
+	scanError := rows.Scan(
 		&migration.Version,
 		&migration.Name,
 		&migration.Checksum,
@@ -308,11 +255,11 @@ func scanAppliedMigration(rows *sql.Rows, withProgress bool, fallbacks *appliedA
 		&downChecksum,
 		&lastStatement,
 		&dirty,
-	}
-	if withProgress {
-		destinations = append(destinations, &recordedSplitterVersion, &statementsHash)
-	}
-	if scanError := rows.Scan(destinations...); scanError != nil {
+		&recordedSplitterVersion,
+		&statementsHash,
+		&rollingBack,
+	)
+	if scanError != nil {
 		return migration, fmt.Errorf("scanning applied migration: %w", scanError)
 	}
 	migration.AppliedAt = fallbacks.parse(appliedAtRaw, migration.Version)
@@ -323,6 +270,7 @@ func scanAppliedMigration(rows *sql.Rows, withProgress bool, fallbacks *appliedA
 	migration.Dirty = dirty.Valid && dirty.Bool
 	migration.SplitterVersion = int(recordedSplitterVersion.Int32)
 	migration.StatementsHash = statementsHash.String
+	migration.RollingBack = rollingBack.Valid && rollingBack.Bool
 	return migration, nil
 }
 
@@ -331,7 +279,7 @@ func scanAppliedMigration(rows *sql.Rows, withProgress bool, fallbacks *appliedA
 // frequently returns applied_at as a byte slice) and Unix seconds.
 //
 // A NULL, a text in no known layout, a number out of range or a value of another driver
-// type cannot be read; the zero time is returned for it so the migration record stays
+// type cannot be read. The zero time is returned for it so the migration record stays
 // usable for version and checksum equality checks, and the caller reports it once per
 // read through appliedAtFallbacks.
 //

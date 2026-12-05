@@ -7,6 +7,13 @@
     "OutputColumns": [
       {
         "Name": "book",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "books",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int4",
@@ -17,6 +24,13 @@
       },
       {
         "Name": "writer",
+        "Origin": {
+          "Column": "author_id",
+          "Table": {
+            "Name": "books",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int4",
@@ -32,6 +46,13 @@
         "Kind": "none",
         "Name": "writer",
         "Number": 1,
+        "Origin": {
+          "Column": "author_id",
+          "Table": {
+            "Name": "books",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int4",
@@ -51,6 +72,13 @@
     "OutputColumns": [
       {
         "Name": "book",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "books",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int4",
@@ -62,6 +90,13 @@
       },
       {
         "Name": "title",
+        "Origin": {
+          "Column": "title",
+          "Table": {
+            "Name": "books",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -83,6 +118,13 @@
     "OutputColumns": [
       {
         "Name": "key",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "authors",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int4",
@@ -94,6 +136,13 @@
       },
       {
         "Name": "label",
+        "Origin": {
+          "Column": "name",
+          "Table": {
+            "Name": "authors",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -145,6 +194,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "authors",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int4",
@@ -155,6 +211,13 @@
       },
       {
         "Name": "name",
+        "Origin": {
+          "Column": "name",
+          "Table": {
+            "Name": "authors",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -164,6 +227,13 @@
       },
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "books",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int4",
@@ -174,6 +244,13 @@
       },
       {
         "Name": "author_id",
+        "Origin": {
+          "Column": "author_id",
+          "Table": {
+            "Name": "books",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int4",
@@ -184,6 +261,13 @@
       },
       {
         "Name": "title",
+        "Origin": {
+          "Column": "title",
+          "Table": {
+            "Name": "books",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -194,6 +278,13 @@
       {
         "Name": "price",
         "Nullable": true,
+        "Origin": {
+          "Column": "price",
+          "Table": {
+            "Name": "books",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "decimal",
           "EngineName": "numeric",
@@ -216,6 +307,13 @@
     "OutputColumns": [
       {
         "Name": "writer",
+        "Origin": {
+          "Column": "name",
+          "Table": {
+            "Name": "authors",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -225,6 +323,13 @@
       },
       {
         "Name": "title",
+        "Origin": {
+          "Column": "title",
+          "Table": {
+            "Name": "books",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -239,6 +344,13 @@
         "Kind": "none",
         "Name": "title",
         "Number": 1,
+        "Origin": {
+          "Column": "title",
+          "Table": {
+            "Name": "books",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -257,6 +369,13 @@
     "OutputColumns": [
       {
         "Name": "author_id",
+        "Origin": {
+          "Column": "author_id",
+          "Table": {
+            "Name": "books",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int4",
@@ -276,6 +395,10 @@
       }
     ],
     "ReadOnly": true,
+    "RowShape": {
+      "Grouped": true,
+      "ItemsShapeRows": true
+    },
     "SQL": "-- sgl.query(name: AuthorTitles, command: many)\nWITH author_books AS (\n    SELECT d.author_id, d.title FROM (SELECT author_id, title FROM books) d\n)\nSELECT author_id, count(*) AS book_count FROM author_books GROUP BY author_id;",
     "Template": "WITH author_books AS (\\n    SELECT d.author_id, d.title FROM (SELECT author_id, title FROM books) d\\n)\\nSELECT ⟨c0:author_id⟩, ⟨c1 aliased:count(*)⟩ AS book_count FROM author_books GROUP BY author_id;"
   },
@@ -287,6 +410,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "authors",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int4",
@@ -298,6 +428,13 @@
       },
       {
         "Name": "name",
+        "Origin": {
+          "Column": "name",
+          "Table": {
+            "Name": "authors",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -319,6 +456,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "authors",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int4",
@@ -330,6 +474,13 @@
       },
       {
         "Name": "name",
+        "Origin": {
+          "Column": "name",
+          "Table": {
+            "Name": "authors",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -351,6 +502,13 @@
     "OutputColumns": [
       {
         "Name": "title",
+        "Origin": {
+          "Column": "title",
+          "Table": {
+            "Name": "books",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -361,6 +519,13 @@
       },
       {
         "Name": "name",
+        "Origin": {
+          "Column": "name",
+          "Table": {
+            "Name": "authors",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -382,6 +547,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "authors",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int4",
@@ -392,6 +564,13 @@
       },
       {
         "Name": "name",
+        "Origin": {
+          "Column": "name",
+          "Table": {
+            "Name": "authors",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -436,6 +615,9 @@
     "ResultShape": {
       "Compound": true
     },
+    "RowShape": {
+      "Compound": true
+    },
     "SQL": "-- sgl.query(name: DerivedTableInALaterArm, command: many)\nSELECT id, name FROM authors UNION ALL SELECT d.id, d.title FROM (SELECT id, title FROM books) d;",
     "Template": "SELECT id, name FROM authors UNION ALL SELECT d.id, d.title FROM (SELECT id, title FROM books) d;"
   },
@@ -447,6 +629,13 @@
     "OutputColumns": [
       {
         "Name": "name",
+        "Origin": {
+          "Column": "name",
+          "Table": {
+            "Name": "authors",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -457,6 +646,13 @@
       },
       {
         "Name": "title",
+        "Origin": {
+          "Column": "title",
+          "Table": {
+            "Name": "books",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -478,6 +674,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "authors",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int4",
@@ -501,7 +704,6 @@
         "SQLType": {
           "Category": "decimal",
           "EngineName": "numeric",
-          "Nullable": true,
           "Precision": 10,
           "Scale": 2
         }
@@ -519,6 +721,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "authors",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int4",
@@ -563,6 +772,9 @@
     ],
     "ReadOnly": true,
     "ResultShape": {
+      "Compound": true
+    },
+    "RowShape": {
       "Compound": true
     },
     "SQL": "-- sgl.query(name: NullInTheFirstBranch, command: many)\nSELECT NULL AS name UNION ALL SELECT name FROM authors;",

@@ -17,8 +17,8 @@
 // strip others of their rights and dignity.
 
 // Command 008_arrays applies its migrations to an in-memory DuckDB database, then runs
-// the example in example.go: fishing voyages with list columns are logged and read back
-// as typed Go slices, searched with ANY and grouped with array_agg.
+// the example in example.go. It logs fishing voyages with list columns, reads them back
+// as typed Go slices, searches them with ANY and groups them with array_agg.
 //
 // Run it with `go run .`, or `go run . -db example.duckdb` to keep the database in a
 // file.

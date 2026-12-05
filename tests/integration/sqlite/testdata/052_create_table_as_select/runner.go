@@ -38,7 +38,7 @@ func main() {
 
 	ctx := context.Background()
 
-	_, err = conn.ExecContext(ctx, `CREATE TABLE source (id INTEGER PRIMARY KEY, name TEXT NOT NULL, value REAL)`)
+	_, err = conn.ExecContext(ctx, caseMigrations[0])
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
@@ -50,7 +50,7 @@ func main() {
 		os.Exit(1)
 	}
 
-	_, err = conn.ExecContext(ctx, `CREATE TABLE derived AS SELECT id, name FROM source WHERE value > 0`)
+	_, err = conn.ExecContext(ctx, caseMigrations[1])
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)

@@ -1,0 +1,127 @@
+[
+  {
+    "Command": "many",
+    "Filename": "settings.sql",
+    "Line": 1,
+    "Name": "ReadAttributes",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "settings",
+            "Schema": "public"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int8",
+          "Width": 64
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "settings",
+        "SourceTable": "settings"
+      },
+      {
+        "Name": "attribute_keys",
+        "SQLType": {
+          "Category": "array",
+          "ElementType": {
+            "Category": "text",
+            "EngineName": "text",
+            "Nullable": true
+          },
+          "EngineName": "text[]"
+        }
+      },
+      {
+        "Name": "attribute_values",
+        "SQLType": {
+          "Category": "array",
+          "ElementType": {
+            "Category": "text",
+            "EngineName": "text",
+            "Nullable": true
+          },
+          "EngineName": "text[]"
+        }
+      },
+      {
+        "Name": "flattened",
+        "SQLType": {
+          "Category": "array",
+          "ElementType": {
+            "Category": "text",
+            "EngineName": "text",
+            "Nullable": true
+          },
+          "EngineName": "text[]"
+        }
+      },
+      {
+        "Name": "pairs",
+        "SQLType": {
+          "Category": "array",
+          "ElementType": {
+            "Category": "array",
+            "ElementType": {
+              "Category": "text",
+              "EngineName": "text",
+              "Nullable": true
+            },
+            "EngineName": "text[]",
+            "Nullable": true
+          },
+          "EngineName": "text[][]"
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: ReadAttributes, command: many)\nSELECT\n    id,\n    akeys(attributes) AS attribute_keys,\n    avals(attributes) AS attribute_values,\n    hstore_to_array(attributes) AS flattened,\n    hstore_to_matrix(attributes) AS pairs\nFROM settings;",
+    "Template": "SELECT\\n    ⟨c0:id⟩,\\n    ⟨c1 aliased:akeys(attributes)⟩ AS attribute_keys,\\n    ⟨c2 aliased:avals(attributes)⟩ AS attribute_values,\\n    ⟨c3 aliased:hstore_to_array(attributes)⟩ AS flattened,\\n    ⟨c4 aliased:hstore_to_matrix(attributes)⟩ AS pairs\\nFROM settings;"
+  },
+  {
+    "Command": "many",
+    "Filename": "settings.sql",
+    "Line": 10,
+    "Name": "ReadKeys",
+    "OutputColumns": [
+      {
+        "Name": "attribute_key",
+        "SQLType": {
+          "Category": "text",
+          "EngineName": "text"
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "RowShape": {
+      "ItemsShapeRows": true
+    },
+    "SQL": "-- sgl.query(name: ReadKeys, command: many)\nSELECT skeys(attributes) AS attribute_key FROM settings;",
+    "Template": "SELECT ⟨c0 aliased:skeys(attributes)⟩ AS attribute_key FROM settings;"
+  },
+  {
+    "Command": "many",
+    "Filename": "settings.sql",
+    "Line": 13,
+    "Name": "ReadValues",
+    "OutputColumns": [
+      {
+        "Name": "attribute_value",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "text",
+          "EngineName": "text"
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "RowShape": {
+      "ItemsShapeRows": true
+    },
+    "SQL": "-- sgl.query(name: ReadValues, command: many)\nSELECT svals(attributes) AS attribute_value FROM settings;",
+    "Template": "SELECT ⟨c0 aliased:svals(attributes)⟩ AS attribute_value FROM settings;"
+  }
+]

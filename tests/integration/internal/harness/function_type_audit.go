@@ -31,6 +31,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"seagull.sh/seagull"
+	"seagull.sh/seagull/internal/testkit/engineprofile"
 )
 
 const (
@@ -172,16 +173,16 @@ func withoutNull(values []string) []string {
 func engineResultType(ctx context.Context, database *sql.DB, engine, call string) (string, error) {
 	var engineType string
 	switch engine {
-	case engineClickHouse:
+	case engineprofile.ClickHouse:
 		err := database.QueryRowContext(ctx, "SELECT toTypeName("+call+")").Scan(&engineType)
 		return engineType, err
-	case enginePostgres, engineTimescaleDB, engineCockroachDB:
+	case engineprofile.Postgres, engineprofile.TimescaleDB, engineprofile.CockroachDB:
 		err := database.QueryRowContext(ctx, "SELECT pg_typeof("+call+")::text").Scan(&engineType)
 		return engineType, err
-	case engineDuckDB:
+	case engineprofile.DuckDB:
 		err := database.QueryRowContext(ctx, "SELECT typeof("+call+")").Scan(&engineType)
 		return engineType, err
-	case engineMySQL, engineMariaDB:
+	case engineprofile.MySQL, engineprofile.MariaDB:
 		if _, err := database.ExecContext(ctx, "CREATE OR REPLACE VIEW "+typeAuditView+" AS SELECT ("+call+") AS r"); err != nil {
 			return "", err
 		}
@@ -231,7 +232,11 @@ func compareFunctionTypes(ctx context.Context, suite FuzzSuite, calls []typedCal
 	if err != nil {
 		return nil, fmt.Errorf("creating the type audit generator: %w", err)
 	}
-	result, err := generator.Generate(ctx, seagull.Input{Package: "audit", PackagePath: "", Queries: nil, Migrations: files, MigrationDir: "migrations", QueryDir: "queries"})
+	result, err := generator.Generate(ctx, seagull.Input{
+		AnalysisInput: seagull.AnalysisInput{Queries: nil, Migrations: files, MigrationDir: "migrations", QueryDir: "queries"},
+		Package:       "audit",
+		PackagePath:   "",
+	})
 	if err != nil {
 		return nil, fmt.Errorf("generating the type audit probes: %w", err)
 	}
@@ -260,7 +265,7 @@ func compareFunctionTypes(ctx context.Context, suite FuzzSuite, calls []typedCal
 //
 // Returns string which is the clause, or empty.
 func tableSuffix(engine string) string {
-	if engine == engineClickHouse {
+	if engine == engineprofile.ClickHouse {
 		return " ENGINE = Memory"
 	}
 	return ""

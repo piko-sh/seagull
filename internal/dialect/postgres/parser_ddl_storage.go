@@ -40,8 +40,8 @@ type reloption struct {
 	// key is the option's name as written, dotted when it has a namespace.
 	key string
 
-	// value is the option's value: a string's text without its quotes, or else its source
-	// text; reloptionImpliedValue for a key written alone.
+	// value is the option's value. It holds a string's text without its quotes, any other
+	// value's source text, or reloptionImpliedValue for a key written alone.
 	value string
 }
 
@@ -57,7 +57,7 @@ type keySharding struct {
 
 // parseReloptions parses `( key [= value], ... )` and returns its entries in order.
 //
-// Values that are single-quoted strings have their quotes stripped; other values are
+// Values that are single-quoted strings have their quotes stripped, and other values are
 // captured as their source text. A key written without `= value`, such as
 // `timescaledb.continuous`, is a boolean option set to true, as in PostgreSQL itself.
 //
@@ -180,8 +180,8 @@ func (p *parser) parsePrimaryKeyIndexParameters() error {
 }
 
 // parseIndexParameters consumes the index parameters a unique, primary-key or exclusion
-// constraint may carry: INCLUDE (...), WITH (...) and USING INDEX TABLESPACE name, and
-// where the flavour allows them, USING HASH and STORING (...).
+// constraint may carry. These are INCLUDE (...), WITH (...) and USING INDEX TABLESPACE
+// name, and where the flavour allows them, USING HASH and STORING (...).
 //
 // Returns keySharding which records whether USING HASH shards the index, and the
 // bucket_count its storage parameters give.
@@ -214,9 +214,9 @@ func (p *parser) parseIndexParameters() (keySharding, error) {
 }
 
 // parseFlavourIndexOption consumes an index option a flavour allows on a primary key or
-// unique constraint: USING HASH, which shards the index, STORING (...), which lists the
-// columns the index stores, and WITH (...), whose bucket_count sets a sharded index's
-// buckets.
+// unique constraint. These are USING HASH, which shards the index, STORING (...), which
+// lists the columns the index stores, and WITH (...), whose bucket_count sets a sharded
+// index's buckets.
 //
 // Takes sharding (*keySharding) which records the sharding the option declares.
 //
@@ -224,7 +224,7 @@ func (p *parser) parseIndexParameters() (keySharding, error) {
 // Returns error when a STORING or WITH list is unbalanced or malformed.
 func (p *parser) parseFlavourIndexOption(sharding *keySharding) (bool, error) {
 	switch {
-	case !p.indexOptions:
+	case !p.InlineIndexElements:
 		return false, nil
 	case p.IsKeyword(keywordUSING) && p.Peek().IsKeyword(tokenIdentifier, "HASH"):
 		p.Advance()
@@ -251,38 +251,128 @@ func (p *parser) parseFlavourIndexOption(sharding *keySharding) (bool, error) {
 	}
 }
 
-// parseTrailingTableClauses consumes the clauses after the element list and INHERITS
-// clause of a CREATE TABLE, such as PARTITION BY, USING, ON COMMIT, TABLESPACE or a
-// foreign table's SERVER and OPTIONS, and reads the storage parameters its WITH (...)
-// clauses give.
+// parseTrailingTableClauses reads CREATE TABLE storage and placement clauses after the
+// table elements and INHERITS list.
+//
+// An unrecognised clause is left for the statement-end check.
 //
 // Returns []reloption which holds the storage parameters in the order they are written.
-// Returns error when a WITH list is malformed or a parenthesis is unbalanced.
+// Returns error when a clause is malformed or a parenthesis is unbalanced.
 func (p *parser) parseTrailingTableClauses() ([]reloption, error) {
 	var parameters []reloption
-	for !p.AtEnd() && p.Current().Kind != tokenSemicolon {
-		switch {
-		case p.IsKeyword(keywordWITH) && p.Peek().Kind == tokenLeftParen:
-			p.Advance()
-			options, err := p.parseReloptions()
-			if err != nil {
-				return nil, p.recordSyntaxError(err)
-			}
-			parameters = append(parameters, options...)
-		case p.Current().Kind == tokenLeftParen:
-			if err := p.requireSkipParenthesised(); err != nil {
-				return nil, err
-			}
-		default:
-			p.Advance()
+	for {
+		consumed, err := p.parseTrailingTableClause(&parameters)
+		if err != nil {
+			return nil, err
+		}
+		if !consumed {
+			return parameters, nil
 		}
 	}
-	return parameters, nil
 }
 
-// skipStorageClauses consumes the clauses a CREATE TABLE ... AS, CREATE VIEW or CREATE
-// MATERIALIZED VIEW may carry before AS: USING method, WITH (...) or WITHOUT OIDS, ON
-// COMMIT and TABLESPACE name.
+// parseTrailingTableClause consumes one of the clauses parseTrailingTableClauses reads.
+//
+// Takes parameters (*[]reloption) which receives the storage parameters a WITH (...)
+// clause gives.
+//
+// Returns bool which is true when a clause was consumed.
+// Returns error when the clause is malformed or a parenthesis is unbalanced.
+func (p *parser) parseTrailingTableClause(parameters *[]reloption) (bool, error) {
+	switch {
+	case p.IsKeyword(keywordWITH) && p.Peek().Kind == tokenLeftParen:
+		p.Advance()
+		options, err := p.parseReloptions()
+		if err != nil {
+			return false, p.recordSyntaxError(err)
+		}
+		*parameters = append(*parameters, options...)
+		return true, nil
+	case p.MatchKeyword("PARTITION"):
+		return true, p.parsePartitionBy()
+	case p.MatchKeyword("SERVER"):
+		_, err := p.requireIdentifierOrKeyword()
+		return true, err
+	case p.IsKeyword("OPTIONS") && p.Peek().Kind == tokenLeftParen:
+		p.Advance()
+		return true, p.requireSkipParenthesised()
+	case p.CockroachDBClauses && p.MatchKeyword("LOCALITY"):
+		return true, p.parseLocality()
+	default:
+		start := p.Position
+		if err := p.skipStorageClauses(); err != nil {
+			return false, err
+		}
+		return p.Position != start, nil
+	}
+}
+
+// parsePartitionBy consumes the rest of a PARTITION BY clause after PARTITION. That is
+// [ALL] BY, then RANGE, LIST or HASH, then the parenthesised key, which on CockroachDB
+// may be followed by the parenthesised list of the partitions.
+//
+// Returns error when a part is missing or a parenthesis is unbalanced.
+func (p *parser) parsePartitionBy() error {
+	if p.CockroachDBClauses {
+		p.MatchKeyword(keywordALL)
+	}
+	if err := p.requireKeyword(keywordBY); err != nil {
+		return err
+	}
+	if p.CockroachDBClauses && p.MatchKeyword("NOTHING") {
+		return nil
+	}
+	if err := p.requireKeyword("RANGE", "LIST", "HASH"); err != nil {
+		return err
+	}
+	if p.Current().Kind != tokenLeftParen {
+		return p.syntaxError("expected '(' to open the partition key")
+	}
+	if err := p.requireSkipParenthesised(); err != nil {
+		return err
+	}
+	if p.CockroachDBClauses && p.Current().Kind == tokenLeftParen {
+		return p.requireSkipParenthesised()
+	}
+	return nil
+}
+
+// parseLocality consumes the rest of a CockroachDB LOCALITY clause, one of GLOBAL,
+// REGIONAL [BY TABLE] [IN {PRIMARY REGION | region}] or REGIONAL BY ROW [AS column].
+//
+// Returns error when a part is missing.
+func (p *parser) parseLocality() error {
+	if p.MatchKeyword("GLOBAL") {
+		return nil
+	}
+	if err := p.requireKeyword("REGIONAL"); err != nil {
+		return err
+	}
+	if p.MatchKeyword(keywordBY) {
+		if err := p.requireKeyword(keywordTABLE, "ROW"); err != nil {
+			return err
+		}
+		if p.Tokens[p.Position-1].IsKeyword(tokenIdentifier, "ROW") {
+			if !p.MatchKeyword(keywordAS) {
+				return nil
+			}
+			_, err := p.requireIdentifierOrKeyword()
+			return err
+		}
+	}
+	if !p.MatchKeyword("IN") {
+		return nil
+	}
+	if p.MatchKeyword("PRIMARY") {
+		return p.requireKeyword("REGION")
+	}
+	_, err := p.requireIdentifierOrKeyword()
+	return err
+}
+
+// skipStorageClauses consumes the USING method, WITH (...) or WITHOUT OIDS, ON COMMIT and
+// TABLESPACE name clauses that a CREATE TABLE ... AS, CREATE VIEW or CREATE MATERIALIZED
+// VIEW may carry before AS.
 //
 // Returns error when a WITH list is unbalanced or a clause misses its name or action.
 func (p *parser) skipStorageClauses() error {

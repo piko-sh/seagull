@@ -24,6 +24,7 @@ import (
 
 	"seagull.sh/seagull/internal/emit"
 	"seagull.sh/seagull/internal/gogen/goast"
+	"seagull.sh/seagull/internal/gomodel"
 	"seagull.sh/seagull/internal/sqlmodel"
 )
 
@@ -38,19 +39,22 @@ const (
 	mapPrefix = "map["
 )
 
-// MappingTable maps SQL types to Go types: the configured type overrides first, then the
-// structural mapping under the table's type slots. It implements sqlmodel.GoTypeResolver,
-// the form emitters see it in.
+// MappingTable maps SQL types to Go types, applying the configured type overrides first,
+// then the structural mapping under the table's type slots. It implements
+// gomodel.GoTypeResolver, the form emitters see it in.
 type MappingTable struct {
+	// Destinations holds the explicit mappings by source declaration and SQL shape.
+	gomodel.Destinations
+
 	// Namer chooses names for generated enum and struct types. Unnamed types use the
 	// structural mapping's ordinary Go representation.
 	Namer func(sqlType sqlmodel.SQLType) (string, bool)
 
-	// Slots holds the type slots the structural mapping uses; a zero slot keeps the built-in
+	// Slots holds the type slots the structural mapping uses. A zero slot keeps the built-in
 	// default.
-	Slots sqlmodel.TypeSlots
+	Slots gomodel.TypeSlots
 
-	// Mappings holds the overrides in order; later entries override earlier ones for the
+	// Mappings holds the overrides in order, and later entries override earlier ones for the
 	// same SQL type. An entry with a SQLName matches the type of that engine name, and one
 	// without matches its whole category.
 	Mappings []Mapping
@@ -59,6 +63,12 @@ type MappingTable struct {
 	// to a pointer, *T.
 	NullValues bool
 }
+
+// ConcurrentTypeResolution reports that a completed mapping table and its package name
+// lookup only read mappings while query files are built.
+//
+// Returns bool which reports whether callers may resolve types concurrently.
+func (*MappingTable) ConcurrentTypeResolution() bool { return true }
 
 // Resolve maps a SQL type to the Go type the table assigns it, for a NOT NULL or a
 // nullable value.
@@ -70,8 +80,8 @@ type MappingTable struct {
 // Takes sqlType (sqlmodel.SQLType) which is the SQL type to map.
 // Takes nullable (bool) which selects the nullable Go type.
 //
-// Returns sqlmodel.GoType which is the Go type.
-func (t *MappingTable) Resolve(sqlType sqlmodel.SQLType, nullable bool) sqlmodel.GoType {
+// Returns gomodel.GoType which is the Go type.
+func (t *MappingTable) Resolve(sqlType sqlmodel.SQLType, nullable bool) gomodel.GoType {
 	resolved := t.resolveDepth(sqlType, nullable, 0)
 	if nullable && t != nil && t.NullValues && holdsScalar(sqlType.Category) && !t.heldByPointer(sqlType) {
 		return NullValue(resolved)
@@ -91,7 +101,7 @@ func (t *MappingTable) NamesType(sqlType sqlmodel.SQLType) bool {
 	if exactMatch, categoryMatch := t.candidates(sqlType); exactMatch != nil || categoryMatch != nil {
 		return false
 	}
-	var slots sqlmodel.TypeSlots
+	var slots gomodel.TypeSlots
 	if t != nil {
 		slots = t.Slots
 	}
@@ -158,8 +168,8 @@ func (t *MappingTable) overridesWithin(sqlType *sqlmodel.SQLType, depth int) boo
 // Takes nullable (bool) which selects the nullable Go type.
 // Takes depth (int) which is the current recursion depth.
 //
-// Returns sqlmodel.GoType which is the Go type.
-func (t *MappingTable) resolveDepth(sqlType sqlmodel.SQLType, nullable bool, depth int) sqlmodel.GoType {
+// Returns gomodel.GoType which is the Go type.
+func (t *MappingTable) resolveDepth(sqlType sqlmodel.SQLType, nullable bool, depth int) gomodel.GoType {
 	exactMatch, categoryMatch := t.candidates(sqlType)
 	chosen := exactMatch
 	if chosen == nil {
@@ -171,7 +181,7 @@ func (t *MappingTable) resolveDepth(sqlType sqlmodel.SQLType, nullable bool, dep
 		}
 		return chosen.NotNull
 	}
-	var slots sqlmodel.TypeSlots
+	var slots gomodel.TypeSlots
 	var namer func(sqlmodel.SQLType) (string, bool)
 	if t != nil {
 		slots = t.Slots
@@ -233,10 +243,10 @@ func (t *MappingTable) heldByPointer(sqlType sqlmodel.SQLType) bool {
 // Mapping maps a SQL type to Go types for both nullable and non-nullable contexts.
 type Mapping struct {
 	// NotNull is the Go type to use when the column is NOT NULL.
-	NotNull sqlmodel.GoType
+	NotNull gomodel.GoType
 
 	// Nullable is the Go type to use when the column is nullable.
-	Nullable sqlmodel.GoType
+	Nullable gomodel.GoType
 
 	// SQLName is an optional engine-specific name for finer-grained matching (e.g. "numeric"
 	// vs "decimal"), where empty matches any name in the category.
@@ -250,7 +260,7 @@ type Mapping struct {
 	SQLCategory sqlmodel.SQLTypeCategory
 }
 
-// coversSchema reports whether a mapping applies to a type of the given schema: a mapping
+// coversSchema reports whether a mapping applies to a type of the given schema. A mapping
 // with no schema applies to every schema, and a type with no schema to every mapping.
 //
 // Takes schema (string) which is the type's schema, or empty.
@@ -282,16 +292,16 @@ func holdsScalar(category sqlmodel.SQLTypeCategory) bool {
 // NullValue turns a pointer to a named type, *T, into the generated Null[T] value type,
 // and leaves every other type, such as a slice, a map or a pointer to a struct, as it is.
 //
-// Takes goType (sqlmodel.GoType) which is the nullable Go type.
+// Takes goType (gomodel.GoType) which is the nullable Go type.
 //
-// Returns sqlmodel.GoType which is Null[T], or goType unchanged.
-func NullValue(goType sqlmodel.GoType) sqlmodel.GoType {
+// Returns gomodel.GoType which is Null[T], or goType unchanged.
+func NullValue(goType gomodel.GoType) gomodel.GoType {
 	element, pointer := strings.CutPrefix(goType.Name, pointerPrefix)
 	if goType.Composite != nil || !pointer || element == "" || !namesValueType(element) {
 		return goType
 	}
 	inner := goast.WrittenGoType(goType.Package, element)
-	return sqlmodel.NewGoInstance(sqlmodel.GoType{Composite: nil, Package: "", Name: emit.InlineNullTypeName}, inner)
+	return gomodel.NewGoInstance(gomodel.GoType{Composite: nil, Package: "", Name: emit.InlineNullTypeName}, inner)
 }
 
 // namesValueType reports whether a Go type name, written after a pointer's star, names a

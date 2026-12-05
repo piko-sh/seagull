@@ -21,6 +21,7 @@ package migrate_test
 import (
 	"context"
 	"os"
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -252,6 +253,39 @@ func TestMigrationServiceDownTo(t *testing.T) {
 	assert.Equal(t, 1, count)
 	require.Len(t, executor.applied, 1)
 	assert.Equal(t, int64(1), executor.applied[0].Version)
+}
+
+func TestMigratorToRollsBackAndAppliesUnderOneLock(t *testing.T) {
+	ctx := t.Context()
+	executor := &mockExecutor{}
+	service := newTestMigrator(t, executor, "testdata/down_migrations")
+	_, err := service.Up(ctx)
+	require.NoError(t, err)
+	executor.applied = slices.DeleteFunc(executor.applied, func(applied migrate.AppliedMigration) bool { return applied.Version == 1 })
+	executor.acquisitions = 0
+
+	rolledBack, applied, err := service.To(ctx, 1)
+
+	require.NoError(t, err)
+	assert.Equal(t, 1, rolledBack, "version 2 is above the target")
+	assert.Equal(t, 1, applied, "version 1 was added out of order and is at the target")
+	assert.Equal(t, 1, executor.acquisitions, "both steps share one lock")
+	require.Len(t, executor.applied, 1)
+	assert.Equal(t, int64(1), executor.applied[0].Version)
+}
+
+func TestMigratorToAtTheTargetChangesNothing(t *testing.T) {
+	ctx := t.Context()
+	executor := &mockExecutor{}
+	service := newTestMigrator(t, executor, "testdata/down_migrations")
+	_, err := service.UpTo(ctx, 1)
+	require.NoError(t, err)
+
+	rolledBack, applied, err := service.To(ctx, 1)
+
+	require.NoError(t, err)
+	assert.Zero(t, rolledBack)
+	assert.Zero(t, applied)
 }
 
 func TestMigrationServiceDownToZero(t *testing.T) {

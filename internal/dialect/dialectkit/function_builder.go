@@ -25,6 +25,10 @@ import (
 	"seagull.sh/seagull/internal/sqlmodel"
 )
 
+// ShiftedValueDefaultArgument is the zero-based position of the default lag and lead
+// return past the partition's edge, as lag(value, offset, default) writes it.
+const ShiftedValueDefaultArgument = 2
+
 // Arg names a single function argument and its SQL type.
 //
 // It is the typed unit accepted by Args, so a malformed argument is a compile error
@@ -41,7 +45,7 @@ type Arg struct {
 
 // CatalogueBuilder accumulates FunctionSignatures into a FunctionCatalogue.
 //
-// It carries no dialect-specific type vocabulary of its own: a dialect embeds it in its
+// It carries no dialect-specific type vocabulary of its own. A dialect embeds it in its
 // function catalogue builder and hands it the dialect's type table, so Type resolves the
 // dialect's own type names, and the dialect's type shortcuts (such as Integer or Text)
 // are thin methods over Type. Every built-in dialect exposes the same builder shape this
@@ -72,8 +76,8 @@ func NewCatalogueBuilder() *CatalogueBuilder {
 // against the dialect's type table, such as its built-in types merged with any extra
 // types, so registrations can name a flavour's own types too.
 //
-// Takes types (map[string]sqlmodel.SQLType) which is the dialect's type table; keys are
-// matched ignoring case.
+// Takes types (map[string]sqlmodel.SQLType) which is the dialect's type table, and keys
+// are matched ignoring case.
 //
 // Returns *CatalogueBuilder which is ready for registration calls.
 func NewTypedCatalogueBuilder(types map[string]sqlmodel.SQLType) *CatalogueBuilder {
@@ -122,7 +126,8 @@ func (*CatalogueBuilder) Args(arguments ...Arg) []sqlmodel.FunctionArgument {
 
 // Add registers a function signature under the given name and returns it so the caller
 // can refine fields (for example MinArguments) on the registered value. The signature is
-// marked read-only by default; callers can override DataAccess for functions that write.
+// marked read-only by default, but callers can override DataAccess for functions that
+// write.
 //
 // Takes name (string) which is the function name to register under.
 // Takes signature (*sqlmodel.Function) which describes the function.
@@ -162,8 +167,8 @@ func (b *CatalogueBuilder) NeverNull(name string, arguments []sqlmodel.FunctionA
 	return b.Add(name, sqlmodel.NewFunction(arguments, returnType, sqlmodel.FunctionNullableNeverNull))
 }
 
-// CalledOnNull registers a function that is invoked even with NULL arguments; the result
-// may or may not be NULL depending on the function.
+// CalledOnNull registers a function that is invoked even with NULL arguments, and the
+// result may or may not be NULL depending on the function.
 //
 // Takes name (string) which is the function name to register.
 // Takes arguments ([]sqlmodel.FunctionArgument) which describes the positional arguments.

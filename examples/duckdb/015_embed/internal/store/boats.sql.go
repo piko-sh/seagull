@@ -53,9 +53,9 @@ type GetBoatHarbours struct {
 }
 
 type GetBoatRow struct {
-	ID       int64  `json:"id"`
-	Name     string `json:"name"`
-	Harbours GetBoatHarbours
+	ID       int64           `json:"id"`
+	Name     string          `json:"name"`
+	Harbours GetBoatHarbours `json:"harbours"`
 }
 
 func (queries *Queries) GetBoat(ctx context.Context, id int64) (GetBoatRow, error) {
@@ -79,9 +79,9 @@ type ListCrewsSkippers struct {
 }
 
 type ListCrewsRow struct {
-	ID       int64  `json:"id"`
-	Name     string `json:"name"`
-	Skippers *ListCrewsSkippers
+	ID       int64              `json:"id"`
+	Name     string             `json:"name"`
+	Skippers *ListCrewsSkippers `json:"skippers"`
 }
 
 func (queries *Queries) ListCrews(ctx context.Context) ([]ListCrewsRow, error) {

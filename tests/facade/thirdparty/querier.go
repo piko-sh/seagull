@@ -90,11 +90,11 @@ type interfaceMethod struct {
 	doc []string
 }
 
-// querierFile writes querier.go: the DBTX interface, the Queries struct, New, WithTx and
-// RunInTx.
+// querierFile writes querier.go, holding the DBTX interface, the Queries struct, New,
+// WithTx and RunInTx.
 //
 // Returns emit.GeneratedFile which is the file.
-// Returns bool which is true: every package gets the file.
+// Returns bool which is true, because every package gets the file.
 // Returns error when the file does not format.
 func (current *generation) querierFile() (emit.GeneratedFile, bool, error) {
 	file := newSource(&current.request.Naming)
@@ -105,7 +105,7 @@ func (current *generation) querierFile() (emit.GeneratedFile, bool, error) {
 	return generated, true, err
 }
 
-// withInterface adds querier_interface.go when the naming plan names an interface: the
+// withInterface adds querier_interface.go when the naming plan names an interface. The
 // interface lists the exported Queries methods of the query files by name, each with its
 // doc comment, and the file checks that *Queries implements it.
 //
@@ -154,7 +154,7 @@ func (current *generation) withInterface(files []emit.GeneratedFile) ([]emit.Gen
 //
 // Takes file (*emit.GeneratedFile) which is the query file.
 // Takes imports (map[string]string) which maps an import path to its import as the query
-// files write it; it gains the imports the signatures need.
+// files write it, and it gains the imports the signatures need.
 //
 // Returns []interfaceMethod which holds the methods, in the order the file declares them.
 // Returns error when the file does not parse or a signature does not print.
@@ -189,8 +189,8 @@ func queryMethods(file *emit.GeneratedFile, imports map[string]string) ([]interf
 	return methods, nil
 }
 
-// declaredImports maps each qualifier a file's imports declare to its package: an
-// import's alias, or the name its path implies.
+// declaredImports maps each qualifier a file's imports declare to its package. A
+// qualifier is an import's alias, or the name its path implies.
 //
 // Takes file (*ast.File) which is the parsed file.
 //
@@ -265,7 +265,7 @@ func receivesQueries(function *ast.FuncDecl) bool {
 	return isIdentifier && named.Name == "Queries"
 }
 
-// importGroups writes an import declaration as goimports lays it out: the standard
+// importGroups writes an import declaration as goimports lays it out, with the standard
 // library's packages, then the others, each group sorted by path.
 //
 // Takes imports (map[string]string) which maps each import path to its import as written.

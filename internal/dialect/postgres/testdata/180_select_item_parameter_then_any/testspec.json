@@ -1,0 +1,4 @@
+{
+  "description": "A parameter typed in the select list before a parameter compared with ANY in the WHERE clause. Analysing the select item first must not leave the comparison maps half made, which once panicked with an assignment to a nil map.",
+  "expectedDiagnosticCount": 0
+}

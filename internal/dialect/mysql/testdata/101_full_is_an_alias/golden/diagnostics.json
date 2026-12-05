@@ -1,0 +1,24 @@
+[
+  {
+    "Code": "Q010",
+    "Column": 49,
+    "EndColumn": 54,
+    "EndLine": 5,
+    "Filename": "crews.sql",
+    "Line": 5,
+    "Message": "failed to analyse query \"FullOuterJoin\": syntax error near \"OUTER\": expected the end of the statement",
+    "Origin": "query",
+    "Severity": "error"
+  },
+  {
+    "Code": "Q010",
+    "Column": 45,
+    "EndColumn": 49,
+    "EndLine": 8,
+    "Filename": "crews.sql",
+    "Line": 8,
+    "Message": "failed to analyse query \"FullAfterAnAlias\": syntax error near \"FULL\": expected the end of the statement",
+    "Origin": "query",
+    "Severity": "error"
+  }
+]

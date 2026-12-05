@@ -37,8 +37,8 @@ const (
 	// not given.
 	defaultMaxFiles = sqlfile.DefaultMaxFiles
 
-	// defaultMaxTotalBytes caps the bytes one call reads across every migration or seed file
-	// when WithMaxTotalBytes is not given: 1 GiB.
+	// defaultMaxTotalBytes, 1 GiB, caps the bytes one call reads across every migration or
+	// seed file when WithMaxTotalBytes is not given.
 	defaultMaxTotalBytes int64 = 1 << 30
 )
 
@@ -79,7 +79,7 @@ type settings struct {
 	// maxFiles caps the entries in the migration or seed directory.
 	maxFiles int
 
-	// lockTimeout bounds how long lock acquisition waits; zero waits until the call's
+	// lockTimeout bounds how long lock acquisition waits. Zero waits until the call's
 	// context ends.
 	lockTimeout time.Duration
 
@@ -154,9 +154,9 @@ func (configured *settings) validateLimits() error {
 	return nil
 }
 
-// callReader returns the reader one call reads its files through: the configured reader,
-// charging what it reads to a budget of its own when it can take one, so each call may
-// read up to the WithMaxTotalBytes cap.
+// callReader returns the reader one call reads its files through. That is the configured
+// reader charging what it reads to a budget of its own when it can take one, so each call
+// may read up to the WithMaxTotalBytes cap.
 //
 // Takes reader (sqlfile.FileReader) which is the configured reader.
 //
@@ -244,9 +244,9 @@ func WithNonBlockingLock() Option {
 // WithLockTimeout limits how long migration or seed lock acquisition waits.
 //
 // It does not limit execution after the lock is acquired. Zero waits until context
-// cancellation; an expired timeout returns ErrLockTimeout without making changes.
+// cancellation, and an expired timeout returns ErrLockTimeout without making changes.
 //
-// Takes timeout (time.Duration) which is the longest wait; it must not be negative.
+// Takes timeout (time.Duration) which is the longest wait, and must not be negative.
 //
 // Returns Option which sets the timeout.
 func WithLockTimeout(timeout time.Duration) Option {
@@ -279,7 +279,7 @@ func WithDirectivePrefixes(canonical string, aliases ...string) Option {
 // bound into the call's context wins, and without either a call logs through
 // slog.Default().
 //
-// Takes logger (*slog.Logger) which receives the log records; nil keeps the default.
+// Takes logger (*slog.Logger) which receives the log records. Nil keeps the default.
 //
 // Returns Option which sets the logger.
 func WithLogger(logger *slog.Logger) Option {
@@ -292,7 +292,7 @@ func WithLogger(logger *slog.Logger) Option {
 // operation. Without it a call reports to the observer carried by its context, or to
 // none.
 //
-// Takes observer (observe.ObserverPort) which receives the spans; nil keeps the default.
+// Takes observer (observe.ObserverPort) which receives the spans. Nil keeps the default.
 //
 // Returns Option which sets the observer.
 func WithObserver(observer observe.ObserverPort) Option {
@@ -306,8 +306,8 @@ func WithObserver(observer observe.ObserverPort) Option {
 // A larger file fails the call with an error wrapping ErrFileTooLarge. The default is 4
 // MiB, and the cap may be at most 1 TiB.
 //
-// Takes limit (int64) which is the maximum size in bytes; it must be positive and at most
-// 1 TiB.
+// Takes limit (int64) which is the maximum size in bytes, and must be positive and at
+// most 1 TiB.
 //
 // Returns Option which sets the cap.
 func WithMaxFileBytes(limit int64) Option {
@@ -321,7 +321,7 @@ func WithMaxFileBytes(limit int64) Option {
 // A larger directory fails the call with an error wrapping ErrLimit before any file is
 // read. The default is 10,000.
 //
-// Takes limit (int) which is the maximum number of entries; it must be positive.
+// Takes limit (int) which is the maximum number of entries, and must be positive.
 //
 // Returns Option which sets the cap.
 func WithMaxFiles(limit int) Option {
@@ -335,7 +335,7 @@ func WithMaxFiles(limit int) Option {
 // Each call reads the files afresh, such as Up, Status or Apply, and reading past the cap
 // fails it with an error wrapping ErrLimit. The default is 1 GiB.
 //
-// Takes limit (int64) which is the maximum total size in bytes; it must be positive.
+// Takes limit (int64) which is the maximum total size in bytes, and must be positive.
 //
 // Returns Option which sets the cap.
 func WithMaxTotalBytes(limit int64) Option {

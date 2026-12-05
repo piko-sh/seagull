@@ -59,7 +59,6 @@ type provenanceFlags struct {
 
 // runProvenance runs one provenance subcommand.
 //
-// Takes ctx (context.Context) which bounds the git and go calls.
 // Takes arguments ([]string) which is the subcommand and its flags.
 // Takes output (streams) which receives results and diagnostics.
 //
@@ -90,7 +89,6 @@ func runProvenance(ctx context.Context, arguments []string, output streams) int 
 
 // provenanceFingerprint prints the source fingerprint.
 //
-// Takes ctx (context.Context) which bounds the git call.
 // Takes arguments ([]string) which holds the flags.
 // Takes output (streams) which receives the fingerprint.
 //
@@ -111,7 +109,6 @@ func provenanceFingerprint(ctx context.Context, arguments []string, output strea
 
 // provenanceCompare writes a record or checks one against the target as it would run.
 //
-// Takes ctx (context.Context) which bounds the git and go calls.
 // Takes action (string) which is record or matches.
 // Takes arguments ([]string) which holds the flags.
 // Takes output (streams) which receives diagnostics.

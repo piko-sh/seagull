@@ -32,13 +32,6 @@ import (
 
 type results map[string]any
 
-const schema = `CREATE TABLE prices (
-  id BIGINT PRIMARY KEY,
-  amount DECIMAL(10, 2) NOT NULL,
-  discount DECIMAL(10, 2),
-  label VARCHAR
-);`
-
 func (r results) record(name string, read func() (any, error)) {
 	value, err := read()
 	if err != nil {
@@ -73,7 +66,7 @@ func main() {
 	conn.SetMaxOpenConns(1)
 
 	ctx := context.Background()
-	if _, err := conn.ExecContext(ctx, schema); err != nil {
+	if err := applyCaseMigrations(ctx, conn); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}

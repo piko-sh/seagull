@@ -16,9 +16,9 @@
 // oppression. We built this to empower people, not to enable those who would
 // strip others of their rights and dignity.
 
-// Package pgext is the extension interface of the postgres dialect: what a PostgreSQL
-// flavour built in this module, such as TimescaleDB, uses to recognise and parse
-// statements PostgreSQL itself does not have.
+// Package pgext is the extension interface of the postgres dialect. It is what a
+// PostgreSQL flavour built in this module, such as TimescaleDB, uses to recognise and
+// parse statements PostgreSQL itself does not have.
 //
 // A flavour passes a StatementExtensionPort to postgres.WithStatementExtensions and a
 // PostParseHook to postgres.WithPostParseHook. The dialect hands each one the statement's

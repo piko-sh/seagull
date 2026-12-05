@@ -310,14 +310,14 @@ func TestClauseExpressions(t *testing.T) {
 		},
 		{
 			name: "a multi-table UPDATE reports its qualified SET targets, values, WHERE and ORDER BY",
-			sql:  "UPDATE items i JOIN tags t ON t.item_id = i.id SET i.name = upper(t.label), (kind, rank) = (?, rank + 1) WHERE shop.is_live(i.id) ORDER BY i.id",
+			sql:  "UPDATE items i JOIN tags t ON t.item_id = i.id SET i.name = upper(t.label), kind = ?, rank = rank + 1 WHERE shop.is_live(i.id) ORDER BY i.id",
 			expected: []string{
 				"JOIN ON: column t.item_id = column i.id",
 				"SET target: column i.name",
 				"SET value: call upper(column t.label)",
 				"SET target: column kind",
-				"SET target: column rank",
 				"SET value: *ast.ParameterExpression",
+				"SET target: column rank",
 				"SET value: *ast.BinaryOpExpression",
 				"WHERE: call shop.is_live(column i.id)",
 				"ORDER BY: column i.id",

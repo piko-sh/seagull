@@ -1,0 +1,96 @@
+[
+  {
+    "Command": "many",
+    "Filename": "statement_end.sql",
+    "Line": 1,
+    "Name": "SensorTotals",
+    "OutputColumns": [
+      {
+        "Name": "sensor",
+        "Nullable": true,
+        "Origin": {
+          "Column": "sensor",
+          "Table": {
+            "Name": "totals",
+            "Schema": "public"
+          }
+        },
+        "SQLType": {
+          "Category": "text",
+          "EngineName": "text"
+        },
+        "SourceColumn": "sensor",
+        "SourceQualifier": "totals",
+        "SourceTable": "totals"
+      },
+      {
+        "Name": "n",
+        "Origin": {
+          "Column": "n",
+          "Table": {
+            "Name": "totals",
+            "Schema": "public"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int8",
+          "Width": 64
+        },
+        "SourceColumn": "n",
+        "SourceQualifier": "totals",
+        "SourceTable": "totals"
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: SensorTotals, command: many)\nSELECT sensor, n FROM totals;",
+    "Template": "SELECT ⟨c0:sensor⟩, ⟨c1:n⟩ FROM totals;"
+  },
+  {
+    "Command": "many",
+    "Filename": "statement_end.sql",
+    "Line": 4,
+    "Name": "RecentReadings",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "recent",
+            "Schema": "public"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int4",
+          "Width": 32
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "recent",
+        "SourceTable": "recent"
+      },
+      {
+        "Name": "sensor",
+        "Nullable": true,
+        "Origin": {
+          "Column": "sensor",
+          "Table": {
+            "Name": "recent",
+            "Schema": "public"
+          }
+        },
+        "SQLType": {
+          "Category": "text",
+          "EngineName": "text"
+        },
+        "SourceColumn": "sensor",
+        "SourceQualifier": "recent",
+        "SourceTable": "recent"
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: RecentReadings, command: many)\nSELECT id, sensor FROM recent;",
+    "Template": "SELECT ⟨c0:id⟩, ⟨c1:sensor⟩ FROM recent;"
+  }
+]

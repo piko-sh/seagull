@@ -17,7 +17,7 @@
 // strip others of their rights and dignity.
 
 // Command 012_sortable applies its migrations to a PostgreSQL database, then runs the
-// example in example.go: regatta entries are listed in the order a caller picks from
+// example in example.go. It lists regatta entries in the order a caller picks from
 // generated constants.
 //
 // Run it with `go run . -dsn postgres://user:password@localhost:5432/example`, or set

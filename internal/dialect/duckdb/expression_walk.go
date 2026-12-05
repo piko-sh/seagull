@@ -67,8 +67,8 @@ func (rewriter *expressionRewriter) rewrite(expression ast.Expression) ast.Expre
 // Shared nodes, such as a lambda binding also used as a call argument, are rewritten
 // once.
 //
-// Takes expression (ast.Expression) which is the tree to rewrite; nil stands for SQL NULL
-// and is returned as it is, as is a typed-nil node.
+// Takes expression (ast.Expression) which is the tree to rewrite, and nil stands for SQL
+// NULL and is returned as it is, as is a typed-nil node.
 // Takes replace (func(ast.Expression) ast.Expression) which returns the node to use in
 // place of the given one, or the node itself.
 //

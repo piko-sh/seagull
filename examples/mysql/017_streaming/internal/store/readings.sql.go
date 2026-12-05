@@ -15,7 +15,7 @@ type RecordReadingParams struct {
 }
 
 func (queries *Queries) RecordReading(ctx context.Context, params RecordReadingParams) error {
-	_, err := queries.writer.ExecContext(ctx, recordReadingSQL, params.TakenAt, params.LevelCm)
+	_, err := queries.writer.ExecContext(ctx, recordReadingSQL, params.TakenAt, int64(params.LevelCm))
 	return err
 }
 

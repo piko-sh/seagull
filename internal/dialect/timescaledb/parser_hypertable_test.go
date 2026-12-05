@@ -30,6 +30,7 @@ import (
 	"seagull.sh/seagull/internal/dialect/postgres"
 	"seagull.sh/seagull/internal/dialect/timescaledb"
 	"seagull.sh/seagull/internal/fault"
+	"seagull.sh/seagull/internal/testkit"
 	"seagull.sh/seagull/internal/testkit/scaling"
 )
 
@@ -41,18 +42,19 @@ func TestParseCreateHypertable_Keyword_Basic(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, statements, 1)
 
-	mutation, err := engine.ApplyDDL(t.Context(), statements[0])
+	mutation, err := engine.ApplyDDL(t.Context(), nil, statements[0])
 	require.NoError(t, err)
 	require.NotNil(t, mutation)
-	assert.Equal(t, ast.MutationCreateTable, mutation.Kind)
-	assert.Equal(t, "readings", mutation.TableName)
-	assert.Equal(t, "true", mutation.EngineSpecific["TIMESCALE_HYPERTABLE"])
+	assert.Equal(t, ast.MutationCreateTable, mutation.Kind())
+	table := mutation.CreatedTable()
+	assert.Equal(t, "readings", table.Table.Name)
+	assert.Equal(t, "true", table.EngineSpecific["TIMESCALE_HYPERTABLE"])
 
-	require.Len(t, mutation.Columns, 3)
-	assert.Equal(t, "ts", mutation.Columns[0].Name)
-	assert.False(t, mutation.Columns[0].Nullable, "ts is declared NOT NULL")
-	assert.Equal(t, "device_id", mutation.Columns[1].Name)
-	assert.Equal(t, "temperature", mutation.Columns[2].Name)
+	require.Len(t, table.Columns, 3)
+	assert.Equal(t, "ts", table.Columns[0].Name)
+	assert.False(t, table.Columns[0].Nullable, "ts is declared NOT NULL")
+	assert.Equal(t, "device_id", table.Columns[1].Name)
+	assert.Equal(t, "temperature", table.Columns[2].Name)
 }
 
 func TestParseCreateHypertable_Keyword_IfNotExists(t *testing.T) {
@@ -63,11 +65,12 @@ func TestParseCreateHypertable_Keyword_IfNotExists(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, statements, 1)
 
-	mutation, err := engine.ApplyDDL(t.Context(), statements[0])
+	mutation, err := engine.ApplyDDL(t.Context(), nil, statements[0])
 	require.NoError(t, err)
 	require.NotNil(t, mutation)
-	assert.Equal(t, "metrics", mutation.TableName)
-	assert.Equal(t, "true", mutation.EngineSpecific["TIMESCALE_IF_NOT_EXISTS"])
+	table := mutation.CreatedTable()
+	assert.Equal(t, "metrics", table.Table.Name)
+	assert.Equal(t, "true", table.EngineSpecific["TIMESCALE_IF_NOT_EXISTS"])
 }
 
 func TestParseCreateHypertable_Keyword_SchemaQualified(t *testing.T) {
@@ -77,11 +80,12 @@ func TestParseCreateHypertable_Keyword_SchemaQualified(t *testing.T) {
 	statements, err := engine.ParseStatements(t.Context(), "CREATE HYPERTABLE analytics.events (ts TIMESTAMPTZ, kind TEXT)")
 	require.NoError(t, err)
 
-	mutation, err := engine.ApplyDDL(t.Context(), statements[0])
+	mutation, err := engine.ApplyDDL(t.Context(), nil, statements[0])
 	require.NoError(t, err)
 	require.NotNil(t, mutation)
-	assert.Equal(t, "analytics", mutation.SchemaName)
-	assert.Equal(t, "events", mutation.TableName)
+	table := mutation.CreatedTable()
+	assert.Equal(t, "analytics", table.Table.Schema)
+	assert.Equal(t, "events", table.Table.Name)
 }
 
 func TestParseCreateHypertable_FunctionCallForm(t *testing.T) {
@@ -92,14 +96,15 @@ func TestParseCreateHypertable_FunctionCallForm(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, statements, 1)
 
-	mutation, err := engine.ApplyDDL(t.Context(), statements[0])
+	mutation, err := engine.ApplyDDL(t.Context(), nil, statements[0])
 	require.NoError(t, err)
 	require.NotNil(t, mutation)
 
-	assert.Equal(t, ast.MutationAlterTableAlterColumn, mutation.Kind)
-	assert.Equal(t, "readings", mutation.TableName)
-	assert.Equal(t, "ts", mutation.EngineSpecific["TIMESCALE_TIME_COLUMN"])
-	assert.Equal(t, "true", mutation.EngineSpecific["TIMESCALE_ANNOTATE_ONLY"])
+	assert.Equal(t, ast.MutationAlterTableAlterColumn, mutation.Kind())
+	metadata := testkit.RequireType[*ast.RelationMetadata](t, mutation.Op)
+	assert.Equal(t, "readings", metadata.Relation.Name)
+	assert.Equal(t, "ts", metadata.Attributes["TIMESCALE_TIME_COLUMN"])
+	assert.Equal(t, "true", metadata.Attributes["TIMESCALE_ANNOTATE_ONLY"])
 }
 
 func TestParseCreateHypertable_FunctionCallForm_WithExtras(t *testing.T) {
@@ -109,11 +114,12 @@ func TestParseCreateHypertable_FunctionCallForm_WithExtras(t *testing.T) {
 	statements, err := engine.ParseStatements(t.Context(), `SELECT create_hypertable('readings', 'ts', chunk_time_interval => INTERVAL '1 day')`)
 	require.NoError(t, err)
 
-	mutation, err := engine.ApplyDDL(t.Context(), statements[0])
+	mutation, err := engine.ApplyDDL(t.Context(), nil, statements[0])
 	require.NoError(t, err)
 	require.NotNil(t, mutation)
-	assert.Equal(t, "readings", mutation.TableName)
-	assert.NotEmpty(t, mutation.EngineSpecific["TIMESCALE_CALL_EXTRAS"], "extras should capture chunk_time_interval clause")
+	metadata := testkit.RequireType[*ast.RelationMetadata](t, mutation.Op)
+	assert.Equal(t, "readings", metadata.Relation.Name)
+	assert.NotEmpty(t, metadata.Attributes["TIMESCALE_CALL_EXTRAS"], "extras should capture chunk_time_interval clause")
 }
 
 func TestParseCreateHypertable_CallExtrasRoundTripsNonPlainLiterals(t *testing.T) {
@@ -151,11 +157,11 @@ func TestParseCreateHypertable_CallExtrasRoundTripsNonPlainLiterals(t *testing.T
 			require.NoError(t, err)
 			require.Len(t, statements, 1)
 
-			mutation, err := engine.ApplyDDL(t.Context(), statements[0])
+			mutation, err := engine.ApplyDDL(t.Context(), nil, statements[0])
 			require.NoError(t, err)
 			require.NotNil(t, mutation)
 
-			extras := mutation.EngineSpecific["TIMESCALE_CALL_EXTRAS"]
+			extras := mutation.Op.(*ast.RelationMetadata).Attributes["TIMESCALE_CALL_EXTRAS"]
 			assert.Contains(t, extras, testCase.mustContain,
 				"captured call extras must re-wrap non-plain literals with their delimiters, got %q", extras)
 		})
@@ -169,12 +175,13 @@ func TestParseCreateHypertable_InlinePrimaryKey(t *testing.T) {
 	statements, err := engine.ParseStatements(t.Context(), "CREATE HYPERTABLE readings (id BIGINT PRIMARY KEY, ts TIMESTAMPTZ NOT NULL)")
 	require.NoError(t, err)
 
-	mutation, err := engine.ApplyDDL(t.Context(), statements[0])
+	mutation, err := engine.ApplyDDL(t.Context(), nil, statements[0])
 	require.NoError(t, err)
 	require.NotNil(t, mutation)
-	assert.Equal(t, []string{"id"}, mutation.PrimaryKey)
-	require.Len(t, mutation.Columns, 2)
-	assert.False(t, mutation.Columns[0].Nullable, "PRIMARY KEY implies NOT NULL")
+	table := mutation.CreatedTable()
+	assert.Equal(t, []string{"id"}, table.PrimaryKey)
+	require.Len(t, table.Columns, 2)
+	assert.False(t, table.Columns[0].Nullable, "PRIMARY KEY implies NOT NULL")
 }
 
 func TestParseCreateHypertable_InlineConstraintsAfterDefaultAndReferences(t *testing.T) {
@@ -191,24 +198,25 @@ func TestParseCreateHypertable_InlineConstraintsAfterDefaultAndReferences(t *tes
 	)
 	require.NoError(t, err)
 
-	mutation, err := engine.ApplyDDL(t.Context(), statements[0])
+	mutation, err := engine.ApplyDDL(t.Context(), nil, statements[0])
 	require.NoError(t, err)
 	require.NotNil(t, mutation)
-	require.Len(t, mutation.Columns, 4)
+	table := mutation.CreatedTable()
+	require.Len(t, table.Columns, 4)
 
-	assert.Equal(t, "id", mutation.Columns[0].Name)
-	assert.Equal(t, []string{"id"}, mutation.PrimaryKey, "DEFAULT 1 PRIMARY KEY must keep the PK")
-	assert.False(t, mutation.Columns[0].Nullable, "PRIMARY KEY implies NOT NULL")
+	assert.Equal(t, "id", table.Columns[0].Name)
+	assert.Equal(t, []string{"id"}, table.PrimaryKey, "DEFAULT 1 PRIMARY KEY must keep the PK")
+	assert.False(t, table.Columns[0].Nullable, "PRIMARY KEY implies NOT NULL")
 
-	assert.Equal(t, "ts", mutation.Columns[1].Name)
-	assert.True(t, mutation.Columns[1].HasDefault)
-	assert.False(t, mutation.Columns[1].Nullable, "DEFAULT now() NOT NULL must record NOT NULL")
+	assert.Equal(t, "ts", table.Columns[1].Name)
+	assert.True(t, table.Columns[1].HasDefault)
+	assert.False(t, table.Columns[1].Nullable, "DEFAULT now() NOT NULL must record NOT NULL")
 
-	assert.Equal(t, "device_id", mutation.Columns[2].Name)
-	assert.False(t, mutation.Columns[2].Nullable, "trailing NOT NULL after ON DELETE SET NULL must survive")
+	assert.Equal(t, "device_id", table.Columns[2].Name)
+	assert.False(t, table.Columns[2].Nullable, "trailing NOT NULL after ON DELETE SET NULL must survive")
 
-	assert.Equal(t, "score", mutation.Columns[3].Name)
-	assert.False(t, mutation.Columns[3].Nullable, "trailing NOT NULL after CHECK(...) must survive")
+	assert.Equal(t, "score", table.Columns[3].Name)
+	assert.False(t, table.Columns[3].Nullable, "trailing NOT NULL after CHECK(...) must survive")
 }
 
 func TestParseCreateHypertable_TablePrimaryKeyMultiColumn(t *testing.T) {
@@ -218,10 +226,10 @@ func TestParseCreateHypertable_TablePrimaryKeyMultiColumn(t *testing.T) {
 	statements, err := engine.ParseStatements(t.Context(), "CREATE HYPERTABLE readings (ts TIMESTAMPTZ, device_id BIGINT, PRIMARY KEY (ts, device_id))")
 	require.NoError(t, err)
 
-	mutation, err := engine.ApplyDDL(t.Context(), statements[0])
+	mutation, err := engine.ApplyDDL(t.Context(), nil, statements[0])
 	require.NoError(t, err)
 	require.NotNil(t, mutation)
-	assert.Equal(t, []string{"ts", "device_id"}, mutation.PrimaryKey)
+	assert.Equal(t, []string{"ts", "device_id"}, mutation.CreatedTable().PrimaryKey)
 }
 
 func TestParseCreateHypertable_NamedPrimaryKeyConstraint(t *testing.T) {
@@ -231,10 +239,10 @@ func TestParseCreateHypertable_NamedPrimaryKeyConstraint(t *testing.T) {
 	statements, err := engine.ParseStatements(t.Context(), "CREATE HYPERTABLE readings (ts TIMESTAMPTZ, device_id BIGINT, CONSTRAINT readings_pk PRIMARY KEY (ts, device_id))")
 	require.NoError(t, err)
 
-	mutation, err := engine.ApplyDDL(t.Context(), statements[0])
+	mutation, err := engine.ApplyDDL(t.Context(), nil, statements[0])
 	require.NoError(t, err)
 	require.NotNil(t, mutation)
-	assert.Equal(t, []string{"ts", "device_id"}, mutation.PrimaryKey)
+	assert.Equal(t, []string{"ts", "device_id"}, mutation.CreatedTable().PrimaryKey)
 }
 
 func TestParseCreateHypertable_TablePKOverridesInlinePK(t *testing.T) {
@@ -244,10 +252,10 @@ func TestParseCreateHypertable_TablePKOverridesInlinePK(t *testing.T) {
 	statements, err := engine.ParseStatements(t.Context(), "CREATE HYPERTABLE readings (id BIGINT PRIMARY KEY, ts TIMESTAMPTZ, PRIMARY KEY (ts))")
 	require.NoError(t, err)
 
-	mutation, err := engine.ApplyDDL(t.Context(), statements[0])
+	mutation, err := engine.ApplyDDL(t.Context(), nil, statements[0])
 	require.NoError(t, err)
 	require.NotNil(t, mutation)
-	assert.Equal(t, []string{"ts"}, mutation.PrimaryKey)
+	assert.Equal(t, []string{"ts"}, mutation.CreatedTable().PrimaryKey)
 }
 
 func TestParseCreateHypertable_TrailingPartitionBy(t *testing.T) {
@@ -257,10 +265,10 @@ func TestParseCreateHypertable_TrailingPartitionBy(t *testing.T) {
 	statements, err := engine.ParseStatements(t.Context(), "CREATE HYPERTABLE readings (ts TIMESTAMPTZ, value DOUBLE PRECISION) PARTITION BY RANGE (ts)")
 	require.NoError(t, err)
 
-	mutation, err := engine.ApplyDDL(t.Context(), statements[0])
+	mutation, err := engine.ApplyDDL(t.Context(), nil, statements[0])
 	require.NoError(t, err)
 	require.NotNil(t, mutation)
-	assert.Contains(t, mutation.EngineSpecific["TIMESCALE_TRAILING"], "PARTITION")
+	assert.Contains(t, mutation.CreatedTable().EngineSpecific["TIMESCALE_TRAILING"], "PARTITION")
 }
 
 func TestParseCreateHypertable_FunctionCallForm_SchemaQualified(t *testing.T) {
@@ -270,11 +278,12 @@ func TestParseCreateHypertable_FunctionCallForm_SchemaQualified(t *testing.T) {
 	statements, err := engine.ParseStatements(t.Context(), "SELECT create_hypertable('analytics.readings', 'ts')")
 	require.NoError(t, err)
 
-	mutation, err := engine.ApplyDDL(t.Context(), statements[0])
+	mutation, err := engine.ApplyDDL(t.Context(), nil, statements[0])
 	require.NoError(t, err)
 	require.NotNil(t, mutation)
-	assert.Equal(t, "analytics", mutation.SchemaName)
-	assert.Equal(t, "readings", mutation.TableName)
+	metadata := testkit.RequireType[*ast.RelationMetadata](t, mutation.Op)
+	assert.Equal(t, "analytics", metadata.Relation.Schema)
+	assert.Equal(t, "readings", metadata.Relation.Name)
 }
 
 func TestParseCreateHypertable_FunctionCallForm_DoesNotClaimBareIdentifier(t *testing.T) {
@@ -285,11 +294,11 @@ func TestParseCreateHypertable_FunctionCallForm_DoesNotClaimBareIdentifier(t *te
 	require.NoError(t, err)
 	require.NotEmpty(t, statements)
 
-	mutation, err := engine.ApplyDDL(t.Context(), statements[0])
+	mutation, err := engine.ApplyDDL(t.Context(), nil, statements[0])
 
 	require.NoError(t, err)
 	if mutation != nil {
-		assert.Empty(t, mutation.EngineSpecific["TIMESCALE_HYPERTABLE"])
+		assert.NotEqual(t, ast.MutationAlterTableAlterColumn, mutation.Kind())
 	}
 }
 
@@ -300,12 +309,13 @@ func TestParseCreateHypertable_DoesNotAffectRegularCreateTable(t *testing.T) {
 	statements, err := engine.ParseStatements(t.Context(), "CREATE TABLE widgets (id BIGINT, name TEXT)")
 	require.NoError(t, err)
 
-	mutation, err := engine.ApplyDDL(t.Context(), statements[0])
+	mutation, err := engine.ApplyDDL(t.Context(), nil, statements[0])
 	require.NoError(t, err)
 	require.NotNil(t, mutation)
-	assert.Equal(t, ast.MutationCreateTable, mutation.Kind)
-	assert.Equal(t, "widgets", mutation.TableName)
-	assert.Empty(t, mutation.EngineSpecific["TIMESCALE_HYPERTABLE"], "regular CREATE TABLE should not carry hypertable marker")
+	assert.Equal(t, ast.MutationCreateTable, mutation.Kind())
+	table := mutation.CreatedTable()
+	assert.Equal(t, "widgets", table.Table.Name)
+	assert.Empty(t, table.EngineSpecific["TIMESCALE_HYPERTABLE"], "regular CREATE TABLE should not carry hypertable marker")
 }
 
 func TestCreateHypertable_PrimaryKeyWithoutKeyKeywordIsAnError(t *testing.T) {
@@ -329,7 +339,7 @@ func TestCreateHypertable_PrimaryKeyWithoutKeyKeywordIsAnError(t *testing.T) {
 			require.NoError(t, err)
 			require.Len(t, statements, 1)
 
-			_, err = engine.ApplyDDL(t.Context(), statements[0])
+			_, err = engine.ApplyDDL(t.Context(), nil, statements[0])
 
 			require.NotErrorIs(t, err, fault.ErrPanic)
 			var parseError *dialectkit.ParseError
@@ -366,12 +376,14 @@ func TestCreateHypertableDeclaresTheTableCreateTableDeclares(t *testing.T) {
 			table := applyOne(t, engine, "CREATE TABLE metrics.readings "+testCase.elements)
 			hypertable := applyOne(t, engine, "CREATE HYPERTABLE metrics.readings "+testCase.elements)
 
-			assert.Equal(t, table.Columns, hypertable.Columns)
-			assert.Equal(t, table.PrimaryKey, hypertable.PrimaryKey)
-			assert.Equal(t, table.Constraints, hypertable.Constraints)
-			assert.Equal(t, table.CopiedTables, hypertable.CopiedTables)
+			table2Operation := hypertable.CreatedTable()
+			table2 := table.CreatedTable()
+			assert.Equal(t, table2.Columns, table2Operation.Columns)
+			assert.Equal(t, table2.PrimaryKey, table2Operation.PrimaryKey)
+			assert.Equal(t, table2.Constraints, table2Operation.Constraints)
+			assert.Equal(t, table2.CopiedTables, table2Operation.CopiedTables)
 			assert.Equal(t, table.AdditionalMutations, hypertable.AdditionalMutations)
-			assert.Equal(t, "true", hypertable.EngineSpecific["TIMESCALE_HYPERTABLE"])
+			assert.Equal(t, "true", table2Operation.EngineSpecific["TIMESCALE_HYPERTABLE"])
 		})
 	}
 }
@@ -400,8 +412,8 @@ func TestCreateHypertableTypesSerialAndIdentityKeysAsNotNullWithDefaults(t *test
 
 			mutation := applyOne(t, timescaledb.New(), testCase.sql)
 
-			require.NotEmpty(t, mutation.Columns)
-			column := mutation.Columns[0]
+			require.NotEmpty(t, mutation.CreatedTable().Columns)
+			column := mutation.CreatedTable().Columns[0]
 			assert.Equal(t, testCase.wantNullable, column.Nullable)
 			assert.Equal(t, testCase.wantHasDefault, column.HasDefault)
 			assert.Equal(t, testCase.wantIsGenerated, column.IsGenerated)
@@ -433,10 +445,11 @@ func TestCreateHypertableKeepsWhatFollowsItsElementList(t *testing.T) {
 
 			mutation := applyOne(t, timescaledb.New(), testCase.sql)
 
-			assert.Equal(t, testCase.wantTrailing, mutation.EngineSpecific["TIMESCALE_TRAILING"])
-			assert.Equal(t, testCase.wantBody, mutation.EngineSpecific["TIMESCALE_BODY"])
-			assert.Equal(t, testCase.wantIfNotExists, mutation.IfNotExists)
-			assert.Len(t, mutation.Columns, testCase.wantColumnsCount)
+			table := mutation.CreatedTable()
+			assert.Equal(t, testCase.wantTrailing, table.EngineSpecific["TIMESCALE_TRAILING"])
+			assert.Equal(t, testCase.wantBody, table.EngineSpecific["TIMESCALE_BODY"])
+			assert.Equal(t, testCase.wantIfNotExists, table.IfNotExists)
+			assert.Len(t, table.Columns, testCase.wantColumnsCount)
 		})
 	}
 }
@@ -469,7 +482,7 @@ func TestMalformedCreateHypertableListsAreLocatedSyntaxErrors(t *testing.T) {
 			require.NoError(t, err)
 			require.Len(t, statements, 1)
 
-			_, err = engine.ApplyDDL(t.Context(), statements[0])
+			_, err = engine.ApplyDDL(t.Context(), nil, statements[0])
 
 			require.NotErrorIs(t, err, fault.ErrPanic)
 			var parseError *dialectkit.ParseError
@@ -489,7 +502,7 @@ func TestCreateHypertableAcceptsChecksNestedDeeperThanAnyCaptureLimit(t *testing
 	apply := func(sql string) func() {
 		return func() {
 			mutation := applyOne(t, engine, sql)
-			require.Len(t, mutation.Columns, 2)
+			require.Len(t, mutation.CreatedTable().Columns, 2)
 		}
 	}
 
@@ -497,13 +510,13 @@ func TestCreateHypertableAcceptsChecksNestedDeeperThanAnyCaptureLimit(t *testing
 	scaling.Linear(t, apply(statement(4_000)), apply(statement(16_000)))
 }
 
-func applyOne(t *testing.T, engine *postgres.Dialect, sql string) *ast.CatalogueMutation {
+func applyOne(t *testing.T, engine *postgres.Dialect, sql string) *ast.SchemaChange {
 	t.Helper()
 
 	statements, err := engine.ParseStatements(t.Context(), sql)
 	require.NoError(t, err)
 	require.Len(t, statements, 1)
-	mutation, err := engine.ApplyDDL(t.Context(), statements[0])
+	mutation, err := engine.ApplyDDL(t.Context(), nil, statements[0])
 	require.NoError(t, err)
 	require.NotNil(t, mutation)
 	return mutation
@@ -516,12 +529,13 @@ func TestCreateHypertable_ByRangeBuilder(t *testing.T) {
 	statements, err := engine.ParseStatements(t.Context(), `SELECT create_hypertable('readings', by_range('time', INTERVAL '1 day'))`)
 	require.NoError(t, err)
 
-	mutation, err := engine.ApplyDDL(t.Context(), statements[0])
+	mutation, err := engine.ApplyDDL(t.Context(), nil, statements[0])
 	require.NoError(t, err)
 	require.NotNil(t, mutation)
-	assert.Equal(t, "by_range", mutation.EngineSpecific["TIMESCALE_DIMENSION_BUILDER"])
-	assert.Equal(t, "time", mutation.EngineSpecific["TIMESCALE_TIME_COLUMN"])
-	assert.Equal(t, "readings", mutation.TableName)
+	metadata := testkit.RequireType[*ast.RelationMetadata](t, mutation.Op)
+	assert.Equal(t, "by_range", metadata.Attributes["TIMESCALE_DIMENSION_BUILDER"])
+	assert.Equal(t, "time", metadata.Attributes["TIMESCALE_TIME_COLUMN"])
+	assert.Equal(t, "readings", metadata.Relation.Name)
 }
 
 func TestCreateHypertable_ByHashBuilder(t *testing.T) {
@@ -531,9 +545,10 @@ func TestCreateHypertable_ByHashBuilder(t *testing.T) {
 	statements, err := engine.ParseStatements(t.Context(), `SELECT create_hypertable('readings', by_hash('device_id', 4))`)
 	require.NoError(t, err)
 
-	mutation, err := engine.ApplyDDL(t.Context(), statements[0])
+	mutation, err := engine.ApplyDDL(t.Context(), nil, statements[0])
 	require.NoError(t, err)
 	require.NotNil(t, mutation)
-	assert.Equal(t, "by_hash", mutation.EngineSpecific["TIMESCALE_DIMENSION_BUILDER"])
-	assert.Equal(t, "device_id", mutation.EngineSpecific["TIMESCALE_TIME_COLUMN"])
+	metadata := testkit.RequireType[*ast.RelationMetadata](t, mutation.Op)
+	assert.Equal(t, "by_hash", metadata.Attributes["TIMESCALE_DIMENSION_BUILDER"])
+	assert.Equal(t, "device_id", metadata.Attributes["TIMESCALE_TIME_COLUMN"])
 }

@@ -40,7 +40,7 @@ func main() {
 
 	ctx := context.Background()
 
-	_, err = conn.ExecContext(ctx, `CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL)`)
+	err = applyCaseMigrations(ctx, conn)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
@@ -66,9 +66,25 @@ func main() {
 		os.Exit(1)
 	}
 
+	cases := map[string][]int32{"nil": nil, "empty": {}, "populated": {1, 2}}
+	counts := make(map[string]map[string]int, len(cases))
+	for name, ids := range cases {
+		inFirst, err := queries.InThenNotIn(ctx, db.InThenNotInParams{IDs: ids})
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "InThenNotIn:", err)
+			os.Exit(1)
+		}
+		notInFirst, err := queries.NotInThenIn(ctx, db.NotInThenInParams{IDs: ids})
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "NotInThenIn:", err)
+			os.Exit(1)
+		}
+		counts[name] = map[string]int{"in_then_not_in": len(inFirst), "not_in_then_in": len(notInFirst)}
+	}
 	result := map[string]any{
-		"by_ids":   byIDs,
-		"by_empty": byEmpty,
+		"repeated_slice_counts": counts,
+		"by_ids":                byIDs,
+		"by_empty":              byEmpty,
 	}
 
 	encoder := json.NewEncoder(os.Stdout)

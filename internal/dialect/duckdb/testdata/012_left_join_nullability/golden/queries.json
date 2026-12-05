@@ -7,6 +7,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "orders",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int4",
@@ -19,6 +26,13 @@
       {
         "Name": "name",
         "Nullable": true,
+        "Origin": {
+          "Column": "name",
+          "Table": {
+            "Name": "customers",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "varchar"

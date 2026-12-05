@@ -7,6 +7,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "coordinates",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "UInt64",
@@ -19,6 +26,13 @@
       },
       {
         "Name": "point",
+        "Origin": {
+          "Column": "point",
+          "Table": {
+            "Name": "coordinates",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "struct",
           "EngineName": "Tuple",
@@ -49,6 +63,13 @@
       },
       {
         "Name": "named_point",
+        "Origin": {
+          "Column": "named_point",
+          "Table": {
+            "Name": "coordinates",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "struct",
           "EngineName": "Tuple",
@@ -82,6 +103,13 @@
         "Kind": "none",
         "Name": "id",
         "Number": 1,
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "coordinates",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "UInt64",

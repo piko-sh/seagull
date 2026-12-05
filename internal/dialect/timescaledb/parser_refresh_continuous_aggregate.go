@@ -24,29 +24,17 @@ import (
 	"seagull.sh/seagull/internal/dialect/ast"
 	"seagull.sh/seagull/internal/dialect/dialectkit"
 	"seagull.sh/seagull/internal/dialect/postgres/pgext"
+	"seagull.sh/seagull/internal/sqlmodel"
 )
 
-// parseRefreshContinuousAggregateCall parses a CALL refresh_continuous_aggregate(name,
-// start, finish) procedure invocation.
-//
-// TimescaleDB exposes the incremental refresh helper as a procedure (not a
-// SELECT-returning function) because the refresh runs across multiple transactions;
-// postgres CALL is the appropriate dispatch form. The mutation is a
-// MutationAlterTableAlterColumn marker so the catalogue updates the existing
-// continuous-aggregate relation rather than refusing the statement as a duplicate CREATE
-// VIEW.
-//
-// The three captured arguments are stored verbatim in EngineSpecific
-// (TIMESCALE_REFRESH_CONTINUOUS_AGGREGATE_TARGET, TIMESCALE_REFRESH_WINDOW_START,
-// TIMESCALE_REFRESH_WINDOW_END) so downstream consumers can replay the call. The window
-// bounds are kept opaque; both '2020-01-01' and NULL are common, and re-interpreting them
-// would duplicate logic the migration runner already performs at execution time.
+// parseRefreshContinuousAggregateCall parses CALL refresh_continuous_aggregate and
+// records the target and both refresh bounds. The bounds retain their SQL text.
 //
 // Takes p (pgext.ParserContext) which drives the parse.
 //
-// Returns *ast.CatalogueMutation which describes the refresh call.
+// Returns *ast.SchemaChange which describes the refresh call.
 // Returns error when the statement fails to parse.
-func parseRefreshContinuousAggregateCall(p pgext.ParserContext) (*ast.CatalogueMutation, error) {
+func parseRefreshContinuousAggregateCall(p pgext.ParserContext) (*ast.SchemaChange, error) {
 	operation := funcNameRefreshContinuousAggregate
 	if err := p.ExpectKeyword("CALL"); err != nil {
 		return nil, err
@@ -72,21 +60,21 @@ func parseRefreshContinuousAggregateCall(p pgext.ParserContext) (*ast.CatalogueM
 		if endErr := expectCallEnd(p, operation); endErr != nil {
 			return nil, endErr
 		}
-		return mutation, nil
+		return ast.NewSchemaChange(mutation), nil
 	}
 
 	startArgument, startErr := captureRefreshWindowBound(p)
 	if startErr != nil {
 		return nil, fmt.Errorf("%s: window-start argument: %w", operation, startErr)
 	}
-	mutation.EngineSpecific["TIMESCALE_REFRESH_WINDOW_START"] = startArgument
+	mutation.Attributes["TIMESCALE_REFRESH_WINDOW_START"] = startArgument
 
 	if consumeArgumentSeparator(p) {
 		finishArgument, finishErr := captureRefreshWindowBound(p)
 		if finishErr != nil {
 			return nil, fmt.Errorf("%s: window-end argument: %w", operation, finishErr)
 		}
-		mutation.EngineSpecific["TIMESCALE_REFRESH_WINDOW_END"] = finishArgument
+		mutation.Attributes["TIMESCALE_REFRESH_WINDOW_END"] = finishArgument
 	}
 
 	if closeErr := expectCallClose(p, operation, openParen); closeErr != nil {
@@ -95,29 +83,30 @@ func parseRefreshContinuousAggregateCall(p pgext.ParserContext) (*ast.CatalogueM
 	if endErr := expectCallEnd(p, operation); endErr != nil {
 		return nil, endErr
 	}
-	return mutation, nil
+	return ast.NewSchemaChange(mutation), nil
 }
 
-// buildRefreshContinuousAggregateMutation populates the catalogue mutation produced by a
-// parsed CALL refresh_continuous_aggregate. The target argument is split into
-// schema/table so a schema-qualified reference (`'analytics.hourly_temps'`) resolves
-// through the catalogue without further work.
+// buildRefreshContinuousAggregateMutation records the continuous aggregate named by a
+// refresh call.
 //
 // Takes target (string) which is the first positional argument's text.
 //
-// Returns *ast.CatalogueMutation with EngineSpecific populated.
-func buildRefreshContinuousAggregateMutation(target string) *ast.CatalogueMutation {
+// Returns *ast.RelationMetadata which identifies the aggregate to refresh.
+func buildRefreshContinuousAggregateMutation(target string) *ast.RelationMetadata {
 	schema, name := splitMaybeSchemaQualified(target)
-	return ast.NewCatalogueMutation(ast.MutationAlterTableAlterColumn, schema, name, ast.WithEngineSpecific(map[string]string{
-		"TIMESCALE_REFRESH_CONTINUOUS_AGGREGATE_TARGET": target,
-		"TIMESCALE_POLICY_OP":                           funcNameRefreshContinuousAggregate,
-	}))
+	return &ast.RelationMetadata{
+		Relation: sqlmodel.TableName{Schema: schema, Name: name},
+		Attributes: map[string]string{
+			"TIMESCALE_REFRESH_CONTINUOUS_AGGREGATE_TARGET": target,
+			"TIMESCALE_POLICY_OP":                           funcNameRefreshContinuousAggregate,
+		},
+	}
 }
 
-// captureRefreshWindowBound reads a single window-bound argument: a literal (string or
-// numeric), a bare identifier (commonly NULL), or a multi-token expression like `INTERVAL
-// '1 day'` / `NOW() - INTERVAL ...`. The capture stops at the top-level comma or close
-// paren of the call.
+// captureRefreshWindowBound reads a single window-bound argument, one of a literal
+// (string or numeric), a bare identifier (commonly NULL), or a multi-token expression
+// like `INTERVAL '1 day'` / `NOW() - INTERVAL ...`. The capture stops at the top-level
+// comma or close paren of the call.
 //
 // Takes p (pgext.ParserContext) which is positioned at the first token of the bound.
 //

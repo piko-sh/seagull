@@ -28,6 +28,7 @@ import (
 
 	"seagull.sh/seagull"
 	"seagull.sh/seagull/cmd/internal/config"
+	"seagull.sh/seagull/cmd/internal/drivername"
 	"seagull.sh/seagull/sdk/dialect"
 	"seagull.sh/seagull/sdk/dialect/dialect_engine_clickhouse"
 	"seagull.sh/seagull/sdk/dialect/dialect_engine_duckdb"
@@ -57,16 +58,16 @@ func TestDrivers(t *testing.T) {
 		info     dialect.Facts
 		expected []string
 	}{
-		{name: "postgres", info: dialect_engine_postgres.New().Info(), expected: []string{driverDatabaseSQL, driverPgx}},
-		{name: "clickhouse", info: dialect_engine_clickhouse.New().Info(), expected: []string{driverDatabaseSQL, driverClickHouse}},
-		{name: "mysql", info: dialect_engine_mysql.New().Info(), expected: []string{driverDatabaseSQL}},
-		{name: "sqlite", info: dialect_engine_sqlite.New().Info(), expected: []string{driverDatabaseSQL}},
-		{name: "duckdb", info: dialect_engine_duckdb.New().Info(), expected: []string{driverDatabaseSQL}},
-		{name: "an engine with no listed driver", info: dialect.Facts{Family: "exotic"}, expected: []string{driverDatabaseSQL}},
+		{name: "postgres", info: dialect_engine_postgres.New().Info(), expected: []string{drivername.DatabaseSQL, drivername.PGX}},
+		{name: "clickhouse", info: dialect_engine_clickhouse.New().Info(), expected: []string{drivername.DatabaseSQL, drivername.ClickHouse}},
+		{name: "mysql", info: dialect_engine_mysql.New().Info(), expected: []string{drivername.DatabaseSQL}},
+		{name: "sqlite", info: dialect_engine_sqlite.New().Info(), expected: []string{drivername.DatabaseSQL}},
+		{name: "duckdb", info: dialect_engine_duckdb.New().Info(), expected: []string{drivername.DatabaseSQL}},
+		{name: "an engine with no listed driver", info: dialect.Facts{Family: "exotic"}, expected: []string{drivername.DatabaseSQL}},
 		{
 			name:     "an engine that runs on pgx",
 			info:     dialect.Facts{Family: "exotic", Drivers: []string{"github.com/jackc/pgx/v5"}},
-			expected: []string{driverDatabaseSQL, driverPgx},
+			expected: []string{drivername.DatabaseSQL, drivername.PGX},
 		},
 	}
 
@@ -97,9 +98,9 @@ func TestEveryOfferedDriverBuilds(t *testing.T) {
 func TestSupportsPrepared(t *testing.T) {
 	t.Parallel()
 
-	require.True(t, SupportsPrepared(driverDatabaseSQL))
-	require.False(t, SupportsPrepared(driverPgx))
-	require.False(t, SupportsPrepared(driverClickHouse))
+	require.True(t, SupportsPrepared(drivername.DatabaseSQL))
+	require.False(t, SupportsPrepared(drivername.PGX))
+	require.False(t, SupportsPrepared(drivername.ClickHouse))
 	require.False(t, SupportsPrepared("recording"))
 }
 
@@ -145,6 +146,8 @@ func TestDialectNamesTheConfigurationKeyOfEachOptionItRefuses(t *testing.T) {
 	negative.DialectOptions.MaxParseDepth = -1
 	wrongDialect := database("postgres", "")
 	wrongDialect.DialectOptions.Returning = &enabled
+	oldRelease := database("mysql", "")
+	oldRelease.DialectOptions.ServerVersion = "8.0"
 	several := database("sqlite", "")
 	several.DialectOptions.ANSIQuotes = &enabled
 	several.DialectOptions.SearchPath = []string{"shop"}
@@ -158,6 +161,8 @@ func TestDialectNamesTheConfigurationKeyOfEachOptionItRefuses(t *testing.T) {
 			message: `database "app": dialect_options.max_parse_depth must not be negative, got -1`},
 		{name: "an option of another dialect", database: wrongDialect,
 			message: `database "app": dialect_options.returning applies to mysql and mariadb, not postgres`},
+		{name: "a server version the dialect does not support", database: oldRelease,
+			message: `database "app": dialect_options.server_version must be a mysql release the dialect supports, 8.4 to 9.x, got "8.0"`},
 		{name: "several options", database: several,
 			message: `database "app": dialect_options.max_type_parse_depth applies to clickhouse, not sqlite; ` +
 				`dialect_options.ansi_quotes applies to mysql and mariadb, not sqlite; ` +
@@ -206,11 +211,13 @@ func TestDialectPassesTheServerSettings(t *testing.T) {
 		joinUseNulls    *bool
 		ansiQuotes      *bool
 		name            string
+		serverVersion   string
 	}{
-		{name: "unset", groupByUseNulls: nil, joinUseNulls: nil, ansiQuotes: nil},
-		{name: "group_by_use_nulls", groupByUseNulls: new(true), joinUseNulls: nil, ansiQuotes: nil},
-		{name: "join_use_nulls", groupByUseNulls: nil, joinUseNulls: new(false), ansiQuotes: nil},
-		{name: "ansi_quotes", groupByUseNulls: nil, joinUseNulls: nil, ansiQuotes: new(true)},
+		{name: "unset", groupByUseNulls: nil, joinUseNulls: nil, ansiQuotes: nil, serverVersion: ""},
+		{name: "group_by_use_nulls", groupByUseNulls: new(true), joinUseNulls: nil, ansiQuotes: nil, serverVersion: ""},
+		{name: "join_use_nulls", groupByUseNulls: nil, joinUseNulls: new(false), ansiQuotes: nil, serverVersion: ""},
+		{name: "ansi_quotes", groupByUseNulls: nil, joinUseNulls: nil, ansiQuotes: new(true), serverVersion: ""},
+		{name: "server_version", groupByUseNulls: nil, joinUseNulls: nil, ansiQuotes: nil, serverVersion: "8.4"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -226,11 +233,13 @@ func TestDialectPassesTheServerSettings(t *testing.T) {
 			configured.DialectOptions.GroupByUseNulls = tc.groupByUseNulls
 			configured.DialectOptions.JoinUseNulls = tc.joinUseNulls
 			configured.DialectOptions.ANSIQuotes = tc.ansiQuotes
+			configured.DialectOptions.ServerVersion = tc.serverVersion
 			_, err := Dialect(configured, factories)
 			require.NoError(t, err)
 			require.Equal(t, tc.groupByUseNulls, received.GroupByUseNulls)
 			require.Equal(t, tc.joinUseNulls, received.JoinUseNulls)
 			require.Equal(t, tc.ansiQuotes, received.ANSIQuotes)
+			require.Equal(t, tc.serverVersion, received.ServerVersion)
 		})
 	}
 }
@@ -279,28 +288,28 @@ func TestEmitter(t *testing.T) {
 		wantErr  string
 		prepared bool
 	}{
-		{name: "database/sql", info: sqliteInfo, dialect: "sqlite", driver: driverDatabaseSQL, expected: emit_driver_databasesql.New()},
-		{name: "prepared database/sql", info: sqliteInfo, dialect: "sqlite", driver: driverDatabaseSQL, prepared: true, expected: emit_driver_databasesql.New()},
-		{name: "pgx", info: postgresInfo, dialect: "postgres", driver: driverPgx, expected: emit_driver_pgx.New()},
-		{name: "clickhouse", info: clickhouseInfo, dialect: "clickhouse", driver: driverClickHouse, expected: emit_driver_clickhouse.New()},
+		{name: "database/sql", info: sqliteInfo, dialect: "sqlite", driver: drivername.DatabaseSQL, expected: emit_driver_databasesql.New()},
+		{name: "prepared database/sql", info: sqliteInfo, dialect: "sqlite", driver: drivername.DatabaseSQL, prepared: true, expected: emit_driver_databasesql.New()},
+		{name: "pgx", info: postgresInfo, dialect: "postgres", driver: drivername.PGX, expected: emit_driver_pgx.New()},
+		{name: "clickhouse", info: clickhouseInfo, dialect: "clickhouse", driver: drivername.ClickHouse, expected: emit_driver_clickhouse.New()},
 		{
-			name: "pgx on another family", info: sqliteInfo, dialect: "sqlite", driver: driverPgx,
+			name: "pgx on another family", info: sqliteInfo, dialect: "sqlite", driver: drivername.PGX,
 			wantErr: `database "app": go.driver pgx needs a dialect that runs on pgx, such as postgres, not sqlite`,
 		},
 		{
-			name: "clickhouse on another family", info: postgresInfo, dialect: "postgres", driver: driverClickHouse,
+			name: "clickhouse on another family", info: postgresInfo, dialect: "postgres", driver: drivername.ClickHouse,
 			wantErr: `database "app": go.driver clickhouse needs a dialect that runs on clickhouse-go, such as clickhouse, not postgres`,
 		},
 		{
-			name: "prepared pgx", info: postgresInfo, dialect: "postgres", driver: driverPgx, prepared: true,
+			name: "prepared pgx", info: postgresInfo, dialect: "postgres", driver: drivername.PGX, prepared: true,
 			wantErr: `database "app": go.prepared applies only to the database/sql driver, not pgx`,
 		},
 		{
 			name: "prepared database/sql on a driver that prepares only some statements", info: clickhouseInfo, dialect: "clickhouse",
-			driver: driverDatabaseSQL, prepared: true,
+			driver: drivername.DatabaseSQL, prepared: true,
 			wantErr: `database "app": go.prepared needs a driver that prepares every query, and the database/sql driver of clickhouse prepares only some statements; leave go.prepared out`,
 		},
-		{name: "database/sql without go.prepared on that driver", info: clickhouseInfo, dialect: "clickhouse", driver: driverDatabaseSQL, expected: emit_driver_databasesql.New()},
+		{name: "database/sql without go.prepared on that driver", info: clickhouseInfo, dialect: "clickhouse", driver: drivername.DatabaseSQL, expected: emit_driver_databasesql.New()},
 		{
 			name: "prepared unknown driver", info: postgresInfo, dialect: "postgres", driver: "odbc", prepared: true,
 			wantErr: `database "app": go.prepared applies only to the database/sql driver, not odbc`,
@@ -338,7 +347,7 @@ func TestEmitterFactories(t *testing.T) {
 			received = *request
 			return custom, nil
 		},
-		driverPgx: func(*EmitterRequest) (emit.EmitterPort, error) { return nil, errFactoryFailed },
+		drivername.PGX: func(*EmitterRequest) (emit.EmitterPort, error) { return nil, errFactoryFailed },
 	}
 	info := dialect.Facts{Name: "sqlite", Family: dialect_engine_sqlite.Family}
 
@@ -349,7 +358,7 @@ func TestEmitterFactories(t *testing.T) {
 	require.Same(t, custom, emitter)
 	require.Equal(t, EmitterRequest{Dialect: info, Prepared: true}, received)
 
-	_, err = emitterFor(database("sqlite", driverPgx), &info, factories)
+	_, err = emitterFor(database("sqlite", drivername.PGX), &info, factories)
 	require.ErrorIs(t, err, errFactoryFailed)
 	require.EqualError(t, err, `database "app": go.driver pgx: factory failed`)
 }
@@ -358,7 +367,7 @@ func TestPreset(t *testing.T) {
 	t.Parallel()
 
 	configuration := &config.Config{Directives: config.Directives{Prefixes: []string{"sgl", "app"}, RequireCanonical: true}}
-	configured := database("postgres", driverDatabaseSQL)
+	configured := database("postgres", drivername.DatabaseSQL)
 	configured.Go.QueryNames = config.QueryNames{Enabled: true, File: "names.go", Function: "NameOf"}
 	configured.Go.Types.Decimal = "github.com/shopspring/decimal.Decimal"
 	configured.Go.Types.JSON = "[]byte"
@@ -446,7 +455,7 @@ func TestPresetAcceptsAForeignPrefixListedInTheConfiguration(t *testing.T) {
 			t.Parallel()
 
 			configuration := &config.Config{Directives: config.Directives{Prefixes: testCase.prefixes}}
-			chosen, err := presetFor(configuration, database("sqlite", driverDatabaseSQL))
+			chosen, err := presetFor(configuration, database("sqlite", drivername.DatabaseSQL))
 			require.NoError(t, err)
 			require.Equal(t, testCase.canonical, chosen.Directives.Canonical)
 			require.Equal(t, testCase.aliases, chosen.Directives.Aliases)
@@ -456,7 +465,7 @@ func TestPresetAcceptsAForeignPrefixListedInTheConfiguration(t *testing.T) {
 	}
 
 	unrelated := &config.Config{Directives: config.Directives{Prefixes: []string{"sgl", "app"}}}
-	chosen, err := presetFor(unrelated, database("sqlite", driverDatabaseSQL))
+	chosen, err := presetFor(unrelated, database("sqlite", drivername.DatabaseSQL))
 	require.NoError(t, err)
 	require.Equal(t, defaults.Directives.Foreign, chosen.Directives.Foreign)
 	require.Equal(t, defaults.Directives.Foreign, seagull.DefaultPreset().Directives.Foreign)
@@ -528,8 +537,8 @@ func TestCustomFunctions(t *testing.T) {
 	require.Empty(t, customFunctions(configured))
 
 	configured.CustomFunctions = []config.CustomFunction{{
-		Name: "similarity", Returns: "float4", Nullable: "never", Args: []string{"text", "text"},
-		MinArgs: 2, Aggregate: true, Variadic: true,
+		Name: "similarity", ReturnType: "float4", Nullable: "never", Arguments: []string{"text", "text"},
+		MinArguments: 2, IsAggregate: true, IsVariadic: true,
 	}}
 	require.Equal(t, []seagull.CustomFunction{{
 		Name: "similarity", ReturnType: "float4", Nullable: "never", Arguments: []string{"text", "text"},
@@ -575,7 +584,7 @@ func TestOptions(t *testing.T) {
 	t.Parallel()
 
 	configuration := &config.Config{Directives: config.Directives{Prefixes: []string{"sgl"}}}
-	options, built, err := Options(configuration, database("sqlite", driverDatabaseSQL), Factories{})
+	options, built, err := Options(configuration, database("sqlite", drivername.DatabaseSQL), Factories{})
 	require.NoError(t, err)
 	require.Len(t, options, 5)
 	require.Equal(t, dialect_engine_sqlite.Family, built.Info().Family)
@@ -588,15 +597,15 @@ func TestOptions(t *testing.T) {
 		name     string
 		database *config.Database
 	}{
-		{name: "unknown dialect", database: database("oracle", driverDatabaseSQL)},
-		{name: "unfit driver", database: database("sqlite", driverPgx)},
+		{name: "unknown dialect", database: database("oracle", drivername.DatabaseSQL)},
+		{name: "unfit driver", database: database("sqlite", drivername.PGX)},
 		{name: "malformed slot", database: func() *config.Database {
-			configured := database("sqlite", driverDatabaseSQL)
+			configured := database("sqlite", drivername.DatabaseSQL)
 			configured.Go.Types.BigInt = "*big.Int"
 			return configured
 		}()},
 		{name: "pointer override", database: func() *config.Database {
-			configured := database("sqlite", driverDatabaseSQL)
+			configured := database("sqlite", drivername.DatabaseSQL)
 			configured.Go.Types.Overrides = []config.Override{{SQL: "text", Go: "*string"}}
 			return configured
 		}()},

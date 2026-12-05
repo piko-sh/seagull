@@ -28,11 +28,12 @@ const (
 	continuousOptionLength = 3
 )
 
-// Rules returns TimescaleDB's lexical rules: PostgreSQL's, with two more statements that
-// cannot run inside a transaction. A CREATE MATERIALIZED VIEW with the
-// timescaledb.continuous option materialises its data on creation unless it ends WITH NO
-// DATA, and CALL refresh_continuous_aggregate commits as it goes; TimescaleDB rejects
-// both inside a transaction block.
+// Rules returns TimescaleDB's lexical rules. They are PostgreSQL's, with two more
+// statements that cannot run inside a transaction.
+//
+// A CREATE MATERIALIZED VIEW with the timescaledb.continuous option materialises its data
+// on creation unless it ends WITH NO DATA, and CALL refresh_continuous_aggregate commits
+// as it goes, so TimescaleDB rejects both inside a transaction block.
 //
 // Returns sqllex.Rules which describes TimescaleDB.
 func Rules() sqllex.Rules {
@@ -45,8 +46,9 @@ func Rules() sqllex.Rules {
 }
 
 // createsContinuousAggregate reports whether a statement creates a continuous aggregate
-// with its data: CREATE [OR REPLACE] MATERIALIZED VIEW naming timescaledb.continuous, not
-// switched off with = false or = off, and not ending WITH NO DATA.
+// with its data. Such a statement is a CREATE [OR REPLACE] MATERIALIZED VIEW naming
+// timescaledb.continuous, not switched off with = false or = off, and not ending WITH NO
+// DATA.
 //
 // Takes tokens ([]sqllex.Token) which holds the statement's significant tokens.
 //
@@ -85,8 +87,8 @@ func refreshesContinuousAggregate(tokens []sqllex.Token) bool {
 	return false
 }
 
-// switchedOff reports whether an option's value, which follows its name, turns it off: =
-// false, = off, = 'false' or = 'off'.
+// switchedOff reports whether an option's value, which follows its name, turns it off, as
+// = false, = off, = 'false' or = 'off' do.
 //
 // Takes tokens ([]sqllex.Token) which holds the tokens after the option name.
 //

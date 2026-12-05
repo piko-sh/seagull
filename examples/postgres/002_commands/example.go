@@ -32,15 +32,15 @@ import (
 // lists the harbour. Each query in db/queries/boats.sql names a command, and the command
 // decides what its generated method returns:
 //
-//   - one returns a single row, or sql.ErrNoRows when nothing matches; on an INSERT with
-//     RETURNING it hands back the new row's ID;
+//   - one returns a single row, or sql.ErrNoRows when nothing matches. On an INSERT with
+//     RETURNING it hands back the new row's ID.
 //   - execresult returns sql.Result. pgx's driver fills in RowsAffected, but its
-//     LastInsertId always fails, as PostgreSQL has no last insert ID: use RETURNING;
-//   - many returns a slice of rows;
-//   - execrows returns how many rows the statement changed;
+//     LastInsertId always fails, as PostgreSQL has no last insert ID. Use RETURNING.
+//   - many returns a slice of rows.
+//   - execrows returns how many rows the statement changed.
 //   - exec returns only an error.
 //
-// The command has to fit the statement: exec on a SELECT, or one on an INSERT without
+// The command has to fit the statement, so exec on a SELECT, or one on an INSERT without
 // RETURNING, makes sgl vet report Q009.
 //
 // Takes database (*sql.DB) which is a migrated database.

@@ -22,8 +22,11 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"io/fs"
+	"maps"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -35,6 +38,7 @@ import (
 	"seagull.sh/seagull/sdk/dialect"
 	"seagull.sh/seagull/sdk/dialect/dialect_engine_sqlite"
 	"seagull.sh/seagull/sdk/migrate"
+	"seagull.sh/seagull/sdk/schema/schema_source_files"
 )
 
 func liveTables(names ...string) staticSchema {
@@ -87,7 +91,7 @@ func TestWithRuntimeTablesLeavesTheRuntimeTablesOutOfASchemaSource(t *testing.T)
 			source := liveTables(testCase.tables...)
 			generator, err := seagull.New(dialect_engine_sqlite.New(), append(testCase.options, seagull.WithSchemaSource(source))...)
 			require.NoError(t, err)
-			catalogue, _, err := generator.Catalogue(t.Context(), seagull.Input{Queries: fstest.MapFS{}})
+			catalogue, _, err := generator.Catalogue(t.Context(), seagull.Input{AnalysisInput: seagull.AnalysisInput{Queries: fstest.MapFS{}}})
 			require.NoError(t, err)
 
 			var names []string
@@ -105,7 +109,7 @@ func TestWithRuntimeTablesLeavesMigrationsAlone(t *testing.T) {
 
 	project := tasksProject()
 	project["db/migrations/0002_history.up.sql"] = &fstest.MapFile{Data: []byte("CREATE TABLE sgl_migrations (id INTEGER PRIMARY KEY);\n")}
-	catalogue, _, err := mustGenerator(t).Catalogue(t.Context(), seagull.Input{Migrations: project, MigrationDir: "db/migrations"})
+	catalogue, _, err := mustGenerator(t).Catalogue(t.Context(), seagull.Input{AnalysisInput: seagull.AnalysisInput{Migrations: project, MigrationDir: "db/migrations"}})
 	require.NoError(t, err)
 
 	require.Contains(t, catalogue.Schemas["main"].Tables, "sgl_migrations", "a table a migration creates is the user's")
@@ -148,4 +152,65 @@ func TestOptionDocsGiveTheDefaultsTheGeneratorApplies(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestDerivedSchemaSourcesKeepIndependentSQLAndFilters(t *testing.T) {
+	t.Parallel()
+	engine := dialect_engine_sqlite.New()
+	parent, err := seagull.New(engine, seagull.WithSchemaSource(liveTables("original", "hidden")), seagull.WithRuntimeTables("hidden"))
+	require.NoError(t, err)
+	scripts := fstest.MapFS{"schema.sql": {Data: []byte("CREATE TABLE declared (id INTEGER); CREATE TABLE hidden (id INTEGER); CREATE TABLE visible (id INTEGER);")}}
+	ddl := schema_source_files.New(scripts, "schema.sql", engine)
+	inherited, err := parent.WithSchemaSource(ddl)
+	require.NoError(t, err)
+	names := []string{"visible"}
+	changed, err := parent.WithSchemaSource(ddl, names...)
+	require.NoError(t, err)
+	names[0] = "hidden"
+	unfiltered, err := changed.WithSchemaSource(liveTables("visible", "hidden"), []string{}...)
+	require.NoError(t, err)
+	keepUnfiltered, err := unfiltered.WithSchemaSource(ddl, []string(nil)...)
+	require.NoError(t, err)
+	emptyParent, err := seagull.New(engine, seagull.WithRuntimeTables())
+	require.NoError(t, err)
+	constructorEmpty, err := emptyParent.WithSchemaSource(liveTables("sgl_migrations"))
+	require.NoError(t, err)
+	for _, tc := range []struct {
+		name   string
+		g      *seagull.Generator
+		tables []string
+	}{
+		{"original", parent, []string{"original"}},
+		{"inherited", inherited, []string{"declared", "visible"}},
+		{"replaced", changed, []string{"declared", "hidden"}},
+		{"cleared", unfiltered, []string{"visible", "hidden"}},
+		{"inherited empty", keepUnfiltered, []string{"declared", "visible", "hidden"}},
+		{"constructor originally retained every table", constructorEmpty, []string{"sgl_migrations"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			input := seagull.Input{AnalysisInput: seagull.AnalysisInput{Queries: fstest.MapFS{}}, Package: "store"}
+			detailed, err := tc.g.GenerateDetailed(t.Context(), input)
+			require.NoError(t, err)
+			sql, err := tc.g.Analyser().Analyse(t.Context(), input.AnalysisInput)
+			require.NoError(t, err)
+			require.Equal(t, sql, detailed.Analysis)
+			catalogue, _, err := tc.g.Catalogue(t.Context(), input)
+			require.NoError(t, err)
+			require.ElementsMatch(t, tc.tables, slices.Collect(maps.Keys(catalogue.Schemas["main"].Tables)))
+		})
+	}
+	missing := schema_source_files.New(fstest.MapFS{}, "absent.sql", engine)
+	lazy, err := parent.WithSchemaSource(missing)
+	require.NoError(t, err)
+	_, _, err = lazy.Catalogue(t.Context(), seagull.Input{})
+	require.ErrorIs(t, err, fs.ErrNotExist)
+	for _, g := range []*seagull.Generator{nil, {}} {
+		_, err := g.WithSchemaSource(ddl)
+		require.ErrorIs(t, err, seagull.ErrInvalidConfig)
+	}
+	_, err = parent.WithSchemaSource(nil)
+	require.ErrorIs(t, err, seagull.ErrInvalidConfig)
+	_, err = parent.WithSchemaSource(ddl, "")
+	require.ErrorIs(t, err, seagull.ErrInvalidConfig)
 }

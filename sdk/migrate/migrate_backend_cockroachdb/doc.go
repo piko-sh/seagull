@@ -22,8 +22,8 @@
 //
 // CockroachDB has no advisory locks, so runs are serialised with a lock table. Migrations
 // do not run in transactions, because CockroachDB does not make schema changes atomic
-// with the rest of a transaction: a migration that fails part-way stays dirty and resumes
-// at the statement that failed.
+// with the rest of a transaction, so a migration that fails part-way stays dirty and
+// resumes at the statement that failed.
 //
 // The options every backend accepts, such as [migrate.WithNamespace],
 // [migrate.WithHistoryTable] and [migrate.WithLock], are in the migrate package.

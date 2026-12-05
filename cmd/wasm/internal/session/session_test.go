@@ -63,9 +63,9 @@ func starter(t *testing.T, dialectName string) map[string]string {
 	return files
 }
 
-func run(t *testing.T, files map[string]string, override session.Override) session.Response {
+func run(t *testing.T, files map[string]string, override json.RawMessage) session.Response {
 	t.Helper()
-	return session.Run(t.Context(), session.Request{Files: files, Override: override, V: session.ProtocolVersion})
+	return session.Run(t.Context(), session.Request{Files: files, SkipFailingQueries: false, Settings: override, V: session.ProtocolVersion})
 }
 
 func fileNames(response session.Response) []string {
@@ -134,7 +134,7 @@ func committedGoFiles(t *testing.T, directory string) map[string]string {
 func TestRunGeneratesTheSQLiteStarter(t *testing.T) {
 	t.Parallel()
 
-	response := run(t, starter(t, "sqlite"), session.Override{})
+	response := run(t, starter(t, "sqlite"), nil)
 
 	require.True(t, response.OK, response.Error)
 	require.False(t, response.Internal)
@@ -229,10 +229,11 @@ func TestRunPresentsDiagnosticsAsVetPrintsThem(t *testing.T) {
 			text: "db/queries/example.sql:2:12: warning[Q001]: unknown column \"tilte\"\n" +
 				"   |\n" +
 				" 2 | SELECT id, tilte FROM authors;\n" +
-				"   |            ^^^^^\n",
+				"   |            ^^^^^\n" +
+				"help: check the spelling, and check that a migration creates it\n",
 			line:  "2",
 			width: 5,
-			help:  "",
+			help:  "check the spelling, and check that a migration creates it",
 		},
 		{
 			name:    "misspelt command",
@@ -257,7 +258,7 @@ func TestRunPresentsDiagnosticsAsVetPrintsThem(t *testing.T) {
 			files := starter(t, "sqlite")
 			files[starterQueries] = testCase.queries
 
-			response := run(t, files, session.Override{})
+			response := run(t, files, nil)
 
 			require.True(t, response.OK, response.Error)
 			diagnostic := findDiagnostic(t, response, testCase.code)
@@ -279,7 +280,7 @@ func TestRunStopsGenerationOnErrors(t *testing.T) {
 	files := starter(t, "sqlite")
 	files[starterQueries] = "-- sgl.query(ListAuthors, mnay)\nSELECT id FROM authors;\n"
 
-	response := run(t, files, session.Override{})
+	response := run(t, files, nil)
 
 	require.True(t, response.OK, response.Error)
 	require.Equal(t, 1, response.Counts.Errors)
@@ -294,7 +295,7 @@ func TestRunStopsGenerationOnErrors(t *testing.T) {
 func TestRunGeneratesPostgresWithPgx(t *testing.T) {
 	t.Parallel()
 
-	response := run(t, starter(t, "postgres"), session.Override{Prepared: nil, Dialect: "", Driver: "pgx"})
+	response := run(t, starter(t, "postgres"), settings(fields{"go": fields{"driver": "pgx"}}))
 
 	require.True(t, response.OK, response.Error)
 	require.Equal(t, "pgx", response.Config.Driver)
@@ -332,7 +333,7 @@ func TestRunDescribesGeneratedShapes(t *testing.T) {
 		"-- $2 as sgl.param(page_size, default: 10, max: 100)\n" +
 		"SELECT id, title FROM books WHERE id IN ($1) LIMIT $2;\n"
 
-	response := run(t, files, session.Override{Prepared: nil, Dialect: "", Driver: "pgx"})
+	response := run(t, files, settings(fields{"go": fields{"driver": "pgx"}}))
 
 	require.True(t, response.OK, response.Error)
 	require.Zero(t, response.Counts.Errors, response.Diagnostics)
@@ -381,7 +382,7 @@ func TestRunKeepsSelfJoinEmbedsApart(t *testing.T) {
 		"LEFT JOIN staff m ON m.id = s.manager_id\n" +
 		"WHERE s.id = $1;\n"
 
-	response := run(t, files, session.Override{})
+	response := run(t, files, nil)
 
 	require.True(t, response.OK, response.Error)
 	require.Zero(t, response.Counts.Errors, response.Diagnostics)
@@ -410,7 +411,7 @@ func TestSentSQLAgreesWithDescribe(t *testing.T) {
 		"INSERT INTO authors (name, bio) VALUES ($1, $2);\n"
 
 	for _, driver := range []string{"database/sql", "pgx"} {
-		response := run(t, files, session.Override{Prepared: nil, Dialect: "", Driver: driver})
+		response := run(t, files, settings(fields{"go": fields{"driver": driver}}))
 		require.True(t, response.OK, response.Error)
 		generated := make([]emit.GeneratedFile, 0, len(response.Files))
 		for _, file := range response.Files {
@@ -433,43 +434,43 @@ func TestRunRejectsUnusableSettings(t *testing.T) {
 	testCases := []struct {
 		name     string
 		dialect  string
-		override session.Override
+		override json.RawMessage
 		message  string
 	}{
 		{
 			name:     "pgx needs postgres",
 			dialect:  "sqlite",
-			override: session.Override{Prepared: nil, Dialect: "", Driver: "pgx"},
+			override: settings(fields{"go": fields{"driver": "pgx"}}),
 			message:  `database "app": go.driver pgx needs a dialect that runs on pgx, such as postgres, not sqlite`,
 		},
 		{
 			name:     "clickhouse needs clickhouse",
 			dialect:  "postgres",
-			override: session.Override{Prepared: nil, Dialect: "", Driver: "clickhouse"},
+			override: settings(fields{"go": fields{"driver": "clickhouse"}}),
 			message:  `database "app": go.driver clickhouse needs a dialect that runs on clickhouse-go, such as clickhouse, not postgres`,
 		},
 		{
 			name:     "prepared needs database/sql",
 			dialect:  "postgres",
-			override: session.Override{Prepared: new(true), Dialect: "", Driver: "pgx"},
+			override: settings(fields{"go": fields{"prepared": true, "driver": "pgx"}}),
 			message:  `database "app": go.prepared applies only to the database/sql driver, not pgx`,
 		},
 		{
 			name:     "unknown driver",
 			dialect:  "sqlite",
-			override: session.Override{Prepared: nil, Dialect: "", Driver: "odbc"},
+			override: settings(fields{"go": fields{"driver": "odbc"}}),
 			message:  `database "app": unknown go.driver "odbc"; use database/sql, pgx or clickhouse`,
 		},
 		{
 			name:     "unknown dialect",
 			dialect:  "sqlite",
-			override: session.Override{Prepared: nil, Dialect: "oracle", Driver: ""},
+			override: settings(fields{"dialect": "oracle"}),
 			message:  `database "app": unknown dialect "oracle"; this sgl knows clickhouse, cockroachdb, duckdb`,
 		},
 		{
 			name:     "dialect overridden onto pgx",
 			dialect:  "postgres",
-			override: session.Override{Prepared: nil, Dialect: "mysql", Driver: "pgx"},
+			override: settings(fields{"dialect": "mysql", "go": fields{"driver": "pgx"}}),
 			message:  `go.driver pgx needs a dialect that runs on pgx, such as postgres, not mysql`,
 		},
 	}
@@ -507,53 +508,53 @@ func TestRunRejectsUnusableInput(t *testing.T) {
 	}{
 		{
 			name:    "too many files",
-			request: session.Request{Files: many, Override: session.Override{}, V: 0},
+			request: session.Request{Files: many, Settings: nil, SkipFailingQueries: false, V: 0},
 			message: "the playground takes at most 64",
 		},
 		{
 			name:    "file too large",
-			request: session.Request{Files: map[string]string{"db/queries/a.sql": strings.Repeat("-", session.MaxFileBytes+1)}, Override: session.Override{}, V: 0},
+			request: session.Request{Files: map[string]string{"db/queries/a.sql": strings.Repeat("-", session.MaxFileBytes+1)}, Settings: nil, SkipFailingQueries: false, V: 0},
 			message: "files of at most 262144 bytes",
 		},
 		{
 			name:    "project too large",
-			request: session.Request{Files: large, Override: session.Override{}, V: 0},
+			request: session.Request{Files: large, Settings: nil, SkipFailingQueries: false, V: 0},
 			message: "the project is larger than 1048576 bytes",
 		},
 		{
 			name:    "parent directory",
-			request: session.Request{Files: map[string]string{"db/../../etc/passwd": ""}, Override: session.Override{}, V: 0},
+			request: session.Request{Files: map[string]string{"db/../../etc/passwd": ""}, Settings: nil, SkipFailingQueries: false, V: 0},
 			message: "must not use ..",
 		},
 		{
 			name:    "absolute path",
-			request: session.Request{Files: map[string]string{"/etc/passwd": ""}, Override: session.Override{}, V: 0},
+			request: session.Request{Files: map[string]string{"/etc/passwd": ""}, Settings: nil, SkipFailingQueries: false, V: 0},
 			message: "must have a relative, slash-separated path",
 		},
 		{
 			name:    "empty path",
-			request: session.Request{Files: map[string]string{"": ""}, Override: session.Override{}, V: 0},
+			request: session.Request{Files: map[string]string{"": ""}, Settings: nil, SkipFailingQueries: false, V: 0},
 			message: "empty path",
 		},
 		{
 			name:    "repeated path",
-			request: session.Request{Files: map[string]string{"db/a.sql": "", "db//a.sql": ""}, Override: session.Override{}, V: 0},
+			request: session.Request{Files: map[string]string{"db/a.sql": "", "db//a.sql": ""}, Settings: nil, SkipFailingQueries: false, V: 0},
 			message: `file "db/a.sql" is given twice`,
 		},
 		{
 			name:    "migrations outside the project",
-			request: session.Request{Files: map[string]string{"sgl.yaml": "version: 1\ndatabases:\n  - name: app\n    dialect: sqlite\n    migrations: ../elsewhere\n"}, Override: session.Override{}, V: 0},
+			request: session.Request{Files: map[string]string{"sgl.yaml": "version: 1\ndatabases:\n  - name: app\n    dialect: sqlite\n    migrations: ../elsewhere\n"}, Settings: nil, SkipFailingQueries: false, V: 0},
 			message: `migrations "../elsewhere" must be a directory inside the project`,
 		},
 		{
 			name:    "invalid configuration",
-			request: session.Request{Files: map[string]string{"sgl.yaml": "version: 1\ndatabases:\n  - name: app\n    dialet: sqlite\n"}, Override: session.Override{}, V: 0},
+			request: session.Request{Files: map[string]string{"sgl.yaml": "version: 1\ndatabases:\n  - name: app\n    dialet: sqlite\n"}, Settings: nil, SkipFailingQueries: false, V: 0},
 			message: "sgl.yaml: invalid configuration",
 		},
 		{
 			name:    "future protocol",
-			request: session.Request{Files: map[string]string{}, Override: session.Override{}, V: session.ProtocolVersion + 1},
-			message: "protocol version 2 is not supported",
+			request: session.Request{Files: map[string]string{}, Settings: nil, SkipFailingQueries: false, V: session.ProtocolVersion + 1},
+			message: "protocol version 3 is not supported",
 		},
 	}
 
@@ -576,7 +577,7 @@ func TestRunRecoversFromPanics(t *testing.T) {
 	var logged bytes.Buffer
 	ctx := panickingContext{Context: seagull.ContextWithLogger(t.Context(), slog.New(slog.NewJSONHandler(&logged, nil)))}
 
-	response := session.Run(ctx, session.Request{Files: starter(t, "sqlite"), Override: session.Override{}, V: 0})
+	response := session.Run(ctx, session.Request{Files: starter(t, "sqlite"), Settings: nil, SkipFailingQueries: false, V: 0})
 
 	require.False(t, response.OK)
 	require.True(t, response.Internal)
@@ -603,7 +604,7 @@ func TestRunAppliesConfiguredTypeOverrides(t *testing.T) {
 		"          - column: authors.name\n" +
 		"            go: example.com/names.Name\n"
 
-	response := run(t, files, session.Override{})
+	response := run(t, files, nil)
 
 	require.True(t, response.OK, response.Error)
 	require.Equal(t, "authors", response.Config.Package)
@@ -620,7 +621,7 @@ func TestRunUsesDefaultsWithoutConfiguration(t *testing.T) {
 	files := starter(t, "postgres")
 	delete(files, "sgl.yaml")
 
-	response := run(t, files, session.Override{Prepared: nil, Dialect: "postgres", Driver: ""})
+	response := run(t, files, settings(fields{"dialect": "postgres"}))
 
 	require.True(t, response.OK, response.Error)
 	require.Equal(t, "", response.Config.File)
@@ -633,7 +634,7 @@ func TestRunUsesDefaultsWithoutConfiguration(t *testing.T) {
 func TestRunGeneratesAnEmptyProject(t *testing.T) {
 	t.Parallel()
 
-	response := run(t, map[string]string{}, session.Override{})
+	response := run(t, map[string]string{}, nil)
 
 	require.True(t, response.OK, response.Error)
 	require.Equal(t, "sqlite", response.Config.Dialect)
@@ -655,7 +656,7 @@ func TestRunWarnsAboutIgnoredConfiguration(t *testing.T) {
 		"    go:\n" +
 		"      out: internal/audit\n"
 
-	response := run(t, files, session.Override{})
+	response := run(t, files, nil)
 
 	require.True(t, response.OK, response.Error)
 	require.Equal(t, []string{
@@ -673,7 +674,7 @@ func TestRunMapsDiagnosticsBackToTheirDirectories(t *testing.T) {
 		"sql/app/authors.sql":     "-- sgl.query(ListAuthors, mnay)\nSELECT id FROM authors;\n",
 	}
 
-	response := run(t, files, session.Override{})
+	response := run(t, files, nil)
 
 	require.True(t, response.OK, response.Error)
 	require.Equal(t, "schema/0001_init.up.sql", findDiagnostic(t, response, "Q010").File)
@@ -689,9 +690,9 @@ func TestRunIsDeterministic(t *testing.T) {
 	files := starter(t, "postgres")
 	files["db/queries/more.sql"] = "-- sgl.query(CountAuthors, one)\nSELECT count(*) AS total FROM authors;\n\n-- sgl.query(Broken, one)\nSELECT nope FROM authors;\n"
 
-	first, err := json.Marshal(withoutTimings(run(t, files, session.Override{Prepared: nil, Dialect: "", Driver: "pgx"})))
+	first, err := json.Marshal(withoutTimings(run(t, files, settings(fields{"go": fields{"driver": "pgx"}}))))
 	require.NoError(t, err)
-	second, err := json.Marshal(withoutTimings(run(t, files, session.Override{Prepared: nil, Dialect: "", Driver: "pgx"})))
+	second, err := json.Marshal(withoutTimings(run(t, files, settings(fields{"go": fields{"driver": "pgx"}}))))
 	require.NoError(t, err)
 
 	require.JSONEq(t, string(first), string(second))
@@ -748,4 +749,51 @@ func TestPlaygroundMatchesTheCommittedExamples(t *testing.T) {
 		})
 	}
 	require.Positive(t, tested)
+}
+
+func TestDeclaredAndQueryDiagnosticsRemainDistinctWithTheSameFilename(t *testing.T) {
+	t.Parallel()
+
+	files := map[string]string{
+		"sgl.yaml":             "databases:\n  - name: app\n    dialect: sqlite\n    schema_path: items.sql\n",
+		"items.sql":            "CREATE TABLE items (id INTEGER);\nCREATE TABLE broken (id INTEGER,, name);\n",
+		"db/queries/items.sql": "-- sgl.query(ListItems, mnay)\nSELECT id FROM items;\n",
+	}
+	response := run(t, files, nil)
+	require.Equal(t, "items.sql", findDiagnostic(t, response, "Q010").File)
+	require.Equal(t, "db/queries/items.sql", findDiagnostic(t, response, "Q028").File)
+}
+
+type fields map[string]any
+
+func settings(value fields) json.RawMessage {
+	data, err := json.Marshal(value)
+	if err != nil {
+		panic(err)
+	}
+	return data
+}
+
+func TestMigrationAndQueryDiagnosticsKeepTheirOwnFiles(t *testing.T) {
+	t.Parallel()
+
+	files := map[string]string{
+		"sgl.yaml":                 "version: 1\ndatabases:\n  - name: app\n    dialect: sqlite\n    migrations: schema\n    queries: sql/app\n",
+		"schema/0001_init.up.sql":  "CREATE TABLE authors (id INTEGER);\nCREATE TABLE broken (id INTEGER,, name);\n",
+		"sql/app/0001_init.up.sql": "-- sgl.query(ListAuthors, many)\nSELECT typo FROM authors;\n",
+	}
+	files["schema/extra/notes.sql"] = "-- skipped migration\n"
+	files["sql/app/extra/notes.sql"] = "-- skipped query\n"
+	response := run(t, files, nil)
+	require.True(t, response.OK, response.Error)
+	migration := findDiagnostic(t, response, "Q010")
+	require.Equal(t, "schema/0001_init.up.sql", migration.File)
+	require.Equal(t, "CREATE TABLE broken (id INTEGER,, name);", migration.Source)
+	query := findDiagnostic(t, response, "Q001")
+	require.Equal(t, "sql/app/0001_init.up.sql", query.File)
+	require.Equal(t, "SELECT typo FROM authors;", query.Source)
+	skipped := findDiagnostic(t, response, "Q048")
+	require.Equal(t, "schema/extra/notes.sql", skipped.File)
+	require.Equal(t, "-- skipped migration", skipped.Source)
+	require.Equal(t, "sql/app/extra", findDiagnostic(t, response, "Q077").File)
 }

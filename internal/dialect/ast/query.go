@@ -26,7 +26,7 @@ import (
 
 // GroupingSets describes a GROUP BY whose grouping modifier, such as ROLLUP, CUBE,
 // GROUPING SETS or MySQL's WITH ROLLUP, groups different rows of the result by different
-// sets of its keys: a subtotal row groups by fewer keys than a detail row, and a grand
+// sets of its keys, so a subtotal row groups by fewer keys than a detail row, and a grand
 // total row by none.
 type GroupingSets struct {
 	// Keys holds grouping expressions omitted by some result rows. Those expressions become
@@ -42,6 +42,14 @@ type GroupingSets struct {
 // RawQueryAnalysis is the dialect's initial analysis of a query before the analyser
 // applies type resolution and nullability propagation.
 type RawQueryAnalysis struct {
+	// LiteralLimit is the upper bound from an explicit literal LIMIT or FETCH count. A nil
+	// value means the statement supplies no known upper bound.
+	LiteralLimit *uint64 `json:",omitempty"`
+
+	// NamedWindowFrames records whether each named window in this query includes the current
+	// row. A missing name gives no guarantee.
+	NamedWindowFrames map[string]bool
+
 	// Detail holds additional query information defined by the dialect. The core analyser
 	// does not interpret it.
 	Detail EngineDetail
@@ -62,7 +70,7 @@ type RawQueryAnalysis struct {
 	// InsertSelect holds the analysis of an INSERT ... SELECT statement's SELECT body.
 	//
 	// It is populated when the inserted rows come from a query rather than a VALUES list.
-	// The body carries its own FROM/JOIN relations and parameters; the analyser resolves
+	// The body carries its own FROM/JOIN relations and parameters, and the analyser resolves
 	// those against the body's own scope (not the INSERT target's), so a parameter or column
 	// referencing the SELECT source resolves correctly. Nil for INSERT ... VALUES and
 	// non-INSERT statements.
@@ -104,14 +112,6 @@ type RawQueryAnalysis struct {
 	// FROM tables and registering the alias in the scope chain.
 	ArrayJoinClauses []RawArrayJoinClause
 
-	// OrderByColumns captures the structured ORDER BY column list.
-	//
-	// Each entry records the textual expression plus the optional ASC/DESC direction, NULLS
-	// FIRST/LAST nulls placement, and WITH FILL modifiers a ClickHouse query may attach.
-	// Engines that surface only the textual form leave the slice nil; consumers should treat
-	// nil as "no metadata available" rather than "no ORDER BY".
-	OrderByColumns []OrderByColumn
-
 	// RawDerivedTables holds unresolved subqueries in FROM clauses. The analyser resolves
 	// each into a derived table in the query's scope.
 	RawDerivedTables []RawDerivedTableReference
@@ -148,6 +148,10 @@ type RawQueryAnalysis struct {
 	// offsets from the statement's first byte. A dialect records them on the top-level
 	// analysis only.
 	Spans StatementSpans
+
+	// LimitParameter locates a sole placeholder supplying the top-level LIMIT or FETCH
+	// count, relative to the statement start. Other count expressions leave it zero.
+	LimitParameter Span `json:",omitzero"`
 
 	// ReturningLocation is the byte offset of the RETURNING keyword in the source SQL, in
 	// the same terms as ParsedStatement.Location, when HasReturning is set. Zero means the
@@ -188,52 +192,21 @@ type RawQueryAnalysis struct {
 	// RowLimited reports a LIMIT, OFFSET, FETCH or similar clause that bounds the rows the
 	// query returns, written as a literal or a parameter.
 	//
-	// A dialect sets it on nested queries as well as the top-level one, so an aggregate
-	// subquery with such a clause is not taken to return exactly one row.
+	// A dialect sets it on nested queries as well as the top-level one.
 	RowLimited bool
 
-	// HasWhereClause reports a WHERE clause on the statement, or a PREWHERE clause for
-	// ClickHouse. Spans.Where locates an actual WHERE clause for SQL rewriting.
-	HasWhereClause bool
+	// PaginationKeepsFirst reports that literal pagination keeps the first input row if
+	// present, as LIMIT 1 OFFSET 0 does. Unknown counts carry no such guarantee.
+	PaginationKeepsFirst bool
 }
-
-// OrderDirection identifies the direction of an ORDER BY column.
-type OrderDirection uint8
-
-const (
-	// OrderDirectionUnspecified indicates the column carried no explicit ASC / DESC keyword.
-	// The engine's default ordering applies.
-	OrderDirectionUnspecified OrderDirection = iota
-
-	// OrderDirectionAsc indicates the column carried the ASC keyword.
-	OrderDirectionAsc
-
-	// OrderDirectionDesc indicates the column carried the DESC keyword.
-	OrderDirectionDesc
-)
-
-// OrderNullsPlacement identifies the placement of NULL values in an ORDER BY column.
-type OrderNullsPlacement uint8
-
-const (
-	// OrderNullsUnspecified indicates the column carried no explicit NULLS FIRST / NULLS
-	// LAST clause.
-	OrderNullsUnspecified OrderNullsPlacement = iota
-
-	// OrderNullsFirst indicates the column carried NULLS FIRST.
-	OrderNullsFirst
-
-	// OrderNullsLast indicates the column carried NULLS LAST.
-	OrderNullsLast
-)
 
 // ConflictAction identifies what an INSERT does with a row that conflicts with an
 // existing one.
 type ConflictAction uint8
 
 const (
-	// ConflictActionUnrecorded is the zero value: the dialect did not record whether the
-	// statement handles conflicts, so nothing may be assumed either way.
+	// ConflictActionUnrecorded is the zero value, meaning the dialect did not record whether
+	// the statement handles conflicts, so nothing may be assumed either way.
 	ConflictActionUnrecorded ConflictAction = iota
 
 	// ConflictActionNone marks a statement without a conflict clause.
@@ -292,67 +265,35 @@ func (action ConflictAction) String() string {
 	}
 }
 
-// OrderByColumn captures one column of an ORDER BY clause with its direction, nulls
-// placement, and optional WITH FILL modifiers.
-//
-// A dialect can reconstruct the expression text from tokens, so it need not preserve the
-// source's whitespace or identifier quoting. Use StatementSpans.OrderBy and the original
-// SQL when exact source text is needed.
-type OrderByColumn struct {
-	// Expression is the expression text captured by the dialect, with surrounding whitespace
-	// stripped. It need not preserve source whitespace or identifier quoting.
-	Expression string
-
-	// FillFrom is the textual `WITH FILL FROM <expr>` value when present. Empty when the
-	// column either lacks WITH FILL or carries it without a FROM bound.
-	FillFrom string
-
-	// FillTo is the textual `WITH FILL TO <expr>` value when present.
-	FillTo string
-
-	// FillStep is the textual `WITH FILL STEP <expr>` value when present.
-	FillStep string
-
-	// Direction captures the ASC / DESC modifier when present.
-	Direction OrderDirection
-
-	// Nulls captures the NULLS FIRST / NULLS LAST modifier when present.
-	Nulls OrderNullsPlacement
-
-	// HasFill indicates whether the column carried a WITH FILL modifier. Engines set this to
-	// true even when no FROM / TO / STEP body was supplied so callers can distinguish "no
-	// fill" from "fill with engine-default boundaries".
-	HasFill bool
-}
-
 // RawArrayJoinClause is an unresolved ClickHouse ARRAY JOIN entry.
 //
 // Each entry unfolds a source whose value is an array into one row per element, and names
 // the element by its alias. An entry whose alias is the name of the column it unfolds, as
-// an entry without an alias is, unfolds the column in place: within the query the column
+// an entry without an alias is, unfolds the column in place. Within the query the column
 // names its element, a star lists the element where it lists the column, and the columns
 // ElementPrefix extends the entry to unfold with it. An entry with another alias leaves
 // its source as it is and adds the alias, which names the element without being part of
 // the row a star lists.
 //
 // ClickHouse accepts both bare column references and arbitrary array-producing
-// expressions as the source. SourceColumn carries the bare-column form; SourceExpression
+// expressions as the source. SourceColumn carries the bare-column form, SourceExpression
 // carries the textual body for the expression form such as literal arrays or
-// arrayMap(...) results; Source carries either as an expression the analyser types.
+// arrayMap(...) results, and Source carries either as an expression the analyser types.
 type RawArrayJoinClause struct {
-	// Source is the source as an expression for the analyser to type: a column reference for
-	// a bare column, qualified when the query qualifies it, or the expression of an
-	// expression source. It is nil when the dialect did not parse the source, and then
-	// SourceColumn names the column.
+	// Source is the source as an expression for the analyser to type.
+	//
+	// It is a column reference for a bare column, qualified when the query qualifies it, or
+	// the expression of an expression source. It is nil when the dialect did not parse the
+	// source, and then SourceColumn names the column.
 	Source Expression
 
-	// Alias is the name the unfolded element is exposed under. Required: the projection
-	// references the alias by name.
+	// Alias is the name the unfolded element is exposed under. It is required, because the
+	// projection references the alias by name.
 	Alias string
 
 	// SourceColumn is the bare column name (without any table qualification) whose array
-	// element the alias represents. Populated only for the bare-column form; empty when the
-	// source is an arbitrary expression.
+	// element the alias represents. Populated only for the bare-column form, and is empty
+	// when the source is an arbitrary expression.
 	SourceColumn string
 
 	// SourceExpression captures the textual body of an expression source such as `[1, 2, 3]`
@@ -373,8 +314,8 @@ type RawArrayJoinClause struct {
 // CompoundOperator identifies a compound query operator.
 type CompoundOperator uint8
 
-// Warning is something a dialect warns of in a statement it analyses: SQL the engine
-// runs, but reads other than the statement appears to mean.
+// Warning is what a dialect reports when a statement it analyses holds SQL the engine
+// runs but reads other than the statement appears to mean.
 type Warning struct {
 	// Message says how the engine reads the SQL and how to write it instead.
 	Message string
@@ -410,11 +351,14 @@ type RawDerivedTableReference struct {
 	Alias string
 
 	// ColumnNames holds column aliases that rename the inner query's columns in order. A
-	// shorter list renames only the leading columns; an empty list preserves every name.
+	// shorter list renames only the leading columns, and an empty list preserves every name.
 	ColumnNames []string
 
 	// JoinKind indicates how this derived table is joined.
 	JoinKind JoinKind
+
+	// JoinOnTrue reports that this derived table itself is joined ON the literal TRUE.
+	JoinOnTrue bool
 }
 
 // TVFColumnDefinition holds a column name and optional type name from an AS alias(col1
@@ -426,6 +370,10 @@ type TVFColumnDefinition struct {
 	// TypeName is the raw engine type name (e.g. "text", "integer", "int4[]"), or empty when
 	// the column definition provides only a name without a type.
 	TypeName string
+
+	// ScalarAlias marks a relation alias that also names a scalar function result. A
+	// composite keeps its field names unless the query explicitly renames them.
+	ScalarAlias bool `json:",omitempty"`
 }
 
 // RawTableValuedFunctionReference holds an unresolved table-valued function call in a
@@ -468,8 +416,8 @@ type TableFunctionCall struct {
 	FunctionName string
 
 	// Arguments holds the call's arguments, in order, as RawTableValuedFunctionReference
-	// describes; an unnest of several arrays read as one unnest per array holds that array
-	// alone.
+	// describes, and an unnest of several arrays read as one unnest per array holds that
+	// array alone.
 	Arguments []Expression
 
 	// ColumnDefinitions holds the call's own column definition list, AS (name type, ...),
@@ -572,8 +520,8 @@ type JoinClause struct {
 // appears in the joined row an unqualified star expands to.
 type JoinColumnPlacement uint8
 
-// JoinUsing describes the columns a join with a USING clause, or a NATURAL join, merges:
-// each appears once in the joined row and can be named without a qualifier.
+// JoinUsing describes the columns a join with a USING clause, or a NATURAL join, merges,
+// where each appears once in the joined row and can be named without a qualifier.
 type JoinUsing struct {
 	// Columns lists the columns the USING clause names, in order. It is empty for a NATURAL
 	// join, which merges every column name both sides have.
@@ -596,12 +544,12 @@ type RawCTEDefinition struct {
 	Name string
 
 	// OutputColumns holds the CTE body's output columns, if resolvable, under the names the
-	// body gives them; ColumnNames renames them.
+	// body gives them, and ColumnNames renames them.
 	OutputColumns []RawOutputColumn
 
 	// ColumnNames holds aliases that rename the CTE body's columns in order after star
-	// expansion. A shorter list renames only the leading columns; an empty list preserves
-	// every name.
+	// expansion. A shorter list renames only the leading columns, and an empty list
+	// preserves every name.
 	ColumnNames []string
 
 	// FromTables holds the tables referenced in the CTE body's FROM clause.
@@ -629,9 +577,9 @@ type RawCTEDefinition struct {
 	// here so the shared analyser can resolve each one against the CTE body's own FROM/JOIN
 	// scope rather than the outer query scope. A CTE-body column reference (for example an
 	// unqualified id) is frequently ambiguous in the outer scope yet unambiguous inside the
-	// CTE body; resolving in the body scope removes that false Q002/Q001. Engines that
+	// CTE body, and resolving in the body scope removes that false Q002/Q001. Engines that
 	// number CTE-body parameters independently (and so do not flatten them) may leave this
-	// empty; the analyser's identity guard makes population safe either way.
+	// empty, as the analyser's identity guard makes population safe either way.
 	ParameterReferences []RawParameterReference
 
 	// IsRecursive indicates whether this is a recursive CTE.
@@ -641,6 +589,10 @@ type RawCTEDefinition struct {
 // ScopedColumn is a column within a scoped table, carrying its resolved type and
 // JOIN-adjusted nullability.
 type ScopedColumn struct {
+	// Origin identifies the catalogue column supplying the value through any projection
+	// aliases. Computed columns and set results with different sources have no origin.
+	Origin sqlmodel.ColumnOrigin
+
 	// Name is the column name.
 	Name string
 
@@ -679,4 +631,40 @@ type FullTextSearcher interface {
 	//
 	// Returns []FullTextSearch which holds them in the order the query writes them.
 	FullTextSearches() []FullTextSearch
+}
+
+// IndexHint is a hint that names indexes of the table it follows, such as MySQL's USE
+// INDEX (by_email) or SQLite's INDEXED BY by_email. The engine refuses the query when the
+// table has no index of a name the hint gives.
+type IndexHint struct {
+	// Query is the query, or nested query, whose FROM clause holds the table, or nil when
+	// the dialect does not say.
+	Query *RawQueryAnalysis
+
+	// Clause is the hint's keywords as the message names them, such as USE INDEX or INDEXED
+	// BY.
+	Clause string
+
+	// Table is the table the hint follows.
+	Table TableReference
+
+	// Names are the index names the hint gives, in order.
+	Names []string
+
+	// CommonTablesRefused reports that the engine refuses the hint after a common table
+	// expression, which has no indexes, as SQLite and MariaDB do, rather than ignoring it,
+	// as MySQL does.
+	CommonTablesRefused bool
+
+	// ViewsIgnored reports that the engine ignores the hint after a view, as CockroachDB
+	// does, rather than refusing it.
+	ViewsIgnored bool
+}
+
+// IndexHinter is the detail of a dialect that records its queries' index hints.
+type IndexHinter interface {
+	// IndexHints returns the query's index hints.
+	//
+	// Returns []IndexHint which holds them in the order the query writes them.
+	IndexHints() []IndexHint
 }

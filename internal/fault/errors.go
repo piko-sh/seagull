@@ -59,7 +59,7 @@ var (
 	// wrong shape or collides with another. It wraps ErrInvalidConfig.
 	ErrInvalidPrefix error = &childError{message: "invalid prefix", parent: ErrInvalidConfig}
 
-	// ErrNoSource is returned when generation has nothing to read: no dialect, or no
+	// ErrNoSource is returned when generation has nothing to read, such as no dialect, or no
 	// migrations or schema source to build the catalogue from. It wraps ErrInvalidConfig.
 	ErrNoSource error = &childError{message: "no source to generate from", parent: ErrInvalidConfig}
 

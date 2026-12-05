@@ -19,6 +19,7 @@
 package dynamic
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -84,7 +85,7 @@ func TestSortablePreludeWritesTheOrderByAtItsPlace(t *testing.T) {
 
 	require.NoError(t, err)
 	require.Equal(t, "SELECT id, title FROM posts WHERE author = $1  LIMIT $2;", query.Rendered.SQL)
-	require.Equal(t, `if params.PageSize == 0 {
+	require.Equal(t, strings.ReplaceAll(`if params.PageSize == 0 {
 	params.PageSize = 20
 }
 if params.PageSize < 0 {
@@ -93,23 +94,29 @@ if params.PageSize < 0 {
 if params.PageSize > 100 {
 	params.PageSize = 100
 }
-query := searchPostsSQL[:46]
+query := searchPostsSQL
+const beforeOrder, afterOrder = <bq>SELECT id, title FROM posts WHERE author = $1 <bq>, <bq> LIMIT $2;<bq>
 switch string(params.Sort) {
 case "created_at":
-	query = query + " ORDER BY \"created_at\""
 	switch params.SortDirection {
-	case OrderAsc, OrderDesc:
-		query = query + (" " + string(params.SortDirection))
+	case OrderAsc:
+		query = beforeOrder + <bq> ORDER BY "created_at" ASC<bq> + afterOrder
+	case OrderDesc:
+		query = beforeOrder + <bq> ORDER BY "created_at" DESC<bq> + afterOrder
+	default:
+		query = beforeOrder + <bq> ORDER BY "created_at"<bq> + afterOrder
 	}
 case "title":
-	query = query + " ORDER BY \"title\""
 	switch params.SortDirection {
-	case OrderAsc, OrderDesc:
-		query = query + (" " + string(params.SortDirection))
+	case OrderAsc:
+		query = beforeOrder + <bq> ORDER BY "title" ASC<bq> + afterOrder
+	case OrderDesc:
+		query = beforeOrder + <bq> ORDER BY "title" DESC<bq> + afterOrder
+	default:
+		query = beforeOrder + <bq> ORDER BY "title"<bq> + afterOrder
 	}
 }
-query = query + searchPostsSQL[46:]
-`, renderStatements(t, prelude.Statements))
+`, "<bq>", "`"), renderStatements(t, prelude.Statements))
 	require.Equal(t, `type SearchPostsParams struct {
 	Author		string
 	PageSize	int

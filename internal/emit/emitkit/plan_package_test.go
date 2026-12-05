@@ -27,6 +27,7 @@ import (
 	"seagull.sh/seagull/internal/diag"
 	"seagull.sh/seagull/internal/emit"
 	"seagull.sh/seagull/internal/emit/emitkit"
+	"seagull.sh/seagull/internal/gomodel"
 	"seagull.sh/seagull/internal/sqlmodel"
 )
 
@@ -138,14 +139,15 @@ func TestPlanPackageKeepsAJSONModelWhenThePackageDeclaresNoJSONType(t *testing.T
 func TestPlanPackageChoosesPackageWideImportQualifiers(t *testing.T) {
 	t.Parallel()
 
-	columns := []sqlmodel.Column{
+	columns := [...]sqlmodel.Column{
 		sqlmodel.NewColumn("note", sqlmodel.NewSQLType(sqlmodel.TypeCategoryText, "nullable_text"), true),
 		sqlmodel.NewColumn("price", sqlmodel.NewSQLType(sqlmodel.TypeCategoryDecimal, "money"), false),
 		sqlmodel.NewColumn("external", sqlmodel.NewSQLType(sqlmodel.TypeCategoryUUID, "external_uuid"), false),
 		sqlmodel.NewColumn("cursor", sqlmodel.NewSQLType(sqlmodel.TypeCategoryUnknown, "cursor"), false),
 		sqlmodel.NewColumn("handle", sqlmodel.NewSQLType(sqlmodel.TypeCategoryUnknown, "handle"), false),
+		sqlmodel.NewColumn("uuid_column", sqlmodel.NewSQLType(sqlmodel.TypeCategoryUUID, "native_uuid"), false),
 	}
-	request := requestOf(catalogueOf(tableOf("things", columns...)))
+	request := requestOf(catalogueOf(tableOf("things", columns[:len(columns)-1]...)))
 	request.Types = engineNameResolver{
 		"nullable_text": {Package: "gopkg.in/guregu/null.v4", Name: "String"},
 		"money":         {Package: "github.com/Rhymond/go-money", Name: "Money"},
@@ -160,8 +162,7 @@ func TestPlanPackageChoosesPackageWideImportQualifiers(t *testing.T) {
 	for importPath, qualifier := range map[string]string{
 		"gopkg.in/guregu/null.v4":                           "null",
 		"github.com/Rhymond/go-money":                       "money",
-		"github.com/google/uuid":                            "uuid",
-		"example.com/other/uuid":                            "uuid2",
+		"example.com/other/uuid":                            "uuid",
 		"example.com/rows":                                  "rows2",
 		"database/sql/driver":                               "driver",
 		"github.com/ClickHouse/clickhouse-go/v2/lib/driver": "driver2",
@@ -171,6 +172,14 @@ func TestPlanPackageChoosesPackageWideImportQualifiers(t *testing.T) {
 	} {
 		require.Equal(t, qualifier, naming.Imports[importPath], importPath)
 	}
+	require.NotContains(t, naming.Imports, "github.com/google/uuid")
+	request.Catalogue = catalogueOf(tableOf("things", columns[:]...))
+	request.Types.(engineNameResolver)["native_uuid"] = gomodel.GoType{Package: "github.com/google/uuid", Name: "UUID"}
+	naming, problems = emitkit.PlanPackage(request, defaultReservation(), emitkit.NameStyle{})
+	require.Empty(t, problems)
+	require.Equal(t, "uuid", naming.Imports["github.com/google/uuid"])
+	require.NotEqual(t, naming.Imports["github.com/google/uuid"], naming.Imports["example.com/other/uuid"])
+
 }
 
 func TestPlanPackageNamesSafeGeneratedFiles(t *testing.T) {
@@ -218,6 +227,10 @@ func TestPlanPackageReportsAQueryNamesFileOrFunctionTheEmitterWrites(t *testing.
 		}},
 		{name: "the querier's constructor", names: emit.QueryNames{Enabled: true, File: "otel.go", Function: "New"}, messages: []string{
 			`the query-names function "New" is a name the generated package already declares or imports; choose another name`,
+		}},
+
+		{name: "a private declaration from a pgx helper", names: emit.QueryNames{Enabled: true, File: "telemetry.go", Function: "sglMicrosecondsPerDay"}, messages: []string{
+			`the query-names function "sglMicrosecondsPerDay" is a name the generated package already declares or imports; choose another name`,
 		}},
 		{name: "an import qualifier", names: emit.QueryNames{Enabled: true, File: "otel.go", Function: "fmt"}, messages: []string{
 			`the query-names function "fmt" is a name the generated package already declares or imports; choose another name`,
@@ -351,5 +364,30 @@ func TestPlanPackageReportsAnInterfaceNameThePackageAlreadyDeclares(t *testing.T
 			require.Equal(t, `the interface name "`+name+`" is a name the generated package already declares or imports; choose another name`, problems[0].Message)
 			require.Empty(t, naming.Interface)
 		})
+	}
+}
+
+func TestPlanPackageKeepsSiblingQueryLocalsIndependent(t *testing.T) {
+	t.Parallel()
+
+	query := func(name, param string) *sqlmodel.AnalysedQuery {
+		return queryOf(name, sqlmodel.QueryCommandOne, []sqlmodel.QueryParameter{parameterNamed(param)}, []sqlmodel.OutputColumn{columnNamed("id")})
+	}
+	request := requestOf(nil, query("Alpha", "alpha"), query("Beta", "alpha"), query("Gamma", "slot"), query("Delta", "widget"))
+	const first, second = "example.com/first/widget", "example.com/second/widget"
+	for _, order := range [][]string{{first, second}, {second, first}} {
+		reservation := emit.Reservation{
+			Imports:      []string{order[0], order[0], order[1]},
+			Declarations: []string{"widget", "", "widget2", "widget3", "widget", ""},
+			Locals:       []string{"slot2", "", "slot", "slot"},
+		}
+		plan, problems := emitkit.PlanPackage(request, reservation, emitkit.NameStyle{})
+		require.Empty(t, problems)
+		require.Equal(t, "widget", plan.Imports[order[0]])
+		require.Equal(t, "widget2", plan.Imports[order[1]])
+		require.Equal(t, "alpha", plan.Queries[0].SQLConstant)
+		for i, want := range []string{"alpha2", "alpha", "slot3", "widget4"} {
+			require.Equal(t, []string{want}, plan.Queries[i].ParameterFields)
+		}
 	}
 }

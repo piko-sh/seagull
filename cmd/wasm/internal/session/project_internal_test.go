@@ -23,6 +23,8 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"seagull.sh/seagull"
+
 	"seagull.sh/seagull/cmd/internal/config"
 )
 
@@ -60,32 +62,28 @@ func TestValidateChecksOnlyTheGeneratedDatabase(t *testing.T) {
 	}
 }
 
-func TestSourcePathPrefersQueriesThenMigrations(t *testing.T) {
+func TestSourcePathResolvesTheOwningInput(t *testing.T) {
 	t.Parallel()
 
 	resolved := &project{loaded: nil, database: nil, file: "sgl.yaml", migrations: "schema", queries: "sql", warnings: nil, skipFailingQueries: false}
-	files := map[string]string{
-		"schema/0001_init.up.sql": "",
-		"schema/shared.sql":       "",
-		"sql/shared.sql":          "",
-		"sql/authors.sql":         "",
-	}
+
 	testCases := []struct {
 		name     string
 		filename string
+		origin   seagull.SourceOrigin
 		want     string
 	}{
-		{name: "a migration", filename: "0001_init.up.sql", want: "schema/0001_init.up.sql"},
-		{name: "a query file", filename: "authors.sql", want: "sql/authors.sql"},
-		{name: "a name in both directories is the query file", filename: "shared.sql", want: "sql/shared.sql"},
-		{name: "a file the request does not hold", filename: "missing.sql", want: "missing.sql"},
-		{name: "no file name is the configuration file", filename: "", want: "sgl.yaml"},
+		{name: "a migration", origin: seagull.OriginMigration, filename: "0001_init.up.sql", want: "schema/0001_init.up.sql"},
+		{name: "a query file", origin: seagull.OriginQuery, filename: "authors.sql", want: "sql/authors.sql"},
+		{name: "a query sharing a migration filename", origin: seagull.OriginQuery, filename: "shared.sql", want: "sql/shared.sql"},
+		{name: "a file the request does not hold", origin: seagull.OriginQuery, filename: "missing.sql", want: "sql/missing.sql"},
+		{name: "no file name is the configuration file", origin: seagull.OriginUnspecified, filename: "", want: "sgl.yaml"},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
 
-			require.Equal(t, testCase.want, resolved.sourcePath(files, testCase.filename))
+			require.Equal(t, testCase.want, resolved.sourcePath(&seagull.SourceError{Origin: testCase.origin, Filename: testCase.filename}))
 		})
 	}
 }

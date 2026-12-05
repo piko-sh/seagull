@@ -30,7 +30,7 @@ import (
 	"strconv"
 	"strings"
 
-	"seagull.sh/seagull/internal/sqlmodel"
+	"seagull.sh/seagull/internal/gomodel"
 )
 
 const (
@@ -121,10 +121,10 @@ func (stubber *stubbingImporter) Import(importPath string) (*types.Package, erro
 // library from the toolchain's export data. A selector into a package outside the
 // standard library is not a problem, since its stand-in is empty.
 //
-// Takes files ([]sqlmodel.GeneratedFile) which are the generated files.
+// Takes files ([]gomodel.GeneratedFile) which are the generated files.
 //
 // Returns *checkedPackage which holds the checked package and its problems.
-func typeCheck(files []sqlmodel.GeneratedFile) *checkedPackage {
+func typeCheck(files []gomodel.GeneratedFile) *checkedPackage {
 	fileSet := token.NewFileSet()
 	return typeCheckWith(fileSet, importer.ForCompiler(fileSet, "gc", nil), files)
 }
@@ -134,10 +134,10 @@ func typeCheck(files []sqlmodel.GeneratedFile) *checkedPackage {
 //
 // Takes fileSet (*token.FileSet) which positions the parsed files.
 // Takes standard (types.Importer) which imports the standard library.
-// Takes files ([]sqlmodel.GeneratedFile) which are the generated files.
+// Takes files ([]gomodel.GeneratedFile) which are the generated files.
 //
 // Returns *checkedPackage which holds the checked package and its problems.
-func typeCheckWith(fileSet *token.FileSet, standard types.Importer, files []sqlmodel.GeneratedFile) *checkedPackage {
+func typeCheckWith(fileSet *token.FileSet, standard types.Importer, files []gomodel.GeneratedFile) *checkedPackage {
 	checked := &checkedPackage{
 		fileSet:  fileSet,
 		info:     newInfo(),
@@ -214,8 +214,8 @@ func stubbedLocalNames(files []*ast.File, standIns map[string]bool) []string {
 	return names
 }
 
-// isStandardLibrary reports whether an import path names a standard library package: its
-// first element has no dot.
+// isStandardLibrary reports whether an import path names a standard library package,
+// which holds when its first element has no dot.
 //
 // Takes importPath (string) which is the path.
 //
@@ -225,8 +225,9 @@ func isStandardLibrary(importPath string) bool {
 	return !strings.Contains(first, ".")
 }
 
-// stubPackageName returns the name a package of an import path is assumed to declare: its
-// last element, or the one before a major-version element, without a -go suffix.
+// stubPackageName returns the name a package of an import path is assumed to declare,
+// which is its last element, or the one before a major-version element, without a -go
+// suffix.
 //
 // Takes importPath (string) which is the path.
 //

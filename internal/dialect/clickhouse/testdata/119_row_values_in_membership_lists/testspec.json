@@ -1,0 +1,4 @@
+{
+  "description": "ClickHouse 25.12 and later take IN lists holding a value read from the row, as well as constant, parameter and subquery lists, so all of them are accepted. A list that reads the row is Nullable(UInt8) when any member may be NULL, while a constant list is nullable only through the tested value.",
+  "expectedDiagnosticCount": 0
+}

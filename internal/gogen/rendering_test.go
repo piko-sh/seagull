@@ -18,8 +18,9 @@
 
 package gogen
 
+import "seagull.sh/seagull/internal/testkit/emitfixture"
+
 import (
-	"go/ast"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -29,17 +30,18 @@ import (
 	"seagull.sh/seagull/internal/emit"
 	"seagull.sh/seagull/internal/emit/emitkit"
 	"seagull.sh/seagull/internal/gogen/goast"
+	"seagull.sh/seagull/internal/gomodel"
 	"seagull.sh/seagull/internal/gotypes"
 	"seagull.sh/seagull/internal/sqlmodel"
 )
 
-type jsonReader struct{}
-
-func (jsonReader) ColumnReading(sqlType sqlmodel.SQLType) ColumnReading {
-	if sqlType.Category == sqlmodel.TypeCategoryArray {
-		return ColumnReadAsJSON
-	}
-	return ColumnReadAsIs
+func jsonReader() Capabilities {
+	return Capabilities{Reading: func(sqlType sqlmodel.SQLType) ColumnReading {
+		if sqlType.Category == sqlmodel.TypeCategoryArray {
+			return ColumnReadAsJSON
+		}
+		return ColumnReadAsIs
+	}}
 }
 
 var dollarForm = dialect.PlaceholderSigil{Prefix: "$", Kind: dialect.PlaceholderNumbered}
@@ -48,75 +50,58 @@ var namedForm = dialect.PlaceholderSigil{Prefix: ":", Kind: dialect.PlaceholderN
 
 type namedStructResolver struct{}
 
-func (namedStructResolver) Resolve(sqlType sqlmodel.SQLType, nullable bool) sqlmodel.GoType {
+func (namedStructResolver) Resolve(sqlType sqlmodel.SQLType, nullable bool) gomodel.GoType {
 	switch {
 	case sqlType.Category == sqlmodel.TypeCategoryStruct && nullable:
-		return sqlmodel.GoType{Name: "*SensorsLocation"}
+		return gomodel.GoType{Name: "*SensorsLocation"}
 	case sqlType.Category == sqlmodel.TypeCategoryStruct:
-		return sqlmodel.GoType{Name: "SensorsLocation"}
+		return gomodel.GoType{Name: "SensorsLocation"}
 	default:
-		return sqlmodel.GoType{Name: "string"}
+		return gomodel.GoType{Name: "string"}
 	}
 }
 
-type structJSONReader struct{}
+func structJSONReader() Capabilities {
+	return Capabilities{Reading: func(sqlType sqlmodel.SQLType) ColumnReading {
+		if sqlType.Category == sqlmodel.TypeCategoryStruct {
+			return ColumnReadAsJSON
+		}
+		return ColumnReadAsIs
+	}}
+}
 
-func (structJSONReader) ColumnReading(sqlType sqlmodel.SQLType) ColumnReading {
-	if sqlType.Category == sqlmodel.TypeCategoryStruct {
-		return ColumnReadAsJSON
+func readingOf(category sqlmodel.SQLTypeCategory, reading ColumnReading) func(sqlmodel.SQLType) ColumnReading {
+	return func(sqlType sqlmodel.SQLType) ColumnReading {
+		if sqlType.Category == category {
+			return reading
+		}
+		return ColumnReadAsIs
 	}
-	return ColumnReadAsIs
 }
 
-type convertingReader struct{}
+func convertingReader() Capabilities {
+	return Capabilities{Reading: readingOf(sqlmodel.TypeCategoryArray, ColumnReadConverted), ConvertingScan: NamedScan("sglScanDriverComposite")}
+}
 
-func (convertingReader) ColumnReading(sqlType sqlmodel.SQLType) ColumnReading {
-	if sqlType.Category == sqlmodel.TypeCategoryArray {
-		return ColumnReadConverted
+func convertingTextReader() Capabilities {
+	return Capabilities{Reading: readingOf(sqlmodel.TypeCategoryDecimal, ColumnReadAsText), ConvertingScan: NamedScan("sglScanDriverComposite")}
+}
+
+func adaptingReader() Capabilities {
+	return Capabilities{Reading: readingOf(sqlmodel.TypeCategoryJSON, ColumnReadAdapted), ConvertingScan: NamedScan("sglScanDriverComposite")}
+}
+
+func rawReader(reading ColumnReading) Capabilities {
+	return Capabilities{
+		Reading: fixedReader(reading).Reading,
+		Raw: &RawReading{
+			Type: func(sqlmodel.SQLType) gomodel.GoType {
+				return gomodel.NewGoMap(gomodel.GoType{Name: "string"}, gomodel.GoType{Name: "any"})
+			},
+			Converter: "sglReadRaw",
+		},
+		ConvertingScan: NamedScan("sglScanConverted"),
 	}
-	return ColumnReadAsIs
-}
-
-func (convertingReader) ConvertingScan(destination ast.Expr) ast.Expr {
-	return goastutil.CallExpr(goastutil.CachedIdent("sglScanDriverComposite"), destination)
-}
-
-type convertingTextReader struct {
-	convertingReader
-}
-
-func (convertingTextReader) ColumnReading(sqlType sqlmodel.SQLType) ColumnReading {
-	if sqlType.Category == sqlmodel.TypeCategoryDecimal {
-		return ColumnReadAsText
-	}
-	return ColumnReadAsIs
-}
-
-type adaptingReader struct {
-	convertingReader
-}
-
-func (adaptingReader) ColumnReading(sqlType sqlmodel.SQLType) ColumnReading {
-	if sqlType.Category == sqlmodel.TypeCategoryJSON {
-		return ColumnReadAdapted
-	}
-	return ColumnReadAsIs
-}
-
-type rawReader struct {
-	fixedReader
-}
-
-func (rawReader) RawType(sqlmodel.SQLType) sqlmodel.GoType {
-	return sqlmodel.NewGoMap(sqlmodel.GoType{Name: "string"}, sqlmodel.GoType{Name: "any"})
-}
-
-func (rawReader) ConvertRaw(destination ast.Expr, raw ast.Expr) ast.Expr {
-	return goastutil.CallExpr(goastutil.CachedIdent("sglReadRaw"), destination, raw)
-}
-
-func (rawReader) ConvertingScan(destination ast.Expr) ast.Expr {
-	return goastutil.CallExpr(goastutil.CachedIdent("sglScanConverted"), destination)
 }
 
 func textSegment(text string) sqlmodel.SQLSegment {
@@ -144,16 +129,16 @@ func renderingInfo(execution, positional dialect.PlaceholderSigil) dialect.Facts
 	return info
 }
 
-func renderingEmission(info dialect.Facts, lists emitkit.ListMode, reader ColumnReader, queries ...*sqlmodel.AnalysedQuery) *Emission {
+func renderingEmission(info dialect.Facts, lists emitkit.ListMode, reader Capabilities, queries ...*sqlmodel.AnalysedQuery) *PackagePlan {
 	request := testRequest()
 	request.Dialect = info
 	request.Queries = queries
-	request.Types = &gotypes.MappingTable{Mappings: []gotypes.Mapping{{
+	request.Types = emitfixture.Mappings(&gotypes.MappingTable{Mappings: []gotypes.Mapping{{
 		SQLCategory: sqlmodel.TypeCategoryText,
-		NotNull:     sqlmodel.GoType{Name: "string"},
-		Nullable:    sqlmodel.GoType{Name: "*string"},
-	}}}
-	return NewEmission(request, &Driver{Reader: reader, Lists: lists})
+		NotNull:     gomodel.GoType{Name: "string"},
+		Nullable:    gomodel.GoType{Name: "*string"},
+	}}}, queries...)
+	return mustPlan(request, &Driver{Capabilities: reader, Lists: lists})
 }
 
 func lookupQuery() *sqlmodel.AnalysedQuery {
@@ -179,7 +164,7 @@ func TestQueryRendersTheTemplateWithTheQuerysNames(t *testing.T) {
 	t.Parallel()
 
 	query := lookupQuery()
-	emission := renderingEmission(renderingInfo(dollarForm, dollarForm), emitkit.ListExpand, nil, query)
+	emission := renderingEmission(renderingInfo(dollarForm, dollarForm), emitkit.ListExpand, Capabilities{}, query)
 
 	generated, err := emission.Query(query, goast.NewImportTracker())
 
@@ -243,7 +228,7 @@ func TestRendererChoosesTheListModeFromTheDriverAndTheDialect(t *testing.T) {
 			t.Parallel()
 
 			query := lookupQuery()
-			emission := renderingEmission(testCase.info, testCase.driver, nil, query)
+			emission := renderingEmission(testCase.info, testCase.driver, Capabilities{}, query)
 
 			generated, err := emission.Query(query, goast.NewImportTracker())
 
@@ -275,7 +260,7 @@ func TestRendererLeavesOutTheOrderByASortableQueryReplaces(t *testing.T) {
 			{Kind: sqlmodel.SegmentPagination, Present: true, Children: []sqlmodel.SQLSegment{textSegment("LIMIT "), parameterSegment(1)}},
 		}},
 	}
-	emission := renderingEmission(renderingInfo(dollarForm, dollarForm), emitkit.ListExpand, nil, query)
+	emission := renderingEmission(renderingInfo(dollarForm, dollarForm), emitkit.ListExpand, Capabilities{}, query)
 
 	generated, err := emission.Query(query, goast.NewImportTracker())
 
@@ -308,7 +293,7 @@ func TestQueryRendersTheCountOfARuntimeBuilderWithItsOwnNumbering(t *testing.T) 
 			{Kind: sqlmodel.SegmentFilter, Present: true, Children: []sqlmodel.SQLSegment{textSegment("author = "), parameterSegment(1)}},
 		}},
 	}
-	emission := renderingEmission(renderingInfo(namedForm, dollarForm), emitkit.ListExpand, nil, query)
+	emission := renderingEmission(renderingInfo(namedForm, dollarForm), emitkit.ListExpand, Capabilities{}, query)
 
 	generated, err := emission.Query(query, goast.NewImportTracker())
 
@@ -339,12 +324,12 @@ func TestQueryTellsWhetherItIsRenderedInTheExecutionForm(t *testing.T) {
 
 			query := lookupQuery()
 			query.DynamicRuntime = testCase.runtime
-			emission := renderingEmission(renderingInfo(testCase.execution, dollarForm), emitkit.ListAsWritten, nil, query)
+			emission := renderingEmission(renderingInfo(testCase.execution, dollarForm), emitkit.ListAsWritten, Capabilities{}, query)
 
 			generated, err := emission.Query(query, goast.NewImportTracker())
 
 			require.NoError(t, err)
-			require.Equal(t, testCase.expected, emission.InExecutionForm(generated))
+			require.Equal(t, testCase.expected, generated.binder.inExecutionForm(generated))
 		})
 	}
 }
@@ -368,15 +353,15 @@ func TestRendererWrapsTheColumnsTheDriverReadsAsJSON(t *testing.T) {
 			textSegment(" FROM posts"),
 		}},
 	}
-	emission := renderingEmission(renderingInfo(dollarForm, dollarForm), emitkit.ListExpand, jsonReader{}, query)
+	emission := renderingEmission(renderingInfo(dollarForm, dollarForm), emitkit.ListExpand, jsonReader(), query)
 
 	generated, err := emission.Query(query, goast.NewImportTracker())
 
 	require.NoError(t, err)
 	require.Equal(t, `SELECT id, to_json(tags) AS "tags" FROM posts`, generated.Rendered.SQL)
 	require.Equal(t, map[int]emitkit.ColumnWrapKind{1: emitkit.ColumnWrapJSON}, generated.Rendered.Marks.Wrapped)
-	require.True(t, emission.NeedsJSONWrap(&query.OutputColumns[1]))
-	require.False(t, emission.NeedsJSONWrap(&query.OutputColumns[0]))
+	require.True(t, emission.needsJSONWrap(&query.OutputColumns[1]))
+	require.False(t, emission.needsJSONWrap(&query.OutputColumns[0]))
 }
 
 func TestQueryRefusesAQueryItCannotGenerateFrom(t *testing.T) {
@@ -385,10 +370,11 @@ func TestQueryRefusesAQueryItCannotGenerateFrom(t *testing.T) {
 	withoutTemplate := lookupQuery()
 	withoutTemplate.Template = sqlmodel.SQLTemplate{}
 	stranger := lookupQuery()
-	emission := renderingEmission(renderingInfo(dollarForm, dollarForm), emitkit.ListExpand, nil, withoutTemplate)
-
-	_, err := emission.Query(withoutTemplate, goast.NewImportTracker())
+	request := testRequest()
+	request.Queries = []*sqlmodel.AnalysedQuery{withoutTemplate}
+	_, err := NewPackagePlan(t.Context(), request, &Driver{})
 	require.ErrorIs(t, err, errNoTemplate)
+	emission := renderingEmission(renderingInfo(dollarForm, dollarForm), emitkit.ListExpand, Capabilities{}, lookupQuery())
 
 	_, err = emission.Query(stranger, goast.NewImportTracker())
 	require.ErrorIs(t, err, errUnnamedQuery)
@@ -409,15 +395,15 @@ func TestRendererWrapsTheColumnsOfAStructTypeThePackageDeclares(t *testing.T) {
 			textSegment(" FROM sensors"),
 		}},
 	}
-	structReader := structJSONReader{}
+	structReader := structJSONReader()
 	declared := renderingEmission(renderingInfo(dollarForm, dollarForm), emitkit.ListExpand, structReader, query)
 	declared.Request.Types = namedStructResolver{}
 	declared.Request.Naming.Types = []emit.NamedType{{Name: "SensorsLocation", SQLType: location}}
 	undeclared := renderingEmission(renderingInfo(dollarForm, dollarForm), emitkit.ListExpand, structReader, query)
 	undeclared.Request.Types = namedStructResolver{}
 
-	require.True(t, declared.NeedsJSONWrap(&query.OutputColumns[0]))
-	require.False(t, undeclared.NeedsJSONWrap(&query.OutputColumns[0]))
+	require.True(t, declared.needsJSONWrap(&query.OutputColumns[0]))
+	require.False(t, undeclared.needsJSONWrap(&query.OutputColumns[0]))
 }
 
 func TestRendererLeavesTheColumnsTheDriverReadsConvertedUnwrapped(t *testing.T) {
@@ -426,7 +412,7 @@ func TestRendererLeavesTheColumnsTheDriverReadsConvertedUnwrapped(t *testing.T) 
 	tags := sqlmodel.OutputColumn{Name: "tags", SQLType: sqlmodel.SQLType{Category: sqlmodel.TypeCategoryArray, ElementType: &sqlmodel.SQLType{Category: sqlmodel.TypeCategoryText}}}
 	overridden := tags
 	overridden.Name = "labels"
-	overridden.GoTypeOverride = &sqlmodel.GoType{Package: "example.com/labels", Name: "Labels"}
+	overridden.Declaration = &sqlmodel.TypeDeclaration{Text: "example.com/labels.Labels"}
 	query := &sqlmodel.AnalysedQuery{
 		Name:     "ListTags",
 		Filename: "tags.sql",
@@ -446,7 +432,7 @@ func TestRendererLeavesTheColumnsTheDriverReadsConvertedUnwrapped(t *testing.T) 
 			textSegment(" FROM posts"),
 		}},
 	}
-	emission := renderingEmission(renderingInfo(dollarForm, dollarForm), emitkit.ListExpand, convertingReader{}, query)
+	emission := renderingEmission(renderingInfo(dollarForm, dollarForm), emitkit.ListExpand, convertingReader(), query)
 
 	generated, err := emission.Query(query, goast.NewImportTracker())
 
@@ -454,11 +440,11 @@ func TestRendererLeavesTheColumnsTheDriverReadsConvertedUnwrapped(t *testing.T) 
 	require.Equal(t, "SELECT id, tags, labels FROM posts", generated.Rendered.SQL)
 	require.Empty(t, generated.Rendered.Marks.Wrapped)
 	require.Equal(t, []bool{false, true, false}, []bool{
-		emission.ReadsConverted(&query.OutputColumns[0]),
-		emission.ReadsConverted(&query.OutputColumns[1]),
-		emission.ReadsConverted(&query.OutputColumns[2]),
+		emission.readsConverted(&query.OutputColumns[0]),
+		emission.readsConverted(&query.OutputColumns[1]),
+		emission.readsConverted(&query.OutputColumns[2]),
 	})
-	require.False(t, emission.NeedsJSONWrap(&query.OutputColumns[1]))
+	require.False(t, emission.needsJSONWrap(&query.OutputColumns[1]))
 }
 
 func TestConvertsColumnReadsATextColumnTheQueryCannotCastThroughTheAdapter(t *testing.T) {
@@ -466,14 +452,14 @@ func TestConvertsColumnReadsATextColumnTheQueryCannotCastThroughTheAdapter(t *te
 
 	amount := sqlmodel.OutputColumn{Name: "amount", SQLType: sqlmodel.SQLType{Category: sqlmodel.TypeCategoryDecimal}}
 	overridden := amount
-	overridden.GoTypeOverride = &sqlmodel.GoType{Package: "example.com/money", Name: "Amount"}
-	converting := renderingEmission(renderingInfo(dollarForm, dollarForm), emitkit.ListExpand, convertingTextReader{})
-	plain := renderingEmission(renderingInfo(dollarForm, dollarForm), emitkit.ListExpand, jsonReader{})
+	overridden.Declaration = &sqlmodel.TypeDeclaration{Text: "example.com/money.Amount"}
+	converting := renderingEmission(renderingInfo(dollarForm, dollarForm), emitkit.ListExpand, convertingTextReader())
+	plain := renderingEmission(renderingInfo(dollarForm, dollarForm), emitkit.ListExpand, jsonReader())
 
-	require.True(t, converting.ConvertsColumn(&amount, false), "a column the query cannot cast is converted from the driver's value")
-	require.False(t, converting.ConvertsColumn(&amount, true), "a cast column is scanned as text")
-	require.False(t, converting.ConvertsColumn(&overridden, false), "an override scans itself")
-	require.False(t, plain.ConvertsColumn(&amount, false), "a reader without an adapter reads it as it is")
+	require.True(t, converting.convertsColumn(&amount, false), "a column the query cannot cast is converted from the driver's value")
+	require.False(t, converting.convertsColumn(&amount, true), "a cast column is scanned as text")
+	require.False(t, converting.convertsColumn(&overridden, false), "an override scans itself")
+	require.False(t, plain.convertsColumn(&amount, false), "a reader without an adapter reads it as it is")
 }
 
 func TestConvertsColumnReadsAColumnTheDriverReadsAdaptedWhateverItsGoType(t *testing.T) {
@@ -481,18 +467,18 @@ func TestConvertsColumnReadsAColumnTheDriverReadsAdaptedWhateverItsGoType(t *tes
 
 	document := sqlmodel.OutputColumn{Name: "document", SQLType: sqlmodel.SQLType{Category: sqlmodel.TypeCategoryJSON}}
 	overridden := document
-	overridden.GoTypeOverride = &sqlmodel.GoType{Package: "encoding/json", Name: "RawMessage"}
+	overridden.Declaration = &sqlmodel.TypeDeclaration{Text: "encoding/json.RawMessage"}
 	testCases := []struct {
 		name     string
-		slot     sqlmodel.GoType
+		slot     gomodel.GoType
 		column   sqlmodel.OutputColumn
-		reader   ColumnReader
+		reader   Capabilities
 		converts bool
 	}{
-		{name: "the generated JSON type", slot: sqlmodel.GoType{Name: "JSON"}, column: document, reader: adaptingReader{}, converts: true},
-		{name: "a type slot's type", slot: sqlmodel.GoType{Package: "example.com/documents", Name: "Document"}, column: document, reader: adaptingReader{}, converts: true},
-		{name: "a column override, read through the override reader", slot: sqlmodel.GoType{Name: "JSON"}, column: overridden, reader: adaptingReader{}, converts: false},
-		{name: "a driver reading the column as it is", slot: sqlmodel.GoType{Name: "JSON"}, column: document, reader: convertingReader{}, converts: false},
+		{name: "the generated JSON type", slot: gomodel.GoType{Name: "JSON"}, column: document, reader: adaptingReader(), converts: true},
+		{name: "a type slot's type", slot: gomodel.GoType{Package: "example.com/documents", Name: "Document"}, column: document, reader: adaptingReader(), converts: true},
+		{name: "a column override, read through the override reader", slot: gomodel.GoType{Name: "JSON"}, column: overridden, reader: adaptingReader(), converts: false},
+		{name: "a driver reading the column as it is", slot: gomodel.GoType{Name: "JSON"}, column: document, reader: convertingReader(), converts: false},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -503,8 +489,8 @@ func TestConvertsColumnReadsAColumnTheDriverReadsAdaptedWhateverItsGoType(t *tes
 				SQLCategory: sqlmodel.TypeCategoryJSON, NotNull: testCase.slot, Nullable: testCase.slot,
 			}}}
 
-			require.Equal(t, testCase.converts, emission.ConvertsColumn(&testCase.column, false))
-			require.Equal(t, testCase.converts, emission.ReadsConverted(&testCase.column))
+			require.Equal(t, testCase.converts, emission.convertsColumn(&testCase.column, false))
+			require.Equal(t, testCase.converts, emission.readsConverted(&testCase.column))
 		})
 	}
 }
@@ -525,14 +511,14 @@ func TestConvertsAnyColumnFindsAColumnReadThroughTheAdapter(t *testing.T) {
 	}
 	testCases := []struct {
 		name     string
-		reader   ColumnReader
+		reader   Capabilities
 		queries  []*sqlmodel.AnalysedQuery
 		expected bool
 	}{
-		{name: "a converted column", reader: convertingReader{}, queries: []*sqlmodel.AnalysedQuery{plain, withTags}, expected: true},
-		{name: "no converted column", reader: convertingReader{}, queries: []*sqlmodel.AnalysedQuery{plain}, expected: false},
-		{name: "a reader reading as JSON", reader: jsonReader{}, queries: []*sqlmodel.AnalysedQuery{withTags}, expected: false},
-		{name: "no reader", reader: nil, queries: []*sqlmodel.AnalysedQuery{withTags}, expected: false},
+		{name: "a converted column", reader: convertingReader(), queries: []*sqlmodel.AnalysedQuery{plain, withTags}, expected: true},
+		{name: "no converted column", reader: convertingReader(), queries: []*sqlmodel.AnalysedQuery{plain}, expected: false},
+		{name: "a reader reading as JSON", reader: jsonReader(), queries: []*sqlmodel.AnalysedQuery{withTags}, expected: false},
+		{name: "no reader", reader: Capabilities{}, queries: []*sqlmodel.AnalysedQuery{withTags}, expected: false},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -550,18 +536,18 @@ func TestConvertsAnyColumnFindsAColumnReadThroughTheAdapter(t *testing.T) {
 
 func TestRenderingCacheKeepsFileStateIndependent(t *testing.T) {
 	query := lookupQuery()
-	emission := renderingEmission(renderingInfo(dollarForm, dollarForm), emitkit.ListExpand, nil, query)
+	emission := renderingEmission(renderingInfo(dollarForm, dollarForm), emitkit.ListExpand, Capabilities{}, query)
 	firstImports, secondImports := goast.NewImportTracker(), goast.NewImportTracker()
 	first, err := emission.Query(query, firstImports)
 	require.NoError(t, err)
 	second, err := emission.Query(query, secondImports)
 	require.NoError(t, err)
-	require.Len(t, emission.rendered, 1)
+	require.Len(t, emission.queries, 1)
 	require.Equal(t, first.Rendered, second.Rendered)
 	require.NotSame(t, first.Renderer, second.Renderer)
 	require.Same(t, firstImports, first.Imports)
 	require.Same(t, secondImports, second.Imports)
-	other := renderingEmission(renderingInfo(namedForm, namedForm), emitkit.ListExpand, nil, query)
+	other := renderingEmission(renderingInfo(namedForm, namedForm), emitkit.ListExpand, Capabilities{}, query)
 	rendered, err := other.Query(query, goast.NewImportTracker())
 	require.NoError(t, err)
 	require.NotEqual(t, first.Rendered.SQL, rendered.Rendered.SQL)
@@ -571,18 +557,18 @@ func TestEmissionReadsARawColumnThroughTheDriversConverter(t *testing.T) {
 	t.Parallel()
 
 	testCases := []struct {
-		reader     ColumnReader
+		reader     Capabilities
 		name       string
-		rawType    sqlmodel.GoType
+		rawType    gomodel.GoType
 		converted  string
 		scanned    string
 		convertsOK bool
 	}{
-		{name: "a driver converting raw columns", reader: rawReader{fixedReader: fixedReader{reading: ColumnReadRaw}},
-			rawType:   sqlmodel.NewGoMap(sqlmodel.GoType{Name: "string"}, sqlmodel.GoType{Name: "any"}),
+		{name: "a driver converting raw columns", reader: rawReader(ColumnReadRaw),
+			rawType:   gomodel.NewGoMap(gomodel.GoType{Name: "string"}, gomodel.GoType{Name: "any"}),
 			converted: "sglReadRaw(&row.Point, raw)", scanned: "sglScanConverted(&row.Point)", convertsOK: true},
-		{name: "a driver with no converter", reader: fixedReader{reading: ColumnReadAsIs},
-			rawType: sqlmodel.GoType{Name: "any"}, scanned: "&row.Point"},
+		{name: "a driver with no converter", reader: fixedReader(ColumnReadAsIs),
+			rawType: gomodel.GoType{Name: "any"}, scanned: "&row.Point"},
 	}
 
 	for _, testCase := range testCases {
@@ -600,7 +586,7 @@ func TestEmissionReadsARawColumnThroughTheDriversConverter(t *testing.T) {
 			} else {
 				require.Equal(t, testCase.converted, renderExpression(t, converted))
 			}
-			require.Equal(t, testCase.scanned, renderExpression(t, emission.ConvertingScan(destination)))
+			require.Equal(t, testCase.scanned, renderExpression(t, emission.ConvertingScan(destination, gomodel.GoType{}, nil)))
 		})
 	}
 }
@@ -621,9 +607,13 @@ func TestBindFormWritesRunTimePlaceholdersInAFormThatBindsByPosition(t *testing.
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
 
-			emission := renderingEmission(renderingInfo(testCase.execution, dollarForm), emitkit.ListExpand, nil)
+			emission := renderingEmission(renderingInfo(testCase.execution, dollarForm), emitkit.ListExpand, Capabilities{})
 
 			require.Equal(t, testCase.want, emission.BindForm())
 		})
 	}
+}
+
+func (namedStructResolver) Override(*sqlmodel.TypeDeclaration, *sqlmodel.SQLType) *gomodel.GoType {
+	return nil
 }

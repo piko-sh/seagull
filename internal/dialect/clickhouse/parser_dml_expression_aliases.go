@@ -138,8 +138,8 @@ func replaceOutputAliases(analysis *ast.RawQueryAnalysis, aliases []string, valu
 	}
 }
 
-// aliasStandIn returns what a reference to a WITH name stands for: the expression it
-// names, where the parser kept it, or a value of unknown type.
+// aliasStandIn returns what a reference to a WITH name stands for, either the expression
+// it names, where the parser kept it, or else a value of unknown type.
 //
 // Takes name (string) which is the name.
 // Takes values (map[string]ast.Expression) which maps names to kept expressions.
@@ -221,8 +221,8 @@ func replaceAliasReferences(expression ast.Expression, aliases []string) ast.Exp
 }
 
 // replaceLambdaAliasReferences returns a lambda with the references to the names
-// replaced: in its bindings, which the enclosing query gives, every name; in its body,
-// every name none of its parameters shadows.
+// replaced. In its bindings, which the enclosing query gives, every name is replaced, and
+// in its body every name none of its parameters shadows.
 //
 // Takes lambda (*ast.LambdaExpression) which is the lambda, whose own nodes are not
 // changed.

@@ -19,14 +19,16 @@ A query like this becomes a method taking a context and an ID and returning a ty
 
 ## Three ways to use Seagull
 
+The same analysis sits behind three entry points, so pick the one that matches where you work.
+
 - Use `sgl` to generate packages, check SQL in CI, inspect schemas and run migrations.
 - Call the Go library from a build tool, editor or framework.
 - Use the browser playground to inspect SQL and generated Go before adding a tool to a project.
 
-Generating code normally needs no running database. Running that code does need the relevant driver and a database. Live introspection also needs a database connection. Generated queries do not require the Seagull generator at runtime; an application that embeds migrations deliberately links the smaller migration runtime.
+Generating code normally needs no running database, although running that code needs the relevant driver and a database, and live introspection needs a connection too. Generated queries do not require the Seagull generator at runtime, and an application that embeds migrations links only the smaller migration runtime.
 
 ## Choose a starting point
 
 Start with [installation](install.md), then [your first query](../tutorials/01-first-query.md). Already using Seagull? Browse [task guides](../how-to/index.md) or the [reference](../reference/index.md). For the design, read [from SQL to Go](../explanation/from-sql-to-go.md).
 
-Seagull began inside Piko and now works independently. Piko's bridge retains its `piko.` directives and framework settings; standalone projects use `sgl.` comments and Seagull configuration. If you are working inside Piko, start with its database guides for the framework's connection and build workflow. Seagull is in alpha: pin the tool version and read [compatibility](../reference/compatibility.md) before upgrading.
+Standalone projects use `sgl.` directives and `sgl.yaml`. Inside Piko, the framework uses its own `piko.` directives and settings, so start with Piko's database guides. Seagull is in alpha, so pin the tool version.

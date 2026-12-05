@@ -109,9 +109,10 @@ func TestQueriesWrittenAlikeAreToldApartByACommentLine(t *testing.T) {
 			t.Parallel()
 
 			info := renderingInfo(dollarForm, dollarForm)
-			info.CommentPrefix = cmp.Or(testCase.comments, "--")
-			emission := renderingEmission(info, emitkit.ListExpand, nil, testCase.queries...)
+			info.Comments.LinePrefix = cmp.Or(testCase.comments, "--")
+			emission := renderingEmission(info, emitkit.ListExpand, Capabilities{}, testCase.queries...)
 			emission.Request.Style.QueryNames = emit.QueryNames{Enabled: testCase.lookup, File: "query_names.go", Function: "QueryName"}
+			emission = mustPlan(emission.Request, emission.Driver)
 
 			rendered := make(map[string]string, len(testCase.queries))
 			for _, query := range testCase.queries {
@@ -130,9 +131,10 @@ func TestACommentLineMovesTheMarksTheGeneratedCodeEditsAt(t *testing.T) {
 	first, second := lookupQuery(), lookupQuery()
 	second.Name = "ListUsers"
 	info := renderingInfo(dollarForm, dollarForm)
-	info.CommentPrefix = "--"
-	emission := renderingEmission(info, emitkit.ListExpand, nil, first, second)
+	info.Comments.LinePrefix = "--"
+	emission := renderingEmission(info, emitkit.ListExpand, Capabilities{}, first, second)
 	emission.Request.Style.QueryNames = emit.QueryNames{Enabled: true, File: "query_names.go", Function: "QueryName"}
+	emission = mustPlan(emission.Request, emission.Driver)
 
 	plain, err := emission.Query(first, goast.NewImportTracker())
 	require.NoError(t, err)

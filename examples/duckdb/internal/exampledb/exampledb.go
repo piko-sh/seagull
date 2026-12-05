@@ -51,8 +51,8 @@ const (
 	// migrationsDirectory is where every example keeps its migrations.
 	migrationsDirectory = "db/migrations"
 
-	// outputPermissions is the mode -update creates a missing output.txt with; an existing
-	// one keeps its own.
+	// outputPermissions is the mode -update creates a missing output.txt with, and an
+	// existing one keeps its own.
 	outputPermissions = 0o600
 )
 
@@ -131,8 +131,8 @@ func MatchOutput(t testing.TB, got string) {
 
 // checkLeaks fails the test when a goroutine is still running once the test and its
 // clean-ups have finished. The first helper a test calls registers the check, before the
-// clean-ups that close what the helpers open, so it runs after them; later calls in the
-// same test do nothing.
+// clean-ups that close what the helpers open, so it runs after them, and later calls in
+// the same test do nothing.
 //
 // Takes t (testing.TB) which is the test.
 func checkLeaks(t testing.TB) {

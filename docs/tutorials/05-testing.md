@@ -1,7 +1,7 @@
 ---
 title: Test your data layer
-description: Prove that the task application rolls back a failed transaction. The
-  test will assert both the returned error and the surviving data.
+description: Prove that the task application rolls back a failed transaction, with a
+  test that asserts both the returned error and the surviving data.
 section: Tutorials
 subsection: Build a task application
 order: 50
@@ -9,15 +9,15 @@ order: 50
 
 # Test your data layer
 
-Prove that a failed transaction leaves the task table unchanged. The test will check both the error and the surviving data.
+In this lesson we will prove that a failed transaction leaves the task table unchanged. Our test will check both the error and the data that survives.
 
 ## Starting point
 
-Continue in the practice application after [migrations](04-migrations.md).
+We continue in the practice application after [evolving the database](04-migrations.md).
 
 ## Step 1: Define the failure
 
-Add `"errors"` to the imports in `main.go`:
+We will start a transaction, insert a task inside it and then return an error, which should undo the insert. Add `"errors"` to the imports in `main.go`:
 
 ```go
 "errors"
@@ -43,7 +43,7 @@ Append this code before the final `return nil` in `run`:
 	fmt.Fprintln(out, "tasks after rollback:", len(tasks))
 ```
 
-The callback inserts a second task, then returns `stop`. `RunInTx` rolls the transaction back. The caller checks that error and counts tasks through the outer connection.
+The callback inserts a second task, then returns `stop`, so `RunInTx` rolls the transaction back. The caller checks for that error and counts the tasks through the outer connection. Run the application:
 
 ```sh
 go run .
@@ -58,11 +58,11 @@ priority: 1
 tasks after rollback: 1
 ```
 
-Only the original task remains.
+Notice that only the original task remains.
 
 ## Step 2: Check it in a test
 
-Create `main_test.go`:
+A Go test can run the same code against its own temporary database. Create `main_test.go`:
 
 ```go
 package main
@@ -92,7 +92,7 @@ func TestRollback(t *testing.T) {
 }
 ```
 
-The temporary database keeps each test independent. If the callback returns the wrong error, `run` fails. If the inserted task survives, the final assertion fails.
+The temporary database keeps each test independent. If the callback returns the wrong error, `run` fails. If the inserted task survives, the final assertion fails. Run the test, which should pass:
 
 ```sh
 go test . -count=1
@@ -100,7 +100,7 @@ go test . -count=1
 
 ## Step 3: See the test fail
 
-Inside the callback, replace `return stop` with `return nil`:
+To be sure the test can catch a real mistake, we will break the rollback on purpose. Inside the callback, replace `return stop` with `return nil`:
 
 ```go
 return nil // commit for this experiment
@@ -112,20 +112,22 @@ Run the test again:
 go test . -count=1
 ```
 
-Its failure includes:
+This time the test fails, and its output includes this line:
 
 ```text
 expected rollback error
 ```
 
-A successful callback committed the transaction instead of requesting rollback. Restore the original return:
+A callback that succeeds commits the transaction instead of rolling it back. Restore the original return:
 
 ```go
 return stop
 ```
 
+Run the test once more, and it passes again:
+
 ```sh
 go test . -count=1
 ```
 
-Continue with [CI checks](06-ci.md). Use the same approach against your production database when testing behaviour that differs between engines.
+We have a test that catches a broken rollback, and the following lesson adds the checks that [keep SQL and Go in step](06-ci.md). When behaviour differs between engines, the same kind of test can run against the engine you use in production.

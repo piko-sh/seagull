@@ -1,0 +1,87 @@
+[
+  {
+    "Code": "Q001",
+    "Column": 12,
+    "EndColumn": 16,
+    "EndLine": 5,
+    "Filename": "system_columns.sql",
+    "Line": 5,
+    "Message": "unknown column \"xmin\"",
+    "Origin": "query",
+    "Severity": "warning",
+    "Subject": {
+      "Kind": "column",
+      "Name": "xmin",
+      "Reason": "unknown"
+    },
+    "Suggestion": "check the spelling, and check that a migration creates it"
+  },
+  {
+    "Code": "Q001",
+    "Column": 12,
+    "EndColumn": 16,
+    "EndLine": 8,
+    "Filename": "system_columns.sql",
+    "Line": 8,
+    "Message": "unknown column \"cmin\"",
+    "Origin": "query",
+    "Severity": "warning",
+    "Subject": {
+      "Kind": "column",
+      "Name": "cmin",
+      "Reason": "unknown"
+    },
+    "Suggestion": "check the spelling, and check that a migration creates it"
+  },
+  {
+    "Code": "Q001",
+    "Column": 12,
+    "EndColumn": 16,
+    "EndLine": 11,
+    "Filename": "system_columns.sql",
+    "Line": 11,
+    "Message": "unknown column \"xmax\"",
+    "Origin": "query",
+    "Severity": "warning",
+    "Subject": {
+      "Kind": "column",
+      "Name": "xmax",
+      "Reason": "unknown"
+    },
+    "Suggestion": "check the spelling, and check that a migration creates it"
+  },
+  {
+    "Code": "Q001",
+    "Column": 12,
+    "EndColumn": 16,
+    "EndLine": 14,
+    "Filename": "system_columns.sql",
+    "Line": 14,
+    "Message": "unknown column \"cmax\"",
+    "Origin": "query",
+    "Severity": "warning",
+    "Subject": {
+      "Kind": "column",
+      "Name": "cmax",
+      "Reason": "unknown"
+    },
+    "Suggestion": "check the spelling, and check that a migration creates it"
+  },
+  {
+    "Code": "Q001",
+    "Column": 25,
+    "EndColumn": 29,
+    "EndLine": 17,
+    "Filename": "system_columns.sql",
+    "Line": 17,
+    "Message": "unknown column \"ctid\"",
+    "Origin": "query",
+    "Severity": "warning",
+    "Subject": {
+      "Kind": "column",
+      "Name": "ctid",
+      "Reason": "unknown"
+    },
+    "Suggestion": "id"
+  }
+]

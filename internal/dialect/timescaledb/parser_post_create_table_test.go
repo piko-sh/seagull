@@ -36,11 +36,11 @@ func TestCreateTable_PlainNoLift(t *testing.T) {
 	statements, err := engine.ParseStatements(t.Context(), `CREATE TABLE widgets (id BIGINT, name TEXT)`)
 	require.NoError(t, err)
 
-	mutation, err := engine.ApplyDDL(t.Context(), statements[0])
+	mutation, err := engine.ApplyDDL(t.Context(), nil, statements[0])
 	require.NoError(t, err)
 	require.NotNil(t, mutation)
-	assert.Equal(t, ast.MutationCreateTable, mutation.Kind)
-	assert.Empty(t, mutation.EngineSpecific["TIMESCALE_HYPERTABLE"])
+	assert.Equal(t, ast.MutationCreateTable, mutation.Kind())
+	assert.Empty(t, mutation.CreatedTable().EngineSpecific["TIMESCALE_HYPERTABLE"])
 }
 
 func TestCreateTable_WithTsdbHypertableBareActivator(t *testing.T) {
@@ -51,12 +51,13 @@ func TestCreateTable_WithTsdbHypertableBareActivator(t *testing.T) {
 	statements, err := engine.ParseStatements(t.Context(), sql)
 	require.NoError(t, err)
 
-	mutation, err := engine.ApplyDDL(t.Context(), statements[0])
+	mutation, err := engine.ApplyDDL(t.Context(), nil, statements[0])
 	require.NoError(t, err)
 	require.NotNil(t, mutation)
-	assert.Equal(t, ast.MutationCreateTable, mutation.Kind)
-	assert.Equal(t, "readings", mutation.TableName)
-	assert.Equal(t, "true", mutation.EngineSpecific["TIMESCALE_HYPERTABLE"])
+	assert.Equal(t, ast.MutationCreateTable, mutation.Kind())
+	table := mutation.CreatedTable()
+	assert.Equal(t, "readings", table.Table.Name)
+	assert.Equal(t, "true", table.EngineSpecific["TIMESCALE_HYPERTABLE"])
 }
 
 func TestCreateTable_WithTsdbHypertableFullForm(t *testing.T) {
@@ -68,14 +69,15 @@ func TestCreateTable_WithTsdbHypertableFullForm(t *testing.T) {
 	statements, err := engine.ParseStatements(t.Context(), sql)
 	require.NoError(t, err)
 
-	mutation, err := engine.ApplyDDL(t.Context(), statements[0])
+	mutation, err := engine.ApplyDDL(t.Context(), nil, statements[0])
 	require.NoError(t, err)
 	require.NotNil(t, mutation)
-	assert.Equal(t, ast.MutationCreateTable, mutation.Kind)
-	assert.Equal(t, "true", mutation.EngineSpecific["TIMESCALE_HYPERTABLE"])
+	assert.Equal(t, ast.MutationCreateTable, mutation.Kind())
+	table := mutation.CreatedTable()
+	assert.Equal(t, "true", table.EngineSpecific["TIMESCALE_HYPERTABLE"])
 
-	assert.Equal(t, "ts", mutation.EngineSpecific["TIMESCALE_TIME_COLUMN"])
-	assert.Equal(t, "1 day", mutation.EngineSpecific["TIMESCALE_CHUNK_TIME_INTERVAL"])
+	assert.Equal(t, "ts", table.EngineSpecific["TIMESCALE_TIME_COLUMN"])
+	assert.Equal(t, "1 day", table.EngineSpecific["TIMESCALE_CHUNK_TIME_INTERVAL"])
 }
 
 func TestCreateTable_WithTimescaledbHypertableForm(t *testing.T) {
@@ -87,13 +89,14 @@ func TestCreateTable_WithTimescaledbHypertableForm(t *testing.T) {
 	statements, err := engine.ParseStatements(t.Context(), sql)
 	require.NoError(t, err)
 
-	mutation, err := engine.ApplyDDL(t.Context(), statements[0])
+	mutation, err := engine.ApplyDDL(t.Context(), nil, statements[0])
 	require.NoError(t, err)
 	require.NotNil(t, mutation)
-	assert.Equal(t, "true", mutation.EngineSpecific["TIMESCALE_HYPERTABLE"])
-	assert.Equal(t, "ts", mutation.EngineSpecific["TIMESCALE_TIME_COLUMN"])
-	assert.Equal(t, "device_id", mutation.EngineSpecific["TIMESCALE_SEGMENTBY"])
-	assert.Equal(t, "true", mutation.EngineSpecific["TIMESCALE_COLUMNSTORE_ENABLED"])
+	table := mutation.CreatedTable()
+	assert.Equal(t, "true", table.EngineSpecific["TIMESCALE_HYPERTABLE"])
+	assert.Equal(t, "ts", table.EngineSpecific["TIMESCALE_TIME_COLUMN"])
+	assert.Equal(t, "device_id", table.EngineSpecific["TIMESCALE_SEGMENTBY"])
+	assert.Equal(t, "true", table.EngineSpecific["TIMESCALE_COLUMNSTORE_ENABLED"])
 }
 
 func TestCreateTable_WithUnrelatedRelopt(t *testing.T) {
@@ -104,11 +107,11 @@ func TestCreateTable_WithUnrelatedRelopt(t *testing.T) {
 	statements, err := engine.ParseStatements(t.Context(), sql)
 	require.NoError(t, err)
 
-	mutation, err := engine.ApplyDDL(t.Context(), statements[0])
+	mutation, err := engine.ApplyDDL(t.Context(), nil, statements[0])
 	require.NoError(t, err)
 	require.NotNil(t, mutation)
-	assert.Equal(t, ast.MutationCreateTable, mutation.Kind)
-	assert.Empty(t, mutation.EngineSpecific["TIMESCALE_HYPERTABLE"])
+	assert.Equal(t, ast.MutationCreateTable, mutation.Kind())
+	assert.Empty(t, mutation.CreatedTable().EngineSpecific["TIMESCALE_HYPERTABLE"])
 }
 
 func TestCreateTableHypertableOptionsAreLiftedFromTheStorageParameters(t *testing.T) {
@@ -158,7 +161,7 @@ func TestCreateTableHypertableOptionsAreLiftedFromTheStorageParameters(t *testin
 			mutation := applyOne(t, timescaledb.New(), testCase.sql)
 
 			lifted := map[string]string{}
-			for key, value := range mutation.EngineSpecific {
+			for key, value := range mutation.CreatedTable().EngineSpecific {
 				if strings.HasPrefix(key, "TIMESCALE_") {
 					lifted[key] = value
 				}

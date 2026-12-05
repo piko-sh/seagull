@@ -72,7 +72,8 @@ func newParenthesisGroups(tokens []token) *parenthesisGroups {
 	return groups
 }
 
-// record notes the group open at a position: the top of the open stack and its commas.
+// record notes the group open at a position, the innermost one on the open stack, and
+// that group's comma count.
 //
 // Takes position (int) which is the token position.
 // Takes openStack ([]int) which holds the indexes of the "(" still open, innermost last.
@@ -86,7 +87,7 @@ func (g *parenthesisGroups) record(position int, openStack, commaStack []int) {
 	g.commas[position] = commaStack[len(commaStack)-1]
 }
 
-// opening returns the "(" of the innermost group open at a position; for a ")" that is
+// opening returns the "(" of the innermost group open at a position. For a ")" that is
 // the "(" it closes.
 //
 // Takes position (int) which is the token position.
@@ -101,8 +102,8 @@ func (g *parenthesisGroups) opening(position int) int {
 }
 
 // commaCount returns how many commas of the innermost group open at a position come
-// before it at the group's own level: the 0-based argument slot of a call argument there,
-// or for a ")" one less than the call's argument count.
+// before it at the group's own level. This is the 0-based argument slot of a call
+// argument there, or for a ")" one less than the call's argument count.
 //
 // Takes position (int) which is the token position.
 //
@@ -121,6 +122,7 @@ func (g *parenthesisGroups) commaCount(position int) int {
 // enclosing-LIKE lookups in constant time.
 func (p *parser) parenthesisScanIndex() *dialectkit.ParenthesisScanIndex {
 	if p.parenthesisIndex == nil {
+		p.indexedTokens += len(p.Tokens)
 		p.parenthesisIndex = dialectkit.NewParenthesisScanIndex(len(p.Tokens), p.classifyScanToken)
 	}
 	return p.parenthesisIndex
@@ -132,6 +134,7 @@ func (p *parser) parenthesisScanIndex() *dialectkit.ParenthesisScanIndex {
 // Returns *parenthesisGroups which answers group lookups in constant time.
 func (p *parser) parenthesisGroups() *parenthesisGroups {
 	if p.groups == nil {
+		p.indexedTokens += len(p.Tokens)
 		p.groups = newParenthesisGroups(p.Tokens)
 	}
 	return p.groups
@@ -149,6 +152,7 @@ func (p *parser) parenthesisGroups() *parenthesisGroups {
 // position is out of range.
 func (p *parser) castTypeStop(position int) int {
 	if p.castTypeStops == nil {
+		p.indexedTokens += len(p.Tokens)
 		stops := make([]int, len(p.Tokens)+1)
 		next := -1
 		stops[len(p.Tokens)] = next
@@ -193,7 +197,7 @@ func (p *parser) likeOperatorColumn(likePosition int) *ast.ColumnReference {
 //
 // Takes index (int) which is the token's position.
 //
-// Returns dialectkit.TokenClass which is the token's role; clause boundaries take
+// Returns dialectkit.TokenClass which is the token's role, where clause boundaries take
 // precedence over pattern operators.
 func (p *parser) classifyScanToken(index int) dialectkit.TokenClass {
 	current := p.Tokens[index]

@@ -40,8 +40,8 @@ func (c *Catalogue) Key(name string) string {
 }
 
 // SchemaNamesFor returns, in order, the keys of the schemas a reference qualified by
-// schema is looked up in: the named schema alone, or every schema on the search path when
-// the reference is unqualified.
+// schema is looked up in. That is the named schema alone, or every schema on the search
+// path when the reference is unqualified.
 //
 // Takes schema (string) which is the reference's canonical schema qualifier, or empty.
 //
@@ -63,8 +63,8 @@ func (c *Catalogue) SchemaNamesFor(schema string) []string {
 	return names
 }
 
-// LookupSchema returns the first schema a reference qualified by schema resolves to: the
-// named schema, or the first schema on the search path the catalogue holds.
+// LookupSchema returns the first schema a reference qualified by schema resolves to,
+// which is the named schema, or the first schema on the search path the catalogue holds.
 //
 // Takes schema (string) which is the reference's canonical schema qualifier, or empty.
 //
@@ -133,8 +133,9 @@ func (c *Catalogue) LookupSequence(schema, name string) *Sequence {
 }
 
 // FunctionsOnPath yields, in lookup order, each schema a function reference resolves
-// through together with that schema's overloads of the function: the named schema alone
-// for a qualified reference, or each schema on the search path for an unqualified one.
+// through together with that schema's overloads of the function. The schemas are the
+// named schema alone for a qualified reference, or each schema on the search path for an
+// unqualified one.
 //
 // Schema and function names are both keyed through Key, as the catalogue files them, so a
 // quoted mixed-case name and the unquoted name it differs from by case find different
@@ -181,7 +182,7 @@ func (c *Catalogue) OnSearchPath(schema string) bool {
 
 // FindColumn finds a table or view column using schema search and identifier rules.
 //
-// Tables take precedence over views; unqualified names use the first matching schema on
+// Tables take precedence over views. Unqualified names use the first matching schema on
 // the search path.
 //
 // The returned pointer aliases the underlying slice element, so callers can mutate the
@@ -217,25 +218,40 @@ func (c *Catalogue) FindColumn(schema, tableName, columnName string) *Column {
 // Qualified names use their schema. Other names follow the search path, then the
 // remaining schemas. Domains resolve to their underlying value type.
 //
-// Takes sqlType (SQLType) which is the type to resolve; one whose category is known is
+// Takes sqlType (SQLType) which is the type to resolve. One whose category is known is
 // returned unchanged.
 //
 // Returns SQLType which is the domain's value type, or the enum or composite type the
 // name names, with its schema, values and unqualified name, or sqlType unchanged when
 // nothing matches. The values are a copy, so changing them leaves the enum alone.
 func (c *Catalogue) ResolveNamedType(sqlType SQLType) SQLType {
+	return RowTypeRelations(0).ResolveNamedType(c, sqlType)
+}
+
+// ResolveNamedType resolves a named SQL type, consulting relation row types at the same
+// search-path position as other types when this dialect permits them.
+//
+// Takes c (*Catalogue) which holds the schemas to search, and nil leaves sqlType
+// unchanged.
+// Takes sqlType (SQLType) which is the type to resolve, and one whose category is known
+// is returned unchanged.
+//
+// Returns SQLType which is the range, domain value, enum or composite type the name
+// names, or sqlType unchanged when nothing matches.
+func (kinds RowTypeRelations) ResolveNamedType(c *Catalogue, sqlType SQLType) SQLType {
 	if c == nil || sqlType.Category != TypeCategoryUnknown || sqlType.EngineName == "" {
 		return sqlType
 	}
-	schema, name := sqlType.Schema, sqlType.EngineName
-	if qualifier, unqualified, found := strings.CutLast(name, "."); schema == "" && found && qualifier != "" && unqualified != "" {
-		schema, name = qualifier, unqualified
-	}
+	schema, name := typeNameParts(sqlType.Schema, sqlType.EngineName)
 	key := c.Key(name)
 	for _, schemaName := range c.typeSchemaOrder(schema) {
 		found := c.Schemas[schemaName]
 		if found == nil {
 			continue
+		}
+		if r := found.RangeTypes[key]; r != nil {
+			sqlType.Category, sqlType.Schema, sqlType.EngineName = TypeCategoryRange, found.Name, r.Name
+			return sqlType
 		}
 		if domain := found.Domains[key]; domain != nil {
 			valueType := domain.ValueType()
@@ -249,35 +265,81 @@ func (c *Catalogue) ResolveNamedType(sqlType SQLType) SQLType {
 			sqlType.EngineName = name
 			return sqlType
 		}
-		if found.CompositeTypes[key] != nil {
-			sqlType.Category = TypeCategoryComposite
-			sqlType.Schema = found.Name
-			sqlType.EngineName = name
+		if found.CompositeTypes[key] != nil || kinds.visibleRowType(c, found, schema, key) {
+			sqlType.Category, sqlType.Schema, sqlType.EngineName = TypeCategoryComposite, found.Name, name
 			return sqlType
 		}
 	}
 	return sqlType
 }
 
-// LookupDomain returns the domain a type name names: in the named schema, or, for an
-// unqualified name, along the search path and then in the other schemas in name order, as
-// ResolveNamedType looks a type up.
+// typeNameParts accepts both the separate and combined forms supplied by dialects.
+//
+// Takes schema (string) which is the separate qualifier, or empty.
+// Takes name (string) which is the type name, possibly qualified with a dot.
+//
+// Returns qualifier (string) which is schema, or the part of name before its last dot
+// when schema is empty.
+// Returns identifier (string) which is the unqualified type name.
+func typeNameParts(schema, name string) (qualifier, identifier string) {
+	if qualifier, unqualified, found := strings.CutLast(name, "."); schema == "" && found && qualifier != "" && unqualified != "" {
+		return qualifier, unqualified
+	}
+	return schema, name
+}
+
+// visibleRowType finds the row descriptor at a written qualifier or on the search path. A
+// relation in an unrelated schema cannot own a bare type name.
+//
+// Takes c (*Catalogue) which supplies the search path.
+// Takes owner (*Schema) which is the schema to look in.
+// Takes qualifier (string) which is the written schema qualifier, or empty.
+// Takes key (string) which is the folded type name.
+//
+// Returns bool which is true when owner has a relation row type named key that the name
+// can refer to.
+func (kinds RowTypeRelations) visibleRowType(c *Catalogue, owner *Schema, qualifier, key string) bool {
+	_, exists := kinds.Columns(owner, key)
+	return exists && (qualifier != "" || c.OnSearchPath(owner.Name))
+}
+
+// LookupDomain returns the domain a type name names. It looks in the named schema, or,
+// for an unqualified name, along the search path and then in the other schemas in name
+// order, as ResolveNamedType looks a type up.
 //
 // Takes schema (string) which is the name's schema qualifier, or empty.
 // Takes name (string) which is the domain's name.
 //
 // Returns *Domain which is the domain, or nil when there is none.
 func (c *Catalogue) LookupDomain(schema, name string) *Domain {
+	return RowTypeRelations(0).LookupDomain(c, schema, name)
+}
+
+// LookupDomain resolves a column domain unless an earlier relation row type owns its
+// name.
+//
+// Takes c (*Catalogue) which holds the schemas to search, and nil finds nothing.
+// Takes schema (string) which is the name's schema qualifier, or empty.
+// Takes name (string) which is the domain's name.
+//
+// Returns *Domain which is the domain, or nil when there is none or a relation row type
+// owns the name first.
+func (kinds RowTypeRelations) LookupDomain(c *Catalogue, schema, name string) *Domain {
 	if c == nil {
 		return nil
 	}
-	if qualifier, unqualified, found := strings.CutLast(name, "."); schema == "" && found && qualifier != "" && unqualified != "" {
-		schema, name = qualifier, unqualified
-	}
+	schema, name = typeNameParts(schema, name)
 	key := c.Key(name)
 	for _, schemaName := range c.typeSchemaOrder(schema) {
-		if found := c.Schemas[schemaName]; found != nil && found.Domains[key] != nil {
+		found := c.Schemas[schemaName]
+		if found == nil {
+			continue
+		}
+		if found.Domains[key] != nil {
 			return found.Domains[key]
+		}
+		if kinds.visibleRowType(c, found, schema, key) {
+			return nil
 		}
 	}
 	return nil
@@ -306,9 +368,9 @@ func (c *Catalogue) distinctSchemaNamesFor(schema string) []string {
 	return distinct
 }
 
-// typeSchemaOrder returns the keys of the schemas a type name is looked up in, in order:
-// the named schema alone, or the search path followed by every other schema in name
-// order.
+// typeSchemaOrder returns, in order, the keys of the schemas a type name is looked up in,
+// which are the named schema alone, or the search path followed by every other schema in
+// name order.
 //
 // Takes schema (string) which is the type's schema qualifier, or empty.
 //
@@ -326,7 +388,7 @@ func (c *Catalogue) typeSchemaOrder(schema string) []string {
 	return order
 }
 
-// ValueType returns the type of the domain's values: its base type, wrapped in an array
+// ValueType returns the type of the domain's values, its base type wrapped in an array
 // type once for each of its array dimensions.
 //
 // Returns SQLType which is the value type.
@@ -334,4 +396,55 @@ func (d *Domain) ValueType() SQLType {
 	column := NewColumn(d.Name, d.BaseType, !d.NotNull)
 	column.ArrayDimensions = d.ArrayDimensions
 	return column.ValueType()
+}
+
+// OriginColumn finds the catalogue column supplying a projected value.
+//
+// Takes origin (ColumnOrigin) which identifies the supplying column.
+//
+// Returns *Column which is nil when no catalogue column supplies the value.
+func (c *Catalogue) OriginColumn(origin ColumnOrigin) *Column {
+	if origin.Table.Name == "" || origin.Column == "" {
+		return nil
+	}
+	return c.FindColumn(origin.Table.Schema, origin.Table.Name, origin.Column)
+}
+
+// RelationColumns yields each table and view's declared columns, in schema and name
+// order. Nil entries from schema sources are skipped.
+//
+// Returns iter.Seq2[TableName, []Column] which yields relation names and column slices.
+func (c *Catalogue) RelationColumns() iter.Seq2[TableName, []Column] {
+	return func(yield func(TableName, []Column) bool) {
+		if c == nil {
+			return
+		}
+		for _, key := range slices.Sorted(maps.Keys(c.Schemas)) {
+			schema := c.Schemas[key]
+			if schema != nil && !schema.yieldColumns(cmp.Or(schema.Name, key), yield) {
+				return
+			}
+		}
+	}
+}
+
+// yieldColumns visits a schema's tables followed by its views.
+//
+// Takes schemaName (string) which names the schema being visited.
+// Takes yield (func(TableName, []Column) bool) which visits a relation and its columns
+// and returns false to stop.
+//
+// Returns bool which reports whether every relation was visited without an early stop.
+func (s *Schema) yieldColumns(schemaName string, yield func(TableName, []Column) bool) bool {
+	for _, key := range slices.Sorted(maps.Keys(s.Tables)) {
+		if t := s.Tables[key]; t != nil && !yield(TableName{Schema: schemaName, Name: cmp.Or(t.Name, key)}, t.Columns) {
+			return false
+		}
+	}
+	for _, key := range slices.Sorted(maps.Keys(s.Views)) {
+		if v := s.Views[key]; v != nil && !yield(TableName{Schema: schemaName, Name: cmp.Or(v.Name, key)}, v.Columns) {
+			return false
+		}
+	}
+	return true
 }

@@ -68,6 +68,10 @@ const (
 	// StageMigrateDown covers rolling migrations back.
 	StageMigrateDown Stage = "migrate.down"
 
+	// StageMigrateTo covers bringing the database to a target version, rolling back and
+	// applying under one lock.
+	StageMigrateTo Stage = "migrate.to"
+
 	// StageMigrateStatus covers reporting the state of every migration.
 	StageMigrateStatus Stage = "migrate.status"
 
@@ -99,8 +103,6 @@ type nopObserver struct{}
 
 // Start returns ctx unchanged and an end function that does nothing.
 //
-// Takes ctx (context.Context) which is returned as is.
-//
 // Returns context.Context which is ctx.
 // Returns func(err error) which ignores its argument.
 func (nopObserver) Start(ctx context.Context, _ Stage, _ ...slog.Attr) (context.Context, func(err error)) {
@@ -115,14 +117,15 @@ type guardedObserver struct {
 }
 
 // Start forwards to the host's ObserverPort. A panic in its Start is recovered and
-// logged, and the stage runs unobserved; a nil context or end function falls back to ctx
-// and a no-op; a panic in its end function is recovered and logged.
+// logged, and the stage runs unobserved.
 //
-// Takes ctx (context.Context) which is the context the stage runs under.
+// A nil context or end function falls back to ctx and a no-op, and a panic in its end
+// function is recovered and logged.
+//
 // Takes stage (Stage) which names the work.
 // Takes attrs (...slog.Attr) which describe the work.
 //
-// Returns context.Context which the stage runs under: the observer's, or ctx.
+// Returns context.Context which the stage runs under, either the observer's or ctx.
 // Returns func(err error) which ends the stage and never panics.
 func (g guardedObserver) Start(ctx context.Context, stage Stage, attrs ...slog.Attr) (context.Context, func(err error)) {
 	stageContext, end := g.startRecovered(ctx, stage, attrs)
@@ -138,7 +141,6 @@ func (g guardedObserver) Start(ctx context.Context, stage Stage, attrs ...slog.A
 // startRecovered calls the host's Start, turning a panic into an unobserved stage. The
 // panic is logged once at warning level, with its stack, through the logger ctx carries.
 //
-// Takes ctx (context.Context) which is the context the stage runs under.
 // Takes stage (Stage) which names the work.
 // Takes attrs ([]slog.Attr) which describe the work.
 //
@@ -171,10 +173,9 @@ func Discard() ObserverPort {
 
 // ContextWithObserver returns a copy of ctx carrying observer.
 //
-// Passing a nil observer returns ctx unchanged.
-//
-// Takes ctx (context.Context) which is the parent context; nil starts from
+// Passing a nil observer returns ctx unchanged, and a nil ctx starts from
 // context.Background.
+//
 // Takes observer (ObserverPort) which receives the stages run under the returned context.
 //
 // Returns context.Context which carries the observer.
@@ -190,17 +191,27 @@ func ContextWithObserver(ctx context.Context, observer ObserverPort) context.Con
 	return context.WithValue(ctx, observerContextKey{}, observer)
 }
 
-// From returns the ObserverPort to report a stage run under ctx to: Discard() when ctx
-// carries none, and otherwise a guard around the attached ObserverPort.
+// Attached reports whether the context carries a host observer. Parallel stages preserve
+// the sequential order of its callbacks.
+//
+// Returns bool which reports whether an observer is bound to the context.
+func Attached(ctx context.Context) bool {
+	if ctx == nil {
+		return false
+	}
+	observer, ok := ctx.Value(observerContextKey{}).(ObserverPort)
+	return ok && observer != nil
+}
+
+// From returns the ObserverPort to report a stage run under ctx to. That is Discard()
+// when ctx carries none, and otherwise a guard around the attached ObserverPort.
 //
 // The guard keeps a faulty ObserverPort from failing the stage it observes. A panic in
 // its Start or in the end function it returns is recovered and logged once at warning
 // level, with its stack, through the logger attached to the context, and the stage
 // carries on. A nil context or end function from its Start falls back to the stage's own
 // context and a no-op, so callers may always run `ctx, end :=
-// observe.From(ctx).Start(...)` and call end.
-//
-// Takes ctx (context.Context) which may be nil.
+// observe.From(ctx).Start(...)` and call end. A nil ctx is accepted.
 //
 // Returns ObserverPort which is never nil.
 func From(ctx context.Context) ObserverPort {

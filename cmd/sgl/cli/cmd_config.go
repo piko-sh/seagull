@@ -71,10 +71,10 @@ func (inv *invocation) printConfigSchema(arguments []string) int {
 // validateConfig loads a configuration file and checks it against this binary's dialects
 // and drivers.
 //
-// Takes arguments ([]string) which holds an optional path; the default is -c or the file
+// Takes arguments ([]string) which holds an optional path. The default is -c or the file
 // found by searching upwards.
 //
-// Returns int which is the exit status: 2 when the file is invalid.
+// Returns int which is the exit status, 2 when the file is invalid.
 func (inv *invocation) validateConfig(arguments []string) int {
 	flags := inv.newFlags("config validate", "config validate [path]")
 	positional, status, proceed := flags.parse(arguments)

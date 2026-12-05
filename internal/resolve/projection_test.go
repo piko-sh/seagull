@@ -86,7 +86,7 @@ func TestResolveProjectionReportsTheItemEachColumnCameFrom(t *testing.T) {
 	require.Empty(t, projection.Problems)
 	require.Len(t, projection.Columns, 5)
 	require.Equal(t, []int{0, 1, 1, 1, 2}, projection.Origins)
-	require.False(t, projection.ItemsWrapCount)
+	require.False(t, projection.ItemsShapeRows)
 }
 
 func TestResolveProjectionPlacesProblemsAtTheItem(t *testing.T) {
@@ -261,7 +261,7 @@ func TestResolveExpressionTypeKeepsTheProblemsOfOperandsToItself(t *testing.T) {
 
 	require.NoError(t, err)
 	require.Equal(t, "text", sqlType.EngineName)
-	require.Empty(t, resolver.takeNotices())
+	require.Empty(t, resolver.noted())
 }
 
 func TestResolveProjectionKeepsAProblemWithoutAPlaceUnplaced(t *testing.T) {
@@ -312,7 +312,7 @@ func TestResolveProjectionReportsItemsThatWrapTheCount(t *testing.T) {
 			raw := []ast.RawOutputColumn{{Name: "value", Expression: testCase.expression}}
 			projection := newProjectionResolver().ResolveProjection(t.Context(), raw, nil, setupTypeResolverScope())
 
-			require.Equal(t, testCase.expected, projection.ItemsWrapCount)
+			require.Equal(t, testCase.expected, projection.ItemsShapeRows)
 		})
 	}
 }

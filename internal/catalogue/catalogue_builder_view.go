@@ -21,11 +21,11 @@ package catalogue
 import (
 	"context"
 	"fmt"
-	"maps"
 	"slices"
 
 	"seagull.sh/seagull/internal/diag"
 	"seagull.sh/seagull/internal/diagbuild"
+	"seagull.sh/seagull/internal/dialect"
 	"seagull.sh/seagull/internal/dialect/ast"
 	"seagull.sh/seagull/internal/resolve"
 	"seagull.sh/seagull/internal/sqlmodel"
@@ -34,20 +34,61 @@ import (
 // applyCreateEnum adds a new enum type to the catalogue, unless the statement said IF NOT
 // EXISTS and the schema already holds a type of that name.
 //
-// Takes mutation (*ast.CatalogueMutation) which holds the enum name and values.
+// Takes mutation (*ast.CreateEnum) which holds the enum name and values.
+// Takes origin (sqlmodel.MigrationOrigin) which identifies the migration that declared
+// the object.
 //
-// Returns error (always nil).
-func (b *catalogueBuilder) applyCreateEnum(mutation *ast.CatalogueMutation) error {
-	schema := b.resolveSchema(mutation.SchemaName)
-	if b.keepsExistingType(schema, mutation) {
-		return nil
+// Returns error when a type of the name exists and the statement did not say IF NOT
+// EXISTS.
+func (b *catalogueBuilder) applyCreateEnum(mutation *ast.CreateEnum, origin sqlmodel.MigrationOrigin) error {
+	if protected := b.info.DDL.ReadOnlyEnumSchema; protected != "" {
+		if err := b.checkEnumCreationSchema(mutation.Type.Schema, protected); err != nil {
+			return err
+		}
 	}
-	schema.Enums[b.key(mutation.EnumName)] = &sqlmodel.Enum{
-		Name:    mutation.EnumName,
+	schema := b.resolveSchema(mutation.Type.Schema)
+	if taken, err := b.takenTypeName(schema, mutation.Type.Name, mutation.IfNotExists); taken {
+		return err
+	}
+	if err := b.claimEnumName(schema, mutation.Type.Name); err != nil {
+		if mutation.IfNotExists {
+			return nil
+		}
+		return err
+	}
+	array := b.availableArrayName(schema, mutation.Type.Name)
+	enum := &sqlmodel.Enum{
+		Name:    mutation.Type.Name,
 		Schema:  schema.Name,
-		Values:  mutation.EnumValues,
-		Origin:  mutation.Origin,
+		Values:  mutation.Values,
+		Array:   nil,
+		Origin:  origin,
 		Comment: "",
+	}
+	b.assignArray(schema, arrayOwner{member: nil, enum: enum}, array)
+	schema.Enums[b.key(mutation.Type.Name)] = enum
+	return nil
+}
+
+// checkEnumCreationSchema refuses a written or unambiguous first creation schema. A path
+// with an unknown earlier owner cannot place an enum in a read-only schema.
+//
+// Takes written (string) which is the enum's written schema, or empty.
+// Takes protected (string) which is the read-only schema.
+//
+// Returns error when the enum would be created in the protected schema, or when the
+// session search path leaves the creation schema uncertain.
+func (b *catalogueBuilder) checkEnumCreationSchema(written, protected string) error {
+	if written == "" {
+		path := b.catalogue.SearchPath
+		if len(path) != 0 && b.searchPaths.firstUnresolved() != 1 && b.sameName(path[0], protected) {
+			written = path[0]
+		} else if b.sameName(b.creationSchema(), protected) {
+			return refused(errUncertainTypePath, "cannot determine the creation schema on the session search path")
+		}
+	}
+	if b.sameName(written, protected) {
+		return fmt.Errorf("schema cannot be modified: %q", protected)
 	}
 	return nil
 }
@@ -59,17 +100,17 @@ func (b *catalogueBuilder) applyCreateEnum(mutation *ast.CatalogueMutation) erro
 // an error otherwise, as the database reports it. Every type that names the enum takes
 // its new values.
 //
-// Takes mutation (*ast.CatalogueMutation) which holds the values to add.
+// Takes mutation (*ast.AlterEnumAddValue) which holds the values to add.
 //
 // Returns error when the enum is not found, a value already exists or the placement's
 // anchor is not one of the enum's values.
-func (b *catalogueBuilder) applyAlterEnumAddValue(mutation *ast.CatalogueMutation) error {
-	enum, err := b.findEnum(mutation)
+func (b *catalogueBuilder) applyAlterEnumAddValue(mutation *ast.AlterEnumAddValue) error {
+	enum, err := b.findEnum(mutation.Type)
 	if err != nil {
 		return err
 	}
 	placement := mutation.Placement
-	for _, value := range mutation.EnumValues {
+	for _, value := range mutation.Values {
 		if slices.Contains(enum.Values, value) {
 			if mutation.IfNotExists {
 				continue
@@ -90,54 +131,57 @@ func (b *catalogueBuilder) applyAlterEnumAddValue(mutation *ast.CatalogueMutatio
 // findEnum finds the enum a mutation names, in the named schema or, for an unqualified
 // name, along the search path.
 //
-// Takes mutation (*ast.CatalogueMutation) which names the enum.
+// Takes name (sqlmodel.TableName) which identifies the enum on the search path.
 //
 // Returns *sqlmodel.Enum which is the enum.
 // Returns error when there is no such enum.
-func (b *catalogueBuilder) findEnum(mutation *ast.CatalogueMutation) (*sqlmodel.Enum, error) {
-	schema, _ := b.lookupType(mutation.SchemaName, mutation.EnumName)
+func (b *catalogueBuilder) findEnum(name sqlmodel.TableName) (*sqlmodel.Enum, error) {
+	schema, _ := b.lookupType(name.Schema, name.Name)
 	if schema != nil {
-		if enum := schema.Enums[b.key(mutation.EnumName)]; enum != nil {
+		if enum := schema.Enums[b.key(name.Name)]; enum != nil {
 			return enum, nil
 		}
 	}
-	return nil, unknownObject("enum %s not found in schema %s", mutation.EnumName, b.searchedSchemas(mutation.SchemaName))
+	return nil, unknownObject("enum %s not found in schema %s", name.Name, b.searchedSchemas(name.Schema))
 }
 
-// keepsExistingType reports whether a CREATE TYPE IF NOT EXISTS names a type the schema
-// already holds, so it changes nothing.
+// takenTypeName applies the rule of a CREATE TYPE or CREATE DOMAIN whose name a type of
+// the schema already holds. IF NOT EXISTS makes the statement change nothing, and every
+// engine with types refuses it otherwise.
 //
 // Takes schema (*sqlmodel.Schema) which is the schema the type is created in.
-// Takes mutation (*ast.CatalogueMutation) which names the type.
+// Takes name (string) which names the proposed type.
+// Takes ifNotExists (bool) which reports whether the statement specifies IF NOT EXISTS.
 //
-// Returns bool which is true when the statement leaves the existing type in place.
-func (b *catalogueBuilder) keepsExistingType(schema *sqlmodel.Schema, mutation *ast.CatalogueMutation) bool {
-	if !mutation.IfNotExists {
-		return false
+// Returns bool which is true when the name is taken.
+// Returns error when the name is taken and the statement is refused.
+func (b *catalogueBuilder) takenTypeName(schema *sqlmodel.Schema, name string, ifNotExists bool) (bool, error) {
+	if !typeTaken(schema, b.key(name)) {
+		return b.refuseOtherObjectName(schema, name, dialect.ObjectType, ifNotExists)
 	}
-	key := b.key(mutation.EnumName)
-	return schema.Enums[key] != nil || schema.CompositeTypes[key] != nil || schema.Domains[key] != nil
+	if ifNotExists {
+		return true, nil
+	}
+	return true, duplicateObject("type %s already exists", qualifiedName(schema.Name, name))
 }
 
-// applyAlterEnumRenameValue renames a value within an existing enum type, and every type
-// that names the enum takes its new values. The enum's values are replaced by a renamed
-// copy, never changed in place, so a type that still shares the old list is unchanged.
+// applyAlterEnumRenameValue renames an enum value and refreshes types referring to the
+// enum.
 //
-// Takes mutation (*ast.CatalogueMutation) which holds the old and new enum value names.
+// The old value slice stays intact for any types still sharing it.
+//
+// Takes mutation (*ast.AlterEnumRenameValue) which holds the old and new enum value
+// names.
 //
 // Returns error when the enum is not found, it has no value of the old name, or it
 // already has a value of the new name.
-func (b *catalogueBuilder) applyAlterEnumRenameValue(mutation *ast.CatalogueMutation) error {
-	enum, err := b.findEnum(mutation)
+func (b *catalogueBuilder) applyAlterEnumRenameValue(mutation *ast.AlterEnumRenameValue) error {
+	enum, err := b.findEnum(mutation.Type)
 	if err != nil {
 		return err
 	}
 
-	const renameValuePairSize = 2
-	if len(mutation.EnumValues) < renameValuePairSize {
-		return nil
-	}
-	oldValue, newValue := mutation.EnumValues[0], mutation.EnumValues[1]
+	oldValue, newValue := mutation.From, mutation.To
 	index := slices.Index(enum.Values, oldValue)
 	if index < 0 {
 		return unknownObject("enum %s has no value %q", enum.Name, oldValue)
@@ -154,42 +198,46 @@ func (b *catalogueBuilder) applyAlterEnumRenameValue(mutation *ast.CatalogueMuta
 
 // applyDropEnum removes an enum type from the catalogue.
 //
-// Takes mutation (*ast.CatalogueMutation) which identifies the enum to drop.
+// Takes mutation (*ast.DropEnum) which identifies the enum to drop.
 //
 // Returns error when no enum of the name exists and the statement did not say IF EXISTS.
-func (b *catalogueBuilder) applyDropEnum(mutation *ast.CatalogueMutation) error {
-	key := b.key(mutation.EnumName)
-	schema := b.schemaHolding(mutation.SchemaName, func(candidate *sqlmodel.Schema) bool { return candidate.Enums[key] != nil })
+func (b *catalogueBuilder) applyDropEnum(mutation *ast.DropEnum) error {
+	key := b.key(mutation.Type.Name)
+	schema := b.schemaHolding(mutation.Type.Schema, func(candidate *sqlmodel.Schema) bool { return candidate.Enums[key] != nil })
 	if schema == nil {
-		return missingDropTarget(mutation, "enum %s not found in schema %s", mutation.EnumName, b.searchedSchemas(mutation.SchemaName))
+		return missingDropTarget(mutation.IfExists, "enum %s not found in schema %s", mutation.Type.Name, b.searchedSchemas(mutation.Type.Schema))
 	}
+	b.forgetEnumArray(schema, schema.Enums[key])
 	delete(schema.Enums, key)
 	return nil
 }
 
-// applyCreateCompositeType adds a new composite type to the catalogue, unless the
-// statement said IF NOT EXISTS and the schema already holds a type of that name. Each
-// field's type is resolved as a column's is, so a field naming an enum, a composite type
-// or a domain takes that type.
+// applyCreateCompositeType registers a composite type with resolved field types.
 //
-// Takes mutation (*ast.CatalogueMutation) which holds the composite type definition.
+// IF NOT EXISTS preserves an existing type of the same name.
 //
-// Returns error (always nil).
-func (b *catalogueBuilder) applyCreateCompositeType(mutation *ast.CatalogueMutation) error {
-	schema := b.resolveSchema(mutation.SchemaName)
-	if b.keepsExistingType(schema, mutation) {
-		return nil
+// Takes mutation (*ast.CreateCompositeType) which holds the composite type definition.
+// Takes origin (sqlmodel.MigrationOrigin) which identifies the migration that declared
+// the object.
+//
+// Returns error when a type of the name exists and the statement did not say IF NOT
+// EXISTS.
+func (b *catalogueBuilder) applyCreateCompositeType(mutation *ast.CreateCompositeType, origin sqlmodel.MigrationOrigin) error {
+	schema := b.resolveSchema(mutation.Type.Schema)
+	if taken, err := b.takenTypeName(schema, mutation.Type.Name, mutation.IfNotExists); taken {
+		return err
 	}
-	fields := mutation.Columns
+	fields := mutation.Fields
 	for index := range fields {
-		fields[index].Origin = mutation.Origin
+		fields[index].Origin = origin
 		b.resolveCustomColumnType(&fields[index])
 	}
-	schema.CompositeTypes[b.key(mutation.EnumName)] = &sqlmodel.CompositeType{
-		Name:   mutation.EnumName,
-		Schema: schema.Name,
-		Fields: fields,
-		Origin: mutation.Origin,
+	schema.CompositeTypes[b.key(mutation.Type.Name)] = &sqlmodel.CompositeType{
+		Anonymous: false,
+		Name:      mutation.Type.Name,
+		Schema:    schema.Name,
+		Fields:    fields,
+		Origin:    origin,
 	}
 	return nil
 }
@@ -198,42 +246,56 @@ func (b *catalogueBuilder) applyCreateCompositeType(mutation *ast.CatalogueMutat
 // column's type is, so a domain over another domain, an enum or a composite type takes
 // that type, and a domain over a NOT NULL domain is NOT NULL too.
 //
-// Takes mutation (*ast.CatalogueMutation) which holds the domain's name and base type.
+// Takes mutation (*ast.CreateDomain) which holds the domain's name and base type.
+// Takes origin (sqlmodel.MigrationOrigin) which identifies the migration that declared
+// the object.
 //
-// Returns error when the mutation carries no base type.
-func (b *catalogueBuilder) applyCreateDomain(mutation *ast.CatalogueMutation) error {
-	if len(mutation.Columns) == 0 {
-		return refused(errMalformedMutation, "CREATE DOMAIN %s has no base type", mutation.EnumName)
+// Returns error when the mutation carries no base type, or a type of the name exists and
+// the statement did not say IF NOT EXISTS.
+func (b *catalogueBuilder) applyCreateDomain(mutation *ast.CreateDomain, origin sqlmodel.MigrationOrigin) error {
+	if mutation.Base == nil {
+		return refused(errMalformedMutation, "CREATE DOMAIN %s has no base type", mutation.Type.Name)
 	}
-	schema := b.resolveSchema(mutation.SchemaName)
-	if b.keepsExistingType(schema, mutation) {
-		return nil
+	schema := b.resolveSchema(mutation.Type.Schema)
+	if taken, err := b.takenTypeName(schema, mutation.Type.Name, mutation.IfNotExists); taken {
+		return err
 	}
-	base := mutation.Columns[0]
+	base := *mutation.Base
 	b.resolveCustomColumnType(&base)
-	schema.Domains[b.key(mutation.EnumName)] = &sqlmodel.Domain{
-		Name:            mutation.EnumName,
+	domain := &sqlmodel.Domain{
+		Name:            mutation.Type.Name,
 		Schema:          schema.Name,
 		BaseType:        base.SQLType,
-		Origin:          mutation.Origin,
+		Origin:          origin,
 		ArrayDimensions: base.ArrayDimensions,
 		NotNull:         !base.Nullable,
+	}
+	schema.Domains[b.key(mutation.Type.Name)] = domain
+	if mutation.Type.Schema != "" && !mutation.IfNotExists && b.info.DDL.CheckQualifiedTypeCommentKind {
+		b.domainComments.declare(domain)
 	}
 	return nil
 }
 
 // applyDropType removes a composite type, enum or domain from the catalogue.
 //
-// Takes mutation (*ast.CatalogueMutation) which identifies the type to drop.
+// Takes mutation (*ast.DropType) which identifies the type to drop.
 //
 // Returns error when no type of the name exists and the statement did not say IF EXISTS.
-func (b *catalogueBuilder) applyDropType(mutation *ast.CatalogueMutation) error {
-	key := b.key(mutation.EnumName)
-	schema := b.schemaHolding(mutation.SchemaName, func(candidate *sqlmodel.Schema) bool { return typeTaken(candidate, key) })
+func (b *catalogueBuilder) applyDropType(mutation *ast.DropType) error {
+	key := b.key(mutation.Type.Name)
+	schema, _, err := b.independentType(mutation.Type)
+	if err != nil {
+		return err
+	}
 	if schema == nil {
-		return missingDropTarget(mutation, "type %s not found in schema %s", mutation.EnumName, b.searchedSchemas(mutation.SchemaName))
+		return missingDropTarget(mutation.IfExists, "type %s not found in schema %s", mutation.Type.Name, b.searchedSchemas(mutation.Type.Schema))
+	}
+	if r := schema.RangeTypes[key]; r != nil {
+		return b.dropRange(schema, r, mutation.Cascade)
 	}
 	delete(schema.CompositeTypes, key)
+	b.forgetEnumArray(schema, schema.Enums[key])
 	delete(schema.Enums, key)
 	delete(schema.Domains, key)
 	return nil
@@ -242,110 +304,204 @@ func (b *catalogueBuilder) applyDropType(mutation *ast.CatalogueMutation) error 
 // applyCreateSchema adds a new empty schema to the catalogue if it does not already
 // exist.
 //
-// Takes mutation (*ast.CatalogueMutation) which holds the schema name.
+// Takes schema (*ast.CreateSchema) which holds the schema name.
 //
 // Returns error (always nil).
-func (b *catalogueBuilder) applyCreateSchema(mutation *ast.CatalogueMutation) error {
-	if _, exists := b.catalogue.Schemas[b.key(mutation.SchemaName)]; !exists {
-		b.catalogue.Schemas[b.key(mutation.SchemaName)] = newEmptySchema(mutation.SchemaName)
+func (b *catalogueBuilder) applyCreateSchema(schema *ast.CreateSchema) error {
+	if _, exists := b.catalogue.Schemas[b.key(schema.Name)]; !exists {
+		b.catalogue.Schemas[b.key(schema.Name)] = newEmptySchema(schema.Name)
 	}
 	return nil
 }
 
 // applyDropSchema removes a schema and all its contents from the catalogue.
 //
-// Takes mutation (*ast.CatalogueMutation) which identifies the schema to drop.
+// Takes schema (*ast.DropSchema) which identifies the schema to drop.
 //
 // Returns error (always nil).
-func (b *catalogueBuilder) applyDropSchema(mutation *ast.CatalogueMutation) error {
-	delete(b.catalogue.Schemas, b.key(mutation.SchemaName))
+func (b *catalogueBuilder) applyDropSchema(schema *ast.DropSchema) error {
+	delete(b.arrayAliases, b.catalogue.Schemas[b.key(schema.Name)])
+	b.dropSource(sourceColumn(schema.Name, "", ""))
+	if dropped := b.catalogue.Schemas[b.key(schema.Name)]; dropped != nil {
+		for _, view := range dropped.Views {
+			b.forgetView(view)
+		}
+	}
+	delete(b.catalogue.Schemas, b.key(schema.Name))
 	return nil
 }
 
-// applyCreateView adds a view, resolving its columns from the definition and applying
-// explicit column names in order. IF NOT EXISTS leaves an existing relation unchanged.
+// applyCreateView adds a view with resolved output columns and any explicit column names.
+//
+// IF NOT EXISTS preserves an existing relation. OR REPLACE can replace an existing view.
 //
 // Projected table columns retain their overrides. Unknown function calls produce Q005 at
 // the CREATE VIEW statement. For engines that resolve views on each query, the stored
 // definition lets columns follow later table changes.
 //
-// Takes mutation (*ast.CatalogueMutation) which holds the view definition.
+// Takes mutation (*ast.CreateView) which holds the view definition.
+// Takes origin (sqlmodel.MigrationOrigin) which identifies the migration that declared
+// the object.
+// Takes unanalysed (bool) which reports whether the defining query could not be analysed.
 //
-// Returns error (always nil).
-func (b *catalogueBuilder) applyCreateView(ctx context.Context, mutation *ast.CatalogueMutation) error {
-	schema := b.resolveSchema(mutation.SchemaName)
-	key := b.key(mutation.TableName)
-	if mutation.IfNotExists && (schema.Views[key] != nil || schema.Tables[key] != nil) {
-		return nil
+// Returns error when a relation or, where the dialect refuses it, an index holds the
+// view's name.
+func (b *catalogueBuilder) applyCreateView(ctx context.Context, mutation *ast.CreateView, origin sqlmodel.MigrationOrigin, unanalysed bool) error {
+	schema := b.resolveSchema(mutation.View.Schema)
+	key := b.key(mutation.View.Name)
+	if taken, err := b.refuseTakenViewName(schema, key, mutation); taken {
+		return err
 	}
 
-	var columns []sqlmodel.Column
-	if mutation.ViewDefinition != nil {
-		b.applyPendingColumnOverrides()
-		var problems []*resolve.Error
-		columns, problems = b.resolveViewColumns(ctx, mutation.ViewDefinition)
-		b.reportViewProblems("view "+mutation.TableName, problems)
-		nameDeclaredColumns(columns, mutation.Columns)
+	columns, reason, err := b.definedViewColumns(ctx, mutation, unanalysed)
+	if err != nil {
+		return err
 	}
 
 	columns = padDeclaredColumns(columns, mutation.Columns)
 
 	for index := range columns {
-		columns[index].Origin = mutation.Origin
+		columns[index].Origin = origin
+	}
+	kind := sqlmodel.ViewOrdinary
+	if mutation.Kind == sqlmodel.ViewMaterialized {
+		kind = sqlmodel.ViewMaterialized
 	}
 	view := &sqlmodel.View{
-		Name:       mutation.TableName,
-		Schema:     schema.Name,
-		Columns:    columns,
-		Origin:     mutation.Origin,
-		Definition: "",
-		Comment:    "",
-		Broken:     "",
+		Name:          mutation.View.Name,
+		Schema:        schema.Name,
+		Columns:       columns,
+		Origin:        origin,
+		Definition:    "",
+		Comment:       "",
+		Broken:        "",
+		Kind:          kind,
+		ColumnsReason: reason,
 	}
-	schema.Views[b.key(mutation.TableName)] = view
-	b.followView(view, mutation)
-	b.recordViewReads(view, mutation.ViewDefinition)
+	b.forgetView(schema.Views[key])
+	schema.Views[key] = view
+	b.recordViewReads(view, mutation)
 	return nil
 }
 
-// resolveViewColumns analyses a view definition query to determine the output column
-// names, types, and nullability. A column that projects a table or view column unchanged
-// takes that column's type, Go type and nullability overrides.
+// queryColumnGap identifies a relation declared through a query whose body the dialect
+// recorded as unanalysed.
 //
-// A definition holding a nil node where an expression or query belongs is not resolved:
-// it gives no columns and the Q030 problem that says so.
+// Takes definition (*ast.RawQueryAnalysis) which declares the relation.
+// Takes unanalysed (bool) which reports whether the defining query could not be analysed.
 //
-// Takes definition (*ast.RawQueryAnalysis) which holds the parsed view query.
+// Returns diag.ResolutionReason which records an unanalysed body when present.
+func queryColumnGap(definition *ast.RawQueryAnalysis, unanalysed bool) diag.ResolutionReason {
+	if definition == nil && unanalysed {
+		return diag.ReasonUnmodelled
+	}
+	return ""
+}
+
+// refuseTakenViewName applies the rule of a CREATE VIEW whose name a relation or, where
+// the dialect refuses it, another object or an index already holds. IF NOT EXISTS makes
+// the statement change nothing instead.
 //
-// Returns []sqlmodel.Column which holds the resolved view columns.
-// Returns []*resolve.Error which holds the problems found resolving them.
-func (b *catalogueBuilder) resolveViewColumns(
+// Takes schema (*sqlmodel.Schema) which is the schema the view goes to.
+// Takes key (string) which is the view's catalogue key.
+// Takes mutation (*ast.CreateView) which holds the view definition.
+//
+// Returns bool which is true when the name is taken and the statement goes no further.
+// Returns error which is the refusal, or nil when the statement changes nothing.
+func (b *catalogueBuilder) refuseTakenViewName(schema *sqlmodel.Schema, key string, mutation *ast.CreateView) (bool, error) {
+	if mutation.IfNotExists && (schema.Views[key] != nil || schema.Tables[key] != nil) {
+		return true, nil
+	}
+	if schema.Tables[key] != nil || schema.Views[key] != nil && !mutation.Replaces {
+		return true, duplicateObject(relationExistsFormat, qualifiedName(schema.Name, mutation.View.Name))
+	}
+	if schema.Views[key] != nil {
+		return false, nil
+	}
+	if held, err := b.refuseOtherObjectName(schema, mutation.View.Name, dialect.ObjectView, mutation.IfNotExists); held {
+		return true, err
+	}
+	return b.refuseIndexHeldRelationName(schema, mutation.View.Name, mutation.IndexScope, mutation.IfNotExists)
+}
+
+// definedViewColumns resolves the columns of a view's query and names them from its
+// declared column list. Problems found resolving the query are reported against the view.
+//
+// Takes mutation (*ast.CreateView) which holds the view definition.
+// Takes unanalysed (bool) which reports whether the defining query could not be analysed.
+//
+// Returns []sqlmodel.Column which holds the query's columns, or nil when the view has no
+// definition.
+// Returns diag.ResolutionReason which explains any gap in the view's columns.
+// Returns error when the engine refuses the length of the declared column list.
+func (b *catalogueBuilder) definedViewColumns(ctx context.Context, mutation *ast.CreateView, unanalysed bool) ([]sqlmodel.Column, diag.ResolutionReason, error) {
+	if mutation.Definition == nil {
+		return nil, queryColumnGap(mutation.Definition, unanalysed), nil
+	}
+	b.applyPendingColumnOverrides()
+	columns, relation := b.resolveQueryColumns(ctx, mutation.Definition)
+	if len(relation.Problems) == 0 && relation.ColumnsReason == "" {
+		if err := starColumnListProblem(mutation, columns); err != nil {
+			return nil, "", err
+		}
+	}
+	b.reportViewProblems("view "+mutation.View.Name, relation.Problems)
+	nameDeclaredColumns(columns, mutation.Columns)
+	return columns, relation.ColumnsReason, nil
+}
+
+// starColumnListProblem compares the length of a view's declared column list with the
+// columns its query gives once the catalogue has expanded a star in it, which the parser
+// could not count. Every engine refuses more names than columns, and some fewer.
+//
+// Takes mutation (*ast.CreateView) which is the CREATE VIEW.
+// Takes columns ([]sqlmodel.Column) which are the query's resolved columns.
+//
+// Returns error when the engine refuses the list's length.
+func starColumnListProblem(mutation *ast.CreateView, columns []sqlmodel.Column) error {
+	declared := len(mutation.Columns)
+	if declared == 0 || mutation.UndeclaredColumns == ast.UndeclaredColumnsUnchecked ||
+		!slices.ContainsFunc(mutation.Definition.OutputColumns, func(column ast.RawOutputColumn) bool { return column.IsStar }) {
+		return nil
+	}
+	switch {
+	case declared > len(columns):
+		return refused(errViewColumnList,
+			"the view's column list has more names than its query has columns (%d names, %d columns); the engine refuses the surplus names",
+			declared, len(columns))
+	case declared < len(columns) && mutation.UndeclaredColumns == ast.UndeclaredColumnsRefused:
+		return refused(errViewColumnList,
+			"the view's column list has fewer names than its query has columns (%d names, %d columns); the engine needs a name for every column",
+			declared, len(columns))
+	default:
+		return nil
+	}
+}
+
+// resolveQueryColumns types a stored query and copies the source overrides of its
+// projected columns.
+//
+// Takes definition (*ast.RawQueryAnalysis) which holds the parsed query.
+//
+// Returns []sqlmodel.Column which holds the catalogue columns.
+// Returns resolve.RelationTyping which holds the query outputs, gaps and diagnostics.
+func (b *catalogueBuilder) resolveQueryColumns(
 	ctx context.Context,
 	definition *ast.RawQueryAnalysis,
-) ([]sqlmodel.Column, []*resolve.Error) {
+) ([]sqlmodel.Column, resolve.RelationTyping) {
 	if problem := resolve.ValidateAnalysis(definition); problem != nil {
-		return nil, []*resolve.Error{problem}
+		return nil, resolve.RelationTyping{Projection: resolve.Projection{}, Problems: []*resolve.Error{problem}, ColumnsReason: diag.ReasonUnmodelled}
 	}
-	builder := resolve.NewCatalogueScopeBuilder(b.engine, b.catalogue)
-	scope := builder.TypeResolver.NewRootScope(resolve.ScopeKindQuery)
-
-	problems := builder.BuildQueryScope(ctx, definition, scope)
-
-	outputColumns, _, outputProblems := builder.TypeResolver.ResolveOutputColumns(
-		ctx, definition.OutputColumns, scope,
-	)
-	problems = append(problems, outputProblems...)
-
-	if len(definition.CompoundBranches) > 0 {
-		problems = append(problems, builder.ResolveCompoundBranches(ctx, definition.CompoundBranches, outputColumns, scope)...)
-	}
+	typing := resolve.NewCatalogueResolver(b.bound, b.catalogue).ForQuery()
+	relation := typing.TypeRelation(ctx, definition, typing.NewRootScope(resolve.ScopeKindQuery), nil)
+	outputColumns := relation.Projection.Columns
 
 	columns := make([]sqlmodel.Column, len(outputColumns))
 	for index := range outputColumns {
 		columns[index] = sqlmodel.NewColumn(outputColumns[index].Name, outputColumns[index].SQLType, outputColumns[index].Nullable)
 		b.inheritColumnOverrides(&columns[index], &outputColumns[index])
 	}
-	return columns, problems
+	return columns, relation
 }
 
 // inheritColumnOverrides copies source-column overrides onto an unchanged view
@@ -356,22 +512,17 @@ func (b *catalogueBuilder) resolveViewColumns(
 // Takes column (*sqlmodel.Column) which is the view column.
 // Takes output (*sqlmodel.OutputColumn) which says where the column came from.
 func (b *catalogueBuilder) inheritColumnOverrides(column *sqlmodel.Column, output *sqlmodel.OutputColumn) {
-	if output.SourceTable == "" || output.SourceColumn == "" {
-		return
-	}
-	source := b.catalogue.FindColumn(output.SourceSchema, output.SourceTable, output.SourceColumn)
+	source := b.catalogue.OriginColumn(output.Origin)
 	if source == nil {
 		return
 	}
-	if source.NullableOverride != nil {
-		column.NullableOverride = new(*source.NullableOverride)
-	}
-	column.StructTags = maps.Clone(source.StructTags)
-	if !resolve.RestatesColumnType(output.SQLType, source.SQLType) {
+	column.FieldDeclarations = slices.Clone(source.FieldDeclarations)
+	if !resolve.RestatesColumnType(output.SQLType, source.ValueType()) {
 		return
 	}
+	column.Source = new(output.Origin)
 	column.SQLTypeOverride = source.SQLTypeOverride
-	column.GoTypeOverride = cloneGoType(source.GoTypeOverride)
+	column.Declaration = source.Declaration
 	if source.NonNullElements != nil {
 		column.NonNullElements = new(*source.NonNullElements)
 	}
@@ -391,28 +542,44 @@ func (b *catalogueBuilder) reportViewProblems(viewName string, problems []*resol
 		if problem == nil || (problem.Code != diag.CodeUnknownFunction && problem.Code != diag.CodeInternalNilGuard) {
 			continue
 		}
-		b.statementDiagnostics = append(b.statementDiagnostics, diagbuild.Located(
+		located := diagbuild.Located(
 			b.statement.filename,
 			diagbuild.TextSpan{Line: max(b.statement.line, 1), Column: 1, EndLine: 0, EndColumn: 0},
 			problem.Code,
 			problem.Severity,
 			fmt.Sprintf("%s: %s", viewName, problem.Message),
 			problem.Suggestion,
-		))
+		)
+		located.Subject = problem.Subject.Ref()
+		b.statementDiagnostics = append(b.statementDiagnostics, located)
 	}
 }
 
-// applyDropView removes a view from the catalogue.
+// applyDropView removes a view from the catalogue. The views that read it are refused,
+// dropped with it or broken as the engine's rule for a dropped table says.
 //
-// Takes mutation (*ast.CatalogueMutation) which identifies the view to drop.
+// Takes mutation (*ast.DroppedRelation) which identifies the view to drop.
 //
-// Returns error when no view of the name exists and the statement did not say IF EXISTS.
-func (b *catalogueBuilder) applyDropView(mutation *ast.CatalogueMutation) error {
-	key := b.key(mutation.TableName)
-	schema := b.schemaHolding(mutation.SchemaName, func(candidate *sqlmodel.Schema) bool { return candidate.Views[key] != nil })
+// Returns error when no view of the name exists and the statement did not say IF EXISTS,
+// or the engine refuses to drop a view another view reads.
+func (b *catalogueBuilder) applyDropView(mutation *ast.DroppedRelation) error {
+	key := b.key(mutation.Relation.Name)
+	schema := b.schemaHolding(mutation.Relation.Schema, func(candidate *sqlmodel.Schema) bool { return candidate.Views[key] != nil })
 	if schema == nil {
-		return missingDropTarget(mutation, "view %s not found in schema %s", mutation.TableName, b.searchedSchemas(mutation.SchemaName))
+		return missingDropTarget(mutation.IfExists, "view %s not found in schema %s", mutation.Relation.Name, b.searchedSchemas(mutation.Relation.Schema))
 	}
+	columns := b.recordColumns(schema.Name, schema.Views[key].Name)
+	if err := b.checkDependentColumns(schema.Views[key].Name, columns, mutation.Cascade); err != nil {
+		return err
+	}
+	if err := b.applyRelationDropToViews("view", mutation, schema.Name); err != nil {
+		return err
+	}
+	if err := b.dropDependentColumns(columns); err != nil {
+		return err
+	}
+	b.dropSource(sourceColumn(schema.Name, schema.Views[key].Name, ""))
+	b.forgetView(schema.Views[key])
 	delete(schema.Views, key)
 	return nil
 }
@@ -446,7 +613,7 @@ func padDeclaredColumns(columns, declared []sqlmodel.Column) []sqlmodel.Column {
 }
 
 // nameDeclaredColumns gives a view's resolved columns, in order, the names the CREATE
-// VIEW declares for them; a column past the declared list keeps its own name.
+// VIEW declares for them, and a column past the declared list keeps its own name.
 //
 // Takes columns ([]sqlmodel.Column) which are the resolved columns, renamed in place.
 // Takes declared ([]sqlmodel.Column) which carry the declared names.

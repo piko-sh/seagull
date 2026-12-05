@@ -1,0 +1,35 @@
+[
+  {
+    "Code": "Q010",
+    "Column": 15,
+    "EndColumn": 27,
+    "EndLine": 2,
+    "Filename": "routines.sql",
+    "Line": 2,
+    "Message": "failed to analyse query \"ProcedureInFrom\": syntax error near \"reset_scores\": reset_scores is a procedure; run it with CALL",
+    "Origin": "query",
+    "Severity": "error"
+  },
+  {
+    "Code": "Q010",
+    "Column": 8,
+    "EndColumn": 20,
+    "EndLine": 5,
+    "Filename": "routines.sql",
+    "Line": 5,
+    "Message": "failed to analyse query \"ProcedureInSelect\": syntax error near \"reset_scores\": reset_scores is a procedure; run it with CALL",
+    "Origin": "query",
+    "Severity": "error"
+  },
+  {
+    "Code": "Q010",
+    "Column": 6,
+    "EndColumn": 15,
+    "EndLine": 8,
+    "Filename": "routines.sql",
+    "Line": 8,
+    "Message": "failed to analyse query \"CallFunction\": syntax error near \"top_score\": top_score is not a procedure; call a function with SELECT",
+    "Origin": "query",
+    "Severity": "error"
+  }
+]

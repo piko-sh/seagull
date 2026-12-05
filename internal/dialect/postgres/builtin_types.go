@@ -45,120 +45,82 @@ const (
 	// widthDouble is the width in bits of double precision.
 	widthDouble = 64
 
-	// writtenTypeMarks are the characters that mark a type name written as SQL, with a
-	// double-quoted word or a modifier list, which the resolver reads as a column type.
-	writtenTypeMarks = `"(`
 	// maxWrittenTypeRunes is the longest type name written as SQL that the resolver reads as
-	// a column type; a longer one is resolved as a bare name.
+	// a column type. A longer one is resolved as a bare name.
 	maxWrittenTypeRunes = 1024
+
 	// maxWrittenTypeTokens is the most tokens a type name written as SQL may hold for the
-	// resolver to read it as a column type; one holding more is resolved as a bare name.
+	// resolver to read it as a column type. One holding more is resolved as a bare name.
 	maxWrittenTypeTokens = 64
 )
 
 var (
 	// builtinTypeMap holds the Postgres builtin SQL types keyed by their canonical lowercase
 	// spelling.
-	builtinTypeMap = map[string]sqlmodel.SQLType{
-		// Integer types
-		"smallint":    sqlmodel.NewIntegerType("int2", widthSmallint, false),
-		"int2":        sqlmodel.NewIntegerType("int2", widthSmallint, false),
-		"integer":     sqlmodel.NewIntegerType("int4", widthInteger, false),
-		"int":         sqlmodel.NewIntegerType("int4", widthInteger, false),
-		"int4":        sqlmodel.NewIntegerType("int4", widthInteger, false),
-		"bigint":      sqlmodel.NewIntegerType("int8", widthBigint, false),
-		"int8":        sqlmodel.NewIntegerType("int8", widthBigint, false),
-		"smallserial": sqlmodel.NewIntegerType("int2", widthSmallint, false),
-		"serial2":     sqlmodel.NewIntegerType("int2", widthSmallint, false),
-		"serial":      sqlmodel.NewIntegerType("int4", widthInteger, false),
-		"serial4":     sqlmodel.NewIntegerType("int4", widthInteger, false),
-		"bigserial":   sqlmodel.NewIntegerType("int8", widthBigint, false),
-		"serial8":     sqlmodel.NewIntegerType("int8", widthBigint, false),
-		// Float types
-		"real":             sqlmodel.NewFloatType("float4", widthReal),
-		"float4":           sqlmodel.NewFloatType("float4", widthReal),
-		"double precision": sqlmodel.NewFloatType("float8", widthDouble),
-		"float8":           sqlmodel.NewFloatType("float8", widthDouble),
-		"float":            sqlmodel.NewFloatType("float8", widthDouble),
-		// Decimal types
-		"numeric": sqlmodel.NewSQLType(sqlmodel.TypeCategoryDecimal, "numeric"),
-		"decimal": sqlmodel.NewSQLType(sqlmodel.TypeCategoryDecimal, "numeric"),
-		// Boolean
-		"boolean": sqlmodel.NewSQLType(sqlmodel.TypeCategoryBoolean, "bool"),
-		"bool":    sqlmodel.NewSQLType(sqlmodel.TypeCategoryBoolean, "bool"),
-		// Text types
-		"text":              sqlmodel.NewSQLType(sqlmodel.TypeCategoryText, "text"),
-		"character varying": sqlmodel.NewSQLType(sqlmodel.TypeCategoryText, "varchar"),
-		"varchar":           sqlmodel.NewSQLType(sqlmodel.TypeCategoryText, "varchar"),
-		"character":         sqlmodel.NewSQLType(sqlmodel.TypeCategoryText, "char"),
-		"char":              sqlmodel.NewSQLType(sqlmodel.TypeCategoryText, "char"),
-		"bpchar":            sqlmodel.NewSQLType(sqlmodel.TypeCategoryText, "char"),
-		"name":              sqlmodel.NewSQLType(sqlmodel.TypeCategoryText, "name"),
-		"citext":            sqlmodel.NewSQLType(sqlmodel.TypeCategoryText, "citext"),
-		// Bytea
-		"bytea": sqlmodel.NewSQLType(sqlmodel.TypeCategoryBinary, "bytea"),
-		// Bit string types (represented as Go strings of '0'/'1')
-		"bit":         binaryFormType("bit"),
-		"bit varying": binaryFormType("varbit"),
-		"varbit":      binaryFormType("varbit"),
-		// Temporal types
-		"timestamp without time zone": sqlmodel.NewTemporalType("timestamp", sqlmodel.TemporalKindTimestamp, false),
-		"timestamp":                   sqlmodel.NewTemporalType("timestamp", sqlmodel.TemporalKindTimestamp, false),
-		"timestamp with time zone":    sqlmodel.NewTemporalType("timestamptz", sqlmodel.TemporalKindTimestamp, true),
-		"timestamptz":                 sqlmodel.NewTemporalType("timestamptz", sqlmodel.TemporalKindTimestamp, true),
-		"date":                        sqlmodel.NewTemporalType("date", sqlmodel.TemporalKindDate, false),
-		"time without time zone":      sqlmodel.NewTemporalType("time", sqlmodel.TemporalKindTime, false),
-		"time":                        sqlmodel.NewTemporalType("time", sqlmodel.TemporalKindTime, false),
-		"time with time zone":         sqlmodel.NewTemporalType("timetz", sqlmodel.TemporalKindTime, true),
-		"timetz":                      sqlmodel.NewTemporalType("timetz", sqlmodel.TemporalKindTime, true),
-		"interval":                    sqlmodel.NewTemporalType("interval", sqlmodel.TemporalKindInterval, false),
-		// JSON types
-		"json":     sqlmodel.NewSQLType(sqlmodel.TypeCategoryJSON, "json"),
-		"jsonb":    sqlmodel.NewSQLType(sqlmodel.TypeCategoryJSON, "jsonb"),
-		"jsonpath": sqlmodel.NewSQLType(sqlmodel.TypeCategoryText, "jsonpath"),
-		// UUID
-		"uuid": sqlmodel.NewSQLType(sqlmodel.TypeCategoryUUID, "uuid"),
-		// Network types
-		"inet":     sqlmodel.NewNetworkType("inet", sqlmodel.NetworkKindPrefix),
-		"cidr":     sqlmodel.NewNetworkType("cidr", sqlmodel.NetworkKindPrefix),
-		"macaddr":  sqlmodel.NewNetworkType("macaddr", sqlmodel.NetworkKindHardware),
-		"macaddr8": sqlmodel.NewNetworkType("macaddr8", sqlmodel.NetworkKindHardware),
-		// Geometric types
-		"point":   sqlmodel.NewSQLType(sqlmodel.TypeCategoryGeometric, "point"),
-		"line":    sqlmodel.NewSQLType(sqlmodel.TypeCategoryGeometric, "line"),
-		"lseg":    sqlmodel.NewSQLType(sqlmodel.TypeCategoryGeometric, "lseg"),
-		"box":     sqlmodel.NewSQLType(sqlmodel.TypeCategoryGeometric, "box"),
-		"path":    sqlmodel.NewSQLType(sqlmodel.TypeCategoryGeometric, "path"),
-		"polygon": sqlmodel.NewSQLType(sqlmodel.TypeCategoryGeometric, "polygon"),
-		"circle":  sqlmodel.NewSQLType(sqlmodel.TypeCategoryGeometric, "circle"),
-		// Range types
-		"int4range":      sqlmodel.NewSQLType(sqlmodel.TypeCategoryRange, "int4range"),
-		"int8range":      sqlmodel.NewSQLType(sqlmodel.TypeCategoryRange, "int8range"),
-		"numrange":       sqlmodel.NewSQLType(sqlmodel.TypeCategoryRange, "numrange"),
-		"tsrange":        sqlmodel.NewSQLType(sqlmodel.TypeCategoryRange, "tsrange"),
-		"tstzrange":      sqlmodel.NewSQLType(sqlmodel.TypeCategoryRange, "tstzrange"),
-		"daterange":      sqlmodel.NewSQLType(sqlmodel.TypeCategoryRange, "daterange"),
-		"int4multirange": sqlmodel.NewSQLType(sqlmodel.TypeCategoryRange, "int4multirange"),
-		"int8multirange": sqlmodel.NewSQLType(sqlmodel.TypeCategoryRange, "int8multirange"),
-		"nummultirange":  sqlmodel.NewSQLType(sqlmodel.TypeCategoryRange, "nummultirange"),
-		"tsmultirange":   sqlmodel.NewSQLType(sqlmodel.TypeCategoryRange, "tsmultirange"),
-		"tstzmultirange": sqlmodel.NewSQLType(sqlmodel.TypeCategoryRange, "tstzmultirange"),
-		"datemultirange": sqlmodel.NewSQLType(sqlmodel.TypeCategoryRange, "datemultirange"),
-		// Other system types
-		"oid":      sqlmodel.NewIntegerType("oid", widthInteger, true),
-		"xid8":     sqlmodel.NewIntegerType("xid8", widthBigint, true),
-		"money":    moneyType(),
-		"xml":      sqlmodel.NewSQLType(sqlmodel.TypeCategoryText, "xml"),
-		"tsvector": binaryFormType("tsvector"),
-		"tsquery":  sqlmodel.NewSQLType(sqlmodel.TypeCategoryText, "tsquery"),
-		"regtype":  sqlmodel.NewSQLType(sqlmodel.TypeCategoryText, "regtype"),
-		"regclass": sqlmodel.NewSQLType(sqlmodel.TypeCategoryText, "regclass"),
-		"pg_lsn":   sqlmodel.NewSQLType(sqlmodel.TypeCategoryText, "pg_lsn"),
-		"void":     sqlmodel.NewSQLType(sqlmodel.TypeCategoryUnknown, "void"),
-	}
+	builtinTypeMap = builtinTypes()
 )
 
-// typeResolver resolves type names: through the dialect's hooks, most recently added
+// builtinTypes builds the PostgreSQL builtin type catalogue.
+//
+// Returns map[string]sqlmodel.SQLType which maps each spelling to its normalised type.
+func builtinTypes() map[string]sqlmodel.SQLType {
+	types := dialectkit.BuiltinTypes([]dialectkit.BuiltinTypeGroup{
+		{Type: dialectkit.Integers(widthSmallint, false), Names: [][]string{
+			{"int2", "smallint", "smallserial", "serial2"},
+		}},
+		{Type: dialectkit.Integers(widthInteger, false), Names: [][]string{
+			{"int4", "integer", "int", "serial", "serial4"},
+		}},
+		{Type: dialectkit.Integers(widthBigint, false), Names: [][]string{
+			{"int8", "bigint", "bigserial", "serial8"},
+		}},
+		{Type: dialectkit.Floats(widthReal), Names: [][]string{{"float4", "real"}}},
+		{Type: dialectkit.Floats(widthDouble), Names: [][]string{{"float8", "double precision", "float"}}},
+		{Type: dialectkit.TypesOf(sqlmodel.TypeCategoryDecimal), Names: [][]string{{"numeric", "decimal"}}},
+		{Type: dialectkit.TypesOf(sqlmodel.TypeCategoryBoolean), Names: [][]string{{"bool", "boolean"}}},
+		{Type: dialectkit.TypesOf(sqlmodel.TypeCategoryText), Names: [][]string{
+			{"text"}, {"varchar", "character varying"}, {"char", "character", "bpchar"}, {"name"},
+			{"citext"}, {"jsonpath"}, {"xml"}, {"tsquery"}, {"regtype"}, {"regclass"}, {"pg_lsn"},
+		}},
+		{Type: dialectkit.TypesOf(sqlmodel.TypeCategoryBinary), Names: [][]string{{"bytea"}}},
+		{Type: binaryFormType, Names: [][]string{{"bit"}, {"varbit", "bit varying"}, {"tsvector"}}},
+		{Type: dialectkit.TemporalTypes(sqlmodel.TemporalKindTimestamp, false), Names: [][]string{
+			{"timestamp", "timestamp without time zone"},
+		}},
+		{Type: dialectkit.TemporalTypes(sqlmodel.TemporalKindTimestamp, true), Names: [][]string{
+			{"timestamptz", "timestamp with time zone"},
+		}},
+		{Type: dialectkit.TemporalTypes(sqlmodel.TemporalKindDate, false), Names: [][]string{{"date"}}},
+		{Type: dialectkit.TemporalTypes(sqlmodel.TemporalKindTime, false), Names: [][]string{
+			{"time", "time without time zone"},
+		}},
+		{Type: dialectkit.TemporalTypes(sqlmodel.TemporalKindTime, true), Names: [][]string{
+			{"timetz", "time with time zone"},
+		}},
+		{Type: dialectkit.TemporalTypes(sqlmodel.TemporalKindInterval, false), Names: [][]string{{"interval"}}},
+		{Type: dialectkit.TypesOf(sqlmodel.TypeCategoryJSON), Names: [][]string{{"json"}, {"jsonb"}}},
+		{Type: dialectkit.TypesOf(sqlmodel.TypeCategoryUUID), Names: [][]string{{"uuid"}}},
+		{Type: dialectkit.TypesOf(sqlmodel.TypeCategoryGeometric), Names: [][]string{
+			{"point"}, {"line"}, {"lseg"}, {"box"}, {"path"}, {"polygon"}, {"circle"},
+		}},
+		{Type: dialectkit.TypesOf(sqlmodel.TypeCategoryRange), Names: [][]string{
+			{"int4range"}, {"int8range"}, {"numrange"}, {"tsrange"}, {"tstzrange"}, {"daterange"},
+			{"int4multirange"}, {"int8multirange"}, {"nummultirange"}, {"tsmultirange"},
+			{"tstzmultirange"}, {"datemultirange"},
+		}},
+		{Type: dialectkit.Integers(widthInteger, true), Names: [][]string{{"oid"}}},
+		{Type: dialectkit.Integers(widthBigint, true), Names: [][]string{{"xid8"}}},
+		{Type: dialectkit.TypesOf(sqlmodel.TypeCategoryUnknown), Names: [][]string{{"void"}}},
+	})
+	types["inet"] = sqlmodel.NewNetworkType("inet", sqlmodel.NetworkKindPrefix)
+	types["cidr"] = sqlmodel.NewNetworkType("cidr", sqlmodel.NetworkKindPrefix)
+	types["macaddr"] = sqlmodel.NewNetworkType("macaddr", sqlmodel.NetworkKindHardware)
+	types["macaddr8"] = sqlmodel.NewNetworkType("macaddr8", sqlmodel.NetworkKindHardware)
+	types["money"] = moneyType()
+	return types
+}
+
+// typeResolver resolves type names through the dialect's hooks, most recently added
 // first, then its extra types, then the built-in PostgreSQL types. A nil typeResolver
 // resolves through the built-in types alone.
 type typeResolver struct {
@@ -166,26 +128,25 @@ type typeResolver struct {
 	extraTypes map[string]sqlmodel.SQLType
 
 	// hooks holds the type normaliser hooks in registration order.
-	hooks []func(string, []int) *sqlmodel.SQLType
+	hooks dialectkit.NormaliserHooks
 }
 
 // newTypeResolver returns a typeResolver over the dialect's hooks and extra types.
 //
-// Takes hooks ([]func(string, []int) *sqlmodel.SQLType) which are the hooks in
-// registration order.
+// Takes hooks (dialectkit.NormaliserHooks) which are the hooks in registration order.
 // Takes extraTypes (map[string]sqlmodel.SQLType) which are keyed by lower-cased name.
 //
 // Returns *typeResolver which resolves type names.
-func newTypeResolver(hooks []func(string, []int) *sqlmodel.SQLType, extraTypes map[string]sqlmodel.SQLType) *typeResolver {
+func newTypeResolver(hooks dialectkit.NormaliserHooks, extraTypes map[string]sqlmodel.SQLType) *typeResolver {
 	return &typeResolver{extraTypes: extraTypes, hooks: hooks}
 }
 
 // normalise resolves a Postgres type name to its canonical SQLType.
 //
-// The name is read as one written outside a statement: unquoted, so it matches a type
+// The name is read as one written outside a statement, as unquoted, so it matches a type
 // whatever its letter case and an unknown type carries it in lower case. When no
 // modifiers are passed, a name holding a double-quoted word or a modifier list, such as
-// "Shapes"."Pair" or numeric(10, -2), is read as a column type is: a quoted word keeps
+// "Shapes"."Pair" or numeric(10, -2), is read as a column type is. A quoted word keeps
 // its letters and names a built-in, extra or hooked type only when written in lower case,
 // the hooks are asked with the name and the modifiers the list holds, and the list gives
 // the type its modifiers.
@@ -198,7 +159,8 @@ func newTypeResolver(hooks []func(string, []int) *sqlmodel.SQLType, extraTypes m
 // the name when nothing resolves it.
 func (r *typeResolver) normalise(name string, modifiers ...int) sqlmodel.SQLType {
 	written := strings.TrimSpace(name)
-	if len(modifiers) == 0 && strings.ContainsAny(written, writtenTypeMarks) {
+	quoted := strings.ContainsRune(written, '"')
+	if len(modifiers) == 0 && quoted {
 		if sqlType, read := r.normaliseWrittenType(written); read {
 			return sqlType
 		}
@@ -209,17 +171,18 @@ func (r *typeResolver) normalise(name string, modifiers ...int) sqlmodel.SQLType
 		return *resolved
 	}
 
+	if len(modifiers) == 0 && !quoted && strings.ContainsRune(written, '(') {
+		if sqlType, read := r.normaliseWrittenType(written); read {
+			return sqlType
+		}
+	}
 	if lowered == "" {
 		return sqlmodel.NewSQLType(sqlmodel.TypeCategoryText, "text")
 	}
 
 	if baseName, found := strings.CutSuffix(lowered, arraySubscriptSuffix); found {
-		for {
-			trimmed, more := strings.CutSuffix(baseName, arraySubscriptSuffix)
-			if !more {
-				break
-			}
-			baseName = trimmed
+		for strings.HasSuffix(baseName, arraySubscriptSuffix) {
+			baseName = strings.TrimSuffix(baseName, arraySubscriptSuffix)
 		}
 		arrayType := sqlmodel.SQLType{}
 		arrayType.Category = sqlmodel.TypeCategoryArray
@@ -234,14 +197,40 @@ func (r *typeResolver) normalise(name string, modifiers ...int) sqlmodel.SQLType
 	return sqlmodel.NewSQLType(sqlmodel.TypeCategoryUnknown, lowered)
 }
 
-// resolveName resolves a type name as a statement's parser reads it: folded to lower case
+// resolveColumnName resolves a type spelling in a column declaration.
+//
+// A qualified local type must reach the catalogue under its original name. Unscoped
+// extension types can resolve in any schema.
+//
+// Takes name (sqlmodel.TableName) which holds both parts of the written type name.
+// Takes quoted (bool) which reports whether the type name was quoted.
+// Takes modifiers ([]int) which holds any type modifiers from the declaration.
+// Takes needsDescriptor (bool) which prevents a keyword alias from standing in for its
+// qualified descriptor.
+//
+// Returns sqlmodel.SQLType which names the column type in its schema.
+func (r *typeResolver) resolveColumnName(name sqlmodel.TableName, quoted bool, modifiers []int, needsDescriptor bool) sqlmodel.SQLType {
+	sqlType := r.resolveName(name.Name, quoted, modifiers)
+	if name.Schema == "" {
+		return sqlType
+	}
+	if sqlType.Schema != name.Schema && (needsDescriptor || name.Schema != catalogueSchema) {
+		if _, builtin := builtinTypeMap[name.Name]; needsDescriptor || builtin || sqlType.Schema != "" {
+			sqlType = sqlmodel.NewSQLType(sqlmodel.TypeCategoryUnknown, name.Name)
+		}
+	}
+	sqlType.Schema = name.Schema
+	return sqlType
+}
+
+// resolveName resolves a type name as a statement's parser reads it, folded to lower case
 // when it was written unquoted, and exactly as written when it was quoted.
 //
 // Unquoted names and quoted lower-case names are resolved through hooks, extra types and
-// built-ins; built-ins retain their canonical spelling. Quoted names containing
-// upper-case letters bypass this lookup: PostgreSQL distinguishes "Point" from point.
-// Unresolved names retain their spelling so catalogue lookup can find quoted enums and
-// composite types.
+// built-ins, and built-ins retain their canonical spelling. Quoted names containing
+// upper-case letters bypass this lookup, because PostgreSQL distinguishes "Point" from
+// point. Unresolved names retain their spelling so catalogue lookup can find quoted enums
+// and composite types.
 //
 // Takes name (string) which is the type name as the parser read it.
 // Takes quoted (bool) which is true when the name was written in double quotes.
@@ -288,7 +277,7 @@ func (r *typeResolver) lookup(lowered string, modifiers []int) (sqlmodel.SQLType
 	return sqlmodel.SQLType{}, false
 }
 
-// normaliseWrittenType reads a type name written as SQL as a column type is read: a
+// normaliseWrittenType reads a type name written as SQL as a column type is read, as a
 // possibly schema-qualified name whose quoted words keep their letters, its modifier list
 // and its array brackets.
 //
@@ -312,7 +301,7 @@ func (r *typeResolver) normaliseWrittenType(written string) (sqlmodel.SQLType, b
 		return sqlmodel.SQLType{}, false
 	}
 	typeParser := newParser(tokens)
-	sqlType, dimensions := typeParser.parseColumnTypeInner(r)
+	sqlType, dimensions := typeParser.parseColumnTypeInner(r, nil)
 	if typeParser.syntax.err != nil || !typeParser.AtEnd() {
 		return sqlmodel.SQLType{}, false
 	}
@@ -336,12 +325,7 @@ func (r *typeResolver) fromHooks(lowered string, modifiers []int) *sqlmodel.SQLT
 	if r == nil {
 		return nil
 	}
-	result, answered := dialectkit.FirstHookAnswer(r.hooks,
-		func(hook func(string, []int) *sqlmodel.SQLType) *sqlmodel.SQLType { return hook(lowered, modifiers) })
-	if !answered {
-		return nil
-	}
-	return &result
+	return r.hooks.Resolve(lowered, modifiers)
 }
 
 // buildTypeCatalogue assembles a type catalogue from builtin and extra types.
@@ -399,7 +383,7 @@ func binaryFormType(name string) sqlmodel.SQLType {
 	return text
 }
 
-// moneyType returns the money type: an exact decimal holding an amount in the database's
+// moneyType returns the money type, an exact decimal holding an amount in the database's
 // currency.
 //
 // Returns sqlmodel.SQLType which is the money type.

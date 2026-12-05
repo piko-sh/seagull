@@ -26,11 +26,11 @@ import (
 	"sync"
 	"testing"
 	"testing/fstest"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"seagull.sh/seagull/internal/testkit/engineprofile"
 	"seagull.sh/seagull/sdk/migrate"
 )
 
@@ -40,9 +40,6 @@ const (
 
 	// concurrentMigrations is how many migrations the history holds.
 	concurrentMigrations = 6
-
-	// concurrencyDeadline bounds one race.
-	concurrencyDeadline = 2 * time.Minute
 )
 
 // CheckConcurrentMigrators runs several migrators, each on a connection pool of its own
@@ -59,11 +56,11 @@ const (
 func CheckConcurrentMigrators(t *testing.T, suite NativeFuzzSuite) {
 	t.Helper()
 	require.True(t, suite.OpenNative != nil && suite.Driver.Name != "", "the suite opens no native database")
-	if suite.Engine == engineClickHouse {
+	if suite.Engine == engineprofile.ClickHouse {
 		t.Skip("capability exclusion: ClickHouse has neither session locks nor a unique key a lease row could rely on, " +
 			"so its backend takes no migration lock and concurrent runners must be coordinated outside the migrator")
 	}
-	ctx, cancel := context.WithTimeoutCause(t.Context(), scaled(concurrencyDeadline), errFuzzInputDeadline)
+	ctx, cancel := withBudget(t.Context(), BudgetConcurrency, errFuzzInputDeadline)
 	defer cancel()
 	database, connection := suite.OpenNative(t)
 	files := concurrentHistory()

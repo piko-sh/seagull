@@ -1,0 +1,227 @@
+{
+  "DefaultSchema": "public",
+  "Extensions": {
+    "hstore": {}
+  },
+  "Identifiers": {
+    "Unquoted": "lower"
+  },
+  "Schemas": {
+    "public": {
+      "Functions": {
+        "akeys": [
+          {
+            "Arguments": [
+              {
+                "Type": {
+                  "Category": "text",
+                  "EngineName": "text"
+                }
+              }
+            ],
+            "DataAccess": "read-only",
+            "Name": "akeys",
+            "NullableBehaviour": "returns-null-on-null",
+            "ReturnType": {
+              "Category": "array",
+              "ElementType": {
+                "Category": "text",
+                "EngineName": "text"
+              },
+              "EngineName": "text[]"
+            }
+          }
+        ],
+        "avals": [
+          {
+            "Arguments": [
+              {
+                "Type": {
+                  "Category": "text",
+                  "EngineName": "text"
+                }
+              }
+            ],
+            "DataAccess": "read-only",
+            "Name": "avals",
+            "NullableBehaviour": "returns-null-on-null",
+            "ReturnType": {
+              "Category": "array",
+              "ElementType": {
+                "Category": "text",
+                "EngineName": "text"
+              },
+              "EngineName": "text[]"
+            }
+          }
+        ],
+        "hstore_to_array": [
+          {
+            "Arguments": [
+              {
+                "Type": {
+                  "Category": "text",
+                  "EngineName": "text"
+                }
+              }
+            ],
+            "DataAccess": "read-only",
+            "Name": "hstore_to_array",
+            "NullableBehaviour": "returns-null-on-null",
+            "ReturnType": {
+              "Category": "array",
+              "ElementType": {
+                "Category": "text",
+                "EngineName": "text"
+              },
+              "EngineName": "text[]"
+            }
+          }
+        ],
+        "hstore_to_json": [
+          {
+            "Arguments": [
+              {
+                "Type": {
+                  "Category": "text",
+                  "EngineName": "text"
+                }
+              }
+            ],
+            "DataAccess": "read-only",
+            "Name": "hstore_to_json",
+            "NullableBehaviour": "returns-null-on-null",
+            "ReturnType": {
+              "Category": "json",
+              "EngineName": "json"
+            }
+          }
+        ],
+        "hstore_to_matrix": [
+          {
+            "Arguments": [
+              {
+                "Type": {
+                  "Category": "text",
+                  "EngineName": "text"
+                }
+              }
+            ],
+            "DataAccess": "read-only",
+            "Name": "hstore_to_matrix",
+            "NullableBehaviour": "returns-null-on-null",
+            "ReturnType": {
+              "Category": "array",
+              "ElementType": {
+                "Category": "array",
+                "ElementType": {
+                  "Category": "text",
+                  "EngineName": "text"
+                },
+                "EngineName": "text[]"
+              },
+              "EngineName": "text[][]"
+            }
+          }
+        ],
+        "skeys": [
+          {
+            "Arguments": [
+              {
+                "Type": {
+                  "Category": "text",
+                  "EngineName": "text"
+                }
+              }
+            ],
+            "DataAccess": "read-only",
+            "Name": "skeys",
+            "NullableBehaviour": "returns-null-on-null",
+            "ReturnType": {
+              "Category": "text",
+              "EngineName": "text"
+            },
+            "ReturnsSet": true
+          }
+        ],
+        "svals": [
+          {
+            "Arguments": [
+              {
+                "Type": {
+                  "Category": "text",
+                  "EngineName": "text"
+                }
+              }
+            ],
+            "DataAccess": "read-only",
+            "Name": "svals",
+            "NullableBehaviour": "called-on-null",
+            "ReturnType": {
+              "Category": "text",
+              "EngineName": "text"
+            },
+            "ReturnsSet": true
+          }
+        ]
+      },
+      "Name": "public",
+      "Tables": {
+        "settings": {
+          "Columns": [
+            {
+              "GeneratedKind": "none",
+              "Name": "id",
+              "Origin": {
+                "Filename": "001_schema.up.sql",
+                "Statement": 1
+              },
+              "SQLType": {
+                "Category": "integer",
+                "EngineName": "int8",
+                "Width": 64
+              }
+            },
+            {
+              "GeneratedKind": "none",
+              "Name": "attributes",
+              "Origin": {
+                "Filename": "001_schema.up.sql",
+                "Statement": 1
+              },
+              "SQLType": {
+                "Category": "unknown",
+                "EngineName": "hstore"
+              }
+            }
+          ],
+          "Constraints": [
+            {
+              "Columns": [
+                "id"
+              ],
+              "Kind": "primary-key",
+              "Name": "settings_pkey",
+              "Origin": {
+                "Filename": "001_schema.up.sql",
+                "Statement": 1
+              }
+            }
+          ],
+          "Name": "settings",
+          "Origin": {
+            "Filename": "001_schema.up.sql",
+            "Statement": 1
+          },
+          "PrimaryKey": [
+            "id"
+          ],
+          "Schema": "public"
+        }
+      }
+    }
+  },
+  "SearchPath": [
+    "public"
+  ]
+}

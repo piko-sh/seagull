@@ -7,6 +7,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "accounts",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "UInt64",
@@ -19,6 +26,13 @@
       },
       {
         "Name": "email",
+        "Origin": {
+          "Column": "email",
+          "Table": {
+            "Name": "accounts",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "String"
@@ -30,6 +44,13 @@
       {
         "Name": "label",
         "Nullable": true,
+        "Origin": {
+          "Column": "label",
+          "Table": {
+            "Name": "accounts",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "String"
@@ -41,6 +62,13 @@
       {
         "Name": "last_login",
         "Nullable": true,
+        "Origin": {
+          "Column": "last_login",
+          "Table": {
+            "Name": "accounts",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "temporal",
           "EngineName": "DateTime",
@@ -58,6 +86,13 @@
         "Kind": "none",
         "Name": "id",
         "Number": 1,
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "accounts",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "UInt64",

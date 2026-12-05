@@ -7,6 +7,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "readings",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int8",
@@ -18,6 +25,13 @@
       },
       {
         "Name": "sensor",
+        "Origin": {
+          "Column": "sensor",
+          "Table": {
+            "Name": "readings",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "varchar"
@@ -28,6 +42,13 @@
       },
       {
         "Name": "celsius",
+        "Origin": {
+          "Column": "celsius",
+          "Table": {
+            "Name": "readings",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "float",
           "EngineName": "float8",
@@ -40,6 +61,13 @@
       {
         "Name": "fahrenheit",
         "Nullable": true,
+        "Origin": {
+          "Column": "fahrenheit",
+          "Table": {
+            "Name": "readings",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "float",
           "EngineName": "float8",
@@ -52,6 +80,13 @@
       {
         "Name": "kelvin",
         "Nullable": true,
+        "Origin": {
+          "Column": "kelvin",
+          "Table": {
+            "Name": "readings",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "unknown"
         },
@@ -61,6 +96,13 @@
       },
       {
         "Name": "taken_at",
+        "Origin": {
+          "Column": "taken_at",
+          "Table": {
+            "Name": "readings",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "temporal",
           "EngineName": "timestamptz",
@@ -73,6 +115,13 @@
       },
       {
         "Name": "tags",
+        "Origin": {
+          "Column": "tags",
+          "Table": {
+            "Name": "readings",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "array",
           "ElementType": {
@@ -93,6 +142,13 @@
         "Kind": "none",
         "Name": "sensor",
         "Number": 1,
+        "Origin": {
+          "Column": "sensor",
+          "Table": {
+            "Name": "readings",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "varchar"

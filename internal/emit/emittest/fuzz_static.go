@@ -408,10 +408,11 @@ func fuzzStaticScanProblems(checked *checkedPackage, buffers map[types.Object][]
 	return nil
 }
 
-// fuzzScanArguments expands a locally declared scan buffer.
+// fuzzScanArguments expands a locally declared scan buffer, either a local slice or a
+// slice of the targets array of a block that holds a row with its scan destinations.
 //
-// Takes buffers (map[types.Object][]ast.Expr) which maps each local slice to the elements
-// of the literal assigned to it.
+// Takes buffers (map[types.Object][]ast.Expr) which maps each local slice or array field
+// to the elements of the literal assigned to it.
 // Takes checked (*checkedPackage) which resolves the buffer's variable.
 // Takes call (*ast.CallExpr) which may pass a variadic slice.
 //
@@ -420,14 +421,35 @@ func fuzzScanArguments(buffers map[types.Object][]ast.Expr, checked *checkedPack
 	if !call.Ellipsis.IsValid() || len(call.Args) != 1 {
 		return call.Args
 	}
-	identifier, ok := call.Args[0].(*ast.Ident)
-	if !ok {
-		return call.Args
+	buffer := call.Args[0]
+	if sliced, ok := buffer.(*ast.SliceExpr); ok && sliced.Low == nil && sliced.High == nil {
+		buffer = sliced.X
 	}
-	if arguments, found := buffers[checked.info.Uses[identifier]]; found {
+	if arguments, found := buffers[fuzzBufferObject(checked, buffer)]; found {
 		return arguments
 	}
 	return call.Args
+}
+
+// fuzzBufferObject resolves the variable or field a scan buffer is held in.
+//
+// Takes checked (*checkedPackage) which resolves identifiers and field selections.
+// Takes buffer (ast.Expr) which reads the buffer, either a local or a field.
+//
+// Returns types.Object which is the variable or field, or nil for any other expression.
+func fuzzBufferObject(checked *checkedPackage, buffer ast.Expr) types.Object {
+	switch held := buffer.(type) {
+	case *ast.Ident:
+		if object := checked.info.Defs[held]; object != nil {
+			return object
+		}
+		return checked.info.Uses[held]
+	case *ast.SelectorExpr:
+		if selection := checked.info.Selections[held]; selection != nil && selection.Kind() == types.FieldVal {
+			return selection.Obj()
+		}
+	}
+	return nil
 }
 
 // fuzzScanBuffers maps each local variable assigned a slice literal to that literal's
@@ -452,26 +474,26 @@ func fuzzScanBuffers(checked *checkedPackage) map[types.Object][]ast.Expr {
 	return buffers
 }
 
-// fuzzAssignedSlice reads a slice literal assigned to a local variable.
+// fuzzAssignedSlice reads a slice or array literal assigned to a local variable or a
+// field.
 //
 // Takes checked (*checkedPackage) which resolves variable definitions.
-// Takes node (ast.Node) which may initialise the local variable.
+// Takes node (ast.Node) which may initialise the local variable or the field.
 //
-// Returns types.Object which is the variable defined.
-// Returns []ast.Expr which holds the slice elements.
-// Returns bool which reports a slice literal definition.
+// Returns types.Object which is the variable or field assigned.
+// Returns []ast.Expr which holds the literal's elements.
+// Returns bool which reports a literal assignment.
 func fuzzAssignedSlice(checked *checkedPackage, node ast.Node) (types.Object, []ast.Expr, bool) {
 	assignment, ok := node.(*ast.AssignStmt)
 	if !ok || len(assignment.Lhs) != 1 || len(assignment.Rhs) != 1 {
 		return nil, nil, false
 	}
-	name, ok := assignment.Lhs[0].(*ast.Ident)
-	if !ok {
-		return nil, nil, false
-	}
-	object := checked.info.Defs[name]
+	object := fuzzBufferObject(checked, assignment.Lhs[0])
 	literal, ok := assignment.Rhs[0].(*ast.CompositeLit)
 	if object == nil || !ok {
+		return nil, nil, false
+	}
+	if _, isArray := literal.Type.(*ast.ArrayType); !isArray {
 		return nil, nil, false
 	}
 	return object, literal.Elts, true

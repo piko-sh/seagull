@@ -7,9 +7,10 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
-const bulkinsertmeasurements = `INSERT INTO measurements (sensor_id, value, recorded_at) VALUES ($1, $2, $3);`
+const bulkInsertMeasurements = `INSERT INTO measurements (sensor_id, value, recorded_at) VALUES ($1, $2, $3);`
 
 type BulkInsertMeasurementsParams struct {
 	SensorID   int32
@@ -18,13 +19,19 @@ type BulkInsertMeasurementsParams struct {
 }
 
 func (queries *Queries) BulkInsertMeasurements(ctx context.Context, params []BulkInsertMeasurementsParams) (int64, error) {
+	var bulkRow struct {
+		SensorID pgtype.Int4
+		Value    pgtype.Float8
+	}
 	var args []any
 	return queries.db.CopyFrom(ctx, pgx.Identifier{"measurements"}, []string{"sensor_id", "value", "recorded_at"}, pgx.CopyFromSlice(len(params), func(i int) ([]any, error) {
 		if args == nil {
 			args = make([]any, 3)
 		}
-		args[0] = params[i].SensorID
-		args[1] = params[i].Value
+		bulkRow.SensorID = pgtype.Int4{Int32: params[i].SensorID, Valid: true}
+		bulkRow.Value = pgtype.Float8{Float64: params[i].Value, Valid: true}
+		args[0] = &bulkRow.SensorID
+		args[1] = &bulkRow.Value
 		args[2] = params[i].RecordedAt
 		return args, nil
 	}))

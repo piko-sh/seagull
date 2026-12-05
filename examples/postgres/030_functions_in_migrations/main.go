@@ -17,7 +17,7 @@
 // strip others of their rights and dignity.
 
 // Command 030_functions_in_migrations applies its migrations to a PostgreSQL database,
-// then runs the example in example.go: a fish market prices and lands catches through SQL
+// then runs the example in example.go. A fish market prices and lands catches through SQL
 // functions defined in a migration, and each query goes to the writer or the reader
 // according to whether the functions it calls change data.
 //

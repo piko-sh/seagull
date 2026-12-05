@@ -11,3 +11,4 @@ WithMaxParseDepth: func(int) func(*clickhouse.settings) # Kind: Func
 WithMaxTokensPerStatement: func(int) func(*clickhouse.settings) # Kind: Func
 WithMaxTypeParseDepth: func(int) func(*clickhouse.settings) # Kind: Func
 WithName: func(string) func(*clickhouse.settings) # Kind: Func
+WithServerVersion: func(string) func(*clickhouse.settings) # Kind: Func

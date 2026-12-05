@@ -7,6 +7,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "accounts",
+            "Schema": "app"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int4",
@@ -19,6 +26,13 @@
       },
       {
         "Name": "username",
+        "Origin": {
+          "Column": "username",
+          "Table": {
+            "Name": "accounts",
+            "Schema": "app"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -30,6 +44,13 @@
       },
       {
         "Name": "active",
+        "Origin": {
+          "Column": "active",
+          "Table": {
+            "Name": "accounts",
+            "Schema": "app"
+          }
+        },
         "SQLType": {
           "Category": "boolean",
           "EngineName": "bool"
@@ -46,6 +67,13 @@
         "Kind": "none",
         "Name": "id",
         "Number": 1,
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "accounts",
+            "Schema": "app"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int4",

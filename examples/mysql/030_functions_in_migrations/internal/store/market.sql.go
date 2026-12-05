@@ -54,7 +54,7 @@ type LandCatchRow struct {
 
 func (queries *Queries) LandCatch(ctx context.Context, params LandCatchParams) (LandCatchRow, error) {
 	var row LandCatchRow
-	err := queries.writer.QueryRowContext(ctx, landCatchSQL, params.Boat, params.Species, params.Grams).Scan(&row.ID)
+	err := queries.writer.QueryRowContext(ctx, landCatchSQL, params.Boat, params.Species, int64(params.Grams)).Scan(&row.ID)
 	if err != nil {
 		return LandCatchRow{}, err
 	}
@@ -69,7 +69,7 @@ type SetPriceParams struct {
 }
 
 func (queries *Queries) SetPrice(ctx context.Context, params SetPriceParams) error {
-	_, err := queries.writer.ExecContext(ctx, setPriceSQL, params.Species, params.PencePerKilo)
+	_, err := queries.writer.ExecContext(ctx, setPriceSQL, params.Species, int64(params.PencePerKilo))
 	return err
 }
 

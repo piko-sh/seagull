@@ -19,7 +19,7 @@ type GetOrderRow struct {
 
 func (queries *Queries) GetOrder(ctx context.Context, id uint64) (GetOrderRow, error) {
 	var row GetOrderRow
-	err := queries.reader.QueryRowContext(ctx, getOrderSQL, clickhouse.Named("p_id", sglClickHouseShapedValue(id, sglClickHouseShapes[0]))).Scan(&row.ID, &row.Customer, &row.Basket, &row.Delivery)
+	err := queries.reader.QueryRowContext(ctx, getOrderSQL, clickhouse.Named("p_id", sglClickHouseUnsignedValue(id))).Scan(&row.ID, &row.Customer, &row.Basket, &row.Delivery)
 	if err != nil {
 		return GetOrderRow{}, err
 	}
@@ -43,7 +43,7 @@ type OrdersWithFishRow struct {
 }
 
 func (queries *Queries) OrdersWithFish(ctx context.Context, fish string) ([]OrdersWithFishRow, error) {
-	rows, err := queries.reader.QueryContext(ctx, ordersWithFishSQL, clickhouse.Named("p_fish", sglClickHouseShapedValue(fish, sglClickHouseShapes[1])))
+	rows, err := queries.reader.QueryContext(ctx, ordersWithFishSQL, clickhouse.Named("p_fish", sglClickHouseTextValue(fish)))
 	if err != nil {
 		return nil, err
 	}
@@ -77,6 +77,6 @@ type PlaceOrderParams struct {
 }
 
 func (queries *Queries) PlaceOrder(ctx context.Context, params PlaceOrderParams) error {
-	_, err := queries.writer.ExecContext(ctx, placeOrderSQL, clickhouse.Named("p_id", sglClickHouseShapedValue(params.ID, sglClickHouseShapes[0])), clickhouse.Named("p_customer", sglClickHouseShapedValue(params.Customer, sglClickHouseShapes[1])), clickhouse.Named("p_basket", sglClickHouseShapedValue(params.Basket, sglClickHouseShapes[1])), clickhouse.Named("p_delivery", sglClickHouseShapedValue(params.Delivery, sglClickHouseShapes[1])))
+	_, err := queries.writer.ExecContext(ctx, placeOrderSQL, clickhouse.Named("p_id", sglClickHouseUnsignedValue(params.ID)), clickhouse.Named("p_customer", sglClickHouseTextValue(params.Customer)), clickhouse.Named("p_basket", sglClickHouseTextValue(params.Basket)), clickhouse.Named("p_delivery", sglClickHouseOptionalValue(params.Delivery.Ptr(), sglClickHouseTextValue)))
 	return err
 }

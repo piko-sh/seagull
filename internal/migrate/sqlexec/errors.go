@@ -26,10 +26,14 @@ import (
 )
 
 var (
-	// ErrLockLost is returned when the transaction that holds a table lock has ended while a
-	// run still needs the lock, as when the server ended its idle session. Another process
-	// may hold the lock by then, so the run stops before its next migration or seed.
-	ErrLockLost = errors.New("the lock's transaction has ended, so another process may hold the lock")
+	// ErrLockLost is returned when a run loses its lock while it still needs it. Another
+	// process may hold the lock by then, so the run stops.
+	//
+	// A table lock is lost when its transaction ends, as when the server ends its idle
+	// session, and the run stops before its next migration or seed. A lease is lost when
+	// another run takes it over, which also cancels the migration or seed in progress, or
+	// when it has expired and cannot be renewed before the next one.
+	ErrLockLost = errors.New("the lock was lost, so another process may hold it")
 
 	// errCheckpointFlushTimeout is the cause attached to the deadline of the context a
 	// resume checkpoint is written on after a statement failed or the run was cancelled.

@@ -1,7 +1,7 @@
 ---
 title: Presets
-description: A preset defines the vocabulary and type slots of an embedded generator.
-  Options and validation remain the responsibility of the root Seagull package.
+description: A preset defines the directive vocabulary, generated names, optional Go
+  output and type slots of an embedded generator, which the root package validates.
 section: Reference
 subsection: Core
 order: 230
@@ -9,8 +9,9 @@ order: 230
 
 # Presets
 
-A `Preset` controls directive vocabulary, generated names and optional Go output.
-Start from `DefaultPreset`, change the required fields and pass it to `WithPreset`:
+A `Preset` controls the directive vocabulary, generated names, optional Go output and
+type choices of a generator. A preset usually starts from `DefaultPreset`, changes the
+fields it needs and is passed to `WithPreset`:
 
 ```go
 preset := seagull.DefaultPreset()
@@ -24,10 +25,13 @@ generator, err := seagull.New(dialect_engine_postgres.New(), seagull.WithPreset(
 ```
 
 `New` validates the preset and returns an error wrapping `ErrInvalidConfig` or
-`ErrInvalidPrefix` when it cannot be used. Changing generated vocabulary does not
-rewrite SQL bodies or user-supplied comments.
+`ErrInvalidPrefix` when it cannot be used. A change of vocabulary affects only what
+Seagull generates, so it never rewrites SQL bodies or user-supplied comments.
 
 ## Directive and generated names
+
+These fields set the prefixes Seagull recognises in SQL and the names it gives generated
+files, helpers and errors:
 
 | Field | Contract |
 |---|---|
@@ -38,26 +42,28 @@ rewrite SQL bodies or user-supplied comments.
 | `HelperPrefix`, `ErrorPrefix` | Prefixes of generated helper identifiers and error names/text. |
 | `QueryNames` | Enables the query-name file and selects its filename and function name, which must be a Go identifier other than `_`. |
 
-`sgl.yaml` exposes directive prefixes through `directives.prefixes` and
-`directives.require_canonical`. See [output writing](output-writing.md) before changing
-a header in an existing project.
+`sgl.yaml` sets the directive prefixes through `directives.prefixes` and
+`directives.require_canonical`. Because the header also identifies stale output, changing
+it in an existing project affects pruning, as [output writing](output-writing.md)
+describes.
 
-`SQLConstantSuffix` defaults to `SQL`, so `GetUser` gets a `getUserSQL` constant. An
-empty suffix adds nothing. `SQLConstantLowerCase` lower-cases the parts between
-underscores before naming constants: `GetUser` starts `getuser`, while `get_user`
-starts `getUser`. It also affects runtime-builder count and allowed-column names.
-These two compatibility settings have no `sgl.yaml` keys.
+The SQL constant of each query takes its name from the query. `SQLConstantSuffix`
+defaults to `SQL`, so `GetUser` gets a `getUserSQL` constant, and an empty suffix adds
+nothing. The constant takes the query's name in lower camel case, so both `GetUser` and
+`get_user` start `getUser`, and the names of runtime-builder count and allowed-column
+constants start the same way. `SQLConstantSuffix` has no `sgl.yaml` key.
 
 ## Go output features
 
-The default preset leaves these optional features off. The matching configuration
-keys are described in [configuration](configuration.md#generated-code-go).
+These fields add optional features to the generated Go, and the default preset leaves
+all of them off. [Configuration](configuration.md#generated-code-go) describes the
+matching `sgl.yaml` keys.
 
 | Field | Effect |
 |---|---|
-| `Interface` | Adds `querier_interface.go` with an interface implemented by `Queries`; its default name is `Querier`. |
+| `Interface` | Adds `querier_interface.go` with an interface that `Queries` implements, named `Querier` by default. |
 | `JSONTags` | Controls column fields' JSON tag case, omission and `omitempty`. |
-| `StructTags` | Adds tags by key, substituting `{name}` with the column name. Column-specific tags can override them. |
+| `StructTags` | Adds tags by key, substituting `{name}` with the field's JSON name. Column-specific tags can override them. |
 | `EmptySlices` | Returns an empty slice from a `many` method with no rows. |
 | `NullablePointers` | Writes a nullable value as a pointer, `*T`, rather than as the generated `Null[T]`. |
 | `DocComments` | Includes query descriptions and schema comments as Go documentation. |
@@ -66,27 +72,27 @@ keys are described in [configuration](configuration.md#generated-code-go).
 | `WrapErrors` | Labels every error a generated method returns with the error prefix and the method's name, such as `sgl: GetUser: sql: no rows in result set`, keeping the error beneath for `errors.Is` and `errors.As`, and adds `error_wrapping.go`. |
 
 Expanding stars protects a generated method's scan order when the database gains a
-column before regeneration. `KeepStars` gives up that protection. See
-[generated Go](generated-go.md#namesqlgo) for the resulting files and APIs, and
-[labelled errors](generated-go.md#labelled-errors-wraperrors) for what `WrapErrors`
+column before the code is regenerated, and `KeepStars` gives up that protection.
+[Generated Go](generated-go.md#namesqlgo) shows the resulting files and APIs, and
+[labelled errors](generated-go.md#labelled-errors-wraperrors) shows what `WrapErrors`
 changes in each method.
 
-`ModernIdioms` is the one output setting `DefaultPreset` turns on: a `stream` method
-returns `iter.Seq2[<Name>Row, error]`, and every generated file has a blank line between
-each two top-level declarations. A preset that must reproduce code generated before the
-setting existed byte for byte leaves it off, and a `stream` method then returns
-`func(func(<Name>Row, error) bool)`, which has the same underlying type, so a `for range`
-loop over either compiles. `ModernIdioms` has no `sgl.yaml` key, so `sgl` generates with it
-on; `WrapErrors` is the `go.wrap_errors` key, off by default.
+`ModernIdioms` is the one output setting that `DefaultPreset` turns on. With it, a
+`stream` method returns `iter.Seq2[<Name>Row, error]` and every generated file has a blank
+line between each two top-level declarations. With it off, a `stream` method returns
+`func(func(<Name>Row, error) bool)` instead, which has the same underlying type, so a
+`for range` loop over either compiles. `ModernIdioms` is the `go.modern_idioms` key and is
+on by default, while `WrapErrors` is the `go.wrap_errors` key and is off by default.
 
 ## Type choices
 
-`Types` replaces categories of Go types. `NonNullElements` declares array/list elements
-and map values non-null where the engine can otherwise hold NULL, for example producing
-`[]int32` instead of `[]*int32` for an `int4[]` result. It defaults to false; a
-column directive or type override can still set element nullability explicitly.
+The remaining fields decide which Go types represent SQL values. `Types` replaces whole
+categories of Go types. `NonNullElements` declares array and list elements and map values
+non-null where the engine could otherwise hold NULL, so an `int4[]` result becomes
+`[]int32` instead of `[]*int32`. It defaults to false, and a column directive or type
+override can still set element nullability for a single value.
 
-See [type mapping](type-mapping.md) for precedence and
-[nullable elements](type-mapping.md#elements-that-may-be-null) for the consequences.
-
-See [customise generation](../how-to/presets.md) for adoption and [output writing](output-writing.md) for header-based pruning.
+[Type mapping](type-mapping.md) gives the order that these choices apply in, and
+[elements that may be NULL](type-mapping.md#elements-that-may-be-null) describes what
+declaring elements non-null changes. [Customise generation](../how-to/presets.md) shows how
+to adopt a preset in a project.

@@ -19,7 +19,6 @@
 package catalogue
 
 import (
-	"errors"
 	"fmt"
 	"strings"
 
@@ -33,17 +32,20 @@ import (
 //
 // Takes customFunctions ([]sqlmodel.CustomFunctionConfig) which are the declarations.
 //
-// Returns error which wraps fault.ErrInvalidConfig and names the first unusable
-// declaration by its position and name, or nil when every declaration is usable.
+// Returns error which wraps fault.ErrInvalidConfig and names the first problem of the
+// first unusable declaration by its position and name, or nil when every declaration is
+// usable.
 func ValidateCustomFunctions(customFunctions []sqlmodel.CustomFunctionConfig) error {
 	for index := range customFunctions {
-		if err := validateCustomFunction(&customFunctions[index]); err != nil {
-			name := customFunctions[index].Name
-			if name == "" {
-				return fmt.Errorf("custom function %d: %w: %w", index, err, fault.ErrInvalidConfig)
-			}
-			return fmt.Errorf("custom function %d (%s): %w: %w", index, name, err, fault.ErrInvalidConfig)
+		problems := CustomFunctionProblems(&customFunctions[index])
+		if len(problems) == 0 {
+			continue
 		}
+		name := customFunctions[index].Name
+		if name == "" {
+			return fmt.Errorf("custom function %d: %w", index, problems[0])
+		}
+		return fmt.Errorf("custom function %d (%s): %w", index, name, problems[0])
 	}
 	return nil
 }
@@ -52,12 +54,12 @@ func ValidateCustomFunctions(customFunctions []sqlmodel.CustomFunctionConfig) er
 // schema, creating that schema when the catalogue has none yet. A later CREATE FUNCTION
 // with the same name and argument types replaces the declaration.
 //
-// A declared name is read as SQL would read it written without quotes: it is folded by
+// A declared name is read as SQL would read it written without quotes, so it is folded by
 // the catalogue's identifier rules, and the function is filed under the key those rules
 // give it.
 //
-// The declarations must have passed ValidateCustomFunctions; a declaration that has not
-// is still added, with the default for any field it could not read.
+// The declarations must have passed ValidateCustomFunctions, but a declaration that has
+// not is still added, with the default for any field it could not read.
 //
 // Takes catalogue (*sqlmodel.Catalogue) which receives the functions.
 // Takes engine (dialect.TypeSystemPort) which normalises the declared type names.
@@ -92,37 +94,58 @@ func MergeCustomFunctions(
 	}
 }
 
-// validateCustomFunction checks one custom function declaration.
+// CustomFunctionProblems checks one custom function declaration and reports every field
+// it cannot use, named by its Go field, in the order the fields are declared.
 //
 // Takes config (*sqlmodel.CustomFunctionConfig) which is the declaration.
 //
-// Returns error which describes the first problem, or nil.
-func validateCustomFunction(config *sqlmodel.CustomFunctionConfig) error {
-	switch {
-	case strings.TrimSpace(config.Name) == "":
-		return errors.New("the name is empty")
-	case strings.TrimSpace(config.ReturnType) == "":
-		return errors.New("the return type is empty")
-	case config.MinArguments < 0:
-		return fmt.Errorf("the minimum argument count %d is negative", config.MinArguments)
-	case config.MinArguments > len(config.Arguments):
-		return fmt.Errorf("the minimum argument count %d is larger than the %d declared arguments",
-			config.MinArguments, len(config.Arguments))
-	case config.IsVariadic && len(config.Arguments) == 0:
-		return errors.New("a variadic function needs at least one argument to repeat")
+// Returns []*fault.FieldError which holds one problem per unusable field, each wrapping
+// fault.ErrInvalidConfig, or nil when the declaration is usable.
+func CustomFunctionProblems(config *sqlmodel.CustomFunctionConfig) []*fault.FieldError {
+	var problems []*fault.FieldError
+	if strings.TrimSpace(config.Name) == "" {
+		problems = append(problems, &fault.FieldError{
+			Err: fault.ErrInvalidConfig, Field: "Name", Rule: "is required",
+		})
+	}
+	if strings.TrimSpace(config.ReturnType) == "" {
+		problems = append(problems, &fault.FieldError{
+			Err: fault.ErrInvalidConfig, Field: "ReturnType", Rule: "is required",
+		})
+	}
+	if _, err := sqlmodel.ResolveCustomNullability(config.Nullable); err != nil {
+		problems = append(problems, &fault.FieldError{
+			Err: fault.ErrInvalidConfig, Field: "Nullable", Rule: err.Error(),
+		})
+	}
+	if _, err := sqlmodel.ResolveCustomDataAccess(config.DataAccess); err != nil {
+		problems = append(problems, &fault.FieldError{
+			Err: fault.ErrInvalidConfig, Field: "DataAccess", Rule: err.Error(),
+		})
 	}
 	for index, argument := range config.Arguments {
 		if strings.TrimSpace(argument) == "" {
-			return fmt.Errorf("argument %d has no type", index+1)
+			problems = append(problems, &fault.FieldError{
+				Err: fault.ErrInvalidConfig, Field: fmt.Sprintf("Arguments[%d]", index), Rule: "has no type",
+			})
 		}
 	}
-	if _, err := parseNullableBehaviour(config.Nullable); err != nil {
-		return err
+	switch {
+	case config.MinArguments < 0:
+		problems = append(problems, &fault.FieldError{
+			Err: fault.ErrInvalidConfig, Field: "MinArguments", Rule: fmt.Sprintf("%d must not be negative", config.MinArguments),
+		})
+	case config.MinArguments > len(config.Arguments):
+		problems = append(problems, &fault.FieldError{
+			Err: fault.ErrInvalidConfig, Field: "MinArguments", Rule: fmt.Sprintf("%d is larger than the %d declared arguments", config.MinArguments, len(config.Arguments)),
+		})
 	}
-	if _, err := parseDataAccess(config.DataAccess); err != nil {
-		return err
+	if config.IsVariadic && len(config.Arguments) == 0 {
+		problems = append(problems, &fault.FieldError{
+			Err: fault.ErrInvalidConfig, Field: "IsVariadic", Rule: "needs at least one argument to repeat",
+		})
 	}
-	return nil
+	return problems
 }
 
 // convertCustomFunction converts a custom function declaration into the catalogue's form
@@ -152,14 +175,15 @@ func convertCustomFunction(
 		minimumArguments = len(config.Arguments)
 	}
 
-	nullableBehaviour, _ := parseNullableBehaviour(config.Nullable)
-	dataAccess, _ := parseDataAccess(config.DataAccess)
+	nullableBehaviour, _ := sqlmodel.ResolveCustomNullability(config.Nullable)
+	dataAccess, _ := sqlmodel.ResolveCustomDataAccess(config.DataAccess)
 
 	return &sqlmodel.Function{
 		Name:                   config.Name,
 		Arguments:              arguments,
 		ReturnType:             engine.NormaliseTypeName(config.ReturnType),
 		IsAggregate:            config.IsAggregate,
+		IsWindowOnly:           false,
 		NullableBehaviour:      nullableBehaviour,
 		NullingArgument:        0,
 		IsVariadic:             config.IsVariadic,
@@ -175,49 +199,6 @@ func convertCustomFunction(
 		ReturnsSet:             false,
 		IsStrict:               false,
 		DataAccess:             dataAccess,
-	}
-}
-
-// parseNullableBehaviour converts a nullable string value into the corresponding
-// FunctionNullableBehaviour enum. An empty value, "null_on_null", or
-// "returns_null_on_null" selects the returns-null-on-null default.
-//
-// Takes nullable (string) which is the raw nullable configuration value.
-//
-// Returns sqlmodel.FunctionNullableBehaviour which is the parsed enum value.
-// Returns error when the value is non-empty and unrecognised.
-func parseNullableBehaviour(nullable string) (sqlmodel.FunctionNullableBehaviour, error) {
-	switch strings.ToLower(nullable) {
-	case "", "null_on_null", "returns_null_on_null":
-		return sqlmodel.FunctionNullableReturnsNullOnNull, nil
-	case "never_null":
-		return sqlmodel.FunctionNullableNeverNull, nil
-	case "called_on_null":
-		return sqlmodel.FunctionNullableCalledOnNull, nil
-	default:
-		return sqlmodel.FunctionNullableReturnsNullOnNull, fmt.Errorf(
-			"unrecognised nullable behaviour %q (expected null_on_null, never_null, or called_on_null)",
-			nullable,
-		)
-	}
-}
-
-// parseDataAccess converts a data access value into the catalogue's data access. An empty
-// value or "read_only" selects read-only, the default, so a declared function never sends
-// a query to the writer unless it says it changes data.
-//
-// Takes dataAccess (string) which is the raw configuration value.
-//
-// Returns sqlmodel.FunctionDataAccess which is the parsed data access.
-// Returns error when the value is non-empty and unrecognised.
-func parseDataAccess(dataAccess string) (sqlmodel.FunctionDataAccess, error) {
-	switch strings.ToLower(dataAccess) {
-	case "", "read_only":
-		return sqlmodel.DataAccessReadOnly, nil
-	case "modifies_data":
-		return sqlmodel.DataAccessModifiesData, nil
-	default:
-		return sqlmodel.DataAccessReadOnly, fmt.Errorf(
-			"unrecognised data access %q (expected read_only or modifies_data)", dataAccess)
+		IsProcedure:            false,
 	}
 }

@@ -1,0 +1,6 @@
+{
+  "description": "A grouped read with an override uses fresh column locals beside the group index and entry.",
+  "typeOverrides": [
+    {"Column": "children.value", "GoPackage": "encoding/json", "GoName": "RawMessage"}
+  ]
+}

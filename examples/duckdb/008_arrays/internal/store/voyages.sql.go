@@ -21,12 +21,16 @@ func (queries *Queries) ListVoyages(ctx context.Context) ([]ListVoyagesRow, erro
 	}
 	defer rows.Close()
 	var results []ListVoyagesRow
-	for rows.Next() {
+	if rows.Next() {
 		var row ListVoyagesRow
-		if err := rows.Scan(&row.ID, &row.Boat, sglScanDriverComposite(&row.Ports), sglScanDriverComposite(&row.CatchKg), sglScanDriverComposite(&row.Sightings)); err != nil {
-			return nil, err
+		scanArgs := []any{&row.ID, &row.Boat, sglScanDuckDBValue(&row.Ports, sglDuckDBPointerList(sglDuckDBScalar[string])), sglScanDuckDBValue(&row.CatchKg, sglDuckDBPointerList(sglDuckDBScalar[int32])), sglScanDuckDBValue(&row.Sightings, sglDuckDBPointerList(sglDuckDBScalar[string]))}
+		for more := true; more; more = rows.Next() {
+			row = ListVoyagesRow{}
+			if err := rows.Scan(scanArgs...); err != nil {
+				return nil, err
+			}
+			results = append(results, row)
 		}
-		results = append(results, row)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -44,7 +48,7 @@ type LogVoyageParams struct {
 }
 
 func (queries *Queries) LogVoyage(ctx context.Context, params LogVoyageParams) error {
-	_, err := queries.writer.ExecContext(ctx, logVoyageSQL, params.Boat, sglNonNil(params.Ports), sglNonNil(params.CatchKg), sglDriverComposite(params.Sightings))
+	_, err := queries.writer.ExecContext(ctx, logVoyageSQL, params.Boat, sglNonNil(params.Ports), sglNonNil(params.CatchKg), sglDuckDBWriteList(sglDuckDBWriteScalar[string])(params.Sightings))
 	return err
 }
 
@@ -100,12 +104,16 @@ func (queries *Queries) VoyagesPerBoat(ctx context.Context) ([]VoyagesPerBoatRow
 	}
 	defer rows.Close()
 	var results []VoyagesPerBoatRow
-	for rows.Next() {
+	if rows.Next() {
 		var row VoyagesPerBoatRow
-		if err := rows.Scan(&row.Boat, sglScanDriverComposite(&row.Voyages)); err != nil {
-			return nil, err
+		scanArgs := []any{&row.Boat, sglScanDuckDBValue(&row.Voyages, sglDuckDBList(sglDuckDBScalar[int64]))}
+		for more := true; more; more = rows.Next() {
+			row = VoyagesPerBoatRow{}
+			if err := rows.Scan(scanArgs...); err != nil {
+				return nil, err
+			}
+			results = append(results, row)
 		}
-		results = append(results, row)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

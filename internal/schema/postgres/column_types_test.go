@@ -118,21 +118,50 @@ func TestTypeResolverResolvesDomains(t *testing.T) {
 	}
 }
 
-func TestTypeResolverClassifiesOnlyUnknownTypes(t *testing.T) {
-	resolver := &typeResolver{typeNormaliser: modifierTypeNormaliser{}, domains: map[typeKey]domainEntry{}}
+func TestTypeResolverPreservesDeclaredKindsThatShareBuiltinSpellings(t *testing.T) {
+	t.Parallel()
+	resolver := &typeResolver{typeNormaliser: modifierTypeNormaliser{}}
+	for _, tc := range []struct {
+		name, schema, kind, spelling string
+		category                     sqlmodel.SQLTypeCategory
+		wantSchema                   string
+	}{
+		{"enum called int4", "app", "e", "int4", sqlmodel.TypeCategoryEnum, "app"},
+		{"row type called text", "app", "c", "text", sqlmodel.TypeCategoryComposite, "app"},
+		{"quoted composite", "app", "c", "Address", sqlmodel.TypeCategoryComposite, "app"},
+		{"built-in integer", "pg_catalog", "b", "int4", sqlmodel.TypeCategoryInteger, ""},
+		{"built-in text", "pg_catalog", "b", "text", sqlmodel.TypeCategoryText, ""},
+		{"unrecognised built-in range", "pg_catalog", "r", "int4range", sqlmodel.TypeCategoryUnknown, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			for _, dimensions := range []int{0, 1} {
+				column := resolver.column("app.holder", "value", typeDescription{
+					schema: tc.schema, name: tc.spelling, kind: tc.kind, dimensions: dimensions,
+					formatted: fmt.Sprintf("%s.%q", tc.schema, tc.spelling),
+				}, true)
+				expected := sqlmodel.NewSQLType(tc.category, tc.spelling)
+				expected.Schema = tc.wantSchema
+				assert.Equal(t, expected, column.SQLType)
+				assert.Equal(t, dimensions, column.ArrayDimensions)
+			}
+		})
+	}
+}
 
-	recognised := resolver.resolve(typeDescription{name: "text", schema: "app", kind: "e", formatted: "app.text"})
-	assert.Equal(t, sqlmodel.TypeCategoryText, recognised.sqlType.Category)
-	assert.Empty(t, recognised.sqlType.Schema)
-
-	composite := resolver.resolve(typeDescription{name: "Address", schema: "app", kind: "c", formatted: `app."Address"`})
-	assert.Equal(t, sqlmodel.TypeCategoryComposite, composite.sqlType.Category)
-	assert.Equal(t, "Address", composite.sqlType.EngineName)
-	assert.Equal(t, "app", composite.sqlType.Schema)
-
-	rangeType := resolver.resolve(typeDescription{name: "int4range", schema: "pg_catalog", kind: "r", formatted: "int4range"})
-	assert.Equal(t, sqlmodel.TypeCategoryUnknown, rangeType.sqlType.Category)
-	assert.Empty(t, rangeType.sqlType.Schema)
+func TestTypeResolverUsesTheQualifiedIdentityOfDeclaredRanges(t *testing.T) {
+	resolver := &typeResolver{typeNormaliser: modifierTypeNormaliser{}}
+	for _, kind := range []string{"r", "m"} {
+		t.Run(kind, func(t *testing.T) {
+			column := resolver.column("app.holder", "values", typeDescription{
+				name: "text", schema: "app", kind: kind, dimensions: 1, formatted: "app.text[]",
+			}, true)
+			assert.Equal(t, sqlmodel.TypeCategoryRange, column.SQLType.Category)
+			assert.Equal(t, "app", column.SQLType.Schema)
+			assert.Equal(t, "text", column.SQLType.EngineName)
+			assert.Equal(t, 1, column.ArrayDimensions)
+		})
+	}
 }
 
 func TestAttachEnumValuesSkipsUnknownEnums(t *testing.T) {

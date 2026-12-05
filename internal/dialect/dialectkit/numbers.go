@@ -48,15 +48,15 @@ const (
 	basePrefixLength = len("0x")
 )
 
-// NumberClass is the shape of a numeric literal, which decides its type: integer, exact
-// decimal or approximate. A dialect maps each class to its own type names.
+// NumberClass is the shape of a numeric literal, which decides its type, as integer,
+// exact decimal or approximate. A dialect maps each class to its own type names.
 type NumberClass uint8
 
 const (
 	// NumberInvalid marks text that is not a numeric literal under the rules.
 	NumberInvalid NumberClass = iota
 
-	// NumberInteger marks an integer literal: decimal digits only, or a base-prefixed
+	// NumberInteger marks an integer literal of decimal digits only, or a base-prefixed
 	// literal such as 0x1E.
 	NumberInteger
 
@@ -100,7 +100,7 @@ type NumberRules struct {
 
 	// RequireDigitsAfterPrefix rejects a base prefix that is followed by no digits of its
 	// base (for example "0x" with nothing after it) as a lexical error, rather than
-	// accepting the bare prefix as a literal. ClickHouse is strict; the other dialects
+	// accepting the bare prefix as a literal. ClickHouse is strict, but the other dialects
 	// accept the bare prefix.
 	RequireDigitsAfterPrefix bool
 }
@@ -185,7 +185,7 @@ func (rules NumberRules) ReadNumber(input string, position int) (int, error) {
 //
 // Takes input (string) which is the source being scanned.
 // Takes position (int) which indexes the literal's first byte, as StartsNumber reports.
-// Takes separator (byte) which may stand between two digits; zero allows none, as
+// Takes separator (byte) which may stand between two digits, and zero allows none, as
 // ReadNumber does.
 //
 // Returns int which is the offset after the literal, or position when none begins there.
@@ -234,9 +234,9 @@ func (rules NumberRules) ClassifyNumber(text string) NumberClass {
 }
 
 // TypeModifierMagnitude reads the magnitude of a numeric type modifier, such as the 10 of
-// VARCHAR(10), from its literal: an integer, decimal or base-prefixed as the rules
-// accept, or a fraction or exponent, which is truncated. A magnitude past MaxTypeModifier
-// is held at it.
+// VARCHAR(10), from a literal that is an integer, decimal or base-prefixed as the rules
+// accept, or that has a fraction or exponent, which is truncated. A magnitude past
+// MaxTypeModifier is held at it.
 //
 // Takes literal (string) which is the modifier's number as written, without its sign.
 //
@@ -282,8 +282,8 @@ func (rules NumberRules) integerMagnitude(literal string) (int, bool) {
 	}
 }
 
-// StartsNumber reports whether a numeric literal begins at position: a decimal digit, or
-// a '.' followed by a digit such as the leading-dot literal .5.
+// StartsNumber reports whether a numeric literal begins at position, with a decimal
+// digit, or a '.' followed by a digit such as the leading-dot literal .5.
 //
 // Takes input (string) which is the source being scanned.
 // Takes position (int) which is the candidate start offset.
@@ -322,7 +322,7 @@ func prefixBase(prefix byte) int {
 //
 // Takes input (string) which is the source being scanned.
 // Takes position (int) which is where the run may begin.
-// Takes separator (byte) which may stand between two digits; zero allows none.
+// Takes separator (byte) which may stand between two digits, and zero allows none.
 //
 // Returns int which is the offset after the run.
 func consumeSeparatedDigits(input string, position int, separator byte) int {
@@ -345,7 +345,7 @@ func consumeSeparatedDigits(input string, position int, separator byte) int {
 //
 // Takes input (string) which is the source being scanned.
 // Takes position (int) which is where the exponent may begin.
-// Takes separator (byte) which may stand between two of its digits; zero allows none.
+// Takes separator (byte) which may stand between two of its digits, and zero allows none.
 //
 // Returns int which is the offset after the exponent, or position.
 func consumeExponent(input string, position int, separator byte) int {

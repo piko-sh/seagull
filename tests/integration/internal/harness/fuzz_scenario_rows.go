@@ -44,7 +44,8 @@ type nonNullDriverNil struct{}
 func scenarioRows(ctx context.Context, t *testing.T, database *sql.DB, suite FuzzSuite, statement string, arguments []any, ordered bool) [][]any {
 	t.Helper()
 	columns := fuzzColumnNames(ctx, t, database, statement, arguments...)
-	quote := suite.Dialect().Info().IdentifierQuote
+	facts := suite.Dialect().Info()
+	quote := facts.Quoting()
 	projections := make([]string, 0, 1+len(columns))
 	projections = append(projections, "fuzz_observed.*")
 	for index, column := range columns {

@@ -21,14 +21,13 @@
 // [migrate.NewSeeder].
 //
 // MySQL commits implicitly around every DDL statement, so migrations do not run in
-// transactions: a migration that fails part-way stays dirty and resumes after its last
-// completed statement. A run holds a GET_LOCK advisory lock by default, keyed within the
-// current schema, and works on one session, so a USE in one migration moves the later
+// transactions, and a migration that fails part-way stays dirty and resumes after its
+// last completed statement. A run holds a GET_LOCK advisory lock by default, keyed within
+// the current schema, and works on one session, so a USE in one migration moves the later
 // statements of the run but not the history and seed tables.
 //
-// Two options only this backend reads: [WithANSIQuotes] matches a server whose sql_mode
-// holds ANSI_QUOTES, and [WithServerWideLockKey] keeps the server-wide lock key of
-// earlier releases while older processes still share the server.
+// Only this backend reads [WithANSIQuotes], which matches a server whose sql_mode holds
+// ANSI_QUOTES.
 //
 // The options every backend accepts, such as [migrate.WithNamespace],
 // [migrate.WithHistoryTable] and [migrate.WithLock], are in the migrate package.

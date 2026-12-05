@@ -34,8 +34,8 @@ type Token[K comparable] struct {
 	// Kind is the dialect's classification of the token.
 	Kind K
 
-	// Value is the decoded text of the token: an identifier without its delimiters, a
-	// literal without its quotes and escapes, or an operator's symbol.
+	// Value is the decoded text of the token, such as an identifier without its delimiters,
+	// a literal without its quotes and escapes, or an operator's symbol.
 	Value string
 
 	// Raw is the source text of the token exactly as written, delimiters included.
@@ -52,8 +52,8 @@ type Token[K comparable] struct {
 	Quoted bool
 }
 
-// IsKeyword reports whether the token is the given keyword: a bare word of the word kind,
-// not delimited, whose text matches keyword ignoring case.
+// IsKeyword reports whether the token is the given keyword, as a bare word of the word
+// kind, not delimited, whose text matches keyword ignoring case.
 //
 // Takes word (K) which is the dialect's kind for words (identifiers and keywords).
 // Takes keyword (string) which is the keyword to match.

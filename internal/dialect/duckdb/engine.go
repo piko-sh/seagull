@@ -20,6 +20,7 @@ package duckdb
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -36,68 +37,75 @@ const columnsMatcher = "columns"
 var (
 	// ddlHandlers dispatches each statementKind to its DDL parsing handler.
 	ddlHandlers = [statementKindCount]ddlHandler{
-		statementKindCreateTable: func(statementParser *parser, engine *Dialect) (*ast.CatalogueMutation, error) {
+		statementKindCreateTable: func(statementParser *parser, engine *Dialect) (*ast.SchemaChange, error) {
 			return statementParser.parseCreateTable(engine)
 		},
-		statementKindDropTable: func(statementParser *parser, _ *Dialect) (*ast.CatalogueMutation, error) {
+		statementKindDropTable: func(statementParser *parser, _ *Dialect) (*ast.SchemaChange, error) {
 			return statementParser.parseDropTable()
 		},
-		statementKindAlterTable: func(statementParser *parser, engine *Dialect) (*ast.CatalogueMutation, error) {
+		statementKindAlterTable: func(statementParser *parser, engine *Dialect) (*ast.SchemaChange, error) {
 			return statementParser.parseAlterTable(engine)
 		},
-		statementKindCreateView: func(statementParser *parser, _ *Dialect) (*ast.CatalogueMutation, error) {
+		statementKindCreateView: func(statementParser *parser, _ *Dialect) (*ast.SchemaChange, error) {
 			return statementParser.parseCreateView()
 		},
-		statementKindDropView: func(statementParser *parser, _ *Dialect) (*ast.CatalogueMutation, error) {
+		statementKindDropView: func(statementParser *parser, _ *Dialect) (*ast.SchemaChange, error) {
 			return statementParser.parseDropView()
 		},
-		statementKindAlterView: func(statementParser *parser, _ *Dialect) (*ast.CatalogueMutation, error) {
+		statementKindAlterView: func(statementParser *parser, _ *Dialect) (*ast.SchemaChange, error) {
 			return statementParser.parseAlterView()
 		},
-		statementKindCreateIndex: func(statementParser *parser, _ *Dialect) (*ast.CatalogueMutation, error) {
+		statementKindCreateIndex: func(statementParser *parser, _ *Dialect) (*ast.SchemaChange, error) {
 			return statementParser.parseCreateIndex()
 		},
-		statementKindDropIndex: func(statementParser *parser, _ *Dialect) (*ast.CatalogueMutation, error) {
+		statementKindDropIndex: func(statementParser *parser, _ *Dialect) (*ast.SchemaChange, error) {
 			return statementParser.parseDropIndex()
 		},
-		statementKindCreateType: func(statementParser *parser, engine *Dialect) (*ast.CatalogueMutation, error) {
+		statementKindCreateType: func(statementParser *parser, engine *Dialect) (*ast.SchemaChange, error) {
 			return statementParser.parseCreateType(engine)
 		},
-		statementKindAlterType: func(statementParser *parser, _ *Dialect) (*ast.CatalogueMutation, error) {
+		statementKindAlterType: func(statementParser *parser, _ *Dialect) (*ast.SchemaChange, error) {
 			return statementParser.parseAlterType()
 		},
-		statementKindDropType: func(statementParser *parser, _ *Dialect) (*ast.CatalogueMutation, error) {
+		statementKindDropType: func(statementParser *parser, _ *Dialect) (*ast.SchemaChange, error) {
 			return statementParser.parseDropType()
 		},
-		statementKindCreateFunction: func(statementParser *parser, engine *Dialect) (*ast.CatalogueMutation, error) {
+		statementKindCreateFunction: func(statementParser *parser, engine *Dialect) (*ast.SchemaChange, error) {
 			return statementParser.parseCreateMacro(engine)
 		},
-		statementKindDropFunction: func(statementParser *parser, _ *Dialect) (*ast.CatalogueMutation, error) {
+		statementKindDropFunction: func(statementParser *parser, _ *Dialect) (*ast.SchemaChange, error) {
 			return statementParser.parseDropFunction()
 		},
-		statementKindCreateMacro: func(statementParser *parser, engine *Dialect) (*ast.CatalogueMutation, error) {
+		statementKindCreateMacro: func(statementParser *parser, engine *Dialect) (*ast.SchemaChange, error) {
 			return statementParser.parseCreateMacro(engine)
 		},
-		statementKindDropMacro: func(statementParser *parser, _ *Dialect) (*ast.CatalogueMutation, error) {
+		statementKindDropMacro: func(statementParser *parser, _ *Dialect) (*ast.SchemaChange, error) {
 			return statementParser.parseDropFunction()
 		},
-		statementKindCreateSchema: func(statementParser *parser, _ *Dialect) (*ast.CatalogueMutation, error) {
+		statementKindCreateSchema: func(statementParser *parser, _ *Dialect) (*ast.SchemaChange, error) {
 			return statementParser.parseCreateSchema()
 		},
-		statementKindDropSchema: func(statementParser *parser, _ *Dialect) (*ast.CatalogueMutation, error) {
+		statementKindDropSchema: func(statementParser *parser, _ *Dialect) (*ast.SchemaChange, error) {
 			return statementParser.parseDropSchema()
 		},
-		statementKindCreateSequence: func(statementParser *parser, _ *Dialect) (*ast.CatalogueMutation, error) {
+		statementKindCreateSequence: func(statementParser *parser, _ *Dialect) (*ast.SchemaChange, error) {
 			return statementParser.parseCreateSequence()
 		},
-		statementKindDropSequence: func(statementParser *parser, _ *Dialect) (*ast.CatalogueMutation, error) {
+		statementKindDropSequence: func(statementParser *parser, _ *Dialect) (*ast.SchemaChange, error) {
 			return statementParser.parseDropSequence()
 		},
-		statementKindComment: func(statementParser *parser, _ *Dialect) (*ast.CatalogueMutation, error) {
+		statementKindSessionPath: func(p *parser, _ *Dialect) (*ast.SchemaChange, error) {
+			return p.parseSessionPath()
+		},
+		statementKindComment: func(statementParser *parser, _ *Dialect) (*ast.SchemaChange, error) {
 			return statementParser.parseComment()
 		},
-		statementKindInstall: func(_ *parser, _ *Dialect) (*ast.CatalogueMutation, error) { return nil, nil },
-		statementKindLoad:    func(_ *parser, _ *Dialect) (*ast.CatalogueMutation, error) { return nil, nil },
+		statementKindInstall: func(statementParser *parser, _ *Dialect) (*ast.SchemaChange, error) {
+			return nil, statementParser.parseInstall()
+		},
+		statementKindLoad: func(statementParser *parser, _ *Dialect) (*ast.SchemaChange, error) {
+			return nil, statementParser.parseLoad()
+		},
 	}
 )
 
@@ -181,13 +189,18 @@ var (
 // Option configures a DuckDB dialect.
 //
 // Options apply in the order given, and a flavour applies its own before the caller's.
-// Every registering option is additive: extra types merge, a later entry replacing an
-// earlier one of the same name; extra-function registrations run in order after the
-// built-in catalogue; and the type, cast and promote hooks chain, the most recently added
-// consulted first, so a caller's hook can override a flavour's while a hook that returns
-// nil falls through to the earlier hooks and then to the built-in rules. WithName and the
-// limit options set a single value, the last one winning.
+// Every registering option is additive, as follows:
+//   - extra types merge, a later entry replacing an earlier one of the same name.
+//   - extra-function registrations run in order after the built-in catalogue.
+//   - the type, cast and promote hooks chain, the most recently added consulted first, so
+//     a caller's hook can override a flavour's while a hook that returns nil falls
+//     through to the earlier hooks and then to the built-in rules.
+//
+// WithName and the limit options set a single value, the last one winning.
 type Option func(*settings)
+
+// Options constructs options for the common dialect settings.
+var Options dialectkit.CommonOptions[*settings, *FunctionCatalogueBuilder, Option]
 
 // Dialect is the DuckDB implementation of dialect.DialectPort.
 type Dialect struct {
@@ -201,45 +214,61 @@ type Dialect struct {
 	// types.
 	typeResolver *typeResolver
 
+	// promotion is the dialect's promotion ladder, the caller's hooks first, built once from
+	// the settings.
+	promotion []dialectkit.PromotionStep
+
 	// settings holds the dialect configuration applied to this engine.
 	settings settings
 
-	// initErr is what went wrong while New built the function catalogue: a built-in spec
-	// that did not decode. ApplyDDL and AnalyseQuery return it, since New returns no error.
+	// initErr records a built-in spec that did not decode while New built the function
+	// catalogue. ApplyDDL and AnalyseQuery return it, since New returns no error.
 	initErr error
 
 	// info describes the dialect. Info hands out copies, so the engine reads it directly.
 	info dialect.Info
 }
 
+// ConcurrentQueryAnalysis reports whether separate statements can be analysed
+// concurrently.
+//
+// Returns bool which reports whether separate queries may run concurrently.
+func (engine *Dialect) ConcurrentQueryAnalysis() bool { return !engine.settings.SerialQueryHooks }
+
 // New creates the DuckDB dialect, named duckdb and in the duckdb family.
 //
 // Takes options (...Option) which configure the dialect's name, parser limits, types,
-// functions and hooks; see Option for how they combine.
+// functions and hooks. See Option for how they combine.
 //
 // Returns *Dialect which is the configured dialect.
 func New(options ...Option) *Dialect {
 	configured := settings{}
 	configured.Name = "duckdb"
+	configured.ServerVersions = dialect.BuiltinServerInfo(Family).Versions
 	for _, option := range options {
 		option(&configured)
 	}
 
+	serverVersion, versionErr := configured.ServerVersions.Resolve(configured.ServerVersion)
+	if versionErr != nil {
+		versionErr = fmt.Errorf("%s: %w", configured.Name, versionErr)
+	}
 	types := buildTypeCatalogue(configured.ExtraTypes)
 	functions, initErr := buildFunctionCatalogue(configured.ExtraFunctions, types)
 	return &Dialect{
 		settings:     configured,
-		initErr:      initErr,
-		info:         describe(configured.Name),
+		initErr:      errors.Join(versionErr, initErr),
+		info:         describe(configured.Name, serverVersion, configured.ServerVersions),
 		types:        types,
 		functions:    functions,
 		typeResolver: newTypeResolver(configured.TypeNormaliserHooks, configured.ExtraTypes),
+		promotion:    append([]dialectkit.PromotionStep{dialectkit.PromotionHooks(configured.PromoteTypeHooks)}, promotionLadder...),
 	}
 }
 
-// Info describes the DuckDB dialect: dollar-numbered parameters, the main default schema,
-// RETURNING support and the DuckDB expression set, which adds lambdas and struct field
-// access to the PostgreSQL-like base.
+// Info describes the DuckDB dialect, with dollar-numbered parameters, the main default
+// schema, RETURNING support and the DuckDB expression set, which adds lambdas and struct
+// field access to the PostgreSQL-like base.
 //
 // Returns dialect.Info which describes the dialect, a copy the caller may change.
 func (engine *Dialect) Info() dialect.Info {
@@ -249,10 +278,10 @@ func (engine *Dialect) Info() dialect.Info {
 // ParseStatements tokenises and classifies SQL statements for DuckDB.
 //
 // A statement holding more tokens than the per-statement budget keeps only the tokens
-// read before the budget was reached, enough to classify it; ApplyDDL and AnalyseQuery
-// refuse it. A panic while tokenising or classifying fails the call rather than the
-// caller: it is returned as a dialectkit.PanicError, and its stack is logged once at Warn
-// through the context's logger.
+// read before the budget was reached, enough to classify it, and ApplyDDL and
+// AnalyseQuery refuse it. A panic while tokenising or classifying fails the call rather
+// than the caller, because it is returned as a dialectkit.PanicError, and its stack is
+// logged once at Warn through the context's logger.
 //
 // Takes sql (string) which is the source text containing one or more statements.
 //
@@ -289,141 +318,84 @@ func (engine *Dialect) ParseStatements(ctx context.Context, sql string) (results
 	return results, nil
 }
 
-// ApplyDDL applies a DDL statement to the catalogue for the DuckDB dialect.
+// ddlProtocol selects the native DDL grammar and preserves this family's error order.
+var ddlProtocol = dialectkit.Protocol[*Dialect, *parsedStatement, *parser]{
+	Operation: "duckdb: apply DDL",
+	Ready: func(ctx context.Context, engine *Dialect) error {
+		if engine.initErr != nil {
+			return engine.initErr
+		}
+		return context.Cause(ctx)
+	},
+	Handles: func(_ *Dialect, parsed *parsedStatement) bool {
+		return int(parsed.kind) < len(ddlHandlers) && ddlHandlers[parsed.kind] != nil
+	},
+	Boundary: func(ctx context.Context, _ *Dialect, parsed *parsedStatement) error {
+		window := dialectkit.TokenWindow[tokenKind]{Source: parsed.source, Tokens: parsed.tokens, Start: parsed.start, End: parsed.end, Truncated: parsed.overBudget}
+		return window.CheckRunOn(ctx, ddlBoundaryRules(parsed), tokenEOF, statementTokens)
+	},
+	Size: func(engine *Dialect, parsed *parsedStatement) error {
+		return engine.settings.Limits.CheckWindow(len(parsed.tokens), parsed.overBudget, engine.settings.Limits.TokensPerStatement())
+	},
+	Parser: func(ctx context.Context, engine *Dialect, parsed *parsedStatement) (*parser, error) {
+		return engine.newStatementParser(dialectkit.WalkGuard(ctx, len(parsed.tokens)), parsed), nil
+	},
+	Run: func(engine *Dialect, parsed *parsedStatement, p *parser) (*ast.SchemaChange, error) {
+		return ddlHandlers[parsed.kind](p, engine)
+	},
+	End:    func(p *parser, _ *parsedStatement) error { return p.RequireStatementEnd(tokenSemicolon) },
+	Syntax: func(p *parser) error { return p.syntaxError() },
+	After: func(_ *Dialect, _ *parsedStatement, p *parser, mutation *ast.SchemaChange) (*ast.SchemaChange, error) {
+		if p.statement.unmodelled != nil {
+			return nil, p.statement.unmodelled
+		}
+		return mutation, nil
+	},
+	Unhandled: nil,
+	Failed:    nil,
+	Checks:    [2]dialectkit.DDLCheck{dialectkit.CheckBoundary, dialectkit.CheckSize},
+}
+
+// ddlBoundaryRules selects the missing-separator grammar for a parsed statement.
 //
-// A malformed statement is reported as a returned syntax error, and so is a statement
-// that runs on into the next one because the semicolon between them is missing. A panic
-// while the statement is applied, such as a parser bug or a panicking hook, fails the
-// statement rather than the calling apply loop: it is returned as a
-// dialectkit.PanicError, and its stack is logged once at Warn through the context's
-// logger. It returns the context's cause before dispatch once ctx is done, and the
-// parser's walk stops with it, so a long-running catalogue build can be cancelled by the
-// caller. A DDL statement over the per-statement token budget is rejected before the
-// parser walks it.
+// Takes parsed (*parsedStatement) which supplies the native kind and retained tokens.
+//
+// Returns *dialectkit.RunOnRules[tokenKind] which is nil for a grammar that owns its
+// body.
+func ddlBoundaryRules(parsed *parsedStatement) *dialectkit.RunOnRules[tokenKind] {
+	if parsed.kind == statementKindCreateMacro || parsed.kind == statementKindCreateFunction {
+		return nil
+	}
+	rules := &runOnRules
+	switch {
+	case parsed.kind == statementKindAlterTable:
+		rules = &alterTableRunOnRules
+	case holdsQuery(parsed.tokens):
+		rules = &queryRunOnRules
+	}
+	return rules
+}
+
+// ApplyDDL parses a DDL statement into a catalogue change.
+//
+// Cancellation returns the context's cause before dispatch or during parsing. Handled
+// statements exceeding the token budget fail before parsing. A missing separator between
+// statements is a syntax error.
+//
+// A parser or hook panic returns a dialectkit.PanicError and logs its stack once at Warn.
 //
 // Takes statement (ast.ParsedStatement) which is the DDL statement to apply.
 //
-// Returns mutation (*ast.CatalogueMutation) which describes the mutation, or nil when the
+// Returns mutation (*ast.SchemaChange) which describes the mutation, or nil when the
 // statement produces none.
 // Returns error when the statement was parsed by another dialect, the statement is
 // malformed, runs on into the next one or is over the token budget, the handler panics,
 // the context is cancelled, or the built-in function catalogue did not decode.
 func (engine *Dialect) ApplyDDL(
 	ctx context.Context,
-	statement ast.ParsedStatement,
-) (mutation *ast.CatalogueMutation, err error) {
-	defer func() { dialectkit.Recover(ctx, "duckdb: apply DDL", recover(), &mutation, &err) }()
-
-	parsed, ok := statement.Raw.(*parsedStatement)
-	if !ok {
-		return nil, fmt.Errorf("%w: %T", dialect.ErrForeignStatement, statement.Raw)
-	}
-	if engine.initErr != nil {
-		return nil, engine.initErr
-	}
-
-	if ctxErr := context.Cause(ctx); ctxErr != nil {
-		return nil, ctxErr
-	}
-
-	if runOnError := checkRunOn(ctx, parsed); runOnError != nil {
-		return nil, runOnError
-	}
-
-	if int(parsed.kind) >= len(ddlHandlers) || ddlHandlers[parsed.kind] == nil {
-		return nil, nil
-	}
-
-	if budgetErr := engine.checkTokenBudget(parsed); budgetErr != nil {
-		return nil, budgetErr
-	}
-
-	statementParser := engine.newStatementParser(dialectkit.WalkGuard(ctx, len(parsed.tokens)), parsed)
-
-	mutation, err = ddlHandlers[parsed.kind](statementParser, engine)
-	if syntaxErr := statementParser.syntaxError(); syntaxErr != nil {
-		return nil, syntaxErr
-	}
-	return mutation, err
-}
-
-// AnalyseQuery analyses a DuckDB DML statement and requires all tokens to be consumed.
-//
-// A malformed statement returns a syntax error, and a statement exceeding the token
-// budget is rejected before parsing, whether or not it is one the analyser reads. A panic
-// while the statement is analysed, such as a parser bug or a panicking hook, fails the
-// statement: it is returned as a dialectkit.PanicError, and its stack is logged once at
-// Warn through the context's logger. It returns the context's cause once ctx is done, and
-// the parser's walk stops with it. The analysis records what an INSERT does with a row
-// that conflicts, from its ON CONFLICT clause or its OR REPLACE or OR IGNORE, and
-// ast.ConflictActionNone for a statement with neither.
-//
-// Takes catalogue (*sqlmodel.Catalogue) which supplies the schema objects available to
-// the query.
-// Takes statement (ast.ParsedStatement) which is the DML statement to analyse.
-//
-// Returns analysis (*ast.RawQueryAnalysis) which describes the statement structure.
-// Returns error when the statement was parsed by another dialect, the statement is
-// malformed or over the token budget, the analyser panics, the context is cancelled, or
-// the built-in function catalogue did not decode.
-func (engine *Dialect) AnalyseQuery(
-	ctx context.Context,
-	catalogue *sqlmodel.Catalogue,
-	statement ast.ParsedStatement,
-) (analysis *ast.RawQueryAnalysis, err error) {
-	defer func() { dialectkit.Recover(ctx, "duckdb: analyse query", recover(), &analysis, &err) }()
-
-	if ctxErr := context.Cause(ctx); ctxErr != nil {
-		return nil, ctxErr
-	}
-	parsed, ok := statement.Raw.(*parsedStatement)
-	if !ok {
-		return nil, fmt.Errorf("%w: %T", dialect.ErrForeignStatement, statement.Raw)
-	}
-	if engine.initErr != nil {
-		return nil, engine.initErr
-	}
-
-	if parsed.overBudget {
-		return nil, dialectkit.TokenBudgetExceeded(engine.settings.Limits.TokensPerStatement())
-	}
-
-	if int(parsed.kind) >= len(dmlAnalysers) || dmlAnalysers[parsed.kind] == nil {
-		if unrecognised := unrecognisedStatement(parsed); unrecognised != nil {
-			return nil, unrecognised
-		}
-		if unbound := unboundParameter(parsed); unbound != nil {
-			return nil, unbound
-		}
-		return withConflictActionRecorded(&ast.RawQueryAnalysis{}), nil
-	}
-	analyser := dmlAnalysers[parsed.kind]
-
-	if budgetErr := engine.checkTokenBudget(parsed); budgetErr != nil {
-		return nil, budgetErr
-	}
-
-	statementParser := engine.newStatementParser(dialectkit.WalkGuard(ctx, len(parsed.tokens)), parsed)
-	statementParser.catalogue = catalogue
-	statementParser.spans = dialectkit.NewSpanRecorder(statement.Location)
-
-	analysis, err = analyser(statementParser)
-	if err == nil {
-		err = statementParser.requireEnd()
-	}
-	if syntaxErr := statementParser.syntaxError(); syntaxErr != nil {
-		return nil, syntaxErr
-	}
-	if err != nil {
-		return nil, err
-	}
-	if matcherErr := rejectProjectedColumnsMatcher(analysis); matcherErr != nil {
-		return nil, matcherErr
-	}
-	resolveStructFieldReferences(analysis, nil, catalogue)
-	engine.recordStatementSpans(statementParser, analysis, parsed, statement)
-	analysis.Warnings = statementParser.statement.sortedWarnings()
-	return withConflictActionRecorded(analysis), nil
+	_ dialect.DDLTypeLookup, statement ast.ParsedStatement,
+) (mutation *ast.SchemaChange, err error) {
+	return dialectkit.ApplyDDL(ctx, engine, statement, &ddlProtocol)
 }
 
 // BuiltinFunctions returns the DuckDB built-in function catalogue.
@@ -466,9 +438,8 @@ func (*Dialect) TableValuedFunctionColumns(functionName string) []ast.ScopedColu
 	return result
 }
 
-// TableValuedFunctionColumnsFromCatalogue resolves user-defined functions returning
-// composite or set-of types by looking up the function signature and return type in the
-// catalogue.
+// TableValuedFunctionFromCatalogue resolves user-defined functions returning composite or
+// set-of types by looking up the function signature and return type in the catalogue.
 //
 // A name qualified by a schema, such as reports.f, is looked up in that schema alone, and
 // an unqualified name in each schema on the catalogue's search path in turn, so the first
@@ -478,25 +449,26 @@ func (*Dialect) TableValuedFunctionColumns(functionName string) []ast.ScopedColu
 // returned as a dialectkit.PanicError, and its stack is logged once at Warn through the
 // context's logger.
 //
-// Takes catalogue (*sqlmodel.Catalogue) which is the catalogue to search; nil holds no
-// functions.
+// Takes catalogue (*sqlmodel.Catalogue) which is the catalogue to search. A nil catalogue
+// holds no functions.
 // Takes functionName (string) which is the function name to look up, optionally qualified
 // by its schema.
 //
-// Returns columns ([]ast.ScopedColumn) which lists the resolved output columns, or nil
-// when no matching set-returning function is found.
+// Returns result (dialect.TableFunctionResult) which holds the resolved fields and any
+// declared row type.
 // Returns error when typing a table macro's body panics or the context is cancelled.
-func (engine *Dialect) TableValuedFunctionColumnsFromCatalogue(
+func (engine *Dialect) TableValuedFunctionFromCatalogue(
 	ctx context.Context,
 	catalogue *sqlmodel.Catalogue,
 	functionName string,
-) (columns []ast.ScopedColumn, err error) {
+	_ dialect.FunctionOverloadSelector,
+) (result dialect.TableFunctionResult, err error) {
 	defer func() {
-		dialectkit.Recover(ctx, "duckdb: table-valued function columns", recover(), &columns, &err)
+		dialectkit.Recover(ctx, "duckdb: table-valued function columns", recover(), &result, &err)
 	}()
 
 	if ctxErr := context.Cause(ctx); ctxErr != nil {
-		return nil, ctxErr
+		return dialect.TableFunctionResult{}, ctxErr
 	}
 	schemaName, bareName := "", functionName
 	if qualifier, name, qualified := strings.Cut(functionName, "."); qualified {
@@ -511,14 +483,14 @@ func (engine *Dialect) TableValuedFunctionColumnsFromCatalogue(
 			if recorded == nil {
 				continue
 			}
-			columns = engine.typeTableMacroColumns(ctx, catalogue, signature, recorded)
+			columns := engine.typeTableMacroColumns(ctx, catalogue, signature, recorded)
 			if ctxErr := context.Cause(ctx); ctxErr != nil {
-				return nil, ctxErr
+				return dialect.TableFunctionResult{}, ctxErr
 			}
-			return columns, nil
+			return dialect.TableFunctionResult{Columns: columns, RowType: nil}, nil
 		}
 	}
-	return nil, nil
+	return dialect.TableFunctionResult{}, nil
 }
 
 // PromoteType consults promotion hooks, then widens integer or float types within the
@@ -529,44 +501,8 @@ func (engine *Dialect) TableValuedFunctionColumnsFromCatalogue(
 // Takes right (sqlmodel.SQLType) which is the right-hand operand type.
 //
 // Returns sqlmodel.SQLType which is the promoted type.
-func (engine *Dialect) PromoteType(
-	left sqlmodel.SQLType,
-	right sqlmodel.SQLType,
-) sqlmodel.SQLType {
-	if promoted, answered := dialectkit.FirstHookAnswer(engine.settings.PromoteTypeHooks,
-		func(hook func(left, right sqlmodel.SQLType) *sqlmodel.SQLType) *sqlmodel.SQLType {
-			return hook(left, right)
-		}); answered {
-		return promoted
-	}
-
-	if across, numeric := dialectkit.PromoteAcrossNumericCategories(left, right); numeric {
-		return across
-	}
-	if left.Category != right.Category {
-		if right.Category == sqlmodel.TypeCategoryText {
-			return right
-		}
-		return left
-	}
-
-	switch left.Category {
-	case sqlmodel.TypeCategoryInteger:
-		if left.Unsigned != right.Unsigned {
-			return mixedSignIntegerType(left, right)
-		}
-		if promotionRank(right) > promotionRank(left) {
-			return right
-		}
-		return left
-	case sqlmodel.TypeCategoryFloat:
-		if right.Width > left.Width {
-			return right
-		}
-		return left
-	default:
-		return left
-	}
+func (engine *Dialect) PromoteType(left sqlmodel.SQLType, right sqlmodel.SQLType) sqlmodel.SQLType {
+	return dialectkit.Promote(left, right, engine.promotion...)
 }
 
 // CanImplicitCast reports whether DuckDB allows implicit conversion between types.
@@ -607,23 +543,60 @@ func (engine *Dialect) CanImplicitCast(
 }
 
 // CoerceArgument reports DuckDB function-argument conversions from JSON to text and from
-// string literals to temporal types. These conversions never return NULL; invalid
-// temporal literals fail during binding.
+// string literals to temporal types.
+//
+// These conversions never return NULL. Invalid temporal literals fail during binding.
+//
+// A string literal is untyped until it binds, so DuckDB refuses a call whose overloads
+// take it as different temporal types, such as year('2024-01-01') (verified on DuckDB
+// 2.0).
 //
 // Takes argument (dialect.CallArgument) which is the value the call passes.
 // Takes parameter (sqlmodel.SQLType) which is the type the parameter declares.
 //
-// Returns dialect.ArgumentCoercion which says the conversion never gives NULL.
+// Returns dialect.ArgumentCoercion which says the conversion never gives NULL, and marks
+// a string literal untyped.
 // Returns bool which is true for a JSON argument to a text parameter and a string literal
 // to a temporal one.
 func (*Dialect) CoerceArgument(argument dialect.CallArgument, parameter sqlmodel.SQLType) (dialect.ArgumentCoercion, bool) {
-	coerced := argument.Type.Category == sqlmodel.TypeCategoryJSON && parameter.Category == sqlmodel.TypeCategoryText ||
-		argument.Literal && argument.Type.Category == sqlmodel.TypeCategoryText && parameter.Category == sqlmodel.TypeCategoryTemporal
-	return dialect.ArgumentCoercion{MayBeNull: false}, coerced
+	literalToTemporal := argument.Literal && argument.Type.Category == sqlmodel.TypeCategoryText &&
+		parameter.Category == sqlmodel.TypeCategoryTemporal
+	coerced := literalToTemporal ||
+		argument.Type.Category == sqlmodel.TypeCategoryJSON && parameter.Category == sqlmodel.TypeCategoryText
+	return dialect.ArgumentCoercion{MayBeNull: false, Untyped: literalToTemporal}, coerced
 }
 
-// CoreTypes returns DuckDB's core types: BOOLEAN, VARCHAR, BIGINT for counts, JSON,
-// INTEGER for a LIMIT or OFFSET parameter, and no implicit row identifier.
+// UntypedArgumentType chooses TIMESTAMPTZ for a placeholder among dates and times.
+//
+// The overloads at the placeholder's position must all take dates and times, as those of
+// date_trunc('day', $1) do. DuckDB types the placeholder from the value bound to it, and
+// the driver binds a Go time.Time as a TIMESTAMPTZ, so that overload is the one the call
+// runs. Where the overloads take other types, DuckDB refuses a string bound to the
+// placeholder as ambiguous, so no type is chosen.
+//
+// Takes candidates ([]sqlmodel.SQLType) which holds the overloads' declared types.
+//
+// Returns sqlmodel.SQLType which is TIMESTAMPTZ.
+// Returns bool which is false unless every candidate is a date and time and one of them
+// is a TIMESTAMPTZ.
+func (*Dialect) UntypedArgumentType(candidates []sqlmodel.SQLType) (sqlmodel.SQLType, bool) {
+	zoned := -1
+	for index := range candidates {
+		if candidates[index].Category != sqlmodel.TypeCategoryTemporal {
+			return sqlmodel.SQLType{}, false
+		}
+		if candidates[index].Temporal == sqlmodel.TemporalKindTimestamp && candidates[index].TimeZone && zoned < 0 {
+			zoned = index
+		}
+	}
+	if zoned < 0 {
+		return sqlmodel.SQLType{}, false
+	}
+	return candidates[zoned], true
+}
+
+// CoreTypes returns DuckDB's core types. These are BOOLEAN, VARCHAR, BIGINT for counts,
+// JSON and INTEGER for a LIMIT or OFFSET parameter, with no implicit row identifier.
 //
 // Returns dialect.CoreTypes which holds the core types.
 func (*Dialect) CoreTypes() dialect.CoreTypes {
@@ -631,7 +604,7 @@ func (*Dialect) CoreTypes() dialect.CoreTypes {
 }
 
 // BinaryResult types the DuckDB operators whose result differs from the common type of
-// their operands: temporal arithmetic, ||, / and the JSON arrows.
+// their operands. These are temporal arithmetic, ||, / and the JSON arrows.
 //
 // Takes operator (string) which is the operator.
 // Takes left (sqlmodel.SQLType) which is the left operand's type.
@@ -656,10 +629,10 @@ func (*Dialect) UnaryResult(operator string, _ sqlmodel.SQLType) (sqlmodel.SQLTy
 	return unaryResult(operator)
 }
 
-// ResolveFunctionCall resolves a function call using DuckDB overload rules: a polymorphic
-// built-in by its argument types, and a scalar macro whose body leaves its type to its
-// arguments by typing the body with the call's argument types, as DuckDB expands a macro
-// at each call.
+// ResolveFunctionCall resolves a function call using DuckDB overload rules, typing a
+// polymorphic built-in by its argument types, and a scalar macro whose body leaves its
+// type to its arguments by typing the body with the call's argument types, as DuckDB
+// expands a macro at each call.
 //
 // The walk of each macro body parsed stops with the context's cause once ctx is done. A
 // panic while the call is resolved, such as a parser bug or a panicking hook, is returned
@@ -693,6 +666,8 @@ func (engine *Dialect) ResolveFunctionCall(
 		switch strings.ToLower(name) {
 		case "coalesce", "greatest", "least":
 			return engine.resolveCommonArgument(argumentTypes, sqlmodel.FunctionNullableCalledOnNull), nil
+		case "ifnull":
+			return engine.resolveFallback(argumentTypes), nil
 		case "mod":
 			return engine.resolveCommonArgument(argumentTypes, sqlmodel.FunctionNullableReturnsNullOnNull), nil
 		}
@@ -743,121 +718,14 @@ func (engine *Dialect) newBodyParser(interrupt func() error, tokens []token, sou
 	return statementParser
 }
 
-// checkTokenBudget reports a statement holding more tokens than the dialect's
-// per-statement budget.
-//
-// Takes parsed (*parsedStatement) which is the statement.
-//
-// Returns error wrapping dialectkit.ErrTokenBudget when the statement is over budget.
-func (engine *Dialect) checkTokenBudget(parsed *parsedStatement) error {
-	if parsed.overBudget {
-		return dialectkit.TokenBudgetExceeded(engine.settings.Limits.TokensPerStatement())
-	}
-	return engine.settings.Limits.CheckTokens(len(parsed.tokens))
-}
-
-// typeTableMacroColumns types the columns of a table macro whose body projects plain
-// columns of the catalogue's tables, such as AS TABLE SELECT species, kg FROM landings,
-// from those columns, so they are not left untyped.
-//
-// A column the body computes keeps the type the catalogue recorded for it. A column of a
-// table the body outer-joins may be NULL.
-//
-// Takes catalogue (*sqlmodel.Catalogue) which holds the tables.
-// Takes signature (*sqlmodel.Function) which is the macro, with its body.
-// Takes columns ([]ast.ScopedColumn) which are the columns the catalogue recorded.
-//
-// Returns []ast.ScopedColumn which holds the columns, typed where the body allows.
-func (engine *Dialect) typeTableMacroColumns(
-	ctx context.Context,
-	catalogue *sqlmodel.Catalogue,
-	signature *sqlmodel.Function,
-	columns []ast.ScopedColumn,
-) []ast.ScopedColumn {
-	if signature.BodySQL == "" {
-		return columns
-	}
-	analysis := engine.analyseMacroBody(ctx, catalogue, signature.BodySQL)
-	if analysis == nil || len(analysis.OutputColumns) != len(columns) {
-		return columns
-	}
-	scope := newQueryScope(nil, analysis.FromTables, analysis.JoinClauses)
-	outerJoined := false
-	for _, join := range analysis.JoinClauses {
-		outerJoined = outerJoined || join.Kind.Nullable != 0
-	}
-	for index, output := range analysis.OutputColumns {
-		if output.Expression != nil || output.IsStar || output.ColumnName == "" {
-			continue
-		}
-		reference := &ast.ColumnRefExpression{TableAlias: output.TableAlias, ColumnName: output.ColumnName, Span: ast.Span{}}
-		if found := findCatalogueColumn(catalogue, reference, scope); found != nil {
-			columns[index].SQLType = found.SQLType
-			columns[index].Nullable = found.Nullable || outerJoined
-		}
-	}
-	return columns
-}
-
-// analyseMacroBody analyses a table macro's body against the catalogue. The walk stops
-// with the context's cause once ctx is done or the walk stops advancing, as
-// dialectkit.WalkGuard describes.
-//
-// Takes catalogue (*sqlmodel.Catalogue) which holds the tables.
-// Takes body (string) which is the body's SQL.
-//
-// Returns *ast.RawQueryAnalysis which is the body's analysis, or nil when the body is not
-// one well-formed query.
-func (engine *Dialect) analyseMacroBody(ctx context.Context, catalogue *sqlmodel.Catalogue, body string) *ast.RawQueryAnalysis {
-	statements, err := engine.lexStatements(ctx, body)
-	if err != nil || len(statements) != 1 || statements[0].OverBudget {
-		return nil
-	}
-	tokens := statements[0].Tokens
-	statementParser := engine.newBodyParser(dialectkit.WalkGuard(ctx, len(tokens)), tokens, body)
-	statementParser.catalogue = catalogue
-	_, analysis, err := statementParser.analyseNestedQuery(tokens)
-	if err != nil || statementParser.syntaxError() != nil {
-		return nil
-	}
-	return analysis
-}
-
 // settings holds configuration for a DuckDB variant. A flavour adds its own types,
 // functions and hooks through the options, without forking the parser.
 //
 // Every option that registers something adds to what earlier options registered, so a
 // flavour's own settings survive a caller's options of the same kind.
 type settings struct {
-	// ExtraTypes holds the extra type definitions, keyed by lower-cased name. Each
-	// WithExtraTypes merges into it, a later entry replacing an earlier one of the same
-	// name.
-	ExtraTypes map[string]sqlmodel.SQLType
-
-	// Name is the dialect name Info reports. It defaults to "duckdb"; a flavour sets it
-	// through WithName.
-	Name string
-
-	// ExtraFunctions holds the function registrations, run in order after the built-in
-	// catalogue is built.
-	ExtraFunctions []func(*FunctionCatalogueBuilder)
-
-	// TypeNormaliserHooks holds the NormaliseTypeName hooks in registration order. The most
-	// recently added hook is consulted first.
-	TypeNormaliserHooks []func(name string, modifiers []int) *sqlmodel.SQLType
-
-	// ImplicitCastHooks holds the CanImplicitCast hooks in registration order. The most
-	// recently added hook is consulted first.
-	ImplicitCastHooks []func(from, to sqlmodel.SQLType) *bool
-
-	// PromoteTypeHooks holds the PromoteType hooks in registration order. The most recently
-	// added hook is consulted first.
-	PromoteTypeHooks []func(left, right sqlmodel.SQLType) *sqlmodel.SQLType
-
-	// Limits caps how deeply a statement may nest, through analysis, expression and
-	// compound-type parsing, and how many tokens it may hold; zero values select
-	// dialectkit's defaults.
-	Limits dialectkit.Limits
+	// Common holds the settings shared by base dialects.
+	dialectkit.Common[*FunctionCatalogueBuilder]
 
 	// MaxPivotColumns caps the output columns one PIVOT may make. Zero selects
 	// maxPivotOutputColumns.
@@ -876,7 +744,7 @@ func (d *settings) pivotColumns() int {
 }
 
 // ddlHandler parses a DDL statement into a catalogue mutation.
-type ddlHandler func(*parser, *Dialect) (*ast.CatalogueMutation, error)
+type ddlHandler func(*parser, *Dialect) (*ast.SchemaChange, error)
 
 // dmlAnalyser analyses one DML statement kind.
 type dmlAnalyser func(*parser) (*ast.RawQueryAnalysis, error)
@@ -891,81 +759,38 @@ var (
 		statementKindValues: (*parser).analyseSelect,
 	}
 
-	// signedIntegerLadder lists DuckDB's signed integer types from narrowest to widest, the
-	// types a signed and an unsigned integer can meet in.
-	signedIntegerLadder = []struct {
-		name  string
-		width int
-	}{
-		{name: "int2", width: widthSmallint},
-		{name: "int4", width: widthInteger},
-		{name: "int8", width: widthBigint},
-		{name: "hugeint", width: widthHugeint},
+	// promotionLadder is DuckDB's promotion after the hooks.
+	//
+	// Its steps are a float, then a decimal, across numeric categories, a text type beside
+	// any other category, the left type across any other categories, the narrowest signed
+	// integer holding a signed and an unsigned one, and the wider of two integers or two
+	// floats.
+	promotionLadder = []dialectkit.PromotionStep{
+		dialectkit.PromoteAcrossNumericCategories,
+		textAcrossCategories,
+		dialectkit.KeepLeftAcrossCategories,
+		dialectkit.IntegersBy(dialectkit.IntegerLadder{
+			Beyond: func() sqlmodel.SQLType { return sqlmodel.NewFloatType("float8", widthDouble) },
+			Signed: []dialectkit.IntegerRung{
+				{Name: "int2", Width: widthSmallint},
+				{Name: "int4", Width: widthInteger},
+				{Name: "int8", Width: widthBigint},
+				{Name: "hugeint", Width: widthHugeint},
+			},
+		}),
+		dialectkit.WiderWithin(sqlmodel.TypeCategoryFloat),
 	}
 )
 
-// WithName sets the name the dialect reports in Info, for a flavour built on this
-// dialect. The family stays duckdb, so type mappings and drivers keep resolving.
-//
-// Takes name (string) which is the dialect name to report.
-//
-// Returns Option which applies the name.
-func WithName(name string) Option {
-	return func(configured *settings) {
-		configured.Name = name
-	}
-}
-
-// WithMaxParseDepth sets the maximum parser recursion depth across analysis, expression
-// and compound-type nesting.
-//
-// Deeply nested user input is otherwise able to overflow the goroutine stack with a
-// fatal, non-recoverable error. The default is high (dialectkit.DefaultMaxParseDepth) so
-// realistic queries are unaffected; lower it to harden against hostile input or raise it
-// for unusually nested generated queries. Exceeding it fails the statement with an error
-// wrapping dialectkit.ErrParseDepth.
-//
-// Takes depth (int) which is the maximum nesting depth; values below 1 are ignored so the
-// default remains in force, and values above dialectkit.MaxParseDepthCeiling are lowered
-// to it.
-//
-// Returns Option which applies the depth cap to the dialect.
-func WithMaxParseDepth(depth int) Option {
-	return func(configured *settings) {
-		configured.Limits = configured.Limits.WithMaxParseDepth(depth)
-	}
-}
-
-// WithMaxTokensPerStatement sets the maximum number of tokens one statement may carry
-// before the DDL and analysis parsers refuse to walk it.
-//
-// The budget bounds the work required by an unusually long statement. The default is high
-// (dialectkit.DefaultMaxTokensPerStatement) so realistic statements, including generated
-// IN lists, are unaffected; lower it to harden against hostile input or raise it for
-// unusually large generated statements. Statements the engine does not parse, such as a
-// large seed INSERT inside a migration, are never refused. Exceeding it fails the
-// statement with an error wrapping dialectkit.ErrTokenBudget.
-//
-// Takes limit (int) which is the maximum token count; values below 1 are ignored so the
-// default remains in force, and values above dialectkit.MaxTokensPerStatementCeiling are
-// lowered to it.
-//
-// Returns Option which applies the token budget to the dialect.
-func WithMaxTokensPerStatement(limit int) Option {
-	return func(configured *settings) {
-		configured.Limits = configured.Limits.WithMaxTokensPerStatement(limit)
-	}
-}
-
-// WithMaxPivotColumns sets the most output columns one PIVOT may make: one for each
+// WithMaxPivotColumns sets the most output columns one PIVOT may make, one for each
 // combination of its IN lists' values and each aggregate.
 //
 // The limit bounds the columns a short PIVOT over several long IN lists would make. The
-// default (maxPivotOutputColumns) is far above what a generated row type can use; lower
+// default (maxPivotOutputColumns) is far above what a generated row type can use. Lower
 // it to harden against hostile input or raise it for an unusually wide pivot. Exceeding
 // it fails the statement with an error wrapping seagull.ErrLimit, placed at the PIVOT.
 //
-// Takes limit (int) which is the most output columns; values below 1 are ignored so the
+// Takes limit (int) which is the most output columns. Values below 1 are ignored so the
 // default remains in force.
 //
 // Returns Option which applies the limit to the dialect.
@@ -974,145 +799,6 @@ func WithMaxPivotColumns(limit int) Option {
 		if limit > 0 {
 			configured.MaxPivotColumns = limit
 		}
-	}
-}
-
-// WithExtraTypes adds named type definitions to the DuckDB dialect.
-//
-// Names match without regard to case. Extra definitions override built-ins, and later
-// registrations replace earlier definitions of the same name.
-//
-// Takes types (map[string]sqlmodel.SQLType) which maps each type name to its definition.
-//
-// Returns Option which adds the types.
-func WithExtraTypes(types map[string]sqlmodel.SQLType) Option {
-	return func(configured *settings) {
-		if configured.ExtraTypes == nil {
-			configured.ExtraTypes = make(map[string]sqlmodel.SQLType, len(types))
-		}
-		for name := range types {
-			configured.ExtraTypes[strings.ToLower(name)] = types[name]
-		}
-	}
-}
-
-// WithExtraFunctions registers additional functions after the built-in DuckDB function
-// catalogue is built. Repeated calls add registrations, which run in order.
-//
-// Takes register (func(*FunctionCatalogueBuilder)) which adds further signatures to the
-// builder.
-//
-// Returns Option which adds the registration.
-func WithExtraFunctions(register func(*FunctionCatalogueBuilder)) Option {
-	return func(configured *settings) {
-		if register != nil {
-			configured.ExtraFunctions = append(configured.ExtraFunctions, register)
-		}
-	}
-}
-
-// WithTypeNormaliserHook adds a NormaliseTypeName hook. Hooks are consulted most recent
-// first, before the extra and built-in types; the first non-nil result wins.
-//
-// Takes hook (func(string, []int) *sqlmodel.SQLType) which receives the lower-cased type
-// name and its modifiers and returns the resolved type, or nil to decline.
-//
-// Returns Option which adds the hook.
-func WithTypeNormaliserHook(hook func(string, []int) *sqlmodel.SQLType) Option {
-	return func(configured *settings) {
-		if hook != nil {
-			configured.TypeNormaliserHooks = append(configured.TypeNormaliserHooks, hook)
-		}
-	}
-}
-
-// WithImplicitCastHook adds a CanImplicitCast hook. Hooks are consulted most recent
-// first, before the built-in rules; the first non-nil result wins.
-//
-// Takes hook (func(from, to sqlmodel.SQLType) *bool) which returns whether the cast is
-// allowed, or nil to decline.
-//
-// Returns Option which adds the hook.
-func WithImplicitCastHook(hook func(from, to sqlmodel.SQLType) *bool) Option {
-	return func(configured *settings) {
-		if hook != nil {
-			configured.ImplicitCastHooks = append(configured.ImplicitCastHooks, hook)
-		}
-	}
-}
-
-// WithPromoteTypeHook adds a PromoteType hook. Hooks are consulted most recent first,
-// before the built-in rules; the first non-nil result wins.
-//
-// Takes hook (func(left, right sqlmodel.SQLType) *sqlmodel.SQLType) which returns the
-// promoted type, or nil to decline.
-//
-// Returns Option which adds the hook.
-func WithPromoteTypeHook(hook func(left, right sqlmodel.SQLType) *sqlmodel.SQLType) Option {
-	return func(configured *settings) {
-		if hook != nil {
-			configured.PromoteTypeHooks = append(configured.PromoteTypeHooks, hook)
-		}
-	}
-}
-
-// unboundParameter refuses a parameter in a statement Seagull runs without analysing,
-// such as SET or COPY, which the generated code could not bind.
-//
-// Takes parsed (*parsedStatement) which is the statement.
-//
-// Returns error which is a dialectkit.ParseError at the first parameter, or nil when the
-// statement holds none.
-func unboundParameter(parsed *parsedStatement) error {
-	for _, candidate := range parsed.tokens {
-		if isParameterToken(candidate.Kind) {
-			return dialectkit.UnboundParameterError(candidate, parsed.tokens[0].Keyword(tokenIdentifier), "")
-		}
-	}
-	return nil
-}
-
-// unrecognisedStatement reports a statement Seagull has no analyser for whose first word
-// starts no statement DuckDB runs, such as a misspelt SELECT, so the query fails rather
-// than passing as a statement with nothing to analyse.
-//
-// A statement DuckDB runs that has nothing for the analyser to read, such as SET, PRAGMA
-// or a DDL statement, is accepted.
-//
-// Takes parsed (*parsedStatement) which is the statement.
-//
-// Returns error which is a dialectkit.ParseError at the first token, or nil when the
-// statement is one DuckDB runs.
-func unrecognisedStatement(parsed *parsedStatement) error {
-	if parsed.kind != statementKindUnknown || len(parsed.tokens) == 0 {
-		return nil
-	}
-	first := parsed.tokens[0]
-	if _, known := statementVerbs[first.Keyword(tokenIdentifier)]; known {
-		return nil
-	}
-	return dialectkit.NewParseError(first, "expected a statement DuckDB runs, such as SELECT, INSERT, UPDATE or DELETE")
-}
-
-// rejectProjectedColumnsMatcher reports a COLUMNS(...) matcher in a select list, where it
-// stands for a set of columns chosen when the query runs, which the generator cannot
-// list, so a generated row would not match what the query returns.
-//
-// In a WHERE or other clause it expands to one condition per column and is accepted.
-//
-// Takes analysis (*ast.RawQueryAnalysis) which is the analysed query.
-//
-// Returns error which is a dialectkit.ParseError at the matcher, or nil when there is
-// none.
-func rejectProjectedColumnsMatcher(analysis *ast.RawQueryAnalysis) error {
-	call := dialectkit.FindProjectionCall(analysis, columnsMatcher)
-	if call == nil {
-		return nil
-	}
-	return &dialectkit.ParseError{
-		Token:    call.FunctionName,
-		Message:  "COLUMNS(...) in a select list is not supported: the generator cannot list the columns it matches; name the columns instead",
-		Position: call.Span.Start,
 	}
 }
 
@@ -1150,6 +836,7 @@ func resolveCompositeColumns(
 		columns := make([]ast.ScopedColumn, len(compositeType.Fields))
 		for index := range compositeType.Fields {
 			columns[index] = ast.ScopedColumn{
+				Origin:   sqlmodel.ColumnOrigin{},
 				Name:     compositeType.Fields[index].Name,
 				SQLType:  compositeType.Fields[index].SQLType,
 				Nullable: compositeType.Fields[index].Nullable,
@@ -1163,33 +850,41 @@ func resolveCompositeColumns(
 // describe builds the description of a DuckDB dialect of a name.
 //
 // Takes name (string) which is the name the dialect reports.
+// Takes serverVersion (dialect.ServerVersion) which is the release the dialect reads SQL
+// for.
+//
+// Takes versions (dialect.ServerVersionRange) which is the supported release range.
 //
 // Returns dialect.Info which describes the dialect, sharing no slice or map with any
 // other description.
-func describe(name string) dialect.Info {
+func describe(name string, serverVersion dialect.ServerVersion, versions dialect.ServerVersionRange) dialect.Info {
 	info := dialect.Info{
-		Comments:            ast.DefaultSQLCommentStyle(),
-		Lexical:             lexical.Rules(),
-		Name:                name,
-		Family:              Family,
+		NativeJSONSetting: "",
+		Facts: dialect.Facts{
+			Comments:         ast.DefaultSQLCommentStyle(),
+			Lexical:          lexical.Rules(),
+			Name:             name,
+			Family:           Family,
+			OperatorFeatures: operatorFeatures,
+			Identifiers:      sqlmodel.IdentifierCase{Unquoted: sqlmodel.IdentifierFoldingNone, Insensitive: true},
+			Placeholders:     placeholderSyntax(),
+			Returning:        ast.DataChangeInsert | ast.DataChangeUpdate | ast.DataChangeDelete,
+			IdentifierQuote:  dialect.IdentifierQuote{Open: `"`, Close: `"`},
+			Drivers:          []string{driverDuckDB},
+			ToJSON:           "to_json",
+			FloatBits:        dialect.FloatBitsSyntax{Single: "", Double: "", Arrow: ""},
+			TextType:         "VARCHAR",
+			Filters:          dialect.FilterSyntax{Operators: filterOperators, JSONPathFunctions: jsonPathFunctions, Casts: castForms, CastTypes: castTypes},
+			Lists:            listSyntax,
+			Pagination:       paginationSyntax,
+			Ordering:         dialect.OrderingSyntax{NullsFirstAscending: false, NullsFirstDescending: false, NullsByIsNull: false, DistinctNullsDefaultOnly: false},
+			MaxParameters:    maxParameters,
+		},
 		SchemaSearchPath:    []string{"main"},
 		RowIDAliases:        nil,
 		SystemColumns:       systemColumns,
 		SelectAliases:       selectAliases,
 		SelectAliasOperands: selectAliasOperands,
-		OperatorFeatures:    operatorFeatures,
-		Identifiers:         sqlmodel.IdentifierCase{Unquoted: sqlmodel.IdentifierFoldingNone, Insensitive: true},
-		Placeholders: dialect.Placeholders{
-			Sigils: []dialect.PlaceholderSigil{
-				{Prefix: "$", Suffix: "", TypeSeparator: "", Kind: dialect.PlaceholderNumbered},
-				{Prefix: "?", Suffix: "", TypeSeparator: "", Kind: dialect.PlaceholderNumbered},
-				{Prefix: ":", Suffix: "", TypeSeparator: "", Kind: dialect.PlaceholderNamed},
-				{Prefix: "$", Suffix: "", TypeSeparator: "", Kind: dialect.PlaceholderNamed},
-			},
-			Execution:  dialect.PlaceholderSigil{Prefix: "$", Suffix: "", TypeSeparator: "", Kind: dialect.PlaceholderNumbered},
-			Positional: dialect.PlaceholderSigil{},
-			NamePrefix: "",
-		},
 		Expressions: ast.SQLFeaturesBase |
 			ast.SQLFeatureScalarSubquery |
 			ast.SQLFeatureWindowFunction |
@@ -1199,134 +894,59 @@ func describe(name string) dialect.Info {
 			ast.SQLFeatureLambda |
 			ast.SQLFeatureStructFieldAccess |
 			ast.SQLFeatureStructConstruction,
-		Returning:               ast.DataChangeInsert | ast.DataChangeUpdate | ast.DataChangeDelete,
-		AsyncMutations:          false,
-		ScalarFunctionsInFrom:   false,
-		UngroupedColumns:        dialect.UngroupedColumnsRejected,
-		ViewsFollowTheirTables:  true,
-		ComputedTemporalAsText:  false,
-		ConstantMembershipLists: false,
-		ColumnLists:             dialect.ColumnListSyntax{ShortCTE: true, SurplusCTE: true, ShortDerived: true, NoDerivedLists: false},
-		ViewsOnRename:           dialect.ViewsBreak,
-		ViewsOnDrop:             dialect.ViewsBreak,
-		IdentifierQuote:         dialect.IdentifierQuote{Open: `"`, Close: `"`},
-		Drivers:                 []string{driverDuckDB},
-		ToJSON:                  "to_json",
-		FloatBits:               dialect.FloatBitsSyntax{Single: "", Double: "", Arrow: ""},
-		TextType:                "VARCHAR",
-		Filters:                 dialect.FilterSyntax{Operators: filterOperators, JSONPathFunctions: jsonPathFunctions, Casts: castForms, CastTypes: castTypes},
-		Lists:                   listSyntax,
-		Pagination:              paginationSyntax,
-		Ordering:                dialect.OrderingSyntax{NullsFirstAscending: false, NullsFirstDescending: false, NullsByIsNull: false, DistinctNullsDefaultOnly: false},
-		MaxParameters:           maxParameters,
-		ConstraintNames:         dialect.ConstraintNamesNone,
+		AsyncMutations:               false,
+		ScalarFunctionsInFrom:        false,
+		UngroupedColumns:             dialect.UngroupedColumnsRejected,
+		ViewsFollowTheirTables:       true,
+		ComputedTemporalAsText:       false,
+		ColumnLists:                  dialect.ColumnListSyntax{ShortCTE: true, SurplusCTE: true, ShortDerived: true, NoDerivedLists: false},
+		ViewsOnRename:                dialect.ViewsBreak,
+		ViewsOnDrop:                  dialect.ViewsBreak,
+		ServerVersion:                serverVersion,
+		ServerVersions:               versions,
+		SchemaRules:                  dialect.UnnamedSchemaRules{},
+		DDL:                          ddlRules(),
+		QueryTablesKeepNotNull:       false,
+		FunctionOverloads:            false,
+		DuplicateUniqueRefused:       true,
+		SelectAliasesShadowColumns:   false,
+		ForwardSelectAliases:         false,
+		TableNameQualifiers:          false,
+		NullableCorrelatedSubqueries: false,
+		CoalesceTypedUpToNonNullable: false,
+		RecursiveTypeSteps:           0,
+		BareSelectAliases:            0,
 	}
 	return info.Clone()
 }
 
-// checkRunOn detects adjacent migration statements with a missing semicolon. It skips
-// macros and functions, whose bodies may hold anything, and reads every token of a
-// statement over the token budget again, one at a time, so a missing semicolon past the
-// budget is found too.
+// placeholderSyntax describes DuckDB's numbered and named placeholders.
 //
-// Takes parsed (*parsedStatement) which is the statement.
+// Statements execute with $N placeholders.
 //
-// Returns error which locates the statement that runs on, the context's cause, or the
-// error that stopped the statement being read again; nil when the statement ends where it
-// should.
-func checkRunOn(ctx context.Context, parsed *parsedStatement) error {
-	if parsed.kind == statementKindCreateMacro || parsed.kind == statementKindCreateFunction {
-		return nil
+// Returns dialect.Placeholders which holds the forms.
+func placeholderSyntax() dialect.Placeholders {
+	return dialect.Placeholders{
+		Sigils: []dialect.PlaceholderSigil{
+			{Prefix: "$", Suffix: "", TypeSeparator: "", Kind: dialect.PlaceholderNumbered},
+			{Prefix: "?", Suffix: "", TypeSeparator: "", Kind: dialect.PlaceholderNumbered},
+			{Prefix: ":", Suffix: "", TypeSeparator: "", Kind: dialect.PlaceholderNamed},
+			{Prefix: "$", Suffix: "", TypeSeparator: "", Kind: dialect.PlaceholderNamed},
+		},
+		Execution:  dialect.PlaceholderSigil{Prefix: "$", Suffix: "", TypeSeparator: "", Kind: dialect.PlaceholderNumbered},
+		Positional: dialect.PlaceholderSigil{},
+		NamePrefix: "",
 	}
-	rules := runOnRules
-	switch {
-	case parsed.kind == statementKindAlterTable:
-		rules = alterTableRunOnRules
-	case holdsQuery(parsed.tokens):
-		rules = queryRunOnRules
-	}
-	next, found, err := findRunOn(ctx, parsed, rules)
-	if err != nil || !found {
-		return err
-	}
-	return dialectkit.NewParseError(next, "a semicolon is missing before "+strings.ToUpper(next.Value)+
-		": the statement runs on into the next one")
 }
 
-// findRunOn finds the word that opens the next statement where a statement runs on into
-// it: among the statement's tokens, or, for a statement over the token budget, among
-// every token of its span, read again one at a time in constant memory.
+// textAcrossCategories gives the right type where it is text and the left type is of
+// another category.
 //
-// Takes parsed (*parsedStatement) which is the statement.
-// Takes rules (dialectkit.RunOnRules[tokenKind]) which say how statements open.
+// Takes left (sqlmodel.SQLType) which is the first type.
+// Takes right (sqlmodel.SQLType) which is the second type.
 //
-// Returns token which is the word that opens the next statement.
-// Returns bool which is true when the statement runs on.
-// Returns error which is the context's cause or the error that stopped the statement
-// being read again.
-func findRunOn(ctx context.Context, parsed *parsedStatement, rules dialectkit.RunOnRules[tokenKind]) (token, bool, error) {
-	if !parsed.overBudget {
-		next, found := dialectkit.RunOnStatement(parsed.source, parsed.tokens, rules)
-		return next, found, nil
-	}
-	return dialectkit.RunOnStream(ctx, parsed.source, statementTokens(parsed.source, parsed.start, parsed.end), tokenEOF, rules)
-}
-
-// holdsQuery reports whether a statement holds a query: a SELECT, FROM, VALUES, PIVOT or
-// UNPIVOT outside any parentheses.
-//
-// Takes tokens ([]token) which are the statement's tokens.
-//
-// Returns bool which is true when it does.
-func holdsQuery(tokens []token) bool {
-	depth := 0
-	for index := range tokens {
-		if tokens[index].Kind == tokenLeftParen {
-			depth++
-			continue
-		}
-		if tokens[index].Kind == tokenRightParen {
-			depth--
-			continue
-		}
-		if _, query := queryWords[tokens[index].Keyword(tokenIdentifier)]; query && depth == 0 {
-			return true
-		}
-	}
-	return false
-}
-
-// withConflictActionRecorded records that a statement whose analysis says nothing of
-// conflicting rows has no conflict clause, since DuckDB writes one only on an INSERT,
-// which records its own.
-//
-// Takes analysis (*ast.RawQueryAnalysis) which is the statement's analysis.
-//
-// Returns *ast.RawQueryAnalysis which is the analysis, its conflict action recorded.
-func withConflictActionRecorded(analysis *ast.RawQueryAnalysis) *ast.RawQueryAnalysis {
-	if analysis.ConflictAction == ast.ConflictActionUnrecorded {
-		analysis.ConflictAction = ast.ConflictActionNone
-	}
-	return analysis
-}
-
-// mixedSignIntegerType returns the type DuckDB gives a signed and an unsigned integer
-// together. This is the narrowest signed integer wider than the unsigned one and as wide
-// as the signed one, or a DOUBLE when the unsigned one is a UHUGEINT.
-//
-// Takes left (sqlmodel.SQLType) which is the first integer type.
-// Takes right (sqlmodel.SQLType) which is the second, of the other signedness.
-//
-// Returns sqlmodel.SQLType which is the common type.
-func mixedSignIntegerType(left, right sqlmodel.SQLType) sqlmodel.SQLType {
-	signed, unsigned := left, right
-	if left.Unsigned {
-		signed, unsigned = right, left
-	}
-	for _, candidate := range signedIntegerLadder {
-		if candidate.width > unsigned.Width && candidate.width >= signed.Width {
-			return sqlmodel.NewIntegerType(candidate.name, candidate.width, false)
-		}
-	}
-	return sqlmodel.NewFloatType("float8", widthDouble)
+// Returns sqlmodel.SQLType which is the right type.
+// Returns bool which is false unless the right type is text and the left is not.
+func textAcrossCategories(left, right sqlmodel.SQLType) (sqlmodel.SQLType, bool) {
+	return right, left.Category != right.Category && right.Category == sqlmodel.TypeCategoryText
 }

@@ -86,7 +86,7 @@ func (c connection) QueryRowContext(ctx context.Context, query string, arguments
 // Returns error when a query fails other than as the example expects.
 func run(ctx context.Context, writer, reader *sql.DB, output io.Writer) error {
 	// Seagull marks each query read-only or not when it analyses it, and each generated
-	// method uses the writer or the reader to match: INSERT, UPDATE and DELETE go to the
+	// method uses the writer or the reader to match, so INSERT, UPDATE and DELETE go to the
 	// writer, SELECT to the reader.
 	queries := store.NewWithReplica(
 		connection{DB: writer, output: output, name: "writer"},
@@ -112,7 +112,7 @@ func run(ctx context.Context, writer, reader *sql.DB, output io.Writer) error {
 	}
 
 	// CountSightings is a SELECT, but its header says readonly: false, so it reads from the
-	// writer. A real replica lags behind the primary; a read that must see a write made a
+	// writer. A real replica lags behind the primary, so a read that must see a write made a
 	// moment ago belongs on the writer.
 	count, err := queries.CountSightings(ctx)
 	if err != nil {

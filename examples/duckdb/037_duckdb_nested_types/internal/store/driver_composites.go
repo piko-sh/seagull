@@ -4,7 +4,6 @@ package store
 
 import (
 	"database/sql"
-	"database/sql/driver"
 	"encoding"
 	"encoding/json"
 	"fmt"
@@ -25,14 +24,6 @@ const (
 	sglDriverMaxDepth        = 32
 )
 
-type sglDriverRefusal struct {
-	err error
-}
-
-func (refusal sglDriverRefusal) Value() (driver.Value, error) {
-	return nil, refusal.err
-}
-
 type sglDriverCompositeScanner[T any] struct {
 	dest *T
 }
@@ -44,157 +35,105 @@ func (scanner sglDriverCompositeScanner[T]) Scan(source any) error {
 	return nil
 }
 
-func sglDriverComposite(value any) any {
-	converted, err := sglDriverConvert(value, 0)
-	if err != nil {
-		return sglDriverRefusal{err: err}
-	}
-	return converted
-}
+type sglDuckDBScan func(any) error
 
-func sglDriverConvert(value any, depth int) (any, error) {
-	if value == nil {
-		return nil, nil
-	}
-	if depth > sglDriverMaxDepth {
-		return nil, sglDriverTooDeep()
-	}
-	reflected := reflect.ValueOf(value)
-	if reflected.Kind() == reflect.Pointer && reflected.IsNil() {
-		return nil, nil
-	}
-	if valuer, ok := value.(driver.Valuer); ok {
-		return valuer.Value()
-	}
-	if reflected.Kind() == reflect.Pointer {
-		return sglDriverConvert(reflected.Elem().Interface(), depth+1)
-	}
-	if reflected.Type().PkgPath() == reflect.TypeFor[duckdb.Map]().PkgPath() {
-		return value, nil
-	}
-	switch reflected.Kind() {
-	case reflect.Map:
-		return sglDriverCompositeMap(reflected, depth)
-	case reflect.Slice:
-		return sglDriverCompositeSlice(reflected, depth)
-	case reflect.Struct:
-		return sglDriverCompositeStruct(reflected, value, depth)
-	default:
-		return sglDriverBasic(reflected), nil
-	}
-}
+func (read sglDuckDBScan) Scan(source any) error { return read(source) }
 
-func sglDriverTooDeep() error {
-	return fmt.Errorf("sgl: a parameter nests more than %d levels deep or refers to itself", sglDriverMaxDepth)
-}
-
-func sglDriverBasic(reflected reflect.Value) any {
-	if reflected.Type().PkgPath() == "" {
-		return reflected.Interface()
-	}
-	switch reflected.Kind() {
-	case reflect.String:
-		return reflected.String()
-	case reflect.Bool:
-		return reflected.Bool()
-	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
-		reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64,
-		reflect.Float32, reflect.Float64:
-		return reflected.Convert(sglDriverNumberType(reflected.Kind())).Interface()
-	default:
-		return reflected.Interface()
-	}
-}
-
-func sglDriverNumberType(kind reflect.Kind) reflect.Type {
-	switch kind {
-	case reflect.Int:
-		return reflect.TypeFor[int]()
-	case reflect.Int8:
-		return reflect.TypeFor[int8]()
-	case reflect.Int16:
-		return reflect.TypeFor[int16]()
-	case reflect.Int32:
-		return reflect.TypeFor[int32]()
-	case reflect.Uint:
-		return reflect.TypeFor[uint]()
-	case reflect.Uint8:
-		return reflect.TypeFor[uint8]()
-	case reflect.Uint16:
-		return reflect.TypeFor[uint16]()
-	case reflect.Uint32:
-		return reflect.TypeFor[uint32]()
-	case reflect.Uint64:
-		return reflect.TypeFor[uint64]()
-	case reflect.Float32:
-		return reflect.TypeFor[float32]()
-	case reflect.Float64:
-		return reflect.TypeFor[float64]()
-	default:
-		return reflect.TypeFor[int64]()
-	}
-}
-
-func sglDriverCompositeMap(reflected reflect.Value, depth int) (any, error) {
-	if reflected.IsNil() {
-		return nil, nil
-	}
-	converted := make(duckdb.Map, reflected.Len())
-	entries := reflected.MapRange()
-	for entries.Next() {
-		element, err := sglDriverConvert(entries.Value().Interface(), depth+1)
-		if err != nil {
-			return nil, err
+func sglScanDuckDBValue[T any](dest *T, read func(any) (T, bool)) sql.Scanner {
+	return sglDuckDBScan(func(source any) error {
+		if value, ok := source.(T); ok {
+			*dest = value
+			return nil
 		}
-		converted[sglDriverBasic(entries.Key())] = element
-	}
-	return converted, nil
+		if value, ok := read(source); ok {
+			*dest = value
+			return nil
+		}
+		return sglDriverCompositeScanner[T]{dest: dest}.Scan(source)
+	})
 }
 
-func sglDriverCompositeSlice(reflected reflect.Value, depth int) (any, error) {
-	if reflected.IsNil() {
-		return nil, nil
-	}
-	if reflected.Type().Elem().Kind() == reflect.Uint8 {
-		return reflected.Bytes(), nil
-	}
-	converted := make([]any, reflected.Len())
-	for index := range reflected.Len() {
-		element, err := sglDriverConvert(reflected.Index(index).Interface(), depth+1)
-		if err != nil {
-			return nil, err
-		}
-		converted[index] = element
-	}
-	return converted, nil
+func sglDuckDBScalar[T any](source any) (T, bool) {
+	value, ok := source.(T)
+	return value, ok
 }
 
-func sglDriverCompositeStruct(reflected reflect.Value, value any, depth int) (any, error) {
-	structType := reflected.Type()
-	fields := make(map[string]any, structType.NumField())
-	for index := range structType.NumField() {
-		field := structType.Field(index)
-		if !field.IsExported() {
-			return value, nil
+func sglDuckDBOptional[T any](read func(any) (T, bool)) func(any) (*T, bool) {
+	return func(source any) (*T, bool) {
+		if source == nil {
+			return nil, true
 		}
-		name, _, _ := strings.Cut(field.Tag.Get("json"), ",")
-		if name == "-" {
-			continue
-		}
-		if name == "" {
-			name = field.Name
-		}
-		element, err := sglDriverConvert(reflected.Field(index).Interface(), depth+1)
-		if err != nil {
-			return nil, err
-		}
-		fields[name] = element
+		value, ok := read(source)
+		return &value, ok
 	}
-	return fields, nil
 }
 
-func sglScanDriverComposite[T any](dest *T) sql.Scanner {
-	return sglDriverCompositeScanner[T]{dest: dest}
+func sglDuckDBList[T any](read func(any) (T, bool)) func(any) ([]T, bool) {
+	return func(source any) ([]T, bool) {
+		list, ok := source.([]any)
+		if !ok || list == nil {
+			return nil, source == nil || ok
+		}
+		out := make([]T, len(list))
+		for i, item := range list {
+			out[i], ok = read(item)
+			if !ok {
+				return nil, false
+			}
+		}
+		return out, true
+	}
+}
+
+func sglDuckDBMap[K comparable, V any](readKey func(any) (K, bool), readValue func(any) (V, bool)) func(any) (map[K]V, bool) {
+	return func(source any) (map[K]V, bool) {
+		if source == nil {
+			return nil, true
+		}
+		ordered, ok := source.(duckdb.OrderedMap)
+		if !ok {
+			return nil, false
+		}
+		keys, values := ordered.Keys(), ordered.Values()
+		if len(keys) != len(values) {
+			return nil, false
+		}
+		out := make(map[K]V, len(keys))
+		for i, k := range keys {
+			key, ok := readKey(k)
+			if !ok {
+				return nil, false
+			}
+			value, ok := readValue(values[i])
+			if !ok {
+				return nil, false
+			}
+			out[key] = value
+		}
+		return out, true
+	}
+}
+
+func sglDuckDBStruct[T any](read func(*T, map[string]any) bool) func(any) (T, bool) {
+	return func(source any) (T, bool) {
+		var value T
+		fields, ok := source.(map[string]any)
+		if !ok {
+			return value, false
+		}
+		ok = read(&value, fields)
+		return value, ok
+	}
+}
+
+func sglDuckDBField[T any](fields map[string]any, name string, dest *T, read func(any) (T, bool)) bool {
+	value, found := sglDriverField(fields, name)
+	if !found {
+		return true
+	}
+	var ok bool
+	*dest, ok = read(value)
+	return ok
 }
 
 func sglReadDriverValue(target reflect.Value, source any) error {
@@ -214,10 +153,26 @@ func sglReadDriverValue(target reflect.Value, source any) error {
 		target.Set(element)
 		return nil
 	}
+	if sglDriverHoldsNull(target) {
+		if err := sglReadDriverValue(target.Field(0), source); err != nil {
+			return err
+		}
+		target.Field(1).SetBool(true)
+		return nil
+	}
 	if read, err := sglReadDriverLeaf(target, source); read {
 		return err
 	}
 	return sglReadDriverShape(target, value)
+}
+
+func sglDriverHoldsNull(value reflect.Value) bool {
+	if value.Kind() != reflect.Struct || value.NumField() != 2 || !strings.HasPrefix(value.Type().Name(), "Null[") {
+		return false
+	}
+	valid := value.Type().Field(1)
+	held := value.Type().Field(0).Name
+	return held == "V" && valid.Name == "Valid" && valid.Type.Kind() == reflect.Bool
 }
 
 func sglReadDriverNull(target reflect.Value) error {
@@ -275,6 +230,9 @@ func sglReadDriverDecimal(target reflect.Value, number duckdb.Decimal) error {
 	address := target.Addr().Interface()
 	if unmarshaler, ok := address.(encoding.TextUnmarshaler); ok {
 		return unmarshaler.UnmarshalText([]byte(text))
+	}
+	if scanner, ok := address.(sql.Scanner); ok {
+		return scanner.Scan(text)
 	}
 	switch target.Kind() {
 	case reflect.String:
@@ -404,4 +362,45 @@ func sglDriverIntervalClock(micros int64) string {
 		clock += "." + strings.TrimRight(fmt.Sprintf("%06d", fraction), "0")
 	}
 	return clock
+}
+
+func sglDuckDBWriteScalar[T any](value T) any { return value }
+
+func sglDuckDBWritePointer[T any](item func(T) any) func(*T) any {
+	return func(value *T) any {
+		if value == nil {
+			return nil
+		}
+		return item(*value)
+	}
+}
+
+func sglDuckDBWriteElements[T any](values []T, item func(T) any) []any {
+	elements := make([]any, len(values))
+	for index, value := range values {
+		elements[index] = item(value)
+	}
+	return elements
+}
+
+func sglDuckDBWriteList[T any](item func(T) any) func([]T) any {
+	return func(values []T) any {
+		if values == nil {
+			return nil
+		}
+		return sglDuckDBWriteElements(values, item)
+	}
+}
+
+func sglDuckDBWriteMap[K comparable, V any](item func(V) any) func(map[K]V) any {
+	return func(values map[K]V) any {
+		if values == nil {
+			return nil
+		}
+		entries := make(duckdb.Map, len(values))
+		for key, value := range values {
+			entries[key] = item(value)
+		}
+		return entries
+	}
 }

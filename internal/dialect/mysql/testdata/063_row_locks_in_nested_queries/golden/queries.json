@@ -7,6 +7,12 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "jobs"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "bigint",
@@ -18,6 +24,12 @@
       },
       {
         "Name": "state",
+        "Origin": {
+          "Column": "state",
+          "Table": {
+            "Name": "jobs"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "varchar",
@@ -34,6 +46,12 @@
         "Kind": "none",
         "Name": "state",
         "Number": 1,
+        "Origin": {
+          "Column": "state",
+          "Table": {
+            "Name": "jobs"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "varchar",
@@ -53,6 +71,12 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "jobs"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "bigint",
@@ -64,6 +88,12 @@
       },
       {
         "Name": "state",
+        "Origin": {
+          "Column": "state",
+          "Table": {
+            "Name": "jobs"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "varchar",
@@ -80,6 +110,12 @@
         "Kind": "none",
         "Name": "id",
         "Number": 1,
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "jobs"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "bigint",
@@ -98,6 +134,12 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "jobs"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "bigint",
@@ -109,6 +151,12 @@
       },
       {
         "Name": "state",
+        "Origin": {
+          "Column": "state",
+          "Table": {
+            "Name": "jobs"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "varchar",
@@ -125,6 +173,12 @@
         "Kind": "none",
         "Name": "id",
         "Number": 1,
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "jobs"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "bigint",
@@ -143,6 +197,12 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "jobs"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "bigint",
@@ -158,6 +218,12 @@
         "Kind": "none",
         "Name": "state",
         "Number": 1,
+        "Origin": {
+          "Column": "state",
+          "Table": {
+            "Name": "jobs"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "varchar",
@@ -176,6 +242,12 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "jobs"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "bigint",
@@ -192,6 +264,12 @@
         "Kind": "none",
         "Name": "state",
         "Number": 1,
+        "Origin": {
+          "Column": "state",
+          "Table": {
+            "Name": "jobs"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "varchar",
@@ -210,6 +288,12 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "jobs"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "bigint",
@@ -231,6 +315,12 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "jobs"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "bigint",
@@ -261,6 +351,12 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "jobs"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "bigint",
@@ -272,6 +368,12 @@
       },
       {
         "Name": "state",
+        "Origin": {
+          "Column": "state",
+          "Table": {
+            "Name": "jobs"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "varchar",
@@ -288,6 +390,12 @@
         "Kind": "none",
         "Name": "id",
         "Number": 1,
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "jobs"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "bigint",

@@ -25,7 +25,7 @@
 //   - SGL_EXAMPLE_DSN is a connection string for a role that may create databases, for
 //     example postgres://postgres:sgl@127.0.0.1:5432/postgres?sslmode=disable. Each test
 //     creates a database with a unique name on that server and drops it when it ends.
-//   - SGL_EXAMPLE_ENGINE names the server: postgres (the default), cockroachdb or
+//   - SGL_EXAMPLE_ENGINE names the server, one of postgres (the default), cockroachdb or
 //     timescaledb. It picks the migration backend (migrate_backend_postgres.New, or
 //     migrate_backend_cockroachdb.New for cockroachdb), so the same examples can run
 //     against the engines whose cells in concepts.yaml are equivalent to PostgreSQL's.
@@ -65,7 +65,7 @@ const (
 	// OutputFile holds a program's expected output, beside its main.go.
 	OutputFile = "output.txt"
 
-	// EnginePostgres is the default engine: PostgreSQL itself.
+	// EnginePostgres is the default engine, PostgreSQL itself.
 	EnginePostgres = "postgres"
 
 	// EngineCockroachDB runs the examples against CockroachDB.
@@ -87,8 +87,8 @@ const (
 	// migrationsDirectory is where every example keeps its migrations.
 	migrationsDirectory = "db/migrations"
 
-	// outputPermissions is the mode -update creates a missing output.txt with; an existing
-	// one keeps its own.
+	// outputPermissions is the mode -update creates a missing output.txt with, and an
+	// existing one keeps its own.
 	outputPermissions = 0o600
 
 	// driverName is the name pgx registers its database/sql driver under.
@@ -224,7 +224,7 @@ func Migrate(t testing.TB, database *sql.DB, migrations fs.FS) {
 	}
 }
 
-// Backend returns the migration backend for SGL_EXAMPLE_ENGINE:
+// Backend returns the migration backend for SGL_EXAMPLE_ENGINE. That is
 // migrate_backend_cockroachdb.New for cockroachdb, and migrate_backend_postgres.New for
 // postgres and timescaledb.
 //
@@ -335,7 +335,6 @@ func dropStatement(engine, name string) string {
 
 // execOnServer runs one statement on its own connection to the server.
 //
-// Takes ctx (context.Context) which bounds the statement.
 // Takes serverDSN (string) which is the server's connection string.
 // Takes statement (string) which is the statement to run.
 //
@@ -352,8 +351,8 @@ func execOnServer(ctx context.Context, serverDSN, statement string) error {
 
 // checkLeaks fails the test when a goroutine is still running once the test and its
 // clean-ups have finished. The first helper a test calls registers the check, before the
-// clean-ups that close what the helpers open, so it runs after them; later calls in the
-// same test do nothing.
+// clean-ups that close what the helpers open, so it runs after them, and later calls in
+// the same test do nothing.
 //
 // The database driver keeps a goroutine parked on a network read for a connection it has
 // closed, so goroutines waiting on the network are not counted.

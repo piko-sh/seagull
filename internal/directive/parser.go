@@ -79,9 +79,9 @@ type PrefixPolicy struct {
 // The function-call grammar covers a top header such as "-- sgl.query(name: Foo, command:
 // one)", a parameter binding such as "-- $1 as sgl.param(status)", and an embed such as
 // "-- sgl.embed(orders, from: o)". Every shape is accepted with the canonical prefix or
-// any alias; a foreign prefix is reported and otherwise ignored. Multi-line continuation
-// is honoured for any directive call: while paren depth remains open, subsequent
-// comment-prefixed lines are joined onto the same logical directive.
+// any alias, and a foreign prefix is reported and otherwise ignored. Multi-line
+// continuation is honoured for any directive call. While paren depth remains open,
+// subsequent comment-prefixed lines are joined onto the same logical directive.
 type Parser struct {
 	// sigils lists the dialect's parameter forms an anchor may take.
 	sigils []dialect.PlaceholderSigil
@@ -126,11 +126,11 @@ func NewParser(
 // plus any diagnostics produced along the way.
 //
 // The block is read under its lexical rules. The directive header is every line comment
-// that begins its line with the engine comment prefix before the block's first SQL token;
-// those are parsed. A directive call after the SQL has started is not parsed: an unknown
-// one, such as a misspelt query header, is reported as an unknown directive, and a known
-// one as ignored. When the header's first directive is unknown, the missing name and
-// command are not reported as well, since the unknown directive is most likely the
+// that begins its line with the engine comment prefix before the block's first SQL token,
+// and those are parsed. A directive call after the SQL has started is not parsed. An
+// unknown one, such as a misspelt query header, is reported as an unknown directive, and
+// a known one as ignored. When the header's first directive is unknown, the missing name
+// and command are not reported as well, since the unknown directive is most likely the
 // misspelt query header.
 //
 // Takes block (sqlfile.QueryBlock) which holds the SQL text and its starting line number.
@@ -271,15 +271,15 @@ func (p *Parser) anchorSigil(lexeme string) (dialect.PlaceholderSigil, bool) {
 // checked for an unterminated string) or skipped as a free-form SQL comment owned by the
 // SQL author.
 //
-// A directive takes one of two shapes. The first is a prefixed call: the leading token is
-// a bare prefix identifier (canonical, alias or foreign) that continues with "(" or ".",
-// as in sgl(...) or sgl.embed(...). A comment that only starts with the word "sgl" (such
-// as "sgl keeps this fast") does not continue that way and is prose. The second is a
-// parameter binding: the leading token is written in one of the dialect's parameter forms
-// and the line carries an " as " keyword, as in "$1 as sgl.param(status)". Foreign calls
-// are collected so the dispatcher can report them. The check reuses the lexer and the
-// predicates the dispatcher applies, so a line accepted here is the same line
-// parseLogicalLine would route to a sub-parser.
+// A directive takes one of two shapes. The first is a prefixed call, whose leading token
+// is a bare prefix identifier (canonical, alias or foreign) that continues with "(" or
+// ".", as in sgl(...) or sgl.embed(...). A comment that only starts with the word "sgl"
+// (such as "sgl keeps this fast") does not continue that way and is prose. The second is
+// a parameter binding, whose leading token is written in one of the dialect's parameter
+// forms and whose line carries an " as " keyword, as in "$1 as sgl.param(status)".
+// Foreign calls are collected so the dispatcher can report them. The check reuses the
+// lexer and the predicates the dispatcher applies, so a line accepted here is the same
+// line parseLogicalLine would route to a sub-parser.
 //
 // Takes content (string) which is one comment line with its prefix already stripped.
 //
@@ -311,7 +311,7 @@ func (p *Parser) looksLikeDirective(content string) bool {
 // prefix or an alias.
 //
 // It handles forms such as `-- sgl.query(...)` and `-- sgl.embed(...)`. The top-level
-// header is `sgl.query`; a bare `sgl(...)` (no `.role` suffix) is not a registered
+// header is `sgl.query`, and a bare `sgl(...)` (no `.role` suffix) is not a registered
 // directive and surfaces an UnknownDirective diagnostic. Diagnostics always render the
 // canonical prefix, whichever prefix the source used.
 //
@@ -596,7 +596,7 @@ func reportTrailingText(lexer *syntax.Lexer, diagnostics *[]diag.SourceError, er
 // parseParameterAnchor extracts the identifier tail and number from a parameter anchor.
 //
 // For a named anchor (`:email`, or `{email:String}` for a form that encloses the name and
-// type) the tail is the identifier; for a numbered or anonymous form (`$1`, `?1`, `@p1`)
+// type) the tail is the identifier. For a numbered or anonymous form (`$1`, `?1`, `@p1`)
 // the tail must be a positive integer naming the placeholder by its position.
 //
 // Takes anchorToken (syntax.Token) which is the parameter-anchor token.
@@ -714,7 +714,7 @@ func consumeRoleToken(lexer *syntax.Lexer, diagnostics *[]diag.SourceError, erro
 //
 // A named placeholder does not have to restate its identifier when the spec's first
 // positional is the name. When the source omits the parenthesised argument list a minimal
-// call is synthesised from the anchor tail; when the list is present but gives no name,
+// call is synthesised from the anchor tail. When the list is present but gives no name,
 // positionally or as `name:`, the anchor tail is inserted as the name positional, so
 // `:title as sgl.param(optional: true)` names the parameter title as a bare `:title as
 // sgl.param` does.
@@ -913,8 +913,8 @@ func paramDirectiveNames(prefixes namespace.Set) []string {
 	return names
 }
 
-// fitsAnchor reports whether the text after a form's prefix suits the form: a digit for a
-// numbered or anonymous form, anything else for a named one.
+// fitsAnchor reports whether the text after a form's prefix suits the form. A numbered or
+// anonymous form needs a digit there, and a named one anything else.
 //
 // Takes sigil (dialect.PlaceholderSigil) which is the form.
 // Takes lexeme (string) which is the anchor's text, opening with the form's prefix.

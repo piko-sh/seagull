@@ -17,6 +17,8 @@ SourceError: |- # Kind: Struct
       // Field
       Code string
       // Field
+      Subject *diag.Subject
+      // Field
       Suggestion string
       // Field
       Line int
@@ -28,6 +30,8 @@ SourceError: |- # Kind: Struct
       EndColumn int
       // Field
       Severity diag.ErrorSeverity
+      // Field
+      Origin diag.SourceOrigin
   }
 TypeNormaliserPort: |- # Kind: Interface
   interface {

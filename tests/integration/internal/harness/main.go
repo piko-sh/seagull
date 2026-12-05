@@ -44,12 +44,12 @@ const (
 // limit has passed, and returns the function that stops it under a context of its own.
 type Starter func(ctx context.Context) (stop func(ctx context.Context) error, err error)
 
-// Main runs a suite's tests, for its TestMain: it starts the suite's database server when
+// Main runs a suite's tests, for its TestMain. It starts the suite's database server when
 // it has one, runs the tests, stops the server and, when every test passed, fails the run
 // on a leaked goroutine.
 //
 // A suite whose tests hold real sockets passes leakcheck.IgnoreNetworkPollers among
-// options; a suite that opens only in-process databases passes none.
+// options, and a suite that opens only in-process databases passes none.
 //
 // Takes m (*testing.M) which runs the tests.
 // Takes start (Starter) which starts the server, or is nil for a suite without a server.
@@ -63,6 +63,9 @@ func Main(m *testing.M, start Starter, options ...goleak.Option) {
 		os.Exit(1)
 	}
 	exitCode := m.Run()
+	if err := budgetUses.write(); err != nil {
+		_, _ = fmt.Fprintf(os.Stderr, "writing the budget report: %v\n", err)
+	}
 	if err := stopServer(stop, shutdownTimeout); err != nil {
 		_, _ = fmt.Fprintf(os.Stderr, "stopping the suite's database server: %v\n", err)
 	}

@@ -25,6 +25,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"seagull.sh/seagull/internal/dialect/ast"
+	"seagull.sh/seagull/internal/sqlmodel"
 )
 
 func analyseText(t *testing.T, sql string) (*ast.RawQueryAnalysis, ast.ParsedStatement) {
@@ -45,23 +46,22 @@ func TestAnalyseRecordsSelectSpans(t *testing.T) {
 
 	sql := "-- lead\nSELECT i.id, CONCAT(name, 'x') AS label, * FROM items i WHERE id IN (@p1) AND name = @p2 ORDER BY id DESC ;"
 	analysis, statement := analyseText(t, sql)
-	spans := analysis.Spans
 
-	require.Equal(t, "i.id, CONCAT(name, 'x') AS label, *", relativeText(sql, statement, spans.Projection))
-	require.Equal(t, "FROM items i", relativeText(sql, statement, spans.From))
-	require.Equal(t, "WHERE id IN (@p1) AND name = @p2", relativeText(sql, statement, spans.Where))
-	require.Equal(t, "id IN (@p1) AND name = @p2", relativeText(sql, statement, spans.WhereCondition))
-	require.Equal(t, "ORDER BY id DESC", relativeText(sql, statement, spans.OrderBy))
-	require.Equal(t, ";", relativeText(sql, statement, spans.Terminator))
-	require.Len(t, spans.ProjectionItems, 3)
-	require.Equal(t, "CONCAT(name, 'x') AS label", relativeText(sql, statement, spans.ProjectionItems[1].Span))
-	require.Equal(t, "AS label", relativeText(sql, statement, spans.ProjectionItems[1].Alias))
-	require.True(t, spans.ProjectionItems[2].Star)
-	require.Len(t, spans.Placeholders, 2)
-	require.Equal(t, 1, spans.Placeholders[0].Number)
-	require.Equal(t, "IN", relativeText(sql, statement, spans.Placeholders[0].List.Operator))
-	require.Equal(t, "(@p1)", relativeText(sql, statement, spans.Placeholders[0].List.List))
-	require.Equal(t, ast.ListSpan{}, spans.Placeholders[1].List)
+	require.Equal(t, "i.id, CONCAT(name, 'x') AS label, *", relativeText(sql, statement, analysis.Spans.Projection))
+	require.Equal(t, "FROM items i", relativeText(sql, statement, analysis.Spans.From))
+	require.Equal(t, "WHERE id IN (@p1) AND name = @p2", relativeText(sql, statement, analysis.Spans.Where))
+	require.Equal(t, "id IN (@p1) AND name = @p2", relativeText(sql, statement, analysis.Spans.WhereCondition))
+	require.Equal(t, "ORDER BY id DESC", relativeText(sql, statement, analysis.Spans.OrderBy))
+	require.Equal(t, ";", relativeText(sql, statement, analysis.Spans.Terminator))
+	require.Len(t, analysis.Spans.ProjectionItems, 3)
+	require.Equal(t, "CONCAT(name, 'x') AS label", relativeText(sql, statement, analysis.Spans.ProjectionItems[1].Span))
+	require.Equal(t, "AS label", relativeText(sql, statement, analysis.Spans.ProjectionItems[1].Alias))
+	require.True(t, analysis.Spans.ProjectionItems[2].Star)
+	require.Len(t, analysis.Spans.Placeholders, 2)
+	require.Equal(t, 1, analysis.Spans.Placeholders[0].Number)
+	require.Equal(t, "IN", relativeText(sql, statement, analysis.Spans.Placeholders[0].List.Operator))
+	require.Equal(t, "(@p1)", relativeText(sql, statement, analysis.Spans.Placeholders[0].List.List))
+	require.Equal(t, ast.ListSpan{}, analysis.Spans.Placeholders[1].List)
 }
 
 func TestAnalyseRecordsWriteSpans(t *testing.T) {
@@ -181,5 +181,69 @@ func TestAnalyseRecordsTheTypeAConversionDeclares(t *testing.T) {
 			}
 			require.Equal(t, testCase.expected, described)
 		})
+	}
+}
+
+func TestPaginationCountsAndParameterContexts(t *testing.T) {
+	t.Parallel()
+
+	const prefix = "-- leading comment\nSELECT id FROM items WHERE id = @p3"
+	const pagination = "OFFSET @p2 ROWS /* between */ FETCH NEXT @p1 ROWS ONLY"
+	sql := prefix + " /* before */ " + pagination + " ;"
+	analysis, parsed := analyseText(t, sql)
+	require.True(t, analysis.RowLimited)
+	require.False(t, analysis.PaginationKeepsFirst)
+	require.Equal(t, pagination, relativeText(sql, parsed, analysis.Spans.Pagination))
+	place := len(prefix) - parsed.Location
+	require.Equal(t, ast.Span{Start: place, End: place}, analysis.Spans.OrderByPlace)
+	require.Nil(t, analysis.LiteralLimit)
+	require.Equal(t, "@p1", relativeText(sql, parsed, analysis.LimitParameter))
+	require.Len(t, analysis.ParameterReferences, 3)
+	require.Equal(t, 2, analysis.ParameterReferences[1].Number)
+	require.Equal(t, sqlmodel.ParameterContextOffset, analysis.ParameterReferences[1].Context)
+	require.Equal(t, 1, analysis.ParameterReferences[2].Number)
+	require.Equal(t, sqlmodel.ParameterContextLimit, analysis.ParameterReferences[2].Context)
+	require.Len(t, analysis.Spans.Placeholders, 3)
+
+	for _, tc := range []struct {
+		clause string
+		keeps  bool
+	}{
+		{"OFFSET 0 ROWS", true}, {"OFFSET 1 ROWS", false},
+		{"FETCH NEXT 1 ROWS ONLY", true}, {"FETCH NEXT 0 ROWS ONLY", false},
+		{"OFFSET 0 ROWS FETCH NEXT 2 ROWS ONLY", true}, {"OFFSET 2 ROWS FETCH NEXT 1 ROWS ONLY", false},
+		{"OFFSET @p1 ROWS FETCH NEXT 1 ROWS ONLY", false}, {"OFFSET 0 ROWS FETCH NEXT @p1 ROWS ONLY", false},
+	} {
+		got, _ := analyseText(t, prefix+" "+tc.clause)
+		require.Equal(t, tc.keeps, got.PaginationKeepsFirst, tc.clause)
+	}
+}
+
+func TestMalformedPaginationIsRejected(t *testing.T) {
+	t.Parallel()
+
+	for _, tail := range []string{
+		"OFFSET ROWS", "OFFSET -1 ROWS", "OFFSET 1.5 ROWS", "OFFSET 1", "FETCH 2 ROWS ONLY",
+		"FETCH NEXT @p1 ONLY", "FETCH NEXT 1 ROWS", "FETCH NEXT 1 ROWS ONLY OFFSET 1 ROWS",
+		"OFFSET 1 ROWS OFFSET 2 ROWS", "FETCH NEXT 1 ROWS ONLY junk", "LIMIT 1",
+	} {
+		_, err := New().ParseStatements(t.Context(), "SELECT id FROM items "+tail)
+		require.Error(t, err, tail)
+	}
+}
+
+func TestFetchCountIsTheLiteralUpperBound(t *testing.T) {
+	t.Parallel()
+
+	for _, test := range []struct {
+		clause string
+		count  *uint64
+	}{
+		{"", nil}, {"OFFSET 2 ROWS", nil}, {"FETCH NEXT 0 ROWS ONLY", new(uint64(0))},
+		{"OFFSET @p1 ROWS FETCH NEXT 17 ROWS ONLY", new(uint64(17))},
+	} {
+		got, _ := analyseText(t, "SELECT id FROM items "+test.clause)
+		require.Equal(t, test.count, got.LiteralLimit, test.clause)
+		require.Zero(t, got.LimitParameter, test.clause)
 	}
 }

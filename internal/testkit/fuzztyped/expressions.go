@@ -21,6 +21,8 @@ package fuzztyped
 import (
 	"fmt"
 	"strings"
+
+	"seagull.sh/seagull/internal/testkit/engineprofile"
 )
 
 // domain selects the values a parameter takes.
@@ -98,9 +100,9 @@ var expressions = []expression{
 	{name: "ExprText", params: []param{text, text, needle, text}, excluded: nil, writes: false, sql: func(engine string, p func(int) string) string {
 		lower, upper, length := "lower", "upper", "char_length"
 		switch engine {
-		case engineSQLite, engineDuckDB:
+		case engineprofile.SQLite, engineprofile.DuckDB:
 			length = "length"
-		case engineClickHouse:
+		case engineprofile.ClickHouse:
 			length = "lengthUTF8"
 		}
 		return "SELECT id, " + concat(engine, "s", p(1)) + " AS joined, NULLIF(s, " + p(2) + ") AS cleared, " + lower + "(s) AS low, " + upper +
@@ -119,11 +121,26 @@ var expressions = []expression{
 		return "INSERT INTO typed_expr (id, a, b, s) VALUES (" + p(1) + ", " + p(2) + " + 1, " + p(3) + " * 2, " + p(4) + ")"
 	}},
 	{name: "ExprUpdate", params: []param{small, text, small}, writes: true,
-		excluded: map[string]string{engineClickHouse: "ClickHouse has no UPDATE statement. ALTER TABLE UPDATE is an asynchronous mutation."}, sql: func(_ string, p func(int) string) string {
+		excluded: map[string]string{engineprofile.ClickHouse: "ClickHouse has no UPDATE statement. ALTER TABLE UPDATE is an asynchronous mutation."}, sql: func(_ string, p func(int) string) string {
 			return "UPDATE typed_expr SET a = a + " + p(1) + ", s = " + p(2) + " WHERE id = " + p(3)
 		}},
 	{name: "ExprRead", params: nil, excluded: nil, writes: false, sql: func(_ string, _ func(int) string) string {
 		return "SELECT id, a, b, s FROM typed_expr ORDER BY id"
+	}},
+	{name: exprSortAlias, params: nil, excluded: nil, writes: false, sql: func(_ string, _ func(int) string) string {
+		return sortProjection + "sort_label, id"
+	}},
+	{name: exprSortCollatedAlias, params: nil, excluded: collatedOutputAliasRefusals, writes: false, sql: func(engine string, _ func(int) string) string {
+		return sortProjection + "sort_label COLLATE " + collation(engine) + ", id"
+	}},
+	{name: exprSortCollatedColumn, params: nil, excluded: nil, writes: false, sql: func(engine string, _ func(int) string) string {
+		return sortProjection + "s COLLATE " + collation(engine) + ", id"
+	}},
+	{name: exprCollatedColumnLeft, params: []param{text}, excluded: collatedPredicateRefusals, writes: false, sql: func(engine string, p func(int) string) string {
+		return collatedComparison(engine, p(1), false)
+	}},
+	{name: exprCollatedColumnRight, params: []param{text}, excluded: collatedPredicateRefusals, writes: false, sql: func(engine string, p func(int) string) string {
+		return collatedComparison(engine, p(1), true)
 	}},
 }
 
@@ -136,7 +153,7 @@ var expressions = []expression{
 // Returns string which concatenates them, NULL when either is NULL.
 func concat(engine, left, right string) string {
 	switch engine {
-	case engineMySQL, engineMariaDB, engineClickHouse:
+	case engineprofile.MySQL, engineprofile.MariaDB, engineprofile.ClickHouse:
 		return "concat(" + left + ", " + right + ")"
 	default:
 		return left + " || " + right
@@ -153,11 +170,11 @@ func concat(engine, left, right string) string {
 func expressionSchema(engine, identifier, suffix string) string {
 	small, large := "INTEGER", "BIGINT"
 	switch engine {
-	case engineCockroach:
+	case engineprofile.CockroachDB:
 		small = "INT4"
-	case engineMySQL, engineMariaDB:
+	case engineprofile.MySQL, engineprofile.MariaDB:
 		small = "INT"
-	case engineClickHouse:
+	case engineprofile.ClickHouse:
 		small, large = "Nullable(Int32)", "Nullable(Int64)"
 	}
 	return fmt.Sprintf("CREATE TABLE typed_expr (id %s, a %s, b %s, s %s)%s;", identifier, small, large, textType(engine), suffix)

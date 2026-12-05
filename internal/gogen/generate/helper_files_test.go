@@ -24,6 +24,7 @@ import (
 	"go/parser"
 	"go/token"
 	"go/types"
+	"maps"
 	"strings"
 	"testing"
 
@@ -33,39 +34,18 @@ import (
 	"seagull.sh/seagull/internal/dialect"
 	"seagull.sh/seagull/internal/emit"
 	"seagull.sh/seagull/internal/gogen"
+	"seagull.sh/seagull/internal/gogen/goast"
+	"seagull.sh/seagull/internal/gomodel"
 	"seagull.sh/seagull/internal/sqlmodel"
 )
 
-type rowBatch struct {
-	repeats bool
-}
-
-func (rowBatch) Batch(*gogen.Query) (ast.Decl, error) {
-	return nil, nil
-}
-
-func (rowBatch) CopyFrom(*gogen.Query) (ast.Decl, error) {
-	return nil, nil
-}
-
-func (batch rowBatch) RepeatsRow(*gogen.Query) bool {
-	return batch.repeats
-}
-
-func (batch rowBatch) CopyStatement(*gogen.Query) gogen.CopyStatement {
-	if batch.repeats {
-		return gogen.CopyStatementRepeatsRow
-	}
-	return gogen.CopyStatementAsIs
-}
-
-type copyBatch struct {
-	rowBatch
-	statement gogen.CopyStatement
-}
-
-func (batch copyBatch) CopyStatement(*gogen.Query) gogen.CopyStatement {
-	return batch.statement
+func bulkStatement(command sqlmodel.QueryCommand, statement gogen.BulkStatement) gogen.BulkStrategy {
+	return gogen.BulkStrategy{{
+		Name:      "stub",
+		Commands:  []sqlmodel.QueryCommand{command},
+		Statement: statement,
+		Method:    func(*gogen.Query) (ast.Decl, error) { return nil, nil },
+	}}
 }
 
 func TestEmitQueryNames_StaticQueries(t *testing.T) {
@@ -121,14 +101,14 @@ func TestEmitQueryNames_NamesACopyFromQueryByTheSQLItsMethodRuns(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		batch      gogen.BatchBuilder
+		batch      gogen.BulkStrategy
 		name       string
 		wantExact  bool
 		wantPrefix bool
 	}{
-		{name: "a method that repeats the VALUES row runs the SQL edited from the row on", batch: copyBatch{statement: gogen.CopyStatementRepeatsRow}, wantExact: true, wantPrefix: true},
-		{name: "a method that prepares a batch from the SQL runs it as it is", batch: copyBatch{statement: gogen.CopyStatementAsIs}, wantExact: true},
-		{name: "a method that streams through a copy protocol runs no SQL text", batch: copyBatch{statement: gogen.CopyStatementNone}},
+		{name: "a method that repeats the VALUES row runs the SQL edited from the row on", batch: bulkStatement(sqlmodel.QueryCommandCopyFrom, gogen.BulkStatementRepeatsRow), wantExact: true, wantPrefix: true},
+		{name: "a method that prepares a batch from the SQL runs it as it is", batch: bulkStatement(sqlmodel.QueryCommandCopyFrom, gogen.BulkStatementAsIs), wantExact: true},
+		{name: "a method that streams through a copy protocol runs no SQL text", batch: bulkStatement(sqlmodel.QueryCommandCopyFrom, gogen.BulkStatementNone)},
 		{name: "a driver that runs a copy as a plain statement runs the SQL as it is", batch: nil, wantExact: true},
 	}
 	for _, test := range tests {
@@ -136,7 +116,7 @@ func TestEmitQueryNames_NamesACopyFromQueryByTheSQLItsMethodRuns(t *testing.T) {
 			t.Parallel()
 
 			driver := testDriver()
-			driver.Batch = test.batch
+			driver.Bulk = test.batch
 			emission := testEmission(testDialectInfo(dollar, dialect.PlaceholderSigil{}), textMappings(), driver)
 			emission.Request.Package = "generated"
 			emission.Request.Style.QueryNames = emit.QueryNames{Enabled: true, File: "query_names.go", Function: "QueryName"}
@@ -148,7 +128,7 @@ func TestEmitQueryNames_NamesACopyFromQueryByTheSQLItsMethodRuns(t *testing.T) {
 					sqlmodel.SQLSegment{Kind: sqlmodel.SegmentValuesRow, Children: []sqlmodel.SQLSegment{text("("), parameter(0), text(")")}}),
 			}}
 
-			file, err := queryNamesFile(t.Context(), emission)
+			file, err := queryNamesFile(t.Context(), mustPlan(emission.Request, emission.Driver))
 			require.NoError(t, err)
 
 			source := string(file.Content)
@@ -203,7 +183,7 @@ func TestEmitQueryNames_PackageName(t *testing.T) {
 	emission.Request.Package = "mypackage"
 	emission.Request.Queries = []*sqlmodel.AnalysedQuery{withTemplate(&sqlmodel.AnalysedQuery{Name: "get_user", SQL: "SELECT id FROM users"})}
 	emission.Request.Style.QueryNames = emit.QueryNames{Enabled: true, File: "query_names.go", Function: "QueryName"}
-	file, err := queryNamesFile(t.Context(), emission)
+	file, err := queryNamesFile(t.Context(), mustPlan(emission.Request, emission.Driver))
 	require.NoError(t, err)
 
 	source := string(file.Content)
@@ -264,12 +244,12 @@ func TestEmitQueryNames_NamesABatchByItsPrefixOnlyWhenTheDriverRepeatsTheRow(t *
 	t.Parallel()
 
 	tests := []struct {
-		batch      gogen.BatchBuilder
+		batch      gogen.BulkStrategy
 		name       string
 		wantPrefix bool
 	}{
-		{name: "a driver that repeats the VALUES row edits the SQL from the row on", batch: rowBatch{repeats: true}, wantPrefix: true},
-		{name: "a driver that queues each row runs the SQL as it is", batch: rowBatch{repeats: false}, wantPrefix: false},
+		{name: "a driver that repeats the VALUES row edits the SQL from the row on", batch: bulkStatement(sqlmodel.QueryCommandBatch, gogen.BulkStatementRepeatsRow), wantPrefix: true},
+		{name: "a driver that queues each row runs the SQL as it is", batch: bulkStatement(sqlmodel.QueryCommandBatch, gogen.BulkStatementAsIs), wantPrefix: false},
 		{name: "a driver that runs a batch as a plain statement runs the SQL as it is", batch: nil, wantPrefix: false},
 	}
 	for _, test := range tests {
@@ -277,7 +257,7 @@ func TestEmitQueryNames_NamesABatchByItsPrefixOnlyWhenTheDriverRepeatsTheRow(t *
 			t.Parallel()
 
 			driver := testDriver()
-			driver.Batch = test.batch
+			driver.Bulk = test.batch
 			emission := testEmission(testDialectInfo(dollar, dialect.PlaceholderSigil{}), textMappings(), driver)
 			emission.Request.Package = "generated"
 			emission.Request.Style.QueryNames = emit.QueryNames{Enabled: true, File: "query_names.go", Function: "QueryName"}
@@ -289,7 +269,7 @@ func TestEmitQueryNames_NamesABatchByItsPrefixOnlyWhenTheDriverRepeatsTheRow(t *
 					sqlmodel.SQLSegment{Kind: sqlmodel.SegmentValuesRow, Children: []sqlmodel.SQLSegment{text("("), parameter(0), text(")")}}),
 			}}
 
-			file, err := queryNamesFile(t.Context(), emission)
+			file, err := queryNamesFile(t.Context(), mustPlan(emission.Request, emission.Driver))
 			require.NoError(t, err)
 
 			source := string(file.Content)
@@ -313,7 +293,7 @@ func TestEmitQueryNamesBuildsQueryNameMap(t *testing.T) {
 	emission := testEmission(testDialectInfo(dollar, dialect.PlaceholderSigil{}), textMappings(), testDriver())
 	emission.Request.Queries = queries
 	emission.Request.Style.QueryNames = emit.QueryNames{Enabled: true, File: "otel.go", Function: "QueryNameResolver"}
-	file, err := queryNamesFile(t.Context(), emission)
+	file, err := queryNamesFile(t.Context(), mustPlan(emission.Request, emission.Driver))
 	require.NoError(t, err)
 	require.Equal(t, "otel.go", file.Name)
 
@@ -330,8 +310,10 @@ func TestEmitQueryNamesBuildsQueryNameMap(t *testing.T) {
 func TestPackageAddsInlineJSONWhenReferenced(t *testing.T) {
 	t.Parallel()
 
-	model := sqlmodel.GeneratedFile{Name: "extra.go", Content: []byte("package db\n\ntype Doc struct {\n\tBody JSON\n\tMeta pkg.JSON\n}\n")}
-	files, err := Package(t.Context(), testRequest(), stubDriver(model))
+	model := gomodel.GeneratedFile{Name: "extra.go", Content: []byte("package db\n\ntype Doc struct {\n\tBody JSON\n\tMeta pkg.JSON\n}\n")}
+	driver := testDriver()
+	driver.Helpers = stubHelpers{files: []gomodel.GeneratedFile{model}, references: []string{"JSON"}}
+	files, err := Package(t.Context(), testRequest(), driver)
 	require.NoError(t, err)
 
 	require.Contains(t, fileNames(files), "sgl_json.go")
@@ -352,9 +334,9 @@ func TestPackageAddsInlineJSONWhenReferenced(t *testing.T) {
 func TestInlineJSONFileCoversTheScanAdapterAlone(t *testing.T) {
 	t.Parallel()
 
-	files := []sqlmodel.GeneratedFile{{Name: "q.sql.go", Content: []byte("package db\n\nfunc f() { _ = sglScanInto(&x) }\n")}}
+	files := []gomodel.GeneratedFile{{Name: "q.sql.go", Content: []byte("package db\n\nfunc f() { _ = sglScanInto(&x) }\n")}}
 
-	file, err := inlineJSONFile(t.Context(), testEmission(testDialectInfo(question(true), question(true)), textMappings(), testDriver()), unqualifiedIdentifiers(files))
+	file, err := inlineJSONFile(t.Context(), testEmission(testDialectInfo(question(true), question(true)), textMappings(), testDriver()), fixtureReferences(t, files))
 	require.NoError(t, err)
 
 	source := string(file.Content)
@@ -369,12 +351,12 @@ func TestInlineJSONFileCoversTheScanAdapterAlone(t *testing.T) {
 func TestInlineJSONFileSkipsQualifiedAndAbsentReferences(t *testing.T) {
 	t.Parallel()
 
-	files := []sqlmodel.GeneratedFile{
+	files := []gomodel.GeneratedFile{
 		{Name: "models.go", Content: []byte("package db\n\nvar v dbjson.JSON\n")},
 		{Name: "notes.txt", Content: []byte("JSON sglScanInto")},
 	}
 
-	file, err := inlineJSONFile(t.Context(), testEmission(testDialectInfo(question(true), question(true)), textMappings(), testDriver()), unqualifiedIdentifiers(files))
+	file, err := inlineJSONFile(t.Context(), testEmission(testDialectInfo(question(true), question(true)), textMappings(), testDriver()), fixtureReferences(t, files))
 	require.NoError(t, err)
 
 	require.Empty(t, file.Content)
@@ -385,16 +367,16 @@ func TestConvertStringsFileIsWrittenOnlyWhenTheCodeCallsIt(t *testing.T) {
 
 	slices := "func sglConvertStrings[To, From ~string](values []From) []To {"
 	pointers := "func sglConvertStringPointers[To, From ~string](values []*From) []*To {"
-	maps := "func sglConvertStringMap[To ~string, Key comparable, From ~string](values map[Key]From) map[Key]To {"
+	mapFunction := "func sglConvertStringMap[To ~string, Key comparable, From ~string](values map[Key]From) map[Key]To {"
 	testCases := []struct {
 		name     string
 		source   string
 		wants    []string
 		unwanted []string
 	}{
-		{name: "a call of the slice helper", source: "package db\n\nvar v = sglConvertStrings[string](moods)\n", wants: []string{slices}, unwanted: []string{pointers, maps}},
-		{name: "a call of the pointer helper", source: "package db\n\nvar v = sglConvertStringPointers[string](moods)\n", wants: []string{pointers}, unwanted: []string{slices, maps}},
-		{name: "a call of the map helper", source: "package db\n\nvar v = sglConvertStringMap[string](moods)\n", wants: []string{maps}, unwanted: []string{slices, pointers}},
+		{name: "a call of the slice helper", source: "package db\n\nvar v = sglConvertStrings[string](moods)\n", wants: []string{slices}, unwanted: []string{pointers, mapFunction}},
+		{name: "a call of the pointer helper", source: "package db\n\nvar v = sglConvertStringPointers[string](moods)\n", wants: []string{pointers}, unwanted: []string{slices, mapFunction}},
+		{name: "a call of the map helper", source: "package db\n\nvar v = sglConvertStringMap[string](moods)\n", wants: []string{mapFunction}, unwanted: []string{slices, pointers}},
 		{name: "a qualified name", source: "package db\n\nvar v = other.sglConvertStrings[string](moods)\n"},
 		{name: "no reference", source: "package db\n\nvar v = moods\n"},
 	}
@@ -402,9 +384,9 @@ func TestConvertStringsFileIsWrittenOnlyWhenTheCodeCallsIt(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
 
-			files := []sqlmodel.GeneratedFile{{Name: "q.sql.go", Content: []byte(testCase.source)}}
+			files := []gomodel.GeneratedFile{{Name: "q.sql.go", Content: []byte(testCase.source)}}
 			file, err := convertStringsFile(t.Context(), testEmission(testDialectInfo(question(true), question(true)), textMappings(), testDriver()),
-				unqualifiedIdentifiers(files))
+				fixtureReferences(t, files))
 			require.NoError(t, err)
 
 			if len(testCase.wants) == 0 {
@@ -425,12 +407,12 @@ func TestConvertStringsFileIsWrittenOnlyWhenTheCodeCallsIt(t *testing.T) {
 func TestInlineJSONFileTypeChecks(t *testing.T) {
 	t.Parallel()
 
-	files := []sqlmodel.GeneratedFile{{Name: "q.sql.go", Content: []byte("package db\n\nvar _ JSON\nvar _ = sglScanInto[int]\n")}}
+	files := []gomodel.GeneratedFile{{Name: "q.sql.go", Content: []byte("package db\n\nvar _ JSON\nvar _ = sglScanInto[int]\n")}}
 	emission := testEmission(testDialectInfo(question(true), question(true)), textMappings(), testDriver())
 	emission.Request.Package = "db"
-	file, err := inlineJSONFile(t.Context(), emission, unqualifiedIdentifiers(files))
+	file, err := inlineJSONFile(t.Context(), emission, fixtureReferences(t, files))
 	require.NoError(t, err)
-	codec, err := jsonCodecFile(t.Context(), emission, []sqlmodel.GeneratedFile{file})
+	codec, err := jsonCodecFile(t.Context(), emission, fixtureReferences(t, []gomodel.GeneratedFile{file}))
 	require.NoError(t, err)
 	require.Equal(t, "sgl_json_codec.go", codec.Name, "the JSON helpers encode and decode through the codec")
 
@@ -449,8 +431,22 @@ func TestJSONCodecFileIsLeftOutWhenNothingEncodesJSON(t *testing.T) {
 
 	emission := testEmission(testDialectInfo(question(true), question(true)), textMappings(), testDriver())
 	emission.Request.Package = "db"
-	files := []sqlmodel.GeneratedFile{{Name: "q.sql.go", Content: []byte("package db\n\nvar _ = 1\n")}}
-	codec, err := jsonCodecFile(t.Context(), emission, files)
+	files := []gomodel.GeneratedFile{{Name: "q.sql.go", Content: []byte("package db\n\nvar _ = 1\n")}}
+	codec, err := jsonCodecFile(t.Context(), emission, fixtureReferences(t, files))
 	require.NoError(t, err)
 	require.Empty(t, codec.Content)
+}
+
+func fixtureReferences(t *testing.T, files []gomodel.GeneratedFile) map[string]struct{} {
+	t.Helper()
+	names := make(map[string]struct{})
+	for _, file := range files {
+		if !strings.HasSuffix(file.Name, ".go") {
+			continue
+		}
+		tree, err := parser.ParseFile(token.NewFileSet(), file.Name, file.Content, parser.SkipObjectResolution)
+		require.NoError(t, err)
+		maps.Copy(names, goast.UnqualifiedIdentifiers(tree.Decls))
+	}
+	return names
 }

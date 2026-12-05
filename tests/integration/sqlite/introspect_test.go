@@ -24,7 +24,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"strings"
 	"testing"
 	"time"
 
@@ -33,6 +32,7 @@ import (
 	_ "modernc.org/sqlite"
 
 	"seagull.sh/seagull/sdk/dialect"
+	"seagull.sh/seagull/sdk/dialect/dialect_engine_sqlite"
 	"seagull.sh/seagull/sdk/schema/schema_source_sqlite"
 )
 
@@ -66,12 +66,6 @@ END;
 `
 )
 
-type lowerCaseTypeNormaliser struct{}
-
-func (lowerCaseTypeNormaliser) NormaliseTypeName(name string, _ ...int) dialect.SQLType {
-	return dialect.NewSQLType(dialect.TypeCategoryUnknown, strings.ToLower(name))
-}
-
 func openSingleConnectionDatabase(t *testing.T, schema string) *sql.DB {
 	t.Helper()
 
@@ -95,10 +89,10 @@ func buildTestCatalogue(t *testing.T, database *sql.DB) *dialect.Schema {
 		errors.New("catalogue introspection did not finish in time"))
 	defer cancel()
 
-	provider := schema_source_sqlite.New(database, lowerCaseTypeNormaliser{})
+	provider := schema_source_sqlite.New(database, dialect_engine_sqlite.New())
 	catalogue, sourceErrors, err := provider.BuildCatalogue(ctx)
 	require.NoError(t, err)
-	assert.Nil(t, sourceErrors)
+	assert.Empty(t, sourceErrors)
 	require.NotNil(t, catalogue)
 	assert.Equal(t, introspectionDefaultSchema, catalogue.DefaultSchema)
 
@@ -191,7 +185,7 @@ func TestBuildCatalogueOrdersCompositePrimaryKey(t *testing.T) {
 
 	sqliteApp := schema.Tables["sqliteapp"]
 	require.NotNil(t, sqliteApp)
-	assert.Nil(t, sqliteApp.PrimaryKey)
+	assert.Empty(t, sqliteApp.PrimaryKey)
 }
 
 func TestBuildCatalogueDescribesIndexes(t *testing.T) {
@@ -205,13 +199,6 @@ func TestBuildCatalogueDescribesIndexes(t *testing.T) {
 		wantUnique  bool
 		wantPrimary bool
 	}{
-		{
-			name:        "unique constraint creates an automatic unique index",
-			table:       "users",
-			index:       "sqlite_autoindex_users_1",
-			wantColumns: []string{"email"},
-			wantUnique:  true,
-		},
 		{
 			name:        "multi-column index keeps declaration order",
 			table:       "users",
@@ -231,12 +218,10 @@ func TestBuildCatalogueDescribesIndexes(t *testing.T) {
 			wantColumns: []string{"name"},
 		},
 		{
-			name:        "primary key of a table without rowid is a primary index",
-			table:       "memberships",
-			index:       "sqlite_autoindex_memberships_1",
-			wantColumns: []string{"group_id", "user_id"},
-			wantUnique:  true,
-			wantPrimary: true,
+			name:       "an index keyed only by expressions has no column to describe",
+			table:      "users",
+			index:      "users_lower_email",
+			wantUnique: true,
 		},
 	}
 
@@ -254,8 +239,12 @@ func TestBuildCatalogueDescribesIndexes(t *testing.T) {
 		})
 	}
 
-	assert.NotContains(t, indexPositions(schema.Tables["users"]), "users_lower_email",
-		"an index keyed only by expressions has no column to describe")
+	assert.NotContains(t, indexPositions(schema.Tables["users"]), "sqlite_autoindex_users_1",
+		"a unique constraint is a constraint, as replaying its CREATE TABLE records it")
+	require.Len(t, schema.Tables["users"].Constraints, 1)
+	assert.Equal(t, "unique", schema.Tables["users"].Constraints[0].Kind.String())
+	assert.Equal(t, []string{"email"}, schema.Tables["users"].Constraints[0].Columns)
+	assert.Empty(t, schema.Tables["memberships"].Indexes, "a primary key is the table's key, not an index")
 	assert.Empty(t, schema.Tables["sqliteapp"].Indexes)
 }
 
@@ -280,7 +269,7 @@ func TestBuildCatalogueReturnsErrors(t *testing.T) {
 				cancel(errors.New("caller gave up"))
 				return openSingleConnectionDatabase(t, testSchema), ctx
 			},
-			wantError: "listing tables",
+			wantError: "reading the schema statements",
 		},
 		{
 			name: "closed database",
@@ -291,14 +280,14 @@ func TestBuildCatalogueReturnsErrors(t *testing.T) {
 				require.NoError(t, database.Close())
 				return database, t.Context()
 			},
-			wantError: "listing tables",
+			wantError: "reading the schema statements",
 		},
 	}
 
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
 			database, ctx := testCase.prepare(t)
-			provider := schema_source_sqlite.New(database, lowerCaseTypeNormaliser{})
+			provider := schema_source_sqlite.New(database, dialect_engine_sqlite.New())
 
 			catalogue, sourceErrors, err := provider.BuildCatalogue(ctx)
 			require.Error(t, err)

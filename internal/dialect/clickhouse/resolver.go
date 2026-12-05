@@ -63,12 +63,12 @@ const (
 	// typeWrapperNullable is the Nullable(T) wrapper's name.
 	typeWrapperNullable = "Nullable"
 
-	// ifFunctionArgumentCount is the number of arguments the if() form takes: (condition,
-	// then, else).
+	// ifFunctionArgumentCount is the number of arguments the if(condition, then, else) form
+	// takes.
 	ifFunctionArgumentCount = 3
 
-	// widthBucketArguments is the number of arguments widthBucket takes: (operand, low,
-	// high, count).
+	// widthBucketArguments is the number of arguments widthBucket(operand, low, high, count)
+	// takes.
 	widthBucketArguments = 4
 
 	// maxStackedCombinators caps how many combinator suffixes the resolver will strip from a
@@ -141,7 +141,7 @@ var (
 	// longer suffixes that overlap shorter ones placed first.
 	//
 	// The order matters because the strip loop tries suffixes in order and takes the first
-	// match; without this order, MergeState would strip as State first and leave a Merge
+	// match. Without this order, MergeState would strip as State first and leave a Merge
 	// tail.
 	combinatorSuffixOrder = []string{
 		"MergeState",
@@ -171,16 +171,19 @@ var (
 // single static signature.
 //
 // ClickHouse's function library is heavy on polymorphic and combinator-based shapes, so
-// static catalogue lookups need a fallback. The resolver covers arrayMap(lambda, arr),
-// whose return type is Array of the lambda result; arrayFilter(lambda, arr), whose return
-// type matches the input array; arrayReduce('agg', arr), whose return type is
-// approximated by the array's element type; arrayJoin(arr), whose return type is the
-// array's element type; tupleElement(t, n), resolved only for a single-field tuple;
-// if(cond, a, b), whose return type is the wider of a and b; coalesce(a, b, ...), whose
-// return type unifies its arguments; the passthrough aggregates any, anyLast, argMin,
-// argMax, max, and min, whose return type matches the first input argument; and the
-// combinator suffixes If, Array, OrNull, OrDefault, and Distinct, which apply a function
-// transformer to the base function's return.
+// static catalogue lookups need a fallback. The resolver covers the following:
+//   - arrayMap(lambda, arr), whose return type is Array of the lambda result.
+//   - arrayFilter(lambda, arr), whose return type matches the input array.
+//   - arrayReduce('agg', arr), whose return type is approximated by the array's element
+//     type.
+//   - arrayJoin(arr), whose return type is the array's element type.
+//   - tupleElement(t, n), resolved only for a single-field tuple.
+//   - if(cond, a, b), whose return type is the wider of a and b.
+//   - coalesce(a, b, ...), whose return type unifies its arguments.
+//   - the passthrough aggregates any, anyLast, argMin, argMax, max, and min, whose return
+//     type matches the first input argument.
+//   - the combinator suffixes If, Array, OrNull, OrDefault, and Distinct, which apply a
+//     function transformer to the base function's return.
 //
 // The shared analyser invokes this resolver when the static catalogue has no matching
 // signature or leaves its result type unresolved. A nil resolution with
@@ -188,8 +191,8 @@ var (
 // fallback.
 type functionResolver struct {
 	// functions is the dialect's built-in function catalogue, which types the base of a
-	// combinator, such as uniq in uniqMerge, that has no dedicated resolver; nil means the
-	// dedicated resolvers alone.
+	// combinator, such as uniq in uniqMerge, that has no dedicated resolver. A nil catalogue
+	// means the dedicated resolvers alone.
 	functions *ast.FunctionCatalogue
 
 	// types resolves the type names a lambda function's body names, through the dialect's
@@ -221,13 +224,13 @@ func newCatalogueFunctionResolver(functions *ast.FunctionCatalogue) *functionRes
 	return newDialectFunctionResolver(functions, nil, dialectkit.Limits{MaxParseDepth: 0, MaxTokensPerStatement: 0})
 }
 
-// newDialectFunctionResolver constructs the resolver a dialect types calls with: its
+// newDialectFunctionResolver constructs the resolver a dialect types calls with, from its
 // function catalogue, and the types and parse limits a lambda function's body is read
 // with.
 //
 // Takes functions (*ast.FunctionCatalogue) which is the dialect's function catalogue.
-// Takes types (*typeResolver) which resolves type names; nil resolves the built-in types
-// alone.
+// Takes types (*typeResolver) which resolves type names, and nil resolves the built-in
+// types alone.
 // Takes limits (dialectkit.Limits) which are the dialect's parse limits.
 //
 // Returns *functionResolver which is the ready-to-use resolver.
@@ -273,7 +276,7 @@ func (r *functionResolver) ResolveFunctionCall(
 // functions so far.
 //
 // Takes typing (*lambdaTyping) which is what typing the call has learnt so far.
-// Takes catalogue (*sqlmodel.Catalogue) which supplies stored lambda functions; nil
+// Takes catalogue (*sqlmodel.Catalogue) which supplies stored lambda functions, and nil
 // leaves lambda functions out.
 // Takes name (string) which is the function name being resolved.
 // Takes argumentTypes ([]sqlmodel.SQLType) which are the resolved argument types.
@@ -350,7 +353,7 @@ func (r *functionResolver) resolveFromCatalogue(name string, argumentTypes []sql
 //
 // The lookup runs through baseResolvers, the table that maps each lower-cased function
 // name to the function typing it, then the functions that move a date by a unit, named in
-// the function, such as addDays, or given as its first argument, such as date_add; each
+// the function, such as addDays, or given as its first argument, such as date_add. Each
 // typing function describes its own rule.
 //
 // Takes name (string) which is the base function name to resolve.
@@ -372,7 +375,7 @@ func (*functionResolver) resolveBase(name string, argumentTypes []sqlmodel.SQLTy
 	return nil
 }
 
-// resolveFinalizeAggregation types finalizeAggregation(state): the result of the
+// resolveFinalizeAggregation types finalizeAggregation(state) as the result of the
 // aggregate that built the state, as the aggregate's -Merge combinator gives it, for each
 // row rather than as an aggregate. A state whose type does not record its aggregate, such
 // as one initializeAggregation builds, gives a value of unknown type.
@@ -406,8 +409,8 @@ func (r *functionResolver) resolveFinalizeAggregation(
 	return &finalised, nil
 }
 
-// combinatorCall describes the call a combinator applies to: the base aggregate's
-// arguments, and the arguments the combined function was called with.
+// combinatorCall holds the base aggregate's arguments and the arguments the combined
+// function was called with, which describe the call a combinator applies to.
 type combinatorCall struct {
 	// baseArguments are the types the base aggregate aggregates.
 	baseArguments []sqlmodel.SQLType
@@ -417,7 +420,8 @@ type combinatorCall struct {
 }
 
 // baseResolverFunc is the call signature of every resolveBase handler. Most handlers
-// ignore the lowercased name; sum / avg use it to pick the appropriate promotion target.
+// ignore the lowercased name, but sum / avg use it to pick the appropriate promotion
+// target.
 type baseResolverFunc func(argumentTypes []sqlmodel.SQLType, loweredName string) *ast.FunctionResolution
 
 var (
@@ -523,6 +527,8 @@ var (
 		"grouparrayinsertat":     ignoreName(resolveCollectingAggregate),
 		"topk":                   ignoreName(resolveCollectingAggregate),
 		"topkweighted":           ignoreName(resolveCollectingAggregate),
+		"lag":                    ignoreName(resolveScalarIdentity),
+		"lead":                   ignoreName(resolveScalarIdentity),
 		"laginframe":             ignoreName(resolveScalarIdentity),
 		"leadinframe":            ignoreName(resolveScalarIdentity),
 		"first_value":            ignoreName(resolveScalarIdentity),
@@ -531,6 +537,7 @@ var (
 		"tonullable":             ignoreName(resolveToNullable),
 		"greatest":               resolveGreatestLeast,
 		"least":                  resolveGreatestLeast,
+		"clamp":                  resolveClamp,
 		"untuple":                ignoreName(resolveUntuple),
 		"tuple":                  ignoreName(resolveTuple),
 		"map":                    ignoreName(resolveMap),
@@ -599,9 +606,9 @@ func elementTypesOf(types []sqlmodel.SQLType) []sqlmodel.SQLType {
 	return elements
 }
 
-// stateArguments returns the argument types an AggregateFunction state was built from:
-// the value type it holds, or none for a state such as AggregateFunction(count) that
-// aggregates no value.
+// stateArguments returns the argument types an AggregateFunction state was built from,
+// which are the value type it holds, or none for a state such as AggregateFunction(count)
+// that aggregates no value.
 //
 // Takes types ([]sqlmodel.SQLType) which are the merge call's argument types, the state
 // first.
@@ -634,17 +641,21 @@ func acceptsArgumentCount(signature *sqlmodel.Function, count int) bool {
 // splitCombinatorSuffixes strips known ClickHouse aggregate-function combinator suffixes
 // from the function name.
 //
-// The recognised combinators are If for a filtered aggregate (countIf, sumIf); Array for
-// an aggregate over array elements (groupArrayArray); OrNull, which returns Nullable(T)
-// when the input is empty; OrDefault, which returns the type's default value when the
-// input is empty; Resample for a bucketed aggregate; Distinct, which deduplicates before
-// aggregating; Map for an aggregate over Map values, returning Map(K, T); ForEach for an
-// aggregate at each array position, returning Array(T); State for an
-// AggregateFunction(name, T) intermediate state; SimpleState for a
-// SimpleAggregateFunction(name, T) intermediate state; MergeState, which combines states
-// and returns AggregateFunction(name, T); Merge, which combines AggregateFunction states
-// and returns base T; and ArgMin and ArgMax, which run argMin or argMax over the
-// aggregate by an extra column and return base T.
+// The recognised combinators are the following:
+//   - If for a filtered aggregate (countIf, sumIf).
+//   - Array for an aggregate over array elements (groupArrayArray).
+//   - OrNull, which returns Nullable(T) when the input is empty.
+//   - OrDefault, which returns the type's default value when the input is empty.
+//   - Resample for a bucketed aggregate.
+//   - Distinct, which deduplicates before aggregating.
+//   - Map for an aggregate over Map values, returning Map(K, T).
+//   - ForEach for an aggregate at each array position, returning Array(T).
+//   - State for an AggregateFunction(name, T) intermediate state.
+//   - SimpleState for a SimpleAggregateFunction(name, T) intermediate state.
+//   - MergeState, which combines states and returns AggregateFunction(name, T).
+//   - Merge, which combines AggregateFunction states and returns base T.
+//   - ArgMin and ArgMax, which run argMin or argMax over the aggregate by an extra column
+//     and return base T.
 //
 // Suffixes can stack, so quantileExactIfOrNull strips to quantileExact with combinators
 // If and OrNull. Suffixes are accumulated in strip order, outermost first, then reversed
@@ -656,7 +667,7 @@ func acceptsArgumentCount(signature *sqlmodel.Function, count int) bool {
 // and the same concern applies to SimpleState.
 //
 // The strip loop is bounded so a pathological identifier cannot drive quadratic work at
-// resolve time: names longer than maxResolvableFunctionNameLength are never split, and no
+// resolve time. Names longer than maxResolvableFunctionNameLength are never split, and no
 // more than maxStackedCombinators suffixes are stripped. Both bounds sit well above any
 // real ClickHouse name, so legitimate resolution is unaffected.
 //
@@ -731,9 +742,9 @@ func isStandaloneFunctionName(name string) bool {
 // applyCombinator transforms a base resolution according to the combinator's semantic.
 //
 // The combinator order matters because the resolver applies suffixes inner to outer. If,
-// Array, OrDefault, Distinct, ArgMin and ArgMax leave the resolution unchanged; their
-// effect on the arguments was applied before the base was resolved. Merge finalises a
-// state, and the base was resolved over the state's value types, so the result is the
+// Array, OrDefault, Distinct, ArgMin and ArgMax leave the resolution unchanged, because
+// their effect on the arguments was applied before the base was resolved. Merge finalises
+// a state, and the base was resolved over the state's value types, so the result is the
 // base's own result, NULL only when the state's value may be. Resample and ForEach wrap
 // the result in Array(T), and Map in Map(K, T) with the key of the map argument. State
 // and MergeState build an AggregateFunction state holding the base's argument type, as a
@@ -768,8 +779,8 @@ func applyCombinator(base *ast.FunctionResolution, combinator string, call combi
 	return &clone
 }
 
-// mergedNullBehaviour returns the NULL behaviour of a merged state: NULL only when the
-// state holds Nullable values.
+// mergedNullBehaviour returns the NULL behaviour of a merged state. A merged state is
+// NULL only when it holds Nullable values.
 //
 // Takes arguments ([]sqlmodel.SQLType) which are the merge call's argument types.
 //
@@ -796,8 +807,8 @@ func mapKeyType(arguments []sqlmodel.SQLType) sqlmodel.SQLType {
 	return primitiveType(engineNameString)
 }
 
-// stateValueType returns the value type an aggregate state holds: the base aggregate's
-// first argument, or an unknown type when it takes none.
+// stateValueType returns the value type an aggregate state holds. That is the base
+// aggregate's first argument, or an unknown type when it takes none.
 //
 // Takes call (combinatorCall) which describes the base call.
 //
@@ -972,8 +983,8 @@ func resolveTupleElement(argumentTypes []sqlmodel.SQLType) *ast.FunctionResoluti
 // arguments are alternating (cond, then) pairs followed by an else value, and the result
 // is the wider of every then branch together with the final else value.
 //
-// Type unification follows the ClickHouse rules approximated by unifyBranchTypes:
-// identical types collapse to that type, one Unknown yields the other, mixed integers
+// Type unification follows the ClickHouse rules approximated by unifyBranchTypes.
+// Identical types collapse to that type, one Unknown yields the other, mixed integers
 // widen to the wider integer, mixed integer and float widen to Float64, mixed text yields
 // String, and otherwise the first non-Unknown wins.
 //
@@ -1045,7 +1056,7 @@ func resolveCoalesce(argumentTypes []sqlmodel.SQLType) *ast.FunctionResolution {
 // unifyBranchTypes approximates a common SQLType for the input branches.
 //
 // The rule chain is described in resolveIf's doc comment. Unknown is returned when every
-// branch is unknown or the list is empty; an unsupported pairing keeps the left type.
+// branch is unknown or the list is empty, and an unsupported pairing keeps the left type.
 //
 // Takes branches ([]sqlmodel.SQLType) which are the branch types to unify.
 //
@@ -1080,13 +1091,16 @@ func unifyBranchTypes(branches []sqlmodel.SQLType) sqlmodel.SQLType {
 //
 // Returns sqlmodel.SQLType which is the wider of the two types.
 func unifyPair(left, right sqlmodel.SQLType) sqlmodel.SQLType {
+	if joinsVariant(left, right) {
+		return variantOf(left, right)
+	}
 	if left.Category == right.Category && left.EngineName == right.EngineName {
 		return left
 	}
 	if left.Category == right.Category {
 		switch left.Category {
 		case sqlmodel.TypeCategoryInteger:
-			return promoteSameCategoryInteger(left, right)
+			return unitedWhereUncommon(left, right, promoteSameCategoryInteger(left, right))
 		case sqlmodel.TypeCategoryFloat:
 			return primitiveType(engineNameFloat64)
 		case sqlmodel.TypeCategoryText:
@@ -1097,7 +1111,7 @@ func unifyPair(left, right sqlmodel.SQLType) sqlmodel.SQLType {
 		}
 	}
 	if isPromotableNumericCategory(left.Category) && isPromotableNumericCategory(right.Category) {
-		return crossCategoryNumericPromotion(left, right)
+		return unitedWhereUncommon(left, right, crossCategoryNumericPromotion(left, right))
 	}
 	return left
 }
@@ -1138,7 +1152,7 @@ func integerRank(engineName string) int {
 
 // resolveNullIf returns the first argument's type.
 //
-// The result is Nullable; the analyser sets the flag on the consumer.
+// The result is Nullable, and the analyser sets the flag on the consumer.
 //
 // Takes argumentTypes ([]sqlmodel.SQLType) which are the call argument types.
 //
@@ -1183,123 +1197,6 @@ func resolveAggregateIdentity(argumentTypes []sqlmodel.SQLType) *ast.FunctionRes
 		return nil
 	}
 	return newAggregateResolution(argumentTypes[0])
-}
-
-// resolveGreatestLeast types greatest and least as ClickHouse does, which differs from
-// the least supertype if, coalesce and UNION use.
-//
-// A signed and an unsigned integer give the signed integer twice the unsigned one's
-// width, a UInt64 and an Int64 give the UInt64 for greatest and the Int64 for least, and
-// a float with a decimal gives a Float64.
-//
-// Takes argumentTypes ([]sqlmodel.SQLType) which are the call argument types.
-// Takes name (string) which is the lowercase function spelling, greatest or least.
-//
-// Returns *ast.FunctionResolution which is the resolution, or nil when there are no
-// arguments.
-func resolveGreatestLeast(argumentTypes []sqlmodel.SQLType, name string) *ast.FunctionResolution {
-	kind := extremeLeast
-	if name == functionGreatest {
-		kind = extremeGreatest
-	}
-	var current sqlmodel.SQLType
-	found := false
-	for index := range argumentTypes {
-		if argumentTypes[index].Category == sqlmodel.TypeCategoryUnknown {
-			continue
-		}
-		if !found {
-			current, found = argumentTypes[index], true
-			continue
-		}
-		current = greatestLeastPair(current, argumentTypes[index], kind)
-	}
-	if !found {
-		return nil
-	}
-	return newReadOnlyResolution(current)
-}
-
-// greatestLeastPair returns the type greatest or least gives two of its arguments.
-//
-// Takes left (sqlmodel.SQLType) which is the first type.
-// Takes right (sqlmodel.SQLType) which is the second type.
-// Takes kind (extremeKind) which says whether the call is greatest or least.
-//
-// Returns sqlmodel.SQLType which is the result type.
-func greatestLeastPair(left, right sqlmodel.SQLType, kind extremeKind) sqlmodel.SQLType {
-	switch {
-	case left.Category == right.Category && left.EngineName == right.EngineName:
-		return left
-	case left.Category == sqlmodel.TypeCategoryInteger && right.Category == sqlmodel.TypeCategoryInteger:
-		return greatestLeastInteger(left, right, kind)
-	case left.Category == sqlmodel.TypeCategoryFloat && right.Category == sqlmodel.TypeCategoryFloat:
-		return primitiveType(engineNameFloat64)
-	case !isPromotableNumericCategory(left.Category) || !isPromotableNumericCategory(right.Category):
-		return left
-	case left.Category == sqlmodel.TypeCategoryFloat || right.Category == sqlmodel.TypeCategoryFloat:
-		float, other := left, right
-		if right.Category == sqlmodel.TypeCategoryFloat {
-			float, other = right, left
-		}
-		if float.Width == widthWord && other.Category == sqlmodel.TypeCategoryInteger && integerRank(other.EngineName) <= integerRank16Bit {
-			return float
-		}
-		return primitiveType(engineNameFloat64)
-	case left.Category == sqlmodel.TypeCategoryDecimal:
-		return left
-	default:
-		return right
-	}
-}
-
-// greatestLeastInteger finds the result type of greatest or least on two integers.
-//
-// Inputs with the same signedness use the wider type. Mixed signs use a signed type twice
-// as wide as the unsigned input. UInt64 and Int64 give UInt64 for greatest and Int64 for
-// least.
-//
-// Takes left (sqlmodel.SQLType) which is the first integer type.
-// Takes right (sqlmodel.SQLType) which is the second integer type.
-// Takes kind (extremeKind) which says whether the call is greatest or least.
-//
-// Returns sqlmodel.SQLType which is the result type.
-func greatestLeastInteger(left, right sqlmodel.SQLType, kind extremeKind) sqlmodel.SQLType {
-	if isUnsignedInteger(left.EngineName) == isUnsignedInteger(right.EngineName) {
-		if integerRank(right.EngineName) > integerRank(left.EngineName) {
-			return right
-		}
-		return left
-	}
-	signed, unsigned := left, right
-	if isUnsignedInteger(left.EngineName) {
-		signed, unsigned = right, left
-	}
-	signedRank, unsignedRank := integerRank(signed.EngineName), integerRank(unsigned.EngineName)
-	if signedRank == integerRank64Bit && unsignedRank == integerRank64Bit {
-		if kind == extremeGreatest {
-			return unsigned
-		}
-		return signed
-	}
-	rank := max(unsignedRank+1, signedRank)
-	if widened, ok := signedIntegerOfRank(rank); ok {
-		return widened
-	}
-	return signed
-}
-
-// signedIntegerOfRank returns the signed integer of a width rank.
-//
-// Takes rank (int) which is the width rank.
-//
-// Returns sqlmodel.SQLType which is the signed integer type.
-// Returns bool which is false for a rank no signed integer has.
-func signedIntegerOfRank(rank int) (sqlmodel.SQLType, bool) {
-	if rank < integerRank8Bit || rank >= len(signedIntegerNames) {
-		return sqlmodel.SQLType{}, false
-	}
-	return primitiveType(signedIntegerNames[rank]), true
 }
 
 // resolveFloatResult types exp and log as ClickHouse computes them. A Float32 keeps its
@@ -1349,7 +1246,7 @@ func resolveToNullable(argumentTypes []sqlmodel.SQLType) *ast.FunctionResolution
 }
 
 // resolveRounding types round, roundBankers, floor, ceil, trunc and their spellings,
-// which ClickHouse computes in the type of the number they round: a Decimal keeps its
+// which ClickHouse computes in the type of the number they round. A Decimal keeps its
 // precision and scale, an integer its width and sign, and a float its width.
 //
 // Takes argumentTypes ([]sqlmodel.SQLType) which are the call argument types, the number
@@ -1406,7 +1303,7 @@ func resolveSumAvg(argumentTypes []sqlmodel.SQLType, name string) *ast.FunctionR
 // resolveUntuple returns the first tuple field's type as a best-effort approximation.
 //
 // untuple spreads a tuple into one value per field. The parser refuses it as an item of a
-// select list, where it would give a column per field; elsewhere, as when it spreads into
+// select list, where it would give a column per field. Elsewhere, as when it spreads into
 // a function's arguments, its first field stands for it.
 //
 // Takes argumentTypes ([]sqlmodel.SQLType) which are the call argument types, the tuple
@@ -1452,7 +1349,7 @@ func resolveTuple(argumentTypes []sqlmodel.SQLType) *ast.FunctionResolution {
 //
 // ClickHouse's map(k1, v1, k2, v2, ...) calls require even arity. The resolver uses the
 // first key and value pair to derive types and trusts the analyser to flag arity
-// mistakes. The map is never NULL, as ClickHouse does not wrap a Map in Nullable; its
+// mistakes. The map is never NULL, as ClickHouse does not wrap a Map in Nullable, but its
 // values are Nullable where the value argument may be NULL.
 //
 // Takes argumentTypes ([]sqlmodel.SQLType) which are the alternating key and value types.
@@ -1520,7 +1417,7 @@ func resolveMapContains(argumentTypes []sqlmodel.SQLType) *ast.FunctionResolutio
 	return newReadOnlyResolution(primitiveType(engineNameUInt8))
 }
 
-// resolveLogicalFunction types and, or, xor and not as ClickHouse does: a Bool when an
+// resolveLogicalFunction types and, or, xor and not as ClickHouse does, as a Bool when an
 // argument is a Bool, and a UInt8, 1 or 0, otherwise, NULL when an argument may be.
 //
 // Takes argumentTypes ([]sqlmodel.SQLType) which are the call argument types.
@@ -1539,8 +1436,8 @@ func resolveLogicalFunction(argumentTypes []sqlmodel.SQLType) *ast.FunctionResol
 	return newReadOnlyResolution(logicalResult(argumentTypes...))
 }
 
-// logicalResult returns the type of a logical operation over operands of the given types:
-// a Bool when one of them is a Bool, and a UInt8 otherwise.
+// logicalResult returns the type of a logical operation over operands of the given types,
+// which is a Bool when one of them is a Bool, and a UInt8 otherwise.
 //
 // Takes operands (...sqlmodel.SQLType) which are the operands' types.
 //
@@ -1598,7 +1495,7 @@ func resolveMapPassthrough(argumentTypes []sqlmodel.SQLType) *ast.FunctionResolu
 //
 // Because the resolver interface sees only argument types rather than literal values, the
 // second argument's value is not statically known, so only a variant of one member gives
-// that member's type; a variant of several gives a value of unknown type rather than a
+// that member's type. A variant of several gives a value of unknown type rather than a
 // member's type the call may not read. The result is nullable because variantElement
 // returns NULL when the requested type is not the active variant member.
 //
@@ -1748,7 +1645,7 @@ func arithmeticResolver(kind arithmeticKind) baseResolverFunc {
 	}
 }
 
-// resolveWidthBucket types widthBucket(operand, low, high, count): an unsigned integer
+// resolveWidthBucket types widthBucket(operand, low, high, count) as an unsigned integer
 // twice as wide as the bucket count's, up to 64 bits, which holds every bucket number,
 // count + 1 included. ClickHouse takes only an unsigned count, so any other is left to
 // the signature, which refuses it.
@@ -1780,7 +1677,7 @@ func resolveNegation(argumentTypes []sqlmodel.SQLType) *ast.FunctionResolution {
 	return newReadOnlyResolution(negationResult(argumentTypes[0]))
 }
 
-// resolveAbsolute types abs: an integer becomes unsigned at its width.
+// resolveAbsolute types abs, where an integer becomes unsigned at its width.
 //
 // Takes argumentTypes ([]sqlmodel.SQLType) which are the call argument types.
 //
@@ -1792,7 +1689,7 @@ func resolveAbsolute(argumentTypes []sqlmodel.SQLType) *ast.FunctionResolution {
 	return newReadOnlyResolution(absoluteResult(argumentTypes[0]))
 }
 
-// resolveArrayConstructor types array(...) and the literal [a, b]: an array of its
+// resolveArrayConstructor types array(...) and the literal [a, b] as an array of its
 // elements' common type.
 //
 // Takes argumentTypes ([]sqlmodel.SQLType) which are the element types.
@@ -1829,8 +1726,8 @@ func sumResultType(element sqlmodel.SQLType) sqlmodel.SQLType {
 }
 
 // resolveCollectingAggregate types the aggregates that collect values into an array, such
-// as groupArray and topK: an array of the first argument's type, whose elements are never
-// NULL because NULLs are skipped.
+// as groupArray and topK, as an array of the first argument's type, whose elements are
+// never NULL because NULLs are skipped.
 //
 // Takes argumentTypes ([]sqlmodel.SQLType) which are the call argument types.
 //

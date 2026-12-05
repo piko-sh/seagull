@@ -24,8 +24,9 @@ import (
 	"seagull.sh/seagull/internal/sqlmodel"
 )
 
-// missingInList reports whether IN has nothing after it to test against: the statement
-// ends, a parenthesis closes, a comma follows, or a clause or connective starts.
+// missingInList reports whether IN has nothing after it to test against because the
+// statement ends, a parenthesis closes, a comma follows, or a clause or connective
+// starts.
 //
 // Returns bool which is true when the list is missing.
 func (p *parser) missingInList() bool {

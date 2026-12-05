@@ -1,0 +1,4 @@
+{
+  "description": "MySQL 9.7 and 8.4 CREATE TABLE ... LIKE copy no foreign key, and name every copied check afresh, table_chk_1 onward in the order of the old names (aa_length, boats_chk_1, zz_length). The copied names are free again, and a check named like a copied one is refused (3822); ALTER TABLE then numbers past them.",
+  "expectedDiagnosticCount": 2
+}

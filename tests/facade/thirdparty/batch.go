@@ -43,7 +43,7 @@ const (
 // twice.
 //
 // Takes file (*source) which is the query file.
-// Takes rendered (*query) which is the query; its row template is set.
+// Takes rendered (*query) which is the query. Its row template is set.
 func (current *generation) writeBatch(file *source, rendered *query) {
 	row := rendered.row
 	naming := rendered.naming
@@ -74,9 +74,9 @@ func (current *generation) writeBatch(file *source, rendered *query) {
 	file.printf(closeBlock + "return nil\n" + closeBlock + "\n")
 }
 
-// rowSource returns the expression writing one row of a batch: its parts with each place
-// between them, which in a numbered form takes the row's base number plus the place's
-// slot, and in an anonymous form is the whole row.
+// rowSource returns the expression writing one row of a batch, made of its parts with
+// each place between them, which in a numbered form takes the row's base number plus the
+// place's slot, and in an anonymous form is the whole row.
 //
 // Takes file (*source) which is the query file.
 // Takes row (*emit_kit.Row) which is the row template.

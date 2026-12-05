@@ -49,8 +49,8 @@ var (
 	}
 )
 
-// offsetRange is a range of byte offsets in the text a statement was read from; the zero
-// range holds nothing.
+// offsetRange is a range of byte offsets in the text a statement was read from, and the
+// zero range holds nothing.
 type offsetRange struct {
 	// start is the offset of the first byte.
 	start int
@@ -71,7 +71,7 @@ func (span offsetRange) widened(other offsetRange) offsetRange {
 	return offsetRange{start: min(span.start, other.start), end: max(span.end, other.end)}
 }
 
-// armTail holds the clauses that close one SELECT arm: in ClickHouse every arm of a
+// armTail holds the clauses that close one SELECT arm. In ClickHouse every arm of a
 // compound query has its own ORDER BY, LIMIT, SETTINGS and FORMAT, so the statement's own
 // are those of the arm read last.
 type armTail struct {
@@ -157,8 +157,8 @@ func (p *parser) finishTail() {
 }
 
 // recordValuesRows records each parenthesised row of an INSERT ... VALUES list among the
-// tokens from first up to end: its span and its items' spans for the top-level statement,
-// and each item's expression as a clause expression.
+// tokens from first up to end, with its span and its items' spans for the top-level
+// statement, and each item's expression as a clause expression.
 //
 // Takes analysis (*ast.RawQueryAnalysis) which receives the items' expressions.
 // Takes first (int) which is the index of the list's first token.
@@ -191,7 +191,7 @@ func (p *parser) recordValuesRows(analysis *ast.RawQueryAnalysis, first, end int
 //
 // An isolated parser discards syntax errors so name collection cannot change the
 // statement's analysis. The isolated parser shares this parser's interrupt and nesting
-// depth, and a panic in it, an interrupted walk included, is not caught here: it fails
+// depth, and a panic in it, an interrupted walk included, is not caught here, so it fails
 // the statement at the entry point.
 //
 // Takes first (int) which is the index of the first token.
@@ -233,7 +233,7 @@ func (p *parser) wholeExpression(first, end int) bool {
 // An isolated parser discards syntax errors so name collection cannot change the
 // statement's analysis. Unsupported syntax ends the collection early. The isolated parser
 // shares this parser's interrupt and nesting depth, and a panic in it, an interrupted
-// walk included, is not caught here: it fails the statement at the entry point.
+// walk included, is not caught here, so it fails the statement at the entry point.
 //
 // Takes first (int) which is the index of the first token.
 // Takes end (int) which is one past the index of the last token.
@@ -355,7 +355,7 @@ func (p *parser) absoluteSpan(first, end int) ast.Span {
 }
 
 // nameSpan returns the span of a possibly qualified function name starting at the token
-// at first: its words and the dots between them.
+// at first, which covers its words and the dots between them.
 //
 // Takes first (int) which is the index of the name's first token.
 //

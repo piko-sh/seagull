@@ -31,7 +31,7 @@ import (
 
 func TestRuntimeOracleRejectsLostPredicatesAndSwappedValues(t *testing.T) {
 	info := postgres.New().Info()
-	facts := info.Facts()
+	facts := info.Facts.Clone()
 	want, err := fuzzruntime.SQLValues(&facts, fuzzruntime.Statement{SQL: "SELECT id FROM fuzz_items WHERE id >= 1 AND score = 2"})
 	require.NoError(t, err)
 	for _, broken := range []fuzzruntime.Statement{
@@ -47,7 +47,7 @@ func TestRuntimeOracleRejectsLostPredicatesAndSwappedValues(t *testing.T) {
 
 func TestRuntimeOracleRejectsMissingAndUnusedArguments(t *testing.T) {
 	info := postgres.New().Info()
-	facts := info.Facts()
+	facts := info.Facts.Clone()
 	for _, statement := range []fuzzruntime.Statement{
 		{SQL: "SELECT $1"},
 		{SQL: "SELECT 1", Arguments: []fuzzruntime.Argument{{Values: []string{"2"}}}},
@@ -80,7 +80,7 @@ func TestRowOracleRejectsWrongScansSwallowedErrorsAndLeaks(t *testing.T) {
 
 func TestRuntimeOracleRejectsStateLeakingIntoFreshBuilders(t *testing.T) {
 	info := postgres.New().Info()
-	facts := info.Facts()
+	facts := info.Facts.Clone()
 	expected, err := fuzzruntime.SQLValues(&facts, fuzzruntime.Statement{SQL: "SELECT id, score FROM fuzz_items WHERE id >= 1001"})
 	require.NoError(t, err)
 	for _, leaked := range []string{" AND score IS NULL", " AND id >= 2001", " ORDER BY id DESC", " LIMIT 3", " LIMIT 9 OFFSET 2"} {
@@ -95,7 +95,7 @@ func TestRuntimeOracleRejectsStateLeakingIntoFreshBuilders(t *testing.T) {
 
 func TestOptionalRuntimeOracleRetainsPresenceBindingsAndGrouping(t *testing.T) {
 	info := postgres.New().Info()
-	facts := info.Facts()
+	facts := info.Facts.Clone()
 	representations := map[string]bool{}
 	for _, operation := range []byte{11, 23, 35, 47} {
 		for _, count := range []bool{false, true} {

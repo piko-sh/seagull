@@ -1,0 +1,4 @@
+{
+  "description": "PostgreSQL refuses COMMENT ON VIEW naming a materialised view, which takes COMMENT ON MATERIALIZED VIEW, while a plain view takes COMMENT ON VIEW.",
+  "expectedDiagnosticCount": 1
+}

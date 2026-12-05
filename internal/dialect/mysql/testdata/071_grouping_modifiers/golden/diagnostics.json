@@ -7,6 +7,7 @@
     "Filename": "grouping.sql",
     "Line": 11,
     "Message": "failed to analyse query \"Cube\": syntax error near \"CUBE\": this engine has no CUBE grouping",
+    "Origin": "query",
     "Severity": "error"
   },
   {
@@ -17,6 +18,7 @@
     "Filename": "grouping.sql",
     "Line": 14,
     "Message": "failed to analyse query \"Sets\": syntax error near \"SETS\": expected the end of the statement",
+    "Origin": "query",
     "Severity": "error"
   }
 ]

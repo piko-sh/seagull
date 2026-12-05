@@ -10,7 +10,7 @@ import (
 	"github.com/google/uuid"
 )
 
-const getprimitive = `SELECT u8, u16, u32, u64, i8, i16, i32, i64, f32, f64, s, b, d, dt, u
+const getPrimitive = `SELECT u8, u16, u32, u64, i8, i16, i32, i64, f32, f64, s, b, d, dt, u
 FROM primitives WHERE u64 = {p_id:UInt64};`
 
 type GetPrimitiveRow struct {
@@ -33,7 +33,7 @@ type GetPrimitiveRow struct {
 
 func (queries *Queries) GetPrimitive(ctx context.Context, id uint64) (GetPrimitiveRow, error) {
 	var row GetPrimitiveRow
-	err := queries.reader.QueryRowContext(ctx, getprimitive, clickhouse.Named("p_id", pikoClickHouseShapedValue(id, pikoClickHouseShapes[0]))).Scan(&row.U8, &row.U16, &row.U32, &row.U64, &row.I8, &row.I16, &row.I32, &row.I64, &row.F32, &row.F64, &row.S, &row.B, &row.D, &row.Dt, &row.U)
+	err := queries.reader.QueryRowContext(ctx, getPrimitive, clickhouse.Named("p_id", pikoClickHouseUnsignedValue(id))).Scan(&row.U8, &row.U16, &row.U32, &row.U64, &row.I8, &row.I16, &row.I32, &row.I64, &row.F32, &row.F64, &row.S, &row.B, &row.D, &row.Dt, &row.U)
 	if err != nil {
 		return GetPrimitiveRow{}, err
 	}

@@ -20,9 +20,11 @@ package mysql
 
 import (
 	_ "embed"
+	"errors"
 	"fmt"
 	"strings"
 
+	"seagull.sh/seagull/internal/dialect"
 	"seagull.sh/seagull/internal/dialect/ast"
 	"seagull.sh/seagull/internal/dialect/dialectkit"
 	"seagull.sh/seagull/internal/sqlmodel"
@@ -46,7 +48,7 @@ var (
 	builtinFunctionSpecSource string
 
 	// builtinFunctionSpec decodes builtinFunctionSpecSource the first time a catalogue is
-	// built and keeps the decode error, which every dialect built from it reports; the
+	// built and keeps the decode error, which every dialect built from it reports. The
 	// signatures that decoded are registered regardless.
 	builtinFunctionSpec = dialectkit.EmbeddedFunctionSpec(builtinFunctionSpecSource)
 )
@@ -189,17 +191,20 @@ func (b *FunctionCatalogueBuilder) Variadic(name string, arguments []sqlmodel.Fu
 	))
 }
 
-// registerBuiltinFunctions registers the built-in signatures of builtin_functions.spec.
-// Their types resolve through the builder's type table, extra types included, and a
-// signature whose line names no NULL behaviour returns NULL when any argument is NULL.
+// registerBuiltinFunctions registers the built-in signatures of builtin_functions.spec
+// that a MySQL release has. Their types resolve through the builder's type table, extra
+// types included, and a signature whose line names no NULL behaviour returns NULL when
+// any argument is NULL.
 //
 // Takes loadSpec (func() (*dialectkit.FunctionSpec, error)) which gives the decoded
 // signatures.
+// Takes release (dialect.ServerVersion) which is the MySQL release, or the zero version
+// to register every signature.
 //
-// Returns error when the signatures did not all decode; those that did are registered.
-func (b *FunctionCatalogueBuilder) registerBuiltinFunctions(loadSpec func() (*dialectkit.FunctionSpec, error)) error {
+// Returns error when the signatures did not all decode. Those that did are registered.
+func (b *FunctionCatalogueBuilder) registerBuiltinFunctions(loadSpec func() (*dialectkit.FunctionSpec, error), release dialect.ServerVersion) error {
 	spec, err := loadSpec()
-	spec.Register(dialectkit.FunctionSpecHooks{
+	spec.RegisterFor(release, dialectkit.FunctionSpecHooks{
 		ResolveType:        b.specType,
 		DefaultNullability: nullOnNull,
 		Add:                b.Add,
@@ -210,10 +215,10 @@ func (b *FunctionCatalogueBuilder) registerBuiltinFunctions(loadSpec func() (*di
 	return nil
 }
 
-// specType resolves a type spelling of builtin_functions.spec: the wildcard spelling to
-// the wildcard type, a spelling ending in _unsigned, such as int_unsigned, to the
-// unsigned integer type a spec line cannot spell with its space, and every other spelling
-// through the builder's type table.
+// specType resolves a type spelling of builtin_functions.spec. It resolves the wildcard
+// spelling to the wildcard type, a spelling ending in _unsigned, such as int_unsigned, to
+// the unsigned integer type a spec line cannot spell with its space, and every other
+// spelling through the builder's type table.
 //
 // Takes spelling (string) which is the type spelling.
 //
@@ -233,40 +238,45 @@ type Arg = dialectkit.Arg
 // without exporting the embedded field.
 type catalogueBuilder = dialectkit.CatalogueBuilder
 
-// buildFunctionCatalogue assembles the MySQL function catalogue: the built-in signatures
-// of builtin_functions.spec less the withheld ones, then any extra functions.
+// buildFunctionCatalogue assembles the MySQL function catalogue from the built-in
+// signatures of builtin_functions.spec a MySQL release has, less the withheld ones,
+// followed by the flavour's signatures and the caller's extra functions.
 //
 // Takes loadSpec (func() (*dialectkit.FunctionSpec, error)) which gives the decoded
 // built-in signatures.
-// Takes extraFunctions ([]func(*FunctionCatalogueBuilder)) which add extra signatures, in
-// order, after the built-ins have been registered.
-// Takes withheld ([]string) which names, lower-cased, the built-in functions to leave out
-// before the extra functions register.
+// Takes configured (*settings) which supplies the flavour's signatures, withheld names
+// and caller registrations.
 // Takes types (*ast.TypeCatalogue) which is the dialect's merged type catalogue, so the
 // builder's Type method and shortcuts resolve the dialect's own types.
+// Takes release (dialect.ServerVersion) which is the configured server release.
 //
 // Returns *ast.FunctionCatalogue which lists every registered function signature.
-// Returns error when the built-in signatures did not all decode; the catalogue still
+// Returns error when the built-in signatures did not all decode. The catalogue still
 // holds those that did.
 func buildFunctionCatalogue(
 	loadSpec func() (*dialectkit.FunctionSpec, error),
-	extraFunctions []func(*FunctionCatalogueBuilder),
-	withheld []string,
+	configured *settings,
 	types *ast.TypeCatalogue,
+	release dialect.ServerVersion,
 ) (*ast.FunctionCatalogue, error) {
 	builder := &FunctionCatalogueBuilder{catalogueBuilder: dialectkit.NewTypedCatalogueBuilder(types.Types)}
-	err := builder.registerBuiltinFunctions(loadSpec)
-	for _, name := range withheld {
+	err := builder.registerBuiltinFunctions(loadSpec, mySQLRelease(configured, release))
+	for _, name := range configured.WithheldFunctions {
 		delete(builder.Catalogue.Functions, name)
 	}
-	for _, register := range extraFunctions {
+	if configured.FlavourFunctionSpec != nil {
+		if extraErr := builder.registerBuiltinFunctions(configured.FlavourFunctionSpec, release); extraErr != nil {
+			err = errors.Join(err, extraErr)
+		}
+	}
+	for _, register := range configured.ExtraFunctions {
 		register(builder)
 	}
 	return builder.Catalogue, err
 }
 
-// nullOnNull is the NULL behaviour of a built-in signature whose spec line names none:
-// NULL when any argument is NULL.
+// nullOnNull is the NULL behaviour of a built-in signature whose spec line names none,
+// which is NULL when any argument is NULL.
 //
 // Returns sqlmodel.FunctionNullableBehaviour which is FunctionNullableReturnsNullOnNull.
 func nullOnNull(_ string, _ bool) sqlmodel.FunctionNullableBehaviour {
@@ -274,8 +284,8 @@ func nullOnNull(_ string, _ bool) sqlmodel.FunctionNullableBehaviour {
 }
 
 // specTypeName returns the type table name a spelling of builtin_functions.spec stands
-// for: the spelling itself, or for one ending in _unsigned, such as int_unsigned, the
-// unsigned type's name, int unsigned.
+// for. That is the spelling itself, except that one ending in _unsigned, such as
+// int_unsigned, stands for the unsigned type's name, int unsigned.
 //
 // Takes spelling (string) which is the type spelling.
 //

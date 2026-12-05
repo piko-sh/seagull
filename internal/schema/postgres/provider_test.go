@@ -44,6 +44,8 @@ var (
 	domainQueryColumns    = []string{
 		"nspname", "typname", "typnotnull", "typname", "nspname", "typtype", "dimensions", "format_type",
 	}
+	metadataQueryColumns    = []string{"schema", "name", "kind", "array", "comment", "array_comment"}
+	pairQueryColumns        = []string{"range_schema", "range", "multi_schema", "multi", "subtype", "subtype_schema", "kind", "dimensions", "formatted"}
 	errFakePermissionDenied = errors.New("permission denied")
 )
 
@@ -143,7 +145,7 @@ var catalogueHandlers = []fakeQueryHandler{
 	},
 	{
 		marker:  "column_name = 'attishidden'",
-		respond: fixedResult([]string{"count"}, []driver.Value{int64(0)}),
+		respond: fixedResult([]string{"hidden_columns", "show_type_comments"}, []driver.Value{false, false}),
 	},
 	{
 		marker: "FROM pg_constraint con",
@@ -166,8 +168,8 @@ var catalogueHandlers = []fakeQueryHandler{
 	},
 	{
 		marker: "relkind IN ('v'",
-		respondToQuery: scopedRelations([]string{"nspname", "relname", "pg_get_viewdef"}, func(relation fakeRelation) []driver.Value {
-			return []driver.Value{relation.schema, relation.name, " SELECT * FROM " + relation.schema + "." + relation.name + "_source;"}
+		respondToQuery: scopedRelations([]string{"nspname", "relname", "pg_get_viewdef", "materialized"}, func(relation fakeRelation) []driver.Value {
+			return []driver.Value{relation.schema, relation.name, " SELECT * FROM " + relation.schema + "." + relation.name + "_source;", false}
 		}, fakeRelations...),
 	},
 	{
@@ -177,6 +179,23 @@ var catalogueHandlers = []fakeQueryHandler{
 			[]driver.Value{"app", "mood", "ok"},
 			[]driver.Value{"app", "mood", "happy"},
 			[]driver.Value{"public", "weather", "dry"},
+		),
+	},
+	{
+		marker: "t.typtype IN ('e', 'r', 'm')",
+		respond: fixedResult(metadataQueryColumns,
+			[]driver.Value{"app", "mood", "e", "__mood", "enum comment", "enum array comment"},
+			[]driver.Value{"public", "weather", "e", "_weather", "", ""},
+			[]driver.Value{"app", "span", "r", "_span", "range comment", "range array"},
+			[]driver.Value{"public", "spans", "m", "_spans", "companion", "companion array"},
+			[]driver.Value{"app", "other", "m", "_other", "", ""},
+		),
+	},
+	{
+		marker: "FROM pg_catalog.pg_range pair",
+		respond: fixedResult(pairQueryColumns,
+			[]driver.Value{"app", "span", "public", "spans", "mood", "app", "e", int64(0), "app.mood"},
+			[]driver.Value{"hidden", "span", "app", "other", "int4", "pg_catalog", "b", int64(0), "integer"},
 		),
 	},
 	{
@@ -477,6 +496,48 @@ func TestBuildCatalogueDescribesCompositeFields(t *testing.T) {
 	assert.Equal(t, []string{"sad", "ok", "happy"}, address.Fields[3].SQLType.EnumValues)
 }
 
+func TestBuildCatalogueKeepsRangePeersInTheirOwnSchemas(t *testing.T) {
+	catalogue, err := buildFakeCatalogue(t, catalogueHandlers)
+	require.NoError(t, err)
+
+	app := catalogue.Schemas["app"]
+	member := app.RangeTypes["span"]
+	require.NotNil(t, member)
+	assert.Equal(t, sqlmodel.TableName{Schema: "public", Name: "spans"}, member.Peer)
+	require.NotNil(t, member.Subtype)
+	assert.Equal(t, sqlmodel.TypeCategoryEnum, member.Subtype.Category)
+	assert.Equal(t, []string{"sad", "ok", "happy"}, member.Subtype.EnumValues)
+	assert.Equal(t, "range comment", member.Comment)
+	assert.Equal(t, sqlmodel.TypeArray{Name: "_span", Comment: "range array"}, member.Array)
+	companion := catalogue.Schemas["public"].RangeTypes["spans"]
+	require.NotNil(t, companion)
+	assert.Equal(t, sqlmodel.TableName{Schema: "app", Name: "span"}, companion.Peer)
+	assert.True(t, companion.Multirange)
+	assert.Nil(t, companion.Subtype)
+	assert.Equal(t, "companion array", companion.Array.Comment)
+	require.NotNil(t, app.RangeTypes["other"])
+	assert.Equal(t, sqlmodel.TableName{Schema: "hidden", Name: "span"}, app.RangeTypes["other"].Peer)
+	assert.NotContains(t, catalogue.Schemas, "hidden")
+	assert.Equal(t, "enum comment", app.Enums["mood"].Comment)
+	assert.Equal(t, &sqlmodel.TypeArray{Name: "__mood", Comment: "enum array comment"}, app.Enums["mood"].Array)
+	assert.Nil(t, catalogue.Schemas["public"].Enums["weather"].Array)
+}
+
+func TestBuildCatalogueSkipsRangePairsWhenOnlyEnumsAreVisible(t *testing.T) {
+	handlers := slices.Clone(catalogueHandlers)
+	overrideHandler(handlers, "t.typtype IN ('e', 'r', 'm')", fakeQueryResult{
+		columns: metadataQueryColumns, rows: [][]driver.Value{{"app", "unlabelled", "e", "_unlabelled", "empty enum", ""}},
+	})
+	overrideHandler(handlers, "FROM pg_catalog.pg_range pair", fakeQueryResult{err: errFakePermissionDenied})
+	catalogue, err := buildFakeCatalogue(t, handlers)
+	require.NoError(t, err)
+	assert.Nil(t, catalogue.Schemas["app"].RangeTypes)
+	enum := catalogue.Schemas["app"].Enums["unlabelled"]
+	require.NotNil(t, enum)
+	assert.Empty(t, enum.Values)
+	assert.Equal(t, "empty enum", enum.Comment)
+}
+
 func TestBuildCatalogueReportsFailingQueries(t *testing.T) {
 	testCases := []struct {
 		name      string
@@ -491,9 +552,11 @@ func TestBuildCatalogueReportsFailingQueries(t *testing.T) {
 		{name: "indexes", marker: "FROM pg_index ix", wantError: "introspecting indexes"},
 		{name: "views", marker: "relkind IN ('v'", wantError: "introspecting views"},
 		{name: "enums", marker: "JOIN pg_enum e", wantError: "introspecting enums"},
+		{name: "declared types", marker: "t.typtype IN ('e', 'r', 'm')", wantError: "introspecting declared types"},
+		{name: "range pairs", marker: "FROM pg_catalog.pg_range pair", wantError: "introspecting ranges"},
 		{name: "composite types", marker: "c.relkind = 'c'", wantError: "introspecting composite types"},
 		{name: "functions", marker: "FROM pg_proc p", wantError: "introspecting functions"},
-		{name: "hidden columns", marker: "column_name = 'attishidden'", wantError: "introspecting hidden columns"},
+		{name: "catalogue features", marker: "column_name = 'attishidden'", wantError: "reading catalogue features"},
 		{name: "extensions", marker: "FROM pg_extension", wantError: "introspecting extensions"},
 	}
 
@@ -528,7 +591,9 @@ func TestBuildCatalogueReportsRowFailures(t *testing.T) {
 		{name: "table iteration", marker: "relkind IN ('r'", columns: []string{"nspname", "relname", "nspname", "relname"}, wantError: iterationFailure},
 		{name: "constraint iteration", marker: "FROM pg_constraint con", columns: []string{"nspname", "relname", "conname", "contype", "attname", "ord"}, wantError: iterationFailure},
 		{name: "index close", marker: "FROM pg_index ix", columns: []string{"nspname", "relname", "index_name", "indisunique", "indisprimary", "attname", "column_position"}, closeError: true, wantError: closeFailure},
-		{name: "view iteration", marker: "relkind IN ('v'", columns: []string{"nspname", "relname", "pg_get_viewdef"}, wantError: iterationFailure},
+		{name: "view iteration", marker: "relkind IN ('v'", columns: []string{"nspname", "relname", "pg_get_viewdef", "materialized"}, wantError: iterationFailure},
+		{name: "type metadata close", marker: "t.typtype IN ('e', 'r', 'm')", columns: metadataQueryColumns, closeError: true, wantError: closeFailure},
+		{name: "range pair iteration", marker: "FROM pg_catalog.pg_range pair", columns: pairQueryColumns, wantError: iterationFailure},
 		{name: "enum close", marker: "JOIN pg_enum e", columns: []string{"nspname", "typname", "enumlabel"}, closeError: true, wantError: closeFailure},
 		{name: "function iteration", marker: "FROM pg_proc p", columns: functionParameterColumns, wantError: iterationFailure},
 		{name: "composite iteration", marker: "c.relkind = 'c'", columns: compositeQueryColumns, wantError: iterationFailure},
@@ -605,11 +670,13 @@ func TestBuildCatalogueRejectsScanFailures(t *testing.T) {
 		{name: "column", marker: "pg_attrdef", columns: append([]string{"nspname", "relname"}, columnQueryColumns...), row: append([]driver.Value{"app", "users"}, malformedColumn...)},
 		{name: "constraint", marker: "FROM pg_constraint con", columns: []string{"nspname", "relname", "conname", "contype", "attname", "ord"}, row: []driver.Value{"app", "users", "c", "p", "id", "first"}},
 		{name: "index", marker: "FROM pg_index ix", columns: []string{"nspname", "relname", "index_name", "indisunique", "indisprimary", "attname", "column_position"}, row: []driver.Value{"app", "users", "i", "maybe", false, "id", int64(1)}},
-		{name: "view", marker: "relkind IN ('v'", columns: []string{"nspname", "relname", "pg_get_viewdef"}, row: []driver.Value{"app", nil, nil}},
+		{name: "view", marker: "relkind IN ('v'", columns: []string{"nspname", "relname", "pg_get_viewdef", "materialized"}, row: []driver.Value{"app", nil, nil, false}},
+		{name: "declared type", marker: "t.typtype IN ('e', 'r', 'm')", columns: metadataQueryColumns, row: []driver.Value{"app", nil, "e", "", "", ""}},
+		{name: "range pair", marker: "FROM pg_catalog.pg_range pair", columns: pairQueryColumns, row: []driver.Value{"app", nil, "public", "m", "int4", "pg_catalog", "b", int64(0), "integer"}},
 		{name: "enum", marker: "JOIN pg_enum e", columns: []string{"nspname", "typname", "enumlabel"}, row: []driver.Value{"app", nil, "ok"}},
 		{name: "composite", marker: "c.relkind = 'c'", columns: compositeQueryColumns, row: []driver.Value{"app", nil, "a", "text", "pg_catalog", "b", int64(0), "text"}},
 		{name: "function", marker: "FROM pg_proc p", columns: functionParameterColumns, row: []driver.Value{"app", "not a number", "f", "f", true, false, false, int64(0), "integer", nil, nil, nil}},
-		{name: "hidden column", marker: "column_name = 'attishidden'", columns: []string{"count"}, row: []driver.Value{"several"}},
+		{name: "catalogue features", marker: "column_name = 'attishidden'", columns: []string{"hidden", "show"}, row: []driver.Value{"several", false}},
 		{name: "extension", marker: "FROM pg_extension", columns: []string{"extname"}, row: []driver.Value{nil}},
 	}
 
@@ -638,7 +705,7 @@ func TestBuildCatalogueNotConfigured(t *testing.T) {
 
 func TestBuildCatalogueMarksTheColumnsTheServerHides(t *testing.T) {
 	handlers := slices.Clone(catalogueHandlers)
-	overrideHandler(handlers, "column_name = 'attishidden'", fakeQueryResult{columns: []string{"count"}, rows: [][]driver.Value{{int64(1)}}})
+	overrideHandler(handlers, "column_name = 'attishidden'", fakeQueryResult{columns: []string{"hidden", "show"}, rows: [][]driver.Value{{true, false}}})
 	handlers = append([]fakeQueryHandler{{
 		marker: "AND a.attishidden",
 		respond: fixedResult([]string{"nspname", "relname", "attname"},
@@ -657,6 +724,48 @@ func TestBuildCatalogueMarksTheColumnsTheServerHides(t *testing.T) {
 	}
 	assert.True(t, hidden["email"])
 	assert.False(t, hidden["id"])
+}
+
+type metadataStateError string
+
+func (err metadataStateError) Error() string    { return string(err) }
+func (err metadataStateError) SQLState() string { return string(err) }
+
+func TestBuildCatalogueReadsTypeCommentsFromTheLiveServer(t *testing.T) {
+	const marker = "[SHOW TYPES WITH COMMENT]"
+	comments := fakeQueryResult{columns: metadataQueryColumns, rows: [][]driver.Value{
+		{"app", "mood", "e", "_mood", "label on app.mood", ""},
+		{"public", "mood", "e", "_mood", "label on public.mood", ""},
+	}}
+	for _, testCase := range []struct {
+		name       string
+		show       fakeQueryResult
+		want       string
+		wantPublic string
+		wantError  error
+	}{
+		{name: "qualified comments", show: comments, want: "label on app.mood", wantPublic: "label on public.mood"},
+		{name: "server without WITH COMMENT", show: fakeQueryResult{err: metadataStateError("42601")}, want: "enum comment"},
+		{name: "permission denied", show: fakeQueryResult{err: errFakePermissionDenied}, wantError: errFakePermissionDenied},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			handlers := slices.Clone(catalogueHandlers)
+			overrideHandler(handlers, "column_name = 'attishidden'", fakeQueryResult{
+				columns: []string{"hidden", "show"}, rows: [][]driver.Value{{false, true}},
+			})
+			handlers = append([]fakeQueryHandler{{marker: marker, respond: func([]driver.NamedValue) fakeQueryResult { return testCase.show }}}, handlers...)
+			catalogue, err := buildFakeCatalogue(t, handlers)
+			if testCase.wantError != nil {
+				require.ErrorIs(t, err, testCase.wantError)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, testCase.want, catalogue.Schemas["app"].Enums["mood"].Comment)
+			if testCase.wantPublic != "" {
+				require.Equal(t, testCase.wantPublic, catalogue.Schemas["public"].Enums["mood"].Comment)
+			}
+		})
+	}
 }
 
 func TestBuildCatalogueRunsEachQueryOnceHoweverManySchemasThereAre(t *testing.T) {

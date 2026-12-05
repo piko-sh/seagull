@@ -159,11 +159,11 @@ func TestWithExtraFunctionsRegistersAfterTheBuiltIns(t *testing.T) {
 	t.Parallel()
 
 	engine := New(
-		WithExtraTypes(map[string]sqlmodel.SQLType{"Vector": sqlmodel.NewSQLType(sqlmodel.TypeCategoryBinary, "vector")}),
-		WithExtraFunctions(func(builder *FunctionCatalogueBuilder) {
+		Options.WithExtraTypes(map[string]sqlmodel.SQLType{"Vector": sqlmodel.NewSQLType(sqlmodel.TypeCategoryBinary, "vector")}),
+		Options.WithExtraFunctions(func(builder *FunctionCatalogueBuilder) {
 			builder.NullOnNull("vec_length", builder.Args(Arg{Name: "v", Type: builder.Type("vector")}), builder.Integer())
 		}),
-		WithExtraFunctions(func(builder *FunctionCatalogueBuilder) {
+		Options.WithExtraFunctions(func(builder *FunctionCatalogueBuilder) {
 			builder.NeverNull("app_version", nil, builder.Text())
 		}),
 	)
@@ -233,7 +233,7 @@ func TestBuiltinFunctionCatalogueKeepsEverySignature(t *testing.T) {
 func TestBuiltinFunctionsIgnoreExtraTypes(t *testing.T) {
 	t.Parallel()
 
-	engine := New(WithExtraTypes(map[string]sqlmodel.SQLType{
+	engine := New(Options.WithExtraTypes(map[string]sqlmodel.SQLType{
 		"text": sqlmodel.NewSQLType(sqlmodel.TypeCategoryText, "custom_text"),
 	}))
 

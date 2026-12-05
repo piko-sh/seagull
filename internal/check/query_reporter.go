@@ -69,7 +69,8 @@ func newQueryReporter(filename, sql string, line int) *queryReporter {
 // Takes severity (diag.ErrorSeverity) which is how serious the problem is.
 // Takes message (string) which describes it.
 // Takes suggestion (string) which is the name the query most likely meant, or empty.
-func (r *queryReporter) add(span ast.Span, code string, severity diag.ErrorSeverity, message, suggestion string) {
+// Takes subject (diag.Subject) which is the object the problem is about, or zero.
+func (r *queryReporter) add(span ast.Span, code string, severity diag.ErrorSeverity, message, suggestion string, subject diag.Subject) {
 	if r.limiter.Full() {
 		r.limiter.Add(diagbuild.Unlocated(code, severity, message))
 		return
@@ -78,7 +79,9 @@ func (r *queryReporter) add(span ast.Span, code string, severity diag.ErrorSever
 	if span.Known() && span.End <= len(r.sql) {
 		location = r.lines.Span(span.Start, span.End)
 	}
-	r.limiter.Add(diagbuild.Located(r.filename, location, code, severity, message, suggestion))
+	located := diagbuild.Located(r.filename, location, code, severity, message, suggestion)
+	located.Subject = subject.Ref()
+	r.limiter.Add(located)
 }
 
 // finish returns the problems kept, followed by one Q066 diagnostic on the query when any

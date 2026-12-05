@@ -1,0 +1,119 @@
+[
+  {
+    "Command": "many",
+    "Filename": "events.sql",
+    "Line": 1,
+    "Name": "ReadEvents",
+    "OutputColumns": [
+      {
+        "Name": "precise",
+        "Origin": {
+          "Column": "precise",
+          "Table": {
+            "Name": "events",
+            "Schema": "default"
+          }
+        },
+        "SQLType": {
+          "Category": "temporal",
+          "EngineName": "DateTime64",
+          "Precision": 3,
+          "Temporal": "timestamp",
+          "TimeZone": true
+        },
+        "SourceColumn": "precise",
+        "SourceQualifier": "events",
+        "SourceTable": "events"
+      },
+      {
+        "Name": "clock",
+        "SQLType": {
+          "Category": "temporal",
+          "EngineName": "Time",
+          "Temporal": "time"
+        }
+      },
+      {
+        "Name": "clamped",
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "Int64",
+          "Width": 64
+        }
+      },
+      {
+        "Name": "assumed",
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "Int32",
+          "Width": 32
+        }
+      },
+      {
+        "Name": "location",
+        "SQLType": {
+          "Category": "struct",
+          "EngineName": "Tuple",
+          "StructFields": [
+            {
+              "Name": "longitude",
+              "Positional": true,
+              "SQLType": {
+                "Category": "float",
+                "EngineName": "Float64",
+                "Width": 64
+              }
+            },
+            {
+              "Name": "latitude",
+              "Positional": true,
+              "SQLType": {
+                "Category": "float",
+                "EngineName": "Float64",
+                "Width": 64
+              }
+            }
+          ]
+        }
+      },
+      {
+        "Name": "decoded",
+        "SQLType": {
+          "Category": "struct",
+          "EngineName": "Tuple",
+          "StructFields": [
+            {
+              "Name": "_1",
+              "Positional": true,
+              "SQLType": {
+                "Category": "text",
+                "EngineName": "String"
+              }
+            },
+            {
+              "Name": "_2",
+              "Positional": true,
+              "SQLType": {
+                "Category": "text",
+                "EngineName": "String"
+              }
+            }
+          ]
+        }
+      },
+      {
+        "Name": "second_start",
+        "SQLType": {
+          "Category": "temporal",
+          "EngineName": "DateTime64",
+          "Precision": 3,
+          "Temporal": "timestamp",
+          "TimeZone": true
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: ReadEvents, command: many)\nSELECT\n    precise,\n    toTime(happened) AS clock,\n    clamp(small, wide, wide) AS clamped,\n    assumeNotNull(maybe) AS assumed,\n    geohashDecode(address) AS location,\n    bech32Decode(address) AS decoded,\n    toStartOfSecond(CAST(happened AS DateTime64)) AS second_start\nFROM events;",
+    "Template": "SELECT\\n    ⟨c0:precise⟩,\\n    ⟨c1 aliased:toTime(happened)⟩ AS clock,\\n    ⟨c2 aliased:clamp(small, wide, wide)⟩ AS clamped,\\n    ⟨c3 aliased:assumeNotNull(maybe)⟩ AS assumed,\\n    ⟨c4 aliased:geohashDecode(address)⟩ AS location,\\n    ⟨c5 aliased:bech32Decode(address)⟩ AS decoded,\\n    ⟨c6 aliased:toStartOfSecond(CAST(happened AS DateTime64))⟩ AS second_start\\nFROM events;"
+  }
+]

@@ -20,7 +20,7 @@
 // go_type overrides.
 package domain
 
-// Status is where a boat is: the labels of the boats.status Enum8 column.
+// Status is where a boat is, holding the labels of the boats.status Enum8 column.
 type Status string
 
 const (

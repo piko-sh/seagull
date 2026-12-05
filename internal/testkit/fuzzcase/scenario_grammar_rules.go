@@ -18,7 +18,11 @@
 
 package fuzzcase
 
-import "strings"
+import (
+	"strings"
+
+	"seagull.sh/seagull/internal/testkit/engineprofile"
+)
 
 const (
 	// reasonNoFullJoin explains why the MySQL family has no FULL joins.
@@ -61,27 +65,29 @@ type queryGrammarRule struct {
 
 // queryGrammarFamilyExclusions records whole families an engine cannot express.
 var queryGrammarFamilyExclusions = map[int]map[string]string{
-	queryGrammarJoinGroup: {engineClickHouse: reasonNoGroupedJoin},
-	queryGrammarLateral: {engineClickHouse: "ClickHouse has no LATERAL joins.", engineMariaDB: "MariaDB has no LATERAL derived tables.",
-		engineSQLite: "SQLite has no LATERAL joins."},
-	queryGrammarNatural: {engineClickHouse: "ClickHouse has no NATURAL joins."},
-	queryGrammarGrouping: {engineSQLite: "SQLite has no ROLLUP, CUBE or GROUPING SETS.",
-		engineCockroach: "CockroachDB refuses ROLLUP, CUBE and GROUPING SETS."},
+	queryGrammarJoinGroup: {engineprofile.ClickHouse: reasonNoGroupedJoin},
+	queryGrammarLateral: {engineprofile.ClickHouse: "ClickHouse has no LATERAL joins.", engineprofile.MariaDB: "MariaDB has no LATERAL derived tables.",
+		engineprofile.SQLite: "SQLite has no LATERAL joins."},
+	queryGrammarNatural: {engineprofile.ClickHouse: "ClickHouse has no NATURAL joins."},
+	queryGrammarGrouping: {engineprofile.SQLite: "SQLite has no ROLLUP, CUBE or GROUPING SETS.",
+		engineprofile.CockroachDB: "CockroachDB refuses ROLLUP, CUBE and GROUPING SETS."},
 }
 
-// queryGrammarVariantRules lists every construct within the families, in stable order.
+// queryGrammarVariantRules lists every construct within the families.
 var queryGrammarVariantRules = []queryGrammarRule{
+	{feature: queryGrammarCatalogueOverride, family: queryGrammarOuterJoin, excluded: nil},
 	{feature: "join/inner", family: queryGrammarOuterJoin, excluded: nil},
 	{feature: "join/left", family: queryGrammarOuterJoin, excluded: nil},
 	{feature: "join/right", family: queryGrammarOuterJoin, excluded: nil},
-	{feature: "join/full", family: queryGrammarOuterJoin, excluded: map[string]string{engineMySQL: reasonNoFullJoin, engineMariaDB: reasonNoFullJoin}},
+	{feature: "join/full", family: queryGrammarOuterJoin, excluded: map[string]string{engineprofile.MySQL: reasonNoFullJoin, engineprofile.MariaDB: reasonNoFullJoin}},
 	{feature: "group/left-nested", family: queryGrammarJoinGroup, excluded: nil},
 	{feature: "group/right-nested", family: queryGrammarJoinGroup, excluded: nil},
 	{feature: "cross/chained", family: queryGrammarCrossJoin, excluded: nil},
-	{feature: "cross/grouped", family: queryGrammarCrossJoin, excluded: map[string]string{engineClickHouse: reasonNoGroupedJoin}},
+	{feature: "cross/grouped", family: queryGrammarCrossJoin, excluded: map[string]string{engineprofile.ClickHouse: reasonNoGroupedJoin}},
 	{feature: "lateral/aggregate", family: queryGrammarLateral, excluded: nil},
 	{feature: "lateral/limit", family: queryGrammarLateral, excluded: nil},
 	{feature: "lateral/left", family: queryGrammarLateral, excluded: nil},
+	{feature: queryGrammarConditionalLateral, family: queryGrammarLateral, excluded: nil},
 	{feature: "lateral/comma", family: queryGrammarLateral, excluded: nil},
 	{feature: "merge/derived", family: queryGrammarUsing, excluded: nil},
 	{feature: "recursive/shift", family: queryGrammarRecursive, excluded: nil},
@@ -90,7 +96,7 @@ var queryGrammarVariantRules = []queryGrammarRule{
 	{feature: "recursive/reset", family: queryGrammarRecursive, excluded: nil},
 	{feature: "window/lag", family: queryGrammarWindow, excluded: nil},
 	{feature: "window/lead", family: queryGrammarWindow, excluded: nil},
-	{feature: "window/lag-default", family: queryGrammarWindow, excluded: map[string]string{engineMariaDB: "MariaDB's LAG and LEAD take no default argument."}},
+	{feature: "window/lag-default", family: queryGrammarWindow, excluded: map[string]string{engineprofile.MariaDB: "MariaDB's LAG and LEAD take no default argument."}},
 	{feature: "window/first-value", family: queryGrammarWindow, excluded: nil},
 	{feature: "window/last-value", family: queryGrammarWindow, excluded: nil},
 	{feature: "window/nth-value", family: queryGrammarWindow, excluded: nil},
@@ -112,25 +118,29 @@ var queryGrammarVariantRules = []queryGrammarRule{
 	{feature: "scalar/offset-zero", family: queryGrammarScalarLimit, excluded: nil},
 	{feature: "scalar/max", family: queryGrammarScalarLimit, excluded: nil},
 	{feature: "scalar/first-row", family: queryGrammarScalarLimit, excluded: nil},
-	{feature: "scalar/fetch-zero", family: queryGrammarScalarLimit, excluded: map[string]string{engineMySQL: reasonNoFetch, engineMariaDB: reasonNoFetch,
-		engineSQLite: reasonNoFetch, engineClickHouse: "ClickHouse accepts FETCH only after ORDER BY with OFFSET."}},
+	{feature: "scalar/fetch-zero", family: queryGrammarScalarLimit, excluded: map[string]string{engineprofile.MySQL: reasonNoFetch, engineprofile.MariaDB: reasonNoFetch,
+		engineprofile.SQLite: reasonNoFetch, engineprofile.ClickHouse: "ClickHouse accepts FETCH only after ORDER BY with OFFSET."}},
 	{feature: "scalar/coalesced", family: queryGrammarScalarLimit, excluded: nil},
-	{feature: "grouping/rollup", family: queryGrammarGrouping, excluded: map[string]string{engineMariaDB: reasonNoGroupingFunctions}},
-	{feature: "grouping/rollup-pair", family: queryGrammarGrouping, excluded: map[string]string{engineMariaDB: reasonNoGroupingFunctions}},
-	{feature: "grouping/cube", family: queryGrammarGrouping, excluded: map[string]string{engineMySQL: reasonNoGroupingFunctions, engineMariaDB: reasonNoGroupingFunctions}},
-	{feature: "grouping/sets", family: queryGrammarGrouping, excluded: map[string]string{engineMySQL: reasonNoGroupingFunctions, engineMariaDB: reasonNoGroupingFunctions,
-		engineClickHouse: "ClickHouse 25.4, 26.8 and 26.10 count one row too few for a GROUPING SETS subquery with an empty set, so Count cannot be checked."}},
-	{feature: "grouping/sets-without-total", family: queryGrammarGrouping, excluded: map[string]string{engineMySQL: reasonNoGroupingFunctions, engineMariaDB: reasonNoGroupingFunctions}},
-	{feature: "grouping/with-rollup", family: queryGrammarGrouping, excluded: map[string]string{enginePostgres: reasonWithRollup, engineTimescale: reasonWithRollup,
-		engineDuckDB: reasonWithRollup}},
+	{feature: "grouping/rollup", family: queryGrammarGrouping, excluded: map[string]string{engineprofile.MariaDB: reasonNoGroupingFunctions}},
+	{feature: "grouping/rollup-pair", family: queryGrammarGrouping, excluded: map[string]string{engineprofile.MariaDB: reasonNoGroupingFunctions}},
+	{feature: "grouping/cube", family: queryGrammarGrouping, excluded: map[string]string{engineprofile.MySQL: reasonNoGroupingFunctions, engineprofile.MariaDB: reasonNoGroupingFunctions}},
+	{feature: "grouping/sets", family: queryGrammarGrouping, excluded: map[string]string{engineprofile.MySQL: reasonNoGroupingFunctions, engineprofile.MariaDB: reasonNoGroupingFunctions,
+		engineprofile.ClickHouse: "ClickHouse 25.4, 26.8 and 26.10 count one row too few for a GROUPING SETS subquery with an empty set, so Count cannot be checked."}},
+	{feature: "grouping/sets-without-total", family: queryGrammarGrouping,
+		excluded: map[string]string{engineprofile.MySQL: reasonNoGroupingFunctions, engineprofile.MariaDB: reasonNoGroupingFunctions}},
+	{feature: "grouping/with-rollup", family: queryGrammarGrouping, excluded: map[string]string{engineprofile.Postgres: reasonWithRollup, engineprofile.TimescaleDB: reasonWithRollup,
+		engineprofile.DuckDB: reasonWithRollup}},
 	{feature: "wrapped/decimal", family: queryGrammarWrapped, excluded: nil},
-	{feature: "wrapped/array", family: queryGrammarWrapped, excluded: map[string]string{engineMySQL: reasonNoArray, engineMariaDB: reasonNoArray, engineSQLite: reasonNoArray}},
-	{feature: "wrapped/json", family: queryGrammarWrapped, excluded: map[string]string{engineClickHouse: "The fixture has no ClickHouse JSON value contract."}},
-	{feature: "wrapped/interval", family: queryGrammarWrapped, excluded: map[string]string{engineMySQL: reasonNoInterval, engineMariaDB: reasonNoInterval,
-		engineSQLite: reasonNoInterval, engineClickHouse: "The fixture has no ClickHouse interval value contract."}},
-	{feature: "wrapped/uuid", family: queryGrammarWrapped, excluded: map[string]string{engineMySQL: reasonNoUUID, engineMariaDB: reasonNoUUID,
-		engineSQLite: reasonNoUUID, engineClickHouse: "The model has no deterministic ClickHouse UUID derivation for nullable input."}},
+	{feature: "wrapped/array", family: queryGrammarWrapped, excluded: map[string]string{engineprofile.MySQL: reasonNoArray, engineprofile.MariaDB: reasonNoArray, engineprofile.SQLite: reasonNoArray}},
+	{feature: "wrapped/json", family: queryGrammarWrapped, excluded: map[string]string{engineprofile.ClickHouse: "The fixture has no ClickHouse JSON value contract."}},
+	{feature: "wrapped/interval", family: queryGrammarWrapped, excluded: map[string]string{engineprofile.MySQL: reasonNoInterval, engineprofile.MariaDB: reasonNoInterval,
+		engineprofile.SQLite: reasonNoInterval, engineprofile.ClickHouse: "The fixture has no ClickHouse interval value contract."}},
+	{feature: "wrapped/uuid", family: queryGrammarWrapped, excluded: map[string]string{engineprofile.MySQL: reasonNoUUID, engineprofile.MariaDB: reasonNoUUID,
+		engineprofile.SQLite: reasonNoUUID, engineprofile.ClickHouse: "The model has no deterministic ClickHouse UUID derivation for nullable input."}},
 	{feature: "wrapped/distinct-alias", family: queryGrammarWrapped, excluded: nil},
+	{feature: queryGrammarOwnLimit, family: queryGrammarWrapped, excluded: nil},
+	{feature: queryGrammarDistinctOn, family: queryGrammarWrapped, excluded: map[string]string{
+		engineprofile.SQLite: "SQLite has no DISTINCT ON.", engineprofile.MySQL: "MySQL has no DISTINCT ON.", engineprofile.MariaDB: "MariaDB has no DISTINCT ON."}},
 	{feature: "wrapped/distinct-ordinal", family: queryGrammarWrapped, excluded: nil},
 	{feature: "wrapped/union", family: queryGrammarWrapped, excluded: nil},
 	{feature: "wrapped/group-alias", family: queryGrammarWrapped, excluded: nil},
@@ -214,7 +224,7 @@ func queryGrammarSupportedOf(engine, prefix string, names []string) []string {
 //
 // Returns string which is the quoted identifier.
 func queryGrammarQuote(engine, name string) string {
-	if mysqlFamily(engine) {
+	if engineprofile.InFamily(engine, engineprofile.MySQL) {
 		return "`" + strings.ReplaceAll(name, "`", "``") + "`"
 	}
 	return `"` + strings.ReplaceAll(name, `"`, `""`) + `"`
@@ -231,7 +241,7 @@ func queryGrammarQuote(engine, name string) string {
 //
 // Returns bool which is true for ClickHouse.
 func queryGrammarFillsDefaults(engine string) bool {
-	return engine == engineClickHouse
+	return engine == engineprofile.ClickHouse
 }
 
 // queryGrammarTotalOverEmptyInput reports an engine that may return a grand total row for
@@ -243,7 +253,7 @@ func queryGrammarFillsDefaults(engine string) bool {
 // table.
 func queryGrammarTotalOverEmptyInput(engine string) bool {
 	switch engine {
-	case enginePostgres, engineTimescale, engineDuckDB, engineMySQL:
+	case engineprofile.Postgres, engineprofile.TimescaleDB, engineprofile.DuckDB, engineprofile.MySQL:
 		return true
 	default:
 		return false

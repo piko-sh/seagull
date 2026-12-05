@@ -21,7 +21,8 @@ package postgres
 import "seagull.sh/seagull/internal/sqlmodel"
 
 // HoldsNullElements reports that an array can hold NULL among its elements, whatever its
-// declared type says: PostgreSQL has no way to declare an array's elements non-null.
+// declared type says, because PostgreSQL has no way to declare an array's elements
+// non-null.
 //
 // Takes sqlType (sqlmodel.SQLType) which is the type asked about.
 //

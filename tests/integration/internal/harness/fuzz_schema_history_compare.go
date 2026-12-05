@@ -329,7 +329,8 @@ func seagullHistoryTable(table *dialect.Table, defaultSchema, namespace, scope s
 }
 
 // seagullHistoryColumns projects replayed columns, leaving out the hidden ones a query
-// cannot select, unless the engine generates them.
+// cannot select, unless the engine generates them, and those the engine gives a table
+// without its catalogue listing them.
 //
 // Takes columns ([]dialect.Column) which are the columns.
 //
@@ -338,7 +339,7 @@ func seagullHistoryColumns(columns []dialect.Column) []fuzzschema.Column {
 	result := make([]fuzzschema.Column, 0, len(columns))
 	for index := range columns {
 		column := &columns[index]
-		if column.Hidden && !column.IsGenerated {
+		if column.Hidden && !column.IsGenerated || column.GeneratedKind == dialect.GeneratedKindEngine {
 			continue
 		}
 		result = append(result, fuzzschema.Column{Name: column.Name, Family: seagullHistoryFamily(column.SQLType, column.ArrayDimensions),

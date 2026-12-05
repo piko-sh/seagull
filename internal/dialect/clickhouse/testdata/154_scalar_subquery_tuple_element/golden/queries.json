@@ -1,0 +1,40 @@
+[
+  {
+    "Command": "one",
+    "Filename": "pairs.sql",
+    "Line": 1,
+    "Name": "FirstNameScalar",
+    "OutputColumns": [
+      {
+        "Name": "first_name",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "text",
+          "EngineName": "String"
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(FirstNameScalar, one)\nSELECT (SELECT p.1 FROM pairs LIMIT 1) AS first_name;",
+    "Template": "SELECT ⟨c0 aliased:(SELECT p.1 FROM pairs LIMIT 1)⟩ AS first_name;"
+  },
+  {
+    "Command": "many",
+    "Filename": "pairs.sql",
+    "Line": 4,
+    "Name": "FirstNameDerived",
+    "OutputColumns": [
+      {
+        "Name": "first_name",
+        "SQLType": {
+          "Category": "text",
+          "EngineName": "String"
+        },
+        "SourceColumn": "first_name"
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(FirstNameDerived, many)\nSELECT first_name FROM (SELECT p.1 AS first_name FROM pairs LIMIT 1);",
+    "Template": "SELECT ⟨c0:first_name⟩ FROM (SELECT p.1 AS first_name FROM pairs LIMIT 1);"
+  }
+]

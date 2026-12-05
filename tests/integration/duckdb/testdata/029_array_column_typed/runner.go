@@ -38,7 +38,7 @@ func main() {
 	}
 	defer conn.Close()
 	ctx := context.Background()
-	if _, err = conn.ExecContext(ctx, `CREATE TABLE tagged (id INTEGER PRIMARY KEY, tags VARCHAR[])`); err != nil {
+	if err = applyCaseMigrations(ctx, conn); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}

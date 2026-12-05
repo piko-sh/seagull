@@ -27,6 +27,12 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "logs"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int",
@@ -38,6 +44,12 @@
       },
       {
         "Name": "message",
+        "Origin": {
+          "Column": "message",
+          "Table": {
+            "Name": "logs"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "varchar",
@@ -49,6 +61,12 @@
       },
       {
         "Name": "created_at",
+        "Origin": {
+          "Column": "created_at",
+          "Table": {
+            "Name": "logs"
+          }
+        },
         "SQLType": {
           "Category": "temporal",
           "EngineName": "datetime",

@@ -1,4 +1,7 @@
 {
+  "count_kept": {
+    "n": 0
+  },
   "count_limit_zero": {
     "n": null
   },
@@ -40,6 +43,18 @@
       "x": 20,
       "y": null,
       "z": null
+    }
+  ],
+  "windows": [
+    {
+      "filtered_x": null,
+      "least_x": 10,
+      "previous_x": null
+    },
+    {
+      "filtered_x": null,
+      "least_x": 10,
+      "previous_x": 10
     }
   ]
 }

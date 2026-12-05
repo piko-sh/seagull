@@ -92,6 +92,17 @@ func run() error {
 	}
 	defer prepared.Close()
 	preparedQueries := db.New(prepared)
+	for _, current := range []*db.Queries{queries, preparedQueries} {
+		asUnsigned, castErr := current.CastUnsigned(ctx, -1)
+		if castErr != nil || asUnsigned.Value != math.MaxUint64 {
+			return fmt.Errorf("unsigned cast of minus one returned %v, %v", asUnsigned, castErr)
+		}
+		const wide = int64(1) << 33
+		sum, sumErr := current.AddStep(ctx, wide)
+		if sumErr != nil || sum.Total != wide+1 {
+			return fmt.Errorf("arithmetic beyond 32 bits returned %v, %v", sum, sumErr)
+		}
+	}
 	again, err := preparedQueries.ReadOptional(ctx, db.ReadOptionalParams{Value: &high})
 	if err != nil || !reflect.DeepEqual(optional, again) {
 		return fmt.Errorf("prepared boundary: %v, %v", again, err)

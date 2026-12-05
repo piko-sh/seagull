@@ -19,14 +19,21 @@
 package postgres
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 
+	"seagull.sh/seagull/internal/dialect"
 	"seagull.sh/seagull/internal/dialect/ast"
+	"seagull.sh/seagull/internal/dialect/dialectkit"
 	"seagull.sh/seagull/internal/sqlmodel"
 )
 
 const (
+	// rowToJSONMaxArguments is the most arguments row_to_json takes, the row and the
+	// pretty-print flag.
+	rowToJSONMaxArguments = 2
+
 	// arrayConstructor is the name the parser gives the call an ARRAY[...] constructor reads
 	// as. ARRAY is a reserved word, so no function of the catalogue has the name, and
 	// PostgreSQL names the column of an unaliased constructor the same.
@@ -59,28 +66,63 @@ var functionResolvers = map[string]func(*sqlmodel.Catalogue, []sqlmodel.SQLType)
 	"json_to_record":           toRecord(false),
 	"jsonb_to_recordset":       toRecord(true),
 	"json_to_recordset":        toRecord(true),
-	"min":                      ignoreCatalogue(resolveIdentityAggregate),
-	"max":                      ignoreCatalogue(resolveIdentityAggregate),
+	"bit_and":                  ignoreCatalogue(resolveBitAggregate),
+	"bit_or":                   ignoreCatalogue(resolveBitAggregate),
+	"bit_xor":                  ignoreCatalogue(resolveBitAggregate),
 	"sum":                      ignoreCatalogue(resolveSum),
 	"avg":                      ignoreCatalogue(resolveAvg),
+	"stddev":                   ignoreCatalogue(resolveDeviation),
+	"stddev_pop":               ignoreCatalogue(resolveDeviation),
+	"stddev_samp":              ignoreCatalogue(resolveDeviation),
+	"variance":                 ignoreCatalogue(resolveDeviation),
+	"var_pop":                  ignoreCatalogue(resolveDeviation),
+	"var_samp":                 ignoreCatalogue(resolveDeviation),
 	"percentile_cont":          ignoreCatalogue(resolvePercentileCont),
 	"percentile_disc":          orderedSetValue(1),
-	"mode":                     orderedSetValue(0),
-	"lag":                      ignoreCatalogue(resolveFirstArgumentType),
-	"lead":                     ignoreCatalogue(resolveFirstArgumentType),
-	"first_value":              ignoreCatalogue(resolveFirstArgumentType),
-	"last_value":               ignoreCatalogue(resolveFirstArgumentType),
+	"lag":                      ignoreCatalogue(resolveShiftedValue),
+	"lead":                     ignoreCatalogue(resolveShiftedValue),
 	"nth_value":                ignoreCatalogue(resolveFirstArgumentType),
 	"nullif":                   ignoreCatalogue(resolveFirstArgumentType),
 	"pg_typeof": func(*sqlmodel.Catalogue, []sqlmodel.SQLType) (*ast.FunctionResolution, error) {
 		return resolvePgTypeof()
 	},
-	"enum_first": resolveEnumLabel,
-	"enum_last":  resolveEnumLabel,
-	"enum_range": resolveEnumRange,
-	"lower":      ignoreCatalogue(resolveRangeBound),
-	"upper":      ignoreCatalogue(resolveRangeBound),
-	"range_agg":  ignoreCatalogue(resolveRangeAggregate),
+	"enum_first":  resolveEnumLabel,
+	"enum_last":   resolveEnumLabel,
+	"enum_range":  resolveEnumRange,
+	"lower":       resolveRangeBound,
+	"upper":       resolveRangeBound,
+	"range_agg":   resolveRangeAggregate,
+	"row_to_json": ignoreCatalogue(resolveRowToJSON),
+}
+
+// resolveRowToJSON types row_to_json as json, and refuses a value that is not a row, as
+// PostgreSQL and CockroachDB refuse row_to_json(integer) (42883). A text value, which a
+// quoted literal may also be, and a value of unknown type are left to the engine.
+//
+// Takes argumentTypes ([]sqlmodel.SQLType) which is the call's argument types.
+//
+// Returns *ast.FunctionResolution which describes the json result, or nil when the call
+// does not pass one or two arguments.
+// Returns error which wraps dialect.ErrArgumentsRefused for a value that is not a row.
+func resolveRowToJSON(argumentTypes []sqlmodel.SQLType) (*ast.FunctionResolution, error) {
+	if len(argumentTypes) == 0 || len(argumentTypes) > rowToJSONMaxArguments {
+		return nil, nil
+	}
+	switch argumentTypes[0].Category {
+	case sqlmodel.TypeCategoryComposite, sqlmodel.TypeCategoryUnknown, sqlmodel.TypeCategoryText:
+	default:
+		return nil, fmt.Errorf("%w: function row_to_json(%s) does not exist; it takes a row", dialect.ErrArgumentsRefused,
+			argumentTypes[0].EngineName)
+	}
+	return &ast.FunctionResolution{
+		ReturnType:        sqlmodel.NewSQLType(sqlmodel.TypeCategoryJSON, "json"),
+		NullableBehaviour: sqlmodel.FunctionNullableReturnsNullOnNull,
+		NullingArgument:   0,
+		DataAccess:        sqlmodel.DataAccessReadOnly,
+		IsAggregate:       false,
+		ReturnsSet:        false,
+		ElementsKnown:     false,
+	}, nil
 }
 
 // resolveCommonArgument returns the signature of COALESCE, GREATEST or LEAST, typed by
@@ -138,8 +180,8 @@ func resolveArrayAgg(argumentTypes []sqlmodel.SQLType) (*ast.FunctionResolution,
 // resolveArrayConstructor types an ARRAY constructor from its elements and their
 // nullability.
 //
-// The array itself is never NULL. Element nullability follows its inputs; incompatible or
-// wholly unknown elements yield an unknown type.
+// The array itself is never NULL. Element nullability follows its inputs, and
+// incompatible or wholly unknown elements yield an unknown type.
 //
 // Takes argumentTypes ([]sqlmodel.SQLType) which is the types of the elements.
 //
@@ -162,9 +204,9 @@ func resolveArrayConstructor(argumentTypes []sqlmodel.SQLType) *ast.FunctionReso
 	}
 }
 
-// commonElementType returns the type an array constructor's elements meet in: the type of
-// every element of known type when they share it, the wider of two integers, and numeric
-// or float8 where integers, decimals and floats meet.
+// commonElementType returns the type an array constructor's elements meet in. This is the
+// type of every element of known type when they share it, the wider of two integers, and
+// numeric or float8 where integers, decimals and floats meet.
 //
 // Takes elements ([]sqlmodel.SQLType) which are the elements' types.
 //
@@ -335,34 +377,11 @@ func resolveToRecord(returnsSet bool) (*ast.FunctionResolution, error) {
 	}, nil
 }
 
-// resolveIdentityAggregate returns the signature for MIN and MAX whose return type
-// matches the first argument's type.
+// resolveFirstArgumentType infers the signature of a nullable function whose result
+// follows its first argument.
 //
-// Takes argumentTypes ([]sqlmodel.SQLType) which is the call's argument types.
-//
-// Returns *ast.FunctionResolution which is the resolved signature, or nil when no
-// argument was provided.
-// Returns error when resolution fails.
-func resolveIdentityAggregate(argumentTypes []sqlmodel.SQLType) (*ast.FunctionResolution, error) {
-	if len(argumentTypes) < 1 {
-		return nil, nil
-	}
-
-	return &ast.FunctionResolution{
-		ReturnType:        argumentTypes[0],
-		NullableBehaviour: sqlmodel.FunctionNullableCalledOnNull,
-		NullingArgument:   0,
-		IsAggregate:       true,
-		DataAccess:        sqlmodel.DataAccessReadOnly,
-		ReturnsSet:        false,
-		ElementsKnown:     false,
-	}, nil
-}
-
-// resolveFirstArgumentType returns the signature of a function whose result has the type
-// of its first argument: the window value functions lag, lead, first_value, last_value
-// and nth_value, and nullif. The result may be NULL whatever the arguments, as when lag
-// runs off the start of its partition.
+// This covers lag, lead, nth_value and nullif. For nullif either argument can supply the
+// type of a placeholder in the other.
 //
 // Takes argumentTypes ([]sqlmodel.SQLType) which is the call's argument types.
 //
@@ -385,8 +404,26 @@ func resolveFirstArgumentType(argumentTypes []sqlmodel.SQLType) (*ast.FunctionRe
 	}, nil
 }
 
+// resolveShiftedValue types lag and lead by their value argument. The result is NULL
+// unless the call passes a default, which PostgreSQL returns past the partition's edge,
+// and then only when an argument is NULL (verified on PostgreSQL 18 and CockroachDB).
+//
+// Takes argumentTypes ([]sqlmodel.SQLType) which is the call's argument types.
+//
+// Returns *ast.FunctionResolution which types the call, or nil without arguments.
+// Returns error which is always nil.
+func resolveShiftedValue(argumentTypes []sqlmodel.SQLType) (*ast.FunctionResolution, error) {
+	resolution, err := resolveFirstArgumentType(argumentTypes)
+	if resolution != nil {
+		resolution.NullableBehaviour = sqlmodel.FunctionNullableNullWithoutArgument
+		resolution.NullingArgument = dialectkit.ShiftedValueDefaultArgument
+	}
+	return resolution, err
+}
+
 // resolveSum returns the SUM signature, widening small integers to int8 and other
-// numerics to numeric or float8 per Postgres rules, and summing intervals to an interval.
+// integers and exact numbers to numeric per Postgres rules, keeping a float4 or float8 as
+// it is, and summing intervals to an interval.
 //
 // Takes argumentTypes ([]sqlmodel.SQLType) which is the call's argument types.
 //
@@ -411,7 +448,8 @@ func resolveSum(argumentTypes []sqlmodel.SQLType) (*ast.FunctionResolution, erro
 			returnType = sqlmodel.NewSQLType(sqlmodel.TypeCategoryDecimal, typeNameNumeric)
 		}
 	case argumentType.Category == sqlmodel.TypeCategoryFloat:
-		returnType = typeFloat8
+		returnType = argumentType
+		returnType.Nullable = false
 	default:
 		returnType = sqlmodel.NewSQLType(sqlmodel.TypeCategoryDecimal, typeNameNumeric)
 	}
@@ -425,6 +463,68 @@ func resolveSum(argumentTypes []sqlmodel.SQLType) (*ast.FunctionResolution, erro
 		ReturnsSet:        false,
 		ElementsKnown:     false,
 	}, nil
+}
+
+// resolveBitAggregate returns the signature of bit_and, bit_or or bit_xor, which combine
+// integers or bit strings into a value of their argument's type and are NULL over no rows
+// or only NULLs.
+//
+// Takes argumentTypes ([]sqlmodel.SQLType) which is the call's argument types.
+//
+// Returns *ast.FunctionResolution which is the resolved signature, or nil when the
+// argument is neither an integer nor a bit string.
+// Returns error which is always nil.
+func resolveBitAggregate(argumentTypes []sqlmodel.SQLType) (*ast.FunctionResolution, error) {
+	if len(argumentTypes) < 1 {
+		return nil, nil
+	}
+	argumentType := argumentTypes[0]
+	if argumentType.Category != sqlmodel.TypeCategoryInteger && !isBitString(argumentType) {
+		return nil, nil
+	}
+	return aggregateResolution(argumentType), nil
+}
+
+// resolveDeviation returns the signature of the standard deviation and variance
+// aggregates. The result is a float8 over floating-point values and a numeric over any
+// other number.
+//
+// Takes argumentTypes ([]sqlmodel.SQLType) which is the call's argument types.
+//
+// Returns *ast.FunctionResolution which is the resolved signature, or nil when no
+// argument was provided.
+// Returns error which is always nil.
+func resolveDeviation(argumentTypes []sqlmodel.SQLType) (*ast.FunctionResolution, error) {
+	if len(argumentTypes) < 1 {
+		return nil, nil
+	}
+	returnType := sqlmodel.NewSQLType(sqlmodel.TypeCategoryDecimal, typeNameNumeric)
+	if argumentTypes[0].Category == sqlmodel.TypeCategoryFloat {
+		returnType = typeFloat8
+	}
+	return &ast.FunctionResolution{
+		ReturnType:        returnType,
+		NullableBehaviour: sqlmodel.FunctionNullableCalledOnNull,
+		NullingArgument:   0,
+		IsAggregate:       true,
+		DataAccess:        sqlmodel.DataAccessReadOnly,
+		ReturnsSet:        false,
+		ElementsKnown:     false,
+	}, nil
+}
+
+// isBitString reports whether a type is a bit string, bit or varbit.
+//
+// Takes sqlType (sqlmodel.SQLType) which is the type to test.
+//
+// Returns bool which is true for bit and varbit.
+func isBitString(sqlType sqlmodel.SQLType) bool {
+	switch strings.ToLower(sqlType.EngineName) {
+	case "bit", "varbit", "bit varying":
+		return true
+	default:
+		return false
+	}
 }
 
 // resolveAvg returns the AVG signature, producing an interval for intervals, float8 for
@@ -465,7 +565,7 @@ func resolveAvg(argumentTypes []sqlmodel.SQLType) (*ast.FunctionResolution, erro
 
 // resolvePercentileCont returns the signature of percentile_cont, an ordered-set
 // aggregate whose arguments are its fraction and then the value its WITHIN GROUP clause
-// sorts: it interpolates an interval between intervals and a float8 between any other
+// sorts. It interpolates an interval between intervals and a float8 between any other
 // values, and gives an array of them when the fraction is an array of fractions.
 //
 // Takes argumentTypes ([]sqlmodel.SQLType) which is the call's argument types.
@@ -481,13 +581,12 @@ func resolvePercentileCont(argumentTypes []sqlmodel.SQLType) (*ast.FunctionResol
 	if argumentTypes[1].Temporal == sqlmodel.TemporalKindInterval {
 		interpolated = argumentTypes[1]
 	}
-	return orderedSetResolution(perFraction(argumentTypes[0], interpolated)), nil
+	return aggregateResolution(perFraction(argumentTypes[0], interpolated)), nil
 }
 
-// resolveOrderedSetValue returns the signature of an ordered-set aggregate that picks one
-// of the values its WITHIN GROUP clause sorts, percentile_disc or mode, which therefore
-// has their type; percentile_disc gives an array of them when its fraction is an array of
-// fractions.
+// resolveOrderedSetValue returns the signature of percentile_disc, an ordered-set
+// aggregate that picks one of the values its WITHIN GROUP clause sorts and therefore has
+// their type, or an array of them when its fraction is an array of fractions.
 //
 // Takes argumentTypes ([]sqlmodel.SQLType) which is the call's argument types.
 // Takes valueIndex (int) which is the position of the sorted value among them.
@@ -501,12 +600,12 @@ func resolveOrderedSetValue(argumentTypes []sqlmodel.SQLType, valueIndex int) (*
 		return nil, nil
 	}
 	if valueIndex == 0 {
-		return orderedSetResolution(argumentTypes[0]), nil
+		return aggregateResolution(argumentTypes[0]), nil
 	}
-	return orderedSetResolution(perFraction(argumentTypes[0], argumentTypes[valueIndex])), nil
+	return aggregateResolution(perFraction(argumentTypes[0], argumentTypes[valueIndex])), nil
 }
 
-// perFraction returns the type of a percentile: the value's type for one fraction, and an
+// perFraction returns the type of a percentile, the value's type for one fraction and an
 // array of it for an array of fractions.
 //
 // Takes fraction (sqlmodel.SQLType) which is the type of the fraction argument.
@@ -520,13 +619,13 @@ func perFraction(fraction, value sqlmodel.SQLType) sqlmodel.SQLType {
 	return value
 }
 
-// orderedSetResolution returns the resolution of an ordered-set aggregate: NULL when its
-// group has no row, and reading no data.
+// aggregateResolution returns the resolution of an aggregate that is NULL when its group
+// has no row, and reads no data.
 //
 // Takes returnType (sqlmodel.SQLType) which is the aggregate's result type.
 //
 // Returns *ast.FunctionResolution which is the resolution.
-func orderedSetResolution(returnType sqlmodel.SQLType) *ast.FunctionResolution {
+func aggregateResolution(returnType sqlmodel.SQLType) *ast.FunctionResolution {
 	return &ast.FunctionResolution{
 		ReturnType:        returnType,
 		NullableBehaviour: sqlmodel.FunctionNullableCalledOnNull,

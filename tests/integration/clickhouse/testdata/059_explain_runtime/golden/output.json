@@ -1,4 +1,4 @@
 {
-  "mentions_expression": true,
+  "mentions_read_step": true,
   "non_empty": true
 }

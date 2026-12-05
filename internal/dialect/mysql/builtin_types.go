@@ -52,10 +52,10 @@ const (
 	widthDouble = 64
 
 	// maxFloatPrecision is the most bits of precision FLOAT(p) keeps a single-precision
-	// FLOAT for; a larger p makes the type a DOUBLE.
+	// FLOAT for. A larger p makes the type a DOUBLE.
 	maxFloatPrecision = 24
 
-	// maxDoublePrecision is the most bits of precision FLOAT(p) takes; MySQL refuses a
+	// maxDoublePrecision is the most bits of precision FLOAT(p) takes, and MySQL refuses a
 	// larger p.
 	maxDoublePrecision = 53
 )
@@ -66,87 +66,60 @@ var (
 
 	// builtinTypeMap maps lowercase MySQL type names to their structured SQLType
 	// descriptors. FLOAT4 and FLOAT8 are MySQL's synonyms for FLOAT and DOUBLE.
-	builtinTypeMap = map[string]sqlmodel.SQLType{
-		// Signed integer types
-		"tinyint":            sqlmodel.NewIntegerType("tinyint", widthTinyint, false),
-		"smallint":           sqlmodel.NewIntegerType("smallint", widthSmallint, false),
-		"mediumint":          sqlmodel.NewIntegerType("mediumint", widthMediumint, false),
-		"int":                sqlmodel.NewIntegerType("int", widthInt, false),
-		"integer":            sqlmodel.NewIntegerType("int", widthInt, false),
-		"bigint":             sqlmodel.NewIntegerType("bigint", widthBigint, false),
-		"int1":               sqlmodel.NewIntegerType("tinyint", widthTinyint, false),
-		"int1 unsigned":      sqlmodel.NewIntegerType("tinyint unsigned", widthTinyint, true),
-		"int2":               sqlmodel.NewIntegerType("smallint", widthSmallint, false),
-		"int2 unsigned":      sqlmodel.NewIntegerType("smallint unsigned", widthSmallint, true),
-		"int3":               sqlmodel.NewIntegerType("mediumint", widthMediumint, false),
-		"int3 unsigned":      sqlmodel.NewIntegerType("mediumint unsigned", widthMediumint, true),
-		"middleint":          sqlmodel.NewIntegerType("mediumint", widthMediumint, false),
-		"middleint unsigned": sqlmodel.NewIntegerType("mediumint unsigned", widthMediumint, true),
-		"int4":               sqlmodel.NewIntegerType("int", widthInt, false),
-		"int4 unsigned":      sqlmodel.NewIntegerType("int unsigned", widthInt, true),
-		"int8":               sqlmodel.NewIntegerType("bigint", widthBigint, false),
-		"int8 unsigned":      sqlmodel.NewIntegerType("bigint unsigned", widthBigint, true),
-		// Unsigned integer types
-		"tinyint unsigned":   sqlmodel.NewIntegerType("tinyint unsigned", widthTinyint, true),
-		"smallint unsigned":  sqlmodel.NewIntegerType("smallint unsigned", widthSmallint, true),
-		"mediumint unsigned": sqlmodel.NewIntegerType("mediumint unsigned", widthMediumint, true),
-		"int unsigned":       sqlmodel.NewIntegerType("int unsigned", widthInt, true),
-		"integer unsigned":   sqlmodel.NewIntegerType("int unsigned", widthInt, true),
-		"bigint unsigned":    sqlmodel.NewIntegerType("bigint unsigned", widthBigint, true),
-		// Float types
-		"float":            sqlmodel.NewFloatType("float", widthFloat),
-		"double":           sqlmodel.NewFloatType("double", widthDouble),
-		"double precision": sqlmodel.NewFloatType("double", widthDouble),
-		"real":             sqlmodel.NewFloatType("double", widthDouble),
-		"float4":           sqlmodel.NewFloatType("float", widthFloat),
-		"float8":           sqlmodel.NewFloatType("double", widthDouble),
-		// Decimal types
-		"decimal": sqlmodel.NewSQLType(sqlmodel.TypeCategoryDecimal, "decimal"),
-		"dec":     sqlmodel.NewSQLType(sqlmodel.TypeCategoryDecimal, "decimal"),
-		"numeric": sqlmodel.NewSQLType(sqlmodel.TypeCategoryDecimal, "decimal"),
-		"fixed":   sqlmodel.NewSQLType(sqlmodel.TypeCategoryDecimal, "decimal"),
-		// Boolean
-		"boolean": sqlmodel.NewSQLType(sqlmodel.TypeCategoryBoolean, "tinyint"),
-		"bool":    sqlmodel.NewSQLType(sqlmodel.TypeCategoryBoolean, "tinyint"),
-		// Text types
-		"char":       sqlmodel.NewSQLType(sqlmodel.TypeCategoryText, "char"),
-		"varchar":    sqlmodel.NewSQLType(sqlmodel.TypeCategoryText, "varchar"),
-		"tinytext":   sqlmodel.NewSQLType(sqlmodel.TypeCategoryText, "tinytext"),
-		"text":       sqlmodel.NewSQLType(sqlmodel.TypeCategoryText, "text"),
-		"mediumtext": sqlmodel.NewSQLType(sqlmodel.TypeCategoryText, "mediumtext"),
-		"longtext":   sqlmodel.NewSQLType(sqlmodel.TypeCategoryText, "longtext"),
-		// Binary types
-		"binary":     sqlmodel.NewSQLType(sqlmodel.TypeCategoryBinary, "binary"),
-		"varbinary":  sqlmodel.NewSQLType(sqlmodel.TypeCategoryBinary, "varbinary"),
-		"tinyblob":   sqlmodel.NewSQLType(sqlmodel.TypeCategoryBinary, "tinyblob"),
-		"blob":       sqlmodel.NewSQLType(sqlmodel.TypeCategoryBinary, "blob"),
-		"mediumblob": sqlmodel.NewSQLType(sqlmodel.TypeCategoryBinary, "mediumblob"),
-		"longblob":   sqlmodel.NewSQLType(sqlmodel.TypeCategoryBinary, "longblob"),
-		// Temporal types
-		"date":      sqlmodel.NewTemporalType("date", sqlmodel.TemporalKindDate, false),
-		"time":      sqlmodel.NewTemporalType("time", sqlmodel.TemporalKindTime, false),
-		"datetime":  sqlmodel.NewTemporalType("datetime", sqlmodel.TemporalKindTimestamp, false),
-		"timestamp": sqlmodel.NewTemporalType("timestamp", sqlmodel.TemporalKindTimestamp, true),
-		"year":      sqlmodel.NewIntegerType("year", widthSmallint, false),
-		// JSON
-		"json": sqlmodel.NewSQLType(sqlmodel.TypeCategoryJSON, "json"),
-		// Geometric types
-		"geometry":           sqlmodel.NewSQLType(sqlmodel.TypeCategoryGeometric, "geometry"),
-		"point":              sqlmodel.NewSQLType(sqlmodel.TypeCategoryGeometric, "point"),
-		"linestring":         sqlmodel.NewSQLType(sqlmodel.TypeCategoryGeometric, "linestring"),
-		"polygon":            sqlmodel.NewSQLType(sqlmodel.TypeCategoryGeometric, "polygon"),
-		"multipoint":         sqlmodel.NewSQLType(sqlmodel.TypeCategoryGeometric, "multipoint"),
-		"multilinestring":    sqlmodel.NewSQLType(sqlmodel.TypeCategoryGeometric, "multilinestring"),
-		"multipolygon":       sqlmodel.NewSQLType(sqlmodel.TypeCategoryGeometric, "multipolygon"),
-		"geometrycollection": sqlmodel.NewSQLType(sqlmodel.TypeCategoryGeometric, "geometrycollection"),
-		// Other types
-		"enum": sqlmodel.NewSQLType(sqlmodel.TypeCategoryEnum, "enum"),
-		"set":  sqlmodel.NewSQLType(sqlmodel.TypeCategoryText, "set"),
-		"bit":  sqlmodel.NewSQLType(sqlmodel.TypeCategoryBinary, "bit"),
-	}
+	builtinTypeMap = builtinTypes()
 )
 
-// typeResolver resolves type names: through the dialect's hooks, most recently added
+// builtinTypes builds the MySQL builtin type catalogue.
+//
+// Returns map[string]sqlmodel.SQLType which maps each spelling to its normalised type.
+func builtinTypes() map[string]sqlmodel.SQLType {
+	types := dialectkit.BuiltinTypes([]dialectkit.BuiltinTypeGroup{
+		{Type: dialectkit.Integers(widthTinyint, false), Names: [][]string{{"tinyint", "int1"}}},
+		{Type: dialectkit.Integers(widthSmallint, false), Names: [][]string{{"smallint", "int2"}, {"year"}}},
+		{Type: dialectkit.Integers(widthMediumint, false), Names: [][]string{{"mediumint", "int3", "middleint"}}},
+		{Type: dialectkit.Integers(widthInt, false), Names: [][]string{{"int", "integer", "int4"}}},
+		{Type: dialectkit.Integers(widthBigint, false), Names: [][]string{{"bigint", "int8"}}},
+		{Type: dialectkit.Integers(widthTinyint, true), Names: [][]string{{"tinyint unsigned", "int1 unsigned"}}},
+		{Type: dialectkit.Integers(widthSmallint, true), Names: [][]string{
+			{"smallint unsigned", "int2 unsigned"},
+		}},
+		{Type: dialectkit.Integers(widthMediumint, true), Names: [][]string{
+			{"mediumint unsigned", "int3 unsigned", "middleint unsigned"},
+		}},
+		{Type: dialectkit.Integers(widthInt, true), Names: [][]string{
+			{"int unsigned", "int4 unsigned", "integer unsigned"},
+		}},
+		{Type: dialectkit.Integers(widthBigint, true), Names: [][]string{{"bigint unsigned", "int8 unsigned"}}},
+		{Type: dialectkit.Floats(widthFloat), Names: [][]string{{"float", "float4"}}},
+		{Type: dialectkit.Floats(widthDouble), Names: [][]string{
+			{"double", "double precision", "real", "float8"},
+		}},
+		{Type: dialectkit.TypesOf(sqlmodel.TypeCategoryDecimal), Names: [][]string{
+			{"decimal", "dec", "numeric", "fixed"},
+		}},
+		{Type: dialectkit.TypesOf(sqlmodel.TypeCategoryText), Names: [][]string{
+			{"char"}, {"varchar"}, {"tinytext"}, {"text"}, {"mediumtext"}, {"longtext"}, {"set"},
+		}},
+		{Type: dialectkit.TypesOf(sqlmodel.TypeCategoryBinary), Names: [][]string{
+			{"binary"}, {"varbinary"}, {"tinyblob"}, {"blob"}, {"mediumblob"}, {"longblob"}, {"bit"},
+		}},
+		{Type: dialectkit.TemporalTypes(sqlmodel.TemporalKindDate, false), Names: [][]string{{"date"}}},
+		{Type: dialectkit.TemporalTypes(sqlmodel.TemporalKindTime, false), Names: [][]string{{"time"}}},
+		{Type: dialectkit.TemporalTypes(sqlmodel.TemporalKindTimestamp, false), Names: [][]string{{"datetime"}}},
+		{Type: dialectkit.TemporalTypes(sqlmodel.TemporalKindTimestamp, true), Names: [][]string{{"timestamp"}}},
+		{Type: dialectkit.TypesOf(sqlmodel.TypeCategoryJSON), Names: [][]string{{"json"}}},
+		{Type: dialectkit.TypesOf(sqlmodel.TypeCategoryGeometric), Names: [][]string{
+			{"geometry"}, {"point"}, {"linestring"}, {"polygon"}, {"multipoint"}, {"multilinestring"},
+			{"multipolygon"}, {"geometrycollection"},
+		}},
+		{Type: dialectkit.TypesOf(sqlmodel.TypeCategoryEnum), Names: [][]string{{"enum"}}},
+	})
+	types["boolean"] = sqlmodel.NewSQLType(sqlmodel.TypeCategoryBoolean, "tinyint")
+	types["bool"] = sqlmodel.NewSQLType(sqlmodel.TypeCategoryBoolean, "tinyint")
+	return types
+}
+
+// typeResolver resolves type names through the dialect's hooks, most recently added
 // first, then its extra types, then the built-in MySQL types. A nil typeResolver resolves
 // through the built-in types alone.
 type typeResolver struct {
@@ -154,18 +127,40 @@ type typeResolver struct {
 	extraTypes map[string]sqlmodel.SQLType
 
 	// hooks holds the type normaliser hooks in registration order.
-	hooks []func(string, []int) *sqlmodel.SQLType
+	hooks dialectkit.NormaliserHooks
+
+	// ranges holds the limits on type modifiers where the flavour differs from MySQL.
+	ranges TypeModifierRanges
 }
 
 // newTypeResolver returns a typeResolver over the dialect's hooks and extra types.
 //
-// Takes hooks ([]func(string, []int) *sqlmodel.SQLType) which are the hooks in
-// registration order.
+// Takes hooks (dialectkit.NormaliserHooks) which are the hooks in registration order.
 // Takes extraTypes (map[string]sqlmodel.SQLType) which are keyed by lower-cased name.
 //
 // Returns *typeResolver which resolves type names.
-func newTypeResolver(hooks []func(string, []int) *sqlmodel.SQLType, extraTypes map[string]sqlmodel.SQLType) *typeResolver {
-	return &typeResolver{extraTypes: extraTypes, hooks: hooks}
+func newTypeResolver(hooks dialectkit.NormaliserHooks, extraTypes map[string]sqlmodel.SQLType) *typeResolver {
+	return &typeResolver{extraTypes: extraTypes, hooks: hooks, ranges: TypeModifierRanges{}}
+}
+
+// withRanges sets the limits on type modifiers the resolver reports.
+//
+// Takes ranges (TypeModifierRanges) which are the flavour's limits.
+//
+// Returns *typeResolver which is the resolver, for chaining.
+func (r *typeResolver) withRanges(ranges TypeModifierRanges) *typeResolver {
+	r.ranges = ranges
+	return r
+}
+
+// modifierRanges returns the limits on type modifiers, MySQL's for a nil resolver.
+//
+// Returns TypeModifierRanges which are the limits.
+func (r *typeResolver) modifierRanges() TypeModifierRanges {
+	if r == nil {
+		return TypeModifierRanges{}
+	}
+	return r.ranges
 }
 
 // normalise resolves a raw SQL type name to a structured SQLType. A FLOAT given a
@@ -181,9 +176,8 @@ func (r *typeResolver) normalise(name string, modifiers ...int) sqlmodel.SQLType
 	lowered := strings.ToLower(strings.TrimSpace(name))
 
 	if r != nil {
-		if resolved, answered := dialectkit.FirstHookAnswer(r.hooks,
-			func(hook func(string, []int) *sqlmodel.SQLType) *sqlmodel.SQLType { return hook(lowered, modifiers) }); answered {
-			return resolved
+		if resolved := r.hooks.Resolve(lowered, modifiers); resolved != nil {
+			return *resolved
 		}
 	}
 
@@ -207,7 +201,7 @@ func (r *typeResolver) normalise(name string, modifiers ...int) sqlmodel.SQLType
 	return sqlmodel.NewSQLType(sqlmodel.TypeCategoryUnknown, lowered)
 }
 
-// normaliseWritten resolves a type name that may carry its modifiers written in it: a
+// normaliseWritten resolves a type name that may carry its modifiers written in it. A
 // list of one to maxTypeModifiers numbers at the end of the name, as in decimal(10,2) or
 // varchar(20), is read as the type's modifiers, and any other name is resolved whole.
 //
@@ -216,6 +210,11 @@ func (r *typeResolver) normalise(name string, modifiers ...int) sqlmodel.SQLType
 // Returns sqlmodel.SQLType which is the resolved type, as normalise gives it.
 func (r *typeResolver) normaliseWritten(name string) sqlmodel.SQLType {
 	if base, written, found := splitTypeModifiers(name); found {
+		if r != nil {
+			if result := r.hooks.Resolve(strings.ToLower(strings.TrimSpace(name)), nil); result != nil {
+				return *result
+			}
+		}
 		return r.normalise(base, written...)
 	}
 	return r.normalise(name)
@@ -282,9 +281,10 @@ func applyModifiers(sqlType *sqlmodel.SQLType, modifiers []int) {
 	}
 }
 
-// floatTypeForPrecision names the type FLOAT(p) makes, as MySQL and MariaDB do: a FLOAT
-// for a precision of at most maxFloatPrecision bits and a DOUBLE past it. FLOAT(M, D),
-// which gives a scale too, and every other type keep their names.
+// floatTypeForPrecision names the type FLOAT(p) makes as MySQL and MariaDB do, a FLOAT
+// for a precision of at most maxFloatPrecision bits and a DOUBLE past it.
+//
+// FLOAT(M, D), which gives a scale too, and every other type keep their names.
 //
 // Takes lowered (string) which is the lower-cased type name, ending in unsigned when the
 // type is declared UNSIGNED.
@@ -299,17 +299,6 @@ func floatTypeForPrecision(lowered string, modifiers []int) string {
 		return "double unsigned"
 	}
 	return "double"
-}
-
-// floatPrecisionRefused reports whether a type is FLOAT(p) with a precision MySQL and
-// MariaDB refuse: more than maxDoublePrecision bits.
-//
-// Takes lowered (string) which is the lower-cased type name.
-// Takes modifiers ([]int) which are the type's modifiers.
-//
-// Returns bool which is true for FLOAT(p) or FLOAT4(p) with p past maxDoublePrecision.
-func floatPrecisionRefused(lowered string, modifiers []int) bool {
-	return namesFloat(lowered) && len(modifiers) == 1 && modifiers[0] > maxDoublePrecision
 }
 
 // namesFloat reports whether a lower-cased type name is FLOAT or its synonym FLOAT4, with
@@ -365,7 +354,7 @@ func splitTypeModifiers(name string) (string, []int, bool) {
 	}
 	modifiers := make([]int, 0, len(parts))
 	for _, part := range parts {
-		modifier, isModifier := lexicalRules.Numbers.TypeModifierMagnitude(strings.TrimSpace(part))
+		modifier, isModifier := numberRules.TypeModifierMagnitude(strings.TrimSpace(part))
 		if !isModifier {
 			return "", nil, false
 		}

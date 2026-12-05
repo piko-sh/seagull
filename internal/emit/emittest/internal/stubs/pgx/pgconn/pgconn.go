@@ -17,10 +17,10 @@
 // strip others of their rights and dignity.
 
 // Package pgconn stands in for github.com/jackc/pgx/v5/pgconn in the runtime lane of
-// emittest: it declares the command tag generated pgx code returns, and nothing else.
+// emittest. It declares the command tag generated pgx code returns, and nothing else.
 package pgconn
 
-// CommandTag is the result of a statement: here only the number of rows it changed.
+// CommandTag is the result of a statement, here only the number of rows it changed.
 type CommandTag struct {
 	// rows is the number of rows the statement changed.
 	rows int64

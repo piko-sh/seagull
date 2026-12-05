@@ -7,6 +7,12 @@
     "OutputColumns": [
       {
         "Name": "d",
+        "Origin": {
+          "Column": "d",
+          "Table": {
+            "Name": "t"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int",
@@ -18,6 +24,12 @@
       },
       {
         "Name": "c",
+        "Origin": {
+          "Column": "c",
+          "Table": {
+            "Name": "t"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "varchar",
@@ -30,6 +42,12 @@
       {
         "Name": "z",
         "Nullable": true,
+        "Origin": {
+          "Column": "z",
+          "Table": {
+            "Name": "t"
+          }
+        },
         "SQLType": {
           "Category": "temporal",
           "EngineName": "datetime",
@@ -41,6 +59,12 @@
       },
       {
         "Name": "a",
+        "Origin": {
+          "Column": "a",
+          "Table": {
+            "Name": "t"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int",
@@ -52,6 +76,12 @@
       },
       {
         "Name": "m",
+        "Origin": {
+          "Column": "m",
+          "Table": {
+            "Name": "t"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "bigint",
@@ -63,6 +93,12 @@
       },
       {
         "Name": "b2",
+        "Origin": {
+          "Column": "b2",
+          "Table": {
+            "Name": "t"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "bigint",
@@ -85,6 +121,12 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "users_copy"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "bigint",
@@ -96,6 +138,12 @@
       },
       {
         "Name": "name",
+        "Origin": {
+          "Column": "name",
+          "Table": {
+            "Name": "users_copy"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "varchar",
@@ -108,6 +156,12 @@
       {
         "Name": "bio",
         "Nullable": true,
+        "Origin": {
+          "Column": "bio",
+          "Table": {
+            "Name": "users_copy"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -118,6 +172,12 @@
       },
       {
         "Name": "other_id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "users_copy_parenthesised"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "bigint",
@@ -140,6 +200,12 @@
     "OutputColumns": [
       {
         "Name": "left_id",
+        "Origin": {
+          "Column": "left_id",
+          "Table": {
+            "Name": "pairs"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int",
@@ -151,6 +217,12 @@
       },
       {
         "Name": "right_id",
+        "Origin": {
+          "Column": "right_id",
+          "Table": {
+            "Name": "pairs"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int",
@@ -162,6 +234,12 @@
       },
       {
         "Name": "later_left_id",
+        "Origin": {
+          "Column": "left_id",
+          "Table": {
+            "Name": "later_pairs"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int",
@@ -174,6 +252,12 @@
       {
         "Name": "later_right_id",
         "Nullable": true,
+        "Origin": {
+          "Column": "right_id",
+          "Table": {
+            "Name": "later_pairs"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int",
@@ -196,6 +280,12 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "new_name"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int",
@@ -208,6 +298,12 @@
       {
         "Name": "label",
         "Nullable": true,
+        "Origin": {
+          "Column": "label",
+          "Table": {
+            "Name": "new_view"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -229,6 +325,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "moved",
+            "Schema": "archive"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int",

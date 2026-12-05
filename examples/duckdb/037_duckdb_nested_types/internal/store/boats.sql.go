@@ -28,12 +28,16 @@ func (queries *Queries) BoatSummaries(ctx context.Context) ([]BoatSummariesRow, 
 	}
 	defer rows.Close()
 	var results []BoatSummariesRow
-	for rows.Next() {
+	if rows.Next() {
 		var row BoatSummariesRow
-		if err := rows.Scan(&row.Name, &row.Skipper, &row.CrewSize, sglScanDriverComposite(&row.Months), &row.AugustFee); err != nil {
-			return nil, err
+		scanArgs := []any{&row.Name, &row.Skipper, &row.CrewSize, sglScanDuckDBValue(&row.Months, sglDuckDBList(sglDuckDBScalar[string])), &row.AugustFee}
+		for more := true; more; more = rows.Next() {
+			row = BoatSummariesRow{}
+			if err := rows.Scan(scanArgs...); err != nil {
+				return nil, err
+			}
+			results = append(results, row)
 		}
-		results = append(results, row)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -90,12 +94,20 @@ func (queries *Queries) ListBoats(ctx context.Context) ([]ListBoatsRow, error) {
 	}
 	defer rows.Close()
 	var results []ListBoatsRow
-	for rows.Next() {
+	if rows.Next() {
 		var row ListBoatsRow
-		if err := rows.Scan(&row.ID, &row.Name, sglScanDriverComposite(&row.Berth), sglScanDriverComposite(&row.Crew), sglScanDriverComposite(&row.Route), sglScanDriverComposite(&row.Fees), &row.Contact); err != nil {
-			return nil, err
+		scanArgs := []any{&row.ID, &row.Name, sglScanDuckDBValue(&row.Berth, sglDuckDBStruct(func(out *BoatsBerth, fields map[string]any) bool {
+			return sglDuckDBField(fields, "pontoon", &out.Pontoon, sglDuckDBOptional(sglDuckDBScalar[string])) && sglDuckDBField(fields, "number", &out.Number, sglDuckDBOptional(sglDuckDBScalar[int32]))
+		})), sglScanDuckDBValue(&row.Crew, sglDuckDBList(sglDuckDBScalar[string])), sglScanDuckDBValue(&row.Route, sglDuckDBList(sglDuckDBStruct(func(out *BoatsRouteItem, fields map[string]any) bool {
+			return sglDuckDBField(fields, "lat", &out.Lat, sglDuckDBOptional(sglDuckDBScalar[float64])) && sglDuckDBField(fields, "lon", &out.Lon, sglDuckDBOptional(sglDuckDBScalar[float64]))
+		}))), sglScanDuckDBValue(&row.Fees, sglDuckDBMap(sglDuckDBScalar[string], sglDuckDBScalar[int32])), &row.Contact}
+		for more := true; more; more = rows.Next() {
+			row = ListBoatsRow{}
+			if err := rows.Scan(scanArgs...); err != nil {
+				return nil, err
+			}
+			results = append(results, row)
 		}
-		results = append(results, row)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -114,6 +126,16 @@ type MoorBoatParams struct {
 }
 
 func (queries *Queries) MoorBoat(ctx context.Context, params MoorBoatParams) error {
-	_, err := queries.writer.ExecContext(ctx, moorBoatSQL, params.Name, sglDriverComposite(params.Berth), sglNonNil(params.Crew), sglDriverComposite(sglNonNil(params.Route)), sglDriverComposite(params.Fees))
+	_, err := queries.writer.ExecContext(ctx, moorBoatSQL, params.Name, func(value BoatsBerth) any {
+		fields := make(map[string]any, 2)
+		fields["pontoon"] = sglDuckDBWritePointer(sglDuckDBWriteScalar[string])(value.Pontoon)
+		fields["number"] = sglDuckDBWritePointer(sglDuckDBWriteScalar[int32])(value.Number)
+		return fields
+	}(params.Berth), sglNonNil(params.Crew), sglDuckDBWriteList(func(value BoatsRouteItem) any {
+		fields := make(map[string]any, 2)
+		fields["lat"] = sglDuckDBWritePointer(sglDuckDBWriteScalar[float64])(value.Lat)
+		fields["lon"] = sglDuckDBWritePointer(sglDuckDBWriteScalar[float64])(value.Lon)
+		return fields
+	})(sglNonNil(params.Route)), sglDuckDBWriteMap[string](sglDuckDBWriteScalar[int32])(params.Fees))
 	return err
 }

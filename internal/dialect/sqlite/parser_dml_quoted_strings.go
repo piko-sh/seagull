@@ -108,9 +108,9 @@ func (names *columnNames) gatherCatalogue(known map[string]bool) {
 	}
 }
 
-// gatherDeclared adds the names the statement declares: the name after each AS, and the
-// names in a list just before an AS that opens a common table expression's body, as in t
-// (a, b) AS (...), which name its columns.
+// gatherDeclared adds the names the statement declares. These are the name after each AS,
+// and the names in a list just before an AS that opens a common table expression's body,
+// as in t (a, b) AS (...), which name its columns.
 //
 // Takes known (map[string]bool) which receives the lower-cased names.
 func (names *columnNames) gatherDeclared(known map[string]bool) {
@@ -145,7 +145,9 @@ func (names *columnNames) gatherColumnList(known map[string]bool, closing int) {
 }
 
 // readsAsString reports whether SQLite reads a double-quoted name, just consumed, as a
-// string: a name that is not qualified, calls nothing and names no column, which SQLite
+// string.
+//
+// That is a name that is not qualified, calls nothing and names no column, which SQLite
 // takes for a string literal rather than report. The parser warns of each such name.
 //
 // Takes name (token) which is the name's token.
@@ -191,8 +193,8 @@ func (p *parser) sortedWarnings() []ast.Warning {
 }
 
 // opensCommonTableBody reports whether the token after an AS starts a common table
-// expression's body: its opening parenthesis, or MATERIALIZED or NOT MATERIALIZED before
-// it, rather than an alias.
+// expression's body rather than an alias. Such a token is the body's opening parenthesis,
+// or MATERIALIZED or NOT MATERIALIZED before it.
 //
 // Takes next (token) which is the token after AS.
 //

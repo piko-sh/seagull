@@ -126,8 +126,8 @@ func (current *generation) writeDescription(file *source, rendered *query) {
 	}
 }
 
-// parameters writes a method's parameters: the context, then the Params struct, or the
-// lone parameter on its own, or nothing more.
+// parameters writes a method's parameters. They are the context, then the Params struct,
+// or the lone parameter on its own, or nothing more.
 //
 // Takes file (*source) which is the query file.
 // Takes rendered (*query) which is the query.
@@ -158,9 +158,9 @@ func writeComment(file *source, indent, text string) {
 	}
 }
 
-// commentLines writes text as the lines of a Go doc comment: each line without its
-// trailing spaces, a bare // between paragraphs, and no empty line at either end. A rune
-// Go source cannot hold in a comment is replaced, and carriage returns are dropped.
+// commentLines writes text as the lines of a Go doc comment, writing each line without
+// its trailing spaces, a bare // between paragraphs, and no empty line at either end. A
+// rune Go source cannot hold in a comment is replaced, and carriage returns are dropped.
 //
 // Takes text (string) which is the text, its lines separated by newlines.
 //
@@ -192,9 +192,9 @@ func commentLines(text string) []string {
 	return comment
 }
 
-// commentRune returns the rune a doc comment writes for a rune of its text: none for a
-// carriage return, the replacement character for a NUL, a byte order mark or a byte that
-// is not UTF-8, and the rune itself otherwise.
+// commentRune returns the rune a doc comment writes for a rune of its text. It writes
+// none for a carriage return, the replacement character for a NUL, a byte order mark or a
+// byte that is not UTF-8, and the rune itself otherwise.
 //
 // Takes character (rune) which is the rune of the text.
 //
@@ -261,8 +261,8 @@ func failureCode(rendered *query) string {
 	}
 }
 
-// scanTargets returns the addresses a row is scanned into: each column's field of the
-// row, or of its embed's struct.
+// scanTargets returns the addresses a row is scanned into, the address of each column's
+// field of the row or of its embed's struct.
 //
 // Takes rendered (*query) which is the query.
 //
@@ -280,7 +280,7 @@ func scanTargets(rendered *query) string {
 	return strings.Join(targets, argumentSeparator)
 }
 
-// writeOne writes the body of a command: one method: it scans the one row, and for an
+// writeOne writes the body of a command: one method. It scans the one row, and for an
 // optional query reports a missing row as false rather than as sql.ErrNoRows.
 //
 // Takes file (*source) which is the query file.
@@ -300,7 +300,7 @@ func writeOne(file *source, rendered *query, run statement) {
 	file.printf("return row, nil\n")
 }
 
-// writeMany writes the body of a command: many method: it scans every row into a slice,
+// writeMany writes the body of a command: many method. It scans every row into a slice,
 // which is nil when no row matches unless the style asks for empty slices.
 //
 // Takes file (*source) which is the query file.

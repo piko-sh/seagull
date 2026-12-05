@@ -39,11 +39,11 @@ type argumentTypedEngine struct {
 	*fakedialect.Engine
 }
 
-func (argumentTypedEngine) TypedTableValuedFunctionColumns(_ *sqlmodel.Catalogue, functionName string, argumentTypes []sqlmodel.SQLType) []ast.ScopedColumn {
+func (argumentTypedEngine) TypedTableValuedFunction(_ *sqlmodel.Catalogue, functionName string, argumentTypes []sqlmodel.SQLType) dialect.TableFunctionResult {
 	if functionName != "series" || len(argumentTypes) == 0 || argumentTypes[0].Category == sqlmodel.TypeCategoryUnknown {
-		return nil
+		return dialect.TableFunctionResult{}
 	}
-	return []ast.ScopedColumn{{Name: "series", SQLType: argumentTypes[0], Nullable: false}}
+	return dialect.TableFunctionResult{Columns: []ast.ScopedColumn{{Name: "series", SQLType: argumentTypes[0], Nullable: false}}, RowType: nil}
 }
 
 func TestTableValuedFunctionWithOrdinalityAppendsItsColumn(t *testing.T) {
@@ -133,7 +133,8 @@ func TestTableValuedFunctionWithOrdinalityAppendsItsColumn(t *testing.T) {
 				ColumnDefinitions: testCase.definitions,
 				Ordinality:        ordinality,
 			}
-			columns, diagnostic, interruption := resolveTableValuedFunctionColumns(t.Context(), engine, fakedialect.NewCatalogue("public"), reference, callTypers{arguments: untypedArguments, scalarCall: nil})
+			shape, diagnostic, interruption := resolveTableValuedFunctionColumns(t.Context(), engine, new(dialect.CapabilitiesOf(engine)), fakedialect.NewCatalogue("public"), reference, callTypers{arguments: untypedArguments, scalarCall: nil})
+			columns := shape.Columns
 			require.NoError(t, interruption)
 
 			if testCase.wantNil {
@@ -166,12 +167,12 @@ func TestTableValuedFunctionWithoutOrdinalityKeepsItsColumns(t *testing.T) {
 		},
 	}
 
-	columns, diagnostic, interruption := resolveTableValuedFunctionColumns(t.Context(), engine, fakedialect.NewCatalogue("public"),
+	shape, diagnostic, interruption := resolveTableValuedFunctionColumns(t.Context(), engine, new(dialect.CapabilitiesOf(engine)), fakedialect.NewCatalogue("public"),
 		ast.RawTableValuedFunctionReference{FunctionName: "json_array_elements", Alias: "element"}, callTypers{arguments: untypedArguments, scalarCall: nil})
 	require.NoError(t, interruption)
 
 	require.Nil(t, diagnostic)
-	require.Equal(t, []ast.ScopedColumn{{Name: "value", SQLType: textType, Nullable: true}}, columns)
+	require.Equal(t, []ast.ScopedColumn{{Name: "value", SQLType: textType, Nullable: true}}, shape.Columns)
 }
 
 func TestTableValuedFunctionOfSeveralCallsJoinsTheirColumns(t *testing.T) {
@@ -294,7 +295,8 @@ func TestTableValuedFunctionOfSeveralCallsJoinsTheirColumns(t *testing.T) {
 				Ordinality:        testCase.ordinality,
 				Functions:         testCase.functions,
 			}
-			columns, diagnostic, interruption := resolveTableValuedFunctionColumns(t.Context(), engine, fakedialect.NewCatalogue("public"), reference, callTypers{arguments: untypedArguments, scalarCall: nil})
+			shape, diagnostic, interruption := resolveTableValuedFunctionColumns(t.Context(), engine, new(dialect.CapabilitiesOf(engine)), fakedialect.NewCatalogue("public"), reference, callTypers{arguments: untypedArguments, scalarCall: nil})
+			columns := shape.Columns
 			require.NoError(t, interruption)
 
 			if testCase.wantUnknown {
@@ -338,7 +340,7 @@ func TestTableValuedFunctionOfSeveralCallsRefusesATypedAliasList(t *testing.T) {
 		},
 	}
 
-	columns, diagnostic, interruption := resolveTableValuedFunctionColumns(t.Context(), engine, fakedialect.NewCatalogue("public"),
+	shape, diagnostic, interruption := resolveTableValuedFunctionColumns(t.Context(), engine, new(dialect.CapabilitiesOf(engine)), fakedialect.NewCatalogue("public"),
 		ast.RawTableValuedFunctionReference{
 			FunctionName: "unnest",
 			Alias:        "t",
@@ -355,7 +357,7 @@ func TestTableValuedFunctionOfSeveralCallsRefusesATypedAliasList(t *testing.T) {
 	require.Equal(t, []ast.ScopedColumn{
 		{Name: "name", SQLType: textType, Nullable: true},
 		{Name: "price", SQLType: decimalType, Nullable: true},
-	}, columns, "the definitions still type the columns, so the rest of the query is analysed")
+	}, shape.Columns, "the definitions still type the columns, so the rest of the query is analysed")
 }
 
 func untypedArguments(context.Context, []ast.Expression) []sqlmodel.SQLType {
@@ -569,10 +571,10 @@ func TestTableValuedFunctionColumnsSortTheDialectsFailures(t *testing.T) {
 				},
 			}
 
-			columns, problem, interruption := resolveTableValuedFunctionColumns(t.Context(), engine, fakedialect.NewCatalogue("public"),
+			shape, problem, interruption := resolveTableValuedFunctionColumns(t.Context(), engine, new(dialect.CapabilitiesOf(engine)), fakedialect.NewCatalogue("public"),
 				testCase.reference, callTypers{arguments: untypedArguments, scalarCall: nil})
 
-			require.Nil(t, columns)
+			require.Nil(t, shape.Columns)
 			require.ErrorIs(t, interruption, testCase.wantInterrupted)
 			if testCase.wantProblem == "" {
 				require.Nil(t, problem)
@@ -656,17 +658,18 @@ func TestAColumnDefinitionListTypesItsColumnsWithTheNamedTypesOfTheCatalogue(t *
 				}}
 			}
 
-			columns, diagnostic, interruption := resolveTableValuedFunctionColumns(t.Context(), &fakedialect.Engine{}, catalogue, reference,
+			engine := &fakedialect.Engine{}
+			shape, diagnostic, interruption := resolveTableValuedFunctionColumns(t.Context(), engine, new(dialect.CapabilitiesOf(engine)), catalogue, reference,
 				callTypers{arguments: untypedArguments, scalarCall: nil})
 			require.NoError(t, interruption)
 			require.Nil(t, diagnostic)
-			categories := make([]sqlmodel.SQLTypeCategory, len(columns))
-			for index, column := range columns {
+			categories := make([]sqlmodel.SQLTypeCategory, len(shape.Columns))
+			for index, column := range shape.Columns {
 				categories[index] = column.SQLType.Category
 			}
 			assert.Equal(t, testCase.wantCategories, categories)
-			require.Len(t, columns, len(definitions))
-			assert.Equal(t, []string{"calm", "tense"}, columns[0].SQLType.EnumValues)
+			require.Len(t, shape.Columns, len(definitions))
+			assert.Equal(t, []string{"calm", "tense"}, shape.Columns[0].SQLType.EnumValues)
 		})
 	}
 }
@@ -750,17 +753,17 @@ func TestResolveTableValuedFunctionColumns(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
 
-			columns, diagnostic, interruption := resolveTableValuedFunctionColumns(t.Context(), testCase.engine, catalogue, testCase.reference, callTypers{arguments: untypedArguments, scalarCall: nil})
+			shape, diagnostic, interruption := resolveTableValuedFunctionColumns(t.Context(), testCase.engine, new(dialect.CapabilitiesOf(testCase.engine)), catalogue, testCase.reference, callTypers{arguments: untypedArguments, scalarCall: nil})
 			require.NoError(t, interruption)
 
 			if testCase.wantNilColumns {
-				assert.Nil(t, columns)
+				assert.Nil(t, shape.Columns)
 				assert.Nil(t, diagnostic)
 				return
 			}
 
-			names := make([]string, len(columns))
-			for index, column := range columns {
+			names := make([]string, len(shape.Columns))
+			for index, column := range shape.Columns {
 				names[index] = column.Name
 			}
 			assert.Equal(t, testCase.wantColumns, names)

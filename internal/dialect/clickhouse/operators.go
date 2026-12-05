@@ -61,8 +61,8 @@ var (
 		"NOT ILIKE":         ast.SQLFeaturePatternMatch,
 	}
 
-	// coreTypes holds ClickHouse's core types: Bool, String, UInt64 for counts and for a
-	// LIMIT or OFFSET parameter, JSON, no implicit row identifier and no void type.
+	// coreTypes holds ClickHouse's core types. These are Bool, String, UInt64 for counts and
+	// for a LIMIT or OFFSET parameter, JSON, no implicit row identifier and no void type.
 	coreTypes = dialect.CoreTypes{
 		Boolean:  primitiveType("Bool"),
 		Text:     primitiveType("String"),
@@ -74,7 +74,7 @@ var (
 	}
 )
 
-// PredicateResult types ClickHouse's predicates as the engine does; see predicateResult.
+// PredicateResult types ClickHouse's predicates as the engine does. See predicateResult.
 //
 // Takes predicate (ast.Expression) which is the predicate.
 // Takes operands ([]sqlmodel.SQLType) which holds its operands' types.
@@ -86,9 +86,9 @@ func (*Dialect) PredicateResult(predicate ast.Expression, operands []sqlmodel.SQ
 	return predicateResult(predicate, operands)
 }
 
-// binaryResult types ClickHouse's operators: || yields a String, and the arithmetic
+// binaryResult types ClickHouse's operators, where || yields a String and the arithmetic
 // operators follow ClickHouse's own result rules, which differ from the common type of
-// their operands; see arithmeticResult.
+// their operands. See arithmeticResult.
 //
 // Takes operator (string) which is the operator.
 // Takes left (sqlmodel.SQLType) which is the left operand's type.
@@ -135,7 +135,9 @@ func unaryResult(operator string, operand sqlmodel.SQLType) (sqlmodel.SQLType, s
 // predicateResult types ClickHouse predicates and their nullability.
 //
 // Comparison and membership tests yield UInt8. Logical operators yield Bool when either
-// operand is Bool. IS NULL and EXISTS are never nullable.
+// operand is Bool. IS NULL and EXISTS are never nullable. An IN list holding a value read
+// from the row is Nullable(UInt8) when any member may be NULL, though a NULL member only
+// fails to match.
 //
 // Takes predicate (ast.Expression) which is the predicate.
 // Takes operands ([]sqlmodel.SQLType) which holds its operands' types, as
@@ -145,10 +147,13 @@ func unaryResult(operator string, operand sqlmodel.SQLType) (sqlmodel.SQLType, s
 // Returns sqlmodel.FunctionNullableBehaviour which says when the result is NULL.
 // Returns bool which is false for an expression that is no predicate.
 func predicateResult(predicate ast.Expression, operands []sqlmodel.SQLType) (sqlmodel.SQLType, sqlmodel.FunctionNullableBehaviour, bool) {
-	switch predicate.(type) {
+	switch typed := predicate.(type) {
 	case *ast.ComparisonExpression, *ast.BetweenExpression:
 		return primitiveType(engineNameUInt8), sqlmodel.FunctionNullableReturnsNullOnNull, true
 	case *ast.InListExpression:
+		if membersReadTheRow(typed) {
+			return primitiveType(engineNameUInt8), sqlmodel.FunctionNullableReturnsNullOnNull, true
+		}
 		return primitiveType(engineNameUInt8), sqlmodel.FunctionNullableNullWhenArgumentNull, true
 	case *ast.IsNullExpression, *ast.ExistsExpression:
 		return primitiveType(engineNameUInt8), sqlmodel.FunctionNullableNeverNull, true
@@ -157,4 +162,21 @@ func predicateResult(predicate ast.Expression, operands []sqlmodel.SQLType) (sql
 	default:
 		return sqlmodel.SQLType{}, sqlmodel.FunctionNullableReturnsNullOnNull, false
 	}
+}
+
+// membersReadTheRow reports whether an IN list holds a member that reads a column, which
+// ClickHouse evaluates per row rather than as a constant set.
+//
+// Takes list (*ast.InListExpression) which is the membership test.
+//
+// Returns bool which is true when a member reads a column.
+func membersReadTheRow(list *ast.InListExpression) bool {
+	for _, member := range list.Values {
+		for node := range ast.Preorder(member) {
+			if _, isColumn := node.(*ast.ColumnRefExpression); isColumn {
+				return true
+			}
+		}
+	}
+	return false
 }

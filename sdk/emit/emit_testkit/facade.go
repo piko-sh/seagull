@@ -26,8 +26,8 @@ import (
 
 // The suite Run checks an emitter with.
 type (
-	// Suite describes an emitter for Run: how to build it, the dialects it generates for,
-	// the optional runtime harness, and the checks it is known to fail today.
+	// Suite describes an emitter for Run, giving how to build it, the dialects it generates
+	// for, the optional runtime harness, and the checks it is known to fail today.
 	Suite = emittest.Suite
 
 	// Corpus describes a tree of dialect-specific generation test cases.
@@ -41,7 +41,7 @@ type (
 	// runtime cases, and examines the statements the stand-in received.
 	//
 	// Source is one Go file, compiled into the program's package main whatever package
-	// clause it carries, that declares:
+	// clause it carries, that declares these types and functions.
 	//
 	// 	type Statement struct {
 	// 		SQL       string
@@ -52,13 +52,13 @@ type (
 	// 	func Take() []Statement
 	//
 	// Connect returns the connection the generated package's New takes. Take returns the
-	// statements the stand-in received since it was last called, in order, and forgets them;
-	// each argument is as the generated code passed it, a named one as a sql.NamedArg or a
+	// statements the stand-in received since it was last called, in order, and forgets them.
+	// Each argument is as the generated code passed it, a named one as a sql.NamedArg or a
 	// driver.NamedValue. The stand-in answers every query with no rows.
 	Harness = emittest.Harness
 )
 
-// DatabaseSQL returns the harness for code written against database/sql: a driver that
+// DatabaseSQL returns the harness for code written against database/sql, a driver that
 // records every statement and its arguments as the generated code passed them.
 //
 // Returns *Harness which needs no module beside the standard library.
@@ -70,7 +70,7 @@ func DatabaseSQL() *Harness {
 // and for the martian dialect, an invented engine that shares no convention with a real
 // database, which it adds unless the suite lists it. Call it from the emitter's own test.
 //
-// Checks run as subtests. KnownFailures entries must still fail; unexpected failures fail
+// Checks run as subtests. KnownFailures entries must still fail. Unexpected failures fail
 // the suite, and an entry that gives no reason, or names no check or no dialect the suite
 // drives, stops the test before any check runs. A check that panics fails with the
 // panic's value, and its stack is logged once.

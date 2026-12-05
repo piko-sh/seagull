@@ -26,9 +26,9 @@ import (
 // propagateOutputNullability applies the sgl.query nullable: override to output columns,
 // once type resolution has typed them.
 //
-// GROUP BY leaves nullability alone: grouping on a column of the side an outer join can
-// leave without a row still yields the NULL group, and a column functionally dependent on
-// such a grouping key is NULL in that group too.
+// GROUP BY leaves nullability alone, because grouping on a column of the side an outer
+// join can leave without a row still yields the NULL group, and a column functionally
+// dependent on such a grouping key is NULL in that group too.
 //
 // Takes columns ([]sqlmodel.OutputColumn) which holds the output columns to adjust.
 // Takes queryDirectives (*directive.QueryDirectives) which holds any nullable override

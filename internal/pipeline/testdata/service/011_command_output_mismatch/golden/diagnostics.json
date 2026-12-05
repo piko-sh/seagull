@@ -5,6 +5,7 @@
     "Filename": "exec_with_select.sql",
     "Line": 1,
     "Message": "query \"ExecWithSelect\" uses command \"exec\" but produces 2 output columns",
+    "Origin": "query",
     "Severity": "warning"
   },
   {
@@ -13,6 +14,7 @@
     "Filename": "one_with_insert.sql",
     "Line": 1,
     "Message": "query \"OneWithInsert\" uses command \"one\" but produces no output columns",
+    "Origin": "query",
     "Severity": "warning"
   }
 ]

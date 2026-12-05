@@ -22,11 +22,16 @@ import (
 	"math/rand/v2"
 	"slices"
 	"strings"
+
+	"seagull.sh/seagull/internal/testkit/fuzzversions"
 )
 
 // QueryGrammarVersion identifies join, recursive, window, grouping and identifier
 // grammar.
-const QueryGrammarVersion = 14
+const QueryGrammarVersion = fuzzversions.QueryGrammar
+
+// queryGrammarConditionalLateral names a left join that can discard an aggregate row.
+const queryGrammarConditionalLateral = "lateral/conditional-count"
 
 const (
 	// queryGrammarFamilyByte locates the query family.
@@ -41,7 +46,8 @@ const (
 	// queryGrammarChoiceByte locates the first family choice.
 	queryGrammarChoiceByte = queryGrammarScoreByte + maxRows
 
-	// queryGrammarChoiceCount is the number of family choices a seed spells out.
+	// queryGrammarChoiceCount is the original number of choices in a grammar seed. The next
+	// choice selects extended join variants without shifting the existing seeds.
 	queryGrammarChoiceCount = 8
 
 	// queryGrammarSeedsPerFamily bounds the systematic seeds of one family.
@@ -112,7 +118,7 @@ const (
 	// queryGrammarIdentifiers selects mixed-case, reserved and dotted aliases.
 	queryGrammarIdentifiers
 
-	// queryGrammarFamilyCount bounds the permanently assigned families.
+	// queryGrammarFamilyCount is the number of query grammar families.
 	queryGrammarFamilyCount
 )
 
@@ -138,7 +144,7 @@ var queryGrammarBuilders = [queryGrammarFamilyCount]func(engine string, choices 
 	queryGrammarIdentifiers: queryGrammarIdentifierQuery,
 }
 
-// queryGrammarFamilies names each permanently assigned family in byte order.
+// queryGrammarFamilies names each family in byte order.
 var queryGrammarFamilies = [queryGrammarFamilyCount]string{"outer-join", "join-group", "cross-join", "lateral", "using", "natural",
 	"recursive-cte", "window-frame", "scalar-limit", "grouping-sets", "wrapped-columns", "identifiers"}
 
@@ -244,12 +250,29 @@ func QueryGrammarSeeds(engine string) [][]byte {
 		for variant := range queryGrammarSeedsPerFamily {
 			seed := make([]byte, queryGrammarChoiceByte+queryGrammarChoiceCount)
 			if _, err := random.Read(seed); err != nil {
-
 				continue
 			}
 			seed[0], seed[queryGrammarFamilyByte], seed[queryGrammarRowsByte] = QueryGrammarVersion, byte(family), rows[variant%len(rows)]
 			seed[queryGrammarChoiceByte], seed[queryGrammarChoiceByte+1] = byte(variant), byte(variant/2)
 			seeds = append(seeds, seed)
+		}
+	}
+	if queryGrammarSupports(engine, queryGrammarConditionalLateral) {
+		seed := make([]byte, queryGrammarChoiceByte+queryGrammarChoiceCount+1)
+		seed[0], seed[queryGrammarFamilyByte], seed[queryGrammarRowsByte] = QueryGrammarVersion, queryGrammarLateral, maxRows
+		seed[queryGrammarChoiceByte], seed[queryGrammarChoiceByte+queryGrammarChoiceCount] = 1, 1
+		seeds = append(seeds, seed)
+	}
+	seed := make([]byte, queryGrammarChoiceByte+queryGrammarChoiceCount+1)
+	seed[0], seed[queryGrammarFamilyByte], seed[queryGrammarRowsByte] = QueryGrammarVersion, queryGrammarOuterJoin, maxRows
+	seed[queryGrammarChoiceByte+queryGrammarChoiceCount] = 1
+	seeds = append(seeds, seed)
+	for index, feature := range []string{queryGrammarOwnLimit, queryGrammarDistinctOn} {
+		if queryGrammarSupports(engine, feature) {
+			picked := slices.Clone(seed)
+			picked[queryGrammarFamilyByte] = queryGrammarWrapped
+			picked[queryGrammarChoiceByte+queryGrammarChoiceCount] = byte(index + 1)
+			seeds = append(seeds, picked)
 		}
 	}
 	return seeds
@@ -282,7 +305,11 @@ func queryGrammarScenario(engine string, data []byte) (Scenario, bool) {
 	}
 	features := append([]string{queryGrammarFamilyPrefix + queryGrammarFamilies[family]}, query.features...)
 	slices.Sort(features)
-	return Scenario{Engine: engine, Data: append([]byte(nil), data...), Schema: model.Migrations(), Inserts: model.Inserts(),
+	schema := model.Migrations()
+	if slices.Contains(query.features, queryGrammarCatalogueOverride) {
+		schema[1] = "-- sgl.column(fuzz_peers.id, nullable: false)\n" + schema[1]
+	}
+	return Scenario{Engine: engine, Data: append([]byte(nil), data...), Schema: schema, Inserts: model.Inserts(),
 		Queries: []ScenarioQuery{{Name: "Grammar", SQL: "-- sgl.query(Grammar, many)\n" + query.sql + ";", Reference: query.sql,
 			Values: nil, Bindings: nil, MayBeNull: nullable, Columns: len(query.columns), Ordered: query.ordered, Writes: false}},
 		Relations: nil, Features: slices.Compact(features)}, true

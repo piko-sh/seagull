@@ -9,3 +9,10 @@ coverage.out
 /examples/catalogue/cmd/*/vetcheck
 /examples/catalogue/cmd/*/twins
 /examples/catalogue/cmd/*/export
+
+# Keep saved fuzz inputs local.
+**/testdata/fuzz/
+
+# Locally built binaries.
+/cmd/seagull/seagull
+/cmd/sgl/sgl

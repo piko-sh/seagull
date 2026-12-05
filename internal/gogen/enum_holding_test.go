@@ -29,6 +29,7 @@ import (
 	"piko.sh/goastutil"
 
 	"seagull.sh/seagull/internal/gogen/goast"
+	"seagull.sh/seagull/internal/gomodel"
 	"seagull.sh/seagull/internal/gotypes"
 	"seagull.sh/seagull/internal/sqlmodel"
 )
@@ -42,7 +43,7 @@ func namedEnums() *gotypes.MappingTable {
 		Namer: func(sqlType sqlmodel.SQLType) (string, bool) {
 			return "Mood", sqlType.Category == sqlmodel.TypeCategoryEnum
 		},
-		Slots:    sqlmodel.TypeSlots{},
+		Slots:    gomodel.TypeSlots{},
 		Mappings: nil,
 	}
 }
@@ -59,7 +60,7 @@ func namedEnumsAndStructs() *gotypes.MappingTable {
 				return "", false
 			}
 		},
-		Slots:    sqlmodel.TypeSlots{},
+		Slots:    gomodel.TypeSlots{},
 		Mappings: nil,
 	}
 }
@@ -101,19 +102,19 @@ func renderExpression(t *testing.T, expression ast.Expr) string {
 func TestHeldEnumFindsTheEnumTypeThePackageDeclares(t *testing.T) {
 	t.Parallel()
 
-	stringEnums := &gotypes.MappingTable{Namer: nil, Slots: sqlmodel.TypeSlots{}, Mappings: nil}
-	foreign := &gotypes.MappingTable{Namer: nil, Slots: sqlmodel.TypeSlots{}, Mappings: []gotypes.Mapping{{
+	stringEnums := &gotypes.MappingTable{Namer: nil, Slots: gomodel.TypeSlots{}, Mappings: nil}
+	foreign := &gotypes.MappingTable{Namer: nil, Slots: gomodel.TypeSlots{}, Mappings: []gotypes.Mapping{{
 		SQLCategory: sqlmodel.TypeCategoryEnum,
-		NotNull:     sqlmodel.GoType{Composite: nil, Package: "example.com/moods", Name: "Mood"},
-		Nullable:    sqlmodel.GoType{Composite: nil, Package: "example.com/moods", Name: "*Mood"},
+		NotNull:     gomodel.GoType{Composite: nil, Package: "example.com/moods", Name: "Mood"},
+		Nullable:    gomodel.GoType{Composite: nil, Package: "example.com/moods", Name: "*Mood"},
 	}}}
 	anyMaps := namedEnums()
-	anyMaps.Slots.Map = sqlmodel.TypeSlot{NotNull: sqlmodel.GoType{Composite: nil, Package: "", Name: "any"}}
-	override := &sqlmodel.GoType{Composite: nil, Package: "", Name: "Feeling"}
-	text := sqlmodel.GoType{Composite: nil, Package: "", Name: "string"}
+	anyMaps.Slots.Map = gomodel.TypeSlot{NotNull: gomodel.GoType{Composite: nil, Package: "", Name: "any"}}
+	override := &gomodel.GoType{Composite: nil, Package: "", Name: "Feeling"}
+	text := gomodel.GoType{Composite: nil, Package: "", Name: "string"}
 	testCases := []struct {
-		resolver sqlmodel.GoTypeResolver
-		override *sqlmodel.GoType
+		resolver gomodel.GoTypeResolver
+		override *gomodel.GoType
 		name     string
 		want     EnumHolding
 		sqlType  sqlmodel.SQLType
@@ -163,7 +164,7 @@ func TestEnumHoldingConvertsToAndFromGoStrings(t *testing.T) {
 	request := testRequest()
 	request.Style.HelperPrefix = "acme"
 	vocabulary := NewVocabulary(request)
-	key := sqlmodel.GoType{Composite: nil, Package: "github.com/google/uuid", Name: "UUID"}
+	key := gomodel.GoType{Composite: nil, Package: "github.com/google/uuid", Name: "UUID"}
 	testCases := []struct {
 		name        string
 		strings     string

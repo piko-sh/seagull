@@ -29,8 +29,8 @@ import (
 	"seagull.sh/seagull/examples/duckdb/037_duckdb_nested_types/internal/store"
 )
 
-// contact is the document the generated JSON type holds for a UNION value: the member's
-// tag and its value.
+// contact is the document the generated JSON type holds for a UNION value, with the
+// member's tag and its value.
 type contact struct {
 	// Tag names the union member that is set, phone or vhf_channel.
 	Tag string `json:"tag"`

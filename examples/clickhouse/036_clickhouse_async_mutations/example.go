@@ -29,13 +29,13 @@ import (
 )
 
 // run issues four fishing licences, then renews, purges and cancels some. ClickHouse
-// changes stored rows with mutations: ALTER TABLE ... UPDATE and ALTER TABLE ... DELETE
-// rewrite the affected parts in the background. The server replies once it has queued the
-// mutation, not when the rows have changed, and it reports no changed rows. So
-// RenewLicence and PurgeExpired are declared asyncexec: each method returns only an
+// changes stored rows with mutations, where ALTER TABLE ... UPDATE and ALTER TABLE ...
+// DELETE rewrite the affected parts in the background. The server replies once it has
+// queued the mutation, not when the rows have changed, and it reports no changed rows. So
+// RenewLicence and PurgeExpired are declared asyncexec. Each method returns only an
 // error, and its doc comment warns that a nil error means queued, not done. Declaring one
-// exec still works, but sgl vet points it out as hint Q040; asyncexec on an engine whose
-// mutations are synchronous is error Q041.
+// exec still works, but sgl vet points it out as hint Q040, and asyncexec on an engine
+// whose mutations are synchronous is error Q041.
 //
 // The mutations_sync setting makes the server wait instead. This program's connection
 // sets mutations_sync=2, which waits for every replica, so RenewLicence has finished

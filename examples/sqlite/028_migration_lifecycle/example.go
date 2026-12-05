@@ -40,8 +40,9 @@ const (
 	editedFile = migrationsDirectory + "/0001_sightings.up.sql"
 )
 
-// run takes a database through a migration's life: status, up to a version, up, down, a
-// down that cannot happen, and validation before and after an applied file is edited.
+// run takes a database through a migration's life, covering status, up to a version, up,
+// down, a down that cannot happen, and validation before and after an applied file is
+// edited.
 //
 // Takes database (*sql.DB) which is an empty database.
 // Takes migrations (fs.FS) which holds db/migrations, the embed.FS in main.go.
@@ -71,7 +72,8 @@ func run(ctx context.Context, database *sql.DB, migrations fs.FS, output io.Writ
 		return err
 	}
 
-	// Up applies the rest: 0002 tidies the names recorded above, 0003 adds a column.
+	// Up applies the rest, where 0002 tidies the names recorded above and 0003 adds a
+	// column.
 	applied, err = migrator.Up(ctx)
 	if err != nil {
 		return fmt.Errorf("migrating up: %w", err)
@@ -126,8 +128,8 @@ func validate(ctx context.Context, database *sql.DB, migrations fs.FS, output io
 	fmt.Fprintln(output, "Validate: every applied migration matches its file")
 
 	// Each applied migration's SHA-256 is recorded in the history. Changing an applied file,
-	// even only a comment, makes Validate and Up fail: the database no longer matches what
-	// the files say it should be.
+	// even only a comment, makes Validate and Up fail, because the database no longer
+	// matches what the files say it should be.
 	edited, err := editedCopy(migrations, editedFile, "-- tidied up after it was applied\n")
 	if err != nil {
 		return err
@@ -159,8 +161,8 @@ func validate(ctx context.Context, database *sql.DB, migrations fs.FS, output io
 	return nil
 }
 
-// printStatus writes one line per migration: whether it is applied, whether an applied
-// file still matches its recorded checksum, and whether it has a down file.
+// printStatus writes one line per migration, showing whether it is applied, whether an
+// applied file still matches its recorded checksum, and whether it has a down file.
 //
 // Takes migrator (*migrate.Migrator) which reads the status.
 // Takes output (io.Writer) which receives the table.

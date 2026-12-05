@@ -17,7 +17,7 @@
 // strip others of their rights and dignity.
 
 // Command 017_streaming applies its migrations to a SQLite database, then runs the
-// example in example.go: tide gauge readings are ranged over one row at a time, once to
+// example in example.go. It ranges over tide gauge readings one row at a time, once to
 // the end and once stopping at the first high reading.
 //
 // Run it with `go run .`, or `go run . -db tides.db` to keep the database.

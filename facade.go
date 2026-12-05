@@ -27,16 +27,16 @@ import (
 	"seagull.sh/seagull/internal/sqlmodel"
 )
 
-// Generator turns SQL into Go for one dialect. New makes one; it holds no state between
-// runs and is safe for concurrent use.
+// Generator turns SQL into Go for one dialect. New makes one, which holds no state
+// between runs and is safe for concurrent use.
 type Generator struct {
-	// generator runs each generation; nil for a Generator that New did not make.
+	// generator runs each generation, and is nil for a Generator that New did not make.
 	generator *app.Generator
 }
 
 // New creates a generator for a dialect.
 //
-// The dialect comes from sdk/dialect: each built-in engine is a dialect_engine_*
+// The dialect comes from sdk/dialect, where each built-in engine is a dialect_engine_*
 // sub-package (postgres, cockroachdb, timescaledb, mysql, mariadb, sqlite, duckdb or
 // clickhouse) whose New returns one, and dialect_registry.New builds one by name from
 // configuration.
@@ -59,17 +59,39 @@ func New(engine dialect.Dialect, options ...Option) (*Generator, error) {
 	return &Generator{generator: generator}, nil
 }
 
+// WithSchemaSource returns an independent generator that reads source in place of the
+// original generator's schema. Its Analyser reads the same source.
+//
+// The new generator shares the validated dialect, emitter and settings with its parent.
+// Both may run concurrently. The source is first read when a run requests the catalogue.
+//
+// Takes source (SchemaSourcePort) which provides the catalogue or its DDL.
+// Takes runtimeTables (...string) which replace the original runtime-table exclusions.
+// Names match without regard to schema or case. Omitting names preserves the original
+// exclusions. Passing an explicit empty slice retains every table.
+//
+// Returns *Generator which uses the supplied source for every run.
+// Returns error when source is nil, a table name is empty, or New did not construct the
+// generator, and the error wraps ErrInvalidConfig.
+func (g *Generator) WithSchemaSource(source SchemaSourcePort, runtimeTables ...string) (*Generator, error) {
+	derived, err := g.implementation().WithSchemaSource(source, runtimeTables...)
+	if err != nil {
+		return nil, err
+	}
+	return &Generator{generator: derived}, nil
+}
+
 // Generate analyses queries against the migration schema and emits Go source when
 // diagnostics permit it. WithSkipFailingQueries allows generation to continue without
 // queries that fail analysis.
 //
 // Takes input (Input) which names the migrations, the queries and the package.
 //
-// Returns *Result which holds the generated files and every diagnostic; Result.Err
+// Returns *Result which holds the generated files and every diagnostic, and Result.Err
 // reports error-severity diagnostics.
-// Returns error when there is a fatal problem: invalid input, unreadable files, a limit
-// exceeded, cancellation, an emitter failure, a panic recovered from a dialect or host
-// call (ErrPanic), or a generator not made by New (ErrInvalidConfig).
+// Returns error when there is a fatal problem, such as invalid input, unreadable files, a
+// limit exceeded, cancellation, an emitter failure, a panic recovered from a dialect or
+// host call (ErrPanic), or a generator not made by New (ErrInvalidConfig).
 func (g *Generator) Generate(ctx context.Context, input Input) (*Result, error) {
 	return g.implementation().Generate(ctx, input)
 }
@@ -86,25 +108,32 @@ func (g *Generator) GenerateDetailed(ctx context.Context, input Input) (*Detaile
 	return g.implementation().GenerateDetailed(ctx, input)
 }
 
-// Vet analyses every query as Generate does but emits no code, for checks in CI and
-// editors.
+// Check checks whether the configured emitter can generate the requested Go package. It
+// runs the SQL checks, plans the package names and invokes the emitter's checker.
 //
-// Takes input (Input) which names the migrations and queries. A valid Package enables
-// emitter and generated-name checks too.
+// Takes input (Input) which supplies the SQL and identifies the destination package.
 //
-// Returns *Report which holds the analysed queries and every diagnostic.
-// Returns error when there is a fatal problem, as Generate does.
-func (g *Generator) Vet(ctx context.Context, input Input) (*Report, error) {
-	return g.implementation().Vet(ctx, input)
+// Returns *Report which holds the queries and first generation checker findings.
+// Returns error when the input, schema, dialect or checker prevents completion.
+func (g *Generator) Check(ctx context.Context, input Input) (*Report, error) {
+	return g.implementation().Check(ctx, input)
 }
 
-// Catalogue builds the schema catalogue alone: from the schema source when the generator
+// Analyser returns the SQL analyser shared by this generator.
+//
+// Returns *Analyser which shares the generator's SQL sources and analysis options.
+func (g *Generator) Analyser() *Analyser {
+	return &Analyser{analyser: g.implementation().Analyser()}
+}
+
+// Catalogue builds the schema catalogue alone, from the schema source when the generator
 // has one, and by replaying the migrations otherwise. It holds the custom functions and
 // column type overrides, as the analysis sees it.
 //
-// Takes input (Input) which names the migrations; the queries and package are ignored.
+// Takes input (Input) which names the migrations, and the queries and package are
+// ignored.
 //
-// Returns *Catalogue which holds the schema: the Catalogue type of sdk/dialect, which
+// Returns *Catalogue which holds the schema as the Catalogue type of sdk/dialect, which
 // sdk/schema re-exports.
 // Returns []SourceError which holds the diagnostics found while building it.
 // Returns error when there is a fatal problem.
@@ -127,7 +156,8 @@ func (g *Generator) implementation() *app.Generator {
 // ContextWithLogger returns a copy of ctx that carries logger, so a generation run with
 // that context logs through it. It wins over a logger set with WithLogger.
 //
-// Takes logger (*slog.Logger) which receives the log records; nil returns ctx unchanged.
+// Takes logger (*slog.Logger) which receives the log records, and nil returns ctx
+// unchanged.
 //
 // Returns context.Context which carries the logger.
 func ContextWithLogger(ctx context.Context, logger *slog.Logger) context.Context {

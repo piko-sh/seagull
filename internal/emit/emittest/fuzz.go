@@ -162,24 +162,9 @@ func fuzzEmission(ctx context.Context, t *testing.T, factory func(*dialect.Facts
 		t.Fatal(err)
 	}
 	info := engine.Info()
-	facts := info.Facts()
+	facts := info.Facts.Clone()
 	options := []app.Option{app.WithEmitter(factory(&facts, model.Flags))}
-	preset := app.DefaultPreset()
-	if model.Flags&emitStyleFlag != 0 {
-		preset.EmptySlices = true
-		preset.DocComments = true
-	}
-	if model.Flags&emitInterfaceFlag != 0 {
-		preset.Interface.Enabled = true
-		preset.Interface.Name = "Querier"
-	}
-	options = append(options, app.WithPreset(preset))
-	if model.Flags&emitTypeOverrideFlag != 0 {
-		options = append(options, app.WithTypeOverrides(app.TypeOverride{
-			Column: "fuzz_items.score", GoName: "int32", GoPackage: "", SQLTypeName: "", NonNullElements: nil,
-			StructTags: map[string]string{"db": "model_score"},
-		}))
-	}
+	options = emissionOptions(model, options)
 	generator, err := app.New(engine, options...)
 	if err != nil {
 		t.Fatal(err)
@@ -202,7 +187,11 @@ func fuzzEmission(ctx context.Context, t *testing.T, factory func(*dialect.Facts
 		"migrations/001_fuzz.up.sql": &fstest.MapFile{Data: []byte(strings.Join(model.Migrations(), "\n"))},
 		queryFile:                    &fstest.MapFile{Data: []byte(query)},
 	}
-	result, err := generator.GenerateDetailed(ctx, app.Input{Package: "generated", PackagePath: "", Queries: nil, Migrations: files, MigrationDir: "migrations", QueryDir: "queries"})
+	result, err := generator.GenerateDetailed(ctx, app.Input{
+		AnalysisInput: app.AnalysisInput{Queries: nil, Migrations: files, MigrationDir: "migrations", QueryDir: "queries"},
+		Package:       "generated",
+		PackagePath:   "",
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -213,6 +202,32 @@ func fuzzEmission(ctx context.Context, t *testing.T, factory func(*dialect.Facts
 		t.Fatalf("positive model emitted %d files and %d queries", len(result.Result.Files), result.Result.QueryCount)
 	}
 	return result
+}
+
+// emissionOptions translates a fuzz input's style and type choices into options.
+//
+// Takes model (fuzzcase.Model) which supplies the fuzzed generation settings.
+// Takes options ([]app.Option) which supplies the base generation options.
+//
+// Returns []app.Option which includes the options selected by the fuzz input.
+func emissionOptions(model fuzzcase.Model, options []app.Option) []app.Option {
+	preset := app.DefaultPreset()
+	if model.Flags&emitStyleFlag != 0 {
+		preset.EmptySlices = true
+		preset.DocComments = true
+	}
+	if model.Flags&emitInterfaceFlag != 0 {
+		preset.Interface.Enabled = true
+		preset.Interface.Name = "Querier"
+	}
+	options = append(options, app.WithPreset(preset))
+	if model.Flags&emitTypeOverrideFlag != 0 {
+		options = append(options, app.WithTypeOverrides(app.TypeOverride{
+			Column: "fuzz_items.score", GoName: "int32", GoPackage: "", SQLTypeName: "", NonNullElements: nil,
+			StructTags: map[string]string{"db": "model_score"},
+		}))
+	}
+	return options
 }
 
 // checkFuzzFilenames rejects duplicate names and paths outside the generated package.

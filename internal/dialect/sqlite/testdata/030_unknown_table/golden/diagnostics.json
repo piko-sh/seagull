@@ -7,7 +7,14 @@
     "Filename": "unknown_table.sql",
     "Line": 2,
     "Message": "unknown table or view \"nonexistent\" on the search path \"main\", \"temp\"",
-    "Severity": "warning"
+    "Origin": "query",
+    "Severity": "warning",
+    "Subject": {
+      "Kind": "relation",
+      "Name": "nonexistent",
+      "Reason": "unknown"
+    },
+    "Suggestion": "check the spelling, and check that a migration creates it"
   },
   {
     "Code": "Q001",
@@ -17,7 +24,14 @@
     "Filename": "unknown_table.sql",
     "Line": 2,
     "Message": "unknown column \"id\"",
-    "Severity": "warning"
+    "Origin": "query",
+    "Severity": "warning",
+    "Subject": {
+      "Kind": "column",
+      "Name": "id",
+      "Reason": "unknown"
+    },
+    "Suggestion": "check the spelling, and check that a migration creates it"
   },
   {
     "Code": "Q001",
@@ -27,6 +41,13 @@
     "Filename": "unknown_table.sql",
     "Line": 2,
     "Message": "unknown column \"name\"",
-    "Severity": "warning"
+    "Origin": "query",
+    "Severity": "warning",
+    "Subject": {
+      "Kind": "column",
+      "Name": "name",
+      "Reason": "unknown"
+    },
+    "Suggestion": "check the spelling, and check that a migration creates it"
   }
 ]

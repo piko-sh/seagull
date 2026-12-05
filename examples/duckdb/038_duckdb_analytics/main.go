@@ -18,7 +18,7 @@
 
 // Command 038_duckdb_analytics applies its migrations to an in-memory DuckDB database,
 // writes the fish market's price list to a Parquet file with COPY ... TO, then runs the
-// example in example.go: a week of landings is analysed with QUALIFY, FILTER, macros and
+// example in example.go to analyse a week of landings with QUALIFY, FILTER, macros and
 // read_parquet.
 //
 // Run it with `go run .`, or `go run . -db example.duckdb` to keep the database in a

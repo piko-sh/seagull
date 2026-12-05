@@ -1,0 +1,17 @@
+[
+  {
+    "Code": "Q005",
+    "Column": 8,
+    "EndColumn": 11,
+    "EndLine": 2,
+    "Filename": "trips.sql",
+    "Line": 2,
+    "Message": "function \"sum\": the engine refuses the call for its argument types: DuckDB has no sum over an INTERVAL; sum a number of seconds or use avg",
+    "Origin": "query",
+    "Severity": "error",
+    "Subject": {
+      "Kind": "function",
+      "Name": "sum"
+    }
+  }
+]

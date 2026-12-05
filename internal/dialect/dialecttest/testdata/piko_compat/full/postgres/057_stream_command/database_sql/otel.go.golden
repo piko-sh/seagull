@@ -2,7 +2,7 @@
 
 package generated
 
-var queryNameMap = map[string]string{streamevents: "StreamEvents"}
+var queryNameMap = map[string]string{streamEvents: "StreamEvents"}
 
 func QueryNameResolver(query string) string {
 	return queryNameMap[query]

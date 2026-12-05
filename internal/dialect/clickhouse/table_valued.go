@@ -20,6 +20,7 @@ package clickhouse
 
 import (
 	"seagull.sh/seagull/internal/dialect/ast"
+	"seagull.sh/seagull/internal/sqlmodel"
 )
 
 var (
@@ -31,28 +32,28 @@ var (
 	// not resolved by this table.
 	clickhouseTableValuedFunctionColumns = map[string][]ast.ScopedColumn{
 		"numbers": {
-			{
+			{Origin: sqlmodel.ColumnOrigin{},
 				Name:     "number",
 				SQLType:  primitiveType("UInt64"),
 				Nullable: false,
 			},
 		},
 		"numbers_mt": {
-			{
+			{Origin: sqlmodel.ColumnOrigin{},
 				Name:     "number",
 				SQLType:  primitiveType("UInt64"),
 				Nullable: false,
 			},
 		},
 		"generateSeries": {
-			{
+			{Origin: sqlmodel.ColumnOrigin{},
 				Name:     "value",
 				SQLType:  primitiveType("Int64"),
 				Nullable: false,
 			},
 		},
 		"generate_series": {
-			{
+			{Origin: sqlmodel.ColumnOrigin{},
 				Name:     "value",
 				SQLType:  primitiveType("Int64"),
 				Nullable: false,

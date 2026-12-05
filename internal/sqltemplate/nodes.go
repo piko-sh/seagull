@@ -31,14 +31,15 @@ import (
 
 const (
 	// priorityColumn is how strongly an output item's node holds its place when it overlaps
-	// another node without nesting: the least, since the template is complete without it.
+	// another node without nesting. It is the least, since the template is complete without
+	// it.
 	priorityColumn = iota + 1
 
 	// priorityClause is how strongly a clause's node holds its place.
 	priorityClause
 
-	// priorityLeaf is how strongly a placeholder, list or star holds its place: the most,
-	// since leaving one out would leave SQL the template cannot render.
+	// priorityLeaf is how strongly a placeholder, list or star holds its place. It is the
+	// most, since leaving one out would leave SQL the template cannot render.
 	priorityLeaf
 )
 
@@ -50,7 +51,7 @@ type node struct {
 	// segment is the segment the node writes, its children filled in when it is written.
 	segment sqlmodel.SQLSegment
 
-	// span covers the node in Input.SQL; a node whose span is empty marks a place.
+	// span covers the node in Input.SQL, and a node whose span is empty marks a place.
 	span ast.Span
 
 	// priority is how strongly the node holds its place against an overlapping one.
@@ -64,11 +65,11 @@ type node struct {
 // the combination of the values raised there, and combines them over a range of positions
 // in logarithmic time.
 type offsetTree struct {
-	// combine joins two values; it is associative and commutative, with identity as its
+	// combine joins two values. It is associative and commutative, with identity as its
 	// neutral value.
 	combine func(first, second int) int
 
-	// values holds the tree: the leaves from size on, and each inner node at half its
+	// values holds the tree, with the leaves from size on and each inner node at half its
 	// children's index.
 	values []int
 
@@ -131,8 +132,8 @@ func (tree *offsetTree) query(first, last int) int {
 // tree locates every segment of the template in Input.SQL and nests them.
 //
 // A node that overlaps another without nesting is left out, the one with the lower
-// priority. The nesting must reproduce the text the query keeps; when it does not, the
-// invariant is broken and it is reported.
+// priority. The nesting must reproduce the text the query keeps, and when it does not,
+// the invariant is broken and it is reported.
 //
 // Returns *node which is the root, covering the whole of Input.SQL.
 // Returns bool which is false when the invariant is broken.
@@ -158,19 +159,28 @@ func (b *builder) tree() (*node, bool) {
 	return root, true
 }
 
-// nodes gathers the template's nodes: the clauses a dynamic query edits, the VALUES row,
-// the output items and the placeholders, leaving out any that lies outside Input.SQL.
+// nodes gathers the template's nodes. These are the clauses a dynamic query edits, the
+// VALUES row, the output items and the placeholders, leaving out any that lies outside
+// Input.SQL.
 //
 // Returns []*node which holds the nodes, unordered.
 func (b *builder) nodes() []*node {
 	nodes := slices.Concat(b.clauseNodes(), b.valuesNodes(), b.itemNodes(), b.placeholderNodes())
+	if b.nativeJSON {
+		if setting := b.nativeJSONNode(); setting != nil {
+			nodes = append(nodes, setting)
+		}
+	}
 	return slices.DeleteFunc(nodes, func(current *node) bool {
 		return current.span.Start < 0 || current.span.End > len(b.input.SQL) || current.span.End < current.span.Start
 	})
 }
 
-// placeholderNodes makes a node for each placeholder: a list for the sole element of an
-// IN list whose parameter is a slice, and a parameter otherwise.
+// placeholderNodes creates parameter nodes and marks a slice parameter as a list when it
+// is the sole IN operand.
+//
+// A list's typed placeholder binds the whole slice, so its type is written inside the
+// dialect's slice type, such as ClickHouse's Array(UInt32).
 //
 // Returns []*node which holds the nodes.
 func (b *builder) placeholderNodes() []*node {
@@ -188,6 +198,10 @@ func (b *builder) placeholderNodes() []*node {
 			segment.Text = b.kept(current.operator.Start, current.list.Start)
 			segment.Negated = current.negated
 			span = ast.Span{Start: current.operator.Start, End: current.list.End}
+			if segment.TypeText != "" {
+				sliceType := b.input.Info.Lists.SliceType
+				segment.TypeText = sliceType.Before + segment.TypeText + sliceType.After
+			}
 		} else {
 			segment.Kind = sqlmodel.SegmentParameter
 		}
@@ -319,9 +333,9 @@ func byStrength(nodes []*node) []int {
 	return order
 }
 
-// compareNodes orders nodes for nesting: by start, a place before a node that starts
-// there, a longer node before a shorter one, a container before what it holds, and places
-// at one offset in the order the clauses go.
+// compareNodes orders nodes for nesting. It orders by start, a place before a node that
+// starts there, a longer node before a shorter one, a container before what it holds, and
+// places at one offset in the order the clauses go.
 //
 // Takes first (*node) which is one node.
 // Takes second (*node) which is the other.
@@ -349,8 +363,8 @@ func boolRank(value bool) int {
 	return 0
 }
 
-// encloses reports whether a container holds a node: a place strictly inside it, or a
-// node within its bounds.
+// encloses reports whether a container holds a node, as it does a place strictly inside
+// it or a node within its bounds.
 //
 // Takes container (*node) which is the candidate container.
 // Takes current (*node) which is the node.

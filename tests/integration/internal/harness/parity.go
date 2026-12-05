@@ -27,6 +27,7 @@ import (
 	"testing/fstest"
 
 	"seagull.sh/seagull"
+	"seagull.sh/seagull/internal/testkit/engineprofile"
 	"seagull.sh/seagull/sdk/emit"
 )
 
@@ -112,9 +113,9 @@ func engineAcceptsDDL(ctx context.Context, database *sql.DB, engine, statement s
 //
 // Returns error which is the engine's refusal, or nil when it accepts the statement.
 func engineChecks(ctx context.Context, database *sql.DB, engine, explain, statement string, arguments ...any) error {
-	ctx, cancel := context.WithTimeoutCause(ctx, scaled(databaseStatementDeadline), errFuzzStatementDeadline)
+	ctx, cancel := withBudget(ctx, BudgetStatement, errFuzzStatementDeadline)
 	defer cancel()
-	if engine == engineClickHouse {
+	if engine == engineprofile.ClickHouse {
 		rows, err := database.QueryContext(ctx, explain+statement, arguments...)
 		if err != nil {
 			return err
@@ -183,7 +184,11 @@ func seagullRefusals(ctx context.Context, suite FuzzSuite, migrations fstest.Map
 	if err != nil {
 		return nil, nil, err
 	}
-	details, err := generator.GenerateDetailed(ctx, seagull.Input{Package: "parity", PackagePath: "", Queries: nil, Migrations: files, MigrationDir: "migrations", QueryDir: "queries"})
+	details, err := generator.GenerateDetailed(ctx, seagull.Input{
+		AnalysisInput: seagull.AnalysisInput{Queries: nil, Migrations: files, MigrationDir: "migrations", QueryDir: "queries"},
+		Package:       "parity",
+		PackagePath:   "",
+	})
 	if err != nil {
 		return nil, nil, err
 	}

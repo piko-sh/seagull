@@ -1,0 +1,4 @@
+{
+  "description": "DuckDB 2.0 refuses an unquoted reserved word naming a STRUCT or UNION field in a conversion a query writes, after :: or in CAST, in a SELECT, an INSERT value or an UPDATE assignment (Parser Error: syntax error at or near \"at\"), as it does in a column's type. A quoted field name is taken.",
+  "expectedDiagnosticCount": 4
+}

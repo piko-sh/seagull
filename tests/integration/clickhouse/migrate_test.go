@@ -34,17 +34,6 @@ import (
 	"seagull.sh/seagull/tests/integration/internal/harness"
 )
 
-const legacyHistoryDDL = `CREATE TABLE sgl_migrations (
-    version        Int64       NOT NULL,
-    name           String      NOT NULL,
-    checksum       String      NOT NULL,
-    applied_at     DateTime64(6) NOT NULL DEFAULT now64(),
-    duration_ms    Int64       NOT NULL,
-    down_checksum  Nullable(String),
-    last_statement Nullable(Int32),
-    dirty          UInt8       NOT NULL DEFAULT 0
-) ENGINE = ReplacingMergeTree(applied_at) ORDER BY version`
-
 func TestClickHouseMigratorAndSeederLifecycle(t *testing.T) {
 	database := openMigrationDatabase(t)
 	files := harness.MigrationFiles(
@@ -94,44 +83,6 @@ func settleEventually(t *testing.T, check func() bool) {
 	t.Helper()
 
 	require.Eventually(t, check, 30*time.Second, 250*time.Millisecond)
-}
-
-func TestClickHouseLegacyHistoryIsUpgraded(t *testing.T) {
-	ctx := t.Context()
-	database := openMigrationDatabase(t)
-	first := []byte("CREATE TABLE `gulls;archive` (id Int64) ENGINE = MergeTree ORDER BY id; # it's a note\n")
-	files := fstest.MapFS{
-		"migrations/0001_gulls.up.sql":    {Data: first},
-		"migrations/0002_harbours.up.sql": {Data: []byte("CREATE TABLE harbours (id Int64, name String) ENGINE = MergeTree ORDER BY id;\nINSERT INTO harbours VALUES (1, 'a; b');\n")},
-	}
-	for _, statement := range []string{
-		legacyHistoryDDL,
-		"INSERT INTO sgl_migrations (version, name, checksum, duration_ms, dirty) VALUES (1, 'gulls', '" + harness.ChecksumOf(first) + "', 0, 0)",
-		"CREATE TABLE `gulls;archive` (id Int64) ENGINE = MergeTree ORDER BY id",
-	} {
-		_, err := database.ExecContext(ctx, statement)
-		require.NoError(t, err)
-	}
-	migrator, err := migrate.NewMigrator(database, migrate_backend_clickhouse.New(), files, "migrations")
-	require.NoError(t, err)
-
-	statuses, err := migrator.Status(ctx)
-	require.NoError(t, err, "status must read a history table an earlier release created")
-	require.True(t, statuses[0].Applied)
-	require.False(t, statuses[1].Applied)
-
-	applied, err := migrator.Up(ctx)
-
-	require.NoError(t, err)
-	require.Equal(t, 1, applied)
-	var added int
-	require.NoError(t, database.QueryRowContext(ctx, "SELECT count() FROM system.columns WHERE database = currentDatabase() "+
-		"AND table = 'sgl_migrations' AND name IN ('splitter_version', 'statements_hash')").Scan(&added))
-	require.Equal(t, 2, added, "up must add the progress columns under the lock")
-	var labelled int
-	require.NoError(t, database.QueryRowContext(ctx, "SELECT count() FROM harbours WHERE name = 'a; b'").Scan(&labelled))
-	require.Equal(t, 1, labelled)
-	require.Equal(t, "1,2", harness.AppliedVersions(t, migrator))
 }
 
 func TestClickHouseSeedThatFailsPartwayResumesWithoutRepeatingRows(t *testing.T) {

@@ -6,7 +6,6 @@ SELECT
     MOD(MAX(ratio), 2) AS ratio_remainder,
     ABS(MAX(id)) AS largest_id,
     CRC32(label) AS checksum,
-    MD5(label) AS digest,
     SHA2(label, 256) AS long_digest,
     FIELD(label, 'cold', 'warm') AS position,
     MONTHNAME(MAX(taken_at)) AS month_name,

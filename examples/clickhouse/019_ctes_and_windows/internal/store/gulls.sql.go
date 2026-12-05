@@ -59,12 +59,12 @@ SETTINGS join_use_nulls = 1;`
 
 type FamilyTreeRow struct {
 	Name       string       `json:"name"`
-	Generation uint8        `json:"generation"`
+	Generation uint64       `json:"generation"`
 	Parent     Null[string] `json:"parent"`
 }
 
 func (queries *Queries) FamilyTree(ctx context.Context, root uint64) ([]FamilyTreeRow, error) {
-	rows, err := queries.reader.QueryContext(ctx, familyTreeSQL, clickhouse.Named("p_root", sglClickHouseShapedValue(root, sglClickHouseShapes[0])))
+	rows, err := queries.reader.QueryContext(ctx, familyTreeSQL, clickhouse.Named("p_root", sglClickHouseUnsignedValue(root)))
 	if err != nil {
 		return nil, err
 	}
@@ -98,7 +98,7 @@ type HatchGullParams struct {
 }
 
 func (queries *Queries) HatchGull(ctx context.Context, params HatchGullParams) error {
-	_, err := queries.writer.ExecContext(ctx, hatchGullSQL, clickhouse.Named("p_id", sglClickHouseShapedValue(params.ID, sglClickHouseShapes[0])), clickhouse.Named("p_name", sglClickHouseShapedValue(params.Name, sglClickHouseShapes[1])), clickhouse.Named("p_parent_id", sglClickHouseShapedValue(params.ParentID, sglClickHouseShapes[0])), clickhouse.Named("p_beach", sglClickHouseShapedValue(params.Beach, sglClickHouseShapes[1])))
+	_, err := queries.writer.ExecContext(ctx, hatchGullSQL, clickhouse.Named("p_id", sglClickHouseUnsignedValue(params.ID)), clickhouse.Named("p_name", sglClickHouseTextValue(params.Name)), clickhouse.Named("p_parent_id", sglClickHouseOptionalValue(params.ParentID.Ptr(), sglClickHouseUnsignedValue)), clickhouse.Named("p_beach", sglClickHouseTextValue(params.Beach)))
 	return err
 }
 
@@ -113,7 +113,7 @@ type RecordTheftParams struct {
 }
 
 func (queries *Queries) RecordTheft(ctx context.Context, params RecordTheftParams) error {
-	_, err := queries.writer.ExecContext(ctx, recordTheftSQL, clickhouse.Named("p_id", sglClickHouseShapedValue(params.ID, sglClickHouseShapes[0])), clickhouse.Named("p_gull_id", sglClickHouseShapedValue(params.GullID, sglClickHouseShapes[0])), clickhouse.Named("p_snack", sglClickHouseShapedValue(params.Snack, sglClickHouseShapes[1])), clickhouse.Named("p_stolen_on", sglClickHouseShapedValue(params.StolenOn, sglClickHouseShapes[2])))
+	_, err := queries.writer.ExecContext(ctx, recordTheftSQL, clickhouse.Named("p_id", sglClickHouseUnsignedValue(params.ID)), clickhouse.Named("p_gull_id", sglClickHouseUnsignedValue(params.GullID)), clickhouse.Named("p_snack", sglClickHouseTextValue(params.Snack)), clickhouse.Named("p_stolen_on", sglClickHouseShapedValue(params.StolenOn, sglClickHouseShapes[0])))
 	return err
 }
 

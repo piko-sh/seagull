@@ -31,9 +31,10 @@ type Problem struct {
 	// such as an emitter option the driver cannot honour.
 	Query *sqlmodel.AnalysedQuery
 
-	// Code is the diagnostic code the problem is reported under: emit.CodeEmitterUnsupported
-	// (Q059) for a query or option the driver cannot serve, and seagull.CodeBatchShape
-	// (Q060) for a batch the emitter cannot send, as emit_kit.CheckBatch reports it.
+	// Code is the diagnostic code the problem is reported under. It is
+	// emit.CodeEmitterUnsupported (Q059) for a query or option the driver cannot serve, and
+	// seagull.CodeBatchShape (Q060) for a batch the emitter cannot send, as
+	// emit_kit.CheckBatch reports it.
 	Code string
 
 	// Message describes the problem, and what to change, in a sentence.

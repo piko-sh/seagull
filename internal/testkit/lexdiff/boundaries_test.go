@@ -46,6 +46,13 @@ import (
 	timescaledb_lexical "seagull.sh/seagull/internal/dialect/timescaledb/lexical"
 	"seagull.sh/seagull/internal/directive/syntax"
 	"seagull.sh/seagull/internal/migrate/sqlexec"
+	clickhousespec "seagull.sh/seagull/internal/migrate/sqlexec/providers/clickhouse"
+	cockroachdbspec "seagull.sh/seagull/internal/migrate/sqlexec/providers/cockroachdb"
+	duckspec "seagull.sh/seagull/internal/migrate/sqlexec/providers/duckdb"
+	mysqlspec "seagull.sh/seagull/internal/migrate/sqlexec/providers/mysql"
+	postgresspec "seagull.sh/seagull/internal/migrate/sqlexec/providers/postgres"
+	sqlitespec "seagull.sh/seagull/internal/migrate/sqlexec/providers/sqlite"
+	timescaledbspec "seagull.sh/seagull/internal/migrate/sqlexec/providers/timescaledb"
 	"seagull.sh/seagull/internal/namespace"
 	"seagull.sh/seagull/internal/sqllex"
 	"seagull.sh/seagull/internal/testkit/lexdiff"
@@ -67,14 +74,14 @@ type differences map[string]string
 
 func engines() []engine {
 	return []engine{
-		{name: "postgres", corpora: []string{"postgres"}, parser: postgres.New(), rules: postgres_lexical.Rules(), backend: sqlexec.Postgres()},
-		{name: "cockroachdb", corpora: []string{"cockroachdb"}, parser: cockroachdb.New(), rules: postgres_lexical.Rules(), backend: sqlexec.CockroachDB()},
-		{name: "timescaledb", corpora: []string{"timescaledb"}, parser: timescaledb.New(), rules: timescaledb_lexical.Rules(), backend: sqlexec.TimescaleDB()},
-		{name: "mysql", corpora: []string{"mysql"}, parser: mysql.New(), rules: mysql_lexical.Rules(), backend: sqlexec.MySQL()},
-		{name: "mariadb", corpora: []string{"mariadb"}, parser: mariadb.New(), rules: mysql_lexical.Rules(), backend: sqlexec.MySQL()},
-		{name: "sqlite", corpora: []string{"sqlite", "sqlite_cgo"}, parser: sqlite.New(), rules: sqlite_lexical.Rules(), backend: sqlexec.SQLite()},
-		{name: "duckdb", corpora: []string{"duckdb"}, parser: duckdb.New(), rules: duckdb_lexical.Rules(), backend: sqlexec.DuckDB()},
-		{name: "clickhouse", corpora: []string{"clickhouse"}, parser: clickhouse.New(), rules: clickhouse_lexical.Rules(), backend: sqlexec.ClickHouse()},
+		{name: "postgres", corpora: []string{"postgres"}, parser: postgres.New(), rules: postgres_lexical.Rules(), backend: sqlexec.Custom(postgresspec.Spec())},
+		{name: "cockroachdb", corpora: []string{"cockroachdb"}, parser: cockroachdb.New(), rules: postgres_lexical.Rules(), backend: sqlexec.Custom(cockroachdbspec.Spec())},
+		{name: "timescaledb", corpora: []string{"timescaledb"}, parser: timescaledb.New(), rules: timescaledb_lexical.Rules(), backend: sqlexec.Custom(timescaledbspec.Spec())},
+		{name: "mysql", corpora: []string{"mysql"}, parser: mysql.New(), rules: mysql_lexical.Rules(), backend: sqlexec.Custom(mysqlspec.Spec())},
+		{name: "mariadb", corpora: []string{"mariadb"}, parser: mariadb.New(), rules: mysql_lexical.Rules(), backend: sqlexec.Custom(mysqlspec.Spec())},
+		{name: "sqlite", corpora: []string{"sqlite", "sqlite_cgo"}, parser: sqlite.New(), rules: sqlite_lexical.Rules(), backend: sqlexec.Custom(sqlitespec.Spec())},
+		{name: "duckdb", corpora: []string{"duckdb"}, parser: duckdb.New(), rules: duckdb_lexical.Rules(), backend: sqlexec.Custom(duckspec.Spec())},
+		{name: "clickhouse", corpora: []string{"clickhouse"}, parser: clickhouse.New(), rules: clickhouse_lexical.Rules(), backend: sqlexec.Custom(clickhousespec.Spec())},
 	}
 }
 

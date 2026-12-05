@@ -34,7 +34,7 @@ import (
 )
 
 // run generates the store package against the schema of a live SQLite database rather
-// than migration files: the schema source reads the tables through PRAGMA, and the
+// than migration files. The schema source reads the tables through PRAGMA, and the
 // queries are analysed against what it finds.
 //
 // Takes database (*sql.DB) which is the live database.
@@ -49,11 +49,8 @@ func run(ctx context.Context, database *sql.DB, queries fs.FS, output io.Writer)
 		return err
 	}
 	input := seagull.Input{
-		Migrations:   nil,
-		Queries:      queries,
-		Package:      "store",
-		MigrationDir: "",
-		QueryDir:     "db/queries",
+		AnalysisInput: seagull.AnalysisInput{Migrations: nil, Queries: queries, MigrationDir: "", QueryDir: "db/queries"},
+		Package:       "store",
 	}
 
 	catalogue, _, err := generator.Catalogue(ctx, input)

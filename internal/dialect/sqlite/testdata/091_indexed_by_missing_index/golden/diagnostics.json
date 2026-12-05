@@ -1,0 +1,65 @@
+[
+  {
+    "Code": "Q076",
+    "Column": 1,
+    "Filename": "posts.sql",
+    "Line": 10,
+    "Message": "INDEXED BY names index \"posts_by_missing\", which table \"posts\" does not have, so the engine refuses the query",
+    "Origin": "query",
+    "Severity": "warning"
+  },
+  {
+    "Code": "Q076",
+    "Column": 1,
+    "Filename": "posts.sql",
+    "Line": 13,
+    "Message": "INDEXED BY names index \"tags_by_label\", which table \"posts\" does not have, so the engine refuses the query",
+    "Origin": "query",
+    "Severity": "warning"
+  },
+  {
+    "Code": "Q076",
+    "Column": 1,
+    "Filename": "posts.sql",
+    "Line": 16,
+    "Message": "INDEXED BY (posts_by_author) follows view \"recent_posts\", which has no indexes, so the engine refuses the query",
+    "Origin": "query",
+    "Severity": "warning"
+  },
+  {
+    "Code": "Q076",
+    "Column": 1,
+    "Filename": "posts.sql",
+    "Line": 19,
+    "Message": "INDEXED BY (posts_by_author) follows common table expression \"chosen\", which has no indexes, so the engine refuses the query",
+    "Origin": "query",
+    "Severity": "warning"
+  },
+  {
+    "Code": "Q076",
+    "Column": 1,
+    "Filename": "posts.sql",
+    "Line": 22,
+    "Message": "INDEXED BY names index \"posts_by_missing\", which table \"posts\" does not have, so the engine refuses the query",
+    "Origin": "query",
+    "Severity": "warning"
+  },
+  {
+    "Code": "Q076",
+    "Column": 1,
+    "Filename": "posts.sql",
+    "Line": 25,
+    "Message": "INDEXED BY names index \"posts_by_missing\", which table \"posts\" does not have, so the engine refuses the query",
+    "Origin": "query",
+    "Severity": "warning"
+  },
+  {
+    "Code": "Q076",
+    "Column": 1,
+    "Filename": "posts.sql",
+    "Line": 28,
+    "Message": "INDEXED BY names index \"tags_missing\", which table \"tags\" does not have, so the engine refuses the query",
+    "Origin": "query",
+    "Severity": "warning"
+  }
+]

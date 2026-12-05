@@ -35,7 +35,7 @@ const (
 // the DISTINCT ON keys, in any order, until every one of them is matched, as the engine
 // requires.
 //
-// An engine built WithDistinctOnColumnsOnly matches only column references, so an
+// An engine with Flavour.DistinctOnColumnsOnly matches only column references, so an
 // expression key never matches. A key written as a position or a select-list alias leaves
 // the check to the engine, which matches it through the item it names. A key repeated in
 // either list counts once, as the engine compares the select items the keys name.
@@ -52,7 +52,7 @@ func (p *parser) checkDistinctOnOrder(start, end int, outputs []ast.RawOutputCol
 			continue
 		}
 		remaining++
-		unmatched[key] = !p.distinctOnColumnsOnly || isColumnText(key)
+		unmatched[key] = !p.DistinctOnColumnsOnly || isColumnText(key)
 	}
 	for _, item := range orderByItems(p.Tokens[start:end]) {
 		if remaining == 0 {
@@ -171,8 +171,8 @@ func namesSelectItem(item []token, outputs []ast.RawOutputColumn) bool {
 	return false
 }
 
-// canonicalTokens writes tokens as one comparable string: unquoted words folded to lower
-// case, other tokens as written, separated by single spaces.
+// canonicalTokens writes tokens as one comparable string, with unquoted words folded to
+// lower case, other tokens as written, separated by single spaces.
 //
 // Takes tokens ([]token) which are the tokens.
 //

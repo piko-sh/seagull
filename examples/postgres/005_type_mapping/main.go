@@ -17,8 +17,8 @@
 // strip others of their rights and dignity.
 
 // Command 005_type_mapping applies its migrations to a PostgreSQL database, then runs the
-// example in example.go: one landing of fish is recorded and read back, printing the Go
-// type of each column.
+// example in example.go. It records one landing of fish and reads it back, printing the
+// Go type of each column.
 //
 // Run it with `go run . -dsn postgres://user:password@localhost:5432/example`, or set
 // DATABASE_URL instead of passing -dsn. Give it an empty database of its own, as the

@@ -254,9 +254,10 @@ const (
 	// resolved.
 	fallbackListEngineName = "list"
 
-	// maxTypeModifierValue caps an accepted numeric type modifier. DuckDB stores type
-	// modifiers as a signed 32-bit value, so any larger figure is already out of range;
-	// modifiers above this ceiling (or below their minimum) are treated as absent rather
-	// than written into the catalogue.
+	// maxTypeModifierValue caps an accepted numeric type modifier.
+	//
+	// DuckDB stores type modifiers as a signed 32-bit value, so any larger figure is already
+	// out of range. Modifiers above this ceiling (or below their minimum) are treated as
+	// absent rather than written into the catalogue.
 	maxTypeModifierValue = 1<<31 - 1
 )

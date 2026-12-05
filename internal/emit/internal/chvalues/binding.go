@@ -25,12 +25,17 @@ import (
 
 	"piko.sh/goastutil"
 
+	"seagull.sh/seagull/internal/dialect"
 	"seagull.sh/seagull/internal/gogen"
 	"seagull.sh/seagull/internal/gogen/helpers"
+	"seagull.sh/seagull/internal/gomodel"
 	"seagull.sh/seagull/internal/sqlmodel"
 )
 
 const (
+	// importClickHouse is the import path of clickhouse-go, whose Named a named value is.
+	importClickHouse = "github.com/ClickHouse/clickhouse-go/v2"
+
 	// suffixValue is the helper-prefix suffix of the value helper.
 	suffixValue = "ClickHouseValue"
 
@@ -73,17 +78,11 @@ const (
 
 	// shapeUnknown writes whatever the Go value is.
 	shapeUnknown = "a"
-
-	// arrayTypeOpen and arrayTypeClose are written around the type of a list placeholder,
-	// which both ClickHouse drivers bind to the whole slice as one array value.
-	arrayTypeOpen = "Array("
-
-	// arrayTypeClose closes a ClickHouse Array type expression.
-	arrayTypeClose = ")"
 )
 
-// Shape returns the shape the value helper writes a value of a SQL type with: how the
-// type is read at each level, which the generated code passes beside the value.
+// Shape returns the shape the value helper writes a value of a SQL type with, which says
+// how the type is read at each level and which the generated code passes beside the
+// value.
 //
 // Takes sqlType (*sqlmodel.SQLType) which is the parameter's SQL type.
 //
@@ -111,8 +110,8 @@ func Shape(sqlType *sqlmodel.SQLType) string {
 	}
 }
 
-// ParameterShape returns the shape of a parameter's value: its SQL type's, or an array of
-// it for a slice parameter, which is bound whole.
+// ParameterShape returns the shape of a parameter's value. That is its SQL type's shape,
+// or an array of it for a slice parameter, which is bound whole.
 //
 // Takes parameter (*sqlmodel.QueryParameter) which is the parameter.
 //
@@ -137,25 +136,81 @@ func Bind(vocabulary helpers.Vocabulary, access ast.Expr, parameter *sqlmodel.Qu
 	return goastutil.CallExpr(goastutil.CachedIdent(vocabulary.Helper(suffixValue)), access, goastutil.StrLit(ParameterShape(parameter)))
 }
 
-// BindPositional preserves floating-point bits and nullable pointer values.
+// NamedRule binds each parameter as ClickHouse text under the name in its placeholder.
 //
-// Floating-point parameters use the integer representation their templates reconstruct.
-// Nullable pointers bind SQL NULL without invoking methods on a nil receiver.
+// A batch can supply a separate name for each row. Overridden JSON parameters bind as the
+// encoded document.
 //
-// Takes vocabulary (helpers.Vocabulary) which names the helper.
-// Takes access (ast.Expr) which reads the parameter's value.
-// Takes parameter (*sqlmodel.QueryParameter) which is the parameter.
-// Takes types (sqlmodel.GoTypeResolver) which maps the request's SQL types.
+// Takes vocabulary (helpers.Vocabulary) which names the helpers.
+// Takes types (gomodel.GoTypeResolver) which maps the request's SQL types.
+// Takes placeholders (dialect.Placeholders) which gives each parameter its bound name.
+// Takes structs (map[string][]gomodel.GoField) which maps generated struct names to their
+// fields.
 //
-// Returns ast.Expr which binds the parameter.
-func BindPositional(vocabulary helpers.Vocabulary, access ast.Expr, parameter *sqlmodel.QueryParameter, types sqlmodel.GoTypeResolver) ast.Expr {
-	if holdsFloatValue(&parameter.SQLType) {
-		return bindPositionalFloat(vocabulary, access, parameter)
+// Returns gogen.BindRule which is the rule.
+func NamedRule(vocabulary helpers.Vocabulary, types gomodel.GoTypeResolver, placeholders dialect.Placeholders, structs map[string][]gomodel.GoField) gogen.BindRule {
+	return gogen.BindRule{
+		Name:    suffixValue,
+		Sites:   gogen.BindValue,
+		Applies: func(*sqlmodel.QueryParameter) bool { return true },
+		Wrap: func(access ast.Expr, parameter *sqlmodel.QueryParameter, target gogen.BindTarget) ast.Expr {
+			if gogen.EncodesJSONDocument(types, parameter) {
+				access = Document(vocabulary, access)
+			}
+			name := target.Name
+			if name == nil {
+				name = goastutil.StrLit(placeholders.BoundName(parameter.Name))
+			}
+			named := target.Imports.AddType(gomodel.GoType{Composite: nil, Package: importClickHouse, Name: "Named"})
+			if nullable := nullablePrimitive(vocabulary, access, parameter, types); nullable != nil {
+				return goastutil.CallExpr(named, name, nullable)
+			}
+			if writer, list := typedWriter(parameter, types); writer != "" {
+				if list {
+					appendElement := goastutil.CachedIdent(vocabulary.Helper(writer))
+					access = goastutil.CallExpr(goastutil.CachedIdent(vocabulary.Helper("ClickHouseArray")), access, appendElement)
+				} else {
+					access = goastutil.CallExpr(goastutil.CachedIdent(vocabulary.Helper(writer)), access)
+				}
+				return goastutil.CallExpr(named, name, access)
+			}
+			if writer := compositeWriter(vocabulary, parameter, types, structs); writer != "" {
+				call := target.Tables.Index(vocabulary.Helper("ClickHouseWriters"), writer)
+				return goastutil.CallExpr(named, name, goastutil.CallExpr(call, access))
+			}
+			return goastutil.CallExpr(named, name, BindShape(vocabulary, target.Tables, access, parameter, types))
+		},
 	}
-	if !heldByNullablePointer(parameter, types) {
-		return access
+}
+
+// PositionalRules returns the rules that bind a runtime builder's values in the
+// positional form. A float is bound as the integer bits its template reconstructs, and a
+// nullable value held through a pointer through sglClickHouseNullable, which binds NULL
+// without calling a method on a nil receiver.
+//
+// Takes vocabulary (helpers.Vocabulary) which names the helpers.
+// Takes types (gomodel.GoTypeResolver) which maps the request's SQL types.
+//
+// Returns gogen.BindRules which holds the rules.
+func PositionalRules(vocabulary helpers.Vocabulary, types gomodel.GoTypeResolver) gogen.BindRules {
+	return gogen.BindRules{
+		{
+			Name:    suffixFloatValue,
+			Sites:   gogen.BindPositional,
+			Applies: func(parameter *sqlmodel.QueryParameter) bool { return holdsFloatValue(&parameter.SQLType) },
+			Wrap: func(access ast.Expr, parameter *sqlmodel.QueryParameter, target gogen.BindTarget) ast.Expr {
+				return bindFloat(vocabulary, target.Tables, access, parameter, types, false)
+			},
+		},
+		{
+			Name:    suffixNullable,
+			Sites:   gogen.BindPositional,
+			Applies: func(parameter *sqlmodel.QueryParameter) bool { return heldByNullablePointer(parameter, types) },
+			Wrap: func(access ast.Expr, _ *sqlmodel.QueryParameter, _ gogen.BindTarget) ast.Expr {
+				return goastutil.CallExpr(goastutil.CachedIdent(vocabulary.Helper(suffixNullable)), access)
+			},
+		},
 	}
-	return goastutil.CallExpr(goastutil.CachedIdent(vocabulary.Helper(suffixNullable)), access)
 }
 
 // BindsNullablesPositionally reports whether a runtime builder of the queries binds a
@@ -163,10 +218,10 @@ func BindPositional(vocabulary helpers.Vocabulary, access ast.Expr, parameter *s
 // helper's file holds it.
 //
 // Takes queries ([]*sqlmodel.AnalysedQuery) which are the queries.
-// Takes types (sqlmodel.GoTypeResolver) which maps the request's SQL types.
+// Takes types (gomodel.GoTypeResolver) which maps the request's SQL types.
 //
 // Returns bool which is true when one does.
-func BindsNullablesPositionally(queries []*sqlmodel.AnalysedQuery, types sqlmodel.GoTypeResolver) bool {
+func BindsNullablesPositionally(queries []*sqlmodel.AnalysedQuery, types gomodel.GoTypeResolver) bool {
 	for _, query := range queries {
 		if !query.DynamicRuntime {
 			continue
@@ -185,10 +240,10 @@ func BindsNullablesPositionally(queries []*sqlmodel.AnalysedQuery, types sqlmode
 // sglClickHouseEncoded.
 //
 // Takes queries ([]*sqlmodel.AnalysedQuery) which are the queries.
-// Takes types (sqlmodel.GoTypeResolver) which maps the request's SQL types.
+// Takes types (gomodel.GoTypeResolver) which maps the request's SQL types.
 //
 // Returns bool which is true when some parameter is bound so.
-func BindsDocuments(queries []*sqlmodel.AnalysedQuery, types sqlmodel.GoTypeResolver) bool {
+func BindsDocuments(queries []*sqlmodel.AnalysedQuery, types gomodel.GoTypeResolver) bool {
 	for _, query := range queries {
 		for index := range query.Parameters {
 			if gogen.EncodesJSONDocument(types, &query.Parameters[index]) {
@@ -230,8 +285,8 @@ func Document(vocabulary helpers.Vocabulary, access ast.Expr) ast.Expr {
 
 // Appends reports SQL types whose native batch values require checking or conversion.
 //
-// Addresses are checked against their SQL type; Maps holding addresses or tuples may need
-// driver-specific Go forms.
+// Addresses are checked against their SQL type, and Maps holding addresses or tuples may
+// need driver-specific Go forms.
 //
 // Takes sqlType (*sqlmodel.SQLType) which is the parameter's SQL type.
 //
@@ -242,8 +297,8 @@ func Appends(sqlType *sqlmodel.SQLType) bool {
 
 // AppendRow builds a checked and converted native batch row append call.
 //
-// The row shape names values after parameters; values appended directly use the unknown
-// shape.
+// The row shape names values after parameters, and values appended directly use the
+// unknown shape.
 //
 // Takes vocabulary (helpers.Vocabulary) which names the helper.
 // Takes appendRow (ast.Expr) which is the batch's Append method.
@@ -257,37 +312,9 @@ func AppendRow(vocabulary helpers.Vocabulary, appendRow ast.Expr, parameters []*
 	return goastutil.CallExpr(goastutil.CachedIdent(vocabulary.Helper(suffixAppendRow)), arguments...)
 }
 
-// ArrayLists changes typed slice placeholders to ClickHouse array types.
-//
-// This allows either driver to bind a whole slice for an IN list. Queries are copied only
-// when a placeholder changes.
-//
-// Takes queries ([]*sqlmodel.AnalysedQuery) which are the queries.
-//
-// Returns []*sqlmodel.AnalysedQuery which holds the queries to generate from.
-func ArrayLists(queries []*sqlmodel.AnalysedQuery) []*sqlmodel.AnalysedQuery {
-	var changed []*sqlmodel.AnalysedQuery
-	for index, query := range queries {
-		if !holdsTypedList(query.Template.Segments) && (query.CountTemplate == nil || !holdsTypedList(query.CountTemplate.Segments)) {
-			continue
-		}
-		if changed == nil {
-			changed = append([]*sqlmodel.AnalysedQuery(nil), queries...)
-		}
-		copied := *query
-		copied.Template.Segments = arrayListSegments(query.Template.Segments)
-		rewriteOptionalTemplates(&copied, arrayListSegments)
-		changed[index] = &copied
-	}
-	if changed == nil {
-		return queries
-	}
-	return changed
-}
-
-// networkShape returns the shape of a network type: an IP address of a type holding only
-// IPv4 ones, an address of a type holding either version, or text for a network or a
-// hardware address.
+// networkShape returns the shape of a network type. The shape is an IP address for a type
+// holding only IPv4 ones, an address for a type holding either version, or text for a
+// network or a hardware address.
 //
 // Takes sqlType (*sqlmodel.SQLType) which is the network type.
 //
@@ -336,14 +363,14 @@ func holdsAddress(sqlType *sqlmodel.SQLType, depth int) bool {
 // holds it through a pointer, nil for NULL.
 //
 // Takes parameter (*sqlmodel.QueryParameter) which is the parameter.
-// Takes types (sqlmodel.GoTypeResolver) which maps the request's SQL types.
+// Takes types (gomodel.GoTypeResolver) which maps the request's SQL types.
 //
 // Returns bool which is true for such a parameter.
-func heldByNullablePointer(parameter *sqlmodel.QueryParameter, types sqlmodel.GoTypeResolver) bool {
+func heldByNullablePointer(parameter *sqlmodel.QueryParameter, types gomodel.GoTypeResolver) bool {
 	if !parameter.Nullable || parameter.IsSlice {
 		return false
 	}
-	return strings.HasPrefix(gogen.ChosenGoType(types, parameter.GoTypeOverride, parameter.SQLType, true).Name, "*")
+	return strings.HasPrefix(gogen.ChosenGoType(types, gomodel.ParameterOverride(types, parameter), parameter.SQLType, true).Name, "*")
 }
 
 // holdsTimeOfDay reports whether a type is a time of day or holds one as an element of an
@@ -421,44 +448,9 @@ func holdsMapOfTuples(sqlType *sqlmodel.SQLType, inMap bool, depth int) bool {
 	}
 }
 
-// holdsTypedList reports whether segments hold, at any depth, a list whose placeholder
-// carries a type.
-//
-// Takes segments ([]sqlmodel.SQLSegment) which are the segments.
-//
-// Returns bool which is true when a typed list is found.
-func holdsTypedList(segments []sqlmodel.SQLSegment) bool {
-	for index := range segments {
-		segment := &segments[index]
-		if segment.Kind == sqlmodel.SegmentList && segment.TypeText != "" || holdsTypedList(segment.Children) {
-			return true
-		}
-	}
-	return false
-}
-
-// arrayListSegments copies segments, typing every typed list's placeholder as an array.
-//
-// Takes segments ([]sqlmodel.SQLSegment) which are the segments.
-//
-// Returns []sqlmodel.SQLSegment which holds the copies.
-func arrayListSegments(segments []sqlmodel.SQLSegment) []sqlmodel.SQLSegment {
-	if segments == nil {
-		return nil
-	}
-	copied := make([]sqlmodel.SQLSegment, len(segments))
-	for index := range segments {
-		copied[index] = segments[index]
-		copied[index].Children = arrayListSegments(segments[index].Children)
-		if copied[index].Kind == sqlmodel.SegmentList && copied[index].TypeText != "" {
-			copied[index].TypeText = arrayTypeOpen + copied[index].TypeText + arrayTypeClose
-		}
-	}
-	return copied
-}
-
-// temporalShape returns the shape of a temporal type: a calendar date, a date and time
-// with the type's fraction digits, or text for a time of day or an interval.
+// temporalShape returns the shape of a temporal type. The shape is a calendar date, a
+// date and time with the type's fraction digits, or text for a time of day or an
+// interval.
 //
 // Takes sqlType (*sqlmodel.SQLType) which is the temporal type.
 //
@@ -490,8 +482,8 @@ func elementShape(sqlType *sqlmodel.SQLType) string {
 	return Shape(sqlType)
 }
 
-// tupleShape returns the shape of a tuple: its fields' shapes in order, each after its
-// name in quotes when it has one.
+// tupleShape returns the shape of a tuple, made of its fields' shapes in order, each
+// after its name in quotes when it has one.
 //
 // Takes fields ([]sqlmodel.StructField) which are the tuple's fields.
 //
@@ -510,28 +502,12 @@ func tupleShape(fields []sqlmodel.StructField) string {
 	return "(" + strings.Join(parts, ",") + ")"
 }
 
-// quotedName returns a tuple element's name as a shape writes it: between quotes, a quote
-// within it doubled.
+// quotedName returns a tuple element's name as a shape writes it, between quotes with a
+// quote within it doubled.
 //
 // Takes name (string) which is the name.
 //
 // Returns string which is the quoted name.
 func quotedName(name string) string {
 	return "'" + strings.ReplaceAll(name, "'", "''") + "'"
-}
-
-// rewriteOptionalTemplates replaces a copied query's count and filtered templates with
-// rewritten copies, leaving the templates it shares with the original unchanged.
-//
-// Takes copied (*sqlmodel.AnalysedQuery) which is the copy whose templates are replaced.
-// Takes rewrite (func([]sqlmodel.SQLSegment) []sqlmodel.SQLSegment) which rewrites one
-// template's segments into new ones.
-func rewriteOptionalTemplates(copied *sqlmodel.AnalysedQuery, rewrite func([]sqlmodel.SQLSegment) []sqlmodel.SQLSegment) {
-	for _, template := range []**sqlmodel.SQLTemplate{&copied.CountTemplate, &copied.FilteredTemplate, &copied.FilteredCountTemplate} {
-		if *template != nil {
-			rewritten := **template
-			rewritten.Segments = rewrite(rewritten.Segments)
-			*template = &rewritten
-		}
-	}
 }

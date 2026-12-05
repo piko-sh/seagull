@@ -9,7 +9,7 @@ import (
 	"piko.sh/piko/wdk/db/dbjson"
 )
 
-const getevent = `SELECT id, event_type, payload, created_at FROM events WHERE id = ?;`
+const getEvent = `SELECT id, event_type, payload, created_at FROM events WHERE id = ?;`
 
 type GetEventRow struct {
 	ID        int32       `json:"id"`
@@ -20,7 +20,7 @@ type GetEventRow struct {
 
 func (queries *Queries) GetEvent(ctx context.Context, id int32) (GetEventRow, error) {
 	var row GetEventRow
-	err := queries.reader.QueryRowContext(ctx, getevent, id).Scan(pikoScanNumber(&row.ID), &row.EventType, &row.Payload, &row.CreatedAt)
+	err := queries.reader.QueryRowContext(ctx, getEvent, int64(id)).Scan(pikoScanNumber(&row.ID), &row.EventType, &row.Payload, &row.CreatedAt)
 	if err != nil {
 		return GetEventRow{}, err
 	}

@@ -20,7 +20,7 @@
 // statement splitter in seagull.sh/seagull/internal/sqllex.
 //
 // TimescaleDB writes SQL exactly as PostgreSQL does, so the rules are PostgreSQL's from
-// seagull.sh/seagull/internal/dialect/postgres/lexical, with one addition: statements
+// seagull.sh/seagull/internal/dialect/postgres/lexical, with one addition. Statements
 // that create a continuous aggregate with data or refresh one cannot run inside a
 // transaction. The package imports only sqllex and PostgreSQL's lexical rules, so the
 // migration runner can use it without linking a parser.

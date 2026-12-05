@@ -16,7 +16,7 @@
 // oppression. We built this to empower people, not to enable those who would
 // strip others of their rights and dignity.
 
-// Package generate composes every file of one generated package: the models, one file per
+// Package generate composes every file of one generated package (the models, one file per
 // query source file, the helpers the package needs, the querier and the optional
-// query-names file. An emitter supplies its driver as a gogen.Driver and calls Package.
+// query-names file). An emitter supplies its driver as a gogen.Driver and calls Package.
 package generate

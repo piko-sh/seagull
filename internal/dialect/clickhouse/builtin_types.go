@@ -33,6 +33,10 @@ const (
 	// intervalTypePrefix starts the name of every Interval type, such as IntervalDay.
 	intervalTypePrefix = "Interval"
 
+	// defaultDateTime64Precision is the precision ClickHouse gives a DateTime64 that names
+	// none.
+	defaultDateTime64Precision = 3
+
 	// engineNameTime is the Time type, a time of day or signed span measured in seconds.
 	engineNameTime = "Time"
 
@@ -96,19 +100,19 @@ var (
 
 	// clickhousePrimitiveTypes maps ClickHouse type names to their structured SQLType.
 	// Wrapper types (Nullable, Array, LowCardinality, Tuple, Map, Nested, Enum) are NOT in
-	// this table; they are parsed by parseClickHouseType and built compositionally from the
-	// inner type's catalogue entry.
+	// this table, since they are parsed by parseClickHouseType and built compositionally
+	// from the inner type's catalogue entry.
 	//
-	// Keys are lower-cased for the analyser's case-insensitive lookup; the SQLType values
-	// retain the canonical spelling. buildTypeCatalogue layers extra types over these
+	// Keys are lower-cased for the analyser's case-insensitive lookup, and the SQLType
+	// values retain the canonical spelling. buildTypeCatalogue layers extra types over these
 	// entries.
 	clickhousePrimitiveTypes = primitiveTypes()
 )
 
 // typeParseResult carries the structured result of parsing a ClickHouse type-name string.
-// The outer wrappers (Nullable, LowCardinality) are stripped during parsing; the result
-// reports what was stripped so the caller can apply nullability / cardinality flags to
-// the consumer (column, parameter, function return).
+// The outer wrappers (Nullable, LowCardinality) are stripped during parsing, and the
+// result reports what was stripped so the caller can apply nullability / cardinality
+// flags to the consumer (column, parameter, function return).
 type typeParseResult struct {
 	// SQLType is the inner type after wrapper stripping.
 	SQLType sqlmodel.SQLType
@@ -141,13 +145,13 @@ func newTypeParseResult(sqlType sqlmodel.SQLType) typeParseResult {
 
 // typeNameParser is a small recursive-descent parser over a ClickHouse type-name string.
 //
-// The parser is deliberately lightweight: it does not tokenise via the SQL tokeniser
+// The parser is deliberately lightweight. It does not tokenise via the SQL tokeniser
 // because type names are a closed sub-grammar and reusing the SQL lexer would carry far
 // more machinery than the few productions need. The depth field bounds recursion through
 // nested wrappers so adversarial inputs cannot blow the Go stack.
 type typeNameParser struct {
 	// resolver supplies the hooks and extra types a bare type name is looked up through
-	// before the built-in primitives; nil means the built-ins alone.
+	// before the built-in primitives. A nil resolver means the built-ins alone.
 	resolver *typeResolver
 
 	// input is the type-name string being parsed.
@@ -159,7 +163,7 @@ type typeNameParser struct {
 	// depth is the current recursion depth through nested wrappers.
 	depth int
 
-	// maxDepth is the cap on depth; parseType fails with an error wrapping
+	// maxDepth is the cap on depth. parseType fails with an error wrapping
 	// dialectkit.ErrParseDepth beyond it.
 	maxDepth int
 }
@@ -365,8 +369,8 @@ func (p *typeNameParser) dispatchEnumOrSpecialType(identifier string) (result ty
 	return typeParseResult{}, false, nil
 }
 
-// dispatchTemporalType parses the temporal types that take modifiers or none: DateTime,
-// DateTime64, Time and Time64.
+// dispatchTemporalType parses the temporal types DateTime, DateTime64, Time and Time64,
+// which take modifiers or none.
 //
 // Takes identifier (string), the leading type identifier text.
 //
@@ -405,7 +409,7 @@ func (p *typeNameParser) parseTime64Type() (typeParseResult, error) {
 	}
 	sqlType := sqlmodel.NewTemporalType(engineNameTime64, sqlmodel.TemporalKindTime, false)
 	sqlType.Precision = &precision
-	return newTypeParseResult(sqlType), nil
+	return p.modifiedType(sqlType, precision), nil
 }
 
 // dispatchScalarType handles the residual scalar / primitive identifiers that did not
@@ -422,10 +426,10 @@ func (p *typeNameParser) dispatchScalarType(identifier string) (typeParseResult,
 // parseObjectType handles the legacy ClickHouse Object('json') declaration that predates
 // the dedicated JSON type.
 //
-// The form takes a single string-literal argument naming the underlying object kind; the
+// The form takes a single string-literal argument naming the underlying object kind. The
 // only value ClickHouse ever shipped is 'json', which is the alias of the JSON type. The
 // parser treats any payload as the JSON type so other Object variants still resolve to
-// the JSON surface; consumers that need to distinguish the literal argument can do so by
+// the JSON surface. Consumers that need to distinguish the literal argument can do so by
 // inspecting the source SQL.
 //
 // Returns typeParseResult which holds the JSON type.
@@ -552,10 +556,11 @@ func (p *typeNameParser) parseTupleType() (typeParseResult, error) {
 // parseTupleField reads one field of a Tuple body.
 //
 // ClickHouse allows both anonymous (Tuple(String, UInt64)) and named (Tuple(s String, u
-// UInt64)) fields; the parser looks two identifiers deep to disambiguate. The returned
-// StructField.Name carries either the explicit name (named form) or the synthesised _N
-// placeholder (anonymous form). For example, parseTupleField(1) on "name String" returns
-// a field with Name="name"; on "String" alone it returns a field with Name="_1".
+// UInt64)) fields, and the parser looks two identifiers deep to disambiguate. The
+// returned StructField.Name carries either the explicit name (named form) or the
+// synthesised _N placeholder (anonymous form). For example, parseTupleField(1) on "name
+// String" returns a field with Name="name", and on "String" alone it returns a field with
+// Name="_1".
 //
 // Takes anonymousIndex (int) which is the 1-based position used to synthesise an
 // anonymous field name.
@@ -743,6 +748,21 @@ func (p *typeNameParser) skipNumericTag() {
 	}
 }
 
+// modifiedType resolves a scalar after its written modifiers passed the grammar checks.
+//
+// Takes sqlType (sqlmodel.SQLType) which is the native type.
+// Takes modifiers (...int) which are the numeric arguments the caller wrote.
+//
+// Returns typeParseResult which holds a hook's answer or the native type.
+func (p *typeNameParser) modifiedType(sqlType sqlmodel.SQLType, modifiers ...int) typeParseResult {
+	if p.resolver != nil {
+		if result := p.resolver.hooks.Resolve(sqlType.EngineName, modifiers); result != nil {
+			return newTypeParseResult(*result)
+		}
+	}
+	return newTypeParseResult(sqlType)
+}
+
 // parseFixedStringType handles FixedString(N). The N modifier becomes the Length field on
 // the resulting SQLType.
 //
@@ -762,11 +782,11 @@ func (p *typeNameParser) parseFixedStringType() (typeParseResult, error) {
 	}
 	sqlType := sqlmodel.NewSQLType(sqlmodel.TypeCategoryText, "FixedString")
 	sqlType.Length = &length
-	return newTypeParseResult(sqlType), nil
+	return p.modifiedType(sqlType, length), nil
 }
 
 // parseDecimalType handles Decimal(P, S), Decimal32(S), Decimal64(S), Decimal128(S), and
-// Decimal256(S). The Px variants hard-code precision via the type name; only S is
+// Decimal256(S). The Px variants hard-code precision via the type name, so only S is
 // parameterised.
 //
 // Takes name (string) which is the original Decimal type name.
@@ -815,7 +835,10 @@ func (p *typeNameParser) parseDecimalType(name string) (typeParseResult, error) 
 	sqlType := sqlmodel.NewSQLType(sqlmodel.TypeCategoryDecimal, name)
 	sqlType.Precision = precision
 	sqlType.Scale = scale
-	return newTypeParseResult(sqlType), nil
+	if strings.EqualFold(name, "decimal") {
+		return p.modifiedType(sqlType, first, *scale), nil
+	}
+	return p.modifiedType(sqlType, first), nil
 }
 
 // parseDateTimeType handles DateTime (no modifier) and DateTime('TZ') (with timezone).
@@ -847,16 +870,19 @@ func (p *typeNameParser) parseDateTimeType() (typeParseResult, error) {
 	return result, nil
 }
 
-// parseDateTime64Type handles DateTime64(precision) and DateTime64(precision, 'TZ').
+// parseDateTime64Type handles DateTime64(precision), DateTime64(precision, 'TZ') and a
+// bare DateTime64, which ClickHouse gives its default precision of 3.
 //
-// The precision becomes the Precision field; any timezone is parsed and discarded for the
+// The precision becomes the Precision field. Any timezone is parsed and discarded for the
 // reason described on parseDateTimeType.
 //
 // Returns typeParseResult which holds the temporal type with its precision.
 // Returns error when the DateTime64 body is not well-formed.
 func (p *typeNameParser) parseDateTime64Type() (typeParseResult, error) {
 	if !p.match('(') {
-		return typeParseResult{}, p.errorAt("expected '(' after DateTime64")
+		sqlType := sqlmodel.NewTemporalType("DateTime64", sqlmodel.TemporalKindTimestamp, true)
+		sqlType.Precision = new(defaultDateTime64Precision)
+		return newTypeParseResult(sqlType), nil
 	}
 	precision, err := p.parseIntegerModifier()
 	if err != nil {
@@ -880,7 +906,7 @@ func (p *typeNameParser) parseDateTime64Type() (typeParseResult, error) {
 	}
 	sqlType := sqlmodel.NewTemporalType("DateTime64", sqlmodel.TemporalKindTimestamp, true)
 	sqlType.Precision = &precision
-	return newTypeParseResult(sqlType), nil
+	return p.modifiedType(sqlType, precision), nil
 }
 
 // parseJSONType handles the bare JSON form and the parametrised form.
@@ -904,9 +930,9 @@ func (p *typeNameParser) parseJSONType() (typeParseResult, error) {
 }
 
 // parseDynamicType handles both the bare Dynamic form and the parametrised
-// Dynamic(max_types=N) form. Like JSON, the body is consumed opaquely; only the wrapper's
-// presence matters at the catalogue layer because Dynamic is always type-erased on the Go
-// side.
+// Dynamic(max_types=N) form. Like JSON, the body is consumed opaquely, and only the
+// wrapper's presence matters at the catalogue layer because Dynamic is always type-erased
+// on the Go side.
 //
 // Returns typeParseResult which holds the Dynamic type.
 // Returns error when the parametrised body is not well-formed.
@@ -968,7 +994,7 @@ func (p *typeNameParser) parseVariantType() (typeParseResult, error) {
 //
 // The aggregate's name and argument-type list are captured into a reconstructed
 // EngineName ("AggregateFunction(uniq, UInt64)") so downstream codegen can distinguish
-// aggregate-state columns from finalised aggregate results; the carried EngineName also
+// aggregate-state columns from finalised aggregate results. The carried EngineName also
 // feeds the resolver when it needs to know which aggregate produced the state. The result
 // Category is TypeCategoryAggregateState so consumers can branch on the category without
 // parsing the EngineName again.
@@ -979,7 +1005,7 @@ func (p *typeNameParser) parseVariantType() (typeParseResult, error) {
 //
 // Takes name (string), the wrapper name (AggregateFunction or SimpleAggregateFunction).
 //
-// Returns the reconstructed typeParseResult; returns error when the body is malformed
+// Returns the reconstructed typeParseResult, and returns error when the body is malformed
 // (missing comma, unterminated paren).
 func (p *typeNameParser) parseAggregateFunctionType(name string) (typeParseResult, error) {
 	if !p.match('(') {
@@ -1054,7 +1080,7 @@ func (p *typeNameParser) parseAggregateArgumentTypes(name string) (typeParseResu
 // skipBalancedParens consumes a parenthesised body starting at the current cursor
 // position, where the cursor must point at the opening paren.
 //
-// All inner characters are discarded; the cursor lands just past the matching close
+// All inner characters are discarded, and the cursor lands just past the matching close
 // paren. parseAggregateFunctionType uses it to swallow the aggregate's call-parameter
 // list, such as quantile(0.5), when present.
 //
@@ -1084,7 +1110,7 @@ func (p *typeNameParser) skipBalancedParens() error {
 // parsePrimitiveByName looks up a bare type name in the primitive catalogue.
 //
 // An unrecognised name yields an Unknown-category SQLType so downstream consumers can
-// still proceed with a placeholder; the analyser surfaces the unknown type via a
+// still proceed with a placeholder, and the analyser surfaces the unknown type via a
 // diagnostic later.
 //
 // Takes identifier (string) which is the bare type name to look up.
@@ -1163,7 +1189,7 @@ type typeNameParseError struct {
 
 // Error returns the formatted diagnostic for the parse failure.
 //
-// The offending type name is quoted up to maxTypeNameErrorRunes runes; a longer name is
+// The offending type name is quoted up to maxTypeNameErrorRunes runes. A longer name is
 // cut on a rune boundary and the message says how long the full name was, so a huge
 // malformed input cannot balloon the diagnostic.
 //
@@ -1188,8 +1214,9 @@ type typeResolver struct {
 	// extras holds the extra types, keyed by lower-cased name.
 	extras map[string]sqlmodel.SQLType
 
-	// hooks holds the normaliser hooks in registration order; the last is consulted first.
-	hooks []func(string, []int) *sqlmodel.SQLType
+	// hooks holds the normaliser hooks in registration order, and the last is consulted
+	// first.
+	hooks dialectkit.NormaliserHooks
 
 	// maxDepth caps wrapper nesting inside a type name.
 	maxDepth int
@@ -1197,14 +1224,14 @@ type typeResolver struct {
 
 // newTypeResolver returns a resolver over the given hooks and extra types.
 //
-// Takes hooks ([]func(string, []int) *sqlmodel.SQLType) which are the normaliser hooks in
-// registration order.
+// Takes hooks (dialectkit.NormaliserHooks) which are the normaliser hooks in registration
+// order.
 // Takes extras (map[string]sqlmodel.SQLType) which holds the extra types, keyed by
 // lower-cased name.
 // Takes maxDepth (int) which caps wrapper nesting inside a type name.
 //
 // Returns *typeResolver which resolves type names.
-func newTypeResolver(hooks []func(string, []int) *sqlmodel.SQLType, extras map[string]sqlmodel.SQLType, maxDepth int) *typeResolver {
+func newTypeResolver(hooks dialectkit.NormaliserHooks, extras map[string]sqlmodel.SQLType, maxDepth int) *typeResolver {
 	return &typeResolver{hooks: hooks, extras: extras, maxDepth: maxDepth}
 }
 
@@ -1220,11 +1247,8 @@ func (r *typeResolver) lookup(name string, modifiers []int) (sqlmodel.SQLType, b
 	if r == nil {
 		return sqlmodel.SQLType{}, false
 	}
-	resolved, answered := dialectkit.FirstHookAnswer(r.hooks, func(hook func(string, []int) *sqlmodel.SQLType) *sqlmodel.SQLType {
-		return hook(name, modifiers)
-	})
-	if answered {
-		return resolved, true
+	if resolved := r.hooks.Resolve(name, modifiers); resolved != nil {
+		return *resolved, true
 	}
 	if sqlType, found := r.extras[canonicaliseTypeName(name)]; found {
 		return sqlType, true
@@ -1299,7 +1323,7 @@ func registerPrimitive(types map[string]sqlmodel.SQLType, name string, sqlType s
 //
 // Unsigned integers (UInt8, UInt16, UInt32, UInt64, UInt128, UInt256), signed integers
 // (Int8, Int16, Int32, Int64, Int128, Int256), and floats (Float32, Float64, BFloat16)
-// all map to integer or float categories; the engine's type mapping table picks the
+// all map to integer or float categories, and the engine's type mapping table picks the
 // Go-side representation.
 //
 // Takes types (map[string]sqlmodel.SQLType) which receives the types.
@@ -1325,8 +1349,8 @@ func registerPrimitiveNumericTypes(types map[string]sqlmodel.SQLType) {
 
 // registerPrimitiveScalarTypes registers booleans, the canonical String type, the Date /
 // DateTime variants and the Interval types, one per unit, which INTERVAL literals and the
-// toInterval functions produce. FixedString(N) and DateTime64(N) are not registered here;
-// they require a precision modifier and are handled by parseClickHouseType.
+// toInterval functions produce. FixedString(N) and DateTime64(N) are not registered here
+// because they require a precision modifier and are handled by parseClickHouseType.
 //
 // DateTime stores an instant, shown in the column's or the server's time zone, so it is
 // zone-aware.
@@ -1387,7 +1411,7 @@ func addressType(width int) sqlmodel.SQLType {
 }
 
 // canonicaliseTypeName lowercases the input for the analyser's catalogue lookup. The
-// server's case-sensitivity rules vary by type; this lookup accepts any case.
+// server's case-sensitivity rules vary by type, but this lookup accepts any case.
 //
 // Takes name (string) which is the ClickHouse type-name spelling.
 //
@@ -1427,12 +1451,12 @@ func buildTypeCatalogue(extras map[string]sqlmodel.SQLType) *ast.TypeCatalogue {
 }
 
 // parseClickHouseType parses a ClickHouse type-name string into a typeParseResult. The
-// parser is recursive-descent over the input characters; ClickHouse type names form a
-// context-free grammar over the alphabet of identifiers, parens, commas, single-quoted
-// literals, integers, and equals signs.
+// parser is recursive-descent over the input characters, because ClickHouse type names
+// form a context-free grammar over the alphabet of identifiers, parens, commas,
+// single-quoted literals, integers, and equals signs.
 //
 // Takes input (string) which is the ClickHouse type-name to parse.
-// Takes maxDepth (int) which caps wrapper nesting; deeper input fails with an error
+// Takes maxDepth (int) which caps wrapper nesting, and deeper input fails with an error
 // wrapping dialectkit.ErrParseDepth.
 //
 // Returns typeParseResult which holds the parsed structure with wrapper flags.

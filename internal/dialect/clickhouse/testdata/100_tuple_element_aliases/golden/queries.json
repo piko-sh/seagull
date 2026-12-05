@@ -214,6 +214,13 @@
         "Kind": "none",
         "Name": "id",
         "Number": 1,
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "gulls",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "UInt64",
@@ -270,6 +277,13 @@
         "Kind": "none",
         "Name": "id",
         "Number": 1,
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "gulls",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "UInt64",

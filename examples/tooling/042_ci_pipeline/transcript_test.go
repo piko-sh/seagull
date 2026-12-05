@@ -16,10 +16,10 @@
 // oppression. We built this to empower people, not to enable those who would
 // strip others of their rights and dignity.
 
-// Package example replays transcript.txt, the checks a CI job runs: stale generated
-// code, diagnostics as GitHub annotations and SARIF, and migration validation.
+// Package example replays transcript.txt, the checks a CI job runs, which cover stale
+// generated code, diagnostics as GitHub annotations and SARIF, and migration validation.
 //
-// The transcript is a shell session: a "$ " line is a command, the lines after it are
+// The transcript is a shell session. A "$ " line is a command, the lines after it are
 // what it printed (stdout and stderr together), "# exit N" is its exit status, and other
 // "#" lines narrate. sgl runs in-process in a temporary copy of this directory, so the
 // edited query and ci.db never touch the committed files. Run `go test . -update` to

@@ -29,8 +29,9 @@ func TestDialectFacadeAPI(t *testing.T) {
 	t.Parallel()
 
 	surface := apitest.Surface{
-		"Dialect": dialect.Dialect{},
-		"Facts":   dialect.Facts{},
+		"TypeDeclaration": dialect.TypeDeclaration{},
+		"Dialect":         dialect.Dialect{},
+		"Facts":           dialect.Facts{},
 
 		"Placeholders":     dialect.Placeholders{},
 		"PlaceholderSigil": dialect.PlaceholderSigil{},
@@ -50,9 +51,12 @@ func TestDialectFacadeAPI(t *testing.T) {
 
 		"Catalogue":       dialect.Catalogue{},
 		"Schema":          dialect.Schema{},
+		"RangeType":       dialect.RangeType{},
+		"TypeArray":       dialect.TypeArray{},
 		"Table":           dialect.Table{},
 		"Column":          dialect.Column{},
 		"TableName":       dialect.TableName{},
+		"ColumnOrigin":    dialect.ColumnOrigin{},
 		"MigrationOrigin": dialect.MigrationOrigin{},
 		"SQLType":         dialect.SQLType{},
 
@@ -85,9 +89,13 @@ func TestDialectFacadeAPI(t *testing.T) {
 		"TemporalKindTimestamp": dialect.TemporalKindTimestamp,
 		"TemporalKindInterval":  dialect.TemporalKindInterval,
 
-		"MaxTypeDepth": dialect.MaxTypeDepth,
-		"NewSQLType":   dialect.NewSQLType,
-		"NewColumn":    dialect.NewColumn,
+		"GeneratedKind":       dialect.GeneratedKind(0),
+		"GeneratedKindEngine": dialect.GeneratedKindEngine,
+
+		"MaxTypeDepth":         dialect.MaxTypeDepth,
+		"ServerVersionPattern": dialect.ServerVersionPattern,
+		"NewSQLType":           dialect.NewSQLType,
+		"NewColumn":            dialect.NewColumn,
 	}
 
 	apitest.Check(t, surface, "facade_test.golden.yaml")

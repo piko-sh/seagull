@@ -16,9 +16,9 @@
 // oppression. We built this to empower people, not to enable those who would
 // strip others of their rights and dignity.
 
-// Command 021_upserts applies its migrations to a MySQL database, then runs the example
-// in example.go: deliveries are booked with INSERT ... ON DUPLICATE KEY UPDATE, and new
-// items are added only when they are not stocked yet.
+// Command 021_upserts applies its migrations to a MySQL database and runs the example in
+// example.go to book deliveries with INSERT ... ON DUPLICATE KEY UPDATE and add new items
+// only when they are not stocked yet.
 //
 // Run it with `go run . -dsn 'user:password@tcp(localhost:3306)/stock'`, or set
 // DATABASE_URL instead of passing -dsn. Give it an empty database of its own, as the

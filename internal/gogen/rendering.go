@@ -25,14 +25,21 @@ import (
 	"slices"
 	"strings"
 
+	"piko.sh/goastutil"
+
+	"seagull.sh/seagull/internal/bindorder"
 	"seagull.sh/seagull/internal/dialect"
 	"seagull.sh/seagull/internal/emit"
 	"seagull.sh/seagull/internal/emit/emitkit"
 	"seagull.sh/seagull/internal/gogen/goast"
+	"seagull.sh/seagull/internal/gomodel"
 	"seagull.sh/seagull/internal/sqlmodel"
 )
 
 const (
+	// queryErrorFormat adds the query name while preserving its cause.
+	queryErrorFormat = "query %q: %w"
+
 	// textCastOpen opens the cast that reads a column as the dialect's text type.
 	textCastOpen = "CAST("
 
@@ -84,31 +91,6 @@ var (
 	}
 )
 
-// renderKey identifies immutable SQL within one emission. The dialect, driver and style
-// are fixed for that emission; a prefix distinguishes otherwise identical SQL.
-type renderKey struct {
-	// query identifies the analysed query for this emission.
-	query *sqlmodel.AnalysedQuery
-
-	// prefix is the identifying SQL comment prepended to the query.
-	prefix string
-}
-
-// renderData contains no file-specific import tracker or mutable builder state.
-type renderData struct {
-	// count retains the rendered count-query form when requested.
-	count *emitkit.Rendered
-
-	// filtered retains the rendered filtered form when the query has one.
-	filtered *emitkit.Rendered
-
-	// filteredCount retains the rendered filtered count form when the query has one.
-	filteredCount *emitkit.Rendered
-
-	// sql retains the rendered executable query form.
-	sql emitkit.Rendered
-}
-
 // RewriteConflict describes a result column whose use by the query would change if the
 // select list converted it to text or JSON.
 type RewriteConflict struct {
@@ -130,37 +112,43 @@ type RewriteConflict struct {
 // Returns *Query which holds the query, its names and its rendered SQL.
 // Returns error when the plan holds no names for the query, the query has no template, or
 // a template does not render.
-func (e *Emission) Query(analysed *sqlmodel.AnalysedQuery, imports *goast.ImportTracker) (*Query, error) {
-	prefixes, err := e.sharedSQLPrefixes()
-	if err != nil {
-		return nil, err
+func (e *PackagePlan) Query(analysed *sqlmodel.AnalysedQuery, imports *goast.ImportTracker) (*Query, error) {
+	planned, ok := e.queries[analysed]
+	if !ok {
+		return nil, fmt.Errorf(queryErrorFormat, analysed.Name, errUnnamedQuery)
 	}
-	return e.renderQuery(analysed, imports, prefixes[analysed])
+	query := *planned
+	renderer := *planned.Renderer
+	query.Renderer = &renderer
+	query.Imports = imports
+	query.Tables = &TableReferences{}
+	return &query, nil
 }
 
 // Renderer returns how a query's SQL is written for the driver.
 //
-// The placeholder form is the one the query executes in, emitkit.ExecutionForm. Slice
-// lists are written in the driver's list mode, with two exceptions the data decides: a
+// The placeholder form is the one the query executes in, bindorder.ExecutionForm. Slice
+// lists are written in the driver's list mode, with two exceptions the data decides. A
 // driver binding slices as arrays expands them when the dialect has no array form, and a
 // list in a form that binds by name, which cannot be spliced per element, is bound as
 // written. A sortable query leaves out its base ORDER BY, which the generated code
-// replaces, and the columns the driver's ColumnReader reads through a wrap are wrapped:
-// in the dialect's to-JSON function for a column read as JSON whose Go type is the
-// default slice, map or struct, and in a cast to the dialect's text type for one read as
-// text, unless the column has a Go type of its own or the query's own clauses use it in a
-// way the wrap would change, which RewriteConflict reports. A column of an embed is
-// wrapped like any other. A star is expanded into its columns unless the request's style
-// keeps stars.
+// replaces, and the columns the driver's Capabilities.Reading reads through a wrap are
+// wrapped. They are wrapped in the dialect's to-JSON function for a column read as JSON
+// whose Go type is the default slice, map or struct, and in a cast to the dialect's text
+// type for one read as text, unless the column has a Go type of its own or the query's
+// own clauses use it in a way the wrap would change, as Rewrite decides. A column of an
+// embed is wrapped like any other. A star is expanded into its columns unless the
+// request's style keeps stars.
 //
 // Takes query (*sqlmodel.AnalysedQuery) which is the query.
 //
 // Returns *emitkit.Renderer which writes the query's templates.
-func (e *Emission) Renderer(query *sqlmodel.AnalysedQuery) *emitkit.Renderer {
+func (e *PackagePlan) Renderer(query *sqlmodel.AnalysedQuery) *emitkit.Renderer {
 	info := e.Dialect()
-	form := emitkit.ExecutionForm(info, query)
+	form := bindorder.ExecutionForm(info, query)
 	renderer := &emitkit.Renderer{
 		WrapColumn:   nil,
+		NativeJSON:   e.Driver.Capabilities.NativeJSONSettings,
 		Query:        query,
 		Quote:        info.IdentifierQuote,
 		Lists:        info.Lists,
@@ -174,37 +162,28 @@ func (e *Emission) Renderer(query *sqlmodel.AnalysedQuery) *emitkit.Renderer {
 	if query.IsDynamic && sortableParameter(query) != nil {
 		renderer.Omit = emitkit.NewSegmentSet(sqlmodel.SegmentOrderBy)
 	}
-	if e.Driver.Reader != nil {
+
+	if e.Driver.Capabilities.Reading != nil {
+		grouped := e.usesGroupedProjection(query)
+		rewrites := make([]ColumnRewrite, len(query.OutputColumns))
+		for i := range rewrites {
+			rewrites[i] = e.rewrite(query, i, grouped)
+		}
 		renderer.WrapColumn = func(column int) (emitkit.ColumnWrap, bool) {
-			if _, conflicts := e.RewriteConflict(query, column); conflicts {
-				return emitkit.ColumnWrap{}, false
-			}
-			return e.columnWrap(&query.OutputColumns[column])
+			rewrite := rewrites[column]
+			return rewrite.Wrap, rewrite.Wraps
 		}
 	}
 	return renderer
 }
 
-// InExecutionForm reports whether a query is rendered in the dialect's execution form,
-// where the driver's Binder applies. A runtime builder of a dialect whose execution form
-// binds by name is rendered in the positional form instead, and binds its values through
-// the driver's PositionalBinder, or as they are.
-//
-// Takes query (*Query) which is the query.
-//
-// Returns bool which is true when the query's renderer writes the execution form, or the
-// query has no renderer.
-func (e *Emission) InExecutionForm(query *Query) bool {
-	return query.Renderer == nil || query.Renderer.Form == e.Dialect().Placeholders.Execution
-}
-
 // BindForm returns the numbered or anonymous form the generated code writes the
 // placeholders it adds at run time in, for a slice's elements and a runtime builder's
-// predicates and pagination: the dialect's Execution form, or its positional form when
-// Execution binds by name.
+// predicates and pagination. It is the dialect's Execution form, or its positional form
+// when Execution binds by name.
 //
 // Returns dialect.PlaceholderSigil which is the form.
-func (e *Emission) BindForm() dialect.PlaceholderSigil {
+func (e *PackagePlan) BindForm() dialect.PlaceholderSigil {
 	placeholders := &e.Dialect().Placeholders
 	if placeholders.BindsByName() {
 		return placeholders.PositionalForm()
@@ -212,80 +191,31 @@ func (e *Emission) BindForm() dialect.PlaceholderSigil {
 	return placeholders.Execution
 }
 
-// NeedsJSONWrap reports whether a column requires the dialect's JSON conversion.
+// needsJSONWrap reports whether a column requires the dialect's JSON conversion.
 //
 // It reports whether the driver reads an output column through the dialect's to-JSON
-// function: a column the driver reads as JSON whose Go type is the default slice, map or
-// struct, or an array whose Go override is a slice. Generation fails for such a column
-// the query's template cannot wrap.
+// function, as for a column the driver reads as JSON whose Go type is the default slice,
+// map or struct, or an array whose Go override is a slice. Generation fails for such a
+// column the query's template cannot wrap.
 //
 // Takes column (*sqlmodel.OutputColumn) which is the output column.
 //
 // Returns bool which is true when the column must be wrapped to be read.
-func (e *Emission) NeedsJSONWrap(column *sqlmodel.OutputColumn) bool {
+func (e *PackagePlan) needsJSONWrap(column *sqlmodel.OutputColumn) bool {
 	wrap, wraps := e.columnWrap(column)
 	return wraps && wrap.Kind == emitkit.ColumnWrapJSON
 }
 
-// RewriteConflict reports whether a query's own clauses use one of its result columns in
-// a way a rewrite in the select list would change. ORDER BY its output name or a position
-// sorts the rewritten value, DISTINCT compares it, and a compound statement's other
-// branches are not rewritten at all.
-//
-// DISTINCT keeps its rows over a decimal cast to text, which is written at the decimal's
-// fixed scale, so that rewrite does not conflict with it.
-//
-// Takes query (*sqlmodel.AnalysedQuery) which holds the columns and the shape of the
-// statement.
-// Takes index (int) which is the result column.
-//
-// Returns RewriteConflict which describes the conflict.
-// Returns bool which is true when the driver would rewrite the column and the query uses
-// it so.
-func (e *Emission) RewriteConflict(query *sqlmodel.AnalysedQuery, index int) (RewriteConflict, bool) {
-	column := &query.OutputColumns[index]
-	wrap, wraps := e.columnWrap(column)
-	if !wraps {
-		return RewriteConflict{}, false
-	}
-	shape := &query.ResultShape
-	decimalText := wrap.Kind == emitkit.ColumnWrapText && column.SQLType.Category == sqlmodel.TypeCategoryDecimal
-	switch {
-	case shape.Compound:
-		return RewriteConflict{
-			Reason:     "a UNION, INTERSECT or EXCEPT, whose other branches the rewrite does not reach",
-			Suggestion: "select the compound statement's rows from a derived table, such as SELECT ... FROM (... UNION ...) AS rows",
-		}, true
-	case shape.Distinct && !decimalText:
-		return RewriteConflict{
-			Reason:     "DISTINCT, which would compare the rewritten value rather than the column's own",
-			Suggestion: "apply DISTINCT in a derived table and select its columns, such as SELECT ... FROM (SELECT DISTINCT ...) AS rows",
-		}, true
-	case shape.Ordinal:
-		return RewriteConflict{
-			Reason:     "an ORDER BY or GROUP BY position, which would use the rewritten value rather than the column's own",
-			Suggestion: "name the column by its table instead of its position, such as ORDER BY " + qualifiedSource(column),
-		}, true
-	case slices.Contains(shape.Named, index):
-		return RewriteConflict{
-			Reason:     "an ORDER BY of its output name, which would sort the rewritten value rather than the column's own",
-			Suggestion: "qualify the column with its table, such as ORDER BY " + qualifiedSource(column),
-		}, true
-	default:
-		return RewriteConflict{}, false
-	}
-}
-
-// ReadsConverted reports whether an output column uses the driver's converting scan
+// readsConverted reports whether an output column uses the driver's converting scan
 // adapter.
 //
-// Column-specific Go overrides are excluded. Adapted reading accepts any other Go type;
-// ordinary converted reading needs a supported slice, map or struct.
+// Column-specific Go overrides are excluded. Adapted reading accepts any other Go type,
+// but ordinary converted reading needs a supported slice, map or struct.
 //
 // Takes column (*sqlmodel.OutputColumn) which is the output column.
 //
 // Returns bool which is true when the column is read through the adapter.
-func (e *Emission) ReadsConverted(column *sqlmodel.OutputColumn) bool {
+func (e *PackagePlan) readsConverted(column *sqlmodel.OutputColumn) bool {
 	if !e.converts(column) {
 		return false
 	}
@@ -299,14 +229,14 @@ func (e *Emission) ReadsConverted(column *sqlmodel.OutputColumn) bool {
 	}
 }
 
-// ConvertsColumn reports columns read through conversion instead of a SQL text cast.
+// convertsColumn reports columns read through conversion instead of a SQL text cast.
 //
 // Takes column (*sqlmodel.OutputColumn) which is the output column.
 // Takes wrapped (bool) which reports that the query's SQL wraps the column.
 //
 // Returns bool which is true when the column is read through the adapter.
-func (e *Emission) ConvertsColumn(column *sqlmodel.OutputColumn, wrapped bool) bool {
-	if e.ReadsConverted(column) {
+func (e *PackagePlan) convertsColumn(column *sqlmodel.OutputColumn, wrapped bool) bool {
+	if e.readsConverted(column) {
 		return true
 	}
 	return !wrapped && e.converts(column) && e.Reading(column.SQLType) == ColumnReadAsText
@@ -318,20 +248,29 @@ func (e *Emission) ConvertsColumn(column *sqlmodel.OutputColumn, wrapped bool) b
 //
 // Returns bool which is true when some column is read so.
 // Returns error when a query cannot be rendered.
-func (e *Emission) ConvertsAnyColumn() (bool, error) {
-	_, converts := e.Driver.Reader.(ColumnConverter)
-	_, readsRaw := e.Driver.Reader.(RawConverter)
-	if !converts && !readsRaw {
+func (e *PackagePlan) ConvertsAnyColumn() (bool, error) {
+	capabilities := &e.Driver.Capabilities
+	if capabilities.ConvertingScan == nil && capabilities.Raw == nil {
 		return false, nil
 	}
+	return e.ReadsAny(ReadRaw, ReadConverting)
+}
+
+// ReadsAny reports whether the generated code reads any output column of the package's
+// queries in one of some kinds.
+//
+// Takes kinds (...ReadKind) which are the kinds.
+//
+// Returns bool which is true when some column is read so.
+// Returns error when a query cannot be rendered.
+func (e *PackagePlan) ReadsAny(kinds ...ReadKind) (bool, error) {
 	for _, analysed := range e.Request.Queries {
-		query, err := e.Query(analysed, goast.NewImportTracker())
+		reads, err := e.ColumnReads(analysed)
 		if err != nil {
 			return false, err
 		}
-		for index := range analysed.OutputColumns {
-			_, wrapped := query.Rendered.Marks.Wrapped[index]
-			if e.ConvertsColumn(&analysed.OutputColumns[index], wrapped) || e.ReadsRaw(&analysed.OutputColumns[index]) {
+		for index := range reads {
+			if slices.Contains(kinds, reads[index].Kind) {
 				return true, nil
 			}
 		}
@@ -339,35 +278,35 @@ func (e *Emission) ConvertsAnyColumn() (bool, error) {
 	return false, nil
 }
 
-// ReadsRaw reports columns scanned into driver-native locals and converted afterwards.
+// readsRaw reports columns scanned into driver-native locals and converted afterwards.
 //
-// It requires RawConverter and excludes overridden columns.
+// It requires Capabilities.Raw and excludes overridden columns.
 //
 // Takes column (*sqlmodel.OutputColumn) which is the output column.
 //
 // Returns bool which is true when the column is read through a raw local.
-func (e *Emission) ReadsRaw(column *sqlmodel.OutputColumn) bool {
-	if column.GoTypeOverride != nil {
+func (e *PackagePlan) readsRaw(column *sqlmodel.OutputColumn) bool {
+	if column.Declaration != nil {
 		return false
 	}
-	if _, readsRaw := e.Driver.Reader.(RawConverter); !readsRaw {
+	if e.Driver.Capabilities.Raw == nil {
 		return false
 	}
 	return e.Reading(column.SQLType) == ColumnReadRaw && usesDefaultComposite(e.Request, column)
 }
 
-// RawType returns the Go type of the raw local a column ReadsRaw reports is scanned into.
+// RawType returns the Go type of the raw local a column read as ReadRaw is scanned into.
 //
 // Takes sqlType (sqlmodel.SQLType) which is the column's SQL type.
 //
-// Returns sqlmodel.GoType which is the raw local's Go type, or any when the driver has no
+// Returns gomodel.GoType which is the raw local's Go type, or any when the driver has no
 // raw converter.
-func (e *Emission) RawType(sqlType sqlmodel.SQLType) sqlmodel.GoType {
-	converter, readsRaw := e.Driver.Reader.(RawConverter)
-	if !readsRaw {
-		return sqlmodel.GoType{Composite: nil, Package: "", Name: goast.IdentAny}
+func (e *PackagePlan) RawType(sqlType sqlmodel.SQLType) gomodel.GoType {
+	raw := e.Driver.Capabilities.Raw
+	if raw == nil {
+		return gomodel.GoType{Composite: nil, Package: "", Name: goast.IdentAny}
 	}
-	return converter.RawType(sqlType)
+	return raw.Type(sqlType)
 }
 
 // ConvertRaw returns the call that converts a raw local into a destination after the
@@ -377,79 +316,116 @@ func (e *Emission) RawType(sqlType sqlmodel.SQLType) sqlmodel.GoType {
 // Takes raw (ast.Expr) which reads the raw local.
 //
 // Returns ast.Expr which is the call, or nil when the driver has no raw converter.
-func (e *Emission) ConvertRaw(destination ast.Expr, raw ast.Expr) ast.Expr {
-	converter, readsRaw := e.Driver.Reader.(RawConverter)
-	if !readsRaw {
+func (e *PackagePlan) ConvertRaw(destination ast.Expr, raw ast.Expr) ast.Expr {
+	reading := e.Driver.Capabilities.Raw
+	if reading == nil {
 		return nil
 	}
-	return converter.ConvertRaw(destination, raw)
+	return goastutil.CallExpr(goastutil.CachedIdent(reading.Converter), destination, raw)
 }
 
-// ConvertingScan returns the scan argument that reads a column into a destination through
-// the driver's converting scan adapter, or the destination itself when the driver has
-// none.
+// ScanAdapter renders a scan destination for the concrete output type in one query file.
+type ScanAdapter func(ast.Expr, gomodel.GoType, *goast.ImportTracker) ast.Expr
+
+// NamedScan uses a single generic adapter for all converted destinations.
 //
-// Takes destination (ast.Expr) which is the address the column is read into.
+// Takes name (string) which names the generated scan helper.
 //
-// Returns ast.Expr which is the scan argument.
-func (e *Emission) ConvertingScan(destination ast.Expr) ast.Expr {
-	converter, converts := e.Driver.Reader.(ColumnConverter)
-	if !converts {
-		return destination
+// Returns ScanAdapter which calls the named scan helper.
+func NamedScan(name string) ScanAdapter {
+	return func(destination ast.Expr, _ gomodel.GoType, _ *goast.ImportTracker) ast.Expr {
+		return goastutil.CallExpr(goastutil.CachedIdent(name), destination)
 	}
-	return converter.ConvertingScan(destination)
 }
 
-// renderQuery returns what a driver's builders read about one query, its SQL written
-// after a prefix.
+// ConvertingScan constructs the scan argument from its concrete Go destination.
 //
-// Takes analysed (*sqlmodel.AnalysedQuery) which is one of the request's queries.
-// Takes imports (*goast.ImportTracker) which collects the imports of the file the query
-// is written to.
-// Takes prefix (string) which is written before the query's SQL and its count's, or is
-// empty.
+// Takes destination (ast.Expr) which addresses the scan destination.
+// Takes target (gomodel.GoType) which describes the Go type to convert.
+// Takes imports (*goast.ImportTracker) which records referenced Go packages.
 //
-// Returns *Query which holds the query, its names and its rendered SQL.
-// Returns error when the plan holds no names for the query, the query has no template, or
-// a template does not render.
-func (e *Emission) renderQuery(analysed *sqlmodel.AnalysedQuery, imports *goast.ImportTracker, prefix string) (*Query, error) {
+// Returns ast.Expr which builds the converting scan destination.
+func (e *PackagePlan) ConvertingScan(destination ast.Expr, target gomodel.GoType, imports *goast.ImportTracker) ast.Expr {
+	if adapter := e.Driver.Capabilities.ConvertingScan; adapter != nil {
+		return adapter(destination, target, imports)
+	}
+	return destination
+}
+
+// planQuery builds a query's driver-specific SQL and read operations from the package's
+// named analysis and Go mappings.
+//
+// Takes analysed (*sqlmodel.AnalysedQuery) which holds the source SQL and operand types.
+//
+// Returns *Query which owns the execution metadata shared by its files.
+// Returns error when a query is unnamed or its SQL cannot be rendered.
+func (e *PackagePlan) planQuery(analysed *sqlmodel.AnalysedQuery) (*Query, error) {
 	naming := e.Naming(analysed)
 	if naming == nil {
-		return nil, fmt.Errorf("query %q: %w", analysed.Name, errUnnamedQuery)
+		return nil, fmt.Errorf(queryErrorFormat, analysed.Name, errUnnamedQuery)
 	}
 	if len(analysed.Template.Segments) == 0 {
-		return nil, fmt.Errorf("query %q: %w", analysed.Name, errNoTemplate)
+		return nil, fmt.Errorf(queryErrorFormat, analysed.Name, errNoTemplate)
 	}
 	renderer := e.Renderer(analysed)
-	renderer.Prefix = prefix
-	key := renderKey{query: analysed, prefix: prefix}
-	if cached, found := e.rendered[key]; found {
-		return &Query{Analysed: analysed, Naming: naming, Types: e.Request.Types, Imports: imports, Renderer: renderer, Rendered: cached.sql,
-			Count: cached.count, Filtered: cached.filtered, FilteredCount: cached.filteredCount}, nil
+	wraps := e.ParameterWraps(analysed)
+	template := &analysed.Template
+	var projection *sqlmodel.GroupedProjection
+	if e.usesGroupedProjection(analysed) {
+		projection = analysed.GroupedProjection
+		template = &projection.Rows
 	}
-	rendered, err := emitkit.Render(analysed.Template, renderer)
+	rendered, err := emitkit.RenderWrapped(*template, renderer, wraps)
 	if err != nil {
-		return nil, fmt.Errorf("query %q: %w", analysed.Name, err)
+		return nil, fmt.Errorf(queryErrorFormat, analysed.Name, err)
 	}
 	query := &Query{
-		Analysed:      analysed,
-		Naming:        naming,
-		Types:         e.Request.Types,
-		Imports:       imports,
-		Renderer:      renderer,
-		Rendered:      rendered,
-		Count:         nil,
-		Filtered:      nil,
-		FilteredCount: nil,
+		Tables:            nil,
+		bindings:          nil,
+		GroupedProjection: projection,
+		Analysed:          analysed,
+		Naming:            naming,
+		Types:             e.Request.Types,
+		Imports:           nil,
+		Renderer:          renderer,
+		Rendered:          rendered,
+		Count:             nil,
+		Filtered:          nil,
+		FilteredCount:     nil,
+		binder:            &e.queryBinder,
+		Reads:             e.planReads(analysed, &rendered.Marks),
+		ParameterWraps:    wraps,
 	}
+	query.bindings = query.planBindings(e.usedBindings)
 	if err := renderRuntimeForms(query); err != nil {
 		return nil, err
 	}
-	if e.rendered == nil {
-		e.rendered = make(map[renderKey]renderData)
-	}
-	e.rendered[key] = renderData{sql: query.Rendered, count: query.Count, filtered: query.Filtered, filteredCount: query.FilteredCount}
 	return query, nil
+}
+
+// ParameterWraps returns how a query's SQL wraps the placeholders of the parameters the
+// driver binds in a form the server converts back, as its ParameterWrap rule says.
+//
+// Takes query (*sqlmodel.AnalysedQuery) which is the query.
+//
+// Returns emitkit.ParameterWraps which wraps the parameters, or nil when the driver wraps
+// none.
+func (e *PackagePlan) ParameterWraps(query *sqlmodel.AnalysedQuery) emitkit.ParameterWraps {
+	rule := e.Driver.ParameterWrap
+	if rule == nil {
+		return nil
+	}
+	eligible := make([]bool, len(query.Parameters))
+	for i := range query.Parameters {
+		eligible[i] = rule.Applies(query, &query.Parameters[i])
+	}
+	return func(parameter int) func(typeText string) emitkit.ParameterWrap {
+		wrapped := &query.Parameters[parameter]
+		if !eligible[parameter] {
+			return nil
+		}
+		return func(typeText string) emitkit.ParameterWrap { return rule.Wrap(wrapped, typeText) }
+	}
 }
 
 // columnWrap returns how an output column is wrapped for the reading the driver needs, or
@@ -459,11 +435,11 @@ func (e *Emission) renderQuery(analysed *sqlmodel.AnalysedQuery, imports *goast.
 //
 // Returns emitkit.ColumnWrap which is the wrap.
 // Returns bool which is false when the column is not wrapped.
-func (e *Emission) columnWrap(column *sqlmodel.OutputColumn) (emitkit.ColumnWrap, bool) {
+func (e *PackagePlan) columnWrap(column *sqlmodel.OutputColumn) (emitkit.ColumnWrap, bool) {
 	info := e.Dialect()
 	switch e.Reading(column.SQLType) {
 	case ColumnReadAsJSON:
-		if info.ToJSON == "" || !e.decodesDocument(column) || e.ReadsArrayText(column) {
+		if info.ToJSON == "" || !e.decodesDocument(column) || e.readsArrayText(column) {
 			return emitkit.ColumnWrap{}, false
 		}
 		return emitkit.ColumnWrap{
@@ -471,7 +447,7 @@ func (e *Emission) columnWrap(column *sqlmodel.OutputColumn) (emitkit.ColumnWrap
 			Kind:  emitkit.ColumnWrapJSON,
 		}, true
 	case ColumnReadAsText:
-		if column.GoTypeOverride != nil || info.TextType == "" {
+		if column.Declaration != nil || info.TextType == "" {
 			return emitkit.ColumnWrap{}, false
 		}
 		return emitkit.ColumnWrap{
@@ -483,18 +459,18 @@ func (e *Emission) columnWrap(column *sqlmodel.OutputColumn) (emitkit.ColumnWrap
 	}
 }
 
-// ReadsArrayText reports whether generated code scans an array from text.
+// readsArrayText reports whether generated code scans an array from text.
 //
-// The driver must support ArrayTextReader for the column, which must have no override.
-// Its Go type must be a slice of mapped string, integer, float, or bool values or
-// pointers to them.
+// The driver's Capabilities.ReadsArrayText must accept the column, which must have no
+// override. Its Go type must be a slice of mapped string, integer, float, or bool values
+// or pointers to them.
 //
 // Takes column (*sqlmodel.OutputColumn) which is the output column.
 //
 // Returns bool which is true when the column is read through the array scanner.
-func (e *Emission) ReadsArrayText(column *sqlmodel.OutputColumn) bool {
-	reader, reads := e.Driver.Reader.(ArrayTextReader)
-	if !reads || column.GoTypeOverride != nil || column.SQLType.ElementType == nil || !reader.ReadsArrayText(column.SQLType) {
+func (e *PackagePlan) readsArrayText(column *sqlmodel.OutputColumn) bool {
+	reads := e.Driver.Capabilities.ReadsArrayText
+	if reads == nil || column.Declaration != nil || column.SQLType.ElementType == nil || !reads(column.SQLType) {
 		return false
 	}
 	resolved := goast.ResolveGoType(column.SQLType, column.Nullable, e.Request.Types)
@@ -514,10 +490,10 @@ func (e *Emission) ReadsArrayText(column *sqlmodel.OutputColumn) bool {
 // Takes query (*sqlmodel.AnalysedQuery) which is the query.
 //
 // Returns bool which is true when the query's slices are bound as arrays' text form.
-func (e *Emission) ListsAsArrayText(query *sqlmodel.AnalysedQuery) bool {
-	binder, binds := e.Driver.Binder.(ArrayListBinder)
+func (e *PackagePlan) ListsAsArrayText(query *sqlmodel.AnalysedQuery) bool {
+	binds := e.Driver.Capabilities.ListsAsArrayText
 	membership := e.Dialect().Lists.ArrayMembership
-	if !binds || membership.Before == "" || query.IsDynamic || query.DynamicRuntime {
+	if binds == nil || membership.Before == "" || query.IsDynamic || query.DynamicRuntime {
 		return false
 	}
 	if !preparesNothing(query.Command) {
@@ -529,7 +505,7 @@ func (e *Emission) ListsAsArrayText(query *sqlmodel.AnalysedQuery) bool {
 		if !parameter.IsSlice {
 			continue
 		}
-		if !e.sliceBindsAsArrayText(binder, parameter) {
+		if !e.sliceBindsAsArrayText(binds, parameter) {
 			return false
 		}
 		listed = true
@@ -537,16 +513,65 @@ func (e *Emission) ListsAsArrayText(query *sqlmodel.AnalysedQuery) bool {
 	return listed
 }
 
+// listsAsJSON reports whether every list in this plain statement has signed integer or
+// boolean elements that the bundled JSON table function reads back without conversion.
+//
+// Takes query (*sqlmodel.AnalysedQuery) which supplies the query being generated.
+//
+// Returns bool which reports whether the query binds lists as JSON.
+func (e *PackagePlan) listsAsJSON(query *sqlmodel.AnalysedQuery) bool {
+	if !e.Driver.Capabilities.ListsAsJSON || e.Dialect().Lists.JSONMembership == (dialect.Affix{}) ||
+		query.IsDynamic || query.DynamicRuntime || !preparesNothing(query.Command) {
+		return false
+	}
+	listed := false
+	for index := range query.Parameters {
+		parameter := &query.Parameters[index]
+		if !parameter.IsSlice {
+			continue
+		}
+		if !e.jsonListElement(parameter) {
+			return false
+		}
+		listed = true
+	}
+	return listed
+}
+
+// jsonListElement reports whether JSON represents this parameter's exact mapped Go type.
+//
+// Takes parameter (*sqlmodel.QueryParameter) which describes the SQL parameter.
+//
+// Returns bool which reports whether the element type supports JSON list binding.
+func (e *PackagePlan) jsonListElement(parameter *sqlmodel.QueryParameter) bool {
+	if parameter.Declaration != nil || gomodel.ParameterOverride(e.Request.Types, parameter) != nil {
+		return false
+	}
+	element := goast.ResolveGoType(parameter.SQLType, parameter.Nullable, e.Request.Types)
+	if element.Package != "" || element.Composite != nil {
+		return false
+	}
+	switch parameter.SQLType.Category {
+	case sqlmodel.TypeCategoryInteger:
+		return slices.Contains([]string{"int", "int8", "int16", "int32", "int64"}, element.Name)
+	case sqlmodel.TypeCategoryBoolean:
+		return element.Name == "bool"
+	default:
+		return false
+	}
+}
+
 // sliceBindsAsArrayText reports whether a slice parameter can be bound as an array's text
 // form. It must have no override, the binder must bind its elements' SQL type so, and its
 // elements must be of a string, integer or bool Go type, or pointers to one.
 //
-// Takes binder (ArrayListBinder) which binds the list.
+// Takes binds (func(sqlmodel.SQLType) bool) which reports the element types the driver
+// binds so.
 // Takes parameter (*sqlmodel.QueryParameter) which is the slice parameter.
 //
 // Returns bool which is true when the parameter can be bound as an array's text form.
-func (e *Emission) sliceBindsAsArrayText(binder ArrayListBinder, parameter *sqlmodel.QueryParameter) bool {
-	if parameter.GoTypeOverride != nil || !binder.BindsListAsArrayText(parameter.SQLType) {
+func (e *PackagePlan) sliceBindsAsArrayText(binds func(sqlmodel.SQLType) bool, parameter *sqlmodel.QueryParameter) bool {
+	if parameter.Declaration != nil || !binds(parameter.SQLType) {
 		return false
 	}
 	element := goast.ResolveGoType(parameter.SQLType, parameter.Nullable, e.Request.Types)
@@ -563,41 +588,43 @@ func (e *Emission) sliceBindsAsArrayText(binder ArrayListBinder, parameter *sqlm
 // Takes form (dialect.PlaceholderSigil) which is the form the query executes in.
 //
 // Returns emitkit.ListMode which is the list mode.
-func (e *Emission) listMode(query *sqlmodel.AnalysedQuery, form dialect.PlaceholderSigil) emitkit.ListMode {
-	if e.Driver.Lists == emitkit.ListExpand && form.Kind != dialect.PlaceholderNamed && e.ListsAsArrayText(query) {
-		return emitkit.ListArray
+func (e *PackagePlan) listMode(query *sqlmodel.AnalysedQuery, form dialect.PlaceholderSigil) emitkit.ListMode {
+	if e.Driver.Lists == emitkit.ListExpand && form.Kind != dialect.PlaceholderNamed {
+		switch {
+		case e.ListsAsArrayText(query):
+			return emitkit.ListArray
+		case e.listsAsJSON(query):
+			return emitkit.ListJSON
+		}
 	}
 	return listMode(e.Driver.Lists, e.Dialect(), form)
 }
 
 // decodesDocument reports whether the generated code reads a column the driver reads as
-// JSON by decoding the document into its Go type: the default slice, map or struct, or,
-// for an array, the slice an override chose.
+// JSON by decoding the document into its Go type. That type is the default slice, map or
+// struct, or, for an array, the slice an override chose.
 //
 // Takes column (*sqlmodel.OutputColumn) which is the output column.
 //
 // Returns bool which is true when the column's document is decoded.
-func (e *Emission) decodesDocument(column *sqlmodel.OutputColumn) bool {
-	if column.GoTypeOverride == nil {
+func (e *PackagePlan) decodesDocument(column *sqlmodel.OutputColumn) bool {
+	chosen := gomodel.OutputOverride(e.Request.Types, column)
+	if chosen == nil {
 		return usesDefaultComposite(e.Request, column)
 	}
-	name := strings.TrimPrefix(column.GoTypeOverride.Name, "*")
+	name := strings.TrimPrefix(chosen.Name, "*")
 	return column.SQLType.Category == sqlmodel.TypeCategoryArray && strings.HasPrefix(name, "[]")
 }
 
 // converts reports whether a column may be read through the driver's converting scan
-// adapter at all: the driver's reader implements ColumnConverter and the column has no Go
+// adapter at all, which holds when the driver names the adapter and the column has no Go
 // type override, which scans itself.
 //
 // Takes column (*sqlmodel.OutputColumn) which is the output column.
 //
 // Returns bool which is true when the adapter may read the column.
-func (e *Emission) converts(column *sqlmodel.OutputColumn) bool {
-	if column.GoTypeOverride != nil {
-		return false
-	}
-	_, converts := e.Driver.Reader.(ColumnConverter)
-	return converts
+func (e *PackagePlan) converts(column *sqlmodel.OutputColumn) bool {
+	return column.Declaration == nil && e.Driver.Capabilities.ConvertingScan != nil
 }
 
 // qualifiedSource writes the table-qualified column a result column reads, for a
@@ -632,17 +659,22 @@ func renderRuntimeForms(query *Query) error {
 	}
 	counting := *query.Renderer
 	counting.WrapColumn = nil
+	counting.NativeJSON = false
 	var err error
-	if query.Count, err = renderOptional(analysed.CountTemplate, &counting); err != nil {
+	if projection := query.GroupedProjection; projection != nil {
+		query.Count, err = renderOptional(projection.Count, &counting, query.ParameterWraps)
+		return err
+	}
+	if query.Count, err = renderOptional(analysed.CountTemplate, &counting, query.ParameterWraps); err != nil {
 		return fmt.Errorf("query %q, count: %w", analysed.Name, err)
 	}
-	if query.Filtered, err = renderOptional(analysed.FilteredTemplate, query.Renderer); err != nil {
+	if query.Filtered, err = renderOptional(analysed.FilteredTemplate, query.Renderer, query.ParameterWraps); err != nil {
 		return fmt.Errorf("query %q, filtered: %w", analysed.Name, err)
 	}
 	if query.Count == nil || query.Filtered == nil {
 		return nil
 	}
-	if query.FilteredCount, err = renderOptional(analysed.FilteredCountTemplate, &counting); err != nil {
+	if query.FilteredCount, err = renderOptional(analysed.FilteredCountTemplate, &counting, query.ParameterWraps); err != nil {
 		return fmt.Errorf("query %q, filtered count: %w", analysed.Name, err)
 	}
 	return nil
@@ -652,14 +684,15 @@ func renderRuntimeForms(query *Query) error {
 //
 // Takes template (*sqlmodel.SQLTemplate) which is the template, or nil.
 // Takes renderer (*emitkit.Renderer) which writes it.
+// Takes wraps (emitkit.ParameterWraps) which wraps some parameters, or is nil.
 //
 // Returns *emitkit.Rendered which is the rendering, or nil for no template.
 // Returns error when the template does not render.
-func renderOptional(template *sqlmodel.SQLTemplate, renderer *emitkit.Renderer) (*emitkit.Rendered, error) {
+func renderOptional(template *sqlmodel.SQLTemplate, renderer *emitkit.Renderer, wraps emitkit.ParameterWraps) (*emitkit.Rendered, error) {
 	if template == nil {
 		return nil, nil
 	}
-	rendered, err := emitkit.Render(*template, renderer)
+	rendered, err := emitkit.RenderWrapped(*template, renderer, wraps)
 	if err != nil {
 		return nil, err
 	}
@@ -679,7 +712,7 @@ func renderOptional(template *sqlmodel.SQLTemplate, renderer *emitkit.Renderer) 
 //
 // Returns bool which is true when the query's slices are expanded.
 func SlicesExpand(lists emitkit.ListMode, info *dialect.Facts, query *sqlmodel.AnalysedQuery) bool {
-	return listMode(lists, info, emitkit.ExecutionForm(info, query)) == emitkit.ListExpand
+	return listMode(lists, info, bindorder.ExecutionForm(info, query)) == emitkit.ListExpand
 }
 
 // listMode returns how a query's slice lists are written in a placeholder form.

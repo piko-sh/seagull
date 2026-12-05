@@ -4,4 +4,3 @@
 # It is a snapshot of the public API to prevent unintentional breaking changes.
 New: func(...sqlexec.BackendOption) sqlexec.Backend # Kind: Func
 WithANSIQuotes: func(bool) func(*sqlexec.backendOptions) # Kind: Func
-WithServerWideLockKey: func() func(*sqlexec.backendOptions) # Kind: Func

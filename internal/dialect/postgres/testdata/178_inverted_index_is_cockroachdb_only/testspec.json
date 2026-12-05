@@ -1,0 +1,4 @@
+{
+  "description": "PostgreSQL 18 has no CREATE INVERTED INDEX (syntax error at or near \"INVERTED\"), which CockroachDB has; Seagull refused nothing and dropped the statement before.",
+  "expectedDiagnosticCount": 1
+}

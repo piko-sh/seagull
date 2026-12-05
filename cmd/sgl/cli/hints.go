@@ -29,8 +29,8 @@ import (
 
 // commandHint returns the command that resolves a library error, for the line the CLI
 // prints under the error, or empty when there is none. The library's messages name the
-// operation, since a program that embeds it has no command line; only the CLI knows its
-// own commands.
+// operation, since a program that embeds it has no command line, and only the CLI knows
+// its own commands.
 //
 // Takes err (error) which is the failure.
 // Takes program (string) which is the name the commands start with.
@@ -46,7 +46,8 @@ func commandHint(err error, program string) string {
 		return fmt.Sprintf("finish migration %[2]d with `%[1]s migrate up`, or record how many of its statements ran with `%[1]s migrate repair %[2]d`, then roll back",
 			program, dirty.Version)
 	case errors.Is(err, migrate.ErrLockLost):
-		return fmt.Sprintf("run `%s migrate status` to see where the run stopped, and check the server's and any pooler's idle timeouts before running again", program)
+		return fmt.Sprintf("run `%s migrate status` to see where the run stopped, and find out why the lock was lost, "+
+			"such as an idle timeout that ended a table lock or another run that took over the lease, before running again", program)
 	case isLater && later.LaterDirty:
 		return fmt.Sprintf("run `%s migrate repair %d` first", program, later.Later)
 	case isLater:

@@ -17,8 +17,9 @@
 // strip others of their rights and dignity.
 
 // Command 031_postgres_power_queries applies its migrations to a PostgreSQL database,
-// then runs the example in example.go: a harbour's landings are read with DISTINCT ON, a
-// LATERAL join, full-text search and jsonb_each, then archived with a data-modifying CTE.
+// then runs the example in example.go. It reads a harbour's landings with DISTINCT ON, a
+// LATERAL join, full-text search and jsonb_each, then archives them with a data-modifying
+// CTE.
 //
 // Run it with `go run . -dsn postgres://user:password@localhost:5432/example`, or set
 // DATABASE_URL instead of passing -dsn. Give it an empty database of its own, as the

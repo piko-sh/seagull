@@ -24,7 +24,7 @@ import (
 )
 
 const (
-	// Family is the family of DuckDB: the name Info.Family reports, which tools such as the
+	// Family is the family of DuckDB, the name Info.Family reports, which tools such as the
 	// sgl command key their own choices on, such as which migration backend to use.
 	Family = "duckdb"
 
@@ -37,8 +37,8 @@ const (
 )
 
 var (
-	// filterOperators are the comparison operators beyond the common ones a runtime
-	// predicate may use: case-insensitive LIKE.
+	// filterOperators are the comparison operators a runtime predicate may use beyond the
+	// common ones. Here that is ILIKE, the case-insensitive LIKE.
 	filterOperators = []string{"ILIKE"}
 
 	// jsonPathFunctions are the functions that read a path from a JSON column that a runtime
@@ -57,12 +57,12 @@ var (
 		ast.ClauseSelectList
 
 	// selectAliasOperands lists the clauses in which a select-list alias may also be an
-	// operand of an expression, as in WHERE total > ?: every clause that can name one except
-	// GROUP BY, where DuckDB takes an alias only as a whole grouping key.
+	// operand of an expression, as in WHERE total > ?. That covers every clause that can
+	// name one except GROUP BY, where DuckDB takes an alias only as a whole grouping key.
 	selectAliasOperands = ast.ClauseWhere | ast.ClauseHaving | ast.ClauseRowShaping | ast.ClauseOrderBy
 
-	// castForms are the conversions a runtime predicate's column may be written with: the
-	// standard CAST(column AS type) and DuckDB's (column)::type.
+	// castForms are the conversions a runtime predicate's column may be written with, which
+	// are the standard CAST(column AS type) and DuckDB's (column)::type.
 	castForms = []dialect.CastForm{
 		{Before: "CAST(", Middle: " AS ", After: ")"},
 		{Before: "(", Middle: ")::", After: ""},
@@ -71,17 +71,20 @@ var (
 	// castTypes are the types a runtime predicate's column may be converted to.
 	castTypes = []string{"BOOLEAN", "BOOL", "SMALLINT", "INTEGER", "INT", "BIGINT", "DECIMAL", "NUMERIC", "REAL", "DOUBLE", "VARCHAR", "TEXT", "BLOB"}
 
-	// listSyntax is how DuckDB writes membership in a caller's list: IN and NOT IN a
+	// listSyntax is how DuckDB writes membership in a caller's list, with IN and NOT IN a
 	// subquery with no rows for an empty list.
 	listSyntax = dialect.ListSyntax{
 		EmptyMembership: "IN (SELECT NULL WHERE FALSE)",
 		EmptyExclusion:  "NOT IN (SELECT NULL WHERE FALSE)",
 		ArrayMembership: dialect.Affix{},
 		ArrayExclusion:  dialect.Affix{},
+		JSONMembership:  dialect.Affix{},
+		JSONExclusion:   dialect.Affix{},
+		SliceType:       dialect.Affix{},
 	}
 
-	// paginationSyntax is how DuckDB writes a row limit and an offset: LIMIT and OFFSET,
-	// each of which may stand alone.
+	// paginationSyntax is how DuckDB writes a row limit and an offset, with LIMIT and
+	// OFFSET, each of which may stand alone.
 	paginationSyntax = dialect.PaginationSyntax{
 		Limit:                   dialect.Affix{Before: "LIMIT ", After: ""},
 		Offset:                  dialect.Affix{Before: "OFFSET ", After: ""},

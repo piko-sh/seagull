@@ -1,6 +1,6 @@
 ---
 title: Pass a slice to a query
-description: "Write an IN predicate and mark its placeholder with kind: slice."
+description: "Write an IN predicate and mark its placeholder as a slice parameter."
 section: How-to guides
 subsection: Queries
 order: 400
@@ -8,7 +8,7 @@ order: 400
 
 # Pass a slice to a query
 
-Pass a variable-length list to an `IN` predicate with `kind: slice`. The emitter binds the values and supplies the appropriate empty-list test.
+To filter on a list whose length is known only at run time, such as a set of selected IDs, mark the placeholder in an `IN` predicate with `kind: slice`. The generated code then binds each value and handles an empty list correctly.
 
 ## Declare the list input
 
@@ -23,7 +23,7 @@ WHERE beach IN (?1)
 ORDER BY number;
 ```
 
-Keep the placeholder as the list’s single item. For a list beside other scalar inputs, give each its own binding:
+Keep the placeholder as the only item inside the parentheses. When the query also takes ordinary values, give each input its own binding:
 
 ```sql
 -- sgl.query(FreeHutsInColours, many)
@@ -35,11 +35,11 @@ WHERE beach = ?1 AND colour IN (?2) AND booked = 0
 ORDER BY number;
 ```
 
-The [schema](../../examples/sqlite/010_slices/db/migrations/0001_huts.up.sql) gives the compared columns their types. This is an input-list directive, distinct from reading an array column.
+The [schema](../../examples/sqlite/010_slices/db/migrations/0001_huts.up.sql) gives the compared columns their types. A slice parameter describes a list of inputs and has nothing to do with reading an array column.
 
 ## Pass populated and empty lists
 
-Run `sgl generate` and construct `store.New(database)`. Pass the generated params struct:
+Run `sgl generate` and construct `store.New(database)`, then pass the list as an ordinary Go slice in the generated params struct:
 
 ```go
 	free, err := queries.FreeHutsInColours(ctx, store.FreeHutsInColoursParams{
@@ -51,7 +51,7 @@ Run `sgl generate` and construct `store.New(database)`. Pass the generated param
 	}
 ```
 
-An empty slice matches no row for `IN` and excludes no row for `NOT IN`. Include that case in the caller’s tests; the example exercises an empty beach list as well as populated ones.
+An empty slice matches no row for `IN` and excludes no row for `NOT IN`, so include that case in the caller’s tests, as the example does by exercising an empty beach list as well as populated ones.
 
 ## Check expanded and empty lists
 
@@ -62,7 +62,7 @@ cd examples/sqlite/010_slices
 go test .
 ```
 
-The example test provides its local inputs. See its [caller](../../examples/sqlite/010_slices/example.go) for the exact Go API and its [test](../../examples/sqlite/010_slices/main_test.go) for assertions and failure handling.
+The test supplies its own inputs, so it needs no setup. The example's [caller](../../examples/sqlite/010_slices/example.go) shows the exact Go API, and its [test](../../examples/sqlite/010_slices/main_test.go) holds the assertions and failure handling.
 
 The complete example produces:
 
@@ -77,6 +77,6 @@ hut 2 at Polzeath is yellow and free
 
 ## Let the emitter bind the list
 
-With database/sql, values expand into bound placeholders at call time, except on the PostgreSQL family, where a slice of text, integers or booleans is bound as one array parameter to `= ANY($1)` or `<> ALL($1)`. pgx uses an array with `ANY` or `ALL` instead. ClickHouse takes an `Array` parameter directly and needs no `kind: slice`. A list exceeding the engine’s bind-variable limit returns `ErrSglTooManyBindVariables` before reaching the database.
+How the list reaches the database depends on the driver, and the generated code handles it for you. With database/sql, values expand into bound placeholders at call time, except on the PostgreSQL family, where a slice of text, integers or booleans is bound as one array parameter to `= ANY($1)` or `<> ALL($1)`. pgx uses an array with `ANY` or `ALL` instead. ClickHouse takes an `Array` parameter directly and needs no `kind: slice`. Whatever the driver, a list exceeding the engine’s bind-variable limit returns `ErrSglTooManyBindVariables` before reaching the database.
 
-See the [directives reference](../reference/directives.md) for the complete contract. The [example browser](https://seagull.sh/examples/) exposes other engine variants; use their actual SQL rather than changing only the dialect name.
+See the [directives reference](../reference/directives.md) for the complete contract. The [example browser](https://seagull.sh/examples/) has variants of this example for other engines, so copy their SQL rather than only changing the dialect name.

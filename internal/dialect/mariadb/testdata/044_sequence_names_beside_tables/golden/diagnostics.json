@@ -1,0 +1,38 @@
+[
+  {
+    "Code": "Q067",
+    "Column": 1,
+    "Filename": "001_schema.up.sql",
+    "Line": 4,
+    "Message": "relation boats already exists",
+    "Origin": "migration",
+    "Severity": "error"
+  },
+  {
+    "Code": "Q067",
+    "Column": 1,
+    "Filename": "001_schema.up.sql",
+    "Line": 5,
+    "Message": "relation boat_ids already exists",
+    "Origin": "migration",
+    "Severity": "error"
+  },
+  {
+    "Code": "Q067",
+    "Column": 1,
+    "Filename": "001_schema.up.sql",
+    "Line": 6,
+    "Message": "relation tickets already exists",
+    "Origin": "migration",
+    "Severity": "error"
+  },
+  {
+    "Code": "Q067",
+    "Column": 1,
+    "Filename": "001_schema.up.sql",
+    "Line": 7,
+    "Message": "relation tickets already exists",
+    "Origin": "migration",
+    "Severity": "error"
+  }
+]

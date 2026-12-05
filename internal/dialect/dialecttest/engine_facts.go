@@ -33,6 +33,9 @@ import (
 const engineWhereClause = " WHERE "
 
 const (
+	// selectFixtureID starts each query that reads identifiers from the fixture.
+	selectFixtureID = "SELECT id FROM "
+
 	// fixtureRowCount is how many rows EngineFixture.Table holds.
 	fixtureRowCount = 3
 
@@ -53,9 +56,24 @@ type EngineFixture struct {
 	// Database is a connection to the engine.
 	Database *sql.DB
 
+	// KnownWrong maps an Info fact a probe names, such as Info.ColumnLists.NoDerivedLists,
+	// to why the engine is known to disagree with it. The probe logs the disagreement rather
+	// than failing, and fails once the engine agrees, so the entry is removed when the Info
+	// is fixed.
+	KnownWrong map[string]string
+
 	// Table names a table holding exactly three rows, (1, 'one'), (2, 'two') and (3,
 	// 'three'), in a 64-bit integer column id and a text column label.
 	Table string
+
+	// Dialect is the dialect for the engine, which builds the runtime builder queries whose
+	// templates the engine runs, or is the zero Dialect, and that check is then skipped.
+	Dialect dialect.Dialect
+
+	// Migration is the statement that creates Table, without a terminator, which the dialect
+	// reads the table's columns from, or is empty, and the runtime builder check is then
+	// skipped.
+	Migration string
 
 	// Info is the Info of the dialect for the engine.
 	Info dialect.Info
@@ -83,10 +101,14 @@ var (
 	}
 )
 
-// RunEngineFacts checks generated list, pagination and cast syntax, how the engine treats
-// a column read outside every aggregate of a query without GROUP BY, that it accepts a
-// select-list alias as an operand in each clause Info.SelectAliasOperands lists, and
-// whether a view's star follows its table, against a live engine.
+// RunEngineFacts checks the dialect's Info against a live engine.
+//
+// Each probe in engineFactProbes runs as a subtest, in order, and names the Info fields
+// it observes. The engineFactsNotObservable table gives the reason for every field no
+// probe observes.
+//
+// The probes run queries on the fixture's table and may create, and then drop, tables and
+// views named after it. The last probe adds a column to the table.
 //
 // An unusable fixture stops the test before any fact is checked.
 //
@@ -99,31 +121,15 @@ func RunEngineFacts(t *testing.T, fixture *EngineFixture) {
 	if problems := validateEngineFixture(fixture); len(problems) > 0 {
 		t.Fatalf("dialecttest: invalid EngineFixture:\n%s", strings.Join(problems, "\n"))
 	}
-	t.Run("EmptyListTestsMatchNoRowAndEveryRow", func(t *testing.T) {
-		checkEmptyLists(t, fixture)
-	})
-	t.Run("ArrayFormsTestMembership", func(t *testing.T) {
-		checkArrayForms(t, fixture)
-	})
-	t.Run("PaginationLimitsAndSkipsRows", func(t *testing.T) {
-		checkPagination(t, fixture)
-	})
-	t.Run("CastsConvertToEveryListedType", func(t *testing.T) {
-		checkCasts(t, fixture)
-	})
-	t.Run("UngroupedColumnsFollowTheEngine", func(t *testing.T) {
-		checkUngroupedColumns(t, fixture)
-	})
-	t.Run("SelectAliasOperandsAreAcceptedByTheEngine", func(t *testing.T) {
-		checkSelectAliasOperands(t, fixture)
-	})
-	t.Run("ViewsFollowTheirTablesAsTheInfoSays", func(t *testing.T) {
-		checkViewsFollowTheirTables(t, fixture)
-	})
+	for _, probe := range engineFactProbes {
+		t.Run(probe.name, func(t *testing.T) {
+			probe.run(t, fixture)
+		})
+	}
 }
 
-// validateEngineFixture reports what makes an engine fixture unusable: a missing fixture,
-// database or table name.
+// validateEngineFixture reports what makes an engine fixture unusable, such as a missing
+// fixture, database or table name.
 //
 // Takes fixture (*EngineFixture) which is the fixture to validate.
 //
@@ -171,7 +177,7 @@ func checkViewsFollowTheirTables(t *testing.T, fixture *EngineFixture) {
 	}
 }
 
-// checkSelectAliasOperands checks Info.SelectAliasOperands against the engine: in each
+// checkSelectAliasOperands checks Info.SelectAliasOperands against the engine. In each
 // clause it lists, the engine runs a query that writes a select-list alias as an operand
 // of an expression.
 //
@@ -187,7 +193,7 @@ func checkSelectAliasOperands(t *testing.T, fixture *EngineFixture) {
 	}
 }
 
-// checkUngroupedColumns checks Info.UngroupedColumns against the engine: a query reading
+// checkUngroupedColumns checks Info.UngroupedColumns against the engine. A query reading
 // label beside count(*) without GROUP BY and matching no row is rejected where the
 // dialect says the engine rejects it, in its default mode or always, and otherwise gives
 // one row whose label is NULL.
@@ -255,7 +261,7 @@ func checkEmptyLists(t *testing.T, fixture *EngineFixture) {
 	lists := fixture.Info.Lists
 	for _, column := range []string{"id", "label"} {
 		for test, expected := range map[string]int{lists.EmptyMembership: 0, lists.EmptyExclusion: fixtureRowCount} {
-			query := "SELECT id FROM " + fixture.Table + engineWhereClause + column + " " + test
+			query := selectFixtureID + fixture.Table + engineWhereClause + column + " " + test
 			if found := len(selectIdentifiers(t, fixture, query)); found != expected {
 				t.Errorf("%s matched %d rows, want %d", query, found, expected)
 			}
@@ -287,7 +293,37 @@ func checkArrayForms(t *testing.T, fixture *EngineFixture) {
 		{affix: lists.ArrayExclusion, values: []int64{}, expected: []int64{1, 2, lastRow}},
 	}
 	for _, testCase := range testCases {
-		query := "SELECT id FROM " + fixture.Table + " WHERE id " + testCase.affix.Before + placeholder + testCase.affix.After + " ORDER BY id"
+		query := selectFixtureID + fixture.Table + " WHERE id " + testCase.affix.Before + placeholder + testCase.affix.After + " ORDER BY id"
+		if found := selectIdentifiers(t, fixture, query, testCase.values); !slices.Equal(found, testCase.expected) {
+			t.Errorf("%s with %v matched %v, want %v", query, testCase.values, found, testCase.expected)
+		}
+	}
+}
+
+// checkJSONForms runs both list forms with singleton and empty bound JSON arrays.
+//
+// Takes t (*testing.T) which reports a failed check.
+// Takes fixture (*EngineFixture) which supplies the engine and probe queries.
+func checkJSONForms(t *testing.T, fixture *EngineFixture) {
+	t.Helper()
+
+	lists := fixture.Info.Lists
+	if lists.JSONMembership == (dialect.Affix{}) {
+		t.Skip("the dialect has no JSON forms")
+	}
+	placeholder := fixture.Info.Placeholders.Execution.Render(1, "values", "")
+	testCases := []struct {
+		affix    dialect.Affix
+		values   string
+		expected []int64
+	}{
+		{affix: lists.JSONMembership, values: "[2]", expected: []int64{2}},
+		{affix: lists.JSONMembership, values: "[]", expected: nil},
+		{affix: lists.JSONExclusion, values: "[2]", expected: []int64{1, lastRow}},
+		{affix: lists.JSONExclusion, values: "[]", expected: []int64{1, 2, lastRow}},
+	}
+	for _, testCase := range testCases {
+		query := selectFixtureID + fixture.Table + " WHERE id " + testCase.affix.Before + placeholder + testCase.affix.After + " ORDER BY id"
 		if found := selectIdentifiers(t, fixture, query, testCase.values); !slices.Equal(found, testCase.expected) {
 			t.Errorf("%s with %v matched %v, want %v", query, testCase.values, found, testCase.expected)
 		}
@@ -311,7 +347,7 @@ func checkPagination(t *testing.T, fixture *EngineFixture) {
 		{limit: "1", offset: "1", expected: []int64{2}},
 	}
 	for _, testCase := range testCases {
-		query := "SELECT id FROM " + fixture.Table + " ORDER BY id " + paginationClause(&fixture.Info.Pagination, testCase.limit, testCase.offset)
+		query := selectFixtureID + fixture.Table + " ORDER BY id " + paginationClause(&fixture.Info.Pagination, testCase.limit, testCase.offset)
 		if found := selectIdentifiers(t, fixture, query); !slices.Equal(found, testCase.expected) {
 			t.Errorf("%s returned %v, want %v", query, found, testCase.expected)
 		}

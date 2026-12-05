@@ -110,7 +110,7 @@ func (r *renderer) holds(flags []string) (bool, error) {
 }
 
 // planDeclarations evaluates the directives of every top-level declaration and of every
-// spec of a grouped one: it removes the declarations and specs whose flags do not hold
+// spec of a grouped one. It removes the declarations and specs whose flags do not hold
 // and the inlined ones, and replaces the literals of the data ones.
 //
 // Returns map[*ast.Comment]bool which records every directive comment attached to a
@@ -167,7 +167,7 @@ func (r *renderer) planDeclaration(declaration ast.Decl, attached map[*ast.Comme
 	}
 }
 
-// planSpecs evaluates the directives of the specs of a grouped declaration: it removes
+// planSpecs evaluates the directives of the specs of a grouped declaration. It removes
 // the specs whose flags do not hold and the inlined ones, or the whole declaration when
 // none is left, and replaces the literals of the data ones.
 //
@@ -219,8 +219,8 @@ func (r *renderer) planSpecs(general *ast.GenDecl, doc *ast.CommentGroup, found 
 // and the blank line that parts the run from the specs left.
 //
 // The specs left then read as if the run had never been written. A run that opens the
-// block goes with the lines below it up to the next spec; any other goes with the lines
-// above it from the spec before.
+// block goes with the lines below it up to the next spec, and any other goes with the
+// lines above it from the spec before.
 //
 // Takes specs ([]ast.Spec) which holds the declaration's specs, of which at least one
 // stays.
@@ -269,7 +269,7 @@ func (r *renderer) inlineDeclaration(declaration ast.Decl, doc *ast.CommentGroup
 }
 
 // inlineSpec records the value of an inlined spec, which is written wherever its name is
-// used; the caller removes the spec.
+// used. The caller removes the spec.
 //
 // Takes spec (ast.Spec) which is the spec, or nil when the declaration has more than one.
 // Takes key (string) which names its value in the data.
@@ -300,8 +300,8 @@ func (r *renderer) substituteDeclaration(declaration ast.Decl, key string) error
 	return r.substituteSpec(singleSpec(declaration), key)
 }
 
-// substituteSpec replaces the literal a data spec holds with its value: the declared
-// value itself, or its sole argument when the value is a call such as
+// substituteSpec replaces the literal a data spec holds with its value. The literal is
+// the declared value itself, or its sole argument when the value is a call such as
 // regexp.MustCompile(`...`).
 //
 // Takes spec (ast.Spec) which is the spec, or nil when the declaration has more than one.
@@ -478,8 +478,8 @@ func (r *renderer) removeDirective(comments []*ast.Comment, index int) {
 	r.removeComment(comments[index-1])
 }
 
-// removeComment removes a comment: its whole line when it stands alone on it, or the
-// comment and the space before it when it follows code.
+// removeComment removes a comment, taking its whole line when it stands alone on it, or
+// the comment and the space before it when it follows code.
 //
 // Takes comment (*ast.Comment) which is the comment.
 func (r *renderer) removeComment(comment *ast.Comment) {
@@ -682,8 +682,8 @@ func isDirective(text string) bool {
 	return strings.HasPrefix(text, directivePrefix) || strings.HasPrefix(text, nolintPrefix)
 }
 
-// documentation returns the comment groups a node carries as its documentation: the doc
-// comment of a declaration, and the doc and line comments of a spec or a field.
+// documentation returns the comment groups a node carries as its documentation. These are
+// the doc comment of a declaration, and the doc and line comments of a spec or a field.
 //
 // Takes node (ast.Node) which is any node of the source.
 //

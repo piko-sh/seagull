@@ -30,11 +30,6 @@ import (
 	"case_runner/db"
 )
 
-const schema = `CREATE TABLE trips (id INTEGER PRIMARY KEY, city VARCHAR NOT NULL, fare DOUBLE NOT NULL, day DATE NOT NULL,
-    started TIMESTAMP NOT NULL, note VARCHAR);
-CREATE TABLE riders (id INTEGER PRIMARY KEY, trip_id INTEGER NOT NULL, name VARCHAR NOT NULL);
-`
-
 const seed = `INSERT INTO trips VALUES (1, 'leeds', 9.5, DATE '2024-03-01', TIMESTAMP '2024-03-01 10:30:00', '12'), (2, 'york', 4.0, DATE '2024-01-11', TIMESTAMP '2024-01-11 08:00:00', 'late'), (3, 'leeds', 6.0, DATE '2024-02-01', TIMESTAMP '2024-02-01 23:59:00', NULL);
 INSERT INTO riders VALUES (1, 1, 'ada'), (2, 2, 'bo'), (3, 1, 'cy');`
 
@@ -59,7 +54,7 @@ func main() {
 	conn.SetMaxOpenConns(1)
 
 	ctx := context.Background()
-	for _, statement := range []string{schema, seed} {
+	for _, statement := range append(caseMigrations, seed) {
 		if _, err := conn.ExecContext(ctx, statement); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)

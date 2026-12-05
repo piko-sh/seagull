@@ -35,7 +35,8 @@ type Option = duckdb.Option
 
 // New creates the DuckDB dialect, named duckdb and in the duckdb family.
 //
-// Takes options (...Option) which set the dialect's name and parser limits.
+// Takes options (...Option) which set the dialect's name, server release and parser
+// limits.
 //
 // Returns dialect.Dialect which is the configured dialect.
 func New(options ...Option) dialect.Dialect {
@@ -49,7 +50,19 @@ func New(options ...Option) dialect.Dialect {
 //
 // Returns Option which applies the name.
 func WithName(name string) Option {
-	return duckdb.WithName(name)
+	return duckdb.Options.WithName(name)
+}
+
+// WithServerVersion selects the DuckDB release used for SQL analysis.
+//
+// Supported releases are 2.0 and later. All supported releases use the same SQL rules.
+// Generator construction and dialect_registry.New reject unsupported versions.
+//
+// Takes version (string) which specifies major[.minor[.patch]], or is empty for 2.0.
+//
+// Returns Option which replaces any earlier version setting.
+func WithServerVersion(version string) Option {
+	return duckdb.Options.WithServerVersion(version)
 }
 
 // WithMaxParseDepth sets how deep a statement may nest, in subqueries, parentheses and
@@ -57,31 +70,31 @@ func WithName(name string) Option {
 //
 // Deeply nested input could otherwise overflow the goroutine stack with a fatal error
 // that no recover can catch. The default, dialect_registry.DefaultMaxParseDepth, leaves
-// realistic queries unaffected; lower it to harden against hostile input or raise it for
+// realistic queries unaffected. Lower it to harden against hostile input or raise it for
 // unusually nested generated queries. A statement that nests deeper fails with an error
 // wrapping seagull.ErrLimit.
 //
-// Takes depth (int) which is the maximum nesting depth; a value below 1 keeps the
+// Takes depth (int) which is the maximum nesting depth. A value below 1 keeps the
 // default, and one above dialect_registry.MaxParseDepthCeiling is held at the ceiling.
 //
 // Returns Option which applies the depth cap to the dialect.
 func WithMaxParseDepth(depth int) Option {
-	return duckdb.WithMaxParseDepth(depth)
+	return duckdb.Options.WithMaxParseDepth(depth)
 }
 
 // WithMaxTokensPerStatement sets how many tokens one statement may hold.
 //
-// The budget bounds the memory and work an adversarially long statement costs: a script
+// The budget bounds the memory and work an adversarially long statement costs. A script
 // is tokenised no further into a statement than the budget, and a statement over it that
 // the parser would walk fails with an error wrapping seagull.ErrLimit. The default,
 // dialect_registry.DefaultMaxTokensPerStatement, leaves realistic statements unaffected,
 // generated SQL with large IN lists included. A statement the parser does not walk, such
 // as a large seed INSERT inside a migration, is not refused.
 //
-// Takes limit (int) which is the maximum token count; a value below 1 keeps the default,
+// Takes limit (int) which is the maximum token count. A value below 1 keeps the default,
 // and one above dialect_registry.MaxTokensPerStatementCeiling is held at the ceiling.
 //
 // Returns Option which applies the token budget to the dialect.
 func WithMaxTokensPerStatement(limit int) Option {
-	return duckdb.WithMaxTokensPerStatement(limit)
+	return duckdb.Options.WithMaxTokensPerStatement(limit)
 }

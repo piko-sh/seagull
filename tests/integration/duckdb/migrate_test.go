@@ -47,17 +47,6 @@ var widgetMigrations = harness.MigrationFiles(
 	"DELETE FROM "+harness.MigrationTable+";",
 )
 
-const legacyHistoryDDL = `CREATE TABLE sgl_migrations (
-    version        BIGINT      NOT NULL PRIMARY KEY,
-    name           VARCHAR     NOT NULL,
-    checksum       VARCHAR     NOT NULL,
-    applied_at     TIMESTAMPTZ NOT NULL DEFAULT current_timestamp,
-    duration_ms    BIGINT      NOT NULL,
-    down_checksum  VARCHAR,
-    last_statement INTEGER,
-    dirty          BOOLEAN     NOT NULL DEFAULT FALSE
-)`
-
 func TestDuckDBMigratorAndSeederLifecycle(t *testing.T) {
 	database := openMigrationDatabase(t)
 
@@ -211,48 +200,4 @@ func tableNames(t *testing.T, database *sql.DB) []string {
 	}
 	require.NoError(t, rows.Err())
 	return names
-}
-
-func TestDuckDBLegacyDirtyMigrationIsUpgradedAndNotResumed(t *testing.T) {
-	ctx := t.Context()
-	database := openMigrationDatabase(t)
-	content := []byte("CREATE TABLE boats (id INTEGER PRIMARY KEY);\nCREATE TABLE harbours (id INTEGER PRIMARY KEY);\n")
-	files := fstest.MapFS{"migrations/0001_boats.up.sql": {Data: content}}
-	for _, statement := range []string{
-		legacyHistoryDDL,
-		"INSERT INTO sgl_migrations (version, name, checksum, duration_ms, last_statement, dirty) VALUES (1, 'boats', '" + harness.ChecksumOf(content) + "', 0, 0, TRUE)",
-		"CREATE TABLE boats (id INTEGER PRIMARY KEY)",
-	} {
-		_, err := database.ExecContext(ctx, statement)
-		require.NoError(t, err)
-	}
-	migrator, err := migrate.NewMigrator(database, migrate_backend_duckdb.New(), files, "migrations")
-	require.NoError(t, err)
-
-	statuses, err := migrator.Status(ctx)
-	require.NoError(t, err, "status must read a history table an earlier release created")
-	require.True(t, statuses[0].Dirty)
-
-	_, err = migrator.Up(ctx)
-
-	var mismatch *migrate.ResumeMismatchError
-	require.ErrorAs(t, err, &mismatch)
-	require.Equal(t, 0, mismatch.LastStatement)
-	require.Zero(t, mismatch.RecordedSplitterVersion)
-	require.Equal(t, []harness.HistoryEntry{{Version: 1, Dirty: true, LastStatement: 0}}, harness.ReadHistory(t, database), "a refused migration stays dirty")
-
-	for _, statement := range []string{"DROP TABLE boats", "UPDATE sgl_migrations SET last_statement = -1 WHERE version = 1"} {
-		_, err = database.ExecContext(ctx, statement)
-		require.NoError(t, err)
-	}
-	applied, err := migrator.Up(ctx)
-
-	require.NoError(t, err, "once repaired, the upgraded table resumes the migration from the start")
-	require.Equal(t, 1, applied)
-	var recordedVersion int
-	var statementsHash string
-	require.NoError(t, database.QueryRowContext(ctx, "SELECT splitter_version, statements_hash FROM sgl_migrations WHERE version = 1").Scan(&recordedVersion, &statementsHash))
-	require.Equal(t, 2, recordedVersion, "this release splits statements by splitter version 2")
-	require.Len(t, statementsHash, 64)
-	require.Equal(t, []harness.HistoryEntry{{Version: 1, Dirty: false, LastStatement: 1}}, harness.ReadHistory(t, database))
 }

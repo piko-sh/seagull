@@ -14,7 +14,7 @@ Read DuckDB `STRUCT`, list, map and union columns through the database/sql emitt
 
 ## Declare and select the nested values
 
-Add the structured columns to your migration:
+Add the structured columns to your migration.
 
 ```sql
 CREATE SEQUENCE boat_ids;
@@ -30,7 +30,7 @@ CREATE TABLE boats (
 );
 ```
 
-Select whole values when the caller needs their structure, or project individual elements for a smaller result:
+Select whole values when the caller needs their structure, or project individual elements for a smaller result.
 
 ```sql
 -- sgl.query(ListBoats, many)
@@ -49,11 +49,11 @@ FROM boats
 ORDER BY id;
 ```
 
-DuckDB can hold NULL in list elements and map values. This example’s [configuration](../../examples/duckdb/037_duckdb_nested_types/sgl.yaml) sets `go.types.non_null_elements: true` because its data has none; keep the default pointer elements if your data may contain NULL.
+DuckDB can hold NULL in list elements and map values. This example’s [configuration](../../examples/duckdb/037_duckdb_nested_types/sgl.yaml) sets `go.types.non_null_elements: true` because its data has none, so keep the default pointer elements if your data may contain NULL.
 
 ## Read named fields and optional elements
 
-Run `sgl generate`, then construct `store.New(database)`. The whole-row query returns generated named structs for `berth` and each `route` item:
+Run `sgl generate`, then construct `store.New(database)`. The whole-row query returns generated named structs for `berth` and each `route` item.
 
 ```go
 	moored, err := queries.ListBoats(ctx)
@@ -66,7 +66,7 @@ A union reads as the generated JSON representation. Decode its value and tag in 
 
 ## Check nested scanning with DuckDB
 
-From the Seagull repository root, run the nested-value example:
+From the Seagull repository root, run the nested-value example.
 
 ```sh
 cd examples/duckdb/037_duckdb_nested_types
@@ -97,6 +97,6 @@ summaries:
 
 ## Link the runtime driver separately
 
-The generator is pure Go; executing DuckDB queries requires its cgo driver. The stock `sgl` can generate these queries but cannot introspect DuckDB or open it for migrations. Use a [custom CLI](custom-cli.md) when those database operations belong in the tool.
+The generator is pure Go, but executing DuckDB queries requires its cgo driver. The stock `sgl` can generate these queries but cannot introspect DuckDB or open it for migrations. Use a [custom CLI](custom-cli.md) when those database operations belong in the tool.
 
-See the [dialects/duckdb reference](../reference/dialects/duckdb.md) for the complete contract. The [example browser](https://seagull.sh/examples/) exposes other engine variants; use their actual SQL rather than changing only the dialect name.
+See the [dialects/duckdb reference](../reference/dialects/duckdb.md) for the complete contract. The [example browser](https://seagull.sh/examples/) exposes other engine variants. Use their actual SQL rather than changing only the dialect name.

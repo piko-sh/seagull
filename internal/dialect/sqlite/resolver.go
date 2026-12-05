@@ -30,9 +30,9 @@ import (
 // ResolveFunctionCall resolves a polymorphic SQLite function call.
 //
 // Handles the functions the built-in catalogue declares as returning "any" because the
-// actual return type propagates from an argument: the aggregates SUM, MIN and MAX, the
-// window value functions LAG, LEAD, FIRST_VALUE, LAST_VALUE and NTH_VALUE, and the scalar
-// IIF and its spelling IF, IFNULL, NULLIF, ABS and the likelihood hints.
+// actual return type propagates from an argument. These are the aggregates SUM, MIN and
+// MAX, the window value functions LAG, LEAD, FIRST_VALUE, LAST_VALUE and NTH_VALUE, and
+// the scalar IIF and its spelling IF, IFNULL, NULLIF, ABS and the likelihood hints.
 //
 // A panic while the call is resolved is recovered and returned as a
 // dialectkit.PanicError, and its stack is logged once at Warn through the context's
@@ -70,8 +70,8 @@ func (*Dialect) ResolveFunctionCall(
 	case "iif", "if":
 		return resolveFirstKnownArgument(argumentTypes, sqlmodel.FunctionNullableCalledOnNull, conditionalValuePositions(len(argumentTypes))...)
 	case "lag", "lead":
-		return resolveFirstKnownArgument(argumentTypes, sqlmodel.FunctionNullableCalledOnNull, 0, 2)
-	case "first_value", "last_value", "nth_value", "nullif":
+		return resolveShiftedValue(argumentTypes)
+	case "nth_value", "nullif":
 		return resolveFirstKnownArgument(argumentTypes, sqlmodel.FunctionNullableCalledOnNull, 0)
 	case "abs", "ceil", "ceiling", "floor", "trunc", "likely", "unlikely", "likelihood":
 		return resolveFirstKnownArgument(argumentTypes, sqlmodel.FunctionNullableReturnsNullOnNull, 0)
@@ -82,7 +82,7 @@ func (*Dialect) ResolveFunctionCall(
 
 // conditionalValuePositions returns the positions of the values among the arguments of
 // iif or if, which alternate conditions and the values they choose, with a last value
-// chosen when no condition holds when the count is odd: iif(c, x), iif(c, x, y) and
+// chosen when no condition holds when the count is odd, as in iif(c, x), iif(c, x, y) and
 // iif(c1, x1, c2, x2, y).
 //
 // Takes count (int) which is the number of arguments.
@@ -100,7 +100,7 @@ func conditionalValuePositions(count int) []int {
 }
 
 // resolveFirstKnownArgument resolves a scalar or window function whose result is one of
-// its arguments: the first of the given argument positions whose type is known.
+// its arguments, the first of the given argument positions whose type is known.
 //
 // Takes argumentTypes ([]sqlmodel.SQLType) which holds the resolved types of the
 // call-site arguments.
@@ -132,6 +132,23 @@ func resolveFirstKnownArgument(
 		}, nil
 	}
 	return nil, nil
+}
+
+// resolveShiftedValue types lag and lead by their value argument, or their default where
+// the value's type is unknown. The result is NULL unless the call passes a default, which
+// SQLite returns past the partition's edge, and then only when an argument is NULL
+// (verified on SQLite 3.50).
+//
+// Takes argumentTypes ([]sqlmodel.SQLType) which holds the call's argument types.
+//
+// Returns *ast.FunctionResolution which types the call, or nil when no type is known.
+// Returns error which is always nil.
+func resolveShiftedValue(argumentTypes []sqlmodel.SQLType) (*ast.FunctionResolution, error) {
+	resolution, err := resolveFirstKnownArgument(argumentTypes, sqlmodel.FunctionNullableNullWithoutArgument, 0, dialectkit.ShiftedValueDefaultArgument)
+	if resolution != nil {
+		resolution.NullingArgument = dialectkit.ShiftedValueDefaultArgument
+	}
+	return resolution, err
 }
 
 // resolveSQLiteIdentityAggregate resolves MIN and MAX which return the same type as their

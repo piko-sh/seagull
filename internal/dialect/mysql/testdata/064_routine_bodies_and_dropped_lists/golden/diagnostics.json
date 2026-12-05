@@ -7,6 +7,7 @@
     "Filename": "001_schema.up.sql",
     "Line": 12,
     "Message": "a function that declares none of DETERMINISTIC, NO SQL or READS SQL DATA is refused while binary logging is on, as it is by default in MySQL and wherever replication is set up, unless log_bin_trust_function_creators is set",
+    "Origin": "migration",
     "Severity": "warning"
   },
   {
@@ -17,7 +18,14 @@
     "Filename": "scores.sql",
     "Line": 8,
     "Message": "unknown table or view \"legacy_b\"",
-    "Severity": "warning"
+    "Origin": "query",
+    "Severity": "warning",
+    "Subject": {
+      "Kind": "relation",
+      "Name": "legacy_b",
+      "Reason": "unknown"
+    },
+    "Suggestion": "check the spelling, and check that a migration creates it"
   },
   {
     "Code": "Q001",
@@ -27,7 +35,14 @@
     "Filename": "scores.sql",
     "Line": 8,
     "Message": "unknown column \"id\"",
-    "Severity": "warning"
+    "Origin": "query",
+    "Severity": "warning",
+    "Subject": {
+      "Kind": "column",
+      "Name": "id",
+      "Reason": "unknown"
+    },
+    "Suggestion": "check the spelling, and check that a migration creates it"
   },
   {
     "Code": "Q003",
@@ -37,7 +52,14 @@
     "Filename": "scores.sql",
     "Line": 11,
     "Message": "unknown table or view \"vb\"",
-    "Severity": "warning"
+    "Origin": "query",
+    "Severity": "warning",
+    "Subject": {
+      "Kind": "relation",
+      "Name": "vb",
+      "Reason": "unknown"
+    },
+    "Suggestion": "check the spelling, and check that a migration creates it"
   },
   {
     "Code": "Q001",
@@ -47,6 +69,13 @@
     "Filename": "scores.sql",
     "Line": 11,
     "Message": "unknown column \"id\"",
-    "Severity": "warning"
+    "Origin": "query",
+    "Severity": "warning",
+    "Subject": {
+      "Kind": "column",
+      "Name": "id",
+      "Reason": "unknown"
+    },
+    "Suggestion": "check the spelling, and check that a migration creates it"
   }
 ]

@@ -17,22 +17,22 @@ type sglDuckDBAppender interface {
 	Close() error
 }
 
-func sglDuckDBAppend(ctx context.Context, db *sql.DB, rows, chunk int, open func(driver.Conn) (sglDuckDBAppender, error),
-	appendRow func(sglDuckDBAppender, driver.NamedValueChecker, int) error) (appended bool, failed int, err error) {
+func sglDuckDBAppend(ctx context.Context, db *sql.DB, rows, chunk, columns int, open func(driver.Conn) (sglDuckDBAppender, error),
+	appendRow func(sglDuckDBAppender, driver.NamedValueChecker, int, []driver.Value) error) (appended bool, failed int, err error) {
 	conn, err := db.Conn(ctx)
 	if err != nil {
 		return true, 0, err
 	}
 	defer func() { _ = conn.Close() }()
+	values := make([]driver.Value, columns)
 	for offset := 0; offset < rows; offset += chunk {
 		end := min(offset+chunk, rows)
 		opened := false
 		if err := conn.Raw(func(driverConn any) error {
 			var chunkErr error
-			opened, chunkErr = sglDuckDBAppendChunk(ctx, driverConn, offset, end, open, appendRow)
+			opened, chunkErr = sglDuckDBAppendChunk(ctx, driverConn, offset, end, values, open, appendRow)
 			return chunkErr
 		}); err != nil || !opened {
-
 			if !opened && offset == 0 {
 				return false, 0, nil
 			}
@@ -42,8 +42,8 @@ func sglDuckDBAppend(ctx context.Context, db *sql.DB, rows, chunk int, open func
 	return true, 0, nil
 }
 
-func sglDuckDBAppendChunk(ctx context.Context, driverConn any, offset, end int, open func(driver.Conn) (sglDuckDBAppender, error),
-	appendRow func(sglDuckDBAppender, driver.NamedValueChecker, int) error) (opened bool, err error) {
+func sglDuckDBAppendChunk(ctx context.Context, driverConn any, offset, end int, values []driver.Value, open func(driver.Conn) (sglDuckDBAppender, error),
+	appendRow func(sglDuckDBAppender, driver.NamedValueChecker, int, []driver.Value) error) (opened bool, err error) {
 	raw, isConn := driverConn.(driver.Conn)
 	checker, checks := driverConn.(driver.NamedValueChecker)
 	if !isConn || !checks {
@@ -58,7 +58,7 @@ func sglDuckDBAppendChunk(ctx context.Context, driverConn any, offset, end int, 
 			err = ctx.Err()
 		}
 		if err == nil {
-			err = appendRow(appender, checker, index)
+			err = appendRow(appender, checker, index, values)
 		}
 		if err != nil {
 			return true, errors.Join(err, appender.Clear(), appender.Close())
@@ -67,9 +67,10 @@ func sglDuckDBAppendChunk(ctx context.Context, driverConn any, offset, end int, 
 	return true, appender.Close()
 }
 
-func sglDuckDBAppendRow(appender sglDuckDBAppender, checker driver.NamedValueChecker, values ...driver.Value) error {
+func sglDuckDBAppendRow(appender sglDuckDBAppender, checker driver.NamedValueChecker, values []driver.Value) error {
+	var named driver.NamedValue
 	for index, value := range values {
-		named := driver.NamedValue{Name: "", Ordinal: index + 1, Value: value}
+		named = driver.NamedValue{Name: "", Ordinal: index + 1, Value: value}
 		err := checker.CheckNamedValue(&named)
 		if errors.Is(err, driver.ErrSkip) {
 			named.Value, err = driver.DefaultParameterConverter.ConvertValue(value)

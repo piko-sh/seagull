@@ -7,6 +7,13 @@
     "OutputColumns": [
       {
         "Name": "l_id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "left_t",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "UInt64",
@@ -19,6 +26,13 @@
       },
       {
         "Name": "r_id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "right_t",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "UInt64",

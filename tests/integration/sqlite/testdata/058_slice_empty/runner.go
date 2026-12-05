@@ -38,13 +38,7 @@ func main() {
 
 	ctx := context.Background()
 
-	_, err = conn.ExecContext(ctx, `CREATE TABLE tasks (
-		id TEXT PRIMARY KEY,
-		status TEXT NOT NULL,
-		priority INTEGER NOT NULL,
-		title TEXT NOT NULL,
-		active INTEGER NOT NULL DEFAULT 1
-	)`)
+	err = applyCaseMigrations(ctx, conn)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
@@ -78,9 +72,25 @@ func main() {
 		os.Exit(1)
 	}
 
+	cases := map[string][]string{"nil": nil, "empty": {}, "populated": {"t1", "t2"}}
+	counts := make(map[string]map[string]int, len(cases))
+	for name, ids := range cases {
+		inFirst, err := queries.InThenNotIn(ctx, db.InThenNotInParams{IDs: ids})
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "InThenNotIn:", err)
+			os.Exit(1)
+		}
+		notInFirst, err := queries.NotInThenIn(ctx, db.NotInThenInParams{IDs: ids})
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "NotInThenIn:", err)
+			os.Exit(1)
+		}
+		counts[name] = map[string]int{"in_then_not_in": len(inFirst), "not_in_then_in": len(notInFirst)}
+	}
 	result := map[string]any{
-		"fetch_by_ids": fetched,
-		"count_by_ids": counted,
+		"repeated_slice_counts": counts,
+		"fetch_by_ids":          fetched,
+		"count_by_ids":          counted,
 	}
 
 	encoder := json.NewEncoder(os.Stdout)

@@ -83,6 +83,29 @@ func TestAllocatedBytesSkipsAChildRemovedMidWalk(t *testing.T) {
 	require.Positive(t, used)
 }
 
+func TestAllocatedBytesSkipsAChildRemovedAfterItWasOpened(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	require.NoError(t, os.MkdirAll(filepath.Join(root, "scratch", "inner"), 0o700))
+	require.NoError(t, os.WriteFile(filepath.Join(root, "kept"), []byte("x"), 0o600))
+	walker := diskWalker{
+		seen: make(map[fileIdentity]bool),
+		openRoot: func(parent *os.Root, name string) (*os.Root, error) {
+			child, err := parent.OpenRoot(name)
+			if err == nil && name == "scratch" {
+				require.NoError(t, os.RemoveAll(filepath.Join(root, name)))
+			}
+			return child, err
+		},
+	}
+
+	used, err := walker.measure(root)
+
+	require.NoError(t, err)
+	require.Positive(t, used)
+}
+
 func TestAllocatedBytesRefusesWhatItCannotMeasure(t *testing.T) {
 	t.Parallel()
 

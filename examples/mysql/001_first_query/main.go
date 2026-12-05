@@ -17,7 +17,7 @@
 // strip others of their rights and dignity.
 
 // Command 001_first_query applies its migrations to a MySQL database, then runs the
-// example in example.go: two tasks are added, one is completed, and both are listed.
+// example in example.go. It adds two tasks, completes one and lists both.
 //
 // Run it with `go run . -dsn 'user:password@tcp(localhost:3306)/tasks'`, or set
 // DATABASE_URL instead of passing -dsn. Give it an empty database of its own, as the

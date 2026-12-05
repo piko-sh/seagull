@@ -30,19 +30,6 @@ import (
 	"case_runner/db"
 )
 
-const schema = `CREATE TABLE gulls (
-    id       INTEGER PRIMARY KEY,
-    name     VARCHAR NOT NULL,
-    wingspan DOUBLE,
-    weight   DECIMAL(6, 2) NOT NULL,
-    lifespan INTERVAL NOT NULL,
-    notes    JSON
-);
-INSERT INTO gulls VALUES
-    (1, 'herring', 1.40, 1.25, INTERVAL 30 YEAR, '{"colour": "grey"}'),
-    (2, 'kittiwake', NULL, 0.40, INTERVAL 6 MONTH, NULL);
-`
-
 func main() {
 	if err := run(); err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -58,7 +45,7 @@ func run() error {
 	}
 	defer conn.Close()
 	conn.SetMaxOpenConns(1)
-	if _, err = conn.ExecContext(ctx, schema); err != nil {
+	if err = applyCaseMigrations(ctx, conn); err != nil {
 		return err
 	}
 	queries := db.New(conn)

@@ -40,6 +40,13 @@
       {
         "Name": "span",
         "Nullable": true,
+        "Origin": {
+          "Column": "wingspan",
+          "Table": {
+            "Name": "gulls",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "float",
           "EngineName": "Float64",

@@ -104,11 +104,12 @@ func analyseClauseReferences(ctx context.Context, t *testing.T, raw *ast.RawQuer
 	scope := resolve.NewRootScopeChain(resolve.ScopeKindQuery, resolve.ScopeRulesFor(engine))
 	builder := resolve.NewCatalogueScopeBuilder(engine, catalogue)
 	_ = builder.BuildQueryScope(ctx, raw, scope)
-	pass := newClauseReferencePass(engine, newDialectFacts(engine), catalogue)
+	pass := &clauseReferencePass{dialect: newDialectFacts(engine)}
 	return pass.Analyse(ctx, &DiagnosticContext{
 		Query:               &sqlmodel.AnalysedQuery{Line: 3, SQL: referenceSQL},
 		RawAnalysis:         raw,
 		Scope:               scope,
+		Resolution:          builder.TypeResolver.ResolveQuery(ctx, raw, scope),
 		Filename:            "items.sql",
 		ExistingDiagnostics: prior,
 	})
@@ -280,18 +281,30 @@ func TestClauseReferencePassDoesNotRepeatAnEarlierReport(t *testing.T) {
 		clause(ast.ClauseWhere, column("", "nmae", 0)),
 		clause(ast.ClauseWhere, column("", "other", 10)),
 	)
-	prior := []diag.SourceError{{Code: diag.CodeUnknownColumn, Message: `unknown column "other"`}}
+	prior := []diag.SourceError{{Code: diag.CodeUnknownColumn, Message: `unknown column "other"`, Subject: new(diag.About(diag.SubjectColumn, "other"))}}
 
 	diagnostics := runClauseReferencePass(t, raw, nil, prior)
 
 	require.Equal(t, []string{`Q001 unknown column "nmae"`}, describeDiagnostics(diagnostics))
 }
 
+func TestClauseReferencePassReadsTheSubjectNotTheNamesAMessageQuotes(t *testing.T) {
+	t.Parallel()
+
+	raw := itemsQuery(clause(ast.ClauseWhere, column("", "other", 0)))
+	prior := []diag.SourceError{{Code: diag.CodeUnknownColumn, Message: `unknown column "nmae" in table "other"`,
+		Subject: new(diag.About(diag.SubjectColumn, "nmae"))}}
+
+	diagnostics := runClauseReferencePass(t, raw, nil, prior)
+
+	require.Equal(t, []string{`Q001 unknown column "other"`}, describeDiagnostics(diagnostics))
+}
+
 func TestClauseReferencePassNeedsTheWholeContext(t *testing.T) {
 	t.Parallel()
 
 	engine := referenceEngine(nil)
-	pass := newClauseReferencePass(engine, newDialectFacts(engine), referenceCatalogue())
+	pass := &clauseReferencePass{dialect: newDialectFacts(engine)}
 
 	require.Empty(t, pass.Analyse(t.Context(), nil))
 	require.Empty(t, pass.Analyse(t.Context(), &DiagnosticContext{RawAnalysis: itemsQuery(clause(ast.ClauseWhere, column("", "nmae", 0)))}))
@@ -315,14 +328,16 @@ func TestClauseReferencePassReadsARelationNamedAsAValueAsItsRow(t *testing.T) {
 			raw := itemsQuery(clause(ast.ClauseWhere, &ast.IsNullExpression{Inner: column("", "items", 30)}))
 			catalogue := referenceCatalogue()
 			scope := resolve.NewRootScopeChain(resolve.ScopeKindQuery, resolve.ScopeRulesFor(testCase.engine))
-			_ = resolve.NewCatalogueScopeBuilder(referenceEngine(nil), catalogue).BuildQueryScope(t.Context(), raw, scope)
+			builder := resolve.NewCatalogueScopeBuilder(referenceEngine(nil), catalogue)
+			_ = builder.BuildQueryScope(t.Context(), raw, scope)
 			engine := referenceEngine(nil)
-			pass := newClauseReferencePass(engine, newDialectFacts(engine), catalogue)
+			pass := &clauseReferencePass{dialect: newDialectFacts(engine)}
 
 			diagnostics := pass.Analyse(t.Context(), &DiagnosticContext{
 				Query:       &sqlmodel.AnalysedQuery{Line: 3, SQL: referenceSQL},
 				RawAnalysis: raw,
 				Scope:       scope,
+				Resolution:  builder.TypeResolver.ResolveQuery(t.Context(), raw, scope),
 				Filename:    "items.sql",
 			})
 
@@ -375,9 +390,10 @@ func TestClauseReferencePassChecksNoNestedQueryOnceTheContextIsDone(t *testing.T
 			builder := resolve.NewCatalogueScopeBuilder(engine, catalogue)
 			scope := resolve.NewRootScopeChain(resolve.ScopeKindQuery, resolve.ScopeRulesFor(engine))
 			_ = builder.BuildQueryScope(t.Context(), raw, scope)
-			checker := newReferenceChecker(builder, newDialectFacts(engine), &DiagnosticContext{
-				Query:    &sqlmodel.AnalysedQuery{Line: 3, SQL: referenceSQL},
-				Filename: "items.sql",
+			checker := newReferenceChecker(newDialectFacts(engine), &DiagnosticContext{
+				Resolution: builder.TypeResolver.ResolveQuery(t.Context(), raw, scope),
+				Query:      &sqlmodel.AnalysedQuery{Line: 3, SQL: referenceSQL},
+				Filename:   "items.sql",
 			})
 
 			checker.checkQuery(ctx, raw, scope)
@@ -456,16 +472,18 @@ func TestClauseReferencePassChecksNestedQueriesUnderTheContextItIsGiven(t *testi
 			engine := referenceEngine(nil)
 			catalogue := referenceCatalogue()
 			scope := resolve.NewRootScopeChain(resolve.ScopeKindQuery, resolve.ScopeRulesFor(engine))
-			_ = resolve.NewCatalogueScopeBuilder(engine, catalogue).BuildQueryScope(t.Context(), raw, scope)
+			builder := resolve.NewCatalogueScopeBuilder(engine, catalogue)
+			_ = builder.BuildQueryScope(t.Context(), raw, scope)
 			if testCase.cancelled {
 				cancel()
 			}
-			pass := newClauseReferencePass(engine, newDialectFacts(engine), catalogue)
+			pass := &clauseReferencePass{dialect: newDialectFacts(engine)}
 
 			diagnostics := pass.Analyse(ctx, &DiagnosticContext{
 				Query:       &sqlmodel.AnalysedQuery{Line: 3, SQL: referenceSQL},
 				RawAnalysis: raw,
 				Scope:       scope,
+				Resolution:  builder.TypeResolver.ResolveQuery(t.Context(), raw, scope),
 				Filename:    "items.sql",
 			})
 
@@ -589,7 +607,7 @@ func TestClauseReferencePassReportsTheArrayJoinProblemsOfNestedQueries(t *testin
 				return raw
 			}},
 		{name: "a derived table the analyser reported on already", want: []string{},
-			prior: []diag.SourceError{{Code: diag.CodeUnknownColumn, Message: message}},
+			prior: []diag.SourceError{{Code: diag.CodeUnknownColumn, Message: message, Subject: new(diag.About(diag.SubjectColumn, "tagz"))}},
 			raw: func() *ast.RawQueryAnalysis {
 				raw := itemsQuery()
 				raw.RawDerivedTables = []ast.RawDerivedTableReference{{Alias: "derived", InnerQuery: nested()}}
@@ -629,6 +647,8 @@ func TestClauseReferencePassChecksExpressionsOfAnyDepth(t *testing.T) {
 	}{
 		{name: "an unknown column far deeper than the analyser types", expression: deep(50_000, column("", "nmae", unknownAt)),
 			want: []string{`Q001 unknown column "nmae"`}},
+		{name: "an unknown function far deeper than the analyser types", expression: deep(600, call("mystery", unknownAt)),
+			want: []string{`Q005 unknown function "mystery"`}},
 		{name: "a lambda parameter far below its lambda", want: []string{},
 			expression: &ast.FunctionCallExpression{FunctionName: "lower", Arguments: []ast.Expression{
 				&ast.LambdaExpression{Parameters: []string{"nmae"}, Body: deep(50_000, column("", "nmae", unknownAt))},

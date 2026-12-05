@@ -98,14 +98,28 @@ func TestDisambiguateNamesNamesAsTheFirstFreeNameSearchDoes(t *testing.T) {
 func TestDisambiguateNamesTakesTimeLinearInTheNamesThatRepeat(t *testing.T) {
 	t.Parallel()
 
-	repeated := func(count int) []string {
-		names := make([]string, count)
-		for index := range names {
-			names[index] = "x"
+	attempts := func(count int, remember bool) int {
+		taken := make(map[string]struct{}, count)
+		next := make(map[string]int)
+		tries := 0
+		take := func(name string) bool {
+			tries++
+			if _, exists := taken[name]; exists {
+				return false
+			}
+			taken[name] = struct{}{}
+			return true
 		}
-		return names
+		for range count {
+			if !remember {
+				clear(next)
+			}
+			ClaimUnique("x", next, take)
+		}
+		return tries
 	}
-	smaller, larger := repeated(4_000), repeated(16_000)
 
-	scaling.Linear(t, func() { DisambiguateNames(smaller) }, func() { DisambiguateNames(larger) })
+	scaling.LinearCount(t, attempts(4_000, true), attempts(16_000, true))
+	require.False(t, scaling.GrowsLinearly(attempts(400, false), attempts(1_600, false)),
+		"trying every number from the first again would fail the check")
 }

@@ -32,21 +32,22 @@ import (
 	"seagull.sh/seagull/internal/emit"
 	"seagull.sh/seagull/internal/emit/emitkit"
 	"seagull.sh/seagull/internal/gogen/generate"
+	"seagull.sh/seagull/internal/gomodel"
 	"seagull.sh/seagull/internal/preset"
 	"seagull.sh/seagull/internal/sqllex"
 	"seagull.sh/seagull/internal/sqlmodel"
 )
 
-func testRequest(packageName string, queries []*sqlmodel.AnalysedQuery, mappings sqlmodel.GoTypeResolver) *emit.Request {
-	settings := preset.DefaultSettings()
+func testRequest(packageName string, queries []*sqlmodel.AnalysedQuery, mappings gomodel.GoTypeResolver) *emit.Request {
+	settings := preset.Default()
 	return &emit.Request{
 		Catalogue:         nil,
 		Types:             mappings,
 		Package:           packageName,
 		Dialect:           dialect.Wrap(sqlite.New()).Info(),
 		Queries:           queries,
-		DirectivePrefixes: settings.Prefixes.Accepted(),
-		Style:             settings.Style,
+		DirectivePrefixes: preset.Prefixes(settings.Directives).Accepted(),
+		Style:             preset.StyleOf(&settings, nil),
 	}
 }
 
@@ -59,11 +60,11 @@ func preparedRequest(packageName string, queries []*sqlmodel.AnalysedQuery) *emi
 	return request
 }
 
-func emitQueriesFor(ctx context.Context, emitter *Emitter, packageName string, queries []*sqlmodel.AnalysedQuery, mappings sqlmodel.GoTypeResolver) ([]sqlmodel.GeneratedFile, error) {
+func emitQueriesFor(ctx context.Context, emitter *Emitter, packageName string, queries []*sqlmodel.AnalysedQuery, mappings gomodel.GoTypeResolver) ([]gomodel.GeneratedFile, error) {
 	return emitQueriesForDialect(ctx, emitter, dialect.Wrap(sqlite.New()).Info(), packageName, queries, mappings)
 }
 
-func emitQueriesForDialect(ctx context.Context, emitter *Emitter, info dialect.Facts, packageName string, queries []*sqlmodel.AnalysedQuery, mappings sqlmodel.GoTypeResolver) ([]sqlmodel.GeneratedFile, error) {
+func emitQueriesForDialect(ctx context.Context, emitter *Emitter, info dialect.Facts, packageName string, queries []*sqlmodel.AnalysedQuery, mappings gomodel.GoTypeResolver) ([]gomodel.GeneratedFile, error) {
 	request := testRequest(packageName, queries, mappings)
 	request.Dialect = info
 	request.Style.Header = ""
@@ -72,7 +73,7 @@ func emitQueriesForDialect(ctx context.Context, emitter *Emitter, info dialect.F
 	if err != nil {
 		return nil, err
 	}
-	kept := make([]sqlmodel.GeneratedFile, 0, len(files))
+	kept := make([]gomodel.GeneratedFile, 0, len(files))
 	for _, file := range files {
 		switch {
 		case file.Name == "querier.go", file.Name == preparedFile, file.Name == "models.go", strings.HasSuffix(file.Name, "_json.go"):
@@ -87,7 +88,7 @@ func driverFor(emitter *Emitter, request *emit.Request) *sqlDriver {
 	return newSQLDriver(request, new(profileFor(request.Dialect.Drivers, emitter.settings.driver)), false)
 }
 
-func findGeneratedFile(t *testing.T, files []sqlmodel.GeneratedFile, name string) string {
+func findGeneratedFile(t *testing.T, files []gomodel.GeneratedFile, name string) string {
 	t.Helper()
 	for _, file := range files {
 		if file.Name == name {
@@ -98,7 +99,7 @@ func findGeneratedFile(t *testing.T, files []sqlmodel.GeneratedFile, name string
 	return ""
 }
 
-func fileNames(files []sqlmodel.GeneratedFile) []string {
+func fileNames(files []gomodel.GeneratedFile) []string {
 	names := make([]string, 0, len(files))
 	for _, file := range files {
 		names = append(names, file.Name)
@@ -106,7 +107,7 @@ func fileNames(files []sqlmodel.GeneratedFile) []string {
 	return names
 }
 
-func emitClickHouseRequest(t *testing.T, emitter *Emitter, queries ...*sqlmodel.AnalysedQuery) ([]sqlmodel.GeneratedFile, error) {
+func emitClickHouseRequest(t *testing.T, emitter *Emitter, queries ...*sqlmodel.AnalysedQuery) ([]gomodel.GeneratedFile, error) {
 	t.Helper()
 	request := testRequest("db", queries, defaultMappings())
 	request.Catalogue = &sqlmodel.Catalogue{DefaultSchema: "default", Schemas: map[string]*sqlmodel.Schema{}}

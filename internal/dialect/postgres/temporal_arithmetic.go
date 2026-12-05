@@ -71,7 +71,7 @@ func (engine *Dialect) temporalArithmeticResult(operator string, left, right sql
 	return sqlmodel.SQLType{}, false
 }
 
-// temporalDifference types a subtraction with a temporal operand: two dates give the
+// temporalDifference types a subtraction with a temporal operand. Two dates give the
 // number of days between them, two points in time or two times of day the interval
 // between them, and anything else is a point moved back by an offset.
 //
@@ -92,7 +92,7 @@ func (engine *Dialect) temporalDifference(left, right sqlmodel.SQLType) (sqlmode
 	}
 }
 
-// temporalShift types a point moved by an offset: a date by a number of days stays a
+// temporalShift types a point moved by an offset. A date by a number of days stays a
 // date, a date by an interval or combined with a time of day becomes a timestamp, and a
 // timestamp or a time of day by an interval keeps its type.
 //

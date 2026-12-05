@@ -106,7 +106,8 @@ var (
 
 	// onConflictTargetPredicateTerminators lists the keywords that end the optional WHERE
 	// index-predicate of an ON CONFLICT target at depth zero. The predicate stops before the
-	// DO action; RETURNING guards against a malformed clause that omits the action entirely.
+	// DO action, and RETURNING guards against a malformed clause that omits the action
+	// entirely.
 	onConflictTargetPredicateTerminators = map[string]struct{}{
 		"DO": {}, keywordRETURNING: {},
 	}
@@ -241,9 +242,11 @@ func (p *parser) handleExpressionParen(candidate token, depth int) (nextDepth in
 }
 
 // handleExpressionTerminator distinguishes a real JOIN keyword from a function call
-// sharing the same name (LEFT(), RIGHT(), etc.). Consumes the identifier when it is
-// followed by an opening parenthesis, returning false so the caller continues; otherwise
-// returns true so the caller breaks out of the expression scan.
+// sharing the same name (LEFT(), RIGHT(), etc.).
+//
+// Consumes the identifier when it is followed by an opening parenthesis, returning false
+// so the caller continues. Otherwise returns true so the caller breaks out of the
+// expression scan.
 //
 // Takes candidate (token) which is the candidate terminator token.
 //
@@ -271,10 +274,10 @@ func (*parser) isKeywordTerminator(candidate token, terminators map[string]struc
 	return ok
 }
 
-// parseGroupByClause parses the GROUP BY list at the current position: ALL, which groups
-// by every column the projection does not aggregate, or an optional DISTINCT then
-// grouping elements, each an expression, a parenthesised list, ROLLUP (...), CUBE (...)
-// or GROUPING SETS (...).
+// parseGroupByClause parses the GROUP BY list at the current position. The list is either
+// ALL, which groups by every column the projection does not aggregate, or an optional
+// DISTINCT then grouping elements, each an expression, a parenthesised list, ROLLUP
+// (...), CUBE (...) or GROUPING SETS (...).
 //
 // Takes outputs ([]ast.RawOutputColumn) which is the select list, whose items a key in a
 // grouping modifier may name by position.
@@ -358,8 +361,8 @@ func (p *parser) parseGroupingModifier(outputs []ast.RawOutputColumn, depth int)
 	return keys
 }
 
-// parseGroupingSet parses one element of a grouping modifier's list: a nested modifier, a
-// parenthesised list of keys, possibly empty, or a single key.
+// parseGroupingSet parses one element of a grouping modifier's list, one of a nested
+// modifier, a parenthesised and possibly empty list of keys, or a single key.
 //
 // Takes outputs ([]ast.RawOutputColumn) which is the select list a key may name by
 // position.
@@ -399,7 +402,7 @@ func (p *parser) parseGroupingSet(outputs []ast.RawOutputColumn, depth int) []as
 func (p *parser) parseGroupingKey(outputs []ast.RawOutputColumn) ast.Expression {
 	position, isPosition := p.selectItemPosition(len(outputs))
 	expression := p.parseExpression()
-	p.recordClauseExpressions(ast.ClauseGroupBy, []ast.Expression{expression})
+	p.clauseExpressions.Record(ast.ClauseGroupBy, []ast.Expression{expression}, p.suppressClauses)
 	if isPosition && outputs[position-1].Expression != nil {
 		return outputs[position-1].Expression
 	}
@@ -430,11 +433,11 @@ func (p *parser) selectItemPosition(items int) (int, bool) {
 // Returns bool which is true when the element was a plain column reference.
 func (p *parser) parseGroupingElement() (ast.ColumnReference, bool) {
 	if p.Current().Kind == tokenLeftParen && !p.isSubqueryStart() {
-		p.recordClauseExpressions(ast.ClauseGroupBy, p.parseParenthesisedExpressionList())
+		p.clauseExpressions.Record(ast.ClauseGroupBy, p.parseParenthesisedExpressionList(), p.suppressClauses)
 		return ast.ColumnReference{}, false
 	}
 	expression := p.parseExpression()
-	p.recordClauseExpressions(ast.ClauseGroupBy, []ast.Expression{expression})
+	p.clauseExpressions.Record(ast.ClauseGroupBy, []ast.Expression{expression}, p.suppressClauses)
 	column, ok := expression.(*ast.ColumnRefExpression)
 	if !ok {
 		return ast.ColumnReference{}, false
@@ -466,8 +469,8 @@ func (p *parser) consumeParameterOrAdvance(context sqlmodel.ParameterContext) {
 	p.retagLimitOffsetParameters(referenceCountBefore, context)
 }
 
-// parseLimitExpression parses a LIMIT or OFFSET value: a number followed by % for a
-// percentage of the rows, or an expression.
+// parseLimitExpression parses a LIMIT or OFFSET value, either an expression or a number
+// followed by % for a percentage of the rows.
 func (p *parser) parseLimitExpression() {
 	if p.Current().Kind == tokenNumber && p.Peek().Kind == tokenOperator && p.Peek().Value == "%" {
 		p.Advance()
@@ -498,7 +501,6 @@ func (p *parser) retagLimitOffsetParameters(referenceCountBefore int, context sq
 // parseLimitOffset dispatches over the LIMIT, OFFSET, and FETCH clause shapes accepted by
 // DuckDB.
 func (p *parser) parseLimitOffset() {
-	p.rowLimited = true
 	p.parseLeadingOffset()
 
 	if p.MatchKeyword(keywordLIMIT) {
@@ -601,7 +603,7 @@ func (p *parser) parseCompoundQuery() ast.CompoundOperator {
 }
 
 // rejectLockingClause records a syntax error for a FOR UPDATE, FOR SHARE or other
-// row-locking clause, which DuckDB rejects: it has no row locks.
+// row-locking clause, which DuckDB rejects because it has no row locks.
 func (p *parser) rejectLockingClause() {
 	if p.IsKeyword(keywordFOR) {
 		p.recordSyntaxError(dialectkit.NewParseError(p.Current(), "a SELECT locking clause is not supported by DuckDB"))
@@ -736,8 +738,8 @@ func (p *parser) scanInsertValueExpression(columnReference *ast.ColumnReference)
 
 // handleInsertValueDefaultToken processes a non-parenthesis token encountered while
 // scanning an INSERT VALUES expression. Parameter tokens register the supplied
-// columnReference and pick up any inline cast that follows ($N::type); other tokens are
-// skipped.
+// columnReference and pick up any inline cast that follows ($N::type), and other tokens
+// are skipped.
 //
 // Takes candidate (token) which is the token under consideration.
 // Takes columnReference (*ast.ColumnReference) which is the column the value binds to.
@@ -746,13 +748,12 @@ func (p *parser) handleInsertValueDefaultToken(candidate token, columnReference 
 		p.Advance()
 		return
 	}
-	parameterToken := candidate
 	castType := p.castTypeAround(p.Position)
 	p.Advance()
 	if p.Current().Kind == tokenCast {
 		castType = p.consumeInlineCast()
 	}
-	p.registerParameterFromToken(parameterToken, sqlmodel.ParameterContextAssignment, columnReference, castType)
+	p.registerParameterFromToken(candidate, sqlmodel.ParameterContextAssignment, columnReference, castType)
 }
 
 // parseValuesRows parses a VALUES query, naming its columns col0, col1 and so on from the
@@ -972,8 +973,8 @@ func (p *parser) isAssignedSubqueryStart() bool {
 	return p.isSubqueryStart() && p.Peek().Kind != tokenLeftParen
 }
 
-// captureSetSubquery analyses and consumes a subquery a statement assigns: one used in a
-// SET assignment or as a value of a VALUES row.
+// captureSetSubquery analyses and consumes a subquery that a statement assigns in a SET
+// assignment or as a value of a VALUES row.
 //
 // The subquery resolves its own relations within the statement's surrounding scope, and
 // its parameters take their types from it rather than from the column assigned.
@@ -1018,8 +1019,9 @@ func (p *parser) skipSetExpression() {
 }
 
 // skipSetExpressionWithColumn scans one SET value to a top-level comma or clause
-// boundary, analysing nested subqueries. Comparison parameters use the compared column;
-// other parameters use the assignment target, unless an inline cast supplies their type.
+// boundary, analysing nested subqueries. Comparison parameters use the compared column,
+// and other parameters use the assignment target, unless an inline cast supplies their
+// type.
 //
 // Takes columnReference (*ast.ColumnReference) which the parameters should be bound to as
 // assignment values. nil leaves them with ParameterContextUnknown.
@@ -1071,9 +1073,9 @@ func (p *parser) skipSetExpressionWithColumn(columnReference *ast.ColumnReferenc
 // SET-target columnReference as assignment context (or unknown context when no target is
 // known). In either case an inline cast ($N::type) that follows is honoured. A compared
 // name that a lambda around the parameter declares is the lambda's parameter, not a
-// column, so the parameter is then recorded as compared with no column; and a parameter
-// in a lambda's body stands for a value computed per element, not for the assigned value,
-// so it is recorded against no column.
+// column, so the parameter is then recorded as compared with no column. A parameter in a
+// lambda's body stands for a value computed per element, not for the assigned value, so
+// it is recorded against no column.
 //
 // Takes parameterToken (token) which is the placeholder token to record.
 // Takes columnReference (*ast.ColumnReference) which links the parameter to its
@@ -1144,9 +1146,9 @@ func bracketDepth(candidate token, depth int) (int, bool) {
 	return depth, false
 }
 
-// stopsAtTopLevelComma reports whether the walk should stop on the given token: a
-// depth-zero comma when the comma-stop mode is enabled. It isolates the comma-form split
-// condition so the main scan loop stays flat.
+// stopsAtTopLevelComma reports whether the walk should stop on the given token because it
+// is a depth-zero comma and the comma-stop mode is enabled. It isolates the comma-form
+// split condition so the main scan loop stays flat.
 //
 // Takes candidate (token) which is the token under consideration.
 // Takes depth (int) which is the current parenthesis nesting depth.
@@ -1160,7 +1162,7 @@ func stopsAtTopLevelComma(candidate token, depth int, enabled bool) bool {
 // comparisonColumnForSetParameter advances the comparison scan over a SET expression.
 //
 // When the previous identifier is immediately followed by a comparison operator, that
-// column is reported so a following parameter is typed from it; for example the parameter
+// column is reported so a following parameter is typed from it. For example the parameter
 // in "WHEN attempt >= $1" is typed from attempt. Any other token clears the pending
 // state.
 //

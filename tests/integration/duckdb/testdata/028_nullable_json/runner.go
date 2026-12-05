@@ -40,7 +40,7 @@ func main() {
 
 	ctx := context.Background()
 
-	if _, err = conn.ExecContext(ctx, `CREATE TABLE docs (id INTEGER PRIMARY KEY, payload JSON)`); err != nil {
+	if err = applyCaseMigrations(ctx, conn); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}

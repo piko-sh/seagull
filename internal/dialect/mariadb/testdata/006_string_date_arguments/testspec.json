@@ -1,3 +1,3 @@
 {
-  "description": "MariaDB reads a string or a number passed to a date or time function as a date or time, as MySQL does: the same calls analyse without a diagnostic and are typed as MariaDB 11 types them, DATE_ADD of a string a string and UNIX_TIMESTAMP of a string a DECIMAL."
+  "description": "MariaDB reads a string or a number passed to a date or time function as a date or time, as MySQL does: the same calls analyse without a diagnostic and are typed as MariaDB 12.3 types them or wider. DATE_ADD of a string is a string, UNIX_TIMESTAMP of a string a DECIMAL, which also holds the BIGINT MariaDB gives a literal without fractional seconds, and ADDDATE of a DATE by whole days a DATE, as MariaDB gives."
 }

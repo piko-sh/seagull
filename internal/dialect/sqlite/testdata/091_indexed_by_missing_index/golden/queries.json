@@ -1,0 +1,368 @@
+[
+  {
+    "Command": "many",
+    "Filename": "posts.sql",
+    "Line": 1,
+    "Name": "ByAuthor",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "posts",
+            "Schema": "main"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "bigint",
+          "Width": 64
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "posts",
+        "SourceTable": "posts"
+      }
+    ],
+    "Parameters": [
+      {
+        "Context": "comparison",
+        "Kind": "none",
+        "Name": "author",
+        "Number": 1,
+        "Origin": {
+          "Column": "author",
+          "Table": {
+            "Name": "posts",
+            "Schema": "main"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "integer",
+          "Width": 64
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: ByAuthor, command: many)\nSELECT id FROM posts INDEXED BY posts_by_author WHERE author = ?;",
+    "Template": "SELECT ⟨c0:id⟩ FROM posts INDEXED BY posts_by_author WHERE author = ⟨p0⟩;⟨arguments p0⟩"
+  },
+  {
+    "Command": "many",
+    "Filename": "posts.sql",
+    "Line": 4,
+    "Name": "ByAuthorInCapitals",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "posts",
+            "Schema": "main"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "bigint",
+          "Width": 64
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "p",
+        "SourceTable": "posts"
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: ByAuthorInCapitals, command: many)\nSELECT p.id FROM main.posts AS p INDEXED BY POSTS_BY_AUTHOR JOIN tags NOT INDEXED ON tags.id = p.author;",
+    "Template": "SELECT ⟨c0:p.id⟩ FROM main.posts AS p INDEXED BY POSTS_BY_AUTHOR JOIN tags NOT INDEXED ON tags.id = p.author;"
+  },
+  {
+    "Command": "many",
+    "Filename": "posts.sql",
+    "Line": 7,
+    "Name": "BySlugConstraint",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "posts",
+            "Schema": "main"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "bigint",
+          "Width": 64
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "posts",
+        "SourceTable": "posts"
+      }
+    ],
+    "Parameters": [
+      {
+        "Context": "comparison",
+        "Kind": "none",
+        "Name": "slug",
+        "Nullable": true,
+        "Number": 1,
+        "Origin": {
+          "Column": "slug",
+          "Table": {
+            "Name": "posts",
+            "Schema": "main"
+          }
+        },
+        "SQLType": {
+          "Category": "text",
+          "EngineName": "text"
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: BySlugConstraint, command: many)\nSELECT id FROM posts INDEXED BY sqlite_autoindex_posts_1 WHERE slug = ?;",
+    "Template": "SELECT ⟨c0:id⟩ FROM posts INDEXED BY sqlite_autoindex_posts_1 WHERE slug = ⟨p0⟩;⟨arguments p0⟩"
+  },
+  {
+    "Command": "many",
+    "Filename": "posts.sql",
+    "Line": 10,
+    "Name": "ByMissing",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "posts",
+            "Schema": "main"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "bigint",
+          "Width": 64
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "posts",
+        "SourceTable": "posts"
+      }
+    ],
+    "Parameters": [
+      {
+        "Context": "comparison",
+        "Kind": "none",
+        "Name": "author",
+        "Number": 1,
+        "Origin": {
+          "Column": "author",
+          "Table": {
+            "Name": "posts",
+            "Schema": "main"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "integer",
+          "Width": 64
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: ByMissing, command: many)\nSELECT id FROM posts INDEXED BY posts_by_missing WHERE author = ?;",
+    "Template": "SELECT ⟨c0:id⟩ FROM posts INDEXED BY posts_by_missing WHERE author = ⟨p0⟩;⟨arguments p0⟩"
+  },
+  {
+    "Command": "many",
+    "Filename": "posts.sql",
+    "Line": 13,
+    "Name": "ByOtherTablesIndex",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "posts",
+            "Schema": "main"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "bigint",
+          "Width": 64
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "posts",
+        "SourceTable": "posts"
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: ByOtherTablesIndex, command: many)\nSELECT id FROM posts INDEXED BY tags_by_label;",
+    "Template": "SELECT ⟨c0:id⟩ FROM posts INDEXED BY tags_by_label;"
+  },
+  {
+    "Command": "many",
+    "Filename": "posts.sql",
+    "Line": 16,
+    "Name": "ViewIndexed",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "recent_posts",
+            "Schema": "main"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "bigint",
+          "Width": 64
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "recent_posts",
+        "SourceTable": "recent_posts"
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: ViewIndexed, command: many)\nSELECT id FROM recent_posts INDEXED BY posts_by_author;",
+    "Template": "SELECT ⟨c0:id⟩ FROM recent_posts INDEXED BY posts_by_author;"
+  },
+  {
+    "Command": "many",
+    "Filename": "posts.sql",
+    "Line": 19,
+    "Name": "CommonTableIndexed",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "posts",
+            "Schema": "main"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "bigint",
+          "Width": 64
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "chosen",
+        "SourceTable": "chosen"
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: CommonTableIndexed, command: many)\nWITH chosen AS (SELECT id FROM posts) SELECT id FROM chosen INDEXED BY posts_by_author;",
+    "Template": "WITH chosen AS (SELECT id FROM posts) SELECT ⟨c0:id⟩ FROM chosen INDEXED BY posts_by_author;"
+  },
+  {
+    "Command": "exec",
+    "Filename": "posts.sql",
+    "Line": 22,
+    "Name": "UpdateMissing",
+    "Parameters": [
+      {
+        "Context": "assignment",
+        "Kind": "none",
+        "Name": "body",
+        "Nullable": true,
+        "Number": 1,
+        "Origin": {
+          "Column": "body",
+          "Table": {
+            "Name": "posts",
+            "Schema": "main"
+          }
+        },
+        "SQLType": {
+          "Category": "text",
+          "EngineName": "text"
+        }
+      },
+      {
+        "Context": "comparison",
+        "Kind": "none",
+        "Name": "author",
+        "Number": 2,
+        "Origin": {
+          "Column": "author",
+          "Table": {
+            "Name": "posts",
+            "Schema": "main"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "integer",
+          "Width": 64
+        }
+      }
+    ],
+    "SQL": "-- sgl.query(name: UpdateMissing, command: exec)\nUPDATE posts INDEXED BY posts_by_missing SET body = ? WHERE author = ?;",
+    "Template": "UPDATE posts INDEXED BY posts_by_missing SET body = ⟨p0⟩ WHERE author = ⟨p1⟩;⟨arguments p0 p1⟩"
+  },
+  {
+    "Command": "exec",
+    "Filename": "posts.sql",
+    "Line": 25,
+    "Name": "DeleteMissing",
+    "Parameters": [
+      {
+        "Context": "comparison",
+        "Kind": "none",
+        "Name": "author",
+        "Number": 1,
+        "Origin": {
+          "Column": "author",
+          "Table": {
+            "Name": "posts",
+            "Schema": "main"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "integer",
+          "Width": 64
+        }
+      }
+    ],
+    "SQL": "-- sgl.query(name: DeleteMissing, command: exec)\nDELETE FROM posts INDEXED BY posts_by_missing WHERE author = ?;",
+    "Template": "DELETE FROM posts INDEXED BY posts_by_missing WHERE author = ⟨p0⟩;⟨arguments p0⟩"
+  },
+  {
+    "Command": "many",
+    "Filename": "posts.sql",
+    "Line": 28,
+    "Name": "JoinedMissing",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "posts",
+            "Schema": "main"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "bigint",
+          "Width": 64
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "p",
+        "SourceTable": "posts"
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: JoinedMissing, command: many)\nSELECT p.id FROM posts p JOIN tags t INDEXED BY tags_missing ON t.id = p.author;",
+    "Template": "SELECT ⟨c0:p.id⟩ FROM posts p JOIN tags t INDEXED BY tags_missing ON t.id = p.author;"
+  }
+]

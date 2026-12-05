@@ -27,6 +27,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"seagull.sh/seagull/internal/dialect"
+	"seagull.sh/seagull/internal/dialect/ast"
 	"seagull.sh/seagull/internal/dialect/mariadb"
 	"seagull.sh/seagull/internal/dialect/mysql"
 )
@@ -39,7 +40,7 @@ func filterInfo() dialect.Facts {
 		Casts:             []dialect.CastForm{{Before: "CAST(", Middle: " AS ", After: ")"}, {Before: "(", Middle: ")::", After: ""}},
 		CastTypes:         []string{"boolean", "bool", "numeric", "integer", "int", "bigint", "smallint", "real", "double precision", "text", "blob"},
 	}
-	info.JSONOperators = []string{"->", "->>"}
+	info.OperatorFeatures = map[string]ast.ExpressionFeature{"->": ast.SQLFeatureJSONOp, "->>": ast.SQLFeatureJSONOp}
 	return info
 }
 
@@ -193,7 +194,7 @@ func TestRuntimeColumnExpressionRefusesABackslashInAQuotedLiteralOnMySQLAndMaria
 			syntax := RuntimeSyntax(testEmission(testCase.info, textMappings(), testDriver()))
 			compiled := regexp.MustCompile(syntax.ColumnExpression)
 			var accepted, refused []string
-			for _, operator := range testCase.info.JSONOperators {
+			for _, operator := range testCase.info.JSONOperators() {
 				accepted = append(accepted, "colour"+operator+"'$.a'", "colour"+operator+"0")
 				refused = append(refused,
 					"colour"+operator+`'\'`,

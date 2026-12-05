@@ -21,7 +21,7 @@ Start with this directive from the [formatting example](../../examples/tooling/0
 SELECT id, name, email FROM customers WHERE id = ?;
 ```
 
-Preview that file, then format the project's query and seed files:
+Preview that file, then format the project's query and seed files.
 
 ```sh
 sgl fmt db/queries/customers.sql
@@ -33,7 +33,7 @@ The directive becomes `-- sgl.query(GetCustomer, one)`. The final check exits 0 
 
 ## Adopt another prefix
 
-Accept the source prefix as an alias after your canonical prefix:
+Accept the source prefix as an alias after your canonical prefix.
 
 ```yaml
 directives:
@@ -44,7 +44,7 @@ Run `sgl fmt -w` and inspect the diff. Without the alias, directives using `piko
 
 Piko projects keep their framework's `piko.` vocabulary. This adoption step is for SQL you are moving into a standalone Seagull project.
 
-To choose a different output spelling for every accepted directive instead, use:
+To choose a different output spelling for every accepted directive instead, pass `--rewrite-prefix`.
 
 ```sh
 sgl fmt --rewrite-prefix seagull db/queries/orders.sql
@@ -52,6 +52,6 @@ sgl fmt --rewrite-prefix seagull db/queries/orders.sql
 
 ## Leave applied migrations stable
 
-Formatting omits migrations unless `--include-migrations` is supplied. Changing an applied migration changes its checksum. Format new migrations before they are applied; see [checksum mismatches](checksum-mismatches.md) if an applied file has already changed.
+Formatting omits migrations unless `--include-migrations` is supplied. Changing an applied migration changes its checksum. Format new migrations before they are applied. If an applied file has already changed, follow [checksum mismatches](checksum-mismatches.md).
 
 The [tested transcript](../../examples/tooling/044_fmt_and_prefixes/transcript.txt) shows the complete adoption workflow. See [CLI formatting flags](../reference/cli.md#fmt) for path selection and preview options.

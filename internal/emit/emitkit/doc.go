@@ -19,7 +19,7 @@
 // Package emitkit provides shared tools for building Go emitters.
 //
 // Render produces executable SQL from a query's SQLTemplate, including bind order and
-// locations that runtime helpers edit. PlanPackage assigns names before emission;
+// locations that runtime helpers edit. PlanPackage assigns names before emission, and
 // emitters use the plan supplied in emit.Request.Naming.
 //
 // The package also provides batch validation and querier generation. Dialect behaviour

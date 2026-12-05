@@ -303,6 +303,12 @@
                 "Category": "integer",
                 "EngineName": "bigint",
                 "Width": 64
+              },
+              "Source": {
+                "Column": "id",
+                "Table": {
+                  "Name": "users"
+                }
               }
             },
             {
@@ -316,6 +322,12 @@
                 "Category": "text",
                 "EngineName": "varchar",
                 "Length": 10
+              },
+              "Source": {
+                "Column": "name",
+                "Table": {
+                  "Name": "users"
+                }
               }
             },
             {
@@ -329,6 +341,12 @@
               "SQLType": {
                 "Category": "text",
                 "EngineName": "text"
+              },
+              "Source": {
+                "Column": "bio",
+                "Table": {
+                  "Name": "users"
+                }
               }
             }
           ],
@@ -355,6 +373,12 @@
                 "Category": "integer",
                 "EngineName": "bigint",
                 "Width": 64
+              },
+              "Source": {
+                "Column": "id",
+                "Table": {
+                  "Name": "users"
+                }
               }
             },
             {
@@ -368,6 +392,12 @@
                 "Category": "text",
                 "EngineName": "varchar",
                 "Length": 10
+              },
+              "Source": {
+                "Column": "name",
+                "Table": {
+                  "Name": "users"
+                }
               }
             },
             {
@@ -381,6 +411,12 @@
               "SQLType": {
                 "Category": "text",
                 "EngineName": "text"
+              },
+              "Source": {
+                "Column": "bio",
+                "Table": {
+                  "Name": "users"
+                }
               }
             }
           ],
@@ -446,6 +482,12 @@
                 "Category": "integer",
                 "EngineName": "int",
                 "Width": 32
+              },
+              "Source": {
+                "Column": "id",
+                "Table": {
+                  "Name": "view_source"
+                }
               }
             },
             {
@@ -459,6 +501,12 @@
               "SQLType": {
                 "Category": "text",
                 "EngineName": "text"
+              },
+              "Source": {
+                "Column": "label",
+                "Table": {
+                  "Name": "view_source"
+                }
               }
             }
           ],

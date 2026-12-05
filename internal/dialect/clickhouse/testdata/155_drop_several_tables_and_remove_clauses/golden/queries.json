@@ -1,0 +1,98 @@
+[
+  {
+    "Command": "many",
+    "Filename": "kept.sql",
+    "Line": 1,
+    "Name": "KeptRows",
+    "OutputColumns": [
+      {
+        "Name": "x",
+        "Origin": {
+          "Column": "x",
+          "Table": {
+            "Name": "kept",
+            "Schema": "default"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "Int8",
+          "Width": 8
+        },
+        "SourceColumn": "x",
+        "SourceQualifier": "kept",
+        "SourceTable": "kept"
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(KeptRows, many)\nSELECT x FROM kept;",
+    "Template": "SELECT ⟨c0:x⟩ FROM kept;"
+  },
+  {
+    "Command": "many",
+    "Filename": "kept.sql",
+    "Line": 4,
+    "Name": "ExpiringRows",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "expiring",
+            "Schema": "default"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "UInt64",
+          "Unsigned": true,
+          "Width": 64
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "expiring",
+        "SourceTable": "expiring"
+      },
+      {
+        "Name": "d",
+        "Origin": {
+          "Column": "d",
+          "Table": {
+            "Name": "expiring",
+            "Schema": "default"
+          }
+        },
+        "SQLType": {
+          "Category": "temporal",
+          "EngineName": "DateTime",
+          "Temporal": "timestamp",
+          "TimeZone": true
+        },
+        "SourceColumn": "d",
+        "SourceQualifier": "expiring",
+        "SourceTable": "expiring"
+      },
+      {
+        "Name": "x",
+        "Origin": {
+          "Column": "x",
+          "Table": {
+            "Name": "expiring",
+            "Schema": "default"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "Int8",
+          "Width": 8
+        },
+        "SourceColumn": "x",
+        "SourceQualifier": "expiring",
+        "SourceTable": "expiring"
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(ExpiringRows, many)\nSELECT id, d, x FROM expiring;",
+    "Template": "SELECT ⟨c0:id⟩, ⟨c1:d⟩, ⟨c2:x⟩ FROM expiring;"
+  }
+]

@@ -28,7 +28,7 @@ import (
 	"seagull.sh/seagull/internal/app"
 	"seagull.sh/seagull/internal/diag"
 	"seagull.sh/seagull/internal/dialect/postgres"
-	"seagull.sh/seagull/internal/sqlmodel"
+	"seagull.sh/seagull/internal/gomodel"
 	"seagull.sh/seagull/internal/testkit/knownfailure"
 )
 
@@ -112,7 +112,7 @@ func TestGeneratedCleanlyExplainsWhatCannotBeExamined(t *testing.T) {
 	t.Parallel()
 
 	refusal := []diag.SourceError{{Code: "Q100", Severity: diag.SeverityError, Message: "refused"}}
-	files := []sqlmodel.GeneratedFile{{Name: "queries.sql.go", Content: []byte("package store\n")}}
+	files := []gomodel.GeneratedFile{{Name: "queries.sql.go", Content: []byte("package store\n")}}
 	testCases := []struct {
 		name       string
 		result     *caseResult
@@ -146,8 +146,8 @@ func TestGeneratedCleanlyExplainsWhatCannotBeExamined(t *testing.T) {
 func TestSameOutputComparesAFurtherGeneration(t *testing.T) {
 	t.Parallel()
 
-	files := []sqlmodel.GeneratedFile{{Name: "a.go", Content: []byte("package a\n")}}
-	changed := []sqlmodel.GeneratedFile{{Name: "a.go", Content: []byte("package b\n")}}
+	files := []gomodel.GeneratedFile{{Name: "a.go", Content: []byte("package a\n")}}
+	changed := []gomodel.GeneratedFile{{Name: "a.go", Content: []byte("package b\n")}}
 	result := &caseResult{generated: &app.Result{Files: files}}
 
 	require.Empty(t, sameOutput("c", "again", result, &app.Result{Files: files}, nil))
@@ -156,8 +156,8 @@ func TestSameOutputComparesAFurtherGeneration(t *testing.T) {
 	require.Equal(t, []string{"case c: again failed: boom"}, sameOutput("c", "again", result, nil, errors.New("boom")))
 }
 
-func storeFiles(queries, contract, models string) []sqlmodel.GeneratedFile {
-	return []sqlmodel.GeneratedFile{goFile("queries.sql.go", queries), goFile(interfaceFile, contract), goFile(modelsFile, models)}
+func storeFiles(queries, contract, models string) []gomodel.GeneratedFile {
+	return []gomodel.GeneratedFile{goFile("queries.sql.go", queries), goFile(interfaceFile, contract), goFile(modelsFile, models)}
 }
 
 func storeGeneration(queries string) *caseResult {
@@ -169,7 +169,7 @@ func sortedGeneration(second string) *caseResult {
 }
 
 func fileNamesGeneration(names ...string) *caseResult {
-	files := make([]sqlmodel.GeneratedFile, 0, len(names))
+	files := make([]gomodel.GeneratedFile, 0, len(names))
 	for _, name := range names {
 		files = append(files, goFile(name, "package store\n"))
 	}
@@ -233,7 +233,7 @@ func TestEachStaticCheckPassesGoodOutputAndReportsBrokenOutput(t *testing.T) {
 			name:  "a file without the header, two names alike but for case and a name Go ignores fail",
 			check: "GeneratedFilesAreHeadered",
 			generations: map[string]*caseResult{caseCommands: generatedFiles(
-				sqlmodel.GeneratedFile{Name: "queries.sql.go", Content: []byte(storeQueries)},
+				gomodel.GeneratedFile{Name: "queries.sql.go", Content: []byte(storeQueries)},
 				goFile(modelsFile, storeModels),
 				goFile("Models.go", storeModels),
 				goFile("_hidden.go", "package store\n"),
@@ -472,7 +472,7 @@ func TestEachStaticCheckPassesGoodOutputAndReportsBrokenOutput(t *testing.T) {
 			check: "OutputIgnoresQueryOrder",
 			generations: map[string]*caseResult{caseCommands: {
 				generated: storeGeneration(storeQueries).generated,
-				reversed:  &app.Result{Header: recordedHeader, Files: []sqlmodel.GeneratedFile{goFile(modelsFile, storeModels), goFile("queries.sql.go", storeQueries)}},
+				reversed:  &app.Result{Header: recordedHeader, Files: []gomodel.GeneratedFile{goFile(modelsFile, storeModels), goFile("queries.sql.go", storeQueries)}},
 			}},
 			expected: knownfailure.OutcomeOf([]string{
 				"case commands: generating with the queries reversed changed the output: " +

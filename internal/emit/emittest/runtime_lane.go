@@ -97,7 +97,7 @@ type runtimeLane struct {
 	once sync.Once
 }
 
-// newRuntimeLane prepares the runtime lane of a suite; it runs on first use.
+// newRuntimeLane prepares the runtime lane of a suite, which runs on first use.
 //
 // Takes t (*testing.T) which reports test failures.
 // Takes suite (*Suite) which is the suite.
@@ -286,7 +286,7 @@ type lanePackage struct {
 	// unavailable, when set, says why the package is not in the program.
 	unavailable string
 
-	// failure, when set, says why the package was left out of the program: the compiler's
+	// failure, when set, says why the package was left out of the program, as the compiler's
 	// report of it.
 	failure string
 
@@ -381,7 +381,7 @@ func (entry *lanePackage) call(methods *types.MethodSet, called *corpusQuery, la
 		", names, func() error {\n" + body + "\n})\n", true
 }
 
-// qualifier names a package as the program imports it: the generated package by its
+// qualifier names a package as the program imports it. The generated package goes by its
 // alias, and any other by an import the program adds.
 //
 // Takes imported (*types.Package) which is the package.
@@ -472,7 +472,8 @@ type laneArgument struct {
 	// Type is the Go type the generated code passed.
 	Type string `json:"type"`
 
-	// Bound is the Go type of the value after any driver.Valuer: the type the driver binds.
+	// Bound is the Go type of the value after any driver.Valuer, which is the type the
+	// driver binds.
 	Bound string `json:"bound"`
 }
 
@@ -488,8 +489,8 @@ type laneResult struct {
 	calls []*laneCall
 }
 
-// calledQueries lists the queries of a case the runtime lane calls: those with a scenario
-// that the dialect did not leave out.
+// calledQueries lists the queries of a case the runtime lane calls. These are the ones
+// with a scenario that the dialect did not leave out.
 //
 // Takes definition (corpusCase) which is the case.
 // Takes dropped ([]string) which names the queries left out.

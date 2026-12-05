@@ -1,0 +1,4 @@
+{
+  "description": "A MariaDB 12.3 sequence is a table, so a sequence and a table or view refuse each other's name (1050 Table already exists). IF NOT EXISTS leaves the table alone, and CREATE OR REPLACE SEQUENCE replaces a table of the name with the sequence.",
+  "expectedDiagnosticCount": 4
+}

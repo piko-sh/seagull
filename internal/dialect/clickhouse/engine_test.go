@@ -28,7 +28,6 @@ import (
 	"runtime"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -70,7 +69,7 @@ func TestEngine_Dialect(t *testing.T) {
 func TestEngine_DialectNameOverride(t *testing.T) {
 	t.Parallel()
 
-	engine := New(WithName("clickhouse-cloud"))
+	engine := New(Options.WithName("clickhouse-cloud"))
 	assert.Equal(t, "clickhouse-cloud", engine.Info().Name)
 }
 
@@ -146,7 +145,7 @@ func TestEngine_NormaliseTypeNameHonoursHook(t *testing.T) {
 		}
 		return nil
 	}
-	engine := New(WithTypeNormaliserHook(hook))
+	engine := New(Options.WithTypeNormaliserHook(hook))
 	result := engine.NormaliseTypeName("UInt32")
 	assert.Equal(t, sqlmodel.TypeCategoryInteger, result.Category)
 }
@@ -168,7 +167,7 @@ func TestEngine_WithExtraTypes(t *testing.T) {
 			EngineName: "MyCustomType",
 		},
 	}
-	engine := New(WithExtraTypes(extra))
+	engine := New(Options.WithExtraTypes(extra))
 	types := engine.BuiltinTypes()
 	require.NotNil(t, types)
 	entry, ok := types.Types["MyCustomType"]
@@ -185,7 +184,7 @@ func TestEngine_WithExtraFunctions(t *testing.T) {
 	registerExtras := func(b *FunctionCatalogueBuilder) {
 		b.Register("my_extra_func", b.Type("UInt64"), b.Type("UInt64"))
 	}
-	engine := New(WithExtraFunctions(registerExtras))
+	engine := New(Options.WithExtraFunctions(registerExtras))
 	functions := engine.BuiltinFunctions()
 	require.NotNil(t, functions)
 	overloads, ok := functions.Functions["my_extra_func"]
@@ -198,7 +197,7 @@ func TestEngine_WithImplicitCastHook(t *testing.T) {
 	t.Parallel()
 
 	hookCalled := false
-	engine := New(WithImplicitCastHook(func(from, to sqlmodel.SQLType) *bool {
+	engine := New(Options.WithImplicitCastHook(func(from, to sqlmodel.SQLType) *bool {
 		hookCalled = true
 		_ = from
 		_ = to
@@ -213,7 +212,7 @@ func TestEngine_WithPromoteTypeHook(t *testing.T) {
 	t.Parallel()
 
 	hookCalled := false
-	engine := New(WithPromoteTypeHook(func(left, right sqlmodel.SQLType) *sqlmodel.SQLType {
+	engine := New(Options.WithPromoteTypeHook(func(left, right sqlmodel.SQLType) *sqlmodel.SQLType {
 		hookCalled = true
 		_ = left
 		_ = right
@@ -253,15 +252,53 @@ func TestEngine_PromoteTypeMixedSignEqualWidthWidensToSigned(t *testing.T) {
 	}
 }
 
-func TestEngine_PromoteTypeOfAUInt64AndAnInt64HasNoCommonType(t *testing.T) {
+func TestEngine_PromoteTypeOfAUInt64AndAnInt64IsAVariant(t *testing.T) {
 	t.Parallel()
 
 	engine := New()
 	left := sqlmodel.NewIntegerType("Int64", 64, false)
 	right := sqlmodel.NewIntegerType("UInt64", 64, true)
 	result := engine.PromoteType(left, right)
-	assert.Equal(t, sqlmodel.TypeCategoryUnknown, result.Category,
-		"no integer holds both an Int64 and a UInt64: ClickHouse reads the pair as a Variant, or refuses it")
+	assert.Equal(t, variantOf(left, right), result, "no integer holds both an Int64 and a UInt64, so ClickHouse unites them as a Variant")
+	assert.Equal(t, []string{"Int64", "UInt64"}, unionMemberNames(result))
+}
+
+func unionMemberNames(variant sqlmodel.SQLType) []string {
+	names := make([]string, 0, len(variant.UnionMembers))
+	for _, member := range variant.UnionMembers {
+		names = append(names, member.SQLType.EngineName)
+	}
+	return names
+}
+
+func TestVariantOfFlattensSortsAndDeduplicatesItsMembers(t *testing.T) {
+	t.Parallel()
+
+	int64Type, float32Type, uint64Type := primitiveType("Int64"), primitiveType("Float32"), primitiveType("UInt64")
+	nullableInt := primitiveType("Int64")
+	nullableInt.Nullable = true
+	testCases := []struct {
+		name  string
+		left  sqlmodel.SQLType
+		right sqlmodel.SQLType
+		want  []string
+	}{
+		{name: "two numbers are ordered by name", left: int64Type, right: float32Type, want: []string{"Float32", "Int64"}},
+		{name: "a Variant gives its members", left: variantOf(int64Type, float32Type), right: uint64Type, want: []string{"Float32", "Int64", "UInt64"}},
+		{name: "a member already held is held once", left: variantOf(int64Type, float32Type), right: nullableInt, want: []string{"Float32", "Int64"}},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			variant := New().PromoteType(testCase.left, testCase.right)
+			assert.Equal(t, sqlmodel.TypeCategoryUnion, variant.Category)
+			assert.Equal(t, testCase.want, unionMemberNames(variant))
+			for _, member := range variant.UnionMembers {
+				assert.False(t, member.SQLType.Nullable, "a Variant member is never Nullable")
+			}
+		})
+	}
 }
 
 func TestEngine_PromoteTypeSameSignWiderRankWins(t *testing.T) {
@@ -445,7 +482,7 @@ func TestWithMaxTokensPerStatement(t *testing.T) {
 			t.Parallel()
 
 			applied := settings{}
-			WithMaxTokensPerStatement(testCase.limit)(&applied)
+			Options.WithMaxTokensPerStatement(testCase.limit)(&applied)
 			assert.Equal(t, testCase.want, applied.Limits.TokensPerStatement())
 		})
 	}
@@ -497,13 +534,13 @@ func TestTokenBudgetRejectsLongStatements(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
 
-			engine := New(WithMaxTokensPerStatement(limit))
+			engine := New(Options.WithMaxTokensPerStatement(limit))
 			statements, err := engine.ParseStatements(t.Context(), testCase.sql)
 			require.NoError(t, err)
 			require.Len(t, statements, 1)
 
 			if testCase.isDDL {
-				_, err = engine.ApplyDDL(t.Context(), statements[0])
+				_, err = engine.ApplyDDL(t.Context(), nil, statements[0])
 			} else {
 				_, err = engine.AnalyseQuery(t.Context(), nil, statements[0])
 			}
@@ -543,8 +580,9 @@ func TestTypeParseDepthOptionAppliesToStatementsAndNormalisation(t *testing.T) {
 		assert.Equal(t, sqlmodel.TypeCategoryArray, engine.NormaliseTypeName(deepType).Category)
 		mutation, err := applyDDLWith(t, engine, "CREATE TABLE t (c "+deepType+") ENGINE = Memory")
 		require.NoError(t, err)
-		require.Len(t, mutation.Columns, 1)
-		assert.Equal(t, sqlmodel.TypeCategoryArray, mutation.Columns[0].SQLType.Category)
+		table := mutation.CreatedTable()
+		require.Len(t, table.Columns, 1)
+		assert.Equal(t, sqlmodel.TypeCategoryArray, table.Columns[0].SQLType.Category)
 	})
 
 	t.Run("lowered depth rejects the nesting", func(t *testing.T) {
@@ -557,12 +595,12 @@ func TestTypeParseDepthOptionAppliesToStatementsAndNormalisation(t *testing.T) {
 	})
 }
 
-func applyDDLWith(t *testing.T, engine *Dialect, sql string) (*ast.CatalogueMutation, error) {
+func applyDDLWith(t *testing.T, engine *Dialect, sql string) (*ast.SchemaChange, error) {
 	t.Helper()
 	statements, err := engine.ParseStatements(t.Context(), sql)
 	require.NoError(t, err)
 	require.Len(t, statements, 1)
-	return engine.ApplyDDL(t.Context(), statements[0])
+	return declaredOnly(engine.ApplyDDL(t.Context(), nil, statements[0]))
 }
 
 func TestApplyDDLAndAnalyseQueryRejectStatementsAnotherDialectParsed(t *testing.T) {
@@ -587,7 +625,7 @@ func TestApplyDDLAndAnalyseQueryRejectStatementsAnotherDialectParsed(t *testing.
 
 			statement := ast.ParsedStatement{Raw: testCase.raw, Location: 0, Length: 0}
 
-			mutation, err := engine.ApplyDDL(t.Context(), statement)
+			mutation, err := engine.ApplyDDL(t.Context(), nil, statement)
 			require.ErrorIs(t, err, dialect.ErrForeignStatement)
 			require.EqualError(t, err, testCase.message)
 			assert.Nil(t, mutation)
@@ -612,7 +650,7 @@ func TestApplyDDLHonoursCancellation(t *testing.T) {
 	ctx, cancel := context.WithCancelCause(t.Context())
 	cancel(cause)
 
-	mutation, err := engine.ApplyDDL(ctx, statements[0])
+	mutation, err := engine.ApplyDDL(ctx, nil, statements[0])
 	require.ErrorIs(t, err, cause)
 	assert.Nil(t, mutation)
 }
@@ -656,7 +694,7 @@ func parseOneStatement(t *testing.T, engine *Dialect, sql string) ast.ParsedStat
 func TestEntryPointsReturnAPanicAsAPanicErrorAndLogItOnce(t *testing.T) {
 	t.Parallel()
 
-	engine := New(WithTypeNormaliserHook(explodingTypeHook))
+	engine := New(Options.WithTypeNormaliserHook(explodingTypeHook))
 	createTable := parseOneStatement(t, engine, "CREATE TABLE t (c Exploding) ENGINE = Memory")
 	selectParameter := parseOneStatement(t, engine, "SELECT {p:Exploding}")
 	missing := ast.ParsedStatement{Raw: (*parsedStatement)(nil), Location: 0, Length: 0}
@@ -676,14 +714,14 @@ func TestEntryPointsReturnAPanicAsAPanicErrorAndLogItOnce(t *testing.T) {
 			name:      "apply DDL with a type normaliser hook that panics",
 			operation: "clickhouse: apply DDL",
 			run: func(ctx context.Context) (any, error) {
-				return engine.ApplyDDL(ctx, createTable)
+				return engine.ApplyDDL(ctx, nil, createTable)
 			},
 		},
 		{
 			name:      "apply DDL with a parser bug",
 			operation: "clickhouse: apply DDL",
 			run: func(ctx context.Context) (any, error) {
-				return engine.ApplyDDL(ctx, missing)
+				return engine.ApplyDDL(ctx, nil, missing)
 			},
 		},
 		{
@@ -759,7 +797,7 @@ func TestEntryPointsStopWithTheContextsCause(t *testing.T) {
 		{
 			name: "apply DDL",
 			run: func(ctx context.Context) (any, error) {
-				return engine.ApplyDDL(ctx, createTable)
+				return engine.ApplyDDL(ctx, nil, createTable)
 			},
 		},
 		{
@@ -816,7 +854,7 @@ func TestACancelledContextStopsAWalkWithItsCause(t *testing.T) {
 			name: "apply DDL",
 			sql:  "CREATE TABLE t (c Stop" + strings.Repeat(", d Nullable(UInt8)", columns) + ") ENGINE = Memory",
 			run: func(ctx context.Context, engine *Dialect, statement ast.ParsedStatement) (any, error) {
-				return engine.ApplyDDL(ctx, statement)
+				return engine.ApplyDDL(ctx, nil, statement)
 			},
 		},
 	}
@@ -828,7 +866,7 @@ func TestACancelledContextStopsAWalkWithItsCause(t *testing.T) {
 			ctx, logs := newLoggingContext(t)
 			ctx, cancel := context.WithCancelCause(ctx)
 			defer cancel(nil)
-			engine := New(WithTypeNormaliserHook(cancellingTypeHook(cancel, cause)))
+			engine := New(Options.WithTypeNormaliserHook(cancellingTypeHook(cancel, cause)))
 			statement := parseOneStatement(t, engine, testCase.sql)
 
 			result, err := testCase.run(ctx, engine, statement)
@@ -863,8 +901,7 @@ func TestStatementParsersShareTheInterruptTheirEntryPointBuilt(t *testing.T) {
 				return nil
 			}
 			tokens := tokeniseStatement(t, "ALTER TABLE t UPDATE a = 1 WHERE b = 2")
-			statementParser, err := New().newStatementParser(interrupt, &parsedStatement{source: "", tokens: tokens, kind: statementKindAlterTable, overBudget: false})
-			require.NoError(t, err)
+			statementParser := New().newStatementParser(interrupt, &parsedStatement{source: "", tokens: tokens, kind: statementKindAlterTable, overBudget: false})
 
 			testCase.read(statementParser)
 			assert.Positive(t, reads)
@@ -902,7 +939,7 @@ func TestParseStatementsKeepsNoMoreTokensThanTheBudget(t *testing.T) {
 			refused:    false,
 			apply: func(t *testing.T, engine *Dialect, statement ast.ParsedStatement) error {
 				t.Helper()
-				mutation, err := engine.ApplyDDL(t.Context(), statement)
+				mutation, err := engine.ApplyDDL(t.Context(), nil, statement)
 				assert.Nil(t, mutation)
 				return err
 			},
@@ -914,7 +951,7 @@ func TestParseStatementsKeepsNoMoreTokensThanTheBudget(t *testing.T) {
 			refused:    true,
 			apply: func(t *testing.T, engine *Dialect, statement ast.ParsedStatement) error {
 				t.Helper()
-				_, err := engine.ApplyDDL(t.Context(), statement)
+				_, err := engine.ApplyDDL(t.Context(), nil, statement)
 				return err
 			},
 		},
@@ -934,7 +971,7 @@ func TestParseStatementsKeepsNoMoreTokensThanTheBudget(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
 
-			engine := New(WithMaxTokensPerStatement(limit))
+			engine := New(Options.WithMaxTokensPerStatement(limit))
 			statement := parseOneStatement(t, engine, testCase.sql)
 			parsed, ok := statement.Raw.(*parsedStatement)
 			require.True(t, ok)
@@ -953,26 +990,60 @@ func TestParseStatementsKeepsNoMoreTokensThanTheBudget(t *testing.T) {
 	}
 }
 
+type tokeniserWork struct {
+	statements int
+	reads      int
+}
+
+func countTokeniserWork(engine *Dialect) *tokeniserWork {
+	work := &tokeniserWork{}
+	tokenise := engine.tokenise
+	engine.tokenise = func(input string, start, end int) func() (token, error) {
+		work.statements++
+		next := tokenise(input, start, end)
+		return func() (token, error) {
+			work.reads++
+			return next()
+		}
+	}
+	return work
+}
+
 func TestParseStatementsOfAFourMebibyteInsertStaysWithinItsBudget(t *testing.T) {
 	const scriptBytes = 4 << 20
 	row := "(1, 'abc', [1, 2, 3]), "
 	sql := "INSERT INTO t VALUES " + strings.Repeat(row, scriptBytes/len(row))
 
 	engine := New()
+	work := countTokeniserWork(engine)
 	var before, after runtime.MemStats
 	runtime.GC()
 	runtime.ReadMemStats(&before)
-	scaling.Within(t, 100*time.Millisecond, func(ctx context.Context) {
-		statements, err := engine.ParseStatements(ctx, sql)
-		require.NoError(t, err)
-		require.Len(t, statements, 1)
-		parsed, ok := statements[0].Raw.(*parsedStatement)
-		require.True(t, ok)
-		assert.True(t, parsed.overBudget)
-		assert.Len(t, parsed.tokens, dialectkit.DefaultMaxTokensPerStatement)
-	})
+	statements, err := engine.ParseStatements(t.Context(), sql)
 	runtime.ReadMemStats(&after)
+	require.NoError(t, err)
+	require.Len(t, statements, 1)
+	parsed, ok := statements[0].Raw.(*parsedStatement)
+	require.True(t, ok)
+	assert.True(t, parsed.overBudget)
+	assert.Len(t, parsed.tokens, dialectkit.DefaultMaxTokensPerStatement)
+	assert.Equal(t, dialectkit.DefaultMaxTokensPerStatement+1, work.reads, "tokenising stops one token past the budget")
 	assert.Less(t, after.TotalAlloc-before.TotalAlloc, uint64(200<<20), "tokenising stops at the token budget")
+}
+
+func TestParseStatementsReadsAStatementWithinARaisedBudgetToItsEnd(t *testing.T) {
+	t.Parallel()
+
+	sql := "INSERT INTO t VALUES " + strings.Repeat("(1, 'abc', [1, 2, 3]), ", 4096)
+	tokens, err := tokenise(sql)
+	require.NoError(t, err)
+
+	engine := New(Options.WithMaxTokensPerStatement(len(tokens)))
+	work := countTokeniserWork(engine)
+	statements, err := engine.ParseStatements(t.Context(), sql)
+	require.NoError(t, err)
+	require.Len(t, statements, 1)
+	assert.Equal(t, len(tokens), work.reads, "every token up to the end of input is read")
 }
 
 func TestParseStatementsChecksTheContextBeforeEachStatement(t *testing.T) {
@@ -994,14 +1065,14 @@ func TestParseStatementsChecksTheContextBeforeEachStatement(t *testing.T) {
 			t.Parallel()
 
 			checks := 0
-			scaling.Within(t, 100*time.Millisecond, func(context.Context) {
-				checks = 0
-				ctx := expiringContext{Context: t.Context(), checks: &checks, allowed: testCase.allowed}
-				statements, err := New().ParseStatements(ctx, script.String())
-				require.ErrorIs(t, err, context.Canceled)
-				assert.Nil(t, statements)
-			})
+			engine := New()
+			work := countTokeniserWork(engine)
+			ctx := expiringContext{Context: t.Context(), checks: &checks, allowed: testCase.allowed}
+			statements, err := engine.ParseStatements(ctx, script.String())
+			require.ErrorIs(t, err, context.Canceled)
+			assert.Nil(t, statements)
 			assert.Equal(t, testCase.allowed+1, checks, "the context is checked once more and no statement after it is read")
+			assert.Equal(t, testCase.allowed-1, work.statements, "only the statements before the done check are tokenised")
 		})
 	}
 }
@@ -1011,9 +1082,9 @@ func TestHooksAreNotRecoveredInsideTheHookChain(t *testing.T) {
 
 	panicking := func() { panic("hook failed") }
 	engine := New(
-		WithPromoteTypeHook(func(sqlmodel.SQLType, sqlmodel.SQLType) *sqlmodel.SQLType { panicking(); return nil }),
-		WithImplicitCastHook(func(sqlmodel.SQLType, sqlmodel.SQLType) *bool { panicking(); return nil }),
-		WithTypeNormaliserHook(func(string, []int) *sqlmodel.SQLType { panicking(); return nil }),
+		Options.WithPromoteTypeHook(func(sqlmodel.SQLType, sqlmodel.SQLType) *sqlmodel.SQLType { panicking(); return nil }),
+		Options.WithImplicitCastHook(func(sqlmodel.SQLType, sqlmodel.SQLType) *bool { panicking(); return nil }),
+		Options.WithTypeNormaliserHook(func(string, []int) *sqlmodel.SQLType { panicking(); return nil }),
 	)
 	testCases := []struct {
 		call func()
@@ -1050,11 +1121,11 @@ func TestAPanickingExtraFunctionRegistrationFailsEveryStatement(t *testing.T) {
 			var engine *Dialect
 			require.NotPanics(t, func() {
 				engine = New(
-					WithExtraFunctions(func(builder *FunctionCatalogueBuilder) {
+					Options.WithExtraFunctions(func(builder *FunctionCatalogueBuilder) {
 						builder.Register("before_panic", primitiveType("UInt8"))
 					}),
-					WithExtraFunctions(func(*FunctionCatalogueBuilder) { panic(testCase.value) }),
-					WithExtraFunctions(func(builder *FunctionCatalogueBuilder) {
+					Options.WithExtraFunctions(func(*FunctionCatalogueBuilder) { panic(testCase.value) }),
+					Options.WithExtraFunctions(func(builder *FunctionCatalogueBuilder) {
 						builder.Register("after_panic", primitiveType("UInt8"))
 					}),
 				)
@@ -1062,7 +1133,7 @@ func TestAPanickingExtraFunctionRegistrationFailsEveryStatement(t *testing.T) {
 			assert.Contains(t, engine.BuiltinFunctions().Functions, "before_panic")
 			assert.Contains(t, engine.BuiltinFunctions().Functions, "after_panic", "the registrations after a panic still run")
 
-			_, applyErr := engine.ApplyDDL(t.Context(), parseOneStatement(t, engine, "CREATE TABLE t (c UInt8) ENGINE = Memory"))
+			_, applyErr := engine.ApplyDDL(t.Context(), nil, parseOneStatement(t, engine, "CREATE TABLE t (c UInt8) ENGINE = Memory"))
 			_, analyseErr := engine.AnalyseQuery(t.Context(), nil, parseOneStatement(t, engine, "SELECT 1"))
 			for _, err := range []error{applyErr, analyseErr} {
 				require.ErrorIs(t, err, fault.ErrPanic)
@@ -1086,7 +1157,6 @@ func TestInfoReturnsValuesTheCallerOwns(t *testing.T) {
 		read   func(info dialect.Info) any
 		name   string
 	}{
-		{name: "system columns", change: func(info *dialect.Info) { info.SystemColumns[0] = "changed" }, read: func(info dialect.Info) any { return info.SystemColumns[0] }},
 		{name: "filter operators", change: func(info *dialect.Info) { info.Filters.Operators[0] = "changed" }, read: func(info dialect.Info) any { return info.Filters.Operators[0] }},
 		{name: "cast forms", change: func(info *dialect.Info) { info.Filters.Casts[0].Before = "changed" }, read: func(info dialect.Info) any { return info.Filters.Casts[0].Before }},
 		{name: "cast types", change: func(info *dialect.Info) { info.Filters.CastTypes[0] = "changed" }, read: func(info dialect.Info) any { return info.Filters.CastTypes[0] }},
@@ -1114,8 +1184,8 @@ func TestExtraTypesReachEveryTypeName(t *testing.T) {
 	t.Parallel()
 
 	engine := New(
-		WithExtraTypes(map[string]sqlmodel.SQLType{"Citext": textType("citext")}),
-		WithExtraTypes(map[string]sqlmodel.SQLType{"Gull": textType("gull")}),
+		Options.WithExtraTypes(map[string]sqlmodel.SQLType{"Citext": textType("citext")}),
+		Options.WithExtraTypes(map[string]sqlmodel.SQLType{"Gull": textType("gull")}),
 	)
 	assert.Equal(t, sqlmodel.TypeCategoryText, engine.NormaliseTypeName("citext").Category, "an earlier call survives a later one")
 	assert.Equal(t, "gull", engine.NormaliseTypeName("GULL").EngineName, "names match ignoring case")
@@ -1126,9 +1196,10 @@ func TestExtraTypesReachEveryTypeName(t *testing.T) {
 
 	mutation, err := applyDDLWith(t, engine, "CREATE TABLE t (id UInt64, name Nullable(Citext)) ENGINE = Memory")
 	require.NoError(t, err)
-	require.Len(t, mutation.Columns, 2)
-	assert.Equal(t, "citext", mutation.Columns[1].SQLType.EngineName)
-	assert.True(t, mutation.Columns[1].Nullable)
+	table := mutation.CreatedTable()
+	require.Len(t, table.Columns, 2)
+	assert.Equal(t, "citext", table.Columns[1].SQLType.EngineName)
+	assert.True(t, table.Columns[1].Nullable)
 
 	statements, err := engine.ParseStatements(t.Context(), "SELECT id FROM t WHERE name = {name:Citext}")
 	require.NoError(t, err)
@@ -1152,10 +1223,10 @@ func TestTypeNormaliserHooksChainMostRecentFirst(t *testing.T) {
 		}
 	}
 	engine := New(
-		WithTypeNormaliserHook(named("Point", "first")),
-		WithTypeNormaliserHook(named("Point", "second")),
-		WithTypeNormaliserHook(named("Ring", "ring")),
-		WithTypeNormaliserHook(nil),
+		Options.WithTypeNormaliserHook(named("Point", "first")),
+		Options.WithTypeNormaliserHook(named("Point", "second")),
+		Options.WithTypeNormaliserHook(named("Ring", "ring")),
+		Options.WithTypeNormaliserHook(nil),
 	)
 	assert.Equal(t, "second", engine.NormaliseTypeName("Point").EngineName)
 	assert.Equal(t, "ring", engine.NormaliseTypeName("Ring").EngineName, "a declining hook falls through to the earlier ones")
@@ -1167,17 +1238,17 @@ func TestCastAndPromoteHooksChainMostRecentFirst(t *testing.T) {
 	t.Parallel()
 
 	engine := New(
-		WithImplicitCastHook(func(sqlmodel.SQLType, sqlmodel.SQLType) *bool { return new(true) }),
-		WithImplicitCastHook(func(from, _ sqlmodel.SQLType) *bool {
+		Options.WithImplicitCastHook(func(sqlmodel.SQLType, sqlmodel.SQLType) *bool { return new(true) }),
+		Options.WithImplicitCastHook(func(from, _ sqlmodel.SQLType) *bool {
 			if from.Category == sqlmodel.TypeCategoryText {
 				return new(false)
 			}
 			return nil
 		}),
-		WithImplicitCastHook(nil),
-		WithPromoteTypeHook(func(left, _ sqlmodel.SQLType) *sqlmodel.SQLType { return &left }),
-		WithPromoteTypeHook(func(_, right sqlmodel.SQLType) *sqlmodel.SQLType { return &right }),
-		WithPromoteTypeHook(nil),
+		Options.WithImplicitCastHook(nil),
+		Options.WithPromoteTypeHook(func(left, _ sqlmodel.SQLType) *sqlmodel.SQLType { return &left }),
+		Options.WithPromoteTypeHook(func(_, right sqlmodel.SQLType) *sqlmodel.SQLType { return &right }),
+		Options.WithPromoteTypeHook(nil),
 	)
 	assert.False(t, engine.CanImplicitCast(textType("String"), primitiveType("UInt8")))
 	assert.True(t, engine.CanImplicitCast(primitiveType("Float64"), primitiveType("UInt8")), "a declining hook falls through")
@@ -1189,13 +1260,13 @@ func TestExtraFunctionsRunInOrderWithTheKitBuilder(t *testing.T) {
 
 	var order []string
 	engine := New(
-		WithExtraTypes(map[string]sqlmodel.SQLType{"Gull": textType("gull")}),
-		WithExtraFunctions(func(builder *FunctionCatalogueBuilder) {
+		Options.WithExtraTypes(map[string]sqlmodel.SQLType{"Gull": textType("gull")}),
+		Options.WithExtraFunctions(func(builder *FunctionCatalogueBuilder) {
 			order = append(order, "first")
 			builder.NeverNull("ring_gull", builder.Args(dialectkit.Arg{Name: "name", Type: builder.Type("String")}), builder.Type("Gull"))
 		}),
-		WithExtraFunctions(nil),
-		WithExtraFunctions(func(builder *FunctionCatalogueBuilder) {
+		Options.WithExtraFunctions(nil),
+		Options.WithExtraFunctions(func(builder *FunctionCatalogueBuilder) {
 			order = append(order, "second")
 			builder.Register("ClassifyGull", builder.Type("UInt8"), builder.Type("Gull"))
 		}),
@@ -1234,21 +1305,21 @@ func TestResolvedMaxParseDepthDefault(t *testing.T) {
 	t.Parallel()
 
 	require.Equal(t, dialectkit.DefaultMaxParseDepth, settings{}.Limits.ParseDepth())
-	require.Equal(t, 32, settings{Limits: dialectkit.Limits{MaxParseDepth: 32, MaxTokensPerStatement: 0}}.Limits.ParseDepth())
+	require.Equal(t, 32, settings{Common: dialectkit.Common[*FunctionCatalogueBuilder]{Limits: dialectkit.Limits{MaxParseDepth: 32, MaxTokensPerStatement: 0}}}.Limits.ParseDepth())
 }
 
 func TestWithMaxParseDepthIgnoresNonPositive(t *testing.T) {
 	t.Parallel()
 
 	configured := settings{}
-	WithMaxParseDepth(0)(&configured)
-	WithMaxParseDepth(-5)(&configured)
+	Options.WithMaxParseDepth(0)(&configured)
+	Options.WithMaxParseDepth(-5)(&configured)
 	require.Equal(t, dialectkit.DefaultMaxParseDepth, configured.Limits.ParseDepth())
 
-	WithMaxParseDepth(16)(&configured)
+	Options.WithMaxParseDepth(16)(&configured)
 	require.Equal(t, 16, configured.Limits.ParseDepth())
 
-	WithMaxParseDepth(dialectkit.MaxParseDepthCeiling + 1)(&configured)
+	Options.WithMaxParseDepth(dialectkit.MaxParseDepthCeiling + 1)(&configured)
 	require.Equal(t, dialectkit.MaxParseDepthCeiling, configured.Limits.ParseDepth())
 }
 
@@ -1331,9 +1402,9 @@ func TestPromoteTypeAcrossNumericCategories(t *testing.T) {
 		{name: "a Float32 beside an integer too wide for it gives a Float64", left: float32Type, right: primitiveType("Int32"), want: float64Type},
 		{name: "a Float32 beside an integer it holds exactly stays a Float32", left: smallInteger, right: float32Type, want: float32Type},
 		{name: "a float absorbs an integer of at most 32 bits on the left", left: primitiveType("UInt32"), right: float64Type, want: float64Type},
-		{name: "a float and a 64-bit integer have no common type", left: integerType, right: float64Type, want: noCommonType()},
-		{name: "a float and a decimal have no common type", left: float64Type, right: decimalType, want: noCommonType()},
-		{name: "a decimal and a Float32 have no common type", left: decimalType, right: float32Type, want: noCommonType()},
+		{name: "a float and a 64-bit integer unite as a Variant", left: integerType, right: float64Type, want: variantOf(integerType, float64Type)},
+		{name: "a float and a decimal unite as a Variant", left: float64Type, right: decimalType, want: variantOf(float64Type, decimalType)},
+		{name: "a decimal and a Float32 unite as a Variant", left: decimalType, right: float32Type, want: variantOf(decimalType, float32Type)},
 		{name: "a decimal absorbs an integer on the right", left: decimalType, right: smallInteger, want: decimalType},
 		{name: "a decimal absorbs an integer on the left", left: integerType, right: decimalType, want: decimalType},
 		{name: "a value that is not a number keeps the left operand", left: textType, right: integerType, want: textType},
@@ -1368,13 +1439,13 @@ func TestApplyDDLFindsAMissingSemicolonPastTheTokenBudget(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
 
-			engine := New(WithMaxTokensPerStatement(limit))
+			engine := New(Options.WithMaxTokensPerStatement(limit))
 			statement := parseOneStatement(t, engine, testCase.sql)
 			parsed, ok := statement.Raw.(*parsedStatement)
 			require.True(t, ok)
 			require.Equal(t, testCase.overBudget, parsed.overBudget)
 
-			mutation, err := engine.ApplyDDL(t.Context(), statement)
+			mutation, err := engine.ApplyDDL(t.Context(), nil, statement)
 			assert.Nil(t, mutation)
 			if testCase.wantToken == "" {
 				require.NoError(t, err)
@@ -1390,11 +1461,11 @@ func TestApplyDDLFindsAMissingSemicolonPastTheTokenBudget(t *testing.T) {
 }
 
 func TestApplyDDLReadsAnOverBudgetStatementInLinearTime(t *testing.T) {
-	engine := New(WithMaxTokensPerStatement(20))
+	engine := New(Options.WithMaxTokensPerStatement(20))
 	applyRows := func(count int) func() {
 		statement := parseOneStatement(t, engine, "INSERT INTO t VALUES "+strings.TrimSuffix(strings.Repeat("(1, 'a'), ", count), ", "))
 		return func() {
-			_, err := engine.ApplyDDL(t.Context(), statement)
+			_, err := engine.ApplyDDL(t.Context(), nil, statement)
 			assert.NoError(t, err)
 		}
 	}

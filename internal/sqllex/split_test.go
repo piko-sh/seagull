@@ -52,8 +52,13 @@ func statementTexts(t *testing.T, rules sqllex.Rules, input string) []string {
 	t.Helper()
 	statements, err := sqllex.Split(rules, input)
 	require.NoError(t, err)
+	classified, tokens, err := sqllex.SplitWithTokens(rules, input)
+	require.NoError(t, err)
+	require.Equal(t, statements, classified)
+	require.Len(t, tokens, len(statements))
 	texts := make([]string, 0, len(statements))
-	for _, statement := range statements {
+	for i, statement := range statements {
+		require.Equal(t, sqllex.SignificantTokens(rules, statement.Text), tokens[i], statement.Text)
 		require.Equal(t, input[statement.Start:statement.End], statement.Text)
 		texts = append(texts, statement.Text)
 	}
@@ -245,10 +250,16 @@ func TestSplitStatementBoundaries(t *testing.T) {
 			expected: []string{"SET x = 0", "CREATE TABLE t (id int)"},
 		},
 		{
-			name:     "a backslash inside a statement is not a meta-command",
+			name:     "a sending meta-command inside a statement ends it",
 			rules:    withRules(func(rules *sqllex.Rules) { rules.MetaCommands = true }),
-			input:    "SELECT 1 \\gset\nSELECT '\\n';",
-			expected: []string{"SELECT 1 \\gset\nSELECT '\\n'"},
+			input:    "SELECT 1 AS a \\gset\nSELECT 2\n\\g out.txt\nSELECT '\\n';",
+			expected: []string{"SELECT 1 AS a", "SELECT 2", "SELECT '\\n'"},
+		},
+		{
+			name:     "a backslash inside quotes is no meta-command",
+			rules:    withRules(func(rules *sqllex.Rules) { rules.MetaCommands = true }),
+			input:    "SELECT '\\echo x', E'\\g';",
+			expected: []string{"SELECT '\\echo x', E'\\g'"},
 		},
 		{
 			name:     "meta-commands need the rule enabled",
@@ -397,6 +408,16 @@ func TestSplitErrors(t *testing.T) {
 			line:     2,
 			column:   1,
 			message:  `unterminated procedural block at line 2, column 1 (byte 17) near "BEGIN SELECT 1;"`,
+		},
+		{
+			name:     "a meta-command inside a statement that does not send it",
+			rules:    withRules(func(rules *sqllex.Rules) { rules.MetaCommands = true }),
+			input:    "SELECT\n\\echo mid\n1;",
+			sentinel: sqllex.ErrMetaCommandInStatement,
+			offset:   7,
+			line:     2,
+			column:   1,
+			message:  `meta-command inside a statement; put it on a line between statements at line 2, column 1 (byte 7) near "\\echo mid\n1;"`,
 		},
 		{
 			name:     "unterminated case inside a block",

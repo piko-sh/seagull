@@ -31,12 +31,12 @@ import (
 // run searches boat trips four ways with one query. Each filter in SearchTrips is written
 // as ($1::text IS NULL OR destination = $1), and its binding says optional: true, which
 // makes the Params field a pointer. A nil pointer is sent as NULL, so $1::text IS NULL is
-// true and that filter matches every row; a set pointer applies the filter. The SQL never
-// changes, only the values bound to it.
+// true and that filter matches every row, while a set pointer applies the filter. The SQL
+// never changes, only the values bound to it.
 //
-// PostgreSQL needs the cast: in $1 IS NULL alone the server cannot tell the parameter's
-// type and refuses to prepare the statement. The cast must match the column, so the
-// filters use ::text, ::bigint and ::boolean.
+// PostgreSQL needs the cast because in $1 IS NULL alone the server cannot tell the
+// parameter's type and refuses to prepare the statement. The cast must match the column,
+// so the filters use ::text, ::bigint and ::boolean.
 //
 // Takes database (*sql.DB) which is a migrated database.
 // Takes output (io.Writer) which receives each search's trips.

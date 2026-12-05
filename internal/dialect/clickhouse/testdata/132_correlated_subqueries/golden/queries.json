@@ -7,6 +7,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "boats",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "Int64",
@@ -48,6 +55,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "boats",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "Int64",
@@ -79,6 +93,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "crew",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "Int64",
@@ -111,6 +132,13 @@
     "OutputColumns": [
       {
         "Name": "boat",
+        "Origin": {
+          "Column": "boat",
+          "Table": {
+            "Name": "crew",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "String"

@@ -43,7 +43,7 @@ func TestParameterlessBatchPackagesCompile(t *testing.T) {
 				model, ok := fuzzcase.Decode(target.name, []byte{fuzzcase.Version})
 				require.True(t, ok, "the base model does not decode")
 				files := generateTargetPackage(ctx, t, target, emitter, strings.Join(model.Migrations(), "\n"),
-					"-- sgl.query(InsertRows, batch)\nINSERT INTO fuzz_items (id, category) VALUES (1, 2);")
+					"-- sgl.query(InsertRows, batch)\nINSERT INTO fuzz_items (id, category) VALUES (1, 2);", 1)
 				output, err := buildGeneratedPackage(ctx, t, target, files, requirements, checksums)
 				require.NoError(t, err, "%s", output)
 			})

@@ -27,12 +27,14 @@
         "SQLType": {
           "Category": "integer",
           "EngineName": "int4",
-          "Nullable": true,
           "Width": 32
         }
       }
     ],
     "ReadOnly": true,
+    "RowShape": {
+      "ItemsShapeRows": true
+    },
     "SQL": "-- sgl.query(name: UserStats, command: one)\nSELECT COUNT(*) AS total_users, AVG(age) AS average_age, MAX(age) AS max_age FROM users;",
     "Template": "SELECT ⟨c0 aliased:COUNT(*)⟩ AS total_users, ⟨c1 aliased:AVG(age)⟩ AS average_age, ⟨c2 aliased:MAX(age)⟩ AS max_age FROM users;"
   }

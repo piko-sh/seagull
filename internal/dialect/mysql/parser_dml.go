@@ -20,16 +20,17 @@ package mysql
 
 import (
 	"slices"
+	"strings"
 
 	"seagull.sh/seagull/internal/dialect/ast"
 	"seagull.sh/seagull/internal/dialect/dialectkit"
 )
 
-// analyseSelect parses a query: a SELECT, a VALUES table value constructor, a query in
-// parentheses, or a set operation over them, into a raw query analysis.
+// analyseSelect parses a query into a raw query analysis. The query is a SELECT, a VALUES
+// table value constructor, a query in parentheses, or a set operation over them.
 //
 // Compound arms (UNION, INTERSECT, EXCEPT) are collected iteratively into one flat list,
-// so a long chain of arms consumes a single level of the analysis depth budget; an arm
+// so a long chain of arms consumes a single level of the analysis depth budget. An arm
 // that is itself a set operation in parentheses adds its arms to the list.
 //
 // Returns *ast.RawQueryAnalysis which is the populated analysis.
@@ -85,14 +86,14 @@ func (p *parser) analyseQueryExpression() (*ast.RawQueryAnalysis, []dialectkit.A
 	p.parsePaginationIfPresent()
 	p.parseLockingIfPresent()
 	if valuesFirst {
-		p.dropClauseExpressions(mark)
+		p.clauseExpressions.Discard(mark)
 	}
-	analysis.ClauseExpressions = append(analysis.ClauseExpressions, p.takeClauseExpressions(mark)...)
+	analysis.ClauseExpressions = append(analysis.ClauseExpressions, p.clauseExpressions.Take(mark)...)
 	return analysis, extents, nil
 }
 
-// analyseQueryArm parses one arm of a query: a query in parentheses, a VALUES table value
-// constructor, or a SELECT with its optional WITH list.
+// analyseQueryArm parses one arm of a query, one of a query in parentheses, a VALUES
+// table value constructor, or a SELECT with its optional WITH list.
 //
 // Returns *ast.RawQueryAnalysis which describes the arm.
 // Returns []dialectkit.ArmExtent which holds the extents of the compound branches of an
@@ -139,8 +140,8 @@ func (p *parser) analyseParenthesisedArm() (*ast.RawQueryAnalysis, []dialectkit.
 }
 
 // analyseValuesArm parses a VALUES table value constructor written as a query or an arm
-// of one: VALUES ROW(...), ROW(...) as MySQL writes it, or VALUES (...), (...) as MariaDB
-// does. Its columns are those of its first row, named column1, column2 and so on.
+// of one, as VALUES ROW(...), ROW(...) as MySQL writes it, or VALUES (...), (...) as
+// MariaDB does. Its columns are those of its first row, named column1, column2 and so on.
 //
 // Returns *ast.RawQueryAnalysis which describes the rows.
 // Returns error when a row is not enclosed in parentheses.
@@ -200,7 +201,7 @@ func (p *parser) analyseSelectArm() (*ast.RawQueryAnalysis, error) {
 	}
 	dialectkit.RecordTokenRange(p.spans, dialectkit.SpanFrom, p.Tokens, fromStart, p.Position)
 
-	p.parseWhereIfPresent(analysis)
+	p.parseWhereIfPresent()
 
 	if p.IsKeyword(keywordGROUP) {
 		start := p.Position
@@ -217,11 +218,11 @@ func (p *parser) analyseSelectArm() (*ast.RawQueryAnalysis, error) {
 		dialectkit.RecordTokenRange(p.spans, dialectkit.SpanHaving, p.Tokens, start, p.Position)
 	}
 
-	if err := p.parseWindowClauseIfPresent(); err != nil {
+	if err := p.parseWindowClauseIfPresent(analysis); err != nil {
 		return nil, err
 	}
 
-	analysis.ClauseExpressions = p.takeClauseExpressions(mark)
+	analysis.ClauseExpressions = p.clauseExpressions.Take(mark)
 	return analysis, nil
 }
 
@@ -247,15 +248,12 @@ func (p *parser) parseProjection(analysis *ast.RawQueryAnalysis) error {
 
 // parseWhereIfPresent parses a WHERE clause when present and records where it and its
 // condition are written.
-//
-// Takes analysis (*ast.RawQueryAnalysis) which receives the HasWhereClause flag.
-func (p *parser) parseWhereIfPresent(analysis *ast.RawQueryAnalysis) {
+func (p *parser) parseWhereIfPresent() {
 	if !p.IsKeyword(keywordWHERE) {
 		return
 	}
 	start := p.Position
 	p.Advance()
-	analysis.HasWhereClause = true
 	conditionStart := p.parseCondition(ast.ClauseWhere, p.parseWhereClause)
 	dialectkit.RecordTokenRange(p.spans, dialectkit.SpanWhere, p.Tokens, start, p.Position)
 	dialectkit.RecordTokenRange(p.spans, dialectkit.SpanWhereCondition, p.Tokens, conditionStart, p.Position)
@@ -264,12 +262,17 @@ func (p *parser) parseWhereIfPresent(analysis *ast.RawQueryAnalysis) {
 // parseWindowClauseIfPresent consumes a WINDOW clause of named window definitions, such
 // as WINDOW w AS (PARTITION BY a ORDER BY b), registering any parameters in its frames.
 //
+// Takes analysis (*ast.RawQueryAnalysis) which receives the named windows and their frame
+// information.
+//
 // Returns error when a definition is malformed.
-func (p *parser) parseWindowClauseIfPresent() error {
+func (p *parser) parseWindowClauseIfPresent(analysis *ast.RawQueryAnalysis) error {
 	if !p.MatchKeyword(keywordWINDOW) {
 		return nil
 	}
+	analysis.NamedWindowFrames = make(map[string]bool)
 	for {
+		name := strings.ToLower(p.Current().Value)
 		if _, err := p.parseIdentifierOrKeyword(); err != nil {
 			p.recordSyntaxError(err)
 			return err
@@ -282,7 +285,7 @@ func (p *parser) parseWindowClauseIfPresent() error {
 			return p.syntaxErrorAt("expected '(' to open the window definition")
 		}
 		p.Advance()
-		p.parseWindowSpec()
+		analysis.NamedWindowFrames[name] = p.parseWindowSpec()
 		if p.Current().Kind != tokenRightParen {
 			return p.syntaxErrorAt("expected ')' to close the window definition")
 		}
@@ -300,15 +303,21 @@ func (p *parser) parseWindowClauseIfPresent() error {
 // are left out of the quantifier when they stand alone.
 func (p *parser) skipSelectModifiers() {
 	start := p.Position
-	quantified := false
+	kind := ast.QuantifierNone
 	for p.IsKeyword(keywordALL, "DISTINCT", "DISTINCTROW", "HIGH_PRIORITY", "STRAIGHT_JOIN",
 		"SQL_SMALL_RESULT", "SQL_BIG_RESULT", "SQL_BUFFER_RESULT",
 		"SQL_CACHE", "SQL_NO_CACHE", "SQL_CALC_FOUND_ROWS") {
-		quantified = quantified || p.IsKeyword(keywordALL, "DISTINCT", "DISTINCTROW")
+		switch {
+		case p.IsKeyword("DISTINCT", "DISTINCTROW"):
+			kind = ast.QuantifierDistinct
+		case p.IsKeyword(keywordALL) && kind == ast.QuantifierNone:
+			kind = ast.QuantifierAll
+		}
 		p.Advance()
 	}
-	if quantified {
+	if kind != ast.QuantifierNone {
 		dialectkit.RecordTokenRange(p.spans, dialectkit.SpanQuantifier, p.Tokens, start, p.Position)
+		p.spans.RecordQuantifier(kind)
 	}
 }
 
@@ -414,15 +423,17 @@ func (p *parser) parseOrderByIfPresent() {
 	listStart := p.Position
 	p.parseOrderByList()
 	p.checkSortList(listStart, p.Position)
-	p.recordClauseExpressions(ast.ClauseOrderBy, p.reparse(listStart, p.Position, true, false))
+	p.clauseExpressions.Record(ast.ClauseOrderBy, p.reparse(listStart, p.Position, true, false), p.suppressClauses)
 	dialectkit.RecordTokenRange(p.spans, dialectkit.SpanOrderBy, p.Tokens, start, p.Position)
 }
 
 // parseLimitOffsetIfPresent consumes an optional LIMIT or OFFSET clause, or, where the
 // dialect takes it, a FETCH FIRST clause.
 func (p *parser) parseLimitOffsetIfPresent() {
-	if p.IsKeyword(keywordLIMIT) || p.IsKeyword(keywordOFFSET) || (p.offsetFetch && p.IsKeyword("FETCH")) {
+	if p.IsKeyword(keywordLIMIT) || p.IsKeyword(keywordOFFSET) || (p.OffsetFetch && p.IsKeyword("FETCH")) {
+		start := p.Position
 		p.parseLimitOffset()
+		p.pagination = dialectkit.ReadPagination(p.Tokens[start:p.Position], tokenIdentifier, tokenNumber, tokenComma, placeholderTokenKinds.IsParameter)
 	}
 }
 
@@ -472,7 +483,7 @@ func (p *parser) analyseCall() (*ast.RawQueryAnalysis, error) {
 // Returns bool which is true when the ORDER BY must be refused.
 func (p *parser) refusesRollupOrderBy(analysis *ast.RawQueryAnalysis) bool {
 	rolledUp := analysis.GroupingSets != nil && len(analysis.CompoundBranches) == 0
-	return p.rollupForbidsOrderBy && rolledUp && p.IsKeyword(keywordORDER)
+	return p.RollupForbidsOrderBy && rolledUp && p.IsKeyword(keywordORDER)
 }
 
 // finaliseAnalysis copies parser-collected state onto the analysis.
@@ -480,7 +491,12 @@ func (p *parser) refusesRollupOrderBy(analysis *ast.RawQueryAnalysis) bool {
 // Takes analysis (*ast.RawQueryAnalysis) which receives the parameter references, derived
 // tables, and table-valued functions.
 func (p *parser) finaliseAnalysis(analysis *ast.RawQueryAnalysis) {
-	analysis.RowLimited = analysis.RowLimited || p.rowLimited
+	if p.pagination.Effect != dialectkit.PaginationAbsent {
+		analysis.RowLimited = true
+		analysis.LiteralLimit = p.pagination.LiteralLimit
+		analysis.LimitParameter = p.spans.Span(p.pagination.Parameter.Start, p.pagination.Parameter.End)
+		analysis.PaginationKeepsFirst = p.pagination.Effect == dialectkit.PaginationKeepsFirst
+	}
 	analysis.ParameterReferences = p.parameterReferences
 	analysis.RawDerivedTables = p.rawDerivedTables
 	analysis.PredicateSubqueries = p.predicateSubqueries
@@ -490,13 +506,19 @@ func (p *parser) finaliseAnalysis(analysis *ast.RawQueryAnalysis) {
 			(*p.fullTextSearches)[index].Query = analysis
 		}
 	}
-	if len(*p.fullTextSearches) > 0 && analysis.Detail == nil {
-		analysis.Detail = &queryDetail{fullTextSearches: slices.Clone(*p.fullTextSearches)}
+	hints := *p.indexHints.hints
+	for index := p.indexHints.from; index < len(hints); index++ {
+		if hints[index].Query == nil {
+			hints[index].Query = analysis
+		}
+	}
+	if (len(*p.fullTextSearches) > 0 || len(hints) > 0) && analysis.Detail == nil {
+		analysis.Detail = &queryDetail{fullTextSearches: slices.Clone(*p.fullTextSearches), indexHints: slices.Clone(hints)}
 	}
 }
 
 // analyseInsert parses an INSERT or REPLACE statement, recording what it does with a row
-// that conflicts with an existing one: ON DUPLICATE KEY UPDATE and REPLACE write the row
+// that conflicts with an existing one. ON DUPLICATE KEY UPDATE and REPLACE write the row
 // in place of the existing one, IGNORE skips it, and a plain INSERT handles no conflict.
 //
 // Returns *ast.RawQueryAnalysis which is the populated analysis.
@@ -595,7 +617,7 @@ func (p *parser) parseInsertedRows(analysis *ast.RawQueryAnalysis, tableName str
 		p.leaveNestedQueriesToInsertQuery(derivedTables, predicateSubqueries)
 	}
 	analysis.InsertSelect = insertSelect
-	analysis.ClauseExpressions = p.takeClauseExpressions(mark)
+	analysis.ClauseExpressions = p.clauseExpressions.Take(mark)
 	return nil
 }
 
@@ -638,7 +660,7 @@ func (p *parser) parseInsertRowAlias() error {
 	if !p.IsKeyword(keywordAS) {
 		return nil
 	}
-	if p.rowAliasUnavailable {
+	if p.InsertRowAliasUnavailable {
 		return p.syntaxErrorAt("a row alias after the inserted values is not available in this dialect; " +
 			"refer to the inserted values with VALUES(column) in ON DUPLICATE KEY UPDATE")
 	}
@@ -723,9 +745,9 @@ func (p *parser) parseInsertValues(tableName string, columnNames []string) (*ast
 
 // parseReturningIfPresent parses an optional RETURNING clause.
 //
-// The clause is recorded whether or not the dialect supports RETURNING: the analyser
-// judges it against Info.Returning and reports it, pointing at the keyword, when the
-// dialect has none.
+// The clause is recorded whether or not the dialect supports RETURNING, because the
+// analyser judges it against Info.Returning and reports it, pointing at the keyword, when
+// the dialect has none.
 //
 // Takes analysis (*ast.RawQueryAnalysis) which receives the returning flag, the keyword's
 // location and the output columns.
@@ -790,7 +812,7 @@ func (p *parser) analyseUpdate() (*ast.RawQueryAnalysis, error) {
 	}
 	p.parseSetClause(tableName)
 
-	p.parseWhereIfPresent(analysis)
+	p.parseWhereIfPresent()
 
 	p.parseOrderByIfPresent()
 	p.parsePaginationIfPresent()
@@ -800,11 +822,12 @@ func (p *parser) analyseUpdate() (*ast.RawQueryAnalysis, error) {
 	}
 
 	p.finaliseAnalysis(analysis)
-	analysis.ClauseExpressions = p.takeClauseExpressions(mark)
+	analysis.ClauseExpressions = p.clauseExpressions.Take(mark)
 	return analysis, nil
 }
 
-// parseUpdateTableReferences parses the table list of an UPDATE.
+// parseUpdateTableReferences parses the table list of an UPDATE, with the index hints
+// that follow each table.
 //
 // Returns []ast.TableReference which lists each referenced table.
 // Returns []ast.JoinClause which lists any join clauses.
@@ -815,6 +838,9 @@ func (p *parser) parseUpdateTableReferences() ([]ast.TableReference, []ast.JoinC
 
 	tableReference, err := p.parseTableReference()
 	if err != nil {
+		return nil, nil, err
+	}
+	if err := p.parseIndexHints(tableReference); err != nil {
 		return nil, nil, err
 	}
 	tables = append(tables, tableReference)
@@ -834,6 +860,9 @@ func (p *parser) parseUpdateTableReferences() ([]ast.TableReference, []ast.JoinC
 		p.Advance()
 		additionalTable, err := p.parseTableReference()
 		if err != nil {
+			return nil, nil, err
+		}
+		if err := p.parseIndexHints(additionalTable); err != nil {
 			return nil, nil, err
 		}
 		tables = append(tables, additionalTable)
@@ -873,7 +902,7 @@ func (p *parser) analyseDelete() (*ast.RawQueryAnalysis, error) {
 	}
 	result, err := parse(analysis)
 	if result != nil {
-		result.ClauseExpressions = p.takeClauseExpressions(mark)
+		result.ClauseExpressions = p.clauseExpressions.Take(mark)
 	}
 	return result, err
 }
@@ -899,8 +928,13 @@ func (p *parser) parseSimpleDelete(analysis *ast.RawQueryAnalysis) (*ast.RawQuer
 		return nil, err
 	}
 	analysis.FromTables = []ast.TableReference{{Schema: schema, Name: tableName, Alias: alias}}
+	if p.DeleteIndexHints {
+		if err := p.parseIndexHints(analysis.FromTables[0]); err != nil {
+			return nil, err
+		}
+	}
 
-	p.parseWhereIfPresent(analysis)
+	p.parseWhereIfPresent()
 
 	p.parseOrderByIfPresent()
 	p.parsePaginationIfPresent()
@@ -976,13 +1010,14 @@ func (p *parser) parseMultiTableDelete(analysis *ast.RawQueryAnalysis) (*ast.Raw
 	analysis.FromTables = fromTables
 	analysis.JoinClauses = joinClauses
 
-	p.parseWhereIfPresent(analysis)
+	p.parseWhereIfPresent()
 
 	p.finaliseAnalysis(analysis)
 	return analysis, nil
 }
 
-// parseDeleteAlias parses an optional table alias in a DELETE statement.
+// parseDeleteAlias parses an optional table alias in a DELETE statement. Where the
+// dialect takes index hints there, USE, FORCE and IGNORE start a hint, not an alias.
 //
 // Returns string which is the alias when present, else the empty string.
 func (p *parser) parseDeleteAlias() string {
@@ -992,7 +1027,8 @@ func (p *parser) parseDeleteAlias() string {
 		}
 		return ""
 	}
-	if p.Current().Kind == tokenIdentifier && !p.IsKeyword(keywordUSING, keywordWHERE, keywordRETURNING, keywordORDER, keywordLIMIT) {
+	if p.Current().Kind == tokenIdentifier && !p.IsKeyword(keywordUSING, keywordWHERE, keywordRETURNING, keywordORDER, keywordLIMIT) &&
+		(!p.DeleteIndexHints || !p.IsKeyword("USE", "FORCE", keywordIGNORE)) {
 		return p.Advance().Value
 	}
 	return ""
@@ -1034,7 +1070,7 @@ func (p *parser) parseColumnList() ([]string, error) {
 // with an existing one.
 //
 // ON DUPLICATE KEY UPDATE updates the existing row, and REPLACE replaces it with the new
-// one, so either still writes a row for every row given; IGNORE skips the row, so a
+// one, so either still writes a row for every row given. IGNORE skips the row, so a
 // RETURNING clause gives no row for it.
 //
 // Takes replacing (bool) which is true for a REPLACE statement.

@@ -29,12 +29,12 @@ import (
 
 // run adds two tasks, completes the first and lists them all, through the methods sgl
 // generated from db/queries/tasks.sql. The id column is BIGSERIAL, so ID is int64, and
-// created_at is TIMESTAMPTZ, so CreatedAt is a time.Time; the example leaves it out of
+// created_at is TIMESTAMPTZ, so CreatedAt is a time.Time, which the example leaves out of
 // the output, as it changes on every run.
 //
 // sgl.yaml sets go.doc_comments, so the comment above each query in tasks.sql becomes its
 // method's doc comment, and the migration's COMMENT ON TABLE and COMMENT ON COLUMN become
-// the doc comments of the Tasks model and its Completed field: open internal/store to see
+// the doc comments of the Tasks model and its Completed field. Open internal/store to see
 // them, or hover over queries.CreateTask in an editor.
 //
 // Takes database (*sql.DB) which is a migrated database, opened with pgx's database/sql

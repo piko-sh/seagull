@@ -18,7 +18,7 @@
 
 // Command 024_read_replicas applies its migrations to a SQLite database, opens a second,
 // read-only connection to the same file to stand in for a replica, then runs the example
-// in example.go: writes go to the writer, reads to the reader.
+// in example.go. Writes go to the writer and reads go to the reader.
 //
 // Run it with `go run .`, or `go run . -db sightings.db` to keep the database.
 package main

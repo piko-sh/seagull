@@ -24,11 +24,18 @@
               }
             },
             {
-              "GeneratedKind": "none",
-              "GoTypeOverride": {
-                "Name": "HTML",
-                "Package": "html/template"
+              "Declaration": {
+                "Filename": "001_schema.up.sql",
+                "Span": {
+                  "Column": 37,
+                  "EndColumn": 57,
+                  "EndLine": 1,
+                  "Line": 1
+                },
+                "Target": "orders.code",
+                "Text": "html/template.HTML"
               },
+              "GeneratedKind": "none",
               "Name": "code",
               "Origin": {
                 "Filename": "001_schema.up.sql"
@@ -79,5 +86,18 @@
   "SearchPath": [
     "main",
     "temp"
+  ],
+  "TypeDeclarations": [
+    {
+      "Filename": "001_schema.up.sql",
+      "Span": {
+        "Column": 37,
+        "EndColumn": 57,
+        "EndLine": 1,
+        "Line": 1
+      },
+      "Target": "orders.code",
+      "Text": "html/template.HTML"
+    }
   ]
 }

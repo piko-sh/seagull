@@ -1,0 +1,4 @@
+{
+  "description": "A data-skipping index follows a renamed column, so the column can be dropped once the index is. An ASSUME or CHECK constraint the table has can be dropped, and DROP CONSTRAINT IF EXISTS of a missing one changes nothing.",
+  "expectedDiagnosticCount": 0
+}

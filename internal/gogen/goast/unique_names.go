@@ -27,8 +27,8 @@ const (
 	firstNameSuffix = 2
 )
 
-// UniqueNames claims names unique among those it has claimed: a name itself when it is
-// free, and otherwise the first of name2, name3 and so on that is.
+// UniqueNames claims names unique among those it has claimed, taking a name itself when
+// it is free, and otherwise the first of name2, name3 and so on that is.
 //
 // It remembers, for each name it had to number, the first number not yet tried, so
 // claiming many alike names costs time linear in their number rather than quadratic. A
@@ -51,8 +51,8 @@ func NewUniqueNames(capacity int) *UniqueNames {
 	return &UniqueNames{taken: make(map[string]struct{}, capacity), next: make(map[string]int)}
 }
 
-// Claim takes a name unique in the set: the name itself when it is free, and otherwise
-// the first of name2, name3 and so on that is.
+// Claim takes a name unique in the set. That is the name itself when it is free, and
+// otherwise the first of name2, name3 and so on that is.
 //
 // Takes name (string) which is the name wanted.
 //
@@ -89,16 +89,16 @@ func DisambiguateNames(names []string) []string {
 	return result
 }
 
-// ClaimUnique claims a name through take: the name itself when take accepts it, and
-// otherwise the first of name2, name3 and so on take accepts, starting from the number
-// next remembers for the name and remembering the one after the number taken.
+// ClaimUnique claims a name through take. It claims the name itself when take accepts it,
+// and otherwise the first of name2, name3 and so on take accepts, starting from the
+// number next remembers for the name and remembering the one after the number taken.
 //
 // take must accept a name it has once refused never again, which holds for a set names
 // are only ever added to, so no number below the one remembered can be free.
 //
 // Takes name (string) which is the name wanted.
 // Takes next (map[string]int) which maps a numbered name to the first number not yet
-// tried for it; it is updated.
+// tried for it, and is updated.
 // Takes take (func(string) bool) which takes a name when it is free and reports whether
 // it did.
 //

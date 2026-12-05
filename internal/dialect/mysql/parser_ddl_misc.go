@@ -24,13 +24,15 @@ import (
 	"slices"
 	"strings"
 
+	"seagull.sh/seagull/internal/dialect"
 	"seagull.sh/seagull/internal/dialect/ast"
 	"seagull.sh/seagull/internal/dialect/dialectkit"
+	"seagull.sh/seagull/internal/sqlmodel"
 )
 
 const (
 	// checkOptionTokenCount is the number of tokens in the WITH CHECK OPTION that may close
-	// a view's query; WITH CASCADED CHECK OPTION and WITH LOCAL CHECK OPTION hold one more.
+	// a view's query. WITH CASCADED CHECK OPTION and WITH LOCAL CHECK OPTION hold one more.
 	checkOptionTokenCount = 3
 )
 
@@ -43,17 +45,20 @@ const (
 	maxKeyNameSuffixes = 100
 )
 
-// parseCreateIndex parses a CREATE [UNIQUE | FULLTEXT | SPATIAL] INDEX statement: the
-// index's name and type, the table, an index type written after it, the key parts, and
-// the index, ALGORITHM and LOCK options after them.
+// parseCreateIndex parses a CREATE [UNIQUE | FULLTEXT | SPATIAL] INDEX statement, which
+// is the index's name and type, the table, an index type written after it, the key parts,
+// and the index, ALGORITHM and LOCK options after them.
 //
-// Returns *ast.CatalogueMutation which describes the new index.
+// Takes release (dialect.ServerVersion) which is the MySQL release, or zero for a
+// flavour.
+//
+// Returns *ast.SchemaChange which describes the new index.
 // Returns error when the statement is malformed.
-func (p *parser) parseCreateIndex() (*ast.CatalogueMutation, error) {
+func (p *parser) parseCreateIndex(release dialect.ServerVersion) (*ast.SchemaChange, error) {
 	if _, err := p.ExpectKeyword(keywordCREATE); err != nil {
 		return nil, err
 	}
-	p.matchOrReplace()
+	replaces := p.matchOrReplace()
 
 	unique := p.MatchKeyword(keywordUNIQUE)
 	fullText := !unique && p.MatchKeyword("FULLTEXT")
@@ -65,7 +70,10 @@ func (p *parser) parseCreateIndex() (*ast.CatalogueMutation, error) {
 		return nil, err
 	}
 
-	ifNotExists := p.matchIfNotExists()
+	ifNotExists, err := p.createGuard(statementKindCreateIndex, release, replaces)
+	if err != nil {
+		return nil, err
+	}
 
 	indexName, nameError := p.parseIdentifierOrKeyword()
 	if nameError != nil {
@@ -94,29 +102,31 @@ func (p *parser) parseCreateIndex() (*ast.CatalogueMutation, error) {
 		return nil, err
 	}
 
-	options := []ast.CatalogueMutationOption{
-		ast.WithIndexDefinition(indexName, columns, unique),
-		ast.WithIndexScope(ast.IndexNamesInTable),
-		ast.WithIfNotExists(ifNotExists),
-	}
-	if fullText {
-		options = append(options, ast.WithFullTextIndex())
-	}
-	return ast.NewCatalogueMutation(ast.MutationCreateIndex, schema, tableName, options...), nil
+	return ast.NewSchemaChange(&ast.CreateIndex{
+		Table:          sqlmodel.TableName{Schema: schema, Name: tableName},
+		Index:          ast.NewIndex(indexName, columns, unique, fullText),
+		IndexScope:     ast.IndexNamesInTable,
+		IfNotExists:    ifNotExists,
+		Elements:       nil,
+		ReadingClauses: nil,
+	}), nil
 }
 
 // parseDropIndex parses a DROP INDEX ... ON table statement and the ALGORITHM and LOCK
 // options after it.
 //
-// Returns *ast.CatalogueMutation which describes the index to drop, marked IF EXISTS when
-// the statement says so.
+// Returns *ast.SchemaChange which describes the index to drop, marked IF EXISTS when the
+// statement says so.
 // Returns error when the statement is malformed, including when ON names no table.
-func (p *parser) parseDropIndex() (*ast.CatalogueMutation, error) {
+func (p *parser) parseDropIndex() (*ast.SchemaChange, error) {
 	if err := p.expectKeywordSequence(keywordDROP, "INDEX"); err != nil {
 		return nil, err
 	}
 
-	ifExists := p.matchIfExists()
+	ifExists, err := p.MatchIfExists()
+	if err != nil {
+		return nil, err
+	}
 
 	indexName, nameError := p.parseIdentifierOrKeyword()
 	if nameError != nil {
@@ -137,25 +147,27 @@ func (p *parser) parseDropIndex() (*ast.CatalogueMutation, error) {
 		return droppedPrimaryKey(schema, tableName), nil
 	}
 
-	return ast.NewCatalogueMutation(
-		ast.MutationDropIndex,
-		schema,
-		tableName,
-		ast.WithNewName(indexName),
-		ast.WithIfExists(ifExists),
-	), nil
+	return ast.NewSchemaChange(&ast.DropIndex{
+		Index:     sqlmodel.TableName{Schema: schema, Name: indexName},
+		Table:     sqlmodel.TableName{Schema: schema, Name: tableName},
+		DropGuard: ast.DropGuard{IfExists: ifExists},
+	}), nil
 }
 
 // parseCreateView parses a CREATE [OR REPLACE] VIEW statement, whose query runs to the
 // end of the statement after AS, and may close with WITH [CASCADED | LOCAL] CHECK OPTION.
 //
-// Returns *ast.CatalogueMutation which describes the new view.
+// Takes release (dialect.ServerVersion) which is the MySQL release, or zero for a
+// flavour.
+//
+// Returns *ast.SchemaChange which describes the new view.
 // Returns error when the statement is malformed.
-func (p *parser) parseCreateView() (*ast.CatalogueMutation, error) {
+func (p *parser) parseCreateView(release dialect.ServerVersion) (*ast.SchemaChange, error) {
 	if _, err := p.ExpectKeyword(keywordCREATE); err != nil {
 		return nil, err
 	}
 
+	replaces := p.IsKeyword("OR")
 	p.skipOrReplace()
 
 	p.skipViewPrefixes()
@@ -164,7 +176,10 @@ func (p *parser) parseCreateView() (*ast.CatalogueMutation, error) {
 		return nil, err
 	}
 
-	ifNotExists := p.matchIfNotExists()
+	ifNotExists, err := p.createGuard(statementKindCreateView, release, replaces)
+	if err != nil {
+		return nil, err
+	}
 
 	schema, viewName, nameError := p.parseSchemaQualifiedName()
 	if nameError != nil {
@@ -184,14 +199,18 @@ func (p *parser) parseCreateView() (*ast.CatalogueMutation, error) {
 		return nil, err
 	}
 
-	mutation := ast.NewCatalogueMutation(ast.MutationCreateView, schema, viewName, ast.WithIfNotExists(ifNotExists))
+	view := ast.NewCreateView(sqlmodel.TableName{Schema: schema, Name: viewName})
+	view.IfNotExists = ifNotExists
+	view.Replaces = replaces
+	mutation := ast.NewSchemaChange(view)
 	viewDefinition, unanalysed, err := p.analyseViewBody(columnNames, "view "+viewName)
 	if err != nil {
 		return nil, err
 	}
-	mutation.ViewDefinition = viewDefinition
+	view.Definition = viewDefinition
 	mutation.UnanalysedParts = unanalysed
-	mutation.Columns = dialectkit.ColumnsFromNames(columnNames)
+	view.Columns = dialectkit.ColumnsFromNames(columnNames)
+	view.UndeclaredColumns = ast.UndeclaredColumnsRefused
 
 	return mutation, nil
 }
@@ -277,7 +296,7 @@ func (p *parser) overlayViewColumns(viewAnalysis *ast.RawQueryAnalysis, columnNa
 	if len(columnNames) == 0 || slices.ContainsFunc(viewAnalysis.OutputColumns, dialectkit.IsStarColumn) {
 		return nil
 	}
-	if overlayErr := dialectkit.OverlayViewColumnNames(viewAnalysis, columnNames, dialectkit.UndeclaredColumnsRefused); overlayErr != nil {
+	if overlayErr := dialectkit.OverlayViewColumnNames(viewAnalysis, columnNames, ast.UndeclaredColumnsRefused); overlayErr != nil {
 		err := p.syntaxErrorAt(overlayErr.Error())
 		p.recordSyntaxError(err)
 		return err
@@ -298,7 +317,7 @@ func (p *parser) skipOrReplace() {
 //
 // Returns bool which is true when OR REPLACE was consumed.
 func (p *parser) matchOrReplace() bool {
-	if !p.createOrReplace || !p.IsKeyword("OR") || !p.Peek().IsKeyword(tokenIdentifier, "REPLACE") {
+	if !p.CreateOrReplace || !p.IsKeyword("OR") || !p.Peek().IsKeyword(tokenIdentifier, "REPLACE") {
 		return false
 	}
 	p.Advance()
@@ -344,17 +363,20 @@ func (p *parser) skipDefinerClause() {
 // parseDropView parses a DROP VIEW statement, which may name several views, and the
 // RESTRICT or CASCADE after them.
 //
-// Returns *ast.CatalogueMutation which drops the first view, carrying a drop of each
-// other view as an additional mutation, each marked IF EXISTS when the statement says so.
+// Returns *ast.SchemaChange which drops the first view, carrying a drop of each other
+// view as an additional mutation, each marked IF EXISTS when the statement says so.
 // Returns error when the statement is malformed.
-func (p *parser) parseDropView() (*ast.CatalogueMutation, error) {
+func (p *parser) parseDropView() (*ast.SchemaChange, error) {
 	if err := p.expectKeywordSequence(keywordDROP, "VIEW"); err != nil {
 		return nil, err
 	}
 
-	ifExists := p.matchIfExists()
+	ifExists, err := p.MatchIfExists()
+	if err != nil {
+		return nil, err
+	}
 
-	drops, err := p.parseDroppedNames(ast.MutationDropView, ifExists)
+	drops, err := p.parseDroppedNames(ast.NewDropView, ifExists)
 	if err != nil {
 		return nil, err
 	}
@@ -367,47 +389,64 @@ func (p *parser) parseDropView() (*ast.CatalogueMutation, error) {
 // parseCreateSequence parses a MariaDB CREATE SEQUENCE statement, passing over its
 // options. A dialect without sequences records nothing.
 //
-// Returns *ast.CatalogueMutation which creates the sequence, or nil without sequences.
+// Returns *ast.SchemaChange which creates the sequence, or nil without sequences.
 // Returns error when the sequence's name is malformed.
-func (p *parser) parseCreateSequence() (*ast.CatalogueMutation, error) {
-	if !p.sequences {
+func (p *parser) parseCreateSequence() (*ast.SchemaChange, error) {
+	if !p.Sequences {
 		p.Position = len(p.Tokens)
 		return nil, nil
 	}
+	replaces := false
 	for !p.AtEnd() && !p.MatchKeyword(keywordSEQUENCE) {
+		replaces = replaces || p.IsKeyword("REPLACE")
 		p.Advance()
 	}
-	ifNotExists := p.matchIfNotExists()
+	ifNotExists, err := p.MatchIfNotExists()
+	if err != nil {
+		return nil, err
+	}
 	schema, name, nameError := p.parseSchemaQualifiedName()
 	if nameError != nil {
 		return nil, nameError
 	}
 	p.Position = len(p.Tokens)
-	return ast.NewCatalogueMutation(ast.MutationCreateSequence, schema, "", ast.WithSequence(name), ast.WithIfNotExists(ifNotExists)), nil
+	return ast.NewSchemaChange(&ast.CreateSequence{
+		Sequence:    sqlmodel.TableName{Schema: schema, Name: name},
+		IfNotExists: ifNotExists,
+		Replaces:    replaces,
+		Owner:       sqlmodel.ColumnOrigin{},
+		Columns:     nil,
+	}), nil
 }
 
 // parseDropSequence parses a MariaDB DROP SEQUENCE statement, which may name several
 // sequences. A dialect without sequences records nothing.
 //
-// Returns *ast.CatalogueMutation which drops the first sequence, carrying a drop of each
-// other one as an additional mutation, or nil without sequences.
+// Returns *ast.SchemaChange which drops the first sequence, carrying a drop of each other
+// one as an additional mutation, or nil without sequences.
 // Returns error when a name is malformed.
-func (p *parser) parseDropSequence() (*ast.CatalogueMutation, error) {
-	if !p.sequences {
+func (p *parser) parseDropSequence() (*ast.SchemaChange, error) {
+	if !p.Sequences {
 		p.Position = len(p.Tokens)
 		return nil, nil
 	}
 	for !p.AtEnd() && !p.MatchKeyword(keywordSEQUENCE) {
 		p.Advance()
 	}
-	ifExists := p.matchIfExists()
-	var drops []*ast.CatalogueMutation
+	ifExists, err := p.MatchIfExists()
+	if err != nil {
+		return nil, err
+	}
+	var drops []*ast.SchemaChange
 	for {
 		schema, name, nameError := p.parseSchemaQualifiedName()
 		if nameError != nil {
 			return nil, nameError
 		}
-		drops = append(drops, ast.NewCatalogueMutation(ast.MutationDropSequence, schema, "", ast.WithSequence(name), ast.WithIfExists(ifExists)))
+		drops = append(drops, ast.NewSchemaChange(&ast.DropSequence{
+			Sequence:  sqlmodel.TableName{Schema: schema, Name: name},
+			DropGuard: ast.DropGuard{IfExists: ifExists},
+		}))
 		if p.Current().Kind != tokenComma {
 			return collectAlterTableActions(drops), nil
 		}
@@ -418,19 +457,20 @@ func (p *parser) parseDropSequence() (*ast.CatalogueMutation, error) {
 // parseDroppedNames parses the comma-separated names a DROP TABLE or DROP VIEW statement
 // drops, giving a drop of each.
 //
-// Takes kind (ast.MutationKind) which is the drop each name makes.
+// Takes drop (func(sqlmodel.TableName, bool) *ast.SchemaChange) which builds a DROP
+// mutation for each qualified name.
 // Takes ifExists (bool) which is true when the statement says IF EXISTS.
 //
-// Returns []*ast.CatalogueMutation which holds one drop per name, in order.
+// Returns []*ast.SchemaChange which holds one drop per name, in order.
 // Returns error when a name is malformed.
-func (p *parser) parseDroppedNames(kind ast.MutationKind, ifExists bool) ([]*ast.CatalogueMutation, error) {
-	var drops []*ast.CatalogueMutation
+func (p *parser) parseDroppedNames(drop func(sqlmodel.TableName, bool) *ast.SchemaChange, ifExists bool) ([]*ast.SchemaChange, error) {
+	var drops []*ast.SchemaChange
 	for {
 		schema, name, nameError := p.parseSchemaQualifiedName()
 		if nameError != nil {
 			return nil, nameError
 		}
-		drops = append(drops, ast.NewCatalogueMutation(kind, schema, name, ast.WithIfExists(ifExists)))
+		drops = append(drops, drop(sqlmodel.TableName{Schema: schema, Name: name}, ifExists))
 		if p.Current().Kind != tokenComma {
 			return drops, nil
 		}
@@ -443,9 +483,9 @@ func (p *parser) parseDroppedNames(kind ast.MutationKind, ifExists bool) ([]*ast
 // Takes kind (statementKind) which selects between the CREATE and DROP trigger entry
 // points.
 //
-// Returns *ast.CatalogueMutation which describes the trigger mutation.
+// Returns *ast.SchemaChange which describes the trigger mutation.
 // Returns error when the statement is malformed.
-func (p *parser) parseCreateOrDropTrigger(kind statementKind) (*ast.CatalogueMutation, error) {
+func (p *parser) parseCreateOrDropTrigger(kind statementKind) (*ast.SchemaChange, error) {
 	if kind == statementKindCreateTrigger {
 		return p.parseCreateTrigger()
 	}
@@ -455,9 +495,9 @@ func (p *parser) parseCreateOrDropTrigger(kind statementKind) (*ast.CatalogueMut
 // parseCreateTrigger parses a CREATE TRIGGER statement up to the table it is on. The
 // trigger's body, which runs to the end of the statement, is not read.
 //
-// Returns *ast.CatalogueMutation which describes the new trigger.
+// Returns *ast.SchemaChange which describes the new trigger.
 // Returns error when the statement is malformed, including when ON names no table.
-func (p *parser) parseCreateTrigger() (*ast.CatalogueMutation, error) {
+func (p *parser) parseCreateTrigger() (*ast.SchemaChange, error) {
 	if _, err := p.ExpectKeyword(keywordCREATE); err != nil {
 		return nil, err
 	}
@@ -471,7 +511,9 @@ func (p *parser) parseCreateTrigger() (*ast.CatalogueMutation, error) {
 		return nil, err
 	}
 
-	p.matchIfNotExists()
+	if _, err := p.MatchIfNotExists(); err != nil {
+		return nil, err
+	}
 
 	triggerName, nameError := p.parseIdentifierOrKeyword()
 	if nameError != nil {
@@ -485,52 +527,51 @@ func (p *parser) parseCreateTrigger() (*ast.CatalogueMutation, error) {
 	if _, err := p.ExpectKeyword(keywordON); err != nil {
 		return nil, err
 	}
-	_, tableName, tableError := p.parseSchemaQualifiedName()
+	tableSchema, tableName, tableError := p.parseSchemaQualifiedName()
 	if tableError != nil {
 		return nil, tableError
 	}
 
 	p.Position = len(p.Tokens)
 
-	return ast.NewCatalogueMutation(
-		ast.MutationCreateTrigger,
-		"",
-		tableName,
-		ast.WithTriggerName(triggerName),
-	), nil
+	return ast.NewSchemaChange(&ast.CreateTrigger{
+		Trigger: sqlmodel.TableName{Name: triggerName, Schema: ""},
+		Table:   sqlmodel.TableName{Schema: tableSchema, Name: tableName},
+	}), nil
 }
 
 // parseDropTrigger parses the body of a DROP TRIGGER statement.
 //
-// Returns *ast.CatalogueMutation which describes the trigger to drop, marked IF EXISTS
-// when the statement says so.
+// Returns *ast.SchemaChange which describes the trigger to drop, marked IF EXISTS when
+// the statement says so.
 // Returns error when the statement is malformed.
-func (p *parser) parseDropTrigger() (*ast.CatalogueMutation, error) {
+func (p *parser) parseDropTrigger() (*ast.SchemaChange, error) {
 	if err := p.expectKeywordSequence(keywordDROP, "TRIGGER"); err != nil {
 		return nil, err
 	}
 
-	ifExists := p.matchIfExists()
+	ifExists, err := p.MatchIfExists()
+	if err != nil {
+		return nil, err
+	}
 
-	_, triggerName, nameError := p.parseSchemaQualifiedName()
+	triggerSchema, triggerName, nameError := p.parseSchemaQualifiedName()
 	if nameError != nil {
 		return nil, nameError
 	}
 
-	return ast.NewCatalogueMutation(
-		ast.MutationDropTrigger,
-		"",
-		"",
-		ast.WithTriggerName(triggerName),
-		ast.WithIfExists(ifExists),
-	), nil
+	return ast.NewSchemaChange(&ast.DropTrigger{
+		Trigger:   sqlmodel.TableName{Schema: triggerSchema, Name: triggerName},
+		DropGuard: ast.DropGuard{IfExists: ifExists},
+		Table:     sqlmodel.TableName{},
+	}), nil
 }
 
 // parseCreateDatabase parses a CREATE DATABASE/SCHEMA statement.
 //
-// Returns *ast.CatalogueMutation which describes the new schema.
+// Returns *ast.SchemaChange which describes the new schema.
 // Returns error when the statement is malformed.
-func (p *parser) parseCreateDatabase() (*ast.CatalogueMutation, error) {
+func (p *parser) parseCreateDatabase() (*ast.SchemaChange, error) {
 	if _, err := p.ExpectKeyword(keywordCREATE); err != nil {
 		return nil, err
 	}
@@ -539,7 +580,9 @@ func (p *parser) parseCreateDatabase() (*ast.CatalogueMutation, error) {
 		return nil, expectError
 	}
 
-	p.matchIfNotExists()
+	if _, err := p.MatchIfNotExists(); err != nil {
+		return nil, err
+	}
 
 	databaseName, nameError := p.parseIdentifierOrKeyword()
 	if nameError != nil {
@@ -550,19 +593,23 @@ func (p *parser) parseCreateDatabase() (*ast.CatalogueMutation, error) {
 		return nil, err
 	}
 
-	created := ast.NewCatalogueMutation(ast.MutationCreateSchema, databaseName, "")
+	created := ast.NewSchemaChange(&ast.CreateSchema{Name: databaseName, Cluster: "", Engine: "", Comment: ""})
 	if replace {
-		return replacing(ast.NewCatalogueMutation(ast.MutationDropSchema, databaseName, ""), created), nil
+		return replacing(ast.NewSchemaChange(&ast.DropSchema{
+			Name:      databaseName,
+			DropGuard: ast.DropGuard{IfExists: true},
+			Cluster:   "",
+		}), created), nil
 	}
 	return created, nil
 }
 
 // parseDropDatabase parses a DROP DATABASE/SCHEMA statement.
 //
-// Returns *ast.CatalogueMutation which describes the schema to drop, marked IF EXISTS
-// when the statement says so.
+// Returns *ast.SchemaChange which describes the schema to drop, marked IF EXISTS when the
+// statement says so.
 // Returns error when the statement is malformed.
-func (p *parser) parseDropDatabase() (*ast.CatalogueMutation, error) {
+func (p *parser) parseDropDatabase() (*ast.SchemaChange, error) {
 	if _, err := p.ExpectKeyword(keywordDROP); err != nil {
 		return nil, err
 	}
@@ -570,19 +617,22 @@ func (p *parser) parseDropDatabase() (*ast.CatalogueMutation, error) {
 		return nil, expectError
 	}
 
-	ifExists := p.matchIfExists()
+	ifExists, err := p.MatchIfExists()
+	if err != nil {
+		return nil, err
+	}
 
 	databaseName, nameError := p.parseIdentifierOrKeyword()
 	if nameError != nil {
 		return nil, nameError
 	}
 
-	return ast.NewCatalogueMutation(ast.MutationDropSchema, databaseName, "", ast.WithIfExists(ifExists)), nil
+	return ast.NewSchemaChange(&ast.DropSchema{Name: databaseName, DropGuard: ast.DropGuard{IfExists: ifExists}, Cluster: ""}), nil
 }
 
-// parseDatabaseOptions consumes the options of CREATE DATABASE: CHARACTER SET or CHARSET,
-// COLLATE, ENCRYPTION and MariaDB's COMMENT, each written with or without DEFAULT before
-// it and an '=' before its value.
+// parseDatabaseOptions consumes the options of CREATE DATABASE. These are CHARACTER SET
+// or CHARSET, COLLATE, ENCRYPTION and MariaDB's COMMENT, each written with or without
+// DEFAULT before it and an '=' before its value.
 //
 // Returns error when an option names no value.
 func (p *parser) parseDatabaseOptions() error {
@@ -604,9 +654,9 @@ func (p *parser) parseDatabaseOptions() error {
 	}
 }
 
-// skipIndexStatementOptions consumes the options that may follow the key parts of CREATE
-// INDEX: the index options skipIndexOptions reads, and the ALGORITHM, LOCK, WAIT and
-// NOWAIT options skipOnlineDDLOptions reads, in any order.
+// skipIndexStatementOptions consumes, in any order, the options that may follow the key
+// parts of CREATE INDEX. These are the index options skipIndexOptions reads and the
+// ALGORITHM, LOCK, WAIT and NOWAIT options skipOnlineDDLOptions reads.
 //
 // Returns error when an option names no value.
 func (p *parser) skipIndexStatementOptions() error {
@@ -651,10 +701,9 @@ func (p *parser) skipOnlineDDLOptions() error {
 // Takes schema (string) which is the schema name of the target table.
 // Takes tableName (string) which is the target table name.
 //
-// Returns *ast.CatalogueMutation which records a default change, or nil for any other
-// action.
+// Returns *ast.SchemaChange which records a default change, or nil for any other action.
 // Returns error when the column name is missing or the action is malformed.
-func (p *parser) parseAlterTableAlterColumn(schema, tableName string) (*ast.CatalogueMutation, error) {
+func (p *parser) parseAlterTableAlterColumn(schema, tableName string) (*ast.SchemaChange, error) {
 	if p.IsKeyword(keywordINDEX, keywordCHECK, keywordCONSTRAINT) {
 		return nil, p.skipAlterTableMiscAction()
 	}
@@ -670,13 +719,13 @@ func (p *parser) parseAlterTableAlterColumn(schema, tableName string) (*ast.Cata
 	if err := p.skipAlterTableMiscAction(); err != nil {
 		return nil, err
 	}
-	return ast.NewCatalogueMutation(
-		ast.MutationAlterTableAlterColumn,
-		schema,
-		tableName,
-		ast.WithColumnName(columnName),
-		ast.WithColumnDefault(present),
-	), nil
+	return ast.NewSchemaChange(&ast.AlterColumn{
+		AlterTableTarget: ast.AlterTable(schema, tableName),
+		Column:           columnName,
+		Action:           ast.SetDefault(present),
+		Placement:        ast.Placement{},
+		IfColumnExists:   false,
+	}), nil
 }
 
 // changesColumnDefault reports whether the action ahead is SET DEFAULT or DROP DEFAULT.
@@ -694,10 +743,12 @@ func (p *parser) changesColumnDefault(verb string) bool {
 // Takes schema (string) which is the schema name of the target table.
 // Takes tableName (string) which is the target table name.
 //
-// Returns *ast.CatalogueMutation which drops the named constraint.
+// Returns *ast.SchemaChange which drops the named constraint.
 // Returns error when the name is missing.
-func (p *parser) parseDroppedConstraint(schema, tableName string) (*ast.CatalogueMutation, error) {
-	p.matchIfExists()
+func (p *parser) parseDroppedConstraint(schema, tableName string) (*ast.SchemaChange, error) {
+	if _, err := p.MatchIfExists(); err != nil {
+		return nil, err
+	}
 	constraintName, nameError := p.parseIdentifierOrKeyword()
 	if nameError != nil {
 		return nil, nameError
@@ -705,12 +756,13 @@ func (p *parser) parseDroppedConstraint(schema, tableName string) (*ast.Catalogu
 	if strings.EqualFold(constraintName, primaryKeyName) {
 		return droppedPrimaryKey(schema, tableName), nil
 	}
-	return ast.NewCatalogueMutation(
-		ast.MutationAlterTableDropConstraint,
-		schema,
-		tableName,
-		ast.WithConstraintName(constraintName),
-	), nil
+	return ast.NewSchemaChange(&ast.DropConstraint{
+		AlterTableTarget:   ast.AlterTable(schema, tableName),
+		Name:               constraintName,
+		PrimaryKey:         false,
+		IfConstraintExists: false,
+		Cascade:            false,
+	}), nil
 }
 
 // droppedPrimaryKey drops a table's primary key, as DROP PRIMARY KEY does and dropping
@@ -719,23 +771,26 @@ func (p *parser) parseDroppedConstraint(schema, tableName string) (*ast.Catalogu
 // Takes schema (string) which is the schema name of the target table.
 // Takes tableName (string) which is the target table name.
 //
-// Returns *ast.CatalogueMutation which drops the key.
-func droppedPrimaryKey(schema, tableName string) *ast.CatalogueMutation {
-	mutation := ast.NewCatalogueMutation(ast.MutationAlterTableDropConstraint, schema, tableName)
-	mutation.DropsPrimaryKey = true
-	return mutation
+// Returns *ast.SchemaChange which drops the key.
+func droppedPrimaryKey(schema, tableName string) *ast.SchemaChange {
+	return ast.NewSchemaChange(&ast.DropConstraint{
+		AlterTableTarget:   ast.AlterTable(schema, tableName),
+		PrimaryKey:         true,
+		Name:               "",
+		IfConstraintExists: false,
+		Cascade:            false,
+	})
 }
 
-// replacing returns the mutations a CREATE OR REPLACE makes: the drop of the object the
-// statement names, then the creation and anything it carries.
+// replacing returns the mutations a CREATE OR REPLACE makes. That is the drop of the
+// object the statement names, followed by the creation and anything it carries.
 //
-// Takes drop (*ast.CatalogueMutation) which drops the object of the same name.
-// Takes created (*ast.CatalogueMutation) which creates the new one.
+// Takes drop (*ast.SchemaChange) which drops the object of the same name.
+// Takes created (*ast.SchemaChange) which creates the new one.
 //
-// Returns *ast.CatalogueMutation which is the drop, carrying the creation.
-func replacing(drop, created *ast.CatalogueMutation) *ast.CatalogueMutation {
-	drop.IfExists = true
-	drop.AdditionalMutations = append([]*ast.CatalogueMutation{created}, created.AdditionalMutations...)
+// Returns *ast.SchemaChange which is the drop, carrying the creation.
+func replacing(drop, created *ast.SchemaChange) *ast.SchemaChange {
+	drop.AdditionalMutations = append([]*ast.SchemaChange{created}, created.AdditionalMutations...)
 	created.AdditionalMutations = nil
 	return drop
 }
@@ -775,4 +830,55 @@ func opensTableStatement(tokens []token) bool {
 		}
 	}
 	return false
+}
+
+// parseAlterTableOptions reads an ALTER TABLE action the catalogue records only in part,
+// such as table options like ENGINE=InnoDB COMMENT='...' or ALGORITHM = INPLACE, up to
+// the next comma. A COMMENT among them gives the table its comment.
+//
+// Takes schema (string) which is the schema name of the target table.
+// Takes tableName (string) which is the target table name.
+//
+// Returns *ast.SchemaChange which sets the table's comment, or nil when the action gives
+// none.
+// Returns error when a parenthesised group in the action is unmatched.
+func (p *parser) parseAlterTableOptions(schema, tableName string) (*ast.SchemaChange, error) {
+	var mutation *ast.SchemaChange
+	for !p.AtEnd() && p.Current().Kind != tokenComma &&
+		p.Current().Kind != tokenSemicolon && p.Current().Kind != tokenEOF {
+		if p.Current().Kind == tokenLeftParen {
+			if err := p.skipParenthesised(); err != nil {
+				return nil, err
+			}
+			continue
+		}
+		if p.IsKeyword(keywordCOMMENT) && p.opensCommentOption() {
+			mutation = ast.NewSchemaChange(&ast.Comment{
+				Object:              sqlmodel.TableName{Schema: schema, Name: tableName},
+				On:                  ast.ObjectKindTable,
+				Text:                p.commentOptionValue(),
+				ClusterClause:       ast.ClusterClause{},
+				Column:              "",
+				RequireObject:       false,
+				ArrayType:           false,
+				SchemaQualifiedType: false,
+				BuiltinType:         nil,
+				IfColumnExists:      false,
+			})
+		}
+		p.Advance()
+	}
+	return mutation, nil
+}
+
+// opensCommentOption reports whether the COMMENT at the current token is followed by a
+// string, written with or without an '=' before it, as a COMMENT table option is.
+//
+// Returns bool which is true when a string follows.
+func (p *parser) opensCommentOption() bool {
+	value := p.Peek()
+	if value.Kind == tokenOperator && value.Value == operatorEquals {
+		value = p.PeekAt(2)
+	}
+	return value.Kind == tokenString
 }

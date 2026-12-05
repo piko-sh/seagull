@@ -18,10 +18,14 @@
 
 package martian
 
-import "seagull.sh/seagull/internal/dialect/ast"
+import (
+	"strconv"
 
-// parseSelect parses SELECT items FROM table-or-call [WHERE condition] [ORDER BY
-// entries].
+	"seagull.sh/seagull/internal/dialect/ast"
+)
+
+// parseSelect parses SELECT items FROM table-or-call [WHERE condition] [ORDER BY entries]
+// [OFFSET count ROWS] [FETCH NEXT count ROWS ONLY].
 //
 // Returns *selectStatement which is the parsed statement.
 // Returns error when the statement is malformed.
@@ -29,6 +33,8 @@ func (p *parser) parseSelect() (*selectStatement, error) {
 	p.advance()
 	selected := &selectStatement{
 		where:         nil,
+		pagination:    nil,
+		orderByPlace:  0,
 		from:          tableReference{},
 		items:         nil,
 		orderBy:       nil,
@@ -62,11 +68,80 @@ func (p *parser) parseSelect() (*selectStatement, error) {
 	if selected.where, selected.whereClause, err = p.parseOptionalWhere(); err != nil {
 		return nil, err
 	}
-	selected.orderBy, selected.orderByClause, err = p.parseOptionalOrderBy()
+	selected.orderByPlace = p.previousEnd()
+	if selected.orderBy, selected.orderByClause, err = p.parseOptionalOrderBy(); err != nil {
+		return nil, err
+	}
+	selected.pagination, err = p.parsePagination()
 	return selected, err
 }
 
-// parseSelectItem parses one SELECT list item: * or an expression with an optional alias.
+// parsePagination parses OFFSET count ROWS and FETCH NEXT count ROWS ONLY.
+//
+// Each clause may stand alone. When both occur OFFSET precedes FETCH.
+//
+// Returns *paginationClause which is nil when neither clause is present.
+// Returns error when a clause is malformed.
+func (p *parser) parsePagination() (*paginationClause, error) {
+	start := p.current().offset
+	var pagination paginationClause
+	if p.acceptKeyword(keywordOffset) {
+		offset, err := p.parseRowCount()
+		if err != nil {
+			return nil, err
+		}
+		pagination.offset = offset
+	}
+	if p.acceptKeyword(keywordFetch) {
+		if err := p.expectKeyword("NEXT"); err != nil {
+			return nil, err
+		}
+		limit, err := p.parseRowCount()
+		if err != nil {
+			return nil, err
+		}
+		pagination.limit = limit
+		if err := p.expectKeyword("ONLY"); err != nil {
+			return nil, err
+		}
+	}
+	if !pagination.offset.span.Known() && !pagination.limit.span.Known() {
+		return nil, nil
+	}
+	pagination.span = p.spanFrom(start)
+	return &pagination, nil
+}
+
+// parseRowCount reads a nonnegative integer or @pN placeholder followed by ROWS.
+//
+// Returns rowCount which holds the literal or parameter number and its span.
+// Returns error when the count is not an integer or placeholder, or ROWS is missing.
+func (p *parser) parseRowCount() (rowCount, error) {
+	current := p.current()
+	var count rowCount
+	switch current.kind {
+	case tokenNumber:
+		value, err := strconv.ParseUint(current.value, 10, 64)
+		if err != nil {
+			return count, p.unexpected("a nonnegative integer row count")
+		}
+		count.literal = value
+	case tokenPlaceholder:
+		number, err := strconv.Atoi(current.value)
+		if err != nil {
+			return count, err
+		}
+		count.parameter = number
+	default:
+		return count, p.unexpected("a row count or parameter")
+	}
+	p.advance()
+	count.span = p.spanFrom(current.offset)
+	return count, p.expectKeyword("ROWS")
+}
+
+// parseSelectItem parses one SELECT list item, either * or an expression with an optional
+// alias.
 //
 // Returns selectItem which is the parsed item.
 // Returns error when the item is malformed.

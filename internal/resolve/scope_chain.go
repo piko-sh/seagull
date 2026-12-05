@@ -20,6 +20,7 @@ package resolve
 
 import (
 	"cmp"
+	"errors"
 	"maps"
 	"slices"
 
@@ -31,11 +32,11 @@ import (
 )
 
 const (
-	// maxScopeChainDepth caps how many scopes a lookup visits: the scope it starts in and
-	// those enclosing it.
+	// maxScopeChainDepth caps how many scopes a lookup visits, counting the scope it starts
+	// in and those enclosing it.
 	//
 	// Each nested query adds one scope. The cap allows a lookup from the deepest permitted
-	// query to reach the outermost scope; query nesting itself is bounded by
+	// query to reach the outermost scope. Query nesting itself is bounded by
 	// MaxExpressionResolveDepth.
 	maxScopeChainDepth = MaxExpressionResolveDepth + 1
 
@@ -57,10 +58,13 @@ const (
 //
 // A ScopeChain is not safe for concurrent use.
 type ScopeChain struct {
+	// windowFrames records which of this query's named windows retain the current row.
+	windowFrames map[string]bool
+
 	// parent holds the enclosing scope for correlated subqueries.
 	parent *ScopeChain
 
-	// suggestions counts the suggestions the scopes of the chain may still work out; every
+	// suggestions counts the suggestions the scopes of the chain may still work out. Every
 	// scope of a chain shares the root's.
 	suggestions *suggestionBudget
 
@@ -74,28 +78,28 @@ type ScopeChain struct {
 	registered map[string]int
 
 	// fromOrder holds the keys of the relations in the order the FROM clause lists them,
-	// when the dialect recorded it; it takes precedence over the registration order.
+	// when the dialect recorded it. It takes precedence over the registration order.
 	fromOrder []string
 
 	// fromPositions maps each key of fromOrder to its first place there.
 	fromPositions map[string]int
 
-	// ordered caches the relations in the order OrderedTables gives them; it is cleared
+	// ordered caches the relations in the order OrderedTables gives them. It is cleared
 	// whenever a relation is registered or the FROM order is set.
 	ordered []*ScopedTable
 
-	// cteOrder caches the keys of CTEs in sorted order; it is rebuilt when a CTE is added.
+	// cteOrder caches the keys of CTEs in sorted order and is rebuilt when a CTE is added.
 	cteOrder []string
 
 	// using maps the key of each relation joined with a USING clause or a NATURAL join to
 	// the columns the join merges.
 	using map[string]*ast.JoinUsing
 
-	// hidden maps the key of each relation to its hidden columns: columns a query can name
-	// but that are not part of the relation's row, so a star leaves them out.
+	// hidden maps the key of each relation to its hidden columns, which are columns a query
+	// can name but that are not part of the relation's row, so a star leaves them out.
 	hidden map[string][]ast.ScopedColumn
 
-	// joined caches the row the scope's relations produce; it is cleared whenever a relation
+	// joined caches the row the scope's relations produce. It is cleared whenever a relation
 	// is registered or its join changes.
 	joined *joinedRow
 
@@ -104,7 +108,7 @@ type ScopeChain struct {
 	CTEs map[string]*ResolvedCTE
 
 	// declaredColumns holds the columns the query declares for a source whose columns are
-	// known only when the query runs, such as a file a table function reads; the first such
+	// known only when the query runs, such as a file a table function reads. The first such
 	// source registered in the scope takes them.
 	declaredColumns []ast.ScopedColumn
 
@@ -114,11 +118,11 @@ type ScopeChain struct {
 
 	// selectList holds, while the scope's select list is resolved and where the dialect has
 	// lateral column aliases, the items resolved so far, which a later item may name by
-	// alias; nil otherwise.
+	// alias, and nil otherwise.
 	selectList *selectListAliases
 
 	// aliasOperands holds the aliased items of the scope's resolved select list, which an
-	// expression of a clause the dialect lists in Info.SelectAliasOperands may name; nil
+	// expression of a clause the dialect lists in Info.SelectAliasOperands may name, and nil
 	// where it lists none.
 	aliasOperands []selectListItem
 
@@ -127,14 +131,18 @@ type ScopeChain struct {
 	rules ScopeRules
 
 	// nulling is the latest place in FROM order of a registered relation whose join leaves
-	// the relations before it without a row, as a RIGHT or FULL join does; its position is
+	// the relations before it without a row, as a RIGHT or FULL join does. Its position is
 	// -1 when no such relation is registered.
 	nulling relationPlace
 
-	// depth is the number of scopes enclosing this one: the nesting depth of the query the
-	// scope belongs to, which every walk into a nested query continues from, so the queries
-	// of one statement share one nesting budget.
+	// depth is the number of scopes enclosing this one, which is the nesting depth of the
+	// query the scope belongs to. Every walk into a nested query continues from it, so the
+	// queries of one statement share one nesting budget.
 	depth int
+
+	// relationVisits counts the relations the cached ordering and joined row are rebuilt
+	// over and the outer-join passes visit, so tests can hold them to linear work.
+	relationVisits int
 
 	// kind holds the scope kind (query, CTE, subquery or parameter).
 	kind ScopeKind
@@ -192,8 +200,10 @@ func newScopeChain(kind ScopeKind, parent *ScopeChain, rules ScopeRules) *ScopeC
 	}
 	return &ScopeChain{
 		parent:           parent,
+		windowFrames:     nil,
 		suggestions:      suggestions,
 		depth:            depth,
+		relationVisits:   0,
 		Tables:           make(map[string]*ScopedTable),
 		order:            nil,
 		registered:       make(map[string]int),
@@ -285,35 +295,45 @@ func (s *ScopeChain) AddTable(
 		alias = table.Name
 	}
 
+	relation := sqlmodel.TableName{Schema: cmp.Or(catalogueTable.Schema, table.Schema), Name: cmp.Or(catalogueTable.Name, table.Name)}
 	columns := make([]ast.ScopedColumn, 0, len(catalogueTable.Columns))
+	var own []ast.ScopedColumn
 	var hidden []ast.ScopedColumn
+	padded := joinKind.Nullable.Includes(ast.JoinSideRight)
 	for index := range catalogueTable.Columns {
-		nullable := catalogueTable.Columns[index].Nullable
-		if joinKind.Nullable.Includes(ast.JoinSideRight) {
-			nullable = true
+		if catalogueTable.Columns[index].WriteOnly {
+			continue
 		}
 		column := ast.ScopedColumn{
+			Origin:   sqlmodel.ColumnOrigin{Table: relation, Column: catalogueTable.Columns[index].Name},
 			Name:     catalogueTable.Columns[index].Name,
 			SQLType:  arrayWrappedSQLType(&catalogueTable.Columns[index]),
-			Nullable: nullable,
+			Nullable: catalogueTable.Columns[index].Nullable || padded,
 		}
 		if catalogueTable.Columns[index].Hidden {
 			hidden = append(hidden, column)
 			continue
 		}
 		columns = append(columns, column)
+		if padded {
+			column.Nullable = catalogueTable.Columns[index].Nullable
+			own = append(own, column)
+		}
 	}
 
 	s.registerTable(alias, &ScopedTable{
-		Schema:         table.Schema,
-		Name:           table.Name,
-		Alias:          alias,
-		Columns:        columns,
-		CatalogueTable: catalogueTable,
-		Function:       false,
-		JoinKind:       joinKind,
-		IsWithoutRowID: catalogueTable.IsWithoutRowID,
-		nullExtended:   false,
+		columnsReason:      catalogueTable.ColumnsReason,
+		Schema:             table.Schema,
+		Name:               table.Name,
+		Alias:              alias,
+		Columns:            columns,
+		CatalogueTable:     catalogueTable,
+		Function:           false,
+		JoinKind:           joinKind,
+		IsWithoutRowID:     catalogueTable.IsWithoutRowID,
+		nullExtended:       false,
+		ownColumns:         own,
+		FunctionResultType: nil,
 	})
 	s.hidden[s.Key(alias)] = hidden
 }
@@ -323,12 +343,17 @@ func (s *ScopeChain) AddTable(
 // Takes name (string) which specifies the CTE name as declared in the WITH clause.
 // Takes columns ([]ast.ScopedColumn) which specifies the resolved output columns of the
 // CTE.
-func (s *ScopeChain) AddCTE(name string, columns []ast.ScopedColumn) {
-	s.CTEs[s.Key(name)] = &ResolvedCTE{
-		name:    name,
-		columns: columns,
+//
+// Returns *ResolvedCTE which is the registered definition.
+func (s *ScopeChain) AddCTE(name string, columns []ast.ScopedColumn) *ResolvedCTE {
+	cte := &ResolvedCTE{
+		columnsReason: "",
+		name:          name,
+		columns:       columns,
 	}
+	s.CTEs[s.Key(name)] = cte
 	s.cteOrder = nil
+	return cte
 }
 
 // AddCTEAsTable registers a CTE referenced from a FROM or JOIN clause as a scoped table
@@ -338,34 +363,37 @@ func (s *ScopeChain) AddCTE(name string, columns []ast.ScopedColumn) {
 // referenced CTEs participate in column lookup and ambiguity detection alongside the
 // other relations of the FROM clause.
 //
-// Takes alias (string) which specifies the alias the CTE was referenced under, or the
-// CTE's own name when no AS clause was used.
-// Takes columns ([]ast.ScopedColumn) which specifies the resolved output columns of the
-// CTE.
-// Takes joinKind (ast.JoinKind) which specifies the join kind so nullability propagates
-// correctly when the CTE participates in an outer JOIN.
-//
 // The supplied columns are copied into a separate slice so outer-join nullability can
 // change the registered columns without changing the CTE definition's columns. Nested
 // SQLType data remains shared.
-func (s *ScopeChain) AddCTEAsTable(alias string, columns []ast.ScopedColumn, joinKind ast.JoinKind) {
-	scoped := make([]ast.ScopedColumn, len(columns))
-	copy(scoped, columns)
+//
+// Takes alias (string) which specifies the alias the CTE was referenced under, or the
+// CTE's own name when no AS clause was used.
+// Takes cte (*ResolvedCTE) which provides the projected columns.
+// Takes joinKind (ast.JoinKind) which specifies the join kind so nullability propagates
+// correctly when the CTE participates in an outer JOIN.
+func (s *ScopeChain) AddCTEAsTable(alias string, cte *ResolvedCTE, joinKind ast.JoinKind) {
+	scoped := slices.Clone(cte.columns)
+	var own []ast.ScopedColumn
 	if joinKind.Nullable.Includes(ast.JoinSideRight) {
+		own = cte.columns
 		for index := range scoped {
 			scoped[index].Nullable = true
 		}
 	}
 	s.registerTable(alias, &ScopedTable{
-		Name:           alias,
-		Alias:          alias,
-		Columns:        scoped,
-		CatalogueTable: nil,
-		Function:       false,
-		JoinKind:       joinKind,
-		Schema:         "",
-		IsWithoutRowID: false,
-		nullExtended:   false,
+		Name:               alias,
+		Alias:              alias,
+		Columns:            scoped,
+		CatalogueTable:     nil,
+		Function:           false,
+		JoinKind:           joinKind,
+		Schema:             "",
+		IsWithoutRowID:     false,
+		nullExtended:       false,
+		columnsReason:      cte.columnsReason,
+		ownColumns:         own,
+		FunctionResultType: nil,
 	})
 }
 
@@ -375,30 +403,39 @@ func (s *ScopeChain) AddCTEAsTable(alias string, columns []ast.ScopedColumn, joi
 //
 // Takes reference (DerivedTableReference) which specifies the derived table alias,
 // columns, and join kind.
-func (s *ScopeChain) AddDerivedTable(reference DerivedTableReference) {
+//
+// Returns *ScopedTable which is the registered relation.
+func (s *ScopeChain) AddDerivedTable(reference DerivedTableReference) *ScopedTable {
 	columns := reference.Columns
+	var own []ast.ScopedColumn
 	if reference.JoinKind.Nullable.Includes(ast.JoinSideRight) {
+		own = reference.Columns
 		columns = make([]ast.ScopedColumn, len(reference.Columns))
 		copy(columns, reference.Columns)
 		for index := range columns {
 			columns[index].Nullable = true
 		}
 	}
-	s.registerTable(reference.Alias, &ScopedTable{
-		Alias:          reference.Alias,
-		Columns:        columns,
-		CatalogueTable: nil,
-		Function:       reference.Source == DerivedSourceTableFunction,
-		JoinKind:       reference.JoinKind,
-		Schema:         "",
-		Name:           "",
-		IsWithoutRowID: false,
-		nullExtended:   false,
-	})
+	scoped := &ScopedTable{
+		Alias:              reference.Alias,
+		Columns:            columns,
+		CatalogueTable:     nil,
+		FunctionResultType: reference.FunctionResultType,
+		Function:           reference.Source == DerivedSourceTableFunction,
+		JoinKind:           reference.JoinKind,
+		Schema:             "",
+		Name:               "",
+		IsWithoutRowID:     false,
+		nullExtended:       false,
+		columnsReason:      "",
+		ownColumns:         own,
+	}
+	s.registerTable(reference.Alias, scoped)
 	s.joinUsing(reference.Alias, reference.Using)
+	return scoped
 }
 
-// OrderedTables returns the relations of this scope in FROM order: the order the dialect
+// OrderedTables returns the relations of this scope in FROM order, the order the dialect
 // recorded for the FROM clause where it did, and otherwise the order the relations were
 // registered in. A relation filed directly in Tables, outside the registration methods,
 // follows in alias order.
@@ -440,6 +477,9 @@ func (s *ScopeChain) ResolveColumn(
 		}
 	} else {
 		column, table, err = s.resolveUnqualifiedColumn(columnName, 0)
+		if problem, ok := errors.AsType[*Error](err); ok && problem.Code == diag.CodeUnknownColumn {
+			problem.Subject.Reason = s.missingColumnReason()
+		}
 	}
 	if err != nil {
 		return column, table, err
@@ -472,10 +512,10 @@ func (s *ScopeChain) ResolveRowValue(name string) (*ast.ScopedColumn, *ScopedTab
 }
 
 // Depth returns the number of scopes enclosing this one, which is the nesting depth of
-// the query the scope belongs to: zero for a root scope, and one more than its parent's
-// for any other.
+// the query the scope belongs to. It is zero for a root scope, and one more than its
+// parent's for any other.
 //
-// Returns int which is the depth; zero for a nil scope.
+// Returns int which is the depth, or zero for a nil scope.
 func (s *ScopeChain) Depth() int {
 	if s == nil {
 		return 0
@@ -495,7 +535,7 @@ func (s *ScopeChain) CreateChildScope(kind ScopeKind) *ScopeChain {
 // nestedTooDeeply reports whether the query of this scope sits MaxExpressionResolveDepth
 // or more levels deep, so the queries nested in it are not analysed.
 //
-// Returns bool which is true at or past the limit; false for a nil scope.
+// Returns bool which is true at or past the limit, and false for a nil scope.
 func (s *ScopeChain) nestedTooDeeply() bool {
 	return s.Depth() >= MaxExpressionResolveDepth
 }
@@ -504,11 +544,12 @@ func (s *ScopeChain) nestedTooDeeply() bool {
 // them, sorting them only when a relation was registered, or filed in Tables directly, or
 // the FROM order set, since they were last sorted.
 //
-// Returns []*ScopedTable which holds the relations in order; callers must not change it.
+// Returns []*ScopedTable which holds the relations in order. Callers must not change it.
 func (s *ScopeChain) orderedTables() []*ScopedTable {
 	if s.ordered != nil && len(s.ordered) == len(s.Tables) {
 		return s.ordered
 	}
+	s.relationVisits += len(s.Tables)
 	keys := make([]string, 0, len(s.Tables))
 	listed := make(map[string]struct{}, len(s.Tables))
 	for _, key := range s.order {
@@ -559,22 +600,23 @@ func (s *ScopeChain) visibleCTE(name string) (*ResolvedCTE, bool) {
 // Returns *ast.ScopedColumn which holds the row, typed by the dialect.
 func (s *ScopeChain) rowValueColumn(name string, table *ScopedTable) *ast.ScopedColumn {
 	relation := dialect.RowRelation{
-		Name:        "",
-		Schema:      "",
-		Columns:     slices.Clone(table.Columns),
-		Function:    table.Function,
-		OuterJoined: table.JoinKind.Nullable.Includes(ast.JoinSideRight) || table.nullExtended,
+		Name:               "",
+		Schema:             "",
+		Columns:            slices.Clone(table.Columns),
+		Function:           table.Function,
+		FunctionResultType: table.FunctionResultType,
+		OuterJoined:        table.JoinKind.Nullable.Includes(ast.JoinSideRight) || table.nullExtended,
 	}
 	if table.CatalogueTable != nil {
 		relation.Name, relation.Schema = table.CatalogueTable.Name, table.CatalogueTable.Schema
 	}
 	row := s.rules.RowValues.RowValueType(relation)
-	return &ast.ScopedColumn{Name: name, SQLType: row, Nullable: row.Nullable}
+	return &ast.ScopedColumn{Origin: sqlmodel.ColumnOrigin{}, Name: name, SQLType: row, Nullable: row.Nullable}
 }
 
-// openSelectList starts resolving the scope's select list: where the dialect has lateral
-// column aliases, its items become visible to the later ones as they are shared. A nil
-// scope opens nothing.
+// openSelectList starts resolving the scope's select list, and where the dialect has
+// lateral column aliases, its items become visible to the later ones as they are shared.
+// A nil scope opens nothing.
 //
 // Returns *selectListAliases which shares the items and remembers the select list
 // resolving before, or nil where the dialect has no lateral column aliases.
@@ -612,7 +654,7 @@ func (s *ScopeChain) addAliasOperand(index int, alias string, column *sqlmodel.O
 		return
 	}
 	s.aliasOperands = append(s.aliasOperands, selectListItem{
-		column: ast.ScopedColumn{Name: alias, SQLType: column.SQLType, Nullable: column.Nullable},
+		column: ast.ScopedColumn{Name: alias, SQLType: column.SQLType, Nullable: column.Nullable, Origin: column.Origin},
 		index:  index,
 	})
 }
@@ -688,8 +730,9 @@ func (s *ScopeChain) registerTable(alias string, table *ScopedTable) {
 	s.nullExtendAround(key, table)
 }
 
-// fromPosition returns where the FROM clause lists a relation, for ordering: its place in
-// the recorded FROM order, or a place after every listed relation when it is not listed.
+// fromPosition returns where the FROM clause lists a relation, for ordering, as its place
+// in the recorded FROM order, or a place after every listed relation when it is not
+// listed.
 //
 // Takes key (string) which is the relation's comparison key.
 //
@@ -744,7 +787,7 @@ func (s *ScopeChain) aliasedTableNamed(name string) *ScopedTable {
 }
 
 // registrationRank returns where a relation comes among relations at the same FROM
-// position: its place in the registration order, or a place after every registered
+// position, as its place in the registration order, or a place after every registered
 // relation for one filed in Tables directly.
 //
 // Takes key (string) which is the relation's comparison key.
@@ -757,12 +800,53 @@ func (s *ScopeChain) registrationRank(key string) int {
 	return len(s.order)
 }
 
+// projectedColumnReason reports whether a star in a projection includes a source whose
+// full list of columns could not be determined.
+//
+// Takes items ([]ast.RawOutputColumn) which are the projected items.
+//
+// Returns diag.ResolutionReason which explains a partial list, or empty for a known list.
+func (s *ScopeChain) projectedColumnReason(items []ast.RawOutputColumn) diag.ResolutionReason {
+	for _, item := range items {
+		if !item.IsStar {
+			continue
+		}
+		if item.TableAlias != "" {
+			if table, ok := s.Table(item.TableAlias); ok && table.columnsReason != "" {
+				return table.columnsReason
+			}
+			continue
+		}
+		for _, table := range s.orderedTables() {
+			if table.columnsReason != "" {
+				return table.columnsReason
+			}
+		}
+	}
+	return ""
+}
+
+// missingColumnReason reports the first visible source whose columns were only partly
+// resolved. An unqualified name absent from every complete source remains unknown.
+//
+// Returns diag.ResolutionReason which explains why the column could not be found.
+func (s *ScopeChain) missingColumnReason() diag.ResolutionReason {
+	for scope, depth := s, 0; scope != nil && depth < maxScopeChainDepth; scope, depth = scope.visibleParent(), depth+1 {
+		for _, relation := range scope.orderedTables() {
+			if relation.columnsReason != "" {
+				return relation.columnsReason
+			}
+		}
+	}
+	return diag.ReasonUnknown
+}
+
 // resolveQualifiedColumn resolves a column reference that includes a table alias
 // qualifier.
 //
 // It searches the current scope's tables, then, for a subquery scope, its parent's in
 // turn. A CTE names a relation only where a FROM clause reads it, which makes it one of
-// the scope's tables; a qualifier naming a CTE no FROM clause reads is unknown, as the
+// the scope's tables. A qualifier naming a CTE no FROM clause reads is unknown, as the
 // engines report a missing FROM-clause entry. The depth counter caps the parent-chain
 // traversal at maxScopeChainDepth to defend against runaway recursion on a malformed
 // scope chain.
@@ -793,7 +877,7 @@ func (s *ScopeChain) resolveQualifiedColumn(
 	}
 
 	return nil, nil, newError(diag.CodeUnknownColumn, "unknown table or alias %q", tableAlias).
-		withSuggestion(s.suggest(tableAlias, s.relationNames))
+		unresolved(diag.SubjectRelation, tableAlias, diag.ReasonUnknown).withSuggestion(s.suggest(tableAlias, s.relationNames))
 }
 
 // resolveColumnInTable searches for a column by name within a single scoped table. Falls
@@ -820,7 +904,7 @@ func (s *ScopeChain) resolveColumnInTable(
 		return column, table, nil
 	}
 	if s.rules.isRowID(columnName) && !table.IsWithoutRowID {
-		return &ast.ScopedColumn{
+		return &ast.ScopedColumn{Origin: sqlmodel.ColumnOrigin{},
 			Name:     columnName,
 			SQLType:  s.rules.RowIDType,
 			Nullable: false,
@@ -830,12 +914,13 @@ func (s *ScopeChain) resolveColumnInTable(
 		return systemColumn(columnName), table, nil
 	}
 	return nil, nil, newError(diag.CodeUnknownColumn, "unknown column %q in table %q", columnName, tableAlias).
+		unresolved(diag.SubjectColumn, columnName, cmp.Or(table.columnsReason, diag.ReasonUnknown)).
 		withSuggestion(s.suggest(columnName, func() []string { return scopedColumnNames(table.Columns) }))
 }
 
 // resolveUnqualifiedColumn resolves a column reference without a table qualifier.
 //
-// It searches tables, implicit rowid, CTEs, and, for a subquery scope, its parent; a
+// It searches tables, implicit rowid, CTEs, and, for a subquery scope, its parent. A
 // select-list alias visible where the reference is comes after the tables, or before them
 // where the dialect's aliases shadow columns. The depth counter caps the parent-chain
 // traversal at maxScopeChainDepth to defend against runaway recursion on a malformed
@@ -881,7 +966,7 @@ func (s *ScopeChain) resolveUnqualifiedColumn(
 
 	if s.rules.KeywordValues != nil {
 		if sqlType, isKeyword := s.rules.KeywordValues(columnName); isKeyword {
-			return &ast.ScopedColumn{Name: columnName, SQLType: sqlType, Nullable: false}, nil, nil
+			return &ast.ScopedColumn{Origin: sqlmodel.ColumnOrigin{}, Name: columnName, SQLType: sqlType, Nullable: false}, nil, nil
 		}
 	}
 
@@ -890,7 +975,7 @@ func (s *ScopeChain) resolveUnqualifiedColumn(
 	}
 
 	return nil, nil, newError(diag.CodeUnknownColumn, "unknown column %q", columnName).
-		withSuggestion(s.suggest(columnName, s.visibleColumnNames))
+		unresolved(diag.SubjectColumn, columnName, diag.ReasonUnknown).withSuggestion(s.suggest(columnName, s.visibleColumnNames))
 }
 
 // relationOrAliasColumn finds a column of the current scope's relations by name, or the
@@ -971,9 +1056,9 @@ func (s *ScopeChain) hiddenColumn(table *ScopedTable, columnName string) *ast.Sc
 	return nil
 }
 
-// tableColumn returns the column a joined-row entry stands for: the relation's own column
-// when the entry is one, so a caller sees the relation's column, or the entry's merged
-// column otherwise.
+// tableColumn returns the column a joined-row entry stands for. That is the relation's
+// own column when the entry is one, so a caller sees the relation's column, or the
+// entry's merged column otherwise.
 //
 // Takes entry (*StarColumn) which is the joined-row entry.
 //
@@ -993,7 +1078,7 @@ func (s *ScopeChain) tableColumn(entry *StarColumn) *ast.ScopedColumn {
 }
 
 // resolveImplicitRowID resolves an implicit rowid column across all tables in the current
-// scope. Exactly one eligible table must exist; multiple eligible tables produce Q002
+// scope. Exactly one eligible table must exist, and multiple eligible tables produce Q002
 // (ambiguity).
 //
 // Takes columnName (string) which specifies the rowid alias (ROWID, _ROWID_, or OID).
@@ -1014,7 +1099,7 @@ func (s *ScopeChain) resolveImplicitRowID(
 		}
 	}
 	if rowidMatchCount == 1 {
-		return &ast.ScopedColumn{
+		return &ast.ScopedColumn{Origin: sqlmodel.ColumnOrigin{},
 			Name:     columnName,
 			SQLType:  s.rules.RowIDType,
 			Nullable: false,
@@ -1027,8 +1112,8 @@ func (s *ScopeChain) resolveImplicitRowID(
 }
 
 // resolveSystemColumn resolves a column every table has without declaring it, named
-// without a qualifier, in a scope holding at least one relation: the column of the only
-// relation, or ambiguous when the scope holds several.
+// without a qualifier, in a scope holding at least one relation. It is the column of the
+// only relation, or ambiguous when the scope holds several.
 //
 // Takes columnName (string) which is the system column's name.
 //
@@ -1061,15 +1146,18 @@ func (s *ScopeChain) resolveFromCTEs(
 		for index := range cte.columns {
 			if s.rules.Identifiers.Equal(cte.columns[index].Name, columnName) {
 				cteTable := &ScopedTable{
-					Name:           cte.name,
-					Alias:          cte.name,
-					Columns:        cte.columns,
-					CatalogueTable: nil,
-					Function:       false,
-					Schema:         "",
-					JoinKind:       ast.JoinInner,
-					IsWithoutRowID: false,
-					nullExtended:   false,
+					Name:               cte.name,
+					Alias:              cte.name,
+					Columns:            cte.columns,
+					CatalogueTable:     nil,
+					Function:           false,
+					Schema:             "",
+					JoinKind:           ast.JoinInner,
+					IsWithoutRowID:     false,
+					nullExtended:       false,
+					columnsReason:      "",
+					ownColumns:         nil,
+					FunctionResultType: nil,
 				}
 				return &cte.columns[index], cteTable
 			}
@@ -1113,8 +1201,8 @@ func (s *ScopeChain) visibleColumnNames() []string {
 	return names
 }
 
-// visibleParent returns the enclosing scope whose names this scope can see: the parent of
-// a subquery scope, and nil otherwise.
+// visibleParent returns the enclosing scope whose names this scope can see. That is the
+// parent of a subquery scope, and nil otherwise.
 //
 // Returns *ScopeChain which is the parent, or nil.
 func (s *ScopeChain) visibleParent() *ScopeChain {
@@ -1128,8 +1216,8 @@ func (s *ScopeChain) visibleParent() *ScopeChain {
 // chain's suggestion budget lasts.
 //
 // Takes name (string) which is the unknown name.
-// Takes candidates (func() []string) which lists the names the scope can see; it is
-// called only while the budget lasts.
+// Takes candidates (func() []string) which lists the names the scope can see, and which
+// is called only while the budget lasts.
 //
 // Returns string which is the suggestion, or empty when there is none or the budget is
 // spent.
@@ -1142,6 +1230,9 @@ func (s *ScopeChain) suggest(name string, candidates func() []string) string {
 
 // ResolvedCTE holds a CTE with its output columns fully resolved.
 type ResolvedCTE struct {
+	// columnsReason identifies a star that may project further columns.
+	columnsReason diag.ResolutionReason
+
 	// name holds the original CTE name as declared in the WITH clause.
 	name string
 
@@ -1156,7 +1247,7 @@ type ResolvedCTE struct {
 //
 // Returns *ast.ScopedColumn which is the column, never NULL.
 func systemColumn(columnName string) *ast.ScopedColumn {
-	return &ast.ScopedColumn{Name: columnName, SQLType: sqlmodel.NewSQLType(sqlmodel.TypeCategoryUnknown, ""), Nullable: false}
+	return &ast.ScopedColumn{Origin: sqlmodel.ColumnOrigin{}, Name: columnName, SQLType: sqlmodel.NewSQLType(sqlmodel.TypeCategoryUnknown, ""), Nullable: false}
 }
 
 // arrayWrappedSQLType returns the type of a catalogue column's values, with its array

@@ -79,8 +79,8 @@ func (p *generatedColumnPass) Analyse(_ context.Context, subject *DiagnosticCont
 }
 
 // assignedColumn finds the catalogue column a parameter is assigned to. The reference's
-// qualifier is resolved through the query's scope to the table it names, in its schema; a
-// qualifier the scope does not hold is taken as an unqualified table name.
+// qualifier is resolved through the query's scope to the table it names, in its schema,
+// and a qualifier the scope does not hold is taken as an unqualified table name.
 //
 // Takes subject (*DiagnosticContext) which holds the query's scope.
 // Takes reference (*ast.ColumnReference) which names the assigned column.

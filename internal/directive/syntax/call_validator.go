@@ -31,7 +31,7 @@ import (
 
 const (
 	// maxDiagnosticsPerCall is the most diagnostics parsing one directive call, or
-	// validating it, reports; the rest are summarised in one diagnostic that says how many
+	// validating it, reports. The rest are summarised in one diagnostic that says how many
 	// were left out.
 	maxDiagnosticsPerCall = 32
 )
@@ -67,8 +67,8 @@ func ValidateCall(spec *CallSpec, call *CallArguments, errorBuilder diagbuild.Er
 }
 
 // isExportableGoName reports whether a name can become an exported Go identifier when its
-// first rune is upper-cased: the first rune is a letter with an upper-case form, and
-// every other rune is a letter, a digit or an underscore.
+// first rune is upper-cased. It can when the first rune is a letter with an upper-case
+// form and every other rune is a letter, a digit or an underscore.
 //
 // Takes name (string) which is the candidate name.
 //
@@ -92,7 +92,7 @@ func isExportableGoName(name string) bool {
 }
 
 // callNoticePlace returns how the diagnostic summarising the diagnostics a call left out
-// is placed: on the call, at the severity it is given.
+// is placed, on the call at the severity it is given.
 //
 // Takes errorBuilder (diagbuild.ErrorBuilder) which renders the diagnostic.
 // Takes span (diagbuild.TextSpan) which locates the call.

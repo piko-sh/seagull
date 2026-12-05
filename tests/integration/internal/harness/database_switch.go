@@ -36,10 +36,10 @@ var databaseLocation = sessionLocation{current: currentDatabase, count: database
 // the move lasts.
 //
 // The first migration creates a database and moves into it, and the second creates a
-// table without naming a database, so it lands there too: a run applies its migrations on
-// one session. The history and seed tables stay in the database the run started in, a
-// second run applies nothing, and a migration applied by a later run starts from that
-// database again, since every run begins on a fresh session.
+// table without naming a database, so it lands there too, because a run applies its
+// migrations on one session. The history and seed tables stay in the database the run
+// started in, a second run applies nothing, and a migration applied by a later run starts
+// from that database again, since every run begins on a fresh session.
 //
 // Takes database (*sql.DB) which is an empty database its connection string names.
 // Takes backend (migrate.Backend) which is the engine's backend.

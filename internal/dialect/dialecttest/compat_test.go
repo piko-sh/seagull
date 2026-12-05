@@ -222,10 +222,8 @@ func generateCompatCase(t *testing.T, engine compatEngine, emitter compatEmitter
 	require.NoError(t, err)
 
 	result, generateErr := generator.Generate(t.Context(), app.Input{
-		Package:      "generated",
-		Migrations:   os.DirFS(caseDirectory),
-		MigrationDir: "migrations",
-		QueryDir:     "queries",
+		AnalysisInput: app.AnalysisInput{Migrations: os.DirFS(caseDirectory), MigrationDir: "migrations", QueryDir: "queries"},
+		Package:       "generated",
 	})
 
 	output := compatOutput{files: make(map[string][]byte)}

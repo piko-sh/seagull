@@ -22,6 +22,7 @@ import (
 	"context"
 	"errors"
 	"reflect"
+	"strings"
 	"testing"
 	"testing/fstest"
 
@@ -64,13 +65,13 @@ func TestConnectionBackends(t *testing.T) {
 		configured.Migrate.Namespace, configured.Migrate.Lock, configured.Migrate.HistoryTable = "app", testCase.lock, testCase.history
 		built, err := dialect_registry.New(testCase.dialect, dialect_registry.Options{})
 		require.NoError(t, err)
-		opened := &connection{dialect: built, configured: configured, dsn: "user:pass@tcp(localhost)/app"}
+		opened := &connection{info: new(built.Info()), dialect: built, configured: configured, dsn: "user:pass@tcp(localhost)/app"}
 		backend, err := opened.backend()
 		require.NoError(t, err, testCase.dialect)
 		assert.Equal(t, "app_seeds", backend.Names().Seeds, testCase.dialect)
-		assert.Subset(t, opened.bookkeepingTables(), []string{"app_migration_lock_lease", "app_seed_lock_lease", "app_seeds_progress"},
-			"%s: the lease and seed progress tables are the runtime's own", testCase.dialect)
-		assert.Len(t, opened.bookkeepingTables(), 7)
+		assert.Subset(t, opened.bookkeepingTables(), []string{"app_migration_lock_lease", "app_seed_lock_lease", "app_seeds_progress", strings.ToLower(backend.Names().MigrationProgress())},
+			"%s: the lease and both progress tables are the runtime's own", testCase.dialect)
+		assert.Len(t, opened.bookkeepingTables(), 8)
 	}
 
 	for dialectName, wantUnsupported := range map[string]bool{"cockroachdb": true, "postgres": false, "duckdb": true} {
@@ -79,7 +80,7 @@ func TestConnectionBackends(t *testing.T) {
 		configured.Migrate.Namespace, configured.Migrate.Lock = "app", "advisory"
 		built, err := dialect_registry.New(dialectName, dialect_registry.Options{})
 		require.NoError(t, err)
-		backend, err := (&connection{dialect: built, configured: configured}).backend()
+		backend, err := (&connection{info: new(built.Info()), dialect: built, configured: configured}).backend()
 		require.NoError(t, err)
 		_, err = migrate.NewMigrator(nil, backend, fstest.MapFS{}, ".")
 		assert.Equal(t, wantUnsupported, errors.Is(err, migrate.ErrUnsupportedLock), dialectName)
@@ -107,7 +108,7 @@ func TestTheMigrationBackendSplitsAsTheDialectOptionsSay(t *testing.T) {
 			configured.DialectOptions.ANSIQuotes = testCase.ansiQuotes
 			built, err := dialect_registry.New("mysql", dialect_registry.Options{ANSIQuotes: testCase.ansiQuotes})
 			require.NoError(t, err)
-			backend, err := (&connection{dialect: built, configured: configured}).backend()
+			backend, err := (&connection{info: new(built.Info()), dialect: built, configured: configured}).backend()
 			require.NoError(t, err)
 			_, err = backend.Split(`SELECT "open; SELECT 2;`)
 			require.ErrorContains(t, err, testCase.message)
@@ -123,7 +124,7 @@ func TestBackendIsChosenByTheDialectsNameNotTheConfigurationKey(t *testing.T) {
 	built, err := dialect_registry.New("cockroachdb", dialect_registry.Options{})
 	require.NoError(t, err)
 
-	backend, err := (&connection{dialect: built, configured: configured}).backend()
+	backend, err := (&connection{info: new(built.Info()), dialect: built, configured: configured}).backend()
 	require.NoError(t, err)
 	_, err = migrate.NewMigrator(nil, backend, fstest.MapFS{}, ".")
 	require.ErrorIs(t, err, migrate.ErrUnsupportedLock, "a CockroachDB dialect registered as crdb gets the CockroachDB backend, which has no advisory lock")
@@ -136,7 +137,8 @@ func TestBackendWithoutAFactoryNamesWithMigrationBackend(t *testing.T) {
 	configured.Name, configured.Dialect = "app", "exotic"
 	built, err := dialect_registry.New("sqlite", dialect_registry.Options{})
 	require.NoError(t, err)
-	opened := &connection{dialect: fakedialect.Renamed(built, "exotic", "exotic"), configured: configured, program: defaultProgram}
+	built = fakedialect.Renamed(built, "exotic", "exotic")
+	opened := &connection{info: new(built.Info()), dialect: built, configured: configured, program: defaultProgram}
 
 	_, err = opened.backend()
 	require.EqualError(t, err, `database "app": dialect exotic (named "exotic", family "exotic") has no migration backend; `+

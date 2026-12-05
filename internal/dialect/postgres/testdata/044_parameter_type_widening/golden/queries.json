@@ -7,6 +7,13 @@
     "OutputColumns": [
       {
         "Name": "a",
+        "Origin": {
+          "Column": "a",
+          "Table": {
+            "Name": "t1",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int2",
@@ -18,6 +25,13 @@
       },
       {
         "Name": "b",
+        "Origin": {
+          "Column": "b",
+          "Table": {
+            "Name": "t2",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int8",

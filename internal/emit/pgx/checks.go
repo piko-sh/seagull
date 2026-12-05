@@ -25,7 +25,7 @@ import (
 	"seagull.sh/seagull/internal/emit"
 	"seagull.sh/seagull/internal/emit/emitkit"
 	"seagull.sh/seagull/internal/gogen"
-	"seagull.sh/seagull/internal/gogen/methods"
+	"seagull.sh/seagull/internal/gomodel"
 	"seagull.sh/seagull/internal/sqlmodel"
 )
 
@@ -55,10 +55,20 @@ var (
 //
 // Returns []emit.Problem which holds the problems, or nil when there are none.
 func (*Emitter) Check(request *emit.Request) []emit.Problem {
+	return pgxProblems(request, pgxDriver(request))
+}
+
+// pgxProblems checks the request with the same driver used to render it.
+//
+// Takes request (*emit.Request) which is the request about to be emitted.
+// Takes driver (*gogen.Driver) which is the driver the package renders with.
+//
+// Returns []emit.Problem which holds the problems, or nil when there are none.
+func pgxProblems(request *emit.Request, driver *gogen.Driver) []emit.Problem {
 	problems := emitkit.CheckTypeDepth(request)
-	emission := gogen.NewEmission(request, pgxDriver(request))
+	checkRewrite := gogen.RewriteChecker(request, driver)
 	for _, query := range request.Queries {
-		problems = append(problems, methods.CheckRewrittenShapes(emission, query)...)
+		problems = append(problems, checkRewrite(query)...)
 		if query.Command == sqlmodel.QueryCommandCopyFrom {
 			problems = append(problems, copyFromProblems(request, query)...)
 			continue
@@ -173,7 +183,7 @@ func copyFromProblems(request *emit.Request, query *sqlmodel.AnalysedQuery) []em
 // Returns emit.Problem which describes the refusal.
 // Returns bool which is true when the column is refused.
 func unencodedCopyColumn(request *emit.Request, query *sqlmodel.AnalysedQuery, column string, parameter *sqlmodel.QueryParameter) (emit.Problem, bool) {
-	if gogen.OverrideChosen(request.Types, parameter.GoTypeOverride, parameter.SQLType) {
+	if gogen.OverrideChosen(request.Types, gomodel.ParameterOverride(request.Types, parameter), parameter.SQLType) {
 		return emit.Problem{}, false
 	}
 	element := parameter.SQLType

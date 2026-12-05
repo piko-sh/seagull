@@ -1,0 +1,27 @@
+{
+  "description": "A view's column list over a query holding a star is compared with the star's columns once they are known. SQLite creates such a view but refuses every read of it (expected 3 columns for 'surplus' but got 2), so the list is refused.",
+  "expectedDiagnosticCount": 3,
+  "diagnostics": [
+    {
+      "code": "Q010",
+      "severity": "error",
+      "filename": "001_schema.up.sql",
+      "onLine": 2,
+      "messageContains": "more names than its query has columns"
+    },
+    {
+      "code": "Q010",
+      "severity": "error",
+      "filename": "001_schema.up.sql",
+      "onLine": 3,
+      "messageContains": "fewer names than its query has columns"
+    },
+    {
+      "code": "Q010",
+      "severity": "error",
+      "filename": "001_schema.up.sql",
+      "onLine": 4,
+      "messageContains": "more names than its query has columns"
+    }
+  ]
+}

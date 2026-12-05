@@ -63,7 +63,7 @@ var (
 // unanalysedStatementError judges a statement the analyser has no routine for.
 //
 // A statement whose kind the dialect or one of its extensions recognised, or that opens
-// with a word of statementsWithoutAnalysis, has nothing to analyse; any other is rejected
+// with a word of statementsWithoutAnalysis, has nothing to analyse. Any other is rejected
 // with a syntax error at its first token that names what is wrong. A parameter in a
 // statement with nothing to analyse is refused at the parameter, as the generated code
 // could not bind it, with a hint where a built-in function the server has does the same
@@ -86,7 +86,7 @@ func (engine *Dialect) unanalysedStatementError(parsed *parsedStatement) error {
 			return dialectkit.NewParseError(first, "expected SELECT, INSERT, UPDATE, DELETE or VALUES after the WITH list")
 		}
 		if _, runs := statementsWithoutAnalysis[first.Keyword(tokenIdentifier)]; !runs {
-			return dialectkit.NewParseError(first, "not a statement Seagull can analyse")
+			return dialectkit.NewParseError(first, "not a statement that can be analysed")
 		}
 	}
 	index := slices.IndexFunc(parsed.tokens, func(candidate token) bool {

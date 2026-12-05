@@ -7,6 +7,13 @@
     "OutputColumns": [
       {
         "Name": "category",
+        "Origin": {
+          "Column": "category",
+          "Table": {
+            "Name": "products",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -33,6 +40,10 @@
       }
     ],
     "ReadOnly": true,
+    "RowShape": {
+      "Grouped": true,
+      "ItemsShapeRows": true
+    },
     "SQL": "-- sgl.query(name: GetCategoryProducts, command: many)\nSELECT\n  category,\n  GROUP_CONCAT(name ORDER BY name ASC) AS sorted_names,\n  GROUP_CONCAT(name, ',' ORDER BY price DESC) AS by_price\nFROM products\nGROUP BY category;",
     "Template": "SELECT\\n  ⟨c0:category⟩,\\n  ⟨c1 aliased:GROUP_CONCAT(name ORDER BY name ASC)⟩ AS sorted_names,\\n  ⟨c2 aliased:GROUP_CONCAT(name, ',' ORDER BY price DESC)⟩ AS by_price\\nFROM products\\nGROUP BY category;"
   }

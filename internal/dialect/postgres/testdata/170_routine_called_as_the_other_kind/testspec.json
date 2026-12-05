@@ -1,0 +1,4 @@
+{
+  "description": "PostgreSQL runs a procedure only with CALL and a function only from a query: a procedure in FROM or the select list, and CALL of a function, are refused.",
+  "expectedDiagnosticCount": 3
+}

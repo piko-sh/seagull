@@ -21,13 +21,15 @@ package fuzzcase
 import (
 	"fmt"
 	"strconv"
+
+	"seagull.sh/seagull/internal/testkit/engineprofile"
 )
 
 const (
 	// ExecutionMigrations bounds the independent migration catalogue.
 	ExecutionMigrations = 3
 
-	// executionOperationCount freezes the lifecycle operation encoding.
+	// executionOperationCount is the number of lifecycle operations.
 	executionOperationCount = 12
 
 	// executionStepBound limits each native workflow history.
@@ -35,40 +37,40 @@ const (
 )
 
 const (
-	// executionUp fixes the up operation byte.
+	// executionUp selects the up operation.
 	executionUp = iota
 
-	// executionUpTo fixes the upto operation byte.
+	// executionUpTo selects the up-to operation.
 	executionUpTo
 
-	// executionDown fixes the down operation byte.
+	// executionDown selects the down operation.
 	executionDown
 
-	// executionDownTo fixes the downto operation byte.
+	// executionDownTo selects the down-to operation.
 	executionDownTo
 
-	// executionSeed fixes the seed operation byte.
+	// executionSeed selects the seed operation.
 	executionSeed
 
-	// executionReseed fixes the reseed operation byte.
+	// executionReseed selects the reseed operation.
 	executionReseed
 
-	// executionStatus fixes the status operation byte.
+	// executionStatus selects the status operation.
 	executionStatus
 
-	// executionValidate fixes the validate operation byte.
+	// executionValidate selects the validate operation.
 	executionValidate
 
-	// executionRestart fixes the restart operation byte.
+	// executionRestart selects the restart operation.
 	executionRestart
 
-	// executionChanged fixes the changed operation byte.
+	// executionChanged selects the changed operation.
 	executionChanged
 
-	// executionRepair fixes the repair operation byte.
+	// executionRepair selects the repair operation.
 	executionRepair
 
-	// executionCancel fixes the cancel operation byte.
+	// executionCancel selects the cancel operation.
 	executionCancel
 )
 
@@ -83,9 +85,13 @@ const (
 	executionSeedSecond = 8
 )
 
-// executionOperationNames freezes operation names independently of migration services.
+// executionOperationNames names the lifecycle operations, indexed by their byte.
 var executionOperationNames = [executionOperationCount]string{"up", "up-to", "down", "down-to", "seed", "reseed", "status", "validate",
 	"restart", "changed", "repair", "cancel"}
+
+// seedTransactionControls are complete transaction-control statements that a seed must
+// reject before running surrounding writes. The original recovery seeds select COMMIT.
+var seedTransactionControls = [...]string{"COMMIT", "BEGIN", "ROLLBACK", "SAVEPOINT fuzz_gate", "RELEASE SAVEPOINT fuzz_gate"}
 
 // executionNeedsTable marks the operations that need the first migration's table.
 var executionNeedsTable = map[string]bool{"seed": true, "reseed": true, "changed": true, "repair": true}
@@ -109,6 +115,18 @@ type ExecutionCase struct {
 
 	// Recovery checks interrupted migrations and seeds before the lifecycle.
 	Recovery bool
+}
+
+// SeedTransactionControl selects the statement to place between two writes in a seed
+// file. The low two bits of the existing header continue to select run and recovery
+// modes.
+//
+// Returns string which spells the statement whose rejection the oracle checks.
+func (model ExecutionCase) SeedTransactionControl() string {
+	if len(model.Data) < 2 || !model.Recovery {
+		return ""
+	}
+	return seedTransactionControls[int(model.Data[1]>>2)%len(seedTransactionControls)]
 }
 
 // ExecutionStep selects one public migration or seed operation.
@@ -175,7 +193,7 @@ func (model ExecutionCase) Files() map[string][]byte {
 	for version := 1; version <= ExecutionMigrations; version++ {
 		table := "fuzz_execution_" + strconv.Itoa(version)
 		declaration := "(id BIGINT NOT NULL, value BIGINT NOT NULL)"
-		if model.Engine == engineClickHouse {
+		if model.Engine == engineprofile.ClickHouse {
 			declaration = "(id Int64, value Int64) ENGINE = MergeTree ORDER BY id"
 		}
 		prefix := "-- Statement separators inside comments do not end a statement. ;\n"
@@ -188,7 +206,7 @@ func (model ExecutionCase) Files() map[string][]byte {
 		files[stem+".down.sql"] = []byte("DROP TABLE " + table + ";\n")
 	}
 	clearing := "DELETE FROM fuzz_execution_1;"
-	if model.Engine == engineClickHouse {
+	if model.Engine == engineprofile.ClickHouse {
 		clearing = "TRUNCATE TABLE fuzz_execution_1;"
 	}
 	files["seeds/0001_rows.sql"] = fmt.Appendf(nil, "%s\nINSERT INTO fuzz_execution_1 VALUES (7, %d);\nINSERT INTO fuzz_execution_1 VALUES (8, %d);\n",
@@ -241,10 +259,14 @@ func ExecutionSeeds() [][]byte {
 	for operation := range executionOperationCount {
 		seeds = append(seeds, []byte{ExecutionVersion, 0, 0, byte(operation) + executionOperationCount, executionRestart, executionValidate})
 	}
-	return append(seeds, []byte{ExecutionVersion, 0, executionUp, executionSeed, executionDownTo, executionUp, executionSeed, executionReseed},
+	seeds = append(seeds, []byte{ExecutionVersion, 0, executionUp, executionSeed, executionDownTo, executionUp, executionSeed, executionReseed},
 		[]byte{ExecutionVersion, 1, executionUpTo + executionOperationCount, executionUpTo + 2*executionOperationCount,
 			executionUpTo + ExecutionMigrations*executionOperationCount, executionDown + executionOperationCount, executionDownTo + executionOperationCount,
 			executionDownTo + 2*executionOperationCount, executionUp})
+	for shape := 1; shape < len(seedTransactionControls); shape++ {
+		seeds = append(seeds, []byte{ExecutionVersion, byte(shape<<2) | 2, executionStatus})
+	}
+	return seeds
 }
 
 // ExecutionCapabilities records explicit migration lifecycle contracts.
@@ -260,19 +282,18 @@ func ExecutionCapabilities(engine string) []Capability {
 	for _, operation := range executionOperationNames {
 		capabilities = append(capabilities, Capability{Feature: "execution/" + operation, NativeType: "", CastType: "", Status: capabilitySupported, Reason: ""})
 	}
-	progress := Capability{Feature: "execution/partial-resume", NativeType: "", CastType: "", Status: capabilitySupported, Reason: ""}
-	if engine == engineClickHouse {
-		progress.Status, progress.Reason = capabilityUnsupportedNative, "The append-only ClickHouse backend records completed migrations without statement checkpoints."
-	}
-	capabilities = append(capabilities, progress)
 	for _, contract := range []struct {
 		name      string
 		reason    string
 		supported bool
 	}{
-		{name: "atomic-ddl", reason: "Native schema changes do not form an atomic transaction on this engine.", supported: ExecutionAtomicDDL(engine)},
-		{name: "atomic-seeds", reason: "ClickHouse seed writes do not form an atomic transaction.", supported: engine != engineClickHouse},
+		{name: "partial-resume", reason: "", supported: true},
+		{name: "repair-dirty-history", reason: "ClickHouse stores statement checkpoints separately from its append-only migration history.", supported: engine != engineprofile.ClickHouse},
+		{name: "atomic-ddl", reason: "Native schema changes do not form an atomic transaction on this engine.", supported: engineprofile.TransactionalDDL(engine)},
+		{name: "atomic-seeds", reason: "ClickHouse seed writes do not form an atomic transaction.", supported: engine != engineprofile.ClickHouse},
 		{name: "failure-retry", reason: "", supported: true},
+		{name: "seed-transaction-control", reason: "", supported: true},
+		{name: "seed-foreign-key-pragma", reason: "Only the SQLite backend manages PRAGMA foreign_keys for a seed file.", supported: engine == engineprofile.SQLite},
 	} {
 		capability := Capability{Feature: "execution/" + contract.name, NativeType: "", CastType: "", Status: capabilitySupported, Reason: ""}
 		if !contract.supported {
@@ -298,18 +319,4 @@ func ExecutionRows(model ExecutionCase, state ExecutionState, version int) [][2]
 		return [][2]int64{{executionSeedFirst, int64(model.Value + executionSeedFirst)}, {executionSeedSecond, int64(model.Value + executionSeedSecond)}}
 	}
 	return [][2]int64{{1, int64(model.Value + version)}}
-}
-
-// ExecutionAtomicDDL records engines that can roll back this migration's DDL and data.
-//
-// Takes engine (string) which selects native transactional semantics.
-//
-// Returns bool which excludes implicit commits and non-transactional schema changes.
-func ExecutionAtomicDDL(engine string) bool {
-	switch engine {
-	case enginePostgres, engineTimescale, engineSQLite, engineDuckDB:
-		return true
-	default:
-		return false
-	}
 }

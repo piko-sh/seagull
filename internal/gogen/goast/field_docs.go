@@ -20,8 +20,6 @@ package goast
 
 import (
 	"bytes"
-	"fmt"
-	"go/format"
 	"strings"
 )
 
@@ -39,22 +37,15 @@ const (
 	fieldIndent = "\t"
 )
 
-// DocumentFields puts doc comments above fields of the struct types in formatted Go
-// source, then formats it again so the fields keep gofmt's alignment. go/printer places a
-// field's doc comment from its position, which the generated AST does not carry, so the
-// comments are written into the printed source instead.
+// FieldComments maps a struct name and field name to its doc comment lines.
+type FieldComments map[string]map[string][]string
+
+// insert inserts field comments before final formatting.
 //
-// Takes source ([]byte) which is formatted Go source.
-// Takes docs (map[string]map[string][]string) which maps a struct type's name to its
-// fields' names and each field's doc comment lines, each with its marker.
+// Takes source ([]byte) which contains the Go source.
 //
-// Returns []byte which is the source with the comments, or the source as it is when docs
-// holds none.
-// Returns error when the commented source does not format.
-func DocumentFields(source []byte, docs map[string]map[string][]string) ([]byte, error) {
-	if len(docs) == 0 {
-		return source, nil
-	}
+// Returns []byte which includes the field comments.
+func (docs FieldComments) insert(source []byte) []byte {
 	var commented bytes.Buffer
 	commented.Grow(len(source))
 	first := true
@@ -81,11 +72,7 @@ func DocumentFields(source []byte, docs map[string]map[string][]string) ([]byte,
 		}
 		_, _ = commented.WriteString(line)
 	}
-	formatted, err := format.Source(commented.Bytes())
-	if err != nil {
-		return nil, fmt.Errorf("formatting documented fields: %w", err)
-	}
-	return formatted, nil
+	return commented.Bytes()
 }
 
 // openedStruct reports whether a line of formatted source opens a top-level struct type.

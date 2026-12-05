@@ -1,0 +1,10 @@
+{
+  "description": "With serverVersion 8.4 the dialect reads SQL as MySQL 8.4 does: a column's REFERENCES clause, in CREATE TABLE and ADD COLUMN, records no foreign key or index, even to a table that does not exist, and warns (Q063) to declare it as a table constraint, which records one; and MD5, SHA and SHA1, which MySQL 9 removed, are known.",
+  "serverVersion": "8.4",
+  "expectedDiagnosticCount": 3,
+  "diagnostics": [
+    {"code": "Q063", "severity": "warning", "onLine": 4, "messageContains": "MySQL 8.4 ignores a REFERENCES clause in a column definition"},
+    {"code": "Q063", "severity": "warning", "onLine": 5, "messageContains": "FOREIGN KEY (home) REFERENCES harbours (...)"},
+    {"code": "Q063", "severity": "warning", "onLine": 8, "messageContains": "FOREIGN KEY (winter) REFERENCES missing_harbours (id)"}
+  ]
+}

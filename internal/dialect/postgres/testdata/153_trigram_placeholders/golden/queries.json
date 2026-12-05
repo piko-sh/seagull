@@ -1,0 +1,375 @@
+[
+  {
+    "Command": "many",
+    "Filename": "places.sql",
+    "Line": 1,
+    "Name": "WordSimilarBefore",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "places",
+            "Schema": "public"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int8",
+          "Width": 64
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "places",
+        "SourceTable": "places"
+      }
+    ],
+    "Parameters": [
+      {
+        "Context": "comparison",
+        "Kind": "none",
+        "Name": "label",
+        "Number": 1,
+        "Origin": {
+          "Column": "label",
+          "Table": {
+            "Name": "places",
+            "Schema": "public"
+          }
+        },
+        "SQLType": {
+          "Category": "text",
+          "EngineName": "text"
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: WordSimilarBefore, command: many)\nSELECT id FROM places WHERE $1 \u003c% label;",
+    "Template": "SELECT ⟨c0:id⟩ FROM places WHERE ⟨p0⟩ \u003c% label;⟨arguments p0⟩"
+  },
+  {
+    "Command": "many",
+    "Filename": "places.sql",
+    "Line": 4,
+    "Name": "WordSimilarAfter",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "places",
+            "Schema": "public"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int8",
+          "Width": 64
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "places",
+        "SourceTable": "places"
+      }
+    ],
+    "Parameters": [
+      {
+        "Context": "comparison",
+        "Kind": "none",
+        "Name": "label",
+        "Number": 1,
+        "Origin": {
+          "Column": "label",
+          "Table": {
+            "Name": "places",
+            "Schema": "public"
+          }
+        },
+        "SQLType": {
+          "Category": "text",
+          "EngineName": "text"
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: WordSimilarAfter, command: many)\nSELECT id FROM places WHERE label %\u003e $1;",
+    "Template": "SELECT ⟨c0:id⟩ FROM places WHERE label %\u003e ⟨p0⟩;⟨arguments p0⟩"
+  },
+  {
+    "Command": "many",
+    "Filename": "places.sql",
+    "Line": 7,
+    "Name": "SimilarBefore",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "places",
+            "Schema": "public"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int8",
+          "Width": 64
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "places",
+        "SourceTable": "places"
+      }
+    ],
+    "Parameters": [
+      {
+        "Context": "comparison",
+        "Kind": "none",
+        "Name": "label",
+        "Number": 1,
+        "Origin": {
+          "Column": "label",
+          "Table": {
+            "Name": "places",
+            "Schema": "public"
+          }
+        },
+        "SQLType": {
+          "Category": "text",
+          "EngineName": "text"
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: SimilarBefore, command: many)\nSELECT id FROM places WHERE $1 % label;",
+    "Template": "SELECT ⟨c0:id⟩ FROM places WHERE ⟨p0⟩ % label;⟨arguments p0⟩"
+  },
+  {
+    "Command": "many",
+    "Filename": "places.sql",
+    "Line": 10,
+    "Name": "StrictBefore",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "places",
+            "Schema": "public"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int8",
+          "Width": 64
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "places",
+        "SourceTable": "places"
+      }
+    ],
+    "Parameters": [
+      {
+        "Context": "comparison",
+        "Kind": "none",
+        "Name": "label",
+        "Number": 1,
+        "Origin": {
+          "Column": "label",
+          "Table": {
+            "Name": "places",
+            "Schema": "public"
+          }
+        },
+        "SQLType": {
+          "Category": "text",
+          "EngineName": "text"
+        }
+      },
+      {
+        "Context": "comparison",
+        "Kind": "none",
+        "Name": "label_2",
+        "Number": 2,
+        "Origin": {
+          "Column": "label",
+          "Table": {
+            "Name": "places",
+            "Schema": "public"
+          }
+        },
+        "SQLType": {
+          "Category": "text",
+          "EngineName": "text"
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: StrictBefore, command: many)\nSELECT id FROM places WHERE $1 \u003c\u003c% places.label OR label %\u003e\u003e $2;",
+    "Template": "SELECT ⟨c0:id⟩ FROM places WHERE ⟨p0⟩ \u003c\u003c% places.label OR label %\u003e\u003e ⟨p1⟩;⟨arguments p0 p1⟩"
+  },
+  {
+    "Command": "many",
+    "Filename": "places.sql",
+    "Line": 13,
+    "Name": "DistanceBefore",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "places",
+            "Schema": "public"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int8",
+          "Width": 64
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "places",
+        "SourceTable": "places"
+      },
+      {
+        "Name": "distance",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "float",
+          "EngineName": "float4",
+          "Width": 32
+        }
+      },
+      {
+        "Name": "word_distance",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "float",
+          "EngineName": "float4",
+          "Width": 32
+        }
+      }
+    ],
+    "Parameters": [
+      {
+        "Context": "comparison",
+        "Kind": "none",
+        "Name": "label",
+        "Number": 1,
+        "Origin": {
+          "Column": "label",
+          "Table": {
+            "Name": "places",
+            "Schema": "public"
+          }
+        },
+        "SQLType": {
+          "Category": "text",
+          "EngineName": "text"
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: DistanceBefore, command: many)\nSELECT id, $1 \u003c-\u003e label AS distance, $1 \u003c\u003c-\u003e label AS word_distance FROM places;",
+    "Template": "SELECT ⟨c0:id⟩, ⟨c1 aliased:⟨p0⟩ \u003c-\u003e label⟩ AS distance, ⟨c2 aliased:⟨p0⟩ \u003c\u003c-\u003e label⟩ AS word_distance FROM places;⟨arguments p0⟩"
+  },
+  {
+    "Command": "many",
+    "Filename": "places.sql",
+    "Line": 16,
+    "Name": "VarcharBefore",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "places",
+            "Schema": "public"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int8",
+          "Width": 64
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "places",
+        "SourceTable": "places"
+      }
+    ],
+    "Parameters": [
+      {
+        "Context": "comparison",
+        "Kind": "none",
+        "Name": "code",
+        "Number": 1,
+        "Origin": {
+          "Column": "code",
+          "Table": {
+            "Name": "places",
+            "Schema": "public"
+          }
+        },
+        "SQLType": {
+          "Category": "text",
+          "EngineName": "varchar",
+          "Length": 20
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: VarcharBefore, command: many)\nSELECT id FROM places WHERE $1 \u003c% code;",
+    "Template": "SELECT ⟨c0:id⟩ FROM places WHERE ⟨p0⟩ \u003c% code;⟨arguments p0⟩"
+  },
+  {
+    "Command": "many",
+    "Filename": "places.sql",
+    "Line": 19,
+    "Name": "BitsBefore",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "places",
+            "Schema": "public"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int8",
+          "Width": 64
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "places",
+        "SourceTable": "places"
+      }
+    ],
+    "Parameters": [
+      {
+        "Context": "comparison",
+        "Kind": "none",
+        "Name": "id",
+        "Number": 1,
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "places",
+            "Schema": "public"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int8",
+          "Width": 64
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: BitsBefore, command: many)\nSELECT id FROM places WHERE $1 \u0026 id = 0;",
+    "Template": "SELECT ⟨c0:id⟩ FROM places WHERE ⟨p0⟩ \u0026 id = 0;⟨arguments p0⟩"
+  }
+]

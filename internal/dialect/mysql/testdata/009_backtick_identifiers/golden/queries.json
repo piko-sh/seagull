@@ -17,6 +17,12 @@
         "Kind": "none",
         "Name": "select",
         "Number": 1,
+        "Origin": {
+          "Column": "select",
+          "Table": {
+            "Name": "order"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "varchar",
@@ -29,6 +35,12 @@
         "Name": "from",
         "Nullable": true,
         "Number": 2,
+        "Origin": {
+          "Column": "from",
+          "Table": {
+            "Name": "order"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -46,6 +58,12 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "order"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int",
@@ -57,6 +75,12 @@
       },
       {
         "Name": "select",
+        "Origin": {
+          "Column": "select",
+          "Table": {
+            "Name": "order"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "varchar",
@@ -69,6 +93,12 @@
       {
         "Name": "from",
         "Nullable": true,
+        "Origin": {
+          "Column": "from",
+          "Table": {
+            "Name": "order"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -79,6 +109,12 @@
       },
       {
         "Name": "date",
+        "Origin": {
+          "Column": "date",
+          "Table": {
+            "Name": "order"
+          }
+        },
         "SQLType": {
           "Category": "temporal",
           "EngineName": "datetime",
@@ -95,6 +131,12 @@
         "Kind": "none",
         "Name": "id",
         "Number": 1,
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "order"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int",

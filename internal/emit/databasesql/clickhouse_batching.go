@@ -21,7 +21,6 @@ package databasesql
 import (
 	"go/ast"
 	"go/token"
-	"go/types"
 	"slices"
 	"strings"
 
@@ -32,6 +31,7 @@ import (
 	"seagull.sh/seagull/internal/gogen"
 	"seagull.sh/seagull/internal/gogen/goast"
 	"seagull.sh/seagull/internal/gogen/helpers"
+	"seagull.sh/seagull/internal/gomodel"
 	"seagull.sh/seagull/internal/sqlmodel"
 )
 
@@ -54,9 +54,6 @@ var (
 	// declares where a planned name could meet them.
 	ownedWriterLocals = []string{identOwns}
 
-	// batchingHelpers lists the suffixes of the helpers clickhouse_batches.go declares.
-	batchingHelpers = []string{"ClickHouseBatch", "ClickHouseBatches"}
-
 	// batchedCategories lists the SQL type categories whose values clickhouse-go appends to
 	// a batch in the same way as a multi-row INSERT binds them. The native emitter's
 	// columnar batch appends the same Go values in the same way.
@@ -66,10 +63,11 @@ var (
 	}
 )
 
-// batchesThroughClickHouse reports whether a batch or copyfrom method writes its rows
-// through clickhouse-go's batch insert when it owns its connection. The driver must be
-// clickhouse-go, the statement a plain INSERT with a column list and one VALUES row of
-// distinct parameters, and each parameter a value the driver appends unchanged.
+// batchesThroughClickHouse reports whether a batch can use the native ClickHouse insert
+// path.
+//
+// The INSERT must name its columns and supply one distinct, unwrapped parameter per
+// column. The driver must accept each parameter unchanged.
 //
 // Takes query (*gogen.Query) which is the query.
 // Takes row (*emitkit.Row) which is its VALUES row.
@@ -77,9 +75,9 @@ var (
 //
 // Returns []int which holds the parameter of each column, or nil when the method does not
 // batch.
-func (s *sqlDriver) batchesThroughClickHouse(query *gogen.Query, row *emitkit.Row, perRow bool) []int {
+func batchesThroughClickHouse(query *gogen.Query, row *emitkit.Row, perRow bool) []int {
 	analysed := query.Analysed
-	if s.profile.module != driverClickHouse || perRow || len(analysed.InsertColumns) == 0 || !plainInsertText(query.Rendered.SQL, row) {
+	if perRow || len(analysed.InsertColumns) == 0 || !plainInsertText(query.Rendered.SQL, row) {
 		return nil
 	}
 	columns, plain := emitkit.RowColumns(analysed)
@@ -87,7 +85,7 @@ func (s *sqlDriver) batchesThroughClickHouse(query *gogen.Query, row *emitkit.Ro
 		return nil
 	}
 	for _, index := range columns {
-		if !batchedParameter(query, &analysed.Parameters[index]) {
+		if query.ParameterWraps.Wraps(index) || !batchedParameter(query, &analysed.Parameters[index]) {
 			return nil
 		}
 	}
@@ -104,36 +102,23 @@ func (s *sqlDriver) batchesThroughClickHouse(query *gogen.Query, row *emitkit.Ro
 //
 // Returns ast.Stmt which is the statement.
 func (s *sqlDriver) batchingStatement(query *gogen.Query, columns []int, chunk int) ast.Stmt {
-	imports := query.Imports
-	statementType := &ast.StarExpr{X: imports.AddType(sqlmodel.GoType{Composite: nil, Package: importDatabaseSQL, Name: "Stmt"})}
-	values := make([]ast.Expr, 0, len(columns)+1)
-	values = append(values, goastutil.CachedIdent(goast.IdentCtx))
-	for _, index := range columns {
-		values = append(values, goastutil.SelectorExprFrom(goastutil.CachedIdent(identItem), query.Naming.ParameterFields[index]))
-	}
-	item := &ast.UnaryExpr{Op: token.AND, X: &ast.IndexExpr{
-		X: goastutil.CachedIdent(query.Naming.ParamsArgument), Index: goastutil.CachedIdent(identIndex)}}
-	appendRow := &ast.FuncLit{
+	statementType := &ast.StarExpr{X: query.Imports.AddType(gomodel.GoType{Composite: nil, Package: importDatabaseSQL, Name: "Stmt"})}
+	setup, execute, direct := s.preparedExec(query, columns)
+	index := goastutil.CachedIdent(identIndex)
+	appendRows := &ast.FuncLit{
 		Type: &ast.FuncType{
-			Params: goastutil.FieldList(
-				goastutil.Field(identStatement, statementType),
-				goastutil.Field(identIndex, goastutil.CachedIdent("int")),
-			),
+			Params: goastutil.FieldList(goastutil.Field(identStatement, statementType),
+				&ast.Field{Names: []*ast.Ident{index, goastutil.CachedIdent("end")}, Type: goastutil.CachedIdent("int")}),
 			Results: goastutil.FieldList(goastutil.Field("", goastutil.CachedIdent(goast.IdentError))),
 		},
-		Body: goastutil.BlockStmt(
-			goastutil.DefineStmt(identItem, item),
-			goastutil.DefineStmtMulti([]string{goast.IdentBlank, goast.IdentErr},
-				goastutil.CallExpr(goastutil.SelectorExprFrom(goastutil.CachedIdent(identStatement), "ExecContext"), values...)),
-			goastutil.ReturnStmt(goastutil.CachedIdent(goast.IdentErr)),
-		),
+		Body: preparedChunkBody(query, index, execute, direct),
 	}
 	call := goastutil.CallExpr(goastutil.CachedIdent(s.vocabulary.Helper("ClickHouseBatches")),
 		goastutil.CachedIdent(goast.IdentCtx), goastutil.CachedIdent(identDB), goastutil.CachedIdent(query.Naming.SQLConstant),
 		goastutil.CallExpr(goastutil.CachedIdent("len"), goastutil.CachedIdent(query.Naming.ParamsArgument)),
-		goastutil.IntLit(chunk), appendRow)
+		goastutil.IntLit(chunk), appendRows)
 	offset, failure := s.chunkFailure(query)
-	return ownedWriterStatement(query,
+	setup = append(setup,
 		goastutil.IfStmt(
 			goastutil.DefineStmtMulti([]string{offset, goast.IdentErr}, call),
 			errNotNil(),
@@ -141,6 +126,35 @@ func (s *sqlDriver) batchingStatement(query *gogen.Query, columns []int, chunk i
 		),
 		goastutil.ReturnStmt(goastutil.CachedIdent(goast.IdentNil)),
 	)
+	return ownedWriterStatement(query, setup...)
+}
+
+// preparedChunkBody selects the observed loop until an int64 page declines, then submits
+// subsequent fields directly using the same statement and error boundary.
+//
+// Takes query (*gogen.Query) which supplies the query being generated.
+// Takes index (*ast.Ident) which names the current row index.
+// Takes execute ([]ast.Stmt) which submits a row with cached bindings.
+// Takes direct (ast.Stmt) which submits a row without caching.
+//
+// Returns *ast.BlockStmt which executes the rows in the current chunk.
+func preparedChunkBody(query *gogen.Query, index *ast.Ident, execute []ast.Stmt, direct ast.Stmt) *ast.BlockStmt {
+	item := &ast.UnaryExpr{Op: token.AND, X: goastutil.IndexExpr(goastutil.CachedIdent(query.Naming.ParamsArgument), index)}
+	until := &ast.BinaryExpr{X: index, Op: token.LSS, Y: goastutil.CachedIdent("end")}
+	loop := func(condition ast.Expr, steps []ast.Stmt) ast.Stmt {
+		return &ast.ForStmt{Cond: condition, Post: &ast.IncDecStmt{X: index, Tok: token.INC},
+			Body: goastutil.BlockStmt(append([]ast.Stmt{goastutil.DefineStmt(identItem, item)}, steps...)...)}
+	}
+	var condition ast.Expr = until
+	if direct != nil {
+		watching := &ast.UnaryExpr{Op: token.NOT, X: goastutil.SelectorExpr(preparedPageName, "off")}
+		condition = &ast.BinaryExpr{X: until, Op: token.LAND, Y: watching}
+	}
+	body := []ast.Stmt{loop(condition, execute)}
+	if direct != nil {
+		body = append(body, loop(until, []ast.Stmt{direct}))
+	}
+	return goastutil.BlockStmt(append(body, goastutil.ReturnStmt(goastutil.CachedIdent(goast.IdentNil)))...)
 }
 
 // chunkFailure finds the row local and error expression for a failed chunk.
@@ -160,7 +174,7 @@ func (s *sqlDriver) chunkFailure(query *gogen.Query) (string, ast.Expr) {
 	label := &ast.BinaryExpr{
 		X:  goastutil.StrLit(s.vocabulary.Message(query.Naming.Method + appendingChunkLabel)),
 		Op: token.ADD,
-		Y:  goastutil.CallExpr(query.Imports.AddType(sqlmodel.GoType{Composite: nil, Package: "strconv", Name: "Itoa"}), goastutil.CachedIdent(identOffset)),
+		Y:  goastutil.CallExpr(query.Imports.AddType(gomodel.GoType{Composite: nil, Package: "strconv", Name: "Itoa"}), goastutil.CachedIdent(identOffset)),
 	}
 	return identOffset, s.vocabulary.WrapError(label, failure)
 }
@@ -173,7 +187,7 @@ func (s *sqlDriver) chunkFailure(query *gogen.Query) (string, ast.Expr) {
 //
 // Returns bool which is true when the driver appends the parameter unchanged.
 func batchedParameter(query *gogen.Query, parameter *sqlmodel.QueryParameter) bool {
-	if parameter.IsSlice || gogen.OverrideChosen(query.Types, parameter.GoTypeOverride, parameter.SQLType) || chvalues.Appends(&parameter.SQLType) {
+	if parameter.IsSlice || gogen.OverrideChosen(query.Types, gomodel.ParameterOverride(query.Types, parameter), parameter.SQLType) || chvalues.Appends(&parameter.SQLType) {
 		return false
 	}
 	return batchedType(&parameter.SQLType, 0) && batchedGoType(goast.ResolveGoType(parameter.SQLType, parameter.Nullable, query.Types), 0)
@@ -222,26 +236,26 @@ func batchedMapKey(key *sqlmodel.SQLType) bool {
 // Accepted types include predeclared scalars, time.Time, UUIDs, and pointer, slice, Null,
 // or map forms of them. Package-defined types such as enums are rejected.
 //
-// Takes goType (sqlmodel.GoType) which is the parameter's Go type.
+// Takes goType (gomodel.GoType) which is the parameter's Go type.
 // Takes depth (int) which bounds the walk.
 //
 // Returns bool which is true when the driver appends the type's values as they are.
-func batchedGoType(goType sqlmodel.GoType, depth int) bool {
+func batchedGoType(goType gomodel.GoType, depth int) bool {
 	if depth >= sqlmodel.MaxTypeDepth {
 		return false
 	}
-	if sqlmodel.IsNullValue(goType) {
+	if gomodel.IsNullValue(goType) {
 		return batchedGoType(goType.Composite.Arguments[0], depth+1)
 	}
 	if composite := goType.Composite; composite != nil {
-		return composite.Kind == sqlmodel.GoCompositeMap && strings.Trim(goType.Name, "*[]") == "" &&
+		return composite.Kind == gomodel.GoCompositeMap && strings.Trim(goType.Name, "*[]") == "" &&
 			composite.Key != nil && composite.Value != nil && batchedGoType(*composite.Key, depth+1) && batchedGoType(*composite.Value, depth+1)
 	}
 	name := strings.TrimLeft(goType.Name, "*[]")
 	switch goType.Package {
 	case "":
-		_, predeclared := types.Universe.Lookup(name).(*types.TypeName)
-		return predeclared && name != "error" && name != "any"
+		goType.Name = name
+		return name != "error" && name != "any" && gogen.PredeclaredGoType(goType)
 	case "time":
 		return name == "Time"
 	default:
@@ -257,7 +271,7 @@ func batchedGoType(goType sqlmodel.GoType, depth int) bool {
 //
 // Returns ast.Stmt which is the statement.
 func ownedWriterStatement(query *gogen.Query, body ...ast.Stmt) ast.Stmt {
-	db := query.Imports.AddType(sqlmodel.GoType{Composite: nil, Package: importDatabaseSQL, Name: "DB"})
+	db := query.Imports.AddType(gomodel.GoType{Composite: nil, Package: importDatabaseSQL, Name: "DB"})
 	writer := goastutil.SelectorExprFrom(goastutil.CachedIdent(goast.IdentQueriesReceiver), sqlConnection.Writer)
 	return goastutil.IfStmt(
 		goastutil.DefineStmtMulti([]string{identDB, identOwns}, &ast.TypeAssertExpr{X: writer, Type: &ast.StarExpr{X: db}}),
@@ -279,8 +293,8 @@ func errNotNil() ast.Expr {
 // Takes vocabulary (gogen.Vocabulary) which names the generated package's identifiers.
 // Takes packageName (string) which is the generated package's name.
 //
-// Returns sqlmodel.GeneratedFile which is the rendered file.
+// Returns gomodel.GeneratedFile which is the rendered file.
 // Returns error when the source cannot be rendered.
-func renderClickHouseBatches(vocabulary gogen.Vocabulary, packageName string) (sqlmodel.GeneratedFile, error) {
+func renderClickHouseBatches(vocabulary gogen.Vocabulary, packageName string) (gomodel.GeneratedFile, error) {
 	return renderSource(clickHouseBatchesFile, vocabulary, &helpers.Data{Flags: nil, Values: nil, Renames: nil, Package: packageName})
 }

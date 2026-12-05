@@ -1,0 +1,65 @@
+[
+  {
+    "Code": "Q067",
+    "Column": 1,
+    "Filename": "001_schema.up.sql",
+    "Line": 3,
+    "Message": "relation main.boat_names already exists",
+    "Origin": "migration",
+    "Severity": "error"
+  },
+  {
+    "Code": "Q067",
+    "Column": 1,
+    "Filename": "001_schema.up.sql",
+    "Line": 5,
+    "Message": "relation main.boat_names already exists",
+    "Origin": "migration",
+    "Severity": "error"
+  },
+  {
+    "Code": "Q067",
+    "Column": 1,
+    "Filename": "001_schema.up.sql",
+    "Line": 6,
+    "Message": "relation main.boats already exists",
+    "Origin": "migration",
+    "Severity": "error"
+  },
+  {
+    "Code": "Q067",
+    "Column": 1,
+    "Filename": "001_schema.up.sql",
+    "Line": 8,
+    "Message": "sequence main.tickets already exists",
+    "Origin": "migration",
+    "Severity": "error"
+  },
+  {
+    "Code": "Q067",
+    "Column": 1,
+    "Filename": "001_schema.up.sql",
+    "Line": 11,
+    "Message": "type main.mood already exists",
+    "Origin": "migration",
+    "Severity": "error"
+  },
+  {
+    "Code": "Q067",
+    "Column": 1,
+    "Filename": "001_schema.up.sql",
+    "Line": 14,
+    "Message": "function berth already exists",
+    "Origin": "migration",
+    "Severity": "error"
+  },
+  {
+    "Code": "Q067",
+    "Column": 1,
+    "Filename": "001_schema.up.sql",
+    "Line": 18,
+    "Message": "table boats already has the constraint UNIQUE(NAME)",
+    "Origin": "migration",
+    "Severity": "error"
+  }
+]

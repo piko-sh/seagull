@@ -1,0 +1,4 @@
+{
+  "description": "pg_trgm's show_trgm and hstore's akeys, avals and hstore_to_array read back as text arrays, and hstore_to_matrix as a two-dimensional one, rather than failing to read into a string, a value of NULL included; svals reads a row per value, NULL included.",
+  "expectedDiagnostics": []
+}

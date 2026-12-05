@@ -29,6 +29,7 @@ import (
 	"seagull.sh/seagull/internal/dialect"
 	"seagull.sh/seagull/internal/dialect/ast"
 	"seagull.sh/seagull/internal/dialect/dialectkit"
+	"seagull.sh/seagull/internal/sqlfile"
 	"seagull.sh/seagull/internal/sqllex"
 )
 
@@ -69,8 +70,9 @@ type spanSubject struct {
 	location int
 }
 
-// spanCorpus is what the span checks examine for a fixture: every statement it could
-// analyse, the problems with the fixture's own statements, and the dialect's description.
+// spanCorpus holds what the span checks examine for a fixture. That is every statement
+// the fixture could analyse, the problems with its own statements, and the dialect's
+// description.
 type spanCorpus struct {
 	// subjects holds the analysed statements.
 	subjects []spanSubject
@@ -124,7 +126,7 @@ func corpusSubjects(ctx context.Context, engine dialect.DialectPort, rules sqlle
 		if err != nil {
 			return nil
 		}
-		found, err := analyseSpanSubjects(ctx, engine, rules, name, sqllex.TrimByteOrderMark(string(content)))
+		found, err := analyseSpanSubjects(ctx, engine, rules, name, string(sqlfile.TrimByteOrderMark(content)))
 		if err == nil {
 			subjects = append(subjects, found...)
 		}
@@ -179,7 +181,7 @@ func analyseSpanSubjects(
 }
 
 // significantTokens scans text under the rules and keeps every token that is not
-// whitespace or an ordinary comment; executable comments are kept.
+// whitespace or an ordinary comment, so executable comments are kept.
 //
 // Takes rules (sqllex.Rules) which are the dialect's lexical rules.
 // Takes text (string) which is the statement.
@@ -241,8 +243,8 @@ func checkPlaceholderSpans(ctx context.Context, _ checkEnvironment, fixture *Fix
 }
 
 // checkPlaceholdersAreParameters checks that every placeholder of a statement names a
-// parameter the statement's analysis holds, wherever it stands: in any arm of a compound
-// statement, in a derived table, a CTE or a subquery.
+// parameter the statement's analysis holds, wherever it stands, such as in any arm of a
+// compound statement, in a derived table, a CTE or a subquery.
 //
 // A placeholder the analysis leaves out matches none of the query's parameters, which the
 // generator reports as an error on valid SQL (N-203).
@@ -335,7 +337,7 @@ func placeholderCoverageProblems(subject spanSubject, spans []ast.PlaceholderSpa
 // Takes placeholders (dialect.Placeholders) which describes the dialect's forms.
 // Takes subject (spanSubject) which is the statement.
 // Takes span (ast.PlaceholderSpan) which is the span.
-// Takes number (int) which is the number its form implies: its own for a numbered form,
+// Takes number (int) which is the number its form implies, its own for a numbered form,
 // the next one for a numbered form written without one, and its ordinal among the
 // anonymous placeholders for an anonymous form.
 //

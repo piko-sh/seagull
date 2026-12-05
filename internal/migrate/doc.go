@@ -21,7 +21,7 @@
 // A Migrator reads numbered up and down files, verifies their checksums against the
 // recorded history, and applies or reverts them through an ExecutorPort (running outside
 // a transaction when a migration requires it), with hooks before and after each migration
-// and each run. Force and Repair recover the history without running a migration: Force
+// and each run. Force and Repair recover the history without running a migration. Force
 // records one as applied, and Repair, given a plan from PlanRepair, records changed
 // files' checksums and how much of a dirty migration ran. A Seeder applies seed files
 // once each and can clear the seed history and apply them again. Both acquire the
@@ -30,7 +30,7 @@
 // implementation.
 //
 // Executors for database/sql live in the sqlexec subpackage, whose NewMigrator and
-// NewSeeder are the usual entry points; any other store implements ExecutorPort and
+// NewSeeder are the usual entry points. Any other store implements ExecutorPort and
 // SeedExecutorPort and calls New and NewSeeder here. The package never links the analyser
 // or the code generator.
 package migrate

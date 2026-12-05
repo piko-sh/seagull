@@ -31,6 +31,7 @@ type prefixVocabulary struct {
 	prefix       string
 	title        string
 	undocumented bool
+	spaced       bool
 }
 
 func (v prefixVocabulary) Helper(suffix string) string { return v.prefix + suffix }
@@ -42,6 +43,8 @@ func (v prefixVocabulary) ErrorValue(suffix string) string { return "Err" + v.ti
 func (v prefixVocabulary) Message(text string) string { return v.prefix + ": " + text }
 
 func (v prefixVocabulary) DocComments() bool { return !v.undocumented }
+
+func (v prefixVocabulary) SpacesDeclarations() bool { return v.spaced }
 
 var acme = prefixVocabulary{prefix: "acme", title: "Acme"}
 
@@ -338,6 +341,13 @@ func TestRenderLeavesOutDocCommentsWhenTheVocabularyAsks(t *testing.T) {
 			vocabulary: prefixVocabulary{prefix: "acme", title: "Acme", undocumented: true},
 			want: "package generated\n\nconst acmeLimit = 1\nconst (\n\tacmeFirst  = 1\n\tacmeSecond = 2\n)\n\n" +
 				"type acmePair struct {\n\tleft      int\n\trightmost int\n}\ntype acmeReader interface {\n\tRead() int\n}\n\n" +
+				"func acmeCheck(value int) bool {\n\t// Compare against the limit.\n\treturn value < acmeLimit\n}\n",
+		},
+		{
+			name:       "parts every two declarations with a blank line when spaced declarations are asked for",
+			vocabulary: prefixVocabulary{prefix: "acme", title: "Acme", undocumented: true, spaced: true},
+			want: "package generated\n\nconst acmeLimit = 1\n\nconst (\n\tacmeFirst  = 1\n\tacmeSecond = 2\n)\n\n" +
+				"type acmePair struct {\n\tleft      int\n\trightmost int\n}\n\ntype acmeReader interface {\n\tRead() int\n}\n\n" +
 				"func acmeCheck(value int) bool {\n\t// Compare against the limit.\n\treturn value < acmeLimit\n}\n",
 		},
 	}

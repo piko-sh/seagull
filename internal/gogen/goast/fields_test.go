@@ -23,6 +23,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"seagull.sh/seagull/internal/gomodel"
 	"seagull.sh/seagull/internal/sqlmodel"
 )
 
@@ -35,17 +36,17 @@ func TestNullableOverrideLeavesANullableArrayASlice(t *testing.T) {
 	document := sqlmodel.NewSQLType(sqlmodel.TypeCategoryJSON, "jsonb")
 	testCases := []struct {
 		name     string
-		override *sqlmodel.GoType
+		override *gomodel.GoType
 		sqlType  sqlmodel.SQLType
 		nullable bool
-		want     *sqlmodel.GoType
+		want     *gomodel.GoType
 	}{
 		{name: "no override", override: nil, sqlType: text, nullable: true, want: nil},
-		{name: "a NOT NULL value keeps the type", override: &sqlmodel.GoType{Package: "example.com/app", Name: "Label"}, sqlType: text, want: &sqlmodel.GoType{Package: "example.com/app", Name: "Label"}},
-		{name: "a nullable value becomes a pointer", override: &sqlmodel.GoType{Package: "example.com/app", Name: "Label"}, sqlType: text, nullable: true, want: &sqlmodel.GoType{Package: "example.com/app", Name: "*Label"}},
-		{name: "a pointer stays one pointer", override: &sqlmodel.GoType{Package: "example.com/app", Name: "*Label"}, sqlType: text, nullable: true, want: &sqlmodel.GoType{Package: "example.com/app", Name: "*Label"}},
-		{name: "a nullable array stays a slice, since a nil slice is NULL", override: &sqlmodel.GoType{Package: "example.com/app", Name: "[]*Label"}, sqlType: array, nullable: true, want: &sqlmodel.GoType{Package: "example.com/app", Name: "[]*Label"}},
-		{name: "a slice held in a nullable document becomes a pointer", override: &sqlmodel.GoType{Name: "[]string"}, sqlType: document, nullable: true, want: &sqlmodel.GoType{Name: "*[]string"}},
+		{name: "a NOT NULL value keeps the type", override: &gomodel.GoType{Package: "example.com/app", Name: "Label"}, sqlType: text, want: &gomodel.GoType{Package: "example.com/app", Name: "Label"}},
+		{name: "a nullable value becomes a pointer", override: &gomodel.GoType{Package: "example.com/app", Name: "Label"}, sqlType: text, nullable: true, want: &gomodel.GoType{Package: "example.com/app", Name: "*Label"}},
+		{name: "a pointer stays one pointer", override: &gomodel.GoType{Package: "example.com/app", Name: "*Label"}, sqlType: text, nullable: true, want: &gomodel.GoType{Package: "example.com/app", Name: "*Label"}},
+		{name: "a nullable array stays a slice, since a nil slice is NULL", override: &gomodel.GoType{Package: "example.com/app", Name: "[]*Label"}, sqlType: array, nullable: true, want: &gomodel.GoType{Package: "example.com/app", Name: "[]*Label"}},
+		{name: "a slice held in a nullable document becomes a pointer", override: &gomodel.GoType{Name: "[]string"}, sqlType: document, nullable: true, want: &gomodel.GoType{Name: "*[]string"}},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {

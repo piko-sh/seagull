@@ -34,15 +34,15 @@ import (
 // lists the harbour, with code sgl generated for pgx. Each query in db/queries/boats.sql
 // names a command, and the command decides what its generated method returns:
 //
-//   - one returns a single row, or pgx.ErrNoRows when nothing matches; on an INSERT with
-//     RETURNING it hands back the new row's ID;
+//   - one returns a single row, or pgx.ErrNoRows when nothing matches. On an INSERT with
+//     RETURNING it hands back the new row's ID.
 //   - execresult returns the pgconn.CommandTag the server sent back, such as UPDATE 1,
-//     which reports the kind of statement and RowsAffected without an error to check;
-//   - many returns a slice of rows;
-//   - execrows returns how many rows the statement changed;
+//     which reports the kind of statement and RowsAffected without an error to check.
+//   - many returns a slice of rows.
+//   - execrows returns how many rows the statement changed.
 //   - exec returns only an error.
 //
-// The command has to fit the statement: exec on a SELECT, or one on an INSERT without
+// The command has to fit the statement, so exec on a SELECT, or one on an INSERT without
 // RETURNING, makes sgl vet report Q009.
 //
 // Takes pool (*pgxpool.Pool) which is a pool on a migrated database.

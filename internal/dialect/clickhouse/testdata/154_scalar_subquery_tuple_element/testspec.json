@@ -1,0 +1,4 @@
+{
+  "description": "A scalar subquery that finds no row is NULL on ClickHouse, which types (SELECT p.1 FROM pairs LIMIT 1) as Nullable(String), so the scalar form reads a nullable string. The same element read through a derived table gives no row instead, so it reads a string.",
+  "expectedDiagnosticCount": 0
+}

@@ -22,10 +22,14 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+
+	"seagull.sh/seagull/internal/testkit/engineprofile"
+
+	"seagull.sh/seagull/internal/testkit/fuzzversions"
 )
 
 // Version is the decoder version byte of runtime builder sequences.
-const Version = 16
+const Version = fuzzversions.Builder
 
 // MaxBytes bounds one structured input.
 const MaxBytes = 4096
@@ -206,7 +210,7 @@ type Peer struct {
 
 // Step is one builder call with its arguments.
 type Step struct {
-	// Value is the Where value: nil, int64, string, []int64 or []string.
+	// Value is the Where value, one of nil, int64, string, []int64 or []string.
 	Value any
 
 	// Column is the Where or OrderBy column name.
@@ -279,17 +283,14 @@ func Decode(engine string, data []byte) (Case, bool) {
 	if len(data) == 0 || len(data) > MaxBytes || data[0] != Version || !Supported(engine) {
 		return Case{}, false
 	}
-	original := data
-	body := strings.TrimSuffix(string(data), RegressionMarker)
-	data = []byte(body)
 	at := func(index int) byte {
 		if index < len(data) {
 			return data[index]
 		}
 		return 0
 	}
-	result := Case{Engine: engine, Data: append([]byte(nil), original...), Rows: nil, Peers: nil, Steps: nil,
-		Query: int(at(queryByte)) % int(queryCount), Parameter: int64(at(parameterByte) % parameterCount),
+	result := Case{Engine: engine, Data: append([]byte(nil), data...), Rows: nil, Peers: nil, Steps: nil,
+		Query: decodeQuery(engine, at(queryByte)), Parameter: int64(at(parameterByte) % parameterCount),
 		Mode: decodeMode(engine, at(modeByte))}
 	count := int(at(rowsByte)&^orphanFlag) % (maxRows + 1)
 	for index := range count {
@@ -304,17 +305,18 @@ func Decode(engine string, data []byte) (Case, bool) {
 		note := labels[len(labels)-1]
 		result.Peers = append(result.Peers, Peer{Note: &note, ID: orphanID})
 	}
-	result.Steps = decodeSteps(data[min(headerWidth+count*rowWidth, len(data)):], result.Query)
+	result.Steps = decodeSteps(engine, data[min(headerWidth+count*rowWidth, len(data)):], result.Query)
 	return result, true
 }
 
 // decodeSteps reads the calls that follow the row data.
 //
+// Takes engine (string) which selects the admitted queries.
 // Takes data ([]byte) which holds the call codes and operands.
 // Takes query (int) which is both slots' initial query.
 //
 // Returns []Step which holds at most maxSteps calls.
-func decodeSteps(data []byte, query int) []Step {
+func decodeSteps(engine string, data []byte, query int) []Step {
 	var steps []Step
 	slots := [slotCount]int{query, query}
 	for position := 0; position < len(data) && len(steps) < maxSteps; {
@@ -325,11 +327,29 @@ func decodeSteps(data []byte, query int) []Step {
 				operands[index] = data[position+1+index]
 			}
 		}
-		step := decodeStep(code, operands, &slots)
+		step := decodeStep(engine, code, operands, &slots)
 		position += 1 + len(operands)
 		steps = append(steps, step)
 	}
 	return steps
+}
+
+// decodeQuery admits the extended queries without shifting the original query indices.
+//
+// Takes engine (string) which selects the admitted queries.
+// Takes choice (byte) which selects a query.
+//
+// Returns int which indexes the engine's catalogue.
+func decodeQuery(engine string, choice byte) int {
+	switch choice {
+	case limitedQueryByte:
+		return int(kindLimited)
+	case distinctOnQueryByte:
+		if int(kindDistinctOn) < QueryCount(engine) {
+			return int(kindDistinctOn)
+		}
+	}
+	return int(choice) % int(kindLimited)
 }
 
 // decodeMode selects an emitter the engine supports.
@@ -356,10 +376,10 @@ func decodeMode(engine string, choice byte) Mode {
 func ModeSupported(engine string, mode Mode) bool {
 	switch mode {
 	case ModePrepared:
-		return engine != engineClickHouse
+		return engine != engineprofile.ClickHouse
 	case ModeNative:
 		switch engine {
-		case enginePostgres, engineTimescale, engineCockroach, engineClickHouse:
+		case engineprofile.Postgres, engineprofile.TimescaleDB, engineprofile.CockroachDB, engineprofile.ClickHouse:
 			return true
 		default:
 			return false
@@ -400,17 +420,18 @@ func decodeRow(id int64, first, second, third byte) (Row, *Peer) {
 
 // decodeStep builds one call from its code and operands.
 //
+// Takes engine (string) which selects the admitted queries.
 // Takes code (byte) which selects the operation and slot.
 // Takes operands ([]byte) which hold the operation's choices.
 // Takes slots (*[slotCount]int) which tracks each slot's current query.
 //
 // Returns Step which is the call.
-func decodeStep(code byte, operands []byte, slots *[slotCount]int) Step {
+func decodeStep(engine string, code byte, operands []byte, slots *[slotCount]int) Step {
 	step := Step{Value: nil, Column: "", Operator: "", Direction: "", Parameter: 0, Op: Operation(code % byte(operationCount)),
 		Slot: int(code/byte(operationCount)) % slotCount, Query: 0, Number: 0}
 	switch step.Op {
 	case OperationNew:
-		step.Query, step.Parameter = int(operands[0])%int(queryCount), int64(operands[1]%parameterCount)
+		step.Query, step.Parameter = decodeQuery(engine, operands[0]), int64(operands[1]%parameterCount)
 		slots[step.Slot] = step.Query
 	case OperationLimit, OperationOffset:
 		step.Number = int(operands[0]%(maxRows+1)) - 1

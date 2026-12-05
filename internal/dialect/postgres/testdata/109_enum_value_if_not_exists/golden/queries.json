@@ -7,6 +7,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "feelings",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int4",
@@ -18,6 +25,13 @@
       },
       {
         "Name": "mood",
+        "Origin": {
+          "Column": "mood",
+          "Table": {
+            "Name": "feelings",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "enum",
           "EngineName": "mood",
@@ -35,6 +49,13 @@
       },
       {
         "Name": "moods",
+        "Origin": {
+          "Column": "moods",
+          "Table": {
+            "Name": "feelings",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "array",
           "ElementType": {
@@ -68,6 +89,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "feelings",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int4",
@@ -84,6 +112,13 @@
         "Kind": "none",
         "Name": "mood",
         "Number": 1,
+        "Origin": {
+          "Column": "mood",
+          "Table": {
+            "Name": "feelings",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "enum",
           "EngineName": "mood",

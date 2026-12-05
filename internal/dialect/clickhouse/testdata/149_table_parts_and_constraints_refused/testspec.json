@@ -1,0 +1,4 @@
+{
+  "description": "Each statement ClickHouse 26.8 refuses is refused: COMMENT ON TABLE, which ClickHouse has no statement for; dropping a column a data-skipping index or a projection reads; renaming a column a projection reads; DROP CONSTRAINT of a constraint the table does not have; and CREATE TABLE ... AS a table that does not exist.",
+  "expectedDiagnosticCount": 6
+}

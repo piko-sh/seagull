@@ -66,7 +66,7 @@ type MoorBoatParams struct {
 }
 
 func (queries *Queries) MoorBoat(ctx context.Context, params MoorBoatParams) (sql.Result, error) {
-	return queries.writer.ExecContext(ctx, moorBoatSQL, params.Name, params.Berth)
+	return queries.writer.ExecContext(ctx, moorBoatSQL, params.Name, int64(params.Berth))
 }
 
 const putToSeaSQL = `UPDATE boats SET at_sea = TRUE WHERE at_sea = FALSE;`

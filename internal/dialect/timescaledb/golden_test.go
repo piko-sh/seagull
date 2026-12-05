@@ -24,11 +24,14 @@ import (
 
 	"seagull.sh/seagull/internal/dialect"
 	"seagull.sh/seagull/internal/dialect/dialecttest"
+	"seagull.sh/seagull/internal/dialect/postgres"
 	"seagull.sh/seagull/internal/dialect/timescaledb"
 )
 
 var updateGoldenFiles = flag.Bool("update", false, "Update golden files")
 
 func TestGoldens(t *testing.T) {
-	dialecttest.RunGolden(t, func() dialect.DialectPort { return timescaledb.New() }, "testdata", dialecttest.WithUpdate(*updateGoldenFiles))
+	dialecttest.RunGolden(t, func(serverVersion string) dialect.DialectPort {
+		return timescaledb.New(postgres.Options.WithServerVersion(serverVersion))
+	}, "testdata", dialecttest.WithUpdate(*updateGoldenFiles))
 }

@@ -52,6 +52,10 @@
       }
     ],
     "ReadOnly": true,
+    "RowShape": {
+      "LiteralLimit": 1,
+      "PicksRows": true
+    },
     "SQL": "-- sgl.query(name: ValueType, command: one)\nSELECT pg_typeof(value) AS value_type, 'readings'::regclass AS relation FROM readings LIMIT 1;",
     "Template": "SELECT ⟨c0 aliased:pg_typeof(value)⟩ AS value_type, ⟨c1 aliased:'readings'::regclass⟩ AS relation FROM readings LIMIT 1;"
   }

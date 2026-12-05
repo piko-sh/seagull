@@ -21,7 +21,10 @@ package scaling
 import (
 	"context"
 	"errors"
-	"slices"
+	"math"
+	"os"
+	"runtime"
+	"runtime/debug"
 	"testing"
 	"time"
 
@@ -29,22 +32,26 @@ import (
 )
 
 const (
-	// runsPerWorkload is how many times each workload runs; the median is compared, so a
-	// single pause in one run does not decide the result.
-	runsPerWorkload = 3
+	// runsPerWorkload is how many rounds each attempt runs, each round running the smaller
+	// workload and then the larger, so both see the same spells of load.
+	runsPerWorkload = 5
 
 	// maximumGrowth is the largest ratio allowed between the larger workload, four times the
-	// size of the smaller, and the smaller: linear work grows about four times and quadratic
+	// size of the smaller, and the smaller. Linear work grows about four times and quadratic
 	// work about sixteen.
 	maximumGrowth = 6
 
-	// timingFloor is the shortest median the growth comparison trusts; a faster smaller
+	// timingFloor is the shortest time the growth comparison trusts. A faster smaller
 	// workload is compared as if it took this long, so timer noise cannot fail the test.
 	timingFloor = 2 * time.Millisecond
 
 	// attempts is how many times a timing is measured before the test fails. Work that grows
-	// too fast misses on every attempt; a busy machine rarely slows every one of them.
+	// too fast misses on every attempt, but a busy machine rarely slows every one of them.
 	attempts = 3
+
+	// timingLaneVariable names the environment variable the serial timing lane sets. Times
+	// are compared only there, where no other test runs beside the timed work.
+	timingLaneVariable = "SEAGULL_TIMING_LANE"
 
 	// cancellationSlack is how many budgets pass before the context Within hands the
 	// operation is cancelled, so a run slowed by a busy machine is measured rather than
@@ -60,9 +67,9 @@ var errBudgetExceeded = errors.New("the operation ran past its time budget")
 // of three attempts.
 //
 // After four times the budget, the operation's context is cancelled with
-// errBudgetExceeded, allowing an operation that honours cancellation to stop. Coverage
-// runs execute the operation once without checking elapsed time, because instrumentation
-// distorts the timing.
+// errBudgetExceeded, allowing an operation that honours cancellation to stop. Outside the
+// serial timing lane, and in coverage runs, the operation runs once and no time is
+// checked, because other tests and instrumentation distort the timing.
 //
 // Takes t (testing.TB) which is the test.
 // Takes budget (time.Duration) which is the longest the operation may take.
@@ -70,13 +77,18 @@ var errBudgetExceeded = errors.New("the operation ran past its time budget")
 func Within(t testing.TB, budget time.Duration, operation func(ctx context.Context)) {
 	t.Helper()
 
-	within(t, budget, operation, testing.CoverMode() == "")
+	within(t, budget, operation, timed())
 }
 
 // Linear fails the test when the larger workload, four times the size of the smaller,
-// takes more than six times as long on every one of three attempts, each comparing the
-// median of three runs of each. In a coverage run it runs each workload once and compares
-// no times.
+// takes more than six times as long on every one of three attempts. Outside the serial
+// timing lane, and in coverage runs, it runs each workload once and compares no times.
+//
+// Each attempt runs the two workloads in turn over several rounds and compares the
+// fastest run of each. A busy machine only ever adds time to a run, so the fastest run is
+// the closest measure of the work itself, and a pause in one run cannot make linear work
+// look quadratic. Work that does grow quadratically is about sixteen times slower in its
+// fastest run too, so it still fails.
 //
 // Takes t (testing.TB) which is the test.
 // Takes smaller (func()) which runs the workload at its base size.
@@ -84,7 +96,51 @@ func Within(t testing.TB, budget time.Duration, operation func(ctx context.Conte
 func Linear(t testing.TB, smaller, larger func()) {
 	t.Helper()
 
-	linear(t, smaller, larger, testing.CoverMode() == "")
+	linear(t, smaller, larger, timed())
+}
+
+// LinearCount fails the test when the larger count of work, done on four times the input
+// of the smaller, is more than six times the smaller.
+//
+// It holds counted work, such as comparisons, visits or tokens read, to the growth Linear
+// holds time to. A count does not vary with the load on the machine, so it is checked on
+// every run, coverage runs included.
+//
+// Takes t (testing.TB) which is the test.
+// Takes smaller (int) which is the work counted at the base size, at least one.
+// Takes larger (int) which is the work counted at four times that size.
+func LinearCount(t testing.TB, smaller, larger int) {
+	t.Helper()
+
+	if GrowsLinearly(smaller, larger) {
+		return
+	}
+	require.Failf(t, "the work grows faster than linearly",
+		"four times the input counted %d units of work against %d", larger, smaller)
+}
+
+// GrowsLinearly reports whether the larger count of work, done on four times the input of
+// the smaller, is at most six times the smaller. A test can use it to show that a naive
+// algorithm would fail LinearCount.
+//
+// Takes smaller (int) which is the work counted at the base size.
+// Takes larger (int) which is the work counted at four times that size.
+//
+// Returns bool which is false when the work grows too fast or the smaller count is not
+// positive.
+func GrowsLinearly(smaller, larger int) bool {
+	if smaller < 1 {
+		return false
+	}
+	return larger <= maximumGrowth*smaller
+}
+
+// timed reports whether times are compared, which happens in the serial timing lane (make
+// test-timing), outside a coverage run.
+//
+// Returns bool which is true when the timing is checked.
+func timed() bool {
+	return testing.CoverMode() == "" && os.Getenv(timingLaneVariable) != ""
 }
 
 // within is Within, with the timing checked only when timed is set.
@@ -127,16 +183,15 @@ func linear(t testing.TB, smaller, larger func(), timed bool) {
 		return
 	}
 
-	var smallerMedian, largerMedian time.Duration
+	var smallerFastest, largerFastest time.Duration
 	for range attempts {
-		smallerMedian = medianDuration(smaller)
-		largerMedian = medianDuration(larger)
-		if growth(smallerMedian, largerMedian) <= float64(maximumGrowth) {
+		smallerFastest, largerFastest = fastestInterleaved(smaller, larger, timeRun)
+		if growth(smallerFastest, largerFastest) <= float64(maximumGrowth) {
 			return
 		}
 	}
 	require.Failf(t, "the work grows faster than linearly",
-		"four times the input took %s against %s on the last attempt", largerMedian, smallerMedian)
+		"four times the input took %s against %s at its fastest on the last attempt", largerFastest, smallerFastest)
 }
 
 // timeOnce runs operation once under a context cancelled after cancellationSlack budgets
@@ -168,40 +223,46 @@ func exceedsBudget(elapsed, budget time.Duration) bool {
 	return elapsed > budget
 }
 
-// medianDuration runs a workload runsPerWorkload times and returns the median duration.
+// fastestInterleaved runs the smaller and then the larger workload runsPerWorkload times
+// and returns the fastest run of each.
+//
+// Takes smaller (func()) which runs the workload at its base size.
+// Takes larger (func()) which runs it at four times that size.
+// Takes measure (func(func()) time.Duration) which times one run.
+//
+// Returns smallerFastest (time.Duration) which is the smaller workload's fastest run.
+// Returns largerFastest (time.Duration) which is the larger workload's fastest run.
+func fastestInterleaved(smaller, larger func(), measure func(func()) time.Duration) (smallerFastest, largerFastest time.Duration) {
+	smallerFastest, largerFastest = time.Duration(math.MaxInt64), time.Duration(math.MaxInt64)
+	for range runsPerWorkload {
+		smallerFastest = min(smallerFastest, measure(smaller))
+		largerFastest = min(largerFastest, measure(larger))
+	}
+	return smallerFastest, largerFastest
+}
+
+// timeRun measures one workload with garbage collection paused.
+//
+// Collecting first keeps earlier allocations out of the measurement. Pausing collection
+// keeps other tests' live heaps from affecting the measured scaling.
 //
 // Takes workload (func()) which is the work to time.
 //
-// Returns time.Duration which is the median of the runs.
-func medianDuration(workload func()) time.Duration {
-	durations := make([]time.Duration, 0, runsPerWorkload)
-	for range runsPerWorkload {
-		started := time.Now()
-		workload()
-		durations = append(durations, time.Since(started))
-	}
-	return median(durations)
-}
-
-// median returns the middle value of a set of durations.
-//
-// Takes durations ([]time.Duration) which holds at least one duration; it is sorted in
-// place.
-//
-// Returns time.Duration which is the median, or zero for an empty set.
-func median(durations []time.Duration) time.Duration {
-	if len(durations) == 0 {
-		return 0
-	}
-	slices.Sort(durations)
-	return durations[len(durations)/2]
+// Returns time.Duration which is how long it took.
+func timeRun(workload func()) time.Duration {
+	runtime.GC() //nolint:revive // isolates each timed run from the garbage of the one before
+	previous := debug.SetGCPercent(-1)
+	defer debug.SetGCPercent(previous)
+	started := time.Now()
+	workload()
+	return time.Since(started)
 }
 
 // growth returns how many times longer the larger workload took than the smaller, timing
 // a smaller workload faster than timingFloor as if it had taken that long.
 //
-// Takes smaller (time.Duration) which is the smaller workload's median.
-// Takes larger (time.Duration) which is the larger workload's median.
+// Takes smaller (time.Duration) which is the smaller workload's fastest run.
+// Takes larger (time.Duration) which is the larger workload's fastest run.
 //
 // Returns float64 which is the ratio of the two.
 func growth(smaller, larger time.Duration) float64 {

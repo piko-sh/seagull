@@ -75,7 +75,7 @@ func (argument jsArgument) String() string {
 }
 
 // main registers the bridge, calls seagullReady when the page defined it, and keeps the
-// program alive to serve the bridge; or runs the self test when asked.
+// program alive to serve the bridge, or else runs the self test when asked.
 func main() {
 	debug.SetMemoryLimit(memoryLimit)
 	if slices.Contains(os.Args[1:], selfTestFlag) {
@@ -88,7 +88,7 @@ func main() {
 	select {}
 }
 
-// register sets the bridge on the global object: one JavaScript function per bridge
+// register sets the bridge on the global object as one JavaScript function per bridge
 // function, each taking and returning strings and never throwing.
 func register() {
 	functions := map[string]any{}

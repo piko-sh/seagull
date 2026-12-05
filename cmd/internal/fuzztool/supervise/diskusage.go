@@ -56,14 +56,14 @@ type diskWalker struct {
 	// seen holds every directory and file already counted.
 	seen map[fileIdentity]bool
 
-	// openRoot opens a child directory; tests replace it to remove a child mid-walk.
+	// openRoot opens a child directory, and tests replace it to remove a child mid-walk.
 	openRoot func(parent *os.Root, name string) (*os.Root, error)
 }
 
 // AllocatedBytes counts the disk blocks a directory tree holds.
 //
-// Symbolic links are never followed and hard links count once. An entry removed
-// while the tree is read is skipped, since cleanup runs alongside.
+// Symbolic links are never followed and hard links count once. An entry removed while the
+// tree is read is skipped, since cleanup runs alongside.
 //
 // Takes root (string) which is the directory to measure.
 //
@@ -101,7 +101,9 @@ func (walker *diskWalker) measure(root string) (uint64, error) {
 	return walker.directory(directory, identityOf(info), 0)
 }
 
-// directory counts one directory and everything below it.
+// directory counts the allocated bytes in a directory tree.
+//
+// A nested directory removed during the scan counts as empty.
 //
 // Takes directory (*os.Root) which is the open directory.
 // Takes expected (fileIdentity) which is the identity the directory had when listed.
@@ -114,11 +116,17 @@ func (walker *diskWalker) directory(directory *os.Root, expected fileIdentity, d
 		return 0, errTooDeep
 	}
 	handle, err := directory.Open(".")
+	if depth > 0 && vanished(err) {
+		return 0, nil
+	}
 	if err != nil {
 		return 0, fmt.Errorf("opening %s: %w", directory.Name(), err)
 	}
 	defer func() { _ = handle.Close() }()
 	info, err := handle.Stat()
+	if depth > 0 && vanished(err) {
+		return 0, nil
+	}
 	if err != nil {
 		return 0, fmt.Errorf(readingFormat, directory.Name(), err)
 	}
@@ -130,6 +138,9 @@ func (walker *diskWalker) directory(directory *os.Root, expected fileIdentity, d
 	walker.seen[identity] = true
 	total := allocated(info)
 	entries, err := handle.ReadDir(-1)
+	if depth > 0 && vanished(err) {
+		return total, nil
+	}
 	if err != nil {
 		return 0, fmt.Errorf("listing %s: %w", directory.Name(), err)
 	}

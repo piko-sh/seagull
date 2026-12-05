@@ -95,7 +95,7 @@ func TestPlanChangesReadsOnlyWhatItNeeds(t *testing.T) {
 			}
 			files := []emit.GeneratedFile{{Name: "models.go", Content: []byte(generatedHeader + "\npackage store\n")}}
 
-			changes, err := planChanges(directory, files, []string{generatedHeader}, testCase.keepContent)
+			changes, err := planChanges(directory, directory, files, []string{generatedHeader}, testCase.keepContent)
 
 			require.NoError(t, err)
 			require.Len(t, changes, len(testCase.want))
@@ -113,7 +113,7 @@ func TestPlanChangesInADirectoryThatDoesNotExist(t *testing.T) {
 	directory := filepath.Join(t.TempDir(), "missing")
 	files := []emit.GeneratedFile{{Name: "b.go", Content: []byte("b")}, {Name: "empty.go", Content: nil}, {Name: "a.go", Content: []byte("a")}}
 
-	changes, err := planChanges(directory, files, []string{generatedHeader}, false)
+	changes, err := planChanges(directory, directory, files, []string{generatedHeader}, false)
 
 	require.NoError(t, err)
 	require.Len(t, changes, 2)
@@ -131,7 +131,7 @@ func TestStaleFilesSkipsWhatIsNotARegularFile(t *testing.T) {
 		t.Skipf("symbolic links are unavailable: %v", err)
 	}
 
-	changes, err := planChanges(directory, nil, []string{generatedHeader}, false)
+	changes, err := planChanges(directory, directory, nil, []string{generatedHeader}, false)
 
 	require.NoError(t, err)
 	require.Len(t, changes, 1, "only the regular file is stale")

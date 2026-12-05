@@ -19,6 +19,12 @@
                 "Category": "integer",
                 "EngineName": "int",
                 "Width": 32
+              },
+              "Source": {
+                "Column": "id",
+                "Table": {
+                  "Name": "posts"
+                }
               }
             },
             {
@@ -33,6 +39,12 @@
                 "Category": "text",
                 "EngineName": "varchar",
                 "Length": 200
+              },
+              "Source": {
+                "Column": "title",
+                "Table": {
+                  "Name": "posts"
+                }
               }
             },
             {
@@ -46,6 +58,12 @@
               "SQLType": {
                 "Category": "text",
                 "EngineName": "text"
+              },
+              "Source": {
+                "Column": "body",
+                "Table": {
+                  "Name": "posts"
+                }
               }
             }
           ],

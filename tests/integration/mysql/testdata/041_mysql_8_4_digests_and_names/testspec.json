@@ -1,0 +1,10 @@
+{
+  "description": "MySQL 8.4 has MD5, SHA and SHA1 and takes EXTERNAL and LIBRARY as names, unquoted, of a column, an alias and a parameter's column. A digest of text that is never NULL is never NULL, and a digest of NULL is NULL, so the digest of the nullable library column reads as a Null that is not Valid.",
+  "expectedDiagnostics": [],
+  "serverVersions": {
+    "9": {
+      "reason": "MySQL 9.0 removed MD5, SHA and SHA1 and reserves EXTERNAL and LIBRARY, so it refuses this case's migration and queries.",
+      "skip": true
+    }
+  }
+}

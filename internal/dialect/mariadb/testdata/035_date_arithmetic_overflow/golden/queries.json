@@ -1,0 +1,128 @@
+[
+  {
+    "Command": "many",
+    "Filename": "schedules.sql",
+    "Line": 1,
+    "Name": "ShiftSchedules",
+    "OutputColumns": [
+      {
+        "Name": "added_day",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "temporal",
+          "EngineName": "date",
+          "Temporal": "date"
+        }
+      },
+      {
+        "Name": "subtracted_days",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "temporal",
+          "EngineName": "date",
+          "Temporal": "date"
+        }
+      },
+      {
+        "Name": "stamped_second",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "temporal",
+          "EngineName": "datetime",
+          "Temporal": "timestamp"
+        }
+      },
+      {
+        "Name": "added_hour",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "temporal",
+          "EngineName": "time",
+          "Temporal": "time"
+        }
+      },
+      {
+        "Name": "added_time",
+        "SQLType": {
+          "Category": "temporal",
+          "EngineName": "time",
+          "Temporal": "time"
+        }
+      },
+      {
+        "Name": "added_datetime",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "temporal",
+          "EngineName": "datetime",
+          "Temporal": "timestamp"
+        }
+      },
+      {
+        "Name": "plus_interval",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "temporal",
+          "EngineName": "date",
+          "Temporal": "date"
+        }
+      },
+      {
+        "Name": "minus_interval",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "temporal",
+          "EngineName": "datetime",
+          "Temporal": "timestamp"
+        }
+      },
+      {
+        "Name": "parameter_plus",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "text",
+          "EngineName": "varchar"
+        }
+      },
+      {
+        "Name": "from_days",
+        "SQLType": {
+          "Category": "temporal",
+          "EngineName": "date",
+          "Temporal": "date"
+        }
+      },
+      {
+        "Name": "time_difference",
+        "SQLType": {
+          "Category": "temporal",
+          "EngineName": "time",
+          "Temporal": "time"
+        }
+      },
+      {
+        "Name": "date_difference",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "temporal",
+          "EngineName": "time",
+          "Temporal": "time"
+        }
+      }
+    ],
+    "Parameters": [
+      {
+        "Context": "unknown",
+        "Kind": "none",
+        "Name": "p1",
+        "Number": 1,
+        "SQLType": {
+          "Category": "unknown"
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: ShiftSchedules, command: many)\nSELECT\n    DATE_ADD(due_on, INTERVAL 1 DAY) AS added_day,\n    DATE_SUB(due_on, INTERVAL span_days DAY) AS subtracted_days,\n    TIMESTAMPADD(SECOND, 1, due_at) AS stamped_second,\n    DATE_ADD(opens, INTERVAL 1 HOUR) AS added_hour,\n    ADDTIME(opens, opens) AS added_time,\n    ADDTIME(due_at, opens) AS added_datetime,\n    due_on + INTERVAL 1 DAY AS plus_interval,\n    due_at - INTERVAL 1 SECOND AS minus_interval,\n    ? + INTERVAL 1 DAY AS parameter_plus,\n    FROM_DAYS(span_days) AS from_days,\n    TIMEDIFF(opens, opens) AS time_difference,\n    TIMEDIFF(due_at, due_on) AS date_difference\nFROM schedules;",
+    "Template": "SELECT\\n    ⟨c0 aliased:DATE_ADD(due_on, INTERVAL 1 DAY)⟩ AS added_day,\\n    ⟨c1 aliased:DATE_SUB(due_on, INTERVAL span_days DAY)⟩ AS subtracted_days,\\n    ⟨c2 aliased:TIMESTAMPADD(SECOND, 1, due_at)⟩ AS stamped_second,\\n    ⟨c3 aliased:DATE_ADD(opens, INTERVAL 1 HOUR)⟩ AS added_hour,\\n    ⟨c4 aliased:ADDTIME(opens, opens)⟩ AS added_time,\\n    ⟨c5 aliased:ADDTIME(due_at, opens)⟩ AS added_datetime,\\n    ⟨c6 aliased:due_on + INTERVAL 1 DAY⟩ AS plus_interval,\\n    ⟨c7 aliased:due_at - INTERVAL 1 SECOND⟩ AS minus_interval,\\n    ⟨c8 aliased:⟨p0⟩ + INTERVAL 1 DAY⟩ AS parameter_plus,\\n    ⟨c9 aliased:FROM_DAYS(span_days)⟩ AS from_days,\\n    ⟨c10 aliased:TIMEDIFF(opens, opens)⟩ AS time_difference,\\n    ⟨c11 aliased:TIMEDIFF(due_at, due_on)⟩ AS date_difference\\nFROM schedules;⟨arguments p0⟩"
+  }
+]

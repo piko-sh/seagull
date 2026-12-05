@@ -98,10 +98,11 @@ func (p *parser) parseFromClause() ([]ast.TableReference, []ast.JoinClause, erro
 // Takes joinKind (ast.JoinKind) which is the kind parseJoinKeyword read.
 // Takes natural (bool) which is true for a NATURAL join.
 //
-// Returns []ast.TableReference which is always empty; it is kept so the result composes
+// Returns []ast.TableReference which is always empty, and is kept so the result composes
 // with parseFromTableSource's.
-// Returns []ast.JoinClause which are the joins the target adds: one for a table, none for
-// a derived table or table-valued function, and one per table for a parenthesised group.
+// Returns []ast.JoinClause which are the joins the target adds. That is one for a table,
+// none for a derived table or table-valued function, and one per table for a
+// parenthesised group.
 // Returns error when the target or condition fails to parse.
 func (p *parser) parseExplicitJoin(joinKind ast.JoinKind, natural bool) ([]ast.TableReference, []ast.JoinClause, error) {
 	derivedAt := len(p.rawDerivedTables)
@@ -133,7 +134,7 @@ func (p *parser) isPlainJoinTarget() bool {
 		!p.isBuiltinRelationStart()
 }
 
-// parseFromTableSource parses a single FROM source: a table, a derived table, a
+// parseFromTableSource parses a single FROM source, one of a table, a derived table, a
 // table-valued function, or a parenthesised group of sources and joins.
 //
 // Returns []ast.TableReference which holds the bare tables the source adds.
@@ -273,7 +274,7 @@ func (p *parser) parseJoinCondition(natural bool) (*ast.JoinUsing, error) {
 	if p.MatchKeyword(keywordON) {
 		start := p.Position
 		p.parseJoinConditionExpression()
-		p.recordClauseExpressions(ast.ClauseJoinCondition, p.conditionExpressions(start, p.Position))
+		p.clauseExpressions.Record(ast.ClauseJoinCondition, p.conditionExpressions(start, p.Position), p.suppressClauses)
 		return nil, nil
 	}
 	if p.MatchKeyword("USING") && p.Current().Kind == tokenLeftParen {
@@ -344,6 +345,7 @@ func (p *parser) parseDerivedTable(joinKind ast.JoinKind) error {
 	alias := p.parseSourceAlias("")
 
 	p.rawDerivedTables = append(p.rawDerivedTables, ast.RawDerivedTableReference{
+		JoinOnTrue:  false,
 		Alias:       alias,
 		ColumnNames: nil,
 		InnerQuery:  innerAnalysis,
@@ -397,30 +399,44 @@ func (p *parser) parseTableReference() (tableName string, tableAlias string) {
 		if p.Current().Kind == tokenIdentifier {
 			alias = p.Advance().Value
 		}
-	} else if p.Current().Kind == tokenIdentifier && !p.isJoinKeyword() && !p.isSelectTerminator() &&
+	} else if p.Current().Kind == tokenIdentifier && !p.isJoinKeyword() && !p.isSelectTerminator() && !p.isNotIndexed() &&
 		!p.IsKeyword(keywordSET, keywordVALUES, "DEFAULT", keywordWHERE, keywordINNER, keywordLEFT, keywordRIGHT,
 			keywordFULL, keywordCROSS, keywordNATURAL, keywordJOIN, keywordON, "USING", "INDEXED", "WINDOW") {
 		alias = p.Advance().Value
 	}
-	p.skipIndexHint()
+	p.parseIndexHint(ast.TableReference{Schema: "", Name: name, Alias: alias})
 
 	return name, alias
 }
 
-// skipIndexHint consumes SQLite's `INDEXED BY name` or `NOT INDEXED` table hint, which
-// changes only the query plan.
-func (p *parser) skipIndexHint() {
+// parseIndexHint consumes SQLite's `INDEXED BY name` or `NOT INDEXED` table hint, which
+// changes only the query plan, and records the index an INDEXED BY names, which SQLite
+// refuses with "no such index" when the table has no index of that name.
+//
+// Takes table (ast.TableReference) which is the table the hint follows.
+func (p *parser) parseIndexHint(table ast.TableReference) {
 	if p.MatchKeyword("INDEXED") {
-		p.MatchKeyword(keywordBY)
-		if p.Current().Kind == tokenIdentifier {
-			p.Advance()
+		if p.MatchKeyword(keywordBY) && p.Current().Kind == tokenIdentifier {
+			named := p.Advance().Value
+			if p.indexHints != nil {
+				*p.indexHints = append(*p.indexHints, ast.IndexHint{Query: nil, Clause: "INDEXED BY", Table: table, Names: []string{named},
+					CommonTablesRefused: true, ViewsIgnored: false})
+			}
 		}
 		return
 	}
-	if p.IsKeyword(keywordNOT) && p.Peek().IsKeyword(tokenIdentifier, "INDEXED") {
+	if p.isNotIndexed() {
 		p.Advance()
 		p.Advance()
 	}
+}
+
+// isNotIndexed reports whether the cursor is at SQLite's NOT INDEXED table hint, which no
+// alias precedes when the table has none.
+//
+// Returns bool which is true at NOT followed by INDEXED.
+func (p *parser) isNotIndexed() bool {
+	return p.IsKeyword(keywordNOT) && p.Peek().IsKeyword(tokenIdentifier, "INDEXED")
 }
 
 // isTableValuedFunctionStart reports whether the cursor is at an `identifier(` shape that
@@ -472,13 +488,21 @@ func (p *parser) parseBuiltinRelation(joinKind ast.JoinKind) {
 //
 // The table-valued form of an FTS5 table, `docs(?)`, takes a full-text query, and a
 // pragma function, such as pragma_table_info(?), takes a schema object's name, so the
-// arguments of both are typed as text.
+// arguments of both are typed as text. A call of generate_series is typed but warned of,
+// as neither driver builds in the series extension that provides it.
 //
 // Takes joinKind (ast.JoinKind) which describes how the function participates in the FROM
 // clause.
 func (p *parser) parseTableValuedFunction(joinKind ast.JoinKind) {
-	functionName := strings.ToLower(p.Advance().Value)
+	name := p.Advance()
+	functionName := strings.ToLower(name.Value)
 	p.Advance()
+	if functionName == seriesFunction {
+		p.warn(name, "generate_series is the table function of SQLite's series extension, which neither "+
+			"modernc.org/sqlite nor github.com/mattn/go-sqlite3 builds in, so the query fails with "+
+			"no such table: generate_series unless the program loads the extension; "+
+			"count with a recursive common table expression instead")
+	}
 
 	argumentOrdinal := 0
 	for !p.AtEnd() && p.Current().Kind != tokenRightParen {

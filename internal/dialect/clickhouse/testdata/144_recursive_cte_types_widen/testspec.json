@@ -1,0 +1,4 @@
+{
+  "description": "From 26.5 ClickHouse widens a recursive CTE's column types until they hold what the recursive member gives, for at most recursive_cte_max_steps_in_type_inference (10) rounds: a counter started at 1 and stepped by n + 1 is UInt64, from toInt32(1) it is Int64, a countdown is Int64, and a cast in the member keeps UInt8. Each type matches toTypeName on 26.8.",
+  "expectedDiagnosticCount": 0
+}

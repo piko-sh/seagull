@@ -30,6 +30,7 @@ func TestEmitKitFacadeAPI(t *testing.T) {
 
 	surface := apitest.Surface{
 		"ListExpand":     emit_kit.ListExpand,
+		"ListJSON":       emit_kit.ListJSON,
 		"ListArray":      emit_kit.ListArray,
 		"ListAsWritten":  emit_kit.ListAsWritten,
 		"ColumnWrapJSON": emit_kit.ColumnWrapJSON,
@@ -54,17 +55,18 @@ func TestEmitKitFacadeAPI(t *testing.T) {
 
 		"BatchShape": emit_kit.BatchShape(0),
 
-		"Render":             emit_kit.Render,
-		"ExecutionForm":      emit_kit.ExecutionForm,
-		"CommentLine":        emit_kit.CommentLine,
-		"MethodName":         emit_kit.MethodName,
-		"CheckBatch":         emit_kit.CheckBatch,
-		"ClausesAfterValues": emit_kit.ClausesAfterValues,
-		"RowColumns":         emit_kit.RowColumns,
-		"RowTemplate":        emit_kit.RowTemplate,
-		"CheckTypeDepth":     emit_kit.CheckTypeDepth,
-		"DefaultReservation": emit_kit.DefaultReservation,
-		"ReservationFor":     emit_kit.ReservationFor,
+		"Render":                   emit_kit.Render,
+		"NativeJSONSettingEnabled": emit_kit.NativeJSONSettingEnabled,
+		"ExecutionForm":            emit_kit.ExecutionForm,
+		"CommentLine":              emit_kit.CommentLine,
+		"MethodName":               emit_kit.MethodName,
+		"CheckBatch":               emit_kit.CheckBatch,
+		"ClausesAfterValues":       emit_kit.ClausesAfterValues,
+		"RowColumns":               emit_kit.RowColumns,
+		"RowTemplate":              emit_kit.RowTemplate,
+		"CheckTypeDepth":           emit_kit.CheckTypeDepth,
+		"DefaultReservation":       emit_kit.DefaultReservation,
+		"ReservationFor":           emit_kit.ReservationFor,
 	}
 
 	apitest.Check(t, surface, "facade_test.golden.yaml")

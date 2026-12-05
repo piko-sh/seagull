@@ -12,7 +12,7 @@ Read JSON through the generated `JSON` type and decode it at the application bou
 
 ## Declare the JSON columns and query
 
-Add required and optional document columns to a migration:
+Add required and optional document columns to a migration.
 
 ```sql
 CREATE TABLE orders (
@@ -23,7 +23,7 @@ CREATE TABLE orders (
 );
 ```
 
-Read a whole document, or extract values in SQL when the caller needs only a few fields:
+Read a whole document, or extract values in SQL when the caller needs only a few fields.
 
 ```sql
 -- sgl.query(GetOrder, one)
@@ -47,7 +47,7 @@ The cast on `address` fixes the extracted scalar’s type. `extras` remains JSON
 
 ## Decode a document or choose a custom destination
 
-Run `sgl generate` and construct `store.New(database)`. Decode the result into the application’s `basket` struct:
+Run `sgl generate` and construct `store.New(database)`. Decode the result into the application’s `basket` struct.
 
 ```go
 	first, err := queries.GetOrder(ctx, 1)
@@ -62,11 +62,11 @@ Run `sgl generate` and construct `store.New(database)`. Decode the result into t
 	fmt.Fprintf(output, "decoded: %d x %s with %v, delivery is NULL: %t\n", decoded.Portions, decoded.Fish, decoded.Extras, first.Delivery == nil)
 ```
 
-The [caller](../../examples/sqlite/006_json/example.go) defines `basket` and marshals it before writes. To decode directly into a named type instead, apply a JSON-column `go_type` override as described in [changing a type](../reference/type-mapping.md#changing-a-type). A plain struct can be decoded by the generated helper; a type with `Scan` or `Value` controls its own conversion.
+The [caller](../../examples/sqlite/006_json/example.go) defines `basket` and marshals it before writes. To decode directly into a named type instead, apply a JSON-column `go_type` override as described in [changing a type](../reference/type-mapping.md#changing-a-type). A plain struct can be decoded by the generated helper, while a type with `Scan` or `Value` controls its own conversion.
 
 ## Check document and NULL handling
 
-From the Seagull repository root, run the JSON example:
+From the Seagull repository root, run the JSON example.
 
 ```sh
 cd examples/sqlite/006_json
@@ -90,6 +90,6 @@ cod orders:
 
 For the default generated `JSON` type, nil represents SQL NULL. SQLite stores its parameters as text, preserving the document’s bytes. Other engines and driver paths may normalise or re-encode the document.
 
-A Go override changes the representation; it does not install an extension. Test NULL, empty documents and malformed application JSON. SQLite documents written by builds before v0.0.0-alpha.1 are `BLOB`s, which no longer equal a document bound as text; convert them once with `UPDATE documents SET data = CAST(data AS TEXT) WHERE typeof(data) = 'blob'`.
+A Go override changes the representation, but it does not install an extension. Test NULL, empty documents and malformed application JSON.
 
-See the [type mapping reference](../reference/type-mapping.md) for the complete contract. The [example browser](https://seagull.sh/examples/) exposes other engine variants; use their actual SQL rather than changing only the dialect name.
+See the [type mapping reference](../reference/type-mapping.md) for the complete contract. The [example browser](https://seagull.sh/examples/) exposes other engine variants. Use their actual SQL rather than changing only the dialect name.

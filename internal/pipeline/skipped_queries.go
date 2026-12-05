@@ -19,18 +19,39 @@
 package pipeline
 
 import (
+	"seagull.sh/seagull/internal/analyse"
 	"seagull.sh/seagull/internal/diag"
 	"seagull.sh/seagull/internal/emit"
+	"seagull.sh/seagull/internal/gomodel"
 	"seagull.sh/seagull/internal/sqlmodel"
 )
 
-// analysis is what analyse finds: the catalogue, the analysed queries and every
-// diagnostic, and which of the errors are some query's own.
+// queryDeclarations retains a block's declared types, including when its SQL gave no
+// query.
+type queryDeclarations struct {
+	// query identifies the query, or is nil when analysis produced none.
+	query *sqlmodel.AnalysedQuery
+
+	// values holds the block's type declarations.
+	values []sqlmodel.TypeDeclaration
+
+	// fields holds the block's field annotations.
+	fields []sqlmodel.FieldDeclaration
+}
+
+// analysis holds what analyse finds. That is the catalogue, the analysed queries and
+// every diagnostic, and which of the errors are some query's own.
 type analysis struct {
+	// facts holds the SQL facts and raw parameter types parallel to queries.
+	facts []analyse.BlockFacts
+
+	// declarations holds the source type and field annotations used for generation.
+	declarations []queryDeclarations
+
 	// catalogue holds the schema.
 	catalogue *sqlmodel.Catalogue
 
-	// collector gathers the run's diagnostics: the analysis's, and then the emission's.
+	// collector gathers the run's diagnostics, first the analysis's and then the emission's.
 	collector *diagnosticCollector
 
 	// refused holds the queries with an error diagnostic of their own, in order.
@@ -53,8 +74,8 @@ type analysis struct {
 	// blocks counts the query blocks read, those that gave no query included.
 	blocks int
 
-	// packageErrors reports an error diagnostic that is no one query's own: from a migration
-	// or the catalogue, two queries of one name, or an analysis limit.
+	// packageErrors reports an error diagnostic that is no one query's own, such as one from
+	// a migration or the catalogue, two queries of one name, or an analysis limit.
 	packageErrors bool
 }
 
@@ -82,7 +103,7 @@ type emission struct {
 	methods map[string]string
 
 	// files holds the generated files, or none when an error stopped emission.
-	files []sqlmodel.GeneratedFile
+	files []gomodel.GeneratedFile
 
 	// leftOut counts the queries the emitter's CheckerPort refused and emission left out.
 	leftOut int
@@ -95,7 +116,7 @@ type emission struct {
 type attempt struct {
 	// files holds the generated files, or none when a name cannot be planned or the
 	// emitter's CheckerPort refuses the request.
-	files []sqlmodel.GeneratedFile
+	files []gomodel.GeneratedFile
 
 	// methods maps the name of each query the plan names to the name of the method that runs
 	// it.
@@ -156,10 +177,36 @@ func refusedQueries(problems []emit.Problem) []*sqlmodel.AnalysedQuery {
 	return refused
 }
 
+// analysedQueries returns the analysed queries some of a request's copies were made from.
+//
+// Takes copies ([]*sqlmodel.AnalysedQuery) which are some of the request's queries.
+// Takes requested ([]*sqlmodel.AnalysedQuery) which are the request's queries.
+// Takes analysed ([]*sqlmodel.AnalysedQuery) which are the queries they copy, in the same
+// order.
+//
+// Returns []*sqlmodel.AnalysedQuery which holds the analysed query of each copy, or nil
+// when copies is nil.
+func analysedQueries(copies, requested, analysed []*sqlmodel.AnalysedQuery) []*sqlmodel.AnalysedQuery {
+	if copies == nil {
+		return nil
+	}
+	origin := make(map[*sqlmodel.AnalysedQuery]*sqlmodel.AnalysedQuery, len(requested))
+	for index, query := range requested {
+		origin[query] = analysed[index]
+	}
+	found := make([]*sqlmodel.AnalysedQuery, 0, len(copies))
+	for _, query := range copies {
+		if original, known := origin[query]; known {
+			found = append(found, original)
+		}
+	}
+	return found
+}
+
 // withoutQueries returns the queries, in order, without those left out. A query left out
 // that the queries do not hold, such as a copy of one of them, changes nothing.
 //
-// Takes queries ([]*sqlmodel.AnalysedQuery) which are the queries; never changed.
+// Takes queries ([]*sqlmodel.AnalysedQuery) which are the queries and are never changed.
 // Takes leftOut ([]*sqlmodel.AnalysedQuery) which are the queries to leave out.
 //
 // Returns []*sqlmodel.AnalysedQuery which holds the queries kept, in a new slice.
@@ -175,4 +222,15 @@ func withoutQueries(queries, leftOut []*sqlmodel.AnalysedQuery) []*sqlmodel.Anal
 		}
 	}
 	return kept
+}
+
+// recordDeclarations retains a block's source annotations for a generation consumer.
+//
+// Takes query (*sqlmodel.AnalysedQuery) which identifies the query, or is nil when
+// analysis produced none.
+// Takes facts (*analyse.BlockFacts) which contains the block's source declarations.
+func (a *analysis) recordDeclarations(query *sqlmodel.AnalysedQuery, facts *analyse.BlockFacts) {
+	if len(facts.Declarations) != 0 || len(facts.FieldDeclarations) != 0 {
+		a.declarations = append(a.declarations, queryDeclarations{query: query, values: facts.Declarations, fields: facts.FieldDeclarations})
+	}
 }

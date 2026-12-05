@@ -1,0 +1,78 @@
+[
+  {
+    "Code": "Q010",
+    "Column": 1,
+    "Filename": "001_schema.up.sql",
+    "Line": 9,
+    "Message": "cannot modify table record type reports.records",
+    "Origin": "migration",
+    "Severity": "error"
+  },
+  {
+    "Code": "Q010",
+    "Column": 1,
+    "Filename": "001_schema.up.sql",
+    "Line": 10,
+    "Message": "cannot modify table record type reports.record_ids",
+    "Origin": "migration",
+    "Severity": "error"
+  },
+  {
+    "Code": "Q010",
+    "Column": 1,
+    "Filename": "001_schema.up.sql",
+    "Line": 11,
+    "Message": "cannot comment on domain reports.positive with COMMENT ON TYPE",
+    "Origin": "migration",
+    "Severity": "error"
+  },
+  {
+    "Code": "Q010",
+    "Column": 1,
+    "Filename": "001_schema.up.sql",
+    "Line": 16,
+    "Message": "cannot modify implicit array type reports._mood",
+    "Origin": "migration",
+    "Severity": "error"
+  },
+  {
+    "Code": "Q010",
+    "Column": 1,
+    "Filename": "001_schema.up.sql",
+    "Line": 18,
+    "Message": "cannot modify table record type reports.records",
+    "Origin": "migration",
+    "Severity": "error"
+  },
+  {
+    "Code": "Q069",
+    "Column": 17,
+    "EndColumn": 47,
+    "EndLine": 20,
+    "Filename": "001_schema.up.sql",
+    "Line": 20,
+    "Message": "the schema source does not identify the catalogue for type other_database.reports.records. Its comment was skipped",
+    "Origin": "migration",
+    "Severity": "warning"
+  },
+  {
+    "Code": "Q069",
+    "Column": 17,
+    "EndColumn": 44,
+    "EndLine": 21,
+    "Filename": "001_schema.up.sql",
+    "Line": 21,
+    "Message": "the schema source does not identify the catalogue for type other_database.reports.mood. Its comment was skipped",
+    "Origin": "migration",
+    "Severity": "warning"
+  },
+  {
+    "Code": "Q010",
+    "Column": 1,
+    "Filename": "001_schema.up.sql",
+    "Line": 23,
+    "Message": "cannot modify table record type reports.snapshot",
+    "Origin": "migration",
+    "Severity": "error"
+  }
+]

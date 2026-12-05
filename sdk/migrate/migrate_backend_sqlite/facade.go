@@ -20,17 +20,18 @@ package migrate_backend_sqlite
 
 import (
 	"seagull.sh/seagull/internal/migrate/sqlexec"
+	"seagull.sh/seagull/internal/migrate/sqlexec/providers/sqlite"
 	"seagull.sh/seagull/sdk/migrate"
 )
 
-// New returns the backend for SQLite: ? placeholders, transactional DDL and a lease lock,
-// since SQLite has no session locks.
+// New returns the backend for SQLite, with ? placeholders, transactional DDL and a lease
+// lock, since SQLite has no session locks.
 //
-// Takes options (...migrate.BackendOption) which set the namespace and history table;
+// Takes options (...migrate.BackendOption) which set the namespace and history table.
 // [migrate.LockLease] is the default, and [migrate.LockNone] is also supported.
 //
 // Returns migrate.Backend which is ready for [migrate.NewMigrator], [migrate.NewSeeder]
 // or [migrate.NewExecutor].
 func New(options ...migrate.BackendOption) migrate.Backend {
-	return sqlexec.SQLite(options...)
+	return sqlexec.Builtin(sqlite.Spec, options...)
 }

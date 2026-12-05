@@ -51,15 +51,15 @@ const (
 	// DataChangeMerge is a MERGE, which may add, change and remove rows in one statement.
 	DataChangeMerge = ast.DataChangeMerge
 
-	// TypeCategoryInteger covers whole numbers of a fixed width, signed or unsigned; Width
+	// TypeCategoryInteger covers whole numbers of a fixed width, signed or unsigned. Width
 	// and Unsigned describe them.
 	TypeCategoryInteger = sqlmodel.TypeCategoryInteger
 
-	// TypeCategoryFloat covers binary floating-point numbers; Width describes them.
+	// TypeCategoryFloat covers binary floating-point numbers. Width describes them.
 	TypeCategoryFloat = sqlmodel.TypeCategoryFloat
 
 	// TypeCategoryDecimal covers exact decimal numbers, with an optional precision and
-	// scale; Monetary marks an amount of money.
+	// scale. Monetary marks an amount of money.
 	TypeCategoryDecimal = sqlmodel.TypeCategoryDecimal
 
 	// TypeCategoryBoolean covers truth values.
@@ -71,7 +71,7 @@ const (
 	// TypeCategoryBinary covers byte strings, fixed or varying in length.
 	TypeCategoryBinary = sqlmodel.TypeCategoryBinary
 
-	// TypeCategoryTemporal covers dates, times of day, timestamps and intervals; Temporal
+	// TypeCategoryTemporal covers dates, times of day, timestamps and intervals. Temporal
 	// and TimeZone describe them.
 	TypeCategoryTemporal = sqlmodel.TypeCategoryTemporal
 
@@ -81,7 +81,7 @@ const (
 	// TypeCategoryUUID covers universally unique identifiers.
 	TypeCategoryUUID = sqlmodel.TypeCategoryUUID
 
-	// TypeCategoryNetwork covers IP addresses, networks and hardware addresses; Network
+	// TypeCategoryNetwork covers IP addresses, networks and hardware addresses. Network
 	// describes them, and Width the size of an address type that holds one IP version.
 	TypeCategoryNetwork = sqlmodel.TypeCategoryNetwork
 
@@ -113,9 +113,9 @@ const (
 	TypeCategoryUnknown = sqlmodel.TypeCategoryUnknown
 
 	// TypeCategoryAggregateState covers the intermediate state of an aggregate function,
-	// stored in place of a finalised value; reading the value needs the engine's finalising
-	// function. It is placed after TypeCategoryUnknown so earlier values stay stable in
-	// serialised golden files.
+	// stored in place of a finalised value, and reading the value needs the engine's
+	// finalising function. It is placed after TypeCategoryUnknown so earlier values stay
+	// stable in serialised golden files.
 	TypeCategoryAggregateState = sqlmodel.TypeCategoryAggregateState
 
 	// TemporalKindDate is a calendar date with no time of day.
@@ -130,6 +130,10 @@ const (
 	// TemporalKindInterval is a length of time rather than a point in it.
 	TemporalKindInterval = sqlmodel.TemporalKindInterval
 
+	// GeneratedKindEngine marks a hidden column supplied by the engine, such as a ClickHouse
+	// virtual column.
+	GeneratedKindEngine = sqlmodel.GeneratedKindEngine
+
 	// MaxTypeDepth is how deeply Seagull follows the element, key, field and member types
 	// nested in a SQL type.
 	//
@@ -140,11 +144,12 @@ const (
 
 // The dialect a caller chooses, and the facts generated code reads about it.
 type (
-	// Dialect is a SQL dialect as the generator and the tools around it hold one: the facts
-	// generated code reads about it, and how it names its types. Each dialect_engine_*
-	// provider's New returns one, and dialect_registry.New builds one by name.
+	// Dialect is a SQL dialect as the generator and the tools around it hold one, which
+	// gives the facts generated code reads about it, and how it names its types. Each
+	// dialect_engine_* provider's New returns one, and dialect_registry.New builds one by
+	// name.
 	//
-	// The zero Dialect holds no dialect: the generator refuses it, its Info is the zero
+	// The zero Dialect holds no dialect. The generator refuses it, its Info is the zero
 	// Facts, and every type it names is of the unknown category.
 	Dialect = dialect.Dialect
 
@@ -161,16 +166,16 @@ type (
 
 // How a dialect writes the parameters of its queries.
 type (
-	// Placeholders describes how a dialect writes the parameters of its queries: the forms a
-	// query or a directive line may write one in, and the form the SQL the generated code
-	// executes writes each one in.
+	// Placeholders describes how a dialect writes the parameters of its queries. It gives
+	// the forms a query or a directive line may write one in, and the form the SQL the
+	// generated code executes writes each one in.
 	//
 	// Code generation renders every placeholder it writes from this description, so no
 	// engine's parameter syntax is written anywhere else.
 	Placeholders = dialect.Placeholders
 
-	// PlaceholderSigil is one way of writing a query parameter: the text that opens it, what
-	// follows, and the text that closes it, if any.
+	// PlaceholderSigil is one way of writing a query parameter, given by the text that opens
+	// it, what follows, and the text that closes it, if any.
 	PlaceholderSigil = dialect.PlaceholderSigil
 )
 
@@ -184,36 +189,45 @@ type DataChange = ast.DataChange
 
 // The schema catalogue, and the SQL types its columns and a query's values hold.
 type (
-	// Catalogue is the schema state of a database: its schemas, keyed by the dialect's
+	// Catalogue is the schema state of a database, its schemas keyed by the dialect's
 	// identifier rules through its Key method. The generator builds it by replaying the
 	// migration files, or reads it from a schema source, which builds one with Schema,
 	// Table, Column and SQLType values.
 	Catalogue = sqlmodel.Catalogue
 
-	// Schema is one schema of a Catalogue: its tables, views, enums, composite types,
-	// domains, functions and sequences, each keyed by name.
+	// Schema is one schema of a Catalogue, holding its tables, views, enums, composite
+	// types, ranges, domains, functions and sequences, each keyed by name.
 	Schema = sqlmodel.Schema
 
-	// Table is a table of a Schema: its columns in declaration order, its primary key,
-	// indexes and constraints, and the migration that introduced it.
+	// RangeType describes a declared range or multirange and names its companion.
+	RangeType = sqlmodel.RangeType
+
+	// TypeArray names the array owned by a declared type and records its comment.
+	TypeArray = sqlmodel.TypeArray
+
+	// Table is a table of a Schema, holding its columns in declaration order, its primary
+	// key, indexes and constraints, and the migration that introduced it.
 	Table = sqlmodel.Table
 
-	// Column is a column of a table or a view: its name, SQL type and nullability, with the
-	// overrides migration directives declare for it and the migration that introduced it.
-	// NewColumn builds one.
+	// Column is a column of a table or a view, holding its name, SQL type and nullability,
+	// with the overrides migration directives declare for it and the migration that
+	// introduced it. NewColumn builds one.
 	Column = sqlmodel.Column
 
 	// TableName names a table as a query writes it, such as the table an INSERT adds rows
 	// to.
 	TableName = sqlmodel.TableName
 
+	// ColumnOrigin identifies the catalogue column whose value a projection carries.
+	ColumnOrigin = sqlmodel.ColumnOrigin
+
 	// MigrationOrigin records which migration file introduced or last changed a catalogue
 	// object, so a diagnostic can point back to the DDL that made it.
 	MigrationOrigin = sqlmodel.MigrationOrigin
 
-	// SQLType is a SQL type as the generator reads it: its SQLTypeCategory, the name the
-	// engine spells it with, and the parameters that refine it, such as an integer's width
-	// or an array's element type. NewSQLType builds one.
+	// SQLType is a SQL type as the generator reads it, given by its SQLTypeCategory, the
+	// name the engine spells it with, and the parameters that refine it, such as an
+	// integer's width or an array's element type. NewSQLType builds one.
 	SQLType = sqlmodel.SQLType
 )
 
@@ -245,6 +259,22 @@ func NewSQLType(category SQLTypeCategory, engineName string) SQLType {
 // types.
 type SQLTypeCategory = sqlmodel.SQLTypeCategory
 
-// TemporalKind distinguishes the kinds of temporal type: a date, a time of day, a
-// timestamp or an interval.
+// TemporalKind says whether a temporal type is a date, a time of day, a timestamp or an
+// interval.
 type TemporalKind = sqlmodel.TemporalKind
+
+// GeneratedKind identifies columns computed on read, computed on write or supplied by the
+// engine.
+type GeneratedKind = sqlmodel.GeneratedKind
+
+// TypeDeclaration retains the source spelling and position of a declared destination.
+type TypeDeclaration = sqlmodel.TypeDeclaration
+
+// FieldDeclaration retains a column field annotation and its location. A schema source
+// can supply its text, such as `db:"customer_id"`, on a catalogue column.
+type FieldDeclaration = sqlmodel.FieldDeclaration
+
+// ServerVersionPattern matches release strings in dialect configuration.
+//
+// Returns string containing a JSON Schema regular expression.
+func ServerVersionPattern() string { return dialect.ServerVersionPattern() }

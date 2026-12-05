@@ -1,0 +1,95 @@
+[
+  {
+    "Command": "many",
+    "Filename": "users.sql",
+    "Line": 1,
+    "Name": "ListProfileEmails",
+    "OutputColumns": [
+      {
+        "Name": "user_id",
+        "Origin": {
+          "Column": "user_id",
+          "Table": {
+            "Name": "profiles",
+            "Schema": "public"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int8",
+          "Width": 64
+        },
+        "SourceColumn": "user_id",
+        "SourceQualifier": "profiles",
+        "SourceTable": "profiles"
+      },
+      {
+        "Name": "email",
+        "Origin": {
+          "Column": "email",
+          "Table": {
+            "Name": "profiles",
+            "Schema": "public"
+          }
+        },
+        "SQLType": {
+          "Category": "text",
+          "EngineName": "text"
+        },
+        "SourceColumn": "email",
+        "SourceQualifier": "profiles",
+        "SourceTable": "profiles"
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: ListProfileEmails, command: many)\nSELECT user_id, email FROM profiles;",
+    "Template": "SELECT ⟨c0:user_id⟩, ⟨c1:email⟩ FROM profiles;"
+  },
+  {
+    "Command": "many",
+    "Filename": "users.sql",
+    "Line": 4,
+    "Name": "ListUsersWithEmails",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "users",
+            "Schema": "public"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int8",
+          "Width": 64
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "users",
+        "SourceTable": "users"
+      },
+      {
+        "Name": "email",
+        "Nullable": true,
+        "Origin": {
+          "Column": "email",
+          "Table": {
+            "Name": "profiles",
+            "Schema": "public"
+          }
+        },
+        "SQLType": {
+          "Category": "text",
+          "EngineName": "text"
+        },
+        "SourceColumn": "email",
+        "SourceQualifier": "profiles",
+        "SourceTable": "profiles"
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: ListUsersWithEmails, command: many)\nSELECT users.id, profiles.email FROM users LEFT JOIN profiles ON profiles.user_id = users.id;",
+    "Template": "SELECT ⟨c0:users.id⟩, ⟨c1:profiles.email⟩ FROM users LEFT JOIN profiles ON profiles.user_id = users.id;"
+  }
+]

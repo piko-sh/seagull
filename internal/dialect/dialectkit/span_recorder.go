@@ -63,6 +63,9 @@ const (
 
 	// SpanReturning is StatementSpans.Returning.
 	SpanReturning
+
+	// SpanSelectKeyword is StatementSpans.SelectKeyword.
+	SpanSelectKeyword
 )
 
 // SpanRecorder collects spans belonging to the top-level statement.
@@ -118,6 +121,17 @@ func (recorder *SpanRecorder) Record(field SpanField, start, end int) {
 	*target = recorder.Span(start, end)
 }
 
+// RecordQuantifier records which quantifier the statement's SELECT has, the first one
+// recorded winning, as Record does for spans.
+//
+// Takes kind (ast.SelectQuantifier) which is the quantifier the parser read.
+func (recorder *SpanRecorder) RecordQuantifier(kind ast.SelectQuantifier) {
+	if recorder == nil || recorder.spans.QuantifierKind != ast.QuantifierNone {
+		return
+	}
+	recorder.spans.QuantifierKind = kind
+}
+
 // Recorded reports whether a field has been filled.
 //
 // Takes field (SpanField) which names the field.
@@ -166,7 +180,7 @@ func (recorder *SpanRecorder) AddRowShaping(start, end int) {
 }
 
 // RecordOrderByPlace records where the statement's ORDER BY clause starts, or would
-// start: the end of the last token before it.
+// start, at the end of the last token before it.
 //
 // A later call replaces an earlier one, so a parser that records the place for each
 // branch of a compound query leaves the place after the last branch, where the compound's
@@ -198,6 +212,15 @@ func (recorder *SpanRecorder) Item(start, expressionEnd, aliasStart, end int, st
 		Expression: recorder.Span(start, expressionEnd),
 		Alias:      recorder.Span(aliasStart, end),
 		Star:       star,
+	}
+}
+
+// RecordSortKeys records the top-level ORDER BY operands before the clause itself.
+//
+// Takes keys ([]ast.SortKeySpan) which lists the ORDER BY operands in source order.
+func (recorder *SpanRecorder) RecordSortKeys(keys []ast.SortKeySpan) {
+	if recorder != nil && !recorder.Recorded(SpanOrderBy) {
+		recorder.spans.SortKeys = keys
 	}
 }
 
@@ -242,15 +265,17 @@ func (recorder *SpanRecorder) Finish(analysis *ast.RawQueryAnalysis) ast.Stateme
 	if recorder == nil || analysis == nil {
 		return ast.StatementSpans{}
 	}
-	recorded := recorder.spans
 	kept := ast.StatementSpans{
 		Placeholders:    nil,
+		SelectKeyword:   ast.Span{},
+		SortKeys:        nil,
 		ProjectionItems: nil,
 		RowShaping:      nil,
 		ReturningItems:  nil,
 		Values:          nil,
 		Literals:        nil,
 		Quantifier:      ast.Span{},
+		QuantifierKind:  ast.QuantifierNone,
 		Projection:      ast.Span{},
 		From:            ast.Span{},
 		Where:           ast.Span{},
@@ -267,15 +292,15 @@ func (recorder *SpanRecorder) Finish(analysis *ast.RawQueryAnalysis) ast.Stateme
 	}
 	switch {
 	case analysis.DataChange == ast.DataChangeInsert:
-		kept.Values, kept.Returning, kept.ReturningItems = recorded.Values, recorded.Returning, recorded.ReturningItems
+		kept.Values, kept.Returning, kept.ReturningItems = recorder.spans.Values, recorder.spans.Returning, recorder.spans.ReturningItems
 	case analysis.DataChange != 0:
-		kept.Where, kept.WhereCondition = recorded.Where, recorded.WhereCondition
-		kept.Returning, kept.ReturningItems = recorded.Returning, recorded.ReturningItems
+		kept.Where, kept.WhereCondition = recorder.spans.Where, recorder.spans.WhereCondition
+		kept.Returning, kept.ReturningItems = recorder.spans.Returning, recorder.spans.ReturningItems
 	case len(analysis.CompoundBranches) > 0:
-		kept.OrderBy, kept.OrderByPlace = recorded.OrderBy, recorded.OrderByPlace
-		kept.Pagination, kept.Locking, kept.Trailing = recorded.Pagination, recorded.Locking, recorded.Trailing
+		kept.OrderBy, kept.OrderByPlace = recorder.spans.OrderBy, recorder.spans.OrderByPlace
+		kept.Pagination, kept.Locking, kept.Trailing = recorder.spans.Pagination, recorder.spans.Locking, recorder.spans.Trailing
 	default:
-		kept = recorded
+		kept = recorder.spans
 		kept.Values = nil
 	}
 	return kept
@@ -289,6 +314,7 @@ func (recorder *SpanRecorder) Finish(analysis *ast.RawQueryAnalysis) ast.Stateme
 func (recorder *SpanRecorder) field(field SpanField) *ast.Span {
 	spans := &recorder.spans
 	fields := [...]*ast.Span{
+		SpanSelectKeyword:  &spans.SelectKeyword,
 		SpanQuantifier:     &spans.Quantifier,
 		SpanProjection:     &spans.Projection,
 		SpanFrom:           &spans.From,

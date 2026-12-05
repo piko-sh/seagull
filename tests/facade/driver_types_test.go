@@ -64,7 +64,12 @@ func generatedSQLiteFields(t *testing.T, overrides ...seagull.TypeOverride) (map
 	)
 	require.NoError(t, err)
 	result, err := generator.Generate(t.Context(), seagull.Input{
-		Package: "store", Migrations: sqliteDeclaredTypesProject, MigrationDir: "db/migrations", QueryDir: "db/queries",
+		AnalysisInput: seagull.AnalysisInput{
+			Migrations:   sqliteDeclaredTypesProject,
+			MigrationDir: "db/migrations",
+			QueryDir:     "db/queries",
+		},
+		Package: "store",
 	})
 	require.NoError(t, err)
 	require.NoError(t, result.Err())
@@ -88,7 +93,8 @@ func generatedModelFields(t *testing.T, emitter emit.EmitterPort) (map[string]st
 	)
 	require.NoError(t, err)
 	result, err := generator.Generate(t.Context(), seagull.Input{
-		Package: "store", Migrations: driverTypesProject, MigrationDir: "db/migrations", QueryDir: "db/queries",
+		AnalysisInput: seagull.AnalysisInput{Migrations: driverTypesProject, MigrationDir: "db/migrations", QueryDir: "db/queries"},
+		Package:       "store",
 	})
 	require.NoError(t, err)
 	require.NoError(t, result.Err())

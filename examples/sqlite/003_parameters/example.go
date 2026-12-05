@@ -32,10 +32,10 @@ import (
 // come from the SQL:
 //
 //   - AddSailing and FindSailings name each ? after the column it is inserted into or
-//     compared with: Origin, Destination, Departs, SeatsFree;
+//     compared with, which gives Origin, Destination, Departs and SeatsFree.
 //   - SailingsDeparting compares departs twice, which would give Departs and Departs2, so
-//     its binding lines (?1 as sgl.param(earliest)) choose better names;
-//   - BookSeats uses named placeholders; :seats appears twice but is one field.
+//     its binding lines (?1 as sgl.param(earliest)) choose better names.
+//   - BookSeats uses named placeholders, and :seats appears twice but is one field.
 //
 // Takes database (*sql.DB) which is a migrated database.
 // Takes output (io.Writer) which receives the search results and bookings.
@@ -80,7 +80,7 @@ func run(ctx context.Context, database *sql.DB, output io.Writer) error {
 		fmt.Fprintf(output, "  sailing %d at %s, %s to %s\n", sailing.ID, sailing.Departs, sailing.Origin, sailing.Destination)
 	}
 
-	// The same booking twice: the first takes 3 of the 4 free seats, so the second changes
+	// The same booking twice. The first takes 3 of the 4 free seats, so the second changes
 	// no row because seats_free >= :seats is now false.
 	booking := store.BookSeatsParams{Seats: 3, SailingID: 3}
 	for range 2 {

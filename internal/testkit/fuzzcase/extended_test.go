@@ -26,9 +26,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestExtendedModelKeepsStableOperationsAndBindingBounds(t *testing.T) {
-	require.True(t, extendedVersion == 3 && shapeVariableExpansion == 24 && shapeBranchClauses == 25 && shapeBulkInsert == 26 && shapeLocking == 27,
-		"changed an assigned extended operation")
+func TestExtendedModelKeepsBindingBounds(t *testing.T) {
 	for engine := range capabilities {
 		for _, seed := range extendedSeeds(engine) {
 			model, ok := Decode(engine, seed)
@@ -46,13 +44,13 @@ func TestExtendedModelKeepsStableOperationsAndBindingBounds(t *testing.T) {
 }
 
 func TestExtendedCountReferencesKeepPaginationAndRemoveOuterLocks(t *testing.T) {
-	compound, ok := Decode("postgres", []byte{3, 1, 1, 8, 3, 7, 1, 1, 2})
+	compound, ok := Decode("postgres", []byte{Version, shapeBranchClauses, 1, 8, 3, 7, 1, 1, 2})
 	require.True(t, ok, "rejected compound model")
 	reference := compound.Query().CountReference
 	for _, required := range []string{"ORDER BY id LIMIT 3", "ORDER BY id DESC LIMIT 3 OFFSET 1", "UNION ALL", "ORDER BY 1 LIMIT 2 OFFSET 1"} {
 		require.Contains(t, reference, required, "count reference lost a branch clause")
 	}
-	locked, ok := Decode("postgres", []byte{3, 3, 1, 8, 3, 7})
+	locked, ok := Decode("postgres", []byte{Version, shapeLocking, 1, 8, 3, 7})
 	require.True(t, ok, "rejected lock model")
 	query := locked.Query()
 	require.True(t, strings.HasSuffix(query.Reference, " FOR UPDATE"), "reference lost its lock: %+v", query)

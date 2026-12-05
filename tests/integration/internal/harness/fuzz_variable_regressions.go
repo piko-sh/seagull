@@ -23,6 +23,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+	"seagull.sh/seagull/internal/testkit/engineprofile"
 )
 
 // CheckFuzzUserVariables verifies user variable names against their native databases
@@ -54,7 +55,7 @@ func CheckFuzzUserVariablesWithANSIQuotes(t *testing.T, suite FuzzSuite) {
 // way.
 func checkFuzzUserVariables(t *testing.T, suite FuzzSuite, mode, quoted string) {
 	t.Helper()
-	if suite.Engine != engineMySQL && suite.Engine != engineMariaDB {
+	if suite.Engine != engineprofile.MySQL && suite.Engine != engineprofile.MariaDB {
 		t.Skip("the dialect does not use MySQL user variables")
 	}
 	database := suite.Open(t)

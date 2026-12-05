@@ -18,8 +18,8 @@
 
 package syntax
 
-// IsIdentifierStart reports whether a byte can start a directive identifier: an ASCII
-// letter or an underscore.
+// IsIdentifierStart reports whether a byte can start a directive identifier, either an
+// ASCII letter or an underscore.
 //
 // Takes character (byte) which is the byte to classify.
 //
@@ -28,7 +28,7 @@ func IsIdentifierStart(character byte) bool {
 	return (character >= 'a' && character <= 'z') || (character >= 'A' && character <= 'Z') || character == '_'
 }
 
-// IsIdentifierPart reports whether a byte can continue a directive identifier: an ASCII
+// IsIdentifierPart reports whether a byte can continue a directive identifier as an ASCII
 // letter, digit or underscore.
 //
 // Takes character (byte) which is the byte to classify.
@@ -80,7 +80,7 @@ func SkipString(text string, start int) (int, bool) {
 //
 // Strings are skipped during the depth count, so quoted parens do not affect it. If a
 // string opener is found whose closing quote does not appear before the end of the line,
-// unterminated is the offset of the opener and quote is the opening character; the depth
+// unterminated is the offset of the opener and quote is the opening character. The depth
 // returned reflects only the brackets seen before the unterminated string, since the rest
 // of the line is untrustworthy until the user closes the quote.
 //

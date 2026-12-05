@@ -31,7 +31,7 @@ import (
 )
 
 // run opens two accounts in a transaction it manages itself, then makes two transfers
-// with RunInTx: one commits, and one breaks the balance check part-way and rolls back.
+// with RunInTx. One commits, and one breaks the balance check part-way and rolls back.
 //
 // Takes pool (*pgxpool.Pool) which is a pool on a migrated database.
 // Takes output (io.Writer) which receives each step and the balances.
@@ -66,8 +66,8 @@ func run(ctx context.Context, pool *pgxpool.Pool, output io.Writer) error {
 	}
 
 	// pgx reports a server error as a *pgconn.PgError. Its Code is the standard
-	// five-character SQLSTATE: 23514 for a failed CHECK constraint. Match on the code, not
-	// the message, as the wording differs between servers and versions.
+	// five-character SQLSTATE, and a failed CHECK constraint gives 23514. Match on the code,
+	// not the message, as the wording differs between servers and versions.
 	failure, isServerError := errors.AsType[*pgconn.PgError](err)
 	if !isServerError {
 		return fmt.Errorf("an overdrawing transfer failed without a SQLSTATE: %w", err)
@@ -110,8 +110,8 @@ func openAccounts(ctx context.Context, pool *pgxpool.Pool, queries *store.Querie
 
 // transfer moves an amount between two accounts with RunInTx, which calls Begin on pool,
 // passes fn a Queries bound to the transaction, and commits when fn returns nil or rolls
-// back when it returns an error. pool is a store.DBTX, so a pgx.Tx works too: Begin on a
-// pgx.Tx starts a savepoint, and the transfer nests inside it.
+// back when it returns an error. pool is a store.DBTX, so a pgx.Tx works too, because
+// Begin on a pgx.Tx starts a savepoint and the transfer nests inside it.
 //
 // Takes pool (*pgxpool.Pool) which begins the transaction.
 // Takes queries (*store.Queries) which run the transfer.
@@ -119,7 +119,7 @@ func openAccounts(ctx context.Context, pool *pgxpool.Pool, queries *store.Querie
 // Takes to (int64) which is the account to credit.
 // Takes amount (int32) which is the sum to move, in pence.
 //
-// Returns error when either update fails; the transaction is then rolled back.
+// Returns error when either update fails, and the transaction is then rolled back.
 func transfer(ctx context.Context, pool *pgxpool.Pool, queries *store.Queries, from, to int64, amount int32) error {
 	return queries.RunInTx(ctx, pool, func(inTransaction *store.Queries) error {
 		if err := inTransaction.Deposit(ctx, store.DepositParams{Amount: amount, ID: to}); err != nil {

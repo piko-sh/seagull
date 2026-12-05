@@ -20,6 +20,6 @@
 
 // Command fuzztool runs commands for local fuzz campaigns.
 //
-// Malformed commands exit with status 2. A stopped or unmonitorable supervised
-// command exits with status 125.
+// Malformed commands exit with status 2. A stopped or unmonitorable supervised command
+// exits with status 125.
 package main

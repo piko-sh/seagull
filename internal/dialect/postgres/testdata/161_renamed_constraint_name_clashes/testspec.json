@@ -1,0 +1,4 @@
+{
+  "description": "PostgreSQL refuses RENAME CONSTRAINT onto a name another constraint of the table holds, onto the constraint's own name, and, for a key, onto a name a relation of the schema holds, as the key's index takes the name too.",
+  "expectedDiagnosticCount": 3
+}

@@ -39,9 +39,9 @@
         "Name": "step",
         "SQLType": {
           "Category": "integer",
-          "EngineName": "UInt8",
+          "EngineName": "UInt64",
           "Unsigned": true,
-          "Width": 8
+          "Width": 64
         },
         "SourceColumn": "n",
         "SourceQualifier": "chain",

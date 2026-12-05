@@ -19,24 +19,29 @@
 package pgx
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 
+	"seagull.sh/seagull/internal/gomodel"
 	"seagull.sh/seagull/internal/sqlmodel"
+	"seagull.sh/seagull/internal/testkit"
+	"seagull.sh/seagull/internal/testkit/emitfixture"
 )
 
 func binaryOverrideQuery(name string, command sqlmodel.QueryCommand) *sqlmodel.AnalysedQuery {
-	identifier := &sqlmodel.GoType{Package: "github.com/google/uuid", Name: "UUID"}
+	identifier := &sqlmodel.TypeDeclaration{Text: "github.com/google/uuid.UUID"}
 	return &sqlmodel.AnalysedQuery{
 		Name:     name,
 		Command:  command,
 		SQL:      "INSERT INTO tokens (id, raw, label) VALUES ($1, $2, $3)",
 		Filename: "tokens.sql",
 		Parameters: []sqlmodel.QueryParameter{
-			{Number: 1, Name: "id", SQLType: sqlmodel.SQLType{Category: sqlmodel.TypeCategoryBinary, EngineName: "bytea"}, GoTypeOverride: identifier},
+			{Number: 1, Name: "id", SQLType: sqlmodel.SQLType{Category: sqlmodel.TypeCategoryBinary, EngineName: "bytea"}, Declaration: identifier},
 			{Number: 2, Name: "raw", SQLType: sqlmodel.SQLType{Category: sqlmodel.TypeCategoryBinary, EngineName: "bytea"}},
-			{Number: 3, Name: "label", SQLType: sqlmodel.SQLType{Category: sqlmodel.TypeCategoryText, EngineName: "text"}, GoTypeOverride: identifier},
+			{Number: 3, Name: "label", SQLType: sqlmodel.SQLType{Category: sqlmodel.TypeCategoryText, EngineName: "text"}, Declaration: identifier},
 		},
 	}
 }
@@ -59,7 +64,8 @@ func TestABinaryOverrideBindsTheBytesItMarshalsItselfTo(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
 
-			files, err := emitQueriesFor(t.Context(), New(), "db", []*sqlmodel.AnalysedQuery{binaryOverrideQuery("AddToken", testCase.command)}, defaultMappings())
+			query := binaryOverrideQuery("AddToken", testCase.command)
+			files, err := emitQueriesFor(t.Context(), New(), "db", []*sqlmodel.AnalysedQuery{query}, emitfixture.Mappings(defaultMappings(), query))
 			require.NoError(t, err)
 
 			querySource := findGeneratedFile(t, files, "tokens.sql.go")
@@ -73,12 +79,32 @@ func TestABinaryOverrideBindsTheBytesItMarshalsItselfTo(t *testing.T) {
 	}
 }
 
+func TestGeneratedBinaryOverridesUseTheNativePGXCodec(t *testing.T) {
+	t.Parallel()
+
+	query := binaryOverrideQuery("AddToken", sqlmodel.QueryCommandExec)
+	request := planned(testRequest("source", []*sqlmodel.AnalysedQuery{query}, emitfixture.Mappings(defaultMappings(), query)))
+	files, err := New().Emit(t.Context(), request)
+	require.NoError(t, err)
+	directory := t.TempDir()
+	const helperName = "driver_values.go"
+	helper := filepath.Join(directory, helperName)
+	require.NoError(t, os.WriteFile(helper, []byte(findGeneratedFile(t, files, helperName)), 0o600))
+	fixture, err := os.ReadFile(filepath.Join("testdata", "driver_binary", "driver_values_test.go"))
+	require.NoError(t, err)
+	witness := filepath.Join(directory, "driver_values_test.go")
+	require.NoError(t, os.WriteFile(witness, fixture, 0o600))
+	command := testkit.GoCommand(t, "", []string{"GOWORK=auto"}, "test", "-count=1", helper, witness)
+	output, err := command.CombinedOutput()
+	require.NoError(t, err, "%s", output)
+}
+
 func TestAPackageWithoutBinaryOverridesHasNoDriverValues(t *testing.T) {
 	t.Parallel()
 
 	query := binaryOverrideQuery("AddToken", sqlmodel.QueryCommandExec)
-	query.Parameters[0].GoTypeOverride = nil
-	files, err := emitQueriesFor(t.Context(), New(), "db", []*sqlmodel.AnalysedQuery{query}, defaultMappings())
+	query.Parameters[0].Declaration = nil
+	files, err := emitQueriesFor(t.Context(), New(), "db", []*sqlmodel.AnalysedQuery{query}, emitfixture.Mappings(defaultMappings(), query))
 	require.NoError(t, err)
 
 	for _, file := range files {
@@ -86,7 +112,7 @@ func TestAPackageWithoutBinaryOverridesHasNoDriverValues(t *testing.T) {
 	}
 }
 
-func findGeneratedFile(t *testing.T, files []sqlmodel.GeneratedFile, name string) string {
+func findGeneratedFile(t *testing.T, files []gomodel.GeneratedFile, name string) string {
 	t.Helper()
 	for _, file := range files {
 		if file.Name == name {

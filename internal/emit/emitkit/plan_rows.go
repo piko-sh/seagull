@@ -28,24 +28,25 @@ import (
 	"seagull.sh/seagull/internal/diag"
 	"seagull.sh/seagull/internal/emit"
 	"seagull.sh/seagull/internal/gogen/goast"
+	"seagull.sh/seagull/internal/gomodel"
 	"seagull.sh/seagull/internal/sqlmodel"
 )
 
 // rowChoice is the struct the plan reads a query's rows into when it is not a Row struct
-// of the query's own: a table's model, or a row type several queries share.
+// of the query's own, such as a table's model, or a row type several queries share.
 type rowChoice struct {
 	// name is the struct's name.
 	name string
 
-	// shared is true when another declaration declares the struct: the models file a model,
-	// or the first query naming a shared row type.
+	// shared is true when another declaration declares the struct, as the models file does
+	// for a model, or the first query naming a shared row type.
 	shared bool
 }
 
 // rowField is one field of a row struct as the plan compares two of them.
 type rowField struct {
 	// goType is the field's Go type, as an override or the type mapping gives it.
-	goType sqlmodel.GoType
+	goType gomodel.GoType
 
 	// column is the column the field holds, as a message names it.
 	column string
@@ -103,7 +104,7 @@ type rowPlanner struct {
 //
 // Takes query (*sqlmodel.AnalysedQuery) which is the query.
 // Takes table (sqlmodel.TableName) which is the table.
-// Takes asked (bool) which is true when the query's model: keyword asked for the model.
+// Takes asked (bool) which is true when the query's `model:` keyword asked for the model.
 func (r *rowPlanner) chooseModel(query *sqlmodel.AnalysedQuery, table sqlmodel.TableName, asked bool) {
 	entry, found := r.models[table]
 	if !found {
@@ -153,8 +154,8 @@ func (r *rowPlanner) shareRow(name string, queries []*sqlmodel.AnalysedQuery) {
 }
 
 // readTable finds the one table every column of a query reads, whose model the query may
-// return when the style reuses models: the table, or the table a partition partitions, of
-// every column's source.
+// return when the style reuses models. That is the table, or the table a partition
+// partitions, of every column's source.
 //
 // Takes query (*sqlmodel.AnalysedQuery) which is the query.
 //
@@ -192,7 +193,7 @@ func (r *rowPlanner) report(query *sqlmodel.AnalysedQuery, message string) {
 	r.problems = append(r.problems, emit.Problem{Query: query, Code: diag.CodeRowType, Message: message, Severity: diag.SeverityError})
 }
 
-// queryShape returns the fields of the Row struct a query of no embed would declare: one
+// queryShape returns the fields of the Row struct a query of no embed would declare, one
 // per output column, named as the plan names them, of the Go type and with the struct tag
 // the emitters give it.
 //
@@ -205,19 +206,19 @@ func (r *rowPlanner) queryShape(query *sqlmodel.AnalysedQuery) rowShape {
 	columnTags := make([]map[string]string, len(columns))
 	for index := range columns {
 		names[index] = columns[index].Name
-		columnTags[index] = columns[index].StructTags
+		columnTags[index] = r.request.OutputTags(query, index)
 	}
 	tags := FieldTags(&r.request.Style, names, columnTags)
 	fieldNames := flatColumnFields(columns, newNameScope())
 	shape := rowShape{fields: make(map[string]rowField, len(columns)), order: fieldNames}
 	for index := range columns {
 		column := &columns[index]
-		shape.fields[fieldNames[index]] = r.field(column.SQLType, column.Nullable, column.GoTypeOverride, column.Name, tags[index])
+		shape.fields[fieldNames[index]] = r.field(column.SQLType, column.Nullable, gomodel.OutputOverride(r.request.Types, column), column.Name, tags[index])
 	}
 	return shape
 }
 
-// modelShape returns the fields of a model: one per column the table does not hide, of
+// modelShape returns the fields of a model, one per column the table does not hide, of
 // the Go type and with the struct tag the models file gives it.
 //
 // Takes entry (modelEntry) which is the model and its table.
@@ -232,7 +233,7 @@ func (r *rowPlanner) modelShape(entry modelEntry) rowShape {
 		if index < len(entry.naming.Fields) && entry.naming.Fields[index] != "" {
 			held = append(held, index)
 			names = append(names, columns[index].Name)
-			columnTags = append(columnTags, columns[index].StructTags)
+			columnTags = append(columnTags, r.request.ColumnFieldTags[&columns[index]])
 		}
 	}
 	tags := FieldTags(&r.request.Style, names, columnTags)
@@ -240,12 +241,9 @@ func (r *rowPlanner) modelShape(entry modelEntry) rowShape {
 	for position, index := range held {
 		column := &columns[index]
 		nullable := column.Nullable
-		if column.NullableOverride != nil {
-			nullable = *column.NullableOverride
-		}
 		name := entry.naming.Fields[index]
 		shape.order = append(shape.order, name)
-		shape.fields[name] = r.field(column.ValueType(), nullable, column.GoTypeOverride, column.Name, tags[position])
+		shape.fields[name] = r.field(column.ValueType(), nullable, gomodel.ColumnOverride(r.request.Types, column), column.Name, tags[position])
 	}
 	return shape
 }
@@ -254,12 +252,12 @@ func (r *rowPlanner) modelShape(entry modelEntry) rowShape {
 //
 // Takes sqlType (sqlmodel.SQLType) which is the type of the column the field holds.
 // Takes nullable (bool) which is true when the column may be NULL.
-// Takes override (*sqlmodel.GoType) which is the column's Go type override, or nil.
+// Takes override (*gomodel.GoType) which is the column's Go type override, or nil.
 // Takes column (string) which is the column's name.
 // Takes tag (string) which is the field's struct tag.
 //
 // Returns rowField which is the field.
-func (r *rowPlanner) field(sqlType sqlmodel.SQLType, nullable bool, override *sqlmodel.GoType, column, tag string) rowField {
+func (r *rowPlanner) field(sqlType sqlmodel.SQLType, nullable bool, override *gomodel.GoType, column, tag string) rowField {
 	if overridden := goast.NullableOverride(override, sqlType, nullable); overridden != nil {
 		return rowField{goType: *overridden, column: column, named: "", tag: tag}
 	}
@@ -305,9 +303,9 @@ func (r *rowPlanner) tableName(table sqlmodel.TableName) string {
 	return table.Schema + "." + table.Name
 }
 
-// planRows chooses shared row structs from model: or row: directives, or from matching
-// table models when reuse is enabled. It reports field mismatches and leaves incompatible
-// queries with their own Row structs.
+// planRows chooses shared row structs from `model:` or `row:` directives, or from
+// matching table models when reuse is enabled. It reports field mismatches and leaves
+// incompatible queries with their own Row structs.
 //
 // Takes queries ([]*sqlmodel.AnalysedQuery) which are the queries in planning order.
 // Takes models ([]emit.ModelNaming) which are the package's models.
@@ -386,10 +384,10 @@ func shapeDifferences(want, got rowShape, target string) []string {
 // describeGoType writes a Go type as Go source names it, each package by the name its
 // path implies, for a message.
 //
-// Takes goType (sqlmodel.GoType) which is the type.
+// Takes goType (gomodel.GoType) which is the type.
 //
 // Returns string which is the type's source.
-func describeGoType(goType sqlmodel.GoType) string {
+func describeGoType(goType gomodel.GoType) string {
 	return NewFileImports(&emit.Naming{Files: nil, Imports: nil, Models: nil, Types: nil, Queries: nil, Interface: ""}).Type(goType)
 }
 
@@ -415,8 +413,8 @@ func modelEntries(catalogue *sqlmodel.Catalogue, models []emit.ModelNaming) map[
 }
 
 // readsRows reports whether a query's rows may be read into a struct other than one of
-// its own: a query returning rows one at a time, all at once or as a stream, or a runtime
-// builder's, of no embed.
+// its own. That holds for a query returning rows one at a time, all at once or as a
+// stream, or a runtime builder's, of no embed.
 //
 // Takes query (*sqlmodel.AnalysedQuery) which is the query.
 //
@@ -450,7 +448,7 @@ func exportedName(name string) string {
 // unique within the struct the scope holds the names of.
 //
 // Takes columns ([]sqlmodel.OutputColumn) which are the query's output columns.
-// Takes row (*nameScope) which holds the struct's names; it is updated.
+// Takes row (*nameScope) which holds the struct's names, and is updated.
 //
 // Returns []string which holds, parallel to columns, each field's name, or empty for an
 // embedded column.

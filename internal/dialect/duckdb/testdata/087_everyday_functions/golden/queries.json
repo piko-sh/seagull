@@ -7,6 +7,13 @@
     "OutputColumns": [
       {
         "Name": "city",
+        "Origin": {
+          "Column": "city",
+          "Table": {
+            "Name": "trips",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "varchar"
@@ -28,11 +35,22 @@
         "Name": "quartiles",
         "Nullable": true,
         "SQLType": {
-          "Category": "unknown"
+          "Category": "array",
+          "ElementType": {
+            "Category": "float",
+            "EngineName": "float8",
+            "Nullable": true,
+            "Width": 64
+          },
+          "EngineName": "float8[]"
         }
       }
     ],
     "ReadOnly": true,
+    "RowShape": {
+      "Grouped": true,
+      "ItemsShapeRows": true
+    },
     "SQL": "-- sgl.query(name: CityStats, command: many)\nSELECT city, mode(fare) AS usual_fare, quantile_cont(fare, [0.25, 0.75]) AS quartiles\nFROM trips\nGROUP BY city;",
     "Template": "SELECT ⟨c0:city⟩, ⟨c1 aliased:mode(fare)⟩ AS usual_fare, ⟨c2 aliased:quantile_cont(fare, [0.25, 0.75])⟩ AS quartiles\\nFROM trips\\nGROUP BY city;"
   },
@@ -104,6 +122,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "trips",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int4",

@@ -22,8 +22,8 @@ import "seagull.sh/seagull/internal/dialect"
 
 const (
 	// Family is the family of PostgreSQL, and of the dialects built on it, such as
-	// CockroachDB and TimescaleDB: the name Info.Family reports, which tools such as the sgl
-	// command key their own choices on, such as which migration backend to use.
+	// CockroachDB and TimescaleDB. It is the name Info.Family reports, which tools such as
+	// the sgl command key their own choices on, such as which migration backend to use.
 	Family = "postgres"
 
 	// driverPgx is the module of the pgx driver, which the database/sql emitter reaches
@@ -36,16 +36,17 @@ const (
 )
 
 var (
-	// filterOperators are the comparison operators beyond the common ones a runtime
-	// predicate may use: case-insensitive LIKE and the jsonb key-existence operators.
+	// filterOperators are the comparison operators a runtime predicate may use beyond the
+	// common ones. Here they are ILIKE, the case-insensitive LIKE, and the jsonb
+	// key-existence operators.
 	filterOperators = []string{"ILIKE", "?", "?|", "?&"}
 
 	// systemColumns are the columns PostgreSQL gives every table without the table declaring
 	// them.
 	systemColumns = []string{"tableoid", "xmin", "cmin", "xmax", "cmax", "ctid"}
 
-	// castForms are the conversions a runtime predicate's column may be written with: the
-	// standard CAST(column AS type) and PostgreSQL's (column)::type.
+	// castForms are the conversions a runtime predicate's column may be written with, which
+	// are the standard CAST(column AS type) and PostgreSQL's (column)::type.
 	castForms = []dialect.CastForm{
 		{Before: "CAST(", Middle: " AS ", After: ")"},
 		{Before: "(", Middle: ")::", After: ""},
@@ -62,10 +63,13 @@ var (
 		EmptyExclusion:  "<> ALL('{}')",
 		ArrayMembership: dialect.Affix{Before: "= ANY(", After: ")"},
 		ArrayExclusion:  dialect.Affix{Before: "<> ALL(", After: ")"},
+		JSONMembership:  dialect.Affix{},
+		JSONExclusion:   dialect.Affix{},
+		SliceType:       dialect.Affix{},
 	}
 
-	// paginationSyntax is how PostgreSQL writes a row limit and an offset: LIMIT and OFFSET,
-	// each of which may stand alone.
+	// paginationSyntax is how PostgreSQL writes a row limit and an offset, using LIMIT and
+	// OFFSET, each of which may stand alone.
 	paginationSyntax = dialect.PaginationSyntax{
 		Limit:                   dialect.Affix{Before: "LIMIT ", After: ""},
 		Offset:                  dialect.Affix{Before: "OFFSET ", After: ""},

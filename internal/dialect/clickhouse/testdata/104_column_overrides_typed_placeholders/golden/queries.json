@@ -7,6 +7,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "hosts",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "UInt64",
@@ -21,13 +28,27 @@
     "Parameters": [
       {
         "Context": "comparison",
-        "GoTypeOverride": {
-          "Name": "IP",
-          "Package": "net"
+        "Declaration": {
+          "Filename": "001_hosts.up.sql",
+          "Span": {
+            "Column": 36,
+            "EndColumn": 44,
+            "EndLine": 1,
+            "Line": 1
+          },
+          "Target": "hosts.addr",
+          "Text": "net.IP"
         },
         "Kind": "none",
         "Name": "addr",
         "Number": 1,
+        "Origin": {
+          "Column": "addr",
+          "Table": {
+            "Name": "hosts",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "network",
           "EngineName": "IPv4",
@@ -37,14 +58,28 @@
       },
       {
         "Context": "comparison",
-        "GoTypeOverride": {
-          "Name": "IP",
-          "Package": "net"
+        "Declaration": {
+          "Filename": "001_hosts.up.sql",
+          "Span": {
+            "Column": 36,
+            "EndColumn": 44,
+            "EndLine": 1,
+            "Line": 1
+          },
+          "Target": "hosts.addr",
+          "Text": "net.IP"
         },
         "Kind": "none",
         "Name": "nullable_addr",
         "Nullable": true,
         "Number": 2,
+        "Origin": {
+          "Column": "addr",
+          "Table": {
+            "Name": "hosts",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "network",
           "EngineName": "IPv4",
@@ -76,6 +111,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "hosts",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "UInt64",
@@ -90,13 +132,27 @@
     "Parameters": [
       {
         "Context": "comparison",
-        "GoTypeOverride": {
-          "Name": "IP",
-          "Package": "net"
+        "Declaration": {
+          "Filename": "001_hosts.up.sql",
+          "Span": {
+            "Column": 36,
+            "EndColumn": 44,
+            "EndLine": 1,
+            "Line": 1
+          },
+          "Target": "hosts.addr",
+          "Text": "net.IP"
         },
         "Kind": "none",
         "Name": "first",
         "Number": 1,
+        "Origin": {
+          "Column": "addr",
+          "Table": {
+            "Name": "hosts",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "network",
           "EngineName": "IPv4",
@@ -106,13 +162,27 @@
       },
       {
         "Context": "comparison",
-        "GoTypeOverride": {
-          "Name": "IP",
-          "Package": "net"
+        "Declaration": {
+          "Filename": "001_hosts.up.sql",
+          "Span": {
+            "Column": 36,
+            "EndColumn": 44,
+            "EndLine": 1,
+            "Line": 1
+          },
+          "Target": "hosts.addr",
+          "Text": "net.IP"
         },
         "Kind": "none",
         "Name": "second",
         "Number": 2,
+        "Origin": {
+          "Column": "addr",
+          "Table": {
+            "Name": "hosts",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "network",
           "EngineName": "IPv4",
@@ -149,6 +219,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "hosts",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "UInt64",
@@ -163,13 +240,27 @@
     "Parameters": [
       {
         "Context": "comparison",
-        "GoTypeOverride": {
-          "Name": "IP",
-          "Package": "net"
+        "Declaration": {
+          "Filename": "001_hosts.up.sql",
+          "Span": {
+            "Column": 36,
+            "EndColumn": 44,
+            "EndLine": 1,
+            "Line": 1
+          },
+          "Target": "hosts.addr",
+          "Text": "net.IP"
         },
         "Kind": "none",
         "Name": "low",
         "Number": 1,
+        "Origin": {
+          "Column": "addr",
+          "Table": {
+            "Name": "hosts",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "network",
           "EngineName": "IPv4",
@@ -179,13 +270,27 @@
       },
       {
         "Context": "comparison",
-        "GoTypeOverride": {
-          "Name": "IP",
-          "Package": "net"
+        "Declaration": {
+          "Filename": "001_hosts.up.sql",
+          "Span": {
+            "Column": 36,
+            "EndColumn": 44,
+            "EndLine": 1,
+            "Line": 1
+          },
+          "Target": "hosts.addr",
+          "Text": "net.IP"
         },
         "Kind": "none",
         "Name": "high",
         "Number": 2,
+        "Origin": {
+          "Column": "addr",
+          "Table": {
+            "Name": "hosts",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "network",
           "EngineName": "IPv4",
@@ -206,6 +311,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "hosts",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "UInt64",
@@ -220,13 +332,27 @@
     "Parameters": [
       {
         "Context": "comparison",
-        "GoTypeOverride": {
-          "Name": "HTML",
-          "Package": "html/template"
+        "Declaration": {
+          "Filename": "001_hosts.up.sql",
+          "Span": {
+            "Column": 37,
+            "EndColumn": 57,
+            "EndLine": 2,
+            "Line": 2
+          },
+          "Target": "hosts.label",
+          "Text": "html/template.HTML"
         },
         "Kind": "none",
         "Name": "label",
         "Number": 1,
+        "Origin": {
+          "Column": "label",
+          "Table": {
+            "Name": "hosts",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "String"
@@ -265,6 +391,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "hosts",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "UInt64",
@@ -279,13 +412,27 @@
     "Parameters": [
       {
         "Context": "comparison",
-        "GoTypeOverride": {
-          "Name": "Number",
-          "Package": "encoding/json"
+        "Declaration": {
+          "Filename": "001_hosts.up.sql",
+          "Span": {
+            "Column": 38,
+            "EndColumn": 60,
+            "EndLine": 3,
+            "Line": 3
+          },
+          "Target": "hosts.amount",
+          "Text": "encoding/json.Number"
         },
         "Kind": "none",
         "Name": "amount",
         "Number": 1,
+        "Origin": {
+          "Column": "amount",
+          "Table": {
+            "Name": "hosts",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "decimal",
           "EngineName": "Decimal",
@@ -330,6 +477,13 @@
         "Kind": "none",
         "Name": "id",
         "Number": 1,
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "hosts",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "UInt64",
@@ -339,13 +493,27 @@
       },
       {
         "Context": "assignment",
-        "GoTypeOverride": {
-          "Name": "IP",
-          "Package": "net"
+        "Declaration": {
+          "Filename": "001_hosts.up.sql",
+          "Span": {
+            "Column": 36,
+            "EndColumn": 44,
+            "EndLine": 1,
+            "Line": 1
+          },
+          "Target": "hosts.addr",
+          "Text": "net.IP"
         },
         "Kind": "none",
         "Name": "addr",
         "Number": 2,
+        "Origin": {
+          "Column": "addr",
+          "Table": {
+            "Name": "hosts",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "network",
           "EngineName": "IPv4",
@@ -365,13 +533,27 @@
       },
       {
         "Context": "assignment",
-        "GoTypeOverride": {
-          "Name": "Number",
-          "Package": "encoding/json"
+        "Declaration": {
+          "Filename": "001_hosts.up.sql",
+          "Span": {
+            "Column": 38,
+            "EndColumn": 60,
+            "EndLine": 3,
+            "Line": 3
+          },
+          "Target": "hosts.amount",
+          "Text": "encoding/json.Number"
         },
         "Kind": "none",
         "Name": "amount",
         "Number": 4,
+        "Origin": {
+          "Column": "amount",
+          "Table": {
+            "Name": "hosts",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "decimal",
           "EngineName": "Decimal",
@@ -391,13 +573,27 @@
     "Parameters": [
       {
         "Context": "assignment",
-        "GoTypeOverride": {
-          "Name": "IP",
-          "Package": "net"
+        "Declaration": {
+          "Filename": "001_hosts.up.sql",
+          "Span": {
+            "Column": 36,
+            "EndColumn": 44,
+            "EndLine": 1,
+            "Line": 1
+          },
+          "Target": "hosts.addr",
+          "Text": "net.IP"
         },
         "Kind": "none",
         "Name": "addr",
         "Number": 1,
+        "Origin": {
+          "Column": "addr",
+          "Table": {
+            "Name": "hosts",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "network",
           "EngineName": "IPv4",
@@ -407,13 +603,27 @@
       },
       {
         "Context": "assignment",
-        "GoTypeOverride": {
-          "Name": "HTML",
-          "Package": "html/template"
+        "Declaration": {
+          "Filename": "001_hosts.up.sql",
+          "Span": {
+            "Column": 37,
+            "EndColumn": 57,
+            "EndLine": 2,
+            "Line": 2
+          },
+          "Target": "hosts.label",
+          "Text": "html/template.HTML"
         },
         "Kind": "none",
         "Name": "label",
         "Number": 2,
+        "Origin": {
+          "Column": "label",
+          "Table": {
+            "Name": "hosts",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "String"
@@ -424,6 +634,13 @@
         "Kind": "none",
         "Name": "id",
         "Number": 3,
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "hosts",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "UInt64",
@@ -443,13 +660,27 @@
     "Parameters": [
       {
         "Context": "assignment",
-        "GoTypeOverride": {
-          "Name": "HTML",
-          "Package": "html/template"
+        "Declaration": {
+          "Filename": "001_hosts.up.sql",
+          "Span": {
+            "Column": 37,
+            "EndColumn": 57,
+            "EndLine": 2,
+            "Line": 2
+          },
+          "Target": "hosts.label",
+          "Text": "html/template.HTML"
         },
         "Kind": "none",
         "Name": "label",
         "Number": 1,
+        "Origin": {
+          "Column": "label",
+          "Table": {
+            "Name": "hosts",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "String"
@@ -457,13 +688,27 @@
       },
       {
         "Context": "comparison",
-        "GoTypeOverride": {
-          "Name": "IP",
-          "Package": "net"
+        "Declaration": {
+          "Filename": "001_hosts.up.sql",
+          "Span": {
+            "Column": 36,
+            "EndColumn": 44,
+            "EndLine": 1,
+            "Line": 1
+          },
+          "Target": "hosts.addr",
+          "Text": "net.IP"
         },
         "Kind": "none",
         "Name": "addr",
         "Number": 2,
+        "Origin": {
+          "Column": "addr",
+          "Table": {
+            "Name": "hosts",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "network",
           "EngineName": "IPv4",

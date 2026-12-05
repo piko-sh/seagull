@@ -56,7 +56,7 @@ var staticChecks = []check{
 type caseVisit func(name string, result *caseResult) []string
 
 // overCases runs a visit over every case the dialect takes and gathers the problems. A
-// case the dialect does not take is passed over; the check does not apply when the
+// case the dialect does not take is passed over, and the check does not apply when the
 // dialect takes none.
 //
 // Takes names ([]string) which are the cases to visit.
@@ -92,8 +92,8 @@ func generalCaseNames() []string {
 	return names
 }
 
-// generatedCleanly reports why a case's generation cannot be examined: Generate failed,
-// the emitter refused a query, or nothing was generated.
+// generatedCleanly reports why a case's generation cannot be examined, such as that
+// Generate failed, the emitter refused a query, or nothing was generated.
 //
 // Takes name (string) which is the case's name.
 // Takes result (*caseResult) which is its generation.
@@ -243,7 +243,7 @@ func checkRowFieldsAreScanned(ctx context.Context, current *subject) knownfailur
 }
 
 // reservedNamesCheck returns a check that one case generates, type-checks and binds every
-// parameter and row field: a case whose names collide with what the generated code
+// parameter and row field, for a case whose names collide with what the generated code
 // declares, or one that repeats a declaration across files.
 //
 // Takes caseName (string) which is the case.

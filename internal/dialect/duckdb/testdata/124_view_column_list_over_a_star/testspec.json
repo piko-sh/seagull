@@ -1,0 +1,20 @@
+{
+  "description": "A view's column list over a query holding a star is compared with the star's columns once they are known. DuckDB refuses more names than columns (More VIEW aliases than columns in query result) and keeps the columns past a shorter list under their own names.",
+  "expectedDiagnosticCount": 2,
+  "diagnostics": [
+    {
+      "code": "Q010",
+      "severity": "error",
+      "filename": "001_schema.up.sql",
+      "onLine": 2,
+      "messageContains": "more names than its query has columns"
+    },
+    {
+      "code": "Q010",
+      "severity": "error",
+      "filename": "001_schema.up.sql",
+      "onLine": 4,
+      "messageContains": "more names than its query has columns"
+    }
+  ]
+}

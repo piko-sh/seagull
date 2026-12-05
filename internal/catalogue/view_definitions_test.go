@@ -27,6 +27,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"seagull.sh/seagull/internal/diag"
+	"seagull.sh/seagull/internal/dialect"
 	"seagull.sh/seagull/internal/dialect/ast"
 	"seagull.sh/seagull/internal/dialect/sqlite"
 	"seagull.sh/seagull/internal/sqlmodel"
@@ -38,7 +39,7 @@ func introspectedSQLiteCatalogue(t *testing.T) *sqlmodel.Catalogue {
 	engine := sqlite.New()
 	declared := func(name string) sqlmodel.SQLType { return engine.NormaliseTypeName(name) }
 	authorName := sqlmodel.NewColumn("name", declared("TEXT"), false)
-	authorName.GoTypeOverride = &sqlmodel.GoType{Package: "example.com/app/names", Name: "Name"}
+	authorName.Declaration = &sqlmodel.TypeDeclaration{Text: "example.com/app/names.Name"}
 	catalogue := &sqlmodel.Catalogue{
 		Schemas: map[string]*sqlmodel.Schema{
 			"main": {
@@ -71,12 +72,29 @@ func introspectedSQLiteCatalogue(t *testing.T) *sqlmodel.Catalogue {
 	return catalogue
 }
 
+type countedSQLiteInfo struct {
+	*sqlite.Dialect
+	reads int
+}
+
+func (engine *countedSQLiteInfo) Info() dialect.Info {
+	engine.reads++
+	return engine.Dialect.Info()
+}
+
 func TestTypeViewsFromDefinitionsTypesViewsAsReplayingThemDoes(t *testing.T) {
 	t.Parallel()
 
 	catalogue := introspectedSQLiteCatalogue(t)
-	_, err := TypeViewsFromDefinitions(t.Context(), sqlite.New(), catalogue)
+	engine := &countedSQLiteInfo{Dialect: sqlite.New(), reads: 0}
+	bound := dialect.ForAnalysis(engine)
+	empty := &sqlmodel.Catalogue{}
+	_, err := TypeViewsFromDefinitions(t.Context(), bound, empty)
 	require.NoError(t, err)
+	require.Zero(t, engine.reads)
+	_, err = TypeViewsFromDefinitions(t.Context(), bound, catalogue)
+	require.NoError(t, err)
+	require.Equal(t, 1, engine.reads)
 	views := catalogue.Schemas["main"].Views
 
 	counted := views["counted"].Columns[0]
@@ -88,8 +106,8 @@ func TestTypeViewsFromDefinitionsTypesViewsAsReplayingThemDoes(t *testing.T) {
 	assert.False(t, named[0].Nullable)
 	assert.False(t, named[1].Nullable)
 	assert.Equal(t, "author", named[1].Name)
-	require.NotNil(t, named[1].GoTypeOverride, "a column projected unchanged carries its table column's go_type")
-	assert.Equal(t, "Name", named[1].GoTypeOverride.Name)
+	require.NotNil(t, named[1].Declaration, "a column projected unchanged carries its table column's go_type")
+	assert.Equal(t, "example.com/app/names.Name", named[1].Declaration.Text)
 
 	stacked := views["stacked"].Columns[0]
 	assert.Equal(t, sqlmodel.TypeCategoryInteger, stacked.SQLType.Category, "a view over a view is typed once the view below is")
@@ -100,7 +118,7 @@ func TestTypeViewsFromDefinitionsKeepsWhatTheAnalysisCannotConclude(t *testing.T
 	t.Parallel()
 
 	catalogue := introspectedSQLiteCatalogue(t)
-	_, err := TypeViewsFromDefinitions(t.Context(), sqlite.New(), catalogue)
+	_, err := TypeViewsFromDefinitions(t.Context(), dialect.ForAnalysis(sqlite.New()), catalogue)
 	require.NoError(t, err)
 	views := catalogue.Schemas["main"].Views
 
@@ -130,7 +148,7 @@ func TestTypeViewsFromDefinitionsStopsWhenCancelled(t *testing.T) {
 	ctx, cancel := context.WithCancelCause(t.Context())
 	cancel(context.Canceled)
 
-	_, err := TypeViewsFromDefinitions(ctx, sqlite.New(), introspectedSQLiteCatalogue(t))
+	_, err := TypeViewsFromDefinitions(ctx, dialect.ForAnalysis(sqlite.New()), introspectedSQLiteCatalogue(t))
 	require.ErrorIs(t, err, context.Canceled)
 }
 
@@ -143,11 +161,11 @@ func TestTypeViewsFromDefinitionsReturnsTheCauseOfACancellation(t *testing.T) {
 		typed func(ctx context.Context) error
 	}{
 		{name: "without diagnostics", typed: func(ctx context.Context) error {
-			_, err := TypeViewsFromDefinitions(ctx, sqlite.New(), introspectedSQLiteCatalogue(t))
+			_, err := TypeViewsFromDefinitions(ctx, dialect.ForAnalysis(sqlite.New()), introspectedSQLiteCatalogue(t))
 			return err
 		}},
 		{name: "with diagnostics", typed: func(ctx context.Context) error {
-			_, err := TypeViewsFromDefinitions(ctx, sqlite.New(), introspectedSQLiteCatalogue(t))
+			_, err := TypeViewsFromDefinitions(ctx, dialect.ForAnalysis(sqlite.New()), introspectedSQLiteCatalogue(t))
 			return err
 		}},
 	}
@@ -241,7 +259,7 @@ func TestTypeViewsFromDefinitionsReportsWhatTheDialectCannotSettle(t *testing.T)
 			var diagnostics []diag.SourceError
 			var err error
 			require.NotPanics(t, func() {
-				diagnostics, err = TypeViewsFromDefinitions(t.Context(), engine, catalogue)
+				diagnostics, err = TypeViewsFromDefinitions(t.Context(), dialect.ForAnalysis(engine), catalogue)
 			})
 
 			require.NoError(t, err)

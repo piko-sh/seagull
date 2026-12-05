@@ -19,7 +19,6 @@
 package methods
 
 import (
-	"go/ast"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -29,13 +28,13 @@ import (
 	"seagull.sh/seagull/internal/sqlmodel"
 )
 
-type arrayJSONReader struct{}
-
-func (arrayJSONReader) ColumnReading(sqlType sqlmodel.SQLType) gogen.ColumnReading {
-	if sqlType.Category == sqlmodel.TypeCategoryArray {
-		return gogen.ColumnReadAsJSON
-	}
-	return gogen.ColumnReadAsIs
+func arrayJSONReader() gogen.Capabilities {
+	return gogen.Capabilities{Reading: func(sqlType sqlmodel.SQLType) gogen.ColumnReading {
+		if sqlType.Category == sqlmodel.TypeCategoryArray {
+			return gogen.ColumnReadAsJSON
+		}
+		return gogen.ColumnReadAsIs
+	}}
 }
 
 func TestCheckColumnsReadableRefusesAJSONColumnTheSQLCannotWrap(t *testing.T) {
@@ -59,7 +58,7 @@ func TestCheckColumnsReadableRefusesAJSONColumnTheSQLCannotWrap(t *testing.T) {
 			t.Parallel()
 
 			driver := testDriver()
-			driver.Reader = arrayJSONReader{}
+			driver.Capabilities = arrayJSONReader()
 			info := testDialectInfo(dollar, dialect.PlaceholderSigil{})
 			info.ToJSON = "to_json"
 			emission := testEmission(info, textMappings(), driver)
@@ -79,9 +78,7 @@ func TestCheckColumnsReadableRefusesAJSONColumnTheSQLCannotWrap(t *testing.T) {
 	}
 }
 
-type decimalTextReader struct{}
-
-func (decimalTextReader) ColumnReading(sqlType sqlmodel.SQLType) gogen.ColumnReading {
+func decimalTextReading(sqlType sqlmodel.SQLType) gogen.ColumnReading {
 	if sqlType.Category == sqlmodel.TypeCategoryArray {
 		return gogen.ColumnReadAsJSON
 	}
@@ -91,11 +88,15 @@ func (decimalTextReader) ColumnReading(sqlType sqlmodel.SQLType) gogen.ColumnRea
 	return gogen.ColumnReadAsIs
 }
 
-type convertingTextReader struct{ decimalTextReader }
+func decimalTextReader() gogen.Capabilities {
+	return gogen.Capabilities{Reading: decimalTextReading}
+}
 
-func (convertingTextReader) ConvertingScan(destination ast.Expr) ast.Expr { return destination }
+func convertingTextReader() gogen.Capabilities {
+	return gogen.Capabilities{Reading: decimalTextReading, ConvertingScan: gogen.NamedScan("sglScanConverted")}
+}
 
-func TestCheckRewrittenShapesRefusesClausesThatWouldUseTheRewrite(t *testing.T) {
+func TestRewriteRefusalsRefuseClausesThatWouldUseTheRewrite(t *testing.T) {
 	t.Parallel()
 
 	amount := sqlmodel.OutputColumn{Name: "amount", SourceTable: "prices", SourceColumn: "amount", SQLType: sqlmodel.SQLType{Category: sqlmodel.TypeCategoryDecimal, EngineName: "decimal"}}
@@ -126,9 +127,9 @@ func TestCheckRewrittenShapesRefusesClausesThatWouldUseTheRewrite(t *testing.T) 
 			t.Parallel()
 
 			driver := testDriver()
-			driver.Reader = decimalTextReader{}
+			driver.Capabilities = decimalTextReader()
 			if testCase.converting {
-				driver.Reader = convertingTextReader{}
+				driver.Capabilities = convertingTextReader()
 			}
 			info := testDialectInfo(dollar, dialect.PlaceholderSigil{})
 			info.ToJSON = "to_json"
@@ -139,7 +140,7 @@ func TestCheckRewrittenShapesRefusesClausesThatWouldUseTheRewrite(t *testing.T) 
 				OutputColumns: testCase.columns, ResultShape: testCase.shape,
 			}
 
-			problems := CheckRewrittenShapes(emission, query)
+			problems := emission.RewriteRefusals(query)
 			if testCase.want == "" {
 				require.Empty(t, problems)
 				return

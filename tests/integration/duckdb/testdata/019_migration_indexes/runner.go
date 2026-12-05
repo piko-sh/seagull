@@ -40,25 +40,7 @@ func main() {
 
 	ctx := context.Background()
 
-	_, err = conn.ExecContext(ctx, `CREATE TABLE products (
-		id INTEGER PRIMARY KEY,
-		name VARCHAR NOT NULL,
-		category VARCHAR NOT NULL,
-		price INTEGER NOT NULL,
-		sku VARCHAR NOT NULL
-	)`)
-	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
-	}
-
-	_, err = conn.ExecContext(ctx, `CREATE INDEX idx_products_category ON products (category)`)
-	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
-	}
-
-	_, err = conn.ExecContext(ctx, `CREATE UNIQUE INDEX idx_products_sku ON products (sku)`)
+	err = applyCaseMigrations(ctx, conn)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)

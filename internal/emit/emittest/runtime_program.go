@@ -222,8 +222,8 @@ func (current *sampler) slice(shape *types.Slice, typeName, path string) string 
 	return typeName + "{" + strings.Join(elements, ", ") + "}"
 }
 
-// named writes a value of a named type: a time, the first constant the generated package
-// declares of the type, or a value built from the type's structure.
+// named writes a value of a named type, such as a time, the first constant the generated
+// package declares of the type, or a value built from the type's structure.
 //
 // Takes named (*types.Named) which is the type.
 // Takes path (string) which names where the value goes.
@@ -363,9 +363,9 @@ func zeroValue(typeName string) string {
 	return "*new" + conversionOpen + typeName + conversionClose
 }
 
-// callSource writes the body of the function that calls a method once: it passes ctx when
-// its first parameter is a context, and a value for each other argument, and returns the
-// error the call reports.
+// callSource writes the body of the function that calls a method once. The body passes
+// ctx when its first parameter is a context, and a value for each other argument, and
+// returns the error the call reports.
 //
 // Takes method (*types.Func) which is the method.
 // Takes values ([]string) which are the arguments after any context.
@@ -399,9 +399,9 @@ func callSource(method *types.Func, values []string, label string, current *samp
 	}
 }
 
-// builderSource writes the run of a runtime query builder: a filter, and for All an
-// order, a limit and an offset, each through the builder's method of that name when it
-// has one.
+// builderSource writes the run of a runtime query builder, which sets a filter, and for
+// All an order, a limit and an offset, each through the builder's method of that name
+// when it has one.
 //
 // Takes call (string) which creates the builder.
 // Takes builder (types.Type) which is the builder's type.
@@ -438,8 +438,8 @@ func builderSource(call string, builder types.Type, label string, current *sampl
 	return strings.Join(lines, "\n")
 }
 
-// returnsRows reports whether a call returns a slice of rows: a method returning a slice
-// and an error, or a runtime builder's All.
+// returnsRows reports whether a call returns a slice of rows, as a method returning a
+// slice and an error, or a runtime builder's All, does.
 //
 // Takes method (*types.Func) which is the method called.
 // Takes label (string) which is the call's label.
@@ -481,8 +481,8 @@ func iteratorYieldArity(candidate types.Type) int {
 	return yield.Params().Len()
 }
 
-// isBuilder reports whether a type is a runtime query builder: a pointer to a named type
-// whose methods include All or Count.
+// isBuilder reports whether a type is a runtime query builder, which is a pointer to a
+// named type whose methods include All or Count.
 //
 // Takes candidate (types.Type) which is the type.
 //

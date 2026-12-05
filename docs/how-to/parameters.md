@@ -8,7 +8,7 @@ order: 330
 
 # Name and type parameters
 
-Bind values through typed method arguments instead of building SQL strings. Use inferred parameter names for direct column comparisons and a `sgl.param` directive when the application needs a more descriptive name.
+Seagull turns each placeholder in your SQL into a typed method argument, so values are bound rather than pasted into SQL strings. A placeholder compared directly with a column takes its name from that column, and a `sgl.param` directive gives it a more descriptive name when the caller needs one.
 
 ## Write placeholders and name their role
 
@@ -22,7 +22,7 @@ WHERE origin = ? AND destination = ?
 ORDER BY departs;
 ```
 
-Name range bounds explicitly when that makes the caller clearer:
+When two placeholders compare against the same column, as range bounds do, the column name no longer tells them apart, so name them explicitly:
 
 ```sql
 -- sgl.query(SailingsDeparting, many)
@@ -34,11 +34,11 @@ WHERE departs >= ?1 AND departs < ?2
 ORDER BY departs;
 ```
 
-A single parameter normally becomes one typed method argument. Several parameters produce a query-specific params struct. The [schema](../../examples/sqlite/003_parameters/db/migrations/0001_sailings.up.sql) declares the columns supplying these types.
+A single parameter normally becomes one typed method argument, while several parameters produce a params struct for the query. The [schema](../../examples/sqlite/003_parameters/db/migrations/0001_sailings.up.sql) declares the columns supplying these types.
 
 ## Pass the generated params struct
 
-Run `sgl generate` and construct `store.New(database)`. Fill the inferred fields:
+Run `sgl generate` and construct `store.New(database)`, then fill the fields that Seagull named after the compared columns:
 
 ```go
 	route, err := queries.FindSailings(ctx, store.FindSailingsParams{
@@ -62,7 +62,7 @@ For the named range parameters, use the directive’s names:
 	}
 ```
 
-Use a parameter’s `type:` quality or an SQL cast when the expression provides no useful type. Keep values out of the SQL string.
+If a placeholder sits in an expression that gives it no useful type, add the parameter's `type:` argument or an SQL cast, rather than building the value into the SQL string.
 
 ## Check names and bound values
 
@@ -73,7 +73,7 @@ cd examples/sqlite/003_parameters
 go test .
 ```
 
-The example test provides its local inputs. See its [caller](../../examples/sqlite/003_parameters/example.go) for the exact Go API and its [test](../../examples/sqlite/003_parameters/main_test.go) for assertions and failure handling.
+The test supplies its own inputs, so it needs no setup. The example's [caller](../../examples/sqlite/003_parameters/example.go) shows the exact Go API, and its [test](../../examples/sqlite/003_parameters/main_test.go) holds the assertions and failure handling.
 
 The complete example produces:
 
@@ -90,6 +90,6 @@ sailing 3 has fewer than 3 seats free
 
 ## Use the dialect’s placeholder forms
 
-Placeholder spelling follows the dialect: `$N` on PostgreSQL, `?` or `?N` on SQLite, `?` on MySQL and typed `{name:Type}` on ClickHouse. A repeated named placeholder is one logical input; generation rewrites it to the execution form the driver needs. Use directives for input shape, and SQL for the condition the database should apply.
+Write placeholders in your dialect's spelling, which is `$N` on PostgreSQL, `?` or `?N` on SQLite, `?` on MySQL and typed `{name:Type}` on ClickHouse. A repeated named placeholder is one logical input, and generation rewrites it to the execution form the driver needs. Directives shape only the Go input, so the condition itself always stays in SQL.
 
-See the [directives reference](../reference/directives.md) for the complete contract. The [example browser](https://seagull.sh/examples/) exposes other engine variants; use their actual SQL rather than changing only the dialect name.
+See the [directives reference](../reference/directives.md) for the complete contract. The [example browser](https://seagull.sh/examples/) has variants of this example for other engines, so copy their SQL rather than only changing the dialect name.

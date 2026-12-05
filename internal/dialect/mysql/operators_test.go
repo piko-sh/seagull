@@ -61,13 +61,19 @@ func TestBinaryResultTypesTheDifferenceOfTwoTemporalValuesAsANumber(t *testing.T
 	}
 }
 
-func TestBinaryResultLeavesTemporalAdditionToTheDefault(t *testing.T) {
+func TestBinaryResultAddsDateTimesInNumericContext(t *testing.T) {
 	t.Parallel()
 
 	engine := New()
 	datetime := engine.NormaliseTypeName("datetime")
-	_, _, typed := engine.BinaryResult("+", datetime, datetime)
-	require.False(t, typed)
+	result, _, typed := engine.BinaryResult("+", datetime, datetime)
+	require.True(t, typed)
+	require.Equal(t, engine.NormaliseTypeName("bigint"), result)
+	precise := engine.NormaliseTypeName("datetime", 3)
+	result, _, typed = engine.BinaryResult("+", precise, datetime)
+	require.True(t, typed)
+	require.Equal(t, sqlmodel.TypeCategoryDecimal, result.Category)
+	require.Equal(t, new(3), result.Scale)
 }
 
 func TestTheNullSafeEqualityIsANullTest(t *testing.T) {

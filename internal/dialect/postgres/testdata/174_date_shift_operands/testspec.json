@@ -1,0 +1,4 @@
+{
+  "description": "PostgreSQL 18 moves a date by an integer or a smallint, but has no + or - between a date and a bigint, a numeric or a double precision, and no integer minus a date (operator does not exist).",
+  "expectedDiagnosticCount": 4
+}

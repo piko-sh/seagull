@@ -67,7 +67,7 @@ func TestGuardedLogsAPanicsStackOnceAndAnswersWithoutIt(t *testing.T) {
 			name: "a panic while building the response",
 			work: func() Response {
 				var resolved *project
-				return respond(nil, resolved, &passes{result: nil, report: nil, catalogue: nil}, nil)
+				return respond(nil, resolved, &passes{result: nil, analysis: nil, namedRows: nil, names: nil}, nil)
 			},
 			message: "internal error: runtime error: invalid memory address or nil pointer dereference",
 		},
@@ -104,7 +104,7 @@ func TestRunTimesTheRunWithItsClock(t *testing.T) {
 	require.NoError(t, err)
 	clock := newSteppingClock(time.Millisecond)
 
-	response := runWithClock(t.Context(), Request{Files: files, Override: Override{}, V: ProtocolVersion}, clock)
+	response := runWithClock(t.Context(), Request{Files: files, Settings: nil, SkipFailingQueries: false, V: ProtocolVersion}, clock)
 
 	require.True(t, response.OK, response.Error)
 	require.InDelta(t, float64(clock.readCount()-1), response.DurationMS, 0)

@@ -58,8 +58,8 @@ var (
 	// Go types come from.
 	imports = []string{"context", "database/sql", "errors", "fmt", "iter", "slices", "strconv", "strings"}
 
-	// declarations lists the package-level names the generated code declares whatever the
-	// style: the querier's and the sortable direction type's.
+	// declarations lists the package-level names of the querier and the sortable direction
+	// type, which the generated code declares whatever the style.
 	declarations = []string{"DBTX", "New", "OrderAsc", "OrderDesc", "OrderDirection", "Queries"}
 
 	// methods lists the methods and fields the querier declares on Queries.
@@ -181,9 +181,9 @@ func (names *helperNames) all() []string {
 	}
 }
 
-// Reserve returns the names the generated code uses whatever the queries are: the
-// receiver, the locals of every method body, the packages the code imports, the querier's
-// declarations, the helpers and the files.
+// Reserve returns the names the generated code uses whatever the queries are. These are
+// the receiver, the locals of every method body, the packages the code imports, the
+// querier's declarations, the helpers and the files.
 //
 // Takes style (*emit.Style) which holds the helper and error prefixes. Reserve does not
 // change it.

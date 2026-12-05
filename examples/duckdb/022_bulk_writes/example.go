@@ -63,7 +63,7 @@ func run(ctx context.Context, database *sql.DB, output io.Writer) error {
 	counter := &statementCounter{DB: database}
 	queries := store.New(counter)
 
-	// An empty batch is a no-op: nothing is sent to the database.
+	// An empty batch is a no-op, and nothing is sent to the database.
 	if err := queries.RecordReadings(ctx, nil); err != nil {
 		return fmt.Errorf("recording no readings: %w", err)
 	}
@@ -73,7 +73,7 @@ func run(ctx context.Context, database *sql.DB, output io.Writer) error {
 
 	// A batch query takes a slice of Params, one per row. On database/sql the generated
 	// method writes them as multi-row INSERTs, chunked so that no statement binds more than
-	// 65535 variables, the limit declared by Seagull's DuckDB dialect: four columns a row
+	// 65535 variables, the limit declared by Seagull's DuckDB dialect. Four columns a row
 	// allows 16383 rows a statement, so a week's 20160 rows take two. copyfrom generates the
 	// same code on database/sql.
 	//

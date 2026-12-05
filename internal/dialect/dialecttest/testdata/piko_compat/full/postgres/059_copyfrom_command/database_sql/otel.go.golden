@@ -4,8 +4,8 @@ package generated
 
 import "strings"
 
-var queryNameMap = map[string]string{bulkinsertmeasurements: "BulkInsertMeasurements"}
-var queryNamePrefixes = []string{bulkinsertmeasurements[:64]}
+var queryNameMap = map[string]string{bulkInsertMeasurements: "BulkInsertMeasurements"}
+var queryNamePrefixes = []string{bulkInsertMeasurements[:64]}
 var queryNamePrefixNames = []string{"BulkInsertMeasurements"}
 
 func QueryNameResolver(query string) string {

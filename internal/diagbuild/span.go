@@ -18,24 +18,14 @@
 
 package diagbuild
 
-import "strings"
+import (
+	"strings"
 
-// TextSpan represents a range of text in a source file.
-//
-// All positions are 1-based. EndColumn is exclusive (one past the last character).
-type TextSpan struct {
-	// Line holds the 1-based starting line number.
-	Line int
+	"seagull.sh/seagull/internal/diag"
+)
 
-	// Column holds the 1-based starting column number.
-	Column int
-
-	// EndLine holds the 1-based ending line number.
-	EndLine int
-
-	// EndColumn holds the 1-based exclusive ending column number.
-	EndColumn int
-}
+// TextSpan locates a diagnostic in its source file.
+type TextSpan = diag.TextSpan
 
 // SpanOf turns a range of byte offsets in a piece of SQL into a span of the file the SQL
 // was read from. Lines are counted from the line the SQL starts on, and columns count

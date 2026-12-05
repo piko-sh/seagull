@@ -27,8 +27,8 @@ import (
 // unknownTypeName names a SQL type that carries no engine name.
 const unknownTypeName = "unknown"
 
-// SQLTypeName names a SQL type for printing: its engine name or, for an array the engine
-// does not name, its element's name followed by [] for each level. Nesting past
+// SQLTypeName names a SQL type for printing by its engine name or, for an array the
+// engine does not name, by its element's name followed by [] for each level. Nesting past
 // dialect.MaxTypeDepth levels is not followed.
 //
 // Takes sqlType (dialect.SQLType) which is named.

@@ -20,167 +20,141 @@ package gogen
 
 import (
 	"cmp"
+	"context"
 	"go/ast"
-	"maps"
 	"slices"
+
+	"piko.sh/goastutil"
 
 	"seagull.sh/seagull/internal/dialect"
 	"seagull.sh/seagull/internal/emit"
 	"seagull.sh/seagull/internal/emit/emitkit"
-	"seagull.sh/seagull/internal/gogen/goast"
 	"seagull.sh/seagull/internal/sqlmodel"
 )
 
-// Emission is one package's generation as its builders read it: the request, the driver
-// it is generated for and the vocabulary its names are written with. Builders read it and
-// never change it.
-type Emission struct {
-	// Declarations holds query declarations already built, for the query interface.
-	Declarations []ast.Decl
-
-	// Referenced holds identifiers from generated query and model ASTs.
-	Referenced map[string]struct{}
-
-	// Qualifiers maps the qualifier of each import a query file registered to the import's
-	// path, so a file written from the query declarations can import them.
-	Qualifiers map[string]string
-
-	// rendered contains immutable SQL metadata for this request and driver.
-	rendered map[renderKey]renderData
-
-	// Request is the request being emitted. Its Naming always holds a plan: NewEmission
-	// plans one when the caller made none.
+// PackagePlan fixes the package's naming, query renderings, reads and bindings before its
+// files are built. Each generated file owns its import tracker and declarations.
+type PackagePlan struct {
+	// Request holds the public SQL product and the generation-side type mappings.
 	Request *emit.Request
 
-	// Driver is the driver the package is generated for.
+	// Driver supplies the rules selected for the generated package.
 	Driver *Driver
 
-	// names maps each of the request's queries to its names in the naming plan.
+	// Vocabulary supplies configured identifiers to every file.
+	Vocabulary Vocabulary
+
+	// names maps input queries to their persisted method and field names.
 	names map[*sqlmodel.AnalysedQuery]*emit.QueryNaming
 
-	// prefixes maps each query whose SQL an earlier query of the package runs too to the
-	// comment line written before its SQL; nil until a query is first rendered.
-	prefixes map[*sqlmodel.AnalysedQuery]string
+	// queries holds each query's planned SQL and conversion rules, independent of files.
+	queries map[*sqlmodel.AnalysedQuery]*Query
 
-	// Vocabulary names the package's generated helpers.
-	Vocabulary Vocabulary
+	// usedBindings names the driver envelopes selected for the generated package.
+	usedBindings map[string]bool
+
+	// queryBinder supplies driver policy to query bindings.
+	queryBinder queryBinder
 }
 
-// NewEmission starts one package's generation.
+// NewPackagePlan plans each query exactly once in filename and query-name order. The
+// request provides the SQL product and Go type overlay, and the driver provides its bind
+// and read rules.
 //
-// A request without a naming plan, as a caller running an emitter directly may pass, is
-// planned here with the default reservation, which covers the names of every built-in
-// emitter; the plan goes into a copy of the request, so the caller's is not changed. The
-// planner's problems are not reported here: a caller that emits a request it has not
-// planned plans it with WithNamingPlan first and refuses it when a problem is an error.
+// Takes request (*emit.Request) which is independently named if it lacks a naming plan.
+// Takes driver (*Driver) which selects the execution and type conversions.
 //
-// Takes request (*emit.Request) which is the request being emitted.
-// Takes driver (*Driver) which is the driver the package is generated for.
-//
-// Returns *Emission which holds the planned request, the driver and the request's
-// vocabulary.
-func NewEmission(request *emit.Request, driver *Driver) *Emission {
-	planned, _ := WithNamingPlan(request)
-	return &Emission{
-		rendered:     nil,
-		Referenced:   make(map[string]struct{}),
-		Qualifiers:   make(map[string]string),
-		Request:      planned,
-		Driver:       driver,
-		names:        queryNames(planned),
-		prefixes:     nil,
-		Vocabulary:   NewVocabulary(planned),
-		Declarations: nil,
+// Returns *PackagePlan which can be shared by independent file builders.
+// Returns error when the request cannot be rendered or the context is done.
+func NewPackagePlan(ctx context.Context, request *emit.Request, driver *Driver) (*PackagePlan, error) {
+	if err := context.Cause(ctx); err != nil {
+		return nil, err
 	}
+	planned, _ := WithNamingPlan(request)
+	snapshot := *planned
+	snapshot.Queries = slices.Clone(planned.Queries)
+	p := packageSettings(&snapshot, driver)
+	p.names = queryNames(&snapshot)
+	p.usedBindings = make(map[string]bool)
+	p.queries = make(map[*sqlmodel.AnalysedQuery]*Query, len(snapshot.Queries))
+	seen := sqlTexts{exact: make(map[string]bool), stems: make(map[string]bool)}
+	for _, input := range PlanOrder(snapshot.Queries) {
+		if err := context.Cause(ctx); err != nil {
+			return nil, err
+		}
+		q, err := p.planQuery(input)
+		if err != nil {
+			return nil, err
+		}
+		if snapshot.Style.QueryNames.Enabled && seen.claim(driver, q) {
+			q.prefixSQL(emitkit.CommentLine(p.Dialect(), q.Naming.Label))
+		}
+		p.queries[input] = q
+	}
+	return p, nil
+}
+
+// packageSettings supplies the request's driver and type rules. A preflight check that
+// only tests column rewrites needs neither rendered SQL nor generated names.
+//
+// Takes request (*emit.Request) which supplies the package settings and analysed queries.
+// Takes driver (*Driver) which supplies the driver's generation rules.
+//
+// Returns *PackagePlan which carries the request and driver settings.
+func packageSettings(request *emit.Request, driver *Driver) *PackagePlan {
+	vocabulary := NewVocabulary(request)
+	return &PackagePlan{
+		Request:      request,
+		Driver:       driver,
+		Vocabulary:   vocabulary,
+		names:        nil,
+		queries:      nil,
+		usedBindings: nil,
+		queryBinder:  queryBinder{driver: driver, vocabulary: vocabulary, execution: request.Dialect.Placeholders.Execution},
+	}
+}
+
+// RewriteChecker supplies the selected driver's preflight check for a result projection.
+//
+// Takes request (*emit.Request) which provides the analysed columns and Go mappings.
+// Takes driver (*Driver) which selects the conversion rules.
+//
+// Returns func(*sqlmodel.AnalysedQuery) []emit.Problem which checks a single query.
+func RewriteChecker(request *emit.Request, driver *Driver) func(*sqlmodel.AnalysedQuery) []emit.Problem {
+	return packageSettings(request, driver).RewriteRefusals
 }
 
 // Dialect returns the dialect the queries were analysed with.
 //
 // Returns *dialect.Facts which describes the dialect.
-func (e *Emission) Dialect() *dialect.Facts {
+func (e *PackagePlan) Dialect() *dialect.Facts {
 	return &e.Request.Dialect
 }
 
-// Naming returns a query's names from the package's naming plan. When the request's
-// queries changed after the emission started, so the plan does not name one of them, the
-// request is planned again first, with the default reservation.
+// Naming returns the declared identifiers planned for a query.
 //
-// Takes query (*sqlmodel.AnalysedQuery) which is one of the request's queries.
+// Takes query (*sqlmodel.AnalysedQuery) which identifies the query.
 //
-// Returns *emit.QueryNaming which holds its names, or nil when the query is not one of
-// the request's or the plan could not name it.
-func (e *Emission) Naming(query *sqlmodel.AnalysedQuery) *emit.QueryNaming {
-	if naming, ok := e.names[query]; ok {
-		return naming
-	}
-	if !slices.Contains(e.Request.Queries, query) {
-		return nil
-	}
-	replanned := *e.Request
-	replanned.Naming = emit.Naming{Files: nil, Imports: nil, Models: nil, Types: nil, Queries: nil, Interface: ""}
-	e.Request, _ = WithNamingPlan(&replanned)
-	e.names = queryNames(e.Request)
-	e.rendered = nil
-	e.prefixes = nil
-	return e.names[query]
-}
+// Returns *emit.QueryNaming which is nil for a query outside the generated package.
+func (e *PackagePlan) Naming(query *sqlmodel.AnalysedQuery) *emit.QueryNaming { return e.names[query] }
 
-// Bind returns the expression that binds a parameter: the driver's envelope around the
-// access, or the access itself when the driver binds the parameter as it is.
+// UsesBinding reports whether a query can bind through a named driver envelope.
 //
-// Takes access (ast.Expr) which reads the parameter's value.
-// Takes parameter (*sqlmodel.QueryParameter) which is the parameter.
-// Takes imports (*goast.ImportTracker) which collects the imports the expression needs.
+// Takes name (string) which identifies the driver's rule.
 //
-// Returns ast.Expr which binds the parameter.
-func (e *Emission) Bind(access ast.Expr, parameter *sqlmodel.QueryParameter, imports *goast.ImportTracker) ast.Expr {
-	if e.Driver.Binder == nil {
-		return access
-	}
-	return e.Driver.Binder.Bind(access, parameter, imports)
-}
-
-// BindPositional returns the expression that binds a parameter of a query rendered in the
-// positional form a runtime builder of a dialect binding by name takes: the driver's
-// envelope when its binder is a PositionalBinder, or the access itself.
-//
-// Takes access (ast.Expr) which reads the parameter's value.
-// Takes parameter (*sqlmodel.QueryParameter) which is the parameter.
-//
-// Returns ast.Expr which binds the parameter.
-func (e *Emission) BindPositional(access ast.Expr, parameter *sqlmodel.QueryParameter) ast.Expr {
-	positional, binds := e.Driver.Binder.(PositionalBinder)
-	if !binds {
-		return access
-	}
-	return positional.BindPositional(access, parameter)
-}
-
-// BindElement adapts a scalar from an expanded slice when its driver requires it.
-//
-// Takes access (ast.Expr) which reads one slice element.
-// Takes parameter (*sqlmodel.QueryParameter) which records the element's SQL type.
-//
-// Returns ast.Expr which preserves the element's native representation.
-func (e *Emission) BindElement(access ast.Expr, parameter *sqlmodel.QueryParameter) ast.Expr {
-	binder, ok := e.Driver.Binder.(ElementBinder)
-	if !ok {
-		return access
-	}
-	return binder.BindElement(access, parameter)
-}
+// Returns bool which is true for a selected value, positional or slice-element rule.
+func (e *PackagePlan) UsesBinding(name string) bool { return e.usedBindings[name] }
 
 // BindRuntimeArguments adapts caller-supplied builder values for the selected driver.
 //
 // Takes access (ast.Expr) which reads the argument slice.
 //
 // Returns ast.Expr which retains the input expression when no conversion is required.
-func (e *Emission) BindRuntimeArguments(access ast.Expr) ast.Expr {
-	binder, ok := e.Driver.Binder.(RuntimeArgumentBinder)
-	if !ok {
-		return access
+func (e *PackagePlan) BindRuntimeArguments(access ast.Expr) ast.Expr {
+	for _, helper := range e.Driver.Capabilities.RuntimeArguments {
+		access = goastutil.CallExpr(goastutil.CachedIdent(helper), access)
 	}
-	return binder.BindRuntimeArguments(access)
+	return access
 }
 
 // Reading returns how the generated code reads an output column of a SQL type.
@@ -189,42 +163,24 @@ func (e *Emission) BindRuntimeArguments(access ast.Expr) ast.Expr {
 //
 // Returns ColumnReading which is the driver's reading, or ColumnReadAsIs when it has no
 // reader.
-func (e *Emission) Reading(sqlType sqlmodel.SQLType) ColumnReading {
-	if e.Driver.Reader == nil {
+func (e *PackagePlan) Reading(sqlType sqlmodel.SQLType) ColumnReading {
+	if e.Driver.Capabilities.Reading == nil {
 		return ColumnReadAsIs
 	}
-	return e.Driver.Reader.ColumnReading(sqlType)
+	return e.Driver.Capabilities.Reading(sqlType)
 }
 
-// ConnectionField returns the Queries field a query runs on: the reader for a read-only
+// ConnectionField returns the Queries field a query runs on, the reader for a read-only
 // query and the writer for any other.
 //
 // Takes query (*sqlmodel.AnalysedQuery) which is the query.
 //
 // Returns string which is the field's name.
-func (e *Emission) ConnectionField(query *sqlmodel.AnalysedQuery) string {
+func (e *PackagePlan) ConnectionField(query *sqlmodel.AnalysedQuery) string {
 	if query.ReadOnly {
 		return e.Driver.Connection.Reader
 	}
 	return e.Driver.Connection.Writer
-}
-
-// RecordDeclarations retains query ASTs, their unqualified helper references and the
-// qualifiers of the imports their file registered.
-//
-// Takes declarations ([]ast.Decl) which holds the emitted declarations whose referenced
-// names are recorded.
-// Takes imports (*goast.ImportTracker) which holds the imports of their file.
-func (e *Emission) RecordDeclarations(declarations []ast.Decl, imports *goast.ImportTracker) {
-	e.Declarations = append(e.Declarations, declarations...)
-	if e.Referenced == nil {
-		e.Referenced = make(map[string]struct{})
-	}
-	maps.Copy(e.Referenced, goast.UnqualifiedIdentifiers(declarations))
-	if e.Qualifiers == nil {
-		e.Qualifiers = make(map[string]string)
-	}
-	maps.Copy(e.Qualifiers, imports.Qualifiers())
 }
 
 // WithNamingPlan returns a request holding a naming plan and any problems found while
@@ -249,7 +205,7 @@ func WithNamingPlan(request *emit.Request) (*emit.Request, []emit.Problem) {
 	return &planned, problems
 }
 
-// HoldsNamingPlan reports whether a request holds a naming plan: one that maps the
+// HoldsNamingPlan reports whether a request holds a naming plan, one that maps the
 // imports, as every plan does, and holds names for as many queries as the request has.
 //
 // Takes request (*emit.Request) which is the request.
@@ -259,7 +215,7 @@ func HoldsNamingPlan(request *emit.Request) bool {
 	return request.Naming.Imports != nil && len(request.Naming.Queries) == len(request.Queries)
 }
 
-// PlanOrder returns queries in the naming plan's order: by source file, then name, then
+// PlanOrder returns queries in the naming plan's order, by source file, then name, then
 // their order in the request. Package-wide lists of queries follow it, such as the
 // query-names lookup and the prepared statements, so reordering a file's queries leaves
 // the generated code as it was.

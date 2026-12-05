@@ -20,14 +20,14 @@ package editdistance
 
 import "unicode/utf8"
 
-// maxMeasuredRunes is the longest text Distance compares rune by rune; longer text is
+// maxMeasuredRunes is the longest text Distance compares rune by rune. Longer text is
 // treated as too far from any name to be worth suggesting.
 const maxMeasuredRunes = 1024
 
 // Distance returns the Levenshtein distance between two strings, counted in runes, or
 // limit when the distance is limit or more.
 //
-// The work is bounded: text longer than maxMeasuredRunes runes, or two texts whose
+// The work is bounded, so text longer than maxMeasuredRunes runes, or two texts whose
 // lengths differ by limit or more, give limit without being compared.
 //
 // Takes left (string) which is one string.

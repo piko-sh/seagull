@@ -1,0 +1,11 @@
+[
+  {
+    "Code": "Q068",
+    "Column": 1,
+    "Filename": "001_schema.up.sql",
+    "Line": 6,
+    "Message": "post_scores is a materialized view, not a view",
+    "Origin": "migration",
+    "Severity": "error"
+  }
+]

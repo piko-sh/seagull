@@ -192,6 +192,9 @@
       }
     ],
     "ReadOnly": true,
+    "RowShape": {
+      "ItemsShapeRows": true
+    },
     "SQL": "-- sgl.query(name: Statistics, command: one)\nSELECT corr(ratio, amount) AS correlation, regr_slope(ratio, amount) AS slope, regr_count(ratio, amount) AS pairs,\n       any_value(body) AS sample, string_agg(raw, '\\x00'::bytea) AS joined\nFROM events;",
     "Template": "SELECT ⟨c0 aliased:corr(ratio, amount)⟩ AS correlation, ⟨c1 aliased:regr_slope(ratio, amount)⟩ AS slope, ⟨c2 aliased:regr_count(ratio, amount)⟩ AS pairs,\\n       ⟨c3 aliased:any_value(body)⟩ AS sample, ⟨c4 aliased:string_agg(raw, '\\\\x00'::bytea)⟩ AS joined\\nFROM events;"
   },
@@ -266,6 +269,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "events",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int4",
@@ -292,6 +302,9 @@
       }
     ],
     "ReadOnly": true,
+    "RowShape": {
+      "ItemsShapeRows": true
+    },
     "SQL": "-- sgl.query(name: Elements, command: many)\nSELECT id, jsonb_array_elements(payload -\u003e 'items') AS item, jsonb_object_keys(payload) AS key\nFROM events;",
     "Template": "SELECT ⟨c0:id⟩, ⟨c1 aliased:jsonb_array_elements(payload -\u003e 'items')⟩ AS item, ⟨c2 aliased:jsonb_object_keys(payload)⟩ AS key\\nFROM events;"
   },
@@ -320,6 +333,9 @@
       }
     ],
     "ReadOnly": true,
+    "RowShape": {
+      "ItemsShapeRows": true
+    },
     "SQL": "-- sgl.query(name: Series, command: many)\nSELECT generate_series(1, 3) AS n, generate_series(created_at, created_at + interval '2 days', interval '1 day') AS day\nFROM events;",
     "Template": "SELECT ⟨c0 aliased:generate_series(1, 3)⟩ AS n, ⟨c1 aliased:generate_series(created_at, created_at + interval '2 days', interval '1 day')⟩ AS day\\nFROM events;"
   },
@@ -331,6 +347,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "events",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int4",
@@ -397,6 +420,13 @@
         "Kind": "none",
         "Name": "id",
         "Number": 1,
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "events",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int4",
@@ -425,6 +455,9 @@
       }
     ],
     "ReadOnly": true,
+    "RowShape": {
+      "ItemsShapeRows": true
+    },
     "SQL": "-- sgl.query(name: MedianRatio, command: one)\nSELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY ratio) AS median_ratio FROM events;",
     "Template": "SELECT ⟨c0 aliased:percentile_cont(0.5) WITHIN GROUP (ORDER BY ratio)⟩ AS median_ratio FROM events;"
   },
@@ -439,6 +472,13 @@
         "Kind": "none",
         "Name": "id",
         "Number": 1,
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "events",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int4",
@@ -457,6 +497,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "events",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int4",
@@ -501,6 +548,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "events",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int4",
@@ -641,6 +695,13 @@
         "Kind": "none",
         "Name": "id",
         "Number": 1,
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "events",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int4",
@@ -796,6 +857,13 @@
         "Kind": "none",
         "Name": "id",
         "Number": 1,
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "events",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int4",
@@ -822,6 +890,9 @@
       }
     ],
     "ReadOnly": true,
+    "RowShape": {
+      "ItemsShapeRows": true
+    },
     "SQL": "-- sgl.query(name: Words, command: many)\nSELECT regexp_split_to_table(body, '\\s+') AS word FROM events;",
     "Template": "SELECT ⟨c0 aliased:regexp_split_to_table(body, '\\\\s+')⟩ AS word FROM events;"
   }

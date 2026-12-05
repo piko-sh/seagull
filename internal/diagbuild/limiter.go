@@ -29,7 +29,7 @@ import (
 //
 // The zero value keeps nothing and counts everything, as NewLimiter(0) does.
 type Limiter struct {
-	// dropped counts the diagnostics left out, keyed by their severity; it is nil until one
+	// dropped counts the diagnostics left out, keyed by their severity, and is nil until one
 	// is left out.
 	dropped map[diag.ErrorSeverity]int
 
@@ -42,7 +42,7 @@ type Limiter struct {
 
 // NewLimiter returns a limiter that keeps at most limit diagnostics.
 //
-// Takes limit (int) which is the most diagnostics kept; a non-positive limit keeps
+// Takes limit (int) which is the most diagnostics kept, and a non-positive limit keeps
 // nothing and counts everything.
 //
 // Returns *Limiter which keeps nothing yet.
@@ -99,7 +99,7 @@ func (limiter *Limiter) Dropped() int {
 //
 // Takes place (func(code string, severity diag.ErrorSeverity, message string)
 // diag.SourceError) which builds the Q066 diagnostic, positioned where the caller
-// chooses; nil builds it without a position, as Unlocated does.
+// chooses, and nil builds it without a position, as Unlocated does.
 //
 // Returns []diag.SourceError which holds the kept diagnostics in the order they were
 // added, then the Q066 diagnostic when any were left out. The limiter's own slice is
@@ -116,8 +116,8 @@ func (limiter *Limiter) Finish(place func(code string, severity diag.ErrorSeveri
 	return append(kept, place(diag.CodeDiagnosticLimit, limiter.highestDroppedSeverity(), droppedMessage(dropped)))
 }
 
-// highestDroppedSeverity returns the highest severity among the diagnostics left out: the
-// one with the lowest value, since errors come before warnings and hints.
+// highestDroppedSeverity returns the highest severity among the diagnostics left out,
+// which is the one with the lowest value, since errors come before warnings and hints.
 //
 // Returns diag.ErrorSeverity which is the highest severity left out, or
 // diag.SeverityError when nothing was left out.

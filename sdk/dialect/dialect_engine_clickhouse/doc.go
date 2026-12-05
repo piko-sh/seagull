@@ -19,11 +19,11 @@
 // Package dialect_engine_clickhouse is the dialect for ClickHouse.
 //
 // It parses ClickHouse's DDL with a hand-written recursive-descent parser, replays it
-// into the schema catalogue, and types queries with ClickHouse's rules: typed {name:Type}
-// parameters, the Nullable, LowCardinality, Array, Tuple, Map, Nested and JSON types,
-// MergeTree engine clauses, ARRAY JOIN, the SETTINGS that change a result's types, and
-// ClickHouse's functions and aggregate combinators. docs/reference/dialects/clickhouse.md
-// describes what it covers in detail.
+// into the schema catalogue, and types queries with ClickHouse's rules for typed
+// {name:Type} parameters, the Nullable, LowCardinality, Array, Tuple, Map, Nested and
+// JSON types, MergeTree engine clauses, ARRAY JOIN, the SETTINGS that change a result's
+// types, and ClickHouse's functions and aggregate combinators.
+// docs/reference/dialects/clickhouse.md describes what it covers in detail.
 //
 // # Family
 //
@@ -34,7 +34,7 @@
 // # Usage
 //
 // [New] returns the dialect as a [dialect.Dialect], ready for seagull.New. Options adjust
-// it:
+// it. For example,
 //
 //	engine := dialect_engine_clickhouse.New(
 //	    dialect_engine_clickhouse.WithJoinUseNulls(true),
@@ -45,7 +45,7 @@
 // # Options
 //
 // [WithJoinUseNulls] and [WithGroupByUseNulls] match the server settings of those names,
-// so set them as the server runs; a query's own SETTINGS clause takes precedence.
+// so set them as the server runs. A query's own SETTINGS clause takes precedence.
 // [WithMaxParseDepth], [WithMaxTokensPerStatement] and [WithMaxTypeParseDepth] bound the
 // work a hostile statement can cost, and [WithName] reports another name in the same
 // family. A user-defined function the server loads is declared to the generator with
@@ -62,7 +62,7 @@
 //
 // Migrations run through migrate_backend_clickhouse, which takes no lock, so concurrent
 // runs need coordinating outside the migrator. Generated code uses database/sql by
-// default; emit_driver_clickhouse writes code for the native clickhouse-go/v2 interface
-// instead, with its columnar batch path. dialect_registry builds this dialect by the name
-// clickhouse, as the sgl command does.
+// default, and emit_driver_clickhouse writes code for the native clickhouse-go/v2
+// interface instead, with its columnar batch path. dialect_registry builds this dialect
+// by the name clickhouse, as the sgl command does.
 package dialect_engine_clickhouse

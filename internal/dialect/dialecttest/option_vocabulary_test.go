@@ -24,16 +24,24 @@ import (
 	"go/token"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
 	"unicode"
 
 	"github.com/stretchr/testify/require"
+
+	"seagull.sh/seagull/internal/dialect/clickhouse"
+	"seagull.sh/seagull/internal/dialect/duckdb"
+	"seagull.sh/seagull/internal/dialect/mysql"
+	"seagull.sh/seagull/internal/dialect/postgres"
+	"seagull.sh/seagull/internal/dialect/sqlite"
 )
 
 var targetOptionVocabulary = []string{
 	"WithName",
+	"WithServerVersion",
 	"WithMaxParseDepth",
 	"WithMaxTokensPerStatement",
 	"WithExtraTypes",
@@ -49,7 +57,13 @@ var flavourBases = map[string]string{
 	"mariadb":     "mysql",
 }
 
-var expectedOptionGaps = map[string][]string{}
+var commonDialectOptions = map[string]any{
+	"postgres":   postgres.Options,
+	"mysql":      mysql.Options,
+	"sqlite":     sqlite.Options,
+	"duckdb":     duckdb.Options,
+	"clickhouse": clickhouse.Options,
+}
 
 var expectedBuilderShapeGaps = map[string]string{}
 
@@ -163,15 +177,13 @@ func TestBuiltInDialectsShareTheOptionVocabulary(t *testing.T) {
 			}
 			inspected := loadDialectPackage(t, source)
 
-			var gaps []string
+			declared := inspected.optionNames()
+			shared := reflect.TypeOf(commonDialectOptions[source])
 			for _, option := range targetOptionVocabulary {
-				if !slices.Contains(inspected.optionNames(), option) {
-					gaps = append(gaps, option)
-				}
+				_, found := shared.MethodByName(option)
+				require.True(t, found, "%s.Options must expose %s", source, option)
+				require.NotContains(t, declared, option, "%s must use the shared implementation", source)
 			}
-			slices.Sort(gaps)
-			require.Equal(t, expectedOptionGaps[name], gaps,
-				"update expectedOptionGaps when a dialect gains or loses part of the shared option vocabulary")
 
 			require.Equal(t, expectedBuilderShapeGaps[name], inspected.builderShapeGap(),
 				"update expectedBuilderShapeGaps when a dialect's FunctionCatalogueBuilder adopts the shared shape: "+

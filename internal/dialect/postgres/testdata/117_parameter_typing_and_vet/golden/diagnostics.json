@@ -5,7 +5,14 @@
     "Filename": "vet.sql",
     "Line": 1,
     "Message": "unknown column \"nickname\" in table \"authors\"",
-    "Severity": "warning"
+    "Origin": "query",
+    "Severity": "warning",
+    "Subject": {
+      "Kind": "column",
+      "Name": "nickname",
+      "Reason": "unknown"
+    },
+    "Suggestion": "check the spelling, and check that a migration creates it"
   },
   {
     "Code": "Q001",
@@ -13,7 +20,14 @@
     "Filename": "vet.sql",
     "Line": 4,
     "Message": "unknown column \"writer\"",
-    "Severity": "warning"
+    "Origin": "query",
+    "Severity": "warning",
+    "Subject": {
+      "Kind": "column",
+      "Name": "writer",
+      "Reason": "unknown"
+    },
+    "Suggestion": "check the spelling, and check that a migration creates it"
   },
   {
     "Code": "Q003",
@@ -21,7 +35,14 @@
     "Filename": "vet.sql",
     "Line": 4,
     "Message": "unknown table or view \"shelves\" in schema \"public\"",
-    "Severity": "warning"
+    "Origin": "query",
+    "Severity": "warning",
+    "Subject": {
+      "Kind": "relation",
+      "Name": "shelves",
+      "Reason": "unknown"
+    },
+    "Suggestion": "check the spelling, and check that a migration creates it"
   },
   {
     "Code": "Q001",
@@ -31,7 +52,13 @@
     "Filename": "vet.sql",
     "Line": 8,
     "Message": "unknown table or alias \"found\"",
+    "Origin": "query",
     "Severity": "warning",
+    "Subject": {
+      "Kind": "relation",
+      "Name": "found",
+      "Reason": "unknown"
+    },
     "Suggestion": "found"
   },
   {
@@ -42,7 +69,13 @@
     "Filename": "vet.sql",
     "Line": 11,
     "Message": "unknown column \"nmae\"",
+    "Origin": "query",
     "Severity": "warning",
+    "Subject": {
+      "Kind": "column",
+      "Name": "nmae",
+      "Reason": "unknown"
+    },
     "Suggestion": "name"
   },
   {
@@ -53,6 +86,7 @@
     "Filename": "vet.sql",
     "Line": 14,
     "Message": "parameter name is used both where text and where int8 is expected, which the engine converts between only explicitly; the generated code takes text, so a value of the other type fails; cast one use, or pass the value as two parameters",
+    "Origin": "query",
     "Severity": "warning"
   }
 ]

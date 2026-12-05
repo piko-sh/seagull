@@ -30,7 +30,7 @@ import (
 // run adds two tasks, completes the first and lists them all, through the methods sgl
 // generated from db/queries/tasks.sql.
 //
-// MySQL has no RETURNING, so CreateTask is execresult: it returns the driver's
+// MySQL has no RETURNING, so CreateTask is execresult. It returns the driver's
 // sql.Result, and LastInsertId gives the AUTO_INCREMENT id MySQL assigned. The id column
 // is BIGINT, so it is an int64 like LastInsertId's result and needs no conversion.
 //

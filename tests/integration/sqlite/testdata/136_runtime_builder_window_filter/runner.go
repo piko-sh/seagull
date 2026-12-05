@@ -42,7 +42,7 @@ func run() error {
 	defer connection.Close()
 	connection.SetMaxOpenConns(1)
 	ctx := context.Background()
-	if _, err := connection.ExecContext(ctx, `CREATE TABLE items (id INTEGER NOT NULL PRIMARY KEY, grp INTEGER NOT NULL)`); err != nil {
+	if err := applyCaseMigrations(ctx, connection); err != nil {
 		return err
 	}
 	if _, err := connection.ExecContext(ctx, `INSERT INTO items (id, grp) VALUES (1, 1), (2, 1), (3, 1), (4, 2), (5, 2)`); err != nil {

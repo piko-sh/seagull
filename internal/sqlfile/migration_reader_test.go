@@ -456,8 +456,7 @@ func TestMigrationNamingDiagnosticsWarnAboutEachIgnoredFile(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
 
-			listed, _ := ListMigrationFiles(t.Context(), testCase.reader, "/migrations")
-			diagnostics := MigrationNamingDiagnostics(t.Context(), testCase.reader, "/migrations", listed)
+			_, diagnostics, _ := ListMigrationFiles(t.Context(), testCase.reader, "/migrations")
 
 			var filenames []string
 			for _, diagnostic := range diagnostics {
@@ -516,9 +515,8 @@ func TestMigrationNamingDiagnosticsRefuseADirectoryWithoutAnUpMigration(t *testi
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
 
-			listed, err := ListMigrationFiles(t.Context(), testCase.reader, "db/migrations")
+			_, diagnostics, err := ListMigrationFiles(t.Context(), testCase.reader, "db/migrations")
 			require.NoError(t, err)
-			diagnostics := MigrationNamingDiagnostics(t.Context(), testCase.reader, "db/migrations", listed)
 
 			require.Len(t, diagnostics, 1)
 			diagnostic := diagnostics[0]
@@ -590,9 +588,8 @@ func TestMigrationNamingDiagnosticsReportMigrationsInSubdirectories(t *testing.T
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
 
-			listed, err := ListMigrationFiles(t.Context(), testCase.reader, "db/migrations")
+			_, diagnostics, err := ListMigrationFiles(t.Context(), testCase.reader, "db/migrations")
 			require.NoError(t, err)
-			diagnostics := MigrationNamingDiagnostics(t.Context(), testCase.reader, "db/migrations", listed)
 
 			require.Len(t, diagnostics, 1)
 			require.Equal(t, diag.CodeIgnoredMigrationFile, diagnostics[0].Code)
@@ -608,20 +605,20 @@ func TestMigrationNamingDiagnosticsLeaveASubdirectoryWithoutSQLFilesAlone(t *tes
 	t.Parallel()
 
 	reader := nestedMigrationEntries([]string{"001_init.up.sql"}, map[string][]string{"docs": {"README.md"}})
-	listed, err := ListMigrationFiles(t.Context(), reader, "db/migrations")
+	_, diagnostics, err := ListMigrationFiles(t.Context(), reader, "db/migrations")
 	require.NoError(t, err)
 
-	require.Empty(t, MigrationNamingDiagnostics(t.Context(), reader, "db/migrations", listed))
+	require.Empty(t, diagnostics)
 }
 
 func TestMigrationNamingDiagnosticsLeaveADirectoryWithoutSQLFilesAlone(t *testing.T) {
 	t.Parallel()
 
 	reader := migrationEntries("README.md")
-	listed, err := ListMigrationFiles(t.Context(), reader, "db/migrations")
+	_, diagnostics, err := ListMigrationFiles(t.Context(), reader, "db/migrations")
 	require.NoError(t, err)
 
-	assert.Empty(t, MigrationNamingDiagnostics(t.Context(), reader, "db/migrations", listed))
+	assert.Empty(t, diagnostics)
 }
 
 func TestListMigrationFilesReadsNothingUntilAsked(t *testing.T) {
@@ -640,7 +637,7 @@ func TestListMigrationFilesReadsNothingUntilAsked(t *testing.T) {
 		Files:          map[string][]byte{"migrations/9_earlier.up.sql": []byte("CREATE TABLE a;")},
 	}
 
-	files, err := ListMigrationFiles(t.Context(), reader, "migrations")
+	files, _, err := ListMigrationFiles(t.Context(), reader, "migrations")
 	require.NoError(t, err)
 	require.Equal(t, []string{"9_earlier.up.sql", "9_earlier.down.sql", "10_later.up.sql"},
 		[]string{files[0].Filename, files[1].Filename, files[2].Filename})
@@ -675,7 +672,7 @@ func TestListMigrationFilesLeavesOutFilesNoReaderCanLoad(t *testing.T) {
 				"migrations/001_init.up.sql": &fstest.MapFile{Data: []byte("CREATE TABLE t (id int);")},
 				"migrations/002_pipe.up.sql": &fstest.MapFile{Mode: testCase.mode},
 			}
-			listed, err := ListMigrationFiles(t.Context(), NewFSReader(files, 0, 0), "migrations")
+			listed, _, err := ListMigrationFiles(t.Context(), NewFSReader(files, 0, 0), "migrations")
 			require.NoError(t, err)
 			require.Len(t, listed, 1)
 			assert.Equal(t, "001_init.up.sql", listed[0].Filename)

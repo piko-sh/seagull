@@ -19,6 +19,7 @@
 package fuzztyped
 
 import (
+	"encoding/binary"
 	"math"
 	"os"
 	"path/filepath"
@@ -30,11 +31,12 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"seagull.sh/seagull/internal/testkit/engineprofile"
 	"seagull.sh/seagull/internal/testkit/fuzzbuilder"
 	"seagull.sh/seagull/internal/testkit/fuzzcase"
 )
 
-var engines = []string{enginePostgres, engineTimescale, engineCockroach, engineMySQL, engineMariaDB, engineSQLite, engineDuckDB, engineClickHouse}
+var engines = []string{engineprofile.Postgres, engineprofile.TimescaleDB, engineprofile.CockroachDB, engineprofile.MySQL, engineprofile.MariaDB, engineprofile.SQLite, engineprofile.DuckDB, engineprofile.ClickHouse}
 
 func TestDecodersKeepTheirVersions(t *testing.T) {
 	t.Parallel()
@@ -67,23 +69,66 @@ func TestSeedsReachEveryFamilyAndQuery(t *testing.T) {
 	}
 }
 
+func TestClickHouseFloat32WordUsesAllFourInputBytes(t *testing.T) {
+	t.Parallel()
+	checkFloat32WordSeeds(t, engineprofile.ClickHouse)
+}
+
+func TestDuckDBFloat32WordUsesAllFourInputBytes(t *testing.T) {
+	t.Parallel()
+	checkFloat32WordSeeds(t, engineprofile.DuckDB)
+}
+
+func checkFloat32WordSeeds(t *testing.T, engine string) {
+	t.Helper()
+	reached := map[Mode][]uint32{}
+	for _, seed := range Seeds(engine) {
+		model, ok := Decode(engine, seed)
+		require.True(t, ok)
+		call := model.Calls[len(model.Calls)-1]
+		if call.Method != "ReadFloat32Word" {
+			continue
+		}
+		start := len(seed) - float32WordBytes
+		word := binary.BigEndian.Uint32(seed[start:])
+		require.Equal(t, Integer(int64(word)), call.Want[0][0])
+		require.Equal(t, Scalar(KindFloat32Word, call.Want[0][0].Text), call.Arguments[0])
+		reached[model.Mode] = append(reached[model.Mode], word)
+
+		const differentWord = 0x01234567
+		changed := binary.BigEndian.AppendUint32(seed[:start:start], differentWord)
+		other, ok := Decode(engine, changed)
+		require.True(t, ok)
+		require.Equal(t, Integer(differentWord), other.Calls[len(other.Calls)-1].Want[0][0])
+	}
+	modes := []Mode{ModeDatabaseSQL, ModeNative}
+	if engine == engineprofile.DuckDB {
+		modes = []Mode{ModeDatabaseSQL, ModePrepared}
+	}
+	for _, mode := range modes {
+		for _, word := range []uint32{0x7f800001, 0x7fa12345, 0xff800123} {
+			require.Contains(t, reached[mode], word)
+		}
+	}
+}
+
 func TestEngineRulesRefuseWhatEnginesRefuse(t *testing.T) {
 	t.Parallel()
-	_, ok := storedFloat(engineMySQL, Float(math.NaN()))
+	_, ok := storedFloat(engineprofile.MySQL, Float(math.NaN()))
 	assert.False(t, ok, "MySQL stored NaN")
-	value, _ := storedFloat(engineSQLite, Float(math.NaN()))
+	value, _ := storedFloat(engineprofile.SQLite, Float(math.NaN()))
 	assert.Equal(t, KindNull, value.Kind, "SQLite NaN is not NULL")
-	value, _ = storedWall(enginePostgres, wall("1969-12-31T23:59:59.9999995"))
+	value, _ = storedWall(engineprofile.Postgres, wall("1969-12-31T23:59:59.9999995"))
 	assert.Equal(t, "1969-12-31T23:59:59.999999", value.Text, "pre-1970 floor")
-	_, ok = storedInstant(engineMySQL, instant("1969-12-31T23:59:59Z"))
+	_, ok = storedInstant(engineprofile.MySQL, instant("1969-12-31T23:59:59Z"))
 	assert.False(t, ok, "MySQL TIMESTAMP stored 1969")
-	value, _ = storedInstant(engineClickHouse, instant("2024-01-01T00:30:00.123456789+14:00"))
+	value, _ = storedInstant(engineprofile.ClickHouse, instant("2024-01-01T00:30:00.123456789+14:00"))
 	assert.Equal(t, "2023-12-31T10:30:00.123456789Z", value.Text)
-	_, ok = storedArray(enginePostgres, List(List(Integer(1)), List(Integer(2), Integer(3))))
+	_, ok = storedArray(engineprofile.Postgres, List(List(Integer(1)), List(Integer(2), Integer(3))))
 	assert.False(t, ok, "PostgreSQL stored a jagged array")
-	assert.True(t, equalFloat(enginePostgres, Float(math.NaN()), Float(math.NaN())))
-	assert.False(t, equalFloat(engineClickHouse, Float(math.NaN()), Float(math.NaN())))
-	assert.True(t, equalFloat(engineDuckDB, Float(math.Copysign(0, -1)), Float(0)), "negative zero does not equal zero")
+	assert.True(t, equalFloat(engineprofile.Postgres, Float(math.NaN()), Float(math.NaN())))
+	assert.False(t, equalFloat(engineprofile.ClickHouse, Float(math.NaN()), Float(math.NaN())))
+	assert.True(t, equalFloat(engineprofile.DuckDB, Float(math.Copysign(0, -1)), Float(0)), "negative zero does not equal zero")
 }
 
 func TestValueEqualityIsExactAndKindChecked(t *testing.T) {
@@ -105,22 +150,22 @@ func TestValueDescriptionsCutLongTextAtACharacter(t *testing.T) {
 
 func TestExpressionModel(t *testing.T) {
 	t.Parallel()
-	assert.True(t, like(engineSQLite, "AbC", "a%"))
-	assert.False(t, like(enginePostgres, "AbC", "a%"))
-	assert.True(t, like(engineMySQL, "é", "_"))
-	assert.Equal(t, "Éa", changeCase(engineClickHouse, "Éa", unicode.ToLower))
-	assert.Equal(t, "éa", changeCase(enginePostgres, "ÉA", unicode.ToLower))
-	planted := Case{Engine: enginePostgres, Family: expressionFamily, Data: nil, Inserts: nil, Mode: ModeDatabaseSQL,
+	assert.True(t, like(engineprofile.SQLite, "AbC", "a%"))
+	assert.False(t, like(engineprofile.Postgres, "AbC", "a%"))
+	assert.True(t, like(engineprofile.MySQL, "é", "_"))
+	assert.Equal(t, "Éa", changeCase(engineprofile.ClickHouse, "Éa", unicode.ToLower))
+	assert.Equal(t, "éa", changeCase(engineprofile.Postgres, "ÉA", unicode.ToLower))
+	planted := Case{Engine: engineprofile.Postgres, Family: expressionFamily, Data: nil, Inserts: nil, Mode: ModeDatabaseSQL,
 		Calls: []Call{{Method: "ExprRead", Arguments: nil, Names: nil, Shapes: nil, Want: [][]Value{{Integer(1), Boolean(true)}}, Exec: false}}}
 	assert.NotEmpty(t, planted.Problems([]Observation{{Error: "", Rows: [][]Value{{Integer(1), Integer(1)}}}}), "an integer passed as a PostgreSQL boolean")
-	planted.Engine = engineMySQL
+	planted.Engine = engineprofile.MySQL
 	assert.Empty(t, planted.Problems([]Observation{{Error: "", Rows: [][]Value{{Integer(1), Integer(1)}}}}), "a MySQL integer truth value failed")
 }
 
 func TestExpressionFunctionsComeFromTheSpecs(t *testing.T) {
 	t.Parallel()
-	specs := map[string]string{enginePostgres: "postgres", engineTimescale: "postgres", engineCockroach: "postgres", engineMySQL: "mysql",
-		engineMariaDB: "mysql", engineSQLite: "sqlite", engineDuckDB: "duckdb", engineClickHouse: "clickhouse"}
+	specs := map[string]string{engineprofile.Postgres: "postgres", engineprofile.TimescaleDB: "postgres", engineprofile.CockroachDB: "postgres", engineprofile.MySQL: "mysql",
+		engineprofile.MariaDB: "mysql", engineprofile.SQLite: "sqlite", engineprofile.DuckDB: "duckdb", engineprofile.ClickHouse: "clickhouse"}
 	for engine, directory := range specs {
 		content, err := os.ReadFile(filepath.Join("..", "..", "dialect", directory, "builtin_functions.spec"))
 		require.NoError(t, err)
@@ -130,7 +175,7 @@ func TestExpressionFunctionsComeFromTheSpecs(t *testing.T) {
 				continue
 			}
 			spelled := map[string]string{"replace": "replaceAll"}[function]
-			if engine != engineClickHouse || spelled == "" {
+			if engine != engineprofile.ClickHouse || spelled == "" {
 				spelled = function
 			}
 			assert.Regexp(t, regexp.MustCompile(`(?im)^`+spelled+`\(`), string(content), "%s calls %s, which its spec lacks", engine, function)

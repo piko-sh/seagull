@@ -44,9 +44,9 @@ const (
 	builderMethod = "func (builder *%s) %s(%s) *%s {\n"
 )
 
-// writeBuilder writes a dynamic: runtime query: the columns a caller may filter and order
-// on, the builder type, the method returning a builder, the setters the query has a place
-// for, and the All and Count terminals.
+// writeBuilder writes a dynamic: runtime query. It writes the columns a caller may filter
+// and order on, the builder type, the method returning a builder, the setters the query
+// has a place for, and the All and Count terminals.
 //
 // Takes file (*source) which is the query file.
 // Takes rendered (*query) which is the query.
@@ -81,8 +81,8 @@ func (current *generation) writeBuilder(file *source, rendered *query) {
 	file.printf("err = %s.%s.QueryRowContext(ctx, query, args...).Scan(&count)\nreturn count, err\n%s\n", builderCaller, connection, closeBlock)
 }
 
-// builderParamsType writes the type a builder keeps its query's parameters in: the Params
-// struct, or the lone parameter's type.
+// builderParamsType writes the type a builder keeps its query's parameters in, either the
+// Params struct or the lone parameter's type.
 //
 // Takes file (*source) which is the query file.
 // Takes rendered (*query) which is the query.
@@ -96,13 +96,13 @@ func (current *generation) builderParamsType(file *source, rendered *query) stri
 }
 
 // writeAllowedColumns writes the map from each column a caller may name to the SQL the
-// builder writes for it: its qualified source, each part quoted as the dialect quotes
-// identifiers.
+// builder writes for it. That SQL is its qualified source, each part quoted as the
+// dialect quotes identifiers.
 //
 // Takes file (*source) which is the query file.
 // Takes rendered (*query) which is the query.
 func (current *generation) writeAllowedColumns(file *source, rendered *query) {
-	quote := current.request.Dialect.IdentifierQuote
+	quote := current.request.Dialect.Quoting()
 	entries := make([]string, 0, len(rendered.analysed.AllowedColumns))
 	for index := range rendered.analysed.AllowedColumns {
 		column := &rendered.analysed.AllowedColumns[index]
@@ -119,9 +119,9 @@ func (current *generation) writeAllowedColumns(file *source, rendered *query) {
 	file.printf("var %s = map[string]string{%s}\n\n", rendered.naming.AllowedColumns, strings.Join(entries, argumentSeparator))
 }
 
-// writeSetters writes the builder methods the query has a place for: Where where it may
-// be filtered, OrderBy where it may be ordered, and Limit and Offset where it does not
-// paginate itself.
+// writeSetters writes the builder methods the query has a place for. These are Where
+// where it may be filtered, OrderBy where it may be ordered, and Limit and Offset where
+// it does not paginate itself.
 //
 // Takes file (*source) which is the query file.
 // Takes rendered (*query) which is the query.
@@ -147,10 +147,11 @@ func (current *generation) writeSetters(file *source, rendered *query) {
 	}
 }
 
-// writeBuild writes the builder method that assembles a rendering's SQL and arguments:
-// the query's own arguments, then the caller's filters, joined to a condition the query
-// writes inside parentheses or written as a WHERE clause, its orderings, and its limit
-// and offset where the query has a place for them.
+// writeBuild writes the builder method assembling a rendering's SQL and arguments.
+//
+// It assembles the query's own arguments, then the caller's filters, joined to a
+// condition the query writes inside parentheses or written as a WHERE clause, its
+// orderings, and its limit and offset where the query has a place for them.
 //
 // Takes file (*source) which is the query file.
 // Takes rendered (*query) which is the query.

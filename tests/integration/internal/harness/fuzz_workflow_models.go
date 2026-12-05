@@ -33,6 +33,7 @@ import (
 
 	"seagull.sh/seagull/internal/testkit/fuzzbuilder"
 	"seagull.sh/seagull/internal/testkit/fuzzcase"
+	"seagull.sh/seagull/internal/testkit/fuzzmodels"
 	"seagull.sh/seagull/internal/testkit/fuzzruntime"
 	"seagull.sh/seagull/internal/testkit/fuzztyped"
 )
@@ -111,6 +112,9 @@ type workflowSoak struct {
 	// dmlMetadata records the DML capabilities once.
 	dmlMetadata sync.Once
 
+	// metadata records the engine version once for the models that record it themselves.
+	metadata sync.Once
+
 	// runtimeCount counts the version 12 rounds run so far.
 	runtimeCount int
 }
@@ -152,7 +156,6 @@ func (soak *workflowSoak) round(t *testing.T, round int, models []workflowModel)
 	model := models[round%len(models)]
 	index := rand.New(rand.NewPCG(uint64(round), workflowSelectionKey)).IntN(len(model.seeds)) //nolint:gosec // a reproducible choice
 	if model.name == workflowRuntime {
-
 		index = soak.runtimeCount % len(model.seeds)
 		soak.runtimeCount++
 	}
@@ -194,7 +197,7 @@ func (soak *workflowSoak) runGrammar(t *testing.T, data []byte) {
 	t.Helper()
 	scenario, ok := fuzzcase.DecodeScenario(soak.suite.Engine, data)
 	require.True(t, ok, "workflow grammar seed rejected")
-	runQueryModes(t, soak.suite, soak.modes, scenario)
+	runQueryModes(t, soak.suite, soak.modes, scenario, &soak.metadata)
 }
 
 // runTyped runs one version 15 typed value input.
@@ -206,7 +209,9 @@ func (soak *workflowSoak) runTyped(t *testing.T, data []byte) {
 	if soak.typedCatalogue.runner == "" {
 		soak.typedCatalogue = typedCatalogue(soak.suite.Engine)
 	}
-	checkTypedValues(t, soak.suite, soak.typed, soak.typedCatalogue, data)
+	model, ok := fuzzmodels.Typed.Decode(soak.suite.Engine, data)
+	require.True(t, ok, "workflow typed seed rejected")
+	checkTypedValues(t, soak.suite, soak.typed, soak.typedCatalogue, data, model)
 }
 
 // runBuilder runs one version 16 builder sequence.
@@ -218,7 +223,9 @@ func (soak *workflowSoak) runBuilder(t *testing.T, data []byte) {
 	if soak.builderCatalogue.runner == "" {
 		soak.builderCatalogue = builderCatalogue(soak.suite.Engine)
 	}
-	checkBuilderSequence(t, soak.suite, soak.builder, soak.builderCatalogue, data)
+	model, ok := fuzzmodels.Builder.Decode(soak.suite.Engine, data)
+	require.True(t, ok, "workflow builder seed rejected")
+	checkBuilderSequence(t, soak.suite, soak.builder, soak.builderCatalogue, data, model)
 }
 
 // runDML runs one version 17 statement sequence in every mode.
@@ -243,7 +250,7 @@ func (soak *workflowSoak) runLifecycle(t *testing.T, data []byte) {
 	t.Helper()
 	model, ok := fuzzcase.DecodeLifecycle(soak.suite.Engine, data)
 	require.True(t, ok, "workflow lifecycle seed rejected")
-	runLifecycle(t, soak.suite, &model)
+	runLifecycle(t, soak.suite, &model, &soak.metadata)
 }
 
 // workflowModels lists the models the engine supports, in rotation order, and the models
@@ -322,7 +329,7 @@ func newWorkflowSoak(t *testing.T, suite NativeFuzzSuite) *workflowSoak {
 		modes: &modeWorker{process: nil, cache: cache, temporary: temporary, binary: ""}, active: "", suite: suite, dml: nil,
 		typedCatalogue:   sequenceCatalogue{runner: "", queries: "", sources: nil, schema: nil, methods: 0},
 		builderCatalogue: sequenceCatalogue{runner: "", queries: "", sources: nil, schema: nil, methods: 0},
-		dmlMetadata:      sync.Once{}, runtimeCount: 0}
+		dmlMetadata:      sync.Once{}, metadata: sync.Once{}, runtimeCount: 0}
 }
 
 // workflowReport appends lines to the per-round report of an explicit campaign.

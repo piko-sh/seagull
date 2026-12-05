@@ -1,0 +1,154 @@
+{
+  "DefaultSchema": "main",
+  "Identifiers": {
+    "Insensitive": true,
+    "Unquoted": "none"
+  },
+  "Schemas": {
+    "main": {
+      "Domains": {
+        "ticket_meta": {
+          "BaseType": {
+            "Category": "struct",
+            "EngineName": "struct",
+            "StructFields": [
+              {
+                "Name": "priority",
+                "SQLType": {
+                  "Category": "integer",
+                  "EngineName": "int4",
+                  "Nullable": true,
+                  "Width": 32
+                }
+              },
+              {
+                "Name": "tags",
+                "SQLType": {
+                  "Category": "array",
+                  "ElementType": {
+                    "Category": "text",
+                    "EngineName": "varchar"
+                  },
+                  "EngineName": "varchar[]",
+                  "Nullable": true
+                }
+              }
+            ]
+          },
+          "Name": "ticket_meta",
+          "Origin": {
+            "Filename": "001_schema.up.sql",
+            "Statement": 4
+          },
+          "Schema": "main"
+        }
+      },
+      "Name": "main",
+      "Sequences": {
+        "ticket_numbers": {
+          "Name": "ticket_numbers",
+          "Origin": {
+            "Filename": "001_schema.up.sql",
+            "Statement": 2
+          },
+          "Schema": "main"
+        }
+      },
+      "Tables": {
+        "tickets": {
+          "Columns": [
+            {
+              "GeneratedKind": "none",
+              "HasDefault": true,
+              "Name": "id",
+              "Origin": {
+                "Filename": "001_schema.up.sql",
+                "Statement": 3
+              },
+              "SQLType": {
+                "Category": "integer",
+                "EngineName": "int4",
+                "Width": 32
+              }
+            },
+            {
+              "GeneratedKind": "none",
+              "Name": "title",
+              "Origin": {
+                "Filename": "001_schema.up.sql",
+                "Statement": 3
+              },
+              "SQLType": {
+                "Category": "text",
+                "EngineName": "varchar"
+              }
+            }
+          ],
+          "Name": "tickets",
+          "Origin": {
+            "Filename": "001_schema.up.sql",
+            "Statement": 3
+          },
+          "PrimaryKey": [
+            "id"
+          ],
+          "Schema": "main"
+        }
+      },
+      "Views": {
+        "open_tickets": {
+          "Columns": [
+            {
+              "GeneratedKind": "none",
+              "Name": "id",
+              "Origin": {
+                "Filename": "001_schema.up.sql",
+                "Statement": 5
+              },
+              "SQLType": {
+                "Category": "integer",
+                "EngineName": "int4",
+                "Width": 32
+              },
+              "Source": {
+                "Column": "id",
+                "Table": {
+                  "Name": "tickets",
+                  "Schema": "main"
+                }
+              }
+            },
+            {
+              "GeneratedKind": "none",
+              "Name": "title",
+              "Origin": {
+                "Filename": "001_schema.up.sql",
+                "Statement": 5
+              },
+              "SQLType": {
+                "Category": "text",
+                "EngineName": "varchar"
+              },
+              "Source": {
+                "Column": "title",
+                "Table": {
+                  "Name": "tickets",
+                  "Schema": "main"
+                }
+              }
+            }
+          ],
+          "Name": "open_tickets",
+          "Origin": {
+            "Filename": "001_schema.up.sql",
+            "Statement": 5
+          },
+          "Schema": "main"
+        }
+      }
+    }
+  },
+  "SearchPath": [
+    "main"
+  ]
+}

@@ -1,0 +1,4 @@
+{
+  "description": "CockroachDB 26.4 moves a date by an integer of any width, but has no + or - between a date and a decimal or a float, and no integer minus a date (unsupported binary operator).",
+  "expectedDiagnosticCount": 3
+}

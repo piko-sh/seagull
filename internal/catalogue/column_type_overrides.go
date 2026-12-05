@@ -20,15 +20,12 @@ package catalogue
 
 import (
 	"fmt"
-	"maps"
 	"slices"
 	"strings"
 
 	"seagull.sh/seagull/internal/diag"
 	"seagull.sh/seagull/internal/diagbuild"
-	"seagull.sh/seagull/internal/directive"
 	"seagull.sh/seagull/internal/fault"
-	"seagull.sh/seagull/internal/gogen/goast"
 	"seagull.sh/seagull/internal/sqlmodel"
 )
 
@@ -108,56 +105,64 @@ func ParseColumnReference(reference string) (ColumnReference, error) {
 	return ColumnReference{Schema: parts[0], Table: parts[1], Column: parts[2]}, nil
 }
 
-// ApplyColumnTypeOverrides sets the Go type, and the elements' nullability, of every
-// column named by a column type override, as a migration column directive does. A column
-// that already carries a go_type or non_null_elements directive keeps it, because the
-// directive ranks above configuration.
+// ApplyColumnTypeOverrides attaches declared column settings to their catalogue columns
+// and partitions. A directive on the column takes precedence over configuration.
 //
-// Overrides without a Column are SQL-type overrides and are skipped; the type mapping
-// table applies them instead. Any override, of a column or of a SQL type, whose Go type
-// the generator cannot write is reported as a Q049 error and not applied.
+// Takes catalogue (*sqlmodel.Catalogue) which owns the columns.
+// Takes overrides ([]sqlmodel.ColumnOverride) which names the configured columns.
 //
-// Takes catalogue (*sqlmodel.Catalogue) which is updated in place.
-// Takes overrides ([]sqlmodel.TypeOverride) which are the configured overrides.
-//
-// Returns []diag.SourceError which holds a Q049 error for each override whose Go type is
-// unusable and a Q037 error for each override whose column is not in the catalogue, with
-// the closest known column as the suggestion.
-func ApplyColumnTypeOverrides(catalogue *sqlmodel.Catalogue, overrides []sqlmodel.TypeOverride) []diag.SourceError {
+// Returns []diag.SourceError which reports Q037 when a named column is missing.
+func ApplyColumnTypeOverrides(catalogue *sqlmodel.Catalogue, overrides []sqlmodel.ColumnOverride) []diag.SourceError {
+	names := make([]string, len(overrides))
+	for index := range overrides {
+		names[index] = overrides[index].Column
+	}
+	missing := ColumnTargets(catalogue, names, func(index int, column *sqlmodel.Column) {
+		applyColumnTypeOverride(column, overrides[index])
+	})
+	if len(missing) == 0 {
+		return nil
+	}
+	known := collectKnownTableColumns(catalogue, writtenAsNamed)
 	var diagnostics []diag.SourceError
-	var knownColumns []string
+	for _, index := range missing {
+		diagnostics = append(diagnostics, diagbuild.NewErrorBuilder("").UnknownOverrideMigrationColumn(
+			diagbuild.TextSpan{}, "type override", names[index], known))
+	}
+	return diagnostics
+}
+
+// ColumnTargets resolves configured column names, including their inherited partitions.
+// Names a separate configuration check reports as unknown have no targets.
+//
+// Takes catalogue (*sqlmodel.Catalogue) which is searched.
+// Takes names ([]string) which lists configured column references in order.
+// Takes visit (func(int, *sqlmodel.Column)) which receives the index in names and a
+// target.
+//
+// Returns []int which holds the positions of missing column names.
+func ColumnTargets(catalogue *sqlmodel.Catalogue, names []string, visit func(int, *sqlmodel.Column)) []int {
+	var missing []int
 	var partitions partitionIndex
-	for _, override := range overrides {
-		if unusable, ok := unusableTypeOverride(override); ok {
-			diagnostics = append(diagnostics, unusable)
+	for index, name := range names {
+		if name == "" {
 			continue
 		}
-		if override.Column == "" {
-			continue
-		}
-		reference, err := ParseColumnReference(override.Column)
+		reference, err := ParseColumnReference(name)
 		column := findReferencedColumn(catalogue, reference)
 		if err != nil || column == nil {
-			if knownColumns == nil {
-				knownColumns = collectKnownTableColumns(catalogue, writtenAsNamed)
-			}
-			diagnostics = append(diagnostics, diagbuild.NewErrorBuilder("").UnknownOverrideMigrationColumn(
-				diagbuild.TextSpan{Line: 0, Column: 0, EndLine: 0, EndColumn: 0},
-				"type override",
-				override.Column,
-				knownColumns,
-			))
+			missing = append(missing, index)
 			continue
 		}
-		applyColumnTypeOverride(column, override)
+		visit(index, column)
 		if partitions == nil {
 			partitions = newPartitionIndex(catalogue)
 		}
-		for _, partitionColumn := range partitionColumns(catalogue, reference, partitions) {
-			applyColumnTypeOverride(partitionColumn, override)
+		for _, child := range partitionColumns(catalogue, reference, partitions) {
+			visit(index, child)
 		}
 	}
-	return diagnostics
+	return missing
 }
 
 // partitionColumns returns the column a reference names in every partition, at every
@@ -196,81 +201,21 @@ func partitionColumns(catalogue *sqlmodel.Catalogue, reference ColumnReference, 
 	return columns
 }
 
-// applyColumnTypeOverride sets what a column type override declares on its column: its Go
-// type, unless the column already carries a go_type directive, which ranks above
-// configuration, and its elements' nullability, unless a directive declared it.
+// applyColumnTypeOverride sets a column's configured Go type and element nullability
+// unless a directive already supplied the corresponding setting.
 //
 // Takes column (*sqlmodel.Column) which receives the override.
-// Takes override (sqlmodel.TypeOverride) which is the configured override.
-func applyColumnTypeOverride(column *sqlmodel.Column, override sqlmodel.TypeOverride) {
-	if override.GoName != "" && column.GoTypeOverride == nil {
-		column.GoTypeOverride = new(goast.WrittenGoType(override.GoPackage, override.GoName))
+// Takes override (sqlmodel.ColumnOverride) which is the configured override.
+func applyColumnTypeOverride(column *sqlmodel.Column, override sqlmodel.ColumnOverride) {
+	if column.Declaration == nil {
+		column.Declaration = override.Declaration
 	}
 	if override.NonNullElements != nil && column.NonNullElements == nil {
 		column.NonNullElements = new(*override.NonNullElements)
 	}
-	if len(override.StructTags) > 0 {
-		column.StructTags = mergeStructTags(column.StructTags, override.StructTags, false)
-	}
 }
 
-// mergeStructTags returns a column's struct tags with more of them added: over those
-// already there, key by key, when the added tags take precedence, as a migration
-// directive's do, or only where a key is not there yet, as a configured override's do.
-//
-// Takes existing (map[string]string) which holds the column's tags, or is nil. It is not
-// changed.
-// Takes added (map[string]string) which holds the tags to add.
-// Takes precedent (bool) which is true when the added tags replace existing ones.
-//
-// Returns map[string]string which holds the merged tags.
-func mergeStructTags(existing, added map[string]string, precedent bool) map[string]string {
-	merged := maps.Clone(existing)
-	if merged == nil {
-		merged = make(map[string]string, len(added))
-	}
-	for key, value := range added {
-		if _, present := merged[key]; present && !precedent {
-			continue
-		}
-		merged[key] = value
-	}
-	return merged
-}
-
-// unusableTypeOverride reports a type override whose Go type the generator cannot write.
-// An override that names no Go type and declares only its elements' nullability or its
-// struct tags keeps the mapped Go type and is usable.
-//
-// Takes override (sqlmodel.TypeOverride) which is the configured override.
-//
-// Returns diag.SourceError which is the Q049 error naming the override and the problem.
-// Returns bool which is true when the Go type is unusable.
-func unusableTypeOverride(override sqlmodel.TypeOverride) (diag.SourceError, bool) {
-	if override.GoName == "" && override.GoPackage == "" && (override.NonNullElements != nil || len(override.StructTags) > 0) {
-		return diag.SourceError{}, false
-	}
-	goType := sqlmodel.GoType{Composite: nil, Package: override.GoPackage, Name: override.GoName}
-	problem := directive.CheckGoTypeOverride(goType)
-	if problem == "" {
-		return diag.SourceError{}, false
-	}
-	target := fmt.Sprintf("SQL type %q", override.SQLTypeName)
-	if override.Column != "" {
-		target = fmt.Sprintf("column %q", override.Column)
-	}
-	written := goType.Name
-	if goType.Package != "" {
-		written = goType.Package + "." + goType.Name
-	}
-	return diagbuild.NewErrorBuilder("").At(
-		diagbuild.TextSpan{Line: 0, Column: 0, EndLine: 0, EndColumn: 0},
-		diag.CodeUnusableGoTypeOverride,
-		fmt.Sprintf("type override for %s: go type %q is unusable: %s", target, written, problem),
-	), true
-}
-
-// findReferencedColumn finds the column a reference names: in the schema it names, or,
+// findReferencedColumn finds the column a reference names, in the schema it names, or,
 // without a schema, in the first schema on the search path that holds the table.
 //
 // Takes catalogue (*sqlmodel.Catalogue) which is searched.

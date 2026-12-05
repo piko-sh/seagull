@@ -30,8 +30,8 @@ const (
 	// unmatched marks an occurrence not yet matched to a parameter.
 	unmatched = -1
 
-	// clauseCount is how many clauses a dynamic query edits: the filter, ORDER BY and
-	// pagination.
+	// clauseCount is how many clauses a dynamic query edits. They are the filter, ORDER BY
+	// and pagination.
 	clauseCount = 3
 )
 
@@ -134,8 +134,10 @@ func (index parameterIndex) numbered(number int) int {
 // It uses each form's number, name or position and reports inconsistent spans or
 // unmatched placeholders as broken invariants.
 //
+// Takes built (*Built) which receives the matched pagination count.
+//
 // Returns bool which is false when an invariant is broken.
-func (b *builder) matchPlaceholders() bool {
+func (b *builder) matchPlaceholders(built *Built) bool {
 	parameters := b.input.Query.Parameters
 	index := newParameterIndex(parameters)
 	occurrences := make([]occurrence, 0, len(b.spans.Placeholders))
@@ -156,6 +158,9 @@ func (b *builder) matchPlaceholders() bool {
 		}
 		if current.parameter != unmatched {
 			highest = max(highest, parameters[current.parameter].Number)
+			if placeholder.Span == b.input.Analysis.LimitParameter {
+				built.LimitParameter = current.parameter + 1
+			}
 		}
 		occurrences = append(occurrences, current)
 	}
@@ -170,8 +175,8 @@ func (b *builder) matchPlaceholders() bool {
 	return b.checkCoverage()
 }
 
-// occurrenceOf reads one placeholder span: where it is, the form it is written in, and
-// the list it is the sole element of.
+// occurrenceOf reads one placeholder span, which gives where it is, the form it is
+// written in, and the list it is the sole element of.
 //
 // Takes placeholder (ast.PlaceholderSpan) which is the span the dialect recorded.
 //
@@ -226,8 +231,8 @@ func (b *builder) checkCoverage() bool {
 }
 
 // checkPrecedingStatements reports, once for each statement before the query's own, the
-// placeholders it holds, which the generated code binds no value to: the first of them,
-// and how many more there are.
+// placeholders it holds, which the generated code binds no value to. Each report names
+// the first of them and how many more there are.
 func (b *builder) checkPrecedingStatements() {
 	statements := b.input.Statements
 	for _, statement := range statements[:len(statements)-1] {
@@ -341,8 +346,8 @@ func hasSortable(parameters []sqlmodel.QueryParameter) bool {
 	return false
 }
 
-// typeName returns how a message names a type: its name in the engine, or its category
-// when it has none.
+// typeName returns how a message names a type, by its name in the engine, or by its
+// category when it has none.
 //
 // Takes sqlType (sqlmodel.SQLType) which is the type.
 //

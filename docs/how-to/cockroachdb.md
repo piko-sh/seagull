@@ -16,7 +16,7 @@ than assuming PostgreSQL compatibility is complete.
 
 ## Configure the CockroachDB project
 
-Use this database entry in `sgl.yaml`. Its default emitter is database/sql; set
+Use this database entry in `sgl.yaml`. Its default emitter is database/sql, so set
 `go.driver: pgx` instead when your application uses pgx's native API.
 
 ```yaml
@@ -32,7 +32,7 @@ databases:
       out: internal/store
 ```
 
-Add the task table to the configured migrations directory:
+Add the task table to the configured migrations directory.
 
 ```sql
 CREATE TABLE tasks (
@@ -45,7 +45,7 @@ CREATE TABLE tasks (
 
 ## Write and call the task queries
 
-Put the annotated statements in `db/queries/tasks.sql`:
+Put the annotated statements in `db/queries/tasks.sql`.
 
 ```sql
 -- sgl.query(CreateTask, one)
@@ -60,7 +60,7 @@ UPDATE tasks SET completed = true WHERE id = $1;
 
 Run `sgl generate`, apply the migration and open a CockroachDB connection through your
 chosen driver. The database/sql caller constructs `store.New(database)` and uses the
-identifier returned by the insert:
+identifier returned by the insert.
 
 ```go
 	queries := store.New(database)
@@ -80,20 +80,21 @@ identifier returned by the insert:
 	fmt.Fprintf(output, "completed %d task\n", completed)
 ```
 
-Do not assume the generated identifier starts at one or increments by one: this schema
-uses CockroachDB's `unique_rowid()`.
+Do not assume the generated identifier starts at one or increments by one, because this
+schema uses CockroachDB's `unique_rowid()`.
 
 ## Check the query against CockroachDB
 
-From the Seagull repository root, run the working example:
+From the Seagull repository root, run the working example.
 
 ```sh
 cd examples/cockroachdb/001_first_query
 go test .
 ```
 
-Set `SGL_EXAMPLE_DSN` to a disposable CockroachDB database; without it the test skips.
-See [running examples](run-examples.md) for connection setup. Its expected result is:
+Set `SGL_EXAMPLE_DSN` to a disposable CockroachDB database, because without it the test
+skips. See [running examples](run-examples.md) for connection setup. A passing run prints
+the following result.
 
 ```text
 completed 1 task

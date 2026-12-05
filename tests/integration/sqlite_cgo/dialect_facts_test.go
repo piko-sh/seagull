@@ -37,13 +37,17 @@ func TestSQLiteCGODialectFactsHoldOnTheEngine(t *testing.T) {
 	require.NoError(t, err)
 	database.SetMaxOpenConns(1)
 	t.Cleanup(func() { _ = database.Close() })
+	create := "CREATE TABLE facts (id INTEGER PRIMARY KEY, label TEXT NOT NULL)"
 	for _, statement := range []string{
-		"CREATE TABLE facts (id INTEGER PRIMARY KEY, label TEXT NOT NULL)",
+		create,
 		"INSERT INTO facts (id, label) VALUES (1, 'one'), (2, 'two'), (3, 'three')",
 	} {
 		_, err := database.ExecContext(t.Context(), statement)
 		require.NoError(t, err)
 	}
 
-	dialecttest.RunEngineFacts(t, &dialecttest.EngineFixture{Database: database, Table: "facts", Info: fakedialect.Port(dialect_engine_sqlite.New()).Info()})
+	engine := dialect_engine_sqlite.New()
+	dialecttest.RunEngineFacts(t, &dialecttest.EngineFixture{
+		Database: database, Table: "facts", Dialect: engine, Migration: create, Info: fakedialect.Port(engine).Info(),
+	})
 }

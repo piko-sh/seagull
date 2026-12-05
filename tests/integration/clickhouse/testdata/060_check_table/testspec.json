@@ -1,4 +1,4 @@
 {
-  "description": "CHECK TABLE x returns UInt8 (1 = healthy, 0 = corrupt) per part. The runner bypasses the generated query API and drives the statement directly through sql.DB to scan the integrity flag. Verifies that the table is healthy after a clean insert.",
+  "description": "CHECK TABLE x with check_query_single_value_result = 1 returns one UInt8 (1 = healthy, 0 = corrupt). ClickHouse 26.8 returns a row per part with three columns by default, so the runner sets it. The runner bypasses the generated query API and drives the statement directly through sql.DB to scan the integrity flag. Verifies that the table is healthy after a clean insert.",
   "skip": false
 }

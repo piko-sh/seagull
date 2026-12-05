@@ -17,13 +17,13 @@
 // strip others of their rights and dignity.
 
 // Command 053_custom_sgl_binary is sgl with a team's own additions, built on
-// seagull.sh/seagull/cmd/sgl/cli: SQLite with tighter parser limits by default, a
+// seagull.sh/seagull/cmd/sgl/cli. It adds SQLite with tighter parser limits by default, a
 // database/sql emitter that also writes query_index.go, and the pure-Go SQLite driver for
 // migrate, seed and schema diff.
 //
 // Build it with `go build -o sgl .` and use it as you would the stock sgl, or run it in
-// place with a command: `go run . generate`, `go run . vet`, `go run . migrate up`. Like
-// sgl itself, plain `go run .` with no command only prints the usage.
+// place with a command, such as `go run . generate`, `go run . vet` or `go run . migrate
+// up`. Like sgl itself, plain `go run .` with no command only prints the usage.
 package main
 
 import (
@@ -84,7 +84,7 @@ func strictSQLite(options dialect_registry.Options) (dialect.Dialect, error) {
 	return dialect_registry.New(sqlite, options)
 }
 
-// indexedDatabaseSQL builds the emitter for `go.driver: database/sql`: the stock
+// indexedDatabaseSQL builds the emitter for `go.driver: database/sql`, which is the stock
 // database/sql emitter, honouring go.prepared, wrapped so it also writes query_index.go.
 //
 // Takes request (*cli.EmitterRequest) which describes the database's dialect and

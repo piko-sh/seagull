@@ -1,0 +1,35 @@
+[
+  {
+    "Code": "Q069",
+    "Column": 19,
+    "EndColumn": 35,
+    "EndLine": 4,
+    "Filename": "001_schema.up.sql",
+    "Line": 4,
+    "Message": "the migration schema search path cannot be identified from the supplied schema. Migration changes are skipped until RESET or DEFAULT restores the path",
+    "Origin": "migration",
+    "Severity": "warning"
+  },
+  {
+    "Code": "Q010",
+    "Column": 10,
+    "EndColumn": 18,
+    "EndLine": 7,
+    "Filename": "001_schema.up.sql",
+    "Line": 7,
+    "Message": "failed to interpret DDL: syntax error near \"trailing\": expected the end of the statement",
+    "Origin": "migration",
+    "Severity": "error"
+  },
+  {
+    "Code": "Q069",
+    "Column": 17,
+    "EndColumn": 39,
+    "EndLine": 10,
+    "Filename": "001_schema.up.sql",
+    "Line": 10,
+    "Message": "the schema source does not identify the catalogue for type auxiliary.harbour.tide. Its comment was skipped",
+    "Origin": "migration",
+    "Severity": "warning"
+  }
+]

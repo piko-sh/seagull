@@ -135,7 +135,7 @@ func requireUnusableGoType(t *testing.T, diagnostics []seagull.SourceError, sour
 	require.Failf(t, "no Q049 diagnostic", "%v", diagnostics)
 }
 
-func TestUnusableGoTypesAreReportedInVetAndGenerate(t *testing.T) {
+func TestUnusableGoTypesAreReportedInGeneration(t *testing.T) {
 	t.Parallel()
 
 	for _, source := range goTypeSources {
@@ -144,15 +144,13 @@ func TestUnusableGoTypesAreReportedInVetAndGenerate(t *testing.T) {
 				t.Parallel()
 
 				project, options := source.build(goType)
-				input := seagull.Input{Package: "store", Migrations: project, MigrationDir: "db/migrations", QueryDir: "db/queries"}
+				input := seagull.Input{
+					AnalysisInput: seagull.AnalysisInput{Migrations: project, MigrationDir: "db/migrations", QueryDir: "db/queries"},
+					Package:       "store",
+				}
 				options = append(options, seagull.WithLogger(slog.New(slog.DiscardHandler)))
 				generator, err := seagull.New(dialect_engine_sqlite.New(), options...)
 				require.NoError(t, err)
-
-				report, err := generator.Vet(t.Context(), input)
-				require.NoError(t, err)
-				require.Error(t, report.Err())
-				requireUnusableGoType(t, report.Diagnostics, source, goType)
 
 				result, err := generator.Generate(t.Context(), input)
 				require.NoError(t, err)
@@ -194,7 +192,10 @@ func TestOverrideTypesAreImportedUnderTheNameTheirPathImplies(t *testing.T) {
 				t.Parallel()
 
 				project, options := source.build(testCase.goType)
-				input := seagull.Input{Package: "store", Migrations: project, MigrationDir: "db/migrations", QueryDir: "db/queries"}
+				input := seagull.Input{
+					AnalysisInput: seagull.AnalysisInput{Migrations: project, MigrationDir: "db/migrations", QueryDir: "db/queries"},
+					Package:       "store",
+				}
 				options = append(options, seagull.WithLogger(slog.New(slog.DiscardHandler)))
 				generator, err := seagull.New(dialect_engine_sqlite.New(), options...)
 				require.NoError(t, err)
@@ -218,7 +219,10 @@ func TestPackageNamesNameTheImportOfAPackageWhosePathDoesNotImplyIt(t *testing.T
 			t.Parallel()
 
 			project, options := source.build("example.com/app/pkgdir.Code")
-			input := seagull.Input{Package: "store", Migrations: project, MigrationDir: "db/migrations", QueryDir: "db/queries"}
+			input := seagull.Input{
+				AnalysisInput: seagull.AnalysisInput{Migrations: project, MigrationDir: "db/migrations", QueryDir: "db/queries"},
+				Package:       "store",
+			}
 			options = append(options,
 				seagull.WithLogger(slog.New(slog.DiscardHandler)),
 				seagull.WithPackageNames(map[string]string{"example.com/app/pkgdir": "otherpkg"}),
@@ -266,7 +270,11 @@ func TestOverrideTypesOfTheGeneratedPackageAreNotImported(t *testing.T) {
 			t.Parallel()
 
 			project, options := source.build("example.com/app/store.Label")
-			input := seagull.Input{Package: "store", PackagePath: "example.com/app/store", Migrations: project, MigrationDir: "db/migrations", QueryDir: "db/queries"}
+			input := seagull.Input{
+				AnalysisInput: seagull.AnalysisInput{Migrations: project, MigrationDir: "db/migrations", QueryDir: "db/queries"},
+				Package:       "store",
+				PackagePath:   "example.com/app/store",
+			}
 			options = append(options, seagull.WithLogger(slog.New(slog.DiscardHandler)))
 			generator, err := seagull.New(dialect_engine_sqlite.New(), options...)
 			require.NoError(t, err)
@@ -305,7 +313,8 @@ func TestOverridesOfArrayColumnsNameTheirElementsEverywhere(t *testing.T) {
 			)
 			require.NoError(t, err)
 			result, err := generator.Generate(t.Context(), seagull.Input{
-				Package: "store", Migrations: arrayOverrideProject, MigrationDir: "db/migrations", QueryDir: "db/queries",
+				AnalysisInput: seagull.AnalysisInput{Migrations: arrayOverrideProject, MigrationDir: "db/migrations", QueryDir: "db/queries"},
+				Package:       "store",
 			})
 			require.NoError(t, err)
 			require.NoError(t, result.Err())
@@ -343,7 +352,12 @@ func TestAQuantifiedComparisonBindsASliceOfTheOverrideOfTheColumnItReads(t *test
 			)
 			require.NoError(t, err)
 			result, err := generator.Generate(t.Context(), seagull.Input{
-				Package: "store", Migrations: quantifiedOverrideProject, MigrationDir: "db/migrations", QueryDir: "db/queries",
+				AnalysisInput: seagull.AnalysisInput{
+					Migrations:   quantifiedOverrideProject,
+					MigrationDir: "db/migrations",
+					QueryDir:     "db/queries",
+				},
+				Package: "store",
 			})
 			require.NoError(t, err)
 			require.NoError(t, result.Err())
@@ -375,7 +389,10 @@ func TestOverrideTypesMayBeInstancesOfGenericTypesAndTheStandardUUID(t *testing.
 				t.Parallel()
 
 				project, options := source.build(testCase.goType)
-				input := seagull.Input{Package: "store", Migrations: project, MigrationDir: "db/migrations", QueryDir: "db/queries"}
+				input := seagull.Input{
+					AnalysisInput: seagull.AnalysisInput{Migrations: project, MigrationDir: "db/migrations", QueryDir: "db/queries"},
+					Package:       "store",
+				}
 				options = append(options, seagull.WithLogger(slog.New(slog.DiscardHandler)))
 				generator, err := seagull.New(dialect_engine_sqlite.New(), options...)
 				require.NoError(t, err)
@@ -421,7 +438,10 @@ func TestTypeOverridesThatMatchNoTypeAreReported(t *testing.T) {
 				seagull.WithTypeOverrides(seagull.TypeOverride{SQLTypeName: testCase.sqlType, GoName: "string"}),
 			)
 			require.NoError(t, err)
-			report, err := generator.Vet(t.Context(), seagull.Input{Migrations: project, MigrationDir: "db/migrations", QueryDir: "db/queries"})
+			report, err := generator.Generate(t.Context(), seagull.Input{
+				Package:       "store",
+				AnalysisInput: seagull.AnalysisInput{Migrations: project, MigrationDir: "db/migrations", QueryDir: "db/queries"},
+			})
 			require.NoError(t, err)
 			require.NoError(t, report.Err())
 			var reported bool
@@ -439,4 +459,104 @@ func TestTypeOverridesThatMatchNoTypeAreReported(t *testing.T) {
 
 func arrayHelperFile(name string) bool {
 	return name == "scan_arrays.go" || name == "array_literals.go"
+}
+
+func TestColumnOverridesFollowCTEAndDerivedProjections(t *testing.T) {
+	t.Parallel()
+	project := fstest.MapFS{
+		"migrations/0001_codes.up.sql": {Data: []byte("CREATE TABLE codes (id integer PRIMARY KEY, code text NOT NULL);\n" +
+			"CREATE TABLE labels (id integer PRIMARY KEY, label text NOT NULL);\n" +
+			"-- sgl.column(codes.code, go_type: \"example.com/codes.Code\", struct_tags: 'db:\"source_code\"')\n")},
+	}
+	tests := []struct {
+		name, query          string
+		overridden, nullable bool
+	}{
+		{"Collated", `SELECT (code COLLATE "C")::text AS v FROM codes`, true, false},
+		{"CollatedNarrowing", `SELECT (code::varchar(1) COLLATE "C")::text AS v FROM codes`, false, false},
+		{"Renamed", "WITH c(v) AS (SELECT code FROM codes) SELECT d.label AS result FROM (SELECT c.v AS label FROM c) AS d", true, false},
+		{"Qualified", "WITH codes AS (SELECT label AS code FROM labels) SELECT code FROM public.codes", true, false},
+		{"Star", "WITH c AS (SELECT code AS v FROM codes) SELECT d.* FROM (SELECT * FROM c) AS d", true, false},
+		{"Padded", "SELECT d.v FROM labels LEFT JOIN (SELECT id, code AS v FROM codes) AS d ON labels.id = d.id", true, true},
+		{"SameSource", "SELECT d.v FROM (SELECT code AS v FROM codes UNION ALL SELECT code FROM codes) AS d", true, false},
+		{"Mixed", "SELECT d.v FROM (SELECT code AS v FROM codes UNION ALL SELECT label FROM labels) AS d", false, false},
+		{"RightMerged", "SELECT d.v FROM (SELECT v FROM (SELECT label AS v FROM labels) AS l RIGHT JOIN (SELECT code AS v FROM codes) AS r USING (v)) AS d", true, false},
+		{"FullMerged", "SELECT d.v FROM (SELECT v FROM (SELECT code AS v FROM codes) AS l FULL JOIN (SELECT label AS v FROM labels) AS r USING (v)) AS d", false, false},
+		{"LeftResult", "SELECT d.v FROM (SELECT code AS v FROM codes EXCEPT SELECT label FROM labels) AS d", true, false},
+		{"Recursive", "WITH RECURSIVE c(a, b, v, n) AS (SELECT code, code, code, 1 FROM codes UNION ALL SELECT b, v, upper(v), n+1 FROM c WHERE n < 4) SELECT a FROM c", false, false},
+		{"Computed", "WITH codes AS (SELECT upper(label) AS code FROM labels) SELECT code FROM codes", false, false},
+		{"Shadowed", "WITH codes AS (SELECT label AS code FROM labels) SELECT code FROM codes", false, false},
+		{"Converted", "WITH c AS (SELECT CAST(CAST(code AS integer) AS text) AS v FROM codes) SELECT v FROM c", false, false},
+	}
+	var queries strings.Builder
+	for _, tc := range tests {
+		queries.WriteString("-- sgl.query(" + tc.name + ", many)\n" + tc.query + ";\n")
+	}
+	queries.WriteString("-- sgl.query(BindDeclared, many)\n-- $1 as sgl.param(override, type: text)\nSELECT code FROM codes WHERE code = $1;\n" +
+		"-- sgl.query(BindRestated, many)\nSELECT code FROM codes WHERE code = CAST($1 AS text);\n" +
+		"-- sgl.query(BindSame, many)\nSELECT c.code FROM codes c JOIN codes d ON c.id = d.id WHERE c.code = $1 OR d.code = $1;\n" +
+		"-- sgl.query(BindAssigned, exec)\nUPDATE codes SET code = $1;\n" +
+		"-- sgl.query(BindLike, many)\nSELECT code FROM codes WHERE code LIKE $1;\n" +
+		"-- sgl.query(BindCast, many)\nSELECT code FROM codes WHERE code = CAST($1 AS varchar(4));\n" +
+		"-- sgl.query(BindMixed, many)\nSELECT code FROM codes JOIN labels ON codes.id = labels.id WHERE code = $1 OR label = $1;\n")
+	queries.WriteString("-- sgl.query(BindCode, many)\nWITH c AS (SELECT code AS v FROM codes) SELECT v FROM c WHERE v = $1;\n")
+	project["queries/codes.sql"] = &fstest.MapFile{Data: []byte(queries.String())}
+	analyser, err := seagull.NewAnalyser(dialect_engine_postgres.New())
+	require.NoError(t, err)
+	report, err := analyser.Analyse(t.Context(), seagull.AnalysisInput{Migrations: project, MigrationDir: "migrations", QueryDir: "queries"})
+	require.NoError(t, err)
+	require.NoError(t, report.Err())
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			query := findQuery(t, report.Queries, tc.name)
+			require.Len(t, query.OutputColumns, 1)
+			column := query.OutputColumns[0]
+			require.Equal(t, tc.overridden, column.Declaration != nil)
+			require.Equal(t, tc.nullable, column.Nullable)
+			if tc.overridden {
+				require.Equal(t, "codes", column.Origin.Table.Name)
+				require.Equal(t, "code", column.Origin.Column)
+			}
+			if tc.name == "Renamed" {
+				require.Equal(t, "d", column.SourceQualifier)
+				require.Equal(t, "label", column.SourceColumn)
+			}
+		})
+	}
+	for _, name := range []string{"BindCode", "BindAssigned", "BindRestated", "BindSame", "BindLike", "BindCast", "BindMixed", "BindDeclared"} {
+		t.Run(name, func(t *testing.T) {
+			query := findQuery(t, report.Queries, name)
+			require.Len(t, query.Parameters, 1)
+			parameter := query.Parameters[0]
+			if name == "BindCode" || name == "BindAssigned" || name == "BindRestated" || name == "BindSame" {
+				require.NotNil(t, parameter.Declaration)
+				require.Equal(t, "codes", parameter.Origin.Table.Name)
+				require.Equal(t, "code", parameter.Origin.Column)
+			} else {
+				require.Nil(t, parameter.Declaration)
+				require.Equal(t, emit.ColumnOrigin{}, parameter.Origin)
+			}
+		})
+	}
+}
+
+func TestAnArrayOverrideFollowsTheColumnThroughAViewAndCTE(t *testing.T) {
+	t.Parallel()
+	project := fstest.MapFS{
+		"migrations/0001_codes.up.sql": {Data: []byte("CREATE TABLE codes (items text[] NOT NULL);\n" +
+			"-- sgl.column(codes.items, go_type: \"example.com/codes.Code\", non_null_elements: true)\n" +
+			"CREATE VIEW labels AS WITH c AS (SELECT items AS v FROM codes) SELECT v AS labels FROM c;\n")},
+		"queries/labels.sql": {Data: []byte("-- sgl.query(Labels, many)\nSELECT d.v FROM (SELECT labels AS v FROM labels) AS d;\n")},
+	}
+	analyser, err := seagull.NewAnalyser(dialect_engine_postgres.New())
+	require.NoError(t, err)
+	report, err := analyser.Analyse(t.Context(), seagull.AnalysisInput{Migrations: project, MigrationDir: "migrations", QueryDir: "queries"})
+	require.NoError(t, err)
+	require.NoError(t, report.Err())
+	column := findQuery(t, report.Queries, "Labels").OutputColumns[0]
+	require.Equal(t, "labels", column.Origin.Table.Name)
+	require.NotNil(t, column.Declaration)
+	require.Equal(t, "example.com/codes.Code", column.Declaration.Text)
+	require.NotNil(t, column.SQLType.ElementType)
+	require.False(t, column.SQLType.ElementType.Nullable)
 }

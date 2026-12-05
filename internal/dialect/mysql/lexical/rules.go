@@ -30,14 +30,14 @@ var notAtomicOpening = []string{"BEGIN", "NOT", "ATOMIC"}
 // Rules returns MySQL's lexical rules in the server's default SQL mode, which MariaDB
 // shares.
 //
-// Strings are '...' with doubled quotes or backslash escapes, plus X'...' and B'...';
+// Strings are '...' with doubled quotes or backslash escapes, plus X'...' and B'...'.
 // "..." is a string too, with the same escapes, as the default mode reads it without
 // ANSI_QUOTES. `...` is a quoted identifier. Comments are # , -- followed by whitespace,
 // and non-nesting /* */. Parameters are ?, ?N and :name, where :name stands where an
-// operand is expected: a colon written directly after a name ends a statement label, as
-// in l1:LOOP. An identifier may contain '$'. The client-side DELIMITER command changes
-// the terminator, and BEGIN opens a procedural block in a CREATE statement that names a
-// FUNCTION, PROCEDURE, TRIGGER or EVENT, or in MariaDB's BEGIN NOT ATOMIC.
+// operand is expected, because a colon written directly after a name ends a statement
+// label, as in l1:LOOP. An identifier may contain '$'. The client-side DELIMITER command
+// changes the terminator, and BEGIN opens a procedural block in a CREATE statement that
+// names a FUNCTION, PROCEDURE, TRIGGER or EVENT, or in MariaDB's BEGIN NOT ATOMIC.
 //
 // Returns sqllex.Rules which describes MySQL.
 func Rules() sqllex.Rules {
@@ -127,9 +127,9 @@ func opensNotAtomicBlock(leadingWords []string) bool {
 	return len(leadingWords) >= len(notAtomicOpening) && slices.Equal(leadingWords[:len(notAtomicOpening)], notAtomicOpening)
 }
 
-// doubleQuoteEscape returns how a quote is written inside "...": doubled or after a
-// backslash in a string, and only doubled in an identifier, in which MySQL reads a
-// backslash as itself, so "a\" names a\.
+// doubleQuoteEscape returns how a quote is written inside "...". In a string it is
+// doubled or follows a backslash, and in an identifier it is only doubled, since MySQL
+// reads a backslash there as itself, so "a\" names a\.
 //
 // Takes doubleQuote (sqllex.DoubleQuoteMeaning) which says whether "..." is a string or a
 // quoted identifier.

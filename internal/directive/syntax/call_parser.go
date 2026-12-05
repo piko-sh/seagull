@@ -32,11 +32,11 @@ const (
 	maxDirectiveValueDepth = 256
 )
 
-// CallArguments is the parsed contents of a directive call: a list of positional values
+// CallArguments is the parsed contents of a directive call, a list of positional values
 // followed by any number of keyword arguments.
 //
-// Multi-positional is supported; keyword arguments whose key matches a positional slot
-// are resolved to that slot during validation.
+// Multi-positional is supported, and keyword arguments whose key matches a positional
+// slot are resolved to that slot during validation.
 type CallArguments struct {
 	// Positionals holds the parsed positional arguments in source order.
 	Positionals []ParsedPositional
@@ -54,7 +54,7 @@ type CallArguments struct {
 	Closed bool
 }
 
-// span returns the span of the call: from its opening parenthesis through its closing
+// span returns the span of the call, from its opening parenthesis through its closing
 // one, or the opening parenthesis alone when the call is unclosed.
 //
 // Returns diagbuild.TextSpan which locates the call.
@@ -118,7 +118,7 @@ type ParsedKeywordArgument struct {
 
 // ParsedValue carries the raw value text plus optional list-shape information.
 //
-// The raw field is always set; the list fields are set only when the value was parsed
+// The raw field is always set, and the list fields are set only when the value was parsed
 // from a `[a, b, c]` literal.
 type ParsedValue struct {
 	// Raw is the value text, always set.
@@ -136,7 +136,7 @@ type ParsedValue struct {
 
 // ParseCallArguments reads the parenthesised argument list of a directive call.
 //
-// The opening paren must be the next token; on success the closing paren is consumed and
+// The opening paren must be the next token. On success the closing paren is consumed and
 // args.Closed is set to true. At most maxDiagnosticsPerCall diagnostics are reported,
 // followed by one Q066 diagnostic on the call when any were left out.
 //
@@ -200,8 +200,8 @@ func parseArgumentList(lexer *Lexer, arguments *CallArguments, errorBuilder diag
 	}
 }
 
-// consumeSeparator reads what follows an argument: a comma, the closing parenthesis, the
-// end of the input, or text that belongs to neither.
+// consumeSeparator reads what follows an argument, one of a comma, the closing
+// parenthesis, the end of the input, or text that belongs to neither.
 //
 // Punctuation where a separator belongs is reported and read as one. A value there, as
 // when a keyword argument's colon is missing, is reported, the argument before it is
@@ -300,7 +300,7 @@ func skipToArgumentBoundary(lexer *Lexer) {
 
 // parseSingleArgument parses one argument in a directive call.
 //
-// Positional arguments must precede any keyword argument; once a keyword argument is
+// Positional arguments must precede any keyword argument. Once a keyword argument is
 // seen, any subsequent positional is reported as a syntax error.
 //
 // Takes lexer (*Lexer) which supplies the argument tokens.
@@ -399,7 +399,7 @@ func parseValue(lexer *Lexer, errorBuilder diagbuild.ErrorBuilder, depth int) (P
 // parseListValue reads a `[a, b, c]` list literal.
 //
 // Unterminated lists and mismatched closers (e.g. `[a, b)`) reset the result so
-// downstream validation does not see a partial list; the caller still receives the value
+// downstream validation does not see a partial list. The caller still receives the value
 // with IsList=false so the value-shape diagnostic at the validator level keeps producing
 // the expected Q-coded message.
 //

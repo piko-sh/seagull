@@ -28,6 +28,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"seagull.sh/seagull/internal/testkit/engineprofile"
 	"seagull.sh/seagull/sdk/dialect"
 )
 
@@ -68,9 +69,9 @@ func observeFuzzMigrationMetadata(ctx context.Context, t *testing.T, database *s
 // Returns string which retains relation kind independently of replay.
 func fuzzRelationsQuery(engine string) string {
 	switch engine {
-	case engineClickHouse:
+	case engineprofile.ClickHouse:
 		return "SELECT name, engine = 'View' FROM system.tables WHERE database = currentDatabase() ORDER BY name"
-	case engineMySQL, engineMariaDB:
+	case engineprofile.MySQL, engineprofile.MariaDB:
 		return "SELECT table_name, table_type = 'VIEW' FROM information_schema.tables WHERE table_schema = database() ORDER BY table_name"
 	default:
 		return "SELECT table_name, table_type = 'VIEW' FROM information_schema.tables WHERE table_schema = current_schema() ORDER BY table_name"
@@ -101,10 +102,10 @@ func fuzzMetadataBool(t *testing.T, value any) bool {
 func observeFuzzIndexes(ctx context.Context, t *testing.T, database *sql.DB, engine, table string) map[string]fuzzSchemaIndex {
 	t.Helper()
 	indexes := make(map[string]fuzzSchemaIndex)
-	if engine == engineClickHouse {
+	if engine == engineprofile.ClickHouse {
 		return indexes
 	}
-	if engine == engineDuckDB {
+	if engine == engineprofile.DuckDB {
 		query := "SELECT index_name, is_unique, sql FROM duckdb_indexes() WHERE schema_name = current_schema() AND table_name = ? ORDER BY index_name"
 		for _, row := range fuzzRows(ctx, t, database, query, []any{table}) {
 			columns, err := fuzzDuckIndexColumns(fuzzValue(row[2]))

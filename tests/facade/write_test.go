@@ -111,7 +111,8 @@ func TestWriteFilesRefusesUnusableResults(t *testing.T) {
 	generator, err := seagull.New(dialect_engine_sqlite.New())
 	require.NoError(t, err)
 	failed, err := generator.Generate(t.Context(), seagull.Input{
-		Package: "store", Migrations: project, MigrationDir: "db/migrations", QueryDir: "db/queries",
+		AnalysisInput: seagull.AnalysisInput{Migrations: project, MigrationDir: "db/migrations", QueryDir: "db/queries"},
+		Package:       "store",
 	})
 	require.NoError(t, err)
 

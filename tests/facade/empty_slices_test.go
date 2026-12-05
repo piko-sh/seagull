@@ -77,10 +77,8 @@ func featureProjectInput(target featureTarget, queries string) seagull.Input {
 		"db/queries/posts.sql":           &fstest.MapFile{Data: []byte(queries)},
 	}
 	return seagull.Input{
-		Package:      "store",
-		Migrations:   project,
-		MigrationDir: "db/migrations",
-		QueryDir:     "db/queries",
+		AnalysisInput: seagull.AnalysisInput{Migrations: project, MigrationDir: "db/migrations", QueryDir: "db/queries"},
+		Package:       "store",
 	}
 }
 

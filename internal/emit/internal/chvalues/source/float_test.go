@@ -28,21 +28,36 @@ import (
 
 func TestPositionalFloatPreservesExactTextAndNulls(t *testing.T) {
 	t.Parallel()
+	scalar, list := testShape(t, "f"), testShape(t, "[f]")
 	minimum := math.SmallestNonzeroFloat64
-	require.Equal(t, "1", sglClickHouseFloatValue(minimum, "f", false))
-	require.Equal(t, "1", sglClickHouseFloatValue(&minimum, "f", false))
-	require.Equal(t, "NULL", sglClickHouseFloatValue((*float64)(nil), "f", false))
-	require.Equal(t, "[1,9223372036854775809]", sglClickHouseFloatValue([]float64{minimum, -minimum}, "[f]", false))
-	require.Equal(t, "[NULL,1]", sglClickHouseFloatValue([]*float64{nil, &minimum}, "[f]", false))
-	require.Equal(t, "[]", sglClickHouseFloatValue([]float64(nil), "[f]", false))
+	require.Equal(t, "1", sglClickHouseFloatValue(minimum, scalar, false))
+	require.Equal(t, "1", sglClickHouseFloatValue(&minimum, scalar, false))
+	require.Equal(t, "NULL", sglClickHouseFloatValue((*float64)(nil), scalar, false))
+	require.Equal(t, "[1,9223372036854775809]", sglClickHouseFloatValue([]float64{minimum, -minimum}, list, false))
+	require.Equal(t, "[NULL,1]", sglClickHouseFloatValue([]*float64{nil, &minimum}, list, false))
+	require.Equal(t, "[]", sglClickHouseFloatValue([]float64(nil), list, false))
 }
 
 func TestFloatWireEncodingPreservesAllIEEEBits(t *testing.T) {
 	t.Parallel()
+	scalar := testShape(t, "f")
 	for _, bits := range []uint64{0, 1, 1 << 63, 1<<63 | 1, 0x7fefffffffffffff, 0x7ff0000000000000, 0xfff0000000000000, 0x7ff8000000000001} {
 		value := math.Float64frombits(bits)
-		require.Equal(t, strconv.FormatUint(bits, 10), sglClickHouseFloatValue(value, "f", false))
-		require.Equal(t, strconv.FormatUint(bits, 10), sglClickHouseFloatValue(value, "f", true))
+		require.Equal(t, strconv.FormatUint(bits, 10), sglClickHouseFloatValue(value, scalar, false))
+		require.Equal(t, sglClickHouseVerbatim(strconv.FormatUint(bits, 10)), sglClickHouseFloatValue(value, scalar, true))
 	}
-	require.Equal(t, "NULL", sglClickHouseFloatValue((*float64)(nil), "f", true))
+	require.Equal(t, "NULL", sglClickHouseFloatValue((*float64)(nil), scalar, true))
+}
+
+func TestFloat32WirePreservesSignallingNaNPayloads(t *testing.T) {
+	t.Parallel()
+	type temperature float32
+	scalar, list := testShape(t, "F"), testShape(t, "[F]")
+	for _, bits := range []uint32{0, 1, 1 << 31, 0x7f800001, 0x7fa12345, 0xff800123, 0x7fc00123, 0x7f800000, 0xff800000} {
+		value := math.Float32frombits(bits)
+		want := strconv.FormatUint(uint64(bits), 10)
+		require.Equal(t, want, sglClickHouseFloatValue(value, scalar, false))
+		require.Equal(t, sglClickHouseVerbatim(want), sglClickHouseFloatValue(temperature(value), scalar, true))
+		require.Equal(t, "["+want+",NULL]", sglClickHouseFloatValue([]*float32{&value, nil}, list, false))
+	}
 }

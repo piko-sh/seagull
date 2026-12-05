@@ -16,9 +16,10 @@
 // oppression. We built this to empower people, not to enable those who would
 // strip others of their rights and dignity.
 
-// Package starter holds the starter project `sgl init` writes: sgl.yaml, a first
-// migration, an example query file and a seed file, with SQL for each dialect family. The
-// in-browser playground opens on the same files, so the two never drift apart.
+// Package starter holds the starter project `sgl init` writes, made up of sgl.yaml, a
+// first migration, an example query file and a seed file, with SQL for each dialect
+// family. The in-browser playground opens on the same files, so the two never drift
+// apart.
 package starter
 
 import (
@@ -34,7 +35,7 @@ import (
 )
 
 const (
-	// configTemplate is the sgl.yaml of the starter project; %s is the dialect.
+	// configTemplate is the sgl.yaml of the starter project, and %s is the dialect.
 	configTemplate = `# sgl.yaml configures sgl. Every setting: https://seagull.sh/docs/reference/configuration
 version: 1
 
@@ -128,7 +129,7 @@ var families = map[string]familySQL{
 //
 // Takes dialectName (string) which is written to sgl.yaml as the dialect.
 // Takes family (string) which is the dialect's family, such as
-// dialect_engine_postgres.Family; it chooses the SQL.
+// dialect_engine_postgres.Family, and chooses the SQL.
 //
 // Returns []File which holds sgl.yaml, the up and down migrations, the query file and the
 // seed file, in the order sgl init writes them.

@@ -194,14 +194,14 @@ func TestAssertGoldenRecordsTheOutputAndThenMatchesIt(t *testing.T) {
 			t.Parallel()
 
 			goldenPath := filepath.Join(t.TempDir(), "golden", "output.json")
-			assertGolden(t, goldenPath, []byte(test.recorded), &Suite{Normalise: test.normalise, Update: true})
+			assertGolden(t, goldenPath, []byte(test.recorded), &Suite{Normalise: test.normalise, Update: true}, nil)
 			recorded, err := os.ReadFile(goldenPath)
 			require.NoError(t, err)
 			pretty, err := PrettyJSON([]byte(test.recorded))
 			require.NoError(t, err)
 			require.Equal(t, string(pretty), string(recorded))
 
-			assertGolden(t, goldenPath, []byte(test.output), &Suite{Normalise: test.normalise, Update: false})
+			assertGolden(t, goldenPath, []byte(test.output), &Suite{Normalise: test.normalise, Update: false}, nil)
 		})
 	}
 }

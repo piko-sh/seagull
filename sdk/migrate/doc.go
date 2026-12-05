@@ -23,7 +23,7 @@
 // checksums against the recorded history and applies or reverts them in version order. A
 // [Seeder] applies seed files once each, and can clear their history and apply them
 // again. The package never links the analyser, a dialect or the code generator, so a
-// service that only migrates stays small; the lexical rule types a custom backend needs,
+// service that only migrates stays small. The lexical rule types a custom backend needs,
 // such as [Rules] and [Token], are named here for that reason.
 //
 // # Two ways in
@@ -68,9 +68,9 @@
 //
 // A run takes the executor's lock before it reads the history, so two processes never
 // migrate at once, and seeds take a lock of their own. [WithLock] picks [LockAdvisory],
-// [LockTable] or [LockNone] where the backend offers more than one. [WithNonBlockingLock]
-// fails at once with [ErrLockNotAcquired] instead of waiting, and [WithLockTimeout] gives
-// up with [ErrLockTimeout].
+// [LockTable], [LockLease] or [LockNone] where the backend offers more than one.
+// [WithNonBlockingLock] fails at once with [ErrLockNotAcquired] instead of waiting, and
+// [WithLockTimeout] gives up with [ErrLockTimeout].
 //
 // # Errors
 //
@@ -81,21 +81,21 @@
 // ErrFileTooLarge, ErrPanic and ErrMalformedSQL, so a program that uses both matches one
 // value.
 //
-// The guides in docs/how-to cover each topic in depth: startup-migrations.md,
+// The guides in docs/how-to cover each topic in depth. They are startup-migrations.md,
 // seeds-namespaces-hooks.md, configure-locks.md, recover-migration.md,
 // migration-observability.md and migration-backend.md. The full contract is in
 // docs/reference/migration-runtime.md.
 //
 // # Providers
 //
-//   - migrate_backend_postgres: PostgreSQL, with NewPgBouncer for PgBouncer in
+//   - migrate_backend_postgres for PostgreSQL, with NewPgBouncer for PgBouncer in
 //     transaction mode
-//   - migrate_backend_timescaledb: TimescaleDB
-//   - migrate_backend_cockroachdb: CockroachDB
-//   - migrate_backend_mysql: MySQL and MariaDB
-//   - migrate_backend_sqlite: SQLite
-//   - migrate_backend_clickhouse: ClickHouse
-//   - migrate_backend_duckdb: DuckDB
+//   - migrate_backend_timescaledb for TimescaleDB
+//   - migrate_backend_cockroachdb for CockroachDB
+//   - migrate_backend_mysql for MySQL and MariaDB
+//   - migrate_backend_sqlite for SQLite
+//   - migrate_backend_clickhouse for ClickHouse
+//   - migrate_backend_duckdb for DuckDB
 //
 // # Usage
 //

@@ -16,6 +16,9 @@
       }
     ],
     "ReadOnly": true,
+    "RowShape": {
+      "ItemsShapeRows": true
+    },
     "SQL": "-- sgl.query(name: Highest, command: one)\nWITH max(id) AS highest SELECT highest FROM readings;",
     "Template": "WITH max(id) AS highest SELECT ⟨c0:highest⟩ FROM readings;"
   },
@@ -56,6 +59,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "readings",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "UInt32",

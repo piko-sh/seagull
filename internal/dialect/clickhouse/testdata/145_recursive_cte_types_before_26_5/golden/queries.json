@@ -1,0 +1,172 @@
+[
+  {
+    "Command": "many",
+    "Filename": "recursive.sql",
+    "Line": 1,
+    "Name": "Counter",
+    "OutputColumns": [
+      {
+        "Name": "n",
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "UInt8",
+          "Unsigned": true,
+          "Width": 8
+        },
+        "SourceColumn": "n",
+        "SourceQualifier": "r",
+        "SourceTable": "r"
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(Counter, many)\nWITH RECURSIVE r AS (SELECT 1 AS n UNION ALL SELECT n + 1 FROM r WHERE n \u003c 3) SELECT n FROM r;",
+    "Template": "WITH RECURSIVE r AS (SELECT 1 AS n UNION ALL SELECT n + 1 FROM r WHERE n \u003c 3) SELECT ⟨c0:n⟩ FROM r;"
+  },
+  {
+    "Command": "many",
+    "Filename": "recursive.sql",
+    "Line": 4,
+    "Name": "Int32Counter",
+    "OutputColumns": [
+      {
+        "Name": "n",
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "Int32",
+          "Width": 32
+        },
+        "SourceColumn": "n",
+        "SourceQualifier": "r",
+        "SourceTable": "r"
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(Int32Counter, many)\nWITH RECURSIVE r AS (SELECT toInt32(1) AS n UNION ALL SELECT n + 1 FROM r WHERE n \u003c 3) SELECT n FROM r;",
+    "Template": "WITH RECURSIVE r AS (SELECT toInt32(1) AS n UNION ALL SELECT n + 1 FROM r WHERE n \u003c 3) SELECT ⟨c0:n⟩ FROM r;"
+  },
+  {
+    "Command": "many",
+    "Filename": "recursive.sql",
+    "Line": 7,
+    "Name": "Doubling",
+    "OutputColumns": [
+      {
+        "Name": "n",
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "UInt8",
+          "Unsigned": true,
+          "Width": 8
+        },
+        "SourceColumn": "n",
+        "SourceQualifier": "r",
+        "SourceTable": "r"
+      },
+      {
+        "Name": "s",
+        "SQLType": {
+          "Category": "text",
+          "EngineName": "String"
+        },
+        "SourceColumn": "s",
+        "SourceQualifier": "r",
+        "SourceTable": "r"
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(Doubling, many)\nWITH RECURSIVE r AS (SELECT 1 AS n, 'a' AS s UNION ALL SELECT n * 2, s FROM r WHERE n \u003c 3) SELECT n, s FROM r;",
+    "Template": "WITH RECURSIVE r AS (SELECT 1 AS n, 'a' AS s UNION ALL SELECT n * 2, s FROM r WHERE n \u003c 3) SELECT ⟨c0:n⟩, ⟨c1:s⟩ FROM r;"
+  },
+  {
+    "Command": "many",
+    "Filename": "recursive.sql",
+    "Line": 10,
+    "Name": "CastCounter",
+    "OutputColumns": [
+      {
+        "Name": "n",
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "UInt8",
+          "Unsigned": true,
+          "Width": 8
+        },
+        "SourceColumn": "n",
+        "SourceQualifier": "r",
+        "SourceTable": "r"
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(CastCounter, many)\nWITH RECURSIVE r AS (SELECT 1 AS n UNION ALL SELECT toUInt8(n + 1) FROM r WHERE n \u003c 3) SELECT n FROM r;",
+    "Template": "WITH RECURSIVE r AS (SELECT 1 AS n UNION ALL SELECT toUInt8(n + 1) FROM r WHERE n \u003c 3) SELECT ⟨c0:n⟩ FROM r;"
+  },
+  {
+    "Command": "many",
+    "Filename": "recursive.sql",
+    "Line": 13,
+    "Name": "FloatCounter",
+    "OutputColumns": [
+      {
+        "Name": "n",
+        "SQLType": {
+          "Category": "float",
+          "EngineName": "Float64",
+          "Width": 64
+        },
+        "SourceColumn": "n",
+        "SourceQualifier": "r",
+        "SourceTable": "r"
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(FloatCounter, many)\nWITH RECURSIVE r AS (SELECT 1.5 AS n UNION ALL SELECT n + 1 FROM r WHERE n \u003c 3) SELECT n FROM r;",
+    "Template": "WITH RECURSIVE r AS (SELECT 1.5 AS n UNION ALL SELECT n + 1 FROM r WHERE n \u003c 3) SELECT ⟨c0:n⟩ FROM r;"
+  },
+  {
+    "Command": "many",
+    "Filename": "recursive.sql",
+    "Line": 16,
+    "Name": "Countdown",
+    "OutputColumns": [
+      {
+        "Name": "n",
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "UInt8",
+          "Unsigned": true,
+          "Width": 8
+        },
+        "SourceColumn": "n",
+        "SourceQualifier": "r",
+        "SourceTable": "r"
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(Countdown, many)\nWITH RECURSIVE r AS (SELECT 1 AS n UNION ALL SELECT n - 1 FROM r WHERE n \u003e -3) SELECT n FROM r;",
+    "Template": "WITH RECURSIVE r AS (SELECT 1 AS n UNION ALL SELECT n - 1 FROM r WHERE n \u003e -3) SELECT ⟨c0:n⟩ FROM r;"
+  },
+  {
+    "Command": "many",
+    "Filename": "recursive.sql",
+    "Line": 19,
+    "Name": "NullableCounter",
+    "OutputColumns": [
+      {
+        "Name": "n",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "UInt8",
+          "Unsigned": true,
+          "Width": 8
+        },
+        "SourceColumn": "n",
+        "SourceQualifier": "r",
+        "SourceTable": "r"
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(NullableCounter, many)\nWITH RECURSIVE r AS (SELECT CAST(NULL AS Nullable(UInt8)) AS n UNION ALL SELECT n + 1 FROM r WHERE n \u003c 3) SELECT n FROM r;",
+    "Template": "WITH RECURSIVE r AS (SELECT CAST(NULL AS Nullable(UInt8)) AS n UNION ALL SELECT n + 1 FROM r WHERE n \u003c 3) SELECT ⟨c0:n⟩ FROM r;"
+  }
+]

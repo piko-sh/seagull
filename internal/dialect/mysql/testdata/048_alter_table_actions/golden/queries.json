@@ -7,6 +7,12 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "boats"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int",
@@ -18,6 +24,12 @@
       },
       {
         "Name": "name",
+        "Origin": {
+          "Column": "name",
+          "Table": {
+            "Name": "boats"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "varchar",
@@ -29,6 +41,12 @@
       },
       {
         "Name": "length_m",
+        "Origin": {
+          "Column": "length_m",
+          "Table": {
+            "Name": "boats"
+          }
+        },
         "SQLType": {
           "Category": "decimal",
           "EngineName": "decimal",
@@ -41,6 +59,12 @@
       },
       {
         "Name": "crew",
+        "Origin": {
+          "Column": "crew",
+          "Table": {
+            "Name": "boats"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int",
@@ -63,7 +87,12 @@
     "OutputColumns": [
       {
         "Name": "id",
-        "Nullable": true,
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "boat_names"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int",
@@ -75,7 +104,12 @@
       },
       {
         "Name": "name",
-        "Nullable": true,
+        "Origin": {
+          "Column": "name",
+          "Table": {
+            "Name": "boat_names"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "varchar",

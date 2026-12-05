@@ -17,7 +17,7 @@
 // strip others of their rights and dignity.
 
 // Command 012_sortable applies its migrations to an in-memory DuckDB database, then runs
-// the example in example.go: regatta entries are listed in the orders a caller picks from
+// the example in example.go. It lists regatta entries in the orders a caller picks from
 // generated constants.
 //
 // Run it with `go run .`, or `go run . -db example.duckdb` to keep the database in a

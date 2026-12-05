@@ -18,6 +18,8 @@
 
 package databasesql
 
+import "seagull.sh/seagull/internal/testkit/emitfixture"
+
 import (
 	"go/parser"
 	"go/token"
@@ -37,6 +39,7 @@ import (
 	"seagull.sh/seagull/internal/emit/emitkit"
 	"seagull.sh/seagull/internal/gogen"
 	"seagull.sh/seagull/internal/gogen/generate"
+	"seagull.sh/seagull/internal/gomodel"
 	"seagull.sh/seagull/internal/gotypes"
 	"seagull.sh/seagull/internal/sqlmodel"
 )
@@ -72,60 +75,58 @@ func TestProfileForChoosesTheDriverFromTheDialect(t *testing.T) {
 func TestStrategyTakesPlaceholdersFromTheDialect(t *testing.T) {
 	t.Parallel()
 
-	renamed := dialect.Wrap(mysql.New(mysql.WithName("renamed"))).Info()
+	renamed := dialect.Wrap(mysql.New(mysql.Options.WithName("renamed"))).Info()
 	strategy := driverFor(New(), &emit.Request{Dialect: renamed})
 	assert.Equal(t, renamed.Placeholders, strategy.dialect.Placeholders, "a renamed flavour keeps its dialect's placeholders")
 	assert.Equal(t, "`order`", strategy.dialect.IdentifierQuote.Quote("order"))
 	array := sqlmodel.SQLType{Category: sqlmodel.TypeCategoryArray}
 	decimal := sqlmodel.SQLType{Category: sqlmodel.TypeCategoryDecimal}
 	postgresStrategy := driverFor(New(), &emit.Request{Dialect: dialect.Wrap(postgres.New()).Info()})
-	assert.Equal(t, gogen.ColumnReadAsJSON, postgresStrategy.ColumnReading(array), "pgx through database/sql cannot scan arrays")
-	assert.Equal(t, gogen.ColumnReadAsIs, postgresStrategy.ColumnReading(decimal))
+	assert.Equal(t, gogen.ColumnReadAsJSON, postgresStrategy.profile.reading(array), "pgx through database/sql cannot scan arrays")
+	assert.Equal(t, gogen.ColumnReadAsIs, postgresStrategy.profile.reading(decimal))
 
 	clickHouseStrategy := driverFor(New(), &emit.Request{Dialect: dialect.Wrap(clickhouse.New()).Info()})
-	assert.Equal(t, gogen.ColumnReadAsIs, clickHouseStrategy.ColumnReading(array), "clickhouse-go scans arrays itself")
+	assert.Equal(t, gogen.ColumnReadAsIs, clickHouseStrategy.profile.reading(array), "clickhouse-go scans arrays itself")
 
 	duckDBStrategy := driverFor(New(), &emit.Request{Dialect: dialect.Wrap(duckdb.New()).Info()})
-	assert.Equal(t, gogen.ColumnReadConverted, duckDBStrategy.ColumnReading(sqlmodel.SQLType{Category: sqlmodel.TypeCategoryStruct}),
+	assert.Equal(t, gogen.ColumnReadConverted, duckDBStrategy.profile.reading(sqlmodel.SQLType{Category: sqlmodel.TypeCategoryStruct}),
 		"the DuckDB driver returns a struct as a map of its own values, which the scan adapter converts")
-	assert.Equal(t, gogen.ColumnReadAsText, duckDBStrategy.ColumnReading(decimal), "the DuckDB driver returns its own Decimal")
-	assert.Equal(t, gogen.ColumnReadAsText, duckDBStrategy.ColumnReading(sqlmodel.SQLType{Category: sqlmodel.TypeCategoryJSON}),
+	assert.Equal(t, gogen.ColumnReadAsText, duckDBStrategy.profile.reading(decimal), "the DuckDB driver returns its own Decimal")
+	assert.Equal(t, gogen.ColumnReadAsText, duckDBStrategy.profile.reading(sqlmodel.SQLType{Category: sqlmodel.TypeCategoryJSON}),
 		"the DuckDB driver decodes a JSON value, losing a string's quotes and a number's digits")
-	assert.Equal(t, gogen.ColumnReadConverted, duckDBStrategy.ColumnReading(array))
-	_, duckDBConverts := duckDBStrategy.reader().(gogen.ColumnConverter)
-	assert.True(t, duckDBConverts, "the DuckDB driver's reader has the driver-composite scan adapter")
-	_, postgresConverts := postgresStrategy.reader().(gogen.ColumnConverter)
-	assert.False(t, postgresConverts, "a driver reading nothing converted has no scan adapter")
+	assert.Equal(t, gogen.ColumnReadConverted, duckDBStrategy.profile.reading(array))
+	assert.NotEmpty(t, duckDBStrategy.capabilities().ConvertingScan, "the DuckDB driver's reader has the driver-composite scan adapter")
+	assert.Empty(t, postgresStrategy.capabilities().ConvertingScan, "a driver reading nothing converted has no scan adapter")
 }
 
-func defaultMappings() sqlmodel.GoTypeResolver {
+func defaultMappings() *gotypes.MappingTable {
 	return &gotypes.MappingTable{
 		Mappings: []gotypes.Mapping{
 			{
 				SQLCategory: sqlmodel.TypeCategoryInteger,
 				SQLName:     "int8",
-				NotNull:     sqlmodel.GoType{Name: "int64"},
-				Nullable:    sqlmodel.GoType{Name: "*int64"},
+				NotNull:     gomodel.GoType{Name: "int64"},
+				Nullable:    gomodel.GoType{Name: "*int64"},
 			},
 			{
 				SQLCategory: sqlmodel.TypeCategoryInteger,
-				NotNull:     sqlmodel.GoType{Name: "int32"},
-				Nullable:    sqlmodel.GoType{Name: "*int32"},
+				NotNull:     gomodel.GoType{Name: "int32"},
+				Nullable:    gomodel.GoType{Name: "*int32"},
 			},
 			{
 				SQLCategory: sqlmodel.TypeCategoryText,
-				NotNull:     sqlmodel.GoType{Name: "string"},
-				Nullable:    sqlmodel.GoType{Name: "*string"},
+				NotNull:     gomodel.GoType{Name: "string"},
+				Nullable:    gomodel.GoType{Name: "*string"},
 			},
 			{
 				SQLCategory: sqlmodel.TypeCategoryBoolean,
-				NotNull:     sqlmodel.GoType{Name: "bool"},
-				Nullable:    sqlmodel.GoType{Name: "*bool"},
+				NotNull:     gomodel.GoType{Name: "bool"},
+				Nullable:    gomodel.GoType{Name: "*bool"},
 			},
 			{
 				SQLCategory: sqlmodel.TypeCategoryFloat,
-				NotNull:     sqlmodel.GoType{Name: "float64"},
-				Nullable:    sqlmodel.GoType{Name: "*float64"},
+				NotNull:     gomodel.GoType{Name: "float64"},
+				Nullable:    gomodel.GoType{Name: "*float64"},
 			},
 		},
 	}
@@ -136,7 +137,7 @@ func indexOf(source, substring string) int {
 }
 
 func TestEmitQuerier(t *testing.T) {
-	file, err := emitkit.Querier("mydb", emit.Naming{}, sqlQuerier)
+	file, err := emitkit.Querier("mydb", sqlQuerier, false, nil)
 	require.NoError(t, err)
 	assert.Equal(t, "querier.go", file.Name)
 
@@ -702,7 +703,7 @@ func TestEmitQueriesGroupByOneToMany(t *testing.T) {
 	assert.Contains(t, source, "[]ListOrdersWithItemsOrderItems", "detail embed should be slice type")
 	assert.Contains(t, source, "groupIndex")
 	assert.Contains(t, source, "groupIndex := make(map[int32]int)")
-	assert.Contains(t, source, "append(results[entry].OrderItems")
+	assert.Contains(t, source, "append(results[scanned.open].OrderItems")
 
 	assert.NotContains(t, source, "pgx")
 }
@@ -873,7 +874,7 @@ func TestEmitPreparedNoStaticQueries(t *testing.T) {
 	_, parseError := parser.ParseFile(fileSet, "prepared.go", source, parser.AllErrors)
 	require.NoError(t, parseError, "generated code must be valid Go:\n%s", source)
 
-	assert.Contains(t, source, "staticQueries := []string{}")
+	assert.Contains(t, source, "staticQueries := []sglStaticQuery{}")
 
 	assert.NotContains(t, source, "pgx")
 }
@@ -956,31 +957,31 @@ func TestPostgresEmitterReadsATextArrayUnderSelectStarFromItsTextForm(t *testing
 func TestDefaultTypesFollowTheDriverProfile(t *testing.T) {
 	t.Parallel()
 
-	defaultTypes := func(emitter *Emitter, info dialect.Facts) sqlmodel.TypeSlots {
+	defaultTypes := func(emitter *Emitter, info dialect.Facts) gomodel.TypeSlots {
 		return emitter.DefaultTypes(&info)
 	}
 
 	for _, info := range []dialect.Facts{dialect.Wrap(sqlite.New()).Info(), {}} {
-		assert.Equal(t, sqlmodel.TypeSlots{}, defaultTypes(New(), info), info.Name)
+		assert.Equal(t, gomodel.TypeSlots{}, defaultTypes(New(), info), info.Name)
 	}
 
-	text := sqlmodel.TypeSlot{NotNull: sqlmodel.GoType{Name: "string"}, Nullable: sqlmodel.GoType{Name: "*string"}}
+	text := gomodel.TypeSlot{NotNull: gomodel.GoType{Name: "string"}, Nullable: gomodel.GoType{Name: "*string"}}
 	assert.Equal(t, text, defaultTypes(New(), dialect.Wrap(postgres.New()).Info()).TimeOfDay, "pgx's stdlib returns a time of day as text")
 	assert.Equal(t, text, defaultTypes(New(), dialect.Wrap(mysql.New()).Info()).TimeOfDay, "go-sql-driver returns a time of day as text")
 
 	duckDBSlots := defaultTypes(New(), dialect.Wrap(duckdb.New()).Info())
-	assert.Equal(t, sqlmodel.GoType{Package: "math/big", Name: "*Int"}, duckDBSlots.BigInt.NotNull)
+	assert.Equal(t, gomodel.GoType{Package: "math/big", Name: "*Int"}, duckDBSlots.BigInt.NotNull)
 	assert.True(t, duckDBSlots.Decimal.IsZero())
 
 	viaDialect := defaultTypes(New(), dialect.Wrap(clickhouse.New()).Info())
 	named := defaultTypes(New(WithDriver(driverClickHouse)), dialect.Wrap(postgres.New()).Info())
 
 	assert.Equal(t, viaDialect, named, "a named driver ignores the dialect's drivers")
-	assert.Equal(t, sqlmodel.GoType{Package: "github.com/shopspring/decimal", Name: "Decimal"}, named.Decimal.NotNull)
+	assert.Equal(t, gomodel.GoType{Package: "github.com/shopspring/decimal", Name: "Decimal"}, named.Decimal.NotNull)
 	assert.Equal(t, named.Decimal, named.Money)
-	assert.Equal(t, sqlmodel.GoType{Package: "math/big", Name: "*Int"}, named.BigInt.Nullable)
+	assert.Equal(t, gomodel.GoType{Package: "math/big", Name: "*Int"}, named.BigInt.Nullable)
 	assert.True(t, defaultTypes(New(WithDriver(driverPgx)), dialect.Wrap(clickhouse.New()).Info()).Decimal.IsZero())
-	duration := sqlmodel.TypeSlot{NotNull: sqlmodel.GoType{Package: "time", Name: "Duration"}, Nullable: sqlmodel.GoType{Package: "time", Name: "*Duration"}}
+	duration := gomodel.TypeSlot{NotNull: gomodel.GoType{Package: "time", Name: "Duration"}, Nullable: gomodel.GoType{Package: "time", Name: "*Duration"}}
 	assert.Equal(t, duration, named.TimeOfDay, "clickhouse-go returns a Time or Time64 value as a time.Duration")
 }
 
@@ -1130,11 +1131,12 @@ func TestEmitQueriesClickHouseWrapsParametersAndEmitsValueHelper(t *testing.T) {
 	require.NoError(t, helperParseError, "generated helper must be valid Go:\n%s", helperSource)
 
 	assert.Contains(t, querySource, "{p_name:String}")
-	assert.Contains(t, querySource, `clickhouse.Named("p_name", sglClickHouseShapedValue(name, sglClickHouseShapes[0]))`)
+	assert.Contains(t, querySource, `clickhouse.Named("p_name", sglClickHouseTextValue(name))`)
 	assert.Contains(t, querySource, `"github.com/ClickHouse/clickhouse-go/v2"`)
 
-	assert.Contains(t, helperSource, "func sglClickHouseValue(value any, shape string) string")
-	assert.Contains(t, helperSource, "func sglClickHouseAppendElement(text []byte, value reflect.Value, shape sglClickHouseShape, depth int) ([]byte, error)")
+	assert.Contains(t, helperSource, "func sglClickHouseTextValue(value string) sglClickHouseVerbatim")
+	assert.NotContains(t, helperSource, "func sglClickHouseValue(")
+	assert.NotContains(t, helperSource, "func sglClickHouseAppendElement(text []byte, value reflect.Value, shape sglClickHouseShape, depth int) ([]byte, error)")
 }
 
 func TestEmitQueriesClickHousePrefixesReservedKeywordParamName(t *testing.T) {
@@ -1164,13 +1166,13 @@ func TestEmitQueriesClickHousePrefixesReservedKeywordParamName(t *testing.T) {
 	require.NoError(t, parseError, "generated query must be valid Go:\n%s", querySource)
 
 	assert.Contains(t, querySource, "{p_limit:Int32}")
-	assert.Contains(t, querySource, `clickhouse.Named("p_limit", sglClickHouseShapedValue(limit, sglClickHouseShapes[0]))`)
+	assert.Contains(t, querySource, `clickhouse.Named("p_limit", sglClickHouseSignedValue(limit))`)
 	assert.NotContains(t, querySource, "{limit:Int32}")
 }
 
 func TestEmitQueriesBindsABinaryOverrideAsTheBytesItMarshalsItselfTo(t *testing.T) {
 	emitter := New()
-	identifier := &sqlmodel.GoType{Package: "github.com/google/uuid", Name: "UUID"}
+	identifier := &sqlmodel.TypeDeclaration{Text: "github.com/google/uuid.UUID"}
 	queries := []*sqlmodel.AnalysedQuery{
 		{
 			Name:     "AddToken",
@@ -1178,14 +1180,14 @@ func TestEmitQueriesBindsABinaryOverrideAsTheBytesItMarshalsItselfTo(t *testing.
 			SQL:      "INSERT INTO tokens (id, raw, label) VALUES (?, ?, ?)",
 			Filename: "tokens.sql",
 			Parameters: []sqlmodel.QueryParameter{
-				{Number: 1, Name: "id", SQLType: sqlmodel.SQLType{Category: sqlmodel.TypeCategoryBinary}, GoTypeOverride: identifier},
+				{Number: 1, Name: "id", SQLType: sqlmodel.SQLType{Category: sqlmodel.TypeCategoryBinary}, Declaration: identifier},
 				{Number: 2, Name: "raw", SQLType: sqlmodel.SQLType{Category: sqlmodel.TypeCategoryBinary}},
-				{Number: 3, Name: "label", SQLType: sqlmodel.SQLType{Category: sqlmodel.TypeCategoryText}, GoTypeOverride: identifier},
+				{Number: 3, Name: "label", SQLType: sqlmodel.SQLType{Category: sqlmodel.TypeCategoryText}, Declaration: identifier},
 			},
 		},
 	}
 
-	files, err := emitQueriesForDialect(t.Context(), emitter, dialect.Wrap(mysql.New()).Info(), "db", queries, defaultMappings())
+	files, err := emitQueriesForDialect(t.Context(), emitter, dialect.Wrap(mysql.New()).Info(), "db", queries, emitfixture.Mappings(defaultMappings(), queries...))
 	require.NoError(t, err)
 
 	querySource := findGeneratedFile(t, files, "tokens.sql.go")
@@ -1194,11 +1196,12 @@ func TestEmitQueriesBindsABinaryOverrideAsTheBytesItMarshalsItselfTo(t *testing.
 	assert.Contains(t, querySource, "params.Raw,")
 	assert.Contains(t, querySource, "params.Label)")
 	assert.Contains(t, helperSource, "func (wrapped sglDriverBinary) Value() (driver.Value, error)")
+	assert.Contains(t, helperSource, "converted, err := driver.DefaultParameterConverter.ConvertValue(wrapped.value)")
 	assert.NotContains(t, helperSource, "sglDriverText")
 }
 
-func withoutNumberScanner(files []sqlmodel.GeneratedFile) []sqlmodel.GeneratedFile {
-	kept := make([]sqlmodel.GeneratedFile, 0, len(files))
+func withoutNumberScanner(files []gomodel.GeneratedFile) []gomodel.GeneratedFile {
+	kept := make([]gomodel.GeneratedFile, 0, len(files))
 	for _, file := range files {
 		if file.Name != "scan_numbers.go" {
 			kept = append(kept, file)

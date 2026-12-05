@@ -32,7 +32,7 @@ import (
 // generated from db/queries/tasks.sql with go.driver: pgx. The generated DBTX interface
 // is pgx's own Exec, Query and QueryRow, with SendBatch, CopyFrom and Begin, so store.New
 // takes a *pgxpool.Pool as it is, and a pgx.Conn or a pgx.Tx just as well. The queries
-// and the Row structs are the same as with database/sql: BIGSERIAL gives int64 and
+// and the Row structs are the same as with database/sql, where BIGSERIAL gives int64 and
 // TIMESTAMPTZ gives time.Time.
 //
 // Takes pool (*pgxpool.Pool) which is a pool on a migrated database.

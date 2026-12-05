@@ -1,0 +1,5 @@
+CREATE TABLE boats (id INTEGER PRIMARY KEY, name TEXT NOT NULL);
+CREATE VIEW boat_names AS SELECT name FROM boats;
+CREATE VIEW boat_names AS SELECT id FROM boats;
+CREATE TABLE boat_names (x INTEGER);
+CREATE VIEW boats AS SELECT 1 AS x;

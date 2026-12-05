@@ -26,12 +26,6 @@
 # shellcheck source=../lib/init.sh
 source "$(dirname "$0")/../lib/init.sh"
 
-# Build tags that gate real code and so need their own vet pass.
-readonly BUILD_TAGS=(formatcheck)
-
-# GOOS/GOARCH pairs the project supports.
-readonly CROSS_TARGETS=(linux/386 linux/arm linux/arm64 darwin/arm64 windows/amd64 js/wasm)
-
 # vet_default vets the default build configuration of the root module, the command
 # modules and the integration harness.
 # Globals:
@@ -49,19 +43,23 @@ vet_default() {
 
 # vet_tags type-checks every build configuration the project actually uses.
 # Globals:
-#   BUILD_TAGS - Read
-#   CROSS_TARGETS - Read
 #   SEAGULL_ROOT - Read
 vet_tags() {
-    for tag in "${BUILD_TAGS[@]}"; do
-        seagull::log::info "vet -tags $tag"
-        "${GO}" vet -tags "$tag" ./...
-    done
-
-    for target in "${CROSS_TARGETS[@]}"; do
-        seagull::log::info "build ${target}"
-        GOOS="${target%/*}" GOARCH="${target#*/}" "${GO}" build ./...
-    done
+    local kind value dir
+    while read -r kind value; do
+        case "$kind" in
+            ''|'#'*) continue ;;
+            tag)
+                seagull::log::info "vet -tags $value"
+                "${GO}" vet -tags "$value" ./...
+                ;;
+            target)
+                seagull::log::info "build $value"
+                GOOS="${value%/*}" GOARCH="${value#*/}" "${GO}" build ./...
+                ;;
+            *) seagull::log::fatal "Unknown Go build configuration: $kind $value" ;;
+        esac
+    done < "${SEAGULL_ROOT}/hack/lint/build-configs.txt"
 
     while IFS= read -r dir; do
         seagull::log::info "vet -tags integration ($dir)"

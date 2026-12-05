@@ -74,12 +74,12 @@ type migrateFlags struct {
 	// dsn is the connection string.
 	dsn string
 
-	// lockTimeout bounds the wait for the migration or seed lock; zero waits until the
+	// lockTimeout bounds the wait for the migration or seed lock, and zero waits until the
 	// command is interrupted.
 	lockTimeout time.Duration
 
-	// completed is the --completed value of migrate repair: how many statements of the dirty
-	// migration ran, or -1 when it is not given.
+	// completed is how many statements of the dirty migration ran, as given by the
+	// --completed flag of migrate repair, or -1 when the flag is not given.
 	completed int
 
 	// nonBlocking fails at once when another process holds the lock.
@@ -96,7 +96,7 @@ var (
 	// unsafeNameCharacters matches what a migration name may not contain.
 	unsafeNameCharacters = regexp.MustCompile(`[^a-z0-9_]+`)
 
-	// migrateFlagDefaults holds the flags before parsing: no lock timeout and no
+	// migrateFlagDefaults holds the flags before parsing, with no lock timeout and no
 	// --completed.
 	migrateFlagDefaults = migrateFlags{database: "", dsn: "", lockTimeout: 0, completed: -1, nonBlocking: false, yes: false}
 )
@@ -318,58 +318,29 @@ func (inv *invocation) reportOutcome(count int, outcome string, err error) int {
 	return exitOK
 }
 
-// migrateTo brings the database to a target migration version.
-//
-// It rolls back applied migrations above the target and applies pending or dirty
-// migrations at or below it, including migrations added out of order. Status is read
-// without the lock only to choose what to run. The Migrator reads the history again under
-// its lock.
+// migrateTo brings the database to a target migration version in one locked run, which
+// rolls back applied migrations above the target and applies pending or dirty migrations
+// at or below it.
 //
 // Takes migrator (*migrate.Migrator) which runs the migrations.
 // Takes target (int64) which is the version to end at.
 //
 // Returns int which is the exit status.
 func (inv *invocation) migrateTo(ctx context.Context, migrator *migrate.Migrator, target int64) int {
-	statuses, err := migrator.Status(ctx)
-	if err != nil {
-		return inv.fail(migrationFailure(err))
-	}
-	needsDown, needsUp := movesToTarget(statuses, target)
-	if !needsDown && !needsUp {
-
-		if applied, upError := migrator.UpTo(ctx, target); upError != nil || applied != 0 {
-			return inv.reportApplied(applied, upError)
+	rolledBack, applied, err := migrator.To(ctx, target)
+	if rolledBack > 0 {
+		if applied == 0 {
+			return inv.reportRolledBack(rolledBack, err)
 		}
+		inv.reportRolledBack(rolledBack, nil)
+	}
+	if applied > 0 || err != nil {
+		return inv.reportApplied(applied, err)
+	}
+	if rolledBack == 0 {
 		fmt.Fprintf(inv.streams.Stdout, "already at version %d\n", target)
-		return exitOK
 	}
-	if needsDown {
-		if code := inv.reportRolledBack(migrator.DownTo(ctx, target)); code != exitOK || !needsUp {
-			return code
-		}
-	}
-	return inv.reportApplied(migrator.UpTo(ctx, target))
-}
-
-// movesToTarget reports what reaching a target version takes. That is rolling back a
-// migration applied above it, applying one pending or dirty at or below it, or both.
-//
-// Takes statuses ([]migrate.MigrationStatus) which are the migrations' states.
-// Takes target (int64) which is the version to reach.
-//
-// Returns needsDown (bool) which is true when a migration must be rolled back.
-// Returns needsUp (bool) which is true when a migration must be applied.
-func movesToTarget(statuses []migrate.MigrationStatus, target int64) (needsDown, needsUp bool) {
-	for _, status := range statuses {
-		cleanlyApplied := status.Applied && !status.Dirty
-		switch {
-		case cleanlyApplied && status.Version > target:
-			needsDown = true
-		case !cleanlyApplied && status.Version <= target:
-			needsUp = true
-		}
-	}
-	return needsDown, needsUp
+	return exitOK
 }
 
 // validateMigrations checks the applied migrations against the files.
@@ -575,7 +546,7 @@ func parsePositive(value string) (int, error) {
 // nextVersion finds the version after the highest migration in a directory, and the digit
 // count the existing files use.
 //
-// Takes directory (string) which holds the migrations; it need not exist.
+// Takes directory (string) which holds the migrations, and need not exist.
 //
 // Returns int64 which is the migration version to create.
 // Returns int which is the digit count to pad it to.

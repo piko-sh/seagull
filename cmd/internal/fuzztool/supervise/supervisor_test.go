@@ -105,7 +105,7 @@ func TestRunReportsHowTheCommandEnded(t *testing.T) {
 			wantStatus: StatusFailClosed, wantExitCode: -int(syscall.SIGKILL), wantOutcome: OutcomeInterrupted, wantRecorded: OutcomeInterrupted, maximum: 1 << 40,
 		},
 		{
-			name: "growing storage stops the command", script: "head -c 2097152 /dev/zero > ../grown; sleep 30",
+			name: "growing storage stops the command", script: "printf '%*s' 2097152 '' > ../grown; exec sleep 30",
 			wantStatus: StatusFailClosed, wantExitCode: -int(syscall.SIGINT), wantOutcome: OutcomeResourceStopped,
 			wantRecorded: OutcomeResourceStopped, maximum: 1 << 20,
 		},
@@ -139,7 +139,9 @@ func TestRunReportsHowTheCommandEnded(t *testing.T) {
 			require.NoError(t, json.Unmarshal(content, &record))
 			require.Equal(t, testCase.wantRecorded, record["outcome"])
 			require.InDelta(t, testCase.wantExitCode, record["exit_code"], 0)
-			require.Error(t, syscall.Kill(-supervisor.command.Process.Pid, 0), "the group is gone")
+			require.Eventually(t, func() bool {
+				return syscall.Kill(-supervisor.command.Process.Pid, 0) != nil
+			}, 5*time.Second, 10*time.Millisecond, "the group is gone once init reaps what the supervisor killed")
 		})
 	}
 }
@@ -187,7 +189,6 @@ func TestReleaseCacheReleasesOnlyTheDeadMatchingWorker(t *testing.T) {
 
 	dead := exec.Command("true")
 	require.NoError(t, dead.Run())
-	deadProcess := dead.Process.Pid
 
 	tests := []struct {
 		name        string
@@ -198,7 +199,7 @@ func TestReleaseCacheReleasesOnlyTheDeadMatchingWorker(t *testing.T) {
 	}{
 		{name: "another command's lease", record: `{"CommandToken": "another-command", "PID": 123}`},
 		{name: "a live worker", record: `{"CommandToken": "TOKEN", "PID": ` + strconv.Itoa(os.Getpid()) + `}`, wantError: errWorkerSurvived},
-		{name: "a dead worker", record: `{"CommandToken": "TOKEN", "PID": ` + strconv.Itoa(deadProcess) + `}`, wantRelease: true},
+		{name: "a dead worker", record: `{"CommandToken": "TOKEN", "PID": ` + strconv.Itoa(dead.Process.Pid) + `}`, wantRelease: true},
 		{name: "a fractional identity", record: `{"CommandToken": "TOKEN", "PID": 5.0}`, wantError: errInvalidWorker},
 		{name: "a negative identity", record: `{"CommandToken": "TOKEN", "PID": -1}`, wantError: errInvalidWorker},
 		{name: "a record that is not an object", record: `[1]`, wantError: errInvalidLease},

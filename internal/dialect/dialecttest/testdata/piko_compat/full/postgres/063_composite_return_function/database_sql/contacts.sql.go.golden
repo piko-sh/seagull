@@ -4,7 +4,7 @@ package generated
 
 import "context"
 
-const getcontactaddresses = `SELECT a.street, a.city, a.postcode FROM expand_addresses($1::integer) AS a;`
+const getContactAddresses = `SELECT a.street, a.city, a.postcode FROM expand_addresses($1::integer) AS a;`
 
 type GetContactAddressesRow struct {
 	Street   Null[string] `json:"street"`
@@ -13,7 +13,7 @@ type GetContactAddressesRow struct {
 }
 
 func (queries *Queries) GetContactAddresses(ctx context.Context, p1 int32) ([]GetContactAddressesRow, error) {
-	rows, err := queries.reader.QueryContext(ctx, getcontactaddresses, p1)
+	rows, err := queries.reader.QueryContext(ctx, getContactAddresses, p1)
 	if err != nil {
 		return nil, err
 	}

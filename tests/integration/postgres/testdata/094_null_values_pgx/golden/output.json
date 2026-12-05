@@ -1,0 +1,50 @@
+{
+  "binary nulls": {
+    "Amount": "\u003cnil\u003e",
+    "Document": "\u003cnil\u003e",
+    "ID": "2",
+    "Ident": "NULL",
+    "Label": "NULL",
+    "LocalAt": "NULL",
+    "Span": "NULL",
+    "TakenAt": "NULL",
+    "TakenOn": "NULL",
+    "Total": "NULL"
+  },
+  "binary values": {
+    "Amount": "\u0026{-12.050}",
+    "Document": "\u0026{calm}",
+    "ID": "1",
+    "Ident": "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11",
+    "Label": "gull",
+    "LocalAt": "2024-03-05T10:11:12.5Z",
+    "Span": "25h30m0s",
+    "TakenAt": "2024-03-05T10:11:12.5Z",
+    "TakenOn": "2024-03-05T00:00:00Z",
+    "Total": "9007199254740993"
+  },
+  "simple nulls": {
+    "Amount": "\u003cnil\u003e",
+    "Document": "\u003cnil\u003e",
+    "ID": "2",
+    "Ident": "NULL",
+    "Label": "NULL",
+    "LocalAt": "NULL",
+    "Span": "NULL",
+    "TakenAt": "NULL",
+    "TakenOn": "NULL",
+    "Total": "NULL"
+  },
+  "simple values": {
+    "Amount": "\u0026{-12.050}",
+    "Document": "\u0026{calm}",
+    "ID": "1",
+    "Ident": "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11",
+    "Label": "gull",
+    "LocalAt": "2024-03-05T10:11:12.5Z",
+    "Span": "25h30m0s",
+    "TakenAt": "2024-03-05T10:11:12.5Z",
+    "TakenOn": "2024-03-05T00:00:00Z",
+    "Total": "9007199254740993"
+  }
+}

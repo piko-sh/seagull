@@ -1,0 +1,51 @@
+[
+  {
+    "Command": "many",
+    "Filename": "window_values.sql",
+    "Line": 1,
+    "Name": "LastValues",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "items"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "bigint",
+          "Width": 64
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "i",
+        "SourceTable": "items"
+      },
+      {
+        "Name": "last_score",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int",
+          "Width": 32
+        }
+      },
+      {
+        "Name": "last_note",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "text",
+          "EngineName": "varchar",
+          "Length": 40
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "RowShape": {
+      "ItemsShapeRows": true
+    },
+    "SQL": "-- sgl.query(LastValues, many)\nSELECT i.id,\n       LAST_VALUE(i.score) OVER (PARTITION BY i.category ORDER BY i.id ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS last_score,\n       LAST_VALUE(i.note) OVER (ORDER BY i.id) AS last_note\nFROM items i;",
+    "Template": "SELECT ⟨c0:i.id⟩,\\n       ⟨c1 aliased:LAST_VALUE(i.score) OVER (PARTITION BY i.category ORDER BY i.id ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)⟩ AS last_score,\\n       ⟨c2 aliased:LAST_VALUE(i.note) OVER (ORDER BY i.id)⟩ AS last_note\\nFROM items i;"
+  }
+]

@@ -113,6 +113,7 @@ func TestQueryGrammarJoinNullabilityRules(t *testing.T) {
 		{engine: "duckdb", data: grammarInput(queryGrammarNatural, 0, 1, 1, 0), want: []bool{false, true, false, true}},
 
 		{engine: "postgres", data: grammarInput(queryGrammarLateral, 1, 0), want: []bool{false, true, false, true}},
+		{engine: "postgres", data: grammarInput(queryGrammarLateral, 1, 0, 0, 0, 0, 0, 0, 0, 1), want: []bool{false, true, true, true}},
 		{engine: "postgres", data: grammarInput(queryGrammarLateral, 3, 0), want: []bool{false, true, true, true}},
 		{engine: "postgres", data: grammarInput(queryGrammarLateral, 2, 0), want: []bool{false, true, false, true}},
 	} {
@@ -147,6 +148,8 @@ func TestQueryGrammarClauseNullabilityRules(t *testing.T) {
 
 		{engine: "postgres", data: grammarInput(queryGrammarGrouping, 0), want: []bool{true, false, true, true}},
 		{engine: "mysql", data: grammarInput(queryGrammarGrouping, 0), want: []bool{true, false, true, true}},
+		{engine: "mysql", data: grammarInput(queryGrammarGrouping, 3), want: []bool{true, true, false, true, true}},
+		{engine: "mariadb", data: grammarInput(queryGrammarGrouping, 0), want: []bool{true, false, false, true}},
 		{engine: "clickhouse", data: grammarInput(queryGrammarGrouping, 0), want: []bool{false, false, false, true}},
 
 		{engine: "postgres", data: grammarInput(queryGrammarWrapped, 2, 0, 1), want: []bool{false}},

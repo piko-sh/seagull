@@ -73,9 +73,9 @@ func sanitiseStem(stem string) string {
 }
 
 // readsAsBuildConstraint reports whether go/build reads a file name, cut at its first
-// full stop, as constrained to an operating system or architecture: it holds an
-// underscore, and after the first one its last element, once a trailing test element is
-// dropped, is a known GOOS or GOARCH.
+// full stop, as constrained to an operating system or architecture. That holds when it
+// has an underscore, and after the first one its last element, once a trailing test
+// element is dropped, is a known GOOS or GOARCH.
 //
 // Takes name (string) which is the file name before its first full stop.
 //

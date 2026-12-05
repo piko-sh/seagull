@@ -30,16 +30,6 @@ import (
 	"case_runner/db"
 )
 
-const schema = `CREATE TABLE readings (
-    id INTEGER PRIMARY KEY,
-    label VARCHAR NOT NULL,
-    note VARCHAR,
-    scores INTEGER[] NOT NULL,
-    limits MAP(VARCHAR, INTEGER) NOT NULL,
-    stages STRUCT(step INTEGER)[] NOT NULL
-);
-`
-
 const seed = `INSERT INTO readings VALUES (1, 'a', 'calm', [1, 2], MAP {'low': 1}, [{'step': 1}, {'step': NULL}]), (2, 'b', NULL, [3, NULL], MAP {'low': NULL}, [NULL])`
 
 type results map[string]any
@@ -63,7 +53,7 @@ func main() {
 	conn.SetMaxOpenConns(1)
 
 	ctx := context.Background()
-	for _, statement := range []string{schema, seed} {
+	for _, statement := range append(caseMigrations, seed) {
 		if _, err := conn.ExecContext(ctx, statement); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)

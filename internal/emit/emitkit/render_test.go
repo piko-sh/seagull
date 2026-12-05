@@ -23,6 +23,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"seagull.sh/seagull/internal/bindorder"
 	"seagull.sh/seagull/internal/dialect"
 	"seagull.sh/seagull/internal/emit/emitkit"
 	"seagull.sh/seagull/internal/sqlmodel"
@@ -115,6 +116,33 @@ func TestRenderPlaceholderForms(t *testing.T) {
 			require.Equal(t, emitkit.Rendered{SQL: testCase.sql, Arguments: testCase.arguments}, rendered)
 		})
 	}
+}
+
+func TestJSONMembershipUsesTheDialectFormsAndMarksEachOccurrence(t *testing.T) {
+	t.Parallel()
+	r := renderer(postgresPlaceholders, postgresPlaceholders.Execution)
+	r.ListMode = emitkit.ListJSON
+	r.Lists.JSONMembership = dialect.Affix{Before: "IN (SELECT value FROM json_each(", After: "))"}
+	r.Lists.JSONExclusion = dialect.Affix{Before: "NOT IN (SELECT value FROM json_each(", After: "))"}
+	got, err := emitkit.Render(template(text("x "), list(2, "IN ", false), text(" AND y "), list(2, "NOT IN ", true)), &r)
+	require.NoError(t, err)
+	require.Equal(t, "x IN (SELECT value FROM json_each($1)) AND y NOT IN (SELECT value FROM json_each($1))", got.SQL)
+	require.Equal(t, []emitkit.Argument{{Parameter: 2}}, got.Arguments)
+	require.Len(t, got.Marks.Lists, 2)
+	require.False(t, got.Marks.Lists[0].Negated)
+	require.True(t, got.Marks.Lists[1].Negated)
+}
+
+func TestWrappedStatementPreservesItsBindingsAndOuterEditOffsets(t *testing.T) {
+	t.Parallel()
+	wrapped := sqlmodel.SQLSegment{Kind: sqlmodel.SegmentWrap, Text: " AS result_rows", Children: []sqlmodel.SQLSegment{text("SELECT id FROM t WHERE a = "), parameter(1), text(" OR b = "), parameter(0)}}
+	source := template(text("SELECT COUNT(*) FROM "), wrapped, sqlmodel.SQLSegment{Kind: sqlmodel.SegmentFilter})
+	r := renderer(postgresPlaceholders, postgresPlaceholders.Execution)
+	result, err := emitkit.Render(source, &r)
+	require.NoError(t, err)
+	require.Equal(t, "SELECT COUNT(*) FROM (SELECT id FROM t WHERE a = $2 OR b = $1) AS result_rows", result.SQL)
+	require.Equal(t, []emitkit.Argument{{Parameter: 0}, {Parameter: 1}}, result.Arguments)
+	require.Equal(t, len(result.SQL), result.Marks.Filter.InsertAt)
 }
 
 func TestRenderLists(t *testing.T) {
@@ -227,6 +255,24 @@ func TestRenderLists(t *testing.T) {
 			}, rendered)
 		})
 	}
+}
+
+func TestNativeJSONSettingFollowsTheRenderedProjection(t *testing.T) {
+	t.Parallel()
+
+	configured := renderer(clickhousePlaceholders, clickhousePlaceholders.Execution)
+	configured.NativeJSON = true
+	configured.Query.OutputColumns = []sqlmodel.OutputColumn{{Name: "data", SQLType: sqlmodel.SQLType{Category: sqlmodel.TypeCategoryJSON}}}
+	rows := template(text("SELECT "), star("*", sqlmodel.StarColumn{Column: 0, Name: "data"}), text(" FROM t"),
+		sqlmodel.SQLSegment{Kind: sqlmodel.SegmentNativeJSON, Text: " SETTINGS flattened = 1"}, text(";"))
+	configured.WrapColumn = wrapping(map[int]emitkit.ColumnWrap{0: toJSON})
+	wrapped, err := emitkit.Render(rows, &configured)
+	require.NoError(t, err)
+	require.Equal(t, `SELECT to_json("data") AS "data" FROM t;`, wrapped.SQL)
+	configured.WrapColumn = nil
+	native, err := emitkit.Render(rows, &configured)
+	require.NoError(t, err)
+	require.Equal(t, `SELECT "data" FROM t SETTINGS flattened = 1;`, native.SQL)
 }
 
 func TestRenderColumns(t *testing.T) {
@@ -358,6 +404,64 @@ func TestRenderColumns(t *testing.T) {
 				Arguments: testCase.arguments,
 				Marks:     emitkit.Marks{Wrapped: testCase.wrapped},
 			}, rendered)
+		})
+	}
+}
+
+func TestRenderWrapsTheParametersTheRendererWraps(t *testing.T) {
+	t.Parallel()
+
+	wrapFirst := func(parameter int) func(typeText string) emitkit.ParameterWrap {
+		if parameter != 0 {
+			return nil
+		}
+		return func(typeText string) emitkit.ParameterWrap {
+			return emitkit.ParameterWrap{Affix: dialect.Affix{Before: "decode(", After: ")"}, TypeText: "String /* " + typeText + " */"}
+		}
+	}
+	testCases := []struct {
+		name      string
+		template  sqlmodel.SQLTemplate
+		renderer  emitkit.Renderer
+		sql       string
+		arguments []emitkit.Argument
+		lists     int
+	}{
+		{
+			name:      "a wrapped placeholder takes the wrap's type",
+			template:  template(text("SELECT id FROM t WHERE v = "), typed(0, "Float64"), text(" AND n = "), typed(1, "String")),
+			renderer:  renderer(clickhousePlaceholders, clickhousePlaceholders.Execution),
+			sql:       "SELECT id FROM t WHERE v = decode({p_v:String /* Float64 */}) AND n = {p_n:String}",
+			arguments: []emitkit.Argument{{Name: "p_v", Parameter: 0}, {Name: "p_n", Parameter: 1}},
+		},
+		{
+			name:      "a wrapped slice is bound whole and numbered with the parameters written alone",
+			template:  template(text("SELECT id FROM t WHERE v "), list(0, "IN ", false), text(" AND n = "), parameter(1)),
+			renderer:  renderer(postgresPlaceholders, postgresPlaceholders.Execution),
+			sql:       "SELECT id FROM t WHERE v IN (decode($1)) AND n = $2",
+			arguments: []emitkit.Argument{{Parameter: 0}, {Parameter: 1}},
+		},
+		{
+			name:      "an unwrapped slice keeps its list",
+			template:  template(text("SELECT id FROM t WHERE n = "), parameter(0), text(" AND v "), list(1, "IN ", false)),
+			renderer:  renderer(postgresPlaceholders, postgresPlaceholders.Execution),
+			sql:       "SELECT id FROM t WHERE n = decode($1) AND v IN ($2)",
+			arguments: []emitkit.Argument{{Parameter: 0}, {Parameter: 1, Expand: true}},
+			lists:     1,
+		},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			configured := testCase.renderer
+			configured.Query = &sqlmodel.AnalysedQuery{Parameters: []sqlmodel.QueryParameter{{Name: "v"}, {Name: "n"}}}
+			rendered, err := emitkit.RenderWrapped(testCase.template, &configured, wrapFirst)
+
+			require.NoError(t, err)
+			require.Equal(t, testCase.sql, rendered.SQL)
+			require.Equal(t, testCase.arguments, rendered.Arguments)
+			require.Len(t, rendered.Marks.Lists, testCase.lists)
 		})
 	}
 }
@@ -522,7 +626,7 @@ func TestCommentLineNamesAQueryInTheDialectsCommentSyntax(t *testing.T) {
 			t.Parallel()
 
 			info := dialect.Facts{}
-			info.CommentPrefix = testCase.prefix
+			info.Comments.LinePrefix = testCase.prefix
 
 			require.Equal(t, testCase.expected, emitkit.CommentLine(&info, "ListB"))
 		})
@@ -543,6 +647,8 @@ func TestRenderRefusesWhatItCannotWrite(t *testing.T) {
 	omittingFilter.Omit = emitkit.NewSegmentSet(sqlmodel.SegmentFilter)
 	arrayWithoutForms := numbered
 	arrayWithoutForms.ListMode = emitkit.ListArray
+	jsonWithoutForms := numbered
+	jsonWithoutForms.ListMode = emitkit.ListJSON
 	wrappingAll := numbered
 	wrappingAll.WrapColumn = func(int) (emitkit.ColumnWrap, bool) { return toJSON, true }
 	wrappingUnnamed := wrappingAll
@@ -588,6 +694,7 @@ func TestRenderRefusesWhatItCannotWrite(t *testing.T) {
 			template: template(parameter(0)),
 		},
 		{name: "a named form for a parameter without a name", renderer: &unnamedQuery, message: "parameter 0 has no name", template: template(typed(0, "String"))},
+		{name: "a JSON list without the dialect’s form", renderer: &jsonWithoutForms, message: "no JSON form to write IN with", template: template(list(2, "IN ", false))},
 		{name: "an array list without the dialect's form", renderer: &arrayWithoutForms, message: "no array form to write NOT IN with", template: template(list(2, "NOT IN ", true))},
 		{
 			name:     "two filters",
@@ -667,7 +774,7 @@ func TestRenderBindsInTheTemplatesArgumentOrder(t *testing.T) {
 			for _, argument := range rendered.Arguments {
 				bound = append(bound, argument.Parameter)
 			}
-			require.Equal(t, emitkit.ArgumentOrder(sqlTemplate, form), bound, "form %q", form.Prefix)
+			require.Equal(t, bindorder.ArgumentOrder(sqlTemplate.Segments, form), bound, "form %q", form.Prefix)
 		}
 	}
 }

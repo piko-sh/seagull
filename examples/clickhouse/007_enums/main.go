@@ -17,11 +17,11 @@
 // strip others of their rights and dignity.
 
 // Command 007_enums applies its migrations to a ClickHouse database, then runs the
-// example in example.go: boats with an Enum8 status are listed with the status as the
+// example in example.go. It lists boats with an Enum8 status, giving the status as the
 // enum type Seagull generates and as the harbour's own domain.Status type.
 //
 // Run it with `go run .` against a local server, or `go run . -dsn <dsn>` to choose the
-// database; give it an empty one.
+// database. Give it an empty one.
 package main
 
 import (

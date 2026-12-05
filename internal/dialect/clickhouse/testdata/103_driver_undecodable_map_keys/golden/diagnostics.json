@@ -7,6 +7,7 @@
     "Filename": "lookups.sql",
     "Line": 2,
     "Message": "column \"list_keyed\" cannot be read: it holds a Map keyed by an Array, which clickhouse-go cannot read: it fails to decode the block, whatever the column is read into",
+    "Origin": "query",
     "Severity": "error",
     "Suggestion": "select mapKeys(m) and mapValues(m), arrays clickhouse-go reads"
   },
@@ -18,6 +19,7 @@
     "Filename": "lookups.sql",
     "Line": 2,
     "Message": "column \"pair_keyed\" cannot be read: it holds a Map keyed by a Tuple, which clickhouse-go cannot read: it fails to decode the block, whatever the column is read into",
+    "Origin": "query",
     "Severity": "error",
     "Suggestion": "select mapKeys(m) and mapValues(m), arrays clickhouse-go reads"
   },
@@ -29,6 +31,7 @@
     "Filename": "lookups.sql",
     "Line": 2,
     "Message": "column \"unnamed_keyed\" cannot be read: it holds a Map keyed by a Tuple, which clickhouse-go cannot read: it fails to decode the block, whatever the column is read into",
+    "Origin": "query",
     "Severity": "error",
     "Suggestion": "select mapKeys(m) and mapValues(m), arrays clickhouse-go reads"
   },
@@ -40,6 +43,7 @@
     "Filename": "lookups.sql",
     "Line": 2,
     "Message": "column \"map_keyed\" cannot be read: it holds a Map keyed by a Map, which clickhouse-go cannot read: it fails to decode the block, whatever the column is read into",
+    "Origin": "query",
     "Severity": "error",
     "Suggestion": "select mapKeys(m) and mapValues(m), arrays clickhouse-go reads"
   },
@@ -51,6 +55,7 @@
     "Filename": "lookups.sql",
     "Line": 2,
     "Message": "column \"decimal_keyed\" cannot be read: it holds a Map keyed by a Decimal, which clickhouse-go reads as a decimal.Decimal: it holds a pointer, so a lookup by an equal key misses",
+    "Origin": "query",
     "Severity": "error",
     "Suggestion": "select mapKeys(m) and mapValues(m), arrays clickhouse-go reads"
   },
@@ -62,6 +67,7 @@
     "Filename": "lookups.sql",
     "Line": 2,
     "Message": "column \"listed_decimal_keyed\" cannot be read: it holds a Map keyed by a Decimal, which clickhouse-go reads as a decimal.Decimal: it holds a pointer, so a lookup by an equal key misses",
+    "Origin": "query",
     "Severity": "error",
     "Suggestion": "select mapKeys(m) and mapValues(m), arrays clickhouse-go reads"
   },
@@ -73,6 +79,7 @@
     "Filename": "lookups.sql",
     "Line": 2,
     "Message": "column \"held_list_keyed\" cannot be read: it holds a Map keyed by an Array, which clickhouse-go cannot read: it fails to decode the block, whatever the column is read into",
+    "Origin": "query",
     "Severity": "error",
     "Suggestion": "select mapKeys(m) and mapValues(m), arrays clickhouse-go reads"
   }

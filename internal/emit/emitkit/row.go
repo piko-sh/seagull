@@ -24,6 +24,7 @@ import (
 	"slices"
 	"strings"
 
+	"seagull.sh/seagull/internal/bindorder"
 	"seagull.sh/seagull/internal/dialect"
 	"seagull.sh/seagull/internal/sqlmodel"
 )
@@ -44,11 +45,11 @@ var (
 // and before the SQL after it.
 //
 // A row writes Parts in order with a place between each two. In a numbered form a place
-// takes the number, in the statement, of the argument Slots names: the row's index times
-// the number of Arguments, plus the slot, plus one. In a named form it takes the row's
-// index, which ends the names of the row's arguments, so each row binds its own. An
-// anonymous form has no places, so its whole row is the one part, binding Arguments in
-// order.
+// takes the number, in the statement, of the argument Slots names. That number is the
+// row's index times the number of Arguments, plus the slot, plus one. In a named form it
+// takes the row's index, which ends the names of the row's arguments, so each row binds
+// its own. An anonymous form has no places, so its whole row is the one part, binding
+// Arguments in order.
 type Row struct {
 	// Parts holds the row's text around its places, one more than Slots, with each
 	// placeholder's prefix, name and type written around its place.
@@ -59,17 +60,17 @@ type Row struct {
 	Slots []int
 
 	// Arguments holds, in the order a row binds them, the index into
-	// AnalysedQuery.Parameters of each argument: each parameter once, in the template's
-	// canonical number order, for a numbered or named form, and one argument per
+	// AnalysedQuery.Parameters of each argument. That is each parameter once, in the
+	// template's canonical number order, for a numbered or named form, and one argument per
 	// placeholder, in the order they are written, for an anonymous form.
 	Arguments []int
 
 	// Names holds, parallel to Arguments for a named form, the name each argument binds
-	// under before the row's index, such as p_id_; it is nil for any other form.
+	// under before the row's index, such as p_id_. It is nil for any other form.
 	Names []string
 
 	// Values covers the VALUES row in the SQL Render writes for the query with the same
-	// renderer: the generated code keeps the SQL before and after it, which binds no
+	// renderer. The generated code keeps the SQL before and after it, which binds no
 	// parameter, and writes its rows in its place.
 	Values Range
 
@@ -81,6 +82,9 @@ type Row struct {
 type rowBuilder struct {
 	// renderer is the renderer the row is written with.
 	renderer *Renderer
+
+	// wraps wraps the placeholders of some parameters.
+	wraps ParameterWraps
 
 	// part holds the text of the part being written.
 	part strings.Builder
@@ -101,7 +105,7 @@ func (builder *rowBuilder) write(segments []sqlmodel.SQLSegment) error {
 		case sqlmodel.SegmentText:
 			builder.part.WriteString(segment.Text)
 		case sqlmodel.SegmentParameter:
-			if err := builder.placeholder(segment); err != nil {
+			if err := builder.wrappedPlaceholder(segment); err != nil {
 				return err
 			}
 		default:
@@ -111,8 +115,30 @@ func (builder *rowBuilder) write(segments []sqlmodel.SQLSegment) error {
 	return nil
 }
 
-// placeholder adds one placeholder to the template: a place for a numbered or named form,
-// and the placeholder itself with an argument of its own for an anonymous one.
+// wrappedPlaceholder adds one placeholder to the template inside the renderer's wrap when
+// it wraps the parameter.
+//
+// Takes segment (*sqlmodel.SQLSegment) which is the parameter segment.
+//
+// Returns error when the placeholder cannot be added.
+func (builder *rowBuilder) wrappedPlaceholder(segment *sqlmodel.SQLSegment) error {
+	wrapper := builder.wraps.wrapper(segment.Parameter)
+	if wrapper == nil {
+		return builder.placeholder(segment)
+	}
+	wrap := wrapper(segment.TypeText)
+	retyped := *segment
+	retyped.TypeText = wrap.TypeText
+	builder.part.WriteString(wrap.Affix.Before)
+	if err := builder.placeholder(&retyped); err != nil {
+		return err
+	}
+	builder.part.WriteString(wrap.Affix.After)
+	return nil
+}
+
+// placeholder adds one placeholder to the template. For a numbered or named form that is
+// a place, and for an anonymous one the placeholder itself with an argument of its own.
 //
 // Takes segment (*sqlmodel.SQLSegment) which is the parameter segment.
 //
@@ -190,6 +216,20 @@ func (builder *rowBuilder) place(before string, parameter int, after string) {
 // Returns error when CheckBatch finds a problem with batching the query's rows, or the
 // template does not render.
 func RowTemplate(query *sqlmodel.AnalysedQuery, renderer *Renderer) (Row, error) {
+	return RowTemplateWrapped(query, renderer, nil)
+}
+
+// RowTemplateWrapped reads the row template of a query as RowTemplate does, with the
+// placeholders of the parameters wraps names written inside their wraps.
+//
+// Takes query (*sqlmodel.AnalysedQuery) which is the query.
+// Takes renderer (*Renderer) which says how the row is written. RowTemplateWrapped does
+// not change it.
+// Takes wraps (ParameterWraps) which wraps some parameters, or is nil.
+//
+// Returns Row which is the row template.
+// Returns error when RowTemplate would.
+func RowTemplateWrapped(query *sqlmodel.AnalysedQuery, renderer *Renderer, wraps ParameterWraps) (Row, error) {
 	if problems := CheckBatch(query, BatchRows); len(problems) > 0 {
 		messages := make([]string, len(problems))
 		for index := range problems {
@@ -197,7 +237,7 @@ func RowTemplate(query *sqlmodel.AnalysedQuery, renderer *Renderer) (Row, error)
 		}
 		return Row{}, fmt.Errorf("%w: query %s: %s", errRowTemplate, query.Name, strings.Join(messages, "; "))
 	}
-	rendered, err := Render(query.Template, renderer)
+	rendered, err := RenderWrapped(query.Template, renderer, wraps)
 	if err != nil {
 		return Row{}, err
 	}
@@ -206,11 +246,12 @@ func RowTemplate(query *sqlmodel.AnalysedQuery, renderer *Renderer) (Row, error)
 	}
 	builder := rowBuilder{
 		renderer: renderer,
+		wraps:    wraps,
 		row:      Row{Parts: nil, Slots: nil, Arguments: nil, Names: nil, Values: *rendered.Marks.Values, Kind: renderer.Form.Kind},
 		part:     strings.Builder{},
 	}
 	if builder.row.Kind != dialect.PlaceholderAnonymous {
-		builder.row.Arguments = slices.Clone(numberParameters(query.Template.Segments, 0).order)
+		builder.row.Arguments = bindorder.ForSegments(query.Template.Segments, renderer.Form, nil, wraps.Wraps).Order
 	}
 	if err := builder.write(valuesRow(query.Template.Segments).Children); err != nil {
 		return Row{}, fmt.Errorf("%w: query %s: %w", errRowTemplate, query.Name, err)

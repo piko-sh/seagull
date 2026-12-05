@@ -22,6 +22,8 @@ import (
 	"encoding/hex"
 	"strconv"
 	"strings"
+
+	"seagull.sh/seagull/internal/testkit/engineprofile"
 )
 
 // Value records an exact scalar without depending on a driver or SQL type parser.
@@ -60,7 +62,7 @@ func (value Value) DriverValue(engine string) any {
 	case valueText:
 		return value.Text
 	case valueBinary:
-		if engine == engineClickHouse {
+		if engine == engineprofile.ClickHouse {
 			return value.Text
 		}
 		return []byte(value.Text)
@@ -80,18 +82,18 @@ func (value Value) literal(engine string) string {
 		return "NULL"
 	case valueText:
 		text := strings.ReplaceAll(value.Text, valueQuote, "''")
-		if mysqlFamily(engine) || engine == engineClickHouse {
+		if engineprofile.InFamily(engine, engineprofile.MySQL) || engine == engineprofile.ClickHouse {
 			text = strings.ReplaceAll(text, `\`, `\\`)
 		}
 		return valueQuote + text + valueQuote
 	case valueBinary:
 		encoded := hex.EncodeToString([]byte(value.Text))
 		switch engine {
-		case enginePostgres, engineCockroach, engineTimescale:
+		case engineprofile.Postgres, engineprofile.CockroachDB, engineprofile.TimescaleDB:
 			return "decode('" + encoded + "', 'hex')"
-		case engineClickHouse:
+		case engineprofile.ClickHouse:
 			return "unhex('" + encoded + "')"
-		case engineDuckDB:
+		case engineprofile.DuckDB:
 			return "from_hex('" + encoded + "')"
 		default:
 			return "X'" + encoded + valueQuote

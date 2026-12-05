@@ -31,11 +31,11 @@ import (
 // a migration defines. In ClickHouse a SQL function is a lambda, CREATE FUNCTION
 // with_service AS pence -> intDiv(pence * 110, 100), and it belongs to the server rather
 // than to one database, so the migration says CREATE OR REPLACE and the down migration
-// drops it. A lambda can only compute from its arguments; it cannot read or write a
+// drops it. A lambda can only compute from its arguments, and it cannot read or write a
 // table, so a query that calls one stays read-only and there is no volatility to declare.
 //
 // Seagull reads the lambda from the migration and types each call from its body, with the
-// argument in place of pence. price_pence is a UInt32; ClickHouse multiplies it by 110
+// argument in place of pence. price_pence is a UInt32. ClickHouse multiplies it by 110
 // into a UInt64, the next wider type, and intDiv keeps that, so TotalPence is a uint64,
 // as the server returns. The call reads no table, so the query stays a read, and a store
 // built with NewWithReplica sends it to the reader.

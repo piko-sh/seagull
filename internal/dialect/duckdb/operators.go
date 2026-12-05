@@ -73,10 +73,11 @@ var (
 		"^@":                   ast.SQLFeaturePatternMatch,
 	}
 
-	// coreTypes holds DuckDB's core types: BOOLEAN, VARCHAR, BIGINT for counts, JSON,
-	// INTEGER for a LIMIT or OFFSET parameter, no implicit row identifier and no void type.
+	// coreTypes holds DuckDB's core types. These are BOOLEAN, VARCHAR, BIGINT for counts,
+	// JSON and INTEGER for a LIMIT or OFFSET parameter, with no implicit row identifier and
+	// no void type.
 	//
-	// DuckDB binds a LIMIT or OFFSET parameter as BIGINT; INTEGER keeps the generated
+	// DuckDB binds a LIMIT or OFFSET parameter as BIGINT. INTEGER keeps the generated
 	// signatures callers already use and is widened by the engine.
 	coreTypes = dialect.CoreTypes{
 		Boolean:  builtinTypeMap["boolean"],
@@ -114,7 +115,7 @@ func binaryResult(operator string, left, right sqlmodel.SQLType) (sqlmodel.SQLTy
 			return sqlmodel.SQLType{}, sqlmodel.FunctionNullableReturnsNullOnNull, false
 		}
 		if isNumeric(left) && isNumeric(right) {
-			return builtinTypeMap["double"], sqlmodel.FunctionNullableReturnsNullOnNull, true
+			return divisionResult(left, right), sqlmodel.FunctionNullableReturnsNullOnNull, true
 		}
 		return sqlmodel.SQLType{}, sqlmodel.FunctionNullableReturnsNullOnNull, false
 	case operatorJSONExtract:
@@ -123,6 +124,112 @@ func binaryResult(operator string, left, right sqlmodel.SQLType) (sqlmodel.SQLTy
 		return builtinTypeMap["varchar"], sqlmodel.FunctionNullableCalledOnNull, true
 	}
 	return sqlmodel.SQLType{}, sqlmodel.FunctionNullableReturnsNullOnNull, false
+}
+
+// OpenBinaryResult resolves arithmetic whose overload DuckDB selects at execution. The
+// operand's position matters because only an interval dividend yields an interval.
+//
+// Takes operator (string) which is the infix operator.
+// Takes left (sqlmodel.SQLType) which is the left operand's effective type.
+// Takes right (sqlmodel.SQLType) which is the right operand's effective type.
+// Takes first (dialect.PreparedPeer) which describes the left operand.
+// Takes second (dialect.PreparedPeer) which describes the right operand.
+//
+// Returns sqlmodel.SQLType which is the result type, unknown when it depends on the
+// values bound at execution.
+// Returns bool which is true when the rule applies.
+func (*Dialect) OpenBinaryResult(operator string, left, right sqlmodel.SQLType, first, second dialect.PreparedPeer) (sqlmodel.SQLType, bool) {
+	if first != dialect.PreparedMarker && second != dialect.PreparedMarker {
+		return sqlmodel.SQLType{}, false
+	}
+	switch operator {
+	case "^", "**":
+		return builtinTypeMap["double"], true
+	case operatorAdd, operatorSubtract, operatorMultiply, operatorDivide, "%", "//", "<<", ">>", "&", "|":
+	default:
+		return sqlmodel.SQLType{}, false
+	}
+	if first == dialect.PreparedMarker && second == dialect.PreparedMarker {
+		return sqlmodel.NewSQLType(sqlmodel.TypeCategoryUnknown, ""), true
+	}
+	peer := left
+	markerOnLeft := first == dialect.PreparedMarker
+	if markerOnLeft {
+		peer = right
+	}
+	if result, fixed := fixedBoundArithmetic(operator, peer, markerOnLeft); fixed {
+		return result, true
+	}
+	if isNumeric(peer) || peer.Category == sqlmodel.TypeCategoryTemporal {
+		return sqlmodel.NewSQLType(sqlmodel.TypeCategoryUnknown, ""), true
+	}
+	return sqlmodel.SQLType{}, false
+}
+
+// fixedBoundArithmetic gives the domain shared by every applicable overload.
+//
+// Takes operator (string) which is the arithmetic operator.
+// Takes peer (sqlmodel.SQLType) which is the type of the operand beside the marker.
+// Takes markerOnLeft (bool) which is true when the marker is the left operand.
+//
+// Returns sqlmodel.SQLType which is the shared result type.
+// Returns bool which is true when every applicable overload gives that type.
+func fixedBoundArithmetic(operator string, peer sqlmodel.SQLType, markerOnLeft bool) (sqlmodel.SQLType, bool) {
+	switch {
+	case isDoubleFloat(peer):
+		switch operator {
+		case operatorAdd, operatorSubtract, "%", "//":
+			return peer, true
+		case operatorDivide:
+			return peer, !markerOnLeft
+		}
+	case isInterval(peer):
+		return peer, operator == operatorMultiply || !markerOnLeft && (operator == operatorDivide || operator == operatorSubtract)
+	case peer.Temporal == sqlmodel.TemporalKindTimestamp:
+		if operator == operatorSubtract && markerOnLeft {
+			return builtinTypeMap["interval"], true
+		}
+		return peer, operator == operatorAdd
+	case peer.Temporal == sqlmodel.TemporalKindTime:
+		return peer, operator == operatorSubtract && !markerOnLeft
+	}
+	return sqlmodel.SQLType{}, false
+}
+
+// divisionResult types the quotient of two numbers that are not both decimals. DuckDB
+// keeps single precision when a FLOAT meets an integer, a decimal or another FLOAT, and
+// gives DOUBLE otherwise, a DOUBLE operand included (verified on DuckDB 2.0).
+//
+// Takes left (sqlmodel.SQLType) which is the dividend's type.
+// Takes right (sqlmodel.SQLType) which is the divisor's type.
+//
+// Returns sqlmodel.SQLType which is FLOAT or DOUBLE.
+func divisionResult(left, right sqlmodel.SQLType) sqlmodel.SQLType {
+	double := isDoubleFloat(left) || isDoubleFloat(right)
+	single := isSingleFloat(left) || isSingleFloat(right)
+	if single && !double {
+		return builtinTypeMap["float"]
+	}
+	return builtinTypeMap["double"]
+}
+
+// isSingleFloat reports whether a type is a single-precision float.
+//
+// Takes sqlType (sqlmodel.SQLType) which is the type.
+//
+// Returns bool which is true for FLOAT.
+func isSingleFloat(sqlType sqlmodel.SQLType) bool {
+	return sqlType.Category == sqlmodel.TypeCategoryFloat && sqlType.Width == widthFloat
+}
+
+// isDoubleFloat reports whether a type is a double-precision float, which a float of no
+// recorded width is taken to be.
+//
+// Takes sqlType (sqlmodel.SQLType) which is the type.
+//
+// Returns bool which is true for DOUBLE.
+func isDoubleFloat(sqlType sqlmodel.SQLType) bool {
+	return sqlType.Category == sqlmodel.TypeCategoryFloat && sqlType.Width != widthFloat
 }
 
 // isNumeric reports whether a type is an integer, a float or a decimal.

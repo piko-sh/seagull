@@ -23,6 +23,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"seagull.sh/seagull/internal/testkit/engineprofile"
 )
 
 // timeRange records the instants an engine's timestamp column holds.
@@ -36,21 +38,21 @@ type timeRange struct {
 
 // timeRanges gives each engine's documented range where Go's time.Time is wider.
 var timeRanges = map[string]timeRange{
-	engineMySQL:      {low: time.Date(1000, 1, 1, 0, 0, 0, 0, time.UTC), high: time.Date(9999, 12, 31, 23, 59, 59, 999999999, time.UTC)},
-	engineMariaDB:    {low: time.Date(1000, 1, 1, 0, 0, 0, 0, time.UTC), high: time.Date(9999, 12, 31, 23, 59, 59, 999999999, time.UTC)},
-	engineClickHouse: {low: time.Date(1900, 1, 1, 0, 0, 0, 0, time.UTC), high: time.Date(2262, 4, 11, 23, 47, 16, 0, time.UTC)},
+	engineprofile.MySQL:      {low: time.Date(1000, 1, 1, 0, 0, 0, 0, time.UTC), high: time.Date(9999, 12, 31, 23, 59, 59, 999999999, time.UTC)},
+	engineprofile.MariaDB:    {low: time.Date(1000, 1, 1, 0, 0, 0, 0, time.UTC), high: time.Date(9999, 12, 31, 23, 59, 59, 999999999, time.UTC)},
+	engineprofile.ClickHouse: {low: time.Date(1900, 1, 1, 0, 0, 0, 0, time.UTC), high: time.Date(2262, 4, 11, 23, 47, 16, 0, time.UTC)},
 }
 
 // zonedRanges gives MySQL's and MariaDB's TIMESTAMP range, which is narrower.
 var zonedRanges = map[string]timeRange{
-	engineMySQL:   {low: time.Date(1970, 1, 1, 0, 0, 1, 0, time.UTC), high: time.Date(2038, 1, 19, 3, 14, 7, 999999999, time.UTC)},
-	engineMariaDB: {low: time.Date(1970, 1, 1, 0, 0, 1, 0, time.UTC), high: time.Date(2038, 1, 19, 3, 14, 7, 999999999, time.UTC)},
+	engineprofile.MySQL:   {low: time.Date(1970, 1, 1, 0, 0, 1, 0, time.UTC), high: time.Date(2038, 1, 19, 3, 14, 7, 999999999, time.UTC)},
+	engineprofile.MariaDB: {low: time.Date(1970, 1, 1, 0, 0, 1, 0, time.UTC), high: time.Date(2038, 1, 19, 3, 14, 7, 999999999, time.UTC)},
 }
 
 // microsecondEngines store timestamps to the microsecond. Their Go drivers send
 // microseconds, dropping the rest of the nanoseconds toward the earlier instant, except
 // MySQL's, whose server receives the nanoseconds and rounds half up.
-var microsecondEngines = []string{enginePostgres, engineTimescale, engineCockroach, engineMySQL, engineMariaDB, engineDuckDB}
+var microsecondEngines = []string{engineprofile.Postgres, engineprofile.TimescaleDB, engineprofile.CockroachDB, engineprofile.MySQL, engineprofile.MariaDB, engineprofile.DuckDB}
 
 // floatType gives the engine's binary64 column type.
 //
@@ -59,13 +61,13 @@ var microsecondEngines = []string{enginePostgres, engineTimescale, engineCockroa
 // Returns string which is the column type.
 func floatType(engine string) string {
 	switch engine {
-	case enginePostgres, engineTimescale:
+	case engineprofile.Postgres, engineprofile.TimescaleDB:
 		return "DOUBLE PRECISION"
-	case engineCockroach:
+	case engineprofile.CockroachDB:
 		return "FLOAT8"
-	case engineSQLite:
+	case engineprofile.SQLite:
 		return "REAL"
-	case engineClickHouse:
+	case engineprofile.ClickHouse:
 		return "Nullable(Float64)"
 	default:
 		return "DOUBLE"
@@ -89,11 +91,11 @@ func storedFloat(engine string, value Value) (Value, bool) {
 	number := value.Float()
 	special := math.IsNaN(number) || math.IsInf(number, 0)
 	switch {
-	case special && (engine == engineMySQL || engine == engineMariaDB):
+	case special && (engine == engineprofile.MySQL || engine == engineprofile.MariaDB):
 		return value, false
-	case math.IsNaN(number) && engine == engineSQLite:
+	case math.IsNaN(number) && engine == engineprofile.SQLite:
 		return Null(), true
-	case number == 0 && (engine == engineSQLite || engine == engineMariaDB):
+	case number == 0 && (engine == engineprofile.SQLite || engine == engineprofile.MariaDB):
 		return Float(0), true
 	}
 	return value, true
@@ -115,7 +117,7 @@ func equalFloat(engine string, stored, filter Value) bool {
 	}
 	left, right := stored.Float(), filter.Float()
 	if math.IsNaN(left) || math.IsNaN(right) {
-		return math.IsNaN(left) && math.IsNaN(right) && engine != engineClickHouse
+		return math.IsNaN(left) && math.IsNaN(right) && engine != engineprofile.ClickHouse
 	}
 	return left == right
 }
@@ -147,11 +149,11 @@ func storedSame(_ string, value Value) (Value, bool) {
 // Returns string which is the column type.
 func wallType(engine string) string {
 	switch engine {
-	case engineMySQL, engineMariaDB:
+	case engineprofile.MySQL, engineprofile.MariaDB:
 		return "DATETIME(6)"
-	case engineSQLite:
+	case engineprofile.SQLite:
 		return "DATETIME"
-	case engineClickHouse:
+	case engineprofile.ClickHouse:
 		return "Nullable(DateTime64(9))"
 	default:
 		return "TIMESTAMP"
@@ -165,9 +167,9 @@ func wallType(engine string) string {
 // Returns string which is the column type.
 func instantType(engine string) string {
 	switch engine {
-	case engineMySQL, engineMariaDB:
+	case engineprofile.MySQL, engineprofile.MariaDB:
 		return "TIMESTAMP(6) NULL"
-	case engineClickHouse:
+	case engineprofile.ClickHouse:
 		return "Nullable(DateTime64(9, 'UTC'))"
 	default:
 		return "TIMESTAMPTZ"
@@ -209,7 +211,7 @@ func storedInstant(engine string, value Value) (Value, bool) {
 		return value, false
 	}
 	ranges := zonedRanges
-	if engine == engineClickHouse {
+	if engine == engineprofile.ClickHouse {
 		ranges = timeRanges
 	}
 	moment, ok := storedMoment(engine, moment.UTC(), ranges)
@@ -225,7 +227,7 @@ func storedInstant(engine string, value Value) (Value, bool) {
 // Returns time.Time which is the stored timestamp.
 // Returns bool which is false outside the range.
 func storedMoment(engine string, moment time.Time, ranges map[string]timeRange) (time.Time, bool) {
-	if engine == engineMySQL {
+	if engine == engineprofile.MySQL {
 		moment = moment.Add(time.Duration(microseconds / 2))
 	}
 	if slices.Contains(microsecondEngines, engine) {
@@ -245,13 +247,13 @@ func storedMoment(engine string, moment time.Time, ranges map[string]timeRange) 
 // Returns string which is the column type.
 func textType(engine string) string {
 	switch engine {
-	case engineCockroach:
+	case engineprofile.CockroachDB:
 		return "STRING"
-	case engineMySQL, engineMariaDB:
+	case engineprofile.MySQL, engineprofile.MariaDB:
 		return "LONGTEXT CHARACTER SET utf8mb4 COLLATE utf8mb4_bin"
-	case engineDuckDB:
+	case engineprofile.DuckDB:
 		return "VARCHAR"
-	case engineClickHouse:
+	case engineprofile.ClickHouse:
 		return "Nullable(String)"
 	default:
 		return "TEXT"
@@ -268,7 +270,7 @@ func textType(engine string) string {
 // Returns Value which is the text read back.
 // Returns bool which is false when the engine refuses the text.
 func storedText(engine string, value Value) (Value, bool) {
-	if value.Kind == KindText && strings.Contains(value.Text, "\x00") && slices.Contains(postgresFamily, engine) {
+	if value.Kind == KindText && strings.Contains(value.Text, "\x00") && engineprofile.InFamily(engine, engineprofile.Postgres) {
 		return value, false
 	}
 	return value, true
@@ -281,9 +283,9 @@ func storedText(engine string, value Value) (Value, bool) {
 // Returns string which is the column type.
 func decimalType(engine string) string {
 	switch engine {
-	case enginePostgres, engineTimescale:
+	case engineprofile.Postgres, engineprofile.TimescaleDB:
 		return "NUMERIC(38, 10)"
-	case engineClickHouse:
+	case engineprofile.ClickHouse:
 		return "Nullable(Decimal(38, 10))"
 	default:
 		return "DECIMAL(38, 10)"
@@ -297,9 +299,9 @@ func decimalType(engine string) string {
 // Returns string which is the column type.
 func arrayType(engine string) string {
 	switch engine {
-	case engineCockroach:
+	case engineprofile.CockroachDB:
 		return "INT8[]"
-	case engineClickHouse:
+	case engineprofile.ClickHouse:
 		return "Array(Nullable(Int64))"
 	default:
 		return "BIGINT[]"
@@ -312,7 +314,7 @@ func arrayType(engine string) string {
 //
 // Returns string which is the column type.
 func nestedType(engine string) string {
-	if engine == engineClickHouse {
+	if engine == engineprofile.ClickHouse {
 		return "Array(Array(Int64))"
 	}
 	return "BIGINT[][]"
@@ -331,12 +333,12 @@ func nestedType(engine string) string {
 // Returns bool which is false when the engine refuses the array.
 func storedArray(engine string, value Value) (Value, bool) {
 	if value.Kind == KindNull {
-		if engine == engineClickHouse {
+		if engine == engineprofile.ClickHouse {
 			return List(), true
 		}
 		return value, true
 	}
-	if engine == engineDuckDB && holdsNull(value) {
+	if engine == engineprofile.DuckDB && holdsNull(value) {
 		return value, false
 	}
 	if len(value.Items) == 0 || value.Items[0].Kind != KindList {
@@ -366,13 +368,13 @@ func storedNested(engine string, value Value) (Value, bool) {
 	for _, item := range value.Items {
 		hasNull := slices.ContainsFunc(item.Items, func(member Value) bool { return member.Kind == KindNull })
 		switch {
-		case engine == engineClickHouse && hasNull:
+		case engine == engineprofile.ClickHouse && hasNull:
 			return value, false
-		case (engine == enginePostgres || engine == engineTimescale) && len(item.Items) != width:
+		case (engine == engineprofile.Postgres || engine == engineprofile.TimescaleDB) && len(item.Items) != width:
 			return value, false
 		}
 	}
-	if width == 0 && (engine == enginePostgres || engine == engineTimescale) {
+	if width == 0 && (engine == engineprofile.Postgres || engine == engineprofile.TimescaleDB) {
 		return List(), true
 	}
 	return value, true
@@ -385,9 +387,9 @@ func storedNested(engine string, value Value) (Value, bool) {
 // Returns string which is the column type, the type created in the schema elsewhere.
 func enumType(engine string) string {
 	switch engine {
-	case engineMySQL, engineMariaDB:
+	case engineprofile.MySQL, engineprofile.MariaDB:
 		return "ENUM('sad', 'ok', 'happy')"
-	case engineClickHouse:
+	case engineprofile.ClickHouse:
 		return "Nullable(Enum8('sad' = 1, 'ok' = 2, 'happy' = 3))"
 	default:
 		return "typed_mood"

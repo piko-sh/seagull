@@ -1,0 +1,5 @@
+{
+  "description": "From 11.8 MariaDB takes a column list after a derived table's alias, which names the derived table's columns.",
+  "serverVersion": "11.8",
+  "expectedDiagnosticCount": 0
+}

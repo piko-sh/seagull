@@ -47,7 +47,7 @@ const (
 )
 
 // checkPredicatesHaveTheStatedType checks that every predicate is typed as the dialect
-// states: as its PredicateTyperPort types it, which must be a boolean or an integer of a
+// states, as its PredicateTyperPort types it, which must be a boolean or an integer of a
 // known width, or, for a dialect without one, as its core boolean, never NULL over
 // operands that are never NULL.
 //
@@ -87,8 +87,8 @@ func checkPredicatesHaveTheStatedType(ctx context.Context, _ checkEnvironment, f
 	return outcomeOf(problems)
 }
 
-// isStatedPredicateType reports whether a type can be a predicate's: a boolean, or an
-// integer of a known width, as engines without a boolean type return.
+// isStatedPredicateType reports whether a type is one a predicate can have, either a
+// boolean or an integer of a known width, as engines without a boolean type return.
 //
 // Takes sqlType (*sqlmodel.SQLType) which is the type.
 //
@@ -97,7 +97,7 @@ func isStatedPredicateType(sqlType *sqlmodel.SQLType) bool {
 	return sqlType.Category == sqlmodel.TypeCategoryBoolean || isSizedInteger(sqlType)
 }
 
-// describeType renders a type for a problem: its category and its engine name.
+// describeType renders a type for a problem as its category and its engine name.
 //
 // Takes sqlType (*sqlmodel.SQLType) which is the type.
 //
@@ -139,8 +139,8 @@ func checkRowValuesFollowTheDialect(ctx context.Context, _ checkEnvironment, fix
 }
 
 // rowValueProblems describes how the analysed row value queries differ from what the
-// dialect states: the row typed as the RowValueTyperPort types the items table's row, and
-// the JSON rendering of it typed as JSON.
+// dialect states, with the row typed as the RowValueTyperPort types the items table's
+// row, and the JSON rendering of it typed as JSON.
 //
 // Takes emitter (*recordingEmitter) which holds the catalogue and the analysed queries.
 // Takes typer (dialect.RowValueTyperPort) which types the row.
@@ -155,14 +155,15 @@ func rowValueProblems(emitter *recordingEmitter, typer dialect.RowValueTyperPort
 		return []string{"the query Rows must be analysed into one column over the items table"}
 	}
 	relation := dialect.RowRelation{
-		Name:        table.Name,
-		Schema:      table.Schema,
-		Columns:     make([]ast.ScopedColumn, len(table.Columns)),
-		Function:    false,
-		OuterJoined: false,
+		FunctionResultType: nil,
+		Name:               table.Name,
+		Schema:             table.Schema,
+		Columns:            make([]ast.ScopedColumn, len(table.Columns)),
+		Function:           false,
+		OuterJoined:        false,
 	}
 	for index := range table.Columns {
-		relation.Columns[index] = ast.ScopedColumn{Name: table.Columns[index].Name, SQLType: table.Columns[index].ValueType(),
+		relation.Columns[index] = ast.ScopedColumn{Origin: sqlmodel.ColumnOrigin{}, Name: table.Columns[index].Name, SQLType: table.Columns[index].ValueType(),
 			Nullable: table.Columns[index].Nullable}
 	}
 	want := typer.RowValueType(relation)

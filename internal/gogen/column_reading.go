@@ -36,7 +36,7 @@ const (
 	ColumnReadAsText
 
 	// ColumnReadConverted scans a column through the driver's sql.Scanner adapter to convert
-	// it into its Go type. The driver implements ColumnConverter.
+	// it into its Go type. The driver names the adapter in Capabilities.ConvertingScan.
 	ColumnReadConverted
 
 	// ColumnReadRaw scans into a driver-native local and converts it after scanning.
@@ -44,7 +44,7 @@ const (
 
 	// ColumnReadAdapted reads a column through the driver's converting scan adapter.
 	//
-	// Column-specific Go overrides use OverrideReader. Type-level overrides remain eligible
-	// for this adapter.
+	// Column-specific Go overrides use Capabilities.Override. Type-level overrides remain
+	// eligible for this adapter.
 	ColumnReadAdapted
 )

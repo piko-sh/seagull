@@ -63,6 +63,11 @@ var (
 	// still open at the end of the input.
 	ErrUnterminatedBlock = errors.New("unterminated procedural block")
 
+	// ErrMetaCommandInStatement reports a psql meta-command inside a statement that does not
+	// send the statement, such as \echo, which psql runs while it keeps reading the
+	// statement around it.
+	ErrMetaCommandInStatement = errors.New("meta-command inside a statement; put it on a line between statements")
+
 	// ErrRulesCallback is wrapped by every CallbackError, so a caller can tell a panic in a
 	// host-supplied Rules callback from malformed SQL with one errors.Is check.
 	ErrRulesCallback = errors.New("a lexical rules callback panicked")
@@ -159,8 +164,8 @@ func (callbackError *CallbackError) Unwrap() []error {
 // no multi-byte character is split, followed by an ellipsis when text continues past the
 // cut.
 //
-// Each run of invalid UTF-8 is replaced with U+FFFD, so the result always prints cleanly;
-// an invalid byte counts as one rune towards maxRunes.
+// Each run of invalid UTF-8 is replaced with U+FFFD, so the result always prints cleanly.
+// An invalid byte counts as one rune towards maxRunes.
 //
 // A maxRunes of zero or less keeps no text, so the result is the ellipsis alone, or the
 // empty string when text is empty.
@@ -192,7 +197,7 @@ func Excerpt(text string, maxRunes int) string {
 }
 
 // lineAndColumn returns the 1-based line and rune column of offset in input. A line break
-// is a newline; a carriage return before it belongs to the earlier line.
+// is a newline, and a carriage return before it belongs to the earlier line.
 //
 // Takes input (string) which is the text.
 // Takes offset (int) which is the byte offset, clamped to the text.

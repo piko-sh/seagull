@@ -26,7 +26,10 @@ import (
 	"piko.sh/goastutil"
 
 	"seagull.sh/seagull/internal/dialect"
+	"seagull.sh/seagull/internal/gogen"
+	"seagull.sh/seagull/internal/gogen/goast"
 	"seagull.sh/seagull/internal/gogen/helpers"
+	"seagull.sh/seagull/internal/gomodel"
 	"seagull.sh/seagull/internal/sqlmodel"
 )
 
@@ -139,45 +142,54 @@ func isExactFloat(sqlType *sqlmodel.SQLType) bool {
 	return sqlType.Category == sqlmodel.TypeCategoryFloat && sqlType.Width != floatWidth16
 }
 
-// bindPositionalFloat encodes a floating-point parameter bound by position as exact
-// integer bits.
+// bindFloat writes a floating-point parameter's integer bits with its compiled shape.
 //
 // Takes vocabulary (helpers.Vocabulary) which names the generated helper.
+// Takes tables (*gogen.TableReferences) which collects the package's shape descriptors.
 // Takes access (ast.Expr) which reads the parameter value.
 // Takes parameter (*sqlmodel.QueryParameter) which describes its native shape.
-//
-// Returns ast.Expr which binds a lossless wire representation.
-func bindPositionalFloat(vocabulary helpers.Vocabulary, access ast.Expr, parameter *sqlmodel.QueryParameter) ast.Expr {
-	return bindFloat(vocabulary, access, parameter, false)
-}
-
-// bindNamedFloat encodes a floating-point parameter bound by name as exact integer bits,
-// in the named String parameter format.
-//
-// Takes vocabulary (helpers.Vocabulary) which names the generated helper.
-// Takes access (ast.Expr) which reads the parameter value.
-// Takes parameter (*sqlmodel.QueryParameter) which describes its native shape.
-//
-// Returns ast.Expr which binds a lossless wire representation.
-func bindNamedFloat(vocabulary helpers.Vocabulary, access ast.Expr, parameter *sqlmodel.QueryParameter) ast.Expr {
-	return bindFloat(vocabulary, access, parameter, true)
-}
-
-// bindFloat encodes a floating-point parameter as exact integer bits.
-//
-// Takes vocabulary (helpers.Vocabulary) which names the generated helper.
-// Takes access (ast.Expr) which reads the parameter value.
-// Takes parameter (*sqlmodel.QueryParameter) which describes its native shape.
+// Takes types (gomodel.GoTypeResolver) which maps the parameter.
 // Takes named (bool) which becomes the helper's argument selecting the named format.
 //
 // Returns ast.Expr which binds a lossless wire representation.
-func bindFloat(vocabulary helpers.Vocabulary, access ast.Expr, parameter *sqlmodel.QueryParameter, named bool) ast.Expr {
+func bindFloat(vocabulary helpers.Vocabulary, tables *gogen.TableReferences, access ast.Expr, parameter *sqlmodel.QueryParameter, types gomodel.GoTypeResolver, named bool) ast.Expr {
+	if writer := scalarFloatWriter(parameter, types); writer != "" {
+		text := goastutil.CallExpr(goastutil.CachedIdent(vocabulary.Helper(writer)), access)
+		if named {
+			return goastutil.CallExpr(goastutil.CachedIdent(vocabulary.Helper("ClickHouseVerbatim")), text)
+		}
+		return text
+	}
 	shape := floatShape(&parameter.SQLType)
 	if parameter.IsSlice {
 		shape = "[" + shape + "]"
 	}
 	return goastutil.CallExpr(goastutil.CachedIdent(vocabulary.Helper(suffixFloatValue)), access,
-		goastutil.StrLit(shape), goastutil.CachedIdent(strconv.FormatBool(named)))
+		tables.Index(vocabulary.Helper("ClickHouseShapes"), shape), goastutil.CachedIdent(strconv.FormatBool(named)))
+}
+
+// scalarFloatWriter matches each concrete Go float to its exact SQL width.
+//
+// Takes parameter (*sqlmodel.QueryParameter) which describes the SQL parameter.
+// Takes resolver (gomodel.GoTypeResolver) which resolves SQL types to Go types.
+//
+// Returns string which names the float writer, or is empty for an unsupported type.
+func scalarFloatWriter(parameter *sqlmodel.QueryParameter, resolver gomodel.GoTypeResolver) string {
+	if !isExactFloat(&parameter.SQLType) || parameter.Nullable || parameter.IsSlice || parameter.IsOptional ||
+		parameter.Kind == sqlmodel.ParameterDirectiveSortable || resolver == nil || gomodel.ParameterOverride(resolver, parameter) != nil {
+		return ""
+	}
+	target := goast.ResolveGoType(parameter.SQLType, false, resolver)
+	if target.Package != "" || target.Composite != nil {
+		return ""
+	}
+	switch {
+	case target.Name == "float32" && parameter.SQLType.Width == floatWidth32:
+		return "ClickHouseFloat32Text"
+	case target.Name == "float64" && parameter.SQLType.Width == floatWidth64:
+		return "ClickHouseFloat64Text"
+	}
+	return ""
 }
 
 // floatCast reconstructs native floating-point values from integer bits.

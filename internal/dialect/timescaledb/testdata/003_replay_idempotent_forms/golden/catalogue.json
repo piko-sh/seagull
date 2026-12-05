@@ -86,6 +86,13 @@
                 "Category": "integer",
                 "EngineName": "int4",
                 "Width": 32
+              },
+              "Source": {
+                "Column": "device_id",
+                "Table": {
+                  "Name": "readings",
+                  "Schema": "public"
+                }
               }
             },
             {
@@ -100,6 +107,13 @@
                 "EngineName": "timestamptz",
                 "Temporal": "timestamp",
                 "TimeZone": true
+              },
+              "Source": {
+                "Column": "taken_at",
+                "Table": {
+                  "Name": "readings",
+                  "Schema": "public"
+                }
               }
             },
             {
@@ -114,6 +128,13 @@
                 "Category": "float",
                 "EngineName": "float8",
                 "Width": 64
+              },
+              "Source": {
+                "Column": "value",
+                "Table": {
+                  "Name": "readings",
+                  "Schema": "public"
+                }
               }
             }
           ],

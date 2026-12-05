@@ -19,11 +19,14 @@
 package duckdb
 
 import (
+	"fmt"
 	"slices"
 	"strconv"
 	"strings"
 
+	"seagull.sh/seagull/internal/dialect"
 	"seagull.sh/seagull/internal/dialect/ast"
+	"seagull.sh/seagull/internal/dialect/dialectkit"
 	"seagull.sh/seagull/internal/sqlmodel"
 )
 
@@ -31,6 +34,9 @@ const (
 	// functionRow is the name of the function a ROW(...) constructor, or a parenthesised
 	// list of values, is read as.
 	functionRow = "row"
+
+	// fallbackArguments is the argument count of ifnull, the value and its fallback.
+	fallbackArguments = 2
 
 	// functionMapLiteral is the name of the function a MAP {key: value, ...} literal is read
 	// as, its arguments each entry's key followed by its value.
@@ -109,8 +115,9 @@ var (
 		"array_remove":       passThroughArgument(0),
 		"array_replace":      passThroughArgument(0),
 		"array_prepend":      passThroughArgument(1),
-		"lag":                resolveValueWindow,
-		"lead":               resolveValueWindow,
+		"nullif":             resolveValueWindow,
+		"lag":                resolveShiftedValue,
+		"lead":               resolveShiftedValue,
 		"first_value":        resolveValueWindow,
 		"last_value":         resolveValueWindow,
 		"nth_value":          resolveValueWindow,
@@ -128,6 +135,9 @@ var (
 		"approx_quantile":    resolveDiscreteQuantile,
 		"reservoir_quantile": resolveDiscreteQuantile,
 		"quantile":           resolveDiscreteQuantile,
+		"quantile_disc":      resolveDiscreteQuantile,
+		"quantile_cont":      resolveContinuousQuantile,
+		"median":             resolveContinuousQuantile,
 		"histogram":          resolveHistogram,
 		"approx_top_k":       resolveTopValues,
 		"list_min":           resolveListElementAggregate,
@@ -199,6 +209,27 @@ func (engine *Dialect) resolveCommonArgument(argumentTypes []sqlmodel.SQLType, n
 		ReturnsSet:        false,
 		ElementsKnown:     false,
 	}
+}
+
+// resolveFallback types ifnull(value, fallback) as the common type of its two arguments,
+// which is NULL only when both of them are.
+//
+// Takes argumentTypes ([]sqlmodel.SQLType) which describes the two arguments' types, each
+// marked nullable when the argument may be NULL.
+//
+// Returns *ast.FunctionResolution which carries the common type, or nil when the call
+// does not pass two arguments.
+func (engine *Dialect) resolveFallback(argumentTypes []sqlmodel.SQLType) *ast.FunctionResolution {
+	if len(argumentTypes) != fallbackArguments {
+		return nil
+	}
+	behaviour := sqlmodel.FunctionNullableNeverNull
+	if argumentTypes[0].Nullable && argumentTypes[1].Nullable {
+		behaviour = sqlmodel.FunctionNullableCalledOnNull
+	}
+	resolution := engine.resolveCommonArgument(argumentTypes, behaviour)
+	resolution.ReturnType.Nullable = false
+	return resolution
 }
 
 // passThroughArgument returns a resolver that types a call as its argument at index, for
@@ -328,7 +359,8 @@ func resolveArrayPassthrough(argumentTypes []sqlmodel.SQLType, arrayArgumentInde
 }
 
 // resolveValueWindow types lag, lead, first_value, last_value and nth_value, which return
-// a value of the expression they read, or NULL where the frame or offset reaches no row.
+// a value of the expression they read, or NULL where the frame or offset reaches no row,
+// and nullif, which returns its first argument or NULL.
 //
 // Takes argumentTypes ([]sqlmodel.SQLType) which describes the call argument types in
 // declared order, the expression first.
@@ -351,6 +383,23 @@ func resolveValueWindow(argumentTypes []sqlmodel.SQLType) (*ast.FunctionResoluti
 	}, nil
 }
 
+// resolveShiftedValue types lag and lead by their value argument. The result is NULL
+// unless the call passes a default, which DuckDB returns past the partition's edge, and
+// then only when an argument is NULL (verified on DuckDB 2.0).
+//
+// Takes argumentTypes ([]sqlmodel.SQLType) which describes the call argument types.
+//
+// Returns *ast.FunctionResolution which types the call, or nil without arguments.
+// Returns error which is always nil.
+func resolveShiftedValue(argumentTypes []sqlmodel.SQLType) (*ast.FunctionResolution, error) {
+	resolution, err := resolveValueWindow(argumentTypes)
+	if resolution != nil {
+		resolution.NullableBehaviour = sqlmodel.FunctionNullableNullWithoutArgument
+		resolution.NullingArgument = dialectkit.ShiftedValueDefaultArgument
+	}
+	return resolution, err
+}
+
 // resolveIdentityAggregate returns the first argument's type for aggregates such as min
 // and max where the result type matches the input type.
 //
@@ -367,7 +416,7 @@ func resolveIdentityAggregate(argumentTypes []sqlmodel.SQLType) (*ast.FunctionRe
 
 	return &ast.FunctionResolution{
 		ReturnType:        argumentTypes[0],
-		NullableBehaviour: sqlmodel.FunctionNullableCalledOnNull,
+		NullableBehaviour: sqlmodel.FunctionNullableNoValues,
 		NullingArgument:   0,
 		DataAccess:        sqlmodel.DataAccessReadOnly,
 		IsAggregate:       true,
@@ -376,9 +425,11 @@ func resolveIdentityAggregate(argumentTypes []sqlmodel.SQLType) (*ast.FunctionRe
 	}, nil
 }
 
-// resolveSum resolves the sum aggregate return type. DuckDB promotes every integer input
-// (regardless of width, including BIGINT/HUGEINT) to HUGEINT; floating-point input stays
-// double precision (float8); and DECIMAL input keeps the decimal category.
+// resolveSum resolves the sum aggregate return type.
+//
+// DuckDB promotes every integer input (regardless of width, including BIGINT/HUGEINT) to
+// HUGEINT. Floating-point input stays double precision (float8), and DECIMAL input keeps
+// the decimal category.
 //
 // Takes argumentTypes ([]sqlmodel.SQLType) which describes the call argument types in
 // declared order.
@@ -389,6 +440,9 @@ func resolveIdentityAggregate(argumentTypes []sqlmodel.SQLType) (*ast.FunctionRe
 func resolveSum(argumentTypes []sqlmodel.SQLType) (*ast.FunctionResolution, error) {
 	if len(argumentTypes) < 1 {
 		return nil, nil
+	}
+	if argumentTypes[0].Temporal == sqlmodel.TemporalKindInterval {
+		return nil, fmt.Errorf("%w: DuckDB has no sum over an INTERVAL; sum a number of seconds or use avg", dialect.ErrArgumentsRefused)
 	}
 
 	return &ast.FunctionResolution{
@@ -402,8 +456,8 @@ func resolveSum(argumentTypes []sqlmodel.SQLType) (*ast.FunctionResolution, erro
 	}, nil
 }
 
-// summedType returns the type DuckDB sums values of a type in: HUGEINT for every integer,
-// DOUBLE for a floating-point value, and a DECIMAL otherwise.
+// summedType returns the type DuckDB sums values of a type in. That is HUGEINT for every
+// integer, DOUBLE for a floating-point value, and a DECIMAL otherwise.
 //
 // Takes argumentType (sqlmodel.SQLType) which is the type of the values summed.
 //
@@ -437,8 +491,11 @@ func resolveAvg(argumentTypes []sqlmodel.SQLType) (*ast.FunctionResolution, erro
 	argumentType := argumentTypes[0]
 	var returnType sqlmodel.SQLType
 
-	switch argumentType.Category {
-	case sqlmodel.TypeCategoryInteger, sqlmodel.TypeCategoryFloat, sqlmodel.TypeCategoryDecimal:
+	switch {
+	case argumentType.Temporal == sqlmodel.TemporalKindInterval:
+		returnType = builtinTypeMap["interval"]
+	case argumentType.Category == sqlmodel.TypeCategoryInteger, argumentType.Category == sqlmodel.TypeCategoryFloat,
+		argumentType.Category == sqlmodel.TypeCategoryDecimal:
 		returnType = builtinTypeMap["double"]
 	default:
 		returnType = sqlmodel.NewSQLType(sqlmodel.TypeCategoryDecimal, "numeric")
@@ -446,7 +503,7 @@ func resolveAvg(argumentTypes []sqlmodel.SQLType) (*ast.FunctionResolution, erro
 
 	return &ast.FunctionResolution{
 		ReturnType:        returnType,
-		NullableBehaviour: sqlmodel.FunctionNullableCalledOnNull,
+		NullableBehaviour: sqlmodel.FunctionNullableNoValues,
 		NullingArgument:   0,
 		DataAccess:        sqlmodel.DataAccessReadOnly,
 		IsAggregate:       true,
@@ -483,7 +540,7 @@ func resolveRounding(argumentTypes []sqlmodel.SQLType) (*ast.FunctionResolution,
 }
 
 // resolveTypeof resolves the typeof introspection function, a VARCHAR naming its
-// argument's type that is never NULL: typeof(NULL) is 'NULL'.
+// argument's type that is never NULL, since typeof(NULL) is 'NULL'.
 //
 // Returns *ast.FunctionResolution which describes the varchar return type.
 // Returns error which is always nil.
@@ -577,7 +634,7 @@ func resolveRow(argumentTypes []sqlmodel.SQLType) (*ast.FunctionResolution, erro
 
 // resolveStructInsert resolves the struct_insert mutation.
 //
-// Named additions arrive as two arguments: the original struct and a struct containing
+// Named additions arrive as two arguments, the original struct and a struct containing
 // the new fields. The result contains the original fields followed by the new ones and is
 // never NULL. A non-struct original gives an unknown type. Other calls with arguments
 // keep the first argument's type.
@@ -614,10 +671,10 @@ func resolveStructInsert(argumentTypes []sqlmodel.SQLType) (*ast.FunctionResolut
 	}, nil
 }
 
-// resolveStructFieldsInserted types a struct_insert call that adds named fields: the
+// resolveStructFieldsInserted types a struct_insert call that adds named fields as the
 // fields of the struct it adds to followed by the added fields, in one pass.
 //
-// The result is never NULL, as a struct DuckDB builds is not; adding to a value that is
+// The result is never NULL, as a struct DuckDB builds is not. Adding to a value that is
 // no struct gives a value of unknown type.
 //
 // Takes base (sqlmodel.SQLType) which is the type of the struct added to.
@@ -809,7 +866,7 @@ func resolveListValue(argumentTypes []sqlmodel.SQLType) (*ast.FunctionResolution
 // filters.
 //
 // Takes argumentTypes ([]sqlmodel.SQLType) which describes the call argument types in
-// declared order: the list, then the lambda.
+// declared order, the list then the lambda.
 //
 // Returns *ast.FunctionResolution which mirrors the input list type, falling back to a
 // generic list when no input is supplied.
@@ -823,11 +880,12 @@ func resolveListFilter(argumentTypes []sqlmodel.SQLType) (*ast.FunctionResolutio
 }
 
 // resolveListTransform resolves list_transform and its aliases to a list of what the
-// lambda gives for each element: the lambda's type when the body's type is known, and
-// otherwise the input list's type, as for a body that returns its element unchanged.
+// lambda gives for each element. The list takes the lambda's type when the body's type is
+// known, and otherwise the input list's type, as for a body that returns its element
+// unchanged.
 //
 // Takes argumentTypes ([]sqlmodel.SQLType) which describes the call argument types in
-// declared order: the list, then the lambda.
+// declared order, the list then the lambda.
 //
 // Returns *ast.FunctionResolution which is the transformed list type.
 // Returns error which is always nil.
@@ -844,7 +902,7 @@ func resolveListTransform(argumentTypes []sqlmodel.SQLType) (*ast.FunctionResolu
 // and may be NULL.
 //
 // Takes argumentTypes ([]sqlmodel.SQLType) which describes the call argument types in
-// declared order: the list, the lambda, and an optional initial value.
+// declared order, the list, the lambda and an optional initial value.
 //
 // Returns *ast.FunctionResolution which is the folded value's type.
 // Returns error which is always nil.
@@ -863,7 +921,9 @@ func resolveListReduce(argumentTypes []sqlmodel.SQLType) (*ast.FunctionResolutio
 }
 
 // widerReduceType returns the type a reduce accumulates in when the call gives a starting
-// value: the starting value's type when the element's is unknown or narrower in the same
+// value.
+//
+// It is the starting value's type when the element's is unknown or narrower in the same
 // category, and the element's otherwise, as DuckDB requires the starting value to be of
 // the element's type or a wider one.
 //
@@ -879,7 +939,7 @@ func widerReduceType(element, initial sqlmodel.SQLType) sqlmodel.SQLType {
 		return initial
 	case element.Category != initial.Category:
 		return element
-	case element.Category == sqlmodel.TypeCategoryInteger && promotionRank(initial) > promotionRank(element):
+	case element.Category == sqlmodel.TypeCategoryInteger && dialectkit.IntegerPromotionRank(initial) > dialectkit.IntegerPromotionRank(element):
 		return initial
 	case element.Category == sqlmodel.TypeCategoryFloat && initial.Width > element.Width:
 		return initial

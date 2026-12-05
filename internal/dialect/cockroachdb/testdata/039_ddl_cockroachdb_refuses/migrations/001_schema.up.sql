@@ -1,0 +1,12 @@
+CREATE TABLE authors (id INT8 PRIMARY KEY, handle STRING UNIQUE);
+CREATE TABLE posts (id INT8 PRIMARY KEY, author_handle STRING REFERENCES authors (handle), author_id INT8 REFERENCES authors);
+ALTER TABLE authors DROP COLUMN handle;
+CREATE TYPE mood AS ENUM ('happy');
+COMMENT ON TYPE mood IS 'A mood';
+COMMENT ON TYPE int4 IS 'An integer';
+COMMENT ON TYPE string IS 'A string';
+CREATE FUNCTION post_count() RETURNS INT8 LANGUAGE SQL AS $$ SELECT count(*) FROM posts $$;
+COMMENT ON FUNCTION post_count() IS 'Counts posts';
+COMMENT ON FUNCTION now() IS 'The time';
+COMMENT ON FUNCTION pg_catalog.lower(STRING) IS 'Lower case';
+CREATE TABLE tags (id INT8 PRIMARY KEY, label STRING, INDEX tags_by_label (label), INDEX tags_by_label (id));

@@ -28,7 +28,6 @@ import (
 	"strconv"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -40,7 +39,6 @@ import (
 	"seagull.sh/seagull/internal/fault"
 	"seagull.sh/seagull/internal/logging"
 	"seagull.sh/seagull/internal/sqlmodel"
-	"seagull.sh/seagull/internal/testkit/scaling"
 )
 
 const hookTypeName = "widget"
@@ -91,7 +89,7 @@ type foobarTableExtension struct {
 
 func (*foreignStatement) IsParsedStatement() {}
 
-func (panickingExtension) Parse(pgext.ParserContext, statementKind) (*ast.CatalogueMutation, error) {
+func (panickingExtension) Parse(pgext.ParserContext, statementKind) (*ast.SchemaChange, error) {
 	panic("extension bug")
 }
 
@@ -122,7 +120,7 @@ func (foobarExtension) Classify(tokens []pgext.Token) statementKind {
 	return statementKindFoobar
 }
 
-func (foobarExtension) Parse(p pgext.ParserContext, kind statementKind) (*ast.CatalogueMutation, error) {
+func (foobarExtension) Parse(p pgext.ParserContext, kind statementKind) (*ast.SchemaChange, error) {
 	if kind != statementKindFoobar {
 		return nil, nil
 	}
@@ -133,19 +131,17 @@ func (foobarExtension) Parse(p pgext.ParserContext, kind statementKind) (*ast.Ca
 		return nil, err
 	}
 	nameToken := p.Advance()
-	return &ast.CatalogueMutation{
-		Kind:       ast.MutationCreateTable,
-		SchemaName: "public",
-		TableName:  nameToken.Value,
-		EngineSpecific: map[string]string{
+	return ast.NewSchemaChange(&ast.CreateTable{
+		Table: sqlmodel.TableName{Schema: "public", Name: nameToken.Value},
+		RelationStorage: ast.RelationStorage{EngineSpecific: map[string]string{
 			"FOOBAR": "true",
-		},
-	}, nil
+		}},
+	}), nil
 }
 
 func (decliningExtension) Classify(tokens []pgext.Token) statementKind { return 0 }
 
-func (decliningExtension) Parse(p pgext.ParserContext, kind statementKind) (*ast.CatalogueMutation, error) {
+func (decliningExtension) Parse(p pgext.ParserContext, kind statementKind) (*ast.SchemaChange, error) {
 	return nil, nil
 }
 
@@ -163,7 +159,7 @@ func (misusingBuiltinKindExtension) Classify(tokens []pgext.Token) statementKind
 	return statementKindDropTable
 }
 
-func (misusingBuiltinKindExtension) Parse(p pgext.ParserContext, kind statementKind) (*ast.CatalogueMutation, error) {
+func (misusingBuiltinKindExtension) Parse(p pgext.ParserContext, kind statementKind) (*ast.SchemaChange, error) {
 	return nil, nil
 }
 
@@ -183,19 +179,18 @@ func (selectOverridingExtension) Classify(tokens []pgext.Token) statementKind {
 	return statementKindOverridingSelect
 }
 
-func (selectOverridingExtension) Parse(p pgext.ParserContext, kind statementKind) (*ast.CatalogueMutation, error) {
+func (selectOverridingExtension) Parse(p pgext.ParserContext, kind statementKind) (*ast.SchemaChange, error) {
 	if kind != statementKindOverridingSelect {
 		return nil, nil
 	}
 	p.ConsumeRemainder()
-	return &ast.CatalogueMutation{
-		Kind:           ast.MutationCreateTable,
-		TableName:      "magic_target",
-		EngineSpecific: map[string]string{"MAGIC": "true"},
-	}, nil
+	return ast.NewSchemaChange(&ast.CreateTable{
+		Table:           sqlmodel.TableName{Schema: "", Name: "magic_target"},
+		RelationStorage: ast.RelationStorage{EngineSpecific: map[string]string{"MAGIC": "true"}},
+	}), nil
 }
 
-func (foobarTableExtension) Parse(p pgext.ParserContext, kind statementKind) (*ast.CatalogueMutation, error) {
+func (foobarTableExtension) Parse(p pgext.ParserContext, kind statementKind) (*ast.SchemaChange, error) {
 	if kind != statementKindFoobar {
 		return nil, nil
 	}
@@ -230,7 +225,7 @@ func TestNewPostgresEngine(t *testing.T) {
 	t.Run("with dialect name option", func(t *testing.T) {
 		t.Parallel()
 
-		engine := New(WithName("cockroachdb"))
+		engine := New(Options.WithName("cockroachdb"))
 
 		assert.Equal(t, "cockroachdb", engine.Info().Name, "dialect should reflect custom name")
 
@@ -244,7 +239,7 @@ func TestNewPostgresEngine(t *testing.T) {
 		extra := map[string]sqlmodel.SQLType{
 			"crdb_internal_type": {Category: sqlmodel.TypeCategoryText, EngineName: "crdb_internal_type"},
 		}
-		engine := New(WithExtraTypes(extra))
+		engine := New(Options.WithExtraTypes(extra))
 
 		catalogue := engine.BuiltinTypes()
 		_, exists := catalogue.Types["crdb_internal_type"]
@@ -254,7 +249,7 @@ func TestNewPostgresEngine(t *testing.T) {
 	t.Run("with extra functions option", func(t *testing.T) {
 		t.Parallel()
 
-		engine := New(WithExtraFunctions(func(builder *FunctionCatalogueBuilder) {
+		engine := New(Options.WithExtraFunctions(func(builder *FunctionCatalogueBuilder) {
 			builder.Catalogue.Functions["custom_fn"] = []*sqlmodel.Function{
 				{
 					ReturnType: sqlmodel.SQLType{Category: sqlmodel.TypeCategoryText, EngineName: "text"},
@@ -641,7 +636,7 @@ func TestNormaliseTypeName_Hook(t *testing.T) {
 		EngineName: "hooked_text",
 	}
 
-	engine := New(WithTypeNormaliserHook(func(name string, _ []int) *sqlmodel.SQLType {
+	engine := New(Options.WithTypeNormaliserHook(func(name string, _ []int) *sqlmodel.SQLType {
 		if name == "my_special_type" {
 			return &hookedType
 		}
@@ -776,7 +771,7 @@ func TestPromoteType_Hook(t *testing.T) {
 
 	promoted := sqlmodel.SQLType{Category: sqlmodel.TypeCategoryDecimal, EngineName: "numeric"}
 
-	engine := New(WithPromoteTypeHook(func(left, right sqlmodel.SQLType) *sqlmodel.SQLType {
+	engine := New(Options.WithPromoteTypeHook(func(left, right sqlmodel.SQLType) *sqlmodel.SQLType {
 
 		if left.Category == sqlmodel.TypeCategoryInteger && right.Category == sqlmodel.TypeCategoryFloat {
 			return &promoted
@@ -906,7 +901,7 @@ func TestCanImplicitCast(t *testing.T) {
 func TestCanImplicitCast_Hook(t *testing.T) {
 	t.Parallel()
 
-	engine := New(WithImplicitCastHook(func(from, to sqlmodel.SQLType) *bool {
+	engine := New(Options.WithImplicitCastHook(func(from, to sqlmodel.SQLType) *bool {
 
 		if from.Category == sqlmodel.TypeCategoryBoolean && to.Category == sqlmodel.TypeCategoryInteger {
 			return new(true)
@@ -1008,7 +1003,7 @@ func TestDialect(t *testing.T) {
 	t.Run("custom dialect name", func(t *testing.T) {
 		t.Parallel()
 
-		engine := New(WithName("yugabytedb"))
+		engine := New(Options.WithName("yugabytedb"))
 		assert.Equal(t, "yugabytedb", engine.Info().Name)
 	})
 }
@@ -1318,7 +1313,7 @@ func TestApplyDDL_ReportsEmptyStatementAsSyntaxError(t *testing.T) {
 		},
 	}
 
-	mutation, err := engine.ApplyDDL(t.Context(), statement)
+	mutation, err := engine.ApplyDDL(t.Context(), nil, statement)
 
 	require.Error(t, err)
 	require.Nil(t, mutation)
@@ -1472,7 +1467,7 @@ func TestEntryPointsRefuseAStatementParsedByAnotherDialect(t *testing.T) {
 
 			statement := ast.ParsedStatement{Raw: testCase.raw, Location: 0, Length: 0}
 
-			mutation, applyErr := engine.ApplyDDL(t.Context(), statement)
+			mutation, applyErr := engine.ApplyDDL(t.Context(), nil, statement)
 			analysis, analyseErr := engine.AnalyseQuery(t.Context(), nil, statement)
 
 			assert.Nil(t, mutation)
@@ -1530,7 +1525,7 @@ func parsedStatementOf(t *testing.T, sql string) *parsedStatement {
 }
 
 func panicOnType(typeName string) Option {
-	return WithTypeNormaliserHook(func(name string, _ []int) *sqlmodel.SQLType {
+	return Options.WithTypeNormaliserHook(func(name string, _ []int) *sqlmodel.SQLType {
 		if name == typeName {
 			panic(errHookFault)
 		}
@@ -1539,7 +1534,7 @@ func panicOnType(typeName string) Option {
 }
 
 func cancelOnType(typeName string, cancel context.CancelCauseFunc) Option {
-	return WithTypeNormaliserHook(func(name string, _ []int) *sqlmodel.SQLType {
+	return Options.WithTypeNormaliserHook(func(name string, _ []int) *sqlmodel.SQLType {
 		if name == typeName {
 			cancel(errAnalysisAbandoned)
 		}
@@ -1582,7 +1577,7 @@ func requireRecoveredPanic(t *testing.T, err error, logs *bytes.Buffer, operatio
 	assert.Contains(t, records[0]["stack"], "goroutine")
 }
 
-func applyWithContext(ctx context.Context, engine *Dialect, sql string) (*ast.CatalogueMutation, error) {
+func applyWithContext(ctx context.Context, engine *Dialect, sql string) (*ast.SchemaChange, error) {
 	statements, err := engine.ParseStatements(ctx, sql)
 	if err != nil {
 		return nil, err
@@ -1590,7 +1585,7 @@ func applyWithContext(ctx context.Context, engine *Dialect, sql string) (*ast.Ca
 	if len(statements) == 0 {
 		return nil, errors.New("no statement parsed")
 	}
-	return engine.ApplyDDL(ctx, statements[0])
+	return engine.ApplyDDL(ctx, nil, statements[0])
 }
 
 func analyseWithContext(ctx context.Context, engine *Dialect, sql string) (*ast.RawQueryAnalysis, error) {
@@ -1623,7 +1618,7 @@ func TestWithMaxTokensPerStatement(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
 
-			engine := New(WithMaxTokensPerStatement(testCase.limit))
+			engine := New(Options.WithMaxTokensPerStatement(testCase.limit))
 
 			assert.Equal(t, testCase.want, engine.settings.Limits.TokensPerStatement())
 		})
@@ -1654,13 +1649,13 @@ func TestTokenBudgetRejectsOversizedStatements(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
 
-			engine := New(WithMaxTokensPerStatement(30))
+			engine := New(Options.WithMaxTokensPerStatement(30))
 			statements, err := engine.ParseStatements(t.Context(), testCase.sql)
 			require.NoError(t, err)
 			require.Len(t, statements, 1)
 
 			if testCase.isDDL {
-				_, err = engine.ApplyDDL(t.Context(), statements[0])
+				_, err = engine.ApplyDDL(t.Context(), nil, statements[0])
 			} else {
 				_, err = engine.AnalyseQuery(t.Context(), nil, statements[0])
 			}
@@ -1724,7 +1719,7 @@ func TestAnalyseQueryHandlesStatementsWithoutAnalyser(t *testing.T) {
 func TestExtraTypesReachTheTypeNormaliser(t *testing.T) {
 	t.Parallel()
 
-	engine := New(WithExtraTypes(map[string]sqlmodel.SQLType{
+	engine := New(Options.WithExtraTypes(map[string]sqlmodel.SQLType{
 		"MyType":  sqlmodel.NewSQLType(sqlmodel.TypeCategoryText, "mytype"),
 		"integer": sqlmodel.NewIntegerType("int8", 64, false),
 	}))
@@ -1758,14 +1753,15 @@ func TestExtraTypesReachTheTypeNormaliser(t *testing.T) {
 func TestExtraTypesReachColumnsAndCasts(t *testing.T) {
 	t.Parallel()
 
-	engine := New(WithExtraTypes(map[string]sqlmodel.SQLType{"citext2": sqlmodel.NewSQLType(sqlmodel.TypeCategoryText, "citext2")}))
+	engine := New(Options.WithExtraTypes(map[string]sqlmodel.SQLType{"citext2": sqlmodel.NewSQLType(sqlmodel.TypeCategoryText, "citext2")}))
 
 	statements, err := engine.ParseStatements(t.Context(), "CREATE TABLE t (name citext2 NOT NULL)")
 	require.NoError(t, err)
-	mutation, err := engine.ApplyDDL(t.Context(), statements[0])
+	mutation, err := engine.ApplyDDL(t.Context(), nil, statements[0])
 	require.NoError(t, err)
-	require.Len(t, mutation.Columns, 1)
-	assert.Equal(t, sqlmodel.TypeCategoryText, mutation.Columns[0].SQLType.Category)
+	table := mutation.CreatedTable()
+	require.Len(t, table.Columns, 1)
+	assert.Equal(t, sqlmodel.TypeCategoryText, table.Columns[0].SQLType.Category)
 
 	statements, err = engine.ParseStatements(t.Context(), "SELECT $1::citext2 AS name")
 	require.NoError(t, err)
@@ -1793,20 +1789,20 @@ func TestOptionsAreAdditive(t *testing.T) {
 		return nil
 	}
 	engine := New(
-		WithExtraTypes(map[string]sqlmodel.SQLType{"alpha": sqlmodel.NewSQLType(sqlmodel.TypeCategoryText, "alpha")}),
-		WithExtraTypes(map[string]sqlmodel.SQLType{"beta": sqlmodel.NewSQLType(sqlmodel.TypeCategoryUUID, "beta")}),
-		WithExtraFunctions(func(builder *FunctionCatalogueBuilder) {
+		Options.WithExtraTypes(map[string]sqlmodel.SQLType{"alpha": sqlmodel.NewSQLType(sqlmodel.TypeCategoryText, "alpha")}),
+		Options.WithExtraTypes(map[string]sqlmodel.SQLType{"beta": sqlmodel.NewSQLType(sqlmodel.TypeCategoryUUID, "beta")}),
+		Options.WithExtraFunctions(func(builder *FunctionCatalogueBuilder) {
 			builder.NeverNull("first_function", nil, builder.Text())
 		}),
-		WithExtraFunctions(func(builder *FunctionCatalogueBuilder) {
+		Options.WithExtraFunctions(func(builder *FunctionCatalogueBuilder) {
 			builder.NeverNull("second_function", nil, builder.Type("beta"))
 		}),
-		WithTypeNormaliserHook(first),
-		WithTypeNormaliserHook(second),
-		WithTypeNormaliserHook(declining),
-		WithImplicitCastHook(func(sqlmodel.SQLType, sqlmodel.SQLType) *bool { return new(true) }),
-		WithImplicitCastHook(func(sqlmodel.SQLType, sqlmodel.SQLType) *bool { return nil }),
-		WithPromoteTypeHook(func(sqlmodel.SQLType, sqlmodel.SQLType) *sqlmodel.SQLType {
+		Options.WithTypeNormaliserHook(first),
+		Options.WithTypeNormaliserHook(second),
+		Options.WithTypeNormaliserHook(declining),
+		Options.WithImplicitCastHook(func(sqlmodel.SQLType, sqlmodel.SQLType) *bool { return new(true) }),
+		Options.WithImplicitCastHook(func(sqlmodel.SQLType, sqlmodel.SQLType) *bool { return nil }),
+		Options.WithPromoteTypeHook(func(sqlmodel.SQLType, sqlmodel.SQLType) *sqlmodel.SQLType {
 			return new(sqlmodel.NewSQLType(sqlmodel.TypeCategoryDecimal, "numeric"))
 		}),
 	)
@@ -1836,9 +1832,9 @@ func TestLimitAndSyntaxErrorsWrapTheGeneratorSentinels(t *testing.T) {
 		sentinel  error
 		wantLimit bool
 	}{
-		{name: "token budget", engine: New(WithMaxTokensPerStatement(3)), sql: "SELECT id FROM users WHERE id = 1", sentinel: dialectkit.ErrTokenBudget, wantLimit: true},
-		{name: "analysis depth", engine: New(WithMaxParseDepth(2)), sql: "SELECT id FROM (SELECT id FROM (SELECT id FROM (SELECT 1 AS id) a) b) c", sentinel: dialectkit.ErrParseDepth, wantLimit: true},
-		{name: "expression depth", engine: New(WithMaxParseDepth(3)), sql: "SELECT ((((((1))))))", sentinel: dialectkit.ErrParseDepth, wantLimit: true},
+		{name: "token budget", engine: New(Options.WithMaxTokensPerStatement(3)), sql: "SELECT id FROM users WHERE id = 1", sentinel: dialectkit.ErrTokenBudget, wantLimit: true},
+		{name: "analysis depth", engine: New(Options.WithMaxParseDepth(2)), sql: "SELECT id FROM (SELECT id FROM (SELECT id FROM (SELECT 1 AS id) a) b) c", sentinel: dialectkit.ErrParseDepth, wantLimit: true},
+		{name: "expression depth", engine: New(Options.WithMaxParseDepth(3)), sql: "SELECT ((((((1))))))", sentinel: dialectkit.ErrParseDepth, wantLimit: true},
 		{name: "syntax error", engine: New(), sql: "SELECT id FROM users WHERE", sentinel: fault.ErrParse},
 	}
 
@@ -1903,7 +1899,7 @@ func TestWithInsertKeywordsOpensAnInsert(t *testing.T) {
 		message  string
 		inserted bool
 	}{
-		{name: "PostgreSQL has no UPSERT", options: nil, sql: "UPSERT INTO items (id) VALUES ($1)", message: "not a statement Seagull can analyse"},
+		{name: "PostgreSQL has no UPSERT", options: nil, sql: "UPSERT INTO items (id) VALUES ($1)", message: "not a statement that can be analysed"},
 		{name: "a registered word opens an INSERT", options: []Option{WithInsertKeywords("upsert")},
 			sql: "UPSERT INTO items (id) VALUES ($1) RETURNING id", inserted: true},
 		{name: "words from several options add up", options: []Option{WithInsertKeywords("REPLACE"), WithInsertKeywords("UPSERT")},
@@ -1938,7 +1934,7 @@ func TestTableValuedFunctionColumnsComeFromSetReturningFunctions(t *testing.T) {
 	t.Parallel()
 
 	pair := sqlmodel.NewSQLType(sqlmodel.TypeCategoryComposite, "record")
-	engine := New(WithExtraFunctions(func(builder *FunctionCatalogueBuilder) {
+	engine := New(Options.WithExtraFunctions(func(builder *FunctionCatalogueBuilder) {
 		pair.StructFields = []sqlmodel.StructField{
 			{Name: "first", SQLType: builder.Integer(), Positional: false},
 			{Name: "second", SQLType: builder.Text(), Positional: false},
@@ -2151,9 +2147,9 @@ func TestFunctionsInFromGiveTheColumnsOfTheirResult(t *testing.T) {
 
 func catalogueFunctionColumns(t *testing.T, engine *Dialect, catalogue *sqlmodel.Catalogue, name string) []ast.ScopedColumn {
 	t.Helper()
-	columns, err := engine.TableValuedFunctionColumnsFromCatalogue(t.Context(), catalogue, name)
+	shape, err := engine.TableValuedFunctionFromCatalogue(t.Context(), catalogue, name, nil)
 	require.NoError(t, err)
-	return columns
+	return shape.Columns
 }
 
 func TestEntryPointsReturnTheContextsCauseWhenItIsDoneBeforeTheyStart(t *testing.T) {
@@ -2172,7 +2168,7 @@ func TestEntryPointsReturnTheContextsCauseWhenItIsDoneBeforeTheyStart(t *testing
 			return err
 		}},
 		{name: "apply DDL", call: func(ctx context.Context) error {
-			_, err := engine.ApplyDDL(ctx, statements[0])
+			_, err := engine.ApplyDDL(ctx, nil, statements[0])
 			return err
 		}},
 		{name: "analyse query", call: func(ctx context.Context) error {
@@ -2227,12 +2223,26 @@ func TestParseStatementsStopsBetweenStatementsOnceTheContextIsDone(t *testing.T)
 	}
 }
 
+func countTokenReads(engine *Dialect) *int {
+	reads := 0
+	tokenise := engine.tokenise
+	engine.tokenise = func(input string, start, end int) func() (token, error) {
+		next := tokenise(input, start, end)
+		return func() (token, error) {
+			reads++
+			return next()
+		}
+	}
+	return &reads
+}
+
 func TestAHugeStatementCostsNoMoreThanItsTokenBudget(t *testing.T) {
 	const scriptBytes = 4 << 20
 	const allocationBudget = 200 << 20
 	row := "(1, 'value'), "
 	sql := "INSERT INTO t (id, name) VALUES " + strings.Repeat(row, scriptBytes/len(row)) + "(1, 'value')"
 	engine := New()
+	reads := countTokenReads(engine)
 
 	var before, after runtime.MemStats
 	runtime.GC()
@@ -2243,14 +2253,35 @@ func TestAHugeStatementCostsNoMoreThanItsTokenBudget(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, statements, 1)
 	assert.Less(t, after.TotalAlloc-before.TotalAlloc, uint64(allocationBudget))
-	mutation, err := engine.ApplyDDL(t.Context(), statements[0])
+	assert.Equal(t, dialectkit.DefaultMaxTokensPerStatement+1, *reads, "tokenising stops one token past the budget")
+	mutation, err := engine.ApplyDDL(t.Context(), nil, statements[0])
 	require.NoError(t, err, "a statement no DDL handler walks stays a no-op")
 	assert.Nil(t, mutation)
 	_, err = engine.AnalyseQuery(t.Context(), nil, statements[0])
 	require.ErrorIs(t, err, dialectkit.ErrTokenBudget)
-	scaling.Within(t, 100*time.Millisecond, func(ctx context.Context) {
-		_, _ = engine.ParseStatements(ctx, sql)
-	})
+}
+
+func TestAStatementWithinARaisedTokenBudgetIsReadToItsEnd(t *testing.T) {
+	t.Parallel()
+
+	sql := "INSERT INTO t (id, name) VALUES " + strings.Repeat("(1, 'value'), ", 4096) + "(1, 'value')"
+	tokens := 0
+	next := readStatementTokens(sql, 0, len(sql))
+	for {
+		current, err := next()
+		require.NoError(t, err)
+		tokens++
+		if current.Kind == tokenEOF {
+			break
+		}
+	}
+
+	engine := New(Options.WithMaxTokensPerStatement(tokens))
+	reads := countTokenReads(engine)
+	statements, err := engine.ParseStatements(t.Context(), sql)
+	require.NoError(t, err)
+	require.Len(t, statements, 1)
+	assert.Equal(t, tokens, *reads, "every token up to the end of input is read")
 }
 
 func TestWithStatementExtensionsLeavesOutANilExtension(t *testing.T) {
@@ -2321,15 +2352,15 @@ func TestEveryHookKindAsksTheMostRecentHookFirst(t *testing.T) {
 		return new(sqlmodel.NewSQLType(sqlmodel.TypeCategoryUnknown, name))
 	}
 	engine := New(
-		WithPromoteTypeHook(func(sqlmodel.SQLType, sqlmodel.SQLType) *sqlmodel.SQLType { return named("earlier") }),
-		WithPromoteTypeHook(func(left, _ sqlmodel.SQLType) *sqlmodel.SQLType {
+		Options.WithPromoteTypeHook(func(sqlmodel.SQLType, sqlmodel.SQLType) *sqlmodel.SQLType { return named("earlier") }),
+		Options.WithPromoteTypeHook(func(left, _ sqlmodel.SQLType) *sqlmodel.SQLType {
 			if left.Category == sqlmodel.TypeCategoryText {
 				return nil
 			}
 			return named("later")
 		}),
-		WithImplicitCastHook(func(sqlmodel.SQLType, sqlmodel.SQLType) *bool { return new(false) }),
-		WithImplicitCastHook(func(from, _ sqlmodel.SQLType) *bool {
+		Options.WithImplicitCastHook(func(sqlmodel.SQLType, sqlmodel.SQLType) *bool { return new(false) }),
+		Options.WithImplicitCastHook(func(from, _ sqlmodel.SQLType) *bool {
 			if from.Category == sqlmodel.TypeCategoryText {
 				return nil
 			}
@@ -2459,12 +2490,13 @@ func TestPostgresEngine_StatementExtension_DispatchProducesMutation(t *testing.T
 	require.NoError(t, err)
 	require.Len(t, statements, 1)
 
-	mutation, err := engine.ApplyDDL(t.Context(), statements[0])
+	mutation, err := engine.ApplyDDL(t.Context(), nil, statements[0])
 	require.NoError(t, err)
 	require.NotNil(t, mutation)
-	assert.Equal(t, ast.MutationCreateTable, mutation.Kind)
-	assert.Equal(t, "widgets", mutation.TableName)
-	assert.Equal(t, "true", mutation.EngineSpecific["FOOBAR"])
+	assert.Equal(t, ast.MutationCreateTable, mutation.Kind())
+	table := mutation.CreatedTable()
+	assert.Equal(t, "widgets", table.Table.Name)
+	assert.Equal(t, "true", table.EngineSpecific["FOOBAR"])
 }
 
 func TestPostgresEngine_StatementExtension_BuiltinPathUnchanged(t *testing.T) {
@@ -2476,12 +2508,13 @@ func TestPostgresEngine_StatementExtension_BuiltinPathUnchanged(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, statements, 1)
 
-	mutation, err := engine.ApplyDDL(t.Context(), statements[0])
+	mutation, err := engine.ApplyDDL(t.Context(), nil, statements[0])
 	require.NoError(t, err)
 	require.NotNil(t, mutation)
-	assert.Equal(t, ast.MutationCreateTable, mutation.Kind)
-	assert.Equal(t, "products", mutation.TableName)
-	assert.Empty(t, mutation.EngineSpecific["FOOBAR"], "built-in DDL should not pick up the extension's marker")
+	assert.Equal(t, ast.MutationCreateTable, mutation.Kind())
+	table := mutation.CreatedTable()
+	assert.Equal(t, "products", table.Table.Name)
+	assert.Empty(t, table.EngineSpecific["FOOBAR"], "built-in DDL should not pick up the extension's marker")
 }
 
 func TestPostgresEngine_StatementExtension_DeclinedKindFallsThrough(t *testing.T) {
@@ -2494,7 +2527,7 @@ func TestPostgresEngine_StatementExtension_DeclinedKindFallsThrough(t *testing.T
 	require.NoError(t, err)
 	require.Len(t, statements, 1)
 
-	mutation, err := engine.ApplyDDL(t.Context(), statements[0])
+	mutation, err := engine.ApplyDDL(t.Context(), nil, statements[0])
 	require.NoError(t, err)
 	assert.Nil(t, mutation)
 }
@@ -2513,7 +2546,7 @@ func TestPostgresEngine_StatementExtension_RejectsBuiltinKindMisuse(t *testing.T
 	assert.Equal(t, statementKindUnknown, raw.kind,
 		"extension returning a built-in kind must be rejected and fall through to unknown")
 
-	mutation, applyErr := engine.ApplyDDL(t.Context(), statements[0])
+	mutation, applyErr := engine.ApplyDDL(t.Context(), nil, statements[0])
 	require.NoError(t, applyErr)
 	assert.Nil(t, mutation, "unknown statement must produce no mutation")
 }
@@ -2521,15 +2554,15 @@ func TestPostgresEngine_StatementExtension_RejectsBuiltinKindMisuse(t *testing.T
 func TestPostgresEngine_PostParseHook_EnrichesExistingMutation(t *testing.T) {
 	t.Parallel()
 
-	tag := func(_ pgext.ParserContext, kind statementKind, mutation *ast.CatalogueMutation) error {
+	tag := func(_ pgext.ParserContext, kind statementKind, mutation *ast.SchemaChange) error {
 		if mutation == nil {
 			return nil
 		}
 		if kind == statementKindCreateTable {
-			if mutation.EngineSpecific == nil {
-				mutation.EngineSpecific = map[string]string{}
+			if mutation.CreatedTable().EngineSpecific == nil {
+				mutation.CreatedTable().EngineSpecific = map[string]string{}
 			}
-			mutation.EngineSpecific["TAGGED_BY_HOOK"] = "true"
+			mutation.CreatedTable().EngineSpecific["TAGGED_BY_HOOK"] = "true"
 		}
 		return nil
 	}
@@ -2539,21 +2572,21 @@ func TestPostgresEngine_PostParseHook_EnrichesExistingMutation(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, statements, 1)
 
-	mutation, err := engine.ApplyDDL(t.Context(), statements[0])
+	mutation, err := engine.ApplyDDL(t.Context(), nil, statements[0])
 	require.NoError(t, err)
 	require.NotNil(t, mutation)
-	assert.Equal(t, "true", mutation.EngineSpecific["TAGGED_BY_HOOK"], "post-parse hook should run after built-in handler")
+	assert.Equal(t, "true", mutation.CreatedTable().EngineSpecific["TAGGED_BY_HOOK"], "post-parse hook should run after built-in handler")
 }
 
 func TestPostgresEngine_PostParseHook_RunInRegistrationOrder(t *testing.T) {
 	t.Parallel()
 
 	order := []string{}
-	first := func(_ pgext.ParserContext, _ statementKind, _ *ast.CatalogueMutation) error {
+	first := func(_ pgext.ParserContext, _ statementKind, _ *ast.SchemaChange) error {
 		order = append(order, "first")
 		return nil
 	}
-	second := func(_ pgext.ParserContext, _ statementKind, _ *ast.CatalogueMutation) error {
+	second := func(_ pgext.ParserContext, _ statementKind, _ *ast.SchemaChange) error {
 		order = append(order, "second")
 		return nil
 	}
@@ -2564,7 +2597,7 @@ func TestPostgresEngine_PostParseHook_RunInRegistrationOrder(t *testing.T) {
 
 	statements, err := engine.ParseStatements(t.Context(), "CREATE TABLE x (id BIGINT)")
 	require.NoError(t, err)
-	_, err = engine.ApplyDDL(t.Context(), statements[0])
+	_, err = engine.ApplyDDL(t.Context(), nil, statements[0])
 	require.NoError(t, err)
 	assert.Equal(t, []string{"first", "second"}, order, "hooks should run in registration order")
 }
@@ -2573,7 +2606,7 @@ func TestPostgresEngine_PostParseHook_RanOnExtensionStatement(t *testing.T) {
 	t.Parallel()
 
 	hookSawExtensionKind := false
-	hook := func(_ pgext.ParserContext, kind statementKind, _ *ast.CatalogueMutation) error {
+	hook := func(_ pgext.ParserContext, kind statementKind, _ *ast.SchemaChange) error {
 		if kind == statementKindFoobar {
 			hookSawExtensionKind = true
 		}
@@ -2586,7 +2619,7 @@ func TestPostgresEngine_PostParseHook_RanOnExtensionStatement(t *testing.T) {
 
 	statements, err := engine.ParseStatements(t.Context(), "CREATE FOOBAR x")
 	require.NoError(t, err)
-	_, err = engine.ApplyDDL(t.Context(), statements[0])
+	_, err = engine.ApplyDDL(t.Context(), nil, statements[0])
 	require.NoError(t, err)
 	assert.True(t, hookSawExtensionKind, "post-parse hook must run for extension statements too")
 }
@@ -2604,21 +2637,22 @@ func TestPostgresEngine_StatementExtension_OverridesBuiltinClassification(t *tes
 	assert.Equal(t, statementKindOverridingSelect, raw.kind,
 		"extension classification must override built-in SELECT classification")
 
-	mutation, err := engine.ApplyDDL(t.Context(), statements[0])
+	mutation, err := engine.ApplyDDL(t.Context(), nil, statements[0])
 	require.NoError(t, err)
 	require.NotNil(t, mutation)
-	assert.Equal(t, "magic_target", mutation.TableName)
-	assert.Equal(t, "true", mutation.EngineSpecific["MAGIC"])
+	table := mutation.CreatedTable()
+	assert.Equal(t, "magic_target", table.Table.Name)
+	assert.Equal(t, "true", table.EngineSpecific["MAGIC"])
 }
 
 func TestPostgresEngine_PostParseHook_ErrorAbortsChain(t *testing.T) {
 	t.Parallel()
 
 	secondRan := false
-	failing := func(_ pgext.ParserContext, _ statementKind, _ *ast.CatalogueMutation) error {
+	failing := func(_ pgext.ParserContext, _ statementKind, _ *ast.SchemaChange) error {
 		return assert.AnError
 	}
-	tracking := func(_ pgext.ParserContext, _ statementKind, _ *ast.CatalogueMutation) error {
+	tracking := func(_ pgext.ParserContext, _ statementKind, _ *ast.SchemaChange) error {
 		secondRan = true
 		return nil
 	}
@@ -2629,7 +2663,7 @@ func TestPostgresEngine_PostParseHook_ErrorAbortsChain(t *testing.T) {
 
 	statements, err := engine.ParseStatements(t.Context(), "CREATE TABLE x (id BIGINT)")
 	require.NoError(t, err)
-	_, applyErr := engine.ApplyDDL(t.Context(), statements[0])
+	_, applyErr := engine.ApplyDDL(t.Context(), nil, statements[0])
 	require.Error(t, applyErr, "failing hook must abort the chain")
 	assert.False(t, secondRan, "subsequent hooks must not run after an error")
 }
@@ -2646,7 +2680,7 @@ func TestPostgresEngine_NoExtensions_BehavesLikeBaseline(t *testing.T) {
 	require.True(t, rawOk, "baseline statement must carry a *parsedStatement payload")
 	assert.Equal(t, statementKindUnknown, raw.kind)
 
-	mutation, err := engine.ApplyDDL(t.Context(), statements[0])
+	mutation, err := engine.ApplyDDL(t.Context(), nil, statements[0])
 	require.NoError(t, err)
 	assert.Nil(t, mutation)
 }
@@ -2658,7 +2692,7 @@ func TestPostgresEngine_StatementExtension_KeywordMismatchFailsApply(t *testing.
 	statements, err := engine.ParseStatements(t.Context(), "CREATE FOOBAR widgets")
 	require.NoError(t, err)
 
-	_, err = engine.ApplyDDL(t.Context(), statements[0])
+	_, err = engine.ApplyDDL(t.Context(), nil, statements[0])
 
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "expected keyword TABLE")
@@ -2715,11 +2749,11 @@ func TestTableValuedFunctionColumnsPassOverMissingCatalogueEntries(t *testing.T)
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
 
-			columns, err := New().TableValuedFunctionColumnsFromCatalogue(t.Context(), testCase.catalogue, "f")
+			shape, err := New().TableValuedFunctionFromCatalogue(t.Context(), testCase.catalogue, "f", nil)
 
 			require.NoError(t, err)
 			var names []string
-			for _, column := range columns {
+			for _, column := range shape.Columns {
 				names = append(names, column.Name)
 			}
 			assert.Equal(t, testCase.wantColumns, names)
@@ -2737,8 +2771,8 @@ func TestADialectWhoseBuiltinsDidNotDecodeReportsItWhenUsed(t *testing.T) {
 		engine *Dialect
 		name   string
 	}{
-		{name: "built-in signatures that did not decode", engine: newDialect(&settings{Name: "postgres"}, broken)},
-		{name: "a flavour's registration that reported a problem", engine: New(WithName("flavour"), WithExtraFunctions(reporting))},
+		{name: "built-in signatures that did not decode", engine: newDialect(&settings{Common: dialectkit.Common[*FunctionCatalogueBuilder]{Name: "postgres"}}, broken)},
+		{name: "a flavour's registration that reported a problem", engine: New(Options.WithName("flavour"), Options.WithExtraFunctions(reporting))},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -2748,7 +2782,7 @@ func TestADialectWhoseBuiltinsDidNotDecodeReportsItWhenUsed(t *testing.T) {
 			require.NoError(t, err)
 			require.Len(t, statements, 2)
 
-			_, applyErr := testCase.engine.ApplyDDL(t.Context(), statements[0])
+			_, applyErr := testCase.engine.ApplyDDL(t.Context(), nil, statements[0])
 			_, analyseErr := testCase.engine.AnalyseQuery(t.Context(), nil, statements[1])
 
 			require.ErrorIs(t, applyErr, decodeErr)
@@ -2769,8 +2803,8 @@ func TestADialectBuiltWholeReportsNoBuildError(t *testing.T) {
 func TestAFailingPostParseHookIsNamedInTheError(t *testing.T) {
 	t.Parallel()
 
-	passing := func(pgext.ParserContext, statementKind, *ast.CatalogueMutation) error { return nil }
-	failing := func(pgext.ParserContext, statementKind, *ast.CatalogueMutation) error { return assert.AnError }
+	passing := func(pgext.ParserContext, statementKind, *ast.SchemaChange) error { return nil }
+	failing := func(pgext.ParserContext, statementKind, *ast.SchemaChange) error { return assert.AnError }
 	testCases := []struct {
 		name    string
 		hooks   []pgext.PostParseHook
@@ -2839,7 +2873,7 @@ func TestWithExtraTypesTakesNamesDifferingInCaseInSortedOrder(t *testing.T) {
 			t.Parallel()
 
 			for range testCase.runs {
-				assert.Equal(t, "lower", New(WithExtraTypes(types)).NormaliseTypeName("money").EngineName)
+				assert.Equal(t, "lower", New(Options.WithExtraTypes(types)).NormaliseTypeName("money").EngineName)
 			}
 		})
 	}
@@ -2878,12 +2912,12 @@ func TestAStatementOverTheTokenBudgetIsCheckedWholeForAMissingSemicolon(t *testi
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
 
-			engine := New(WithMaxTokensPerStatement(30))
+			engine := New(Options.WithMaxTokensPerStatement(30))
 			statements, err := engine.ParseStatements(t.Context(), testCase.sql)
 			require.NoError(t, err)
 			require.Len(t, statements, 1)
 
-			_, err = engine.ApplyDDL(t.Context(), statements[0])
+			_, err = engine.ApplyDDL(t.Context(), nil, statements[0])
 			if testCase.wantErr == "" {
 				require.NoError(t, err)
 				return

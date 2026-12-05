@@ -46,7 +46,7 @@ func TestQueryReporterPlacesEachProblemWhereTheDialectRecordedIt(t *testing.T) {
 			t.Parallel()
 
 			reporter := newQueryReporter("items.sql", sql, 3)
-			reporter.add(testCase.span, diag.CodeUnknownColumn, diag.SeverityWarning, `unknown column "nmae"`, "name")
+			reporter.add(testCase.span, diag.CodeUnknownColumn, diag.SeverityWarning, `unknown column "nmae"`, "name", diag.Subject{})
 
 			diagnostics := reporter.finish()
 
@@ -80,7 +80,7 @@ func TestQueryReporterKeepsTheQueryCapOfProblems(t *testing.T) {
 				if index == testCase.problems-1 {
 					severity = diag.SeverityError
 				}
-				reporter.add(ast.Span{Start: 0, End: 6}, diag.CodeInsertShape, severity, "a problem", "")
+				reporter.add(ast.Span{Start: 0, End: 6}, diag.CodeInsertShape, severity, "a problem", "", diag.Subject{})
 			}
 
 			diagnostics := reporter.finish()

@@ -7,6 +7,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "signed_big",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "UInt64",
@@ -19,6 +26,13 @@
       },
       {
         "Name": "big_neg",
+        "Origin": {
+          "Column": "big_neg",
+          "Table": {
+            "Name": "signed_big",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "Int128",
@@ -30,6 +44,13 @@
       },
       {
         "Name": "huge_neg",
+        "Origin": {
+          "Column": "huge_neg",
+          "Table": {
+            "Name": "signed_big",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "Int256",
@@ -46,6 +67,13 @@
         "Kind": "none",
         "Name": "id",
         "Number": 1,
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "signed_big",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "UInt64",

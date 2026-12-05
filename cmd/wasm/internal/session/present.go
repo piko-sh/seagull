@@ -103,7 +103,7 @@ func diagnosticViews(files map[string]string, resolved *project, diagnostics []s
 	views := make([]DiagnosticView, 0, len(diagnostics))
 	for index := range diagnostics {
 		diagnostic := &diagnostics[index]
-		file := resolved.sourcePath(files, diagnostic.Filename)
+		file := resolved.sourcePath(diagnostic)
 		fileLines, cached := lines[file]
 		if !cached {
 			fileLines = strings.Split(files[file], "\n")

@@ -21,7 +21,9 @@ package emit
 import (
 	"seagull.sh/seagull/internal/diag"
 	"seagull.sh/seagull/internal/emit"
+	"seagull.sh/seagull/internal/gomodel"
 	"seagull.sh/seagull/internal/sqlmodel"
+	"seagull.sh/seagull/sdk/dialect"
 )
 
 const (
@@ -34,6 +36,19 @@ const (
 	// QueryCommandOne reads the first row. A zero-row result is an error unless the query
 	// sets Optional, which adds a boolean result indicating whether a row was found.
 	QueryCommandOne = sqlmodel.QueryCommandOne
+
+	// RowQuantifierNone is a SELECT with no quantifier.
+	RowQuantifierNone = sqlmodel.RowQuantifierNone
+
+	// RowQuantifierAll is SELECT ALL, which keeps duplicate rows as no quantifier does.
+	RowQuantifierAll = sqlmodel.RowQuantifierAll
+
+	// RowQuantifierDistinct is SELECT DISTINCT, which compares every result column.
+	RowQuantifierDistinct = sqlmodel.RowQuantifierDistinct
+
+	// RowQuantifierDistinctOn is SELECT DISTINCT ON (...), which keeps one row for each
+	// value of its keys.
+	RowQuantifierDistinctOn = sqlmodel.RowQuantifierDistinctOn
 
 	// QueryCommandMany returns a slice of rows.
 	QueryCommandMany = sqlmodel.QueryCommandMany
@@ -59,7 +74,7 @@ const (
 	// QueryCommandAsyncExec marks a fire-and-forget statement whose completion semantics are
 	// server-side asynchronous.
 	//
-	// ClickHouse ALTER UPDATE and ALTER DELETE are the canonical case: the server accepts
+	// ClickHouse ALTER UPDATE and ALTER DELETE are the canonical case. The server accepts
 	// the statement, queues a background mutation, and the client receives no rows-affected
 	// count. The emitted method returns (error) only and carries a doc comment explaining
 	// the asynchronous lifecycle so callers do not expect synchronous completion. A dialect
@@ -95,21 +110,27 @@ const (
 	//
 	// When Present, Children are the condition alone, the WHERE keyword preceding the
 	// segment as text. Otherwise the segment has no children and marks where a WHERE clause
-	// goes; code inserting one writes its own leading space.
+	// goes. Code inserting one writes its own leading space.
 	SegmentFilter = sqlmodel.SegmentFilter
 
 	// SegmentOrderBy is the ORDER BY clause, its keywords and modifiers included, as
-	// Children when Present; otherwise it has no children and marks where the clause goes.
+	// Children when Present. Otherwise it has no children and marks where the clause goes.
 	SegmentOrderBy = sqlmodel.SegmentOrderBy
 
 	// SegmentPagination is the LIMIT, OFFSET and FETCH clauses as written, keywords
-	// included, as Children when Present; otherwise it has no children and marks where they
+	// included, as Children when Present. Otherwise it has no children and marks where they
 	// go.
 	SegmentPagination = sqlmodel.SegmentPagination
 
 	// SegmentValuesRow is the single row of an INSERT ... VALUES with exactly one row, from
 	// its opening parenthesis through its closing one, as Children.
 	SegmentValuesRow = sqlmodel.SegmentValuesRow
+
+	// SegmentWrap encloses a derived query and writes its alias clause.
+	SegmentWrap = sqlmodel.SegmentWrap
+
+	// SegmentNativeJSON places an optional native JSON wire-format setting.
+	SegmentNativeJSON = sqlmodel.SegmentNativeJSON
 
 	// ParameterDirectiveNone marks parameters inferred without a sgl.param declaration and
 	// directive specs whose roles declare no parameter.
@@ -119,7 +140,7 @@ const (
 	ParameterDirectiveParam = sqlmodel.ParameterDirectiveParam
 
 	// ParameterDirectiveSortable defines a sortable input (dynamic ORDER BY) declared with
-	// the standalone sgl.sortable directive; it does not bind a placeholder.
+	// the standalone sgl.sortable directive. It does not bind a placeholder.
 	ParameterDirectiveSortable = sqlmodel.ParameterDirectiveSortable
 
 	// SeverityError marks a Problem that stops code generation for the package.
@@ -139,11 +160,11 @@ const (
 
 // The ports an emitter implements.
 type (
-	// EmitterPort is the port to implement for a new driver API: it turns analysed queries
+	// EmitterPort is the port to implement for a new driver API. It turns analysed queries
 	// into Go source written against that API.
 	//
 	// It has a single method, Emit, so the request can grow without breaking
-	// implementations: new inputs are added as fields of Request. Emit must not change the
+	// implementations. New inputs are added as fields of Request. Emit must not change the
 	// request, and its files must depend only on the request, not on the order of its
 	// queries. Each file has a plain name, unique in the package, starts with the style's
 	// header line and is formatted as gofmt would.
@@ -201,9 +222,9 @@ type (
 
 // What an emitter is given and what it returns.
 type (
-	// Request carries everything one emission needs: the package name, the catalogue, the
+	// Request carries everything one emission needs (the package name, the catalogue, the
 	// analysed queries, the type mapping, the dialect's facts, the style of the generated
-	// code and the naming plan. An emitter must not change it.
+	// code and the naming plan). An emitter must not change it.
 	Request = emit.Request
 
 	// Style controls the vocabulary and idioms of generated code.
@@ -214,54 +235,58 @@ type (
 	// seagull.JSONTags.
 	Style = emit.Style
 
-	// GeneratedFile is one generated source file: its name and its formatted content.
-	// EmitterPort.Emit returns one for each file of the package.
-	GeneratedFile = sqlmodel.GeneratedFile
+	// GeneratedFile is one generated source file, holding its name and its formatted
+	// content. EmitterPort.Emit returns one for each file of the package.
+	GeneratedFile = gomodel.GeneratedFile
 
 	// GoTypeResolver maps a SQL type to the Go type generated code uses for it.
 	// Request.Types holds the one the generator builds from the configured type overrides,
 	// type slots and defaults.
-	GoTypeResolver = sqlmodel.GoTypeResolver
+	GoTypeResolver = gomodel.GoTypeResolver
 
 	// GoType identifies a Go type by its import path and name, or describes a map, struct or
 	// generic instance built from other Go types. It is the same type as seagull.GoType.
-	GoType = sqlmodel.GoType
+	GoType = gomodel.GoType
 
 	// TypeSlot names the Go types one category of SQL values maps to.
 	//
 	// The zero value keeps the default for the slot. The root package exports it as
 	// seagull.Slot.
-	TypeSlot = sqlmodel.TypeSlot
+	TypeSlot = gomodel.TypeSlot
 
-	// TypeSlots names the Go types for the SQL values that have no single natural Go type,
-	// or whose natural type a driver cannot read: exact decimals, money, integers wider than
-	// 64 bits, JSON, intervals, IP addresses, enums, maps and structs.
+	// TypeSlots names the Go types for exact decimals, money, integers wider than 64 bits,
+	// JSON, intervals, IP addresses, enums, maps and structs, the SQL values that have no
+	// single natural Go type or whose natural type a driver cannot read.
 	//
 	// A zero slot keeps the default. A TypeDefaulterPort returns the slots its driver reads
 	// natively.
-	TypeSlots = sqlmodel.TypeSlots
+	TypeSlots = gomodel.TypeSlots
 )
 
 // The naming plan, which fixes every name the generated code declares.
 type (
-	// Naming is a package's naming plan: every name the generated code declares, and the
-	// qualifier of every package it imports, chosen once for the whole package so that no
-	// two collide and every emitter writes the same names.
+	// Naming is a package's naming plan, covering every name the generated code declares and
+	// the qualifier of every package it imports, chosen once for the whole package so that
+	// no two collide and every emitter writes the same names.
 	//
 	// The generator plans it before emission, after asking the emitter what it reserves (see
 	// ReserverPort), and passes it in Request.Naming. An emitter takes each name from the
-	// plan and never derives one itself; a name a slice holds no entry for is one the query
+	// plan and never derives one itself. A name a slice holds no entry for is one the query
 	// does not need. The zero Naming means no plan was made.
 	//
-	// The plan guarantees that the package-level names it chooses (SQL constants, types,
-	// variables, model and named types, enum constants) are unique among themselves and
-	// differ from every import qualifier and every declaration, method and file the emitter
-	// reserves; that a method argument or local it chooses differs from the emitter's locals
-	// and receiver, every import qualifier, every package-level name a method body may refer
-	// to and every other argument or local of the same method; and that the fields it
-	// chooses are unique within their struct. Every name is a valid Go identifier, and every
-	// exported name it chooses is exported. The plan is deterministic: the same request and
-	// reservation give the same plan whatever the order of the queries.
+	// The plan guarantees three things:
+	//
+	//   - The package-level names it chooses (SQL constants, types, variables, model and
+	//     named types, enum constants) are unique among themselves and differ from every
+	//     import qualifier and every declaration, method and file the emitter reserves.
+	//   - A method argument or local it chooses differs from the emitter's locals and
+	//     receiver, every import qualifier, every package-level name a method body may refer
+	//     to and every other argument or local of the same method.
+	//   - The fields it chooses are unique within their struct.
+	//
+	// Every name is a valid Go identifier, and every exported name it chooses is exported.
+	// The plan is deterministic, so the same request and reservation give the same plan
+	// whatever the order of the queries.
 	Naming = emit.Naming
 
 	// QueryNaming holds the names one query's generated code declares and uses.
@@ -281,7 +306,7 @@ type (
 	//
 	// It reserves every name the emitter may write, not only those one package needs, so the
 	// plan for a package does not depend on which helper files it gets. A ReserverPort
-	// returns one; emit_kit.DefaultReservation is the one an emitter without it gets.
+	// returns one, and emit_kit.DefaultReservation is the one an emitter without it gets.
 	Reservation = emit.Reservation
 )
 
@@ -294,6 +319,9 @@ type (
 	// QueryParameter is a fully typed query parameter.
 	QueryParameter = sqlmodel.QueryParameter
 
+	// ColumnOrigin identifies the catalogue column whose value a projection carries.
+	ColumnOrigin = sqlmodel.ColumnOrigin
+
 	// OutputColumn is a fully typed output column.
 	OutputColumn = sqlmodel.OutputColumn
 
@@ -304,10 +332,17 @@ type (
 	// that rewrites a column in the select list must leave meaning the same.
 	ResultShape = sqlmodel.ResultShape
 
-	// SQLTemplate is a query's executable SQL as segments: text as written, and the parts
-	// code generation renders per driver, which are the placeholders, slice lists, output
-	// columns and the places a dynamic query edits. Rendering it in a dialect's placeholder
-	// form gives driver-correct SQL; see emit_kit.Render.
+	// GroupedProjection reads native grouped rows before a driver converts their output.
+	GroupedProjection = sqlmodel.GroupedProjection
+
+	// RowShape describes how grouping, quantifiers and other SQL operations determine the
+	// rows a query returns.
+	RowShape = sqlmodel.RowShape
+
+	// SQLTemplate is a query's executable SQL as segments, made of text as written and the
+	// parts code generation renders per driver (the placeholders, slice lists, output
+	// columns and the places a dynamic query edits). Rendering it in a dialect's placeholder
+	// form with emit_kit.Render gives driver-correct SQL.
 	//
 	// The analyser builds it from the statement's spans. Statements before the query's own
 	// stay as text, and directive comment lines are left out. The zero template holds no
@@ -316,13 +351,16 @@ type (
 
 	// SQLSegment is one part of a SQLTemplate.
 	//
-	// Which fields it uses depends on its Kind; see the SQLSegmentKind constants. A field a
+	// Which fields it uses depends on its Kind. See the SQLSegmentKind constants. A field a
 	// kind does not use is zero.
 	SQLSegment = sqlmodel.SQLSegment
 )
 
 // QueryCommand specifies the execution pattern for a query.
 type QueryCommand = sqlmodel.QueryCommand
+
+// RowQuantifier is the quantifier a query writes after SELECT.
+type RowQuantifier = sqlmodel.RowQuantifier
 
 // SQLSegmentKind says what one segment of a SQLTemplate holds.
 type SQLSegmentKind = sqlmodel.SQLSegmentKind
@@ -343,9 +381,40 @@ type ParameterDirectiveKind = sqlmodel.ParameterDirectiveKind
 // emission.
 type Problem = emit.Problem
 
-// ErrorSeverity is how serious a Problem is: SeverityError, SeverityWarning or
+// ErrorSeverity is how serious a Problem is, one of SeverityError, SeverityWarning or
 // SeverityHint.
 //
-// It travels in JSON and other text encodings by name: error, warning or hint. It is the
-// same type as seagull.ErrorSeverity.
+// It travels in JSON and other text encodings by name, as error, warning or hint. It is
+// the same type as seagull.ErrorSeverity.
 type ErrorSeverity = diag.ErrorSeverity
+
+// ColumnOverride returns the explicit Go destination of a schema column.
+//
+// Takes types (GoTypeResolver) which resolves explicit Go destinations.
+// Takes column (*dialect.Column) which supplies the schema column.
+//
+// Returns *GoType which is the destination, or nil if no override resolves.
+func ColumnOverride(types GoTypeResolver, column *dialect.Column) *GoType {
+	return gomodel.ColumnOverride(types, column)
+}
+
+// OutputOverride returns the explicit Go destination of an output column.
+//
+// Takes types (GoTypeResolver) which resolves explicit Go destinations.
+// Takes column (*OutputColumn) which supplies the result column.
+//
+// Returns *GoType which is the destination, or nil if no override resolves.
+func OutputOverride(types GoTypeResolver, column *OutputColumn) *GoType {
+	return gomodel.OutputOverride(types, column)
+}
+
+// ParameterOverride returns the explicit Go destination of a bind parameter.
+//
+// Takes types (GoTypeResolver) which resolves explicit Go destinations.
+// Takes parameter (*QueryParameter) which supplies the bind parameter.
+//
+// Returns *GoType which is the destination, or nil if no override resolves. For a list
+// parameter the destination describes one element.
+func ParameterOverride(types GoTypeResolver, parameter *QueryParameter) *GoType {
+	return gomodel.ParameterOverride(types, parameter)
+}

@@ -14,6 +14,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "events",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int8",
@@ -25,6 +32,13 @@
       },
       {
         "Name": "slug",
+        "Origin": {
+          "Column": "slug",
+          "Table": {
+            "Name": "events",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "varchar"
@@ -40,6 +54,13 @@
         "Kind": "none",
         "Name": "slug",
         "Number": 1,
+        "Origin": {
+          "Column": "slug",
+          "Table": {
+            "Name": "events",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "varchar"
@@ -51,6 +72,13 @@
         "Name": "payload",
         "Nullable": true,
         "Number": 2,
+        "Origin": {
+          "Column": "payload",
+          "Table": {
+            "Name": "events",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "varchar"
@@ -75,6 +103,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "events",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int8",
@@ -86,6 +121,13 @@
       },
       {
         "Name": "slug",
+        "Origin": {
+          "Column": "slug",
+          "Table": {
+            "Name": "events",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "varchar"
@@ -97,6 +139,13 @@
       {
         "Name": "payload",
         "Nullable": true,
+        "Origin": {
+          "Column": "payload",
+          "Table": {
+            "Name": "events",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "varchar"
@@ -112,6 +161,13 @@
         "Kind": "none",
         "Name": "slug",
         "Number": 1,
+        "Origin": {
+          "Column": "slug",
+          "Table": {
+            "Name": "events",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "varchar"
@@ -123,6 +179,13 @@
         "Name": "payload",
         "Nullable": true,
         "Number": 2,
+        "Origin": {
+          "Column": "payload",
+          "Table": {
+            "Name": "events",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "varchar"
@@ -134,6 +197,13 @@
         "Name": "payload_2",
         "Nullable": true,
         "Number": 3,
+        "Origin": {
+          "Column": "payload",
+          "Table": {
+            "Name": "events",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "varchar"

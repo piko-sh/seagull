@@ -27,10 +27,9 @@ func main() {
 	conn.SetMaxOpenConns(1)
 
 	ctx := context.Background()
-	for _, statement := range []string{
-		`CREATE TABLE events (id INTEGER PRIMARY KEY, created_at DATETIME NOT NULL, label TEXT NOT NULL)`,
+	for _, statement := range append(caseMigrations,
 		`INSERT INTO events (id, created_at, label) VALUES (1, '2024-05-06 07:08:09', '2024-05-06 07:08:09'), (2, '2025-01-02 03:04:05', '2025-01-02 03:04:05')`,
-	} {
+	) {
 		if _, err := conn.ExecContext(ctx, statement); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)

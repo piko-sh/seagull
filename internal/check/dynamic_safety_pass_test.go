@@ -148,10 +148,9 @@ func TestBaseQueryShapeDiagnostics(t *testing.T) {
 	}
 
 	tests := []struct {
-		name         string
-		query        *sqlmodel.AnalysedQuery
-		want         []expected
-		countWrapped bool
+		name  string
+		query *sqlmodel.AnalysedQuery
+		want  []expected
 	}{
 		{
 			name: "no_where_no_terminator",
@@ -196,20 +195,22 @@ func TestBaseQueryShapeDiagnostics(t *testing.T) {
 		{
 			name: "count_wrapped_emits_hint",
 			query: &sqlmodel.AnalysedQuery{
-				SQL:  "SELECT DISTINCT category FROM posts",
-				Line: 1,
+				SQL:           "SELECT DISTINCT category FROM posts",
+				Line:          1,
+				CountTemplate: &sqlmodel.SQLTemplate{},
+				RowShape:      sqlmodel.RowShape{Quantifier: sqlmodel.RowQuantifierDistinct},
 			},
-			countWrapped: true,
-			want:         []expected{{diag.CodeCountSemanticsWrapped, diag.SeverityHint}},
+			want: []expected{{diag.CodeCountSemanticsWrapped, diag.SeverityHint}},
 		},
 		{
 			name: "both hints in order",
 			query: &sqlmodel.AnalysedQuery{
-				SQL:      "SELECT DISTINCT category FROM posts WHERE id = 1;",
-				Template: filterTemplate(true),
-				Line:     1,
+				SQL:           "SELECT DISTINCT category FROM posts WHERE id = 1;",
+				Template:      filterTemplate(true),
+				Line:          1,
+				CountTemplate: &sqlmodel.SQLTemplate{},
+				RowShape:      sqlmodel.RowShape{Quantifier: sqlmodel.RowQuantifierDistinct},
 			},
-			countWrapped: true,
 			want: []expected{
 				{diag.CodeRuntimeBuilderBaseHasWhere, diag.SeverityHint},
 				{diag.CodeCountSemanticsWrapped, diag.SeverityHint},
@@ -228,9 +229,8 @@ func TestBaseQueryShapeDiagnostics(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
 			subject := &DiagnosticContext{
-				Filename:     "test.sql",
-				Query:        testCase.query,
-				CountWrapped: testCase.countWrapped,
+				Filename: "test.sql",
+				Query:    testCase.query,
 			}
 			diagnostics := baseQueryShapeDiagnostics(subject)
 			require.Len(t, diagnostics, len(testCase.want))

@@ -2,6 +2,10 @@
   {
     "Command": "many",
     "Filename": "spines.sql",
+    "GroupedProjection": {
+      "Qualifier": "result_rows",
+      "Rows": "SELECT ⟨star 0=result_rows.day 1=result_rows.signups:result_rows.*⟩ FROM ⟨wrap AS result_rows(\"day\", \"signups\"):SELECT day::date AS day, count(s.id) AS signups\\nFROM generate_series('2024-01-01'::timestamptz, '2024-01-03'::timestamptz, interval '1 day') AS day\\nLEFT JOIN signups s ON s.created_at \u003e= day AND s.created_at \u003c day + interval '1 day'\\nGROUP BY day\\nORDER BY day⟩ ⟨order:ORDER BY result_rows.\"day\"⟩;"
+    },
     "Line": 1,
     "Name": "DailySpine",
     "OutputColumns": [
@@ -24,9 +28,16 @@
     ],
     "ReadOnly": true,
     "ResultShape": {
+      "Grouped": [
+        0
+      ],
       "Named": [
         0
       ]
+    },
+    "RowShape": {
+      "Grouped": true,
+      "ItemsShapeRows": true
     },
     "SQL": "-- sgl.query(name: DailySpine, command: many)\nSELECT day::date AS day, count(s.id) AS signups\nFROM generate_series('2024-01-01'::timestamptz, '2024-01-03'::timestamptz, interval '1 day') AS day\nLEFT JOIN signups s ON s.created_at \u003e= day AND s.created_at \u003c day + interval '1 day'\nGROUP BY day\nORDER BY day;",
     "Template": "SELECT ⟨c0 aliased:day::date⟩ AS day, ⟨c1 aliased:count(s.id)⟩ AS signups\\nFROM generate_series('2024-01-01'::timestamptz, '2024-01-03'::timestamptz, interval '1 day') AS day\\nLEFT JOIN signups s ON s.created_at \u003e= day AND s.created_at \u003c day + interval '1 day'\\nGROUP BY day\\nORDER BY day;"
@@ -137,6 +148,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "signups",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int4",

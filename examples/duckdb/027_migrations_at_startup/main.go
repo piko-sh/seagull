@@ -21,7 +21,7 @@
 // starts, then uses the schema they built.
 //
 // Run it with `go run .` for an in-memory database, or `go run . -db harbour.duckdb` to
-// keep the database in a file; a second run against the same file finds nothing to
+// keep the database in a file. A second run against the same file finds nothing to
 // migrate.
 package main
 

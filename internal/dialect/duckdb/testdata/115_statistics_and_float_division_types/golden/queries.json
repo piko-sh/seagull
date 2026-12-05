@@ -1,0 +1,103 @@
+[
+  {
+    "Command": "one",
+    "Filename": "readings.sql",
+    "Line": 1,
+    "Name": "ReadingSpread",
+    "OutputColumns": [
+      {
+        "Name": "id_spread",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "float",
+          "EngineName": "float8",
+          "Width": 64
+        }
+      },
+      {
+        "Name": "amount_spread",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "float",
+          "EngineName": "float8",
+          "Width": 64
+        }
+      },
+      {
+        "Name": "id_variance",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "float",
+          "EngineName": "float8",
+          "Width": 64
+        }
+      },
+      {
+        "Name": "amount_variance",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "float",
+          "EngineName": "float8",
+          "Width": 64
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "RowShape": {
+      "ItemsShapeRows": true
+    },
+    "SQL": "-- sgl.query(name: ReadingSpread, command: one)\nSELECT stddev(id) AS id_spread, stddev(amount) AS amount_spread, variance(id) AS id_variance, var_pop(amount) AS amount_variance FROM readings;",
+    "Template": "SELECT ⟨c0 aliased:stddev(id)⟩ AS id_spread, ⟨c1 aliased:stddev(amount)⟩ AS amount_spread, ⟨c2 aliased:variance(id)⟩ AS id_variance, ⟨c3 aliased:var_pop(amount)⟩ AS amount_variance FROM readings;"
+  },
+  {
+    "Command": "many",
+    "Filename": "readings.sql",
+    "Line": 4,
+    "Name": "ReadingRatios",
+    "OutputColumns": [
+      {
+        "Name": "halved",
+        "SQLType": {
+          "Category": "float",
+          "EngineName": "float4",
+          "Width": 32
+        }
+      },
+      {
+        "Name": "per_amount",
+        "SQLType": {
+          "Category": "float",
+          "EngineName": "float4",
+          "Width": 32
+        }
+      },
+      {
+        "Name": "per_precise",
+        "SQLType": {
+          "Category": "float",
+          "EngineName": "float8",
+          "Width": 64
+        }
+      },
+      {
+        "Name": "halved_id",
+        "SQLType": {
+          "Category": "float",
+          "EngineName": "float8",
+          "Width": 64
+        }
+      },
+      {
+        "Name": "halved_amount",
+        "SQLType": {
+          "Category": "float",
+          "EngineName": "float8",
+          "Width": 64
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: ReadingRatios, command: many)\nSELECT approximate / 2 AS halved, approximate / amount AS per_amount, approximate / precise AS per_precise, id / 2 AS halved_id, amount / 2 AS halved_amount FROM readings;",
+    "Template": "SELECT ⟨c0 aliased:approximate / 2⟩ AS halved, ⟨c1 aliased:approximate / amount⟩ AS per_amount, ⟨c2 aliased:approximate / precise⟩ AS per_precise, ⟨c3 aliased:id / 2⟩ AS halved_id, ⟨c4 aliased:amount / 2⟩ AS halved_amount FROM readings;"
+  }
+]

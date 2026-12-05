@@ -27,6 +27,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+	"seagull.sh/seagull/internal/testkit/engineprofile"
 	"seagull.sh/seagull/internal/testkit/fuzzschema"
 )
 
@@ -131,7 +132,7 @@ func (live *historyLive) observeMySQL(ctx context.Context, t *testing.T) {
 			var columnName, dataType, columnType, nullable, hasDefault, defaultText, generation string
 			historyFields(t, column, &columnName, &dataType, &columnType, &nullable, &hasDefault, &defaultText, &generation)
 
-			defaulted := historyBool(hasDefault) && (live.engine != engineMariaDB || defaultText != "NULL")
+			defaulted := historyBool(hasDefault) && (live.engine != engineprofile.MariaDB || defaultText != "NULL")
 			relation.Columns = append(relation.Columns, fuzzschema.Column{Name: columnName, Family: mysqlHistoryFamily(dataType, columnType),
 				Nullable: nullable == "YES", Default: defaulted && generation == "", Generated: generation != ""})
 		}
@@ -263,13 +264,13 @@ func observeHistory(ctx context.Context, t *testing.T, database *sql.DB, engine,
 	live := &historyLive{database: database, engine: engine,
 		schema: fuzzschema.Schema{Enums: map[string][]string{}, Relations: nil, Sequences: nil}}
 	switch {
-	case isPostgresFamily(engine):
+	case engineprofile.InFamily(engine, engineprofile.Postgres):
 		live.observePostgres(ctx, t, namespace)
-	case engine == engineMySQL || engine == engineMariaDB:
+	case engine == engineprofile.MySQL || engine == engineprofile.MariaDB:
 		live.observeMySQL(ctx, t)
-	case engine == engineSQLite:
+	case engine == engineprofile.SQLite:
 		live.observeSQLite(ctx, t)
-	case engine == engineDuckDB:
+	case engine == engineprofile.DuckDB:
 		live.observeDuckDB(ctx, t, namespace)
 	default:
 		live.observeClickHouse(ctx, t)

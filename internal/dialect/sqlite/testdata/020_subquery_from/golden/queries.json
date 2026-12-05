@@ -7,6 +7,13 @@
     "OutputColumns": [
       {
         "Name": "customer_id",
+        "Origin": {
+          "Column": "customer_id",
+          "Table": {
+            "Name": "orders",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "integer",
@@ -33,6 +40,13 @@
         "Kind": "none",
         "Name": "status",
         "Number": 1,
+        "Origin": {
+          "Column": "status",
+          "Table": {
+            "Name": "orders",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"

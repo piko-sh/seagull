@@ -7,6 +7,13 @@
     "OutputColumns": [
       {
         "Name": "region",
+        "Origin": {
+          "Column": "region",
+          "Table": {
+            "Name": "sales",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "String"
@@ -17,6 +24,13 @@
       },
       {
         "Name": "city",
+        "Origin": {
+          "Column": "city",
+          "Table": {
+            "Name": "sales",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "String"
@@ -52,6 +66,10 @@
         1
       ]
     },
+    "RowShape": {
+      "Grouped": true,
+      "ItemsShapeRows": true
+    },
     "SQL": "-- sgl.query(name: RevenueRollup, command: many)\nSELECT region, city, grouping(region, city) AS level, sum(amount) AS revenue\nFROM sales\nGROUP BY ROLLUP(region, city)\nORDER BY level, region, city;",
     "Template": "SELECT ⟨c0:region⟩, ⟨c1:city⟩, ⟨c2 aliased:grouping(region, city)⟩ AS level, ⟨c3 aliased:sum(amount)⟩ AS revenue\\nFROM sales\\nGROUP BY ROLLUP(region, city)\\nORDER BY level, region, city;"
   },
@@ -63,6 +81,13 @@
     "OutputColumns": [
       {
         "Name": "region",
+        "Origin": {
+          "Column": "region",
+          "Table": {
+            "Name": "sales",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "String"
@@ -73,6 +98,13 @@
       },
       {
         "Name": "city",
+        "Origin": {
+          "Column": "city",
+          "Table": {
+            "Name": "sales",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "String"
@@ -98,6 +130,10 @@
         1
       ]
     },
+    "RowShape": {
+      "Grouped": true,
+      "ItemsShapeRows": true
+    },
     "SQL": "-- sgl.query(name: RevenueCube, command: many)\nSELECT region, city, sum(amount) AS revenue\nFROM sales\nGROUP BY region, city WITH CUBE\nORDER BY region, city;",
     "Template": "SELECT ⟨c0:region⟩, ⟨c1:city⟩, ⟨c2 aliased:sum(amount)⟩ AS revenue\\nFROM sales\\nGROUP BY region, city WITH CUBE\\nORDER BY region, city;"
   },
@@ -109,6 +145,13 @@
     "OutputColumns": [
       {
         "Name": "region",
+        "Origin": {
+          "Column": "region",
+          "Table": {
+            "Name": "sales",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "String"
@@ -119,6 +162,13 @@
       },
       {
         "Name": "city",
+        "Origin": {
+          "Column": "city",
+          "Table": {
+            "Name": "sales",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "String"
@@ -143,6 +193,10 @@
         0,
         1
       ]
+    },
+    "RowShape": {
+      "Grouped": true,
+      "ItemsShapeRows": true
     },
     "SQL": "-- sgl.query(name: RevenueSets, command: many)\nSELECT region, city, sum(amount) AS revenue\nFROM sales\nGROUP BY GROUPING SETS ((region, city), (region), ())\nORDER BY region, city;",
     "Template": "SELECT ⟨c0:region⟩, ⟨c1:city⟩, ⟨c2 aliased:sum(amount)⟩ AS revenue\\nFROM sales\\nGROUP BY GROUPING SETS ((region, city), (region), ())\\nORDER BY region, city;"
@@ -156,6 +210,13 @@
       {
         "Name": "region",
         "Nullable": true,
+        "Origin": {
+          "Column": "region",
+          "Table": {
+            "Name": "sales",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "String"
@@ -179,6 +240,10 @@
       "Named": [
         0
       ]
+    },
+    "RowShape": {
+      "Grouped": true,
+      "ItemsShapeRows": true
     },
     "SQL": "-- sgl.query(name: RevenueRollupWithNulls, command: many)\nSELECT region, sum(amount) AS revenue\nFROM sales\nGROUP BY region WITH ROLLUP\nORDER BY region\nSETTINGS group_by_use_nulls = 1;",
     "Template": "SELECT ⟨c0:region⟩, ⟨c1 aliased:sum(amount)⟩ AS revenue\\nFROM sales\\nGROUP BY region WITH ROLLUP\\nORDER BY region\\nSETTINGS group_by_use_nulls = 1;"

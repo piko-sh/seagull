@@ -25,20 +25,37 @@ import (
 	"log/slog"
 	"time"
 
+	"seagull.sh/seagull/internal/fault"
 	"seagull.sh/seagull/internal/migrate"
 	"seagull.sh/seagull/internal/migrate/sqlexec"
+	"seagull.sh/seagull/internal/migrate/sqlexec/backendspec"
 	"seagull.sh/seagull/internal/observe"
 	"seagull.sh/seagull/internal/sqllex"
 )
 
 const (
+	// PostgreSQLAdvisory acquires the PostgreSQL session advisory lock.
+	PostgreSQLAdvisory = backendspec.PostgreSQLAdvisory
+
+	// PostgreSQLTable holds a row lock in a dedicated PostgreSQL transaction.
+	PostgreSQLTable = backendspec.PostgreSQLTable
+
+	// MySQLAdvisory polls a named MySQL session lock.
+	MySQLAdvisory = backendspec.MySQLAdvisory
+
+	// CockroachDBTable holds a durable descriptor-addressed row lock.
+	CockroachDBTable = backendspec.CockroachDBTable
+
+	// DefaultNamespace is the prefix used for migration and seed bookkeeping tables.
+	DefaultNamespace = sqlexec.DefaultNamespace
+
 	// MigrationDirectionUp marks a migration file that applies its version.
 	MigrationDirectionUp = migrate.MigrationDirectionUp
 
 	// MigrationDirectionDown marks a migration file that reverts its version.
 	MigrationDirectionDown = migrate.MigrationDirectionDown
 
-	// LockAdvisory holds a session-level advisory lock for the run: pg_advisory_lock on
+	// LockAdvisory holds a session-level advisory lock for the run, pg_advisory_lock on
 	// PostgreSQL and GET_LOCK on MySQL. It is the default of migrate_backend_postgres.New,
 	// migrate_backend_timescaledb.New and migrate_backend_mysql.New.
 	LockAdvisory = sqlexec.LockAdvisory
@@ -52,11 +69,15 @@ const (
 	LockTable = sqlexec.LockTable
 
 	// LockNone takes no lock, so concurrent runs must be coordinated outside the migrator.
-	// It is the only mode the SQLite, ClickHouse and DuckDB backends offer.
+	// It is the only mode the ClickHouse backend offers, and SQLite and DuckDB also accept
+	// it in place of their lease.
 	LockNone = sqlexec.LockNone
 
 	// LockLease holds a lease row in a lock table, renewed while the run lasts and taken
 	// over once it expires. It is the default for SQLite and DuckDB.
+	//
+	// A run whose lease is taken over, or has expired and cannot be renewed, stops with
+	// ErrLockLost.
 	LockLease = sqlexec.LockLease
 
 	// DefaultTerminator is the statement terminator used when Rules.Terminator is empty.
@@ -99,7 +120,7 @@ const (
 	// EscapeDoubled escapes the closing quote by doubling it, as standard SQL does. It is
 	// the zero value.
 	//
-	// For example:
+	// For example, the following is one string.
 	//
 	// 	'it''s'
 	EscapeDoubled = sqllex.EscapeDoubled
@@ -108,7 +129,7 @@ const (
 	// token. A doubled quote closes the token and opens a new one.
 	EscapeBackslash = sqllex.EscapeBackslash
 
-	// EscapeDoubledOrBackslash accepts both forms: a doubled quote and a backslash escape.
+	// EscapeDoubledOrBackslash accepts both forms, a doubled quote and a backslash escape.
 	EscapeDoubledOrBackslash = sqllex.EscapeDoubledOrBackslash
 
 	// DoubleQuoteIdentifier reads "..." as a quoted identifier, as standard SQL does. It is
@@ -124,13 +145,16 @@ var (
 	// process already holds the migration lock.
 	ErrLockNotAcquired = migrate.ErrLockNotAcquired
 
-	// ErrLockTimeout is the cause of a lock acquisition that WithLockTimeout cut short: the
-	// lock was still held elsewhere when the timeout passed. The acquisition error wraps it.
+	// ErrLockTimeout is the cause of a lock acquisition that WithLockTimeout cut short
+	// because the lock was still held elsewhere when the timeout passed. The acquisition
+	// error wraps it.
 	ErrLockTimeout = migrate.ErrLockTimeout
 
-	// ErrLockLost is returned when the transaction that holds a table lock has ended while a
-	// run still needs the lock, as when the server ended its idle session. Another process
-	// may hold the lock by then, so the run stops before its next migration or seed.
+	// ErrLockLost reports that the run has lost its table lock or lease.
+	//
+	// If the lock transaction ends or an expired lease cannot be renewed, the run stops
+	// before the next migration or seed. Lease takeover also cancels the migration or seed
+	// currently running.
 	ErrLockLost = sqlexec.ErrLockLost
 
 	// ErrDirtyRollback is returned by the Migrator's Down and DownTo while the history holds
@@ -146,13 +170,13 @@ var (
 	// was to resume it, or reseed.
 	ErrSeedChangedSinceInterrupted = migrate.ErrSeedChangedSinceInterrupted
 
-	// ErrTransactionControl is returned when a migration writes BEGIN, COMMIT, ROLLBACK or
-	// another statement that controls a transaction, which the runner owns.
+	// ErrTransactionControl is returned when a migration or seed writes BEGIN, COMMIT,
+	// ROLLBACK or another statement that controls a transaction, which the runner owns.
 	ErrTransactionControl = migrate.ErrTransactionControl
 
-	// ErrSettingInsideTransaction is returned when a migration that runs in a transaction
-	// changes, between other statements, a session setting the engine ignores inside a
-	// transaction, such as SQLite's PRAGMA foreign_keys.
+	// ErrSettingInsideTransaction is returned when a migration or seed that runs in a
+	// transaction changes, between other statements, a session setting the engine ignores
+	// inside a transaction, such as SQLite's PRAGMA foreign_keys.
 	ErrSettingInsideTransaction = migrate.ErrSettingInsideTransaction
 
 	// ErrRepairOutOfDate is returned by the Migrator's Repair when the history no longer
@@ -177,8 +201,8 @@ type (
 	// ExecutorPort. Build one with NewMigrator, or with NewMigratorFor over an ExecutorPort
 	// of your own.
 	//
-	// It is safe for concurrent use: its calls run one at a time in the process, and the
-	// coordination across processes depends on the ExecutorPort's lock implementation.
+	// It is safe for concurrent use because its calls run one at a time in the process, and
+	// the coordination across processes depends on the ExecutorPort's lock implementation.
 	Migrator = migrate.Migrator
 
 	// Seeder applies, inspects and re-applies seed files through a SeedExecutorPort. Build
@@ -187,8 +211,9 @@ type (
 	// Seeds are forward-only SQL files intended to run after migrations. Applied seeds are
 	// recorded in a history table and skipped on subsequent Apply calls.
 	//
-	// A Seeder is safe for concurrent use: its calls run one at a time in the process, and
-	// coordination across processes depends on the SeedExecutorPort's lock implementation.
+	// A Seeder is safe for concurrent use because its calls run one at a time in the
+	// process, and coordination across processes depends on the SeedExecutorPort's lock
+	// implementation.
 	Seeder = migrate.Seeder
 
 	// Option configures a Migrator or a Seeder. Options that concern only migrations, such
@@ -204,28 +229,29 @@ type (
 	SeedStatus = migrate.SeedStatus
 
 	// RepairPlan describes what the Migrator's Repair would change, as its PlanRepair read
-	// it: the applied migrations whose files no longer match their recorded checksums, and
-	// the dirty migrations that wait for someone to say which of their statements ran.
+	// it. It lists the applied migrations whose files no longer match their recorded
+	// checksums, and the dirty migrations that wait for someone to say which of their
+	// statements ran.
+	//
 	// Repair applies a plan only while the history still matches it.
 	RepairPlan = migrate.RepairPlan
 
 	// DirtyMigration is a migration whose interrupted run left it dirty.
 	DirtyMigration = migrate.DirtyMigration
 
-	// RepairOptions says which repair to apply: the reviewed RepairPlan and, for each dirty
-	// migration to resolve, how many of its statements ran.
+	// RepairOptions says which repair to apply, giving the reviewed RepairPlan and, for each
+	// dirty migration to resolve, how many of its statements ran.
 	RepairOptions = migrate.RepairOptions
 
 	// RepairResult reports what the Migrator's Repair changed.
 	RepairResult = migrate.RepairResult
 
-	// MigrationHookContext is what a hook registered with WithBeforeMigration or
-	// WithAfterMigration is told about the migration it runs for: its name, version and
-	// direction.
+	// MigrationHookContext tells a hook registered with WithBeforeMigration or
+	// WithAfterMigration the name, version and direction of the migration it runs for.
 	MigrationHookContext = migrate.MigrationHookContext
 
-	// MigrationRunHookContext is what a hook registered with WithBeforeRun or WithAfterRun
-	// is told about the run: the pending versions, how many there are and the direction.
+	// MigrationRunHookContext tells a hook registered with WithBeforeRun or WithAfterRun the
+	// run's pending versions, how many there are and the direction.
 	MigrationRunHookContext = migrate.MigrationRunHookContext
 )
 
@@ -261,7 +287,7 @@ func NewMigrator(database *sql.DB, backend Backend, files fs.FS, directory strin
 // Returns error which wraps seagull.ErrInvalidConfig when the executor or files are nil,
 // the directory is not a valid path, or an option is invalid.
 func NewMigratorFor(executor ExecutorPort, files fs.FS, directory string, options ...Option) (*Migrator, error) {
-	return migrate.New(executor, files, directory, options...)
+	return sqlexec.NewMigratorFor(executor, files, directory, options...)
 }
 
 // NewSeeder creates a Seeder over a database/sql database, the usual way to apply seed
@@ -273,7 +299,7 @@ func NewMigratorFor(executor ExecutorPort, files fs.FS, directory string, option
 // Takes files (fs.FS) which holds the seed files.
 // Takes directory (string) which is the slash-separated directory of the seed files
 // within files.
-// Takes options (...Option) which configure locking and logging; migration-only options
+// Takes options (...Option) which configure locking and logging. Migration-only options
 // are ignored.
 //
 // Returns *Seeder which is ready to run.
@@ -290,7 +316,7 @@ func NewSeeder(database *sql.DB, backend Backend, files fs.FS, directory string,
 // Takes files (fs.FS) which holds the seed files, such as an embed.FS.
 // Takes directory (string) which is the slash-separated directory of the seed files
 // within files.
-// Takes options (...Option) which configure locking and logging; migration-only options
+// Takes options (...Option) which configure locking and logging. Migration-only options
 // are ignored.
 //
 // Returns *Seeder which is ready to run.
@@ -307,34 +333,28 @@ type MigrationDirection = migrate.MigrationDirection
 
 // The run-time migration SQL of a database engine.
 type (
-	// Backend is the run-time migration SQL for one database: the history and seed table
-	// DDL, the locks, placeholder syntax and statement splitting, with the persisted names
-	// they use. Take one from a migrate_backend_* provider, such as
-	// migrate_backend_postgres.New, or build one with CustomBackend; the zero value is not
-	// usable.
+	// Backend is the run-time migration SQL for one database, covering the history and seed
+	// table DDL, the locks, placeholder syntax and statement splitting, with the persisted
+	// names they use. Take one from a migrate_backend_* provider, such as
+	// migrate_backend_postgres.New, or build one with CustomBackend, since the zero value is
+	// not usable.
 	//
 	// A Backend is an immutable value and its locks keep no per-acquisition state, so one
 	// Backend can be shared by any number of executors, concurrently.
 	Backend = sqlexec.Backend
 
 	// BackendOption configures a Backend as a migrate_backend_* provider's New or
-	// CustomBackend builds it. The options every backend accepts are in migrate;
+	// CustomBackend builds it. The options every backend accepts are in migrate, and
 	// migrate_backend_mysql adds the ones only MySQL and MariaDB read.
 	BackendOption = sqlexec.BackendOption
 
-	// BackendSpec describes the run-time migration SQL of a database engine that has no
-	// built-in Backend, so a third-party engine can drive NewMigrator, NewSeeder and
-	// NewExecutor through CustomBackend. docs/how-to/migration-backend.md shows one filled
-	// in.
+	// BackendSpec describes the SQL, sessions and locks for a database/sql migration
+	// backend.
 	//
-	// Table names passed to the renderers have passed the same safe-identifier check as the
-	// built-in backends use, so a renderer can interpolate them directly.
-	//
-	// CustomBackend calls each renderer once, for the names and bind-parameter markers the
-	// backend uses, and the executors reuse what it returned; a renderer that panics there
-	// makes the executor constructors return an error wrapping seagull.ErrInvalidConfig.
-	// Split and the Rules callbacks run on each file instead, and a panic in one of them
-	// fails that call with an error rather than the program.
+	// CustomBackend renders SQL for validated table names during construction. With
+	// SchemaSession it also qualifies table names for each run. A panic in a construction
+	// callback becomes an error wrapping seagull.ErrInvalidConfig. A panic in a per-run
+	// callback fails that operation.
 	BackendSpec = sqlexec.BackendSpec
 
 	// Names lists every persisted object name a Backend uses, as Backend.Names returns it,
@@ -357,17 +377,17 @@ type (
 	TableLockSQL = sqlexec.TableLockSQL
 )
 
-// LockMode selects how a Backend stops two processes migrating at once: LockAdvisory,
-// LockTable, LockLease or LockNone. Pass it to WithLock.
+// LockMode selects how a Backend stops two processes migrating at once, as one of
+// LockAdvisory, LockTable, LockLease or LockNone. Pass it to WithLock.
 type LockMode = sqlexec.LockMode
 
 // The ports a Migrator and a Seeder run through, and the database/sql implementation.
 type (
-	// ExecutorPort is the port a Migrator runs migrations through: the database operations,
-	// the history and the lock.
+	// ExecutorPort is the port a Migrator runs migrations through, covering the database
+	// operations, the history and the lock.
 	//
 	// Implement it for a store that database/sql cannot reach, or one with history tables of
-	// its own, and pass it to NewMigratorFor; the Executor that NewExecutor returns is the
+	// its own, and pass it to NewMigratorFor. The Executor that NewExecutor returns is the
 	// database/sql implementation, and docs/how-to/migration-backend.md walks through
 	// writing one. Additional methods may be introduced in a minor release under
 	// docs/reference/compatibility.md.
@@ -386,24 +406,25 @@ type (
 
 	// HistoryEditorPort is the optional port an ExecutorPort also implements when it can
 	// rewrite the migration history without running a migration, which the Migrator's Force,
-	// PlanRepair and Repair need; the Executor from NewExecutor is one.
+	// PlanRepair and Repair need, and the Executor from NewExecutor is one.
 	//
 	// An ExecutorPort without it still runs migrations. The Migrator calls RecordApplied and
 	// RecordProgress only while it holds the lock, after EnsureMigrationTable.
 	HistoryEditorPort = migrate.HistoryEditorPort
 
-	// SeedExecutorPort is the port a Seeder runs seeds through: the database operations, the
-	// seed history and the seed lock. Implement it for a store that database/sql cannot
-	// reach and pass it to NewSeederFor; NewSeeder builds the database/sql implementation
-	// for itself.
+	// SeedExecutorPort is the port a Seeder runs seeds through, covering the database
+	// operations, the seed history and the seed lock. Implement it for a store that
+	// database/sql cannot reach and pass it to NewSeederFor, while NewSeeder builds the
+	// database/sql implementation for itself.
 	//
 	// Its lock is separate from the migration lock. Additional methods may be introduced in
 	// a minor release under the compatibility policy.
 	SeedExecutorPort = migrate.SeedExecutorPort
 
 	// SeedLockTrierPort is the optional port a SeedExecutorPort also implements when it can
-	// take its lock without waiting, which a Seeder built with WithNonBlockingLock needs;
-	// the executor NewSeeder builds is one. A SeedExecutorPort without it still runs seeds.
+	// take its lock without waiting, which a Seeder built with WithNonBlockingLock needs,
+	// and the executor NewSeeder builds is one. A SeedExecutorPort without it still runs
+	// seeds.
 	SeedLockTrierPort = migrate.SeedLockTrierPort
 
 	// AppliedMigration represents a migration that has been applied to the database, as
@@ -424,13 +445,13 @@ type (
 	SeedRecord = migrate.SeedRecord
 
 	// Executor implements ExecutorPort and HistoryEditorPort over database/sql, for every
-	// Backend. NewExecutor builds one; NewMigrator builds one for itself.
+	// Backend. NewExecutor builds one, and NewMigrator builds one for itself.
 	//
 	// An Executor is safe for concurrent use. Its state is guarded by a mutex, and a second
 	// AcquireLock in the same process waits until ReleaseLock (TryAcquireLock fails with
 	// ErrLockNotAcquired instead), serialising runs on that executor. Coordination across
 	// processes depends on the backend's lock mode. When a run pins a session, other calls
-	// share it and may observe the run's uncommitted work: drive one Executor from one
+	// share it and may observe the run's uncommitted work, so drive one Executor from one
 	// Migrator, which runs its calls one at a time.
 	Executor = sqlexec.Executor
 
@@ -489,7 +510,7 @@ type (
 
 	// DirtyMigrationError is returned when a dirty (partially-applied) migration blocks
 	// further progress. If the dirty migration matches the next pending version it can be
-	// retried automatically; otherwise manual intervention is required.
+	// retried automatically, and otherwise manual intervention is required.
 	DirtyMigrationError = migrate.DirtyMigrationError
 
 	// UnknownMigrationError is returned when a migration is named by a version that no
@@ -498,8 +519,10 @@ type (
 
 	// LaterMigrationError is returned by the Migrator's Force when the history records a
 	// migration after the one to force, so forcing it would not make it the last applied
-	// migration. Roll the later migrations back first, or force the later one instead; a
-	// dirty one is resolved with the Migrator's Repair.
+	// migration.
+	//
+	// Roll the later migrations back first, or force the later one instead, and a dirty one
+	// is resolved with the Migrator's Repair.
 	LaterMigrationError = migrate.LaterMigrationError
 
 	// ResumeMismatchError reports that a dirty migration's completed statements no longer
@@ -522,7 +545,7 @@ type (
 	// DuplicateSeedVersionError is returned when two seed files share a version, for example
 	// two 001_*.sql files.
 	//
-	// Left alone, a version-keyed map would silently drop one of them; the error names both
+	// Left alone, a version-keyed map would silently drop one of them. The error names both
 	// files so the collision is resolved before any seed runs.
 	DuplicateSeedVersionError = migrate.DuplicateSeedVersionError
 
@@ -531,7 +554,7 @@ type (
 	// The run stops with it as it would with an error the hook returned. Match it with
 	// errors.As, or match every recovered panic with errors.Is and seagull.ErrPanic. The
 	// stack is logged once, at warning level through the context's logger, where the panic
-	// was recovered; the error does not carry it.
+	// was recovered. The error does not carry it.
 	HookPanicError = migrate.HookPanicError
 )
 
@@ -544,16 +567,16 @@ type (
 	// are the Lexical field of its facts, such as
 	// dialect_engine_postgres.New().Info().Lexical.
 	//
-	// The zero value describes standard SQL: '...' strings with doubled quotes, "..." quoted
-	// identifiers, -- and non-nesting /* */ comments, no parameter sigils, and ";" as the
-	// terminator with no procedural blocks.
+	// The zero value describes standard SQL, which has '...' strings with doubled quotes,
+	// "..." quoted identifiers, -- and non-nesting /* */ comments, no parameter sigils, and
+	// ";" as the terminator with no procedural blocks.
 	Rules = sqllex.Rules
 
 	// QuoteRules describes the quoted forms an engine accepts.
 	QuoteRules = sqllex.QuoteRules
 
 	// CommentRules describes the comment forms an engine accepts. Every engine accepts --
-	// line comments and /* */ block comments; these rules refine them.
+	// line comments and /* */ block comments, and these rules refine them.
 	CommentRules = sqllex.CommentRules
 
 	// ParameterRules describes the bind-parameter placeholders an engine accepts. A
@@ -568,11 +591,11 @@ type (
 	// The splitter calls it when it meets the word BEGIN after the statement has already
 	// started, passing the statement's leading unquoted words in upper case, up to (and not
 	// including) that BEGIN and at most 32 of them. When it returns true, the BEGIN opens a
-	// block: terminators stay inside the statement until the matching END, CASE ... END
+	// block. Terminators stay inside the statement until the matching END, CASE ... END
 	// expressions inside the block are balanced, and END IF, END LOOP, END WHILE and END
 	// REPEAT close inner constructs without closing the block. When it returns false the
 	// BEGIN is an ordinary word, such as a column named begin. The slice is reused between
-	// calls, so the function must not keep it. A panic in the function stops the split: the
+	// calls, so the function must not keep it. A panic in the function stops the split. The
 	// file fails with an error rather than the program, and the stack is logged once.
 	//
 	// Takes leadingWords ([]string) which holds the upper-cased words before the BEGIN.
@@ -580,8 +603,8 @@ type (
 	// Returns bool which is true when the BEGIN opens a procedural block.
 	ProceduralBlockFunc = sqllex.ProceduralBlockFunc
 
-	// StatementPredicate decides a property of one statement from its significant tokens:
-	// its words, quoted identifiers, strings, numbers, parameters, punctuation and
+	// StatementPredicate decides a property of one statement from its significant tokens.
+	// These are its words, quoted identifiers, strings, numbers, parameters, punctuation and
 	// executable comments, without whitespace or ordinary comments.
 	//
 	// As the RequiresNoTransaction field of Rules it picks the statements that cannot run
@@ -598,7 +621,7 @@ type (
 	Token = sqllex.Token
 )
 
-// TokenKind classifies a token: KindWord, KindString and the other Kind constants.
+// TokenKind classifies a token as KindWord, KindString or another of the Kind constants.
 type TokenKind = sqllex.Kind
 
 // EscapeMode says how a quote character is written inside a quoted token.
@@ -609,7 +632,7 @@ type DoubleQuoteMeaning = sqllex.DoubleQuoteMeaning
 
 // CustomBackend returns the backend a BackendSpec describes, for a database engine with
 // no migrate_backend_* provider. The spec and the options are validated as the built-in
-// backends' are; a problem is recorded in the Backend and returned by the executor
+// backends' are, and a problem is recorded in the Backend and returned by the executor
 // constructors.
 //
 // Takes spec (BackendSpec) which describes the engine's migration SQL.
@@ -628,7 +651,7 @@ func CustomBackend(spec BackendSpec, options ...BackendOption) Backend { //nolin
 //
 // Takes size (int) which is the number of statements between progress writes.
 //
-// Returns ExecutorOption which sets the batch size; a size below one makes NewExecutor
+// Returns ExecutorOption which sets the batch size. A size below one makes NewExecutor
 // return an error wrapping seagull.ErrInvalidConfig.
 func WithProgressBatchSize(size int) ExecutorOption {
 	return sqlexec.WithProgressBatchSize(size)
@@ -640,7 +663,7 @@ func WithProgressBatchSize(size int) ExecutorOption {
 // Takes hook (func(ctx context.Context, migration MigrationHookContext) error) which is
 // the callback to invoke before each migration executes.
 //
-// Returns Option which adds the hook to a Migrator; a Seeder ignores it.
+// Returns Option which adds the hook to a Migrator, and a Seeder ignores it.
 func WithBeforeMigration(hook func(ctx context.Context, migration MigrationHookContext) error) Option {
 	return migrate.WithBeforeMigration(hook)
 }
@@ -650,7 +673,7 @@ func WithBeforeMigration(hook func(ctx context.Context, migration MigrationHookC
 // Takes hook (func(ctx context.Context, migration MigrationHookContext) error) which is
 // the callback to invoke after each migration executes successfully.
 //
-// Returns Option which adds the hook to a Migrator; a Seeder ignores it.
+// Returns Option which adds the hook to a Migrator, and a Seeder ignores it.
 func WithAfterMigration(hook func(ctx context.Context, migration MigrationHookContext) error) Option {
 	return migrate.WithAfterMigration(hook)
 }
@@ -661,7 +684,7 @@ func WithAfterMigration(hook func(ctx context.Context, migration MigrationHookCo
 // Takes hook (func(ctx context.Context, run MigrationRunHookContext) error) which is the
 // callback to invoke before the migration run starts.
 //
-// Returns Option which adds the hook to a Migrator; a Seeder ignores it.
+// Returns Option which adds the hook to a Migrator, and a Seeder ignores it.
 func WithBeforeRun(hook func(ctx context.Context, run MigrationRunHookContext) error) Option {
 	return migrate.WithBeforeRun(hook)
 }
@@ -672,7 +695,7 @@ func WithBeforeRun(hook func(ctx context.Context, run MigrationRunHookContext) e
 // Takes hook (func(ctx context.Context, run MigrationRunHookContext, applied int) error)
 // which is the callback to invoke after the migration run completes successfully.
 //
-// Returns Option which adds the hook to a Migrator; a Seeder ignores it.
+// Returns Option which adds the hook to a Migrator, and a Seeder ignores it.
 func WithAfterRun(hook func(ctx context.Context, run MigrationRunHookContext, applied int) error) Option {
 	return migrate.WithAfterRun(hook)
 }
@@ -691,9 +714,9 @@ func WithNonBlockingLock() Option {
 // WithLockTimeout limits how long migration or seed lock acquisition waits.
 //
 // It does not limit execution after the lock is acquired. Zero waits until context
-// cancellation; an expired timeout returns ErrLockTimeout without making changes.
+// cancellation. An expired timeout returns ErrLockTimeout without making changes.
 //
-// Takes timeout (time.Duration) which is the longest wait; it must not be negative.
+// Takes timeout (time.Duration) which is the longest wait, and it must not be negative.
 //
 // Returns Option which sets the timeout.
 func WithLockTimeout(timeout time.Duration) Option {
@@ -718,7 +741,7 @@ func WithDirectivePrefixes(canonical string, aliases ...string) Option {
 // bound into the call's context wins, and without either a call logs through
 // slog.Default().
 //
-// Takes logger (*slog.Logger) which receives the log records; nil keeps the default.
+// Takes logger (*slog.Logger) which receives the log records, or nil to keep the default.
 //
 // Returns Option which sets the logger.
 func WithLogger(logger *slog.Logger) Option {
@@ -730,22 +753,52 @@ func WithLogger(logger *slog.Logger) Option {
 // none.
 //
 // Takes observer (observe.ObserverPort) which receives the spans, the ObserverPort of
-// sdk/observe; nil keeps the default.
+// sdk/observe, or nil to keep the default.
 //
 // Returns Option which sets the observer.
 func WithObserver(observer observe.ObserverPort) Option {
 	return migrate.WithObserver(observer)
 }
 
-// WithNamespace sets the prefix every persisted name derives from: the <ns>_migrations
-// and <ns>_seeds history tables, the <ns>_migration_lock and <ns>_seed_lock lock tables
-// and their constraints, and the advisory lock keys, which equal the history table names.
-// The default is sgl.
+// LockModeNames lists the lock modes accepted in configuration files.
 //
-// Takes namespace (string) which is the prefix; it must be a SQL identifier of letters,
+// Returns []string containing the published spellings in reference order.
+func LockModeNames() []string {
+	return backendspec.LockModeNames()
+}
+
+// LockProtocol identifies a native advisory or table-lock acquisition protocol.
+type LockProtocol = backendspec.LockProtocol
+
+// SchemaSession supplies the current-schema query and bookkeeping table qualification.
+type SchemaSession = backendspec.SchemaSession
+
+// SessionSetting describes a setting restored after executing outside a transaction.
+type SessionSetting = backendspec.SessionSetting
+
+// FieldError names a setting and explains why the migration backend refuses it.
+type FieldError = fault.FieldError
+
+// CheckNames validates the persisted table names before constructing a backend.
+//
+// Takes namespace (string) which prefixes the stored names. Use DefaultNamespace to
+// select the default.
+// Takes historyTable (string) which overrides the history table when nonempty.
+//
+// Returns []*FieldError naming every invalid setting. Each wraps ErrInvalidIdentifier.
+func CheckNames(namespace, historyTable string) []*FieldError {
+	return sqlexec.CheckNames(namespace, historyTable)
+}
+
+// WithNamespace sets the prefix, sgl by default, that every persisted name derives from.
+// These are the <ns>_migrations and <ns>_seeds history tables, the <ns>_migration_lock
+// and <ns>_seed_lock lock tables and their constraints, and the advisory lock keys, which
+// equal the history table names.
+//
+// Takes namespace (string) which is the prefix. It must be a SQL identifier of letters,
 // digits and underscores, short enough that every derived name is one too.
 //
-// Returns BackendOption which sets the namespace; an invalid one makes the executor
+// Returns BackendOption which sets the namespace. An invalid one makes the executor
 // constructors return an error wrapping ErrInvalidIdentifier.
 func WithNamespace(namespace string) BackendOption {
 	return sqlexec.WithNamespace(namespace)
@@ -754,25 +807,25 @@ func WithNamespace(namespace string) BackendOption {
 // WithHistoryTable names the migration history table, so several migration timelines can
 // share a database.
 //
-// The migration lock key follows the history table; the seed table and the seed lock stay
+// The migration lock key follows the history table. The seed table and the seed lock stay
 // namespace-derived. It applies after WithNamespace whatever the order of the options.
 //
-// Takes name (string) which is the table name; it must be a SQL identifier of letters,
+// Takes name (string) which is the table name. It must be a SQL identifier of letters,
 // digits and underscores, and differ from the seed and lock tables. Empty keeps the
 // namespace-derived name.
 //
-// Returns BackendOption which sets the history table; an invalid or clashing name makes
+// Returns BackendOption which sets the history table. An invalid or clashing name makes
 // the executor constructors return an error wrapping ErrInvalidIdentifier.
 func WithHistoryTable(name string) BackendOption {
 	return sqlexec.WithHistoryTable(name)
 }
 
-// WithLock selects how runs are serialised: LockAdvisory, LockTable, LockLease or
-// LockNone.
+// WithLock selects how runs are serialised, as one of LockAdvisory, LockTable, LockLease
+// or LockNone.
 //
 // Takes mode (LockMode) which is the lock mode.
 //
-// Returns BackendOption which sets the lock mode; a mode the database cannot provide
+// Returns BackendOption which sets the lock mode. A mode the database cannot provide
 // makes the executor constructors return ErrUnsupportedLock.
 func WithLock(mode LockMode) BackendOption {
 	return sqlexec.WithLock(mode)

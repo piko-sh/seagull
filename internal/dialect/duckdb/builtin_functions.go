@@ -39,8 +39,8 @@ var (
 	builtinFunctionSpecSource string
 
 	// builtinFunctionSpec decodes builtinFunctionSpecSource the first time a catalogue is
-	// built. The spec is fixed at build time and a test asserts it decodes; were it not to,
-	// the signatures that decoded are registered regardless and the error is kept for
+	// built. The spec is fixed at build time and a test asserts it decodes, but were it not
+	// to, the signatures that decoded are registered regardless and the error is kept for
 	// ApplyDDL and AnalyseQuery to return.
 	builtinFunctionSpec = dialectkit.EmbeddedFunctionSpec(builtinFunctionSpecSource)
 )
@@ -157,8 +157,8 @@ func (*FunctionCatalogueBuilder) Any() sqlmodel.SQLType {
 // Their types resolve through the builder's type table, extra types included, and a
 // signature whose line names no NULL behaviour returns NULL when any argument is NULL.
 //
-// Returns error when the spec does not decode; the signatures that decoded are registered
-// regardless.
+// Returns error when the spec does not decode, and the signatures that decoded are
+// registered regardless.
 func (b *FunctionCatalogueBuilder) registerBuiltinFunctions() error {
 	specification, err := builtinFunctionSpec()
 	specification.Register(dialectkit.FunctionSpecHooks{
@@ -169,7 +169,7 @@ func (b *FunctionCatalogueBuilder) registerBuiltinFunctions() error {
 	return err
 }
 
-// specType resolves a type spelling of builtin_functions.spec: the wildcard spelling to
+// specType resolves a type spelling of builtin_functions.spec, the wildcard spelling to
 // the wildcard type, a spelling ending in [] to the list of the type the rest of it
 // names, and every other spelling through the builder's type table.
 //
@@ -194,8 +194,8 @@ type Arg = dialectkit.Arg
 // without exporting the embedded field.
 type catalogueBuilder = dialectkit.CatalogueBuilder
 
-// buildFunctionCatalogue assembles the DuckDB function catalogue: the built-in signatures
-// of builtin_functions.spec, then any extra functions.
+// buildFunctionCatalogue assembles the DuckDB function catalogue from the built-in
+// signatures of builtin_functions.spec, then any extra functions.
 //
 // Takes extraFunctions ([]func(*FunctionCatalogueBuilder)) which add extra signatures, in
 // order, after the built-ins have been registered.
@@ -216,8 +216,8 @@ func buildFunctionCatalogue(
 	return builder.Catalogue, err
 }
 
-// nullOnNull is the NULL behaviour of a built-in signature whose spec line names none:
-// NULL when any argument is NULL.
+// nullOnNull is the NULL behaviour of a built-in signature whose spec line names none,
+// which is NULL when any argument is NULL.
 //
 // Returns sqlmodel.FunctionNullableBehaviour which is FunctionNullableReturnsNullOnNull.
 func nullOnNull(_ string, _ bool) sqlmodel.FunctionNullableBehaviour {

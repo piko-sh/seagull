@@ -1,0 +1,44 @@
+[
+  {
+    "Code": "Q005",
+    "Column": 1,
+    "Filename": "places.sql",
+    "Line": 4,
+    "Message": "the engine has no operator %\u003e between text and unknown",
+    "Origin": "query",
+    "Severity": "warning",
+    "Subject": {
+      "Kind": "operator",
+      "Name": "%\u003e(text, unknown)"
+    }
+  },
+  {
+    "Code": "Q005",
+    "Column": 1,
+    "Filename": "places.sql",
+    "Line": 7,
+    "Message": "the engine has no operator \u003c-\u003e between text and unknown",
+    "Origin": "query",
+    "Severity": "warning",
+    "Subject": {
+      "Kind": "operator",
+      "Name": "\u003c-\u003e(text, unknown)"
+    }
+  },
+  {
+    "Code": "Q005",
+    "Column": 12,
+    "EndColumn": 27,
+    "EndLine": 11,
+    "Filename": "places.sql",
+    "Line": 11,
+    "Message": "unknown function \"word_similarity\"",
+    "Origin": "query",
+    "Severity": "warning",
+    "Subject": {
+      "Kind": "function",
+      "Name": "word_similarity",
+      "Reason": "unknown"
+    }
+  }
+]

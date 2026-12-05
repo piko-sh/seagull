@@ -25,8 +25,11 @@ import (
 	"slices"
 	"strings"
 
+	"seagull.sh/seagull"
+	"seagull.sh/seagull/cmd/internal/drivername"
 	"seagull.sh/seagull/sdk/dialect"
 	"seagull.sh/seagull/sdk/dialect/dialect_registry"
+	"seagull.sh/seagull/sdk/migrate"
 )
 
 const (
@@ -41,24 +44,29 @@ const (
 )
 
 var (
-	// enumerations lists the closed sets of values for particular keys: the values
-	// validation accepts, without the empty value that stands for the default.
+	// enumerations lists accepted values by key, excluding the empty default.
 	enumerations = map[string][]string{
-		"lock":        withoutEmpty(locks),
-		"nullable":    withoutEmpty(nullabilities),
-		"data_access": withoutEmpty(dataAccesses),
-		"case":        withoutEmpty(jsonCases),
+		"lock":        migrate.LockModeNames(),
+		"nullable":    seagull.CustomFunctionNullabilities(),
+		"data_access": seagull.CustomFunctionDataAccesses(),
+		"case":        jsonCaseNames(),
 	}
 
 	// examples lists the stock values of keys a custom sgl binary can extend, such as a
 	// dialect or emitter registered through the cli package.
 	examples = map[string][]string{
-		"driver":  {"database/sql", "pgx", "clickhouse"},
+		"driver":  {drivername.DatabaseSQL, drivername.PGX, drivername.ClickHouse},
 		"dialect": dialect_registry.Names(),
 	}
 
-	// maximums lists the largest value of particular integer keys: the ceilings the dialects
-	// accept for their parser limits.
+	// patterns lists the regular expression the values of particular string keys match.
+	patterns = map[string]string{
+		"server_version": dialect.ServerVersionPattern(),
+		"driver":         drivername.Pattern,
+	}
+
+	// maximums lists the largest value of particular integer keys. The values are the
+	// ceilings the dialects accept for their parser limits.
 	maximums = map[string]int{
 		"max_parse_depth":          dialect_registry.MaxParseDepthCeiling,
 		"max_tokens_per_statement": dialect_registry.MaxTokensPerStatementCeiling,
@@ -96,7 +104,15 @@ func schemaFor(reflectType reflect.Type) map[string]any {
 			name := fieldName(field)
 			properties[name] = annotated(name, schemaFor(field.Type))
 		}
-		return map[string]any{schemaKeyType: "object", "properties": properties, "additionalProperties": false}
+		object := map[string]any{schemaKeyType: "object", "properties": properties, "additionalProperties": false}
+		if reflectType == reflect.TypeFor[Database]() {
+			nonempty := map[string]any{"minLength": 1}
+			object["not"] = map[string]any{
+				"required":   []string{"schema_from", "schema_path"},
+				"properties": map[string]any{"schema_from": nonempty, "schema_path": nonempty},
+			}
+		}
+		return object
 	case reflect.Slice:
 		return map[string]any{schemaKeyType: "array", "items": schemaFor(reflectType.Elem())}
 	case reflect.Map:
@@ -110,11 +126,11 @@ func schemaFor(reflectType reflect.Type) map[string]any {
 	}
 }
 
-// annotated adds what the schema knows about a key's values to its property: the values
-// it accepts, examples of them, or its range.
+// annotated adds what the schema knows about a key's values to its property. That can be
+// the values it accepts, examples of them, the pattern they match, or their range.
 //
 // Takes name (string) which is the key.
-// Takes property (map[string]any) which is the key's schema; it is changed in place.
+// Takes property (map[string]any) which is the key's schema, and is changed in place.
 //
 // Returns map[string]any which is property.
 func annotated(name string, property map[string]any) map[string]any {
@@ -123,6 +139,9 @@ func annotated(name string, property map[string]any) map[string]any {
 	}
 	if values, ok := examples[name]; ok {
 		property["examples"] = values
+	}
+	if pattern, ok := patterns[name]; ok {
+		property["pattern"] = pattern
 	}
 	if maximum, ok := maximums[name]; ok {
 		property["minimum"] = 0
@@ -141,8 +160,8 @@ func fieldName(field reflect.StructField) string {
 	return name
 }
 
-// knownKeys lists the keys the configuration accepts, for suggestions: those of one
-// struct type, or every key.
+// knownKeys lists the keys the configuration accepts, for suggestions, either those of
+// one struct type or every key.
 //
 // Takes typeName (string) which names a struct type of the configuration as a decoding
 // error prints it, such as config.Go, or is empty for every key. A name that matches no
@@ -180,11 +199,14 @@ func collectKeys(reflectType reflect.Type, typeName string, keys map[string]bool
 	}
 }
 
-// withoutEmpty copies a list of accepted values without the empty value.
+// jsonCaseNames lists the library's json tag cases as text.
 //
-// Takes values ([]string) which may hold the empty value.
-//
-// Returns []string which holds the other values in order.
-func withoutEmpty(values []string) []string {
-	return slices.DeleteFunc(slices.Clone(values), func(value string) bool { return value == "" })
+// Returns []string which holds one name per case.
+func jsonCaseNames() []string {
+	cases := seagull.JSONCases()
+	names := make([]string, len(cases))
+	for index, style := range cases {
+		names[index] = string(style)
+	}
+	return names
 }

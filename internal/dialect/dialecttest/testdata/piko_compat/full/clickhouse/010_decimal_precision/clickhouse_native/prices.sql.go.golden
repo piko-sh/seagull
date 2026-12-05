@@ -9,7 +9,7 @@ import (
 	"piko.sh/piko/wdk/maths"
 )
 
-const getprice = `SELECT id, amount, fee, micro_amount FROM prices WHERE id = {p_id:UInt64};`
+const getPrice = `SELECT id, amount, fee, micro_amount FROM prices WHERE id = {p_id:UInt64};`
 
 type GetPriceRow struct {
 	ID          uint64        `json:"id"`
@@ -25,7 +25,7 @@ func (queries *Queries) GetPrice(ctx context.Context, id uint64) (GetPriceRow, e
 	}{}
 	row := &scanned.row
 	scanned.targets = [4]any{&row.ID, &row.Amount, &row.Fee, &row.MicroAmount}
-	err := queries.db.QueryRow(ctx, getprice, clickhouse.Named("p_id", pikoClickHouseShapedValue(id, pikoClickHouseShapes[0]))).Scan(scanned.targets[:]...)
+	err := queries.db.QueryRow(ctx, getPrice, clickhouse.Named("p_id", pikoClickHouseUnsignedValue(id))).Scan(scanned.targets[:]...)
 	if err != nil {
 		return GetPriceRow{}, err
 	}

@@ -136,7 +136,7 @@ func TestACastTargetAgreesWithAColumnDeclaredWithTheSameType(t *testing.T) {
 			t.Parallel()
 
 			declared := applyDDL(t, "CREATE TABLE t (a "+testCase.spelling+")")
-			require.Len(t, declared.Columns, 1)
+			require.Len(t, declared.CreatedTable().Columns, 1)
 			analysis := analyseQuery(t, newSQLiteCatalogue(), "SELECT CAST(? AS "+testCase.spelling+") AS a FROM users")
 			require.Len(t, analysis.OutputColumns, 1)
 			cast, isCast := analysis.OutputColumns[0].Expression.(*ast.CastExpression)
@@ -145,8 +145,9 @@ func TestACastTargetAgreesWithAColumnDeclaredWithTheSameType(t *testing.T) {
 			require.NotNil(t, analysis.ParameterReferences[0].CastType)
 
 			assert.Equal(t, testCase.wantTypeName, cast.TypeName)
-			assert.Equal(t, declared.Columns[0].SQLType, New().NormaliseTypeName(cast.TypeName))
-			assert.Equal(t, declared.Columns[0].SQLType, *analysis.ParameterReferences[0].CastType)
+			table := declared.CreatedTable()
+			assert.Equal(t, table.Columns[0].SQLType, New().NormaliseTypeName(cast.TypeName))
+			assert.Equal(t, table.Columns[0].SQLType, *analysis.ParameterReferences[0].CastType)
 		})
 	}
 }
@@ -192,36 +193,74 @@ func TestACastTypedByItsAffinityTakesNoModifiers(t *testing.T) {
 	}
 }
 
-func TestTaggingTheOperandsOfManyPlaceholdersFinishesWithinItsBudget(t *testing.T) {
-	const placeholders = 60_000
+func TestTaggingTheOperandsOfManyPlaceholdersGrowsLinearly(t *testing.T) {
+	t.Parallel()
 
+	const smaller, larger = 15_000, 60_000
 	testCases := []struct {
-		query func(count int) string
-		name  string
+		query   func(count int) string
+		name    string
+		indexed bool
 	}{
 		{
 			name: "IN lists in a condition",
 			query: func(count int) string {
 				return "SELECT id FROM users WHERE " + repeatJoined("id IN (?)", " OR ", count)
 			},
+			indexed: true,
 		},
 		{
-			name:  "IS comparisons in a condition",
-			query: func(count int) string { return "SELECT id FROM users WHERE " + repeatJoined("id IS ?", " OR ", count) },
+			name:    "IS comparisons in a condition",
+			query:   func(count int) string { return "SELECT id FROM users WHERE " + repeatJoined("id IS ?", " OR ", count) },
+			indexed: false,
 		},
 		{
 			name: "BETWEEN bounds in a condition",
 			query: func(count int) string {
 				return "SELECT id FROM users WHERE " + repeatJoined("id BETWEEN ? AND ?", " OR ", count)
 			},
+			indexed: true,
 		},
 	}
 
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
-			requireAnalysedWithinBudget(t, testCase.query(placeholders), nil)
+			t.Parallel()
+
+			smallerWork := analysisWork(t, testCase.query(smaller))
+			largerWork := analysisWork(t, testCase.query(larger))
+			scaling.LinearCount(t, smallerWork.reads, largerWork.reads)
+			if !testCase.indexed {
+				assert.Zero(t, largerWork.indexedTokens, "the placeholders are tagged from their neighbours alone")
+				return
+			}
+			scaling.LinearCount(t, smallerWork.indexedTokens, largerWork.indexedTokens)
 		})
 	}
+}
+
+type queryAnalysisWork struct {
+	indexedTokens int
+	reads int
+}
+
+func analysisWork(t *testing.T, sql string) queryAnalysisWork {
+	t.Helper()
+
+	engine := New(Options.WithMaxTokensPerStatement(dialectkit.MaxTokensPerStatementCeiling))
+	statement := parseOne(t, engine, sql)
+	parsed, ok := statement.Raw.(*parsedStatement)
+	require.True(t, ok)
+	reads := 0
+	p := engine.newStatementParser(func() error {
+		reads++
+		return nil
+	}, parsed.tokens, nil)
+	p.spans = dialectkit.NewSpanRecorder(statement.Location)
+	_, err := queryAnalysers[parsed.kind](p)
+	require.NoError(t, err)
+	require.NoError(t, p.syntaxError)
+	return queryAnalysisWork{indexedTokens: p.indexedTokens, reads: reads}
 }
 
 func TestTaggingAnOperandsPlaceholdersKeepsTheirContexts(t *testing.T) {
@@ -276,7 +315,7 @@ func repeatJoined(item, separator string, count int) string {
 func requireAnalysedWithinBudget(t *testing.T, sql string, wantErr error) {
 	t.Helper()
 
-	engine := New(WithMaxTokensPerStatement(dialectkit.MaxTokensPerStatementCeiling))
+	engine := New(Options.WithMaxTokensPerStatement(dialectkit.MaxTokensPerStatementCeiling))
 	statement := parseOne(t, engine, sql)
 
 	scaling.Within(t, scanBudget, func(ctx context.Context) {

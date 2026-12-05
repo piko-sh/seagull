@@ -22,33 +22,11 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+
+	"seagull.sh/seagull/internal/testkit/engineprofile"
 )
 
 const (
-	// engineClickHouse names the ClickHouse dialect.
-	engineClickHouse = "clickhouse"
-
-	// engineSQLite names the SQLite dialect.
-	engineSQLite = "sqlite"
-
-	// engineMySQL names the MySQL dialect.
-	engineMySQL = "mysql"
-
-	// engineMariaDB names the MariaDB dialect.
-	engineMariaDB = "mariadb"
-
-	// enginePostgres names the PostgreSQL dialect.
-	enginePostgres = "postgres"
-
-	// engineTimescale names the TimescaleDB dialect.
-	engineTimescale = "timescaledb"
-
-	// engineCockroach names the CockroachDB dialect.
-	engineCockroach = "cockroachdb"
-
-	// engineDuckDB names the DuckDB dialect.
-	engineDuckDB = "duckdb"
-
 	// itemTable names the item table.
 	itemTable = "sem_items"
 
@@ -183,7 +161,7 @@ type query struct {
 // Returns bool which is true for the eight modelled dialects.
 func Supported(engine string) bool {
 	switch engine {
-	case enginePostgres, engineTimescale, engineCockroach, engineMySQL, engineMariaDB, engineSQLite, engineDuckDB, engineClickHouse:
+	case engineprofile.Postgres, engineprofile.TimescaleDB, engineprofile.CockroachDB, engineprofile.MySQL, engineprofile.MariaDB, engineprofile.SQLite, engineprofile.DuckDB, engineprofile.ClickHouse:
 		return true
 	default:
 		return false
@@ -198,9 +176,9 @@ func Supported(engine string) bool {
 func Schema(engine string) []string {
 	integer, nullable, text, suffix := "BIGINT NOT NULL", "BIGINT", "TEXT", ""
 	switch engine {
-	case engineSQLite:
+	case engineprofile.SQLite:
 		integer, nullable = "INTEGER NOT NULL", "INTEGER"
-	case engineClickHouse:
+	case engineprofile.ClickHouse:
 		integer, nullable, text, suffix = "Int64", "Nullable(Int64)", "Nullable(String)", " ENGINE = Memory"
 	}
 	return []string{
@@ -270,7 +248,7 @@ func catalogue(engine string) []query {
 		query{name: methodPage, sql: pageProjection + " ORDER BY i.a, i.id LIMIT " + limit + " OFFSET " + offset, dynamic: false},
 		query{name: methodBuilder, sql: pageProjection, dynamic: true},
 		query{name: methodLimitBuilder, sql: pageProjection + " ORDER BY i.a, i.id LIMIT 3 OFFSET 1", dynamic: true})
-	if engine == engineClickHouse {
+	if engine == engineprofile.ClickHouse {
 		entries = append(entries, query{name: methodLimitByBuilder, sql: pageProjection + " ORDER BY i.a, i.id LIMIT 1 BY i.grp", dynamic: true})
 	}
 	return entries
@@ -283,7 +261,7 @@ func catalogue(engine string) []query {
 // Returns []query which numbers, counts, totals and links each group.
 func windowQueries(engine string) []query {
 	previous := "LAG(i.id) OVER (PARTITION BY i.grp ORDER BY i.id)"
-	if engine == engineClickHouse {
+	if engine == engineprofile.ClickHouse {
 		previous = "lagInFrame(toNullable(i.id)) OVER (PARTITION BY i.grp ORDER BY i.id ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)"
 	}
 	return []query{
@@ -331,7 +309,7 @@ func joinQueries(engine, k string) []query {
 // compoundQueries lists the compound relations' queries.
 //
 // ClickHouse needs UNION DISTINCT, as a bare UNION depends on union_default_mode. Its
-// bare INTERSECT and EXCEPT keep the first branch's duplicates, so it also spells their
+// bare INTERSECT and EXCEPT run as INTERSECT ALL and EXCEPT ALL, so it also spells their
 // DISTINCT forms.
 //
 // Takes engine (string) which names the dialect.
@@ -339,7 +317,7 @@ func joinQueries(engine, k string) []query {
 // Returns []query which holds the branches and their combinations.
 func compoundQueries(engine string) []query {
 	distinct := ""
-	if engine == engineClickHouse {
+	if engine == engineprofile.ClickHouse {
 		distinct = " DISTINCT"
 	}
 	entries := []query{
@@ -351,7 +329,7 @@ func compoundQueries(engine string) []query {
 		{name: methodIntersect, sql: itemBranch + " INTERSECT " + peerBranch, dynamic: false},
 		{name: methodExcept, sql: itemBranch + " EXCEPT " + peerBranch, dynamic: false},
 	}
-	if engine == engineClickHouse {
+	if engine == engineprofile.ClickHouse {
 		entries = append(entries, query{name: methodIntersectDistinct, sql: itemBranch + " INTERSECT DISTINCT " + peerBranch, dynamic: false},
 			query{name: methodExceptDistinct, sql: itemBranch + " EXCEPT DISTINCT " + peerBranch, dynamic: false})
 	}
@@ -368,11 +346,11 @@ func compoundQueries(engine string) []query {
 // Returns string which is the native placeholder.
 func placeholder(engine string, number int, name, clickHouseType string) string {
 	switch engine {
-	case engineMySQL, engineMariaDB:
+	case engineprofile.MySQL, engineprofile.MariaDB:
 		return "?"
-	case engineSQLite:
+	case engineprofile.SQLite:
 		return "?" + strconv.Itoa(number)
-	case engineClickHouse:
+	case engineprofile.ClickHouse:
 		return "{" + name + ":" + clickHouseType + "}"
 	default:
 		return "$" + strconv.Itoa(number)

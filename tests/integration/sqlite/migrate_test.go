@@ -29,20 +29,24 @@ import (
 	"github.com/stretchr/testify/require"
 	_ "modernc.org/sqlite"
 
+	"seagull.sh/seagull/internal/testkit/engineprofile"
 	"seagull.sh/seagull/sdk/migrate"
 	"seagull.sh/seagull/sdk/migrate/migrate_backend_sqlite"
 	"seagull.sh/seagull/tests/integration/internal/harness"
 )
 
-const legacyHistoryDDL = `CREATE TABLE sgl_migrations (
-    version        INTEGER NOT NULL PRIMARY KEY,
-    name           TEXT    NOT NULL,
-    checksum       TEXT    NOT NULL,
-    applied_at     TEXT    NOT NULL DEFAULT (datetime('now')),
-    duration_ms    INTEGER NOT NULL,
-    down_checksum  TEXT,
-    last_statement INTEGER,
-    dirty          INTEGER NOT NULL DEFAULT 0
+const historyDDL = `CREATE TABLE sgl_migrations (
+    version          INTEGER NOT NULL PRIMARY KEY,
+    name             TEXT    NOT NULL,
+    checksum         TEXT    NOT NULL,
+    applied_at       TEXT    NOT NULL DEFAULT (datetime('now')),
+    duration_ms      INTEGER NOT NULL,
+    down_checksum    TEXT,
+    last_statement   INTEGER,
+    dirty            INTEGER NOT NULL DEFAULT 0,
+    splitter_version INTEGER,
+    statements_hash  VARCHAR(64),
+    rolling_back     BOOLEAN
 )`
 
 func TestSQLiteMigratorAndSeederLifecycle(t *testing.T) {
@@ -66,75 +70,8 @@ func openMigrationDatabase(t *testing.T) *sql.DB {
 	return database
 }
 
-func TestSQLiteLegacyDirtyMigrationIsUpgradedAndNotResumed(t *testing.T) {
-	ctx := t.Context()
-	database := openMigrationDatabase(t)
-	content := []byte("CREATE TABLE boats (id INTEGER PRIMARY KEY);\nCREATE TABLE harbours (id INTEGER PRIMARY KEY);\n")
-	files := fstest.MapFS{"migrations/0001_boats.up.sql": {Data: content}}
-	for _, statement := range []string{
-		legacyHistoryDDL,
-		"INSERT INTO sgl_migrations (version, name, checksum, duration_ms, last_statement, dirty) VALUES (1, 'boats', '" + harness.ChecksumOf(content) + "', 0, 0, 1)",
-		"CREATE TABLE boats (id INTEGER PRIMARY KEY)",
-	} {
-		_, err := database.ExecContext(ctx, statement)
-		require.NoError(t, err)
-	}
-	migrator, err := migrate.NewMigrator(database, migrate_backend_sqlite.New(), files, "migrations")
-	require.NoError(t, err)
-
-	statuses, err := migrator.Status(ctx)
-	require.NoError(t, err, "status must read a history table an earlier release created")
-	require.True(t, statuses[0].Dirty)
-
-	_, err = migrator.Up(ctx)
-
-	var mismatch *migrate.ResumeMismatchError
-	require.ErrorAs(t, err, &mismatch)
-	require.Equal(t, 0, mismatch.LastStatement)
-	require.Zero(t, mismatch.RecordedSplitterVersion)
-	require.Equal(t, []harness.HistoryEntry{{Version: 1, Dirty: true, LastStatement: 0}}, harness.ReadHistory(t, database), "a refused migration stays dirty")
-
-	for _, statement := range []string{"DROP TABLE boats", "UPDATE sgl_migrations SET last_statement = -1 WHERE version = 1"} {
-		_, err = database.ExecContext(ctx, statement)
-		require.NoError(t, err)
-	}
-	applied, err := migrator.Up(ctx)
-
-	require.NoError(t, err, "once repaired, the upgraded table resumes the migration from the start")
-	require.Equal(t, 1, applied)
-	var recordedVersion int
-	var statementsHash string
-	require.NoError(t, database.QueryRowContext(ctx, "SELECT splitter_version, statements_hash FROM sgl_migrations WHERE version = 1").Scan(&recordedVersion, &statementsHash))
-	require.Equal(t, 2, recordedVersion, "this release splits statements by splitter version 2")
-	require.Len(t, statementsHash, 64)
-	require.Equal(t, []harness.HistoryEntry{{Version: 1, Dirty: false, LastStatement: 1}}, harness.ReadHistory(t, database))
-}
-
 func TestSQLiteRollbackThatStopsPartWayLeavesTheMigrationDirty(t *testing.T) {
-	ctx := t.Context()
-	database := openMigrationDatabase(t)
-	files := fstest.MapFS{
-		"migrations/0001_boats.up.sql":   {Data: []byte("CREATE TABLE boats (id INTEGER PRIMARY KEY);\nCREATE TABLE harbours (id INTEGER PRIMARY KEY);\n")},
-		"migrations/0001_boats.down.sql": {Data: []byte("-- sgl.migration(no_transaction: true)\nDROP TABLE harbours;\nDROP TABLE no_such_table;\nDROP TABLE boats;\n")},
-	}
-	migrator, err := migrate.NewMigrator(database, migrate_backend_sqlite.New(), files, "migrations")
-	require.NoError(t, err)
-	_, err = migrator.Up(ctx)
-	require.NoError(t, err)
-
-	_, err = migrator.Down(ctx, 1)
-	require.Error(t, err, "the second statement of the down migration fails")
-
-	history := harness.ReadHistory(t, database)
-	require.Len(t, history, 1, "the half-rolled-back migration is still recorded")
-	require.True(t, history[0].Dirty, "a rollback that stopped part-way is recorded dirty rather than applied")
-
-	var dirty *migrate.DirtyMigrationError
-	require.ErrorAs(t, migrator.Validate(ctx), &dirty, "validate reports the half-rolled-back migration")
-	_, err = migrator.Up(ctx)
-	require.ErrorAs(t, err, &dirty, "up never resumes the up migration over a half-dropped schema")
-	_, err = migrator.Down(ctx, 1)
-	require.Error(t, err, "a second rollback refuses the dirty migration")
+	harness.RollbackThatStopsPartWay(t, openMigrationDatabase, migrate_backend_sqlite.New(), engineprofile.SQLite)
 }
 
 func TestSQLiteMigrationThatControlsItsTransactionIsRefusedBeforeItRuns(t *testing.T) {

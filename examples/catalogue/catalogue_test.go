@@ -32,7 +32,7 @@ const (
 	// licensedGo is a hand-written Go file with the licence marker Validate looks for.
 	licensedGo = "// Licensed under the Apache License, Version 2.0\n\npackage main\n"
 
-	// fixtureConcepts is a small curriculum: SQLite and PostgreSQL variants of one
+	// fixtureConcepts is a small curriculum with SQLite and PostgreSQL variants of one
 	// concept, and a CockroachDB cell equivalent to the PostgreSQL one.
 	fixtureConcepts = `version: 1
 engines:
@@ -91,10 +91,10 @@ func fixtureVariant(column, expected string) map[string]string {
 	}
 }
 
-// writeExamples writes the fixture examples directory under a temporary directory: the
-// curriculum, its two variants, and the variants the diagnostics check treats
-// specially. Each entry of overrides replaces or adds a file, by its path relative to
-// the examples directory.
+// writeExamples writes the fixture examples directory under a temporary directory,
+// holding the curriculum, its two variants, and the variants the diagnostics check treats
+// specially. Each entry of overrides replaces or adds a file, by its path relative to the
+// examples directory.
 //
 // Takes overrides (map[string]string) which replaces or adds files.
 //

@@ -17,7 +17,7 @@
 // strip others of their rights and dignity.
 
 // Command 015_embed applies its migrations to a MySQL database, then runs the example in
-// example.go: boats are read with their harbour and their skipper as nested structs.
+// example.go. It reads boats with their harbour and their skipper as nested structs.
 //
 // Run it with `go run . -dsn 'user:password@tcp(localhost:3306)/fleet'`, or set
 // DATABASE_URL instead of passing -dsn. Give it an empty database of its own, as the

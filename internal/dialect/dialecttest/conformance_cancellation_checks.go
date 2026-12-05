@@ -34,8 +34,8 @@ const (
 	runningAnalysisItems = 2000
 
 	// checksBeforeCancelling is how many times the context of a running analysis reports
-	// itself live before it reports itself cancelled: once, for the check a dialect makes
-	// before it starts the walk.
+	// itself live before it reports itself cancelled. One check is allowed, the one a
+	// dialect makes before it starts the walk.
 	checksBeforeCancelling = 1
 )
 

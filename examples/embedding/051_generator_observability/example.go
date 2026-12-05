@@ -43,8 +43,8 @@ type depthKey struct{}
 
 // stagePrinter is an observe.ObserverPort that prints each stage as it starts, indented
 // by how deeply it nests, and each stage that fails as it ends. It prints no timings, so
-// its output is the same on every run; a real observer would start a tracing span or
-// record a metric here.
+// its output is the same on every run, while a real observer would start a tracing span
+// or record a metric here.
 type stagePrinter struct {
 	// output receives one line per stage.
 	output io.Writer
@@ -53,7 +53,6 @@ type stagePrinter struct {
 // Start prints the stage and returns a context one level deeper, so the stages it starts
 // are indented beneath it.
 //
-// Takes ctx (context.Context) which carries the depth of the enclosing stage.
 // Takes stage (observe.Stage) which names the work.
 // Takes attributes (...slog.Attr) which describe it.
 //
@@ -115,11 +114,13 @@ func run(ctx context.Context, database *sql.DB, project fs.FS, output io.Writer)
 	}
 	fmt.Fprintln(output, "generating:")
 	result, err := generator.Generate(ctx, seagull.Input{
-		Migrations:   project,
-		Queries:      nil,
-		Package:      "store",
-		MigrationDir: "db/migrations",
-		QueryDir:     "db/queries",
+		AnalysisInput: seagull.AnalysisInput{
+			Migrations:   project,
+			Queries:      nil,
+			MigrationDir: "db/migrations",
+			QueryDir:     "db/queries",
+		},
+		Package: "store",
 	})
 	if err != nil {
 		return err

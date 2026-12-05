@@ -64,7 +64,7 @@ func Strings(ctx context.Context, database *sql.DB, query string, arguments ...a
 	return values, nil
 }
 
-// Stopped returns why ctx has ended: its error, joined by its cause when the cause says
+// Stopped returns why ctx has ended, as its error joined by its cause when the cause says
 // more, so the result matches both context.Canceled or context.DeadlineExceeded and the
 // cause the caller gave.
 //

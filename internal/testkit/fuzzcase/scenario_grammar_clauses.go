@@ -22,6 +22,8 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+
+	"seagull.sh/seagull/internal/testkit/engineprofile"
 )
 
 const (
@@ -188,7 +190,7 @@ func queryGrammarRecursiveQuery(engine string, choices queryGrammarChoices) quer
 	columns = append(columns, queryGrammarColumn{expression: "n", alias: "step", nullable: false})
 	for column, source := range pattern.sources {
 		expression := anchors[column]
-		if engine == engineClickHouse && nullable[column] && !anchorNullable[column] {
+		if engine == engineprofile.ClickHouse && nullable[column] && !anchorNullable[column] {
 			expression = "toNullable(" + expression + ")"
 		}
 		anchor += columnSeparator + expression
@@ -225,8 +227,7 @@ func queryGrammarWindowQuery(engine string, choices queryGrammarChoices) queryGr
 		name := functions[choices.pick(first, len(functions))]
 		frame := queryGrammarFrames[choices.pick(first+1, len(queryGrammarFrames))]
 		argument := []string{queryGrammarItemID, queryGrammarItemScore}[choices.pick(first+2, 2)]
-		if name == "count" && engine == engineClickHouse {
-
+		if name == "count" && engine == engineprofile.ClickHouse {
 			argument = queryGrammarItemID
 		}
 		column, frameUsed := queryGrammarWindowColumn(engine, name, argument, partition+"ORDER BY i.id", frame)
@@ -303,13 +304,11 @@ func queryGrammarScalarQuery(engine string, choices queryGrammarChoices) queryGr
 				continue
 			}
 			expression := scalar.sql
-			if engine == engineClickHouse {
-
+			if engine == engineprofile.ClickHouse {
 				expression = strings.Replace(expression, ", -1)", ", 0)", 1)
 			}
 			nullable := scalar.nullable
 			if scalar.name == "max" && queryGrammarFillsDefaults(engine) {
-
 				nullable = false
 			}
 			columns = append(columns, queryGrammarColumn{expression: expression, alias: "s" + strconv.Itoa(index), nullable: nullable})

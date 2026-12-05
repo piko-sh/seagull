@@ -1,0 +1,4 @@
+{
+  "description": "The clauses TimescaleDB takes after a DDL statement's body are read to the statement's end: a hypertable's WITH (tsdb.*) options and a continuous aggregate's WITH NO DATA.",
+  "expectedDiagnosticCount": 0
+}

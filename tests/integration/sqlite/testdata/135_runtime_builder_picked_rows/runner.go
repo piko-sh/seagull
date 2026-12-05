@@ -43,11 +43,7 @@ func run() error {
 	defer conn.Close()
 
 	ctx := context.Background()
-	if _, err := conn.ExecContext(ctx, `CREATE TABLE items (
-		id INTEGER PRIMARY KEY,
-		grp INTEGER NOT NULL,
-		score INTEGER NOT NULL
-	)`); err != nil {
+	if err := applyCaseMigrations(ctx, conn); err != nil {
 		return err
 	}
 	if _, err := conn.ExecContext(ctx, `INSERT INTO items (id, grp, score) VALUES

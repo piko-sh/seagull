@@ -44,10 +44,10 @@ var (
 		{name: "name", category: sqlmodel.TypeCategoryText, nullable: false},
 	}
 
-	// nestedScopeQueries read the items table through nested scopes: CTE bodies holding
-	// derived tables and WITH clauses, CTEs read by later CTEs, derived tables and set
-	// operation branches reading the CTEs of an enclosing WITH clause, and a derived table
-	// in the second arm of a set operation.
+	// nestedScopeQueries read the items table through nested scopes, such as CTE bodies
+	// holding derived tables and WITH clauses, CTEs read by later CTEs, derived tables and
+	// set operation branches reading the CTEs of an enclosing WITH clause, and a derived
+	// table in the second arm of a set operation.
 	nestedScopeQueries = []scopeQuery{
 		{name: "StarOverAnEarlierCTE", columns: idAndName,
 			sql: "WITH a AS (SELECT id, name FROM items), b AS (SELECT * FROM a) SELECT * FROM b"},
@@ -74,7 +74,7 @@ var (
 		"INSERT INTO items (id, name) SELECT i.id, i.name FROM items i WHERE (SELECT count(*) FROM items j WHERE j.id = i.id) = 0",
 	}
 
-	// scalarSubqueryQueries project scalar subqueries: one reading a column of the outer
+	// scalarSubqueryQueries project scalar subqueries, one reading a column of the outer
 	// query, and one without an alias, which takes its column's name.
 	scalarSubqueryQueries = []scopeQuery{
 		{name: "ScalarSubqueries",
@@ -107,7 +107,7 @@ var (
 	tableColumnListQuery = scopeQuery{name: "TableColumnList", columns: renamedIDAndName,
 		sql: "SELECT i.a, i.b FROM items AS i (a, b)"}
 
-	// valuesArmQueries write a VALUES list where a query stands: as the arm of a set
+	// valuesArmQueries write a VALUES list where a query stands, as the arm of a set
 	// operation after one that names the columns, as the body of a CTE that names them, and
 	// as the anchor of a recursive CTE, so the names are the same on every engine.
 	valuesArmQueries = []scopeQuery{
@@ -145,8 +145,8 @@ type scopeQuery struct {
 	columns []expectedColumn
 }
 
-// expectedColumn is a column a scope check expects: its name and the category of its
-// type.
+// expectedColumn is a column a scope check expects, given by its name and the category of
+// its type.
 type expectedColumn struct {
 	// name is the column's name, compared without regard to case.
 	name string
@@ -154,7 +154,7 @@ type expectedColumn struct {
 	// category is the category of the column's type.
 	category sqlmodel.SQLTypeCategory
 
-	// nullable reports that the column must be nullable; false leaves its nullability
+	// nullable reports that the column must be nullable, and false leaves its nullability
 	// unchecked.
 	nullable bool
 }
@@ -273,7 +273,7 @@ func checkParametersComparedWithScalarSubqueriesAreTyped(ctx context.Context, _ 
 // Returns checkOutcome which holds any problem found.
 func checkColumnListsNameTheColumns(ctx context.Context, _ checkEnvironment, fixture *Fixture) checkOutcome {
 	var queries []scopeQuery
-	if fixture.DerivedColumnLists {
+	if fixture.DerivedColumnLists && !fixture.NewDialect().Info().ColumnLists.NoDerivedLists {
 		queries = append(queries, derivedColumnListQuery)
 	}
 	if fixture.CTEColumnLists {

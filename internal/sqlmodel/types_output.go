@@ -18,148 +18,6 @@
 
 package sqlmodel
 
-// GoCompositeKind says whether a composite Go type is a map, a struct or an instance of a
-// generic type.
-type GoCompositeKind uint8
-
-const (
-	// GoCompositeMap is a map type, map[Key]Value.
-	GoCompositeMap GoCompositeKind = iota
-
-	// GoCompositeStruct is an anonymous struct type with Fields.
-	GoCompositeStruct
-
-	// GoCompositeInstance is an instance of a generic type, Value[Arguments...], such as
-	// opt.Option[uuid.UUID]: Value names the generic type and Arguments its type arguments,
-	// in order.
-	GoCompositeInstance
-)
-
-// NullTypeName names the generic type a generated package declares for a nullable value.
-const NullTypeName = "Null"
-
-// GoType identifies a Go type by its import path and name, or describes a map, struct or
-// generic instance built from other Go types.
-type GoType struct {
-	// Composite describes the map, struct or generic instance this Go type is built from, or
-	// is nil for a named type. When it is set, Name holds any pointer and slice prefixes
-	// wrapping the composite type, or is empty for the type itself, and Package is empty.
-	Composite *GoComposite
-
-	// Package is the Go import path (e.g. "github.com/google/uuid"), or empty for built-in
-	// types (string, int64, etc.).
-	Package string
-
-	// Name is the Go type name (e.g. "Decimal", "string", "*int64").
-	Name string
-}
-
-// NewGoMap returns the Go map type with the given key and value types.
-//
-// Takes key (GoType) which is the map's key type.
-// Takes value (GoType) which is the map's value type.
-//
-// Returns GoType which is the map type.
-func NewGoMap(key GoType, value GoType) GoType {
-	return GoType{
-		Composite: &GoComposite{Key: &key, Value: &value, Fields: nil, Arguments: nil, Kind: GoCompositeMap},
-		Package:   "",
-		Name:      "",
-	}
-}
-
-// NewGoStruct returns the anonymous Go struct type with the given fields.
-//
-// Takes fields ([]GoField) which are the struct's fields, in order.
-//
-// Returns GoType which is the struct type.
-func NewGoStruct(fields []GoField) GoType {
-	return GoType{
-		Composite: &GoComposite{Key: nil, Value: nil, Fields: fields, Arguments: nil, Kind: GoCompositeStruct},
-		Package:   "",
-		Name:      "",
-	}
-}
-
-// NullAsPointer turns the generated Null[T] back into a pointer, *T, for a place that
-// holds a nullable value through a pointer whatever the style, such as a field of a
-// struct type the package declares for a composite SQL type, which the driver binds and
-// reads itself.
-//
-// Every other type is returned as it is.
-//
-// Takes goType (GoType) which is the Go type.
-//
-// Returns GoType which is *T for Null[T], or goType unchanged.
-func NullAsPointer(goType GoType) GoType {
-	if !IsNullValue(goType) {
-		return goType
-	}
-	element := goType.Composite.Arguments[0]
-	if element.Composite != nil {
-		return goType
-	}
-	return GoType{Composite: nil, Package: element.Package, Name: "*" + element.Name}
-}
-
-// IsNullValue reports whether a Go type is an instance of the generated Null type, which
-// holds a nullable value in place with a Valid flag, rather than a pointer.
-//
-// Takes goType (GoType) which is the Go type.
-//
-// Returns bool which is true for Null[T].
-func IsNullValue(goType GoType) bool {
-	composite := goType.Composite
-	return composite != nil && composite.Kind == GoCompositeInstance && composite.Value != nil &&
-		composite.Value.Package == "" && composite.Value.Name == NullTypeName && len(composite.Arguments) == 1
-}
-
-// NewGoInstance returns the instance of a generic Go type with the given type arguments,
-// such as opt.Option[uuid.UUID].
-//
-// Takes generic (GoType) which is the generic type, by its package and name.
-// Takes arguments (...GoType) which are the type arguments, in order.
-//
-// Returns GoType which is the instance.
-func NewGoInstance(generic GoType, arguments ...GoType) GoType {
-	return GoType{
-		Composite: &GoComposite{Key: nil, Value: &generic, Fields: nil, Arguments: arguments, Kind: GoCompositeInstance},
-		Package:   "",
-		Name:      "",
-	}
-}
-
-// GoComposite describes a Go map or struct type, or an instance of a generic type, whose
-// parts are themselves Go types.
-type GoComposite struct {
-	// Key is the key type of a map.
-	Key *GoType
-
-	// Value is the value type of a map, or the generic type of an instance.
-	Value *GoType
-
-	// Fields are the fields of a struct, in order.
-	Fields []GoField
-
-	// Arguments are the type arguments of an instance of a generic type, in order.
-	Arguments []GoType
-
-	// Kind says whether the type is a map, a struct or an instance.
-	Kind GoCompositeKind
-}
-
-// GoField is one field of a composite struct type.
-type GoField struct {
-	// Name is the field's exported Go name.
-	Name string
-
-	// Tag is the field's struct tag, without the back quotes, or empty for none.
-	Tag string
-
-	// Type is the field's Go type.
-	Type GoType
-}
-
 // AnalysedQuery is the fully resolved result of query analysis, with all types and
 // nullability propagated.
 type AnalysedQuery struct {
@@ -177,11 +35,15 @@ type AnalysedQuery struct {
 	// when the header gives none.
 	RowType string
 
-	// Description is the query's description: the prose comment lines of its header, above
-	// or among its directive lines and before its SQL, without their comment markers, one
-	// line per comment line and an empty line between paragraphs. It is empty when the
+	// Description is the query's description, made of the prose comment lines of its header,
+	// above or among its directive lines and before its SQL, without their comment markers,
+	// one line per comment line and an empty line between paragraphs. It is empty when the
 	// header holds no prose.
 	Description string
+
+	// GroupedProjection is an alternative that keeps native grouping and ordering inside a
+	// derived table when a driver needs to convert a grouping alias for scanning.
+	GroupedProjection *GroupedProjection `json:",omitempty"`
 
 	// CountTemplate is the SQL that counts the rows the query returns, for the runtime
 	// builder's Count terminal, as segments with its own argument order. It is nil when
@@ -229,6 +91,9 @@ type AnalysedQuery struct {
 	// clauses.
 	AllowedColumns []AllowedColumn
 
+	// RowShape says how the rows the query returns relate to the rows it reads.
+	RowShape RowShape
+
 	// ResultShape records how the query's own clauses use its result columns.
 	ResultShape ResultShape
 
@@ -238,8 +103,8 @@ type AnalysedQuery struct {
 	// Command is the execution pattern declared by the sgl.query directive.
 	Command QueryCommand
 
-	// IsDynamic indicates the query's method prepares its arguments at call time: it has a
-	// sortable input, an optional parameter or a clamped LIMIT/OFFSET parameter.
+	// IsDynamic indicates the query's method prepares its arguments at call time, because it
+	// has a sortable input, an optional parameter or a clamped LIMIT/OFFSET parameter.
 	IsDynamic bool
 
 	// DynamicRuntime indicates this query uses dynamic: runtime to generate a fluent runtime
@@ -258,7 +123,7 @@ type AnalysedQuery struct {
 
 	// Optional reports that the query header set optional: true. For a command:one query it
 	// makes a zero-row result return (row, false, nil) instead of the driver no-rows
-	// sentinel; the emitter widens the method signature to (row, bool, error).
+	// sentinel, and the emitter widens the method signature to (row, bool, error).
 	Optional bool
 }
 
@@ -266,6 +131,9 @@ type AnalysedQuery struct {
 // that rewrites a column in the select list, such as a cast to text or a conversion to
 // JSON, must leave meaning the same.
 type ResultShape struct {
+	// Grouped lists the output aliases that GROUP BY can read from the select list.
+	Grouped []int `json:",omitempty"`
+
 	// Named lists the result columns an ORDER BY names by their output name, which an engine
 	// reads as the select list's value rather than the table's.
 	Named []int
@@ -281,6 +149,19 @@ type ResultShape struct {
 	// Ordinal reports an ORDER BY or GROUP BY item written as a position, which may name any
 	// result column.
 	Ordinal bool
+}
+
+// GroupedProjection exposes the native result of a grouped statement for a driver that
+// must convert a grouping alias for scanning.
+type GroupedProjection struct {
+	// Qualifier names the native result relation for runtime filters and sorts.
+	Qualifier string
+
+	// Count counts groups with the runtime builder's predicates on the grouped rows.
+	Count *SQLTemplate
+
+	// Rows projects the result columns of the native grouped statement.
+	Rows SQLTemplate
 }
 
 // AllowedColumn represents a column available for runtime query building.
@@ -306,22 +187,24 @@ type AllowedColumn struct {
 	SQLType SQLType
 }
 
+// ColumnOrigin identifies the catalogue column whose value a projection carries. The zero
+// value means the projection has no single known catalogue source.
+type ColumnOrigin struct {
+	// Table is the resolved catalogue relation.
+	Table TableName
+
+	// Column is the column's name in Table.
+	Column string
+}
+
 // OutputColumn is a fully typed output column.
 type OutputColumn struct {
-	// GoTypeOverride holds the explicit Go mapping, or is nil for the default mapping.
-	//
-	// GoTypeOverride, when non-nil, carries the custom Go destination type declared via a
-	// sgl.column(name, go_type: ...) directive (either in the query header for a per-query
-	// override or propagated from the catalogue for a migration-level override). When set,
-	// the emitter uses this directly instead of mapping SQLType through the engine type
-	// registry.
-	GoTypeOverride *GoType
+	// Origin is the catalogue column this projection reads through any CTEs and derived
+	// tables. The Source fields describe the column as referenced in this query's scope.
+	Origin ColumnOrigin
 
-	// StructTags lists, by key, the struct tags the column's generated field carries besides
-	// the json tag the style shapes: those of the catalogue column it reads, with a
-	// query-level sgl.column(name, struct_tags: ...) directive's taking precedence key by
-	// key. Nil gives none.
-	StructTags map[string]string
+	// Declaration retains the original destination spelling and its location.
+	Declaration *TypeDeclaration `json:"-"`
 
 	// Name is the column name or alias.
 	Name string
@@ -349,13 +232,13 @@ type OutputColumn struct {
 	// for embedded columns.
 	EmbedTable string
 
-	// EmbedName names the embed group that holds the column: the directive's as: value, or
-	// EmbedTable when as: is absent.
+	// EmbedName names the embed group that holds the column. The name is the directive's as:
+	// value, or EmbedTable when as: is absent.
 	//
 	// The emitter names the nested field and its struct type after it and groups an embed's
 	// columns by it, so two embeds of one table (the two sides of a self-join) stay apart.
-	// Empty for a column that is not embedded; an emitter reading an embedded column with an
-	// empty EmbedName uses EmbedTable.
+	// It is empty for a column that is not embedded. An emitter reading an embedded column
+	// with an empty EmbedName uses EmbedTable.
 	EmbedName string
 
 	// SQLType is the resolved SQL type.
@@ -376,6 +259,10 @@ type OutputColumn struct {
 
 // QueryParameter is a fully typed query parameter.
 type QueryParameter struct {
+	// Origin is the catalogue column this parameter is compared with or assigned to when its
+	// eligible uses agree on one column. A converting cast or LIKE pattern has none.
+	Origin ColumnOrigin
+
 	// DefaultLimit holds the default value applied when the caller omits a numeric parameter
 	// (e.g. a LIMIT page size), from sgl.param's default: quality.
 	DefaultLimit *int
@@ -384,17 +271,12 @@ type QueryParameter struct {
 	// (e.g. a LIMIT cap), from sgl.param's max: quality.
 	MaxLimit *int
 
-	// GoTypeOverride holds the explicit Go mapping, or is nil for the default mapping.
-	//
-	// GoTypeOverride, when non-nil, is the Go type a go_type override gives the column the
-	// parameter is compared with or assigned to, so the parameter takes the same Go type as
-	// the column. A cast to a different SQL type, a LIKE pattern or the parameter's own
-	// type: directive leaves it nil.
-	GoTypeOverride *GoType
+	// Declaration retains the original destination spelling and its location.
+	Declaration *TypeDeclaration `json:"-"`
 
-	// NonNullElements records element nullability: true means non-null, false means
+	// NonNullElements records element nullability, where true means non-null, false means
 	// nullable, and nil uses the generation default. Parameter directives override column
-	// settings; quantified comparisons require non-null elements.
+	// settings, and quantified comparisons require non-null elements.
 	NonNullElements *bool
 
 	// Name is the parameter name from sgl.param directive, or inferred from the column name.
@@ -439,13 +321,4 @@ type QueryParameter struct {
 // Returns bool which is true when the parameter binds a LIMIT or OFFSET clause.
 func (p *QueryParameter) IsPaginationBound() bool {
 	return p.Context == ParameterContextLimit || p.Context == ParameterContextOffset
-}
-
-// GeneratedFile represents a single generated source file.
-type GeneratedFile struct {
-	// Name is the filename (e.g. "models.go", "users.sql.go").
-	Name string
-
-	// Content is the formatted source code.
-	Content []byte
 }

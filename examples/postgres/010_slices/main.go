@@ -17,8 +17,7 @@
 // strip others of their rights and dignity.
 
 // Command 010_slices applies its migrations to a PostgreSQL database, then runs the
-// example in example.go: beach huts are found and booked by passing Go slices to IN
-// lists.
+// example in example.go. It finds and books beach huts by passing Go slices to IN lists.
 //
 // Run it with `go run . -dsn postgres://user:password@localhost:5432/example`, or set
 // DATABASE_URL instead of passing -dsn. Give it an empty database of its own, as the

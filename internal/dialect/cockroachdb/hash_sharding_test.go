@@ -26,6 +26,7 @@ import (
 
 	"seagull.sh/seagull/internal/dialect/ast"
 	"seagull.sh/seagull/internal/dialect/postgres/pgext"
+	"seagull.sh/seagull/internal/sqlmodel"
 )
 
 func TestHashShardedPrimaryKeyGetsTheHiddenShardColumn(t *testing.T) {
@@ -62,11 +63,11 @@ func TestHashShardedPrimaryKeyGetsTheHiddenShardColumn(t *testing.T) {
 			engine := New()
 			statements, err := engine.ParseStatements(t.Context(), testCase.sql)
 			require.NoError(t, err)
-			mutation, err := engine.ApplyDDL(t.Context(), statements[0])
+			mutation, err := engine.ApplyDDL(t.Context(), nil, statements[0])
 			require.NoError(t, err)
 
-			require.Equal(t, testCase.wantKey, mutation.PrimaryKey)
-			last := mutation.Columns[len(mutation.Columns)-1]
+			require.Equal(t, testCase.wantKey, mutation.CreatedTable().PrimaryKey)
+			last := mutation.CreatedTable().Columns[len(mutation.CreatedTable().Columns)-1]
 			if testCase.wantColumn == "" {
 				require.NotContains(t, last.Name, "_shard_")
 				return
@@ -83,29 +84,42 @@ func TestHashShardingIsReadFromTheMutationTheParserRecorded(t *testing.T) {
 	t.Parallel()
 
 	testCases := []struct {
-		mutation   *ast.CatalogueMutation
+		mutation   *ast.SchemaChange
 		name       string
 		wantColumn string
 		wantKey    []string
 	}{
 		{
 			name: "a sharded key with its bucket count",
-			mutation: ast.NewCatalogueMutation(ast.MutationCreateTable, "", "t", ast.WithPrimaryKey([]string{"id"}),
-				ast.WithEngineSpecific(map[string]string{pgext.EngineSpecificHashShardBuckets: "32"})),
+			mutation: ast.NewSchemaChange(&ast.CreateTable{
+				Table: sqlmodel.TableName{Schema: "", Name: "t"},
+				RelationStorage: ast.RelationStorage{
+					PrimaryKey:     []string{"id"},
+					EngineSpecific: map[string]string{pgext.EngineSpecificHashShardBuckets: "32"},
+				},
+			}),
 			wantColumn: "crdb_internal_id_shard_32",
 			wantKey:    []string{"crdb_internal_id_shard_32", "id"},
 		},
 		{
 			name: "a sharded key whose bucket count is no number",
-			mutation: ast.NewCatalogueMutation(ast.MutationCreateTable, "", "t", ast.WithPrimaryKey([]string{"a", "b"}),
-				ast.WithEngineSpecific(map[string]string{pgext.EngineSpecificHashShardBuckets: "lots"})),
+			mutation: ast.NewSchemaChange(&ast.CreateTable{
+				Table: sqlmodel.TableName{Schema: "", Name: "t"},
+				RelationStorage: ast.RelationStorage{
+					PrimaryKey:     []string{"a", "b"},
+					EngineSpecific: map[string]string{pgext.EngineSpecificHashShardBuckets: "lots"},
+				},
+			}),
 			wantColumn: "crdb_internal_a_b_shard_16",
 			wantKey:    []string{"crdb_internal_a_b_shard_16", "a", "b"},
 		},
 		{
-			name:     "a key the parser did not record as sharded",
-			mutation: ast.NewCatalogueMutation(ast.MutationCreateTable, "", "t", ast.WithPrimaryKey([]string{"id"})),
-			wantKey:  []string{"id"},
+			name: "a key the parser did not record as sharded",
+			mutation: ast.NewSchemaChange(&ast.CreateTable{
+				Table:           sqlmodel.TableName{Schema: "", Name: "t"},
+				RelationStorage: ast.RelationStorage{PrimaryKey: []string{"id"}},
+			}),
+			wantKey: []string{"id"},
 		},
 	}
 	for _, testCase := range testCases {
@@ -114,13 +128,13 @@ func TestHashShardingIsReadFromTheMutationTheParserRecorded(t *testing.T) {
 
 			require.NoError(t, addHashShardColumn(nil, 0, testCase.mutation))
 
-			assert.Equal(t, testCase.wantKey, testCase.mutation.PrimaryKey)
+			assert.Equal(t, testCase.wantKey, testCase.mutation.CreatedTable().PrimaryKey)
 			if testCase.wantColumn == "" {
-				assert.Empty(t, testCase.mutation.Columns)
+				assert.Empty(t, testCase.mutation.CreatedTable().Columns)
 				return
 			}
-			require.Len(t, testCase.mutation.Columns, 1)
-			assert.Equal(t, testCase.wantColumn, testCase.mutation.Columns[0].Name)
+			require.Len(t, testCase.mutation.CreatedTable().Columns, 1)
+			assert.Equal(t, testCase.wantColumn, testCase.mutation.CreatedTable().Columns[0].Name)
 		})
 	}
 }

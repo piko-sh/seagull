@@ -200,6 +200,13 @@
                 "Category": "integer",
                 "EngineName": "int4",
                 "Width": 32
+              },
+              "Source": {
+                "Column": "id",
+                "Table": {
+                  "Name": "harbours",
+                  "Schema": "public"
+                }
               }
             },
             {
@@ -212,6 +219,13 @@
               "SQLType": {
                 "Category": "text",
                 "EngineName": "text"
+              },
+              "Source": {
+                "Column": "name",
+                "Table": {
+                  "Name": "harbours",
+                  "Schema": "public"
+                }
               }
             }
           ],

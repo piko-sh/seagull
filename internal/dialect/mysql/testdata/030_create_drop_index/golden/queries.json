@@ -7,6 +7,12 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "documents"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int",
@@ -18,6 +24,12 @@
       },
       {
         "Name": "title",
+        "Origin": {
+          "Column": "title",
+          "Table": {
+            "Name": "documents"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "varchar",
@@ -29,6 +41,12 @@
       },
       {
         "Name": "category",
+        "Origin": {
+          "Column": "category",
+          "Table": {
+            "Name": "documents"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "varchar",
@@ -40,6 +58,12 @@
       },
       {
         "Name": "created_at",
+        "Origin": {
+          "Column": "created_at",
+          "Table": {
+            "Name": "documents"
+          }
+        },
         "SQLType": {
           "Category": "temporal",
           "EngineName": "datetime",
@@ -56,6 +80,12 @@
         "Kind": "none",
         "Name": "category",
         "Number": 1,
+        "Origin": {
+          "Column": "category",
+          "Table": {
+            "Name": "documents"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "varchar",

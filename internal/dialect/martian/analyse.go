@@ -115,7 +115,6 @@ func (b *analysisBuilder) addWhere(where expression) {
 	if where == nil {
 		return
 	}
-	b.analysis.HasWhereClause = true
 	b.collectParameters(where, nil, sqlmodel.ParameterContextUnknown)
 	b.addClauseExpression(ast.ClauseWhere, where)
 }
@@ -160,7 +159,7 @@ func (b *analysisBuilder) collectParameters(node expression, target *ast.ColumnR
 	}
 }
 
-// collectConvertedParameters records the placeholders of a CONVERT: a placeholder it
+// collectConvertedParameters records the placeholders of a CONVERT. A placeholder it
 // converts alone keeps the place the CONVERT has and declares the CONVERT's type, and any
 // other placeholder inside it is recorded with no column.
 //
@@ -219,8 +218,8 @@ func (b *analysisBuilder) addParameter(number int, target *ast.ColumnReference, 
 //
 // Takes created (*createTableStatement) which is the parsed statement.
 //
-// Returns *ast.CatalogueMutation which creates the table.
-func createTableMutation(created *createTableStatement) *ast.CatalogueMutation {
+// Returns *ast.SchemaChange which creates the table.
+func createTableMutation(created *createTableStatement) *ast.SchemaChange {
 	columns := make([]sqlmodel.Column, 0, len(created.columns))
 	for index := range created.columns {
 		definition := &created.columns[index]
@@ -229,13 +228,10 @@ func createTableMutation(created *createTableStatement) *ast.CatalogueMutation {
 		column.HasDefault = definition.hasDefault
 		columns = append(columns, column)
 	}
-	return ast.NewCatalogueMutation(
-		ast.MutationCreateTable,
-		created.table.schema,
-		created.table.name,
-		ast.WithColumns(columns),
-		ast.WithPrimaryKey(created.primaryKey),
-	)
+	tableOp := ast.NewCreateTable(sqlmodel.TableName{Schema: created.table.schema, Name: created.table.name})
+	tableOp.Columns = columns
+	tableOp.PrimaryKey = created.primaryKey
+	return ast.NewSchemaChange(tableOp)
 }
 
 // analyseSelect builds the raw analysis of SELECT, stopping with the context's cause once
@@ -259,6 +255,17 @@ func analyseSelect(ctx context.Context, selected *selectStatement) (*ast.RawQuer
 	for index := range selected.orderBy {
 		builder.collectParameters(selected.orderBy[index].expression, nil, sqlmodel.ParameterContextUnknown)
 		builder.addClauseExpression(ast.ClauseOrderBy, selected.orderBy[index].expression)
+	}
+	if pagination := selected.pagination; pagination != nil {
+		builder.analysis.RowLimited = true
+		builder.analysis.PaginationKeepsFirst = pagination.offset.parameter == 0 && pagination.offset.literal == 0 &&
+			(!pagination.limit.span.Known() || pagination.limit.literal > 0)
+		if pagination.offset.parameter != 0 {
+			builder.addParameter(pagination.offset.parameter, nil, sqlmodel.ParameterContextOffset, nil)
+		}
+		if pagination.limit.parameter != 0 {
+			builder.addParameter(pagination.limit.parameter, nil, sqlmodel.ParameterContextLimit, nil)
+		}
 	}
 	return builder.analysis, nil
 }
@@ -396,8 +403,8 @@ func modelExpression(node expression) ast.Expression {
 	}
 }
 
-// modelBinaryExpression converts a Martian binary expression into the shared model:
-// arithmetic, comparison or logical.
+// modelBinaryExpression converts a Martian binary expression, whether arithmetic,
+// comparison or logical, into the shared model.
 //
 // Takes node (*binaryExpression) which is the Martian expression.
 //
@@ -427,7 +434,14 @@ func recordSpans(analysis *ast.RawQueryAnalysis, raw *statement, parsed ast.Pars
 	switch {
 	case raw.selection != nil:
 		recordSelectSpans(recorder, raw.selection)
-		recorder.RecordOrderByPlace(orderByPlace(raw, raw.selection))
+		recorder.RecordOrderByPlace(raw.selection.orderByPlace)
+		if pagination := raw.selection.pagination; pagination != nil && pagination.limit.span.Known() {
+			if count := pagination.limit; count.parameter != 0 {
+				analysis.LimitParameter = recorder.Span(count.span.Start, count.span.End)
+			} else {
+				analysis.LiteralLimit = new(count.literal)
+			}
+		}
 	case raw.insertion != nil:
 		items := make([]ast.Span, 0, len(raw.insertion.valueSpans))
 		for _, value := range raw.insertion.valueSpans {
@@ -460,28 +474,9 @@ func recordSelectSpans(recorder *dialectkit.SpanRecorder, selected *selectStatem
 	recorder.Record(dialectkit.SpanFrom, selected.fromClause.Start, selected.fromClause.End)
 	recordWhereSpans(recorder, selected.whereClause)
 	recorder.Record(dialectkit.SpanOrderBy, selected.orderByClause.whole.Start, selected.orderByClause.whole.End)
-}
-
-// orderByPlace returns where a SELECT's ORDER BY starts, or would start: the end of the
-// last token before its ORDER BY, or before the statement's terminator when it has none.
-//
-// Takes raw (*statement) which is the parsed statement.
-// Takes selected (*selectStatement) which is its SELECT.
-//
-// Returns int which is the offset into the statement's source.
-func orderByPlace(raw *statement, selected *selectStatement) int {
-	limit := len(raw.source)
-	if selected.orderByClause.whole.End > selected.orderByClause.whole.Start {
-		limit = selected.orderByClause.whole.Start
+	if pagination := selected.pagination; pagination != nil {
+		recorder.Record(dialectkit.SpanPagination, pagination.span.Start, pagination.span.End)
 	}
-	place := 0
-	for _, current := range raw.tokens {
-		if current.end > limit || current.kind == tokenEnd || current.isSymbol(symbolTerminator) {
-			break
-		}
-		place = current.end
-	}
-	return place
 }
 
 // recordWhereSpans records a WHERE clause and its condition.

@@ -7,6 +7,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "t",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "UInt64",
@@ -24,6 +31,13 @@
         "Kind": "none",
         "Name": "start",
         "Number": 1,
+        "Origin": {
+          "Column": "ts",
+          "Table": {
+            "Name": "t",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "temporal",
           "EngineName": "DateTime",
@@ -36,6 +50,13 @@
         "Kind": "none",
         "Name": "end",
         "Number": 2,
+        "Origin": {
+          "Column": "ts",
+          "Table": {
+            "Name": "t",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "temporal",
           "EngineName": "DateTime",

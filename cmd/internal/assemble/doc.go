@@ -16,15 +16,15 @@
 // oppression. We built this to empower people, not to enable those who would
 // strip others of their rights and dignity.
 
-// Package assemble turns one database of an sgl.yaml into what the generator needs: the
-// dialect, the emitter, the preset, the type overrides and the custom functions. The sgl
+// Package assemble turns one database of an sgl.yaml into the dialect, the emitter, the
+// preset, the type overrides and the custom functions that the generator needs. The sgl
 // command and the in-browser playground both build their generators here, so a
 // configuration means the same thing to each.
 //
-// It also reads generated code back: a [GoIndex] finds a query's method, the types it
+// It also reads generated code back. A [GoIndex] finds a query's method, the types it
 // uses and the SQL it runs. A [StageTimer] sums the time a generation spends in each
 // stage, for sgl generate --timings and the playground.
 //
 // The package links no database driver. Its errors are plain errors that name the
-// database and the setting at fault; the sgl command reports them as usage errors.
+// database and the setting at fault, and the sgl command reports them as usage errors.
 package assemble

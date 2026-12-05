@@ -1,0 +1,168 @@
+[
+  {
+    "Command": "many",
+    "Filename": "marks.sql",
+    "Line": 1,
+    "Name": "QuotedMarks",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "marks",
+            "Schema": "default"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "UInt64",
+          "Unsigned": true,
+          "Width": 64
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "marks",
+        "SourceTable": "marks"
+      },
+      {
+        "Name": "index",
+        "Origin": {
+          "Column": "index",
+          "Table": {
+            "Name": "marks",
+            "Schema": "default"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "UInt64",
+          "Unsigned": true,
+          "Width": 64
+        },
+        "SourceColumn": "index",
+        "SourceQualifier": "marks",
+        "SourceTable": "marks"
+      },
+      {
+        "Name": "constraint",
+        "Origin": {
+          "Column": "constraint",
+          "Table": {
+            "Name": "marks",
+            "Schema": "default"
+          }
+        },
+        "SQLType": {
+          "Category": "text",
+          "EngineName": "String"
+        },
+        "SourceColumn": "constraint",
+        "SourceQualifier": "marks",
+        "SourceTable": "marks"
+      },
+      {
+        "Name": "projection",
+        "Origin": {
+          "Column": "projection",
+          "Table": {
+            "Name": "marks",
+            "Schema": "default"
+          }
+        },
+        "SQLType": {
+          "Category": "text",
+          "EngineName": "String"
+        },
+        "SourceColumn": "projection",
+        "SourceQualifier": "marks",
+        "SourceTable": "marks"
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: QuotedMarks, command: many)\nSELECT id, `index`, `constraint`, `projection` FROM marks;",
+    "Template": "SELECT ⟨c0:id⟩, ⟨c1:`index`⟩, ⟨c2:`constraint`⟩, ⟨c3:`projection`⟩ FROM marks;"
+  },
+  {
+    "Command": "many",
+    "Filename": "marks.sql",
+    "Line": 4,
+    "Name": "AddedMarks",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "added",
+            "Schema": "default"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "UInt64",
+          "Unsigned": true,
+          "Width": 64
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "added",
+        "SourceTable": "added"
+      },
+      {
+        "Name": "index",
+        "Origin": {
+          "Column": "index",
+          "Table": {
+            "Name": "added",
+            "Schema": "default"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "UInt64",
+          "Unsigned": true,
+          "Width": 64
+        },
+        "SourceColumn": "index",
+        "SourceQualifier": "added",
+        "SourceTable": "added"
+      },
+      {
+        "Name": "constraint",
+        "Origin": {
+          "Column": "constraint",
+          "Table": {
+            "Name": "added",
+            "Schema": "default"
+          }
+        },
+        "SQLType": {
+          "Category": "text",
+          "EngineName": "String"
+        },
+        "SourceColumn": "constraint",
+        "SourceQualifier": "added",
+        "SourceTable": "added"
+      },
+      {
+        "Name": "projection",
+        "Origin": {
+          "Column": "projection",
+          "Table": {
+            "Name": "added",
+            "Schema": "default"
+          }
+        },
+        "SQLType": {
+          "Category": "text",
+          "EngineName": "String"
+        },
+        "SourceColumn": "projection",
+        "SourceQualifier": "added",
+        "SourceTable": "added"
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: AddedMarks, command: many)\nSELECT id, index, constraint, projection FROM added;",
+    "Template": "SELECT ⟨c0:id⟩, ⟨c1:index⟩, ⟨c2:constraint⟩, ⟨c3:projection⟩ FROM added;"
+  }
+]

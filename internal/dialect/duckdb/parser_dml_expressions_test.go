@@ -214,13 +214,15 @@ func TestAWideStructTypesWithoutADepthDiagnostic(t *testing.T) {
 
 			generator, err := app.New(New())
 			require.NoError(t, err)
-			report, err := generator.Vet(t.Context(), app.Input{
-				Migrations: fstest.MapFS{
-					"migrations/001_boats.up.sql": {Data: []byte("CREATE TABLE boats (id INTEGER NOT NULL);")},
-					"queries/wide.sql":            {Data: []byte("-- sgl.query(name: Wide, command: one)\n" + testCase.sql + ";")},
+			report, err := generator.Preflight(t.Context(), app.Input{
+				AnalysisInput: app.AnalysisInput{
+					Migrations: fstest.MapFS{
+						"migrations/001_boats.up.sql": {Data: []byte("CREATE TABLE boats (id INTEGER NOT NULL);")},
+						"queries/wide.sql":            {Data: []byte("-- sgl.query(name: Wide, command: one)\n" + testCase.sql + ";")},
+					},
+					MigrationDir: "migrations",
+					QueryDir:     "queries",
 				},
-				MigrationDir: "migrations",
-				QueryDir:     "queries",
 			})
 			require.NoError(t, err)
 			require.Empty(t, report.Diagnostics)

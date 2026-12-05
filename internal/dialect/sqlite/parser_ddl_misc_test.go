@@ -64,8 +64,8 @@ func TestDropStatementsRecordWhetherTheySayIfExists(t *testing.T) {
 
 			require.NoError(t, err)
 			require.NotNil(t, mutation)
-			assert.Equal(t, testCase.wantKind, mutation.Kind)
-			assert.Equal(t, testCase.wantIfExists, mutation.IfExists)
+			assert.Equal(t, testCase.wantKind, mutation.Kind())
+			assert.Equal(t, testCase.wantIfExists, mutation.ConditionalDrop())
 		})
 	}
 }
@@ -186,15 +186,15 @@ func TestAViewPastTheDepthLimitTakesTheNamesItsProjectionGives(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
 
-			engine := New(WithMaxParseDepth(8))
-			mutation, err := engine.ApplyDDL(t.Context(), parseOne(t, engine, testCase.sql))
+			engine := New(Options.WithMaxParseDepth(8))
+			mutation, err := engine.ApplyDDL(t.Context(), nil, parseOne(t, engine, testCase.sql))
 
 			require.NoError(t, err)
 			require.NotNil(t, mutation)
-			assert.Nil(t, mutation.ViewDefinition)
+			assert.Nil(t, mutation.QueryDefinition())
 			require.Len(t, mutation.UnanalysedParts, 1)
-			names := make([]string, 0, len(mutation.Columns))
-			for _, column := range mutation.Columns {
+			names := make([]string, 0, len(mutation.Op.(*ast.CreateView).Columns))
+			for _, column := range mutation.Op.(*ast.CreateView).Columns {
 				names = append(names, column.Name)
 			}
 			assert.Equal(t, testCase.want, names)

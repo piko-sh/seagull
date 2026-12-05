@@ -33,6 +33,10 @@ const (
 	// commentProbeText follows a line comment prefix when InfoProblems checks that the
 	// lexical rules read the prefix as the opening of a line comment.
 	commentProbeText = " sgl"
+
+	// identifierProbeText is the name InfoProblems quotes, with the closing text and a
+	// backslash inside it, to check that the lexical rules read it back as one identifier.
+	identifierProbeText = "sgl"
 )
 
 // InfoProblems checks the metadata required for analysis and SQL generation.
@@ -88,14 +92,33 @@ func lexicalProblems(info *Info) []string {
 	if strings.ContainsAny(info.Lexical.Terminator, lexicalWhitespace) {
 		problems = append(problems, fmt.Sprintf("Info.Lexical.Terminator must not contain whitespace, got %q", info.Lexical.Terminator))
 	}
+	if info.IdentifierQuote.Close != "" && !quotesIdentifiers(info) {
+		problems = append(problems, fmt.Sprintf("Info.IdentifierQuote %q must open a quoted identifier under Info.Lexical", info.IdentifierQuote.Open))
+	}
 	return problems
+}
+
+// quotesIdentifiers reports whether an identifier holding the closing text and a
+// backslash, quoted as Facts.Quoting says, reads back as one quoted identifier.
+//
+// Takes info (*Info) which is the dialect's description.
+//
+// Returns bool which is true when the quoted identifier is one token.
+func quotesIdentifiers(info *Info) bool {
+	if _, opens := identifierEscape(info.IdentifierQuote.Open, &info.Lexical.Quotes); !opens {
+		return false
+	}
+	name := identifierProbeText + info.IdentifierQuote.Close + backslash + identifierProbeText
+	quoted := info.Quoting().Quote(name)
+	token, ok := sqllex.NewScanner(info.Lexical, quoted).Next()
+	return ok && token.Kind == sqllex.KindQuotedIdentifier && token.End == len(quoted)
 }
 
 // generatedSyntaxProblems checks list, pagination and cast syntax required by generated
 // code.
 //
-// Array membership forms must be paired; casts require separator text and a target-type
-// list.
+// Array membership forms must be paired, and casts require separator text and a
+// target-type list.
 //
 // Takes info (*Info) which is the dialect's description.
 //
@@ -110,6 +133,9 @@ func generatedSyntaxProblems(info *Info) []string {
 	}
 	if (info.Lists.ArrayMembership == Affix{}) != (info.Lists.ArrayExclusion == Affix{}) {
 		problems = append(problems, "Info.Lists.ArrayMembership and Info.Lists.ArrayExclusion must be given together")
+	}
+	if (info.Lists.JSONMembership == Affix{}) != (info.Lists.JSONExclusion == Affix{}) {
+		problems = append(problems, "Info.Lists.JSONMembership and Info.Lists.JSONExclusion must be given together")
 	}
 	if info.Pagination.Limit == (Affix{}) {
 		problems = append(problems, "Info.Pagination.Limit must give the text written around a row limit")

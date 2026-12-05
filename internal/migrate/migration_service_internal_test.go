@@ -1529,10 +1529,16 @@ func TestMigrationService_TableCreationOrder(t *testing.T) {
 			want:    []string{"applied"},
 		},
 		{
-			name:    "down runs no DDL",
+			name:    "down makes sure of the history table before it runs",
 			run:     func(service *Migrator) error { _, err := service.Down(t.Context(), 1); return err },
 			applied: appliedFromReader(threeFileMigrationReader(), 1, 2, 3),
-			want:    []string{"lock", "applied", "execute", "release"},
+			want:    []string{"lock", "applied", "ensure", "execute", "release"},
+		},
+		{
+			name:    "down with nothing applied creates no table",
+			run:     func(service *Migrator) error { _, err := service.Down(t.Context(), 1); return err },
+			applied: nil,
+			want:    []string{"lock", "applied", "release"},
 		},
 		{
 			name:    "status is read-only",
@@ -1852,7 +1858,7 @@ func TestMigrationService_DirtyRetryCarriesTheRecordedProgress(t *testing.T) {
 			want:            MigrationRecord{SkipUpTo: 2, SplitterVersion: 4, StatementsHash: "abc123", Dirty: true},
 		},
 		{
-			name:            "progress from an earlier release",
+			name:            "progress without a splitter version or digest",
 			lastStatement:   new(1),
 			splitterVersion: 0,
 			statementsHash:  "",

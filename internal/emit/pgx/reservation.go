@@ -23,6 +23,7 @@ import (
 
 	"seagull.sh/seagull/internal/dialect"
 	"seagull.sh/seagull/internal/emit"
+	"seagull.sh/seagull/internal/emit/internal/multirow"
 	"seagull.sh/seagull/internal/emit/internal/reservation"
 )
 
@@ -30,19 +31,19 @@ var (
 	_ emit.ReserverPort = (*Emitter)(nil)
 
 	// batchLocals lists the locals the batch method declares besides the shared ones, in
-	// scope where it queues the query's SQL constant: the batch and the loop's item. The
-	// copyfrom method's row index refers to no planned name, so it stays free.
-	batchLocals = []string{"batch", "item"}
+	// scope where it queues the query's SQL constant. They are the batch, the row index and
+	// the codec storage.
+	batchLocals = []string{"batch", identRowIndex, "item", bulkRowsName, bulkRowName}
 
 	// oneRowLocals lists the local a one-row method holds its row and scan destinations in,
 	// since pgx's QueryRow returns an interface.
 	oneRowLocals = []string{"scanned"}
 )
 
-// Reserve returns the names the emitter's generated code uses: the default reservation's
-// package-level names, imports, methods and files, the conversion of enum slices to Go's
-// own strings, and the locals its method bodies declare, among them the raw values an
-// enum slice is scanned into.
+// Reserve returns the names the emitter's generated code uses. These are the default
+// reservation's package-level names, imports, methods and files, the conversion of enum
+// slices to Go's own strings, and the locals its method bodies declare, among them the
+// raw values an enum slice is scanned into.
 //
 // Takes info (*dialect.Facts) which describes the dialect. Reserve does not change it.
 // Takes style (*emit.Style) which holds the helper and error prefixes. Reserve does not
@@ -50,6 +51,5 @@ var (
 //
 // Returns emit.Reservation which holds the names.
 func (*Emitter) Reserve(info *dialect.Facts, style *emit.Style) emit.Reservation {
-	return reservation.For(info, style, slices.Concat(batchLocals, oneRowLocals, reservation.EnumLocals),
-		reservation.Helpers(style, reservation.EnumHelpers, nil), reservation.EnumFiles)
+	return reservation.For(info, style, slices.Concat(batchLocals, multirow.Locals, oneRowLocals, reservation.EnumLocals))
 }

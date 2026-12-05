@@ -22,6 +22,8 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"seagull.sh/seagull/internal/sqllex"
 )
 
 const (
@@ -31,9 +33,6 @@ const (
 	// lineCommentSpace separates the marker from the comment's text, so no line of a
 	// generated doc comment reads as a directive such as //go:generate.
 	lineCommentSpace = " "
-
-	// byteOrderMark is the rune Go source may hold only at its very start.
-	byteOrderMark = '\uFEFF'
 )
 
 // CommentLines formats text as Go doc comment lines, dropping trailing spaces and
@@ -72,10 +71,11 @@ func CommentLines(text string) []string {
 	return comment
 }
 
-// commentRune returns the rune a doc comment writes for a rune of its text: none for a
-// carriage return, the replacement character for a rune Go source cannot hold in a
-// comment, and the rune itself otherwise. strings.Map hands it utf8.RuneError for each
-// byte that is not valid UTF-8.
+// commentRune returns the rune a doc comment writes for a rune of its text.
+//
+// That is none for a carriage return, the replacement character for a rune Go source
+// cannot hold in a comment, and the rune itself otherwise. strings.Map hands it
+// utf8.RuneError for each byte that is not valid UTF-8.
 //
 // Takes character (rune) which is the rune of the text.
 //
@@ -84,7 +84,7 @@ func commentRune(character rune) rune {
 	switch character {
 	case '\r':
 		return -1
-	case 0, byteOrderMark:
+	case 0, sqllex.ByteOrderMarkRune:
 		return utf8.RuneError
 	default:
 		return character

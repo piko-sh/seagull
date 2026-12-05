@@ -34,12 +34,14 @@ func spanTestCorpus() *spanCorpus {
 		subjects: nil,
 		problems: nil,
 		info: dialect.Info{
-			Lexical: sqllex.Rules{Parameters: sqllex.ParameterRules{NamedSigils: ":", QuestionMark: true, DollarNumbers: true}},
-			Placeholders: dialect.Placeholders{Sigils: []dialect.PlaceholderSigil{
-				{Prefix: "$", Kind: dialect.PlaceholderNumbered},
-				{Prefix: "?", Kind: dialect.PlaceholderAnonymous},
-				{Prefix: ":", Kind: dialect.PlaceholderNamed},
-			}},
+			Facts: dialect.Facts{
+				Lexical: sqllex.Rules{Parameters: sqllex.ParameterRules{NamedSigils: ":", QuestionMark: true, DollarNumbers: true}},
+				Placeholders: dialect.Placeholders{Sigils: []dialect.PlaceholderSigil{
+					{Prefix: "$", Kind: dialect.PlaceholderNumbered},
+					{Prefix: "?", Kind: dialect.PlaceholderAnonymous},
+					{Prefix: ":", Kind: dialect.PlaceholderNamed},
+				}},
+			},
 		},
 	}
 }
@@ -154,6 +156,7 @@ func TestClauseSpanProblems(t *testing.T) {
 	text := "SELECT DISTINCT a AS b FROM t WHERE a = 1 GROUP BY a HAVING count(*) > 1 ORDER BY a LIMIT 3"
 	complete := ast.StatementSpans{
 		Quantifier:      spanOf(text, "DISTINCT"),
+		QuantifierKind:  ast.QuantifierDistinct,
 		Projection:      spanOf(text, "a AS b"),
 		ProjectionItems: []ast.ItemSpan{{Span: spanOf(text, "a AS b"), Expression: spanOf(text, "a AS"), Alias: spanOf(text, "AS b")}},
 		From:            spanOf(text, "FROM t"),

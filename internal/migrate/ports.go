@@ -94,7 +94,7 @@ type ExecutorPort interface {
 
 // HistoryEditorPort is implemented by an ExecutorPort that can rewrite the migration
 // history without running a migration, which Migrator.Force, Migrator.PlanRepair and
-// Migrator.Repair need; the Executor from NewExecutor is one.
+// Migrator.Repair need. The Executor from NewExecutor is one.
 //
 // It is optional, so an ExecutorPort without it still runs migrations. The Migrator calls
 // RecordApplied and RecordProgress only while it holds the lock, after
@@ -127,7 +127,7 @@ type HistoryEditorPort interface {
 	//
 	// Takes migration (MigrationRecord) which holds the version, name, checksums and
 	// content.
-	// Takes completed (int) which is how many leading statements ran; it must be at least
+	// Takes completed (int) which is how many leading statements ran, and must be at least
 	// zero and less than the number of statements.
 	//
 	// Returns error when completed is out of range, the executor cannot record progress, or
@@ -136,7 +136,7 @@ type HistoryEditorPort interface {
 }
 
 // SeedLockTrierPort is implemented by a SeedExecutorPort that can take its lock without
-// waiting, which a Seeder built with WithNonBlockingLock needs; the SeedExecutor from
+// waiting, which a Seeder built with WithNonBlockingLock needs, and the SeedExecutor from
 // NewSeedExecutor is one. It is optional, so a SeedExecutorPort without it still runs
 // seeds.
 type SeedLockTrierPort interface {
@@ -154,7 +154,7 @@ type SeedLockTrierPort interface {
 // minor release under the compatibility policy.
 type SeedExecutorPort interface {
 	// EnsureSeedTable creates the seed history table (sgl_seeds by default) if it does not
-	// exist. The Seeder calls it under the seed lock; Status never calls it.
+	// exist. The Seeder calls it under the seed lock, and Status never calls it.
 	//
 	// Returns error when the table cannot be created.
 	EnsureSeedTable(ctx context.Context) error

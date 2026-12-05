@@ -16,6 +16,6 @@
 // oppression. We built this to empower people, not to enable those who would
 // strip others of their rights and dignity.
 
-// Package cockroachdb is the dialect for CockroachDB: the postgres dialect configured
-// with CockroachDB's types and built-in functions.
+// Package cockroachdb is the dialect for CockroachDB. It is the postgres dialect
+// configured with CockroachDB's types and built-in functions.
 package cockroachdb

@@ -34,10 +34,12 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"seagull.sh/seagull/internal/migrate"
+	"seagull.sh/seagull/internal/migrate/sqlexec/backendspec"
 	"seagull.sh/seagull/internal/testkit/scaling"
 )
 
 type fakeLockStore struct {
+	afterGetLock     func(calls int32)
 	mu               sync.Mutex
 	lockNames        []string
 	held             bool
@@ -170,14 +172,17 @@ func (s *fakeLockStore) exec(query string) (driver.Result, error) {
 
 func (s *fakeLockStore) query(query string) (driver.Rows, error) {
 	switch {
-	case query == postgresEngine().currentSchemaSQL:
+	case query == Postgres().engine.currentSchemaSQL:
 		return &singleValueRows{value: nil}, nil
 	case query == postgresAdvisoryTryLockSQL:
 		return &singleValueRows{value: s.tryHold()}, nil
 	case strings.HasPrefix(query, "SELECT IF(CHAR_LENGTH(CONCAT(COALESCE(DATABASE(), ''), '.', 'sgl_migrations'))"):
 		return &singleValueRows{value: "app.sgl_migrations"}, nil
 	case strings.Contains(query, "GET_LOCK(?, 5)"):
-		s.getLockCalls.Add(1)
+		calls := s.getLockCalls.Add(1)
+		if s.afterGetLock != nil {
+			s.afterGetLock(calls)
+		}
 		if s.nullGetLock {
 			return &singleValueRows{value: nil}, nil
 		}
@@ -315,8 +320,8 @@ func postgresMigrationLock() *postgresAdvisoryLock {
 	return &postgresAdvisoryLock{key: "sgl_migrations", label: "PostgreSQL"}
 }
 
-func serverWideMySQLLock() *pollingAdvisoryLock {
-	return newMySQLAdvisoryLock("sgl_migrations", "MySQL", true)
+func mysqlMigrationLock() *pollingAdvisoryLock {
+	return newMySQLAdvisoryLock("sgl_migrations", "MySQL")
 }
 
 func migrationTableLock() *tableLock {
@@ -381,17 +386,17 @@ func TestMySQLAdvisoryLock_AcquireAndRelease(t *testing.T) {
 	database := openFakeLockDB(store)
 	t.Cleanup(func() { _ = database.Close() })
 
-	lock := serverWideMySQLLock()
+	lock := mysqlMigrationLock()
 
 	handle, err := lock.Acquire(t.Context(), database)
 	require.NoError(t, err)
 	require.NotNil(t, handle.connection, "MySQL advisory lock must pin a connection")
-	require.Equal(t, "sgl_migrations", handle.name)
+	require.Equal(t, "app.sgl_migrations", handle.name)
 	require.Equal(t, int32(1), store.acquisitions.Load())
 
 	require.NoError(t, lock.Release(t.Context(), handle))
 	require.Equal(t, int32(1), store.releases.Load())
-	require.Equal(t, []string{"sgl_migrations"}, store.lockNames)
+	require.Equal(t, []string{"app.sgl_migrations"}, store.lockNames)
 }
 
 func TestMySQLAdvisoryLock_ScopedKeyResolvesTheNameOnce(t *testing.T) {
@@ -401,7 +406,7 @@ func TestMySQLAdvisoryLock_ScopedKeyResolvesTheNameOnce(t *testing.T) {
 	database := openFakeLockDB(store)
 	t.Cleanup(func() { _ = database.Close() })
 
-	lock := newMySQLAdvisoryLock("sgl_migrations", "MySQL", false)
+	lock := newMySQLAdvisoryLock("sgl_migrations", "MySQL")
 
 	handle, err := lock.Acquire(t.Context(), database)
 	require.NoError(t, err)
@@ -417,7 +422,7 @@ func TestMySQLAdvisoryLock_TryAcquireReturnsLockNotAcquiredWhenHeld(t *testing.T
 	database := openFakeLockDB(store)
 	t.Cleanup(func() { _ = database.Close() })
 
-	lock := serverWideMySQLLock()
+	lock := mysqlMigrationLock()
 	first, err := lock.Acquire(t.Context(), database)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = lock.Release(t.Context(), first) })
@@ -430,25 +435,30 @@ func TestMySQLAdvisoryLock_TryAcquireReturnsLockNotAcquiredWhenHeld(t *testing.T
 func TestMySQLAdvisoryLock_AcquireWaitsUntilContextEnds(t *testing.T) {
 	t.Parallel()
 
+	const pollsBeforeTheEnd = 3
+	cause := errors.New("deploy window closed")
+	ctx, cancel := context.WithCancelCause(t.Context())
+	defer cancel(nil)
 	store := &fakeLockStore{}
 	database := openFakeLockDB(store)
 	t.Cleanup(func() { _ = database.Close() })
 
-	lock := serverWideMySQLLock()
+	lock := mysqlMigrationLock()
 	lock.pollInterval = time.Millisecond
 	first, err := lock.Acquire(t.Context(), database)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = lock.Release(t.Context(), first) })
 
-	cause := errors.New("deploy window closed")
-	ctx, cancel := context.WithTimeoutCause(t.Context(), 20*time.Millisecond, cause)
-	defer cancel()
-
+	store.afterGetLock = func(calls int32) {
+		if calls > pollsBeforeTheEnd {
+			cancel(cause)
+		}
+	}
 	_, secondError := lock.Acquire(ctx, database)
 
 	require.ErrorIs(t, secondError, cause)
 	require.ErrorContains(t, secondError, "waiting for MySQL lock sgl_migrations")
-	require.Greater(t, store.getLockCalls.Load(), int32(2), "a timed-out poll must be retried")
+	require.Greater(t, store.getLockCalls.Load(), int32(pollsBeforeTheEnd), "a timed-out poll must be retried")
 }
 
 func TestLockAcquisitionNamesTheCauseWhenTheContextEndsInsideAWait(t *testing.T) {
@@ -459,7 +469,7 @@ func TestLockAcquisitionNamesTheCauseWhenTheContextEndsInsideAWait(t *testing.T)
 		name    string
 		message string
 	}{
-		{name: "MySQL GET_LOCK", lock: serverWideMySQLLock(), message: "waiting for MySQL lock sgl_migrations"},
+		{name: "MySQL GET_LOCK", lock: mysqlMigrationLock(), message: "waiting for MySQL lock sgl_migrations"},
 		{name: "PostgreSQL pg_advisory_lock", lock: postgresMigrationLock(), message: "acquiring PostgreSQL advisory lock"},
 	}
 	for _, testCase := range testCases {
@@ -493,7 +503,7 @@ func TestMySQLAdvisoryLock_AcquireReportsNullResult(t *testing.T) {
 	database := openFakeLockDB(store)
 	t.Cleanup(func() { _ = database.Close() })
 
-	_, err := serverWideMySQLLock().Acquire(t.Context(), database)
+	_, err := mysqlMigrationLock().Acquire(t.Context(), database)
 
 	require.ErrorContains(t, err, "returned NULL")
 	require.Equal(t, int32(1), store.getLockCalls.Load())
@@ -565,11 +575,11 @@ func TestPollingAdvisoryLockSpacesOutPollsThatReturnAtOnce(t *testing.T) {
 			store := &fakeLockStore{}
 			database := openFakeLockDB(store)
 			t.Cleanup(func() { _ = database.Close() })
-			holder := serverWideMySQLLock()
+			holder := mysqlMigrationLock()
 			first, err := holder.Acquire(t.Context(), database)
 			require.NoError(t, err)
 			t.Cleanup(func() { _ = holder.Release(t.Context(), first) })
-			contender := serverWideMySQLLock()
+			contender := mysqlMigrationLock()
 			contender.pollInterval = testCase.interval
 			before := store.getLockCalls.Load()
 
@@ -698,9 +708,9 @@ func TestLocksRejectUnsafeKeys(t *testing.T) {
 	strategies := map[string]lockStrategy{
 		"postgres":        &postgresAdvisoryLock{key: "drop table users; --", label: "PostgreSQL"},
 		"postgres seed":   &postgresAdvisoryLock{key: "seeds; DROP TABLE users", label: "PostgreSQL seed"},
-		"mysql":           newMySQLAdvisoryLock("drop table users; --", "MySQL", true),
-		"mysql seed":      newMySQLAdvisoryLock("seeds'", "MySQL seed", false),
-		"custom advisory": newCustomAdvisoryLock(testAdvisoryLockSQL, questionPlaceholder, "", "custom"),
+		"mysql":           newMySQLAdvisoryLock("drop table users; --", "MySQL"),
+		"mysql seed":      newMySQLAdvisoryLock("seeds'", "MySQL seed"),
+		"custom advisory": newCustomAdvisoryLock(testAdvisoryLockSQL, backendspec.QuestionPlaceholder, "", "custom"),
 	}
 	for name, strategy := range strategies {
 		_, acquireError := strategy.Acquire(ctx, nil)
@@ -715,7 +725,7 @@ func TestLocksReleaseAnEmptyHandle(t *testing.T) {
 
 	for name, strategy := range map[string]lockStrategy{
 		"postgres": postgresMigrationLock(),
-		"mysql":    serverWideMySQLLock(),
+		"mysql":    mysqlMigrationLock(),
 		"table":    migrationTableLock(),
 		"none":     &noOpLock{},
 	} {

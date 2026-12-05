@@ -1,0 +1,14 @@
+CREATE DATABASE other;
+CREATE TABLE other.items (id INT PRIMARY KEY, label TEXT);
+CREATE TABLE items (id INT PRIMARY KEY, label TEXT);
+CREATE TABLE goods (id INT PRIMARY KEY, label TEXT);
+CREATE TABLE things (id INT PRIMARY KEY, label TEXT);
+CREATE TABLE stock (id INT PRIMARY KEY, label TEXT);
+CREATE VIEW other_items AS SELECT id, label FROM other.items;
+CREATE VIEW named_like_goods AS WITH goods AS (SELECT id, label FROM things) SELECT id, label FROM goods;
+CREATE VIEW nested_like_goods AS WITH goods AS (SELECT id, label FROM things) SELECT id, label FROM (SELECT id, label FROM goods) AS inner_goods;
+CREATE VIEW main_goods AS SELECT id, label FROM goods;
+CREATE VIEW stock_view AS SELECT id, label FROM stock;
+RENAME TABLE goods TO renamed_goods;
+DROP TABLE items;
+RENAME TABLE stock TO other.stock;

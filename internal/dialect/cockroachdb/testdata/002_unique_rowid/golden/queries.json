@@ -26,6 +26,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "events",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int8",
@@ -37,6 +44,13 @@
       },
       {
         "Name": "name",
+        "Origin": {
+          "Column": "name",
+          "Table": {
+            "Name": "events",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -47,6 +61,13 @@
       },
       {
         "Name": "occurred_at",
+        "Origin": {
+          "Column": "occurred_at",
+          "Table": {
+            "Name": "events",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "temporal",
           "EngineName": "timestamptz",
@@ -64,6 +85,13 @@
         "Kind": "none",
         "Name": "id",
         "Number": 1,
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "events",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int8",

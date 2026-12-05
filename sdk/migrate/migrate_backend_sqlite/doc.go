@@ -20,8 +20,9 @@
 // [New] returns the [migrate.Backend] to pass to [migrate.NewMigrator] or
 // [migrate.NewSeeder].
 //
-// Migrations run in transactions, as SQLite's DDL is transactional, and runs take no
-// lock, since SQLite serialises writers itself; [migrate.LockNone] is the only lock mode.
+// SQLite supports transactional DDL. The default [migrate.LockLease] serialises runs.
+// Losing the lease stops a run with [migrate.ErrLockLost]. Use [migrate.LockNone] when
+// coordinating runs externally.
 //
 // The options every backend accepts, such as [migrate.WithNamespace] and
 // [migrate.WithHistoryTable], are in the migrate package.

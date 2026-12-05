@@ -22,11 +22,6 @@ import (
 	"time"
 )
 
-// InterruptedRollback is the statements digest an executor records on a migration's
-// history row while its down migration runs outside a transaction. A row left dirty with
-// it records a rollback that stopped part-way, which no up migration may resume over.
-const InterruptedRollback = "interrupted-rollback"
-
 // AppliedMigration represents a migration that has been applied to the database, as
 // recorded in the migration history table. It is part of the ExecutorPort contract, which
 // is allowed to gain fields in a minor release.
@@ -48,13 +43,12 @@ type AppliedMigration struct {
 	Checksum string
 
 	// DownChecksum is the SHA-256 hex digest of the corresponding .down.sql file at the time
-	// the up migration was applied. Empty if no down file existed or the migration was
-	// applied before this feature.
+	// the up migration was applied. Empty if no down file existed.
 	DownChecksum string
 
 	// StatementsHash is the lowercase hexadecimal SHA-256 digest an executor recorded of the
 	// statements 0..LastStatement, as its splitter divided the file. Empty means none was
-	// recorded: the migration ran in a transaction, or its row predates the field.
+	// recorded, as when the migration ran in a transaction.
 	StatementsHash string
 
 	// Version is the migration version number.
@@ -71,6 +65,11 @@ type AppliedMigration struct {
 	// state. A dirty migration must be resolved (retried or manually fixed) before further
 	// migrations can be applied.
 	Dirty bool
+
+	// RollingBack reports that the migration's down migration ran outside a transaction and
+	// has not finished, so the row is also dirty. No up migration may resume over it, since
+	// the statements it would skip may have been undone.
+	RollingBack bool
 }
 
 // MigrationRecord holds the data needed to execute and record a single migration. It is
@@ -98,7 +97,7 @@ type MigrationRecord struct {
 	Version int64
 
 	// SkipUpTo is the last completed statement index when resuming a dirty migration. The
-	// value -1 starts from the beginning; otherwise execution starts after this index.
+	// value -1 starts from the beginning, and otherwise execution starts after this index.
 	SkipUpTo int
 
 	// SplitterVersion is the splitter version the interrupted run recorded

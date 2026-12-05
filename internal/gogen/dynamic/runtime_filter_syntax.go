@@ -51,8 +51,8 @@ const (
 	// backslash, since some dialects read a backslash inside a literal as an escape that
 	// would let the literal run on past its closing quote.
 	quotedLiteralPattern = `'[^'\\]*'`
-	// jsonPathStepPattern matches the operand of a JSON path operator: a quoted key, or an
-	// index.
+	// jsonPathStepPattern matches the operand of a JSON path operator, either a quoted key
+	// or an index.
 	jsonPathStepPattern = `(?:` + quotedLiteralPattern + `|[0-9]+)`
 
 	// requiredSpace matches the whitespace a cast form writes, which a caller must write.
@@ -64,7 +64,7 @@ const (
 
 var (
 	// commonFilterOperators are the predicate operators every dialect accepts, in the order
-	// the generated allow-list lists them; a dialect's own operators follow.
+	// the generated allow-list lists them. A dialect's own operators follow.
 	commonFilterOperators = []string{
 		"=", "!=", "<>", "<", ">", "<=", ">=",
 		"LIKE", "IS NULL", "IS NOT NULL",
@@ -79,10 +79,10 @@ var (
 // the text of an anonymous placeholder, which the bind counting could not tell apart from
 // one. Every fact comes from the dialect's Facts.
 //
-// Takes emission (*gogen.Emission) which supplies the dialect.
+// Takes emission (*gogen.PackagePlan) which supplies the dialect.
 //
 // Returns *helpers.RuntimeSyntax which is the syntax.
-func RuntimeSyntax(emission *gogen.Emission) *helpers.RuntimeSyntax {
+func RuntimeSyntax(emission *gogen.PackagePlan) *helpers.RuntimeSyntax {
 	info := emission.Dialect()
 	form := emission.BindForm()
 	operators := slices.Clone(commonFilterOperators)
@@ -92,7 +92,7 @@ func RuntimeSyntax(emission *gogen.Emission) *helpers.RuntimeSyntax {
 		}
 		operators = append(operators, operator)
 	}
-	jsonOperators := info.JSONOperators
+	jsonOperators := info.JSONOperators()
 	openings := make([]string, 0, len(info.Filters.JSONPathFunctions))
 	for _, function := range info.Filters.JSONPathFunctions {
 		openings = append(openings, strings.ToLower(function)+"(")
@@ -106,12 +106,8 @@ func RuntimeSyntax(emission *gogen.Emission) *helpers.RuntimeSyntax {
 		castPatterns[index] = `^(?i:` + castPattern(cast, `(`+bare+filterGroupClose, `(`+types+filterGroupClose) + `)$`
 		alternatives = append(alternatives, castPattern(cast, bare, types))
 	}
-	castFloats := false
-	if binder, ok := emission.Driver.Binder.(gogen.RuntimeFloatBinder); ok {
-		castFloats = binder.CastRuntimeFloats()
-	}
 	return &helpers.RuntimeSyntax{
-		CastFloats:       castFloats,
+		CastFloats:       emission.Driver.Capabilities.CastsRuntimeFloats,
 		ColumnExpression: `^(?i:` + strings.Join(alternatives, filterAlternativeSeparator) + `)$`,
 		Lists:            info.Lists,
 		Pagination:       info.Pagination,
@@ -150,9 +146,9 @@ func bareColumnExpressionPattern(jsonOperators, jsonPathFunctions []string) stri
 	return builder.String()
 }
 
-// castPattern returns the regex source of a column converted in one cast form: the form's
-// text around the column and the type, whatever their case, with whitespace required
-// where the form writes it and allowed elsewhere.
+// castPattern returns the regex source of a column converted in one cast form, which
+// matches the form's text around the column and the type, whatever their case, with
+// whitespace required where the form writes it and allowed elsewhere.
 //
 // Takes cast (dialect.CastForm) which is the form.
 // Takes column (string) which matches the column.
@@ -163,7 +159,7 @@ func castPattern(cast dialect.CastForm, column, types string) string {
 	return fragmentPattern(cast.Before) + column + fragmentPattern(cast.Middle) + types + fragmentPattern(cast.After)
 }
 
-// fragmentPattern returns the regex source of a cast form's fragment: its text quoted,
+// fragmentPattern returns the regex source of a cast form's fragment, its text quoted,
 // with the whitespace around it required where the fragment writes it and allowed where
 // it does not. An empty fragment matches nothing more.
 //
@@ -239,8 +235,8 @@ func jsonOperatorAlternation(operators []string) string {
 }
 
 // rootOperators returns the JSON path operators whose first occurrence marks the end of a
-// column's root identifier: every operator that does not begin with another, since
-// finding the shorter one finds both.
+// column's root identifier. These are every operator that does not begin with another,
+// since finding the shorter one finds both.
 //
 // Takes operators ([]string) which are the JSON path operators.
 //

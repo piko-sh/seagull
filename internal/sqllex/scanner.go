@@ -22,12 +22,6 @@ import (
 	"strings"
 )
 
-const (
-	// ByteOrderMark is the UTF-8 byte order mark some editors write at the start of a file.
-	// The scanner reads it as whitespace when it opens the input.
-	ByteOrderMark = "\uFEFF"
-)
-
 // Scanner reads SQL tokens under an engine's lexical rules.
 //
 // Next advances the cursor, and Err reports unterminated constructs. Copying the scanner
@@ -59,8 +53,8 @@ func NewScanner(rules Rules, input string) *Scanner {
 // Next reads the next token, whitespace and comments included.
 //
 // Returns Token which is the token read.
-// Returns bool which is false at the end of the input or after a lexical error; Err then
-// says which.
+// Returns bool which is false at the end of the input or after a lexical error, and Err
+// then says which.
 func (s *Scanner) Next() (Token, bool) {
 	if s.err != nil || s.position >= len(s.input) {
 		return Token{}, false
@@ -269,8 +263,8 @@ func (s *Scanner) opensLineComment(start int) bool {
 	return after >= len(s.input) || s.input[after] <= ' '
 }
 
-// lexeme is what one scan step found: the token's kind and end, or the sentinel of the
-// lexical error that stopped it.
+// lexeme is what one scan step found, either the token's kind and end or the sentinel of
+// the lexical error that stopped it.
 type lexeme struct {
 	// err is the sentinel of a lexical error, or nil.
 	err error
@@ -287,7 +281,7 @@ type lexeme struct {
 // Takes rules (Rules) which describes the engine's lexical rules.
 // Takes input (string) which is the SQL text.
 //
-// Returns []Token which holds the tokens in order; together they cover input exactly.
+// Returns []Token which holds the tokens in order, and together they cover input exactly.
 // Returns error which is an *Error when a construct is left unterminated.
 func Tokens(rules Rules, input string) ([]Token, error) {
 	scanner := NewScanner(rules, input)
@@ -303,15 +297,6 @@ func Tokens(rules Rules, input string) ([]Token, error) {
 		return nil, err
 	}
 	return tokens, nil
-}
-
-// TrimByteOrderMark returns text without a leading UTF-8 byte order mark.
-//
-// Takes text (string) which may start with ByteOrderMark.
-//
-// Returns string which is text without it.
-func TrimByteOrderMark(text string) string {
-	return strings.TrimPrefix(text, ByteOrderMark)
 }
 
 // lineEnd returns the offset of the line break that ends the line comment starting at
@@ -357,8 +342,8 @@ func blockCommentEnd(input string, start int, nested bool) (int, bool) {
 	return len(input), false
 }
 
-// isWhitespace reports whether character separates tokens: space, tab, newline, carriage
-// return, vertical tab or form feed.
+// isWhitespace reports whether character separates tokens. The separators are space, tab,
+// newline, carriage return, vertical tab and form feed.
 //
 // Takes character (byte) which is the byte to classify.
 //

@@ -24,9 +24,9 @@ var (
 	// ErrInvalidRequest is wrapped by errors for requests that cannot be emitted as they
 	// are.
 	//
-	// These include nil requests or queries; package names, headers, helper prefixes or
-	// error prefixes that generated code cannot carry; naming plans that do not fit the
-	// queries, catalogue or named types; and names that cannot be planned.
+	// These include nil requests or queries, package names, headers, helper prefixes or
+	// error prefixes that generated code cannot carry, naming plans that do not fit the
+	// queries, catalogue or named types, and names that cannot be planned.
 	ErrInvalidRequest = errors.New("invalid emit request")
 
 	// errNoMethod reports a query the naming plan names no method for.

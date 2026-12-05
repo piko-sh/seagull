@@ -33,11 +33,11 @@ const floodWarningCm = 450
 // run records a morning of tide gauge readings and reads them back twice with
 // StreamReadings. The stream command returns a range-over-func iterator instead of a
 // slice, so each row is scanned only when the loop asks for it and a large result is
-// never held in memory at once. Every step yields a row and an error; return on the
+// never held in memory at once. Every step yields a row and an error. Return on the
 // error, as the loop goes on otherwise.
 //
-// Breaking out of the loop stops the query: the iterator closes its rows, which hands the
-// connection back to the pool.
+// Breaking out of the loop stops the query, because the iterator closes its rows, which
+// hands the connection back to the pool.
 //
 // Takes database (*sql.DB) which is a migrated database.
 // Takes output (io.Writer) which receives the summary and the warning.

@@ -33,6 +33,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"seagull.sh/seagull/internal/testkit/engineprofile"
 	"seagull.sh/seagull/sdk/migrate"
 )
 
@@ -51,9 +52,6 @@ const (
 	// first migration, in its slow statement and in the second migration's.
 	killDelayStep = 700 * time.Millisecond
 
-	// killDeadline bounds one killed run and its recovery.
-	killDeadline = 2 * time.Minute
-
 	// killReplayAllowance is how many statements of a migration that runs without a
 	// transaction may run twice. That is the one that committed before its checkpoint was
 	// written.
@@ -62,14 +60,14 @@ const (
 
 // killSlowStatements maps each engine to a statement that runs for about two seconds.
 var killSlowStatements = map[string]string{
-	enginePostgres:    "SELECT pg_sleep(2)",
-	engineTimescaleDB: "SELECT pg_sleep(2)",
-	engineCockroachDB: "SELECT pg_sleep(2)",
-	engineMySQL:       "DO SLEEP(2)",
-	engineMariaDB:     "DO SLEEP(2)",
-	engineSQLite:      "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c WHERE x < 12000000) SELECT count(*) FROM c",
-	engineDuckDB:      "SELECT count(*) FROM range(300000000) AS t(x) WHERE hash(x) % 7 = 1",
-	engineClickHouse:  "SELECT sleepEachRow(0.5) FROM numbers(4) SETTINGS max_block_size = 1",
+	engineprofile.Postgres:    "SELECT pg_sleep(2)",
+	engineprofile.TimescaleDB: "SELECT pg_sleep(2)",
+	engineprofile.CockroachDB: "SELECT pg_sleep(2)",
+	engineprofile.MySQL:       "DO SLEEP(2)",
+	engineprofile.MariaDB:     "DO SLEEP(2)",
+	engineprofile.SQLite:      "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c WHERE x < 12000000) SELECT count(*) FROM c",
+	engineprofile.DuckDB:      "SELECT count(*) FROM range(300000000) AS t(x) WHERE hash(x) % 7 = 1",
+	engineprofile.ClickHouse:  "SELECT sleepEachRow(0.5) FROM numbers(4) SETTINGS max_block_size = 1",
 }
 
 // killTransactionalEffects are the values the migrations that run in a transaction log,
@@ -80,7 +78,7 @@ var killTransactionalEffects = []int64{1, 2, 5}
 // without a transaction, resuming each after its last recorded statement, so any one
 // statement of any migration may run twice.
 var killWithoutMigrationTransactions = map[string]bool{
-	engineMySQL: true, engineMariaDB: true, engineCockroachDB: true, engineClickHouse: true,
+	engineprofile.MySQL: true, engineprofile.MariaDB: true, engineprofile.CockroachDB: true, engineprofile.ClickHouse: true,
 }
 
 // killResumedEffects are the values the migration that runs without a transaction logs,
@@ -120,6 +118,14 @@ func RunMigrationKillChild(t *testing.T, suite NativeFuzzSuite) {
 	pool, err := sql.Open(suite.Driver.Name, connection)
 	require.NoError(t, err)
 	defer func() { _ = pool.Close() }()
+	if gate := os.Getenv(appendOnlyKillGate); gate != "" {
+		attachKillGate(t, pool, gate)
+		migrator, err := migrate.NewMigrator(pool, sqliteAppendOnlyBackend(), appendOnlyKillFiles(), "migrations")
+		require.NoError(t, err)
+		_, err = migrator.Up(t.Context())
+		require.NoError(t, err)
+		return
+	}
 	migrator, err := migrate.NewMigrator(pool, executionBackend(suite.Engine), killHistory(suite.Engine), "migrations")
 	require.NoError(t, err)
 	if _, err := migrator.Up(t.Context()); err != nil {
@@ -141,6 +147,9 @@ func CheckMigrationKill(t *testing.T, suite NativeFuzzSuite, childTest string) {
 	if _, known := killSlowStatements[suite.Engine]; !known {
 		t.Skipf("capability exclusion: no slow statement is written for %s", suite.Engine)
 	}
+	if suite.Engine == engineprofile.SQLite {
+		t.Run("custom_append_only", func(t *testing.T) { checkAppendOnlyKill(t, suite, childTest) })
+	}
 	for iteration := range killIterations {
 		delay := killFirstDelay + time.Duration(iteration)*killDelayStep
 		t.Run(delay.String(), func(t *testing.T) {
@@ -156,14 +165,13 @@ func CheckMigrationKill(t *testing.T, suite NativeFuzzSuite, childTest string) {
 // Takes childTest (string) which names the child test.
 // Takes delay (time.Duration) which is how long the child runs before it is killed.
 //
-// Concurrency: waits for the child in a goroutine and receives its end before returning.
+// Spawns a goroutine to wait for the child and receives its end before returning.
 func runKilledMigration(t *testing.T, suite NativeFuzzSuite, childTest string, delay time.Duration) {
 	t.Helper()
-	ctx, cancel := context.WithTimeoutCause(t.Context(), scaled(killDeadline), errFuzzInputDeadline)
+	ctx, cancel := withBudget(t.Context(), BudgetKill, errFuzzInputDeadline)
 	defer cancel()
 	database, connection := suite.OpenNative(t)
-	if suite.Engine == engineDuckDB {
-
+	if suite.Engine == engineprofile.DuckDB {
 		require.NoError(t, database.Close())
 	}
 	createKillLog(ctx, t, suite, connection)
@@ -186,7 +194,7 @@ func runKilledMigration(t *testing.T, suite NativeFuzzSuite, childTest string, d
 		<-finished
 	}
 
-	if suite.Engine == engineDuckDB {
+	if suite.Engine == engineprofile.DuckDB {
 		reopened, err := sql.Open(suite.Driver.Name, connection)
 		require.NoError(t, err)
 		t.Cleanup(func() { _ = reopened.Close() })
@@ -214,7 +222,7 @@ func createKillLog(ctx context.Context, t *testing.T, suite NativeFuzzSuite, con
 	require.NoError(t, err)
 	defer func() { _ = pool.Close() }()
 	statement := "CREATE TABLE kill_log (n BIGINT NOT NULL)"
-	if suite.Engine == engineClickHouse {
+	if suite.Engine == engineprofile.ClickHouse {
 		statement = "CREATE TABLE kill_log (n Int64) ENGINE = MergeTree ORDER BY tuple()"
 	}
 	_, err = pool.ExecContext(ctx, statement)

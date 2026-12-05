@@ -63,7 +63,7 @@ func TestTypedTableValuedFunctionColumnsFollowTheArguments(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
 
-			columns := engine.TypedTableValuedFunctionColumns(nil, testCase.function, testCase.arguments)
+			columns := engine.TypedTableValuedFunction(nil, testCase.function, testCase.arguments).Columns
 			require.Len(t, columns, 1)
 			require.Equal(t, testCase.column, columns[0].Name)
 			require.Equal(t, testCase.want, columns[0].SQLType.EngineName)
@@ -93,7 +93,7 @@ func TestTypedTableValuedFunctionColumnsLeaveWhatTheyCannotType(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
 
-			require.Nil(t, engine.TypedTableValuedFunctionColumns(nil, testCase.function, testCase.arguments))
+			require.Nil(t, engine.TypedTableValuedFunction(nil, testCase.function, testCase.arguments).Columns)
 		})
 	}
 }

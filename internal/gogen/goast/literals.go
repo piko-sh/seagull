@@ -30,8 +30,8 @@ const (
 	// rawStringQuote delimits a Go raw string literal.
 	rawStringQuote = "`"
 
-	// rawStringBreakers holds the characters a Go raw string literal cannot carry unchanged:
-	// the backtick ends it, a carriage return is discarded from it, and a NUL or byte order
+	// rawStringBreakers holds the characters a Go raw string literal cannot carry unchanged.
+	// The backtick ends it, a carriage return is discarded from it, and a NUL or byte order
 	// mark makes the source file invalid.
 	rawStringBreakers = "`\r\x00\uFEFF"
 )

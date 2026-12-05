@@ -31,8 +31,8 @@ import (
 )
 
 const (
-	// requestOverheadBytes allows for the JSON around a request's files: its keys, its
-	// overrides and the escapes in the files' text.
+	// requestOverheadBytes allows for the JSON around a request's files. That covers its
+	// keys, its overrides and the escapes in the files' text.
 	requestOverheadBytes = 64 << 10
 
 	// maxRequestBytes is the longest generate request read. JSON escapes at most double the
@@ -43,8 +43,8 @@ const (
 	// for one file of session.MaxFileBytes.
 	maxFormatRequestBytes = 2*session.MaxFileBytes + requestOverheadBytes
 
-	// maxNameBytes is the longest plain-text argument read: a diagnostic code or a dialect's
-	// name.
+	// maxNameBytes is the longest plain-text argument read, such as a diagnostic code or a
+	// dialect's name.
 	maxNameBytes = 256
 
 	// callOperation names a bridge call in the record of a panic it recovered.
@@ -70,7 +70,7 @@ type Argument interface {
 	String() string
 }
 
-// function is one bridge function: it reads the call's arguments and returns the value
+// function is one bridge function. It reads the call's arguments and returns the value
 // Call encodes as JSON.
 type function func(ctx context.Context, arguments []Argument) any
 
@@ -94,7 +94,7 @@ type failureView struct {
 	Internal bool `json:"internal"`
 }
 
-// initView is what init returns: everything a page needs before its first run.
+// initView is what init returns, holding everything a page needs before its first run.
 type initView struct {
 	// Version describes the build.
 	Version session.VersionView `json:"version"`
@@ -137,9 +137,9 @@ func Names() []string {
 	return slices.Sorted(maps.Keys(functions))
 }
 
-// Call runs the named function and encodes what it returns as JSON. It never panics: a
-// panic becomes an internal failure that names what panicked, and its stack is logged
-// once through the logger ctx carries.
+// Call runs the named function and encodes what it returns as JSON. It never panics,
+// because a panic becomes an internal failure that names what panicked, and its stack is
+// logged once through the logger ctx carries.
 //
 // Takes name (string) which names the function, one of Names.
 // Takes arguments ([]Argument) which are the call's arguments.
@@ -165,14 +165,14 @@ func Call(ctx context.Context, name string, arguments []Argument) (result string
 // Takes stdout (io.Writer) which receives the response.
 // Takes stderr (io.Writer) which receives an error that stopped the test.
 //
-// Returns int which is the exit status: 0 when the run succeeded without errors.
+// Returns int which is the exit status, 0 when the run succeeded without errors.
 func SelfTest(ctx context.Context, stdout, stderr io.Writer) int {
 	files, err := session.Starter(session.DefaultDialect)
 	if err != nil {
 		_, _ = fmt.Fprintln(stderr, err)
 		return 1
 	}
-	response := session.Run(ctx, session.Request{Files: files, Override: session.Override{}, V: session.ProtocolVersion})
+	response := session.Run(ctx, session.Request{Files: files, Settings: nil, SkipFailingQueries: false, V: session.ProtocolVersion})
 	data, err := json.MarshalIndent(response, "", "  ")
 	if err != nil {
 		_, _ = fmt.Fprintln(stderr, err)

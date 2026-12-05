@@ -42,7 +42,6 @@ var everyConstructor = []namedConstructor{
 	{name: "postgres_pgbouncer", build: PostgresPgBouncer},
 	{name: "cockroachdb", build: CockroachDB},
 	{name: "mysql", build: MySQL},
-	{name: "mysql_with_dsn", build: func(options ...BackendOption) Backend { return MySQLWithDSN("dsn", options...) }},
 	{name: "clickhouse", build: ClickHouse},
 	{name: "sqlite", build: SQLite},
 	{name: "duckdb", build: DuckDB},
@@ -51,6 +50,14 @@ var everyConstructor = []namedConstructor{
 type namedConstructor struct {
 	build func(options ...BackendOption) Backend
 	name  string
+}
+
+func constructorNames(constructor namedConstructor, names Names) Names {
+	if constructor.name == "mysql" {
+		names.LockKey = mysqlScopedLockDescription(names.LockKey)
+		names.SeedLockKey = mysqlScopedLockDescription(names.SeedLockKey)
+	}
+	return names
 }
 
 type recordingStore struct {
@@ -140,10 +147,10 @@ func TestBackendLockModes(t *testing.T) {
 	t.Parallel()
 
 	defaults := namesFor(DefaultNamespace)
-	advisory := postgresAdvisoryLocks(defaults, false)
-	table := postgresTableLocks(defaults, false)
-	cockroachTable := cockroachDBTableLocks(defaults, false)
-	none := noLocks(defaults, false)
+	advisory := postgresAdvisoryLocks(defaults)
+	table := postgresTableLocks(defaults)
+	cockroachTable := cockroachDBTableLocks(defaults)
+	none := noLocks(defaults)
 	tests := []struct {
 		name      string
 		backend   Backend
@@ -155,8 +162,7 @@ func TestBackendLockModes(t *testing.T) {
 		{name: "postgres without a lock", backend: Postgres(WithLock(LockNone)), wantLocks: none},
 		{name: "pgbouncer defaults to a table lock", backend: PostgresPgBouncer(), wantLocks: table},
 		{name: "pgbouncer back to advisory", backend: PostgresPgBouncer(WithLock(LockAdvisory)), wantLocks: advisory},
-		{name: "mysql defaults to a schema-scoped advisory lock", backend: MySQL(), wantLocks: mysqlAdvisoryLocks(defaults, false)},
-		{name: "mysql server-wide advisory lock", backend: MySQL(WithServerWideLockKey()), wantLocks: mysqlAdvisoryLocks(defaults, true)},
+		{name: "mysql defaults to a schema-scoped advisory lock", backend: MySQL(), wantLocks: mysqlAdvisoryLocks(defaults)},
 		{name: "mysql without a lock", backend: MySQL(WithLock(LockNone)), wantLocks: none},
 		{name: "mysql table lock is unsupported", backend: MySQL(WithLock(LockTable)), wantError: ErrUnsupportedLock},
 		{name: "sqlite advisory lock is unsupported", backend: SQLite(WithLock(LockAdvisory)), wantError: ErrUnsupportedLock},
@@ -211,6 +217,8 @@ func TestBackendRejectsTablesThatShareAName(t *testing.T) {
 		{name: "names differing only in case", backend: MySQL(WithHistoryTable("SGL_SEEDS"))},
 		{name: "namespaced seed table", backend: ClickHouse(WithNamespace("acme"), WithHistoryTable("acme_seeds"))},
 		{name: "duckdb history table named after the seed lock table", backend: DuckDB(WithHistoryTable("SGL_SEED_LOCK"))},
+		{name: "history table named after the seed progress table", backend: ClickHouse(WithHistoryTable("sgl_seeds_progress"))},
+		{name: "history table named after the migration lease table", backend: Postgres(WithHistoryTable("sgl_migration_lock_lease"))},
 	}
 	for _, testCase := range tests {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -232,9 +240,9 @@ func TestBackendSharesNoAcquisitionState(t *testing.T) {
 	second, err := NewExecutor(fakeDatabase(t), backend)
 	require.NoError(t, err)
 
-	require.Same(t, first.backend.migrationLock, second.backend.migrationLock)
+	require.Same(t, first.runs.strategy, second.runs.strategy)
 	require.Equal(t, newPostgresTableLock("sgl_migration_lock", "sgl_migration_lock_single_row", "migration table"),
-		first.backend.migrationLock, "a lock strategy must hold only its configuration")
+		first.runs.strategy, "a lock strategy must hold only its configuration")
 }
 
 func TestBackendOptionsComposeInAnyOrder(t *testing.T) {
@@ -321,7 +329,7 @@ func TestNewMigratorAndSeederRunAgainstTheDatabase(t *testing.T) {
 
 	executor, err := NewExecutor(database, Postgres(), WithProgressBatchSize(5))
 	require.NoError(t, err)
-	assert.Equal(t, 5, executor.progressUpdateBatchSize)
+	assert.Equal(t, 5, executor.runs.current().progressUpdateBatchSize)
 }
 
 func TestLockModeString(t *testing.T) {
@@ -344,9 +352,9 @@ func renderPersistedText(backend Backend) string {
 		fmt.Sprintf("%#v", backend.seedLock),
 		fmt.Sprintf("%#v", backend.Names()),
 		insertSeedSQL(backend, "$1"),
-		executor.deleteHistorySQL(),
-		newSeedExecutor(nil, backend).clearSeedHistorySQL(),
-		executor.appliedVersionsSQL(executor.historyTable(), true),
+		executor.runs.current().statements.deleteHistory,
+		newSeedExecutor(nil, backend).runs.current().statements.clearSeeds,
+		executor.runs.current().statements.insertHistory,
 	}
 	return strings.Join(parts, "\n")
 }
@@ -368,11 +376,34 @@ func TestDefaultNamespaceNames(t *testing.T) {
 		SeedProgress:            "sgl_seeds_progress",
 	}
 	for _, constructor := range everyConstructor {
-		assert.Equalf(t, expected, constructor.build(WithServerWideLockKey()).Names(), "constructor %s", constructor.name)
+		assert.Equalf(t, constructorNames(constructor, expected), constructor.build().Names(), "constructor %s", constructor.name)
 	}
 	assert.Equal(t, expected, Backend{}.Names())
-	assert.Equal(t, "sgl_migrations", defaultHistoryTableName)
-	assert.Equal(t, "sgl_seeds", defaultSeedTableName)
+}
+
+func TestRuntimeTablesYieldsCustomNamesInOrderAndHonoursBreak(t *testing.T) {
+	t.Parallel()
+	names := Postgres(WithNamespace("acme"), WithHistoryTable("audit_log")).Names()
+	want := [][2]string{
+		{"history table", "audit_log"},
+		{"seed table", "acme_seeds"},
+		{"migration lock table", "acme_migration_lock"},
+		{"seed lock table", "acme_seed_lock"},
+		{"migration lease table", "acme_migration_lock_lease"},
+		{"seed lease table", "acme_seed_lock_lease"},
+		{"migration progress table", "audit_log_progress"},
+		{"seed progress table", "acme_seeds_progress"},
+	}
+	for limit := 1; limit <= len(want)+1; limit++ {
+		var got [][2]string
+		for role, table := range names.RuntimeTables() {
+			got = append(got, [2]string{role, table})
+			if len(got) == limit {
+				break
+			}
+		}
+		require.Equal(t, want[:min(limit, len(want))], got)
+	}
 }
 
 func TestWithNamespaceDerivesEveryPersistedName(t *testing.T) {
@@ -392,18 +423,14 @@ func TestWithNamespaceDerivesEveryPersistedName(t *testing.T) {
 		SeedProgress:            "acme_seeds_progress",
 	}
 	for _, constructor := range everyConstructor {
-		for _, scope := range [][]BackendOption{{WithServerWideLockKey()}, nil} {
-			backend := constructor.build(append([]BackendOption{WithNamespace("acme")}, scope...)...)
-			require.NoErrorf(t, backend.err, "constructor %s", constructor.name)
+		backend := constructor.build(WithNamespace("acme"))
+		require.NoErrorf(t, backend.err, "constructor %s", constructor.name)
+		assert.Equalf(t, constructorNames(constructor, expected), backend.Names(), "constructor %s", constructor.name)
 
-			if scope != nil {
-				assert.Equalf(t, expected, backend.Names(), "constructor %s", constructor.name)
-			}
-			text := renderPersistedText(backend)
-			assert.NotContainsf(t, strings.ToLower(text), "sgl", "constructor %s left a default name behind:\n%s", constructor.name, text)
-			assert.Containsf(t, text, "acme_migrations", "constructor %s", constructor.name)
-			assert.Containsf(t, text, "acme_seeds", "constructor %s", constructor.name)
-		}
+		text := renderPersistedText(backend)
+		assert.NotContainsf(t, strings.ToLower(text), "sgl", "constructor %s left a default name behind:\n%s", constructor.name, text)
+		assert.Containsf(t, text, "acme_migrations", "constructor %s", constructor.name)
+		assert.Containsf(t, text, "acme_seeds", "constructor %s", constructor.name)
 	}
 }
 
@@ -412,10 +439,10 @@ func TestWithNamespaceRekeysLockStrategies(t *testing.T) {
 
 	acme := namesFor("acme")
 	postgres := Postgres(WithNamespace("acme"))
-	require.Equal(t, postgresAdvisoryLocks(acme, false), lockPair{migration: postgres.migrationLock, seed: postgres.seedLock})
+	require.Equal(t, postgresAdvisoryLocks(acme), lockPair{migration: postgres.migrationLock, seed: postgres.seedLock})
 
 	mysql := MySQL(WithNamespace("acme"))
-	require.Equal(t, mysqlAdvisoryLocks(acme, false), lockPair{migration: mysql.migrationLock, seed: mysql.seedLock})
+	require.Equal(t, mysqlAdvisoryLocks(acme), lockPair{migration: mysql.migrationLock, seed: mysql.seedLock})
 
 	pgbouncer := PostgresPgBouncer(WithNamespace("acme"))
 	migrationLock, ok := pgbouncer.migrationLock.(*tableLock)
@@ -472,10 +499,10 @@ func TestWithNamespaceAndWithHistoryTableAreOrderIndependent(t *testing.T) {
 func TestWithHistoryTableKeepsDefaultNameAcrossNamespace(t *testing.T) {
 	t.Parallel()
 
-	pinned := Postgres(WithHistoryTable(defaultHistoryTableName), WithNamespace("acme"))
+	pinned := Postgres(WithHistoryTable("sgl_migrations"), WithNamespace("acme"))
 
 	require.NoError(t, pinned.err)
-	require.Equal(t, defaultHistoryTableName, pinned.historyTable())
+	require.Equal(t, "sgl_migrations", pinned.historyTable())
 	require.Equal(t, "acme_seeds", pinned.seedTable())
 }
 

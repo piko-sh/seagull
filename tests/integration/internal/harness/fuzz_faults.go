@@ -19,7 +19,6 @@
 package harness
 
 import (
-	"context"
 	"fmt"
 	"strconv"
 	"testing"
@@ -39,7 +38,7 @@ const oracleFaultRows = 4
 // Takes suite (FuzzSuite) which supplies a real isolated database.
 func CheckFuzzCountOracle(t *testing.T, suite FuzzSuite) {
 	t.Helper()
-	ctx, cancel := context.WithTimeoutCause(t.Context(), scaled(databaseInputDeadline), errFuzzInputDeadline)
+	ctx, cancel := withBudget(t.Context(), BudgetInput, errFuzzInputDeadline)
 	defer cancel()
 	model, ok := fuzzcase.Decode(suite.Engine, []byte{fuzzcase.Version, 0, 0, oracleFaultRows})
 	require.True(t, ok, "count oracle engine has no model")

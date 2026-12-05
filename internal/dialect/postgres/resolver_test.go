@@ -24,6 +24,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"seagull.sh/seagull/internal/dialect"
 	"seagull.sh/seagull/internal/sqlmodel"
 )
 
@@ -101,10 +102,10 @@ func TestResolveFunctionCall(t *testing.T) {
 			expectedIsAggregate: true,
 		},
 		{
-			description:         "sum with float4 promotes to float8",
+			description:         "sum with float4 keeps float4",
 			functionName:        "sum",
 			argumentTypes:       []sqlmodel.SQLType{float4Type},
-			expectedEngineName:  "float8",
+			expectedEngineName:  "float4",
 			expectedCategory:    sqlmodel.TypeCategoryFloat,
 			expectedIsAggregate: true,
 		},
@@ -122,22 +123,6 @@ func TestResolveFunctionCall(t *testing.T) {
 			argumentTypes:       []sqlmodel.SQLType{float4Type},
 			expectedEngineName:  "float8",
 			expectedCategory:    sqlmodel.TypeCategoryFloat,
-			expectedIsAggregate: true,
-		},
-		{
-			description:         "min with int4 returns int4 (identity aggregate)",
-			functionName:        "min",
-			argumentTypes:       []sqlmodel.SQLType{int4Type},
-			expectedEngineName:  "int4",
-			expectedCategory:    sqlmodel.TypeCategoryInteger,
-			expectedIsAggregate: true,
-		},
-		{
-			description:         "max with text returns text (identity aggregate)",
-			functionName:        "max",
-			argumentTypes:       []sqlmodel.SQLType{textType},
-			expectedEngineName:  "text",
-			expectedCategory:    sqlmodel.TypeCategoryText,
 			expectedIsAggregate: true,
 		},
 		{
@@ -197,8 +182,6 @@ func TestResolveFunctionCallTypesWindowValueFunctionsFromTheirArgument(t *testin
 		{functionName: "lag", argumentTypes: []sqlmodel.SQLType{timestampType}, want: timestampType},
 		{functionName: "lag", argumentTypes: []sqlmodel.SQLType{textType, integerType, textType}, want: textType},
 		{functionName: "lead", argumentTypes: []sqlmodel.SQLType{integerType, integerType}, want: integerType},
-		{functionName: "first_value", argumentTypes: []sqlmodel.SQLType{textType}, want: textType},
-		{functionName: "last_value", argumentTypes: []sqlmodel.SQLType{timestampType}, want: timestampType},
 		{functionName: "nth_value", argumentTypes: []sqlmodel.SQLType{textType, integerType}, want: textType},
 		{functionName: "nullif", argumentTypes: []sqlmodel.SQLType{textType, textType}, want: textType},
 	}
@@ -240,7 +223,6 @@ func TestResolveFunctionCallTypesIntervalAndOrderedSetAggregates(t *testing.T) {
 		{name: "percentile_cont of several fractions is an array", functionName: "percentile_cont", argumentTypes: []sqlmodel.SQLType{fractions, interval}, want: "interval[]"},
 		{name: "percentile_disc takes the sorted value's type", functionName: "percentile_disc", argumentTypes: []sqlmodel.SQLType{numeric, text}, want: "text"},
 		{name: "percentile_disc of several fractions is an array", functionName: "percentile_disc", argumentTypes: []sqlmodel.SQLType{fractions, integer}, want: "int4[]"},
-		{name: "mode takes the sorted value's type", functionName: "mode", argumentTypes: []sqlmodel.SQLType{text}, want: "text"},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -278,9 +260,7 @@ func TestResolveFunctionCallLeavesOrderedSetAggregatesItCannotType(t *testing.T)
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
 
-			arguments := testCase.arguments
-			functionName := testCase.functionName
-			resolution, err := resolveFunctionCall(nil, functionName, arguments)
+			resolution, err := resolveFunctionCall(nil, testCase.functionName, testCase.arguments)
 			require.NoError(t, err)
 			require.Nil(t, resolution)
 		})
@@ -432,10 +412,43 @@ func TestEveryTabledFunctionResolvesThroughTheTable(t *testing.T) {
 
 				require.NotPanics(t, func() {
 					_, err := resolveFunctionCall(nil, name, argumentList.arguments)
-					require.NoError(t, err)
+					if err != nil {
+						require.ErrorIs(t, err, dialect.ErrArgumentsRefused, "only a refusal of the argument types may fail the call")
+					}
 				})
 			})
 		}
+	}
+}
+
+func TestRowToJSONTakesOnlyARow(t *testing.T) {
+	t.Parallel()
+
+	testCases := []struct {
+		name        string
+		argument    sqlmodel.SQLType
+		wantRefused bool
+	}{
+		{name: "a table's row", argument: sqlmodel.NewSQLType(sqlmodel.TypeCategoryComposite, "harbours"), wantRefused: false},
+		{name: "an anonymous row", argument: sqlmodel.NewSQLType(sqlmodel.TypeCategoryComposite, "record"), wantRefused: false},
+		{name: "a parameter", argument: sqlmodel.NewSQLType(sqlmodel.TypeCategoryUnknown, ""), wantRefused: false},
+		{name: "a text value, as a quoted literal may be", argument: sqlmodel.NewSQLType(sqlmodel.TypeCategoryText, "text"), wantRefused: false},
+		{name: "an integer", argument: sqlmodel.NewIntegerType("int4", widthInteger, false), wantRefused: true},
+		{name: "a jsonb value", argument: sqlmodel.NewSQLType(sqlmodel.TypeCategoryJSON, "jsonb"), wantRefused: true},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			resolution, err := resolveFunctionCall(nil, "row_to_json", []sqlmodel.SQLType{testCase.argument})
+			if testCase.wantRefused {
+				require.ErrorIs(t, err, dialect.ErrArgumentsRefused)
+				return
+			}
+			require.NoError(t, err)
+			require.NotNil(t, resolution)
+			require.Equal(t, "json", resolution.ReturnType.EngineName)
+		})
 	}
 }
 
@@ -503,6 +516,44 @@ func TestResolveFunctionCallMeetsCommonArgumentsInTheirCommonType(t *testing.T) 
 			require.NotNil(t, resolution)
 			assert.Equal(t, testCase.want, resolution.ReturnType.EngineName)
 			assert.Equal(t, sqlmodel.FunctionNullableCalledOnNull, resolution.NullableBehaviour)
+		})
+	}
+}
+
+func TestSpecTypesFromArgumentAsTheRemovedResolverDid(t *testing.T) {
+	t.Parallel()
+
+	functions := New().BuiltinFunctions().Functions
+	testCases := []struct {
+		name      string
+		aggregate bool
+	}{
+		{name: "min", aggregate: true},
+		{name: "max", aggregate: true},
+		{name: "mode", aggregate: true},
+		{name: "first_value", aggregate: false},
+		{name: "last_value", aggregate: false},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			signatures := functions[testCase.name]
+			require.NotEmpty(t, signatures)
+			for _, signature := range signatures {
+				require.Equal(t, 1, signature.ReturnTypeFromArgument)
+				expected := sqlmodel.FunctionNullableCalledOnNull
+				if testCase.name == "min" || testCase.name == "max" {
+					expected = sqlmodel.FunctionNullableNoValues
+				}
+				require.Equal(t, expected, signature.NullableBehaviour)
+				require.Zero(t, signature.NullingArgument)
+				require.Zero(t, signature.NullUnlessLiteral)
+				require.Zero(t, signature.NullOnNonNumeric)
+				require.Equal(t, testCase.aggregate, signature.IsAggregate)
+				require.False(t, signature.ReturnsSet)
+				require.Equal(t, sqlmodel.DataAccessReadOnly, signature.DataAccess)
+			}
 		})
 	}
 }

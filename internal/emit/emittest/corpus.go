@@ -21,7 +21,7 @@ package emittest
 import (
 	"slices"
 
-	"seagull.sh/seagull/internal/sqlmodel"
+	"seagull.sh/seagull/internal/gomodel"
 )
 
 const (
@@ -57,8 +57,8 @@ const (
 	// caseSortable holds sortable queries with and without a base ORDER BY and LIMIT.
 	caseSortable = "sortable"
 
-	// caseSharedSQL holds queries whose SQL another query of the package runs too: two
-	// sortable queries over one base SELECT, and two plain queries written alike.
+	// caseSharedSQL holds queries whose SQL another query of the package runs too. These are
+	// two sortable queries over one base SELECT, and two plain queries written alike.
 	caseSharedSQL = "sharedsql"
 
 	// caseBuilder holds a runtime-built query with a parameter of its own.
@@ -231,15 +231,15 @@ const (
 	// scenarioSortable calls the method sorted by the first column it may be sorted by.
 	scenarioSortable
 
-	// scenarioBuilder runs the builder the generated method returns twice: All with a
-	// filter, an order, a limit and an offset, and Count with the filter.
+	// scenarioBuilder runs the builder the generated method returns twice, calling All with
+	// a filter, an order, a limit and an offset, and Count with the filter.
 	scenarioBuilder
 )
 
 // enumValueList holds the values of the enum the enum case's schema declares.
 var enumValueList = []string{"calm", "lively"}
 
-// standardTables holds the schema most cases share: items and orders.
+// standardTables holds the schema most cases share, the items and orders tables.
 var standardTables = []corpusTable{
 	{name: tableItems, quoted: false, columns: []corpusColumn{
 		{name: columnID, kind: columnInteger, nullable: false},
@@ -289,22 +289,22 @@ type corpusTable struct {
 
 // corpusParameter is one parameter a corpus query declares.
 type corpusParameter struct {
-	// name is the parameter's name: the name a directive gives it, and the name a named
+	// name is the parameter's name, the name a directive gives it and the name a named
 	// placeholder carries.
 	name string
 
 	// kind chooses the type a typed placeholder writes.
 	kind columnKind
 
-	// slice is true for a kind: slice parameter.
+	// slice is true for a `kind: slice` parameter.
 	slice bool
 
-	// optional is true for an optional: true parameter.
+	// optional is true for an `optional: true` parameter.
 	optional bool
 }
 
 // corpusQuery is one query of the corpus, written as a template the suite renders in a
-// dialect's syntax: {name} stands for the placeholder of the parameter of that name, and
+// dialect's syntax. {name} stands for the placeholder of the parameter of that name, and
 // [[name]] for a quoted identifier.
 type corpusQuery struct {
 	// name is the query's name.
@@ -313,11 +313,11 @@ type corpusQuery struct {
 	// command is the query's command.
 	command string
 
-	// options holds further arguments of the query directive, such as dynamic: runtime.
+	// options holds further arguments of the query directive, such as `dynamic: runtime`.
 	options string
 
 	// description is the prose the query's header carries above it, which its method's doc
-	// comment holds; empty for none.
+	// comment holds, or empty for none.
 	description string
 
 	// headers lists further header directives without their namespace, such as
@@ -327,7 +327,7 @@ type corpusQuery struct {
 	// parameters declares the parameters the template writes.
 	parameters []corpusParameter
 
-	// variants lists the query's SQL; the first the dialect analyses is used.
+	// variants lists the query's SQL, and the first the dialect analyses is used.
 	variants []string
 
 	// uncounted names the parameters a runtime builder's Count need not bind, such as one in
@@ -347,7 +347,8 @@ type corpusFile struct {
 	queries []corpusQuery
 }
 
-// corpusCase is one package of the neutral corpus: query files generated together.
+// corpusCase is one package of the neutral corpus, made of query files generated
+// together.
 type corpusCase struct {
 	// name identifies the case.
 	name string
@@ -355,7 +356,7 @@ type corpusCase struct {
 	// files lists the case's query files.
 	files []corpusFile
 
-	// tables is the case's schema; nil means the standard tables.
+	// tables is the case's schema, where nil means the standard tables.
 	tables []corpusTable
 
 	// general is true when every general check examines the case, rather than only the
@@ -388,7 +389,7 @@ func integer(name string) corpusParameter {
 	return corpusParameter{name: name, kind: columnInteger, slice: false, optional: false}
 }
 
-// integers declares an integer kind: slice parameter.
+// integers declares an integer `kind: slice` parameter.
 //
 // Takes name (string) which is the parameter's name.
 //
@@ -406,7 +407,7 @@ func enumValue(name string) corpusParameter {
 	return corpusParameter{name: name, kind: columnEnum, slice: false, optional: false}
 }
 
-// enumValues declares an enum kind: slice parameter.
+// enumValues declares an enum `kind: slice` parameter.
 //
 // Takes name (string) which is the parameter's name.
 //
@@ -430,13 +431,13 @@ func holdsEnum(kind columnKind) bool {
 //
 // Takes kind (columnKind) which is the kind.
 //
-// Returns *sqlmodel.GoType which is the override's Go type, or nil.
-func overrideOf(kind columnKind) *sqlmodel.GoType {
+// Returns *gomodel.GoType which is the override's Go type, or nil.
+func overrideOf(kind columnKind) *gomodel.GoType {
 	switch kind {
 	case columnOverriddenText:
-		return &sqlmodel.GoType{Composite: nil, Package: "html/template", Name: "HTML"}
+		return &gomodel.GoType{Composite: nil, Package: "html/template", Name: "HTML"}
 	case columnOverriddenInteger:
-		return &sqlmodel.GoType{Composite: nil, Package: "go/token", Name: "Pos"}
+		return &gomodel.GoType{Composite: nil, Package: "go/token", Name: "Pos"}
 	default:
 		return nil
 	}

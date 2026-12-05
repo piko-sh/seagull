@@ -1,0 +1,4 @@
+{
+  "description": "ClickHouse resolves a view's tables by name, so renaming, dropping or moving a table to another database breaks only the views that read it: a view reading a table of the same name in another database, or reading a CTE of the same name, even from a subquery, keeps working, while views reading the renamed or moved table are refused.",
+  "expectedDiagnosticCount": 6
+}

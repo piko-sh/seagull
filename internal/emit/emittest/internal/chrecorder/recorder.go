@@ -43,8 +43,8 @@ import (
 // maxTypeDepth bounds the walk through a type's elements and fields.
 const maxTypeDepth = 16
 
-// Statement is one statement the connection received: its SQL and its arguments, each as
-// the generated code passed it, a named one as a sql.NamedArg.
+// Statement is one statement the connection received, with its SQL and its arguments,
+// each as the generated code passed it, a named one as a sql.NamedArg.
 type Statement struct {
 	// SQL is the statement's text.
 	SQL string
@@ -207,6 +207,46 @@ type batch struct {
 	rows [][]any
 }
 
+// Column selects a column of the prepared insert.
+//
+// Takes index (int) which selects the column by position.
+//
+// Returns driver.BatchColumn which records appends to the selected column.
+func (collected *batch) Column(index int) driver.BatchColumn {
+	return batchColumn{batch: collected, index: index}
+}
+
+// batchColumn transposes the supplied column back into the recorder's rows.
+type batchColumn struct {
+	// batch receives values for the recorded insert.
+	batch *batch
+
+	// index identifies the column in the insert.
+	index int
+}
+
+// Append adds a complete slice in the requested column position.
+//
+// Takes values (any) which contains the column values.
+//
+// Returns error when the column cannot accept the supplied slice.
+func (column batchColumn) Append(values any) error {
+	slice := reflect.ValueOf(values)
+	if slice.Kind() != reflect.Slice || appendRefused(slice.Type().Elem()) {
+		return fmt.Errorf("cannot append a column of %T: %w", values, errDefinedType)
+	}
+	if column.index == 0 {
+		column.batch.rows = make([][]any, slice.Len())
+	}
+	if len(column.batch.rows) != slice.Len() {
+		return fmt.Errorf("column %d has %d rows, want %d", column.index, slice.Len(), len(column.batch.rows))
+	}
+	for index := range slice.Len() {
+		column.batch.rows[index] = append(column.batch.rows[index], slice.Index(index).Interface())
+	}
+	return nil
+}
+
 // Append adds a row.
 //
 // Takes values (...any) which are the row's values.
@@ -265,7 +305,8 @@ func Connect() *Connection {
 //
 // Returns []Statement which holds the statements.
 //
-// Concurrency: atomically drains the shared recording under its mutex.
+// Concurrent calls are safe, since it drains the shared recording atomically under its
+// mutex.
 func Take() []Statement {
 	recordedMutex.Lock()
 	defer recordedMutex.Unlock()
@@ -304,10 +345,11 @@ func holdsNamedString(candidate reflect.Type, depth int) bool {
 	}
 }
 
-// appendRefused reports whether the driver refuses to append a value of a type alone: a
-// defined boolean type, a defined byte slice type other than json.RawMessage or one that
-// writes itself as text, or a pointer to a defined number type, none of which converts
-// itself as a driver.Valuer.
+// appendRefused reports whether the driver refuses to append a value of a type alone.
+//
+// It refuses a defined boolean type, a defined byte slice type other than json.RawMessage
+// or one that writes itself as text, or a pointer to a defined number type, none of which
+// converts itself as a driver.Valuer.
 //
 // Takes candidate (reflect.Type) which is the value's type, or nil.
 //
@@ -346,7 +388,7 @@ func isDefinedNumber(candidate reflect.Type) bool {
 }
 
 // scanRefusal reports destination types the simulated driver cannot scan. Arrays and
-// tuples allow element conversion; maps require Go's built-in types.
+// tuples allow element conversion, but maps require Go's built-in types.
 //
 // Takes candidate (reflect.Type) which is the part's type.
 // Takes collected (bool) which is true when an array or a tuple lies on the way to it.
@@ -395,8 +437,8 @@ func fieldRefusal(candidate reflect.Type, mapped bool, depth int) error {
 }
 
 // leafRefusal reports why the driver refuses to scan into a type it meets alone, if it
-// does: a named string type, or a defined boolean, number or byte slice type other than
-// json.RawMessage or one that writes itself as text.
+// does, as for a named string type, or a defined boolean, number or byte slice type other
+// than json.RawMessage or one that writes itself as text.
 //
 // Takes candidate (reflect.Type) which is the type.
 //
@@ -463,7 +505,7 @@ func holdsDocument(candidate reflect.Type) bool {
 // Takes query (string) which is the statement's text.
 // Takes arguments ([]any) which are its arguments.
 //
-// Concurrency: appends to the shared recording under its mutex.
+// Concurrent calls are safe, since it appends to the shared recording under its mutex.
 func record(query string, arguments []any) {
 	values := make([]any, 0, len(arguments))
 	for _, argument := range arguments {

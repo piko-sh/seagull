@@ -10,7 +10,7 @@ order: 500
 
 # Return inserted or updated rows
 
-Return a write’s values in the same statement with `RETURNING`. Choose `one` when the write produces one expected row and `many` when it can change several rows.
+When your code needs values that the database fills in during a write, such as a generated identifier or a default, return them in the same statement with `RETURNING` instead of reading the row again. Declare the query `one` when the write produces one expected row and `many` when it can change several.
 
 ## Declare the write’s result shape
 
@@ -30,11 +30,11 @@ UPDATE orders SET status = 'served' WHERE status = 'waiting'
 RETURNING id, item, quantity;
 ```
 
-The [migration](../../examples/sqlite/020_returning/db/migrations/0001_orders.up.sql) supplies the status default. Seagull types the `RETURNING` projection as it types a select list.
+The [migration](../../examples/sqlite/020_returning/db/migrations/0001_orders.up.sql) supplies the status default, and Seagull types the `RETURNING` projection just as it types a select list.
 
 ## Read and order the returned rows
 
-Run `sgl generate` and construct `store.New(database)`. A multi-row write returns a slice; sort it if the caller needs a defined order:
+Run `sgl generate` and construct `store.New(database)`. A multi-row write returns a slice, so sort it if the caller needs a defined order:
 
 ```go
 	served, err := queries.ServeWaitingOrders(ctx)
@@ -47,7 +47,7 @@ Run `sgl generate` and construct `store.New(database)`. A multi-row write return
 	}
 ```
 
-A `one` write that matches no row returns the no-rows error. Use [optional single-row results](optional-one.md) when that is an expected outcome, including an insert skipped on conflict.
+A `one` write that matches no row returns the no-rows error, so use [optional single-row results](optional-one.md) when that is an expected outcome, including an insert skipped on conflict.
 
 ## Check defaults and values after the write
 
@@ -58,7 +58,7 @@ cd examples/sqlite/020_returning
 go test .
 ```
 
-The example test provides its local inputs. See its [caller](../../examples/sqlite/020_returning/example.go) for the exact Go API and its [test](../../examples/sqlite/020_returning/main_test.go) for assertions and failure handling.
+The test supplies its own inputs, so it needs no setup. The example's [caller](../../examples/sqlite/020_returning/example.go) shows the exact Go API, and its [test](../../examples/sqlite/020_returning/main_test.go) holds the assertions and failure handling.
 
 The complete example produces:
 
@@ -74,6 +74,6 @@ cannot cancel #1: it is no longer waiting
 
 ## Check RETURNING support and order
 
-PostgreSQL-family dialects, SQLite and DuckDB support `RETURNING`; MariaDB supports it for INSERT and DELETE, while MySQL and ClickHouse do not. A returned slice has no promised order unless the engine’s statement provides one.
+Not every engine supports `RETURNING`. PostgreSQL-family dialects, SQLite and DuckDB do, and MariaDB supports it on INSERT, REPLACE and DELETE, but MySQL and ClickHouse do not. Where it is supported, a returned slice has no promised order unless the engine’s statement provides one.
 
-See the [query commands reference](../reference/query-commands.md) for the complete contract. The [example browser](https://seagull.sh/examples/) exposes other engine variants; use their actual SQL rather than changing only the dialect name.
+See the [query commands reference](../reference/query-commands.md) for the complete contract. The [example browser](https://seagull.sh/examples/) has variants of this example for other engines, so copy their SQL rather than only changing the dialect name.

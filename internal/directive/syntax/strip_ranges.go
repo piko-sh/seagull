@@ -27,7 +27,7 @@ import (
 	"seagull.sh/seagull/internal/sqllex"
 )
 
-// Range is a half-open range of byte offsets into a text: from the first byte it covers
+// Range is a half-open range of byte offsets into a text, from the first byte it covers
 // to one past the last.
 type Range struct {
 	// Start is the offset of the first byte.

@@ -1,0 +1,9 @@
+{
+  "description": "ClickHouse 26.8 reads INDEX, CONSTRAINT and PROJECTION at the start of a CREATE TABLE entry as the declaration they open, so each written unquoted as a column's name is a syntax error the engine refuses, and Seagull refuses it too.",
+  "expectedDiagnosticCount": 3,
+  "diagnostics": [
+    {"code": "Q010", "severity": "error", "filename": "001_unquoted_index.up.sql", "messageContains": "expected an expression and TYPE after the index's name"},
+    {"code": "Q010", "severity": "error", "filename": "002_unquoted_constraint.up.sql", "messageContains": "expected CHECK or ASSUME after the constraint's name"},
+    {"code": "Q010", "severity": "error", "filename": "003_unquoted_projection.up.sql", "messageContains": "expected the projection's query in parentheses"}
+  ]
+}

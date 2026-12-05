@@ -81,7 +81,7 @@ func (conn historyRowsConn) QueryContext(context.Context, string, []driver.Named
 }
 
 func (*historyRows) Columns() []string {
-	return []string{"version", "name", "checksum", "applied_at", "duration_ms", "down_checksum", "last_statement", "dirty", "splitter_version", "statements_hash"}
+	return historyColumns
 }
 
 func (rows *historyRows) Close() error { return rows.closeError }
@@ -96,7 +96,7 @@ func (rows *historyRows) Next(destination []driver.Value) error {
 }
 
 func historyValues(version, appliedAt driver.Value) []driver.Value {
-	return []driver.Value{version, "boats", "c", appliedAt, int64(1), nil, nil, false, nil, nil}
+	return []driver.Value{version, "boats", "c", appliedAt, int64(1), nil, nil, false, nil, nil, nil}
 }
 
 func warnings(t *testing.T, logs *bytes.Buffer) []map[string]any {
@@ -193,7 +193,7 @@ func TestReadAppliedVersionsJoinsTheFailureToCloseItsRows(t *testing.T) {
 			t.Cleanup(func() { _ = database.Close() })
 			executor := newExecutor(database, SQLite())
 
-			_, err := executor.readAppliedVersions(t.Context(), database, "sgl_migrations", "SELECT version, name FROM sgl_migrations", true)
+			_, err := executor.runs.current().readAppliedVersions(t.Context(), database, "sgl_migrations")
 
 			require.ErrorContains(t, err, "scanning applied migration")
 			require.Equal(t, testCase.closeError != nil, errors.Is(err, errRowsClose))

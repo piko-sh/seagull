@@ -20,7 +20,9 @@ package sqlite
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"seagull.sh/seagull/internal/dialect"
@@ -34,34 +36,34 @@ var (
 	// ddlHandlers dispatches DDL statement kinds to their parser entry points. A kind with
 	// no entry produces no catalogue mutation and is never walked by the parser.
 	ddlHandlers = [statementKindUnknown + 1]ddlHandler{
-		statementKindCreateTable: func(p *parser, engine *Dialect) (*ast.CatalogueMutation, error) {
+		statementKindCreateTable: func(p *parser, engine *Dialect) (*ast.SchemaChange, error) {
 			return p.parseCreateTable(engine)
 		},
-		statementKindDropTable: func(p *parser, _ *Dialect) (*ast.CatalogueMutation, error) {
+		statementKindDropTable: func(p *parser, _ *Dialect) (*ast.SchemaChange, error) {
 			return p.parseDropTable()
 		},
-		statementKindAlterTable: func(p *parser, engine *Dialect) (*ast.CatalogueMutation, error) {
+		statementKindAlterTable: func(p *parser, engine *Dialect) (*ast.SchemaChange, error) {
 			return p.parseAlterTable(engine)
 		},
-		statementKindCreateView: func(p *parser, _ *Dialect) (*ast.CatalogueMutation, error) {
+		statementKindCreateView: func(p *parser, _ *Dialect) (*ast.SchemaChange, error) {
 			return p.parseCreateView()
 		},
-		statementKindDropView: func(p *parser, _ *Dialect) (*ast.CatalogueMutation, error) {
+		statementKindDropView: func(p *parser, _ *Dialect) (*ast.SchemaChange, error) {
 			return p.parseDropView()
 		},
-		statementKindCreateIndex: func(p *parser, _ *Dialect) (*ast.CatalogueMutation, error) {
+		statementKindCreateIndex: func(p *parser, _ *Dialect) (*ast.SchemaChange, error) {
 			return p.parseCreateIndex()
 		},
-		statementKindDropIndex: func(p *parser, _ *Dialect) (*ast.CatalogueMutation, error) {
+		statementKindDropIndex: func(p *parser, _ *Dialect) (*ast.SchemaChange, error) {
 			return p.parseDropIndex()
 		},
-		statementKindCreateVirtualTable: func(p *parser, engine *Dialect) (*ast.CatalogueMutation, error) {
+		statementKindCreateVirtualTable: func(p *parser, engine *Dialect) (*ast.SchemaChange, error) {
 			return p.parseCreateVirtualTable(engine)
 		},
-		statementKindCreateTrigger: func(p *parser, _ *Dialect) (*ast.CatalogueMutation, error) {
+		statementKindCreateTrigger: func(p *parser, _ *Dialect) (*ast.SchemaChange, error) {
 			return p.parseCreateTrigger()
 		},
-		statementKindDropTrigger: func(p *parser, _ *Dialect) (*ast.CatalogueMutation, error) {
+		statementKindDropTrigger: func(p *parser, _ *Dialect) (*ast.SchemaChange, error) {
 			return p.parseDropTrigger()
 		},
 	}
@@ -117,14 +119,17 @@ var (
 
 // Option configures a SQLite dialect.
 //
-// Options apply in the order given. Every registering option is additive: extra types
-// merge, a later entry replacing an earlier one of the same name; extra-function
-// registrations run in order after the built-in catalogue; and the type, cast and promote
+// Options apply in the order given. Every registering option is additive. Extra types
+// merge, a later entry replacing an earlier one of the same name. Extra-function
+// registrations run in order after the built-in catalogue. The type, cast and promote
 // hooks chain, the most recently added consulted first, so a later hook can override an
 // earlier one while a hook that returns nil falls through to the earlier hooks and then
 // to the built-in rules. WithName and the limit options set a single value, the last one
 // winning.
 type Option func(*settings)
+
+// Options constructs options for the common dialect settings.
+var Options dialectkit.CommonOptions[*settings, *FunctionCatalogueBuilder, Option]
 
 // Dialect is the SQLite implementation of dialect.DialectPort.
 type Dialect struct {
@@ -141,21 +146,35 @@ type Dialect struct {
 	typeResolver *typeResolver
 
 	// initError is the error building the dialect met, such as a built-in function catalogue
-	// that did not decode, which ApplyDDL and AnalyseQuery return; nil when the dialect was
-	// built whole.
+	// that did not decode, which ApplyDDL and AnalyseQuery return. It is nil when the
+	// dialect was built whole.
 	initError error
+
+	// promotion is the dialect's promotion ladder, the caller's hooks first, built once from
+	// the settings.
+	promotion []dialectkit.PromotionStep
 
 	// settings holds the dialect configuration applied to this engine.
 	settings settings
+
+	// serverVersion is the release of the server the engine reads SQL for, as the settings
+	// resolve it.
+	serverVersion dialect.ServerVersion
 }
+
+// ConcurrentQueryAnalysis reports whether separate statements can be analysed
+// concurrently.
+//
+// Returns bool which reports whether separate queries may run concurrently.
+func (engine *Dialect) ConcurrentQueryAnalysis() bool { return !engine.settings.SerialQueryHooks }
 
 // New creates the SQLite dialect, named sqlite and in the sqlite family.
 //
-// An error building the built-in function catalogue does not stop New: the functions that
+// An error building the built-in function catalogue does not stop New. The functions that
 // decoded are registered, and ApplyDDL and AnalyseQuery return the error.
 //
 // Takes options (...Option) which configure the dialect's name, parser limits, types,
-// functions and hooks; see Option for how they combine.
+// functions and hooks. See Option for how they combine.
 //
 // Returns *Dialect which is the configured dialect.
 func New(options ...Option) *Dialect {
@@ -173,67 +192,90 @@ func New(options ...Option) *Dialect {
 func newDialect(loadSpec func() (*dialectkit.FunctionSpec, error), options ...Option) *Dialect {
 	configured := settings{}
 	configured.Name = "sqlite"
+	configured.ServerVersions = dialect.BuiltinServerInfo(Family).Versions
 	for _, option := range options {
 		option(&configured)
 	}
 
+	serverVersion, versionError := configured.ServerVersions.Resolve(configured.ServerVersion)
+	if versionError != nil {
+		versionError = fmt.Errorf("%s: %w", configured.Name, versionError)
+	}
 	types := buildTypeCatalogue(configured.ExtraTypes)
 	functions, functionsError := buildFunctionCatalogue(loadSpec, configured.ExtraFunctions, types)
 	return &Dialect{
-		settings:     configured,
-		types:        types,
-		functions:    functions,
-		typeResolver: newTypeResolver(configured.TypeNormaliserHooks, configured.ExtraTypes),
-		initError:    functionsError,
+		settings:      configured,
+		types:         types,
+		functions:     functions,
+		typeResolver:  newTypeResolver(configured.TypeNormaliserHooks, configured.ExtraTypes),
+		initError:     errors.Join(versionError, functionsError),
+		serverVersion: serverVersion,
+		promotion:     append([]dialectkit.PromotionStep{dialectkit.PromotionHooks(configured.PromoteTypeHooks)}, promotionLadder...),
 	}
 }
 
-// Info describes the SQLite dialect: question-mark parameters with the :name, @name and
-// $name forms, the main and temp schemas on the search path, identifiers matched
-// regardless of case, the rowid aliases, RETURNING support and the SQLite expression set.
+// Info describes the SQLite dialect, which has question-mark parameters with the :name,
+// @name and $name forms, the main and temp schemas on the search path, identifiers
+// matched regardless of case, the rowid aliases, RETURNING support and the SQLite
+// expression set.
 //
 // Returns dialect.Info which describes the dialect and shares no slice or map with it or
 // with any other Info it returns.
 func (engine *Dialect) Info() dialect.Info {
 	info := dialect.Info{
-		Comments:            ast.DefaultSQLCommentStyle(),
-		Lexical:             lexical.Rules(),
-		Name:                engine.settings.Name,
-		Family:              Family,
+		NativeJSONSetting: "",
+		Facts: dialect.Facts{
+			Comments:         ast.DefaultSQLCommentStyle(),
+			Lexical:          lexical.Rules(),
+			Name:             engine.settings.Name,
+			Family:           Family,
+			OperatorFeatures: operatorFeatures,
+			Identifiers:      sqlmodel.IdentifierCase{Unquoted: sqlmodel.IdentifierFoldingNone, Insensitive: true},
+			Placeholders:     placeholders,
+			Returning:        ast.DataChangeInsert | ast.DataChangeUpdate | ast.DataChangeDelete,
+			IdentifierQuote:  dialect.IdentifierQuote{Open: `"`, Close: `"`},
+			Drivers:          drivers,
+			ToJSON:           "",
+			FloatBits:        dialect.FloatBitsSyntax{Single: "", Double: "", Arrow: ""},
+			TextType:         "text",
+			Filters:          dialect.FilterSyntax{Operators: nil, JSONPathFunctions: jsonPathFunctions, Casts: castForms, CastTypes: castTypes},
+			Lists:            membershipSyntax(engine.serverVersion),
+			Pagination:       paginationSyntax,
+			Ordering:         dialect.OrderingSyntax{NullsFirstAscending: true, NullsFirstDescending: false, NullsByIsNull: false, DistinctNullsDefaultOnly: false},
+			MaxParameters:    maxParameters,
+		},
 		SchemaSearchPath:    schemaSearchPath,
 		RowIDAliases:        rowIDAliases,
 		SystemColumns:       nil,
 		SelectAliases:       selectAliases,
 		SelectAliasOperands: selectAliases,
-		OperatorFeatures:    operatorFeatures,
-		Identifiers:         sqlmodel.IdentifierCase{Unquoted: sqlmodel.IdentifierFoldingNone, Insensitive: true},
-		Placeholders:        placeholders,
 		Expressions: ast.SQLFeaturesBase |
 			ast.SQLFeatureWindowFunction |
 			ast.SQLFeatureJSONOp |
 			ast.SQLFeatureScalarSubquery |
 			ast.SQLFeatureBitwiseOp,
-		Returning:               ast.DataChangeInsert | ast.DataChangeUpdate | ast.DataChangeDelete,
-		AsyncMutations:          false,
-		ScalarFunctionsInFrom:   false,
-		UngroupedColumns:        dialect.UngroupedColumnsNullable,
-		ViewsFollowTheirTables:  true,
-		ComputedTemporalAsText:  true,
-		ConstantMembershipLists: false,
-		ColumnLists:             dialect.ColumnListSyntax{ShortCTE: false, SurplusCTE: false, ShortDerived: false, NoDerivedLists: false},
-		ViewsOnRename:           dialect.ViewsFollow,
-		ViewsOnDrop:             dialect.ViewsBreak,
-		IdentifierQuote:         dialect.IdentifierQuote{Open: `"`, Close: `"`},
-		Drivers:                 drivers,
-		ToJSON:                  "",
-		FloatBits:               dialect.FloatBitsSyntax{Single: "", Double: "", Arrow: ""},
-		TextType:                "text",
-		Filters:                 dialect.FilterSyntax{Operators: nil, JSONPathFunctions: jsonPathFunctions, Casts: castForms, CastTypes: castTypes},
-		Lists:                   listSyntax,
-		Pagination:              paginationSyntax,
-		Ordering:                dialect.OrderingSyntax{NullsFirstAscending: true, NullsFirstDescending: false, NullsByIsNull: false, DistinctNullsDefaultOnly: false},
-		MaxParameters:           maxParameters,
-		ConstraintNames:         dialect.ConstraintNamesNone,
+		AsyncMutations:               false,
+		ScalarFunctionsInFrom:        false,
+		UngroupedColumns:             dialect.UngroupedColumnsNullable,
+		ViewsFollowTheirTables:       true,
+		ComputedTemporalAsText:       true,
+		ColumnLists:                  dialect.ColumnListSyntax{ShortCTE: false, SurplusCTE: false, ShortDerived: false, NoDerivedLists: true},
+		ViewsOnRename:                dialect.ViewsFollow,
+		ViewsOnDrop:                  dialect.ViewsBreak,
+		ServerVersion:                engine.serverVersion,
+		ServerVersions:               engine.settings.ServerVersions,
+		SchemaRules:                  dialect.UnnamedSchemaRules{},
+		DDL:                          ddlRules(),
+		QueryTablesKeepNotNull:       false,
+		FunctionOverloads:            false,
+		DuplicateUniqueRefused:       false,
+		SelectAliasesShadowColumns:   false,
+		ForwardSelectAliases:         false,
+		TableNameQualifiers:          false,
+		NullableCorrelatedSubqueries: false,
+		CoalesceTypedUpToNonNullable: false,
+		RecursiveTypeSteps:           0,
+		BareSelectAliases:            0,
 	}
 	return info.Clone()
 }
@@ -242,7 +284,7 @@ func (engine *Dialect) Info() dialect.Info {
 //
 // The context is checked before each statement is tokenised. A statement holding more
 // tokens than the dialect's token budget keeps only the tokens within the budget, enough
-// to classify it, so one huge statement costs no more than the budget; ApplyDDL and
+// to classify it, so one huge statement costs no more than the budget. ApplyDDL and
 // AnalyseQuery refuse it where they would walk it. A panic while the statements are split
 // or classified is recovered and returned as a dialectkit.PanicError, and its stack is
 // logged once at Warn through the context's logger.
@@ -282,68 +324,80 @@ func (engine *Dialect) ParseStatements(ctx context.Context, sql string) (results
 	return results, nil
 }
 
-// ApplyDDL applies a DDL statement to the catalogue for the SQLite dialect.
+// ddlProtocol selects the native DDL grammar and preserves this family's error order.
+var ddlProtocol = dialectkit.Protocol[*Dialect, *parsedStatement, *parser]{
+	Operation: "sqlite: apply DDL",
+	Ready: func(ctx context.Context, engine *Dialect) error {
+		if err := context.Cause(ctx); err != nil {
+			return err
+		}
+		return engine.initError
+	},
+	Handles: func(_ *Dialect, parsed *parsedStatement) bool {
+		return int(parsed.kind) < len(ddlHandlers) && ddlHandlers[parsed.kind] != nil
+	},
+	Boundary: func(ctx context.Context, _ *Dialect, parsed *parsedStatement) error {
+		window := dialectkit.TokenWindow[tokenKind]{Source: parsed.source, Tokens: parsed.tokens, Start: parsed.span.Start, End: parsed.span.End, Truncated: parsed.overBudget}
+		return window.CheckRunOn(ctx, ddlBoundaryRules(parsed), tokenEOF, statementTokens)
+	},
+	Size: func(engine *Dialect, parsed *parsedStatement) error {
+		return engine.settings.Limits.CheckWindow(len(parsed.tokens), parsed.overBudget, min(len(parsed.tokens), engine.settings.Limits.TokensPerStatement()))
+	},
+	Parser: func(ctx context.Context, engine *Dialect, parsed *parsedStatement) (*parser, error) {
+		return engine.newStatementParser(dialectkit.WalkGuard(ctx, len(parsed.tokens)), parsed.tokens, nil), nil
+	},
+	Run: func(engine *Dialect, parsed *parsedStatement, p *parser) (*ast.SchemaChange, error) {
+		return ddlHandlers[parsed.kind](p, engine)
+	},
+	End:    func(p *parser, _ *parsedStatement) error { return p.RequireStatementEnd(tokenSemicolon) },
+	Syntax: func(p *parser) error { return p.syntaxError },
+	After:  nil,
+	Unhandled: func(_ context.Context, _ *Dialect, parsed *parsedStatement) (*ast.SchemaChange, error) {
+		return nil, dialectkit.UnsupportedTypeComment(parsed.tokens, tokenIdentifier)
+	},
+	Failed: dialectkit.DiscardFailedMutation,
+	Checks: [2]dialectkit.DDLCheck{dialectkit.CheckBoundary, dialectkit.CheckSize},
+}
+
+// ddlBoundaryRules selects the missing-separator grammar for a parsed statement.
 //
-// A malformed statement, including one with tokens left after the statement's grammar
-// ends, is reported as a returned syntax error wrapping the generator's parse sentinel;
-// only a trigger's body is left unread. A panic while the statement is parsed, from a
-// parser bug or a type hook, fails the statement rather than crashing the calling apply
-// loop: it is returned as a dialectkit.PanicError, and its stack is logged once at Warn
-// through the context's logger. It honours the context before dispatch so the catalogue
-// build loop can be cancelled by the caller, rejects a statement over the token budget
-// before the parser walks it, and stops the walk with the context's cause once ctx is
-// done, or with dialectkit.ErrWalkBudget once the parser stops advancing.
+// Takes parsed (*parsedStatement) which supplies the native kind and retained tokens.
+//
+// Returns *dialectkit.RunOnRules[tokenKind] which is nil for a grammar that owns its
+// body.
+func ddlBoundaryRules(parsed *parsedStatement) *dialectkit.RunOnRules[tokenKind] {
+	if parsed.kind == statementKindCreateTrigger || parsed.kind == statementKindUnknown {
+		return nil
+	}
+	rules := &runOnRules
+	if parsed.kind == statementKindAlterTable {
+		rules = &alterTableRunOnRules
+	}
+	return rules
+}
+
+// ApplyDDL parses a DDL statement into a catalogue change.
+//
+// Cancellation returns the context's cause before dispatch or during parsing. Handled
+// statements exceeding the token budget fail before parsing. Trailing tokens are a syntax
+// error except in trigger bodies. A stalled walk returns dialectkit.ErrWalkBudget.
+//
+// A parser or hook panic returns a dialectkit.PanicError and logs its stack once at Warn.
 //
 // Takes statement (ast.ParsedStatement) which is the parsed DDL statement to apply.
 //
-// Returns mutation (*ast.CatalogueMutation) which describes the catalogue change, or nil
-// when the statement produces none.
+// Returns mutation (*ast.SchemaChange) which describes the catalogue change, or nil when
+// the statement produces none.
 // Returns err (error) when the statement is malformed or was parsed by another dialect,
 // exceeds the token budget or the walk budget, the parser panics, the dialect was not
 // built whole, or the context is cancelled, when it is the context's cause.
-func (engine *Dialect) ApplyDDL(ctx context.Context, statement ast.ParsedStatement) (mutation *ast.CatalogueMutation, err error) {
-	defer func() { dialectkit.Recover(ctx, "sqlite: apply DDL", recover(), &mutation, &err) }()
-
-	parsed, ok := statement.Raw.(*parsedStatement)
-	if !ok {
-		return nil, fmt.Errorf("%w: %T", dialect.ErrForeignStatement, statement.Raw)
-	}
-
-	if cause := context.Cause(ctx); cause != nil {
-		return nil, cause
-	}
-	if engine.initError != nil {
-		return nil, engine.initError
-	}
-	if runOnError := checkRunOn(ctx, parsed); runOnError != nil {
-		return nil, runOnError
-	}
-
-	if int(parsed.kind) >= len(ddlHandlers) || ddlHandlers[parsed.kind] == nil {
-		return nil, nil
-	}
-	if budgetError := engine.settings.checkTokenBudget(parsed); budgetError != nil {
-		return nil, budgetError
-	}
-
-	p := engine.newStatementParser(dialectkit.WalkGuard(ctx, len(parsed.tokens)), parsed.tokens, nil)
-
-	mutation, err = ddlHandlers[parsed.kind](p, engine)
-	if err == nil && parsed.kind != statementKindCreateTrigger {
-		err = p.requireEnd()
-	}
-	if p.syntaxError != nil {
-		return nil, p.syntaxError
-	}
-	if err != nil {
-		return nil, err
-	}
-	return mutation, nil
+func (engine *Dialect) ApplyDDL(ctx context.Context, _ dialect.DDLTypeLookup, statement ast.ParsedStatement) (mutation *ast.SchemaChange, err error) {
+	return dialectkit.ApplyDDL(ctx, engine, statement, &ddlProtocol)
 }
 
 // AnalyseQuery performs structural analysis of a DML statement for the SQLite dialect.
 //
-// The analysis must consume the whole statement: tokens left after a complete statement
+// The analysis must consume the whole statement. Tokens left after a complete statement
 // fail it with a dialectkit.ParseError naming the first of them, so nothing is silently
 // dropped. A malformed statement, including one nested past the depth cap, is reported as
 // a returned error wrapping the generator's parse or limit sentinel. A panic in the
@@ -355,7 +409,7 @@ func (engine *Dialect) ApplyDDL(ctx context.Context, statement ast.ParsedStateme
 // the dialect reads records its conflict action, which is ast.ConflictActionNone for any
 // statement but an INSERT that handles conflicting rows.
 //
-// Takes catalogue (*sqlmodel.Catalogue) which is the schema the query runs against; it
+// Takes catalogue (*sqlmodel.Catalogue) which is the schema the query runs against. It
 // tells the analyser which names are FTS5 tables, whose table-named column and
 // table-valued form take a full-text query.
 // Takes statement (ast.ParsedStatement) which is the parsed DML statement to analyse.
@@ -384,11 +438,11 @@ func (engine *Dialect) AnalyseQuery(
 
 	if int(parsed.kind) >= len(queryAnalysers) || queryAnalysers[parsed.kind] == nil {
 		if parsed.overBudget {
-			return nil, engine.settings.checkTokenBudget(parsed)
+			return nil, engine.settings.Limits.CheckWindow(len(parsed.tokens), parsed.overBudget, min(len(parsed.tokens), engine.settings.Limits.TokensPerStatement()))
 		}
 		return unanalysedStatement(parsed.tokens)
 	}
-	if budgetError := engine.settings.checkTokenBudget(parsed); budgetError != nil {
+	if budgetError := engine.settings.Limits.CheckWindow(len(parsed.tokens), parsed.overBudget, min(len(parsed.tokens), engine.settings.Limits.TokensPerStatement())); budgetError != nil {
 		return nil, budgetError
 	}
 
@@ -397,7 +451,7 @@ func (engine *Dialect) AnalyseQuery(
 
 	analysis, err = queryAnalysers[parsed.kind](p)
 	if err == nil {
-		err = p.requireEnd()
+		err = p.RequireStatementEnd(tokenSemicolon)
 	}
 	if p.syntaxError != nil {
 		return nil, p.syntaxError
@@ -407,6 +461,9 @@ func (engine *Dialect) AnalyseQuery(
 	}
 	engine.recordStatementSpans(p, analysis, parsed, statement)
 	analysis.Warnings = p.sortedWarnings()
+	if len(*p.indexHints) > 0 && analysis.Detail == nil {
+		analysis.Detail = &queryDetail{indexHints: slices.Clone(*p.indexHints)}
+	}
 	if analysis.ConflictAction == ast.ConflictActionUnrecorded {
 		analysis.ConflictAction = ast.ConflictActionNone
 	}
@@ -440,6 +497,9 @@ func (engine *Dialect) BuiltinTypes() *ast.TypeCatalogue {
 func (engine *Dialect) NormaliseTypeName(name string, modifiers ...int) sqlmodel.SQLType {
 	if len(modifiers) == 0 {
 		if base, written, found := splitTypeModifiers(name); found {
+			if result := engine.typeResolver.hooks.Resolve(strings.ToLower(strings.TrimSpace(name)), nil); result != nil {
+				return *result
+			}
 			return engine.typeResolver.normalise(base, written...)
 		}
 	}
@@ -453,7 +513,7 @@ func (engine *Dialect) NormaliseTypeName(name string, modifiers ...int) sqlmodel
 // built-in schema tables the analyser reads as table-valued, such as sqlite_schema, and
 // the result of a PRAGMA statement the dialect declares are resolved here. SQLite has no
 // SQL-level CREATE FUNCTION, so the only table-valued sources a migration creates are
-// FTS5 tables, which TableValuedFunctionColumnsFromCatalogue resolves.
+// FTS5 tables, which TableValuedFunctionFromCatalogue resolves.
 //
 // Takes functionName (string) which is the function name as it appears in the SQL source.
 //
@@ -473,8 +533,8 @@ func (*Dialect) TableValuedFunctionColumns(functionName string) []ast.ScopedColu
 	return result
 }
 
-// TableValuedFunctionColumnsFromCatalogue resolves the table-valued form of an FTS5
-// table, `docs('query')`, which returns the table's matching rows.
+// TableValuedFunctionFromCatalogue resolves the table-valued form of an FTS5 table,
+// `docs('query')`, which returns the table's matching rows.
 //
 // A panic during the lookup is recovered and returned as a dialectkit.PanicError, and its
 // stack is logged once at Warn through the context's logger.
@@ -482,23 +542,23 @@ func (*Dialect) TableValuedFunctionColumns(functionName string) []ast.ScopedColu
 // Takes catalogue (*sqlmodel.Catalogue) which holds the FTS5 tables migrations created.
 // Takes functionName (string) which is the table-valued function name.
 //
-// Returns columns ([]ast.ScopedColumn) which holds the table's declared columns, or nil
-// when functionName is not an FTS5 table.
-// Returns err (error) when the context is cancelled, when it is the context's cause, or
-// the lookup panics.
-func (*Dialect) TableValuedFunctionColumnsFromCatalogue(
+// Returns result (dialect.TableFunctionResult) which has nil columns when the name does
+// not identify an FTS5 table.
+// Returns err (error) which is the cancellation cause or the recovered panic error.
+func (*Dialect) TableValuedFunctionFromCatalogue(
 	ctx context.Context,
 	catalogue *sqlmodel.Catalogue,
 	functionName string,
-) (columns []ast.ScopedColumn, err error) {
+	_ dialect.FunctionOverloadSelector,
+) (result dialect.TableFunctionResult, err error) {
 	defer func() {
-		dialectkit.Recover(ctx, "sqlite: table-valued function columns", recover(), &columns, &err)
+		dialectkit.Recover(ctx, "sqlite: table-valued function columns", recover(), &result, &err)
 	}()
 
 	if err := context.Cause(ctx); err != nil {
-		return nil, err
+		return dialect.TableFunctionResult{}, err
 	}
-	return fullTextTableColumns(catalogue, functionName), nil
+	return dialect.TableFunctionResult{Columns: fullTextTableColumns(catalogue, functionName), RowType: nil}, nil
 }
 
 // PromoteType consults the promote hooks, most recent first, and returns their first
@@ -515,20 +575,28 @@ func (*Dialect) TableValuedFunctionColumnsFromCatalogue(
 // Returns sqlmodel.SQLType which is a hook's result, the winning number, the text type or
 // the left operand's type.
 func (engine *Dialect) PromoteType(left sqlmodel.SQLType, right sqlmodel.SQLType) sqlmodel.SQLType {
-	promoted, answered := dialectkit.FirstHookAnswer(engine.settings.PromoteTypeHooks,
-		func(hook func(left, right sqlmodel.SQLType) *sqlmodel.SQLType) *sqlmodel.SQLType {
-			return hook(left, right)
-		})
-	if answered {
-		return promoted
-	}
-	if across, numeric := dialectkit.PromoteAcrossNumericCategories(left, right); numeric {
-		return across
-	}
-	if right.Category == sqlmodel.TypeCategoryText && left.Category != sqlmodel.TypeCategoryBinary {
-		return right
-	}
-	return left
+	return dialectkit.Promote(left, right, engine.promotion...)
+}
+
+// promotionLadder is SQLite's promotion after the hooks. It promotes to a REAL, then a
+// NUMERIC, across numeric categories, and to a text type beside any type but a BLOB.
+var promotionLadder = []dialectkit.PromotionStep{
+	dialectkit.PromoteAcrossNumericCategories,
+	textBesideAnyButBlob,
+}
+
+// textBesideAnyButBlob gives the right type where it is text and the left type is not a
+// BLOB, since SQLite hands each row over in its own storage class and Go reads a number
+// into a string but not text into a number.
+//
+// Takes left (sqlmodel.SQLType) which is the first type.
+// Takes right (sqlmodel.SQLType) which is the second type.
+//
+// Returns sqlmodel.SQLType which is the right type.
+// Returns bool which is false unless the right type is text beside a type that is not a
+// BLOB.
+func textBesideAnyButBlob(left, right sqlmodel.SQLType) (sqlmodel.SQLType, bool) {
+	return right, right.Category == sqlmodel.TypeCategoryText && left.Category != sqlmodel.TypeCategoryBinary
 }
 
 // CanImplicitCast reports whether SQLite allows implicit conversion between the given
@@ -569,7 +637,7 @@ func (engine *Dialect) CanImplicitCast(from sqlmodel.SQLType, to sqlmodel.SQLTyp
 }
 
 // CoerceArgument reports SQLite function-argument conversion from blobs to text,
-// supporting JSONB or JSON text stored as bytes. This conversion never returns NULL;
+// supporting JSONB or JSON text stored as bytes. This conversion never returns NULL, and
 // CanImplicitCast leaves blob and text values distinct elsewhere.
 //
 // Takes argument (dialect.CallArgument) which is the value the call passes.
@@ -579,11 +647,11 @@ func (engine *Dialect) CanImplicitCast(from sqlmodel.SQLType, to sqlmodel.SQLTyp
 // Returns bool which is true for a blob argument to a text parameter.
 func (*Dialect) CoerceArgument(argument dialect.CallArgument, parameter sqlmodel.SQLType) (dialect.ArgumentCoercion, bool) {
 	coerced := argument.Type.Category == sqlmodel.TypeCategoryBinary && parameter.Category == sqlmodel.TypeCategoryText
-	return dialect.ArgumentCoercion{MayBeNull: false}, coerced
+	return dialect.ArgumentCoercion{MayBeNull: false, Untyped: false}, coerced
 }
 
-// CoreTypes returns SQLite's core types: BOOLEAN, TEXT, BIGINT for counts and the rowid,
-// JSON, and INTEGER for a LIMIT or OFFSET parameter.
+// CoreTypes returns SQLite's core types. These are BOOLEAN, TEXT, BIGINT for counts and
+// the rowid, JSON, and INTEGER for a LIMIT or OFFSET parameter.
 //
 // Returns dialect.CoreTypes which holds the core types.
 func (engine *Dialect) CoreTypes() dialect.CoreTypes {
@@ -591,7 +659,7 @@ func (engine *Dialect) CoreTypes() dialect.CoreTypes {
 }
 
 // BinaryResult types the SQLite operators whose result differs from the common type of
-// their operands: ||, the bit operators and the JSON arrows.
+// their operands. These are ||, the bit operators and the JSON arrows.
 //
 // Takes operator (string) which is the operator.
 // Takes left (sqlmodel.SQLType) which is the left operand's type.
@@ -639,240 +707,21 @@ func (engine *Dialect) newStatementParser(interrupt func() error, tokens []token
 	return p
 }
 
-// settings holds the configuration of a SQLite dialect: its name, its extra types and
-// functions, the type-system hooks and the parser limits.
+// settings holds a SQLite dialect's name, its extra types and functions, the type-system
+// hooks and the parser limits.
 //
 // Every option that registers something adds to what earlier options registered, so a
 // flavour's own settings survive a caller's options of the same kind.
 type settings struct {
-	// ExtraTypes holds the extra type definitions, keyed by lower-cased name. Each
-	// WithExtraTypes merges into it, a later entry replacing an earlier one of the same
-	// name.
-	ExtraTypes map[string]sqlmodel.SQLType
-
-	// Name is the dialect name Info reports; New sets it to sqlite.
-	Name string
-
-	// ExtraFunctions holds the function registrations, run in order after the built-in
-	// catalogue is built.
-	ExtraFunctions []func(*FunctionCatalogueBuilder)
-
-	// TypeNormaliserHooks holds the NormaliseTypeName hooks in registration order. The most
-	// recently added hook is consulted first.
-	TypeNormaliserHooks []func(name string, modifiers []int) *sqlmodel.SQLType
-
-	// ImplicitCastHooks holds the CanImplicitCast hooks in registration order. The most
-	// recently added hook is consulted first.
-	ImplicitCastHooks []func(from, to sqlmodel.SQLType) *bool
-
-	// PromoteTypeHooks holds the PromoteType hooks in registration order. The most recently
-	// added hook is consulted first.
-	PromoteTypeHooks []func(left, right sqlmodel.SQLType) *sqlmodel.SQLType
-
-	// Limits caps how deeply a statement may nest and how many tokens it may hold; a field
-	// left at zero selects the dialectkit default.
-	Limits dialectkit.Limits
-}
-
-// checkTokenBudget rejects a statement holding more tokens than the dialect's budget,
-// including one whose tokenising stopped at a budget, whose full count is not known.
-//
-// Takes parsed (*parsedStatement) which is the statement.
-//
-// Returns error wrapping dialectkit.ErrTokenBudget when the statement is over budget.
-func (d settings) checkTokenBudget(parsed *parsedStatement) error {
-	if parsed.overBudget {
-		return dialectkit.TokenBudgetExceeded(min(len(parsed.tokens), d.Limits.TokensPerStatement()))
-	}
-	return d.Limits.CheckTokens(len(parsed.tokens))
+	// Common holds the settings shared by base dialects.
+	dialectkit.Common[*FunctionCatalogueBuilder]
 }
 
 // ddlHandler is a function that parses a DDL statement into a catalogue mutation.
-type ddlHandler func(*parser, *Dialect) (*ast.CatalogueMutation, error)
+type ddlHandler func(*parser, *Dialect) (*ast.SchemaChange, error)
 
 // queryAnalyser is a function that analyses a DML statement.
 type queryAnalyser func(*parser) (*ast.RawQueryAnalysis, error)
-
-// WithName sets the name the dialect reports in Info, for a flavour built on this
-// dialect. The family stays sqlite, so type mappings and drivers keep resolving.
-//
-// Takes name (string) which is the dialect name to report.
-//
-// Returns Option which applies the name.
-func WithName(name string) Option {
-	return func(configured *settings) {
-		configured.Name = name
-	}
-}
-
-// WithExtraTypes adds named type definitions to the SQLite dialect.
-//
-// Names match without regard to case. Extra definitions override built-ins, and later
-// registrations replace earlier definitions of the same name.
-//
-// Takes types (map[string]sqlmodel.SQLType) which maps each type name to its definition.
-//
-// Returns Option which adds the types.
-func WithExtraTypes(types map[string]sqlmodel.SQLType) Option {
-	return func(configured *settings) {
-		if configured.ExtraTypes == nil {
-			configured.ExtraTypes = make(map[string]sqlmodel.SQLType, len(types))
-		}
-		for name := range types {
-			configured.ExtraTypes[strings.ToLower(name)] = types[name]
-		}
-	}
-}
-
-// WithExtraFunctions registers additional functions after the built-in SQLite function
-// catalogue is built, such as the application-defined functions a program registers with
-// its SQLite driver. Repeated calls add registrations, which run in order.
-//
-// Takes register (func(*FunctionCatalogueBuilder)) which adds further signatures to the
-// builder.
-//
-// Returns Option which adds the registration.
-func WithExtraFunctions(register func(*FunctionCatalogueBuilder)) Option {
-	return func(configured *settings) {
-		if register != nil {
-			configured.ExtraFunctions = append(configured.ExtraFunctions, register)
-		}
-	}
-}
-
-// WithTypeNormaliserHook adds a NormaliseTypeName hook. Hooks are consulted most recent
-// first, before the extra and built-in types; the first non-nil result wins.
-//
-// Takes hook (func(string, []int) *sqlmodel.SQLType) which receives the lower-cased type
-// name and its modifiers and returns the resolved type, or nil to decline.
-//
-// Returns Option which adds the hook.
-func WithTypeNormaliserHook(hook func(string, []int) *sqlmodel.SQLType) Option {
-	return func(configured *settings) {
-		if hook != nil {
-			configured.TypeNormaliserHooks = append(configured.TypeNormaliserHooks, hook)
-		}
-	}
-}
-
-// WithImplicitCastHook adds a CanImplicitCast hook. Hooks are consulted most recent
-// first, before the built-in rules; the first non-nil result wins.
-//
-// Takes hook (func(from, to sqlmodel.SQLType) *bool) which returns whether the cast is
-// allowed, or nil to decline.
-//
-// Returns Option which adds the hook.
-func WithImplicitCastHook(hook func(from, to sqlmodel.SQLType) *bool) Option {
-	return func(configured *settings) {
-		if hook != nil {
-			configured.ImplicitCastHooks = append(configured.ImplicitCastHooks, hook)
-		}
-	}
-}
-
-// WithPromoteTypeHook adds a PromoteType hook. Hooks are consulted most recent first,
-// before the built-in rules; the first non-nil result wins.
-//
-// Takes hook (func(left, right sqlmodel.SQLType) *sqlmodel.SQLType) which returns the
-// promoted type, or nil to decline.
-//
-// Returns Option which adds the hook.
-func WithPromoteTypeHook(hook func(left, right sqlmodel.SQLType) *sqlmodel.SQLType) Option {
-	return func(configured *settings) {
-		if hook != nil {
-			configured.PromoteTypeHooks = append(configured.PromoteTypeHooks, hook)
-		}
-	}
-}
-
-// WithMaxParseDepth sets the maximum parser recursion depth for analysis and expression
-// nesting.
-//
-// Deeply nested user input is otherwise able to overflow the goroutine stack with a
-// fatal, non-recoverable error. The default is high (dialectkit.DefaultMaxParseDepth) so
-// realistic queries are unaffected; lower it to harden against hostile input or raise it
-// for unusually nested generated queries. Exceeding it fails the statement with an error
-// wrapping dialectkit.ErrParseDepth.
-//
-// Takes depth (int) which is the maximum nesting depth; values below 1 are ignored so the
-// default remains in force, and values above dialectkit.MaxParseDepthCeiling are held at
-// the ceiling.
-//
-// Returns Option which applies the depth cap to the dialect.
-func WithMaxParseDepth(depth int) Option {
-	return func(configured *settings) {
-		configured.Limits = configured.Limits.WithMaxParseDepth(depth)
-	}
-}
-
-// WithMaxTokensPerStatement sets the maximum number of tokens a single statement may
-// contain before the parser refuses to walk it.
-//
-// Some nested shapes cost more than linear time, so the token budget bounds the work
-// required by hostile or runaway input, and ParseStatements keeps no more than the
-// budget's tokens of any one statement. The default is high
-// (dialectkit.DefaultMaxTokensPerStatement) so realistic queries, including generated
-// ones with large IN lists, are unaffected; lower it to harden against hostile input or
-// raise it for unusually large generated statements. Exceeding it fails the statement
-// with an error wrapping dialectkit.ErrTokenBudget.
-//
-// Takes limit (int) which is the maximum token count; values below 1 are ignored so the
-// default remains in force, and values above dialectkit.MaxTokensPerStatementCeiling are
-// held at the ceiling.
-//
-// Returns Option which applies the token budget to the dialect.
-func WithMaxTokensPerStatement(limit int) Option {
-	return func(configured *settings) {
-		configured.Limits = configured.Limits.WithMaxTokensPerStatement(limit)
-	}
-}
-
-// checkRunOn detects adjacent migration statements with a missing semicolon.
-//
-// CREATE TRIGGER bodies and unclassified statements are skipped. Statements over the
-// token budget are scanned again to the end, one token at a time in constant memory. This
-// catches missing semicolons even beyond the budget in large INSERT seeds.
-//
-// Takes parsed (*parsedStatement) which is the statement.
-//
-// Returns error which locates the statement that runs on, the context's cause, or the
-// tokeniser's error for a part of the statement read past the budget; nil otherwise.
-func checkRunOn(ctx context.Context, parsed *parsedStatement) error {
-	if parsed.kind == statementKindCreateTrigger || parsed.kind == statementKindUnknown {
-		return nil
-	}
-	rules := runOnRules
-	if parsed.kind == statementKindAlterTable {
-		rules = alterTableRunOnRules
-	}
-	next, found, err := findRunOn(ctx, parsed, rules)
-	if err != nil || !found {
-		return err
-	}
-	return dialectkit.NewParseError(next, "a semicolon is missing before "+strings.ToUpper(next.Value)+
-		": the statement runs on into the next one")
-}
-
-// findRunOn finds where a statement runs on into the next one.
-//
-// It uses the tokens the statement holds when it is within the token budget. When the
-// statement is over the budget and holds only its first tokens, it reads the statement
-// again from start to end, a token at a time.
-//
-// Takes parsed (*parsedStatement) which is the statement.
-// Takes rules (dialectkit.RunOnRules[tokenKind]) which say how statements begin.
-//
-// Returns token which is the word that opens the next statement.
-// Returns bool which is true when the statement runs on.
-// Returns error which is the context's cause or the tokeniser's error.
-func findRunOn(ctx context.Context, parsed *parsedStatement, rules dialectkit.RunOnRules[tokenKind]) (token, bool, error) {
-	if !parsed.overBudget {
-		next, found := dialectkit.RunOnStatement(parsed.source, parsed.tokens, rules)
-		return next, found, nil
-	}
-	read := statementTokens(parsed.source, parsed.span.Start, parsed.span.End)
-	return dialectkit.RunOnStream(ctx, parsed.source, read, tokenEOF, rules)
-}
 
 // unanalysedStatement returns an empty analysis for runnable SQLite statements that need
 // no query analysis. It rejects unknown statement-opening words and parameters the

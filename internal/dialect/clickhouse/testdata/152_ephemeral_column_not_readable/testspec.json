@@ -1,0 +1,7 @@
+{
+  "description": "ClickHouse refuses to read an EPHEMERAL column, which only feeds other columns' defaults, so naming one in a query is an unknown column.",
+  "expectedDiagnosticCount": 1,
+  "diagnostics": [
+    {"severity": "warning", "code": "Q001", "messageContains": "raw"}
+  ]
+}

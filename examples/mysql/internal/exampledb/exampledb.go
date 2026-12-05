@@ -19,7 +19,7 @@
 // Package exampledb gives the MySQL examples' tests a fresh, migrated database and checks
 // a program's output against the expected output.txt beside it.
 //
-// SGL_EXAMPLE_DSN names the server: a go-sql-driver/mysql data source name for a user
+// SGL_EXAMPLE_DSN names the server with a go-sql-driver/mysql data source name for a user
 // that may create and drop databases, such as root:secret@tcp(127.0.0.1:3306)/. Each test
 // creates its own database there and drops it when the test ends. SGL_EXAMPLE_ENGINE says
 // which server it is, mysql (the default) or mariadb, and picks the migration backend.
@@ -70,8 +70,8 @@ const (
 	// migrationsDirectory is where every example keeps its migrations.
 	migrationsDirectory = "db/migrations"
 
-	// outputPermissions is the mode -update creates a missing output.txt with; an existing
-	// one keeps its own.
+	// outputPermissions is the mode -update creates a missing output.txt with, and an
+	// existing one keeps its own.
 	outputPermissions = 0o600
 
 	// driverName is the name go-sql-driver/mysql registers its database/sql driver under.
@@ -211,8 +211,8 @@ func newDatabase(t testing.TB) (*sql.DB, string) {
 }
 
 // serverConfig reads the server's data source name from SGL_EXAMPLE_DSN, skipping the
-// test when it is unset, and sets the options the examples rely on: parseTime, so
-// DATETIME columns scan into time.Time, and multiStatements, as the integration suite
+// test when it is unset, and sets the options the examples rely on. These are parseTime,
+// so DATETIME columns scan into time.Time, and multiStatements, as the integration suite
 // uses.
 //
 // Takes t (testing.TB) which is the test.
@@ -280,8 +280,8 @@ func dropDatabase(t testing.TB, serverDSN, name string) {
 
 // checkLeaks fails the test when a goroutine is still running once the test and its
 // clean-ups have finished. The first helper a test calls registers the check, before the
-// clean-ups that close what the helpers open, so it runs after them; later calls in the
-// same test do nothing.
+// clean-ups that close what the helpers open, so it runs after them, and later calls in
+// the same test do nothing.
 //
 // The database driver keeps a goroutine parked on a network read for a connection it has
 // closed, so goroutines waiting on the network are not counted.

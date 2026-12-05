@@ -41,6 +41,9 @@ func (queries *Queries) ListFinds(ctx context.Context, params ListFindsParams) (
 	defer rows.Close()
 	var results []ListFindsRow
 	if rows.Next() {
+		if params.PageSize > 0 {
+			results = make([]ListFindsRow, 0, min(params.PageSize, 256))
+		}
 		var row ListFindsRow
 		scanArgs := []any{&row.ID, &row.Creature, &row.Pool, &row.SizeMm}
 		for more := true; more; more = rows.Next() {
@@ -109,6 +112,9 @@ func (queries *Queries) SearchFinds(ctx context.Context, params SearchFindsParam
 	defer rows.Close()
 	var results []SearchFindsRow
 	if rows.Next() {
+		if params.PageSize > 0 {
+			results = make([]SearchFindsRow, 0, min(params.PageSize, 256))
+		}
 		var row SearchFindsRow
 		scanArgs := []any{&row.ID, &row.Creature, &row.Pool, &row.SizeMm}
 		for more := true; more; more = rows.Next() {

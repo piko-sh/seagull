@@ -29,6 +29,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"seagull.sh/seagull"
+	"seagull.sh/seagull/internal/testkit/engineprofile"
 )
 
 // identifierForms are the ways a keyword is written as a name in a migration, each a
@@ -44,7 +45,7 @@ var identifierForms = []struct {
 // identifierParityExclusions lists, per engine, the keywords the identifier check leaves
 // out, each with the reason.
 var identifierParityExclusions = map[string]map[string]string{
-	engineCockroachDB: {
+	engineprofile.CockroachDB: {
 		"INDEX_AFTER_ORDER_BY_BEFORE_AT": "a token CockroachDB's grammar uses internally, which pg_get_keywords lists but no schema names a column",
 		"INDEX_BEFORE_NAME_THEN_PAREN":   "a token CockroachDB's grammar uses internally, which pg_get_keywords lists but no schema names a column",
 		"INDEX_BEFORE_PAREN":             "a token CockroachDB's grammar uses internally, which pg_get_keywords lists but no schema names a column",
@@ -102,7 +103,11 @@ func seagullMigrationRefusal(ctx context.Context, generator *seagull.Generator, 
 		"migrations/0001_parity.up.sql": {Data: []byte(statement + ";\n")},
 		"queries/parity.sql":            {Data: []byte("-- sgl.query(name: Parity, command: one)\nSELECT 1;\n")},
 	}
-	details, err := generator.GenerateDetailed(ctx, seagull.Input{Package: "parity", PackagePath: "", Queries: nil, Migrations: files, MigrationDir: "migrations", QueryDir: "queries"})
+	details, err := generator.GenerateDetailed(ctx, seagull.Input{
+		AnalysisInput: seagull.AnalysisInput{Queries: nil, Migrations: files, MigrationDir: "migrations", QueryDir: "queries"},
+		Package:       "parity",
+		PackagePath:   "",
+	})
 	if err != nil {
 		return err.Error()
 	}

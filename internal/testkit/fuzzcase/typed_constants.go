@@ -96,7 +96,7 @@ const (
 )
 
 const (
-	// scenarioPositionCount counts the stable expression positions.
+	// scenarioPositionCount counts the expression positions.
 	scenarioPositionCount = 8
 
 	// scenarioWrapperCount counts the independent type-preserving wrappers.

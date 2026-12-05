@@ -21,8 +21,8 @@ package duckdb
 import "seagull.sh/seagull/internal/sqlmodel"
 
 // HoldsNullElements reports that a list or a fixed-size array can hold NULL among its
-// elements, and a map among its values, whatever the declared type says: DuckDB has no
-// way to declare them non-null. A map's keys are never NULL.
+// elements, and a map among its values, whatever the declared type says, because DuckDB
+// has no way to declare them non-null. A map's keys are never NULL.
 //
 // Takes sqlType (sqlmodel.SQLType) which is the type asked about.
 //

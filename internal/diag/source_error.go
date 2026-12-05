@@ -36,8 +36,8 @@ const (
 )
 
 var (
-	// errUnknownSeverity is returned when a severity has no name: an undeclared value to
-	// marshal, or text that names no severity to unmarshal.
+	// errUnknownSeverity is returned when a severity has no name, such as an undeclared
+	// value to marshal, or text that names no severity to unmarshal.
 	errUnknownSeverity = errors.New("diag: unknown severity")
 
 	// severityNames names each declared severity, in value order.
@@ -51,7 +51,7 @@ var (
 // SourceError is a diagnostic error or warning mapped back to the source SQL file with
 // line and column information.
 type SourceError struct {
-	// Filename is the source SQL file path.
+	// Filename is the source SQL file path within Origin.
 	Filename string
 
 	// Message describes the error.
@@ -61,6 +61,9 @@ type SourceError struct {
 	// column).
 	Code string
 
+	// Subject is the object the diagnostic is about, or nil when it is about no one object.
+	Subject *Subject `json:",omitempty"`
+
 	// Suggestion is an optional fix suggestion.
 	Suggestion string
 
@@ -68,7 +71,7 @@ type SourceError struct {
 	Line int
 
 	// Column is the one-based column within Line, counted in bytes of the line's UTF-8 text,
-	// not in runes or UTF-16 code units: on a line with non-ASCII text, an editor that
+	// not in runes or UTF-16 code units. On a line with non-ASCII text, an editor that
 	// counts characters converts it.
 	Column int
 
@@ -81,13 +84,16 @@ type SourceError struct {
 
 	// Severity indicates whether this is an error, warning, or hint.
 	Severity ErrorSeverity
+
+	// Origin identifies the input that owns Filename. Its zero value means no named source.
+	Origin SourceOrigin `json:",omitempty" analysis:"optional"`
 }
 
 // ErrorSeverity classifies diagnostic severity. It travels in JSON and other text
-// encodings by name: error, warning or hint.
+// encodings by name, one of error, warning or hint.
 type ErrorSeverity uint8
 
-// String returns the severity's name: error, warning or hint.
+// String returns the severity's name, one of error, warning or hint.
 //
 // Returns string which is the name, or ErrorSeverity(n) for an undeclared value.
 func (severity ErrorSeverity) String() string {
@@ -109,12 +115,12 @@ func (severity ErrorSeverity) MarshalText() ([]byte, error) {
 	return nil, fmt.Errorf("%w: %d", errUnknownSeverity, uint8(severity))
 }
 
-// UnmarshalText decodes a severity from its name: error, warning or hint, exactly as
-// MarshalText writes them.
+// UnmarshalText decodes a severity from its name, one of error, warning or hint, exactly
+// as MarshalText writes them.
 //
 // Takes text ([]byte) which is the name.
 //
-// Returns error which wraps errUnknownSeverity when the text names no severity; the
+// Returns error which wraps errUnknownSeverity when the text names no severity, and the
 // severity is then unchanged.
 func (severity *ErrorSeverity) UnmarshalText(text []byte) error {
 	for value, name := range severityNames {

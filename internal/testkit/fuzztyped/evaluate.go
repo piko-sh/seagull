@@ -25,9 +25,14 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"seagull.sh/seagull/internal/testkit/engineprofile"
 )
 
 const (
+	// filterParameterCount covers the pattern and both inclusive bounds.
+	filterParameterCount = 3
+
 	// identifierBase starts the identifiers of inserted expression rows.
 	identifierBase = 100
 
@@ -75,20 +80,25 @@ var (
 
 // expressionShapes gives the result column kinds of each expression query that reads.
 var expressionShapes = map[string][]string{
-	"ExprArithmetic": {KindInteger, KindInteger, KindInteger, KindInteger, KindInteger},
-	"ExprCompare":    {KindInteger, KindBoolean, KindBoolean, KindBoolean},
-	"ExprText":       {KindInteger, KindText, KindText, KindText, KindText, KindText, KindInteger},
-	"ExprFilter":     {KindInteger},
-	"ExprJoin":       {KindInteger, KindInteger},
-	"ExprCoalesce":   {KindInteger, KindInteger, KindInteger},
-	"ExprRead":       {KindInteger, KindInteger, KindInteger, KindText},
+	"ExprArithmetic":        {KindInteger, KindInteger, KindInteger, KindInteger, KindInteger},
+	"ExprCompare":           {KindInteger, KindBoolean, KindBoolean, KindBoolean},
+	"ExprText":              {KindInteger, KindText, KindText, KindText, KindText, KindText, KindInteger},
+	"ExprFilter":            {KindInteger},
+	"ExprJoin":              {KindInteger, KindInteger},
+	"ExprCoalesce":          {KindInteger, KindInteger, KindInteger},
+	"ExprRead":              {KindInteger, KindInteger, KindInteger, KindText},
+	exprSortAlias:           {KindInteger, KindText},
+	exprSortCollatedAlias:   {KindInteger, KindText},
+	exprSortCollatedColumn:  {KindInteger, KindText},
+	exprCollatedColumnLeft:  {KindInteger},
+	exprCollatedColumnRight: {KindInteger},
 }
 
 // asciiCaseEngines change only ASCII letters in lower and upper.
-var asciiCaseEngines = []string{engineSQLite, engineClickHouse}
+var asciiCaseEngines = []string{engineprofile.SQLite, engineprofile.ClickHouse}
 
 // integerBooleanEngines return comparisons as the integers zero and one.
-var integerBooleanEngines = []string{engineMySQL, engineMariaDB, engineSQLite, engineClickHouse}
+var integerBooleanEngines = []string{engineprofile.MySQL, engineprofile.MariaDB, engineprofile.SQLite, engineprofile.ClickHouse}
 
 // choose picks a parameter value of the domain.
 //
@@ -202,23 +212,58 @@ func apply(name string, rows []exprRow, arguments []Value) []exprRow {
 func evaluate(engine, name string, rows []exprRow, arguments []Value) ([]string, [][]Value) {
 	var result [][]Value
 	shapes := expressionShapes[name]
+	switch name {
+	case "ExprJoin":
+		return shapes, joinedRowIDs(rows, integerOf(arguments[0]))
+	case exprSortAlias, exprSortCollatedAlias, exprSortCollatedColumn:
+		return shapes, sortedCollationRows(rows)
+	case exprCollatedColumnLeft, exprCollatedColumnRight:
+		return shapes, collatedMatchIDs(engine, rows, arguments[0].Text)
+	case "ExprFilter":
+		return shapes, filteredRowIDs(engine, rows, [filterParameterCount]Value(arguments))
+	}
 	for _, row := range rows {
-		switch name {
-		case "ExprFilter":
-			if row.s != nil && row.a != nil && like(engine, *row.s, arguments[0].Text) && between(*row.a, arguments[1], arguments[2]) {
-				result = append(result, []Value{Integer(row.id)})
-			}
-		case "ExprJoin":
-			for _, other := range rows {
-				if row.a != nil && other.a != nil && *other.a == *row.a+integerOf(arguments[0]) {
-					result = append(result, []Value{Integer(row.id), Integer(other.id)})
-				}
-			}
-		default:
-			result = append(result, project(engine, name, row, arguments))
-		}
+		result = append(result, project(engine, name, row, arguments))
 	}
 	return shapes, result
+}
+
+// filteredRowIDs applies the text pattern and inclusive numeric bounds.
+//
+// Takes engine (string) which selects the text comparison rules.
+// Takes rows ([]exprRow) which are ordered by identifier.
+// Takes parameters ([filterParameterCount]Value) which gives the pattern and bounds.
+//
+// Returns [][]Value which holds the matching row identifiers.
+func filteredRowIDs(engine string, rows []exprRow, parameters [filterParameterCount]Value) [][]Value {
+	var result [][]Value
+	for _, row := range rows {
+		if row.s != nil && row.a != nil && like(engine, *row.s, parameters[0].Text) && between(*row.a, parameters[1], parameters[2]) {
+			result = append(result, []Value{Integer(row.id)})
+		}
+	}
+	return result
+}
+
+// joinedRowIDs evaluates the model's self-join in row identifier order.
+//
+// Takes rows ([]exprRow) which is the table on both sides of the join.
+// Takes offset (int64) which the query adds to the left operand.
+//
+// Returns [][]Value which holds the matching pairs of row identifiers.
+func joinedRowIDs(rows []exprRow, offset int64) [][]Value {
+	var result [][]Value
+	for _, left := range rows {
+		if left.a == nil {
+			continue
+		}
+		for _, right := range rows {
+			if right.a != nil && *right.a == *left.a+offset {
+				result = append(result, []Value{Integer(left.id), Integer(right.id)})
+			}
+		}
+	}
+	return result
 }
 
 // project evaluates one row of a query that returns a row per table row.
@@ -333,7 +378,7 @@ func changeCase(engine, text string, mapping func(rune) rune) string {
 //
 // Returns bool which reports a match.
 func like(engine, text, pattern string) bool {
-	if engine == engineSQLite {
+	if engine == engineprofile.SQLite {
 		text, pattern = changeCase("", text, asciiLower), changeCase("", pattern, asciiLower)
 	}
 	return likeRunes([]rune(text), []rune(pattern))

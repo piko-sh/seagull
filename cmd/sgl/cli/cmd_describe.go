@@ -180,7 +180,7 @@ func (inv *invocation) describeQuery(ctx context.Context, loaded *project, name 
 // Returns []string which holds the database's query names, for suggestions.
 // Returns error when the database cannot be analysed.
 func (inv *invocation) describeIn(ctx context.Context, loaded *project, database *config.Database, name string) (*description, []string, error) {
-	opened, err := inv.openSession(ctx, loaded, database, sessionOptions{observer: nil, schemaDSN: "", migrationsOnly: false})
+	opened, err := inv.openSession(ctx, loaded, database, sessionOptions{schemaDSN: "", migrationsOnly: false})
 	if err != nil {
 		return nil, nil, err
 	}
@@ -195,10 +195,13 @@ func (inv *invocation) describeIn(ctx context.Context, loaded *project, database
 	if query == nil {
 		return nil, describableNames(queries, methods), nil
 	}
-	described := describe(query, new(opened.dialect.Info()), database.Name, inv.display(sourcePath(database, query.Filename)))
+	var goCode, sql string
 	if generated != nil {
-		described.Go = generatedGo(assemble.NewGoIndex(generated.Files), methodOf(query, methods))
+		goCode, sql = generatedGo(assemble.NewGoIndex(generated.Files), methodOf(query, methods))
 	}
+	nativeJSON := emit_kit.NativeJSONSettingEnabled(ctx, opened.dialect, sql)
+	described := describe(query, opened.info, database.Name, inv.display(sourcePath(database, query.Filename, seagull.OriginQuery)), nativeJSON)
+	described.Go = goCode
 	return described, nil, nil
 }
 
@@ -223,7 +226,7 @@ func describedQueries(ctx context.Context, opened *session) ([]*emit.AnalysedQue
 	if ctx.Err() != nil {
 		return nil, nil, err
 	}
-	report, err := opened.generator.Vet(ctx, opened.input)
+	report, err := opened.generator.Check(ctx, opened.input)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -266,8 +269,8 @@ func findDescribed(queries []*emit.AnalysedQuery, methods map[string]string, nam
 	return nil
 }
 
-// describableNames lists the names a query can be described by, for suggestions: each
-// query's directive name and, where it differs, its method's name.
+// describableNames lists the names a query can be described by, for suggestions. These
+// are each query's directive name and, where it differs, its method's name.
 //
 // Takes queries ([]*emit.AnalysedQuery) which are the database's queries.
 // Takes methods (map[string]string) which maps each query's name to the method the
@@ -285,8 +288,8 @@ func describableNames(queries []*emit.AnalysedQuery, methods map[string]string) 
 	return names
 }
 
-// methodOf names the generated method that runs a query: the one the generated code gives
-// it, or, when the code cannot be generated, the one its name becomes.
+// methodOf names the generated method that runs a query. That is the name the generated
+// code gives it or, when the code cannot be generated, the one its name becomes.
 //
 // Takes query (*emit.AnalysedQuery) which is the query.
 // Takes methods (map[string]string) which maps each query's name to the method the
@@ -312,16 +315,17 @@ func methodOf(query *emit.AnalysedQuery, methods map[string]string) string {
 // identifiers.
 // Takes database (string) which names its database.
 // Takes file (string) which is its file, for printing.
+// Takes nativeJSON (bool) which says the emitted SQL enables the native JSON setting.
 //
 // Returns *description which describes it, without the Go code.
-func describe(query *emit.AnalysedQuery, info *dialect.Facts, database, file string) *description {
+func describe(query *emit.AnalysedQuery, info *dialect.Facts, database, file string, nativeJSON bool) *description {
 	placeholders := &info.Placeholders
 	described := &description{
 		Name:       query.Name,
 		Command:    query.Command.String(),
 		Database:   database,
 		File:       file,
-		SQL:        executedSQL(query, info),
+		SQL:        executedSQL(query, info, nativeJSON),
 		Go:         "",
 		Parameters: make([]describedParameter, 0, len(query.Parameters)),
 		Columns:    make([]describedColumn, 0, len(query.OutputColumns)),
@@ -355,22 +359,25 @@ func describe(query *emit.AnalysedQuery, info *dialect.Facts, database, file str
 	return described
 }
 
-// executedSQL writes a query's SQL as the generated code writes it: without the directive
+// executedSQL writes a query's SQL as the generated code writes it, without the directive
 // lines of its header, and with each placeholder in the form the query executes in, while
-// its stars and lists stay as written.
+// its stars and lists stay as written. The emitted SQL constant supplies any wire
+// setting.
 //
 // Takes query (*emit.AnalysedQuery) which is the query.
 // Takes info (*dialect.Facts) which says how the dialect writes parameters and
 // identifiers.
+// Takes nativeJSON (bool) which says the emitted SQL enables the native JSON setting.
 //
 // Returns string which is the SQL, or the query's text as its file holds it when its
 // template cannot be written.
-func executedSQL(query *emit.AnalysedQuery, info *dialect.Facts) string {
+func executedSQL(query *emit.AnalysedQuery, info *dialect.Facts, nativeJSON bool) string {
 	renderer := &emit_kit.Renderer{
+		NativeJSON:   nativeJSON,
 		WrapColumn:   nil,
 		Query:        query,
 		Prefix:       "",
-		Quote:        info.IdentifierQuote,
+		Quote:        info.Quoting(),
 		Lists:        info.Lists,
 		Form:         emit_kit.ExecutionForm(info, query),
 		Placeholders: info.Placeholders,
@@ -426,26 +433,26 @@ func nullability(nullable bool) string {
 	return "not null"
 }
 
-// generatedGo prints the Go a query generates: the SQL constant its method runs, the
-// struct types the method uses, and the method's signature.
+// generatedGo prints the Go a query generates. That is the SQL constant its method runs,
+// the struct types the method uses, and the method's signature.
 //
 // Takes index (*assemble.GoIndex) which holds the generated files' declarations.
 // Takes method (string) which is the name of the query's method.
 //
-// Returns string which is the printed declarations, or empty when the method is absent.
-func generatedGo(index *assemble.GoIndex, method string) string {
+// Returns goCode and emitted with the declarations and SQL constant, when available.
+func generatedGo(index *assemble.GoIndex, method string) (goCode, emitted string) {
 	signature := index.Signature(method)
 	if signature == "" {
-		return ""
+		return "", ""
 	}
 	identifier, sql, found := index.SQLConst(method)
 	if !found {
-		return signature
+		return signature, ""
 	}
-	return "const " + identifier + " = " + goStringLiteral(sql) + "\n\n" + signature
+	return "const " + identifier + " = " + goStringLiteral(sql) + "\n\n" + signature, sql
 }
 
-// goStringLiteral writes a string as a Go literal: raw when it can be, quoted when it
+// goStringLiteral writes a string as a Go literal, raw when it can be and quoted when it
 // holds a backquote or a carriage return.
 //
 // Takes value (string) which is written.
@@ -459,7 +466,7 @@ func goStringLiteral(value string) string {
 }
 
 // closest returns the candidate nearest to name, ignoring case, when it is near enough to
-// suggest: fewer edits away than half the name's length in runes, plus one.
+// suggest, meaning fewer edits away than half the name's length in runes, plus one.
 //
 // Takes name (string) which is what was asked for.
 // Takes candidates ([]string) which are the known names.

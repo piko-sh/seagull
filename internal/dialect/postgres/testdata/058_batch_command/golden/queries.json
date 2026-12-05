@@ -17,6 +17,13 @@
         "Kind": "none",
         "Name": "action",
         "Number": 1,
+        "Origin": {
+          "Column": "action",
+          "Table": {
+            "Name": "audit_log",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -28,6 +35,13 @@
         "Name": "detail",
         "Nullable": true,
         "Number": 2,
+        "Origin": {
+          "Column": "detail",
+          "Table": {
+            "Name": "audit_log",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"

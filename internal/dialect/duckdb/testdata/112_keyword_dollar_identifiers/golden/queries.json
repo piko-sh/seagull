@@ -1,0 +1,192 @@
+[
+  {
+    "Command": "one",
+    "Filename": "dollars.sql",
+    "Line": 1,
+    "Name": "Aliases",
+    "OutputColumns": [
+      {
+        "Name": "WHERE$A00",
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int4",
+          "Width": 32
+        }
+      },
+      {
+        "Name": "GROUP$X",
+        "SQLType": {
+          "Category": "text",
+          "EngineName": "varchar"
+        }
+      },
+      {
+        "Name": "LIMIT$Y",
+        "SQLType": {
+          "Category": "decimal",
+          "EngineName": "numeric"
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: Aliases, command: one)\nSELECT 1 AS WHERE$A00, 'x' AS GROUP$X, 2.5 AS LIMIT$Y;",
+    "Template": "SELECT ⟨c0 aliased:1⟩ AS WHERE$A00, ⟨c1 aliased:'x'⟩ AS GROUP$X, ⟨c2 aliased:2.5⟩ AS LIMIT$Y;"
+  },
+  {
+    "Command": "one",
+    "Filename": "dollars.sql",
+    "Line": 4,
+    "Name": "BareAlias",
+    "OutputColumns": [
+      {
+        "Name": "WHERE$A00",
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int4",
+          "Width": 32
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: BareAlias, command: one)\nSELECT 1 WHERE$A00;",
+    "Template": "SELECT ⟨c0 aliased:1⟩ WHERE$A00;"
+  },
+  {
+    "Command": "many",
+    "Filename": "dollars.sql",
+    "Line": 7,
+    "Name": "Columns",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "ledger",
+            "Schema": "main"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int4",
+          "Width": 32
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "ledger",
+        "SourceTable": "ledger"
+      },
+      {
+        "Name": "WHERE$A00",
+        "Origin": {
+          "Column": "WHERE$A00",
+          "Table": {
+            "Name": "ledger",
+            "Schema": "main"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int4",
+          "Width": 32
+        },
+        "SourceColumn": "WHERE$A00",
+        "SourceQualifier": "ledger",
+        "SourceTable": "ledger"
+      },
+      {
+        "Name": "SELECT$note",
+        "Nullable": true,
+        "Origin": {
+          "Column": "SELECT$note",
+          "Table": {
+            "Name": "ledger",
+            "Schema": "main"
+          }
+        },
+        "SQLType": {
+          "Category": "text",
+          "EngineName": "varchar"
+        },
+        "SourceColumn": "SELECT$note",
+        "SourceQualifier": "ledger",
+        "SourceTable": "ledger"
+      },
+      {
+        "Name": "FROM$code",
+        "Nullable": true,
+        "Origin": {
+          "Column": "FROM$code",
+          "Table": {
+            "Name": "ledger",
+            "Schema": "main"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int8",
+          "Width": 64
+        },
+        "SourceColumn": "FROM$code",
+        "SourceQualifier": "ledger",
+        "SourceTable": "ledger"
+      }
+    ],
+    "Parameters": [
+      {
+        "Context": "comparison",
+        "Kind": "none",
+        "Name": "WHERE$A00",
+        "Number": 1,
+        "Origin": {
+          "Column": "WHERE$A00",
+          "Table": {
+            "Name": "ledger",
+            "Schema": "main"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int4",
+          "Width": 32
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "ResultShape": {
+      "Named": [
+        1
+      ]
+    },
+    "SQL": "-- sgl.query(name: Columns, command: many)\nSELECT id, WHERE$A00, SELECT$note, FROM$code FROM ledger WHERE WHERE$A00 \u003e $1 ORDER BY WHERE$A00;",
+    "Template": "SELECT ⟨c0:id⟩, ⟨c1:WHERE$A00⟩, ⟨c2:SELECT$note⟩, ⟨c3:FROM$code⟩ FROM ledger WHERE WHERE$A00 \u003e ⟨p0⟩ ORDER BY WHERE$A00;⟨arguments p0⟩"
+  },
+  {
+    "Command": "many",
+    "Filename": "dollars.sql",
+    "Line": 10,
+    "Name": "Lines",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "ORDER$lines",
+            "Schema": "main"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int4",
+          "Width": 32
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "l",
+        "SourceTable": "ORDER$lines"
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: Lines, command: many)\nSELECT l.id FROM ORDER$lines AS l;",
+    "Template": "SELECT ⟨c0:l.id⟩ FROM ORDER$lines AS l;"
+  }
+]

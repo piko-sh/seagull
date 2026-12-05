@@ -17,11 +17,11 @@
 // strip others of their rights and dignity.
 
 // Command 012_sortable applies its migrations to a ClickHouse database, then runs the
-// example in example.go: regatta entries are listed in the orders a caller picks from an
+// example in example.go. It lists regatta entries in the orders a caller picks from an
 // allow-list.
 //
 // Run it with `go run .` against a local server, or `go run . -dsn <dsn>` to choose the
-// database; give it an empty one.
+// database. Give it an empty one.
 package main
 
 import (

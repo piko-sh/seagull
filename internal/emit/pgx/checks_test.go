@@ -30,6 +30,7 @@ import (
 	"seagull.sh/seagull/internal/dialect/postgres"
 	"seagull.sh/seagull/internal/emit"
 	"seagull.sh/seagull/internal/emit/pgx"
+	"seagull.sh/seagull/internal/gomodel"
 	"seagull.sh/seagull/internal/gotypes"
 	"seagull.sh/seagull/internal/sqlmodel"
 )
@@ -61,10 +62,12 @@ func checkPgxSchema(t *testing.T, preset app.Preset, schema, queries string) (ma
 	generator, err := app.New(postgres.New(), app.WithEmitter(pgx.New()), app.WithPreset(preset))
 	require.NoError(t, err)
 	result, err := generator.Generate(t.Context(), app.Input{
-		Package:      "store",
-		Migrations:   fstest.MapFS{"migrations/0001_init.up.sql": {Data: []byte(schema)}, "queries/items.sql": {Data: []byte(queries)}},
-		MigrationDir: "migrations",
-		QueryDir:     "queries",
+		AnalysisInput: app.AnalysisInput{
+			Migrations:   fstest.MapFS{"migrations/0001_init.up.sql": {Data: []byte(schema)}, "queries/items.sql": {Data: []byte(queries)}},
+			MigrationDir: "migrations",
+			QueryDir:     "queries",
+		},
+		Package: "store",
 	})
 	require.NoError(t, err)
 	generated := make(map[string]string, len(result.Files))
@@ -76,8 +79,8 @@ func checkPgxSchema(t *testing.T, preset app.Preset, schema, queries string) (ma
 
 func stringEnums() app.Preset {
 	preset := app.DefaultPreset()
-	text := sqlmodel.GoType{Composite: nil, Package: "", Name: "string"}
-	preset.Types.Enum = sqlmodel.TypeSlot{NotNull: text, Nullable: sqlmodel.GoType{Composite: nil, Package: "", Name: "*string"}}
+	text := gomodel.GoType{Composite: nil, Package: "", Name: "string"}
+	preset.Types.Enum = gomodel.TypeSlot{NotNull: text, Nullable: gomodel.GoType{Composite: nil, Package: "", Name: "*string"}}
 	return preset
 }
 
@@ -210,10 +213,12 @@ func TestCheckLeavesACopyToTheCallerWhereTheValueMayEncode(t *testing.T) {
 			generator, err := app.New(postgres.New(), app.WithEmitter(pgx.New()), app.WithTypeOverrides(testCase.overrides...))
 			require.NoError(t, err)
 			result, err := generator.Generate(t.Context(), app.Input{
-				Package:      "store",
-				Migrations:   fstest.MapFS{"migrations/0001_init.up.sql": {Data: []byte(extensionSchema)}, "queries/items.sql": {Data: []byte(testCase.queries)}},
-				MigrationDir: "migrations",
-				QueryDir:     "queries",
+				AnalysisInput: app.AnalysisInput{
+					Migrations:   fstest.MapFS{"migrations/0001_init.up.sql": {Data: []byte(extensionSchema)}, "queries/items.sql": {Data: []byte(testCase.queries)}},
+					MigrationDir: "migrations",
+					QueryDir:     "queries",
+				},
+				Package: "store",
 			})
 			require.NoError(t, err)
 
@@ -240,7 +245,7 @@ func TestCheckLetsACopySendAnEnumValue(t *testing.T) {
 	files, diagnostics := checkPgx(t, app.DefaultPreset(), "-- sgl.query(CopyItems, copyfrom)\nINSERT INTO items (id, mood) VALUES ($1, $2);\n")
 
 	require.Empty(t, diagnostics)
-	require.Contains(t, files["items.sql.go"], "args[0] = params[i].ID\n\t\targs[1] = params[i].Mood\n\t\treturn args, nil")
+	require.Contains(t, files["items.sql.go"], "args[0] = &bulkRow.ID\n\t\targs[1] = params[i].Mood\n\t\treturn args, nil")
 }
 
 func TestCheckRefusesAMultidimensionalEnumArrayPgxCannotReadOrBind(t *testing.T) {

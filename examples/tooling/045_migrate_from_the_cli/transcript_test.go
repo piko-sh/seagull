@@ -19,7 +19,7 @@
 // Package example replays transcript.txt, a terminal session that starts a project with
 // sgl init, then applies, rolls back and inspects migrations and seeds.
 //
-// The transcript is a shell session: a "$ " line is a command, the lines after it are
+// The transcript is a shell session. A "$ " line is a command, the lines after it are
 // what it printed (stdout and stderr together), "# exit N" is its exit status, and other
 // "#" lines narrate. sgl runs in-process in a temporary copy of this directory, so
 // library.db and the new migration never touch the committed files. Applied times are

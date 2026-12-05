@@ -26,6 +26,7 @@ import (
 	"seagull.sh/seagull/sdk/dialect"
 	"seagull.sh/seagull/sdk/dialect/dialect_engine_mariadb"
 	"seagull.sh/seagull/tests/integration/internal/harness"
+	"seagull.sh/seagull/tests/integration/internal/harness/mysqlparams"
 )
 
 func TestMariaDBInferredNumericTypesMatchTheServer(t *testing.T) {
@@ -40,4 +41,8 @@ func TestMariaDBInferredNumericTypesMatchTheServer(t *testing.T) {
 		Queries:   harness.MySQLNumericProbes(),
 		Width:     false,
 	})
+}
+
+func TestBoundDayIntervalResultTypes(t *testing.T) {
+	mysqlparams.CheckDayIntervalResultTypes(t, openMigrationDatabase(t), "CHAR", "CHAR")
 }

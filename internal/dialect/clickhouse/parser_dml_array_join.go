@@ -153,8 +153,8 @@ func (p *parser) parseSingleArrayJoinEntry(
 
 // tryParseBareArrayJoinSource recognises a column reference with an optional alias.
 //
-// A leading FROM relation name qualifies the column; other dotted names remain part of
-// the column name.
+// A leading FROM relation name qualifies the column, while other dotted names remain part
+// of the column name.
 //
 // On a miss the cursor is left untouched so the caller can fall through to the
 // expression-source path.
@@ -194,7 +194,7 @@ func (p *parser) tryParseBareArrayJoinSource(analysis *ast.RawQueryAnalysis) (so
 	return nil, "", false
 }
 
-// arrayJoinColumnReference builds the column reference a dotted ARRAY JOIN source names:
+// arrayJoinColumnReference builds the column reference a dotted ARRAY JOIN source names,
 // qualified by its first name when that names a table of the FROM clause, and otherwise a
 // column whose name is every name joined by dots.
 //

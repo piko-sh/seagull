@@ -1,0 +1,3 @@
+{
+  "description": "avg over an INTERVAL gives an INTERVAL, as DuckDB 2.0 reports with typeof."
+}

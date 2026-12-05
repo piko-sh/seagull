@@ -17,8 +17,8 @@
 // strip others of their rights and dignity.
 
 // Command 037_duckdb_nested_types applies its migrations to an in-memory DuckDB database,
-// then runs the example in example.go: boats in a marina are stored with STRUCT, MAP,
-// LIST and UNION columns and read back as Go types.
+// then runs the example in example.go. It stores boats in a marina with STRUCT, MAP, LIST
+// and UNION columns and reads them back as Go types.
 //
 // Run it with `go run .`, or `go run . -db example.duckdb` to keep the database in a
 // file.

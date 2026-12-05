@@ -1,0 +1,4 @@
+{
+  "description": "xxh3_128 returns a UInt128, as ClickHouse 26.8 types it, not the FixedString(16) of the other 128-bit hashes, and it is Nullable(UInt128) over a Nullable argument.",
+  "expectedDiagnosticCount": 0
+}

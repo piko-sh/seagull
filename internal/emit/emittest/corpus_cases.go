@@ -49,8 +49,8 @@ const (
 	sharedKindRow = "ItemKind"
 )
 
-// generalCases holds the cases every general check examines: one feature each, written so
-// every emitter should generate them.
+// generalCases holds the cases every general check examines, with one feature each,
+// written so every emitter should generate them.
 var generalCases = []corpusCase{
 	{name: caseCommands, general: true, runtime: true, refusable: false, tables: nil, files: singleFile(
 		query("GetItem", commandOne, "SELECT id, kind, name FROM items WHERE id = {id};", scenarioPlain, integer(columnID)),
@@ -199,7 +199,7 @@ var byteClasses = []byteClass{
 	{name: "invalidutf8", content: "x\xff\xfey"},
 }
 
-// searchItems returns a runtime-built query with a parameter of its own: in a join
+// searchItems returns a runtime-built query with a parameter of its own, placed in a join
 // condition, or in the base filter where the dialect has no join.
 //
 // Returns corpusQuery which is the query.
@@ -270,8 +270,8 @@ func rowTypesCase() corpusCase {
 	)}
 }
 
-// describedCase returns queries whose headers describe them: one in two paragraphs, one a
-// line below its header, and one without a description.
+// describedCase returns queries whose headers describe them, with one in two paragraphs,
+// one a line below its header, and one without a description.
 //
 // Returns corpusCase which is the case.
 func describedCase() corpusCase {
@@ -286,8 +286,8 @@ func describedCase() corpusCase {
 	)}
 }
 
-// enumsCase returns queries over a table whose column is an enum: a lookup by one value,
-// a slice of values, and a batch writing one per row.
+// enumsCase returns queries over a table whose column is an enum. They are a lookup by
+// one value, a lookup by a slice of values, and a batch writing one per row.
 //
 // Returns corpusCase which is the case.
 func enumsCase() corpusCase {
@@ -304,8 +304,8 @@ func enumsCase() corpusCase {
 }
 
 // overridesCase returns queries over a table whose columns a column override types with
-// defined types over a string and a nullable integer: a lookup by the string reading
-// both, and a batch writing one row each.
+// defined types over a string and a nullable integer. They are a lookup by the string
+// reading both, and a batch writing one row each.
 //
 // Returns corpusCase which is the case.
 func overridesCase() corpusCase {
@@ -323,7 +323,7 @@ func overridesCase() corpusCase {
 	)}
 }
 
-// jsonCase returns statements writing a JSON document: one row, and a batch of rows.
+// jsonCase returns statements writing a JSON document, as one row and as a batch of rows.
 //
 // Returns corpusCase which is the case.
 func jsonCase() corpusCase {
@@ -339,7 +339,7 @@ func jsonCase() corpusCase {
 	)}
 }
 
-// jsonReadsCase returns queries reading a column of JSON documents: one row, many rows,
+// jsonReadsCase returns queries reading a column of JSON documents as one row, many rows,
 // and a stream of rows.
 //
 // Returns corpusCase which is the case.
@@ -355,9 +355,9 @@ func jsonReadsCase() corpusCase {
 	)}
 }
 
-// nestedEnumCase returns queries over a table whose column holds the enum in a nested
-// shape: a lookup reading the column, and a write and a batch binding it. An emitter
-// whose driver cannot take the shape may refuse the case under Q059.
+// nestedEnumCase returns a lookup reading a column that holds the enum in a nested shape,
+// and a write and a batch binding it. An emitter whose driver cannot take the shape may
+// refuse the case under Q059.
 //
 // Takes name (string) which is the case's name.
 // Takes column (string) which names the column and its parameter.

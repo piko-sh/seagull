@@ -21,12 +21,13 @@ package clickhouse
 import (
 	"strconv"
 
+	"seagull.sh/seagull/internal/dialect/ast"
 	"seagull.sh/seagull/internal/sqlmodel"
 )
 
 const (
 	// widestNarrowInteger is the widest integer width ClickHouse widens arithmetic results
-	// to; the 128 and 256 bit types keep their own width.
+	// to. The 128 and 256 bit types keep their own width.
 	widestNarrowInteger = widthLong
 
 	// dateTime64DifferencePrecision is the precision of the Decimal a DateTime64 subtraction
@@ -75,17 +76,21 @@ var (
 // arithmeticResult types an arithmetic operation the way ClickHouse does.
 //
 // Two integers give an integer whose signedness and width follow ClickHouse's rules for
-// the operation: addition and multiplication widen to the next width above the wider
-// operand, signed when either operand is; subtraction does the same but is always signed;
-// modulo takes the left operand's sign and the right operand's width, the next width
-// above it when the left operand is signed, since a negative remainder of a narrow
-// divisor may not fit it; positiveModulo is unsigned at the right operand's width; and
-// intDiv keeps the left operand's width. Widening stops at 64 bits. A floating-point
-// operand makes the result a Float64, as does division without a decimal; a decimal
-// operand keeps the result a decimal unless the other operand is a float. A date or time
-// moved by a number keeps its type, and by an interval takes the type the interval's unit
-// moves it to; the difference of two dates or times is an Int32, or a Decimal for
-// DateTime64.
+// the operation:
+//   - addition and multiplication widen to the next width above the wider operand, signed
+//     when either operand is.
+//   - subtraction does the same but is always signed.
+//   - modulo takes the left operand's sign and the right operand's width, the next width
+//     above it when the left operand is signed, since a negative remainder of a narrow
+//     divisor may not fit it.
+//   - positiveModulo is unsigned at the right operand's width.
+//   - intDiv keeps the left operand's width.
+//
+// Widening stops at 64 bits. A floating-point operand makes the result a Float64, as does
+// division without a decimal. A decimal operand keeps the result a decimal unless the
+// other operand is a float. A date or time moved by a number keeps its type, and by an
+// interval takes the type the interval's unit moves it to. The difference of two dates or
+// times is an Int32, or a Decimal for DateTime64.
 //
 // Takes kind (arithmeticKind) which is the operation.
 // Takes left (sqlmodel.SQLType) which is the left operand's type.
@@ -115,7 +120,7 @@ func arithmeticResult(kind arithmeticKind, left, right sqlmodel.SQLType) sqlmode
 	}
 }
 
-// integerArithmeticResult applies ClickHouse's integer result rules; see
+// integerArithmeticResult applies ClickHouse's integer result rules. See
 // arithmeticResult.
 //
 // Takes kind (arithmeticKind) which is the operation.
@@ -143,8 +148,8 @@ func integerArithmeticResult(kind arithmeticKind, left, right sqlmodel.SQLType) 
 	}
 }
 
-// integerDivisionOfFloats types intDiv over a floating-point operand: the dividend's type
-// when it is an integer, and Int64 otherwise.
+// integerDivisionOfFloats types intDiv over a floating-point operand as the dividend's
+// type when it is an integer, and Int64 otherwise.
 //
 // Takes left (sqlmodel.SQLType) which is the dividend's type.
 //
@@ -156,7 +161,7 @@ func integerDivisionOfFloats(left sqlmodel.SQLType) sqlmodel.SQLType {
 	return primitiveType("Int64")
 }
 
-// decimalArithmeticResult types arithmetic with a decimal operand: a float makes it a
+// decimalArithmeticResult types arithmetic with a decimal operand. A float makes it a
 // Float64, an integer keeps the decimal, and two decimals give the wider.
 //
 // Takes left (sqlmodel.SQLType) which is the left operand's type.
@@ -188,7 +193,7 @@ func decimalPrecision(sqlType sqlmodel.SQLType) int {
 	return *sqlType.Precision
 }
 
-// temporalArithmeticResult types arithmetic on dates and times: moving one by an interval
+// temporalArithmeticResult types arithmetic on dates and times. Moving one by an interval
 // types it by the interval's unit (see movedPointInTime), moving one by a number of its
 // own units keeps its type, and subtracting two gives their difference.
 //
@@ -222,8 +227,8 @@ func isPointInTime(sqlType sqlmodel.SQLType) bool {
 	return sqlType.Category == sqlmodel.TypeCategoryTemporal && sqlType.Temporal != sqlmodel.TemporalKindInterval
 }
 
-// movesPointInTime reports whether a value can be added to a date or time: an interval or
-// an integer number of its units.
+// movesPointInTime reports whether a value can be added to a date or time, which holds
+// for an interval or an integer number of its units.
 //
 // Takes sqlType (sqlmodel.SQLType) which is the type.
 //
@@ -233,7 +238,7 @@ func movesPointInTime(sqlType sqlmodel.SQLType) bool {
 		sqlType.Category == sqlmodel.TypeCategoryTemporal && sqlType.Temporal == sqlmodel.TemporalKindInterval
 }
 
-// pointInTimeDifference types the difference of two dates or times: an Int32 number of
+// pointInTimeDifference types the difference of two dates or times as an Int32 number of
 // days or seconds, or for DateTime64 a Decimal of seconds at the column's precision.
 //
 // Takes left (sqlmodel.SQLType) which is the minuend's type.
@@ -250,7 +255,7 @@ func pointInTimeDifference(left sqlmodel.SQLType) sqlmodel.SQLType {
 	return difference
 }
 
-// negationResult types a prefix minus: an integer becomes signed, widening an unsigned
+// negationResult types a prefix minus. An integer becomes signed, widening an unsigned
 // one so its range fits, and a float or decimal keeps its type.
 //
 // Takes operand (sqlmodel.SQLType) which is the operand's type.
@@ -270,7 +275,7 @@ func negationResult(operand sqlmodel.SQLType) sqlmodel.SQLType {
 	}
 }
 
-// absoluteResult types abs: an integer becomes unsigned at the same width, and a float or
+// absoluteResult types abs. An integer becomes unsigned at the same width, and a float or
 // decimal keeps its type.
 //
 // Takes operand (sqlmodel.SQLType) which is the operand's type.
@@ -287,7 +292,7 @@ func absoluteResult(operand sqlmodel.SQLType) sqlmodel.SQLType {
 	}
 }
 
-// widenedInteger returns the width ClickHouse widens an integer result to: double the
+// widenedInteger returns the width ClickHouse widens an integer result to. It doubles the
 // width up to 64 bits, while 64, 128 and 256 bit operands keep their width.
 //
 // Takes width (int) which is the operand width in bits.
@@ -320,4 +325,15 @@ func integerType(signed bool, width int) sqlmodel.SQLType {
 // Returns sqlmodel.SQLType which is the unknown type.
 func unknownType() sqlmodel.SQLType {
 	return sqlmodel.NewSQLType(sqlmodel.TypeCategoryUnknown, "")
+}
+
+// resolveClamp types clamp(value, low, high) as greatest types its arguments, the type
+// that holds each of them, as ClickHouse 26.8 types it.
+//
+// Takes argumentTypes ([]sqlmodel.SQLType) which describes the value and its bounds.
+//
+// Returns *ast.FunctionResolution which carries the common type, or nil when no argument
+// has a known type.
+func resolveClamp(argumentTypes []sqlmodel.SQLType, _ string) *ast.FunctionResolution {
+	return resolveGreatestLeast(argumentTypes, functionGreatest)
 }

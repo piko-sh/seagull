@@ -7,6 +7,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "items",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "uuid",
           "EngineName": "uuid"
@@ -17,6 +24,13 @@
       },
       {
         "Name": "name",
+        "Origin": {
+          "Column": "name",
+          "Table": {
+            "Name": "items",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -27,6 +41,13 @@
       },
       {
         "Name": "priority",
+        "Origin": {
+          "Column": "priority",
+          "Table": {
+            "Name": "items",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int4",
@@ -43,6 +64,13 @@
         "Kind": "param",
         "Name": "id",
         "Number": 1,
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "items",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "uuid",
           "EngineName": "uuid"
@@ -53,6 +81,13 @@
         "Kind": "param",
         "Name": "name",
         "Number": 2,
+        "Origin": {
+          "Column": "name",
+          "Table": {
+            "Name": "items",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -63,6 +98,13 @@
         "Kind": "param",
         "Name": "priority",
         "Number": 3,
+        "Origin": {
+          "Column": "priority",
+          "Table": {
+            "Name": "items",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int4",
@@ -71,6 +113,9 @@
       }
     ],
     "ResultShape": {
+      "Compound": true
+    },
+    "RowShape": {
       "Compound": true
     },
     "SQL": "-- sgl.query(name: GetOrCreateItem, command: one)\n-- $1 as sgl.param(id)\n-- $2 as sgl.param(name)\n-- $3 as sgl.param(priority)\nWITH existing AS (\n  SELECT id, name, priority FROM items WHERE id = $1\n),\ncreated AS (\n  INSERT INTO items (id, name, priority)\n  SELECT $1::uuid, $2::text, $3::int\n  WHERE NOT EXISTS (SELECT 1 FROM existing)\n  RETURNING id, name, priority\n)\nSELECT id, name, priority FROM existing\nUNION ALL\nSELECT id, name, priority FROM created;",

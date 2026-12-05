@@ -19,7 +19,6 @@
 package harness
 
 import (
-	"context"
 	"strings"
 	"sync"
 	"testing"
@@ -29,6 +28,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"seagull.sh/seagull/internal/testkit/fuzzcase"
+	"seagull.sh/seagull/internal/testkit/fuzzmodels"
 )
 
 // historyTerminator separates replayed DDL statements.
@@ -40,16 +40,9 @@ const historyTerminator = ";"
 // Takes suite (FuzzSuite) which supplies an isolated native database.
 func FuzzSchemaEquivalence(f *testing.F, suite FuzzSuite) {
 	f.Helper()
-	for _, seed := range fuzzcase.HistorySeeds(suite.Engine) {
-		f.Add(seed)
-	}
 	var metadata sync.Once
-	f.Fuzz(func(t *testing.T, data []byte) {
-		history, ok := fuzzcase.DecodeHistory(suite.Engine, data)
-		if !ok {
-			t.Skip("unsupported history envelope")
-		}
-		runFuzzSchemaHistory(t, suite, history, &metadata)
+	fuzzmodels.RunFuzz(f, suite.Engine, fuzzmodels.History, func(t *testing.T, _ []byte, history fuzzcase.SchemaHistory) {
+		runFuzzSchemaHistory(t, suite, &history, &metadata)
 	})
 }
 
@@ -57,17 +50,21 @@ func FuzzSchemaEquivalence(f *testing.F, suite FuzzSuite) {
 //
 // Takes t (*testing.T) which reports failed oracle checks.
 // Takes suite (FuzzSuite) which supplies the dialect and isolated native database.
-// Takes history (fuzzcase.SchemaHistory) which pairs the direct schema with its populated
-// alternative.
+// Takes history (*fuzzcase.SchemaHistory) which pairs the direct schema with its
+// populated alternative.
 // Takes metadata (*sync.Once) which records native engine metadata once.
 //
 // Panics if native work ignores the cancellation deadline.
-func runFuzzSchemaHistory(t *testing.T, suite FuzzSuite, history fuzzcase.SchemaHistory, metadata *sync.Once) {
+func runFuzzSchemaHistory(t *testing.T, suite FuzzSuite, history *fuzzcase.SchemaHistory, metadata *sync.Once) {
 	t.Helper()
-	ctx, cancel := context.WithTimeoutCause(t.Context(), scaled(databaseInputDeadline), errFuzzInputDeadline)
+	ctx, cancel := withBudget(t.Context(), BudgetInput, errFuzzInputDeadline)
 	defer cancel()
-	watchdog := time.AfterFunc(scaled(databaseWatchdogDeadline), func() { panic("schema history ignored cancellation: " + t.Name()) })
+	watchdog := time.AfterFunc(watchdog(BudgetInput), func() { panic("schema history ignored cancellation: " + t.Name()) })
 	defer watchdog.Stop()
+	if history.StoredColumns != nil {
+		checkStoredColumns(ctx, t, suite, history.StoredColumns)
+		return
+	}
 	direct := suite.Open(t)
 	direct.SetMaxOpenConns(1)
 	metadata.Do(func() { writeFuzzEngineMetadata(ctx, t, direct, suite.Engine) })

@@ -30,19 +30,6 @@ import (
 	"case_runner/kinds"
 )
 
-const schema = `CREATE TABLE probes (
-    id INTEGER PRIMARY KEY,
-    label TEXT NOT NULL,
-    amount INTEGER NOT NULL,
-    ratio REAL NOT NULL,
-    flag BOOLEAN NOT NULL,
-    note TEXT NOT NULL,
-    payload BLOB NOT NULL,
-    optional_label TEXT,
-    optional_amount INTEGER
-);
-`
-
 const seed = `INSERT INTO probes (id, label, amount, ratio, flag, note, payload, optional_label, optional_amount) VALUES
 	(1, 'alpha', 7, 2.5, true, '{"n":1}', X'01', 'beta', 9),
 	(2, 'gamma', 8, 3.5, false, '{"n":2}', X'02', 'beta', 9),
@@ -95,7 +82,7 @@ func run() error {
 	}
 	defer conn.Close()
 	conn.SetMaxOpenConns(1)
-	if _, err = conn.ExecContext(ctx, schema); err != nil {
+	if err = applyCaseMigrations(ctx, conn); err != nil {
 		return err
 	}
 	queries := db.New(conn)
@@ -124,6 +111,15 @@ func run() error {
 	results.expect("parameter flag", []db.FindByFlagRow{{ID: 2}}, func() (any, error) { return queries.FindByFlag(ctx, false) })
 	results.expect("parameter note", []db.FindByNoteRow{{ID: 1}}, func() (any, error) { return queries.FindByNote(ctx, json.RawMessage(`{"n":1}`)) })
 	results.expect("parameter payload", []db.FindByPayloadRow{{ID: 1}}, func() (any, error) { return queries.FindByPayload(ctx, kinds.Blob{1}) })
+	results.expect("slice labels", []db.FindByLabelsRow{{ID: 1}, {ID: 2}}, func() (any, error) {
+		return queries.FindByLabels(ctx, db.FindByLabelsParams{Labels: []kinds.Label{"alpha", "gamma"}})
+	})
+	results.expect("slice notes", []db.FindByNotesRow{{ID: 1}, {ID: 3}}, func() (any, error) {
+		return queries.FindByNotes(ctx, db.FindByNotesParams{Notes: []json.RawMessage{json.RawMessage(`{"n":1}`), json.RawMessage(`{"n":3}`)}})
+	})
+	results.expect("slice payloads", []db.FindByPayloadsRow{{ID: 2}, {ID: 3}}, func() (any, error) {
+		return queries.FindByPayloads(ctx, db.FindByPayloadsParams{Payloads: []kinds.Blob{{2}, {3}}})
+	})
 	results.expect("parameter optional label", []db.FindByOptionalLabelRow{{ID: 1}, {ID: 2}}, func() (any, error) { return queries.FindByOptionalLabel(ctx, &beta) })
 
 	results.expect("scan label", kinds.Label("alpha"), func() (any, error) {

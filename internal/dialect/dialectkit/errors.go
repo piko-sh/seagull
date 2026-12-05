@@ -50,8 +50,8 @@ type ParseError struct {
 
 // NewParseError returns a ParseError at token.
 //
-// Takes token (Token[K]) which is the token the error is at; an empty Raw text marks end
-// of input.
+// Takes token (Token[K]) which is the token the error is at, and an empty Raw text marks
+// end of input.
 // Takes message (string) which says what was wrong.
 //
 // Returns *ParseError which locates the error.
@@ -61,7 +61,7 @@ func NewParseError[K comparable](token Token[K], message string) *ParseError {
 
 // Error formats the error as "syntax error near "token": message", or "syntax error at
 // end of input: message" when there is no token. A token longer than
-// maxParseErrorTokenRunes runes is cut to that many and ends in an ellipsis; Location
+// maxParseErrorTokenRunes runes is cut to that many and ends in an ellipsis, but Location
 // still gives the whole token.
 //
 // Returns string which is the formatted error.
@@ -92,8 +92,8 @@ func (e *ParseError) Location() (token string, position int) {
 // returned as an error so a parser bug fails one statement rather than the run.
 //
 // It matches the generator's panic sentinel with errors.Is, and also the panic value when
-// that value is an error. It holds no stack: RecoveredError logs the stack once, where
-// the panic was recovered.
+// that value is an error. It holds no stack, because RecoveredError logs the stack once,
+// where the panic was recovered.
 type PanicError struct {
 	// Value is the value the panic was raised with.
 	Value any
@@ -149,8 +149,8 @@ var (
 	ErrWalkBudget error = &limitError{message: "the parser stopped advancing through the statement", parent: fault.ErrLimit}
 
 	// ErrArmExtent is returned by SplitCompoundArms when the marks of a compound query's
-	// arms do not fit what was gathered: a mark beyond the end of a list, an arm that ends
-	// before it starts, or an arm that starts before the one before it ends.
+	// arms do not fit what was gathered, such as a mark beyond the end of a list, an arm
+	// that ends before it starts, or an arm that starts before the one before it ends.
 	ErrArmExtent = errors.New("compound query arm extents do not fit what was gathered")
 )
 
@@ -175,7 +175,7 @@ func (e *limitError) Unwrap() error {
 // Takes message (string) which is the sentinel's text, such as "type name nests too
 // deeply".
 //
-// Returns error which is the sentinel; each call returns a distinct one.
+// Returns error which is the sentinel, and each call returns a distinct one.
 func LimitSentinel(message string) error {
 	return &limitError{message: message, parent: fault.ErrLimit}
 }
@@ -262,7 +262,7 @@ func ParseErrorAt(source string, start, end int, message string) *ParseError {
 //
 // An entry point defers a function literal that calls recover itself and passes the
 // result straight in, because recover stops a panic only when the deferred function calls
-// it directly:
+// it directly, as follows.
 //
 //	defer func() {
 //		dialectkit.Recover(ctx, "postgres: analyse query", recover(), &analysis, &err)

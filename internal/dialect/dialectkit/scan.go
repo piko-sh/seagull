@@ -48,7 +48,7 @@ const (
 
 var (
 	// clauseBoundaryKeywords is the SQL-standard clause and boolean-connector vocabulary
-	// shared by every dialect; an upper-cased keyword in this set marks a clause or
+	// shared by every dialect. An upper-cased keyword in this set marks a clause or
 	// expression boundary that a backwards parameter-context scan must not cross.
 	clauseBoundaryKeywords = map[string]struct{}{
 		"AND":       {},
@@ -103,8 +103,8 @@ type ParenthesisScanIndex struct {
 // and enclosing LIKE-family operator for every position from 0 to tokenCount inclusive.
 //
 // Takes tokenCount (int) which is the number of tokens in the statement.
-// Takes classify (func(int) TokenClass) which reports the role of the token at an index;
-// the engine supplies its own keyword sets so the index carries no dialect knowledge.
+// Takes classify (func(int) TokenClass) which reports the role of the token at an index,
+// and the engine supplies its own keyword sets so the index carries no dialect knowledge.
 //
 // Returns *ParenthesisScanIndex which answers lookups in constant time.
 func NewParenthesisScanIndex(tokenCount int, classify func(index int) TokenClass) *ParenthesisScanIndex {
@@ -328,4 +328,31 @@ func IsClauseBoundaryKeyword(keyword string) bool {
 // equal to, or above target.
 func compareCandidateLevel(candidate scanCandidate, target int) int {
 	return cmp.Compare(candidate.level, target)
+}
+
+// MatchingOpening returns the opening token for a closing parenthesis.
+//
+// Takes tokens ([]Token[K]) which contains the dialect's statement.
+// Takes closing (int) which indexes its closing parenthesis.
+// Takes open (K) which marks an opening parenthesis.
+// Takes right (K) which marks a closing parenthesis.
+//
+// Returns int which is the opening position, or -1 for an unmatched parenthesis.
+func MatchingOpening[K comparable](tokens []Token[K], closing int, open, right K) int {
+	if closing < 0 || closing >= len(tokens) || tokens[closing].Kind != right {
+		return -1
+	}
+	depth := 0
+	for i := closing; i >= 0; i-- {
+		switch tokens[i].Kind {
+		case right:
+			depth++
+		case open:
+			depth--
+			if depth == 0 {
+				return i
+			}
+		}
+	}
+	return -1
 }

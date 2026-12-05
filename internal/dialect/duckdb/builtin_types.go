@@ -50,8 +50,8 @@ const (
 	// widthDouble is the width in bits of DOUBLE.
 	widthDouble = 64
 
-	// singlePrecisionName is the type FLOAT names: the single-precision FLOAT DuckDB stores
-	// in four bytes, also written REAL or FLOAT4.
+	// singlePrecisionName is the type FLOAT names, the single-precision type DuckDB stores
+	// in four bytes. It may also be written REAL or FLOAT4.
 	singlePrecisionName = "float"
 
 	// doublePrecisionName is the type DuckDB stores a FLOAT in when its precision needs a
@@ -59,11 +59,11 @@ const (
 	doublePrecisionName = "double"
 
 	// maxSinglePrecisionBits is the most binary digits of precision a FLOAT(p) declares that
-	// DuckDB stores as the single-precision FLOAT; FLOAT(25) to FLOAT(53) are DOUBLE.
+	// DuckDB stores as the single-precision FLOAT. FLOAT(25) to FLOAT(53) are DOUBLE.
 	maxSinglePrecisionBits = 24
 
 	// maxWrittenTypeRunes is the longest type written with its parts, such as MAP(VARCHAR,
-	// STRUCT(a INTEGER)), that the resolver reads; a longer one is left unread.
+	// STRUCT(a INTEGER)), that the resolver reads. A longer one is left unread.
 	maxWrittenTypeRunes = 4096
 
 	// writtenTypeReadsPerToken is how many reads of each of its tokens the parse of a
@@ -74,98 +74,59 @@ const (
 var (
 	// builtinTypeMap maps lower-case DuckDB type names (including Postgres aliases) to their
 	// normalised SQLType representations.
-	builtinTypeMap = map[string]sqlmodel.SQLType{
-		// Integer types (signed)
-		"tinyint":  sqlmodel.NewIntegerType("int1", widthTinyint, false),
-		"int1":     sqlmodel.NewIntegerType("int1", widthTinyint, false),
-		"smallint": sqlmodel.NewIntegerType("int2", widthSmallint, false),
-		"int2":     sqlmodel.NewIntegerType("int2", widthSmallint, false),
-		"integer":  sqlmodel.NewIntegerType("int4", widthInteger, false),
-		"int":      sqlmodel.NewIntegerType("int4", widthInteger, false),
-		"int4":     sqlmodel.NewIntegerType("int4", widthInteger, false),
-		"bigint":   sqlmodel.NewIntegerType("int8", widthBigint, false),
-		"int8":     sqlmodel.NewIntegerType("int8", widthBigint, false),
-		"hugeint":  sqlmodel.NewIntegerType("hugeint", widthHugeint, false),
-		// Integer types (unsigned)
-		"utinyint":  sqlmodel.NewIntegerType("utinyint", widthTinyint, true),
-		"usmallint": sqlmodel.NewIntegerType("usmallint", widthSmallint, true),
-		"uinteger":  sqlmodel.NewIntegerType("uinteger", widthInteger, true),
-		"ubigint":   sqlmodel.NewIntegerType("ubigint", widthBigint, true),
-		"uhugeint":  sqlmodel.NewIntegerType("uhugeint", widthHugeint, true),
-		"int16":     sqlmodel.NewIntegerType("int2", widthSmallint, false),
-		"short":     sqlmodel.NewIntegerType("int2", widthSmallint, false),
-		"int32":     sqlmodel.NewIntegerType("int4", widthInteger, false),
-		"signed":    sqlmodel.NewIntegerType("int4", widthInteger, false),
-		"int64":     sqlmodel.NewIntegerType("int8", widthBigint, false),
-		"long":      sqlmodel.NewIntegerType("int8", widthBigint, false),
-		"int128":    sqlmodel.NewIntegerType("hugeint", widthHugeint, false),
-		"uint8":     sqlmodel.NewIntegerType("utinyint", widthTinyint, true),
-		"uint16":    sqlmodel.NewIntegerType("usmallint", widthSmallint, true),
-		"uint32":    sqlmodel.NewIntegerType("uinteger", widthInteger, true),
-		"uint64":    sqlmodel.NewIntegerType("ubigint", widthBigint, true),
-		"uint128":   sqlmodel.NewIntegerType("uhugeint", widthHugeint, true),
-		// Serial types (normalise to underlying integer)
-		"smallserial": sqlmodel.NewIntegerType("int2", widthSmallint, false),
-		"serial2":     sqlmodel.NewIntegerType("int2", widthSmallint, false),
-		"serial":      sqlmodel.NewIntegerType("int4", widthInteger, false),
-		"serial4":     sqlmodel.NewIntegerType("int4", widthInteger, false),
-		"bigserial":   sqlmodel.NewIntegerType("int8", widthBigint, false),
-		"serial8":     sqlmodel.NewIntegerType("int8", widthBigint, false),
-		// Float types
-		"real":             sqlmodel.NewFloatType("float4", widthFloat),
-		"float4":           sqlmodel.NewFloatType("float4", widthFloat),
-		"double precision": sqlmodel.NewFloatType("float8", widthDouble),
-		"double":           sqlmodel.NewFloatType("float8", widthDouble),
-		"float8":           sqlmodel.NewFloatType("float8", widthDouble),
-		"float":            sqlmodel.NewFloatType("float4", widthFloat),
-		// Decimal types
-		"numeric": sqlmodel.NewSQLType(sqlmodel.TypeCategoryDecimal, "numeric"),
-		"decimal": sqlmodel.NewSQLType(sqlmodel.TypeCategoryDecimal, "numeric"),
-		// Boolean
-		"boolean": sqlmodel.NewSQLType(sqlmodel.TypeCategoryBoolean, "bool"),
-		"bool":    sqlmodel.NewSQLType(sqlmodel.TypeCategoryBoolean, "bool"),
-		// Text types (DuckDB canonical text type is varchar)
-		"text":              sqlmodel.NewSQLType(sqlmodel.TypeCategoryText, "varchar"),
-		"varchar":           sqlmodel.NewSQLType(sqlmodel.TypeCategoryText, "varchar"),
-		"character varying": sqlmodel.NewSQLType(sqlmodel.TypeCategoryText, "varchar"),
-		"character":         sqlmodel.NewSQLType(sqlmodel.TypeCategoryText, "char"),
-		"char":              sqlmodel.NewSQLType(sqlmodel.TypeCategoryText, "char"),
-		"bpchar":            sqlmodel.NewSQLType(sqlmodel.TypeCategoryText, "char"),
-		"name":              sqlmodel.NewSQLType(sqlmodel.TypeCategoryText, "varchar"),
-		// Binary types
-		"bytea": sqlmodel.NewSQLType(sqlmodel.TypeCategoryBinary, "blob"),
-		"blob":  sqlmodel.NewSQLType(sqlmodel.TypeCategoryBinary, "blob"),
-		// Temporal types
-		"timestamp without time zone": sqlmodel.NewTemporalType("timestamp", sqlmodel.TemporalKindTimestamp, false),
-		"timestamp":                   sqlmodel.NewTemporalType("timestamp", sqlmodel.TemporalKindTimestamp, false),
-		"timestamp with time zone":    sqlmodel.NewTemporalType("timestamptz", sqlmodel.TemporalKindTimestamp, true),
-		"timestamptz":                 sqlmodel.NewTemporalType("timestamptz", sqlmodel.TemporalKindTimestamp, true),
-		"timestamp_s":                 sqlmodel.NewTemporalType("timestamp_s", sqlmodel.TemporalKindTimestamp, false),
-		"timestamp_ms":                sqlmodel.NewTemporalType("timestamp_ms", sqlmodel.TemporalKindTimestamp, false),
-		"timestamp_ns":                sqlmodel.NewTemporalType("timestamp_ns", sqlmodel.TemporalKindTimestamp, false),
-		"date":                        sqlmodel.NewTemporalType("date", sqlmodel.TemporalKindDate, false),
-		"time without time zone":      sqlmodel.NewTemporalType("time", sqlmodel.TemporalKindTime, false),
-		"time":                        sqlmodel.NewTemporalType("time", sqlmodel.TemporalKindTime, false),
-		"time with time zone":         sqlmodel.NewTemporalType("timetz", sqlmodel.TemporalKindTime, true),
-		"timetz":                      sqlmodel.NewTemporalType("timetz", sqlmodel.TemporalKindTime, true),
-		"interval":                    sqlmodel.NewTemporalType("interval", sqlmodel.TemporalKindInterval, false),
-		// JSON types
-		"json": sqlmodel.NewSQLType(sqlmodel.TypeCategoryJSON, "json"),
-		// UUID
-		"uuid": sqlmodel.NewSQLType(sqlmodel.TypeCategoryUUID, "uuid"),
-		// Compound types (bare keywords - compound type parsing provides fields)
-		"struct": sqlmodel.NewSQLType(sqlmodel.TypeCategoryStruct, "struct"),
-		"map":    sqlmodel.NewSQLType(sqlmodel.TypeCategoryMap, "map"),
-		"union":  sqlmodel.NewSQLType(sqlmodel.TypeCategoryUnion, "union"),
-		// Void
-		"void": sqlmodel.NewSQLType(sqlmodel.TypeCategoryUnknown, "void"),
-	}
+	builtinTypeMap = dialectkit.BuiltinTypes([]dialectkit.BuiltinTypeGroup{
+		{Type: dialectkit.Integers(widthTinyint, false), Names: [][]string{{"int1", "tinyint"}}},
+		{Type: dialectkit.Integers(widthSmallint, false), Names: [][]string{
+			{"int2", "smallint", "int16", "short", "smallserial", "serial2"},
+		}},
+		{Type: dialectkit.Integers(widthInteger, false), Names: [][]string{
+			{"int4", "integer", "int", "int32", "signed", "serial", "serial4"},
+		}},
+		{Type: dialectkit.Integers(widthBigint, false), Names: [][]string{
+			{"int8", "bigint", "int64", "long", "bigserial", "serial8"},
+		}},
+		{Type: dialectkit.Integers(widthHugeint, false), Names: [][]string{{"hugeint", "int128"}}},
+		{Type: dialectkit.Integers(widthTinyint, true), Names: [][]string{{"utinyint", "uint8"}}},
+		{Type: dialectkit.Integers(widthSmallint, true), Names: [][]string{{"usmallint", "uint16"}}},
+		{Type: dialectkit.Integers(widthInteger, true), Names: [][]string{{"uinteger", "uint32"}}},
+		{Type: dialectkit.Integers(widthBigint, true), Names: [][]string{{"ubigint", "uint64"}}},
+		{Type: dialectkit.Integers(widthHugeint, true), Names: [][]string{{"uhugeint", "uint128"}}},
+		{Type: dialectkit.Floats(widthFloat), Names: [][]string{{"float4", "real", "float"}}},
+		{Type: dialectkit.Floats(widthDouble), Names: [][]string{{"float8", "double precision", "double"}}},
+		{Type: dialectkit.TypesOf(sqlmodel.TypeCategoryDecimal), Names: [][]string{{"numeric", "decimal"}}},
+		{Type: dialectkit.TypesOf(sqlmodel.TypeCategoryBoolean), Names: [][]string{{"bool", "boolean"}}},
+		{Type: dialectkit.TypesOf(sqlmodel.TypeCategoryText), Names: [][]string{
+			{"varchar", "text", "character varying", "name"}, {"char", "character", "bpchar"},
+		}},
+		{Type: dialectkit.TypesOf(sqlmodel.TypeCategoryBinary), Names: [][]string{{"blob", "bytea"}}},
+		{Type: dialectkit.TemporalTypes(sqlmodel.TemporalKindTimestamp, false), Names: [][]string{
+			{"timestamp", "timestamp without time zone"}, {"timestamp_s"}, {"timestamp_ms"},
+			{"timestamp_ns"},
+		}},
+		{Type: dialectkit.TemporalTypes(sqlmodel.TemporalKindTimestamp, true), Names: [][]string{
+			{"timestamptz", "timestamp with time zone"},
+		}},
+		{Type: dialectkit.TemporalTypes(sqlmodel.TemporalKindDate, false), Names: [][]string{{"date"}}},
+		{Type: dialectkit.TemporalTypes(sqlmodel.TemporalKindTime, false), Names: [][]string{
+			{"time", "time without time zone"},
+		}},
+		{Type: dialectkit.TemporalTypes(sqlmodel.TemporalKindTime, true), Names: [][]string{
+			{"timetz", "time with time zone"},
+		}},
+		{Type: dialectkit.TemporalTypes(sqlmodel.TemporalKindInterval, false), Names: [][]string{{"interval"}}},
+		{Type: dialectkit.TypesOf(sqlmodel.TypeCategoryJSON), Names: [][]string{{"json"}}},
+		{Type: dialectkit.TypesOf(sqlmodel.TypeCategoryUUID), Names: [][]string{{"uuid"}}},
+		{Type: dialectkit.TypesOf(sqlmodel.TypeCategoryStruct), Names: [][]string{{"struct"}}},
+		{Type: dialectkit.TypesOf(sqlmodel.TypeCategoryMap), Names: [][]string{{"map"}}},
+		{Type: dialectkit.TypesOf(sqlmodel.TypeCategoryUnion), Names: [][]string{{"union"}}},
+		{Type: dialectkit.TypesOf(sqlmodel.TypeCategoryUnknown), Names: [][]string{{"void"}}},
+	})
 
 	// openingBrackets maps each closing bracket of a written type to the bracket it closes.
 	openingBrackets = map[tokenKind]tokenKind{tokenRightParen: tokenLeftParen, tokenRightBracket: tokenLeftBracket}
 )
 
-// typeResolver resolves type names: through the dialect's hooks, most recently added
+// typeResolver resolves type names through the dialect's hooks, most recently added
 // first, then its extra types, then the built-in DuckDB types. A nil typeResolver
 // resolves through the built-in types alone.
 type typeResolver struct {
@@ -173,23 +134,22 @@ type typeResolver struct {
 	extraTypes map[string]sqlmodel.SQLType
 
 	// hooks holds the type normaliser hooks in registration order.
-	hooks []func(string, []int) *sqlmodel.SQLType
+	hooks dialectkit.NormaliserHooks
 }
 
 // newTypeResolver returns a typeResolver over the dialect's hooks and extra types.
 //
-// Takes hooks ([]func(string, []int) *sqlmodel.SQLType) which are the hooks in
-// registration order.
+// Takes hooks (dialectkit.NormaliserHooks) which are the hooks in registration order.
 // Takes extraTypes (map[string]sqlmodel.SQLType) which are keyed by lower-cased name.
 //
 // Returns *typeResolver which resolves type names.
-func newTypeResolver(hooks []func(string, []int) *sqlmodel.SQLType, extraTypes map[string]sqlmodel.SQLType) *typeResolver {
+func newTypeResolver(hooks dialectkit.NormaliserHooks, extraTypes map[string]sqlmodel.SQLType) *typeResolver {
 	return &typeResolver{extraTypes: extraTypes, hooks: hooks}
 }
 
-// normalise resolves a raw type name into a structured SQLType: the hooks first, then a
-// name written with its parts, then a list suffix, then the extra types and finally the
-// built-in types.
+// normalise resolves a raw type name into a structured SQLType, trying the hooks first,
+// then a name written with its parts, then a list suffix, then the extra types and
+// finally the built-in types.
 //
 // Takes name (string) which is the raw type name as written.
 // Takes modifiers (...int) which holds numeric modifiers such as precision and scale.
@@ -232,7 +192,7 @@ func (r *typeResolver) normalise(name string, modifiers ...int) sqlmodel.SQLType
 // It supports nested MAP, STRUCT and UNION types, modifiers, lists and fixed-size arrays.
 //
 // A type longer than maxWrittenTypeRunes is left unread. Its parse may read each token at
-// most writtenTypeReadsPerToken times; a parse that stops advancing past that panics with
+// most writtenTypeReadsPerToken times. A parse that stops advancing past that panics with
 // an interrupt carrying dialectkit.ErrWalkBudget, which dialectkit.Recover or the
 // caller's own guard turns back into the error.
 //
@@ -267,13 +227,7 @@ func (r *typeResolver) fromHooks(lowered string, modifiers []int) *sqlmodel.SQLT
 	if r == nil {
 		return nil
 	}
-	resolved, answered := dialectkit.FirstHookAnswer(r.hooks, func(hook func(string, []int) *sqlmodel.SQLType) *sqlmodel.SQLType {
-		return hook(lowered, modifiers)
-	})
-	if !answered {
-		return nil
-	}
-	return &resolved
+	return r.hooks.Resolve(lowered, modifiers)
 }
 
 // normaliseArrayType strips any trailing [] suffixes and resolves the element type
@@ -385,7 +339,7 @@ func lookupBuiltinType(lowered string, modifiers []int) sqlmodel.SQLType {
 
 // applyModifiers writes numeric modifier values onto a SQLType according to its category.
 // A precision or length must be at least one and a scale at least zero, and every value
-// must be within maxTypeModifierValue; out-of-range modifiers are ignored rather than
+// must be within maxTypeModifierValue, and out-of-range modifiers are ignored rather than
 // written into the catalogue.
 //
 // Takes sqlType (*sqlmodel.SQLType) which is mutated in place.
@@ -438,21 +392,6 @@ func assignScaleModifier(target **int, modifiers []int, index int) {
 		return
 	}
 	*target = new(value)
-}
-
-// promotionRank orders the integer types for promotion: by width, an unsigned type
-// ranking one step above the signed type of its width, so it promotes to the next wider
-// signed type.
-//
-// Takes sqlType (sqlmodel.SQLType) which is an integer type.
-//
-// Returns int which is the rank.
-func promotionRank(sqlType sqlmodel.SQLType) int {
-	rank := sqlType.Width * 2
-	if sqlType.Unsigned {
-		rank++
-	}
-	return rank
 }
 
 // newArrayType returns the DuckDB list type whose elements are element, named with the

@@ -20,20 +20,21 @@ package migrate_backend_duckdb
 
 import (
 	"seagull.sh/seagull/internal/migrate/sqlexec"
+	"seagull.sh/seagull/internal/migrate/sqlexec/providers/duckdb"
 	"seagull.sh/seagull/sdk/migrate"
 )
 
-// New returns the backend for DuckDB: $N placeholders, transactional migrations and
+// New returns the backend for DuckDB, with $N placeholders, transactional migrations and
 // whole-file seed execution.
 //
-// DuckDB's file access excludes other writing processes. Within a process, each executor
-// serialises its own lock holders.
+// DuckDB's file access excludes other writing processes. Within a process, runs take a
+// lease, which serialises them across executors.
 //
-// Takes options (...migrate.BackendOption) which set the namespace and history table;
+// Takes options (...migrate.BackendOption) which set the namespace and history table.
 // [migrate.LockLease] is the default, and [migrate.LockNone] is also supported.
 //
 // Returns migrate.Backend which is ready for [migrate.NewMigrator], [migrate.NewSeeder]
 // or [migrate.NewExecutor].
 func New(options ...migrate.BackendOption) migrate.Backend {
-	return sqlexec.DuckDB(options...)
+	return sqlexec.Builtin(duckdb.Spec, options...)
 }

@@ -18,15 +18,15 @@
 
 // Package dialect_registry builds the built-in dialects by name.
 //
-// It is the single string-keyed entry point to the dialects: the sgl command and
+// It is the single string-keyed entry point to the dialects. The sgl command and
 // embedders that read a dialect name from configuration call [New] with the name and a
-// plain-data [Options] value, and [Names] lists what New accepts: postgres, cockroachdb,
-// timescaledb, mysql, mariadb, sqlite, duckdb and clickhouse. Code that knows its dialect
-// at compile time calls the engine provider's own New instead, such as
-// dialect_engine_postgres.New, whose options set the same values.
+// plain-data [Options] value, and [Names] lists the names New accepts. These are
+// postgres, cockroachdb, timescaledb, mysql, mariadb, sqlite, duckdb and clickhouse. Code
+// that knows its dialect at compile time calls the engine provider's own New instead,
+// such as dialect_engine_postgres.New, whose options set the same values.
 //
 // New refuses a name it does not know with [ErrUnknownDialect], and an option that is out
-// of range or does not apply to the named dialect with [ErrInvalidOption]; [OptionErrors]
+// of range or does not apply to the named dialect with [ErrInvalidOption]. [OptionErrors]
 // lists each refused option. [DefaultMaxParseDepth] and [DefaultMaxTokensPerStatement]
 // are the parser limits a dialect keeps when none is set, and [MaxParseDepthCeiling] and
 // [MaxTokensPerStatementCeiling] the most either may be.

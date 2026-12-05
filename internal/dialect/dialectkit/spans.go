@@ -34,7 +34,7 @@ const (
 	notKeyword = "NOT"
 
 	// notOffset is how many tokens before a sole IN-list placeholder a NOT negating the list
-	// sits: NOT, IN and the opening parenthesis come between.
+	// sits, since NOT, IN and the opening parenthesis come between.
 	notOffset = 3
 )
 
@@ -56,7 +56,8 @@ type PlaceholderTokens[K comparable] struct {
 // placeholderNumbering numbers anonymous, named and numbered placeholders in source
 // order.
 //
-// Unnumbered placeholders take the next number; repeated names reuse their first number.
+// Unnumbered placeholders take the next number, and repeated names reuse their first
+// number.
 type placeholderNumbering struct {
 	// names holds the names already given a number.
 	names map[string]struct{}
@@ -92,8 +93,8 @@ func (numbering *placeholderNumbering) describe(span *ast.PlaceholderSpan, readi
 	}
 }
 
-// number returns the number of a numbered placeholder: its own, or the next one when it
-// was written without one.
+// number returns the number of a numbered placeholder, either its own or, when it was
+// written without one, the next one.
 //
 // Takes written (int) which is the number the placeholder writes, or zero.
 //
@@ -125,8 +126,8 @@ func TokenSpan[K comparable](first, last Token[K], statementStart int) ast.Span 
 //
 // Takes tokens ([]Token[K]) which are the statement's tokens.
 // Takes first (int) which is the index of the first token.
-// Takes end (int) which is one past the index of the last token; past the last token it
-// stops at the last token.
+// Takes end (int) which is one past the index of the last token, and past the last token
+// it stops at the last token.
 //
 // Returns start (int) which is the offset of the first token's first byte.
 // Returns stop (int) which is the offset one past the last token's last byte.
@@ -158,7 +159,7 @@ func TokenRangeSpan[K comparable](tokens []Token[K], first, end int) ast.Span {
 // RecordTokenRange records the tokens from first up to end as a clause of the top-level
 // statement, unless the statement's clause of that kind is recorded already.
 //
-// Takes recorder (*SpanRecorder) which records the statement's spans; nil records
+// Takes recorder (*SpanRecorder) which records the statement's spans, and nil records
 // nothing.
 // Takes field (SpanField) which names the clause.
 // Takes tokens ([]Token[K]) which are the statement's tokens.
@@ -174,7 +175,7 @@ func RecordTokenRange[K comparable](recorder *SpanRecorder, field SpanField, tok
 // first up to end as well, for a clause written in several parts, such as LIMIT and
 // OFFSET.
 //
-// Takes recorder (*SpanRecorder) which records the statement's spans; nil records
+// Takes recorder (*SpanRecorder) which records the statement's spans, and nil records
 // nothing.
 // Takes field (SpanField) which names the clause.
 // Takes tokens ([]Token[K]) which are the statement's tokens.
@@ -188,7 +189,7 @@ func ExtendTokenRange[K comparable](recorder *SpanRecorder, field SpanField, tok
 
 // TokenItemSpan returns the span of one select-list or RETURNING item.
 //
-// Takes recorder (*SpanRecorder) which records the statement's spans; nil gives spans
+// Takes recorder (*SpanRecorder) which records the statement's spans, and nil gives spans
 // that are zero.
 // Takes tokens ([]Token[K]) which are the statement's tokens.
 // Takes first (int) which is the index of the item's first token.
@@ -214,7 +215,7 @@ func TokenItemSpan[K comparable](recorder *SpanRecorder, tokens []Token[K], firs
 // RecordOrderByPlaceAt records, for the top-level statement, that its ORDER BY clause is
 // written, or would be, right after the token before position.
 //
-// Takes recorder (*SpanRecorder) which records the statement's spans; nil records
+// Takes recorder (*SpanRecorder) which records the statement's spans, and nil records
 // nothing.
 // Takes tokens ([]Token[K]) which are the statement's tokens.
 // Takes position (int) which is the index of the token the place comes before, such as a
@@ -230,7 +231,7 @@ func RecordOrderByPlaceAt[K comparable](recorder *SpanRecorder, tokens []Token[K
 // the tokens do not lie within it, it joins the tokens' raw text with single spaces.
 //
 // Takes source (string) which is the script the tokens were read from, or empty.
-// Takes tokens ([]Token[K]) which are the tokens; a parser whose stream ends in an
+// Takes tokens ([]Token[K]) which are the tokens, and a parser whose stream ends in an
 // end-of-input token passes the tokens before it.
 // Takes first (int) which is the index of the first token.
 // Takes end (int) which is one past the index of the last token.
@@ -315,7 +316,7 @@ func NumberPlaceholders(texts []string, placeholders dialect.Placeholders) []int
 	return numbers
 }
 
-// TerminatorSpan locates the terminator that ends a statement: the text after the
+// TerminatorSpan locates the terminator that ends a statement. That is the text after the
 // statement's last token, past any whitespace and comments, when it opens with the rules'
 // terminator.
 //

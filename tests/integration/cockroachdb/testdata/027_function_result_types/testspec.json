@@ -1,0 +1,4 @@
+{
+  "description": "Built-in functions read back as CockroachDB 26.4 returns them: log10 and ln of an integer as DECIMAL, show_trgm as a STRING array with no extension, length as an INT8, extract as a FLOAT8, div of integers as an INT8, bit_xor and bit_or as an INT8 and sum of an integer as a DECIMAL and of a FLOAT4 as a FLOAT8.",
+  "expectedDiagnostics": []
+}

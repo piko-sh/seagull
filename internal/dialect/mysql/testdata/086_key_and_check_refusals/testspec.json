@@ -1,4 +1,4 @@
 {
-  "description": "MySQL 9.7 refuses renaming a column a check reads, by RENAME COLUMN or CHANGE, and dropping one a check reads with another column (3959); declaring a primary key's column NULL, in CREATE TABLE or MODIFY (1171); and a key name the table holds already, from another index or a unique key (1061).",
-  "expectedDiagnosticCount": 10
+  "description": "MySQL 9.7 refuses renaming a column a check reads, by RENAME COLUMN or CHANGE, and dropping one a check reads with another column (3959); declaring a primary key's column NULL, in CREATE TABLE or MODIFY (1171); a key name the table holds already, from another index or a unique key, or that two unique keys or two foreign keys of one CREATE TABLE share (1061); and a check name the table holds already, or that two checks of one CREATE TABLE share (3822), though a check may share its name with a unique key.",
+  "expectedDiagnosticCount": 14
 }

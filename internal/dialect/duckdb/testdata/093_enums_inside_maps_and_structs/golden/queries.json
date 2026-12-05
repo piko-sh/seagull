@@ -7,6 +7,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "logs",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int4",
@@ -19,6 +26,13 @@
       {
         "Name": "moods",
         "Nullable": true,
+        "Origin": {
+          "Column": "moods",
+          "Table": {
+            "Name": "logs",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "map",
           "ElementType": {
@@ -44,6 +58,13 @@
       {
         "Name": "counts",
         "Nullable": true,
+        "Origin": {
+          "Column": "counts",
+          "Table": {
+            "Name": "logs",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "map",
           "ElementType": {
@@ -70,6 +91,13 @@
       {
         "Name": "entry",
         "Nullable": true,
+        "Origin": {
+          "Column": "entry",
+          "Table": {
+            "Name": "logs",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "struct",
           "EngineName": "struct",
@@ -104,6 +132,13 @@
       {
         "Name": "history",
         "Nullable": true,
+        "Origin": {
+          "Column": "history",
+          "Table": {
+            "Name": "logs",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "struct",
           "EngineName": "struct",
@@ -135,6 +170,13 @@
       {
         "Name": "entries",
         "Nullable": true,
+        "Origin": {
+          "Column": "entries",
+          "Table": {
+            "Name": "logs",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "array",
           "ElementType": {
@@ -166,6 +208,13 @@
       {
         "Name": "tagged",
         "Nullable": true,
+        "Origin": {
+          "Column": "tagged",
+          "Table": {
+            "Name": "logs",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "union",
           "EngineName": "union",
@@ -202,6 +251,13 @@
         "Kind": "none",
         "Name": "id",
         "Number": 1,
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "logs",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int4",
@@ -304,6 +360,13 @@
         "Kind": "none",
         "Name": "id",
         "Number": 1,
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "logs",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int4",
@@ -323,6 +386,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "logs",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int4",
@@ -421,6 +491,13 @@
         "Kind": "none",
         "Name": "id",
         "Number": 1,
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "logs",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int4",
@@ -503,6 +580,13 @@
         "Name": "moods",
         "Nullable": true,
         "Number": 1,
+        "Origin": {
+          "Column": "moods",
+          "Table": {
+            "Name": "logs",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "map",
           "ElementType": {
@@ -527,6 +611,13 @@
         "Kind": "none",
         "Name": "id",
         "Number": 2,
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "logs",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int4",
@@ -549,6 +640,13 @@
         "Name": "counts",
         "Nullable": true,
         "Number": 1,
+        "Origin": {
+          "Column": "counts",
+          "Table": {
+            "Name": "logs",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "map",
           "ElementType": {
@@ -574,6 +672,13 @@
         "Kind": "none",
         "Name": "id",
         "Number": 2,
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "logs",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int4",
@@ -596,6 +701,13 @@
         "Name": "entry",
         "Nullable": true,
         "Number": 1,
+        "Origin": {
+          "Column": "entry",
+          "Table": {
+            "Name": "logs",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "struct",
           "EngineName": "struct",
@@ -629,6 +741,13 @@
         "Kind": "none",
         "Name": "id",
         "Number": 2,
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "logs",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int4",
@@ -651,6 +770,13 @@
         "Name": "history",
         "Nullable": true,
         "Number": 1,
+        "Origin": {
+          "Column": "history",
+          "Table": {
+            "Name": "logs",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "struct",
           "EngineName": "struct",
@@ -681,6 +807,13 @@
         "Kind": "none",
         "Name": "id",
         "Number": 2,
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "logs",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int4",

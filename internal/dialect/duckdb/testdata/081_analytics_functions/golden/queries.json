@@ -7,6 +7,13 @@
     "OutputColumns": [
       {
         "Name": "station",
+        "Origin": {
+          "Column": "station",
+          "Table": {
+            "Name": "readings",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "varchar"
@@ -222,7 +229,9 @@
         "Name": "median_reading",
         "Nullable": true,
         "SQLType": {
-          "Category": "unknown"
+          "Category": "float",
+          "EngineName": "float8",
+          "Width": 64
         }
       },
       {
@@ -392,6 +401,10 @@
       }
     ],
     "ReadOnly": true,
+    "RowShape": {
+      "Grouped": true,
+      "ItemsShapeRows": true
+    },
     "SQL": "-- sgl.query(name: StationSummary, command: many)\nSELECT\n    station,\n    any_value(tally) AS any_tally,\n    arbitrary(reading) AS arbitrary_reading,\n    first(reading ORDER BY taken_at) AS opening_reading,\n    last(taken_at) AS last_taken_at,\n    arg_min(id, taken_at) AS earliest_id,\n    arg_max(station, reading) AS peak_station,\n    argmax(tally, reading) AS peak_tally,\n    min_by(price, reading) AS cheapest_price,\n    max_by(taken_on, tally) AS busiest_day,\n    arg_max(id, reading, 3) AS top_ids,\n    product(reading) AS reading_product,\n    fsum(reading) AS reading_total,\n    favg(reading) AS reading_average,\n    mean(price) AS mean_price,\n    kurtosis(reading) AS reading_kurtosis,\n    skewness(reading) AS reading_skewness,\n    entropy(tally) AS tally_entropy,\n    sem(reading) AS reading_error,\n    approx_count_distinct(id) AS distinct_ids,\n    approx_quantile(tally, 0.5) AS approximate_median_tally,\n    reservoir_quantile(reading, 0.9) AS sampled_reading,\n    quantile(tally, 0.5) AS median_tally,\n    quantile_cont(reading, 0.5) AS median_reading,\n    percentile_cont(0.5) WITHIN GROUP (ORDER BY reading) AS percentile_reading,\n    histogram(tally) AS tally_histogram,\n    approx_top_k(station, 2) AS frequent_stations,\n    corr(reading, tally) AS correlation,\n    covar_pop(reading, tally) AS population_covariance,\n    covar_samp(reading, tally) AS sample_covariance,\n    regr_slope(reading, tally) AS slope,\n    regr_intercept(reading, tally) AS intercept,\n    regr_r2(reading, tally) AS fit,\n    regr_count(reading, tally) AS fitted_rows,\n    count_if(valid) AS valid_readings,\n    count_star() AS readings,\n    group_concat(station, ',') AS stations,\n    listagg(station) AS listed_stations,\n    string_agg(tally, ',') AS tallies,\n    geomean(reading) AS geometric_mean,\n    weighted_avg(reading, tally) AS weighted_reading\nFROM readings\nGROUP BY station;",
     "Template": "SELECT\\n    ⟨c0:station⟩,\\n    ⟨c1 aliased:any_value(tally)⟩ AS any_tally,\\n    ⟨c2 aliased:arbitrary(reading)⟩ AS arbitrary_reading,\\n    ⟨c3 aliased:first(reading ORDER BY taken_at)⟩ AS opening_reading,\\n    ⟨c4 aliased:last(taken_at)⟩ AS last_taken_at,\\n    ⟨c5 aliased:arg_min(id, taken_at)⟩ AS earliest_id,\\n    ⟨c6 aliased:arg_max(station, reading)⟩ AS peak_station,\\n    ⟨c7 aliased:argmax(tally, reading)⟩ AS peak_tally,\\n    ⟨c8 aliased:min_by(price, reading)⟩ AS cheapest_price,\\n    ⟨c9 aliased:max_by(taken_on, tally)⟩ AS busiest_day,\\n    ⟨c10 aliased:arg_max(id, reading, 3)⟩ AS top_ids,\\n    ⟨c11 aliased:product(reading)⟩ AS reading_product,\\n    ⟨c12 aliased:fsum(reading)⟩ AS reading_total,\\n    ⟨c13 aliased:favg(reading)⟩ AS reading_average,\\n    ⟨c14 aliased:mean(price)⟩ AS mean_price,\\n    ⟨c15 aliased:kurtosis(reading)⟩ AS reading_kurtosis,\\n    ⟨c16 aliased:skewness(reading)⟩ AS reading_skewness,\\n    ⟨c17 aliased:entropy(tally)⟩ AS tally_entropy,\\n    ⟨c18 aliased:sem(reading)⟩ AS reading_error,\\n    ⟨c19 aliased:approx_count_distinct(id)⟩ AS distinct_ids,\\n    ⟨c20 aliased:approx_quantile(tally, 0.5)⟩ AS approximate_median_tally,\\n    ⟨c21 aliased:reservoir_quantile(reading, 0.9)⟩ AS sampled_reading,\\n    ⟨c22 aliased:quantile(tally, 0.5)⟩ AS median_tally,\\n    ⟨c23 aliased:quantile_cont(reading, 0.5)⟩ AS median_reading,\\n    ⟨c24 aliased:percentile_cont(0.5) WITHIN GROUP (ORDER BY reading)⟩ AS percentile_reading,\\n    ⟨c25 aliased:histogram(tally)⟩ AS tally_histogram,\\n    ⟨c26 aliased:approx_top_k(station, 2)⟩ AS frequent_stations,\\n    ⟨c27 aliased:corr(reading, tally)⟩ AS correlation,\\n    ⟨c28 aliased:covar_pop(reading, tally)⟩ AS population_covariance,\\n    ⟨c29 aliased:covar_samp(reading, tally)⟩ AS sample_covariance,\\n    ⟨c30 aliased:regr_slope(reading, tally)⟩ AS slope,\\n    ⟨c31 aliased:regr_intercept(reading, tally)⟩ AS intercept,\\n    ⟨c32 aliased:regr_r2(reading, tally)⟩ AS fit,\\n    ⟨c33 aliased:regr_count(reading, tally)⟩ AS fitted_rows,\\n    ⟨c34 aliased:count_if(valid)⟩ AS valid_readings,\\n    ⟨c35 aliased:count_star()⟩ AS readings,\\n    ⟨c36 aliased:group_concat(station, ',')⟩ AS stations,\\n    ⟨c37 aliased:listagg(station)⟩ AS listed_stations,\\n    ⟨c38 aliased:string_agg(tally, ',')⟩ AS tallies,\\n    ⟨c39 aliased:geomean(reading)⟩ AS geometric_mean,\\n    ⟨c40 aliased:weighted_avg(reading, tally)⟩ AS weighted_reading\\nFROM readings\\nGROUP BY station;"
   },
@@ -403,6 +416,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "readings",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int4",
@@ -568,9 +588,8 @@
         "Name": "taken_month_start",
         "SQLType": {
           "Category": "temporal",
-          "EngineName": "timestamptz",
-          "Temporal": "timestamp",
-          "TimeZone": true
+          "EngineName": "timestamp",
+          "Temporal": "timestamp"
         }
       },
       {
@@ -661,6 +680,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "readings",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int4",

@@ -21,13 +21,13 @@ package gogen
 import (
 	"go/ast"
 	"go/token"
-	"go/types"
 	"slices"
 	"strings"
 
 	"piko.sh/goastutil"
 
 	"seagull.sh/seagull/internal/gogen/goast"
+	"seagull.sh/seagull/internal/gomodel"
 	"seagull.sh/seagull/internal/sqlmodel"
 )
 
@@ -42,13 +42,13 @@ const (
 	slicePrefix = "[]"
 )
 
-// EnumHolding is how a Go type holds an enum type the package declares: in which shape,
-// whether through pointers, the key type of a map holding it, and the enum type's name.
-// The zero EnumHolding holds none.
+// EnumHolding is how a Go type holds an enum type the package declares, recording in
+// which shape, whether through pointers, the key type of a map holding it, and the enum
+// type's name. The zero EnumHolding holds none.
 type EnumHolding struct {
 	// Key is the key type of a map whose values are the enum type, for EnumMap, and nil
 	// otherwise.
-	Key *sqlmodel.GoType
+	Key *gomodel.GoType
 
 	// Name is the enum type's name, the first one the Go type holds when it holds more.
 	Name string
@@ -87,8 +87,8 @@ const (
 )
 
 // Strings returns an expression converting a value held as the holding says to Go's own
-// string of the same shape: string(value), (*string)(value) or, for a slice or a map, a
-// call of its conversion helper, such as sglConvertStrings[string](value).
+// string of the same shape, such as string(value), (*string)(value) or, for a slice or a
+// map, a call of its conversion helper, such as sglConvertStrings[string](value).
 //
 // Takes value (ast.Expr) which reads the value.
 // Takes vocabulary (Vocabulary) which names the conversion helpers.
@@ -99,8 +99,8 @@ func (h EnumHolding) Strings(value ast.Expr, vocabulary Vocabulary) ast.Expr {
 }
 
 // FromStrings returns an expression converting Go's own string of the holding's shape to
-// the enum type: Name(value), (*Name)(value) or, for a slice or a map, a call of its
-// conversion helper, such as sglConvertStrings[Name](value).
+// the enum type, such as Name(value), (*Name)(value) or, for a slice or a map, a call of
+// its conversion helper, such as sglConvertStrings[Name](value).
 //
 // Takes value (ast.Expr) which reads the strings.
 // Takes vocabulary (Vocabulary) which names the conversion helpers.
@@ -110,8 +110,8 @@ func (h EnumHolding) FromStrings(value ast.Expr, vocabulary Vocabulary) ast.Expr
 	return h.convert(value, h.Name, vocabulary)
 }
 
-// StringType returns Go's own string type in the holding's shape: string, *string,
-// []string, []*string or a map from the key type to string.
+// StringType returns Go's own string type in the holding's shape, such as string,
+// *string, []string, []*string or a map from the key type to string.
 //
 // Takes imports (*goast.ImportTracker) which collects the import a map's key type needs.
 //
@@ -122,7 +122,7 @@ func (h EnumHolding) StringType(imports *goast.ImportTracker) ast.Expr {
 		text = &ast.StarExpr{X: text}
 	}
 	if h.Null {
-		return &ast.IndexExpr{X: goastutil.CachedIdent(sqlmodel.NullTypeName), Index: text}
+		return &ast.IndexExpr{X: goastutil.CachedIdent(gomodel.NullTypeName), Index: text}
 	}
 	switch h.Shape {
 	case EnumSlice:
@@ -153,7 +153,7 @@ func (h EnumHolding) convert(value ast.Expr, target string, vocabulary Vocabular
 	case h.Pointer:
 		return goastutil.CallExpr(&ast.ParenExpr{X: &ast.StarExpr{X: goastutil.CachedIdent(target)}}, value)
 	case h.Null:
-		return goastutil.CompositeLit(&ast.IndexExpr{X: goastutil.CachedIdent(sqlmodel.NullTypeName), Index: goastutil.CachedIdent(target)},
+		return goastutil.CompositeLit(&ast.IndexExpr{X: goastutil.CachedIdent(gomodel.NullTypeName), Index: goastutil.CachedIdent(target)},
 			goastutil.KeyValueIdent(goast.FieldNullValue, goastutil.CallExpr(goastutil.CachedIdent(target), goastutil.SelectorExprFrom(value, goast.FieldNullValue))),
 			goastutil.KeyValueIdent(goast.FieldNullValid, goastutil.SelectorExprFrom(value, goast.FieldNullValid)))
 	default:
@@ -190,7 +190,7 @@ type enumFound struct {
 // enumWalk finds the places a Go type holds the enum types a package declares.
 type enumWalk struct {
 	// resolver maps the fields of a struct type the package declares to their Go types.
-	resolver sqlmodel.GoTypeResolver
+	resolver gomodel.GoTypeResolver
 
 	// found holds the places found so far.
 	found []enumFound
@@ -202,14 +202,14 @@ type enumWalk struct {
 // holds none.
 //
 // Takes sqlType (sqlmodel.SQLType) which is the part's SQL type.
-// Takes goType (sqlmodel.GoType) which is the part's Go type.
+// Takes goType (gomodel.GoType) which is the part's Go type.
 // Takes path ([]enumStep) which holds the steps to the part.
 // Takes depth (int) which is the depth of the part.
-func (w *enumWalk) visit(sqlType sqlmodel.SQLType, goType sqlmodel.GoType, path []enumStep, depth int) {
+func (w *enumWalk) visit(sqlType sqlmodel.SQLType, goType gomodel.GoType, path []enumStep, depth int) {
 	if depth >= sqlmodel.MaxTypeDepth {
 		return
 	}
-	if sqlmodel.IsNullValue(goType) {
+	if gomodel.IsNullValue(goType) {
 		path = slices.Concat(path, []enumStep{stepNull})
 		goType = goType.Composite.Arguments[0]
 	}
@@ -237,10 +237,10 @@ func (w *enumWalk) visit(sqlType sqlmodel.SQLType, goType sqlmodel.GoType, path 
 // declares, when its Go type is a slice of their Go type.
 //
 // Takes sqlType (sqlmodel.SQLType) which is the array's SQL type.
-// Takes goType (sqlmodel.GoType) which is its Go type, without a pointer.
+// Takes goType (gomodel.GoType) which is its Go type, without a pointer.
 // Takes path ([]enumStep) which holds the steps to the array.
 // Takes depth (int) which is the depth of the array.
-func (w *enumWalk) visitArray(sqlType sqlmodel.SQLType, goType sqlmodel.GoType, path []enumStep, depth int) {
+func (w *enumWalk) visitArray(sqlType sqlmodel.SQLType, goType gomodel.GoType, path []enumStep, depth int) {
 	element, isSlice := strings.CutPrefix(goType.Name, slicePrefix)
 	if sqlType.ElementType == nil || !isSlice {
 		return
@@ -253,17 +253,16 @@ func (w *enumWalk) visitArray(sqlType sqlmodel.SQLType, goType sqlmodel.GoType, 
 // declares, when its Go type is a map of their Go types.
 //
 // Takes sqlType (sqlmodel.SQLType) which is the map's SQL type.
-// Takes goType (sqlmodel.GoType) which is its Go type, without a pointer.
+// Takes goType (gomodel.GoType) which is its Go type, without a pointer.
 // Takes path ([]enumStep) which holds the steps to the map.
 // Takes depth (int) which is the depth of the map.
-func (w *enumWalk) visitMap(sqlType sqlmodel.SQLType, goType sqlmodel.GoType, path []enumStep, depth int) {
-	composite := goType.Composite
-	if composite == nil || composite.Kind != sqlmodel.GoCompositeMap || goType.Name != "" ||
-		composite.Key == nil || composite.Value == nil || sqlType.KeyType == nil || sqlType.ElementType == nil {
+func (w *enumWalk) visitMap(sqlType sqlmodel.SQLType, goType gomodel.GoType, path []enumStep, depth int) {
+	if goType.Composite == nil || goType.Composite.Kind != gomodel.GoCompositeMap || goType.Name != "" ||
+		goType.Composite.Key == nil || goType.Composite.Value == nil || sqlType.KeyType == nil || sqlType.ElementType == nil {
 		return
 	}
-	w.visit(*sqlType.KeyType, *composite.Key, slices.Concat(path, []enumStep{stepMapKey}), depth+1)
-	w.visit(*sqlType.ElementType, *composite.Value, slices.Concat(path, []enumStep{stepMapValue}), depth+1)
+	w.visit(*sqlType.KeyType, *goType.Composite.Key, slices.Concat(path, []enumStep{stepMapKey}), depth+1)
+	w.visit(*sqlType.ElementType, *goType.Composite.Value, slices.Concat(path, []enumStep{stepMapValue}), depth+1)
 }
 
 // visitStruct records the places a struct's fields hold an enum type the package
@@ -271,14 +270,14 @@ func (w *enumWalk) visitMap(sqlType sqlmodel.SQLType, goType sqlmodel.GoType, pa
 // declares for it, whose fields map as the resolver maps them.
 //
 // Takes sqlType (sqlmodel.SQLType) which is the struct's SQL type.
-// Takes goType (sqlmodel.GoType) which is its Go type, without a pointer.
+// Takes goType (gomodel.GoType) which is its Go type, without a pointer.
 // Takes path ([]enumStep) which holds the steps to the struct.
 // Takes depth (int) which is the depth of the struct.
-func (w *enumWalk) visitStruct(sqlType sqlmodel.SQLType, goType sqlmodel.GoType, path []enumStep, depth int) {
+func (w *enumWalk) visitStruct(sqlType sqlmodel.SQLType, goType gomodel.GoType, path []enumStep, depth int) {
 	fieldPath := slices.Concat(path, []enumStep{stepField})
 	composite := goType.Composite
 	switch {
-	case composite != nil && composite.Kind == sqlmodel.GoCompositeStruct && goType.Name == "" &&
+	case composite != nil && composite.Kind == gomodel.GoCompositeStruct && goType.Name == "" &&
 		len(composite.Fields) == len(sqlType.StructFields):
 		for index := range sqlType.StructFields {
 			w.visit(sqlType.StructFields[index].SQLType, composite.Fields[index].Type, fieldPath, depth+1)
@@ -286,7 +285,7 @@ func (w *enumWalk) visitStruct(sqlType sqlmodel.SQLType, goType sqlmodel.GoType,
 	case packageType(goType):
 		for index := range sqlType.StructFields {
 			field := sqlType.StructFields[index].SQLType
-			w.visit(field, sqlmodel.NullAsPointer(w.resolver.Resolve(field, field.Nullable)), fieldPath, depth+1)
+			w.visit(field, gomodel.NullAsPointer(w.resolver.Resolve(field, field.Nullable)), fieldPath, depth+1)
 		}
 	default:
 	}
@@ -294,12 +293,12 @@ func (w *enumWalk) visitStruct(sqlType sqlmodel.SQLType, goType sqlmodel.GoType,
 
 // holding returns how the Go type holds the enum types found in it.
 //
-// Takes resolved (sqlmodel.GoType) which is the Go type walked, whose key type a map of
+// Takes resolved (gomodel.GoType) which is the Go type walked, whose key type a map of
 // enum values keeps.
 //
 // Returns EnumHolding which describes the holding, or the zero EnumHolding when no enum
 // type was found.
-func (w *enumWalk) holding(resolved sqlmodel.GoType) EnumHolding {
+func (w *enumWalk) holding(resolved gomodel.GoType) EnumHolding {
 	if len(w.found) == 0 {
 		return EnumHolding{}
 	}
@@ -338,12 +337,12 @@ func (w *enumWalk) holding(resolved sqlmodel.GoType) EnumHolding {
 // Takes sqlType (sqlmodel.SQLType) which is the value's SQL type.
 // Takes nullable (bool) which reports a nullable value.
 // Takes slice (bool) which reports a slice of such values, as a slice parameter is.
-// Takes override (*sqlmodel.GoType) which is the value's Go type override, or nil.
-// Takes resolver (sqlmodel.GoTypeResolver) which maps SQL types to Go types.
+// Takes override (*gomodel.GoType) which is the value's Go type override, or nil.
+// Takes resolver (gomodel.GoTypeResolver) which maps SQL types to Go types.
 //
 // Returns EnumHolding which says how the value holds the enum type, or the zero
 // EnumHolding when it holds none.
-func HeldEnum(sqlType sqlmodel.SQLType, nullable, slice bool, override *sqlmodel.GoType, resolver sqlmodel.GoTypeResolver) EnumHolding {
+func HeldEnum(sqlType sqlmodel.SQLType, nullable, slice bool, override *gomodel.GoType, resolver gomodel.GoTypeResolver) EnumHolding {
 	if override != nil || resolver == nil {
 		return EnumHolding{}
 	}
@@ -358,14 +357,14 @@ func HeldEnum(sqlType sqlmodel.SQLType, nullable, slice bool, override *sqlmodel
 }
 
 // packageType reports whether a Go type, without a pointer, names a type of the generated
-// package: a bare identifier that is not one of Go's predeclared types.
+// package. Such a type is a bare identifier that is not one of Go's predeclared types.
 //
-// Takes goType (sqlmodel.GoType) which is the Go type.
+// Takes goType (gomodel.GoType) which is the Go type.
 //
 // Returns bool which is true for a type the package declares.
-func packageType(goType sqlmodel.GoType) bool {
+func packageType(goType gomodel.GoType) bool {
 	if goType.Package != "" || goType.Composite != nil || !token.IsIdentifier(goType.Name) {
 		return false
 	}
-	return types.Universe.Lookup(goType.Name) == nil
+	return !goastutil.IsGoPredeclared(goType.Name)
 }

@@ -45,11 +45,7 @@ func run() error {
 	defer conn.Close()
 
 	ctx := context.Background()
-	_, err = conn.ExecContext(ctx, `CREATE TABLE crews (
-		id    INTEGER PRIMARY KEY,
-		names VARCHAR[],
-		ranks INTEGER[] NOT NULL
-	)`)
+	err = applyCaseMigrations(ctx, conn)
 	if err != nil {
 		return err
 	}

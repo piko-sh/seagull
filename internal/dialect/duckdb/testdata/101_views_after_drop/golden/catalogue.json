@@ -62,6 +62,13 @@
                 "Category": "integer",
                 "EngineName": "int4",
                 "Width": 32
+              },
+              "Source": {
+                "Column": "id",
+                "Table": {
+                  "Name": "src",
+                  "Schema": "main"
+                }
               }
             },
             {
@@ -75,6 +82,13 @@
               "SQLType": {
                 "Category": "text",
                 "EngineName": "varchar"
+              },
+              "Source": {
+                "Column": "label",
+                "Table": {
+                  "Name": "src",
+                  "Schema": "main"
+                }
               }
             }
           ],

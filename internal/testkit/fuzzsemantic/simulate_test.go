@@ -22,6 +22,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"seagull.sh/seagull/internal/testkit/engineprofile"
 )
 
 type fault string
@@ -69,31 +71,30 @@ func simulate(c Case, mistake fault) []Observation {
 }
 
 func simulateCall(c *Case, current Call, mistake fault) ([][]Cell, int64) {
-	label := current.Label
 	switch {
-	case strings.HasPrefix(label, labelBuilderPage):
-		offset, _ := strconv.Atoi(strings.TrimPrefix(label, labelBuilderPage))
+	case strings.HasPrefix(current.Label, labelBuilderPage):
+		offset, _ := strconv.Atoi(strings.TrimPrefix(current.Label, labelBuilderPage))
 		limit := c.PageSize
 		if mistake == faultLimitIgnored {
 			limit = len(c.Items)
 		}
 		return page(simulateOrdered(c, c.Descending, mistake), limit, offset), 0
-	case strings.HasPrefix(label, labelPage):
-		offset, _ := strconv.Atoi(strings.TrimPrefix(label, labelPage))
+	case strings.HasPrefix(current.Label, labelPage):
+		offset, _ := strconv.Atoi(strings.TrimPrefix(current.Label, labelPage))
 		if mistake == faultOffsetShift {
 			offset++
 		}
 		return page(simulateOrdered(c, false, faultNone), c.PageSize, offset), 0
 	}
-	switch label {
+	switch current.Label {
 	case labelWhere, labelNot, labelNull, labelAll, labelStaticWhere:
-		return simulatePartition(c, label, mistake), 0
+		return simulatePartition(c, current.Label, mistake), 0
 	case labelAggregateWhere, labelAggregateNot, labelAggregateNull, labelAggregateAll:
-		return [][]Cell{simulateAggregate(c, label, mistake)}, 0
+		return [][]Cell{simulateAggregate(c, current.Label, mistake)}, 0
 	case labelCommonCount, labelDerivedCount:
-		partition := map[string]string{labelCommonCount: labelWhere, labelDerivedCount: labelNot}[label]
+		partition := map[string]string{labelCommonCount: labelWhere, labelDerivedCount: labelNot}[current.Label]
 		count := len(simulatePartition(c, partition, faultNone))
-		if mistake == faultCommonCount && label == labelCommonCount && count > 0 {
+		if mistake == faultCommonCount && current.Label == labelCommonCount && count > 0 {
 			count--
 		}
 		return [][]Cell{{count64(count)}}, 0
@@ -102,11 +103,11 @@ func simulateCall(c *Case, current Call, mistake fault) ([][]Cell, int64) {
 	case labelGroupSum:
 		return simulateGroups(c, mistake), 0
 	case labelWindowFull, labelWindowFiltered:
-		return simulateWindowBuilder(c, label == labelWindowFiltered, mistake), 0
+		return simulateWindowBuilder(c, current.Label == labelWindowFiltered, mistake), 0
 	case labelLimitFull, labelLimitWhere, labelLimitByFull, labelLimitByWhere:
-		return simulateLimited(c, label, mistake), 0
+		return simulateLimited(c, current.Label, mistake), 0
 	case labelLimitCount, labelLimitByCount:
-		read := map[string]string{labelLimitCount: labelLimitWhere, labelLimitByCount: labelLimitByWhere}[label]
+		read := map[string]string{labelLimitCount: labelLimitWhere, labelLimitByCount: labelLimitByWhere}[current.Label]
 		return nil, int64(len(simulateLimited(c, read, mistake)))
 	case labelBuilderFull:
 		return simulateOrdered(c, c.Descending, mistake), 0
@@ -131,7 +132,7 @@ func simulateCall(c *Case, current Call, mistake fault) ([][]Cell, int64) {
 		}
 		return rows, 0
 	}
-	return simulateJoinOrCompound(c, label, mistake), 0
+	return simulateJoinOrCompound(c, current.Label, mistake), 0
 }
 
 func simulateTruth(c *Case, item Item, mistake fault) truth {
@@ -476,14 +477,19 @@ func simulateCompound(c *Case, label string, mistake fault) [][]Cell {
 		}
 		return distinct(slices.Concat(items, peers))
 	case labelIntersect, labelExcept:
-		if c.Engine == engineClickHouse {
+		if c.Engine == engineprofile.ClickHouse {
 			source := items
 			if mistake == faultBareSetDistinct {
 				source = distinct(items)
 			}
+			remaining := slices.Clone(peers)
 			var rows [][]Cell
 			for _, row := range source {
-				if contains(peers, row) == (label == labelIntersect) {
+				index := slices.IndexFunc(remaining, func(other []Cell) bool { return rowKey(other) == rowKey(row) })
+				if index >= 0 {
+					remaining = slices.Delete(remaining, index, index+1)
+				}
+				if (index >= 0) == (label == labelIntersect) {
 					rows = append(rows, row)
 				}
 			}

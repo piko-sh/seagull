@@ -57,43 +57,29 @@ answer says only what panicked.
 | `format(request)`   | `{source, error}` for `{source, dialect, canonical, prefixes}`   |
 | `starter(dialect)`  | `{files: {path: content}}`, what `sgl init` writes               |
 
-A generate request is `{"v": 1, "files": {path: content}, "override": {...}}`.
-Requests are limited to 64 files, 256 KiB each, 1 MiB in all and 1,000 analysed queries.
-The bridge measures each argument before copying it into Go and refuses a generate
-request longer than 2 MiB + 64 KiB of JSON, a format request longer than 512 KiB + 64 KiB,
-and a code or dialect name longer than 256 bytes, as a failure of the request rather
-than an internal one. A format request's source may be at most 256 KiB with at most 16
-prefixes, and its dialect, canonical prefix and each prefix at most 64 characters. An
-override's `structTags`, `packageNames` and `searchPath` may hold at most 64 entries
-each, and each of its strings at most 256 characters. Parser limits that `sgl.yaml`
-raises (`dialect_options.max_parse_depth`, `max_tokens_per_statement` and
-`max_type_parse_depth`) are lowered to the dialects' defaults of 256, 100,000 and 64,
-with a warning in `config.warnings`. `sgl.yaml` is read when present, and only its first
-database is generated; without it the project uses `sgl`'s defaults (SQLite,
-`db/migrations`, `db/queries`, package `store`, `database/sql`).
+Call `generate` with protocol version 2 and a map of project paths to file contents.
+Optional `settings` override the first database's `dialect`, `go` and `dialect_options`
+using their `sgl.yaml` names.
 
-The browser builds schemas from migrations. A configured `schema_from` is ignored with
-a warning. By default an error-severity query diagnostic stops code generation;
-`override.skipFailingQueries: true` enables partial generation, matching the CLI policy.
+```json
+{"v": 2, "files": {"db/queries/tasks.sql": "..."}, "settings": {"go": {"prepared": true}}}
+```
 
-Non-empty string overrides replace configured strings; an empty string leaves the value
-unchanged. Omitted booleans leave settings unchanged, while explicit `false` replaces
-them. Supplied maps and lists replace the whole value. The response's `config` shows the
-resolved settings:
+The playground reads migrations or a project-relative `schema_path`. Set
+`skip_failing_queries` to `true` to generate valid queries when others fail.
+The bridge enforces these input limits:
 
-| Override field | Replaces |
+| Limit | Maximum |
 |---|---|
-| `dialect`, `driver`, `prepared` | the dialect, `go.driver` and `go.prepared` |
-| `skipFailingQueries` | Enables partial generation; there is no matching `sgl.yaml` key. |
-| `groupByUseNulls`, `ansiQuotes`, `searchPath` | The matching `dialect_options` fields, when supported by the selected dialect. |
-| `nonNullElements`, `keepStars`, `emptySlices`, `docComments`, `reuseModels`, `wrapErrors` | `go.types.non_null_elements`, `go.keep_stars`, `go.empty_slices`, `go.doc_comments`, `go.reuse_models` and `go.wrap_errors` |
-| `interface`, `interfaceName` | `go.interface.enabled` and `go.interface.name` |
-| `jsonCase`, `jsonOmitEmpty`, `jsonOmit` | `go.json_tags.case`, `omitempty` and `omit` |
-| `structTags`, `packageNames` | `go.struct_tags` and `go.types.package_names`, whole |
-
-An unsupported dialect override is omitted with a warning in `config.warnings`.
-Invalid settings, such as an unknown `jsonCase`, fail the request with a reason in
-`error`. Custom CLI registrations are not available in this runtime.
+| Source files | 64 files, 256 KiB per file, 1 MiB total |
+| Analysed queries | 1,000 |
+| Encoded generate request | 2 MiB + 64 KiB |
+| Encoded format request | 512 KiB + 64 KiB |
+| Format source | 256 KiB |
+| Format prefixes | 16 prefixes |
+| Format dialect, canonical prefix and each prefix | 64 characters each |
+| Code or dialect name passed to the bridge | 256 bytes |
+| Settings | 64 entries per object or list, 256 characters per string, 16 nesting levels |
 
 For partial generation, the response sets `partial` and marks rejected queries `skipped`.
 

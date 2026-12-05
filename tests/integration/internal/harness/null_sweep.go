@@ -37,6 +37,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"seagull.sh/seagull"
+	"seagull.sh/seagull/internal/testkit/engineprofile"
 	"seagull.sh/seagull/sdk/dialect"
 	"seagull.sh/seagull/sdk/emit"
 	"seagull.sh/seagull/sdk/emit/emit_kit"
@@ -46,15 +47,13 @@ import (
 const (
 	// nullSweepRowLimit bounds the rows the sweep reads from one query.
 	nullSweepRowLimit = 64
-
-	// nullSweepDeadline bounds one golden case, with its migrations, rows and queries.
-	nullSweepDeadline = 30 * time.Second
 )
 
 // nullSweepReport counts what a NULL saturation sweep reached, so a run that reached
 // nothing is not mistaken for one that found nothing.
 type nullSweepReport struct {
-	// Skipped lists the cases Seagull could not analyse, so they reached nothing.
+	// Skipped lists the cases Seagull could not analyse or that name another server release,
+	// so they reached nothing.
 	Skipped []string
 
 	// QueryErrors lists the queries and migrations Seagull accepted silently and the engine
@@ -87,7 +86,9 @@ type nullSweepReport struct {
 //
 // A case whose migrations the engine refuses is skipped and counted, and a query the
 // engine refuses is listed in the report rather than failed, since a golden case may use
-// a feature of another version of the engine. The sweep fails when it ran no query.
+// a feature of another version of the engine. A case whose serverVersion names a release
+// other than the one the suite's dialect assumes is skipped and counted too. The sweep
+// fails when it ran no query.
 //
 // Takes t (*testing.T) which reports nullability violations.
 // Takes suite (FuzzSuite) which supplies the dialect and isolated databases.
@@ -128,12 +129,20 @@ func CheckGoldenNullSweep(t *testing.T, suite FuzzSuite, testdata string) {
 // Takes directory (string) which is the case.
 // Takes report (*nullSweepReport) which receives the counts.
 func sweepCase(t *testing.T, suite FuzzSuite, directory string, report *nullSweepReport) {
-	ctx, cancel := context.WithTimeoutCause(t.Context(), scaled(nullSweepDeadline), errFuzzInputDeadline)
+	if reason := otherServerRelease(t, directory, suite.Dialect); reason != "" {
+		report.Skipped = append(report.Skipped, reason)
+		return
+	}
+	ctx, cancel := withBudget(t.Context(), BudgetNullSweep, errFuzzInputDeadline)
 	defer cancel()
 	files := caseFiles(t, directory)
 	generator, err := seagull.New(suite.Dialect(), seagull.WithSkipFailingQueries())
 	require.NoError(t, err)
-	details, err := generator.GenerateDetailed(ctx, seagull.Input{Package: "sweep", PackagePath: "", Queries: nil, Migrations: files, MigrationDir: "migrations", QueryDir: "queries"})
+	details, err := generator.GenerateDetailed(ctx, seagull.Input{
+		AnalysisInput: seagull.AnalysisInput{Queries: nil, Migrations: files, MigrationDir: "migrations", QueryDir: "queries"},
+		Package:       "sweep",
+		PackagePath:   "",
+	})
 	if err != nil || details.Catalogue == nil || details.Report == nil {
 		report.Skipped = append(report.Skipped, fmt.Sprintf("%s: Seagull did not analyse the case: %v", filepath.Base(directory), err))
 		return
@@ -195,7 +204,7 @@ func flaggedQueries(queries []*emit.AnalysedQuery, diagnostics []seagull.SourceE
 // Takes engine (string) which names the engine. Only ClickHouse is cleaned.
 func dropCreatedServerFunctions(t *testing.T, database *sql.DB, engine string) {
 	t.Helper()
-	if engine != engineClickHouse {
+	if engine != engineprofile.ClickHouse {
 		return
 	}
 	before, err := userDefinedFunctions(t.Context(), database)
@@ -355,9 +364,7 @@ func sweepInsert(engine string, table *dialect.Table, row int, saturated bool) (
 // Takes report (*nullSweepReport) which receives the counts.
 func sweepQuery(ctx context.Context, t *testing.T, database *sql.DB, suite FuzzSuite, name string, query *emit.AnalysedQuery, report *nullSweepReport) {
 	t.Helper()
-	info := suite.Dialect().Info()
-	rendered, err := emit_kit.Render(query.Template, &emit_kit.Renderer{Query: query, Quote: info.IdentifierQuote, Lists: info.Lists,
-		Form: emit_kit.ExecutionForm(&info, query), Placeholders: info.Placeholders, ListMode: emit_kit.ListExpand, KeepStars: true, WrapColumn: nil, Prefix: "", Omit: 0})
+	rendered, err := suite.renderSQL(query, query.Template)
 	if err != nil {
 		report.QueryErrors = append(report.QueryErrors, fmt.Sprintf("%s/%s: rendering: %v", name, query.Name, err))
 		return
@@ -487,7 +494,7 @@ func sweepLiteral(engine string, sqlType dialect.SQLType, row int) (string, bool
 	case dialect.TypeCategoryJSON:
 		return "'{}'", true
 	case dialect.TypeCategoryBinary:
-		if isPostgresFamily(engine) {
+		if engineprofile.InFamily(engine, engineprofile.Postgres) {
 			return "'\\x00'", true
 		}
 		return "X'00'", true
@@ -519,7 +526,7 @@ func sweepLiteral(engine string, sqlType dialect.SQLType, row int) (string, bool
 //
 // Returns string which is the quoted identifier.
 func quoteSweepName(engine, name string) string {
-	if engine == engineMySQL || engine == engineMariaDB || engine == engineClickHouse {
+	if engine == engineprofile.MySQL || engine == engineprofile.MariaDB || engine == engineprofile.ClickHouse {
 		return "`" + strings.ReplaceAll(name, "`", "``") + "`"
 	}
 	return `"` + strings.ReplaceAll(name, `"`, `""`) + `"`

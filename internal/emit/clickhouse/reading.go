@@ -19,25 +19,20 @@
 package clickhouse
 
 import (
-	"embed"
 	"fmt"
-	"go/ast"
+	"seagull.sh/seagull/internal/emit/emitkit"
 	"strings"
-
-	"piko.sh/goastutil"
 
 	"seagull.sh/seagull/internal/diag"
 	"seagull.sh/seagull/internal/emit"
 	"seagull.sh/seagull/internal/emit/internal/chvalues"
 	"seagull.sh/seagull/internal/gogen"
 	"seagull.sh/seagull/internal/gogen/helpers"
+	"seagull.sh/seagull/internal/gomodel"
 	"seagull.sh/seagull/internal/sqlmodel"
 )
 
 const (
-	// compositesFile is the generated file holding the converting scan adapter.
-	compositesFile = "clickhouse_composites.go"
-
 	// compositesSource is the path of the adapter's source among the embedded sources.
 	compositesSource = "internal/source/native_composites.go"
 
@@ -71,41 +66,6 @@ const (
 	placeField
 )
 
-var (
-	// compositeHelpers lists the helper-prefix suffixes of the identifiers the adapter's
-	// file declares, so the emitter can reserve them.
-	compositeHelpers = []string{
-		suffixScanNativeComposite, suffixReadNativeColumn, "NativeCompositeScanner", "ReadNativeValue", "ReadNativeShape", "ReadNativeAddress",
-		"ReadNativeStruct", "NativeField", "NativeTagName", "ReadNativeText", "NativeText", "NativeNull",
-	}
-
-	// documentHelpers lists the helper-prefix suffixes of the identifiers the adapter's file
-	// declares for a package reading JSON documents.
-	documentHelpers = []string{"ReadNativeDocuments"}
-
-	// entriesHelpers lists the helper-prefix suffixes of the identifiers the adapter's file
-	// declares for a package reading a Map column whose values are JSON documents.
-	entriesHelpers = []string{suffixNativeEntries, "ReadNativeEntries"}
-
-	// compositeSources holds the adapter's source.
-	//
-	//go:embed internal/source/native_composites.go
-	compositeSources embed.FS
-
-	// preparedComposites caches the native composite scan helper template.
-	preparedComposites = helpers.NewSources(compositeSources, "internal/source")
-)
-
-var (
-	_ gogen.ColumnReader = (*nativeDriver)(nil)
-
-	_ gogen.ColumnConverter = (*nativeDriver)(nil)
-
-	_ gogen.RawConverter = (*nativeDriver)(nil)
-
-	_ gogen.OverrideReader = (*nativeDriver)(nil)
-)
-
 // valuePlace is where a value sits in a column the native driver reads, which decides
 // whether the driver hands it in a Go type of its own.
 type valuePlace uint8
@@ -122,7 +82,7 @@ type compositeParts struct {
 	entries bool
 }
 
-// ColumnReading selects how native ClickHouse values reach generated Go types.
+// columnReading selects how native ClickHouse values reach generated Go types.
 //
 // Values needing conversion use a scan adapter, as do a JSON document and a value of
 // unknown type, such as a Dynamic, which the driver scans into no interface value. When
@@ -132,7 +92,7 @@ type compositeParts struct {
 // Takes sqlType (sqlmodel.SQLType) which is the column's SQL type.
 //
 // Returns gogen.ColumnReading which says how the column is read.
-func (*nativeDriver) ColumnReading(sqlType sqlmodel.SQLType) gogen.ColumnReading {
+func columnReading(sqlType sqlmodel.SQLType) gogen.ColumnReading {
 	switch {
 	case sqlType.Category == sqlmodel.TypeCategoryJSON, sqlType.Category == sqlmodel.TypeCategoryUnknown:
 		return gogen.ColumnReadAdapted
@@ -152,51 +112,28 @@ func (*nativeDriver) ColumnReading(sqlType sqlmodel.SQLType) gogen.ColumnReading
 	}
 }
 
-// RawType returns the native driver's Go type for a column read before conversion.
+// rawType selects the native scan destination before conversion.
 //
-// Named tuples use maps keyed by element name; unnamed tuples use []any. Maps of
-// documents use entry-based reading.
+// Named tuples use maps keyed by element name. Unnamed tuples use []any. Maps containing
+// JSON use an entry reader.
 //
 // Takes sqlType (sqlmodel.SQLType) which is the column's SQL type, a Map of JSON
 // documents or a tuple.
 //
-// Returns sqlmodel.GoType which is the raw local's Go type.
-func (n *nativeDriver) RawType(sqlType sqlmodel.SQLType) sqlmodel.GoType {
-	anything := sqlmodel.GoType{Composite: nil, Package: "", Name: "any"}
+// Returns gomodel.GoType which is the raw local's Go type.
+func (n *nativeDriver) rawType(sqlType sqlmodel.SQLType) gomodel.GoType {
+	anything := gomodel.GoType{Composite: nil, Package: "", Name: "any"}
 	switch {
 	case chvalues.MapsJSON(&sqlType):
-		return sqlmodel.GoType{Composite: nil, Package: "", Name: n.vocabulary.Helper(suffixNativeEntries)}
+		return gomodel.GoType{Composite: nil, Package: "", Name: n.vocabulary.Helper(suffixNativeEntries)}
 	case !isNamedTuple(&sqlType):
-		return sqlmodel.GoType{Composite: nil, Package: "", Name: strings.Repeat("[]", unnamedDocumentTuples(&sqlType)) + "[]" + anything.Name}
+		return gomodel.GoType{Composite: nil, Package: "", Name: strings.Repeat("[]", unnamedDocumentTuples(&sqlType)) + "[]" + anything.Name}
 	default:
-		return sqlmodel.NewGoMap(sqlmodel.GoType{Composite: nil, Package: "", Name: "string"}, anything)
+		return gomodel.NewGoMap(gomodel.GoType{Composite: nil, Package: "", Name: "string"}, anything)
 	}
 }
 
-// ConvertRaw returns the call that converts the map the native driver filled for a named
-// tuple column into the destination after the scan, as `sglReadNativeColumn(destination,
-// raw)`, with the converting scan adapter's rules.
-//
-// Takes destination (ast.Expr) which is the address the column is read into.
-// Takes raw (ast.Expr) which reads the map the driver filled.
-//
-// Returns ast.Expr which is the call, which returns an error.
-func (n *nativeDriver) ConvertRaw(destination ast.Expr, raw ast.Expr) ast.Expr {
-	return goastutil.CallExpr(goastutil.CachedIdent(n.vocabulary.Helper(suffixReadNativeColumn)), destination, raw)
-}
-
-// ConvertingScan wraps a scan destination in the generated converting scan adapter, as
-// `sglScanNativeComposite(destination)`, which converts the native driver's own value of
-// the column into the destination's Go type.
-//
-// Takes destination (ast.Expr) which is the address the column is read into.
-//
-// Returns ast.Expr which is the scan argument.
-func (n *nativeDriver) ConvertingScan(destination ast.Expr) ast.Expr {
-	return goastutil.CallExpr(goastutil.CachedIdent(n.vocabulary.Helper(suffixScanNativeComposite)), destination)
-}
-
-// ReadsOverride reports whether an overridden Go type uses the converting scan adapter.
+// readsOverride reports whether an overridden Go type uses the converting scan adapter.
 //
 // Tuple columns are read directly because the native driver fills their fields without
 // calling sql.Scanner.
@@ -204,32 +141,20 @@ func (n *nativeDriver) ConvertingScan(destination ast.Expr) ast.Expr {
 // Takes sqlType (sqlmodel.SQLType) which is the column's SQL type.
 //
 // Returns bool which is true when the column is read through the adapter.
-func (*nativeDriver) ReadsOverride(_ sqlmodel.GoType, sqlType sqlmodel.SQLType) bool {
+func readsOverride(_ gomodel.GoType, sqlType sqlmodel.SQLType) bool {
 	return sqlType.Category != sqlmodel.TypeCategoryStruct
 }
 
-// OverrideScan wraps a scan destination in the converting scan adapter, as
-// `sglScanNativeComposite(destination)`, which converts the native driver's own value of
-// the column into the override's Go type, whatever the column's SQL type.
-//
-// Takes destination (ast.Expr) which is the address the column is read into.
-//
-// Returns ast.Expr which is the scan argument.
-func (n *nativeDriver) OverrideScan(destination ast.Expr, _ sqlmodel.SQLType) ast.Expr {
-	return n.ConvertingScan(destination)
-}
-
-// renderComposites renders clickhouse_composites.go: the converting scan adapter, with
-// the parts the package uses.
+// renderComposites generates the scan adapter with the conversions used by the package.
 //
 // Takes vocabulary (helpers.Vocabulary) which names the generated package's identifiers.
 // Takes packageName (string) which is the generated package's name.
 // Takes parts (compositeParts) which says which parts the package uses.
 //
-// Returns sqlmodel.GeneratedFile which is the rendered file.
+// Returns gomodel.GeneratedFile which is the rendered file.
 // Returns error when the source cannot be read or rendered.
-func renderComposites(vocabulary helpers.Vocabulary, packageName string, parts compositeParts) (sqlmodel.GeneratedFile, error) {
-	return preparedComposites.File(compositesFile, strings.TrimPrefix(compositesSource, "internal/source/"), vocabulary, &helpers.Data{
+func renderComposites(vocabulary helpers.Vocabulary, packageName string, parts compositeParts) (gomodel.GeneratedFile, error) {
+	return emitkit.ClickHouseSources.File(emitkit.ClickHouseCompositesFile, strings.TrimPrefix(compositesSource, "internal/source/"), vocabulary, &helpers.Data{
 		Flags: map[string]bool{"documents": parts.documents, "entries": parts.entries, "standIns": false},
 		Values: map[string]any{
 			"readsDocuments": parts.documents,
@@ -243,23 +168,29 @@ func renderComposites(vocabulary helpers.Vocabulary, packageName string, parts c
 
 // documentParts reports which JSON document reader helpers a package needs.
 //
-// Takes emission (*gogen.Emission) which is the package's generation.
+// Takes emission (*gogen.PackagePlan) which is the package's generation.
 //
 // Returns compositeParts which says which parts the package uses.
-func documentParts(emission *gogen.Emission) compositeParts {
+// Returns error when a query cannot be rendered.
+func documentParts(emission *gogen.PackagePlan) (compositeParts, error) {
 	var parts compositeParts
 	for _, query := range emission.Request.Queries {
+		reads, err := emission.ColumnReads(query)
+		if err != nil {
+			return compositeParts{}, err
+		}
 		for index := range query.OutputColumns {
 			column := &query.OutputColumns[index]
 			if !chvalues.HoldsJSON(&column.SQLType) {
 				continue
 			}
-			raw := emission.ReadsRaw(column)
-			parts.documents = parts.documents || raw || emission.ConvertsColumn(column, false) || emission.ReadsOverride(column)
+			kind := reads[index].Kind
+			raw := kind == gogen.ReadRaw
+			parts.documents = parts.documents || raw || kind == gogen.ReadConverting || kind == gogen.ReadOverride
 			parts.entries = parts.entries || raw && chvalues.MapsJSON(&column.SQLType)
 		}
 	}
-	return parts
+	return parts, nil
 }
 
 // unnamedDocumentTuples counts the Arrays around a tuple whose elements have no names and
@@ -300,7 +231,7 @@ func documentMapProblems(query *sqlmodel.AnalysedQuery) []emit.Problem {
 			message = fmt.Sprintf("column %s holds a Map whose values are JSON documents inside an Array, a Map or a Tuple, which "+
 				"the native ClickHouse driver panics reading; select the Map as a column of its own, or cast it to a Map of Nullable(JSON)",
 				column.Name)
-		case column.GoTypeOverride != nil && chvalues.MapsJSON(&column.SQLType):
+		case column.Declaration != nil && chvalues.MapsJSON(&column.SQLType):
 			message = fmt.Sprintf("column %s is a Map whose values are JSON documents, which the native ClickHouse driver reads only "+
 				"entry by entry into the generated map type; remove the column's Go type override", column.Name)
 		default:
@@ -316,8 +247,8 @@ func documentMapProblems(query *sqlmodel.AnalysedQuery) []emit.Problem {
 //
 // Unnamed tuple interface elements retain driver values, except JSON documents that need
 // conversion to the package's JSON type. A value of unknown type, such as a Dynamic,
-// counts wherever it is: the driver scans such a value only into the Go type of the value
-// it holds or into a sql.Scanner, never into an interface value.
+// counts wherever it is, because the driver scans such a value only into the Go type of
+// the value it holds or into a sql.Scanner, never into an interface value.
 //
 // Takes sqlType (*sqlmodel.SQLType) which is the type.
 // Takes place (valuePlace) which is where the value sits.

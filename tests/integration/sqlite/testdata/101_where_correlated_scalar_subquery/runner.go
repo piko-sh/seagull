@@ -38,11 +38,7 @@ func main() {
 
 	ctx := context.Background()
 
-	schema := []string{
-		`CREATE TABLE accounts (id INTEGER PRIMARY KEY)`,
-		`CREATE TABLE account_versions (id INTEGER PRIMARY KEY, account_id INTEGER NOT NULL, email TEXT NOT NULL, status TEXT NOT NULL)`,
-	}
-	for _, ddl := range schema {
+	for _, ddl := range caseMigrations {
 		if _, err = conn.ExecContext(ctx, ddl); err != nil {
 			fmt.Fprintln(os.Stderr, "schema:", err)
 			os.Exit(1)

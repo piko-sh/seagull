@@ -105,9 +105,9 @@ func checkDiagnosticsIgnoreTheDirectivePrefix(ctx context.Context, _ checkEnviro
 	return outcomeOf(problems)
 }
 
-// brokenSources returns the files the prefix check writes: the fixture's query with a
-// token it cannot hold, a stray character and an open block comment after it, and its
-// base migration repeated below a migration directive with a doubled comma, a stray
+// brokenSources returns the files the prefix check writes. These are the fixture's query
+// with a token it cannot hold, a stray character and an open block comment after it, and
+// its base migration repeated below a migration directive with a doubled comma, a stray
 // character and an open block comment.
 //
 // Takes engine (dialect.DialectPort) which supplies the comment syntax.

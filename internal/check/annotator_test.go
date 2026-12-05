@@ -61,7 +61,7 @@ func TestDiagnosticAnalyserRunsNoPassOnceTheContextIsDone(t *testing.T) {
 				ParameterDirectives: []*directive.ParameterDirective{{Number: 1, Name: "unused", Kind: sqlmodel.ParameterDirectiveParam}},
 			}
 
-			diagnostics := NewDiagnosticAnalyser(&fakedialect.Engine{}, fakedialect.NewCatalogue("main")).Analyse(ctx, subject)
+			diagnostics := NewDiagnosticAnalyser(dialect.ForAnalysis(&fakedialect.Engine{}), fakedialect.NewCatalogue("main")).Analyse(ctx, subject)
 
 			require.Equal(t, testCase.wantNone, len(diagnostics) == 0)
 		})
@@ -72,7 +72,7 @@ func TestDiagnosticAnalyser_Analyse(t *testing.T) {
 	t.Parallel()
 
 	catalogue := fakedialect.NewCatalogue("main")
-	analyser := NewDiagnosticAnalyser(&fakedialect.Engine{}, catalogue)
+	analyser := NewDiagnosticAnalyser(dialect.ForAnalysis(&fakedialect.Engine{}), catalogue)
 
 	subject := &DiagnosticContext{
 		Filename: "test.sql",
@@ -110,7 +110,7 @@ func TestDiagnosticAnalyser_NoDiagnostics(t *testing.T) {
 	t.Parallel()
 
 	catalogue := fakedialect.NewCatalogue("main")
-	analyser := NewDiagnosticAnalyser(&fakedialect.Engine{}, catalogue)
+	analyser := NewDiagnosticAnalyser(dialect.ForAnalysis(&fakedialect.Engine{}), catalogue)
 
 	subject := &DiagnosticContext{
 		Filename: "test.sql",
@@ -158,7 +158,7 @@ func TestNewDiagnosticAnalyserReadsTheDialectOnlyWhenItIsMade(t *testing.T) {
 				return info
 			}}
 			rules := resolve.ScopeRulesFor(engine)
-			analyser := NewDiagnosticAnalyser(engine, referenceCatalogue())
+			analyser := NewDiagnosticAnalyser(dialect.ForAnalysis(engine), referenceCatalogue())
 			readsWhenMade := reads
 
 			for range testCase.queries {
@@ -176,4 +176,8 @@ func TestNewDiagnosticAnalyserReadsTheDialectOnlyWhenItIsMade(t *testing.T) {
 			require.Equal(t, readsWhenMade, reads, "the passes read the dialect's Info once, when the analyser is made")
 		})
 	}
+}
+
+func newDialectFacts(engine dialect.DialectPort) *dialectFacts {
+	return boundDialectFacts(dialect.ForAnalysis(engine))
 }

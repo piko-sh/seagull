@@ -66,6 +66,7 @@
             ],
             "BodySQL": " DELETE FROM catches WHERE id \u003c older_than AND kilos \u003e keep ",
             "DataAccess": "modifies-data",
+            "IsProcedure": true,
             "Language": "sql",
             "MinArguments": 2,
             "Name": "tidy_catches",

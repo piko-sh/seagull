@@ -30,19 +30,21 @@ import (
 
 func completeInfo() dialect.Info {
 	return dialect.Info{
-		Comments:         ast.CommentStyle{LinePrefix: "--"},
-		Name:             "mine",
-		Family:           "mine",
-		SchemaSearchPath: []string{"main"},
-		Placeholders: dialect.Placeholders{
-			Sigils:     []dialect.PlaceholderSigil{{Prefix: "?", Suffix: "", TypeSeparator: "", Kind: dialect.PlaceholderNumbered}},
-			Execution:  dialect.PlaceholderSigil{Prefix: "?", Suffix: "", TypeSeparator: "", Kind: dialect.PlaceholderNumbered},
-			Positional: dialect.PlaceholderSigil{},
-			NamePrefix: "",
+		Facts: dialect.Facts{
+			Comments: ast.CommentStyle{LinePrefix: "--"},
+			Name:     "mine",
+			Family:   "mine",
+			Placeholders: dialect.Placeholders{
+				Sigils:     []dialect.PlaceholderSigil{{Prefix: "?", Suffix: "", TypeSeparator: "", Kind: dialect.PlaceholderNumbered}},
+				Execution:  dialect.PlaceholderSigil{Prefix: "?", Suffix: "", TypeSeparator: "", Kind: dialect.PlaceholderNumbered},
+				Positional: dialect.PlaceholderSigil{},
+				NamePrefix: "",
+			},
+			Lists:      dialect.ListSyntax{EmptyMembership: "IN (SELECT NULL WHERE FALSE)", EmptyExclusion: "NOT IN (SELECT NULL WHERE FALSE)"},
+			Pagination: dialect.PaginationSyntax{Limit: dialect.Affix{Before: "LIMIT ", After: ""}},
 		},
-		Expressions: ast.SQLFeaturesBase,
-		Lists:       dialect.ListSyntax{EmptyMembership: "IN (SELECT NULL WHERE FALSE)", EmptyExclusion: "NOT IN (SELECT NULL WHERE FALSE)"},
-		Pagination:  dialect.PaginationSyntax{Limit: dialect.Affix{Before: "LIMIT ", After: ""}},
+		SchemaSearchPath: []string{"main"},
+		Expressions:      ast.SQLFeaturesBase,
 	}
 }
 
@@ -76,6 +78,12 @@ func TestInfoProblemsNamesEachMissingField(t *testing.T) {
 		{name: "prefix with whitespace", mutate: func(info *dialect.Info) { info.Comments.LinePrefix = "- -" }, want: `Info.Comments.LinePrefix must be a line comment prefix without whitespace, got "- -"`},
 		{name: "prefix the lexical rules do not read as a comment", mutate: func(info *dialect.Info) { info.Comments.LinePrefix = "#" }, want: `Info.Comments.LinePrefix "#" must open a line comment under Info.Lexical`},
 		{name: "terminator with whitespace", mutate: func(info *dialect.Info) { info.Lexical.Terminator = "; " }, want: `Info.Lexical.Terminator must not contain whitespace, got "; "`},
+		{name: "an identifier quote the lexical rules do not read", mutate: func(info *dialect.Info) {
+			info.IdentifierQuote = dialect.IdentifierQuote{Open: "`", Close: "`"}
+		}, want: "Info.IdentifierQuote \"`\" must open a quoted identifier under Info.Lexical"},
+		{name: "an identifier quote whose closing text does not close it", mutate: func(info *dialect.Info) {
+			info.IdentifierQuote = dialect.IdentifierQuote{Open: `"`, Close: "]"}
+		}, want: `Info.IdentifierQuote "\"" must open a quoted identifier under Info.Lexical`},
 		{name: "no expressions", mutate: func(info *dialect.Info) { info.Expressions = 0 }, want: "Info.Expressions must list the expression kinds the dialect supports"},
 		{name: "no executed placeholder", mutate: func(info *dialect.Info) { info.Placeholders.Execution = dialect.PlaceholderSigil{} }, want: "Info.Placeholders.Execution must give the form the generated code writes each parameter in"},
 		{name: "a placeholder form without a prefix", mutate: func(info *dialect.Info) {

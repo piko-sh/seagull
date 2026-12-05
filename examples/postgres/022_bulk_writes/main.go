@@ -17,8 +17,8 @@
 // strip others of their rights and dignity.
 
 // Command 022_bulk_writes applies its migrations to a PostgreSQL database, then runs the
-// example in example.go: a week of tide readings from two gauges is written with one
-// batch call, which Seagull splits into multi-row INSERTs under PostgreSQL's bind limit.
+// example in example.go. It writes a week of tide readings from two gauges with one batch
+// call, and Seagull splits the call into multi-row INSERTs under PostgreSQL's bind limit.
 //
 // Run it with `go run . -dsn postgres://user:password@localhost:5432/example`, or set
 // DATABASE_URL instead of passing -dsn. Give it an empty database of its own, as the

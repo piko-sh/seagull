@@ -24,11 +24,11 @@ import (
 	"seagull.sh/seagull/sdk/emit"
 )
 
-// Option configures the emitter New builds; WithDriver and WithPrepared make one.
+// Option configures the emitter New builds, and WithDriver and WithPrepared make one.
 type Option = databasesql.Option
 
 // PreparesStatements reports whether the database/sql emitter can generate the
-// prepared-statement cache, prepared.go, for a dialect's driver: it cannot for a driver
+// prepared-statement cache, prepared.go, for a dialect's driver. It cannot for a driver
 // that prepares only some statements, such as ClickHouse's database/sql driver, which
 // prepares only INSERT statements, since the cache could not prepare the generated
 // queries.
@@ -70,7 +70,7 @@ func WithDriver(driver string) Option {
 // prepares every static query once and reuses the statements.
 //
 // It is on by default, except for a driver that prepares only some statements, which gets
-// no cache; asking for it there with WithPrepared(true) is a problem the emitter's Check
+// no cache. Asking for it there with WithPrepared(true) is a problem the emitter's Check
 // reports. PreparesStatements says which drivers can have it. The sgl command passes
 // WithPrepared(false) unless go.prepared is set.
 //

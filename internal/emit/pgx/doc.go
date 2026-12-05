@@ -19,13 +19,13 @@
 // Package pgx implements emit.EmitterPort for pgx/v5.
 //
 // Generates Go source code that uses the pgx native interfaces rather than database/sql.
-// The emitter itself does not import pgx at build time; it only produces source text that
+// The emitter itself does not import pgx at build time. It only produces source text that
 // references pgx types.
 //
 // # Slice parameters
 //
 // pgx encodes a Go slice as a PostgreSQL array, so a `kind: slice` parameter binds as one
-// argument: its `IN ($N)` list is generated as `= ANY($N)` and its `NOT IN ($N)` list as
+// argument. Its `IN ($N)` list is generated as `= ANY($N)` and its `NOT IN ($N)` list as
 // `<> ALL($N)`. The statement text does not depend on the slice length, so pgx caches one
 // prepared statement per query. An empty slice is an empty array, which `= ANY` never
 // matches and `<> ALL` always matches. For NOT IN, generated methods replace a nil slice
@@ -40,7 +40,7 @@
 // registered, such as an enum's array type, so a slice of a generated enum type, or of
 // pointers to one, whether a slice parameter or an enum array parameter or column, is
 // bound and scanned as Go's own []string or []*string through the generated
-// sglConvertStrings or sglConvertStringPointers: pgx sends and reads the array as text,
+// sglConvertStrings or sglConvertStringPointers. pgx sends and reads the array as text,
 // which the server parses as the enum's array type, and the connection needs no LoadType.
 // A map of an enum's values, which a dialect with map types may hold, is bound and
 // scanned as a map of strings through sglConvertStringMap likewise. pgx knows no Go type
@@ -48,7 +48,7 @@
 // holding an enum array of more than one dimension, or an enum nested in a map's key or
 // deeper in its value. CopyFrom sends every value in binary, which pgx writes for an enum
 // array only on a connection that has loaded its type, so Check refuses a copyfrom into
-// an enum array column; an enum value itself copies as the label it holds.
+// an enum array column. An enum value itself copies as the label it holds.
 //
 // # Thread safety
 //

@@ -15,6 +15,13 @@
     "OutputColumns": [
       {
         "Name": "key",
+        "Origin": {
+          "Column": "key",
+          "Table": {
+            "Name": "counters",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -25,6 +32,13 @@
       },
       {
         "Name": "count",
+        "Origin": {
+          "Column": "count",
+          "Table": {
+            "Name": "counters",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int4",
@@ -37,6 +51,13 @@
       {
         "Name": "label",
         "Nullable": true,
+        "Origin": {
+          "Column": "label",
+          "Table": {
+            "Name": "counters",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -52,6 +73,13 @@
         "Kind": "none",
         "Name": "key",
         "Number": 1,
+        "Origin": {
+          "Column": "key",
+          "Table": {
+            "Name": "counters",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -62,6 +90,13 @@
         "Kind": "none",
         "Name": "count",
         "Number": 2,
+        "Origin": {
+          "Column": "count",
+          "Table": {
+            "Name": "counters",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int4",
@@ -74,6 +109,13 @@
         "Name": "label",
         "Nullable": true,
         "Number": 3,
+        "Origin": {
+          "Column": "label",
+          "Table": {
+            "Name": "counters",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"

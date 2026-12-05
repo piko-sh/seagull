@@ -22,7 +22,6 @@ import (
 	"context"
 
 	"seagull.sh/seagull/internal/dialect/ast"
-	"seagull.sh/seagull/internal/directive"
 	"seagull.sh/seagull/internal/sqlmodel"
 )
 
@@ -52,19 +51,18 @@ type subqueryParameterPass struct {
 	// parameterTypes accumulates resolved parameters keyed by number.
 	parameterTypes map[int]*sqlmodel.QueryParameter
 
-	// directiveNumberMap carries directive overrides keyed by parameter number, used for
-	// naming.
-	directiveNumberMap map[int]*directive.ParameterDirective
+	// hintsByNumber carries directive overrides keyed by parameter number, used for naming.
+	hintsByNumber map[int]*ParameterHint
 
-	// directiveNameMap carries directive overrides keyed by parameter name, used for naming.
-	directiveNameMap map[string]*directive.ParameterDirective
+	// hintsByName carries directive overrides keyed by parameter name, used for naming.
+	hintsByName map[string]*ParameterHint
 
 	// handled records the parameter numbers the subquery pass took over so the outer flat
 	// pass skips them.
 	handled map[int]bool
 
-	// rootIdentities is the identity guard set: the identities present in the top-level flat
-	// parameter list.
+	// rootIdentities is the identity guard set, holding the identities present in the
+	// top-level flat parameter list.
 	rootIdentities map[parameterIdentity]bool
 }
 
@@ -72,8 +70,8 @@ type subqueryParameterPass struct {
 // against a scope built from that subquery's own FROM tables.
 //
 // Each subquery scope is chained to scope so a correlated parameter that compares against
-// an outer column still resolves (the parser leaves such a parameter unqualified; the
-// inner scope is consulted first, then the outer chain). Each parameter is typed in the
+// an outer column still resolves. The parser leaves such a parameter unqualified, so the
+// inner scope is consulted first, then the outer chain. Each parameter is typed in the
 // innermost subquery that owns it.
 //
 // The subqueries visited are the EXISTS and scalar subqueries reachable through the typed
@@ -81,7 +79,7 @@ type subqueryParameterPass struct {
 // SELECT body of an INSERT ... SELECT, the CTE bodies that carry their own parameters,
 // and the WHERE/HAVING/JOIN-ON predicate subqueries the engine records on
 // PredicateSubqueries. A nested parameter is taken over here only when it passes the
-// identity guard: its identity (number, name, and column reference) must be present in
+// identity guard, so its identity (number, name, and column reference) must be present in
 // pass.rootIdentities, the top-level flat list. SQL engines flatten a subquery's
 // parameters into that list unchanged, so the identity matches and the parameter is typed
 // in its own scope. An engine that parses a derived table with an independent nested
@@ -138,7 +136,7 @@ func (r *TypeResolver) resolveOneSubqueryParameters(
 	pass *subqueryParameterPass,
 ) {
 	subqueryScope := NewScopeChain(ScopeKindSubquery, scope)
-	r.subqueryScopeBuilder().addRawTablesToScope(ctx, subquery, subqueryScope)
+	r.ScopeBuilder().addRawTablesToScope(ctx, subquery, subqueryScope)
 	r.addComparedParameters(r.collectComparedParameters(ctx, subquery, subqueryScope))
 
 	deeper := directSubqueryParameterNumbers(subquery)
@@ -155,10 +153,11 @@ func (r *TypeResolver) resolveOneSubqueryParameters(
 			continue
 		}
 		pass.handled[rawParameter.Number] = true
+		repeated := pass.parameterTypes[rawParameter.Number] != nil
 		r.upsertParameterType(
-			pass.parameterTypes, rawParameter, sqlType, nullable, pass.directiveNumberMap, pass.directiveNameMap,
+			pass.parameterTypes, rawParameter, sqlType, nullable, pass.hintsByNumber, pass.hintsByName,
 		)
-		r.recordParameterColumn(pass.parameterTypes[rawParameter.Number], rawParameter, subqueryScope)
+		r.recordParameterColumn(pass.parameterTypes[rawParameter.Number], rawParameter, subqueryScope, repeated)
 	}
 
 	r.resolveSubqueryParameters(ctx, subquery, subqueryScope, pass)

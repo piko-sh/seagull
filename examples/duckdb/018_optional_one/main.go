@@ -17,8 +17,8 @@
 // strip others of their rights and dignity.
 
 // Command 018_optional_one applies its migrations to an in-memory DuckDB database, then
-// runs the example in example.go: gulls are ringed and looked up, and a missing row is
-// reported as ok false rather than an error.
+// runs the example in example.go. It rings and looks up gulls, and reports a missing row
+// as ok false rather than an error.
 //
 // Run it with `go run .`, or `go run . -db example.duckdb` to keep the database in a
 // file.

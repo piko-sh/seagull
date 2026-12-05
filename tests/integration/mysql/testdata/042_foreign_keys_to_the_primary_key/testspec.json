@@ -1,0 +1,10 @@
+{
+  "description": "A FOREIGN KEY table constraint whose REFERENCES clause names no column refers to the primary key of the table it names on MySQL 9, so a berth whose harbour exists is stored and read back through the join, and a berth whose harbour does not exist is refused.",
+  "expectedDiagnostics": [],
+  "serverVersions": {
+    "8.4": {
+      "reason": "MySQL 8.4 needs the referenced columns of a FOREIGN KEY table constraint, so it refuses this case's migration.",
+      "skip": true
+    }
+  }
+}

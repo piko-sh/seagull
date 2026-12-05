@@ -27,6 +27,7 @@ import (
 	"sync"
 
 	"seagull.sh/seagull/internal/app"
+	"seagull.sh/seagull/internal/gotypes"
 	"seagull.sh/seagull/internal/panicguard"
 	"seagull.sh/seagull/internal/sqlmodel"
 	"seagull.sh/seagull/internal/testkit/knownfailure"
@@ -65,7 +66,7 @@ type corpusSpec struct {
 	CustomFunctions []sqlmodel.CustomFunctionConfig `json:"customFunctions"`
 
 	// TypeOverrides maps SQL types or columns to Go types.
-	TypeOverrides []sqlmodel.TypeOverride `json:"typeOverrides"`
+	TypeOverrides []gotypes.TypeOverride `json:"typeOverrides"`
 
 	// ShouldError marks a case whose generation fails by design.
 	ShouldError bool `json:"shouldError"`
@@ -100,15 +101,15 @@ type corpusCaseResult struct {
 	// checked is the type-checked output, filled on first use.
 	checked *checkedPackage
 
-	// name locates the case: the corpus's position and the case's directory.
+	// name locates the case by the corpus's position and the case's directory.
 	name string
 
 	// checkOnce guards checked.
 	checkOnce sync.Once
 }
 
-// generatedFiles reports whether a corpus case generated files to examine: Generate
-// succeeded, no diagnostic has error severity, and files were written.
+// generatedFiles reports whether a corpus case generated files to examine, which holds
+// when Generate succeeded, no diagnostic has error severity, and files were written.
 //
 // Returns bool which is true when there is output to examine.
 func (result *corpusCaseResult) generatedFiles() bool {
@@ -130,7 +131,8 @@ func (result *corpusCaseResult) checkedOutput() *checkedPackage {
 //
 // Returns []*corpusCaseResult which holds each case's generations.
 //
-// Concurrency: sync.Once initialises the corpus cache; engine access is serialised.
+// Concurrent callers share one corpus cache, which sync.Once initialises, and engine
+// access is serialised.
 func (current *subject) corpusGenerations(ctx context.Context) []*corpusCaseResult {
 	current.corpora.once.Do(func() {
 		current.engineMutex.Lock()
@@ -185,7 +187,7 @@ func (current *subject) generateCorpus(ctx context.Context, index int, corpus Co
 // Returns *app.Result which is the generation's result.
 // Returns error which is what Generate returned.
 func (current *subject) generateCorpusCase(ctx context.Context, cases fs.FS, specification corpusSpec) (*app.Result, error) {
-	generator, err := app.New(current.engine, app.WithEmitter(current.suite.New(new(current.info.Facts()))),
+	generator, err := app.New(current.engine, app.WithEmitter(current.suite.New(new(current.info.Facts.Clone()))),
 		app.WithCustomFunctions(specification.CustomFunctions...), app.WithTypeOverrides(specification.TypeOverrides...))
 	if err != nil {
 		return nil, fmt.Errorf("creating the generator: %w", err)
@@ -194,8 +196,11 @@ func (current *subject) generateCorpusCase(ctx context.Context, cases fs.FS, spe
 	if _, statErr := fs.Stat(cases, corpusMigrations); statErr != nil {
 		migrations = ""
 	}
-	return generator.Generate(ctx, app.Input{Migrations: cases, Queries: nil, Package: generatedPackage,
-		PackagePath: "", MigrationDir: migrations, QueryDir: queryDirectory})
+	return generator.Generate(ctx, app.Input{
+		AnalysisInput: app.AnalysisInput{Migrations: cases, Queries: nil, MigrationDir: migrations, QueryDir: queryDirectory},
+		Package:       generatedPackage,
+		PackagePath:   "",
+	})
 }
 
 // readCorpusSpec reads a corpus entry's testspec.json, and reports whether the entry is a
@@ -221,7 +226,7 @@ func readCorpusSpec(cases fs.FS, entry fs.DirEntry) (corpusSpec, bool) {
 	return specification, !specification.ShouldError && !specification.Skip
 }
 
-// checkCorpusGenerates checks that no corpus case makes Generate fail: a query the
+// checkCorpusGenerates checks that no corpus case makes Generate fail, since a query the
 // emitter cannot generate is reported as a diagnostic.
 //
 // Takes current (*subject) which is the dialect under test.

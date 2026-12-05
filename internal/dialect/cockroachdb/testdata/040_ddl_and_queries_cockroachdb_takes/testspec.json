@@ -1,0 +1,4 @@
+{
+  "description": "CockroachDB's own forms are taken: DROP COLUMN ... CASCADE drops the referencing foreign key, RENAME CONSTRAINT frees the old name and a rename to the constraint's own name changes nothing, CREATE VIEW IF NOT EXISTS skips a view that exists, COMMENT ON VIEW names a materialised view, and table@index hints read the index they name, with a Q076 warning for a missing one. The two-number statistics aggregates take integers and decimals, ceil of an integer is a FLOAT8, round takes a FLOAT8 and a number of places, a constant reads as the parameter's type, and the fuzzystrmatch functions are built in and return INT8 distances.",
+  "expectedDiagnosticCount": 1
+}

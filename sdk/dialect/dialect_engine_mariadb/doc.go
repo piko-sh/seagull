@@ -18,23 +18,23 @@
 
 // Package dialect_engine_mariadb is the dialect for MariaDB.
 //
-// It reads everything the MySQL dialect reads except where MariaDB differs: RETURNING on
-// INSERT and DELETE, sequences, OFFSET ... FETCH, OR REPLACE on tables and other objects,
-// MariaDB's UUID, INET4, INET6 and VECTOR types and its own functions. It rejects the
-// MySQL syntax MariaDB lacks, such as the -> and ->> JSON operators and the INSERT row
-// alias, so such a query fails at generation rather than on the server.
-// docs/reference/dialects/mariadb.md describes what it covers in detail.
+// It reads everything the MySQL dialect reads except where MariaDB differs. The
+// differences are RETURNING on INSERT and DELETE, sequences, OFFSET ... FETCH, OR REPLACE
+// on tables and other objects, MariaDB's UUID, INET4, INET6 and VECTOR types and its own
+// functions. It rejects the MySQL syntax MariaDB lacks, such as the -> and ->> JSON
+// operators and the INSERT row alias, so such a query fails at generation rather than on
+// the server. docs/reference/dialects/mariadb.md describes what it covers in detail.
 //
 // # Family
 //
-// MariaDB is a MySQL flavour: [New] is the MySQL dialect with MariaDB's settings made
+// MariaDB is a MySQL flavour. [New] is the MySQL dialect with MariaDB's settings made
 // ahead of the caller's. The dialect is named mariadb and reports the mysql family,
 // dialect_engine_mysql.Family, so the MySQL type mappings and drivers apply to it.
 //
 // # Usage
 //
 // [New] returns the dialect as a [dialect.Dialect], ready for seagull.New. Options adjust
-// it:
+// it. For example,
 //
 //	engine := dialect_engine_mariadb.New(
 //	    dialect_engine_mariadb.WithANSIQuotes(true),
@@ -46,7 +46,7 @@
 //
 // [Option] is dialect_engine_mysql.Option, so an option from either package applies. New
 // already sets [WithReturning] for INSERT and DELETE. [WithANSIQuotes] matches the
-// server's sql_mode, so set it as the server runs; [WithMaxParseDepth] and
+// server's sql_mode, so set it as the server runs. [WithMaxParseDepth] and
 // [WithMaxTokensPerStatement] bound the work a hostile statement can cost, and [WithName]
 // replaces the name New gives it.
 //

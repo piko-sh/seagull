@@ -1,0 +1,38 @@
+[
+  {
+    "Code": "Q067",
+    "Column": 1,
+    "Filename": "001_schema.up.sql",
+    "Line": 3,
+    "Message": "relation default.boat_names already exists",
+    "Origin": "migration",
+    "Severity": "error"
+  },
+  {
+    "Code": "Q067",
+    "Column": 1,
+    "Filename": "001_schema.up.sql",
+    "Line": 5,
+    "Message": "relation default.boat_names already exists",
+    "Origin": "migration",
+    "Severity": "error"
+  },
+  {
+    "Code": "Q067",
+    "Column": 1,
+    "Filename": "001_schema.up.sql",
+    "Line": 6,
+    "Message": "relation default.boats already exists",
+    "Origin": "migration",
+    "Severity": "error"
+  },
+  {
+    "Code": "Q067",
+    "Column": 1,
+    "Filename": "001_schema.up.sql",
+    "Line": 8,
+    "Message": "function berth already exists",
+    "Origin": "migration",
+    "Severity": "error"
+  }
+]

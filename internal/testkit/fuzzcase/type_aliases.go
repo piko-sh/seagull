@@ -18,7 +18,11 @@
 
 package fuzzcase
 
-import "strings"
+import (
+	"strings"
+
+	"seagull.sh/seagull/internal/testkit/engineprofile"
+)
 
 // TypeAlias records a native spelling and its independent expected representation.
 type TypeAlias struct {
@@ -69,12 +73,12 @@ var mysqlAliasGroups = []aliasGroup{
 
 // engineAliasGroups lists the extra type names each engine accepts, in order.
 var engineAliasGroups = map[string][]aliasGroup{
-	enginePostgres:  postgresAliasGroups,
-	engineTimescale: postgresAliasGroups,
-	engineCockroach: postgresAliasGroups,
-	engineMySQL:     mysqlAliasGroups,
-	engineMariaDB:   mysqlAliasGroups,
-	engineDuckDB: {
+	engineprofile.Postgres:    postgresAliasGroups,
+	engineprofile.TimescaleDB: postgresAliasGroups,
+	engineprofile.CockroachDB: postgresAliasGroups,
+	engineprofile.MySQL:       mysqlAliasGroups,
+	engineprofile.MariaDB:     mysqlAliasGroups,
+	engineprofile.DuckDB: {
 		{kind: aliasInteger, width: aliasWidth16, unsigned: false, names: []string{"INT2", "INT16", "SHORT"}},
 		{kind: aliasInteger, width: aliasWidth32, unsigned: false, names: []string{"INT4", "INT32", "SIGNED"}},
 		{kind: aliasInteger, width: aliasWidth64, unsigned: false, names: []string{"INT8", "INT64", "LONG"}},
@@ -85,7 +89,7 @@ var engineAliasGroups = map[string][]aliasGroup{
 		{kind: aliasInteger, width: aliasWidth64, unsigned: true, names: []string{"UINT64"}},
 		{kind: aliasInteger, width: aliasWidth128, unsigned: true, names: []string{"UINT128"}},
 	},
-	engineClickHouse: {
+	engineprofile.ClickHouse: {
 		{kind: aliasInteger, width: aliasWidth8, unsigned: false, names: []string{"TINYINT", "INT1", "BYTE", "TINYINT SIGNED", "INT1 SIGNED"}},
 		{kind: aliasInteger, width: aliasWidth16, unsigned: false, names: []string{"SMALLINT SIGNED"}},
 		{kind: aliasInteger, width: aliasWidth32, unsigned: false, names: []string{"INT", "MEDIUMINT", "MEDIUMINT SIGNED", "INT SIGNED", "INTEGER SIGNED"}},
@@ -108,11 +112,11 @@ var engineAliasGroups = map[string][]aliasGroup{
 // Returns []TypeAlias which starts with the standard names and adds the engine's own.
 func TypeAliases(engine string) []TypeAlias {
 	integerWidth := aliasWidth32
-	if engine == engineCockroach || engine == engineSQLite {
+	if engine == engineprofile.CockroachDB || engine == engineprofile.SQLite {
 		integerWidth = aliasWidth64
 	}
 	smallWidth, bigWidth := aliasWidth16, aliasWidth64
-	if engine == engineSQLite {
+	if engine == engineprofile.SQLite {
 		smallWidth = aliasWidth64
 	}
 	aliases := []TypeAlias{{Name: "BIGINT", Kind: aliasInteger, Width: bigWidth, Unsigned: false}, {Name: "SMALLINT", Kind: aliasInteger, Width: smallWidth, Unsigned: false},
@@ -134,7 +138,7 @@ func TypeAliases(engine string) []TypeAlias {
 // Returns Scenario which exercises schema replay and result inference.
 func AliasScenario(engine string, alias TypeAlias) Scenario {
 	schema := "CREATE TABLE fuzz_alias (value " + alias.Name + ")"
-	if engine == engineClickHouse {
+	if engine == engineprofile.ClickHouse {
 		schema += " ENGINE = Memory"
 	}
 	literal := "1"

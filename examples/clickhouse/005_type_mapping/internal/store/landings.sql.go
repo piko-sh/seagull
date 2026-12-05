@@ -32,7 +32,7 @@ type GetLandingRow struct {
 
 func (queries *Queries) GetLanding(ctx context.Context, id uint64) (GetLandingRow, error) {
 	var row GetLandingRow
-	err := queries.reader.QueryRowContext(ctx, getLandingSQL, clickhouse.Named("p_id", sglClickHouseShapedValue(id, sglClickHouseShapes[0]))).Scan(&row.ID, &row.CatchID, &row.Species, &row.Boxes, &row.Fish, &row.WeightG, &row.LengthCm, &row.Price, &row.OnIce, &row.LandedAt, &row.Tag, &row.Notes)
+	err := queries.reader.QueryRowContext(ctx, getLandingSQL, clickhouse.Named("p_id", sglClickHouseUnsignedValue(id))).Scan(&row.ID, &row.CatchID, &row.Species, &row.Boxes, &row.Fish, &row.WeightG, &row.LengthCm, &row.Price, &row.OnIce, &row.LandedAt, &row.Tag, &row.Notes)
 	if err != nil {
 		return GetLandingRow{}, err
 	}
@@ -71,6 +71,6 @@ type RecordLandingParams struct {
 }
 
 func (queries *Queries) RecordLanding(ctx context.Context, params RecordLandingParams) error {
-	_, err := queries.writer.ExecContext(ctx, recordLandingSQL, clickhouse.Named("p_id", sglClickHouseShapedValue(params.ID, sglClickHouseShapes[0])), clickhouse.Named("p_catch_id", sglClickHouseShapedValue(params.CatchID, sglClickHouseShapes[1])), clickhouse.Named("p_species", sglClickHouseShapedValue(params.Species, sglClickHouseShapes[1])), clickhouse.Named("p_boxes", sglClickHouseShapedValue(params.Boxes, sglClickHouseShapes[0])), clickhouse.Named("p_fish", sglClickHouseShapedValue(params.Fish, sglClickHouseShapes[0])), clickhouse.Named("p_weight_g", sglClickHouseShapedValue(params.WeightG, sglClickHouseShapes[0])), clickhouse.Named("p_length_cm", sglClickHouseFloatValue(params.LengthCm, "F", true)), clickhouse.Named("p_price", sglClickHouseShapedValue(params.Price, sglClickHouseShapes[1])), clickhouse.Named("p_on_ice", sglClickHouseShapedValue(params.OnIce, sglClickHouseShapes[0])), clickhouse.Named("p_landed_at", sglClickHouseShapedValue(params.LandedAt, sglClickHouseShapes[2])), clickhouse.Named("p_tag", sglClickHouseShapedValue(params.Tag, sglClickHouseShapes[1])), clickhouse.Named("p_notes", sglClickHouseShapedValue(params.Notes, sglClickHouseShapes[1])))
+	_, err := queries.writer.ExecContext(ctx, recordLandingSQL, clickhouse.Named("p_id", sglClickHouseUnsignedValue(params.ID)), clickhouse.Named("p_catch_id", sglClickHouseTextValue(params.CatchID)), clickhouse.Named("p_species", sglClickHouseTextValue(params.Species)), clickhouse.Named("p_boxes", sglClickHouseUnsignedValue(params.Boxes)), clickhouse.Named("p_fish", sglClickHouseUnsignedValue(params.Fish)), clickhouse.Named("p_weight_g", sglClickHouseSignedValue(params.WeightG)), clickhouse.Named("p_length_cm", sglClickHouseVerbatim(sglClickHouseFloat32Text(params.LengthCm))), clickhouse.Named("p_price", sglClickHouseTextValue(params.Price)), clickhouse.Named("p_on_ice", sglClickHouseBoolValue(params.OnIce)), clickhouse.Named("p_landed_at", sglClickHouseShapedValue(params.LandedAt, sglClickHouseShapes[0])), clickhouse.Named("p_tag", sglClickHouseTextValue(params.Tag)), clickhouse.Named("p_notes", sglClickHouseOptionalValue(params.Notes.Ptr(), sglClickHouseTextValue)))
 	return err
 }

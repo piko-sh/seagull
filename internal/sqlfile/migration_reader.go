@@ -19,11 +19,8 @@
 package sqlfile
 
 import (
-	"bytes"
 	"cmp"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"fmt"
 	"os"
 	"path"
@@ -63,15 +60,6 @@ var (
 	// migrationLookAlike matches a lower-cased name that starts with a version number, with
 	// or without a leading v.
 	migrationLookAlike = regexp.MustCompile(`^v?\d+`)
-
-	// utf8ByteOrderMark is the byte order mark an editor may write at the start of a file.
-	utf8ByteOrderMark = []byte{0xEF, 0xBB, 0xBF}
-
-	// crlf is a Windows line ending.
-	crlf = []byte("\r\n")
-
-	// lf is the line ending a CRLF is normalised to.
-	lf = []byte("\n")
 )
 
 // parsedMigrationFilename holds the fields extracted from a
@@ -103,106 +91,101 @@ func ReadMigrationFilesVersioned(
 	fileReader FileReader,
 	directory string,
 ) ([]MigrationFile, error) {
-	entries, err := readMigrationDirectory(ctx, fileReader, directory)
+	listing, err := listMigrationDirectory(ctx, fileReader, directory)
 	if err != nil {
 		return nil, err
 	}
-	files, err := migrationFilesOf(entries)
-	if err != nil {
+	if err := refuseMisnamedMigrations(listing.skipped); err != nil {
 		return nil, err
 	}
-	if err := refuseMisnamedMigrations(entries); err != nil {
-		return nil, err
-	}
-	for index := range files {
-		if err := ReadMigrationContent(ctx, fileReader, directory, &files[index]); err != nil {
+	for index := range listing.files {
+		if err := ReadMigrationContent(ctx, fileReader, directory, &listing.files[index]); err != nil {
 			return nil, err
 		}
 	}
-	return files, nil
+	return listing.files, nil
 }
 
-// ListMigrationFiles lists the migration files of a directory, as
-// ReadMigrationFilesVersioned selects and orders them, without reading any of them, so a
-// caller can read and process one file at a time.
-//
-// Each file's Content and Checksum are left empty; ReadMigrationContent fills them. Named
-// pipes, sockets and devices are left out, as directories are.
+// ListMigrationFiles lists migrations in version order without reading their contents.
 //
 // Takes fileReader (FileReader) which provides filesystem access.
 // Takes directory (string) which is the path to the migration files.
 //
-// Returns []MigrationFile which holds the files in version order, up before down.
+// Returns []MigrationFile which holds the selected files, up before down within a
+// version.
+// Returns []diag.SourceError which reports ignored files and unsupported layouts.
 // Returns error when the directory cannot be read or a version overflows.
-func ListMigrationFiles(
-	ctx context.Context,
-	fileReader FileReader,
-	directory string,
-) ([]MigrationFile, error) {
-	entries, err := readMigrationDirectory(ctx, fileReader, directory)
+func ListMigrationFiles(ctx context.Context, fileReader FileReader, directory string) ([]MigrationFile, []diag.SourceError, error) {
+	listing, err := listMigrationDirectory(ctx, fileReader, directory)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return migrationFilesOf(entries)
+	return listing.files, listing.namingDiagnostics(ctx, fileReader, directory), nil
 }
 
-// readMigrationDirectory reads the entries of a migration directory.
+// migrationListing separates versioned migrations from entries excluded by the naming
+// rules. The runner and catalogue apply their own reporting policy to the skipped
+// entries.
+type migrationListing struct {
+	// files are the readable migrations in version order.
+	files []MigrationFile
+
+	// skipped holds subdirectories and unrecognised SQL filenames in directory order.
+	skipped []os.DirEntry
+}
+
+// listMigrationDirectory classifies each filename once in the supplied directory.
 //
 // Takes fileReader (FileReader) which provides filesystem access.
 // Takes directory (string) which is the path to the migration files.
 //
-// Returns []os.DirEntry which holds the entries sorted by name.
-// Returns error when the directory cannot be read.
-func readMigrationDirectory(ctx context.Context, fileReader FileReader, directory string) ([]os.DirEntry, error) {
+// Returns migrationListing which holds versioned files and entries the runner skips.
+// Returns error when the directory cannot be read or a version overflows.
+func listMigrationDirectory(ctx context.Context, fileReader FileReader, directory string) (migrationListing, error) {
 	entries, err := fileReader.ReadDir(ctx, directory)
 	if err != nil {
-		return nil, fmt.Errorf("reading migration directory %s: %w", directory, err)
+		return migrationListing{}, fmt.Errorf("reading migration directory %s: %w", directory, err)
 	}
-	return entries, nil
-}
-
-// migrationFilesOf selects the migration files of a directory's entries and orders them.
-//
-// Takes entries ([]os.DirEntry) which are the directory's entries.
-//
-// Returns []MigrationFile which holds the files in version order, up before down.
-// Returns error when a version overflows.
-func migrationFilesOf(entries []os.DirEntry) ([]MigrationFile, error) {
-	var files []MigrationFile
+	var listing migrationListing
 	for _, entry := range entries {
-		if entry.IsDir() || isSpecialFile(entry) {
+		if entry.IsDir() {
+			listing.skipped = append(listing.skipped, entry)
 			continue
 		}
-
-		parsed, matched, parseError := parseMigrationFilename(entry.Name())
-		if parseError != nil {
-			return nil, parseError
+		name := entry.Name()
+		parsed, matched, parseError := parseMigrationFilename(name)
+		if parseError != nil && !isSpecialFile(entry) {
+			return migrationListing{}, parseError
 		}
 		if !matched {
+			if strings.EqualFold(path.Ext(name), sqlFileSuffix) {
+				listing.skipped = append(listing.skipped, entry)
+			}
 			continue
 		}
-
-		files = append(files, MigrationFile{
+		if isSpecialFile(entry) {
+			continue
+		}
+		listing.files = append(listing.files, MigrationFile{
+			ForeignDown:    nil,
 			Version:        parsed.version,
 			Name:           parsed.name,
 			Down:           parsed.down,
-			Filename:       entry.Name(),
+			Filename:       name,
 			Content:        nil,
 			Checksum:       "",
 			LegacyChecksum: "",
 		})
 	}
-
-	slices.SortStableFunc(files, compareMigrationFiles)
-
-	return files, nil
+	slices.SortStableFunc(listing.files, compareMigrationFiles)
+	return listing, nil
 }
 
 // ReadMigrationContent reads a listed migration file's content and computes its checksum.
 //
 // Takes fileReader (FileReader) which provides filesystem access.
 // Takes directory (string) which is the path to the migration files.
-// Takes file (*MigrationFile) which is a file ListMigrationFiles returned; its Content
+// Takes file (*MigrationFile) which is a file ListMigrationFiles returned. Its Content
 // and Checksum are set.
 //
 // Returns error when the file cannot be read.
@@ -212,8 +195,13 @@ func ReadMigrationContent(ctx context.Context, fileReader FileReader, directory 
 	if err != nil {
 		return fmt.Errorf("reading migration file %s: %w", filePath, err)
 	}
-	file.Content = content
-	file.Checksum, file.LegacyChecksum = contentChecksums(content)
+	file.Content, file.Checksum, file.LegacyChecksum = readContent(content)
+	file.ForeignDown = nil
+	if !file.Down {
+		if section, found := FindForeignDownSection(file.Content); found {
+			file.ForeignDown = &section
+		}
+	}
 	return nil
 }
 
@@ -235,35 +223,16 @@ func DuplicateMigration(files []MigrationFile) (first, second MigrationFile, fou
 	return MigrationFile{}, MigrationFile{}, false
 }
 
-// MigrationNamingDiagnostics reports the .sql files of a migration directory that the
-// migration runner skips, so the generator and the runner skip the same files and the
-// generator says so.
+// namingDiagnostics reports ignored SQL files, SQL files in subdirectories and layouts
+// that provide no up migration.
 //
-// While at least one listed file is an up migration, each .sql file outside the
-// {version}_{name}.{up|down}.sql convention, and each subdirectory holding .sql files
-// (the runner reads none), gets a Q048 warning. Without an up migration, a directory
-// containing skipped SQL files or only down migrations gets one Q048 error: none of those
-// files can contribute an up migration to schema replay.
+// Takes fileReader (FileReader) which inspects subdirectories for their first SQL file.
+// Takes directory (string) which is the path to the migration files.
 //
-// Takes fileReader (FileReader) which provides filesystem access.
-// Takes directory (string) which is the path to the migration files directory.
-// Takes listed ([]MigrationFile) which are the files ListMigrationFiles selected from it.
-//
-// Returns []diag.SourceError which holds the warnings or the error, or nil when there are
-// no naming problems or the directory cannot be read.
-func MigrationNamingDiagnostics(
-	ctx context.Context,
-	fileReader FileReader,
-	directory string,
-	listed []MigrationFile,
-) []diag.SourceError {
-	entries, err := fileReader.ReadDir(ctx, directory)
-	if err != nil {
-		return nil
-	}
-
-	ignored, nested := skippedMigrationFiles(ctx, fileReader, directory, entries)
-	if slices.ContainsFunc(listed, func(file MigrationFile) bool { return !file.Down }) {
+// Returns []diag.SourceError which holds the warnings or the error, or nil.
+func (listing migrationListing) namingDiagnostics(ctx context.Context, fileReader FileReader, directory string) []diag.SourceError {
+	ignored, nested := skippedMigrationFiles(ctx, fileReader, directory, listing.skipped)
+	if slices.ContainsFunc(listing.files, func(file MigrationFile) bool { return !file.Down }) {
 		diagnostics := make([]diag.SourceError, 0, len(ignored)+len(nested))
 		for _, name := range ignored {
 			diagnostics = append(diagnostics, ignoredMigrationWarning(name))
@@ -278,8 +247,8 @@ func MigrationNamingDiagnostics(
 		return []diag.SourceError{ignoredDirectoryError(directory, ignored)}
 	case len(nested) > 0:
 		return []diag.SourceError{nestedDirectoryError(directory, nested[0])}
-	case len(listed) > 0:
-		return []diag.SourceError{downOnlyDirectoryError(directory, listed[0])}
+	case len(listing.files) > 0:
+		return []diag.SourceError{downOnlyDirectoryError(directory, listing.files[0])}
 	}
 	return nil
 }
@@ -343,7 +312,8 @@ func parseMigrationFilename(filename string) (parsedMigrationFilename, bool, err
 // migration but is not named as one. Such a file would otherwise never run, and nothing
 // would say so.
 //
-// Takes entries ([]os.DirEntry) which are the migration directory's entries.
+// Takes entries ([]os.DirEntry) which are the entries excluded from the migration
+// listing.
 //
 // Returns error which wraps errMisnamedMigration for such a file.
 func refuseMisnamedMigrations(entries []os.DirEntry) error {
@@ -352,10 +322,8 @@ func refuseMisnamedMigrations(entries []os.DirEntry) error {
 			continue
 		}
 
-		if _, matched, _ := parseMigrationFilename(entry.Name()); !matched {
-			return fmt.Errorf("%w: %s looks like a migration but is not named %s or %s, so it would never run",
-				errMisnamedMigration, entry.Name(), upMigrationForm, downMigrationForm)
-		}
+		return fmt.Errorf("%w: %s looks like a migration but is not named %s or %s, so it would never run",
+			errMisnamedMigration, entry.Name(), upMigrationForm, downMigrationForm)
 	}
 	return nil
 }
@@ -376,49 +344,16 @@ func looksLikeMigration(filename string) bool {
 	return migrationLookAlike.MatchString(lower) || strings.Contains(lower, ".up.") || strings.Contains(lower, ".down.")
 }
 
-// computeChecksum returns the SHA-256 hex digest of the given content.
-//
-// Takes content ([]byte) which holds the raw bytes to hash.
-//
-// Returns string which is the hex-encoded SHA-256 digest.
-func computeChecksum(content []byte) string {
-	hash := sha256.Sum256(content)
-	return hex.EncodeToString(hash[:])
-}
-
-// contentChecksums returns the checksum a file's content is recorded under and, when it
-// differs, the checksum earlier releases recorded for the same bytes.
-//
-// The recorded checksum is the SHA-256 digest of the content with a leading UTF-8 byte
-// order mark removed and each CRLF line ending written as LF, so a checkout that only
-// changes line endings, or an editor that adds a byte order mark, does not look like an
-// edited migration. Content with neither hashes as it always did.
-//
-// Takes content ([]byte) which holds the file's bytes.
-//
-// Returns checksum (string) which is the checksum of the normalised content.
-// Returns legacy (string) which is the checksum of the bytes as written when normalising
-// changed them, or empty.
-func contentChecksums(content []byte) (checksum, legacy string) {
-	normalised := bytes.TrimPrefix(content, utf8ByteOrderMark)
-	normalised = bytes.ReplaceAll(normalised, crlf, lf)
-	checksum = computeChecksum(normalised)
-	if len(normalised) == len(content) {
-		return checksum, ""
-	}
-	return checksum, computeChecksum(content)
-}
-
-// skippedMigrationFiles lists the .sql files of a migration directory the runner skips:
-// those outside the {version}_{name}.{up|down}.sql convention, and, for each subdirectory
-// holding .sql files, its first one.
+// skippedMigrationFiles lists misnamed .sql files in the migration directory and the
+// first SQL file in each ignored subdirectory.
 //
 // Takes fileReader (FileReader) which provides filesystem access.
 // Takes directory (string) which is the migration directory.
-// Takes entries ([]os.DirEntry) which are its entries.
+// Takes entries ([]os.DirEntry) which are the entries excluded from the migration
+// listing.
 //
-// Returns ignored ([]string) which holds the skipped files of the directory itself.
-// Returns nested ([]string) which holds one file per subdirectory, relative to it.
+// Returns []string which holds the skipped files of the directory itself.
+// Returns []string which holds one file per subdirectory, relative to it.
 func skippedMigrationFiles(ctx context.Context, fileReader FileReader, directory string, entries []os.DirEntry) (ignored, nested []string) {
 	for _, entry := range entries {
 		name := entry.Name()
@@ -428,10 +363,7 @@ func skippedMigrationFiles(ctx context.Context, fileReader FileReader, directory
 			}
 			continue
 		}
-		if !strings.HasSuffix(name, sqlFileSuffix) {
-			continue
-		}
-		if _, matched, _ := parseMigrationFilename(name); !matched {
+		if strings.HasSuffix(name, sqlFileSuffix) {
 			ignored = append(ignored, name)
 		}
 	}
@@ -445,7 +377,7 @@ func skippedMigrationFiles(ctx context.Context, fileReader FileReader, directory
 // Takes directory (string) which is the migration directory.
 // Takes subdirectory (string) which is the subdirectory's name.
 //
-// Returns string which is the file's path, such as 01_init/up.sql; a file other than
+// Returns string which is the file's path, such as 01_init/up.sql. A file other than
 // down.sql is preferred, as the one that would have been the up migration.
 // Returns bool which is false when the subdirectory holds no .sql file or cannot be read.
 func firstSQLFile(ctx context.Context, fileReader FileReader, directory, subdirectory string) (string, bool) {
@@ -491,7 +423,7 @@ func nestedDirectoryError(directory, file string) diag.SourceError {
 	return directoryError(directory, file, file+" is in a subdirectory, which the runner does not read", nestedMigrationSuggestion(file))
 }
 
-// nestedMigrationSuggestion says where a nested migration file belongs: a file named
+// nestedMigrationSuggestion says where a nested migration file belongs. A file named
 // down.sql in a directory named like a migration becomes its down migration, any other
 // its up migration.
 //

@@ -22,12 +22,34 @@
 package refusal
 
 import (
+	"context"
 	"fmt"
 	"strings"
 
 	"seagull.sh/seagull/internal/diag"
 	"seagull.sh/seagull/internal/emit"
+	"seagull.sh/seagull/internal/gogen/generate"
+	"seagull.sh/seagull/internal/gomodel"
 )
+
+// Emit checks a direct caller's request before consulting the driver, refuses its error
+// problems and writes the package using the preparation that supplied those problems.
+//
+// Takes request (*emit.Request) which contains the planned queries.
+// Takes prepare (emit.PackagePreparer) which binds the checks and the writer.
+//
+// Returns []gomodel.GeneratedFile which holds the generated files.
+// Returns error when preparation refuses the request or its writer fails.
+func Emit(ctx context.Context, request *emit.Request, prepare emit.PackagePreparer) ([]gomodel.GeneratedFile, error) {
+	if err := Invalid(generate.ValidateRequest(request)); err != nil {
+		return nil, fmt.Errorf("emitting queries: %w", err)
+	}
+	prepared := prepare(request)
+	if err := Error(prepared.Problems); err != nil {
+		return nil, fmt.Errorf("emitting queries for %s: %w", request.Package, err)
+	}
+	return prepared.Write(ctx)
+}
 
 // Error returns the error describing a check's error problems, or nil when there are
 // none.

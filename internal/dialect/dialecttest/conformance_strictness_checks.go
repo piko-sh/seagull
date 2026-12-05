@@ -120,7 +120,7 @@ func checkConditionLeftovers(ctx context.Context, _ checkEnvironment, fixture *F
 }
 
 // checkFromIsNeverASelectedColumn checks that SELECT followed directly by FROM and a
-// table never reads the keyword FROM as a column: the statement is rejected, or, where
+// table never reads the keyword FROM as a column. The statement is rejected, or, where
 // the engine accepts an empty select list, it has no output columns.
 //
 // Takes fixture (*Fixture) which supplies the dialect and its SQL.

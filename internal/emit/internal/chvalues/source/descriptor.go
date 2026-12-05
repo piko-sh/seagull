@@ -18,8 +18,12 @@
 
 package source
 
+// FormatDepth is the nesting limit of the generated ClickHouse value formatter.
+const FormatDepth = sglClickHouseMaxDepth
+
 // ShapeDescription is a checked shape for generation. This file is not embedded in
-// generated packages; it lets the generator use the runtime grammar without copying it.
+// generated packages, and it lets the generator use the runtime grammar without copying
+// it.
 type ShapeDescription struct {
 	// Names holds tuple element names in descriptor order.
 	Names []string

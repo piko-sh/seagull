@@ -31,8 +31,8 @@ import (
 // run searches boat trips four ways with one query. Each filter in SearchTrips is written
 // as ($1 IS NULL OR destination = $1), and its binding says optional: true, which makes
 // the Params field a pointer. A nil pointer is sent as NULL, so $1 IS NULL is true and
-// that filter matches every row; a set pointer applies the filter. The SQL never changes,
-// only the values bound to it.
+// that filter matches every row, while a set pointer applies the filter. The SQL never
+// changes, only the values bound to it.
 //
 // Takes database (*sql.DB) which is a migrated database.
 // Takes output (io.Writer) which receives each search's trips.

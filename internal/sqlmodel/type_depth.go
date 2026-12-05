@@ -18,25 +18,18 @@
 
 package sqlmodel
 
-const (
-	// MaxTypeDepth is how deeply Seagull follows the element, key, field and member types
-	// nested in a SQL type.
-	//
-	// The root is at depth 0, and each nested type adds one level. Traversal stops at
-	// MaxTypeDepth to keep deeply nested types from exhausting the stack.
-	MaxTypeDepth = 64
-
-	// MaxGoTypeArgumentDepth caps how deeply the type arguments of a go_type override may
-	// nest, so a hostile override cannot drive parsing and the recursion over the Go type it
-	// names without bound.
-	MaxGoTypeArgumentDepth = 16
-)
+// MaxTypeDepth is how deeply Seagull follows the element, key, field and member types
+// nested in a SQL type.
+//
+// The root is at depth 0, and each nested type adds one level. Traversal stops at
+// MaxTypeDepth to keep deeply nested types from exhausting the stack.
+const MaxTypeDepth = 64
 
 // TypeTooDeep reports whether a SQL type nests element, key, field or member types to
 // MaxTypeDepth or beyond, so a walk bounded by MaxTypeDepth stops before reaching the
 // innermost part.
 //
-// Takes sqlType (*SQLType) which is the type; nil is never too deep.
+// Takes sqlType (*SQLType) which is the type, and nil is never too deep.
 //
 // Returns bool which is true when a nested type sits at depth MaxTypeDepth or deeper.
 func TypeTooDeep(sqlType *SQLType) bool {
@@ -46,7 +39,7 @@ func TypeTooDeep(sqlType *SQLType) bool {
 // typeDepthReaches reports whether a type, or a type nested in it, sits at MaxTypeDepth
 // or deeper.
 //
-// Takes sqlType (*SQLType) which is the type; nil reaches nothing.
+// Takes sqlType (*SQLType) which is the type, and nil reaches nothing.
 // Takes depth (int) which is the type's own depth.
 //
 // Returns bool which is true when the type or a nested type sits at or past the limit.
@@ -69,6 +62,46 @@ func typeDepthReaches(sqlType *SQLType, depth int) bool {
 		if typeDepthReaches(&sqlType.UnionMembers[index].SQLType, depth+1) {
 			return true
 		}
+	}
+	return false
+}
+
+// HoldsJSON reports whether a JSON document appears in the type, an array element, a map
+// key or value, or a tuple field.
+//
+// Takes sqlType (*SQLType) which is the type to inspect, and nil holds no JSON.
+//
+// Returns bool which is true when the type or a nested type is JSON.
+func HoldsJSON(sqlType *SQLType) bool {
+	return holdsJSON(sqlType, 0)
+}
+
+// holdsJSON reports whether a JSON document appears in the type or its nested types,
+// stopping at MaxTypeDepth.
+//
+// Takes sqlType (*SQLType) which is the type to inspect, and nil holds no JSON.
+// Takes depth (int) which is the nesting depth of sqlType.
+//
+// Returns bool which is true when JSON appears within the depth limit.
+func holdsJSON(sqlType *SQLType, depth int) bool {
+	if sqlType == nil || depth >= MaxTypeDepth {
+		return false
+	}
+	switch sqlType.Category {
+	case TypeCategoryJSON:
+		return true
+	case TypeCategoryArray:
+		return holdsJSON(sqlType.ElementType, depth+1)
+	case TypeCategoryMap:
+		return holdsJSON(sqlType.KeyType, depth+1) || holdsJSON(sqlType.ElementType, depth+1)
+	case TypeCategoryStruct:
+		for index := range sqlType.StructFields {
+			if holdsJSON(&sqlType.StructFields[index].SQLType, depth+1) {
+				return true
+			}
+		}
+	default:
+		return false
 	}
 	return false
 }

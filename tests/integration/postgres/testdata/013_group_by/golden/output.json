@@ -1,7 +1,7 @@
 {
   "orders": [
     {
-      "OrderItems": [
+      "order_items": [
         {
           "id": 1,
           "product": "Widget",
@@ -13,29 +13,29 @@
           "quantity": 1
         }
       ],
-      "Orders": {
+      "orders": {
         "customer": "Alice",
         "id": 1,
         "total": 100
       }
     },
     {
-      "OrderItems": [
+      "order_items": [
         {
           "id": 3,
           "product": "Widget",
           "quantity": 5
         }
       ],
-      "Orders": {
+      "orders": {
         "customer": "Bob",
         "id": 2,
         "total": 200
       }
     },
     {
-      "OrderItems": null,
-      "Orders": {
+      "order_items": null,
+      "orders": {
         "customer": "Charlie",
         "id": 3,
         "total": 0

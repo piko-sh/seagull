@@ -34,18 +34,14 @@ const (
 	// neutralLinePrefix opens a directive comment when no dialect is at hand.
 	neutralLinePrefix = "--"
 
-	// byteOrderMark is the byte order mark as a character, which a line may open with before
-	// its first token.
-	byteOrderMark = '\uFEFF'
-
 	// maxLexicalRecoveries is the most unterminated strings, quoted identifiers and comments
 	// ScanTokens recovers from. Each recovery reads the rest of the text again, so the cap
 	// keeps a text holding many of them linear to read.
 	maxLexicalRecoveries = 64
 )
 
-// Lexicon is how a dialect writes the SQL that directives sit in: its lexical rules, and
-// the prefix that opens the line comments directives are written in.
+// Lexicon is how a dialect writes the SQL that directives sit in. It holds the dialect's
+// lexical rules and the prefix that opens the line comments directives are written in.
 type Lexicon struct {
 	// LinePrefix opens a directive comment, such as "--".
 	LinePrefix string
@@ -86,7 +82,7 @@ func (lexicon Lexicon) DirectiveCommentsFromTokens(text string, tokens []sqllex.
 
 // TokenScan is what ScanTokens read from a text.
 type TokenScan struct {
-	// Tokens holds the tokens in order; together they cover the text.
+	// Tokens holds the tokens in order, and together they cover the text.
 	Tokens []sqllex.Token
 
 	// TruncatedAt is the byte offset of the unterminated construct from which the text
@@ -107,7 +103,7 @@ func (scan TokenScan) Truncated() bool {
 	return scan.TruncatedAt >= 0
 }
 
-// LineIndex maps the byte offsets of a text to its lines. A line ends at a newline; a
+// LineIndex maps the byte offsets of a text to its lines. A line ends at a newline, and a
 // carriage return before it belongs to the line it ends.
 type LineIndex struct {
 	// starts holds the offset of the first byte of each line, in order.
@@ -149,7 +145,7 @@ func NewLineIndex(text string) LineIndex {
 	return LineIndex{starts: starts, contentStarts: contentStarts}
 }
 
-// Line returns the 1-based line an offset is on: the number of lines that start at or
+// Line returns the 1-based line an offset is on, counting the lines that start at or
 // before it.
 //
 // Takes offset (int) which is a byte offset into the text.
@@ -178,9 +174,9 @@ func (index LineIndex) Column(offset int) int {
 	return offset - index.LineStart(offset) + 1
 }
 
-// BeginsLine reports whether only blank characters come before an offset on its line:
-// white space as unicode.IsSpace reads it, which is what stripped SQL is trimmed of, and
-// byte order marks, which a text may open with.
+// BeginsLine reports whether only blank characters come before an offset on its line.
+// Blank characters are white space as unicode.IsSpace reads it, which is what stripped
+// SQL is trimmed of, and byte order marks, which a text may open with.
 //
 // A comment therefore begins its line whether or not the blank text before it is trimmed
 // away.
@@ -241,8 +237,8 @@ func NeutralLexicon() Lexicon {
 
 // Tokens reads every token of a text under a dialect's lexical rules.
 //
-// A string, quoted identifier or comment left unterminated stops the dialect's scanner;
-// the text from the start of that construct to the end of its line becomes one
+// A string, quoted identifier or comment left unterminated stops the dialect's scanner.
+// The text from the start of that construct to the end of its line becomes one
 // punctuation token, which a reader treats as SQL, and reading resumes on the next line,
 // so the constructs after it are still found. The dialect reports the unterminated text
 // itself when it parses the statement. Past maxLexicalRecoveries such constructs the rest
@@ -251,7 +247,7 @@ func NeutralLexicon() Lexicon {
 // Takes rules (sqllex.Rules) which are the dialect's lexical rules.
 // Takes text (string) which is the SQL text.
 //
-// Returns []sqllex.Token which holds the tokens in order; together they cover the text.
+// Returns []sqllex.Token which holds the tokens in order, which together cover the text.
 func Tokens(rules sqllex.Rules, text string) []sqllex.Token {
 	return ScanTokens(rules, text).Tokens
 }
@@ -260,7 +256,7 @@ func Tokens(rules sqllex.Rules, text string) []sqllex.Token {
 // unterminated constructs as Tokens does.
 //
 // Each recovery reads the rest of the text again, so only the first maxLexicalRecoveries
-// unterminated constructs are recovered from: from the next one on, the rest of the text
+// unterminated constructs are recovered from. From the next one on, the rest of the text
 // becomes one punctuation token and TruncatedAt says where it starts, so a reader can
 // report that the text after it was not read.
 //
@@ -303,8 +299,8 @@ func ScanTokens(rules sqllex.Rules, text string) TokenScan {
 	return scan
 }
 
-// ReadDirectiveComment reads a token as a directive comment: a comment, not a block
-// comment, that opens with the directive comment prefix and is the only token on its
+// ReadDirectiveComment reads a token as a directive comment. Such a comment is not a
+// block comment, opens with the directive comment prefix and is the only token on its
 // line, with nothing but blank characters before or after it.
 //
 // A carriage return ends a line comment. If SQL follows a lone carriage return on the
@@ -332,7 +328,8 @@ func ReadDirectiveComment(text string, lines LineIndex, token sqllex.Token, line
 }
 
 // DirectiveName splits the directive name a comment's text opens with, after any spaces
-// and tabs: a prefix such as sgl, optionally followed by a dot and a role such as query.
+// and tabs. The name is a prefix such as sgl, optionally followed by a dot and a role
+// such as query.
 //
 // Takes body (string) which is a directive comment's text.
 //
@@ -359,8 +356,8 @@ func DirectiveName(body string) (prefix, role, rest string) {
 	return prefix, role, afterDot[len(role):]
 }
 
-// OpensCall reports whether the text after a directive name opens its argument list: a
-// parenthesis after any spaces and tabs.
+// OpensCall reports whether the text after a directive name opens its argument list,
+// which is a parenthesis after any spaces and tabs.
 //
 // Takes rest (string) which is the text after the name.
 //
@@ -369,12 +366,12 @@ func OpensCall(rest string) bool {
 	return strings.HasPrefix(strings.TrimLeft(rest, lineSpace), "(")
 }
 
-// isLineBlank reports whether a character may come before a line's first token: white
-// space, or a byte order mark.
+// isLineBlank reports whether a character may come before a line's first token, either
+// white space or a byte order mark.
 //
 // Takes character (rune) which is the character to classify.
 //
 // Returns bool which is true for a blank character.
 func isLineBlank(character rune) bool {
-	return unicode.IsSpace(character) || character == byteOrderMark
+	return unicode.IsSpace(character) || character == sqllex.ByteOrderMarkRune
 }

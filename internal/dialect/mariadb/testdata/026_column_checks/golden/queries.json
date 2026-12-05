@@ -17,6 +17,12 @@
         "Kind": "none",
         "Name": "id",
         "Number": 1,
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "stock"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int",
@@ -28,6 +34,12 @@
         "Kind": "none",
         "Name": "price",
         "Number": 2,
+        "Origin": {
+          "Column": "price",
+          "Table": {
+            "Name": "stock"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int",

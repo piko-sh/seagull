@@ -17,7 +17,7 @@
 // strip others of their rights and dignity.
 
 // Command 010_slices applies its migrations to a SQLite database, then runs the example
-// in example.go: beach huts are found and booked by passing Go slices to IN lists.
+// in example.go. It finds and books beach huts by passing Go slices to IN lists.
 //
 // Run it with `go run .`, or `go run . -db huts.db` to keep the database.
 package main

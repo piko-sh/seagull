@@ -1,0 +1,4 @@
+{
+  "description": "DuckDB 2.0 types a placeholder from the value bound to it, and the driver binds a Go time.Time as a TIMESTAMPTZ, so a placeholder passed to date_trunc or date_part, whose overloads take different dates and times, is a TIMESTAMPTZ, and date_trunc of it a TIMESTAMPTZ, rather than a placeholder of any type, which DuckDB refuses as ambiguous when it is bound to a string. last_day and time_bucket keep the type of their one overload, and date_trunc of a column keeps the column's overload.",
+  "expectedDiagnosticCount": 0
+}

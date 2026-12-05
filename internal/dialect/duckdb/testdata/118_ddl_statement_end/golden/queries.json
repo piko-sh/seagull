@@ -1,0 +1,48 @@
+[
+  {
+    "Command": "many",
+    "Filename": "statement_end.sql",
+    "Line": 1,
+    "Name": "OpenTickets",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "open_tickets",
+            "Schema": "main"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int4",
+          "Width": 32
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "open_tickets",
+        "SourceTable": "open_tickets"
+      },
+      {
+        "Name": "title",
+        "Origin": {
+          "Column": "title",
+          "Table": {
+            "Name": "open_tickets",
+            "Schema": "main"
+          }
+        },
+        "SQLType": {
+          "Category": "text",
+          "EngineName": "varchar"
+        },
+        "SourceColumn": "title",
+        "SourceQualifier": "open_tickets",
+        "SourceTable": "open_tickets"
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: OpenTickets, command: many)\nSELECT id, title FROM open_tickets;",
+    "Template": "SELECT ⟨c0:id⟩, ⟨c1:title⟩ FROM open_tickets;"
+  }
+]

@@ -1,0 +1,102 @@
+[
+  {
+    "Code": "Q003",
+    "Column": 1,
+    "EndColumn": 33,
+    "EndLine": 11,
+    "Filename": "views.sql",
+    "Line": 11,
+    "Message": "the engine no longer resolves this view: view main_goods reads goods, which a migration renamed to renamed_goods, and this engine resolves a view's tables by name",
+    "Origin": "query",
+    "Severity": "error",
+    "Subject": {
+      "Kind": "relation",
+      "Name": "main_goods",
+      "Reason": "invalid"
+    }
+  },
+  {
+    "Code": "Q001",
+    "Column": 8,
+    "EndColumn": 10,
+    "EndLine": 11,
+    "Filename": "views.sql",
+    "Line": 11,
+    "Message": "unknown column \"id\"",
+    "Origin": "query",
+    "Severity": "warning",
+    "Subject": {
+      "Kind": "column",
+      "Name": "id",
+      "Reason": "unknown"
+    },
+    "Suggestion": "check the spelling, and check that a migration creates it"
+  },
+  {
+    "Code": "Q001",
+    "Column": 12,
+    "EndColumn": 17,
+    "EndLine": 11,
+    "Filename": "views.sql",
+    "Line": 11,
+    "Message": "unknown column \"label\"",
+    "Origin": "query",
+    "Severity": "warning",
+    "Subject": {
+      "Kind": "column",
+      "Name": "label",
+      "Reason": "unknown"
+    },
+    "Suggestion": "check the spelling, and check that a migration creates it"
+  },
+  {
+    "Code": "Q003",
+    "Column": 1,
+    "EndColumn": 33,
+    "EndLine": 14,
+    "Filename": "views.sql",
+    "Line": 14,
+    "Message": "the engine no longer resolves this view: view stock_view reads stock, which a migration moved to schema other, and this engine resolves a view's tables by name",
+    "Origin": "query",
+    "Severity": "error",
+    "Subject": {
+      "Kind": "relation",
+      "Name": "stock_view",
+      "Reason": "invalid"
+    }
+  },
+  {
+    "Code": "Q001",
+    "Column": 8,
+    "EndColumn": 10,
+    "EndLine": 14,
+    "Filename": "views.sql",
+    "Line": 14,
+    "Message": "unknown column \"id\"",
+    "Origin": "query",
+    "Severity": "warning",
+    "Subject": {
+      "Kind": "column",
+      "Name": "id",
+      "Reason": "unknown"
+    },
+    "Suggestion": "check the spelling, and check that a migration creates it"
+  },
+  {
+    "Code": "Q001",
+    "Column": 12,
+    "EndColumn": 17,
+    "EndLine": 14,
+    "Filename": "views.sql",
+    "Line": 14,
+    "Message": "unknown column \"label\"",
+    "Origin": "query",
+    "Severity": "warning",
+    "Subject": {
+      "Kind": "column",
+      "Name": "label",
+      "Reason": "unknown"
+    },
+    "Suggestion": "check the spelling, and check that a migration creates it"
+  }
+]

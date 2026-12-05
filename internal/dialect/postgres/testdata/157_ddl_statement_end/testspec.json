@@ -1,0 +1,4 @@
+{
+  "description": "The clauses PostgreSQL takes after a DDL statement's body are read to the statement's end: a partitioned table's storage parameters, a partition's bound, a partial index's INCLUDE, NULLS NOT DISTINCT and WHERE, a view's WITH LOCAL CHECK OPTION, a materialised view's WITH NO DATA and a sequence's options.",
+  "expectedDiagnosticCount": 0
+}

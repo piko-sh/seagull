@@ -1,0 +1,8 @@
+acmeMapEntries
+acmeOrderedMap
+acmeReadList
+acmeReadMap
+acmeReadScalar
+acmeScalarHolds
+acmeScalarKind
+acmeUnreadable

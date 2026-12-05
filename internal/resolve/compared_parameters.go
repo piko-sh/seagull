@@ -22,7 +22,6 @@ import (
 	"context"
 	"slices"
 
-	"seagull.sh/seagull/internal/dialect"
 	"seagull.sh/seagull/internal/dialect/ast"
 	"seagull.sh/seagull/internal/sqlmodel"
 )
@@ -35,14 +34,14 @@ var (
 	conditionClauses = ast.ClauseWhere | ast.ClauseJoinCondition | ast.ClauseHaving
 
 	// betweenBoundSuffixes holds, by the position of a BETWEEN's operand among its operands,
-	// the suffix the name of a parameter bounding a column takes: none for the value it
-	// tests, _from for the lower bound and _to for the upper.
+	// the suffix the name of a parameter bounding a column takes. That is none for the value
+	// it tests, _from for the lower bound and _to for the upper.
 	betweenBoundSuffixes = []string{"", "_from", "_to"}
 )
 
-// comparedValue is what a parameter is compared with: its type, and whether the parameter
-// may be NULL there. A parameter compared with an expression takes a value, never NULL;
-// one COALESCE falls back from may be NULL.
+// comparedValue holds the type of what a parameter is compared with, and whether the
+// parameter may be NULL there. A parameter compared with an expression takes a value,
+// never NULL, but one COALESCE falls back from may be NULL.
 type comparedValue struct {
 	// sqlType is the compared value's type.
 	sqlType sqlmodel.SQLType
@@ -55,6 +54,9 @@ type comparedValue struct {
 // comparison's scope. Comparisons against other expressions are recorded separately to
 // prevent an unrelated column from determining the parameter's type.
 type comparedColumn struct {
+	// origin is the catalogue column all comparisons read, or zero for different sources.
+	origin sqlmodel.ColumnOrigin
+
 	// scope is the scope the predicate's column reference resolves in.
 	scope *ScopeChain
 
@@ -86,6 +88,9 @@ type comparedName struct {
 
 // comparisons is what the predicates of a query compare its parameters with.
 type comparisons struct {
+	// prepared holds the server's chosen domain for each parameter.
+	prepared map[int]sqlmodel.SQLType
+
 	// values maps the number of each parameter a predicate compares to what it is compared
 	// with.
 	values map[int]comparedValue
@@ -101,6 +106,9 @@ type comparisons struct {
 	// names maps the number of each parameter a predicate compares with a column, alone or
 	// through a call over each side, to the name the column gives it.
 	names map[int]comparedName
+
+	// expectations lists the input domains encountered while typing an expression.
+	expectations []preparedExpectation
 }
 
 // collectComparedParameters gathers inferred types and columns from parameter
@@ -111,7 +119,7 @@ type comparisons struct {
 // select-list alias sees the select list's aliased items.
 //
 // Takes rawAnalysis (*ast.RawQueryAnalysis) which holds the query's select list and
-// clause expressions; nil collects nothing.
+// clause expressions. Nil collects nothing.
 // Takes scope (*ScopeChain) which resolves the expressions' names.
 //
 // Returns comparisons which maps a parameter's number to what it is compared with and to
@@ -119,21 +127,28 @@ type comparisons struct {
 // when no expression holds a parameter.
 func (r *TypeResolver) collectComparedParameters(ctx context.Context, rawAnalysis *ast.RawQueryAnalysis, scope *ScopeChain) comparisons {
 	if rawAnalysis == nil {
-		return comparisons{values: nil, columns: nil, patterns: nil, names: nil}
+		return comparisons{prepared: nil, expectations: nil, values: nil, columns: nil, patterns: nil, names: nil}
 	}
-	collected := comparisons{values: nil, columns: nil, patterns: nil, names: nil}
+	collected := comparisons{prepared: nil, expectations: nil, values: nil, columns: nil, patterns: nil, names: nil}
 	for index := range rawAnalysis.OutputColumns {
-		r.collectComparisons(ctx, rawAnalysis.OutputColumns[index].Expression, scope, &collected)
+		item := &rawAnalysis.OutputColumns[index].Expression
+		result, typed := r.query.Expressions[ExpressionUse{Node: *item, Item: item, Lambda: nil}]
+		if typed && result.scope == scope {
+			collected.merge(r.query.comparisons[item])
+			continue
+		}
+		r.collectComparisons(ctx, *item, scope, &collected)
 	}
 	for index := range rawAnalysis.ClauseExpressions {
 		clauseExpression := &rawAnalysis.ClauseExpressions[index]
 		restore := scope.exposeAliasOperands(clauseExpression.Clause)
-		r.collectComparisons(ctx, clauseExpression.Expression, scope, &collected)
+		r.atItem(&clauseExpression.Expression).collectComparisons(ctx, clauseExpression.Expression, scope, &collected)
 		restore()
 		if conditionClauses.Includes(clauseExpression.Clause) {
 			r.collectConditionParameter(clauseExpression.Expression, &collected)
 		}
 	}
+	collected.resolvePrepared()
 	return collected
 }
 
@@ -147,10 +162,7 @@ func (r *TypeResolver) collectConditionParameter(expression ast.Expression, coll
 	if !isParameter || parameter == nil {
 		return
 	}
-	if collected.values == nil {
-		*collected = comparisons{values: make(map[int]comparedValue), columns: make(map[int]comparedColumn),
-			patterns: make(map[int]bool), names: make(map[int]comparedName)}
-	}
+	collected.ensureMaps()
 	if _, recorded := collected.values[parameter.Number]; !recorded {
 		collected.values[parameter.Number] = comparedValue{sqlType: r.core.Boolean, nullable: false}
 	}
@@ -163,7 +175,7 @@ func (r *TypeResolver) collectConditionParameter(expression ast.Expression, coll
 //
 // Takes expressions (...ast.Expression) which are the conditions.
 func (r *TypeResolver) noteConditionParameters(expressions ...ast.Expression) {
-	if r.comparedParameters == nil {
+	if r.compared == nil {
 		return
 	}
 	for _, expression := range expressions {
@@ -171,8 +183,8 @@ func (r *TypeResolver) noteConditionParameters(expressions ...ast.Expression) {
 		if !isParameter || parameter == nil {
 			continue
 		}
-		if _, recorded := r.comparedParameters[parameter.Number]; !recorded {
-			r.comparedParameters[parameter.Number] = comparedValue{sqlType: r.core.Boolean, nullable: false}
+		if _, recorded := r.compared.values[parameter.Number]; !recorded {
+			r.compared.values[parameter.Number] = comparedValue{sqlType: r.core.Boolean, nullable: false}
 		}
 	}
 }
@@ -183,7 +195,7 @@ func (r *TypeResolver) noteConditionParameters(expressions ...ast.Expression) {
 //
 // Takes expression (*ast.UnaryOpExpression) which is the operation.
 func (r *TypeResolver) noteNegatedParameter(expression *ast.UnaryOpExpression) {
-	if r.comparedParameters == nil {
+	if r.compared == nil {
 		return
 	}
 	if _, isParameter := expression.Operand.(*ast.ParameterExpression); !isParameter {
@@ -195,10 +207,28 @@ func (r *TypeResolver) noteNegatedParameter(expression *ast.UnaryOpExpression) {
 	}
 }
 
+// collectItemParameters collects a select item's comparisons in the same alias and lambda
+// scopes used to resolve its output.
+//
+// Takes expr (ast.Expression) which contains the SQL expression to resolve.
+//
+// Returns *TypeResolver which collects comparisons separately when the item contains
+// parameters.
+func (r *TypeResolver) collectItemParameters(expr ast.Expression) *TypeResolver {
+	if r.item == nil || r.query.Expressions == nil || !holdsParameter(expr) {
+		return r
+	}
+	return r.collecting(&comparisons{
+		prepared: nil, expectations: nil,
+		values: make(map[int]comparedValue), columns: make(map[int]comparedColumn),
+		patterns: make(map[int]bool), names: make(map[int]comparedName),
+	})
+}
+
 // collectComparisons adds what an expression compares its parameters with to collected,
 // typing the expression silently.
 //
-// Takes expression (ast.Expression) which is the expression; one that holds no parameter
+// Takes expression (ast.Expression) which is the expression. One that holds no parameter
 // adds nothing.
 // Takes scope (*ScopeChain) which resolves the expression's names.
 // Takes collected (*comparisons) which receives the comparisons, its maps made on first
@@ -207,16 +237,8 @@ func (r *TypeResolver) collectComparisons(ctx context.Context, expression ast.Ex
 	if !holdsParameter(expression) {
 		return
 	}
-	if collected.values == nil {
-		*collected = comparisons{values: make(map[int]comparedValue), columns: make(map[int]comparedColumn),
-			patterns: make(map[int]bool), names: make(map[int]comparedName)}
-	}
-	enclosing := comparisons{values: r.comparedParameters, columns: r.comparedColumns, patterns: r.comparedPatterns, names: r.comparedNames}
-	r.comparedParameters, r.comparedColumns = collected.values, collected.columns
-	r.comparedPatterns, r.comparedNames = collected.patterns, collected.names
-	_, _, _ = r.ResolveExpressionType(ctx, expression, scope, nil)
-	r.comparedParameters, r.comparedColumns = enclosing.values, enclosing.columns
-	r.comparedPatterns, r.comparedNames = enclosing.patterns, enclosing.names
+	collected.ensureMaps()
+	_, _, _ = r.collecting(collected).ResolveExpressionType(ctx, expression, scope, nil)
 }
 
 // addComparedParameters adds what parameters are compared with to the comparisons of the
@@ -224,13 +246,40 @@ func (r *TypeResolver) collectComparisons(ctx context.Context, expression ast.Ex
 // over a record that it is compared with an expression.
 //
 // Takes compared (comparisons) which maps parameter numbers to what they are compared
-// with and to the columns they are compared with, and holds those matched as patterns;
-// nil maps add nothing.
+// with and to the columns they are compared with, and holds those matched as patterns.
+// Nil maps add nothing.
 func (r *TypeResolver) addComparedParameters(compared comparisons) {
-	r.parameterComparisons = keepFirst(r.parameterComparisons, compared.values)
-	r.parameterColumns = keepColumns(r.parameterColumns, compared.columns)
-	r.parameterPatterns = keepFirst(r.parameterPatterns, compared.patterns)
-	r.parameterNames = keepFirst(r.parameterNames, compared.names)
+	r.params.compared.merge(compared)
+}
+
+// ensureMaps makes each of the comparisons' maps that is still nil. A merge from a select
+// item can make some maps and leave others nil, so each map is checked on its own.
+func (into *comparisons) ensureMaps() {
+	if into.values == nil {
+		into.values = make(map[int]comparedValue)
+	}
+	if into.columns == nil {
+		into.columns = make(map[int]comparedColumn)
+	}
+	if into.patterns == nil {
+		into.patterns = make(map[int]bool)
+	}
+	if into.names == nil {
+		into.names = make(map[int]comparedName)
+	}
+}
+
+// merge keeps the first type and name known for each parameter, in select-item order.
+//
+// Takes compared (comparisons) which contains comparisons from the next select item.
+func (into *comparisons) merge(compared comparisons) {
+	into.resolvePrepared()
+	compared.resolvePrepared()
+	into.prepared = keepFirst(into.prepared, compared.prepared)
+	into.values = keepFirst(into.values, compared.values)
+	into.columns = keepColumns(into.columns, compared.columns)
+	into.patterns = keepFirst(into.patterns, compared.patterns)
+	into.names = keepFirst(into.names, compared.names)
 }
 
 // noteComparedParameters records the values and columns used to infer parameter types.
@@ -248,7 +297,7 @@ func (r *TypeResolver) noteComparedParameters(
 	operandTypes []sqlmodel.SQLType,
 	scope *ScopeChain,
 ) {
-	if r.comparedParameters == nil || len(operands) < 2 {
+	if r.compared == nil || len(operands) < 2 {
 		return
 	}
 	if _, isLogical := expression.(*ast.LogicalOpExpression); isLogical {
@@ -260,7 +309,7 @@ func (r *TypeResolver) noteComparedParameters(
 		if !isParameter || parameter == nil {
 			continue
 		}
-		if _, recorded := r.comparedParameters[parameter.Number]; recorded {
+		if _, recorded := r.compared.values[parameter.Number]; recorded {
 			continue
 		}
 		if isQuantified(expression) && index > 0 {
@@ -268,7 +317,7 @@ func (r *TypeResolver) noteComparedParameters(
 			continue
 		}
 		if counterpart, found := comparedCounterpart(index, operandTypes); found {
-			r.comparedParameters[parameter.Number] = comparedValue{sqlType: operandTypes[counterpart], nullable: false}
+			r.compared.values[parameter.Number] = comparedValue{sqlType: operandTypes[counterpart], nullable: false}
 		}
 	}
 }
@@ -280,21 +329,21 @@ func (r *TypeResolver) noteComparedParameters(
 // Takes number (int) which is the parameter's number.
 // Takes element (sqlmodel.SQLType) which is the left operand's type.
 func (r *TypeResolver) noteQuantifiedArray(number int, element sqlmodel.SQLType) {
-	typer, isTyper := r.engine.(dialect.ArrayTyperPort)
-	if !isTyper || element.Category == sqlmodel.TypeCategoryUnknown {
+	typer := r.capabilities.Arrays
+	if typer == nil || element.Category == sqlmodel.TypeCategoryUnknown {
 		return
 	}
-	r.comparedParameters[number] = comparedValue{sqlType: typer.ArrayOf(element), nullable: false}
+	r.compared.values[number] = comparedValue{sqlType: typer.ArrayOf(element), nullable: false}
 }
 
 // noteCoalescedParameters infers COALESCE parameter types and names from sibling
-// arguments. A parameter with a later fallback is nullable; calls containing only
+// arguments. A parameter with a later fallback is nullable, and calls containing only
 // literals and parameters are left to comparison inference.
 //
 // Takes arguments ([]ast.Expression) which are COALESCE's arguments.
 // Takes resultType (sqlmodel.SQLType) which is the common type of the arguments.
 func (r *TypeResolver) noteCoalescedParameters(arguments []ast.Expression, resultType sqlmodel.SQLType) {
-	if r.comparedParameters == nil || resultType.Category == sqlmodel.TypeCategoryUnknown || !holdsTypedArgument(arguments) {
+	if r.compared == nil || resultType.Category == sqlmodel.TypeCategoryUnknown || !holdsTypedArgument(arguments) {
 		return
 	}
 	sibling, named := soleColumnAmong(arguments)
@@ -318,7 +367,7 @@ func (r *TypeResolver) noteCoalescedParameters(arguments []ast.Expression, resul
 // Takes arguments ([]callArgument) which holds, parallel to the call's arguments, their
 // types.
 func (r *TypeResolver) noteSharedArgumentParameters(call *ast.FunctionCallExpression, arguments []callArgument) {
-	if r.comparedParameters == nil || len(call.Arguments) < comparisonOperandCount || len(arguments) != len(call.Arguments) {
+	if r.compared == nil || len(call.Arguments) < comparisonOperandCount || len(arguments) != len(call.Arguments) {
 		return
 	}
 	shared, common := r.sharedArgumentType(call, arguments)
@@ -366,11 +415,11 @@ func (r *TypeResolver) sharedArgumentType(call *ast.FunctionCallExpression, argu
 // Takes number (int) which is the parameter's number.
 // Takes value (comparedValue) which is what it is compared with.
 func (r *TypeResolver) noteParameterValue(number int, value comparedValue) {
-	if r.comparedParameters == nil {
+	if r.compared == nil {
 		return
 	}
-	if _, recorded := r.comparedParameters[number]; !recorded {
-		r.comparedParameters[number] = value
+	if _, recorded := r.compared.values[number]; !recorded {
+		r.compared.values[number] = value
 	}
 }
 
@@ -380,11 +429,11 @@ func (r *TypeResolver) noteParameterValue(number int, value comparedValue) {
 // Takes number (int) which is the parameter's number.
 // Takes name (comparedName) which is the name.
 func (r *TypeResolver) noteParameterName(number int, name comparedName) {
-	if r.comparedNames == nil {
+	if r.compared == nil {
 		return
 	}
-	if _, recorded := r.comparedNames[number]; !recorded {
-		r.comparedNames[number] = name
+	if _, recorded := r.compared.names[number]; !recorded {
+		r.compared.names[number] = name
 	}
 }
 
@@ -396,7 +445,7 @@ func (r *TypeResolver) noteParameterName(number int, name comparedName) {
 // Takes arguments ([]callArgument) which holds, parallel to the call's arguments, their
 // types.
 func (r *TypeResolver) noteArityTypedParameters(call *ast.FunctionCallExpression, arguments []callArgument) {
-	if r.comparedParameters == nil {
+	if r.compared == nil {
 		return
 	}
 	name := qualifiedFunctionName(call)
@@ -406,7 +455,7 @@ func (r *TypeResolver) noteArityTypedParameters(call *ast.FunctionCallExpression
 		if !isParameter || parameter == nil {
 			continue
 		}
-		if _, recorded := r.comparedParameters[parameter.Number]; recorded {
+		if _, recorded := r.compared.values[parameter.Number]; recorded {
 			continue
 		}
 		argumentType, settled := r.overloadParameterType(name, ordinal, argumentTypes)
@@ -459,7 +508,7 @@ func (r *TypeResolver) overloadParameterType(name string, ordinal int, argumentT
 // them.
 // Takes scope (*ScopeChain) which is the scope the predicate names its columns in.
 func (r *TypeResolver) noteComparedColumns(expression ast.Expression, operands []ast.Expression, scope *ScopeChain) {
-	if r.comparedColumns == nil {
+	if r.compared == nil {
 		return
 	}
 	if matchesPattern(expression, r.operatorFeatures) {
@@ -477,9 +526,9 @@ func (r *TypeResolver) noteComparedColumns(expression ast.Expression, operands [
 	}
 }
 
-// noteComparedColumn records what a predicate compares one parameter with: the column on
-// the other side, unless the parameter already has a column, or that it is compared with
-// an expression, unless it already has a record.
+// noteComparedColumn records what a predicate compares one parameter with. It records the
+// column on the other side, unless the parameter already has a column, or that it is
+// compared with an expression, unless it already has a record.
 //
 // Takes number (int) which is the parameter's number.
 // Takes expression (ast.Expression) which is the predicate.
@@ -487,18 +536,25 @@ func (r *TypeResolver) noteComparedColumns(expression ast.Expression, operands [
 // Takes operands ([]ast.Expression) which holds the predicate's operands.
 // Takes scope (*ScopeChain) which is the scope the predicate names its columns in.
 func (r *TypeResolver) noteComparedColumn(number int, expression ast.Expression, index int, operands []ast.Expression, scope *ScopeChain) {
-	existing, recorded := r.comparedColumns[number]
-	if recorded && !existing.expression {
+	existing, recorded := r.compared.columns[number]
+	reference, found := columnCounterpart(expression, index, operands)
+	if !found && !hasCounterpart(expression, index, operands) {
 		return
 	}
-	reference, found := columnCounterpart(expression, index, operands)
-	switch {
-	case found && !r.namesLambdaParameter(scope, reference):
-		r.comparedColumns[number] = comparedColumn{scope: scope, reference: reference, quantified: isQuantified(expression) && index > 0,
-			expression: false}
-	case !found && !recorded && hasCounterpart(expression, index, operands):
-		r.comparedColumns[number] = comparedColumn{scope: scope, reference: ast.ColumnReference{}, quantified: false, expression: true}
+	if found && r.namesLambdaParameter(scope, reference) {
+		r.compared.columns[number] = mergeComparedColumn(existing, comparedColumn{}, recorded)
+		return
 	}
+	column := comparedColumn{
+		origin: sqlmodel.ColumnOrigin{}, scope: scope, reference: reference,
+		quantified: found && isQuantified(expression) && index > 0, expression: !found,
+	}
+	if found && scope != nil {
+		if resolved, _, err := scope.ResolveColumn(reference.TableAlias, reference.ColumnName); err == nil && resolved != nil {
+			column.origin = resolved.Origin
+		}
+	}
+	r.compared.columns[number] = mergeComparedColumn(existing, column, recorded)
 }
 
 // noteComparedNames names predicate parameters after the opposing column, field or map
@@ -510,7 +566,7 @@ func (r *TypeResolver) noteComparedColumn(number int, expression ast.Expression,
 // them.
 // Takes scope (*ScopeChain) which is the scope the predicate names its columns in.
 func (r *TypeResolver) noteComparedNames(expression ast.Expression, operands []ast.Expression, scope *ScopeChain) {
-	if r.comparedNames == nil {
+	if r.compared == nil {
 		return
 	}
 	for index, operand := range operands {
@@ -523,12 +579,12 @@ func (r *TypeResolver) noteComparedNames(expression ast.Expression, operands []a
 		if !isParameter {
 			continue
 		}
-		if _, recorded := r.comparedNames[number]; recorded {
+		if _, recorded := r.compared.names[number]; recorded {
 			continue
 		}
 		if name, found := counterpartName(expression, index, operands, wrapped); found &&
 			!r.namesLambdaParameter(scope, name.reference) {
-			r.comparedNames[number] = name
+			r.compared.names[number] = name
 		}
 	}
 }
@@ -556,7 +612,7 @@ func (r *TypeResolver) namesLambdaParameter(scope *ScopeChain, reference ast.Col
 func (r *TypeResolver) notePatternParameters(operands []ast.Expression) {
 	for _, operand := range operands {
 		if number, isParameter := parameterStoodFor(operand, 0); isParameter {
-			r.comparedPatterns[number] = true
+			r.compared.patterns[number] = true
 		}
 	}
 }
@@ -584,7 +640,7 @@ func typedCallArguments(call *ast.FunctionCallExpression, arguments []callArgume
 // keeping a recorded column, and replacing a record that a parameter is compared with an
 // expression by a column it is compared with.
 //
-// Takes into (map[int]comparedColumn) which receives the entries; nil is made when there
+// Takes into (map[int]comparedColumn) which receives the entries. Nil is made when there
 // are any.
 // Takes from (map[int]comparedColumn) which holds the entries to add.
 //
@@ -594,18 +650,39 @@ func keepColumns(into, from map[int]comparedColumn) map[int]comparedColumn {
 		into = make(map[int]comparedColumn, len(from))
 	}
 	for number, column := range from {
-		if existing, recorded := into[number]; recorded && (!existing.expression || column.expression) {
-			continue
-		}
-		into[number] = column
+		existing, recorded := into[number]
+		into[number] = mergeComparedColumn(existing, column, recorded)
 	}
 	return into
+}
+
+// mergeComparedColumn keeps the first compared column for parameter typing and retains
+// its origin only where every comparison reads the same catalogue column.
+//
+// Takes existing (comparedColumn) which is the first comparison.
+// Takes next (comparedColumn) which is the next comparison.
+// Takes recorded (bool) which reports whether an earlier comparison was recorded.
+//
+// Returns comparedColumn which holds the accumulated comparison.
+func mergeComparedColumn(existing, next comparedColumn, recorded bool) comparedColumn {
+	if !recorded {
+		return next
+	}
+	origin := existing.origin
+	if origin != next.origin {
+		origin = sqlmodel.ColumnOrigin{}
+	}
+	if next.scope != nil && (existing.scope == nil || existing.expression && !next.expression) {
+		existing = next
+	}
+	existing.origin = origin
+	return existing
 }
 
 // keepFirst adds the entries of one map to another, keeping an entry the other already
 // holds.
 //
-// Takes into (map[int]V) which receives the entries; nil is made when there are any.
+// Takes into (map[int]V) which receives the entries. Nil is made when there are any.
 // Takes from (map[int]V) which holds the entries to add.
 //
 // Returns map[int]V which holds both.
@@ -699,7 +776,7 @@ func counterpartName(expression ast.Expression, index int, operands []ast.Expres
 // Returns comparedName which is the name.
 // Returns bool which is false when the operand names nothing.
 func operandName(operand ast.Expression) (comparedName, bool) {
-	switch typed := operand.(type) {
+	switch typed := ast.Uncollated(operand, MaxExpressionResolveDepth).(type) {
 	case *ast.ColumnRefExpression:
 		if typed == nil || typed.ColumnName == "" {
 			return comparedName{}, false
@@ -761,7 +838,7 @@ func columnReadFrom(value ast.Expression) ast.ColumnReference {
 // Returns int which is the parameter's number.
 // Returns bool which is false when the operand is no such call.
 func soleParameterArgument(operand ast.Expression) (int, bool) {
-	call, isCall := operand.(*ast.FunctionCallExpression)
+	call, isCall := ast.Uncollated(operand, MaxExpressionResolveDepth).(*ast.FunctionCallExpression)
 	if !isCall || call == nil {
 		return 0, false
 	}
@@ -806,7 +883,7 @@ func soleColumnArgument(operand ast.Expression) (ast.ColumnReference, bool) {
 func soleColumnAmong(expressions []ast.Expression) (ast.ColumnReference, bool) {
 	found := ast.ColumnReference{}
 	for _, argument := range expressions {
-		column, isColumn := argument.(*ast.ColumnRefExpression)
+		column, isColumn := ast.Uncollated(argument, MaxExpressionResolveDepth).(*ast.ColumnRefExpression)
 		if !isColumn || column == nil || column.ColumnName == "" {
 			continue
 		}
@@ -831,10 +908,10 @@ func matchesPattern(expression ast.Expression, operatorFeatures map[string]ast.E
 	return comparison && ast.RequiredFeature(expression, operatorFeatures) == ast.SQLFeaturePatternMatch
 }
 
-// comparesValues reports whether a predicate compares values: a comparison whose operator
-// ast.RequiredFeature judges a comparison, or a NULL test that compares NULL as a value
-// such as IS DISTINCT FROM, rather than a pattern match or any other test, an IN list or
-// a BETWEEN.
+// comparesValues reports whether a predicate compares values, which means it is a
+// comparison whose operator ast.RequiredFeature judges a comparison, or a NULL test that
+// compares NULL as a value such as IS DISTINCT FROM, rather than a pattern match or any
+// other test, an IN list or a BETWEEN.
 //
 // Takes expression (ast.Expression) which is the predicate.
 // Takes operatorFeatures (map[string]ast.ExpressionFeature) which maps the dialect's
@@ -867,16 +944,16 @@ func columnCounterpart(expression ast.Expression, index int, operands []ast.Expr
 	if !found {
 		return ast.ColumnReference{}, false
 	}
-	column, isColumn := counterpart.(*ast.ColumnRefExpression)
+	column, isColumn := ast.Uncollated(counterpart, MaxExpressionResolveDepth).(*ast.ColumnRefExpression)
 	if !isColumn || column == nil || column.ColumnName == "" {
 		return ast.ColumnReference{}, false
 	}
 	return ast.ColumnReference{TableAlias: column.TableAlias, ColumnName: column.ColumnName}, true
 }
 
-// counterpartOperand returns the operand a predicate compares one of its operands with:
-// for a comparison, the other operand, and for an IN list or a BETWEEN, the tested value,
-// when the operand is a member or a bound.
+// counterpartOperand returns the operand a predicate compares one of its operands with,
+// which for a comparison is the other operand, and for an IN list or a BETWEEN, the
+// tested value, when the operand is a member or a bound.
 //
 // Takes expression (ast.Expression) which is the predicate.
 // Takes index (int) which is the operand's position among operands.
@@ -905,9 +982,9 @@ func isComparison(expression ast.Expression) bool {
 	return comparison
 }
 
-// parameterStoodFor returns the parameter an operand stands for: a parameter, a cast of
-// an operand that stands for one, or a COALESCE whose first argument stands for one and
-// whose other arguments are literals.
+// parameterStoodFor returns the parameter an operand stands for. Such an operand is a
+// parameter, a cast of an operand that stands for one, or a COALESCE whose first argument
+// stands for one and whose other arguments are literals.
 //
 // Takes operand (ast.Expression) which is the operand.
 // Takes depth (int) which bounds the search.
@@ -925,6 +1002,11 @@ func parameterStoodFor(operand ast.Expression, depth int) (int, bool) {
 		}
 		return typed.Number, true
 	case *ast.CastExpression:
+		if typed == nil {
+			return 0, false
+		}
+		return parameterStoodFor(typed.Inner, depth+1)
+	case *ast.CollateExpression:
 		if typed == nil {
 			return 0, false
 		}
@@ -953,9 +1035,9 @@ func literalsOnly(expressions []ast.Expression) bool {
 	return true
 }
 
-// comparedCounterpart returns the operand an operand of a predicate is compared with: for
-// the first, the first other operand of a known type, and for any other, the first when
-// its type is known.
+// comparedCounterpart returns the operand an operand of a predicate is compared with. For
+// the first, it is the first other operand of a known type, and for any other, it is the
+// first when its type is known.
 //
 // Takes index (int) which is the operand's position.
 // Takes operandTypes ([]sqlmodel.SQLType) which holds the operands' types.

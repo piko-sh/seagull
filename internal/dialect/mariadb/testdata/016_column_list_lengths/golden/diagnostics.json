@@ -7,6 +7,7 @@
     "Filename": "column_lists.sql",
     "Line": 5,
     "Message": "CTE \"t\" has 2 columns but its column list names 1; this engine needs a name for every column",
+    "Origin": "query",
     "Severity": "error"
   },
   {
@@ -17,16 +18,7 @@
     "Filename": "column_lists.sql",
     "Line": 8,
     "Message": "CTE \"t\" has 2 columns but its column list names 3; this engine refuses the surplus names",
-    "Severity": "error"
-  },
-  {
-    "Code": "Q010",
-    "Column": 48,
-    "EndColumn": 49,
-    "EndLine": 11,
-    "Filename": "column_lists.sql",
-    "Line": 11,
-    "Message": "failed to analyse query \"FullDerived\": syntax error near \"(\": this engine takes no column list after a derived table's alias; alias the columns in the derived table's select list",
+    "Origin": "query",
     "Severity": "error"
   }
 ]

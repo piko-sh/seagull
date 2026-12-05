@@ -1,0 +1,4 @@
+{
+  "description": "A date shifted past 9999-12-31 by DATE_ADD, TIMESTAMPADD, + INTERVAL or - INTERVAL, a TIME shifted past 838:59:59 by DATE_ADD and a DATETIME pushed past its range by ADDTIME read back as NULL, as MariaDB 12.3 returns them, into nullable fields rather than failing the scan.",
+  "expectedDiagnostics": []
+}

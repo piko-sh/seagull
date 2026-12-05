@@ -7,6 +7,13 @@
     "OutputColumns": [
       {
         "Name": "harbour",
+        "Origin": {
+          "Column": "harbour",
+          "Table": {
+            "Name": "landings",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "varchar"
@@ -46,6 +53,13 @@
     "OutputColumns": [
       {
         "Name": "harbour",
+        "Origin": {
+          "Column": "harbour",
+          "Table": {
+            "Name": "landings",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "varchar"
@@ -90,6 +104,9 @@
       }
     ],
     "ReadOnly": true,
+    "RowShape": {
+      "ItemsShapeRows": true
+    },
     "SQL": "-- sgl.query(name: PivotTwoAggregates, command: many)\nPIVOT landings ON species IN ('cod', 'hake') USING sum(kg) AS total, count(*) AS catches GROUP BY harbour ORDER BY harbour;",
     "Template": "PIVOT landings ON species IN ('cod', 'hake') USING sum(kg) AS total, count(*) AS catches GROUP BY harbour ORDER BY harbour;"
   },
@@ -101,6 +118,13 @@
     "OutputColumns": [
       {
         "Name": "harbour",
+        "Origin": {
+          "Column": "harbour",
+          "Table": {
+            "Name": "landings",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "varchar"
@@ -112,6 +136,13 @@
       {
         "Name": "price",
         "Nullable": true,
+        "Origin": {
+          "Column": "price",
+          "Table": {
+            "Name": "landings",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "float",
           "EngineName": "float8",
@@ -152,6 +183,13 @@
     "OutputColumns": [
       {
         "Name": "harbour",
+        "Origin": {
+          "Column": "harbour",
+          "Table": {
+            "Name": "landings",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "varchar"
@@ -205,6 +243,13 @@
     "OutputColumns": [
       {
         "Name": "harbour",
+        "Origin": {
+          "Column": "harbour",
+          "Table": {
+            "Name": "landings",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "varchar"
@@ -247,6 +292,13 @@
     "OutputColumns": [
       {
         "Name": "harbour",
+        "Origin": {
+          "Column": "harbour",
+          "Table": {
+            "Name": "landings",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "varchar"
@@ -276,6 +328,13 @@
         "Kind": "none",
         "Name": "kg",
         "Number": 1,
+        "Origin": {
+          "Column": "kg",
+          "Table": {
+            "Name": "landings",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int4",
@@ -295,6 +354,13 @@
     "OutputColumns": [
       {
         "Name": "harbour",
+        "Origin": {
+          "Column": "harbour",
+          "Table": {
+            "Name": "landings",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "varchar"
@@ -304,6 +370,13 @@
       },
       {
         "Name": "species",
+        "Origin": {
+          "Column": "species",
+          "Table": {
+            "Name": "landings",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "varchar"
@@ -338,6 +411,13 @@
         "Kind": "none",
         "Name": "harbour",
         "Number": 1,
+        "Origin": {
+          "Column": "harbour",
+          "Table": {
+            "Name": "landings",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "varchar"

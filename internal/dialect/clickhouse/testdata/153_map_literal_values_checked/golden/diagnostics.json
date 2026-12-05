@@ -1,0 +1,57 @@
+[
+  {
+    "Code": "Q010",
+    "Column": 43,
+    "EndColumn": 44,
+    "EndLine": 14,
+    "Filename": "tagged.sql",
+    "Line": 14,
+    "Message": "failed to analyse query \"IntegerKey\": syntax error near \"1\": ClickHouse reads a map literal in INSERT ... VALUES as data, and this key or value of column tags is no literal of its type String; write a literal of that type, or map(key, value, ...) to have it converted",
+    "Origin": "query",
+    "Severity": "error"
+  },
+  {
+    "Code": "Q010",
+    "Column": 48,
+    "EndColumn": 51,
+    "EndLine": 17,
+    "Filename": "tagged.sql",
+    "Line": 17,
+    "Message": "failed to analyse query \"TextValue\": syntax error near \"'5'\": ClickHouse reads a map literal in INSERT ... VALUES as data, and this key or value of column tags is no literal of its type Int64; write a literal of that type, or map(key, value, ...) to have it converted",
+    "Origin": "query",
+    "Severity": "error"
+  },
+  {
+    "Code": "Q010",
+    "Column": 48,
+    "EndColumn": 51,
+    "EndLine": 20,
+    "Filename": "tagged.sql",
+    "Line": 20,
+    "Message": "failed to analyse query \"FloatValue\": syntax error near \"1.5\": ClickHouse reads a map literal in INSERT ... VALUES as data, and this key or value of column tags is no literal of its type Int64; write a literal of that type, or map(key, value, ...) to have it converted",
+    "Origin": "query",
+    "Severity": "error"
+  },
+  {
+    "Code": "Q010",
+    "Column": 50,
+    "EndColumn": 51,
+    "EndLine": 23,
+    "Filename": "tagged.sql",
+    "Line": 23,
+    "Message": "failed to analyse query \"ExpressionValue\": syntax error near \"+\": ClickHouse reads a map literal in INSERT ... VALUES as data, and this key or value of column tags is no literal of its type String; write a literal of that type, or map(key, value, ...) to have it converted",
+    "Origin": "query",
+    "Severity": "error"
+  },
+  {
+    "Code": "Q010",
+    "Column": 52,
+    "EndColumn": 55,
+    "EndLine": 26,
+    "Filename": "tagged.sql",
+    "Line": 26,
+    "Message": "failed to analyse query \"TextInArray\": syntax error near \"'x'\": ClickHouse reads a map literal in INSERT ... VALUES as data, and this key or value of column weights is no literal of its type Float64; write a literal of that type, or map(key, value, ...) to have it converted",
+    "Origin": "query",
+    "Severity": "error"
+  }
+]

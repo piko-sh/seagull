@@ -1,0 +1,8 @@
+{
+  "description": "A runtime builder places its WHERE, ORDER BY and LIMIT after a table's INDEXED BY or NOT INDEXED clause, aliased or not, and after every table of a join, as SQLite 3.54 requires on both drivers, since the clause belongs to the table it follows. A query with GROUP BY filters its result rows.",
+  "expectedDiagnosticCount": 2,
+  "diagnostics": [
+    {"code": "Q022", "severity": "hint", "filename": "hinted.sql", "onLine": 7},
+    {"code": "Q023", "severity": "hint", "filename": "hinted.sql", "onLine": 13}
+  ]
+}

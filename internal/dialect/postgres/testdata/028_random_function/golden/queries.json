@@ -7,6 +7,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "items",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int4",
@@ -18,6 +25,13 @@
       },
       {
         "Name": "name",
+        "Origin": {
+          "Column": "name",
+          "Table": {
+            "Name": "items",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -41,6 +55,10 @@
       }
     ],
     "ReadOnly": true,
+    "RowShape": {
+      "LimitParameter": 1,
+      "PicksRows": true
+    },
     "SQL": "-- sgl.query(name: RandomItems, command: many)\nSELECT id, name FROM items ORDER BY RANDOM() LIMIT $1;",
     "Template": "SELECT ⟨c0:id⟩, ⟨c1:name⟩ FROM items ORDER BY RANDOM() LIMIT ⟨p0⟩;⟨arguments p0⟩"
   }

@@ -7,6 +7,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "boats",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int4",
@@ -18,6 +25,13 @@
       },
       {
         "Name": "name",
+        "Origin": {
+          "Column": "name",
+          "Table": {
+            "Name": "boats",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "varchar"
@@ -41,6 +55,13 @@
         "Name": "min_length",
         "Nullable": true,
         "Number": 1,
+        "Origin": {
+          "Column": "length",
+          "Table": {
+            "Name": "boats",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "float",
           "EngineName": "float8",
@@ -52,6 +73,13 @@
         "Kind": "none",
         "Name": "name",
         "Number": 2,
+        "Origin": {
+          "Column": "name",
+          "Table": {
+            "Name": "boats",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "varchar"
@@ -73,6 +101,13 @@
         "Kind": "none",
         "Name": "new_name",
         "Number": 1,
+        "Origin": {
+          "Column": "name",
+          "Table": {
+            "Name": "boats",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "varchar"
@@ -83,6 +118,13 @@
         "Kind": "none",
         "Name": "id",
         "Number": 2,
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "boats",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int4",

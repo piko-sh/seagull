@@ -1,0 +1,107 @@
+[
+  {
+    "Command": "many",
+    "Filename": "bookings.sql",
+    "Line": 1,
+    "Name": "ByInteger",
+    "OutputColumns": [
+      {
+        "Name": "ends",
+        "SQLType": {
+          "Category": "temporal",
+          "EngineName": "date",
+          "Temporal": "date"
+        }
+      },
+      {
+        "Name": "also_ends",
+        "SQLType": {
+          "Category": "temporal",
+          "EngineName": "date",
+          "Temporal": "date"
+        }
+      },
+      {
+        "Name": "earlier",
+        "SQLType": {
+          "Category": "temporal",
+          "EngineName": "date",
+          "Temporal": "date"
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: ByInteger, command: many)\nSELECT starts + nights AS ends, nights + starts AS also_ends, starts - extra AS earlier FROM bookings;",
+    "Template": "SELECT ⟨c0 aliased:starts + nights⟩ AS ends, ⟨c1 aliased:nights + starts⟩ AS also_ends, ⟨c2 aliased:starts - extra⟩ AS earlier FROM bookings;"
+  },
+  {
+    "Command": "many",
+    "Filename": "bookings.sql",
+    "Line": 4,
+    "Name": "ByBigint",
+    "OutputColumns": [
+      {
+        "Name": "ends",
+        "SQLType": {
+          "Category": "temporal",
+          "EngineName": "date",
+          "Temporal": "date"
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: ByBigint, command: many)\nSELECT starts + long_nights AS ends FROM bookings;",
+    "Template": "SELECT ⟨c0 aliased:starts + long_nights⟩ AS ends FROM bookings;"
+  },
+  {
+    "Command": "many",
+    "Filename": "bookings.sql",
+    "Line": 7,
+    "Name": "ByNumeric",
+    "OutputColumns": [
+      {
+        "Name": "earlier",
+        "SQLType": {
+          "Category": "unknown"
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: ByNumeric, command: many)\nSELECT starts - fraction AS earlier FROM bookings;",
+    "Template": "SELECT ⟨c0 aliased:starts - fraction⟩ AS earlier FROM bookings;"
+  },
+  {
+    "Command": "many",
+    "Filename": "bookings.sql",
+    "Line": 10,
+    "Name": "ByFloat",
+    "OutputColumns": [
+      {
+        "Name": "ends",
+        "SQLType": {
+          "Category": "unknown"
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: ByFloat, command: many)\nSELECT ratio + starts AS ends FROM bookings;",
+    "Template": "SELECT ⟨c0 aliased:ratio + starts⟩ AS ends FROM bookings;"
+  },
+  {
+    "Command": "many",
+    "Filename": "bookings.sql",
+    "Line": 13,
+    "Name": "NumberLessDate",
+    "OutputColumns": [
+      {
+        "Name": "odd",
+        "SQLType": {
+          "Category": "unknown"
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: NumberLessDate, command: many)\nSELECT nights - starts AS odd FROM bookings;",
+    "Template": "SELECT ⟨c0 aliased:nights - starts⟩ AS odd FROM bookings;"
+  }
+]

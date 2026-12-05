@@ -7,6 +7,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "trips",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int4",
@@ -55,6 +62,13 @@
     "OutputColumns": [
       {
         "Name": "city",
+        "Origin": {
+          "Column": "city",
+          "Table": {
+            "Name": "trips",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "varchar"
@@ -86,6 +100,10 @@
       }
     ],
     "ReadOnly": true,
+    "RowShape": {
+      "Grouped": true,
+      "ItemsShapeRows": true
+    },
     "SQL": "-- sgl.query(name: BusyCities, command: many)\nSELECT city, count(*) AS total FROM trips GROUP BY city HAVING total \u003e ?;",
     "Template": "SELECT ⟨c0:city⟩, ⟨c1 aliased:count(*)⟩ AS total FROM trips GROUP BY city HAVING total \u003e ⟨p0⟩;⟨arguments p0⟩"
   },
@@ -97,6 +115,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "trips",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int4",
@@ -149,6 +174,13 @@
       {
         "Name": "labels",
         "Nullable": true,
+        "Origin": {
+          "Column": "doc",
+          "Table": {
+            "Name": "trips",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "map",
           "ElementType": {
@@ -180,6 +212,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "trips",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int4",
@@ -226,6 +265,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "trips",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int4",
@@ -236,6 +282,13 @@
       },
       {
         "Name": "city",
+        "Origin": {
+          "Column": "city",
+          "Table": {
+            "Name": "trips",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "varchar"
@@ -245,6 +298,13 @@
       },
       {
         "Name": "name",
+        "Origin": {
+          "Column": "name",
+          "Table": {
+            "Name": "riders",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "varchar"
@@ -265,6 +325,13 @@
     "OutputColumns": [
       {
         "Name": "city",
+        "Origin": {
+          "Column": "city",
+          "Table": {
+            "Name": "trips",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "varchar"
@@ -275,6 +342,13 @@
       },
       {
         "Name": "name",
+        "Origin": {
+          "Column": "name",
+          "Table": {
+            "Name": "riders",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "varchar"
@@ -296,6 +370,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "trips",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int4",
@@ -312,6 +393,13 @@
         "Kind": "none",
         "Name": "id",
         "Number": 1,
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "trips",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int4",
@@ -323,6 +411,13 @@
         "Kind": "none",
         "Name": "city",
         "Number": 2,
+        "Origin": {
+          "Column": "city",
+          "Table": {
+            "Name": "trips",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "varchar"
@@ -333,6 +428,13 @@
         "Kind": "none",
         "Name": "other",
         "Number": 3,
+        "Origin": {
+          "Column": "city",
+          "Table": {
+            "Name": "trips",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "varchar"
@@ -402,6 +504,9 @@
     "ResultShape": {
       "Compound": true,
       "Ordinal": true
+    },
+    "RowShape": {
+      "Compound": true
     },
     "SQL": "-- sgl.query(name: Mixed, command: many)\nSELECT id, city FROM trips UNION ALL VALUES (0, 'none') ORDER BY 1;",
     "Template": "SELECT id, city FROM trips UNION ALL VALUES (0, 'none') ORDER BY 1;"

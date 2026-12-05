@@ -227,7 +227,7 @@ func isProject(directory string) bool {
 }
 
 // inspectProject runs the playground over one project directory and writes the response
-// as its inspect.json: beside the project, or under the mirror tree.
+// as its inspect.json, beside the project or under the mirror tree.
 //
 // Takes chosen (options) which holds the root, the mirror tree and the timings flag.
 // Takes directory (string) which is the project.
@@ -266,7 +266,7 @@ func writeStarters(ctx context.Context, chosen options) error {
 		if err != nil {
 			return err
 		}
-		response := session.Run(ctx, session.Request{Files: files, Override: session.Override{}, V: session.ProtocolVersion})
+		response := session.Run(ctx, session.Request{Files: files, Settings: nil, SkipFailingQueries: false, V: session.ProtocolVersion})
 		view := starterView{Files: files, Dialect: name, Response: withTimings(response, chosen.timings)}
 		if err := writeJSON(chosen.starters, name+".json", view); err != nil {
 			return err

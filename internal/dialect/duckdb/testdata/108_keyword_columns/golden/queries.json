@@ -7,6 +7,13 @@
     "OutputColumns": [
       {
         "Name": "current_role",
+        "Origin": {
+          "Column": "current_role",
+          "Table": {
+            "Name": "shifts",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int4",
@@ -18,6 +25,13 @@
       },
       {
         "Name": "localtime",
+        "Origin": {
+          "Column": "localtime",
+          "Table": {
+            "Name": "shifts",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int4",
@@ -29,6 +43,13 @@
       },
       {
         "Name": "user",
+        "Origin": {
+          "Column": "user",
+          "Table": {
+            "Name": "shifts",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int4",
@@ -40,6 +61,13 @@
       },
       {
         "Name": "current_date",
+        "Origin": {
+          "Column": "current_date",
+          "Table": {
+            "Name": "shifts",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int4",
@@ -104,6 +132,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "shifts",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int4",
@@ -135,6 +170,13 @@
     "OutputColumns": [
       {
         "Name": "current_date",
+        "Origin": {
+          "Column": "current_date",
+          "Table": {
+            "Name": "shifts",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int4",
@@ -146,6 +188,13 @@
       },
       {
         "Name": "user",
+        "Origin": {
+          "Column": "user",
+          "Table": {
+            "Name": "shifts",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int4",
@@ -168,6 +217,13 @@
     "OutputColumns": [
       {
         "Name": "current_date",
+        "Origin": {
+          "Column": "current_date",
+          "Table": {
+            "Name": "shift_days",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int4",
@@ -179,6 +235,13 @@
       },
       {
         "Name": "role_number",
+        "Origin": {
+          "Column": "role_number",
+          "Table": {
+            "Name": "shift_days",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int4",
@@ -190,6 +253,13 @@
       },
       {
         "Name": "today",
+        "Origin": {
+          "Column": "today",
+          "Table": {
+            "Name": "crew_days",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "temporal",
           "EngineName": "date",
@@ -212,6 +282,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "shifts",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int4",
@@ -228,6 +305,13 @@
         "Kind": "none",
         "Name": "current_date",
         "Number": 1,
+        "Origin": {
+          "Column": "current_date",
+          "Table": {
+            "Name": "shifts",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int4",
@@ -273,6 +357,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "crew",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int4",

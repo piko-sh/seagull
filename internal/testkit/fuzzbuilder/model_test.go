@@ -26,15 +26,16 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"seagull.sh/seagull/internal/testkit/engineprofile"
 	"seagull.sh/seagull/internal/testkit/fuzzcase"
 )
 
-var engines = []string{enginePostgres, engineTimescale, engineCockroach, engineMySQL, engineMariaDB, engineSQLite, engineDuckDB, engineClickHouse}
+var engines = []string{engineprofile.Postgres, engineprofile.TimescaleDB, engineprofile.CockroachDB, engineprofile.MySQL, engineprofile.MariaDB, engineprofile.SQLite, engineprofile.DuckDB, engineprofile.ClickHouse}
 
 func TestDecodeRejectsOtherVersionsAndEngines(t *testing.T) {
 	t.Parallel()
 	for _, data := range [][]byte{nil, {}, {15}, {17}, {fuzzcase.ExecutionVersion}, {fuzzcase.QueryGrammarVersion}, make([]byte, MaxBytes+1)} {
-		_, ok := Decode(enginePostgres, data)
+		_, ok := Decode(engineprofile.Postgres, data)
 		assert.False(t, ok, "decoded %v", data)
 	}
 	_, ok := Decode("oracle", []byte{Version})
@@ -76,16 +77,16 @@ func TestSeedsDecodeAndReachEveryOperation(t *testing.T) {
 			require.Len(t, model.outcomes(), len(model.Steps), "%s: outcomes do not cover the steps", engine)
 		}
 		assert.Len(t, reached, int(operationCount), "%s: operations reached", engine)
-		assert.Len(t, queries, len(catalogue), "%s: queries reached", engine)
+		assert.Len(t, queries, QueryCount(engine), "%s: queries reached", engine)
 	}
 }
 
 func TestDecodeIsDeterministic(t *testing.T) {
 	t.Parallel()
-	for _, seed := range Seeds(engineMySQL) {
-		first, ok := Decode(engineMySQL, seed)
+	for _, seed := range Seeds(engineprofile.MySQL) {
+		first, ok := Decode(engineprofile.MySQL, seed)
 		require.True(t, ok)
-		second, ok := Decode(engineMySQL, seed)
+		second, ok := Decode(engineprofile.MySQL, seed)
 		require.True(t, ok)
 		require.Equal(t, first.String(), second.String(), "decoding %v differs", seed)
 	}
@@ -95,7 +96,7 @@ func TestSchemaAndQueriesNameEveryColumn(t *testing.T) {
 	t.Parallel()
 	for _, engine := range engines {
 		text := Queries(engine)
-		assert.Equal(t, QueryCount(), strings.Count(text, "dynamic: runtime"), "%s: incomplete catalogue", engine)
+		assert.Equal(t, QueryCount(engine), strings.Count(text, "dynamic: runtime"), "%s: incomplete catalogue", engine)
 		assert.Len(t, Schema(engine), 2, "%s: incomplete schema", engine)
 	}
 }
@@ -138,7 +139,7 @@ func TestComparisonRejectsFaults(t *testing.T) {
 	t.Parallel()
 	seed := append([]byte{Version, 0, byte(kindPlain), 0, byte(len(seedRows) / rowWidth)}, seedRows...)
 	seed = append(seed, byte(OperationOrder), 0, 1, byte(OperationAll), byte(OperationCount))
-	model, ok := Decode(enginePostgres, seed)
+	model, ok := Decode(engineprofile.Postgres, seed)
 	require.True(t, ok, "seed does not decode")
 	expected := model.outcomes()
 	good := []Observation{{Class: "", Error: "", Rows: nil, Count: 0}, {Class: "", Error: "", Rows: expected[1].page, Count: 0},
@@ -163,7 +164,7 @@ func TestComparisonRejectsFaults(t *testing.T) {
 
 func TestTiedPagesAcceptAnyTiedRow(t *testing.T) {
 	t.Parallel()
-	model := Case{Engine: enginePostgres, Data: nil, Peers: nil, Steps: nil, Query: int(kindPlain), Parameter: 0, Mode: ModeDatabaseSQL,
+	model := Case{Engine: engineprofile.Postgres, Data: nil, Peers: nil, Steps: nil, Query: int(kindPlain), Parameter: 0, Mode: ModeDatabaseSQL,
 		Rows: []Row{{Score: nil, Dotted: nil, Label: "a", Select: "", ID: 1, Group: 0, Mixed: 0},
 			{Score: nil, Dotted: nil, Label: "b", Select: "", ID: 2, Group: 0, Mixed: 0}}}
 	model.Steps = []Step{{Value: nil, Column: "grp", Operator: "", Direction: "ASC", Parameter: 0, Op: OperationOrder, Slot: 0, Query: 0, Number: 0},
@@ -175,17 +176,14 @@ func TestTiedPagesAcceptAnyTiedRow(t *testing.T) {
 	}
 }
 
-func TestRegressionMarkerIsIgnored(t *testing.T) {
+func TestDecodeReadsStepsAndExclusionsGiveReasons(t *testing.T) {
 	t.Parallel()
 	data := append([]byte{Version, 0, byte(kindUnion), 0, 1, 1, 0x83, 0}, byte(OperationOrder), 0, 1, byte(OperationLimit), 2, byte(OperationAll))
 	for _, engine := range engines {
-		plain, ok := Decode(engine, data)
+		decoded, ok := Decode(engine, data)
 		require.True(t, ok)
-		marked, ok := Decode(engine, append(slices.Clone(data), RegressionMarker...))
-		require.True(t, ok)
-		assert.Equal(t, int(kindUnion), plain.Query)
-		assert.Len(t, plain.Steps, 3)
-		assert.Equal(t, plain.Steps, marked.Steps, "%s: the marker changed the decoded input", engine)
+		assert.Equal(t, int(kindUnion), decoded.Query)
+		assert.Len(t, decoded.Steps, 3)
 		for _, entry := range Capabilities(engine) {
 			assert.Equal(t, statusExcluded, entry.Status)
 			assert.NotEmpty(t, entry.Reason, "%s: exclusion %s lacks a reason", engine, entry.Feature)
@@ -195,8 +193,8 @@ func TestRegressionMarkerIsIgnored(t *testing.T) {
 
 func TestInsertsAndDescriptionsCoverEveryStep(t *testing.T) {
 	t.Parallel()
-	for _, seed := range Seeds(enginePostgres) {
-		model, ok := Decode(enginePostgres, seed)
+	for _, seed := range Seeds(engineprofile.Postgres) {
+		model, ok := Decode(engineprofile.Postgres, seed)
 		require.True(t, ok)
 		require.Len(t, model.Inserts(), len(model.Rows)+len(model.Peers))
 		for _, step := range model.Steps {

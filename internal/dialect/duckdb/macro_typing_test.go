@@ -27,6 +27,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"seagull.sh/seagull/internal/dialect/ast"
 	"seagull.sh/seagull/internal/sqlmodel"
 	"seagull.sh/seagull/internal/testkit/scaling"
 )
@@ -39,9 +40,9 @@ func macroCatalogue(t *testing.T, migration string) *sqlmodel.Catalogue {
 	statements, err := engine.ParseStatements(t.Context(), migration)
 	require.NoError(t, err)
 	for _, statement := range statements {
-		mutation, applyErr := engine.ApplyDDL(t.Context(), statement)
+		mutation, applyErr := engine.ApplyDDL(t.Context(), nil, statement)
 		require.NoError(t, applyErr)
-		function := mutation.Function.Function
+		function := mutation.Op.(*ast.CreateFunction).Function.Function
 		if function.MinArguments == 0 {
 			function.MinArguments = len(function.Arguments)
 		}
@@ -130,9 +131,9 @@ func TestResolveFunctionCallFindsAMacroByItsNameInAnyCase(t *testing.T) {
 	statements, err := engine.ParseStatements(t.Context(), "CREATE MACRO AddOne(x) AS x + 1;")
 	require.NoError(t, err)
 	require.Len(t, statements, 1)
-	mutation, err := engine.ApplyDDL(t.Context(), statements[0])
+	mutation, err := engine.ApplyDDL(t.Context(), nil, statements[0])
 	require.NoError(t, err)
-	macro := mutation.Function.Function
+	macro := mutation.Op.(*ast.CreateFunction).Function.Function
 	macro.MinArguments = len(macro.Arguments)
 	macro.DataAccess = sqlmodel.DataAccessReadOnly
 	identifiers := engine.Info().Identifiers

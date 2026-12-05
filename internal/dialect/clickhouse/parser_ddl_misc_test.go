@@ -25,6 +25,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"seagull.sh/seagull/internal/dialect/ast"
+	"seagull.sh/seagull/internal/testkit"
 )
 
 func TestDDL_CreateMaterializedViewRefreshEvery(t *testing.T) {
@@ -38,9 +39,10 @@ func TestDDL_CreateMaterializedViewRefreshEvery(t *testing.T) {
 	`)
 	require.NoError(t, err)
 	require.NotNil(t, mutation)
-	assert.Equal(t, "EVERY", mutation.EngineSpecific["MV_REFRESH_KIND"])
-	assert.Contains(t, mutation.EngineSpecific["MV_REFRESH_INTERVAL"], "HOUR")
-	assert.Contains(t, mutation.EngineSpecific["MV_REFRESH_OFFSET"], "MINUTE")
+	view := testkit.RequireType[*ast.CreateView](t, mutation.Op)
+	assert.Equal(t, "EVERY", view.EngineSpecific["MV_REFRESH_KIND"])
+	assert.Contains(t, view.EngineSpecific["MV_REFRESH_INTERVAL"], "HOUR")
+	assert.Contains(t, view.EngineSpecific["MV_REFRESH_OFFSET"], "MINUTE")
 }
 
 func TestDDL_CreateMaterializedViewRefreshAfter(t *testing.T) {
@@ -57,11 +59,12 @@ func TestDDL_CreateMaterializedViewRefreshAfter(t *testing.T) {
 	`)
 	require.NoError(t, err)
 	require.NotNil(t, mutation)
-	assert.Equal(t, "AFTER", mutation.EngineSpecific["MV_REFRESH_KIND"])
-	assert.Contains(t, mutation.EngineSpecific["MV_REFRESH_AFTER"], "DAY")
-	assert.Contains(t, mutation.EngineSpecific["MV_REFRESH_RANDOMIZE"], "HOUR")
-	assert.Equal(t, "other_mv", mutation.EngineSpecific["MV_REFRESH_DEPENDS_ON"])
-	assert.Equal(t, "true", mutation.EngineSpecific["MV_REFRESH_APPEND"])
+	view := testkit.RequireType[*ast.CreateView](t, mutation.Op)
+	assert.Equal(t, "AFTER", view.EngineSpecific["MV_REFRESH_KIND"])
+	assert.Contains(t, view.EngineSpecific["MV_REFRESH_AFTER"], "DAY")
+	assert.Contains(t, view.EngineSpecific["MV_REFRESH_RANDOMIZE"], "HOUR")
+	assert.Equal(t, "other_mv", view.EngineSpecific["MV_REFRESH_DEPENDS_ON"])
+	assert.Equal(t, "true", view.EngineSpecific["MV_REFRESH_APPEND"])
 }
 
 func TestDDL_CreateMaterializedViewEmptyAndSecurity(t *testing.T) {
@@ -78,10 +81,11 @@ func TestDDL_CreateMaterializedViewEmptyAndSecurity(t *testing.T) {
 	`)
 	require.NoError(t, err)
 	require.NotNil(t, mutation)
-	assert.Equal(t, "true", mutation.EngineSpecific["MV_REFRESH_EMPTY"])
-	assert.Equal(t, "admin", mutation.EngineSpecific["MV_DEFINER"])
-	assert.Equal(t, "DEFINER", mutation.EngineSpecific["MV_SQL_SECURITY"])
-	assert.Equal(t, "a refresh view", mutation.EngineSpecific["COMMENT"])
+	view := testkit.RequireType[*ast.CreateView](t, mutation.Op)
+	assert.Equal(t, "true", view.EngineSpecific["MV_REFRESH_EMPTY"])
+	assert.Equal(t, "admin", view.EngineSpecific["MV_DEFINER"])
+	assert.Equal(t, "DEFINER", view.EngineSpecific["MV_SQL_SECURITY"])
+	assert.Equal(t, "a refresh view", view.EngineSpecific["COMMENT"])
 }
 
 func TestDDL_CreateMaterializedViewToTarget(t *testing.T) {
@@ -93,9 +97,10 @@ func TestDDL_CreateMaterializedViewToTarget(t *testing.T) {
 	`)
 	require.NoError(t, err)
 	require.NotNil(t, mutation)
-	assert.Equal(t, ast.MutationCreateView, mutation.Kind)
-	assert.Equal(t, "true", mutation.EngineSpecific["MATERIALIZED"])
-	assert.Equal(t, "target_table", mutation.EngineSpecific["MATERIALIZED_TARGET"])
+	assert.Equal(t, ast.MutationCreateView, mutation.Kind())
+	view := testkit.RequireType[*ast.CreateView](t, mutation.Op)
+	assert.Equal(t, "true", view.EngineSpecific["MATERIALIZED"])
+	assert.Equal(t, "target_table", view.EngineSpecific["MATERIALIZED_TARGET"])
 }
 
 func TestDDL_CreateMaterializedViewToQualifiedTarget(t *testing.T) {
@@ -107,9 +112,10 @@ func TestDDL_CreateMaterializedViewToQualifiedTarget(t *testing.T) {
 	`)
 	require.NoError(t, err)
 	require.NotNil(t, mutation)
-	assert.Equal(t, "mv", mutation.TableName)
-	assert.Equal(t, "analytics", mutation.SchemaName)
-	assert.Equal(t, "target", mutation.EngineSpecific["MATERIALIZED_TARGET"])
+	view := testkit.RequireType[*ast.CreateView](t, mutation.Op)
+	assert.Equal(t, "mv", view.View.Name)
+	assert.Equal(t, "analytics", view.View.Schema)
+	assert.Equal(t, "target", view.EngineSpecific["MATERIALIZED_TARGET"])
 }
 
 func TestDropDictionaryRecordsWhetherItSaidIfExists(t *testing.T) {
@@ -131,8 +137,8 @@ func TestDropDictionaryRecordsWhetherItSaidIfExists(t *testing.T) {
 			mutation, err := applyDDL(t, testCase.sql)
 			require.NoError(t, err)
 			require.NotNil(t, mutation)
-			assert.Equal(t, testCase.wantKind, mutation.Kind)
-			assert.Equal(t, testCase.wantIfExists, mutation.IfExists)
+			assert.Equal(t, testCase.wantKind, mutation.Kind())
+			assert.Equal(t, testCase.wantIfExists, mutation.ConditionalDrop())
 		})
 	}
 }

@@ -21,7 +21,7 @@
 // running WebAssembly. It shares every line of that work with the playground through the
 // session package.
 //
-// Usage, with exactly one mode:
+// It takes exactly one of these modes.
 //
 //	inspect -batch DIR [-out DIR] [-timings]
 //	inspect -starters DIR [-timings]
@@ -32,10 +32,10 @@
 // reads) and a db directory, and writes each one's session response as inspect.json in
 // that directory, or with -out in the same place under a mirror tree rooted at -out. The
 // walk does not descend into a project or into hidden directories. It exits with status 1
-// when a project's run did not complete; error diagnostics are content, not failures.
+// when a project's run did not complete. Error diagnostics are content, not failures.
 //
-// -starters writes DIALECT.json into DIR for every dialect: the files sgl init writes and
-// the response the playground gives for them.
+// -starters writes DIALECT.json into DIR for every dialect, holding the files sgl init
+// writes and the response the playground gives for them.
 //
 // -codes prints every diagnostic code with its title, severity and Markdown explanation,
 // and, where a short project reproduces it, the diagnostic as the playground presents it

@@ -43,19 +43,20 @@ var fuzzPreparationFailure int
 
 // fuzzNewQueries prepares statements and resets the recorder for one request.
 //
-// A first data byte of 252 or 253 makes the first or second preparation fail.
-// The cleanup function closes the prepared queries twice to check repeated closure.
+// A first data byte of 252 or 253 makes the first or second preparation fail. The cleanup
+// function closes the prepared queries twice to check repeated closure.
 //
 // Takes connection (*sql.DB) which supplies the statements to prepare.
 // Takes data ([]byte) which selects an optional preparation failure.
 //
 // Returns *generated.Queries which uses the prepared statements on success.
-// Returns func() error which is nil on preparation failure. Otherwise it closes
-// prepared queries twice and joins both close errors.
+// Returns func() error which is nil on preparation failure. Otherwise it closes prepared
+// queries twice and joins both close errors.
 // Returns error when preparing a statement fails.
 //
-// Concurrency: fuzzPreparedMutex protects failure selection and recorded events.
-// Requests must run sequentially because each request resets the shared state.
+// Concurrent access to failure selection and recorded events is guarded by
+// fuzzPreparedMutex. Requests must run sequentially because each request resets the
+// shared state.
 func fuzzNewQueries(ctx context.Context, connection *sql.DB, data []byte) (*generated.Queries, func() error, error) {
 	fuzzPreparedMutex.Lock()
 	fuzzPreparedEvents = nil
@@ -81,7 +82,8 @@ func fuzzNewQueries(ctx context.Context, connection *sql.DB, data []byte) (*gene
 //
 // Returns error when this preparation is selected to fail.
 //
-// Concurrency: fuzzPreparedMutex serialises the attempt count and event record.
+// Safe for concurrent use because fuzzPreparedMutex serialises the attempt count and
+// event record.
 func fuzzPrepare(query string) error {
 	fuzzPreparedMutex.Lock()
 	defer fuzzPreparedMutex.Unlock()
@@ -99,7 +101,8 @@ func fuzzPrepare(query string) error {
 // Takes operation (string) which names the operation.
 // Takes query (string) which is the statement's SQL.
 //
-// Concurrency: fuzzPreparedMutex serialises writes to the event record.
+// Safe for concurrent use because fuzzPreparedMutex serialises writes to the event
+// record.
 func fuzzPreparedEvent(operation, query string) {
 	fuzzPreparedMutex.Lock()
 	defer fuzzPreparedMutex.Unlock()
@@ -110,7 +113,7 @@ func fuzzPreparedEvent(operation, query string) {
 //
 // Returns []preparedEvent which holds the events in operation order.
 //
-// Concurrency: fuzzPreparedMutex protects the snapshot and reset.
+// Safe for concurrent use because fuzzPreparedMutex protects the snapshot and reset.
 func fuzzTakePrepared() []preparedEvent {
 	fuzzPreparedMutex.Lock()
 	defer fuzzPreparedMutex.Unlock()

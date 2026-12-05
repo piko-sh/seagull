@@ -32,8 +32,8 @@ import (
 // another order, and the directive's name, type and qualities would land on a different
 // parameter. A named directive whose anchor the statement never uses is given a number
 // past every placeholder and positional directive, so it cannot take over another
-// parameter; the unreferenced-parameter check reports it. When the dialect names none of
-// the statement's placeholders there is nothing to match, and the directives keep the
+// parameter, and the unreferenced-parameter check reports it. When the dialect names none
+// of the statement's placeholders there is nothing to match, and the directives keep the
 // numbers the parser gave them.
 //
 // Takes parameters ([]*ParameterDirective) which are the query's parameter directives,

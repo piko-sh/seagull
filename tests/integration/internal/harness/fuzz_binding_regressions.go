@@ -19,7 +19,6 @@
 package harness
 
 import (
-	"context"
 	"database/sql"
 	"fmt"
 	"strings"
@@ -27,6 +26,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"seagull.sh/seagull/internal/testkit/engineprofile"
 	"seagull.sh/seagull/internal/testkit/fuzzcase"
 	"seagull.sh/seagull/sdk/dialect"
 )
@@ -74,7 +74,7 @@ func checkFuzzDollarAnalysis(t *testing.T, suite FuzzSuite, column string) {
 // Takes suite (FuzzSuite) which supplies the dialect and isolated database.
 func CheckFuzzDollarSliceBounds(t *testing.T, suite FuzzSuite) {
 	t.Helper()
-	if suite.Engine != enginePostgres && suite.Engine != engineTimescaleDB && suite.Engine != engineDuckDB {
+	if suite.Engine != engineprofile.Postgres && suite.Engine != engineprofile.TimescaleDB && suite.Engine != engineprofile.DuckDB {
 		t.Skip("the dialect does not support this array slice form")
 	}
 	const source = "SELECT (ARRAY[1,2,3])[lo$:hi$] AS sliced FROM (SELECT 1 AS lo$, 2 AS hi$) bounds;"
@@ -170,7 +170,7 @@ func CheckFuzzParameterNameCollisions(t *testing.T, suite FuzzSuite) {
 // Takes source (string) which contains the query and its binding directives.
 func checkFuzzBindingValues(t *testing.T, suite FuzzSuite, source string) {
 	t.Helper()
-	ctx, cancel := context.WithTimeoutCause(t.Context(), scaled(databaseInputDeadline), errFuzzInputDeadline)
+	ctx, cancel := withBudget(t.Context(), BudgetInput, errFuzzInputDeadline)
 	defer cancel()
 	const rows = 3
 	model, ok := fuzzcase.Decode(suite.Engine, []byte{fuzzcase.Version, 0, 0, rows})

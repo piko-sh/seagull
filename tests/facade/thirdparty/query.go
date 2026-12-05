@@ -38,8 +38,8 @@ const (
 	fieldLine = "%s %s\n"
 )
 
-// writeQuery writes everything one query declares: its SQL constants, its Params and Row
-// structs, its sortable column type, and the method or builder that runs it.
+// writeQuery writes everything one query declares. That is its SQL constants, its Params
+// and Row structs, its sortable column type, and the method or builder that runs it.
 //
 // Takes file (*source) which is the query file.
 // Takes rendered (*query) which is the query.
@@ -63,7 +63,7 @@ func (current *generation) writeQuery(file *source, rendered *query) {
 }
 
 // writeParams writes the struct a query's parameters are passed in, when the plan gives
-// it one: a field per parameter, and the direction field after a sortable one.
+// it one, with a field per parameter, and the direction field after a sortable one.
 //
 // Takes file (*source) which is the query file.
 // Takes rendered (*query) which is the query.
@@ -83,9 +83,9 @@ func (current *generation) writeParams(file *source, rendered *query) {
 	file.printf(closeBlock + "\n")
 }
 
-// parameterSource writes the Go type a parameter is passed as: the sortable column type
-// for a sortable parameter, a slice of the element type for a slice parameter, and the
-// parameter's type otherwise.
+// parameterSource writes the Go type a parameter is passed as. That is the sortable
+// column type for a sortable parameter, a slice of the element type for a slice
+// parameter, and the parameter's type otherwise.
 //
 // Takes file (*source) which is the query file.
 // Takes rendered (*query) which is the query.
@@ -150,7 +150,7 @@ func (current *generation) writeColumnFields(file *source, rendered *query, hold
 		if holds(&columns[index]) {
 			held = append(held, index)
 			names = append(names, columns[index].Name)
-			tags = append(tags, columns[index].StructTags)
+			tags = append(tags, current.request.OutputTags(rendered.analysed, index))
 		}
 	}
 	written := fieldTags(&current.request.Style, names, tags)

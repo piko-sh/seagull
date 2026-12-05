@@ -330,8 +330,7 @@ func (supervisor *Supervisor) run() (int, error) {
 //
 // Returns error when token generation, command startup or launcher recording fails.
 //
-// Concurrency: start reaps the command in a goroutine and sends the result to
-// supervisor.done.
+// Spawns a goroutine that reaps the command and sends the result to supervisor.done.
 func (supervisor *Supervisor) start() error {
 	random := make([]byte, tokenBytes)
 	if _, err := rand.Read(random); err != nil {
@@ -357,8 +356,8 @@ func (supervisor *Supervisor) start() error {
 	return nil
 }
 
-// monitor waits for the command, forwarding interrupts, checking resources and
-// escalating a stop the command ignores.
+// monitor waits for the command, forwarding interrupts, checking resources and escalating
+// a stop the command ignores.
 //
 // Returns int which is the command's status, negative for a signal.
 // Returns error when a check or a signal fails.
@@ -592,8 +591,8 @@ func (supervisor *Supervisor) checkResources() (bool, error) {
 	return true, nil
 }
 
-// releaseCache releases a dead worker's compiled-cache lease that bears this
-// command's token, leaving every other lease alone.
+// releaseCache releases a dead worker's compiled-cache lease that bears this command's
+// token, leaving every other lease alone.
 //
 // Returns error when the lease is unsafe, malformed or held by a live worker.
 func (supervisor *Supervisor) releaseCache() error {

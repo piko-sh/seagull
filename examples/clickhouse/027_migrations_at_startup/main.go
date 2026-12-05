@@ -21,7 +21,7 @@
 // starts, then uses the schema they built.
 //
 // Run it with `go run .` against a local server, or `go run . -dsn <dsn>` to choose the
-// database; give it an empty one. A second run against the same database finds nothing to
+// database. Give it an empty one. A second run against the same database finds nothing to
 // migrate.
 package main
 

@@ -32,10 +32,10 @@ import (
 // come from the SQL:
 //
 //   - AddSailing and FindSailings name each ? after the column it is inserted into or
-//     compared with: Origin, Destination, Departs, SeatsFree;
+//     compared with, giving Origin, Destination, Departs and SeatsFree.
 //   - SailingsDeparting compares departs twice, which would give Departs and Departs2, so
-//     its binding lines (?1 as sgl.param(earliest)) choose better names;
-//   - BookSeats numbers its placeholders: ?1 appears twice but is one Seats field.
+//     its binding lines (?1 as sgl.param(earliest)) choose better names.
+//   - BookSeats numbers its placeholders, and ?1 appears twice but is one Seats field.
 //
 // MySQL itself takes only ?, so the generated SQL has a plain ? for each use, and the
 // method passes Seats once for each.
@@ -83,7 +83,7 @@ func run(ctx context.Context, database *sql.DB, output io.Writer) error {
 		fmt.Fprintf(output, "  sailing %d at %s, %s to %s\n", sailing.ID, sailing.Departs, sailing.Origin, sailing.Destination)
 	}
 
-	// The same booking twice: the first takes 3 of the 4 free seats, so the second changes
+	// The same booking twice. The first takes 3 of the 4 free seats, so the second changes
 	// no row because seats_free >= ?1 is now false.
 	booking := store.BookSeatsParams{Seats: 3, SailingID: 3}
 	for range 2 {

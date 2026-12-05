@@ -10,9 +10,9 @@ order: 620
 
 # Use TimescaleDB hypertables
 
-Create a TimescaleDB hypertable and query hourly summaries through typed Go methods. Use the `timescaledb` dialect and a PostgreSQL-family emitter.
+With the `timescaledb` dialect and a PostgreSQL-family emitter, Seagull types TimescaleDB functions such as `time_bucket` like any other SQL. This guide creates a hypertable of buoy readings and queries hourly summaries through typed Go methods.
 
-The steps below use `sgl` and `sgl.yaml`. A program that generates or migrates from Go imports the TimescaleDB providers of the `sdk` kit instead:
+The steps below use `sgl` and `sgl.yaml`. If your program generates or migrates from Go instead, it imports the TimescaleDB providers of the `sdk` kit, listed here by role:
 
 | Role | Package | Constructor |
 |---|---|---|
@@ -37,7 +37,7 @@ CREATE TABLE readings (
 SELECT create_hypertable('readings', 'ts', chunk_time_interval => INTERVAL '1 day');
 ```
 
-Put the hourly query in a query file:
+Then put the hourly query in a query file:
 
 ```sql
 -- sgl.query(HourlyAverages, many)
@@ -48,11 +48,11 @@ GROUP BY bucket
 ORDER BY bucket;
 ```
 
-The bucket interval is SQL, and the buoy is a bound input. The [complete query file](../../examples/timescaledb/032_timescale_hypertables/db/queries/readings.sql) also covers writes, gap filling and first/last readings.
+The bucket interval is part of the SQL, while the buoy is a bound input. The [complete query file](../../examples/timescaledb/032_timescale_hypertables/db/queries/readings.sql) also covers writes, gap filling and first/last readings.
 
 ## Read the typed hourly summaries
 
-Run `sgl generate`, apply the migrations, write representative readings and construct `store.New(database)`. Read one buoy’s summaries:
+Run `sgl generate`, apply the migrations, write representative readings and construct `store.New(database)`. Then read one buoy’s summaries:
 
 ```go
 	hours, err := queries.HourlyAverages(ctx, "Doom Bar")
@@ -77,7 +77,7 @@ cd examples/timescaledb/032_timescale_hypertables
 go test .
 ```
 
-Set `SGL_EXAMPLE_DSN` to a disposable database before running this server-backed test; without it, the test skips. See [running examples](run-examples.md) for connection setup.
+Set `SGL_EXAMPLE_DSN` to a disposable database before you run this server-backed test, because the test skips without it. See [running examples](run-examples.md) for connection setup.
 
 The complete example produces:
 
@@ -99,6 +99,6 @@ first and last reading (first, last):
 
 ## Keep server setup separate from inference
 
-Seagull types the projected buckets and hyperfunctions; the server supplies the extension and executes them. Apply and query against the TimescaleDB version you deploy, especially when using toolkit or newer hypertable declarations.
+Seagull only types the projected buckets and hyperfunctions, because the server supplies the extension and executes them. Apply and query against the TimescaleDB version you deploy, especially when using toolkit or newer hypertable declarations.
 
-See the [dialects/timescaledb reference](../reference/dialects/timescaledb.md) for the complete contract. The [example browser](https://seagull.sh/examples/) exposes other engine variants; use their actual SQL rather than changing only the dialect name.
+See the [dialects/timescaledb reference](../reference/dialects/timescaledb.md) for the complete contract. The [example browser](https://seagull.sh/examples/) has variants of this example for other engines, so copy their SQL rather than only changing the dialect name.

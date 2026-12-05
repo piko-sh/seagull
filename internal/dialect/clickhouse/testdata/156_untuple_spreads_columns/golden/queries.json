@@ -1,0 +1,132 @@
+[
+  {
+    "Command": "many",
+    "Filename": "pairs.sql",
+    "Line": 1,
+    "Name": "NamedElements",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "pairs",
+            "Schema": "default"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "Int64",
+          "Width": 64
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "pairs",
+        "SourceTable": "pairs"
+      },
+      {
+        "Name": "a",
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "Int64",
+          "Width": 64
+        }
+      },
+      {
+        "Name": "b",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "text",
+          "EngineName": "String",
+          "Nullable": true
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(NamedElements, many)\nSELECT id, untuple(named) FROM pairs;",
+    "Template": "SELECT ⟨c0:id⟩, untuple(named) FROM pairs;"
+  },
+  {
+    "Command": "many",
+    "Filename": "pairs.sql",
+    "Line": 4,
+    "Name": "AliasedNamedElements",
+    "OutputColumns": [
+      {
+        "Name": "n.a",
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "Int64",
+          "Width": 64
+        }
+      },
+      {
+        "Name": "n.b",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "text",
+          "EngineName": "String",
+          "Nullable": true
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(AliasedNamedElements, many)\nSELECT untuple(named) AS n FROM pairs;",
+    "Template": "SELECT untuple(named) AS n FROM pairs;"
+  },
+  {
+    "Command": "many",
+    "Filename": "pairs.sql",
+    "Line": 7,
+    "Name": "AliasedPositionalElements",
+    "OutputColumns": [
+      {
+        "Name": "p.1",
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "UInt8",
+          "Unsigned": true,
+          "Width": 8
+        }
+      },
+      {
+        "Name": "p.2",
+        "SQLType": {
+          "Category": "text",
+          "EngineName": "String"
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(AliasedPositionalElements, many)\nSELECT untuple(plain) AS p FROM pairs;",
+    "Template": "SELECT untuple(plain) AS p FROM pairs;"
+  },
+  {
+    "Command": "many",
+    "Filename": "pairs.sql",
+    "Line": 10,
+    "Name": "BuiltTuple",
+    "OutputColumns": [
+      {
+        "Name": "t.1",
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "Int64",
+          "Width": 64
+        }
+      },
+      {
+        "Name": "t.2",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "Int64",
+          "Nullable": true,
+          "Width": 64
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(BuiltTuple, many)\nSELECT untuple((id, maybe)) AS t FROM pairs;",
+    "Template": "SELECT untuple((id, maybe)) AS t FROM pairs;"
+  }
+]

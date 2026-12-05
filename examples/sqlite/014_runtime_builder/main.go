@@ -17,8 +17,8 @@
 // strip others of their rights and dignity.
 
 // Command 014_runtime_builder applies its migrations to a SQLite database, then runs the
-// example in example.go: unclaimed lost property is searched with filters, an order, a
-// limit and a count chosen at run time, and unsafe inputs are refused.
+// example in example.go. It searches unclaimed lost property with filters, an order, a
+// limit and a count chosen at run time, and refuses unsafe inputs.
 //
 // Run it with `go run .`, or `go run . -db pier.db` to keep the database.
 package main

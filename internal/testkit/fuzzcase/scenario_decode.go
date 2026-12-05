@@ -22,6 +22,8 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+
+	"seagull.sh/seagull/internal/testkit/engineprofile"
 )
 
 // DecodeScenario decodes an independent typed scenario.
@@ -83,7 +85,7 @@ func typedScenarioSeeds(engine string, index byte, capability Capability) [][]by
 			seeds = append(seeds, []byte{TypedVersion, index, position, byte(boundary), scenarioReservedSeed})
 		}
 	}
-	if engine != engineClickHouse || kind != typedArray {
+	if engine != engineprofile.ClickHouse || kind != typedArray {
 		for position := range scenarioPositionCount {
 			seeds = append(seeds, []byte{TypedVersion, index, byte(position), scenarioNullFlag, scenarioReservedSeed})
 		}
@@ -98,7 +100,7 @@ func typedScenarioSeeds(engine string, index byte, capability Capability) [][]by
 //
 // Takes engine (string) which selects native syntax and binding rules.
 //
-// Returns []Capability which retains the stable order of admitted families.
+// Returns []Capability which keeps the typedKinds order of admitted families.
 func admittedTypes(engine string) []Capability {
 	var result []Capability
 	for _, capability := range typeCapabilities(engine) {
@@ -121,14 +123,14 @@ func typedScenario(engine string, data []byte) (Scenario, error) {
 	capability := types[int(scenarioByte(data, 1))%len(types)]
 	kind := strings.TrimPrefix(capability.Feature, typeFeaturePrefix)
 	value := scenarioValue(kind, scenarioByte(data, scenarioValueByte))
-	if engine == engineClickHouse && kind == typedArray {
+	if engine == engineprofile.ClickHouse && kind == typedArray {
 		value.Null = false
 	}
 	literal, err := value.Literal(engine)
 	if err != nil {
 		return Scenario{}, fmt.Errorf("rendering typed scenario value: %w", err)
 	}
-	if value.Null && engine == engineClickHouse {
+	if value.Null && engine == engineprofile.ClickHouse {
 		capability.NativeType = clickHouseNullable(capability.NativeType)
 		capability.CastType = clickHouseNullable(capability.CastType)
 	}
@@ -145,12 +147,11 @@ func typedScenario(engine string, data []byte) (Scenario, error) {
 	}
 
 	sqlText := "SELECT v.id, " + expression + " AS result FROM fuzz_values v ORDER BY v.id"
-	schemaType := capability.NativeType
 	suffix := ""
-	if engine == engineClickHouse {
+	if engine == engineprofile.ClickHouse {
 		suffix = " ENGINE = Memory"
 	}
-	schema := "CREATE TABLE fuzz_values (id BIGINT, value " + schemaType + scenarioClose + suffix
+	schema := "CREATE TABLE fuzz_values (id BIGINT, value " + capability.NativeType + scenarioClose + suffix
 	inserts := []string{"INSERT INTO fuzz_values (id, value) VALUES (1, " + cast + "), (2, " + cast + scenarioClose}
 	return Scenario{Engine: engine, Data: append([]byte(nil), data...), Schema: []string{schema}, Inserts: inserts,
 		Queries: []ScenarioQuery{scenarioQuery("Typed", sqlText, values, bindings, 2, true)}, Relations: nil,
@@ -182,11 +183,11 @@ func scenarioQuery(name, sqlText string, values []TypedValue, bindings []int, co
 // Returns string which spells the native placeholder.
 func scenarioPlaceholder(engine string, number int, kind string, nullable bool) string {
 	switch engine {
-	case engineMySQL, engineMariaDB:
+	case engineprofile.MySQL, engineprofile.MariaDB:
 		return "?"
-	case engineSQLite:
+	case engineprofile.SQLite:
 		return "?" + strconv.Itoa(number)
-	case engineClickHouse:
+	case engineprofile.ClickHouse:
 		native := clickHouseParameterType(kind)
 		if nullable {
 			native = clickHouseNullable(native)

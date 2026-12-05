@@ -21,8 +21,9 @@
 // [migrate.NewSeeder].
 //
 // Migrations run in transactions and seed files run whole. DuckDB's file access excludes
-// other writing processes, so runs take no lock; [migrate.LockNone] is the only lock
-// mode.
+// other writing processes, and within a process runs take a lease, [migrate.LockLease],
+// by default. A run that loses its lease stops with [migrate.ErrLockLost].
+// [migrate.LockNone] is also supported, for runs coordinated outside the migrator.
 //
 // The options every backend accepts, such as [migrate.WithNamespace] and
 // [migrate.WithHistoryTable], are in the migrate package.

@@ -50,15 +50,15 @@ const (
 	lambdaPresencePossible
 )
 
-// lambdaDeclaration is one place in a statement that declares names over part of it: a
-// lambda's head, whose parameters are bound over the rest of the argument it heads, or a
-// list comprehension, whose variable is bound over its element and condition.
+// lambdaDeclaration is one place in a statement that declares names over part of it, such
+// as a lambda's head, whose parameters are bound over the rest of the argument it heads,
+// or a list comprehension, whose variable is bound over its element and condition.
 type lambdaDeclaration struct {
 	// outer is the declaration visible where this one is made, or nil.
 	outer *lambdaDeclaration
 
 	// comprehension locates the parts of a list comprehension, read in full once its closing
-	// bracket is reached; its list is -1 for a lambda or for a bracket group that is no
+	// bracket is reached. Its list is -1 for a lambda or for a bracket group that is no
 	// comprehension.
 	comprehension comprehension
 
@@ -69,8 +69,8 @@ type lambdaDeclaration struct {
 	end int
 }
 
-// lambdaScopeLevel is one bracket group the build of a lambdaScopeIndex is inside: what
-// was visible where it opened, and where its current argument started.
+// lambdaScopeLevel is one bracket group the build of a lambdaScopeIndex is inside,
+// holding what was visible where it opened, and where its current argument started.
 type lambdaScopeLevel struct {
 	// opened is what was visible where the group opened, restored when it closes.
 	opened *lambdaDeclaration
@@ -80,7 +80,7 @@ type lambdaScopeLevel struct {
 	argument *lambdaDeclaration
 
 	// comprehension is the declaration a square bracket group makes, read as the group's
-	// words are reached; nil for any other group.
+	// words are reached, or nil for any other group.
 	comprehension *lambdaDeclaration
 }
 
@@ -112,7 +112,7 @@ type comprehension struct {
 // Bindings take precedence over columns, including qualified field accesses.
 //
 // Takes position (int) which is the index of a token inside the reference's expression.
-// Takes reference (*ast.ColumnReference) which is the reference; nil names nothing.
+// Takes reference (*ast.ColumnReference) which is the reference, and nil names nothing.
 //
 // Returns bool which is true when a lambda binds the reference's name.
 func (p *parser) lambdaBindsReference(position int, reference *ast.ColumnReference) bool {
@@ -140,7 +140,7 @@ func (p *parser) insideLambdaBody(position int) bool {
 // lambdaDeclares reports whether a lambda heading the argument that holds a position, in
 // any group around it, or a list comprehension around it, declares a name.
 //
-// A statement holding no arrow, colon or FOR answers at once; otherwise the parser's
+// A statement holding no arrow, colon or FOR answers at once. Otherwise the parser's
 // lambdaScopeIndex is built on first use, so each answer walks only the declarations
 // visible at the position. Each declaration visible there nests the position one level
 // deeper, so a position with more of them than the parse depth limit, which the parse
@@ -168,7 +168,7 @@ func (p *parser) lambdaDeclares(position int, name string) bool {
 	return false
 }
 
-// declarationBinds reports whether a declaration binds a name at a position: a list
+// declarationBinds reports whether a declaration binds a name at a position, as a list
 // comprehension whose variable it is, when the position is not in the comprehension's
 // list, or a lambda's head that names it.
 //
@@ -192,7 +192,7 @@ func (p *parser) declarationBinds(declaration *lambdaDeclaration, position int, 
 // buildLambdaScopeIndex records, in one pass over the parser's tokens, the declarations
 // visible at each token.
 //
-// Walking forwards, it keeps what is visible: a lambda's head adds its declaration for
+// Walking forwards, it keeps what is visible. A lambda's head adds its declaration for
 // the rest of the argument it heads, a comma drops the declarations its argument made, an
 // opening bracket starts a group, which a square bracket makes a candidate list
 // comprehension, and a closing bracket restores what was visible where its group opened.
@@ -263,9 +263,9 @@ func (p *parser) closeLambdaScopeLevel(levels *[]lambdaScopeLevel, closing int) 
 	return closed.opened
 }
 
-// lambdaHead reports whether the token at an index ends the head of a lambda: the arrow
-// of x -> or (x, y) -> written where a call's argument starts, or the colon of LAMBDA x,
-// y:.
+// lambdaHead reports whether the token at an index ends the head of a lambda. Such a
+// token is the arrow of x -> or (x, y) -> written where a call's argument starts, or the
+// colon of LAMBDA x, y:.
 //
 // Takes index (int) which is the index of the token.
 //
@@ -334,8 +334,8 @@ func (p *parser) keywordLambdaHead(colon int) (first int, end int, heads bool) {
 	return 0, 0, false
 }
 
-// startsArgument reports whether the token at an index starts an argument of a call: it
-// follows the call's opening parenthesis or a comma.
+// startsArgument reports whether the token at an index starts an argument of a call,
+// which it does when it follows the call's opening parenthesis or a comma.
 //
 // Takes index (int) which is the index of the token.
 //
@@ -400,7 +400,7 @@ func (state *statementState) mayHoldLambdas() bool {
 }
 
 // declares reports whether a name a lambda declares is the name asked about, compared
-// regardless of case as DuckDB compares names; an empty name asked about matches every
+// regardless of case as DuckDB compares names. An empty name asked about matches every
 // declared name.
 //
 // Takes declared (string) which is the declared name.
@@ -419,8 +419,8 @@ func noComprehension() comprehension {
 	return comprehension{variable: "", list: -1, listEnd: -1}
 }
 
-// headsLambdaOrComprehension reports whether a token may end a lambda's head or open a
-// list comprehension's FOR: an arrow, a colon operator or the keyword FOR.
+// headsLambdaOrComprehension reports whether a token is an arrow, a colon operator or the
+// keyword FOR, any of which may end a lambda's head or open a list comprehension's FOR.
 //
 // Takes candidate (token) which is the token.
 //

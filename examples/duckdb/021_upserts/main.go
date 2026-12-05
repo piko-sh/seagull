@@ -17,8 +17,8 @@
 // strip others of their rights and dignity.
 
 // Command 021_upserts applies its migrations to an in-memory DuckDB database, then runs
-// the example in example.go: deliveries are booked into stock with ON CONFLICT DO UPDATE,
-// and new items are added with ON CONFLICT DO NOTHING.
+// the example in example.go. It books deliveries into stock with ON CONFLICT DO UPDATE
+// and adds new items with ON CONFLICT DO NOTHING.
 //
 // Run it with `go run .`, or `go run . -db example.duckdb` to keep the database in a
 // file.

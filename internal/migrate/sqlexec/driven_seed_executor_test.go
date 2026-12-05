@@ -26,6 +26,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
 	"strings"
 	"sync"
@@ -128,7 +129,7 @@ func (c *fakeSeedConn) ExecContext(_ context.Context, query string, arguments []
 }
 
 func (c *fakeSeedConn) QueryContext(_ context.Context, query string, _ []driver.NamedValue) (driver.Rows, error) {
-	if query == postgresEngine().currentSchemaSQL {
+	if query == Postgres().engine.currentSchemaSQL {
 		return &singleValueRows{value: nil}, nil
 	}
 	return &emptyRows{}, nil
@@ -410,7 +411,7 @@ func TestSeedExecutorLeavesTheSeedLockLabelToTheSeeder(t *testing.T) {
 	t.Cleanup(func() { _ = holder.ReleaseSeedLock(context.Background()) })
 	contender, err := NewSeedExecutor(second, Postgres())
 	require.NoError(t, err)
-	seeder, err := migrate.NewSeeder(contender, fstest.MapFS{}, "seeds", migrate.WithNonBlockingLock())
+	seeder, err := migrate.NewSeeder(contender, fstest.MapFS{"seeds": {Mode: fs.ModeDir}}, "seeds", migrate.WithNonBlockingLock())
 	require.NoError(t, err)
 
 	tests := []struct {
@@ -465,7 +466,7 @@ func TestSeedLoopReportsTheCauseOfACancellation(t *testing.T) {
 
 	require.ErrorIs(t, err, cause)
 	require.ErrorIs(t, err, context.Canceled)
-	require.ErrorContains(t, err, "seed cancelled before statement 2: "+context.Canceled.Error()+": deploy window closed")
+	require.ErrorContains(t, err, "seed 1 cancelled before statement 2: "+context.Canceled.Error()+": deploy window closed")
 }
 
 func TestSeedTransactionRollbackFailureIsJoinedIntoTheResult(t *testing.T) {
@@ -485,7 +486,7 @@ func TestSeedTransactionRollbackFailureIsJoinedIntoTheResult(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
 
-			store := newProgressStore()
+			store := newHistoryFake()
 			store.failOn("STMT_1 b", errStatement)
 			store.failRollbacks(testCase.failRollback)
 			database := store.open()

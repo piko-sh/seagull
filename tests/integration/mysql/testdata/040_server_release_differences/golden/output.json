@@ -1,0 +1,20 @@
+{
+  "boats": [
+    {
+      "harbour_id": 1,
+      "home_id": 1,
+      "id": 1,
+      "name": "Gull"
+    }
+  ],
+  "empty_catch_rollup": [
+    {
+      "catches": 0,
+      "region": null,
+      "total": null
+    }
+  ],
+  "moored_boat": "added",
+  "unknown_harbour_refused": true,
+  "unknown_home_refused": true
+}

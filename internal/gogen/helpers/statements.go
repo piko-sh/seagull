@@ -179,8 +179,8 @@ func (r *renderer) unroll(statement *ast.RangeStmt, elements []string, variable 
 	}})
 }
 
-// terminates reports whether a statement ends the list it is in: a return, a break,
-// continue or goto, or a call of panic.
+// terminates reports whether a statement ends the list it is in, as a return, a break,
+// continue or goto, or a call of panic does.
 //
 // Takes statement (ast.Stmt) which is the statement.
 //

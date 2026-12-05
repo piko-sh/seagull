@@ -30,16 +30,16 @@ import (
 // constraints, and keeps its columns synchronised with the parent. A partition's own
 // primary key survives when the parent has none.
 //
-// Takes mutation (*ast.CatalogueMutation) which names the partition and its parent.
+// Takes mutation (*tableCreation) which names the partition and its parent.
 //
 // Returns error when the name is taken or the parent is missing.
-func (b *catalogueBuilder) applyCreatePartition(mutation *ast.CatalogueMutation) error {
-	schema := b.resolveSchema(mutation.SchemaName)
-	if schema.Tables[b.key(mutation.TableName)] != nil || schema.Views[b.key(mutation.TableName)] != nil {
+func (b *catalogueBuilder) applyCreatePartition(mutation *tableCreation) error {
+	schema := b.resolveSchema(mutation.Table.Schema)
+	if schema.Tables[b.key(mutation.Table.Name)] != nil || schema.Views[b.key(mutation.Table.Name)] != nil {
 		if mutation.IfNotExists {
 			return nil
 		}
-		return duplicateObject("table %s already exists", qualifiedName(schema.Name, mutation.TableName))
+		return duplicateObject("table %s already exists", qualifiedName(schema.Name, mutation.Table.Name))
 	}
 	parent, err := b.findTable(mutation.PartitionOf.Schema, mutation.PartitionOf.Name)
 	if err != nil {
@@ -47,17 +47,17 @@ func (b *catalogueBuilder) applyCreatePartition(mutation *ast.CatalogueMutation)
 	}
 	columns := cloneColumns(parent.Columns)
 	for index := range columns {
-		columns[index].Origin = mutation.Origin
+		columns[index].Origin = mutation.origin
 	}
 	primaryKey := slices.Clone(parent.PrimaryKey)
 	if len(primaryKey) == 0 {
 		primaryKey = slices.Clone(mutation.PrimaryKey)
 	}
-	inherited := clonedConstraints(parent.Constraints, mutation.Origin)
+	inherited := clonedConstraints(parent.Constraints, mutation.origin)
 	b.forgetCopiedKeyNames(inherited)
-	constraints := b.withPrimaryKeyConstraint(append(inherited, clonedConstraints(mutation.Constraints, mutation.Origin)...), primaryKey, "")
+	constraints := b.withPrimaryKeyConstraint(append(inherited, clonedConstraints(mutation.Constraints, mutation.origin)...), primaryKey, "")
 	partition := &sqlmodel.Table{
-		Name:              mutation.TableName,
+		Name:              mutation.Table.Name,
 		Schema:            schema.Name,
 		Comment:           "",
 		VirtualModuleName: "",
@@ -66,17 +66,18 @@ func (b *catalogueBuilder) applyCreatePartition(mutation *ast.CatalogueMutation)
 		Indexes:           nil,
 		Constraints:       constraints,
 		PartitionOf:       nil,
-		Origin:            mutation.Origin,
+		Origin:            mutation.origin,
 		IsVirtual:         false,
+		ColumnsReason:     parent.ColumnsReason,
 		IsWithoutRowID:    false,
 	}
-	schema.Tables[b.key(mutation.TableName)] = partition
+	schema.Tables[b.key(mutation.Table.Name)] = partition
 	b.recordPartition(partition, parent)
 	b.nameConstraints(partition, 0, true)
 	return nil
 }
 
-// recordPartition records that a table is a partition of another: it inherits the
+// recordPartition records that a table is a partition of another, which inherits the
 // parent's columns and declares none itself, so every later change to the parent's
 // columns reaches it.
 //
@@ -88,24 +89,24 @@ func (b *catalogueBuilder) recordPartition(partition, parent *sqlmodel.Table) {
 	b.partitionParents[partition] = parent
 }
 
-// applyAttachPartition makes a table a partition of another, as ALTER TABLE parent ATTACH
-// PARTITION does: the table keeps its columns, which the database requires to be the
-// parent's, takes the parent's primary key when it has none, and from then on follows the
-// parent's column changes.
+// applyAttachPartition attaches an existing table as a partition.
 //
-// Takes mutation (*ast.CatalogueMutation) which names the table and its new parent.
+// The partition keeps its columns, inherits the parent's primary key when it has none,
+// and follows subsequent changes to the parent's columns.
+//
+// Takes mutation (*ast.AttachPartition) which names the table and its new parent.
 //
 // Returns error when the mutation names no parent, the table or the parent is missing,
 // the table is a partition already, or attaching it would make it a partition of itself.
-func (b *catalogueBuilder) applyAttachPartition(mutation *ast.CatalogueMutation) error {
-	if mutation.PartitionOf == nil {
-		return refused(errMalformedMutation, "ATTACH PARTITION %s names no parent table", mutation.TableName)
+func (b *catalogueBuilder) applyAttachPartition(mutation *ast.AttachPartition) error {
+	if mutation.Table.Name == "" {
+		return refused(errMalformedMutation, "ATTACH PARTITION %s names no parent table", mutation.Partition.Name)
 	}
-	table, err := b.findTable(mutation.SchemaName, mutation.TableName)
+	table, err := b.findTable(mutation.Partition.Schema, mutation.Partition.Name)
 	if err != nil {
 		return err
 	}
-	parent, err := b.findTable(mutation.PartitionOf.Schema, mutation.PartitionOf.Name)
+	parent, err := b.findTable(mutation.Table.Schema, mutation.Table.Name)
 	if err != nil {
 		return err
 	}
@@ -119,9 +120,9 @@ func (b *catalogueBuilder) applyAttachPartition(mutation *ast.CatalogueMutation)
 	return nil
 }
 
-// checkAttachable reports why a table cannot become a partition of another: it is the
-// other table, it partitions a table already, or the other table inherits from it or
-// partitions it at some level, so the link would close a cycle.
+// checkAttachable reports why a table cannot become a partition of another. The reason is
+// that it is the other table, it partitions a table already, or the other table inherits
+// from it or partitions it at some level, so the link would close a cycle.
 //
 // Takes table (*sqlmodel.Table) which is the table to attach.
 // Takes parent (*sqlmodel.Table) which is the table it would partition.
@@ -141,22 +142,21 @@ func (b *catalogueBuilder) checkAttachable(table, parent *sqlmodel.Table) error 
 	return nil
 }
 
-// applyDetachPartition makes a partition a table of its own again, as ALTER TABLE parent
-// DETACH PARTITION does: it keeps the columns, primary key and constraints it has, now
-// its own, and any partitions under it stay partitions of it.
+// applyDetachPartition makes the partition an independent table with its existing
+// columns, primary key, constraints and child partitions.
 //
-// Takes mutation (*ast.CatalogueMutation) which names the partition and its parent.
+// Takes mutation (*ast.DetachPartition) which names the partition and its parent.
 //
 // Returns error when the mutation names no parent, or the named table is not a partition
 // of the named parent.
-func (b *catalogueBuilder) applyDetachPartition(mutation *ast.CatalogueMutation) error {
-	if mutation.PartitionOf == nil {
-		return refused(errMalformedMutation, "DETACH PARTITION %s names no parent table", mutation.TableName)
+func (b *catalogueBuilder) applyDetachPartition(mutation *ast.DetachPartition) error {
+	if mutation.Table.Name == "" {
+		return refused(errMalformedMutation, "DETACH PARTITION %s names no parent table", mutation.Partition.Name)
 	}
-	table := b.catalogue.LookupTable(mutation.SchemaName, mutation.TableName)
-	parent := b.catalogue.LookupTable(mutation.PartitionOf.Schema, mutation.PartitionOf.Name)
+	table := b.catalogue.LookupTable(mutation.Partition.Schema, mutation.Partition.Name)
+	parent := b.catalogue.LookupTable(mutation.Table.Schema, mutation.Table.Name)
 	if table == nil || parent == nil || b.partitionParents[table] != parent {
-		return unknownObject("table %s is not a partition of %s", mutation.TableName, mutation.PartitionOf.Name)
+		return unknownObject("table %s is not a partition of %s", mutation.Partition.Name, mutation.Table.Name)
 	}
 	delete(b.partitionParents, table)
 	b.inheritances = slices.DeleteFunc(b.inheritances, func(link inheritance) bool {

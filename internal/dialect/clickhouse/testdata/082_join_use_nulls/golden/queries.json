@@ -7,6 +7,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "gulls",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "UInt64",
@@ -19,6 +26,13 @@
       },
       {
         "Name": "beach",
+        "Origin": {
+          "Column": "beach",
+          "Table": {
+            "Name": "sightings",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "String"
@@ -30,6 +44,13 @@
       {
         "Name": "note",
         "Nullable": true,
+        "Origin": {
+          "Column": "note",
+          "Table": {
+            "Name": "sightings",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "String"
@@ -51,6 +72,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "gulls",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "UInt64",
@@ -64,6 +92,13 @@
       {
         "Name": "beach",
         "Nullable": true,
+        "Origin": {
+          "Column": "beach",
+          "Table": {
+            "Name": "sightings",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "String"
@@ -75,6 +110,13 @@
       {
         "Name": "note",
         "Nullable": true,
+        "Origin": {
+          "Column": "note",
+          "Table": {
+            "Name": "sightings",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "String"
@@ -97,6 +139,13 @@
       {
         "Name": "id",
         "Nullable": true,
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "gulls",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "UInt64",
@@ -110,6 +159,13 @@
       {
         "Name": "beach",
         "Nullable": true,
+        "Origin": {
+          "Column": "beach",
+          "Table": {
+            "Name": "sightings",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "String"

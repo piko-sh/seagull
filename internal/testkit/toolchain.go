@@ -42,8 +42,9 @@ const (
 	// goFlagsKey is the environment variable holding the flags every go command applies.
 	goFlagsKey = "GOFLAGS"
 
-	// defaultGoFlags are the flags every go command a test runs applies: no version control
-	// stamp, so a git operation running at the same time cannot fail a build.
+	// defaultGoFlags are the flags every go command a test runs applies. They leave out the
+	// version control stamp, so a git operation running at the same time cannot fail a
+	// build.
 	defaultGoFlags = "-buildvcs=false"
 )
 
@@ -65,12 +66,12 @@ func ToolchainEnvironment(extra ...string) []string {
 //
 // The command gets the environment ToolchainEnvironment builds, with the workspace off
 // and -buildvcs=false among its GOFLAGS. The caller's settings follow these defaults, so
-// a later setting wins; a GOFLAGS setting adds its flags after the inherited and default
+// a later setting wins. A GOFLAGS setting adds its flags after the inherited and default
 // ones rather than replacing them.
 //
 // Takes t (testing.TB) whose context cancels the command when the test ends.
-// Takes directory (string) which is where the command runs; empty runs it in the test's
-// own directory.
+// Takes directory (string) which is where the command runs, or is empty to run it in the
+// test's own directory.
 // Takes environment ([]string) which holds "KEY=VALUE" settings beside the defaults.
 // Takes arguments (...string) which are the go command's arguments, such as build.
 //
@@ -84,8 +85,8 @@ func GoCommand(t testing.TB, directory string, environment []string, arguments .
 // GoCommandContext builds a go command as GoCommand does, bound to a context rather than
 // a test's, for a kit that runs the toolchain under a deadline of its own.
 //
-// Takes directory (string) which is where the command runs; empty runs it in the current
-// directory.
+// Takes directory (string) which is where the command runs, or is empty to run it in the
+// current directory.
 // Takes environment ([]string) which holds "KEY=VALUE" settings beside the defaults.
 // Takes arguments (...string) which are the go command's arguments, such as build.
 //

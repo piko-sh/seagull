@@ -20,3 +20,9 @@ INSERT INTO unsigned_optional (value) VALUES (?);
 
 -- sgl.query(ReadNullable, many)
 SELECT value FROM unsigned_optional ORDER BY value;
+
+-- sgl.query(CastUnsigned, one)
+SELECT COALESCE(CAST(? AS UNSIGNED), CAST(0 AS UNSIGNED)) AS value;
+
+-- sgl.query(AddStep, one)
+SELECT COALESCE(step + ?, 0) AS total FROM unsigned_optional LIMIT 1;

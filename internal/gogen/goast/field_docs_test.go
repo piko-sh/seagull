@@ -16,14 +16,14 @@
 // oppression. We built this to empower people, not to enable those who would
 // strip others of their rights and dignity.
 
-package goast_test
+package goast
 
 import (
+	"go/parser"
+	"go/token"
 	"testing"
 
 	"github.com/stretchr/testify/require"
-
-	"seagull.sh/seagull/internal/gogen/goast"
 )
 
 const undocumentedModels = "package store\n\n" +
@@ -56,22 +56,25 @@ const documentedModels = "package store\n\n" +
 	"\tTitle string `json:\"title\"`\n" +
 	"}\n"
 
-func TestDocumentFieldsPutsEachCommentAboveItsField(t *testing.T) {
+func TestFormatDocumentedFields(t *testing.T) {
 	t.Parallel()
-
-	documented, err := goast.DocumentFields([]byte(undocumentedModels), map[string]map[string][]string{
-		"Posts": {"Title": {"// The headline,", "// shown in lists."}},
-	})
-
-	require.NoError(t, err)
-	require.Equal(t, documentedModels, string(documented))
-}
-
-func TestDocumentFieldsLeavesSourceWithoutCommentsAlone(t *testing.T) {
-	t.Parallel()
-
-	documented, err := goast.DocumentFields([]byte(undocumentedModels), nil)
-
-	require.NoError(t, err)
-	require.Equal(t, undocumentedModels, string(documented))
+	cases := []struct {
+		name string
+		docs FieldComments
+		want string
+	}{
+		{"with field documentation", FieldComments{"Posts": {"Title": {"// The headline,", "// shown in lists."}}}, documentedModels},
+		{"without field documentation", nil, undocumentedModels},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			positions := token.NewFileSet()
+			parsed, err := parser.ParseFile(positions, "", undocumentedModels, parser.ParseComments|parser.SkipObjectResolution)
+			require.NoError(t, err)
+			actual, err := formatSource(positions, parsed, true, tc.docs)
+			require.NoError(t, err)
+			require.Equal(t, tc.want, string(actual))
+		})
+	}
 }

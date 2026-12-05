@@ -6,3 +6,7 @@ CREATE TABLE gulls (
     lifespan INTERVAL NOT NULL,
     notes    JSON
 );
+
+INSERT INTO gulls VALUES
+    (1, 'herring', 1.40, 1.25, INTERVAL 30 YEAR, '{"colour": "grey"}'),
+    (2, 'kittiwake', NULL, 0.40, INTERVAL 6 MONTH, NULL);

@@ -191,7 +191,7 @@ func TestLambdaParametersBindToTheElementsOfTheCallsLists(t *testing.T) {
 			_, _, err := resolver.resolveExpressionType(t.Context(), call, scope, new(false))
 
 			require.NoError(t, err)
-			require.Empty(t, resolver.takeNotices())
+			require.Empty(t, resolver.noted())
 			lambdaType := recorder.argument(testCase.lambdaIn, testCase.lambdaAt)
 			require.Equal(t, testCase.wantCategory, lambdaType.Category)
 			require.Equal(t, testCase.wantEngine, lambdaType.EngineName)
@@ -341,7 +341,7 @@ func TestLambdaParametersTheDialectBindsStandForTheirBindings(t *testing.T) {
 			_, _, err := resolver.resolveExpressionType(t.Context(), call, scope, new(false))
 
 			require.NoError(t, err)
-			require.Empty(t, resolver.takeNotices())
+			require.Empty(t, resolver.noted())
 			lambdaType := recorder.argument("apply", 1)
 			require.Equal(t, testCase.wantCategory, lambdaType.Category)
 			require.Equal(t, testCase.wantEngine, lambdaType.EngineName)

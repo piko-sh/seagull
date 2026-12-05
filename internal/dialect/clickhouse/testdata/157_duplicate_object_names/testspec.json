@@ -1,0 +1,30 @@
+{
+  "description": "ClickHouse refuses a second view of a name, a table under a view's name, a view under a table's (TABLE_ALREADY_EXISTS) and a second function of a name (FUNCTION_ALREADY_EXISTS), without OR REPLACE, which replaces each.",
+  "expectedDiagnosticCount": 4,
+  "diagnostics": [
+    {
+      "code": "Q067",
+      "severity": "error",
+      "filename": "001_schema.up.sql",
+      "onLine": 3
+    },
+    {
+      "code": "Q067",
+      "severity": "error",
+      "filename": "001_schema.up.sql",
+      "onLine": 5
+    },
+    {
+      "code": "Q067",
+      "severity": "error",
+      "filename": "001_schema.up.sql",
+      "onLine": 6
+    },
+    {
+      "code": "Q067",
+      "severity": "error",
+      "filename": "001_schema.up.sql",
+      "onLine": 8
+    }
+  ]
+}

@@ -17,7 +17,7 @@
 // strip others of their rights and dignity.
 
 // Command 025_prepared_statements applies its migrations to a SQLite database, then runs
-// the example in example.go: every query is prepared once with the generated Prepare, and
+// the example in example.go. It prepares every query once with the generated Prepare, and
 // the tide-table lookups reuse the prepared statements.
 //
 // Run it with `go run .`, or `go run . -db tides.db` to keep the database.

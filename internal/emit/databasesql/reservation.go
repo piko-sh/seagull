@@ -23,10 +23,8 @@ import (
 
 	"seagull.sh/seagull/internal/dialect"
 	"seagull.sh/seagull/internal/emit"
-	"seagull.sh/seagull/internal/emit/internal/chvalues"
 	"seagull.sh/seagull/internal/emit/internal/multirow"
 	"seagull.sh/seagull/internal/emit/internal/reservation"
-	"seagull.sh/seagull/internal/gogen"
 )
 
 var (
@@ -35,10 +33,6 @@ var (
 	// preparedLocals lists the arguments in scope where prepared.go names the SQL constants
 	// of the static queries.
 	preparedLocals = []string{"ctx", identDB}
-
-	// driverHelpers lists the suffixes of the driver helpers the emitter declares besides
-	// those of the default reservation.
-	driverHelpers = []string{"DriverConvert", "DriverRefusal"}
 )
 
 // Reserve returns names used by generated database/sql code and its required helpers.
@@ -50,16 +44,9 @@ var (
 // Returns emit.Reservation which holds the names.
 func (emitter *Emitter) Reserve(info *dialect.Facts, style *emit.Style) emit.Reservation {
 	locals := slices.Concat(multirow.Locals, preparedLocals, ownedWriterLocals)
-	helpers := slices.Concat(chvalues.Helpers, chvalues.EncodedHelpers, chvalues.NullableHelpers, chvalues.DurationHelpers, chvalues.DocumentHelpers, driverHelpers,
-		appendingHelpers, batchingHelpers)
-	files := []string{chvalues.File, chvalues.DocumentsFile, duckDBAppendingFile, clickHouseBatchesFile}
 	profile := profileFor(info.Drivers, emitter.settings.driver)
 	if profile.enums.Scan != 0 {
 		locals = slices.Concat(locals, reservation.EnumLocals)
 	}
-	if profile.enums != (gogen.EnumStrings{}) {
-		helpers = slices.Concat(helpers, reservation.EnumHelpers)
-		files = slices.Concat(files, reservation.EnumFiles)
-	}
-	return reservation.For(info, style, locals, reservation.Helpers(style, helpers, chvalues.Sentinels), files)
+	return reservation.For(info, style, locals)
 }

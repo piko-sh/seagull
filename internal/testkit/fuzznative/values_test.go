@@ -27,6 +27,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"seagull.sh/seagull/internal/testkit/fuzzcase"
+	"seagull.sh/seagull/internal/testkit/fuzztyped"
 )
 
 func TestNativeOracleRejectsCorruptedObservations(t *testing.T) {
@@ -202,4 +203,16 @@ func TestTransactionOracleRejectsMissingLifecycleEffects(t *testing.T) {
 			require.NotEmpty(t, lifecycleProblems(model, &bad, baseline), "lifecycle fault escaped")
 		})
 	}
+}
+
+func TestTypedObservationReadsTheOriginalFloat32Word(t *testing.T) {
+	t.Parallel()
+	for _, word := range []uint32{0x7f800001, 0x7fa12345, 0xff800123, 0x7fc00001, 0x80000000} {
+		number := math.Float32frombits(word)
+		got, err := typedObserve(reflect.ValueOf(&number), fuzztyped.KindFloat32Word)
+		require.NoError(t, err)
+		require.Equal(t, fuzztyped.Integer(int64(word)), got)
+	}
+	_, err := typedObserve(reflect.ValueOf(float64(1)), fuzztyped.KindFloat32Word)
+	require.Error(t, err)
 }

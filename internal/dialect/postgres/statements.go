@@ -39,6 +39,6 @@ import (
 // finds an unterminated construct, such as a string, comment or procedural block, or the
 // tokeniser rejects a statement.
 func (engine *Dialect) lexStatements(ctx context.Context, sql string) ([]dialectkit.LexedStatement[tokenKind], error) {
-	return dialectkit.LexStatements(ctx, engine.settings.LexicalRules, sql, readStatementTokens, tokenEOF,
+	return dialectkit.LexStatements(ctx, engine.settings.LexicalRules, sql, engine.tokenise, tokenEOF,
 		engine.settings.Limits.TokensPerStatement())
 }

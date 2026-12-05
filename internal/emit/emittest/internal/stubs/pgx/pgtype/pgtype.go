@@ -23,7 +23,9 @@ package pgtype
 
 import (
 	"database/sql/driver"
+	"encoding/hex"
 	"fmt"
+	"strings"
 	"time"
 )
 
@@ -39,6 +41,24 @@ type Text struct {
 	String string
 
 	// Valid is false for NULL.
+	Valid bool
+}
+
+// Int2 is a small integer, or NULL.
+type Int2 struct {
+	// Int16 holds the signed integer.
+	Int16 int16
+
+	// Valid reports whether the integer is non-NULL.
+	Valid bool
+}
+
+// Int4 is an integer, or NULL.
+type Int4 struct {
+	// Int32 holds the signed integer.
+	Int32 int32
+
+	// Valid reports whether the integer is non-NULL.
 	Valid bool
 }
 
@@ -138,6 +158,54 @@ func (value Date) Value() (driver.Value, error) {
 	return value.Time, nil
 }
 
+// Scan reads a time with a zone from its text, as PostgreSQL writes it.
+//
+// Takes source (any) which is the text.
+//
+// Returns error when source is not such a time.
+func (value *Timestamptz) Scan(source any) error {
+	moment, err := parseStandInTime(source, "2006-01-02 15:04:05.999999999Z07")
+	*value = Timestamptz{Time: moment, InfinityModifier: Finite, Valid: err == nil}
+	return err
+}
+
+// Scan reads a time without a zone from its text, as PostgreSQL writes it.
+//
+// Takes source (any) which is the text.
+//
+// Returns error when source is not such a time.
+func (value *Timestamp) Scan(source any) error {
+	moment, err := parseStandInTime(source, "2006-01-02 15:04:05.999999999")
+	*value = Timestamp{Time: moment, InfinityModifier: Finite, Valid: err == nil}
+	return err
+}
+
+// Scan reads a date from its text, as PostgreSQL writes it.
+//
+// Takes source (any) which is the text.
+//
+// Returns error when source is not a date.
+func (value *Date) Scan(source any) error {
+	moment, err := parseStandInTime(source, "2006-01-02")
+	*value = Date{Time: moment, InfinityModifier: Finite, Valid: err == nil}
+	return err
+}
+
+// parseStandInTime parses a time's text in one layout.
+//
+// Takes source (any) which must be text.
+// Takes layout (string) which is the layout the text must match.
+//
+// Returns time.Time which is the time.
+// Returns error when source is not text in that layout.
+func parseStandInTime(source any, layout string) (time.Time, error) {
+	text, ok := source.(string)
+	if !ok {
+		return time.Time{}, fmt.Errorf("pgtype stand-in: cannot scan %T into a time", source)
+	}
+	return time.Parse(layout, text)
+}
+
 // UUID is a UUID, or NULL.
 type UUID struct {
 	// Bytes is the UUID.
@@ -156,6 +224,35 @@ func (value UUID) Value() (driver.Value, error) {
 		return nil, nil
 	}
 	return value.Bytes[:], nil
+}
+
+// Scan reads a UUID from its sixteen bytes or its text.
+//
+// Takes source (any) which is the bytes, the text, or nil for NULL.
+//
+// Returns error when source is not a UUID.
+func (value *UUID) Scan(source any) error {
+	switch typed := source.(type) {
+	case nil:
+		clear(value.Bytes[:])
+		value.Valid = false
+		return nil
+	case []byte:
+		if len(typed) == len(value.Bytes) {
+			*value = UUID{Bytes: [16]byte(typed), Valid: true}
+			return nil
+		}
+		return value.Scan(string(typed))
+	case string:
+		decoded, err := hex.DecodeString(strings.ReplaceAll(typed, "-", ""))
+		if err != nil || len(decoded) != len(value.Bytes) {
+			return fmt.Errorf("pgtype stand-in: cannot scan %q into a UUID", typed)
+		}
+		*value = UUID{Bytes: [16]byte(decoded), Valid: true}
+		return nil
+	default:
+		return fmt.Errorf("pgtype stand-in: cannot scan %T into a UUID", source)
+	}
 }
 
 // Numeric is a number, or NULL, held here as its text.

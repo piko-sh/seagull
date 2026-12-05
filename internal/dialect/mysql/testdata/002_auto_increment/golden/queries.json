@@ -18,6 +18,12 @@
         "Kind": "none",
         "Name": "name",
         "Number": 1,
+        "Origin": {
+          "Column": "name",
+          "Table": {
+            "Name": "products"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "varchar",
@@ -29,6 +35,12 @@
         "Kind": "none",
         "Name": "price",
         "Number": 2,
+        "Origin": {
+          "Column": "price",
+          "Table": {
+            "Name": "products"
+          }
+        },
         "SQLType": {
           "Category": "decimal",
           "EngineName": "decimal",
@@ -41,6 +53,12 @@
         "Kind": "none",
         "Name": "quantity",
         "Number": 3,
+        "Origin": {
+          "Column": "quantity",
+          "Table": {
+            "Name": "products"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int",
@@ -59,6 +77,12 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "products"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "bigint",
@@ -70,6 +94,12 @@
       },
       {
         "Name": "name",
+        "Origin": {
+          "Column": "name",
+          "Table": {
+            "Name": "products"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "varchar",
@@ -81,6 +111,12 @@
       },
       {
         "Name": "price",
+        "Origin": {
+          "Column": "price",
+          "Table": {
+            "Name": "products"
+          }
+        },
         "SQLType": {
           "Category": "decimal",
           "EngineName": "decimal",
@@ -93,6 +129,12 @@
       },
       {
         "Name": "quantity",
+        "Origin": {
+          "Column": "quantity",
+          "Table": {
+            "Name": "products"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int",
@@ -109,6 +151,12 @@
         "Kind": "none",
         "Name": "id",
         "Number": 1,
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "products"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "bigint",

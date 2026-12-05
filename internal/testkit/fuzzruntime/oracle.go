@@ -27,9 +27,6 @@ import (
 	"seagull.sh/seagull/internal/sqllex"
 )
 
-// emptySubqueryWidth counts the significant tokens in an empty membership query.
-const emptySubqueryWidth = 4
-
 // emptyListToken stands for a list with no element in the simple runtime grammar.
 const emptyListToken = "empty-list"
 
@@ -66,6 +63,11 @@ func SQLValues(facts *dialect.Facts, statement Statement) ([]string, error) {
 		if token.Kind.IsNoise() || token.Raw == ";" {
 			continue
 		}
+		if tokenPair(token.Raw, tokens[index+1:], "<", ">") {
+			result = append(result, "<>")
+			index++
+			continue
+		}
 		if token.Kind == sqllex.KindParameter {
 			argument, err := runtimeArgument(placeholders, statement, token.Raw, ordinal)
 			if err != nil {
@@ -77,7 +79,7 @@ func SQLValues(facts *dialect.Facts, statement Statement) ([]string, error) {
 			continue
 		}
 		text := strings.TrimSuffix(strings.TrimPrefix(token.Raw, facts.IdentifierQuote.Open), facts.IdentifierQuote.Close)
-		if text == runtimeItemsTable && index+1 < len(tokens) && tokens[index+1].Raw == "." {
+		if tokenPair(text, tokens[index+1:], runtimeItemsTable, ".") {
 			index++
 			continue
 		}
@@ -87,6 +89,18 @@ func SQLValues(facts *dialect.Facts, statement Statement) ([]string, error) {
 		return nil, fmt.Errorf("unused runtime arguments in %+v", statement)
 	}
 	return runtimeBooleanTokens(result)
+}
+
+// tokenPair matches a recorded operator or table qualifier across two adjacent tokens.
+//
+// Takes text (string) which holds the first token's text.
+// Takes rest ([]sqllex.Token) which starts with the next token, if present.
+// Takes first (string) which names the expected first token.
+// Takes second (string) which names the expected second token.
+//
+// Returns bool which reports whether both tokens match.
+func tokenPair(text string, rest []sqllex.Token, first, second string) bool {
+	return text == first && len(rest) > 0 && rest[0].Raw == second
 }
 
 // runtimeArgument resolves a placeholder without using the renderer's binding logic.
@@ -227,29 +241,43 @@ func canonicalMembership(tokens []string) []string {
 	var result []string
 	for index := 0; index < len(tokens); index++ {
 		token := tokens[index]
-		if token == "=" && index+1 < len(tokens) && tokens[index+1] == "any" {
+		pair := tokens[index:min(index+2, len(tokens))]
+		switch {
+		case slices.Equal(pair, []string{"=", "any"}):
 			token = "in"
 			index++
-		}
-		if token == "'{}'" || token == "[]" {
+		case slices.Equal(pair, []string{"<>", "all"}):
+			result = append(result, "not")
+			token = "in"
+			index++
+		case token == "'{}'" || token == "[]":
 			token = emptyListToken
-		}
-		if token == "select" && len(result) > 0 && result[len(result)-1] == "in" && emptySubquery(tokens[index:]) {
-			token = emptyListToken
-			index += emptySubqueryWidth - 1
+		case token == "select" && len(result) > 0 && result[len(result)-1] == "in":
+			if width := emptySubqueryWidth(tokens[index:]); width > 0 {
+				token = emptyListToken
+				index += width - 1
+			}
 		}
 		result = append(result, token)
 	}
 	return result
 }
 
-// emptySubquery recognises the exact empty-membership subquery.
+// emptySubqueryWidth recognises SELECT NULL [FROM DUAL] WHERE FALSE or WHERE 0.
 //
 // Takes tokens ([]string) which starts with the SELECT token.
 //
-// Returns bool which identifies a guaranteed empty result.
-func emptySubquery(tokens []string) bool {
-	return len(tokens) >= emptySubqueryWidth && tokens[1] == "null" && tokens[2] == "where" && (tokens[emptySubqueryWidth-1] == "0" || tokens[emptySubqueryWidth-1] == "false")
+// Returns int which counts the recognised tokens, or zero for other subqueries.
+func emptySubqueryWidth(tokens []string) int {
+	const whereIndex = 2
+	where := whereIndex
+	if len(tokens) > where+1 && tokens[where] == "from" && tokens[where+1] == "dual" {
+		where += 2
+	}
+	if len(tokens) > where+1 && tokens[1] == "null" && tokens[where] == "where" && (tokens[where+1] == "0" || tokens[where+1] == "false") {
+		return where + 2
+	}
+	return 0
 }
 
 // followsArrayComparison reports whether the written tokens end in = ANY( or <> ALL(.

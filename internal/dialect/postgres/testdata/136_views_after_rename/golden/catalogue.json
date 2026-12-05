@@ -70,6 +70,13 @@
                 "Category": "integer",
                 "EngineName": "int4",
                 "Width": 32
+              },
+              "Source": {
+                "Column": "id",
+                "Table": {
+                  "Name": "dst",
+                  "Schema": "public"
+                }
               }
             },
             {
@@ -83,6 +90,13 @@
               "SQLType": {
                 "Category": "text",
                 "EngineName": "text"
+              },
+              "Source": {
+                "Column": "label",
+                "Table": {
+                  "Name": "dst",
+                  "Schema": "public"
+                }
               }
             }
           ],

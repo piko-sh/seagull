@@ -1,0 +1,4 @@
+{
+  "description": "CockroachDB 26.4 CREATE INVERTED INDEX creates an index a hint may name, as CREATE INDEX ... USING GIN does; an unnamed one is named table_column_idx, numbered from 1 when the name is taken (docs_tags_idx1, docs_body_idx1). A hint naming no index is still Q076.",
+  "expectedDiagnosticCount": 1
+}

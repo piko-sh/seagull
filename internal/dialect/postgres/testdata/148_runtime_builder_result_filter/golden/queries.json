@@ -25,16 +25,23 @@
       }
     ],
     "Command": "many",
-    "CountTemplate": "SELECT COUNT(*) FROM (SELECT ⟨c0:i.id⟩, ⟨c1:i.grp⟩, ⟨c2 aliased:row_number() OVER (PARTITION BY i.grp ORDER BY i.id)⟩ AS rn\\nFROM items i\\nWHERE i.score IS NOT NULL) sub",
+    "CountTemplate": "SELECT COUNT(*) FROM ⟨wrap sub:SELECT ⟨c0:i.id⟩, ⟨c1:i.grp⟩, ⟨c2 aliased:row_number() OVER (PARTITION BY i.grp ORDER BY i.id)⟩ AS rn\\nFROM items i\\nWHERE i.score IS NOT NULL⟩",
     "DynamicRuntime": true,
     "Filename": "builders.sql",
-    "FilteredCountTemplate": "SELECT COUNT(*) FROM (SELECT ⟨c0:i.id⟩, ⟨c1:i.grp⟩, ⟨c2 aliased:row_number() OVER (PARTITION BY i.grp ORDER BY i.id)⟩ AS rn\\nFROM items i\\nWHERE i.score IS NOT NULL\\nORDER BY i.id) AS result_rows⟨where⟩",
-    "FilteredTemplate": "SELECT * FROM (SELECT ⟨c0:i.id⟩, ⟨c1:i.grp⟩, ⟨c2 aliased:row_number() OVER (PARTITION BY i.grp ORDER BY i.id)⟩ AS rn\\nFROM items i\\nWHERE i.score IS NOT NULL\\nORDER BY i.id) AS result_rows⟨where⟩⟨order⟩⟨pagination⟩;",
+    "FilteredCountTemplate": "SELECT COUNT(*) FROM ⟨wrap AS result_rows:SELECT ⟨c0:i.id⟩, ⟨c1:i.grp⟩, ⟨c2 aliased:row_number() OVER (PARTITION BY i.grp ORDER BY i.id)⟩ AS rn\\nFROM items i\\nWHERE i.score IS NOT NULL\\nORDER BY i.id⟩⟨where⟩",
+    "FilteredTemplate": "SELECT * FROM ⟨wrap AS result_rows:SELECT ⟨c0:i.id⟩, ⟨c1:i.grp⟩, ⟨c2 aliased:row_number() OVER (PARTITION BY i.grp ORDER BY i.id)⟩ AS rn\\nFROM items i\\nWHERE i.score IS NOT NULL\\nORDER BY i.id⟩⟨where⟩⟨order⟩⟨pagination⟩;",
     "Line": 1,
     "Name": "NumberItems",
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "items",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int8",
@@ -46,6 +53,13 @@
       },
       {
         "Name": "grp",
+        "Origin": {
+          "Column": "grp",
+          "Table": {
+            "Name": "items",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int8",
@@ -65,6 +79,9 @@
       }
     ],
     "ReadOnly": true,
+    "RowShape": {
+      "ItemsShapeRows": true
+    },
     "SQL": "-- sgl.query(name: NumberItems, command: many, dynamic: runtime)\nSELECT i.id, i.grp, row_number() OVER (PARTITION BY i.grp ORDER BY i.id) AS rn\nFROM items i\nWHERE i.score IS NOT NULL\nORDER BY i.id;",
     "Template": "SELECT ⟨c0:i.id⟩, ⟨c1:i.grp⟩, ⟨c2 aliased:row_number() OVER (PARTITION BY i.grp ORDER BY i.id)⟩ AS rn\\nFROM items i\\nWHERE i.score IS NOT NULL\\n⟨order:ORDER BY i.id⟩⟨pagination⟩;"
   },
@@ -83,16 +100,23 @@
       }
     ],
     "Command": "many",
-    "CountTemplate": "SELECT COUNT(*) FROM (SELECT ⟨c0:grp⟩, ⟨c1 aliased:count(*)⟩ AS total FROM items GROUP BY grp) sub",
+    "CountTemplate": "SELECT COUNT(*) FROM ⟨wrap sub:SELECT ⟨c0:grp⟩, ⟨c1 aliased:count(*)⟩ AS total FROM items GROUP BY grp⟩",
     "DynamicRuntime": true,
     "Filename": "builders.sql",
-    "FilteredCountTemplate": "SELECT COUNT(*) FROM (SELECT ⟨c0:grp⟩, ⟨c1 aliased:count(*)⟩ AS total FROM items GROUP BY grp) AS result_rows⟨where⟩",
-    "FilteredTemplate": "SELECT * FROM (SELECT ⟨c0:grp⟩, ⟨c1 aliased:count(*)⟩ AS total FROM items GROUP BY grp) AS result_rows⟨where⟩⟨order⟩⟨pagination⟩;",
+    "FilteredCountTemplate": "SELECT COUNT(*) FROM ⟨wrap AS result_rows:SELECT ⟨c0:grp⟩, ⟨c1 aliased:count(*)⟩ AS total FROM items GROUP BY grp⟩⟨where⟩",
+    "FilteredTemplate": "SELECT * FROM ⟨wrap AS result_rows:SELECT ⟨c0:grp⟩, ⟨c1 aliased:count(*)⟩ AS total FROM items GROUP BY grp⟩⟨where⟩⟨order⟩⟨pagination⟩;",
     "Line": 7,
     "Name": "GroupTotals",
     "OutputColumns": [
       {
         "Name": "grp",
+        "Origin": {
+          "Column": "grp",
+          "Table": {
+            "Name": "items",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int8",
@@ -112,6 +136,10 @@
       }
     ],
     "ReadOnly": true,
+    "RowShape": {
+      "Grouped": true,
+      "ItemsShapeRows": true
+    },
     "SQL": "-- sgl.query(name: GroupTotals, command: many, dynamic: runtime)\nSELECT grp, count(*) AS total FROM items GROUP BY grp;",
     "Template": "SELECT ⟨c0:grp⟩, ⟨c1 aliased:count(*)⟩ AS total FROM items GROUP BY grp⟨order⟩⟨pagination⟩;"
   },
@@ -149,6 +177,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "items",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int8",
@@ -160,6 +195,13 @@
       },
       {
         "Name": "grp",
+        "Origin": {
+          "Column": "grp",
+          "Table": {
+            "Name": "items",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int8",
@@ -177,6 +219,13 @@
         "Name": "score",
         "Nullable": true,
         "Number": 1,
+        "Origin": {
+          "Column": "score",
+          "Table": {
+            "Name": "items",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int4",

@@ -17,7 +17,7 @@
 // strip others of their rights and dignity.
 
 // Package driver stands in for github.com/ClickHouse/clickhouse-go/v2/lib/driver in the
-// runtime lane of emittest: it declares the types generated native ClickHouse code refers
+// runtime lane of emittest. It declares the types generated native ClickHouse code refers
 // to, with the methods it calls.
 package driver
 
@@ -78,6 +78,13 @@ type Row interface {
 
 // Batch is a block of rows sent to one INSERT.
 type Batch interface {
+	// Column selects the column by its ordinal in the prepared insert.
+	//
+	// Takes (int) which selects the column by its zero-based index.
+	//
+	// Returns BatchColumn which accepts values for the selected column.
+	Column(int) BatchColumn
+
 	// Append adds a row, its values in column order.
 	//
 	// Takes values (...any) which holds the values to convert, in order.
@@ -94,4 +101,14 @@ type Batch interface {
 	//
 	// Returns error when sending the batch fails.
 	Send() error
+}
+
+// BatchColumn receives a complete slice of one column's values.
+type BatchColumn interface {
+	// Append adds the elements of a typed slice.
+	//
+	// Takes (any) which holds the typed slice to append.
+	//
+	// Returns error when the column cannot accept the slice.
+	Append(any) error
 }

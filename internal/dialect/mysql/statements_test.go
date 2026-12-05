@@ -147,8 +147,8 @@ func TestApplyDDLReadsAViewInsideAnExecutableComment(t *testing.T) {
 
 	mutation := applyDDL(t, "/*!50001 CREATE VIEW active_users AS SELECT 1 AS id */")
 
-	require.Equal(t, ast.MutationCreateView, mutation.Kind)
-	require.Equal(t, "active_users", mutation.TableName)
+	require.Equal(t, ast.MutationCreateView, mutation.Kind())
+	require.Equal(t, "active_users", mutation.Op.(*ast.CreateView).View.Name)
 }
 
 func TestApplyDDLReadsTheViewsMysqldumpWrites(t *testing.T) {
@@ -170,10 +170,10 @@ func TestApplyDDLReadsTheViewsMysqldumpWrites(t *testing.T) {
 
 			mutation := applyDDL(t, testCase.sql)
 			require.NotNil(t, mutation)
-			require.Equal(t, ast.MutationCreateView, mutation.Kind)
-			require.Equal(t, "active_users", mutation.TableName)
-			require.NotNil(t, mutation.ViewDefinition)
-			require.Len(t, mutation.ViewDefinition.OutputColumns, 1)
+			require.Equal(t, ast.MutationCreateView, mutation.Kind())
+			require.Equal(t, "active_users", mutation.Op.(*ast.CreateView).View.Name)
+			require.NotNil(t, mutation.QueryDefinition())
+			require.Len(t, mutation.QueryDefinition().OutputColumns, 1)
 		})
 	}
 }
@@ -183,15 +183,15 @@ func TestApplyDDLReadsADefinerOnARoutine(t *testing.T) {
 
 	mutation := applyDDL(t, "CREATE DEFINER=`root`@`%` FUNCTION f() RETURNS INT DETERMINISTIC RETURN 1")
 
-	require.Equal(t, ast.MutationCreateFunction, mutation.Kind)
-	require.Equal(t, "f", mutation.Function.Name)
+	require.Equal(t, ast.MutationCreateFunction, mutation.Kind())
+	require.Equal(t, "f", mutation.Op.(*ast.CreateFunction).Function.Name)
 }
 
 func TestParseStatementsStopsTokenisingAStatementAtTheTokenBudget(t *testing.T) {
 	t.Parallel()
 
 	const budget = 5
-	engine := New(WithMaxTokensPerStatement(budget))
+	engine := New(Options.WithMaxTokensPerStatement(budget))
 	statements, err := engine.ParseStatements(t.Context(),
 		"CREATE TABLE t (a INT, b INT); INSERT INTO t VALUES (1, 2), (3, 4); TRUNCATE TABLE t")
 	require.NoError(t, err)
@@ -207,7 +207,7 @@ func TestParseStatementsStopsTokenisingAStatementAtTheTokenBudget(t *testing.T) 
 		{
 			name: "a DDL statement past the budget fails to apply", statement: statements[0], overBudget: true,
 			apply: func(ctx context.Context, statement ast.ParsedStatement) error {
-				_, applyError := engine.ApplyDDL(ctx, statement)
+				_, applyError := engine.ApplyDDL(ctx, nil, statement)
 				return applyError
 			},
 			wantBudget: true,
@@ -215,7 +215,7 @@ func TestParseStatementsStopsTokenisingAStatementAtTheTokenBudget(t *testing.T) 
 		{
 			name: "a statement ApplyDDL passes over stays passed over", statement: statements[1], overBudget: true,
 			apply: func(ctx context.Context, statement ast.ParsedStatement) error {
-				mutation, applyError := engine.ApplyDDL(ctx, statement)
+				mutation, applyError := engine.ApplyDDL(ctx, nil, statement)
 				assert.Nil(t, mutation)
 				return applyError
 			},
@@ -314,7 +314,7 @@ func TestParseStatementsHoldsAHugeInsertToTheTokenBudget(t *testing.T) {
 	assert.True(t, parsed.overBudget)
 	assert.Len(t, parsed.tokens, dialectkit.DefaultMaxTokensPerStatement)
 	assert.Less(t, after.TotalAlloc-before.TotalAlloc, uint64(allowance))
-	mutation, err := engine.ApplyDDL(t.Context(), statements[0])
+	mutation, err := engine.ApplyDDL(t.Context(), nil, statements[0])
 	require.NoError(t, err)
 	assert.Nil(t, mutation)
 }

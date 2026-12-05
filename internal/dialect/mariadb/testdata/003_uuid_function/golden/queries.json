@@ -34,6 +34,12 @@
         "Kind": "none",
         "Name": "token",
         "Number": 1,
+        "Origin": {
+          "Column": "token",
+          "Table": {
+            "Name": "tokens"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "varchar",

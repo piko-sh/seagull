@@ -20,7 +20,6 @@ package dialecttest_test
 
 import (
 	"io/fs"
-	"maps"
 	"os"
 	"reflect"
 	"testing"
@@ -63,10 +62,10 @@ const (
 )
 
 var postgresUserOptions = []postgres.Option{
-	postgres.WithExtraFunctions(func(builder *postgres.FunctionCatalogueBuilder) {
+	postgres.Options.WithExtraFunctions(func(builder *postgres.FunctionCatalogueBuilder) {
 		builder.NeverNull(userFunctionName, nil, userFunctionType())
 	}),
-	postgres.WithTypeNormaliserHook(declineEveryType),
+	postgres.Options.WithTypeNormaliserHook(declineEveryType),
 }
 
 var postgresBracketedValues = []string{"ARRAY[1, 2]", "ARRAY[1, 2] || ARRAY[3, 4]", "ARRAY[(1), 2]"}
@@ -115,10 +114,10 @@ var postgresAcceptedForms = []string{
 }
 
 var mysqlUserOptions = []mysql.Option{
-	mysql.WithExtraFunctions(func(builder *mysql.FunctionCatalogueBuilder) {
+	mysql.Options.WithExtraFunctions(func(builder *mysql.FunctionCatalogueBuilder) {
 		builder.NeverNull(userFunctionName, nil, userFunctionType())
 	}),
-	mysql.WithTypeNormaliserHook(declineEveryType),
+	mysql.Options.WithTypeNormaliserHook(declineEveryType),
 }
 
 var mysqlSpanStatements = []string{
@@ -154,7 +153,6 @@ var sqliteSpanStatements = []string{
 }
 
 var sqliteFixture = dialecttest.Fixture{
-	KnownFailures: knownFailures(),
 	Spans: &dialecttest.SpanFixture{
 		Statements: sqliteSpanStatements,
 		Corpora: []fs.FS{
@@ -193,7 +191,7 @@ var sqliteFixture = dialecttest.Fixture{
 	NotInQuery: "-- sgl.query(name: ExcludeItems, command: many)\n" +
 		"SELECT id FROM items WHERE id NOT IN (?);",
 	NewDialectWithExtraType: func(name string, sqlType sqlmodel.SQLType) dialect.DialectPort {
-		return sqlite.New(sqlite.WithExtraTypes(map[string]sqlmodel.SQLType{name: sqlType}))
+		return sqlite.New(sqlite.Options.WithExtraTypes(map[string]sqlmodel.SQLType{name: sqlType}))
 	},
 }
 
@@ -220,7 +218,6 @@ var duckdbSpanStatements = []string{
 }
 
 var duckdbFixture = dialecttest.Fixture{
-	KnownFailures: knownFailures(),
 	Spans: &dialecttest.SpanFixture{
 		Statements: duckdbSpanStatements,
 		Corpora: []fs.FS{
@@ -264,7 +261,7 @@ var duckdbFixture = dialecttest.Fixture{
 	NotInQuery: "-- sgl.query(name: ExcludeItems, command: many)\n" +
 		"SELECT id FROM items WHERE id NOT IN ($1);",
 	NewDialectWithExtraType: func(name string, sqlType sqlmodel.SQLType) dialect.DialectPort {
-		return duckdb.New(duckdb.WithExtraTypes(map[string]sqlmodel.SQLType{name: sqlType}))
+		return duckdb.New(duckdb.Options.WithExtraTypes(map[string]sqlmodel.SQLType{name: sqlType}))
 	},
 }
 
@@ -292,7 +289,6 @@ var clickhouseSpanStatements = []string{
 }
 
 var clickhouseFixture = dialecttest.Fixture{
-	KnownFailures: knownFailures(),
 	Spans: &dialecttest.SpanFixture{
 		Statements: clickhouseSpanStatements,
 		Corpora: []fs.FS{
@@ -334,16 +330,8 @@ var clickhouseFixture = dialecttest.Fixture{
 	NotInQuery: "-- sgl.query(name: ExcludeItems, command: many)\n" +
 		"SELECT id FROM items WHERE id NOT IN ({id:Int32});",
 	NewDialectWithExtraType: func(name string, sqlType sqlmodel.SQLType) dialect.DialectPort {
-		return clickhouse.New(clickhouse.WithExtraTypes(map[string]sqlmodel.SQLType{name: sqlType}))
+		return clickhouse.New(clickhouse.Options.WithExtraTypes(map[string]sqlmodel.SQLType{name: sqlType}))
 	},
-}
-
-func knownFailures(reasons ...map[string]string) map[string]string {
-	merged := make(map[string]string)
-	for _, reason := range reasons {
-		maps.Copy(merged, reason)
-	}
-	return merged
 }
 
 func userFunctionType() sqlmodel.SQLType {
@@ -459,14 +447,27 @@ func postgresReplay() *dialecttest.ReplayFixture {
 
 func cockroachDBReplay() *dialecttest.ReplayFixture {
 	replay := *postgresReplay()
+
+	replay.Renames = "CREATE SCHEMA archive;\n" +
+		"ALTER TABLE items RENAME TO renamed_items;\n" +
+		"ALTER TABLE renamed_items SET SCHEMA archive;\n" +
+		"CREATE VIEW items_view AS SELECT id, name FROM archive.renamed_items;\n" +
+		"ALTER VIEW items_view RENAME TO renamed_view;\n" +
+		"CREATE MATERIALIZED VIEW items_snapshot AS SELECT id, name FROM archive.renamed_items;\n" +
+		"ALTER MATERIALIZED VIEW items_snapshot RENAME TO renamed_snapshot;\n" +
+		"ALTER MATERIALIZED VIEW renamed_snapshot SET SCHEMA archive;\n" +
+		"CREATE TYPE mood AS ENUM ('calm');\n" +
+		"ALTER TYPE mood RENAME TO feeling;\n" +
+		"ALTER TYPE feeling SET SCHEMA archive;\n" +
+		"ALTER TYPE archive.feeling ADD VALUE 'busy';"
 	replay.DerivedRelations = "CREATE SEQUENCE counter;\nCREATE TABLE notes (body STRING);"
 	replay.DerivedQueries = "-- sgl.query(name: ReadSequence, command: one)\n" +
 		"SELECT last_value, log_cnt, is_called FROM counter;\n" +
 		"-- sgl.query(name: ReadRowID, command: many)\n" +
 		"SELECT rowid, body FROM notes;"
 	replay.AcceptedForms = []string{
-		"CREATE TABLE app.public.accounts (id INT8 PRIMARY KEY, name STRING);\n" +
-			"ALTER TABLE app.public.accounts ADD COLUMN extra INT8;",
+		"CREATE TABLE public.accounts (id INT8 PRIMARY KEY, name STRING);\n" +
+			"ALTER TABLE public.accounts ADD COLUMN extra INT8;",
 		"CREATE SCHEMA shop;\nSET search_path TO shop, public;\nCREATE TABLE orders (id INT8 PRIMARY KEY);\nRESET search_path;",
 		"CREATE TABLE notes (body STRING NOT NULL, kind INT8);\nALTER TABLE notes ALTER PRIMARY KEY USING COLUMNS (body);",
 		"CREATE TABLE tags (label STRING NOT NULL);\nALTER TABLE tags ADD PRIMARY KEY (label);",
@@ -588,7 +589,6 @@ func clickhouseReplay() *dialecttest.ReplayFixture {
 
 func postgresFamilyFixture(newDialect func(...postgres.Option) *postgres.Dialect) dialecttest.Fixture {
 	return dialecttest.Fixture{
-		KnownFailures: knownFailures(),
 		Spans: &dialecttest.SpanFixture{
 			Statements: postgresSpanStatements,
 			Corpora: []fs.FS{
@@ -628,14 +628,13 @@ func postgresFamilyFixture(newDialect func(...postgres.Option) *postgres.Dialect
 		CTEColumnLists:     true,
 		TableColumnLists:   true,
 		JoinAliases:        true,
-		QuantifiedArrays:   true,
 		UnboundStatement:   "SET LOCAL app.user_id = $1",
 		RowComparisons:     true,
 		ValuesArms:         true,
 		NotInQuery: "-- sgl.query(name: ExcludeItems, command: many)\n" +
 			"SELECT id FROM items WHERE id NOT IN ($1);",
 		NewDialectWithExtraType: func(name string, sqlType sqlmodel.SQLType) dialect.DialectPort {
-			return newDialect(postgres.WithExtraTypes(map[string]sqlmodel.SQLType{name: sqlType}))
+			return newDialect(postgres.Options.WithExtraTypes(map[string]sqlmodel.SQLType{name: sqlType}))
 		},
 	}
 }
@@ -688,7 +687,6 @@ func mysqlDeclaredParameters() *dialecttest.DeclaredParameterFixture {
 
 func mysqlFamilyFixture(newDialect func(...mysql.Option) *mysql.Dialect) dialecttest.Fixture {
 	return dialecttest.Fixture{
-		KnownFailures: knownFailures(),
 		Spans: &dialecttest.SpanFixture{
 			Statements: mysqlSpanStatements,
 			Corpora: []fs.FS{
@@ -730,7 +728,7 @@ func mysqlFamilyFixture(newDialect func(...mysql.Option) *mysql.Dialect) dialect
 		NotInQuery: "-- sgl.query(name: ExcludeItems, command: many)\n" +
 			"SELECT id FROM items WHERE id NOT IN (?);",
 		NewDialectWithExtraType: func(name string, sqlType sqlmodel.SQLType) dialect.DialectPort {
-			return newDialect(mysql.WithExtraTypes(map[string]sqlmodel.SQLType{name: sqlType}))
+			return newDialect(mysql.Options.WithExtraTypes(map[string]sqlmodel.SQLType{name: sqlType}))
 		},
 	}
 }
@@ -938,7 +936,6 @@ func conformanceFixtures() map[string]dialecttest.Fixture {
 	}
 
 	mariaDBFixture := mysqlFamilyFixture(mariadb.New)
-	mariaDBFixture.DerivedColumnLists = false
 	mariaDBFixture.ValuesArms = true
 	mariaDBFixture.RowLocks = []string{"FOR UPDATE", "LOCK IN SHARE MODE", "FOR UPDATE NOWAIT", "FOR UPDATE SKIP LOCKED"}
 	mariaDBFixture.Replay = mariaDBReplay()
@@ -1004,7 +1001,7 @@ func TestInfoLexicalIsTheEngineLexicalLeaf(t *testing.T) {
 		leaf   sqllex.Rules
 	}{
 		{name: "postgres", engine: postgres.New(), leaf: postgres_lexical.Rules()},
-		{name: "postgres with a custom name", engine: postgres.New(postgres.WithName("custom")), leaf: postgres_lexical.Rules()},
+		{name: "postgres with a custom name", engine: postgres.New(postgres.Options.WithName("custom")), leaf: postgres_lexical.Rules()},
 		{name: "cockroachdb", engine: cockroachdb.New(), leaf: postgres_lexical.Rules()},
 		{name: "timescaledb", engine: timescaledb.New(), leaf: timescaledb_lexical.Rules()},
 		{name: "timescaledb with user options", engine: timescaledb.New(postgresUserOptions...), leaf: timescaledb_lexical.Rules()},

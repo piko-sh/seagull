@@ -29,7 +29,7 @@ import (
 )
 
 // run lists a regatta's entries in four orders. sgl.sortable(order_by, [boat, crew,
-// finish_seconds]) has no placeholder: it gives ListEntriesParams an OrderBy field, typed
+// finish_seconds]) has no placeholder. It gives ListEntriesParams an OrderBy field, typed
 // with one constant per allowed column, and an OrderByDirection. The method appends ORDER
 // BY only when OrderBy is one of the allowed columns, so a value that is not, such as raw
 // text from a request, adds nothing to the SQL. A sortable column the query does not

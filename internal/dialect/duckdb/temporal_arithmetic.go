@@ -19,6 +19,7 @@
 package duckdb
 
 import (
+	"seagull.sh/seagull/internal/dialect"
 	"seagull.sh/seagull/internal/sqlmodel"
 )
 
@@ -74,7 +75,7 @@ func temporalArithmeticResult(operator string, left, right sqlmodel.SQLType) (sq
 	return sqlmodel.SQLType{}, false
 }
 
-// temporalShift types a point moved by an offset: a date by a number of days stays a
+// temporalShift types a point moved by an offset. A date by a number of days stays a
 // date, a date by an interval or combined with a time becomes a timestamp, and a
 // timestamp or a time by an interval keeps its type.
 //
@@ -121,4 +122,52 @@ func isPointInTime(sqlType sqlmodel.SQLType) bool {
 // Returns bool which is true for an interval.
 func isInterval(sqlType sqlmodel.SQLType) bool {
 	return sqlType.Temporal == sqlmodel.TemporalKindInterval
+}
+
+// RequiresOperands reports whether DuckDB has an operator only for some operand types.
+// Addition and subtraction of a time of day are such operators.
+//
+// Takes operator (string) which is the operator.
+//
+// Returns bool which is true for + and -.
+func (*Dialect) RequiresOperands(operator string) bool {
+	return operator == operatorAdd || operator == operatorSubtract
+}
+
+// OperatorRequirement reports the time-of-day arithmetic DuckDB has no operator for.
+// DuckDB moves a time by an interval, and adds a time to a date, but has no difference of
+// two times, no time minus a date or the reverse, and no sum of two times (verified on
+// DuckDB 2.0).
+//
+// Takes operator (string) which is the operator.
+// Takes left (sqlmodel.SQLType) which is the left operand's type.
+// Takes right (sqlmodel.SQLType) which is the right operand's type.
+//
+// Returns dialect.OperatorRequirement which marks a missing operator.
+func (*Dialect) OperatorRequirement(operator string, left, right sqlmodel.SQLType) dialect.OperatorRequirement {
+	return dialect.OperatorRequirement{Extension: "", Missing: lacksTimeArithmetic(operator, left, right)}
+}
+
+// lacksTimeArithmetic reports whether DuckDB lacks an operator between a time of day and
+// another temporal value.
+//
+// Takes operator (string) which is the operator.
+// Takes left (sqlmodel.SQLType) which is the left operand's type.
+// Takes right (sqlmodel.SQLType) which is the right operand's type.
+//
+// Returns bool which is true when DuckDB has no such operator.
+func lacksTimeArithmetic(operator string, left, right sqlmodel.SQLType) bool {
+	leftTime := left.Temporal == sqlmodel.TemporalKindTime
+	rightTime := right.Temporal == sqlmodel.TemporalKindTime
+	switch operator {
+	case operatorAdd:
+		return leftTime && rightTime
+	case operatorSubtract:
+		if leftTime {
+			return rightTime || right.Temporal == sqlmodel.TemporalKindDate
+		}
+		return rightTime && (left.Temporal == sqlmodel.TemporalKindDate || isInterval(left))
+	default:
+		return false
+	}
 }

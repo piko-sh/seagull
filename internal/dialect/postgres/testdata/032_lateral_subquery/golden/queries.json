@@ -7,6 +7,13 @@
     "OutputColumns": [
       {
         "Name": "name",
+        "Origin": {
+          "Column": "name",
+          "Table": {
+            "Name": "authors",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -18,6 +25,13 @@
       {
         "Name": "title",
         "Nullable": true,
+        "Origin": {
+          "Column": "title",
+          "Table": {
+            "Name": "books",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -28,6 +42,13 @@
       {
         "Name": "published",
         "Nullable": true,
+        "Origin": {
+          "Column": "published",
+          "Table": {
+            "Name": "books",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "temporal",
           "EngineName": "date",

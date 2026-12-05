@@ -20,6 +20,6 @@
 //
 // Error diagnostics stop generation unless SkipFailingQueries permits their queries to be
 // omitted. Vet analyses queries and checks the emitter's requirements without emitting
-// code; Catalogue builds the schema alone. The app package's Generator adapts its public
-// inputs and results to this pipeline and picks the emitter it runs.
+// code, and Catalogue builds the schema alone. The app package's Generator adapts its
+// public inputs and results to this pipeline and picks the emitter it runs.
 package pipeline

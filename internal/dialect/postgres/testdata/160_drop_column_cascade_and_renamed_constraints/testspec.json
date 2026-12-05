@@ -1,0 +1,4 @@
+{
+  "description": "DROP COLUMN ... CASCADE drops the foreign keys that reference the column, here posts' key on authors.handle, as PostgreSQL does. RENAME CONSTRAINT renames the constraint: the old name is free for a new check, the primary key is dropped under its new name, so id may drop NOT NULL, and the index name the key held is free for CREATE INDEX.",
+  "expectedDiagnosticCount": 0
+}

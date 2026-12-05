@@ -23,9 +23,9 @@ import (
 )
 
 var (
-	// FS holds the embedded Seagull documentation: every page, the configuration schema and
-	// the diagrams and images the pages show. The all: prefix ensures files with leading "_"
-	// or "." are included.
+	// FS holds the embedded Seagull documentation, made up of every page, the configuration
+	// schema and the diagrams and images the pages show. The all: prefix ensures files with
+	// leading "_" or "." are included.
 	//
 	//go:embed all:get-started all:tutorials all:how-to all:reference all:explanation
 	//go:embed all:diagrams all:images index.md VERIFYING.md

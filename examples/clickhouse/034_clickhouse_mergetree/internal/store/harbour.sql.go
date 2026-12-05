@@ -27,7 +27,7 @@ type BigLandingsRow struct {
 }
 
 func (queries *Queries) BigLandings(ctx context.Context, params BigLandingsParams) ([]BigLandingsRow, error) {
-	rows, err := queries.reader.QueryContext(ctx, bigLandingsSQL, clickhouse.Named("p_species", sglClickHouseShapedValue(params.Species, sglClickHouseShapes[0])), clickhouse.Named("p_min_kilos", sglClickHouseShapedValue(params.MinKilos, sglClickHouseShapes[1])))
+	rows, err := queries.reader.QueryContext(ctx, bigLandingsSQL, clickhouse.Named("p_species", sglClickHouseTextValue(params.Species)), clickhouse.Named("p_min_kilos", sglClickHouseUnsignedValue(params.MinKilos)))
 	if err != nil {
 		return nil, err
 	}
@@ -126,7 +126,7 @@ type LandCatchParams struct {
 }
 
 func (queries *Queries) LandCatch(ctx context.Context, params LandCatchParams) error {
-	_, err := queries.writer.ExecContext(ctx, landCatchSQL, clickhouse.Named("p_id", sglClickHouseShapedValue(params.ID, sglClickHouseShapes[1])), clickhouse.Named("p_day", sglClickHouseShapedValue(params.Day, sglClickHouseShapes[2])), clickhouse.Named("p_boat", sglClickHouseShapedValue(params.Boat, sglClickHouseShapes[0])), clickhouse.Named("p_species", sglClickHouseShapedValue(params.Species, sglClickHouseShapes[0])), clickhouse.Named("p_kilos", sglClickHouseShapedValue(params.Kilos, sglClickHouseShapes[1])))
+	_, err := queries.writer.ExecContext(ctx, landCatchSQL, clickhouse.Named("p_id", sglClickHouseUnsignedValue(params.ID)), clickhouse.Named("p_day", sglClickHouseShapedValue(params.Day, sglClickHouseShapes[0])), clickhouse.Named("p_boat", sglClickHouseTextValue(params.Boat)), clickhouse.Named("p_species", sglClickHouseTextValue(params.Species)), clickhouse.Named("p_kilos", sglClickHouseUnsignedValue(params.Kilos)))
 	return err
 }
 
@@ -139,7 +139,7 @@ type MoveBoatParams struct {
 }
 
 func (queries *Queries) MoveBoat(ctx context.Context, params MoveBoatParams) error {
-	_, err := queries.writer.ExecContext(ctx, moveBoatSQL, clickhouse.Named("p_boat", sglClickHouseShapedValue(params.Boat, sglClickHouseShapes[0])), clickhouse.Named("p_berth", sglClickHouseShapedValue(params.Berth, sglClickHouseShapes[0])), clickhouse.Named("p_version", sglClickHouseShapedValue(params.Version, sglClickHouseShapes[1])))
+	_, err := queries.writer.ExecContext(ctx, moveBoatSQL, clickhouse.Named("p_boat", sglClickHouseTextValue(params.Boat)), clickhouse.Named("p_berth", sglClickHouseTextValue(params.Berth)), clickhouse.Named("p_version", sglClickHouseUnsignedValue(params.Version)))
 	return err
 }
 
@@ -150,7 +150,7 @@ WHERE day = {p_day:Date}
 GROUP BY species;`
 
 func (queries *Queries) RollUpDay(ctx context.Context, day time.Time) error {
-	_, err := queries.writer.ExecContext(ctx, rollUpDaySQL, clickhouse.Named("p_day", sglClickHouseShapedValue(day, sglClickHouseShapes[2])))
+	_, err := queries.writer.ExecContext(ctx, rollUpDaySQL, clickhouse.Named("p_day", sglClickHouseShapedValue(day, sglClickHouseShapes[0])))
 	return err
 }
 
@@ -198,6 +198,6 @@ type TallyCatchParams struct {
 }
 
 func (queries *Queries) TallyCatch(ctx context.Context, params TallyCatchParams) error {
-	_, err := queries.writer.ExecContext(ctx, tallyCatchSQL, clickhouse.Named("p_day", sglClickHouseShapedValue(params.Day, sglClickHouseShapes[2])), clickhouse.Named("p_species", sglClickHouseShapedValue(params.Species, sglClickHouseShapes[0])), clickhouse.Named("p_kilos", sglClickHouseShapedValue(params.Kilos, sglClickHouseShapes[1])))
+	_, err := queries.writer.ExecContext(ctx, tallyCatchSQL, clickhouse.Named("p_day", sglClickHouseShapedValue(params.Day, sglClickHouseShapes[0])), clickhouse.Named("p_species", sglClickHouseTextValue(params.Species)), clickhouse.Named("p_kilos", sglClickHouseUnsignedValue(params.Kilos)))
 	return err
 }

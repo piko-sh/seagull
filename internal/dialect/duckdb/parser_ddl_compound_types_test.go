@@ -66,12 +66,13 @@ func TestApplyDDLReadsWellFormedCompoundTypes(t *testing.T) {
 
 	mutation := applyDDL(t, "CREATE TABLE t (a STRUCT(x INTEGER, y VARCHAR[]), b MAP(VARCHAR, INTEGER), c UNION(n INTEGER, s VARCHAR))")
 
-	require.Len(t, mutation.Columns, 3)
-	assert.Equal(t, sqlmodel.TypeCategoryStruct, mutation.Columns[0].SQLType.Category)
-	assert.Len(t, mutation.Columns[0].SQLType.StructFields, 2)
-	assert.Equal(t, sqlmodel.TypeCategoryMap, mutation.Columns[1].SQLType.Category)
-	require.NotNil(t, mutation.Columns[1].SQLType.ElementType)
-	assert.Equal(t, sqlmodel.TypeCategoryInteger, mutation.Columns[1].SQLType.ElementType.Category)
-	assert.Equal(t, sqlmodel.TypeCategoryUnion, mutation.Columns[2].SQLType.Category)
-	assert.Len(t, mutation.Columns[2].SQLType.UnionMembers, 2)
+	table := mutation.CreatedTable()
+	require.Len(t, table.Columns, 3)
+	assert.Equal(t, sqlmodel.TypeCategoryStruct, table.Columns[0].SQLType.Category)
+	assert.Len(t, table.Columns[0].SQLType.StructFields, 2)
+	assert.Equal(t, sqlmodel.TypeCategoryMap, table.Columns[1].SQLType.Category)
+	require.NotNil(t, table.Columns[1].SQLType.ElementType)
+	assert.Equal(t, sqlmodel.TypeCategoryInteger, table.Columns[1].SQLType.ElementType.Category)
+	assert.Equal(t, sqlmodel.TypeCategoryUnion, table.Columns[2].SQLType.Category)
+	assert.Len(t, table.Columns[2].SQLType.UnionMembers, 2)
 }

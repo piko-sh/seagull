@@ -29,6 +29,7 @@ import (
 
 	"seagull.sh/seagull"
 	"seagull.sh/seagull/cmd/internal/config"
+	"seagull.sh/seagull/cmd/internal/drivername"
 	"seagull.sh/seagull/sdk/dialect"
 	"seagull.sh/seagull/sdk/dialect/dialect_registry"
 	"seagull.sh/seagull/sdk/emit"
@@ -38,18 +39,6 @@ import (
 )
 
 const (
-	// driverDatabaseSQL is the go.driver value for the database/sql emitter, which fits
-	// every dialect.
-	driverDatabaseSQL = "database/sql"
-
-	// driverPgx is the go.driver value for the pgx emitter, which fits a dialect that runs
-	// on pgx.
-	driverPgx = "pgx"
-
-	// driverClickHouse is the go.driver value for the native ClickHouse emitter, which fits
-	// a dialect that runs on clickhouse-go.
-	driverClickHouse = "clickhouse"
-
 	// modulePgx is the Go module of the pgx driver.
 	modulePgx = "github.com/jackc/pgx/v5"
 
@@ -70,15 +59,15 @@ type EmitterRequest struct {
 }
 
 // EmitterFactory builds the emitter for a go.driver value. The request is passed by
-// pointer because it carries the whole dialect.Facts; the factory must not keep it.
+// pointer because it carries the whole dialect.Facts, and the factory must not keep it.
 type EmitterFactory func(request *EmitterRequest) (emit.EmitterPort, error)
 
 // Factories holds the dialects and emitters a binary registers beyond the stock ones,
-// keyed by the dialect: and go.driver values that select them.
+// keyed by the dialect and go.driver values that select them.
 //
 // A registered name replaces a stock one. The zero value registers none.
 type Factories struct {
-	// Dialects holds the registered dialects, by dialect: value.
+	// Dialects holds the registered dialects, by dialect value.
 	Dialects map[string]DialectFactory
 
 	// Emitters holds the registered emitters, by go.driver value.
@@ -105,7 +94,7 @@ type stockDriver struct {
 // offered.
 var stockDrivers = []stockDriver{
 	{
-		name:   driverDatabaseSQL,
+		name:   drivername.DatabaseSQL,
 		module: "",
 		needs:  "",
 		build: func(_ *dialect.Facts, prepared bool) emit.EmitterPort {
@@ -113,13 +102,13 @@ var stockDrivers = []stockDriver{
 		},
 	},
 	{
-		name:   driverPgx,
+		name:   drivername.PGX,
 		module: modulePgx,
 		needs:  "a dialect that runs on pgx, such as postgres",
 		build:  func(*dialect.Facts, bool) emit.EmitterPort { return emit_driver_pgx.New() },
 	},
 	{
-		name:   driverClickHouse,
+		name:   drivername.ClickHouse,
 		module: moduleClickHouse,
 		needs:  "a dialect that runs on clickhouse-go, such as clickhouse",
 		build:  func(*dialect.Facts, bool) emit.EmitterPort { return emit_driver_clickhouse.New() },
@@ -161,8 +150,8 @@ func (e *rewordedError) Unwrap() error {
 	return e.err
 }
 
-// Options assembles everything seagull.New needs for one database: its dialect and the
-// options that set its emitter, preset, type overrides and custom functions.
+// Options assembles everything seagull.New needs for one database, both its dialect and
+// the options that set its emitter, preset, type overrides and custom functions.
 //
 // Takes configuration (*config.Config) which holds the directive prefixes.
 // Takes database (*config.Database) which is the database.
@@ -177,17 +166,34 @@ func Options(configuration *config.Config, database *config.Database, factories 
 	if err != nil {
 		return nil, dialect.Dialect{}, err
 	}
-	chosenEmitter, err := emitterFor(database, new(built.Info()), factories.Emitters)
+	options, err := GeneratorOptions(configuration, database, new(built.Info()), factories)
 	if err != nil {
 		return nil, dialect.Dialect{}, err
+	}
+	return options, built, nil
+}
+
+// GeneratorOptions assembles options using the facts of an already selected dialect.
+//
+// Takes configuration (*config.Config) which supplies the directive prefixes.
+// Takes database (*config.Database) which supplies the generation settings.
+// Takes info (*dialect.Facts) which describes the dialect.
+// Takes factories (Factories) which supplies custom emitters.
+//
+// Returns []seagull.Option which configures generation.
+// Returns error when the configuration cannot select an emitter, preset or type override.
+func GeneratorOptions(configuration *config.Config, database *config.Database, info *dialect.Facts, factories Factories) ([]seagull.Option, error) {
+	chosenEmitter, err := emitterFor(database, info, factories.Emitters)
+	if err != nil {
+		return nil, err
 	}
 	chosen, err := presetFor(configuration, database)
 	if err != nil {
-		return nil, dialect.Dialect{}, err
+		return nil, err
 	}
 	overrides, err := typeOverrides(database)
 	if err != nil {
-		return nil, dialect.Dialect{}, err
+		return nil, err
 	}
 	options := []seagull.Option{
 		seagull.WithEmitter(chosenEmitter),
@@ -196,7 +202,7 @@ func Options(configuration *config.Config, database *config.Database, factories 
 		seagull.WithPackageNames(database.Go.Types.PackageNames),
 		seagull.WithCustomFunctions(customFunctions(database)...),
 	}
-	return options, built, nil
+	return options, nil
 }
 
 // Dialect creates the dialect a database names, from the registered dialects first and
@@ -219,6 +225,7 @@ func Dialect(database *config.Database, factories map[string]DialectFactory) (di
 		GroupByUseNulls:       database.DialectOptions.GroupByUseNulls,
 		ANSIQuotes:            database.DialectOptions.ANSIQuotes,
 		SearchPath:            database.DialectOptions.SearchPath,
+		ServerVersion:         database.DialectOptions.ServerVersion,
 	}
 	if factory, found := factories[database.Dialect]; found {
 		built, err := factory(options)
@@ -251,9 +258,9 @@ func DialectNames(factories map[string]DialectFactory) []string {
 	return slices.Sorted(maps.Keys(names))
 }
 
-// Drivers lists the stock go.driver values that fit a dialect: database/sql always, plus
+// Drivers lists the stock go.driver values that fit a dialect, always database/sql, plus
 // pgx and clickhouse when Facts.Drivers lists their driver modules. Only database/sql
-// takes go.prepared; see SupportsPrepared.
+// takes go.prepared (see SupportsPrepared).
 //
 // Takes info (*dialect.Facts) which describes the dialect.
 //
@@ -274,11 +281,11 @@ func Drivers(info *dialect.Facts) []string {
 //
 // Returns bool which is true for database/sql only.
 func SupportsPrepared(driver string) bool {
-	return driver == driverDatabaseSQL
+	return driver == drivername.DatabaseSQL
 }
 
 // configuredDialectError rewords an error dialect_registry.New returned in the
-// configuration's terms: an unknown dialect lists the dialects this binary knows, its
+// configuration's terms. An unknown dialect lists the dialects this binary knows, its
 // registered ones included, and a refused option is named by its sgl.yaml key.
 //
 // Takes name (string) which is the configured dialect name.
@@ -302,8 +309,8 @@ func configuredDialectError(name string, err error, factories map[string]Dialect
 	return &rewordedError{err: err, message: strings.Join(descriptions, "; ")}
 }
 
-// dialectOptionKey returns the sgl.yaml key that sets a dialect_registry.Options field:
-// the dialect_options key of the config.DialectOptions field of the same name.
+// dialectOptionKey returns the sgl.yaml key that sets a dialect_registry.Options field,
+// which is the dialect_options key of the config.DialectOptions field of the same name.
 //
 // Takes field (string) which names the dialect_registry.Options field.
 //
@@ -329,22 +336,23 @@ func dialectOptionKey(field string) string {
 //
 // Returns emit.EmitterPort which generates the Go code.
 // Returns error when a registered factory fails, or a stock driver is unknown, does not
-// fit the dialect, or is asked to prepare statements it cannot: a driver other than
-// database/sql, or a dialect whose database/sql driver prepares only some statements.
+// fit the dialect, or is asked to prepare statements it cannot, as with a driver other
+// than database/sql, or a dialect whose database/sql driver prepares only some
+// statements.
 func emitterFor(database *config.Database, info *dialect.Facts, factories map[string]EmitterFactory) (emit.EmitterPort, error) {
 	if factory, found := factories[database.Go.Driver]; found {
-		built, err := factory(&EmitterRequest{Dialect: *info, Prepared: database.Go.Prepared})
+		built, err := factory(&EmitterRequest{Dialect: info.Clone(), Prepared: database.Go.Prepared})
 		if err != nil {
 			return nil, fmt.Errorf("database %q: go.driver %s: %w", database.Name, database.Go.Driver, err)
 		}
 		return built, nil
 	}
 	if database.Go.Prepared && !SupportsPrepared(database.Go.Driver) {
-		return nil, fmt.Errorf("database %q: go.prepared applies only to the %s driver, not %s", database.Name, driverDatabaseSQL, database.Go.Driver)
+		return nil, fmt.Errorf("database %q: go.prepared applies only to the %s driver, not %s", database.Name, drivername.DatabaseSQL, database.Go.Driver)
 	}
 	if database.Go.Prepared && !emit_driver_databasesql.PreparesStatements(info, "") {
 		return nil, fmt.Errorf("database %q: go.prepared needs a driver that prepares every query, and the %s driver of %s prepares only some statements; leave go.prepared out",
-			database.Name, driverDatabaseSQL, database.Dialect)
+			database.Name, drivername.DatabaseSQL, database.Dialect)
 	}
 	index := slices.IndexFunc(stockDrivers, func(driver stockDriver) bool { return driver.name == database.Go.Driver })
 	if index < 0 {
@@ -357,48 +365,26 @@ func emitterFor(database *config.Database, info *dialect.Facts, factories map[st
 	return driver.build(info, database.Go.Prepared), nil
 }
 
-// presetFor derives the generator's preset from the configuration.
+// presetFor builds the configured preset and resolves its Go type slots.
 //
-// Takes configuration (*config.Config) which holds the directive prefixes; with none, the
-// default preset's prefixes are kept. A default foreign prefix the configuration lists is
-// accepted like any other and is no longer foreign.
+// Takes configuration (*config.Config) which holds the directive prefixes.
 // Takes database (*config.Database) which holds the type slots and query names.
 //
 // Returns seagull.Preset which is the preset.
 // Returns error when a type slot is malformed.
 func presetFor(configuration *config.Config, database *config.Database) (seagull.Preset, error) {
-	chosen := seagull.DefaultPreset()
-	if prefixes := configuration.Directives.Prefixes; len(prefixes) > 0 {
-		chosen.Directives.Canonical = prefixes[0]
-		chosen.Directives.Aliases = slices.Clone(prefixes[1:])
-		chosen.Directives.Foreign = slices.DeleteFunc(chosen.Directives.Foreign, func(foreign string) bool {
-			return slices.Contains(prefixes, foreign)
-		})
-	}
-	chosen.Directives.RequireCanonical = configuration.Directives.RequireCanonical
-	chosen.NonNullElements = database.Go.Types.NonNullElements
-	chosen.KeepStars = database.Go.KeepStars
-	chosen.EmptySlices = database.Go.EmptySlices
-	chosen.NullablePointers = database.Go.NullablePointers
-	chosen.DocComments = database.Go.DocComments
-	chosen.ReuseModels = database.Go.ReuseModels
-	chosen.WrapErrors = database.Go.WrapErrors
-	chosen.StructTags = maps.Clone(database.Go.StructTags)
-	chosen.Interface.Enabled = database.Go.Interface.Enabled
-	if name := database.Go.Interface.Name; name != "" {
-		chosen.Interface.Name = name
-	}
-	chosen.JSONTags = seagull.JSONTags{
-		Case:      seagull.JSONCase(database.Go.JSONTags.Case),
-		Omit:      database.Go.JSONTags.Omit,
-		OmitEmpty: database.Go.JSONTags.OmitEmpty,
-	}
-	chosen.QueryNames = seagull.QueryNames{
-		Enabled:  database.Go.QueryNames.Enabled,
-		File:     database.Go.QueryNames.File,
-		Function: database.Go.QueryNames.Function,
-	}
+	chosen := configuration.Preset(database)
+	err := applyTypeSlots(&chosen, database)
+	return chosen, err
+}
 
+// applyTypeSlots assigns the configured Go types to their preset slots.
+//
+// Takes chosen (*seagull.Preset) which receives the slots.
+// Takes database (*config.Database) which holds the configured types.
+//
+// Returns error when a type slot is malformed.
+func applyTypeSlots(chosen *seagull.Preset, database *config.Database) error {
 	slots := []struct {
 		target *seagull.Slot
 		key    string
@@ -419,11 +405,11 @@ func presetFor(configuration *config.Config, database *config.Database) (seagull
 		}
 		goType, err := parseGoType(slot.value)
 		if err != nil {
-			return chosen, fmt.Errorf("database %q: go.types.%s: %w", database.Name, slot.key, err)
+			return fmt.Errorf("database %q: go.types.%s: %w", database.Name, slot.key, err)
 		}
 		*slot.target = seagull.Slot{NotNull: goType, Nullable: seagull.GoType{Composite: nil, Package: "", Name: ""}}
 	}
-	return chosen, nil
+	return nil
 }
 
 // typeOverrides converts the configured type overrides.
@@ -462,17 +448,8 @@ func typeOverrides(database *config.Database) ([]seagull.TypeOverride, error) {
 // Returns []seagull.CustomFunction which holds them in library form.
 func customFunctions(database *config.Database) []seagull.CustomFunction {
 	functions := make([]seagull.CustomFunction, 0, len(database.CustomFunctions))
-	for _, function := range database.CustomFunctions {
-		functions = append(functions, seagull.CustomFunction{
-			Name:         function.Name,
-			ReturnType:   function.Returns,
-			Nullable:     function.Nullable,
-			DataAccess:   function.DataAccess,
-			Arguments:    function.Args,
-			MinArguments: function.MinArgs,
-			IsAggregate:  function.Aggregate,
-			IsVariadic:   function.Variadic,
-		})
+	for index := range database.CustomFunctions {
+		functions = append(functions, database.CustomFunctions[index].Library())
 	}
 	return functions
 }
@@ -555,4 +532,24 @@ func stockDriverList() string {
 	}
 	last := len(names) - 1
 	return strings.Join(names[:last], ", ") + " or " + names[last]
+}
+
+// AnalysisOptions assembles only the custom functions, directive vocabulary and SQL
+// nullability policies consumed by analysis.
+//
+// Takes configuration (*config.Config) which holds the project-wide directive prefixes.
+// Takes database (*config.Database) which supplies the type and column policies.
+//
+// Returns []seagull.AnalysisOption which configures a standalone analyser.
+func AnalysisOptions(configuration *config.Config, database *config.Database) []seagull.AnalysisOption {
+	prefixes := configuration.Preset(&config.Database{}).Directives
+	var overrides []seagull.NullabilityOverride
+	for _, entry := range database.Go.Types.Overrides {
+		if entry.NonNullElements != nil {
+			overrides = append(overrides, seagull.NullabilityOverride{Column: entry.Column, SQLTypeName: entry.SQL, NonNullElements: *entry.NonNullElements})
+		}
+	}
+	return []seagull.AnalysisOption{seagull.WithDirectivePrefixes(prefixes.Canonical, prefixes.Aliases...),
+		seagull.WithForeignDirectivePrefixes(prefixes.Foreign...), seagull.WithCanonicalPrefixHints(prefixes.RequireCanonical), seagull.WithNonNullElements(database.Go.Types.NonNullElements),
+		seagull.WithCustomFunctions(customFunctions(database)...), seagull.WithNullabilityOverrides(overrides...)}
 }

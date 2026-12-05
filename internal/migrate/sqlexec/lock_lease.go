@@ -24,6 +24,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"sync/atomic"
 	"time"
 
 	"seagull.sh/seagull/internal/logging"
@@ -39,6 +40,11 @@ const (
 	// leaseRenewal is how often a held lease is renewed, well within its term.
 	leaseRenewal = 20 * time.Second
 
+	// leaseClockSkew is how far the clocks of processes sharing a lease may disagree. A run
+	// takes over a lease only once it is this far past its expiry, and a holder treats its
+	// own lease as expiring this much early, so neither acts on a clock that runs ahead.
+	leaseClockSkew = 30 * time.Second
+
 	// leasePollMinimum is the first wait between attempts to take a held lease.
 	leasePollMinimum = 25 * time.Millisecond
 
@@ -52,10 +58,6 @@ const (
 	// ended run, or released between an insert and the read of its holder, is retried at
 	// once rather than after a poll.
 	leaseInsertAttempts = 3
-
-	// leaseTableSuffix follows a lock table name in the name of its lease table, so a lease
-	// table never collides with a row-lock table of the same namespace.
-	leaseTableSuffix = "_lease"
 )
 
 // errLeaseReleased is the cause given to the renewal's context when its lease is
@@ -70,6 +72,9 @@ var errLeaseReleased = errors.New("the lease was released")
 type leaseLock struct {
 	// placeholder renders the engine's bind parameters.
 	placeholder func(int) string
+
+	// now reads this process's clock. newLeaseLock sets it to time.Now.
+	now func() time.Time
 
 	// table is the validated lock table name.
 	table string
@@ -94,6 +99,16 @@ type leaseLock struct {
 
 	// deleteSQL deletes a lease, given its owner.
 	deleteSQL string
+
+	// term is how long the lease lasts without renewal. newLeaseLock sets it to leaseTerm.
+	term time.Duration
+
+	// renewal is how often a held lease is renewed. newLeaseLock sets it to leaseRenewal.
+	renewal time.Duration
+
+	// skew is how far clocks sharing the lease may disagree. newLeaseLock sets it to
+	// leaseClockSkew.
+	skew time.Duration
 }
 
 // newLeaseLock returns a lease lock on a table.
@@ -114,6 +129,10 @@ func newLeaseLock(table, label string, placeholder func(int) string) *leaseLock 
 		holderSQL:   "SELECT owner FROM " + table + " WHERE id = 1",
 		renewSQL:    "UPDATE " + table + " SET expires_at = " + placeholder(1) + " WHERE id = 1 AND owner = " + placeholder(2),
 		deleteSQL:   "DELETE FROM " + table + " WHERE id = 1 AND owner = " + placeholder(1),
+		term:        leaseTerm,
+		renewal:     leaseRenewal,
+		skew:        leaseClockSkew,
+		now:         time.Now,
 	}
 }
 
@@ -189,7 +208,7 @@ func (lock *leaseLock) attempt(ctx context.Context, database *sql.DB) (lockHandl
 	if err := ensureTable(ctx, database, lock.table, lock.createSQL); err != nil {
 		return lockHandle{}, false, fmt.Errorf("creating the %s lease table: %w", lock.label, err)
 	}
-	if _, err := database.ExecContext(ctx, lock.expireSQL, time.Now().UnixMilli()); err != nil {
+	if _, err := database.ExecContext(ctx, lock.expireSQL, lock.now().Add(-lock.skew).UnixMilli()); err != nil {
 		return lockHandle{}, false, fmt.Errorf("clearing an expired %s lease: %w", lock.label, err)
 	}
 	owner, err := leaseOwner()
@@ -197,10 +216,11 @@ func (lock *leaseLock) attempt(ctx context.Context, database *sql.DB) (lockHandl
 		return lockHandle{}, false, err
 	}
 	for attempt := range leaseInsertAttempts {
-		holder, insertError := lock.insert(ctx, database, owner)
+		expiresAt := lock.expiry()
+		holder, insertError := lock.insert(ctx, database, owner, expiresAt)
 		switch {
 		case insertError == nil && holder == "":
-			return lock.startRenewal(ctx, database, owner), true, nil
+			return lock.startRenewal(ctx, database, owner, expiresAt), true, nil
 		case errors.Is(insertError, sql.ErrNoRows) && attempt+1 < leaseInsertAttempts:
 			continue
 		case insertError != nil:
@@ -218,13 +238,14 @@ func (lock *leaseLock) attempt(ctx context.Context, database *sql.DB) (lockHandl
 //
 // Takes database (*sql.DB) which is the pool to lock through.
 // Takes owner (string) which identifies this run's lease.
+// Takes expiresAt (time.Time) which is when the lease expires unless renewed.
 //
 // Returns string which is empty when the lease was taken, and the holder's owner when
 // another run holds it.
 // Returns error when the insert failed and no other holder can be read. It wraps
 // sql.ErrNoRows when the lease was free by the time it was read.
-func (lock *leaseLock) insert(ctx context.Context, database *sql.DB, owner string) (string, error) {
-	_, insertError := database.ExecContext(ctx, lock.insertSQL, owner, time.Now().Add(leaseTerm).UnixMilli())
+func (lock *leaseLock) insert(ctx context.Context, database *sql.DB, owner string, expiresAt time.Time) (string, error) {
+	_, insertError := database.ExecContext(ctx, lock.insertSQL, owner, expiresAt.UnixMilli())
 	if insertError == nil {
 		return "", nil
 	}
@@ -258,34 +279,68 @@ func (lock *leaseLock) clearEndedHolder(ctx context.Context, database *sql.DB, h
 // startRenewal starts the goroutine that renews a taken lease, and returns the handle
 // whose cancel function stops it and waits for it to end.
 //
+// The handle's lost context ends when a renewal finds that another run took the lease,
+// and its confirm function checks the lease before each migration or seed. Release ends
+// only the renewal and leaves the lost context as it is.
+//
 // Takes database (*sql.DB) which is the pool the lease was taken through.
 // Takes owner (string) which identifies this run's lease.
+// Takes expiresAt (time.Time) which is when the lease expires unless renewed.
 //
 // Returns lockHandle which holds the lease.
-func (lock *leaseLock) startRenewal(ctx context.Context, database *sql.DB, owner string) lockHandle {
-	renewal, cancel := context.WithCancelCause(context.WithoutCancel(ctx))
+func (lock *leaseLock) startRenewal(ctx context.Context, database *sql.DB, owner string, expiresAt time.Time) lockHandle {
+	lost, lose := context.WithCancelCause(context.WithoutCancel(ctx))
+	hold := &leaseHold{lock: lock, database: database, lost: lost, lose: lose, owner: owner, expiresAt: atomic.Int64{}}
+	hold.expiresAt.Store(expiresAt.UnixMilli())
+	renewal, cancel := context.WithCancelCause(lost)
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		lock.renew(renewal, database, owner)
+		hold.renew(renewal)
 	}()
 	stop := func(cause error) {
 		cancel(cause)
 		<-done
 	}
-	return lockHandle{connection: nil, transaction: nil, database: database, cancel: stop, name: owner, discard: false}
+	return lockHandle{
+		work: pooledWork, connection: nil, transaction: nil, database: database, cancel: stop, lost: lost, confirm: hold.confirm, name: owner, discard: false,
+	}
 }
 
-// renew extends a held lease until the context ends.
+// leaseHold is one acquisition of a lease, shared by its renewal and by the check a run
+// makes before each migration or seed.
+type leaseHold struct {
+	// lost ends, with a cause that wraps ErrLockLost, once a renewal finds that another run
+	// took the lease.
+	lost context.Context
+
+	// lock is the lease lock the hold was taken from.
+	lock *leaseLock
+
+	// database is the pool the lease was taken through.
+	database *sql.DB
+
+	// lose ends lost with its cause.
+	lose context.CancelCauseFunc
+
+	// owner identifies this run's lease.
+	owner string
+
+	// expiresAt is when the lease expires as last written, in Unix milliseconds.
+	expiresAt atomic.Int64
+}
+
+// renew extends the lease every renewal interval until the context ends or the lease is
+// lost.
 //
-// Failed renewals are logged and retried at the next tick. Renewal stops if another run
-// has taken the lease.
-//
-// Takes database (*sql.DB) which is the pool the lease was taken through.
-// Takes owner (string) which identifies this run's lease.
-func (lock *leaseLock) renew(ctx context.Context, database *sql.DB, owner string) {
+// A renewal that fails is logged and tried again at the next tick. It does not stop the
+// run, as a renewal fails for as long as the run holds a database's only write lock, as
+// on SQLite, when no other run can take the lease over either. A renewal that finds
+// another run holds the lease ends the lost context, which cancels the migration or seed
+// in progress, and the renewal with it.
+func (hold *leaseHold) renew(ctx context.Context) {
 	ctx, logger := logging.From(ctx)
-	ticker := time.NewTicker(leaseRenewal)
+	ticker := time.NewTicker(hold.lock.renewal)
 	defer ticker.Stop()
 	for {
 		select {
@@ -293,31 +348,81 @@ func (lock *leaseLock) renew(ctx context.Context, database *sql.DB, owner string
 			return
 		case <-ticker.C:
 		}
-		held, err := lock.extend(ctx, database, owner)
-		switch {
-		case ctx.Err() != nil:
-			return
-		case err != nil:
+		if err := hold.extend(ctx); err != nil && ctx.Err() == nil {
 			logger.WarnContext(ctx, "renewing the lease failed, so it is tried again at the next renewal",
-				slog.String("lock", lock.label), logging.ErrAttr(err))
-		case !held:
-			logger.ErrorContext(ctx, "the lease was lost, so another run may hold the lock", slog.String("lock", lock.label))
-			return
+				slog.String("lock", hold.lock.label), logging.ErrAttr(err))
 		}
 	}
+}
+
+// confirm checks that the run still holds its lease before a migration or seed.
+//
+// A lease more than the clock skew within its term is held, as no other run can take it
+// over yet. A lease nearer its expiry may have been taken over by a run whose clock is
+// ahead, so it is renewed first. The renewal runs on a context detached from ctx's
+// cancellation and bounded by lockCheckTimeout, so a run that is stopping is not reported
+// as having lost its lock.
+//
+// Returns error which wraps ErrLockLost when another run took the lease, or when the
+// lease expired and cannot be renewed.
+func (hold *leaseHold) confirm(ctx context.Context) error {
+	if hold.lost.Err() != nil {
+		return context.Cause(hold.lost)
+	}
+	if hold.lock.now().Add(hold.lock.skew).UnixMilli() < hold.expiresAt.Load() {
+		return nil
+	}
+	renewContext, cancel := context.WithTimeoutCause(context.WithoutCancel(ctx), lockCheckTimeout, errLockCheckTimeout)
+	defer cancel()
+	if err := hold.extend(renewContext); err != nil {
+		return fmt.Errorf("%w: the %s lease expired and could not be renewed: %w", ErrLockLost, hold.lock.label, withContextCause(renewContext, err))
+	}
+	if hold.lost.Err() != nil {
+		return context.Cause(hold.lost)
+	}
+	return nil
+}
+
+// extend renews the lease once and records its new expiry, ending the lost context when
+// another run holds the lease.
+//
+// Returns error when the renewal fails.
+func (hold *leaseHold) extend(ctx context.Context) error {
+	renewedUntil := hold.lock.expiry()
+	held, err := hold.lock.extend(ctx, hold.database, hold.owner, renewedUntil)
+	switch {
+	case err != nil:
+		return err
+	case !held:
+		_, logger := logging.From(ctx)
+		logger.ErrorContext(ctx, "another run took the lease, so this run stops", slog.String("lock", hold.lock.label))
+		hold.lose(fmt.Errorf("%w: another run took the %s lease", ErrLockLost, hold.lock.label))
+	default:
+		hold.expiresAt.Store(renewedUntil.UnixMilli())
+	}
+	return nil
+}
+
+// expiry returns when a lease taken or renewed now expires, to the millisecond the lease
+// table records, so the run treats its lease as expired no later than other runs do.
+//
+// Returns time.Time which is the expiry.
+func (lock *leaseLock) expiry() time.Time {
+	return time.UnixMilli(lock.now().Add(lock.term).UnixMilli())
 }
 
 // extend runs one renewal of a lease, turning a panic in the driver into an error.
 //
 // Takes database (*sql.DB) which is the pool the lease was taken through.
 // Takes owner (string) which identifies this run's lease.
+// Takes expiresAt (time.Time) which is the lease's new expiry.
 //
 // Returns bool which is false only when the renewal found no lease of this owner. A
 // driver that cannot count the rows changed leaves the lease taken as held.
 // Returns error when the renewal fails.
-func (lock *leaseLock) extend(ctx context.Context, database *sql.DB, owner string) (bool, error) {
+func (lock *leaseLock) extend(ctx context.Context, database *sql.DB, owner string, expiresAt time.Time) (bool, error) {
 	return panicguard.RunValue(ctx, "renewing the "+lock.label+" lease", func() (bool, error) {
-		result, err := database.ExecContext(ctx, lock.renewSQL, time.Now().Add(leaseTerm).UnixMilli(), owner)
+		result, err := database.ExecContext(ctx, lock.renewSQL, expiresAt.UnixMilli(), owner)
 		if err != nil {
 			return true, err
 		}
@@ -335,7 +440,7 @@ func (lock *leaseLock) extend(ctx context.Context, database *sql.DB, owner strin
 //
 // Returns lockFactory which builds the pair for a backend's names.
 func leaseLocks(placeholder func(int) string) lockFactory {
-	return func(names Names, _ bool) lockPair {
+	return func(names Names) lockPair {
 		return lockPair{
 			migration: newLeaseLock(names.MigrationLease, "migration", placeholder),
 			seed:      newLeaseLock(names.SeedLease, "seed", placeholder),

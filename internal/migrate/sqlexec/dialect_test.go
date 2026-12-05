@@ -30,6 +30,7 @@ import (
 
 	"seagull.sh/seagull/internal/logging"
 	"seagull.sh/seagull/internal/migrate"
+	"seagull.sh/seagull/internal/migrate/sqlexec/providers/duckdb"
 	"seagull.sh/seagull/internal/sqllex"
 )
 
@@ -50,17 +51,18 @@ func insertSeedSQL(backend Backend, placeholder string) string {
 func TestBuiltInEnginesPassValidation(t *testing.T) {
 	t.Parallel()
 
-	duckDB, err := engineFromSpec(&duckDBSpec)
+	spec := duckdb.Spec()
+	duckDB, err := engineFromSpec(&spec)
 	require.NoError(t, err)
 	for name, built := range map[string]*engine{
 		"duckdb":             duckDB,
-		"postgres":           postgresEngine(),
-		"postgres_pgbouncer": postgresPgBouncerEngine(),
-		"cockroachdb":        cockroachDBEngine(),
-		"timescaledb":        timescaleDBEngine(),
-		"mysql":              mysqlEngine(),
-		"clickhouse":         clickHouseEngine(),
-		"sqlite":             sqliteEngine(),
+		"postgres":           Postgres().engine,
+		"postgres_pgbouncer": PostgresPgBouncer().engine,
+		"cockroachdb":        CockroachDB().engine,
+		"timescaledb":        TimescaleDB().engine,
+		"mysql":              MySQL().engine,
+		"clickhouse":         ClickHouse().engine,
+		"sqlite":             SQLite().engine,
 	} {
 		require.NoError(t, validateEngine(built), name)
 	}
@@ -104,34 +106,6 @@ func TestMySQLBackendUsesQuestionPlaceholdersAndAdvisoryLock(t *testing.T) {
 	require.Contains(t, createHistorySQL(backend), "ENGINE=InnoDB")
 }
 
-func TestMySQLWithDSNTogglesSeedSplittingBasedOnDSN(t *testing.T) {
-	t.Parallel()
-
-	cases := []struct {
-		name      string
-		dsn       string
-		wantSplit bool
-	}{
-		{"plain DSN keeps splitting", "user:pass@tcp(localhost)/db", true},
-		{"DSN with multiStatements disables splitting", "user:pass@tcp(localhost)/db?multiStatements=true", false},
-		{"unrelated query parameters keep splitting", "user:pass@tcp(localhost)/db?parseTime=true", true},
-		{"multiStatements=1 disables splitting", "user:pass@tcp(localhost)/db?parseTime=true&multiStatements=1", false},
-		{"multiStatements=True disables splitting", "user:pass@tcp(localhost)/db?multiStatements=True", false},
-		{"multiStatements=false keeps splitting", "user:pass@tcp(localhost)/db?multiStatements=false", true},
-		{"a password holding the parameter keeps splitting", "user:multiStatements=true@tcp(localhost)/db", true},
-		{"a database name holding the parameter keeps splitting", "user:pass@tcp(localhost)/multiStatements=true", true},
-		{"an unparsable value keeps splitting", "user:pass@tcp(localhost)/db?multiStatements=%zz", true},
-		{"no slash keeps splitting", "multiStatements=true", true},
-	}
-
-	for _, testCase := range cases {
-		t.Run(testCase.name, func(t *testing.T) {
-			t.Parallel()
-			require.Equal(t, testCase.wantSplit, !MySQLWithDSN(testCase.dsn).engine.multiStatementSeeds)
-		})
-	}
-}
-
 func TestWithDriverMultiStatementsSetsHowSeedsRun(t *testing.T) {
 	t.Parallel()
 
@@ -144,7 +118,7 @@ func TestWithDriverMultiStatementsSetsHowSeedsRun(t *testing.T) {
 		{name: "mysql runs whole on request", backend: MySQL(WithDriverMultiStatements(true)), whole: true},
 		{name: "postgres runs whole by default", backend: Postgres(), whole: true},
 		{name: "postgres splits on request", backend: Postgres(WithDriverMultiStatements(false)), whole: false},
-		{name: "an explicit option overrides the DSN", backend: MySQLWithDSN("u@tcp(h)/db?multiStatements=true", WithDriverMultiStatements(false)), whole: false},
+		{name: "the final option overrides the driver default", backend: MySQL(WithDriverMultiStatements(true), WithDriverMultiStatements(false)), whole: false},
 		{name: "duckdb splits on request", backend: DuckDB(WithDriverMultiStatements(false)), whole: false},
 	}
 
@@ -177,22 +151,17 @@ func TestMySQLLockKeysAreScopedToTheSchema(t *testing.T) {
 				"CONCAT(COALESCE(DATABASE(), ''), '.', 'sgl_migrations'))",
 		},
 		{
-			name:            "server-wide on request",
-			backend:         MySQL(WithNamespace("acme"), WithServerWideLockKey()),
-			wantLockKey:     "acme_migrations",
-			wantSeedLockKey: "acme_seeds",
-			wantNameSQL:     "",
+			name:            "scoped with a namespace",
+			backend:         MySQL(WithNamespace("acme")),
+			wantLockKey:     "CONCAT(COALESCE(DATABASE(), ''), '.', 'acme_migrations')",
+			wantSeedLockKey: "CONCAT(COALESCE(DATABASE(), ''), '.', 'acme_seeds')",
+			wantNameSQL: "SELECT IF(CHAR_LENGTH(CONCAT(COALESCE(DATABASE(), ''), '.', 'acme_migrations')) > 64, " +
+				"SHA2(CONCAT(COALESCE(DATABASE(), ''), '.', 'acme_migrations'), 256), " +
+				"CONCAT(COALESCE(DATABASE(), ''), '.', 'acme_migrations'))",
 		},
 		{
-			name:            "server-wide with a dsn",
-			backend:         MySQLWithDSN("user@tcp(localhost)/app", WithNamespace("acme"), WithServerWideLockKey()),
-			wantLockKey:     "acme_migrations",
-			wantSeedLockKey: "acme_seeds",
-			wantNameSQL:     "",
-		},
-		{
-			name:            "other engines ignore the option",
-			backend:         Postgres(WithServerWideLockKey()),
+			name:            "other engines keep the bare key",
+			backend:         Postgres(),
 			wantLockKey:     "sgl_migrations",
 			wantSeedLockKey: "sgl_seeds",
 		},
@@ -239,7 +208,7 @@ func TestDuckDBBackendUsesALeaseLockAndNumberedPlaceholders(t *testing.T) {
 	require.Equal(t, "$8", backend.placeholder(8))
 	require.True(t, backend.engine.transactionalDDL, "DuckDB runs DDL inside transactions")
 	require.True(t, backend.engine.multiStatementSeeds, "duckdb-go runs every statement of one Exec")
-	require.False(t, backend.engine.appendOnlyHistory)
+	require.Equal(t, rowStore{}, backend.engine.progress)
 	require.Empty(t, backend.engine.historyReadModifier)
 
 	require.Contains(t, createHistorySQL(backend), "CREATE TABLE IF NOT EXISTS sgl_migrations (")
@@ -255,8 +224,8 @@ func TestDuckDBBackendUsesALeaseLockAndNumberedPlaceholders(t *testing.T) {
 		backend.engine.tableExists(backend.placeholder(1)),
 		"the probe must look only in the session's current database and schema, ignoring case as DuckDB does",
 	)
-	require.Equal(t, "DELETE FROM sgl_migrations WHERE version = $1", newExecutor(nil, backend).deleteHistorySQL())
-	require.Equal(t, "DELETE FROM sgl_seeds", newSeedExecutor(nil, backend).clearSeedHistorySQL())
+	require.Equal(t, "DELETE FROM sgl_migrations WHERE version = $1", newExecutor(nil, backend).runs.current().statements.deleteHistory)
+	require.Equal(t, "DELETE FROM sgl_seeds", newSeedExecutor(nil, backend).runs.current().statements.clearSeeds)
 }
 
 func TestBackendHistoryTableFallsBackToDefault(t *testing.T) {
@@ -291,9 +260,9 @@ func TestWithHistoryTableRenamesDDLAndLockKey(t *testing.T) {
 		},
 		{
 			name:    "mysql",
-			backend: MySQL(WithHistoryTable("content_sgl_migrations"), WithServerWideLockKey()),
+			backend: MySQL(WithHistoryTable("content_sgl_migrations")),
 			table:   "content_sgl_migrations",
-			lock:    newMySQLAdvisoryLock("content_sgl_migrations", "MySQL", true),
+			lock:    newMySQLAdvisoryLock("content_sgl_migrations", "MySQL"),
 		},
 		{
 			name:    "chained renames keep the last",
@@ -334,7 +303,7 @@ func TestClickHouseBackendUsesNoOpLockAndAppendOnlyHistory(t *testing.T) {
 	require.False(t, backend.engine.multiStatementSeeds)
 
 	require.False(t, backend.engine.transactionalDDL, "ClickHouse has no DDL transactions")
-	require.True(t, backend.engine.appendOnlyHistory, "ClickHouse history must be append-only")
+	require.Equal(t, appendOnlyStore{}, backend.engine.progress, "ClickHouse history must be append-only")
 	require.Equal(t, " FINAL", backend.engine.historyReadModifier, "ClickHouse reads history with FINAL")
 	require.Contains(t, createHistorySQL(backend), "ENGINE = ReplacingMergeTree(applied_at)")
 	require.Contains(t, createSeedSQL(backend), "ENGINE = ReplacingMergeTree(applied_at)")
@@ -342,17 +311,17 @@ func TestClickHouseBackendUsesNoOpLockAndAppendOnlyHistory(t *testing.T) {
 	executor := newExecutor(nil, backend)
 	require.Equal(t,
 		"ALTER TABLE sgl_migrations DELETE WHERE version = ? SETTINGS mutations_sync = 2",
-		executor.deleteHistorySQL(),
+		executor.runs.current().statements.deleteHistory,
 		"a rollback must remove the history row before it returns",
 	)
-	require.Equal(t, "TRUNCATE TABLE sgl_seeds", newSeedExecutor(nil, backend).clearSeedHistorySQL())
+	require.Equal(t, "TRUNCATE TABLE sgl_seeds", newSeedExecutor(nil, backend).runs.current().statements.clearSeeds)
 }
 
 func TestDeleteHistorySQLDefaultsToStandardDelete(t *testing.T) {
 	t.Parallel()
 
-	require.Equal(t, "DELETE FROM sgl_migrations WHERE version = $1", newExecutor(nil, Postgres()).deleteHistorySQL())
-	require.Equal(t, "DELETE FROM app_history WHERE version = ?", newExecutor(nil, MySQL(WithHistoryTable("app_history"))).deleteHistorySQL())
+	require.Equal(t, "DELETE FROM sgl_migrations WHERE version = $1", newExecutor(nil, Postgres()).runs.current().statements.deleteHistory)
+	require.Equal(t, "DELETE FROM app_history WHERE version = ?", newExecutor(nil, MySQL(WithHistoryTable("app_history"))).runs.current().statements.deleteHistory)
 }
 
 func TestSeedExecutor_ClearSeedHistorySQL(t *testing.T) {
@@ -378,7 +347,7 @@ func TestSeedExecutor_ClearSeedHistorySQL(t *testing.T) {
 
 			executor := newSeedExecutor(nil, testCase.backend)
 
-			require.Equal(t, testCase.expected, executor.clearSeedHistorySQL())
+			require.Equal(t, testCase.expected, executor.runs.current().statements.clearSeeds)
 		})
 	}
 }
@@ -412,7 +381,7 @@ func TestWithHistoryTableRejectsUnsafeIdentifiers(t *testing.T) {
 			t.Parallel()
 			renamed := Postgres(WithHistoryTable(name))
 			require.ErrorIs(t, renamed.err, ErrInvalidIdentifier)
-			require.Equal(t, defaultHistoryTableName, renamed.historyTable(),
+			require.Equal(t, "sgl_migrations", renamed.historyTable(),
 				"a refused rename must leave the default name")
 		})
 	}
@@ -442,7 +411,7 @@ func TestLexicalSplitterTellsACallbackPanicFromMalformedSQL(t *testing.T) {
 			var logs bytes.Buffer
 			ctx := logging.WithLogger(t.Context(), slog.New(slog.NewJSONHandler(&logs, nil)))
 			backend := Custom(spec)
-			_, err := backend.engine.split(ctx, testCase.content)
+			_, err := backend.engine.split(ctx, testCase.content, nil)
 
 			wantRecords := 0
 			if testCase.wantCallback {
@@ -491,7 +460,9 @@ func TestRequiresNoTransactionReturnsAPredicatePanicAsAnError(t *testing.T) {
 
 			var required bool
 			var err error
-			require.NotPanics(t, func() { required, err = built.requiresNoTransaction(ctx, []string{"SELECT 1", "VACUUM"}) })
+			require.NotPanics(t, func() {
+				required, err = built.requiresNoTransaction(ctx, sqllex.TokeniseStatements(built.rules, []string{"SELECT 1", "VACUUM"}))
+			})
 
 			require.Equal(t, testCase.wantRequired, required)
 			if !testCase.wantPanic {
@@ -512,7 +483,7 @@ func TestAMigrationWhoseRulesPanicRunsNothing(t *testing.T) {
 
 	spec := minimalSpec()
 	spec.Rules = sqllex.Rules{RequiresNoTransaction: func([]sqllex.Token) bool { panic(errRulesFault) }}
-	store := newProgressStore()
+	store := newHistoryFake()
 	database := store.open()
 	t.Cleanup(func() { _ = database.Close() })
 	executor, err := NewExecutor(database, Custom(spec))

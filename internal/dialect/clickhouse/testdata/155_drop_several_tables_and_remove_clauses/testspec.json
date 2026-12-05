@@ -1,0 +1,4 @@
+{
+  "description": "ClickHouse DROP TABLE takes a list of tables and drops each, IF EXISTS applying to each. ALTER TABLE ... REMOVE TTL, MODIFY COLUMN ... REMOVE TTL and REMOVE SAMPLE BY change nothing the catalogue holds and are read to the statement's end.",
+  "expectedDiagnosticCount": 0
+}

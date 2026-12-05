@@ -1,0 +1,5 @@
+{
+  "description": "ClickHouse has lag and lead since 25.6 (case-insensitive since 25.10), so every supported release from 26.0 has them and no server_version gate applies. On 26.8 each takes its first argument's type: lag(value) over the first row gives the type's default, 0, not NULL, so it is NULL only when the argument may be, and lead with a default keeps Int32.",
+  "expectedDiagnosticCount": 0,
+  "serverVersion": "26.0"
+}

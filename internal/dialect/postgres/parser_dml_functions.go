@@ -19,23 +19,29 @@
 package postgres
 
 import (
+	"fmt"
 	"strings"
 
 	"seagull.sh/seagull/internal/dialect/ast"
+	"seagull.sh/seagull/internal/dialect/dialectkit"
 	"seagull.sh/seagull/internal/sqlmodel"
 )
 
 // parseFunctionCall parses a function-call expression after the opening `(` has been
 // peeked, dispatching to the form without arguments or the form with them.
 //
-// The name is kept as the tokeniser gives it: an unquoted name already folded to lower
-// case, and a quoted one as written, so "Foo"() and foo() call different functions.
+// The name is kept as the tokeniser gives it, with an unquoted name already folded to
+// lower case and a quoted one as written, so "Foo"() and foo() call different functions.
 //
 // Takes name (string) which is the function's canonical name.
 // Takes schema (string) which is the optional schema qualifier.
 //
 // Returns ast.Expression which is the function call expression.
 func (p *parser) parseFunctionCall(name string, schema string) ast.Expression {
+	nameToken := p.Tokens[max(p.Position-1, 0)]
+	calledByCall := p.callTarget
+	p.callTarget = false
+	p.refuseRoutineKind(nameToken, schema, name, calledByCall)
 	p.Advance()
 
 	if p.Current().Kind == tokenStar || p.Current().Kind == tokenRightParen {
@@ -151,7 +157,7 @@ func (p *parser) parseFunctionArguments() ([]ast.Expression, map[int]int) {
 	return arguments, argumentSlots
 }
 
-// parseArgumentName consumes what may precede a function argument: the VARIADIC keyword,
+// parseArgumentName consumes what may precede a function argument, the VARIADIC keyword
 // and an argument name written `name => value` or `name := value`.
 //
 // Returns string which is the argument's name, or empty for a positional argument.
@@ -178,12 +184,12 @@ func (p *parser) parseArgumentName() string {
 	}
 }
 
-// skipSpecialArgumentSyntax steps over what a call's argument list holds after the
-// arguments the expression grammar reads and before its ')': the keyword syntax some
-// functions take, such as xmlexists(...
-//
-// PASSING BY REF x) or json_value(... RETURNING type ON ERROR ...), registering the
+// skipSpecialArgumentSyntax steps over the keyword syntax some functions take after the
+// arguments the expression grammar reads and before the call's ')', registering the
 // parameters and analysing the subqueries it holds.
+//
+// Examples are xmlexists(... PASSING BY REF x) and json_value(... RETURNING type ON ERROR
+// ...).
 func (p *parser) skipSpecialArgumentSyntax() {
 	if !p.AtEnd() && p.Current().Kind != tokenRightParen {
 		p.skipTokensUntilTerminatorSet(nil)
@@ -304,7 +310,7 @@ func (p *parser) parseWithinGroupClause() []ast.Expression {
 }
 
 // parseFilterClause consumes a FILTER (WHERE ...) clause that may follow an aggregate
-// function call; its condition must fill the parentheses.
+// function call, and its condition must fill the parentheses.
 //
 // Takes result (*ast.FunctionCallExpression) which is the function call to attach the
 // filter expression to.
@@ -358,37 +364,42 @@ func (p *parser) parseWindowSuffix(innerFunction *ast.FunctionCallExpression) as
 	p.Advance()
 
 	if p.Current().Kind == tokenIdentifier {
-		p.Advance()
-		return &ast.WindowFunctionExpression{Function: innerFunction}
+		name := p.Advance().Value
+		return &ast.WindowFunctionExpression{Function: innerFunction, WindowName: name, FrameIncludesCurrent: false}
 	}
 
-	_ = p.parseParenthesisedWindowSpecification()
-	return &ast.WindowFunctionExpression{Function: innerFunction}
+	includesCurrent, _ := p.parseParenthesisedWindowSpecification()
+	return &ast.WindowFunctionExpression{Function: innerFunction, WindowName: "", FrameIncludesCurrent: includesCurrent}
 }
 
 // parseParenthesisedWindowSpecification consumes a parenthesised window specification,
 // recording a syntax error when it is not closed.
 //
-// Returns error when the opening or closing parenthesis is missing.
-func (p *parser) parseParenthesisedWindowSpecification() error {
+// Returns bool which reports whether every frame includes its current row.
+// Returns error when an opening or closing parenthesis is missing.
+func (p *parser) parseParenthesisedWindowSpecification() (bool, error) {
 	if p.Current().Kind != tokenLeftParen {
-		return p.syntaxError("expected '(' to open the window specification")
+		return false, p.syntaxError("expected '(' to open the window specification")
 	}
 	p.Advance()
-	p.parseWindowSpecification()
+	includesCurrent := p.parseWindowSpecification()
 	if p.Current().Kind != tokenRightParen {
-		return p.syntaxError("expected ')' to close the window specification")
+		return false, p.syntaxError("expected ')' to close the window specification")
 	}
 	p.Advance()
-	return nil
+	return includesCurrent, nil
 }
 
 // parseWindowSpecification consumes the body of a window specification, covering an
 // optional reference name, PARTITION BY, ORDER BY, and frame clause.
-func (p *parser) parseWindowSpecification() {
+//
+// Returns bool which reports whether every frame includes its current row.
+func (p *parser) parseWindowSpecification() bool {
+	includesCurrent := true
 	if p.Current().Kind == tokenIdentifier &&
 		!p.IsKeyword("PARTITION", keywordORDER, keywordROWS, "RANGE", "GROUPS") &&
 		p.Current().Kind != tokenRightParen {
+		includesCurrent = false
 		p.Advance()
 	}
 
@@ -407,51 +418,13 @@ func (p *parser) parseWindowSpecification() {
 	}
 
 	if p.IsKeyword(keywordROWS, "RANGE", "GROUPS") {
-		p.skipWindowFrame()
+		includesCurrent = dialectkit.ParseWindowFrame(&p.Cursor, tokenNumber, true, p.parseExpression)
 	}
+	return includesCurrent
 }
 
-// skipWindowFrame consumes a window frame clause including BETWEEN ... AND, frame bounds,
-// and any EXCLUDE modifier.
-func (p *parser) skipWindowFrame() {
-	p.Advance()
-	if p.MatchKeyword("BETWEEN") {
-		p.skipFrameBound()
-		p.MatchKeyword(keywordAND)
-		p.skipFrameBound()
-	} else {
-		p.skipFrameBound()
-	}
-	if p.MatchKeyword("EXCLUDE") {
-		p.MatchKeyword(keywordCURRENT)
-		p.MatchKeyword(keywordROW)
-		p.MatchKeyword(keywordGROUP)
-		p.MatchKeyword("TIES")
-		if p.MatchKeyword("NO") {
-			p.MatchKeyword("OTHERS")
-		}
-	}
-}
-
-// skipFrameBound consumes a single window frame bound such as CURRENT ROW, UNBOUNDED
-// PRECEDING/FOLLOWING, or `expression PRECEDING`.
-func (p *parser) skipFrameBound() {
-	if p.MatchKeyword(keywordCURRENT) {
-		p.MatchKeyword(keywordROW)
-		return
-	}
-	if p.MatchKeyword("UNBOUNDED") {
-		p.MatchKeyword("PRECEDING")
-		p.MatchKeyword("FOLLOWING")
-		return
-	}
-	p.parseExpression()
-	p.MatchKeyword("PRECEDING")
-	p.MatchKeyword("FOLLOWING")
-}
-
-// parseCastFunctionExpression parses a CAST(expression AS type) form and annotates any
-// parameter in the expression with the target type.
+// parseCastFunctionExpression parses a CAST(expression AS type) form and annotates a
+// directly converted marker with its input type.
 //
 // Returns ast.Expression which is the cast expression.
 func (p *parser) parseCastFunctionExpression() ast.Expression {
@@ -461,7 +434,7 @@ func (p *parser) parseCastFunctionExpression() ast.Expression {
 	}
 	p.Advance()
 
-	parameterCountBefore := p.parameterCount
+	referencesBefore := len(p.parameterReferences)
 	inner := p.parseExpression()
 
 	p.MatchKeyword(keywordAS)
@@ -472,7 +445,7 @@ func (p *parser) parseCastFunctionExpression() ast.Expression {
 		p.Advance()
 	}
 
-	p.annotateCastParameter(typeName, parameterCountBefore)
+	p.annotateCastParameter(inner, typeName, referencesBefore)
 
 	return &ast.CastExpression{
 		TypeName: typeName,
@@ -481,8 +454,10 @@ func (p *parser) parseCastFunctionExpression() ast.Expression {
 }
 
 // parseCastTargetTypeName collects the type-name tokens that follow `CAST(... AS` until
-// the closing paren or an unrelated keyword: a possibly schema-qualified, multi-word
-// name, a modifier list, a time zone qualifier after it, and array brackets.
+// the closing paren or an unrelated keyword.
+//
+// These are a possibly schema-qualified, multi-word name, a modifier list, a time zone
+// qualifier after it, and array brackets.
 //
 // A quoted word is written in double quotes and the modifiers after the name, as in
 // numeric(10,2), so the type normaliser reads both.
@@ -506,22 +481,19 @@ func (p *parser) parseCastTargetTypeName() string {
 	return builder.String()
 }
 
-// annotateCastParameter tags the most recently registered parameter with the cast target
-// type when the cast contained exactly one new parameter.
+// annotateCastParameter records the target for a marker directly converted by a cast. A
+// function or operator inside the cast determines its own operand types.
 //
-// Takes typeName (string) which is the normalised cast type name.
-// Takes parameterCountBefore (int) which is the parameter count captured before parsing
-// the cast expression.
-func (p *parser) annotateCastParameter(typeName string, parameterCountBefore int) {
-	if typeName == "" || p.parameterCount != parameterCountBefore+1 {
+// Takes inner (ast.Expression) which is the expression being converted.
+// Takes typeName (string) which names the target.
+// Takes before (int) which counts the references preceding this operand.
+func (p *parser) annotateCastParameter(inner ast.Expression, typeName string, before int) {
+	if _, direct := inner.(*ast.ParameterExpression); !direct || typeName == "" || len(p.parameterReferences) != before+1 {
 		return
 	}
-	lastIndex := len(p.parameterReferences) - 1
-	if lastIndex < 0 {
-		return
-	}
-	p.parameterReferences[lastIndex].Context = sqlmodel.ParameterContextCast
-	p.parameterReferences[lastIndex].CastType = new(p.types.normalise(typeName))
+	ref := &p.parameterReferences[before]
+	ref.Context = sqlmodel.ParameterContextCast
+	ref.CastType = new(p.types.normalise(typeName))
 }
 
 // parseCoalesceExpression parses a COALESCE(...) call and propagates any column reference
@@ -561,7 +533,7 @@ func (p *parser) parseCoalesceArguments() ([]ast.Expression, *ast.ColumnReferenc
 	for !p.AtEnd() && p.Current().Kind != tokenRightParen {
 		argument := p.parseExpression()
 		arguments = append(arguments, argument)
-		if columnRefExpression, ok := argument.(*ast.ColumnRefExpression); ok && firstColumnReference == nil {
+		if columnRefExpression, ok := ast.Uncollated(argument, p.maxParseDepth).(*ast.ColumnRefExpression); ok && firstColumnReference == nil {
 			firstColumnReference = &ast.ColumnReference{
 				TableAlias: columnRefExpression.TableAlias,
 				ColumnName: columnRefExpression.ColumnName,
@@ -681,7 +653,7 @@ func (p *parser) analyseSubqueryBody() (*ast.RawQueryAnalysis, error) {
 // analyseNestedSelect analyses a complete nested query while sharing parameter and depth
 // state.
 //
-// The child must consume all tokens; its parameters are merged back into the parent.
+// The child must consume all tokens, and its parameters are merged back into the parent.
 //
 // Takes innerTokens ([]token) which are the tokens between a subquery's parentheses.
 //
@@ -713,10 +685,10 @@ func (p *parser) analyseNestedSelect(innerTokens []token) (*ast.RawQueryAnalysis
 // parseArrayExpression parses an ARRAY[...] literal or ARRAY(subquery) constructor.
 //
 // Returns ast.Expression which is a call of arrayConstructor, which the dialect's
-// resolver types as an array of its arguments' common type: the literal's elements, an
-// inner [...] list being an array of its own elements, as PostgreSQL reads a
-// multidimensional literal, or the subquery of the ARRAY(subquery) form, whose rows are
-// the elements.
+// resolver types as an array of its arguments' common type. The arguments are the
+// literal's elements, an inner [...] list being an array of its own elements, as
+// PostgreSQL reads a multidimensional literal, or the subquery of the ARRAY(subquery)
+// form, whose rows are the elements.
 func (p *parser) parseArrayExpression() ast.Expression {
 	p.Advance()
 
@@ -779,4 +751,32 @@ func argumentNamesOf(arguments []ast.Expression) []string {
 // Returns *ast.FunctionCallExpression which is the call.
 func arrayConstructorCall(elements []ast.Expression) *ast.FunctionCallExpression {
 	return &ast.FunctionCallExpression{FunctionName: arrayConstructor, Schema: "", Arguments: elements, FilterExpression: nil, Span: ast.Span{}}
+}
+
+// refuseRoutineKind refuses, as the PostgreSQL family does, a procedure called as a
+// function, in FROM or an expression, and a function run by CALL. A name the catalogue
+// holds both kinds under is left to overload resolution.
+//
+// Takes nameToken (token) which is the routine's name, for the error to point at.
+// Takes schema (string) which is the call's schema qualifier, or empty.
+// Takes name (string) which is the routine's name.
+// Takes calledByCall (bool) which is true for the routine a CALL runs.
+func (p *parser) refuseRoutineKind(nameToken token, schema, name string, calledByCall bool) {
+	procedures, functions := 0, 0
+	for _, overloads := range p.catalogue.FunctionsOnPath(schema, name) {
+		for _, overload := range overloads {
+			if overload.IsProcedure {
+				procedures++
+			} else {
+				functions++
+			}
+		}
+	}
+	switch {
+	case !calledByCall && procedures > 0 && functions == 0:
+		_ = p.recordSyntaxError(dialectkit.NewParseError(nameToken, fmt.Sprintf("%s is a procedure; run it with CALL", name)))
+	case calledByCall && functions > 0 && procedures == 0:
+		_ = p.recordSyntaxError(dialectkit.NewParseError(nameToken,
+			fmt.Sprintf("%s is not a procedure; call a function with SELECT", name)))
+	}
 }

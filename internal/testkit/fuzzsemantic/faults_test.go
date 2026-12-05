@@ -23,6 +23,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+	"seagull.sh/seagull/internal/testkit/engineprofile"
 )
 
 func TestDeliberatelyWrongEnginesAreCaught(t *testing.T) {
@@ -53,16 +54,16 @@ func TestDeliberatelyWrongEnginesAreCaught(t *testing.T) {
 		{mistake: faultUnionKeepsDups, feature: featureUnion, always: true},
 		{mistake: faultExceptAll, feature: featureSetOperations, always: true},
 		{mistake: faultIntersectAll, feature: featureSetOperations, always: true},
-		{mistake: faultExceptAll, feature: featureSetOperations, engine: engineClickHouse, always: true},
-		{mistake: faultIntersectAll, feature: featureSetOperations, engine: engineClickHouse, always: true},
-		{mistake: faultBareSetDistinct, feature: featureSetOperations, engine: engineClickHouse, always: true},
+		{mistake: faultExceptAll, feature: featureSetOperations, engine: engineprofile.ClickHouse, always: true},
+		{mistake: faultIntersectAll, feature: featureSetOperations, engine: engineprofile.ClickHouse, always: true},
+		{mistake: faultBareSetDistinct, feature: featureSetOperations, engine: engineprofile.ClickHouse, always: true},
 		{mistake: faultOffsetShift, feature: featureStaticPages, always: true},
 		{mistake: faultLimitIgnored, feature: featureBuilderPages, always: true},
 		{mistake: faultCountPlusOne, feature: featureBuilderPages, always: true},
 		{mistake: faultBuilderWhere, feature: featureBuilderPages, always: true},
 		{mistake: faultDescNullsSplit, feature: featureBuilderPages, always: true},
 		{mistake: faultLimitPrefilter, feature: featureBuilderLimit, always: true},
-		{mistake: faultLimitPrefilter, feature: featureBuilderLimit, engine: engineClickHouse, always: true},
+		{mistake: faultLimitPrefilter, feature: featureBuilderLimit, engine: engineprofile.ClickHouse, always: true},
 	}
 	inputs := randomInputs(1500)
 	for _, test := range tests {

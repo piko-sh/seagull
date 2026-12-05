@@ -37,8 +37,8 @@ const (
 	// when no other cap is set, bounding the memory used by a single file read.
 	DefaultMaxFileBytes int64 = 4 * 1024 * 1024
 
-	// MaxFileBytesCeiling is the largest cap on the size of one file a reader accepts: 1
-	// TiB. A reader given a larger cap uses this one.
+	// MaxFileBytesCeiling is the largest cap on the size of one file a reader accepts, which
+	// is 1 TiB. A reader given a larger cap uses this one.
 	MaxFileBytesCeiling int64 = 1 << 40
 
 	// DefaultMaxFiles caps the entries in a migration, seed or query directory a reader
@@ -46,12 +46,12 @@ const (
 	DefaultMaxFiles = 10_000
 
 	// DefaultMaxTotalBytes caps the bytes one generation reads across every migration and
-	// query file when no other cap is set: 64 MiB, sixteen times the default cap on one
-	// file.
+	// query file when no other cap is set. It is 64 MiB, sixteen times the default cap on
+	// one file.
 	DefaultMaxTotalBytes int64 = 64 << 20
 
-	// specialFileModes are the type bits of a directory entry that names no file a reader
-	// can load: a named pipe, a socket, a device or another irregular file. Opening one can
+	// specialFileModes are the type bits of a directory entry naming a named pipe, a socket,
+	// a device or another irregular file, none of which a reader can load. Opening one can
 	// block until another process writes to it.
 	specialFileModes = fs.ModeNamedPipe | fs.ModeSocket | fs.ModeDevice | fs.ModeCharDevice | fs.ModeIrregular
 )
@@ -78,9 +78,9 @@ var _ FileReader = (*FSReader)(nil)
 // NewFSReader creates a reader over a filesystem.
 //
 // Takes filesystem (fs.FS) which is the filesystem to read from.
-// Takes maxFileBytes (int64) which caps the size of each file; a non-positive value
+// Takes maxFileBytes (int64) which caps the size of each file. A non-positive value
 // selects DefaultMaxFileBytes, and a value above MaxFileBytesCeiling selects the ceiling.
-// Takes maxEntries (int) which caps the entries in each directory; a non-positive value
+// Takes maxEntries (int) which caps the entries in each directory. A non-positive value
 // selects DefaultMaxFiles.
 //
 // Returns *FSReader which reads through the filesystem.
@@ -160,7 +160,7 @@ func (reader *FSReader) ReadFile(ctx context.Context, filePath string) ([]byte, 
 //
 // Entries are read one more than the cap at a time, so a directory past the cap is
 // refused without its every entry being held. Context cancellation is honoured before the
-// read; the io/fs.FS interface has no cancellation hook, so an in-flight read runs to
+// read, but the io/fs.FS interface has no cancellation hook, so an in-flight read runs to
 // completion.
 //
 // Takes directory (string) which is the slash-separated directory path within the file
@@ -188,8 +188,9 @@ func (reader *FSReader) ReadDir(ctx context.Context, directory string) ([]os.Dir
 	return entries, nil
 }
 
-// readLimit returns how many bytes to read from a file capped at maxFileBytes: one more
-// than the cap, so a file past it is detected, without overflowing at the largest value.
+// readLimit returns how many bytes to read from a file capped at maxFileBytes. It reads
+// one more than the cap, so a file past it is detected, without overflowing at the
+// largest value.
 //
 // Takes maxFileBytes (int64) which is the cap on the file's size.
 //

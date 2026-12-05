@@ -7,6 +7,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "events",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "UInt64",
@@ -24,6 +31,13 @@
         "Kind": "none",
         "Name": "first",
         "Number": 1,
+        "Origin": {
+          "Column": "kind",
+          "Table": {
+            "Name": "events",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "String"
@@ -44,6 +58,9 @@
     "ResultShape": {
       "Compound": true
     },
+    "RowShape": {
+      "Compound": true
+    },
     "SQL": "-- sgl.query(name: EachArm, command: many)\nSELECT id FROM events WHERE kind = {first:String}\nUNION ALL\nSELECT id FROM events WHERE kind = {second:String};",
     "Template": "SELECT id FROM events WHERE kind = ⟨p0 String⟩\\nUNION ALL\\nSELECT id FROM events WHERE kind = ⟨p1 String⟩;⟨arguments p0 p1⟩"
   },
@@ -55,6 +72,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "events",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "UInt64",
@@ -83,6 +107,9 @@
     "ResultShape": {
       "Compound": true
     },
+    "RowShape": {
+      "Compound": true
+    },
     "SQL": "-- sgl.query(name: SecondArmOnly, command: many)\nSELECT id FROM events\nUNION ALL\nSELECT id FROM events WHERE score \u003e {floor:Int32};",
     "Template": "SELECT id FROM events\\nUNION ALL\\nSELECT id FROM events WHERE score \u003e ⟨p0 Int32⟩;⟨arguments p0⟩"
   },
@@ -94,6 +121,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "events",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "UInt64",
@@ -132,6 +166,9 @@
     "ResultShape": {
       "Compound": true
     },
+    "RowShape": {
+      "Compound": true
+    },
     "SQL": "-- sgl.query(name: ThirdArmOfAChain, command: many)\nSELECT id FROM events\nUNION DISTINCT\nSELECT id FROM events WHERE kind = {kind:String}\nEXCEPT\nSELECT id FROM events WHERE score \u003c {ceiling:Int32};",
     "Template": "SELECT id FROM events\\nUNION DISTINCT\\nSELECT id FROM events WHERE kind = ⟨p0 String⟩\\nEXCEPT\\nSELECT id FROM events WHERE score \u003c ⟨p1 Int32⟩;⟨arguments p0 p1⟩"
   },
@@ -143,6 +180,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "events",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "UInt64",
@@ -160,6 +204,13 @@
         "Kind": "none",
         "Name": "id",
         "Number": 1,
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "events",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "UInt64",
@@ -170,6 +221,9 @@
     ],
     "ReadOnly": true,
     "ResultShape": {
+      "Compound": true
+    },
+    "RowShape": {
       "Compound": true
     },
     "SQL": "-- sgl.query(name: RepeatedAcrossArms, command: many)\nSELECT id FROM events WHERE id = {id:UInt64}\nUNION ALL\nSELECT id FROM events WHERE id = {id:UInt64} + 1;",
@@ -183,6 +237,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "events",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "UInt64",
@@ -208,6 +269,13 @@
         "Kind": "none",
         "Name": "after",
         "Number": 2,
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "events",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "UInt64",
@@ -228,6 +296,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "events",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "UInt64",

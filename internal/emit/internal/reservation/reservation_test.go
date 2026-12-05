@@ -54,6 +54,7 @@ import (
 	"seagull.sh/seagull/internal/emit/emitkit"
 	"seagull.sh/seagull/internal/emit/internal/reservation"
 	"seagull.sh/seagull/internal/emit/pgx"
+	"seagull.sh/seagull/internal/gomodel"
 	"seagull.sh/seagull/internal/sqlmodel"
 )
 
@@ -69,7 +70,7 @@ type recordingEmitter struct {
 	request *emit.Request
 }
 
-func (recorder *recordingEmitter) Emit(ctx context.Context, request *emit.Request) ([]sqlmodel.GeneratedFile, error) {
+func (recorder *recordingEmitter) Emit(ctx context.Context, request *emit.Request) ([]gomodel.GeneratedFile, error) {
 	recorder.request = new(*request)
 	return recorder.builtinEmitter.Emit(ctx, request)
 }
@@ -82,7 +83,7 @@ type corpusTarget struct {
 
 type corpusSpec struct {
 	CustomFunctions []sqlmodel.CustomFunctionConfig `json:"customFunctions"`
-	TypeOverrides   []sqlmodel.TypeOverride         `json:"typeOverrides"`
+	TypeOverrides   []app.TypeOverride              `json:"typeOverrides"`
 	ShouldError     bool                            `json:"shouldError"`
 	Skip            bool                            `json:"skip"`
 }
@@ -123,7 +124,7 @@ var corpusTargets = []corpusTarget{
 	{newDialect: func() dialect.DialectPort { return mariadb.New() }, emitters: databaseSQLEmitters,
 		directories: []string{"internal/dialect/mariadb/testdata", "tests/integration/mariadb/testdata"}},
 	{newDialect: func() dialect.DialectPort { return sqlite.New() }, emitters: databaseSQLEmitters,
-		directories: []string{"internal/dialect/sqlite/testdata", "tests/integration/sqlite/testdata"}},
+		directories: []string{"internal/dialect/sqlite/testdata", "tests/integration/sqlite/testdata", "internal/emit/internal/reservation/testdata/sqlite"}},
 	{newDialect: func() dialect.DialectPort { return duckdb.New() }, emitters: databaseSQLEmitters,
 		directories: []string{"internal/dialect/duckdb/testdata", "tests/integration/duckdb/testdata"}},
 	{newDialect: func() dialect.DialectPort { return clickhouse.New() }, emitters: withNativeClickHouse,
@@ -343,15 +344,13 @@ func TestForKeepsTheDefaultNamesAndOnlyTheEmittersLocals(t *testing.T) {
 	style := emit.Style{HelperPrefix: "acme", ErrorPrefix: "acme"}
 	defaults := emitkit.DefaultReservation(&info, &style)
 
-	reserved := reservation.For(&info, &style, []string{"chunk", "ctx"}, []string{"acmeExtra", "Queries"}, []string{"extra.go"})
+	reserved := reservation.For(&info, &style, []string{"chunk", "ctx"})
 
 	require.Equal(t, defaults.Receiver, reserved.Receiver)
 	require.Equal(t, defaults.Imports, reserved.Imports)
 	require.Equal(t, defaults.Methods, reserved.Methods)
-	require.Subset(t, reserved.Declarations, defaults.Declarations)
-	require.Contains(t, reserved.Declarations, "acmeExtra")
-	require.Subset(t, reserved.Files, defaults.Files)
-	require.Contains(t, reserved.Files, "extra.go")
+	require.Equal(t, defaults.Declarations, reserved.Declarations)
+	require.Equal(t, defaults.Files, reserved.Files)
 	require.Contains(t, reserved.Locals, "chunk")
 	require.Contains(t, reserved.Locals, "ctx")
 	require.Contains(t, reserved.Locals, "rows")
@@ -365,7 +364,7 @@ func TestForReservesOnlyLocalsOfBodiesThatReferToPlannedNames(t *testing.T) {
 
 	info := dialect.Wrap(postgres.New()).Info()
 	style := emit.Style{HelperPrefix: "acme", ErrorPrefix: "acme"}
-	reserved := reservation.For(&info, &style, nil, nil, nil)
+	reserved := reservation.For(&info, &style, nil)
 
 	testCases := []struct {
 		name     string
@@ -378,8 +377,8 @@ func TestForReservesOnlyLocalsOfBodiesThatReferToPlannedNames(t *testing.T) {
 		{name: "a slice argument's loop element, which refers to no planned name", local: "v", reserved: false},
 		{name: "a streaming read's yield", local: "yield", reserved: true},
 		{name: "the runtime builder's receiver, beside its SQL constant", local: "builder", reserved: true},
-		{name: "the runtime builder's filter, beside its SQL constant", local: "filter", reserved: true},
-		{name: "the runtime builder's pagination, beside its SQL constant", local: "pagination", reserved: true},
+		{name: "filter text written directly to the runtime statement", local: "filter", reserved: false},
+		{name: "pagination written directly to the runtime statement", local: "pagination", reserved: false},
 		{name: "a Where argument, whose body names no planned value", local: "value", reserved: false},
 		{name: "an OrderBy argument", local: "direction", reserved: false},
 		{name: "a Limit argument", local: "n", reserved: false},
@@ -424,14 +423,6 @@ func TestARuntimeBuilderNamedBuilderKeepsItsSQLConstantClearOfTheReceiver(t *tes
 			require.NotEqual(t, "builder", naming.Queries[0].SQLConstant)
 		})
 	}
-}
-
-func TestHelpersNamesHelpersAndSentinelsAfterTheStyle(t *testing.T) {
-	t.Parallel()
-
-	style := emit.Style{HelperPrefix: "acme", ErrorPrefix: "acme"}
-
-	require.Equal(t, []string{"acmeValue", "errAcmeValue"}, reservation.Helpers(&style, []string{"Value"}, []string{"Value"}))
 }
 
 func databaseSQLEmitters(info *dialect.Facts) map[string]func() builtinEmitter {
@@ -521,7 +512,13 @@ func surveyCase(job *corpusJob) caseSurvey {
 		return failed(err)
 	}
 	result, err := generator.Generate(context.Background(), app.Input{
-		Migrations: os.DirFS(job.directory), Queries: nil, Package: "store", MigrationDir: "migrations", QueryDir: "queries",
+		AnalysisInput: app.AnalysisInput{
+			Migrations:   os.DirFS(job.directory),
+			Queries:      nil,
+			MigrationDir: "migrations",
+			QueryDir:     "queries",
+		},
+		Package: "store",
 	})
 	if err != nil {
 		return failed(err)
@@ -553,7 +550,7 @@ func surveyCase(job *corpusJob) caseSurvey {
 		unreserved: unreservedFiles(job, result.Files, reserved.Files, preset.QueryNames.File)}
 }
 
-func unreservedFiles(job *corpusJob, generated []sqlmodel.GeneratedFile, reserved []string, queryNamesFile string) []string {
+func unreservedFiles(job *corpusJob, generated []gomodel.GeneratedFile, reserved []string, queryNamesFile string) []string {
 	var unreserved []string
 	for _, file := range generated {
 		if strings.HasSuffix(file.Name, ".sql.go") || file.Name == queryNamesFile || slices.Contains(reserved, file.Name) {
@@ -564,7 +561,7 @@ func unreservedFiles(job *corpusJob, generated []sqlmodel.GeneratedFile, reserve
 	return unreserved
 }
 
-func checkPackage(generated []sqlmodel.GeneratedFile, naming *emit.Naming) (*checkedPackage, error) {
+func checkPackage(generated []gomodel.GeneratedFile, naming *emit.Naming) (*checkedPackage, error) {
 	checked := &checkedPackage{
 		fileSet: token.NewFileSet(),
 		info: &types.Info{

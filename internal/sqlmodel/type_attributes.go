@@ -39,9 +39,9 @@ const (
 	// NetworkKindNone marks a type that is not a network value.
 	NetworkKindNone NetworkKind = iota
 
-	// NetworkKindAddress is a single IP address with no prefix length. SQLType.Width says
-	// which IP version the SQL type contains: 32 for IPv4 only, 128 for IPv6, IPv4 included
-	// as IPv4-mapped, and zero for a type that does not say.
+	// NetworkKindAddress is a single IP address with no prefix length. SQLType.Width gives
+	// the IP version the SQL type contains, 32 for IPv4 only, 128 for IPv6 with IPv4
+	// included as IPv4-mapped, and zero for a type that does not say.
 	NetworkKindAddress
 
 	// NetworkKindPrefix is an IP address or network together with a prefix length.

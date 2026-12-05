@@ -7,6 +7,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "accounts",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int8",
@@ -18,6 +25,13 @@
       },
       {
         "Name": "name",
+        "Origin": {
+          "Column": "name",
+          "Table": {
+            "Name": "accounts",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -29,6 +43,13 @@
       {
         "Name": "balance",
         "Nullable": true,
+        "Origin": {
+          "Column": "balance",
+          "Table": {
+            "Name": "accounts",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "decimal",
           "EngineName": "numeric"
@@ -44,6 +65,13 @@
         "Kind": "none",
         "Name": "id",
         "Number": 1,
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "accounts",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int8",
@@ -63,6 +91,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "accounts",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int8",
@@ -74,6 +109,13 @@
       },
       {
         "Name": "label",
+        "Origin": {
+          "Column": "label",
+          "Table": {
+            "Name": "owners",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -97,6 +139,9 @@
       }
     ],
     "ReadOnly": true,
+    "RowShape": {
+      "PicksRows": true
+    },
     "SQL": "-- sgl.query(name: FollowerOwners, command: many)\nSELECT a.id, o.label FROM accounts AS a JOIN owners AS o ON o.id = a.owner_id AS OF SYSTEM TIME follower_read_timestamp() ORDER BY a.id LIMIT $1::INT;",
     "Template": "SELECT ⟨c0:a.id⟩, ⟨c1:o.label⟩ FROM accounts AS a JOIN owners AS o ON o.id = a.owner_id AS OF SYSTEM TIME follower_read_timestamp() ORDER BY a.id LIMIT ⟨p0⟩::INT;⟨arguments p0⟩"
   },
@@ -108,6 +153,13 @@
     "OutputColumns": [
       {
         "Name": "key",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "accounts",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int8",
@@ -118,6 +170,13 @@
       },
       {
         "Name": "title",
+        "Origin": {
+          "Column": "name",
+          "Table": {
+            "Name": "accounts",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -132,6 +191,13 @@
         "Kind": "none",
         "Name": "key",
         "Number": 1,
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "accounts",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int8",
@@ -169,6 +235,9 @@
     "ResultShape": {
       "Compound": true
     },
+    "RowShape": {
+      "Compound": true
+    },
     "SQL": "-- sgl.query(name: WithNone, command: many)\nVALUES (0, 'none') UNION ALL SELECT id, label FROM owners;",
     "Template": "VALUES (0, 'none') UNION ALL SELECT id, label FROM owners;"
   },
@@ -182,8 +251,8 @@
         "Name": "characters",
         "SQLType": {
           "Category": "integer",
-          "EngineName": "int4",
-          "Width": 32
+          "EngineName": "int8",
+          "Width": 64
         }
       },
       {

@@ -17,8 +17,8 @@
 // strip others of their rights and dignity.
 
 // Command 009_overrides applies its migrations to a PostgreSQL database, then runs the
-// example in example.go: a chip shop menu is filled and read back as its own Status and
-// Price types.
+// example in example.go. It fills a chip shop menu and reads it back as the shop's own
+// Status and Price types.
 //
 // Run it with `go run . -dsn postgres://user:password@localhost:5432/example`, or set
 // DATABASE_URL instead of passing -dsn. Give it an empty database of its own, as the

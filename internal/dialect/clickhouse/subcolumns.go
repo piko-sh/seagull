@@ -129,9 +129,9 @@ func arraySubcolumns(array sqlmodel.SQLType) []sqlmodel.StructField {
 	return fields
 }
 
-// tupleSubcolumns lists the elements of a tuple as a query may read them: each field by
-// its name and, for a named field, also by its position, as t.1 reads a named tuple's
-// first field.
+// tupleSubcolumns lists the elements of a tuple as a query may read them. A query reads
+// each field by its name and, for a named field, also by its position, as t.1 reads a
+// named tuple's first field.
 //
 // Takes fields ([]sqlmodel.StructField) which are the tuple's fields, left unchanged.
 //
@@ -148,8 +148,8 @@ func tupleSubcolumns(fields []sqlmodel.StructField) []sqlmodel.StructField {
 	return elements
 }
 
-// mapSubcolumns lists the subcolumns of a map: its keys and its values, each an array,
-// and size0, the number of entries.
+// mapSubcolumns lists the subcolumns of a map. These are its keys and its values, each an
+// array, and size0, the number of entries.
 //
 // Takes mapType (sqlmodel.SQLType) which is the map's type.
 //

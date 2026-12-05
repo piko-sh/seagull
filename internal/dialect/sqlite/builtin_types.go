@@ -33,8 +33,8 @@ const (
 	typeNameInteger = "integer"
 
 	// typeNameBigint is the name of the BIGINT spelling, which the dialect also gives the
-	// integers it knows hold any 64-bit value: a rowid, a STRICT table's integers, and the
-	// results of counts and sums.
+	// integers it knows hold any 64-bit value, such as a rowid, a STRICT table's integers,
+	// and the results of counts and sums.
 	typeNameBigint = "bigint"
 
 	// typeNameReal is the name of SQLite's REAL type.
@@ -70,42 +70,29 @@ var (
 	// column holds a JSON document, as text or as SQLite's binary JSONB, and a STRING column
 	// holds text that SQLite stores as a number only when it reads as one, so neither is the
 	// decimal type the affinity would give. DATE, DATETIME and TIMESTAMP have NUMERIC
-	// affinity too, but both drivers read a column declared exactly so as a time.Time; a
+	// affinity too, but both drivers read a column declared exactly so as a time.Time. A
 	// declaration with a modifier, such as TIMESTAMP(3), they read as the value it stores,
 	// so normaliseTypeName gives it text, and a CAST to one of them converts by the
 	// affinity, so castTypeName names the affinity instead.
-	builtinTypeMap = map[string]sqlmodel.SQLType{
-		"integer":   sqlmodel.NewIntegerType(typeNameInteger, widthInteger, false),
-		"int":       sqlmodel.NewIntegerType(typeNameInteger, widthInteger, false),
-		"mediumint": sqlmodel.NewIntegerType("mediumint", widthInteger, false),
-		"tinyint":   sqlmodel.NewIntegerType("tinyint", widthInteger, false),
-		"smallint":  sqlmodel.NewIntegerType("smallint", widthInteger, false),
-		"int2":      sqlmodel.NewIntegerType("smallint", widthInteger, false),
-		"bigint":    sqlmodel.NewIntegerType(typeNameBigint, widthInteger, false),
-		"int8":      sqlmodel.NewIntegerType(typeNameBigint, widthInteger, false),
-		"text":      sqlmodel.NewSQLType(sqlmodel.TypeCategoryText, "text"),
-		"clob":      sqlmodel.NewSQLType(sqlmodel.TypeCategoryText, "text"),
-		"varchar":   sqlmodel.NewSQLType(sqlmodel.TypeCategoryText, "text"),
-		"nchar":     sqlmodel.NewSQLType(sqlmodel.TypeCategoryText, "text"),
-		"nvarchar":  sqlmodel.NewSQLType(sqlmodel.TypeCategoryText, "text"),
-		"char":      sqlmodel.NewSQLType(sqlmodel.TypeCategoryText, "text"),
-		"character": sqlmodel.NewSQLType(sqlmodel.TypeCategoryText, "text"),
-		"string":    sqlmodel.NewSQLType(sqlmodel.TypeCategoryText, "text"),
-		"real":      sqlmodel.NewFloatType(typeNameReal, widthReal),
-		"double":    sqlmodel.NewFloatType(typeNameReal, widthReal),
-		"float":     sqlmodel.NewFloatType(typeNameReal, widthReal),
-		"blob":      sqlmodel.NewSQLType(sqlmodel.TypeCategoryBinary, "blob"),
-		"any":       sqlmodel.NewSQLType(sqlmodel.TypeCategoryUnknown, "any"),
-		"numeric":   sqlmodel.NewSQLType(sqlmodel.TypeCategoryDecimal, "numeric"),
-		"decimal":   sqlmodel.NewSQLType(sqlmodel.TypeCategoryDecimal, "numeric"),
-		"boolean":   sqlmodel.NewSQLType(sqlmodel.TypeCategoryBoolean, "boolean"),
-		"bool":      sqlmodel.NewSQLType(sqlmodel.TypeCategoryBoolean, "boolean"),
-		"date":      sqlmodel.NewTemporalType("date", sqlmodel.TemporalKindDate, false),
-		"datetime":  sqlmodel.NewTemporalType("datetime", sqlmodel.TemporalKindTimestamp, false),
-		"timestamp": sqlmodel.NewTemporalType("timestamp", sqlmodel.TemporalKindTimestamp, false),
-		"json":      sqlmodel.NewSQLType(sqlmodel.TypeCategoryJSON, "json"),
-		"jsonb":     sqlmodel.NewSQLType(sqlmodel.TypeCategoryJSON, "jsonb"),
-	}
+	builtinTypeMap = dialectkit.BuiltinTypes([]dialectkit.BuiltinTypeGroup{
+		{Type: dialectkit.Integers(widthInteger, false), Names: [][]string{
+			{typeNameInteger, "int"}, {"mediumint"}, {"tinyint"}, {"smallint", "int2"},
+			{typeNameBigint, "int8"},
+		}},
+		{Type: dialectkit.TypesOf(sqlmodel.TypeCategoryText), Names: [][]string{
+			{"text", "clob", "varchar", "nchar", "nvarchar", "char", "character", "string"},
+		}},
+		{Type: dialectkit.Floats(widthReal), Names: [][]string{{typeNameReal, "double", "float"}}},
+		{Type: dialectkit.TypesOf(sqlmodel.TypeCategoryBinary), Names: [][]string{{"blob"}}},
+		{Type: dialectkit.TypesOf(sqlmodel.TypeCategoryUnknown), Names: [][]string{{"any"}}},
+		{Type: dialectkit.TypesOf(sqlmodel.TypeCategoryDecimal), Names: [][]string{{"numeric", "decimal"}}},
+		{Type: dialectkit.TypesOf(sqlmodel.TypeCategoryBoolean), Names: [][]string{{"boolean", "bool"}}},
+		{Type: dialectkit.TemporalTypes(sqlmodel.TemporalKindDate, false), Names: [][]string{{"date"}}},
+		{Type: dialectkit.TemporalTypes(sqlmodel.TemporalKindTimestamp, false), Names: [][]string{
+			{"datetime"}, {"timestamp"},
+		}},
+		{Type: dialectkit.TypesOf(sqlmodel.TypeCategoryJSON), Names: [][]string{{"json"}, {"jsonb"}}},
+	})
 
 	// storedValueTypeMap maps the spellings whose columns hold values the affinity SQLite
 	// gives them does not describe.
@@ -113,33 +100,26 @@ var (
 	// SQLite gives UUID, TIME, TIMESTAMPTZ, BYTEA and their like the numeric affinity, and
 	// INTERVAL the integer one, but it stores a value that reads as no number, such as a
 	// UUID's or a time's text, as it is written, and both drivers return that value as it is
-	// stored: they read a column as a time.Time only when it is declared exactly DATE,
-	// DATETIME or TIMESTAMP. So a UUID column is the UUID type, which reads a UUID's text or
-	// its 16 bytes; a time of day, a zone-aware time, an interval, a document or an address
-	// is text; and a column of bytes is binary. Each spelling keeps its own name, so a type
-	// override can name it. A CAST to one of these spellings converts by the affinity all
-	// the same, so it is typed by castTypeName.
-	storedValueTypeMap = map[string]sqlmodel.SQLType{
-		"uuid":                        sqlmodel.NewSQLType(sqlmodel.TypeCategoryUUID, "uuid"),
-		"time":                        sqlmodel.NewSQLType(sqlmodel.TypeCategoryText, "time"),
-		"timetz":                      sqlmodel.NewSQLType(sqlmodel.TypeCategoryText, "timetz"),
-		"time with time zone":         sqlmodel.NewSQLType(sqlmodel.TypeCategoryText, "time with time zone"),
-		"time without time zone":      sqlmodel.NewSQLType(sqlmodel.TypeCategoryText, "time without time zone"),
-		"timestamptz":                 sqlmodel.NewSQLType(sqlmodel.TypeCategoryText, "timestamptz"),
-		"timestamp with time zone":    sqlmodel.NewSQLType(sqlmodel.TypeCategoryText, "timestamp with time zone"),
-		"timestamp without time zone": sqlmodel.NewSQLType(sqlmodel.TypeCategoryText, "timestamp without time zone"),
-		"interval":                    sqlmodel.NewSQLType(sqlmodel.TypeCategoryText, "interval"),
-		"xml":                         sqlmodel.NewSQLType(sqlmodel.TypeCategoryText, "xml"),
-		"inet":                        sqlmodel.NewSQLType(sqlmodel.TypeCategoryText, "inet"),
-		"cidr":                        sqlmodel.NewSQLType(sqlmodel.TypeCategoryText, "cidr"),
-		"macaddr":                     sqlmodel.NewSQLType(sqlmodel.TypeCategoryText, "macaddr"),
-		"bytea":                       sqlmodel.NewSQLType(sqlmodel.TypeCategoryBinary, "bytea"),
-		"varbinary":                   sqlmodel.NewSQLType(sqlmodel.TypeCategoryBinary, "varbinary"),
-		"binary":                      sqlmodel.NewSQLType(sqlmodel.TypeCategoryBinary, "binary"),
-	}
+	// stored, because they read a column as a time.Time only when it is declared exactly
+	// DATE, DATETIME or TIMESTAMP. So a UUID column is the UUID type, which reads a UUID's
+	// text or its 16 bytes. A time of day, a zone-aware time, an interval, a document or an
+	// address is text, and a column of bytes is binary. Each spelling keeps its own name, so
+	// a type override can name it. A CAST to one of these spellings converts by the affinity
+	// all the same, so it is typed by castTypeName.
+	storedValueTypeMap = dialectkit.BuiltinTypes([]dialectkit.BuiltinTypeGroup{
+		{Type: dialectkit.TypesOf(sqlmodel.TypeCategoryUUID), Names: [][]string{{"uuid"}}},
+		{Type: dialectkit.TypesOf(sqlmodel.TypeCategoryText), Names: [][]string{
+			{"time"}, {"timetz"}, {"time with time zone"}, {"time without time zone"}, {"timestamptz"},
+			{"timestamp with time zone"}, {"timestamp without time zone"}, {"interval"}, {"xml"},
+			{"inet"}, {"cidr"}, {"macaddr"},
+		}},
+		{Type: dialectkit.TypesOf(sqlmodel.TypeCategoryBinary), Names: [][]string{
+			{"bytea"}, {"varbinary"}, {"binary"},
+		}},
+	})
 )
 
-// typeResolver resolves type names: through the dialect's hooks, most recently added
+// typeResolver resolves type names through the dialect's hooks, most recently added
 // first, then its extra types, then the built-in SQLite spellings and affinity rules. A
 // nil typeResolver resolves through the built-in rules alone.
 type typeResolver struct {
@@ -147,17 +127,16 @@ type typeResolver struct {
 	extraTypes map[string]sqlmodel.SQLType
 
 	// hooks holds the type normaliser hooks in registration order.
-	hooks []func(string, []int) *sqlmodel.SQLType
+	hooks dialectkit.NormaliserHooks
 }
 
 // newTypeResolver returns a typeResolver over the dialect's hooks and extra types.
 //
-// Takes hooks ([]func(string, []int) *sqlmodel.SQLType) which are the hooks in
-// registration order.
+// Takes hooks (dialectkit.NormaliserHooks) which are the hooks in registration order.
 // Takes extraTypes (map[string]sqlmodel.SQLType) which are keyed by lower-cased name.
 //
 // Returns *typeResolver which resolves type names.
-func newTypeResolver(hooks []func(string, []int) *sqlmodel.SQLType, extraTypes map[string]sqlmodel.SQLType) *typeResolver {
+func newTypeResolver(hooks dialectkit.NormaliserHooks, extraTypes map[string]sqlmodel.SQLType) *typeResolver {
 	return &typeResolver{extraTypes: extraTypes, hooks: hooks}
 }
 
@@ -174,10 +153,8 @@ func (r *typeResolver) normalise(name string, modifiers ...int) sqlmodel.SQLType
 		return normaliseTypeName(name, modifiers...)
 	}
 	lowered := strings.ToLower(strings.TrimSpace(name))
-	resolved, answered := dialectkit.FirstHookAnswer(r.hooks,
-		func(hook func(string, []int) *sqlmodel.SQLType) *sqlmodel.SQLType { return hook(lowered, modifiers) })
-	if answered {
-		return resolved
+	if resolved := r.hooks.Resolve(lowered, modifiers); resolved != nil {
+		return *resolved
 	}
 	if sqlType, exists := r.extraTypes[lowered]; exists {
 		result := sqlType
@@ -230,15 +207,14 @@ func (r *typeResolver) resolvesItself(lowered string) bool {
 	if _, exists := r.extraTypes[lowered]; exists {
 		return true
 	}
-	_, answered := dialectkit.FirstHookAnswer(r.hooks,
-		func(hook func(string, []int) *sqlmodel.SQLType) *sqlmodel.SQLType { return hook(lowered, nil) })
-	return answered
+	return r.hooks.Resolve(lowered, nil) != nil
 }
 
-// castTargetName names the type of a CAST to a spelling written with modifiers: the name
-// castTypeName gives, followed by the modifiers as formatTypeModifiers writes them when
-// the cast is typed by the spelling itself, so the cast has the type a column declared
-// with the spelling and its modifiers has.
+// castTargetName names the type of a CAST to a spelling written with modifiers.
+//
+// The name is the one castTypeName gives, followed by the modifiers as
+// formatTypeModifiers writes them when the cast is typed by the spelling itself, so the
+// cast has the type a column declared with the spelling and its modifiers has.
 //
 // A cast typed by the spelling's affinity takes no modifiers, as the affinity gives the
 // converted value none.
@@ -256,8 +232,8 @@ func (r *typeResolver) castTargetName(name string, modifiers []int) string {
 }
 
 // parameterCastType resolves the type a placeholder takes from a CAST to a spelling
-// written with modifiers: the type parameterCastTypeName names, with the modifiers when
-// that name is the spelling itself, as castTargetName keeps them.
+// written with modifiers. That is the type parameterCastTypeName names, with the
+// modifiers when that name is the spelling itself, as castTargetName keeps them.
 //
 // Takes name (string) which is the spelling the CAST names.
 // Takes modifiers ([]int) which are the modifiers written after it, or nil.
@@ -359,7 +335,7 @@ func normaliseByAffinity(lowered string, modifiers []int) sqlmodel.SQLType {
 }
 
 // affinityName returns the name of the affinity SQLite's rules give a type spelling, in
-// their order: INT gives the integer affinity, CHAR, CLOB or TEXT the text one, BLOB the
+// their order. INT gives the integer affinity, CHAR, CLOB or TEXT the text one, BLOB the
 // blob one, REAL, FLOA or DOUB the real one, and anything else the numeric one.
 //
 // Takes lowered (string) which is the lowercase trimmed type name.
@@ -455,8 +431,8 @@ func splitTypeModifiers(name string) (string, []int, bool) {
 }
 
 // writtenTypeModifier reads one modifier written in a type name as parseTypeModifier
-// reads its tokens: a number with an optional + or - sign, its magnitude read as
-// typeModifierMagnitude reads it.
+// reads its tokens. The modifier is a number with an optional + or - sign, its magnitude
+// read as typeModifierMagnitude reads it.
 //
 // Takes written (string) which is the modifier's text, spaces included.
 //
@@ -470,7 +446,7 @@ func writtenTypeModifier(written string) (int, bool) {
 	} else if unsigned, cut := strings.CutPrefix(number, "+"); cut {
 		number = strings.TrimSpace(unsigned)
 	}
-	magnitude, isNumber := lexicalRules.Numbers.TypeModifierMagnitude(number)
+	magnitude, isNumber := numberRules.TypeModifierMagnitude(number)
 	if !isNumber {
 		return 0, false
 	}

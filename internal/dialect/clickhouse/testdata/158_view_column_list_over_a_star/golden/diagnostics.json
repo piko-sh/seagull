@@ -1,0 +1,13 @@
+[
+  {
+    "Code": "Q010",
+    "Column": 68,
+    "EndColumn": 68,
+    "EndLine": 2,
+    "Filename": "001_schema.up.sql",
+    "Line": 2,
+    "Message": "failed to interpret DDL: syntax error at end of input: ClickHouse refuses a column list on a view whose query holds a star; list the query's columns",
+    "Origin": "migration",
+    "Severity": "error"
+  }
+]

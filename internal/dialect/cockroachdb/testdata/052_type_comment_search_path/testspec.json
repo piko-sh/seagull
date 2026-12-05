@@ -1,0 +1,4 @@
+{
+  "description": "CockroachDB resolves an unqualified type name through search_path in COMMENT ON TYPE, including visible user enum names shared with built-ins.",
+  "expectedDiagnosticCount": 0
+}

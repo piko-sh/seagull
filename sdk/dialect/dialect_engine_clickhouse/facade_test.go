@@ -37,6 +37,7 @@ func TestDialectEngineClickhouseFacadeAPI(t *testing.T) {
 		"WithName":                  dialect_engine_clickhouse.WithName,
 		"WithJoinUseNulls":          dialect_engine_clickhouse.WithJoinUseNulls,
 		"WithGroupByUseNulls":       dialect_engine_clickhouse.WithGroupByUseNulls,
+		"WithServerVersion":         dialect_engine_clickhouse.WithServerVersion,
 		"WithMaxParseDepth":         dialect_engine_clickhouse.WithMaxParseDepth,
 		"WithMaxTokensPerStatement": dialect_engine_clickhouse.WithMaxTokensPerStatement,
 		"WithMaxTypeParseDepth":     dialect_engine_clickhouse.WithMaxTypeParseDepth,

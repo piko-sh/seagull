@@ -35,7 +35,7 @@ type tableFunctionCall struct {
 	// qualifiedName is the function's canonical name, optionally schema-qualified.
 	qualifiedName string
 
-	// functionName is the function's unqualified canonical name: folded to lower case when
+	// functionName is the function's unqualified canonical name, folded to lower case when
 	// unquoted, and as written when quoted.
 	functionName string
 
@@ -118,7 +118,9 @@ func (p *parser) parseRowsFrom(joinKind ast.JoinKind) error {
 //
 // Returns tableFunctionCall which is the call.
 func (p *parser) parseTableFunctionCall() tableFunctionCall {
+	nameStart := p.Position
 	schemaName, functionName := p.consumeTVFName()
+	p.refuseRoutineKind(p.Tokens[max(nameStart, p.Position-1)], schemaName, functionName, false)
 	qualifiedName := functionName
 	if schemaName != "" {
 		qualifiedName = schemaName + "." + functionName
@@ -164,9 +166,10 @@ func (p *parser) recordTableFunctionCalls(calls []tableFunctionCall, joinKind as
 	p.rawTableValuedFunctions = append(p.rawTableValuedFunctions, reference)
 }
 
-// oneCallColumns returns the column definitions of a FROM item that reads one call: the
-// call's own column definition list renamed by the alias column list, or the alias column
-// list, or, for a function whose column an alias the item writes names, the alias.
+// oneCallColumns returns the column definitions of a FROM item that reads one call. These
+// are the call's own column definition list renamed by the alias column list, or the
+// alias column list, or, for a function whose column an alias the item writes names, the
+// alias.
 //
 // Takes call (tableFunctionCall) which is the item's call.
 // Takes alias (string) which is the item's alias.
@@ -189,7 +192,7 @@ func (p *parser) oneCallColumns(
 	}
 	if aliasColumns == nil && aliased && !p.unnestsARow(call) &&
 		p.aliasNamesColumn(call.qualifiedName, call.functionName, len(call.arguments), aliased) {
-		return []ast.TVFColumnDefinition{{Name: alias, TypeName: ""}}
+		return []ast.TVFColumnDefinition{{Name: alias, TypeName: "", ScalarAlias: !p.AliasNamesSingleColumnFunctions}}
 	}
 	return aliasColumns
 }

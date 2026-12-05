@@ -220,8 +220,7 @@ timeSlots(DateTime, UInt32) Array(DateTime)
 timeSlots(DateTime, UInt32, UInt32) Array(DateTime)
 timestamp(String) DateTime64(6)
 timestamp(String, String) DateTime64(6)
-toTime(DateTime) DateTime
-toTime(DateTime, String) DateTime
+toTime(DateTime) Time
 addDate(any, any) any return-type-from=1
 subDate(any, any) any return-type-from=1
 
@@ -627,7 +626,7 @@ JSON_EXISTS(String, String) UInt8
 if(Bool, any, any) any
 multiIf(Bool) any variadic=3
 nullIf(any, any) any
-assumeNotNull(any) any
+assumeNotNull(any) any return-type-from=1
 isNull(any) UInt8
 isNotNull(any) UInt8
 coalesce(any) any variadic=1
@@ -748,7 +747,7 @@ h3GetResolution(UInt64) UInt8
 h3IsValid(UInt64) UInt8
 h3kRing(UInt64, UInt64) Array(UInt64)
 geohashEncode(Float64, Float64, UInt64) String
-geohashDecode(String) any
+geohashDecode(String) Tuple(longitude Float64, latitude Float64)
 geohashesInBox(Float64, Float64, Float64, Float64, UInt64) Array(String)
 
 toNullable(any) any
@@ -796,7 +795,7 @@ maxMap(Array(any), Array(Float64)) any aggregate
 s3(String, String) any
 s3Cluster(String, String, String) any
 url(String, String) any
-file(String, String) any
+file(String, String) String
 hdfs(String, String) any
 hudi(String, String) any
 iceberg(String, String) any
@@ -1403,7 +1402,7 @@ keccak256(String) FixedString(32)
 BLAKE3(String) FixedString(32)
 
 xxh3(any) UInt64
-xxh3_128(any) FixedString(16)
+xxh3_128(any) UInt128
 wyHash64(any) UInt64
 metroHash64(any) UInt64
 intHash32(any) UInt32
@@ -1552,7 +1551,7 @@ hilbertDecode(UInt64, UInt64) any
 sqidEncode(UInt64) String variadic=1
 sqidDecode(String) Array(UInt64)
 bech32Encode(String, String) String
-bech32Decode(String) any
+bech32Decode(String) Tuple(String, String)
 
 base32Encode(String) String
 base32Decode(String) String

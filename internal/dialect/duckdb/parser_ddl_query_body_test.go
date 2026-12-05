@@ -69,7 +69,7 @@ func TestApplyDDLRecordsAQueryBodyItCannotAnalyse(t *testing.T) {
 		{name: "a view whose pivot takes its columns from the data", sql: "CREATE VIEW v AS PIVOT t ON species",
 			body: "PIVOT t ON species", wantKind: ast.MutationCreateView},
 		{name: "a view nesting deeper than the parse depth limit", sql: "CREATE VIEW v AS SELECT ((((((((((1))))))))))",
-			body: "SELECT ((((((((((1))))))))))", options: []Option{WithMaxParseDepth(4)}, wantKind: ast.MutationCreateView},
+			body: "SELECT ((((((((((1))))))))))", options: []Option{Options.WithMaxParseDepth(4)}, wantKind: ast.MutationCreateView},
 		{name: "a table created from a pivot wider than the limit",
 			sql:  "CREATE TABLE wide AS PIVOT t ON a IN (1, 2), b IN (1, 2) USING sum(x) GROUP BY c",
 			body: "PIVOT t ON a IN (1, 2), b IN (1, 2) USING sum(x) GROUP BY c", options: []Option{WithMaxPivotColumns(3)},
@@ -86,13 +86,20 @@ func TestApplyDDLRecordsAQueryBodyItCannotAnalyse(t *testing.T) {
 			require.NoError(t, err)
 			require.Len(t, statements, 1)
 
-			mutation, err := engine.ApplyDDL(t.Context(), statements[0])
+			mutation, err := engine.ApplyDDL(t.Context(), nil, statements[0])
 
 			require.NoError(t, err)
 			require.NotNil(t, mutation)
-			assert.Equal(t, testCase.wantKind, mutation.Kind)
-			assert.Nil(t, mutation.ViewDefinition)
-			assert.Empty(t, mutation.Columns)
+			assert.Equal(t, testCase.wantKind, mutation.Kind())
+			assert.Nil(t, mutation.QueryDefinition())
+			switch op := mutation.Op.(type) {
+			case *ast.CreateView:
+				assert.Empty(t, op.Columns)
+			case *ast.CreateTable:
+				assert.Empty(t, op.Columns)
+			case *ast.CreateFunction:
+				assert.Empty(t, op.Columns)
+			}
 			require.Len(t, mutation.UnanalysedParts, 1)
 			assert.Contains(t, mutation.UnanalysedParts[0].Message, "was not analysed")
 			start := strings.Index(testCase.sql, testCase.body)

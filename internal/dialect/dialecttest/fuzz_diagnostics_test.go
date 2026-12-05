@@ -23,12 +23,14 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"seagull.sh/seagull/internal/app"
 	"seagull.sh/seagull/internal/diag"
+	"seagull.sh/seagull/internal/sqlmodel"
 )
 
 func TestDiagnosticOracleRejectsImpossibleSourceLocations(t *testing.T) {
 	sources := map[string]string{"queries/q.sql": "é\nSELECT 1;"}
-	valid := diag.SourceError{Filename: "q.sql", Line: 1, Column: 1, EndLine: 1, EndColumn: 3}
+	valid := diag.SourceError{Origin: diag.OriginQuery, Filename: "q.sql", Line: 1, Column: 1, EndLine: 1, EndColumn: 3}
 	require.Empty(t, diagnosticLocationProblems([]diag.SourceError{valid}, sources))
 	eof := valid
 	eof.Line, eof.Column, eof.EndLine, eof.EndColumn = 2, 10, 0, 0
@@ -36,13 +38,36 @@ func TestDiagnosticOracleRejectsImpossibleSourceLocations(t *testing.T) {
 	synthetic := diag.SourceError{Line: 1}
 	require.Empty(t, diagnosticLocationProblems([]diag.SourceError{synthetic}, sources))
 	for _, broken := range []diag.SourceError{
-		{Filename: "missing.sql", Line: 1},
-		{Filename: "q.sql", Line: 0},
-		{Filename: "q.sql", Line: 3, Column: 1},
-		{Filename: "q.sql", Line: 1, Column: 4},
-		{Filename: "q.sql", Line: 1, Column: 2, EndLine: 1, EndColumn: 1},
-		{Filename: "q.sql", Line: 2, Column: 1, EndLine: 3, EndColumn: 1},
+		{Origin: diag.OriginQuery, Filename: "missing.sql", Line: 1},
+		{Origin: diag.OriginQuery, Filename: "q.sql", Line: 0},
+		{Origin: diag.OriginQuery, Filename: "q.sql", Line: 3, Column: 1},
+		{Origin: diag.OriginQuery, Filename: "q.sql", Line: 1, Column: 4},
+		{Origin: diag.OriginQuery, Filename: "q.sql", Line: 1, Column: 2, EndLine: 1, EndColumn: 1},
+		{Origin: diag.OriginQuery, Filename: "q.sql", Line: 2, Column: 1, EndLine: 3, EndColumn: 1},
 	} {
 		require.NotEmpty(t, diagnosticLocationProblems([]diag.SourceError{broken}, sources), "%+v", broken)
 	}
+}
+
+func TestFuzzDiagnosticsUseTheOwningFileWhenNamesMatch(t *testing.T) {
+	const name = "001_shared.up.sql"
+	sources := map[string]string{
+		"migrations/" + name: "CREATE TABLE ;",
+		"queries/" + name:    "-- sgl.query(Broken, one)\nSELECT 'unterminated;",
+	}
+	finding := diag.SourceError{Filename: name, Origin: diag.OriginQuery, Line: 2, Column: 8, Severity: diag.SeverityError}
+	require.Empty(t, diagnosticLocationProblems([]diag.SourceError{finding}, sources))
+	query := &sqlmodel.AnalysedQuery{Filename: name, Line: 1}
+	report := &app.Report{Queries: []*sqlmodel.AnalysedQuery{query}, Diagnostics: []diag.SourceError{finding}}
+	require.True(t, failedFuzzQueries(report)[query])
+
+	finding.Origin = diag.OriginMigration
+	require.NotEmpty(t, diagnosticLocationProblems([]diag.SourceError{finding}, sources))
+	finding.Line = 1
+	require.Empty(t, diagnosticLocationProblems([]diag.SourceError{finding}, sources))
+	report.Diagnostics[0] = finding
+	require.Empty(t, failedFuzzQueries(report))
+
+	finding.Origin = diag.OriginUnspecified
+	require.NotEmpty(t, diagnosticLocationProblems([]diag.SourceError{finding}, sources))
 }

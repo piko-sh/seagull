@@ -25,9 +25,9 @@ import (
 	"seagull.sh/seagull/internal/sqlmodel"
 )
 
-// macroEngine is what parsing a macro needs from the dialect: resolving argument type
-// names, and the built-in functions a macro body calls, whose data access the macro takes
-// on.
+// macroEngine is what parsing a macro needs from the dialect. It resolves argument type
+// names and gives the built-in functions a macro body calls, whose data access the macro
+// takes on.
 type macroEngine interface {
 	typeNormaliser
 
@@ -37,53 +37,92 @@ type macroEngine interface {
 	BuiltinFunctions() *ast.FunctionCatalogue
 }
 
-// parseCreateType parses a CREATE TYPE statement.
+// parseCreateType parses a DuckDB enum or a domain over another type.
 //
-// Takes engine (typeNormaliser) which normalises field type names.
+// DuckDB rejects PostgreSQL-style composite definitions. OR REPLACE drops the previous
+// definition first.
 //
-// Returns *ast.CatalogueMutation which describes the catalogue change, or nil when the
-// statement form is unrecognised.
-// Returns error when parsing the type name fails.
-func (p *parser) parseCreateType(engine typeNormaliser) (*ast.CatalogueMutation, error) {
-	if err := p.expectKeywords(keywordCREATE, keywordTYPE); err != nil {
+// Takes engine (typeNormaliser) which normalises the named type.
+//
+// Returns *ast.SchemaChange which describes the catalogue change.
+// Returns error when the statement is malformed.
+func (p *parser) parseCreateType(engine typeNormaliser) (*ast.SchemaChange, error) {
+	if _, err := p.ExpectKeyword(keywordCREATE); err != nil {
 		return nil, err
 	}
-
+	replaceExisting := p.skipOrReplace()
+	if _, err := p.ExpectKeyword(keywordTYPE); err != nil {
+		return nil, err
+	}
+	ifNotExists, err := p.MatchIfNotExists()
+	if err != nil {
+		return nil, err
+	}
 	schema, typeName, err := p.parseSchemaQualifiedName()
 	if err != nil {
 		return nil, err
 	}
-
-	if !p.MatchKeyword(keywordAS) {
-		return nil, nil
+	if _, err := p.ExpectKeyword(keywordAS); err != nil {
+		return nil, err
 	}
 
+	create, err := p.parseCreateTypeBody(engine, schema, typeName, ifNotExists)
+	if err != nil {
+		return nil, err
+	}
+	if !replaceExisting {
+		return create, nil
+	}
+	drop := ast.NewSchemaChange(&ast.DropType{
+		Cascade:   false,
+		Type:      sqlmodel.TableName{Schema: schema, Name: typeName},
+		DropGuard: ast.DropGuard{IfExists: true},
+	})
+	drop.AdditionalMutations = []*ast.SchemaChange{create}
+	return drop, nil
+}
+
+// parseCreateTypeBody parses what follows AS in a CREATE TYPE statement.
+//
+// Takes engine (typeNormaliser) which normalises the named type.
+// Takes schema (string) which is the schema for the new type.
+// Takes typeName (string) which is the name of the new type.
+// Takes ifNotExists (bool) which permits an existing target.
+//
+// Returns *ast.SchemaChange which creates the enum or the domain.
+// Returns error when the body is malformed.
+func (p *parser) parseCreateTypeBody(engine typeNormaliser, schema, typeName string, ifNotExists bool) (*ast.SchemaChange, error) {
 	if p.MatchKeyword("ENUM") {
-		return p.parseCreateEnum(schema, typeName)
+		return p.parseCreateEnum(schema, typeName, ifNotExists)
 	}
-
 	if p.Current().Kind == tokenLeftParen {
-		return p.parseCreateCompositeType(engine, schema, typeName)
+		return nil, p.syntaxErrorAt("DuckDB has no composite type written AS (...); write AS STRUCT(...)")
 	}
-
-	return nil, nil
+	if p.AtEnd() {
+		return nil, p.syntaxErrorAt("expected the type the new type names")
+	}
+	baseType, arrayDimensions := p.parseColumnType(engine)
+	if err := p.syntaxError(); err != nil {
+		return nil, err
+	}
+	return ast.NewSchemaChange(ast.NewDomain(sqlmodel.TableName{Schema: schema, Name: typeName}, baseType, arrayDimensions, false, ifNotExists)), nil
 }
 
 // parseCreateEnum parses the body of a CREATE TYPE ... AS ENUM statement.
 //
 // Takes schema (string) which is the schema for the new enum.
 // Takes typeName (string) which is the name of the new enum.
+// Takes ifNotExists (bool) which permits an existing target.
 //
-// Returns *ast.CatalogueMutation which describes the create-enum mutation.
+// Returns *ast.SchemaChange which describes the create-enum mutation.
 // Returns error which is always nil.
-func (p *parser) parseCreateEnum(schema, typeName string) (*ast.CatalogueMutation, error) {
+func (p *parser) parseCreateEnum(schema, typeName string, ifNotExists bool) (*ast.SchemaChange, error) {
 	values := p.parseEnumValues()
-	return ast.NewCatalogueMutation(
-		ast.MutationCreateEnum,
-		schema,
-		"",
-		ast.WithEnum(typeName, values),
-	), nil
+	return ast.NewSchemaChange(&ast.CreateEnum{
+		Type:        sqlmodel.TableName{Schema: schema, Name: typeName},
+		Values:      values,
+		IfNotExists: ifNotExists,
+	}), nil
 }
 
 // parseEnumValues parses a parenthesised list of enum string literals.
@@ -108,161 +147,31 @@ func (p *parser) parseEnumValues() []string {
 	return values
 }
 
-// parseCreateCompositeType parses a CREATE TYPE ... AS (...) statement.
+// parseAlterType refuses an ALTER TYPE statement, which DuckDB does not have. DuckDB adds
+// no value to an enum, renames none and moves no type.
 //
-// Takes engine (typeNormaliser) which normalises field type names.
-// Takes schema (string) which is the schema for the new composite type.
-// Takes typeName (string) which is the name of the new composite type.
-//
-// Returns *ast.CatalogueMutation which describes the create-composite-type mutation.
-// Returns error when a field name cannot be parsed.
-func (p *parser) parseCreateCompositeType(
-	engine typeNormaliser,
-	schema, typeName string,
-) (*ast.CatalogueMutation, error) {
-	p.Advance()
-
-	var columns []sqlmodel.Column
-	for !p.AtEnd() && p.Current().Kind != tokenRightParen {
-		fieldName, fieldError := p.parseIdentifierOrKeyword()
-		if fieldError != nil {
-			return nil, fieldError
-		}
-		fieldType, arrayDimensions := p.parseColumnType(engine)
-		column := sqlmodel.NewColumn(fieldName, fieldType, true)
-		column.IsArray = arrayDimensions > 0
-		column.ArrayDimensions = arrayDimensions
-		columns = append(columns, column)
-
-		if p.Current().Kind == tokenComma {
-			p.Advance()
-		}
-	}
-	if p.Current().Kind == tokenRightParen {
-		p.Advance()
-	}
-
-	return ast.NewCatalogueMutation(
-		ast.MutationCreateCompositeType,
-		schema,
-		"",
-		ast.WithTypeName(typeName),
-		ast.WithColumns(columns),
-	), nil
-}
-
-// parseAlterType parses an ALTER TYPE statement.
-//
-// Returns *ast.CatalogueMutation which describes the alter-type mutation, or nil when no
-// recognised sub-clause follows.
-// Returns error when parsing the type name fails.
-func (p *parser) parseAlterType() (*ast.CatalogueMutation, error) {
-	if err := p.expectKeywords("ALTER", keywordTYPE); err != nil {
+// Returns *ast.SchemaChange which is always nil.
+// Returns error which is the syntax error at TYPE.
+func (p *parser) parseAlterType() (*ast.SchemaChange, error) {
+	if _, err := p.ExpectKeyword("ALTER"); err != nil {
 		return nil, err
 	}
-
-	schema, typeName, err := p.parseSchemaQualifiedName()
-	if err != nil {
-		return nil, err
-	}
-
-	if p.MatchKeyword("ADD") {
-		return p.parseAlterTypeAddValue(schema, typeName)
-	}
-	if p.MatchKeyword("RENAME") {
-		return p.parseAlterTypeRenameValue(schema, typeName)
-	}
-
-	return nil, nil
-}
-
-// parseAlterTypeAddValue parses ALTER TYPE ... ADD VALUE.
-//
-// Takes schema (string) which is the schema of the target enum.
-// Takes typeName (string) which is the name of the target enum.
-//
-// Returns *ast.CatalogueMutation which describes the add-value mutation, or nil when the
-// form is unrecognised.
-// Returns error which is always nil.
-func (p *parser) parseAlterTypeAddValue(schema, typeName string) (*ast.CatalogueMutation, error) {
-	if !p.MatchKeyword("VALUE") {
-		return nil, nil
-	}
-
-	ifNotExists := p.matchIfNotExists()
-
-	if p.Current().Kind != tokenString {
-		return nil, nil
-	}
-	newValue := p.Advance().Value
-
-	placement := ast.PlacementDefault
-	switch {
-	case p.MatchKeyword("BEFORE"):
-		placement = ast.PlacementBefore
-	case p.MatchKeyword("AFTER"):
-		placement = ast.PlacementAfter
-	}
-	anchor := ""
-	if placement != ast.PlacementDefault && p.Current().Kind == tokenString {
-		anchor = p.Advance().Value
-	}
-
-	return ast.NewCatalogueMutation(
-		ast.MutationAlterEnumAddValue,
-		schema,
-		"",
-		ast.WithEnum(typeName, []string{newValue}),
-		ast.WithIfNotExists(ifNotExists),
-		ast.WithPlacement(placement, anchor),
-	), nil
-}
-
-// parseAlterTypeRenameValue parses ALTER TYPE ... RENAME VALUE.
-//
-// Takes schema (string) which is the schema of the target enum.
-// Takes typeName (string) which is the name of the target enum.
-//
-// Returns *ast.CatalogueMutation which describes the rename-value mutation, or nil when
-// the form is unrecognised.
-// Returns error when TO does not follow the old value.
-func (p *parser) parseAlterTypeRenameValue(schema, typeName string) (*ast.CatalogueMutation, error) {
-	if !p.MatchKeyword("VALUE") {
-		return nil, nil
-	}
-
-	if p.Current().Kind != tokenString {
-		return nil, nil
-	}
-	oldValue := p.Advance().Value
-
-	if _, err := p.ExpectKeyword("TO"); err != nil {
-		return nil, err
-	}
-
-	if p.Current().Kind != tokenString {
-		return nil, nil
-	}
-	newValue := p.Advance().Value
-
-	return ast.NewCatalogueMutation(
-		ast.MutationAlterEnumRenameValue,
-		schema,
-		"",
-		ast.WithEnum(typeName, []string{oldValue, newValue}),
-	), nil
+	return nil, p.syntaxErrorAt("DuckDB has no ALTER TYPE")
 }
 
 // parseDropType parses a DROP TYPE statement.
 //
-// Returns *ast.CatalogueMutation which describes the drop-type mutation.
+// Returns *ast.SchemaChange which describes the drop-type mutation.
 // Returns error when parsing the type name fails.
-func (p *parser) parseDropType() (*ast.CatalogueMutation, error) {
+func (p *parser) parseDropType() (*ast.SchemaChange, error) {
 	if err := p.expectKeywords(keywordDROP, keywordTYPE); err != nil {
 		return nil, err
 	}
 
-	ifExists := p.matchIfExists()
+	ifExists, err := p.MatchIfExists()
+	if err != nil {
+		return nil, err
+	}
 
 	schema, typeName, err := p.parseSchemaQualifiedName()
 	if err != nil {
@@ -272,13 +181,11 @@ func (p *parser) parseDropType() (*ast.CatalogueMutation, error) {
 	p.MatchKeyword(keywordCASCADE)
 	p.MatchKeyword(keywordRESTRICT)
 
-	return ast.NewCatalogueMutation(
-		ast.MutationDropType,
-		schema,
-		"",
-		ast.WithTypeName(typeName),
-		ast.WithIfExists(ifExists),
-	), nil
+	return ast.NewSchemaChange(&ast.DropType{
+		Cascade:   false,
+		Type:      sqlmodel.TableName{Schema: schema, Name: typeName},
+		DropGuard: ast.DropGuard{IfExists: ifExists},
+	}), nil
 }
 
 // parseCreateMacro parses a CREATE [OR REPLACE] [TEMP] MACRO or FUNCTION statement.
@@ -291,18 +198,21 @@ func (p *parser) parseDropType() (*ast.CatalogueMutation, error) {
 // Takes engine (macroEngine) which normalises argument type names and holds the built-in
 // functions.
 //
-// Returns *ast.CatalogueMutation which describes the create-function mutation.
+// Returns *ast.SchemaChange which describes the create-function mutation.
 // Returns error when parsing the name, arguments or body fails.
-func (p *parser) parseCreateMacro(engine macroEngine) (*ast.CatalogueMutation, error) {
+func (p *parser) parseCreateMacro(engine macroEngine) (*ast.SchemaChange, error) {
 	if _, err := p.ExpectKeyword(keywordCREATE); err != nil {
 		return nil, err
 	}
-	p.skipOrReplace()
+	replaces := p.skipOrReplace()
 	p.skipTemporary()
 	if _, err := p.ExpectKeyword(keywordMACRO, "FUNCTION"); err != nil {
 		return nil, err
 	}
-	ifNotExists := p.matchIfNotExists()
+	ifNotExists, err := p.MatchIfNotExists()
+	if err != nil {
+		return nil, err
+	}
 
 	schema, macroName, err := p.parseSchemaQualifiedName()
 	if err != nil {
@@ -338,15 +248,14 @@ func (p *parser) parseCreateMacro(engine macroEngine) (*ast.CatalogueMutation, e
 		return nil, err
 	}
 
-	return ast.NewCatalogueMutation(
-		ast.MutationCreateFunction,
-		schema,
-		"",
-		ast.WithColumns(tableColumns),
-		ast.WithFunction(definition),
-		ast.WithIfNotExists(ifNotExists),
-		withUnanalysedBody(unanalysed),
-	), nil
+	return changeWithUnanalysedBody(ast.NewSchemaChange(&ast.CreateFunction{
+		Name:            sqlmodel.TableName{Schema: schema, Name: macroName},
+		Function:        definition,
+		Columns:         tableColumns,
+		Replaces:        replaces,
+		IfNotExists:     ifNotExists,
+		ProcedureInputs: nil,
+	}), unanalysed), nil
 }
 
 // captureTableMacroColumns analyses the query body of a CREATE MACRO ... AS TABLE macro
@@ -354,10 +263,10 @@ func (p *parser) parseCreateMacro(engine macroEngine) (*ast.CatalogueMutation, e
 //
 // attachReturnsTableColumns then builds a synthetic composite return type from them, so a
 // query that uses the macro in a FROM clause resolves its output columns instead of being
-// reported as an unknown table-valued function; TableValuedFunctionColumnsFromCatalogue
-// types them against the catalogue. When Seagull cannot analyse the body, as
-// analyseQueryBody describes, the macro stays registered as a set-returning function with
-// no columns, and the warning returned says why; a malformed body fails the statement.
+// reported as an unknown table-valued function. TableValuedFunctionFromCatalogue types
+// them against the catalogue. When Seagull cannot analyse the body, as analyseQueryBody
+// describes, the macro stays registered as a set-returning function with no columns, and
+// the warning returned says why. A malformed body fails the statement.
 //
 // Returns []sqlmodel.Column which holds the macro's projected columns by name, or nil
 // when the body is not analysed.
@@ -480,7 +389,7 @@ func (p *parser) parseFunctionArgumentList(engine typeNormaliser) ([]sqlmodel.Fu
 // optional mode keywords and default value.
 //
 // A macro parameter written `name := default` is optional and, like every untyped macro
-// parameter, is recorded by its name in place of a type; DEFAULT marks a typed argument
+// parameter, is recorded by its name in place of a type. DEFAULT marks a typed argument
 // optional.
 //
 // Takes engine (typeNormaliser) which normalises the argument's type name.
@@ -505,7 +414,7 @@ func (p *parser) parseFunctionArgument(engine typeNormaliser) (sqlmodel.Function
 			IsOptional: true,
 			NotNull:    false,
 		}
-		p.skipFunctionDefault()
+		p.SkipArgumentDefault(tokenLeftParen, tokenRightParen, tokenComma)
 		return argument, nil
 	}
 
@@ -546,7 +455,7 @@ func (p *parser) parseTypedFunctionArgument(name string, engine typeNormaliser) 
 
 	if p.MatchKeyword(keywordDEFAULT) {
 		argument.IsOptional = true
-		p.skipFunctionDefault()
+		p.SkipArgumentDefault(tokenLeftParen, tokenRightParen, tokenComma)
 	}
 	return argument
 }
@@ -563,37 +472,12 @@ func (p *parser) matchMacroDefaultAssignment() bool {
 	return true
 }
 
-// skipFunctionDefault advances the cursor past a DEFAULT expression while honouring
-// nested parentheses.
-func (p *parser) skipFunctionDefault() {
-	depth := 0
-	for !p.AtEnd() {
-		if p.Current().Kind == tokenLeftParen {
-			depth++
-			p.Advance()
-			continue
-		}
-		if p.Current().Kind == tokenRightParen {
-			if depth == 0 {
-				return
-			}
-			depth--
-			p.Advance()
-			continue
-		}
-		if depth == 0 && p.Current().Kind == tokenComma {
-			return
-		}
-		p.Advance()
-	}
-}
-
 // parseDropFunction parses a DROP FUNCTION, DROP PROCEDURE, DROP MACRO or DROP MACRO
 // TABLE statement.
 //
-// Returns *ast.CatalogueMutation which describes the drop-function mutation.
+// Returns *ast.SchemaChange which describes the drop-function mutation.
 // Returns error when the keywords, qualified name, or argument list are malformed.
-func (p *parser) parseDropFunction() (*ast.CatalogueMutation, error) {
+func (p *parser) parseDropFunction() (*ast.SchemaChange, error) {
 	if _, err := p.ExpectKeyword(keywordDROP); err != nil {
 		return nil, err
 	}
@@ -603,7 +487,10 @@ func (p *parser) parseDropFunction() (*ast.CatalogueMutation, error) {
 		return nil, err
 	}
 
-	ifExists := p.matchIfExists()
+	ifExists, err := p.MatchIfExists()
+	if err != nil {
+		return nil, err
+	}
 
 	schema, functionName, err := p.parseSchemaQualifiedName()
 	if err != nil {
@@ -617,19 +504,22 @@ func (p *parser) parseDropFunction() (*ast.CatalogueMutation, error) {
 	p.MatchKeyword(keywordCASCADE)
 	p.MatchKeyword(keywordRESTRICT)
 
-	return ast.NewCatalogueMutation(
-		ast.MutationDropFunction,
-		schema,
-		"",
-		ast.WithFunction(ast.NewFunctionReference(schema, functionName)),
-		ast.WithIfExists(ifExists),
-	), nil
+	return ast.NewSchemaChange(&ast.DropFunction{
+		Name:             sqlmodel.TableName{Schema: schema, Name: functionName},
+		DropGuard:        ast.DropGuard{IfExists: ifExists},
+		Routine:          ast.RoutineByName,
+		FirstSchema:      false,
+		AllowOutputTypes: false,
+		Arguments:        nil,
+	}), nil
 }
 
 // macroDataAccess works out a scalar macro's data access from the functions its body
-// calls: it modifies data when a built-in it calls does, such as nextval; it is unknown
-// when it calls a function that is not built in, such as another macro; and it is read
-// only otherwise.
+// calls.
+//
+// It modifies data when a built-in it calls does, such as nextval. It is unknown when it
+// calls a function that is not built in, such as another macro. It is read only
+// otherwise.
 //
 // Takes body (ast.Expression) which is the macro's body.
 // Takes builtins (*ast.FunctionCatalogue) which holds the built-in functions.

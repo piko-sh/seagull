@@ -27,7 +27,7 @@ import (
 //
 // Takes arguments ([]string) which holds the flags.
 //
-// Returns int which is the exit status: 1 when there are errors, or warnings under
+// Returns int which is the exit status, 1 when there are errors, or warnings under
 // --strict.
 func (inv *invocation) runVet(ctx context.Context, arguments []string) int {
 	flags := inv.newFlags("vet", "vet [--strict] [--format text|json|github|sarif] [--database name]")
@@ -53,11 +53,11 @@ func (inv *invocation) runVet(ctx context.Context, arguments []string) int {
 	}
 	var findings []finding
 	for _, selected := range loaded.databases {
-		opened, err := inv.openSession(ctx, loaded, selected, sessionOptions{observer: nil, schemaDSN: "", migrationsOnly: false})
+		opened, err := inv.openSession(ctx, loaded, selected, sessionOptions{schemaDSN: "", migrationsOnly: false})
 		if err != nil {
 			return inv.fail(err)
 		}
-		report, err := opened.generator.Vet(ctx, opened.input)
+		report, err := opened.generator.Check(ctx, opened.input)
 		_ = opened.Close()
 		if err != nil {
 			return inv.fail(fmt.Errorf("database %q: %w", selected.Name, err))

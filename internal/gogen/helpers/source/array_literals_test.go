@@ -72,3 +72,15 @@ func TestArrayLiteralAllocatesOnceForIntegers(t *testing.T) {
 	require.LessOrEqual(t, testing.AllocsPerRun(50, func() { _ = sglArrayLiteral(values) }), 1.0)
 	require.LessOrEqual(t, testing.AllocsPerRun(50, func() { _ = sglArrayLiteral(words) }), 1.0)
 }
+
+func TestJSONListPreservesSignedIntegerExtremesAndBooleanValues(t *testing.T) {
+	t.Parallel()
+	require.Equal(t, "[]", sglJSONList([]int32(nil)))
+	require.Equal(t, "[]", sglJSONList([]bool{}))
+	require.Equal(t, "[9223372036854775807,-9223372036854775808,9007199254740993]", sglJSONList([]int64{math.MaxInt64, math.MinInt64, 1<<53 + 1}))
+	require.Equal(t, "[true,false]", sglJSONList([]bool{true, false}))
+	require.Equal(t, "[-1,2]", sglJSONList([]int{-1, 2}))
+	require.Equal(t, "[-1,2]", sglJSONList([]int8{-1, 2}))
+	require.Equal(t, "[-1,2]", sglJSONList([]int16{-1, 2}))
+	require.Equal(t, "[-1,2]", sglJSONList([]int32{-1, 2}))
+}

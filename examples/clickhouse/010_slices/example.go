@@ -29,13 +29,13 @@ import (
 
 // run lets out beach huts by passing Go slices where the SQL has an IN list. ClickHouse
 // takes a whole array as one parameter, so the query says IN {beaches:Array(String)} and
-// the method takes a []string; no kind: slice binding is needed and the SQL is not
+// the method takes a []string. No kind: slice binding is needed and the SQL is not
 // rewritten at call time. The slice is sent as one array value however long it is, and an
 // empty slice is an empty array, which matches nothing.
 //
 // Other engines expand IN (?1) into one placeholder per element, which is why sgl vet
 // refuses a kind: slice parameter on a batch query (Q017) or a dynamic: runtime query
-// (Q018); an Array parameter is a single value, so neither applies here.
+// (Q018). An Array parameter is a single value, so neither applies here.
 //
 // ALTER TABLE ... UPDATE reports no changed rows, so BookHuts is asyncexec and the
 // example counts the booked huts before and after each booking.

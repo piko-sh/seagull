@@ -53,3 +53,15 @@ SELECT optional_amount FROM probes WHERE id = ?;
 
 -- sgl.query(ListProbes, many)
 SELECT id, label, amount, ratio, flag, note, payload, optional_label, optional_amount FROM probes ORDER BY id;
+
+-- sgl.query(FindByLabels, many)
+-- ?1 as sgl.param(labels, kind: slice)
+SELECT id FROM probes WHERE label IN (?1) ORDER BY id;
+
+-- sgl.query(FindByNotes, many)
+-- ?1 as sgl.param(notes, kind: slice)
+SELECT id FROM probes WHERE note IN (?1) ORDER BY id;
+
+-- sgl.query(FindByPayloads, many)
+-- ?1 as sgl.param(payloads, kind: slice)
+SELECT id FROM probes WHERE payload IN (?1) ORDER BY id;

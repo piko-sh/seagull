@@ -14,6 +14,7 @@ use (
 	./tests/integration/internal/harness
 	./tests/integration/mariadb
 	./tests/integration/mysql
+	./tests/integration/mysql84
 	./tests/integration/postgres
 	./tests/integration/sqlite
 	./tests/integration/sqlite_cgo

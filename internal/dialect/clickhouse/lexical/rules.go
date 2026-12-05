@@ -30,11 +30,11 @@ import (
 // Parameters are typed {name:Type} placeholders, and the numbered $1 form the dialect's
 // drivers bind by position, which the generated code writes where it binds that way, such
 // as in the predicates a runtime query builder appends. A brace holding literal words, as
-// in {true: false}, is no placeholder: ClickHouse reads it as a map literal in the rows
-// of INSERT ... VALUES and has no type named false. ClickHouse has no procedural blocks,
-// so every terminator outside quotes and comments ends a statement, and no statement
-// needs to run outside a transaction. Unquoted identifiers can contain dollar signs after
-// the first character.
+// in {true: false}, is no placeholder, because ClickHouse reads it as a map literal in
+// the rows of INSERT ... VALUES and has no type named false. ClickHouse has no procedural
+// blocks, so every terminator outside quotes and comments ends a statement, and no
+// statement needs to run outside a transaction. Unquoted identifiers can contain dollar
+// signs after the first character.
 //
 // Returns sqllex.Rules which describes ClickHouse.
 func Rules() sqllex.Rules {

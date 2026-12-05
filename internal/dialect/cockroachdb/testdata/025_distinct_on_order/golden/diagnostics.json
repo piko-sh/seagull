@@ -7,6 +7,7 @@
     "Filename": "distinct.sql",
     "Line": 5,
     "Message": "failed to analyse query \"Mismatch\": syntax error near \"id\": SELECT DISTINCT ON expressions must match initial ORDER BY expressions",
+    "Origin": "query",
     "Severity": "error"
   },
   {
@@ -17,6 +18,7 @@
     "Filename": "distinct.sql",
     "Line": 11,
     "Message": "failed to analyse query \"Expression\": syntax error near \"lower\": SELECT DISTINCT ON expressions must match initial ORDER BY expressions",
+    "Origin": "query",
     "Severity": "error"
   }
 ]

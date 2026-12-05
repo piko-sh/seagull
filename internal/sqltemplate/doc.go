@@ -19,11 +19,15 @@
 // Package sqltemplate builds a query's executable SQL as a sqlmodel.SQLTemplate from the
 // spans the dialect recorded on its statement.
 //
-// The template keeps the query block's text less its directive lines and marks what code
-// generation renders per driver: each placeholder, matched to its parameter; each slice
-// parameter's IN list; each output item of the select list or RETURNING clause; and, for
-// a dynamic or runtime builder query, the WHERE condition, ORDER BY and pagination it
-// edits, or the places they go. A runtime builder query also gets the template that
-// counts its rows. The builder never reads SQL text for its structure: every position
-// comes from a span.
+// The template keeps the query block's text less its directive lines and marks the parts
+// code generation renders per driver:
+//
+//   - each placeholder, matched to its parameter
+//   - each slice parameter's IN list
+//   - each output item of the select list or RETURNING clause
+//   - for a dynamic or runtime builder query, the WHERE condition, ORDER BY and
+//     pagination it edits, or the places they go
+//
+// A runtime builder query also gets the template that counts its rows. The builder never
+// reads SQL text for its structure, and every position comes from a span.
 package sqltemplate

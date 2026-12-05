@@ -48,6 +48,9 @@ type DiagnosticContext struct {
 	// Scope holds the scope chain for resolving table and column references.
 	Scope *resolve.ScopeChain
 
+	// Resolution holds the expressions and nested scopes typed for this query.
+	Resolution *resolve.Resolution
+
 	// Filename holds the source file name for diagnostic source locations.
 	Filename string
 
@@ -59,23 +62,16 @@ type DiagnosticContext struct {
 	// passes run (directive, parse and type-resolution diagnostics).
 	ExistingDiagnostics []diag.SourceError
 
-	// Prefixes holds the directive prefixes of the run; passes render directive names in
+	// Prefixes holds the directive prefixes of the run, and passes render directive names in
 	// their messages with its canonical prefix.
 	Prefixes namespace.Set
-
-	// CountWrapped reports that the query's count template wraps the query in `SELECT
-	// COUNT(*) FROM (<query>) sub` because its rows may not be the rows it reads, as with
-	// GROUP BY, DISTINCT, an aggregate, a window function or a set-returning function, so
-	// the count is over the query's result rows.
-	CountWrapped bool
 }
 
 // DiagnosticAnalyser coordinates SQL diagnostic passes over analysed queries. Each pass
 // inspects the query from a different angle and produces structured diagnostics with
 // source locations.
 //
-// A DiagnosticAnalyser is not safe for concurrent use: its passes share a type resolver
-// that keeps state while it types a query. Use one per goroutine.
+// Each query supplies its own resolution and diagnostic context.
 type DiagnosticAnalyser struct {
 	// passes holds the ordered list of diagnostic passes to run against each query.
 	passes []diagnosticPass
@@ -85,15 +81,14 @@ type DiagnosticAnalyser struct {
 // passes for the given dialect and catalogue. What the passes read of the dialect, its
 // Info, its core types and the scope builder of nested queries, is made here, once.
 //
-// Takes engine (dialect.DialectPort) which is the dialect the queries are written for;
-// nil leaves out what depends on it, such as the checks of clause references and of
-// asynchronous execution.
+// Takes bound (*dialect.AnalysisDialect) which supplies the metadata for the checks.
+// Binding a nil dialect leaves out the checks that depend on it.
 // Takes catalogue (*sqlmodel.Catalogue) which provides schema information needed by
 // passes such as generated column validation.
 //
 // Returns *DiagnosticAnalyser which is ready to analyse queries.
-func NewDiagnosticAnalyser(engine dialect.DialectPort, catalogue *sqlmodel.Catalogue) *DiagnosticAnalyser {
-	facts := newDialectFacts(engine)
+func NewDiagnosticAnalyser(bound *dialect.AnalysisDialect, catalogue *sqlmodel.Catalogue) *DiagnosticAnalyser {
+	facts := boundDialectFacts(bound)
 	return &DiagnosticAnalyser{
 		passes: []diagnosticPass{
 			&parameterCountPass{dialect: facts},
@@ -101,8 +96,9 @@ func NewDiagnosticAnalyser(engine dialect.DialectPort, catalogue *sqlmodel.Catal
 			&dynamicSafetyPass{},
 			&generatedColumnPass{catalogue: catalogue},
 			&fullTextIndexPass{catalogue: catalogue},
+			&indexHintPass{catalogue: catalogue},
 			&insertShapePass{catalogue: catalogue, dialect: facts},
-			newClauseReferencePass(engine, facts, catalogue),
+			&clauseReferencePass{dialect: facts},
 			&groupByValidationPass{},
 			&sliceCommandValidationPass{},
 			&asyncExecPass{dialect: facts},
@@ -148,19 +144,19 @@ type dialectFacts struct {
 	// the dialect has none.
 	void sqlmodel.SQLType
 
-	// info describes the dialect: its name, placeholders, lexical rules, system columns, row
+	// info describes the dialect's name, placeholders, lexical rules, system columns, row
 	// identifier aliases and the statements it accepts RETURNING on.
 	info dialect.Info
 }
 
-// newDialectFacts reads what the passes need of a dialect.
+// boundDialectFacts reads the metadata used by diagnostic passes.
 //
-// Takes engine (dialect.DialectPort) which is the dialect, or nil.
+// Takes bound (*dialect.AnalysisDialect) which holds a dialect, or a nil adapter.
 //
-// Returns *dialectFacts which holds the facts, or nil for a nil dialect.
-func newDialectFacts(engine dialect.DialectPort) *dialectFacts {
-	if engine == nil {
+// Returns *dialectFacts which supplies the checks, or nil without an adapter.
+func boundDialectFacts(bound *dialect.AnalysisDialect) *dialectFacts {
+	if bound.Dialect == nil {
 		return nil
 	}
-	return &dialectFacts{void: engine.CoreTypes().Void, info: engine.Info()}
+	return &dialectFacts{void: bound.Dialect.CoreTypes().Void, info: bound.Info()}
 }

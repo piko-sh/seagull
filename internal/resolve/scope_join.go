@@ -22,6 +22,7 @@ import (
 	"slices"
 
 	"seagull.sh/seagull/internal/dialect/ast"
+	"seagull.sh/seagull/internal/sqlmodel"
 )
 
 // StarColumn is one column of the joined row an unqualified star expands to.
@@ -59,8 +60,8 @@ func (place relationPlace) before(other relationPlace) bool {
 	return place.position < other.position || (place.position == other.position && place.rank < other.rank)
 }
 
-// joinedRow is the row the FROM clause of a scope produces: its columns in the order an
-// unqualified star expands them.
+// joinedRow is the row the FROM clause of a scope produces, holding its columns in the
+// order an unqualified star expands them.
 type joinedRow struct {
 	// positions maps the comparison key of each column name to the places in columns of the
 	// columns with that name, in order.
@@ -93,9 +94,9 @@ func (s *ScopeChain) SetFromOrder(names []string) {
 	s.nullExtendPrecedingRelations()
 }
 
-// StarColumns returns the columns an unqualified star expands to: every column of every
-// relation in FROM order, with each column a USING clause or a NATURAL join merges
-// appearing once, where the dialect places it.
+// StarColumns returns the columns an unqualified star expands to. These are every column
+// of every relation in FROM order, with each column a USING clause or a NATURAL join
+// merges appearing once, where the dialect places it.
 //
 // Returns []StarColumn which holds the columns in order.
 func (s *ScopeChain) StarColumns() []StarColumn {
@@ -104,7 +105,7 @@ func (s *ScopeChain) StarColumns() []StarColumn {
 
 // StarReferable reports which star columns can be referenced by name without changing
 // their values. Catalogue table and view columns and columns merged by FULL joins
-// qualify; computed relations may use names the analysis cannot predict.
+// qualify, but computed relations may use names the analysis cannot predict.
 //
 // Takes tableAlias (string) which is the star's qualifier, or empty for an unqualified
 // star.
@@ -152,8 +153,9 @@ func (s *ScopeChain) nullExtendPrecedingRelations() {
 	}
 }
 
-// nullExtendAround applies outer-join nullability for a relation just registered: a
-// relation whose join leaves the relations before it without a row makes each of them
+// nullExtendAround applies outer-join nullability for a relation just registered.
+//
+// A relation whose join leaves the relations before it without a row makes each of them
 // nullable, and a relation that comes before such a relation already registered is made
 // nullable itself. Only the relations the registration affects are visited.
 //
@@ -170,6 +172,7 @@ func (s *ScopeChain) nullExtendAround(key string, table *ScopedTable) {
 	if s.nulling.before(place) {
 		s.nulling = place
 	}
+	s.relationVisits += len(s.Tables)
 	for otherKey, other := range s.Tables {
 		if s.placeOf(otherKey).before(place) {
 			s.nullExtend(other)
@@ -177,7 +180,7 @@ func (s *ScopeChain) nullExtendAround(key string, table *ScopedTable) {
 	}
 }
 
-// placeOf returns where a relation comes in FROM order: its FROM position, then its
+// placeOf returns where a relation comes in FROM order, as its FROM position, then its
 // registration rank among relations at the same position.
 //
 // Takes key (string) which is the relation's comparison key.
@@ -195,6 +198,9 @@ func (s *ScopeChain) nullExtend(table *ScopedTable) {
 		return
 	}
 	table.nullExtended = true
+	if table.ownColumns == nil {
+		table.ownColumns = table.Columns
+	}
 	table.Columns = nullableCopy(table.Columns)
 	key := s.Key(table.Alias)
 	if hidden, exists := s.hidden[key]; exists {
@@ -225,8 +231,10 @@ func (s *ScopeChain) joinedRow() *joinedRow {
 	if s.joined != nil && s.joined.tableCount == len(s.Tables) {
 		return s.joined
 	}
+	s.relationVisits += len(s.Tables)
 	row := &joinedRow{positions: nil, columns: nil, tableCount: len(s.Tables)}
-	for _, table := range s.orderedTables() {
+	tables := s.orderedTables()
+	for position, table := range tables {
 		right := make([]StarColumn, len(table.Columns))
 		first := make(map[string]int, len(table.Columns))
 		for index := range table.Columns {
@@ -241,7 +249,10 @@ func (s *ScopeChain) joinedRow() *joinedRow {
 			row.columns = append(row.columns, right...)
 			continue
 		}
-		row.columns = s.mergeJoin(row.columns, table.JoinKind, using, right)
+		laterExtends := slices.ContainsFunc(tables[position+1:], func(later *ScopedTable) bool {
+			return later.JoinKind.Nullable.Includes(ast.JoinSideLeft)
+		})
+		row.columns = s.mergeJoin(row.columns, mergeSite{joinKind: table.JoinKind, laterExtends: laterExtends}, using, right)
 	}
 	row.positions = make(map[string][]int, len(row.columns))
 	for index := range row.columns {
@@ -256,12 +267,12 @@ func (s *ScopeChain) joinedRow() *joinedRow {
 // far, merging each named column the two sides share into one.
 //
 // Takes left ([]StarColumn) which holds the row built so far.
-// Takes joinKind (ast.JoinKind) which is the join.
+// Takes site (mergeSite) which is the join and what later joins do to it.
 // Takes using (*ast.JoinUsing) which describes the merge.
 // Takes right ([]StarColumn) which holds the joined relation's columns.
 //
 // Returns []StarColumn which holds the joined row's columns.
-func (s *ScopeChain) mergeJoin(left []StarColumn, joinKind ast.JoinKind, using *ast.JoinUsing, right []StarColumn) []StarColumn {
+func (s *ScopeChain) mergeJoin(left []StarColumn, site mergeSite, using *ast.JoinUsing, right []StarColumn) []StarColumn {
 	names := using.Columns
 	if using.Natural {
 		names = s.commonColumnNames(left, right)
@@ -276,7 +287,7 @@ func (s *ScopeChain) mergeJoin(left []StarColumn, joinKind ast.JoinKind, using *
 		if leftIndex < 0 || rightIndex < 0 {
 			continue
 		}
-		column := mergedColumn(left[leftIndex], right[rightIndex], joinKind)
+		column := mergedColumn(&left[leftIndex], &right[rightIndex], site)
 		leading = append(leading, column)
 		replaced[leftIndex] = column
 		droppedRight[rightIndex] = true
@@ -339,9 +350,22 @@ func (s *ScopeChain) lastColumnNamed(columns []StarColumn, name string) int {
 	return -1
 }
 
+// ownNullable reports whether a column of a joined row may be NULL before a join made its
+// relation nullable. A merged column keeps the nullability its own merge gave it.
+//
+// Takes column (*StarColumn) which is the column.
+//
+// Returns bool which is true when the column may be NULL of itself.
+func ownNullable(column *StarColumn) bool {
+	if column.merged || column.Table == nil || column.Table.ownColumns == nil || column.index >= len(column.Table.ownColumns) {
+		return column.Column.Nullable
+	}
+	return column.Table.ownColumns[column.index].Nullable
+}
+
 // nullableCopy returns a copy of columns, each nullable.
 //
-// Takes columns ([]ast.ScopedColumn) which are the columns; they are not changed.
+// Takes columns ([]ast.ScopedColumn) which are the columns. They are not changed.
 //
 // Returns []ast.ScopedColumn which holds the nullable copies.
 func nullableCopy(columns []ast.ScopedColumn) []ast.ScopedColumn {
@@ -362,23 +386,43 @@ func catalogueRelation(table *ScopedTable) bool {
 	return table.CatalogueTable != nil && !table.Function
 }
 
+// mergeSite is a USING or NATURAL join as its merged columns see it.
+type mergeSite struct {
+	// joinKind is the join.
+	joinKind ast.JoinKind
+
+	// laterExtends reports a later join that may leave the joined relations without a row,
+	// such as a RIGHT join after them.
+	laterExtends bool
+}
+
 // mergedColumn resolves the shared column of a USING or NATURAL join.
 //
-// It selects the value from the side the join preserves and derives nullability from both
-// sides.
+// An inner join excludes NULL join keys. For a full join, either input's original
+// nullability can make the merged column nullable. A later outer join can make the result
+// nullable again.
 //
-// Takes left (StarColumn) which is the left side's column.
-// Takes right (StarColumn) which is the joined relation's column.
-// Takes joinKind (ast.JoinKind) which is the join.
+// Takes left (*StarColumn) which describes the left input.
+// Takes right (*StarColumn) which describes the joined input.
+// Takes site (mergeSite) which identifies the join and later null extension.
 //
-// Returns StarColumn which is the merged column.
-func mergedColumn(left, right StarColumn, joinKind ast.JoinKind) StarColumn {
+// Returns StarColumn which describes the merged column.
+func mergedColumn(left, right *StarColumn, site mergeSite) StarColumn {
 	column := left.Column
-	column.Nullable = left.Column.Nullable && right.Column.Nullable
 	switch {
-	case joinKind.Nullable.Includes(ast.JoinSideLeft | ast.JoinSideRight):
+	case site.joinKind == ast.JoinInner:
+		column.Nullable = site.laterExtends
+	case site.joinKind.Nullable.Includes(ast.JoinSideLeft | ast.JoinSideRight):
+		column.Nullable = site.laterExtends || ownNullable(left) || ownNullable(right)
+	default:
+		column.Nullable = left.Column.Nullable && right.Column.Nullable
+	}
+	switch {
+	case site.joinKind.Nullable.Includes(ast.JoinSideLeft | ast.JoinSideRight):
+		column.Origin = sqlmodel.ColumnOrigin{}
 		return StarColumn{Table: nil, Column: column, index: 0, merged: true}
-	case joinKind.Nullable.Includes(ast.JoinSideLeft):
+	case site.joinKind.Nullable.Includes(ast.JoinSideLeft):
+		column.Origin = right.Column.Origin
 		return StarColumn{Table: right.Table, Column: column, index: 0, merged: true}
 	default:
 		return StarColumn{Table: left.Table, Column: column, index: 0, merged: true}

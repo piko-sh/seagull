@@ -37,59 +37,9 @@ func main() {
 	defer conn.Close()
 
 	ctx := context.Background()
-	_, err = conn.ExecContext(ctx, `CREATE TABLE users (
-		id INTEGER PRIMARY KEY,
-		name TEXT NOT NULL,
-		email TEXT NOT NULL
-	)`)
+	err = applyCaseMigrations(ctx, conn)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "migration 001:", err)
-		os.Exit(1)
-	}
-
-	_, err = conn.ExecContext(ctx, `ALTER TABLE users ADD COLUMN role TEXT NOT NULL DEFAULT 'user'`)
-	if err != nil {
-		fmt.Fprintln(os.Stderr, "migration 002a:", err)
-		os.Exit(1)
-	}
-
-	_, err = conn.ExecContext(ctx, `ALTER TABLE users ADD COLUMN created_at TEXT NOT NULL DEFAULT '2025-01-01'`)
-	if err != nil {
-		fmt.Fprintln(os.Stderr, "migration 002b:", err)
-		os.Exit(1)
-	}
-
-	_, err = conn.ExecContext(ctx, `CREATE INDEX idx_users_email ON users (email)`)
-	if err != nil {
-		fmt.Fprintln(os.Stderr, "migration 003a:", err)
-		os.Exit(1)
-	}
-
-	_, err = conn.ExecContext(ctx, `CREATE INDEX idx_users_role ON users (role)`)
-	if err != nil {
-		fmt.Fprintln(os.Stderr, "migration 003b:", err)
-		os.Exit(1)
-	}
-
-	_, err = conn.ExecContext(ctx, `CREATE TABLE posts (
-		id INTEGER PRIMARY KEY,
-		user_id INTEGER NOT NULL REFERENCES users(id),
-		title TEXT NOT NULL,
-		body TEXT NOT NULL,
-		created_at TEXT NOT NULL DEFAULT '2025-01-01'
-	)`)
-	if err != nil {
-		fmt.Fprintln(os.Stderr, "migration 004:", err)
-		os.Exit(1)
-	}
-
-	_, err = conn.ExecContext(ctx, `CREATE VIEW user_post_counts AS
-		SELECT u.id, u.name, u.role, COUNT(p.id) AS post_count
-		FROM users u
-		LEFT JOIN posts p ON p.user_id = u.id
-		GROUP BY u.id`)
-	if err != nil {
-		fmt.Fprintln(os.Stderr, "migration 005:", err)
 		os.Exit(1)
 	}
 

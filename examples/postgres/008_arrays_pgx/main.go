@@ -17,8 +17,8 @@
 // strip others of their rights and dignity.
 
 // Command 008_arrays_pgx applies its migrations to a PostgreSQL database through a
-// pgxpool pool, then runs the example in example.go: fishing voyages are logged with
-// array columns, read back as Go slices and searched with ANY.
+// pgxpool pool, then runs the example in example.go. It logs fishing voyages with array
+// columns, reads them back as Go slices and searches them with ANY.
 //
 // Run it with `go run . -dsn postgres://user:password@localhost:5432/example`, or set
 // DATABASE_URL instead of passing -dsn. Give it an empty database of its own, as the

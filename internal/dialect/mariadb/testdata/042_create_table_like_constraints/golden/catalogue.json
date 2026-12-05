@@ -1,0 +1,370 @@
+{
+  "Identifiers": {
+    "Insensitive": true,
+    "Unquoted": "none"
+  },
+  "Schemas": {
+    "": {
+      "Tables": {
+        "barges": {
+          "Columns": [
+            {
+              "GeneratedKind": "none",
+              "Name": "id",
+              "Origin": {
+                "Filename": "001_schema.up.sql",
+                "Statement": 2
+              },
+              "SQLType": {
+                "Category": "integer",
+                "EngineName": "int",
+                "Width": 32
+              },
+              "Source": {
+                "Column": "id",
+                "Table": {
+                  "Name": "boats"
+                }
+              }
+            },
+            {
+              "GeneratedKind": "none",
+              "Name": "berth",
+              "Nullable": true,
+              "Origin": {
+                "Filename": "001_schema.up.sql",
+                "Statement": 2
+              },
+              "SQLType": {
+                "Category": "integer",
+                "EngineName": "int",
+                "Width": 32
+              },
+              "Source": {
+                "Column": "berth",
+                "Table": {
+                  "Name": "boats"
+                }
+              }
+            },
+            {
+              "GeneratedKind": "none",
+              "Name": "length",
+              "Nullable": true,
+              "Origin": {
+                "Filename": "001_schema.up.sql",
+                "Statement": 2
+              },
+              "SQLType": {
+                "Category": "integer",
+                "EngineName": "int",
+                "Width": 32
+              },
+              "Source": {
+                "Column": "length",
+                "Table": {
+                  "Name": "boats"
+                }
+              }
+            }
+          ],
+          "Constraints": [
+            {
+              "Columns": [
+                "length"
+              ],
+              "Kind": "check",
+              "Name": "length",
+              "Origin": {
+                "Filename": "001_schema.up.sql",
+                "Statement": 2
+              }
+            }
+          ],
+          "Indexes": [
+            {
+              "Columns": [
+                "berth"
+              ],
+              "Name": "boats_home",
+              "Origin": {
+                "Filename": "001_schema.up.sql",
+                "Statement": 2
+              }
+            }
+          ],
+          "Name": "barges",
+          "Origin": {
+            "Filename": "001_schema.up.sql",
+            "Statement": 2
+          },
+          "PrimaryKey": [
+            "id"
+          ]
+        },
+        "boats": {
+          "Columns": [
+            {
+              "GeneratedKind": "none",
+              "Name": "id",
+              "Origin": {
+                "Filename": "001_schema.up.sql",
+                "Statement": 1
+              },
+              "SQLType": {
+                "Category": "integer",
+                "EngineName": "int",
+                "Width": 32
+              }
+            },
+            {
+              "GeneratedKind": "none",
+              "Name": "berth",
+              "Nullable": true,
+              "Origin": {
+                "Filename": "001_schema.up.sql",
+                "Statement": 1
+              },
+              "SQLType": {
+                "Category": "integer",
+                "EngineName": "int",
+                "Width": 32
+              }
+            },
+            {
+              "GeneratedKind": "none",
+              "Name": "length",
+              "Nullable": true,
+              "Origin": {
+                "Filename": "001_schema.up.sql",
+                "Statement": 1
+              },
+              "SQLType": {
+                "Category": "integer",
+                "EngineName": "int",
+                "Width": 32
+              }
+            }
+          ],
+          "Constraints": [
+            {
+              "Columns": [
+                "length"
+              ],
+              "Kind": "check",
+              "Name": "length",
+              "Origin": {
+                "Filename": "001_schema.up.sql",
+                "Statement": 1
+              }
+            },
+            {
+              "Kind": "check",
+              "Name": "aa_length",
+              "Origin": {
+                "Filename": "001_schema.up.sql",
+                "Statement": 1
+              }
+            },
+            {
+              "Kind": "check",
+              "Name": "CONSTRAINT_1",
+              "Origin": {
+                "Filename": "001_schema.up.sql",
+                "Statement": 1
+              }
+            },
+            {
+              "Columns": [
+                "berth"
+              ],
+              "ForeignColumns": [
+                "id"
+              ],
+              "ForeignTable": "harbours",
+              "Kind": "foreign-key",
+              "Name": "1",
+              "Origin": {
+                "Filename": "001_schema.up.sql",
+                "Statement": 1
+              }
+            },
+            {
+              "Columns": [
+                "berth"
+              ],
+              "ForeignColumns": [
+                "id"
+              ],
+              "ForeignTable": "harbours",
+              "Kind": "foreign-key",
+              "Name": "boats_home",
+              "Origin": {
+                "Filename": "001_schema.up.sql",
+                "Statement": 1
+              }
+            }
+          ],
+          "Indexes": [
+            {
+              "Columns": [
+                "berth"
+              ],
+              "Name": "boats_home",
+              "Origin": {
+                "Filename": "001_schema.up.sql",
+                "Statement": 1
+              }
+            }
+          ],
+          "Name": "boats",
+          "Origin": {
+            "Filename": "001_schema.up.sql",
+            "Statement": 1
+          },
+          "PrimaryKey": [
+            "id"
+          ]
+        },
+        "harbours": {
+          "Columns": [
+            {
+              "GeneratedKind": "none",
+              "Name": "id",
+              "Origin": {
+                "Filename": "001_schema.up.sql"
+              },
+              "SQLType": {
+                "Category": "integer",
+                "EngineName": "int",
+                "Width": 32
+              }
+            }
+          ],
+          "Name": "harbours",
+          "Origin": {
+            "Filename": "001_schema.up.sql"
+          },
+          "PrimaryKey": [
+            "id"
+          ]
+        },
+        "tugs": {
+          "Columns": [
+            {
+              "GeneratedKind": "none",
+              "Name": "id",
+              "Origin": {
+                "Filename": "001_schema.up.sql",
+                "Statement": 5
+              },
+              "SQLType": {
+                "Category": "integer",
+                "EngineName": "int",
+                "Width": 32
+              },
+              "Source": {
+                "Column": "id",
+                "Table": {
+                  "Name": "boats"
+                }
+              }
+            },
+            {
+              "GeneratedKind": "none",
+              "Name": "berth",
+              "Nullable": true,
+              "Origin": {
+                "Filename": "001_schema.up.sql",
+                "Statement": 5
+              },
+              "SQLType": {
+                "Category": "integer",
+                "EngineName": "int",
+                "Width": 32
+              },
+              "Source": {
+                "Column": "berth",
+                "Table": {
+                  "Name": "boats"
+                }
+              }
+            },
+            {
+              "GeneratedKind": "none",
+              "Name": "length",
+              "Nullable": true,
+              "Origin": {
+                "Filename": "001_schema.up.sql",
+                "Statement": 5
+              },
+              "SQLType": {
+                "Category": "integer",
+                "EngineName": "int",
+                "Width": 32
+              },
+              "Source": {
+                "Column": "length",
+                "Table": {
+                  "Name": "boats"
+                }
+              }
+            }
+          ],
+          "Constraints": [
+            {
+              "Columns": [
+                "length"
+              ],
+              "Kind": "check",
+              "Name": "length",
+              "Origin": {
+                "Filename": "001_schema.up.sql",
+                "Statement": 5
+              }
+            },
+            {
+              "Kind": "check",
+              "Name": "aa_length",
+              "Origin": {
+                "Filename": "001_schema.up.sql",
+                "Statement": 5
+              }
+            },
+            {
+              "Kind": "check",
+              "Name": "CONSTRAINT_1",
+              "Origin": {
+                "Filename": "001_schema.up.sql",
+                "Statement": 5
+              }
+            }
+          ],
+          "Indexes": [
+            {
+              "Columns": [
+                "berth"
+              ],
+              "Name": "boats_home",
+              "Origin": {
+                "Filename": "001_schema.up.sql",
+                "Statement": 5
+              }
+            }
+          ],
+          "Name": "tugs",
+          "Origin": {
+            "Filename": "001_schema.up.sql",
+            "Statement": 5
+          },
+          "PrimaryKey": [
+            "id"
+          ]
+        }
+      }
+    }
+  },
+  "SearchPath": [
+    ""
+  ]
+}

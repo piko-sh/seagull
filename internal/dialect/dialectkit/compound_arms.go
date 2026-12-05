@@ -72,8 +72,8 @@ type ArmMark struct {
 	predicateSubqueries int
 }
 
-// ArmExtent is the part of what a parser gathered that one arm of a compound query holds:
-// what it gathered between the arm's start and its end.
+// ArmExtent is the part of what a parser gathered that one arm of a compound query holds,
+// which is what it gathered between the arm's start and its end.
 type ArmExtent struct {
 	// Start is the mark taken when the arm started.
 	Start ArmMark
@@ -91,7 +91,7 @@ type ArmExtent struct {
 // the other arms, such as in its own FROM clause or in an ORDER BY after the last arm.
 // Each other arm is given its read-only flag and argument names.
 //
-// The extents are checked before anything changes: each arm must start no later than it
+// The extents are checked before anything changes. Each arm must start no later than it
 // ends, end within what was gathered, and start no earlier than the arm before it ends.
 // Extents that do not fit leave the analysis unchanged.
 //
@@ -139,9 +139,9 @@ func armMarkCounts(mark ArmMark) [gatheredLists]int {
 	return [gatheredLists]int{mark.parameters, mark.derivedTables, mark.tableFunctions, mark.predicateSubqueries}
 }
 
-// checkArmExtents reports extents that do not fit what was gathered: a count below zero
-// or past the end of its list, an arm that ends before it starts, or an arm that starts
-// before the one before it ends.
+// checkArmExtents reports extents that do not fit what was gathered, such as a count
+// below zero or past the end of its list, an arm that ends before it starts, or an arm
+// that starts before the one before it ends.
 //
 // Takes total (ArmMark) which holds how much was gathered in all.
 // Takes extents ([]ArmExtent) which holds the part each arm gathered, in order.

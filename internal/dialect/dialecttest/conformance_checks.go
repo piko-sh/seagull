@@ -189,10 +189,10 @@ func checkUnterminatedBlockComment(ctx context.Context, _ checkEnvironment, fixt
 	return passed
 }
 
-// checkInfoIsValid checks that Info describes the dialect completely: a name, a family, a
-// line comment prefix with no whitespace, a non-empty expression set, the placeholder
-// forms, the identifier quote, and the SQL the generated code writes itself, which
-// generatedSyntaxProblems checks.
+// checkInfoIsValid checks that Info describes the dialect completely, with a name, a
+// family, a line comment prefix with no whitespace, a non-empty expression set, the
+// placeholder forms, the identifier quote, and the SQL the generated code writes itself,
+// which generatedSyntaxProblems checks.
 //
 // Takes fixture (*Fixture) which supplies the dialect.
 //
@@ -310,6 +310,61 @@ func checkTrailingTokens(ctx context.Context, _ checkEnvironment, fixture *Fixtu
 	return passed
 }
 
+// ddlIfRefusals are statements every engine refuses after the base migration, each with
+// what the refusal guards against.
+var ddlIfRefusals = []struct{ statement, reason string }{
+	{statement: "DROP TABLE IF items;", reason: "IF without EXISTS, which an engine reads as a syntax error, not as a table named IF"},
+	{statement: "CREATE TABLE IF EXISTS items_again (id INTEGER);", reason: "IF EXISTS where only IF NOT EXISTS is allowed"},
+}
+
+// checkDDLIfWithoutExists checks that a DROP or CREATE whose IF is not followed by EXISTS
+// or NOT EXISTS is an error, as every engine refuses it.
+//
+// Takes fixture (*Fixture) which supplies the dialect and its SQL.
+//
+// Returns checkOutcome which holds any problem found.
+func checkDDLIfWithoutExists(ctx context.Context, _ checkEnvironment, fixture *Fixture) checkOutcome {
+	for _, refusal := range ddlIfRefusals {
+		if outcome := expectMigrationRefused(ctx, fixture, refusal.statement, refusal.reason); len(outcome.Problems) > 0 {
+			return outcome
+		}
+	}
+	return passed
+}
+
+// checkDDLTrailingTokens checks that tokens left over after a complete DDL statement are
+// an error, so DROP TABLE items bogus does not drop items and carry on.
+//
+// Takes fixture (*Fixture) which supplies the dialect and its SQL.
+//
+// Returns checkOutcome which holds any problem found.
+func checkDDLTrailingTokens(ctx context.Context, _ checkEnvironment, fixture *Fixture) checkOutcome {
+	return expectMigrationRefused(ctx, fixture, "DROP TABLE items bogus;", "tokens after a complete DDL statement")
+}
+
+// expectMigrationRefused replays the base migration followed by one statement and expects
+// an error diagnostic on the migration.
+//
+// Takes fixture (*Fixture) which supplies the dialect and its base migration.
+// Takes statement (string) which is the statement the engine refuses.
+// Takes reason (string) which says what the refusal guards against.
+//
+// Returns checkOutcome which holds any problem found.
+func expectMigrationRefused(ctx context.Context, fixture *Fixture, statement, reason string) checkOutcome {
+	migration := fixture.BaseMigration + "\n" + statement + "\n"
+	_, result, err := runGenerate(ctx, fixture.NewDialect(),
+		map[string]string{conformanceItemsMigration: migration},
+		map[string]string{"get_item.sql": fixture.ParamQuery})
+	if err != nil {
+		return failed(generationFatalFormat, err)
+	}
+	if !hasErrorDiagnostic(result, conformanceItemsMigration) {
+		return failed("the migration statement %q must produce an error diagnostic (%s), got %s",
+			statement, reason, formatDiagnostics(result.Diagnostics))
+	}
+	return passed
+}
+
 // checkByteOrderMarkMigration checks that a migration starting with a byte order mark
 // reads like any other.
 //
@@ -368,7 +423,7 @@ func hasDiagnostic(result *app.Result, filename, code string) bool {
 }
 
 // hasErrorDiagnostic reports whether the run produced an error diagnostic in a file whose
-// name ends with filename; an empty filename matches every file.
+// name ends with filename, and an empty filename matches every file.
 //
 // Takes result (*app.Result) which holds the run's diagnostics.
 // Takes filename (string) which is the file name suffix to match.
@@ -415,17 +470,19 @@ func formatDiagnostics(diagnostics []diag.SourceError) string {
 // Returns *sqlmodel.Catalogue which is the catalogue.
 func emptyCatalogue() *sqlmodel.Catalogue {
 	return &sqlmodel.Catalogue{
-		Schemas:       map[string]*sqlmodel.Schema{},
-		Extensions:    map[string]struct{}{},
-		DefaultSchema: "",
-		SearchPath:    nil,
-		Identifiers:   sqlmodel.IdentifierCase{Unquoted: sqlmodel.IdentifierFoldingNone, Insensitive: false},
+		TypeDeclarations:  nil,
+		FieldDeclarations: nil,
+		Schemas:           map[string]*sqlmodel.Schema{},
+		Extensions:        map[string]struct{}{},
+		DefaultSchema:     "",
+		SearchPath:        nil,
+		Identifiers:       sqlmodel.IdentifierCase{Unquoted: sqlmodel.IdentifierFoldingNone, Insensitive: false},
 	}
 }
 
 // stoppedByCancellation reports whether an error is the one a dialect returns when the
-// conformance check cancels its context: the cancellation's cause, as context.Cause gives
-// it, or the context's own error.
+// conformance check cancels its context, either the cancellation's cause, as
+// context.Cause gives it, or the context's own error.
 //
 // Takes err (error) which the dialect returned.
 //

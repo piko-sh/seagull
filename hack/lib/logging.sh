@@ -18,6 +18,9 @@
 # strip others of their rights and dignity.
 
 # hack/lib/logging.sh - Standardised logging utilities for seagull scripts
+#
+# This file should be sourced, not executed directly.
+# All functions are namespaced with seagull::log::
 
 # Prevent double-sourcing
 if [[ -n "${_SEAGULL_LOGGING_LOADED:-}" ]]; then

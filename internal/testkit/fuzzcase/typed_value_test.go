@@ -90,12 +90,12 @@ func TestTypedBindingsRetainNativeBoundaries(t *testing.T) {
 	text.Text = "\\\t\n\r\x00'船"
 	bound, err := text.Binding("clickhouse")
 	require.NoError(t, err)
-	require.Equal(t, `\\\t\n\r\0'船`, bound, "incorrect escaped parameter")
+	require.Equal(t, clickHouseParameter(`\\\t\n\r\0'船`), bound, "incorrect escaped parameter")
 	binary := TypedNumber("binary", "", 0)
 	binary.Bytes = []byte{'\\', 0, 255}
 	bound, err = binary.Binding("clickhouse")
 	require.NoError(t, err)
-	require.Equal(t, "\\\\\\0\xff", bound, "binary parameter lost bytes")
+	require.Equal(t, clickHouseParameter("\\\\\\0\xff"), bound, "binary parameter lost bytes")
 	wide := TypedNumber("unsigned", "18446744073709551615", 0)
 	for _, engine := range []string{"duckdb", "postgres", "cockroachdb", "timescaledb"} {
 		bound, err = wide.Binding(engine)

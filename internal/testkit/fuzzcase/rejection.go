@@ -21,13 +21,17 @@ package fuzzcase
 import (
 	"strconv"
 	"strings"
+
+	"seagull.sh/seagull/internal/testkit/engineprofile"
+
+	"seagull.sh/seagull/internal/testkit/fuzzversions"
 )
 
-// rejectionVersion selects the stable negative structured decoder.
-const rejectionVersion = 128
+// rejectionVersion is the first byte of a deliberately rejected query input.
+const rejectionVersion = fuzzversions.Rejection
 
-// rejectionShapeCount fixes the number of assigned rejection operations.
-const rejectionShapeCount = 6
+// rejectionShapeCount is the number of rejection operations.
+const rejectionShapeCount = 7
 
 const (
 	// rejectionCompound requires matching branch widths.
@@ -44,6 +48,13 @@ const (
 
 	// rejectionRuntimeList forbids runtime list expansion.
 	rejectionRuntimeList
+
+	// rejectionBatchList forbids a list parameter in a batch.
+	rejectionBatchList
+
+	// rejectionChangingRuntime forbids a runtime builder over a statement that changes data
+	// in a CTE.
+	rejectionChangingRuntime
 )
 
 // Rejection holds a deliberately invalid query and its required diagnostic.
@@ -74,7 +85,7 @@ func (m Model) CountWrapped() bool {
 	}
 }
 
-// ownsLimit reports whether the model's query ends in a LIMIT of its own: every read
+// ownsLimit reports whether the model's query ends in a LIMIT of its own. Every read
 // paginates when the first flag is set, except a write and the SETTINGS family.
 //
 // Returns bool which is true for a query with its own LIMIT.
@@ -82,16 +93,16 @@ func (m Model) ownsLimit() bool {
 	if m.Flags&1 == 0 {
 		return false
 	}
-	if m.at(0) == grammarVersion || m.at(0) == valueVersion {
+	if m.at(0) == grammarVersion || m.valueFamily() {
 		return true
 	}
 	_, _, writes := m.body(func(int) string { return "0" })
 	return !writes && m.Shape != shapeSettings
 }
 
-// RejectionSeeds covers every assigned rejection operation.
+// RejectionSeeds covers every rejection operation.
 //
-// Returns [][]byte which retains stable operation numbers across campaigns.
+// Returns [][]byte which holds one input per operation.
 func RejectionSeeds() [][]byte {
 	seeds := make([][]byte, 0, rejectionShapeCount)
 	for shape := range rejectionShapeCount {
@@ -132,8 +143,10 @@ func DecodeRejection(engine string, data []byte) (Rejection, bool) {
 		rejected = Rejection{SQL: strings.Replace(header, "many)", "many, dynamic: impossible)", 1) + query, Code: "Q028"}
 	case rejectionRuntimeList:
 		rejected = rejectionSlice(engine, false)
-	default:
+	case rejectionBatchList:
 		rejected = rejectionSlice(engine, true)
+	default:
+		rejected = rejectionChanging(engine)
 	}
 	return rejected, true
 }
@@ -147,11 +160,11 @@ func DecodeRejection(engine string, data []byte) (Rejection, bool) {
 func rejectionSlice(engine string, batch bool) Rejection {
 	placeholder, anchor := "$1", "$1"
 	switch engine {
-	case engineSQLite:
+	case engineprofile.SQLite:
 		placeholder, anchor = "?1", "?1"
-	case engineMySQL, engineMariaDB:
+	case engineprofile.MySQL, engineprofile.MariaDB:
 		placeholder, anchor = "?", "?1"
-	case engineClickHouse:
+	case engineprofile.ClickHouse:
 		placeholder, anchor = "{ids:Int64}", "{ids:Int64}"
 	}
 	header := "-- sgl.query(FuzzRejected, many, dynamic: runtime)\n"
@@ -160,4 +173,21 @@ func rejectionSlice(engine string, batch bool) Rejection {
 		header, sql, code = "-- sgl.query(FuzzRejected, batch)\n", "INSERT INTO fuzz_items (id, category) VALUES ("+placeholder+", 1);", "Q017"
 	}
 	return Rejection{SQL: header + "-- " + anchor + " as sgl.param(ids, kind: slice)\n" + sql, Code: code}
+}
+
+// rejectionChanging constructs a runtime builder over a CTE that changes data, which
+// every terminal call would run again. Engines without data-changing CTEs get the runtime
+// list rejection instead.
+//
+// Takes engine (string) which selects whether the engine writes data in a CTE.
+//
+// Returns Rejection which requires the data-changing runtime diagnostic.
+func rejectionChanging(engine string) Rejection {
+	switch engine {
+	case engineprofile.Postgres, engineprofile.CockroachDB, engineprofile.TimescaleDB:
+		return Rejection{SQL: "-- sgl.query(FuzzRejected, many, dynamic: runtime)\n" +
+			"WITH changed AS (UPDATE fuzz_items SET category = category RETURNING id) SELECT id FROM changed;", Code: "Q072"}
+	default:
+		return rejectionSlice(engine, false)
+	}
 }

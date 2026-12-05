@@ -53,6 +53,7 @@ func TestJSONSchemaFollowsValidation(t *testing.T) {
 		{name: "max_tokens_per_statement has the parser's ceiling", property: objectAt(t, limits, "max_tokens_per_statement"), key: "maximum", want: float64(dialect_registry.MaxTokensPerStatementCeiling)},
 		{name: "max_type_parse_depth has the deepest type", property: objectAt(t, limits, "max_type_parse_depth"), key: "maximum", want: float64(dialect.MaxTypeDepth)},
 		{name: "a limit is never negative", property: objectAt(t, limits, "max_parse_depth"), key: "minimum", want: float64(0)},
+		{name: "server_version is a release", property: objectAt(t, limits, "server_version"), key: "pattern", want: `^([0-9]{1,9}(\.[0-9]{1,9}){0,2})?$`},
 	}
 
 	for _, testCase := range tests {

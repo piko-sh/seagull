@@ -18,6 +18,8 @@
 
 package fuzzcase
 
+import "seagull.sh/seagull/internal/testkit/engineprofile"
+
 const (
 	// capabilitySupported marks an admitted feature or exact contract.
 	capabilitySupported = "supported"
@@ -28,14 +30,11 @@ const (
 	// capabilityUnsupportedExact marks a feature the engine cannot represent exactly.
 	capabilityUnsupportedExact = "unsupported-exact"
 
-	// capabilityUnclassified marks a family the manifest has no contract for.
-	capabilityUnclassified = "unclassified"
-
 	// typeFeaturePrefix names independent type obligations.
 	typeFeaturePrefix = "type/"
 )
 
-// typedKinds lists the value families in their permanent order.
+// typedKinds lists the value families in the order inputs index them.
 var typedKinds = []string{typedSigned, typedUnsigned, typedDecimal, typedFloat, typedBoolean, typedText, typedBinary,
 	typedDate, typedTimestamp, typedTimestamptz, typedUUID, typedJSON, typedArray}
 
@@ -98,14 +97,14 @@ func typeCapabilities(engine string) []Capability {
 // Returns declaration (string) which names the native column type.
 // Returns conversion (string) which names the native cast type.
 func scenarioType(engine, kind string) (declaration, conversion string) {
-	if engine == engineClickHouse {
+	if engine == engineprofile.ClickHouse {
 		return clickHouseScenarioType(kind)
 	}
 	native := defaultNativeTypes[kind]
 	switch engine {
-	case engineMySQL, engineMariaDB:
+	case engineprofile.MySQL, engineprofile.MariaDB:
 		return mysqlScenarioType(engine, kind)
-	case engineSQLite:
+	case engineprofile.SQLite:
 		switch kind {
 		case typedUnsigned, typedUUID, typedArray, typedTimestamptz:
 			return "", ""
@@ -114,7 +113,7 @@ func scenarioType(engine, kind string) (declaration, conversion string) {
 		case typedDate, typedTimestamp, typedJSON:
 			native = "TEXT"
 		}
-	case engineDuckDB:
+	case engineprofile.DuckDB:
 		switch kind {
 		case typedUnsigned:
 			native = "UBIGINT"
@@ -155,7 +154,7 @@ func mysqlScenarioType(engine, kind string) (declaration, conversion string) {
 	case typedTimestamp:
 		return "DATETIME(6)", "DATETIME(6)"
 	case typedJSON:
-		if engine == engineMariaDB {
+		if engine == engineprofile.MariaDB {
 			return typedJSONType, "CHAR"
 		}
 		return typedJSONType, typedJSONType

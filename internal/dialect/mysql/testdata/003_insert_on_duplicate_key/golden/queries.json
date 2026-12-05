@@ -7,6 +7,12 @@
     "OutputColumns": [
       {
         "Name": "key_name",
+        "Origin": {
+          "Column": "key_name",
+          "Table": {
+            "Name": "settings"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "varchar",
@@ -18,6 +24,12 @@
       },
       {
         "Name": "value",
+        "Origin": {
+          "Column": "value",
+          "Table": {
+            "Name": "settings"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -28,6 +40,12 @@
       },
       {
         "Name": "updated_at",
+        "Origin": {
+          "Column": "updated_at",
+          "Table": {
+            "Name": "settings"
+          }
+        },
         "SQLType": {
           "Category": "temporal",
           "EngineName": "datetime",
@@ -44,6 +62,12 @@
         "Kind": "none",
         "Name": "key_name",
         "Number": 1,
+        "Origin": {
+          "Column": "key_name",
+          "Table": {
+            "Name": "settings"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "varchar",
@@ -73,6 +97,12 @@
         "Kind": "none",
         "Name": "key_name",
         "Number": 1,
+        "Origin": {
+          "Column": "key_name",
+          "Table": {
+            "Name": "settings"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "varchar",
@@ -84,6 +114,12 @@
         "Kind": "none",
         "Name": "value",
         "Number": 2,
+        "Origin": {
+          "Column": "value",
+          "Table": {
+            "Name": "settings"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"

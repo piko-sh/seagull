@@ -24,6 +24,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"seagull.sh/seagull/internal/dialect/dialectkit"
 	"seagull.sh/seagull/internal/dialect/dialecttest"
 	"seagull.sh/seagull/internal/dialect/sqlite/lexical"
 	"seagull.sh/seagull/internal/testkit/lexdiff"
@@ -853,7 +854,9 @@ func TestTokeniserSpansMatchSharedScanner(t *testing.T) {
 		}
 		checked++
 		for _, problem := range dialecttest.CompareTokeniserSpans(lexical.Rules(), file.Content, spanTokens(file.Content, tokens),
-			lexicalRules.Comments.SkipWhitespaceAndComments) {
+			func(input string, position int) (int, error) {
+				return dialectkit.SkipWhitespaceAndComments(lexical.Rules().Comments, input, position)
+			}) {
 			problems = append(problems, file.Path+": "+problem)
 		}
 	}

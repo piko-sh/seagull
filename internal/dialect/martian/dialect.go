@@ -45,7 +45,7 @@ const (
 	// notOperator is Martian's logical negation.
 	notOperator = "NOT"
 
-	// expressionFeatures is the set of expression kinds Martian supports; string
+	// expressionFeatures is the set of expression kinds Martian supports. String
 	// concatenation is absent because Martian has no || operator.
 	expressionFeatures = ast.SQLFeatureBinaryArithmetic |
 		ast.SQLFeatureBinaryComparison |
@@ -54,7 +54,7 @@ const (
 		ast.SQLFeatureLogicalOp
 )
 
-// Dialect is the Martian engine. The zero value is not used; call New.
+// Dialect is the Martian engine. The zero value is not used, so call New.
 type Dialect struct {
 	// functions is the built-in function catalogue.
 	functions *ast.FunctionCatalogue
@@ -74,18 +74,21 @@ var (
 	// castTypes are the Martian types a runtime predicate's column may be converted to.
 	castTypes = []string{typeFlag, typeWhole32, typeWhole64, typeReal64, typeTextual}
 
-	// listSyntax is how Martian writes membership in a caller's list: IN and NOT IN its own
-	// set with no rows for an empty list, and no array parameters.
+	// listSyntax is how Martian writes membership in a caller's list. For an empty list it
+	// uses IN and NOT IN its own set with no rows, and it has no array parameters.
 	listSyntax = dialect.ListSyntax{
 		EmptyMembership: "IN (SELECT NULL WHERE 1 = 0)",
 		EmptyExclusion:  "NOT IN (SELECT NULL WHERE 1 = 0)",
 		ArrayMembership: dialect.Affix{},
 		ArrayExclusion:  dialect.Affix{},
+		JSONMembership:  dialect.Affix{},
+		JSONExclusion:   dialect.Affix{},
+		SliceType:       dialect.Affix{},
 	}
 
-	// paginationSyntax is how Martian writes a row limit and an offset: the offset first,
-	// OFFSET n ROWS, then FETCH NEXT n ROWS ONLY, each of which may stand alone, so a code
-	// generator that writes LIMIT of its own fails on Martian.
+	// paginationSyntax is how Martian writes a row limit and an offset, with the offset
+	// first, OFFSET n ROWS, then FETCH NEXT n ROWS ONLY, each of which may stand alone, so a
+	// code generator that writes LIMIT of its own fails on Martian.
 	paginationSyntax = dialect.PaginationSyntax{
 		Limit:                   dialect.Affix{Before: "FETCH NEXT ", After: " ROWS ONLY"},
 		Offset:                  dialect.Affix{Before: "OFFSET ", After: " ROWS"},
@@ -95,10 +98,10 @@ var (
 		DerivedOrderLimit:       "",
 	}
 
-	// lexicalRules describes how Martian writes SQL text: '...' strings with doubled quotes,
-	// [...] quoted identifiers, -- and non-nesting /* */ comments, @p placeholders and ";"
-	// as the terminator. Martian has no lexical package of its own, so it declares the rules
-	// here.
+	// lexicalRules describes how Martian writes SQL text, which uses '...' strings with
+	// doubled quotes, [...] quoted identifiers, -- and non-nesting /* */ comments, @p
+	// placeholders and ";" as the terminator. Martian has no lexical package of its own, so
+	// it declares the rules here.
 	lexicalRules = sqllex.Rules{
 		ProceduralBlock:       nil,
 		RequiresNoTransaction: nil,
@@ -149,40 +152,55 @@ func New() *Dialect {
 // Returns dialect.Info which holds the dialect's identity, syntax and capabilities.
 func (*Dialect) Info() dialect.Info {
 	return dialect.Info{
-		Comments:                ast.CommentStyle{LinePrefix: lineCommentPrefix},
-		Lexical:                 lexicalRules,
-		Name:                    Name,
-		Family:                  Name,
-		SchemaSearchPath:        []string{searchPath},
-		RowIDAliases:            nil,
-		SystemColumns:           nil,
-		SelectAliases:           ast.ClauseWhere | ast.ClauseOrderBy,
-		SelectAliasOperands:     ast.ClauseWhere,
-		OperatorFeatures:        nil,
-		Placeholders:            dialect.Placeholders{Sigils: []dialect.PlaceholderSigil{placeholder}, Execution: placeholder, Positional: dialect.PlaceholderSigil{}, NamePrefix: ""},
-		Expressions:             expressionFeatures,
-		Identifiers:             sqlmodel.IdentifierCase{Unquoted: sqlmodel.IdentifierFoldingUpper, Insensitive: false},
-		Returning:               0,
-		AsyncMutations:          false,
-		ScalarFunctionsInFrom:   true,
-		UngroupedColumns:        dialect.UngroupedColumnsNullable,
-		ViewsFollowTheirTables:  false,
-		ComputedTemporalAsText:  false,
-		ConstantMembershipLists: false,
-		ColumnLists:             dialect.ColumnListSyntax{ShortCTE: false, SurplusCTE: false, ShortDerived: false, NoDerivedLists: false},
-		ViewsOnRename:           dialect.ViewsFollow,
-		ViewsOnDrop:             dialect.ViewsFollow,
-		IdentifierQuote:         dialect.IdentifierQuote{Open: "[", Close: "]"},
-		Drivers:                 nil,
-		ToJSON:                  "",
-		FloatBits:               dialect.FloatBitsSyntax{Single: "", Double: "", Arrow: ""},
-		TextType:                "",
-		Filters:                 dialect.FilterSyntax{Operators: nil, JSONPathFunctions: nil, Casts: slices.Clone(castForms), CastTypes: slices.Clone(castTypes)},
-		Lists:                   listSyntax,
-		Pagination:              paginationSyntax,
-		Ordering:                dialect.OrderingSyntax{NullsFirstAscending: false, NullsFirstDescending: false, NullsByIsNull: false, DistinctNullsDefaultOnly: false},
-		MaxParameters:           maxParameters,
-		ConstraintNames:         dialect.ConstraintNamesNone,
+		NativeJSONSetting: "",
+		Facts: dialect.Facts{
+			Comments:         ast.CommentStyle{LinePrefix: lineCommentPrefix},
+			Lexical:          lexicalRules,
+			Name:             Name,
+			Family:           Name,
+			OperatorFeatures: nil,
+			Placeholders:     dialect.Placeholders{Sigils: []dialect.PlaceholderSigil{placeholder}, Execution: placeholder, Positional: dialect.PlaceholderSigil{}, NamePrefix: ""},
+			Identifiers:      sqlmodel.IdentifierCase{Unquoted: sqlmodel.IdentifierFoldingUpper, Insensitive: false},
+			Returning:        0,
+			IdentifierQuote:  dialect.IdentifierQuote{Open: "[", Close: "]"},
+			Drivers:          nil,
+			ToJSON:           "",
+			FloatBits:        dialect.FloatBitsSyntax{Single: "", Double: "", Arrow: ""},
+			TextType:         "",
+			Filters:          dialect.FilterSyntax{Operators: nil, JSONPathFunctions: nil, Casts: slices.Clone(castForms), CastTypes: slices.Clone(castTypes)},
+			Lists:            listSyntax,
+			Pagination:       paginationSyntax,
+			Ordering:         dialect.OrderingSyntax{NullsFirstAscending: false, NullsFirstDescending: false, NullsByIsNull: false, DistinctNullsDefaultOnly: false},
+			MaxParameters:    maxParameters,
+		},
+		SchemaSearchPath:             []string{searchPath},
+		RowIDAliases:                 nil,
+		SystemColumns:                nil,
+		SelectAliases:                ast.ClauseWhere | ast.ClauseOrderBy,
+		SelectAliasOperands:          ast.ClauseWhere,
+		Expressions:                  expressionFeatures,
+		AsyncMutations:               false,
+		ScalarFunctionsInFrom:        true,
+		UngroupedColumns:             dialect.UngroupedColumnsNullable,
+		ViewsFollowTheirTables:       false,
+		ComputedTemporalAsText:       false,
+		ColumnLists:                  dialect.ColumnListSyntax{ShortCTE: false, SurplusCTE: false, ShortDerived: false, NoDerivedLists: false},
+		ViewsOnRename:                dialect.ViewsFollow,
+		ViewsOnDrop:                  dialect.ViewsFollow,
+		ServerVersions:               dialect.ServerVersionRange{},
+		ServerVersion:                dialect.ServerVersion{},
+		SchemaRules:                  dialect.UnnamedSchemaRules{},
+		DDL:                          dialect.DDLRules{},
+		QueryTablesKeepNotNull:       false,
+		FunctionOverloads:            false,
+		DuplicateUniqueRefused:       false,
+		SelectAliasesShadowColumns:   false,
+		ForwardSelectAliases:         false,
+		TableNameQualifiers:          false,
+		NullableCorrelatedSubqueries: false,
+		CoalesceTypedUpToNonNullable: false,
+		RecursiveTypeSteps:           0,
+		BareSelectAliases:            0,
 	}
 }
 
@@ -211,10 +229,10 @@ func (*Dialect) ParseStatements(ctx context.Context, sql string) (statements []a
 //
 // Takes parsed (ast.ParsedStatement) which is a statement from ParseStatements.
 //
-// Returns mutation (*ast.CatalogueMutation) which is the mutation, or nil for DML.
+// Returns mutation (*ast.SchemaChange) which is the mutation, or nil for DML.
 // Returns err (error) when the context is done, the statement was parsed by another
 // dialect (wrapping dialect.ErrForeignStatement), or applying it panics.
-func (*Dialect) ApplyDDL(ctx context.Context, parsed ast.ParsedStatement) (mutation *ast.CatalogueMutation, err error) {
+func (*Dialect) ApplyDDL(ctx context.Context, _ dialect.DDLTypeLookup, parsed ast.ParsedStatement) (mutation *ast.SchemaChange, err error) {
 	defer func() { dialectkit.Recover(ctx, "martian: apply DDL", recover(), &mutation, &err) }()
 
 	if cause := context.Cause(ctx); cause != nil {
@@ -291,7 +309,7 @@ func (*Dialect) NormaliseTypeName(name string, modifiers ...int) sqlmodel.SQLTyp
 //
 // Returns sqlmodel.SQLType which is the promoted type.
 func (*Dialect) PromoteType(left sqlmodel.SQLType, right sqlmodel.SQLType) sqlmodel.SQLType {
-	return promoteType(left, right)
+	return dialectkit.Promote(left, right, promotionLadder...)
 }
 
 // CanImplicitCast reports whether Martian widens one type to another without a cast.
@@ -311,8 +329,9 @@ func (*Dialect) CoreTypes() dialect.CoreTypes {
 	return coreTypes
 }
 
-// BinaryResult leaves every Martian binary operator to the structural default: its
-// arithmetic promotes its operands and its comparisons are typed by the analyser.
+// BinaryResult leaves every Martian binary operator to the structural default, under
+// which its arithmetic promotes its operands and its comparisons are typed by the
+// analyser.
 //
 // Returns sqlmodel.SQLType which is unset.
 // Returns sqlmodel.FunctionNullableBehaviour which is unset.
@@ -350,7 +369,7 @@ func (*Dialect) BuiltinTypes() *ast.TypeCatalogue {
 	return typeCatalogue()
 }
 
-// TableValuedFunctionColumns returns nil: Martian has no table-valued functions.
+// TableValuedFunctionColumns returns nil because Martian has no table-valued functions.
 //
 // Returns []ast.ScopedColumn which is always nil.
 func (*Dialect) TableValuedFunctionColumns(_ string) []ast.ScopedColumn {
@@ -372,8 +391,8 @@ func martianStatement(parsed ast.ParsedStatement) (*statement, error) {
 	return raw, nil
 }
 
-// builtinFunctions builds Martian's function catalogue: CONCAT, LENGTH, UPPER, NOW and
-// COUNT.
+// builtinFunctions builds Martian's function catalogue, which holds CONCAT, LENGTH,
+// UPPER, NOW and COUNT.
 //
 // Returns *ast.FunctionCatalogue which holds the signatures.
 func builtinFunctions() *ast.FunctionCatalogue {

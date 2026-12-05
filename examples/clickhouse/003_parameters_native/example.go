@@ -28,14 +28,14 @@ import (
 
 // run fills a ferry timetable, searches it two ways and books seats, over a native
 // clickhouse-go connection. A ClickHouse placeholder carries its own name and type, as in
-// {origin:String}, so each Params field is named after the placeholder and typed from it:
-// String gives string, Int32 int32 and UInt64 uint64. A query with two or more parameters
-// takes a Params struct:
+// {origin:String}, so each Params field is named after the placeholder and typed from it,
+// where String gives string, Int32 int32 and UInt64 uint64. A query with two or more
+// parameters takes a Params struct:
 //
 //   - AddSailing and FindSailings name their fields ID, Origin, Destination, Departs and
-//     SeatsFree from {id:UInt64}, {origin:String} and the rest;
+//     SeatsFree from {id:UInt64}, {origin:String} and the rest.
 //   - SailingsDeparting compares departs twice, so it names the two bounds itself with
-//     {earliest:String} and {latest:String}, and needs no binding line;
+//     {earliest:String} and {latest:String}, and needs no binding line.
 //   - BookSeats uses {seats:Int32} twice, but it is one field, bound once.
 //
 // Seagull sends each placeholder as p_<name>, as in {p_seats:Int32}, so a parameter may
@@ -90,7 +90,7 @@ func run(ctx context.Context, connection store.DBTX, output io.Writer) error {
 		fmt.Fprintf(output, "  sailing %d at %s, %s to %s\n", sailing.ID, sailing.Departs, sailing.Origin, sailing.Destination)
 	}
 
-	// The same booking twice: the first takes 3 of the 4 free seats, so the second changes
+	// The same booking twice. The first takes 3 of the 4 free seats, so the second changes
 	// nothing because seats_free >= {seats:Int32} is now false.
 	booking := store.BookSeatsParams{Seats: 3, SailingID: 3}
 	for range 2 {

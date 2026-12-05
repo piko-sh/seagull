@@ -42,14 +42,18 @@ func (queries *Queries) ListTasks(ctx context.Context) ([]ListTasksRow, error) {
 	defer rows.Close()
 	var results []ListTasksRow
 	if rows.Next() {
-		var row ListTasksRow
-		scanArgs := []any{&row.ID, &row.Title, &row.Completed}
+		scanned := &struct {
+			row     ListTasksRow
+			targets [3]any
+		}{}
+		row := &scanned.row
+		scanned.targets = [3]any{&row.ID, &row.Title, &row.Completed}
 		for more := true; more; more = rows.Next() {
-			row = ListTasksRow{}
-			if err := rows.Scan(scanArgs...); err != nil {
+			*row = ListTasksRow{}
+			if err := rows.Scan(scanned.targets[:]...); err != nil {
 				return nil, err
 			}
-			results = append(results, row)
+			results = append(results, *row)
 		}
 	}
 	if err := rows.Err(); err != nil {

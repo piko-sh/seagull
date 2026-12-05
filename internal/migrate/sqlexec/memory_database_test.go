@@ -352,7 +352,7 @@ func (database *memoryDatabase) clearDirty(arguments []driver.NamedValue) (drive
 
 func (database *memoryDatabase) query(ctx context.Context, session int64, query string, arguments []driver.NamedValue) (driver.Rows, error) {
 	database.record(query)
-	if query == postgresEngine().currentSchemaSQL {
+	if query == Postgres().engine.currentSchemaSQL {
 		return &memoryRows{columns: []string{"current_schema"}, values: [][]driver.Value{{memorySchema}}}, nil
 	}
 	query = strings.ReplaceAll(query, memorySchemaQualifier, "")
@@ -397,13 +397,13 @@ func (database *memoryDatabase) query(ctx context.Context, session int64, query 
 }
 
 func (database *memoryDatabase) historyRows() driver.Rows {
-	rows := &memoryRows{columns: []string{"version", "name", "checksum", "applied_at", "duration_ms", "down_checksum", "last_statement", "dirty"}}
+	rows := &memoryRows{columns: historyColumns}
 	for version := int64(1); version <= int64(len(database.history))+64; version++ {
 		row, exists := database.history[version]
 		if !exists {
 			continue
 		}
-		rows.values = append(rows.values, []driver.Value{version, row.name, row.checksum, time.Unix(0, 0).UTC(), int64(1), nil, nil, row.dirty})
+		rows.values = append(rows.values, []driver.Value{version, row.name, row.checksum, time.Unix(0, 0).UTC(), int64(1), nil, nil, row.dirty, nil, nil, nil})
 	}
 	return rows
 }

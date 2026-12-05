@@ -106,6 +106,13 @@
                 "Category": "integer",
                 "EngineName": "int8",
                 "Width": 64
+              },
+              "Source": {
+                "Column": "community_id",
+                "Table": {
+                  "Name": "members",
+                  "Schema": "public"
+                }
               }
             },
             {
@@ -119,6 +126,13 @@
                 "Category": "integer",
                 "EngineName": "int8",
                 "Width": 64
+              },
+              "Source": {
+                "Column": "user_id",
+                "Table": {
+                  "Name": "members",
+                  "Schema": "public"
+                }
               }
             },
             {
@@ -136,6 +150,13 @@
                   "admin"
                 ],
                 "Schema": "public"
+              },
+              "Source": {
+                "Column": "role",
+                "Table": {
+                  "Name": "members",
+                  "Schema": "public"
+                }
               }
             }
           ],

@@ -23,10 +23,10 @@ import (
 )
 
 const (
-	// SQLFeaturesBase is the set of expression features supported by most SQL dialects:
-	// arithmetic, comparisons, string concat, CASE, IS NULL, IN, BETWEEN, logical ops, unary
-	// ops, and pattern matching. Dialects compose this baseline with their own additions or
-	// removals.
+	// SQLFeaturesBase is the set of expression features supported by most SQL dialects,
+	// covering arithmetic, comparisons, string concat, CASE, IS NULL, IN, BETWEEN, logical
+	// ops, unary ops, and pattern matching. Dialects compose this baseline with their own
+	// additions or removals.
 	SQLFeaturesBase = SQLFeatureBinaryArithmetic |
 		SQLFeatureBinaryComparison |
 		SQLFeatureStringConcat |
@@ -173,8 +173,8 @@ func RequiredFeature(expression Expression, operatorFeatures map[string]Expressi
 	}
 }
 
-// operatorFeature returns the feature an operator needs: the one listed for it, or the
-// given default.
+// operatorFeature returns the feature an operator needs, either the one listed for it or
+// the given default.
 //
 // Takes operatorFeatures (map[string]ExpressionFeature) which lists the operators that
 // need a feature of their own.

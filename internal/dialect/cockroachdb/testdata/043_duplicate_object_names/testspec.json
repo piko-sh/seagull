@@ -1,0 +1,48 @@
+{
+  "description": "CockroachDB, like PostgreSQL, refuses a second view, sequence or type of a name, a domain under a type's name, a table under a view's name, a view under a table's, and a function of the same argument types, without OR REPLACE. OR REPLACE replaces a view or a function, and other argument types add an overload.",
+  "expectedDiagnosticCount": 7,
+  "diagnostics": [
+    {
+      "code": "Q067",
+      "severity": "error",
+      "filename": "001_schema.up.sql",
+      "onLine": 3
+    },
+    {
+      "code": "Q067",
+      "severity": "error",
+      "filename": "001_schema.up.sql",
+      "onLine": 5
+    },
+    {
+      "code": "Q067",
+      "severity": "error",
+      "filename": "001_schema.up.sql",
+      "onLine": 6
+    },
+    {
+      "code": "Q067",
+      "severity": "error",
+      "filename": "001_schema.up.sql",
+      "onLine": 8
+    },
+    {
+      "code": "Q067",
+      "severity": "error",
+      "filename": "001_schema.up.sql",
+      "onLine": 10
+    },
+    {
+      "code": "Q067",
+      "severity": "error",
+      "filename": "001_schema.up.sql",
+      "onLine": 11
+    },
+    {
+      "code": "Q067",
+      "severity": "error",
+      "filename": "001_schema.up.sql",
+      "onLine": 13
+    }
+  ]
+}

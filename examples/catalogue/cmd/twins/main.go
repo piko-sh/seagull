@@ -16,10 +16,12 @@
 // oppression. We built this to empower people, not to enable those who would
 // strip others of their rights and dignity.
 
-// Command twins checks every cell concepts.yaml marks equivalent: the twin variant is
-// copied to a temporary directory, its sgl.yaml is switched to the cell's dialect, and
-// the given sgl's generate --check must find the committed code current there. It exits 1
-// and lists the cells whose generated code differs:
+// Command twins checks every cell concepts.yaml marks equivalent by copying the twin
+// variant to a temporary directory and switching its sgl.yaml to the cell's dialect,
+// where the given sgl's generate --check must find the committed code current.
+//
+// It exits 1 and lists the cells whose generated code differs. The command line has this
+// form.
 //
 //	go run ./cmd/twins -examples .. -sgl /path/to/sgl
 //
@@ -63,7 +65,7 @@ func main() {
 // Takes stderr (io.Writer) which receives usage and errors.
 // Takes runner (catalogue.CommandRunner) which runs each sgl.
 //
-// Returns int which is the exit status: 0 when every cell holds, 1 when one differs or
+// Returns int which is the exit status, 0 when every cell holds, 1 when one differs or
 // the check cannot run, 2 for a command line that cannot be used.
 func run(ctx context.Context, arguments []string, stdout, stderr io.Writer, runner catalogue.CommandRunner) int {
 	flags := flag.NewFlagSet("twins", flag.ContinueOnError)

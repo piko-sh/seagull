@@ -8,6 +8,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "quotes",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int8",
@@ -19,6 +26,13 @@
       },
       {
         "Name": "price",
+        "Origin": {
+          "Column": "price",
+          "Table": {
+            "Name": "quotes",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int4",
@@ -30,6 +44,13 @@
       },
       {
         "Name": "quote_date",
+        "Origin": {
+          "Column": "quote_date",
+          "Table": {
+            "Name": "quotes",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "temporal",
           "EngineName": "timestamptz",
@@ -74,6 +95,10 @@
         0
       ]
     },
+    "RowShape": {
+      "LimitParameter": 1,
+      "PicksRows": true
+    },
     "SQL": "-- sgl.query(name: SortableQuotes, command: many)\n-- sgl.sortable(order_by, [id, price, quote_date])\nSELECT id, price, quote_date FROM quotes WHERE deleted_at IS NULL ORDER BY date_trunc('day', quote_date) DESC, id LIMIT $1;",
     "Template": "SELECT ⟨c0:id⟩, ⟨c1:price⟩, ⟨c2:quote_date⟩ FROM quotes WHERE ⟨where:deleted_at IS NULL⟩ ⟨order:ORDER BY date_trunc('day', quote_date) DESC, id⟩ ⟨pagination:LIMIT ⟨p0⟩⟩;⟨arguments p0⟩"
   },
@@ -112,7 +137,7 @@
       }
     ],
     "Command": "many",
-    "CountTemplate": "SELECT COUNT(*) FROM (SELECT ⟨c0:id⟩, ⟨c1:price⟩, ⟨c2:quote_date⟩\\nFROM quotes\\nORDER BY date_trunc('day', quote_date) DESC, id\\nLIMIT 10) AS result_rows⟨where⟩",
+    "CountTemplate": "SELECT COUNT(*) FROM ⟨wrap AS result_rows:SELECT ⟨c0:id⟩, ⟨c1:price⟩, ⟨c2:quote_date⟩\\nFROM quotes\\nORDER BY date_trunc('day', quote_date) DESC, id\\nLIMIT 10⟩⟨where⟩",
     "DynamicRuntime": true,
     "Filename": "dynamic.sql",
     "Line": 5,
@@ -120,6 +145,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "quotes",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int8",
@@ -131,6 +163,13 @@
       },
       {
         "Name": "price",
+        "Origin": {
+          "Column": "price",
+          "Table": {
+            "Name": "quotes",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int4",
@@ -142,6 +181,13 @@
       },
       {
         "Name": "quote_date",
+        "Origin": {
+          "Column": "quote_date",
+          "Table": {
+            "Name": "quotes",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "temporal",
           "EngineName": "timestamptz",
@@ -160,8 +206,12 @@
         0
       ]
     },
+    "RowShape": {
+      "LiteralLimit": 10,
+      "PicksRows": true
+    },
     "SQL": "-- sgl.query(name: SearchQuotes, command: many, dynamic: runtime)\nSELECT id, price, quote_date\nFROM quotes\nORDER BY date_trunc('day', quote_date) DESC, id\nLIMIT 10;",
-    "Template": "SELECT * FROM (SELECT ⟨c0:id⟩, ⟨c1:price⟩, ⟨c2:quote_date⟩\\nFROM quotes\\nORDER BY date_trunc('day', quote_date) DESC, id\\nLIMIT 10) AS result_rows⟨where⟩⟨order⟩⟨pagination⟩;"
+    "Template": "SELECT * FROM ⟨wrap AS result_rows:SELECT ⟨c0:id⟩, ⟨c1:price⟩, ⟨c2:quote_date⟩\\nFROM quotes\\nORDER BY date_trunc('day', quote_date) DESC, id\\nLIMIT 10⟩⟨where⟩⟨order⟩⟨pagination⟩;"
   },
   {
     "AllowedColumns": [
@@ -178,16 +228,23 @@
       }
     ],
     "Command": "many",
-    "CountTemplate": "SELECT COUNT(*) FROM (SELECT ⟨c0:id⟩, ⟨c1 aliased:unnest(tags)⟩ AS tag FROM quotes) sub",
+    "CountTemplate": "SELECT COUNT(*) FROM ⟨wrap sub:SELECT ⟨c0:id⟩, ⟨c1 aliased:unnest(tags)⟩ AS tag FROM quotes⟩",
     "DynamicRuntime": true,
     "Filename": "dynamic.sql",
-    "FilteredCountTemplate": "SELECT COUNT(*) FROM (SELECT ⟨c0:id⟩, ⟨c1 aliased:unnest(tags)⟩ AS tag FROM quotes ORDER BY id) AS result_rows⟨where⟩",
-    "FilteredTemplate": "SELECT * FROM (SELECT ⟨c0:id⟩, ⟨c1 aliased:unnest(tags)⟩ AS tag FROM quotes ORDER BY id) AS result_rows⟨where⟩⟨order⟩⟨pagination⟩;",
+    "FilteredCountTemplate": "SELECT COUNT(*) FROM ⟨wrap AS result_rows:SELECT ⟨c0:id⟩, ⟨c1 aliased:unnest(tags)⟩ AS tag FROM quotes ORDER BY id⟩⟨where⟩",
+    "FilteredTemplate": "SELECT * FROM ⟨wrap AS result_rows:SELECT ⟨c0:id⟩, ⟨c1 aliased:unnest(tags)⟩ AS tag FROM quotes ORDER BY id⟩⟨where⟩⟨order⟩⟨pagination⟩;",
     "Line": 11,
     "Name": "SearchTags",
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "quotes",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int8",
@@ -212,6 +269,9 @@
         0
       ]
     },
+    "RowShape": {
+      "ItemsShapeRows": true
+    },
     "SQL": "-- sgl.query(name: SearchTags, command: many, dynamic: runtime)\nSELECT id, unnest(tags) AS tag FROM quotes ORDER BY id;",
     "Template": "SELECT ⟨c0:id⟩, ⟨c1 aliased:unnest(tags)⟩ AS tag FROM quotes ⟨order:ORDER BY id⟩⟨pagination⟩;"
   },
@@ -229,7 +289,7 @@
       }
     ],
     "Command": "many",
-    "CountTemplate": "SELECT COUNT(*) FROM (SELECT ⟨c0:id⟩ FROM quotes ORDER BY unnest(tags) LIMIT 10) AS result_rows⟨where⟩",
+    "CountTemplate": "SELECT COUNT(*) FROM ⟨wrap AS result_rows:SELECT ⟨c0:id⟩ FROM quotes ORDER BY unnest(tags) LIMIT 10⟩⟨where⟩",
     "DynamicRuntime": true,
     "Filename": "dynamic.sql",
     "Line": 14,
@@ -237,6 +297,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "quotes",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int8",
@@ -249,8 +316,13 @@
     ],
     "ReadOnly": true,
     "ReadsResultRows": true,
+    "RowShape": {
+      "LiteralLimit": 10,
+      "OrderAddsRows": true,
+      "PicksRows": true
+    },
     "SQL": "-- sgl.query(name: SearchByTag, command: many, dynamic: runtime)\nSELECT id FROM quotes ORDER BY unnest(tags) LIMIT 10;",
-    "Template": "SELECT * FROM (SELECT ⟨c0:id⟩ FROM quotes ORDER BY unnest(tags) LIMIT 10) AS result_rows⟨where⟩⟨order⟩⟨pagination⟩;"
+    "Template": "SELECT * FROM ⟨wrap AS result_rows:SELECT ⟨c0:id⟩ FROM quotes ORDER BY unnest(tags) LIMIT 10⟩⟨where⟩⟨order⟩⟨pagination⟩;"
   },
   {
     "Command": "many",
@@ -260,6 +332,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "quotes",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int8",
@@ -271,6 +350,13 @@
       },
       {
         "Name": "description",
+        "Origin": {
+          "Column": "description",
+          "Table": {
+            "Name": "quotes",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -281,6 +367,13 @@
       },
       {
         "Name": "quote_date",
+        "Origin": {
+          "Column": "quote_date",
+          "Table": {
+            "Name": "quotes",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "temporal",
           "EngineName": "timestamptz",
@@ -293,6 +386,13 @@
       },
       {
         "Name": "customer_name",
+        "Origin": {
+          "Column": "company_name",
+          "Table": {
+            "Name": "customers",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -327,6 +427,10 @@
       }
     ],
     "ReadOnly": true,
+    "RowShape": {
+      "LimitParameter": 1,
+      "PicksRows": true
+    },
     "SQL": "-- sgl.query(name: ListQuotes, command: many)\nSELECT\n  p.id,\n  p.description,\n  p.quote_date,\n  c.company_name AS customer_name\nFROM\n  quotes p\nJOIN\n  customers c ON p.customer_id = c.id\nWHERE\n  p.deleted_at IS NULL\nORDER BY\n  date_trunc('day', p.quote_date) DESC,\n  p.id DESC\nLIMIT $1 OFFSET $2;",
     "Template": "SELECT\\n  ⟨c0:p.id⟩,\\n  ⟨c1:p.description⟩,\\n  ⟨c2:p.quote_date⟩,\\n  ⟨c3 aliased:c.company_name⟩ AS customer_name\\nFROM\\n  quotes p\\nJOIN\\n  customers c ON p.customer_id = c.id\\nWHERE\\n  p.deleted_at IS NULL\\nORDER BY\\n  date_trunc('day', p.quote_date) DESC,\\n  p.id DESC\\nLIMIT ⟨p0⟩ OFFSET ⟨p1⟩;⟨arguments p0 p1⟩"
   },
@@ -338,6 +442,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "quotes",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int8",
@@ -367,6 +478,10 @@
         0
       ]
     },
+    "RowShape": {
+      "LimitParameter": 1,
+      "PicksRows": true
+    },
     "SQL": "-- sgl.query(name: OrderBySubstring, command: many)\nSELECT id FROM quotes ORDER BY substr(description, 1, 10) DESC, id LIMIT $1;",
     "Template": "SELECT ⟨c0:id⟩ FROM quotes ORDER BY substr(description, 1, 10) DESC, id LIMIT ⟨p0⟩;⟨arguments p0⟩"
   },
@@ -378,6 +493,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "quotes",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int8",
@@ -405,6 +527,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "quotes",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int8",
@@ -432,6 +561,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "quotes",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int8",
@@ -443,6 +579,13 @@
       },
       {
         "Name": "description",
+        "Origin": {
+          "Column": "description",
+          "Table": {
+            "Name": "quotes",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -455,7 +598,6 @@
     "ReadOnly": true,
     "ResultShape": {
       "Named": [
-        1,
         0
       ]
     },
@@ -470,6 +612,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "quotes",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int8",
@@ -492,6 +641,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "quotes",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int8",
@@ -503,6 +659,13 @@
       },
       {
         "Name": "description",
+        "Origin": {
+          "Column": "description",
+          "Table": {
+            "Name": "quotes",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -527,6 +690,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "quotes",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int8",
@@ -543,6 +713,13 @@
         "Kind": "none",
         "Name": "price",
         "Number": 1,
+        "Origin": {
+          "Column": "price",
+          "Table": {
+            "Name": "quotes",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int4",
@@ -551,6 +728,10 @@
       }
     ],
     "ReadOnly": true,
+    "RowShape": {
+      "LiteralLimit": 10,
+      "PicksRows": true
+    },
     "SQL": "-- sgl.query(name: OrderByExpression, command: many)\nSELECT id FROM quotes ORDER BY price * 2 - 1 DESC, (price + 1), -price, abs(price - $1) LIMIT 10;",
     "Template": "SELECT ⟨c0:id⟩ FROM quotes ORDER BY price * 2 - 1 DESC, (price + 1), -price, abs(price - ⟨p0⟩) LIMIT 10;⟨arguments p0⟩"
   },
@@ -562,6 +743,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "quotes",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int8",
@@ -598,6 +786,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "quotes",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int8",
@@ -631,6 +826,9 @@
         1
       ]
     },
+    "RowShape": {
+      "ItemsShapeRows": true
+    },
     "SQL": "-- sgl.query(name: WindowOrdering, command: many)\nSELECT id, row_number() OVER (PARTITION BY lower(category) ORDER BY date_trunc('day', quote_date) DESC, id) AS position,\n  sum(price) OVER (ORDER BY id ROWS BETWEEN 1 PRECEDING AND CURRENT ROW) AS running\nFROM quotes ORDER BY position, date_trunc('day', quote_date);",
     "Template": "SELECT ⟨c0:id⟩, ⟨c1 aliased:row_number() OVER (PARTITION BY lower(category) ORDER BY date_trunc('day', quote_date) DESC, id)⟩ AS position,\\n  ⟨c2 aliased:sum(price) OVER (ORDER BY id ROWS BETWEEN 1 PRECEDING AND CURRENT ROW)⟩ AS running\\nFROM quotes ORDER BY position, date_trunc('day', quote_date);"
   },
@@ -642,6 +840,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "quotes",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int8",
@@ -666,6 +871,13 @@
         "Kind": "none",
         "Name": "price",
         "Number": 1,
+        "Origin": {
+          "Column": "price",
+          "Table": {
+            "Name": "quotes",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int4",
@@ -679,6 +891,9 @@
         1
       ]
     },
+    "RowShape": {
+      "ItemsShapeRows": true
+    },
     "SQL": "-- sgl.query(name: NamedWindow, command: many)\nSELECT id, rank() OVER ranked AS place FROM quotes WHERE price \u003e $1 WINDOW ranked AS (PARTITION BY category ORDER BY price DESC) ORDER BY place;",
     "Template": "SELECT ⟨c0:id⟩, ⟨c1 aliased:rank() OVER ranked⟩ AS place FROM quotes WHERE price \u003e ⟨p0⟩ WINDOW ranked AS (PARTITION BY category ORDER BY price DESC) ORDER BY place;⟨arguments p0⟩"
   },
@@ -690,6 +905,13 @@
     "OutputColumns": [
       {
         "Name": "category",
+        "Origin": {
+          "Column": "category",
+          "Table": {
+            "Name": "quotes",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -712,6 +934,10 @@
       "Named": [
         0
       ]
+    },
+    "RowShape": {
+      "Grouped": true,
+      "ItemsShapeRows": true
     },
     "SQL": "-- sgl.query(name: AggregateOrdering, command: many)\nSELECT category, string_agg(description, ',' ORDER BY lower(description) DESC) AS names\nFROM quotes GROUP BY category ORDER BY category;",
     "Template": "SELECT ⟨c0:category⟩, ⟨c1 aliased:string_agg(description, ',' ORDER BY lower(description) DESC)⟩ AS names\\nFROM quotes GROUP BY category ORDER BY category;"
@@ -773,6 +999,10 @@
       }
     ],
     "ReadOnly": true,
+    "RowShape": {
+      "Grouped": true,
+      "ItemsShapeRows": true
+    },
     "SQL": "-- sgl.query(name: GroupedWithHaving, command: many)\nSELECT lower(category) AS kind, count(*) AS total, max(date_trunc('day', quote_date)) AS latest\nFROM quotes GROUP BY lower(category) HAVING count(*) \u003e $1 AND max(price) \u003c $2 ORDER BY count(*) DESC, lower(category);",
     "Template": "SELECT ⟨c0 aliased:lower(category)⟩ AS kind, ⟨c1 aliased:count(*)⟩ AS total, ⟨c2 aliased:max(date_trunc('day', quote_date))⟩ AS latest\\nFROM quotes GROUP BY lower(category) HAVING count(*) \u003e ⟨p0⟩ AND max(price) \u003c ⟨p1⟩ ORDER BY count(*) DESC, lower(category);⟨arguments p0 p1⟩"
   },
@@ -794,6 +1024,9 @@
     "ResultShape": {
       "Distinct": true
     },
+    "RowShape": {
+      "Quantifier": "distinct"
+    },
     "SQL": "-- sgl.query(name: DistinctKinds, command: many)\nSELECT DISTINCT lower(category) AS kind FROM quotes ORDER BY lower(category);",
     "Template": "SELECT DISTINCT ⟨c0 aliased:lower(category)⟩ AS kind FROM quotes ORDER BY lower(category);"
   },
@@ -805,6 +1038,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "quotes",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int8",
@@ -816,6 +1056,13 @@
       },
       {
         "Name": "category",
+        "Origin": {
+          "Column": "category",
+          "Table": {
+            "Name": "quotes",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -832,6 +1079,10 @@
         0
       ]
     },
+    "RowShape": {
+      "PicksRows": true,
+      "Quantifier": "distinct_on"
+    },
     "SQL": "-- sgl.query(name: LatestPerKind, command: many)\nSELECT DISTINCT ON (category, date_trunc('day', quote_date)) id, category FROM quotes ORDER BY category, date_trunc('day', quote_date), id DESC;",
     "Template": "SELECT DISTINCT ON (category, date_trunc('day', quote_date)) ⟨c0:id⟩, ⟨c1:category⟩ FROM quotes ORDER BY category, date_trunc('day', quote_date), id DESC;"
   },
@@ -843,6 +1094,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "quotes",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int8",
@@ -883,6 +1141,9 @@
         0
       ]
     },
+    "RowShape": {
+      "PicksRows": true
+    },
     "SQL": "-- sgl.query(name: PageByExpression, command: many)\nSELECT id FROM quotes ORDER BY id LIMIT $1 + 1 OFFSET ($2 - 1) * 10;",
     "Template": "SELECT ⟨c0:id⟩ FROM quotes ORDER BY id LIMIT ⟨p0⟩ + 1 OFFSET (⟨p1⟩ - 1) * 10;⟨arguments p0 p1⟩"
   },
@@ -894,6 +1155,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "quotes",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int8",
@@ -929,6 +1197,10 @@
       }
     ],
     "ReadOnly": true,
+    "RowShape": {
+      "LimitParameter": 2,
+      "PicksRows": true
+    },
     "SQL": "-- sgl.query(name: FetchFirst, command: many)\nSELECT id FROM quotes ORDER BY lower(description) OFFSET $1 ROWS FETCH FIRST $2 ROWS ONLY;",
     "Template": "SELECT ⟨c0:id⟩ FROM quotes ORDER BY lower(description) OFFSET ⟨p0⟩ ROWS FETCH FIRST ⟨p1⟩ ROWS ONLY;⟨arguments p0 p1⟩"
   },
@@ -940,6 +1212,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "quotes",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int8",
@@ -956,6 +1235,13 @@
         "Kind": "none",
         "Name": "id",
         "Number": 1,
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "quotes",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int8",
@@ -963,6 +1249,10 @@
         }
       }
     ],
+    "RowShape": {
+      "LiteralLimit": 1,
+      "PicksRows": true
+    },
     "SQL": "-- sgl.query(name: LockedQuote, command: many)\nSELECT id FROM quotes WHERE id = $1 ORDER BY lower(description) LIMIT 1 FOR UPDATE SKIP LOCKED;",
     "Template": "SELECT ⟨c0:id⟩ FROM quotes WHERE id = ⟨p0⟩ ORDER BY lower(description) LIMIT 1 FOR UPDATE SKIP LOCKED;⟨arguments p0⟩"
   },
@@ -974,6 +1264,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "quotes",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int8",
@@ -1022,6 +1319,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "quotes",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int8",
@@ -1062,6 +1366,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "quotes",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int8",
@@ -1073,6 +1384,13 @@
       },
       {
         "Name": "description",
+        "Origin": {
+          "Column": "description",
+          "Table": {
+            "Name": "quotes",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -1100,6 +1418,11 @@
       "Compound": true,
       "Ordinal": true
     },
+    "RowShape": {
+      "Compound": true,
+      "LimitParameter": 1,
+      "PicksRows": true
+    },
     "SQL": "-- sgl.query(name: CompoundOrdered, command: many)\nSELECT id, description FROM quotes WHERE category = 'a'\nUNION ALL\nSELECT id, description FROM quotes WHERE category = 'b'\nORDER BY 2 DESC, 1\nLIMIT $1;",
     "Template": "SELECT id, description FROM quotes WHERE category = 'a'\\nUNION ALL\\nSELECT id, description FROM quotes WHERE category = 'b'\\nORDER BY 2 DESC, 1\\nLIMIT ⟨p0⟩;⟨arguments p0⟩"
   },
@@ -1111,6 +1434,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "quotes",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int8",
@@ -1126,6 +1456,10 @@
       "Compound": true,
       "Ordinal": true
     },
+    "RowShape": {
+      "Compound": true,
+      "LiteralLimit": 5
+    },
     "SQL": "-- sgl.query(name: CompoundBranchesOrdered, command: many)\n(SELECT id FROM quotes ORDER BY date_trunc('day', quote_date) LIMIT 5)\nUNION\n(SELECT id FROM quotes ORDER BY lower(description) DESC LIMIT 5)\nORDER BY 1;",
     "Template": "(SELECT id FROM quotes ORDER BY date_trunc('day', quote_date) LIMIT 5)\\nUNION\\n(SELECT id FROM quotes ORDER BY lower(description) DESC LIMIT 5)\\nORDER BY 1;"
   },
@@ -1137,6 +1471,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "quotes",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int8",
@@ -1148,6 +1489,13 @@
       },
       {
         "Name": "description",
+        "Origin": {
+          "Column": "description",
+          "Table": {
+            "Name": "quotes",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -1163,6 +1511,13 @@
         "Kind": "none",
         "Name": "category",
         "Number": 1,
+        "Origin": {
+          "Column": "category",
+          "Table": {
+            "Name": "quotes",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -1181,6 +1536,10 @@
       }
     ],
     "ReadOnly": true,
+    "RowShape": {
+      "LimitParameter": 2,
+      "PicksRows": true
+    },
     "SQL": "-- sgl.query(name: KeywordsInCommentsAndStrings, command: many)\nSELECT id /* ORDER BY nonsense LIMIT 5 */, description -- ORDER BY x\nFROM quotes\nWHERE description \u003c\u003e 'ORDER BY $1 LIMIT ? :name' AND category = $1 AND description \u003c\u003e $tag$ $2 ORDER BY $tag$ -- WHERE $1\nORDER BY /* inline */ lower(description) /* trailing */ DESC -- LIMIT\nLIMIT $2 /* end */;",
     "Template": "SELECT ⟨c0:id⟩ /* ORDER BY nonsense LIMIT 5 */, ⟨c1:description⟩ -- ORDER BY x\\nFROM quotes\\nWHERE description \u003c\u003e 'ORDER BY $1 LIMIT ? :name' AND category = ⟨p0⟩ AND description \u003c\u003e $tag$ $2 ORDER BY $tag$ -- WHERE $1\\nORDER BY /* inline */ lower(description) /* trailing */ DESC -- LIMIT\\nLIMIT ⟨p1⟩ /* end */;⟨arguments p0 p1⟩"
   },
@@ -1192,6 +1551,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "quotes",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int8",
@@ -1208,6 +1574,13 @@
         "Kind": "none",
         "Name": "kind",
         "Number": 1,
+        "Origin": {
+          "Column": "category",
+          "Table": {
+            "Name": "quotes",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -1218,6 +1591,13 @@
         "Kind": "none",
         "Name": "minimum",
         "Number": 2,
+        "Origin": {
+          "Column": "price",
+          "Table": {
+            "Name": "quotes",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int4",
@@ -1237,6 +1617,10 @@
       }
     ],
     "ReadOnly": true,
+    "RowShape": {
+      "LimitParameter": 3,
+      "PicksRows": true
+    },
     "SQL": "-- sgl.query(name: NamedPlaceholders, command: many)\nSELECT id FROM quotes WHERE category = :kind AND price \u003e :minimum ORDER BY abs(price - :minimum) DESC LIMIT :size;",
     "Template": "SELECT ⟨c0:id⟩ FROM quotes WHERE category = ⟨p0⟩ AND price \u003e ⟨p1⟩ ORDER BY abs(price - ⟨p1⟩) DESC LIMIT ⟨p2⟩;⟨arguments p0 p1 p2⟩"
   },
@@ -1248,6 +1632,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "quotes",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int8",
@@ -1280,6 +1671,13 @@
         "Kind": "none",
         "Name": "description",
         "Number": 1,
+        "Origin": {
+          "Column": "description",
+          "Table": {
+            "Name": "quotes",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -1290,6 +1688,13 @@
         "Kind": "none",
         "Name": "id",
         "Number": 2,
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "quotes",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int8",
@@ -1323,6 +1728,13 @@
         "Kind": "none",
         "Name": "id",
         "Number": 1,
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "quotes",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int8",
@@ -1334,6 +1746,13 @@
         "Kind": "none",
         "Name": "description",
         "Number": 2,
+        "Origin": {
+          "Column": "description",
+          "Table": {
+            "Name": "quotes",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -1344,6 +1763,13 @@
         "Kind": "none",
         "Name": "category",
         "Number": 3,
+        "Origin": {
+          "Column": "category",
+          "Table": {
+            "Name": "quotes",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -1354,6 +1780,13 @@
         "Kind": "none",
         "Name": "price",
         "Number": 4,
+        "Origin": {
+          "Column": "price",
+          "Table": {
+            "Name": "quotes",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int4",
@@ -1365,6 +1798,13 @@
         "Kind": "none",
         "Name": "tags",
         "Number": 5,
+        "Origin": {
+          "Column": "tags",
+          "Table": {
+            "Name": "quotes",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "array",
           "ElementType": {
@@ -1380,6 +1820,13 @@
         "Kind": "none",
         "Name": "quote_date",
         "Number": 6,
+        "Origin": {
+          "Column": "quote_date",
+          "Table": {
+            "Name": "quotes",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "temporal",
           "EngineName": "timestamptz",
@@ -1392,6 +1839,13 @@
         "Kind": "none",
         "Name": "customer_id",
         "Number": 7,
+        "Origin": {
+          "Column": "customer_id",
+          "Table": {
+            "Name": "quotes",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int8",
@@ -1424,6 +1878,13 @@
         "Kind": "none",
         "Name": "id",
         "Number": 1,
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "quotes",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int8",
@@ -1431,6 +1892,9 @@
         }
       }
     ],
+    "RowShape": {
+      "LiteralLimit": 1
+    },
     "SQL": "-- sgl.query(name: CopyLatestQuote, command: exec)\nINSERT INTO quotes (description, category, price, tags, quote_date, customer_id)\nSELECT description, category, price, tags, quote_date, customer_id FROM quotes WHERE id = $1 ORDER BY date_trunc('day', quote_date) DESC LIMIT 1;",
     "Template": "INSERT INTO quotes (description, category, price, tags, quote_date, customer_id)\\nSELECT description, category, price, tags, quote_date, customer_id FROM quotes WHERE id = ⟨p0⟩ ORDER BY date_trunc('day', quote_date) DESC LIMIT 1;⟨arguments p0⟩"
   },
@@ -1442,6 +1906,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "quotes",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int8",

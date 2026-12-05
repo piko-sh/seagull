@@ -7,6 +7,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "ledger",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "bigint",
@@ -73,6 +80,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "settings",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "bigint",
@@ -84,6 +98,13 @@
       },
       {
         "Name": "doc",
+        "Origin": {
+          "Column": "doc",
+          "Table": {
+            "Name": "settings",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "json",
           "EngineName": "jsonb"
@@ -95,6 +116,13 @@
       {
         "Name": "raw",
         "Nullable": true,
+        "Origin": {
+          "Column": "raw",
+          "Table": {
+            "Name": "settings",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "json",
           "EngineName": "jsonb"
@@ -105,6 +133,13 @@
       },
       {
         "Name": "label",
+        "Origin": {
+          "Column": "label",
+          "Table": {
+            "Name": "settings",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -171,6 +206,13 @@
         "Kind": "none",
         "Name": "id",
         "Number": 1,
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "settings",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "bigint",
@@ -182,6 +224,13 @@
         "Kind": "none",
         "Name": "doc",
         "Number": 2,
+        "Origin": {
+          "Column": "doc",
+          "Table": {
+            "Name": "settings",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -192,6 +241,13 @@
         "Kind": "none",
         "Name": "label",
         "Number": 3,
+        "Origin": {
+          "Column": "label",
+          "Table": {
+            "Name": "settings",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -316,6 +372,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "ledger",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "bigint",
@@ -327,6 +390,13 @@
       },
       {
         "Name": "category",
+        "Origin": {
+          "Column": "category",
+          "Table": {
+            "Name": "ledger",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -342,6 +412,13 @@
         "Kind": "none",
         "Name": "category",
         "Number": 1,
+        "Origin": {
+          "Column": "category",
+          "Table": {
+            "Name": "ledger",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -352,6 +429,13 @@
         "Kind": "none",
         "Name": "id",
         "Number": 2,
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "ledger",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "bigint",
@@ -377,6 +461,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "ledger",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "bigint",
@@ -393,6 +484,13 @@
         "Kind": "none",
         "Name": "category",
         "Number": 1,
+        "Origin": {
+          "Column": "category",
+          "Table": {
+            "Name": "ledger",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -403,6 +501,13 @@
         "Kind": "none",
         "Name": "dir",
         "Number": 2,
+        "Origin": {
+          "Column": "dir",
+          "Table": {
+            "Name": "ledger",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -424,6 +529,13 @@
         "Kind": "none",
         "Name": "category",
         "Number": 1,
+        "Origin": {
+          "Column": "category",
+          "Table": {
+            "Name": "ledger",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -434,6 +546,13 @@
         "Kind": "none",
         "Name": "dir",
         "Number": 2,
+        "Origin": {
+          "Column": "dir",
+          "Table": {
+            "Name": "ledger",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -444,6 +563,13 @@
         "Kind": "none",
         "Name": "id",
         "Number": 3,
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "ledger",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "bigint",
@@ -496,6 +622,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "ledger",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "bigint",
@@ -599,6 +732,9 @@
     ],
     "ReadOnly": true,
     "ResultShape": {
+      "Compound": true
+    },
+    "RowShape": {
       "Compound": true
     },
     "SQL": "-- sgl.query(name: Mixed, command: many)\nVALUES (0, 'none') UNION ALL SELECT id, category FROM ledger;",

@@ -1,5 +1,5 @@
 {
-  "description": "Bindings and runtime filters preserve subnormal floats.",
+  "description": "Bindings and runtime filters preserve subnormal floats. Statements and native appends preserve signalling Float32 words and nullable values.",
   "expectedDiagnostics": [
     "Q022",
     "Q022",

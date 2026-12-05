@@ -7,6 +7,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "labelled",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "UInt64",
@@ -19,6 +26,13 @@
       },
       {
         "Name": "metadata",
+        "Origin": {
+          "Column": "metadata",
+          "Table": {
+            "Name": "labelled",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "map",
           "ElementType": {
@@ -37,6 +51,13 @@
       },
       {
         "Name": "counters",
+        "Origin": {
+          "Column": "counters",
+          "Table": {
+            "Name": "labelled",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "map",
           "ElementType": {
@@ -62,6 +83,13 @@
         "Kind": "none",
         "Name": "id",
         "Number": 1,
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "labelled",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "UInt64",

@@ -115,14 +115,14 @@ func TestRowsFromRecordsEveryFunctionCall(t *testing.T) {
 			name: "one function reads as the function alone",
 			sql:  "SELECT g FROM ROWS FROM (generate_series(1, 3)) AS g",
 			want: ast.RawTableValuedFunctionReference{
-				FunctionName: "generate_series", Alias: "g", ColumnDefinitions: names("g"), JoinKind: ast.JoinInner,
+				FunctionName: "generate_series", Alias: "g", ColumnDefinitions: []ast.TVFColumnDefinition{{Name: "g", ScalarAlias: true}}, JoinKind: ast.JoinInner,
 			},
 		},
 		{
 			name: "one function with ordinality reads as the function alone",
 			sql:  "SELECT g, ordinality FROM ROWS FROM (generate_series(1, 3)) WITH ORDINALITY AS g",
 			want: ast.RawTableValuedFunctionReference{
-				FunctionName: "generate_series", Alias: "g", ColumnDefinitions: names("g"), Ordinality: ordinality,
+				FunctionName: "generate_series", Alias: "g", ColumnDefinitions: []ast.TVFColumnDefinition{{Name: "g", ScalarAlias: true}}, Ordinality: ordinality,
 				JoinKind: ast.JoinInner,
 			},
 		},

@@ -26,7 +26,9 @@ import (
 // defines, such as the street of an address created with CREATE TYPE address AS (street
 // text, ...), with any named type the field is declared with resolved as a column's is.
 //
-// Takes catalogue (*sqlmodel.Catalogue) which holds the composite types; nil holds none.
+// Takes kinds (sqlmodel.RowTypeRelations) which lists the relation kinds that own a type
+// of the same name.
+// Takes catalogue (*sqlmodel.Catalogue) which holds the composite types. Nil holds none.
 // Takes valueType (sqlmodel.SQLType) which is the value's type.
 // Takes fieldName (string) which is the field as the expression names it.
 //
@@ -35,41 +37,53 @@ import (
 // Returns []string which holds the names of the type's fields, or nil when the value is
 // not of a composite type the catalogue defines.
 // Returns bool which is true when the field was found.
-func compositeField(catalogue *sqlmodel.Catalogue, valueType sqlmodel.SQLType, fieldName string) (sqlmodel.SQLType, bool, []string, bool) {
-	composite := lookupCompositeType(catalogue, valueType)
-	if composite == nil {
+func compositeField(kinds sqlmodel.RowTypeRelations, catalogue *sqlmodel.Catalogue, valueType sqlmodel.SQLType, fieldName string) (sqlmodel.SQLType, bool, []string, bool) {
+	fields, row, known := compositeFields(kinds, catalogue, valueType)
+	if !known {
 		return sqlmodel.SQLType{}, true, nil, false
 	}
-	names := make([]string, len(composite.Fields))
-	for index := range composite.Fields {
-		field := &composite.Fields[index]
-		if catalogue.Key(field.Name) == catalogue.Key(fieldName) {
-			return catalogue.ResolveNamedType(field.SQLType), field.Nullable, nil, true
+	key := catalogue.Key(fieldName)
+	for i := range fields {
+		field := &fields[i]
+		if (!row || !field.Hidden) && catalogue.Key(field.Name) == key {
+			return kinds.ResolveNamedType(catalogue, field.SQLType), row || field.Nullable, nil, true
 		}
-		names[index] = field.Name
+	}
+	names := make([]string, 0, len(fields))
+	for i := range fields {
+		if !row || !fields[i].Hidden {
+			names = append(names, fields[i].Name)
+		}
 	}
 	return sqlmodel.SQLType{}, true, names, false
 }
 
-// lookupCompositeType returns the composite type the catalogue defines under the name of
-// a type.
+// compositeFields returns the current fields and whether a relation owns them. A table's
+// NOT NULL constraint does not restrict a separate record value.
 //
-// Takes catalogue (*sqlmodel.Catalogue) which holds the composite types; nil holds none.
-// Takes valueType (sqlmodel.SQLType) which is the type.
+// Takes kinds (sqlmodel.RowTypeRelations) which selects the relations that own row types.
+// Takes catalogue (*sqlmodel.Catalogue) which holds the schema, and nil finds nothing.
+// Takes valueType (sqlmodel.SQLType) which is the composite type to look up.
 //
-// Returns *sqlmodel.CompositeType which is the composite type, or nil when the type names
-// none.
-func lookupCompositeType(catalogue *sqlmodel.Catalogue, valueType sqlmodel.SQLType) *sqlmodel.CompositeType {
+// Returns fields ([]sqlmodel.Column) which holds the composite's fields.
+// Returns relationOwned (bool) which is true when a table or view owns the row type.
+// Returns known (bool) which is true when the fields were found.
+func compositeFields(kinds sqlmodel.RowTypeRelations, catalogue *sqlmodel.Catalogue, valueType sqlmodel.SQLType) (fields []sqlmodel.Column, relationOwned, known bool) {
 	if catalogue == nil {
-		return nil
+		return nil, false, false
 	}
-	resolved := catalogue.ResolveNamedType(valueType)
+	resolved := kinds.ResolveNamedType(catalogue, valueType)
 	if resolved.Category != sqlmodel.TypeCategoryComposite || resolved.EngineName == "" {
-		return nil
+		return nil, false, false
 	}
 	schema := catalogue.LookupSchema(resolved.Schema)
 	if schema == nil {
-		return nil
+		return nil, false, false
 	}
-	return schema.CompositeTypes[catalogue.Key(resolved.EngineName)]
+	key := catalogue.Key(resolved.EngineName)
+	if explicit := schema.CompositeTypes[key]; explicit != nil {
+		return explicit.Fields, false, true
+	}
+	fields, row := kinds.Columns(schema, key)
+	return fields, row, row
 }

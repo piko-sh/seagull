@@ -4,7 +4,6 @@ package store
 
 import (
 	"database/sql/driver"
-	"encoding"
 	"errors"
 	"reflect"
 	"strconv"
@@ -14,30 +13,6 @@ import (
 const sglBinaryPointerBound = 32
 
 const sglUnsignedDecimalBase = 10
-
-type sglDriverBinary struct {
-	value any
-}
-
-func (wrapped sglDriverBinary) Value() (driver.Value, error) {
-	if wrapped.value == nil {
-		return nil, nil
-	}
-	if reflected := reflect.ValueOf(wrapped.value); reflected.Kind() == reflect.Pointer && reflected.IsNil() {
-		return nil, nil
-	}
-	if marshaler, marshals := wrapped.value.(encoding.BinaryMarshaler); marshals {
-		return marshaler.MarshalBinary()
-	}
-	converted, err := driver.DefaultParameterConverter.ConvertValue(wrapped.value)
-	if err != nil {
-		return wrapped.value, nil
-	}
-	if bytes, ok := converted.([]byte); ok && bytes == nil {
-		return nil, nil
-	}
-	return converted, nil
-}
 
 type sglDriverUnsigned struct {
 	value any
@@ -95,7 +70,6 @@ func sglUnsignedArguments(values []any) []any {
 }
 
 func sglUnsignedScalar(value reflect.Value) (reflect.Value, bool) {
-
 	const pointerBound = 32
 	for range pointerBound {
 		if !value.IsValid() {

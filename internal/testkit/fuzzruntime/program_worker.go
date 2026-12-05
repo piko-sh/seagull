@@ -121,8 +121,8 @@ var fuzzReadError = errors.New("injected row failure")
 // fuzzNoRowsError is the injected empty result error.
 var fuzzNoRowsError = sql.ErrNoRows
 
-// main reads JSON requests and writes one JSON response for each request.
-// It panics on malformed input or a protocol I/O error.
+// main reads JSON requests and writes one JSON response for each request. It panics on
+// malformed input or a protocol I/O error.
 func main() {
 	scanner := bufio.NewScanner(os.Stdin)
 	scanner.Buffer(make([]byte, 65536), 65536)
@@ -142,8 +142,8 @@ func main() {
 	}
 }
 
-// execute runs the bounded operation sequence and records driver behavior.
-// It captures panics and preparation failures in the response.
+// execute runs the bounded operation sequence and records driver behavior. It captures
+// panics and preparation failures in the response.
 //
 // Takes input (request) which holds the operations and request identifier.
 //
@@ -247,13 +247,21 @@ func execute(input request) (output response) {
 			for index := range values {
 				values[index] = int64(3000 + index)
 			}
-			method := target.MethodByName("FuzzList")
-			argument := reflect.ValueOf(values)
-			if method.Type().In(1).Kind() == reflect.Struct {
-				argument = reflect.New(method.Type().In(1)).Elem()
-				argument.Field(0).Set(reflect.ValueOf(values))
+			if len(values) == 0 && operation/12%2 != 0 {
+				values = nil
 			}
-			terminal(step, method, []reflect.Value{reflect.ValueOf(ctx), argument}, false)
+			for _, name := range []string{"FuzzList", "FuzzListInThenNotIn", "FuzzListNotInThenIn"} {
+				method := target.MethodByName(name)
+				if !method.IsValid() {
+					continue
+				}
+				argument := reflect.ValueOf(values)
+				if method.Type().In(1).Kind() == reflect.Struct {
+					argument = reflect.New(method.Type().In(1)).Elem()
+					argument.Field(0).Set(reflect.ValueOf(values))
+				}
+				terminal(step, method, []reflect.Value{reflect.ValueOf(ctx), argument}, false)
+			}
 		case 10:
 			method := target.MethodByName("FuzzInsert")
 			values := reflect.MakeSlice(method.Type().In(1), int(operation/12)%9, int(operation/12)%9)
@@ -292,8 +300,8 @@ func execute(input request) (output response) {
 	return output
 }
 
-// renderArguments converts driver arguments to comparable names and text values.
-// It preserves list boundaries and represents nil scalar values as NULL.
+// renderArguments converts driver arguments to comparable names and text values. It
+// preserves list boundaries and represents nil scalar values as NULL.
 //
 // Takes values ([]any) which holds driver arguments in binding order.
 //
@@ -352,8 +360,8 @@ func renderArguments(values []any) []argument {
 	return result
 }
 
-// fuzzRowValues supplies a fixed result for the query's selected columns.
-// A non-count query containing SCORE but no FROM clause panics.
+// fuzzRowValues supplies a fixed result for the query's selected columns. A non-count
+// query containing SCORE but no FROM clause panics.
 //
 // Takes query (string) which contains the generated SQL query.
 //
@@ -372,8 +380,8 @@ func fuzzRowValues(query string) []any {
 	return []any{int64(6101)}
 }
 
-// fuzzAssignRow copies row values into matching scan destinations.
-// A destination that is neither a writable pointer nor a scanner panics.
+// fuzzAssignRow copies row values into matching scan destinations. A destination that is
+// neither a writable pointer nor a scanner panics.
 //
 // Takes destinations ([]any) which holds the scan targets in column order.
 // Takes values ([]any) which holds the row values in column order.
@@ -408,8 +416,8 @@ func fuzzAssignRow(destinations, values []any) error {
 	return nil
 }
 
-// fuzzScannedValues flattens a result into scalar text values.
-// It represents nil pointers, nil interfaces and invalid null values as NULL.
+// fuzzScannedValues flattens a result into scalar text values. It represents nil
+// pointers, nil interfaces and invalid null values as NULL.
 //
 // Takes value (reflect.Value) which holds the result to flatten.
 //

@@ -15,3 +15,8 @@ CREATE TABLE IF NOT EXISTS audit_pgx.entries (
     action TEXT NOT NULL,
     actor TEXT NOT NULL
 );
+
+CREATE TABLE batch_references (
+    id BIGINT PRIMARY KEY,
+    parent BIGINT NOT NULL REFERENCES items(id) DEFERRABLE INITIALLY DEFERRED
+);

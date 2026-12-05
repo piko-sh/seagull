@@ -8,6 +8,12 @@
       {
         "Name": "region",
         "Nullable": true,
+        "Origin": {
+          "Column": "region",
+          "Table": {
+            "Name": "sales"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "varchar",
@@ -20,6 +26,12 @@
       {
         "Name": "city",
         "Nullable": true,
+        "Origin": {
+          "Column": "city",
+          "Table": {
+            "Name": "sales"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "varchar",
@@ -55,6 +67,10 @@
       }
     ],
     "ReadOnly": true,
+    "RowShape": {
+      "Grouped": true,
+      "ItemsShapeRows": true
+    },
     "SQL": "-- sgl.query(name: RevenueRollup, command: many)\nSELECT region, city, GROUPING(region, city) AS level, SUM(amount) AS revenue, COUNT(*) AS sales\nFROM sales\nGROUP BY region, city WITH ROLLUP;",
     "Template": "SELECT ⟨c0:region⟩, ⟨c1:city⟩, ⟨c2 aliased:GROUPING(region, city)⟩ AS level, ⟨c3 aliased:SUM(amount)⟩ AS revenue, ⟨c4 aliased:COUNT(*)⟩ AS sales\\nFROM sales\\nGROUP BY region, city WITH ROLLUP;"
   },
@@ -82,6 +98,15 @@
       }
     ],
     "ReadOnly": true,
+    "ResultShape": {
+      "Grouped": [
+        0
+      ]
+    },
+    "RowShape": {
+      "Grouped": true,
+      "ItemsShapeRows": true
+    },
     "SQL": "-- sgl.query(name: MonthlyRollup, command: many)\nSELECT DATE_FORMAT(sold_on, '%Y-%m') AS month, SUM(amount) AS revenue\nFROM sales\nGROUP BY month WITH ROLLUP;",
     "Template": "SELECT ⟨c0 aliased:DATE_FORMAT(sold_on, '%Y-%m')⟩ AS month, ⟨c1 aliased:SUM(amount)⟩ AS revenue\\nFROM sales\\nGROUP BY month WITH ROLLUP;"
   },
@@ -111,6 +136,10 @@
     "ReadOnly": true,
     "ResultShape": {
       "Ordinal": true
+    },
+    "RowShape": {
+      "Grouped": true,
+      "ItemsShapeRows": true
     },
     "SQL": "-- sgl.query(name: PositionalRollup, command: many)\nSELECT UPPER(region) AS area, COUNT(*) AS sales\nFROM sales\nGROUP BY 1 WITH ROLLUP;",
     "Template": "SELECT ⟨c0 aliased:UPPER(region)⟩ AS area, ⟨c1 aliased:COUNT(*)⟩ AS sales\\nFROM sales\\nGROUP BY 1 WITH ROLLUP;"

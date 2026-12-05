@@ -39,7 +39,7 @@ type recordingTest struct {
 	failures []string
 }
 
-// Helper does nothing; the recording test reports no lines.
+// Helper does nothing, because the recording test reports no lines.
 func (*recordingTest) Helper() {}
 
 // Cleanup records a clean-up instead of registering it.

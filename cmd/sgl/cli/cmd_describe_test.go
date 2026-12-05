@@ -19,13 +19,19 @@
 package cli_test
 
 import (
+	"context"
 	"encoding/json"
+	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"seagull.sh/seagull/cmd/sgl/cli"
 	"seagull.sh/seagull/cmd/sgl/internal/clitest"
+	"seagull.sh/seagull/sdk/emit"
+	"seagull.sh/seagull/sdk/emit/emit_driver_databasesql"
 )
 
 func TestDescribe(t *testing.T) {
@@ -204,4 +210,122 @@ func TestDescribeShowsTheQueryMethodWhenABuilderMethodSharesItsName(t *testing.T
 	assert.Contains(t, result.Stdout, "func (queries *Queries) Count(ctx context.Context)")
 	assert.Contains(t, result.Stdout, "SELECT count(*) AS total FROM authors")
 	assert.NotContains(t, result.Stdout, "BrowseBuilder")
+}
+
+func TestDescribeShowsTheEmittedNativeJSONSetting(t *testing.T) {
+	t.Parallel()
+	const setting = "output_format_native_use_flattened_dynamic_and_json_serialization"
+	for _, driver := range []string{"database/sql", "clickhouse"} {
+		t.Run(driver, func(t *testing.T) {
+			t.Parallel()
+			project := clitest.NewProject(t)
+			project.Write("sgl.yaml", "databases:\n  - name: app\n    dialect: clickhouse\n    go:\n      driver: "+driver+"\n")
+			project.Write("db/migrations/001_docs.up.sql", "CREATE TABLE docs(id Int32, data JSON) ENGINE=Memory;\n")
+			for _, tc := range []struct {
+				name, sql, want string
+			}{
+				{"native-star", "SELECT * FROM docs;", "SELECT * FROM docs SETTINGS " + setting + " = 1;"},
+				{"star and list", "SELECT * FROM docs WHERE id IN {ids:Array(Int32)};", "SELECT * FROM docs WHERE id IN {p_ids:Array(Int32)} SETTINGS " + setting + " = 1;"},
+				{"existing-setting", "SELECT data FROM docs SETTINGS max_threads=2 FORMAT Native;",
+					"SELECT data FROM docs SETTINGS max_threads=2, " + setting + " = 1 FORMAT Native;"},
+				{"explicit-setting", "SELECT data FROM docs SETTINGS " + setting + "=0;", "SELECT data FROM docs SETTINGS " + setting + "=0;"},
+				{"wrapped", "SELECT toJSONString(data) AS text FROM docs;", "SELECT toJSONString(data) AS text FROM docs;"},
+				{"scalar", "SELECT id FROM docs;", "SELECT id FROM docs;"},
+				{"runtime", "SELECT data FROM docs;", "SELECT data FROM docs SETTINGS " + setting + " = 1;"},
+				{"comment", "SELECT data FROM docs /* SETTINGS " + setting + " = 1 */;", "SELECT data FROM docs SETTINGS " + setting + " = 1 /* SETTINGS " + setting + " = 1 */;"},
+				{"mixed", "SELECT data, toJSONString(data) AS text FROM docs;", "SELECT data, toJSONString(data) AS text FROM docs SETTINGS " + setting + " = 1;"},
+			} {
+				t.Run(tc.name, func(t *testing.T) {
+					header := "-- sgl.query(ReadDocs, many)\n"
+					if tc.name == "runtime" {
+						header = "-- sgl.query(ReadDocs, many, dynamic: runtime)\n"
+					}
+					project.Write("db/queries/docs.sql", header+tc.sql+"\n")
+					result := project.Run("describe", "ReadDocs", "--format", "json")
+					requireCode(t, result, 0)
+					var got struct{ SQL, Go string }
+					require.NoError(t, json.Unmarshal([]byte(result.Stdout), &got))
+					require.NotEmpty(t, got.Go)
+					require.Equal(t, tc.want, got.SQL)
+				})
+			}
+		})
+	}
+}
+
+func TestDescribeGetsTheWireSettingFromTheConfiguredEmitter(t *testing.T) {
+	t.Parallel()
+	const setting = "output_format_native_use_flattened_dynamic_and_json_serialization"
+	project := clitest.NewProject(t)
+	project.Write("sgl.yaml", "databases:\n  - name: app\n    dialect: clickhouse\n    go:\n      driver: alternate\n")
+	project.Write("db/migrations/001_docs.up.sql", "CREATE TABLE docs(data JSON) ENGINE=Memory;\n")
+	project.Write("db/queries/docs.sql", "-- sgl.query(Find, many)\nSELECT * FROM docs /* SETTINGS "+setting+" = 1 */;\n")
+	for _, tc := range []struct{ module, want string }{
+		{"github.com/ClickHouse/clickhouse-go/v2", "SELECT * FROM docs SETTINGS " + setting + " = 1 /* SETTINGS " + setting + " = 1 */;"},
+		{"example.org/other", "SELECT * FROM docs /* SETTINGS " + setting + " = 1 */;"},
+		{"github.com/duckdb/duckdb-go/v2", "SELECT * FROM docs /* SETTINGS " + setting + " = 1 */;"},
+	} {
+		options := []cli.Option{cli.WithEmitter("alternate", func(*cli.EmitterRequest) (emit.EmitterPort, error) {
+			return emit_driver_databasesql.New(emit_driver_databasesql.WithDriver(tc.module)), nil
+		})}
+		result := project.RunWith(t.Context(), options, "describe", "Find", "--format", "json")
+		requireCode(t, result, 0)
+		var got struct{ SQL, Go string }
+		require.NoError(t, json.Unmarshal([]byte(result.Stdout), &got))
+		require.Equal(t, tc.want, got.SQL)
+		require.NotEmpty(t, got.Go)
+		if tc.module == "github.com/duckdb/duckdb-go/v2" {
+			require.Contains(t, got.Go, "CAST(", "the configured driver wraps the JSON output in the generated SQL")
+		}
+	}
+	project.Write("db/queries/broken.sql", "-- sgl.query(Broken,one)\nSELECT 'unclosed;\n")
+	options := []cli.Option{cli.WithEmitter("alternate", func(*cli.EmitterRequest) (emit.EmitterPort, error) {
+		return emit_driver_databasesql.New(), nil
+	})}
+	result := project.RunWith(t.Context(), options, "describe", "Find", "--format", "json")
+	requireCode(t, result, 0)
+	var got struct{ SQL, Go string }
+	require.NoError(t, json.Unmarshal([]byte(result.Stdout), &got))
+	require.Equal(t, "SELECT * FROM docs /* SETTINGS "+setting+" = 1 */;", got.SQL)
+	require.Empty(t, got.Go)
+}
+
+type describedSQLEmitter string
+
+func (sql describedSQLEmitter) Emit(context.Context, *emit.Request) ([]emit.GeneratedFile, error) {
+	source := "package store\ntype Queries struct{}\nconst findSQL = " + strconv.Quote(string(sql)) +
+		"\nfunc (*Queries) Find() string { return findSQL }\n"
+	return []emit.GeneratedFile{{Name: "find.go", Content: []byte(source)}}, nil
+}
+
+func TestDescribeReadsTheSettingFromIndependentlyWrittenSQL(t *testing.T) {
+	t.Parallel()
+	const setting = "output_format_native_use_flattened_dynamic_and_json_serialization"
+	for _, tc := range []struct {
+		name, emitted, display string
+	}{
+		{"unrelated trailing annotation", "SELECT toJSONString(data) FROM docs -- disabled: SETTINGS " + setting + " = 1;", "SELECT * FROM docs;"},
+		{"independent outer setting", "SELECT data FROM docs SeTtInGs max_threads = 1, " + setting + " /* wire */ = TRUE FORMAT Native", "SELECT * FROM docs SETTINGS " + setting + " = 1;"},
+		{"pre-format value wins", "SELECT data FROM docs SETTINGS " + setting + "=1 FORMAT Native SETTINGS " + setting + "=0", "SELECT * FROM docs SETTINGS " + setting + " = 1;"},
+		{"quoted true", "SELECT data FROM docs SETTINGS `" + setting + "`='TrUe'", "SELECT * FROM docs SETTINGS " + setting + " = 1;"},
+		{"upper-case identifier", "SELECT data FROM docs SETTINGS " + strings.ToUpper(setting) + "=1", "SELECT * FROM docs;"},
+		{"nested setting", "SELECT * FROM (SELECT data FROM docs SETTINGS " + setting + " = 1) AS inside", "SELECT * FROM docs;"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			project := clitest.NewProject(t)
+			project.Write("sgl.yaml", "databases:\n  - name: app\n    dialect: clickhouse\n    go:\n      driver: alternate\n")
+			project.Write("db/migrations/001_docs.up.sql", "CREATE TABLE docs(data JSON) ENGINE=Memory;\n")
+			project.Write("db/queries/docs.sql", "-- sgl.query(Find, many)\nSELECT * FROM docs;\n")
+			options := []cli.Option{cli.WithEmitter("alternate", func(*cli.EmitterRequest) (emit.EmitterPort, error) {
+				return describedSQLEmitter(tc.emitted), nil
+			})}
+			result := project.RunWith(t.Context(), options, "describe", "Find", "--format", "json")
+			requireCode(t, result, 0)
+			var got struct{ SQL, Go string }
+			require.NoError(t, json.Unmarshal([]byte(result.Stdout), &got))
+			require.Equal(t, tc.display, got.SQL)
+			require.Contains(t, got.Go, tc.emitted)
+		})
+	}
 }

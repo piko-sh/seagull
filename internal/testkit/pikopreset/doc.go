@@ -19,7 +19,7 @@
 // Package pikopreset holds the preset that reproduces the generated code, diagnostics and
 // persisted names of the Piko framework's querier.
 //
-// It is test-only: the compatibility corpus and the persisted-names contract run under it
+// It is test-only. The compatibility corpus and the persisted-names contract run under it
 // to prove that Piko's exact bytes stay reproducible through configuration alone. Piko
 // itself builds the same preset in its bridge module.
 package pikopreset

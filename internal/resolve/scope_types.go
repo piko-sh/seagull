@@ -19,6 +19,7 @@
 package resolve
 
 import (
+	"seagull.sh/seagull/internal/diag"
 	"seagull.sh/seagull/internal/dialect"
 	"seagull.sh/seagull/internal/dialect/ast"
 	"seagull.sh/seagull/internal/sqlmodel"
@@ -49,6 +50,9 @@ const (
 // ScopedTable is a table within a scope, carrying its columns with JOIN-adjusted
 // nullability.
 type ScopedTable struct {
+	// FunctionResultType identifies the declared composite returned by a table function.
+	FunctionResultType *sqlmodel.SQLType
+
 	// Schema is the table's schema name.
 	Schema string
 
@@ -62,10 +66,17 @@ type ScopedTable struct {
 	// Columns holds the columns with JOIN-adjusted nullability.
 	Columns []ast.ScopedColumn
 
+	// ownColumns holds the relation's columns with the nullability they had before an outer
+	// join made them nullable, or nil while none has.
+	ownColumns []ast.ScopedColumn
+
 	// CatalogueTable is the catalogue's table or view the relation reads, or nil for a
 	// relation the catalogue does not hold, such as a derived table or a common table
 	// expression.
 	CatalogueTable *sqlmodel.Table
+
+	// columnsReason explains why the source may have further columns.
+	columnsReason diag.ResolutionReason
 
 	// JoinKind is the join type that introduced this table into the scope.
 	JoinKind ast.JoinKind
@@ -84,8 +95,8 @@ type ScopedTable struct {
 // ScopeRules holds the dialect facts used to resolve names and row values. The zero value
 // compares names exactly and supplies no implicit columns or row values.
 type ScopeRules struct {
-	// RowValues types the current row of a relation a query names where a value is expected;
-	// nil when the dialect has no such values.
+	// RowValues types the current row of a relation a query names where a value is expected.
+	// It is nil when the dialect has no such values.
 	RowValues dialect.RowValueTyperPort
 
 	// KeywordValues types the bare keywords that read a column of their own query's FROM
@@ -93,12 +104,12 @@ type ScopeRules struct {
 	// dialect.KeywordValuePort does, or is nil for a dialect with none.
 	KeywordValues func(name string) (sqlmodel.SQLType, bool)
 
-	// RowIDAliases lists the names the implicit row identifier column answers to; empty when
-	// the dialect has no such column.
+	// RowIDAliases lists the names the implicit row identifier column answers to. It is
+	// empty when the dialect has no such column.
 	RowIDAliases []string
 
 	// SystemColumns lists the columns the engine gives every table without the table
-	// declaring them, besides the row identifier; a query may name them wherever a column of
+	// declaring them, besides the row identifier. A query may name them wherever a column of
 	// a table is visible, and their type is unknown.
 	SystemColumns []string
 
@@ -118,17 +129,20 @@ type ScopeRules struct {
 	// ast.ClauseSelectList.
 	LateralAliases bool
 
-	// ShadowingAliases is the set of clauses in which a select-list alias takes precedence
-	// over a column of the same name: the dialect's Info.SelectAliases where it is a
-	// dialect.AliasPrecedencePort whose aliases shadow columns, and none otherwise.
+	// ForwardAliases reports that a select item may also name a later item's alias, as the
+	// dialect's Info.ForwardSelectAliases says.
+	ForwardAliases bool
+
+	// ShadowingAliases identifies the clauses where select-list aliases shadow columns under
+	// the dialect's rules.
 	ShadowingAliases ast.Clause
 
 	// TableNameQualifiers reports that a qualifier may name an aliased table by its own name
-	// when no alias in scope matches, as a dialect.TableNameQualifierPort says.
+	// when no alias in scope matches, as the dialect's Info.TableNameQualifiers says.
 	TableNameQualifiers bool
 
-	// NullableCorrelation reports that a correlated scalar subquery may be NULL, as a
-	// dialect.CorrelatedSubqueryPort says.
+	// NullableCorrelation reports that a correlated scalar subquery may be NULL, as the
+	// dialect's Info.NullableCorrelatedSubqueries says.
 	NullableCorrelation bool
 }
 
@@ -162,11 +176,11 @@ func (rules ScopeRules) isRowID(name string) bool {
 }
 
 // selectListAliases is a select list being resolved in a dialect with lateral column
-// aliases: the items resolved so far, which a later item may name by alias, the items one
-// has named, and the select list resolving before it.
+// aliases. It holds the items resolved so far, which a later item may name by alias, the
+// items one has named, and the select list resolving before it.
 type selectListAliases struct {
 	// outer is the select list the scope was resolving before this one, restored when this
-	// one ends; nil for none.
+	// one ends, or nil for none.
 	outer *selectListAliases
 
 	// items holds the items resolved so far that have an alias, in order.
@@ -180,14 +194,15 @@ type selectListAliases struct {
 // a select list without lateral column aliases, shares nothing.
 //
 // Takes index (int) which is the item's index in the select list.
-// Takes alias (string) which is the item's alias or inferred name; empty shares nothing.
+// Takes alias (string) which is the item's alias or inferred name, where empty shares
+// nothing.
 // Takes column (*sqlmodel.OutputColumn) which is the item's resolved column.
 func (aliases *selectListAliases) share(index int, alias string, column *sqlmodel.OutputColumn) {
 	if aliases == nil || alias == "" {
 		return
 	}
 	aliases.items = append(aliases.items, selectListItem{
-		column: ast.ScopedColumn{Name: alias, SQLType: column.SQLType, Nullable: column.Nullable},
+		column: ast.ScopedColumn{Name: alias, SQLType: column.SQLType, Nullable: column.Nullable, Origin: column.Origin},
 		index:  index,
 	})
 }
@@ -219,6 +234,16 @@ func (budget *suggestionBudget) take() bool {
 	return true
 }
 
+// TypeRules supplies the dialect's type system and supported expression kinds.
+type TypeRules interface {
+	dialect.TypeSystemPort
+
+	// Info describes the dialect.
+	//
+	// Returns dialect.Info which holds the dialect's capabilities.
+	Info() dialect.Info
+}
+
 // ScopeRulesFor reads a dialect's scope rules from its Info and core types.
 //
 // Takes engine (TypeRules) which is the dialect.
@@ -227,7 +252,19 @@ func (budget *suggestionBudget) take() bool {
 // column, system columns, row values, whether it has lateral column aliases, the clauses
 // in which an alias may be an operand and those in which an alias shadows a column.
 func ScopeRulesFor(engine TypeRules) ScopeRules {
-	info := engine.Info()
+	return scopeRulesOf(engine, new(engine.Info()), new(dialect.CapabilitiesOf(engine)))
+}
+
+// scopeRulesOf reads a dialect's scope rules from an Info already read and its core
+// types.
+//
+// Takes engine (TypeRules) which is the dialect.
+// Takes info (*dialect.Info) which describes it.
+// Takes capabilities (*dialect.Capabilities) which holds the optional ports it
+// implements.
+//
+// Returns ScopeRules which holds the dialect's scope rules.
+func scopeRulesOf(engine TypeRules, info *dialect.Info, capabilities *dialect.Capabilities) ScopeRules {
 	rules := ScopeRules{
 		RowValues:           nil,
 		RowIDType:           sqlmodel.NewSQLType(sqlmodel.TypeCategoryUnknown, ""),
@@ -236,28 +273,23 @@ func ScopeRulesFor(engine TypeRules) ScopeRules {
 		Identifiers:         info.Identifiers,
 		AliasOperands:       info.SelectAliasOperands & info.SelectAliases,
 		LateralAliases:      info.SelectAliases.Includes(ast.ClauseSelectList),
+		ForwardAliases:      info.ForwardSelectAliases && info.SelectAliases.Includes(ast.ClauseSelectList),
 		ShadowingAliases:    0,
-		TableNameQualifiers: false,
-		NullableCorrelation: false,
+		TableNameQualifiers: info.TableNameQualifiers,
+		NullableCorrelation: info.NullableCorrelatedSubqueries,
 		KeywordValues:       nil,
 	}
-	if keywords, valued := engine.(dialect.KeywordValuePort); valued {
-		rules.KeywordValues = keywords.KeywordValue
+	if capabilities.KeywordValues != nil {
+		rules.KeywordValues = capabilities.KeywordValues.KeywordValue
 	}
-	if qualifiers, names := engine.(dialect.TableNameQualifierPort); names {
-		rules.TableNameQualifiers = qualifiers.QualifiersNameAliasedTables()
-	}
-	if correlation, typed := engine.(dialect.CorrelatedSubqueryPort); typed {
-		rules.NullableCorrelation = correlation.CorrelatedSubqueriesNullable()
-	}
-	if precedence, ranks := engine.(dialect.AliasPrecedencePort); ranks && precedence.SelectAliasesShadowColumns() {
+	if info.SelectAliasesShadowColumns {
 		rules.ShadowingAliases = info.SelectAliases
 	}
 	if len(info.RowIDAliases) > 0 {
 		rules.RowIDType = engine.CoreTypes().RowID
 	}
-	if typer, isTyper := engine.(dialect.RowValueTyperPort); isTyper {
-		rules.RowValues = typer
+	if capabilities.RowValues != nil {
+		rules.RowValues = capabilities.RowValues
 	}
 	return rules
 }

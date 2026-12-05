@@ -1,0 +1,19 @@
+{
+  "description": "MySQL takes DROP TABLE ... CASCADE but keeps a view that reads the table, which then fails when read (error 1356), so a query of the view is refused. PostgreSQL and CockroachDB drop the view instead; SQLite and ClickHouse refuse CASCADE.",
+  "expectedDiagnosticCount": 2,
+  "diagnostics": [
+    {
+      "code": "Q003",
+      "severity": "error",
+      "filename": "pontoons.sql",
+      "onLine": 2,
+      "messageContains": "view pontoons reads berths, which a migration dropped"
+    },
+    {
+      "code": "Q001",
+      "severity": "warning",
+      "filename": "pontoons.sql",
+      "onLine": 2
+    }
+  ]
+}

@@ -22,52 +22,22 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"maps"
 	"slices"
 
 	"seagull.sh/seagull/internal/diag"
-	"seagull.sh/seagull/internal/dialect"
 	"seagull.sh/seagull/internal/dialect/ast"
 	"seagull.sh/seagull/internal/resolve"
-	"seagull.sh/seagull/internal/sqlmodel"
 )
 
-// clauseReferencePass reports unknown columns and functions in query clauses, including
-// nested queries, UPDATE assignments and the arguments of FROM-clause function calls.
-// INSERT VALUES expressions are excluded.
+// clauseReferencePass checks names and operators in query clauses, nested queries, UPDATE
+// assignments and FROM-call arguments.
 //
-// References use the select list's scope and the dialect's rules for aliases and implicit
-// columns. Unknown columns produce Q001 and unknown functions Q005, with name
-// suggestions. Lambda parameters, struct fields and columns of relations with unknown
-// schemas are excluded.
-//
-// The pass is not safe for concurrent use: its builder's type resolver keeps state while
-// it types a call.
+// An unknown column produces Q001. Unknown functions and unavailable operators produce
+// Q005. Checks respect clause-specific aliases and implicit columns. INSERT VALUES,
+// lambda parameters, struct fields and columns of unknown relations are excluded.
 type clauseReferencePass struct {
-	// builder builds the scopes of nested queries and types function calls, made once for
-	// the dialect; nil when there is no dialect, and the pass then reports nothing.
-	builder *resolve.ScopeBuilder
-
-	// dialect holds what the pass reads of the dialect: its system columns and the clauses a
-	// select-list alias is visible in.
+	// dialect holds the dialect's system columns and alias rules.
 	dialect *dialectFacts
-}
-
-// newClauseReferencePass returns the pass for a dialect and catalogue, with the scope
-// builder of its nested queries made once.
-//
-// Takes engine (dialect.DialectPort) which is the dialect, or nil.
-// Takes facts (*dialectFacts) which is what the passes read of the dialect, or nil.
-// Takes catalogue (*sqlmodel.Catalogue) which holds the relations and functions names
-// resolve against.
-//
-// Returns *clauseReferencePass which is the pass.
-func newClauseReferencePass(engine dialect.DialectPort, facts *dialectFacts, catalogue *sqlmodel.Catalogue) *clauseReferencePass {
-	pass := &clauseReferencePass{builder: nil, dialect: facts}
-	if engine != nil && facts != nil {
-		pass.builder = resolve.NewCatalogueScopeBuilder(engine, catalogue)
-	}
-	return pass
 }
 
 // Analyse checks every clause expression of the query and of each query nested in it.
@@ -76,12 +46,13 @@ func newClauseReferencePass(engine dialect.DialectPort, facts *dialectFacts, cat
 // scope.
 //
 // Returns []diag.SourceError which holds a Q001 warning per unknown column and a Q005
-// warning per unknown function, or nil when the context lacks what the pass needs.
+// warning per unknown function or missing operator, or nil when the context lacks what
+// the pass needs.
 func (p *clauseReferencePass) Analyse(ctx context.Context, subject *DiagnosticContext) []diag.SourceError {
-	if subject == nil || subject.RawAnalysis == nil || subject.Scope == nil || subject.Query == nil || p.builder == nil {
+	if subject == nil || subject.RawAnalysis == nil || subject.Scope == nil || subject.Query == nil || p.dialect == nil || subject.Resolution == nil {
 		return nil
 	}
-	checker := newReferenceChecker(p.builder, p.dialect, subject)
+	checker := newReferenceChecker(p.dialect, subject)
 	checker.checkQuery(ctx, subject.RawAnalysis, subject.Scope)
 	return checker.problems.finish()
 }
@@ -103,15 +74,15 @@ type referenceKey struct {
 // referenceChecker walks the clause expressions of one query and the queries nested in
 // it.
 type referenceChecker struct {
-	// builder builds nested scopes and types function calls.
-	builder *resolve.ScopeBuilder
+	// resolution holds the already typed expressions and nested query scopes.
+	resolution *resolve.Resolution
 
 	// problems places the problems found in the query.
 	problems *queryReporter
 
-	// reported indexes the diagnostics the query had before the pass ran, such as the
-	// parameter resolver's report of a column a placeholder is compared with.
-	reported reportIndex
+	// reported indexes the subjects of the diagnostics the query had before the pass ran,
+	// such as the parameter resolver's report of a column a placeholder is compared with.
+	reported reportedSubjects
 
 	// seen holds the problems already reported.
 	seen map[referenceKey]struct{}
@@ -126,29 +97,28 @@ type referenceChecker struct {
 	// selectAliases is the set of clauses a select-list alias is visible in.
 	selectAliases ast.Clause
 
-	// constantMembership refuses an IN list member read from the row, for an engine that
-	// tests membership only against constants, parameters and subqueries.
-	constantMembership bool
+	// bareSelectAliases is the set of those clauses where an alias may stand only as a whole
+	// item.
+	bareSelectAliases ast.Clause
 }
 
 // newReferenceChecker returns the checker of one query's references.
 //
-// Takes builder (*resolve.ScopeBuilder) which builds nested scopes and types calls.
 // Takes facts (*dialectFacts) which gives the dialect's system columns and alias rules.
-// Takes subject (*DiagnosticContext) which carries the query and its diagnostics so far;
-// its Query is not nil.
+// Takes subject (*DiagnosticContext) which carries the query and its diagnostics so far,
+// and its Query is not nil.
 //
 // Returns *referenceChecker which has reported nothing yet.
-func newReferenceChecker(builder *resolve.ScopeBuilder, facts *dialectFacts, subject *DiagnosticContext) *referenceChecker {
+func newReferenceChecker(facts *dialectFacts, subject *DiagnosticContext) *referenceChecker {
 	return &referenceChecker{
-		builder:            builder,
-		problems:           newQueryReporter(subject.Filename, subject.Query.SQL, subject.Query.Line),
-		reported:           newReportIndex(subject.ExistingDiagnostics),
-		seen:               make(map[referenceKey]struct{}),
-		visited:            make(map[*ast.RawQueryAnalysis]struct{}),
-		systemColumns:      facts.info.SystemColumns,
-		selectAliases:      facts.info.SelectAliases,
-		constantMembership: facts.info.ConstantMembershipLists,
+		resolution:        subject.Resolution,
+		problems:          newQueryReporter(subject.Filename, subject.Query.SQL, subject.Query.Line),
+		reported:          newReportedSubjects(subject.ExistingDiagnostics),
+		seen:              make(map[referenceKey]struct{}),
+		visited:           make(map[*ast.RawQueryAnalysis]struct{}),
+		systemColumns:     facts.info.SystemColumns,
+		selectAliases:     facts.info.SelectAliases,
+		bareSelectAliases: facts.info.BareSelectAliases,
 	}
 }
 
@@ -156,46 +126,47 @@ func newReferenceChecker(builder *resolve.ScopeBuilder, facts *dialectFacts, sub
 // it.
 //
 // Takes raw (*ast.RawQueryAnalysis) which is the query.
-// Takes scope (*resolve.ScopeChain) which resolves the query's names; its depth is the
-// query's nesting depth.
+// Takes scope (*resolve.ScopeChain) which resolves the query's names, and its depth is
+// the query's nesting depth.
 func (c *referenceChecker) checkQuery(ctx context.Context, raw *ast.RawQueryAnalysis, scope *resolve.ScopeChain) {
 	if raw == nil {
 		return
 	}
 	aliases := outputAliases(raw.OutputColumns)
 	unresolved := unresolvedRelations(raw, scope)
-	for _, clauseExpression := range raw.ClauseExpressions {
+	for index := range raw.ClauseExpressions {
+		clauseExpression := &raw.ClauseExpressions[index]
 		if clauseExpression.Clause.Includes(ast.ClauseInsertValue) {
 			continue
 		}
 		c.checkExpression(ctx, clauseExpression.Expression, expressionContext{
+			site:             &clauseExpression.Expression,
 			scope:            scope,
 			aliases:          aliases,
 			lambdaParameters: nil,
 			unresolved:       unresolved,
 			clause:           clauseExpression.Clause,
+			item:             clauseExpression.Expression,
 		})
 	}
 	c.checkTableFunctionArguments(ctx, raw.RawTableValuedFunctions, expressionContext{
+		site:             nil,
 		scope:            scope,
 		aliases:          nil,
 		lambdaParameters: nil,
 		unresolved:       unresolved,
 		clause:           0,
+		item:             nil,
 	})
-	for _, nested := range nestedQueries(raw) {
+	for _, nested := range c.resolution.Children[scope] {
 		c.checkNestedQuery(ctx, nested, scope)
-	}
-	for _, column := range raw.OutputColumns {
-		for _, inner := range resolve.Subqueries(column.Expression) {
-			c.checkNestedQuery(ctx, inner, scope)
-		}
 	}
 }
 
 // checkTableFunctionArguments checks the arguments of a query's FROM-clause function
 // calls in the query's whole scope, so an argument reading a relation registered later,
-// as a LATERAL call may, still resolves; the select list's aliases are not visible there.
+// as a LATERAL call may, still resolves, but the select list's aliases are not visible
+// there.
 //
 // Takes references ([]ast.RawTableValuedFunctionReference) which are the calls.
 // Takes where (expressionContext) which says where the arguments sit.
@@ -205,25 +176,33 @@ func (c *referenceChecker) checkTableFunctionArguments(
 	where expressionContext,
 ) {
 	for index := range references {
-		for _, argument := range references[index].Arguments {
-			c.checkExpression(ctx, argument, where)
+		if len(references[index].Arguments) > 0 {
+			where.site = &references[index].Arguments[0]
+			for _, argument := range references[index].Arguments {
+				c.checkExpression(ctx, argument, where)
+			}
 		}
 		for callIndex := range references[index].Functions {
-			for _, argument := range references[index].Functions[callIndex].Arguments {
+			args := references[index].Functions[callIndex].Arguments
+			if len(args) == 0 {
+				continue
+			}
+			where.site = &args[0]
+			for _, argument := range args {
 				c.checkExpression(ctx, argument, where)
 			}
 		}
 	}
 }
 
-// checkNestedQuery builds the scope of a query nested in another and checks it.
+// checkNestedQuery checks a nested query against its recorded scope.
 //
 // The nested scope is a child of the enclosing query's scope, allowing correlated
 // references and access to its CTEs, including recursive CTE references. It shares the
 // enclosing depth budget, and each query is checked once. Checking stops when the context
 // is done or nesting reaches resolve.MaxExpressionResolveDepth.
 //
-// Missing catalogue relations and ARRAY JOIN sources that cannot be found or typed are
+// Missing catalogue relations and ARRAY JOIN sources that could not be found or typed are
 // reported unless the analyser has already reported them.
 //
 // Takes raw (*ast.RawQueryAnalysis) which is the nested query.
@@ -236,46 +215,51 @@ func (c *referenceChecker) checkNestedQuery(ctx context.Context, raw *ast.RawQue
 		return
 	}
 	c.visited[raw] = struct{}{}
-	scope := parent.CreateChildScope(resolve.ScopeKindSubquery)
-	maps.Copy(scope.CTEs, parent.CTEs)
-	for _, problem := range c.builder.BuildQueryScope(ctx, raw, scope) {
+	relation, resolved := c.resolution.Nested[raw]
+	if !resolved {
+		return
+	}
+	for _, problem := range relation.Problems {
 		if problem != nil && problem.Code == diag.CodeUnknownTable {
 			c.reportResolutionProblem(problem)
 		}
 	}
-	for _, problem := range c.builder.ResolveArrayJoinClauses(ctx, raw.ArrayJoinClauses, scope) {
+	for _, problem := range relation.ArrayJoinProblems {
 		c.reportResolutionProblem(problem)
 	}
-	c.checkQuery(ctx, raw, scope)
-	c.checkOutputColumns(ctx, raw, scope)
+	c.checkQuery(ctx, raw, relation.Scope)
+	c.checkOutputColumns(ctx, raw, relation.Scope)
 }
 
 // reportResolutionProblem reports a problem building a nested query's scope found, unless
 // the analyser reported it already, as it does for a CTE body or a derived table.
 //
-// Takes problem (*resolve.Error) which is the problem; nil reports nothing.
+// Takes problem (*resolve.Error) which is the problem, and nil reports nothing.
 func (c *referenceChecker) reportResolutionProblem(problem *resolve.Error) {
-	if problem == nil || c.reported.has(problem.Code, problem.Message) {
+	if problem == nil || c.reported.has(problem.Code, problem.Subject) {
 		return
 	}
-	c.report(ast.Span{Start: problem.Span.Start, End: problem.Span.End}, problem.Code, problem.Severity, problem.Message,
-		problem.Suggestion)
+	c.report(ast.Span{Start: problem.Span.Start, End: problem.Span.End}, problem, problem.Severity, problem.Message)
 }
 
 // checkOutputColumns checks the columns a nested query's select list names, which the
-// analyser types only for the query's own select list; a star names no column.
+// analyser types only for the query's own select list, and a star names no column.
 //
 // Takes raw (*ast.RawQueryAnalysis) which is the nested query.
 // Takes scope (*resolve.ScopeChain) which resolves its names.
 func (c *referenceChecker) checkOutputColumns(ctx context.Context, raw *ast.RawQueryAnalysis, scope *resolve.ScopeChain) {
 	where := expressionContext{
+		site:             nil,
 		scope:            scope,
 		aliases:          nil,
 		lambdaParameters: nil,
 		unresolved:       unresolvedRelations(raw, scope),
 		clause:           ast.ClauseSelectList,
+		item:             nil,
 	}
-	for _, column := range raw.OutputColumns {
+	for index := range raw.OutputColumns {
+		column := &raw.OutputColumns[index]
+		where.site = &column.Expression
 		switch {
 		case column.IsStar:
 			continue
@@ -292,17 +276,17 @@ func (c *referenceChecker) checkOutputColumns(ctx context.Context, raw *ast.RawQ
 //
 // The expression is walked with an explicit stack over ast.Children, so a tree of any
 // depth is checked without exhausting the goroutine's stack. A lambda's body is checked
-// with the lambda's parameters visible; its bindings stand for values written elsewhere
-// in the call and are checked there.
+// with the lambda's parameters visible, because its bindings stand for values written
+// elsewhere in the call and are checked there.
 //
 // Takes expression (ast.Expression) which is the expression.
 // Takes where (expressionContext) which says where it sits.
 func (c *referenceChecker) checkExpression(ctx context.Context, expression ast.Expression, where expressionContext) {
-	stack := []pendingExpression{{expression: expression, lambdaParameters: where.lambdaParameters}}
+	stack := []pendingExpression{{expression: expression, lambda: nil, lambdaParameters: where.lambdaParameters}}
 	for len(stack) > 0 {
 		last := len(stack) - 1
 		pending := stack[last]
-		stack[last] = pendingExpression{expression: nil, lambdaParameters: nil}
+		stack[last] = pendingExpression{expression: nil, lambda: nil, lambdaParameters: nil}
 		stack = stack[:last]
 		if pending.expression == nil {
 			continue
@@ -319,51 +303,50 @@ func (c *referenceChecker) checkExpression(ctx context.Context, expression ast.E
 			continue
 		case *ast.LambdaExpression:
 			parameters := append(slices.Clone(pending.lambdaParameters), typed.Parameters...)
-			stack = append(stack, pendingExpression{expression: typed.Body, lambdaParameters: parameters})
+			stack = append(stack, pendingExpression{expression: typed.Body, lambda: typed, lambdaParameters: parameters})
 			continue
 		case *ast.FunctionCallExpression:
-			c.checkFunction(ctx, typed, here)
-		case *ast.InListExpression:
-			c.checkMembership(typed, here)
+			c.checkFunction(typed, here, pending.lambda)
+		case *ast.BinaryOpExpression:
+			c.checkOperator(typed, here, pending.lambda)
 		}
 		mark := len(stack)
 		for child := range ast.Children(pending.expression) {
-			stack = append(stack, pendingExpression{expression: child, lambdaParameters: pending.lambdaParameters})
+			stack = append(stack, pendingExpression{expression: child, lambda: pending.lambda, lambdaParameters: pending.lambdaParameters})
 		}
 		slices.Reverse(stack[mark:])
 	}
 }
 
-// checkMembership reports a member of an IN list that reads a column of the row, on an
-// engine that tests membership only against constants, parameters and subqueries.
-//
-// Takes list (*ast.InListExpression) which is the membership test.
-// Takes where (expressionContext) which says where it sits.
-func (c *referenceChecker) checkMembership(list *ast.InListExpression, where expressionContext) {
-	if !c.constantMembership || list == nil {
-		return
-	}
-	for _, member := range list.Values {
-		if problem := resolve.RowDependentMember(member, where.scope, where.lambdaParameters); problem != nil {
-			c.report(ast.Span{Start: problem.Span.Start, End: problem.Span.End}, problem.Code, problem.Severity, problem.Message, problem.Suggestion)
-		}
-	}
-}
-
-// checkFunction reports a function the catalogue and the engine do not know;
-// checkExpression checks its arguments.
+// checkFunction reports a function that neither the catalogue nor the engine recognises.
 //
 // Takes call (*ast.FunctionCallExpression) which is the call.
 // Takes where (expressionContext) which says where it sits.
-func (c *referenceChecker) checkFunction(ctx context.Context, call *ast.FunctionCallExpression, where expressionContext) {
+// Takes lambda (*ast.LambdaExpression) which is the enclosing lambda, if any.
+func (c *referenceChecker) checkFunction(call *ast.FunctionCallExpression, where expressionContext, lambda *ast.LambdaExpression) {
 	if call.FunctionName == "" {
 		return
 	}
-	_, _, err := c.builder.TypeResolver.ResolveExpressionType(ctx, call, where.scope, nil)
+	err := c.resolution.Expressions[resolve.ExpressionUse{Node: call, Item: where.site, Lambda: lambda}].Problem
 	if resolveError, ok := errors.AsType[*resolve.Error](err); ok && resolveError.Code == diag.CodeUnknownFunction &&
-		!c.reported.quotes(resolveError.Code, call.FunctionName) {
-		c.report(call.Span, resolveError.Code, diag.SeverityWarning, resolveError.Message, resolveError.Suggestion)
+		!c.reported.has(resolveError.Code, resolveError.Subject) {
+		c.report(call.Span, resolveError, diag.SeverityWarning, resolveError.Message)
 	}
+}
+
+// checkOperator reports an operator the engine lacks between the types of its operands,
+// or has only with an extension the schema does not hold. checkExpression checks its
+// operands.
+//
+// Takes operation (*ast.BinaryOpExpression) which is the operation.
+// Takes where (expressionContext) which says where it sits.
+// Takes lambda (*ast.LambdaExpression) which is the enclosing lambda, if any.
+func (c *referenceChecker) checkOperator(operation *ast.BinaryOpExpression, where expressionContext, lambda *ast.LambdaExpression) {
+	problem := c.resolution.Expressions[resolve.ExpressionUse{Node: operation, Item: where.site, Lambda: lambda}].OperatorProblem
+	if problem == nil || c.reported.has(problem.Code, problem.Subject) {
+		return
+	}
+	c.report(ast.Span{Start: problem.Span.Start, End: problem.Span.End}, problem, problem.Severity, problem.Message)
 }
 
 // checkColumn reports a column reference that resolves to nothing the query can see.
@@ -382,14 +365,19 @@ func (c *referenceChecker) checkColumn(reference *ast.ColumnRefExpression, where
 	if !ok || resolveError.Code != diag.CodeUnknownColumn || c.excused(reference, where) {
 		return
 	}
-	if c.reported.quotes(resolveError.Code, reference.ColumnName) {
+	if c.reported.has(resolveError.Code, resolveError.Subject) {
 		return
 	}
 	message := resolveError.Message
-	if reference.TableAlias == "" && c.matches(where.scope, where.aliases, reference.ColumnName) {
+	switch {
+	case reference.TableAlias != "" || !c.matches(where.scope, where.aliases, reference.ColumnName):
+	case c.selectAliases.Includes(where.clause):
+		message = fmt.Sprintf("%s; the select list's alias %q stands only alone in %s, not inside an expression", message,
+			reference.ColumnName, where.clause)
+	default:
 		message = fmt.Sprintf("%s; the select list's alias %q is not visible in %s", message, reference.ColumnName, where.clause)
 	}
-	c.report(reference.Span, resolveError.Code, diag.SeverityWarning, message, resolveError.Suggestion)
+	c.report(reference.Span, resolveError, diag.SeverityWarning, message)
 }
 
 // excused reports valid references that need no column in the query's relations.
@@ -412,7 +400,7 @@ func (c *referenceChecker) excused(reference *ast.ColumnRefExpression, where exp
 		return true
 	}
 	if c.selectAliases.Includes(where.clause) && c.matches(where.scope, where.aliases, reference.ColumnName) {
-		return true
+		return !c.bareSelectAliases.Includes(where.clause) || ast.Expression(reference) == where.item
 	}
 	for _, table := range where.scope.OrderedTables() {
 		if len(table.Columns) == 0 {
@@ -423,9 +411,9 @@ func (c *referenceChecker) excused(reference *ast.ColumnRefExpression, where exp
 }
 
 // excusedQualified reports whether a qualified column reference that resolves to no
-// column of the query's relations is still valid: a field of a lambda parameter or of a
-// struct or composite column, or a column of a relation whose columns the analyser could
-// not learn.
+// column of the query's relations is still valid, which holds for a field of a lambda
+// parameter or of a struct or composite column, or a column of a relation whose columns
+// the analyser could not learn.
 //
 // Takes reference (*ast.ColumnRefExpression) which is the qualified reference.
 // Takes where (expressionContext) which says where it sits.
@@ -464,21 +452,27 @@ func (*referenceChecker) matches(scope *resolve.ScopeChain, names []string, name
 // on the query otherwise.
 //
 // Takes span (ast.Span) which locates the name in the query block's text.
-// Takes code (string) which is the diagnostic code.
+// Takes problem (*resolve.Error) which gives the code, suggestion and subject.
 // Takes severity (diag.ErrorSeverity) which is how serious the problem is.
 // Takes message (string) which describes the problem.
-// Takes suggestion (string) which is the name the query most likely meant, or empty.
-func (c *referenceChecker) report(span ast.Span, code string, severity diag.ErrorSeverity, message, suggestion string) {
-	key := referenceKey{code: code, message: message, start: span.Start}
+func (c *referenceChecker) report(span ast.Span, problem *resolve.Error, severity diag.ErrorSeverity, message string) {
+	key := referenceKey{code: problem.Code, message: message, start: span.Start}
 	if _, exists := c.seen[key]; exists {
 		return
 	}
 	c.seen[key] = struct{}{}
-	c.problems.add(span, code, severity, message, suggestion)
+	c.problems.add(span, problem.Code, severity, message, problem.Suggestion, problem.Subject)
 }
 
 // expressionContext is where in a query an expression is checked.
 type expressionContext struct {
+	// site locates the clause item whose names are being checked.
+	site *ast.Expression
+
+	// item is the whole clause item the expression sits in, which an alias may stand as
+	// where only a bare alias is visible.
+	item ast.Expression
+
 	// scope resolves the query's names.
 	scope *resolve.ScopeChain
 
@@ -499,6 +493,9 @@ type expressionContext struct {
 // pendingExpression is an expression waiting to be checked, with the parameters of the
 // lambdas it sits in.
 type pendingExpression struct {
+	// lambda is the nearest enclosing lambda.
+	lambda *ast.LambdaExpression
+
 	// expression is the expression.
 	expression ast.Expression
 
@@ -507,8 +504,8 @@ type pendingExpression struct {
 }
 
 // unresolvedRelations lists the names a query's relations are visible under that its
-// scope does not hold, because the analyser could not find them: an unknown table, view,
-// table-valued function or derived table, which the analyser reports itself.
+// scope does not hold, because the analyser could not find them, such as an unknown
+// table, view, table-valued function or derived table, which the analyser reports itself.
 //
 // A name the query uses through such a relation cannot be judged, so it is not reported
 // again.
@@ -540,8 +537,8 @@ func unresolvedRelations(raw *ast.RawQueryAnalysis, scope *resolve.ScopeChain) [
 	return unresolved
 }
 
-// visibleName returns the name a FROM or JOIN reference is visible under: its alias, or
-// its name when it has none.
+// visibleName returns the name a FROM or JOIN reference is visible under, its alias or,
+// when it has none, its name.
 //
 // Takes reference (ast.TableReference) which names the relation and its alias.
 //
@@ -566,24 +563,4 @@ func outputAliases(columns []ast.RawOutputColumn) []string {
 		}
 	}
 	return aliases
-}
-
-// nestedQueries lists the queries nested directly in a query: its predicate subqueries,
-// derived tables, CTE bodies, compound branches and INSERT ... SELECT body.
-//
-// Takes raw (*ast.RawQueryAnalysis) which is the query.
-//
-// Returns []*ast.RawQueryAnalysis which holds the nested queries.
-func nestedQueries(raw *ast.RawQueryAnalysis) []*ast.RawQueryAnalysis {
-	nested := append([]*ast.RawQueryAnalysis(nil), raw.PredicateSubqueries...)
-	for index := range raw.RawDerivedTables {
-		nested = append(nested, raw.RawDerivedTables[index].InnerQuery)
-	}
-	for index := range raw.CTEDefinitions {
-		nested = append(nested, raw.CTEDefinitions[index].Query)
-	}
-	for index := range raw.CompoundBranches {
-		nested = append(nested, raw.CompoundBranches[index].Query)
-	}
-	return append(nested, raw.InsertSelect)
 }

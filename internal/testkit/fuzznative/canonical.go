@@ -134,7 +134,6 @@ func canonicalText(value reflect.Value) (string, bool) {
 	}
 	if value.Kind() == reflect.Struct || value.Kind() == reflect.Array {
 		if !value.CanAddr() {
-
 			copied := reflect.New(value.Type()).Elem()
 			copied.Set(value)
 			value = copied

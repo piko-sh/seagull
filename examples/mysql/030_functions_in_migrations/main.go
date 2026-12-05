@@ -17,7 +17,7 @@
 // strip others of their rights and dignity.
 
 // Command 030_functions_in_migrations applies its migrations to a MySQL database, then
-// runs the example in example.go: catches are landed and priced through SQL functions
+// runs the example in example.go. It lands and prices catches through SQL functions
 // created in a migration, and each query goes to the writer or the reader as Seagull's
 // read-only detection decides.
 //

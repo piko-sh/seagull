@@ -6,11 +6,24 @@
     "Name": "GetUser",
     "OutputColumns": [
       {
-        "GoTypeOverride": {
-          "Name": "UUID",
-          "Package": "github.com/google/uuid"
+        "Declaration": {
+          "Filename": "001_schema.up.sql",
+          "Span": {
+            "Column": 34,
+            "EndColumn": 63,
+            "EndLine": 1,
+            "Line": 1
+          },
+          "Target": "users.id",
+          "Text": "github.com/google/uuid.UUID"
         },
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "users"
+          }
+        },
         "SQLType": {
           "Category": "binary",
           "EngineName": "binary"
@@ -21,6 +34,12 @@
       },
       {
         "Name": "email",
+        "Origin": {
+          "Column": "email",
+          "Table": {
+            "Name": "users"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "varchar",
@@ -34,13 +53,26 @@
     "Parameters": [
       {
         "Context": "comparison",
-        "GoTypeOverride": {
-          "Name": "UUID",
-          "Package": "github.com/google/uuid"
+        "Declaration": {
+          "Filename": "001_schema.up.sql",
+          "Span": {
+            "Column": 34,
+            "EndColumn": 63,
+            "EndLine": 1,
+            "Line": 1
+          },
+          "Target": "users.id",
+          "Text": "github.com/google/uuid.UUID"
         },
         "Kind": "none",
         "Name": "id",
         "Number": 1,
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "users"
+          }
+        },
         "SQLType": {
           "Category": "binary",
           "EngineName": "binary"
@@ -66,6 +98,12 @@
       },
       {
         "Name": "email",
+        "Origin": {
+          "Column": "email",
+          "Table": {
+            "Name": "users"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "varchar",
@@ -82,6 +120,12 @@
         "Kind": "none",
         "Name": "email",
         "Number": 1,
+        "Origin": {
+          "Column": "email",
+          "Table": {
+            "Name": "users"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "varchar",

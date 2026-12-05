@@ -21,7 +21,7 @@
 // It uses a hand-written recursive-descent parser to convert DDL into catalogue mutations
 // and analyse DML queries for type resolution. Its options let flavours such as
 // CockroachDB and TimescaleDB customise types, functions and semantic rules without
-// forking the parser. Registration options are additive; value-setting options can
+// forking the parser. Registration options are additive, and value-setting options can
 // override a flavour's defaults (see Option). The extension interface in package pgext
 // lets a flavour recognise statements PostgreSQL does not have.
 package postgres

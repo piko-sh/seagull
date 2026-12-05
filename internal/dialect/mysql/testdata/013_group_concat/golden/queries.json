@@ -7,6 +7,12 @@
     "OutputColumns": [
       {
         "Name": "item_id",
+        "Origin": {
+          "Column": "item_id",
+          "Table": {
+            "Name": "tags"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int",
@@ -26,6 +32,10 @@
       }
     ],
     "ReadOnly": true,
+    "RowShape": {
+      "Grouped": true,
+      "ItemsShapeRows": true
+    },
     "SQL": "-- sgl.query(name: TagsPerItem, command: many)\nSELECT\n    item_id,\n    GROUP_CONCAT(tag_name ORDER BY tag_name SEPARATOR ', ') AS all_tags\nFROM tags\nGROUP BY item_id;",
     "Template": "SELECT\\n    ⟨c0:item_id⟩,\\n    ⟨c1 aliased:GROUP_CONCAT(tag_name ORDER BY tag_name SEPARATOR ', ')⟩ AS all_tags\\nFROM tags\\nGROUP BY item_id;"
   }

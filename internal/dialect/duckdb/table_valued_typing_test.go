@@ -56,7 +56,7 @@ func TestTypedTableValuedFunctionColumnsFollowTheArguments(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
 
-			columns := engine.TypedTableValuedFunctionColumns(nil, testCase.function, testCase.arguments)
+			columns := engine.TypedTableValuedFunction(nil, testCase.function, testCase.arguments).Columns
 			require.Len(t, columns, 1)
 			require.Equal(t, testCase.function, columns[0].Name)
 			require.Equal(t, testCase.want, columns[0].SQLType.EngineName)
@@ -69,7 +69,7 @@ func TestTypedTableValuedFunctionColumnsLeaveWhatTheyCannotType(t *testing.T) {
 
 	unknown := sqlmodel.NewSQLType(sqlmodel.TypeCategoryUnknown, "")
 	engine := New()
-	require.Nil(t, engine.TypedTableValuedFunctionColumns(nil, "generate_series", []sqlmodel.SQLType{unknown, unknown}))
-	require.Nil(t, engine.TypedTableValuedFunctionColumns(nil, "unnest", []sqlmodel.SQLType{unknown}))
-	require.Nil(t, engine.TypedTableValuedFunctionColumns(nil, "read_csv", []sqlmodel.SQLType{unknown}))
+	require.Nil(t, engine.TypedTableValuedFunction(nil, "generate_series", []sqlmodel.SQLType{unknown, unknown}).Columns)
+	require.Nil(t, engine.TypedTableValuedFunction(nil, "unnest", []sqlmodel.SQLType{unknown}).Columns)
+	require.Nil(t, engine.TypedTableValuedFunction(nil, "read_csv", []sqlmodel.SQLType{unknown}).Columns)
 }

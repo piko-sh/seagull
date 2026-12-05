@@ -1,0 +1,118 @@
+[
+  {
+    "Command": "many",
+    "Filename": "docs.sql",
+    "Line": 1,
+    "Name": "ByBody",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "docs",
+            "Schema": "public"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int8",
+          "Width": 64
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "docs",
+        "SourceTable": "docs"
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: ByBody, command: many)\nSELECT id FROM docs@docs_body_idx WHERE body @\u003e '{}';",
+    "Template": "SELECT ⟨c0:id⟩ FROM docs@docs_body_idx WHERE body @\u003e '{}';"
+  },
+  {
+    "Command": "many",
+    "Filename": "docs.sql",
+    "Line": 4,
+    "Name": "ByUnnamedTags",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "docs",
+            "Schema": "public"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int8",
+          "Width": 64
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "docs",
+        "SourceTable": "docs"
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: ByUnnamedTags, command: many)\nSELECT id FROM docs@{FORCE_INDEX=docs_tags_idx1};",
+    "Template": "SELECT ⟨c0:id⟩ FROM docs@{FORCE_INDEX=docs_tags_idx1};"
+  },
+  {
+    "Command": "many",
+    "Filename": "docs.sql",
+    "Line": 7,
+    "Name": "ByUnnamedBody",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "docs",
+            "Schema": "public"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int8",
+          "Width": 64
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "docs",
+        "SourceTable": "docs"
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: ByUnnamedBody, command: many)\nSELECT id FROM docs@docs_body_idx1;",
+    "Template": "SELECT ⟨c0:id⟩ FROM docs@docs_body_idx1;"
+  },
+  {
+    "Command": "many",
+    "Filename": "docs.sql",
+    "Line": 10,
+    "Name": "ByMissing",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "docs",
+            "Schema": "public"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int8",
+          "Width": 64
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "docs",
+        "SourceTable": "docs"
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: ByMissing, command: many)\nSELECT id FROM docs@docs_missing_idx;",
+    "Template": "SELECT ⟨c0:id⟩ FROM docs@docs_missing_idx;"
+  }
+]

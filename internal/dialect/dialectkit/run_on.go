@@ -33,7 +33,7 @@ const runOnCancelInterval = 4096
 // words open a statement.
 type RunOnRules[K comparable] struct {
 	// Starters maps each upper-cased word that opens a statement to the upper-cased words
-	// that may follow it there, such as CREATE to any word or DROP to TABLE and VIEW; an
+	// that may follow it there, such as CREATE to any word or DROP to TABLE and VIEW. An
 	// empty list accepts any word.
 	Starters map[string][]string
 
@@ -58,7 +58,7 @@ type runOnScan[K comparable] struct {
 	// source is the text the tokens were read from.
 	source string
 
-	// followers are the words that may follow the candidate; empty accepts any word.
+	// followers are the words that may follow the candidate, and empty accepts any word.
 	followers []string
 
 	// previous is the token before the one being read.
@@ -208,8 +208,8 @@ func RunOnStream[K comparable](
 	return Token[K]{}, false, fmt.Errorf("%w: more tokens than the %d bytes of source", ErrWalkBudget, len(source))
 }
 
-// beginsLine reports whether a token is the first on its line: the source between it and
-// the token before it holds a line break.
+// beginsLine reports whether a token is the first on its line, which holds when the
+// source between it and the token before it holds a line break.
 //
 // Takes source (string) which is the text the tokens were read from.
 // Takes previous (Token[K]) which is the token before.

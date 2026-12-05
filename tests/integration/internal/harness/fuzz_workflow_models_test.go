@@ -22,12 +22,13 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+	"seagull.sh/seagull/internal/testkit/engineprofile"
 )
 
 func TestWorkflowModelsRotateEveryModel(t *testing.T) {
 	t.Parallel()
 	want := []string{workflowRuntime, workflowGrammar, workflowTyped, workflowBuilder, workflowDML, workflowLifecycle}
-	for _, engine := range []string{enginePostgres, engineTimescaleDB, engineCockroachDB, engineMySQL, engineMariaDB, engineSQLite, engineDuckDB, engineClickHouse} {
+	for _, engine := range []string{engineprofile.Postgres, engineprofile.TimescaleDB, engineprofile.CockroachDB, engineprofile.MySQL, engineprofile.MariaDB, engineprofile.SQLite, engineprofile.DuckDB, engineprofile.ClickHouse} {
 		models, excluded := workflowModels(NativeFuzzSuite{FuzzSuite: FuzzSuite{Engine: engine}})
 		names := make([]string, 0, len(models))
 		for _, model := range models {

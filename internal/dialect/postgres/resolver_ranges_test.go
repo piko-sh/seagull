@@ -97,3 +97,32 @@ func TestResolveFunctionCallTypesEnumFunctionsByTheEnumTheirArgumentNames(t *tes
 	require.NoError(t, err)
 	require.Nil(t, unknown)
 }
+
+func TestDeclaredRangeFunctionsUseTheStoredSubtypeAndCompanion(t *testing.T) {
+	t.Parallel()
+	catalogue := fakedialect.NewCatalogue("public")
+	subtype := builtinTypeMap["numeric"]
+	rangeName := sqlmodel.TableName{Schema: "public", Name: "int4range"}
+	multiName := sqlmodel.TableName{Schema: "public", Name: "value_set"}
+	catalogue.Schemas["public"].RangeTypes = map[string]*sqlmodel.RangeType{
+		rangeName.Name: {Name: rangeName.Name, Schema: rangeName.Schema, Peer: multiName, Subtype: &subtype},
+		multiName.Name: {Name: multiName.Name, Schema: multiName.Schema, Peer: rangeName, Multirange: true},
+	}
+	for _, tc := range []struct{ function, argument, wantSchema, wantName string }{
+		{function: "lower", argument: rangeName.Name, wantName: "numeric"},
+		{function: "upper", argument: multiName.Name, wantName: "numeric"},
+		{function: "range_agg", argument: rangeName.Name, wantSchema: "public", wantName: multiName.Name},
+		{function: "range_agg", argument: multiName.Name, wantSchema: "public", wantName: multiName.Name},
+	} {
+		t.Run(tc.function+"("+tc.argument+")", func(t *testing.T) {
+			t.Parallel()
+			arg := sqlmodel.NewSQLType(sqlmodel.TypeCategoryRange, tc.argument)
+			arg.Schema = "public"
+			result, err := resolveFunctionCall(catalogue, tc.function, []sqlmodel.SQLType{arg})
+			require.NoError(t, err)
+			require.NotNil(t, result)
+			require.Equal(t, tc.wantSchema, result.ReturnType.Schema)
+			require.Equal(t, tc.wantName, result.ReturnType.EngineName)
+		})
+	}
+}

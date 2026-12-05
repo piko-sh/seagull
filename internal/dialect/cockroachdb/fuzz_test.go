@@ -24,6 +24,7 @@ import (
 	"seagull.sh/seagull/internal/dialect"
 	"seagull.sh/seagull/internal/dialect/cockroachdb"
 	"seagull.sh/seagull/internal/dialect/dialecttest"
+	"seagull.sh/seagull/internal/dialect/postgres"
 )
 
 func FuzzGenerate(f *testing.F) {
@@ -43,5 +44,7 @@ func FuzzLexicalProfile(f *testing.F) {
 }
 
 func TestFuzzCorpusAudit(t *testing.T) {
-	dialecttest.AuditFuzzCorpus(t, func() dialect.DialectPort { return cockroachdb.New() }, "testdata")
+	dialecttest.AuditFuzzCorpus(t, func(serverVersion string) dialect.DialectPort {
+		return cockroachdb.New(postgres.Options.WithServerVersion(serverVersion))
+	}, "testdata")
 }

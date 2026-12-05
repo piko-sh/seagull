@@ -103,9 +103,9 @@ func checkValues(request *emit.Request, query *emit.AnalysedQuery) []emit.Proble
 	return problems
 }
 
-// checkShape refuses the query shapes the emitter does not generate: a grouped query
-// other than command: many or keyed by a nullable column, and a runtime builder with a
-// slice parameter or grouped output.
+// checkShape refuses the query shapes the emitter does not generate. These are a grouped
+// query other than command: many or keyed by a nullable column, and a runtime builder
+// with a slice parameter or grouped output.
 //
 // Takes request (*emit.Request) which carries the type mapping.
 // Takes query (*emit.AnalysedQuery) which is the query.
@@ -127,9 +127,9 @@ func checkShape(request *emit.Request, query *emit.AnalysedQuery) []emit.Problem
 	return nil
 }
 
-// scalar reports whether the emitter accepts a Go type as a single value: a type with no
-// composite shape, slice syntax other than []byte, or inline JSON type, which the emitter
-// does not declare. Named types are left to the driver's binding and scanning.
+// scalar reports whether the emitter accepts a Go type as a single value, meaning a type
+// with no composite shape, slice syntax other than []byte, or inline JSON type, which the
+// emitter does not declare. Named types are left to the driver's binding and scanning.
 //
 // Takes goType (emit.GoType) which is the type.
 //

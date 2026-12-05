@@ -25,12 +25,13 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"seagull.sh/seagull/internal/testkit/engineprofile"
 	"seagull.sh/seagull/sdk/migrate"
 )
 
 // seedVacuumEngines lists the engines whose seeds run in a transaction and refuse VACUUM
 // inside one.
-var seedVacuumEngines = map[string]bool{enginePostgres: true, engineTimescaleDB: true, engineSQLite: true, engineDuckDB: true}
+var seedVacuumEngines = map[string]bool{engineprofile.Postgres: true, engineprofile.TimescaleDB: true, engineprofile.SQLite: true, engineprofile.DuckDB: true}
 
 // CheckSeedOutsideTransaction applies a seed that inserts a row and then runs VACUUM,
 // which these engines refuse inside a transaction, and checks that the seed applies,
@@ -47,7 +48,7 @@ func CheckSeedOutsideTransaction(t *testing.T, suite NativeFuzzSuite) {
 	database, _ := suite.OpenNative(t)
 	ctx := t.Context()
 	vacuum := "VACUUM;\n"
-	if suite.Engine == enginePostgres || suite.Engine == engineTimescaleDB {
+	if suite.Engine == engineprofile.Postgres || suite.Engine == engineprofile.TimescaleDB {
 		vacuum = "VACUUM vacuumed_items;\n"
 	}
 	files := fstest.MapFS{

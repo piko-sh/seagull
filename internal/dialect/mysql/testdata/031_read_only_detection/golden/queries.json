@@ -10,6 +10,12 @@
         "Kind": "none",
         "Name": "id",
         "Number": 1,
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "accounts"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int",
@@ -28,6 +34,12 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "accounts"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int",
@@ -39,6 +51,12 @@
       },
       {
         "Name": "name",
+        "Origin": {
+          "Column": "name",
+          "Table": {
+            "Name": "accounts"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "varchar",
@@ -50,6 +68,12 @@
       },
       {
         "Name": "balance",
+        "Origin": {
+          "Column": "balance",
+          "Table": {
+            "Name": "accounts"
+          }
+        },
         "SQLType": {
           "Category": "decimal",
           "EngineName": "decimal",
@@ -67,6 +91,12 @@
         "Kind": "none",
         "Name": "id",
         "Number": 1,
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "accounts"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int",
@@ -85,6 +115,12 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "accounts"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int",
@@ -96,6 +132,12 @@
       },
       {
         "Name": "name",
+        "Origin": {
+          "Column": "name",
+          "Table": {
+            "Name": "accounts"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "varchar",
@@ -107,6 +149,12 @@
       },
       {
         "Name": "balance",
+        "Origin": {
+          "Column": "balance",
+          "Table": {
+            "Name": "accounts"
+          }
+        },
         "SQLType": {
           "Category": "decimal",
           "EngineName": "decimal",
@@ -124,6 +172,12 @@
         "Kind": "none",
         "Name": "id",
         "Number": 1,
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "accounts"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int",
@@ -152,6 +206,12 @@
         "Kind": "none",
         "Name": "name",
         "Number": 1,
+        "Origin": {
+          "Column": "name",
+          "Table": {
+            "Name": "accounts"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "varchar",
@@ -163,6 +223,12 @@
         "Kind": "none",
         "Name": "balance",
         "Number": 2,
+        "Origin": {
+          "Column": "balance",
+          "Table": {
+            "Name": "accounts"
+          }
+        },
         "SQLType": {
           "Category": "decimal",
           "EngineName": "decimal",
@@ -182,6 +248,12 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "accounts"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int",
@@ -193,6 +265,12 @@
       },
       {
         "Name": "name",
+        "Origin": {
+          "Column": "name",
+          "Table": {
+            "Name": "accounts"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "varchar",
@@ -204,6 +282,12 @@
       },
       {
         "Name": "balance",
+        "Origin": {
+          "Column": "balance",
+          "Table": {
+            "Name": "accounts"
+          }
+        },
         "SQLType": {
           "Category": "decimal",
           "EngineName": "decimal",
@@ -221,6 +305,12 @@
         "Kind": "none",
         "Name": "id",
         "Number": 1,
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "accounts"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int",
@@ -243,6 +333,12 @@
         "Kind": "none",
         "Name": "balance",
         "Number": 1,
+        "Origin": {
+          "Column": "balance",
+          "Table": {
+            "Name": "accounts"
+          }
+        },
         "SQLType": {
           "Category": "decimal",
           "EngineName": "decimal",
@@ -255,6 +351,12 @@
         "Kind": "none",
         "Name": "id",
         "Number": 2,
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "accounts"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int",

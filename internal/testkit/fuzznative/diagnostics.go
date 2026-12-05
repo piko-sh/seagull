@@ -50,7 +50,7 @@ type diagnosticTail struct {
 // Returns int which reports complete consumption even when old output is discarded.
 // Returns error which is always nil.
 //
-// Concurrency: A mutex protects the retained bytes.
+// Safe for concurrent use because a mutex protects the retained bytes.
 func (tail *diagnosticTail) Write(data []byte) (int, error) {
 	tail.mutex.Lock()
 	defer tail.mutex.Unlock()
@@ -73,7 +73,7 @@ func (tail *diagnosticTail) Write(data []byte) (int, error) {
 // Returns string which still requires connection redaction before reporting. It starts
 // with a marker when earlier output was dropped.
 //
-// Concurrency: A mutex protects the snapshot.
+// Safe for concurrent use because a mutex protects the snapshot.
 func (tail *diagnosticTail) String() string {
 	tail.mutex.Lock()
 	defer tail.mutex.Unlock()

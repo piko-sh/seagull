@@ -46,11 +46,11 @@ var schemaLocation = sessionLocation{current: currentSchema, count: tableCount}
 // path lasts.
 //
 // The first migration creates a schema and moves the search path into it, and the second
-// creates a table without naming a schema, so it lands there too: a run applies its
-// migrations on one session, as the generator assumes when it replays them. The history
-// and seed tables stay in the schema the database's sessions start in, a second run
-// applies nothing, and a migration applied by a later run starts from that schema again,
-// since every run begins on a fresh session.
+// creates a table without naming a schema, so it lands there too, because a run applies
+// its migrations on one session, as the generator assumes when it replays them. The
+// history and seed tables stay in the schema the database's sessions start in, a second
+// run applies nothing, and a migration applied by a later run starts from that schema
+// again, since every run begins on a fresh session.
 //
 // Takes database (*sql.DB) which is an empty database whose sessions start in a schema of
 // their own.

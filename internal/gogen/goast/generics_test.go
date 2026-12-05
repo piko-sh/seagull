@@ -26,31 +26,31 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"seagull.sh/seagull/internal/sqlmodel"
+	"seagull.sh/seagull/internal/gomodel"
 )
 
 func TestWrittenGoTypeReadsInstancesOfGenericTypes(t *testing.T) {
 	t.Parallel()
 
-	identifier := sqlmodel.GoType{Package: "github.com/google/uuid", Name: "UUID"}
-	option := sqlmodel.GoType{Package: "github.com/x/opt", Name: "Option"}
-	optional := sqlmodel.NewGoInstance(option, identifier)
-	pointer := sqlmodel.NewGoInstance(sqlmodel.GoType{Package: "example.com/pairs", Name: "Pair"},
-		sqlmodel.GoType{Name: "string"}, sqlmodel.GoType{Package: "example.com/y", Name: "[]*Z"})
+	identifier := gomodel.GoType{Package: "github.com/google/uuid", Name: "UUID"}
+	option := gomodel.GoType{Package: "github.com/x/opt", Name: "Option"}
+	optional := gomodel.NewGoInstance(option, identifier)
+	pointer := gomodel.NewGoInstance(gomodel.GoType{Package: "example.com/pairs", Name: "Pair"},
+		gomodel.GoType{Name: "string"}, gomodel.GoType{Package: "example.com/y", Name: "[]*Z"})
 	pointer.Name = "*"
-	nested := sqlmodel.NewGoInstance(option, sqlmodel.NewGoInstance(option, sqlmodel.GoType{Name: "int"}))
+	nested := gomodel.NewGoInstance(option, gomodel.NewGoInstance(option, gomodel.GoType{Name: "int"}))
 	testCases := []struct {
 		name        string
 		packagePath string
 		written     string
-		want        sqlmodel.GoType
+		want        gomodel.GoType
 	}{
 		{name: "a named type", packagePath: "github.com/google/uuid", written: "UUID", want: identifier},
-		{name: "a slice of a named type", packagePath: "example.com/y", written: "[]Z", want: sqlmodel.GoType{Package: "example.com/y", Name: "[]Z"}},
+		{name: "a slice of a named type", packagePath: "example.com/y", written: "[]Z", want: gomodel.GoType{Package: "example.com/y", Name: "[]Z"}},
 		{name: "an instance", packagePath: "github.com/x/opt", written: "Option[github.com/google/uuid.UUID]", want: optional},
 		{name: "a pointer to an instance of two arguments", packagePath: "example.com/pairs", written: "*Pair[string, []*example.com/y.Z]", want: pointer},
 		{name: "an instance of an instance", packagePath: "github.com/x/opt", written: "Option[github.com/x/opt.Option[int]]", want: nested},
-		{name: "unbalanced brackets stay a name", packagePath: "example.com/y", written: "Box[int", want: sqlmodel.GoType{Package: "example.com/y", Name: "Box[int"}},
+		{name: "unbalanced brackets stay a name", packagePath: "example.com/y", written: "Box[int", want: gomodel.GoType{Package: "example.com/y", Name: "Box[int"}},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {

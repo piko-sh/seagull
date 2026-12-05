@@ -25,21 +25,20 @@
 // (strings join through the CONCAT function), and spells its types WHOLE16, WHOLE32,
 // WHOLE64, REAL32, REAL64, EXACT, TEXTUAL, FLAG, MOMENT, DAYSTAMP and BLOB.
 //
-// The grammar is deliberately small: CREATE TABLE with column types, NOT NULL, DEFAULT
-// and PRIMARY KEY; SELECT from one table with a WHERE clause and ORDER BY; INSERT with a
-// VALUES row; UPDATE with SET and WHERE; and DELETE with WHERE. It is a real dialect
-// nonetheless, implementing dialect.DialectPort through the dialect contract alone,
-// without borrowing any other dialect's grammar, so a core assumption that only holds for
-// the built-in engines shows up as a failure here. Like a built-in dialect, it stops with
-// the context's cause once the context is done, refuses another dialect's statement with
+// Its grammar includes CREATE TABLE with column types, NOT NULL, DEFAULT and PRIMARY KEY.
+// SELECT reads one table with WHERE, ORDER BY, OFFSET and FETCH NEXT. INSERT takes a
+// VALUES row, UPDATE takes SET and WHERE, and DELETE takes WHERE. Martian implements
+// dialect.DialectPort using its own grammar, so a core assumption that only holds for the
+// built-in engines shows up as a failure here. Like a built-in dialect, it stops with the
+// context's cause once the context is done, refuses another dialect's statement with
 // dialect.ErrForeignStatement, and recovers a panic at each method that takes a context
 // through dialectkit.Recover.
 //
 // Its syntax errors are dialectkit.ParseError values, so they match the generator's parse
 // sentinel and say where in the text the problem is.
 //
-// It is test tooling: emittest.Run adds it to every emitter's suite, so each emitter,
+// It is test tooling. emittest.Run adds it to every emitter's suite, so each emitter,
 // built in or written outside this module, is held to the same guard, and the dialect
 // conformance suite runs over it, the checks its small grammar cannot express recorded as
-// known failures. No production package imports it; import it only from tests.
+// known failures. No production package imports it, so import it only from tests.
 package martian

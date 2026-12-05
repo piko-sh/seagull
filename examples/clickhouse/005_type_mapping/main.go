@@ -17,11 +17,11 @@
 // strip others of their rights and dignity.
 
 // Command 005_type_mapping applies its migrations to a ClickHouse database, then runs the
-// example in example.go: one landing of fish is recorded and read back, printing each
+// example in example.go. It records one landing of fish and reads it back, printing each
 // column's Go type and value.
 //
 // Run it with `go run .` against a local server, or `go run . -dsn <dsn>` to choose the
-// database; give it an empty one.
+// database. Give it an empty one.
 package main
 
 import (

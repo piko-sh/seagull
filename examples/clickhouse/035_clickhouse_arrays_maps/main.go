@@ -17,11 +17,11 @@
 // strip others of their rights and dignity.
 
 // Command 035_clickhouse_arrays_maps applies its migrations to a ClickHouse database,
-// then runs the example in example.go: promenade kiosks with LowCardinality, Array, Map,
-// Tuple and IPv4 columns are stored, read back and unrolled with ARRAY JOIN.
+// then runs the example in example.go. It stores promenade kiosks with LowCardinality,
+// Array, Map, Tuple and IPv4 columns, reads them back and unrolls them with ARRAY JOIN.
 //
 // Run it with `go run .` against a local server, or `go run . -dsn <dsn>` to choose the
-// database; give it an empty one.
+// database. Give it an empty one.
 package main
 
 import (

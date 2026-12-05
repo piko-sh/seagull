@@ -106,7 +106,10 @@ func TestEveryStockDialectHasAStarterThatGenerates(t *testing.T) {
 			require.NoError(t, err)
 			queries, err := fs.Sub(project, path.Clean(database.Queries))
 			require.NoError(t, err)
-			result, err := generator.Generate(t.Context(), seagull.Input{Migrations: migrations, Queries: queries, Package: database.Go.Package})
+			result, err := generator.Generate(t.Context(), seagull.Input{
+				AnalysisInput: seagull.AnalysisInput{Migrations: migrations, Queries: queries},
+				Package:       database.Go.Package,
+			})
 			require.NoError(t, err)
 			require.NoError(t, result.Err())
 			require.Empty(t, result.Diagnostics)

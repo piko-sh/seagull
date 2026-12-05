@@ -1,0 +1,2 @@
+CREATE TABLE items (id INTEGER PRIMARY KEY, grp INTEGER NOT NULL, score INTEGER);
+CREATE INDEX idx_grp ON items (grp);

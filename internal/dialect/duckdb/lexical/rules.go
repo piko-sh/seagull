@@ -72,8 +72,8 @@ func Rules() sqllex.Rules {
 	}
 }
 
-// proceduralBlock reports whether a statement can hold a BEGIN ... END body: a CREATE [OR
-// REPLACE] [TEMP | TEMPORARY] MACRO or FUNCTION.
+// proceduralBlock reports whether a statement is a CREATE [OR REPLACE] [TEMP | TEMPORARY]
+// MACRO or FUNCTION, the statements that can hold a BEGIN ... END body.
 //
 // Takes leadingWords ([]string) which holds the statement's upper-cased leading words.
 //
@@ -94,8 +94,8 @@ func proceduralBlock(leadingWords []string) bool {
 	return false
 }
 
-// requiresNoTransaction applies the dialect's transaction policy: a statement beginning
-// with VACUUM is marked for execution outside a transaction.
+// requiresNoTransaction applies the dialect's transaction policy, which marks a statement
+// beginning with VACUUM for execution outside a transaction.
 //
 // Takes tokens ([]sqllex.Token) which holds the statement's significant tokens.
 //

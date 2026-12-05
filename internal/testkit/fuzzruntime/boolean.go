@@ -79,7 +79,6 @@ func runtimeBooleanTree(tokens []string) string {
 	}
 	for _, operator := range []string{"or", "and"} {
 		if parts := runtimeBooleanParts(tokens, operator); len(parts) > 0 {
-
 			for index, part := range parts {
 				if strings.HasPrefix(part, operator+"{") && strings.HasSuffix(part, "}") {
 					parts[index] = part[len(operator)+1 : len(part)-1]

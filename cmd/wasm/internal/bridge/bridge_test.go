@@ -96,7 +96,7 @@ func decode[T any](t *testing.T, encoded string) T {
 
 func generateRequest(t *testing.T, files map[string]string) string {
 	t.Helper()
-	encoded, err := json.Marshal(session.Request{Files: files, Override: session.Override{}, V: session.ProtocolVersion})
+	encoded, err := json.Marshal(session.Request{Files: files, Settings: nil, SkipFailingQueries: false, V: session.ProtocolVersion})
 	require.NoError(t, err)
 	return string(encoded)
 }

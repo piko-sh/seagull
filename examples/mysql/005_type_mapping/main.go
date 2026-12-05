@@ -17,7 +17,7 @@
 // strip others of their rights and dignity.
 
 // Command 005_type_mapping applies its migrations to a MySQL database, then runs the
-// example in example.go: one landing of fish is recorded and read back, printing each
+// example in example.go. It records one landing of fish and reads it back, printing each
 // column's Go type and value.
 //
 // Run it with `go run . -dsn 'user:password@tcp(localhost:3306)/landings'`, or set

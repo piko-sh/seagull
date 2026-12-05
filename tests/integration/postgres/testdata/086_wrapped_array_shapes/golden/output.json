@@ -1,4 +1,32 @@
 {
+  "alias_page": [
+    {
+      "g": [
+        "a"
+      ],
+      "n": 2
+    }
+  ],
+  "bound_args": [
+    1,
+    "{a}",
+    1
+  ],
+  "bound_count": 1,
+  "bound_count_args": [
+    1,
+    "{a}"
+  ],
+  "bound_count_sql": "SELECT COUNT(*) FROM (SELECT tags AS g, count(*) AS \"__seagull_order_1\" FROM items\nWHERE id >= $1::bigint GROUP BY g) AS result_rows(\"g\", \"__seagull_order_1\") WHERE result_rows.\"g\" = $2",
+  "bound_groups": [
+    {
+      "__seagull_order_1": 2,
+      "g": [
+        "a"
+      ]
+    }
+  ],
+  "bound_sql": "SELECT to_json(\"result_rows\".\"g\") AS \"g\", \"result_rows\".\"__seagull_order_1\" FROM (SELECT tags AS g, count(*) AS \"__seagull_order_1\", min(id + $1::bigint) FROM items\nWHERE id >= $1::bigint GROUP BY g ORDER BY 3, 1 DESC) AS result_rows(\"g\", \"__seagull_order_1\", \"__seagull_order_1_\") WHERE result_rows.\"g\" = $2 ORDER BY result_rows.\"g\" DESC LIMIT $3;",
   "distinct_tags": [
     {
       "tags": [
@@ -11,6 +39,30 @@
       ]
     }
   ],
+  "group_count": 2,
+  "group_order": [
+    {
+      "g": [
+        "b"
+      ],
+      "n": 1
+    },
+    {
+      "g": [
+        "a"
+      ],
+      "n": 2
+    }
+  ],
+  "group_where": [
+    {
+      "g": [
+        "a"
+      ],
+      "n": 2
+    }
+  ],
+  "group_where_count": 1,
   "grouped_tags": [
     {
       "n": 2,
@@ -43,6 +95,29 @@
       "tags": [
         "b"
       ]
+    }
+  ],
+  "picked_count": 2,
+  "picked_groups": [
+    {
+      "g": [
+        "b"
+      ],
+      "n": 1
+    },
+    {
+      "g": [
+        "a"
+      ],
+      "n": 2
+    }
+  ],
+  "picked_order": [
+    {
+      "g": [
+        "a"
+      ],
+      "n": 2
     }
   ],
   "union_tags": [

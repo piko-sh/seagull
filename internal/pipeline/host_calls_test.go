@@ -23,6 +23,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"seagull.sh/seagull/internal/gotypes"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -36,6 +37,7 @@ import (
 	"seagull.sh/seagull/internal/emit"
 	"seagull.sh/seagull/internal/emit/emitkit"
 	"seagull.sh/seagull/internal/fault"
+	"seagull.sh/seagull/internal/gomodel"
 	"seagull.sh/seagull/internal/logging"
 	"seagull.sh/seagull/internal/sqlmodel"
 	"seagull.sh/seagull/internal/testkit/fakedialect"
@@ -54,7 +56,7 @@ type panickingEmitter struct {
 	panicsIn string
 }
 
-func (e *panickingEmitter) Emit(ctx context.Context, request *emit.Request) ([]sqlmodel.GeneratedFile, error) {
+func (e *panickingEmitter) Emit(ctx context.Context, request *emit.Request) ([]gomodel.GeneratedFile, error) {
 	if e.panicsIn == panicsInEmit {
 		panic("boom")
 	}
@@ -68,11 +70,11 @@ func (e *panickingEmitter) Check(*emit.Request) []emit.Problem {
 	return nil
 }
 
-func (e *panickingEmitter) DefaultTypes(*dialect.Facts) sqlmodel.TypeSlots {
+func (e *panickingEmitter) DefaultTypes(*dialect.Facts) gomodel.TypeSlots {
 	if e.panicsIn == panicsInDefaultTypes {
 		panic("boom")
 	}
-	return sqlmodel.TypeSlots{}
+	return gomodel.TypeSlots{}
 }
 
 func (e *panickingEmitter) BindsNullElements(*dialect.Facts) bool {
@@ -222,7 +224,7 @@ func TestEveryRunRecoversAPanicThatEscapesADialectCall(t *testing.T) {
 	engine.BuiltinTypesFunc = func() *ast.TypeCatalogue {
 		panic("the dialect broke")
 	}
-	generator, err := New(Config{Dialect: engine, Emitter: &fakedialect.Emitter{}, BuildCatalogue: (&mockCatalogueProvider{}).BuildCatalogue})
+	generator, err := New(Config{TypeOverrides: []gotypes.TypeOverride{{SQLTypeName: "numeric", NonNullElements: new(true)}}, Dialect: engine, Emitter: &fakedialect.Emitter{}, BuildCatalogue: (&mockCatalogueProvider{}).BuildCatalogue})
 	require.NoError(t, err)
 
 	tests := []struct {

@@ -21,6 +21,8 @@
 package clickhouse_test
 
 import (
+	"context"
+	"database/sql"
 	"testing"
 	"testing/fstest"
 
@@ -67,4 +69,68 @@ func TestClickHouseForceAndRepairReplaceTheHistoryRow(t *testing.T) {
 	require.NoError(t, database.QueryRowContext(ctx, "SELECT checksum FROM sgl_migrations FINAL WHERE version = 1").Scan(&checksum))
 	require.Equal(t, harness.ChecksumOf(reviewed), checksum, "the visible row carries the reviewed migration's checksum")
 	require.Equal(t, "1,2", harness.AppliedVersions(t, migrator))
+}
+
+func TestClickHouseMigrationWhoseHistoryInsertFailedRunsNoStatementAgain(t *testing.T) {
+	ctx := t.Context()
+	database := openMigrationDatabase(t)
+	files := fstest.MapFS{
+		"migrations/0001_boats.up.sql":  {Data: []byte("CREATE TABLE boats (id Int64) ENGINE = MergeTree ORDER BY id;\n")},
+		"migrations/0002_launch.up.sql": {Data: []byte("INSERT INTO boats VALUES (1);\nINSERT INTO boats VALUES (2);\n")},
+	}
+	migrator, err := migrate.NewMigrator(database, migrate_backend_clickhouse.New(), files, "migrations")
+	require.NoError(t, err)
+	_, err = migrator.UpTo(ctx, 1)
+	require.NoError(t, err)
+
+	execAll(ctx, t, database, "ALTER TABLE sgl_migrations ADD CONSTRAINT refuse_launch CHECK version != 2")
+	_, err = migrator.Up(ctx)
+	require.Error(t, err, "the history refuses the second migration's row")
+	require.Equal(t, 2, harness.CountOf(t, database, "SELECT count() FROM boats"))
+
+	execAll(ctx, t, database, "ALTER TABLE sgl_migrations DROP CONSTRAINT refuse_launch")
+	applied, err := migrator.Up(ctx)
+	require.NoError(t, err)
+	require.Equal(t, 1, applied)
+	require.Equal(t, 2, harness.CountOf(t, database, "SELECT count() FROM boats"), "the retry runs no statement the failed run completed")
+	require.Equal(t, "1,2", harness.AppliedVersions(t, migrator))
+}
+
+func TestClickHouseRollbackResetsProgressAnUpCouldNotFinish(t *testing.T) {
+	ctx := t.Context()
+	database := openMigrationDatabase(t)
+	files := fstest.MapFS{
+		"migrations/0001_boats.up.sql":    {Data: []byte("CREATE TABLE boats (id Int64) ENGINE = MergeTree ORDER BY id;\n")},
+		"migrations/0002_launch.up.sql":   {Data: []byte("INSERT INTO boats VALUES (1);\nINSERT INTO boats VALUES (2);\n")},
+		"migrations/0002_launch.down.sql": {Data: []byte("TRUNCATE TABLE boats;\n")},
+	}
+	migrator, err := migrate.NewMigrator(database, migrate_backend_clickhouse.New(), files, "migrations")
+	require.NoError(t, err)
+	_, err = migrator.UpTo(ctx, 1)
+	require.NoError(t, err)
+
+	execAll(ctx, t, database, "ALTER TABLE sgl_migrations_progress ADD CONSTRAINT refuse_reset CHECK last_statement >= 0")
+	_, err = migrator.Up(ctx)
+	require.Error(t, err, "the progress table refuses the row that resets the second migration")
+	require.Equal(t, "1,2", harness.AppliedVersions(t, migrator), "the history records the migration before its progress is reset")
+
+	execAll(ctx, t, database, "ALTER TABLE sgl_migrations_progress DROP CONSTRAINT refuse_reset")
+	rolledBack, err := migrator.Down(ctx, 1)
+	require.NoError(t, err)
+	require.Equal(t, 1, rolledBack)
+	require.Zero(t, harness.CountOf(t, database, "SELECT count() FROM boats"))
+
+	applied, err := migrator.Up(ctx)
+	require.NoError(t, err)
+	require.Equal(t, 1, applied)
+	require.Equal(t, 2, harness.CountOf(t, database, "SELECT count() FROM boats"), "after a rollback every statement runs again")
+}
+
+func execAll(ctx context.Context, t *testing.T, database *sql.DB, statements ...string) {
+	t.Helper()
+
+	for _, statement := range statements {
+		_, err := database.ExecContext(ctx, statement)
+		require.NoError(t, err)
+	}
 }

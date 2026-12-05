@@ -40,12 +40,11 @@ func TestParseMigrationReportsEveryShapeOfForeignDirective(t *testing.T) {
 		"-- other.\n"
 
 	directives, _ := ParseMigration(content, NeutralLexicon(), prefixes, "")
-	found := directives.Foreign
 
-	require.Len(t, found, 3)
-	assert.Equal(t, ForeignDirective{Prefix: "other", Name: "other.query", Line: 1}, found[0])
-	assert.Equal(t, ForeignDirective{Prefix: "other", Name: "other", Line: 4}, found[1])
-	assert.Equal(t, ForeignDirective{Prefix: "other", Name: "other.migration", Line: 6}, found[2])
+	require.Len(t, directives.Foreign, 3)
+	assert.Equal(t, ForeignDirective{Prefix: "other", Name: "other.query", Line: 1}, directives.Foreign[0])
+	assert.Equal(t, ForeignDirective{Prefix: "other", Name: "other", Line: 4}, directives.Foreign[1])
+	assert.Equal(t, ForeignDirective{Prefix: "other", Name: "other.migration", Line: 6}, directives.Foreign[2])
 }
 
 func TestParseMigrationReportsNoForeignDirectiveWithoutForeignPrefixes(t *testing.T) {

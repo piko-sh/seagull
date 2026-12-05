@@ -40,9 +40,10 @@ type Option = postgres.Option
 // dialect_engine_timescaledb.
 //
 // A built-in function catalogue that did not decode whole does not stop the dialect being
-// built: every statement it replays or analyses reports the problem instead.
+// built. Every statement it replays or analyses reports the problem instead.
 //
-// Takes options (...Option) which set the dialect's name, search path and parser limits.
+// Takes options (...Option) which set the dialect's name, server release, search path and
+// parser limits.
 //
 // Returns dialect.Dialect which is the configured dialect.
 func New(options ...Option) dialect.Dialect {
@@ -56,21 +57,33 @@ func New(options ...Option) dialect.Dialect {
 //
 // Returns Option which applies the name.
 func WithName(name string) Option {
-	return postgres.WithName(name)
+	return postgres.Options.WithName(name)
 }
 
 // WithSearchPath sets the initial schema search order, defaulting to public. Migrations
 // create unqualified objects in the first existing schema, and generated names omit
 // schemas on the path.
 //
-// Names follow unquoted identifier rules; "$user" is omitted, and migrations may later
+// Names follow unquoted identifier rules. "$user" is omitted, and migrations may later
 // change the path.
 //
-// Takes schemas (...string) which are the schemas, in order; none keeps the default.
+// Takes schemas (...string) which are the schemas, in order. None keeps the default.
 //
 // Returns Option which applies the search path.
 func WithSearchPath(schemas ...string) Option {
 	return postgres.WithSearchPath(schemas...)
+}
+
+// WithServerVersion selects the PostgreSQL release used for SQL analysis.
+//
+// Supported releases are 15 through 18.x. All supported releases use the same SQL rules.
+// Generator construction and dialect_registry.New reject unsupported versions.
+//
+// Takes version (string) which specifies major[.minor[.patch]], or is empty for 18.
+//
+// Returns Option which replaces any earlier version setting.
+func WithServerVersion(version string) Option {
+	return postgres.Options.WithServerVersion(version)
 }
 
 // WithMaxParseDepth sets how deep a statement may nest, in subqueries, parentheses and
@@ -78,31 +91,31 @@ func WithSearchPath(schemas ...string) Option {
 //
 // Deeply nested input could otherwise overflow the goroutine stack with a fatal error
 // that no recover can catch. The default, dialect_registry.DefaultMaxParseDepth, leaves
-// realistic queries unaffected; lower it to harden against hostile input or raise it for
+// realistic queries unaffected. Lower it to harden against hostile input or raise it for
 // unusually nested generated queries. A statement that nests deeper fails with an error
 // wrapping seagull.ErrLimit.
 //
-// Takes depth (int) which is the maximum nesting depth; a value below 1 keeps the
+// Takes depth (int) which is the maximum nesting depth. A value below 1 keeps the
 // default, and one above dialect_registry.MaxParseDepthCeiling is held at the ceiling.
 //
 // Returns Option which applies the depth cap to the dialect.
 func WithMaxParseDepth(depth int) Option {
-	return postgres.WithMaxParseDepth(depth)
+	return postgres.Options.WithMaxParseDepth(depth)
 }
 
 // WithMaxTokensPerStatement sets how many tokens one statement may hold.
 //
-// The budget bounds the memory and work an adversarially long statement costs: a script
+// The budget bounds the memory and work an adversarially long statement costs. A script
 // is tokenised no further into a statement than the budget, and a statement over it that
 // the parser would walk fails with an error wrapping seagull.ErrLimit. The default,
 // dialect_registry.DefaultMaxTokensPerStatement, leaves realistic statements unaffected,
 // generated SQL with large IN lists included. A statement the parser does not walk, such
 // as a large seed INSERT inside a migration, is not refused.
 //
-// Takes limit (int) which is the maximum token count; a value below 1 keeps the default,
+// Takes limit (int) which is the maximum token count. A value below 1 keeps the default,
 // and one above dialect_registry.MaxTokensPerStatementCeiling is held at the ceiling.
 //
 // Returns Option which applies the token budget to the dialect.
 func WithMaxTokensPerStatement(limit int) Option {
-	return postgres.WithMaxTokensPerStatement(limit)
+	return postgres.Options.WithMaxTokensPerStatement(limit)
 }

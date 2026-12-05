@@ -244,7 +244,7 @@ func TestEntryPointsReturnAPanicAsAnErrorAndLogItOnce(t *testing.T) {
 			name:      "apply DDL under a context whose Err panics",
 			operation: "martian: apply DDL",
 			call: func(ctx context.Context, engine *Dialect) (any, error) {
-				return engine.ApplyDDL(panickingContext{Context: ctx}, creation)
+				return engine.ApplyDDL(panickingContext{Context: ctx}, nil, creation)
 			},
 		},
 		{
@@ -302,7 +302,7 @@ func TestEntryPointsStopWithTheCauseOfADoneContext(t *testing.T) {
 		{
 			name: "apply DDL",
 			call: func(ctx context.Context, engine *Dialect) (any, error) {
-				return engine.ApplyDDL(ctx, creation)
+				return engine.ApplyDDL(ctx, nil, creation)
 			},
 		},
 		{
@@ -402,7 +402,7 @@ func TestStatementsFromAnotherDialectAreRefused(t *testing.T) {
 			t.Parallel()
 
 			parsed := ast.ParsedStatement{Raw: testCase.raw, Location: 0, Length: 0}
-			mutation, err := New().ApplyDDL(t.Context(), parsed)
+			mutation, err := New().ApplyDDL(t.Context(), nil, parsed)
 			require.ErrorIs(t, err, dialect.ErrForeignStatement)
 			require.ErrorContains(t, err, testCase.wantMessage)
 			require.Nil(t, mutation)

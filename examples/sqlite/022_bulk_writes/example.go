@@ -63,7 +63,7 @@ func run(ctx context.Context, database *sql.DB, output io.Writer) error {
 	counter := &statementCounter{DB: database}
 	queries := store.New(counter)
 
-	// An empty batch is a no-op: nothing is sent to the database.
+	// An empty batch is a no-op, and nothing is sent to the database.
 	if err := queries.RecordReadings(ctx, nil); err != nil {
 		return fmt.Errorf("recording no readings: %w", err)
 	}
@@ -73,8 +73,8 @@ func run(ctx context.Context, database *sql.DB, output io.Writer) error {
 
 	// A batch query takes a slice of Params, one per row. On database/sql the generated
 	// method writes them as multi-row INSERTs, chunked so that no statement binds more than
-	// 999 variables, the default limit of SQLite before 3.32: four columns a row allows 249
-	// rows a statement. copyfrom generates the same code on database/sql.
+	// 999 variables, the default limit of SQLite before 3.32, and four columns a row allows
+	// 249 rows a statement. copyfrom generates the same code on database/sql.
 	//
 	// Each chunk is its own statement, so run the call inside RunInTx (concept 23) when
 	// every row must land or none.

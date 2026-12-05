@@ -16,16 +16,16 @@
 // oppression. We built this to empower people, not to enable those who would
 // strip others of their rights and dignity.
 
-// Package bridge holds everything the playground's WebAssembly entry point does that does
-// not need JavaScript: reading each call's arguments, decoding requests, running the
-// session package and encoding the answer as JSON.
+// Package bridge holds the parts of the playground's WebAssembly entry point that do not
+// need JavaScript. It reads each call's arguments, decodes requests, runs the session
+// package and encodes the answer as JSON.
 //
 // The entry point only adapts JavaScript values to [Argument] and registers each function
 // [Names] lists, so the size checks and the shape of every answer are tested natively.
 //
 // An argument is measured with [Argument.Length] before it is copied into Go, and one
 // longer than its function reads is refused, so a page cannot make the playground copy
-// and decode a request of any size. [Call] never panics: a panic becomes an internal
+// and decode a request of any size. [Call] never panics. A panic becomes an internal
 // failure, and its stack is logged once, at warning level, through the logger the call's
 // context carries, or slog.Default() when it carries none, which under WebAssembly writes
 // to the console.

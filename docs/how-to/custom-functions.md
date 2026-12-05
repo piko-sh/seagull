@@ -10,11 +10,11 @@ order: 780
 
 # Register custom SQL functions
 
-Declare a SQL function’s signature so Seagull can type its calls. This guide uses an application-provided SQLite `slugify` function; declaring metadata does not implement the function in the database.
+Declare a SQL function’s signature so Seagull can type its calls. This guide uses an application-provided SQLite `slugify` function. Declaring metadata does not implement the function in the database.
 
 ## Declare the function to the generator
 
-Describe the function’s SQL name, argument and result types, and NULL behaviour:
+Describe the function’s SQL name, argument and result types, and NULL behaviour.
 
 ```go
 var slugifyFunction = seagull.CustomFunction{
@@ -28,7 +28,7 @@ var slugifyFunction = seagull.CustomFunction{
 }
 ```
 
-Pass the declaration when constructing the generator:
+Pass the declaration when constructing the generator.
 
 ```go
 	generator, err := seagull.New(dialect_engine_sqlite.New(), seagull.WithCustomFunctions(functions...))
@@ -41,14 +41,14 @@ Pass the declaration when constructing the generator:
 
 ## Vet and call a representative query
 
-Add a query that uses the function:
+Add a query that uses the function.
 
 ```sql
 -- sgl.query(ListArticleSlugs, many)
 SELECT id, title, slugify(title) AS slug FROM articles ORDER BY id;
 ```
 
-Run `generator.Vet` on the project inputs, or configure the equivalent `custom_functions` entry and run `sgl vet`. Q005 should disappear and `slug` should be text. Generate the package and call the method:
+Run `analyser.Analyse` on the project inputs, or configure the equivalent `custom_functions` entry and run `sgl vet`. After registering the function, the analyser resolves `slug` as text. Generate the package to call the method.
 
 ```go
 	articles, err := queries.ListArticleSlugs(ctx)
@@ -63,7 +63,7 @@ Run `generator.Vet` on the project inputs, or configure the equivalent `custom_f
 
 ## Check the declared signature
 
-From the Seagull repository root, run the custom-function example:
+From the Seagull repository root, run the custom-function example.
 
 ```sh
 cd examples/embedding/048_custom_functions
@@ -90,4 +90,4 @@ why-chips-a-field-guide is article 2
 
 A declared function is read-only by default. Set `DataAccess: "modifies_data"` (`data_access: modifies_data` in configuration) if it can write, so replica routing uses the writer. An undeclared function is conservatively treated as writing. Test the signature against the actual implementation, especially its behaviour with NULL arguments.
 
-See the [configuration reference](../reference/configuration.md) for the complete contract. The [example browser](https://seagull.sh/examples/) exposes other engine variants; use their actual SQL rather than changing only the dialect name.
+See the [configuration reference](../reference/configuration.md) for the complete contract. The [example browser](https://seagull.sh/examples/) exposes other engine variants. Use their actual SQL rather than changing only the dialect name.

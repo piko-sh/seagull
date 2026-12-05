@@ -20,12 +20,10 @@ package clickhouse
 
 import "seagull.sh/seagull/internal/dialect/dialectkit"
 
-// clickHouseBareAliasRefusals lists the keywords ClickHouse refuses as an alias written
-// straight after a select item, found by planning SELECT 1 followed by each keyword.
-// ClickHouse takes every keyword after AS.
+// clickHouseBareAliasRefusals lists keywords that require AS before a select alias.
 const clickHouseBareAliasRefusals = "ALL AND ANTI ANY ARRAY AS ASOF BETWEEN CROSS DIV ELSE EXCEPT FINAL FORMAT FROM FULL GLOBAL " +
-	"GROUP HAVING ILIKE IN INNER INTERSECT INTO JOIN LEFT LIKE LIMIT MOD NOT OFFSET ON ONLY OR " +
-	"ORDER PARALLEL PASTE PREWHERE QUALIFY REGEXP RIGHT SAMPLE SEMI SETTINGS UNION USING WHERE " +
+	"GROUP HAVING ILIKE IN INNER INTERSECT INTO JOIN LEFT LIKE LIMIT MOD NATURAL NOT OFFSET ON ONLY OR " +
+	"ORDER PARALLEL PASTE PREWHERE QUALIFY REGEXP RIGHT SAMPLE SEMI SETTINGS STREAM UNION USING WHERE " +
 	"WINDOW WITH"
 
 // clickHouseAliasKeywords lists the keywords ClickHouse refuses as an output column's

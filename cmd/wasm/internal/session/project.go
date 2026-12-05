@@ -25,7 +25,6 @@ import (
 	"path"
 	"slices"
 	"strings"
-	"unicode/utf8"
 
 	"seagull.sh/seagull"
 	"seagull.sh/seagull/cmd/internal/config"
@@ -45,13 +44,13 @@ const (
 	// with the database name and the dialect. Parsing it applies sgl's own defaults.
 	defaultConfigTemplate = "version: 1\ndatabases:\n  - name: %s\n    dialect: %s\n"
 
-	// maxOverrideEntries is the most entries each of an override's collections, its struct
+	// maxSettingsEntries is the most entries each of an override's collections, its struct
 	// tags, package names and search path, may hold.
-	maxOverrideEntries = 64
+	maxSettingsEntries = 64
 
-	// maxOverrideTextRunes is the longest text an override may hold in one of its strings or
+	// maxSettingsTextRunes is the longest text an override may hold in one of its strings or
 	// in one entry of its collections.
-	maxOverrideTextRunes = 256
+	maxSettingsTextRunes = 256
 
 	// playgroundMaxParseDepth is the deepest a statement may nest in the playground, however
 	// deep sgl.yaml's dialect_options.max_parse_depth allows.
@@ -75,8 +74,8 @@ const (
 	optionMaxTypeParseDepth = "max_type_parse_depth"
 )
 
-// project is the configuration one run uses: the parsed sgl.yaml, or sgl's defaults, with
-// the request's overrides applied.
+// project is the configuration one run uses, built from the parsed sgl.yaml or sgl's
+// defaults, with the request's overrides applied.
 type project struct {
 	// loaded is the whole configuration.
 	loaded *config.Config
@@ -100,23 +99,6 @@ type project struct {
 	// skipFailingQueries generates the queries without an error of their own and leaves out
 	// those with one, as sgl generate does.
 	skipFailingQueries bool
-}
-
-// applyDialectOverride applies the playground's dialect options to the database, leaving
-// out, with a warning, each the database's dialect does not take.
-//
-// Takes override (*Override) which holds the settings.
-func (p *project) applyDialectOverride(override *Override) {
-	options := &p.database.DialectOptions
-	if override.GroupByUseNulls != nil && p.takes(optionGroupByUseNulls) {
-		options.GroupByUseNulls = new(*override.GroupByUseNulls)
-	}
-	if override.ANSIQuotes != nil && p.takes(optionANSIQuotes) {
-		options.ANSIQuotes = new(*override.ANSIQuotes)
-	}
-	if override.SearchPath != nil && p.takes(optionSearchPath) {
-		options.SearchPath = slices.Clone(override.SearchPath)
-	}
 }
 
 // limitParser lowers each parser limit sgl.yaml raises above the playground's to the
@@ -180,25 +162,25 @@ func (p *project) warn(format string, arguments ...any) {
 	p.warnings = append(p.warnings, fmt.Sprintf(format, arguments...))
 }
 
-// sourcePath maps a diagnostic's file name, which is relative to its directory, back to
-// the path the request gave the file: a query file first, then a migration.
+// sourcePath resolves a diagnostic against the declared schema, queries and migrations.
 //
-// Takes files (map[string]string) which maps cleaned paths to contents.
-// Takes filename (string) which is the diagnostic's file name.
+// Takes finding (*seagull.SourceError) which identifies the input and its filename.
 //
-// Returns string which is the request path, the configuration file when filename is
-// empty, or filename itself when no file matches.
-func (p *project) sourcePath(files map[string]string, filename string) string {
-	if filename == "" {
+// Returns string which is the path shown for the diagnostic.
+func (p *project) sourcePath(finding *seagull.SourceError) string {
+	if finding.Filename == "" {
 		return p.file
 	}
-	for _, directory := range []string{p.queries, p.migrations} {
-		candidate := path.Join(directory, filename)
-		if _, found := files[candidate]; found {
-			return candidate
-		}
+	switch finding.Origin {
+	case seagull.OriginMigration:
+		return path.Join(p.migrations, finding.Filename)
+	case seagull.OriginQuery:
+		return path.Join(p.queries, finding.Filename)
+	case seagull.OriginSchema:
+		return strings.TrimPrefix(finding.Filename, schemaRoot+"/")
+	default:
+		return finding.Filename
 	}
-	return filename
 }
 
 // migrationPath maps a migration's file name back to the path the request gave it.
@@ -245,6 +227,7 @@ func (p *project) view() *ConfigView {
 		Dialect:            p.database.Dialect,
 		Driver:             settings.Driver,
 		Package:            settings.Package,
+		SchemaPath:         p.database.SchemaPath,
 		Migrations:         p.migrations,
 		Queries:            p.queries,
 		Warnings:           warnings,
@@ -269,100 +252,46 @@ func (p *project) view() *ConfigView {
 	}
 }
 
-// jsonTags says how the generated fields' json tags name the columns they hold, as the
-// project's go.json_tags shapes them.
-//
-// Returns jsonTagStyle which names a column's tag as the emitters do.
-func (p *project) jsonTags() jsonTagStyle {
-	style := seagull.JSONCase(p.database.Go.JSONTags.Case)
-	return jsonTagStyle{
-		name:    func(column string) string { return jsonTagName(column, style) },
-		omitted: p.database.Go.JSONTags.Omit,
-	}
-}
-
 // resolveProject reads the project's configuration, or synthesises sgl's defaults, and
 // applies the request's overrides. Parser limits above the playground's are lowered to
 // them with a warning.
 //
 // Takes files (map[string]string) which maps cleaned paths to contents.
-// Takes override (Override) which holds the playground's settings.
+// Takes request (Request) which supplies database settings and the generation policy.
 //
 // Returns *project which is ready to assemble.
 // Returns error when the override holds more than the playground takes, the configuration
 // is invalid or names a directory outside the project.
-func resolveProject(files map[string]string, override Override) (*project, error) {
-	if err := checkOverride(&override); err != nil {
-		return nil, fmt.Errorf("the playground's settings: %w", err)
-	}
+func resolveProject(files map[string]string, request Request) (*project, error) {
 	resolved, err := loadProject(files)
 	if err != nil {
 		return nil, err
 	}
+	if err := resolved.applySettings(request.Settings); err != nil {
+		return nil, fmt.Errorf("the playground's settings: %w", err)
+	}
 	database := resolved.database
-	if override.Dialect != "" {
-		database.Dialect = override.Dialect
-	}
-	if override.Driver != "" {
-		database.Go.Driver = override.Driver
-	}
-	resolved.skipFailingQueries = override.SkipFailingQueries != nil && *override.SkipFailingQueries
-	applyGoOverride(&database.Go, &override)
-	resolved.applyDialectOverride(&override)
+	resolved.skipFailingQueries = request.SkipFailingQueries
 	resolved.limitParser()
 	if err := resolved.validate(); err != nil {
 		return nil, fmt.Errorf("the playground's settings: %w", err)
 	}
 
-	resolved.migrations, err = projectDirectory(database, "migrations", database.Migrations)
+	if database.SchemaPath != "" {
+		database.SchemaPath, err = projectPath(database, "schema_path", database.SchemaPath, "a file or directory")
+		if err != nil {
+			return nil, err
+		}
+	}
+	resolved.migrations, err = projectPath(database, "migrations", database.Migrations, "a directory")
 	if err != nil {
 		return nil, err
 	}
-	resolved.queries, err = projectDirectory(database, "queries", database.Queries)
+	resolved.queries, err = projectPath(database, "queries", database.Queries, "a directory")
 	if err != nil {
 		return nil, err
 	}
 	return resolved, nil
-}
-
-// applyGoOverride applies the playground's settings for the generated code to a
-// database's go section.
-//
-// Takes settings (*config.Go) which is changed in place.
-// Takes override (*Override) which holds the settings.
-func applyGoOverride(settings *config.Go, override *Override) {
-	setFlag(&settings.Prepared, override.Prepared)
-	setFlag(&settings.Types.NonNullElements, override.NonNullElements)
-	setFlag(&settings.KeepStars, override.KeepStars)
-	setFlag(&settings.Interface.Enabled, override.Interface)
-	setFlag(&settings.JSONTags.OmitEmpty, override.JSONOmitEmpty)
-	setFlag(&settings.JSONTags.Omit, override.JSONOmit)
-	setFlag(&settings.EmptySlices, override.EmptySlices)
-	setFlag(&settings.DocComments, override.DocComments)
-	setFlag(&settings.ReuseModels, override.ReuseModels)
-	setFlag(&settings.WrapErrors, override.WrapErrors)
-	if override.InterfaceName != "" {
-		settings.Interface.Name = override.InterfaceName
-	}
-	if override.JSONCase != "" {
-		settings.JSONTags.Case = override.JSONCase
-	}
-	if override.StructTags != nil {
-		settings.StructTags = maps.Clone(override.StructTags)
-	}
-	if override.PackageNames != nil {
-		settings.Types.PackageNames = maps.Clone(override.PackageNames)
-	}
-}
-
-// setFlag replaces a setting with an override's value when the override sets one.
-//
-// Takes setting (*bool) which is changed in place.
-// Takes value (*bool) which is the override's value, or nil to keep the setting.
-func setFlag(setting, value *bool) {
-	if value != nil {
-		*setting = *value
-	}
 }
 
 // loadProject parses the project's configuration file, or sgl's defaults when it has
@@ -410,18 +339,19 @@ func findConfig(files map[string]string) (file, content string) {
 	return "", ""
 }
 
-// projectDirectory cleans a configured directory and checks it lies inside the project.
+// projectPath cleans a configured path and checks it lies inside the project.
 //
 // Takes database (*config.Database) which names the database, for messages.
 // Takes key (string) which is the configuration key, for messages.
-// Takes directory (string) which is the configured directory.
+// Takes name (string) which is the configured path.
+// Takes kind (string) which describes the expected input.
 //
 // Returns string which is the cleaned, slash-separated directory.
 // Returns error when the directory is absolute or escapes the project.
-func projectDirectory(database *config.Database, key, directory string) (string, error) {
-	cleaned := path.Clean(strings.ReplaceAll(directory, `\`, "/"))
+func projectPath(database *config.Database, key, name, kind string) (string, error) {
+	cleaned := path.Clean(strings.ReplaceAll(name, `\`, "/"))
 	if !fs.ValidPath(cleaned) {
-		return "", fmt.Errorf("database %q: %s %q must be a directory inside the project", database.Name, key, directory)
+		return "", fmt.Errorf("database %q: %s %q must be %s inside the project", database.Name, key, name, kind)
 	}
 	return cleaned, nil
 }
@@ -448,59 +378,4 @@ func cloneFlag(value *bool) *bool {
 		return nil
 	}
 	return new(*value)
-}
-
-// checkOverride checks that an override's collections and strings are no larger than the
-// playground takes, so a request cannot multiply them into every generated field.
-//
-// Takes override (*Override) which is checked.
-//
-// Returns error which wraps errOverLimit, naming the first field over its limit.
-func checkOverride(override *Override) error {
-	collections := []struct {
-		key   string
-		count int
-	}{
-		{key: "structTags", count: len(override.StructTags)},
-		{key: "packageNames", count: len(override.PackageNames)},
-		{key: "searchPath", count: len(override.SearchPath)},
-	}
-	for _, collection := range collections {
-		if collection.count > maxOverrideEntries {
-			return fmt.Errorf("override.%s holds %d entries, %w: at most %d", collection.key, collection.count, errOverLimit, maxOverrideEntries)
-		}
-	}
-	fields := []struct {
-		key    string
-		values []string
-	}{
-		{key: "structTags", values: mapTexts(override.StructTags)},
-		{key: "packageNames", values: mapTexts(override.PackageNames)},
-		{key: "searchPath", values: override.SearchPath},
-		{key: "dialect", values: []string{override.Dialect}},
-		{key: "driver", values: []string{override.Driver}},
-		{key: "interfaceName", values: []string{override.InterfaceName}},
-		{key: "jsonCase", values: []string{override.JSONCase}},
-	}
-	for _, field := range fields {
-		for _, value := range field.values {
-			if length := utf8.RuneCountInString(value); length > maxOverrideTextRunes {
-				return fmt.Errorf("override.%s holds a text of %d characters, %w: at most %d", field.key, length, errOverLimit, maxOverrideTextRunes)
-			}
-		}
-	}
-	return nil
-}
-
-// mapTexts lists the keys and values of a map of strings.
-//
-// Takes values (map[string]string) which is read.
-//
-// Returns []string which holds each key followed by its value, in no particular order.
-func mapTexts(values map[string]string) []string {
-	texts := make([]string, 0, 2*len(values))
-	for key, value := range values {
-		texts = append(texts, key, value)
-	}
-	return texts
 }

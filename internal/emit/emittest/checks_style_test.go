@@ -25,7 +25,7 @@ import (
 
 	"seagull.sh/seagull/internal/app"
 	"seagull.sh/seagull/internal/dialect/postgres"
-	"seagull.sh/seagull/internal/sqlmodel"
+	"seagull.sh/seagull/internal/gomodel"
 	"seagull.sh/seagull/internal/testkit/knownfailure"
 )
 
@@ -205,7 +205,7 @@ func (queries *Queries) FirstKind(ctx context.Context, id int64) (ItemKind, erro
 func styledPackage(t *testing.T) (*app.Result, *checkedPackage) {
 	t.Helper()
 
-	files := []sqlmodel.GeneratedFile{
+	files := []gomodel.GeneratedFile{
 		{Name: "items.sql.go", Content: []byte(styledQueries)},
 		{Name: interfaceFile, Content: []byte(styledInterface)},
 	}
@@ -269,7 +269,7 @@ func TestNilRowsProblemsReportACallThatReturnedNil(t *testing.T) {
 func TestRowTypeProblemsFindAQueryReadingRowsIntoAStructOfItsOwn(t *testing.T) {
 	t.Parallel()
 
-	checked := checkedWithoutToolchain(t, sqlmodel.GeneratedFile{Name: "items.sql.go", Content: []byte(rowTypeQueries)})
+	checked := checkedWithoutToolchain(t, gomodel.GeneratedFile{Name: "items.sql.go", Content: []byte(rowTypeQueries)})
 
 	require.Equal(t, []string{
 		"method FirstItemModel reads its rows into [ItemKind], not Items",

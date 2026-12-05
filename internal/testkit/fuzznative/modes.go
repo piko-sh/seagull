@@ -48,7 +48,7 @@ type ModeCall struct {
 	// Method names the generated method.
 	Method string
 
-	// Command is the method's query command: many, stream or one.
+	// Command is the method's query command, one of many, stream or one.
 	Command string
 
 	// Arguments supplies the logical parameters in declaration order.
@@ -132,8 +132,8 @@ func (response *ModeResponse) redact(connection string) {
 	response.Panic = redactConnection(response.Panic, connection)
 }
 
-// ExchangeModes runs one request through the helper.
-// A worker must call ExchangeModes and Close sequentially on a process.
+// ExchangeModes runs one request through the helper. A worker must call ExchangeModes and
+// Close sequentially on a process.
 //
 // Takes request (ModeRequest) which supplies the mode, connection and work.
 //

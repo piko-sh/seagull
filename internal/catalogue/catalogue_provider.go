@@ -39,17 +39,17 @@ type Seed struct {
 	// ValidateCustomFunctions.
 	CustomFunctions []sqlmodel.CustomFunctionConfig
 
-	// ColumnOverrides holds the configured type overrides; those naming a column set its Go
-	// type before any view over it is analysed, so the view's column carries it too.
-	ColumnOverrides []sqlmodel.TypeOverride
+	// ColumnOverrides holds the configured type overrides, and those naming a column set its
+	// Go type before any view over it is analysed, so the view's column carries it too.
+	ColumnOverrides []sqlmodel.ColumnOverride
 }
 
 // MigrationCatalogueProvider builds a schema catalogue by reading migration SQL files and
 // replaying their DDL statements. The pipeline uses it when the generator has no schema
-// source; its BuildCatalogue returns a fresh catalogue the caller owns.
+// source, and its BuildCatalogue returns a fresh catalogue the caller owns.
 type MigrationCatalogueProvider struct {
-	// engine holds the SQL dialect parser and DDL interpreter.
-	engine dialect.DialectPort
+	// bound holds the SQL dialect and metadata shared across replay.
+	bound *dialect.AnalysisDialect
 
 	// fileReader holds the filesystem access adapter.
 	fileReader sqlfile.FileReader
@@ -67,7 +67,7 @@ type MigrationCatalogueProvider struct {
 // NewMigrationCatalogueProvider creates a catalogue provider that reads migration files
 // from the given directory.
 //
-// Takes engine (dialect.DialectPort) which provides SQL parsing and DDL interpretation.
+// Takes bound (*dialect.AnalysisDialect) which parses SQL and interprets DDL.
 // Takes fileReader (sqlfile.FileReader) which provides filesystem access.
 // Takes directory (string) which is the path to the migration files.
 // Takes prefixes (namespace.Set) which names the directive prefixes recognised in
@@ -77,14 +77,14 @@ type MigrationCatalogueProvider struct {
 //
 // Returns *MigrationCatalogueProvider which is ready to build catalogues.
 func NewMigrationCatalogueProvider(
-	engine dialect.DialectPort,
+	bound *dialect.AnalysisDialect,
 	fileReader sqlfile.FileReader,
 	directory string,
 	prefixes namespace.Set,
 	seed Seed,
 ) *MigrationCatalogueProvider {
 	return &MigrationCatalogueProvider{
-		engine:     engine,
+		bound:      bound,
 		fileReader: fileReader,
 		directory:  directory,
 		prefixes:   prefixes,
@@ -107,21 +107,16 @@ func NewMigrationCatalogueProvider(
 func (provider *MigrationCatalogueProvider) BuildCatalogue(
 	ctx context.Context,
 ) (*sqlmodel.Catalogue, []diag.SourceError, error) {
-	builder, prepareError := panicguard.RunValue(ctx, "catalogue: prepare the replay", func() (*catalogueBuilder, error) {
-		prepared := newCatalogueBuilder(provider.engine, provider.prefixes)
-		prepared.applySeed(provider.seed)
-		return prepared, nil
-	})
+	builder, prepareError := prepareReplay(ctx, provider.bound, provider.prefixes, provider.seed)
 	if prepareError != nil {
 		return nil, nil, fmt.Errorf("building catalogue from migrations: %w", prepareError)
 	}
 
-	listed, readError := sqlfile.ListMigrationFiles(ctx, provider.fileReader, provider.directory)
+	listed, allDiagnostics, readError := sqlfile.ListMigrationFiles(ctx, provider.fileReader, provider.directory)
 	if readError != nil {
 		return nil, nil, readError
 	}
 
-	allDiagnostics := sqlfile.MigrationNamingDiagnostics(ctx, provider.fileReader, provider.directory, listed)
 	upMigrations, duplicateDiagnostics := upMigrationsToReplay(listed)
 	allDiagnostics = append(allDiagnostics, duplicateDiagnostics...)
 
@@ -133,8 +128,8 @@ func (provider *MigrationCatalogueProvider) BuildCatalogue(
 		if err := sqlfile.ReadMigrationContent(ctx, provider.fileReader, provider.directory, &migration); err != nil {
 			return nil, allDiagnostics, err
 		}
-		if section, found := sqlfile.FindForeignDownSection(migration.Content); found {
-			allDiagnostics = append(allDiagnostics, sqlfile.ForeignDownSectionError(migration.Filename, section))
+		if section := migration.ForeignDown; section != nil {
+			allDiagnostics = append(allDiagnostics, sqlfile.ForeignDownSectionError(migration.Filename, *section))
 		}
 		diagnostics, err := builder.ApplyMigration(ctx, migration.Filename, migration.Content, index)
 		allDiagnostics = append(allDiagnostics, diagnostics...)
@@ -146,17 +141,49 @@ func (provider *MigrationCatalogueProvider) BuildCatalogue(
 		return nil, allDiagnostics, fmt.Errorf("building catalogue from migrations cancelled: %w", err)
 	}
 
+	catalogue, finishDiagnostics := finishReplay(ctx, provider.bound.Dialect, builder)
+	return catalogue, append(allDiagnostics, finishDiagnostics...), nil
+}
+
+// prepareReplay builds the catalogue builder a replay applies its DDL to, holding what
+// the seed adds ahead of it. A panic in the dialect while it is built is an error.
+//
+// Takes bound (*dialect.AnalysisDialect) which parses and interprets the DDL.
+// Takes prefixes (namespace.Set) which names the directive prefixes recognised in the
+// DDL's comments.
+// Takes seed (Seed) which holds the custom functions and column overrides.
+//
+// Returns *catalogueBuilder which is ready to apply the DDL.
+// Returns error when the dialect panics.
+func prepareReplay(ctx context.Context, bound *dialect.AnalysisDialect, prefixes namespace.Set, seed Seed) (*catalogueBuilder, error) {
+	return panicguard.RunValue(ctx, "catalogue: prepare the replay", func() (*catalogueBuilder, error) {
+		prepared := newReplayBuilder(bound, prefixes)
+		prepared.applySeed(seed)
+		return prepared, nil
+	})
+}
+
+// finishReplay returns the catalogue a replay built, each function marked with the data
+// access of the functions it calls. A panic in the dialect while its built-in functions
+// are read is an unlocated Q070 error.
+//
+// Takes engine (dialect.DialectPort) which provides the built-in functions.
+// Takes builder (*catalogueBuilder) which applied the DDL.
+//
+// Returns *sqlmodel.Catalogue which holds the built schema state.
+// Returns []diag.SourceError which holds the error for a panic, or nothing.
+func finishReplay(ctx context.Context, engine dialect.DialectPort, builder *catalogueBuilder) (*sqlmodel.Catalogue, []diag.SourceError) {
 	catalogue := builder.Catalogue()
+	var diagnostics []diag.SourceError
 	builtins, builtinsError := panicguard.RunValue(ctx, "catalogue: read built-in functions", func() (*ast.FunctionCatalogue, error) {
-		return provider.engine.BuiltinFunctions(), nil
+		return engine.BuiltinFunctions(), nil
 	})
 	if builtinsError != nil {
-		allDiagnostics = append(allDiagnostics, diagbuild.Unlocated(diag.CodeRecoveredPanic, diag.SeverityError,
+		diagnostics = append(diagnostics, diagbuild.Unlocated(diag.CodeRecoveredPanic, diag.SeverityError,
 			"reading the dialect's built-in functions: "+builtinsError.Error()))
 	}
 	propagateDataAccess(catalogue, builder.calledFunctions, builder.calledTableFunctions, builtins)
-
-	return catalogue, allDiagnostics, nil
+	return catalogue, diagnostics
 }
 
 // upMigrationsToReplay keeps the up migrations of a listing, in order, dropping each file

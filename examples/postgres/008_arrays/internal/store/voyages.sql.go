@@ -21,12 +21,16 @@ func (queries *Queries) ListVoyages(ctx context.Context) ([]ListVoyagesRow, erro
 	}
 	defer rows.Close()
 	var results []ListVoyagesRow
-	for rows.Next() {
+	if rows.Next() {
 		var row ListVoyagesRow
-		if err := rows.Scan(&row.ID, &row.Boat, sglScanArray(&row.Ports), sglScanArray(&row.CatchKg), sglScanArray(&row.Sightings)); err != nil {
-			return nil, err
+		scanArgs := []any{&row.ID, &row.Boat, sglScanArray(&row.Ports), sglScanArray(&row.CatchKg), sglScanArray(&row.Sightings)}
+		for more := true; more; more = rows.Next() {
+			row = ListVoyagesRow{}
+			if err := rows.Scan(scanArgs...); err != nil {
+				return nil, err
+			}
+			results = append(results, row)
 		}
-		results = append(results, row)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -48,7 +52,7 @@ func (queries *Queries) LogVoyage(ctx context.Context, params LogVoyageParams) e
 	return err
 }
 
-const voyagesCallingAtSQL = `SELECT boat, ports[1] AS first_port, cardinality(ports) AS stops
+const voyagesCallingAtSQL = `SELECT boat, ports[1] AS first_port, cardinality(ports)::bigint AS stops
 FROM voyages
 WHERE $1::text = ANY(ports)
 ORDER BY id;`
@@ -56,7 +60,7 @@ ORDER BY id;`
 type VoyagesCallingAtRow struct {
 	Boat      string       `json:"boat"`
 	FirstPort Null[string] `json:"first_port"`
-	Stops     int32        `json:"stops"`
+	Stops     int64        `json:"stops"`
 }
 
 func (queries *Queries) VoyagesCallingAt(ctx context.Context, port string) ([]VoyagesCallingAtRow, error) {
@@ -68,7 +72,7 @@ func (queries *Queries) VoyagesCallingAt(ctx context.Context, port string) ([]Vo
 	var results []VoyagesCallingAtRow
 	if rows.Next() {
 		var row VoyagesCallingAtRow
-		scanArgs := []any{&row.Boat, &row.FirstPort, sglScanNumber(&row.Stops)}
+		scanArgs := []any{&row.Boat, &row.FirstPort, &row.Stops}
 		for more := true; more; more = rows.Next() {
 			row = VoyagesCallingAtRow{}
 			if err := rows.Scan(scanArgs...); err != nil {
@@ -100,12 +104,16 @@ func (queries *Queries) VoyagesPerBoat(ctx context.Context) ([]VoyagesPerBoatRow
 	}
 	defer rows.Close()
 	var results []VoyagesPerBoatRow
-	for rows.Next() {
+	if rows.Next() {
 		var row VoyagesPerBoatRow
-		if err := rows.Scan(&row.Boat, sglScanArray(&row.Voyages)); err != nil {
-			return nil, err
+		scanArgs := []any{&row.Boat, sglScanArray(&row.Voyages)}
+		for more := true; more; more = rows.Next() {
+			row = VoyagesPerBoatRow{}
+			if err := rows.Scan(scanArgs...); err != nil {
+				return nil, err
+			}
+			results = append(results, row)
 		}
-		results = append(results, row)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

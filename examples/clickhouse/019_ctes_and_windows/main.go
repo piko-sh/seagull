@@ -17,11 +17,11 @@
 // strip others of their rights and dignity.
 
 // Command 019_ctes_and_windows applies its migrations to a ClickHouse database, then runs
-// the example in example.go: a gull colony's family tree, theft league and beach records
-// are read through a recursive CTE, window functions and a view.
+// the example in example.go. It reads a gull colony's family tree, theft league and beach
+// records through a recursive CTE, window functions and a view.
 //
 // Run it with `go run .` against a local server, or `go run . -dsn <dsn>` to choose the
-// database; give it an empty one.
+// database. Give it an empty one.
 package main
 
 import (

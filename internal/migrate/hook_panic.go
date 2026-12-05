@@ -30,7 +30,7 @@ import (
 // The run stops with it as it would with an error the hook returned. Match it with
 // errors.As, or match every recovered panic with errors.Is and ErrPanic. The stack is
 // logged once, at warning level through the context's logger, where the panic was
-// recovered; the error does not carry it.
+// recovered, and the error does not carry it.
 type HookPanicError struct {
 	// Value is the value the hook panicked with.
 	Value any

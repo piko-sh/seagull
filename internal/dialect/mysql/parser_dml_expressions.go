@@ -43,6 +43,13 @@ const (
 
 	// maxAdjacentOperandDepth bounds the walk to the operand beside a ||.
 	maxAdjacentOperandDepth = 64
+
+	// intervalTypeName is the type an INTERVAL expr unit expression converts its amount to.
+	intervalTypeName = "interval"
+
+	// dayIntervalTypeName is the type of an INTERVAL counted in days or longer units, which
+	// shifts a DATE to a DATE rather than a DATETIME.
+	dayIntervalTypeName = "interval of days"
 )
 
 var (
@@ -71,6 +78,11 @@ var (
 		"HOUR_MINUTE": {}, "HOUR_SECOND": {}, "HOUR_MICROSECOND": {},
 		"MINUTE_SECOND": {}, "MINUTE_MICROSECOND": {},
 		"SECOND_MICROSECOND": {},
+	}
+
+	// dayIntervalUnits lists the INTERVAL units that count whole days or longer.
+	dayIntervalUnits = map[string]struct{}{
+		"YEAR": {}, "QUARTER": {}, "MONTH": {}, "WEEK": {}, "DAY": {}, "YEAR_MONTH": {},
 	}
 )
 
@@ -119,7 +131,7 @@ func (p *parser) parseOrExpression() ast.Expression {
 	}
 }
 
-// isTextByForm reports whether an expression is text by its form, whatever it reads: a
+// isTextByForm reports whether an expression is text by its form, whatever it reads, as a
 // string literal, a conversion to a text type, or a call of a built-in function whose
 // every overload returns text.
 //
@@ -133,7 +145,7 @@ func (p *parser) isTextByForm(expression ast.Expression) bool {
 	case *ast.CastExpression:
 		return p.types != nil && p.types.normaliseWritten(typed.TypeName).Category == sqlmodel.TypeCategoryText
 	case *ast.FunctionCallExpression:
-		resultType := p.builtinResultType(strings.ToLower(typed.FunctionName))
+		resultType := p.functions.KnownResultType(strings.ToLower(typed.FunctionName))
 		return resultType != nil && resultType.Category == sqlmodel.TypeCategoryText
 	default:
 		return false
@@ -388,8 +400,8 @@ func (p *parser) parseBitwiseExpression() ast.Expression {
 }
 
 // parseJSONExpression parses a JSON `->` or `->>` operator, which MySQL writes only as
-// column->'path': a column on the left and a string literal path on the right, so a chain
-// of them, or any other operand, is a syntax error.
+// column->'path', with a column on the left and a string literal path on the right, so a
+// chain of them, or any other operand, is a syntax error.
 //
 // Returns ast.Expression which is the parsed expression tree.
 func (p *parser) parseJSONExpression() ast.Expression {
@@ -467,8 +479,8 @@ func (p *parser) isNonZeroConstant(start, end int) bool {
 	return !isZeroNumber(p.Tokens[start].Value)
 }
 
-// mulOperator reports whether the current token is a `*` family operator: *, /, % or the
-// keyword operators DIV and MOD.
+// mulOperator reports whether the current token is a `*` family operator, one of *, /, %
+// or the keyword operators DIV and MOD.
 //
 // Returns string which is the operator, with DIV and MOD upper-cased.
 // Returns bool which is true when the current token is such an operator.
@@ -579,7 +591,7 @@ func (p *parser) parseNumberLiteral(current token) ast.Expression {
 //
 // When an INSERT ... SELECT projection context is active the placeholder is assigned the
 // matching INSERT target column (by the projection ordinal) with
-// ParameterContextAssignment, mirroring the VALUES path; this lets the analyser type the
+// ParameterContextAssignment, mirroring the VALUES path. This lets the analyser type the
 // placeholder from the target column even though the SELECT body itself has no scope
 // column for it. Otherwise the placeholder is registered as context-unknown and a later
 // marker may retag it.
@@ -701,9 +713,9 @@ func (p *parser) skipFractionalSecondsPrecision() {
 	}
 }
 
-// parsePrefixedStringLiteral parses a string literal written with a prefix: a character
-// set introducer such as _utf8mb4'text', a national string N'text', or a typed temporal
-// literal such as DATE '2026-01-01'.
+// parsePrefixedStringLiteral parses a string literal written with a prefix, such as a
+// character set introducer such as _utf8mb4'text', a national string N'text', or a typed
+// temporal literal such as DATE '2026-01-01'.
 //
 // Returns ast.Expression which is the typed literal, or nil when the current token does
 // not prefix a string literal.
@@ -769,7 +781,7 @@ func (p *parser) identifierExpressionHandler(upper string) func() ast.Expression
 		}
 		return nil
 	case "NEXT", "PREVIOUS":
-		if p.sequences && p.Peek().IsKeyword(tokenIdentifier, "VALUE") {
+		if p.Sequences && p.Peek().IsKeyword(tokenIdentifier, "VALUE") {
 			return p.parseSequenceValueExpression
 		}
 		return nil
@@ -824,9 +836,7 @@ func (p *parser) parseMatchAgainstExpression() ast.Expression {
 	}
 	p.Advance()
 	referenceCountBefore := len(p.parameterReferences)
-	if _, isParameter := p.parseBitwiseExpression().(*ast.ParameterExpression); isParameter {
-		p.annotateCastParameter("text", referenceCountBefore)
-	}
+	p.annotateDirectParameter(p.parseBitwiseExpression(), "text", referenceCountBefore)
 	for p.Current().Kind == tokenIdentifier && p.Current().Kind != tokenRightParen {
 		if !p.IsKeyword(keywordIN, "NATURAL", "LANGUAGE", "MODE", "BOOLEAN", keywordWITH, "QUERY", "EXPANSION") {
 			break
@@ -862,7 +872,7 @@ func (p *parser) parseBooleanLiteral() ast.Expression {
 }
 
 // parseIntervalLiteral parses an INTERVAL value unit expression as its amount converted
-// to an interval, so a parameter giving the amount stays in the expression; a placeholder
+// to an interval, so a parameter giving the amount stays in the expression. A placeholder
 // that is the whole amount of a simple unit is a number of the unit.
 //
 // Returns ast.Expression which is the interval.
@@ -870,16 +880,20 @@ func (p *parser) parseIntervalLiteral() ast.Expression {
 	p.Advance()
 	referenceCountBefore := len(p.parameterReferences)
 	amount := p.parseExpression()
+	typeName := intervalTypeName
 	if p.Current().Kind == tokenIdentifier {
 		unit := p.Current().Keyword(tokenIdentifier)
 		if _, ok := intervalFieldKeywords[unit]; ok {
 			p.Advance()
 		}
-		if _, isParameter := amount.(*ast.ParameterExpression); isParameter && intervalUnitKeywords[unit] {
-			p.annotateCastParameter("bigint", referenceCountBefore)
+		if intervalUnitKeywords[unit] {
+			p.annotateDirectParameter(amount, "bigint", referenceCountBefore)
+		}
+		if _, days := dayIntervalUnits[unit]; days {
+			typeName = dayIntervalTypeName
 		}
 	}
-	return &ast.CastExpression{Inner: amount, TypeName: "interval"}
+	return &ast.CastExpression{Inner: amount, TypeName: typeName}
 }
 
 // parseRowConstructorExpression parses a ROW(...) constructor.
@@ -1295,9 +1309,11 @@ func (p *parser) parseScalarSubquery() ast.Expression {
 }
 
 // adjacentOperand returns the operand of an expression written next to an operator beside
-// it: its first operand when the operator stands before it, its last when the operator
-// follows it, looking through comparisons, arithmetic, AND and XOR, IS NULL, IN and
-// BETWEEN, all of which bind tighter than OR.
+// it.
+//
+// It is the expression's first operand when the operator stands before it, and its last
+// when the operator follows it, looking through comparisons, arithmetic, AND and XOR, IS
+// NULL, IN and BETWEEN, all of which bind tighter than OR.
 //
 // Takes expression (ast.Expression) which is the expression beside the operator.
 // Takes first (bool) which is true when the operator stands before the expression.
@@ -1374,17 +1390,17 @@ func isZeroNumber(text string) bool {
 
 // numberLiteralType types MySQL numeric literals from their scanned shape and value.
 //
-// Hexadecimal and binary literals are binary strings; exponent literals are DOUBLE;
+// Hexadecimal and binary literals are binary strings. Exponent literals are DOUBLE, and
 // fractional literals are DECIMAL. Integer types widen to fit the value.
 //
 // Takes text (string) which is the literal as written.
 //
 // Returns string which is the literal's type name.
 func numberLiteralType(text string) string {
-	if _, prefixed, _ := lexicalRules.Numbers.TryReadPrefixedNumber(text, 0); prefixed {
+	if _, prefixed, _ := numberRules.TryReadPrefixedNumber(text, 0); prefixed {
 		return "varbinary"
 	}
-	switch lexicalRules.Numbers.ClassifyNumber(text) {
+	switch numberRules.ClassifyNumber(text) {
 	case dialectkit.NumberApproximate:
 		return "double"
 	case dialectkit.NumberExact:

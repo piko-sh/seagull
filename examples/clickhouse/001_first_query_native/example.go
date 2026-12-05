@@ -29,8 +29,8 @@ import (
 // run adds two tasks, completes the first and lists them all, through the methods sgl
 // generated for the native clickhouse-go driver from db/queries/tasks.sql.
 //
-// The queries are the same as the database/sql variant's; only the generated code
-// differs. store.DBTX is the subset of driver.Conn the methods call: Exec returns only an
+// The queries are the same as the database/sql variant's, and only the generated code
+// differs. store.DBTX is the subset of driver.Conn the methods call. Exec returns only an
 // error, Query returns driver.Rows, and every {name:Type} placeholder is bound as
 // clickhouse.Named("p_<name>", ...). ClickHouse has no auto-increment and no RETURNING,
 // so the caller chooses each id, and CompleteTask is an ALTER TABLE ... UPDATE mutation

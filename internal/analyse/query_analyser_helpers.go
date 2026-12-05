@@ -20,7 +20,6 @@ package analyse
 
 import (
 	"fmt"
-	"maps"
 	"math"
 	"slices"
 	"strings"
@@ -35,12 +34,6 @@ import (
 )
 
 const (
-	// keywordDistinct opens a quantifier that compares the result rows.
-	keywordDistinct = "DISTINCT"
-
-	// keywordOn follows DISTINCT in a quantifier that compares only its own keys.
-	keywordOn = "ON"
-
 	// maxPortableBound is the largest value an int holds on every platform Go builds for,
 	// where an int may be 32 bits wide.
 	maxPortableBound = math.MaxInt32
@@ -62,6 +55,9 @@ type paginationBound struct {
 
 // assembleQueryInput groups the inputs needed to construct an AnalysedQuery result.
 type assembleQueryInput struct {
+	// rowShape says how the rows the query returns relate to the rows it reads.
+	rowShape sqlmodel.RowShape
+
 	// directives holds the parsed query-level directives such as group_by and nullable
 	// overrides.
 	directives *directive.QueryDirectives
@@ -99,14 +95,6 @@ type assembleQueryInput struct {
 	// location locates the query's statements in its file.
 	location statementLocation
 
-	// itemsWrapCount reports a select-list item that holds a window function, or a call of
-	// an aggregate or set-returning function, outside any subquery.
-	itemsWrapCount bool
-
-	// orderByAddsRows reports an ORDER BY that calls a set-returning function outside any
-	// subquery, which adds a row for each element of the set.
-	orderByAddsRows bool
-
 	// queryCommand holds the command type declared by the query directive.
 	queryCommand sqlmodel.QueryCommand
 
@@ -118,10 +106,6 @@ type assembleQueryInput struct {
 type assembly struct {
 	// diagnostics holds the problems building the query's templates found.
 	diagnostics []diag.SourceError
-
-	// countWrapped reports a count template that wraps the query in a subquery, so the count
-	// is over the query's result rows.
-	countWrapped bool
 }
 
 // assembleQuery constructs an AnalysedQuery from the provided input fields, its
@@ -131,8 +115,7 @@ type assembly struct {
 //
 // Returns *sqlmodel.AnalysedQuery which holds the fully assembled query ready for code
 // generation.
-// Returns assembly which says whether its count wraps it and holds the problems its
-// templates showed.
+// Returns assembly which holds the problems its templates showed.
 func (a *QueryAnalyser) assembleQuery(input *assembleQueryInput) (*sqlmodel.AnalysedQuery, assembly) {
 	readOnly := input.rawAnalysis.ReadOnly
 	if input.directives.ReadOnlyOverride != nil {
@@ -156,6 +139,7 @@ func (a *QueryAnalyser) assembleQuery(input *assembleQueryInput) (*sqlmodel.Anal
 		ReadOnly:              readOnly,
 		Optional:              input.directives.Optional,
 		AllowedColumns:        nil,
+		GroupedProjection:     nil,
 		CountTemplate:         nil,
 		InsertTarget:          sqlmodel.TableName{},
 		FilteredTemplate:      nil,
@@ -163,7 +147,8 @@ func (a *QueryAnalyser) assembleQuery(input *assembleQueryInput) (*sqlmodel.Anal
 		Template:              sqlmodel.SQLTemplate{},
 		RowType:               "",
 		RowModel:              sqlmodel.TableName{},
-		ResultShape:           resultShape(input),
+		ResultShape:           a.resultShape(input),
+		RowShape:              input.rowShape,
 	}
 
 	if input.directives.DynamicRuntime {
@@ -187,69 +172,46 @@ func runtimeAllowedColumns(input *assembleQueryInput) []sqlmodel.AllowedColumn {
 	return extractAllowedColumns(input.outputColumns)
 }
 
-// resultShape records how a statement's own clauses use its result columns. It notes a
-// compound statement, a DISTINCT quantifier, an ORDER BY or GROUP BY position, and an
-// ORDER BY output name.
+// resultShape records clauses that depend on the native shape or names of the result
+// columns.
+//
+// In GROUP BY an input column takes precedence over a select-list alias of the same name.
+// Converting a differently named alias before grouping can change which rows form a
+// group.
 //
 // Takes input (*assembleQueryInput) which holds the statement's analysis, text and output
 // columns.
 //
 // Returns sqlmodel.ResultShape which describes the uses.
-func resultShape(input *assembleQueryInput) sqlmodel.ResultShape {
+func (a *QueryAnalyser) resultShape(input *assembleQueryInput) sqlmodel.ResultShape {
 	raw := input.rawAnalysis
-	shape := sqlmodel.ResultShape{Named: nil, Distinct: distinctQuantifier(input), Compound: len(raw.CompoundBranches) > 0, Ordinal: false}
+	shape := sqlmodel.ResultShape{Named: nil, Grouped: nil, Distinct: raw.Spans.QuantifierKind == ast.QuantifierDistinct, Compound: len(raw.CompoundBranches) > 0, Ordinal: false}
 	for index := range raw.ClauseExpressions {
 		item := &raw.ClauseExpressions[index]
 		ordering := item.Clause.Includes(ast.ClauseOrderBy)
 		if !ordering && !item.Clause.Includes(ast.ClauseGroupBy) {
 			continue
 		}
-		switch expression := item.Expression.(type) {
+		value := item.Expression
+		if a.info.SelectAliasOperands.Includes(item.Clause) {
+			if col, named := ast.Uncollated(value, resolve.MaxExpressionResolveDepth).(*ast.ColumnRefExpression); named {
+				value = col
+			}
+		}
+		switch expression := value.(type) {
 		case *ast.LiteralExpression:
 			shape.Ordinal = true
 		case *ast.ColumnRefExpression:
-			if ordering && expression.TableAlias == "" {
+			switch {
+			case expression.TableAlias != "":
+			case ordering:
 				shape.Named = namedOutputs(shape.Named, input.outputColumns, expression.ColumnName)
+			case a.info.SelectAliases.Includes(ast.ClauseGroupBy):
+				shape.Grouped = groupedAliases(shape.Grouped, input.outputColumns, expression.ColumnName)
 			}
 		}
 	}
 	return shape
-}
-
-// distinctQuantifier reports whether the statement's quantifier is a plain DISTINCT,
-// which compares every output column, rather than DISTINCT ON, which compares only its
-// keys read from the source columns, ALL or none.
-//
-// Takes input (*assembleQueryInput) which holds the statement's spans and text.
-//
-// Returns bool which is true for a DISTINCT quantifier.
-func distinctQuantifier(input *assembleQueryInput) bool {
-	quantifier := input.rawAnalysis.Spans.Quantifier
-	if !quantifier.Known() || len(input.location.statements) == 0 {
-		return false
-	}
-	start := input.location.statements[len(input.location.statements)-1].Location
-	if start+quantifier.End > len(input.block.SQL) {
-		return false
-	}
-	written := strings.TrimSpace(input.block.SQL[start+quantifier.Start : start+quantifier.End])
-	if len(written) < len(keywordDistinct) || !strings.EqualFold(written[:len(keywordDistinct)], keywordDistinct) {
-		return false
-	}
-	return !opensDistinctOn(strings.Fields(written[len(keywordDistinct):]))
-}
-
-// opensDistinctOn reports whether the words after DISTINCT start an ON list.
-//
-// Takes rest ([]string) which holds the words after DISTINCT.
-//
-// Returns bool which is true when the first word is ON, alone or followed by its list.
-func opensDistinctOn(rest []string) bool {
-	if len(rest) == 0 {
-		return false
-	}
-	first := strings.ToUpper(rest[0])
-	return first == keywordOn || strings.HasPrefix(first, keywordOn+"(")
 }
 
 // namedOutputs adds the result columns an ORDER BY name matches to those already found.
@@ -268,16 +230,32 @@ func namedOutputs(named []int, outputs []sqlmodel.OutputColumn, name string) []i
 	return named
 }
 
-// applyQueryColumnOverrides applies each `-- sgl.column(name, ...)` directive declared in
-// the query header to the resolved output columns.
+// groupedAliases appends output indexes for a GROUP BY name that refers to a select-list
+// alias.
 //
-// For each override the Name is matched case-insensitively against the output column
-// names, and a miss produces Q036 with a Levenshtein suggestion drawn from the actual
-// column names. When `type:` was declared, the engine normalises the value into a
-// structured SQLType that replaces the column's inferred type. When `nullable:` was
-// declared, the column's Nullable flag is replaced. When `go_type:` was declared, the
-// type the directive parser read from it, when the generator can write it, is stored on
-// OutputColumn.GoTypeOverride for the emitter to consume.
+// A projection of an input column under its original name groups by that input.
+//
+// Takes named ([]int) which holds the columns found so far.
+// Takes outputs ([]sqlmodel.OutputColumn) which are the result columns.
+// Takes name (string) which is the name the GROUP BY writes.
+//
+// Returns []int which holds the columns found, each once.
+func groupedAliases(named []int, outputs []sqlmodel.OutputColumn, name string) []int {
+	for column := range outputs {
+		output := &outputs[column]
+		if !strings.EqualFold(output.Name, name) || strings.EqualFold(output.SourceColumn, name) || slices.Contains(named, column) {
+			continue
+		}
+		named = append(named, column)
+	}
+	return named
+}
+
+// applyQueryColumnOverrides applies query-header declarations to matching output columns
+// in place.
+//
+// Names match without regard to case. A missing column produces Q036 with a suggested
+// spelling when available.
 //
 // Takes outputColumns ([]sqlmodel.OutputColumn) which holds the resolved output columns
 // to override.
@@ -315,106 +293,105 @@ func (a *QueryAnalyser) applyQueryColumnOverrides(
 	return outputColumns
 }
 
-// applyOverrideToColumn copies the SQL type, nullable, Go-type override and struct tag
-// fields from a parsed query-level directive onto the matched output column. Empty values
-// leave the underlying column field unchanged, matching the directive parser's
-// optionality, as does a go_type the directive parser could not read, which it reports.
+// applyOverrideToColumn applies the supplied SQL type, nullability and destination
+// declaration to a matched output column.
 //
 // Takes column (*sqlmodel.OutputColumn) which receives the override fields.
 // Takes override (*directive.ColumnOverride) which holds the parsed directive values.
 func (a *QueryAnalyser) applyOverrideToColumn(column *sqlmodel.OutputColumn, override *directive.ColumnOverride) {
+	if override.Declaration != nil {
+		column.Declaration = override.Declaration
+	}
 	if override.SQLType != "" {
-		column.SQLType = a.engine.NormaliseTypeName(override.SQLType)
+		column.SQLType = a.directiveType(override.SQLType)
 	}
 	if override.Nullable != nil {
 		column.Nullable = *override.Nullable
 	}
-	if override.ParsedGoType != nil {
-		column.GoTypeOverride = new(*override.ParsedGoType)
-	}
-	if override.StructTags != nil {
-		column.StructTags = maps.Clone(override.StructTags)
-	}
 }
 
-// propagateCatalogueColumnOverrides walks the output columns and, for each one whose
-// lineage traces back to a catalogue column via direct projection (SourceTable +
-// SourceColumn both set), applies any migration-level override declared on the catalogue
-// column.
+// directiveType resolves the SQL type named by a directive against the dialect and the
+// catalogue's named types.
 //
-// Function calls and computed expressions leave SourceTable empty, so the overrides drop
-// on those; a cast the dialect traces back to the column keeps them only when it returns
-// the column as its own type, as resolve.RestatesColumnType judges it, and one to another
-// type keeps only a nullable override. Query-level overrides already applied by
-// applyQueryColumnOverrides take precedence: this pass only fills slots that are still
-// unmodified by the directive block.
+// Takes name (string) which is the type as the directive writes it.
+//
+// Returns sqlmodel.SQLType which is the type.
+func (a *QueryAnalyser) directiveType(name string) sqlmodel.SQLType {
+	return resolve.ResolveNamedTypes(a.info.DDL.StoredRecordTypes(), a.catalogue, a.engine.NormaliseTypeName(name))
+}
+
+// propagateCatalogueColumnOverrides inherits catalogue types and declarations for direct
+// projections that retain the source SQL type.
+//
+// A query-level type or nullability declaration takes precedence. Field annotations alone
+// permit inheritance.
 //
 // Takes outputColumns ([]sqlmodel.OutputColumn) which holds the resolved output columns.
 // Takes directiveBlock (*directive.DirectiveBlock) which holds the query-level overrides
 // that take precedence over catalogue overrides.
+// Takes facts (*BlockFacts) which records inheriting output indexes when supplied.
 //
 // Returns []sqlmodel.OutputColumn which is the updated output column slice.
 func (a *QueryAnalyser) propagateCatalogueColumnOverrides(
 	outputColumns []sqlmodel.OutputColumn,
 	directiveBlock *directive.DirectiveBlock,
+	facts *BlockFacts,
 ) []sqlmodel.OutputColumn {
 	queryLevelNames := make(map[string]struct{}, len(directiveBlock.ColumnOverrides))
 	for _, override := range directiveBlock.ColumnOverrides {
-		queryLevelNames[strings.ToLower(override.Name)] = struct{}{}
+		if override.DeclaresTypeOrNullability() {
+			queryLevelNames[strings.ToLower(override.Name)] = struct{}{}
+		}
 	}
 
 	for columnIndex := range outputColumns {
-		a.propagateOverrideToOutputColumn(&outputColumns[columnIndex], queryLevelNames)
+		if a.propagateOverrideToOutputColumn(&outputColumns[columnIndex], queryLevelNames) && facts != nil {
+			facts.InheritedColumns = append(facts.InheritedColumns, columnIndex)
+		}
 	}
 	return outputColumns
 }
 
-// propagateOverrideToOutputColumn applies catalogue overrides to a directly projected
-// column.
+// propagateOverrideToOutputColumn applies a source declaration and SQL type override to
+// an eligible direct projection.
 //
-// Query-level overrides take precedence, and a query-level directive's struct tags are
-// merged over the catalogue column's key by key. A cast to a different SQL type inherits
-// only the nullability override and the struct tags.
+// An explicit query override or a cast to a different type prevents inheritance.
 //
 // Takes column (*sqlmodel.OutputColumn) which receives the catalogue override.
 // Takes queryLevelNames (map[string]struct{}) which holds the lower-cased names already
 // overridden at the query level.
-func (a *QueryAnalyser) propagateOverrideToOutputColumn(column *sqlmodel.OutputColumn, queryLevelNames map[string]struct{}) {
-	if column.SourceTable == "" || column.SourceColumn == "" {
-		return
-	}
-	catalogueColumn := a.catalogue.FindColumn(column.SourceSchema, column.SourceTable, column.SourceColumn)
+//
+// Returns bool which reports whether the column can inherit its source declaration.
+func (a *QueryAnalyser) propagateOverrideToOutputColumn(column *sqlmodel.OutputColumn, queryLevelNames map[string]struct{}) bool {
+	catalogueColumn := a.catalogue.OriginColumn(column.Origin)
 	if catalogueColumn == nil {
-		return
+		return false
 	}
-	column.StructTags = withCatalogueStructTags(catalogueColumn.StructTags, column.StructTags)
 	if _, queryOverridden := queryLevelNames[strings.ToLower(column.Name)]; queryOverridden {
-		return
-	}
-	if catalogueColumn.NullableOverride != nil {
-		column.Nullable = *catalogueColumn.NullableOverride
+		return false
 	}
 	if !resolve.RestatesColumnType(column.SQLType, catalogueColumn.ValueType()) {
-		return
+		return false
 	}
 	if catalogueColumn.SQLTypeOverride != "" {
-		column.SQLType = a.engine.NormaliseTypeName(catalogueColumn.SQLTypeOverride)
+		column.SQLType = a.directiveType(catalogueColumn.SQLTypeOverride)
 	}
-	if catalogueColumn.GoTypeOverride != nil && column.GoTypeOverride == nil {
-		column.GoTypeOverride = new(*catalogueColumn.GoTypeOverride)
+	if catalogueColumn.Declaration != nil && column.Declaration == nil {
+		column.Declaration = new(*catalogueColumn.Declaration)
 	}
+	return true
 }
 
 // applyElementNullability applies column, type and preset rules to nullable collection
 // elements.
 //
-// Rules apply in order: column directive, catalogue column override, what the analysis
+// Rules apply in the order column directive, catalogue column override, what the analysis
 // knows of the elements, SQL type override, then preset.
 //
 // Takes outputColumns ([]sqlmodel.OutputColumn) which holds the resolved output columns.
 // Takes elementsKnown ([]bool) which holds, parallel to outputColumns, whether the
 // nullability a column's type gives its elements is what the query returns, as for
-// array_agg over a column that is never NULL; such elements stay as the type says.
+// array_agg over a column that is never NULL, and such elements stay as the type says.
 // Takes directiveBlock (*directive.DirectiveBlock) which holds the query-level column
 // directives.
 //
@@ -507,9 +484,9 @@ func (a *QueryAnalyser) paginationBoundDiagnostics(
 	return diagnostics
 }
 
-// columnElementChoice returns what an output column declares about its elements: its own
-// sgl.column directive's non_null_elements, or else that of the catalogue column it
-// projects as its own type, or nil when neither declares it.
+// columnElementChoice returns what an output column declares about its elements. That is
+// its own sgl.column directive's non_null_elements, or else that of the catalogue column
+// it projects as its own type, or nil when neither declares it.
 //
 // Takes column (*sqlmodel.OutputColumn) which is the output column.
 // Takes directiveBlock (*directive.DirectiveBlock) which holds the query-level column
@@ -522,10 +499,7 @@ func (a *QueryAnalyser) columnElementChoice(column *sqlmodel.OutputColumn, direc
 			return override.NonNullElements
 		}
 	}
-	if column.SourceTable == "" || column.SourceColumn == "" {
-		return nil
-	}
-	catalogueColumn := a.catalogue.FindColumn(column.SourceSchema, column.SourceTable, column.SourceColumn)
+	catalogueColumn := a.catalogue.OriginColumn(column.Origin)
 	if catalogueColumn == nil || !resolve.RestatesColumnType(column.SQLType, catalogueColumn.ValueType()) {
 		return nil
 	}
@@ -535,7 +509,7 @@ func (a *QueryAnalyser) columnElementChoice(column *sqlmodel.OutputColumn, direc
 // isDynamicQuery reports whether a query's resolved parameters make it dynamic.
 //
 // A query is dynamic when it has a sortable input, an optional parameter (bound through a
-// pointer the caller may leave nil; the SQL itself is unchanged), or a LIMIT/OFFSET
+// pointer the caller may leave nil, while the SQL itself is unchanged), or a LIMIT/OFFSET
 // parameter that carries clamp configuration (a default or max), which needs the
 // params-struct / clamp path. A LIMIT/OFFSET parameter without clamp config is a
 // positional bind and does not make the query dynamic.
@@ -661,22 +635,6 @@ func findOutputColumnByName(outputColumns []sqlmodel.OutputColumn, target string
 	return -1
 }
 
-// withCatalogueStructTags returns an output column's struct tags: those of the catalogue
-// column it reads, with the query-level directive's over them key by key.
-//
-// Takes catalogue (map[string]string) which holds the catalogue column's tags, or nil.
-// Takes query (map[string]string) which holds the query-level directive's tags, or nil.
-//
-// Returns map[string]string which holds the merged tags, or nil when neither has any.
-func withCatalogueStructTags(catalogue, query map[string]string) map[string]string {
-	if len(catalogue) == 0 {
-		return query
-	}
-	merged := maps.Clone(catalogue)
-	maps.Copy(merged, query)
-	return merged
-}
-
 // provenNonNullElements reports whether a type's elements, and a map's values, are marked
 // never NULL, which for a column whose elements the analysis knows means the query
 // returns none.
@@ -703,4 +661,21 @@ func numberedDirective(parameterDirectives []*directive.ParameterDirective, numb
 		}
 	}
 	return nil
+}
+
+// rowShape works out how the rows a statement returns relate to the rows it reads, from
+// its clauses and from what typing its select list and ORDER BY found.
+//
+// Takes raw (*ast.RawQueryAnalysis) which is the statement's analysis.
+// Takes itemsShapeRows (bool) which is true when a select-list item aggregates, holds a
+// window function or returns a set.
+// Takes orderAddsRows (bool) which is true when the ORDER BY calls a set-returning
+// function.
+//
+// Returns sqlmodel.RowShape which is the shape.
+func rowShape(raw *ast.RawQueryAnalysis, itemsShapeRows, orderAddsRows bool) sqlmodel.RowShape {
+	shape := ast.RowShapeOf(raw)
+	shape.ItemsShapeRows = itemsShapeRows
+	shape.OrderAddsRows = orderAddsRows
+	return shape
 }

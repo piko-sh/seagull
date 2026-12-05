@@ -1,0 +1,8 @@
+sglMapEntries
+sglOrderedMap
+sglReadList
+sglReadMap
+sglReadScalar
+sglScalarHolds
+sglScalarKind
+sglUnreadable

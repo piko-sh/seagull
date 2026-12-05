@@ -7,6 +7,13 @@
     "OutputColumns": [
       {
         "Name": "player",
+        "Origin": {
+          "Column": "player",
+          "Table": {
+            "Name": "scores",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "varchar"
@@ -17,6 +24,13 @@
       },
       {
         "Name": "game",
+        "Origin": {
+          "Column": "game",
+          "Table": {
+            "Name": "scores",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "varchar"
@@ -27,6 +41,13 @@
       },
       {
         "Name": "points",
+        "Origin": {
+          "Column": "points",
+          "Table": {
+            "Name": "scores",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int4",
@@ -46,6 +67,9 @@
       }
     ],
     "ReadOnly": true,
+    "RowShape": {
+      "ItemsShapeRows": true
+    },
     "SQL": "-- sgl.query(name: GetPlayerRankings, command: many)\nSELECT player, game, points, row_number() OVER (PARTITION BY game ORDER BY points DESC) AS rank FROM scores;",
     "Template": "SELECT ⟨c0:player⟩, ⟨c1:game⟩, ⟨c2:points⟩, ⟨c3 aliased:row_number() OVER (PARTITION BY game ORDER BY points DESC)⟩ AS rank FROM scores;"
   }

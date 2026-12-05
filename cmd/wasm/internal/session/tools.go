@@ -35,7 +35,7 @@ const (
 	// vcsRevisionKey is the build setting that holds the commit a binary was built from.
 	vcsRevisionKey = "vcs.revision"
 
-	// maxCodeRunes is the longest diagnostic code Explain looks up; a code such as " q012 "
+	// maxCodeRunes is the longest diagnostic code Explain looks up. A code such as " q012 "
 	// is far shorter.
 	maxCodeRunes = 32
 
@@ -69,7 +69,8 @@ type ExplainView struct {
 	// Title is the code's short title.
 	Title string `json:"title"`
 
-	// Severity is the severity the code is normally reported with: error, warning or hint.
+	// Severity is the severity the code is normally reported with, one of error, warning or
+	// hint.
 	Severity string `json:"severity"`
 
 	// Explanation is a Markdown body describing the code.
@@ -83,15 +84,15 @@ type FormatRequest struct {
 	Source string `json:"source"`
 
 	// Dialect names the built-in dialect whose comment, string and quoting rules the file is
-	// read with, as sgl fmt reads each database's files; empty reads it with neutral rules.
+	// read with, as sgl fmt reads each database's files. Empty reads it with neutral rules.
 	Dialect string `json:"dialect"`
 
-	// Canonical is the prefix directives are rewritten to; empty means the first of
+	// Canonical is the prefix directives are rewritten to, and empty means the first of
 	// Prefixes.
 	Canonical string `json:"canonical"`
 
 	// Prefixes lists the accepted directive prefixes, canonical first, as sgl.yaml's
-	// directives.prefixes does; empty means sgl and seagull.
+	// directives.prefixes does, and empty means sgl and seagull.
 	Prefixes []string `json:"prefixes"`
 }
 

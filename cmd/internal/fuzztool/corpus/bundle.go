@@ -212,8 +212,8 @@ func functionCuts(decoded bundle) iter.Seq[[]byte] {
 	}
 }
 
-// fileSQLCandidates yields the envelope with one file's SQL reduced, skipping
-// reductions that split a character.
+// fileSQLCandidates yields the envelope with one file's SQL reduced, skipping reductions
+// that split a character.
 //
 // Takes decoded (bundle) which is the envelope.
 // Takes index (int) which is the file to reduce.
@@ -276,11 +276,12 @@ func atEnd(decoder *json.Decoder) bool {
 	return errors.Is(err, io.EOF)
 }
 
-// removeItems returns a new list without the items from start to end, never nil, so
-// an emptied list is written as [] rather than null.
+// removeItems returns a new list without the items from start to end, never nil, so an
+// emptied list is written as [] rather than null.
 //
 // Takes items ([]any) which is the original list.
-// Takes start (int) and end (int) which bound the items to drop.
+// Takes start (int) which is the index of the first item to drop.
+// Takes end (int) which is the index just past the last item to drop.
 //
 // Returns []any which is the shortened list.
 func removeItems(items []any, start int, end int) []any {

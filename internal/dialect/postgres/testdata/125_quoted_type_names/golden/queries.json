@@ -7,6 +7,13 @@
     "OutputColumns": [
       {
         "Name": "quoted_mood",
+        "Origin": {
+          "Column": "quoted_mood",
+          "Table": {
+            "Name": "readings",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "enum",
           "EngineName": "Mood",
@@ -22,6 +29,13 @@
       },
       {
         "Name": "plain_mood",
+        "Origin": {
+          "Column": "plain_mood",
+          "Table": {
+            "Name": "readings",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "enum",
           "EngineName": "mood",
@@ -38,6 +52,13 @@
       },
       {
         "Name": "shouted_mood",
+        "Origin": {
+          "Column": "shouted_mood",
+          "Table": {
+            "Name": "readings",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "enum",
           "EngineName": "mood",
@@ -54,6 +75,13 @@
       },
       {
         "Name": "quoted_moods",
+        "Origin": {
+          "Column": "quoted_moods",
+          "Table": {
+            "Name": "readings",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "array",
           "ElementType": {
@@ -74,6 +102,13 @@
       },
       {
         "Name": "quoted_pair",
+        "Origin": {
+          "Column": "quoted_pair",
+          "Table": {
+            "Name": "readings",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "composite",
           "EngineName": "Pair",
@@ -85,6 +120,13 @@
       },
       {
         "Name": "plain_pair",
+        "Origin": {
+          "Column": "plain_pair",
+          "Table": {
+            "Name": "readings",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "composite",
           "EngineName": "pair",
@@ -219,6 +261,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "readings",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int4",
@@ -235,6 +284,13 @@
         "Kind": "none",
         "Name": "quoted_mood",
         "Number": 1,
+        "Origin": {
+          "Column": "quoted_mood",
+          "Table": {
+            "Name": "readings",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "enum",
           "EngineName": "Mood",
@@ -250,6 +306,13 @@
         "Kind": "none",
         "Name": "plain_mood",
         "Number": 2,
+        "Origin": {
+          "Column": "plain_mood",
+          "Table": {
+            "Name": "readings",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "enum",
           "EngineName": "mood",
@@ -274,6 +337,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "readings",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int4",
@@ -290,6 +360,13 @@
         "Kind": "none",
         "Name": "quoted_mood",
         "Number": 1,
+        "Origin": {
+          "Column": "quoted_mood",
+          "Table": {
+            "Name": "readings",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "enum",
           "EngineName": "Mood",
@@ -530,6 +607,13 @@
     "OutputColumns": [
       {
         "Name": "corner",
+        "Origin": {
+          "Column": "corner",
+          "Table": {
+            "Name": "readings",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "composite",
           "EngineName": "Point",
@@ -541,6 +625,13 @@
       },
       {
         "Name": "spot",
+        "Origin": {
+          "Column": "spot",
+          "Table": {
+            "Name": "readings",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "geometric",
           "EngineName": "point"
@@ -578,6 +669,13 @@
         "Kind": "none",
         "Name": "id",
         "Number": 1,
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "readings",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int4",

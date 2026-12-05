@@ -7,6 +7,7 @@
     "Filename": "grouping.sql",
     "Line": 5,
     "Message": "failed to analyse query \"WithRollup\": syntax error near \"k\": expected a single expression for each GROUP BY key; this engine has no WITH ROLLUP, ROLLUP, CUBE or GROUPING SETS grouping",
+    "Origin": "query",
     "Severity": "error"
   },
   {
@@ -17,6 +18,7 @@
     "Filename": "grouping.sql",
     "Line": 8,
     "Message": "failed to analyse query \"Sets\": syntax error near \"GROUPING\": expected a single expression for each GROUP BY key; this engine has no WITH ROLLUP, ROLLUP, CUBE or GROUPING SETS grouping",
+    "Origin": "query",
     "Severity": "error"
   }
 ]

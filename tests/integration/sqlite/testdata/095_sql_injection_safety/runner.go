@@ -38,12 +38,7 @@ func main() {
 
 	ctx := context.Background()
 
-	_, err = conn.ExecContext(ctx, `CREATE TABLE users (
-		id INTEGER PRIMARY KEY,
-		name TEXT NOT NULL,
-		role TEXT NOT NULL,
-		secret TEXT NOT NULL
-	)`)
+	err = applyCaseMigrations(ctx, conn)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)

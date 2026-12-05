@@ -120,5 +120,5 @@ func TestTopNInAFromClauseNamesItsColumnAfterTheAlias(t *testing.T) {
 	analysis, err := engine.AnalyseQuery(t.Context(), nil, statements[0])
 	require.NoError(t, err)
 	require.Len(t, analysis.RawTableValuedFunctions, 1)
-	require.Equal(t, []ast.TVFColumnDefinition{{Name: "value", TypeName: ""}}, analysis.RawTableValuedFunctions[0].ColumnDefinitions)
+	require.Equal(t, []ast.TVFColumnDefinition{{Name: "value", TypeName: "", ScalarAlias: true}}, analysis.RawTableValuedFunctions[0].ColumnDefinitions)
 }

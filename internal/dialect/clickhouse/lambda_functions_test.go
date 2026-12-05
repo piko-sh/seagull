@@ -29,6 +29,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"seagull.sh/seagull/internal/dialect/ast"
 	"seagull.sh/seagull/internal/dialect/dialectkit"
 	"seagull.sh/seagull/internal/sqlmodel"
 	"seagull.sh/seagull/internal/testkit/scaling"
@@ -65,7 +66,7 @@ func lambdaCatalogueWith(t *testing.T, engine *Dialect, definitions map[string]s
 		mutation, err := applyDDLWith(t, engine, "CREATE FUNCTION "+name+" AS "+source)
 		require.NoError(t, err)
 		require.NotNil(t, mutation)
-		schema.Functions[identifiers.Key(name)] = []*sqlmodel.Function{mutation.Function.Function}
+		schema.Functions[identifiers.Key(name)] = []*sqlmodel.Function{mutation.Op.(*ast.CreateFunction).Function.Function}
 	}
 	return &sqlmodel.Catalogue{
 		Schemas:       map[string]*sqlmodel.Schema{"default": schema},
@@ -89,13 +90,13 @@ func TestCreateFunctionRecordsAReadOnlyLambda(t *testing.T) {
 	mutation, err := applyDDL(t, "CREATE FUNCTION add_xy ON CLUSTER main AS (x, y) -> x + y")
 	require.NoError(t, err)
 	require.NotNil(t, mutation)
-	signature := mutation.Function.Function
+	signature := mutation.Op.(*ast.CreateFunction).Function.Function
 	assert.Equal(t, sqlmodel.DataAccessReadOnly, signature.DataAccess)
 	assert.Equal(t, lambdaFunctionLanguage, signature.Language)
 	assert.Equal(t, "( x , y ) -> x + y", signature.BodySQL)
 	require.Len(t, signature.Arguments, 2)
 	assert.Equal(t, "x", signature.Arguments[0].Name)
-	assert.Equal(t, []string{"x", "y"}, mutation.Function.BodyParameters)
+	assert.Equal(t, []string{"x", "y"}, mutation.Op.(*ast.CreateFunction).Function.BodyParameters)
 }
 
 func TestLambdaCallsAreTypedFromTheirArguments(t *testing.T) {
@@ -394,11 +395,11 @@ func TestLambdaTypingUsesTheDialectsTypesHooksAndLimits(t *testing.T) {
 		source     string
 		wantEngine string
 	}{
-		{name: "an extra type", engine: New(WithExtraTypes(map[string]sqlmodel.SQLType{"Money": money})), source: "x -> CAST(x AS Money)", wantEngine: "Money"},
-		{name: "a type normaliser hook", engine: New(WithTypeNormaliserHook(shadeHook)), source: "x -> x::Shade", wantEngine: "Shade"},
-		{name: "a body within the parse depth", engine: New(WithMaxParseDepth(16)), source: deepBody, wantEngine: "UInt16"},
-		{name: "a body nested deeper than the parse depth", engine: New(WithMaxParseDepth(4)), source: deepBody, wantEngine: ""},
-		{name: "a body over the token budget", engine: New(WithMaxTokensPerStatement(4)), source: "x -> x + 1 + 1", wantEngine: ""},
+		{name: "an extra type", engine: New(Options.WithExtraTypes(map[string]sqlmodel.SQLType{"Money": money})), source: "x -> CAST(x AS Money)", wantEngine: "Money"},
+		{name: "a type normaliser hook", engine: New(Options.WithTypeNormaliserHook(shadeHook)), source: "x -> x::Shade", wantEngine: "Shade"},
+		{name: "a body within the parse depth", engine: New(Options.WithMaxParseDepth(16)), source: deepBody, wantEngine: "UInt16"},
+		{name: "a body nested deeper than the parse depth", engine: New(Options.WithMaxParseDepth(4)), source: deepBody, wantEngine: ""},
+		{name: "a body over the token budget", engine: New(Options.WithMaxTokensPerStatement(4)), source: "x -> x + 1 + 1", wantEngine: ""},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {

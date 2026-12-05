@@ -10,3 +10,4 @@ WithMaxParseDepth: func(int) func(*mysql.settings) # Kind: Func
 WithMaxTokensPerStatement: func(int) func(*mysql.settings) # Kind: Func
 WithName: func(string) func(*mysql.settings) # Kind: Func
 WithReturning: func(ast.DataChange) func(*mysql.settings) # Kind: Func
+WithServerVersion: func(string) func(*mysql.settings) # Kind: Func

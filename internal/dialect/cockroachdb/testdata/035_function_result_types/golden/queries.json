@@ -1,0 +1,312 @@
+[
+  {
+    "Command": "many",
+    "Filename": "readings.sql",
+    "Line": 1,
+    "Name": "Logarithms",
+    "OutputColumns": [
+      {
+        "Name": "log_total",
+        "SQLType": {
+          "Category": "decimal",
+          "EngineName": "numeric"
+        }
+      },
+      {
+        "Name": "log_count",
+        "SQLType": {
+          "Category": "decimal",
+          "EngineName": "numeric"
+        }
+      },
+      {
+        "Name": "ln_small",
+        "SQLType": {
+          "Category": "decimal",
+          "EngineName": "numeric"
+        }
+      },
+      {
+        "Name": "log_default",
+        "SQLType": {
+          "Category": "decimal",
+          "EngineName": "numeric"
+        }
+      },
+      {
+        "Name": "log_base",
+        "SQLType": {
+          "Category": "decimal",
+          "EngineName": "numeric"
+        }
+      },
+      {
+        "Name": "log_float",
+        "SQLType": {
+          "Category": "float",
+          "EngineName": "float8",
+          "Width": 64
+        }
+      },
+      {
+        "Name": "log_ratio",
+        "SQLType": {
+          "Category": "float",
+          "EngineName": "float8",
+          "Width": 64
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: Logarithms, command: many)\nSELECT log10(total) AS log_total, log10(count) AS log_count, ln(small) AS ln_small, log(total) AS log_default,\n    log(2, total) AS log_base, log(2.0::FLOAT8, ratio) AS log_float, log10(ratio) AS log_ratio\nFROM readings;",
+    "Template": "SELECT ⟨c0 aliased:log10(total)⟩ AS log_total, ⟨c1 aliased:log10(count)⟩ AS log_count, ⟨c2 aliased:ln(small)⟩ AS ln_small, ⟨c3 aliased:log(total)⟩ AS log_default,\\n    ⟨c4 aliased:log(2, total)⟩ AS log_base, ⟨c5 aliased:log(2.0::FLOAT8, ratio)⟩ AS log_float, ⟨c6 aliased:log10(ratio)⟩ AS log_ratio\\nFROM readings;"
+  },
+  {
+    "Command": "many",
+    "Filename": "readings.sql",
+    "Line": 6,
+    "Name": "Trigrams",
+    "OutputColumns": [
+      {
+        "Name": "grams",
+        "SQLType": {
+          "Category": "array",
+          "ElementType": {
+            "Category": "text",
+            "EngineName": "text",
+            "Nullable": true
+          },
+          "EngineName": "text[]"
+        }
+      },
+      {
+        "Name": "score",
+        "SQLType": {
+          "Category": "float",
+          "EngineName": "float8",
+          "Width": 64
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: Trigrams, command: many)\nSELECT show_trgm(label) AS grams, similarity(label, 'word') AS score FROM readings;",
+    "Template": "SELECT ⟨c0 aliased:show_trgm(label)⟩ AS grams, ⟨c1 aliased:similarity(label, 'word')⟩ AS score FROM readings;"
+  },
+  {
+    "Command": "one",
+    "Filename": "readings.sql",
+    "Line": 9,
+    "Name": "BitAggregates",
+    "OutputColumns": [
+      {
+        "Name": "xor_total",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int8",
+          "Width": 64
+        }
+      },
+      {
+        "Name": "and_count",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int8",
+          "Width": 64
+        }
+      },
+      {
+        "Name": "or_small",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int8",
+          "Width": 64
+        }
+      },
+      {
+        "Name": "xor_flags",
+        "Nullable": true,
+        "SQLType": {
+          "BinaryForm": true,
+          "Category": "text",
+          "EngineName": "varbit"
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "RowShape": {
+      "ItemsShapeRows": true
+    },
+    "SQL": "-- sgl.query(name: BitAggregates, command: one)\nSELECT bit_xor(total) AS xor_total, bit_and(count) AS and_count, bit_or(small) AS or_small, bit_xor(flags) AS xor_flags\nFROM readings;",
+    "Template": "SELECT ⟨c0 aliased:bit_xor(total)⟩ AS xor_total, ⟨c1 aliased:bit_and(count)⟩ AS and_count, ⟨c2 aliased:bit_or(small)⟩ AS or_small, ⟨c3 aliased:bit_xor(flags)⟩ AS xor_flags\\nFROM readings;"
+  },
+  {
+    "Command": "one",
+    "Filename": "readings.sql",
+    "Line": 13,
+    "Name": "Sums",
+    "OutputColumns": [
+      {
+        "Name": "sum_small",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "decimal",
+          "EngineName": "numeric"
+        }
+      },
+      {
+        "Name": "sum_count",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "decimal",
+          "EngineName": "numeric"
+        }
+      },
+      {
+        "Name": "sum_total",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "decimal",
+          "EngineName": "numeric"
+        }
+      },
+      {
+        "Name": "sum_narrow",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "float",
+          "EngineName": "float8",
+          "Width": 64
+        }
+      },
+      {
+        "Name": "sum_amount",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "decimal",
+          "EngineName": "numeric"
+        }
+      },
+      {
+        "Name": "deviation",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "float",
+          "EngineName": "float8",
+          "Width": 64
+        }
+      },
+      {
+        "Name": "spread",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "decimal",
+          "EngineName": "numeric"
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "RowShape": {
+      "ItemsShapeRows": true
+    },
+    "SQL": "-- sgl.query(name: Sums, command: one)\nSELECT sum(small) AS sum_small, sum(count) AS sum_count, sum(total) AS sum_total, sum(narrow) AS sum_narrow,\n    sum(amount) AS sum_amount, stddev(ratio) AS deviation, variance(count) AS spread\nFROM readings;",
+    "Template": "SELECT ⟨c0 aliased:sum(small)⟩ AS sum_small, ⟨c1 aliased:sum(count)⟩ AS sum_count, ⟨c2 aliased:sum(total)⟩ AS sum_total, ⟨c3 aliased:sum(narrow)⟩ AS sum_narrow,\\n    ⟨c4 aliased:sum(amount)⟩ AS sum_amount, ⟨c5 aliased:stddev(ratio)⟩ AS deviation, ⟨c6 aliased:variance(count)⟩ AS spread\\nFROM readings;"
+  },
+  {
+    "Command": "many",
+    "Filename": "readings.sql",
+    "Line": 18,
+    "Name": "Lengths",
+    "OutputColumns": [
+      {
+        "Name": "characters",
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int8",
+          "Width": 64
+        }
+      },
+      {
+        "Name": "octets",
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int8",
+          "Width": 64
+        }
+      },
+      {
+        "Name": "found",
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int8",
+          "Width": 64
+        }
+      },
+      {
+        "Name": "bucket",
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int8",
+          "Width": 64
+        }
+      },
+      {
+        "Name": "parts",
+        "SQLType": {
+          "Category": "array",
+          "ElementType": {
+            "Category": "text",
+            "EngineName": "text",
+            "Nullable": true
+          },
+          "EngineName": "text[]"
+        }
+      },
+      {
+        "Name": "taken_year",
+        "SQLType": {
+          "Category": "float",
+          "EngineName": "float8",
+          "Width": 64
+        }
+      },
+      {
+        "Name": "taken_month",
+        "SQLType": {
+          "Category": "float",
+          "EngineName": "float8",
+          "Width": 64
+        }
+      },
+      {
+        "Name": "whole_quotient",
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int8",
+          "Width": 64
+        }
+      },
+      {
+        "Name": "float_quotient",
+        "SQLType": {
+          "Category": "float",
+          "EngineName": "float8",
+          "Width": 64
+        }
+      },
+      {
+        "Name": "digits",
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int4",
+          "Width": 32
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: Lengths, command: many)\nSELECT length(label) AS characters, octet_length(label) AS octets, strpos(label, 'a') AS found,\n    width_bucket(count, 0, 100, 10) AS bucket, string_to_array(label, ',') AS parts,\n    extract(year FROM taken) AS taken_year, date_part('month', taken) AS taken_month,\n    div(total, 3) AS whole_quotient, div(ratio, 2.0::FLOAT8) AS float_quotient, scale(amount) AS digits\nFROM readings;",
+    "Template": "SELECT ⟨c0 aliased:length(label)⟩ AS characters, ⟨c1 aliased:octet_length(label)⟩ AS octets, ⟨c2 aliased:strpos(label, 'a')⟩ AS found,\\n    ⟨c3 aliased:width_bucket(count, 0, 100, 10)⟩ AS bucket, ⟨c4 aliased:string_to_array(label, ',')⟩ AS parts,\\n    ⟨c5 aliased:extract(year FROM taken)⟩ AS taken_year, ⟨c6 aliased:date_part('month', taken)⟩ AS taken_month,\\n    ⟨c7 aliased:div(total, 3)⟩ AS whole_quotient, ⟨c8 aliased:div(ratio, 2.0::FLOAT8)⟩ AS float_quotient, ⟨c9 aliased:scale(amount)⟩ AS digits\\nFROM readings;"
+  }
+]

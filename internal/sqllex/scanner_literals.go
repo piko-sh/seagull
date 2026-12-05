@@ -111,14 +111,24 @@ func (s *Scanner) quoted(start, openerWidth int, mode EscapeMode, kind Kind) lex
 	return lexeme{err: unterminated(kind), end: len(s.input), kind: kind}
 }
 
-// bracketed reads a [...] identifier, closed by the first ']'.
+// bracketed reads a [...] identifier, closed by a ']' that no second ']' follows.
 //
 // Takes start (int) which is the offset of the '['.
 //
 // Returns lexeme which is the identifier, or the unterminated-identifier error.
 func (s *Scanner) bracketed(start int) lexeme {
-	if index := strings.IndexByte(s.input[start+1:], ']'); index >= 0 {
-		return lexeme{err: nil, end: start + 1 + index + 1, kind: KindQuotedIdentifier}
+	position := start + 1
+	for position < len(s.input) {
+		index := strings.IndexByte(s.input[position:], ']')
+		if index < 0 {
+			break
+		}
+		position += index + 1
+		if position < len(s.input) && s.input[position] == ']' {
+			position++
+			continue
+		}
+		return lexeme{err: nil, end: position, kind: KindQuotedIdentifier}
 	}
 	return lexeme{err: ErrUnterminatedQuotedIdentifier, end: len(s.input), kind: KindQuotedIdentifier}
 }
@@ -210,7 +220,7 @@ func (s *Scanner) isLiteralWord(word string) bool {
 	return false
 }
 
-// namedParameterEnd reads a named placeholder: a sigil followed by an identifier.
+// namedParameterEnd reads a named placeholder, a sigil followed by an identifier.
 //
 // Takes start (int) which is the offset of the sigil.
 //
@@ -225,26 +235,26 @@ func (s *Scanner) namedParameterEnd(start int) (int, bool) {
 	return s.identifierEnd(start + 1), true
 }
 
-// numberAt reads a numeric literal starting at start: digits with an optional fraction
-// and exponent, a fraction with a leading point, or a base-prefixed integer such as 0x1F.
+// numberAt reads a numeric literal starting at start. A literal is digits with an
+// optional fraction and exponent, a fraction with a leading point, or a base-prefixed
+// integer such as 0x1F.
 //
 // Takes start (int) which is the candidate token's first byte.
 //
 // Returns int which is the offset just past the literal.
 // Returns bool which is true when start opens a number.
 func (s *Scanner) numberAt(start int) (int, bool) {
-	input := s.input
-	if !isDigit(input[start]) && (input[start] != '.' || start+1 >= len(input) || !isDigit(input[start+1])) {
+	if !isDigit(s.input[start]) && (s.input[start] != '.' || start+1 >= len(s.input) || !isDigit(s.input[start+1])) {
 		return 0, false
 	}
-	if end, prefixed := basePrefixedEnd(input, start); prefixed {
+	if end, prefixed := basePrefixedEnd(s.input, start); prefixed {
 		return end, true
 	}
-	position := digitsEnd(input, start)
-	if position < len(input) && input[position] == '.' {
-		position = digitsEnd(input, position+1)
+	position := digitsEnd(s.input, start)
+	if position < len(s.input) && s.input[position] == '.' {
+		position = digitsEnd(s.input, position+1)
 	}
-	return exponentEnd(input, position), true
+	return exponentEnd(s.input, position), true
 }
 
 // wordAt reads an unquoted identifier or keyword starting at start.
@@ -279,8 +289,8 @@ func (s *Scanner) identifierEnd(start int) int {
 	return position
 }
 
-// punctuationEnd returns the end of the punctuation token starting at start: one rune, or
-// both bytes of a doubled named-parameter sigil such as ::.
+// punctuationEnd returns the end of the punctuation token starting at start. The token is
+// one rune, or both bytes of a doubled named-parameter sigil such as ::.
 //
 // Takes start (int) which is the token's first byte.
 //
@@ -295,9 +305,9 @@ func (s *Scanner) punctuationEnd(start int) int {
 	return start + width
 }
 
-// dollarTagEnd reads the dollar-quote opener at start: $$, or $ then a tag that starts
-// with a letter or underscore, continues with letters, digits and underscores, and ends
-// with $.
+// dollarTagEnd reads the dollar-quote opener at start. The opener is $$, or $ then a tag
+// that starts with a letter or underscore, continues with letters, digits and
+// underscores, and ends with $.
 //
 // Takes input (string) which is the text.
 // Takes start (int) which is the offset of the '$'.
@@ -434,8 +444,8 @@ func digitsEnd(input string, position int) int {
 	return position
 }
 
-// isIdentifierStart reports whether character can begin an unquoted identifier: a letter
-// (in any script) or an underscore.
+// isIdentifierStart reports whether character can begin an unquoted identifier, as a
+// letter (in any script) or an underscore can.
 //
 // Takes character (rune) which is the rune to classify.
 //
@@ -447,8 +457,8 @@ func isIdentifierStart(character rune) bool {
 	return unicode.IsLetter(character)
 }
 
-// isIdentifierPart reports whether character can continue an unquoted identifier: an
-// identifier-start character or a digit.
+// isIdentifierPart reports whether character can continue an unquoted identifier, which
+// is true for an identifier-start character and for a digit.
 //
 // Takes character (rune) which is the rune to classify.
 //

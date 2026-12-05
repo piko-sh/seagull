@@ -17,8 +17,7 @@
 // strip others of their rights and dignity.
 
 // Command 001_first_query applies its migrations to an in-memory DuckDB database, then
-// runs the example in example.go: two tasks are added, one is completed, and both are
-// listed.
+// runs the example in example.go. It adds two tasks, completes one and lists both.
 //
 // Run it with `go run .`, or `go run . -db example.duckdb` to keep the database in a
 // file.

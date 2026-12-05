@@ -17,11 +17,11 @@
 // strip others of their rights and dignity.
 
 // Command 006_json applies its migrations to a ClickHouse database, then runs the example
-// in example.go: chip shop orders are stored as JSON documents, read back into Go structs
-// and searched with ClickHouse's JSON functions.
+// in example.go. It stores chip shop orders as JSON documents, reads them back into Go
+// structs and searches them with ClickHouse's JSON functions.
 //
 // Run it with `go run .` against a local server, or `go run . -dsn <dsn>` to choose the
-// database; give it an empty one.
+// database. Give it an empty one.
 package main
 
 import (

@@ -1,0 +1,4 @@
+{
+  "description": "MariaDB 12.3 keeps an integer's type through FLOOR and CEIL and types a FLOAT's as a DOUBLE; IF is NULL only when one of its results may be; CREATE TABLE ... AS SELECT keeps NOT NULL for a copied column and a numeric result, but makes a computed text or date result nullable (UPPER, CONCAT, CAST AS CHAR, DATE_ADD), as information_schema shows. TIMESTAMPADD by DAY or a longer unit keeps a DATE a DATE, and by HOUR gives a DATETIME.",
+  "expectedDiagnosticCount": 0
+}

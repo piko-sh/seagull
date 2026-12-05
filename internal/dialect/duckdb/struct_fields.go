@@ -25,8 +25,9 @@ import (
 	"seagull.sh/seagull/internal/sqlmodel"
 )
 
-// queryScope is what a query's FROM clauses make visible to its expressions: the names
-// and aliases of its relations, and its base tables by the name they are referred to by.
+// queryScope holds what a query's FROM clauses make visible to its expressions. That is
+// the names and aliases of its relations, and its base tables by the name they are
+// referred to by.
 type queryScope struct {
 	// relations holds the lower-cased names and aliases of every visible relation.
 	relations map[string]bool
@@ -80,11 +81,11 @@ type scopedTable struct {
 // structFieldResolver resolves dotted names and subscripts after query relations are
 // known.
 //
-// A relation-qualified name reads a column; otherwise a dotted name or string subscript
+// A relation-qualified name reads a column. Otherwise a dotted name or string subscript
 // may read a struct field.
 type structFieldResolver struct {
 	// catalogue holds the tables whose struct columns a subscript may read a field of, and
-	// the schemas a three-part name may start with; nil when unknown.
+	// the schemas a three-part name may start with. It is nil when unknown.
 	catalogue *sqlmodel.Catalogue
 }
 
@@ -118,9 +119,9 @@ func (r *structFieldResolver) resolveQuery(analysis *ast.RawQueryAnalysis, outer
 	r.resolveQuery(analysis.InsertSelect, scope)
 }
 
-// resolveCTE rewrites a CTE definition: the analysis of its body as any query, so its
-// derived tables, table functions and own WITH clause are its scope, or, for a definition
-// without one, its output columns over its own FROM clause.
+// resolveCTE rewrites a CTE definition. A definition holding the analysis of its body is
+// resolved as any query, so its derived tables, table functions and own WITH clause are
+// its scope, and one without has its output columns resolved over its own FROM clause.
 //
 // Takes definition (*ast.RawCTEDefinition) which is the definition, rewritten in place.
 // Takes outer (*queryScope) which is the enclosing queries' scope, or nil.
@@ -138,7 +139,7 @@ func (r *structFieldResolver) resolveCTE(definition *ast.RawCTEDefinition, outer
 // resolveClauseExpressions normalises qualified column names and struct field access.
 //
 // A two-part name reads a struct field only when its first part is a struct column of a
-// table in scope and no relation; other ambiguous two-part names remain unchanged for the
+// table in scope and no relation. Other ambiguous two-part names remain unchanged for the
 // analyser to resolve.
 //
 // Takes expressions ([]ast.ClauseExpression) which are rewritten in place.
@@ -162,7 +163,7 @@ func (r *structFieldResolver) resolveClauseExpressions(expressions []ast.ClauseE
 
 // resolveStructColumnField rewrites a two-part name a.b in a clause into field b of
 // column a when a names no relation in scope and a table in scope holds a struct column
-// named a, as DuckDB reads it; any other two-part name is left for the analyser.
+// named a, as DuckDB reads it. Any other two-part name is left for the analyser.
 //
 // Takes column (*ast.ColumnRefExpression) which is the reference.
 // Takes scope (*queryScope) which is the scope.
@@ -180,7 +181,7 @@ func (r *structFieldResolver) resolveStructColumnField(column *ast.ColumnRefExpr
 	return &ast.StructFieldAccessExpression{Struct: structColumn, FieldName: column.ColumnName}
 }
 
-// resolveColumns rewrites a query's output columns: a column written relation.column
+// resolveColumns rewrites a query's output columns. A column written relation.column
 // whose relation is not in scope reads a struct field, and each expression is rewritten.
 //
 // Takes columns ([]ast.RawOutputColumn) which are rewritten in place.
@@ -233,7 +234,7 @@ func (r *structFieldResolver) resolveExpression(expression ast.Expression, scope
 }
 
 // resolveSchemaQualifiedField rewrites a three-part name a.b.c the parser read as field c
-// of relation a's column b: when a names a schema in the catalogue and b a relation in
+// of relation a's column b. When a names a schema in the catalogue and b a relation in
 // scope, it is column c of relation b.
 //
 // Takes field (*ast.StructFieldAccessExpression) which is the field access, whose
@@ -257,7 +258,7 @@ func (r *structFieldResolver) resolveSchemaQualifiedField(field *ast.StructField
 }
 
 // resolveSchemaRelationColumn rewrites a three-part name a.b.c the parser read as field c
-// of column b of relation a: when a names a schema in the catalogue and b a relation in
+// of column b of relation a. When a names a schema in the catalogue and b a relation in
 // scope, it is column c of relation b.
 //
 // Takes field (*ast.StructFieldAccessExpression) which is the field access.
@@ -347,9 +348,9 @@ func resolveStructFieldReferences(analysis *ast.RawQueryAnalysis, outer *querySc
 	resolver.resolveQuery(analysis, outer)
 }
 
-// buildsStruct reports whether an expression builds a struct with named fields: a struct
-// literal or a struct_pack call, which the parser reads as a struct constructor, or a
-// struct_insert call adding its fields by name, which the parser gives a struct
+// buildsStruct reports whether an expression builds a struct with named fields, such as a
+// struct literal or a struct_pack call, which the parser reads as a struct constructor,
+// or a struct_insert call adding its fields by name, which the parser gives a struct
 // constructor of the added fields.
 //
 // Takes expression (ast.Expression) which is the expression.

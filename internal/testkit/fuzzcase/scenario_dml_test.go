@@ -24,6 +24,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+	"seagull.sh/seagull/internal/testkit/engineprofile"
 )
 
 var dmlEngines = []string{"postgres", "sqlite", "mysql", "mariadb", "duckdb", "clickhouse", "cockroachdb", "timescaledb"}
@@ -72,7 +73,7 @@ func TestDMLSeedsReachEveryAdmittedOperation(t *testing.T) {
 			}
 		}
 		require.Positive(t, nulls, "%s seeds never write NULL", engine)
-		if engine != engineClickHouse {
+		if engine != engineprofile.ClickHouse {
 			require.Positive(t, failures, "%s seeds never expect a refused statement", engine)
 		}
 	}
@@ -102,7 +103,7 @@ func TestDMLModelFollowsEachEngineCountContract(t *testing.T) {
 		require.Len(t, model.Steps, 3)
 		require.Equal(t, want, []int64{model.Steps[0].Affected, model.Steps[1].Affected, model.Steps[2].Affected}, engine)
 	}
-	clickhouse, ok := DecodeDML(engineClickHouse, data)
+	clickhouse, ok := DecodeDML(engineprofile.ClickHouse, data)
 	require.True(t, ok)
 	for _, step := range clickhouse.Steps {
 		require.False(t, step.HasAffected, "ClickHouse reports no affected rows")

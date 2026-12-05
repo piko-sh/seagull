@@ -6,6 +6,14 @@ import (
 	"database/sql"
 	"database/sql/driver"
 	"math"
+	"strconv"
+)
+
+const (
+	sglTextBits8  = 8
+	sglTextBits16 = 16
+	sglTextBits32 = 32
+	sglTextBits64 = 64
 )
 
 type Null[T any] struct {
@@ -41,6 +49,10 @@ func (n Null[T]) IsZero() bool {
 }
 
 func (n *Null[T]) Scan(source any) error {
+	if data, ok := source.([]byte); ok && sglStoreTextValue(&n.V, data) {
+		n.Valid = true
+		return nil
+	}
 	switch value := source.(type) {
 	case nil:
 		*n = Null[T]{}
@@ -146,5 +158,80 @@ func sglStoreExact[T ~int | ~int32 | ~int16 | ~int8 | ~uint32 | ~uint16 | ~uint8
 		return false
 	}
 	*pointer = converted
+	return true
+}
+
+func sglStoreTextValue(target any, data []byte) bool {
+	switch dest := target.(type) {
+	case *string:
+		*dest = string(data)
+		return true
+	case *bool:
+		value, err := strconv.ParseBool(string(data))
+		if err != nil {
+			return false
+		}
+		*dest = value
+		return true
+	case *float32:
+		return sglParseTextFloat(dest, data, sglTextBits32)
+	case *float64:
+		return sglParseTextFloat(dest, data, sglTextBits64)
+	default:
+		return sglStoreTextInteger(target, data)
+	}
+}
+
+func sglStoreTextInteger(target any, data []byte) bool {
+	switch dest := target.(type) {
+	case *int:
+		return sglParseTextInt(dest, data, strconv.IntSize)
+	case *int8:
+		return sglParseTextInt(dest, data, sglTextBits8)
+	case *int16:
+		return sglParseTextInt(dest, data, sglTextBits16)
+	case *int32:
+		return sglParseTextInt(dest, data, sglTextBits32)
+	case *int64:
+		return sglParseTextInt(dest, data, sglTextBits64)
+	case *uint:
+		return sglParseTextUint(dest, data, strconv.IntSize)
+	case *uint8:
+		return sglParseTextUint(dest, data, sglTextBits8)
+	case *uint16:
+		return sglParseTextUint(dest, data, sglTextBits16)
+	case *uint32:
+		return sglParseTextUint(dest, data, sglTextBits32)
+	case *uint64:
+		return sglParseTextUint(dest, data, sglTextBits64)
+	default:
+		return false
+	}
+}
+
+func sglParseTextInt[T int | int8 | int16 | int32 | int64](dest *T, data []byte, bits int) bool {
+	value, err := strconv.ParseInt(string(data), 10, bits)
+	if err != nil {
+		return false
+	}
+	*dest = T(value)
+	return true
+}
+
+func sglParseTextUint[T uint | uint8 | uint16 | uint32 | uint64](dest *T, data []byte, bits int) bool {
+	value, err := strconv.ParseUint(string(data), 10, bits)
+	if err != nil {
+		return false
+	}
+	*dest = T(value)
+	return true
+}
+
+func sglParseTextFloat[T float32 | float64](dest *T, data []byte, bits int) bool {
+	value, err := strconv.ParseFloat(string(data), bits)
+	if err != nil {
+		return false
+	}
+	*dest = T(value)
 	return true
 }

@@ -25,8 +25,8 @@
 // tables, views, indexes, enums, composite types, functions and extensions in every
 // schema the role may use, and leaves out the system schemas, TimescaleDB's internal
 // schemas and the schemas and relations an extension owns. Pass the dialect the generator
-// uses as the type normaliser: dialect_engine_postgres, dialect_engine_cockroachdb or
-// dialect_engine_timescaledb.
+// uses, one of dialect_engine_postgres, dialect_engine_cockroachdb or
+// dialect_engine_timescaledb, as the type normaliser.
 //
 // # Usage
 //
@@ -35,6 +35,6 @@
 //	    seagull.WithSchemaSource(schema_source_postgres.New(database, engine)),
 //	)
 //
-// The caller opens and closes the database; the source only reads from it, so a role that
-// can read the schemas the queries use is enough.
+// The caller opens and closes the database, and the source only reads from it, so a role
+// that can read the schemas the queries use is enough.
 package schema_source_postgres

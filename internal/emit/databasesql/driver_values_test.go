@@ -31,6 +31,7 @@ import (
 	"seagull.sh/seagull/internal/dialect/mysql"
 	"seagull.sh/seagull/internal/dialect/postgres"
 	"seagull.sh/seagull/internal/dialect/sqlite"
+	"seagull.sh/seagull/internal/gomodel"
 	"seagull.sh/seagull/internal/gotypes"
 	"seagull.sh/seagull/internal/sqlmodel"
 )
@@ -74,7 +75,7 @@ func compositeParameterQuery() *sqlmodel.AnalysedQuery {
 	}
 }
 
-func TestEmitQueriesBindsDuckDBMapParametersThroughTheDriverComposite(t *testing.T) {
+func TestEmitQueriesBindsDuckDBMapParametersWithTypedValues(t *testing.T) {
 	t.Parallel()
 
 	files, err := emitQueriesForDialect(t.Context(), New(), dialect.Wrap(duckdb.New()).Info(), "db", []*sqlmodel.AnalysedQuery{mapParameterQuery()}, defaultMappings())
@@ -86,27 +87,28 @@ func TestEmitQueriesBindsDuckDBMapParametersThroughTheDriverComposite(t *testing
 		_, parseErr := parser.ParseFile(token.NewFileSet(), name, source, parser.AllErrors)
 		require.NoError(t, parseErr, "%s must be valid Go:\n%s", name, source)
 	}
-	require.Contains(t, querySource, "sglDriverComposite(params.Fees)")
+	require.Contains(t, querySource, "sglDuckDBWriteMap[string](sglDuckDBWriteScalar[int32])(params.Fees), params.ID")
 	require.NotContains(t, querySource, "sglDriverComposite(params.ID)")
 	require.Contains(t, helperSource, "package db\n")
 	require.Contains(t, helperSource, `"github.com/duckdb/duckdb-go/v2"`)
-	require.Contains(t, helperSource, "func sglDriverComposite(value any) any")
-	require.Contains(t, helperSource, "converted := make(duckdb.Map, reflected.Len())")
+	require.Contains(t, helperSource, "make(duckdb.Map, len(values))")
+	require.NotContains(t, helperSource, "reflect.")
 }
 
-func TestEmitQueriesBindsDuckDBStructAndStructListParametersThroughTheDriverComposite(t *testing.T) {
+func TestEmitQueriesBindsDuckDBStructAndStructListParametersWithPlannedFields(t *testing.T) {
 	t.Parallel()
 
 	files, err := emitQueriesForDialect(t.Context(), New(), dialect.Wrap(duckdb.New()).Info(), "db", []*sqlmodel.AnalysedQuery{compositeParameterQuery()}, defaultMappings())
 	require.NoError(t, err)
 
 	querySource := findGeneratedFile(t, files, "boats.sql.go")
-	require.Contains(t, querySource, "sglDriverComposite(params.Berth)")
-	require.Contains(t, querySource, "sglDriverComposite(params.Route)")
-	require.NotContains(t, querySource, "sglDriverComposite(params.Crew)")
+	require.Contains(t, querySource, "}(params.Berth), sglDuckDBWriteList(func(value struct {")
+	require.Contains(t, querySource, "})(params.Route), params.Crew)")
+	require.Equal(t, 2, strings.Count(querySource, `fields["pontoon"] = sglDuckDBWriteScalar[string](value.Pontoon)`))
+	require.Equal(t, 2, strings.Count(querySource, `fields["number"] = sglDuckDBWriteScalar[int32](value.Number)`))
 	helperSource := findGeneratedFile(t, files, driverCompositeHelperFile)
-	require.Contains(t, helperSource, `name, _, _ := strings.Cut(field.Tag.Get("json"), ",")`)
-	require.Contains(t, helperSource, "converted := make([]any, reflected.Len())")
+	require.Contains(t, helperSource, "make([]any, len(values))")
+	require.NotContains(t, helperSource, "reflect.")
 }
 
 func TestEmitQueriesBindsMapParametersAsTheyAreOnOtherDrivers(t *testing.T) {
@@ -121,7 +123,7 @@ func TestEmitQueriesBindsMapParametersAsTheyAreOnOtherDrivers(t *testing.T) {
 	}
 }
 
-func TestEmitQueriesBindsANullableDuckDBListThroughTheDriverComposite(t *testing.T) {
+func TestEmitQueriesPreservesNullWhenBindingANullableDuckDBList(t *testing.T) {
 	t.Parallel()
 
 	list := sqlmodel.NewSQLType(sqlmodel.TypeCategoryArray, "varchar[]")
@@ -142,7 +144,7 @@ func TestEmitQueriesBindsANullableDuckDBListThroughTheDriverComposite(t *testing
 	files, err := emitQueriesForDialect(t.Context(), New(), dialect.Wrap(duckdb.New()).Info(), "db", []*sqlmodel.AnalysedQuery{crewQuery()}, defaultMappings())
 	require.NoError(t, err)
 	source := findGeneratedFile(t, files, "crews.sql.go")
-	require.Contains(t, source, "sglDriverComposite(params.Names)", "the driver binds a nil slice as an empty list, so a nullable list binds through the conversion")
+	require.Contains(t, source, "sglDuckDBWriteList(sglDuckDBWriteScalar[string])(params.Names), params.Ranks", "the driver binds a nil slice as an empty list, so a nullable list binds through the conversion")
 	require.NotContains(t, source, "sglDriverComposite(params.Ranks)")
 
 	files, err = emitQueriesForDialect(t.Context(), New(), dialect.Wrap(postgres.New()).Info(), "db", []*sqlmodel.AnalysedQuery{crewQuery()}, defaultMappings())
@@ -248,15 +250,15 @@ func TestEmitQueriesBindsDecimalsHeldByPointerThroughTheDriverDecimal(t *testing
 
 	anonymous := [3]string{"?", "?", "?"}
 	numbered := [3]string{"$1", "$2", "$3"}
-	money := sqlmodel.TypeSlots{}
-	money.Decimal = sqlmodel.TypeSlot{
-		NotNull:  sqlmodel.GoType{Composite: nil, Package: "example.com/money", Name: "Decimal"},
-		Nullable: sqlmodel.GoType{Composite: nil, Package: "example.com/money", Name: "*Decimal"},
+	money := gomodel.TypeSlots{}
+	money.Decimal = gomodel.TypeSlot{
+		NotNull:  gomodel.GoType{Composite: nil, Package: "example.com/money", Name: "Decimal"},
+		Nullable: gomodel.GoType{Composite: nil, Package: "example.com/money", Name: "*Decimal"},
 	}
 
 	testCases := []struct {
 		info     dialect.Facts
-		slots    sqlmodel.TypeSlots
+		slots    gomodel.TypeSlots
 		name     string
 		contains []string
 		lacks    []string

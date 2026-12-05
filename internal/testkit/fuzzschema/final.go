@@ -21,6 +21,8 @@ package fuzzschema
 import (
 	"slices"
 	"strings"
+
+	"seagull.sh/seagull/internal/testkit/engineprofile"
 )
 
 // cockroachRowID is the hidden key column CockroachDB adds to a table without a key.
@@ -36,8 +38,7 @@ func (state *history) final() Schema {
 	}
 	for _, table := range state.relations {
 		exported := table.export("")
-		if state.engine == engineCockroachDB && table.kind != KindView && len(exported.PrimaryKey) == 0 {
-
+		if state.engine == engineprofile.CockroachDB && table.kind != KindView && len(exported.PrimaryKey) == 0 {
 			exported.PrimaryKey = []string{cockroachRowID}
 		}
 		schema.Relations = append(schema.Relations, exported)

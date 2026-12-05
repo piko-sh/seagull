@@ -21,6 +21,9 @@ package sqlfile
 // MigrationFile represents a parsed migration file with version, direction, and content.
 // Files follow the {version}_{name}.{up|down}.sql naming convention.
 type MigrationFile struct {
+	// ForeignDown identifies another migration tool's down marker in an up file.
+	ForeignDown *ForeignDownSection
+
 	// Name is the descriptive segment extracted from the filename (e.g. "create_users" from
 	// "0001_create_users.up.sql").
 	Name string
@@ -37,7 +40,7 @@ type MigrationFile struct {
 	// mark or CRLF line endings. It is empty otherwise.
 	LegacyChecksum string
 
-	// Content is the raw SQL content of the migration file.
+	// Content is the SQL content of the migration file, without a leading byte order mark.
 	Content []byte
 
 	// Version is the numeric prefix extracted from the filename. Stored as int64 to support

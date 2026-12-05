@@ -25,16 +25,22 @@
       }
     ],
     "Command": "many",
-    "CountTemplate": "SELECT COUNT(*) FROM (SELECT ⟨c0:i.id⟩, ⟨c1:i.grp⟩, ⟨c2 aliased:row_number() OVER (PARTITION BY i.grp ORDER BY i.id)⟩ AS rn\\nFROM items i\\nWHERE i.score IS NOT NULL) sub",
+    "CountTemplate": "SELECT COUNT(*) FROM ⟨wrap sub:SELECT ⟨c0:i.id⟩, ⟨c1:i.grp⟩, ⟨c2 aliased:row_number() OVER (PARTITION BY i.grp ORDER BY i.id)⟩ AS rn\\nFROM items i\\nWHERE i.score IS NOT NULL⟩",
     "DynamicRuntime": true,
     "Filename": "builders.sql",
-    "FilteredCountTemplate": "SELECT COUNT(*) FROM (SELECT ⟨c0:i.id⟩, ⟨c1:i.grp⟩, ⟨c2 aliased:row_number() OVER (PARTITION BY i.grp ORDER BY i.id)⟩ AS rn\\nFROM items i\\nWHERE i.score IS NOT NULL\\nORDER BY i.id) AS result_rows⟨where⟩",
-    "FilteredTemplate": "SELECT * FROM (SELECT ⟨c0:i.id⟩, ⟨c1:i.grp⟩, ⟨c2 aliased:row_number() OVER (PARTITION BY i.grp ORDER BY i.id)⟩ AS rn\\nFROM items i\\nWHERE i.score IS NOT NULL\\nORDER BY i.id LIMIT 18446744073709551615) AS result_rows⟨where⟩⟨order⟩⟨pagination⟩;",
+    "FilteredCountTemplate": "SELECT COUNT(*) FROM ⟨wrap AS result_rows:SELECT ⟨c0:i.id⟩, ⟨c1:i.grp⟩, ⟨c2 aliased:row_number() OVER (PARTITION BY i.grp ORDER BY i.id)⟩ AS rn\\nFROM items i\\nWHERE i.score IS NOT NULL\\nORDER BY i.id⟩⟨where⟩",
+    "FilteredTemplate": "SELECT * FROM ⟨wrap AS result_rows:SELECT ⟨c0:i.id⟩, ⟨c1:i.grp⟩, ⟨c2 aliased:row_number() OVER (PARTITION BY i.grp ORDER BY i.id)⟩ AS rn\\nFROM items i\\nWHERE i.score IS NOT NULL\\nORDER BY i.id LIMIT 18446744073709551615⟩⟨where⟩⟨order⟩⟨pagination⟩;",
     "Line": 1,
     "Name": "NumberItems",
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "items"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "bigint",
@@ -46,6 +52,12 @@
       },
       {
         "Name": "grp",
+        "Origin": {
+          "Column": "grp",
+          "Table": {
+            "Name": "items"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "bigint",
@@ -65,6 +77,9 @@
       }
     ],
     "ReadOnly": true,
+    "RowShape": {
+      "ItemsShapeRows": true
+    },
     "SQL": "-- sgl.query(name: NumberItems, command: many, dynamic: runtime)\nSELECT i.id, i.grp, row_number() OVER (PARTITION BY i.grp ORDER BY i.id) AS rn\nFROM items i\nWHERE i.score IS NOT NULL\nORDER BY i.id;",
     "Template": "SELECT ⟨c0:i.id⟩, ⟨c1:i.grp⟩, ⟨c2 aliased:row_number() OVER (PARTITION BY i.grp ORDER BY i.id)⟩ AS rn\\nFROM items i\\nWHERE i.score IS NOT NULL\\n⟨order:ORDER BY i.id⟩⟨pagination⟩;"
   },
@@ -82,7 +97,7 @@
       }
     ],
     "Command": "many",
-    "CountTemplate": "SELECT COUNT(*) FROM (SELECT ⟨c0:grp⟩, ⟨c1 aliased:count(*)⟩ AS total FROM items GROUP BY grp ORDER BY total DESC LIMIT 5) AS result_rows⟨where⟩",
+    "CountTemplate": "SELECT COUNT(*) FROM ⟨wrap AS result_rows:SELECT ⟨c0:grp⟩, ⟨c1 aliased:count(*)⟩ AS total FROM items GROUP BY grp ORDER BY total DESC LIMIT 5⟩⟨where⟩",
     "DynamicRuntime": true,
     "Filename": "builders.sql",
     "Line": 7,
@@ -90,6 +105,12 @@
     "OutputColumns": [
       {
         "Name": "grp",
+        "Origin": {
+          "Column": "grp",
+          "Table": {
+            "Name": "items"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "bigint",
@@ -115,7 +136,13 @@
         1
       ]
     },
+    "RowShape": {
+      "Grouped": true,
+      "ItemsShapeRows": true,
+      "LiteralLimit": 5,
+      "PicksRows": true
+    },
     "SQL": "-- sgl.query(name: GroupTotals, command: many, dynamic: runtime)\nSELECT grp, count(*) AS total FROM items GROUP BY grp ORDER BY total DESC LIMIT 5;",
-    "Template": "SELECT * FROM (SELECT ⟨c0:grp⟩, ⟨c1 aliased:count(*)⟩ AS total FROM items GROUP BY grp ORDER BY total DESC LIMIT 5) AS result_rows⟨where⟩⟨order⟩⟨pagination⟩;"
+    "Template": "SELECT * FROM ⟨wrap AS result_rows:SELECT ⟨c0:grp⟩, ⟨c1 aliased:count(*)⟩ AS total FROM items GROUP BY grp ORDER BY total DESC LIMIT 5⟩⟨where⟩⟨order⟩⟨pagination⟩;"
   }
 ]

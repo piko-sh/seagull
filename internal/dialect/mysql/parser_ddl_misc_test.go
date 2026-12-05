@@ -26,32 +26,37 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"seagull.sh/seagull/internal/dialect/ast"
+	"seagull.sh/seagull/internal/sqlmodel"
+	"seagull.sh/seagull/internal/testkit"
 )
 
-func applyWith(t *testing.T, engine *Dialect, sql string) (*ast.CatalogueMutation, error) {
+func applyWith(t *testing.T, engine *Dialect, sql string) (*ast.SchemaChange, error) {
 	t.Helper()
 	statements, err := engine.ParseStatements(t.Context(), sql)
 	require.NoError(t, err)
 	require.Len(t, statements, 1)
-	return engine.ApplyDDL(t.Context(), statements[0])
+	return engine.ApplyDDL(t.Context(), nil, statements[0])
 }
 
-func describeDrops(mutation *ast.CatalogueMutation) []string {
+func describeDrops(mutation *ast.SchemaChange) []string {
 	described := make([]string, 0, 1+len(mutation.AdditionalMutations))
-	for _, drop := range append([]*ast.CatalogueMutation{mutation}, mutation.AdditionalMutations...) {
+	for _, drop := range append([]*ast.SchemaChange{mutation}, mutation.AdditionalMutations...) {
 		ifExists := ""
-		if drop.IfExists {
+		if drop.ConditionalDrop() {
 			ifExists = " if exists"
 		}
 		kind := "drop"
-		switch drop.Kind {
-		case ast.MutationDropView:
+		var name sqlmodel.TableName
+		switch op := drop.Op.(type) {
+		case *ast.DropView:
+			name = op.Relation
 			kind = "drop_view"
-		case ast.MutationDropTable:
+		case *ast.DropTable:
+			name = op.Relation
 			kind = "drop_table"
 		default:
 		}
-		described = append(described, kind+" "+drop.SchemaName+"."+drop.TableName+ifExists)
+		described = append(described, kind+" "+name.Schema+"."+name.Name+ifExists)
 	}
 	return described
 }
@@ -133,8 +138,9 @@ func TestAViewQueryMayCloseWithACheckOption(t *testing.T) {
 
 			mutation := applyDDL(t, testCase.sql)
 
-			require.NotNil(t, mutation.ViewDefinition)
-			assert.Equal(t, []string{"id"}, outputColumnNames(mutation.ViewDefinition))
+			view := testkit.RequireType[*ast.CreateView](t, mutation.Op)
+			require.NotNil(t, view.Definition)
+			assert.Equal(t, []string{"id"}, outputColumnNames(view.Definition))
 			assert.Empty(t, mutation.UnanalysedParts)
 		})
 	}
@@ -176,18 +182,24 @@ func TestAViewQuerySeagullCannotAnalyseIsReportedAsUnanalysed(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
 
-			mutation, err := applyWith(t, New(WithMaxParseDepth(8)), testCase.sql)
+			mutation, err := applyWith(t, New(Options.WithMaxParseDepth(8)), testCase.sql)
 
 			require.NoError(t, err)
-			assert.Nil(t, mutation.ViewDefinition)
+			assert.Nil(t, mutation.QueryDefinition())
 			require.Len(t, mutation.UnanalysedParts, 1)
 			assert.Contains(t, mutation.UnanalysedParts[0].Message, testCase.wantMessage)
 			assert.Positive(t, mutation.UnanalysedParts[0].Span.End)
-			var names []string
-			for _, column := range mutation.Columns {
-				names = append(names, column.Name)
+			var columns []sqlmodel.Column
+			switch op := mutation.Op.(type) {
+			case *ast.CreateTable:
+				columns = op.Columns
+			case *ast.CreateView:
+				columns = op.Columns
 			}
-			assert.Equal(t, testCase.wantColumns, names)
+			require.Len(t, columns, len(testCase.wantColumns))
+			for i, column := range columns {
+				assert.Equal(t, testCase.wantColumns[i], column.Name)
+			}
 		})
 	}
 }
@@ -252,7 +264,7 @@ func TestDDLHandlersReadTheOptionsMySQLWrites(t *testing.T) {
 
 			mutation := applyDDL(t, testCase.sql)
 
-			assert.Equal(t, testCase.wantKind, mutation.Kind)
+			assert.Equal(t, testCase.wantKind, mutation.Kind())
 		})
 	}
 }
@@ -263,8 +275,8 @@ func TestATriggerBodyRunsToTheEndOfTheStatement(t *testing.T) {
 	mutation := applyDDL(t, "CREATE TRIGGER touch BEFORE UPDATE ON scores FOR EACH ROW BEGIN "+
 		"IF NEW.points < 0 THEN SET NEW.points = 0; END IF; CASE WHEN 1 THEN SET @x = 1; END CASE; END")
 
-	assert.Equal(t, ast.MutationCreateTrigger, mutation.Kind)
-	assert.Equal(t, "scores", mutation.TableName)
+	operation := testkit.RequireType[*ast.CreateTrigger](t, mutation.Op)
+	assert.Equal(t, "scores", operation.Table.Name)
 }
 
 func TestTrimViewCheckOptionLeavesOtherEndingsAlone(t *testing.T) {
@@ -324,8 +336,8 @@ func TestDropStatementsRecordWhetherTheySayIfExists(t *testing.T) {
 
 			require.NoError(t, err)
 			require.NotNil(t, mutation)
-			assert.Equal(t, testCase.wantKind, mutation.Kind)
-			assert.Equal(t, testCase.wantIfExists, mutation.IfExists)
+			assert.Equal(t, testCase.wantKind, mutation.Kind())
+			assert.Equal(t, testCase.wantIfExists, mutation.ConditionalDrop())
 		})
 	}
 }
@@ -346,12 +358,12 @@ func TestCreateOrReplaceDropsTheObjectOnlyIfItExists(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
 
-			mutation, err := applyWith(t, New(WithCreateOrReplace(true)), testCase.sql)
+			mutation, err := applyWith(t, New(WithFlavour(Flavour{CreateOrReplace: true})), testCase.sql)
 
 			require.NoError(t, err)
 			require.NotNil(t, mutation)
-			assert.Equal(t, testCase.wantKind, mutation.Kind)
-			assert.True(t, mutation.IfExists)
+			assert.Equal(t, testCase.wantKind, mutation.Kind())
+			assert.True(t, mutation.ConditionalDrop())
 			require.NotEmpty(t, mutation.AdditionalMutations)
 		})
 	}

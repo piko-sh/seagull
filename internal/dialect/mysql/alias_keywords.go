@@ -18,11 +18,16 @@
 
 package mysql
 
-import "seagull.sh/seagull/internal/dialect/dialectkit"
+import (
+	"slices"
+	"strings"
 
-// mySQLAliasRefusals lists the keywords MySQL 9.7 refuses as an alias, after AS or not:
-// its reserved words, as information_schema.KEYWORDS marks them and preparing SELECT 1 AS
-// each keyword confirms.
+	"seagull.sh/seagull/internal/dialect/dialectkit"
+)
+
+// mySQLAliasRefusals lists the keywords MySQL 9.7 refuses as an alias, after AS or not,
+// which are its reserved words, as information_schema.KEYWORDS marks them and preparing
+// SELECT 1 AS each keyword confirms.
 const mySQLAliasRefusals = "ACCESSIBLE ADD ALL ALTER ANALYZE AND AS ASC ASENSITIVE BEFORE BETWEEN BIGINT BINARY BLOB " +
 	"BOTH BY CALL CASCADE CASE CHANGE CHAR CHARACTER CHECK COLLATE COLUMN CONDITION CONSTRAINT " +
 	"CONTINUE CONVERT CREATE CROSS CUBE CUME_DIST CURRENT_DATE CURRENT_TIME CURRENT_TIMESTAMP " +
@@ -52,9 +57,38 @@ const mySQLAliasRefusals = "ACCESSIBLE ADD ALL ALTER ANALYZE AND AS ASC ASENSITI
 // straight after a select item, where they start an operator.
 const mySQLBareAliasRefusals = "MEMBER SOUNDS"
 
-// mySQLAliasKeywords lists the keywords MySQL refuses as an output column's alias.
-var mySQLAliasKeywords = dialectkit.NewAliasKeywords(mySQLAliasRefusals, mySQLAliasRefusals+" "+mySQLBareAliasRefusals)
+// mySQL9ReservedWords lists the words MySQL 9.7 reserves that MySQL 8.4 does not, as
+// information_schema.KEYWORDS of 8.4.13 and 9.7.4 marks them. MySQL 8.4 takes them as an
+// alias and as a name.
+const mySQL9ReservedWords = "EXTERNAL LIBRARY"
 
-// mySQLReservedNames lists the keywords MySQL refuses, unquoted, as a table's or a
-// column's name. It is built once, since every parser and child parser reads it.
-var mySQLReservedNames = dialectkit.NewReservedNames(mySQLAliasRefusals, mySQLAliasRefusals)
+var (
+	// mySQLAliasKeywords lists the keywords MySQL 9 refuses as an output column's alias.
+	mySQLAliasKeywords = dialectkit.NewAliasKeywords(mySQLAliasRefusals, mySQLAliasRefusals+" "+mySQLBareAliasRefusals)
+
+	// mySQLReservedNames lists the keywords MySQL 9 refuses, unquoted, as a table's or a
+	// column's name. It is built once, since every parser and child parser reads it.
+	mySQLReservedNames = dialectkit.NewReservedNames(mySQLAliasRefusals, mySQLAliasRefusals)
+
+	// mySQL84AliasRefusals lists the keywords MySQL 8.4 refuses as an alias, after AS or
+	// not. They are those of MySQL 9.7 less the words MySQL 9 reserved.
+	mySQL84AliasRefusals = withoutWords(mySQLAliasRefusals, mySQL9ReservedWords)
+
+	// mySQL84AliasKeywords lists the keywords MySQL 8.4 refuses as an output column's alias.
+	mySQL84AliasKeywords = dialectkit.NewAliasKeywords(mySQL84AliasRefusals, mySQL84AliasRefusals+" "+mySQLBareAliasRefusals)
+
+	// mySQL84ReservedNames lists the keywords MySQL 8.4 refuses, unquoted, as a table's or a
+	// column's name.
+	mySQL84ReservedNames = dialectkit.NewReservedNames(mySQL84AliasRefusals, mySQL84AliasRefusals)
+)
+
+// withoutWords removes words from a space-separated word list.
+//
+// Takes list (string) which is the list.
+// Takes removed (string) which lists, separated by spaces, the words to remove.
+//
+// Returns string which is the list without them, in its order.
+func withoutWords(list, removed string) string {
+	left := strings.Fields(removed)
+	return strings.Join(slices.DeleteFunc(strings.Fields(list), func(word string) bool { return slices.Contains(left, word) }), " ")
+}

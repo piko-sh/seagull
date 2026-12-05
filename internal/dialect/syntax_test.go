@@ -25,6 +25,7 @@ import (
 
 	"seagull.sh/seagull/internal/dialect"
 	"seagull.sh/seagull/internal/dialect/ast"
+	"seagull.sh/seagull/internal/sqllex"
 )
 
 func TestIdentifierQuoteQuote(t *testing.T) {
@@ -48,6 +49,50 @@ func TestIdentifierQuoteQuote(t *testing.T) {
 			require.Equal(t, testCase.expected, testCase.quote.Quote(testCase.input))
 		})
 	}
+}
+
+func TestQuotingEscapesAsTheLexicalRulesSay(t *testing.T) {
+	t.Parallel()
+
+	testCases := []struct {
+		name     string
+		input    string
+		expected string
+		quote    dialect.IdentifierQuote
+		quotes   sqllex.QuoteRules
+	}{
+		{name: "a doubled double quote", quote: dialect.IdentifierQuote{Open: `"`, Close: `"`},
+			quotes: sqllex.QuoteRules{DoubleQuoteEscape: sqllex.EscapeDoubled}, input: `a"b\c`, expected: `"a""b\c"`},
+		{name: "a doubled backtick", quote: dialect.IdentifierQuote{Open: "`", Close: "`"},
+			quotes: sqllex.QuoteRules{Backticks: true, BacktickEscape: sqllex.EscapeDoubled}, input: "a`b\\c", expected: "`a``b\\c`"},
+		{name: "a doubled backtick and an escaped backslash", quote: dialect.IdentifierQuote{Open: "`", Close: "`"},
+			quotes: sqllex.QuoteRules{Backticks: true, BacktickEscape: sqllex.EscapeDoubledOrBackslash}, input: "a`b\\c", expected: "`a``b\\\\c`"},
+		{name: "a backslash escape only", quote: dialect.IdentifierQuote{Open: "`", Close: "`"},
+			quotes: sqllex.QuoteRules{Backticks: true, BacktickEscape: sqllex.EscapeBackslash}, input: "a`b\\c", expected: "`a\\`b\\\\c`"},
+		{name: "a doubled closing bracket", quote: dialect.IdentifierQuote{Open: "[", Close: "]"},
+			quotes: sqllex.QuoteRules{Brackets: true}, input: `a]b\c`, expected: `[a]]b\c]`},
+		{name: "an opening text the rules do not read doubles", quote: dialect.IdentifierQuote{Open: "`", Close: "`"},
+			quotes: sqllex.QuoteRules{BacktickEscape: sqllex.EscapeBackslash}, input: "a`b", expected: "`a``b`"},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			facts := dialect.Facts{IdentifierQuote: testCase.quote, Lexical: sqllex.Rules{Quotes: testCase.quotes}}
+
+			quoted := facts.Quoting().Quote(testCase.input)
+			require.Equal(t, testCase.expected, quoted)
+			require.Equal(t, quoted, facts.Clone().IdentifierQuote.Quote(testCase.input))
+		})
+	}
+}
+
+func TestQuotingOfNilFactsIsTheZeroQuote(t *testing.T) {
+	t.Parallel()
+
+	var facts *dialect.Facts
+
+	require.Equal(t, dialect.IdentifierQuote{}, facts.Quoting())
 }
 
 func TestJSONOperators(t *testing.T) {

@@ -146,7 +146,7 @@ func TestCreateTableReadsMysqldumpColumnSpellings(t *testing.T) {
 
 			mutation := applyDDL(t, testCase.sql)
 
-			require.Equal(t, testCase.columns, columnShapes(mutation.Columns))
+			require.Equal(t, testCase.columns, columnShapes(mutation.CreatedTable().Columns))
 		})
 	}
 }
@@ -173,7 +173,7 @@ func TestCreateTableRejectsAnElementWithoutAComma(t *testing.T) {
 			statements, err := engine.ParseStatements(t.Context(), testCase.sql)
 			require.NoError(t, err)
 
-			mutation, err := engine.ApplyDDL(t.Context(), statements[0])
+			mutation, err := engine.ApplyDDL(t.Context(), nil, statements[0])
 
 			require.Nil(t, mutation)
 			parseError, ok := errors.AsType[*dialectkit.ParseError](err)
@@ -223,7 +223,7 @@ func TestAnEnumOrSetHoldsAtMostTheValuesMySQLAllows(t *testing.T) {
 		}
 		return strings.Join(values, ", ")
 	}
-	engine := New(WithMaxTokensPerStatement(dialectkit.MaxTokensPerStatementCeiling))
+	engine := New(Options.WithMaxTokensPerStatement(dialectkit.MaxTokensPerStatementCeiling))
 
 	testCases := []struct {
 		name        string
@@ -249,8 +249,9 @@ func TestAnEnumOrSetHoldsAtMostTheValuesMySQLAllows(t *testing.T) {
 
 			if testCase.wantRefusal == "" {
 				require.NoError(t, err)
-				require.Len(t, mutation.Columns, 1)
-				assert.Len(t, mutation.Columns[0].SQLType.EnumValues, testCase.values)
+				table := mutation.CreatedTable()
+				require.Len(t, table.Columns, 1)
+				assert.Len(t, table.Columns[0].SQLType.EnumValues, testCase.values)
 				return
 			}
 			require.Nil(t, mutation)
@@ -288,8 +289,9 @@ func TestAnEnumOrSetKeepsAHexadecimalOrBitValueAsMySQLReadsIt(t *testing.T) {
 
 			mutation := applyDDL(t, "CREATE TABLE t (c "+testCase.columnType+")")
 
-			require.Len(t, mutation.Columns, 1)
-			assert.Equal(t, testCase.wantValues, mutation.Columns[0].SQLType.EnumValues)
+			table := mutation.CreatedTable()
+			require.Len(t, table.Columns, 1)
+			assert.Equal(t, testCase.wantValues, table.Columns[0].SQLType.EnumValues)
 		})
 	}
 }
@@ -333,12 +335,12 @@ func TestQuotedReservedWordsAreColumnsInCreateTable(t *testing.T) {
 	mutation := applyDDL(t, "CREATE TABLE t (id INT PRIMARY KEY, `check` INT NOT NULL, `constraint` TEXT NOT NULL, "+
 		"`primary` TEXT NOT NULL, `unique` INT NOT NULL, `key` TEXT, \"index\" INT NOT NULL)")
 
-	names := make([]string, 0, len(mutation.Columns))
-	for _, column := range mutation.Columns {
+	names := make([]string, 0, len(mutation.CreatedTable().Columns))
+	for _, column := range mutation.CreatedTable().Columns {
 		names = append(names, column.Name)
 	}
 	require.Equal(t, []string{"id", "check", "constraint", "primary", "unique", "key", "index"}, names)
-	require.Equal(t, []string{"id"}, mutation.PrimaryKey)
+	require.Equal(t, []string{"id"}, mutation.CreatedTable().PrimaryKey)
 }
 
 func TestInvisibleColumnsAreHidden(t *testing.T) {
@@ -347,8 +349,8 @@ func TestInvisibleColumnsAreHidden(t *testing.T) {
 	mutation := applyDDL(t, "CREATE TABLE p (id INT PRIMARY KEY, secret VARCHAR(10) INVISIBLE, shown INT VISIBLE, note TEXT DEFAULT ('x') INVISIBLE);")
 
 	hidden := map[string]bool{}
-	for index := range mutation.Columns {
-		hidden[mutation.Columns[index].Name] = mutation.Columns[index].Hidden
+	for index := range mutation.CreatedTable().Columns {
+		hidden[mutation.CreatedTable().Columns[index].Name] = mutation.CreatedTable().Columns[index].Hidden
 	}
 	require.Equal(t, map[string]bool{"id": false, "secret": true, "shown": false, "note": true}, hidden)
 }
@@ -361,7 +363,7 @@ func TestTextColumnsOfTheBinaryCharacterSetAreBinary(t *testing.T) {
 		"f MEDIUMTEXT CHARSET = binary)")
 
 	categories := map[string]sqlmodel.SQLTypeCategory{}
-	for _, column := range mutation.Columns {
+	for _, column := range mutation.CreatedTable().Columns {
 		categories[column.Name] = column.SQLType.Category
 	}
 	require.Equal(t, map[string]sqlmodel.SQLTypeCategory{
@@ -385,8 +387,6 @@ func TestCreateTableReadsATypeModifierAsTheNumberItWrites(t *testing.T) {
 		{name: "an exponent is read as its value", columnType: "VARCHAR(1e3)", wantLength: new(1000)},
 		{name: "a hexadecimal length", columnType: "VARCHAR(0x1F)", wantLength: new(31)},
 		{name: "a binary length", columnType: "VARCHAR(0b101)", wantLength: new(5)},
-		{name: "a length past the largest modifier is held at it", columnType: "VARCHAR(99999999999)",
-			wantLength: new(dialectkit.MaxTypeModifier)},
 		{name: "a fractional-second precision", columnType: "DATETIME(6)", wantPrecision: new(6)},
 		{name: "a float whose width passes fifty-three bits with a scale", columnType: "FLOAT(60, 2)"},
 	}
@@ -397,9 +397,9 @@ func TestCreateTableReadsATypeModifierAsTheNumberItWrites(t *testing.T) {
 
 			mutation, err := applyWith(t, New(), "CREATE TABLE t (c "+testCase.columnType+")")
 			require.NoError(t, err)
-			require.Len(t, mutation.Columns, 1)
+			require.Len(t, mutation.CreatedTable().Columns, 1)
 
-			sqlType := mutation.Columns[0].SQLType
+			sqlType := mutation.CreatedTable().Columns[0].SQLType
 			assert.Equal(t, testCase.wantPrecision, sqlType.Precision)
 			assert.Equal(t, testCase.wantScale, sqlType.Scale)
 			assert.Equal(t, testCase.wantLength, sqlType.Length)

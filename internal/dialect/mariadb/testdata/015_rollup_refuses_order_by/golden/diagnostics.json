@@ -7,6 +7,7 @@
     "Filename": "rollup.sql",
     "Line": 2,
     "Message": "failed to analyse query \"OrderedSubtotals\": syntax error near \"ORDER\": this engine refuses ORDER BY on a query grouped WITH ROLLUP; order the rolled-up rows in a derived table",
+    "Origin": "query",
     "Severity": "error"
   }
 ]

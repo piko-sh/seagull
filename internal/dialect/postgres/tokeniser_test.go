@@ -27,6 +27,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"seagull.sh/seagull/internal/dialect/ast"
+	"seagull.sh/seagull/internal/dialect/dialectkit"
 	"seagull.sh/seagull/internal/dialect/dialecttest"
 	"seagull.sh/seagull/internal/dialect/postgres/lexical"
 	"seagull.sh/seagull/internal/testkit/lexdiff"
@@ -131,6 +132,41 @@ func TestTokenise_Identifiers(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
 			requireTokens(t, testCase.input, []token{testCase.expected})
+		})
+	}
+}
+
+func TestStoredIdentifierSpellingPreservesTheWholeSourceToken(t *testing.T) {
+	t.Parallel()
+	engine := New()
+	short := strings.Repeat("a", 62)
+	for _, test := range []struct {
+		raw, value string
+		kind       tokenKind
+	}{
+		{strings.ToUpper(short) + "BCD", short + "b", tokenIdentifier},
+		{`"` + short + `""x"`, short + `"`, tokenIdentifier},
+		{`"` + short + `é"`, short, tokenIdentifier},
+		{`U&"` + short + `\00E9"`, short, tokenIdentifier},
+		{`"` + short[:61] + `éé"`, short[:61] + "é", tokenIdentifier},
+		{"'" + short + "é'", short + "é", tokenString},
+	} {
+		t.Run(test.raw, func(t *testing.T) {
+			t.Parallel()
+			const prefix = "SELECT "
+			source := prefix + test.raw + ", tail"
+			next := engine.tokenise(source, len(prefix), len(source))
+			current, err := next()
+			require.NoError(t, err)
+			require.Equal(t, test.kind, current.Kind)
+			require.Equal(t, test.value, current.Value)
+			require.Equal(t, test.raw, current.Raw)
+			require.Equal(t, len(prefix), current.Start)
+			require.Equal(t, len(prefix)+len(test.raw), current.End)
+			comma, err := next()
+			require.NoError(t, err)
+			require.Equal(t, tokenComma, comma.Kind)
+			require.Equal(t, current.End, comma.Start)
 		})
 	}
 }
@@ -714,6 +750,22 @@ func TestTheDistanceOperatorsAreOneTokenEach(t *testing.T) {
 	}
 }
 
+func TestTheWordSimilarityOperatorsAreOneTokenEach(t *testing.T) {
+	t.Parallel()
+
+	for _, operator := range []string{"<%", "%>", "<<%", "%>>"} {
+		t.Run(operator, func(t *testing.T) {
+			t.Parallel()
+
+			requireTokens(t, "a "+operator+" $1", []token{
+				{Kind: tokenIdentifier, Value: "a"},
+				{Kind: tokenOperator, Value: operator},
+				{Kind: tokenDollarParam, Value: "$1"},
+			})
+		})
+	}
+}
+
 func TestAComparisonBeforeANegativeNumberStaysTwoTokens(t *testing.T) {
 	t.Parallel()
 
@@ -907,7 +959,9 @@ func TestTokeniserSpansMatchSharedScanner(t *testing.T) {
 		}
 		checked++
 		for _, problem := range dialecttest.CompareTokeniserSpans(lexical.Rules(), file.Content, spanTokens(file.Content, tokens),
-			lexicalRules.Comments.SkipWhitespaceAndComments) {
+			func(input string, position int) (int, error) {
+				return dialectkit.SkipWhitespaceAndComments(lexical.Rules().Comments, input, position)
+			}) {
 			problems = append(problems, file.Path+": "+problem)
 		}
 	}

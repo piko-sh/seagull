@@ -7,6 +7,7 @@
     "Filename": "aliases.sql",
     "Line": 2,
     "Message": "failed to analyse query \"BareJoin\": syntax error near \"1\": expected each select item to be one expression with an optional alias",
+    "Origin": "query",
     "Severity": "error"
   },
   {
@@ -17,6 +18,7 @@
     "Filename": "aliases.sql",
     "Line": 5,
     "Message": "failed to analyse query \"BareAnd\": syntax error near \"1\": expected each select item to be one expression with an optional alias",
+    "Origin": "query",
     "Severity": "error"
   },
   {
@@ -27,6 +29,7 @@
     "Filename": "aliases.sql",
     "Line": 8,
     "Message": "failed to analyse query \"BareMod\": syntax error near \"mod\": this engine reserves MOD here; quote it to use it as an alias",
+    "Origin": "query",
     "Severity": "error"
   }
 ]

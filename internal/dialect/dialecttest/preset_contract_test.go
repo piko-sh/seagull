@@ -35,7 +35,7 @@ import (
 	"seagull.sh/seagull/internal/app"
 	"seagull.sh/seagull/internal/diag"
 	"seagull.sh/seagull/internal/emit"
-	"seagull.sh/seagull/internal/sqlmodel"
+	"seagull.sh/seagull/internal/gomodel"
 )
 
 var seagullVocabulary = regexp.MustCompile(`(?i)sgl|seagull`)
@@ -51,7 +51,7 @@ var acmePreset = app.Preset{
 	HelperPrefix: "acme",
 	ErrorPrefix:  "acme",
 	QueryNames:   emit.QueryNames{Enabled: true, File: "query_names.go", Function: "QueryName"},
-	Types:        sqlmodel.TypeSlots{},
+	Types:        gomodel.TypeSlots{},
 }
 
 type presetRun struct {
@@ -119,10 +119,12 @@ func runWithPreset(t *testing.T, engine compatEngine, emitter compatEmitter, cas
 	require.NoError(t, err)
 
 	result, generateErr := generator.Generate(t.Context(), app.Input{
-		Package:      "generated",
-		Migrations:   rewrittenFiles(t, caseDirectory, replacer),
-		MigrationDir: "migrations",
-		QueryDir:     "queries",
+		AnalysisInput: app.AnalysisInput{
+			Migrations:   rewrittenFiles(t, caseDirectory, replacer),
+			MigrationDir: "migrations",
+			QueryDir:     "queries",
+		},
+		Package: "generated",
 	})
 	run := presetRun{files: make(map[string][]byte), err: generateErr}
 	if result != nil {

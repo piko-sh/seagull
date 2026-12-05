@@ -35,12 +35,16 @@ const (
 	// countEngineName is the engine name of the type DuckDB counts values with in a
 	// histogram, UBIGINT.
 	countEngineName = "ubigint"
+
+	// timestampTypeName is the type a continuous quantile of dates interpolates into, a
+	// TIMESTAMP.
+	timestampTypeName = "timestamp"
 )
 
 // resolveArgumentAtExtreme resolves arg_min, arg_max and their aliases, which give the
-// first argument of the row holding the least or the greatest key: of that argument's
-// type, or, given a count of rows as a third argument, a list of the arguments of that
-// many rows.
+// first argument of the row holding the least or the greatest key. The result is of that
+// argument's type, or, given a count of rows as a third argument, a list of the arguments
+// of that many rows.
 //
 // Takes argumentTypes ([]sqlmodel.SQLType) which are the argument, the key and an
 // optional count.
@@ -59,7 +63,7 @@ func resolveArgumentAtExtreme(argumentTypes []sqlmodel.SQLType) (*ast.FunctionRe
 }
 
 // resolveDiscreteQuantile resolves the quantiles DuckDB picks from the values themselves,
-// approx_quantile, reservoir_quantile and quantile: of the values' type for one fraction,
+// approx_quantile, reservoir_quantile and quantile, as the values' type for one fraction,
 // and a list of it for a list of fractions.
 //
 // Takes argumentTypes ([]sqlmodel.SQLType) which are the values, the fraction or list of
@@ -76,6 +80,37 @@ func resolveDiscreteQuantile(argumentTypes []sqlmodel.SQLType) (*ast.FunctionRes
 		return aggregateResolution(newArrayType(argumentTypes[0])), nil
 	}
 	return aggregateResolution(argumentTypes[0]), nil
+}
+
+// resolveContinuousQuantile resolves median and quantile_cont, which interpolate between
+// the values, as DuckDB 2.0 types them.
+//
+// A float, a DECIMAL, a time, a timestamp or an interval keeps its type, a DATE becomes a
+// TIMESTAMP and any other number a DOUBLE. A value it cannot interpolate, such as a
+// VARCHAR, keeps its type, as median picks one of the values. A list of fractions makes
+// the result a list.
+//
+// Takes argumentTypes ([]sqlmodel.SQLType) which are the values and the fraction or list
+// of fractions.
+//
+// Returns *ast.FunctionResolution which types the aggregate, or nil when the call has no
+// arguments or the values' type is not known.
+// Returns error which is always nil.
+func resolveContinuousQuantile(argumentTypes []sqlmodel.SQLType) (*ast.FunctionResolution, error) {
+	if len(argumentTypes) < 1 || argumentTypes[0].Category == sqlmodel.TypeCategoryUnknown {
+		return nil, nil
+	}
+	value := argumentTypes[0]
+	switch {
+	case value.Category == sqlmodel.TypeCategoryInteger:
+		value = builtinTypeMap[doublePrecisionName]
+	case value.Category == sqlmodel.TypeCategoryTemporal && value.Temporal == sqlmodel.TemporalKindDate:
+		value = builtinTypeMap[timestampTypeName]
+	}
+	if len(argumentTypes) > quantilePositionArgument && argumentTypes[quantilePositionArgument].Category == sqlmodel.TypeCategoryArray {
+		return aggregateResolution(newArrayType(value)), nil
+	}
+	return aggregateResolution(value), nil
 }
 
 // resolveHistogram resolves the histogram aggregate, a map from each value to the number
@@ -109,7 +144,7 @@ func resolveTopValues(argumentTypes []sqlmodel.SQLType) (*ast.FunctionResolution
 }
 
 // resolveListElementAggregate resolves the list aggregates that give one of the list's
-// elements, list_min, list_max, list_first, list_last, list_any_value and list_mode: of
+// elements, list_min, list_max, list_first, list_last, list_any_value and list_mode, as
 // the element type, NULL for an empty list.
 //
 // Takes argumentTypes ([]sqlmodel.SQLType) which are the list and any further arguments.

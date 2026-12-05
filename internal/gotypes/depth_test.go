@@ -54,6 +54,6 @@ func TestTypeTooDeep(t *testing.T) {
 func TestOverrideTooDeep(t *testing.T) {
 	t.Parallel()
 
-	assert.False(t, OverrideTooDeep(sqlmodel.TypeOverride{SQLTypeName: "text[][]"}))
-	assert.True(t, OverrideTooDeep(sqlmodel.TypeOverride{SQLTypeName: "text" + strings.Repeat("[]", sqlmodel.MaxArrayDimensions+1)}))
+	assert.False(t, OverrideTooDeep(TypeOverride{SQLTypeName: "text[][]"}))
+	assert.True(t, OverrideTooDeep(TypeOverride{SQLTypeName: "text" + strings.Repeat("[]", sqlmodel.MaxArrayDimensions+1)}))
 }

@@ -10,3 +10,10 @@ ALTER TABLE keys_kept MODIFY id INT NULL;
 CREATE TABLE twice_indexed (a INT, b INT, INDEX i (a), INDEX i (b));
 CREATE INDEX b_index ON keys_kept (a);
 ALTER TABLE keys_kept ADD INDEX a (b);
+CREATE TABLE twice_unique (a INT, b INT, UNIQUE KEY k (a), UNIQUE KEY k (b));
+CREATE TABLE twice_checked (a INT, b INT, CONSTRAINT twice_check CHECK (a > 0), CONSTRAINT twice_check CHECK (b > 0));
+CREATE TABLE twice_referenced (a INT, b INT, CONSTRAINT twice_key FOREIGN KEY (a) REFERENCES keys_kept (id),
+    CONSTRAINT twice_key FOREIGN KEY (b) REFERENCES keys_kept (id));
+CREATE TABLE checked_later (a INT, b INT, CONSTRAINT later_check CHECK (a > 0), CONSTRAINT k UNIQUE (b));
+ALTER TABLE checked_later ADD CONSTRAINT later_check CHECK (b > 0);
+ALTER TABLE checked_later ADD CONSTRAINT k CHECK (b < 10);

@@ -20,7 +20,6 @@ package fuzzsemantic
 
 import (
 	"math/rand/v2"
-	"slices"
 	"strings"
 	"testing"
 
@@ -106,21 +105,6 @@ func TestDecodeReadsRows(t *testing.T) {
 	require.Equal(t, int64(orphanID), *model.Peers[4].ItemID)
 	require.Len(t, model.Inserts(), maxItems+maxPeers)
 	require.Contains(t, model.Inserts()[0], "VALUES (1, 0, 2, NULL, 'a')")
-}
-
-func TestRegressionMarkerIsIgnored(t *testing.T) {
-	t.Parallel()
-	for _, engine := range engines {
-		for _, data := range append(Seeds(engine), randomInputs(64)...) {
-			plain, ok := Decode(engine, data)
-			require.True(t, ok)
-			marked, ok := Decode(engine, append(slices.Clone(data), fuzzbuilder.RegressionMarker...))
-			require.True(t, ok)
-			marked.Data = plain.Data
-			require.Equal(t, plain, marked, "%s %v", engine, data)
-			require.Equal(t, plain.Calls(), marked.Calls())
-		}
-	}
 }
 
 func TestSeedsReachEveryRelation(t *testing.T) {

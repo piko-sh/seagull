@@ -1,7 +1,7 @@
 ---
 title: Handle an optional single row
-description: 'Use command one with optional: true. Check err first, then the returned
-  presence boolean, and only use the row when it is present.'
+description: Use command one with the optional option. Check err first, then the returned
+  presence boolean, and only use the row when it is present.
 section: How-to guides
 subsection: Results
 order: 480
@@ -9,11 +9,11 @@ order: 480
 
 # Handle an optional single row
 
-Use `one, optional: true` when a missing row is an expected outcome. The method returns a row, a presence boolean and an error; check them in that order of responsibility: error first, then presence.
+When a lookup can legitimately find nothing, declare the query `one, optional: true` so that a missing row is an ordinary result rather than an error. The method then returns a row, a presence boolean and an error, and you check the error before the flag.
 
 ## Declare the expected absence
 
-Add `optional: true` to a static `one` query. The same option handles an insert skipped on conflict:
+Add `optional: true` to a static `one` query. The same option also covers an insert that `ON CONFLICT DO NOTHING` can skip:
 
 ```sql
 -- sgl.query(RingGull, one, optional: true)
@@ -25,7 +25,7 @@ RETURNING id, ring;
 SELECT id, ring, species FROM gulls WHERE ring = ?;
 ```
 
-The [migration](../../examples/sqlite/018_optional_one/db/migrations/0001_gulls.up.sql) makes each ring unique. A miss or skipped insert returns `(zero, false, nil)` rather than the driver’s no-rows sentinel.
+The [migration](../../examples/sqlite/018_optional_one/db/migrations/0001_gulls.up.sql) makes each ring unique, so a second insert of the same ring is skipped. A miss or a skipped insert returns `(zero, false, nil)` rather than the driver’s no-rows sentinel.
 
 ## Check the error before the presence flag
 
@@ -45,7 +45,7 @@ Run `sgl generate`, construct `store.New(database)`, and keep the row access aft
 	}
 ```
 
-An unexpected database failure still returns an error. Do not treat every error as an ordinary missing row.
+An unexpected database failure still returns an error, so do not treat every error as an ordinary missing row.
 
 ## Check a found row and a miss
 
@@ -56,7 +56,7 @@ cd examples/sqlite/018_optional_one
 go test .
 ```
 
-The example test provides its local inputs. See its [caller](../../examples/sqlite/018_optional_one/example.go) for the exact Go API and its [test](../../examples/sqlite/018_optional_one/main_test.go) for assertions and failure handling.
+The test supplies its own inputs, so it needs no setup. The example's [caller](../../examples/sqlite/018_optional_one/example.go) shows the exact Go API, and its [test](../../examples/sqlite/018_optional_one/main_test.go) holds the assertions and failure handling.
 
 The complete example produces:
 
@@ -70,6 +70,6 @@ no gull wears ring GB9999
 
 ## Use presence for the whole row
 
-This option applies only to a static `one` query. It does not change nullable fields within a present row and is unavailable on runtime builders.
+The presence flag describes the whole row, so it does not change nullable fields within a row that was found. The option applies only to a static `one` query and is unavailable on runtime builders.
 
-See the [query commands reference](../reference/query-commands.md) for the complete contract. The [example browser](https://seagull.sh/examples/) exposes other engine variants; use their actual SQL rather than changing only the dialect name.
+See the [query commands reference](../reference/query-commands.md) for the complete contract. The [example browser](https://seagull.sh/examples/) has variants of this example for other engines, so copy their SQL rather than only changing the dialect name.

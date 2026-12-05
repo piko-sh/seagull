@@ -8,6 +8,13 @@
       {
         "Name": "region",
         "Nullable": true,
+        "Origin": {
+          "Column": "region",
+          "Table": {
+            "Name": "sales",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -19,6 +26,13 @@
       {
         "Name": "city",
         "Nullable": true,
+        "Origin": {
+          "Column": "city",
+          "Table": {
+            "Name": "sales",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -68,6 +82,10 @@
       }
     ],
     "ReadOnly": true,
+    "RowShape": {
+      "Grouped": true,
+      "ItemsShapeRows": true
+    },
     "SQL": "-- sgl.query(name: RevenueRollup, command: many)\nSELECT region, city, upper(city) AS loud_city, coalesce(city, 'all cities') AS city_label,\n       grouping(region, city) AS level, sum(amount) AS revenue, count(*) AS sales\nFROM sales\nGROUP BY ROLLUP (region, city);",
     "Template": "SELECT ⟨c0:region⟩, ⟨c1:city⟩, ⟨c2 aliased:upper(city)⟩ AS loud_city, ⟨c3 aliased:coalesce(city, 'all cities')⟩ AS city_label,\\n       ⟨c4 aliased:grouping(region, city)⟩ AS level, ⟨c5 aliased:sum(amount)⟩ AS revenue, ⟨c6 aliased:count(*)⟩ AS sales\\nFROM sales\\nGROUP BY ROLLUP (region, city);"
   },
@@ -79,6 +97,13 @@
     "OutputColumns": [
       {
         "Name": "region",
+        "Origin": {
+          "Column": "region",
+          "Table": {
+            "Name": "sales",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -90,6 +115,13 @@
       {
         "Name": "city",
         "Nullable": true,
+        "Origin": {
+          "Column": "city",
+          "Table": {
+            "Name": "sales",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -108,6 +140,10 @@
       }
     ],
     "ReadOnly": true,
+    "RowShape": {
+      "Grouped": true,
+      "ItemsShapeRows": true
+    },
     "SQL": "-- sgl.query(name: RegionCityRollup, command: many)\nSELECT region, city, sum(amount) AS revenue\nFROM sales\nGROUP BY region, ROLLUP (city);",
     "Template": "SELECT ⟨c0:region⟩, ⟨c1:city⟩, ⟨c2 aliased:sum(amount)⟩ AS revenue\\nFROM sales\\nGROUP BY region, ROLLUP (city);"
   },
@@ -120,6 +156,13 @@
       {
         "Name": "region",
         "Nullable": true,
+        "Origin": {
+          "Column": "region",
+          "Table": {
+            "Name": "sales",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -131,6 +174,13 @@
       {
         "Name": "product",
         "Nullable": true,
+        "Origin": {
+          "Column": "product",
+          "Table": {
+            "Name": "sales",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -149,6 +199,10 @@
       }
     ],
     "ReadOnly": true,
+    "RowShape": {
+      "Grouped": true,
+      "ItemsShapeRows": true
+    },
     "SQL": "-- sgl.query(name: ProductCube, command: many)\nSELECT s.region, s.product, count(*) AS sales\nFROM sales s\nGROUP BY CUBE (s.region, s.product);",
     "Template": "SELECT ⟨c0:s.region⟩, ⟨c1:s.product⟩, ⟨c2 aliased:count(*)⟩ AS sales\\nFROM sales s\\nGROUP BY CUBE (s.region, s.product);"
   },
@@ -161,6 +215,13 @@
       {
         "Name": "region",
         "Nullable": true,
+        "Origin": {
+          "Column": "region",
+          "Table": {
+            "Name": "sales",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -172,6 +233,13 @@
       {
         "Name": "product",
         "Nullable": true,
+        "Origin": {
+          "Column": "product",
+          "Table": {
+            "Name": "sales",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -200,6 +268,10 @@
       }
     ],
     "ReadOnly": true,
+    "RowShape": {
+      "Grouped": true,
+      "ItemsShapeRows": true
+    },
     "SQL": "-- sgl.query(name: GroupingSets, command: many)\nSELECT region, product, date_trunc('month', sold_on) AS month, sum(amount) AS revenue\nFROM sales\nGROUP BY GROUPING SETS ((region, product), (date_trunc('month', sold_on)), ());",
     "Template": "SELECT ⟨c0:region⟩, ⟨c1:product⟩, ⟨c2 aliased:date_trunc('month', sold_on)⟩ AS month, ⟨c3 aliased:sum(amount)⟩ AS revenue\\nFROM sales\\nGROUP BY GROUPING SETS ((region, product), (date_trunc('month', sold_on)), ());"
   },
@@ -230,12 +302,20 @@
     "ResultShape": {
       "Ordinal": true
     },
+    "RowShape": {
+      "Grouped": true,
+      "ItemsShapeRows": true
+    },
     "SQL": "-- sgl.query(name: PositionalRollup, command: many)\nSELECT lower(region) AS area, sum(amount) AS revenue\nFROM sales\nGROUP BY ROLLUP (1);",
     "Template": "SELECT ⟨c0 aliased:lower(region)⟩ AS area, ⟨c1 aliased:sum(amount)⟩ AS revenue\\nFROM sales\\nGROUP BY ROLLUP (1);"
   },
   {
     "Command": "many",
     "Filename": "sales.sql",
+    "GroupedProjection": {
+      "Qualifier": "result_rows",
+      "Rows": "SELECT ⟨star 0=result_rows.area 1=result_rows.revenue:result_rows.*⟩ FROM ⟨wrap AS result_rows(\"area\", \"revenue\"):SELECT lower(region) AS area, sum(amount) AS revenue\\nFROM sales\\nGROUP BY ROLLUP (area)⟩;"
+    },
     "Line": 27,
     "Name": "AliasRollup",
     "OutputColumns": [
@@ -257,6 +337,15 @@
       }
     ],
     "ReadOnly": true,
+    "ResultShape": {
+      "Grouped": [
+        0
+      ]
+    },
+    "RowShape": {
+      "Grouped": true,
+      "ItemsShapeRows": true
+    },
     "SQL": "-- sgl.query(name: AliasRollup, command: many)\nSELECT lower(region) AS area, sum(amount) AS revenue\nFROM sales\nGROUP BY ROLLUP (area);",
     "Template": "SELECT ⟨c0 aliased:lower(region)⟩ AS area, ⟨c1 aliased:sum(amount)⟩ AS revenue\\nFROM sales\\nGROUP BY ROLLUP (area);"
   }

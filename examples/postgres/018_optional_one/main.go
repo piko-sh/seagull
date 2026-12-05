@@ -17,8 +17,8 @@
 // strip others of their rights and dignity.
 
 // Command 018_optional_one applies its migrations to a PostgreSQL database, then runs the
-// example in example.go: gulls are ringed and looked up, with a duplicate ring and an
-// unknown ring reported as a false bool rather than an error.
+// example in example.go. It rings and looks up gulls, and reports a duplicate ring and an
+// unknown ring as a false bool rather than an error.
 //
 // Run it with `go run . -dsn postgres://user:password@localhost:5432/example`, or set
 // DATABASE_URL instead of passing -dsn. Give it an empty database of its own, as the

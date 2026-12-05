@@ -84,11 +84,11 @@ func TestTableValuedFunctionColumnsFromCatalogueReadsAFullTextTable(t *testing.T
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
 
-			columns, err := New().TableValuedFunctionColumnsFromCatalogue(t.Context(), testCase.catalogue, testCase.function)
+			shape, err := New().TableValuedFunctionFromCatalogue(t.Context(), testCase.catalogue, testCase.function, nil)
 
 			require.NoError(t, err)
 			var names []string
-			for _, column := range columns {
+			for _, column := range shape.Columns {
 				names = append(names, column.Name)
 			}
 			assert.Equal(t, testCase.want, names)
@@ -104,10 +104,10 @@ func TestTableValuedFunctionColumnsFromCatalogueKeepsEachColumnsTypeAndNullabili
 		"main": {Name: "main", Tables: map[string]*sqlmodel.Table{"docs": fullTextTable("fts5", body)}},
 	}}
 
-	columns, err := New().TableValuedFunctionColumnsFromCatalogue(t.Context(), catalogue, "docs")
+	shape, err := New().TableValuedFunctionFromCatalogue(t.Context(), catalogue, "docs", nil)
 
 	require.NoError(t, err)
-	require.Len(t, columns, 1)
-	assert.Equal(t, body.SQLType, columns[0].SQLType)
-	assert.False(t, columns[0].Nullable)
+	require.Len(t, shape.Columns, 1)
+	assert.Equal(t, body.SQLType, shape.Columns[0].SQLType)
+	assert.False(t, shape.Columns[0].Nullable)
 }

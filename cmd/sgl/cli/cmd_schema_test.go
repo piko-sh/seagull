@@ -21,6 +21,7 @@ package cli_test
 import (
 	"database/sql"
 	"encoding/json"
+	"os"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -198,4 +199,99 @@ func TestSchemaDumpFromADatabaseLeavesOutTheConfiguredRuntimeTables(t *testing.T
 	assert.NotContains(t, result.Stdout, "harbour_migrations")
 	assert.NotContains(t, result.Stdout, "harbour_seeds")
 	assert.Contains(t, result.Stdout, "CREATE TABLE main.sgl_migrations", "a table that only looks like the default names is the user's")
+}
+
+func TestDeclaredSQLSchemaMatchesMigrationReplay(t *testing.T) {
+	t.Parallel()
+
+	for _, engine := range []string{"mysql", "mariadb", "duckdb"} {
+		t.Run(engine, func(t *testing.T) {
+			t.Parallel()
+			project := clitest.NewProject(t)
+			configPath := "nested/sgl.yaml"
+			configText := "databases:\n  - name: app\n    dialect: " + engine + "\n"
+			project.Write(configPath, configText+"    schema_path: schema\n")
+			fixture := func(name string) string {
+				t.Helper()
+				content, err := os.ReadFile("testdata/declared_schema/" + name + ".sql")
+				require.NoError(t, err)
+				return string(content)
+			}
+			tables, views := fixture("tables"), fixture("views")
+			project.Write("nested/schema/views.sql", views)
+			project.Write("nested/schema/tables.sql", "\ufeff"+tables)
+			project.Write("nested/schema/nested/unread.sql", "CREATE TABLE unread (id INTEGER);")
+			project.Write("nested/schema/ignored.SQL", "CREATE TABLE ignored (id INTEGER);")
+			project.Write("nested/db/queries/read.sql", fixture("query"))
+			run := func(args ...string) string {
+				t.Helper()
+				result := project.Run(append([]string{"-c", configPath}, args...)...)
+				requireCode(t, result, 0)
+				if args[0] == "vet" {
+					require.Contains(t, result.Stderr, "0 error(s), 0 warning(s), 0 hint(s)")
+				} else {
+					require.Empty(t, result.Stderr)
+				}
+				return result.Stdout
+			}
+
+			run("generate")
+			generated := project.Read("nested/internal/store/read.sql.go")
+			require.Contains(t, generated, "ListAmounts")
+			run("vet")
+			dump := run("schema", "dump")
+			require.Contains(t, dump, "item_amounts")
+			require.NotContains(t, dump, "unread")
+			require.NotContains(t, dump, "ignored")
+			describe := run("describe", "ListAmounts", "--format", "json")
+
+			project.Write(configPath, configText)
+			project.Write("nested/db/migrations/0001_items.up.sql", tables)
+			project.Write("nested/db/migrations/0002_amounts.up.sql", views)
+			require.JSONEq(t, dump, run("schema", "dump"))
+			require.JSONEq(t, describe, run("describe", "ListAmounts", "--format", "json"))
+			run("generate")
+			require.Equal(t, generated, project.Read("nested/internal/store/read.sql.go"))
+		})
+	}
+}
+
+func TestDeclaredSchemaReportsItsFileAndMissingInput(t *testing.T) {
+	t.Parallel()
+
+	project := clitest.NewProject(t)
+	project.Write("nested/sgl.yaml", "databases:\n  - name: app\n    dialect: sqlite\n    schema_path: broken.sql\n")
+	project.Write("nested/broken.sql", "CREATE TABLE good (id INTEGER);\nCREATE TABLE broken (id INTEGER,, name);\n")
+	project.Write("nested/db/queries/broken.sql", "-- sgl.query(ReadGood, many)\nSELECT id FROM good;\n")
+	result := project.Run("-c", "nested/sgl.yaml", "vet")
+	requireCode(t, result, 1)
+	require.Contains(t, result.Stderr+result.Stdout, "nested/broken.sql:2:")
+	require.Contains(t, result.Stderr+result.Stdout, "CREATE TABLE broken")
+
+	project.Write("nested/sgl.yaml", "databases:\n  - name: app\n    dialect: sqlite\n    schema_path: missing.sql\n")
+	result = project.Run("-c", "nested/sgl.yaml", "generate")
+	requireCode(t, result, 2)
+	require.Contains(t, result.Stderr, "schema_path nested/missing.sql in nested/sgl.yaml")
+
+	project.Write("nested/sgl.yaml", project.Read("nested/sgl.yaml")+"    schema_from: file:app.db\n")
+	result = project.Run("-c", "nested/sgl.yaml", "config", "validate")
+	requireCode(t, result, 2)
+	require.Contains(t, result.Stderr, "schema_path and schema_from cannot be used together")
+}
+
+func TestDeclaredSchemaLeavesMigrationsAndExplicitDatabaseSelectionAvailable(t *testing.T) {
+	t.Parallel()
+
+	project, dsn := databaseProject(t)
+	project.Write("sgl.yaml", "databases:\n  - name: app\n    dialect: sqlite\n    schema_path: schema.sql\n")
+	project.Write("schema.sql", "CREATE TABLE declared_only (id INTEGER);\n")
+	requireCode(t, project.Run("migrate", "up", "--dsn", dsn), 0)
+	configured := project.Run("schema", "dump")
+	requireCode(t, configured, 0)
+	require.Contains(t, configured.Stdout, "declared_only")
+	live := project.Run("schema", "dump", "--from-db", dsn)
+	requireCode(t, live, 0)
+	require.Contains(t, live.Stdout, "authors")
+	require.NotContains(t, live.Stdout, "declared_only")
+	requireCode(t, project.Run("schema", "diff", "--dsn", dsn), 0)
 }

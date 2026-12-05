@@ -1,0 +1,4 @@
+{
+  "description": "ClickHouse MODIFY COMMENT sets a table's comment, and CREATE TABLE ... AS source copies the source's columns, keys, constraints, indexes, projections and comment, so the copy's index can be dropped. EXCHANGE TABLES swaps the names of two tables, or of a table and a view, each keeping its definition. Each result matches the engine on 26.8.",
+  "expectedDiagnosticCount": 0
+}

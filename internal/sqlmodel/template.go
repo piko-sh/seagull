@@ -48,21 +48,31 @@ const (
 	//
 	// When Present, Children are the condition alone, the WHERE keyword preceding the
 	// segment as text. Otherwise the segment has no children and marks where a WHERE clause
-	// goes; code inserting one writes its own leading space.
+	// goes. Code inserting one writes its own leading space.
 	SegmentFilter
 
 	// SegmentOrderBy is the ORDER BY clause, its keywords and modifiers included, as
-	// Children when Present; otherwise it has no children and marks where the clause goes.
+	// Children when Present. Otherwise it has no children and marks where the clause goes.
 	SegmentOrderBy
 
 	// SegmentPagination is the LIMIT, OFFSET and FETCH clauses as written, keywords
-	// included, as Children when Present; otherwise it has no children and marks where they
+	// included, as Children when Present. Otherwise it has no children and marks where they
 	// go.
 	SegmentPagination
 
 	// SegmentValuesRow is the single row of an INSERT ... VALUES with exactly one row, from
 	// its opening parenthesis through its closing one, as Children.
 	SegmentValuesRow
+
+	// SegmentWrap wraps its child query in parentheses as a derived table.
+	//
+	// Text supplies the following alias clause, including its leading space and any column
+	// names.
+	SegmentWrap
+
+	// SegmentNativeJSON carries an optional output setting in Text. A driver reading a
+	// native JSON result writes it here, after any runtime edits and before any FORMAT.
+	SegmentNativeJSON
 )
 
 var (
@@ -77,6 +87,8 @@ var (
 		SegmentOrderBy:    "order-by",
 		SegmentPagination: "pagination",
 		SegmentValuesRow:  "values-row",
+		SegmentWrap:       "wrap",
+		SegmentNativeJSON: "native-json",
 	}
 )
 
@@ -90,10 +102,10 @@ func (kind SQLSegmentKind) String() string {
 	return enumName(kind, sqlSegmentKindNames[:], "SQLSegmentKind")
 }
 
-// SQLTemplate is a query's executable SQL as segments: text as written, and the parts
-// code generation renders per driver, which are the placeholders, slice lists, output
-// columns and the places a dynamic query edits. Rendering it in a dialect's placeholder
-// form gives driver-correct SQL; see emit_kit.Render.
+// SQLTemplate is a query's executable SQL as segments, made of text as written and the
+// parts code generation renders per driver (the placeholders, slice lists, output columns
+// and the places a dynamic query edits). Rendering it in a dialect's placeholder form
+// with emit_kit.Render gives driver-correct SQL.
 //
 // The analyser builds it from the statement's spans. Statements before the query's own
 // stay as text, and directive comment lines are left out. The zero template holds no SQL.
@@ -108,11 +120,11 @@ type SQLTemplate struct {
 
 // SQLSegment is one part of a SQLTemplate.
 //
-// Which fields it uses depends on its Kind; see the SQLSegmentKind constants. A field a
+// Which fields it uses depends on its Kind. See the SQLSegmentKind constants. A field a
 // kind does not use is zero.
 type SQLSegment struct {
 	// Text is SQL written as is for SegmentText, the item as written for SegmentStar, and
-	// the operator as written for SegmentList.
+	// the operator as written for SegmentList. For SegmentWrap it holds the alias clause.
 	Text string
 
 	// TypeText is the type a typed placeholder carries, such as UInt64, for SegmentParameter
@@ -120,7 +132,7 @@ type SQLSegment struct {
 	TypeText string
 
 	// Children holds the segments inside a SegmentColumn, SegmentFilter, SegmentOrderBy,
-	// SegmentPagination or SegmentValuesRow.
+	// SegmentPagination, SegmentValuesRow or SegmentWrap.
 	Children []SQLSegment
 
 	// Star lists the columns a SegmentStar stands for, in order.

@@ -20,63 +20,184 @@ package databasesql
 
 import (
 	"go/ast"
-	"slices"
 
 	"seagull.sh/seagull/internal/dialect"
 	"seagull.sh/seagull/internal/emit/emitkit"
 	"seagull.sh/seagull/internal/emit/internal/multirow"
 	"seagull.sh/seagull/internal/gogen"
-	"seagull.sh/seagull/internal/gogen/methods"
 	"seagull.sh/seagull/internal/sqlmodel"
 )
 
-// batchMethod builds a batch or copyfrom INSERT method that repeats VALUES rows within
-// the dialect and driver bind limits.
+const (
+	// bulkLeadNone sends a batch's rows only as multi-row INSERT statements.
+	bulkLeadNone bulkLead = iota
+
+	// bulkLeadDuckDBAppender appends a plain INSERT's rows through DuckDB's appender, as
+	// appendsThroughDuckDB says.
+	bulkLeadDuckDBAppender
+
+	// bulkLeadClickHouseBatch writes a plain INSERT's rows through clickhouse-go's batch
+	// insert, as batchesThroughClickHouse says.
+	bulkLeadClickHouseBatch
+)
+
+// bulkLead is how a driver sends every row of a batch at once when the method owns its
+// connection, before the multi-row INSERT statements a method falls back to.
+type bulkLead uint8
+
+// bulkRows is what a bulk path reads of a query's VALUES row.
+type bulkRows struct {
+	// spec says how the multi-row statements are run.
+	spec *multirow.Spec
+
+	// row is the VALUES row's template.
+	row emitkit.Row
+
+	// chunk is how many rows one multi-row statement carries.
+	chunk int
+}
+
+// bulk selects the driver's preferred INSERT path for batch and copyfrom queries.
 //
-// Queries with clauses after VALUES run once per row to preserve upsert behaviour when
-// keys repeat. When the method owns its connection, a plain INSERT on DuckDB appends its
-// rows through the appender instead, as appendsThroughDuckDB says, and one on ClickHouse
-// through clickhouse-go's batch insert, as batchesThroughClickHouse says.
+// The fallback repeats the VALUES row within the dialect and driver bind limits.
+//
+// Returns gogen.BulkStrategy which holds the paths.
+func (s *sqlDriver) bulk() gogen.BulkStrategy {
+	commands := []sqlmodel.QueryCommand{sqlmodel.QueryCommandBatch, sqlmodel.QueryCommandCopyFrom}
+	var strategy gogen.BulkStrategy
+	switch s.profile.bulkLead {
+	case bulkLeadDuckDBAppender:
+		strategy = append(strategy, gogen.BulkPath{
+			Name: "duckdb appender", Commands: commands, Statement: gogen.BulkStatementRepeatsRow,
+			Eligible: func(query *gogen.Query) bool { return s.duckDBTarget(query) != nil },
+			Method:   s.appendingMethod,
+		})
+	case bulkLeadClickHouseBatch:
+		strategy = append(strategy, gogen.BulkPath{
+			Name: "clickhouse batch insert", Commands: commands, Statement: gogen.BulkStatementRepeatsRow,
+			Eligible: func(query *gogen.Query) bool { return s.clickHouseColumns(query) != nil },
+			Method:   s.batchingMethod,
+		})
+	case bulkLeadNone:
+	}
+	return append(strategy, gogen.BulkPath{
+		Name: "multi-row insert", Commands: commands, Statement: gogen.BulkStatementRepeatsRow, Eligible: nil,
+		Method: func(query *gogen.Query) (ast.Decl, error) { return s.multiRowMethod(query, nil) },
+	})
+}
+
+// bulkRows reads a query's VALUES row for a bulk path. Queries with clauses after VALUES
+// run once per row to preserve upsert behaviour when keys repeat.
+//
+// Takes query (*gogen.Query) which is the query being generated.
+//
+// Returns bulkRows which holds the spec, the row and the chunk.
+// Returns error when the query's VALUES row cannot be repeated.
+func (s *sqlDriver) bulkRows(query *gogen.Query) (bulkRows, error) {
+	spec := &multirow.Spec{
+		Bind: func(access ast.Expr, parameter *sqlmodel.QueryParameter, name ast.Expr) ast.Expr {
+			return query.Bind(query.Binding(parameter, gogen.BindValue), access, name)
+		},
+		Columns:    s.bulkColumns,
+		Vocabulary: s.vocabulary,
+		Connection: sqlConnection,
+		Limit:      batchLimit(s.dialect, s.profile),
+		PerRow:     query.Analysed.Command == sqlmodel.QueryCommandBatch && emitkit.ClausesAfterValues(query.Analysed, &s.dialect.Lexical),
+		Lead:       nil,
+	}
+	row, err := emitkit.RowTemplateWrapped(query.Analysed, query.Renderer, query.ParameterWraps)
+	if err != nil {
+		return bulkRows{}, err
+	}
+	return bulkRows{spec: spec, row: row, chunk: chunkRows(spec.Limit, len(row.Arguments))}, nil
+}
+
+// duckDBTarget returns the table and columns a plain INSERT appends to through DuckDB's
+// appender, or nil when the query's rows cannot be appended.
+//
+// Takes query (*gogen.Query) which is the query.
+//
+// Returns *appendTarget which names the table and columns, or nil.
+func (s *sqlDriver) duckDBTarget(query *gogen.Query) *appendTarget {
+	rows, err := s.bulkRows(query)
+	if err != nil {
+		return nil
+	}
+	return s.appendsThroughDuckDB(query, &rows.row, rows.spec.PerRow)
+}
+
+// clickHouseColumns returns the parameter of each column a plain INSERT writes through
+// clickhouse-go's batch insert, or nil when the query's rows cannot be batched.
+//
+// Takes query (*gogen.Query) which is the query.
+//
+// Returns []int which holds the parameter of each column, or nil.
+func (s *sqlDriver) clickHouseColumns(query *gogen.Query) []int {
+	rows, err := s.bulkRows(query)
+	if err != nil {
+		return nil
+	}
+	return batchesThroughClickHouse(query, &rows.row, rows.spec.PerRow)
+}
+
+// appendingMethod builds a method that appends a plain INSERT's rows through DuckDB's
+// appender when it owns its connection, and runs multi-row INSERT statements otherwise.
 //
 // Takes query (*gogen.Query) which is the query being generated.
 //
 // Returns ast.Decl which is the method declaration.
 // Returns error when the query's VALUES row cannot be repeated.
-func (s *sqlDriver) batchMethod(query *gogen.Query) (ast.Decl, error) {
-	spec := &multirow.Spec{
-		Bind: func(access ast.Expr, parameter *sqlmodel.QueryParameter, name ast.Expr) ast.Expr {
-			access = methods.NonNilAccess(&s.driver().Connection, s.vocabulary, query, parameter, access)
-			access = s.profile.enums.Bound(access, query.Analysed, parameter, query.Types, s.vocabulary)
-			if name == nil {
-				return s.Bind(access, parameter, query.Imports)
-			}
-			return s.clickHouseNamed(name, access, parameter, query.Imports)
-		},
-		Vocabulary: s.vocabulary,
-		Connection: sqlConnection,
-		Limit:      batchLimit(s.dialect, s.profile),
-		PerRow:     query.Analysed.Command == sqlmodel.QueryCommandBatch && emitkit.ClausesAfterValues(query.Analysed, &s.dialect.Lexical),
-	}
-	method, err := multirow.Method(query, spec)
+func (s *sqlDriver) appendingMethod(query *gogen.Query) (ast.Decl, error) {
+	rows, err := s.bulkRows(query)
 	if err != nil {
 		return nil, err
 	}
-	row, err := emitkit.RowTemplate(query.Analysed, query.Renderer)
+	s.appendsDuckDB = true
+	target := s.appendsThroughDuckDB(query, &rows.row, rows.spec.PerRow)
+	return s.multiRowMethod(query, func() ast.Stmt { return s.appendingStatement(query, &rows.row, target, rows.chunk) })
+}
+
+// batchingMethod builds a method that writes a plain INSERT's rows through
+// clickhouse-go's batch insert when it owns its connection, and runs multi-row INSERT
+// statements otherwise.
+//
+// Takes query (*gogen.Query) which is the query being generated.
+//
+// Returns ast.Decl which is the method declaration.
+// Returns error when the query's VALUES row cannot be repeated.
+func (s *sqlDriver) batchingMethod(query *gogen.Query) (ast.Decl, error) {
+	rows, err := s.bulkRows(query)
 	if err != nil {
 		return nil, err
 	}
-	chunk := chunkRows(spec.Limit, len(row.Arguments))
-	if target := s.appendsThroughDuckDB(query, &row, spec.PerRow); target != nil {
-		s.appendsDuckDB = true
-		method.Body.List = slices.Insert(method.Body.List, 1, s.appendingStatement(query, &row, target, chunk))
-	} else if columns := s.batchesThroughClickHouse(query, &row, spec.PerRow); columns != nil {
-		s.batchesClickHouse = true
-		method.Body.List = slices.Insert(method.Body.List, 1, s.batchingStatement(query, columns, chunk))
+	s.batchesClickHouse = true
+	columns := batchesThroughClickHouse(query, &rows.row, rows.spec.PerRow)
+	return s.multiRowMethod(query, func() ast.Stmt { return s.batchingStatement(query, columns, rows.chunk) })
+}
+
+// multiRowMethod builds a method that runs multi-row INSERT statements after a lead
+// statement.
+//
+// Takes query (*gogen.Query) which is the query being generated.
+// Takes lead (func() ast.Stmt) which builds the statement the method runs first, or is
+// nil.
+//
+// Returns ast.Decl which is the method declaration.
+// Returns error when the query's VALUES row cannot be repeated.
+func (s *sqlDriver) multiRowMethod(query *gogen.Query, lead func() ast.Stmt) (ast.Decl, error) {
+	rows, err := s.bulkRows(query)
+	if err != nil {
+		return nil, err
+	}
+	rows.spec.Lead = lead
+	method, err := multirow.Method(query, rows.spec)
+	if err != nil {
+		return nil, err
 	}
 	return method, nil
 }
 
-// batchLimit returns the most arguments one multi-row batch statement binds: the
+// batchLimit returns the most arguments one multi-row batch statement binds. That is the
 // dialect's limit, lowered to the driver's own where it has one.
 //
 // Takes info (*dialect.Facts) which describes the dialect.

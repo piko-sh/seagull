@@ -25,12 +25,13 @@ import (
 	"seagull.sh/seagull/internal/dialect/ast"
 	"seagull.sh/seagull/internal/dialect/dialectkit"
 	"seagull.sh/seagull/internal/dialect/postgres/pgext"
+	"seagull.sh/seagull/internal/sqlmodel"
 )
 
 // parseAlterTableCompression parses an ALTER TABLE or ALTER MATERIALIZED VIEW statement
 // that sets timescaledb compression reloptions.
 //
-// The recognised forms are:
+// The statement takes one of these forms.
 //
 //	ALTER TABLE [IF EXISTS] [schema.]name SET (timescaledb.compress = ..., ...)
 //	ALTER MATERIALIZED VIEW [IF EXISTS] [schema.]name SET (timescaledb.compress = ..., ...)
@@ -42,10 +43,10 @@ import (
 //
 // Takes p (pgext.ParserContext) which is the parser positioned at the ALTER keyword.
 //
-// Returns *ast.CatalogueMutation which describes the compression metadata; the catalogue
+// Returns *ast.SchemaChange which describes the compression metadata, and the catalogue
 // schema is not otherwise modified.
 // Returns error when the header or reloption body fails to parse.
-func parseAlterTableCompression(p pgext.ParserContext) (*ast.CatalogueMutation, error) {
+func parseAlterTableCompression(p pgext.ParserContext) (*ast.SchemaChange, error) {
 	isMaterialized, schema, name, headerErr := parseAlterCompressionHeader(p)
 	if headerErr != nil {
 		return nil, headerErr
@@ -58,12 +59,10 @@ func parseAlterTableCompression(p pgext.ParserContext) (*ast.CatalogueMutation, 
 
 	engineSpecific := buildCompressionEngineSpecific(isMaterialized, reloptions)
 
-	return ast.NewCatalogueMutation(
-		ast.MutationAlterTableAlterColumn,
-		schema,
-		name,
-		ast.WithEngineSpecific(engineSpecific),
-	), nil
+	return ast.NewSchemaChange(&ast.RelationMetadata{
+		Relation:   sqlmodel.TableName{Schema: schema, Name: name},
+		Attributes: engineSpecific,
+	}), nil
 }
 
 // parseAlterCompressionHeader consumes the ALTER TABLE / ALTER MATERIALIZED VIEW header,
@@ -143,8 +142,8 @@ func parseAlterCompressionReloptionBody(p pgext.ParserContext, name string) (map
 // buildCompressionEngineSpecific projects the raw reloption map into the EngineSpecific
 // map shape expected by downstream consumers.
 //
-// Recognised timescaledb.* keys map to TIMESCALE_* names; unrecognised keys are preserved
-// as TIMESCALE_RELOPTION_<UPPER_KEY> entries so nothing is lost.
+// Recognised timescaledb.* keys map to TIMESCALE_* names, and unrecognised keys are
+// preserved as TIMESCALE_RELOPTION_<UPPER_KEY> entries so nothing is lost.
 //
 // Takes isMaterialized (bool) which is true for an ALTER MATERIALIZED VIEW target.
 // Takes reloptions (map[string]string) which is the raw reloption key/value map.

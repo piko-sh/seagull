@@ -20,6 +20,8 @@ package fuzzschema
 
 import (
 	"slices"
+
+	"seagull.sh/seagull/internal/testkit/engineprofile"
 )
 
 const (
@@ -154,7 +156,7 @@ func (state *history) newColumn(table *relation, family string, nullable, withDe
 	family = state.usableFamily(family)
 	added := &column{name: table.freeColumn(columnPool, start), family: family, enum: "", nullable: nullable,
 		hasDefault: withDefault && defaultable(family), generated: false}
-	if state.engine == engineClickHouse && family == FamilyArray {
+	if state.engine == engineprofile.ClickHouse && family == FamilyArray {
 		added.nullable = false
 	}
 	var prelude []string
@@ -179,14 +181,14 @@ func (state *history) newColumn(table *relation, family string, nullable, withDe
 //
 // Returns bool which is true when a rename applies.
 func (state *history) renameableColumn(table *relation, member *column) bool {
-	viewsFollow := state.engine == enginePostgres || state.engine == engineTimescale
+	viewsFollow := state.engine == engineprofile.Postgres || state.engine == engineprofile.TimescaleDB
 	if (state.viewed(table, member.name) && !viewsFollow) || state.locked(table) {
 		return false
 	}
 	if !table.keyed(member.name) {
 		return true
 	}
-	return state.engine != engineDuckDB && state.engine != engineClickHouse && state.allowed(featureRenameKeyed)
+	return state.engine != engineprofile.DuckDB && state.engine != engineprofile.ClickHouse && state.allowed(featureRenameKeyed)
 }
 
 // foreignColumn reports whether a foreign key of the table uses a column.
@@ -235,7 +237,7 @@ func (state *history) modify(target *column, keepDefault bool) string {
 // Returns bool which is false for a defaulted ClickHouse column while its finding is
 // open.
 func (state *history) modifiable(member *column) bool {
-	if state.engine != engineClickHouse || !member.hasDefault {
+	if state.engine != engineprofile.ClickHouse || !member.hasDefault {
 		return true
 	}
 	return state.allowed(featureModifyDefaulted)
@@ -258,8 +260,7 @@ func operationAddColumn(state *history, chosen choice) []string {
 	}
 	usable := families(state.engine)
 	added, statements := state.newColumn(target, usable[chosen.variant%len(usable)], chosen.flag(flagNullable), chosen.flag(flagDefault), chosen.column)
-	if state.engine == engineSQLite && !added.nullable && !added.hasDefault {
-
+	if state.engine == engineprofile.SQLite && !added.nullable && !added.hasDefault {
 		added.hasDefault = defaultable(added.family)
 		added.nullable = !added.hasDefault
 	}
@@ -267,8 +268,7 @@ func operationAddColumn(state *history, chosen choice) []string {
 		added.nullable = true
 	}
 	declared := *added
-	if state.engine == engineDuckDB {
-
+	if state.engine == engineprofile.DuckDB {
 		declared.nullable = true
 	}
 	clause := alterTable + qualified(target) + addColumn + definition(state.engine, &declared, false)
@@ -297,7 +297,7 @@ func operationAddColumn(state *history, chosen choice) []string {
 // Returns []string which holds the statement, or nil when no column can be dropped.
 func operationDropColumn(state *history, chosen choice) []string {
 	candidates := state.columns(func(table *relation, member *column) bool {
-		if state.locked(table) || (state.engine == engineDuckDB && table.indexedAfter(member.name)) {
+		if state.locked(table) || (state.engine == engineprofile.DuckDB && table.indexedAfter(member.name)) {
 			return false
 		}
 		return len(table.columns) > 2 && !table.keyed(member.name) && !state.viewed(table, member.name)
@@ -373,17 +373,17 @@ func operationAlterType(state *history, chosen choice) []string {
 	prefix := alterTable + qualified(target.table)
 	native := nativeType(state.engine, target.column)
 	switch {
-	case isMySQLFamily(state.engine):
+	case engineprofile.InFamily(state.engine, engineprofile.MySQL):
 		if !chosen.flag(0) {
 			target.column.nullable = true
 		}
 		return []string{prefix + modifyColumn + target.column.name + space + state.modify(target.column, chosen.flag(0))}
-	case state.engine == engineClickHouse:
+	case state.engine == engineprofile.ClickHouse:
 		if target.column.hasDefault {
 			state.cover(featureModifyDefaulted)
 		}
 		return []string{prefix + modifyColumn + target.column.name + space + columnType(state.engine, target.column)}
-	case state.engine == engineDuckDB:
+	case state.engine == engineprofile.DuckDB:
 		return []string{prefix + alterColumn + target.column.name + " TYPE " + native}
 	default:
 		return []string{prefix + alterColumn + target.column.name + " TYPE " + native + " USING " + target.column.name + "::" + native}
@@ -411,7 +411,7 @@ func operationDefault(state *history, chosen choice) []string {
 	if target.column.hasDefault && !chosen.flag(0) {
 		target.column.hasDefault = false
 		state.cover(featureDropDefault)
-		if state.engine == engineClickHouse {
+		if state.engine == engineprofile.ClickHouse {
 			return []string{prefix + modifyColumn + target.column.name + " REMOVE DEFAULT"}
 		}
 		return []string{prefix + alterColumn + target.column.name + " DROP DEFAULT"}
@@ -419,7 +419,7 @@ func operationDefault(state *history, chosen choice) []string {
 	target.column.hasDefault = true
 	state.cover(featureSetDefault)
 	literal := defaultLiteral(state.engine, target.column.family)
-	if state.engine == engineClickHouse {
+	if state.engine == engineprofile.ClickHouse {
 		return []string{prefix + modifyColumn + target.column.name + " DEFAULT " + literal}
 	}
 	return []string{prefix + alterColumn + target.column.name + " SET DEFAULT " + literal}
@@ -433,11 +433,14 @@ func operationDefault(state *history, chosen choice) []string {
 // Returns []string which holds the statement, or nil when no column can change.
 func operationNullability(state *history, chosen choice) []string {
 	candidates := state.columns(func(table *relation, member *column) bool {
-		if member.generated || slices.Contains(table.primaryKey, member.name) || (state.engine == engineClickHouse && member.family == FamilyArray) ||
+		if member.generated || slices.Contains(table.primaryKey, member.name) || (state.engine == engineprofile.ClickHouse && member.family == FamilyArray) ||
 			state.locked(table) || !state.modifiable(member) {
 			return false
 		}
-		if isMySQLFamily(state.engine) && table.foreignColumn(member.name) {
+		if engineprofile.InFamily(state.engine, engineprofile.MySQL) && table.foreignColumn(member.name) {
+			return false
+		}
+		if state.engine == engineprofile.ClickHouse && member.nullable && !member.hasDefault && !defaultable(member.family) {
 			return false
 		}
 		return state.allowed(map[bool]string{true: featureSetNotNull, false: featureDropNotNull}[member.nullable])
@@ -451,16 +454,30 @@ func operationNullability(state *history, chosen choice) []string {
 	state.cover(map[bool]string{true: featureDropNotNull, false: featureSetNotNull}[target.column.nullable])
 	prefix := alterTable + qualified(target.table)
 	switch {
-	case isMySQLFamily(state.engine):
+	case engineprofile.InFamily(state.engine, engineprofile.MySQL):
 		return []string{prefix + modifyColumn + target.column.name + space + state.modify(target.column, chosen.flag(0))}
-	case state.engine == engineClickHouse:
+	case state.engine == engineprofile.ClickHouse:
 		if target.column.hasDefault {
 			state.cover(featureModifyDefaulted)
 		}
-		return []string{prefix + modifyColumn + target.column.name + space + columnType(state.engine, target.column)}
+		return []string{prefix + modifyColumn + target.column.name + space + columnType(state.engine, target.column) + state.nullReplacement(target.column)}
 	default:
 		return []string{prefix + alterColumn + target.column.name + clause}
 	}
+}
+
+// nullReplacement spells the DEFAULT ClickHouse needs, from 25.12, to make a Nullable
+// column non-Nullable when the column has none, and records it.
+//
+// Takes target (*column) which holds the column's new nullability.
+//
+// Returns string which is the DEFAULT clause, or empty when none is needed.
+func (state *history) nullReplacement(target *column) string {
+	if target.nullable || target.hasDefault {
+		return ""
+	}
+	target.hasDefault = true
+	return " DEFAULT " + defaultLiteral(state.engine, target.family)
 }
 
 // operationGenerated adds a generated column computed from id.
@@ -482,7 +499,7 @@ func operationGenerated(state *history, chosen choice) []string {
 	target := candidates[chosen.table%len(candidates)]
 	added := generatedColumn(state.engine, target.freeColumn(generatedPool, chosen.column))
 
-	stored := chosen.flag(0) && state.engine != engineSQLite
+	stored := chosen.flag(0) && state.engine != engineprofile.SQLite
 	target.columns = append(target.columns, added)
 	state.cover(featureAddGenerated)
 	return []string{alterTable + qualified(target) + addColumn + definition(state.engine, added, stored)}

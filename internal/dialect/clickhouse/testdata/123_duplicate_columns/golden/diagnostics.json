@@ -5,6 +5,7 @@
     "Filename": "001_schema.up.sql",
     "Line": 1,
     "Message": "column a is declared more than once in table dup",
+    "Origin": "migration",
     "Severity": "error"
   }
 ]

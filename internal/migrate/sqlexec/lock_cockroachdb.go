@@ -52,19 +52,19 @@ const (
 // through, the database and schema included, until it ends, and a schema change that
 // bumps a descriptor's version waits for the leases on the old version. A lock
 // transaction that named its table would therefore block, for the whole run, every
-// migration that changes the database or schema descriptor: CREATE FUNCTION, CREATE
-// SCHEMA, GRANT ... ON SCHEMA, ALTER DEFAULT PRIVILEGES and the like. So the lock
+// migration that changes the database or schema descriptor, such as CREATE FUNCTION,
+// CREATE SCHEMA, GRANT ... ON SCHEMA, ALTER DEFAULT PRIVILEGES and the like. So the lock
 // resolves the table's descriptor ID in a short transaction of its own first, and the
 // lock transaction refers to the table by that ID alone.
 //
-// It locks the same row as the PostgreSQL table lock, so processes running an earlier
-// release, which lock the row by name, still exclude it and are excluded by it. Like the
+// It locks the same row as the PostgreSQL table lock, so a runner that locks the row by
+// name through the PostgreSQL backend excludes it and is excluded by it. Like the
 // PostgreSQL table lock, its transaction turns off idle_in_transaction_session_timeout.
 type cockroachDBTableLock struct {
 	// idSQL resolves the lock table's descriptor ID on the pinned session.
 	idSQL string
 
-	// base holds the lock table, its CREATE and INSERT, and the label; its Release commits
+	// base holds the lock table, its CREATE and INSERT, and the label. Its Release commits
 	// the lock transaction.
 	base tableLock
 }
@@ -153,7 +153,7 @@ func (lock *cockroachDBTableLock) acquire(ctx context.Context, database *sql.DB,
 // Takes names (Names) which names the lock tables and their constraints.
 //
 // Returns lockPair which holds the two locks.
-func cockroachDBTableLocks(names Names, _ bool) lockPair {
+func cockroachDBTableLocks(names Names) lockPair {
 	return lockPair{
 		migration: newCockroachDBTableLock(names.MigrationLock, names.MigrationLockConstraint, "migration table"),
 		seed:      newCockroachDBTableLock(names.SeedLock, names.SeedLockConstraint, "seed table"),

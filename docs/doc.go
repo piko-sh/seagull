@@ -20,6 +20,6 @@
 // straight from the module, pinned to the same version as the code it describes.
 //
 // The Markdown files are the source of truth. Each carries frontmatter with title,
-// description, section and order fields; relative links between pages use the .md
+// description, section and order fields. Relative links between pages use the .md
 // filename so they work both on GitHub and on the website.
 package docs

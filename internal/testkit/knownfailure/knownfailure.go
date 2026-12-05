@@ -30,8 +30,8 @@ const (
 	Separator = "/"
 )
 
-// Outcome is the result of one check for one subject: the problems found, or why the
-// check does not apply.
+// Outcome is the result of one check for one subject, either the problems found or why
+// the check does not apply.
 type Outcome struct {
 	// NotApplicable, when set, says why the check does not apply.
 	NotApplicable string
@@ -68,8 +68,8 @@ type Verdict struct {
 // Table is one kit's known failures and the names its keys may use.
 type Table struct {
 	// Failures maps each key to why the check fails. A key that is a check's name covers
-	// every subject the kit drives; a subject's name, Separator and a check's name covers
-	// that subject alone.
+	// every subject the kit drives, while a subject's name, Separator and a check's name
+	// covers that subject alone.
 	Failures map[string]string
 
 	// Field names the map in messages, such as Suite.KnownFailures.
@@ -82,12 +82,13 @@ type Table struct {
 	Checks []string
 
 	// Subjects lists the names of the subjects the kit drives. A kit that drives one subject
-	// leaves it empty: its keys are check names, and each names that subject alone.
+	// leaves it empty, in which case its keys are check names and each names that subject
+	// alone.
 	Subjects []string
 }
 
-// Problems reports what makes the table unusable: a key that names no check of the kit or
-// no subject it drives, and an entry that gives no reason.
+// Problems reports what makes the table unusable. That is a key that names no check of
+// the kit or no subject it drives, and an entry that gives no reason.
 //
 // Returns []string which describes each problem, sorted.
 func (table *Table) Problems() []string {
@@ -107,11 +108,11 @@ func (table *Table) Problems() []string {
 	return problems
 }
 
-// Lookup returns the table's record of a check for one subject: the entry naming the
-// subject alone when there is one, and otherwise the entry covering every subject.
+// Lookup returns the table's record of a check for one subject. That is the entry naming
+// the subject alone when there is one, and otherwise the entry covering every subject.
 //
-// Takes subject (string) which names the subject; a kit that drives one subject may pass
-// an empty name.
+// Takes subject (string) which names the subject, and a kit that drives one subject may
+// pass an empty name.
 // Takes check (string) which names the check.
 //
 // Returns Record which says whether the check is known to fail and why.
@@ -130,7 +131,7 @@ func (table *Table) Lookup(subject, check string) Record {
 // Judge decides what a subtest reports for a check's outcome.
 //
 // A check that does not apply is skipped, unless the subject alone is recorded as failing
-// it. An ordinary check fails on its problems. A known failure must still fail: it is
+// it. An ordinary check fails on its problems. A known failure must still fail. It is
 // reported once it passes, and its problems are otherwise only logged.
 //
 // Takes check (string) which names the check.

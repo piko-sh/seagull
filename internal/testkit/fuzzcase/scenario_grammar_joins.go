@@ -25,6 +25,9 @@ import (
 )
 
 const (
+	// queryGrammarCatalogueOverride names a non-null catalogue column on the padded side.
+	queryGrammarCatalogueOverride = "join/catalogue-override"
+
 	// queryGrammarItems names the three-column fixture table.
 	queryGrammarItems = "fuzz_items"
 
@@ -260,6 +263,12 @@ func queryGrammarJoinQuery(engine string, relation *queryGrammarRelation, featur
 //
 // Returns queryGrammarQuery which projects both relations.
 func queryGrammarOuterJoinQuery(engine string, choices queryGrammarChoices) queryGrammarQuery {
+	if choices.pick(queryGrammarChoiceCount, 2) == 1 {
+		offset := choices.pick(queryGrammarChoice3, queryGrammarOffsetCount)
+		join := queryGrammarJoin(queryGrammarLeaf(0, queryGrammarAliasA, 0), queryGrammarLeft, queryGrammarLeaf(1, queryGrammarAliasB, 0),
+			queryGrammarJoinOn(queryGrammarAliasB, queryGrammarAliasA, offset))
+		return queryGrammarJoinQuery(engine, join, []string{queryGrammarJoinPrefix + queryGrammarLeft, queryGrammarCatalogueOverride})
+	}
 	kinds := queryGrammarSupportedOf(engine, queryGrammarJoinPrefix, queryGrammarJoinKinds)
 	kind := kinds[choices.pick(1, len(kinds))]
 	offset := choices.pick(queryGrammarChoice3, queryGrammarOffsetCount)
@@ -323,8 +332,9 @@ func queryGrammarCrossJoinQuery(engine string, choices queryGrammarChoices) quer
 // queryGrammarLateralQuery joins each row to a derived table that reads it.
 //
 // An aggregate without GROUP BY returns one row, so neither a cross nor a left lateral
-// join pads its count. A LIMIT 1 derived table may return no row, so a left lateral join
-// pads it and a cross lateral join drops the outer row.
+// join on TRUE pads its count. A conditional left join can still discard that row. A
+// LIMIT 1 derived table may return no row, so a left lateral join pads it and a cross
+// lateral join drops the outer row.
 //
 // Takes choices (queryGrammarChoices) which selects the join form and comparison.
 //
@@ -348,7 +358,13 @@ func queryGrammarLateralQuery(choices queryGrammarChoices) queryGrammarQuery {
 	join := " CROSS JOIN LATERAL " + derived
 	switch {
 	case left:
-		join = " LEFT JOIN LATERAL " + derived + " ON TRUE"
+		condition := "TRUE"
+		if aggregate && choices.pick(queryGrammarChoiceCount, 2) == 1 {
+			condition = "l.total > a.id"
+			columns[2].nullable = true
+			features = append(features, queryGrammarConditionalLateral)
+		}
+		join = " LEFT JOIN LATERAL " + derived + " ON " + condition
 		features = append(features, "lateral/left")
 	case form == queryGrammarLateralComma:
 		join = ", LATERAL " + derived

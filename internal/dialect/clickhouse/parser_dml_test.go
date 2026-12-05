@@ -221,11 +221,12 @@ func TestDML_SelectInWrappedSubqueryDoesNotMisparse(t *testing.T) {
 	assert.Equal(t, "users", analysis.FromTables[0].Name)
 }
 
-func TestDML_SelectPrewhereSetsHasWhereClause(t *testing.T) {
+func TestDML_SelectPrewhereRecordsItsCondition(t *testing.T) {
 	t.Parallel()
 
-	analysis := analyse(t, "SELECT id FROM users PREWHERE active")
-	assert.True(t, analysis.HasWhereClause, "PREWHERE-only queries should still set HasWhereClause for count rewriting")
+	sql := "SELECT id FROM users PREWHERE active"
+	analysis := analyse(t, sql)
+	assert.Equal(t, []string{"WHERE: column active"}, clauseExpressionsOf(sql, analysis))
 }
 
 func TestDML_SelectRecursiveCTEFlag(t *testing.T) {
@@ -254,7 +255,6 @@ func TestDML_SelectWhereWithCurlyParameter(t *testing.T) {
 	assert.Equal(t, 1, reference.Number)
 	require.NotNil(t, reference.CastType)
 	assert.Equal(t, sqlmodel.TypeCategoryInteger, reference.CastType.Category)
-	assert.True(t, analysis.HasWhereClause)
 }
 
 func TestDML_UnrecognisedParameterTypeTagRecordsDiagnostic(t *testing.T) {
@@ -422,7 +422,6 @@ func TestDML_PrewhereAccepted(t *testing.T) {
 	analysis := analyse(t, "SELECT id FROM users PREWHERE active = 1 WHERE id > 0")
 	require.Len(t, analysis.FromTables, 1)
 	assert.Equal(t, "users", analysis.FromTables[0].Name)
-	assert.True(t, analysis.HasWhereClause, "PREWHERE + WHERE should set HasWhereClause")
 }
 
 func TestDML_FinalModifierAccepted(t *testing.T) {
@@ -431,7 +430,6 @@ func TestDML_FinalModifierAccepted(t *testing.T) {
 	analysis := analyse(t, "SELECT id FROM users FINAL WHERE id = 1")
 	require.Len(t, analysis.FromTables, 1)
 	assert.Equal(t, "users", analysis.FromTables[0].Name)
-	assert.True(t, analysis.HasWhereClause)
 }
 
 func TestDML_SampleAccepted(t *testing.T) {
@@ -440,7 +438,6 @@ func TestDML_SampleAccepted(t *testing.T) {
 	analysis := analyse(t, "SELECT id FROM users SAMPLE 0.1 WHERE id = 1")
 	require.Len(t, analysis.FromTables, 1)
 	assert.Equal(t, "users", analysis.FromTables[0].Name)
-	assert.True(t, analysis.HasWhereClause)
 }
 
 func TestDML_ArrayJoinAccepted(t *testing.T) {
@@ -670,54 +667,24 @@ func TestDML_LimitWithFillBoundariesCaptured(t *testing.T) {
 	assert.Equal(t, "2", detailOf(analysis).limitFillStep)
 }
 
-func TestDML_OrderByCapturesDirectionAndNulls(t *testing.T) {
+func TestDML_OrderByReadsDirectionAndNulls(t *testing.T) {
 	t.Parallel()
 
-	analysis := analyse(t, "SELECT id FROM users ORDER BY created_at DESC NULLS LAST, name ASC NULLS FIRST")
-	require.Len(t, analysis.OrderByColumns, 2)
-	assert.Equal(t, "created_at", analysis.OrderByColumns[0].Expression)
-	assert.Equal(t, ast.OrderDirectionDesc, analysis.OrderByColumns[0].Direction)
-	assert.Equal(t, ast.OrderNullsLast, analysis.OrderByColumns[0].Nulls)
-	assert.Equal(t, "name", analysis.OrderByColumns[1].Expression)
-	assert.Equal(t, ast.OrderDirectionAsc, analysis.OrderByColumns[1].Direction)
-	assert.Equal(t, ast.OrderNullsFirst, analysis.OrderByColumns[1].Nulls)
+	sql := "SELECT id FROM users ORDER BY created_at DESC NULLS LAST, name ASC NULLS FIRST"
+	analysis := analyse(t, sql)
+	assert.Equal(t, []string{"ORDER BY: column created_at", "ORDER BY: column name"}, clauseExpressionsOf(sql, analysis))
 }
 
 func TestDML_OrderByAcceptsCollation(t *testing.T) {
 	t.Parallel()
 
 	testCases := []struct {
-		name       string
-		sql        string
-		expression string
-		direction  ast.OrderDirection
-		nulls      ast.OrderNullsPlacement
-		fill       bool
+		name string
+		sql  string
 	}{
-		{
-			name:       "a collation after the expression",
-			sql:        "SELECT id FROM users ORDER BY name COLLATE 'en', id",
-			expression: "name",
-			direction:  ast.OrderDirectionUnspecified,
-			nulls:      ast.OrderNullsUnspecified,
-			fill:       false,
-		},
-		{
-			name:       "a collation after the direction and nulls placement",
-			sql:        "SELECT id FROM users ORDER BY name DESC NULLS FIRST COLLATE 'tr', id LIMIT 3",
-			expression: "name",
-			direction:  ast.OrderDirectionDesc,
-			nulls:      ast.OrderNullsFirst,
-			fill:       false,
-		},
-		{
-			name:       "a collation before WITH FILL",
-			sql:        "SELECT id FROM users ORDER BY name ASC COLLATE 'de' WITH FILL, id",
-			expression: "name",
-			direction:  ast.OrderDirectionAsc,
-			nulls:      ast.OrderNullsUnspecified,
-			fill:       true,
-		},
+		{name: "a collation after the expression", sql: "SELECT id FROM users ORDER BY name COLLATE 'en', id"},
+		{name: "a collation after the direction and nulls placement", sql: "SELECT id FROM users ORDER BY name DESC NULLS FIRST COLLATE 'tr', id LIMIT 3"},
+		{name: "a collation before WITH FILL", sql: "SELECT id FROM users ORDER BY name ASC COLLATE 'de' WITH FILL, id"},
 	}
 
 	for _, testCase := range testCases {
@@ -725,13 +692,7 @@ func TestDML_OrderByAcceptsCollation(t *testing.T) {
 			t.Parallel()
 
 			analysis := analyse(t, testCase.sql)
-			require.Len(t, analysis.OrderByColumns, 2)
-			column := analysis.OrderByColumns[0]
-			assert.Equal(t, testCase.expression, column.Expression)
-			assert.Equal(t, testCase.direction, column.Direction)
-			assert.Equal(t, testCase.nulls, column.Nulls)
-			assert.Equal(t, testCase.fill, column.HasFill)
-			assert.Equal(t, "id", analysis.OrderByColumns[1].Expression)
+			assert.Equal(t, []string{"ORDER BY: column name", "ORDER BY: column id"}, clauseExpressionsOf(testCase.sql, analysis))
 		})
 	}
 }
@@ -760,28 +721,12 @@ func TestDML_OrderByRefusesAMalformedCollation(t *testing.T) {
 	}
 }
 
-func TestDML_OrderByCapturesFillSettings(t *testing.T) {
+func TestDML_OrderByReadsFillSettings(t *testing.T) {
 	t.Parallel()
 
-	analysis := analyse(t, "SELECT id FROM events ORDER BY ts WITH FILL FROM 0 TO 10 STEP 1")
-	require.Len(t, analysis.OrderByColumns, 1)
-	column := analysis.OrderByColumns[0]
-	assert.Equal(t, "ts", column.Expression)
-	assert.True(t, column.HasFill)
-	assert.Equal(t, "0", column.FillFrom)
-	assert.Equal(t, "10", column.FillTo)
-	assert.Equal(t, "1", column.FillStep)
-}
-
-func TestDML_OrderByEmptyDefaults(t *testing.T) {
-	t.Parallel()
-
-	analysis := analyse(t, "SELECT id FROM events ORDER BY ts")
-	require.Len(t, analysis.OrderByColumns, 1)
-	column := analysis.OrderByColumns[0]
-	assert.Equal(t, ast.OrderDirectionUnspecified, column.Direction)
-	assert.Equal(t, ast.OrderNullsUnspecified, column.Nulls)
-	assert.False(t, column.HasFill)
+	sql := "SELECT id FROM events ORDER BY ts WITH FILL FROM 0 TO 10 STEP 1"
+	analysis := analyse(t, sql)
+	assert.Equal(t, []string{"ORDER BY: column ts"}, clauseExpressionsOf(sql, analysis))
 }
 
 func TestDML_ArrayJoinAcceptsLiteralArraySource(t *testing.T) {
@@ -913,7 +858,7 @@ func TestNestedSubqueriesStillCountTowardsTheDepthCap(t *testing.T) {
 	t.Parallel()
 
 	const nesting = 20
-	engine := New(WithMaxParseDepth(nesting / 2))
+	engine := New(Options.WithMaxParseDepth(nesting / 2))
 	sql := strings.Repeat("SELECT * FROM (", nesting) + "SELECT 1" + strings.Repeat(") AS t", nesting)
 	statements, err := engine.ParseStatements(t.Context(), sql)
 	require.NoError(t, err)
@@ -938,7 +883,7 @@ func TestOverDeepProjectionExpressionsAreReported(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
 
-			engine := New(WithMaxParseDepth(nesting / 2))
+			engine := New(Options.WithMaxParseDepth(nesting / 2))
 			statements, err := engine.ParseStatements(t.Context(), testCase.sql)
 			require.NoError(t, err)
 			require.Len(t, statements, 1)
@@ -954,7 +899,7 @@ func TestOverDeepProjectionExpressionsAreReported(t *testing.T) {
 func TestShallowExpressionsWithinTheCapAreAccepted(t *testing.T) {
 	t.Parallel()
 
-	engine := New(WithMaxParseDepth(64))
+	engine := New(Options.WithMaxParseDepth(64))
 	statements, err := engine.ParseStatements(t.Context(), "SELECT ((((1)))) AS x, NOT NOT 1 AS y, - - 1 AS z FROM t")
 	require.NoError(t, err)
 	require.Len(t, statements, 1)
@@ -1039,8 +984,13 @@ func TestArrayLiteralsInOrderByStayOneItem(t *testing.T) {
 	t.Parallel()
 
 	analysis := analyse(t, "SELECT id FROM t ORDER BY [id, 1] DESC, id")
-	require.Len(t, analysis.OrderByColumns, 2)
-	require.Equal(t, ast.OrderDirectionDesc, analysis.OrderByColumns[0].Direction)
+	orderKeys := 0
+	for _, clauseExpression := range analysis.ClauseExpressions {
+		if clauseExpression.Clause == ast.ClauseOrderBy {
+			orderKeys++
+		}
+	}
+	require.Equal(t, 2, orderKeys)
 }
 
 func TestHeredocIsAStringHoldingNoParameters(t *testing.T) {
@@ -1127,18 +1077,56 @@ func TestAColumnOfACTEBodysDerivedTableIsNoElement(t *testing.T) {
 	require.Equal(t, "id", column.ColumnName)
 }
 
-func TestUntupleInASelectListIsRefused(t *testing.T) {
+func TestUntupleInASelectListIsOneItemTheAnalysisSpreads(t *testing.T) {
 	t.Parallel()
 
-	for _, sql := range []string{
-		"SELECT untuple(point) FROM events",
-		"SELECT id, untuple(point) AS p FROM events",
-		"SELECT untuple(CAST((1, 'a'), 'Tuple(x UInt8, y String)'))",
-	} {
-		t.Run(sql, func(t *testing.T) {
+	testCases := []struct {
+		name      string
+		sql       string
+		wantAlias string
+	}{
+		{name: "an unaliased tuple column", sql: "SELECT untuple(point) FROM events", wantAlias: ""},
+		{name: "an aliased tuple column", sql: "SELECT untuple(point) AS p FROM events", wantAlias: "p"},
+		{name: "a cast tuple", sql: "SELECT untuple(CAST((1, 'a'), 'Tuple(x UInt8, y String)'))", wantAlias: ""},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
 
-			require.ErrorContains(t, analyseError(t, sql), "untuple")
+			analysis := analyse(t, testCase.sql)
+			require.Len(t, analysis.OutputColumns, 1)
+			tuple, spreads := New().SpreadArgument(analysis.OutputColumns[0].Expression)
+			require.True(t, spreads, "untuple spreads its tuple")
+			require.NotNil(t, tuple)
+			require.Equal(t, testCase.wantAlias, analysis.OutputColumns[0].Name)
+		})
+	}
+}
+
+func TestUntupleNamesItsColumnsAsClickHouseDoes(t *testing.T) {
+	t.Parallel()
+
+	integer := sqlmodel.SQLType{Category: sqlmodel.TypeCategoryInteger, EngineName: "Int64"}
+	named := sqlmodel.SQLType{Category: sqlmodel.TypeCategoryStruct, EngineName: "Tuple",
+		StructFields: []sqlmodel.StructField{{Name: "a", SQLType: integer}, {Name: "b", SQLType: integer}}}
+	unnamed := sqlmodel.SQLType{Category: sqlmodel.TypeCategoryStruct, EngineName: "Tuple",
+		StructFields: []sqlmodel.StructField{{Name: "_1", SQLType: integer, Positional: true}, {Name: "_2", SQLType: integer, Positional: true}}}
+	testCases := []struct {
+		name  string
+		alias string
+		tuple sqlmodel.SQLType
+		want  []string
+	}{
+		{name: "named elements under an alias", alias: "p", tuple: named, want: []string{"p.a", "p.b"}},
+		{name: "unnamed elements under an alias", alias: "p", tuple: unnamed, want: []string{"p.1", "p.2"}},
+		{name: "named elements without an alias", alias: "", tuple: named, want: []string{"a", "b"}},
+		{name: "unnamed elements without an alias", alias: "", tuple: unnamed, want: []string{"_1", "_2"}},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			require.Equal(t, testCase.want, New().SpreadNames(testCase.alias, testCase.tuple))
 		})
 	}
 }

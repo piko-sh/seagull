@@ -19,89 +19,175 @@
 package gogen
 
 import (
+	"context"
+	"errors"
 	"go/ast"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 	"piko.sh/goastutil"
 
+	"seagull.sh/seagull/internal/emit"
 	"seagull.sh/seagull/internal/gogen/goast"
 	"seagull.sh/seagull/internal/sqlmodel"
 )
 
-type envelopeBinder struct{}
-
-func (envelopeBinder) Bind(access ast.Expr, _ *sqlmodel.QueryParameter, _ *goast.ImportTracker) ast.Expr {
-	return goastutil.CallExpr(goastutil.CachedIdent("envelope"), access)
+func envelopeRule(name string, sites BindSite, applies func(*sqlmodel.QueryParameter) bool) BindRule {
+	return BindRule{
+		Name:    name,
+		Sites:   sites,
+		Applies: applies,
+		Wrap: func(access ast.Expr, _ *sqlmodel.QueryParameter, _ BindTarget) ast.Expr {
+			return goastutil.CallExpr(goastutil.CachedIdent(name), access)
+		},
+	}
 }
 
-type positionalEnvelopeBinder struct {
-	envelopeBinder
+func everyParameter(*sqlmodel.QueryParameter) bool { return true }
+
+func fixedReader(reading ColumnReading) Capabilities {
+	return Capabilities{Reading: func(sqlmodel.SQLType) ColumnReading { return reading }}
 }
 
-func (positionalEnvelopeBinder) BindPositional(access ast.Expr, _ *sqlmodel.QueryParameter) ast.Expr {
-	return goastutil.CallExpr(goastutil.CachedIdent("positional"), access)
-}
-
-type fixedReader struct {
-	reading ColumnReading
-}
-
-func (reader fixedReader) ColumnReading(sqlmodel.SQLType) ColumnReading {
-	return reader.reading
-}
-
-func emissionWith(driver *Driver, queries ...*sqlmodel.AnalysedQuery) *Emission {
+func emissionWith(driver *Driver, queries ...*sqlmodel.AnalysedQuery) *PackagePlan {
 	request := testRequest()
 	request.Queries = queries
-	return NewEmission(request, driver)
+	return mustPlan(request, driver)
 }
 
-func TestEmissionBindsAParameterThroughTheDriversEnvelope(t *testing.T) {
+func mustPlan(request *emit.Request, driver *Driver) *PackagePlan {
+	plan, err := NewPackagePlan(context.Background(), request, driver)
+	if err != nil {
+		panic(err)
+	}
+	return plan
+}
+
+func TestPlanSelectsConversionsBeforeFilesAndKeepsTheirImportTrackersIndependent(t *testing.T) {
+	t.Parallel()
+	calls := 0
+	match := func(*sqlmodel.QueryParameter) bool { calls++; return true }
+	query := lookupQuery()
+	request := testRequest()
+	request.Dialect = renderingInfo(dollarForm, dollarForm)
+	request.Queries = []*sqlmodel.AnalysedQuery{query}
+	plan, err := NewPackagePlan(t.Context(), request, &Driver{Binds: BindRules{envelopeRule("wrap", BindValue|BindElement|BindPositional, match)}})
+	require.NoError(t, err)
+	plannedCalls := calls
+	require.Positive(t, plannedCalls)
+	for range 2 {
+		tracker := goast.NewImportTracker()
+		file, err := plan.Query(query, tracker)
+		require.NoError(t, err)
+		require.Same(t, tracker, file.Imports)
+		require.Equal(t, "wrap", file.Binding(&query.Parameters[0], BindElement).Envelope.Name)
+		require.Equal(t, "wrap", file.ArgumentBinding(&file.Rendered, 0).Envelope.Name)
+		_, err = plan.ColumnReads(query)
+		require.NoError(t, err)
+	}
+	require.Equal(t, plannedCalls, calls)
+}
+
+func TestCancelledPlanRetainsItsCauseEvenWithoutQueries(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithCancelCause(t.Context())
+	cause := errors.New("cancel package plan")
+	cancel(cause)
+	_, err := NewPackagePlan(ctx, testRequest(), &Driver{})
+	require.ErrorIs(t, err, cause)
+}
+
+func TestQueryBindsAParameterThroughTheFirstMatchingRule(t *testing.T) {
 	t.Parallel()
 
-	parameter := &sqlmodel.QueryParameter{Name: "id", Number: 1}
+	slices := func(parameter *sqlmodel.QueryParameter) bool { return parameter.IsSlice }
 	testCases := []struct {
-		binder     ParameterBinder
 		name       string
+		rules      BindRules
+		parameter  sqlmodel.QueryParameter
 		bound      string
 		positional string
+		element    string
 	}{
-		{name: "a driver binding values as they are", binder: nil, bound: "id", positional: "id"},
-		{name: "a driver with an envelope", binder: envelopeBinder{}, bound: "envelope(id)", positional: "id"},
-		{name: "a driver with a positional envelope", binder: positionalEnvelopeBinder{}, bound: "envelope(id)", positional: "positional(id)"},
+		{name: "a driver binding values as they are", rules: nil, parameter: sqlmodel.QueryParameter{Name: "id"},
+			bound: "id", positional: "id", element: "id"},
+		{name: "a driver with an envelope", rules: BindRules{envelopeRule("envelope", BindValue, everyParameter)},
+			parameter: sqlmodel.QueryParameter{Name: "id"}, bound: "envelope(id)", positional: "id", element: "id"},
+		{name: "a driver with a positional envelope", rules: BindRules{
+			envelopeRule("envelope", BindValue, everyParameter), envelopeRule("positional", BindPositional, everyParameter),
+		}, parameter: sqlmodel.QueryParameter{Name: "id"}, bound: "envelope(id)", positional: "positional(id)", element: "id"},
+		{name: "an earlier rule winning", rules: BindRules{
+			envelopeRule("first", BindValue|BindElement, slices), envelopeRule("second", BindValue|BindElement, everyParameter),
+		}, parameter: sqlmodel.QueryParameter{Name: "ids", IsSlice: true}, bound: "first(id)", positional: "id", element: "first(id)"},
+		{name: "a later rule taking what the earlier one leaves", rules: BindRules{
+			envelopeRule("first", BindValue, slices), envelopeRule("second", BindValue, everyParameter),
+		}, parameter: sqlmodel.QueryParameter{Name: "id"}, bound: "second(id)", positional: "id", element: "id"},
 	}
 
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
 
-			emission := emissionWith(&Driver{Binder: testCase.binder})
-
-			require.Equal(t, testCase.bound, renderExpression(t, emission.Bind(goastutil.CachedIdent("id"), parameter, goast.NewImportTracker())))
-			require.Equal(t, testCase.positional, renderExpression(t, emission.BindPositional(goastutil.CachedIdent("id"), parameter)))
+			emission := emissionWith(&Driver{Binds: testCase.rules})
+			query := &Query{
+				Analysed: &sqlmodel.AnalysedQuery{Parameters: []sqlmodel.QueryParameter{testCase.parameter}},
+				Imports:  goast.NewImportTracker(),
+				binder:   &emission.queryBinder,
+			}
+			query.bindings = query.planBindings(make(map[string]bool))
+			parameter := &query.Analysed.Parameters[0]
+			for site, want := range map[BindSite]string{BindValue: testCase.bound, BindPositional: testCase.positional, BindElement: testCase.element} {
+				bound := query.Bind(query.Binding(parameter, site), goastutil.CachedIdent("id"), nil)
+				require.Equal(t, want, renderExpression(t, bound), "site %d", site)
+			}
 		})
 	}
+}
+
+func TestBindRulesUsesTheEnvelopeAParameterBindsThrough(t *testing.T) {
+	t.Parallel()
+
+	rules := BindRules{
+		envelopeRule("lists", BindElement, func(parameter *sqlmodel.QueryParameter) bool { return parameter.IsSlice }),
+		envelopeRule("values", BindValue, everyParameter),
+	}
+	scalar := &sqlmodel.AnalysedQuery{Parameters: []sqlmodel.QueryParameter{{Name: "id"}}}
+	slice := &sqlmodel.AnalysedQuery{Parameters: []sqlmodel.QueryParameter{{Name: "ids", IsSlice: true}}}
+
+	for _, q := range []*sqlmodel.AnalysedQuery{scalar, slice} {
+		q.Template = sqlmodel.SQLTemplate{Segments: []sqlmodel.SQLSegment{textSegment("SELECT 1")}}
+	}
+	scalar.Name, slice.Name = "Scalar", "List"
+	request := testRequest()
+	request.Dialect = renderingInfo(dollarForm, dollarForm)
+	request.Queries = []*sqlmodel.AnalysedQuery{scalar}
+	plan := mustPlan(request, &Driver{Binds: rules})
+	require.True(t, plan.UsesBinding("values"))
+	require.False(t, plan.UsesBinding("lists"))
+	request.Queries = append(request.Queries, slice)
+	plan = mustPlan(request, &Driver{Binds: rules})
+	require.True(t, plan.UsesBinding("lists"))
+	require.False(t, plan.UsesBinding("absent"))
 }
 
 func TestEmissionReadsAColumnAsTheDriversReaderSays(t *testing.T) {
 	t.Parallel()
 
 	testCases := []struct {
-		reader ColumnReader
+		reader Capabilities
 		name   string
 		want   ColumnReading
 	}{
-		{name: "a driver with no reader", reader: nil, want: ColumnReadAsIs},
-		{name: "a driver reading JSON", reader: fixedReader{reading: ColumnReadAsJSON}, want: ColumnReadAsJSON},
-		{name: "a driver converting", reader: fixedReader{reading: ColumnReadConverted}, want: ColumnReadConverted},
+		{name: "a driver with no reader", reader: Capabilities{}, want: ColumnReadAsIs},
+		{name: "a driver reading JSON", reader: fixedReader(ColumnReadAsJSON), want: ColumnReadAsJSON},
+		{name: "a driver converting", reader: fixedReader(ColumnReadConverted), want: ColumnReadConverted},
 	}
 
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
 
-			emission := emissionWith(&Driver{Reader: testCase.reader})
+			emission := emissionWith(&Driver{Capabilities: testCase.reader})
 
 			require.Equal(t, testCase.want, emission.Reading(sqlmodel.SQLType{Category: sqlmodel.TypeCategoryText}))
 		})
@@ -131,13 +217,17 @@ func TestEmissionRunsAReadOnlyQueryOnTheReaderAndAnyOtherOnTheWriter(t *testing.
 	}
 }
 
-func TestEmissionNamingPlansAQueryAddedAfterItStarted(t *testing.T) {
+func TestPackageNamesBelongToTheOriginalQuerySet(t *testing.T) {
 	t.Parallel()
 
 	first := &sqlmodel.AnalysedQuery{Name: "GetBoat", Filename: "boats.sql", Command: sqlmodel.QueryCommandExec}
 	added := &sqlmodel.AnalysedQuery{Name: "ListBoats", Filename: "boats.sql", Command: sqlmodel.QueryCommandExec}
 	foreign := &sqlmodel.AnalysedQuery{Name: "Elsewhere", Filename: "other.sql", Command: sqlmodel.QueryCommandExec}
-	emission := emissionWith(&Driver{}, first)
+	first.Template = sqlmodel.SQLTemplate{Segments: []sqlmodel.SQLSegment{textSegment("SELECT 1")}}
+	request := testRequest()
+	request.Queries = []*sqlmodel.AnalysedQuery{first}
+	request.Dialect = renderingInfo(dollarForm, dollarForm)
+	emission := mustPlan(request, &Driver{})
 
 	testCases := []struct {
 		query *sqlmodel.AnalysedQuery
@@ -145,10 +235,11 @@ func TestEmissionNamingPlansAQueryAddedAfterItStarted(t *testing.T) {
 		want  string
 	}{
 		{name: "a query the plan names", query: first, want: "GetBoat"},
-		{name: "a query added to the request since", query: added, want: "ListBoats"},
+		{name: "a query added to the request since", query: added, want: ""},
 		{name: "a query the request does not hold", query: foreign, want: ""},
 	}
-	emission.Request.Queries = append(emission.Request.Queries, added)
+	request.Queries = append(request.Queries, added)
+	require.Len(t, emission.Request.Queries, 1)
 
 	for _, testCase := range testCases {
 		naming := emission.Naming(testCase.query)
@@ -161,34 +252,23 @@ func TestEmissionNamingPlansAQueryAddedAfterItStarted(t *testing.T) {
 	}
 }
 
-func TestEmissionRecordsTheDeclarationsTheirReferencesAndTheirFilesImports(t *testing.T) {
+func TestScalarCastRequiresAPureConversion(t *testing.T) {
 	t.Parallel()
-
-	testCases := []struct {
-		emission *Emission
-		name     string
+	cast := BindRule{Name: "int64"}
+	for _, tc := range []struct {
+		b    ParameterBinding
+		want string
 	}{
-		{name: "an emission that started", emission: emissionWith(&Driver{})},
-		{name: "an emission with nothing recorded yet", emission: &Emission{}},
+		{ParameterBinding{}, ""},
+		{ParameterBinding{Envelope: &cast}, "int64"},
+		{ParameterBinding{Envelope: &cast, NonNil: true}, ""},
+		{ParameterBinding{Envelope: &cast, Enums: true}, ""},
+		{ParameterBinding{Envelope: &cast, ArrayText: true}, ""},
+		{ParameterBinding{Envelope: &cast, JSONList: true}, ""},
+	} {
+		require.Equal(t, tc.want, tc.b.ScalarCast())
 	}
 
-	for _, testCase := range testCases {
-		t.Run(testCase.name, func(t *testing.T) {
-			t.Parallel()
-
-			tracker := goast.NewImportTracker()
-			tracker.AddImport("database/sql")
-			declaration := &ast.FuncDecl{
-				Name: goastutil.CachedIdent("GetBoat"),
-				Type: &ast.FuncType{Params: &ast.FieldList{}},
-				Body: goastutil.BlockStmt(goastutil.ExprStmt(goastutil.CallExpr(goastutil.CachedIdent("sglSplice")))),
-			}
-
-			testCase.emission.RecordDeclarations([]ast.Decl{declaration}, tracker)
-
-			require.Equal(t, []ast.Decl{declaration}, testCase.emission.Declarations)
-			require.Contains(t, testCase.emission.Referenced, "sglSplice")
-			require.Equal(t, "database/sql", testCase.emission.Qualifiers["sql"])
-		})
-	}
+	callback := envelopeRule("int64", BindValue, everyParameter)
+	require.Empty(t, (ParameterBinding{Envelope: &callback}).ScalarCast())
 }

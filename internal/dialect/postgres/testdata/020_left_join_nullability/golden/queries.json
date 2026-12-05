@@ -7,6 +7,13 @@
     "OutputColumns": [
       {
         "Name": "dept_name",
+        "Origin": {
+          "Column": "name",
+          "Table": {
+            "Name": "departments",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -18,6 +25,13 @@
       {
         "Name": "employee_name",
         "Nullable": true,
+        "Origin": {
+          "Column": "name",
+          "Table": {
+            "Name": "employees",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"

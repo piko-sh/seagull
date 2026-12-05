@@ -28,6 +28,7 @@ import (
 
 	"seagull.sh/seagull/internal/dialect/ast"
 	"seagull.sh/seagull/internal/dialect/postgres/pgext"
+	"seagull.sh/seagull/internal/sqlmodel"
 )
 
 func TestApplyDDLReportsSyntaxErrorsWithoutPanicking(t *testing.T) {
@@ -179,8 +180,8 @@ func TestApplyDDLStillRunsPostParseHooksForUnhandledStatements(t *testing.T) {
 	t.Parallel()
 
 	hookCalls := 0
-	engine := New(WithMaxTokensPerStatement(1), WithPostParseHook(
-		func(_ pgext.ParserContext, _ statementKind, _ *ast.CatalogueMutation) error {
+	engine := New(Options.WithMaxTokensPerStatement(1), WithPostParseHook(
+		func(_ pgext.ParserContext, _ statementKind, _ *ast.SchemaChange) error {
 			hookCalls++
 			return nil
 		},
@@ -188,7 +189,7 @@ func TestApplyDDLStillRunsPostParseHooksForUnhandledStatements(t *testing.T) {
 	statements, err := engine.ParseStatements(t.Context(), "INSERT INTO t VALUES (1, 2, 3)")
 	require.NoError(t, err)
 
-	mutation, err := engine.ApplyDDL(t.Context(), statements[0])
+	mutation, err := engine.ApplyDDL(t.Context(), nil, statements[0])
 
 	require.NoError(t, err)
 	assert.Nil(t, mutation)
@@ -343,13 +344,36 @@ func TestADatabaseQualifierNamesTheSchemaQualifiedObject(t *testing.T) {
 			engine := New()
 			statements, err := engine.ParseStatements(t.Context(), testCase.sql)
 			require.NoError(t, err)
-			mutation, err := engine.ApplyDDL(t.Context(), statements[0])
+			mutation, err := engine.ApplyDDL(t.Context(), nil, statements[0])
 			require.NoError(t, err)
 			require.NotNil(t, mutation)
-			require.Equal(t, testCase.wantKind, mutation.Kind)
-			require.Equal(t, testCase.wantSchema, mutation.SchemaName)
-			require.Equal(t, testCase.wantName, mutation.TableName)
-			require.Equal(t, testCase.wantColumn, mutation.ColumnName)
+			require.Equal(t, testCase.wantKind, mutation.Kind())
+			if rename, ok := mutation.Op.(*ast.RenameColumn); ok {
+				require.Equal(t, testCase.wantSchema, rename.Table.Schema)
+				require.Equal(t, testCase.wantName, rename.Table.Name)
+				require.Equal(t, testCase.wantColumn, rename.From)
+				return
+			}
+			var target sqlmodel.TableName
+			var column string
+			switch op := mutation.Op.(type) {
+			case *ast.CreateTable:
+				target = op.Table
+			case *ast.AddColumn:
+				target = op.Table
+			case *ast.MoveRelation:
+				target = op.Table
+			case *ast.CreateView:
+				target = op.View
+			case *ast.DropTable:
+				target = op.Relation
+			case *ast.Comment:
+				target, column = op.Object, op.Column
+			default:
+				t.Fatalf("unexpected operation %T", op)
+			}
+			require.Equal(t, sqlmodel.TableName{Schema: testCase.wantSchema, Name: testCase.wantName}, target)
+			require.Equal(t, testCase.wantColumn, column)
 		})
 	}
 }
@@ -364,18 +388,18 @@ func TestADatabaseQualifierNamesTheSchemaQualifiedSequenceTypeAndFunction(t *tes
 		"CREATE INDEX items_name ON app.public.items (name);\n"+
 		"CREATE TABLE app.public.orders (item_id int REFERENCES app.public.items (id));")
 	require.NoError(t, err)
-	mutations := make([]*ast.CatalogueMutation, 0, len(statements))
+	mutations := make([]*ast.SchemaChange, 0, len(statements))
 	for _, statement := range statements {
-		mutation, applyError := engine.ApplyDDL(t.Context(), statement)
+		mutation, applyError := engine.ApplyDDL(t.Context(), nil, statement)
 		require.NoError(t, applyError)
 		mutations = append(mutations, mutation)
 	}
 
-	require.Equal(t, []string{"public", "counter"}, []string{mutations[0].SchemaName, mutations[0].SequenceName})
-	require.Equal(t, []string{"public", "mood"}, []string{mutations[1].SchemaName, mutations[1].EnumName})
-	require.Equal(t, []string{"public", "answer"}, []string{mutations[2].Function.Schema, mutations[2].Function.Name})
-	require.Equal(t, []string{"public", "items"}, []string{mutations[3].SchemaName, mutations[3].TableName})
-	require.Equal(t, []string{"public", "orders"}, []string{mutations[4].SchemaName, mutations[4].TableName})
+	require.Equal(t, []string{"public", "counter"}, []string{mutations[0].Op.(*ast.CreateSequence).Sequence.Schema, mutations[0].Op.(*ast.CreateSequence).Sequence.Name})
+	require.Equal(t, []string{"public", "mood"}, []string{mutations[1].Op.(*ast.CreateEnum).Type.Schema, mutations[1].Op.(*ast.CreateEnum).Type.Name})
+	require.Equal(t, []string{"public", "answer"}, []string{mutations[2].Op.(*ast.CreateFunction).Function.Schema, mutations[2].Op.(*ast.CreateFunction).Function.Name})
+	require.Equal(t, []string{"public", "items"}, []string{mutations[3].Op.(*ast.CreateIndex).Table.Schema, mutations[3].Op.(*ast.CreateIndex).Table.Name})
+	require.Equal(t, []string{"public", "orders"}, []string{mutations[4].CreatedTable().Table.Schema, mutations[4].CreatedTable().Table.Name})
 }
 
 func TestParseStatements_Classification(t *testing.T) {
@@ -527,4 +551,25 @@ func TestParseStatements_SyntaxErrors(t *testing.T) {
 			assert.Error(t, err, "expected a tokenisation error")
 		})
 	}
+}
+
+func TestNestedParsersShareTheStatementConfig(t *testing.T) {
+	t.Parallel()
+
+	root := newParser(nil)
+	root.parameterCount = 2
+	child := root.newChildParser(nil)
+	nested := child.newChildParser(nil)
+	assert.Same(t, root.statementConfig, nested.statementConfig)
+	assert.Same(t, root.statementState, nested.statementState)
+	child.Position++
+	assert.Zero(t, root.Position)
+	assert.Equal(t, root.parameterCount, nested.parameterCount)
+	nested.parameterCount++
+	assert.Equal(t, 2, root.parameterCount)
+	*nested.rowLocked = true
+	assert.True(t, *root.rowLocked)
+	assert.Same(t, root.syntax, nested.syntax)
+	nested.syntax = new(syntaxState)
+	assert.NotSame(t, root.syntax, nested.syntax)
 }

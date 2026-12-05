@@ -26,6 +26,7 @@ import (
 
 	"seagull.sh/seagull/internal/dialect/ast"
 	"seagull.sh/seagull/internal/dialect/timescaledb"
+	"seagull.sh/seagull/internal/testkit"
 )
 
 func TestRefreshContinuousAggregate_Call(t *testing.T) {
@@ -36,15 +37,16 @@ func TestRefreshContinuousAggregate_Call(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, statements, 1)
 
-	mutation, err := engine.ApplyDDL(t.Context(), statements[0])
+	mutation, err := engine.ApplyDDL(t.Context(), nil, statements[0])
 	require.NoError(t, err)
 	require.NotNil(t, mutation)
-	assert.Equal(t, ast.MutationAlterTableAlterColumn, mutation.Kind)
-	assert.Equal(t, "hourly_temps", mutation.TableName)
-	assert.Equal(t, "hourly_temps", mutation.EngineSpecific["TIMESCALE_REFRESH_CONTINUOUS_AGGREGATE_TARGET"])
-	assert.Equal(t, "'2020-01-01'", mutation.EngineSpecific["TIMESCALE_REFRESH_WINDOW_START"])
-	assert.Equal(t, "'2021-01-01'", mutation.EngineSpecific["TIMESCALE_REFRESH_WINDOW_END"])
-	assert.Equal(t, "refresh_continuous_aggregate", mutation.EngineSpecific["TIMESCALE_POLICY_OP"])
+	assert.Equal(t, ast.MutationAlterTableAlterColumn, mutation.Kind())
+	metadata := testkit.RequireType[*ast.RelationMetadata](t, mutation.Op)
+	assert.Equal(t, "hourly_temps", metadata.Relation.Name)
+	assert.Equal(t, "hourly_temps", metadata.Attributes["TIMESCALE_REFRESH_CONTINUOUS_AGGREGATE_TARGET"])
+	assert.Equal(t, "'2020-01-01'", metadata.Attributes["TIMESCALE_REFRESH_WINDOW_START"])
+	assert.Equal(t, "'2021-01-01'", metadata.Attributes["TIMESCALE_REFRESH_WINDOW_END"])
+	assert.Equal(t, "refresh_continuous_aggregate", metadata.Attributes["TIMESCALE_POLICY_OP"])
 }
 
 func TestRefreshContinuousAggregate_NullWindow(t *testing.T) {
@@ -54,11 +56,12 @@ func TestRefreshContinuousAggregate_NullWindow(t *testing.T) {
 	statements, err := engine.ParseStatements(t.Context(), `CALL refresh_continuous_aggregate('hourly_temps', NULL, NULL)`)
 	require.NoError(t, err)
 
-	mutation, err := engine.ApplyDDL(t.Context(), statements[0])
+	mutation, err := engine.ApplyDDL(t.Context(), nil, statements[0])
 	require.NoError(t, err)
 	require.NotNil(t, mutation)
-	assert.Equal(t, "NULL", mutation.EngineSpecific["TIMESCALE_REFRESH_WINDOW_START"])
-	assert.Equal(t, "NULL", mutation.EngineSpecific["TIMESCALE_REFRESH_WINDOW_END"])
+	metadata := testkit.RequireType[*ast.RelationMetadata](t, mutation.Op)
+	assert.Equal(t, "NULL", metadata.Attributes["TIMESCALE_REFRESH_WINDOW_START"])
+	assert.Equal(t, "NULL", metadata.Attributes["TIMESCALE_REFRESH_WINDOW_END"])
 }
 
 func TestRefreshContinuousAggregate_DoesNotClaimBareCall(t *testing.T) {

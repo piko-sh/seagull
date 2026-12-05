@@ -44,7 +44,7 @@ type statementScan struct {
 	// tokens holds the significant tokens.
 	tokens []sqllex.Token
 
-	// depths holds each token's parenthesis depth; a parenthesis has the depth outside it.
+	// depths holds each token's parenthesis depth. A parenthesis has the depth outside it.
 	depths []int
 }
 
@@ -68,8 +68,8 @@ func (scan statementScan) inListPlaceholders() []int {
 	return counts
 }
 
-// clauses returns the positions of a clause keyword outside parentheses: a word, or two
-// words in a row such as ORDER BY.
+// clauses returns the positions of a clause keyword outside parentheses, where a keyword
+// is a word, or two words in a row such as ORDER BY.
 //
 // Takes words (...string) which are the keyword's words.
 //
@@ -309,9 +309,9 @@ func countPlaceholders(scan statementScan, info *dialect.Info) placeholderCount 
 	return count
 }
 
-// argumentProblems reports how a statement's arguments fail to match its placeholders: a
-// placeholder in another form, mixed forms, numbers that skip, more or fewer arguments
-// than the placeholders bind, and a named placeholder no argument is named for.
+// argumentProblems reports how a statement's arguments fail to match its placeholders,
+// such as a placeholder in another form, mixed forms, numbers that skip, more or fewer
+// arguments than the placeholders bind, and a named placeholder no argument is named for.
 //
 // Takes statement (laneStatement) which is the statement the driver received.
 // Takes info (*dialect.Info) which describes the dialect.

@@ -24,11 +24,11 @@ import (
 
 // Cursor walks a token stream for a hand-written parser.
 //
-// It knows only two of the dialect's kinds: WordKind, the kind keywords are matched
-// against, and EndKind, the kind of the end-of-input token. Keyword matching ignores case
-// and never matches a delimited identifier, so a column named "order" stays a column. The
-// fields are exported so a parser that embeds a Cursor can save and restore Position to
-// backtrack, or index Tokens directly.
+// It knows only two of the dialect's kinds. These are WordKind, the kind keywords are
+// matched against, and EndKind, the kind of the end-of-input token. Keyword matching
+// ignores case and never matches a delimited identifier, so a column named "order" stays
+// a column. The fields are exported so a parser that embeds a Cursor can save and restore
+// Position to backtrack, or index Tokens directly.
 type Cursor[K comparable] struct {
 	// WordKind is the kind of bare words, which keyword matching applies to.
 	WordKind K
@@ -43,7 +43,7 @@ type Cursor[K comparable] struct {
 	// over a statement share one budget, as WalkGuard describes. Nil disables interruption.
 	Interrupt func() error
 
-	// Tokens is the token stream being walked. It may end in an EndKind token; positions
+	// Tokens is the token stream being walked. It may end in an EndKind token, and positions
 	// past the last token read as end of input either way.
 	Tokens []Token[K]
 
@@ -80,8 +80,8 @@ func (c *Cursor[K]) Peek() Token[K] {
 // PeekAt returns the token offset places after the current one without consuming
 // anything.
 //
-// Takes offset (int) which is the distance from the current token; 0 is the current token
-// and a negative offset looks back.
+// Takes offset (int) which is the distance from the current token, where 0 is the current
+// token and a negative offset looks back.
 //
 // Returns Token[K] which is the token at that place, or an end-of-input token when it
 // lies outside the stream.
@@ -162,6 +162,54 @@ func (c *Cursor[K]) ExpectKeyword(keywords ...string) (Token[K], error) {
 	return Token[K]{}, NewParseError(c.Current(), "expected "+describeKeywords(keywords))
 }
 
+// MatchIfExists consumes an optional IF EXISTS clause. Every engine that has the clause
+// refuses IF without EXISTS, so a lone IF is an error rather than a skipped word.
+//
+// Returns bool which is true when the clause was present.
+// Returns error which is a *ParseError when IF is not followed by EXISTS.
+func (c *Cursor[K]) MatchIfExists() (bool, error) {
+	if !c.MatchKeyword("IF") {
+		return false, nil
+	}
+	if _, err := c.ExpectKeyword("EXISTS"); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+// MatchIfNotExists consumes an optional IF NOT EXISTS clause, refusing IF or IF NOT
+// without the rest, as every engine that has the clause does.
+//
+// Returns bool which is true when the clause was present.
+// Returns error which is a *ParseError when IF is not followed by NOT EXISTS.
+func (c *Cursor[K]) MatchIfNotExists() (bool, error) {
+	if !c.MatchKeyword("IF") {
+		return false, nil
+	}
+	if _, err := c.ExpectKeyword("NOT"); err != nil {
+		return false, err
+	}
+	if _, err := c.ExpectKeyword("EXISTS"); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+// RequireStatementEnd reports a ParseError when tokens other than closing terminators
+// remain after a statement a handler has read, so a clause the handler does not know
+// fails the statement instead of being dropped, as DROP TABLE t bogus would drop t.
+//
+// Takes terminator (K) which is the kind of the statement terminator, such as a
+// semicolon, which may close the statement any number of times.
+//
+// Returns error which is a *ParseError naming the first unread token, or nil at the end.
+func (c *Cursor[K]) RequireStatementEnd(terminator K) error {
+	for !c.AtEnd() && c.Current().Kind == terminator {
+		c.Position++
+	}
+	return c.RequireEnd()
+}
+
 // RequireEnd reports a ParseError when tokens remain, so an analyser that has parsed a
 // complete statement rejects anything after it rather than silently dropping it.
 //
@@ -185,7 +233,7 @@ func (c *Cursor[K]) endToken() Token[K] {
 	return Token[K]{Kind: c.EndKind, Value: "", Raw: "", Start: offset, End: offset, Quoted: false}
 }
 
-// describeKeywords renders a keyword list for a message: "keyword SELECT" for one and
+// describeKeywords renders a keyword list for a message, as "keyword SELECT" for one and
 // "one of SELECT, WITH" for several.
 //
 // Takes keywords ([]string) which are the expected keywords.
@@ -200,4 +248,57 @@ func describeKeywords(keywords []string) string {
 		return "keyword " + upper[0]
 	}
 	return "one of " + strings.Join(upper, ", ")
+}
+
+// GroupFollowedByKeyword looks past the group beginning at the current token. The cursor
+// stays on the opening parenthesis.
+//
+// Takes open (K) which is the opening parenthesis kind.
+// Takes right (K) which is the closing parenthesis kind.
+// Takes keyword (string) which must follow the group.
+//
+// Returns bool which reports whether the group is complete and followed by keyword.
+func (c *Cursor[K]) GroupFollowedByKeyword(open, right K, keyword string) bool {
+	if c.Current().Kind != open {
+		return false
+	}
+	depth := 0
+	for i := c.Position; i < len(c.Tokens); i++ {
+		switch c.Tokens[i].Kind {
+		case open:
+			depth++
+		case right:
+			depth--
+			if depth == 0 {
+				return i+1 < len(c.Tokens) && c.Tokens[i+1].IsKeyword(c.WordKind, keyword)
+			}
+		}
+	}
+	return false
+}
+
+// SkipArgumentDefault consumes a default value up to a comma or closing parenthesis at
+// the current nesting level. The delimiter belongs to the enclosing argument list.
+//
+// Takes open (K) which is the opening parenthesis kind.
+// Takes right (K) which is the closing parenthesis kind.
+// Takes comma (K) which separates arguments in this dialect.
+func (c *Cursor[K]) SkipArgumentDefault(open, right, comma K) {
+	depth := 0
+	for !c.AtEnd() {
+		switch c.Current().Kind {
+		case open:
+			depth++
+		case right:
+			if depth == 0 {
+				return
+			}
+			depth--
+		case comma:
+			if depth == 0 {
+				return
+			}
+		}
+		c.Advance()
+	}
 }

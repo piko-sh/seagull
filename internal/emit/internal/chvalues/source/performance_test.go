@@ -43,7 +43,7 @@ func BenchmarkClickHouseShapedValues(b *testing.B) {
 	}
 }
 
-var clickHouseTextSink string
+var clickHouseTextSink sglClickHouseVerbatim
 
 func BenchmarkClickHouseMap(b *testing.B) {
 	shape, err := sglClickHouseParseShape("{q:n}")

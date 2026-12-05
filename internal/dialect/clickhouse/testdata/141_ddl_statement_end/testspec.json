@@ -1,0 +1,4 @@
+{
+  "description": "The clauses ClickHouse takes in a DDL statement are read to the statement's end: a MergeTree's PARTITION BY, ORDER BY, TTL, SETTINGS and COMMENT, a skipping index's TYPE and GRANULARITY, a view's closing COMMENT and DROP ... NO DELAY.",
+  "expectedDiagnosticCount": 0
+}

@@ -19,23 +19,18 @@
 package pgx
 
 import (
-	"embed"
 	"go/ast"
 
 	"piko.sh/goastutil"
 
-	"seagull.sh/seagull/internal/emit"
 	"seagull.sh/seagull/internal/emit/emitkit"
 	"seagull.sh/seagull/internal/gogen"
-	"seagull.sh/seagull/internal/gogen/goast"
 	"seagull.sh/seagull/internal/gogen/helpers"
+	"seagull.sh/seagull/internal/gomodel"
 	"seagull.sh/seagull/internal/sqlmodel"
 )
 
 const (
-	// driverValueHelperFile is the generated file holding the binary-parameter wrapper.
-	driverValueHelperFile = "driver_values.go"
-
 	// suffixDriverBinary is the helper-prefix suffix of the binary-parameter wrapper type.
 	suffixDriverBinary = "DriverBinary"
 
@@ -46,71 +41,60 @@ const (
 	nullMethodsSource = "null_pgx.go"
 )
 
-// sources holds the sources of the helpers the emitter adds to a generated package.
-//
-//go:embed internal/source/driver_values.go internal/source/null_pgx.go
-var sources embed.FS
-
-// preparedSources caches immutable parsed helper templates for this emitter.
-var preparedSources = helpers.NewSources(sources, "internal/source")
-
 // pgxBinder adapts parameters that pgx would otherwise bind incorrectly. Binary
 // parameters with overridden Go types use sglDriverBinary to send their marshalled bytes
 // instead of their driver.Valuer text.
 type pgxBinder struct {
 	// types maps the request's SQL types.
-	types sqlmodel.GoTypeResolver
+	types gomodel.GoTypeResolver
 
 	// vocabulary names the generated helpers of the request.
 	vocabulary gogen.Vocabulary
 }
 
-var (
-	_ gogen.ParameterBinder = pgxBinder{}
-
-	_ gogen.HelperProvider = pgxBinder{}
-)
-
-// Bind returns the expression that binds a parameter: wrapped in the generated
-// sglDriverBinary for a binary parameter whose Go type an override chose, and the access
-// as it is otherwise.
-//
-// Takes access (ast.Expr) which reads the parameter's value.
-// Takes parameter (*sqlmodel.QueryParameter) which is the parameter.
-//
-// Returns ast.Expr which binds the parameter.
-func (binder pgxBinder) Bind(access ast.Expr, parameter *sqlmodel.QueryParameter, _ *goast.ImportTracker) ast.Expr {
-	if !bindsAsDriverBinary(parameter, binder.types) {
-		return access
-	}
-	return &ast.CompositeLit{
-		Type: goastutil.CachedIdent(binder.vocabulary.Helper(suffixDriverBinary)),
-		Elts: []ast.Expr{&ast.KeyValueExpr{Key: goastutil.CachedIdent(identWrappedValue), Value: access}},
-	}
-}
+var _ gogen.HelperProvider = pgxBinder{}
 
 // Helpers returns driver_values.go when a query of the request binds a parameter through
 // the generated sglDriverBinary, and nothing otherwise.
 //
-// Takes request (*emit.Request) which is the request being emitted. Helpers does not
-// change it.
+// Takes emission (*gogen.PackagePlan) which holds the planned query reads and binds.
 //
-// Returns []sqlmodel.GeneratedFile which holds the helper file, or none.
+// Returns []gomodel.GeneratedFile which holds the helper file, or none.
 // Returns error when the helper cannot be rendered.
-func (binder pgxBinder) Helpers(request *emit.Request) ([]sqlmodel.GeneratedFile, error) {
-	if !anyParameterBindsAsDriverBinary(request.Queries, binder.types) {
+func (pgxBinder) Helpers(emission *gogen.PackagePlan, _ *gogen.LookupTables, _ map[string]struct{}) ([]gomodel.GeneratedFile, error) {
+	request := emission.Request
+	if !emission.UsesBinding(suffixDriverBinary) {
 		return nil, nil
 	}
-	file, err := preparedSources.File(driverValueHelperFile, driverValueHelperFile, binder.vocabulary, &helpers.Data{
-		Flags:   nil,
-		Values:  nil,
-		Renames: nil,
-		Package: request.Package,
-	})
+	wrappers := helpers.DriverValues{
+		Float32: nil, NativeBinary: true, Binary: true, Unsigned: false, Values: false, Text: false,
+		Documents: false, Decimals: false,
+	}
+	file, err := wrappers.File(emission.Vocabulary, request.Package)
 	if err != nil {
 		return nil, err
 	}
-	return []sqlmodel.GeneratedFile{file}, nil
+	return []gomodel.GeneratedFile{file}, nil
+}
+
+// rules returns pgx's binding table. It wraps a binary parameter whose Go type an
+// override chose in the generated sglDriverBinary, and binds every other value as it is.
+//
+// Returns gogen.BindRules which holds the table.
+func (binder pgxBinder) rules() gogen.BindRules {
+	return gogen.BindRules{{
+		Name:  suffixDriverBinary,
+		Sites: gogen.BindValue,
+		Applies: func(parameter *sqlmodel.QueryParameter) bool {
+			return bindsAsDriverBinary(parameter, binder.types)
+		},
+		Wrap: func(access ast.Expr, _ *sqlmodel.QueryParameter, _ gogen.BindTarget) ast.Expr {
+			return &ast.CompositeLit{
+				Type: goastutil.CachedIdent(binder.vocabulary.Helper(suffixDriverBinary)),
+				Elts: []ast.Expr{&ast.KeyValueExpr{Key: goastutil.CachedIdent(identWrappedValue), Value: access}},
+			}
+		},
+	}}
 }
 
 // renderNullMethods renders the file of the pgx scanner methods of the generated Null
@@ -120,10 +104,10 @@ func (binder pgxBinder) Helpers(request *emit.Request) ([]sqlmodel.GeneratedFile
 // Takes packageName (string) which is the generated package's name.
 // Takes vocabulary (helpers.Vocabulary) which names the package's helpers.
 //
-// Returns sqlmodel.GeneratedFile which is the file.
+// Returns gomodel.GeneratedFile which is the file.
 // Returns error when the file cannot be rendered.
-func renderNullMethods(packageName string, vocabulary helpers.Vocabulary) (sqlmodel.GeneratedFile, error) {
-	return preparedSources.File(vocabulary.Helper(emitkit.NullPgxFileSuffix), nullMethodsSource, vocabulary, &helpers.Data{
+func renderNullMethods(packageName string, vocabulary helpers.Vocabulary) (gomodel.GeneratedFile, error) {
+	return emitkit.PGXSources.File(vocabulary.Helper(emitkit.NullPgxFileSuffix), nullMethodsSource, vocabulary, &helpers.Data{
 		Flags:   nil,
 		Values:  nil,
 		Renames: nil,
@@ -136,31 +120,13 @@ func renderNullMethods(packageName string, vocabulary helpers.Vocabulary) (sqlmo
 // binds as the bytes the value marshals itself to.
 //
 // Takes parameter (*sqlmodel.QueryParameter) which is the parameter.
-// Takes types (sqlmodel.GoTypeResolver) which maps the request's SQL types.
+// Takes types (gomodel.GoTypeResolver) which maps the request's SQL types.
 //
 // Returns bool which is true when the parameter is wrapped.
-func bindsAsDriverBinary(parameter *sqlmodel.QueryParameter, types sqlmodel.GoTypeResolver) bool {
+func bindsAsDriverBinary(parameter *sqlmodel.QueryParameter, types gomodel.GoTypeResolver) bool {
 	if parameter.IsSlice || parameter.SQLType.Category != sqlmodel.TypeCategoryBinary {
 		return false
 	}
-	return gogen.OverrideChosen(types, parameter.GoTypeOverride, parameter.SQLType) &&
-		!gogen.PredeclaredGoType(gogen.ChosenGoType(types, parameter.GoTypeOverride, parameter.SQLType, parameter.Nullable))
-}
-
-// anyParameterBindsAsDriverBinary reports whether any query binds a parameter through the
-// generated sglDriverBinary, so the package needs it.
-//
-// Takes queries ([]*sqlmodel.AnalysedQuery) which are the queries.
-// Takes types (sqlmodel.GoTypeResolver) which maps the request's SQL types.
-//
-// Returns bool which is true when some parameter is wrapped.
-func anyParameterBindsAsDriverBinary(queries []*sqlmodel.AnalysedQuery, types sqlmodel.GoTypeResolver) bool {
-	for _, query := range queries {
-		for index := range query.Parameters {
-			if bindsAsDriverBinary(&query.Parameters[index], types) {
-				return true
-			}
-		}
-	}
-	return false
+	return gogen.OverrideChosen(types, gomodel.ParameterOverride(types, parameter), parameter.SQLType) &&
+		!gogen.PredeclaredGoType(gogen.ChosenGoType(types, gomodel.ParameterOverride(types, parameter), parameter.SQLType, parameter.Nullable))
 }

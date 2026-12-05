@@ -25,6 +25,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"seagull.sh/seagull/internal/emit/emittest/internal/stubs/pgx"
+	"seagull.sh/seagull/internal/emit/emittest/internal/stubs/pgx/pgtype"
 )
 
 type mood string
@@ -166,4 +167,22 @@ func TestRecorderPassesContainersOfPlainStrings(t *testing.T) {
 	require.ErrorIs(t, connection.QueryRow(ctx, "SELECT maybes, labels FROM items").Scan(&pointers, &labels), pgx.ErrNoRows)
 
 	require.Len(t, Take(), 5)
+}
+
+func TestCopyRecordsTheValuesAtTheTimeTheDriverConsumesThem(t *testing.T) {
+	Take()
+	var slot pgtype.Int8
+	args := []any{&slot}
+	source := pgx.CopyFromSlice(3, func(i int) ([]any, error) {
+		slot = pgtype.Int8{Int64: int64(i + 1), Valid: i != 2}
+		return args, nil
+	})
+	count, err := Connect().CopyFrom(t.Context(), pgx.Identifier{"items"}, []string{"id"}, source)
+	require.NoError(t, err)
+	require.EqualValues(t, 3, count)
+	rows := Take()
+	require.Len(t, rows, 3)
+	require.Equal(t, []any{int64(1)}, rows[0].Arguments)
+	require.Equal(t, []any{int64(2)}, rows[1].Arguments)
+	require.Equal(t, []any{nil}, rows[2].Arguments)
 }

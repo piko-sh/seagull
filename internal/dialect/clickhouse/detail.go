@@ -20,8 +20,8 @@ package clickhouse
 
 import "seagull.sh/seagull/internal/dialect/ast"
 
-// queryDetail is what the ClickHouse dialect records about a query beyond the neutral
-// analysis: the options of clauses only ClickHouse has. The analyser never reads it.
+// queryDetail holds the options of clauses only ClickHouse has, which the ClickHouse
+// dialect records about a query beyond the neutral analysis. The analyser never reads it.
 type queryDetail struct {
 	// expressionAliasValues maps each WITH expression name to the expression it names, for
 	// an expression the parser reads whole and that holds no placeholder, so a reference to
@@ -58,8 +58,8 @@ type queryDetail struct {
 // EngineDetail marks queryDetail as the dialect's detail.
 func (*queryDetail) EngineDetail() {}
 
-// cteDetail is what the ClickHouse dialect records about a common table expression beyond
-// its neutral definition: its MATERIALIZED or NOT MATERIALIZED qualifier.
+// cteDetail holds the MATERIALIZED or NOT MATERIALIZED qualifier that the ClickHouse
+// dialect records about a common table expression beyond its neutral definition.
 type cteDetail struct {
 	// materialized is true for MATERIALIZED and false for NOT MATERIALIZED.
 	materialized bool

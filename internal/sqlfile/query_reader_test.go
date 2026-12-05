@@ -290,13 +290,17 @@ func TestListQueryFiles(t *testing.T) {
 				&fakefs.DirEntry{EntryName: "nested.sql", Directory: true},
 				&fakefs.DirEntry{EntryName: "a_first.sql", Directory: false},
 				&fakefs.DirEntry{EntryName: "001_reports.down.sql", Directory: false},
+				&fakefs.DirEntry{EntryName: "reports", Directory: true},
 			},
+			"queries/reports":    {&fakefs.DirEntry{EntryName: "monthly.sql", Directory: false}},
+			"queries/nested.sql": {&fakefs.DirEntry{EntryName: "readme.md", Directory: false}},
 		},
 	}
 
-	names, err := ListQueryFiles(t.Context(), reader, "queries")
+	listed, err := ListQueryFiles(t.Context(), reader, "queries")
 	require.NoError(t, err)
-	require.Equal(t, []string{"001_reports.down.sql", "a_first.sql", "z_last.sql"}, names)
+	require.Equal(t, []string{"001_reports.down.sql", "a_first.sql", "z_last.sql"}, listed.Names)
+	require.Equal(t, []string{"reports"}, listed.IgnoredSubdirectories, "only a subdirectory holding .sql files is reported")
 
 	failing := &fakefs.FileReader{ReadDirErrors: map[string]error{"queries": errors.New("permission denied")}}
 	_, err = ListQueryFiles(t.Context(), failing, "queries")
@@ -376,9 +380,9 @@ func TestListQueryFilesLeavesOutFilesNoReaderCanLoad(t *testing.T) {
 				"queries/items.sql":   &fstest.MapFile{Data: []byte("SELECT 1;")},
 				"queries/special.sql": &fstest.MapFile{Mode: testCase.mode},
 			}
-			names, err := ListQueryFiles(t.Context(), NewFSReader(files, 0, 0), "queries")
+			listed, err := ListQueryFiles(t.Context(), NewFSReader(files, 0, 0), "queries")
 			require.NoError(t, err)
-			require.Equal(t, []string{"items.sql"}, names)
+			require.Equal(t, []string{"items.sql"}, listed.Names)
 		})
 	}
 }

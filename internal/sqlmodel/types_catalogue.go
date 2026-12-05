@@ -18,11 +18,13 @@
 
 package sqlmodel
 
+import "seagull.sh/seagull/internal/diag"
+
 const (
-	// MaxArrayDimensions caps the array dimensions Seagull follows on a type: the dimensions
-	// Column.ValueType wraps, and the [] suffixes of a type override. It bounds the
-	// recursion over array types so a hostile schema or override cannot exhaust the stack or
-	// memory.
+	// MaxArrayDimensions caps the array dimensions Seagull follows on a type, both the
+	// dimensions Column.ValueType wraps and the [] suffixes of a type override. It bounds
+	// the recursion over array types so a hostile schema or override cannot exhaust the
+	// stack or memory.
 	MaxArrayDimensions = 6
 )
 
@@ -40,6 +42,11 @@ const (
 	// GeneratedKindStored indicates a STORED generated column (computed on write and
 	// physically stored).
 	GeneratedKindStored
+
+	// GeneratedKindEngine indicates a column the engine gives the table without the table
+	// declaring it, such as a ClickHouse table engine's virtual column. Such a column is
+	// hidden and no catalogue of the database lists it.
+	GeneratedKindEngine
 )
 
 // FunctionOption sets an optional attribute of a function built by NewFunction.
@@ -53,12 +60,12 @@ const (
 	// conservatively as potentially modifying data.
 	DataAccessUnknown FunctionDataAccess = iota
 
-	// DataAccessReadOnly means the function does not modify data (PostgreSQL: IMMUTABLE or
-	// STABLE; MySQL: NO SQL or READS SQL DATA).
+	// DataAccessReadOnly means the function does not modify data. It is IMMUTABLE or STABLE
+	// in PostgreSQL, and NO SQL or READS SQL DATA in MySQL.
 	DataAccessReadOnly
 
-	// DataAccessModifiesData means the function may modify data (PostgreSQL: VOLATILE
-	// (default); MySQL: MODIFIES SQL DATA).
+	// DataAccessModifiesData means the function may modify data. It is VOLATILE (the
+	// default) in PostgreSQL, and MODIFIES SQL DATA in MySQL.
 	DataAccessModifiesData
 )
 
@@ -99,6 +106,18 @@ const (
 	// the argument at Function.NullingArgument is NULL, and never because of any other
 	// argument, as with a separator argument that decides the whole result.
 	FunctionNullableNullWhenArgumentNull
+
+	// FunctionNullableNullWithoutArgument marks a call nullable when the argument at
+	// Function.NullingArgument is omitted or any supplied argument is NULL.
+	FunctionNullableNullWithoutArgument
+
+	// FunctionNullableNoValues marks an aggregate whose result is non-null as soon as one
+	// input value is non-null.
+	FunctionNullableNoValues
+
+	// FunctionNullableNoFiniteValues marks an aggregate that also admits NULL when its
+	// inputs contain incompatible infinities, as SQLite AVG does.
+	FunctionNullableNoFiniteValues
 )
 
 // MigrationOrigin records which migration file introduced or last modified a catalogue
@@ -121,19 +140,26 @@ type MigrationOrigin struct {
 // Catalogue represents the full schema state of a database, built from replaying
 // migration files.
 type Catalogue struct {
+	// TypeDeclarations preserves each declared destination for later consumers.
+	TypeDeclarations []TypeDeclaration `json:"-"`
+
+	// FieldDeclarations preserves source annotations in migration order, including
+	// declarations on a column that a later migration removes.
+	FieldDeclarations []FieldDeclaration `json:"-"`
+
 	// Schemas maps schema names to their contents.
 	Schemas map[string]*Schema
 
 	// Extensions tracks loaded extensions.
 	Extensions map[string]struct{}
 
-	// DefaultSchema is the schema an unqualified object is created in: the first entry of
+	// DefaultSchema is the schema an unqualified object is created in, the first entry of
 	// SearchPath, or empty when the dialect has no named schemas.
 	DefaultSchema string
 
 	// SearchPath lists, in order, the schemas an unqualified name is looked up in. The
-	// dialect supplies it; an empty entry stands for the schema of an engine whose current
-	// schema has no fixed name.
+	// dialect supplies it, and an empty entry stands for the schema of an engine whose
+	// current schema has no fixed name.
 	SearchPath []string
 
 	// Identifiers is how the dialect compares identifiers. Schemas, tables, views, enums,
@@ -161,6 +187,9 @@ type Schema struct {
 	// CompositeTypes maps composite type names to their definitions.
 	CompositeTypes map[string]*CompositeType
 
+	// RangeTypes holds named ranges and their independently named multiranges.
+	RangeTypes map[string]*RangeType `json:",omitempty" analysis:"optional"`
+
 	// Sequences maps sequence names to their definitions.
 	Sequences map[string]*Sequence
 
@@ -173,6 +202,9 @@ type Schema struct {
 
 // Table represents a database table.
 type Table struct {
+	// ColumnsReason explains why the schema only describes some columns of the table.
+	ColumnsReason diag.ResolutionReason `json:",omitempty"`
+
 	// Name is the table name.
 	Name string
 
@@ -200,7 +232,7 @@ type Table struct {
 
 	// PartitionOf names the partitioned table this table is a partition of, by its schema
 	// and name, or is nil for a table that is no partition. A partition is queried like any
-	// table and holds its parent's columns; generated code models only the parent.
+	// table and holds its parent's columns, but generated code models only the parent.
 	PartitionOf *TableName
 
 	// Origin records which migration introduced this table.
@@ -215,6 +247,9 @@ type Table struct {
 
 // View represents a database view.
 type View struct {
+	// ColumnsReason explains why the schema only describes some columns of the view.
+	ColumnsReason diag.ResolutionReason `json:",omitempty"`
+
 	// Name is the view name.
 	Name string
 
@@ -236,10 +271,67 @@ type View struct {
 
 	// Origin records which migration introduced this view.
 	Origin MigrationOrigin
+
+	// Kind says whether the view is an ordinary view or a materialised one.
+	Kind ViewKind
+}
+
+// ViewKind says what kind of view a View is.
+type ViewKind uint8
+
+const (
+	// ViewOrdinary is a view the engine computes each time a query reads it.
+	ViewOrdinary ViewKind = iota
+
+	// ViewMaterialized is a materialised view, which stores its rows.
+	ViewMaterialized
+)
+
+// RangeType is a declared range or its multirange.
+//
+// Peer identifies the other member in its current schema. Each member owns a separately
+// named array.
+type RangeType struct {
+	// Subtype is the type of the values the range spans, such as integer for int4range, or
+	// nil when the migrations did not say.
+	Subtype *SQLType `json:",omitempty" analysis:"optional"`
+
+	// Name is the range or multirange type name.
+	Name string
+
+	// Schema is the schema the type belongs to.
+	Schema string
+
+	// Peer names the other member of the range and multirange pair.
+	Peer TableName
+
+	// Array is the array type this member owns.
+	Array TypeArray
+
+	// Comment is the type comment, if any.
+	Comment string
+
+	// Origin records which migration introduced the type.
+	Origin MigrationOrigin
+
+	// Multirange is true for the multirange member and false for the range.
+	Multirange bool
+}
+
+// TypeArray is the array a declared type owns in its own schema.
+type TypeArray struct {
+	// Name is the array type name.
+	Name string
+
+	// Comment is the array type comment, if any.
+	Comment string
 }
 
 // Enum represents a user-defined enum type.
 type Enum struct {
+	// Array records an exceptional allocated name or an explicit array comment.
+	Array *TypeArray `json:",omitempty" analysis:"optional"`
+
 	// Name is the enum type name.
 	Name string
 
@@ -269,6 +361,9 @@ type CompositeType struct {
 
 	// Origin records which migration introduced this composite type.
 	Origin MigrationOrigin
+
+	// Anonymous marks a function's inline result columns stored under an internal name.
+	Anonymous bool `json:",omitempty"`
 }
 
 // Domain is a named type declared over a base type, such as CREATE DOMAIN email AS text
@@ -284,8 +379,8 @@ type Domain struct {
 	// Origin records which migration introduced this domain.
 	Origin MigrationOrigin
 
-	// BaseType is the type the domain is declared over; for an array base type, the type of
-	// its elements.
+	// BaseType is the type the domain is declared over. For an array base type, it is the
+	// type of its elements.
 	BaseType SQLType
 
 	// ArrayDimensions is the number of array dimensions of the base type.
@@ -399,10 +494,11 @@ type Column struct {
 	// Origin records which migration introduced this column.
 	Origin MigrationOrigin
 
-	// GoTypeOverride, when non-nil, carries the import-path-qualified custom Go destination
-	// type declared via a migration-level sgl.column(table.col, go_type: ...) directive.
-	// Propagates to output columns that project this column unchanged.
-	GoTypeOverride *GoType
+	// Source identifies the catalogue column whose definition this column inherits.
+	Source *ColumnOrigin `json:",omitempty"`
+
+	// Declaration retains the original destination spelling and its location.
+	Declaration *TypeDeclaration `json:"-"`
 
 	// NullableOverride is non-nil when a migration-level sgl.column directive declared an
 	// explicit nullability for this column, overriding what the engine inferred from the
@@ -413,11 +509,9 @@ type Column struct {
 	// be NULL. Nil defers to a type override or the preset.
 	NonNullElements *bool
 
-	// StructTags lists, by key, the struct tags every generated field holding the column
-	// carries, from a migration-level sgl.column(table.col, struct_tags: ...) directive over
-	// a column type override's, key by key. Propagates to output columns that read the
-	// column.
-	StructTags map[string]string
+	// FieldDeclarations retains the source annotations of this column in precedence order,
+	// including those of its source when it is an unchanged projection.
+	FieldDeclarations []FieldDeclaration `json:"-"`
 
 	// SQLType is the structured type of the column.
 	SQLType SQLType
@@ -442,9 +536,13 @@ type Column struct {
 	// IsArray indicates whether the column is an array type.
 	IsArray bool
 
-	// Hidden indicates the column can be named but is not part of the table's row: SELECT *
+	// Hidden indicates the column can be named but is not part of the table's row. SELECT *
 	// leaves it out, as it leaves out an FTS5 table's rank column.
 	Hidden bool
+
+	// WriteOnly indicates the column takes a value on INSERT but cannot be read, as a
+	// ClickHouse EPHEMERAL column, which only feeds other columns' defaults.
+	WriteOnly bool
 }
 
 // NewColumn returns a column of the given name, type, and nullability, with every other
@@ -484,10 +582,10 @@ func (c *Column) ValueType() SQLType {
 	return wrapped
 }
 
-// Function describes a SQL function as the catalogue records it: its name, arguments,
-// return type and behaviour. A built-in function and one a migration creates share this
-// form; a migration's parsed function body stays with the dialect's definition of it and
-// never reaches the catalogue.
+// Function describes a SQL function as the catalogue records it, with its name,
+// arguments, return type and behaviour. A built-in function and one a migration creates
+// share this form, but a migration's parsed function body stays with the dialect's
+// definition of it and never reaches the catalogue.
 type Function struct {
 	// Name is the function name.
 	Name string
@@ -538,7 +636,7 @@ type Function struct {
 	// that argument is text, bytes or of an unknown type.
 	NullOnNonNumeric int
 
-	// MinArguments is the minimum number of arguments a caller must supply; arguments beyond
+	// MinArguments is the minimum number of arguments a caller must supply. Arguments beyond
 	// this index are optional (they carry defaults).
 	//
 	// When left zero on a non-variadic signature, RequiredArguments derives the true minimum
@@ -554,8 +652,12 @@ type Function struct {
 	// IsAggregate indicates whether the function is an aggregate.
 	IsAggregate bool
 
-	// IsStrict indicates that NULL is returned on any NULL argument. PostgreSQL: STRICT or
-	// RETURNS NULL ON NULL INPUT.
+	// IsWindowOnly indicates a window function the engine takes only with an OVER clause,
+	// such as ROW_NUMBER.
+	IsWindowOnly bool
+
+	// IsStrict indicates that NULL is returned on any NULL argument. PostgreSQL declares it
+	// with STRICT or RETURNS NULL ON NULL INPUT.
 	IsStrict bool
 
 	// NullableBehaviour describes how the function handles NULL arguments.
@@ -563,13 +665,16 @@ type Function struct {
 
 	// DataAccess describes whether the function may modify data.
 	//
-	// The dialect supplies it for built-ins; declarations and body analysis determine it for
+	// The dialect supplies it for built-ins. Declarations and body analysis determine it for
 	// user-defined functions. DataAccessUnknown is treated as potentially modifying.
 	DataAccess FunctionDataAccess
 
 	// IsVariadic indicates the last argument can repeat zero or more times. When true, the
 	// resolver matches any arity >= MinArguments.
 	IsVariadic bool
+
+	// IsProcedure identifies a procedure that runs through CALL.
+	IsProcedure bool
 }
 
 // NewFunction returns a function taking arguments and returning returnType, with every
@@ -600,7 +705,7 @@ func NewFunction(
 // RequiredArguments returns the fewest arguments a call to the function must pass.
 //
 // MinArguments is authoritative when it is set or the function is variadic. Otherwise the
-// minimum is the count of leading arguments without a default: optional arguments must
+// minimum is the count of leading arguments without a default. Optional arguments must
 // trail the required ones, so the first optional argument marks it, and a list with no
 // optional arguments requires all of them.
 //
@@ -662,7 +767,7 @@ func WithVariadic(minArguments int) FunctionOption {
 }
 
 // WithNullingArgument makes a function NULL only when the argument at a position is NULL,
-// whatever its other arguments: its NullableBehaviour becomes
+// whatever its other arguments, by setting its NullableBehaviour to
 // FunctionNullableNullWhenArgumentNull.
 //
 // Takes position (int) which is the zero-based position of the deciding argument.

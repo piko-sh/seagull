@@ -1,0 +1,48 @@
+[
+  {
+    "Command": "many",
+    "Filename": "statement_end.sql",
+    "Line": 1,
+    "Name": "EventRegions",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "events",
+            "Schema": "public"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int8",
+          "Width": 64
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "events",
+        "SourceTable": "events"
+      },
+      {
+        "Name": "region",
+        "Origin": {
+          "Column": "region",
+          "Table": {
+            "Name": "events",
+            "Schema": "public"
+          }
+        },
+        "SQLType": {
+          "Category": "text",
+          "EngineName": "text"
+        },
+        "SourceColumn": "region",
+        "SourceQualifier": "events",
+        "SourceTable": "events"
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: EventRegions, command: many)\nSELECT id, region FROM events;",
+    "Template": "SELECT ⟨c0:id⟩, ⟨c1:region⟩ FROM events;"
+  }
+]

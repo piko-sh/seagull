@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-const createarticle = `INSERT INTO articles (title, body) VALUES (?, ?) RETURNING id, title;`
+const createArticle = `INSERT INTO articles (title, body) VALUES (?, ?) RETURNING id, title;`
 
 type CreateArticleParams struct {
 	Title string
@@ -20,14 +20,14 @@ type CreateArticleRow struct {
 
 func (queries *Queries) CreateArticle(ctx context.Context, params CreateArticleParams) (CreateArticleRow, error) {
 	var row CreateArticleRow
-	err := queries.writer.QueryRowContext(ctx, createarticle, params.Title, params.Body).Scan(pikoScanNumber(&row.ID), &row.Title)
+	err := queries.writer.QueryRowContext(ctx, createArticle, params.Title, params.Body).Scan(pikoScanNumber(&row.ID), &row.Title)
 	if err != nil {
 		return CreateArticleRow{}, err
 	}
 	return row, nil
 }
 
-const getarticle = `SELECT id, title, body, published_at FROM articles WHERE id = ?;`
+const getArticle = `SELECT id, title, body, published_at FROM articles WHERE id = ?;`
 
 type GetArticleRow struct {
 	ID          int32           `json:"id"`
@@ -38,7 +38,7 @@ type GetArticleRow struct {
 
 func (queries *Queries) GetArticle(ctx context.Context, id int32) (GetArticleRow, error) {
 	var row GetArticleRow
-	err := queries.reader.QueryRowContext(ctx, getarticle, id).Scan(pikoScanNumber(&row.ID), &row.Title, &row.Body, &row.PublishedAt)
+	err := queries.reader.QueryRowContext(ctx, getArticle, int64(id)).Scan(pikoScanNumber(&row.ID), &row.Title, &row.Body, &row.PublishedAt)
 	if err != nil {
 		return GetArticleRow{}, err
 	}

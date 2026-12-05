@@ -1,0 +1,87 @@
+[
+  {
+    "Command": "many",
+    "Filename": "posts.sql",
+    "Line": 1,
+    "Name": "ListPostTags",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "post_tags",
+            "Schema": "default"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "UInt64",
+          "Unsigned": true,
+          "Width": 64
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "post_tags",
+        "SourceTable": "post_tags"
+      },
+      {
+        "Name": "tag",
+        "Origin": {
+          "Column": "tag",
+          "Table": {
+            "Name": "post_tags",
+            "Schema": "default"
+          }
+        },
+        "SQLType": {
+          "Category": "text",
+          "EngineName": "String"
+        },
+        "SourceColumn": "tag",
+        "SourceQualifier": "post_tags",
+        "SourceTable": "post_tags"
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: ListPostTags, command: many)\nSELECT id, tag FROM post_tags;",
+    "Template": "SELECT ⟨c0:id⟩, ⟨c1:tag⟩ FROM post_tags;"
+  },
+  {
+    "Command": "many",
+    "Filename": "posts.sql",
+    "Line": 4,
+    "Name": "ListPostTagsFromTable",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "posts",
+            "Schema": "default"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "UInt64",
+          "Unsigned": true,
+          "Width": 64
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "posts",
+        "SourceTable": "posts"
+      },
+      {
+        "Name": "tag",
+        "SQLType": {
+          "Category": "text",
+          "EngineName": "String"
+        },
+        "SourceColumn": "tag"
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: ListPostTagsFromTable, command: many)\nSELECT id, tag FROM posts ARRAY JOIN tags AS tag;",
+    "Template": "SELECT ⟨c0:id⟩, ⟨c1:tag⟩ FROM posts ARRAY JOIN tags AS tag;"
+  }
+]

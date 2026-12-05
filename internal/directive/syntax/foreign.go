@@ -24,7 +24,7 @@ import (
 	"seagull.sh/seagull/internal/namespace"
 )
 
-// ForeignDirective records a directive written with a foreign prefix: one that belongs to
+// ForeignDirective records a directive written with a foreign prefix, one that belongs to
 // another tool and is reported rather than parsed.
 type ForeignDirective struct {
 	// Prefix is the foreign prefix the directive was written with.

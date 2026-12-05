@@ -1,6 +1,6 @@
 {
   "book_1": {
-    "Authors": {
+    "authors": {
       "id": 1,
       "name": "Tolkien"
     },
@@ -8,7 +8,7 @@
     "title": "The Hobbit"
   },
   "book_2": {
-    "Authors": {
+    "authors": {
       "id": 2,
       "name": "Orwell"
     },

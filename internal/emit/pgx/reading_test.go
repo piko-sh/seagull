@@ -24,6 +24,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"seagull.sh/seagull/internal/gogen"
+	"seagull.sh/seagull/internal/gomodel"
 	"seagull.sh/seagull/internal/gotypes"
 	"seagull.sh/seagull/internal/sqlmodel"
 )
@@ -34,18 +35,18 @@ func TestReaderCastsToTextWhatPgxCannotScanIntoAString(t *testing.T) {
 	bits := sqlmodel.NewSQLType(sqlmodel.TypeCategoryText, "BITS")
 	bits.BinaryForm = true
 	interval := sqlmodel.NewTemporalType("SPAN", sqlmodel.TemporalKindInterval, false)
-	duration := sqlmodel.TypeSlot{NotNull: sqlmodel.GoType{Package: "time", Name: "Duration"}}
-	text := sqlmodel.TypeSlot{NotNull: sqlmodel.GoType{Name: "string"}}
+	duration := gomodel.TypeSlot{NotNull: gomodel.GoType{Package: "time", Name: "Duration"}}
+	text := gomodel.TypeSlot{NotNull: gomodel.GoType{Name: "string"}}
 	testCases := []struct {
 		name    string
 		sqlType sqlmodel.SQLType
-		slots   sqlmodel.TypeSlots
+		slots   gomodel.TypeSlots
 		want    gogen.ColumnReading
 	}{
 		{name: "text sent in another binary form", sqlType: bits, want: gogen.ColumnReadAsText},
 		{name: "text sent as text", sqlType: sqlmodel.NewSQLType(sqlmodel.TypeCategoryText, "TEXT"), want: gogen.ColumnReadAsIs},
-		{name: "an interval read into a time.Duration", sqlType: interval, slots: sqlmodel.TypeSlots{Interval: duration}, want: gogen.ColumnReadAsIs},
-		{name: "an interval read into a string", sqlType: interval, slots: sqlmodel.TypeSlots{Interval: text}, want: gogen.ColumnReadAsText},
+		{name: "an interval read into a time.Duration", sqlType: interval, slots: gomodel.TypeSlots{Interval: duration}, want: gogen.ColumnReadAsIs},
+		{name: "an interval read into a string", sqlType: interval, slots: gomodel.TypeSlots{Interval: text}, want: gogen.ColumnReadAsText},
 		{name: "a zoned time of day, sent as text", sqlType: sqlmodel.NewTemporalType("CLOCKZ", sqlmodel.TemporalKindTime, true), want: gogen.ColumnReadAsIs},
 	}
 	for _, testCase := range testCases {

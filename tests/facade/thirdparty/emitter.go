@@ -49,8 +49,8 @@ func New() *Emitter {
 	return &Emitter{}
 }
 
-// Emit generates the package: a file per query file, the models, the querier, the helpers
-// the queries need and the query-names lookup the style asks for.
+// Emit generates the package, with a file per query file, the models, the querier, the
+// helpers the queries need and the query-names lookup the style asks for.
 //
 // It refuses a request Check finds an error with, for a caller that emits without
 // checking first. It stops early with the context's error when the context ends.

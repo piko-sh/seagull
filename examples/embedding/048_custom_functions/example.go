@@ -33,7 +33,7 @@ import (
 )
 
 // slugifyFunction declares slugify to Seagull, as custom_functions in sgl.yaml does for
-// sgl: one text argument, a text result, and NULL in gives NULL out.
+// sgl, with one text argument, a text result, and NULL in giving NULL out.
 var slugifyFunction = seagull.CustomFunction{
 	Name:         "slugify",
 	ReturnType:   "text",
@@ -44,7 +44,7 @@ var slugifyFunction = seagull.CustomFunction{
 	IsVariadic:   false,
 }
 
-// slugify turns a title into a URL slug: lower-case letters and digits, with one hyphen
+// slugify turns a title into a URL slug of lower-case letters and digits, with one hyphen
 // between words. SQLite calls it through the function main.go registers with the driver.
 //
 // Takes title (string) which is the text to convert.
@@ -104,14 +104,13 @@ func run(ctx context.Context, database *sql.DB, project fs.FS, output io.Writer)
 //
 // Returns error when the queries cannot be analysed.
 func vet(ctx context.Context, project fs.FS, output io.Writer, functions ...seagull.CustomFunction) error {
-	generator, err := seagull.New(dialect_engine_sqlite.New(), seagull.WithCustomFunctions(functions...))
+	analyser, err := seagull.NewAnalyser(dialect_engine_sqlite.New(), seagull.WithCustomFunctions(functions...))
 	if err != nil {
 		return err
 	}
-	report, err := generator.Vet(ctx, seagull.Input{
+	report, err := analyser.Analyse(ctx, seagull.AnalysisInput{
 		Migrations:   project,
 		Queries:      nil,
-		Package:      "",
 		MigrationDir: "db/migrations",
 		QueryDir:     "db/queries",
 	})

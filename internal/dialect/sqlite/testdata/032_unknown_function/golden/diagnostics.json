@@ -7,6 +7,12 @@
     "Filename": "unknown_function.sql",
     "Line": 2,
     "Message": "unknown function \"nonexistent_func\"",
-    "Severity": "warning"
+    "Origin": "query",
+    "Severity": "warning",
+    "Subject": {
+      "Kind": "function",
+      "Name": "nonexistent_func",
+      "Reason": "unknown"
+    }
   }
 ]

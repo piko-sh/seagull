@@ -21,12 +21,12 @@ package sqlite
 import "seagull.sh/seagull/internal/dialect/ast"
 
 const (
-	// conflictResolutionIgnore is the resolution OR IGNORE names: a row that fails a
+	// conflictResolutionIgnore is the resolution OR IGNORE names. A row that fails a
 	// constraint, a uniqueness, NOT NULL or CHECK constraint alike, is skipped.
 	conflictResolutionIgnore = "IGNORE"
 
 	// conflictResolutionReplace is the resolution OR REPLACE names, and REPLACE INTO
-	// implies: the rows a new row conflicts with are deleted before it is inserted.
+	// implies. The rows a new row conflicts with are deleted before it is inserted.
 	conflictResolutionReplace = "REPLACE"
 )
 
@@ -80,7 +80,7 @@ func (u upsertClauses) conflictAction(resolution string) ast.ConflictAction {
 }
 
 // parseConflictResolutionIfPresent consumes the OR clause after INSERT or UPDATE that
-// names how a constraint failure is resolved: OR ROLLBACK, ABORT, FAIL, IGNORE or
+// names how a constraint failure is resolved, one of OR ROLLBACK, ABORT, FAIL, IGNORE or
 // REPLACE.
 //
 // Returns string which is the upper-cased resolution, or empty when the statement has no

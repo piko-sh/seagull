@@ -151,6 +151,13 @@
                 "Category": "integer",
                 "EngineName": "int4",
                 "Width": 32
+              },
+              "Source": {
+                "Column": "current_date",
+                "Table": {
+                  "Name": "shifts",
+                  "Schema": "main"
+                }
               }
             },
             {
@@ -164,6 +171,13 @@
                 "Category": "integer",
                 "EngineName": "int4",
                 "Width": 32
+              },
+              "Source": {
+                "Column": "current_role",
+                "Table": {
+                  "Name": "shifts",
+                  "Schema": "main"
+                }
               }
             }
           ],

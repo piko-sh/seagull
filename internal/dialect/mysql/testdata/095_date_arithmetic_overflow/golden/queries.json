@@ -1,0 +1,230 @@
+[
+  {
+    "Command": "many",
+    "Filename": "schedules.sql",
+    "Line": 1,
+    "Name": "ShiftSchedules",
+    "OutputColumns": [
+      {
+        "Name": "added_day",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "temporal",
+          "EngineName": "date",
+          "Temporal": "date"
+        }
+      },
+      {
+        "Name": "subtracted_days",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "temporal",
+          "EngineName": "date",
+          "Temporal": "date"
+        }
+      },
+      {
+        "Name": "added_month",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "temporal",
+          "EngineName": "date",
+          "Temporal": "date"
+        }
+      },
+      {
+        "Name": "added_days",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "temporal",
+          "EngineName": "date",
+          "Temporal": "date"
+        }
+      },
+      {
+        "Name": "subtracted_day",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "temporal",
+          "EngineName": "datetime",
+          "Temporal": "timestamp"
+        }
+      },
+      {
+        "Name": "stamped_second",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "temporal",
+          "EngineName": "datetime",
+          "Temporal": "timestamp"
+        }
+      },
+      {
+        "Name": "added_hour",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "temporal",
+          "EngineName": "time",
+          "Temporal": "time"
+        }
+      },
+      {
+        "Name": "added_time",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "temporal",
+          "EngineName": "time",
+          "Temporal": "time"
+        }
+      },
+      {
+        "Name": "subtracted_time",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "temporal",
+          "EngineName": "datetime",
+          "Temporal": "timestamp"
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: ShiftSchedules, command: many)\nSELECT\n    DATE_ADD(due_on, INTERVAL 1 DAY) AS added_day,\n    DATE_SUB(due_on, INTERVAL span_days DAY) AS subtracted_days,\n    ADDDATE(due_on, INTERVAL 1 MONTH) AS added_month,\n    ADDDATE(due_on, 1) AS added_days,\n    SUBDATE(due_at, 1) AS subtracted_day,\n    TIMESTAMPADD(SECOND, 1, due_at) AS stamped_second,\n    DATE_ADD(opens, INTERVAL 1 HOUR) AS added_hour,\n    ADDTIME(opens, opens) AS added_time,\n    SUBTIME(due_at, opens) AS subtracted_time\nFROM schedules;",
+    "Template": "SELECT\\n    ⟨c0 aliased:DATE_ADD(due_on, INTERVAL 1 DAY)⟩ AS added_day,\\n    ⟨c1 aliased:DATE_SUB(due_on, INTERVAL span_days DAY)⟩ AS subtracted_days,\\n    ⟨c2 aliased:ADDDATE(due_on, INTERVAL 1 MONTH)⟩ AS added_month,\\n    ⟨c3 aliased:ADDDATE(due_on, 1)⟩ AS added_days,\\n    ⟨c4 aliased:SUBDATE(due_at, 1)⟩ AS subtracted_day,\\n    ⟨c5 aliased:TIMESTAMPADD(SECOND, 1, due_at)⟩ AS stamped_second,\\n    ⟨c6 aliased:DATE_ADD(opens, INTERVAL 1 HOUR)⟩ AS added_hour,\\n    ⟨c7 aliased:ADDTIME(opens, opens)⟩ AS added_time,\\n    ⟨c8 aliased:SUBTIME(due_at, opens)⟩ AS subtracted_time\\nFROM schedules;"
+  },
+  {
+    "Command": "many",
+    "Filename": "schedules.sql",
+    "Line": 14,
+    "Name": "ShiftByInterval",
+    "OutputColumns": [
+      {
+        "Name": "plus_interval",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "temporal",
+          "EngineName": "date",
+          "Temporal": "date"
+        }
+      },
+      {
+        "Name": "interval_plus",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "temporal",
+          "EngineName": "date",
+          "Temporal": "date"
+        }
+      },
+      {
+        "Name": "minus_interval",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "temporal",
+          "EngineName": "datetime",
+          "Temporal": "timestamp"
+        }
+      },
+      {
+        "Name": "time_plus",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "temporal",
+          "EngineName": "time",
+          "Temporal": "time"
+        }
+      },
+      {
+        "Name": "text_plus",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "text",
+          "EngineName": "varchar"
+        }
+      },
+      {
+        "Name": "number_plus",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "text",
+          "EngineName": "varchar"
+        }
+      },
+      {
+        "Name": "parameter_plus",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "temporal",
+          "EngineName": "datetime",
+          "Temporal": "timestamp"
+        }
+      }
+    ],
+    "Parameters": [
+      {
+        "Context": "unknown",
+        "Kind": "none",
+        "Name": "p1",
+        "Number": 1,
+        "SQLType": {
+          "Category": "unknown"
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: ShiftByInterval, command: many)\nSELECT\n    due_on + INTERVAL 1 DAY AS plus_interval,\n    INTERVAL 1 DAY + due_on AS interval_plus,\n    due_at - INTERVAL 1 SECOND AS minus_interval,\n    opens + INTERVAL 1 HOUR AS time_plus,\n    '2024-01-01' + INTERVAL 1 DAY AS text_plus,\n    span_days + INTERVAL 1 DAY AS number_plus,\n    ? + INTERVAL 1 DAY AS parameter_plus\nFROM schedules;",
+    "Template": "SELECT\\n    ⟨c0 aliased:due_on + INTERVAL 1 DAY⟩ AS plus_interval,\\n    ⟨c1 aliased:INTERVAL 1 DAY + due_on⟩ AS interval_plus,\\n    ⟨c2 aliased:due_at - INTERVAL 1 SECOND⟩ AS minus_interval,\\n    ⟨c3 aliased:opens + INTERVAL 1 HOUR⟩ AS time_plus,\\n    ⟨c4 aliased:'2024-01-01' + INTERVAL 1 DAY⟩ AS text_plus,\\n    ⟨c5 aliased:span_days + INTERVAL 1 DAY⟩ AS number_plus,\\n    ⟨c6 aliased:⟨p0⟩ + INTERVAL 1 DAY⟩ AS parameter_plus\\nFROM schedules;⟨arguments p0⟩"
+  },
+  {
+    "Command": "many",
+    "Filename": "schedules.sql",
+    "Line": 25,
+    "Name": "ReadDayNumbers",
+    "OutputColumns": [
+      {
+        "Name": "from_days",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "temporal",
+          "EngineName": "date",
+          "Temporal": "date"
+        }
+      },
+      {
+        "Name": "time_difference",
+        "SQLType": {
+          "Category": "temporal",
+          "EngineName": "time",
+          "Temporal": "time"
+        }
+      },
+      {
+        "Name": "mixed_difference",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "temporal",
+          "EngineName": "time",
+          "Temporal": "time"
+        }
+      },
+      {
+        "Name": "date_difference",
+        "SQLType": {
+          "Category": "temporal",
+          "EngineName": "time",
+          "Temporal": "time"
+        }
+      },
+      {
+        "Name": "last_day",
+        "SQLType": {
+          "Category": "temporal",
+          "EngineName": "date",
+          "Temporal": "date"
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: ReadDayNumbers, command: many)\nSELECT\n    FROM_DAYS(span_days) AS from_days,\n    TIMEDIFF(opens, opens) AS time_difference,\n    TIMEDIFF(due_at, opens) AS mixed_difference,\n    TIMEDIFF(due_at, due_on) AS date_difference,\n    LAST_DAY(due_on) AS last_day\nFROM schedules;",
+    "Template": "SELECT\\n    ⟨c0 aliased:FROM_DAYS(span_days)⟩ AS from_days,\\n    ⟨c1 aliased:TIMEDIFF(opens, opens)⟩ AS time_difference,\\n    ⟨c2 aliased:TIMEDIFF(due_at, opens)⟩ AS mixed_difference,\\n    ⟨c3 aliased:TIMEDIFF(due_at, due_on)⟩ AS date_difference,\\n    ⟨c4 aliased:LAST_DAY(due_on)⟩ AS last_day\\nFROM schedules;"
+  }
+]

@@ -7,6 +7,7 @@
     "Filename": "digit_name.sql",
     "Line": 1,
     "Message": "invalid value for keyword argument \"name\": expected a name that starts with a letter and holds only letters, digits and underscores, such as GetUser",
+    "Origin": "query",
     "Severity": "error"
   },
   {
@@ -17,6 +18,7 @@
     "Filename": "dotted_name.sql",
     "Line": 1,
     "Message": "invalid value for keyword argument \"name\": expected a name that starts with a letter and holds only letters, digits and underscores, such as GetUser",
+    "Origin": "query",
     "Severity": "error"
   },
   {
@@ -27,6 +29,7 @@
     "Filename": "name_and_statement.sql",
     "Line": 1,
     "Message": "invalid value for keyword argument \"name\": expected a name that starts with a letter and holds only letters, digits and underscores, such as GetUser",
+    "Origin": "query",
     "Severity": "error"
   },
   {
@@ -37,6 +40,7 @@
     "Filename": "name_and_statement.sql",
     "Line": 2,
     "Message": "failed to analyse query \"0\": syntax error near \"0000\": expected a statement DuckDB runs, such as SELECT, INSERT, UPDATE or DELETE",
+    "Origin": "query",
     "Severity": "error"
   },
   {
@@ -47,6 +51,7 @@
     "Filename": "name_without_command.sql",
     "Line": 1,
     "Message": "invalid value for keyword argument \"name\": expected a name that starts with a letter and holds only letters, digits and underscores, such as GetUser",
+    "Origin": "query",
     "Severity": "error"
   },
   {
@@ -57,6 +62,7 @@
     "Filename": "name_without_command.sql",
     "Line": 1,
     "Message": "missing required command on sgl.query",
+    "Origin": "query",
     "Severity": "error"
   },
   {
@@ -67,6 +73,7 @@
     "Filename": "name_without_command.sql",
     "Line": 2,
     "Message": "unclosed sgl.column; expected matching ')'",
+    "Origin": "query",
     "Severity": "error"
   },
   {
@@ -77,6 +84,7 @@
     "Filename": "name_without_command.sql",
     "Line": 2,
     "Message": "missing required name on sgl.column",
+    "Origin": "query",
     "Severity": "error"
   }
 ]

@@ -7,6 +7,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "sales",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "bigint",
@@ -18,6 +25,13 @@
       },
       {
         "Name": "region",
+        "Origin": {
+          "Column": "region",
+          "Table": {
+            "Name": "sales",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -28,6 +42,13 @@
       },
       {
         "Name": "product",
+        "Origin": {
+          "Column": "product",
+          "Table": {
+            "Name": "sales",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -38,6 +59,13 @@
       },
       {
         "Name": "amount",
+        "Origin": {
+          "Column": "amount",
+          "Table": {
+            "Name": "sales",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "float",
           "EngineName": "real",
@@ -80,6 +108,13 @@
         "Kind": "none",
         "Name": "region",
         "Number": 1,
+        "Origin": {
+          "Column": "region",
+          "Table": {
+            "Name": "sales",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -87,6 +122,9 @@
       }
     ],
     "ReadOnly": true,
+    "RowShape": {
+      "ItemsShapeRows": true
+    },
     "SQL": "-- sgl.query(name: GetRankedSales, command: many)\nSELECT\n  id,\n  region,\n  product,\n  amount,\n  row_number() OVER (PARTITION BY region ORDER BY amount DESC) AS rank_in_region,\n  lag(amount, 1) OVER (PARTITION BY region ORDER BY sale_date) AS previous_amount,\n  sum(amount) OVER (ORDER BY sale_date ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS running_total\nFROM sales\nWHERE region = ?",
     "Template": "SELECT\\n  ⟨c0:id⟩,\\n  ⟨c1:region⟩,\\n  ⟨c2:product⟩,\\n  ⟨c3:amount⟩,\\n  ⟨c4 aliased:row_number() OVER (PARTITION BY region ORDER BY amount DESC)⟩ AS rank_in_region,\\n  ⟨c5 aliased:lag(amount, 1) OVER (PARTITION BY region ORDER BY sale_date)⟩ AS previous_amount,\\n  ⟨c6 aliased:sum(amount) OVER (ORDER BY sale_date ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)⟩ AS running_total\\nFROM sales\\nWHERE region = ⟨p0⟩⟨arguments p0⟩"
   }

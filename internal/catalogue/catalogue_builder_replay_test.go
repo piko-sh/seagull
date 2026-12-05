@@ -161,42 +161,77 @@ func TestColumnPlacementsPutColumnsWhereTheMutationSays(t *testing.T) {
 
 	testCases := []struct {
 		name        string
-		mutations   []*ast.CatalogueMutation
+		mutations   []*ast.SchemaChange
 		wantColumns []string
 		wantError   string
 	}{
 		{
 			name: "an added column goes first",
-			mutations: []*ast.CatalogueMutation{ast.NewCatalogueMutation(ast.MutationAlterTableAddColumn, "public", "placed",
-				ast.WithColumns([]sqlmodel.Column{integerColumn("z")}), ast.WithPlacement(ast.PlacementFirst, ""))},
+			mutations: []*ast.SchemaChange{ast.NewSchemaChange(&ast.AddColumn{
+				AlterTableTarget: ast.AlterTable("public", "placed"),
+				Columns:          []sqlmodel.Column{integerColumn("z")},
+				Placement: ast.Placement{
+					Kind:   ast.PlacementFirst,
+					Anchor: "",
+				},
+			})},
 			wantColumns: []string{"z", "a", "b", "c"},
 		},
 		{
 			name: "added columns go after their anchor, in order",
-			mutations: []*ast.CatalogueMutation{ast.NewCatalogueMutation(ast.MutationAlterTableAddColumn, "public", "placed",
-				ast.WithColumns([]sqlmodel.Column{integerColumn("m"), integerColumn("n")}), ast.WithPlacement(ast.PlacementAfter, "a"))},
+			mutations: []*ast.SchemaChange{ast.NewSchemaChange(&ast.AddColumn{
+				AlterTableTarget: ast.AlterTable("public", "placed"),
+				Columns:          []sqlmodel.Column{integerColumn("m"), integerColumn("n")},
+				Placement: ast.Placement{
+					Kind:   ast.PlacementAfter,
+					Anchor: "a",
+				},
+			})},
 			wantColumns: []string{"a", "m", "n", "b", "c"},
 		},
 		{
 			name: "an altered column moves first and after its anchor",
-			mutations: []*ast.CatalogueMutation{
-				ast.NewCatalogueMutation(ast.MutationAlterTableAlterColumn, "public", "placed", ast.WithColumnName("c"),
-					ast.WithColumns([]sqlmodel.Column{integerColumn("c")}), ast.WithPlacement(ast.PlacementFirst, "")),
-				ast.NewCatalogueMutation(ast.MutationAlterTableAlterColumn, "public", "placed", ast.WithColumnName("a"),
-					ast.WithColumns([]sqlmodel.Column{integerColumn("a")}), ast.WithPlacement(ast.PlacementAfter, "b")),
+			mutations: []*ast.SchemaChange{
+				ast.NewSchemaChange(&ast.AlterColumn{
+					AlterTableTarget: ast.AlterTable("public", "placed"),
+					Column:           "c",
+					Action:           &ast.ReplaceColumn{Definition: integerColumn("c")},
+					Placement: ast.Placement{
+						Kind:   ast.PlacementFirst,
+						Anchor: "",
+					},
+				}),
+				ast.NewSchemaChange(&ast.AlterColumn{
+					AlterTableTarget: ast.AlterTable("public", "placed"),
+					Column:           "a",
+					Action:           &ast.ReplaceColumn{Definition: integerColumn("a")},
+					Placement: ast.Placement{
+						Kind:   ast.PlacementAfter,
+						Anchor: "b",
+					},
+				}),
 			},
 			wantColumns: []string{"c", "b", "a"},
 		},
 		{
 			name: "an altered column with no placement stays where it is",
-			mutations: []*ast.CatalogueMutation{ast.NewCatalogueMutation(ast.MutationAlterTableAlterColumn, "public", "placed",
-				ast.WithColumnName("a"), ast.WithColumns([]sqlmodel.Column{integerColumn("a")}))},
+			mutations: []*ast.SchemaChange{ast.NewSchemaChange(&ast.AlterColumn{
+				AlterTableTarget: ast.AlterTable("public", "placed"),
+				Column:           "a",
+				Action:           &ast.ReplaceColumn{Definition: integerColumn("a")},
+			})},
 			wantColumns: []string{"a", "b", "c"},
 		},
 		{
 			name: "an anchor the table lacks is reported",
-			mutations: []*ast.CatalogueMutation{ast.NewCatalogueMutation(ast.MutationAlterTableAddColumn, "public", "placed",
-				ast.WithColumns([]sqlmodel.Column{integerColumn("z")}), ast.WithPlacement(ast.PlacementAfter, "missing"))},
+			mutations: []*ast.SchemaChange{ast.NewSchemaChange(&ast.AddColumn{
+				AlterTableTarget: ast.AlterTable("public", "placed"),
+				Columns:          []sqlmodel.Column{integerColumn("z")},
+				Placement: ast.Placement{
+					Kind:   ast.PlacementAfter,
+					Anchor: "missing",
+				},
+			})},
 			wantColumns: []string{"a", "b", "c"},
 			wantError:   "column missing not found in table placed",
 		},
@@ -226,20 +261,32 @@ func TestColumnIfExistsSkipsAMissingColumn(t *testing.T) {
 
 	testCases := []struct {
 		name     string
-		mutation *ast.CatalogueMutation
+		mutation *ast.SchemaChange
 	}{
 		{
 			name: "alter",
-			mutation: ast.NewCatalogueMutation(ast.MutationAlterTableAlterColumn, "public", "placed",
-				ast.WithColumnName("missing"), ast.WithColumns([]sqlmodel.Column{integerColumn("missing")})),
+			mutation: ast.NewSchemaChange(&ast.AlterColumn{
+				AlterTableTarget: ast.AlterTable("public", "placed"),
+				Column:           "missing",
+				Action:           &ast.ReplaceColumn{Definition: integerColumn("missing")},
+			}),
 		},
 		{
-			name:     "rename",
-			mutation: ast.NewCatalogueMutation(ast.MutationAlterTableRenameColumn, "public", "placed", ast.WithColumnName("missing"), ast.WithNewName("other")),
+			name: "rename",
+			mutation: ast.NewSchemaChange(&ast.RenameColumn{
+				AlterTableTarget: ast.AlterTable("public", "placed"),
+				From:             "missing",
+				To:               "other",
+				IfColumnExists:   true,
+			}),
 		},
 		{
-			name:     "drop",
-			mutation: ast.NewCatalogueMutation(ast.MutationAlterTableDropColumn, "public", "placed", ast.WithColumnName("missing")),
+			name: "drop",
+			mutation: ast.NewSchemaChange(&ast.DropColumn{
+				AlterTableTarget: ast.AlterTable("public", "placed"),
+				Name:             "missing",
+				IfColumnExists:   true,
+			}),
 		},
 	}
 
@@ -248,7 +295,9 @@ func TestColumnIfExistsSkipsAMissingColumn(t *testing.T) {
 			t.Parallel()
 
 			builder, _ := setupBuilderWithTable("placed", integerColumn("a"))
-			testCase.mutation.IfColumnExists = true
+			if alter, ok := testCase.mutation.Op.(*ast.AlterColumn); ok {
+				alter.IfColumnExists = true
+			}
 			require.NoError(t, builder.applyMutation(t.Context(), testCase.mutation))
 			require.Equal(t, []string{"a"}, columnNamesOf(builder.Catalogue().Schemas["public"].Tables["placed"].Columns))
 		})
@@ -281,10 +330,15 @@ func TestEnumPlacementsPutValuesWhereTheMutationSays(t *testing.T) {
 			t.Parallel()
 
 			builder, _ := setupBuilder()
-			require.NoError(t, builder.applyMutation(t.Context(), ast.NewCatalogueMutation(ast.MutationCreateEnum, "public", "",
-				ast.WithEnum("mood", []string{"calm", "busy"}))))
-			addValue := ast.NewCatalogueMutation(ast.MutationAlterEnumAddValue, "public", "", ast.WithEnum("mood", []string{"new"}))
-			addValue.Placement = testCase.placement
+			require.NoError(t, builder.applyMutation(t.Context(), ast.NewSchemaChange(&ast.CreateEnum{
+				Type:   sqlmodel.TableName{Schema: "public", Name: "mood"},
+				Values: []string{"calm", "busy"},
+			})))
+			addValue := ast.NewSchemaChange(&ast.AlterEnumAddValue{
+				Type:      sqlmodel.TableName{Schema: "public", Name: "mood"},
+				Values:    []string{"new"},
+				Placement: testCase.placement,
+			})
 			err := builder.applyMutation(t.Context(), addValue)
 			if testCase.wantError != "" {
 				require.EqualError(t, err, testCase.wantError)

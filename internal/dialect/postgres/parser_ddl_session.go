@@ -19,6 +19,7 @@
 package postgres
 
 import (
+	"slices"
 	"strings"
 
 	"seagull.sh/seagull/internal/dialect/ast"
@@ -34,21 +35,21 @@ const (
 	currentUserSchema = "$user"
 )
 
-// parseSearchPath parses a statement that sets or restores the search path: SET [SESSION
-// | LOCAL] search_path {TO | =} {schema [, ...] | DEFAULT}, SET [SESSION | LOCAL] SCHEMA
-// 'schema', RESET search_path or RESET ALL.
+// parseSearchPath parses a statement that sets or restores the search path. The forms are
+// SET [SESSION | LOCAL] search_path {TO | =} {schema [, ...] | DEFAULT}, SET [SESSION |
+// LOCAL] SCHEMA 'schema', RESET search_path and RESET ALL.
 //
-// A schema written as a string keeps its case and a bare one folds as a name does;
+// A schema written as a string keeps its case and a bare one folds as a name does.
 // "$user", which names the session's user's schema, is left out. SET search_path FROM
 // CURRENT changes nothing.
 //
-// Returns *ast.CatalogueMutation which sets or restores the search path, or nil when the
+// Returns *ast.SchemaChange which sets or restores the search path, or nil when the
 // statement changes nothing.
 // Returns error when the statement is malformed.
-func (p *parser) parseSearchPath() (*ast.CatalogueMutation, error) {
+func (p *parser) parseSearchPath() (*ast.SchemaChange, error) {
 	if p.MatchKeyword("RESET") {
 		p.Advance()
-		return ast.NewCatalogueMutation(ast.MutationResetSearchPath, "", ""), nil
+		return ast.NewSchemaChange(&ast.ResetSearchPath{}), nil
 	}
 	if err := p.requireKeyword(keywordSET); err != nil {
 		return nil, err
@@ -56,7 +57,7 @@ func (p *parser) parseSearchPath() (*ast.CatalogueMutation, error) {
 	local := p.MatchKeyword("LOCAL")
 	p.MatchKeyword("SESSION")
 	if p.MatchKeyword(keywordSCHEMA) {
-		return p.searchPathOf(local)
+		return p.searchPathOf(keywordSCHEMA, local)
 	}
 	p.Advance()
 	if p.MatchKeyword(keywordFROM) {
@@ -70,25 +71,28 @@ func (p *parser) parseSearchPath() (*ast.CatalogueMutation, error) {
 		return nil, p.syntaxError("expected TO or = after search_path")
 	}
 	if p.MatchKeyword(keywordDEFAULT) {
-		mutation := ast.NewCatalogueMutation(ast.MutationResetSearchPath, "", "")
-		mutation.Local = local
-		return mutation, p.requireEnd()
+		return ast.NewSchemaChange(&ast.ResetSearchPath{Local: local}), p.requireEnd()
 	}
-	return p.searchPathOf(local)
+	return p.searchPathOf(searchPathSetting, local)
 }
 
 // searchPathOf parses the comma-separated schemas a SET gives the search path.
 //
+// Takes setting (string) which names SCHEMA or search_path.
 // Takes local (bool) which is true for a SET LOCAL.
 //
-// Returns *ast.CatalogueMutation which sets the search path.
+// Returns *ast.SchemaChange which sets the search path.
 // Returns error when a schema is missing or the statement does not end after the list.
-func (p *parser) searchPathOf(local bool) (*ast.CatalogueMutation, error) {
+func (p *parser) searchPathOf(setting string, local bool) (*ast.SchemaChange, error) {
 	var schemas []string
+	var firstUnresolved int
 	for {
 		schema, err := p.requireIdentifierOrKeyword()
 		if err != nil {
 			return nil, err
+		}
+		if schema == currentUserSchema && firstUnresolved == 0 {
+			firstUnresolved = len(schemas) + 1
 		}
 		if schema != currentUserSchema && schema != "" {
 			schemas = append(schemas, schema)
@@ -98,15 +102,16 @@ func (p *parser) searchPathOf(local bool) (*ast.CatalogueMutation, error) {
 		}
 		p.Advance()
 	}
-	mutation := ast.NewCatalogueMutation(ast.MutationSetSearchPath, "", "")
-	mutation.SearchPath = schemas
-	mutation.Local = local
-	return mutation, p.requireEnd()
+	explicit := p.CockroachDBClauses && setting == searchPathSetting && firstUnresolved != 1 &&
+		slices.Index(schemas, catalogueSchema) > 0 && slices.Index(schemas, "pg_temp") > 0
+	return ast.NewSchemaChange(&ast.SetSearchPath{
+		Schemas: schemas, Local: local, RequireSchemas: false, FirstUnresolved: firstUnresolved, FirstTypeSchemaExplicit: explicit,
+	}), p.requireEnd()
 }
 
-// classifySetStatement returns the kind of a SET statement: one that sets the search
-// path, as SET [SESSION | LOCAL] search_path or SET [SESSION | LOCAL] SCHEMA does, or an
-// unknown statement for any other setting, which the catalogue does not model.
+// classifySetStatement returns the kind of a SET statement. It is a search path setting
+// for SET [SESSION | LOCAL] search_path or SET [SESSION | LOCAL] SCHEMA, and an unknown
+// statement for any other setting, which the catalogue does not model.
 //
 // Takes tokens ([]token) which is the statement's token stream.
 //
@@ -122,9 +127,9 @@ func classifySetStatement(tokens []token) statementKind {
 	return statementKindUnknown
 }
 
-// classifyResetStatement returns the kind of a RESET statement: one that restores the
-// search path, as RESET search_path and RESET ALL do, or an unknown statement for any
-// other setting.
+// classifyResetStatement returns the kind of a RESET statement. It is a search path
+// setting for RESET search_path and RESET ALL, which restore the search path, and an
+// unknown statement for any other setting.
 //
 // Takes tokens ([]token) which is the statement's token stream.
 //

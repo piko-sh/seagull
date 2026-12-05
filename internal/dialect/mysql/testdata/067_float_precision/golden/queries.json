@@ -7,6 +7,12 @@
     "OutputColumns": [
       {
         "Name": "plain",
+        "Origin": {
+          "Column": "plain",
+          "Table": {
+            "Name": "readings"
+          }
+        },
         "SQLType": {
           "Category": "float",
           "EngineName": "float",
@@ -18,6 +24,12 @@
       },
       {
         "Name": "single",
+        "Origin": {
+          "Column": "single",
+          "Table": {
+            "Name": "readings"
+          }
+        },
         "SQLType": {
           "Category": "float",
           "EngineName": "float",
@@ -29,6 +41,12 @@
       },
       {
         "Name": "widened",
+        "Origin": {
+          "Column": "widened",
+          "Table": {
+            "Name": "readings"
+          }
+        },
         "SQLType": {
           "Category": "float",
           "EngineName": "double",
@@ -40,6 +58,12 @@
       },
       {
         "Name": "widest",
+        "Origin": {
+          "Column": "widest",
+          "Table": {
+            "Name": "readings"
+          }
+        },
         "SQLType": {
           "Category": "float",
           "EngineName": "double",
@@ -51,6 +75,12 @@
       },
       {
         "Name": "scaled",
+        "Origin": {
+          "Column": "scaled",
+          "Table": {
+            "Name": "readings"
+          }
+        },
         "SQLType": {
           "Category": "float",
           "EngineName": "float",
@@ -62,6 +92,12 @@
       },
       {
         "Name": "plain_doubled",
+        "Origin": {
+          "Column": "plain",
+          "Table": {
+            "Name": "readings"
+          }
+        },
         "SQLType": {
           "Category": "float",
           "EngineName": "double",
@@ -86,6 +122,12 @@
         "Kind": "none",
         "Name": "widened",
         "Number": 1,
+        "Origin": {
+          "Column": "widened",
+          "Table": {
+            "Name": "readings"
+          }
+        },
         "SQLType": {
           "Category": "float",
           "EngineName": "double",

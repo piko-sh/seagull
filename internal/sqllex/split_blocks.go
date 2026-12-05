@@ -192,7 +192,7 @@ func (s *splitter) closeWithEnd() {
 			s.caseDepth--
 		}
 		s.scanner = lookahead
-		s.markCode(next.Start, next.End)
+		s.markToken(next)
 		s.recordWord(next)
 		return
 	}

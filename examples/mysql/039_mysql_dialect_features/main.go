@@ -17,7 +17,7 @@
 // strip others of their rights and dignity.
 
 // Command 039_mysql_dialect_features applies its migrations to a MySQL database, then
-// runs the example in example.go: a harbour register is kept with INSERT IGNORE, REPLACE
+// runs the example in example.go. It keeps a harbour register with INSERT IGNORE, REPLACE
 // INTO, a SET column, unsigned integers and GROUP_CONCAT.
 //
 // Run it with `go run . -dsn 'user:password@tcp(localhost:3306)/harbour'`, or set

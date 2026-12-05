@@ -27,7 +27,7 @@ import (
 
 	"seagull.sh/seagull/internal/emit"
 	"seagull.sh/seagull/internal/gogen/goast"
-	"seagull.sh/seagull/internal/sqlmodel"
+	"seagull.sh/seagull/internal/gomodel"
 )
 
 const (
@@ -64,9 +64,9 @@ func NewFileImports(naming *emit.Naming) *FileImports {
 // Qualifier records an import and returns the qualifier used to reference it.
 //
 // It uses the package's naming plan when available. An import the plan does not hold
-// takes a name derived from its path, as the generator's import planner names it:
-// numbered past every qualifier the plan holds and every one the file already uses, so it
-// never meets another package's.
+// takes a name derived from its path, as the generator's import planner names it. The
+// name is numbered past every qualifier the plan holds and every one the file already
+// uses, so it never meets another package's.
 //
 // Takes importPath (string) which is the import path, such as database/sql.
 //
@@ -87,14 +87,14 @@ func (imports *FileImports) Qualifier(importPath string) string {
 // or a struct type, referring to each package it names by its qualifier and recording the
 // import.
 //
-// A sqlmodel.GoType writes a pointer or slice of a type as the prefix of its Name, which
+// A gomodel.GoType writes a pointer or slice of a type as the prefix of its Name, which
 // Type writes before the qualified name.
 //
-// Takes goType (sqlmodel.GoType) which is the type, as the type mapping or a
+// Takes goType (gomodel.GoType) which is the type, as the type mapping or a
 // GoTypeOverride gives it.
 //
 // Returns string which is the type's Go source.
-func (imports *FileImports) Type(goType sqlmodel.GoType) string {
+func (imports *FileImports) Type(goType gomodel.GoType) string {
 	modifiers, name := splitModifiers(goType.Name)
 	switch {
 	case goType.Composite != nil:
@@ -130,14 +130,14 @@ func (imports *FileImports) Declaration() string {
 
 // composite writes a map or struct type, or an instance of a generic type, as Go source.
 //
-// Takes composite (*sqlmodel.GoComposite) which describes the type.
+// Takes composite (*gomodel.GoComposite) which describes the type.
 //
 // Returns string which is the type's Go source.
-func (imports *FileImports) composite(composite *sqlmodel.GoComposite) string {
-	if composite.Kind == sqlmodel.GoCompositeMap && composite.Key != nil && composite.Value != nil {
+func (imports *FileImports) composite(composite *gomodel.GoComposite) string {
+	if composite.Kind == gomodel.GoCompositeMap && composite.Key != nil && composite.Value != nil {
 		return "map[" + imports.Type(*composite.Key) + "]" + imports.Type(*composite.Value)
 	}
-	if composite.Kind == sqlmodel.GoCompositeInstance && composite.Value != nil {
+	if composite.Kind == gomodel.GoCompositeInstance && composite.Value != nil {
 		arguments := make([]string, 0, len(composite.Arguments))
 		for _, argument := range composite.Arguments {
 			arguments = append(arguments, imports.Type(argument))
@@ -159,8 +159,9 @@ func (imports *FileImports) composite(composite *sqlmodel.GoComposite) string {
 	return builder.String()
 }
 
-// unplannedQualifier chooses the qualifier of an import path the plan does not hold: the
-// name its path implies, numbered past every qualifier the plan holds and the file uses.
+// unplannedQualifier chooses the qualifier of an import path the plan does not hold,
+// which is the name its path implies, numbered past every qualifier the plan holds and
+// the file uses.
 //
 // Takes importPath (string) which is the import path.
 //

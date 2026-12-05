@@ -33,20 +33,20 @@ var (
 	// catalogue does not resolve.
 	tableValuedFunctionColumns = map[string][]ast.ScopedColumn{
 		"generate_series": {
-			{
+			{Origin: sqlmodel.ColumnOrigin{},
 				Name:     "generate_series",
 				SQLType:  builtinTypeMap["bigint"],
 				Nullable: false,
 			},
 		},
 		"range": {
-			{Name: "range", SQLType: builtinTypeMap["bigint"], Nullable: false},
+			{Origin: sqlmodel.ColumnOrigin{}, Name: "range", SQLType: builtinTypeMap["bigint"], Nullable: false},
 		},
 		"unnest": {
-			{Name: "unnest", SQLType: sqlmodel.NewSQLType(sqlmodel.TypeCategoryUnknown, ""), Nullable: true},
+			{Origin: sqlmodel.ColumnOrigin{}, Name: "unnest", SQLType: sqlmodel.NewSQLType(sqlmodel.TypeCategoryUnknown, ""), Nullable: true},
 		},
 		"regexp_matches": {
-			{
+			{Origin: sqlmodel.ColumnOrigin{},
 				Name:     "regexp_matches",
 				SQLType:  newArrayType(sqlmodel.NewSQLType(sqlmodel.TypeCategoryText, "varchar")),
 				Nullable: true,

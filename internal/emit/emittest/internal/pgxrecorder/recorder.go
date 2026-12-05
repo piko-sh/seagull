@@ -28,12 +28,14 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
 
 	"seagull.sh/seagull/internal/emit/emittest/internal/stubs/pgx"
 	"seagull.sh/seagull/internal/emit/emittest/internal/stubs/pgx/pgconn"
+	"seagull.sh/seagull/internal/emit/emittest/internal/stubs/pgx/pgtype"
 )
 
 const (
@@ -46,8 +48,8 @@ const (
 	maxTypeDepth = 16
 )
 
-// Statement is one statement the connection received: its SQL and its arguments, each as
-// the generated code passed it.
+// Statement is one statement the connection received, with its SQL and its arguments,
+// each as the generated code passed it.
 type Statement struct {
 	// SQL is the statement's text.
 	SQL string
@@ -150,7 +152,7 @@ func (*Connection) SendBatch(_ context.Context, batch *pgx.Batch) pgx.BatchResul
 		}
 	}
 	for _, queued := range batch.QueuedQueries {
-		record(queued.SQL, queued.Arguments)
+		recordBulk(queued.SQL, queued.Arguments)
 	}
 	return batchResults{err: nil}
 }
@@ -179,7 +181,7 @@ func (*Connection) CopyFrom(_ context.Context, tableName pgx.Identifier, columnN
 		if err != nil {
 			return count, err
 		}
-		record(insert, values)
+		recordBulk(insert, values)
 		count++
 	}
 	return count, rowSource.Err()
@@ -302,7 +304,8 @@ func Connect() *Connection {
 //
 // Returns []Statement which holds the statements.
 //
-// Concurrency: atomically drains the shared recording under its mutex.
+// Concurrent calls are safe, since it drains the shared recording atomically under its
+// mutex.
 func Take() []Statement {
 	recordedMutex.Lock()
 	defer recordedMutex.Unlock()
@@ -390,12 +393,70 @@ func decode(destinations []any) error {
 	return nil
 }
 
+// recordBulk consumes the arguments while their driver codecs are valid.
+//
+// Takes query (string) which contains the SQL statement.
+// Takes arguments ([]any) which holds the arguments sent to the driver.
+func recordBulk(query string, arguments []any) {
+	values := slices.Clone(arguments)
+	for i, argument := range values {
+		values[i] = bulkValue(argument)
+	}
+	record(query, values)
+}
+
+// bulkValue snapshots pgtype values when the driver consumes the row.
+//
+// Takes argument (any) which holds the pgx argument.
+//
+// Returns any which holds the recorded argument.
+func bulkValue(argument any) any {
+	switch v := argument.(type) {
+	case *pgtype.Int2:
+		if v != nil {
+			return recordedScalar(v.Int16, v.Valid)
+		}
+	case *pgtype.Int4:
+		if v != nil {
+			return recordedScalar(v.Int32, v.Valid)
+		}
+	case *pgtype.Int8:
+		if v != nil {
+			return recordedScalar(v.Int64, v.Valid)
+		}
+	case *pgtype.Float8:
+		if v != nil {
+			return recordedScalar(v.Float64, v.Valid)
+		}
+	case *pgtype.Text:
+		if v != nil {
+			return recordedScalar(v.String, v.Valid)
+		}
+	default:
+		return argument
+	}
+	return nil
+}
+
+// recordedScalar preserves the SQL NULL bit alongside the concrete Go scalar.
+//
+// Takes value (any) which is the value to encode.
+// Takes valid (bool) which reports whether the driver value is non-NULL.
+//
+// Returns any which holds the scalar, or nil for SQL NULL.
+func recordedScalar(value any, valid bool) any {
+	if !valid {
+		return nil
+	}
+	return value
+}
+
 // record keeps one statement.
 //
 // Takes query (string) which is the statement's text.
 // Takes arguments ([]any) which are its arguments.
 //
-// Concurrency: appends to the shared recording under its mutex.
+// Concurrent calls are safe, since it appends to the shared recording under its mutex.
 func record(query string, arguments []any) {
 	recordedMutex.Lock()
 	defer recordedMutex.Unlock()

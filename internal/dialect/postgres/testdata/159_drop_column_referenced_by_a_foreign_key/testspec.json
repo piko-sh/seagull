@@ -1,0 +1,4 @@
+{
+  "description": "PostgreSQL refuses DROP COLUMN without CASCADE of a column a foreign key references: a unique column another table's key names, a primary key column a key without a column list references, written with RESTRICT too, and a column a key of the same table references. Dropping the referencing column itself drops its key with it.",
+  "expectedDiagnosticCount": 3
+}

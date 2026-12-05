@@ -8,7 +8,7 @@ import (
 	"piko.sh/piko/wdk/db/dbjson"
 )
 
-const listevents = `SELECT id, name, payload FROM events;`
+const listEvents = `SELECT id, name, payload FROM events;`
 
 type ListEventsRow struct {
 	ID      int32       `json:"id"`
@@ -17,7 +17,7 @@ type ListEventsRow struct {
 }
 
 func (queries *Queries) ListEvents(ctx context.Context) ([]ListEventsRow, error) {
-	rows, err := queries.reader.QueryContext(ctx, listevents)
+	rows, err := queries.reader.QueryContext(ctx, listEvents)
 	if err != nil {
 		return nil, err
 	}

@@ -20,7 +20,6 @@ package migrate
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"io/fs"
 	"log/slog"
@@ -36,8 +35,9 @@ import (
 // Seeds are forward-only SQL files intended to run after migrations. Applied seeds are
 // recorded in a history table and skipped on subsequent Apply calls.
 //
-// A Seeder is safe for concurrent use: its calls run one at a time in the process, and
-// coordination across processes depends on the SeedExecutorPort's lock implementation.
+// A Seeder is safe for concurrent use because its calls run one at a time in the process,
+// and coordination across processes depends on the SeedExecutorPort's lock
+// implementation.
 type Seeder struct {
 	// executor holds the database-specific seed operations.
 	executor SeedExecutorPort
@@ -61,7 +61,7 @@ type Seeder struct {
 // Takes files (fs.FS) which holds the seed files, such as an embed.FS.
 // Takes directory (string) which is the slash-separated directory of the seed files
 // within files.
-// Takes options (...Option) which configure locking, logging and limits; migration-only
+// Takes options (...Option) which configure locking, logging and limits. Migration-only
 // options are ignored.
 //
 // Returns *Seeder which is ready to run.
@@ -104,57 +104,49 @@ func newSeeder(executor SeedExecutorPort, fileReader sqlfile.FileReader, directo
 // and warning on checksum mismatches.
 //
 // Apply holds the executor's seed lock while reading the history and executing pending
-// seeds. Backends without a database lock require callers to coordinate concurrent runs;
-// an idempotent history INSERT does not prevent duplicate execution of the seed SQL.
+// seeds. Backends without a database lock require callers to coordinate concurrent runs,
+// because an idempotent history INSERT does not prevent duplicate execution of the seed
+// SQL.
 //
 // Returns int which is the number of seeds applied.
 // Returns error which is a *LockAcquisitionError naming the seed lock when it cannot be
 // taken, or the failure of a seed, joined with any failure to release the lock.
-func (s *Seeder) Apply(ctx context.Context) (_ int, err error) {
-	ctx = s.contextFor(ctx)
-	ctx, end := observe.From(ctx).Start(ctx, observe.StageSeedApply)
-	defer func() { end(err) }()
-
-	leave, gateError := s.gate.enter(ctx)
-	if gateError != nil {
-		return 0, gateError
-	}
-	defer leave()
-
-	if lockError := s.acquireSeedLock(ctx); lockError != nil {
-		return 0, &LockAcquisitionError{Cause: lockError, Lock: lockSeed}
-	}
-	defer func() { err = s.joinReleaseError(ctx, err) }()
-
-	return s.applyLocked(ctx)
+func (s *Seeder) Apply(ctx context.Context) (applied int, err error) {
+	err = s.call(ctx, observe.StageSeedApply, func(ctx context.Context, lock *callLock, files []sqlfile.SeedFile) error {
+		if lockError := lock.hold(ctx); lockError != nil {
+			return lockError
+		}
+		var applyError error
+		applied, applyError = s.applyFiles(ctx, lock, files)
+		return applyError
+	})
+	return applied, err
 }
 
-// Status returns the list of all known seeds and their applied state. It runs no DDL: a
-// database without a seed history table reports every seed as pending.
+// Status returns the list of all known seeds and their applied state. It runs no DDL, so
+// a database without a seed history table reports every seed as pending.
 //
 // Returns []SeedStatus which lists all seeds.
 // Returns error when the status cannot be determined.
-func (s *Seeder) Status(ctx context.Context) (_ []SeedStatus, err error) {
-	ctx = s.contextFor(ctx)
-	ctx, end := observe.From(ctx).Start(ctx, observe.StageSeedStatus)
-	defer func() { end(err) }()
+func (s *Seeder) Status(ctx context.Context) (statuses []SeedStatus, err error) {
+	err = s.call(ctx, observe.StageSeedStatus, func(ctx context.Context, _ *callLock, files []sqlfile.SeedFile) error {
+		applied, readError := s.executor.AppliedSeeds(ctx)
+		if readError != nil {
+			return fmt.Errorf("reading applied seeds: %w", readError)
+		}
+		statuses = seedStatuses(files, applied)
+		return nil
+	})
+	return statuses, err
+}
 
-	leave, gateError := s.gate.enter(ctx)
-	if gateError != nil {
-		return nil, gateError
-	}
-	defer leave()
-
-	files, err := readSeedFiles(ctx, s.callReader(s.fileReader), s.directory)
-	if err != nil {
-		return nil, err
-	}
-
-	applied, err := s.executor.AppliedSeeds(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("reading applied seeds: %w", err)
-	}
-
+// seedStatuses combines the seed files with the seed history.
+//
+// Takes files ([]sqlfile.SeedFile) which holds every seed file.
+// Takes applied ([]AppliedSeed) which holds the seed history.
+//
+// Returns []SeedStatus which holds the status of each seed.
+func seedStatuses(files []sqlfile.SeedFile, applied []AppliedSeed) []SeedStatus {
 	appliedByVersion := buildAppliedSeedMap(applied)
 	statuses := make([]SeedStatus, 0, len(files))
 
@@ -177,7 +169,7 @@ func (s *Seeder) Status(ctx context.Context) (_ []SeedStatus, err error) {
 		statuses = append(statuses, status)
 	}
 
-	return statuses, nil
+	return statuses
 }
 
 // Reseed clears the seed history table and re-applies all seed files. It reads and
@@ -188,102 +180,39 @@ func (s *Seeder) Status(ctx context.Context) (_ []SeedStatus, err error) {
 // Returns error which is a *LockAcquisitionError naming the seed lock when it cannot be
 // taken, or the failure to clear the history or apply a seed, joined with any failure to
 // release the lock.
-func (s *Seeder) Reseed(ctx context.Context) (_ int, err error) {
-	ctx = s.contextFor(ctx)
-	ctx, end := observe.From(ctx).Start(ctx, observe.StageSeedReseed)
-	defer func() { end(err) }()
-
-	leave, gateError := s.gate.enter(ctx)
-	if gateError != nil {
-		return 0, gateError
-	}
-	defer leave()
-
-	if lockError := s.acquireSeedLock(ctx); lockError != nil {
-		return 0, &LockAcquisitionError{Cause: lockError, Lock: lockSeed}
-	}
-	defer func() { err = s.joinReleaseError(ctx, err) }()
-
-	files, err := readSeedFiles(ctx, s.callReader(s.fileReader), s.directory)
-	if err != nil {
-		return 0, err
-	}
-
-	if err := s.executor.EnsureSeedTable(ctx); err != nil {
-		return 0, fmt.Errorf("ensuring seed table: %w", err)
-	}
-
-	if err := s.executor.ClearSeedHistory(ctx); err != nil {
-		return 0, fmt.Errorf("clearing seed history: %w", err)
-	}
-
-	return s.applyFiles(ctx, files)
-}
-
-// acquireSeedLock acquires the seed lock, without waiting when WithNonBlockingLock is
-// set, and waiting no longer than WithLockTimeout allows otherwise.
-//
-// Returns error when the lock cannot be acquired, wrapping ErrLockTimeout when the
-// timeout cut the wait short.
-func (s *Seeder) acquireSeedLock(ctx context.Context) error {
-	return s.acquireWithin(ctx, lockSeed, func(lockContext context.Context) error {
-		if trier, tries := s.executor.(SeedLockTrierPort); tries && s.nonBlockingLock {
-			return trier.TryAcquireSeedLock(lockContext)
+func (s *Seeder) Reseed(ctx context.Context) (applied int, err error) {
+	err = s.call(ctx, observe.StageSeedReseed, func(ctx context.Context, lock *callLock, files []sqlfile.SeedFile) error {
+		if ensureError := lock.ensureTable(ctx); ensureError != nil {
+			return ensureError
 		}
-		return s.executor.AcquireSeedLock(lockContext)
+		if clearError := s.executor.ClearSeedHistory(ctx); clearError != nil {
+			return fmt.Errorf("clearing seed history: %w", clearError)
+		}
+		var applyError error
+		applied, applyError = s.applyFiles(ctx, lock, files)
+		return applyError
 	})
-}
-
-// joinReleaseError releases the seed lock on a context detached from cancellation, and
-// joins any release failure into the run's result.
-//
-// Takes runError (error) which is the run's result so far.
-//
-// Returns error which is runError unchanged when the release succeeds, or joined with the
-// release failure otherwise.
-func (s *Seeder) joinReleaseError(ctx context.Context, runError error) error {
-	releaseError := s.executor.ReleaseSeedLock(context.WithoutCancel(ctx))
-	if releaseError == nil {
-		return runError
-	}
-	return errors.Join(runError, fmt.Errorf("releasing seed lock: %w", releaseError))
-}
-
-// applyLocked executes all pending seed files in version order.
-//
-// It skips those already applied and warns on checksum mismatches. The caller MUST
-// already hold the seed lock: both Apply (a normal run) and Reseed (which clears the
-// history first under the same held lock) funnel through here so the read-modify-write of
-// the seed history always happens under a single lock, never split across an
-// acquire/release boundary.
-//
-// Returns int which is the number of seeds applied.
-// Returns error when a seed fails to execute.
-func (s *Seeder) applyLocked(ctx context.Context) (int, error) {
-	files, err := readSeedFiles(ctx, s.callReader(s.fileReader), s.directory)
-	if err != nil {
-		return 0, err
-	}
-	return s.applyFiles(ctx, files)
+	return applied, err
 }
 
 // applyFiles applies the seed files the history does not hold, in version order. The
-// caller holds the seed lock and has read the files, so a directory that cannot be read
-// fails before the history changes.
+// protocol has read the files, so a directory that cannot be read fails before the
+// history changes.
 //
+// Takes lock (*callLock) which is the call's seed lock.
 // Takes files ([]sqlfile.SeedFile) which holds every seed file, read and validated.
 //
 // Returns int which is the number of seeds applied.
 // Returns error when a seed fails to execute.
-func (s *Seeder) applyFiles(ctx context.Context, files []sqlfile.SeedFile) (int, error) {
+func (s *Seeder) applyFiles(ctx context.Context, lock *callLock, files []sqlfile.SeedFile) (int, error) {
 	ctx, logger := logging.From(ctx)
 
 	if len(files) == 0 {
 		return 0, nil
 	}
 
-	if err := s.executor.EnsureSeedTable(ctx); err != nil {
-		return 0, fmt.Errorf("ensuring seed table: %w", err)
+	if err := lock.ensureTable(ctx); err != nil {
+		return 0, err
 	}
 
 	applied, err := s.executor.AppliedSeeds(ctx)

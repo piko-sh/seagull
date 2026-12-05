@@ -28,6 +28,7 @@ import (
 	"seagull.sh/seagull/internal/dialect/martian"
 	"seagull.sh/seagull/internal/emit"
 	"seagull.sh/seagull/internal/emit/emitkit"
+	"seagull.sh/seagull/internal/gomodel"
 	"seagull.sh/seagull/internal/sqlmodel"
 )
 
@@ -65,9 +66,9 @@ var (
 	castToText  = emitkit.ColumnWrap{Affix: dialect.Affix{Before: "CAST(", After: " AS TEXT)"}, Kind: emitkit.ColumnWrapText}
 )
 
-type engineNameResolver map[string]sqlmodel.GoType
+type engineNameResolver map[string]gomodel.GoType
 
-func (resolver engineNameResolver) Resolve(sqlType sqlmodel.SQLType, nullable bool) sqlmodel.GoType {
+func (resolver engineNameResolver) Resolve(sqlType sqlmodel.SQLType, nullable bool) gomodel.GoType {
 	if goType, found := resolver[sqlType.EngineName]; found {
 		if nullable && goType.Composite == nil {
 			goType.Name = "*" + goType.Name
@@ -75,9 +76,9 @@ func (resolver engineNameResolver) Resolve(sqlType sqlmodel.SQLType, nullable bo
 		return goType
 	}
 	if nullable {
-		return sqlmodel.GoType{Name: "*string"}
+		return gomodel.GoType{Name: "*string"}
 	}
-	return sqlmodel.GoType{Name: "string"}
+	return gomodel.GoType{Name: "string"}
 }
 
 func testQuery() *sqlmodel.AnalysedQuery {
@@ -241,4 +242,8 @@ func requestOf(catalogue *sqlmodel.Catalogue, queries ...*sqlmodel.AnalysedQuery
 		Style:     *sglStyle(),
 		Queries:   queries,
 	}
+}
+
+func (engineNameResolver) Override(*sqlmodel.TypeDeclaration, *sqlmodel.SQLType) *gomodel.GoType {
+	return nil
 }

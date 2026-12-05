@@ -24,7 +24,7 @@ import (
 	"go/parser"
 	"go/token"
 	"go/types"
-	"slices"
+	"seagull.sh/seagull/internal/testkit/emitfixture"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -85,14 +85,7 @@ func TestRenderDeclaresExactlyTheReadersItListsAfterThePrefix(t *testing.T) {
 			_, err = (&types.Config{Importer: importer.Default()}).Check("store", fileSet, []*ast.File{parsed}, nil)
 			require.NoError(t, err, "the rendered readers type-check on their own")
 
-			declared := declaredNames(parsed)
-			want := make([]string, 0, len(valuereading.Helpers))
-			for _, suffix := range valuereading.Helpers {
-				want = append(want, vocabulary.Helper(suffix))
-			}
-			slices.Sort(declared)
-			slices.Sort(want)
-			require.Equal(t, want, declared)
+			emitfixture.CheckDeclarations(t, testCase.prefix, declaredNames(parsed))
 		})
 	}
 }

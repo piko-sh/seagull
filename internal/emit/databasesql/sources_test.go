@@ -31,6 +31,7 @@ import (
 
 	"seagull.sh/seagull/internal/emit"
 	"seagull.sh/seagull/internal/gogen"
+	"seagull.sh/seagull/internal/gomodel"
 	"seagull.sh/seagull/internal/gotypes"
 	"seagull.sh/seagull/internal/sqlmodel"
 )
@@ -61,8 +62,11 @@ func TestPreparedListsTheStaticQueriesInThePlansOrder(t *testing.T) {
 	file, err := renderPrepared(gogen.NewVocabulary(request), request, true)
 	require.NoError(t, err)
 
-	require.Contains(t, string(file.Content), "staticQueries := []string{listAuditsSQL, getUserSQL, listUsersSQL}",
-		"the constants come from the naming plan, by file and then by name, without the batch")
+	require.Contains(t, string(file.Content),
+		`staticQueries := []sglStaticQuery{{name: "ListAudits", sql: listAuditsSQL}, {name: "GetUser", sql: getUserSQL}, {name: "ListUsers", sql: listUsersSQL}}`,
+		"the constants come from the naming plan, by file and then by name, without the batch, each with its query's name")
+	require.Contains(t, string(file.Content), `"preparing the statement of query %s: %w", query.name, err`,
+		"a failure to prepare names the query")
 }
 
 func TestPreparedPlansTheNamesOfARequestWithoutAPlan(t *testing.T) {
@@ -70,10 +74,11 @@ func TestPreparedPlansTheNamesOfARequestWithoutAPlan(t *testing.T) {
 
 	request := testRequest("db", []*sqlmodel.AnalysedQuery{{Name: "GetUser", Filename: "users.sql", Command: sqlmodel.QueryCommandOne}}, nil)
 
-	constants := staticConstants(request, true)
+	queries := staticQueries(request, true)
 
-	require.Len(t, constants, 1)
-	require.NotEmpty(t, constants[0])
+	require.Len(t, queries, 1)
+	require.Equal(t, "GetUser", queries[0].name)
+	require.NotEmpty(t, queries[0].constant)
 }
 
 func TestEmitOmitsPreparedForClickHouse(t *testing.T) {
@@ -124,7 +129,7 @@ func TestEmitPreparedLeavesOutBatchAndCopyFromQueries(t *testing.T) {
 	require.NoError(t, err)
 
 	source := string(file.Content)
-	require.Contains(t, source, "staticQueries := []string{getevent}")
+	require.Contains(t, source, `staticQueries := []sglStaticQuery{{name: "GetEvent", sql: getevent}}`)
 	require.NotContains(t, source, "insertevents")
 	require.NotContains(t, source, "copyevents")
 }
@@ -174,8 +179,8 @@ func TestEmitPreparedWrapsTransactions(t *testing.T) {
 	request := testRequest("testpkg", queries, &gotypes.MappingTable{Mappings: []gotypes.Mapping{
 		{
 			SQLCategory: sqlmodel.TypeCategoryText,
-			NotNull:     sqlmodel.GoType{Name: "string"},
-			Nullable:    sqlmodel.GoType{Name: "*string"},
+			NotNull:     gomodel.GoType{Name: "string"},
+			Nullable:    gomodel.GoType{Name: "*string"},
 		},
 	}})
 
@@ -222,11 +227,11 @@ func TestPreparedCacheHonoursNativeParameterlessStatementSafety(t *testing.T) {
 	request.Naming.Queries = []emit.QueryNaming{{SQLConstant: "unboundSQL"}, {SQLConstant: "boundSQL"}}
 	for _, module := range []string{driverDuckDB, driverPgx, driverMySQL, driverModernc, driverMattn} {
 		profile := driverProfiles[module]
-		got := staticConstants(request, profile.cachesUnboundStatements)
+		got := staticQueries(request, profile.cachesUnboundStatements)
 		if module == driverDuckDB {
-			require.Equal(t, []string{"boundSQL"}, got)
+			require.Equal(t, []staticQuery{{name: "Bound", constant: "boundSQL"}}, got)
 		} else {
-			require.Equal(t, []string{"boundSQL", "unboundSQL"}, got)
+			require.Equal(t, []staticQuery{{name: "Bound", constant: "boundSQL"}, {name: "Unbound", constant: "unboundSQL"}}, got)
 		}
 	}
 }

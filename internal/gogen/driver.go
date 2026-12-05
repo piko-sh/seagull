@@ -20,34 +20,38 @@ package gogen
 
 import (
 	"go/ast"
+	"slices"
 
 	"seagull.sh/seagull/internal/emit"
 	"seagull.sh/seagull/internal/emit/emitkit"
 	"seagull.sh/seagull/internal/gogen/goast"
 	"seagull.sh/seagull/internal/gogen/helpers"
+	"seagull.sh/seagull/internal/gomodel"
 	"seagull.sh/seagull/internal/sqlmodel"
 )
 
-// Driver is what a driver API supplies to code generation: as data, how the generated
-// code calls its connection, how it writes slice lists and what its querier holds; and,
-// through the optional interfaces, what data cannot say.
+// Driver supplies the connection API, binding rules and scan strategies used to generate
+// a package.
 //
-// A nil interface leaves the generated code with the behaviour every driver shares.
+// A zero field leaves the generated code with the behaviour every driver shares.
 type Driver struct {
-	// Binder binds the parameters the driver takes in an envelope, or is nil when it binds
-	// every parameter as it is.
-	Binder ParameterBinder
+	// Binds is the driver's binding table, which chooses the envelope a parameter's value is
+	// bound in. A driver without one binds every value as it is.
+	Binds BindRules
 
-	// Reader says how the generated code reads the columns the driver cannot scan as they
-	// are, or is nil when it scans every column as it is.
-	Reader ColumnReader
+	// ParameterWrap writes SQL around the placeholders of the parameters the driver binds in
+	// a form the server must convert back, or is nil when it wraps none.
+	ParameterWrap *ParameterWrapRule
+
+	// Capabilities holds what the driver can do, read once when the driver is built.
+	Capabilities Capabilities
 
 	// Helpers adds the driver's helper files to a package, or is nil when it has none.
 	Helpers HelperProvider
 
-	// Batch generates the methods of batch and copyfrom queries, or is nil when the driver
-	// runs them as plain statements.
-	Batch BatchBuilder
+	// Bulk says how the driver sends the rows of batch and copyfrom queries. A query no path
+	// of it takes runs as a plain statement.
+	Bulk BulkStrategy
 
 	// Connection says how the generated code calls the connection.
 	Connection Connection
@@ -55,27 +59,108 @@ type Driver struct {
 	// Querier describes the querier file.
 	Querier emitkit.QuerierSpec
 
-	// Lists says how slice lists are written; only ListExpand expands them at run time.
+	// Lists says how slice lists are written. Only ListExpand expands them at run time.
 	Lists emitkit.ListMode
 
 	// Enums says where the driver handles the values of the enum types the package declares
 	// only as Go's own string, so the generated code scans and binds them through strings
 	// and converts them. Its zero value converts nothing.
 	Enums EnumStrings
+
+	// ConcurrentFiles reports that the driver's builder callbacks are safe to run for
+	// independent source files at the same time.
+	ConcurrentFiles bool
 }
 
-// Connection says how the generated code calls a driver's connection: the method names,
+// Capabilities holds the facts a driver declares about how it binds and reads values, so
+// no builder asks the driver which interfaces it implements. A zero field leaves the
+// generated code with the behaviour every driver shares.
+type Capabilities struct {
+	// DocumentMarshal names the default JSON encoder for native driver documents in a
+	// package that reads them. An installed user codec takes precedence.
+	DocumentMarshal func(*emit.Request) string
+
+	// Reading says how the generated code reads an output column of a SQL type, or is nil
+	// when the driver scans every column as it is.
+	Reading func(sqlType sqlmodel.SQLType) ColumnReading
+
+	// ReadsArrayText reports a SQL type the driver returns as the text form of a
+	// one-dimensional array of scalars, which the array scanner reads, or is nil when it
+	// returns none so.
+	ReadsArrayText func(sqlType sqlmodel.SQLType) bool
+
+	// ListsAsArrayText reports the SQL type of the elements of a slice parameter the driver
+	// binds as one parameter holding the text form of an array, inside the dialect's array
+	// membership or exclusion form, or is nil when it binds none so.
+	ListsAsArrayText func(sqlType sqlmodel.SQLType) bool
+
+	// Override reads the columns whose Go type an override chose through a scan adapter, or
+	// is nil when the driver scans them as they are.
+	Override *OverrideReading
+
+	// Raw reads the columns the driver fills in Go types of its own into a raw local
+	// converted after the scan, or is nil when it reads none so.
+	Raw *RawReading
+
+	// ConvertingScan constructs the adapter for the planned destination of a converted
+	// column.
+	ConvertingScan ScanAdapter
+
+	// RuntimeArguments names the helpers a runtime builder's assembled arguments pass
+	// through, innermost first, for a driver that needs some of its values converted.
+	RuntimeArguments []string
+
+	// ReadsTextProtocolBytes means the driver can return text and numeric columns as
+	// text-protocol bytes.
+	ReadsTextProtocolBytes bool
+
+	// ListsAsJSON reports that this driver bundles the dialect's JSON table functions.
+	ListsAsJSON bool
+
+	// CastsRuntimeFloats reports that a runtime filter binds a float as decimal text and
+	// casts it, so its value arrives exactly.
+	CastsRuntimeFloats bool
+
+	// NativeJSONSettings enables the dialect's wire-format setting for native JSON reads.
+	NativeJSONSettings bool
+}
+
+// OverrideReading is how a driver reads a column whose Go type an override chose through
+// a scan adapter that converts the driver's value or calls the type's sql.Scanner.
+type OverrideReading struct {
+	// Reads reports whether a column of a SQL type whose Go type an override chose, a
+	// pointer for a nullable column, is read through the adapter.
+	Reads func(goType gomodel.GoType, sqlType sqlmodel.SQLType) bool
+
+	// Adapter names the adapter that reads a column of a SQL type, such as one that decodes
+	// a JSON document.
+	Adapter func(sqlType sqlmodel.SQLType) string
+}
+
+// RawReading is how a driver reads a column into a raw local of a Go type of its own and
+// converts it after the scan.
+type RawReading struct {
+	// Type returns the Go type the driver fills for a column of a SQL type, such as
+	// map[string]any for a named tuple.
+	Type func(sqlType sqlmodel.SQLType) gomodel.GoType
+
+	// Converter names the function that converts the raw local into the column's target
+	// after the scan, returning an error when it cannot.
+	Converter string
+}
+
+// Connection gives the method names the generated code calls on a driver's connection,
 // the fields it calls them on, and what they return. The calls themselves, the receiver
 // and the imports follow from it.
 type Connection struct {
 	// ExecResult is the type the Exec method returns besides an error, such as sql.Result,
 	// or nil when Exec returns only an error.
-	ExecResult *sqlmodel.GoType
+	ExecResult *gomodel.GoType
 
 	// NullMethods renders a file of the driver's own methods on the generated Null type,
 	// such as the scanner interfaces pgx reads a value through without database/sql's
 	// conversion, for a package that uses the type. It is nil for a driver with none.
-	NullMethods func(packageName string, vocabulary helpers.Vocabulary) (sqlmodel.GeneratedFile, error)
+	NullMethods func(packageName string, vocabulary helpers.Vocabulary) (gomodel.GeneratedFile, error)
 
 	// Query is the method that runs a query returning rows, such as QueryContext.
 	Query string
@@ -98,7 +183,7 @@ type Connection struct {
 
 	// NoRows is the error value the driver returns when a query that must return one row
 	// returns none.
-	NoRows sqlmodel.GoType
+	NoRows gomodel.GoType
 
 	// RowsAffectedErrors reports that ExecResult's RowsAffected returns an error as well as
 	// the count.
@@ -118,10 +203,13 @@ type Connection struct {
 	// it.
 	NativeValues bool
 
-	// RowIsInterface reports a driver whose QueryRow returns an interface, whose Scan the
-	// compiler cannot see into, so a one-row method's row and scan destinations always move
-	// to the heap and are allocated together as one block.
+	// RowIsInterface reports that the driver's Scan methods are interface calls. A reusable
+	// row and its scan destinations can share a single allocation.
 	RowIsInterface bool
+
+	// DirectRowStore writes a completed pointer-backed scan row directly into spare result
+	// capacity so collecting it avoids a temporary copy before append's growth check.
+	DirectRowStore bool
 }
 
 // Query supplies a driver builder with analysed SQL, planned names, type mappings and
@@ -129,15 +217,22 @@ type Connection struct {
 //
 // Builders use this prepared information when emitting methods.
 type Query struct {
+	// Tables records the table entries referenced while building this file.
+	Tables *TableReferences
+
+	// GroupedProjection supplies the selected native result and its count when grouping
+	// aliases must keep their SQL types until after row selection.
+	GroupedProjection *sqlmodel.GroupedProjection
+
 	// Analysed is the query.
 	Analysed *sqlmodel.AnalysedQuery
 
-	// Naming holds the query's names from the package's naming plan: its method, SQL and
-	// count constants, Params and Row structs, fields and locals. It is never nil.
+	// Naming holds the query's method, SQL and count constants, Params and Row structs,
+	// fields and locals, as the package's naming plan names them. It is never nil.
 	Naming *emit.QueryNaming
 
 	// Types maps each SQL type to its Go type.
-	Types sqlmodel.GoTypeResolver
+	Types gomodel.GoTypeResolver
 
 	// Imports collects the imports of the file the query is written to.
 	Imports *goast.ImportTracker
@@ -147,9 +242,10 @@ type Query struct {
 	Renderer *emitkit.Renderer
 
 	// Count is the query's CountTemplate written with Renderer, wrapping no column, with its
-	// own numbering, arguments and filter mark: the text of the count constant a runtime
-	// builder's Count terminal starts from. It is nil for any query that is not a runtime
-	// builder or whose rows cannot be counted.
+	// own numbering, arguments and filter mark.
+	//
+	// It is the text of the count constant a runtime builder's Count terminal starts from.
+	// It is nil for any query that is not a runtime builder or whose rows cannot be counted.
 	Count *emitkit.Rendered
 
 	// Filtered is the query's FilteredTemplate written with Renderer. It is the text of the
@@ -161,175 +257,25 @@ type Query struct {
 	// Count or Filtered is.
 	FilteredCount *emitkit.Rendered
 
-	// Rendered is the query's Template written with Renderer: the text of its SQL constant,
-	// the arguments the driver binds in binding order, and the marks at which the generated
-	// code edits the SQL at run time (slice lists, the filter, the ORDER BY and pagination
-	// places, the VALUES row).
+	// binder plans and writes the query's bindings with the emission's driver.
+	binder *queryBinder
+
+	// bindings holds the planned conversions shared by every use of a parameter at its site.
+	bindings map[bindKey]ParameterBinding
+
+	// Reads holds how each output column is read, planned from the rendering.
+	Reads []ColumnRead
+
+	// ParameterWraps is how the query's SQL wraps the placeholders of some parameters, or
+	// nil when it wraps none.
+	ParameterWraps emitkit.ParameterWraps
+
+	// Rendered is the query's Template written with Renderer.
+	//
+	// It holds the text of its SQL constant, the arguments the driver binds in binding
+	// order, and the marks at which the generated code edits the SQL at run time (slice
+	// lists, the filter, the ORDER BY and pagination places, the VALUES row).
 	Rendered emitkit.Rendered
-}
-
-// ParameterBinder is an optional interface a driver implements to bind some parameters
-// through an envelope, such as a named value or a driver.Valuer, rather than as they are.
-type ParameterBinder interface {
-	// Bind returns the expression that binds a parameter.
-	//
-	// Takes access (ast.Expr) which reads the parameter's value.
-	// Takes parameter (*sqlmodel.QueryParameter) which is the parameter.
-	// Takes imports (*goast.ImportTracker) which collects the imports the expression needs.
-	//
-	// Returns ast.Expr which binds the parameter, or access when it binds as it is.
-	Bind(access ast.Expr, parameter *sqlmodel.QueryParameter, imports *goast.ImportTracker) ast.Expr
-}
-
-// PositionalBinder lets a ParameterBinder adapt values for positional SQL whose
-// parameters the driver formats into the statement text. Without it, positional
-// parameters are bound unchanged.
-type PositionalBinder interface {
-	// BindPositional returns the expression that binds a parameter in the positional form.
-	//
-	// Takes access (ast.Expr) which reads the parameter's value.
-	// Takes parameter (*sqlmodel.QueryParameter) which is the parameter.
-	//
-	// Returns ast.Expr which binds the parameter, or access when it binds as it is.
-	BindPositional(access ast.Expr, parameter *sqlmodel.QueryParameter) ast.Expr
-}
-
-// RuntimeFloatBinder selects exact floating-point binding for runtime filters.
-type RuntimeFloatBinder interface {
-	// CastRuntimeFloats reports whether runtime filter floats require text and a cast.
-	//
-	// Returns bool which enables exact floating-point binding.
-	CastRuntimeFloats() bool
-}
-
-// ElementBinder adapts each scalar in an expanded slice parameter.
-type ElementBinder interface {
-	// BindElement converts one value without wrapping the containing slice.
-	//
-	// Takes access (ast.Expr) which reads the current slice element.
-	// Takes parameter (*sqlmodel.QueryParameter) which retains its SQL element type.
-	//
-	// Returns ast.Expr which binds the element through the native driver.
-	BindElement(access ast.Expr, parameter *sqlmodel.QueryParameter) ast.Expr
-}
-
-// RuntimeArgumentBinder adapts values assembled by a runtime query builder.
-type RuntimeArgumentBinder interface {
-	// BindRuntimeArguments converts only values requiring a native driver adapter.
-	//
-	// Takes access (ast.Expr) which reads the complete argument slice.
-	//
-	// Returns ast.Expr which preserves argument order and unrelated representations.
-	BindRuntimeArguments(access ast.Expr) ast.Expr
-}
-
-// ColumnReader is an optional interface a driver implements to say how the generated code
-// reads an output column of a SQL type its driver cannot scan as it is. A driver without
-// it reads every column as the driver returns it.
-type ColumnReader interface {
-	// ColumnReading returns how the generated code reads an output column of a SQL type.
-	//
-	// Takes sqlType (sqlmodel.SQLType) which is the column's SQL type.
-	//
-	// Returns ColumnReading which says how the column is read.
-	ColumnReading(sqlType sqlmodel.SQLType) ColumnReading
-}
-
-// ArrayTextReader is an optional interface a ColumnReader implements when its driver
-// returns some arrays it reads as ColumnReadAsJSON in PostgreSQL's array text form.
-//
-// The generated code reads that form without the dialect's to-JSON function when the
-// column's Go type is a slice of a string, an integer, a float or a bool, or of pointers
-// to one.
-type ArrayTextReader interface {
-	// ReadsArrayText reports whether the driver returns a column of a SQL type as the text
-	// form of a one-dimensional array of scalars that the array scanner reads.
-	//
-	// Takes sqlType (sqlmodel.SQLType) which is the column's SQL type.
-	//
-	// Returns bool which is true when the column may be read from its text form.
-	ReadsArrayText(sqlType sqlmodel.SQLType) bool
-}
-
-// ArrayListBinder is an optional interface a ParameterBinder implements when its driver
-// binds a slice parameter's IN or NOT IN list as one parameter holding the text form of a
-// one-dimensional array, inside the dialect's array membership or exclusion form, rather
-// than one placeholder per element.
-//
-// The generated code writes the text with sglArrayLiteral, so the SQL text stays the same
-// whatever the slice holds.
-type ArrayListBinder interface {
-	// BindsListAsArrayText reports whether a slice parameter whose elements have a SQL type
-	// is bound as an array's text form, testing each row as its expanded list would.
-	//
-	// Takes sqlType (sqlmodel.SQLType) which is the SQL type of the slice's elements.
-	//
-	// Returns bool which is true when the list is bound as an array's text form.
-	BindsListAsArrayText(sqlType sqlmodel.SQLType) bool
-}
-
-// ColumnConverter is an optional interface a ColumnReader implements when it reads some
-// columns as ColumnReadConverted or ColumnReadAdapted: it names the scan adapter that
-// converts the value the driver returns for such a column into the column's Go type.
-//
-// A reader without it has every column it reads so read as it is.
-type ColumnConverter interface {
-	// ConvertingScan returns the scan argument that reads a column into a destination
-	// through the driver's converting scan adapter, such as
-	// sglScanDriverComposite(&row.Tags).
-	//
-	// Takes destination (ast.Expr) which is the address the column is read into.
-	//
-	// Returns ast.Expr which is the scan argument.
-	ConvertingScan(destination ast.Expr) ast.Expr
-}
-
-// OverrideReader selects scan adapters for overridden column Go types.
-//
-// Adapters convert driver values to the requested type or use its sql.Scanner
-// implementation. Other readers scan overridden columns directly.
-type OverrideReader interface {
-	// ReadsOverride reports whether the generated code reads a column of a SQL type whose Go
-	// type an override chose through the adapter.
-	//
-	// Takes goType (sqlmodel.GoType) which is the column's Go type, as the override chose
-	// it, a pointer for a nullable column.
-	// Takes sqlType (sqlmodel.SQLType) which is the column's SQL type.
-	//
-	// Returns bool which is true when the column is read through the adapter.
-	ReadsOverride(goType sqlmodel.GoType, sqlType sqlmodel.SQLType) bool
-
-	// OverrideScan returns the scan argument that reads a column into a destination through
-	// the adapter, such as sglScanOverride(&row.Label).
-	//
-	// Takes destination (ast.Expr) which is the address the column is read into.
-	// Takes sqlType (sqlmodel.SQLType) which is the column's SQL type, which may choose the
-	// adapter, such as one that decodes a JSON document.
-	//
-	// Returns ast.Expr which is the scan argument.
-	OverrideScan(destination ast.Expr, sqlType sqlmodel.SQLType) ast.Expr
-}
-
-// RawConverter describes the driver value and conversion used after scanning a
-// ColumnReadRaw column. Readers without it scan raw columns directly.
-type RawConverter interface {
-	// RawType returns the Go type the driver fills for a column of a SQL type, such as
-	// map[string]any for a named tuple.
-	//
-	// Takes sqlType (sqlmodel.SQLType) which is the column's SQL type.
-	//
-	// Returns sqlmodel.GoType which is the raw local's Go type.
-	RawType(sqlType sqlmodel.SQLType) sqlmodel.GoType
-
-	// ConvertRaw returns the call that converts a raw local into a destination after the
-	// scan, which returns an error when it cannot, such as sglReadNativeColumn(&row.Fields,
-	// raw.Fields).
-	//
-	// Takes destination (ast.Expr) which is the address the column is read into.
-	// Takes raw (ast.Expr) which reads the raw local.
-	//
-	// Returns ast.Expr which is the call.
-	ConvertRaw(destination ast.Expr, raw ast.Expr) ast.Expr
 }
 
 // HelperProvider is an optional interface a driver implements to add helper files to a
@@ -337,64 +283,69 @@ type RawConverter interface {
 type HelperProvider interface {
 	// Helpers returns the helper files a request's package needs.
 	//
-	// Takes request (*emit.Request) which is the request being emitted. Helpers does not
-	// change it.
+	// Takes emission (*PackagePlan) which owns the package's planned query reads and binds.
+	// Takes tables (*LookupTables) which supplies the package's shared lookup tables.
+	// Takes references (map[string]struct{}) which lists names referenced by generated
+	// queries.
 	//
-	// Returns []sqlmodel.GeneratedFile which holds the helper files, or none.
+	// Returns []gomodel.GeneratedFile which holds the helper files, or none.
 	// Returns error when a helper cannot be generated.
-	Helpers(request *emit.Request) ([]sqlmodel.GeneratedFile, error)
+	Helpers(emission *PackagePlan, tables *LookupTables, references map[string]struct{}) ([]gomodel.GeneratedFile, error)
 }
 
-// BatchBuilder is an optional interface a driver implements to generate the methods of
-// batch and copyfrom queries. A driver without it runs both as plain statements.
-type BatchBuilder interface {
-	// Batch returns the method of a batch query.
-	//
-	// Takes query (*Query) which is the query being generated.
-	//
-	// Returns ast.Decl which is the method's declaration.
-	// Returns error when the query cannot be batched.
-	Batch(query *Query) (ast.Decl, error)
+// BulkPath is one way a driver sends the rows of a batch or copyfrom method, such as a
+// multi-row INSERT, a copy protocol or a columnar batch.
+type BulkPath struct {
+	// Eligible reports whether the path sends a query's rows, or is nil when it sends every
+	// query of its commands.
+	Eligible func(query *Query) bool
 
-	// CopyFrom returns the method of a copyfrom query.
-	//
-	// Takes query (*Query) which is the query being generated.
-	//
-	// Returns ast.Decl which is the method's declaration.
-	// Returns error when the query cannot be copied in.
-	CopyFrom(query *Query) (ast.Decl, error)
+	// Method builds the query's method.
+	Method func(query *Query) (ast.Decl, error)
 
-	// RepeatsRow reports whether the batch method of a query writes its VALUES row once per
-	// row, so the SQL the method runs is the query's SQL edited from the row on; a method
-	// that queues or appends each row runs the query's SQL as it is.
-	//
-	// Takes query (*Query) which is the batch query being generated.
-	//
-	// Returns bool which is true when the method repeats the row.
-	RepeatsRow(query *Query) bool
+	// Name names the path.
+	Name string
 
-	// CopyStatement says what SQL text the copyfrom method of a query runs, so the
-	// query-names lookup can name the method by it.
-	//
-	// Takes query (*Query) which is the copyfrom query being generated.
-	//
-	// Returns CopyStatement which says what the method runs.
-	CopyStatement(query *Query) CopyStatement
+	// Commands lists the commands the path serves.
+	Commands []sqlmodel.QueryCommand
+
+	// Statement says what SQL text the path's method runs.
+	Statement BulkStatement
 }
 
-// CopyStatement says what SQL text the copyfrom method of a query runs.
-type CopyStatement uint8
+// BulkStrategy is a driver's bulk paths in precedence order. The first path that serves a
+// query's command and finds it eligible writes its method.
+type BulkStrategy []BulkPath
+
+// BulkStatement says what SQL text a bulk method runs.
+type BulkStatement uint8
 
 const (
-	// CopyStatementNone is a method that runs no SQL text, such as one that streams its rows
+	// BulkStatementNone is a method that runs no SQL text, such as one that streams its rows
 	// through a copy protocol.
-	CopyStatementNone CopyStatement = iota
+	BulkStatementNone BulkStatement = iota
 
-	// CopyStatementAsIs is a method that runs the query's SQL as it is, such as one that
-	// appends each row to a batch it prepares from the SQL.
-	CopyStatementAsIs
+	// BulkStatementAsIs is a method that runs the query's SQL as it is, such as one that
+	// queues it once per row or appends each row to a batch it prepares from the SQL.
+	BulkStatementAsIs
 
-	// CopyStatementRepeatsRow is a method that runs the query's SQL edited from its VALUES
+	// BulkStatementRepeatsRow is a method that runs the query's SQL edited from its VALUES
 	// row on, which it writes once per row.
-	CopyStatementRepeatsRow
+	BulkStatementRepeatsRow
 )
+
+// Path returns the path that sends a query's rows.
+//
+// Takes query (*Query) which is the batch or copyfrom query.
+//
+// Returns *BulkPath which is the first path serving the query's command that finds it
+// eligible, or nil when the query runs as a plain statement.
+func (strategy BulkStrategy) Path(query *Query) *BulkPath {
+	for index := range strategy {
+		path := &strategy[index]
+		if slices.Contains(path.Commands, query.Analysed.Command) && (path.Eligible == nil || path.Eligible(query)) {
+			return path
+		}
+	}
+	return nil
+}

@@ -7,6 +7,7 @@
     "Filename": "001_schema.up.sql",
     "Line": 2,
     "Message": "failed to interpret DDL: syntax error near \"NOT\": MySQL ends a column definition at its REFERENCES clause",
+    "Origin": "migration",
     "Severity": "error"
   },
   {
@@ -17,6 +18,7 @@
     "Filename": "001_schema.up.sql",
     "Line": 3,
     "Message": "failed to interpret DDL: syntax error near \"CHECK\": MySQL ends a column definition at its REFERENCES clause",
+    "Origin": "migration",
     "Severity": "error"
   },
   {
@@ -27,6 +29,7 @@
     "Filename": "001_schema.up.sql",
     "Line": 4,
     "Message": "failed to interpret DDL: syntax error near \"REFERENCES\": MySQL names no REFERENCES clause in a column definition; name the foreign key in a table constraint",
+    "Origin": "migration",
     "Severity": "error"
   },
   {
@@ -37,6 +40,7 @@
     "Filename": "001_schema.up.sql",
     "Line": 6,
     "Message": "failed to interpret DDL: syntax error near \"REFERENCES\": MODIFY and CHANGE take no REFERENCES clause; add the foreign key with ADD FOREIGN KEY",
+    "Origin": "migration",
     "Severity": "error"
   },
   {
@@ -47,6 +51,7 @@
     "Filename": "001_schema.up.sql",
     "Line": 7,
     "Message": "failed to interpret DDL: syntax error near \"REFERENCES\": MODIFY and CHANGE take no REFERENCES clause; add the foreign key with ADD FOREIGN KEY",
+    "Origin": "migration",
     "Severity": "error"
   }
 ]

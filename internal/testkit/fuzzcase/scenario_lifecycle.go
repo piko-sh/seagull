@@ -22,6 +22,10 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+
+	"seagull.sh/seagull/internal/testkit/engineprofile"
+
+	"seagull.sh/seagull/internal/testkit/fuzzversions"
 )
 
 // lifecycleVersion is the first byte of a version 20 migration history.
@@ -29,7 +33,7 @@ import (
 // A history holds up to twelve migrations with gaps, version 0 and large versions,
 // migrations revealed below the applied ones, several seed files, encodings, transaction
 // directives and failures injected in up and down files at a chosen statement.
-const lifecycleVersion = 20
+const lifecycleVersion = fuzzversions.Lifecycle
 
 const (
 	// lifecycleMaxMigrations bounds the migrations of one history.
@@ -455,7 +459,7 @@ func (state *LifecycleState) runUp(model *LifecycleCase, index int) bool {
 	current := &state.Migrations[index]
 	statements := lifecycleStatements(migration)
 	start := current.Completed
-	transactional := lifecycleTransactional(model.Engine) && !migration.NoTransaction && !current.Dirty
+	transactional := engineprofile.TransactionalDDL(model.Engine) && !migration.NoTransaction && !current.Dirty
 	before := current.Clone()
 	for position := start; position < len(statements); position++ {
 		if position == migration.FailAt && !state.Gate {
@@ -463,7 +467,7 @@ func (state *LifecycleState) runUp(model *LifecycleCase, index int) bool {
 				*current = before
 				return false
 			}
-			current.Dirty = model.Engine != engineClickHouse
+			current.Dirty = model.Engine != engineprofile.ClickHouse
 			return false
 		}
 		state.effect(migration, index, position)
@@ -539,7 +543,7 @@ func (state *LifecycleState) down(model *LifecycleCase, indexes []int) Lifecycle
 	for count, index := range indexes {
 		current := &state.Migrations[index]
 		if model.Migrations[index].DownFails && !state.Gate {
-			if !lifecycleTransactional(model.Engine) && model.Engine != engineClickHouse {
+			if !engineprofile.TransactionalDDL(model.Engine) && model.Engine != engineprofile.ClickHouse {
 				current.Dirty, current.RollingBack = true, true
 			}
 			return LifecycleOutcome{Count: count, Fails: true}
@@ -694,16 +698,6 @@ func lifecycleStepOf(model *LifecycleCase, choice byte) LifecycleStep {
 	return step
 }
 
-// lifecycleTransactional reports whether an engine runs a migration and its history row
-// in one transaction, unless the migration asks to run without one.
-//
-// Takes engine (string) which is the engine's name.
-//
-// Returns bool which is true for PostgreSQL, TimescaleDB, SQLite and DuckDB.
-func lifecycleTransactional(engine string) bool {
-	return ExecutionAtomicDDL(engine)
-}
-
 // LifecycleTable names a migration's table.
 //
 // Takes migration (LifecycleMigration) which is the migration.
@@ -780,7 +774,7 @@ func boolInt(value bool) int {
 //
 // Returns string which follows the table's name in CREATE TABLE.
 func LifecycleTableDeclaration(engine string) string {
-	if engine == engineClickHouse {
+	if engine == engineprofile.ClickHouse {
 		return "(id Int64) ENGINE = MergeTree ORDER BY id"
 	}
 	return "(id BIGINT NOT NULL)"

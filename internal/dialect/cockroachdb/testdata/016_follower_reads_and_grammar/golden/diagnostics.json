@@ -7,7 +7,13 @@
     "Filename": "reads.sql",
     "Line": 17,
     "Message": "unknown function \"date_add\"",
-    "Severity": "warning"
+    "Origin": "query",
+    "Severity": "warning",
+    "Subject": {
+      "Kind": "function",
+      "Name": "date_add",
+      "Reason": "unknown"
+    }
   },
   {
     "Code": "Q005",
@@ -17,6 +23,12 @@
     "Filename": "reads.sql",
     "Line": 17,
     "Message": "unknown function \"txid_current\"",
-    "Severity": "warning"
+    "Origin": "query",
+    "Severity": "warning",
+    "Subject": {
+      "Kind": "function",
+      "Name": "txid_current",
+      "Reason": "unknown"
+    }
   }
 ]

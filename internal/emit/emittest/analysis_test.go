@@ -26,6 +26,7 @@ import (
 	"go/types"
 	"maps"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -34,7 +35,7 @@ import (
 	"seagull.sh/seagull/internal/dialect/clickhouse"
 	"seagull.sh/seagull/internal/dialect/mysql"
 	"seagull.sh/seagull/internal/dialect/postgres"
-	"seagull.sh/seagull/internal/sqlmodel"
+	"seagull.sh/seagull/internal/gomodel"
 )
 
 const bindingSource = `package store
@@ -154,7 +155,7 @@ func (importer standInImporter) Import(importPath string) (*types.Package, error
 	return config.Check(importPath, importer.fileSet, []*ast.File{parsed}, nil)
 }
 
-func checkedWithoutToolchain(t *testing.T, files ...sqlmodel.GeneratedFile) *checkedPackage {
+func checkedWithoutToolchain(t *testing.T, files ...gomodel.GeneratedFile) *checkedPackage {
 	t.Helper()
 
 	fileSet := token.NewFileSet()
@@ -167,7 +168,7 @@ func checkedWithoutToolchain(t *testing.T, files ...sqlmodel.GeneratedFile) *che
 func checkedSource(t *testing.T, source string) *checkedPackage {
 	t.Helper()
 
-	return checkedWithoutToolchain(t, sqlmodel.GeneratedFile{Name: "queries.sql.go", Content: []byte(source)})
+	return checkedWithoutToolchain(t, gomodel.GeneratedFile{Name: "queries.sql.go", Content: []byte(source)})
 }
 
 func TestBindingProblemsFindUnreadFieldsAndUnusedArguments(t *testing.T) {
@@ -283,16 +284,16 @@ func TestFileNameProblemFindsNamesGoTreatsSpecially(t *testing.T) {
 func TestFirstDifferenceLocatesTheFirstChangedLine(t *testing.T) {
 	t.Parallel()
 
-	first := []sqlmodel.GeneratedFile{{Name: "a.go", Content: []byte("package a\nvar x = 1\n")}}
+	first := []gomodel.GeneratedFile{{Name: "a.go", Content: []byte("package a\nvar x = 1\n")}}
 	testCases := []struct {
 		name     string
-		second   []sqlmodel.GeneratedFile
+		second   []gomodel.GeneratedFile
 		expected string
 	}{
-		{name: "the same files", second: []sqlmodel.GeneratedFile{{Name: "a.go", Content: []byte("package a\nvar x = 1\n")}}, expected: ""},
-		{name: "a changed line", second: []sqlmodel.GeneratedFile{{Name: "a.go", Content: []byte("package a\nvar x = 2\n")}},
+		{name: "the same files", second: []gomodel.GeneratedFile{{Name: "a.go", Content: []byte("package a\nvar x = 1\n")}}, expected: ""},
+		{name: "a changed line", second: []gomodel.GeneratedFile{{Name: "a.go", Content: []byte("package a\nvar x = 2\n")}},
 			expected: `a.go:2 "var x = 1" became "var x = 2"`},
-		{name: "another file", second: []sqlmodel.GeneratedFile{{Name: "b.go", Content: []byte("package a\n")}},
+		{name: "another file", second: []gomodel.GeneratedFile{{Name: "b.go", Content: []byte("package a\n")}},
 			expected: "the files [a.go] became [b.go]"},
 	}
 	for _, testCase := range testCases {
@@ -678,11 +679,33 @@ func TestTypeCheckWithStandsInForPackagesOutsideTheStandardLibrary(t *testing.T)
 			t.Parallel()
 
 			checked := checkedWithoutToolchain(t,
-				sqlmodel.GeneratedFile{Name: "value.go", Content: []byte(testCase.source)},
-				sqlmodel.GeneratedFile{Name: "schema.sql", Content: []byte("not go")})
+				gomodel.GeneratedFile{Name: "value.go", Content: []byte(testCase.source)},
+				gomodel.GeneratedFile{Name: "schema.sql", Content: []byte("not go")})
 
 			require.Equal(t, testCase.expectedProblems, checked.problems)
 			require.ElementsMatch(t, testCase.expectedExternal, slices.Sorted(maps.Keys(checked.external)))
 		})
 	}
+}
+
+func TestBindingReadsGenericReceiverFields(t *testing.T) {
+	t.Parallel()
+
+	const source = `package store
+import "context"
+type Queries struct{}
+type Value[T any] struct { V T; Valid bool }
+func (v Value[T]) Ptr() *T { if !v.Valid { return nil }; return &v.V }
+func (q Queries) Find(ctx context.Context, v Value[uint32]) { use(ctx, v.Ptr()) }
+func use(...any) {}
+`
+	checked := checkedSource(t, source)
+	require.Empty(t, checked.problems)
+	require.Empty(t, bindingProblems(checked))
+
+	unread := strings.Replace(source, "return &v.V", "return nil", 1) +
+		"func text(v Value[string]) string { return v.V }"
+	checked = checkedSource(t, unread)
+	require.Empty(t, checked.problems)
+	require.Equal(t, []string{"queries.sql.go:6: Find never reads Value.V"}, bindingProblems(checked))
 }

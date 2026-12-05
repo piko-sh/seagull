@@ -7,6 +7,7 @@
     "app": {
       "CompositeTypes": {
         "__sgl_udf_list_users__int4_c0__row": {
+          "Anonymous": true,
           "Fields": [
             {
               "GeneratedKind": "none",

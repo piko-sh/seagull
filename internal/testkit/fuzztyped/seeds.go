@@ -18,7 +18,13 @@
 
 package fuzztyped
 
-import "math"
+import (
+	"encoding/binary"
+	"math"
+	"slices"
+
+	"seagull.sh/seagull/internal/testkit/engineprofile"
+)
 
 const (
 	// expressionSeeds is the number of expression seeds per mode.
@@ -45,8 +51,9 @@ func Seeds(engine string) [][]byte {
 			continue
 		}
 		for index, entry := range usable {
-			seeds = append(seeds, familySeeds(mode, index, entry)...)
+			seeds = append(seeds, familySeeds(engine, mode, index, entry)...)
 		}
+		seeds = append(seeds, collationSeed(engine, mode, len(usable)))
 		for offset := range expressionSeeds {
 			seed := []byte{Version, byte(mode), seedByte(len(usable)), maxRows - 1}
 			for choice := range maxRows*expressionRowWidth + len(expressions)*expressionRowWidth {
@@ -58,14 +65,42 @@ func Seeds(engine string) [][]byte {
 	return seeds
 }
 
+// collationSeed puts an empty string, abc, AbC and another abc in the same table and
+// binds abc in both directions. The matching rows distinguish binary and NOCASE equality
+// and the repeated word exercises the secondary sort key.
+//
+// Takes engine (string) which selects admitted methods.
+// Takes mode (Mode) which selects the generated emitter.
+// Takes family (int) which selects the expression case.
+//
+// Returns []byte which reaches the sort and binding witnesses together.
+func collationSeed(engine string, mode Mode, family int) []byte {
+	rows := []string{"abc", "", "AbC", "abc"}
+	data := []byte{Version, byte(mode), seedByte(family), seedByte(len(rows) - 1)}
+	for _, value := range rows {
+		data = append(data, 0, 0, seedByte(slices.Index(textRows, value)))
+	}
+	for _, entry := range admittedExpressions(engine) {
+		value := byte(0)
+		if entry.name == exprCollatedColumnLeft || entry.name == exprCollatedColumnRight {
+			value = seedByte(slices.Index(textValues, "abc"))
+		}
+		for range entry.params {
+			data = append(data, value)
+		}
+	}
+	return data
+}
+
 // familySeeds writes each of a family's values first in turn and filters by it.
 //
+// Takes engine (string) which determines whether binary32 words are supported.
 // Takes mode (Mode) which selects the emitter.
 // Takes index (int) which is the family's position among the admitted families.
 // Takes entry (*family) which is the family.
 //
 // Returns [][]byte which holds one seed per boundary value.
-func familySeeds(mode Mode, index int, entry *family) [][]byte {
+func familySeeds(engine string, mode Mode, index int, entry *family) [][]byte {
 	seeds := make([][]byte, 0, len(entry.values))
 	for start := range entry.values {
 		seed := make([]byte, 0, choiceStart+maxRows+updateStride)
@@ -74,6 +109,20 @@ func familySeeds(mode Mode, index int, entry *family) [][]byte {
 			seed = append(seed, seedByte(start+row))
 		}
 		seeds = append(seeds, append(seed, seedByte(2*start+1), seedByte(start), seedByte(start+updateStride)))
+	}
+	if float32WordQuery(engine) != "" && entry.name == "Float" {
+		const (
+			firstSignallingNaN = 0x7f800001
+			positivePayload    = 0x7fa12345
+			negativePayload    = 0xff800123
+		)
+		for _, word := range []uint32{firstSignallingNaN, positivePayload, negativePayload} {
+			seed := []byte{Version, byte(mode), seedByte(index), 0, 0, 0}
+			if engine != engineprofile.ClickHouse {
+				seed = append(seed, 0, 0)
+			}
+			seeds = append(seeds, binary.BigEndian.AppendUint32(seed, word))
+		}
 	}
 	return seeds
 }

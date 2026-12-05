@@ -57,9 +57,9 @@ var clauseHeads = map[sqlmodel.SQLSegmentKind]string{
 }
 
 // Template writes a query template in the deterministic one-line form golden files
-// record: text as written, with control bytes, backslashes and the angle brackets that
-// delimit segments escaped, and each other segment as a marker giving its kind,
-// attributes and children.
+// record. It writes text as written, with control bytes, backslashes and the angle
+// brackets that delimit segments escaped, and each other segment as a marker giving its
+// kind, attributes and children.
 //
 // Takes template (sqlmodel.SQLTemplate) which is the template to write.
 //
@@ -89,7 +89,7 @@ func templateText(value reflect.Value) (string, bool) {
 // compactTemplate writes a template in the compact form.
 //
 // Text escapes control bytes, backslashes and the Unicode angle brackets used as segment
-// delimiters. Segment markers encode their kind, attributes and children; unused fields
+// delimiters. Segment markers encode their kind, attributes and children. Unused fields
 // are omitted.
 //
 // Takes template (sqlmodel.SQLTemplate) which is the template to write.
@@ -142,6 +142,15 @@ func writeTemplateSegment(builder *strings.Builder, segment *sqlmodel.SQLSegment
 		builder.WriteString(templateClose)
 	case sqlmodel.SegmentColumn:
 		writeTemplateColumn(builder, segment)
+	case sqlmodel.SegmentNativeJSON:
+		builder.WriteString(templateOpen + segment.Kind.String() + templateBodySeparator)
+		writeTemplateEscaped(builder, segment.Text, "")
+		builder.WriteString(templateClose)
+	case sqlmodel.SegmentWrap:
+		builder.WriteString(templateOpen + "wrap")
+		writeTemplateEscaped(builder, segment.Text, templateBodySeparator)
+		writeTemplateBody(builder, segment.Children)
+		builder.WriteString(templateClose)
 	case sqlmodel.SegmentStar:
 		writeTemplateStar(builder, segment)
 	case sqlmodel.SegmentFilter, sqlmodel.SegmentOrderBy, sqlmodel.SegmentPagination, sqlmodel.SegmentValuesRow:
@@ -180,8 +189,8 @@ func writeTemplateColumn(builder *strings.Builder, segment *sqlmodel.SQLSegment)
 	builder.WriteString(templateClose)
 }
 
-// writeTemplateStar writes a star segment: whether it is written as it is, the columns it
-// stands for, then its text.
+// writeTemplateStar writes a star segment, giving whether it is written as it is, the
+// columns it stands for, then its text.
 //
 // Takes builder (*strings.Builder) which receives the text.
 // Takes segment (*sqlmodel.SQLSegment) which is the star segment.
@@ -203,9 +212,9 @@ func writeTemplateStar(builder *strings.Builder, segment *sqlmodel.SQLSegment) {
 	builder.WriteString(templateClose)
 }
 
-// writeTemplateClause writes a filter, ORDER BY, pagination or VALUES row segment: its
-// place alone when it is absent and empty, and otherwise its children, marked absent when
-// a clause that can be absent is.
+// writeTemplateClause writes a filter, ORDER BY, pagination or VALUES row segment. It
+// writes its place alone when it is absent and empty, and otherwise its children, marked
+// absent when a clause that can be absent is.
 //
 // Takes builder (*strings.Builder) which receives the text.
 // Takes segment (*sqlmodel.SQLSegment) which is the clause segment.

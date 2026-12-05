@@ -50,11 +50,19 @@ const (
 	featureSchema        = "introspect_features"
 	featureMigration     = `
 CREATE TYPE mood AS ENUM ('sad', 'ok', 'happy');
+CREATE TYPE _mood AS ENUM ('unrelated');
+COMMENT ON TYPE mood IS 'member';
+COMMENT ON TYPE mood[] IS 'original mood array';
+CREATE TYPE price_span AS RANGE (SUBTYPE = numeric, MULTIRANGE_TYPE_NAME = price_spans);
+COMMENT ON TYPE price_span IS 'individual span';
+COMMENT ON TYPE price_spans[] IS 'list of spans';
 CREATE TYPE address AS (street text, postcode varchar(10), tags text[]);
 CREATE DOMAIN email AS varchar(100) NOT NULL;
 CREATE TABLE readings (
 	id bigint PRIMARY KEY,
 	scores int4[] NOT NULL,
+	span price_span,
+	spans price_spans[],
 	labels text[],
 	grid int[][],
 	codes varchar(10)[],
@@ -154,6 +162,29 @@ func TestIntrospectionDescribesPostgresFeatures(t *testing.T) {
 	assert.Equal(t, dialect.TypeCategoryEnum, readings["feelings"].SQLType.Category)
 	assert.Equal(t, featureSchema, readings["feelings"].SQLType.Schema)
 	assert.Equal(t, []string{"sad", "ok", "happy"}, readings["feelings"].SQLType.EnumValues)
+
+	rangeType := schema.RangeTypes["price_span"]
+	companion := schema.RangeTypes["price_spans"]
+	require.NotNil(t, rangeType)
+	require.NotNil(t, companion)
+	assert.Equal(t, dialect.TableName{Schema: featureSchema, Name: "price_spans"}, rangeType.Peer)
+	assert.Equal(t, dialect.TableName{Schema: featureSchema, Name: "price_span"}, companion.Peer)
+	require.NotNil(t, rangeType.Subtype)
+	assert.Equal(t, "numeric", rangeType.Subtype.EngineName)
+	assert.True(t, companion.Multirange)
+	assert.Nil(t, companion.Subtype)
+	assert.Equal(t, "individual span", rangeType.Comment)
+	assert.Equal(t, "_price_spans", companion.Array.Name)
+	assert.Equal(t, "list of spans", companion.Array.Comment)
+	assert.Equal(t, dialect.TypeCategoryRange, readings["spans"].SQLType.Category)
+	assert.Equal(t, featureSchema, readings["spans"].SQLType.Schema)
+	assert.Equal(t, 1, readings["spans"].ArrayDimensions)
+	mood := schema.Enums["mood"]
+	require.NotNil(t, mood)
+	assert.Equal(t, "member", mood.Comment)
+	require.NotNil(t, mood.Array)
+	assert.Equal(t, "__mood", mood.Array.Name)
+	assert.Equal(t, "original mood array", mood.Array.Comment)
 
 	for schemaName := range database.Schemas {
 		assert.False(t, strings.HasPrefix(schemaName, "pg_"), "system schema %s is introspected", schemaName)

@@ -24,13 +24,14 @@ import (
 	"go/parser"
 	"go/token"
 	"go/types"
-	"slices"
+	"seagull.sh/seagull/internal/testkit/emitfixture"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 
 	"seagull.sh/seagull/internal/emit/internal/chvalues"
 	"seagull.sh/seagull/internal/gogen/helpers"
+	"seagull.sh/seagull/internal/gomodel"
 	"seagull.sh/seagull/internal/gotypes"
 	"seagull.sh/seagull/internal/sqlmodel"
 )
@@ -38,6 +39,9 @@ import (
 const chcolStub = `package chcol
 
 type JSON struct{ values map[string]any }
+func (document *JSON) ValuesByPath() map[string]any { return document.values }
+type Variant struct{ value any }
+func (v Variant) Any() any { return v.value }
 
 func (document *JSON) MarshalJSON() ([]byte, error) { return nil, nil }
 `
@@ -107,13 +111,7 @@ func TestDocumentsRendersTheReadingOfJSONDocumentsForThePackage(t *testing.T) {
 	checked, err := config.Check("store", fileSet, []*ast.File{documents, jsonType, codec}, nil)
 	require.NoError(t, err)
 
-	listed := make([]string, 0, len(chvalues.DocumentHelpers)+3)
-	for _, suffix := range chvalues.DocumentHelpers {
-		listed = append(listed, "acme"+suffix)
-	}
-	listed = append(listed, "JSON", "acmeJSONMarshal", "acmeJSONUnmarshal")
-	slices.Sort(listed)
-	require.Equal(t, checked.Scope().Names(), listed, "DocumentHelpers lists every declaration of the file")
+	emitfixture.CheckDeclarations(t, "documents", checked.Scope().Names())
 }
 
 func TestJSONTypeWritesTheGoTypeTheJSONSlotMapsADocumentTo(t *testing.T) {
@@ -121,15 +119,15 @@ func TestJSONTypeWritesTheGoTypeTheJSONSlotMapsADocumentTo(t *testing.T) {
 
 	testCases := []struct {
 		name string
-		slot sqlmodel.GoType
+		slot gomodel.GoType
 		want helpers.Code
 	}{
-		{name: "the generated JSON type", slot: sqlmodel.GoType{Name: "JSON"}, want: helpers.Code{Text: "JSON", Imports: nil}},
-		{name: "a type of another package", slot: sqlmodel.GoType{Package: "encoding/json", Name: "RawMessage"},
+		{name: "the generated JSON type", slot: gomodel.GoType{Name: "JSON"}, want: helpers.Code{Text: "JSON", Imports: nil}},
+		{name: "a type of another package", slot: gomodel.GoType{Package: "encoding/json", Name: "RawMessage"},
 			want: helpers.Code{Text: "json.RawMessage", Imports: []string{"encoding/json"}}},
-		{name: "a versioned module's type", slot: sqlmodel.GoType{Package: "example.com/documents/v2", Name: "Document"},
+		{name: "a versioned module's type", slot: gomodel.GoType{Package: "example.com/documents/v2", Name: "Document"},
 			want: helpers.Code{Text: "documents.Document", Imports: []string{"example.com/documents/v2"}}},
-		{name: "a slice of bytes", slot: sqlmodel.GoType{Name: "[]byte"}, want: helpers.Code{Text: "[]byte", Imports: nil}},
+		{name: "a slice of bytes", slot: gomodel.GoType{Name: "[]byte"}, want: helpers.Code{Text: "[]byte", Imports: nil}},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {

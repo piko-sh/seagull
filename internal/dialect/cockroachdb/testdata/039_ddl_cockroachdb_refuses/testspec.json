@@ -1,0 +1,4 @@
+{
+  "description": "CockroachDB refuses DROP COLUMN of a column another table's foreign key references, a comment on a built-in type or function, though it takes one on a type or function the migrations create, and a CREATE TABLE whose inline indexes share a name, which then creates no table, so the query reading it finds none.",
+  "expectedDiagnosticCount": 8
+}

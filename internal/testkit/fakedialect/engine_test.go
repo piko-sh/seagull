@@ -73,7 +73,8 @@ func TestResolverFakesHandTheCallersContextToTheirFunctionFields(t *testing.T) {
 						return nil, errResolve
 					},
 				}
-				return engine.TableValuedFunctionColumnsFromCatalogue(ctx, nil, "my_udf")
+				result, err := engine.TableValuedFunctionFromCatalogue(ctx, nil, "my_udf", nil)
+				return result.Columns, err
 			},
 		},
 	}
@@ -114,7 +115,8 @@ func TestResolverFakesWithoutAFunctionFieldGiveNothing(t *testing.T) {
 			want: []ast.ScopedColumn(nil),
 			call: func(ctx context.Context) (any, error) {
 				engine := &fakedialect.CatalogueResolverEngine{Engine: &fakedialect.Engine{}, FromCatalogueFunc: nil}
-				return engine.TableValuedFunctionColumnsFromCatalogue(ctx, nil, "my_udf")
+				result, err := engine.TableValuedFunctionFromCatalogue(ctx, nil, "my_udf", nil)
+				return result.Columns, err
 			},
 		},
 	}
@@ -189,9 +191,9 @@ func TestEngineWithoutFunctionFieldsGivesItsDocumentedDefaults(t *testing.T) {
 			return []any{statements, err}
 		}, expected: []any{[]ast.ParsedStatement(nil), nil}},
 		{name: "ApplyDDL mutates nothing", call: func(ctx context.Context) any {
-			mutation, err := engine.ApplyDDL(ctx, ast.ParsedStatement{})
+			mutation, err := engine.ApplyDDL(ctx, nil, ast.ParsedStatement{})
 			return []any{mutation, err}
-		}, expected: []any{(*ast.CatalogueMutation)(nil), nil}},
+		}, expected: []any{(*ast.SchemaChange)(nil), nil}},
 		{name: "AnalyseQuery analyses nothing", call: func(ctx context.Context) any {
 			analysis, err := engine.AnalyseQuery(ctx, nil, ast.ParsedStatement{})
 			return []any{analysis, err}
@@ -269,7 +271,7 @@ func TestEngineInfoTakesEachFunctionFieldOverDefaults(t *testing.T) {
 			inspect: func(info dialect.Info) any { return info.Returning }, expected: ast.DataChangeInsert},
 		{name: "asynchronous mutations", engine: &fakedialect.Engine{SupportsAsyncMutationsFunc: func() bool { return true }},
 			inspect: func(info dialect.Info) any { return info.AsyncMutations }, expected: true},
-		{name: "a whole Info", engine: &fakedialect.Engine{InfoFunc: func() dialect.Info { return dialect.Info{Name: "whole"} }},
+		{name: "a whole Info", engine: &fakedialect.Engine{InfoFunc: func() dialect.Info { return dialect.Info{Facts: dialect.Facts{Name: "whole"}} }},
 			inspect: func(info dialect.Info) any { return []any{info.Name, info.Family} }, expected: []any{"whole", ""}},
 	}
 	for _, testCase := range testCases {

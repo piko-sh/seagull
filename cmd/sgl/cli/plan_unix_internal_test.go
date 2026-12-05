@@ -41,7 +41,7 @@ func TestStaleFilesNeverOpensANamedPipe(t *testing.T) {
 	var changes []fileChange
 	var err error
 	scaling.Within(t, time.Second, func(context.Context) {
-		changes, err = planChanges(directory, nil, []string{generatedHeader}, false)
+		changes, err = planChanges(directory, directory, nil, []string{generatedHeader}, false)
 	})
 
 	require.NoError(t, err)

@@ -40,9 +40,3 @@ func pikoJSONMarshal(value any) ([]byte, error) {
 	}
 	return json.Marshal(value)
 }
-func pikoJSONUnmarshal(data []byte, value any) error {
-	if holder := pikoJSONCodecInUse.Load(); holder != nil {
-		return holder.codec.Unmarshal(data, value)
-	}
-	return json.Unmarshal(data, value)
-}

@@ -33,22 +33,22 @@ import (
 // accept on that kind of statement (Q052).
 //
 // The dialect's parser records the clause in RawQueryAnalysis.HasReturning, and the kind
-// of statement in RawQueryAnalysis.DataChange, whatever the database accepts;
+// of statement in RawQueryAnalysis.DataChange, whatever the database accepts, and
 // Info.Returning, the set of statements that accept the clause, is the capability the
 // pass judges them against. A statement whose kind the dialect did not record is accepted
 // when the dialect supports RETURNING on any statement. The pass never looks at the
 // dialect's name, so a dialect option that changes the set decides the outcome through
 // Info alone.
 type returningSupportPass struct {
-	// dialect holds what the pass reads of the dialect, whose Info decides the outcome; nil
-	// when there is no dialect, and the pass then reports nothing.
+	// dialect holds what the pass reads of the dialect, whose Info decides the outcome, and
+	// is nil when there is no dialect, and the pass then reports nothing.
 	dialect *dialectFacts
 }
 
 // Analyse reports a RETURNING clause the dialect cannot run.
 //
 // Takes subject (*DiagnosticContext) which holds the query and its raw analysis. A nil
-// RawAnalysis is tolerated so the pass can run in isolation; it then reports nothing.
+// RawAnalysis is tolerated so the pass can run in isolation, and it then reports nothing.
 //
 // Returns []diag.SourceError which holds at most one error diagnostic, pointing at the
 // RETURNING keyword when the dialect recorded its location and at the query otherwise.
@@ -120,7 +120,8 @@ func returningMessage(queryName string, dialectName string, supported ast.DataCh
 // not record it.
 //
 // Returns diagbuild.TextSpan which covers the keyword, or is the query's first column
-// when the location is missing or outside the SQL; a zero end means a single position.
+// when the location is missing or outside the SQL, and a zero end means a single
+// position.
 func returningClauseSpan(query *sqlmodel.AnalysedQuery, rules sqllex.Rules, location int) diagbuild.TextSpan {
 	if location <= 0 || location >= len(query.SQL) {
 		return diagbuild.TextSpan{Line: query.Line, Column: 1, EndLine: 0, EndColumn: 0}

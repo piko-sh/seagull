@@ -19,7 +19,9 @@
 package source
 
 import (
+	"database/sql"
 	"encoding/json"
+	"math"
 	"math/big"
 	"testing"
 	"time"
@@ -190,4 +192,52 @@ func TestNullReadsANarrowNumberWithoutAllocating(t *testing.T) {
 		}
 	})
 	require.Zero(t, allocations)
+}
+
+func TestTextProtocolNullMatchesDatabaseSQL(t *testing.T) {
+	t.Parallel()
+	cases := []string{"", " ", "\xff", "-1", "+1", "0", "-0", "1", "false", "TRUE", "t",
+		"127", "-128", "-129", "256", "32768", "2147483648", "18446744073709551615",
+		"18446744073709551616", "01", "0x10", "1_000", "1.25", "-2e-4", "1e400", "0x1.fp2", "NaN", "+Inf"}
+	for _, text := range cases {
+		t.Run(text, func(t *testing.T) {
+			data := []byte(text)
+			compareTextScan(t, data, int(9))
+			compareTextScan(t, data, int8(9))
+			compareTextScan(t, data, int16(9))
+			compareTextScan(t, data, int32(9))
+			compareTextScan(t, data, int64(9))
+			compareTextScan(t, data, uint(9))
+			compareTextScan(t, data, uint8(9))
+			compareTextScan(t, data, uint16(9))
+			compareTextScan(t, data, uint32(9))
+			compareTextScan(t, data, uint64(9))
+			compareTextScan(t, data, float32(9))
+			compareTextScan(t, data, float64(9))
+			compareTextScan(t, data, true)
+			compareTextScan(t, data, "earlier")
+		})
+	}
+}
+
+func compareTextScan[T comparable](t *testing.T, data []byte, original T) {
+	t.Helper()
+	var want sql.Null[T]
+	got := NullOf(original)
+	wantErr, gotErr := want.Scan(data), got.Scan(data)
+	if wantErr != nil {
+		require.EqualError(t, gotErr, wantErr.Error())
+		require.Equal(t, NullOf(original), got)
+		return
+	}
+	require.NoError(t, gotErr)
+	require.True(t, got.Valid)
+	switch expected := any(want.V).(type) {
+	case float32:
+		require.Equal(t, math.Float32bits(expected), math.Float32bits(any(got.V).(float32)))
+	case float64:
+		require.Equal(t, math.Float64bits(expected), math.Float64bits(any(got.V).(float64)))
+	default:
+		require.Equal(t, want.V, got.V)
+	}
 }

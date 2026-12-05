@@ -260,11 +260,13 @@ func generateCase(t *testing.T, target dialectTarget, emitter emitterTarget, spe
 	require.NoError(t, err)
 
 	result, err := generator.Generate(t.Context(), seagull.Input{
-		Migrations:   os.DirFS(caseDirectory),
-		Queries:      nil,
-		Package:      generatedPackage,
-		MigrationDir: "migrations",
-		QueryDir:     "queries",
+		AnalysisInput: seagull.AnalysisInput{
+			Migrations:   os.DirFS(caseDirectory),
+			Queries:      nil,
+			MigrationDir: "migrations",
+			QueryDir:     "queries",
+		},
+		Package: generatedPackage,
 	})
 	require.NoErrorf(t, err, "generating %s with %s", caseDirectory, emitter.name)
 	if result.Err() != nil {

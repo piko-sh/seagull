@@ -7,6 +7,13 @@
     "OutputColumns": [
       {
         "Name": "bucket",
+        "Origin": {
+          "Column": "bucket",
+          "Table": {
+            "Name": "conditions_hourly",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "temporal",
           "EngineName": "timestamptz",
@@ -19,6 +26,13 @@
       },
       {
         "Name": "device_id",
+        "Origin": {
+          "Column": "device_id",
+          "Table": {
+            "Name": "conditions_hourly",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -30,6 +44,13 @@
       {
         "Name": "avg_temp",
         "Nullable": true,
+        "Origin": {
+          "Column": "avg_temp",
+          "Table": {
+            "Name": "conditions_hourly",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "float",
           "EngineName": "float8",
@@ -58,6 +79,13 @@
     "OutputColumns": [
       {
         "Name": "time",
+        "Origin": {
+          "Column": "time",
+          "Table": {
+            "Name": "conditions",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "temporal",
           "EngineName": "timestamptz",
@@ -70,6 +98,13 @@
       },
       {
         "Name": "device_id",
+        "Origin": {
+          "Column": "device_id",
+          "Table": {
+            "Name": "conditions",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -81,6 +116,13 @@
       {
         "Name": "temperature",
         "Nullable": true,
+        "Origin": {
+          "Column": "temperature",
+          "Table": {
+            "Name": "conditions",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "float",
           "EngineName": "float8",
@@ -97,6 +139,13 @@
         "Kind": "none",
         "Name": "time",
         "Number": 1,
+        "Origin": {
+          "Column": "time",
+          "Table": {
+            "Name": "conditions",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "temporal",
           "EngineName": "timestamptz",

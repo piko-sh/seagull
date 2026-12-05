@@ -14,7 +14,7 @@ Compare the migration on disk with the exact version used by the deployment that
 
 ## Identify the changed or missing file
 
-Run against the intended database:
+Run these commands against the intended database.
 
 ```sh
 sgl migrate status
@@ -25,13 +25,13 @@ sgl migrate validate
 
 ## Restore history when the edit was accidental
 
-Restore the applied file from the deployment's version control revision. Put any intended new schema change in a new migration version, then validate again. A missing file must be restored; repair cannot update a record whose migration file is absent.
+Restore the applied file from the deployment's version control revision. Put any intended new schema change in a new migration version, then validate again. A missing file must be restored, because repair cannot update a record whose migration file is absent.
 
 `sgl fmt` leaves migrations alone unless passed `--include-migrations`. Keep applied migration bytes stable rather than treating formatting as exempt from checksums.
 
 ## Accept a harmless edit only after review
 
-If the edit changed no database effect, such as a comment-only correction, review it and run:
+If the edit changed no database effect, such as a comment-only correction, review it and run repair.
 
 ```sh
 sgl migrate repair

@@ -16,16 +16,16 @@
 // oppression. We built this to empower people, not to enable those who would
 // strip others of their rights and dignity.
 
-// Command seagull is the sgl command under the project's name: the same commands, flags
-// and configuration file, with seagull in its help, usage, errors, hints and version
-// line.
+// Command seagull is the sgl command under the project's name, with the same commands,
+// flags and configuration file, and with seagull in its help, usage, errors, hints and
+// version line.
 //
-// Usage:
+// The command line has this form.
 //
 //	seagull <command> [flags] [args]
 //
 // Run `seagull help` for the full command reference. Like sgl, it reads sgl.yaml and
 // links the pure-Go database drivers for PostgreSQL, MySQL, SQLite and ClickHouse.
-// Install it with go install seagull.sh/seagull/cmd/seagull@latest; the release archives
-// carry the sgl binary.
+// Install it with go install seagull.sh/seagull/cmd/seagull@latest, since the release
+// archives carry the sgl binary.
 package main

@@ -21,6 +21,7 @@ package source
 import (
 	"database/sql/driver"
 	"errors"
+	"fmt"
 	"math"
 	"math/big"
 	"net"
@@ -31,6 +32,8 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
+
+	"seagull.sh/seagull/internal/testkit/nullcheck"
 )
 
 type valuesBlob []byte
@@ -66,10 +69,7 @@ type valuesHidden struct {
 	Name    string
 }
 
-type Null[T any] struct {
-	V     T
-	Valid bool
-}
+type Null[T any] = nullcheck.Null[T]
 
 func (mood valuesMood) String() string {
 	return [...]string{"sad", "happy"}[mood]
@@ -187,9 +187,63 @@ func TestClickHouseValueWritesAWholeParameter(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
 
-			require.Equal(t, testCase.want, sglClickHouseValue(testCase.value, testCase.shape))
+			require.Equal(t, testCase.want, string(sglClickHouseValue(testCase.value, testCase.shape)))
 		})
 	}
+}
+
+func TestClickHouseValueReachesTheDriverAsAStringer(t *testing.T) {
+	t.Parallel()
+
+	five := 5
+	fivePointer := &five
+	var nilPointer *int
+
+	testCases := []struct {
+		value any
+		name  string
+		shape string
+		want  string
+	}{
+		{name: "nil is the NULL marker", value: nil, shape: "q", want: `\N`},
+		{name: "an unset generated Null is the NULL marker", value: Null[string]{V: "", Valid: false}, shape: "q", want: `\N`},
+		{name: "a backslash is escaped once", value: `a\b`, shape: "q", want: `a\\b`},
+		{name: "text that looks like the NULL marker is escaped once", value: `\N`, shape: "q", want: `\\N`},
+		{name: "a quote is unchanged", value: "it's", shape: "q", want: "it's"},
+		{name: "a tab and a newline are escaped once", value: "a\tb\nc", shape: "q", want: `a\tb\nc`},
+		{name: "a map literal", value: map[string]string{"k": `v\'w`}, shape: "{q:q}", want: `{'k':'v\\\'w'}`},
+		{name: "an array literal", value: []string{`a\b`, "c'd", "e\tf"}, shape: "[q]", want: `['a\\b','c\'d','e\tf']`},
+		{name: "a nested Nullable", value: []*int{fivePointer, nilPointer}, shape: "[n]", want: "[5,NULL]"},
+		{name: "a nested generated Null", value: []Null[int]{{V: 5, Valid: true}, {V: 0, Valid: false}}, shape: "[n]", want: "[5,NULL]"},
+		{name: "a pointer to a nil pointer is the NULL marker", value: &nilPointer, shape: "n", want: `\N`},
+		{name: "a refusal keeps its tab", value: "text", shape: "n", want: "sgl: cannot write the value of a ClickHouse parameter: \"text\" is not a number\t"},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			var bound any = sglClickHouseValue(testCase.value, testCase.shape)
+			_, isString := bound.(string)
+			require.False(t, isString, "the driver escapes a string a second time")
+			_, isBytes := bound.([]byte)
+			require.False(t, isBytes, "the driver escapes bytes a second time")
+			stringer, isStringer := bound.(fmt.Stringer)
+			require.True(t, isStringer, "the driver sends a Stringer's text unchanged")
+			require.Equal(t, testCase.want, stringer.String())
+		})
+	}
+}
+
+func TestClickHouseFloatValueReachesTheDriverAsAStringerWhenNamed(t *testing.T) {
+	t.Parallel()
+
+	bound := sglClickHouseFloatValue([]float64{1, 2}, testShape(t, "[f]"), true)
+	_, isString := bound.(string)
+	require.False(t, isString, "the driver escapes a string a second time")
+	stringer, isStringer := bound.(fmt.Stringer)
+	require.True(t, isStringer, "the driver sends a Stringer's text unchanged")
+	require.Equal(t, "[4607182418800017408,4611686018427387904]", stringer.String())
 }
 
 func TestClickHouseValueWritesADurationAsTheTimeClickHouseParses(t *testing.T) {
@@ -215,7 +269,7 @@ func TestClickHouseValueWritesADurationAsTheTimeClickHouseParses(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
 
-			require.Equal(t, testCase.want, sglClickHouseValue(testCase.value, testCase.shape))
+			require.Equal(t, testCase.want, string(sglClickHouseValue(testCase.value, testCase.shape)))
 		})
 	}
 }
@@ -258,7 +312,7 @@ func TestClickHouseValueWritesAnAddressAsTheTypeHoldsIt(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
 
-			require.Equal(t, testCase.want, sglClickHouseValue(testCase.value, testCase.shape))
+			require.Equal(t, testCase.want, string(sglClickHouseValue(testCase.value, testCase.shape)))
 		})
 	}
 }
@@ -295,7 +349,7 @@ func TestClickHouseValueRefusesAnAddressTheTypeCannotHold(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
 
-			reason := refusal(t, sglClickHouseValue(testCase.value, testCase.shape))
+			reason := refusal(t, string(sglClickHouseValue(testCase.value, testCase.shape)))
 			require.True(t, strings.HasPrefix(reason, "sgl: cannot write the value of a ClickHouse parameter: "), reason)
 			require.Contains(t, reason, testCase.reason)
 		})
@@ -321,7 +375,7 @@ func TestClickHouseValueKeepsHostileTextInsideItsElement(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
 
-			require.Equal(t, testCase.want, sglClickHouseValue(testCase.value, testCase.shape))
+			require.Equal(t, testCase.want, string(sglClickHouseValue(testCase.value, testCase.shape)))
 		})
 	}
 }
@@ -369,7 +423,7 @@ func TestClickHouseValueRefusesWhatItCannotWrite(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
 
-			reason := refusal(t, sglClickHouseValue(testCase.value, testCase.shape))
+			reason := refusal(t, string(sglClickHouseValue(testCase.value, testCase.shape)))
 			require.True(t, strings.HasPrefix(reason, "sgl: "), reason)
 			require.Contains(t, reason, testCase.reason)
 		})
@@ -485,4 +539,52 @@ func TestClickHouseFollowReadsTheGeneratedNullType(t *testing.T) {
 	unset, err := sglClickHouseFollow(reflect.ValueOf(Null[string]{V: "", Valid: false}), 0)
 	require.NoError(t, err)
 	require.False(t, unset.IsValid(), "an unset Null follows to NULL")
+}
+
+func TestPrimitiveWritersPreserveClickHouseWireText(t *testing.T) {
+	t.Parallel()
+	value := "a'\\b\t\r\n\x00"
+	require.Equal(t, `a'\\b\t\r\n\0`, sglClickHouseTextValue(value).String())
+	require.Equal(t, `['a\'\\b\t\r\n\0','']`, sglClickHouseArray([]string{value, ""}, sglClickHouseAppendText).String())
+	require.Equal(t, "[]", sglClickHouseArray([]string(nil), sglClickHouseAppendText).String())
+	require.Equal(t, "-9223372036854775808", sglClickHouseSignedValue(int64(-1<<63)).String())
+	require.Equal(t, "18446744073709551615", sglClickHouseUnsignedValue(^uint64(0)).String())
+	require.Equal(t, "false", sglClickHouseBoolValue(false).String())
+	require.Equal(t, "[-128,127]", sglClickHouseArray([]int8{-128, 127}, sglClickHouseAppendSigned).String())
+	require.Equal(t, "[0,255]", sglClickHouseArray([]uint8{0, 255}, sglClickHouseAppendUnsigned).String())
+	require.Equal(t, "[true,false]", sglClickHouseArray([]bool{true, false}, sglClickHouseAppendBool).String())
+}
+
+func TestOptionalPrimitiveWritersPreserveTopLevelNullAndText(t *testing.T) {
+	t.Parallel()
+	require.Equal(t, `\N`, sglClickHouseOptionalValue((*string)(nil), sglClickHouseTextValue).String())
+	require.Equal(t, `\\N`, sglClickHouseOptionalValue(new(`\N`), sglClickHouseTextValue).String())
+	require.Equal(t, "", sglClickHouseOptionalValue(new(""), sglClickHouseTextValue).String())
+	require.Equal(t, "false", sglClickHouseOptionalValue(new(false), sglClickHouseBoolValue).String())
+	require.Equal(t, "-128", sglClickHouseOptionalValue(new(int8(-128)), sglClickHouseSignedValue).String())
+	require.Equal(t, "18446744073709551615", sglClickHouseOptionalValue(new(^uint64(0)), sglClickHouseUnsignedValue).String())
+}
+
+func TestStructuredWritersPreserveNestedTextAndNulls(t *testing.T) {
+	t.Parallel()
+	number := int32(-31)
+	value := map[string][]*int32{"a'\\\t": {&number, nil}, "zz": {}, "m": nil}
+	appendNumber := func(out []byte, value *int32) []byte {
+		return sglClickHouseAppendPointer(out, value, sglClickHouseAppendSigned)
+	}
+	appendList := func(out []byte, values []*int32) []byte {
+		return sglClickHouseAppendList(out, values, appendNumber)
+	}
+	encoded := string(sglClickHouseAppendPairs(nil, value, sglClickHouseAppendText, appendList))
+	require.Equal(t, "{'a\\'\\\\\\t':[-31,NULL],'m':[],'zz':[]}", encoded)
+	require.Equal(t, sglClickHouseValue(value, "{q:[n]}").String(), encoded)
+	var missing map[string][]*int32
+	require.Equal(t, "{}", string(sglClickHouseAppendPairs(nil, missing, sglClickHouseAppendText, appendList)))
+}
+
+func TestWriterTableAppliesTheWholeParameterEscapingRule(t *testing.T) {
+	t.Parallel()
+	require.Len(t, sglClickHouseWriters, 1)
+	const input = "back\\slash\t\n"
+	require.Equal(t, `back\\slash\t\n`, sglClickHouseWriters[0](input).String())
 }

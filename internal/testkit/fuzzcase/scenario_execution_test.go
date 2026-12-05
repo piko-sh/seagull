@@ -50,6 +50,23 @@ func TestExecutionSeedsCoverLegalNativeLifecycles(t *testing.T) {
 	require.False(t, ok, "unknown engine accepted")
 }
 
+func TestExecutionSeparatesStatementResumeFromDirtyHistoryRepair(t *testing.T) {
+	for _, engine := range []string{"postgres", "cockroachdb", "timescaledb", "mysql", "mariadb", "sqlite", "duckdb", "clickhouse"} {
+		all := make(map[string]Capability)
+		for _, capability := range ExecutionCapabilities(engine) {
+			all[capability.Feature] = capability
+		}
+		require.Equal(t, capabilitySupported, all["execution/partial-resume"].Status, engine)
+		repair := all["execution/repair-dirty-history"]
+		if engine == "clickhouse" {
+			require.Equal(t, capabilityUnsupportedNative, repair.Status)
+			require.NotEmpty(t, repair.Reason)
+		} else {
+			require.Equal(t, capabilitySupported, repair.Status, engine)
+		}
+	}
+}
+
 func TestExecutionModelPreservesSeedHistoryAcrossRollback(t *testing.T) {
 	model, ok := DecodeExecution("sqlite", []byte{13, 0, 0, 4, 3, 0, 4, 5})
 	require.True(t, ok, "model rejected")
@@ -70,4 +87,18 @@ func TestExecutionModelPreservesSeedHistoryAcrossRollback(t *testing.T) {
 	rows := ExecutionRows(model, state, 1)
 	require.Len(t, rows, 2, "wrong expected seeded rows")
 	require.True(t, rows[0][0] == 7 && rows[1][0] == 8, "wrong expected seeded rows: %v", rows)
+}
+
+func TestExecutionSeedsRetainTheTransactionControlSpellings(t *testing.T) {
+	for _, engine := range []string{"postgres", "cockroachdb", "timescaledb", "mysql", "mariadb", "sqlite", "duckdb", "clickhouse"} {
+		var controls []string
+		for _, seed := range ExecutionSeeds() {
+			model, ok := DecodeExecution(engine, seed)
+			require.True(t, ok)
+			if control := model.SeedTransactionControl(); control != "" {
+				controls = append(controls, control)
+			}
+		}
+		require.Equal(t, []string{"COMMIT", "COMMIT", "BEGIN", "ROLLBACK", "SAVEPOINT fuzz_gate", "RELEASE SAVEPOINT fuzz_gate"}, controls)
+	}
 }

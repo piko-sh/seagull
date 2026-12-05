@@ -93,6 +93,16 @@ func birdsUpsertAs(t *testing.T, info *dialect.Facts, command sqlmodel.QueryComm
 	)
 }
 
+func birdsSkipping(t *testing.T, info *dialect.Facts, idType, nameType string) *sqlmodel.AnalysedQuery {
+	t.Helper()
+	return birdsBatch(t, info, sqlmodel.QueryCommandCopyFrom,
+		templateText("INSERT INTO birds (id, name, rank, note) VALUES "),
+		templateRow(templateText("("), templateParameter(0, idType), templateText(", lower("), templateParameter(1, nameType),
+			templateText("), "), templateParameter(0, idType), templateText(" + 1, '$9 ? {x:String}')")),
+		templateText(" ON CONFLICT (id) DO NOTHING"),
+	)
+}
+
 func sqlConstant(t *testing.T, source string) string {
 	t.Helper()
 	match := regexp.MustCompile(`const (\w+) = `).FindStringSubmatch(source)
@@ -126,13 +136,14 @@ func TestCopyFromRepeatsTheValuesRowInEachPlaceholderForm(t *testing.T) {
 			name: "a numbered form numbers each row's placeholders on",
 			info: &postgresInfo,
 			query: func(t *testing.T) *sqlmodel.AnalysedQuery {
-				return birdsUpsertAs(t, &postgresInfo, sqlmodel.QueryCommandCopyFrom, "", "")
+				return birdsSkipping(t, &postgresInfo, "", "")
 			},
 			wants: []string{
 				`values.Write(strconv.AppendInt(digits[:0], int64(i*2+1), 10))`,
-				"args = append(args, item.ID, item.Name)",
+				"sglBulkColumn(args, chunk, 0, 2, func(item InsertBirdsParams) int32",
+				"return item.ID", "sglBulkColumn(args, chunk, 1, 2, func(item InsertBirdsParams) string", "return item.Name",
 				"for offset := 0; offset < len(params); offset += 32767 {",
-				"queries.writer.ExecContext(ctx, values.String(), args...)",
+				"queries.writer.ExecContext(ctx, query, args...)",
 			},
 		},
 		{
@@ -154,7 +165,9 @@ func TestCopyFromRepeatsTheValuesRowInEachPlaceholderForm(t *testing.T) {
 			},
 			wants: []string{
 				`values.WriteString("(?, lower(?), ? + 1, '$9 ? {x:String}')")`,
-				"args = append(args, item.ID, item.Name, item.ID)",
+				"sglBulkColumn(args, chunk, 0, 3, func(item InsertBirdsParams) int64", "return int64(item.ID)",
+				"sglBulkColumn(args, chunk, 1, 3, func(item InsertBirdsParams) string", "return item.Name",
+				"sglBulkColumn(args, chunk, 2, 3, func(item InsertBirdsParams) int64",
 				"for offset := 0; offset < len(params); offset += 21845 {",
 			},
 		},
@@ -162,12 +175,12 @@ func TestCopyFromRepeatsTheValuesRowInEachPlaceholderForm(t *testing.T) {
 			name: "a named form names each row's placeholders and values apart",
 			info: &clickHouseInfo,
 			query: func(t *testing.T) *sqlmodel.AnalysedQuery {
-				return birdsUpsertAs(t, &clickHouseInfo, sqlmodel.QueryCommandCopyFrom, "UInt64", "String")
+				return birdsSkipping(t, &clickHouseInfo, "UInt64", "String")
 			},
 			wants: []string{
 				"row := strconv.Itoa(i)",
 				`values.WriteString(":String}), {p_id_")`,
-				`args = append(args, clickhouse.Named("p_id_"+row, sglClickHouseShapedValue(item.ID, sglClickHouseShapes[0])), clickhouse.Named("p_name_"+row, sglClickHouseShapedValue(item.Name, sglClickHouseShapes[1])))`,
+				`args = append(args, clickhouse.Named("p_id_"+row, sglClickHouseSignedValue(item.ID)), clickhouse.Named("p_name_"+row, sglClickHouseTextValue(item.Name)))`,
 				"for offset := 0; offset < len(params); offset += 512 {",
 			},
 		},
@@ -215,7 +228,7 @@ func TestBatchWithoutSQLAfterTheValuesRowEndsWithTheRows(t *testing.T) {
 
 	source := emitBatch(t, info, query)
 
-	require.Contains(t, source, "queries.writer.ExecContext(ctx, values.String(), args...)")
+	require.Contains(t, source, "queries.writer.ExecContext(ctx, query, args...)")
 	require.Contains(t, source, "func (queries *Queries) InsertBirds(ctx context.Context, params []InsertBirdsParams) error {")
 }
 
@@ -250,6 +263,10 @@ func TestBatchRunsAStatementWithAClauseAfterItsValuesRowOncePerRow(t *testing.T)
 			source := emitBatch(t, info, testCase.query)
 
 			require.Contains(t, source, testCase.step)
+			if testCase.step == "offset += 1" {
+				require.NotContains(t, source, "sglBulkColumn")
+				require.Contains(t, source, "args = append(args, item.ID, item.Name)")
+			}
 		})
 	}
 }

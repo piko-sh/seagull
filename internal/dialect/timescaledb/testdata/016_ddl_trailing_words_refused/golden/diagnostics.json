@@ -1,0 +1,24 @@
+[
+  {
+    "Code": "Q010",
+    "Column": 20,
+    "EndColumn": 25,
+    "EndLine": 3,
+    "Filename": "001_schema.up.sql",
+    "Line": 3,
+    "Message": "failed to interpret DDL: syntax error near \"bogus\": expected the end of the statement",
+    "Origin": "migration",
+    "Severity": "error"
+  },
+  {
+    "Code": "Q010",
+    "Column": 49,
+    "EndColumn": 54,
+    "EndLine": 4,
+    "Filename": "001_schema.up.sql",
+    "Line": 4,
+    "Message": "failed to interpret DDL: syntax error near \"bogus\": expected the end of the statement",
+    "Origin": "migration",
+    "Severity": "error"
+  }
+]

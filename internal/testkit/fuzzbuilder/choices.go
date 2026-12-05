@@ -67,7 +67,8 @@ const (
 	// integerLow is the smallest integer filter value.
 	integerLow = 2
 
-	// listChoices is the number of list shapes: lengths zero to three and one scalar.
+	// listChoices is the number of list shapes, four lengths from zero to three and one
+	// scalar.
 	listChoices = 5
 
 	// directionChoices is the number of direction spellings before case variants.

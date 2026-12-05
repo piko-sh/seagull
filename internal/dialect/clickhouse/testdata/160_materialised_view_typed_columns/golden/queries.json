@@ -1,0 +1,145 @@
+[
+  {
+    "Command": "many",
+    "Filename": "totals.sql",
+    "Line": 1,
+    "Name": "Totals",
+    "OutputColumns": [
+      {
+        "Name": "k",
+        "Origin": {
+          "Column": "k",
+          "Table": {
+            "Name": "totals",
+            "Schema": "default"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "UInt32",
+          "Unsigned": true,
+          "Width": 32
+        },
+        "SourceColumn": "k",
+        "SourceQualifier": "totals",
+        "SourceTable": "totals"
+      },
+      {
+        "Name": "total",
+        "Origin": {
+          "Column": "total",
+          "Table": {
+            "Name": "totals",
+            "Schema": "default"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "Int64",
+          "Width": 64
+        },
+        "SourceColumn": "total",
+        "SourceQualifier": "totals",
+        "SourceTable": "totals"
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: Totals, command: many)\nSELECT k, total FROM totals;",
+    "Template": "SELECT ⟨c0:k⟩, ⟨c1:total⟩ FROM totals;"
+  },
+  {
+    "Command": "many",
+    "Filename": "totals.sql",
+    "Line": 4,
+    "Name": "Reshaped",
+    "OutputColumns": [
+      {
+        "Name": "total",
+        "Origin": {
+          "Column": "total",
+          "Table": {
+            "Name": "reshaped",
+            "Schema": "default"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "Int32",
+          "Width": 32
+        },
+        "SourceColumn": "total",
+        "SourceQualifier": "reshaped",
+        "SourceTable": "reshaped"
+      },
+      {
+        "Name": "k",
+        "Origin": {
+          "Column": "k",
+          "Table": {
+            "Name": "reshaped",
+            "Schema": "default"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "UInt64",
+          "Unsigned": true,
+          "Width": 64
+        },
+        "SourceColumn": "k",
+        "SourceQualifier": "reshaped",
+        "SourceTable": "reshaped"
+      },
+      {
+        "Name": "note",
+        "Origin": {
+          "Column": "note",
+          "Table": {
+            "Name": "reshaped",
+            "Schema": "default"
+          }
+        },
+        "SQLType": {
+          "Category": "text",
+          "EngineName": "String"
+        },
+        "SourceColumn": "note",
+        "SourceQualifier": "reshaped",
+        "SourceTable": "reshaped"
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: Reshaped, command: many)\nSELECT * FROM reshaped;",
+    "Template": "SELECT ⟨star 0=reshaped.total 1=reshaped.k 2=reshaped.note:*⟩ FROM reshaped;"
+  },
+  {
+    "Command": "many",
+    "Filename": "totals.sql",
+    "Line": 7,
+    "Name": "Feeder",
+    "OutputColumns": [
+      {
+        "Name": "k",
+        "Origin": {
+          "Column": "k",
+          "Table": {
+            "Name": "feeder",
+            "Schema": "default"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "UInt32",
+          "Unsigned": true,
+          "Width": 32
+        },
+        "SourceColumn": "k",
+        "SourceQualifier": "feeder",
+        "SourceTable": "feeder"
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: Feeder, command: many)\nSELECT * FROM feeder;",
+    "Template": "SELECT ⟨star 0=feeder.k:*⟩ FROM feeder;"
+  }
+]

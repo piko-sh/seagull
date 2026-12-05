@@ -24,8 +24,29 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"seagull.sh/seagull/internal/dialect/ast"
 	"seagull.sh/seagull/internal/dialect/dialectkit"
+	"seagull.sh/seagull/internal/sqlmodel"
 )
+
+func TestSequentialParameterUsesTheHighestNumberAlreadySeen(t *testing.T) {
+	t.Parallel()
+	count := 7
+	column := &ast.ColumnReference{}
+	cast := &sqlmodel.SQLType{}
+	var references dialectkit.ParameterReferences
+	first := references.AddSequential(&count, sqlmodel.ParameterContextComparison, column, cast)
+	first.EnclosingFunctionName = "coalesce"
+	first.ArgumentOrdinal = 1
+	second := references.AddSequential(&count, sqlmodel.ParameterContextOffset, nil, nil)
+	require.Equal(t, 9, count)
+	require.Equal(t, 9, second.Number)
+	require.Equal(t, ast.RawParameterReference{
+		Number: 8, Context: sqlmodel.ParameterContextComparison, ColumnReference: column, CastType: cast,
+		EnclosingFunctionName: "coalesce", ArgumentOrdinal: 1,
+	}, references[0])
+	require.Equal(t, ast.RawParameterReference{Number: 9, Context: sqlmodel.ParameterContextOffset}, references[1])
+}
 
 func TestReadParameterNumberReadsDigitsUpToTheMaximum(t *testing.T) {
 	t.Parallel()

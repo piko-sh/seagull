@@ -1,0 +1,4 @@
+{
+  "description": "A Distributed table has _shard_num, _table and _database, a Memory, Log or Merge table has _table and _database, and a Buffer table has _table, each a hidden typed column.",
+  "expectedDiagnosticCount": 0
+}

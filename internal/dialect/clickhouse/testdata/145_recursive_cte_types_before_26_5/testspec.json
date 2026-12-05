@@ -1,0 +1,5 @@
+{
+  "description": "Before 26.5 ClickHouse keeps the column types a recursive CTE's anchor gives, so a counter started at 1 stays UInt8.",
+  "serverVersion": "26.4",
+  "expectedDiagnosticCount": 0
+}

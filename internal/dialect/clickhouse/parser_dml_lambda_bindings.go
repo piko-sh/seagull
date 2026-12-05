@@ -60,8 +60,8 @@ func bindLambdaParameters(analysis *ast.RawQueryAnalysis) {
 	bindLambdaParameters(analysis.InsertSelect)
 }
 
-// bindQueryExpressionLambdas binds the lambdas of the expressions a query holds itself:
-// its select list, its clauses and the sources of its ARRAY JOIN entries.
+// bindQueryExpressionLambdas binds the lambdas in a query's own select list, its clauses
+// and the sources of its ARRAY JOIN entries.
 //
 // Takes analysis (*ast.RawQueryAnalysis) which is the query, rewritten in place.
 func bindQueryExpressionLambdas(analysis *ast.RawQueryAnalysis) {
@@ -81,7 +81,7 @@ func bindQueryExpressionLambdas(analysis *ast.RawQueryAnalysis) {
 // bindExpressionLambdas binds the lambdas of every higher-order array call in an
 // expression and in the subqueries it holds.
 //
-// The walk enters every node ast.Children knows except a lambda's bindings: an arrayFold
+// The walk enters every node ast.Children knows except a lambda's bindings. An arrayFold
 // lambda's binding is the call's own last argument, which the walk reaches there, so
 // walking it again from the lambda would visit it twice, and once more for each arrayFold
 // nested in it.

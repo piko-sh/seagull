@@ -126,13 +126,9 @@ func TestOperateDispatchesEveryOperationKind(t *testing.T) {
 	require.Contains(t, workspace.commands, []string{migrateCommand, "status"})
 }
 
-func TestRunMigrateSkipsAnotherEnvelope(t *testing.T) {
-	workspace := &recordingWorkspace{files: map[string]string{}, status: "", commands: nil}
-	skipped := t.Run("envelope", func(t *testing.T) {
-		RunMigrate(t, []byte{migrateVersion + 1, 1, 0}, workspace, DialectFor("sqlite"), nil)
-	})
-	require.True(t, skipped)
-	require.Empty(t, workspace.commands)
+func TestMigrateDecoderRejectsAnotherEnvelope(t *testing.T) {
+	_, ok := DecodeMigrate("", []byte{migrateVersion + 1, 1, 0})
+	require.False(t, ok)
 }
 
 func TestCheckComparesTablesSeedRowsAndStatus(t *testing.T) {

@@ -204,7 +204,8 @@ func TestEmitModelsDeclaresTheNamedTypesOfThePlan(t *testing.T) {
 	request.Naming = naming
 	mappings.Namer = emitkit.TypeNamer(request)
 
-	files, err := GenerateWithReferences(t.Context(), "store", catalogue, mappings, &naming, &request.Style, nil)
+	request.Naming = naming
+	files, err := GenerateWithReferences(t.Context(), request, nil)
 
 	require.NoError(t, err)
 	require.Len(t, files, 1)
@@ -228,7 +229,7 @@ func TestEmitModelsDeclaresNamedTypesWithoutATable(t *testing.T) {
 	status.EnumValues = []string{"on", "off"}
 	naming := &emit.Naming{Types: []emit.NamedType{{Name: "ListLightsStatus", Constants: []string{"ListLightsStatusOn", "ListLightsStatusOff"}, SQLType: status}}}
 
-	files, err := GenerateWithReferences(t.Context(), "store", nil, textMappings(), naming, &emit.Style{}, nil)
+	files, err := GenerateWithReferences(t.Context(), &emit.Request{Package: "store", Types: textMappings(), Naming: *naming}, nil)
 
 	require.NoError(t, err)
 	require.Len(t, files, 1)
@@ -305,7 +306,8 @@ func TestModelsCarryTheCatalogueCommentsOnlyWhenTheStyleAsks(t *testing.T) {
 			naming, problems := emitkit.PlanPackage(request, emitkit.DefaultReservation(&request.Dialect, &request.Style), emitkit.NameStyle{SQLConstantSuffix: "SQL"})
 			require.Empty(t, problems)
 
-			files, err := GenerateWithReferences(t.Context(), "mypkg", catalogue, textMappings(), &naming, &request.Style, map[string]struct{}{})
+			request.Naming = naming
+			files, err := GenerateWithReferences(t.Context(), request, map[string]struct{}{})
 			require.NoError(t, err)
 			require.Len(t, files, 1)
 			source := string(files[0].Content)
@@ -325,7 +327,7 @@ func TestGenerateWithReferencesRefusesAModelOfATableTheCatalogueLacks(t *testing
 
 	naming := emit.Naming{Models: []emit.ModelNaming{{Schema: "public", Relation: "ghosts", Type: "Ghosts", Fields: nil}}}
 
-	files, err := GenerateWithReferences(t.Context(), "mypkg", documentedCatalogue(), textMappings(), &naming, &emit.Style{}, nil)
+	files, err := GenerateWithReferences(t.Context(), &emit.Request{Package: "mypkg", Catalogue: documentedCatalogue(), Types: textMappings(), Naming: naming}, nil)
 
 	require.Nil(t, files)
 	require.EqualError(t, err, "model Ghosts names table public.ghosts, which the catalogue does not hold")

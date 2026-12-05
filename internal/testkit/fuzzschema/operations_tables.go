@@ -21,6 +21,8 @@ package fuzzschema
 import (
 	"fmt"
 	"slices"
+
+	"seagull.sh/seagull/internal/testkit/engineprofile"
 )
 
 const (
@@ -163,7 +165,7 @@ func (state *history) buildTable(namespace, name string, chosen choice, partitio
 	naming := keyNaming{unnamed: chosen.flag(flagUnnamed) && state.allowed(featureDefaultName), columnLevel: false, suffixes: map[string]string{}}
 	naming.columnLevel = naming.unnamed && chosen.flag(flagColumnLevel)
 	statements = append(statements, createTable(state.engine, table, state.tableDefinitions(table, shape, &naming)))
-	if partitioned && isPostgresFamily(state.engine) && state.free(namespace, partitionName(0)) {
+	if partitioned && engineprofile.InFamily(state.engine, engineprofile.Postgres) && state.free(namespace, partitionName(0)) {
 		statements = append(statements, partitionStatement(table, 0))
 		table.partitions = []int{0}
 	}
@@ -267,7 +269,7 @@ func (state *history) constraintName(table *relation, naming *keyNaming, kind co
 // Returns []string which holds the table-level constraint definitions.
 func (state *history) tableConstraints(table *relation, shape choice, naming *keyNaming) []string {
 	var definitions []string
-	if state.engine == engineClickHouse {
+	if state.engine == engineprofile.ClickHouse {
 		table.primaryKey = []string{identifier}
 		state.cover(featureCreatePrimaryKey)
 	} else if shape.flag(shapePrimaryKey) && state.allowed(featureCreatePrimaryKey) {
@@ -275,12 +277,11 @@ func (state *history) tableConstraints(table *relation, shape choice, naming *ke
 		table.primaryName = name
 		table.primaryKey = []string{identifier}
 
-		if !naming.declare(identifier, "PRIMARY KEY", !isMySQLFamily(state.engine)) {
+		if !naming.declare(identifier, "PRIMARY KEY", !engineprofile.InFamily(state.engine, engineprofile.MySQL)) {
 			definitions = append(definitions, clause+"PRIMARY KEY (id)")
 		}
 		state.cover(featureCreatePrimaryKey)
-		if state.engine == engineSQLite {
-
+		if state.engine == engineprofile.SQLite {
 			table.column(identifier).hasDefault = true
 		}
 	}
@@ -305,7 +306,7 @@ func (state *history) tableCheck(table *relation, naming *keyNaming) []string {
 	state.cover(featureCreateCheck)
 
 	switch {
-	case naming.declare(identifier, "CHECK ("+checkExpression+")", state.engine != engineMariaDB):
+	case naming.declare(identifier, "CHECK ("+checkExpression+")", state.engine != engineprofile.MariaDB):
 		return nil
 	case clause == "":
 		return []string{"CHECK (" + checkExpression + ")"}
@@ -358,7 +359,7 @@ func (state *history) inlineForeignKey(table *relation, naming *keyNaming) strin
 		state.cover(featureCrossSchemaKey)
 	}
 
-	if naming.declare(name, "REFERENCES "+qualified(parent)+" (id)", state.engine != engineMySQL) {
+	if naming.declare(name, "REFERENCES "+qualified(parent)+" (id)", state.engine != engineprofile.MySQL) {
 		return ""
 	}
 	return fmt.Sprintf("%sFOREIGN KEY (%s) REFERENCES %s (id)", clause, name, qualified(parent))
@@ -506,7 +507,7 @@ func uniqueFamily(family string) bool {
 //
 // Returns *column which is the model.
 func generatedColumn(engine, name string) *column {
-	return &column{name: name, family: FamilyInteger, enum: "", nullable: engine != engineClickHouse, hasDefault: false, generated: true}
+	return &column{name: name, family: FamilyInteger, enum: "", nullable: engine != engineprofile.ClickHouse, hasDefault: false, generated: true}
 }
 
 // operationDropTable drops a table no other object depends on.
@@ -547,7 +548,7 @@ func operationRenameTable(state *history, chosen choice) []string {
 		return nil
 	}
 	statement := alterTable + qualified(target) + " RENAME TO " + name
-	if state.engine == engineClickHouse || (isMySQLFamily(state.engine) && chosen.flag(0)) {
+	if state.engine == engineprofile.ClickHouse || (engineprofile.InFamily(state.engine, engineprofile.MySQL) && chosen.flag(0)) {
 		statement = "RENAME TABLE " + qualified(target) + " TO " + name
 	}
 	previous, previousName := target.key(), target.name
@@ -580,7 +581,7 @@ func operationPartition(state *history, chosen choice) []string {
 		state.cover(featurePartition)
 		return state.buildTable("", tablePartitioned, chosen, true)
 	}
-	if !parent.partitioned || !isPostgresFamily(state.engine) {
+	if !parent.partitioned || !engineprofile.InFamily(state.engine, engineprofile.Postgres) {
 		return nil
 	}
 	if len(parent.partitions) != 0 && chosen.flag(0) && state.allowed(featureDetach) {

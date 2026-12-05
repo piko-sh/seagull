@@ -309,6 +309,7 @@ func indexNode(node ast.Node, mark func(ast.Expr, func(*literalPosition))) {
 			mark(typed.Tag, func(position *literalPosition) { position.isStructTag = true })
 		}
 	case *ast.CompositeLit:
+		markFieldErrorField(typed, mark)
 		if _, isMap := typed.Type.(*ast.MapType); isMap {
 			for _, element := range typed.Elts {
 				if pair, isPair := element.(*ast.KeyValueExpr); isPair {
@@ -334,6 +335,17 @@ func indexNode(node ast.Node, mark func(ast.Expr, func(*literalPosition))) {
 			for _, argument := range typed.Args {
 				mark(argument, func(position *literalPosition) { position.isGoName = true })
 			}
+		}
+	}
+}
+
+func markFieldErrorField(literal *ast.CompositeLit, mark func(ast.Expr, func(*literalPosition))) {
+	if calledName(literal.Type) != "FieldError" {
+		return
+	}
+	for _, element := range literal.Elts {
+		if pair, isPair := element.(*ast.KeyValueExpr); isPair && calledName(pair.Key) == "Field" {
+			mark(pair.Value, func(position *literalPosition) { position.isGoName = true })
 		}
 	}
 }

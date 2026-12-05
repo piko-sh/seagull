@@ -80,7 +80,7 @@ jobs:
           mkdir -p dist
           ext=""
           if [ "${{ matrix.goos }}" = "windows" ]; then ext=".exe"; fi
-          go build -trimpath \
+          hack/build/sgl-build build -trimpath \
             -ldflags "-s -w -X 'seagull.sh/seagull/cmd/sgl/internal/buildinfo.Version=${GITHUB_REF_NAME}' -X 'seagull.sh/seagull.Version=${{ steps.version.outputs.version }}'" \
             -o "dist/sgl${ext}" ./cmd/sgl
 

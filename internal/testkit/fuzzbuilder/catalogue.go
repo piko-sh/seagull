@@ -21,33 +21,11 @@ package fuzzbuilder
 import (
 	"fmt"
 	"strings"
+
+	"seagull.sh/seagull/internal/testkit/engineprofile"
 )
 
 const (
-	// engineClickHouse names the ClickHouse dialect.
-	engineClickHouse = "clickhouse"
-
-	// engineSQLite names the SQLite dialect.
-	engineSQLite = "sqlite"
-
-	// engineMySQL names the MySQL dialect.
-	engineMySQL = "mysql"
-
-	// engineMariaDB names the MariaDB dialect.
-	engineMariaDB = "mariadb"
-
-	// enginePostgres names the PostgreSQL dialect.
-	enginePostgres = "postgres"
-
-	// engineTimescale names the TimescaleDB dialect.
-	engineTimescale = "timescaledb"
-
-	// engineCockroach names the CockroachDB dialect.
-	engineCockroach = "cockroachdb"
-
-	// engineDuckDB names the DuckDB dialect.
-	engineDuckDB = "duckdb"
-
 	// decimalBase is the base of integer literals.
 	decimalBase = 10
 
@@ -133,6 +111,12 @@ const (
 	// kindJoined reads a nullable column through a LEFT JOIN.
 	kindJoined
 
+	// kindLimited picks the two greatest IDs before the builder filters or pages.
+	kindLimited
+
+	// kindDistinctOn picks the least ID in each group before the builder filters.
+	kindDistinctOn
+
 	// queryCount bounds the catalogue.
 	queryCount
 )
@@ -198,6 +182,10 @@ var catalogue = [queryCount]query{
 		integerColumn("id", fieldID), integerColumn("score", fieldScore)}},
 	{name: "BuilderJoined", kind: kindJoined, where: true, columns: []column{
 		integerColumn("id", fieldID), textColumn("note", fieldNote)}},
+	{name: "BuilderLimited", kind: kindLimited, where: true, columns: []column{
+		integerColumn("id", fieldID), integerColumn("grp", fieldGroup)}},
+	{name: "BuilderDistinctOn", kind: kindDistinctOn, where: true, columns: []column{
+		integerColumn("id", fieldID), integerColumn("grp", fieldGroup)}},
 }
 
 // integerColumn describes a plain integer output column.
@@ -250,7 +238,7 @@ func computedColumn(name string, value field, text bool) column {
 // Returns bool which is true for the eight modelled dialects.
 func Supported(engine string) bool {
 	switch engine {
-	case enginePostgres, engineTimescale, engineCockroach, engineMySQL, engineMariaDB, engineSQLite, engineDuckDB, engineClickHouse:
+	case engineprofile.Postgres, engineprofile.TimescaleDB, engineprofile.CockroachDB, engineprofile.MySQL, engineprofile.MariaDB, engineprofile.SQLite, engineprofile.DuckDB, engineprofile.ClickHouse:
 		return true
 	default:
 		return false
@@ -265,9 +253,9 @@ func Supported(engine string) bool {
 func Schema(engine string) []string {
 	integer, nullable, text, nullableText, suffix := "BIGINT NOT NULL", "BIGINT", "TEXT NOT NULL", "TEXT", ""
 	switch engine {
-	case engineSQLite:
+	case engineprofile.SQLite:
 		integer, nullable = "INTEGER NOT NULL", "INTEGER"
-	case engineClickHouse:
+	case engineprofile.ClickHouse:
 		integer, nullable, text, nullableText, suffix = "Int64", "Nullable(Int64)", "String", "Nullable(String)", " ENGINE = Memory"
 	}
 	quote := quoter(engine)
@@ -285,18 +273,52 @@ func Schema(engine string) []string {
 // Returns string which holds every catalogue query with its directive.
 func Queries(engine string) string {
 	var file strings.Builder
-	for index := range catalogue {
+	for index := range QueryCount(engine) {
 		entry := &catalogue[index]
 		fmt.Fprintf(&file, "-- sgl.query(%s, many, dynamic: runtime)\n%s;\n\n", entry.name, querySQL(engine, entry.kind))
 	}
 	return file.String()
 }
 
+// RefusedRoutine returns a stored function and a runtime query that would call it twice.
+//
+// It needs no database connection, because generation must reject the query before
+// execution.
+//
+// Returns routine (string) which declares the stored function.
+// Returns statement (string) which holds the query, or is empty for ordinary inputs.
+func (c Case) RefusedRoutine() (routine, statement string) {
+	if len(c.Data) <= queryByte || (c.Data[queryByte] != writingCTEByte && c.Data[queryByte] != writingDerivedByte) {
+		return "", ""
+	}
+	switch {
+	case engineprofile.InFamily(c.Engine, engineprofile.Postgres):
+		routine = "CREATE FUNCTION fuzz_touch() RETURNS BIGINT LANGUAGE SQL VOLATILE AS 'UPDATE fuzz_builder SET grp = grp + 1 RETURNING id';"
+	case c.Engine == engineprofile.DuckDB:
+		routine = "CREATE SEQUENCE fuzz_counter;\nCREATE MACRO fuzz_touch() AS nextval('fuzz_counter');"
+	case engineprofile.InFamily(c.Engine, engineprofile.MySQL):
+		routine = "DELIMITER //\nCREATE FUNCTION fuzz_touch() RETURNS BIGINT MODIFIES SQL DATA BEGIN UPDATE fuzz_builder SET grp = grp + 1; RETURN 1; END //\nDELIMITER ;"
+	default:
+		return "", ""
+	}
+	const header = "-- sgl.query(BuilderRefused, many, dynamic: runtime)\n"
+	const inner = "SELECT id, fuzz_touch() AS touched FROM fuzz_builder"
+	if c.Data[queryByte] == writingCTEByte {
+		return routine, header + "WITH changed AS (" + inner + ") SELECT id FROM changed;"
+	}
+	return routine, header + "SELECT id FROM (" + inner + ") AS changed;"
+}
+
 // QueryCount returns the number of catalogue queries.
 //
+// Takes engine (string) which selects the supported row-picking syntax.
+//
 // Returns int which is the number of generated builder methods required.
-func QueryCount() int {
-	return int(queryCount)
+func QueryCount(engine string) int {
+	if engine == engineprofile.ClickHouse || engine == engineprofile.DuckDB || engineprofile.InFamily(engine, engineprofile.Postgres) {
+		return int(queryCount)
+	}
+	return int(kindDistinctOn)
 }
 
 // querySQL writes one catalogue query.
@@ -318,6 +340,13 @@ func querySQL(engine string, kind queryKind) string {
 		return "SELECT id, CAST(score AS " + textType + ") AS score_text, CAST(grp AS " + integerType + ") AS grp_same, score + grp AS total" + from
 	case kindParameter:
 		return "SELECT id, grp, score" + from + " WHERE grp = " + placeholder(engine) + " OR score IS NULL"
+	case kindLimited:
+		return "SELECT id, grp" + from + " ORDER BY id DESC LIMIT 2"
+	case kindDistinctOn:
+		if engine == engineprofile.ClickHouse {
+			return "SELECT DISTINCT ON (grp) grp AS id, grp" + from + " ORDER BY grp"
+		}
+		return "SELECT DISTINCT ON (grp) id, grp" + from + " ORDER BY grp, id"
 	case kindOrdered:
 		return "SELECT id, grp, score" + from + " ORDER BY grp DESC"
 	case kindGrouped:
@@ -344,11 +373,11 @@ func querySQL(engine string, kind queryKind) string {
 // Returns integerType (string) which keeps a 64-bit integer unchanged.
 func castTypes(engine string) (textType, integerType string) {
 	switch engine {
-	case engineMySQL, engineMariaDB:
+	case engineprofile.MySQL, engineprofile.MariaDB:
 		return "CHAR", "SIGNED"
-	case engineClickHouse:
+	case engineprofile.ClickHouse:
 		return "Nullable(String)", "Int64"
-	case engineSQLite:
+	case engineprofile.SQLite:
 		return "TEXT", "INTEGER"
 	default:
 		return "TEXT", "BIGINT"
@@ -362,11 +391,11 @@ func castTypes(engine string) (textType, integerType string) {
 // Returns string which is the native placeholder of an integer parameter.
 func placeholder(engine string) string {
 	switch engine {
-	case engineMySQL, engineMariaDB:
+	case engineprofile.MySQL, engineprofile.MariaDB:
 		return "?"
-	case engineSQLite:
+	case engineprofile.SQLite:
 		return "?1"
-	case engineClickHouse:
+	case engineprofile.ClickHouse:
 		return "{grp:Int64}"
 	default:
 		return "$1"
@@ -379,7 +408,7 @@ func placeholder(engine string) string {
 //
 // Returns func(string) string which quotes one identifier.
 func quoter(engine string) func(string) string {
-	if engine == engineMySQL || engine == engineMariaDB {
+	if engine == engineprofile.MySQL || engine == engineprofile.MariaDB {
 		return func(name string) string { return "`" + name + "`" }
 	}
 	return func(name string) string { return `"` + name + `"` }

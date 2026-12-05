@@ -7,6 +7,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "nests",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "UInt32",
@@ -19,6 +26,13 @@
       },
       {
         "Name": "fields_in_pair",
+        "Origin": {
+          "Column": "fields_in_pair",
+          "Table": {
+            "Name": "nests",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "struct",
           "EngineName": "Tuple",
@@ -67,6 +81,13 @@
       },
       {
         "Name": "keyed_pairs_in_pair",
+        "Origin": {
+          "Column": "keyed_pairs_in_pair",
+          "Table": {
+            "Name": "nests",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "struct",
           "EngineName": "Tuple",
@@ -125,6 +146,13 @@
       },
       {
         "Name": "pair_list_in_fields",
+        "Origin": {
+          "Column": "pair_list_in_fields",
+          "Table": {
+            "Name": "nests",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "struct",
           "EngineName": "Tuple",
@@ -177,6 +205,13 @@
       },
       {
         "Name": "keyed_pairs_in_fields",
+        "Origin": {
+          "Column": "keyed_pairs_in_fields",
+          "Table": {
+            "Name": "nests",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "struct",
           "EngineName": "Tuple",
@@ -233,6 +268,13 @@
       },
       {
         "Name": "numbers_in_pair",
+        "Origin": {
+          "Column": "numbers_in_pair",
+          "Table": {
+            "Name": "nests",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "struct",
           "EngineName": "Tuple",
@@ -269,6 +311,13 @@
       },
       {
         "Name": "listed_lists",
+        "Origin": {
+          "Column": "listed_lists",
+          "Table": {
+            "Name": "nests",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "array",
           "ElementType": {
@@ -307,6 +356,13 @@
       },
       {
         "Name": "field_list_in_pair",
+        "Origin": {
+          "Column": "field_list_in_pair",
+          "Table": {
+            "Name": "nests",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "struct",
           "EngineName": "Tuple",
@@ -359,6 +415,13 @@
       },
       {
         "Name": "keyed_lists",
+        "Origin": {
+          "Column": "keyed_lists",
+          "Table": {
+            "Name": "nests",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "map",
           "ElementType": {
@@ -412,6 +475,13 @@
     "OutputColumns": [
       {
         "Name": "inner_named",
+        "Origin": {
+          "Column": "pairs_in_pair",
+          "Table": {
+            "Name": "nests",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "struct",
           "EngineName": "Tuple",
@@ -460,6 +530,13 @@
       },
       {
         "Name": "all_named",
+        "Origin": {
+          "Column": "pair_in_fields",
+          "Table": {
+            "Name": "nests",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "struct",
           "EngineName": "Tuple",
@@ -506,6 +583,13 @@
       },
       {
         "Name": "cast_named",
+        "Origin": {
+          "Column": "pairs_in_pair",
+          "Table": {
+            "Name": "nests",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "struct",
           "EngineName": "Tuple",

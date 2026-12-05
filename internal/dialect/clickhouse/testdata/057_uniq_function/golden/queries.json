@@ -25,6 +25,9 @@
       }
     ],
     "ReadOnly": true,
+    "RowShape": {
+      "ItemsShapeRows": true
+    },
     "SQL": "-- sgl.query(UniqueCounts, one)\nSELECT uniq(user_id) AS approx_unique, uniqExact(user_id) AS exact_unique FROM t;",
     "Template": "SELECT ⟨c0 aliased:uniq(user_id)⟩ AS approx_unique, ⟨c1 aliased:uniqExact(user_id)⟩ AS exact_unique FROM t;"
   }

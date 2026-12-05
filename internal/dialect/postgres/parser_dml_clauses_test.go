@@ -332,7 +332,7 @@ func TestGroupingSetsNestedToTheDepthLimitFailTheStatement(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
 
-			_, err := analyseWithContext(t.Context(), New(WithMaxParseDepth(4)), testCase.sql)
+			_, err := analyseWithContext(t.Context(), New(Options.WithMaxParseDepth(4)), testCase.sql)
 
 			if !testCase.wantDepth {
 				require.NoError(t, err)

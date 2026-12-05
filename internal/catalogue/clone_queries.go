@@ -19,7 +19,6 @@
 package catalogue
 
 import (
-	"maps"
 	"slices"
 
 	"seagull.sh/seagull/internal/sqlmodel"
@@ -34,9 +33,14 @@ import (
 func CloneQueries(queries []*sqlmodel.AnalysedQuery) []*sqlmodel.AnalysedQuery {
 	return cloneEach(queries, func(query *sqlmodel.AnalysedQuery) *sqlmodel.AnalysedQuery {
 		copied := *query
+		copied.RowShape.LiteralLimit = cloneInteger(query.RowShape.LiteralLimit)
 		copied.GroupByKey = slices.Clone(query.GroupByKey)
 		copied.InsertColumns = slices.Clone(query.InsertColumns)
 		copied.ResultShape.Named = slices.Clone(query.ResultShape.Named)
+		copied.ResultShape.Grouped = slices.Clone(query.ResultShape.Grouped)
+		if projection := query.GroupedProjection; projection != nil {
+			copied.GroupedProjection = &sqlmodel.GroupedProjection{Qualifier: projection.Qualifier, Rows: cloneTemplate(projection.Rows), Count: cloneOptionalTemplate(projection.Count)}
+		}
 		copied.Template = cloneTemplate(query.Template)
 		copied.CountTemplate = cloneOptionalTemplate(query.CountTemplate)
 		copied.FilteredTemplate = cloneOptionalTemplate(query.FilteredTemplate)
@@ -48,7 +52,9 @@ func CloneQueries(queries []*sqlmodel.AnalysedQuery) []*sqlmodel.AnalysedQuery {
 		copied.Parameters = cloneValues(query.Parameters, func(parameter sqlmodel.QueryParameter) sqlmodel.QueryParameter {
 			parameter.DefaultLimit = cloneInteger(parameter.DefaultLimit)
 			parameter.MaxLimit = cloneInteger(parameter.MaxLimit)
-			parameter.GoTypeOverride = cloneGoType(parameter.GoTypeOverride)
+			if parameter.Declaration != nil {
+				parameter.Declaration = new(*parameter.Declaration)
+			}
 			parameter.SQLType = cloneSQLType(parameter.SQLType)
 			parameter.SortableColumns = slices.Clone(parameter.SortableColumns)
 			if parameter.NonNullElements != nil {
@@ -58,8 +64,9 @@ func CloneQueries(queries []*sqlmodel.AnalysedQuery) []*sqlmodel.AnalysedQuery {
 		})
 		copied.OutputColumns = cloneValues(query.OutputColumns, func(column sqlmodel.OutputColumn) sqlmodel.OutputColumn {
 			column.SQLType = cloneSQLType(column.SQLType)
-			column.GoTypeOverride = cloneGoType(column.GoTypeOverride)
-			column.StructTags = maps.Clone(column.StructTags)
+			if column.Declaration != nil {
+				column.Declaration = new(*column.Declaration)
+			}
 			return column
 		})
 		return &copied

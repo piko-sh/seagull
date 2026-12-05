@@ -51,6 +51,9 @@
       }
     ],
     "ReadOnly": true,
+    "RowShape": {
+      "ItemsShapeRows": true
+    },
     "SQL": "-- sgl.query(name: SalesSummary, command: one)\nSELECT\n    COUNT(*) AS total_sales,\n    SUM(quantity) AS total_quantity,\n    AVG(unit_price) AS average_price,\n    MIN(unit_price) AS lowest_price,\n    MAX(unit_price) AS highest_price\nFROM sales;",
     "Template": "SELECT\\n    ⟨c0 aliased:COUNT(*)⟩ AS total_sales,\\n    ⟨c1 aliased:SUM(quantity)⟩ AS total_quantity,\\n    ⟨c2 aliased:AVG(unit_price)⟩ AS average_price,\\n    ⟨c3 aliased:MIN(unit_price)⟩ AS lowest_price,\\n    ⟨c4 aliased:MAX(unit_price)⟩ AS highest_price\\nFROM sales;"
   }

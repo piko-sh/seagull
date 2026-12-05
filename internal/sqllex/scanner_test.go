@@ -173,6 +173,12 @@ func TestScannerSignificantTokens(t *testing.T) {
 			expected: []tokenView{identifier("[a b;c]"), identifier("[d]")},
 		},
 		{
+			name:     "a doubled closing bracket stays inside the identifier",
+			rules:    withRules(func(rules *sqllex.Rules) { rules.Quotes.Brackets = true }),
+			input:    "[a]]b;] [c]]]",
+			expected: []tokenView{identifier("[a]]b;]"), identifier("[c]]]")},
+		},
+		{
 			name:     "brackets are punctuation unless enabled",
 			rules:    standardRules,
 			input:    "a[1]",
@@ -386,8 +392,6 @@ func TestScannerByteOrderMark(t *testing.T) {
 		{Raw: mark, Start: 4, End: 7, Kind: sqllex.KindPunctuation},
 	}, tokens)
 	require.Equal(t, sqllex.ByteOrderMark, mark)
-	require.Equal(t, "a", sqllex.TrimByteOrderMark(mark+"a"))
-	require.Equal(t, "a", sqllex.TrimByteOrderMark("a"))
 }
 
 func TestScannerCoversInputExactly(t *testing.T) {

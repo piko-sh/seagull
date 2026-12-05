@@ -7,6 +7,13 @@
     "OutputColumns": [
       {
         "Name": "reading_id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "readings",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "UInt32",
@@ -19,6 +26,13 @@
       },
       {
         "Name": "reading_label",
+        "Origin": {
+          "Column": "label",
+          "Table": {
+            "Name": "readings",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "String"
@@ -40,6 +54,13 @@
     "OutputColumns": [
       {
         "Name": "reading_id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "readings",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "UInt32",
@@ -51,6 +72,13 @@
       },
       {
         "Name": "reading_label",
+        "Origin": {
+          "Column": "label",
+          "Table": {
+            "Name": "readings",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "String"
@@ -71,6 +99,13 @@
     "OutputColumns": [
       {
         "Name": "reading_id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "readings",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "UInt32",

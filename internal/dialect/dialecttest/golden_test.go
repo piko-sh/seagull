@@ -41,7 +41,7 @@ const (
 	testFileMode              = 0o644
 )
 
-func newMartian() dialect.DialectPort {
+func newMartian(string) dialect.DialectPort {
 	return martian.New()
 }
 
@@ -79,7 +79,7 @@ func recordedMartianCase(t *testing.T, specification, query string) string {
 	t.Helper()
 
 	directory := martianCase(t, martianGoldenSpec, query)
-	report := runGoldenCase(t.Context(), martian.New(), directory, goldenSettings{update: true})
+	report := runGoldenCase(t.Context(), newMartian, directory, goldenSettings{update: true})
 	require.Empty(t, report.problems)
 	writeCaseFiles(t, directory, map[string]string{specFile: specification})
 	return directory
@@ -233,7 +233,7 @@ func TestRunGoldenCaseReportsHowTheRunDiffersFromTheCase(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
 
-			report := runGoldenCase(t.Context(), martian.New(), testCase.prepare(t), goldenSettings{update: false})
+			report := runGoldenCase(t.Context(), newMartian, testCase.prepare(t), goldenSettings{update: false})
 			require.Len(t, report.problems, len(testCase.expectProblems), "problems: %v", report.problems)
 			for index, expected := range testCase.expectProblems {
 				require.Contains(t, report.problems[index], expected)
@@ -284,7 +284,7 @@ func TestRunGoldenCaseReRecordsAndRemovesStaleGoldens(t *testing.T) {
 			if testCase.stale {
 				writeCaseFiles(t, directory, map[string]string{"golden/diagnostics.json": "[]\n"})
 			}
-			report := runGoldenCase(t.Context(), martian.New(), directory, goldenSettings{update: true})
+			report := runGoldenCase(t.Context(), newMartian, directory, goldenSettings{update: true})
 			require.Empty(t, report.problems)
 			require.Len(t, report.notes, len(testCase.expectNotes)/2)
 			for index := range report.notes {
@@ -298,7 +298,58 @@ func TestRunGoldenCaseReRecordsAndRemovesStaleGoldens(t *testing.T) {
 				names = append(names, entry.Name())
 			}
 			require.Equal(t, testCase.expectFiles, names)
-			require.Empty(t, runGoldenCase(t.Context(), martian.New(), directory, goldenSettings{update: false}).problems)
+			require.Empty(t, runGoldenCase(t.Context(), newMartian, directory, goldenSettings{update: false}).problems)
+		})
+	}
+}
+
+type versionedMartian struct {
+	*martian.Dialect
+	version dialect.ServerVersion
+}
+
+func (engine versionedMartian) Info() dialect.Info {
+	info := engine.Dialect.Info()
+	info.ServerVersion = engine.version
+	return info
+}
+
+func TestRunGoldenCaseBuildsTheDialectForTheServerVersionTheCaseNames(t *testing.T) {
+	t.Parallel()
+
+	honouring := func(serverVersion string) dialect.DialectPort {
+		version, err := dialect.ParseServerVersion(serverVersion)
+		if err != nil {
+			version = dialect.ServerVersion{}
+		}
+		return versionedMartian{Dialect: martian.New(), version: version}
+	}
+	testCases := []struct {
+		newDialect    func(string) dialect.DialectPort
+		name          string
+		specification string
+		problem       string
+	}{
+		{name: "a dialect assuming the release the case names", newDialect: honouring,
+			specification: `{"description": "x", "serverVersion": "8.4"}`, problem: ""},
+		{name: "a case naming no release", newDialect: newMartian, specification: `{"description": "x"}`, problem: ""},
+		{name: "a dialect assuming another release", newDialect: newMartian,
+			specification: `{"description": "x", "serverVersion": "8.4"}`, problem: "testspec.json names server version 8.4, but the dialect assumes 0.0"},
+		{name: "a release that is no version", newDialect: honouring,
+			specification: `{"description": "x", "serverVersion": "eight"}`, problem: `testspec.json: serverVersion: unsupported server version "eight"`},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			directory := recordedMartianCase(t, testCase.specification, martianGoldenQuery)
+			report := runGoldenCase(t.Context(), testCase.newDialect, directory, goldenSettings{update: false})
+			if testCase.problem == "" {
+				require.Empty(t, report.problems)
+				return
+			}
+			require.Len(t, report.problems, 1)
+			require.Contains(t, report.problems[0], testCase.problem)
 		})
 	}
 }
@@ -307,7 +358,7 @@ func TestRunGoldenCaseRecoveredTurnsAPanicIntoAProblemAndLogsItsStackOnce(t *tes
 	t.Parallel()
 
 	testCases := []struct {
-		newDialect     func() dialect.DialectPort
+		newDialect     func(string) dialect.DialectPort
 		name           string
 		expectProblems []string
 		expectLogged   int
@@ -320,7 +371,7 @@ func TestRunGoldenCaseRecoveredTurnsAPanicIntoAProblemAndLogsItsStackOnce(t *tes
 		},
 		{
 			name:           "a dialect constructor that panics fails its case alone",
-			newDialect:     func() dialect.DialectPort { panic("the dialect is broken") },
+			newDialect:     func(string) dialect.DialectPort { panic("the dialect is broken") },
 			expectProblems: []string{"case panicked: the dialect is broken"},
 			expectLogged:   1,
 		},
@@ -401,7 +452,7 @@ func TestValidateNewDialectRejectsAMissingConstructor(t *testing.T) {
 		name       string
 		expected   []string
 	}{
-		{name: "a constructor is usable", newDialect: newMartian, expected: nil},
+		{name: "a constructor is usable", newDialect: func() dialect.DialectPort { return martian.New() }, expected: nil},
 		{name: "a nil constructor is refused", newDialect: nil, expected: []string{"newDialect is nil"}},
 	}
 

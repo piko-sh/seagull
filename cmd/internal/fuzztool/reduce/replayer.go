@@ -210,8 +210,8 @@ func (replay *replayer) run(content []byte) (Identity, bool, error) {
 	return identity, failed, nil
 }
 
-// replay runs the binary on one corpus entry, ending its whole process group on a
-// timeout or a signal.
+// replay runs the binary on one corpus entry, ending its whole process group on a timeout
+// or a signal.
 //
 // Takes name (string) which is the corpus entry.
 //
@@ -220,8 +220,8 @@ func (replay *replayer) run(content []byte) (Identity, bool, error) {
 // Returns string which classifies the replay.
 // Returns error when the binary cannot start or a signal stops the replay.
 //
-// Concurrency: replay waits for the process in a goroutine and consumes the wait
-// result before returning, including after a timeout or signal.
+// Spawns a goroutine to wait for the process, and consumes the wait result before
+// returning, including after a timeout or signal.
 func (replay *replayer) replay(name string) (Identity, bool, string, error) {
 	command := exec.Command( //nolint:gosec // Runs the binary the reducer built.
 		replay.binary, "-test.run=^"+replay.function+"$/^"+name+"$", "-test.count=1", "-test.v")
@@ -282,7 +282,6 @@ func (replay *replayer) cleanup() {
 		delete(replay.written, path)
 	}
 	for _, directory := range replay.created {
-
 		_ = os.Remove(directory)
 	}
 }

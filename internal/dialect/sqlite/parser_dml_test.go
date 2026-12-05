@@ -2539,7 +2539,7 @@ func TestAnalyseQuery_Select_NotExpressions(t *testing.T) {
 	}
 }
 
-func TestAnalyseQuery_HasWhereClause(t *testing.T) {
+func TestAnalyseQuery_WhereSpan(t *testing.T) {
 	t.Parallel()
 
 	catalogue := newSQLiteCatalogue()
@@ -2562,7 +2562,7 @@ func TestAnalyseQuery_HasWhereClause(t *testing.T) {
 			t.Parallel()
 			analysis := analyseQuery(t, catalogue, testCase.sql)
 			require.NotNil(t, analysis)
-			assert.Equal(t, testCase.want, analysis.HasWhereClause)
+			assert.Equal(t, testCase.want, analysis.Spans.Where.Known())
 		})
 	}
 }

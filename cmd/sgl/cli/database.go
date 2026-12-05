@@ -84,6 +84,9 @@ type connection struct {
 	// dialect is the database's dialect.
 	dialect dialect.Dialect
 
+	// info describes the selected dialect.
+	info *dialect.Facts
+
 	// database is the open connection pool.
 	database *sql.DB
 
@@ -111,13 +114,13 @@ func (c *connection) Close() error {
 }
 
 // backend returns the migration backend for the connection's dialect, with the configured
-// namespace, history table and lock; see migrationBackend.
+// namespace, history table and lock. See migrationBackend.
 //
 // Returns migrate.Backend which is ready for NewMigrator and NewSeeder.
 // Returns error which is a usage error when the dialect has no migration backend.
 func (c *connection) backend() (migrate.Backend, error) {
-	info := c.dialect.Info()
-	backend, found := migrationBackend(c.configured, &info, c.backends, c.dsn)
+	info := c.info
+	backend, found := migrationBackend(c.configured, info, c.backends, c.dsn)
 	if !found {
 		return migrate.Backend{}, usageError("database %q: dialect %s (named %q, family %q) has no migration backend; "+
 			"a custom %s registers one with cli.WithMigrationBackend", c.configured.Name, c.configured.Dialect, info.Name, info.Family, c.program)
@@ -125,8 +128,8 @@ func (c *connection) backend() (migrate.Backend, error) {
 	return backend, nil
 }
 
-// migrateOptions returns the options every migrator and seeder gets: the directive
-// prefixes and the logger.
+// migrateOptions returns the options every migrator and seeder gets, setting the
+// directive prefixes and the logger.
 //
 // Takes inv (*invocation) which supplies CLI logging and directive settings.
 //
@@ -161,17 +164,15 @@ func (inv *invocation) connect(ctx context.Context, database, dsn string) (*conn
 	if err != nil {
 		return nil, err
 	}
-	built, err := inv.buildDialect(configured)
-	if err != nil {
-		return nil, err
-	}
-	resolved = anchorDSN(built.Info().Family, resolved, directory)
-	opened, err := inv.openDatabase(ctx, configured, built, resolved)
+	assembled := loaded.assembled[configured]
+	resolved = anchorDSN(assembled.info.Family, resolved, directory)
+	opened, err := inv.openDatabase(ctx, configured, assembled.info.Family, resolved)
 	if err != nil {
 		return nil, err
 	}
 	return &connection{
-		dialect:    built,
+		dialect:    assembled.dialect,
+		info:       assembled.info,
 		database:   opened,
 		configured: configured,
 		backends:   inv.settings.backends,
@@ -181,7 +182,7 @@ func (inv *invocation) connect(ctx context.Context, database, dsn string) (*conn
 	}, nil
 }
 
-// resolveDSN chooses the connection string: --dsn, then $SGL_DATABASE_URL, then the
+// resolveDSN chooses the connection string from --dsn, then $SGL_DATABASE_URL, then the
 // configuration's migrate.dsn.
 //
 // Relative SQLite paths from --dsn or $SGL_DATABASE_URL use the working directory. Paths
@@ -256,16 +257,11 @@ func bookkeepingTables(database *config.Database, info *dialect.Facts, registere
 	if !found {
 		return nil
 	}
-	names := backend.Names()
-	return []string{
-		strings.ToLower(names.History),
-		strings.ToLower(names.Seeds),
-		strings.ToLower(names.MigrationLock),
-		strings.ToLower(names.SeedLock),
-		strings.ToLower(names.MigrationLease),
-		strings.ToLower(names.SeedLease),
-		strings.ToLower(names.SeedProgress),
+	var tables []string
+	for _, name := range backend.Names().RuntimeTables() {
+		tables = append(tables, strings.ToLower(name))
 	}
+	return tables
 }
 
 // backendOptions converts a database's migrate section into backend options.
@@ -278,23 +274,16 @@ func backendOptions(section *config.Migrate) []migrate.BackendOption {
 	if section.HistoryTable != "" {
 		options = append(options, migrate.WithHistoryTable(section.HistoryTable))
 	}
-	switch section.Lock {
-	case "advisory":
-		options = append(options, migrate.WithLock(migrate.LockAdvisory))
-	case "table":
-		options = append(options, migrate.WithLock(migrate.LockTable))
-	case "lease":
-		options = append(options, migrate.WithLock(migrate.LockLease))
-	case "none":
-		options = append(options, migrate.WithLock(migrate.LockNone))
-	default:
+	var mode migrate.LockMode
+	if section.Lock != "" && mode.UnmarshalText([]byte(section.Lock)) == nil {
+		options = append(options, migrate.WithLock(mode))
 	}
 	return options
 }
 
-// migrationBackendFor chooses the migration backend of a dialect: one registered for its
-// name, the stock one of its name, one registered for its family, then the stock one of
-// its family.
+// migrationBackendFor chooses the migration backend of a dialect. It tries one registered
+// for its name, the stock one of its name, one registered for its family, then the stock
+// one of its family.
 //
 // Takes info (*dialect.Facts) which names the dialect and its family.
 // Takes registered (map[string]MigrationBackendFactory) which holds the backends
@@ -317,7 +306,7 @@ func migrationBackendFor(info *dialect.Facts, registered map[string]MigrationBac
 	return nil, false
 }
 
-// migrationFailure classifies a migration or seed error: interruption, an invalid
+// migrationFailure classifies a migration or seed error as interruption, an invalid
 // configuration or an unknown version, a history that refused a force or repair, or a
 // database failure.
 //

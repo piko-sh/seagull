@@ -11,14 +11,46 @@ type sglListMark struct {
 	End      int
 }
 
-func sglList(mark sglListMark, first, count int) []sglEdit {
-	const decimalBase = 10
-	if count == 0 {
-		return []sglEdit{{Text: mark.Empty, Start: mark.Operator, End: mark.End}}
+type sglListExpansion struct {
+	mark  sglListMark
+	first int
+	count int
+}
+
+func sglList(mark sglListMark, first, count int) sglListExpansion {
+	return sglListExpansion{mark: mark, first: first, count: count}
+}
+
+func sglSplice(query string, lists ...sglListExpansion) string {
+	if len(lists) == 0 {
+		return query
 	}
-	var builder strings.Builder
+	size := len(query)
+	for _, list := range lists {
+		if list.count == 0 {
+			size += len(list.mark.Empty) - (list.mark.End - list.mark.Operator)
+		} else {
+			size += sglListSize(list.first, list.count) - (list.mark.End - list.mark.Start)
+		}
+	}
+	var statement sglStatement
+	statement.query = query
+	statement.builder.Grow(size)
+	for _, list := range lists {
+		sglExpandAt(&statement, list.mark, list.first, list.count)
+	}
+	statement.copyTo(len(query))
+	return statement.builder.String()
+}
+
+func sglListSize(first, count int) int {
+	const decimalBase = 10
 	width := len("?") + len("") + 1
-	builder.Grow(2 + count*width)
+	return 2 + count*width
+}
+
+func sglWriteList(builder *strings.Builder, first, count int) {
+	const decimalBase = 10
 	builder.WriteByte('(')
 	for index := range count {
 		if index > 0 {
@@ -27,5 +59,14 @@ func sglList(mark sglListMark, first, count int) []sglEdit {
 		builder.WriteString("?")
 	}
 	builder.WriteByte(')')
-	return []sglEdit{{Text: builder.String(), Start: mark.Start, End: mark.End}}
+}
+
+func sglExpandAt(statement *sglStatement, mark sglListMark, first, count int) {
+	if count == 0 {
+		statement.replace(mark.Operator, mark.End, mark.Empty)
+		return
+	}
+	statement.copyTo(mark.Start)
+	sglWriteList(&statement.builder, first, count)
+	statement.cursor = mark.End
 }

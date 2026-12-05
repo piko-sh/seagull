@@ -18,13 +18,15 @@
 
 package fuzzcase
 
+import "seagull.sh/seagull/internal/testkit/engineprofile"
+
 // RuntimePrepared admits native drivers with general prepared-query support.
 //
 // Takes engine (string) which selects the independent native contract.
 //
 // Returns bool which excludes ClickHouse's insert-only preparation interface.
 func RuntimePrepared(engine string) bool {
-	return supportsShape(engine, shapeSelect) && engine != engineClickHouse
+	return supportsShape(engine, shapeSelect) && engine != engineprofile.ClickHouse
 }
 
 // RuntimeOperationCapabilities records every generated native operation contract.
@@ -62,7 +64,7 @@ func RuntimeOperationCapabilities(engine string) []Capability {
 // Returns bool which admits pgx and native ClickHouse generated methods.
 func RuntimeNative(engine string) bool {
 	switch engine {
-	case enginePostgres, engineCockroach, engineTimescale, engineClickHouse:
+	case engineprofile.Postgres, engineprofile.CockroachDB, engineprofile.TimescaleDB, engineprofile.ClickHouse:
 		return true
 	default:
 		return false
@@ -78,7 +80,7 @@ func RuntimeTransactions(engine string) bool { return RuntimePrepared(engine) }
 
 // RuntimeTransactionValue selects the independent value inserted inside transactions.
 //
-// Takes model (RuntimeCase) which supplies the stable family and replay input.
+// Takes model (RuntimeCase) which supplies the family and replay input.
 //
 // Returns TypedValue which includes nullable boundaries without reusing stored results.
 func RuntimeTransactionValue(model RuntimeCase) TypedValue {

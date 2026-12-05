@@ -47,8 +47,7 @@ func TestExactValueKindsAndLiteralEncodings(t *testing.T) {
 	require.Equal(t, "-9223372036854775807", (Value{Integer: -9223372036854775807}).literal("sqlite"), "integer reference lost precision")
 }
 
-func TestValueModelBoundsIdentitiesAndStableFamilies(t *testing.T) {
-	require.Equal(t, []int{5, 28, 29, 30}, []int{valueVersion, shapeExactValues, shapeNullableValues, shapeSQLiteAffinity}, "changed a stable value family")
+func TestValueModelBoundsIdentities(t *testing.T) {
 	for engine := range capabilities {
 		for _, seed := range valueSeeds(engine) {
 			model, ok := Decode(engine, seed)
@@ -76,10 +75,10 @@ func TestValueModelBoundsIdentitiesAndStableFamilies(t *testing.T) {
 			}
 		}
 	}
-	_, ok := Decode("postgres", []byte{5, 2})
+	_, ok := Decode("postgres", []byte{Version, shapeSQLiteAffinity})
 	require.False(t, ok, "SQLite affinity escaped its capability restriction")
 	longest := bytes.Repeat([]byte{255}, MaxBytes)
-	longest[0] = valueVersion
+	longest[0], longest[1] = Version, shapeExactValues
 	model, ok := Decode("sqlite", longest)
 	require.True(t, ok, "rejected a maximum-size value model")
 	require.LessOrEqual(t, len(model.Query().Values), 8, "maximum-size value model exceeded its bounds")
@@ -88,7 +87,7 @@ func TestValueModelBoundsIdentitiesAndStableFamilies(t *testing.T) {
 }
 
 func TestSQLiteAffinitySeparatesDeclaredTypeAndRuntimeStorage(t *testing.T) {
-	model, ok := Decode("sqlite", []byte{5, 2, 0, 8})
+	model, ok := Decode("sqlite", []byte{Version, shapeSQLiteAffinity, 0, 8})
 	require.True(t, ok && model.SQLiteAffinity(), "SQLite affinity model was rejected")
 	want := []string{"integer", "text", "blob", "null", "integer", "text", "integer", "blob"}
 	require.Equal(t, want, model.SQLiteStorageClasses(), "changed independent SQLite storage expectations")

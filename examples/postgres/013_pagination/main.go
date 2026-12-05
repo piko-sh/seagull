@@ -17,7 +17,7 @@
 // strip others of their rights and dignity.
 
 // Command 013_pagination applies its migrations to a PostgreSQL database, then runs the
-// example in example.go: rock pool finds are read a page at a time, with a default and a
+// example in example.go. It reads rock pool finds a page at a time, with a default and a
 // maximum page size.
 //
 // Run it with `go run . -dsn postgres://user:password@localhost:5432/example`, or set

@@ -7,6 +7,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "entries",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "UInt64",
@@ -19,6 +26,13 @@
       },
       {
         "Name": "category",
+        "Origin": {
+          "Column": "category",
+          "Table": {
+            "Name": "entries",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "String"
@@ -29,6 +43,13 @@
       },
       {
         "Name": "score",
+        "Origin": {
+          "Column": "score",
+          "Table": {
+            "Name": "entries",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "float",
           "EngineName": "Float64",
@@ -45,6 +66,13 @@
         "Kind": "none",
         "Name": "cat",
         "Number": 1,
+        "Origin": {
+          "Column": "category",
+          "Table": {
+            "Name": "entries",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "String"
@@ -55,6 +83,13 @@
         "Kind": "none",
         "Name": "min_score",
         "Number": 2,
+        "Origin": {
+          "Column": "score",
+          "Table": {
+            "Name": "entries",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "float",
           "EngineName": "Float64",

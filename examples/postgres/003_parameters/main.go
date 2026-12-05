@@ -17,8 +17,8 @@
 // strip others of their rights and dignity.
 
 // Command 003_parameters applies its migrations to a PostgreSQL database, then runs the
-// example in example.go: a ferry timetable is filled, searched two ways, and seats are
-// booked.
+// example in example.go. It fills a ferry timetable, searches it two ways and books
+// seats.
 //
 // Run it with `go run . -dsn postgres://user:password@localhost:5432/example`, or set
 // DATABASE_URL instead of passing -dsn. Give it an empty database of its own, as the

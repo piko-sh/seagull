@@ -7,6 +7,13 @@
     "OutputColumns": [
       {
         "Name": "product",
+        "Origin": {
+          "Column": "product",
+          "Table": {
+            "Name": "monthly_sales",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "varchar"
@@ -17,6 +24,13 @@
       },
       {
         "Name": "month",
+        "Origin": {
+          "Column": "month",
+          "Table": {
+            "Name": "monthly_sales",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "varchar"
@@ -27,6 +41,13 @@
       },
       {
         "Name": "revenue",
+        "Origin": {
+          "Column": "revenue",
+          "Table": {
+            "Name": "monthly_sales",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "float",
           "EngineName": "float8",

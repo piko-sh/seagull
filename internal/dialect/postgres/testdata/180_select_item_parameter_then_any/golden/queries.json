@@ -1,0 +1,58 @@
+[
+  {
+    "Command": "many",
+    "Filename": "readings.sql",
+    "Line": 1,
+    "Name": "ScaledReadings",
+    "OutputColumns": [
+      {
+        "Name": "scaled",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "float",
+          "EngineName": "float8",
+          "Width": 64
+        }
+      }
+    ],
+    "Parameters": [
+      {
+        "Context": "function-argument",
+        "Kind": "none",
+        "Name": "x",
+        "Number": 1,
+        "SQLType": {
+          "Category": "float",
+          "EngineName": "float8",
+          "Width": 64
+        }
+      },
+      {
+        "Context": "function-argument",
+        "Kind": "none",
+        "Name": "id",
+        "NonNullElements": true,
+        "Number": 2,
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "readings",
+            "Schema": "public"
+          }
+        },
+        "SQLType": {
+          "Category": "array",
+          "ElementType": {
+            "Category": "integer",
+            "EngineName": "int8",
+            "Width": 64
+          },
+          "EngineName": "int8[]"
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(ScaledReadings, many)\nSELECT abs($1) AS scaled FROM readings WHERE id = ANY($2);",
+    "Template": "SELECT ⟨c0 aliased:abs(⟨p0⟩)⟩ AS scaled FROM readings WHERE id = ANY(⟨p1⟩);⟨arguments p0 p1⟩"
+  }
+]

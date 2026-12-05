@@ -9,17 +9,18 @@ order: 270
 
 # Dialect and driver matrix
 
-`go.driver` chooses the emitter and the driver API generated code calls. The application's
-Go module must supply that driver. A CLI's linked runtime drivers determine which
-connections it can open for migrations and introspection.
+`go.driver` chooses the emitter and the driver API that generated code calls, and the
+application's Go module must supply that driver. The CLI is separate, because the runtime
+drivers linked into it decide which connections it can open for migrations and introspection.
+The table compares what each driver API supports.
 
 | | `database/sql` | `pgx` | `clickhouse` (native) |
 |---|---|---|---|
 | Dialects | Every dialect | PostgreSQL family | ClickHouse |
-| `execresult` | `sql.Result`; refused on ClickHouse | `pgconn.CommandTag` | Refused |
-| `batch` | Multi-row INSERT, or one statement per item for a trailing clause | One statement per item in `pgx.Batch` | Native batch or multi-row INSERT |
-| `copyfrom` | Multi-row INSERT; returns `error` | COPY; returns `(int64, error)` | Native batch; returns `error` |
-| `kind: slice` | Expands an IN list; PostgreSQL-family lists of text, integers or booleans bind one array to `= ANY($1)`; ClickHouse uses an Array parameter | Binds an array to `= ANY($1)` | Uses an Array parameter |
+| `execresult` | `sql.Result`, refused on ClickHouse | `pgconn.CommandTag` | Refused |
+| `batch` | Multi-row INSERT, or one statement per item for a trailing clause | Chunked plain INSERT or one statement per item, in one `pgx.Batch` | Native batch or multi-row INSERT |
+| `copyfrom` | Multi-row INSERT, returns `error` | COPY, returns `(int64, error)` | Native batch, returns `error` |
+| `kind: slice` | Expands an IN list. PostgreSQL-family lists of text, integers or booleans bind one array to `= ANY($1)`, and ClickHouse uses an Array parameter | Binds an array to `= ANY($1)` | Uses an Array parameter |
 | `prepared.go` | With `go.prepared: true`, except ClickHouse | Unavailable | Unavailable |
 | Runtime builder | Supported | Supported | Supported |
 | `NewWithReplica` | Supported | Unavailable | Unavailable |
@@ -33,16 +34,15 @@ COPY type restrictions. Both ClickHouse emitters refuse `execrows` and `execresu
 
 MySQL and MariaDB's `github.com/go-sql-driver/mysql` driver needs `parseTime=true` in the
 DSN, for example `app:secret@tcp(localhost:3306)/shop?parseTime=true`. Generated code scans
-`DATE`, `DATETIME` and `TIMESTAMP` into `time.Time`; without that setting the driver
-returns text and the read fails. The generated package comment records this requirement.
+`DATE`, `DATETIME` and `TIMESTAMP` into `time.Time`, but without that setting the driver
+returns text and the read fails.
 
 ## Prepared-statement defaults
 
 `go.prepared` defaults to `false` in `sgl.yaml`. Setting it with pgx, native ClickHouse or
-database/sql on ClickHouse is a configuration error; ClickHouse's database/sql driver
-prepares only INSERT statements.
+database/sql on ClickHouse is a configuration error, because ClickHouse's database/sql
+driver prepares only INSERT statements.
 
-The library's `emit_driver_databasesql.New()` writes `prepared.go` by default for
-compatibility with existing embedded generators. Pass
-`emit_driver_databasesql.WithPrepared(false)` to disable it.
-See [emitter selection](generator-api.md#emitters).
+The library has the opposite default, because `emit_driver_databasesql.New()` writes
+`prepared.go` unless given `emit_driver_databasesql.WithPrepared(false)`, as
+[emitter selection](generator-api.md#emitters) describes.

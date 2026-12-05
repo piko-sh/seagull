@@ -42,8 +42,8 @@ func (p *parser) parseReferenceClauses() error {
 	}
 }
 
-// parseReferentialAction parses the action of an ON DELETE or ON UPDATE clause: CASCADE,
-// RESTRICT, NO ACTION, or SET NULL or SET DEFAULT with an optional column list.
+// parseReferentialAction parses the action of an ON DELETE or ON UPDATE clause, one of
+// CASCADE, RESTRICT, NO ACTION, or SET NULL or SET DEFAULT with an optional column list.
 //
 // Returns error when the action is missing or malformed.
 func (p *parser) parseReferentialAction() error {

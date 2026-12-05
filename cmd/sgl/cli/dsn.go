@@ -114,8 +114,8 @@ func anchorFileName(dsn, directory string) string {
 	return anchored
 }
 
-// anchorURI anchors a SQLite file: URI whose path is relative. A URI with an authority
-// (file://) or an absolute path already names its file.
+// anchorURI anchors a SQLite file URI whose path is relative. A URI with an authority, as
+// in file://, or an absolute path already names its file.
 //
 // Takes dsn (string) which is the URI.
 // Takes directory (string) which is the absolute directory a relative file is in.
@@ -158,7 +158,7 @@ func namesARelativeFile(name, parameters string) bool {
 }
 
 // sqliteFile returns the file on disk an anchored SQLite connection string opens, and
-// whether it names one at all: in-memory and temporary databases, URIs with a host, URLs
+// whether it names one at all. In-memory and temporary databases, URIs with a host, URLs
 // and other dialect families name none.
 //
 // Takes family (string) which is the database's dialect family.

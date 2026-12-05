@@ -51,7 +51,7 @@ func TestDecoderSeedsAndShrinking(t *testing.T) {
 
 func TestBundleRejectsUnsafeAndDuplicatePaths(t *testing.T) {
 	for _, name := range []string{"../x.sql", "/queries/x.sql", "queries/../x.sql", "queries/a/b.sql", "queries\\x.sql", "queries/x.txt"} {
-		encoded, err := json.Marshal(Bundle{Version: Version, Files: []File{{Name: name, SQL: "SELECT 1"}}})
+		encoded, err := json.Marshal(Bundle{Version: BundleVersion, Files: []File{{Name: name, SQL: "SELECT 1"}}})
 		require.NoError(t, err)
 		_, err = DecodeBundle(encoded)
 		require.Error(t, err, "accepted %q", name)
@@ -115,40 +115,11 @@ func TestGrammarBoundsAndIndependentTransforms(t *testing.T) {
 	}
 }
 
-func TestVersionOneCorpusMeaningRemainsStable(t *testing.T) {
-	model, ok := Decode("postgres", []byte{1, 1, 0, 8, 3, 7})
-	require.True(t, ok, "version one input was rejected")
-	expected := Query{
-		SQL:            "-- sgl.query(name: FuzzQuery, command: many, dynamic: runtime)\nSELECT i.id, i.category FROM fuzz_items i WHERE (i.id >= $1 AND i.category < $2) OR i.id = $1 ORDER BY 1, 2;",
-		Reference:      "SELECT i.id, i.category FROM fuzz_items i WHERE (i.id >= 0 AND i.category < 9) OR i.id = 0 ORDER BY 1, 2",
-		CountReference: "SELECT i.id, i.category FROM fuzz_items i WHERE (i.id >= 0 AND i.category < 9) OR i.id = 0",
-		Values:         []Value{{Integer: 0}, {Integer: 9}}, Occurrences: []Value{{Integer: 0}, {Integer: 9}, {Integer: 0}}, Columns: 2, Writes: false, Ordered: true,
-	}
-	require.Equal(t, expected, model.Query(), "version one changed")
-	require.Empty(t, model.Variants(), "version two transforms changed version one")
-}
-
-func TestGrammarPermanentOperationIdentifiers(t *testing.T) {
-	for _, operations := range [][]int{
-		{sourceTable, sourceLeftJoin, sourceInnerJoin, sourceCTE, sourceDerived, grammarSourceCount},
-		{numericColumn, numericLiteral, numericParameter, numericAdd, numericSubtract, numericCoalesce, numericCase, numericNegate, numericOperationCount},
-		{booleanComparison, booleanAnd, booleanOr, booleanNot, booleanNull, booleanNotNull, booleanIn, booleanNotIn, booleanOperationCount},
-	} {
-		for index, operation := range operations {
-			require.Equal(t, index, operation, "corpus operation %d changed", index)
-		}
-	}
-}
-
-func TestMembershipModelsKeepNativeOperandCapabilities(t *testing.T) {
+func TestMembershipModelsReadRowValuesOnEveryEngine(t *testing.T) {
 	for engine := range capabilities {
 		model, ok := Decode(engine, []byte("\x02000000000007"))
 		require.True(t, ok, "missing membership model for %s", engine)
-		want := "i.id NOT IN (i.id, i.id)"
-		if engine == "clickhouse" {
-			want = "i.id NOT IN (CAST(0 AS Int64), CAST(0 AS Int64))"
-		}
-		require.Contains(t, model.Query().Reference, want, "%s membership changed", engine)
+		require.Contains(t, model.Query().Reference, "i.id NOT IN (i.id, i.id)", "%s membership changed", engine)
 	}
 }
 

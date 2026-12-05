@@ -1,0 +1,4 @@
+{
+  "description": "Functions are typed as ClickHouse 26.8 types them rather than left of any type: toTime returns a Time, clamp the type that holds its value and bounds, assumeNotNull its argument's type, never NULL, geohashDecode a tuple of longitude and latitude and bech32Decode a tuple of two strings. A DateTime64 that names no precision, as a column or a conversion's target, has ClickHouse's default precision of 3.",
+  "expectedDiagnosticCount": 0
+}

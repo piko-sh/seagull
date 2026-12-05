@@ -1,0 +1,218 @@
+[
+  {
+    "Command": "one",
+    "Filename": "events.sql",
+    "Line": 1,
+    "Name": "TruncateParameter",
+    "OutputColumns": [
+      {
+        "Name": "truncated",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "temporal",
+          "EngineName": "timestamptz",
+          "Temporal": "timestamp",
+          "TimeZone": true
+        }
+      }
+    ],
+    "Parameters": [
+      {
+        "Context": "function-argument",
+        "Kind": "none",
+        "Name": "source",
+        "Number": 1,
+        "SQLType": {
+          "Category": "temporal",
+          "EngineName": "timestamptz",
+          "Temporal": "timestamp",
+          "TimeZone": true
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: TruncateParameter, command: one)\nSELECT date_trunc('day', $1) AS truncated;",
+    "Template": "SELECT ⟨c0 aliased:date_trunc('day', ⟨p0⟩)⟩ AS truncated;⟨arguments p0⟩"
+  },
+  {
+    "Command": "many",
+    "Filename": "events.sql",
+    "Line": 4,
+    "Name": "CompareTruncated",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "events",
+            "Schema": "main"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int4",
+          "Width": 32
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "events",
+        "SourceTable": "events"
+      }
+    ],
+    "Parameters": [
+      {
+        "Context": "function-argument",
+        "Kind": "none",
+        "Name": "source",
+        "Number": 1,
+        "SQLType": {
+          "Category": "temporal",
+          "EngineName": "timestamptz",
+          "Temporal": "timestamp",
+          "TimeZone": true
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: CompareTruncated, command: many)\nSELECT id FROM events WHERE date_trunc('day', happened) = date_trunc('day', $1);",
+    "Template": "SELECT ⟨c0:id⟩ FROM events WHERE date_trunc('day', happened) = date_trunc('day', ⟨p0⟩);⟨arguments p0⟩"
+  },
+  {
+    "Command": "one",
+    "Filename": "events.sql",
+    "Line": 7,
+    "Name": "PartOfParameter",
+    "OutputColumns": [
+      {
+        "Name": "part",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int8",
+          "Width": 64
+        }
+      }
+    ],
+    "Parameters": [
+      {
+        "Context": "function-argument",
+        "Kind": "none",
+        "Name": "source",
+        "Number": 1,
+        "SQLType": {
+          "Category": "temporal",
+          "EngineName": "timestamptz",
+          "Temporal": "timestamp",
+          "TimeZone": true
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: PartOfParameter, command: one)\nSELECT date_part('year', $1) AS part;",
+    "Template": "SELECT ⟨c0 aliased:date_part('year', ⟨p0⟩)⟩ AS part;⟨arguments p0⟩"
+  },
+  {
+    "Command": "one",
+    "Filename": "events.sql",
+    "Line": 10,
+    "Name": "LastDayOfParameter",
+    "OutputColumns": [
+      {
+        "Name": "last",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "temporal",
+          "EngineName": "date",
+          "Temporal": "date"
+        }
+      }
+    ],
+    "Parameters": [
+      {
+        "Context": "function-argument",
+        "Kind": "none",
+        "Name": "value",
+        "Number": 1,
+        "SQLType": {
+          "Category": "temporal",
+          "EngineName": "date",
+          "Temporal": "date"
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: LastDayOfParameter, command: one)\nSELECT last_day($1) AS last;",
+    "Template": "SELECT ⟨c0 aliased:last_day(⟨p0⟩)⟩ AS last;⟨arguments p0⟩"
+  },
+  {
+    "Command": "one",
+    "Filename": "events.sql",
+    "Line": 13,
+    "Name": "BucketParameter",
+    "OutputColumns": [
+      {
+        "Name": "bucket",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "temporal",
+          "EngineName": "timestamptz",
+          "Temporal": "timestamp",
+          "TimeZone": true
+        }
+      }
+    ],
+    "Parameters": [
+      {
+        "Context": "function-argument",
+        "Kind": "none",
+        "Name": "value",
+        "Number": 1,
+        "SQLType": {
+          "Category": "temporal",
+          "EngineName": "timestamptz",
+          "Temporal": "timestamp",
+          "TimeZone": true
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: BucketParameter, command: one)\nSELECT time_bucket(INTERVAL '1 day', $1) AS bucket;",
+    "Template": "SELECT ⟨c0 aliased:time_bucket(INTERVAL '1 day', ⟨p0⟩)⟩ AS bucket;⟨arguments p0⟩"
+  },
+  {
+    "Command": "many",
+    "Filename": "events.sql",
+    "Line": 16,
+    "Name": "TruncateColumn",
+    "OutputColumns": [
+      {
+        "Name": "a",
+        "SQLType": {
+          "Category": "temporal",
+          "EngineName": "timestamp",
+          "Temporal": "timestamp"
+        }
+      },
+      {
+        "Name": "b",
+        "SQLType": {
+          "Category": "temporal",
+          "EngineName": "timestamptz",
+          "Temporal": "timestamp",
+          "TimeZone": true
+        }
+      },
+      {
+        "Name": "c",
+        "SQLType": {
+          "Category": "temporal",
+          "EngineName": "timestamp",
+          "Temporal": "timestamp"
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: TruncateColumn, command: many)\nSELECT date_trunc('day', happened) AS a, date_trunc('day', zoned) AS b, date_trunc('day', day) AS c FROM events;",
+    "Template": "SELECT ⟨c0 aliased:date_trunc('day', happened)⟩ AS a, ⟨c1 aliased:date_trunc('day', zoned)⟩ AS b, ⟨c2 aliased:date_trunc('day', day)⟩ AS c FROM events;"
+  }
+]

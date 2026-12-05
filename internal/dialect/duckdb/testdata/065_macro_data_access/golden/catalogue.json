@@ -8,6 +8,7 @@
     "main": {
       "CompositeTypes": {
         "__sgl_udf_harbour_landings__unknown_c18__row": {
+          "Anonymous": true,
           "Fields": [
             {
               "GeneratedKind": "none",

@@ -159,9 +159,9 @@ type lineLimits struct {
 	logicalLines bool
 }
 
-// readBlockComments reads the directive comments of a query block: the line comments that
-// begin their line and open with the dialect's directive comment prefix, split into those
-// before the block's first SQL token and those after it.
+// readBlockComments reads the directive comments of a query block. These are the line
+// comments that begin their line and open with the dialect's directive comment prefix,
+// split into those before the block's first SQL token and those after it.
 //
 // Takes block (sqlfile.QueryBlock) which holds the SQL text, its lexical rules and its
 // starting line.
@@ -265,8 +265,8 @@ func (p *Parser) description(comments *blockComments) string {
 // trailingDirectiveDiagnostics reports directives and bindings written after a block's
 // SQL begins.
 //
-// Unknown directives are errors; known directives and bindings are warnings that they are
-// ignored.
+// Unknown directives are errors, and known directives and bindings are warnings that they
+// are ignored.
 //
 // Takes comments (*blockComments) which holds the block's directive comments.
 // Takes errorBuilder (diagbuild.ErrorBuilder) which constructs the diagnostics.
@@ -318,9 +318,9 @@ func joinParagraphs(lines []string) string {
 	return strings.Join(kept, "\n")
 }
 
-// limitDiagnostics reports the caps collection hit: a header with more directive lines
-// than the parser reads, and a directive whose continuation lines were cut short, which
-// would otherwise be parsed from a truncated text without saying so.
+// limitDiagnostics reports the caps collection hit. These are a header with more
+// directive lines than the parser reads, and a directive whose continuation lines were
+// cut short, which would otherwise be parsed from a truncated text without saying so.
 //
 // Takes limits (lineLimits) which records the caps hit.
 // Takes startLine (int) which is the block's first line.

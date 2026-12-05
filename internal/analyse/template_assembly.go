@@ -38,23 +38,22 @@ import (
 // Takes input (*assembleQueryInput) which holds the block, its statements, the
 // statement's analysis and where the output columns came from.
 //
-// Returns assembly which says whether the count wraps the query and holds the
-// diagnostics.
+// Returns assembly which holds the diagnostics.
 func (a *QueryAnalyser) buildTemplates(query *sqlmodel.AnalysedQuery, input *assembleQueryInput) assembly {
 	built, problems := sqltemplate.Build(&sqltemplate.Input{
-		Info:            &a.info,
-		Query:           query,
-		Analysis:        input.rawAnalysis,
-		SQL:             input.block.SQL,
-		Tokens:          input.block.StrictTokens(),
-		Statements:      input.location.statements,
-		Kept:            a.keptRanges(input.block, &a.info),
-		Origins:         input.origins,
-		Referable:       input.referable,
-		NamedItems:      input.namedItems,
-		ItemsWrapCount:  input.itemsWrapCount,
-		OrderByAddsRows: input.orderByAddsRows,
+		Info:       &a.info,
+		Query:      query,
+		Analysis:   input.rawAnalysis,
+		SQL:        input.block.SQL,
+		Tokens:     input.block.StrictTokens(),
+		Statements: input.location.statements,
+		Kept:       a.keptRanges(input.block, &a.info),
+		Origins:    input.origins,
+		Referable:  input.referable,
+		NamedItems: input.namedItems,
 	})
+	query.RowShape.LimitParameter = built.LimitParameter
+	query.GroupedProjection = built.GroupedProjection
 	query.Template = built.Template
 	query.CountTemplate = built.CountTemplate
 	query.FilteredTemplate = built.FilteredTemplate
@@ -64,7 +63,7 @@ func (a *QueryAnalyser) buildTemplates(query *sqlmodel.AnalysedQuery, input *ass
 		query.ReadsResultRows = true
 		query.AllowedColumns = extractCompoundAllowedColumns(input.outputColumns)
 	}
-	return assembly{diagnostics: input.location.templateDiagnostics(problems), countWrapped: built.CountWrapped}
+	return assembly{diagnostics: input.location.templateDiagnostics(problems)}
 }
 
 // keptRanges returns the ranges of a block's SQL its constant keeps once its directive
@@ -94,8 +93,8 @@ func (a *QueryAnalyser) keptRanges(block sqlfile.QueryBlock, info *dialect.Info)
 }
 
 // itemSpans returns where the expression of each output item of the analysed statement is
-// written, parallel to its raw output columns: the RETURNING items when it has them, and
-// the select list's otherwise.
+// written, parallel to its raw output columns. Those are the RETURNING items when it has
+// them, and the select list's otherwise.
 //
 // Takes analysis (*ast.RawQueryAnalysis) which is the statement's analysis.
 //
@@ -136,7 +135,7 @@ func (location statementLocation) templateDiagnostics(problems []sqltemplate.Pro
 	return diagnostics
 }
 
-// parseFailure reports a statement the dialect could not parse or analyse: at the place
+// parseFailure reports a statement the dialect could not parse or analyse, at the place
 // the dialect's error names, when it names one that is where it says in the block's text,
 // and at the query's header otherwise, as diagbuild.Failure places it.
 //

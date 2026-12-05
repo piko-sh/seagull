@@ -2,7 +2,7 @@
 
 package generated
 
-var queryNameMap = map[string]string{listbystatus: "ListByStatus"}
+var queryNameMap = map[string]string{listByStatus: "ListByStatus"}
 
 func QueryNameResolver(query string) string {
 	return queryNameMap[query]

@@ -8,7 +8,7 @@ import (
 	"github.com/ClickHouse/clickhouse-go/v2"
 )
 
-const getlabelled = `SELECT id, metadata, counters FROM labelled WHERE id = {p_id:UInt64};`
+const getLabelled = `SELECT id, metadata, counters FROM labelled WHERE id = {p_id:UInt64};`
 
 type GetLabelledRow struct {
 	ID       uint64            `json:"id"`
@@ -23,7 +23,7 @@ func (queries *Queries) GetLabelled(ctx context.Context, id uint64) (GetLabelled
 	}{}
 	row := &scanned.row
 	scanned.targets = [3]any{&row.ID, &row.Metadata, &row.Counters}
-	err := queries.db.QueryRow(ctx, getlabelled, clickhouse.Named("p_id", pikoClickHouseShapedValue(id, pikoClickHouseShapes[0]))).Scan(scanned.targets[:]...)
+	err := queries.db.QueryRow(ctx, getLabelled, clickhouse.Named("p_id", pikoClickHouseUnsignedValue(id))).Scan(scanned.targets[:]...)
 	if err != nil {
 		return GetLabelledRow{}, err
 	}

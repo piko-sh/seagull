@@ -53,14 +53,6 @@ func (*preferringEngine) UntypedArgumentType(candidates []sqlmodel.SQLType) (sql
 	return sqlmodel.SQLType{}, false
 }
 
-type coalescingEngine struct {
-	*fakedialect.Engine
-}
-
-func (*coalescingEngine) CoalesceTypedUpToNonNullable() bool {
-	return true
-}
-
 func newOverloadResolver(engine numericTestEngine, signatures ...*sqlmodel.Function) *FunctionResolver {
 	catalogue := fakedialect.NewCatalogue("public")
 	for _, signature := range signatures {
@@ -168,7 +160,11 @@ func TestResolveCoalesceExpressionStopsTypingAtTheFirstNonNullableArgumentWhenTh
 		return sqlType
 	}
 
-	assert.Equal(t, "int4", resolve(&coalescingEngine{Engine: &fakedialect.Engine{}}).EngineName,
+	coalescing := &fakedialect.Engine{}
+	info := coalescing.Info()
+	info.CoalesceTypedUpToNonNullable = true
+	coalescing.InfoFunc = func() dialect.Info { return info }
+	assert.Equal(t, "int4", resolve(coalescing).EngineName,
 		"the argument after a non-nullable one takes no part")
 	assert.Equal(t, sqlmodel.TypeCategoryUnknown, resolve(&fakedialect.Engine{}).Category,
 		"an engine typing every argument finds no common type for an integer and text")

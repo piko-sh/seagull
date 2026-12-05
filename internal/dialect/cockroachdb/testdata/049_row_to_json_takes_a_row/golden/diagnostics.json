@@ -1,0 +1,32 @@
+[
+  {
+    "Code": "Q005",
+    "Column": 8,
+    "EndColumn": 19,
+    "EndLine": 8,
+    "Filename": "harbours.sql",
+    "Line": 8,
+    "Message": "function \"row_to_json\": the engine refuses the call for its argument types: function row_to_json(int8) does not exist; it takes a row",
+    "Origin": "query",
+    "Severity": "error",
+    "Subject": {
+      "Kind": "function",
+      "Name": "row_to_json"
+    }
+  },
+  {
+    "Code": "Q005",
+    "Column": 8,
+    "EndColumn": 19,
+    "EndLine": 11,
+    "Filename": "harbours.sql",
+    "Line": 11,
+    "Message": "function \"row_to_json\": the engine refuses the call for its argument types: function row_to_json(int8) does not exist; it takes a row",
+    "Origin": "query",
+    "Severity": "error",
+    "Subject": {
+      "Kind": "function",
+      "Name": "row_to_json"
+    }
+  }
+]

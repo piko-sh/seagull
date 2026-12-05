@@ -51,7 +51,7 @@ func TestHelpListsCommands(t *testing.T) {
 	for _, spelling := range []string{"help", "-h", "--help"} {
 		result := clitest.NewProject(t).Run(spelling)
 		requireCode(t, result, 0)
-		for _, command := range []string{"init", "generate", "vet", "fmt", "explain", "describe", "schema", "migrate", "seed", "dialects", "config", "version"} {
+		for _, command := range []string{"init", "generate", "analyse", "vet", "fmt", "explain", "describe", "schema", "migrate", "seed", "dialects", "config", "version"} {
 			assert.Contains(t, result.Stdout, "  "+command+" ")
 		}
 	}

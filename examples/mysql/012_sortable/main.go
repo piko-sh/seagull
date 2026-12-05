@@ -17,7 +17,7 @@
 // strip others of their rights and dignity.
 
 // Command 012_sortable applies its migrations to a MySQL database, then runs the example
-// in example.go: regatta entries are listed in the orders a caller picks from an
+// in example.go. It lists regatta entries in the orders a caller picks from an
 // allow-list.
 //
 // Run it with `go run . -dsn 'user:password@tcp(localhost:3306)/regatta'`, or set

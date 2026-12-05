@@ -33,6 +33,8 @@ import (
 	"seagull.sh/seagull/internal/fault"
 	"seagull.sh/seagull/internal/logging"
 	"seagull.sh/seagull/internal/migrate"
+	"seagull.sh/seagull/internal/migrate/sqlexec/backendspec"
+	"seagull.sh/seagull/internal/sqllex"
 )
 
 var testAdvisoryLockSQL = AdvisoryLockSQL{
@@ -56,9 +58,9 @@ func (counts *renderCounts) count(render func(string) string) func(string) strin
 }
 
 func testBackendSpec() BackendSpec {
-	postgres := postgresEngine()
+	postgres := Postgres().engine
 	return BackendSpec{
-		Placeholder:         numberedPlaceholder,
+		Placeholder:         backendspec.NumberedPlaceholder,
 		CreateHistoryTable:  postgres.createHistoryTable,
 		CreateSeedTable:     postgres.createSeedTable,
 		InsertSeed:          postgres.insertSeed,
@@ -92,6 +94,12 @@ func TestCustomRejectsIncompleteSpecs(t *testing.T) {
 		{name: "table probe", change: func(spec *BackendSpec) { spec.TableExists = nil }, missing: "BackendSpec.TableExists"},
 		{name: "advisory wait", change: func(spec *BackendSpec) { spec.AdvisoryLock.Wait = nil }, missing: "AdvisoryLock.Wait"},
 		{name: "table try lock", change: func(spec *BackendSpec) { spec.TableLock.TryLock = nil }, missing: "TableLock.TryLock"},
+		{name: "unknown protocol", change: func(spec *BackendSpec) { spec.LockProtocols = []backendspec.LockProtocol{0} }, missing: "unknown LockProtocol"},
+		{name: "duplicate lock mode", change: func(spec *BackendSpec) { spec.LockProtocols = []backendspec.LockProtocol{backendspec.PostgreSQLTable} }, missing: "duplicate table lock"},
+		{name: "schema without qualifier", change: func(spec *BackendSpec) { spec.SchemaSession = &backendspec.SchemaSession{Query: "SELECT 1"} }, missing: "SchemaSession"},
+		{name: "setting without restore placeholder", change: func(spec *BackendSpec) {
+			spec.SessionSetting = &backendspec.SessionSetting{Matches: func([]sqllex.Token) bool { return true }, Read: "READ", Restore: "RESTORE"}
+		}, missing: "SessionSetting"},
 		{name: "default lock without its SQL", change: func(spec *BackendSpec) { spec.AdvisoryLock = nil }, missing: "default lock mode advisory"},
 	}
 	for _, testCase := range tests {
@@ -112,6 +120,62 @@ func TestCustomRejectsIncompleteSpecs(t *testing.T) {
 	}
 }
 
+func TestCustomOwnsItsLexicalRules(t *testing.T) {
+	t.Parallel()
+	spec := minimalSpec()
+	spec.Rules.Parameters.BracedLiteralWords = []string{"default"}
+	spec.ANSIQuotesRules = new(spec.Rules)
+	spec.ANSIQuotesRules.Parameters.BracedLiteralWords = []string{"alternate"}
+	for _, tc := range []struct {
+		name    string
+		options []BackendOption
+	}{
+		{name: "default"}, {name: "alternate", options: []BackendOption{WithANSIQuotes(true)}},
+	} {
+		backend := Custom(spec, tc.options...)
+		executor, err := NewExecutor(fakeDatabase(t), backend)
+		require.NoError(t, err)
+		words := executor.LexicalRules().Parameters.BracedLiteralWords
+		require.Equal(t, []string{tc.name}, words)
+		words[0] = "changed by reader"
+		require.Equal(t, []string{tc.name}, executor.LexicalRules().Parameters.BracedLiteralWords)
+		source := spec.Rules.Parameters.BracedLiteralWords
+		if tc.name == "alternate" {
+			source = spec.ANSIQuotesRules.Parameters.BracedLiteralWords
+		}
+		source[0] = "changed by provider"
+		require.Equal(t, []string{tc.name}, executor.LexicalRules().Parameters.BracedLiteralWords)
+	}
+}
+
+func TestCustomScopedRendererFailureReleasesTheWorkConnection(t *testing.T) {
+	t.Parallel()
+	spec := minimalSpec()
+	spec.SchemaSession = &backendspec.SchemaSession{Query: postgresSession.schemaSQL, Qualify: func(string, string) string { panic(errRendererFault) }}
+	recorder := newSessionRecorder(sessionTestSchema)
+	database := recorder.open()
+	t.Cleanup(func() { _ = database.Close() })
+	executor, err := NewExecutor(database, Custom(spec))
+	require.NoError(t, err)
+	for range 2 {
+		err = executor.AcquireLock(t.Context())
+		require.ErrorIs(t, err, fault.ErrPanic)
+		require.ErrorIs(t, err, errRendererFault)
+		require.Zero(t, database.Stats().InUse)
+	}
+}
+
+func TestCustomSessionClassifierFailureIsReportedByTheSeed(t *testing.T) {
+	t.Parallel()
+	spec := minimalSpec()
+	spec.SessionSetting = &backendspec.SessionSetting{Read: "READ", Restore: "RESTORE %s", Matches: func([]sqllex.Token) bool { panic(errRendererFault) }}
+	executor, err := NewSeedExecutor(fakeDatabase(t), Custom(spec))
+	require.NoError(t, err)
+	err = executor.ExecuteSeed(t.Context(), migrate.SeedRecord{Name: "settings", Version: 1, Content: []byte("SELECT 1;")})
+	require.ErrorIs(t, err, fault.ErrPanic)
+	require.ErrorIs(t, err, errRendererFault)
+}
+
 func TestCustomAppliesOptionsLikeTheBuiltIns(t *testing.T) {
 	t.Parallel()
 
@@ -127,15 +191,15 @@ func TestCustomAppliesOptionsLikeTheBuiltIns(t *testing.T) {
 			backend:   Custom(testBackendSpec()),
 			wantNames: namesFor(DefaultNamespace),
 			wantLocks: lockPair{
-				migration: newCustomAdvisoryLock(testAdvisoryLockSQL, numberedPlaceholder, "sgl_migrations", "martian"),
-				seed:      newCustomAdvisoryLock(testAdvisoryLockSQL, numberedPlaceholder, "sgl_seeds", "martian seed"),
+				migration: newCustomAdvisoryLock(testAdvisoryLockSQL, backendspec.NumberedPlaceholder, "sgl_migrations", "martian"),
+				seed:      newCustomAdvisoryLock(testAdvisoryLockSQL, backendspec.NumberedPlaceholder, "sgl_seeds", "martian seed"),
 			},
 		},
 		{
 			name:      "namespace and table lock",
 			backend:   Custom(testBackendSpec(), WithNamespace("acme"), WithLock(LockTable)),
 			wantNames: namesFor("acme"),
-			wantLocks: customTableLocks(postgresTableLockSQL)(namesFor("acme"), false),
+			wantLocks: customTableLocks(postgresTableLockSQL)(namesFor("acme")),
 		},
 		{
 			name:      "clashing history table",
@@ -224,9 +288,6 @@ func TestCustomRecordsARendererThatPanicsInsteadOfCrashing(t *testing.T) {
 		{name: "history delete", change: func(spec *BackendSpec) {
 			spec.DeleteHistory = func(string, string) string { panic(errRendererFault) }
 		}},
-		{name: "history column", change: func(spec *BackendSpec) {
-			spec.AddHistoryColumn = func(string, string) string { panic(errRendererFault) }
-		}},
 		{name: "advisory lock name", change: func(spec *BackendSpec) { spec.AdvisoryLock.Name = panicking[string] }},
 		{name: "advisory lock wait", change: func(spec *BackendSpec) { spec.AdvisoryLock.Wait = panicking[string] }},
 		{
@@ -280,10 +341,6 @@ func countingSpec(counts *renderCounts) BackendSpec {
 	spec.DeleteHistory = func(table, version string) string {
 		counts.calls.Add(1)
 		return fmt.Sprintf("DELETE FROM %s WHERE version = %s", table, version)
-	}
-	spec.AddHistoryColumn = func(table, column string) string {
-		counts.calls.Add(1)
-		return addColumnRenderer(standardHistoryColumnTypes)(table, column)
 	}
 	return spec
 }

@@ -32,26 +32,26 @@ import (
 	"seagull.sh/seagull/internal/emit/emitkit"
 	"seagull.sh/seagull/internal/gogen"
 	"seagull.sh/seagull/internal/gogen/goast"
+	"seagull.sh/seagull/internal/gomodel"
 	"seagull.sh/seagull/internal/observe"
-	"seagull.sh/seagull/internal/sqlmodel"
 )
 
 // querierInterface builds the interface from query declarations already in memory. Driver
 // helpers supplied only as source text are outside the query method interface.
 //
-// Takes emission (*gogen.Emission) which holds the package plan, driver and imports.
+// Takes emission (*gogen.PackagePlan) which holds the package plan, driver and imports.
+// Takes declarations (*packageDeclarations) which collects declarations for the package.
 //
-// Returns sqlmodel.GeneratedFile which declares the interface of generated query methods.
+// Returns gomodel.GeneratedFile which declares the interface of generated query methods.
 // Returns error when the interface cannot be formatted.
-func querierInterface(ctx context.Context, emission *gogen.Emission) (sqlmodel.GeneratedFile, error) {
-	request := emission.Request
-	name := request.Naming.Interface
+func querierInterface(ctx context.Context, emission *gogen.PackagePlan, declarations *packageDeclarations) (gomodel.GeneratedFile, error) {
+	name := emission.Request.Naming.Interface
 	if name == "" {
-		return sqlmodel.GeneratedFile{Name: "", Content: nil}, nil
+		return gomodel.GeneratedFile{Name: "", Content: nil}, nil
 	}
-	methods := queryMethods(emission.Declarations)
-	naming := request.Naming
-	naming.Imports = signatureImports(request.Naming.Imports, emission.Qualifiers)
+	methods := queryMethods(declarations.queries)
+	naming := emission.Request.Naming
+	naming.Imports = signatureImports(emission.Request.Naming.Imports, declarations.qualifiers)
 	imports := emitkit.NewFileImports(&naming)
 	paths := make(map[string]string, len(naming.Imports))
 	for path, qualifier := range naming.Imports {
@@ -73,18 +73,18 @@ func querierInterface(ctx context.Context, emission *gogen.Emission) (sqlmodel.G
 		body.WriteString(method.Name.Name)
 		var signature strings.Builder
 		if err := printer.Fprint(&signature, positions, method.Type); err != nil {
-			return sqlmodel.GeneratedFile{Name: "", Content: nil}, fmt.Errorf("printing interface method %s: %w", method.Name.Name, err)
+			return gomodel.GeneratedFile{Name: "", Content: nil}, fmt.Errorf("printing interface method %s: %w", method.Name.Name, err)
 		}
 		body.WriteString(strings.TrimPrefix(signature.String(), "func"))
 		body.WriteByte('\n')
 		useSignatureImports(method.Type, paths, imports)
 	}
 	body.WriteString("}\n\nvar _ " + name + " = (*Queries)(nil)\n")
-	text := "package " + request.Package + "\n\n" + imports.Declaration() + "\n" + body.String()
+	text := "package " + emission.Request.Package + "\n\n" + imports.Declaration() + "\n" + body.String()
 	_, end := observe.From(ctx).Start(ctx, observe.StageFormat)
-	content, err := goast.FormatText([]byte(text))
+	content, err := goast.FormatText([]byte(text), emission.Request.Style.ModernIdioms)
 	end(err)
-	return sqlmodel.GeneratedFile{Name: "querier_interface.go", Content: content}, err
+	return gomodel.GeneratedFile{Name: "querier_interface.go", Content: content}, err
 }
 
 // queryMethods selects exported methods on Queries in deterministic order.
@@ -113,9 +113,9 @@ func queryMethods(declarations []ast.Decl) []*ast.FuncDecl {
 	return methods
 }
 
-// signatureImports returns the qualifier of every import a method signature may refer to:
-// the naming plan's imports, and those a query file registered under a qualifier of its
-// own, such as a standard library package the plan does not hold.
+// signatureImports returns the qualifier of every import a method signature may refer to.
+// These are the naming plan's imports, and those a query file registered under a
+// qualifier of its own, such as a standard library package the plan does not hold.
 //
 // Takes planned (map[string]string) which maps the plan's import paths to qualifiers.
 // Takes registered (map[string]string) which maps the qualifiers the query files

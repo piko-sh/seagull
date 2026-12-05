@@ -1,0 +1,4 @@
+{
+  "description": "PostgreSQL takes IF NOT EXISTS on CREATE MATERIALIZED VIEW, skipping one that exists, but reads it as a syntax error on a plain CREATE VIEW, with or without OR REPLACE.",
+  "expectedDiagnosticCount": 2
+}

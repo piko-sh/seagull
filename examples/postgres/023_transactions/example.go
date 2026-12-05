@@ -38,13 +38,13 @@ type sqlStateError interface {
 }
 
 // run opens two accounts in a transaction it manages itself, then makes two transfers
-// with RunInTx: one commits, and one breaks the balance check part-way and rolls back.
+// with RunInTx. One commits, and one breaks the balance check part-way and rolls back.
 //
 // sgl.yaml sets go.interface, so the generated package also declares store.Querier, an
 // interface of every query method, which *store.Queries implements whether it runs on the
 // database or inside a transaction. printBalances takes a store.Querier, so the same
 // function reads the committed balances and, inside each transfer, the balances the
-// transaction sees before it commits or rolls back; a test could pass it a fake instead.
+// transaction sees before it commits or rolls back. A test could pass it a fake instead.
 //
 // Takes database (*sql.DB) which is a migrated database.
 // Takes output (io.Writer) which receives each step and the balances.
@@ -79,8 +79,8 @@ func run(ctx context.Context, database *sql.DB, output io.Writer) error {
 	}
 
 	// pgx reports a server error as a *pgconn.PgError, whose SQLState method gives the
-	// standard five-character code: 23514 for a failed CHECK constraint. Match on the code,
-	// not the message, as the wording differs between servers and versions.
+	// standard five-character code. A failed CHECK constraint gives 23514. Match on the
+	// code, not the message, as the wording differs between servers and versions.
 	failure, hasState := errors.AsType[sqlStateError](err)
 	if !hasState {
 		return fmt.Errorf("an overdrawing transfer failed without a SQLSTATE: %w", err)
@@ -132,7 +132,7 @@ func openAccounts(ctx context.Context, database *sql.DB, queries *store.Queries)
 // Takes to (int64) which is the account to credit.
 // Takes amount (int32) which is the sum to move, in pence.
 //
-// Returns error when either update fails; the transaction is then rolled back.
+// Returns error when either update fails, and the transaction is then rolled back.
 func transfer(ctx context.Context, database *sql.DB, queries *store.Queries, output io.Writer, from, to int64, amount int32) error {
 	return queries.RunInTx(ctx, database, func(inTransaction *store.Queries) error {
 		if err := inTransaction.Deposit(ctx, store.DepositParams{Amount: amount, ID: to}); err != nil {
@@ -146,8 +146,9 @@ func transfer(ctx context.Context, database *sql.DB, queries *store.Queries, out
 }
 
 // printBalances writes every account's balance on one line. It takes the generated
-// store.Querier rather than *store.Queries, so it reads through whatever it is given: the
-// queries on the database, the queries bound to a transaction, or a fake in a test.
+// store.Querier rather than *store.Queries, so it reads through whatever it is given,
+// whether the queries on the database, the queries bound to a transaction, or a fake in a
+// test.
 //
 // Takes queries (store.Querier) which read the accounts.
 // Takes output (io.Writer) which receives the line.

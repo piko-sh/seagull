@@ -114,8 +114,8 @@ func (inv *invocation) migrateRepair(ctx context.Context, migrator *migrate.Migr
 	return exitOK
 }
 
-// resolutions decides how many statements of each dirty migration ran: --completed for
-// the one dirty migration, or the answer to a prompt for each.
+// resolutions decides how many statements of each dirty migration ran, from --completed
+// for the one dirty migration or from the answer to a prompt for each.
 //
 // Takes plan (*migrate.RepairPlan) which lists the dirty migrations.
 // Takes options (*migrateFlags) which holds --yes and --completed.

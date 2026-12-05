@@ -74,11 +74,11 @@ var (
 // SnakeToPascalCase converts a snake_case SQL identifier to PascalCase Go identifier,
 // applying Go initialism conventions.
 //
-// A SQL name need not be a legal Go identifier stem: a quoted identifier or an alias may
-// hold any character at all, so "2fa_enabled" would give "2faEnabled", which starts with
-// a digit, and "my-query" would give "My-query", which is two tokens. The name is
-// therefore split on every rune that cannot appear in an identifier, not on underscores
-// alone, and the joined result is made into an exported identifier.
+// A SQL name need not be a legal Go identifier stem, because a quoted identifier or an
+// alias may hold any character at all, so "2fa_enabled" would give "2faEnabled", which
+// starts with a digit, and "my-query" would give "My-query", which is two tokens. The
+// name is therefore split on every rune that cannot appear in an identifier, not on
+// underscores alone, and the joined result is made into an exported identifier.
 //
 // Takes name (string) which is the snake_case identifier to convert.
 //
@@ -115,7 +115,7 @@ func PascalCaseSuffix(name string) string {
 // As with SnakeToPascalCase, the name is split on every rune that cannot appear in an
 // identifier, a name that leaves nothing to join falls back to the shared kit, and the
 // result is passed through sanitiseGoIdentifier. The reserved word guard matters more
-// here than in the PascalCase form: a camelCase name keeps its lower-case leading
+// here than in the PascalCase form, because a camelCase name keeps its lower-case leading
 // segment, so a column called "range" or "string" would otherwise emit a declaration that
 // either does not compile or shadows a predeclared identifier for the rest of the scope.
 //
@@ -211,10 +211,10 @@ func DisambiguateGoFieldNamesCamelCase(names []string) []string {
 	return disambiguateGoFieldNames(names, SnakeToCamelCase)
 }
 
-// joinPascalSegments joins the PascalCase form of each identifier segment of a name: a
-// common initialism in its canonical form, a mixed-case segment with its first letter
-// upper-cased and its interior kept, and any other segment lower-cased with its first
-// letter upper-cased.
+// joinPascalSegments joins the PascalCase form of each identifier segment of a name,
+// writing a common initialism in its canonical form, a mixed-case segment with its first
+// letter upper-cased and its interior kept, and any other segment lower-cased with its
+// first letter upper-cased.
 //
 // Takes name (string) which is the SQL name to convert.
 //

@@ -122,7 +122,7 @@ func TestParserDepthLimitPreventsStackOverflow(t *testing.T) {
 	t.Parallel()
 
 	const depth = 100_000
-	engine := New(WithMaxTokensPerStatement(4 * depth))
+	engine := New(Options.WithMaxTokensPerStatement(4 * depth))
 
 	t.Run("nested expression parentheses", func(t *testing.T) {
 		t.Parallel()
@@ -175,7 +175,7 @@ func TestParserDepthLimitIsConfigurable(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
 
-			engine := New(WithMaxParseDepth(8))
+			engine := New(Options.WithMaxParseDepth(8))
 			sql := "SELECT " + strings.Repeat("(", testCase.nesting) + "1" + strings.Repeat(")", testCase.nesting) + " FROM t"
 			statements, err := engine.ParseStatements(t.Context(), sql)
 			require.NoError(t, err)
@@ -301,4 +301,22 @@ func TestUnbalancedParenthesisReadsADeepNestingInLinearTime(t *testing.T) {
 	smaller, larger := nested(100_000), nested(400_000)
 
 	scaling.Linear(t, check(smaller), check(larger))
+}
+
+func TestNestedParsersShareTheStatementConfig(t *testing.T) {
+	t.Parallel()
+
+	root := newParser(nil)
+	root.parameterCount = 2
+	child := root.newChildParser(nil)
+	nested := child.newChildParser(nil)
+	assert.Same(t, root.statementConfig, nested.statementConfig)
+	assert.Same(t, root.statementState, nested.statementState)
+	child.Position++
+	assert.Zero(t, root.Position)
+	assert.Equal(t, root.parameterCount, nested.parameterCount)
+	nested.parameterCount++
+	assert.Equal(t, 2, root.parameterCount)
+	*nested.rowLocked = true
+	assert.True(t, *root.rowLocked)
 }

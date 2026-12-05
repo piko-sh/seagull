@@ -70,9 +70,9 @@ func (s *fileScope) take(name string) bool {
 	return true
 }
 
-// planFiles names the generated file of every query source file, by source file name: the
-// source's stem made safe by sanitiseStem, numbered when an earlier file or a reserved
-// one already has the name, and given the .sql.go extension.
+// planFiles names the generated file of every query source file, by source file name. The
+// name is the source's stem made safe by sanitiseStem, numbered when an earlier file or a
+// reserved one already has the name, and given the .sql.go extension.
 //
 // Takes queries ([]*sqlmodel.AnalysedQuery) which are the queries.
 // Takes scope (*fileScope) which holds the file names already taken.

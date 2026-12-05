@@ -105,7 +105,7 @@ func (builder *FunctionCatalogueBuilder) RegisterNullPropagating(name string, re
 // RegisterAggregate adds an aggregate function signature.
 //
 // Names are lower-cased to match Register's case-insensitive lookup. The result's NULL
-// behaviour follows ClickHouse's default for the aggregate's name; see
+// behaviour follows ClickHouse's default for the aggregate's name. See
 // aggregateNullBehaviour.
 //
 // Takes name (string) which is the function name to register under.
@@ -233,9 +233,9 @@ var (
 	builtinFunctionSpec = dialectkit.EmbeddedFunctionSpec(builtinFunctionSpecSource)
 
 	// specTypeResolver resolves the type spellings of builtin_functions.spec through the
-	// ClickHouse type parser, knowing besides the spellings the spec uses that a column type
-	// does not: the wildcard any, and the families DateTime64 and Decimal32 to Decimal256
-	// written bare, without the precision or scale a column type gives them.
+	// ClickHouse type parser. It also knows the wildcard any and the bare DateTime64 and
+	// Decimal32 to Decimal256 families, which the spec writes without the precision or scale
+	// a column type gives them.
 	specTypeResolver = newTypeResolver(nil, map[string]sqlmodel.SQLType{
 		"any":        sqlmodel.NewSQLType(sqlmodel.TypeCategoryUnknown, ""),
 		"datetime64": sqlmodel.NewTemporalType("DateTime64", sqlmodel.TemporalKindTimestamp, true),
@@ -253,7 +253,7 @@ var (
 	embeddedTables = builtinTables{signatures: builtinFunctionSpec, aliases: functionAliasTable}
 )
 
-// buildFunctionCatalogue constructs the ClickHouse function catalogue: the built-in
+// buildFunctionCatalogue constructs the ClickHouse function catalogue from the built-in
 // signatures, then any extra functions, then the aliases of the functions it holds.
 //
 // A registration that panics is recovered, so the registrations after it still run, and
@@ -321,8 +321,8 @@ func markTupleFieldsPositional(sqlType *sqlmodel.SQLType) {
 	}
 }
 
-// defaultNullBehaviour returns ClickHouse's default NULL behaviour for a signature: the
-// aggregate rule for an aggregate and the scalar rule for any other function.
+// defaultNullBehaviour returns ClickHouse's default NULL behaviour for a signature, which
+// is the aggregate rule for an aggregate and the scalar rule for any other function.
 //
 // Takes name (string) which is the function's name.
 // Takes aggregate (bool) which is true for an aggregate.
@@ -337,10 +337,10 @@ func defaultNullBehaviour(name string, aggregate bool) sqlmodel.FunctionNullable
 
 // scalarNullBehaviour returns ClickHouse's NULL behaviour for an ordinary function.
 //
-// Most ClickHouse functions use the server's default implementation for NULLs: the result
-// is NULL exactly when an argument is, so a function of values that are never NULL never
-// returns NULL. The exceptions are the functions that can return NULL from values that
-// are not, the OrNull family, nullIf, toNullable and the Variant and Dynamic element
+// Most ClickHouse functions use the server's default implementation for NULLs, where the
+// result is NULL exactly when an argument is, so a function of values that are never NULL
+// never returns NULL. The exceptions are the functions that can return NULL from values
+// that are not, the OrNull family, nullIf, toNullable and the Variant and Dynamic element
 // readers, which may always return NULL, and the NULL tests and assumeNotNull and
 // toTypeName, which never return NULL. coalesce and ifNull are typed from their arguments
 // by the parser, and if and multiIf by the resolver.
@@ -363,7 +363,7 @@ func scalarNullBehaviour(name string) sqlmodel.FunctionNullableBehaviour {
 // aggregateNullBehaviour returns the catalogue's nullability rule for an aggregate.
 //
 // Counting, collecting and sketching aggregates are marked never nullable. The OrNull
-// family is marked potentially nullable regardless of its arguments; other aggregates
+// family is marked potentially nullable regardless of its arguments. Other aggregates
 // conservatively inherit their arguments' nullability.
 //
 // Takes name (string) which is the aggregate's name.

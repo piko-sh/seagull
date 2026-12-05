@@ -81,6 +81,13 @@
                 "Category": "integer",
                 "EngineName": "int4",
                 "Width": 32
+              },
+              "Source": {
+                "Column": "id",
+                "Table": {
+                  "Name": "entity",
+                  "Schema": "base"
+                }
               }
             },
             {
@@ -96,6 +103,13 @@
                 "EngineName": "timestamptz",
                 "Temporal": "timestamp",
                 "TimeZone": true
+              },
+              "Source": {
+                "Column": "created_at",
+                "Table": {
+                  "Name": "entity",
+                  "Schema": "base"
+                }
               }
             },
             {

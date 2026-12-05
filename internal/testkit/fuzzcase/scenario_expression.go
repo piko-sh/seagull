@@ -21,6 +21,8 @@ package fuzzcase
 import (
 	"fmt"
 	"strings"
+
+	"seagull.sh/seagull/internal/testkit/engineprofile"
 )
 
 const (
@@ -107,11 +109,11 @@ func scenarioExpression(engine string, data []byte, capability Capability, value
 	leaf := expressionLeaf(literal)
 	cast := expressionNode(scenarioCast, capability.CastType, leaf)
 	nullType := capability.CastType
-	if engine == engineClickHouse && !strings.HasPrefix(nullType, "Nullable(") && value.Kind != typedArray {
+	if engine == engineprofile.ClickHouse && !strings.HasPrefix(nullType, "Nullable(") && value.Kind != typedArray {
 		nullType = clickHouseNullable(nullType)
 	}
 	null := expressionNode(scenarioCast, nullType, expressionLeaf("NULL"))
-	if value.Kind == typedArray && engine == engineClickHouse {
+	if value.Kind == typedArray && engine == engineprofile.ClickHouse {
 		null = cast
 	}
 	expression := scenarioPosition(engine, data, capability, value, cast, null)

@@ -21,7 +21,6 @@ package sqlexec
 import (
 	"context"
 	"database/sql"
-	"database/sql/driver"
 	"errors"
 	"fmt"
 	"slices"
@@ -93,7 +92,7 @@ const (
 
 	// postgresKeepLockOpenSQL stops the server ending a table lock's transaction while it
 	// sits idle for the whole run, as a server with idle_in_transaction_session_timeout set
-	// would; it applies to the lock transaction only.
+	// would. It applies to the lock transaction only.
 	postgresKeepLockOpenSQL = "SET LOCAL idle_in_transaction_session_timeout = 0"
 )
 
@@ -104,9 +103,9 @@ var (
 	errLockReleaseTimeout = errors.New("migration lock release timed out")
 
 	// duplicateObjectSQLStates lists the SQLSTATEs a CREATE TABLE IF NOT EXISTS reports when
-	// a concurrent session created the same table first: a unique violation on PostgreSQL's
-	// catalogue (23505), a duplicate table (42P07), a duplicate object (42710), and
-	// CockroachDB's retryable serialisation failure (40001).
+	// a concurrent session created the same table first. They are a unique violation on
+	// PostgreSQL's catalogue (23505), a duplicate table (42P07), a duplicate object (42710),
+	// and CockroachDB's retryable serialisation failure (40001).
 	duplicateObjectSQLStates = []string{"23505", "42P07", "42710", "40001"}
 
 	// lockNotAvailableMessages lists text marking a lock-not-available error from a driver
@@ -149,38 +148,8 @@ var postgresTableLockSQL = TableLockSQL{
 	},
 }
 
-// lockHandle is what one acquisition of a lock holds. The executor keeps it and passes it
-// back to Release, so lock strategies hold no per-acquisition state and one Backend can
-// serve any number of executors at once.
-type lockHandle struct {
-	// connection is the session that holds the lock, or nil when the lock pins none.
-	connection *sql.Conn
-
-	// transaction is the open transaction that holds a row lock, or nil for session locks.
-	// Work cannot share a session whose transaction holds the lock, so the executor pins a
-	// second connection for it.
-	transaction *sql.Tx
-
-	// database is the pool a lease was taken through, which its release deletes it through;
-	// nil for session and row locks.
-	database *sql.DB
-
-	// cancel ends the context the lock transaction was begun on, which ends the transaction
-	// and its session; nil for session locks. Release calls it when the commit outlasts
-	// lockReleaseTimeout, and always once the commit is done.
-	cancel context.CancelCauseFunc
-
-	// name is the lock name resolved at acquisition, so release names the same lock even if
-	// the session's schema changed meanwhile.
-	name string
-
-	// discard asks Release to close the session rather than return it to the pool, as the
-	// run that held the lock worked on it and may have changed its settings.
-	discard bool
-}
-
 // lockStrategy takes and releases a database-specific lock that serialises migration or
-// seed runs across processes. Implementations are immutable; each acquisition's state
+// seed runs across processes. Implementations are immutable, and each acquisition's state
 // lives in the lockHandle it returns.
 type lockStrategy interface {
 	// Acquire takes the lock, waiting until it is free or ctx ends.
@@ -212,7 +181,7 @@ type lockStrategy interface {
 // postgresAdvisoryLock takes PostgreSQL's session-scoped pg_advisory_lock on the hash of
 // its key. PostgreSQL advisory locks are per database, so the key needs no scoping.
 type postgresAdvisoryLock struct {
-	// key is bound as a parameter and hashed with hashtext() to form the lock; it must be a
+	// key is bound as a parameter and hashed with hashtext() to form the lock, and must be a
 	// safe identifier.
 	key string
 
@@ -221,7 +190,7 @@ type postgresAdvisoryLock struct {
 }
 
 // Acquire pins a connection and blocks in pg_advisory_lock until the lock is held or ctx
-// ends; a session whose wait was interrupted is discarded.
+// ends, and a session whose wait was interrupted is discarded.
 //
 // Takes database (*sql.DB) which is the connection pool to pin a connection from.
 //
@@ -240,7 +209,7 @@ func (lock *postgresAdvisoryLock) Acquire(ctx context.Context, database *sql.DB)
 		discardConnection(connection)
 		return lockHandle{}, withContextCause(ctx, fmt.Errorf("acquiring %s advisory lock: %w", lock.label, lockError))
 	}
-	return lockHandle{connection: connection, transaction: nil, name: lock.key, cancel: nil, discard: false, database: nil}, nil
+	return sessionLockHandle(connection, lock.key), nil
 }
 
 // TryAcquire pins a connection and runs pg_try_advisory_lock.
@@ -268,7 +237,7 @@ func (lock *postgresAdvisoryLock) TryAcquire(ctx context.Context, database *sql.
 		_ = connection.Close()
 		return lockHandle{}, migrate.ErrLockNotAcquired
 	}
-	return lockHandle{connection: connection, transaction: nil, name: lock.key, cancel: nil, discard: false, database: nil}, nil
+	return sessionLockHandle(connection, lock.key), nil
 }
 
 // Release runs pg_advisory_unlock on a context detached from cancellation, then returns
@@ -296,11 +265,11 @@ func (lock *postgresAdvisoryLock) Release(ctx context.Context, handle lockHandle
 // pollingAdvisoryLock takes a session-scoped named lock through rendered SQL that waits a
 // bounded time per call, as MySQL's GET_LOCK does. MySQL and Custom backends use it.
 type pollingAdvisoryLock struct {
-	// key is the lock key; it must be a safe identifier.
+	// key is the lock key, and must be a safe identifier.
 	key string
 
 	// nameSQL, when set, is the query that resolves the lock name for key on the pinned
-	// session; empty means the name is key itself.
+	// session. Empty means the name is key itself.
 	nameSQL string
 
 	// waitSQL takes the lock name as its one bind parameter and waits a bounded time.
@@ -318,39 +287,28 @@ type pollingAdvisoryLock struct {
 	// label names the lock in error messages, such as "MySQL seed".
 	label string
 
-	// pollInterval is the least time between the starts of two polls of the wait query; the
+	// pollInterval is the least time between the starts of two polls of the wait query. The
 	// constructors set it to lockPollMinimumInterval.
 	pollInterval time.Duration
-
-	// serverWide records that the key is not scoped to the current schema.
-	serverWide bool
 }
 
 // newMySQLAdvisoryLock builds a GET_LOCK lock for a key.
 //
 // Takes key (string) which is the lock key.
 // Takes label (string) which names the lock in error messages.
-// Takes serverWide (bool) which keeps the key server-wide instead of scoping it to the
-// current schema.
 //
 // Returns *pollingAdvisoryLock which is the lock.
-func newMySQLAdvisoryLock(key, label string, serverWide bool) *pollingAdvisoryLock {
-	lock := &pollingAdvisoryLock{
+func newMySQLAdvisoryLock(key, label string) *pollingAdvisoryLock {
+	return &pollingAdvisoryLock{
 		key:          key,
-		nameSQL:      "",
+		nameSQL:      "SELECT " + mysqlScopedLockName(key),
 		waitSQL:      fmt.Sprintf("SELECT GET_LOCK(?, %d)", mysqlLockPollSeconds),
 		trySQL:       "SELECT GET_LOCK(?, 0)",
 		releaseSQL:   "SELECT RELEASE_LOCK(?)",
-		description:  key,
+		description:  mysqlScopedLockDescription(key),
 		label:        label,
 		pollInterval: lockPollMinimumInterval,
-		serverWide:   serverWide,
 	}
-	if !serverWide {
-		lock.nameSQL = "SELECT " + mysqlScopedLockName(key)
-		lock.description = mysqlScopedLockDescription(key)
-	}
-	return lock
 }
 
 // newCustomAdvisoryLock builds a lock from a BackendSpec's advisory lock SQL.
@@ -371,7 +329,6 @@ func newCustomAdvisoryLock(statements AdvisoryLockSQL, placeholder func(int) str
 		description:  key,
 		label:        label,
 		pollInterval: lockPollMinimumInterval,
-		serverWide:   false,
 	}
 	if statements.Name != nil {
 		lock.nameSQL = statements.Name(key)
@@ -380,7 +337,7 @@ func newCustomAdvisoryLock(statements AdvisoryLockSQL, placeholder func(int) str
 }
 
 // Acquire pins a connection, resolves the lock name, and polls the wait query until the
-// lock is held or ctx ends; a session whose wait failed is discarded. Polls start at
+// lock is held or ctx ends, and a session whose wait failed is discarded. Polls start at
 // least pollInterval apart, so a wait query that returns at once is not run in a tight
 // loop.
 //
@@ -425,7 +382,7 @@ func (lock *pollingAdvisoryLock) TryAcquire(ctx context.Context, database *sql.D
 		_ = connection.Close()
 		return lockHandle{}, migrate.ErrLockNotAcquired
 	}
-	return lockHandle{connection: connection, transaction: nil, name: name, cancel: nil, discard: false, database: nil}, nil
+	return sessionLockHandle(connection, name), nil
 }
 
 // Release runs the release query on a context detached from cancellation, then returns
@@ -453,7 +410,8 @@ func (lock *pollingAdvisoryLock) Release(ctx context.Context, handle lockHandle)
 // Takes name (string) which is the lock name.
 //
 // Returns lockHandle which holds the pinned connection when the lock was acquired.
-// Returns bool which is true when the wait is over: the lock was acquired, or it failed.
+// Returns bool which is true when the wait is over because the lock was acquired or
+// failed.
 // Returns error when the lock reports an error or ctx ends, wrapping ctx's cause then.
 func (lock *pollingAdvisoryLock) poll(ctx context.Context, connection *sql.Conn, name string) (lockHandle, bool, error) {
 	nextPoll := time.NewTimer(lock.pollInterval)
@@ -461,7 +419,7 @@ func (lock *pollingAdvisoryLock) poll(ctx context.Context, connection *sql.Conn,
 	acquired, queryError := queryLockResult(ctx, connection, lock.waitSQL, name)
 	switch {
 	case queryError == nil && acquired:
-		return lockHandle{connection: connection, transaction: nil, name: name, cancel: nil, discard: false, database: nil}, true, nil
+		return sessionLockHandle(connection, name), true, nil
 	case ctx.Err() != nil:
 		discardConnection(connection)
 		return lockHandle{}, true, fmt.Errorf("waiting for %s lock %s: %w", lock.label, lock.key, context.Cause(ctx))
@@ -543,7 +501,7 @@ type tableLock struct {
 //
 // Returns *tableLock which is the lock.
 //
-// Concurrency: the returned strategy is immutable; acquisitions use separate handles.
+// Concurrent acquisitions use separate handles, and the returned strategy is immutable.
 func newTableLock(statements TableLockSQL, table, constraint, label string, sessionSQL ...string) *tableLock {
 	return &tableLock{
 		table:      table,
@@ -596,7 +554,7 @@ func (lock *tableLock) TryAcquire(ctx context.Context, database *sql.DB) (lockHa
 //
 // *sql.Tx Commit takes no context, so the caller's context is not used. A commit that
 // outlasts lockReleaseTimeout, as on a stalled server or a half-open connection, is cut
-// short by cancelling the context the transaction was begun on: a driver that watches it,
+// short by cancelling the context the transaction was begun on. A driver that watches it,
 // as pgx does, abandons the commit, and the session is discarded, which frees the row
 // lock.
 //
@@ -666,7 +624,7 @@ func (lock *tableLock) pinWithRow(ctx context.Context, database *sql.DB) (*sql.C
 // it cannot.
 //
 // The transaction is begun on a context detached from ctx's cancellation, because
-// database/sql rolls a transaction back when its context ends: the lock must last until
+// database/sql rolls a transaction back when its context ends. The lock must last until
 // Release, not until the acquisition's context ends, which under migrate.WithLockTimeout
 // is as soon as the lock is held. The detached context can still be cancelled through the
 // returned function, which Release does when the commit outlasts its bound.
@@ -722,16 +680,16 @@ func (lock *tableLock) lockRow(
 			discardConnection(connection)
 			return lockHandle{}, fmt.Errorf("acquiring %s lock: %w", lock.label, lockError)
 		}
-		_ = finishSession(lockHandle{connection: connection, transaction: nil, name: lock.table, cancel: nil, discard: false, database: nil}, rollbackError)
+		_ = finishSession(sessionLockHandle(connection, lock.table), rollbackError)
 		return lockHandle{}, migrate.ErrLockNotAcquired
 	}
-	return lockHandle{connection: connection, transaction: transaction, name: lock.table, cancel: cancel, discard: false, database: nil}, nil
+	return tableLockHandle(connection, transaction, cancel, lock.table), nil
 }
 
 // createTable runs the lock table's CREATE TABLE IF NOT EXISTS, unless the table can be
 // read, retrying when a concurrent session created the table first.
 //
-// IF NOT EXISTS is not race-safe on PostgreSQL: the loser of two concurrent creates fails
+// IF NOT EXISTS is not race-safe on PostgreSQL. The loser of two concurrent creates fails
 // with a unique violation on the catalogue, and by then the winner's table exists. A
 // readable table is not created again, as a user who may not create one is refused even
 // IF NOT EXISTS.
@@ -752,8 +710,7 @@ func (lock *tableLock) createTable(ctx context.Context, connection *sql.Conn) er
 	return createError
 }
 
-// noOpLock takes no lock, for engines that serialise writers themselves (SQLite) or offer
-// no lock (ClickHouse, DuckDB), and for LockNone.
+// noOpLock takes no lock, for ClickHouse, which offers none, and for LockNone.
 type noOpLock struct{}
 
 // Acquire takes no lock.
@@ -799,66 +756,6 @@ type sqlStateReporter interface {
 	SQLState() string
 }
 
-// holderSlot admits one lock holder at a time within the process. A goroutine that wants
-// the lock while another holds it waits here, rather than on the database, so it never
-// shares the holder's pinned session.
-type holderSlot chan struct{}
-
-// newHolderSlot returns an empty slot.
-//
-// Returns holderSlot which admits one holder.
-func newHolderSlot() holderSlot {
-	return make(holderSlot, 1)
-}
-
-// claim takes the slot, waiting until it is free or ctx ends when wait is true. A ctx
-// that has already ended never takes the slot, even a free one.
-//
-// Takes wait (bool) which reports whether to wait for the current holder.
-//
-// Returns error which wraps migrate.ErrLockNotAcquired when wait is false and the slot is
-// taken, or the context's error and cause when ctx ends first.
-func (slot holderSlot) claim(ctx context.Context, wait bool) error {
-	if stopped := contextStopped(ctx); stopped != nil {
-		return fmt.Errorf("claiming the lock in this process: %w", stopped)
-	}
-	if !wait {
-		select {
-		case slot <- struct{}{}:
-			return nil
-		default:
-			return fmt.Errorf("another goroutine in this process holds the lock: %w", migrate.ErrLockNotAcquired)
-		}
-	}
-	select {
-	case slot <- struct{}{}:
-		return nil
-	case <-ctx.Done():
-		return fmt.Errorf("waiting for another goroutine in this process to release the lock: %w", context.Cause(ctx))
-	}
-}
-
-// free empties the slot for the next holder.
-func (slot holderSlot) free() {
-	<-slot
-}
-
-// heldLock is the state of a lock an executor holds and of the run that holds it.
-type heldLock struct {
-	// workConnection is a connection pinned for the run's work apart from the lock's own
-	// session: under a lock whose session holds an open transaction (the table lock), and,
-	// on an engine whose sessions keep a current schema, under a lock that pins no session.
-	// Nil otherwise.
-	workConnection *sql.Conn
-
-	// schema is the schema the run's session created unqualified tables in when the run
-	// began, or empty when the engine keeps none or the session had none.
-	schema string
-
-	// handle is what the lock's acquisition pinned.
-	handle lockHandle
-}
-
 // detachContextForRelease returns a context that does not inherit cancellation from
 // parent, with a short timeout so the unlock SQL has a fair chance to run even when the
 // parent context is already cancelled.
@@ -900,29 +797,6 @@ func joinLockReleaseErrors(prefix string, unlockError, closeError error) error {
 		wrappedUnlock = fmt.Errorf("%s: %w", prefix, unlockError)
 	}
 	return errors.Join(wrappedUnlock, closeError)
-}
-
-// discardConnection closes a pinned connection without returning its session to the pool,
-// so a session that may still hold a lock is ended rather than reused.
-//
-// Takes connection (*sql.Conn) which is the connection to discard.
-func discardConnection(connection *sql.Conn) {
-	_ = connection.Raw(func(any) error { return driver.ErrBadConn })
-}
-
-// finishSession returns a healthy session to the pool, or discards one whose last lock
-// statement failed or that a run asked to end.
-//
-// Takes handle (lockHandle) which holds the pinned connection.
-// Takes failure (error) which is the lock statement's failure, or nil.
-//
-// Returns error which is the close failure of a healthy session.
-func finishSession(handle lockHandle, failure error) error {
-	if failure != nil || handle.discard {
-		discardConnection(handle.connection)
-		return nil
-	}
-	return handle.connection.Close()
 }
 
 // queryLockResult runs one lock query on a pinned connection.
@@ -988,7 +862,7 @@ func mysqlScopedLockDescription(key string) string {
 // Takes names (Names) which holds the lock keys.
 //
 // Returns lockPair which holds the two locks.
-func postgresAdvisoryLocks(names Names, _ bool) lockPair {
+func postgresAdvisoryLocks(names Names) lockPair {
 	return lockPair{
 		migration: &postgresAdvisoryLock{key: names.LockKey, label: "PostgreSQL"},
 		seed:      &postgresAdvisoryLock{key: names.SeedLockKey, label: "PostgreSQL seed"},
@@ -996,12 +870,12 @@ func postgresAdvisoryLocks(names Names, _ bool) lockPair {
 }
 
 // postgresTableLocks builds the table-based migration and seed locks for PostgreSQL.
-// CockroachDB's locks use the same lock tables; see cockroachDBTableLocks.
+// CockroachDB's locks, built by cockroachDBTableLocks, use the same lock tables.
 //
 // Takes names (Names) which names the lock tables and their constraints.
 //
 // Returns lockPair which holds the two locks.
-func postgresTableLocks(names Names, _ bool) lockPair {
+func postgresTableLocks(names Names) lockPair {
 	return lockPair{
 		migration: newPostgresTableLock(names.MigrationLock, names.MigrationLockConstraint, "migration table"),
 		seed:      newPostgresTableLock(names.SeedLock, names.SeedLockConstraint, "seed table"),
@@ -1011,28 +885,26 @@ func postgresTableLocks(names Names, _ bool) lockPair {
 // mysqlAdvisoryLocks builds MySQL's GET_LOCK migration and seed locks.
 //
 // Takes names (Names) which holds the lock keys.
-// Takes serverWide (bool) which keeps the keys server-wide instead of scoping them to the
-// current schema.
 //
 // Returns lockPair which holds the two locks.
-func mysqlAdvisoryLocks(names Names, serverWide bool) lockPair {
+func mysqlAdvisoryLocks(names Names) lockPair {
 	return lockPair{
-		migration: newMySQLAdvisoryLock(names.LockKey, "MySQL", serverWide),
-		seed:      newMySQLAdvisoryLock(names.SeedLockKey, "MySQL seed", serverWide),
+		migration: newMySQLAdvisoryLock(names.LockKey, "MySQL"),
+		seed:      newMySQLAdvisoryLock(names.SeedLockKey, "MySQL seed"),
 	}
 }
 
 // noLocks builds locks that do nothing.
 //
 // Returns lockPair which holds two no-op locks.
-func noLocks(_ Names, _ bool) lockPair {
+func noLocks(_ Names) lockPair {
 	return lockPair{migration: &noOpLock{}, seed: &noOpLock{}}
 }
 
 // isLockNotAvailableError reports whether err indicates the lock could not be acquired.
 //
-// Driver-typed errors are preferred, so wrapped errors still match: a SQLSTATE of 55P03
-// (lock_not_available) or MySQL error 1205 (lock wait timeout exceeded). Drivers that
+// It prefers the driver-typed errors, a SQLSTATE of 55P03 (lock_not_available) or MySQL
+// error 1205 (lock wait timeout exceeded), so wrapped errors still match. Drivers that
 // lack these methods fall back to the message forms in lockNotAvailableMessages.
 //
 // Takes err (error) which is the error to inspect.
@@ -1092,30 +964,6 @@ func commitWithin(handle lockHandle, timeout time.Duration) error {
 	}
 	handle.cancel(nil)
 	return commitError
-}
-
-// confirmLockHeld runs lockCheckSQL in the transaction that holds a table lock, so a run
-// whose lock session the server ended stops before its next migration or seed instead of
-// running while another process may hold the lock. It does nothing for a lock held
-// without a transaction.
-//
-// The statement runs on a context detached from ctx's cancellation and bounded by
-// lockCheckTimeout, as a statement the driver cancelled part-way would end the lock
-// transaction itself.
-//
-// Takes transaction (*sql.Tx) which is the lock transaction, or nil.
-//
-// Returns error which wraps ErrLockLost and the failure when the transaction has ended.
-func confirmLockHeld(ctx context.Context, transaction *sql.Tx) error {
-	if transaction == nil {
-		return nil
-	}
-	checkContext, cancel := context.WithTimeoutCause(context.WithoutCancel(ctx), lockCheckTimeout, errLockCheckTimeout)
-	defer cancel()
-	if _, err := transaction.ExecContext(checkContext, lockCheckSQL); err != nil {
-		return fmt.Errorf("%w: %w", ErrLockLost, withContextCause(checkContext, err))
-	}
-	return nil
 }
 
 // joinWorkCloseError joins a lock release's failure with the failure to close the

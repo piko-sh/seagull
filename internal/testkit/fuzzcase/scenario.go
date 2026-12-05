@@ -18,28 +18,27 @@
 
 package fuzzcase
 
+import "seagull.sh/seagull/internal/testkit/fuzzversions"
+
 // TypedVersion identifies composable typed query scenarios.
-const TypedVersion = 8
+const TypedVersion = fuzzversions.TypedScenario
 
 // relationVersion identifies semantic query relationships.
-const relationVersion = 9
+const relationVersion = fuzzversions.Relation
 
 // HistoryVersion identifies equivalent schema histories.
-const HistoryVersion = 10
+const HistoryVersion = fuzzversions.History
 
 // commandVersion identifies related data mutation sequences.
-const commandVersion = 11
+const commandVersion = fuzzversions.Command
 
 // RuntimeVersion identifies generated native operation sequences.
-const RuntimeVersion = 12
+const RuntimeVersion = fuzzversions.Runtime
 
 // ExecutionVersion identifies migration execution sequences.
-const ExecutionVersion = 13
+const ExecutionVersion = fuzzversions.Execution
 
-// InvalidVersion identifies deliberate errors in otherwise valid scenarios.
-const InvalidVersion = 129
-
-// ScenarioMaxBytes bounds the new scenario encodings independently of old versions.
+// ScenarioMaxBytes bounds a scenario, history, command, runtime or execution input.
 const ScenarioMaxBytes = 16 << 10
 
 // Scenario holds independently generated SQL and its required relationships.
@@ -47,7 +46,7 @@ type Scenario struct {
 	// Engine names the native dialect.
 	Engine string
 
-	// Data retains the original decoder choices.
+	// Data retains the input choices.
 	Data []byte
 
 	// Schema constructs the initial schema.
@@ -108,7 +107,7 @@ type Relation struct {
 
 // scenarioByte reads a choice with deterministic defaults for short inputs.
 //
-// Takes data ([]byte) which supplies bounded versioned choices.
+// Takes data ([]byte) which supplies bounded input choices.
 // Takes index (int) which locates the requested choice.
 //
 // Returns byte which is zero beyond the supplied input.

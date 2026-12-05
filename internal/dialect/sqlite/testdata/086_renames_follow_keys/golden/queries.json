@@ -7,6 +7,13 @@
     "OutputColumns": [
       {
         "Name": "owner_id",
+        "Origin": {
+          "Column": "owner_id",
+          "Table": {
+            "Name": "keepers",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "bigint",
@@ -19,6 +26,13 @@
       {
         "Name": "contact",
         "Nullable": true,
+        "Origin": {
+          "Column": "contact",
+          "Table": {
+            "Name": "keepers",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"

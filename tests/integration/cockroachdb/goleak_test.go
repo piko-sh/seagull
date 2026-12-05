@@ -22,14 +22,18 @@ package cockroachdb_test
 
 import (
 	"testing"
+	"time"
 
 	"seagull.sh/seagull/internal/leakcheck"
 	"seagull.sh/seagull/tests/integration/internal/harness"
 )
 
-const cockroachDBDeadlineScale = 4
+var cockroachDBBudgets = map[harness.Budget]time.Duration{
+	harness.BudgetStatement: 10 * time.Second,
+	harness.BudgetInput:     90 * time.Second,
+}
 
 func TestMain(m *testing.M) {
-	harness.ScaleDeadlines(cockroachDBDeadlineScale)
+	harness.SetBudgets(cockroachDBBudgets)
 	harness.Main(m, harness.SharedServer("cockroachdb", &testConnectionString, startServer), leakcheck.IgnoreNetworkPollers())
 }

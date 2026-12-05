@@ -36,6 +36,7 @@ import (
 	"seagull.sh/seagull/internal/emit/internal/multirow"
 	"seagull.sh/seagull/internal/gogen"
 	"seagull.sh/seagull/internal/gogen/goast"
+	"seagull.sh/seagull/internal/gomodel"
 	"seagull.sh/seagull/internal/sqlmodel"
 )
 
@@ -103,12 +104,13 @@ func TestMethodWritesEachRowOfAChunkAndBindsItsArguments(t *testing.T) {
 	}{
 		{
 			name: "a numbered form, an Exec returning a result", info: &postgresInfo, bind: positional,
-			connection: gogen.Connection{Writer: "writer", Exec: "ExecContext", ExecResult: &sqlmodel.GoType{Name: "Result"}},
+			connection: gogen.Connection{Writer: "writer", Exec: "ExecContext", ExecResult: &gomodel.GoType{Name: "Result"}},
 			wants: []string{
 				"for offset := 0; offset < len(params); offset += 5 {",
+				"if offset == 0 || len(chunk) < 5 {",
 				`values.Write(strconv.AppendInt(digits[:0], int64(i*2+1), 10))`,
 				"args = append(args, item.ID, item.Name)",
-				"if _, err := queries.writer.ExecContext(ctx, values.String(), args...)",
+				"if _, err := queries.writer.ExecContext(ctx, query, args...)",
 			},
 		},
 		{
@@ -118,7 +120,7 @@ func TestMethodWritesEachRowOfAChunkAndBindsItsArguments(t *testing.T) {
 				"row := strconv.Itoa(i)",
 				`values.WriteString("({p_id_")`,
 				`args = append(args, named("p_id_"+row, item.ID), named("p_name_"+row, item.Name))`,
-				"if err := queries.db.Exec(ctx, values.String(), args...)",
+				"if err := queries.db.Exec(ctx, query, args...)",
 			},
 		},
 	}

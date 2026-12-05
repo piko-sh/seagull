@@ -67,7 +67,7 @@ const (
 )
 
 // nativeLibraries names the helper libraries that affect native execution.
-var nativeLibraries = []string{"internal/testkit/fuzznative", "internal/testkit/fuzzcase"}
+var nativeLibraries = []string{"internal/testkit/fuzznative", "internal/testkit/fuzzcase", "internal/testkit/fuzzversions"}
 
 // helperProgram describes one helper module whose generated packages are written.
 type helperProgram struct {
@@ -164,8 +164,11 @@ func nativeGeneratedFiles(ctx context.Context, t *testing.T, suite NativeFuzzSui
 		"migrations/001_native.up.sql": &fstest.MapFile{Data: []byte(strings.Join(fuzzcase.RuntimeSchema(suite.Engine), "\n"))},
 		"queries/native.sql":           &fstest.MapFile{Data: []byte(fuzzcase.RuntimeQueries(suite.Engine, shape%nativePreparedShape))},
 	}
-	details, err := generator.GenerateDetailed(ctx, seagull.Input{Package: "generated", PackagePath: "", Queries: nil,
-		Migrations: files, MigrationDir: "migrations", QueryDir: "queries"})
+	details, err := generator.GenerateDetailed(ctx, seagull.Input{
+		AnalysisInput: seagull.AnalysisInput{Queries: nil, Migrations: files, MigrationDir: "migrations", QueryDir: "queries"},
+		Package:       "generated",
+		PackagePath:   "",
+	})
 	require.NoError(t, err)
 	require.NoError(t, details.Result.Err(), "positive native catalogue shape %d", shape)
 	require.Len(t, details.Report.Queries, nativeMethodsPerType*len(fuzzcase.RuntimeSchema(suite.Engine)),

@@ -151,7 +151,7 @@ func (c *callCollector) collectFromTableFunction(reference *ast.RawTableValuedFu
 
 // queue adds a query nested in another to the queries still to walk.
 //
-// Takes query (*ast.RawQueryAnalysis) which is the nested query; nil is skipped.
+// Takes query (*ast.RawQueryAnalysis) which is the nested query, and nil is skipped.
 // Takes depth (int) which is how many queries the query holding it is nested in.
 func (c *callCollector) queue(query *ast.RawQueryAnalysis, depth int) {
 	if query != nil {
@@ -160,9 +160,9 @@ func (c *callCollector) queue(query *ast.RawQueryAnalysis, depth int) {
 }
 
 // collectFromExpression walks an expression tree and records the name of every function
-// it calls, through every kind of expression: arguments, named arguments, FILTER
-// conditions, CASE branches, window functions, lambda bodies, struct constructors and the
-// rest. The subqueries of EXISTS and scalar subqueries are queued to be walked.
+// it calls, through every kind of expression, such as arguments, named arguments, FILTER
+// conditions, CASE branches, window functions, lambda bodies and struct constructors. The
+// subqueries of EXISTS and scalar subqueries are queued to be walked.
 //
 // A name is recorded as the dialect gave it, qualified by the call's schema when it names
 // one, so the call graph keys it by the catalogue's identifier rules.

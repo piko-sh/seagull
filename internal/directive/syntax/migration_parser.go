@@ -31,7 +31,7 @@ import (
 
 const (
 	// maxMigrationDiagnostics is the most diagnostics ParseMigration reports for one
-	// migration file; the rest are summarised in one diagnostic that says how many were left
+	// migration file. The rest are summarised in one diagnostic that says how many were left
 	// out.
 	maxMigrationDiagnostics = 256
 )
@@ -79,6 +79,9 @@ type migrationParse struct {
 
 	// transactionProblems counts the errors transactionProblem is the first of.
 	transactionProblems int
+
+	// headReads counts the tokens statementHead reads, so tests can hold it to linear work.
+	headReads int
 }
 
 // comment reads one comment token, recording what a directive comment says and reporting
@@ -123,8 +126,8 @@ func (parse *migrationParse) comment(index int) {
 //
 // A call is read from its own line. A string left open on the line is reported, and so is
 // a call left open whose directive continues on the line below, which a migration file
-// does not read; neither is parsed further. Text after the call is reported too. Only a
-// call that parsed cleanly is applied; one whose arguments are well formed but wrong is
+// does not read, and neither is parsed further. Text after the call is reported too. Only
+// a call that parsed cleanly is applied. One whose arguments are well formed but wrong is
 // applied for the arguments that are right.
 //
 // Takes index (int) which is the index of the comment token.
@@ -186,8 +189,8 @@ func (parse *migrationParse) report(transaction bool, diagnostics ...diag.Source
 	}
 }
 
-// logicalLine makes the logical line a directive comment's call is read from: the
-// comment's text, mapped back to its line.
+// logicalLine makes the logical line a directive comment's call is read from. It holds
+// the comment's text, mapped back to its line.
 //
 // Takes comment (DirectiveComment) which is the directive comment.
 //
@@ -227,9 +230,9 @@ func (parse *migrationParse) continuesBelow(index int) bool {
 	return isDirectiveComment && parse.lines.Line(following.Token.Start) == parse.lines.Line(parse.tokens[index].Start)+1
 }
 
-// applyMigrationCall records what a migration directive's well-formed arguments say: a
-// read-only value for the statement that follows, and whether the migration runs outside
-// a transaction.
+// applyMigrationCall records what a migration directive's well-formed arguments say,
+// which is a read-only value for the statement that follows, and whether the migration
+// runs outside a transaction.
 //
 // Takes call (migrationCall) which is the parsed directive call.
 func (parse *migrationParse) applyMigrationCall(call migrationCall) {
@@ -281,9 +284,9 @@ func (parse *migrationParse) applyColumnCall(call migrationCall, line int) {
 	parse.result.ColumnOverrides = append(parse.result.ColumnOverrides, override)
 }
 
-// reportOtherRole reports a directive call whose role means nothing in a migration: a
-// query directive, which is ignored, or an unknown one, which is most likely a misspelt
-// migration or column directive.
+// reportOtherRole reports a directive call whose role means nothing in a migration, such
+// as a query directive, which is ignored, or an unknown one, which is most likely a
+// misspelt migration or column directive.
 //
 // Takes comment (DirectiveComment) which is the directive comment.
 // Takes role (string) which is the directive's role, empty for a bare prefix call.
@@ -318,7 +321,9 @@ func (parse *migrationParse) statementStart(index int) {
 		return
 	}
 	var head [maxCreateFunctionHeadTokens]sqllex.Token
-	if name := createdFunctionName(statementHead(parse.tokens, index, head[:0])); name != "" {
+	leading, end := statementHead(parse.tokens, index, head[:0])
+	parse.headReads += end - index
+	if name := createdFunctionName(leading); name != "" {
 		parse.result.ReadOnlyOverrides[parse.tokens[index].Start] = parse.pending
 	}
 	parse.pending = nil
@@ -349,7 +354,7 @@ type migrationCall struct {
 // any were left out.
 //
 // What a well-formed argument says is recorded even when another argument of its call is
-// wrong, such as an unknown key or a value of the wrong shape; a call that does not
+// wrong, such as an unknown key or a value of the wrong shape. A call that does not
 // parse, such as one left unclosed or followed by more text, records nothing.
 //
 // Takes content (string) which is the migration file content.
@@ -385,13 +390,14 @@ func ParseMigrationTokens(content string, scan TokenScan, lexicon Lexicon, prefi
 // to run outside a transaction, as the migration run time needs to know before it runs
 // the migration.
 //
-// A directive it cannot read for certain is refused rather than read as not asking: a
-// sgl.migration directive with an error, such as a misspelt key (no_transacton), a value
-// that is not true or false, a call left unclosed or continued on the next line, or text
-// after the call, and a directive whose role is unknown, such as a misspelt sgl.migraton.
-// Running a migration inside a transaction it asked to run outside of, or the reverse,
-// cannot be undone. Problems in other directives, such as sgl.column, do not affect how
-// the migration runs and are left to the generator to report.
+// A directive it cannot read for certain is refused rather than read as not asking. Such
+// directives are a sgl.migration directive with an error, such as a misspelt key
+// (no_transacton), a value that is not true or false, a call left unclosed or continued
+// on the next line, or text after the call, and a directive whose role is unknown, such
+// as a misspelt sgl.migraton. Running a migration inside a transaction it asked to run
+// outside of, or the reverse, cannot be undone. Problems in other directives, such as
+// sgl.column, do not affect how the migration runs and are left to the generator to
+// report.
 //
 // Takes content (string) which is the migration file content.
 // Takes lexicon (Lexicon) which is how the dialect writes SQL.
@@ -402,16 +408,44 @@ func ParseMigrationTokens(content string, scan TokenScan, lexicon Lexicon, prefi
 // Returns error which wraps ErrMalformedMigrationDirective, naming the line and the
 // problem of the first such directive, when one is malformed.
 func RequestsNoTransaction(content string, lexicon Lexicon, prefixes namespace.Set) (bool, error) {
+	if !mayHaveMigrationDirective(content, lexicon.LinePrefix, prefixes) {
+		return false, nil
+	}
 	parse := readMigration(content, ScanTokens(lexicon.Rules, content), lexicon, prefixes, "")
 	if parse.transactionProblem == nil {
 		return parse.result.NoTransaction, nil
 	}
-	problem := parse.transactionProblem
-	err := fmt.Errorf("%w on line %d: %s", ErrMalformedMigrationDirective, problem.Line, problem.Message)
+	err := fmt.Errorf("%w on line %d: %s", ErrMalformedMigrationDirective, parse.transactionProblem.Line, parse.transactionProblem.Message)
 	if more := parse.transactionProblems - 1; more > 0 {
 		err = fmt.Errorf("%w (and %d more)", err, more)
 	}
 	return false, err
+}
+
+// mayHaveMigrationDirective checks for a comment opener followed by a recognised
+// directive prefix. Its occurrences may be quoted or part of ordinary SQL, so any match
+// still goes through the SQL lexer and the directive parser.
+//
+// Takes content (string) which holds the SQL file.
+// Takes opener (string) which starts a directive comment in the dialect.
+// Takes prefixes (namespace.Set) which supplies the accepted names.
+//
+// Returns bool which is true when the file needs a directive token scan.
+func mayHaveMigrationDirective(content, opener string, prefixes namespace.Set) bool {
+	if opener == "" {
+		return false
+	}
+	for {
+		at := strings.Index(content, opener)
+		if at < 0 {
+			return false
+		}
+		prefix, _, _ := DirectiveName(content[at+len(opener):])
+		if kind := prefixes.Match(prefix); kind == namespace.KindCanonical || kind == namespace.KindAlias {
+			return true
+		}
+		content = content[at+1:]
+	}
 }
 
 // TrailingTextDiagnostic reports the text a directive line holds after its call, such as
@@ -477,6 +511,7 @@ func readMigration(content string, scan TokenScan, lexicon Lexicon, prefixes nam
 		linePrefix:          lexicon.LinePrefix,
 		errorBuilder:        diagbuild.NewErrorBuilder(filename),
 		transactionProblems: 0,
+		headReads:           0,
 	}
 	for index, token := range parse.tokens {
 		switch {
@@ -493,8 +528,7 @@ func readMigration(content string, scan TokenScan, lexicon Lexicon, prefixes nam
 	return parse
 }
 
-// skipDirectiveName reads the name a directive call opens with: its prefix, the dot and
-// its role.
+// skipDirectiveName reads the prefix, dot and role that a directive call opens with.
 //
 // Takes lexer (*Lexer) which is positioned at the start of the directive.
 func skipDirectiveName(lexer *Lexer) {
@@ -524,8 +558,8 @@ func firstBoolean(call *CallArguments, key string) (value bool, found bool) {
 	return false, false
 }
 
-// callName returns the name a call gives its first positional slot: the first positional,
-// or a name: keyword argument when there is none.
+// callName returns the name a call gives its first positional slot. That is the first
+// positional, or a name: keyword argument when there is none.
 //
 // Takes call (*CallArguments) which holds the parsed arguments.
 //
@@ -568,7 +602,7 @@ func emptyCallName(call *CallArguments) (diagbuild.TextSpan, bool) {
 }
 
 // applyColumnArguments writes the well-formed keyword arguments of a column directive
-// onto its override, the first of each key; an argument whose value has the wrong shape,
+// onto its override, the first of each key. An argument whose value has the wrong shape,
 // or whose key is unknown, was reported and is left out.
 //
 // Takes call (*CallArguments) which holds the parsed keyword arguments.

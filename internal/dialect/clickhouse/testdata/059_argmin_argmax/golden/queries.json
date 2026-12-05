@@ -21,6 +21,9 @@
       }
     ],
     "ReadOnly": true,
+    "RowShape": {
+      "ItemsShapeRows": true
+    },
     "SQL": "-- sgl.query(ExtremeLabels, one)\nSELECT argMin(label, score) AS lowest, argMax(label, score) AS highest FROM t;",
     "Template": "SELECT ⟨c0 aliased:argMin(label, score)⟩ AS lowest, ⟨c1 aliased:argMax(label, score)⟩ AS highest FROM t;"
   }

@@ -26,6 +26,7 @@ import (
 	"strings"
 	"testing"
 
+	"seagull.sh/seagull/internal/testkit/engineprofile"
 	"seagull.sh/seagull/internal/testkit/fuzzschema"
 )
 
@@ -141,7 +142,7 @@ func (live *historyLive) postgresRelation(ctx context.Context, t *testing.T, sch
 	t.Helper()
 	relation := newHistoryRelation(scope(schemaName), name, cmp.Or(postgresRelationKinds[kind], fuzzschema.KindTable))
 	var hidden []string
-	if live.engine == engineCockroachDB {
+	if live.engine == engineprofile.CockroachDB {
 		for _, column := range live.rows(ctx, t, cockroachHidden, schemaName, name) {
 			hidden = append(hidden, column[0])
 		}
@@ -184,7 +185,7 @@ func (live *historyLive) postgresConstraints(ctx context.Context, t *testing.T, 
 				Columns: historySplit(columns), References: historySplit(references)})
 		}
 	}
-	if live.engine == engineCockroachDB {
+	if live.engine == engineprofile.CockroachDB {
 		return
 	}
 	for _, row := range live.rows(ctx, t, postgresUniqueIndexes, oid) {

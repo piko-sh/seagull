@@ -22,11 +22,13 @@ import (
 	"bytes"
 	"iter"
 	"slices"
+
+	"seagull.sh/seagull/internal/testkit/fuzzversions"
 )
 
 const (
 	// commandModel is the version byte of a DML command sequence model.
-	commandModel = 11
+	commandModel = fuzzversions.Command
 
 	// commandWidth is the byte width of one DML operation.
 	commandWidth = 3
@@ -43,51 +45,24 @@ const (
 	// lowSevenBits keeps a byte's value below its flag bit.
 	lowSevenBits = 127
 
-	// relationModel is the version byte of the model whose type bytes come in groups.
-	relationModel = 13
+	// executionModel is the version byte of migration execution sequences, whose operation
+	// bytes come in groups.
+	executionModel = fuzzversions.Execution
 
-	// relationGroup is the size of a type group in a relation model.
-	relationGroup = 12
+	// executionGroup is the number of operations an execution model's byte chooses from.
+	executionGroup = 12
 
-	// relationFlags masks the flag bits of a relation model's second byte.
-	relationFlags = 3
-
-	// flagIndex is the byte of a flagged model whose high bit is a mode.
-	flagIndex = 3
+	// executionFlags masks the flag bits of an execution model's second byte.
+	executionFlags = 3
 )
 
-// modelLayout is the fixed prefix and protected bytes of one model version.
-type modelLayout struct {
-	// protected holds the indices whose bytes never change.
-	protected []int
-
-	// prefix is the length of the header that cuts never remove.
-	prefix int
-}
-
-var (
-	// modelLayouts maps each model version to its header layout.
-	modelLayouts = map[byte]modelLayout{
-		1: {prefix: 8, protected: []int{0, 1, 2}}, 2: {prefix: 8, protected: []int{0, 1, 2}},
-		3: {prefix: 8, protected: []int{0, 1, 2}}, 4: {prefix: 1, protected: []int{0}},
-		5: {prefix: 8, protected: []int{0, 1, 2}}, 6: {prefix: 3, protected: []int{0, 1, 2}},
-		7: {prefix: 3, protected: []int{0, 1, 2}}, 8: {prefix: 5, protected: []int{0, 1, 2}},
-		9: {prefix: 5, protected: []int{0, 1}}, 10: {prefix: 4, protected: []int{0, 1}},
-		12: {prefix: 8, protected: []int{0, 1, 4}}, 13: {prefix: 2, protected: []int{0}},
-		128: {prefix: 2, protected: []int{0, 1}}, 129: {prefix: 4, protected: []int{0, 1, 2, 3}},
-	}
-
-	// flaggedModels are the model versions whose flagIndex byte keeps its high bit.
-	flaggedModels = []byte{8, 12}
-
-	// fixedStringTargets keep their string arguments, which name an engine or emitter.
-	fixedStringTargets = []string{"FuzzEmit", "FuzzGeneratedCompile", "FuzzGeneratedRuntime"}
-)
+// fixedStringTargets keep their string arguments, which name an engine or emitter.
+var fixedStringTargets = []string{"FuzzEmit", "FuzzGeneratedCompile", "FuzzGeneratedRuntime"}
 
 // Candidates proposes smaller inputs for a target, coarse cuts first.
 //
-// Engine and emitter names stay fixed, file bundles keep their envelope and models
-// keep their version and execution-mode bytes.
+// Engine and emitter names stay fixed, file bundles keep their envelope and models keep
+// their version and execution-mode bytes.
 //
 // Takes arguments ([]Argument) which is the input to reduce.
 // Takes function (string) which is the fuzz target's function name.
@@ -136,9 +111,11 @@ func Validate(arguments []Argument, function string) error {
 
 // Complexity orders inputs by total length and then by their exact bytes.
 //
-// Takes left ([]Argument) and right ([]Argument) which have the same number of arguments.
+// Takes left ([]Argument) which is the first input.
+// Takes right ([]Argument) which is the second input, with as many arguments as left.
 //
-// Returns int which is negative, zero or positive as left is simpler, equal or more complex.
+// Returns int which is negative, zero or positive as left is simpler, equal or more
+// complex.
 func Complexity(left []Argument, right []Argument) int {
 	if order := totalLength(left) - totalLength(right); order != 0 {
 		return order
@@ -250,7 +227,8 @@ func withByte(data []byte, index int, value int) []byte {
 // without returns data with the range from start to end removed.
 //
 // Takes data ([]byte) which is the original.
-// Takes start (int) and end (int) which bound the range.
+// Takes start (int) which is the index of the first byte to remove.
+// Takes end (int) which is the index just past the last byte to remove.
 //
 // Returns []byte which is a new slice.
 func without(data []byte, start int, end int) []byte {
@@ -302,11 +280,14 @@ func rangeCuts(data []byte, prefix int, minimum int) iter.Seq[[]byte] {
 	}
 }
 
-// byteChoices yields data with each byte from first to before last lowered to each choice.
+// byteChoices yields data with each byte from first to before last lowered to each
+// choice.
 //
 // Takes data ([]byte) which is the value to reduce.
-// Takes first (int) and last (int) which bound the bytes to lower.
-// Takes choices (func(int, int) iter.Seq[int]) which gives the values for an index and byte.
+// Takes first (int) which is the index of the first byte to lower.
+// Takes last (int) which is the index just past the last byte to lower.
+// Takes choices (func(int, int) iter.Seq[int]) which gives the values for an index and
+// byte.
 //
 // Returns iter.Seq[[]byte] which yields each changed value.
 func byteChoices(data []byte, first int, last int, choices func(index int, value int) iter.Seq[int]) iter.Seq[[]byte] {
@@ -463,47 +444,47 @@ func modelCandidates(data []byte) iter.Seq[[]byte] {
 	if version == commandModel {
 		return commandCandidates(data)
 	}
-	layout, found := modelLayouts[version]
+	layout, found := fuzzversions.ReductionLayout(version)
 	if !found {
-
 		return concat(rangeCuts(data, 1, 0), byteChoices(data, 1, len(data), plainScalars))
 	}
 	minimum := 0
-	if version == relationModel {
+	if version == executionModel {
 		minimum = 1
 	}
 	choices := func(index int, value int) iter.Seq[int] {
-		if slices.Contains(layout.protected, index) {
+		if layout.Protects(index) {
 			return func(func(int) bool) {}
 		}
-		return modelByteChoices(version, index, value)
+		return modelByteChoices(version, layout, index, value)
 	}
-	return concat(rangeCuts(data, layout.prefix, minimum), byteChoices(data, 0, len(data), choices))
+	return concat(rangeCuts(data, layout.Prefix, minimum), byteChoices(data, 0, len(data), choices))
 }
 
 // modelByteChoices yields the smaller values one model byte may take.
 //
 // Takes version (byte) which is the model version.
+// Takes layout (fuzzversions.Layout) which describes the encoded model.
 // Takes index (int) which is the byte's position.
 // Takes value (int) which is the byte.
 //
 // Returns iter.Seq[int] which yields each smaller value.
-func modelByteChoices(version byte, index int, value int) iter.Seq[int] {
-	if version == relationModel && index >= 2 {
+func modelByteChoices(version byte, layout fuzzversions.Layout, index int, value int) iter.Seq[int] {
+	if version == executionModel && index >= 2 {
 		return func(yield func(int) bool) {
-			for group := range value / relationGroup {
-				if !yield(value%relationGroup + relationGroup*group) {
+			for group := range value / executionGroup {
+				if !yield(value%executionGroup + executionGroup*group) {
 					return
 				}
 			}
 		}
 	}
 	mask := 0
-	if slices.Contains(flaggedModels, version) && index == flagIndex {
+	if layout.PreservesFlag(index) {
 		mask = highBit
 	}
-	if version == relationModel && index == 1 {
-		mask = relationFlags
+	if version == executionModel && index == 1 {
+		mask = executionFlags
 	}
 	return scalars(value, mask)
 }

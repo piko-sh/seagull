@@ -16,7 +16,7 @@
 // oppression. We built this to empower people, not to enable those who would
 // strip others of their rights and dignity.
 
-// Command 047_library_vet_and_catalogue is a small linter built on Seagull's analysis: it
+// Command 047_library_vet_and_catalogue is a small linter built on Seagull's analysis. It
 // vets this example's queries from Go, prints what it learnt about each one, applies a
 // rule of its own and prints the schema catalogue.
 //

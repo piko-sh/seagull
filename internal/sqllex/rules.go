@@ -18,6 +18,8 @@
 
 package sqllex
 
+import "slices"
+
 const (
 	// DefaultTerminator is the statement terminator used when Rules.Terminator is empty.
 	DefaultTerminator = ";"
@@ -30,7 +32,7 @@ const (
 	// EscapeDoubled escapes the closing quote by doubling it, as standard SQL does. It is
 	// the zero value.
 	//
-	// For example:
+	// For example, the value it's is written as follows.
 	//
 	// 	'it''s'
 	EscapeDoubled EscapeMode = iota
@@ -39,7 +41,7 @@ const (
 	// token. A doubled quote closes the token and opens a new one.
 	EscapeBackslash
 
-	// EscapeDoubledOrBackslash accepts both forms: a doubled quote and a backslash escape.
+	// EscapeDoubledOrBackslash accepts both forms, a doubled quote and a backslash escape.
 	EscapeDoubledOrBackslash
 )
 
@@ -107,7 +109,7 @@ func (meaning DoubleQuoteMeaning) String() string {
 // including) that BEGIN and at most LeadingWordLimit of them. For a BEGIN that starts the
 // statement it passes BEGIN and up to two words after it, so a block such as MariaDB's
 // BEGIN NOT ATOMIC can be told from a transaction's BEGIN. When it returns true, the
-// BEGIN opens a block: terminators stay inside the statement until the matching END, CASE
+// BEGIN opens a block. Terminators stay inside the statement until the matching END, CASE
 // ... END expressions inside the block are balanced, and END IF, END LOOP, END WHILE and
 // END REPEAT close inner constructs without closing the block. When it returns false the
 // BEGIN is an ordinary word, such as a column named begin. The slice is reused between
@@ -119,10 +121,10 @@ func (meaning DoubleQuoteMeaning) String() string {
 // Returns bool which is true when the BEGIN opens a procedural block.
 type ProceduralBlockFunc func(leadingWords []string) bool
 
-// StatementPredicate decides a property of one statement from its significant tokens: its
-// words, quoted identifiers, strings, numbers, parameters, punctuation and executable
-// comments, without whitespace or ordinary comments. A panic in the predicate is returned
-// by RequiresNoTransaction as an error wrapping a *CallbackError.
+// StatementPredicate decides a property of one statement from its significant tokens,
+// which are its words, quoted identifiers, strings, numbers, parameters, punctuation and
+// executable comments, without whitespace or ordinary comments. A panic in the predicate
+// is returned by RequiresNoTransaction as an error wrapping a *CallbackError.
 //
 // Takes tokens ([]Token) which holds the statement's significant tokens in order.
 //
@@ -133,9 +135,9 @@ type StatementPredicate func(tokens []Token) bool
 // rules, so every lexical difference between engines is a value here rather than a branch
 // in the code.
 //
-// The zero value describes standard SQL: '...' strings with doubled quotes, "..." quoted
-// identifiers, -- and non-nesting /* */ comments, no parameter sigils, and ";" as the
-// terminator with no procedural blocks.
+// The zero value describes standard SQL, which has '...' strings with doubled quotes,
+// "..." quoted identifiers, -- and non-nesting /* */ comments, no parameter sigils, and
+// ";" as the terminator with no procedural blocks.
 type Rules struct {
 	// ProceduralBlock decides when BEGIN opens a procedural body. Nil means BEGIN, CASE and
 	// END never affect where a statement ends.
@@ -176,6 +178,16 @@ type Rules struct {
 	DollarInIdentifiers bool
 }
 
+// CloneRules copies a set of lexical rules, including its list of braced literal words.
+//
+// Takes rules (Rules) which supplies the lexical settings and callbacks.
+//
+// Returns Rules whose slice can be changed independently of the original.
+func CloneRules(rules Rules) Rules {
+	rules.Parameters.BracedLiteralWords = slices.Clone(rules.Parameters.BracedLiteralWords)
+	return rules
+}
+
 // terminator returns the effective statement terminator.
 //
 // Returns string which is Terminator, or DefaultTerminator when it is empty.
@@ -208,7 +220,7 @@ type QuoteRules struct {
 	// Backticks reads `...` as a quoted identifier.
 	Backticks bool
 
-	// Brackets reads [...] as a quoted identifier closed by the first ']'.
+	// Brackets reads [...] as a quoted identifier, in which ]] stands for one ].
 	Brackets bool
 
 	// DollarQuoting reads $$...$$ and $tag$...$tag$ as strings. A tag starts with a letter
@@ -221,7 +233,7 @@ type QuoteRules struct {
 }
 
 // CommentRules describes the comment forms an engine accepts. Every engine accepts --
-// line comments and /* */ block comments; these rules refine them.
+// line comments and /* */ block comments, and these rules refine them.
 type CommentRules struct {
 	// DoubleDashRequiresWhitespace makes -- start a comment only when a space, control
 	// character or the end of the input follows it, so a--b is an expression.

@@ -34,6 +34,15 @@ const (
 	// operatorSubtract subtracts numbers, and dates, times and datetimes read as numbers.
 	operatorSubtract = "-"
 
+	// operatorAdd adds numbers, or an INTERVAL to a date and time.
+	operatorAdd = "+"
+
+	// operatorMultiply multiplies numbers.
+	operatorMultiply = "*"
+
+	// unsignedBigintTypeName is the 64-bit unsigned integer type.
+	unsignedBigintTypeName = "bigint unsigned"
+
 	// operatorJSONExtract extracts a JSON value by path.
 	operatorJSONExtract = "->"
 
@@ -67,9 +76,9 @@ var (
 	bitOperators = []string{"&", "|", "^", "<<", ">>"}
 )
 
-// coreTypes returns MySQL's core types, each through the dialect's normaliser: BOOLEAN,
-// TEXT, BIGINT for counts (what COUNT returns), JSON, INT for a LIMIT or OFFSET
-// parameter, no implicit row identifier and no void type.
+// coreTypes returns MySQL's core types, each through the dialect's normaliser. These are
+// BOOLEAN, TEXT, BIGINT for counts (what COUNT returns), JSON and INT for a LIMIT or
+// OFFSET parameter, with no implicit row identifier and no void type.
 //
 // Returns dialect.CoreTypes which holds the core types.
 func (engine *Dialect) coreTypes() dialect.CoreTypes {
@@ -95,9 +104,17 @@ func (engine *Dialect) coreTypes() dialect.CoreTypes {
 // Returns sqlmodel.FunctionNullableBehaviour which says when the result is NULL.
 // Returns bool which is false for an operator left to the structural default.
 func (engine *Dialect) binaryResult(operator string, left, right sqlmodel.SQLType) (sqlmodel.SQLType, sqlmodel.FunctionNullableBehaviour, bool) {
+	if isIntervalShift(operator, left, right) {
+		return engine.intervalShiftResult(left, right), sqlmodel.FunctionNullableCalledOnNull, true
+	}
+	if result, typed := engine.numericOperatorResult(operator, left, right); typed {
+		return result, sqlmodel.FunctionNullableReturnsNullOnNull, true
+	}
 	switch {
 	case operator == operatorSubtract && isTemporalValue(left) && isTemporalValue(right):
-		return engine.temporalDifferenceResult(left, right), sqlmodel.FunctionNullableReturnsNullOnNull, true
+		return engine.temporalNumberResult(left, right), sqlmodel.FunctionNullableReturnsNullOnNull, true
+	case isIntegerArithmetic(operator, left, right):
+		return engine.integerArithmeticResult(left, right), sqlmodel.FunctionNullableReturnsNullOnNull, true
 	case operator == operatorDivide:
 		return engine.divisionResult(left, right), sqlmodel.FunctionNullableReturnsNullOnNull, true
 	case strings.EqualFold(operator, keywordDIV):
@@ -106,7 +123,7 @@ func (engine *Dialect) binaryResult(operator string, left, right sqlmodel.SQLTyp
 		if left.Category == sqlmodel.TypeCategoryBinary {
 			return left, sqlmodel.FunctionNullableReturnsNullOnNull, true
 		}
-		return engine.NormaliseTypeName("bigint unsigned"), sqlmodel.FunctionNullableReturnsNullOnNull, true
+		return engine.NormaliseTypeName(unsignedBigintTypeName), sqlmodel.FunctionNullableReturnsNullOnNull, true
 	case operator == operatorJSONExtract:
 		return engine.NormaliseTypeName("json"), sqlmodel.FunctionNullableCalledOnNull, true
 	case operator == operatorJSONUnquote:
@@ -116,25 +133,172 @@ func (engine *Dialect) binaryResult(operator string, left, right sqlmodel.SQLTyp
 	}
 }
 
-// temporalDifferenceResult types - between two dates, times or datetimes, which MySQL
-// reads as numbers such as 20240102030405 and subtracts: a BIGINT, or a DECIMAL whose
-// scale is the larger fractional-seconds precision when either operand has one.
+// numericOperatorResult types an arithmetic operation in its numeric context.
+//
+// Takes operator (string) which is the arithmetic operator.
+// Takes left (sqlmodel.SQLType) which is the left operand's type.
+// Takes right (sqlmodel.SQLType) which is the right operand's type.
+//
+// Returns sqlmodel.SQLType which is the numeric result type.
+// Returns bool which is true when the operator and operands have a numeric result here.
+func (engine *Dialect) numericOperatorResult(operator string, left, right sqlmodel.SQLType) (sqlmodel.SQLType, bool) {
+	switch operator {
+	case operatorAdd, operatorSubtract, operatorMultiply, "%", keywordMOD:
+	default:
+		return sqlmodel.SQLType{}, false
+	}
+	if realArithmeticOperand(left) || realArithmeticOperand(right) {
+		return engine.NormaliseTypeName("double"), true
+	}
+	if !engine.settings.BindParametersAtExecution && (operator == "%" || operator == keywordMOD) && countsAsInteger(left) && countsAsInteger(right) {
+		return engine.integerArithmeticResult(left, left), true
+	}
+	if isTemporalValue(left) || isTemporalValue(right) {
+		if (isTemporalValue(left) || countsAsInteger(left)) && (isTemporalValue(right) || countsAsInteger(right)) {
+			return engine.temporalNumberResult(left, right), true
+		}
+	}
+	return sqlmodel.SQLType{}, false
+}
+
+// realArithmeticOperand reports strings and approximate numeric operands.
+//
+// Takes operand (sqlmodel.SQLType) which is the operand's type.
+//
+// Returns bool which is true for text, binary and floating-point operands.
+func realArithmeticOperand(operand sqlmodel.SQLType) bool {
+	return operand.Category == sqlmodel.TypeCategoryText || operand.Category == sqlmodel.TypeCategoryBinary ||
+		operand.Category == sqlmodel.TypeCategoryFloat
+}
+
+// isIntegerArithmetic reports whether an operator adds, subtracts or multiplies two
+// integers, a comparison or other truth value counting as the integer 0 or 1.
+//
+// Takes operator (string) which is the operator.
+// Takes left (sqlmodel.SQLType) which is the left operand's type.
+// Takes right (sqlmodel.SQLType) which is the right operand's type.
+//
+// Returns bool which is true for +, - or * between integers or truth values.
+func isIntegerArithmetic(operator string, left, right sqlmodel.SQLType) bool {
+	if operator != operatorAdd && operator != operatorSubtract && operator != operatorMultiply {
+		return false
+	}
+	return countsAsInteger(left) && countsAsInteger(right)
+}
+
+// countsAsInteger reports whether MySQL computes with a type as a 64-bit integer.
+//
+// Takes sqlType (sqlmodel.SQLType) which is the type to test.
+//
+// Returns bool which is true for an integer or a truth value.
+func countsAsInteger(sqlType sqlmodel.SQLType) bool {
+	return sqlType.Category == sqlmodel.TypeCategoryInteger || sqlType.Category == sqlmodel.TypeCategoryBoolean
+}
+
+// integerArithmeticResult types +, - or * between integers. MySQL computes them in 64
+// bits whatever the operands' widths, so TINYINT 100 + 100 is 200, and the result is
+// unsigned when either operand is.
 //
 // Takes left (sqlmodel.SQLType) which is the left operand's type.
 // Takes right (sqlmodel.SQLType) which is the right operand's type.
 //
-// Returns sqlmodel.SQLType which is the difference's type.
-func (engine *Dialect) temporalDifferenceResult(left, right sqlmodel.SQLType) sqlmodel.SQLType {
+// Returns sqlmodel.SQLType which is BIGINT or BIGINT UNSIGNED.
+func (engine *Dialect) integerArithmeticResult(left, right sqlmodel.SQLType) sqlmodel.SQLType {
+	if left.Unsigned || right.Unsigned {
+		return engine.NormaliseTypeName(unsignedBigintTypeName)
+	}
+	return engine.NormaliseTypeName(bigintTypeName)
+}
+
+// isIntervalShift reports whether an operator shifts a value by an INTERVAL, as in due_on
+// + INTERVAL 1 DAY, INTERVAL 1 DAY + due_on or due_at - INTERVAL 1 HOUR. MySQL reads each
+// as DATE_ADD or DATE_SUB of the value.
+//
+// Takes operator (string) which is the operator.
+// Takes left (sqlmodel.SQLType) which is the left operand's type.
+// Takes right (sqlmodel.SQLType) which is the right operand's type.
+//
+// Returns bool which is true for + with one INTERVAL operand and for - of an INTERVAL.
+func isIntervalShift(operator string, left, right sqlmodel.SQLType) bool {
+	switch operator {
+	case operatorAdd:
+		return isInterval(left) != isInterval(right)
+	case operatorSubtract:
+		return isInterval(right) && !isInterval(left)
+	default:
+		return false
+	}
+}
+
+// intervalShiftResult types a value shifted by an INTERVAL as DATE_ADD of the value.
+//
+// A date or time keeps its type, except that a DATE shifted by a unit shorter than a day
+// gives a DATETIME, and a string or a number gives a string. The result may be NULL
+// whatever the operands, since a string may hold no date and a value shifted past the
+// range of its type, such as 9999-12-31 plus a day, is NULL.
+//
+// Takes left (sqlmodel.SQLType) which is the left operand's type.
+// Takes right (sqlmodel.SQLType) which is the right operand's type.
+//
+// Returns sqlmodel.SQLType which is the shifted value's type.
+func (engine *Dialect) intervalShiftResult(left, right sqlmodel.SQLType) sqlmodel.SQLType {
+	value := left
+	if isInterval(left) {
+		value = right
+	}
+	if isTemporalValue(value) {
+		if value.Temporal == sqlmodel.TemporalKindDate && !isDayInterval(left) && !isDayInterval(right) {
+			return engine.NormaliseTypeName("datetime")
+		}
+		value.Nullable = false
+		return value
+	}
+	resolution, err := engine.resolveBuiltinCall(nil, "date_add", "", []sqlmodel.SQLType{value, right})
+	if err != nil || resolution == nil {
+		return engine.NormaliseTypeName("varchar")
+	}
+	return resolution.ReturnType
+}
+
+// isInterval reports whether a type is the INTERVAL an INTERVAL expr unit expression
+// gives.
+//
+// Takes sqlType (sqlmodel.SQLType) which is the type to test.
+//
+// Returns bool which is true for an interval.
+func isInterval(sqlType sqlmodel.SQLType) bool {
+	return sqlType.EngineName == intervalTypeName || isDayInterval(sqlType) ||
+		(sqlType.Category == sqlmodel.TypeCategoryTemporal && sqlType.Temporal == sqlmodel.TemporalKindInterval)
+}
+
+// isDayInterval reports whether a type is the INTERVAL of an INTERVAL expression counted
+// in days or longer units, such as INTERVAL 1 MONTH.
+//
+// Takes sqlType (sqlmodel.SQLType) which is the type to test.
+//
+// Returns bool which is true for such an interval.
+func isDayInterval(sqlType sqlmodel.SQLType) bool {
+	return sqlType.EngineName == dayIntervalTypeName
+}
+
+// temporalNumberResult types dates or times in numeric arithmetic. A fractional temporal
+// operand contributes its precision to the resulting DECIMAL.
+//
+// Takes left (sqlmodel.SQLType) which is the left numeric operand.
+// Takes right (sqlmodel.SQLType) which is the right numeric operand.
+//
+// Returns sqlmodel.SQLType which is BIGINT or a scaled DECIMAL.
+func (engine *Dialect) temporalNumberResult(left, right sqlmodel.SQLType) sqlmodel.SQLType {
 	scale := max(fractionalSeconds(left), fractionalSeconds(right))
 	if scale == 0 {
 		return engine.NormaliseTypeName(bigintTypeName)
 	}
-	difference := engine.NormaliseTypeName("decimal")
-	difference.Scale = &scale
-	return difference
+	result := engine.NormaliseTypeName("decimal")
+	result.Scale = &scale
+	return result
 }
 
-// divisionResult types /: DOUBLE when either operand is a float or of unknown kind
+// divisionResult types / as DOUBLE when either operand is a float or of unknown kind
 // treated as a string, and otherwise DECIMAL, whose scale is the left operand's scale
 // plus MySQL's division precision increment.
 //
@@ -143,8 +307,7 @@ func (engine *Dialect) temporalDifferenceResult(left, right sqlmodel.SQLType) sq
 //
 // Returns sqlmodel.SQLType which is the quotient's type.
 func (engine *Dialect) divisionResult(left, right sqlmodel.SQLType) sqlmodel.SQLType {
-	if left.Category == sqlmodel.TypeCategoryFloat || right.Category == sqlmodel.TypeCategoryFloat ||
-		left.Category == sqlmodel.TypeCategoryText || right.Category == sqlmodel.TypeCategoryText {
+	if realArithmeticOperand(left) || realArithmeticOperand(right) {
 		return engine.NormaliseTypeName("double")
 	}
 	scale := divisionScaleIncrement
@@ -156,8 +319,8 @@ func (engine *Dialect) divisionResult(left, right sqlmodel.SQLType) sqlmodel.SQL
 	return quotient
 }
 
-// integerDivisionResult types DIV: BIGINT UNSIGNED when either operand is unsigned, and
-// BIGINT otherwise.
+// integerDivisionResult types DIV as BIGINT UNSIGNED when either operand is unsigned, and
+// as BIGINT otherwise.
 //
 // Takes left (sqlmodel.SQLType) which is the dividend's type.
 // Takes right (sqlmodel.SQLType) which is the divisor's type.
@@ -165,7 +328,7 @@ func (engine *Dialect) divisionResult(left, right sqlmodel.SQLType) sqlmodel.SQL
 // Returns sqlmodel.SQLType which is the quotient's type.
 func (engine *Dialect) integerDivisionResult(left, right sqlmodel.SQLType) sqlmodel.SQLType {
 	if left.Unsigned || right.Unsigned {
-		return engine.NormaliseTypeName("bigint unsigned")
+		return engine.NormaliseTypeName(unsignedBigintTypeName)
 	}
 	return engine.NormaliseTypeName(bigintTypeName)
 }
@@ -183,7 +346,7 @@ func (engine *Dialect) unaryResult(operator string, operand sqlmodel.SQLType) (s
 	case strings.EqualFold(operator, keywordNOT):
 		return engine.NormaliseTypeName("boolean"), sqlmodel.FunctionNullableReturnsNullOnNull, true
 	case operator == "~":
-		return engine.NormaliseTypeName("bigint unsigned"), sqlmodel.FunctionNullableReturnsNullOnNull, true
+		return engine.NormaliseTypeName(unsignedBigintTypeName), sqlmodel.FunctionNullableReturnsNullOnNull, true
 	case operator == "-" && operand.Category == sqlmodel.TypeCategoryInteger:
 		return engine.NormaliseTypeName(bigintTypeName), sqlmodel.FunctionNullableReturnsNullOnNull, true
 	default:
@@ -211,19 +374,4 @@ func fractionalSeconds(sqlType sqlmodel.SQLType) int {
 		return 0
 	}
 	return *sqlType.Precision
-}
-
-// promotionRank orders the integer types for promotion: by width, an unsigned type
-// ranking one step above the signed type of its width, so it promotes to the next wider
-// signed type.
-//
-// Takes sqlType (sqlmodel.SQLType) which is an integer type.
-//
-// Returns int which is the rank.
-func promotionRank(sqlType sqlmodel.SQLType) int {
-	rank := sqlType.Width * 2
-	if sqlType.Unsigned {
-		rank++
-	}
-	return rank
 }

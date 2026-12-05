@@ -31,7 +31,7 @@ import (
 )
 
 // run starts the program twice against the same database. The first start applies both
-// migrations before the program uses the schema; the second finds nothing to do.
+// migrations before the program uses the schema, and the second finds nothing to do.
 //
 // Takes database (*sql.DB) which is the database to migrate, empty or not.
 // Takes migrations (fs.FS) which holds db/migrations, the embed.FS in main.go.
@@ -51,7 +51,7 @@ func run(ctx context.Context, database *sql.DB, migrations fs.FS, output io.Writ
 	return printHistory(ctx, database, migrations, output)
 }
 
-// start is what the program does each time it starts: migrate first, then work. Here the
+// start runs each time the program starts, migrating first, then doing the work. Here the
 // work is adding a boat and listing the harbour.
 //
 // Takes database (*sql.DB) which is the database.
@@ -63,7 +63,7 @@ func run(ctx context.Context, database *sql.DB, migrations fs.FS, output io.Writ
 func start(ctx context.Context, database *sql.DB, migrations fs.FS, boat store.AddBoatParams, output io.Writer) error {
 	// migrate_backend_clickhouse.New() is the ClickHouse backend. It runs each statement of
 	// a migration without a transaction and records the migration once every statement has
-	// succeeded; it takes no lock, so only one process should migrate at a time. NewMigrator
+	// succeeded. It takes no lock, so only one process should migrate at a time. NewMigrator
 	// reads the numbered *.up.sql and *.down.sql files from the directory inside migrations.
 	migrator, err := migrate.NewMigrator(database, migrate_backend_clickhouse.New(), migrations, "db/migrations")
 	if err != nil {

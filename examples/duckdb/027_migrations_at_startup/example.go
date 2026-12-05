@@ -46,7 +46,7 @@ func run(ctx context.Context, database *sql.DB, migrations fs.FS, output io.Writ
 	return printHistory(ctx, database, migrations, output)
 }
 
-// start is what the program does each time it starts: migrate first, then work. Here the
+// start runs each time the program starts, migrating first, then doing the work. Here the
 // work is adding a boat and listing the harbour.
 //
 // Takes database (*sql.DB) which is the database.
@@ -56,9 +56,9 @@ func run(ctx context.Context, database *sql.DB, migrations fs.FS, output io.Writ
 //
 // Returns error when migrating or a query fails.
 func start(ctx context.Context, database *sql.DB, migrations fs.FS, boat string, output io.Writer) error {
-	// migrate_backend_duckdb.New() is the DuckDB backend: it knows how to create the history
+	// migrate_backend_duckdb.New() is the DuckDB backend. It knows how to create the history
 	// table, binds its own queries with $N placeholders, and runs each migration in a
-	// transaction, as DuckDB DDL is transactional. The backend takes no database lock;
+	// transaction, as DuckDB DDL is transactional. The backend takes no database lock, so
 	// callers must serialise migrations across migrator instances. NewMigrator reads the
 	// numbered *.up.sql and *.down.sql files from the directory inside migrations.
 	migrator, err := migrate.NewMigrator(database, migrate_backend_duckdb.New(), migrations, "db/migrations")

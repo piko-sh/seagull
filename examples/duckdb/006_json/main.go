@@ -17,8 +17,8 @@
 // strip others of their rights and dignity.
 
 // Command 006_json applies its migrations to an in-memory DuckDB database, then runs the
-// example in example.go: three chip shop orders are stored as JSON documents, read back
-// and searched with -> and ->>.
+// example in example.go. It stores three chip shop orders as JSON documents, reads them
+// back and searches them with -> and ->>.
 //
 // Run it with `go run .`, or `go run . -db example.duckdb` to keep the database in a
 // file.

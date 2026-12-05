@@ -1,0 +1,46 @@
+[
+  {
+    "Code": "Q010",
+    "Column": 26,
+    "EndColumn": 28,
+    "EndLine": 2,
+    "Filename": "berths.sql",
+    "Line": 2,
+    "Message": "failed to analyse query \"SelectCast\": syntax error near \"at\": this engine reserves AT; quote it to name a field with it",
+    "Origin": "query",
+    "Severity": "error"
+  },
+  {
+    "Code": "Q010",
+    "Column": 84,
+    "EndColumn": 86,
+    "EndLine": 5,
+    "Filename": "berths.sql",
+    "Line": 5,
+    "Message": "failed to analyse query \"InsertCast\": syntax error near \"at\": this engine reserves AT; quote it to name a field with it",
+    "Origin": "query",
+    "Severity": "error"
+  },
+  {
+    "Code": "Q010",
+    "Column": 64,
+    "EndColumn": 70,
+    "EndLine": 8,
+    "Filename": "berths.sql",
+    "Line": 8,
+    "Message": "failed to analyse query \"InsertCastFunction\": syntax error near \"select\": this engine reserves SELECT; quote it to name a field with it",
+    "Origin": "query",
+    "Severity": "error"
+  },
+  {
+    "Code": "Q010",
+    "Column": 42,
+    "EndColumn": 44,
+    "EndLine": 11,
+    "Filename": "berths.sql",
+    "Line": 11,
+    "Message": "failed to analyse query \"UpdateCast\": syntax error near \"at\": this engine reserves AT; quote it to name a field with it",
+    "Origin": "query",
+    "Severity": "error"
+  }
+]

@@ -29,25 +29,26 @@ import (
 	"seagull.sh/seagull/internal/emit/emitkit"
 	"seagull.sh/seagull/internal/emit/internal/refusal"
 	"seagull.sh/seagull/internal/gogen/generate"
+	"seagull.sh/seagull/internal/gomodel"
 	"seagull.sh/seagull/internal/preset"
 	"seagull.sh/seagull/internal/sqllex"
 	"seagull.sh/seagull/internal/sqlmodel"
 )
 
-func testRequest(packageName string, queries []*sqlmodel.AnalysedQuery, mappings sqlmodel.GoTypeResolver) *emit.Request {
-	settings := preset.DefaultSettings()
+func testRequest(packageName string, queries []*sqlmodel.AnalysedQuery, mappings gomodel.GoTypeResolver) *emit.Request {
+	settings := preset.Default()
 	return &emit.Request{
 		Catalogue:         nil,
 		Types:             mappings,
 		Package:           packageName,
 		Dialect:           dialect.Wrap(clickhouse_dialect.New()).Info(),
 		Queries:           queries,
-		DirectivePrefixes: settings.Prefixes.Accepted(),
-		Style:             settings.Style,
+		DirectivePrefixes: preset.Prefixes(settings.Directives).Accepted(),
+		Style:             preset.StyleOf(&settings, nil),
 	}
 }
 
-func emitQueriesFor(ctx context.Context, emitter *Emitter, packageName string, queries []*sqlmodel.AnalysedQuery, mappings sqlmodel.GoTypeResolver) ([]sqlmodel.GeneratedFile, error) {
+func emitQueriesFor(ctx context.Context, emitter *Emitter, packageName string, queries []*sqlmodel.AnalysedQuery, mappings gomodel.GoTypeResolver) ([]gomodel.GeneratedFile, error) {
 	request := planned(testRequest(packageName, queries, mappings))
 	if err := refusal.Error(emitter.Check(request)); err != nil {
 		return nil, err
@@ -57,7 +58,7 @@ func emitQueriesFor(ctx context.Context, emitter *Emitter, packageName string, q
 	if err != nil {
 		return nil, err
 	}
-	kept := make([]sqlmodel.GeneratedFile, 0, len(files))
+	kept := make([]gomodel.GeneratedFile, 0, len(files))
 	for _, file := range files {
 		if file.Name != "querier.go" && file.Name != "models.go" && !strings.HasSuffix(file.Name, "_json.go") {
 			kept = append(kept, file)

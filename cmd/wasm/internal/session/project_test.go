@@ -20,6 +20,7 @@ package session_test
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strings"
 	"testing"
@@ -64,11 +65,11 @@ const (
 var generatedCodeOverrides = []struct {
 	check    func(t *testing.T, response session.Response)
 	name     string
-	override session.Override
+	override json.RawMessage
 }{
 	{
 		name:     "non-null elements",
-		override: session.Override{NonNullElements: new(true)},
+		override: settings(fields{"go": fields{"types": fields{"non_null_elements": true}}}),
 		check: func(t *testing.T, response session.Response) {
 			require.Contains(t, findFile(t, response, "models.go").Content, "Tags     []string")
 			require.True(t, response.Config.NonNullElements)
@@ -76,7 +77,7 @@ var generatedCodeOverrides = []struct {
 	},
 	{
 		name:     "stars kept as written",
-		override: session.Override{KeepStars: new(true), Driver: "pgx"},
+		override: settings(fields{"go": fields{"keep_stars": true, "driver": "pgx"}}),
 		check: func(t *testing.T, response session.Response) {
 			require.Contains(t, findQuery(t, response, "ListAuthors").SQLSent, "SELECT * FROM authors ORDER BY full_name;")
 			require.True(t, response.Config.KeepStars)
@@ -84,7 +85,7 @@ var generatedCodeOverrides = []struct {
 	},
 	{
 		name:     "the interface of the query methods, named",
-		override: session.Override{Interface: new(true), InterfaceName: "Shelf"},
+		override: settings(fields{"go": fields{"interface": fields{"enabled": true, "name": "Shelf"}}}),
 		check: func(t *testing.T, response session.Response) {
 			require.Contains(t, findFile(t, response, "querier_interface.go").Content, "type Shelf interface")
 			require.True(t, response.Config.Interface)
@@ -93,7 +94,7 @@ var generatedCodeOverrides = []struct {
 	},
 	{
 		name:     "struct tags",
-		override: session.Override{StructTags: map[string]string{"db": "{name}"}},
+		override: settings(fields{"go": fields{"struct_tags": map[string]string{"db": "{name}"}}}),
 		check: func(t *testing.T, response session.Response) {
 			require.Contains(t, findFile(t, response, "models.go").Content, "`json:\"full_name\" db:\"full_name\"`")
 			require.Equal(t, map[string]string{"db": "{name}"}, response.Config.StructTags)
@@ -101,7 +102,7 @@ var generatedCodeOverrides = []struct {
 	},
 	{
 		name:     "json tags in camel case with omitempty",
-		override: session.Override{JSONCase: "camel", JSONOmitEmpty: new(true)},
+		override: settings(fields{"go": fields{"json_tags": fields{"case": "camel", "omitempty": true}}}),
 		check: func(t *testing.T, response session.Response) {
 			require.Contains(t, findFile(t, response, "models.go").Content, "`json:\"fullName,omitempty\"`")
 			require.Equal(t, "camel", response.Config.JSONCase)
@@ -110,7 +111,7 @@ var generatedCodeOverrides = []struct {
 	},
 	{
 		name:     "json tags left out",
-		override: session.Override{JSONOmit: new(true)},
+		override: settings(fields{"go": fields{"json_tags": fields{"omit": true}}}),
 		check: func(t *testing.T, response session.Response) {
 			require.NotContains(t, findFile(t, response, "models.go").Content, "json:")
 			require.True(t, response.Config.JSONOmit)
@@ -118,7 +119,7 @@ var generatedCodeOverrides = []struct {
 	},
 	{
 		name:     "empty slices",
-		override: session.Override{EmptySlices: new(true)},
+		override: settings(fields{"go": fields{"empty_slices": true}}),
 		check: func(t *testing.T, response session.Response) {
 			require.Contains(t, findFile(t, response, "authors.sql.go").Content, "results := []ListAuthorsRow{}")
 			require.True(t, response.Config.EmptySlices)
@@ -126,7 +127,7 @@ var generatedCodeOverrides = []struct {
 	},
 	{
 		name:     "doc comments",
-		override: session.Override{DocComments: new(true)},
+		override: settings(fields{"go": fields{"doc_comments": true}}),
 		check: func(t *testing.T, response session.Response) {
 			require.Contains(t, findFile(t, response, "authors.sql.go").Content, "// ListAuthors lists every author by name.\nfunc (queries *Queries) ListAuthors(")
 			require.Contains(t, findFile(t, response, "models.go").Content, "// People who write books.\ntype Authors struct")
@@ -135,7 +136,7 @@ var generatedCodeOverrides = []struct {
 	},
 	{
 		name:     "models reused",
-		override: session.Override{ReuseModels: new(true)},
+		override: settings(fields{"go": fields{"reuse_models": true}}),
 		check: func(t *testing.T, response session.Response) {
 			list := findQuery(t, response, "ListAuthors")
 			require.Equal(t, "Authors", list.RowType)
@@ -145,7 +146,7 @@ var generatedCodeOverrides = []struct {
 	},
 	{
 		name:     "errors wrapped",
-		override: session.Override{WrapErrors: new(true)},
+		override: settings(fields{"go": fields{"wrap_errors": true}}),
 		check: func(t *testing.T, response session.Response) {
 			require.Contains(t, findFile(t, response, "authors.sql.go").Content, "sglWrapError(")
 			require.True(t, response.Config.WrapErrors)
@@ -153,7 +154,7 @@ var generatedCodeOverrides = []struct {
 	},
 	{
 		name:     "package names",
-		override: session.Override{PackageNames: map[string]string{"example.com/pen-kit": "pens"}},
+		override: settings(fields{"go": fields{"types": fields{"package_names": map[string]string{"example.com/pen-kit": "pens"}}}}),
 		check: func(t *testing.T, response session.Response) {
 			require.Contains(t, findFile(t, response, "models.go").Content, "pens.Name")
 			require.Equal(t, map[string]string{"example.com/pen-kit": "pens"}, response.Config.PackageNames)
@@ -165,7 +166,7 @@ var dialectOptionOverrides = []struct {
 	check    func(t *testing.T, response session.Response)
 	files    map[string]string
 	name     string
-	override session.Override
+	override json.RawMessage
 }{
 	{
 		name: "group_by_use_nulls on ClickHouse",
@@ -174,7 +175,7 @@ var dialectOptionOverrides = []struct {
 			"db/queries/sales.sql": "-- sgl.query(SalesByRegion, many)\n" +
 				"SELECT region, sum(amount) AS total FROM sales GROUP BY ROLLUP(region);\n",
 		},
-		override: session.Override{Dialect: "clickhouse", GroupByUseNulls: new(true)},
+		override: settings(fields{"dialect": "clickhouse", "dialect_options": fields{"group_by_use_nulls": true}}),
 		check: func(t *testing.T, response session.Response) {
 			require.True(t, findQuery(t, response, "SalesByRegion").Columns[0].Nullable, "the rolled-up row holds NULL for the region")
 			require.Equal(t, new(true), response.Config.GroupByUseNulls)
@@ -186,7 +187,7 @@ var dialectOptionOverrides = []struct {
 			"db/migrations/0001_init.up.sql": "CREATE TABLE notes (id BIGINT PRIMARY KEY, body TEXT NOT NULL);\n",
 			"db/queries/notes.sql":           "-- sgl.query(NoteBodies, many)\nSELECT \"body\" FROM notes;\n",
 		},
-		override: session.Override{Dialect: "mysql", ANSIQuotes: new(true)},
+		override: settings(fields{"dialect": "mysql", "dialect_options": fields{"ansi_quotes": true}}),
 		check: func(t *testing.T, response session.Response) {
 			require.Equal(t, "notes.body", findQuery(t, response, "NoteBodies").Columns[0].Source, "a double-quoted name is the column")
 			require.Equal(t, new(true), response.Config.ANSIQuotes)
@@ -198,7 +199,7 @@ var dialectOptionOverrides = []struct {
 			"db/migrations/0001_init.up.sql": "CREATE SCHEMA library;\nCREATE TABLE books (id BIGINT PRIMARY KEY, title TEXT NOT NULL);\n",
 			"db/queries/books.sql":           "-- sgl.query(ListBooks, many)\nSELECT id, title FROM books;\n",
 		},
-		override: session.Override{Dialect: "postgres", SearchPath: []string{"library", "public"}},
+		override: settings(fields{"dialect": "postgres", "dialect_options": fields{"search_path": []string{"library", "public"}}}),
 		check: func(t *testing.T, response session.Response) {
 			require.Equal(t, []string{"library", "public"}, response.Config.SearchPath)
 			require.Equal(t, "library", response.Catalogue.DefaultSchema, "unqualified tables are created in the first schema of the path")
@@ -225,7 +226,7 @@ func fileContents(response session.Response) string {
 func TestRunAppliesTheGeneratedCodeOverrides(t *testing.T) {
 	t.Parallel()
 
-	baseline := run(t, shelfProject(), session.Override{})
+	baseline := run(t, shelfProject(), nil)
 	require.True(t, baseline.OK, baseline.Error)
 	require.Zero(t, baseline.Counts.Errors, baseline.Diagnostics)
 
@@ -248,15 +249,15 @@ func TestRunWrapsErrorsAsTheConfigurationAndTheOverrideSay(t *testing.T) {
 	t.Parallel()
 
 	testCases := []struct {
-		override session.Override
+		override json.RawMessage
 		name     string
 		setting  string
 		wrapping bool
 	}{
-		{name: "neither asks", setting: "", override: session.Override{}, wrapping: false},
-		{name: "sgl.yaml asks", setting: "      wrap_errors: true\n", override: session.Override{}, wrapping: true},
-		{name: "the override asks", setting: "", override: session.Override{WrapErrors: new(true)}, wrapping: true},
-		{name: "the override turns off what sgl.yaml asks", setting: "      wrap_errors: true\n", override: session.Override{WrapErrors: new(false)}, wrapping: false},
+		{name: "neither asks", setting: "", override: nil, wrapping: false},
+		{name: "sgl.yaml asks", setting: "      wrap_errors: true\n", override: nil, wrapping: true},
+		{name: "the override asks", setting: "", override: settings(fields{"go": fields{"wrap_errors": true}}), wrapping: true},
+		{name: "the override turns off what sgl.yaml asks", setting: "      wrap_errors: true\n", override: settings(fields{"go": fields{"wrap_errors": false}}), wrapping: false},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -295,7 +296,7 @@ func TestRunAppliesTheDialectOptionOverrides(t *testing.T) {
 func TestRunLeavesOutADialectOptionTheDialectDoesNotTake(t *testing.T) {
 	t.Parallel()
 
-	response := run(t, starter(t, "sqlite"), session.Override{GroupByUseNulls: new(true), ANSIQuotes: new(false), SearchPath: []string{"library"}})
+	response := run(t, starter(t, "sqlite"), settings(fields{"dialect_options": fields{"group_by_use_nulls": true, "ansi_quotes": false, "search_path": []string{"library"}}}))
 
 	require.True(t, response.OK, response.Error)
 	require.Zero(t, response.Counts.Errors, response.Diagnostics)
@@ -314,12 +315,12 @@ func TestRunRefusesOverridesTheConfigurationRefuses(t *testing.T) {
 
 	testCases := []struct {
 		name     string
-		override session.Override
+		override json.RawMessage
 		message  string
 	}{
-		{name: "an unknown json case", override: session.Override{JSONCase: "kebab"}, message: `go.json_tags.case "kebab" must be snake, camel or pascal`},
-		{name: "a json struct tag", override: session.Override{StructTags: map[string]string{"json": "{name}"}}, message: "go.struct_tags cannot give json; set go.json_tags instead"},
-		{name: "an interface name that is no identifier", override: session.Override{Interface: new(true), InterfaceName: "My Store"}, message: `go.interface.name "My Store" is not a Go identifier`},
+		{name: "an unknown json case", override: settings(fields{"go": fields{"json_tags": fields{"case": "kebab"}}}), message: `go.json_tags.case "kebab" must be snake, camel or pascal`},
+		{name: "a json struct tag", override: settings(fields{"go": fields{"struct_tags": map[string]string{"json": "{name}"}}}), message: "go.struct_tags cannot give json, which the json tag settings shape"},
+		{name: "an interface name that is no identifier", override: settings(fields{"go": fields{"interface": fields{"enabled": true, "name": "My Store"}}}), message: `go.interface.name "My Store" must be a Go identifier`},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -345,33 +346,33 @@ func TestRunRefusesAnOverrideLargerThanThePlaygroundTakes(t *testing.T) {
 	}
 	testCases := []struct {
 		name     string
-		override session.Override
+		override json.RawMessage
 		message  string
 	}{
 		{
 			name:     "too many struct tags",
-			override: session.Override{StructTags: manyTags},
-			message:  "override.structTags holds 65 entries, more than the playground takes: at most 64",
+			override: settings(fields{"go": fields{"struct_tags": manyTags}}),
+			message:  "settings.go.struct_tags holds 65 entries, more than the playground takes: at most 64",
 		},
 		{
 			name:     "too many package names",
-			override: session.Override{PackageNames: manyPackages},
-			message:  "override.packageNames holds 65 entries, more than the playground takes: at most 64",
+			override: settings(fields{"go": fields{"types": fields{"package_names": manyPackages}}}),
+			message:  "settings.go.types.package_names holds 65 entries, more than the playground takes: at most 64",
 		},
 		{
 			name:     "too long a search path",
-			override: session.Override{SearchPath: make([]string, 65)},
-			message:  "override.searchPath holds 65 entries, more than the playground takes: at most 64",
+			override: settings(fields{"dialect_options": fields{"search_path": make([]string, 65)}}),
+			message:  "settings.dialect_options.search_path holds 65 entries, more than the playground takes: at most 64",
 		},
 		{
 			name:     "a struct tag value too long",
-			override: session.Override{StructTags: map[string]string{"db": strings.Repeat("é", 257)}},
-			message:  "override.structTags holds a text of 257 characters, more than the playground takes: at most 256",
+			override: settings(fields{"go": fields{"struct_tags": map[string]string{"db": strings.Repeat("é", 257)}}}),
+			message:  "settings.go.struct_tags.db holds a text of 257 characters, more than the playground takes: at most 256",
 		},
 		{
 			name:     "a dialect name too long",
-			override: session.Override{Dialect: strings.Repeat("x", 300)},
-			message:  "override.dialect holds a text of 300 characters, more than the playground takes: at most 256",
+			override: settings(fields{"dialect": strings.Repeat("x", 300)}),
+			message:  "settings.dialect holds a text of 300 characters, more than the playground takes: at most 256",
 		},
 	}
 	for _, testCase := range testCases {
@@ -395,7 +396,7 @@ func TestRunTakesAnOverrideAtThePlaygroundsLimits(t *testing.T) {
 		tags[fmt.Sprintf("tag%d", index)] = strings.Repeat("n", 256)
 	}
 
-	response := run(t, starter(t, "sqlite"), session.Override{StructTags: tags})
+	response := run(t, starter(t, "sqlite"), settings(fields{"go": fields{"struct_tags": tags}}))
 
 	require.True(t, response.OK, response.Error)
 	require.Len(t, response.Config.StructTags, 64)
@@ -460,7 +461,7 @@ func TestRunHoldsParserLimitsToThePlaygrounds(t *testing.T) {
 			files["db/queries/example.sql"] = testCase.queries
 
 			scaling.Within(t, time.Second, func(ctx context.Context) {
-				response := session.Run(ctx, session.Request{Files: files, Override: session.Override{}, V: session.ProtocolVersion})
+				response := session.Run(ctx, session.Request{Files: files, Settings: nil, SkipFailingQueries: false, V: session.ProtocolVersion})
 
 				require.True(t, response.OK, response.Error)
 				require.Equal(t, testCase.warnings, response.Config.Warnings)
@@ -486,9 +487,26 @@ func TestRunValidatesAConfigurationOfManyDatabasesQuickly(t *testing.T) {
 	files["sgl.yaml"] = configuration.String()
 
 	scaling.Within(t, time.Second, func(ctx context.Context) {
-		response := session.Run(ctx, session.Request{Files: files, Override: session.Override{JSONCase: "camel"}, V: session.ProtocolVersion})
+		response := session.Run(ctx, session.Request{Files: files, SkipFailingQueries: false, Settings: settings(fields{"go": fields{"json_tags": fields{"case": "camel"}}}), V: session.ProtocolVersion})
 
 		require.True(t, response.OK, response.Error)
 		require.Equal(t, "camel", response.Config.JSONCase)
 	})
+}
+
+func TestSettingsMergeAndValidateDatabaseSections(t *testing.T) {
+	t.Parallel()
+	files := starter(t, "sqlite")
+	files["sgl.yaml"] = "version: 1\ndatabases:\n  - name: app\n    dialect: sqlite\n    go:\n      wrap_errors: true\n      json_tags: {case: camel, omitempty: true}\n      struct_tags: {db: '{name}'}\n"
+	response := run(t, files, settings(fields{"go": fields{"wrap_errors": false, "json_tags": fields{"omitempty": false}, "struct_tags": fields{}}}))
+	require.True(t, response.OK, response.Error)
+	require.False(t, response.Config.WrapErrors)
+	require.Equal(t, "camel", response.Config.JSONCase)
+	require.False(t, response.Config.JSONOmitEmpty)
+	require.Empty(t, response.Config.StructTags)
+	for _, input := range []string{`{"name":"other"}`, `{"go":{"prepard":true}}`, `{"go":{"prepared":"yes"}}`, `{"dialect_options":{"ansi_quotes":"yes"}}`, `{"go":{"prepared":null}}`, `{"go":{"types":{"overrides":[{"tablee":"users"}]}}}`, `{"go":[]}`} {
+		failure := run(t, files, json.RawMessage(input))
+		require.False(t, failure.OK, input)
+		require.False(t, failure.Internal, input)
+	}
 }

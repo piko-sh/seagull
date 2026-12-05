@@ -17,7 +17,7 @@
 // strip others of their rights and dignity.
 
 // Command 010_slices applies its migrations to a MySQL database, then runs the example in
-// example.go: beach huts are found and booked by passing Go slices to IN lists.
+// example.go. It finds and books beach huts by passing Go slices to IN lists.
 //
 // Run it with `go run . -dsn 'user:password@tcp(localhost:3306)/huts'`, or set
 // DATABASE_URL instead of passing -dsn. Give it an empty database of its own, as the

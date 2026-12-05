@@ -56,5 +56,5 @@ type RecordLandingParams struct {
 }
 
 func (queries *Queries) RecordLanding(ctx context.Context, params RecordLandingParams) (sql.Result, error) {
-	return queries.writer.ExecContext(ctx, recordLandingSQL, params.Species, params.Boxes, params.Fish, params.WeightG, params.LengthCm, params.OnIce, params.LandedAt, sglNonNil(params.Tag), params.Notes, params.Berth, params.PricePerKg)
+	return queries.writer.ExecContext(ctx, recordLandingSQL, params.Species, int64(params.Boxes), int64(params.Fish), params.WeightG, params.LengthCm, params.OnIce, params.LandedAt, sglNonNil(params.Tag), params.Notes, params.Berth, params.PricePerKg)
 }

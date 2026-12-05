@@ -3,7 +3,6 @@
 package store
 
 import (
-	"database/sql/driver"
 	"errors"
 	"fmt"
 	"reflect"
@@ -13,10 +12,6 @@ import (
 	"strings"
 	"unicode"
 )
-
-const sglFilterFloatDepth = 32
-
-const sglFilterFloat32Bits = 32
 
 const sglDecimalBase = 10
 
@@ -45,11 +40,23 @@ const sglOffsetAfter = ""
 
 const sglUnboundedLimit = ""
 
+type sglParts[T any] []T
+
+const sglArrayMembershipBefore = "= ANY("
+
+const sglArrayMembershipAfter = ")"
+
+const sglArrayExclusionBefore = "<> ALL("
+
+const sglArrayExclusionAfter = ")"
+
 type sglPredicateShape uint8
 
 const (
 	sglPredicateBare sglPredicateShape = iota
 	sglPredicateScalar
+	sglPredicateArray
+	sglPredicateExcludedArray
 	sglPredicateList
 )
 
@@ -107,9 +114,26 @@ type sglPredicate struct {
 	shape    sglPredicateShape
 }
 
+func (parts *sglParts[T]) add(value T) {
+	const independentEntries = 2
+	switch len(*parts) {
+	case 0:
+		*parts = []T{value}
+	case 1:
+		*parts = []T{(*parts)[0], value}
+	case independentEntries:
+		next := make([]T, independentEntries+1, 2*independentEntries)
+		copy(next, *parts)
+		next[independentEntries] = value
+		*parts = next
+	default:
+		*parts = append(*parts, value)
+	}
+}
+
 func (predicate *sglPredicate) bound() int {
 	switch predicate.shape {
-	case sglPredicateScalar:
+	case sglPredicateScalar, sglPredicateArray, sglPredicateExcludedArray:
 		return 1
 	case sglPredicateList:
 		return len(predicate.values)
@@ -208,23 +232,23 @@ func sglReflectSlice(value any) []any {
 	case []string:
 		return sglBoxSlice(values)
 	case []int:
-		return sglBoxSlice(values)
+		return sglAppendIDs(make([]any, 0, len(values)), values)
 	case []int8:
 		return sglBoxSlice(values)
 	case []int16:
-		return sglBoxSlice(values)
+		return sglAppendIDs(make([]any, 0, len(values)), values)
 	case []int32:
-		return sglBoxSlice(values)
+		return sglAppendIDs(make([]any, 0, len(values)), values)
 	case []int64:
-		return sglBoxSlice(values)
+		return sglAppendIDs(make([]any, 0, len(values)), values)
 	case []uint:
-		return sglBoxSlice(values)
+		return sglAppendIDs(make([]any, 0, len(values)), values)
 	case []uint16:
-		return sglBoxSlice(values)
+		return sglAppendIDs(make([]any, 0, len(values)), values)
 	case []uint32:
-		return sglBoxSlice(values)
+		return sglAppendIDs(make([]any, 0, len(values)), values)
 	case []uint64:
-		return sglBoxSlice(values)
+		return sglAppendIDs(make([]any, 0, len(values)), values)
 	case []float32:
 		return sglBoxSlice(values)
 	case []float64:
@@ -277,7 +301,28 @@ func sglMultiValueLen(value any) int {
 	return reflected.Len()
 }
 
-func sglNewPredicate(column, operator string, value any, allowed map[string]string) (sglPredicate, error) {
+type sglListBinder func(any) (any, bool)
+
+type sglArrayArgument interface {
+	argument() any
+}
+
+func sglTextInts(value any) (any, bool) {
+	switch v := value.(type) {
+	case []int:
+		return sglArrayLiteral(v), true
+	case []int16:
+		return sglArrayLiteral(v), true
+	case []int32:
+		return sglArrayLiteral(v), true
+	case []int64:
+		return sglArrayLiteral(v), true
+	default:
+		return nil, false
+	}
+}
+
+func sglNewPredicate(column, operator string, value any, allowed map[string]string, bind ...sglListBinder) (sglPredicate, error) {
 	resolved, ok := sglResolveColumn(column, allowed)
 	if !ok {
 		return sglPredicate{}, ErrSglUnknownColumn
@@ -289,52 +334,101 @@ func sglNewPredicate(column, operator string, value any, allowed map[string]stri
 	case sglIsUnaryOperator(operator):
 		return sglPredicate{value: nil, column: resolved, operator: operator, values: nil, shape: sglPredicateBare}, nil
 	case sglIsMultiOperator(operator):
-		count := sglMultiValueLen(value)
-		if count > sglMaxBindVariables {
-			return sglPredicate{}, fmt.Errorf("sgl: column %q IN/NOT IN list of %d exceeds the limit of %d: %w", column, count, sglMaxBindVariables, ErrSglTooManyBindVariables)
+		var binder sglListBinder
+		if len(bind) > 0 {
+			binder = bind[0]
 		}
-		if count == 0 {
-			empty := sglEmptyMembership
-			if strings.EqualFold(strings.TrimSpace(operator), "NOT IN") {
-				empty = sglEmptyExclusion
-			}
-			return sglPredicate{value: nil, column: resolved, operator: empty, values: nil, shape: sglPredicateBare}, nil
-		}
-		return sglPredicate{value: nil, column: resolved, operator: operator, values: sglReflectSlice(value), shape: sglPredicateList}, nil
+		return sglListPredicate(column, resolved, operator, value, binder)
 	default:
 		return sglPredicate{value: value, column: resolved, operator: operator, values: nil, shape: sglPredicateScalar}, nil
 	}
 }
 
-func sglNewOrder(column, direction string, allowed map[string]string, distinct bool) (string, error) {
+func (bind sglListBinder) array(value any) (any, bool) {
+	if bind == nil {
+		return nil, false
+	}
+	return bind(value)
+}
+
+func sglListPredicate(column, resolved, operator string, value any, bind sglListBinder) (sglPredicate, error) {
+	count := sglMultiValueLen(value)
+	if count > sglMaxBindVariables {
+		return sglPredicate{}, fmt.Errorf("sgl: column %q IN/NOT IN list of %d exceeds the limit of %d: %w", column, count, sglMaxBindVariables, ErrSglTooManyBindVariables)
+	}
+	if count == 0 {
+		empty := sglEmptyMembership
+		if strings.EqualFold(strings.TrimSpace(operator), "NOT IN") {
+			empty = sglEmptyExclusion
+		}
+		return sglPredicate{value: nil, column: resolved, operator: empty, values: nil, shape: sglPredicateBare}, nil
+	}
+	if array, ok := bind.array(value); ok {
+		before, shape := sglArrayMembershipBefore, sglPredicateArray
+		if operator == "NOT IN" {
+			before, shape = sglArrayExclusionBefore, sglPredicateExcludedArray
+		}
+		return sglPredicate{value: array, column: resolved, operator: before, values: nil, shape: shape}, nil
+	}
+	return sglPredicate{value: nil, column: resolved, operator: operator, values: sglReflectSlice(value), shape: sglPredicateList}, nil
+}
+
+type sglOrdering struct {
+	column    string
+	direction string
+	nullOrder string
+}
+
+func (order sglOrdering) bytes() int {
+	size := len(order.column) + len(sglOrderGap) + len(order.direction)
+	if order.nullOrder != "" {
+		size += len("( IS NULL) ") + len(order.column) + len(order.nullOrder) + len(sglOrderSeparator)
+	}
+	return size
+}
+
+func (order sglOrdering) write(builder *strings.Builder) {
+	if order.nullOrder != "" {
+		builder.WriteByte('(')
+		builder.WriteString(order.column)
+		builder.WriteString(" IS NULL) ")
+		builder.WriteString(order.nullOrder)
+		builder.WriteString(sglOrderSeparator)
+	}
+	builder.WriteString(order.column)
+	builder.WriteString(sglOrderGap)
+	builder.WriteString(order.direction)
+}
+
+func sglNewOrder(column, direction string, allowed map[string]string, distinct bool) (sglOrdering, error) {
 	resolved, ok := sglResolveColumn(column, allowed)
 	if !ok {
-		return "", ErrSglUnknownColumn
+		return sglOrdering{}, ErrSglUnknownColumn
 	}
 	normalised := sglNormaliseDirection(direction)
 	if !sglAllowedDirections[normalised] {
-		return "", ErrSglUnknownDirection
+		return sglOrdering{}, ErrSglUnknownDirection
 	}
 	order, placement, placed := strings.Cut(normalised, " NULLS ")
 	if !placed {
-		return resolved + sglOrderGap + order, nil
+		return sglOrdering{column: resolved, direction: order, nullOrder: ""}, nil
 	}
 	nullsFirst := placement == "FIRST"
 	if nullsFirst == sglNullsFirstByDefault(order) {
-		return resolved + sglOrderGap + order, nil
+		return sglOrdering{column: resolved, direction: order, nullOrder: ""}, nil
 	}
 	switch {
 	case distinct && true:
-		return "", fmt.Errorf("%w: the engine cannot place NULLs %s in a SELECT DISTINCT, as the placement is not in its select list",
+		return sglOrdering{}, fmt.Errorf("%w: the engine cannot place NULLs %s in a SELECT DISTINCT, as the placement is not in its select list",
 			ErrSglUnknownDirection, strings.ToLower(placement))
 	case false:
 		nullOrder := sglOrderAscending
 		if nullsFirst {
 			nullOrder = sglOrderDescending
 		}
-		return "(" + resolved + " IS NULL) " + nullOrder + sglOrderSeparator + resolved + sglOrderGap + order, nil
+		return sglOrdering{column: resolved, direction: order, nullOrder: nullOrder}, nil
 	default:
-		return resolved + sglOrderGap + normalised, nil
+		return sglOrdering{column: resolved, direction: normalised, nullOrder: ""}, nil
 	}
 }
 
@@ -360,26 +454,31 @@ func sglFilterCount(predicates []sglPredicate) int {
 	return count
 }
 
-func sglFilter(predicates []sglPredicate, next int) (string, []any) {
-	var values []any
-	if count := sglFilterCount(predicates); count > 0 {
-		values = make([]any, 0, count)
+func sglFilterSize(predicates []sglPredicate, next int) int {
+	if len(predicates) == 0 {
+		return 0
 	}
-	return sglFilterInto(predicates, next, values)
-}
-
-func sglFilterInto(predicates []sglPredicate, next int, values []any) (string, []any) {
-	var builder strings.Builder
-	start := len(values)
-	size := 0
+	size := len(" WHERE () AND ")
 	width := len("$") + len("") + 2
 	var digits [sglIntDigits]byte
 	width += len(strconv.AppendInt(digits[:0], int64(next+sglFilterCount(predicates)-1), sglDecimalBase))
 	for index := range predicates {
 		predicate := &predicates[index]
 		size += len(predicate.column) + len(predicate.operator) + len(" AND   ()") + predicate.bound()*width
+		switch predicate.shape {
+		case sglPredicateArray:
+			size += len(sglArrayMembershipAfter)
+		case sglPredicateExcludedArray:
+			size += len(sglArrayExclusionAfter)
+		case sglPredicateScalar, sglPredicateList:
+		case sglPredicateBare:
+		}
 	}
-	builder.Grow(size)
+	return size
+}
+
+func sglWriteFilter(builder *strings.Builder, predicates []sglPredicate, next int, values []any) []any {
+	start := len(values)
 	for index := range predicates {
 		predicate := &predicates[index]
 		if index > 0 {
@@ -391,61 +490,40 @@ func sglFilterInto(predicates []sglPredicate, next int, values []any) (string, [
 		switch predicate.shape {
 		case sglPredicateScalar:
 			builder.WriteByte(' ')
-			values = append(values, sglWriteFilterValue(&builder, next+len(values)-start, predicate.value))
+			values = append(values, sglWriteFilterValue(builder, next+len(values)-start, predicate.value))
+		case sglPredicateArray, sglPredicateExcludedArray:
+			values = append(values, predicate.writeArray(builder, next+len(values)-start))
 		case sglPredicateList:
 			builder.WriteString(" (")
 			for position, value := range predicate.values {
 				if position > 0 {
 					builder.WriteString(", ")
 				}
-				values = append(values, sglWriteFilterValue(&builder, next+len(values)-start, value))
+				values = append(values, sglWriteFilterValue(builder, next+len(values)-start, value))
 			}
 			builder.WriteByte(')')
 		default:
 		}
 	}
-	return builder.String(), values
+	return values
+}
+
+func (predicate *sglPredicate) writeArray(builder *strings.Builder, next int) any {
+	sglWriteBindPlaceholder(builder, next)
+	if predicate.shape == sglPredicateArray {
+		builder.WriteString(sglArrayMembershipAfter)
+	} else {
+		builder.WriteString(sglArrayExclusionAfter)
+	}
+	if owned, ok := predicate.value.(sglArrayArgument); ok {
+		return owned.argument()
+	}
+	return predicate.value
 }
 
 func sglWriteFilterValue(builder *strings.Builder, next int, value any) any {
 	sglWriteBindPlaceholder(builder, next)
 	return value
-}
-
-func sglWhereOpen(filter string, start int, present bool) []sglEdit {
-	if filter == "" || !present {
-		return nil
-	}
-	return []sglEdit{{Text: "(", Start: start, End: start}}
-}
-
-func sglWhereClose(filter string, end int, present bool) []sglEdit {
-	if filter == "" {
-		return nil
-	}
-	prefix := " WHERE "
-	if present {
-		prefix = ") AND "
-	}
-	return []sglEdit{{Text: prefix, Start: end, End: end}, {Text: filter, Start: end, End: end}}
-}
-
-func sglOrder(orders []string, start, end int, present bool) []sglEdit {
-	if len(orders) == 0 {
-		return nil
-	}
-	prefix, at := " ORDER BY ", start
-	if present {
-		prefix, at = ", ", end
-	}
-	return []sglEdit{{Text: prefix, Start: at, End: at}, {Text: strings.Join(orders, ", "), Start: at, End: at}}
-}
-
-func sglPagination(limit, offset, next int) (string, []any) {
-	if limit <= 0 && offset <= 0 {
-		return "", nil
-	}
-	return sglPaginationInto(limit, offset, next, make([]any, 0, sglPaginationCount(limit, offset)))
 }
 
 func sglPaginationCount(limit, offset int) int {
@@ -459,18 +537,20 @@ func sglPaginationCount(limit, offset int) int {
 	return count
 }
 
-func sglPaginationInto(limit, offset, next int, values []any) (string, []any) {
+func sglPaginationSize(limit, offset int) int {
 	if limit <= 0 && offset <= 0 {
-		return "", values
+		return 0
 	}
-	var builder strings.Builder
 	clause := len(" ") + len("$") + len("") + sglIntDigits
-	builder.Grow(len(sglLimitBefore) + len(sglLimitAfter) + len(sglOffsetBefore) + len(sglOffsetAfter) + len(sglUnboundedLimit) + 2*clause)
+	return len(sglLimitBefore) + len(sglLimitAfter) + len(sglOffsetBefore) + len(sglOffsetAfter) + len(sglUnboundedLimit) + 2*clause
+}
+
+func sglWritePagination(builder *strings.Builder, limit, offset, next int, values []any) []any {
 	start := len(values)
 	write := func(before, after string, value int) {
 		builder.WriteByte(' ')
 		builder.WriteString(before)
-		sglWriteBindPlaceholder(&builder, next+len(values)-start)
+		sglWriteBindPlaceholder(builder, next+len(values)-start)
 		builder.WriteString(after)
 		values = append(values, value)
 	}
@@ -492,38 +572,61 @@ func sglPaginationInto(limit, offset, next int, values []any) (string, []any) {
 	}
 	writeLimit()
 	writeOffset()
-	return builder.String(), values
+	return values
 }
 
-func sglAt(text string, at int) []sglEdit {
-	if text == "" {
-		return nil
+func (statement *sglStatement) whereOpen(at int, predicates []sglPredicate) {
+	if len(predicates) > 0 {
+		statement.replace(at, at, "(")
 	}
-	return []sglEdit{{Text: text, Start: at, End: at}}
 }
 
-func sglIsFloat(value reflect.Value) bool {
-	if !value.IsValid() {
-		return false
+func (statement *sglStatement) whereClose(at int, present bool, predicates []sglPredicate, next int, values []any) []any {
+	if len(predicates) == 0 {
+		return values
 	}
-	kind := value.Kind()
-	return kind == reflect.Float32 || kind == reflect.Float64
+	prefix := " WHERE "
+	if present {
+		prefix = ") AND "
+	}
+	statement.replace(at, at, prefix)
+	return sglWriteFilter(&statement.builder, predicates, next, values)
 }
 
-func sglFilterFloat(value any) (reflect.Value, any) {
-	current := reflect.ValueOf(value)
-	for depth := 0; current.IsValid() && depth < sglFilterFloatDepth; depth++ {
-		pointer := current.Kind() == reflect.Pointer || current.Kind() == reflect.Interface
-		if pointer && current.IsNil() {
-			return reflect.Value{}, nil
-		}
-		if _, ok := reflect.TypeAssert[driver.Valuer](current); ok {
-			return reflect.Value{}, value
-		}
-		if !pointer {
-			break
-		}
-		current = current.Elem()
+func sglOrderSize(orders []sglOrdering) int {
+	if len(orders) == 0 {
+		return 0
 	}
-	return current, value
+	size := len(" ORDER BY ")
+	for _, order := range orders {
+		size += order.bytes() + len(sglOrderSeparator)
+	}
+	return size
+}
+
+func (statement *sglStatement) order(start, end int, extend bool, orders []sglOrdering) {
+	if len(orders) == 0 {
+		return
+	}
+	prefix, at := " ORDER BY ", start
+	if extend {
+		prefix, at = ", ", end
+	} else if start != end {
+		prefix = "ORDER BY "
+	}
+	statement.replace(at, end, prefix)
+	for i, order := range orders {
+		if i > 0 {
+			statement.builder.WriteString(sglOrderSeparator)
+		}
+		order.write(&statement.builder)
+	}
+}
+
+func (statement *sglStatement) paginate(at, limit, offset, next int, values []any) []any {
+	if limit <= 0 && offset <= 0 {
+		return values
+	}
+	statement.copyTo(at)
+	return sglWritePagination(&statement.builder, limit, offset, next, values)
 }

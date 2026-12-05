@@ -39,7 +39,7 @@ const (
 
 // parseCondition validates and records a clause's condition expression.
 //
-// The condition must contain exactly one complete expression; empty or malformed
+// The condition must contain exactly one complete expression, and empty or malformed
 // conditions produce syntax errors.
 //
 // Takes analysis (*ast.RawQueryAnalysis) which owns the clause.

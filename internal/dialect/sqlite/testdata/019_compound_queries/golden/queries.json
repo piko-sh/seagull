@@ -55,6 +55,13 @@
         "Kind": "none",
         "Name": "department",
         "Number": 1,
+        "Origin": {
+          "Column": "department",
+          "Table": {
+            "Name": "employees",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -74,6 +81,9 @@
     ],
     "ReadOnly": true,
     "ResultShape": {
+      "Compound": true
+    },
+    "RowShape": {
       "Compound": true
     },
     "SQL": "-- sgl.query(name: ListAllWorkers, command: many)\nSELECT id, name, department AS org, salary AS pay FROM employees WHERE department = ?\nUNION ALL\nSELECT id, name, agency AS org, rate AS pay FROM contractors WHERE agency = ?",
@@ -102,6 +112,9 @@
       "Named": [
         0
       ]
+    },
+    "RowShape": {
+      "Compound": true
     },
     "SQL": "-- sgl.query(name: ListUniqueWorkerNames, command: many)\nSELECT name FROM employees\nUNION\nSELECT name FROM contractors\nORDER BY name",
     "Template": "SELECT name FROM employees\\nUNION\\nSELECT name FROM contractors\\nORDER BY name"

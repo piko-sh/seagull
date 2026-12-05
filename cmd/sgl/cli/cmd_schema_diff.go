@@ -52,7 +52,7 @@ func (inv *invocation) runSchemaDiff(ctx context.Context, arguments []string) in
 		return inv.fail(err)
 	}
 	defer func() { _ = opened.Close() }()
-	if !hasIntrospection(opened.dialect.Info().Family) {
+	if !hasIntrospection(opened.info.Family) {
 		return inv.fail(usageError("dialect %s cannot be introspected, so it cannot be compared", opened.configured.Dialect))
 	}
 
@@ -81,7 +81,7 @@ func (inv *invocation) runSchemaDiff(ctx context.Context, arguments []string) in
 // Returns *dialect.Catalogue which the migrations describe.
 // Returns error when the migrations cannot be replayed.
 func (inv *invocation) migrationCatalogue(ctx context.Context, opened *connection) (*dialect.Catalogue, error) {
-	replayed, err := inv.openSession(ctx, opened.loaded, opened.configured, sessionOptions{observer: nil, schemaDSN: "", migrationsOnly: true})
+	replayed, err := inv.openSession(ctx, opened.loaded, opened.configured, sessionOptions{schemaDSN: "", migrationsOnly: true})
 	if err != nil {
 		return nil, err
 	}
@@ -105,7 +105,7 @@ func (inv *invocation) migrationCatalogue(ctx context.Context, opened *connectio
 // Returns error which is the context's cause when the run was cancelled, or a database
 // error, with the connection string redacted, when the database cannot be introspected.
 func (inv *invocation) liveCatalogue(ctx context.Context, opened *connection) (*dialect.Catalogue, error) {
-	catalogue, diagnostics, err := introspector(opened.database, opened.dialect).BuildCatalogue(ctx)
+	catalogue, diagnostics, err := introspector(opened.database, opened.dialect, opened.info.Family).BuildCatalogue(ctx)
 	if err != nil && ctx.Err() != nil {
 		return nil, context.Cause(ctx)
 	}
@@ -123,7 +123,7 @@ func (inv *invocation) liveCatalogue(ctx context.Context, opened *connection) (*
 //
 // Returns []string which holds their names in lower case.
 func (c *connection) bookkeepingTables() []string {
-	return bookkeepingTables(c.configured, new(c.dialect.Info()), c.backends)
+	return bookkeepingTables(c.configured, c.info, c.backends)
 }
 
 // diffSchemas lists how a live schema differs from the expected one.

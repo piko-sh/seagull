@@ -14,7 +14,7 @@ Use the root package, `seagull.sh/seagull`, when your build tool needs to choose
 
 ## Create a generator command
 
-Save this as `cmd/generate/main.go` in a Go module that depends on Seagull. It targets SQLite; select the dialect that matches your SQL when adapting it.
+Save this as `cmd/generate/main.go` in a Go module that depends on Seagull. It targets SQLite, so select the dialect that matches your SQL when adapting it.
 
 <!-- example: generate -->
 ```go
@@ -46,8 +46,12 @@ func generate(ctx context.Context, directory, output string) error {
 		return err
 	}
 	result, err := generator.Generate(ctx, seagull.Input{
-		Migrations: os.DirFS(directory), Package: "store",
-		MigrationDir: "db/migrations", QueryDir: "db/queries",
+		AnalysisInput: seagull.AnalysisInput{
+			Migrations: os.DirFS(directory),
+			MigrationDir: "db/migrations",
+			QueryDir: "db/queries",
+		},
+		Package: "store",
 	})
 	if err != nil {
 		return fmt.Errorf("generating: %w", err)
@@ -67,18 +71,18 @@ func generate(ctx context.Context, directory, output string) error {
 }
 ```
 
-`Generate` reads the SQL without opening a database. An operational error stops the run; SQL problems arrive in `result.Diagnostics`. The command prints those diagnostics and checks `result.Err()` before writing. A run reports at most 10,000 diagnostics and summarises the rest in one Q066 at the highest severity among them, so `result.Err()` still fails when an error was left out; `seagull.WithMaxDiagnostics` changes the cap. A panic in the dialect or the emitter is recovered too: it comes back as a Q070 diagnostic or an error matching `seagull.ErrPanic`, and its stack is logged once at warning level.
+`Generate` reads the SQL without opening a database. An operational error stops the run, while SQL problems arrive in `result.Diagnostics`. The command prints those diagnostics and checks `result.Err()` before writing. A run reports at most 10,000 diagnostics and summarises the rest in one Q066 at the highest severity among them, so `result.Err()` still fails when an error was left out. Use `seagull.WithMaxDiagnostics` to change the cap. A panic in the dialect or the emitter is recovered too. It comes back as a Q070 diagnostic or an error matching `seagull.ErrPanic`, and its stack is logged once at warning level.
 
 ## Run and review the output
 
-From your project root:
+Run the command from your project root.
 
 ```sh
 go run ./cmd/generate -project . -out internal/store
 go test ./...
 ```
 
-Review the generated API and compile its callers. The library's default `database/sql` emitter writes `prepared.go`; pass `seagull.WithEmitter(emit_driver_databasesql.New(emit_driver_databasesql.WithPrepared(false)))` if you need the CLI's default instead.
+Review the generated API and compile its callers. The library's default `database/sql` emitter writes `prepared.go`. Pass `seagull.WithEmitter(emit_driver_databasesql.New(emit_driver_databasesql.WithPrepared(false)))` if you need the CLI's default instead.
 
 Use a dedicated output directory. `WriteFiles` replaces existing files with the same names and prunes stale files bearing its generated header. A hand-written file with a colliding name can be overwritten.
 

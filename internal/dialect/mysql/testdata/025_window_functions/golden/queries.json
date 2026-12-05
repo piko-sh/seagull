@@ -7,6 +7,12 @@
     "OutputColumns": [
       {
         "Name": "player_name",
+        "Origin": {
+          "Column": "player_name",
+          "Table": {
+            "Name": "scores"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "varchar",
@@ -18,6 +24,12 @@
       },
       {
         "Name": "game",
+        "Origin": {
+          "Column": "game",
+          "Table": {
+            "Name": "scores"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "varchar",
@@ -29,6 +41,12 @@
       },
       {
         "Name": "score",
+        "Origin": {
+          "Column": "score",
+          "Table": {
+            "Name": "scores"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int",
@@ -56,6 +74,9 @@
       }
     ],
     "ReadOnly": true,
+    "RowShape": {
+      "ItemsShapeRows": true
+    },
     "SQL": "-- sgl.query(name: RankedScores, command: many)\nSELECT\n    player_name,\n    game,\n    score,\n    ROW_NUMBER() OVER (PARTITION BY game ORDER BY score DESC) AS rank_num,\n    RANK() OVER (PARTITION BY game ORDER BY score DESC) AS rank_pos\nFROM scores;",
     "Template": "SELECT\\n    ⟨c0:player_name⟩,\\n    ⟨c1:game⟩,\\n    ⟨c2:score⟩,\\n    ⟨c3 aliased:ROW_NUMBER() OVER (PARTITION BY game ORDER BY score DESC)⟩ AS rank_num,\\n    ⟨c4 aliased:RANK() OVER (PARTITION BY game ORDER BY score DESC)⟩ AS rank_pos\\nFROM scores;"
   }

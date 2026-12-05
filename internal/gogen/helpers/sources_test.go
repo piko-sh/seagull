@@ -25,6 +25,8 @@ import (
 	"testing"
 	"testing/fstest"
 
+	"seagull.sh/seagull/internal/gomodel"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -110,4 +112,38 @@ func TestPreparedSourcesNameTheSourceThatFailedToLoad(t *testing.T) {
 			}
 		})
 	}
+}
+
+type registryVocabulary struct {
+	prefixVocabulary
+	registry *Registry
+}
+
+func (v registryVocabulary) HelperRegistry() *Registry { return v.registry }
+
+func TestReachableSourcesCrossFilesAndKeepTheMethodSetOfReturnedTypes(t *testing.T) {
+	t.Parallel()
+	files := fstest.MapFS{
+		"one.go":   &fstest.MapFile{Data: []byte("package source\nfunc Entry() hidden {return shared()}\nfunc unused() {unreachable()}\n")},
+		"two.go":   &fstest.MapFile{Data: []byte("package source\nimport \"net/url\"\ntype hidden struct{}\nfunc (hidden) String() string { return text() }\nfunc shared() hidden{return hidden{}}\nfunc text() string{return \"ok\"}\nfunc unreachable(){_ = url.Values{}}\n")},
+		"three.go": &fstest.MapFile{Data: []byte("package source\nfunc dead(){dead()}\n")},
+	}
+	sources := NewSources(files, ".")
+	registry := &Registry{}
+	vocab := registryVocabulary{registry: registry}
+	slots := make([]gomodel.GeneratedFile, 0, len(files))
+	for _, name := range []string{"one.go", "two.go", "three.go"} {
+		slot, err := sources.File(name, name, vocab, &Data{Package: "store"})
+		require.NoError(t, err)
+		slots = append(slots, slot)
+	}
+	output, err := registry.Render(slots, nil)
+	require.NoError(t, err)
+	require.Len(t, output, 2)
+	require.Contains(t, string(output[0].Content), "func Entry() hidden")
+	require.NotContains(t, string(output[0].Content), "unused")
+	require.Contains(t, string(output[1].Content), "func (hidden) String()")
+	require.Contains(t, string(output[1].Content), "func text()")
+	require.NotContains(t, string(output[1].Content), "net/url")
+	require.NotContains(t, string(output[1].Content), "unreachable")
 }

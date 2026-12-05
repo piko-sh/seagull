@@ -29,8 +29,8 @@ import (
 	"strings"
 
 	"seagull.sh/seagull/internal/dialect"
+	"seagull.sh/seagull/internal/gomodel"
 	"seagull.sh/seagull/internal/sqllex"
-	"seagull.sh/seagull/internal/sqlmodel"
 )
 
 const (
@@ -41,7 +41,7 @@ const (
 	contextType = "Context"
 )
 
-// queryMethod is one method of the generated package that runs a query: an exported
+// queryMethod is one method of the generated package that runs a query, an exported
 // method whose first parameter is a context.Context.
 type queryMethod struct {
 	// declaration is the method's declaration.
@@ -86,6 +86,9 @@ func (checked *checkedPackage) fieldUses() (selected, keyed map[*types.Var]int) 
 	for _, selection := range checked.info.Selections {
 		if field, ok := selection.Obj().(*types.Var); ok && selection.Kind() == types.FieldVal {
 			selected[field]++
+			if field != field.Origin() && hasReceiverTypeParameter(selection.Recv()) {
+				selected[field.Origin()]++
+			}
 		}
 	}
 	keyed = make(map[*types.Var]int)
@@ -95,6 +98,25 @@ func (checked *checkedPackage) fieldUses() (selected, keyed map[*types.Var]int) 
 		}
 	}
 	return selected, keyed
+}
+
+// hasReceiverTypeParameter reports whether a field selection uses a receiver
+// parameterized by a type variable, as in a method declared on Null[T].
+//
+// Takes receiver (types.Type) which is the type of the selector operand.
+//
+// Returns bool which is true for a named receiver with a type parameter argument.
+func hasReceiverTypeParameter(receiver types.Type) bool {
+	named, ok := types.Unalias(dereference(receiver)).(*types.Named)
+	if !ok {
+		return false
+	}
+	for argument := range named.TypeArgs().Types() {
+		if _, ok := types.Unalias(argument).(*types.TypeParam); ok {
+			return true
+		}
+	}
+	return false
 }
 
 // unboundParameters reports each query method argument the method never uses, and each
@@ -135,7 +157,7 @@ func (checked *checkedPackage) unboundParameter(method queryMethod, parameter *t
 		return problems
 	}
 	for field := range structure.Fields() {
-		if selected[field] == 0 {
+		if selected[field] == 0 && selected[field.Origin()] == 0 {
 			problems = append(problems, fmt.Sprintf("%s: %s never reads %s.%s", where, method.function.Name(), named.Obj().Name(), field.Name()))
 		}
 	}
@@ -166,9 +188,9 @@ func (checked *checkedPackage) usedWhole(node ast.Node, object types.Object) boo
 	return whole
 }
 
-// filledWhole collects the fields a package fills as a whole value: taken by address, as
-// a scan target is, or assigned whole, so a decoder or the driver fills the fields of
-// their struct type.
+// filledWhole collects the fields a package fills as a whole value, either taken by
+// address, as a scan target is, or assigned whole, so a decoder or the driver fills the
+// fields of their struct type.
 //
 // Returns map[*types.Var]bool which holds the fields.
 func (checked *checkedPackage) filledWhole() map[*types.Var]bool {
@@ -292,8 +314,8 @@ func bindingProblems(checked *checkedPackage) []string {
 	return checked.unboundParameters()
 }
 
-// rowProblems reports each field of a row type a query method returns that nothing fills:
-// neither a selection, such as a scan target, nor a composite literal sets it.
+// rowProblems reports each field of a row type a query method returns that nothing fills,
+// so that neither a selection, such as a scan target, nor a composite literal sets it.
 //
 // Takes checked (*checkedPackage) which is the package, or nil.
 //
@@ -436,7 +458,7 @@ func describeSigil(sigil dialect.PlaceholderSigil) string {
 	return sigil.Render(1, "name", "Type")
 }
 
-// fileNameProblem says why Go would treat a generated file's name specially: a leading
+// fileNameProblem says why Go would treat a generated file's name specially. A leading
 // underscore or dot makes Go ignore it, a _test suffix makes it a test, and a final
 // operating system or architecture element makes it a build constraint.
 //
@@ -468,12 +490,12 @@ func fileNameProblem(name string) string {
 // firstDifference describes the first way two generations differ, or returns nothing when
 // they are the same.
 //
-// Takes first ([]sqlmodel.GeneratedFile) which is one generation.
-// Takes second ([]sqlmodel.GeneratedFile) which is the other.
+// Takes first ([]gomodel.GeneratedFile) which is one generation.
+// Takes second ([]gomodel.GeneratedFile) which is the other.
 //
 // Returns string which describes the difference, or nothing.
-func firstDifference(first, second []sqlmodel.GeneratedFile) string {
-	names := func(files []sqlmodel.GeneratedFile) []string {
+func firstDifference(first, second []gomodel.GeneratedFile) string {
+	names := func(files []gomodel.GeneratedFile) []string {
 		listed := make([]string, 0, len(files))
 		for _, file := range files {
 			listed = append(listed, file.Name)

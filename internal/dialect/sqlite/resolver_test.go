@@ -202,8 +202,6 @@ func TestResolveFunctionCallTypesValueFunctionsFromTheirArguments(t *testing.T) 
 	}{
 		{name: "lag takes its value's type", function: "lag", argumentTypes: []sqlmodel.SQLType{textType}, want: textType},
 		{name: "lead with an offset and default", function: "lead", argumentTypes: []sqlmodel.SQLType{integerType, integerType, integerType}, want: integerType},
-		{name: "first_value", function: "first_value", argumentTypes: []sqlmodel.SQLType{textType}, want: textType},
-		{name: "last_value", function: "last_value", argumentTypes: []sqlmodel.SQLType{integerType}, want: integerType},
 		{name: "nth_value", function: "nth_value", argumentTypes: []sqlmodel.SQLType{textType, integerType}, want: textType},
 		{name: "iif takes its branches' type", function: "iif", argumentTypes: []sqlmodel.SQLType{integerType, textType, textType}, want: textType},
 		{name: "iif skips an untyped branch", function: "iif", argumentTypes: []sqlmodel.SQLType{integerType, unknownType, textType}, want: textType},
@@ -318,6 +316,37 @@ func TestResolveFunctionCallReturnsWhatStoppedItAsAnError(t *testing.T) {
 				assert.Equal(t, "WARN", record["level"])
 				assert.Equal(t, "sqlite: resolve function call", record["operation"])
 				assert.Contains(t, record["stack"], "seagull.sh/seagull/internal/dialect/sqlite.")
+			}
+		})
+	}
+}
+
+func TestSpecTypesFromArgumentAsTheRemovedResolverDid(t *testing.T) {
+	t.Parallel()
+
+	functions := New().BuiltinFunctions().Functions
+	testCases := []struct {
+		name      string
+		aggregate bool
+	}{
+		{name: "first_value", aggregate: false},
+		{name: "last_value", aggregate: false},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			signatures := functions[testCase.name]
+			require.NotEmpty(t, signatures)
+			for _, signature := range signatures {
+				require.Equal(t, 1, signature.ReturnTypeFromArgument)
+				require.Equal(t, sqlmodel.FunctionNullableCalledOnNull, signature.NullableBehaviour)
+				require.Zero(t, signature.NullingArgument)
+				require.Zero(t, signature.NullUnlessLiteral)
+				require.Zero(t, signature.NullOnNonNumeric)
+				require.Equal(t, testCase.aggregate, signature.IsAggregate)
+				require.False(t, signature.ReturnsSet)
+				require.Equal(t, sqlmodel.DataAccessReadOnly, signature.DataAccess)
 			}
 		})
 	}

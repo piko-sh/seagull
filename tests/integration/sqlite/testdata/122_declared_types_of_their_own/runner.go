@@ -31,18 +31,6 @@ import (
 	"case_runner/db"
 )
 
-const schema = `CREATE TABLE things (
-  id INTEGER PRIMARY KEY,
-  external_id UUID NOT NULL,
-  other_id UUID,
-  starts_at TIME,
-  zoned TIMESTAMPTZ,
-  span INTERVAL,
-  raw BYTEA,
-  price MONEY NOT NULL,
-  label TEXT
-);`
-
 type results map[string]any
 
 func (r results) record(name string, read func() (any, error)) {
@@ -64,7 +52,7 @@ func main() {
 	conn.SetMaxOpenConns(1)
 
 	ctx := context.Background()
-	if _, err := conn.ExecContext(ctx, schema); err != nil {
+	if err := applyCaseMigrations(ctx, conn); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}

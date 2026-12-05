@@ -8,9 +8,16 @@
       {
         "Name": "id",
         "Nullable": true,
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "open_tasks",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "integer",
-          "EngineName": "bigint",
+          "EngineName": "integer",
           "Width": 64
         },
         "SourceColumn": "id",
@@ -20,6 +27,13 @@
       {
         "Name": "title",
         "Nullable": true,
+        "Origin": {
+          "Column": "title",
+          "Table": {
+            "Name": "open_tasks",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -31,9 +45,16 @@
       {
         "Name": "shout",
         "Nullable": true,
+        "Origin": {
+          "Column": "shout",
+          "Table": {
+            "Name": "open_tasks",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
-          "Category": "text",
-          "EngineName": "text"
+          "Category": "binary",
+          "EngineName": "blob"
         },
         "SourceColumn": "shout",
         "SourceQualifier": "open_tasks",

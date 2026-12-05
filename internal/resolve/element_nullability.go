@@ -31,8 +31,8 @@ import (
 // overrides and the preset determine the default. Elements already known to be nullable
 // remain nullable.
 type ElementNullability struct {
-	// holds reports whether the engine can hold NULL among the elements or values of a type;
-	// nil for an engine whose types say where NULL can be.
+	// holds reports whether the engine can hold NULL among the elements or values of a type.
+	// It is nil for an engine whose types say where NULL can be.
 	holds func(sqlmodel.SQLType) bool
 
 	// typeChoices holds what the type overrides declare for their types' elements.
@@ -46,7 +46,7 @@ type ElementNullability struct {
 //
 // Takes holds (func(sqlmodel.SQLType) bool) which reports whether the engine can hold
 // NULL among a type's elements or values, or is nil for an engine whose types say so.
-// Takes nonNull (bool) which is the preset's choice: true declares elements non-null.
+// Takes nonNull (bool) which is the preset's choice. True declares elements non-null.
 // Takes typeChoices ([]ElementTypeChoice) which hold the type overrides' choices.
 //
 // Returns *ElementNullability which applies them.
@@ -56,7 +56,7 @@ func NewElementNullability(holds func(sqlmodel.SQLType) bool, nonNull bool, type
 
 // DeclaredOnly returns the element nullability of values whose elements are plain unless
 // the value itself declares them nullable, as the parameters of a driver that cannot bind
-// a NULL element take it: the preset's choice and the type overrides' give way to
+// a NULL element take it. The preset's choice and the type overrides' give way to
 // non-null elements.
 //
 // Returns *ElementNullability which applies it, or nil for a nil receiver.
@@ -68,8 +68,8 @@ func (e *ElementNullability) DeclaredOnly() *ElementNullability {
 }
 
 // Apply returns sqlType with each element and map value the engine can hold NULL in
-// marked nullable, unless declared non-null, at every depth: in nested arrays, in the
-// values of maps and in the fields of structs.
+// marked nullable, unless declared non-null, at every depth, which covers nested arrays,
+// the values of maps and the fields of structs.
 //
 // Map keys, which hold no NULL, are left alone. The type given is not changed.
 //
@@ -88,7 +88,7 @@ func (e *ElementNullability) Apply(sqlType sqlmodel.SQLType, column *bool) sqlmo
 //
 // Takes sqlType (sqlmodel.SQLType) which is the type at this level, a copy.
 // Takes column (*bool) which is the column's own choice, or nil.
-// Takes depth (int) which is the level's depth, the column's own type at zero; a type
+// Takes depth (int) which is the level's depth, the column's own type at zero. A type
 // nested sqlmodel.MaxTypeDepth or more levels deep is left as it is.
 //
 // Returns sqlmodel.SQLType which is the marked type.
@@ -117,7 +117,7 @@ func (e *ElementNullability) mark(sqlType sqlmodel.SQLType, column *bool, depth 
 	return sqlType
 }
 
-// declaredNonNull reports whether a type's elements are declared non-null: by the column,
+// declaredNonNull reports whether a type's elements are declared non-null by the column,
 // or else by the last type override of the type, or else by the preset.
 //
 // Takes sqlType (sqlmodel.SQLType) which is the array, list or map type.
@@ -147,15 +147,16 @@ type ElementTypeChoice struct {
 	NonNull bool
 }
 
-// sameElementsType reports whether a type override's type is a value's type: the same
-// category and engine name, ignoring case, at every level of their elements and keys.
+// sameElementsType reports whether a type override's type is a value's type, which means
+// the same category and engine name, ignoring case, at every level of their elements and
+// keys.
 //
 // An array is matched by its elements alone, since the name of an array type differs with
 // how it was written, int4[] or integer[].
 //
 // Takes declared (*sqlmodel.SQLType) which is the override's type at this level.
 // Takes value (*sqlmodel.SQLType) which is the value's type at this level.
-// Takes depth (int) which is the level's depth; types that agree for
+// Takes depth (int) which is the level's depth. Types that agree for
 // sqlmodel.MaxTypeDepth levels are not the same past them.
 //
 // Returns bool which is true when they are the same type.

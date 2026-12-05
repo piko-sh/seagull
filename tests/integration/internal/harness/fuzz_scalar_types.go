@@ -21,6 +21,7 @@ package harness
 import (
 	"strings"
 
+	"seagull.sh/seagull/internal/testkit/engineprofile"
 	"seagull.sh/seagull/sdk/dialect"
 )
 
@@ -34,14 +35,18 @@ const (
 
 // fuzzScalarTypes maps each engine's text and binary type names to their categories.
 var fuzzScalarTypes = map[string]map[string]dialect.SQLTypeCategory{
-	enginePostgres:    {fuzzTextTypeName: dialect.TypeCategoryText, "bytea": dialect.TypeCategoryBinary},
-	engineCockroachDB: {fuzzTextTypeName: dialect.TypeCategoryText, "string": dialect.TypeCategoryText, "bytea": dialect.TypeCategoryBinary, "bytes": dialect.TypeCategoryBinary},
-	engineTimescaleDB: {fuzzTextTypeName: dialect.TypeCategoryText, "bytea": dialect.TypeCategoryBinary},
-	engineSQLite:      {fuzzTextTypeName: dialect.TypeCategoryText, fuzzBlobTypeName: dialect.TypeCategoryBinary},
-	engineDuckDB:      {"varchar": dialect.TypeCategoryText, fuzzBlobTypeName: dialect.TypeCategoryBinary},
-	engineMySQL:       {fuzzTextTypeName: dialect.TypeCategoryText, "varbinary": dialect.TypeCategoryBinary, "binary": dialect.TypeCategoryBinary, fuzzBlobTypeName: dialect.TypeCategoryBinary},
-	engineMariaDB:     {fuzzTextTypeName: dialect.TypeCategoryText, "varbinary": dialect.TypeCategoryBinary, "binary": dialect.TypeCategoryBinary, fuzzBlobTypeName: dialect.TypeCategoryBinary},
-	engineClickHouse:  {"string": dialect.TypeCategoryText},
+	engineprofile.Postgres:    {fuzzTextTypeName: dialect.TypeCategoryText, "bytea": dialect.TypeCategoryBinary},
+	engineprofile.CockroachDB: {fuzzTextTypeName: dialect.TypeCategoryText, "string": dialect.TypeCategoryText, "bytea": dialect.TypeCategoryBinary, "bytes": dialect.TypeCategoryBinary},
+	engineprofile.TimescaleDB: {fuzzTextTypeName: dialect.TypeCategoryText, "bytea": dialect.TypeCategoryBinary},
+	engineprofile.SQLite:      {fuzzTextTypeName: dialect.TypeCategoryText, fuzzBlobTypeName: dialect.TypeCategoryBinary},
+	engineprofile.DuckDB:      {"varchar": dialect.TypeCategoryText, fuzzBlobTypeName: dialect.TypeCategoryBinary},
+	engineprofile.MySQL: {
+		fuzzTextTypeName: dialect.TypeCategoryText, "varbinary": dialect.TypeCategoryBinary, "binary": dialect.TypeCategoryBinary, fuzzBlobTypeName: dialect.TypeCategoryBinary,
+	},
+	engineprofile.MariaDB: {
+		fuzzTextTypeName: dialect.TypeCategoryText, "varbinary": dialect.TypeCategoryBinary, "binary": dialect.TypeCategoryBinary, fuzzBlobTypeName: dialect.TypeCategoryBinary,
+	},
+	engineprofile.ClickHouse: {"string": dialect.TypeCategoryText},
 }
 
 // fuzzScalarType recognises the explicit text and binary types used by value models.
@@ -53,7 +58,7 @@ var fuzzScalarTypes = map[string]map[string]dialect.SQLTypeCategory{
 // Returns bool which rejects unknown names instead of guessing a category.
 func fuzzScalarType(engine, name string) (ReportedType, bool) {
 	normal := strings.ToLower(strings.TrimSpace(name))
-	if engine == engineClickHouse && strings.HasPrefix(normal, "nullable(") {
+	if engine == engineprofile.ClickHouse && strings.HasPrefix(normal, "nullable(") {
 		normal = strings.TrimSuffix(strings.TrimPrefix(normal, "nullable("), ")")
 	}
 	category, ok := fuzzScalarTypes[engine][normal]
@@ -72,7 +77,7 @@ func fuzzScalarType(engine, name string) (ReportedType, bool) {
 // Returns dialect.SQLTypeCategory which identifies the admitted native family.
 // Returns bool which rejects unknown metadata spellings.
 func fuzzExtendedScalarType(engine, normal string) (dialect.SQLTypeCategory, bool) {
-	if isPostgresFamily(engine) {
+	if engineprofile.InFamily(engine, engineprofile.Postgres) {
 		switch normal {
 		case "varchar", "character varying", "char", "character", "bpchar", "name":
 			return dialect.TypeCategoryText, true
@@ -80,7 +85,7 @@ func fuzzExtendedScalarType(engine, normal string) (dialect.SQLTypeCategory, boo
 			return dialect.TypeCategoryArray, true
 		}
 	}
-	if engine == engineMySQL || engine == engineMariaDB {
+	if engine == engineprofile.MySQL || engine == engineprofile.MariaDB {
 		switch normal {
 		case "char", "varchar", "tinytext", "mediumtext", "longtext":
 			return dialect.TypeCategoryText, true
@@ -88,7 +93,7 @@ func fuzzExtendedScalarType(engine, normal string) (dialect.SQLTypeCategory, boo
 			return dialect.TypeCategoryBinary, true
 		}
 	}
-	if engine == engineSQLite {
+	if engine == engineprofile.SQLite {
 		return dialect.TypeCategoryUnknown, false
 	}
 	return fuzzCommonScalarType(normal)

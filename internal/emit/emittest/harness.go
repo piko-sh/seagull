@@ -82,6 +82,7 @@ var (
 	// stubImports rewrites the stand-ins' import paths, which compile in this module, to the
 	// paths of the modules they stand in for.
 	stubImports = strings.NewReplacer(
+		`"`+stubsPackage+pgxStub+`/pgtype"`, `"`+pgxModule+`/pgtype"`,
 		`"`+stubsPackage+pgxStub+`/pgconn"`, `"`+pgxModule+`/pgconn"`,
 		`"`+stubsPackage+pgxStub+`"`, `"`+pgxModule+`"`,
 		`"`+stubsPackage+clickHouseStub+`/lib/driver"`, `"`+clickHouseModule+`/lib/driver"`,
@@ -98,7 +99,7 @@ var (
 // runtime cases, and examines the statements the stand-in received.
 //
 // Source is one Go file, compiled into the program's package main whatever package clause
-// it carries, that declares:
+// it carries, that declares the following types and functions.
 //
 //	type Statement struct {
 //		SQL       string
@@ -109,8 +110,8 @@ var (
 //	func Take() []Statement
 //
 // Connect returns the connection the generated package's New takes. Take returns the
-// statements the stand-in received since it was last called, in order, and forgets them;
-// each argument is as the generated code passed it, a named one as a sql.NamedArg or a
+// statements the stand-in received since it was last called, in order, and forgets them.
+// Each argument is as the generated code passed it, a named one as a sql.NamedArg or a
 // driver.NamedValue. The stand-in answers every query with no rows.
 type Harness struct {
 	// Modules supplies stand-in module files for imports outside the standard library.
@@ -138,17 +139,23 @@ func (harness *Harness) mainSource() string {
 // DatabaseSQL returns a harness for code generated against database/sql.
 //
 // Its driver records statements and arguments as passed. A DuckDB stand-in prevents batch
-// methods from opening an appender on the recorder, so their SQL is recorded.
+// methods from opening an appender on the recorder, so their SQL is recorded. The
+// ClickHouse stand-in supplies the document type used for JSON results.
 //
-// Returns *Harness which provides the DuckDB module's stand-in.
+// Returns *Harness which provides the ClickHouse and DuckDB stand-ins.
 func DatabaseSQL() *Harness {
-	return &Harness{Modules: map[string]fs.FS{duckDBModule: stubModule(duckDBStub)}, Name: "database/sql", Source: databaseSQLRecorder}
+	return &Harness{
+		Modules: map[string]fs.FS{duckDBModule: stubModule(duckDBStub), clickHouseModule: stubModule(clickHouseStub)},
+		Name:    "database/sql",
+		Source:  stubImports.Replace(databaseSQLRecorder),
+	}
 }
 
-// Pgx returns the harness for code written against pgx: a connection that records every
-// statement and its arguments, each statement of a batch, and each row CopyFrom sends as
-// the INSERT the row stands for, with a stand-in for the pgx module that declares only
-// what generated code uses.
+// Pgx returns the harness for code written against pgx.
+//
+// The harness is a connection that records every statement and its arguments, each
+// statement of a batch, and each row CopyFrom sends as the INSERT the row stands for,
+// with a stand-in for the pgx module that declares only what generated code uses.
 //
 // Returns *Harness which provides the pgx module's stand-in.
 func Pgx() *Harness {

@@ -476,7 +476,6 @@ func followValue(value reflect.Value) reflect.Value {
 			}
 			inner := value.Field(0)
 			if !inner.CanAddr() {
-
 				copied := reflect.New(inner.Type()).Elem()
 				copied.Set(inner)
 				inner = copied

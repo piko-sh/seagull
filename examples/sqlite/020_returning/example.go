@@ -41,7 +41,7 @@ import (
 func run(ctx context.Context, database *sql.DB, output io.Writer) error {
 	queries := store.New(database)
 
-	// PlaceOrder is an INSERT declared as one: the id SQLite assigned, the default status
+	// PlaceOrder is an INSERT declared as one, so the id SQLite assigned, the default status
 	// and a computed price all come back in a PlaceOrderRow.
 	orders := []store.PlaceOrderParams{
 		{Item: "chips", Quantity: 2},
@@ -63,8 +63,8 @@ func run(ctx context.Context, database *sql.DB, output io.Writer) error {
 	}
 	fmt.Fprintf(output, "cancelled #2 %-12s x%d\n", cancelled.Item, cancelled.Quantity)
 
-	// ServeWaitingOrders is an UPDATE declared as many: one row for every order it changed.
-	// SQLite does not promise an order for RETURNING rows, so sort them.
+	// ServeWaitingOrders is an UPDATE declared as many, which returns one row for every
+	// order it changed. SQLite does not promise an order for RETURNING rows, so sort them.
 	served, err := queries.ServeWaitingOrders(ctx)
 	if err != nil {
 		return fmt.Errorf("serving orders: %w", err)
@@ -74,7 +74,7 @@ func run(ctx context.Context, database *sql.DB, output io.Writer) error {
 		fmt.Fprintf(output, "served    #%d %-12s x%d\n", order.ID, order.Item, order.Quantity)
 	}
 
-	// A one query that matches no row returns sql.ErrNoRows, writes included: order 1 has
+	// A one query that matches no row returns sql.ErrNoRows, writes included. Order 1 has
 	// been served, so the DELETE's WHERE clause no longer matches it.
 	_, err = queries.CancelOrder(ctx, 1)
 	if errors.Is(err, sql.ErrNoRows) {

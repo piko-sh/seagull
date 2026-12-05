@@ -1,6 +1,6 @@
 ---
 title: Override SQL-to-Go types
-description: "Choose the narrowest override that expresses the requirement: a query column, a catalogue column, a built-in SQL type or a preset type slot."
+description: "Choose the narrowest override that expresses the requirement, whether a query column, a catalogue column, a built-in SQL type or a preset type slot."
 section: How-to guides
 subsection: Types
 order: 390
@@ -8,7 +8,7 @@ order: 390
 
 # Override SQL-to-Go types
 
-Choose the scope of a Go type override: one query output, one schema column, or every occurrence of an SQL type. This example represents money as an application type without changing the integer stored in SQLite.
+When a generated field should use one of your own Go types, choose how widely the override applies, whether to one query output, one schema column or every occurrence of an SQL type. This guide represents money as an application type, `menu.Pence`, while SQLite goes on storing an integer.
 
 ## Choose where the override applies
 
@@ -37,11 +37,11 @@ GROUP BY section
 ORDER BY section;
 ```
 
-Replace the example’s import path with your own type’s package. Assert `nullable: false` only when every returned group has a non-null minimum. For a project-wide override, use `go.types.overrides`; the example’s [configuration](../../examples/sqlite/009_overrides/sgl.yaml) shows a column override.
+Replace the example’s import path with your own type’s package, and assert `nullable: false` only when every returned group has a non-null minimum. For a project-wide override, use `go.types.overrides` instead, as the example’s [configuration](../../examples/sqlite/009_overrides/sgl.yaml) shows a column override.
 
 ## Generate and read the application type
 
-Run `sgl generate` and inspect the changed field before adapting the caller. The [money type](../../examples/sqlite/009_overrides/internal/menu/menu.go) supplies the application’s formatting methods; the caller uses the generated result directly:
+Run `sgl generate` and inspect the changed field before adapting the caller. The [money type](../../examples/sqlite/009_overrides/internal/menu/menu.go) supplies the application’s formatting methods, and the caller uses the generated result directly:
 
 ```go
 	cheapest, err := queries.CheapestPerSection(ctx)
@@ -54,7 +54,7 @@ Run `sgl generate` and inspect the changed field before adapting the caller. The
 	return nil
 ```
 
-Keep the driver contract in view: a defined integer type can use the normal integer path, while a different representation may need `Scan` and `Value`. Test both binding and reading, including NULL if the field permits it.
+The driver still has to bind and scan your type. A defined integer type such as `Pence` can use the normal integer path, but a different representation may need `Scan` and `Value` methods, so test both binding and reading, including NULL if the field permits it.
 
 ## Check binding and scanning
 
@@ -65,7 +65,7 @@ cd examples/sqlite/009_overrides
 go test .
 ```
 
-The example test provides its local inputs. See its [caller](../../examples/sqlite/009_overrides/example.go) for the exact Go API and its [test](../../examples/sqlite/009_overrides/main_test.go) for assertions and failure handling.
+The test supplies its own inputs, so it needs no setup. The example's [caller](../../examples/sqlite/009_overrides/example.go) shows the exact Go API, and its [test](../../examples/sqlite/009_overrides/main_test.go) holds the assertions and failure handling.
 
 The complete example produces:
 
@@ -80,6 +80,6 @@ cheapest sides  from £1.75
 
 ## Keep overrides within their scope
 
-A query-level directive overrides migration and configured mappings for that output. Direct passthrough columns preserve a catalogue override; computations, CTEs, derived tables and casts to another SQL type can lose it. A cast to the column’s own type keeps it; one with other modifiers, such as `code::varchar(4)` of a `varchar(8)` column, is a cast to another type. Configuration expects value types without a leading pointer; nullability supplies the pointer when needed.
+An override follows the value only as far as the value stays the same. A query-level directive wins over migration and configured mappings for that output, and a direct projection keeps a catalogue override through CTEs and derived tables. A computation or a conversion to another SQL type uses its result’s mapping instead. A cast to the column’s own type keeps the override, but a cast with other modifiers, such as `code::varchar(4)` of a `varchar(8)` column, counts as a cast to another type. Configuration expects value types without a leading pointer, because nullability supplies the pointer when needed.
 
-See the [type mapping reference](../reference/type-mapping.md) for the complete contract. The [example browser](https://seagull.sh/examples/) exposes other engine variants; use their actual SQL rather than changing only the dialect name.
+See the [type mapping reference](../reference/type-mapping.md) for the complete contract. The [example browser](https://seagull.sh/examples/) has variants of this example for other engines, so copy their SQL rather than only changing the dialect name.

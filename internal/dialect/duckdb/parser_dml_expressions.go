@@ -30,8 +30,8 @@ import (
 )
 
 var (
-	// reservedWords lists DuckDB keywords that require quoting as column or table names.
-	// Function-call syntax still allows reserved words as function names.
+	// reservedWords lists the DuckDB keywords that cannot start a typed literal. DuckDB
+	// reads other words, such as BINARY, as a type name when a string follows.
 	reservedWords = map[string]struct{}{
 		keywordALL: {}, "ANALYSE": {}, "ANALYZE": {}, keywordAND: {}, "ANY": {}, keywordAS: {}, keywordASC: {},
 		"ASYMMETRIC": {}, "BOTH": {}, keywordCHECK: {}, "COLLATE": {}, keywordCOLUMN: {}, keywordCONSTRAINT: {},
@@ -96,30 +96,14 @@ func (p *parser) parseExpression() ast.Expression {
 //
 // Returns ast.Expression which is the resulting logical expression.
 func (p *parser) parseOrExpression() ast.Expression {
-	left := p.parseAndExpression()
-	for p.MatchKeyword("OR") {
-		right := p.parseAndExpression()
-		left = &ast.LogicalOpExpression{
-			Operator: "OR",
-			Operands: []ast.Expression{left, right},
-		}
-	}
-	return left
+	return dialectkit.ParseLogicalChain(&p.Cursor, "OR", p.parseAndExpression)
 }
 
 // parseAndExpression parses one or more NOT expressions joined by AND.
 //
 // Returns ast.Expression which is the resulting logical expression.
 func (p *parser) parseAndExpression() ast.Expression {
-	left := p.parseNotExpression()
-	for p.MatchKeyword(keywordAND) {
-		right := p.parseNotExpression()
-		left = &ast.LogicalOpExpression{
-			Operator: "AND",
-			Operands: []ast.Expression{left, right},
-		}
-	}
-	return left
+	return dialectkit.ParseLogicalChain(&p.Cursor, keywordAND, p.parseNotExpression)
 }
 
 // parseNotExpression parses an optional NOT prefix followed by a comparison.
@@ -219,9 +203,9 @@ func (p *parser) parseLikeSuffix(left ast.Expression) ast.Expression {
 	return &ast.ComparisonExpression{Operator: keyword, Left: left, Right: right, Quantifier: ""}
 }
 
-// parsePatternOperand parses the pattern a LIKE matches against: an expression, or ANY,
-// ALL or SOME of a parenthesised list or subquery, which is no function call but whose
-// parameters are still registered.
+// parsePatternOperand parses the pattern a LIKE matches against. The pattern is an
+// expression, or ANY, ALL or SOME of a parenthesised list or subquery, which is not a
+// function call but still has its parameters registered.
 //
 // Returns ast.Expression which is the pattern, unknown for a quantified list.
 func (p *parser) parsePatternOperand() ast.Expression {
@@ -386,7 +370,7 @@ func (p *parser) parseUnaryExpression() ast.Expression {
 }
 
 // annotateInlineCast records the type of an inline `::type` cast on the parameter
-// registered last: as a cast for a parameter of no known context, and as the declared
+// registered last, as a cast for a parameter of no known context, and as the declared
 // type of a parameter alone the statement assigns to a column.
 //
 // Takes cast (ast.Expression) which is the expression the cast applies to.
@@ -411,7 +395,14 @@ func (p *parser) annotateInlineCast(cast ast.Expression, typeName string) {
 func (p *parser) parseCastExpression() ast.Expression {
 	left := p.parseSubscriptExpression()
 
-	for p.Current().Kind == tokenCast {
+	for {
+		if p.MatchKeyword("COLLATE") {
+			left = p.parseCollationSuffix(left)
+			continue
+		}
+		if p.Current().Kind != tokenCast {
+			return left
+		}
 		p.Advance()
 		typeName := p.parseCastTypeName()
 
@@ -422,13 +413,36 @@ func (p *parser) parseCastExpression() ast.Expression {
 			Inner:    left,
 		}
 	}
-
-	return left
 }
 
-// parseSubscriptExpression parses the postfix forms that follow a primary expression:
-// list subscripts and slices, and the struct field access that may follow them, such as
-// route[1].lat.
+// parseCollationSuffix applies a named collation or a dotted chain of collations.
+//
+// Takes value (ast.Expression) which is the expression before COLLATE.
+//
+// Returns ast.Expression which retains the operand and the collation's source span.
+func (p *parser) parseCollationSuffix(value ast.Expression) ast.Expression {
+	first := p.Position
+	if p.Current().Kind != tokenIdentifier {
+		p.recordSyntaxError(dialectkit.NewParseError(p.Current(), "expected a collation after COLLATE"))
+		return value
+	}
+	name := p.Advance().Value
+	if p.Current().Kind == tokenDot {
+		var sequence strings.Builder
+		sequence.WriteString(name)
+		for p.Current().Kind == tokenDot && p.Peek().Kind == tokenIdentifier {
+			p.Advance()
+			sequence.WriteByte('.')
+			sequence.WriteString(p.Advance().Value)
+		}
+		name = sequence.String()
+	}
+	return &ast.CollateExpression{Inner: value, Schema: "", Name: name, Span: dialectkit.TokenRangeSpan(p.Tokens, first, p.Position)}
+}
+
+// parseSubscriptExpression parses the postfix forms that follow a primary expression,
+// which are list subscripts and slices, and the struct field access that may follow them,
+// such as route[1].lat.
 //
 // Returns ast.Expression which is the parsed postfix expression.
 func (p *parser) parseSubscriptExpression() ast.Expression {
@@ -747,7 +761,7 @@ func (p *parser) parseBooleanLiteral() ast.Expression {
 	return &ast.LiteralExpression{TypeName: "boolean"}
 }
 
-// parseIntervalLiteral parses an INTERVAL literal: a string such as '2 days', or a
+// parseIntervalLiteral parses an INTERVAL literal. It is a string such as '2 days', or a
 // number, parameter or parenthesised expression followed by its unit, such as INTERVAL 1
 // DAY or INTERVAL ($1) HOUR.
 //
@@ -773,7 +787,7 @@ func (p *parser) parseIntervalLiteral() ast.Expression {
 
 // parseRowConstructorExpression parses a ROW(...) constructor.
 //
-// Returns ast.Expression which is the unnamed struct it makes; see rowConstructor.
+// Returns ast.Expression which is the unnamed struct it makes. See rowConstructor.
 func (p *parser) parseRowConstructorExpression() ast.Expression {
 	p.Advance()
 	return rowConstructor(p.parseRowConstructorValues())
@@ -784,7 +798,7 @@ func (p *parser) parseRowConstructorExpression() ast.Expression {
 // Returns ast.Expression which is a column reference, function call or qualified
 // identifier expression.
 func (p *parser) parseColumnOrFunctionReference() ast.Expression {
-	if _, reserved := reservedWords[p.Current().Keyword(tokenIdentifier)]; reserved && p.Peek().Kind != tokenLeftParen {
+	if p.reservedNames.RefusesColumn(p.Current().Keyword(tokenIdentifier)) && p.Peek().Kind != tokenLeftParen {
 		p.recordSyntaxError(dialectkit.NewParseError(p.Current(), "expected an expression"))
 		p.Advance()
 		return &ast.UnknownExpression{}
@@ -921,8 +935,8 @@ func (p *parser) parseIsSuffix(left ast.Expression) ast.Expression {
 //
 // It parses the right-hand operand and attaches the left-hand column reference to any
 // placeholder seen on the right, so a bare parameter takes the column's type, like "col =
-// <param>" does. This mirrors the IN-list and BETWEEN suffixes; reached only when the
-// token after IS [NOT] is not one of the recognised NULL / DISTINCT / TRUE / FALSE /
+// <param>" does. This mirrors the IN-list and BETWEEN suffixes, and is reached only when
+// the token after IS [NOT] is not one of the recognised NULL / DISTINCT / TRUE / FALSE /
 // UNKNOWN forms.
 //
 // Takes left (ast.Expression) which is the left-hand side of IS.
@@ -1127,7 +1141,7 @@ func (p *parser) parseStructEntries() ([]string, []ast.Expression) {
 }
 
 // parseMapLiteral parses a MAP {key: value, ...} literal as the map call it is shorthand
-// for; the cursor is on the MAP keyword.
+// for. The cursor is on the MAP keyword.
 //
 // Returns ast.Expression which is the map call over the literal's keys and values.
 func (p *parser) parseMapLiteral() ast.Expression {
@@ -1173,8 +1187,8 @@ func (p *parser) parseMapEntries() []ast.Expression {
 	return entries
 }
 
-// parseStructLiteralKey consumes a struct literal's key: a string literal or a name, bare
-// or quoted.
+// parseStructLiteralKey consumes a struct literal's key, either a string literal or a
+// bare or quoted name.
 //
 // Returns string which is the field's name.
 // Returns bool which is false when no key is next, after recording the syntax error.
@@ -1277,7 +1291,7 @@ func castsAssignedParameter(cast ast.Expression, reference *ast.RawParameterRefe
 		reference.Context == sqlmodel.ParameterContextAssignment && reference.CastType == nil
 }
 
-// numberLiteralType types a numeric literal by its scanned shape, as DuckDB does: a
+// numberLiteralType types a numeric literal by its scanned shape, as DuckDB does. A
 // literal with an exponent is a DOUBLE, one with a decimal point an exact DECIMAL, and an
 // integer the narrowest of INTEGER, BIGINT and HUGEINT that holds it.
 //
@@ -1285,7 +1299,7 @@ func castsAssignedParameter(cast ast.Expression, reference *ast.RawParameterRefe
 //
 // Returns string which is the literal's type name.
 func numberLiteralType(text string) string {
-	switch lexicalRules.Numbers.ClassifyNumber(text) {
+	switch numberRules.ClassifyNumber(text) {
 	case dialectkit.NumberApproximate:
 		return "double"
 	case dialectkit.NumberExact:
@@ -1304,7 +1318,7 @@ func numberLiteralType(text string) string {
 }
 
 // rowConstructor builds the unnamed struct ROW(...) or a parenthesised list of values
-// makes, as a call of row the dialect types; see resolveRow.
+// makes, as a call of row the dialect types. See resolveRow.
 //
 // Takes values ([]ast.Expression) which are the row's values.
 //

@@ -17,12 +17,12 @@
 // strip others of their rights and dignity.
 
 // Command 022_bulk_writes_native applies its migrations to a ClickHouse database, then
-// runs the example in example.go over a native clickhouse-go connection: a day of tide
-// readings from two gauges is written with one batch call, as one INSERT sent through
-// PrepareBatch.
+// runs the example in example.go over a native clickhouse-go connection. In the example,
+// a day of tide readings from two gauges is written with one batch call, as one INSERT
+// sent through PrepareBatch.
 //
 // Run it with `go run .` against a local server, or `go run . -dsn <dsn>` to choose the
-// database; give it an empty one.
+// database. Give it an empty one.
 package main
 
 import (

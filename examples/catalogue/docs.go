@@ -95,8 +95,8 @@ func headingAnchors(markdown string) map[string]bool {
 	return anchors
 }
 
-// anchorOf turns heading text into its anchor: lower case, spaces as hyphens, and every
-// character other than a letter, digit, hyphen or underscore dropped.
+// anchorOf turns heading text into its anchor by lowering its case, writing spaces as
+// hyphens, and dropping every character other than a letter, digit, hyphen or underscore.
 //
 // Takes heading (string) which is the heading's text.
 //

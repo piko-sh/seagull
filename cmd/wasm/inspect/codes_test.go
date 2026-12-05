@@ -47,6 +47,7 @@ func TestCodesReproduceEachCodeOrSayWhyNot(t *testing.T) {
 		require.NotEqual(t, reproduced, skipped, "%s needs a reproduction or a reason it has none, not both", view.Code)
 		if skipped {
 			require.Nil(t, view.Example, view.Code)
+			require.Empty(t, view.Files, view.Code)
 			require.Empty(t, view.Dialect, view.Code)
 			require.Equal(t, reason, view.Unreproducible, view.Code)
 			continue
@@ -55,6 +56,9 @@ func TestCodesReproduceEachCodeOrSayWhyNot(t *testing.T) {
 		require.Equal(t, view.Code, view.Example.Code)
 		require.NotEmpty(t, view.Example.Text, view.Code)
 		require.Equal(t, project.dialect, view.Dialect, view.Code)
+		wantFiles, err := projectFiles(project)
+		require.NoError(t, err)
+		require.Equal(t, wantFiles, view.Files, view.Code)
 		require.Empty(t, view.Unreproducible, view.Code)
 	}
 	for code := range reproductions {

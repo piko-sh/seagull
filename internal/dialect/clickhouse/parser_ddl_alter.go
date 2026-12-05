@@ -93,50 +93,14 @@ const (
 	// `WITH FILL` LIMIT modifier.
 	keywordWith = "WITH"
 
-	// engineKeyProjectionName is the EngineSpecific key holding a projection name.
-	engineKeyProjectionName = "PROJECTION_NAME"
-
-	// engineKeyProjectionSelect is the EngineSpecific key holding a projection body.
-	engineKeyProjectionSelect = "PROJECTION_SELECT"
-
-	// engineKeyIndexName is the EngineSpecific key holding a skipping-index name.
-	engineKeyIndexName = "INDEX_NAME"
-
-	// engineKeyIndexExpr is the EngineSpecific key holding a skipping-index expression.
-	engineKeyIndexExpr = "INDEX_EXPR"
-
-	// engineKeyIndexType is the EngineSpecific key holding a skipping-index type.
-	engineKeyIndexType = "INDEX_TYPE"
-
-	// engineKeyIndexGranularity is the EngineSpecific key holding an index granularity.
-	engineKeyIndexGranularity = "INDEX_GRANULARITY"
-
-	// engineKeyConstraintName is the EngineSpecific key holding a constraint name.
-	engineKeyConstraintName = "CONSTRAINT_NAME"
-
-	// engineKeyConstraintCheck is the EngineSpecific key holding a constraint check body.
-	engineKeyConstraintCheck = "CONSTRAINT_CHECK"
-
-	// engineKeyStatsColumns is the EngineSpecific key holding a statistic column list.
-	engineKeyStatsColumns = "STATS_COLUMNS"
-
-	// engineKeyStatsTypes is the EngineSpecific key holding a statistic type list.
-	engineKeyStatsTypes = "STATS_TYPES"
-
-	// engineKeyColumnRemove is the EngineSpecific key holding a removed column property.
+	// engineKeyColumnRemove identifies a removed column property in a MODIFY COLUMN action.
 	engineKeyColumnRemove = "COLUMN_REMOVE"
 
-	// engineKeyColumnModifyCmt is the EngineSpecific key holding a column comment.
+	// engineKeyColumnModifyCmt identifies a column comment in a MODIFY COLUMN action.
 	engineKeyColumnModifyCmt = "COLUMN_MODIFY_COMMENT"
 
-	// engineKeyColumnResetSet is the EngineSpecific key holding a reset setting name.
+	// engineKeyColumnResetSet identifies a reset setting name in a MODIFY COLUMN action.
 	engineKeyColumnResetSet = "COLUMN_RESET_SETTING"
-
-	// engineKeyMaterializePart is the EngineSpecific key holding a materialise partition.
-	engineKeyMaterializePart = "MATERIALIZE_PARTITION"
-
-	// engineKeyModifyRefreshKind is the EngineSpecific key holding a MODIFY refresh kind.
-	engineKeyModifyRefreshKind = "MODIFY_REFRESH_KIND"
 
 	// engineKeyMVRefreshKind is the EngineSpecific key holding a view refresh kind.
 	engineKeyMVRefreshKind = "MV_REFRESH_KIND"
@@ -155,42 +119,28 @@ const (
 
 	// engineKeyMVDefiner is the EngineSpecific key holding a view definer.
 	engineKeyMVDefiner = "MV_DEFINER"
-
-	// engineKeyNewQuery is the EngineSpecific key holding a replacement view query.
-	engineKeyNewQuery = "NEW_QUERY"
-
-	// engineKeyColumnName is the EngineSpecific key holding a column name.
-	engineKeyColumnName = "COLUMN_NAME"
-
-	// engineKeyMaterializeTarget is the EngineSpecific key holding a materialise target.
-	engineKeyMaterializeTarget = "MATERIALIZE_TARGET"
-
-	// engineKeyStatementBody is the EngineSpecific key holding a raw statement body.
-	engineKeyStatementBody = "STATEMENT_BODY"
-
-	// statsListSeparator joins captured statistic column / type identifier lists when they
-	// are flattened into a single EngineSpecific value.
-	statsListSeparator = ","
 )
 
 // parseAlterAddProjection captures the projection name and body of an `ALTER TABLE x ADD
 // PROJECTION [IF NOT EXISTS] name (...)` clause.
 //
-// The body is reconstructed from tokens into EngineSpecific[PROJECTION_SELECT]; it is
-// SELECT-shaped but is not analysed structurally.
+// The operation retains the SELECT body as written tokens.
 //
 // Takes database (string) which is the schema name of the target table.
 // Takes table (string) which is the name of the target table.
 //
-// Returns *ast.CatalogueMutation which describes the added projection.
+// Returns *ast.SchemaChange which describes the added projection.
 // Returns error when the projection name or body cannot be parsed.
-func (p *parser) parseAlterAddProjection(database, table string) (*ast.CatalogueMutation, error) {
-	p.matchIfNotExists()
+func (p *parser) parseAlterAddProjection(database, table string) (*ast.SchemaChange, error) {
+	ifNotExists, err := p.MatchIfNotExists()
+	if err != nil {
+		return nil, err
+	}
 	name, err := p.parseIdentifierOrKeyword()
 	if err != nil {
 		return nil, err
 	}
-	body := ""
+	body, start := "", p.Position
 	if p.Current().Kind == tokenLeftParen {
 		captured, captureErr := p.captureParenthesisedBodyAsText()
 		if captureErr != nil {
@@ -198,10 +148,15 @@ func (p *parser) parseAlterAddProjection(database, table string) (*ast.Catalogue
 		}
 		body = captured
 	}
-	return ast.NewCatalogueMutation(ast.MutationAlterTableAddProjection, database, table, ast.WithEngineSpecific(map[string]string{
-		engineKeyProjectionName:   name,
-		engineKeyProjectionSelect: body,
-	})), nil
+	return ast.NewSchemaChange(&ast.AddProjection{
+		AddedTablePart: ast.AddedTablePart{
+			AlterTableTarget: ast.AlterTable(database, table),
+			Name:             name,
+			Reads:            p.columnsReadBetween(start, p.Position),
+			IfNotExists:      ifNotExists,
+		},
+		Query: body,
+	}), nil
 }
 
 // parseAlterAddIndex captures the name, expression, type, and granularity of an `ALTER
@@ -210,32 +165,52 @@ func (p *parser) parseAlterAddProjection(database, table string) (*ast.Catalogue
 // Takes database (string) which is the schema name of the target table.
 // Takes table (string) which is the name of the target table.
 //
-// Returns *ast.CatalogueMutation which describes the added skipping index.
-// Returns error when the index name cannot be parsed.
-func (p *parser) parseAlterAddIndex(database, table string) (*ast.CatalogueMutation, error) {
-	p.matchIfNotExists()
+// Returns *ast.SchemaChange which describes the added skipping index.
+// Returns error when the index name cannot be parsed, or no expression comes between it
+// and TYPE.
+func (p *parser) parseAlterAddIndex(database, table string) (*ast.SchemaChange, error) {
+	ifNotExists, err := p.MatchIfNotExists()
+	if err != nil {
+		return nil, err
+	}
 	name, err := p.parseIdentifierOrKeyword()
 	if err != nil {
 		return nil, err
 	}
+	return p.parseSkippingIndexBody(database, table, name, ifNotExists)
+}
+
+// parseSkippingIndexBody reads the expression, type and granularity of a data-skipping
+// index after its name, as ADD INDEX and CREATE INDEX write them.
+//
+// Takes database (string) which is the schema name of the target table.
+// Takes table (string) which is the name of the target table.
+// Takes name (string) which is the index's name.
+// Takes ifNotExists (bool) which is true when the statement said IF NOT EXISTS.
+//
+// Returns *ast.SchemaChange which describes the added skipping index.
+// Returns error when no expression comes before TYPE, which ClickHouse refuses.
+func (p *parser) parseSkippingIndexBody(database, table, name string, ifNotExists bool) (*ast.SchemaChange, error) {
+	if p.IsKeyword(keywordType) && !p.Peek().IsKeyword(tokenIdentifier, keywordType) {
+		return nil, dialectkit.NewParseError(p.Current(), "expected the index's expression before TYPE")
+	}
+	expressionStart := p.Position
 	indexExpression := p.captureIndexExpressionText()
+	if err := p.requireExpressionTokens(expressionStart, false); err != nil {
+		return nil, err
+	}
 	indexType, indexGranularity := p.captureIndexTypeAndGranularity()
-	specific := map[string]string{
-		engineKeyIndexName: name,
-		engineKeyIndexExpr: indexExpression,
-	}
-	if indexType != "" {
-		specific[engineKeyIndexType] = indexType
-	}
-	if indexGranularity != "" {
-		specific[engineKeyIndexGranularity] = indexGranularity
-	}
-	return ast.NewCatalogueMutation(
-		ast.MutationAlterTableAddSkippingIndex,
-		database,
-		table,
-		ast.WithEngineSpecific(specific),
-	), nil
+	return ast.NewSchemaChange(&ast.AddSkippingIndex{
+		AddedTablePart: ast.AddedTablePart{
+			AlterTableTarget: ast.AlterTable(database, table),
+			Name:             name,
+			Reads:            p.columnsReadBetween(expressionStart, p.Position),
+			IfNotExists:      ifNotExists,
+		},
+		Expression:  indexExpression,
+		Type:        indexType,
+		Granularity: indexGranularity,
+	}), nil
 }
 
 // captureIndexExpressionText reads the expression that follows an index name, stopping at
@@ -322,28 +297,40 @@ func (p *parser) captureIndexTypeBody() string {
 // Takes database (string) which is the schema name of the target table.
 // Takes table (string) which is the name of the target table.
 //
-// Returns *ast.CatalogueMutation which describes the added constraint.
+// Returns *ast.SchemaChange which describes the added constraint.
 // Returns error when the constraint name cannot be parsed.
-func (p *parser) parseAlterAddConstraint(database, table string) (*ast.CatalogueMutation, error) {
-	p.matchIfNotExists()
+func (p *parser) parseAlterAddConstraint(database, table string) (*ast.SchemaChange, error) {
+	ifNotExists, err := p.MatchIfNotExists()
+	if err != nil {
+		return nil, err
+	}
 	name, err := p.parseIdentifierOrKeyword()
 	if err != nil {
 		return nil, err
 	}
-	specific := map[string]string{engineKeyConstraintName: name}
+	var check string
 	var constraints []sqlmodel.Constraint
-	if p.MatchKeyword("CHECK") {
-		specific[engineKeyConstraintCheck] = p.consumeUntilTopLevelCommaAsText()
+	switch {
+	case p.MatchKeyword("CHECK"):
+		check = p.consumeUntilTopLevelCommaAsText()
 		constraints = append(constraints, *checkConstraint(name))
+	case p.MatchKeyword("ASSUME"):
+		p.consumeUntilTopLevelCommaAsText()
+	default:
+		return nil, dialectkit.NewParseError(p.Current(), "expected CHECK or ASSUME after the constraint's name")
 	}
-	return ast.NewCatalogueMutation(
-		ast.MutationAlterTableAddConstraint,
-		database,
-		table,
-		ast.WithConstraintName(name),
-		ast.WithConstraints(constraints),
-		ast.WithEngineSpecific(specific),
-	), nil
+	mutation := ast.NewSchemaChange(&ast.AddConstraint{
+		AlterTableTarget: ast.AlterTable(database, table),
+		ConstraintName:   name,
+		Constraints:      constraints,
+		IfNotExists:      ifNotExists,
+		Check:            check,
+		PrimaryKey:       nil,
+		ReadingClauses:   nil,
+		IndexScope:       ast.IndexNamesInSchema,
+		FromDefinition:   false,
+	})
+	return mutation, nil
 }
 
 // parseAlterAddStatistics captures the column list and statistic type list of an `ALTER
@@ -353,15 +340,21 @@ func (p *parser) parseAlterAddConstraint(database, table string) (*ast.Catalogue
 // Takes database (string) which is the schema name of the target table.
 // Takes table (string) which is the name of the target table.
 //
-// Returns *ast.CatalogueMutation which describes the added statistics.
+// Returns *ast.SchemaChange which describes the added statistics.
 // Returns error when the clause cannot be parsed.
-func (p *parser) parseAlterAddStatistics(database, table string) (*ast.CatalogueMutation, error) {
-	p.matchIfNotExists()
+func (p *parser) parseAlterAddStatistics(database, table string) (*ast.SchemaChange, error) {
+	ifNotExists, err := p.MatchIfNotExists()
+	if err != nil {
+		return nil, err
+	}
 	columns, types := p.parseStatisticsColumnAndTypeLists()
-	return ast.NewCatalogueMutation(ast.MutationAlterTableAddStatistics, database, table, ast.WithEngineSpecific(map[string]string{
-		engineKeyStatsColumns: strings.Join(columns, statsListSeparator),
-		engineKeyStatsTypes:   strings.Join(types, statsListSeparator),
-	})), nil
+	return ast.NewSchemaChange(&ast.AddStatistics{
+		Table:         sqlmodel.TableName{Schema: database, Name: table},
+		Columns:       columns,
+		Types:         types,
+		IfNotExists:   ifNotExists,
+		ClusterClause: ast.ClusterClause{},
+	}), nil
 }
 
 // parseStatisticsColumnAndTypeLists reads the `col[, col, ...] TYPE type[, type, ...]`
@@ -408,17 +401,27 @@ func (p *parser) parseCommaSeparatedIdentifierList() []string {
 // Takes database (string) which is the schema name of the target table.
 // Takes table (string) which is the name of the target table.
 //
-// Returns *ast.CatalogueMutation which describes the dropped projection.
+// Returns *ast.SchemaChange which describes the dropped projection.
 // Returns error when the projection name cannot be parsed.
-func (p *parser) parseAlterDropProjection(database, table string) (*ast.CatalogueMutation, error) {
-	p.matchIfExists()
+func (p *parser) parseAlterDropProjection(database, table string) (*ast.SchemaChange, error) {
+	ifExists, err := p.MatchIfExists()
+	if err != nil {
+		return nil, err
+	}
 	name, err := p.parseIdentifierOrKeyword()
 	if err != nil {
 		return nil, err
 	}
-	return ast.NewCatalogueMutation(ast.MutationAlterTableDropProjection, database, table, ast.WithEngineSpecific(map[string]string{
-		engineKeyProjectionName: name,
-	})), nil
+	return ast.NewSchemaChange(&ast.DropProjection{DroppedTablePart: ast.DroppedTablePart{
+		AlterTableTarget: ast.AlterTableTarget{
+			Table:         sqlmodel.TableName{Schema: database, Name: table},
+			IfExists:      ifExists,
+			ClusterClause: ast.ClusterClause{},
+			Only:          false,
+		},
+		Name:         name,
+		IfPartExists: ifExists,
+	}}), nil
 }
 
 // parseAlterDropIndex captures the name of a `DROP INDEX [IF EXISTS] name` clause.
@@ -426,17 +429,40 @@ func (p *parser) parseAlterDropProjection(database, table string) (*ast.Catalogu
 // Takes database (string) which is the schema name of the target table.
 // Takes table (string) which is the name of the target table.
 //
-// Returns *ast.CatalogueMutation which describes the dropped skipping index.
+// Returns *ast.SchemaChange which describes the dropped skipping index.
 // Returns error when the index name cannot be parsed.
-func (p *parser) parseAlterDropIndex(database, table string) (*ast.CatalogueMutation, error) {
-	p.matchIfExists()
+func (p *parser) parseAlterDropIndex(database, table string) (*ast.SchemaChange, error) {
+	ifExists, err := p.MatchIfExists()
+	if err != nil {
+		return nil, err
+	}
 	name, err := p.parseIdentifierOrKeyword()
 	if err != nil {
 		return nil, err
 	}
-	return ast.NewCatalogueMutation(ast.MutationAlterTableDropSkippingIndex, database, table, ast.WithEngineSpecific(map[string]string{
-		engineKeyIndexName: name,
-	})), nil
+	return droppedSkippingIndex(database, table, name, ifExists), nil
+}
+
+// droppedSkippingIndex returns the mutation that drops a data-skipping index, as DROP
+// INDEX does.
+//
+// Takes database (string) which is the schema name of the target table.
+// Takes table (string) which is the name of the target table.
+// Takes name (string) which is the index's name.
+// Takes ifExists (bool) which is true when the statement said IF EXISTS of the index.
+//
+// Returns *ast.SchemaChange which describes the dropped skipping index.
+func droppedSkippingIndex(database, table, name string, ifExists bool) *ast.SchemaChange {
+	return ast.NewSchemaChange(&ast.DropSkippingIndex{DroppedTablePart: ast.DroppedTablePart{
+		AlterTableTarget: ast.AlterTableTarget{
+			Table:         sqlmodel.TableName{Schema: database, Name: table},
+			IfExists:      ifExists,
+			ClusterClause: ast.ClusterClause{},
+			Only:          false,
+		},
+		Name:         name,
+		IfPartExists: ifExists,
+	}})
 }
 
 // parseAlterDropConstraint captures the name of a `DROP CONSTRAINT [IF EXISTS] name`
@@ -445,21 +471,27 @@ func (p *parser) parseAlterDropIndex(database, table string) (*ast.CatalogueMuta
 // Takes database (string) which is the schema name of the target table.
 // Takes table (string) which is the name of the target table.
 //
-// Returns *ast.CatalogueMutation which describes the dropped constraint.
+// Returns *ast.SchemaChange which describes the dropped constraint.
 // Returns error when the constraint name cannot be parsed.
-func (p *parser) parseAlterDropConstraint(database, table string) (*ast.CatalogueMutation, error) {
-	p.matchIfExists()
+func (p *parser) parseAlterDropConstraint(database, table string) (*ast.SchemaChange, error) {
+	ifExists, err := p.MatchIfExists()
+	if err != nil {
+		return nil, err
+	}
 	name, err := p.parseIdentifierOrKeyword()
 	if err != nil {
 		return nil, err
 	}
-	return ast.NewCatalogueMutation(
-		ast.MutationAlterTableDropConstraint,
-		database,
-		table,
-		ast.WithConstraintName(name),
-		ast.WithEngineSpecific(map[string]string{engineKeyConstraintName: name}),
-	), nil
+	mutation := ast.NewSchemaChange(&ast.DropConstraint{
+		AlterTableTarget: ast.AlterTableTarget{
+			Table:         sqlmodel.TableName{Schema: database, Name: table},
+			IfExists:      ifExists,
+			ClusterClause: ast.ClusterClause{},
+			Only:          false,
+		},
+		Name: name, IfConstraintExists: ifExists,
+		PrimaryKey: false, Cascade: false})
+	return mutation, nil
 }
 
 // parseAlterDropStatistics captures the column list of a `DROP STATISTICS [IF EXISTS]
@@ -468,14 +500,20 @@ func (p *parser) parseAlterDropConstraint(database, table string) (*ast.Catalogu
 // Takes database (string) which is the schema name of the target table.
 // Takes table (string) which is the name of the target table.
 //
-// Returns *ast.CatalogueMutation which describes the dropped statistics.
+// Returns *ast.SchemaChange which describes the dropped statistics.
 // Returns error when the clause cannot be parsed.
-func (p *parser) parseAlterDropStatistics(database, table string) (*ast.CatalogueMutation, error) {
-	p.matchIfExists()
+func (p *parser) parseAlterDropStatistics(database, table string) (*ast.SchemaChange, error) {
+	ifExists, err := p.MatchIfExists()
+	if err != nil {
+		return nil, err
+	}
 	columns := p.parseCommaSeparatedIdentifierList()
-	return ast.NewCatalogueMutation(ast.MutationAlterTableDropStatistics, database, table, ast.WithEngineSpecific(map[string]string{
-		engineKeyStatsColumns: strings.Join(columns, statsListSeparator),
-	})), nil
+	return ast.NewSchemaChange(&ast.DropStatistics{
+		Table:         sqlmodel.TableName{Schema: database, Name: table},
+		Columns:       columns,
+		IfExists:      ifExists,
+		ClusterClause: ast.ClusterClause{},
+	}), nil
 }
 
 // parseAlterDropDetached recognises `DROP DETACHED PARTITION expr` and `DROP DETACHED
@@ -484,21 +522,19 @@ func (p *parser) parseAlterDropStatistics(database, table string) (*ast.Catalogu
 // Takes database (string) which is the schema name of the target table.
 // Takes table (string) which is the name of the target table.
 //
-// Returns *ast.CatalogueMutation which describes the dropped detached partition or part.
+// Returns *ast.SchemaChange which describes the dropped detached partition or part.
 // Returns error when neither PART nor PARTITION follows DROP DETACHED.
-func (p *parser) parseAlterDropDetached(database, table string) (*ast.CatalogueMutation, error) {
+func (p *parser) parseAlterDropDetached(database, table string) (*ast.SchemaChange, error) {
 	isPart := p.MatchKeyword(keywordPart)
 	if !isPart && !p.MatchKeyword(keywordPartition) {
 		return nil, dialectkit.NewParseError(p.Current(), "expected PART or PARTITION after DROP DETACHED")
 	}
-	mutation, err := p.parseAlterPartitionOperation(database, table, keywordDrop, isPart)
+	partition, err := p.readPartitionAction(database, table, keywordDrop, isPart)
 	if err != nil {
 		return nil, err
 	}
-	if mutation != nil {
-		mutation.EngineSpecific["PARTITION_DETACHED"] = "true"
-	}
-	return mutation, nil
+	partition.Detached = true
+	return ast.NewSchemaChange(partition), nil
 }
 
 // parseAlterModifyColumnAction handles `MODIFY COLUMN [IF EXISTS] name {type | REMOVE
@@ -507,10 +543,13 @@ func (p *parser) parseAlterDropDetached(database, table string) (*ast.CatalogueM
 // Takes database (string) which is the schema name of the target table.
 // Takes table (string) which is the name of the target table.
 //
-// Returns *ast.CatalogueMutation which describes the column modification.
+// Returns *ast.SchemaChange which describes the column modification.
 // Returns error when the column name or sub-action cannot be parsed.
-func (p *parser) parseAlterModifyColumnAction(database, table string) (*ast.CatalogueMutation, error) {
-	ifColumnExists := p.matchIfExists()
+func (p *parser) parseAlterModifyColumnAction(database, table string) (*ast.SchemaChange, error) {
+	ifColumnExists, err := p.MatchIfExists()
+	if err != nil {
+		return nil, err
+	}
 	savedPosition := p.Position
 	columnName, err := p.parseColumnPath()
 	if err != nil {
@@ -518,7 +557,12 @@ func (p *parser) parseAlterModifyColumnAction(database, table string) (*ast.Cata
 	}
 	if mutation, handled, actionErr := p.tryParseModifyColumnSubAction(database, table, columnName); handled {
 		if mutation != nil {
-			mutation.IfColumnExists = ifColumnExists
+			switch op := mutation.Op.(type) {
+			case *ast.ModifyColumnProperty:
+				op.IfColumnExists = ifColumnExists
+			case *ast.AlterColumn:
+				op.IfColumnExists = ifColumnExists
+			}
 		}
 		return mutation, actionErr
 	}
@@ -534,16 +578,18 @@ func (p *parser) parseAlterModifyColumnAction(database, table string) (*ast.Cata
 	if err != nil {
 		return nil, err
 	}
-	mutation := ast.NewCatalogueMutation(
-		ast.MutationAlterTableAlterColumn,
-		database,
-		table,
-		ast.WithColumnName(column.Name),
-		ast.WithColumns([]sqlmodel.Column{column}),
-		ast.WithPlacement(placement.Kind, placement.Anchor),
-	)
-	mutation.IfColumnExists = ifColumnExists
-	mutation.KeepsUnstated = true
+	altered := &ast.AlterColumn{
+		AlterTableTarget: ast.AlterTable(database, table),
+		Column:           column.Name,
+		Action:           &ast.ReplaceColumn{Definition: column, RefusesNullKey: false},
+		Placement: ast.Placement{
+			Kind:   placement.Kind,
+			Anchor: placement.Anchor,
+		},
+		IfColumnExists: false,
+	}
+	mutation := ast.NewSchemaChange(altered)
+	altered.IfColumnExists = ifColumnExists
 	return mutation, nil
 }
 
@@ -555,9 +601,9 @@ func (p *parser) parseAlterModifyColumnAction(database, table string) (*ast.Cata
 // Takes columnName (string) which is the name of the column being modified.
 // Takes ifColumnExists (bool) which is true when the clause said IF EXISTS.
 //
-// Returns *ast.CatalogueMutation which sets the column's default.
+// Returns *ast.SchemaChange which sets the column's default.
 // Returns error when the placement after the expression is malformed.
-func (p *parser) parseModifyColumnDefault(database, table, columnName string, ifColumnExists bool) (*ast.CatalogueMutation, error) {
+func (p *parser) parseModifyColumnDefault(database, table, columnName string, ifColumnExists bool) (*ast.SchemaChange, error) {
 	var modifiers sqlmodel.Column
 	for p.applyColumnModifier(&modifiers) {
 	}
@@ -565,15 +611,18 @@ func (p *parser) parseModifyColumnDefault(database, table, columnName string, if
 	if err != nil {
 		return nil, err
 	}
-	mutation := ast.NewCatalogueMutation(
-		ast.MutationAlterTableAlterColumn,
-		database,
-		table,
-		ast.WithColumnName(columnName),
-		ast.WithColumnDefault(true),
-		ast.WithPlacement(placement.Kind, placement.Anchor),
-	)
-	mutation.IfColumnExists = ifColumnExists
+	altered := &ast.AlterColumn{
+		AlterTableTarget: ast.AlterTable(database, table),
+		Column:           columnName,
+		Action:           ast.SetDefault(true),
+		Placement: ast.Placement{
+			Kind:   placement.Kind,
+			Anchor: placement.Anchor,
+		},
+		IfColumnExists: false,
+	}
+	mutation := ast.NewSchemaChange(altered)
+	altered.IfColumnExists = ifColumnExists
 	return mutation, nil
 }
 
@@ -581,7 +630,7 @@ func (p *parser) parseModifyColumnDefault(database, table, columnName string, if
 // sub-target forms of MODIFY COLUMN.
 //
 // Once a sub-action keyword has been consumed the handled flag is true, so the caller
-// must not fall through to column-type parsing; in that case a non-nil error means the
+// must not fall through to column-type parsing. In that case a non-nil error means the
 // sub-action was malformed. A malformed sub-action surfaces as an error rather than a
 // silent no-op, otherwise the whole ALTER statement is dropped without explanation.
 //
@@ -589,11 +638,10 @@ func (p *parser) parseModifyColumnDefault(database, table, columnName string, if
 // Takes table (string) which is the name of the target table.
 // Takes columnName (string) which is the name of the column being modified.
 //
-// Returns *ast.CatalogueMutation which describes the sub-action, nil when none was
-// matched.
+// Returns *ast.SchemaChange which describes the sub-action, nil when none was matched.
 // Returns bool which is true once a sub-action keyword has been consumed.
 // Returns error when a consumed sub-action keyword is malformed.
-func (p *parser) tryParseModifyColumnSubAction(database, table, columnName string) (*ast.CatalogueMutation, bool, error) {
+func (p *parser) tryParseModifyColumnSubAction(database, table, columnName string) (*ast.SchemaChange, bool, error) {
 	switch {
 	case p.MatchKeyword("REMOVE"):
 		property, parseErr := p.parseIdentifierOrKeyword()
@@ -601,8 +649,13 @@ func (p *parser) tryParseModifyColumnSubAction(database, table, columnName strin
 			return nil, true, parseErr
 		}
 		if strings.EqualFold(property, "DEFAULT") {
-			return ast.NewCatalogueMutation(ast.MutationAlterTableAlterColumn, database, table, ast.WithColumnName(columnName),
-				ast.WithColumnDefault(false)), true, nil
+			return ast.NewSchemaChange(&ast.AlterColumn{
+				AlterTableTarget: ast.AlterTable(database, table),
+				Column:           columnName,
+				Action:           ast.SetDefault(false),
+				Placement:        ast.Placement{},
+				IfColumnExists:   false,
+			}), true, nil
 		}
 		return p.buildModifyColumnMutation(database, table, columnName,
 			engineKeyColumnRemove, strings.ToUpper(property)), true, nil
@@ -631,20 +684,24 @@ func (p *parser) tryParseModifyColumnSubAction(database, table, columnName strin
 	return nil, false, nil
 }
 
-// buildModifyColumnMutation creates a MutationAlterTableModifyColumn with the supplied
-// key and value pair populated under EngineSpecific.
+// buildModifyColumnMutation records a modification to a column property.
 //
 // Takes database (string) which is the schema name of the target table.
 // Takes table (string) which is the name of the target table.
 // Takes columnName (string) which is the name of the column being modified.
-// Takes key (string) which is the EngineSpecific key to populate.
-// Takes value (string) which is the EngineSpecific value to store under key.
+// Takes key (string) which identifies the property clause.
+// Takes value (string) which holds the operand of the clause.
 //
-// Returns *ast.CatalogueMutation describing the column modification.
-func (*parser) buildModifyColumnMutation(database, table, columnName, key, value string) *ast.CatalogueMutation {
-	return ast.NewCatalogueMutation(ast.MutationAlterTableModifyColumn, database, table, ast.WithColumnName(columnName), ast.WithEngineSpecific(map[string]string{
-		key: value,
-	}))
+// Returns *ast.SchemaChange which applies the column modification.
+func (*parser) buildModifyColumnMutation(database, table, columnName, key, value string) *ast.SchemaChange {
+	return ast.NewSchemaChange(&ast.ModifyColumnProperty{
+		Table:          sqlmodel.TableName{Schema: database, Name: table},
+		Column:         columnName,
+		Clause:         key,
+		Value:          value,
+		ClusterClause:  ast.ClusterClause{},
+		IfColumnExists: false,
+	})
 }
 
 // parseAlterModifyQuery handles `ALTER TABLE v MODIFY QUERY <select>` for refreshable
@@ -653,13 +710,15 @@ func (*parser) buildModifyColumnMutation(database, table, columnName, key, value
 // Takes database (string) which is the schema name of the target view.
 // Takes table (string) which is the name of the target view.
 //
-// Returns *ast.CatalogueMutation which describes the replacement query.
+// Returns *ast.SchemaChange which describes the replacement query.
 // Returns error which is always nil for this clause.
-func (p *parser) parseAlterModifyQuery(database, table string) (*ast.CatalogueMutation, error) {
+func (p *parser) parseAlterModifyQuery(database, table string) (*ast.SchemaChange, error) {
 	newQuery := p.consumeRemainderAsText()
-	return ast.NewCatalogueMutation(ast.MutationAlterTableModifyQuery, database, table, ast.WithEngineSpecific(map[string]string{
-		engineKeyNewQuery: newQuery,
-	})), nil
+	return ast.NewSchemaChange(&ast.ModifyQuery{
+		View:          sqlmodel.TableName{Schema: database, Name: table},
+		Query:         newQuery,
+		ClusterClause: ast.ClusterClause{},
+	}), nil
 }
 
 // parseAlterModifyRefresh handles the refresh-policy sub-targets of `ALTER TABLE v
@@ -669,49 +728,53 @@ func (p *parser) parseAlterModifyQuery(database, table string) (*ast.CatalogueMu
 // Takes table (string) which is the name of the target view.
 // Takes kind (string) which is the MODIFY sub-target keyword being handled.
 //
-// Returns *ast.CatalogueMutation which describes the refresh-policy change.
+// Returns *ast.SchemaChange which describes the refresh-policy change.
 // Returns error which is always nil for this clause.
-func (p *parser) parseAlterModifyRefresh(database, table, kind string) (*ast.CatalogueMutation, error) {
-	specific := map[string]string{engineKeyModifyRefreshKind: kind}
+func (p *parser) parseAlterModifyRefresh(database, table, kind string) (*ast.SchemaChange, error) {
+	refresh := &ast.ModifyRefresh{
+		View:          sqlmodel.TableName{Schema: database, Name: table},
+		Clause:        kind,
+		ClusterClause: ast.ClusterClause{},
+		Schedule:      "",
+		Interval:      "",
+		Offset:        "",
+		After:         "",
+		Security:      "",
+		Definer:       "",
+	}
 	switch kind {
 	case keywordRefresh:
-		p.captureRefreshClauseInto(specific)
+		p.captureRefreshClauseInto(refresh)
 	case "SQL_SECURITY":
 		if security, parseErr := p.parseIdentifierOrKeyword(); parseErr == nil {
-			specific[engineKeyMVSQLSecurity] = strings.ToUpper(security)
+			refresh.Security = strings.ToUpper(security)
 		}
 	case keywordDefiner:
 		if p.Current().Kind == tokenOperator && p.Current().Value == "=" {
 			p.Advance()
 		}
 		if name, parseErr := p.parseIdentifierOrKeyword(); parseErr == nil {
-			specific[engineKeyMVDefiner] = name
+			refresh.Definer = name
 		}
 	}
-	return ast.NewCatalogueMutation(
-		ast.MutationAlterTableModifyRefresh,
-		database,
-		table,
-		ast.WithEngineSpecific(specific),
-	), nil
+	return ast.NewSchemaChange(refresh), nil
 }
 
 // captureRefreshClauseInto reads the `EVERY <interval> [OFFSET ...]` or `AFTER
 // <interval>` body following a MODIFY REFRESH keyword.
 //
-// Takes specific (map[string]string) which is the EngineSpecific map the captured refresh
-// kind, interval, offset, or AFTER interval is written into.
-func (p *parser) captureRefreshClauseInto(specific map[string]string) {
+// Takes refresh (*ast.ModifyRefresh) which receives the schedule and its operands.
+func (p *parser) captureRefreshClauseInto(refresh *ast.ModifyRefresh) {
 	switch {
 	case p.MatchKeyword(keywordEvery):
-		specific[engineKeyMVRefreshKind] = keywordEvery
-		specific[engineKeyMVRefreshInterval] = p.captureIntervalText()
+		refresh.Schedule = keywordEvery
+		refresh.Interval = p.captureIntervalText()
 		if p.MatchKeyword("OFFSET") {
-			specific[engineKeyMVRefreshOffset] = p.captureIntervalText()
+			refresh.Offset = p.captureIntervalText()
 		}
 	case p.MatchKeyword(keywordAfter):
-		specific[engineKeyMVRefreshKind] = keywordAfter
-		specific[engineKeyMVRefreshAfter] = p.captureIntervalText()
+		refresh.Schedule = keywordAfter
+		refresh.After = p.captureIntervalText()
 	}
 }
 
@@ -721,14 +784,16 @@ func (p *parser) captureRefreshClauseInto(specific map[string]string) {
 // Takes database (string) which is the schema name of the target table.
 // Takes table (string) which is the name of the target table.
 //
-// Returns *ast.CatalogueMutation which describes the modified statistics.
+// Returns *ast.SchemaChange which describes the modified statistics.
 // Returns error which is always nil for this clause.
-func (p *parser) parseAlterModifyStatistics(database, table string) (*ast.CatalogueMutation, error) {
+func (p *parser) parseAlterModifyStatistics(database, table string) (*ast.SchemaChange, error) {
 	columns, types := p.parseStatisticsColumnAndTypeLists()
-	return ast.NewCatalogueMutation(ast.MutationAlterTableModifyStatistics, database, table, ast.WithEngineSpecific(map[string]string{
-		engineKeyStatsColumns: strings.Join(columns, statsListSeparator),
-		engineKeyStatsTypes:   strings.Join(types, statsListSeparator),
-	})), nil
+	return ast.NewSchemaChange(&ast.ModifyStatistics{
+		Table:         sqlmodel.TableName{Schema: database, Name: table},
+		Columns:       columns,
+		Types:         types,
+		ClusterClause: ast.ClusterClause{},
+	}), nil
 }
 
 // parseAlterMaterializeNamed reads the named target plus the optional `IN PARTITION expr`
@@ -736,35 +801,32 @@ func (p *parser) parseAlterModifyStatistics(database, table string) (*ast.Catalo
 //
 // Takes database (string) which is the schema name of the target table.
 // Takes table (string) which is the name of the target table.
-// Takes kind (ast.MutationKind) which is the mutation kind to emit.
-// Takes nameKey (string) which is the EngineSpecific key the target name is stored under.
+// Takes makeOperation (func(ast.MaterializePart) ast.SchemaOp) which builds the requested
+// materialization action.
 //
-// Returns *ast.CatalogueMutation which describes the materialise action.
+// Returns *ast.SchemaChange which describes the materialise action.
 // Returns error when the target name cannot be parsed.
-func (p *parser) parseAlterMaterializeNamed(database, table string, kind ast.MutationKind, nameKey string) (*ast.CatalogueMutation, error) {
+func (p *parser) parseAlterMaterializeNamed(database, table string, makeOperation func(ast.MaterializePart) ast.SchemaOp) (*ast.SchemaChange, error) {
 	name, err := p.parseIdentifierOrKeyword()
 	if err != nil {
 		return nil, err
 	}
-	mutation := ast.NewCatalogueMutation(kind, database, table, ast.WithEngineSpecific(map[string]string{
-		nameKey: name,
-	}))
-	p.captureMaterializeInPartition(mutation)
-	return mutation, nil
+	return ast.NewSchemaChange(makeOperation(ast.MaterializePart{
+		Table:         sqlmodel.TableName{Schema: database, Name: table},
+		Name:          name,
+		Partition:     p.materializePartition(),
+		ClusterClause: ast.ClusterClause{},
+	})), nil
 }
 
-// captureMaterializeInPartition consumes an optional `IN PARTITION expr` clause.
+// materializePartition reads an optional IN PARTITION expression.
 //
-// Takes mutation (*ast.CatalogueMutation) which is the mutation whose EngineSpecific map
-// receives the captured partition expression.
-func (p *parser) captureMaterializeInPartition(mutation *ast.CatalogueMutation) {
-	if !p.MatchKeyword("IN") {
-		return
+// Returns string which is empty when there is no IN PARTITION expression.
+func (p *parser) materializePartition() string {
+	if !p.MatchKeyword("IN") || !p.MatchKeyword(keywordPartition) {
+		return ""
 	}
-	if !p.MatchKeyword(keywordPartition) {
-		return
-	}
-	mutation.EngineSpecific[engineKeyMaterializePart] = p.consumeUntilTopLevelCommaAsText()
+	return p.consumeUntilTopLevelCommaAsText()
 }
 
 // parseAlterMaterializeStatistics emits a mutation for `MATERIALIZE STATISTICS col_list
@@ -773,15 +835,16 @@ func (p *parser) captureMaterializeInPartition(mutation *ast.CatalogueMutation) 
 // Takes database (string) which is the schema name of the target table.
 // Takes table (string) which is the name of the target table.
 //
-// Returns *ast.CatalogueMutation which describes the materialise statistics action.
+// Returns *ast.SchemaChange which describes the materialise statistics action.
 // Returns error which is always nil for this clause.
-func (p *parser) parseAlterMaterializeStatistics(database, table string) (*ast.CatalogueMutation, error) {
+func (p *parser) parseAlterMaterializeStatistics(database, table string) (*ast.SchemaChange, error) {
 	columns := p.parseCommaSeparatedIdentifierList()
-	mutation := ast.NewCatalogueMutation(ast.MutationAlterTableMaterializeStatistics, database, table, ast.WithEngineSpecific(map[string]string{
-		engineKeyStatsColumns: strings.Join(columns, statsListSeparator),
-	}))
-	p.captureMaterializeInPartition(mutation)
-	return mutation, nil
+	return ast.NewSchemaChange(&ast.MaterializeStatistics{
+		Table:         sqlmodel.TableName{Schema: database, Name: table},
+		Columns:       columns,
+		Partition:     p.materializePartition(),
+		ClusterClause: ast.ClusterClause{},
+	}), nil
 }
 
 // parseAlterMaterializeTTL emits a runtime-only mutation for the `MATERIALIZE TTL [IN
@@ -790,14 +853,14 @@ func (p *parser) parseAlterMaterializeStatistics(database, table string) (*ast.C
 // Takes database (string) which is the schema name of the target table.
 // Takes table (string) which is the name of the target table.
 //
-// Returns *ast.CatalogueMutation which describes the materialise TTL action.
+// Returns *ast.SchemaChange which describes the materialise TTL action.
 // Returns error which is always nil for this clause.
-func (p *parser) parseAlterMaterializeTTL(database, table string) (*ast.CatalogueMutation, error) {
-	mutation := ast.NewCatalogueMutation(ast.MutationAlterTableMaterializeColumn, database, table, ast.WithEngineSpecific(map[string]string{
-		engineKeyMaterializeTarget: "TTL",
-	}))
-	p.captureMaterializeInPartition(mutation)
-	return mutation, nil
+func (p *parser) parseAlterMaterializeTTL(database, table string) (*ast.SchemaChange, error) {
+	return ast.NewSchemaChange(&ast.MaterializeTTL{
+		Table:         sqlmodel.TableName{Schema: database, Name: table},
+		Partition:     p.materializePartition(),
+		ClusterClause: ast.ClusterClause{},
+	}), nil
 }
 
 // atPlacement reports whether the cursor is on a column placement that ends the action,
@@ -816,4 +879,60 @@ func (p *parser) atPlacement() bool {
 	default:
 		return false
 	}
+}
+
+// parseCreateIndex handles `CREATE INDEX [IF NOT EXISTS] name ON [db.]table expr TYPE
+// indextype [GRANULARITY n]`, which adds a data-skipping index as ALTER TABLE ... ADD
+// INDEX does.
+//
+// Returns *ast.SchemaChange which describes the added skipping index.
+// Returns error when a name, ON or the index's expression is missing.
+func (p *parser) parseCreateIndex() (*ast.SchemaChange, error) {
+	if err := p.expectKeywordSequence("CREATE", keywordIndex); err != nil {
+		return nil, err
+	}
+	ifNotExists, err := p.MatchIfNotExists()
+	if err != nil {
+		return nil, err
+	}
+	name, err := p.parseIdentifierOrKeyword()
+	if err != nil {
+		return nil, err
+	}
+	if _, err := p.ExpectKeyword("ON"); err != nil {
+		return nil, err
+	}
+	database, table, err := p.parseDatabaseQualifiedName()
+	if err != nil {
+		return nil, err
+	}
+	return p.parseSkippingIndexBody(database, table, name, ifNotExists)
+}
+
+// parseDropIndex handles `DROP INDEX [IF EXISTS] name ON [db.]table`, which drops a
+// data-skipping index as ALTER TABLE ... DROP INDEX does.
+//
+// Returns *ast.SchemaChange which describes the dropped skipping index.
+// Returns error when a name or ON is missing.
+func (p *parser) parseDropIndex() (*ast.SchemaChange, error) {
+	if err := p.expectKeywordSequence("DROP", keywordIndex); err != nil {
+		return nil, err
+	}
+	ifExists, err := p.MatchIfExists()
+	if err != nil {
+		return nil, err
+	}
+	name, err := p.parseIdentifierOrKeyword()
+	if err != nil {
+		return nil, err
+	}
+	if _, err := p.ExpectKeyword("ON"); err != nil {
+		return nil, err
+	}
+	database, table, err := p.parseDatabaseQualifiedName()
+	if err != nil {
+		return nil, err
+	}
+	p.matchOnCluster()
+	return droppedSkippingIndex(database, table, name, ifExists), nil
 }

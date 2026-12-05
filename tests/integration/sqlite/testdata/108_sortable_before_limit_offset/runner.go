@@ -45,12 +45,7 @@ func run() error {
 
 	ctx := context.Background()
 
-	if _, err := conn.ExecContext(ctx, `CREATE TABLE products (
-		id INTEGER PRIMARY KEY,
-		name TEXT NOT NULL,
-		price INTEGER NOT NULL,
-		category TEXT NOT NULL
-	)`); err != nil {
+	if err := applyCaseMigrations(ctx, conn); err != nil {
 		return err
 	}
 	if _, err := conn.ExecContext(ctx, `INSERT INTO products (id, name, price, category) VALUES

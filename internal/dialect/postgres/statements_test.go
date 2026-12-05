@@ -123,6 +123,41 @@ func TestWithLexicalRulesReplacesTheSplitRules(t *testing.T) {
 	require.Len(t, statements, 1)
 }
 
+func TestWithLexicalRulesReplacesTheTokeniserCommentRules(t *testing.T) {
+	t.Parallel()
+
+	const sql = "SELECT /* a /* b */ 1 */ 2"
+	flat := lexical.Rules()
+	flat.Comments.NestedBlockComments = false
+
+	testCases := []struct {
+		name     string
+		engine   *Dialect
+		expected []string
+	}{
+		{name: "postgres nests block comments", engine: New(), expected: []string{"SELECT", "2", ""}},
+		{name: "replaced rules close at the first end", engine: New(WithLexicalRules(flat)), expected: []string{"SELECT", "1", "*", "/", "2", ""}},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			next := testCase.engine.tokenise(sql, 0, len(sql))
+			var raws []string
+			for {
+				current, err := next()
+				require.NoError(t, err)
+				raws = append(raws, current.Raw)
+				if current.Kind == tokenEOF {
+					break
+				}
+			}
+			require.Equal(t, testCase.expected, raws)
+		})
+	}
+}
+
 func TestLexStatementsTokenisesNoFurtherThanTheTokenBudget(t *testing.T) {
 	t.Parallel()
 
@@ -149,7 +184,7 @@ func TestLexStatementsTokenisesNoFurtherThanTheTokenBudget(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
 
-			statements, err := New(WithMaxTokensPerStatement(10)).lexStatements(t.Context(), testCase.sql)
+			statements, err := New(Options.WithMaxTokensPerStatement(10)).lexStatements(t.Context(), testCase.sql)
 
 			require.NoError(t, err)
 			tokens := make([]int, 0, len(statements))

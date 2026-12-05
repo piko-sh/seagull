@@ -1,0 +1,4 @@
+{
+  "description": "A table of the File, URL or S3 engine has the virtual columns of the files it reads, _path, _file, _size, _time and _table, as hidden typed columns.",
+  "expectedDiagnosticCount": 0
+}

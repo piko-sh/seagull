@@ -21,3 +21,6 @@ SELECT DISTINCT wait FROM prices ORDER BY wait;
 
 -- sgl.query(UnionAmountsDirect, many)
 SELECT amount FROM prices UNION SELECT amount FROM prices ORDER BY 1;
+
+-- sgl.query(GroupedWaits, many)
+SELECT wait AS span, count(*) AS n FROM prices GROUP BY span ORDER BY n DESC;

@@ -22,14 +22,15 @@
 // The code it generates runs every query through database/sql's ExecContext, QueryContext
 // and QueryRowContext, so it works with every dialect and any database/sql driver the
 // application links. [New] returns the emitter as an emit.EmitterPort for
-// seagull.WithEmitter; a generator given no emitter uses one built with no options.
+// seagull.WithEmitter. A generator given no emitter uses one built with no options.
 //
 // # Choosing it
 //
 // Choose it for a portable code base, and for a database whose driver has no native
 // emitter, such as SQLite, MySQL, MariaDB or DuckDB. For code written against pgx v5's
 // native interfaces choose emit_driver_pgx, and for clickhouse-go v2's native interface
-// choose emit_driver_clickhouse. In sgl.yaml it is go.driver: database/sql.
+// choose emit_driver_clickhouse. In sgl.yaml it is chosen with go.driver set to
+// database/sql.
 //
 // # Generated code
 //
@@ -40,11 +41,12 @@
 // INSERT. A slice parameter's IN list is expanded to one placeholder per element, or
 // bound as one Array on ClickHouse.
 //
-// How values are bound and scanned follows the profile of the driver behind database/sql:
-// the first of the dialect's drivers the emitter knows, or the one [WithDriver] names.
-// Unless [WithPrepared] turns it off, the package also gets prepared.go, a PreparedDBTX
-// that prepares every static query once and reuses the statements; [PreparesStatements]
-// says which drivers can have it. The sgl command writes it only when go.prepared is set.
+// How values are bound and scanned follows the profile of the driver behind database/sql,
+// which is the first of the dialect's drivers the emitter knows, or the one [WithDriver]
+// names. Unless [WithPrepared] turns it off, the package also gets prepared.go, a
+// PreparedDBTX that prepares every static query once and reuses the statements.
+// [PreparesStatements] says which drivers can have it. The sgl command writes it only
+// when go.prepared is set.
 //
 // # Thread safety
 //

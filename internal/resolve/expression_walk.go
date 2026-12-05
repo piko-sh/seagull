@@ -25,13 +25,13 @@ import (
 	"seagull.sh/seagull/internal/dialect/ast"
 )
 
-// Subqueries returns the queries an expression holds outside any subquery: the query of
-// each EXISTS and scalar subquery, each once, in the order they are written.
+// Subqueries returns the queries an expression holds outside any subquery. These are the
+// query of each EXISTS and scalar subquery, each once, in the order they are written.
 //
 // The expression is walked with an explicit stack, so a tree of any depth is walked
-// without exhausting the goroutine's stack; the queries found are not entered.
+// without exhausting the goroutine's stack. The queries found are not entered.
 //
-// Takes expression (ast.Expression) which is the expression; nil holds none.
+// Takes expression (ast.Expression) which is the expression. Nil holds none.
 //
 // Returns []*ast.RawQueryAnalysis which holds the queries, or nil when there are none.
 func Subqueries(expression ast.Expression) []*ast.RawQueryAnalysis {
@@ -55,11 +55,11 @@ func Subqueries(expression ast.Expression) []*ast.RawQueryAnalysis {
 }
 
 // operands returns the expressions written directly inside an expression, in the order
-// ast.Children gives them, leaving out the bindings of a lambda: they stand for values
-// written elsewhere in the call that takes the lambda, such as the list a reduce folds,
-// which a walk reaches there.
+// ast.Children gives them, leaving out the bindings of a lambda because they stand for
+// values written elsewhere in the call that takes the lambda, such as the list a reduce
+// folds, which a walk reaches there.
 //
-// Takes expression (ast.Expression) which is the expression; nil has no operands.
+// Takes expression (ast.Expression) which is the expression. Nil has no operands.
 //
 // Returns iter.Seq[ast.Expression] which yields the operands in order.
 func operands(expression ast.Expression) iter.Seq[ast.Expression] {
@@ -78,7 +78,7 @@ func operands(expression ast.Expression) iter.Seq[ast.Expression] {
 // before its operands, as operands gives them. The nodes waiting to be visited sit on an
 // explicit stack, so the walk needs no recursion.
 //
-// Takes expression (ast.Expression) which is the root; nil yields nothing.
+// Takes expression (ast.Expression) which is the root. Nil yields nothing.
 //
 // Returns iter.Seq[ast.Expression] which yields the nodes in order.
 func preorder(expression ast.Expression) iter.Seq[ast.Expression] {

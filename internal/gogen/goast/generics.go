@@ -21,7 +21,7 @@ package goast
 import (
 	"strings"
 
-	"seagull.sh/seagull/internal/sqlmodel"
+	"seagull.sh/seagull/internal/gomodel"
 )
 
 const (
@@ -41,24 +41,24 @@ const (
 // Takes packagePath (string) which is the import path of the type's package, or empty.
 // Takes name (string) which is the type's name as written.
 //
-// Returns sqlmodel.GoType which is the named type, or the instance.
-func WrittenGoType(packagePath, name string) sqlmodel.GoType {
+// Returns gomodel.GoType which is the named type, or the instance.
+func WrittenGoType(packagePath, name string) gomodel.GoType {
 	markers, base := CutTypeMarkers(name)
 	generic, arguments, instance := CutTypeArguments(base)
 	if !instance {
-		return sqlmodel.GoType{Composite: nil, Package: packagePath, Name: name}
+		return gomodel.GoType{Composite: nil, Package: packagePath, Name: name}
 	}
-	parsed := make([]sqlmodel.GoType, 0, len(arguments))
+	parsed := make([]gomodel.GoType, 0, len(arguments))
 	for _, argument := range arguments {
 		parsed = append(parsed, WrittenGoType(SplitWrittenType(argument)))
 	}
-	written := sqlmodel.NewGoInstance(sqlmodel.GoType{Composite: nil, Package: packagePath, Name: generic}, parsed...)
+	written := gomodel.NewGoInstance(gomodel.GoType{Composite: nil, Package: packagePath, Name: generic}, parsed...)
 	written.Name = markers
 	return written
 }
 
 // SplitWrittenType splits a whole type, written as a go_type value writes one, into the
-// import path of its package and its name: the path is what comes before the last dot
+// import path of its package and its name. The path is what comes before the last dot
 // outside the type arguments, so github.com/x/opt.Option[example.com/y.Z] names package
 // github.com/x/opt and type Option[example.com/y.Z].
 //
@@ -133,8 +133,8 @@ func CutTypeArguments(name string) (generic string, arguments []string, instance
 	return head, append(arguments, strings.TrimSpace(inside[start:])), true
 }
 
-// cutArgumentsSuffix splits a name, without markers, at the bracket that opens its type
-// arguments: the first one, when the name ends with the bracket that closes them.
+// cutArgumentsSuffix splits a name, without markers, at the first bracket, which opens
+// its type arguments, when the name ends with the bracket that closes them.
 //
 // Takes name (string) which is the name.
 //

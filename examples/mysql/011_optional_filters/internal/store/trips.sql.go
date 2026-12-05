@@ -14,7 +14,7 @@ type AddTripParams struct {
 }
 
 func (queries *Queries) AddTrip(ctx context.Context, params AddTripParams) error {
-	_, err := queries.writer.ExecContext(ctx, addTripSQL, params.Name, params.Destination, params.PricePence, params.DogsWelcome)
+	_, err := queries.writer.ExecContext(ctx, addTripSQL, params.Name, params.Destination, int64(params.PricePence), params.DogsWelcome)
 	return err
 }
 

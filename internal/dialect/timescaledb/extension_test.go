@@ -24,6 +24,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"seagull.sh/seagull/internal/dialect/ast"
 	"seagull.sh/seagull/internal/dialect/timescaledb"
 )
 
@@ -61,9 +62,20 @@ func TestTheClassifierMatchesKeywordsAndParenthesesByKind(t *testing.T) {
 			require.NoError(t, err)
 			require.Len(t, statements, 1)
 
-			mutation, _ := engine.ApplyDDL(t.Context(), statements[0])
+			mutation, _ := engine.ApplyDDL(t.Context(), nil, statements[0])
 
-			claimed := mutation != nil && mutation.EngineSpecific[testCase.wantKey] != ""
+			var attributes map[string]string
+			if mutation != nil {
+				switch op := mutation.Op.(type) {
+				case *ast.CreateTable:
+					attributes = op.EngineSpecific
+				case *ast.CreateView:
+					attributes = op.EngineSpecific
+				case *ast.RelationMetadata:
+					attributes = op.Attributes
+				}
+			}
+			claimed := attributes[testCase.wantKey] != ""
 			assert.Equal(t, testCase.claimed, claimed)
 		})
 	}

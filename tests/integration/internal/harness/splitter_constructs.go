@@ -26,6 +26,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"seagull.sh/seagull/internal/testkit/engineprofile"
 	"seagull.sh/seagull/sdk/migrate"
 )
 
@@ -48,18 +49,18 @@ const (
 
 // splitterCases lists the cases for each engine.
 var splitterCases = map[string][]splitterCase{
-	enginePostgres:    postgresSplitterCases(),
-	engineTimescaleDB: postgresSplitterCases(),
-	engineCockroachDB: cockroachSplitterCases(),
-	engineMySQL:       mysqlSplitterCases(),
-	engineMariaDB:     mariadbSplitterCases(),
-	engineSQLite:      sqliteSplitterCases(),
-	engineDuckDB: {
+	engineprofile.Postgres:    postgresSplitterCases(),
+	engineprofile.TimescaleDB: postgresSplitterCases(),
+	engineprofile.CockroachDB: cockroachSplitterCases(),
+	engineprofile.MySQL:       mysqlSplitterCases(),
+	engineprofile.MariaDB:     mariadbSplitterCases(),
+	engineprofile.SQLite:      sqliteSplitterCases(),
+	engineprofile.DuckDB: {
 		{name: "quotes and comments", rows: splitterThreeRows, migration: "CREATE TABLE splitter_log (n INT, note VARCHAR);\n" +
 			"INSERT INTO splitter_log VALUES (1, 'a;b'), (2, 'it''s;'); -- trailing; comment\n" +
 			"/* block; comment */ INSERT INTO splitter_log VALUES (3, E'x\\';y');\n"},
 	},
-	engineClickHouse: {
+	engineprofile.ClickHouse: {
 		{name: "quotes and comments", rows: splitterThreeRows, migration: "CREATE TABLE splitter_log (n Int32, note String) ENGINE = MergeTree ORDER BY n;\n" +
 			"INSERT INTO splitter_log VALUES (1, 'a;b'), (2, 'it\\'s;'); -- trailing; comment\n" +
 			"/* block; comment */ INSERT INTO splitter_log VALUES (3, 'c;d');\n"},

@@ -7,6 +7,7 @@
     "Filename": "nests.sql",
     "Line": 2,
     "Message": "column \"pairs_in_pair\" cannot be read: it holds a Tuple with unnamed elements inside another Tuple, such as Tuple(UInt8, Tuple(String, UInt16)) or (a, (b, c)), which clickhouse-go cannot read: the native driver fails and database/sql returns NULL or loses the inner tuple's elements",
+    "Origin": "query",
     "Severity": "error",
     "Suggestion": "name the inner tuple's elements, as CAST(x AS Tuple(UInt8, Tuple(s String, n UInt16))) does, or select the inner tuple's elements as columns of their own, such as x.2.1 and x.2.2"
   },
@@ -18,6 +19,7 @@
     "Filename": "nests.sql",
     "Line": 2,
     "Message": "column \"pair_in_fields\" cannot be read: it holds a Tuple with unnamed elements inside another Tuple, such as Tuple(UInt8, Tuple(String, UInt16)) or (a, (b, c)), which clickhouse-go cannot read: the native driver fails and database/sql returns NULL or loses the inner tuple's elements",
+    "Origin": "query",
     "Severity": "error",
     "Suggestion": "name the inner tuple's elements, as CAST(x AS Tuple(UInt8, Tuple(s String, n UInt16))) does, or select the inner tuple's elements as columns of their own, such as x.2.1 and x.2.2"
   },
@@ -29,6 +31,7 @@
     "Filename": "nests.sql",
     "Line": 2,
     "Message": "column \"listed\" cannot be read: it holds a Tuple with unnamed elements inside another Tuple, such as Tuple(UInt8, Tuple(String, UInt16)) or (a, (b, c)), which clickhouse-go cannot read: the native driver fails and database/sql returns NULL or loses the inner tuple's elements",
+    "Origin": "query",
     "Severity": "error",
     "Suggestion": "name the inner tuple's elements, as CAST(x AS Tuple(UInt8, Tuple(s String, n UInt16))) does, or select the inner tuple's elements as columns of their own, such as x.2.1 and x.2.2"
   },
@@ -40,6 +43,7 @@
     "Filename": "nests.sql",
     "Line": 2,
     "Message": "column \"keyed\" cannot be read: it holds a Tuple with unnamed elements inside another Tuple, such as Tuple(UInt8, Tuple(String, UInt16)) or (a, (b, c)), which clickhouse-go cannot read: the native driver fails and database/sql returns NULL or loses the inner tuple's elements",
+    "Origin": "query",
     "Severity": "error",
     "Suggestion": "name the inner tuple's elements, as CAST(x AS Tuple(UInt8, Tuple(s String, n UInt16))) does, or select the inner tuple's elements as columns of their own, such as x.2.1 and x.2.2"
   },
@@ -51,6 +55,7 @@
     "Filename": "nests.sql",
     "Line": 2,
     "Message": "column \"pair_list_in_pair\" cannot be read: it holds a Tuple with unnamed elements inside another Tuple, such as Tuple(UInt8, Tuple(String, UInt16)) or (a, (b, c)), which clickhouse-go cannot read: the native driver fails and database/sql returns NULL or loses the inner tuple's elements",
+    "Origin": "query",
     "Severity": "error",
     "Suggestion": "name the inner tuple's elements, as CAST(x AS Tuple(UInt8, Tuple(s String, n UInt16))) does, or select the inner tuple's elements as columns of their own, such as x.2.1 and x.2.2"
   },
@@ -62,6 +67,7 @@
     "Filename": "nests.sql",
     "Line": 2,
     "Message": "column \"pair_in_fields_in_pair\" cannot be read: it holds a Tuple with unnamed elements inside another Tuple, such as Tuple(UInt8, Tuple(String, UInt16)) or (a, (b, c)), which clickhouse-go cannot read: the native driver fails and database/sql returns NULL or loses the inner tuple's elements",
+    "Origin": "query",
     "Severity": "error",
     "Suggestion": "name the inner tuple's elements, as CAST(x AS Tuple(UInt8, Tuple(s String, n UInt16))) does, or select the inner tuple's elements as columns of their own, such as x.2.1 and x.2.2"
   },
@@ -73,6 +79,7 @@
     "Filename": "nests.sql",
     "Line": 2,
     "Message": "column \"pair_in_fields_in_fields\" cannot be read: it holds a Tuple with unnamed elements inside another Tuple, such as Tuple(UInt8, Tuple(String, UInt16)) or (a, (b, c)), which clickhouse-go cannot read: the native driver fails and database/sql returns NULL or loses the inner tuple's elements",
+    "Origin": "query",
     "Severity": "error",
     "Suggestion": "name the inner tuple's elements, as CAST(x AS Tuple(UInt8, Tuple(s String, n UInt16))) does, or select the inner tuple's elements as columns of their own, such as x.2.1 and x.2.2"
   },
@@ -84,6 +91,7 @@
     "Filename": "nests.sql",
     "Line": 2,
     "Message": "column \"listed_fields\" cannot be read: it holds a Tuple with unnamed elements inside another Tuple, such as Tuple(UInt8, Tuple(String, UInt16)) or (a, (b, c)), which clickhouse-go cannot read: the native driver fails and database/sql returns NULL or loses the inner tuple's elements",
+    "Origin": "query",
     "Severity": "error",
     "Suggestion": "name the inner tuple's elements, as CAST(x AS Tuple(UInt8, Tuple(s String, n UInt16))) does, or select the inner tuple's elements as columns of their own, such as x.2.1 and x.2.2"
   },
@@ -95,6 +103,7 @@
     "Filename": "nests.sql",
     "Line": 2,
     "Message": "column \"keyed_fields\" cannot be read: it holds a Tuple with unnamed elements inside another Tuple, such as Tuple(UInt8, Tuple(String, UInt16)) or (a, (b, c)), which clickhouse-go cannot read: the native driver fails and database/sql returns NULL or loses the inner tuple's elements",
+    "Origin": "query",
     "Severity": "error",
     "Suggestion": "name the inner tuple's elements, as CAST(x AS Tuple(UInt8, Tuple(s String, n UInt16))) does, or select the inner tuple's elements as columns of their own, such as x.2.1 and x.2.2"
   },
@@ -106,6 +115,7 @@
     "Filename": "nests.sql",
     "Line": 5,
     "Message": "column \"parenthesised\" cannot be read: it holds a Tuple with unnamed elements inside another Tuple, such as Tuple(UInt8, Tuple(String, UInt16)) or (a, (b, c)), which clickhouse-go cannot read: the native driver fails and database/sql returns NULL or loses the inner tuple's elements",
+    "Origin": "query",
     "Severity": "error",
     "Suggestion": "name the inner tuple's elements, as CAST(x AS Tuple(UInt8, Tuple(s String, n UInt16))) does, or select the inner tuple's elements as columns of their own, such as x.2.1 and x.2.2"
   },
@@ -117,6 +127,7 @@
     "Filename": "nests.sql",
     "Line": 5,
     "Message": "column \"called\" cannot be read: it holds a Tuple with unnamed elements inside another Tuple, such as Tuple(UInt8, Tuple(String, UInt16)) or (a, (b, c)), which clickhouse-go cannot read: the native driver fails and database/sql returns NULL or loses the inner tuple's elements",
+    "Origin": "query",
     "Severity": "error",
     "Suggestion": "name the inner tuple's elements, as CAST(x AS Tuple(UInt8, Tuple(s String, n UInt16))) does, or select the inner tuple's elements as columns of their own, such as x.2.1 and x.2.2"
   },
@@ -128,6 +139,7 @@
     "Filename": "nests.sql",
     "Line": 5,
     "Message": "column \"listed\" cannot be read: it holds a Tuple with unnamed elements inside another Tuple, such as Tuple(UInt8, Tuple(String, UInt16)) or (a, (b, c)), which clickhouse-go cannot read: the native driver fails and database/sql returns NULL or loses the inner tuple's elements",
+    "Origin": "query",
     "Severity": "error",
     "Suggestion": "name the inner tuple's elements, as CAST(x AS Tuple(UInt8, Tuple(s String, n UInt16))) does, or select the inner tuple's elements as columns of their own, such as x.2.1 and x.2.2"
   },
@@ -139,6 +151,7 @@
     "Filename": "nests.sql",
     "Line": 8,
     "Message": "column \"pairs_in_pair\" cannot be read: it holds a Tuple with unnamed elements inside another Tuple, such as Tuple(UInt8, Tuple(String, UInt16)) or (a, (b, c)), which clickhouse-go cannot read: the native driver fails and database/sql returns NULL or loses the inner tuple's elements",
+    "Origin": "query",
     "Severity": "error",
     "Suggestion": "name the inner tuple's elements, as CAST(x AS Tuple(UInt8, Tuple(s String, n UInt16))) does, or select the inner tuple's elements as columns of their own, such as x.2.1 and x.2.2"
   },
@@ -150,6 +163,7 @@
     "Filename": "nests.sql",
     "Line": 8,
     "Message": "column \"pair_in_fields\" cannot be read: it holds a Tuple with unnamed elements inside another Tuple, such as Tuple(UInt8, Tuple(String, UInt16)) or (a, (b, c)), which clickhouse-go cannot read: the native driver fails and database/sql returns NULL or loses the inner tuple's elements",
+    "Origin": "query",
     "Severity": "error",
     "Suggestion": "name the inner tuple's elements, as CAST(x AS Tuple(UInt8, Tuple(s String, n UInt16))) does, or select the inner tuple's elements as columns of their own, such as x.2.1 and x.2.2"
   },
@@ -161,6 +175,7 @@
     "Filename": "nests.sql",
     "Line": 8,
     "Message": "column \"listed\" cannot be read: it holds a Tuple with unnamed elements inside another Tuple, such as Tuple(UInt8, Tuple(String, UInt16)) or (a, (b, c)), which clickhouse-go cannot read: the native driver fails and database/sql returns NULL or loses the inner tuple's elements",
+    "Origin": "query",
     "Severity": "error",
     "Suggestion": "name the inner tuple's elements, as CAST(x AS Tuple(UInt8, Tuple(s String, n UInt16))) does, or select the inner tuple's elements as columns of their own, such as x.2.1 and x.2.2"
   },
@@ -172,6 +187,7 @@
     "Filename": "nests.sql",
     "Line": 8,
     "Message": "column \"keyed\" cannot be read: it holds a Tuple with unnamed elements inside another Tuple, such as Tuple(UInt8, Tuple(String, UInt16)) or (a, (b, c)), which clickhouse-go cannot read: the native driver fails and database/sql returns NULL or loses the inner tuple's elements",
+    "Origin": "query",
     "Severity": "error",
     "Suggestion": "name the inner tuple's elements, as CAST(x AS Tuple(UInt8, Tuple(s String, n UInt16))) does, or select the inner tuple's elements as columns of their own, such as x.2.1 and x.2.2"
   },
@@ -183,6 +199,7 @@
     "Filename": "nests.sql",
     "Line": 8,
     "Message": "column \"pair_list_in_pair\" cannot be read: it holds a Tuple with unnamed elements inside another Tuple, such as Tuple(UInt8, Tuple(String, UInt16)) or (a, (b, c)), which clickhouse-go cannot read: the native driver fails and database/sql returns NULL or loses the inner tuple's elements",
+    "Origin": "query",
     "Severity": "error",
     "Suggestion": "name the inner tuple's elements, as CAST(x AS Tuple(UInt8, Tuple(s String, n UInt16))) does, or select the inner tuple's elements as columns of their own, such as x.2.1 and x.2.2"
   },
@@ -194,6 +211,7 @@
     "Filename": "nests.sql",
     "Line": 8,
     "Message": "column \"pair_in_fields_in_pair\" cannot be read: it holds a Tuple with unnamed elements inside another Tuple, such as Tuple(UInt8, Tuple(String, UInt16)) or (a, (b, c)), which clickhouse-go cannot read: the native driver fails and database/sql returns NULL or loses the inner tuple's elements",
+    "Origin": "query",
     "Severity": "error",
     "Suggestion": "name the inner tuple's elements, as CAST(x AS Tuple(UInt8, Tuple(s String, n UInt16))) does, or select the inner tuple's elements as columns of their own, such as x.2.1 and x.2.2"
   },
@@ -205,6 +223,7 @@
     "Filename": "nests.sql",
     "Line": 8,
     "Message": "column \"pair_in_fields_in_fields\" cannot be read: it holds a Tuple with unnamed elements inside another Tuple, such as Tuple(UInt8, Tuple(String, UInt16)) or (a, (b, c)), which clickhouse-go cannot read: the native driver fails and database/sql returns NULL or loses the inner tuple's elements",
+    "Origin": "query",
     "Severity": "error",
     "Suggestion": "name the inner tuple's elements, as CAST(x AS Tuple(UInt8, Tuple(s String, n UInt16))) does, or select the inner tuple's elements as columns of their own, such as x.2.1 and x.2.2"
   },
@@ -216,6 +235,7 @@
     "Filename": "nests.sql",
     "Line": 8,
     "Message": "column \"listed_fields\" cannot be read: it holds a Tuple with unnamed elements inside another Tuple, such as Tuple(UInt8, Tuple(String, UInt16)) or (a, (b, c)), which clickhouse-go cannot read: the native driver fails and database/sql returns NULL or loses the inner tuple's elements",
+    "Origin": "query",
     "Severity": "error",
     "Suggestion": "name the inner tuple's elements, as CAST(x AS Tuple(UInt8, Tuple(s String, n UInt16))) does, or select the inner tuple's elements as columns of their own, such as x.2.1 and x.2.2"
   },
@@ -227,6 +247,7 @@
     "Filename": "nests.sql",
     "Line": 8,
     "Message": "column \"keyed_fields\" cannot be read: it holds a Tuple with unnamed elements inside another Tuple, such as Tuple(UInt8, Tuple(String, UInt16)) or (a, (b, c)), which clickhouse-go cannot read: the native driver fails and database/sql returns NULL or loses the inner tuple's elements",
+    "Origin": "query",
     "Severity": "error",
     "Suggestion": "name the inner tuple's elements, as CAST(x AS Tuple(UInt8, Tuple(s String, n UInt16))) does, or select the inner tuple's elements as columns of their own, such as x.2.1 and x.2.2"
   }

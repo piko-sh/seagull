@@ -10,11 +10,11 @@ order: 380
 
 # Read arrays and lists
 
-Read an array column into a Go slice, preserving the difference between NULL, an empty array and a NULL element. This guide uses PostgreSQL; start with a [configured project](../tutorials/01-first-query.md).
+Read an array column into a Go slice, preserving the difference between NULL, an empty array and a NULL element. This guide uses PostgreSQL and starts from a [configured project](../tutorials/01-first-query.md).
 
 ## Declare the array and its elements
 
-Add the array columns to a migration. Declare `non_null_elements: true` only for a column whose elements your application keeps non-null:
+Add the array columns to a migration. Declare `non_null_elements: true` only for a column whose elements your application keeps non-null.
 
 ```sql
 CREATE TABLE voyages (
@@ -27,7 +27,7 @@ CREATE TABLE voyages (
 -- sgl.column(voyages.ports, non_null_elements: true)
 ```
 
-Put the write and read in `db/queries/voyages.sql`. `Ports` becomes `[]string`; `CatchKg` and `Sightings` keep pointer elements because PostgreSQL can store NULL among them.
+Put the write and read in `db/queries/voyages.sql`. `Ports` becomes `[]string`, while `CatchKg` and `Sightings` keep pointer elements because PostgreSQL can store NULL among them.
 
 ```sql
 -- sgl.query(LogVoyage, exec)
@@ -41,7 +41,7 @@ SELECT id, boat, ports, catch_kg, sightings FROM voyages ORDER BY id;
 
 ## Pass slices and read the result
 
-Run `sgl generate`, then construct `store.New(database)` from your open connection. The [caller](../../examples/postgres/008_arrays/example.go) writes populated, NULL and empty arrays:
+Run `sgl generate`, then construct `store.New(database)` from your open connection. The [caller](../../examples/postgres/008_arrays/example.go) writes populated, NULL and empty arrays.
 
 ```go
 	voyages := []store.LogVoyageParams{
@@ -56,7 +56,7 @@ Run `sgl generate`, then construct `store.New(database)` from your open connecti
 	}
 ```
 
-Read the generated rows without converting array text yourself:
+Then read the generated rows without converting array text yourself.
 
 ```go
 	logged, err := queries.ListVoyages(ctx)
@@ -74,14 +74,14 @@ Read the generated rows without converting array text yourself:
 
 ## Check NULL and empty arrays
 
-From the Seagull repository root, run the array example:
+From the Seagull repository root, run the array example.
 
 ```sh
 cd examples/postgres/008_arrays
 go test .
 ```
 
-Set `SGL_EXAMPLE_DSN` to a disposable database before running this server-backed test; without it, the test skips. See [running examples](run-examples.md) for connection setup.
+Set `SGL_EXAMPLE_DSN` to a disposable database before running this server-backed test, because without it the test skips. See [running examples](run-examples.md) for connection setup.
 
 The complete example produces:
 
@@ -101,8 +101,8 @@ voyages per boat:
 
 ## Keep NULL, empty and populated arrays distinct
 
-Array columns differ from `kind: slice`, which expands an input list in an `IN` predicate. On PostgreSQL a nil slice represents a NULL array; an empty non-nil slice represents an empty array. A nil element in `[]*T` represents SQL NULL.
+Array columns differ from `kind: slice`, which expands an input list in an `IN` predicate. On PostgreSQL a nil slice represents a NULL array, while an empty non-nil slice represents an empty array. A nil element in `[]*T` represents SQL NULL.
 
-DuckDB can read nullable list elements, but its driver cannot bind a NULL element. A parameter used as the array in `id = ANY($1)` also uses plain elements. See the reference for the full element rules.
+DuckDB can read nullable list elements, but its driver cannot bind a NULL element. A parameter used as the array in `id = ANY($1)` also uses plain elements, and the reference gives the full element rules.
 
-See the [type mapping reference](../reference/type-mapping.md) for the complete contract. The [example browser](https://seagull.sh/examples/) exposes other engine variants; use their actual SQL rather than changing only the dialect name.
+See the [type mapping reference](../reference/type-mapping.md) for the complete contract. The [example browser](https://seagull.sh/examples/) exposes other engine variants. Use their actual SQL rather than changing only the dialect name.

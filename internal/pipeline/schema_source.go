@@ -22,14 +22,15 @@ import (
 	"maps"
 	"slices"
 
+	schemasource "seagull.sh/seagull/internal/schema"
 	"seagull.sh/seagull/internal/sqlmodel"
 )
 
-// dropNilEntries removes the nil entries a schema source may leave in its catalogue: a
-// nil schema, and a nil table, view, enum, composite type, sequence, domain or function
-// overload, so nothing downstream reads through one.
+// dropNilEntries removes the nil entries a schema source may leave in its catalogue, such
+// as a nil schema, and a nil table, view, enum, composite type, sequence, domain or
+// function overload, so nothing downstream reads through one.
 //
-// Takes catalogue (*sqlmodel.Catalogue) which is updated in place; nil is left alone.
+// Takes catalogue (*sqlmodel.Catalogue) which is updated in place. Nil is left alone.
 func dropNilEntries(catalogue *sqlmodel.Catalogue) {
 	if catalogue == nil {
 		return
@@ -38,6 +39,7 @@ func dropNilEntries(catalogue *sqlmodel.Catalogue) {
 	for _, schema := range catalogue.Schemas {
 		dropNilValues(schema.Tables)
 		dropNilValues(schema.Views)
+		dropNilValues(schema.RangeTypes)
 		dropNilValues(schema.Enums)
 		dropNilValues(schema.CompositeTypes)
 		dropNilValues(schema.Sequences)
@@ -53,4 +55,25 @@ func dropNilEntries(catalogue *sqlmodel.Catalogue) {
 // Takes entries (map[string]*T) which is updated in place.
 func dropNilValues[T any](entries map[string]*T) {
 	maps.DeleteFunc(entries, func(_ string, value *T) bool { return value == nil })
+}
+
+// WithSchemaSource derives a pipeline whose SQL stages read the supplied schema and
+// exclude the given runtime tables. The caller owns the new runtime table slice.
+//
+// Takes build (CatalogueBuilder) which builds the catalogue in place of the migrations.
+// Takes ddl (schemasource.DDLReaderPort) which states the schema as DDL to replay.
+// Takes runtimeTables ([]string) which names the tables to exclude, keeping the current
+// ones when nil.
+//
+// Returns *Pipeline which is a copy of p that reads the supplied schema.
+func (p *Pipeline) WithSchemaSource(build CatalogueBuilder, ddl schemasource.DDLReaderPort, runtimeTables []string) *Pipeline {
+	analysis := *p.Analyser
+	analysis.buildCatalogue = build
+	analysis.schemaDDL = ddl
+	if runtimeTables != nil {
+		analysis.runtimeTables = runtimeTables
+	}
+	derived := *p
+	derived.Analyser = &analysis
+	return &derived
 }

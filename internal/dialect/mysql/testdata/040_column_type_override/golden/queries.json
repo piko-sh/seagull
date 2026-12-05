@@ -7,6 +7,12 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "users"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "bigint unsigned",
@@ -31,6 +37,12 @@
         "Kind": "none",
         "Name": "id",
         "Number": 1,
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "users"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "bigint unsigned",

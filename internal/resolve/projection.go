@@ -20,6 +20,7 @@ package resolve
 
 import (
 	"context"
+	"slices"
 
 	"seagull.sh/seagull/internal/diag"
 	"seagull.sh/seagull/internal/dialect/ast"
@@ -27,8 +28,8 @@ import (
 	"seagull.sh/seagull/internal/sqlmodel"
 )
 
-// Projection is a query's resolved select list: its output columns, the item of the list
-// each came from, and what it tells a statement that counts the query's rows.
+// Projection is a query's resolved select list, holding its output columns, the item of
+// the list each came from, and what it tells a statement that counts the query's rows.
 type Projection struct {
 	// Columns holds the output columns, each star expanded into the columns it stands for.
 	Columns []sqlmodel.OutputColumn
@@ -38,7 +39,7 @@ type Projection struct {
 	Origins []int
 
 	// Referable holds, parallel to Columns, whether a column a star stands for can be named
-	// in place of the star, as ScopeChain.StarReferable says; it is false for a column of
+	// in place of the star, as ScopeChain.StarReferable says. It is false for a column of
 	// any other item.
 	Referable []bool
 
@@ -58,9 +59,9 @@ type Projection struct {
 	// DataModifying reports an item that calls a function that modifies data.
 	DataModifying bool
 
-	// ItemsWrapCount reports whether a select-list item requires the count to wrap the
-	// query.
-	ItemsWrapCount bool
+	// ItemsShapeRows reports a select-list item that aggregates, holds a window function or
+	// returns a set, so the query returns rows other than those it reads.
+	ItemsShapeRows bool
 }
 
 // ResolveProjection resolves output columns and tracks their source select items.
@@ -116,8 +117,6 @@ func (r *TypeResolver) resolveProjection(
 	if scope != nil {
 		scope.aliasOperands = nil
 	}
-	enclosingCalls := r.resolvedCalls
-	r.resolvedCalls = make(map[*ast.FunctionCallExpression]resolvedCall)
 	deactivate := scope.activateGroupingKeys()
 	projection := r.resolveItems(ctx, rawColumns, scope, place, aliases)
 	deactivate()
@@ -125,7 +124,6 @@ func (r *TypeResolver) resolveProjection(
 	scope.nullGroupedAliases(rawColumns, &projection)
 	r.judgeUngroupedColumns(rawColumns, scope, &projection, place)
 	projection.ElementsKnown = r.knownElements(rawColumns, &projection)
-	r.resolvedCalls = enclosingCalls
 	return projection
 }
 
@@ -148,34 +146,172 @@ func (r *TypeResolver) resolveItems(
 	aliases *selectListAliases,
 ) Projection {
 	projection := Projection{Columns: nil, Origins: nil, Referable: nil, Problems: nil, NamedItems: nil, ElementsKnown: nil,
-		DataModifying: false, ItemsWrapCount: false}
-	r.notices = nil
+		DataModifying: false, ItemsShapeRows: false}
+	resolved := make([]resolvedItem, len(rawColumns))
+	for _, index := range itemOrder(rawColumns, scope) {
+		item, finished := r.atItem(&rawColumns[index].Expression).resolveItem(ctx, rawColumns[index], index, scope, place, aliases, &projection.DataModifying)
+		if !finished {
+			break
+		}
+		resolved[index] = item
+	}
 	for index, raw := range rawColumns {
-		if ctx.Err() != nil {
-			return projection
+		if !resolved[index].done {
+			break
 		}
-		columns, problem, err := r.resolveSingleOutputColumn(ctx, raw, scope, &projection.DataModifying)
-		if err != nil {
-			return projection
-		}
-		if givesAlias(raw, scope) && len(columns) == 1 {
-			aliases.share(index, raw.Name, &columns[0])
-			scope.addAliasOperand(index, raw.Name, &columns[0])
-		}
-		if problem != nil {
-			projection.Problems = append(projection.Problems, place(problem, raw, index))
-		}
-		for _, notice := range r.takeNotices() {
-			projection.Problems = append(projection.Problems, place(notice, raw, index))
-		}
+		columns := resolved[index].columns
+		projection.Problems = append(projection.Problems, resolved[index].problems...)
 		projection.Columns = append(projection.Columns, columns...)
 		projection.Referable = append(projection.Referable, itemReferable(raw, scope, len(columns))...)
 		for range columns {
 			projection.Origins = append(projection.Origins, index)
 		}
-		projection.ItemsWrapCount = projection.ItemsWrapCount || r.itemWrapsCount(ctx, raw.Expression)
+		projection.ItemsShapeRows = projection.ItemsShapeRows || r.itemWrapsCount(ctx, raw.Expression)
 	}
 	return projection
+}
+
+// resolveItem resolves one item of a select list and shares it with the other items
+// through its alias.
+//
+// Takes raw (ast.RawOutputColumn) which is the item.
+// Takes index (int) which is the item's index in the select list.
+// Takes scope (*ScopeChain) which provides visible tables and columns.
+// Takes place (func(problem *Error, raw ast.RawOutputColumn, index int) *Error) which
+// returns a problem found in the item as it is to be reported.
+// Takes aliases (*selectListAliases) which shares the item, or is nil.
+// Takes dataModifying (*bool) which is set to true if the item modifies data.
+//
+// Returns resolvedItem which is the item resolved.
+// Returns bool which is false when resolution stopped, as the context was cancelled or
+// the dialect's resolver interrupted.
+func (r *TypeResolver) resolveItem(
+	ctx context.Context,
+	raw ast.RawOutputColumn,
+	index int,
+	scope *ScopeChain,
+	place func(problem *Error, raw ast.RawOutputColumn, index int) *Error,
+	aliases *selectListAliases,
+	dataModifying *bool,
+) (resolvedItem, bool) {
+	if ctx.Err() != nil {
+		return resolvedItem{}, false
+	}
+	if r.item != nil && r.query.Expressions != nil && aliases != nil && len(aliases.items) > 0 {
+		if r.query.aliases == nil {
+			r.query.aliases = make(map[*ast.Expression][]selectListItem)
+		}
+		r.query.aliases[r.item] = aliases.items
+	}
+	r = r.quiet().collectItemParameters(raw.Expression)
+	columns, problem, err := r.resolveSingleOutputColumn(ctx, raw, scope, dataModifying)
+	if err != nil {
+		return resolvedItem{}, false
+	}
+	if r.compared != nil && r.item != nil && r.query.Expressions != nil {
+		if r.query.comparisons == nil {
+			r.query.comparisons = make(map[*ast.Expression]comparisons)
+		}
+		r.compared.resolvePrepared()
+		r.query.comparisons[r.item] = *r.compared
+	}
+	if givesAlias(raw, scope) && len(columns) == 1 {
+		aliases.share(index, raw.Name, &columns[0])
+		scope.addAliasOperand(index, raw.Name, &columns[0])
+	}
+	item := resolvedItem{columns: columns, problems: nil, done: true}
+	if problem != nil {
+		item.problems = append(item.problems, place(problem, raw, index))
+	}
+	for _, notice := range r.noted() {
+		item.problems = append(item.problems, place(notice, raw, index))
+	}
+	return item, true
+}
+
+// resolvedItem is one select item once resolved, kept until the items are put in order.
+type resolvedItem struct {
+	// columns holds the item's columns.
+	columns []sqlmodel.OutputColumn
+
+	// problems holds the item's problems, placed.
+	problems []*Error
+
+	// done is true once the item is resolved.
+	done bool
+}
+
+// itemOrder orders select-list items so a later alias is available to earlier references
+// when the dialect permits them.
+//
+// Cyclic aliases retain their original order.
+//
+// Takes rawColumns ([]ast.RawOutputColumn) which is the select list.
+// Takes scope (*ScopeChain) which holds the dialect's rules.
+//
+// Returns []int which holds each item's index once.
+func itemOrder(rawColumns []ast.RawOutputColumn, scope *ScopeChain) []int {
+	order := make([]int, 0, len(rawColumns))
+	if scope == nil || !scope.rules.ForwardAliases {
+		for index := range rawColumns {
+			order = append(order, index)
+		}
+		return order
+	}
+	aliased := aliasedItems(rawColumns, scope)
+	state := make([]uint8, len(rawColumns))
+	var visit func(index int)
+	visit = func(index int) {
+		if state[index] != 0 {
+			return
+		}
+		state[index] = 1
+		for _, name := range unqualifiedNames(rawColumns[index]) {
+			if target, named := aliased[scope.Key(name)]; named && target != index && state[target] == 0 {
+				visit(target)
+			}
+		}
+		state[index] = 2
+		order = append(order, index)
+	}
+	for index := range rawColumns {
+		visit(index)
+	}
+	return order
+}
+
+// aliasedItems maps each alias a select list gives to the first item giving it.
+//
+// Takes rawColumns ([]ast.RawOutputColumn) which is the select list.
+// Takes scope (*ScopeChain) which compares names.
+//
+// Returns map[string]int which maps each alias's key to the item's index.
+func aliasedItems(rawColumns []ast.RawOutputColumn, scope *ScopeChain) map[string]int {
+	aliased := make(map[string]int)
+	for index, raw := range slices.Backward(rawColumns) {
+		if givesAlias(raw, scope) {
+			aliased[scope.Key(raw.Name)] = index
+		}
+	}
+	return aliased
+}
+
+// unqualifiedNames lists the unqualified column names a select item reads.
+//
+// Takes raw (ast.RawOutputColumn) which is the item.
+//
+// Returns []string which holds the names, outside subqueries.
+func unqualifiedNames(raw ast.RawOutputColumn) []string {
+	var names []string
+	if raw.ColumnName != "" && raw.TableAlias == "" {
+		names = append(names, raw.ColumnName)
+	}
+	for node := range preorder(raw.Expression) {
+		if reference, isColumn := node.(*ast.ColumnRefExpression); isColumn && reference != nil && reference.TableAlias == "" {
+			names = append(names, reference.ColumnName)
+		}
+	}
+	return names
 }
 
 // itemWrapsCount reports whether a select-list expression holds a window function, or a
@@ -209,15 +345,15 @@ func (r *TypeResolver) callWrapsCount(ctx context.Context, call *ast.FunctionCal
 	if call == nil {
 		return false
 	}
-	if r.resolvedCalls[call].returnsSet {
+	if r.query.calls[call].returnsSet {
 		return true
 	}
 	return r.functionResolver.isAggregate(ctx, call.FunctionName, call.Schema)
 }
 
 // knownElements returns, parallel to a projection's columns, whether the nullability a
-// column's type gives its elements is what the query returns: true for the column of an
-// item that is a call, or a window function's call, whose overload says so.
+// column's type gives its elements is what the query returns. It is true for the column
+// of an item that is a call, or a window function's call, whose overload says so.
 //
 // Takes rawColumns ([]ast.RawOutputColumn) which is the select list.
 // Takes projection (*Projection) which holds the resolved columns and their origins.
@@ -234,17 +370,17 @@ func (r *TypeResolver) knownElements(rawColumns []ast.RawOutputColumn, projectio
 			expression = window.Function
 		}
 		if call, isCall := expression.(*ast.FunctionCallExpression); isCall && call != nil {
-			known[column] = r.resolvedCalls[call].elementsKnown
+			known[column] = r.query.calls[call].elementsKnown
 		}
 	}
 	return known
 }
 
-// isAggregate reports whether a function a call can reach is an aggregate: one of the
-// catalogue's overloads of the name, or, for a name the catalogue does not hold, what the
-// dialect's own resolver makes of it.
+// isAggregate reports whether a function a call can reach is an aggregate, judged by the
+// catalogue's overloads of the name, or, for a name the catalogue does not hold, by what
+// the dialect's own resolver makes of it.
 //
-// A resolver that panics or is interrupted makes nothing of it here; typing the call
+// A resolver that panics or is interrupted makes nothing of it here. Typing the call
 // reports the panic, and the analysis stops on the interruption.
 //
 // Takes name (string) which is the function's name.
@@ -269,11 +405,11 @@ func (r *FunctionResolver) isAggregate(ctx context.Context, name string, schema 
 }
 
 // itemReferable returns, for each column an item resolved to, whether it can be named in
-// place of the item: what ScopeChain.StarReferable says for a star whose columns it
-// accounts for, and false otherwise.
+// place of the item. This is what ScopeChain.StarReferable says for a star whose columns
+// it accounts for, and false otherwise.
 //
 // Takes raw (ast.RawOutputColumn) which is the item.
-// Takes scope (*ScopeChain) which holds the relations the star expands; nil gives none.
+// Takes scope (*ScopeChain) which holds the relations the star expands, or nil for none.
 // Takes count (int) which is how many columns the item resolved to.
 //
 // Returns []bool which holds count values.
@@ -287,11 +423,11 @@ func itemReferable(raw ast.RawOutputColumn, scope *ScopeChain, count int) []bool
 }
 
 // givesAlias reports whether a select item gives its column a name a later item could
-// name it by: any item but a star and a bare reference to a column under the column's own
-// name, which a later item naming it reads from the relations anyway.
+// name it by. That is any item but a star and a bare reference to a column under the
+// column's own name, which a later item naming it reads from the relations anyway.
 //
 // Takes raw (ast.RawOutputColumn) which is the item.
-// Takes scope (*ScopeChain) which supplies the identifier rules; nil gives none.
+// Takes scope (*ScopeChain) which supplies the identifier rules, or nil for none.
 //
 // Returns bool which is true when the item gives an alias.
 func givesAlias(raw ast.RawOutputColumn, scope *ScopeChain) bool {
@@ -315,12 +451,12 @@ func itemSpanAt(itemSpans []Span, index int) Span {
 	return Span{Start: 0, End: 0}
 }
 
-// locateItemProblem places a problem the dialect did not locate: at the column an item
+// locateItemProblem places a problem the dialect did not locate at the column an item
 // that is an unknown column reference names, or the function an item that calls an
 // unknown function names, when the dialect recorded where it is written, and otherwise at
 // the item's expression.
 //
-// Takes problem (*Error) which is the problem; it is copied, never changed.
+// Takes problem (*Error) which is the problem. It is copied and never changed.
 // Takes raw (ast.RawOutputColumn) which is the item.
 // Takes itemSpan (Span) which is where the item's expression is written, or zero.
 //
@@ -342,8 +478,8 @@ func locateItemProblem(problem *Error, raw ast.RawOutputColumn, itemSpan Span) *
 }
 
 // namedSpan returns where an expression that is itself the subject of a problem is
-// written: a column reference for an unknown column, a function call or a window function
-// for an unknown function.
+// written. Such an expression is a column reference for an unknown column, or a function
+// call or a window function for an unknown function.
 //
 // Takes code (string) which is the problem's code.
 // Takes expression (ast.Expression) which is the item's expression.

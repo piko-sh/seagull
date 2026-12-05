@@ -30,8 +30,8 @@ import (
 // when it sizes the buffer it tokenises a statement into.
 const estimatedBytesPerToken = 4
 
-// LexedStatement is one statement of a script: where the engine's lexical rules place it
-// and the tokens the dialect's tokeniser read from it.
+// LexedStatement is one statement of a script, with where the engine's lexical rules
+// place it and the tokens the dialect's tokeniser read from it.
 type LexedStatement[K comparable] struct {
 	// Tokens holds the statement's tokens, without the end-of-input token. For a statement
 	// over the token budget it holds only the tokens read before the budget was reached,
@@ -75,8 +75,8 @@ type StatementTokeniser[K comparable] func(input string, start, end int) func() 
 // Takes sql (string) which is the script.
 // Takes tokenise (StatementTokeniser[K]) which reads one statement's tokens.
 // Takes endKind (K) which is the kind of the end-of-input token, which is dropped.
-// Takes maxTokens (int) which is the per-statement token budget; a value below 1 selects
-// DefaultMaxTokensPerStatement.
+// Takes maxTokens (int) which is the per-statement token budget, and a value below 1
+// selects DefaultMaxTokensPerStatement.
 //
 // Returns []LexedStatement[K] which holds the statements in source order.
 // Returns error which is the context's cause once it is done, or an error when sqllex

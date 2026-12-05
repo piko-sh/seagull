@@ -1,0 +1,4 @@
+{
+  "description": "A ClickHouse select item may name the alias of a later item, which the analysis reads as the engine does, also where the alias shadows a column of the table. An EPHEMERAL column is left out of SELECT * and takes a value on INSERT. Each type matches toTypeName on 26.8.",
+  "expectedDiagnosticCount": 0
+}

@@ -36,37 +36,15 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"seagull.sh/seagull"
+	"seagull.sh/seagull/internal/testkit/engineprofile"
 	"seagull.sh/seagull/internal/testkit/fuzzcase"
+	"seagull.sh/seagull/internal/testkit/fuzzmodels"
 	"seagull.sh/seagull/sdk/dialect"
 	"seagull.sh/seagull/sdk/emit"
 	"seagull.sh/seagull/sdk/emit/emit_kit"
 )
 
 const (
-	// engineSQLite names the SQLite engine in fuzz models.
-	engineSQLite = "sqlite"
-
-	// enginePostgres names the PostgreSQL engine in fuzz models.
-	enginePostgres = "postgres"
-
-	// engineMySQL names the MySQL engine in fuzz models.
-	engineMySQL = "mysql"
-
-	// engineMariaDB names the MariaDB engine in fuzz models.
-	engineMariaDB = "mariadb"
-
-	// engineDuckDB names the DuckDB engine in fuzz models.
-	engineDuckDB = "duckdb"
-
-	// engineClickHouse names the ClickHouse engine in fuzz models.
-	engineClickHouse = "clickhouse"
-
-	// engineCockroachDB names the CockroachDB engine in fuzz models.
-	engineCockroachDB = "cockroachdb"
-
-	// engineTimescaleDB names the TimescaleDB engine in fuzz models.
-	engineTimescaleDB = "timescaledb"
-
 	// OracleQuery compares generated results with an independently written query.
 	OracleQuery FuzzOracle = "query"
 
@@ -78,15 +56,6 @@ const (
 
 	// OracleMigration compares replayed schemas with the live schema.
 	OracleMigration FuzzOracle = "migration"
-
-	// databaseInputDeadline bounds one semantic input.
-	databaseInputDeadline = 20 * time.Second
-
-	// databaseWatchdogDeadline terminates unresponsive workers.
-	databaseWatchdogDeadline = 40 * time.Second
-
-	// databaseStatementDeadline bounds an individual database operation.
-	databaseStatementDeadline = 5 * time.Second
 
 	// databaseRowBound prevents unexpectedly unbounded results.
 	databaseRowBound = 512
@@ -118,7 +87,7 @@ var (
 
 	// migrationIntegerTypes spells the added column's integer type where BIGINT does not
 	// fit.
-	migrationIntegerTypes = map[string]string{engineSQLite: "INTEGER", engineClickHouse: "Int64"}
+	migrationIntegerTypes = map[string]string{engineprofile.SQLite: "INTEGER", engineprofile.ClickHouse: "Int64"}
 
 	// postgresTypeAliases maps PostgreSQL's internal type names to their SQL spellings.
 	postgresTypeAliases = map[string]string{"int2": "smallint", "int4": "integer", "int8": "bigint", "float4": "real", "float8": "double precision"}
@@ -159,17 +128,16 @@ func FuzzDatabase(f *testing.F, suite FuzzSuite, oracle FuzzOracle) {
 		require.Fail(f, "incomplete database fuzz suite")
 	}
 	require.Contains(f, fuzzOracles, oracle, "unknown database oracle")
-	for _, seed := range fuzzcase.Seeds(suite.Engine) {
-
-		model, ok := fuzzcase.Decode(suite.Engine, seed)
+	for _, seed := range fuzzmodels.Query.Seeds(suite.Engine) {
+		model, ok := fuzzmodels.Query.Decode(suite.Engine, seed)
 		if ok && oracleNeedsRows(oracle) && model.Query().Writes {
 			continue
 		}
 		f.Add(seed)
 	}
-	extra := fuzzcase.ScenarioSeeds(suite.Engine)
+	extra := fuzzmodels.Scenario.Seeds(suite.Engine)
 	if oracle == OracleMigration {
-		extra = fuzzcase.MigrationSeeds(suite.Engine)
+		extra = fuzzmodels.Migration.Seeds(suite.Engine)
 	}
 	for _, seed := range extra {
 		f.Add(seed)
@@ -189,17 +157,17 @@ func FuzzDatabase(f *testing.F, suite FuzzSuite, oracle FuzzOracle) {
 // Takes metadata (*sync.Once) which records the live engine version.
 func runFuzzDatabaseInput(t *testing.T, suite FuzzSuite, oracle FuzzOracle, data []byte, metadata *sync.Once) {
 	t.Helper()
-	if scenario, ok := fuzzcase.DecodeScenario(suite.Engine, data); ok && oracle != OracleMigration {
+	if scenario, ok := fuzzmodels.Scenario.Decode(suite.Engine, data); ok && oracle != OracleMigration {
 		runFuzzScenario(t, suite, oracle, scenario, metadata)
 		return
 	}
 	if oracle == OracleMigration {
-		if model, ok := fuzzcase.DecodeMigration(suite.Engine, data); ok {
+		if model, ok := fuzzmodels.Migration.Decode(suite.Engine, data); ok {
 			runFuzzMigrationSequence(t, suite, model, metadata)
 			return
 		}
 	}
-	model, ok := fuzzcase.Decode(suite.Engine, data)
+	model, ok := fuzzmodels.Query.Decode(suite.Engine, data)
 	if !ok {
 		t.Skip("unsupported version, shape or size")
 	}
@@ -247,7 +215,11 @@ func fuzzGenerate(ctx context.Context, t *testing.T, suite FuzzSuite, migration,
 		"migrations/001_fuzz.up.sql": &fstest.MapFile{Data: []byte(migration)},
 		"queries/fuzz.sql":           &fstest.MapFile{Data: []byte(queries)},
 	}
-	details, err := generator.GenerateDetailed(ctx, seagull.Input{Package: "generated", PackagePath: "", Queries: nil, Migrations: files, MigrationDir: "migrations", QueryDir: "queries"})
+	details, err := generator.GenerateDetailed(ctx, seagull.Input{
+		AnalysisInput: seagull.AnalysisInput{Queries: nil, Migrations: files, MigrationDir: "migrations", QueryDir: "queries"},
+		Package:       "generated",
+		PackagePath:   "",
+	})
 	require.NoError(t, err)
 	require.NoError(t, details.Result.Err())
 	require.Len(t, details.Report.Queries, 1, "the query did not reach generation")
@@ -293,11 +265,21 @@ func fuzzRender(t *testing.T, suite FuzzSuite, model fuzzcase.Model, query *emit
 // Returns emit_kit.Rendered which holds the SQL and its argument identities.
 func fuzzRenderTemplate(t *testing.T, suite FuzzSuite, query *emit.AnalysedQuery, template emit.SQLTemplate) emit_kit.Rendered {
 	t.Helper()
-	info := suite.Dialect().Info()
-	rendered, err := emit_kit.Render(template, &emit_kit.Renderer{Query: query, Quote: info.IdentifierQuote, Lists: info.Lists,
-		Form: emit_kit.ExecutionForm(&info, query), Placeholders: info.Placeholders, ListMode: emit_kit.ListExpand, KeepStars: true, WrapColumn: nil, Prefix: "", Omit: 0})
+	rendered, err := suite.renderSQL(query, template)
 	require.NoError(t, err)
 	return rendered
+}
+
+// renderSQL renders a template for the suite's database/sql connection. The oracles scan
+// the original columns directly, so native ClickHouse JSON values reach the driver even
+// when an emitter would wrap them for a Go destination.
+func (suite FuzzSuite) renderSQL(query *emit.AnalysedQuery, template emit.SQLTemplate) (emit_kit.Rendered, error) {
+	info := suite.Dialect().Info()
+	return emit_kit.Render(template, &emit_kit.Renderer{
+		Query: query, Quote: info.Quoting(), Lists: info.Lists, Form: emit_kit.ExecutionForm(&info, query),
+		Placeholders: info.Placeholders, ListMode: emit_kit.ListExpand, KeepStars: true,
+		NativeJSON: suite.Engine == engineprofile.ClickHouse, WrapColumn: nil, Prefix: "", Omit: 0,
+	})
 }
 
 // fuzzEquivalent compares rendered execution with independently written literal SQL.
@@ -344,7 +326,7 @@ func fuzzEquivalent(ctx context.Context, t *testing.T, database *sql.DB, suite F
 // Returns sql.Result which retains driver-supported affected-row information.
 func fuzzExec(ctx context.Context, t *testing.T, database *sql.DB, statement string, arguments []any) sql.Result {
 	t.Helper()
-	ctx, cancel := context.WithTimeoutCause(ctx, scaled(databaseStatementDeadline), errFuzzStatementDeadline)
+	ctx, cancel := withBudget(ctx, BudgetStatement, errFuzzStatementDeadline)
 	defer cancel()
 	result, err := database.ExecContext(ctx, statement, arguments...)
 	require.NoError(t, err, "executing %s with %#v", statement, arguments)
@@ -359,8 +341,7 @@ func fuzzExec(ctx context.Context, t *testing.T, database *sql.DB, statement str
 // Takes got (sql.Result) which came from generated SQL.
 func checkFuzzAffectedRows(t *testing.T, engine string, want, got sql.Result) {
 	t.Helper()
-	if engine == engineClickHouse {
-
+	if engine == engineprofile.ClickHouse {
 		return
 	}
 	expected, err := want.RowsAffected()
@@ -392,7 +373,7 @@ func fuzzApply(ctx context.Context, t *testing.T, database *sql.DB, statements [
 // Returns [][]any which owns every scanned byte slice.
 func fuzzRows(ctx context.Context, t *testing.T, database *sql.DB, statement string, arguments []any) [][]any {
 	t.Helper()
-	ctx, cancel := context.WithTimeoutCause(ctx, scaled(databaseStatementDeadline), errFuzzStatementDeadline)
+	ctx, cancel := withBudget(ctx, BudgetStatement, errFuzzStatementDeadline)
 	defer cancel()
 	rows, err := database.QueryContext(ctx, statement, arguments...)
 	require.NoError(t, err, "querying %s with %#v", statement, arguments)
@@ -504,7 +485,7 @@ func fuzzSequence(rows [][]any) []string {
 // Takes query (*emit.AnalysedQuery) which holds inferred columns.
 func fuzzTypes(ctx context.Context, t *testing.T, database *sql.DB, suite FuzzSuite, model fuzzcase.Model, query *emit.AnalysedQuery) {
 	t.Helper()
-	if suite.Engine == enginePostgres {
+	if suite.Engine == engineprofile.Postgres {
 		checkFuzzPreparedParameters(ctx, t, database, suite, model, query)
 	}
 	sqlText, arguments := fuzzRender(t, suite, model, query, query.Template)
@@ -522,7 +503,7 @@ func fuzzTypes(ctx context.Context, t *testing.T, database *sql.DB, suite FuzzSu
 		if len(values) > 0 {
 			name = fuzzObservedType(ctx, t, database, suite, sqlText, arguments, types[index])
 		}
-		if name == "" && suite.Engine == engineSQLite {
+		if name == "" && suite.Engine == engineprofile.SQLite {
 			continue
 		}
 		name = fuzzResultTypeName(suite, column.SQLType, len(query.Parameters) > 0, name)
@@ -540,7 +521,7 @@ func fuzzTypes(ctx context.Context, t *testing.T, database *sql.DB, suite FuzzSu
 // Returns []*sql.ColumnType which holds one entry per result column.
 func fuzzColumnTypes(ctx context.Context, t *testing.T, database *sql.DB, statement string, arguments []any) []*sql.ColumnType {
 	t.Helper()
-	ctx, cancel := context.WithTimeoutCause(ctx, scaled(databaseStatementDeadline), errFuzzStatementDeadline)
+	ctx, cancel := withBudget(ctx, BudgetStatement, errFuzzStatementDeadline)
 	defer cancel()
 	rows, err := database.QueryContext(ctx, statement, arguments...)
 	require.NoError(t, err, "querying %s with %#v", statement, arguments)
@@ -562,7 +543,7 @@ func fuzzColumnTypes(ctx context.Context, t *testing.T, database *sql.DB, statem
 //
 // Returns string which preserves unsafe or unrelated category differences.
 func fuzzResultTypeName(suite FuzzSuite, inferred dialect.SQLType, parameters bool, name string) string {
-	if suite.Engine == engineMariaDB && parameters && inferred.Category == dialect.TypeCategoryDecimal {
+	if suite.Engine == engineprofile.MariaDB && parameters && inferred.Category == dialect.TypeCategoryDecimal {
 		if reported, known := suite.ParseType(name); known && reported.Category == dialect.TypeCategoryInteger {
 			return "DECIMAL"
 		}
@@ -603,9 +584,9 @@ func fuzzMigration(ctx context.Context, t *testing.T, database *sql.DB, suite Fu
 // Panics in the watchdog callback if the input ignores cancellation.
 func runFuzzDatabase(t *testing.T, suite FuzzSuite, oracle FuzzOracle, model fuzzcase.Model, metadata *sync.Once) {
 	t.Helper()
-	ctx, cancel := context.WithTimeoutCause(t.Context(), scaled(databaseInputDeadline), errFuzzInputDeadline)
+	ctx, cancel := withBudget(t.Context(), BudgetInput, errFuzzInputDeadline)
 	defer cancel()
-	watchdog := time.AfterFunc(scaled(databaseWatchdogDeadline), func() { panic("database fuzz input ignored cancellation: " + t.Name()) })
+	watchdog := time.AfterFunc(watchdog(BudgetInput), func() { panic("database fuzz input ignored cancellation: " + t.Name()) })
 	defer watchdog.Stop()
 	database := suite.Open(t)
 	database.SetMaxOpenConns(1)
@@ -626,7 +607,6 @@ func runFuzzDatabase(t *testing.T, suite FuzzSuite, oracle FuzzOracle, model fuz
 	case OracleTypes:
 		fuzzTypes(ctx, t, database, suite, model, query)
 	case OracleMigration:
-
 	}
 }
 
@@ -684,10 +664,11 @@ func fuzzScanRow(t *testing.T, rows *sql.Rows, width int) []any {
 func fuzzObservedType(ctx context.Context, t *testing.T, database *sql.DB, suite FuzzSuite, sqlText string, arguments []any, column *sql.ColumnType) string {
 	t.Helper()
 	name := column.DatabaseTypeName()
-	if suite.TypeFunction == "" || suite.Engine == engineCockroachDB {
+	if suite.TypeFunction == "" || suite.Engine == engineprofile.CockroachDB {
 		return name
 	}
-	quote := suite.Dialect().Info().IdentifierQuote
+	facts := suite.Dialect().Info()
+	quote := facts.Quoting()
 	sqlText = strings.TrimSuffix(strings.TrimSpace(sqlText), ";")
 	probe := "SELECT " + fmt.Sprintf(suite.TypeFunction, quote.Quote(column.Name())) + " FROM (" + sqlText + ") fuzz_types"
 	for _, row := range fuzzRows(ctx, t, database, probe, arguments) {
@@ -699,7 +680,7 @@ func fuzzObservedType(ctx context.Context, t *testing.T, database *sql.DB, suite
 			return observed
 		}
 	}
-	if suite.Engine == engineSQLite {
+	if suite.Engine == engineprofile.SQLite {
 		return ""
 	}
 	return name
@@ -714,7 +695,7 @@ func fuzzObservedType(ctx context.Context, t *testing.T, database *sql.DB, suite
 // Takes column (string) which identifies the output column.
 func checkFuzzType(t *testing.T, suite FuzzSuite, inferred dialect.SQLType, name, column string) {
 	t.Helper()
-	if isPostgresFamily(suite.Engine) {
+	if engineprofile.InFamily(suite.Engine, engineprofile.Postgres) {
 		if canonical, ok := postgresTypeAliases[strings.ToLower(name)]; ok {
 			name = canonical
 		}
@@ -778,7 +759,7 @@ func fuzzScalar(ctx context.Context, t *testing.T, database *sql.DB, statement s
 // Returns []string which holds the names in result order.
 func fuzzColumnNames(ctx context.Context, t *testing.T, database *sql.DB, statement string, arguments ...any) []string {
 	t.Helper()
-	ctx, cancel := context.WithTimeoutCause(ctx, scaled(databaseStatementDeadline), errFuzzStatementDeadline)
+	ctx, cancel := withBudget(ctx, BudgetStatement, errFuzzStatementDeadline)
 	defer cancel()
 	rows, err := database.QueryContext(ctx, statement, arguments...)
 	require.NoError(t, err, "querying %s with %#v", statement, arguments)
@@ -786,16 +767,6 @@ func fuzzColumnNames(ctx context.Context, t *testing.T, database *sql.DB, statem
 	require.NoError(t, rows.Close())
 	require.NoError(t, err)
 	return names
-}
-
-// isPostgresFamily reports whether an engine speaks PostgreSQL's catalogue and type
-// names.
-//
-// Takes engine (string) which names the engine.
-//
-// Returns bool which is true for PostgreSQL, CockroachDB and TimescaleDB.
-func isPostgresFamily(engine string) bool {
-	return engine == enginePostgres || engine == engineCockroachDB || engine == engineTimescaleDB
 }
 
 // checkFuzzNulls rejects observed NULLs in columns inferred as non-nullable.
@@ -822,7 +793,11 @@ func replayFuzzCatalogue(ctx context.Context, t *testing.T, suite FuzzSuite, sta
 	generator, err := seagull.New(suite.Dialect())
 	require.NoError(t, err)
 	files := fstest.MapFS{"migrations/001_fuzz.up.sql": &fstest.MapFile{Data: []byte(strings.Join(statements, "\n"))}}
-	catalogue, diagnostics, err := generator.Catalogue(ctx, seagull.Input{Migrations: files, MigrationDir: "migrations", Queries: nil, Package: "", PackagePath: "", QueryDir: ""})
+	catalogue, diagnostics, err := generator.Catalogue(ctx, seagull.Input{
+		AnalysisInput: seagull.AnalysisInput{Migrations: files, MigrationDir: "migrations", Queries: nil, QueryDir: ""},
+		Package:       "",
+		PackagePath:   "",
+	})
 	require.NoError(t, err)
 	for _, diagnostic := range diagnostics {
 		require.NotEqual(t, seagull.SeverityError, diagnostic.Severity, "migration replay: %+v", diagnostic)

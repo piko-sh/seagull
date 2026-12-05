@@ -10,9 +10,9 @@ order: 700
 
 # Use SQLite databases and extensions
 
-Use SQLite’s FTS5 virtual table to search text while keeping the result typed. The working example also supplies a spatial index and JSON queries.
+SQLite extensions such as FTS5 work in Seagull queries, and their results come back typed like any other. This guide searches text through an FTS5 virtual table, and the working example also covers a spatial index and JSON queries.
 
-The steps below use `sgl` and `sgl.yaml`. A program that generates or migrates from Go imports the SQLite providers of the `sdk` kit instead:
+The steps below use `sgl` and `sgl.yaml`. If your program generates or migrates from Go instead, it imports the SQLite providers of the `sdk` kit, listed here by role:
 
 | Role | Package | Constructor |
 |---|---|---|
@@ -23,7 +23,7 @@ The steps below use `sgl` and `sgl.yaml`. A program that generates or migrates f
 
 ## Create and populate the full-text index
 
-Use `dialect: sqlite` and the database/sql emitter. Add the source table and virtual indexes in a migration; the insert trigger populates the indexes when a place is added. `tag_count` is a generated column, which SQLite computes from `tags` and refuses writes to, and `content=places` keeps the text in `places` itself, so the full-text index holds only the words, keyed by `places.id`:
+Use `dialect: sqlite` and the database/sql emitter. Add the source table and virtual indexes in a migration, with an insert trigger that populates the indexes when a place is added. In this migration `tag_count` is a generated column, which SQLite computes from `tags` and refuses writes to, and `content=places` keeps the text in `places` itself, so the full-text index holds only the words, keyed by `places.id`:
 
 ```sql
 CREATE TABLE places (
@@ -48,7 +48,7 @@ CREATE TRIGGER places_indexed AFTER INSERT ON places BEGIN
 END;
 ```
 
-Add the full-text query to `db/queries/places.sql`:
+With the index in place, add the full-text query to `db/queries/places.sql`:
 
 ```sql
 -- sgl.query(SearchDescriptions, many)
@@ -59,11 +59,11 @@ WHERE places_search.description MATCH :terms
 ORDER BY rank;
 ```
 
-If your application updates or deletes places, add matching index-maintenance triggers too; this example covers inserts.
+If your application updates or deletes places, add matching index-maintenance triggers too, because this example covers only inserts.
 
 ## Pass the search expression as a parameter
 
-Run `sgl generate`, apply the migration, and construct `store.New(database)`. Pass the FTS expression through the generated argument:
+Run `sgl generate`, apply the migration, and construct `store.New(database)`. Then pass the FTS expression through the generated argument, so the search terms are bound like any other value:
 
 ```go
 	found, err := queries.SearchDescriptions(ctx, "gull*")
@@ -80,7 +80,7 @@ Run `sgl generate`, apply the migration, and construct `store.New(database)`. Pa
 	}
 ```
 
-The expression `gull*` searches for words with that prefix. The SQL controls ranking and the highlighted snippet; the caller handles nullable rank values as the generated API requires.
+The expression `gull*` searches for words with that prefix, while the SQL controls ranking and the highlighted snippet. Because `snippet` can return NULL, the caller checks `Excerpt.Valid`.
 
 ## Check FTS5 against the selected SQLite driver
 
@@ -91,7 +91,7 @@ cd examples/sqlite/040_sqlite_extensions
 go test .
 ```
 
-The example test provides its local inputs. See its [caller](../../examples/sqlite/040_sqlite_extensions/example.go) for the exact Go API and its [test](../../examples/sqlite/040_sqlite_extensions/main_test.go) for assertions and failure handling.
+The test supplies its own inputs, so it needs no setup. The example's [caller](../../examples/sqlite/040_sqlite_extensions/example.go) shows the exact Go API, and its [test](../../examples/sqlite/040_sqlite_extensions/main_test.go) holds the assertions and failure handling.
 
 The complete example produces:
 
@@ -111,6 +111,6 @@ tagged walk: Lifeboat Station tag_count=3
 
 ## Check extension availability
 
-Choose a SQLite build with the extensions your SQL uses. Modernc enables FTS5; mattn’s driver needs its FTS5 build tag. SQLite’s declared type names and affinity rules also affect generated Go types; use [type mapping](inspect-type-mapping.md) before introducing overrides.
+Not every SQLite build includes every extension, so choose one with the extensions your SQL uses. Modernc enables FTS5, but mattn’s driver needs its FTS5 build tag. SQLite’s declared type names and affinity rules also affect generated Go types, so [inspect the type mapping](inspect-type-mapping.md) before introducing overrides.
 
-See the [dialects/sqlite reference](../reference/dialects/sqlite.md) for the complete contract. The [example browser](https://seagull.sh/examples/) exposes other engine variants; use their actual SQL rather than changing only the dialect name.
+See the [dialects/sqlite reference](../reference/dialects/sqlite.md) for the complete contract. The [example browser](https://seagull.sh/examples/) has variants of this example for other engines, so copy their SQL rather than only changing the dialect name.

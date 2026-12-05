@@ -20,8 +20,7 @@ package clickhouse
 
 import (
 	"go/ast"
-
-	"piko.sh/goastutil"
+	"slices"
 
 	"seagull.sh/seagull/internal/dialect"
 	"seagull.sh/seagull/internal/emit"
@@ -31,6 +30,7 @@ import (
 	"seagull.sh/seagull/internal/emit/internal/valuereading"
 	"seagull.sh/seagull/internal/gogen"
 	"seagull.sh/seagull/internal/gogen/goast"
+	"seagull.sh/seagull/internal/gomodel"
 	"seagull.sh/seagull/internal/sqlmodel"
 )
 
@@ -38,13 +38,14 @@ const (
 	// nativeDriverName names the native driver in the problems it has with a request.
 	nativeDriverName = "the native ClickHouse driver"
 
-	// nativeLists is how the generated code writes a slice's list for the native driver: one
-	// placeholder per element, except in ClickHouse's own form, which binds by name.
+	// nativeLists is how the generated code writes a slice's list for the native driver,
+	// which is one placeholder per element, except in ClickHouse's own form, which binds by
+	// name.
 	nativeLists = emitkit.ListExpand
 )
 
 var (
-	// nativeConnection says how the generated code calls a native ClickHouse connection: its
+	// nativeConnection says how the generated code calls a native ClickHouse connection. Its
 	// Exec returns only an error, and its count() comes back as a UInt64.
 	nativeConnection = gogen.Connection{
 		ExecResult:         nil,
@@ -54,26 +55,27 @@ var (
 		Reader:             goast.IdentDB,
 		Writer:             goast.IdentDB,
 		CountScan:          "uint64",
-		NoRows:             sqlmodel.GoType{Composite: nil, Package: "database/sql", Name: "ErrNoRows"},
+		NoRows:             gomodel.GoType{Composite: nil, Package: "database/sql", Name: "ErrNoRows"},
 		RowsAffectedErrors: false,
 		ScansNarrowNumbers: false,
 		NilSlicesAsNull:    false,
 		NativeValues:       true,
 		RowIsInterface:     true,
+		DirectRowStore:     true,
 		NullMethods:        nil,
 	}
 
 	// contextParameter is the context every DBTX method takes first.
 	contextParameter = emitkit.DBTXParameter{
 		Name:     goast.IdentCtx,
-		Type:     sqlmodel.GoType{Composite: nil, Package: "context", Name: "Context"},
+		Type:     gomodel.GoType{Composite: nil, Package: "context", Name: "Context"},
 		Variadic: false,
 	}
 
 	// queryParameter is the SQL every DBTX method takes after the context.
 	queryParameter = emitkit.DBTXParameter{
 		Name:     goast.IdentQuery,
-		Type:     sqlmodel.GoType{Composite: nil, Package: "", Name: "string"},
+		Type:     gomodel.GoType{Composite: nil, Package: "", Name: "string"},
 		Variadic: false,
 	}
 
@@ -81,23 +83,23 @@ var (
 	statementParameters = []emitkit.DBTXParameter{
 		contextParameter,
 		queryParameter,
-		{Name: goast.IdentArgs, Type: sqlmodel.GoType{Composite: nil, Package: "", Name: "any"}, Variadic: true},
+		{Name: goast.IdentArgs, Type: gomodel.GoType{Composite: nil, Package: "", Name: "any"}, Variadic: true},
 	}
 
-	// nativeQuerier describes the querier of a native ClickHouse package: one connection and
-	// no transactions.
+	// nativeQuerier describes the querier of a native ClickHouse package, which has one
+	// connection and no transactions.
 	nativeQuerier = emitkit.QuerierSpec{
 		Transactions: nil,
 		Connections:  emitkit.Connections{Reader: goast.IdentDB, Writer: goast.IdentDB},
 		DBTX: []emitkit.DBTXMethod{
-			{Name: "Query", Parameters: statementParameters, Results: []sqlmodel.GoType{driverType("Rows"), errorType}},
-			{Name: "QueryRow", Parameters: statementParameters, Results: []sqlmodel.GoType{driverType("Row")}},
-			{Name: "Exec", Parameters: statementParameters, Results: []sqlmodel.GoType{errorType}},
+			{Name: "Query", Parameters: statementParameters, Results: []gomodel.GoType{driverType("Rows"), errorType}},
+			{Name: "QueryRow", Parameters: statementParameters, Results: []gomodel.GoType{driverType("Row")}},
+			{Name: "Exec", Parameters: statementParameters, Results: []gomodel.GoType{errorType}},
 			{Name: "PrepareBatch", Parameters: []emitkit.DBTXParameter{
 				contextParameter,
 				queryParameter,
 				{Name: "opts", Type: driverType("PrepareBatchOption"), Variadic: true},
-			}, Results: []sqlmodel.GoType{driverType("Batch"), errorType}},
+			}, Results: []gomodel.GoType{driverType("Batch"), errorType}},
 		},
 		Replica:     false,
 		PackageNote: "",
@@ -105,19 +107,19 @@ var (
 	}
 
 	// errorType is the built-in error type.
-	errorType = sqlmodel.GoType{Composite: nil, Package: "", Name: "error"}
+	errorType = gomodel.GoType{Composite: nil, Package: "", Name: "error"}
 )
 
 var (
 	// nativeEnums describes where the native driver requires enum conversion to plain
 	// strings.
 	//
-	// Enum parameters bind without conversion. Scanning may need plain strings; unsupported
-	// nested enum Maps are refused.
+	// Enum parameters bind without conversion. Scanning may need plain strings, and
+	// unsupported nested enum Maps are refused.
 	nativeEnums = gogen.EnumStrings{Scan: gogen.EnumValue | gogen.EnumMap | gogen.EnumNestedInMap, Bind: 0}
 
-	// nativeBatchEnums says how a columnar batch appends the enum types a package declares:
-	// its columns take a value, a pointer, a slice, a slice of pointers or a map's values
+	// nativeBatchEnums says how a columnar batch appends the enum types a package declares.
+	// Its columns take a value, a pointer, a slice, a slice of pointers or a map's values
 	// only as Go's own strings, so an enum held deeper cannot be appended.
 	nativeBatchEnums = gogen.EnumStrings{
 		Scan: 0,
@@ -125,18 +127,21 @@ var (
 	}
 )
 
-// nativeDriver is what the native ClickHouse emitter adds to one request's generation:
-// how a dialect that binds by name binds parameters, the helpers that binding needs, and
-// the batch methods.
+// nativeDriver is what the native ClickHouse emitter adds to one request's generation,
+// which is how a dialect that binds by name binds parameters, the helpers that binding
+// needs, and the batch methods.
 type nativeDriver struct {
-	// shapes collects the generation-time descriptors used by parameter bindings.
-	shapes chvalues.Shapes
+	// structs supplies the declared field names for writing named driver tuples.
+	structs map[string][]gomodel.GoField
+
+	// floats sends a float parameter as its bits and rebuilds it in SQL.
+	floats chvalues.FloatTransport
 
 	// dialect describes the dialect the queries were analysed with.
 	dialect *dialect.Facts
 
 	// types maps the request's SQL types, and says which Go types an override chose.
-	types sqlmodel.GoTypeResolver
+	types gomodel.GoTypeResolver
 
 	// vocabulary names the generated helpers of the request.
 	vocabulary gogen.Vocabulary
@@ -156,13 +161,7 @@ type nativeDriver struct {
 }
 
 var (
-	_ gogen.ParameterBinder = (*nativeDriver)(nil)
-
-	_ gogen.PositionalBinder = (*nativeDriver)(nil)
-
 	_ gogen.HelperProvider = (*nativeDriver)(nil)
-
-	_ gogen.BatchBuilder = (*nativeDriver)(nil)
 )
 
 // newNativeDriver works out what one request needs of the native driver.
@@ -174,155 +173,76 @@ var (
 func newNativeDriver(request *emit.Request) *nativeDriver {
 	bindsByName := request.Dialect.Placeholders.BindsByName()
 	return &nativeDriver{
+		structs:                    emitkit.PackageStructFields(request),
 		vocabulary:                 gogen.NewVocabulary(request),
 		dialect:                    &request.Dialect,
 		types:                      request.Types,
 		bindsParameters:            bindsByName && bindsParameters(request.Queries),
 		bindsDocuments:             bindsByName && chvalues.BindsDocuments(request.Queries, request.Types),
-		bindsNullablesPositionally: bindsByName && chvalues.BindsNullablesPositionally(request.Queries, request.Types), shapes: chvalues.Shapes{}}
-}
-
-// Bind wraps named values for ClickHouse binding and preserves positional accesses.
-//
-// Named values are formatted according to the parameter's SQL shape. A JSON parameter
-// whose Go type an override chose is bound as the document its value encodes to, through
-// sglClickHouseEncoded.
-//
-// The bound name is the dialect's bound name for the parameter, which carries the name
-// prefix that keeps a parameter named after a reserved keyword away from the server's
-// parser, and matches the placeholder the SQL constant writes.
-//
-// Takes access (ast.Expr) which is the parameter access expression.
-// Takes parameter (*sqlmodel.QueryParameter) which is the parameter.
-// Takes imports (*goast.ImportTracker) which collects the imports the binding needs.
-//
-// Returns ast.Expr which is the wrapped or unchanged access expression.
-func (n *nativeDriver) Bind(access ast.Expr, parameter *sqlmodel.QueryParameter, imports *goast.ImportTracker) ast.Expr {
-	if !n.dialect.Placeholders.BindsByName() {
-		return access
-	}
-	if gogen.EncodesJSONDocument(n.types, parameter) {
-		access = chvalues.Document(n.vocabulary, access)
-	}
-	return goastutil.CallExpr(
-		imports.AddType(sqlmodel.GoType{Composite: nil, Package: importClickHouse, Name: "Named"}),
-		goastutil.StrLit(n.dialect.Placeholders.BoundName(parameter.Name)),
-		n.shapes.Bind(n.vocabulary, access, parameter),
-	)
-}
-
-// BindPositional adapts floating-point values and nullable pointers for runtime queries.
-//
-// Takes access (ast.Expr) which is the parameter access expression.
-// Takes parameter (*sqlmodel.QueryParameter) which is the parameter.
-//
-// Returns ast.Expr which is the wrapped or unchanged access expression.
-func (n *nativeDriver) BindPositional(access ast.Expr, parameter *sqlmodel.QueryParameter) ast.Expr {
-	return chvalues.BindPositional(n.vocabulary, access, parameter, n.types)
+		bindsNullablesPositionally: bindsByName && chvalues.BindsNullablesPositionally(request.Queries, request.Types),
+		floats:                     chvalues.NewFloatTransport(&request.Dialect, request.Style.HelperPrefix)}
 }
 
 // Helpers returns the value, scan, document and append helpers needed by a package.
 //
-// Takes request (*emit.Request) which is the request being emitted.
+// Takes emission (*gogen.PackagePlan) which holds the planned query reads and binds.
+// Takes tables (*gogen.LookupTables) which holds descriptors referenced by query files.
 //
-// Returns []sqlmodel.GeneratedFile which holds the helper files, or none.
+// Returns []gomodel.GeneratedFile which holds the helper files, or none.
 // Returns error when a query or a helper cannot be rendered.
-func (n *nativeDriver) Helpers(request *emit.Request) ([]sqlmodel.GeneratedFile, error) {
-	var files []sqlmodel.GeneratedFile
+func (n *nativeDriver) Helpers(emission *gogen.PackagePlan, tables *gogen.LookupTables, _ map[string]struct{}) ([]gomodel.GeneratedFile, error) {
+	driver := *n
+	driver.vocabulary = emission.Vocabulary
+	request := emission.Request
+	var files []gomodel.GeneratedFile
 	appends := appendsThroughConversion(request.Queries, request.Types)
-	if n.bindsParameters || appends {
-		values, err := chvalues.Values(n.vocabulary, request.Package,
-			chvalues.ValueParts{Shapes: &n.shapes, Documents: n.bindsDocuments, Nullables: n.bindsNullablesPositionally,
-				Durations: chvalues.BindsDurations(request.Queries)})
+	if driver.bindsParameters || appends {
+		values, err := chvalues.Values(driver.vocabulary, request.Package,
+			chvalues.ValueParts{
+				Writers:   tables.Keys(driver.vocabulary.Helper("ClickHouseWriters")),
+				Shapes:    tables.Keys(driver.vocabulary.Helper("ClickHouseShapes")),
+				Documents: driver.bindsDocuments,
+				Nullables: driver.bindsNullablesPositionally,
+				Durations: chvalues.BindsDurations(request.Queries),
+			})
 		if err != nil {
 			return nil, err
 		}
 		files = append(files, values)
 	}
-	emission := gogen.NewEmission(request, n.driver())
-	converts, err := emission.ConvertsAnyColumn()
+	adapts, err := emission.ReadsAny(gogen.ReadRaw, gogen.ReadConverting, gogen.ReadOverride)
 	if err != nil {
 		return nil, err
 	}
-	parts := documentParts(emission)
-	if converts || emission.ReadsAnyOverride() {
-		reading, err := n.readingFiles(request.Package, parts)
+	parts, err := documentParts(emission)
+	if err != nil {
+		return nil, err
+	}
+	if adapts {
+		reading, err := driver.readingFiles(request.Package, parts)
 		if err != nil {
 			return nil, err
 		}
 		files = append(files, reading...)
 	}
-	if parts.documents {
-		documents, err := chvalues.Documents(n.vocabulary, request.Package, chvalues.JSONType(request.Types))
+	if parts.documents || chvalues.DocumentMarshal(request) != "" {
+		documents, err := chvalues.Documents(driver.vocabulary, request.Package, chvalues.JSONType(request.Types))
 		if err != nil {
 			return nil, err
 		}
 		files = append(files, documents)
 	}
-	if appends {
-		appending, err := chvalues.Appending(n.vocabulary, request.Package)
-		if err != nil {
-			return nil, err
-		}
-		files = append(files, appending)
-	}
-	return files, nil
+	return driver.appendHelpers(request, files, appends)
 }
 
-// Batch builds a native columnar or multi-row INSERT batch method.
+// preparesNativeBatch reports whether a query's method appends its values to a columnar
+// batch. It does for a copyfrom, and for a batch whose VALUES row is lone placeholders.
 //
-// A row of lone placeholders uses a native batch. Expressions and literals use repeated
-// VALUES rows with distinct bindings.
+// Takes query (*gogen.Query) which is the query.
 //
-// Takes query (*gogen.Query) which is the query being generated.
-//
-// Returns ast.Decl which is the method declaration.
-// Returns error when the query's VALUES row cannot be repeated.
-func (n *nativeDriver) Batch(query *gogen.Query) (ast.Decl, error) {
-	if _, columns := emitkit.RowColumns(query.Analysed); columns {
-		return n.CopyFrom(query)
-	}
-	spec := &multirow.Spec{
-		Bind: func(access ast.Expr, parameter *sqlmodel.QueryParameter, name ast.Expr) ast.Expr {
-			if name == nil {
-				return n.Bind(access, parameter, query.Imports)
-			}
-			if gogen.EncodesJSONDocument(n.types, parameter) {
-				access = chvalues.Document(n.vocabulary, access)
-			}
-			named := query.Imports.AddType(sqlmodel.GoType{Composite: nil, Package: importClickHouse, Name: "Named"})
-			return goastutil.CallExpr(named, name, n.shapes.Bind(n.vocabulary, access, parameter))
-		},
-		Vocabulary: n.vocabulary,
-		Connection: nativeConnection,
-		Limit:      batchLimit(n.dialect),
-		PerRow:     false,
-	}
-	method, err := multirow.Method(query, spec)
-	if err != nil {
-		return nil, err
-	}
-	return method, nil
-}
-
-// RepeatsRow reports whether a batch method writes the query's VALUES row once per row,
-// which it does unless every item of the row is a placeholder alone, whose values it
-// appends to a prepared native batch instead.
-//
-// Takes query (*gogen.Query) which is the batch query being generated.
-//
-// Returns bool which is true when the method repeats the row.
-func (*nativeDriver) RepeatsRow(query *gogen.Query) bool {
-	_, columns := emitkit.RowColumns(query.Analysed)
-	return !columns
-}
-
-// CopyStatement reports that a copyfrom method runs the query's SQL as it is, preparing a
-// native batch from it.
-//
-// Returns gogen.CopyStatement which is always gogen.CopyStatementAsIs.
-func (*nativeDriver) CopyStatement(_ *gogen.Query) gogen.CopyStatement {
-	return gogen.CopyStatementAsIs
+// Returns bool which is true when the values are appended column by column.
+func preparesNativeBatch(query *gogen.Query) bool {
+	return appendsColumns(query.Analysed)
 }
 
 // CopyFrom returns a copyfrom method that appends each row to a prepared native batch,
@@ -333,30 +253,110 @@ func (*nativeDriver) CopyStatement(_ *gogen.Query) gogen.CopyStatement {
 // Returns ast.Decl which is the method declaration.
 // Returns error when the query's VALUES row is not one placeholder per column.
 func (n *nativeDriver) CopyFrom(query *gogen.Query) (ast.Decl, error) {
-	method, err := buildClickHouseBatchMethod(query, n.vocabulary, &n.shapes)
+	method, err := buildClickHouseBatchMethod(query, n.vocabulary)
 	if err != nil {
 		return nil, err
 	}
 	return method, nil
 }
 
-// CastRuntimeFloats enables exact floating-point values in runtime filters.
+// appendHelpers adds the row and column codecs selected by the package's native batches.
 //
-// Returns bool which requests casts from decimal text.
-func (n *nativeDriver) CastRuntimeFloats() bool {
-	return n.dialect.Placeholders.BindsByName()
+// Takes request (*emit.Request) which supplies the package settings and analysed queries.
+// Takes files ([]gomodel.GeneratedFile) which contains the files already generated.
+// Takes appends (bool) which reports whether the package needs native append helpers.
+//
+// Returns []gomodel.GeneratedFile which includes the required codecs.
+// Returns error when a codec cannot be rendered.
+func (n *nativeDriver) appendHelpers(request *emit.Request, files []gomodel.GeneratedFile, appends bool) ([]gomodel.GeneratedFile, error) {
+	if appends {
+		appending, err := chvalues.Appending(n.vocabulary, request.Package)
+		if err != nil {
+			return nil, err
+		}
+		files = append(files, appending)
+	}
+	if slices.ContainsFunc(request.Queries, func(query *sqlmodel.AnalysedQuery) bool { return nativeColumnBatch(query, request.Types) }) {
+		columns, err := chvalues.Columns(n.vocabulary, request.Package)
+		if err != nil {
+			return nil, err
+		}
+		files = append(files, columns)
+	}
+	return files, nil
 }
 
-// readingFiles renders the files a package reading columns through the converting scan
-// adapter needs: the adapter, with the parts the package uses, and the shared readers it
-// reads lists, maps and scalars with.
+// rules returns the native driver's binding table. A dialect that binds by name binds
+// every value as a clickhouse-go named value, and a runtime builder's positional values
+// keep a float's bits and a nullable pointer's NULL.
+//
+// Returns gogen.BindRules which holds the table.
+func (n *nativeDriver) rules() gogen.BindRules {
+	var rules gogen.BindRules
+	if n.dialect.Placeholders.BindsByName() {
+		rules = append(rules, chvalues.NamedRule(n.vocabulary, n.types, n.dialect.Placeholders, n.structs))
+	}
+	return append(rules, chvalues.PositionalRules(n.vocabulary, n.types)...)
+}
+
+// bulk selects a columnar batch for a VALUES row of lone placeholders.
+//
+// Other batch queries repeat the VALUES row with distinct bindings.
+//
+// Returns gogen.BulkStrategy which holds the paths.
+func (n *nativeDriver) bulk() gogen.BulkStrategy {
+	return gogen.BulkStrategy{
+		{
+			Name:      "columnar batch",
+			Commands:  []sqlmodel.QueryCommand{sqlmodel.QueryCommandBatch, sqlmodel.QueryCommandCopyFrom},
+			Eligible:  preparesNativeBatch,
+			Statement: gogen.BulkStatementAsIs,
+			Method:    n.CopyFrom,
+		},
+		{
+			Name:      "multi-row insert",
+			Commands:  []sqlmodel.QueryCommand{sqlmodel.QueryCommandBatch},
+			Eligible:  nil,
+			Statement: gogen.BulkStatementRepeatsRow,
+			Method:    n.multiRow,
+		},
+	}
+}
+
+// multiRow builds a batch method that repeats the query's VALUES row with distinct
+// bindings in multi-row INSERT statements.
+//
+// Takes query (*gogen.Query) which is the query being generated.
+//
+// Returns ast.Decl which is the method declaration.
+// Returns error when the query's VALUES row cannot be repeated.
+func (n *nativeDriver) multiRow(query *gogen.Query) (ast.Decl, error) {
+	spec := &multirow.Spec{
+		Columns: nil,
+		Bind: func(access ast.Expr, parameter *sqlmodel.QueryParameter, name ast.Expr) ast.Expr {
+			return query.Bind(query.Binding(parameter, gogen.BindValue), access, name)
+		},
+		Vocabulary: n.vocabulary,
+		Connection: nativeConnection,
+		Limit:      batchLimit(n.dialect),
+		PerRow:     false,
+		Lead:       nil,
+	}
+	method, err := multirow.Method(query, spec)
+	if err != nil {
+		return nil, err
+	}
+	return method, nil
+}
+
+// readingFiles renders the scan adapter and its shared list, map and scalar readers.
 //
 // Takes packageName (string) which is the generated package's name.
 // Takes parts (compositeParts) which says which parts of the adapter the package uses.
 //
-// Returns []sqlmodel.GeneratedFile which holds the two files.
+// Returns []gomodel.GeneratedFile which holds the two files.
 // Returns error when either cannot be rendered.
-func (n *nativeDriver) readingFiles(packageName string, parts compositeParts) ([]sqlmodel.GeneratedFile, error) {
+func (n *nativeDriver) readingFiles(packageName string, parts compositeParts) ([]gomodel.GeneratedFile, error) {
 	composites, err := renderComposites(n.vocabulary, packageName, parts)
 	if err != nil {
 		return nil, err
@@ -365,22 +365,41 @@ func (n *nativeDriver) readingFiles(packageName string, parts compositeParts) ([
 	if err != nil {
 		return nil, err
 	}
-	return []sqlmodel.GeneratedFile{composites, reading}, nil
+	return []gomodel.GeneratedFile{composites, reading}, nil
 }
 
 // driver returns the gogen.Driver of the request.
 //
 // Returns *gogen.Driver which describes the native driver and carries this driver's
-// behaviour: a slice's list is expanded to one placeholder per element, except in a form
-// that binds by name, ClickHouse's own, where the slice is bound whole, as one array; an
-// enum value is scanned through Go's own strings; and a column holding a Map of named
+// behaviour. A slice's list is expanded to one placeholder per element, except in a form
+// that binds by name, ClickHouse's own, where the slice is bound whole, as one array. An
+// enum value is scanned through Go's own strings, and a column holding a Map of named
 // tuples is read through the converting scan adapter.
 func (n *nativeDriver) driver() *gogen.Driver {
+	converter := n.vocabulary.Helper(suffixScanNativeComposite)
 	return &gogen.Driver{
-		Binder:     n,
-		Reader:     n,
+		ConcurrentFiles: true,
+		Binds:           n.rules(),
+		ParameterWrap:   chvalues.NativeFloatWrap(n.floats),
+		Capabilities: gogen.Capabilities{
+			NativeJSONSettings: true,
+			Reading:            columnReading,
+			DocumentMarshal:    chvalues.DocumentMarshal,
+			ReadsArrayText:     nil,
+			ListsAsArrayText:   nil,
+			ListsAsJSON:        false,
+			Override: &gogen.OverrideReading{
+				Reads:   readsOverride,
+				Adapter: func(sqlmodel.SQLType) string { return converter },
+			},
+			Raw:                    &gogen.RawReading{Type: n.rawType, Converter: n.vocabulary.Helper(suffixReadNativeColumn)},
+			ConvertingScan:         gogen.NamedScan(converter),
+			RuntimeArguments:       nil,
+			ReadsTextProtocolBytes: false,
+			CastsRuntimeFloats:     n.dialect.Placeholders.BindsByName(),
+		},
 		Helpers:    n,
-		Batch:      n,
+		Bulk:       n.bulk(),
 		Querier:    nativeQuerier,
 		Connection: nativeConnection,
 		Lists:      nativeLists,
@@ -392,13 +411,13 @@ func (n *nativeDriver) driver() *gogen.Driver {
 //
 // Takes name (string) which is the type's name.
 //
-// Returns sqlmodel.GoType which is the type.
-func driverType(name string) sqlmodel.GoType {
-	return sqlmodel.GoType{Composite: nil, Package: importDriver, Name: name}
+// Returns gomodel.GoType which is the type.
+func driverType(name string) gomodel.GoType {
+	return gomodel.GoType{Composite: nil, Package: importDriver, Name: name}
 }
 
-// batchLimit returns the most named values one multi-row batch statement binds: the
-// dialect's limit, lowered to the number the server handles quickly.
+// batchLimit returns the most named values one multi-row batch statement binds. That is
+// the dialect's limit, lowered to the number the server handles quickly.
 //
 // Takes info (*dialect.Facts) which describes the dialect.
 //

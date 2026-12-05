@@ -54,80 +54,80 @@ var (
 	// the output columns it produces.
 	tableValuedFunctionColumns = map[string][]ast.ScopedColumn{
 		"generate_series": {
-			{
+			{Origin: sqlmodel.ColumnOrigin{},
 				Name:     "generate_series",
 				SQLType:  sqlmodel.NewIntegerType("int4", widthInteger, false),
 				Nullable: false,
 			},
 		},
 		"generate_subscripts": {
-			{
+			{Origin: sqlmodel.ColumnOrigin{},
 				Name:     "generate_subscripts",
 				SQLType:  sqlmodel.NewIntegerType("int4", widthInteger, false),
 				Nullable: false,
 			},
 		},
 		"unnest": {
-			{Name: "unnest", SQLType: sqlmodel.NewSQLType(sqlmodel.TypeCategoryUnknown, ""), Nullable: true},
+			{Origin: sqlmodel.ColumnOrigin{}, Name: "unnest", SQLType: sqlmodel.NewSQLType(sqlmodel.TypeCategoryUnknown, ""), Nullable: true},
 		},
 		"json_each": {
-			{Name: "key", SQLType: sqlmodel.NewSQLType(sqlmodel.TypeCategoryText, "text"), Nullable: false},
-			{Name: "value", SQLType: sqlmodel.NewSQLType(sqlmodel.TypeCategoryJSON, "json"), Nullable: true},
+			{Origin: sqlmodel.ColumnOrigin{}, Name: "key", SQLType: sqlmodel.NewSQLType(sqlmodel.TypeCategoryText, "text"), Nullable: false},
+			{Origin: sqlmodel.ColumnOrigin{}, Name: "value", SQLType: sqlmodel.NewSQLType(sqlmodel.TypeCategoryJSON, "json"), Nullable: true},
 		},
 		"json_each_text": {
-			{Name: "key", SQLType: sqlmodel.NewSQLType(sqlmodel.TypeCategoryText, "text"), Nullable: false},
-			{Name: "value", SQLType: sqlmodel.NewSQLType(sqlmodel.TypeCategoryText, "text"), Nullable: true},
+			{Origin: sqlmodel.ColumnOrigin{}, Name: "key", SQLType: sqlmodel.NewSQLType(sqlmodel.TypeCategoryText, "text"), Nullable: false},
+			{Origin: sqlmodel.ColumnOrigin{}, Name: "value", SQLType: sqlmodel.NewSQLType(sqlmodel.TypeCategoryText, "text"), Nullable: true},
 		},
 		"jsonb_each": {
-			{Name: "key", SQLType: sqlmodel.NewSQLType(sqlmodel.TypeCategoryText, "text"), Nullable: false},
-			{Name: "value", SQLType: sqlmodel.NewSQLType(sqlmodel.TypeCategoryJSON, "jsonb"), Nullable: true},
+			{Origin: sqlmodel.ColumnOrigin{}, Name: "key", SQLType: sqlmodel.NewSQLType(sqlmodel.TypeCategoryText, "text"), Nullable: false},
+			{Origin: sqlmodel.ColumnOrigin{}, Name: "value", SQLType: sqlmodel.NewSQLType(sqlmodel.TypeCategoryJSON, "jsonb"), Nullable: true},
 		},
 		"jsonb_each_text": {
-			{Name: "key", SQLType: sqlmodel.NewSQLType(sqlmodel.TypeCategoryText, "text"), Nullable: false},
-			{Name: "value", SQLType: sqlmodel.NewSQLType(sqlmodel.TypeCategoryText, "text"), Nullable: true},
+			{Origin: sqlmodel.ColumnOrigin{}, Name: "key", SQLType: sqlmodel.NewSQLType(sqlmodel.TypeCategoryText, "text"), Nullable: false},
+			{Origin: sqlmodel.ColumnOrigin{}, Name: "value", SQLType: sqlmodel.NewSQLType(sqlmodel.TypeCategoryText, "text"), Nullable: true},
 		},
 		"json_array_elements": {
-			{Name: "value", SQLType: sqlmodel.NewSQLType(sqlmodel.TypeCategoryJSON, "json"), Nullable: true},
+			{Origin: sqlmodel.ColumnOrigin{}, Name: "value", SQLType: sqlmodel.NewSQLType(sqlmodel.TypeCategoryJSON, "json"), Nullable: true},
 		},
 		"jsonb_array_elements": {
-			{Name: "value", SQLType: sqlmodel.NewSQLType(sqlmodel.TypeCategoryJSON, "jsonb"), Nullable: true},
+			{Origin: sqlmodel.ColumnOrigin{}, Name: "value", SQLType: sqlmodel.NewSQLType(sqlmodel.TypeCategoryJSON, "jsonb"), Nullable: true},
 		},
 		"json_array_elements_text": {
-			{Name: "value", SQLType: sqlmodel.NewSQLType(sqlmodel.TypeCategoryText, "text"), Nullable: true},
+			{Origin: sqlmodel.ColumnOrigin{}, Name: "value", SQLType: sqlmodel.NewSQLType(sqlmodel.TypeCategoryText, "text"), Nullable: true},
 		},
 		"jsonb_array_elements_text": {
-			{Name: "value", SQLType: sqlmodel.NewSQLType(sqlmodel.TypeCategoryText, "text"), Nullable: true},
+			{Origin: sqlmodel.ColumnOrigin{}, Name: "value", SQLType: sqlmodel.NewSQLType(sqlmodel.TypeCategoryText, "text"), Nullable: true},
 		},
 		"json_object_keys": {
-			{
+			{Origin: sqlmodel.ColumnOrigin{},
 				Name:     "json_object_keys",
 				SQLType:  sqlmodel.NewSQLType(sqlmodel.TypeCategoryText, "text"),
 				Nullable: false,
 			},
 		},
 		"jsonb_object_keys": {
-			{
+			{Origin: sqlmodel.ColumnOrigin{},
 				Name:     "jsonb_object_keys",
 				SQLType:  sqlmodel.NewSQLType(sqlmodel.TypeCategoryText, "text"),
 				Nullable: false,
 			},
 		},
 		"regexp_matches": {
-			{
+			{Origin: sqlmodel.ColumnOrigin{},
 				Name:     "regexp_matches",
 				SQLType:  arrayTypeOf(sqlmodel.NewSQLType(sqlmodel.TypeCategoryText, "text"), 1),
 				Nullable: true,
 			},
 		},
 		"regexp_split_to_table": {
-			{
+			{Origin: sqlmodel.ColumnOrigin{},
 				Name:     "regexp_split_to_table",
 				SQLType:  sqlmodel.NewSQLType(sqlmodel.TypeCategoryText, "text"),
 				Nullable: false,
 			},
 		},
 		"string_to_table": {
-			{
+			{Origin: sqlmodel.ColumnOrigin{},
 				Name:     "string_to_table",
 				SQLType:  sqlmodel.NewSQLType(sqlmodel.TypeCategoryText, "text"),
 				Nullable: true,
@@ -137,11 +137,11 @@ var (
 )
 
 // builtinTableFunctionColumns returns the columns a built-in function called in a FROM
-// clause produces: those tableValuedFunctionColumns lists for it, or else the shape the
-// function's set-returning signatures in the function catalogue agree on.
+// clause produces. They are those tableValuedFunctionColumns lists for it, or else the
+// shape the function's set-returning signatures in the function catalogue agree on.
 //
 // Takes functions (*ast.FunctionCatalogue) which holds the dialect's built-in functions,
-// extra functions included; nil consults the listed functions alone.
+// extra functions included. A nil value consults the listed functions alone.
 // Takes functionName (string) which is the function name as the reference writes it.
 //
 // Returns []ast.ScopedColumn which holds a copy of the columns, or nil when the function
@@ -199,20 +199,19 @@ func setReturningShape(signatures []*sqlmodel.Function, functionName string) []a
 // Returns []ast.ScopedColumn which holds the columns, or nil when the result's shape is
 // unknown.
 func resultColumns(functionName string, signature *sqlmodel.Function) []ast.ScopedColumn {
-	returnType := signature.ReturnType
-	if fields := returnType.StructFields; len(fields) > 0 {
+	if fields := signature.ReturnType.StructFields; len(fields) > 0 {
 		columns := make([]ast.ScopedColumn, len(fields))
 		for index := range fields {
-			columns[index] = ast.ScopedColumn{Name: fields[index].Name, SQLType: fields[index].SQLType, Nullable: true}
+			columns[index] = ast.ScopedColumn{Origin: sqlmodel.ColumnOrigin{}, Name: fields[index].Name, SQLType: fields[index].SQLType, Nullable: true}
 		}
 		return columns
 	}
-	if returnType.Category == sqlmodel.TypeCategoryUnknown {
+	if signature.ReturnType.Category == sqlmodel.TypeCategoryUnknown {
 		return nil
 	}
-	return []ast.ScopedColumn{{
+	return []ast.ScopedColumn{{Origin: sqlmodel.ColumnOrigin{},
 		Name:     functionName,
-		SQLType:  returnType,
+		SQLType:  signature.ReturnType,
 		Nullable: signature.NullableBehaviour != sqlmodel.FunctionNullableNeverNull,
 	}}
 }
@@ -235,7 +234,7 @@ func sameColumnNames(left, right []ast.ScopedColumn) bool {
 	return true
 }
 
-// mergeColumns folds another signature's columns into a shape: a column is NULL where
+// mergeColumns folds another signature's columns into a shape. A column is NULL where
 // either is, and of unknown type where their types differ.
 //
 // Takes shape ([]ast.ScopedColumn) which is updated in place.

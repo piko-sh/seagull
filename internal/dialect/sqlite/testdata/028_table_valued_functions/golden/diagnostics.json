@@ -1,0 +1,13 @@
+[
+  {
+    "Code": "Q063",
+    "Column": 19,
+    "EndColumn": 34,
+    "EndLine": 2,
+    "Filename": "generate_series_query.sql",
+    "Line": 2,
+    "Message": "generate_series is the table function of SQLite's series extension, which neither modernc.org/sqlite nor github.com/mattn/go-sqlite3 builds in, so the query fails with no such table: generate_series unless the program loads the extension; count with a recursive common table expression instead",
+    "Origin": "query",
+    "Severity": "warning"
+  }
+]

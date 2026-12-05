@@ -19,12 +19,14 @@
 package postgres
 
 const (
-	// coveredSchemas selects the names of the schemas a catalogue covers: those the role may
-	// use, leaving out the system schemas (information_schema, every pg_ schema including
-	// pg_toast and the temporary ones, CockroachDB's crdb_internal), TimescaleDB's internal
-	// schemas that hold chunks and catalogue tables, and any schema an extension created.
-	// Every catalogue query filters by it, so each runs once for all the schemas rather than
-	// once per schema.
+	// coveredSchemas selects the names of the schemas a catalogue covers. Every catalogue
+	// query filters by it, so each runs once for all the schemas rather than once per
+	// schema.
+	//
+	// The covered schemas are those the role may use, leaving out the system schemas
+	// (information_schema, every pg_ schema including pg_toast and the temporary ones,
+	// CockroachDB's crdb_internal), TimescaleDB's internal schemas that hold chunks and
+	// catalogue tables, and any schema an extension created.
 	coveredSchemas = `SELECT covered.nspname
 		 FROM pg_catalog.pg_namespace covered
 		 WHERE covered.nspname NOT IN ('information_schema', 'crdb_internal')
@@ -72,8 +74,8 @@ const (
 		 ORDER BY n.nspname, c.relname`
 
 	// viewsQuery lists the covered schemas' views and materialised views with their
-	// definitions, leaving out those an extension owns.
-	viewsQuery = `SELECT n.nspname, c.relname, pg_catalog.pg_get_viewdef(c.oid)
+	// definitions and whether each is materialised, leaving out those an extension owns.
+	viewsQuery = `SELECT n.nspname, c.relname, pg_catalog.pg_get_viewdef(c.oid), c.relkind = 'm'
 		 FROM pg_catalog.pg_class c
 		 JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
 		 WHERE ` + inCoveredSchema + ` AND c.relkind IN ('v', 'm')
@@ -129,10 +131,9 @@ const (
 		 WHERE ` + inCoveredSchema + `
 		 ORDER BY n.nspname, t.typname, e.enumsortorder`
 
-	// hiddenColumnsSupportQuery counts the attishidden column of pg_attribute, which
-	// CockroachDB has and PostgreSQL lacks: one when the server can hide a column from
-	// SELECT *, as CockroachDB hides the rowid it gives a table without a primary key.
-	hiddenColumnsSupportQuery = `SELECT count(*) FROM information_schema.columns
+	// catalogueFeaturesQuery detects hidden columns and the server's type comment source in
+	// one round trip. A caller can supply any type normaliser for the connection.
+	catalogueFeaturesQuery = `SELECT count(*) > 0, pg_catalog.version() LIKE 'CockroachDB %' FROM information_schema.columns
 		 WHERE table_schema = 'pg_catalog' AND table_name = 'pg_attribute' AND column_name = 'attishidden'`
 
 	// hiddenColumnsQuery lists the schema, relation and name of every live column the server

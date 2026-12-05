@@ -1,0 +1,61 @@
+[
+  {
+    "Code": "Q005",
+    "Column": 12,
+    "EndColumn": 15,
+    "EndLine": 2,
+    "Filename": "boats.sql",
+    "Line": 2,
+    "Message": "unknown function \"md5\"",
+    "Origin": "query",
+    "Severity": "warning",
+    "Subject": {
+      "Kind": "function",
+      "Name": "md5",
+      "Reason": "unknown"
+    }
+  },
+  {
+    "Code": "Q005",
+    "Column": 34,
+    "EndColumn": 37,
+    "EndLine": 2,
+    "Filename": "boats.sql",
+    "Line": 2,
+    "Message": "unknown function \"sha\"",
+    "Origin": "query",
+    "Severity": "warning",
+    "Subject": {
+      "Kind": "function",
+      "Name": "sha",
+      "Reason": "unknown"
+    }
+  },
+  {
+    "Code": "Q005",
+    "Column": 62,
+    "EndColumn": 66,
+    "EndLine": 2,
+    "Filename": "boats.sql",
+    "Line": 2,
+    "Message": "unknown function \"sha1\"",
+    "Origin": "query",
+    "Severity": "warning",
+    "Subject": {
+      "Kind": "function",
+      "Name": "sha1",
+      "Reason": "unknown"
+    }
+  },
+  {
+    "Code": "Q010",
+    "Column": 14,
+    "EndColumn": 22,
+    "EndLine": 5,
+    "Filename": "boats.sql",
+    "Line": 5,
+    "Message": "failed to analyse query \"ExternalBoats\": syntax error near \"external\": this engine reserves EXTERNAL here; quote it to use it as an alias",
+    "Origin": "query",
+    "Severity": "error"
+  }
+]

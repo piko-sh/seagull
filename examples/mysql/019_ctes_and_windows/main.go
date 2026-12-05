@@ -17,8 +17,8 @@
 // strip others of their rights and dignity.
 
 // Command 019_ctes_and_windows applies its migrations to a MySQL database, then runs the
-// example in example.go: a gull colony's family tree, theft league and beach records are
-// read through a recursive CTE, window functions and a view.
+// example in example.go. It reads a gull colony's family tree, theft league and beach
+// records through a recursive CTE, window functions and a view.
 //
 // Run it with `go run . -dsn 'user:password@tcp(localhost:3306)/colony'`, or set
 // DATABASE_URL instead of passing -dsn. Give it an empty database of its own, as the

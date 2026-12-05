@@ -19,26 +19,36 @@
 package dialect
 
 import (
+	"maps"
+	"slices"
+
 	"seagull.sh/seagull/internal/dialect/ast"
 	"seagull.sh/seagull/internal/sqllex"
 	"seagull.sh/seagull/internal/sqlmodel"
 )
 
 // Facts is what generated code, and the tools that run the generator, read about a
-// dialect: its name and family, how it writes parameters, identifiers, lists, row limits
-// and the predicates a runtime filter appends, the drivers it runs on and the statements
-// that return rows.
+// dialect. It holds the dialect's name and family, how it writes parameters, identifiers,
+// comments, lists, row limits and the predicates a runtime filter appends, the drivers it
+// runs on and the statements that return rows.
 //
-// A Dialect's Info returns one, and an emitter reads one from its request. Facts belong
-// to the caller, which may keep or change them: each is built afresh and shares no slice
-// with the dialect.
+// Info embeds the one Facts a dialect declares, and a Dialect's Info and an emitter's
+// request carry a copy. Facts belong to the caller, which may keep or change them, and
+// Clone copies one that shares no slice or map with it.
 type Facts struct {
-	// Placeholders describes how the dialect writes query parameters: the forms a query or a
-	// directive line may write one in, and the form the generated code executes.
+	// OperatorFeatures maps operator spellings to required expression features.
+	//
+	// Unlisted binary and comparison operators use ast.SQLFeatureBinaryArithmetic and
+	// ast.SQLFeatureBinaryComparison respectively. ast.SQLFeatureIsNull marks comparisons
+	// that treat NULL as a value and always return a non-null result.
+	OperatorFeatures map[string]ast.ExpressionFeature
+
+	// Placeholders describes how the dialect writes query parameters. It gives the forms a
+	// query or a directive line may write one in, and the form the generated code executes.
 	Placeholders Placeholders
 
 	// IdentifierQuote is how the dialect delimits an identifier, which the generated code
-	// writes when it names a column itself.
+	// writes when it names a column itself. Quoting adds the escape rule Lexical gives it.
 	IdentifierQuote IdentifierQuote
 
 	// Name identifies the dialect, such as postgres or cockroachdb. A dialect built with a
@@ -49,9 +59,11 @@ type Facts struct {
 	// Tools use it to select shared behaviour.
 	Family string
 
-	// CommentPrefix opens a line comment in the dialect's SQL, such as --, which the
-	// generated code writes before a comment it adds to a query.
-	CommentPrefix string
+	// Comments describes the line comment syntax for query directives and generated SQL
+	// comments.
+	//
+	// LinePrefix must open a line comment under Lexical.
+	Comments ast.CommentStyle
 
 	// TextType names the SQL type used to cast otherwise unreadable values to text. Empty
 	// means the dialect provides no such type.
@@ -66,8 +78,8 @@ type Facts struct {
 	FloatBits FloatBitsSyntax
 
 	// Filters describes what the generated runtime query builder may write into a predicate
-	// it appends: the dialect's extra comparison operators, the functions that read a path
-	// from a JSON column, and the conversions a filtered column may take.
+	// it appends. That is the dialect's extra comparison operators, the functions that read
+	// a path from a JSON column, and the conversions a filtered column may take.
 	Filters FilterSyntax
 
 	// Lists describes membership tests for caller-supplied lists, including empty IN and NOT
@@ -75,13 +87,8 @@ type Facts struct {
 	Lists ListSyntax
 
 	// Pagination describes how the dialect writes the row limit and offset the generated
-	// runtime query builder appends.
+	// runtime query builder appends. Every dialect must give the form of the limit.
 	Pagination PaginationSyntax
-
-	// JSONOperators lists the dialect's operators that read a path from a JSON value, such
-	// as -> and ->>, in sorted order, or nothing when it has none. A filtered column may be
-	// written with one of them.
-	JSONOperators []string
 
 	// Drivers lists supported Go driver module paths in preference order. Emitters use the
 	// first recognised driver unless one is explicitly selected.
@@ -96,8 +103,10 @@ type Facts struct {
 	// and the generated code keeps to a conservative default.
 	MaxParameters int
 
-	// Identifiers is how the dialect treats the letter case of identifiers, which a schema
-	// catalogue built for it records.
+	// Identifiers is how the dialect treats the letter case of identifiers. Its parser folds
+	// the identifiers it reads accordingly, so the analyser compares names exactly, or
+	// regardless of case when the dialect matches them that way, and a schema catalogue
+	// built for it records the rule.
 	Identifiers sqlmodel.IdentifierCase
 
 	// Returning lists statement kinds that support RETURNING. An empty set means none are
@@ -109,32 +118,51 @@ type Facts struct {
 	Ordering OrderingSyntax
 }
 
-// Facts returns the facts of the dialect the Info describes, sharing no slice with it.
+// Clone returns a copy of the Facts that shares no slice or map with them, whose
+// IdentifierQuote escapes as Quoting says. The lexical rules' callbacks are shared, as a
+// function cannot be copied.
 //
-// Returns Facts which holds them, or the zero Facts for a nil receiver.
-func (info *Info) Facts() Facts {
-	if info == nil {
+// Returns Facts which is the copy, with a nil slice or map left nil, or the zero Facts
+// for a nil receiver.
+func (facts *Facts) Clone() Facts {
+	if facts == nil {
 		return Facts{}
 	}
-	clone := info.Clone()
-	return Facts{
-		Placeholders:    clone.Placeholders,
-		IdentifierQuote: clone.IdentifierQuote,
-		Name:            clone.Name,
-		Family:          clone.Family,
-		CommentPrefix:   clone.Comments.LinePrefix,
-		TextType:        clone.TextType,
-		ToJSON:          clone.ToJSON,
-		FloatBits:       clone.FloatBits,
-		Filters:         clone.Filters,
-		Lists:           clone.Lists,
-		Pagination:      clone.Pagination,
-		Ordering:        clone.Ordering,
-		JSONOperators:   JSONOperators(clone.OperatorFeatures),
-		Drivers:         clone.Drivers,
-		Lexical:         clone.Lexical,
-		MaxParameters:   clone.MaxParameters,
-		Identifiers:     clone.Identifiers,
-		Returning:       clone.Returning,
+	clone := *facts
+	clone.IdentifierQuote = facts.Quoting()
+	clone.OperatorFeatures = maps.Clone(facts.OperatorFeatures)
+	clone.Placeholders.Sigils = slices.Clone(facts.Placeholders.Sigils)
+	clone.Filters.Operators = slices.Clone(facts.Filters.Operators)
+	clone.Filters.JSONPathFunctions = slices.Clone(facts.Filters.JSONPathFunctions)
+	clone.Filters.Casts = slices.Clone(facts.Filters.Casts)
+	clone.Filters.CastTypes = slices.Clone(facts.Filters.CastTypes)
+	clone.Drivers = slices.Clone(facts.Drivers)
+	clone.Lexical = sqllex.CloneRules(facts.Lexical)
+	return clone
+}
+
+// JSONOperators lists the dialect's operators that read a path from a JSON value, such as
+// -> and ->>, in sorted order, or nothing when it has none. A filtered column may be
+// written with one of them.
+//
+// Returns []string which holds the operators, or nil for a nil receiver.
+func (facts *Facts) JSONOperators() []string {
+	if facts == nil {
+		return nil
 	}
+	return JSONOperators(facts.OperatorFeatures)
+}
+
+// Quoting returns IdentifierQuote with the escape rule Lexical gives the identifiers it
+// delimits, so an identifier it quotes reads back whole.
+//
+// Returns IdentifierQuote which delimits identifiers, or the zero IdentifierQuote for a
+// nil receiver.
+func (facts *Facts) Quoting() IdentifierQuote {
+	if facts == nil {
+		return IdentifierQuote{}
+	}
+	quote := facts.IdentifierQuote
+	quote.escape, _ = identifierEscape(quote.Open, &facts.Lexical.Quotes)
+	return quote
 }

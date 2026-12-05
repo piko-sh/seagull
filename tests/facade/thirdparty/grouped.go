@@ -22,7 +22,7 @@ import (
 	"strings"
 )
 
-// writeGrouped writes the body of a grouped command: many method: it scans each row into
+// writeGrouped writes the body of a grouped command: many method. It scans each row into
 // locals, starts a group the first time it meets the row's key, and collects each detail
 // embed's columns into the group's slice, returning the groups in the order their keys
 // first appear.
@@ -66,9 +66,9 @@ func (current *generation) writeGrouped(file *source, rendered *query, run state
 	file.printf("for _, key := range ordered {\nresults = append(results, *groups[key])\n}\nreturn results, nil\n")
 }
 
-// groupField returns the field of a group a column fills when the group starts: a field
-// of the row, or of an embed the group holds once, or nothing for a column of a detail
-// embed, which each row adds to.
+// groupField returns the field of a group a column fills when the group starts. That is a
+// field of the row, or of an embed the group holds once, or nothing for a column of a
+// detail embed, which each row adds to.
 //
 // Takes rendered (*query) which is the query.
 // Takes index (int) which is the column's index.

@@ -27,6 +27,7 @@ import (
 	"seagull.sh/seagull/internal/diag"
 	"seagull.sh/seagull/internal/emit"
 	"seagull.sh/seagull/internal/emit/emitkit"
+	"seagull.sh/seagull/internal/gomodel"
 	"seagull.sh/seagull/internal/sqlmodel"
 )
 
@@ -39,6 +40,9 @@ const (
 	// pointers to one string type to pointers to another, such as sglConvertStringPointers.
 	SuffixConvertStringPointers = "ConvertStringPointers"
 
+	// SuffixParentText names the scanner retaining a grouped parent string.
+	SuffixParentText = "ParentText"
+
 	// SuffixScanNumber is the suffix of the function returning the scanner that reads a
 	// narrow number without database/sql's conversion through text, sglScanNumber.
 	SuffixScanNumber = "ScanNumber"
@@ -46,6 +50,9 @@ const (
 	// SuffixScanArray is the suffix of the function returning the scanner that reads an
 	// array's text form into a slice.
 	SuffixScanArray = "ScanArray"
+
+	// SuffixJSONList names the signed-integer and boolean JSON list encoder.
+	SuffixJSONList = "JSONList"
 
 	// SuffixArrayLiteral is the suffix of the function writing a slice as an array's text
 	// form, which a slice's list is bound as.
@@ -87,8 +94,8 @@ const (
 	EnumMap
 
 	// EnumNested is an enum type the package declares held deeper than the shapes above but
-	// through no map: in a slice of slices, or in a field of a struct. The generated code
-	// converts none of it.
+	// through no map, such as in a slice of slices, or in a field of a struct. The generated
+	// code converts none of it.
 	EnumNested
 
 	// EnumNestedInMap identifies an enum nested within a map. Generated code does not
@@ -118,17 +125,17 @@ type EnumStrings struct {
 // Takes access (ast.Expr) which reads the parameter's value.
 // Takes query (*sqlmodel.AnalysedQuery) which is the query the parameter belongs to.
 // Takes parameter (*sqlmodel.QueryParameter) which is the parameter.
-// Takes resolver (sqlmodel.GoTypeResolver) which maps SQL types to Go types.
+// Takes resolver (gomodel.GoTypeResolver) which maps SQL types to Go types.
 // Takes vocabulary (Vocabulary) which names the conversion helper.
 //
 // Returns ast.Expr which is the value bound.
 func (s EnumStrings) Bound(access ast.Expr, query *sqlmodel.AnalysedQuery, parameter *sqlmodel.QueryParameter,
-	resolver sqlmodel.GoTypeResolver, vocabulary Vocabulary) ast.Expr {
+	resolver gomodel.GoTypeResolver, vocabulary Vocabulary) ast.Expr {
 	converted := s.bound(access, parameter, parameter.IsSlice, resolver, vocabulary)
 	if converted == access || !OptionalPointer(query, parameter) {
 		return converted
 	}
-	holding := HeldEnum(parameter.SQLType, parameter.Nullable, parameter.IsSlice, parameter.GoTypeOverride, resolver)
+	holding := HeldEnum(parameter.SQLType, parameter.Nullable, parameter.IsSlice, gomodel.ParameterOverride(resolver, parameter), resolver)
 	if holding.Shape != EnumSlice && holding.Shape != EnumMap {
 		return converted
 	}
@@ -141,11 +148,11 @@ func (s EnumStrings) Bound(access ast.Expr, query *sqlmodel.AnalysedQuery, param
 //
 // Takes element (ast.Expr) which reads the element.
 // Takes parameter (*sqlmodel.QueryParameter) which is the slice parameter.
-// Takes resolver (sqlmodel.GoTypeResolver) which maps SQL types to Go types.
+// Takes resolver (gomodel.GoTypeResolver) which maps SQL types to Go types.
 // Takes vocabulary (Vocabulary) which names the conversion helper.
 //
 // Returns ast.Expr which is the value bound.
-func (s EnumStrings) BoundElement(element ast.Expr, parameter *sqlmodel.QueryParameter, resolver sqlmodel.GoTypeResolver,
+func (s EnumStrings) BoundElement(element ast.Expr, parameter *sqlmodel.QueryParameter, resolver gomodel.GoTypeResolver,
 	vocabulary Vocabulary) ast.Expr {
 	return s.bound(element, parameter, false, resolver, vocabulary)
 }
@@ -153,12 +160,12 @@ func (s EnumStrings) BoundElement(element ast.Expr, parameter *sqlmodel.QueryPar
 // Scanned selects string-based enum scanning where supported conversions are required.
 //
 // Takes column (*sqlmodel.OutputColumn) which is the column.
-// Takes resolver (sqlmodel.GoTypeResolver) which maps SQL types to Go types.
+// Takes resolver (gomodel.GoTypeResolver) which maps SQL types to Go types.
 //
 // Returns EnumHolding which says how the column holds the enum type it is read through
 // strings as.
-func (s EnumStrings) Scanned(column *sqlmodel.OutputColumn, resolver sqlmodel.GoTypeResolver) EnumHolding {
-	holding := HeldEnum(column.SQLType, column.Nullable, false, column.GoTypeOverride, resolver)
+func (s EnumStrings) Scanned(column *sqlmodel.OutputColumn, resolver gomodel.GoTypeResolver) EnumHolding {
+	holding := HeldEnum(column.SQLType, column.Nullable, false, gomodel.OutputOverride(resolver, column), resolver)
 	if s.Scan&enumConverted&holding.Shape == 0 {
 		return EnumHolding{}
 	}
@@ -184,7 +191,7 @@ func (s EnumStrings) Problems(request *emit.Request, query *sqlmodel.AnalysedQue
 	resolver := request.Types
 	for index := range query.OutputColumns {
 		column := &query.OutputColumns[index]
-		holding := HeldEnum(column.SQLType, column.Nullable, false, column.GoTypeOverride, resolver)
+		holding := HeldEnum(column.SQLType, column.Nullable, false, gomodel.OutputOverride(resolver, column), resolver)
 		if unconverted(s.Scan, holding) {
 			problems = append(problems, enumProblem(query, fmt.Sprintf("column %s", column.Name), "read", holding, driver,
 				"cast the column to a type that holds no enum in the query"))
@@ -196,7 +203,7 @@ func (s EnumStrings) Problems(request *emit.Request, query *sqlmodel.AnalysedQue
 		if parameter.IsPaginationBound() {
 			continue
 		}
-		holding := HeldEnum(parameter.SQLType, parameter.Nullable, parameter.IsSlice && wholeSlices, parameter.GoTypeOverride, resolver)
+		holding := HeldEnum(parameter.SQLType, parameter.Nullable, parameter.IsSlice && wholeSlices, gomodel.ParameterOverride(resolver, parameter), resolver)
 		if unconverted(s.Bind, holding) {
 			problems = append(problems, enumProblem(query, fmt.Sprintf("parameter %s", parameter.Name), "bind", holding, driver,
 				"give the parameter a type that holds no enum (sgl.param type:)"))
@@ -212,20 +219,36 @@ func (s EnumStrings) Problems(request *emit.Request, query *sqlmodel.AnalysedQue
 // Takes parameter (*sqlmodel.QueryParameter) which is the parameter the value belongs to.
 // Takes slice (bool) which reports that the value is the whole slice of a slice
 // parameter.
-// Takes resolver (sqlmodel.GoTypeResolver) which maps SQL types to Go types.
+// Takes resolver (gomodel.GoTypeResolver) which maps SQL types to Go types.
 // Takes vocabulary (Vocabulary) which names the conversion helper.
 //
 // Returns ast.Expr which is the value bound.
-func (s EnumStrings) bound(access ast.Expr, parameter *sqlmodel.QueryParameter, slice bool, resolver sqlmodel.GoTypeResolver,
+func (s EnumStrings) bound(access ast.Expr, parameter *sqlmodel.QueryParameter, slice bool, resolver gomodel.GoTypeResolver,
 	vocabulary Vocabulary) ast.Expr {
 	if s.Bind == 0 || parameter.IsPaginationBound() {
 		return access
 	}
-	holding := HeldEnum(parameter.SQLType, parameter.Nullable, slice, parameter.GoTypeOverride, resolver)
+	holding := HeldEnum(parameter.SQLType, parameter.Nullable, slice, gomodel.ParameterOverride(resolver, parameter), resolver)
 	if s.Bind&enumConverted&holding.Shape == 0 {
 		return access
 	}
 	return holding.Strings(access, vocabulary)
+}
+
+// converts reports whether Bound or BoundElement converts a value of a parameter.
+//
+// Takes parameter (*sqlmodel.QueryParameter) which is the parameter.
+// Takes slice (bool) which reports that the value is the whole slice of a slice
+// parameter.
+// Takes resolver (gomodel.GoTypeResolver) which maps SQL types to Go types.
+//
+// Returns bool which is true when the value is converted to Go's own strings.
+func (s EnumStrings) converts(parameter *sqlmodel.QueryParameter, slice bool, resolver gomodel.GoTypeResolver) bool {
+	if s.Bind == 0 || parameter.IsPaginationBound() {
+		return false
+	}
+	holding := HeldEnum(parameter.SQLType, parameter.Nullable, slice, gomodel.ParameterOverride(resolver, parameter), resolver)
+	return s.Bind&enumConverted&holding.Shape != 0
 }
 
 // OptionalPointer reports whether an optional parameter of a dynamic query uses a pointer

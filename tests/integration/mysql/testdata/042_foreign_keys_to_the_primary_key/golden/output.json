@@ -1,0 +1,10 @@
+{
+  "berths": [
+    {
+      "harbour": "Padstow",
+      "id": 1
+    }
+  ],
+  "moored": "added",
+  "unknown_harbour_refused": true
+}

@@ -27,7 +27,6 @@ import (
 	"seagull.sh/seagull/internal/emit/emitkit"
 	"seagull.sh/seagull/internal/emit/internal/chvalues"
 	"seagull.sh/seagull/internal/gogen"
-	"seagull.sh/seagull/internal/gogen/methods"
 	"seagull.sh/seagull/internal/sqlmodel"
 )
 
@@ -40,8 +39,8 @@ var (
 )
 
 // BindsNullElements reports whether the driver behind database/sql binds a NULL element
-// of an array or a list parameter, and a NULL value of a map parameter: every driver but
-// DuckDB's, which panics on one.
+// of an array or a list parameter, and a NULL value of a map parameter, which every
+// driver does but DuckDB's, which panics on one.
 //
 // Takes info (*dialect.Facts) which names the dialect's drivers. BindsNullElements does
 // not change it.
@@ -64,7 +63,17 @@ func (emitter *Emitter) BindsNullElements(info *dialect.Facts) bool {
 //
 // Returns []emit.Problem which holds the problems, or nil when there are none.
 func (emitter *Emitter) Check(request *emit.Request) []emit.Problem {
-	profile := profileFor(request.Dialect.Drivers, emitter.settings.driver)
+	return emitter.preparePackage(request).Problems
+}
+
+// problems checks the package with the profile and driver selected for it.
+//
+// Takes request (*emit.Request) which is the request about to be emitted.
+// Takes profile (*driverProfile) which describes the selected driver's behaviour.
+// Takes driver (*gogen.Driver) which is the driver the package renders with.
+//
+// Returns []emit.Problem which holds the problems, or nil when there are none.
+func (emitter *Emitter) problems(request *emit.Request, profile *driverProfile, driver *gogen.Driver) []emit.Problem {
 	problems := emitkit.CheckTypeDepth(request)
 	if emitter.settings.prepared != nil && *emitter.settings.prepared && profile.preparesOnlyInserts {
 		problems = append(problems, emit.Problem{
@@ -77,32 +86,64 @@ func (emitter *Emitter) Check(request *emit.Request) []emit.Problem {
 		})
 	}
 	for _, query := range request.Queries {
-		if problem, refused := unreportedResult(&profile, query); refused {
+		if problem, refused := unreportedResult(profile, query); refused {
 			problems = append(problems, problem)
 		}
 	}
-	emission := gogen.NewEmission(request, newSQLDriver(request, &profile, false).driver())
+	checkRewrite := gogen.RewriteChecker(request, driver)
 	for _, query := range request.Queries {
-		problems = append(problems, methods.CheckRewrittenShapes(emission, query)...)
+		problems = append(problems, checkRewrite(query)...)
 	}
 	for _, query := range request.Queries {
-		if query.Command == sqlmodel.QueryCommandBatch || query.Command == sqlmodel.QueryCommandCopyFrom {
-			problems = append(problems, emitkit.CheckBatch(query, emitkit.BatchRows, emitkit.BindLimit{
-				Form: request.Dialect.Placeholders.Execution, Limit: batchLimit(&request.Dialect, &profile),
-			})...)
+		if query.Command != sqlmodel.QueryCommandBatch && query.Command != sqlmodel.QueryCommandCopyFrom {
+			continue
 		}
+		shape := emitkit.CheckBatch(query, emitkit.BatchRows, emitkit.BindLimit{
+			Form: request.Dialect.Placeholders.Execution, Limit: batchLimit(&request.Dialect, profile),
+		})
+		if problem, refused := upsertingCopy(profile, request, query); refused && len(shape) == 0 {
+			shape = append(shape, problem)
+		}
+		problems = append(problems, shape...)
 	}
 	for _, query := range request.Queries {
 		problems = append(problems, profile.enums.Problems(request, query, sqlLists, "the "+profile.module+" driver behind database/sql")...)
 	}
 	for _, query := range request.Queries {
-		problems = append(problems, unreadableTupleElements(&profile, query)...)
-		problems = append(problems, unreadableDocumentMaps(&profile, query)...)
-		problems = append(problems, unbindableCompositeArrays(&profile, request, query)...)
-		problems = append(problems, unbindableNullElements(&profile, query)...)
-		problems = append(problems, unbindableHeldElements(&profile, query)...)
+		problems = append(problems, unreadableTupleElements(profile, query)...)
+		problems = append(problems, unreadableDocumentMaps(profile, query)...)
+		problems = append(problems, unbindableCompositeArrays(profile, request, query)...)
+		problems = append(problems, unbindableNullElements(profile, query)...)
+		problems = append(problems, unbindableHeldElements(profile, query)...)
 	}
 	return problems
+}
+
+// upsertingCopy rejects COPY upserts when repeated keys can change the result across
+// chunk boundaries.
+//
+// PostgreSQL and CockroachDB reject duplicate keys in one upsert. DuckDB keeps the first
+// row. Sending the rows separately would update the existing row.
+//
+// Takes profile (*driverProfile) which is the driver's profile.
+// Takes request (*emit.Request) which holds the dialect's lexical rules.
+// Takes query (*sqlmodel.AnalysedQuery) which is the query.
+//
+// Returns emit.Problem which is the Q060 error.
+// Returns bool which is true when the query is refused.
+func upsertingCopy(profile *driverProfile, request *emit.Request, query *sqlmodel.AnalysedQuery) (emit.Problem, bool) {
+	if query.Command != sqlmodel.QueryCommandCopyFrom || profile.upsertsRowByRow ||
+		!emitkit.UpdatesConflictingRows(query, &request.Dialect.Lexical) {
+		return emit.Problem{}, false
+	}
+	return emit.Problem{
+		Query: query,
+		Code:  diag.CodeBatchShape,
+		Message: "command: copyfrom sends its rows in chunks that share one statement, and this engine does not apply an " +
+			"upsert's rows one by one: a key repeated within a chunk fails or keeps only its first row, depending on where " +
+			"the chunks fall; use command: batch, which runs the statement for each row in turn",
+		Severity: diag.SeverityError,
+	}, true
 }
 
 // DeclaresNullType reports that the emitter declares the generated Null type and reads
@@ -114,7 +155,7 @@ func (*Emitter) DeclaresNullType() bool {
 }
 
 // PreparesStatements reports whether the database/sql emitter can generate the
-// prepared-statement cache, prepared.go, for a dialect's driver: it cannot for a driver
+// prepared-statement cache, prepared.go, for a dialect's driver. It cannot for a driver
 // that prepares only some statements, whose cache could not prepare the generated
 // queries.
 //
@@ -346,7 +387,7 @@ func unreadableTupleElements(profile *driverProfile, query *sqlmodel.AnalysedQue
 }
 
 // holdsUnnamedTupleInTuple reports whether a type holds a tuple whose elements have no
-// names inside another tuple, through arrays; a map's values start the walk afresh.
+// names inside another tuple, through arrays. A map's values start the walk afresh.
 //
 // Takes sqlType (*sqlmodel.SQLType) which is the type.
 // Takes insideTuple (bool) which reports that the type sits inside a tuple.
@@ -392,7 +433,7 @@ func hasUnnamedElement(tuple *sqlmodel.SQLType) bool {
 }
 
 // unreportedResult returns the problem with a query whose command returns what the driver
-// does not report: the number of rows a statement changed, for execrows, or the
+// does not report. That is the number of rows a statement changed, for execrows, or the
 // sql.Result holding it, for execresult.
 //
 // Takes profile (*driverProfile) which is the driver's profile.

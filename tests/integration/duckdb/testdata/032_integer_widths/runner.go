@@ -47,19 +47,7 @@ func run() error {
 
 	ctx := context.Background()
 
-	_, err = conn.ExecContext(ctx, `CREATE TABLE widths (
-		id INTEGER PRIMARY KEY,
-		tiny TINYINT NOT NULL,
-		small SMALLINT NOT NULL,
-		regular INTEGER NOT NULL,
-		big BIGINT NOT NULL,
-		utiny UTINYINT NOT NULL,
-		usmall USMALLINT NOT NULL,
-		uregular UINTEGER NOT NULL,
-		ubig UBIGINT NOT NULL,
-		huge HUGEINT,
-		uhuge UHUGEINT
-	)`)
+	err = applyCaseMigrations(ctx, conn)
 	if err != nil {
 		return err
 	}

@@ -28,7 +28,7 @@ const (
 	lambdaIndexType = "bigint"
 
 	// minimumLambdaCallArguments is the fewest arguments a list function taking a lambda
-	// has: the list and the lambda.
+	// has, which are the list and the lambda.
 	minimumLambdaCallArguments = 2
 
 	// reduceInitialArgument is the position of the starting value list_reduce may take after
@@ -55,9 +55,9 @@ var (
 // optional starting value's type.
 //
 // Takes name (string) which is the lower-cased function name.
-// Takes schema (string) which is the call's schema qualifier; a qualified call is a
+// Takes schema (string) which is the call's schema qualifier, and a qualified call is a
 // user's function and binds nothing.
-// Takes arguments ([]ast.Expression) which are the call's arguments; the lambda is
+// Takes arguments ([]ast.Expression) which are the call's arguments, and the lambda is
 // rewritten in place.
 func bindLambdaParameters(name, schema string, arguments []ast.Expression) {
 	if schema != "" || len(arguments) < minimumLambdaCallArguments {
@@ -83,8 +83,8 @@ func lambdaIndex() ast.Expression {
 	return &ast.LiteralExpression{TypeName: lambdaIndexType}
 }
 
-// reduceAccumulator is the value a reduce's accumulator stands for: an element of the
-// list, or the common type of an element and the starting value the call gives.
+// reduceAccumulator gives the value a reduce's accumulator stands for, either an element
+// of the list or the common type of an element and the starting value the call gives.
 //
 // Takes arguments ([]ast.Expression) which are the reduce call's arguments.
 //

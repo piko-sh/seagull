@@ -93,7 +93,7 @@ func run(ctx context.Context, database *sql.DB, output io.Writer) error {
 // Takes queries (*store.Queries) which runs the inserts.
 // Takes database (*sql.DB) which begins the transaction.
 //
-// Returns error when an insert fails; none of the readings are kept then.
+// Returns error when an insert fails, and none of the readings are kept then.
 func record(ctx context.Context, queries *store.Queries, database *sql.DB) error {
 	start := time.Date(2026, time.May, 31, 22, 0, 0, 0, time.UTC)
 	return queries.RunInTx(ctx, database, func(transaction *store.Queries) error {
@@ -114,10 +114,10 @@ func record(ctx context.Context, queries *store.Queries, database *sql.DB) error
 // refresh materialises the continuous aggregate with CALL refresh_continuous_aggregate.
 //
 // The procedure commits as it goes, so TimescaleDB refuses to run it inside a transaction
-// block: the call in RunInTx fails, and the one on the pool, outside any transaction,
+// block, so the call in RunInTx fails, and the one on the pool, outside any transaction,
 // succeeds. Its window is NULL to NULL, everything, written into the SQL. Parameters
-// would work too: Seagull names a CALL's parameters after the procedure's arguments and
-// types these as Null[time.Time], so a NULL bound leaves that end open.
+// would work too, because Seagull names a CALL's parameters after the procedure's
+// arguments and types these as Null[time.Time], so a NULL bound leaves that end open.
 //
 // Takes queries (*store.Queries) which runs the refresh.
 // Takes database (*sql.DB) which begins the transaction.

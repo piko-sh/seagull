@@ -50,7 +50,7 @@ var (
 	functionSpecSource string
 
 	// functionSpec decodes functionSpecSource the first time a catalogue is built and keeps
-	// the decode error, which every dialect built from it reports; the signatures that
+	// the decode error, which every dialect built from it reports. The signatures that
 	// decoded are registered regardless.
 	functionSpec = dialectkit.EmbeddedFunctionSpec(functionSpecSource)
 )
@@ -66,7 +66,7 @@ func registerTimescaleDBFunctions(builder *postgres.FunctionCatalogueBuilder) {
 
 // registerFunctionSpec registers the signatures loadSpecification gives with the builder,
 // and reports to the builder the error decoding them met, so the dialect returns it from
-// every ApplyDDL and AnalyseQuery; the signatures that decoded are registered regardless.
+// every ApplyDDL and AnalyseQuery. The signatures that decoded are registered regardless.
 //
 // Takes builder (*postgres.FunctionCatalogueBuilder) which receives the signatures.
 // Takes loadSpecification (func() (*dialectkit.FunctionSpec, error)) which gives the
@@ -89,7 +89,7 @@ func registerFunctionSpec(builder *postgres.FunctionCatalogueBuilder, loadSpecif
 //
 // The wildcard spelling resolves to the wildcard type and a spelling ending in [] to an
 // array of the type before it. regproc resolves to a text-categorised type rather than
-// the unsigned object identifier a regproc column has: like regclass, it is an oid alias
+// the unsigned object identifier a regproc column has. Like regclass, it is an oid alias
 // whose canonical call form is a string literal, such as add_job('my_proc', ...), so the
 // Text category lets those calls resolve. A row type recordFields lists resolves to a
 // composite of its columns. Every other spelling resolves through the builder's type
@@ -121,8 +121,8 @@ func specType(builder *postgres.FunctionCatalogueBuilder, spelling string) sqlmo
 	}
 }
 
-// nullOnNull is the NULL behaviour of a TimescaleDB signature whose spec line names none:
-// NULL when any argument is NULL.
+// nullOnNull is the NULL behaviour of a TimescaleDB signature whose spec line names none.
+// The result is NULL when any argument is NULL.
 //
 // Returns sqlmodel.FunctionNullableBehaviour which is FunctionNullableReturnsNullOnNull.
 func nullOnNull(_ string, _ bool) sqlmodel.FunctionNullableBehaviour {

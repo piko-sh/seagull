@@ -18,10 +18,16 @@
 
 package fuzzcase
 
-import "slices"
+import (
+	"slices"
+
+	"seagull.sh/seagull/internal/testkit/engineprofile"
+
+	"seagull.sh/seagull/internal/testkit/fuzzversions"
+)
 
 // DMLVersion identifies data-changing statement sequences run through generated methods.
-const DMLVersion = 17
+const DMLVersion = fuzzversions.DML
 
 const (
 	// dmlAmountColumn is the decimal column a batch leaves to its default.
@@ -151,9 +157,9 @@ var dmlOperations = []string{DMLInsert, DMLInsertCount, DMLInsertReturning, DMLI
 // dmlExclusions records each engine's excluded operations with the engine, driver or
 // Seagull reason.
 var dmlExclusions = map[string]map[string]string{
-	engineMySQL:   {DMLInsertReturning: dmlNoReturning, DMLDeleteReturning: dmlNoReturning, DMLUpdateReturning: dmlNoReturning},
-	engineMariaDB: {DMLUpdateReturning: "MariaDB has RETURNING on INSERT and DELETE only."},
-	engineClickHouse: {
+	engineprofile.MySQL:   {DMLInsertReturning: dmlNoReturning, DMLDeleteReturning: dmlNoReturning, DMLUpdateReturning: dmlNoReturning},
+	engineprofile.MariaDB: {DMLUpdateReturning: "MariaDB has RETURNING on INSERT and DELETE only."},
+	engineprofile.ClickHouse: {
 		DMLInsertCount: "Seagull refuses execrows on ClickHouse (Q059) because clickhouse-go reports no affected-row count.",
 		DMLTransaction: "ClickHouse has no interactive transactions.",
 		DMLUpsert:      "ClickHouse has no upsert and no unique keys.", DMLUpsertBatch: "ClickHouse has no upsert and no unique keys.",
@@ -244,13 +250,13 @@ type DMLColumn struct {
 //
 // Takes engine (string) which selects the families its fixture admits.
 //
-// Returns []DMLColumn which starts with qty, note and data, then amount and seen_at where
-// admitted.
+// Returns []DMLColumn which starts with qty, note and data, then amount, seen_at and the
+// tags array where admitted.
 func dmlColumns(engine string) []DMLColumn {
 	var columns []DMLColumn
 	for _, column := range []DMLColumn{{Name: "qty", Kind: typedSigned, Native: "", Nullable: false}, {Name: "note", Kind: typedText, Native: "", Nullable: true},
 		{Name: "data", Kind: typedBinary, Native: "", Nullable: false}, {Name: dmlAmountColumn, Kind: typedDecimal, Native: "", Nullable: true},
-		{Name: "seen_at", Kind: typedTimestamp, Native: "", Nullable: true}} {
+		{Name: "seen_at", Kind: typedTimestamp, Native: "", Nullable: true}, {Name: "tags", Kind: typedArray, Native: "", Nullable: false}} {
 		for _, capability := range RuntimeCapabilities(engine) {
 			if capability.Feature == typeFeaturePrefix+column.Kind && capability.Status == capabilitySupported {
 				column.Native = capability.NativeType
@@ -307,7 +313,7 @@ func DMLCapabilities(engine string) []Capability {
 	}
 	affected := Capability{Feature: "dml/affected-rows", NativeType: "", CastType: "", Status: capabilitySupported,
 		Reason: "MySQL and MariaDB count changed rows because go-sql-driver/mysql does not set CLIENT_FOUND_ROWS by default."}
-	if engine == engineClickHouse {
+	if engine == engineprofile.ClickHouse {
 		affected.Status, affected.Reason = capabilityUnsupportedNative, "clickhouse-go reports no affected-row count."
 	}
 	return append(capabilities, affected)

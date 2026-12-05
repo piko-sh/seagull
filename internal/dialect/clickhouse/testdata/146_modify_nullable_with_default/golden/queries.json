@@ -1,0 +1,86 @@
+[
+  {
+    "Command": "many",
+    "Filename": "notes.sql",
+    "Line": 1,
+    "Name": "ListNotes",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "notes",
+            "Schema": "default"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "Int64",
+          "Width": 64
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "notes",
+        "SourceTable": "notes"
+      },
+      {
+        "Name": "score",
+        "Origin": {
+          "Column": "score",
+          "Table": {
+            "Name": "notes",
+            "Schema": "default"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "Int64",
+          "Width": 64
+        },
+        "SourceColumn": "score",
+        "SourceQualifier": "notes",
+        "SourceTable": "notes"
+      },
+      {
+        "Name": "body",
+        "Origin": {
+          "Column": "body",
+          "Table": {
+            "Name": "notes",
+            "Schema": "default"
+          }
+        },
+        "SQLType": {
+          "Category": "text",
+          "EngineName": "String"
+        },
+        "SourceColumn": "body",
+        "SourceQualifier": "notes",
+        "SourceTable": "notes"
+      },
+      {
+        "Name": "amount",
+        "Nullable": true,
+        "Origin": {
+          "Column": "amount",
+          "Table": {
+            "Name": "notes",
+            "Schema": "default"
+          }
+        },
+        "SQLType": {
+          "Category": "decimal",
+          "EngineName": "Decimal",
+          "Precision": 18,
+          "Scale": 2
+        },
+        "SourceColumn": "amount",
+        "SourceQualifier": "notes",
+        "SourceTable": "notes"
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(ListNotes, many)\nSELECT id, score, body, amount FROM notes;",
+    "Template": "SELECT ⟨c0:id⟩, ⟨c1:score⟩, ⟨c2:body⟩, ⟨c3:amount⟩ FROM notes;"
+  }
+]

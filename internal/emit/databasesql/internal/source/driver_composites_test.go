@@ -33,6 +33,8 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"seagull.sh/seagull/internal/testkit/nullcheck"
+
 	"seagull.sh/seagull/internal/testkit/scaling"
 )
 
@@ -365,6 +367,25 @@ func (document *scannedDocument) Scan(source any) error {
 
 type scannedMood string
 
+type Null[T any] = nullcheck.Null[T]
+
+type scannedAmount struct {
+	text string
+}
+
+func (amount *scannedAmount) Scan(source any) error {
+	text, ok := source.(string)
+	if !ok {
+		return errors.New("an amount scans only text")
+	}
+	amount.text = text
+	return nil
+}
+
+type scannedNullable struct {
+	Price Null[scannedExact] `json:"price"`
+}
+
 type scannedStop struct {
 	At      *time.Time `json:"at"`
 	Label   string     `json:"Label Name"`
@@ -438,6 +459,23 @@ func TestScanDriverCompositeReadsTheDriversValuesIntoTheGoType(t *testing.T) {
 		{name: "a decimal into a string", source: []any{decimal(-5, 2)}, read: readComposite[[]string], want: []string{"-0.05"}},
 		{name: "a decimal into a float", source: []any{decimal(25, 1)}, read: readComposite[[]float64], want: []float64{2.5}},
 		{name: "a nullable decimal", source: decimal(3, 0), read: readComposite[*scannedExact], want: &scannedExact{text: "3"}},
+		{name: "a decimal into a Null value", source: decimal(150, 2), read: readComposite[Null[scannedExact]], want: Null[scannedExact]{V: scannedExact{text: "1.50"}, Valid: true}},
+		{name: "a decimal into a Null string", source: decimal(-5, 2), read: readComposite[Null[string]], want: Null[string]{V: "-0.05", Valid: true}},
+		{name: "NULL into a Null value", source: nil, read: readComposite[Null[scannedExact]], want: Null[scannedExact]{}},
+		{name: "a decimal into a scanner through its text", source: decimal(-1205, 3), read: readComposite[scannedAmount], want: scannedAmount{text: "-1.205"}},
+		{name: "a decimal into a Null scanner", source: decimal(42, 1), read: readComposite[Null[scannedAmount]], want: Null[scannedAmount]{V: scannedAmount{text: "4.2"}, Valid: true}},
+		{
+			name:   "a list of Null values holding NULL",
+			source: []any{int32(4), nil},
+			read:   readComposite[[]Null[int32]],
+			want:   []Null[int32]{{V: 4, Valid: true}, {}},
+		},
+		{
+			name:   "a struct field holding a Null decimal",
+			source: map[string]any{"price": decimal(1999, 2)},
+			read:   readComposite[scannedNullable],
+			want:   scannedNullable{Price: Null[scannedExact]{V: scannedExact{text: "19.99"}, Valid: true}},
+		},
 		{name: "an interval as the text DuckDB casts it to", source: []any{sglDriverInterval{Days: 1, Months: 0, Micros: 5_400_000_000}}, read: readComposite[[]string], want: []string{"1 day 01:30:00"}},
 		{name: "a scanner reads the driver's value", source: []any{[]byte{1, 2, 3, 4}}, read: readComposite[[]scannedIdentifier], want: []scannedIdentifier{{1, 2, 3, 4}}},
 		{
@@ -750,4 +788,89 @@ func TestScanDriverCompositeReadsANilPointerOfADriverReadingDocumentsAsNULL(t *t
 	require.NoError(t, sglScanDriverComposite(&read).Scan([]*map[string]any{nil}))
 
 	require.Equal(t, []map[string]any{nil}, read, "a Nullable(JSON) element the driver hands as a nil pointer reads as NULL")
+}
+
+func TestDuckDBTypedContainerReadersPreserveNullsAndCheckedFallback(t *testing.T) {
+	t.Parallel()
+	list := sglDuckDBPointerList(sglDuckDBScalar[int32])
+	values, ok := list([]any{int32(3), nil, int32(-7)})
+	require.True(t, ok)
+	require.Equal(t, int32(3), *values[0])
+	require.Nil(t, values[1])
+	require.Equal(t, int32(-7), *values[2])
+	empty, ok := list([]any{})
+	require.True(t, ok)
+	require.NotNil(t, empty)
+	missing, ok := list([]any(nil))
+	require.True(t, ok)
+	require.Nil(t, missing)
+	_, ok = list([]any{int64(4)})
+	require.False(t, ok, "driver variations take the checked shared conversion")
+	var converted []*int32
+	require.NoError(t, sglScanDuckDBValue(&converted, list).Scan([]any{int64(4)}))
+	require.Equal(t, int32(4), *converted[0])
+	overflow := []any{int64(1) << 40}
+	plain := sglScanDriverComposite(&converted).Scan(overflow)
+	require.Error(t, plain)
+	require.EqualError(t, sglScanDuckDBValue(&converted, list).Scan(overflow), plain.Error())
+
+	readMap := sglDuckDBMap(sglDuckDBScalar[string], list)
+	grouped, ok := readMap(sglDuckDBOrderedMap{keys: []any{"first", "empty"}, values: []any{[]any{int32(3), nil}, []any{}}})
+	require.True(t, ok)
+	require.Equal(t, int32(3), *grouped["first"][0])
+	require.Nil(t, grouped["first"][1])
+	require.NotNil(t, grouped["empty"])
+	type sample struct{ Numbers []*int32 }
+	readStruct := sglDuckDBStruct(func(out *sample, fields map[string]any) bool {
+		return sglDuckDBField(fields, "numbers", &out.Numbers, list)
+	})
+	got, ok := readStruct(map[string]any{"NUMBERS": []any{nil, int32(6)}})
+	require.True(t, ok)
+	require.Nil(t, got.Numbers[0])
+	require.Equal(t, int32(6), *got.Numbers[1])
+	got, ok = readStruct(map[string]any{"other": int32(2)})
+	require.True(t, ok)
+	require.Nil(t, got.Numbers)
+}
+
+func TestDuckDBListDistinguishesNullableElementsAndConversionFailures(t *testing.T) {
+	t.Parallel()
+	read := sglDuckDBList(sglDuckDBOptional(sglDuckDBScalar[string]))
+	values, ok := read([]any{"first", nil, "last"})
+	require.True(t, ok)
+	require.Equal(t, "first", *values[0])
+	require.Nil(t, values[1])
+	require.Equal(t, "last", *values[2])
+	missing, ok := read(nil)
+	require.True(t, ok)
+	require.Nil(t, missing)
+	empty, ok := read([]any{})
+	require.True(t, ok)
+	require.NotNil(t, empty)
+	_, ok = read([]any{"first", int64(3)})
+	require.False(t, ok)
+	_, ok = read("first")
+	require.False(t, ok)
+}
+
+func TestDuckDBTypedWritesKeepDriverFormsAndIndependentContainers(t *testing.T) {
+	t.Parallel()
+	one := int32(1)
+	values := map[string][]*int32{"ordered": {&one, nil}, "empty": {}, "null": nil}
+	write := sglDuckDBWriteMap[string](sglDuckDBWriteList(sglDuckDBWritePointer(sglDuckDBWriteScalar[int32])))
+	got := write(values)
+	want := sglDriverMap{"ordered": []any{int32(1), nil}, "empty": []any{}, "null": nil}
+	require.Equal(t, want, got)
+	require.Equal(t, sglDriverComposite(values), got)
+	values["ordered"][0] = nil
+	require.Equal(t, want, got)
+	require.Nil(t, write(nil))
+	require.Equal(t, sglDriverMap{}, write(map[string][]*int32{}))
+
+	inferred := sglDuckDBWriteInferredList(sglDuckDBWriteScalar[uint8])
+	require.Equal(t, sglDriverList{uint8(255), uint8(0)}, inferred([]uint8{255, 0}))
+	require.Equal(t, sglDriverList{}, inferred([]uint8{}))
+	require.Nil(t, inferred(nil))
+	require.Equal(t, []byte{255, 0}, sglDuckDBWriteBytes([]byte{255, 0}))
+	require.Nil(t, sglDuckDBWriteBytes(nil))
 }

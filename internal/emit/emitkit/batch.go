@@ -23,6 +23,7 @@ import (
 	"slices"
 	"strings"
 
+	"seagull.sh/seagull/internal/bindorder"
 	"seagull.sh/seagull/internal/diag"
 	"seagull.sh/seagull/internal/dialect"
 	"seagull.sh/seagull/internal/emit"
@@ -35,8 +36,8 @@ const (
 	rowPunctuation = "(), \t\r\n"
 )
 
-// BatchShape says how an emitter batches a query: by repeating its VALUES row, or by
-// sending the row's values as columns.
+// BatchShape says how an emitter batches a query, either by repeating its VALUES row or
+// by sending the row's values as columns.
 type BatchShape uint8
 
 const (
@@ -53,11 +54,11 @@ const (
 // BindLimit is the most variables one statement of a batch binds, which CheckBatch checks
 // a VALUES row the emitter repeats within a statement against.
 type BindLimit struct {
-	// Form is the form the row's placeholders are written in: a numbered or named form binds
+	// Form is the form the row's placeholders are written in. A numbered or named form binds
 	// a parameter written twice once, and an anonymous form binds each placeholder.
 	Form dialect.PlaceholderSigil
 
-	// Limit is the most variables one statement binds; zero or less checks nothing.
+	// Limit is the most variables one statement binds. Zero or less checks nothing.
 	Limit int
 }
 
@@ -143,10 +144,33 @@ func ClausesAfterValues(query *sqlmodel.AnalysedQuery, rules *sqllex.Rules) bool
 	return after.segments
 }
 
+// UpdatesConflictingRows reports whether an INSERT updates or replaces a row its key
+// already holds, as ON CONFLICT DO UPDATE, ON DUPLICATE KEY UPDATE, INSERT OR REPLACE and
+// REPLACE INTO do, which it detects by the word UPDATE after its VALUES row, or REPLACE
+// before it.
+//
+// Takes query (*sqlmodel.AnalysedQuery) which is the query.
+// Takes rules (*sqllex.Rules) which are the dialect's lexical rules.
+// UpdatesConflictingRows does not change them.
+//
+// Returns bool which is true for such an INSERT.
+func UpdatesConflictingRows(query *sqlmodel.AnalysedQuery, rules *sqllex.Rules) bool {
+	passed := false
+	for _, token := range sqllex.SignificantTokens(*rules, query.SQL) {
+		switch {
+		case token.IsWord("VALUES"):
+			passed = true
+		case passed && token.IsWord("UPDATE"), !passed && token.IsWord("REPLACE"):
+			return true
+		}
+	}
+	return false
+}
+
 // RowColumns returns, for each item of a query's VALUES row in order, the index into
 // AnalysedQuery.Parameters of the parameter the item holds, when every item is one
-// placeholder alone and no parameter is written twice: the order a batch sending the
-// row's values as columns appends them in.
+// placeholder alone and no parameter is written twice. That is the order a batch sending
+// the row's values as columns appends them in.
 //
 // Takes query (*sqlmodel.AnalysedQuery) which is the query.
 //
@@ -206,8 +230,8 @@ func textAfterValues(segments []sqlmodel.SQLSegment, passed bool) (afterValues, 
 }
 
 // rowSeparator reports whether a segment of a VALUES row is the text before, between or
-// after its lone placeholders: the opening parenthesis, a comma or the closing one, with
-// any space around it.
+// after its lone placeholders, such as the opening parenthesis, a comma or the closing
+// one, with any space around it.
 //
 // Takes segment (*sqlmodel.SQLSegment) which is the segment.
 // Takes first (bool) which is true for the text opening the row.
@@ -303,7 +327,7 @@ func rowBindProblems(query *sqlmodel.AnalysedQuery, row *sqlmodel.SQLSegment, li
 		if limit.Limit <= 0 {
 			continue
 		}
-		binds := len(argumentOrder(row.Children, 0, limit.Form))
+		binds := len(bindorder.ArgumentOrder(row.Children, limit.Form))
 		if binds <= limit.Limit {
 			continue
 		}

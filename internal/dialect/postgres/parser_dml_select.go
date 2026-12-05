@@ -35,7 +35,8 @@ const (
 	schemaQualifiedCallLookahead = 3
 
 	// maxQualifiedStarNames is the most names a qualified star in a select list carries
-	// before its star: the database, the schema and the table, as in db.schema.table.*.
+	// before its star. They are the database, the schema and the table, as in
+	// db.schema.table.*.
 	maxQualifiedStarNames = 3
 )
 
@@ -44,8 +45,8 @@ var (
 	asOfSystemTimeKeywords = []string{keywordAS, "OF", "SYSTEM", keywordTIME}
 
 	// queryContinuations lists the keywords that may follow a query in parentheses that
-	// starts a longer query: a set operator, or the ORDER BY, LIMIT, OFFSET or FETCH clause
-	// that applies to the whole query.
+	// starts a longer query. These are a set operator, or the ORDER BY, LIMIT, OFFSET or
+	// FETCH clause that applies to the whole query.
 	queryContinuations = map[string]struct{}{
 		keywordUNION: {}, keywordINTERSECT: {}, keywordEXCEPT: {}, keywordORDER: {}, keywordLIMIT: {},
 		keywordOFFSET: {}, keywordFETCH: {},
@@ -237,7 +238,7 @@ func (p *parser) parseCTEColumnNames() ([]string, error) {
 	if p.Current().Kind != tokenLeftParen || p.IsKeyword(keywordAS) {
 		return nil, nil
 	}
-	if p.peekForAS() {
+	if !p.GroupFollowedByKeyword(tokenLeftParen, tokenRightParen, "AS") {
 		return nil, nil
 	}
 	return p.parseColumnList()
@@ -263,34 +264,6 @@ func (*parser) populateCTEDefinition(
 	definition.Query = analysis
 
 	definition.ParameterReferences = analysis.ParameterReferences
-}
-
-// peekForAS reports whether the matching ')' is followed by an AS keyword.
-//
-// Returns bool which is true when AS does not follow the matched ')'.
-func (p *parser) peekForAS() bool {
-	saved := p.Position
-	depth := 0
-	for index := p.Position; index < len(p.Tokens); index++ {
-		candidate := p.Tokens[index]
-		if candidate.Kind == tokenLeftParen {
-			depth++
-			continue
-		}
-		if candidate.Kind != tokenRightParen {
-			continue
-		}
-		depth--
-		if depth != 0 {
-			continue
-		}
-		if index+1 < len(p.Tokens) && p.Tokens[index+1].IsKeyword(tokenIdentifier, keywordAS) {
-			return false
-		}
-		break
-	}
-	p.Position = saved
-	return true
 }
 
 // parseColumnList parses a parenthesised comma-separated list of names.
@@ -503,13 +476,19 @@ func (p *parser) parseReturningClause() ([]ast.RawOutputColumn, error) {
 	return p.parseOutputColumns()
 }
 
-// expressionToOutputColumn copies expression metadata onto column: a column reference and
-// a function call name the column, as does a composite field selection, after its field.
+// expressionToOutputColumn copies expression metadata onto column.
+//
+// A column reference and a function call name the column, as does a composite field
+// selection, after its field. A collation keeps its operand's name and source.
 //
 // Takes expression (ast.Expression) which is the parsed expression.
 // Takes column (*ast.RawOutputColumn) which is the column to populate.
-func (*parser) expressionToOutputColumn(expression ast.Expression, column *ast.RawOutputColumn) {
-	switch typed := expression.(type) {
+func (p *parser) expressionToOutputColumn(expression ast.Expression, column *ast.RawOutputColumn) {
+	value := ast.Uncollated(expression, p.maxParseDepth)
+	if value != expression {
+		column.Expression = expression
+	}
+	switch typed := value.(type) {
 	case *ast.ColumnRefExpression:
 		column.Name = typed.ColumnName
 		column.TableAlias = typed.TableAlias
@@ -594,7 +573,7 @@ func (p *parser) parseFromItem(tables *[]ast.TableReference, joins *[]ast.JoinCl
 // appendExplicitJoin parses an explicit JOIN and appends it to joins.
 //
 // When the joined source is a parenthesised join, its first table takes the outer join's
-// kind and its own joins follow it; under a LEFT or FULL join every join, derived table
+// kind and its own joins follow it. Under a LEFT or FULL join every join, derived table
 // and table function inside becomes outer too, because every table inside the parentheses
 // can then be missing.
 //
@@ -606,6 +585,7 @@ func (p *parser) parseFromItem(tables *[]ast.TableReference, joins *[]ast.JoinCl
 func (p *parser) appendExplicitJoin(joinKind ast.JoinKind, natural bool, joins *[]ast.JoinClause) error {
 	p.MatchKeyword(keywordLATERAL)
 
+	directSubquery := p.isSubqueryStart()
 	insertAt := len(*joins)
 	derivedAt := len(p.rawDerivedTables)
 	functionsAt := len(p.rawTableValuedFunctions)
@@ -618,7 +598,12 @@ func (p *parser) appendExplicitJoin(joinKind ast.JoinKind, natural bool, joins *
 		*joins = slices.Insert(*joins, insertAt, ast.JoinClause{Kind: joinKind, Table: *tableReference, Using: nil})
 	}
 
+	on := p.Position
 	using, err := p.parseJoinCondition(natural)
+	if directSubquery && len(p.rawDerivedTables) > derivedAt && p.Position == on+2 &&
+		p.Tokens[on].IsKeyword(tokenIdentifier, "ON") && p.Tokens[on+1].IsKeyword(tokenIdentifier, "TRUE") {
+		p.rawDerivedTables[derivedAt].JoinOnTrue = true
+	}
 	if err != nil || using == nil {
 		return err
 	}
@@ -696,6 +681,7 @@ func (p *parser) recordRenamedTable(table ast.TableReference, columnNames []stri
 	inner.OutputColumns = []ast.RawOutputColumn{{Expression: nil, Name: "", TableAlias: "", ColumnName: "", IsStar: true}}
 	inner.ReadOnly = true
 	p.rawDerivedTables = append(p.rawDerivedTables, ast.RawDerivedTableReference{
+		JoinOnTrue:  false,
 		Alias:       table.Alias,
 		ColumnNames: columnNames,
 		InnerQuery:  inner,
@@ -755,7 +741,7 @@ func (p *parser) parseParenthesisedJoin(joinKind ast.JoinKind, joins *[]ast.Join
 	if err != nil || alias == "" {
 		return lead, err
 	}
-	p.groupAliasedJoin(ast.RawDerivedTableReference{Alias: alias, ColumnNames: columnNames, InnerQuery: nil,
+	p.groupAliasedJoin(ast.RawDerivedTableReference{JoinOnTrue: false, Alias: alias, ColumnNames: columnNames, InnerQuery: nil,
 		JoinKind: joinKind, Using: nil}, lead, joins, start)
 	return nil, nil
 }
@@ -786,7 +772,7 @@ func (p *parser) markJoinGroup(joins int) joinGroupMark {
 // and copies their parameters while retaining every parameter on the statement.
 //
 // Takes reference (ast.RawDerivedTableReference) which holds the alias, its column list
-// and the join kind of the item; its InnerQuery is set here.
+// and the join kind of the item, and its InnerQuery is set here.
 // Takes lead (*ast.TableReference) which is the first table inside the parentheses, or
 // nil when it was a derived table or a table function.
 // Takes joins (*[]ast.JoinClause) which holds the FROM clause's joins.
@@ -807,7 +793,7 @@ func (p *parser) groupAliasedJoin(reference ast.RawDerivedTableReference, lead *
 	p.rawTableValuedFunctions = p.rawTableValuedFunctions[:start.tableFunctions]
 	inner.PredicateSubqueries = slices.Clone(p.predicateSubqueries[start.predicateSubqueries:])
 	p.predicateSubqueries = p.predicateSubqueries[:start.predicateSubqueries]
-	inner.ClauseExpressions = p.takeClauseExpressions(start.clauseExpressions)
+	inner.ClauseExpressions = p.clauseExpressions.Take(start.clauseExpressions)
 	inner.ParameterReferences = slices.Clone(p.parameterReferences[start.parameters:])
 	if p.fromOrder != nil {
 		inner.FromOrder = slices.Clone((*p.fromOrder)[start.fromItems:])
@@ -928,13 +914,16 @@ func (p *parser) parseTableReference() (ast.TableReference, []string, error) {
 		return ast.TableReference{}, nil, p.syntaxError("expected a table name")
 	}
 
-	schema, name, err := p.requireSchemaQualifiedName()
+	schema, name, err := p.requireRelationName()
 	if err != nil {
 		return ast.TableReference{}, nil, err
 	}
 
 	if p.Current().Kind == tokenStar {
 		p.Advance()
+	}
+	if err := p.parseIndexHint(ast.TableReference{Schema: schema, Name: name, Alias: ""}); err != nil {
+		return ast.TableReference{}, nil, err
 	}
 
 	alias := ""
@@ -974,7 +963,7 @@ func (p *parser) matchFromAlias() bool {
 //
 // Returns bool which is true for such a clause.
 func (p *parser) isAsOfSystemTime() bool {
-	if !p.asOfSystemTime || p.Position+len(asOfSystemTimeKeywords) > len(p.Tokens) {
+	if !p.AsOfSystemTime || p.Position+len(asOfSystemTimeKeywords) > len(p.Tokens) {
 		return false
 	}
 	for offset, keyword := range asOfSystemTimeKeywords {
@@ -1010,8 +999,8 @@ func (p *parser) parseAsOfSystemTimeIfPresent() error {
 	return nil
 }
 
-// isBareTableAlias reports whether the current token is an alias written without AS: an
-// identifier that does not start the next clause or join.
+// isBareTableAlias reports whether the current token is an alias written without AS,
+// which is an identifier that does not start the next clause or join.
 //
 // Returns bool which is true for a bare alias.
 func (p *parser) isBareTableAlias() bool {
@@ -1041,7 +1030,7 @@ func (p *parser) skipTableSample() error {
 
 // isSubqueryStart reports whether the current position begins a subquery.
 //
-// Returns bool which is true when the '(' at the cursor opens a query; see opensQueryAt.
+// Returns bool which is true when the '(' at the cursor opens a query. See opensQueryAt.
 func (p *parser) isSubqueryStart() bool {
 	return p.Current().Kind == tokenLeftParen && p.opensQueryAt(p.Position)
 }
@@ -1149,6 +1138,7 @@ func (p *parser) parseDerivedTable(joinKind ast.JoinKind) error {
 	}
 
 	p.rawDerivedTables = append(p.rawDerivedTables, ast.RawDerivedTableReference{
+		JoinOnTrue:  false,
 		Alias:       alias,
 		ColumnNames: columnNames,
 		InnerQuery:  innerAnalysis,
@@ -1179,13 +1169,15 @@ func (p *parser) parseWithOrdinality() *ast.ScopedColumn {
 	}
 	p.Advance()
 	p.Advance()
-	return &ast.ScopedColumn{Name: ordinalityColumnName, SQLType: p.types.normalise(ordinalityTypeName), Nullable: false}
+	return &ast.ScopedColumn{Origin: sqlmodel.ColumnOrigin{}, Name: ordinalityColumnName, SQLType: p.types.normalise(ordinalityTypeName), Nullable: false}
 }
 
 // aliasNamesColumn reports whether a table-function alias also names its sole result
-// column. This applies to base-type results, or all single-column results under
-// WithAliasNamesSingleColumnFunctions; the analyser handles built-in scalar calls through
-// dialect.Info.ScalarFunctionsInFrom.
+// column.
+//
+// This applies to base-type results, or all single-column results under
+// Flavour.AliasNamesSingleColumnFunctions. The analyser handles built-in scalar calls
+// through dialect.Info.ScalarFunctionsInFrom.
 //
 // Takes qualifiedName (string) which is the function name as the reference writes it.
 // Takes functionName (string) which is the function's unqualified name.
@@ -1198,12 +1190,12 @@ func (p *parser) aliasNamesColumn(qualifiedName, functionName string, argumentCo
 	if takesAliasAsColumn(columns, functionName, argumentCount) {
 		return true
 	}
-	return p.aliasNamesSingleColumnFunctions && aliased && len(columns) == 1 &&
+	return p.AliasNamesSingleColumnFunctions && aliased && len(columns) == 1 &&
 		(functionName != multipleArrayUnnest || argumentCount <= 1)
 }
 
-// tableFunctionColumns returns the columns a function called in a FROM clause produces: a
-// built-in's, or else a user-defined function's from the catalogue.
+// tableFunctionColumns returns the columns a function called in a FROM clause produces,
+// which are a built-in's, or else a user-defined function's from the catalogue.
 //
 // Takes qualifiedName (string) which is the function name as the reference writes it.
 //
@@ -1213,7 +1205,7 @@ func (p *parser) tableFunctionColumns(qualifiedName string) []ast.ScopedColumn {
 	if columns := builtinTableFunctionColumns(p.functions, qualifiedName); columns != nil {
 		return columns
 	}
-	return catalogueTableFunctionColumns(p.catalogue, qualifiedName)
+	return catalogueTableFunctionResult(p.catalogue, qualifiedName, nil).Columns
 }
 
 // consumeTVFName consumes the optional schema qualifier and function identifier of a
@@ -1221,7 +1213,7 @@ func (p *parser) tableFunctionColumns(qualifiedName string) []ast.ScopedColumn {
 //
 // Returns schemaName (string) which is the schema qualifier, or "" when the call was
 // unqualified.
-// Returns functionName (string) which is the canonical identifier of the called function:
+// Returns functionName (string) which is the canonical identifier of the called function,
 // folded to lower case when unquoted, and as written when quoted.
 func (p *parser) consumeTVFName() (schemaName string, functionName string) {
 	functionName = p.Advance().Value
@@ -1337,8 +1329,9 @@ func (p *parser) parseTVFColumnDefinitions() []ast.TVFColumnDefinition {
 			typeName = p.parseCastTypeName()
 		}
 		definitions = append(definitions, ast.TVFColumnDefinition{
-			Name:     name,
-			TypeName: typeName,
+			ScalarAlias: false,
+			Name:        name,
+			TypeName:    typeName,
 		})
 		if p.Current().Kind != tokenComma {
 			break
@@ -1384,8 +1377,8 @@ func (p *parser) isJoinKeyword() bool {
 	return p.IsKeyword(keywordJOIN, "INNER", "LEFT", "RIGHT", "FULL", "CROSS", "NATURAL")
 }
 
-// startsQuery reports whether a token is a word a query starts with: SELECT, WITH, VALUES
-// or TABLE.
+// startsQuery reports whether a token is a word a query starts with, such as SELECT,
+// WITH, VALUES or TABLE.
 //
 // Takes candidate (token) which is the token.
 //

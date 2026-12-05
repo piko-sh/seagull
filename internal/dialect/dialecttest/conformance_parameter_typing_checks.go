@@ -46,8 +46,8 @@ var (
 	rowComparisonParameters = []string{"after_id", "after_name", "listed_id", "listed_name"}
 
 	// sharedTypeFunctions names the functions a dialect may list whose arguments and result
-	// share one type: GREATEST and LEAST, the scalar MAX and MIN of two values, and the
-	// two-argument forms of IFNULL and NVL.
+	// share one type, such as GREATEST and LEAST, the scalar MAX and MIN of two values, and
+	// the two-argument forms of IFNULL and NVL.
 	sharedTypeFunctions = []string{"greatest", "least", "max", "min", "ifnull", "nvl"}
 )
 
@@ -176,7 +176,7 @@ func checkRowComparisonsTypeTheirParameters(ctx context.Context, _ checkEnvironm
 }
 
 // rowParameterProblems compares the parameters of the row comparison check with the
-// categories of the columns at their positions: the integer id, then the text name.
+// categories of the columns at their positions, the integer id and then the text name.
 //
 // Takes statement (string) which is the query.
 // Takes parameters ([]sqlmodel.QueryParameter) which are its parameters.
@@ -227,8 +227,8 @@ func checkSharedTypeArgumentsTakeTheirSiblingsType(ctx context.Context, _ checkE
 // sharedTypeFunctionsOf lists the functions of sharedTypeFunctions a catalogue holds as a
 // scalar function of two arguments whose arguments and result share one type.
 //
-// Takes catalogue (*ast.FunctionCatalogue) which is the dialect's built-in functions; nil
-// holds none.
+// Takes catalogue (*ast.FunctionCatalogue) which is the dialect's built-in functions, and
+// nil holds none.
 //
 // Returns []string which holds the names.
 func sharedTypeFunctionsOf(catalogue *ast.FunctionCatalogue) []string {

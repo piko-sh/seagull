@@ -19,26 +19,72 @@
 package methods
 
 import (
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"seagull.sh/seagull/internal/gogen"
 	"seagull.sh/seagull/internal/sqlmodel"
 )
 
+func TestGroupedParentFlagLeavesPackageQualifiersTypesAndConvertersInScope(t *testing.T) {
+	t.Parallel()
+
+	source := `package store
+func read() {
+	var scanned repeatedParent.Row
+	results = append(results, repeatedParent2{Parent: repeatedParent3(scanned)})
+	repeatedParent4(&scanned, value)
+}`
+	file, err := parser.ParseFile(token.NewFileSet(), "query.go", source, 0)
+	require.NoError(t, err)
+	body := file.Decls[0].(*ast.FuncDecl).Body
+	require.Equal(t, "repeatedParent5", groupedParentFlagName(body.List))
+	require.Equal(t, "repeatedParent", groupedParentFlagName(nil))
+}
+
+func TestGroupedParentFlagRespectsExplicitRowAndEmbedTypeNames(t *testing.T) {
+	t.Parallel()
+
+	emission := runtimeEmission()
+	emission.Driver.Capabilities.ReadsTextProtocolBytes = true
+	query := queryFor(t, emission, &sqlmodel.AnalysedQuery{
+		Name:       "ListOrders",
+		Filename:   "orders.sql",
+		Command:    sqlmodel.QueryCommandMany,
+		GroupByKey: []string{"orders.id"},
+		OutputColumns: []sqlmodel.OutputColumn{
+			embeddedColumn("id", "orders", false),
+			embeddedColumn("sku", "items", false),
+		},
+		Template: template(text("SELECT orders.id, items.sku FROM orders JOIN items ON items.order_id = orders.id")),
+	})
+	require.Equal(t, gogen.ReadParentText, query.Reads[0].Kind)
+	query.Naming.Row = "repeatedParent"
+	query.Naming.Embeds[0].Type = "repeatedParent2"
+
+	source := renderDecl(t, GroupedManyMethod(emission, query, StaticPrelude(query)))
+	require.Contains(t, source, "var repeatedParent3 bool")
+	require.Contains(t, source, "append(results, repeatedParent{Orders: repeatedParent2{")
+}
+
 func TestGroupByKeyColumnAndTableSplitOnDot(t *testing.T) {
-	dotted := &sqlmodel.AnalysedQuery{GroupByKey: []string{"orders.id"}}
-	assert.Equal(t, "id", groupByKeyColumn(dotted))
-	assert.Equal(t, "orders", groupByKeyTable(dotted))
-
-	bare := &sqlmodel.AnalysedQuery{GroupByKey: []string{"id"}}
-	assert.Equal(t, "id", groupByKeyColumn(bare))
-	assert.Equal(t, "", groupByKeyTable(bare))
-
-	none := &sqlmodel.AnalysedQuery{}
-	assert.Equal(t, "", groupByKeyColumn(none))
-	assert.Equal(t, "", groupByKeyTable(none))
+	for _, tc := range []struct {
+		keys          []string
+		table, column string
+	}{
+		{keys: []string{"orders.id"}, table: "orders", column: "id"},
+		{keys: []string{"id"}, column: "id"},
+		{},
+	} {
+		table, column := gogen.GroupKey(&sqlmodel.AnalysedQuery{GroupByKey: tc.keys})
+		assert.Equal(t, tc.table, table)
+		assert.Equal(t, tc.column, column)
+	}
 }
 
 func TestEmbedGroupsFollowThePlanAndTheColumns(t *testing.T) {
@@ -99,9 +145,8 @@ func TestGroupedLocalsComeFromThePlan(t *testing.T) {
 	method := GroupedManyMethod(emission, query, StaticPrelude(query))
 
 	source := renderDecl(t, method)
-	require.Contains(t, source, "var colID string")
-	require.Contains(t, source, "var colID2 string")
-	require.Contains(t, source, "rows.Scan(&colID, &colID2, &itemsSku)")
+	require.Contains(t, source, "scanArgs := []any{&scanned.values.colID, &scanned.values.colID2, &scanned.values.itemsSku}")
+	require.Contains(t, source, "rows.Scan(scanArgs...)")
 }
 
 func embeddedColumn(name, embedTable string, isOuter bool) sqlmodel.OutputColumn {

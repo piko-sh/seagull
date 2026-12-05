@@ -143,7 +143,7 @@ func (c *Config) applyDefaults() {
 //
 // Takes lookup (func(string) (string, bool)) which resolves a variable name.
 // Takes unresolved (func(label, key, name string)) which is told of each reference lookup
-// cannot resolve: the database, the key and the variable's name.
+// cannot resolve, with the database, the key and the variable's name.
 func (c *Config) expandEnvironment(lookup func(string) (string, bool), unresolved func(label, key, name string)) {
 	for index := range c.Databases {
 		database := &c.Databases[index]
@@ -166,6 +166,7 @@ func (c *Config) resolvePaths(base string) {
 	for index := range c.Databases {
 		database := &c.Databases[index]
 		database.Migrations = resolve(database.Migrations)
+		database.SchemaPath = resolve(database.SchemaPath)
 		database.Queries = resolve(database.Queries)
 		database.Seeds = resolve(database.Seeds)
 		database.Go.Out = resolve(database.Go.Out)
@@ -214,7 +215,26 @@ func Discover(directory string) (string, error) {
 // Returns error which is a *FileError naming path when the file cannot be read, is too
 // large, has unknown keys, or fails validation.
 func Load(path string) (*Config, error) {
-	config, err := load(path)
+	return loadFor(path, false)
+}
+
+// LoadForAnalysis reads and validates the settings used by SQL analysis.
+//
+// Takes path (string) which names the project file.
+//
+// Returns *Config which is ready to use for analysis.
+// Returns error when the file or its SQL configuration cannot be used.
+func LoadForAnalysis(path string) (*Config, error) { return loadFor(path, true) }
+
+// loadFor adds the file name to a configuration loading failure.
+//
+// Takes path (string) which names the file.
+// Takes analysisOnly (bool) which restricts validation to SQL settings.
+//
+// Returns *Config which is ready to use.
+// Returns error when the file cannot be loaded.
+func loadFor(path string, analysisOnly bool) (*Config, error) {
+	config, err := load(path, analysisOnly)
 	if err != nil {
 		return nil, &FileError{Err: err, Path: path}
 	}
@@ -222,8 +242,8 @@ func Load(path string) (*Config, error) {
 }
 
 // Parse decodes configuration data strictly, then applies defaults and validates the
-// result. It reads nothing from the process: ${env:NAME} references stay as written until
-// ExpandEnvironment is called.
+// result. It reads nothing from the process, so ${env:NAME} references stay as written
+// until ExpandEnvironment is called.
 //
 // Takes data ([]byte) which is the file content.
 // Takes isJSON (bool) which selects JSON instead of YAML.
@@ -247,7 +267,7 @@ func Parse(data []byte, isJSON bool) (*Config, error) {
 // Takes filesystem (fs.FS) which holds the file.
 // Takes name (string) which is the file's path within filesystem.
 //
-// Returns *Config which is ready to use; relative directories stay relative.
+// Returns *Config which is ready to use, and relative directories stay relative.
 // Returns error when reading or parsing fails, wrapping ErrTooLarge when the file is
 // larger than MaxFileBytes.
 func ReadFS(filesystem fs.FS, name string) (*Config, error) {
@@ -300,15 +320,15 @@ func RequireExpanded(key, value string) error {
 	return fmt.Errorf("%w: %s refers to ${env:%s}, which is not set", ErrUnsetVariable, key, match[1])
 }
 
-// load reads, decodes, defaults and validates a configuration file for Load. The errors
-// it returns do not name the file, because Load wraps them in a FileError that does.
+// load reads, defaults and validates a configuration file.
 //
-// Takes path (string) which is the configuration file.
+// Takes path (string) which names the configuration file.
+// Takes analysisOnly (bool) which limits validation to SQL analysis settings.
 //
-// Returns *Config which is ready to use.
-// Returns error when the file cannot be read, is too large, has unknown keys, or fails
-// validation.
-func load(path string) (*Config, error) {
+// Returns *Config which holds the validated configuration.
+// Returns error when reading, decoding or validation fails, including for unknown keys or
+// an oversized file.
+func load(path string, analysisOnly bool) (*Config, error) {
 	directory := filepath.Dir(path)
 	sandbox, err := safedisk.NewSandbox(directory, safedisk.ModeReadOnly)
 	if err != nil {
@@ -329,7 +349,7 @@ func load(path string) (*Config, error) {
 		return nil, err
 	}
 	config.resolvePaths(directory)
-	if err := config.validate(directory); err != nil {
+	if err := config.validate(directory, analysisOnly); err != nil {
 		return nil, err
 	}
 	config.expandEnvironment(os.LookupEnv, func(string, string, string) {})

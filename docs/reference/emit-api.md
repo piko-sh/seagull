@@ -1,6 +1,6 @@
 ---
 title: Emit API
-description: "sdk/emit is the contract a code emitter implements: it turns analysed queries, their naming plan and resolved types into Go files for one driver API."
+description: "sdk/emit is the contract a code emitter implements. An emitter turns analysed queries, their naming plan and resolved types into Go files for one driver API."
 section: Reference
 subsection: Extensions
 order: 1060
@@ -10,72 +10,73 @@ order: 1060
 
 An emitter turns the queries Seagull has analysed into Go source written against one
 database driver API, and the generator calls it once for each package it writes. The emit
-area of the `sdk` kit, `seagull.sh/seagull/sdk/emit`, is its contract: an emitter
+area of the `sdk` kit, `seagull.sh/seagull/sdk/emit`, is its contract. An emitter
 translates analysed queries, their naming plan and resolved types into named Go files.
-`emit.CheckerPort` reports unsupported requests as diagnostics before generation;
+`emit.CheckerPort` reports unsupported requests as diagnostics before generation, and
 `emit.EmitterPort` produces the files. The same package holds the query and Go-type half
 of the model, listed in [SQL model](sql-model.md). The dialect's facts come from
-`seagull.sh/seagull/sdk/dialect`: `emit.Request.Dialect` is a `dialect.Facts`, and the
+`seagull.sh/seagull/sdk/dialect`. `emit.Request.Dialect` is a `dialect.Facts`, and the
 optional ports that ask about the dialect take a `*dialect.Facts`.
 
 The [emitter guide](../how-to/write-an-emitter.md) describes implementation and
-verification; this page records the public API.
+verification, and this page records the public API.
 
 ## Providers
 
 The built-in emitters, and the tools for writing and testing one, are provider packages
-under `sdk/emit`, each imported as `seagull.sh/seagull/sdk/emit/<sub-package>`. Pass an
-emitter to `seagull.WithEmitter`, or choose it with `go.driver` in `sgl.yaml`.
+under `sdk/emit`, each imported as `seagull.sh/seagull/sdk/emit/<sub-package>`. `seagull.WithEmitter`
+takes an emitter, and `go.driver` in `sgl.yaml` chooses one.
 
 | Sub-package | What it provides | When to use it |
 |---|---|---|
-| `emit_driver_databasesql` | The emitter for the standard `database/sql` interfaces: `New`, `WithDriver`, `WithPrepared` and `PreparesStatements` | The default and the portable choice: every dialect, any `database/sql` driver |
+| `emit_driver_databasesql` | The emitter for the standard `database/sql` interfaces, with `New`, `WithDriver`, `WithPrepared` and `PreparesStatements` | The default and the portable choice, for every dialect and any `database/sql` driver |
 | `emit_driver_pgx` | The emitter for pgx v5's native interfaces | A PostgreSQL-family database the application reaches through pgx, for `COPY`, pgx batches and array parameters |
 | `emit_driver_clickhouse` | The emitter for clickhouse-go v2's native interface | ClickHouse through the native driver, for its columnar batches |
-| `emit_kit` | The building blocks the built-in emitters share: rendering a `SQLTemplate` for a driver, the placeholder form a query executes in, batch and type-depth checks, row templates for a multi-row `INSERT`, and the names an emitter reserves | Writing an emitter |
-| `emit_testkit` | The conformance suite: `Run`, `Suite`, `Corpus` and the `DatabaseSQL` runtime harness | Testing an emitter |
+| `emit_kit` | The building blocks the built-in emitters share. These cover rendering a `SQLTemplate` for a driver, the placeholder form a query executes in, batch and type-depth checks, row templates for a multi-row `INSERT`, and the names an emitter reserves | Writing an emitter |
+| `emit_testkit` | The conformance suite, with `Run`, `Suite`, `Corpus` and the `DatabaseSQL` runtime harness | Testing an emitter |
 
-The `database/sql` emitter generates a prepared wrapper by default, whereas CLI
-preparation is opt-in. Constructor options describe these driver and output choices.
+`emit_driver_databasesql.New()` writes `prepared.go` by default, but `sgl` writes it only with
+`go.prepared: true`.
 
-Source: [`sdk/emit/facade.go`](../../sdk/emit/facade.go).
+The package facade is [`sdk/emit/facade.go`](../../sdk/emit/facade.go).
 
 ## Exported package inventory
 
-These declarations are the current `go doc -short` output of each package. Most are
-aliases of the implementation under `internal/`, which a program never imports: run
-`go doc` on a name for its doc comment, and see the [key declarations](#key-declarations)
-for the fields of the main types.
+These declarations are the `go doc -short` output of each package. `go doc` on a
+name prints its doc comment, and the [key declarations](#key-declarations) give the
+fields of the main types.
 
 ### The emitter ports
 
 [Package source](../../sdk/emit) - [Go package reference](https://pkg.go.dev/seagull.sh/seagull/sdk/emit)
 
-`go doc -short` folds a constant group into its first name: the query commands
-(`QueryCommandOne` and the rest), the segment kinds (`SegmentText` and the rest), the
-parameter directives (`ParameterDirectiveNone`, `ParameterDirectiveParam` and
-`ParameterDirectiveSortable`) and the severities (`SeverityError`, `SeverityWarning` and
-`SeverityHint`).
+`go doc -short` folds the package's one constant group into its first name,
+`InlineJSONTypeName`. The group also holds the query commands (`QueryCommandOne` and the
+rest), the row quantifiers (`RowQuantifierNone` and the rest), the segment kinds
+(`SegmentText` and the rest), the parameter directives (`ParameterDirectiveNone`,
+`ParameterDirectiveParam` and `ParameterDirectiveSortable`), the severities
+(`SeverityError`, `SeverityWarning` and `SeverityHint`) and `CodeEmitterUnsupported`.
 
 ```go
-const QueryCommandOne = sqlmodel.QueryCommandOne ...
-const SegmentText = sqlmodel.SegmentText ...
-const ParameterDirectiveNone = sqlmodel.ParameterDirectiveNone ...
-const SeverityError = diag.SeverityError ...
-const CodeEmitterUnsupported = diag.CodeEmitterUnsupported
-const InlineJSONTypeName = emit.InlineJSONTypeName
+const InlineJSONTypeName = emit.InlineJSONTypeName ...
 type AllowedColumn = sqlmodel.AllowedColumn
 type AnalysedQuery = sqlmodel.AnalysedQuery
 type CheckerPort = emit.CheckerPort
+type ColumnOrigin = sqlmodel.ColumnOrigin
 type EmitterPort = emit.EmitterPort
 type ErrorSeverity = diag.ErrorSeverity
-type GeneratedFile = sqlmodel.GeneratedFile
-type GoType = sqlmodel.GoType
-type GoTypeResolver = sqlmodel.GoTypeResolver
+type GeneratedFile = gomodel.GeneratedFile
+type GoType = gomodel.GoType
+    func ColumnOverride(types GoTypeResolver, column *dialect.Column) *GoType
+    func OutputOverride(types GoTypeResolver, column *OutputColumn) *GoType
+    func ParameterOverride(types GoTypeResolver, parameter *QueryParameter) *GoType
+type GoTypeResolver = gomodel.GoTypeResolver
+type GroupedProjection = sqlmodel.GroupedProjection
 type ModelNaming = emit.ModelNaming
 type NamedType = emit.NamedType
 type Naming = emit.Naming
 type NullElementBinderPort = emit.NullElementBinderPort
+type NullTypePort = emit.NullTypePort
 type OutputColumn = sqlmodel.OutputColumn
 type ParameterDirectiveKind = sqlmodel.ParameterDirectiveKind
 type Problem = emit.Problem
@@ -85,13 +86,16 @@ type QueryParameter = sqlmodel.QueryParameter
 type Request = emit.Request
 type Reservation = emit.Reservation
 type ReserverPort = emit.ReserverPort
+type ResultShape = sqlmodel.ResultShape
+type RowQuantifier = sqlmodel.RowQuantifier
+type RowShape = sqlmodel.RowShape
 type SQLSegment = sqlmodel.SQLSegment
 type SQLSegmentKind = sqlmodel.SQLSegmentKind
 type SQLTemplate = sqlmodel.SQLTemplate
 type Style = emit.Style
 type TypeDefaulterPort = emit.TypeDefaulterPort
-type TypeSlot = sqlmodel.TypeSlot
-type TypeSlots = sqlmodel.TypeSlots
+type TypeSlot = gomodel.TypeSlot
+type TypeSlots = gomodel.TypeSlots
 ```
 
 ### emit_kit
@@ -100,7 +104,7 @@ type TypeSlots = sqlmodel.TypeSlots
 
 `Render` writes an executable template and its binding order, and `ExecutionForm` chooses
 the placeholder form it executes in. `CheckTypeDepth` and `CheckBatch` refuse what the
-generated code could not serve; `RowTemplate`, `RowColumns` and `ClausesAfterValues` help
+generated code could not serve. `RowTemplate`, `RowColumns` and `ClausesAfterValues` help
 send the rows of a multi-row `INSERT` as a batch. `DefaultReservation` and
 `ReservationFor` give the names an emitter's code reserves, `MethodName` the method name a
 query's name becomes, and `CommentLine` the comment line that tells apart two queries
@@ -110,8 +114,6 @@ whose SQL is written alike. `ClausesAfterValues` takes the dialect's lexical rul
 
 ```go
 const ListExpand = emitkit.ListExpand ...
-const ColumnWrapJSON = emitkit.ColumnWrapJSON ...
-const BatchRows = emitkit.BatchRows ...
 func CheckBatch(query *emit.AnalysedQuery, shape BatchShape, limits ...BindLimit) []emit.Problem
 func CheckTypeDepth(request *emit.Request) []emit.Problem
 func ClausesAfterValues(query *emit.AnalysedQuery, rules *sqllex.Rules) bool
@@ -119,6 +121,7 @@ func CommentLine(info *dialect.Facts, text string) string
 func DefaultReservation(info *dialect.Facts, style *emit.Style) emit.Reservation
 func ExecutionForm(info *dialect.Facts, query *emit.AnalysedQuery) dialect.PlaceholderSigil
 func MethodName(name string) (string, error)
+func NativeJSONSettingEnabled(ctx context.Context, engine dialect.Dialect, sql string) bool
 func ReservationFor(emitter emit.EmitterPort, info *dialect.Facts, style *emit.Style) emit.Reservation
 func RowColumns(query *emit.AnalysedQuery) ([]int, bool)
 type BatchShape = emitkit.BatchShape
@@ -168,7 +171,7 @@ func New() emit.EmitterPort
 
 [Package source](../../sdk/emit/emit_testkit) - [Go package reference](https://pkg.go.dev/seagull.sh/seagull/sdk/emit/emit_testkit)
 
-The emitter conformance suite. `Run` drives an emitter through the generator with each dialect a `Suite` names, over a neutral corpus written in each dialect's own syntax, and checks what every emitter must guarantee. It also runs the martian dialect, an invented engine that shares no convention with a real database (upper-case folding, bracket quoting, `@p1` placeholders, types of its own and `OFFSET`-first pagination), so every emitter is shown to assume no real engine; a suite that lists a dialect of that name runs it once. A `Harness` adds a runtime lane that builds the generated code with a recording stand-in for the driver and checks what each method sends: `DatabaseSQL` is the harness for code written against `database/sql`, and a `Harness` of the emitter's own stands in for any other driver API. `Suite.KnownFailures` records the checks an emitter fails today, each with its reason, and each must still fail; `Run` stops the test before any check runs when an entry gives no reason or names no check or no dialect of the suite, the martian dialect included, or when the suite lists no dialect. A generated package that does not build with the harness fails the runtime checks of its case with the compiler's report. When a check, an emitter or its constructor panics, that check fails and the stack is logged once in the subtest's output. The lane's `go build` keeps the environment's `GOFLAGS` and adds `-buildvcs=false` and `-mod=mod`.
+The emitter conformance suite. `Run` drives an emitter through the generator with each dialect a `Suite` names, over a neutral corpus written in each dialect's own syntax, and checks what every emitter must guarantee. It also runs the martian dialect, an invented engine that shares no convention with a real database (upper-case folding, bracket quoting, `@p1` placeholders, types of its own and `OFFSET`-first pagination), so every emitter is shown to assume no real engine. A suite that lists a dialect of that name runs it once. A `Harness` adds a runtime lane that builds the generated code with a recording stand-in for the driver and checks what each method sends. `DatabaseSQL` is the harness for code written against `database/sql`, and a `Harness` of the emitter's own stands in for any other driver API. `Suite.KnownFailures` records the checks an emitter is known to fail, each with its reason, and each must still fail. `Run` stops the test before any check runs when an entry gives no reason or names no check or no dialect of the suite, the martian dialect included, or when the suite lists no dialect. A generated package that does not build with the harness fails the runtime checks of its case with the compiler's report. When a check, an emitter or its constructor panics, that check fails and the stack is logged once in the subtest's output. The lane's `go build` keeps the environment's `GOFLAGS`, adds `-buildvcs=false` and `-mod=mod`, and runs offline with `GOPROXY=off`, `GOTOOLCHAIN=local`, `GOWORK=off` and `CGO_ENABLED=0`.
 
 ```go
 func Run(t *testing.T, suite Suite)
@@ -180,12 +183,11 @@ type Suite = emittest.Suite
 
 ## Key declarations
 
-These declarations hold the contract an emitter works to. `go doc` shows each as an alias
-of its declaration under `internal/`; the second block of each is that declaration,
-written with the names its package exports. A type the facades leave unnamed, such as
-`EmbedNaming`, `Range` or the `dialect.ListSyntax` a `Renderer` copies from `Facts`, keeps
-its internal name: an emitter reads its value where the declaration gives it and never
-names it.
+These declarations hold the contract an emitter works to. `go doc` shows each as an
+alias, and the second block of each is the declaration it aliases, written with the names its
+package exports. A type the packages leave unnamed, such as `EmbedNaming`, `Range` or the
+`dialect.ListSyntax` a `Renderer` copies from `Facts`, is read where the declaration gives
+it and never named.
 
 ### The request
 
@@ -203,11 +205,17 @@ The declaration `Request` aliases, written with the names `sdk/emit` exports:
 
 ```go
 type Request struct {
+	// ColumnFieldTags holds the configured and declared field tags of schema columns.
+	ColumnFieldTags map[*dialect.Column]map[string]string
+
+	// OutputFieldTags holds the resulting field tags for each annotated query output.
+	OutputFieldTags map[*OutputColumn]map[string]string
+
 	// Catalogue holds the schema the models are generated from.
 	Catalogue *dialect.Catalogue
 
-	// Types maps SQL types to Go types using configured overrides, slots and defaults. A
-	// column or parameter's explicit GoTypeOverride takes precedence.
+	// Types maps SQL types to Go types using configured overrides, slots and defaults. Explicit
+	// destinations take precedence over the general SQL mapping.
 	Types GoTypeResolver
 
 	// Package is the Go package name of the generated files.
@@ -306,13 +314,21 @@ type QueryNaming struct {
 	Method string
 
 	// SQLConstant is the package-level constant holding the query's SQL: the query's name in
-	// lower camel case (as Style.SQLConstantLowerCase says) followed by
+	// lower camel case followed by
 	// Style.SQLConstantSuffix, such as getUserSQL, made unique in the package.
 	SQLConstant string
 
 	// CountConstant is the package-level constant holding the SQL that counts the rows a
 	// runtime builder query returns, for a query whose rows can be counted.
 	CountConstant string
+
+	// FilteredConstant is the package-level constant holding the SQL a runtime builder runs
+	// once Where added a condition, for a query whose conditions filter its result rows.
+	FilteredConstant string
+
+	// FilteredCountConstant is the package-level constant holding the SQL that counts the
+	// rows FilteredConstant reads, for such a query whose rows can be counted.
+	FilteredCountConstant string
 
 	// Label is the name the query-names lookup reports for the query's SQL, such as GetUser.
 	// It labels telemetry, so it is not made unique.
@@ -337,6 +353,10 @@ type QueryNaming struct {
 	// AllowedColumns is the package-level variable mapping each column a runtime builder
 	// accepts to the SQL it writes for it.
 	AllowedColumns string
+
+	// FilteredColumns is the package-level variable mapping each column a runtime builder
+	// accepts to its output name, which the SQL in FilteredConstant reads it by.
+	FilteredColumns string
 
 	// OrderBy is the string type naming the columns a sortable query orders by.
 	OrderBy string
@@ -466,6 +486,10 @@ type Renderer struct {
 	// to the generated columns to keep reads stable after migrations add columns, except
 	// stars marked AsWritten by the template.
 	KeepStars bool
+
+	// NativeJSON enables SegmentNativeJSON when an output column holds an unwrapped
+	// native JSON document. Its zero value renders the query as written.
+	NativeJSON bool
 }
 ```
 
@@ -602,10 +626,10 @@ type Suite struct {
 
 ## Refusing a request
 
-A built-in emitter's `Emit` first refuses a request it cannot emit as it is: a nil request or query, a package name that is not a Go identifier, a header that is not one comment line, a helper or error prefix of the wrong shape, or a naming plan that does not fit its queries. A request without a plan is planned first, and refused when planning finds an error. `Emit` then refuses a request its own `Check` finds an error problem with, for a caller that emits without checking. The second refusal's error names each error problem's query, code and message, leaving out a code the problem does not give. Through `Generate`, the generator calls `Check` first and reports its problems as diagnostics, so a query the emitter refuses shows as Q059 or Q060 rather than as an error.
+A built-in emitter's `Emit` first refuses a request it cannot emit as it is. That is a nil request or query, a package name that is not a Go identifier, a header that is not one comment line, a helper or error prefix of the wrong shape, or a naming plan that does not fit its queries. A request without a plan is planned first, and refused when planning finds an error. `Emit` then refuses a request its own `Check` finds an error problem with, for a caller that emits without checking. The second refusal's error names each error problem's query, code and message, leaving out a code the problem does not give. Through `Generate`, the generator calls `Check` first and reports its problems as diagnostics, so a query the emitter refuses shows as Q059 or Q060 rather than as an error.
 
-Each built-in `Check` starts with `emit_kit.CheckTypeDepth`, which reports a [Q059](diagnostics.md#q059) error for every parameter, output column and modelled table column whose type nests element, key, field or member types 64 or more levels deep, since every walk an emitter makes through a type stops there. `emit_kit.CheckBatch` takes optional `BindLimit` values, the most variables one statement binds in a placeholder form: a `VALUES` row the emitter repeats within a statement that binds more is a [Q060](diagnostics.md#q060) error, since it could not be sent even alone.
+Each built-in `Check` starts with `emit_kit.CheckTypeDepth`, which reports a [Q059](diagnostics.md#q059) error for every parameter, output column and modelled table column whose type nests element, key, field or member types 64 or more levels deep, since every walk an emitter makes through a type stops there. `emit_kit.CheckBatch` takes optional `BindLimit` values, the most variables one statement binds in a placeholder form. A `VALUES` row the emitter repeats within a statement that binds more is a [Q060](diagnostics.md#q060) error, since it could not be sent even alone.
 
 ## The style of the generated code
 
-`emit.Style` carries the preset's choices. Two change the shape of every method: `ModernIdioms`, set by the default preset, makes a stream method return `iter.Seq2[Row, error]` and parts every two top-level declarations with a blank line, and `emit_kit.DefaultReservation` then reserves the `iter` import; `WrapErrors` labels every error a method returns with the error prefix and the method's name, through helpers in `error_wrapping.go`, as [labelled errors](generated-go.md#labelled-errors-wraperrors) shows. The built-in emitters write a NUL, a byte order mark or a byte that is not valid UTF-8 in a description or a schema comment as U+FFFD, so a comment never makes generated source invalid.
+`emit.Style` carries the preset's choices. Two change the shape of every method. `ModernIdioms`, set by the default preset, makes a stream method return `iter.Seq2[Row, error]` and parts every two top-level declarations with a blank line, and `emit_kit.DefaultReservation` then reserves the `iter` import. `WrapErrors` labels every error a method returns with the error prefix and the method's name, through helpers in `error_wrapping.go`, as [labelled errors](generated-go.md#labelled-errors-wraperrors) shows. The built-in emitters write a NUL, a byte order mark or a byte that is not valid UTF-8 in a description or a schema comment as U+FFFD, so a comment never makes generated source invalid.

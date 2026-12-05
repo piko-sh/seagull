@@ -1,0 +1,7 @@
+{
+  "description": "ClickHouse refuses a column list on a plain view whose query holds a star, whatever its length (Cannot use column aliases with asterisk (*) or COLUMNS matcher in SELECT list of a view definition), and takes one beside listed columns.",
+  "expectedDiagnosticCount": 1,
+  "diagnostics": [
+    {"code": "Q010", "severity": "error", "filename": "001_schema.up.sql", "onLine": 2, "messageContains": "column list on a view whose query holds a star"}
+  ]
+}

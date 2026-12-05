@@ -8,21 +8,18 @@ order: 920
 
 # Implement a custom schema source
 
-Implement `schema.SchemaSourcePort` when another system already describes your schema and migration replay is not the right input. The source converts that description into a catalogue of tables, views and functions; Seagull then analyses ordinary SQL queries against it.
+Implement `schema.SchemaSourcePort` when another system already describes your schema and migration replay is not the right input. The source converts that description into a catalogue of tables, views and functions, which Seagull then analyses ordinary SQL queries against.
 
 ## What you import
 
 A source is written against the schema area of the `sdk` kit, `seagull.sh/seagull/sdk/schema`,
 whose built-in providers, `schema_source_postgres` and `schema_source_sqlite`, read a live
 database as [generate from an existing database](live-schema.md) shows. A source of your
-own imports:
-
-| Package | Import path | What it gives a source |
-|---|---|---|
-| `schema` | `seagull.sh/seagull/sdk/schema` | `SchemaSourcePort`, and `SourceError`, the diagnostics its one method returns beside the catalogue |
-| `dialect` | `seagull.sh/seagull/sdk/dialect` | `Catalogue`, which the method returns, and the model types that fill it, such as `Schema`, `Table` and `NewColumn` |
-| `dialect_engine_*` | `seagull.sh/seagull/sdk/dialect/dialect_engine_sqlite` and the others | The dialect whose identifier and type rules the catalogue follows |
-| `seagull` | `seagull.sh/seagull` | `seagull.New`, `WithSchemaSource` and `Input`, to run the generator with the source |
+own implements `SchemaSourcePort` from that package and returns `SourceError` values as
+its diagnostics. It builds the catalogue from the model types in `sdk/dialect`, such as
+`Schema`, `Table` and `NewColumn`, following the identifier and type rules of the
+`dialect_engine_*` package it generates for. The root package `seagull.sh/seagull` then
+runs the generator with the source through `WithSchemaSource`.
 
 ## Build and return the catalogue
 
@@ -80,14 +77,19 @@ func generate(ctx context.Context, output string) error {
 		return err
 	}
 	queries := fstest.MapFS{"items.sql": {Data: []byte("-- sgl.query(ListItems, many)\nSELECT id, name FROM items;")}}
-	result, err := generator.Generate(ctx, seagull.Input{Queries: queries, Package: "store"})
+	result, err := generator.Generate(ctx, seagull.Input{
+		AnalysisInput: seagull.AnalysisInput{
+			Queries: queries,
+		},
+		Package: "store",
+	})
 	if err != nil {
 		return err
 	}
 	if err := result.Err(); err != nil {
 		return err
 	}
-	if table.Columns[1].GoTypeOverride != nil {
+	if table.Columns[1].Declaration != nil {
 		return fmt.Errorf("source catalogue was modified")
 	}
 	if err := seagull.WriteFiles(output, result); err != nil {
@@ -98,17 +100,23 @@ func generate(ctx context.Context, output string) error {
 }
 ```
 
-The catalogue is `dialect.Catalogue`, so the model types from `sdk/dialect` fill it directly; a source needs no other kit. The catalogue's names must use the dialect's identifier rules: key tables and functions with `Catalogue.Key(name)` rather than lower-casing them yourself, although the generator files an existing catalogue's tables and functions under those keys again. Set its default schema and search path to match the database, and normalise SQL types through the same dialect used for generation. SQLite uses its `main` schema in this example.
+The catalogue is `dialect.Catalogue`, so the model types from `sdk/dialect` fill it directly and a source needs no other kit. The catalogue's names must follow the dialect's identifier rules, so key tables and functions with `Catalogue.Key(name)` rather than lower-casing them yourself. Set its default schema and search path to match the database, and normalise SQL types through the same dialect used for generation. SQLite uses its `main` schema in this example.
 
 ## Preserve cached schema state
 
-The source retains ownership of its returned catalogue. The generator clones it before applying overrides, custom functions and runtime-table filtering. This example checks that its column override changed only the generator's copy.
+The source keeps ownership of its returned catalogue. The generator applies overrides, custom functions and runtime-table filtering without modifying it, and this example checks that its column override left the source's catalogue unchanged.
 
-A source can return the same cached catalogue to several runs, provided it does not mutate that catalogue while a run may be reading it. Honour cancellation during adapter reads; return SQL/schema diagnostics in the second result and operational failures in the third. A nil catalogue without an error fails the run with an error matching `seagull.ErrNoSource`. A panic in `BuildCatalogue` fails the run with an error matching `seagull.ErrPanic` rather than crashing the program, and its stack is logged once at warning level, so look for it in the log. Nil schemas, tables, views and other nil entries in the catalogue are passed over.
+A source can return the same cached catalogue to several runs, provided it does not mutate that catalogue while a run may be reading it. Honour cancellation during adapter reads, and return SQL and schema diagnostics in the second result and operational failures in the third. A nil catalogue without an error fails the run with an error matching `seagull.ErrNoSource`. A panic in `BuildCatalogue` fails the run with an error matching `seagull.ErrPanic` rather than crashing the program, and its stack is logged once at warning level, so look for it in the log. Nil schemas, tables, views and other nil entries in the catalogue are passed over.
+
+A source can attach field annotations to a column in `Column.FieldDeclarations`.
+Use a `dialect.FieldDeclaration` for each declaration and set `Text` to the tag
+spelling, for example `db:"customer_id"`. `Filename` and `Span` locate the
+declaration for diagnostics. Generation validates the text and applies the
+declarations in order. SQL analysis preserves the source text.
 
 ## Generate without migrations
 
-Save the command in `cmd/generate/main.go` and run:
+Save the command in `cmd/generate/main.go` and run it.
 
 ```sh
 go run ./cmd/generate -out internal/store

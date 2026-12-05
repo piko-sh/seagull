@@ -223,7 +223,7 @@ func TestEveryDDLHandlerRejectsAWrongLeadingKeyword(t *testing.T) {
 			Location: 0,
 			Length:   len("SELECT 1"),
 		}
-		mutation, err := engine.ApplyDDL(t.Context(), statement)
+		mutation, err := engine.ApplyDDL(t.Context(), nil, statement)
 		require.Error(t, err, "statement kind %d", kind)
 		assert.Nil(t, mutation)
 		assert.NotContains(t, err.Error(), "panic", "statement kind %d must fail as a syntax error", kind)
@@ -243,6 +243,13 @@ func TestApplyDDLReportsSyntaxErrorsWithoutPanicking(t *testing.T) {
 		{name: "IF NOT EXISTS before DATABASE", sql: "CREATE IF NOT EXISTS DATABASE d", wantErr: `near "IF": expected keyword DATABASE`},
 		{name: "IF NOT EXISTS before DICTIONARY", sql: "CREATE IF NOT EXISTS DICTIONARY d", wantErr: `near "IF": expected keyword DICTIONARY`},
 		{name: "IF NOT EXISTS before MATERIALIZED VIEW", sql: "CREATE IF NOT EXISTS MATERIALIZED VIEW v AS SELECT 1", wantErr: `near "IF": expected keyword MATERIALIZED`},
+		{name: "ALTER TABLE IF EXISTS", sql: "ALTER TABLE IF EXISTS t ADD COLUMN c Int64", wantErr: `near "IF": ClickHouse's ALTER TABLE takes no IF EXISTS`},
+		{
+			name: "an index of CREATE TABLE without an expression", sql: "CREATE TABLE t (a Int64, INDEX x TYPE minmax) ENGINE = MergeTree ORDER BY a",
+			wantErr: `near "TYPE": expected the index's expression before TYPE`,
+		},
+		{name: "an added index without an expression", sql: "ALTER TABLE t ADD INDEX x TYPE minmax", wantErr: `near "TYPE": expected the index's expression before TYPE`},
+		{name: "a created index without an expression", sql: "CREATE INDEX x ON t TYPE minmax", wantErr: `near "TYPE": expected the index's expression before TYPE`},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -277,7 +284,7 @@ func TestNestingThroughScalarSubqueriesCountsAgainstOneDepthLimit(t *testing.T) 
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
 
-			engine := New(WithMaxParseDepth(maxDepth))
+			engine := New(Options.WithMaxParseDepth(maxDepth))
 			statement := parseOneStatement(t, engine, testCase.sql)
 			_, err := engine.AnalyseQuery(t.Context(), nil, statement)
 			if !testCase.tooDeep {
@@ -349,7 +356,7 @@ func TestApplyDDLRefusesUnbalancedStatements(t *testing.T) {
 
 	mutation, err := applyDDL(t, "CREATE TABLE t (id UInt64 CODEC(ZSTD(1))) ENGINE = Memory")
 	require.NoError(t, err)
-	require.Len(t, mutation.Columns, 1)
+	require.Len(t, mutation.CreatedTable().Columns, 1)
 }
 
 func TestClassify_Explain(t *testing.T) {
@@ -654,7 +661,7 @@ func TestParserDepthLimitIsConfigurable(t *testing.T) {
 
 	t.Run("small custom cap terminates without crashing", func(t *testing.T) {
 		t.Parallel()
-		engine := New(WithMaxParseDepth(8))
+		engine := New(Options.WithMaxParseDepth(8))
 		statements, err := engine.ParseStatements(t.Context(), sql)
 		require.NoError(t, err)
 		require.NotEmpty(t, statements)

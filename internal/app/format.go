@@ -27,14 +27,15 @@ import (
 	"seagull.sh/seagull/internal/directive/syntax"
 	"seagull.sh/seagull/internal/fault"
 	"seagull.sh/seagull/internal/namespace"
+	"seagull.sh/seagull/internal/pipeline"
 )
 
 // FormatDirectives rewrites the directives of a SQL file into their canonical form,
-// reading the file with neutral lexical rules, for a caller that has no dialect at hand;
+// reading the file with neutral lexical rules, for a caller that has no dialect at hand.
 // FormatDirectivesFor reads it as a dialect writes SQL, as the sgl fmt command does.
 //
 // A directive written with an alias prefix is rewritten to the canonical prefix, and the
-// spacing inside directive comment lines is normalised: one space after the comment
+// spacing inside directive comment lines is normalised to one space after the comment
 // opener, single spaces between tokens, none inside brackets or before a comma, and one
 // after a comma. Continuation lines of a multi-line directive keep their indentation. SQL
 // bodies, prose comments, quoted directive values and text after a directive's closing
@@ -79,11 +80,8 @@ func FormatDirectivesFor(engine dialect.DialectPort, source []byte, canonical st
 	if engine == nil {
 		return nil, fmt.Errorf("FormatDirectivesFor needs a dialect: %w", fault.ErrInvalidConfig)
 	}
-	info, err := dialectInfo(context.Background(), engine)
+	info, err := pipeline.ReadDialectInfo(context.Background(), engine)
 	if err != nil {
-		return nil, err
-	}
-	if err := validateDialectInfo(&info); err != nil {
 		return nil, err
 	}
 	prefixes, err := formatPrefixes(canonical, aliases)

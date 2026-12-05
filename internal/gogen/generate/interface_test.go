@@ -28,7 +28,8 @@ import (
 	"seagull.sh/seagull/internal/emit"
 	"seagull.sh/seagull/internal/emit/emitkit"
 	"seagull.sh/seagull/internal/gogen"
-	"seagull.sh/seagull/internal/sqlmodel"
+	"seagull.sh/seagull/internal/gogen/goast"
+	"seagull.sh/seagull/internal/gomodel"
 )
 
 func TestQuerierInterfaceMatchesSourceCollection(t *testing.T) {
@@ -48,16 +49,31 @@ func (*Builder) Count() int { return 0 }
 	parsed, err := parser.ParseFile(token.NewFileSet(), "queries.go", source, parser.ParseComments)
 	require.NoError(t, err)
 	naming := emit.Naming{Files: map[string]string{"queries.sql": "queries.go"}, Interface: "Querier", Imports: map[string]string{"context": "context2", "time": "moment", "iter": "iter"}}
-	emission := &gogen.Emission{Request: &emit.Request{Package: "store", Naming: naming}, Declarations: parsed.Decls}
-	actual, err := querierInterface(t.Context(), emission)
+	emission := &gogen.PackagePlan{Request: &emit.Request{Package: "store", Naming: naming}}
+	declarations := packageDeclarations{queries: parsed.Decls}
+	actual, err := querierInterface(t.Context(), emission, &declarations)
 	require.NoError(t, err)
-	expected, err := emitkit.QuerierInterface("store", naming, []sqlmodel.GeneratedFile{{Name: "queries.go", Content: source}})
+	expected, err := emitkit.QuerierInterface("store", naming, []gomodel.GeneratedFile{{Name: "queries.go", Content: source}})
 	require.NoError(t, err)
 	require.Equal(t, string(expected.Content), string(actual.Content))
-	emission.Declarations = nil
-	actual, err = querierInterface(t.Context(), emission)
+	declarations.queries = nil
+	actual, err = querierInterface(t.Context(), emission, &declarations)
 	require.NoError(t, err)
 	expected, err = emitkit.QuerierInterface("store", naming, nil)
 	require.NoError(t, err)
 	require.Equal(t, expected, actual)
+}
+
+func TestQueryFilesRetainTheirOwnDeclarationsAndImports(t *testing.T) {
+	t.Parallel()
+	tracker := goast.NewImportTracker()
+	tracker.AddImport("database/sql")
+	syntax, err := parser.ParseFile(token.NewFileSet(), "one.go", "package store; func One(){ sglSplice() }", 0)
+	require.NoError(t, err)
+	one := queryFile{declarations: syntax.Decls, qualifiers: tracker.Qualifiers()}
+	var all packageDeclarations
+	all.collect(one)
+	require.Equal(t, one.declarations, all.queries)
+	require.Contains(t, all.referenced, "sglSplice")
+	require.Equal(t, "database/sql", all.qualifiers["sql"])
 }

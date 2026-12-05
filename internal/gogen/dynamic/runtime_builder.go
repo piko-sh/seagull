@@ -95,11 +95,11 @@ const (
 	suffixNewOrder = "NewOrder"
 )
 
-// builder is what one runtime builder's declarations read: the generation, the query, the
-// parts of its SQL a caller edits, and where the builder holds what.
+// builder holds what one runtime builder's declarations read. That is the generation, the
+// query, the parts of its SQL a caller edits, and where the builder holds what.
 type builder struct {
 	// emission is the package's generation.
-	emission *gogen.Emission
+	emission *gogen.PackagePlan
 
 	// query is the query.
 	query *gogen.Query
@@ -130,11 +130,11 @@ type chainStep struct {
 
 // newBuilder reads what a runtime builder's declarations need from its query.
 //
-// Takes emission (*gogen.Emission) which is the package's generation.
+// Takes emission (*gogen.PackagePlan) which is the package's generation.
 // Takes query (*gogen.Query) which is the runtime builder query.
 //
 // Returns *builder which holds them.
-func newBuilder(emission *gogen.Emission, query *gogen.Query) *builder {
+func newBuilder(emission *gogen.PackagePlan, query *gogen.Query) *builder {
 	marks := &query.Rendered.Marks
 	built := &builder{emission: emission, query: query, filter: marks.Filter, order: marks.OrderBy, pagination: nil}
 	if query.Filtered != nil {
@@ -164,6 +164,9 @@ func (b *builder) filtersResult() bool {
 // Returns ast.Decl which is the variable declaration.
 func (b *builder) allowedColumns() ast.Decl {
 	return b.columnsDecl(b.query.Naming.AllowedColumns, func(column *sqlmodel.AllowedColumn) string {
+		if b.query.GroupedProjection != nil {
+			return b.query.GroupedProjection.Qualifier + "." + methods.QuoteIdentifier(b.emission, column.Name)
+		}
 		return quoteAllowedSource(column, b.emission)
 	})
 }
@@ -213,8 +216,8 @@ func (b *builder) columnsDecl(name string, written func(column *sqlmodel.Allowed
 	}
 }
 
-// structDecl constructs the builder struct: the querier, the query's parameters, what the
-// chainable methods add, and the first error one met.
+// structDecl constructs the builder struct, which holds the querier, the query's
+// parameters, what the chainable methods add, and the first error one met.
 //
 // Returns ast.Decl which is the struct type declaration.
 func (b *builder) structDecl() ast.Decl {
@@ -223,13 +226,13 @@ func (b *builder) structDecl() ast.Decl {
 		fields = append(fields, goastutil.Field(fieldParams, parameters))
 	}
 	if b.filter != nil {
-		fields = append(fields, goastutil.Field(fieldPredicates, &ast.ArrayType{Elt: goastutil.CachedIdent(b.helper(suffixPredicate))}))
+		fields = append(fields, goastutil.Field(fieldPredicates, &ast.IndexExpr{X: goastutil.CachedIdent(b.helper("Parts")), Index: goastutil.CachedIdent(b.helper(suffixPredicate))}))
 	}
 	if b.order != nil {
-		fields = append(fields, goastutil.Field(fieldOrders, &ast.ArrayType{Elt: goastutil.CachedIdent(goast.IdentString)}))
+		fields = append(fields, goastutil.Field(fieldOrders, &ast.IndexExpr{X: goastutil.CachedIdent(b.helper("Parts")), Index: goastutil.CachedIdent(b.helper("Ordering"))}))
 	}
 	if b.order != nil && b.filtersResult() {
-		fields = append(fields, goastutil.Field(fieldFilteredOrders, &ast.ArrayType{Elt: goastutil.CachedIdent(goast.IdentString)}))
+		fields = append(fields, goastutil.Field(fieldFilteredOrders, &ast.IndexExpr{X: goastutil.CachedIdent(b.helper("Parts")), Index: goastutil.CachedIdent(b.helper("Ordering"))}))
 	}
 	if b.pagination != nil {
 		fields = append(fields,
@@ -241,8 +244,8 @@ func (b *builder) structDecl() ast.Decl {
 	return goastutil.GenDeclType(b.query.Naming.Builder, goastutil.StructType(fields...))
 }
 
-// parametersType returns the type of the builder field holding the query's parameters:
-// its Params struct, the type of its one parameter, or nil when it has none.
+// parametersType returns the type of the builder field holding the query's parameters,
+// which is its Params struct, the type of its one parameter, or nil when it has none.
 //
 // Returns ast.Expr which is the type, or nil.
 func (b *builder) parametersType() ast.Expr {
@@ -257,7 +260,8 @@ func (b *builder) parametersType() ast.Expr {
 }
 
 // entryPoint constructs the Queries method that creates the builder over the caller's
-// parameters. It takes no context: each terminal takes the context its query runs with.
+// parameters. It takes no context, because each terminal takes the context its query runs
+// with.
 //
 // Returns *ast.FuncDecl which is the entry point method declaration.
 func (b *builder) entryPoint() *ast.FuncDecl {
@@ -295,16 +299,72 @@ func (b *builder) whereMethod() *ast.FuncDecl {
 	if b.filtersResult() {
 		columns = b.query.Naming.FilteredColumns
 	}
-	return b.chainable("Where",
+	args := []ast.Expr{goastutil.CachedIdent(identColumn), goastutil.CachedIdent(identOperator), goastutil.CachedIdent(identValue), goastutil.CachedIdent(columns)}
+	binders := b.arrayBinders()
+	const local = "bindList"
+	if binders != nil {
+		args = append(args, goastutil.CachedIdent(local))
+	}
+	method := b.chainable("Where",
 		goastutil.FieldList(
 			goastutil.Field(identColumn, goastutil.CachedIdent(goast.IdentString)),
 			goastutil.Field(identOperator, goastutil.CachedIdent(goast.IdentString)),
 			goastutil.Field(identValue, goastutil.CachedIdent(goast.IdentAny)),
 		),
-		chainStep{local: identPredicate, field: fieldPredicates, call: goastutil.CallExpr(goastutil.CachedIdent(b.helper(suffixNewPredicate)),
-			goastutil.CachedIdent(identColumn), goastutil.CachedIdent(identOperator), goastutil.CachedIdent(identValue),
-			goastutil.CachedIdent(columns))},
+		chainStep{local: identPredicate, field: fieldPredicates, call: goastutil.CallExpr(goastutil.CachedIdent(b.helper(suffixNewPredicate)), args...)},
 	)
+	if binders != nil {
+		method.Body.List = append([]ast.Stmt{goastutil.VarDecl(local, goastutil.CachedIdent(b.helper("ListBinder"))), binders}, method.Body.List...)
+	}
+	return method
+}
+
+// arrayBinders chooses a driver encoder only for an exact selected column name. Casts,
+// JSON paths, other value types and dialects without array operators keep expansion.
+//
+// Returns *ast.SwitchStmt which selects an array binder for each supported column.
+func (b *builder) arrayBinders() *ast.SwitchStmt {
+	if b.emission.Dialect().Lists.ArrayMembership.Before == "" {
+		return nil
+	}
+	mode := "Native"
+	driver := b.emission.Driver
+	if driver.Lists != emitkit.ListArray {
+		mode = "Text"
+	}
+	byKind := map[string][]string{}
+	for index := range b.query.Analysed.AllowedColumns {
+		col := &b.query.Analysed.AllowedColumns[index]
+		if mode == "Text" && (driver.Capabilities.ListsAsArrayText == nil || !driver.Capabilities.ListsAsArrayText(col.SQLType)) {
+			continue
+		}
+		switch col.SQLType.Category {
+		case sqlmodel.TypeCategoryInteger:
+			byKind["Ints"] = append(byKind["Ints"], col.Name)
+		case sqlmodel.TypeCategoryBoolean:
+			byKind["Flags"] = append(byKind["Flags"], col.Name)
+		default:
+			continue
+		}
+	}
+	var cases []ast.Stmt
+	for _, kind := range []string{"Ints", "Flags"} {
+		names := byKind[kind]
+		if len(names) == 0 {
+			continue
+		}
+		slices.Sort(names)
+		var labels []ast.Expr
+		for _, name := range slices.Compact(names) {
+			labels = append(labels, goastutil.StrLit(name))
+		}
+		set := goastutil.AssignStmt(goastutil.CachedIdent("bindList"), goastutil.CachedIdent(b.helper(mode+kind)))
+		cases = append(cases, &ast.CaseClause{List: labels, Body: []ast.Stmt{set}})
+	}
+	if len(cases) == 0 {
+		return nil
+	}
+	return &ast.SwitchStmt{Tag: goastutil.CachedIdent(identColumn), Body: goastutil.BlockStmt(cases...)}
 }
 
 // orderByMethod builds the builder's OrderBy method.
@@ -314,7 +374,7 @@ func (b *builder) whereMethod() *ast.FuncDecl {
 //
 // Returns *ast.FuncDecl which is the OrderBy method declaration.
 func (b *builder) orderByMethod() *ast.FuncDecl {
-	distinct := b.query.Analysed.ResultShape.Distinct && !b.query.Analysed.ReadsResultRows
+	distinct := b.query.Analysed.ResultShape.Distinct && !b.query.Analysed.ReadsResultRows && b.query.GroupedProjection == nil
 	steps := []chainStep{{local: identOrder, field: fieldOrders, call: b.newOrder(b.query.Naming.AllowedColumns, distinct)}}
 	if b.filtersResult() {
 		steps = append(steps, chainStep{local: identFilteredOrder, field: fieldFilteredOrders, call: b.newOrder(b.query.Naming.FilteredColumns, false)})
@@ -368,8 +428,7 @@ func (b *builder) chainable(name string, parameters *ast.FieldList, steps ...cha
 		)
 	}
 	for _, step := range steps {
-		body = append(body, goastutil.AssignStmt(builderField(step.field),
-			goastutil.CallExpr(goastutil.CachedIdent("append"), builderField(step.field), goastutil.CachedIdent(step.local))))
+		body = append(body, &ast.ExprStmt{X: goastutil.CallExpr(goastutil.SelectorExprFrom(builderField(step.field), "add"), goastutil.CachedIdent(step.local))})
 	}
 	return &ast.FuncDecl{
 		Recv: b.receiver(),
@@ -493,24 +552,23 @@ func (b *builder) terminalMethods() []ast.Decl {
 	return append(declarations, b.countMethod())
 }
 
-// BuildRuntimeBuilderDeclarations constructs all AST declarations for a runtime query
-// builder: the allowed-columns variable, the count constant, the builder struct, the
-// entry point, the chainable methods and the terminals.
+// BuildRuntimeBuilderDeclarations builds the types and methods for a runtime query
+// builder.
 //
 // A builder gets Where when its query has a place for a condition, OrderBy when it has a
 // place for an ordering, and Limit and Offset when it has a place for pagination and
-// writes none of its own; its terminals write what the caller added at the places the
+// writes none of its own. Its terminals write what the caller added at the places the
 // query's rendering marked, so a condition joins the query's own inside parentheses, an
 // ordering follows the query's ORDER BY keys, and pagination comes before any locking or
 // trailing clause. A query whose select list aggregates, holds a window function or
 // returns a set runs its filtered form once Where added a condition, so the conditions,
 // orderings and pagination apply to the rows the query returns.
 //
-// Takes emission (*gogen.Emission) which is the package's generation.
+// Takes emission (*gogen.PackagePlan) which is the package's generation.
 // Takes query (*gogen.Query) which is the runtime builder query.
 //
 // Returns []ast.Decl which contains the builder declarations.
-func BuildRuntimeBuilderDeclarations(emission *gogen.Emission, query *gogen.Query) []ast.Decl {
+func BuildRuntimeBuilderDeclarations(emission *gogen.PackagePlan, query *gogen.Query) []ast.Decl {
 	built := newBuilder(emission, query)
 	declarations := built.dataDeclarations()
 	declarations = append(declarations, built.structDecl(), built.entryPoint())
@@ -539,10 +597,10 @@ func UsesRuntimeBuilder(queries []*sqlmodel.AnalysedQuery) bool {
 // separately keep an identifier holding a dot whole.
 //
 // Takes column (*sqlmodel.AllowedColumn) which names the source column.
-// Takes emission (*gogen.Emission) which supplies the engine's identifier quoting.
+// Takes emission (*gogen.PackagePlan) which supplies the engine's identifier quoting.
 //
 // Returns string which is the quoted reference.
-func quoteAllowedSource(column *sqlmodel.AllowedColumn, emission *gogen.Emission) string {
+func quoteAllowedSource(column *sqlmodel.AllowedColumn, emission *gogen.PackagePlan) string {
 	if column.SourceColumn == "" {
 		return quoteSourceExpression(column.SourceExpression, emission)
 	}
@@ -556,10 +614,10 @@ func quoteAllowedSource(column *sqlmodel.AllowedColumn, emission *gogen.Emission
 // its parts. The reference is a bare "column" or a "qualifier.column".
 //
 // Takes sourceExpression (string) which is the unquoted source reference.
-// Takes emission (*gogen.Emission) which supplies the engine's identifier quoting.
+// Takes emission (*gogen.PackagePlan) which supplies the engine's identifier quoting.
 //
 // Returns string which is the quoted reference.
-func quoteSourceExpression(sourceExpression string, emission *gogen.Emission) string {
+func quoteSourceExpression(sourceExpression string, emission *gogen.PackagePlan) string {
 	qualifier, column, qualified := strings.Cut(sourceExpression, ".")
 	if !qualified {
 		return methods.QuoteIdentifier(emission, sourceExpression)

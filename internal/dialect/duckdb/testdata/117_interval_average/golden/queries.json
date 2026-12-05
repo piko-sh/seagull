@@ -1,0 +1,22 @@
+[
+  {
+    "Command": "one",
+    "Filename": "trips.sql",
+    "Line": 1,
+    "Name": "AverageDuration",
+    "OutputColumns": [
+      {
+        "Name": "average",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "temporal",
+          "EngineName": "interval",
+          "Temporal": "interval"
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: AverageDuration, command: one)\nSELECT avg(duration) AS average FROM trips;",
+    "Template": "SELECT ⟨c0 aliased:avg(duration)⟩ AS average FROM trips;"
+  }
+]

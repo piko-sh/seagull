@@ -7,6 +7,12 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "contacts"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int",

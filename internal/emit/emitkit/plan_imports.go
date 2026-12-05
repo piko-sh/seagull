@@ -26,6 +26,7 @@ import (
 
 	"seagull.sh/seagull/internal/emit"
 	"seagull.sh/seagull/internal/gogen/goast"
+	"seagull.sh/seagull/internal/gomodel"
 	"seagull.sh/seagull/internal/sqlmodel"
 )
 
@@ -37,8 +38,8 @@ const (
 	goTypeSlice = "[]"
 )
 
-// goTypeUse records the Go types a package's generated code may use: the import paths
-// they come from, and whether any is the inline JSON type.
+// goTypeUse records the Go types a package's generated code may use. It holds the import
+// paths they come from, and whether any is the inline JSON type.
 type goTypeUse struct {
 	// packages holds the import path of every Go type used.
 	packages map[string]struct{}
@@ -53,8 +54,8 @@ type goTypeUse struct {
 // addModels records the Go type of every column a model holds.
 //
 // Takes catalogue (*sqlmodel.Catalogue) which holds the tables, or nil.
-// Takes resolver (sqlmodel.GoTypeResolver) which maps SQL types, or nil.
-func (u *goTypeUse) addModels(catalogue *sqlmodel.Catalogue, resolver sqlmodel.GoTypeResolver) {
+// Takes resolver (gomodel.GoTypeResolver) which maps SQL types, or nil.
+func (u *goTypeUse) addModels(catalogue *sqlmodel.Catalogue, resolver gomodel.GoTypeResolver) {
 	for _, table := range catalogueTables(catalogue) {
 		for index := range table.Columns {
 			column := &table.Columns[index]
@@ -65,7 +66,7 @@ func (u *goTypeUse) addModels(catalogue *sqlmodel.Catalogue, resolver sqlmodel.G
 			if column.NullableOverride != nil {
 				nullable = *column.NullableOverride
 			}
-			u.resolve(resolver, column.ValueType(), nullable, column.GoTypeOverride)
+			u.resolve(resolver, column.ValueType(), nullable, gomodel.ColumnOverride(resolver, column))
 		}
 	}
 }
@@ -74,30 +75,30 @@ func (u *goTypeUse) addModels(catalogue *sqlmodel.Catalogue, resolver sqlmodel.G
 // bind as int, and of every output column of the queries.
 //
 // Takes queries ([]*sqlmodel.AnalysedQuery) which are the queries.
-// Takes resolver (sqlmodel.GoTypeResolver) which maps SQL types, or nil.
-func (u *goTypeUse) addQueries(queries []*sqlmodel.AnalysedQuery, resolver sqlmodel.GoTypeResolver) {
+// Takes resolver (gomodel.GoTypeResolver) which maps SQL types, or nil.
+func (u *goTypeUse) addQueries(queries []*sqlmodel.AnalysedQuery, resolver gomodel.GoTypeResolver) {
 	for _, query := range queries {
 		for index := range query.Parameters {
 			parameter := &query.Parameters[index]
 			if !parameter.IsPaginationBound() {
-				u.resolve(resolver, parameter.SQLType, parameter.Nullable, parameter.GoTypeOverride)
+				u.resolve(resolver, parameter.SQLType, parameter.Nullable, gomodel.ParameterOverride(resolver, parameter))
 			}
 		}
 		for index := range query.OutputColumns {
 			column := &query.OutputColumns[index]
-			u.resolve(resolver, column.SQLType, column.Nullable, column.GoTypeOverride)
+			u.resolve(resolver, column.SQLType, column.Nullable, gomodel.OutputOverride(resolver, column))
 		}
 	}
 }
 
-// resolve records the Go type a value maps to: its override when it has one, and
-// otherwise the type the mapping gives it.
+// resolve records the Go type a value maps to, its override when it has one and otherwise
+// the type the mapping gives it.
 //
-// Takes resolver (sqlmodel.GoTypeResolver) which maps SQL types, or nil.
+// Takes resolver (gomodel.GoTypeResolver) which maps SQL types, or nil.
 // Takes sqlType (sqlmodel.SQLType) which is the value's SQL type.
 // Takes nullable (bool) which selects the nullable Go type.
-// Takes override (*sqlmodel.GoType) which replaces the mapping, or nil.
-func (u *goTypeUse) resolve(resolver sqlmodel.GoTypeResolver, sqlType sqlmodel.SQLType, nullable bool, override *sqlmodel.GoType) {
+// Takes override (*gomodel.GoType) which replaces the mapping, or nil.
+func (u *goTypeUse) resolve(resolver gomodel.GoTypeResolver, sqlType sqlmodel.SQLType, nullable bool, override *gomodel.GoType) {
 	switch {
 	case override != nil:
 		u.add(*override)
@@ -108,8 +109,8 @@ func (u *goTypeUse) resolve(resolver sqlmodel.GoTypeResolver, sqlType sqlmodel.S
 
 // add records a Go type and the types it is built from.
 //
-// Takes goType (sqlmodel.GoType) which is the Go type.
-func (u *goTypeUse) add(goType sqlmodel.GoType) {
+// Takes goType (gomodel.GoType) which is the Go type.
+func (u *goTypeUse) add(goType gomodel.GoType) {
 	if goType.Package != "" {
 		u.packages[goType.Package] = struct{}{}
 	} else if baseGoTypeName(goType.Name) == emit.InlineJSONTypeName && goType.Composite == nil {
@@ -118,10 +119,10 @@ func (u *goTypeUse) add(goType sqlmodel.GoType) {
 	if goType.Composite == nil {
 		return
 	}
-	if sqlmodel.IsNullValue(goType) {
+	if gomodel.IsNullValue(goType) {
 		u.inlineNull = true
 	}
-	for _, part := range []*sqlmodel.GoType{goType.Composite.Key, goType.Composite.Value} {
+	for _, part := range []*gomodel.GoType{goType.Composite.Key, goType.Composite.Value} {
 		if part != nil {
 			u.add(*part)
 		}
@@ -168,7 +169,7 @@ func baseGoTypeName(name string) string {
 }
 
 // planReservedImports chooses the qualifier of every import path the emitter reserves, in
-// the emitter's order, claimed in the package scope: of two paths implying the same
+// the emitter's order, claimed in the package scope. Of two paths implying the same
 // package name, the first keeps it.
 //
 // Takes reserved ([]string) which are the emitter's import paths in order.
@@ -188,8 +189,8 @@ func planReservedImports(reserved []string, names map[string]string, scope *name
 }
 
 // importQualifier returns the qualifier an import path's package is referred to by,
-// before any number keeps it clear of another: the name the style gives the package, or
-// the name its path implies.
+// before any number keeps it clear of another. That is the name the style gives the
+// package, or the name its path implies.
 //
 // Takes importPath (string) which is the import path.
 // Takes names (map[string]string) which maps import paths to the names their packages
@@ -208,22 +209,28 @@ func importQualifier(importPath string, names map[string]string) string {
 // name a method body declares, since a body that declared one would hide the package.
 //
 // Takes qualifiers (map[string]string) which maps the paths planned so far to their
-// qualifiers; it is updated.
+// qualifiers, and is updated.
 // Takes used (map[string]struct{}) which holds the import paths of the Go types used.
 // Takes names (map[string]string) which maps import paths to the names their packages
 // declare, or is nil.
 // Takes scope (*nameScope) which is the package scope the qualifiers are claimed in.
 // Takes body (*nameScope) which holds the names a method body declares.
 func planUsedImports(qualifiers map[string]string, used map[string]struct{}, names map[string]string, scope, body *nameScope) {
-	for _, importPath := range slices.Sorted(maps.Keys(used)) {
+	paths := slices.Sorted(maps.Keys(used))
+	if i := slices.Index(paths, "github.com/google/uuid"); i > 0 {
+		first := paths[i]
+		copy(paths[1:i+1], paths[:i])
+		paths[0] = first
+	}
+	for _, importPath := range paths {
 		if _, planned := qualifiers[importPath]; !planned {
 			qualifiers[importPath] = claimClearOf(scope, body, importQualifier(importPath, names))
 		}
 	}
 }
 
-// claimClearOf claims a name in a scope that another scope does not hold either: the name
-// itself, or the first of name2, name3 and so on that both leave free.
+// claimClearOf claims a name in a scope that another scope does not hold either. It
+// claims the name itself, or the first of name2, name3 and so on that both leave free.
 //
 // Takes scope (*nameScope) which is the scope the name is claimed in.
 // Takes other (*nameScope) which holds names to avoid as well.

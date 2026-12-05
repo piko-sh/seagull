@@ -1,0 +1,20 @@
+{
+  "description": "What MySQL 9.7 and 8.4 do differently with one schema and the same queries. MySQL 9 keeps the foreign key a column's REFERENCES clause declares, with or without the referenced column, so a boat whose harbour does not exist is refused. MySQL 8.4 ignores the clause, which the analysis warns of (Q063), and stores the boat. WITH ROLLUP over a table with no rows gives one grand total row, whose keys and SUM are NULL and whose COUNT(*) is 0, on MySQL 9.7 and no row on 8.4, and the row types are the same on both.",
+  "expectedDiagnostics": [],
+  "serverVersions": {
+    "8.4": {
+      "reason": "MySQL 8.4 ignores a column's REFERENCES clause, so it stores the boats whose harbours do not exist, and WITH ROLLUP over no rows gives no row.",
+      "expectedDiagnostics": ["Q063", "Q063"],
+      "golden": {
+        "unknown_harbour_refused": false,
+        "unknown_home_refused": false,
+        "boats": [
+          {"harbour_id": 1, "home_id": 1, "id": 1, "name": "Gull"},
+          {"harbour_id": 99, "home_id": null, "id": 2, "name": "Tern"},
+          {"harbour_id": null, "home_id": 98, "id": 3, "name": "Puffin"}
+        ],
+        "empty_catch_rollup": null
+      }
+    }
+  }
+}

@@ -67,9 +67,6 @@ const (
 	// keywordCREATE names the SQL CREATE keyword.
 	keywordCREATE = "CREATE"
 
-	// keywordCURRENT names the SQL CURRENT keyword.
-	keywordCURRENT = "CURRENT"
-
 	// keywordDATA names the SQL DATA keyword.
 	keywordDATA = "DATA"
 
@@ -290,8 +287,8 @@ const (
 	// keywordCHARACTER names the CHARACTER keyword of CHARACTER SET.
 	keywordCHARACTER = "CHARACTER"
 
-	// maxTypeModifiers is the most modifiers a MySQL type takes: a length, a precision and a
-	// scale, or a fractional-second precision. The values of an ENUM or SET are a list of
-	// their own, not modifiers.
+	// maxTypeModifiers is the most modifiers a MySQL type takes, as for a precision and a
+	// scale. Other types take a length or a fractional-second precision, and the values of
+	// an ENUM or SET are a list of their own, not modifiers.
 	maxTypeModifiers = 2
 )

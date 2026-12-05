@@ -62,13 +62,17 @@ var errBrokenView = errors.New("the engine no longer resolves this view")
 // one deeper than its enclosing query's, so every walk into a nested query, whichever
 // path or caller starts it, spends the same budget of MaxExpressionResolveDepth levels.
 //
-// A ScopeBuilder is not safe for concurrent use: it shares its TypeResolver.
+// A ScopeBuilder is not safe for concurrent use because it shares its TypeResolver.
 type ScopeBuilder struct {
 	// engine holds the dialect used for type normalisation, promotion and table-valued
 	// function schemas. It is nil when the builder was derived from a type resolver whose
 	// engine only implements the type-system port, in which case table-valued functions in
 	// inner subqueries are skipped.
 	engine dialect.DialectPort
+
+	// capabilities holds the optional ports the engine implements, resolved once when the
+	// builder is built.
+	capabilities dialect.Capabilities
 
 	// catalogue holds the schema catalogue that relations are resolved against.
 	catalogue *sqlmodel.Catalogue
@@ -90,6 +94,7 @@ type ScopeBuilder struct {
 func NewScopeBuilder(engine dialect.DialectPort, catalogue *sqlmodel.Catalogue, typeResolver *TypeResolver) *ScopeBuilder {
 	return &ScopeBuilder{
 		engine:       engine,
+		capabilities: dialect.CapabilitiesOf(engine),
 		catalogue:    catalogue,
 		TypeResolver: typeResolver,
 	}
@@ -105,16 +110,28 @@ func NewScopeBuilder(engine dialect.DialectPort, catalogue *sqlmodel.Catalogue, 
 //
 // Returns *ScopeBuilder which is ready to populate scope chains.
 func NewCatalogueScopeBuilder(engine dialect.DialectPort, catalogue *sqlmodel.Catalogue) *ScopeBuilder {
-	functionResolver := NewFunctionResolver(engine.BuiltinFunctions(), catalogue, engine)
-	return NewScopeBuilder(engine, catalogue, NewTypeResolver(catalogue, functionResolver, engine))
+	return NewCatalogueResolver(dialect.ForAnalysis(engine), catalogue).ForQuery().ScopeBuilder()
 }
 
-// BuildQueryScope registers the relations of a query in scope, in the order the analyser
-// relies on: WITH-clause CTEs, FROM and JOIN tables (with parser-resolved derived
-// tables), table-valued functions, then subquery derived tables.
+// NewCatalogueResolver builds a fresh function index over the current catalogue using the
+// dialect already bound for this analysis.
+//
+// Takes bound (*dialect.AnalysisDialect) which supplies the built-ins and typing rules.
+// Takes catalogue (*sqlmodel.Catalogue) which holds the relations to resolve against.
+//
+// Returns *Resolver which is ready to type queries.
+func NewCatalogueResolver(bound *dialect.AnalysisDialect, catalogue *sqlmodel.Catalogue) *Resolver {
+	engine := bound.Dialect
+	functions := newFunctionResolver(engine.BuiltinFunctions(), catalogue, engine, &bound.Capabilities)
+	return newResolver(catalogue, functions, engine, new(bound.Info()), &bound.Capabilities)
+}
+
+// BuildQueryScope registers the relations of a query in scope in the order the analyser
+// relies on. That order is WITH-clause CTEs, FROM and JOIN tables (with parser-resolved
+// derived tables), table-valued functions, then subquery derived tables.
 //
 // It then records the keys the query's grouping modifier leaves out of some rows, which
-// its select list reads as NULL. The query's nesting depth is the scope's: a scope
+// its select list reads as NULL. The query's nesting depth is the scope's, so a scope
 // created as a child of an enclosing query's continues that query's depth budget.
 //
 // Takes raw (*ast.RawQueryAnalysis) which holds the parsed query.
@@ -135,7 +152,7 @@ func (b *ScopeBuilder) BuildQueryScope(
 // Takes branches ([]ast.RawCompoundBranch) which holds the parsed compound branches.
 // Takes primaryColumns ([]sqlmodel.OutputColumn) which holds the primary SELECT output
 // columns whose types are promoted in place.
-// Takes outerScope (*ScopeChain) which holds the enclosing scope; each branch's scope is
+// Takes outerScope (*ScopeChain) which holds the enclosing scope. Each branch's scope is
 // a child of it that sees the CTEs of every enclosing WITH clause but none of its
 // relations. May be nil when no outer CTEs apply.
 //
@@ -158,7 +175,7 @@ func (b *ScopeBuilder) ResolveCompoundBranches(
 // of some rows.
 //
 // Takes raw (*ast.RawQueryAnalysis) which holds the parsed query.
-// Takes scope (*ScopeChain) which receives the relations; its depth is bounded by
+// Takes scope (*ScopeChain) which receives the relations, and whose depth is bounded by
 // MaxExpressionResolveDepth.
 //
 // Returns []*Error which holds the diagnostics of every phase, in phase order.
@@ -168,6 +185,7 @@ func (b *ScopeBuilder) buildQueryScope(
 	scope *ScopeChain,
 ) []*Error {
 	diagnostics := b.resolveCTEs(ctx, raw.CTEDefinitions, scope)
+	scope.windowFrames = raw.NamedWindowFrames
 	scope.SetFromOrder(raw.FromOrder)
 	diagnostics = append(diagnostics, b.buildScopeChain(raw, scope)...)
 	diagnostics = append(diagnostics, b.resolveTableValuedFunctions(ctx, raw.RawTableValuedFunctions, scope)...)
@@ -184,8 +202,8 @@ func (b *ScopeBuilder) buildQueryScope(
 
 // resolveNestedQuery builds the scope of a query nested in another, a derived table or a
 // compound branch, and types its projection the way the top-level analysis types the
-// whole query: its CTEs, relations, derived tables, ARRAY JOIN aliases and compound
-// branches all take part.
+// whole query, with its CTEs, relations, derived tables, ARRAY JOIN aliases and compound
+// branches all taking part.
 //
 // Takes raw (*ast.RawQueryAnalysis) which holds the nested query.
 // Takes scope (*ScopeChain) which receives the nested query's relations, at its nesting
@@ -218,7 +236,11 @@ func (b *ScopeBuilder) resolveNestedProjection(
 	scope *ScopeChain,
 ) ([]sqlmodel.OutputColumn, []*Error) {
 	diagnostics := b.buildQueryScope(ctx, raw, scope)
-	diagnostics = append(diagnostics, b.ResolveArrayJoinClauses(ctx, raw.ArrayJoinClauses, scope)...)
+	arrayProblems := b.ResolveArrayJoinClauses(ctx, raw.ArrayJoinClauses, scope)
+	if b.TypeResolver.query.Nested != nil {
+		b.TypeResolver.query.Nested[raw] = ResolvedRelation{Scope: scope, Problems: diagnostics, ArrayJoinProblems: arrayProblems}
+	}
+	diagnostics = append(diagnostics, arrayProblems...)
 	columns, _, columnDiagnostics := b.TypeResolver.ResolveOutputColumns(ctx, raw.OutputColumns, scope)
 	return columns, append(diagnostics, columnDiagnostics...)
 }
@@ -251,8 +273,8 @@ func (b *ScopeBuilder) resolveNestedBranches(
 	return b.resolveCompoundBranches(ctx, raw.CompoundBranches, columns, scope, recursiveName)
 }
 
-// resolveCompoundBranches is ResolveCompoundBranches once the branches are known to fit
-// the depth budget: each branch is resolved in a child of outerScope, one level deeper.
+// resolveCompoundBranches resolves each branch in a child of outerScope after the depth
+// check.
 //
 // Takes branches ([]ast.RawCompoundBranch) which holds the parsed compound branches.
 // Takes primaryColumns ([]sqlmodel.OutputColumn) which holds the primary SELECT output
@@ -260,9 +282,8 @@ func (b *ScopeBuilder) resolveNestedBranches(
 // Takes outerScope (*ScopeChain) which holds the enclosing scope whose CTEs each branch
 // sees, or nil.
 // Takes recursiveName (string) which is the name of the recursive CTE the branches
-// define, or empty. A branch that reads the CTE is a recursive member: like the database,
-// the analyser keeps the column types the anchor gives and lets the member add only
-// nullability.
+// define, or empty. A recursive branch contributes nullability to its anchor's types. It
+// can widen the types only when Info.RecursiveTypeSteps enables widening.
 //
 // Returns []*Error which holds any diagnostics produced during branch resolution.
 func (b *ScopeBuilder) resolveCompoundBranches(
@@ -301,7 +322,8 @@ func (b *ScopeBuilder) resolveCompoundBranches(
 			continue
 		}
 		mergeBranchNullability(primaryColumns, branchColumns)
-		if !recursiveMember {
+		mergeBranchOrigins(branch.Operator, primaryColumns, branchColumns)
+		if b.promotesFrom(recursiveMember) {
 			diagnostics = append(diagnostics, b.promoteBranchTypes(primaryColumns, branchColumns)...)
 		}
 	}
@@ -309,13 +331,31 @@ func (b *ScopeBuilder) resolveCompoundBranches(
 	return diagnostics
 }
 
+// mergeBranchOrigins preserves a UNION column's origin only when both branches agree.
+//
+// Takes operator (ast.CompoundOperator) which identifies the compound query operator.
+// Takes left ([]sqlmodel.OutputColumn) which holds the first branch's output columns to
+// update.
+// Takes right ([]sqlmodel.OutputColumn) which holds corresponding columns of the other
+// branch.
+func mergeBranchOrigins(operator ast.CompoundOperator, left, right []sqlmodel.OutputColumn) {
+	if operator != ast.CompoundUnion && operator != ast.CompoundUnionAll {
+		return
+	}
+	for index := range left {
+		if left[index].Origin != right[index].Origin {
+			left[index].Origin = sqlmodel.ColumnOrigin{}
+		}
+	}
+}
+
 // promoteBranchTypes widens each primary column's type to hold the matching branch
 // column's, or takes the branch's type where the primary's is unknown.
 //
 // A recursive member is never promoted from, so the anchor keeps its types, an unknown
-// one included. Where the engine has no common type for two known types, as ClickHouse
-// has none for a UInt64 and an Int64, the column becomes unknown and a Q063 warning says
-// the engine may refuse the query or hand the values over in their own types.
+// one included. Where the engine has no common type for two known types the column
+// becomes unknown and a Q063 warning says the engine may refuse the query or hand the
+// values over in their own types. ClickHouse instead unites them as a Variant.
 //
 // Takes primaryColumns ([]sqlmodel.OutputColumn) which holds the primary columns, updated
 // in place.
@@ -362,9 +402,9 @@ func (b *ScopeBuilder) buildScopeChain(
 	for _, tableReference := range raw.FromTables {
 		if cte, alias, ok := cteReference(tableReference, scope); ok {
 			if !scope.Rules().Identifiers.Equal(alias, tableReference.Name) {
-				scope.AddCTE(alias, cte.columns)
+				scope.AddCTE(alias, cte.columns).columnsReason = cte.columnsReason
 			}
-			scope.AddCTEAsTable(alias, cte.columns, ast.JoinInner)
+			scope.AddCTEAsTable(alias, cte, ast.JoinInner)
 			continue
 		}
 		if diagnostic := b.addRelation(tableReference, ast.JoinInner, scope); diagnostic != nil {
@@ -394,8 +434,8 @@ func (b *ScopeBuilder) resolveJoinClauses(
 
 	for _, joinClause := range joinClauses {
 		if cte, alias, ok := cteReference(joinClause.Table, scope); ok {
-			scope.AddCTE(alias, cte.columns)
-			scope.AddCTEAsTable(alias, cte.columns, joinClause.Kind)
+			scope.AddCTE(alias, cte.columns).columnsReason = cte.columnsReason
+			scope.AddCTEAsTable(alias, cte, joinClause.Kind)
 			scope.joinUsing(alias, joinClause.Using)
 			continue
 		}
@@ -439,16 +479,11 @@ func (b *ScopeBuilder) resolveCTEs(
 	return diagnostics
 }
 
-// resolveSingleCTE resolves one CTE definition by building a child scope, resolving its
-// body the way any nested query is resolved, naming its columns from the CTE's column
-// list, and registering it.
+// resolveSingleCTE resolves and registers one CTE with its declared column names.
 //
-// The child scope sees the CTEs of every enclosing WITH clause, including those declared
-// before this one, but none of the enclosing query's relations. A recursive CTE is
-// registered with the columns its anchor gives before its recursive member is resolved,
-// and its member is resolved again over the columns as they now stand until their
-// nullability settles, so a column that becomes NULL only after several rounds of
-// recursion, as one fed from another nullable column does, is nullable.
+// The body sees enclosing CTEs and earlier siblings. Outer query relations are out of
+// scope. Recursive resolution starts with anchor columns and propagates nullability, and
+// types where the dialect widens them, until they stabilise.
 //
 // Takes cteDefinition (*ast.RawCTEDefinition) which holds the parsed CTE definition to
 // resolve.
@@ -463,9 +498,10 @@ func (b *ScopeBuilder) resolveSingleCTE(
 ) []*Error {
 	cteScope := scope.CreateChildScope(ScopeKindCTE)
 	cteScope.groupingWithheld = cteDefinition.Query == nil
-	body := cteBody(cteDefinition)
+	body := b.TypeResolver.cteAnalysis(cteDefinition)
 
 	cteColumns, diagnostics := b.resolveNestedProjection(ctx, body, cteScope)
+	columnsReason := cteScope.projectedColumnReason(body.OutputColumns)
 	scoped := outputColumnsToScoped(cteColumns)
 	if problem := b.nameColumnsChecked(scoped, cteDefinition.ColumnNames, relationKindCTE, cteDefinition.Name); problem != nil {
 		diagnostics = append(diagnostics, problem)
@@ -476,38 +512,54 @@ func (b *ScopeBuilder) resolveSingleCTE(
 
 	if !cteDefinition.IsRecursive || len(body.CompoundBranches) == 0 {
 		diagnostics = append(diagnostics, b.resolveNestedBranches(ctx, body, cteColumns, cteScope, "")...)
-		scope.AddCTE(cteDefinition.Name, outputColumnsToScoped(cteColumns))
+		scope.AddCTE(cteDefinition.Name, outputColumnsToScoped(cteColumns)).columnsReason = columnsReason
 		return diagnostics
 	}
 
-	scope.AddCTE(cteDefinition.Name, scoped)
+	scope.AddCTE(cteDefinition.Name, scoped).columnsReason = columnsReason
 	diagnostics = append(diagnostics, b.resolveNestedBranches(ctx, body, cteColumns, cteScope, cteDefinition.Name)...)
-	for range cteColumns {
-		before := nullability(cteColumns)
-		scope.AddCTE(cteDefinition.Name, outputColumnsToScoped(cteColumns))
+	for range max(len(cteColumns), b.TypeResolver.recursiveTypeSteps) {
+		before := outputColumnsToScoped(cteColumns)
+		scope.AddCTE(cteDefinition.Name, before).columnsReason = columnsReason
 
 		_ = b.resolveNestedBranches(ctx, body, cteColumns, cteScope, cteDefinition.Name)
-		if slices.Equal(before, nullability(cteColumns)) || ctx.Err() != nil {
+		settled := recursiveColumnsSettled(before, cteColumns)
+		if settled || ctx.Err() != nil {
 			break
 		}
 	}
 
-	scope.AddCTE(cteDefinition.Name, outputColumnsToScoped(cteColumns))
+	scope.AddCTE(cteDefinition.Name, outputColumnsToScoped(cteColumns)).columnsReason = columnsReason
 
 	return diagnostics
 }
 
-// nullability lists whether each column may be NULL.
+// promotesFrom reports whether a branch participates in type widening under the dialect's
+// recursive CTE rules.
 //
-// Takes columns ([]sqlmodel.OutputColumn) which are the columns.
+// Takes recursiveMember (bool) which is true for a recursive CTE's recursive member.
 //
-// Returns []bool which holds each column's nullability.
-func nullability(columns []sqlmodel.OutputColumn) []bool {
-	result := make([]bool, len(columns))
-	for index := range columns {
-		result[index] = columns[index].Nullable
+// Returns bool which is true when the branch widens the types.
+func (b *ScopeBuilder) promotesFrom(recursiveMember bool) bool {
+	return !recursiveMember || b.TypeResolver.recursiveTypeSteps > 0
+}
+
+// recursiveColumnsSettled reports whether another recursive member can change the
+// columns' types, nullability or origins.
+//
+// Takes before ([]ast.ScopedColumn) which holds the columns the member read.
+// Takes after ([]sqlmodel.OutputColumn) which holds the merged columns of that round.
+//
+// Returns bool which is true when every column has settled.
+func recursiveColumnsSettled(before []ast.ScopedColumn, after []sqlmodel.OutputColumn) bool {
+	for index := range before {
+		old, next := &before[index], &after[index]
+		if old.Nullable != next.Nullable || old.Origin != next.Origin ||
+			old.SQLType.Category != next.SQLType.Category || old.SQLType.EngineName != next.SQLType.EngineName {
+			return false
+		}
 	}
-	return result
+	return true
 }
 
 // resolveTableValuedFunctions resolves table-valued function references and adds them to
@@ -576,37 +628,30 @@ func (b *ScopeBuilder) resolveRawDerivedTables(
 			diagnostics = append(diagnostics, problem)
 		}
 		scope.AddDerivedTable(DerivedTableReference{
-			Alias:    rawDerived.Alias,
-			Columns:  columns,
-			JoinKind: rawDerived.JoinKind,
-			Source:   DerivedSourceSubquery,
-			Using:    rawDerived.Using,
-		})
+			FunctionResultType: nil,
+			Alias:              rawDerived.Alias,
+			Columns:            columns,
+			JoinKind:           b.derivedJoinKind(ctx, &rawDerived, innerScope),
+			Source:             DerivedSourceSubquery,
+			Using:              rawDerived.Using,
+		}).columnsReason = innerScope.projectedColumnReason(rawDerived.InnerQuery.OutputColumns)
 	}
 
 	return diagnostics
 }
 
-// addRawTablesToScope registers the FROM, JOIN, FROM-clause derived-table, and
-// table-valued-function relations of an inner subquery into the given scope, silently.
+// addRawTablesToScope registers the available base tables, views, derived tables and
+// function results of a subquery without reporting missing relations.
 //
-// A relation may be a base table or a view; a view is folded into a synthetic table
-// carrying its resolved columns (see resolveTableReference) so a subquery whose FROM or
-// JOIN names a view still has that view's columns and alias in scope. A FROM-clause
-// derived table (a parenthesised SELECT, including an unaliased ROW_NUMBER() OVER table)
-// has its projected columns resolved against its own inner scope and registered, so a
-// column or parameter in an EXISTS, scalar, derived, or predicate subquery whose FROM is
-// itself a derived table resolves against those projected columns.
+// Registration stops on cancellation. Derived tables beyond MaxExpressionResolveDepth are
+// skipped and the depth limit is recorded.
 //
 // Takes raw (*ast.RawQueryAnalysis) which holds the subquery's table references.
-// Takes scope (*ScopeChain) which holds the scope chain to populate; its depth, which
-// continues the depth of the query the subquery is nested in, bounds the derived tables
-// and CTEs it holds in turn by MaxExpressionResolveDepth.
-//
-// Nothing more is registered once the context is done. Derived tables nested past the
-// limit are not registered, and the limit is recorded for TypeResolver.TakeDepthLimits.
+// Takes scope (*ScopeChain) which receives relations and supplies the subquery's nesting
+// depth.
 func (b *ScopeBuilder) addRawTablesToScope(ctx context.Context, raw *ast.RawQueryAnalysis, scope *ScopeChain) {
 	b.addRawCTEsToScope(ctx, raw.CTEDefinitions, scope)
+	scope.windowFrames = raw.NamedWindowFrames
 	scope.SetFromOrder(raw.FromOrder)
 	b.addSilentRelations(raw.FromTables, raw.JoinClauses, scope)
 
@@ -630,9 +675,8 @@ func (b *ScopeBuilder) addRawTablesToScope(ctx context.Context, raw *ast.RawQuer
 //
 // Takes cteDefinitions ([]ast.RawCTEDefinition) which holds the parsed CTE definitions of
 // the subquery.
-// Takes scope (*ScopeChain) which receives the resolved CTEs; past
-// MaxExpressionResolveDepth levels of nesting no CTE is registered and the limit is
-// recorded for TypeResolver.TakeDepthLimits.
+// Takes scope (*ScopeChain) which receives the CTEs within MaxExpressionResolveDepth.
+// Exceeding the limit skips registration and records a depth warning.
 func (b *ScopeBuilder) addRawCTEsToScope(
 	ctx context.Context,
 	cteDefinitions []ast.RawCTEDefinition,
@@ -680,16 +724,24 @@ func (b *ScopeBuilder) addSingleCTEToScope(
 ) {
 	innerScope := NewScopeChain(ScopeKindCTE, scope)
 	body := cteBody(cteDefinition)
+	if len(body.CompoundBranches) > 0 {
+		quiet := *b
+		quiet.TypeResolver = b.TypeResolver.quiet()
+		_ = quiet.resolveSingleCTE(ctx, cteDefinition, scope)
+		return
+	}
 	b.addRawTablesToScope(ctx, body, innerScope)
-	columns := b.resolveSilentColumns(ctx, body.OutputColumns, innerScope)
+	columns := b.resolveSilentColumns(ctx, body, innerScope)
 	_ = nameColumns(columns, cteDefinition.ColumnNames, relationKindCTE, cteDefinition.Name)
-	scope.AddCTE(cteDefinition.Name, columns)
+	scope.AddCTE(cteDefinition.Name, columns).columnsReason = innerScope.projectedColumnReason(body.OutputColumns)
 }
 
 // addSilentRelations registers FROM and JOIN references in scope without reporting
-// anything: a reference naming a CTE registered directly in scope becomes that CTE under
-// its alias, and any other reference that resolves against the catalogue is added as a
-// table. References that resolve to neither are skipped.
+// anything.
+//
+// A reference naming a CTE registered directly in scope becomes that CTE under its alias,
+// and any other reference that resolves against the catalogue is added as a table.
+// References that resolve to neither are skipped.
 //
 // Takes fromTables ([]ast.TableReference) which holds the FROM references.
 // Takes joinClauses ([]ast.JoinClause) which holds the JOIN clauses.
@@ -716,7 +768,7 @@ func (b *ScopeBuilder) addSilentRelations(
 // Takes scope (*ScopeChain) which receives the relation.
 func (b *ScopeBuilder) addSilentRelation(reference ast.TableReference, joinKind ast.JoinKind, scope *ScopeChain) {
 	if cte, alias, ok := cteReference(reference, scope); ok {
-		scope.AddCTEAsTable(alias, cte.columns, joinKind)
+		scope.AddCTEAsTable(alias, cte, joinKind)
 		return
 	}
 	_ = b.addRelation(reference, joinKind, scope)
@@ -743,47 +795,49 @@ func (b *ScopeBuilder) addRawDerivedTableToScope(
 	innerScope := NewScopeChain(ScopeKindSubquery, scope)
 	b.addRawTablesToScope(ctx, rawDerived.InnerQuery, innerScope)
 
-	columns := b.resolveSilentColumns(ctx, rawDerived.InnerQuery.OutputColumns, innerScope)
+	columns := b.resolveSilentColumns(ctx, rawDerived.InnerQuery, innerScope)
 	_ = nameColumns(columns, rawDerived.ColumnNames, relationKindDerived, rawDerived.Alias)
 	scope.AddDerivedTable(DerivedTableReference{
-		Alias:    rawDerived.Alias,
-		Columns:  columns,
-		JoinKind: rawDerived.JoinKind,
-		Source:   DerivedSourceSubquery,
-		Using:    rawDerived.Using,
-	})
+		FunctionResultType: nil,
+		Alias:              rawDerived.Alias,
+		Columns:            columns,
+		JoinKind:           b.derivedJoinKind(ctx, rawDerived, innerScope),
+		Source:             DerivedSourceSubquery,
+		Using:              rawDerived.Using,
+	}).columnsReason = innerScope.projectedColumnReason(rawDerived.InnerQuery.OutputColumns)
+}
+
+// derivedJoinKind removes right-side null extension for a LEFT JOIN ON TRUE whose
+// subquery guarantees one row.
+//
+// The subquery's output columns retain their own nullability.
+//
+// Takes derived (*ast.RawDerivedTableReference) which carries this join's predicate.
+// Takes innerScope (*ScopeChain) which holds the subquery's resolved relations.
+//
+// Returns ast.JoinKind which describes the join's effect on its columns.
+func (b *ScopeBuilder) derivedJoinKind(ctx context.Context, derived *ast.RawDerivedTableReference, innerScope *ScopeChain) ast.JoinKind {
+	kind := derived.JoinKind
+	if kind == ast.JoinLeft && derived.JoinOnTrue && b.TypeResolver.givesOneRow(ctx, derived.InnerQuery, innerScope) {
+		kind.Nullable &^= ast.JoinSideRight
+	}
+	return kind
 }
 
 // resolveSilentColumns types a projection against scope without reporting anything. A
 // column that fails to resolve keeps its place as a nullable column of unknown type, so
 // the relation still has every column the SQL projects.
 //
-// Takes rawColumns ([]ast.RawOutputColumn) which holds the projection to type.
+// Takes raw (*ast.RawQueryAnalysis) which holds the projection and its compound branches.
 // Takes scope (*ScopeChain) which provides the relations the projection reads.
 //
 // Returns []ast.ScopedColumn which holds the columns, or nil when there are none.
-func (b *ScopeBuilder) resolveSilentColumns(ctx context.Context, rawColumns []ast.RawOutputColumn, scope *ScopeChain) []ast.ScopedColumn {
-	var dataModifying bool
-	var columns []ast.ScopedColumn
-	enclosingNotices := b.TypeResolver.notices
-	defer func() { b.TypeResolver.notices = enclosingNotices }()
-	for columnIndex := range rawColumns {
-		if ctx.Err() != nil {
-			return columns
-		}
-		resolvedColumns, _, err := b.TypeResolver.resolveSingleOutputColumn(ctx, rawColumns[columnIndex], scope, &dataModifying)
-		if err != nil {
-			return columns
-		}
-		for resolvedIndex := range resolvedColumns {
-			columns = append(columns, ast.ScopedColumn{
-				Name:     resolvedColumns[resolvedIndex].Name,
-				SQLType:  resolvedColumns[resolvedIndex].SQLType,
-				Nullable: resolvedColumns[resolvedIndex].Nullable,
-			})
-		}
-	}
-	return columns
+func (b *ScopeBuilder) resolveSilentColumns(ctx context.Context, raw *ast.RawQueryAnalysis, scope *ScopeChain) []ast.ScopedColumn {
+	quiet := *b
+	quiet.TypeResolver = b.TypeResolver.quiet()
+	columns, _, _ := quiet.TypeResolver.ResolveOutputColumns(ctx, raw.OutputColumns, scope)
+	_ = quiet.resolveNestedBranches(ctx, raw, columns, scope, "")
+	return outputColumnsToScoped(columns)
 }
 
 // addRawTableValuedFunctionsToScope registers an inner subquery's FROM-clause
@@ -793,10 +847,10 @@ func (b *ScopeBuilder) resolveSilentColumns(ctx context.Context, rawColumns []as
 // column or parameter inside an EXISTS, scalar, derived, or predicate subquery that
 // references the function's alias resolves against the function's columns.
 //
-// The silent path drops the diagnostics addTableValuedFunction reports: a function whose
+// The silent path drops the diagnostics addTableValuedFunction reports. A function whose
 // columns cannot be resolved is skipped (as an unresolvable FROM relation is), and the
 // alias-count-mismatch warning is discarded. The top-level resolveTableValuedFunctions
-// owns table-valued function diagnostics; an unknown subquery function still surfaces
+// owns table-valued function diagnostics, and an unknown subquery function still surfaces
 // downstream as its alias reference failing to resolve.
 //
 // Takes tableValuedFunctions ([]ast.RawTableValuedFunctionReference) which holds the
@@ -837,35 +891,63 @@ func (b *ScopeBuilder) addTableValuedFunction(
 	reference ast.RawTableValuedFunctionReference,
 	scope *ScopeChain,
 ) (*Error, error) {
-	columns, columnDiagnostic, err := resolveTableValuedFunctionColumns(ctx, b.engine, b.catalogue, reference,
-		callTypers{arguments: b.argumentTyper(scope), scalarCall: b.scalarCallTyper(scope)})
+	result, columnDiagnostic, err := resolveTableValuedFunctionColumns(ctx, b.engine, &b.capabilities, b.catalogue, reference,
+		b.tableCallTypers(scope))
 	if err != nil {
 		return nil, err
 	}
-	if columns == nil && columnDiagnostic != nil {
+	if result.Columns == nil && columnDiagnostic != nil {
 		return columnDiagnostic, nil
 	}
-	if columns == nil {
-		return newError(diag.CodeUnknownTable, "unknown table-valued function %q", reference.FunctionName), nil
+	if result.Columns == nil {
+		return unknownTableFunction(reference.FunctionName), nil
 	}
-	if len(columns) == 0 {
-		columns = scope.takeDeclaredColumns()
+	var columnsReason diag.ResolutionReason
+	if len(result.Columns) == 0 {
+		columnsReason = diag.ReasonOpaque
+		result.Columns = scope.takeDeclaredColumns()
 	}
 	scope.AddDerivedTable(DerivedTableReference{
-		Alias:    reference.Alias,
-		Columns:  columns,
-		Source:   DerivedSourceTableFunction,
-		JoinKind: reference.JoinKind,
-		Using:    nil,
-	})
+		Alias:              reference.Alias,
+		Columns:            result.Columns,
+		FunctionResultType: result.RowType,
+		Source:             DerivedSourceTableFunction,
+		JoinKind:           reference.JoinKind,
+		Using:              nil,
+	}).columnsReason = columnsReason
 	return columnDiagnostic, nil
+}
+
+// tableCallTypers binds the FROM call's argument and overload resolution to the scope
+// visible from its position, including earlier relations for lateral calls.
+//
+// Takes scope (*ScopeChain) which supplies the argument bindings.
+//
+// Returns callTypers which types builtins, catalogue overloads and scalar calls.
+func (b *ScopeBuilder) tableCallTypers(scope *ScopeChain) callTypers {
+	typers := callTypers{recordTypes: 0, arguments: b.argumentTyper(scope), scalarCall: b.scalarCallTyper(scope), selectOverload: nil}
+	if b.TypeResolver != nil {
+		typers.recordTypes = b.TypeResolver.recordTypes
+		typers.selectOverload = func(ctx context.Context, call tableFunctionCall) *sqlmodel.Function {
+			resolver := b.TypeResolver.quiet()
+			schema, name := splitFunctionName(call.functionName)
+			candidates := resolver.functionResolver.visibleCandidates(name, schema)
+			typed := resolver.resolveCallArguments(ctx, call.arguments, scope, new(false))
+			selected, ambiguous := resolver.functionResolver.findBestCandidate(candidates, typed)
+			if ambiguous {
+				return nil
+			}
+			return selected
+		}
+	}
+	return typers
 }
 
 // argumentTyper returns the argumentTyper for the calls of a FROM clause, which types
 // each argument in the scope the clause's earlier relations are registered in, so an
 // argument may read a column of one, as a LATERAL call does.
 //
-// A problem typing an argument leaves its type unknown and is not reported here; the
+// A problem typing an argument leaves its type unknown and is not reported here. The
 // notices of the expression being typed when the FROM clause is built are kept.
 //
 // Takes scope (*ScopeChain) which holds the relations registered so far.
@@ -876,12 +958,11 @@ func (b *ScopeBuilder) argumentTyper(scope *ScopeChain) argumentTyper {
 		if b.TypeResolver == nil {
 			return nil
 		}
-		enclosing := b.TypeResolver.notices
-		defer func() { b.TypeResolver.notices = enclosing }()
+		typing := b.TypeResolver.quiet()
 		types := make([]sqlmodel.SQLType, len(arguments))
 		dataModifying := new(false)
 		for index, argument := range arguments {
-			argumentType, _, err := b.TypeResolver.resolveExpressionType(ctx, argument, scope, dataModifying)
+			argumentType, _, err := typing.resolveExpressionType(ctx, argument, scope, dataModifying)
 			if err != nil {
 				argumentType = sqlmodel.NewSQLType(sqlmodel.TypeCategoryUnknown, "")
 			}
@@ -895,22 +976,20 @@ func (b *ScopeBuilder) argumentTyper(scope *ScopeChain) argumentTyper {
 // a call of a function returning one value in the scope the clause's earlier relations
 // are registered in, as a LATERAL call is typed.
 //
-// A problem typing the call leaves it untyped and is not reported here; a panic the
-// dialect's resolver recovered and an interruption that stopped it are returned for the
-// FROM item to report or stop on. The notices of the expression being typed when the FROM
+// A typing problem leaves the call untyped. A recovered dialect panic or interruption is
+// returned to the FROM item. The notices of the expression being typed when the FROM
 // clause is built are kept.
 //
 // Takes scope (*ScopeChain) which holds the relations registered so far.
 //
-// Returns scalarCallTyper which types the calls.
+// Returns scalarCallTyper which types the calls, or nil when the dialect takes no scalar
+// call in FROM, as Info.ScalarFunctionsInFrom says, or there is no type resolver.
 func (b *ScopeBuilder) scalarCallTyper(scope *ScopeChain) scalarCallTyper {
+	if b.TypeResolver == nil || !b.TypeResolver.scalarFunctionsInFrom {
+		return nil
+	}
 	return func(ctx context.Context, functionName string, arguments []ast.Expression) (ast.ScopedColumn, bool, error) {
-		if b.TypeResolver == nil {
-			return ast.ScopedColumn{}, false, nil
-		}
-		enclosing := b.TypeResolver.notices
-		defer func() { b.TypeResolver.notices = enclosing }()
-		return b.TypeResolver.resolveScalarCallColumn(ctx, functionName, arguments, scope)
+		return b.TypeResolver.quiet().resolveScalarCallColumn(ctx, functionName, arguments, scope)
 	}
 }
 
@@ -930,10 +1009,11 @@ func (b *ScopeBuilder) addRelation(
 ) *Error {
 	catalogueTable, resolveError := b.resolveTableReference(reference)
 	if errors.Is(resolveError, errBrokenView) {
-		return newError(diag.CodeUnknownTable, "%s", resolveError.Error()).withSeverity(diag.SeverityError)
+		return newError(diag.CodeUnknownTable, "%s", resolveError.Error()).unresolved(diag.SubjectRelation, reference.Name, diag.ReasonInvalid).
+			withSeverity(diag.SeverityError)
 	}
 	if resolveError != nil {
-		return newError(diag.CodeUnknownTable, "%s", resolveError.Error())
+		return newError(diag.CodeUnknownTable, "%s", resolveError.Error()).unresolved(diag.SubjectRelation, reference.Name, diag.ReasonUnknown)
 	}
 	scope.AddTable(reference, joinKind, catalogueTable)
 	return nil
@@ -943,7 +1023,7 @@ func (b *ScopeBuilder) addRelation(
 // reference.
 //
 // A view is folded into a synthetic table carrying the view's resolved columns, so the
-// view's columns and alias enter the scope like a base table's; a sequence the engine
+// view's columns and alias enter the scope like a base table's. A sequence the engine
 // lets a query read is folded in the same way with the columns the dialect gave it.
 //
 // Takes reference (ast.TableReference) which specifies the schema, name, and alias of the
@@ -951,7 +1031,7 @@ func (b *ScopeBuilder) addRelation(
 //
 // Returns *sqlmodel.Table which holds the matched catalogue table or view.
 // Returns error when the reference names a schema the catalogue does not hold, or the
-// table cannot be found; an unqualified reference always names the table, since the
+// table cannot be found. An unqualified reference always names the table, since the
 // reader did not name a schema.
 func (b *ScopeBuilder) resolveTableReference(
 	reference ast.TableReference,
@@ -972,6 +1052,7 @@ func (b *ScopeBuilder) resolveTableReference(
 			Name:              view.Name,
 			Schema:            view.Schema,
 			Columns:           view.Columns,
+			ColumnsReason:     view.ColumnsReason,
 			Comment:           "",
 			VirtualModuleName: "",
 			PrimaryKey:        nil,
@@ -989,6 +1070,7 @@ func (b *ScopeBuilder) resolveTableReference(
 			Name:              sequence.Name,
 			Schema:            sequence.Schema,
 			Columns:           sequence.Columns,
+			ColumnsReason:     "",
 			Comment:           "",
 			VirtualModuleName: "",
 			PrimaryKey:        nil,
@@ -1012,18 +1094,19 @@ func (b *ScopeBuilder) resolveTableReference(
 	}
 }
 
-// subqueryScopeBuilder returns a scope builder for the resolver's silent inner-subquery
-// scopes. The builder shares the resolver's catalogue; its engine is the resolver's
-// engine when that implements dialect.DialectPort, and nil otherwise so table-valued
-// functions in inner subqueries are skipped.
+// ScopeBuilder creates a scope builder that shares this resolver's catalogue.
 //
-// Returns *ScopeBuilder which types projections through this resolver.
-func (r *TypeResolver) subqueryScopeBuilder() *ScopeBuilder {
-	builder := NewScopeBuilder(nil, r.catalogue, r)
-	if engine, ok := r.engine.(dialect.DialectPort); ok {
-		builder.engine = engine
+// Without a dialect, inner subqueries skip table-valued functions.
+//
+// Returns *ScopeBuilder which registers query relations and types projections through
+// this resolver.
+func (r *TypeResolver) ScopeBuilder() *ScopeBuilder {
+	return &ScopeBuilder{
+		engine:       r.capabilities.Dialect,
+		capabilities: r.capabilities,
+		catalogue:    r.catalogue,
+		TypeResolver: r,
 	}
-	return builder
 }
 
 // readsRelation reports whether a query's FROM clause names a relation, as the recursive
@@ -1049,8 +1132,8 @@ func readsRelation(raw *ast.RawQueryAnalysis, name string, scope *ScopeChain) bo
 	return false
 }
 
-// relationAlias returns the name a FROM or JOIN reference is visible under: its alias, or
-// its name when it has none.
+// relationAlias returns the name a FROM or JOIN reference is visible under, its alias or,
+// when it has none, its name.
 //
 // Takes reference (ast.TableReference) which names the relation and its alias.
 //
@@ -1062,9 +1145,9 @@ func relationAlias(reference ast.TableReference) string {
 	return reference.Name
 }
 
-// cteBody returns the query a CTE's body is: the dialect's analysis of it, or, for a
-// dialect that records none, a query made of the definition's own relations, select list
-// and compound branches.
+// cteBody returns the query a CTE's body is. That is the dialect's analysis of it, or,
+// for a dialect that records none, a query made of the definition's own relations, select
+// list and compound branches.
 //
 // Takes cteDefinition (*ast.RawCTEDefinition) which holds the CTE.
 //
@@ -1084,7 +1167,7 @@ func cteBody(cteDefinition *ast.RawCTEDefinition) *ast.RawQueryAnalysis {
 }
 
 // nameColumns renames a relation's columns from the column list a CTE or a derived table
-// writes for it, in order: a shorter list renames the leading columns and the rest keep
+// writes for it, in order. A shorter list renames the leading columns and the rest keep
 // their names.
 //
 // Takes columns ([]ast.ScopedColumn) which holds the relation's columns, renamed in
@@ -1155,7 +1238,7 @@ func quotedNames(names []string) string {
 
 // cteReference reports whether reference names a CTE visible from lookupScope, one
 // registered in it or in an enclosing scope, returning that CTE and the alias it is
-// visible under: the reference's alias, or its name when it has none.
+// visible under, the reference's alias or, when it has none, its name.
 //
 // Takes reference (ast.TableReference) which names the relation and its alias.
 // Takes lookupScope (*ScopeChain) which is the scope the reference is made in.
@@ -1164,6 +1247,9 @@ func quotedNames(names []string) string {
 // Returns string which is the alias the CTE is visible under.
 // Returns bool which is true when the reference names a CTE.
 func cteReference(reference ast.TableReference, lookupScope *ScopeChain) (*ResolvedCTE, string, bool) {
+	if reference.Schema != "" {
+		return nil, "", false
+	}
 	cte, exists := lookupScope.visibleCTE(reference.Name)
 	if !exists {
 		return nil, "", false
@@ -1187,6 +1273,7 @@ func outputColumnsToScoped(columns []sqlmodel.OutputColumn) []ast.ScopedColumn {
 	scoped := make([]ast.ScopedColumn, len(columns))
 	for index := range columns {
 		scoped[index] = ast.ScopedColumn{
+			Origin:   columns[index].Origin,
 			Name:     columns[index].Name,
 			SQLType:  columns[index].SQLType,
 			Nullable: columns[index].Nullable,

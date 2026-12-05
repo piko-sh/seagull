@@ -37,7 +37,7 @@ type packagePlanner struct {
 	// scope holds the package-level names and import qualifiers.
 	scope *nameScope
 
-	// body holds the names a method body declares: the emitter's locals and receiver.
+	// body holds the names a method body declares, the emitter's locals and receiver.
 	body *nameScope
 
 	// methods holds the names of the Queries method set.
@@ -114,12 +114,13 @@ func (p *packagePlanner) planQueries(queries []*sqlmodel.AnalysedQuery, rows map
 		positions[query] = index
 	}
 	p.naming.Queries = make([]emit.QueryNaming, len(p.request.Queries))
+	locals := newNameScopeWithCapacity(len(p.scope.taken)+len(p.reservation.Locals), p.reservation.Locals...)
+	maps.Copy(locals.taken, p.scope.taken)
 	reserved := reservedNames{
 		PackageLevel: p.scope,
 		Methods:      p.methods,
 		Receiver:     p.reservation.Receiver,
-		Locals:       newNameScope(slices.Concat(p.reservation.Locals, p.scope.names())...),
-		Imports:      slices.Sorted(maps.Values(p.naming.Imports)),
+		Locals:       locals,
 	}
 	for _, query := range queries {
 		naming, err := planQuery(query, reserved, p.style, rows[query])
@@ -139,28 +140,28 @@ func (p *packagePlanner) planQueries(queries []*sqlmodel.AnalysedQuery, rows map
 // PlanPackage assigns names to a generated package while avoiding collisions.
 //
 // The pipeline supplies the resulting plan in emit.Request.Naming. Callers building
-// requests directly can use the function to supply a plan; the built-in emitters plan a
-// request that has none. Conflicting names receive numeric suffixes in a stable order.
+// requests directly can use the function to supply a plan, and the built-in emitters plan
+// a request that has none. Conflicting names receive numeric suffixes in a stable order.
 //
 // Takes request (*emit.Request) which carries the package's queries, catalogue, type
 // mapping and style. PlanPackage does not change it.
 // Takes reservation (emit.Reservation) which holds the names the emitter reserves.
 // Takes style (NameStyle) which holds the style's naming choices.
 //
-// Returns emit.Naming which is the plan: the same for the same request and reservation
+// Returns emit.Naming which is the plan, the same for the same request and reservation
 // whatever the order of the queries, with a QueryNaming for every query, which is zero
 // for a query whose names cannot be planned.
-// Returns []emit.Problem which holds the names that cannot be planned: a query name that
-// cannot become an exported identifier, reported for the query under the query-name code;
-// a query whose rows do not fit the table's model or the shared row type its model: or
-// row: keyword names, or whose row type is named like something the package already
-// declares, reported for the query under the row-type code; or a query-names file or
-// function, or an interface name, that the emitter already writes, reported for the
+// Returns []emit.Problem which holds the names that cannot be planned. A query name that
+// cannot become an exported identifier is reported for the query under the query-name
+// code. A query whose rows do not fit the table's model or the shared row type its
+// `model:` or `row:` keyword names, or whose row type is named like something the package
+// already declares, is reported for the query under the row-type code. A query-names file
+// or function, or an interface name, that the emitter already writes is reported for the
 // request.
 func PlanPackage(request *emit.Request, reservation emit.Reservation, style NameStyle) (emit.Naming, []emit.Problem) {
 	planner := &packagePlanner{
 		request:     request,
-		scope:       newNameScope(),
+		scope:       newNameScopeWithCapacity(len(reservation.Imports) + len(reservation.Declarations)),
 		body:        newNameScope(reservation.Locals...),
 		methods:     newNameScope(reservation.Methods...),
 		files:       newFileScope(reservation.Files...),
@@ -195,8 +196,8 @@ func PlanPackage(request *emit.Request, reservation emit.Reservation, style Name
 	return planner.naming, planner.problems
 }
 
-// planningOrder returns a request's queries in the order their names are planned: by
-// source file, then name, then their order in the request.
+// planningOrder returns a request's queries in the order their names are planned, which
+// is by source file, then name, then their order in the request.
 //
 // Takes queries ([]*sqlmodel.AnalysedQuery) which are the request's queries.
 //

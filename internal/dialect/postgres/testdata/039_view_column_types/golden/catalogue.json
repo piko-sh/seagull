@@ -96,6 +96,13 @@
                 "Category": "integer",
                 "EngineName": "int4",
                 "Width": 32
+              },
+              "Source": {
+                "Column": "id",
+                "Table": {
+                  "Name": "users",
+                  "Schema": "public"
+                }
               }
             },
             {
@@ -108,6 +115,13 @@
               "SQLType": {
                 "Category": "text",
                 "EngineName": "text"
+              },
+              "Source": {
+                "Column": "name",
+                "Table": {
+                  "Name": "users",
+                  "Schema": "public"
+                }
               }
             },
             {
@@ -121,6 +135,13 @@
               "SQLType": {
                 "Category": "text",
                 "EngineName": "text"
+              },
+              "Source": {
+                "Column": "email",
+                "Table": {
+                  "Name": "users",
+                  "Schema": "public"
+                }
               }
             }
           ],

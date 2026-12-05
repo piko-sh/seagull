@@ -1,0 +1,13 @@
+[
+  {
+    "Code": "Q004",
+    "Column": 12,
+    "EndColumn": 27,
+    "EndLine": 2,
+    "Filename": "untuple.sql",
+    "Line": 2,
+    "Message": "untuple spreads a tuple, and its argument is a Int64",
+    "Origin": "query",
+    "Severity": "error"
+  }
+]

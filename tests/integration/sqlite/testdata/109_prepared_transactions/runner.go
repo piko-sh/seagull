@@ -144,7 +144,7 @@ func run() error {
 	conn.SetMaxOpenConns(1)
 
 	ctx := context.Background()
-	if _, err := conn.ExecContext(ctx, `CREATE TABLE items (id INTEGER PRIMARY KEY, name TEXT NOT NULL, qty INTEGER NOT NULL)`); err != nil {
+	if err := applyCaseMigrations(ctx, conn); err != nil {
 		return err
 	}
 

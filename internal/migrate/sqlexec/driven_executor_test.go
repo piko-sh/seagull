@@ -196,7 +196,7 @@ func TestExecutorsStopWhenTheTableLocksTransactionHasEnded(t *testing.T) {
 				require.Empty(t, memory.checkedSessions())
 				return
 			}
-			require.Equal(t, []int64{lockSession}, memory.checkedSessions(), "the check must run in the lock's own transaction")
+			require.Equal(t, []int64{lockSession, lockSession}, memory.checkedSessions(), "table setup and execution both check the lock transaction")
 		})
 	}
 }
@@ -218,6 +218,28 @@ func TestSeedExecutorStopsWhenTheTableLocksTransactionHasEnded(t *testing.T) {
 	require.ErrorIs(t, err, ErrLockLost)
 	require.ErrorContains(t, err, "before seed 3 (rows)")
 	require.NotContains(t, memory.executed(), "INSERT INTO rows VALUES (1);")
+}
+
+func TestSeedExecutorKeepsTheSeedHistoryWhenTheTableLocksTransactionHasEnded(t *testing.T) {
+	t.Parallel()
+
+	memory := newMemoryDatabase()
+	database := memory.open()
+	t.Cleanup(func() { _ = database.Close() })
+	executor, err := NewSeedExecutor(database, PostgresPgBouncer())
+	require.NoError(t, err)
+	require.NoError(t, executor.AcquireSeedLock(t.Context()))
+	t.Cleanup(func() { _ = executor.ReleaseSeedLock(t.Context()) })
+	before := len(memory.executed())
+	memory.loseLock()
+
+	err = executor.ClearSeedHistory(t.Context())
+
+	require.ErrorIs(t, err, ErrLockLost)
+	require.ErrorContains(t, err, "before clearing seed history")
+	for _, statement := range memory.executed()[before:] {
+		require.NotContains(t, statement, "DELETE")
+	}
 }
 
 func TestExecutorConstructorsRejectOptionsTheyCannotUse(t *testing.T) {
@@ -269,6 +291,7 @@ func TestCustomSpecsTakeEveryMigrationPath(t *testing.T) {
 		existingRow      bool
 		wantRow          bool
 		wantProgress     bool
+		wantRollingBack  bool
 	}{
 		{
 			name:       "an append-only up records one completed row",
@@ -294,26 +317,25 @@ func TestCustomSpecsTakeEveryMigrationPath(t *testing.T) {
 			wantStatements: []string{"STMT_0 a", "STMT_1 b", "STMT_2 c"},
 		},
 		{
-			name:      "a non-transactional down that fails part-way keeps the row",
+			name:      "a non-transactional down that fails part-way keeps the row marked rolling back",
 			direction: migrate.MigrationDirectionDown, existingRow: true,
 			failOn:         map[string]error{"STMT_1 b": errStatementFailed},
 			wantErrors:     []error{errStatementFailed},
 			wantMessage:    "executing SQL: statement 2/3 of migration 1",
-			wantStatements: []string{"STMT_0 a", "STMT_1 b"}, wantRow: true,
+			wantStatements: []string{"STMT_0 a", "STMT_1 b"}, wantRow: true, wantRollingBack: true,
 		},
 		{
-			name:             "a down without a transaction on transactional DDL removes the row in one",
+			name:             "a down without a transaction on transactional DDL removes the row",
 			transactionalDDL: true, direction: migrate.MigrationDirectionDown, existingRow: true,
-			wantStatements: []string{"STMT_0 a", "STMT_1 b", "STMT_2 c"}, wantTransactions: 1,
+			wantStatements: []string{"STMT_0 a", "STMT_1 b", "STMT_2 c"},
 		},
 		{
-			name:             "a failed rollback of a down's history transaction is joined",
+			name:             "a down whose history delete fails keeps the row marked rolling back",
 			transactionalDDL: true, direction: migrate.MigrationDirectionDown, existingRow: true,
 			failOn:         map[string]error{"DELETE FROM sgl_migrations WHERE version = $1": errStatementFailed},
-			failRollback:   errRollbackFailed,
-			wantErrors:     []error{errStatementFailed, errRollbackFailed},
-			wantMessage:    "rolling back down-migration history transaction: rollback failed",
-			wantStatements: []string{"STMT_0 a", "STMT_1 b", "STMT_2 c"}, wantTransactions: 1, wantRow: true,
+			wantErrors:     []error{errStatementFailed},
+			wantMessage:    "deleting migration record",
+			wantStatements: []string{"STMT_0 a", "STMT_1 b", "STMT_2 c"}, wantRow: true, wantRollingBack: true,
 		},
 		{
 			name:             "a failed rollback of a migration's transaction is joined",
@@ -340,7 +362,10 @@ func TestCustomSpecsTakeEveryMigrationPath(t *testing.T) {
 			spec := minimalSpec()
 			spec.TransactionalDDL = testCase.transactionalDDL
 			spec.AppendOnlyHistory = testCase.appendOnly
-			store := newProgressStore()
+			if testCase.appendOnly {
+				spec.CreateProgressTable = func(table string) string { return "CREATE TABLE IF NOT EXISTS " + table + " (version INTEGER)" }
+			}
+			store := newHistoryFake()
 			database := store.open()
 			t.Cleanup(func() { _ = database.Close() })
 			executor, err := NewExecutor(database, Custom(spec))
@@ -374,6 +399,7 @@ func TestCustomSpecsTakeEveryMigrationPath(t *testing.T) {
 				require.False(t, row.dirty)
 				require.Equal(t, testCase.wantProgress, row.lastStatement != nil)
 			}
+			require.Equal(t, testCase.wantRollingBack, row.rollingBack)
 			wroteProgress := slices.ContainsFunc(store.executedStatements(), func(statement string) bool {
 				return strings.HasPrefix(statement, "UPDATE sgl_migrations SET last_statement")
 			})
@@ -387,8 +413,8 @@ func TestNewExecutor_PreservesBackend(t *testing.T) {
 
 	backend := SQLite()
 
-	require.Equal(t, backend.Names(), newExecutor(nil, backend).backend.Names())
-	require.Equal(t, backend.Names(), newSeedExecutor(nil, backend).backend.Names())
+	require.Equal(t, backend.Names(), newExecutor(nil, backend).runs.current().backend.Names())
+	require.Equal(t, backend.Names(), newSeedExecutor(nil, backend).runs.current().backend.Names())
 }
 
 func TestExecutor_FirstStatementFailureThenRetryResumes(t *testing.T) {

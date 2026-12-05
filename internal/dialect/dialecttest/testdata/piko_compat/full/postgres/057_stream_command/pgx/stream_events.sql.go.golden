@@ -9,7 +9,7 @@ import (
 	"piko.sh/piko/wdk/db/dbjson"
 )
 
-const streamevents = `SELECT id, name, payload, created_at FROM events ORDER BY created_at;`
+const streamEvents = `SELECT id, name, payload, created_at FROM events ORDER BY created_at;`
 
 type StreamEventsRow struct {
 	ID        int32       `json:"id"`
@@ -20,7 +20,7 @@ type StreamEventsRow struct {
 
 func (queries *Queries) StreamEvents(ctx context.Context) func(func(StreamEventsRow, error) bool) {
 	return func(yield func(StreamEventsRow, error) bool) {
-		rows, err := queries.db.Query(ctx, streamevents)
+		rows, err := queries.db.Query(ctx, streamEvents)
 		if err != nil {
 			yield(StreamEventsRow{}, err)
 			return

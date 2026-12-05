@@ -34,13 +34,16 @@ func (queries *Queries) ListFinds(ctx context.Context, params ListFindsParams) (
 	if params.PageOffset < 0 {
 		params.PageOffset = 0
 	}
-	rows, err := queries.reader.QueryContext(ctx, listFindsSQL, params.PageSize, params.PageOffset)
+	rows, err := queries.reader.QueryContext(ctx, listFindsSQL, int64(params.PageSize), int64(params.PageOffset))
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	var results []ListFindsRow
 	if rows.Next() {
+		if params.PageSize > 0 {
+			results = make([]ListFindsRow, 0, min(params.PageSize, 256))
+		}
 		var row ListFindsRow
 		scanArgs := []any{&row.ID, &row.Creature, &row.Pool, sglScanNumber(&row.SizeMm)}
 		for more := true; more; more = rows.Next() {
@@ -66,7 +69,7 @@ type LogFindParams struct {
 }
 
 func (queries *Queries) LogFind(ctx context.Context, params LogFindParams) error {
-	_, err := queries.writer.ExecContext(ctx, logFindSQL, params.Creature, params.Pool, params.SizeMm)
+	_, err := queries.writer.ExecContext(ctx, logFindSQL, params.Creature, params.Pool, int64(params.SizeMm))
 	return err
 }
 
@@ -102,13 +105,16 @@ func (queries *Queries) SearchFinds(ctx context.Context, params SearchFindsParam
 	if params.PageOffset < 0 {
 		params.PageOffset = 0
 	}
-	rows, err := queries.reader.QueryContext(ctx, searchFindsSQL, params.Creature, params.Creature, params.PageSize, params.PageOffset)
+	rows, err := queries.reader.QueryContext(ctx, searchFindsSQL, params.Creature, params.Creature, int64(params.PageSize), int64(params.PageOffset))
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	var results []SearchFindsRow
 	if rows.Next() {
+		if params.PageSize > 0 {
+			results = make([]SearchFindsRow, 0, min(params.PageSize, 256))
+		}
 		var row SearchFindsRow
 		scanArgs := []any{&row.ID, &row.Creature, &row.Pool, sglScanNumber(&row.SizeMm)}
 		for more := true; more; more = rows.Next() {

@@ -31,7 +31,7 @@ import (
 // namedPrefix is the start of the SQL of a query whose method edits its SQL at run time,
 // by which the query-names lookup names any SQL the method sends.
 type namedPrefix struct {
-	// source is the expression of the prefix: a slice of the query's constant.
+	// source is the expression of the prefix, a slice of the query's constant.
 	source string
 
 	// label is the name the lookup reports.
@@ -114,7 +114,7 @@ func firstEdit(rendered *query, rendering *emit_kit.Rendered) int {
 	return slices.Min(offsets)
 }
 
-// builderOffsets returns the offsets a runtime builder edits a rendering at: where its
+// builderOffsets returns the offsets a runtime builder edits a rendering at, where its
 // filters, orderings and pagination go.
 //
 // Takes marks (*emit_kit.Marks) which are the rendering's marks.

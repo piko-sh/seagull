@@ -26,7 +26,7 @@ import (
 
 	"seagull.sh/seagull/internal/emit"
 	"seagull.sh/seagull/internal/emit/emitkit"
-	"seagull.sh/seagull/internal/sqlmodel"
+	"seagull.sh/seagull/internal/gomodel"
 )
 
 func plannedImports() *emit.Naming {
@@ -41,23 +41,23 @@ func plannedImports() *emit.Naming {
 func TestFileImportsWritesATypeWithThePlansQualifiers(t *testing.T) {
 	t.Parallel()
 
-	decimal := sqlmodel.GoType{Package: "github.com/shopspring/decimal", Name: "Decimal"}
-	text := sqlmodel.GoType{Name: "string"}
+	decimal := gomodel.GoType{Package: "github.com/shopspring/decimal", Name: "Decimal"}
+	text := gomodel.GoType{Name: "string"}
 	tests := []struct {
 		name     string
-		goType   sqlmodel.GoType
+		goType   gomodel.GoType
 		expected string
 	}{
-		{name: "a built-in type", goType: sqlmodel.GoType{Name: "int64"}, expected: "int64"},
-		{name: "a pointer to a built-in type", goType: sqlmodel.GoType{Name: "*string"}, expected: "*string"},
+		{name: "a built-in type", goType: gomodel.GoType{Name: "int64"}, expected: "int64"},
+		{name: "a pointer to a built-in type", goType: gomodel.GoType{Name: "*string"}, expected: "*string"},
 		{name: "a type of a package", goType: decimal, expected: "decimal.Decimal"},
-		{name: "a pointer to a type of a package", goType: sqlmodel.GoType{Package: "github.com/shopspring/decimal", Name: "*Decimal"}, expected: "*decimal.Decimal"},
-		{name: "slices and pointers", goType: sqlmodel.GoType{Package: "time", Name: "[][]*Time"}, expected: "[][]*time.Time"},
-		{name: "a qualifier the plan numbered", goType: sqlmodel.GoType{Package: "github.com/google/uuid", Name: "UUID"}, expected: "uuid2.UUID"},
-		{name: "a map", goType: sqlmodel.NewGoMap(text, decimal), expected: "map[string]decimal.Decimal"},
+		{name: "a pointer to a type of a package", goType: gomodel.GoType{Package: "github.com/shopspring/decimal", Name: "*Decimal"}, expected: "*decimal.Decimal"},
+		{name: "slices and pointers", goType: gomodel.GoType{Package: "time", Name: "[][]*Time"}, expected: "[][]*time.Time"},
+		{name: "a qualifier the plan numbered", goType: gomodel.GoType{Package: "github.com/google/uuid", Name: "UUID"}, expected: "uuid2.UUID"},
+		{name: "a map", goType: gomodel.NewGoMap(text, decimal), expected: "map[string]decimal.Decimal"},
 		{
 			name:     "a slice of a struct",
-			goType:   sliceOf(sqlmodel.NewGoStruct([]sqlmodel.GoField{{Name: "Price", Type: decimal}, {Name: "Label", Tag: `json:"label"`, Type: text}})),
+			goType:   sliceOf(gomodel.NewGoStruct([]gomodel.GoField{{Name: "Price", Type: decimal}, {Name: "Label", Tag: `json:"label"`, Type: text}})),
 			expected: "[]struct { Price decimal.Decimal; Label string `json:\"label\"` }",
 		},
 	}
@@ -77,11 +77,11 @@ func TestFileImportsDeclaresTheImportsAFileUses(t *testing.T) {
 	imports := emitkit.NewFileImports(plannedImports())
 
 	require.Empty(t, imports.Declaration())
-	imports.Type(sqlmodel.GoType{Package: "time", Name: "Time"})
-	imports.Type(sqlmodel.GoType{Package: "github.com/google/uuid", Name: "*UUID"})
+	imports.Type(gomodel.GoType{Package: "time", Name: "Time"})
+	imports.Type(gomodel.GoType{Package: "github.com/google/uuid", Name: "*UUID"})
 	require.Equal(t, "pgx", imports.Qualifier("github.com/jackc/pgx/v5"))
 	require.Equal(t, "sql", imports.Qualifier("database/sql"))
-	imports.Type(sqlmodel.GoType{Package: "time", Name: "Duration"})
+	imports.Type(gomodel.GoType{Package: "time", Name: "Duration"})
 
 	declaration := imports.Declaration()
 	require.Equal(t, "import (\n\t\"database/sql\"\n\tuuid2 \"github.com/google/uuid\"\n\t\"github.com/jackc/pgx/v5\"\n\t\"time\"\n)\n", declaration)
@@ -89,7 +89,7 @@ func TestFileImportsDeclaresTheImportsAFileUses(t *testing.T) {
 	require.NoError(t, err)
 }
 
-func sliceOf(goType sqlmodel.GoType) sqlmodel.GoType {
+func sliceOf(goType gomodel.GoType) gomodel.GoType {
 	goType.Name = "[]"
 	return goType
 }

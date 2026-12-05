@@ -661,7 +661,7 @@ func TestDirectiveParser_ColumnOverrideTypeOnly(t *testing.T) {
 	require.Len(t, block.ColumnOverrides, 1)
 	assert.Equal(t, "email_lower", block.ColumnOverrides[0].Name)
 	assert.Equal(t, "text", block.ColumnOverrides[0].SQLType)
-	assert.Equal(t, "", block.ColumnOverrides[0].GoType)
+	assert.Nil(t, block.ColumnOverrides[0].Declaration)
 	assert.Nil(t, block.ColumnOverrides[0].Nullable)
 }
 
@@ -674,7 +674,7 @@ func TestDirectiveParser_ColumnOverrideGoTypeOnly(t *testing.T) {
 	require.Empty(t, diagnostics)
 	require.Len(t, block.ColumnOverrides, 1)
 	assert.Equal(t, "id", block.ColumnOverrides[0].Name)
-	assert.Equal(t, "github.com/google/uuid.UUID", block.ColumnOverrides[0].GoType)
+	assert.Equal(t, "github.com/google/uuid.UUID", block.ColumnOverrides[0].Declaration.Text)
 }
 
 func TestDirectiveParser_ColumnOverrideNullable(t *testing.T) {

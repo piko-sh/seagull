@@ -30,7 +30,7 @@ import (
 	"seagull.sh/seagull/internal/testkit/scaling"
 )
 
-func TestMultiColumnSetFromASubqueryTerminates(t *testing.T) {
+func TestSetFromASubqueryTerminates(t *testing.T) {
 	t.Parallel()
 
 	testCases := []struct {
@@ -39,12 +39,9 @@ func TestMultiColumnSetFromASubqueryTerminates(t *testing.T) {
 		parameters int
 		subqueries int
 	}{
-		{name: "subquery with FROM and a parameter", sql: "UPDATE users SET (name, email) = (SELECT name, email FROM users WHERE id = ?) WHERE id = ?", parameters: 2, subqueries: 1},
-		{name: "subquery with FROM and LIMIT", sql: "UPDATE users SET (name, email) = (SELECT name, email FROM users LIMIT 1)", parameters: 0, subqueries: 1},
-		{name: "one column from a subquery", sql: "UPDATE users SET (name) = (SELECT name FROM users LIMIT 1)", parameters: 0, subqueries: 1},
-		{name: "subquery without FROM", sql: "UPDATE users SET (name, email) = (SELECT 'x', 'y') WHERE id = ?", parameters: 1, subqueries: 1},
 		{name: "a single column from a subquery", sql: "UPDATE users SET name = (SELECT name FROM orders WHERE orders.id = ?) WHERE id = ?", parameters: 2, subqueries: 1},
-		{name: "a list of values", sql: "UPDATE users SET (name, email) = (?, ?) WHERE id = ?", parameters: 3},
+		{name: "a subquery without FROM", sql: "UPDATE users SET name = (SELECT 'x') WHERE id = ?", parameters: 1, subqueries: 1},
+		{name: "two columns each from a subquery", sql: "UPDATE users SET name = (SELECT name FROM users LIMIT 1), email = (SELECT email FROM users LIMIT 1)", parameters: 0, subqueries: 2},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {

@@ -16,7 +16,7 @@
 // oppression. We built this to empower people, not to enable those who would
 // strip others of their rights and dignity.
 
-// Package duckdb provides an appender stand-in for generated runtime tests.
+// Package duckdb provides driver stand-ins for generated runtime tests.
 //
 // The appender never opens on the recording driver's connection, so DuckDB batch methods
 // send SQL statements that the recorder can inspect.
@@ -25,10 +25,58 @@ package duckdb
 import (
 	"database/sql/driver"
 	"errors"
+	"math/big"
+	"slices"
 )
 
 // errNoAppender reports that the stand-in opens no appender.
 var errNoAppender = errors.New("duckdb stand-in: no appender on this connection")
+
+// Decimal holds the coefficient and SQL precision used when reading a DECIMAL.
+type Decimal struct {
+	// Value is the unscaled coefficient.
+	Value *big.Int
+
+	// Width is the declared precision.
+	Width uint8
+
+	// Scale is the number of fractional digits.
+	Scale uint8
+}
+
+// Interval holds the three components of a DuckDB interval.
+type Interval struct {
+	// Days counts whole days.
+	Days int32
+
+	// Months counts whole months.
+	Months int32
+
+	// Micros counts the remaining microseconds.
+	Micros int64
+}
+
+// Map is the driver's input representation of a MAP.
+type Map map[any]any
+
+// OrderedMap holds a MAP result in the order the driver read its entries.
+type OrderedMap struct {
+	// keys holds the keys in scan order.
+	keys []any
+
+	// values holds each key's value at the same index.
+	values []any
+}
+
+// Keys returns the keys in scan order.
+//
+// Returns []any which contains a copy of the keys.
+func (m *OrderedMap) Keys() []any { return slices.Clone(m.keys) }
+
+// Values returns the values in scan order.
+//
+// Returns []any which contains a copy of the values.
+func (m *OrderedMap) Values() []any { return slices.Clone(m.values) }
 
 // Appender stands in for duckdb-go's appender.
 type Appender struct{}

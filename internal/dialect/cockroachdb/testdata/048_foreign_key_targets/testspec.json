@@ -1,0 +1,4 @@
+{
+  "description": "CockroachDB 26.4 refuses a foreign key to a table that does not exist (42P01), or to a column it lacks (42703), in CREATE TABLE and ALTER TABLE alike. A table may reference itself.",
+  "expectedDiagnosticCount": 3
+}

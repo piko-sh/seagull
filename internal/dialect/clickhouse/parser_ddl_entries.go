@@ -19,9 +19,14 @@
 package clickhouse
 
 import (
+	"seagull.sh/seagull/internal/dialect/ast"
 	"seagull.sh/seagull/internal/dialect/dialectkit"
 	"seagull.sh/seagull/internal/sqlmodel"
 )
+
+// afterIndexExpression is how far past an INDEX keyword the token after a one-word index
+// expression lies, past the keyword, the index's name and the expression.
+const afterIndexExpression = 3
 
 // checkConstraint records a CHECK constraint by name, as the catalogue keeps no
 // expression.
@@ -60,8 +65,99 @@ func (p *parser) checkSecondaryDeclaration() error {
 		if !p.entryHolds("TYPE") {
 			return dialectkit.NewParseError(after, "expected an expression and TYPE after the index's name")
 		}
+		if after.IsKeyword(tokenIdentifier, "TYPE") && !p.PeekAt(afterIndexExpression).IsKeyword(tokenIdentifier, "TYPE") {
+			return dialectkit.NewParseError(after, "expected the index's expression before TYPE")
+		}
 	}
 	return nil
+}
+
+// secondaryDeclarationPart returns the mutation that adds a CREATE TABLE's data-skipping
+// index, projection or ASSUME constraint to the table, so the catalogue keeps its name,
+// and consumes the declaration. A CHECK constraint is returned as a constraint instead.
+//
+// Takes ifNotExists (bool) which is true when the CREATE TABLE said IF NOT EXISTS, so the
+// parts of a table that exists already are left as they are.
+//
+// Returns *ast.SchemaChange which adds the part, its table named by the caller, or nil
+// for a CHECK constraint.
+// Returns *sqlmodel.Constraint which is a CHECK constraint, or nil.
+// Returns error when the declaration's name cannot be read.
+func (p *parser) secondaryDeclarationPart(ifNotExists bool) (*ast.SchemaChange, *sqlmodel.Constraint, error) {
+	keyword := p.Current().Keyword(tokenIdentifier)
+	p.Advance()
+	name, err := p.parseIdentifierOrKeyword()
+	if err != nil {
+		return nil, nil, err
+	}
+	switch {
+	case keyword == "CONSTRAINT" && p.IsKeyword("CHECK"):
+		p.skipUntilCommaOrCloseParen()
+		return nil, checkConstraint(name), nil
+	case keyword == "CONSTRAINT":
+		p.skipUntilCommaOrCloseParen()
+		assumed := ast.NewSchemaChange(&ast.AddConstraint{
+			AlterTableTarget: ast.AlterTable("", ""),
+			ConstraintName:   name,
+			IfNotExists:      ifNotExists,
+			FromDefinition:   true,
+			Check:            "",
+			Constraints:      nil,
+			PrimaryKey:       nil,
+			ReadingClauses:   nil,
+			IndexScope:       ast.IndexNamesInSchema,
+		})
+		return assumed, nil, nil
+	}
+	start := p.Position
+	p.skipUntilCommaOrCloseParen()
+	part := ast.AddedTablePart{
+		Name:             name,
+		IfNotExists:      ifNotExists,
+		Reads:            p.columnsReadBetween(start, p.Position),
+		AlterTableTarget: ast.AlterTableTarget{},
+	}
+	if keyword == "PROJECTION" {
+		return ast.NewSchemaChange(&ast.AddProjection{AddedTablePart: part, Query: ""}), nil, nil
+	}
+	return ast.NewSchemaChange(&ast.AddSkippingIndex{AddedTablePart: part, Expression: "", Type: "", Granularity: ""}), nil, nil
+}
+
+// partClauseWords are the words of a data-skipping index or projection that never name a
+// column.
+var partClauseWords = map[string]bool{
+	"AND": true, "AS": true, "ASC": true, "BY": true, "CASE": true, "DESC": true, "DISTINCT": true, "ELSE": true,
+	"END": true, "FALSE": true, "GRANULARITY": true, "GROUP": true, "IN": true, "INTERVAL": true, "IS": true,
+	"LIKE": true, "NOT": true, "NULL": true, "OR": true, "ORDER": true, "SELECT": true, "THEN": true,
+	"TRUE": true, "TYPE": true, "WHEN": true, "WHERE": true, "WITH": true,
+}
+
+// columnsReadBetween lists the names a data-skipping index or projection may read as
+// columns, from its tokens up to a TYPE clause. A name a call, an AS or a dot comes with
+// is left out.
+//
+// Takes start (int) which is the position of the part's first token after its name.
+// Takes end (int) which is the position past its last token.
+//
+// Returns []string which holds the names.
+func (p *parser) columnsReadBetween(start, end int) []string {
+	var names []string
+	for index := start; index < end; index++ {
+		current := p.Tokens[index]
+		if current.IsKeyword(tokenIdentifier, keywordType) && !current.Quoted {
+			break
+		}
+		switch {
+		case current.Kind != tokenIdentifier, !current.Quoted && partClauseWords[current.Keyword(tokenIdentifier)]:
+			continue
+		case index+1 < end && p.Tokens[index+1].Kind == tokenLeftParen:
+			continue
+		case index > start && (p.Tokens[index-1].Kind == tokenDot || p.Tokens[index-1].IsKeyword(tokenIdentifier, "AS")):
+			continue
+		}
+		names = append(names, current.Value)
+	}
+	return names
 }
 
 // entryHolds reports whether the current CREATE TABLE entry holds a keyword outside

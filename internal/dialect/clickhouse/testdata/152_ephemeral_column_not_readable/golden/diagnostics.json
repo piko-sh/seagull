@@ -1,0 +1,19 @@
+[
+  {
+    "Code": "Q001",
+    "Column": 12,
+    "EndColumn": 15,
+    "EndLine": 2,
+    "Filename": "readings.sql",
+    "Line": 2,
+    "Message": "unknown column \"raw\"",
+    "Origin": "query",
+    "Severity": "warning",
+    "Subject": {
+      "Kind": "column",
+      "Name": "raw",
+      "Reason": "unknown"
+    },
+    "Suggestion": "check the spelling, and check that a migration creates it"
+  }
+]

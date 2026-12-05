@@ -17,20 +17,20 @@
 # oppression. We built this to empower people, not to enable those who would
 # strip others of their rights and dignity.
 
-# hack/generate/diagnostics.sh - Generate the diagnostic reference from the code table
+# hack/generate/diagnostics.sh - Publish diagnostic aliases, snapshot members and reference from the code table
 #
 # The reference is rendered by `sgl explain --format markdown`, which reads the same table
 # (seagull.Codes) that `sgl explain Q012` prints from, so the page and the command never
 # disagree.
 #
 # Usage:
-#   ./hack/generate/diagnostics.sh              Rewrite docs/reference/diagnostics.md
-#   ./hack/generate/diagnostics.sh --validate   Fail when docs/reference/diagnostics.md is stale
+#   ./hack/generate/diagnostics.sh              Rewrite the public aliases and diagnostic reference
+#   ./hack/generate/diagnostics.sh --validate   Fail when a generated output is stale
 
 # shellcheck source=../lib/init.sh
 source "$(dirname "$0")/../lib/init.sh"
 
-# The generated page.
+# The generated reference page.
 readonly OUTPUT_FILE="${SEAGULL_ROOT}/docs/reference/diagnostics.md"
 
 # generate_reference renders the reference page into a file.
@@ -78,6 +78,7 @@ validate_reference() {
 # Arguments:
 #   $1 - --validate to check the committed file instead of rewriting it
 main() {
+    "${GO}" run ./cmd/internal/diagcodegen "$@"
     local rendered
     rendered=$(mktemp)
     # shellcheck disable=SC2064

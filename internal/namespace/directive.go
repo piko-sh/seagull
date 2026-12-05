@@ -38,16 +38,16 @@ const (
 	// KindAlias marks a prefix accepted as a synonym for the canonical prefix.
 	KindAlias
 
-	// KindForeign marks a prefix that is recognised only so it can be reported: a directive
-	// written with it is not parsed.
+	// KindForeign marks a prefix that is recognised only so it can be reported, and a
+	// directive written with it is not parsed.
 	KindForeign
 )
 
-// Set holds the directive prefixes one generation run recognises: the canonical prefix
-// that diagnostics render, the aliases accepted as synonyms, and the foreign prefixes
-// reported but never parsed.
+// Set holds the directive prefixes one generation run recognises. These are the canonical
+// prefix that diagnostics render, the aliases accepted as synonyms, and the foreign
+// prefixes reported but never parsed.
 //
-// A Set is plain data; callers build one per run and pass it to every site that
+// A Set is plain data. Callers build one per run and pass it to every site that
 // recognises or renders a directive name.
 type Set struct {
 	// Canonical is the prefix every directive name is rendered with, such as the sgl in
@@ -57,7 +57,7 @@ type Set struct {
 	// Aliases lists prefixes accepted as synonyms for Canonical.
 	Aliases []string
 
-	// Foreign lists prefixes that belong to another tool; a directive written with one is
+	// Foreign lists prefixes that belong to another tool. A directive written with one is
 	// reported and otherwise treated as prose.
 	Foreign []string
 }
@@ -113,8 +113,9 @@ func (s Set) Accepted() []string {
 	return append(accepted, s.Aliases...)
 }
 
-// ValidPrefix reports whether prefix has the shape every directive prefix must have: a
-// lower-case ASCII letter followed by up to 31 lower-case letters, digits or underscores.
+// ValidPrefix reports whether prefix has the shape every directive prefix must have,
+// which is a lower-case ASCII letter followed by up to 31 lower-case letters, digits or
+// underscores.
 //
 // Takes prefix (string) which is the candidate prefix.
 //

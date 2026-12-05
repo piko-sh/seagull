@@ -14,4 +14,4 @@ SELECT * FROM labels;
 SELECT last_value, log_cnt, is_called FROM account_numbers;
 
 -- sgl.query(name: ListInvoices, command: many)
-SELECT i.id, a.email, a.nickname FROM billing.invoices AS i JOIN app.public.accounts AS a ON a.id = i.account_id;
+SELECT i.id, a.email, a.nickname FROM billing.invoices AS i JOIN public.accounts AS a ON a.id = i.account_id;

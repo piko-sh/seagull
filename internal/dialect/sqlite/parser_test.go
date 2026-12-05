@@ -96,7 +96,7 @@ func TestParserDepthLimitPreventsStackOverflow(t *testing.T) {
 	t.Parallel()
 
 	const depth = 100_000
-	engine := New(WithMaxTokensPerStatement(4 * depth))
+	engine := New(Options.WithMaxTokensPerStatement(4 * depth))
 
 	sql := "SELECT " + strings.Repeat("(", depth) + "1" + strings.Repeat(")", depth) + " FROM t"
 	statements, err := engine.ParseStatements(t.Context(), sql)
@@ -125,7 +125,7 @@ func TestParserDepthLimitIsConfigurable(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
 
-			engine := New(WithMaxParseDepth(8))
+			engine := New(Options.WithMaxParseDepth(8))
 			sql := "SELECT " + strings.Repeat("(", testCase.nesting) + "1" + strings.Repeat(")", testCase.nesting) + " FROM t"
 			statements, err := engine.ParseStatements(t.Context(), sql)
 			require.NoError(t, err)
@@ -146,7 +146,7 @@ func TestWithMaxParseDepthIgnoresNonPositiveValues(t *testing.T) {
 	t.Parallel()
 
 	for _, depth := range []int{0, -1} {
-		engine := New(WithMaxParseDepth(depth))
+		engine := New(Options.WithMaxParseDepth(depth))
 
 		assert.Equal(t, dialectkit.DefaultMaxParseDepth, engine.settings.Limits.ParseDepth())
 	}

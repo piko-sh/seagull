@@ -57,6 +57,13 @@ type buildCase struct {
 func buildTemplate(t *testing.T, engine dialect.DialectPort, sql string, configure func(input *sqltemplate.Input)) (sqltemplate.Built, []sqltemplate.Problem) {
 	t.Helper()
 
+	built, problems, _ := buildTemplateInput(t, engine, sql, configure)
+	return built, problems
+}
+
+func buildTemplateInput(t *testing.T, engine dialect.DialectPort, sql string, configure func(input *sqltemplate.Input)) (sqltemplate.Built, []sqltemplate.Problem, *sqltemplate.Input) {
+	t.Helper()
+
 	info := engine.Info()
 	statements, err := engine.ParseStatements(t.Context(), sql)
 	require.NoError(t, err)
@@ -71,7 +78,7 @@ func buildTemplate(t *testing.T, engine dialect.DialectPort, sql string, configu
 	}
 	input := &sqltemplate.Input{
 		Info:       &info,
-		Query:      &sqlmodel.AnalysedQuery{Parameters: parametersOf(analysis)},
+		Query:      &sqlmodel.AnalysedQuery{Parameters: parametersOf(analysis), RowShape: ast.RowShapeOf(analysis)},
 		Analysis:   analysis,
 		SQL:        sql,
 		Statements: statements,
@@ -80,7 +87,8 @@ func buildTemplate(t *testing.T, engine dialect.DialectPort, sql string, configu
 	if configure != nil {
 		configure(input)
 	}
-	return sqltemplate.Build(input)
+	built, problems := sqltemplate.Build(input)
+	return built, problems, input
 }
 
 func parametersOf(analysis *ast.RawQueryAnalysis) []sqlmodel.QueryParameter {
@@ -124,12 +132,12 @@ func runBuildCases(t *testing.T, testCases []buildCase) {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
 
-			built, problems := buildTemplate(t, testCase.engine, testCase.sql, testCase.configure)
+			built, problems, input := buildTemplateInput(t, testCase.engine, testCase.sql, testCase.configure)
 
 			require.Equal(t, testCase.problems, nilIfEmpty(codesOf(problems)), "%v", problems)
 			require.Equal(t, testCase.template, compact(t, &built.Template))
 			require.Equal(t, testCase.count, compact(t, built.CountTemplate))
-			require.Equal(t, testCase.wrapped, built.CountWrapped)
+			require.Equal(t, testCase.wrapped, built.CountTemplate != nil && input.Query.RowShape.CountsResultRows())
 		})
 	}
 }
@@ -192,9 +200,9 @@ func TestBuildMarksPlaceholdersAndKeepsTheTextAsWritten(t *testing.T) {
 			configure: slice(0),
 		},
 		{
-			name:     "a typed placeholder keeps its type",
+			name:     "a typed placeholder keeps its type, and a typed list binds the slice as the dialect's slice type",
 			engine:   clickhouse.New(),
-			sql:      "SELECT id FROM items WHERE id = {id:UInt64} AND kind IN ({kinds:Array(String)})",
+			sql:      "SELECT id FROM items WHERE id = {id:UInt64} AND kind IN ({kinds:String})",
 			template: "SELECT id FROM items WHERE id = ⟨p0 UInt64⟩ AND kind ⟨in p1 Array(String):IN ⟩⟨arguments p0 p1⟩",
 			configure: func(input *sqltemplate.Input) {
 				input.Query.Parameters[1].IsSlice = true
@@ -290,7 +298,7 @@ func TestBuildCountsTheRowsOfARuntimeBuilderQuery(t *testing.T) {
 			engine:    postgres.New(),
 			sql:       "SELECT kind, count(*) AS n FROM items WHERE owner = $1 GROUP BY kind ORDER BY kind",
 			template:  "SELECT kind, count(*) AS n FROM items WHERE ⟨where:owner = ⟨p0⟩⟩ GROUP BY kind ⟨order:ORDER BY kind⟩⟨pagination⟩⟨arguments p0⟩",
-			count:     "SELECT COUNT(*) FROM (SELECT kind, count(*) AS n FROM items WHERE ⟨where:owner = ⟨p0⟩⟩ GROUP BY kind) sub⟨arguments p0⟩",
+			count:     "SELECT COUNT(*) FROM ⟨wrap sub:SELECT kind, count(*) AS n FROM items WHERE ⟨where:owner = ⟨p0⟩⟩ GROUP BY kind⟩⟨arguments p0⟩",
 			wrapped:   true,
 			configure: runtimeBuilder,
 		},
@@ -299,11 +307,11 @@ func TestBuildCountsTheRowsOfARuntimeBuilderQuery(t *testing.T) {
 			engine:   postgres.New(),
 			sql:      "SELECT count(*) AS n FROM items",
 			template: "SELECT count(*) AS n FROM items⟨order⟩⟨pagination⟩",
-			count:    "SELECT COUNT(*) FROM (SELECT count(*) AS n FROM items) sub",
+			count:    "SELECT COUNT(*) FROM ⟨wrap sub:SELECT count(*) AS n FROM items⟩",
 			wrapped:  true,
 			configure: func(input *sqltemplate.Input) {
 				input.Query.DynamicRuntime = true
-				input.ItemsWrapCount = true
+				input.Query.RowShape.ItemsShapeRows = true
 			},
 		},
 		{
@@ -311,11 +319,11 @@ func TestBuildCountsTheRowsOfARuntimeBuilderQuery(t *testing.T) {
 			engine:   postgres.New(),
 			sql:      "SELECT id FROM items WHERE owner = $1 ORDER BY unnest(tags)",
 			template: "SELECT id FROM items WHERE ⟨where:owner = ⟨p0⟩⟩ ⟨order:ORDER BY unnest(tags)⟩⟨pagination⟩⟨arguments p0⟩",
-			count:    "SELECT COUNT(*) FROM (SELECT id FROM items WHERE ⟨where:owner = ⟨p0⟩⟩ ORDER BY unnest(tags)) sub⟨arguments p0⟩",
+			count:    "SELECT COUNT(*) FROM ⟨wrap sub:SELECT id FROM items WHERE ⟨where:owner = ⟨p0⟩⟩ ORDER BY unnest(tags)⟩⟨arguments p0⟩",
 			wrapped:  true,
 			configure: func(input *sqltemplate.Input) {
 				input.Query.DynamicRuntime = true
-				input.OrderByAddsRows = true
+				input.Query.RowShape.OrderAddsRows = true
 			},
 		},
 		{
@@ -323,11 +331,11 @@ func TestBuildCountsTheRowsOfARuntimeBuilderQuery(t *testing.T) {
 			engine:   clickhouse.New(),
 			sql:      "SELECT id FROM items ORDER BY arrayJoin(tags) SETTINGS max_threads = 1",
 			template: "SELECT id FROM items⟨where⟩ ⟨order:ORDER BY arrayJoin(tags)⟩⟨pagination⟩ SETTINGS max_threads = 1",
-			count:    "SELECT COUNT(*) FROM (SELECT id FROM items⟨where⟩ ORDER BY arrayJoin(tags)) sub SETTINGS max_threads = 1",
+			count:    "SELECT COUNT(*) FROM ⟨wrap sub:SELECT id FROM items⟨where⟩ ORDER BY arrayJoin(tags)⟩ SETTINGS max_threads = 1",
 			wrapped:  true,
 			configure: func(input *sqltemplate.Input) {
 				input.Query.DynamicRuntime = true
-				input.OrderByAddsRows = true
+				input.Query.RowShape.OrderAddsRows = true
 			},
 		},
 		{
@@ -350,8 +358,8 @@ func TestBuildCountsTheRowsOfARuntimeBuilderQuery(t *testing.T) {
 			name:      "a query that picks its own rows counts the rows its LIMIT returns",
 			engine:    postgres.New(),
 			sql:       "SELECT id, name FROM users WHERE tenant = $1 ORDER BY name LIMIT 10;",
-			template:  "SELECT * FROM (SELECT id, name FROM users WHERE tenant = ⟨p0⟩ ORDER BY name LIMIT 10) AS result_rows⟨where⟩⟨order⟩⟨pagination⟩;⟨arguments p0⟩",
-			count:     "SELECT COUNT(*) FROM (SELECT id, name FROM users WHERE tenant = ⟨p0⟩ ORDER BY name LIMIT 10) AS result_rows⟨where⟩⟨arguments p0⟩",
+			template:  "SELECT * FROM ⟨wrap AS result_rows:SELECT id, name FROM users WHERE tenant = ⟨p0⟩ ORDER BY name LIMIT 10⟩⟨where⟩⟨order⟩⟨pagination⟩;⟨arguments p0⟩",
+			count:     "SELECT COUNT(*) FROM ⟨wrap AS result_rows:SELECT id, name FROM users WHERE tenant = ⟨p0⟩ ORDER BY name LIMIT 10⟩⟨where⟩⟨arguments p0⟩",
 			wrapped:   true,
 			configure: runtimeBuilder,
 		},
@@ -359,8 +367,8 @@ func TestBuildCountsTheRowsOfARuntimeBuilderQuery(t *testing.T) {
 			name:      "a row-shaping clause after the ORDER BY keeps it in the count",
 			engine:    clickhouse.New(),
 			sql:       "SELECT id, kind FROM items ORDER BY id LIMIT 2 BY kind",
-			template:  "SELECT * FROM (SELECT id, kind FROM items ORDER BY id LIMIT 2 BY kind) AS result_rows⟨where⟩⟨order⟩⟨pagination⟩",
-			count:     "SELECT COUNT(*) FROM (SELECT id, kind FROM items ORDER BY id LIMIT 2 BY kind) AS result_rows⟨where⟩",
+			template:  "SELECT * FROM ⟨wrap AS result_rows:SELECT id, kind FROM items ORDER BY id LIMIT 2 BY kind⟩⟨where⟩⟨order⟩⟨pagination⟩",
+			count:     "SELECT COUNT(*) FROM ⟨wrap AS result_rows:SELECT id, kind FROM items ORDER BY id LIMIT 2 BY kind⟩⟨where⟩",
 			wrapped:   true,
 			configure: runtimeBuilder,
 		},
@@ -368,8 +376,8 @@ func TestBuildCountsTheRowsOfARuntimeBuilderQuery(t *testing.T) {
 			name:      "DISTINCT ON is counted as the rows it keeps",
 			engine:    postgres.New(),
 			sql:       "SELECT DISTINCT ON (kind) id, kind FROM items ORDER BY kind, id DESC",
-			template:  "SELECT * FROM (SELECT DISTINCT ON (kind) id, kind FROM items ORDER BY kind, id DESC) AS result_rows⟨where⟩⟨order⟩⟨pagination⟩",
-			count:     "SELECT COUNT(*) FROM (SELECT DISTINCT ON (kind) id, kind FROM items ORDER BY kind, id DESC) AS result_rows⟨where⟩",
+			template:  "SELECT * FROM ⟨wrap AS result_rows:SELECT DISTINCT ON (kind) id, kind FROM items ORDER BY kind, id DESC⟩⟨where⟩⟨order⟩⟨pagination⟩",
+			count:     "SELECT COUNT(*) FROM ⟨wrap AS result_rows:SELECT DISTINCT ON (kind) id, kind FROM items ORDER BY kind, id DESC⟩⟨where⟩",
 			wrapped:   true,
 			configure: runtimeBuilder,
 		},
@@ -377,12 +385,12 @@ func TestBuildCountsTheRowsOfARuntimeBuilderQuery(t *testing.T) {
 			name:     "an ORDER BY that returns a set stays inside the derived table of a query with its own LIMIT",
 			engine:   postgres.New(),
 			sql:      "SELECT id FROM items ORDER BY unnest(tags) LIMIT 10",
-			template: "SELECT * FROM (SELECT id FROM items ORDER BY unnest(tags) LIMIT 10) AS result_rows⟨where⟩⟨order⟩⟨pagination⟩",
-			count:    "SELECT COUNT(*) FROM (SELECT id FROM items ORDER BY unnest(tags) LIMIT 10) AS result_rows⟨where⟩",
+			template: "SELECT * FROM ⟨wrap AS result_rows:SELECT id FROM items ORDER BY unnest(tags) LIMIT 10⟩⟨where⟩⟨order⟩⟨pagination⟩",
+			count:    "SELECT COUNT(*) FROM ⟨wrap AS result_rows:SELECT id FROM items ORDER BY unnest(tags) LIMIT 10⟩⟨where⟩",
 			wrapped:  true,
 			configure: func(input *sqltemplate.Input) {
 				input.Query.DynamicRuntime = true
-				input.OrderByAddsRows = true
+				input.Query.RowShape.OrderAddsRows = true
 			},
 		},
 		{
@@ -533,7 +541,7 @@ func TestBuildReportsParametersWrittenWhereTheyCannotWork(t *testing.T) {
 			name:     "a slice parameter whose type is an array already",
 			engine:   clickhouse.New(),
 			sql:      "SELECT id FROM items WHERE id IN ({ids:Array(UInt64)})",
-			template: "SELECT id FROM items WHERE id ⟨in p0 Array(UInt64):IN ⟩⟨arguments p0⟩",
+			template: "SELECT id FROM items WHERE id ⟨in p0 Array(Array(UInt64)):IN ⟩⟨arguments p0⟩",
 			problems: []string{diag.CodeSliceParameterShape},
 			configure: func(input *sqltemplate.Input) {
 				input.Query.Parameters[0].IsSlice = true

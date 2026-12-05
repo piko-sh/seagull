@@ -29,9 +29,7 @@ it. Layers import downwards: the tooling over `app` over the core stages
 over the adapters (engines, emitters, schema sources) over the kits over
 the contracts over the leaves; nothing under `internal/` imports `sdk/`
 or the root. The `depguard` rules in `.golangci.yml` enforce that, so
-`make lint-go` is what fails on a bad import. The
-[architecture page](docs/explanation/architecture.md) has the pipeline
-diagram, the layer table and the boundary rules.
+`make lint-go` is what fails on a bad import.
 
 `sdk/` has one area per extension point (`dialect`, `emit`, `migrate`,
 `schema`, `observe`); each is a facade over `internal/`, with providers
@@ -65,6 +63,8 @@ what a target does lives in that script's header comment.
 | `make test-wasm`                                             | test the WASM runtime natively and under Node, then self-test it                           |
 | `make test-fuzz`                                             | list or run local fuzz campaigns; `ARGS` selects targets and budgets                       |
 | `make test-fuzz-tools`                                       | test the Go fuzz tool and the fuzz runner                                                  |
+| `make bench-runtime`                                         | benchmark the generated code on every driver; `ARGS=live` adds the live suites             |
+| `make bench-generator`                                       | benchmark the generator; both keep their benchstat output in `.cache/bench/`               |
 | `make build-wasm`, `build-wasm-clean`                        | build, optimise and compress the WASM runtime into `bin/wasm`, or remove it                |
 | `make lint-go`, `lint-scripts`, `lint-vet`, `lint-vet-tags`  | golangci-lint (layering included), shellcheck, and vet on one or every build configuration |
 | `make generate-all` and `generate-*` (each with `-validate`) | regenerate or validate each generated artefact                                             |
@@ -73,9 +73,16 @@ what a target does lives in that script's header comment.
 ### tests/
 
 Unit tests and the dialect and pipeline goldens live beside their code.
-The database suites live under `tests/integration`, one module per
-database, behind the `integration` build tag, plus `compile`, which needs
-no database; `tests/tutorials` holds the tutorial checkpoints. The root
+The database suites under `tests/integration` run with the `integration` build tag.
+The `compile` module needs no database. Tutorial checkpoints live in `tests/tutorials`.
+
+The `sqlite_cgo` suite runs the SQLite cases with mattn/go-sqlite3. The `mysql` and
+`mysql84` suites run the same cases against MySQL 9.7 and 8.4 LTS. In `testspec.json`,
+use `serverVersions` to skip a case for one release or override its expected
+diagnostics or golden values. Record goldens with `mysql`. The `mysql84` suite only
+reads them.
+
+The root
 package's behaviour tests live in `tests/facade`, a module of its own
 that reaches the library only through the root and `sdk/`, so a plain
 `go test ./...` misses them; `make test` runs them.
@@ -83,6 +90,11 @@ that reaches the library only through the root and `sdk/`, so a plain
 The API snapshots, the frozen compatibility corpus and the persisted-name
 contract have flags of their own, so `make test-golden-update` never
 re-records them. A diff in one is a breaking change.
+
+When a fuzz target fails, reduce the input with `make test-fuzz ARGS="reduce ..."`.
+Add a dialect golden, integration case or unit test in SQL or Go that reproduces the
+failure. Delete the saved input under `testdata/fuzz/` once the test covers the fix.
+The saved bytes depend on the current decoder and stay local.
 
 ### CI
 

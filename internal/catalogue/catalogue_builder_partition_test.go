@@ -19,10 +19,12 @@
 package catalogue
 
 import (
+	"fmt"
 	"maps"
 	"slices"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"seagull.sh/seagull/internal/diag"
@@ -363,10 +365,10 @@ func TestAPartitionMutationNamingNoParentIsRefused(t *testing.T) {
 
 	testCases := []struct {
 		name string
-		kind ast.MutationKind
+		op   ast.SchemaOp
 	}{
-		{name: "an attach", kind: ast.MutationAttachPartition},
-		{name: "a detach", kind: ast.MutationDetachPartition},
+		{name: "an attach", op: &ast.AttachPartition{PartitionLink: ast.PartitionLink{Partition: sqlmodel.TableName{Name: "measurements_2026"}}}},
+		{name: "a detach", op: &ast.DetachPartition{PartitionLink: ast.PartitionLink{Partition: sqlmodel.TableName{Name: "measurements_2026"}}}},
 	}
 
 	for _, testCase := range testCases {
@@ -378,7 +380,7 @@ func TestAPartitionMutationNamingNoParentIsRefused(t *testing.T) {
 
 			var err error
 			require.NotPanics(t, func() {
-				err = builder.applyMutation(t.Context(), ast.NewCatalogueMutation(testCase.kind, "", "measurements_2026"))
+				err = builder.applyMutation(t.Context(), ast.NewSchemaChange(testCase.op))
 			})
 
 			require.ErrorIs(t, err, errMalformedMutation)
@@ -414,5 +416,49 @@ ALTER TABLE events ADD PRIMARY KEY (id, at);
 
 			require.Equal(t, testCase.wantPK, catalogue.LookupTable("", testCase.table).PrimaryKey)
 		})
+	}
+}
+
+func TestPartitionIfExistsGuardsItsParent(t *testing.T) {
+	t.Parallel()
+	const parent = "CREATE TABLE b10_parent (id int) PARTITION BY RANGE (id);"
+	const child = "CREATE TABLE b10_child (id int);"
+	for _, action := range []string{"ATTACH", "DETACH"} {
+		for _, presentParent := range []bool{false, true} {
+			for _, presentChild := range []bool{false, true} {
+				t.Run(fmt.Sprintf("%s/parent=%t/child=%t", action, presentParent, presentChild), func(t *testing.T) {
+					t.Parallel()
+					var statements []string
+					if presentParent {
+						statements = append(statements, parent)
+					}
+					if presentChild {
+						statements = append(statements, child)
+					}
+					const bound = " FOR VALUES FROM (0) TO (10)"
+					if action == "DETACH" && presentParent && presentChild {
+						statements = append(statements, "ALTER TABLE b10_parent ATTACH PARTITION b10_child"+bound+";")
+					}
+					statement := "ALTER TABLE IF EXISTS b10_parent " + action + " PARTITION b10_child"
+					if action == "ATTACH" {
+						statement += bound
+					}
+					catalogue, diagnostics := replayPostgresMigrations(t, append(statements, statement+";")...)
+					if presentParent && !presentChild {
+						require.Len(t, diagnostics, 1)
+						assert.Equal(t, diag.CodeUnknownObject, diagnostics[0].Code)
+						assert.Contains(t, diagnostics[0].Message, "b10_child")
+					} else {
+						require.Empty(t, diagnostics)
+					}
+					require.Equal(t, presentParent, catalogue.LookupTable("", "b10_parent") != nil)
+					partition := catalogue.LookupTable("", "b10_child")
+					require.Equal(t, presentChild, partition != nil)
+					if partition != nil {
+						assert.Equal(t, presentParent && action == "ATTACH", partition.PartitionOf != nil)
+					}
+				})
+			}
+		}
 	}
 }

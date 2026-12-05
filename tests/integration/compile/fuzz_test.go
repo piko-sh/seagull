@@ -51,8 +51,8 @@ func FuzzGeneratedCompile(f *testing.F) {
 			f.Add(target.name, emitter.name, []byte{1, 1, 0, 8, 3, 7})
 			f.Add(target.name, emitter.name, []byte{2, 1, 9, 8, 3, 7, 1, 2, 0, 0, 3, 0, 1, 1, 2, 0, 1, 0, 3, 2, 0, 0, 0, 1, 2, 1})
 			for _, seed := range [][]byte{
-				{3, 0, 1, 8, 3, 7, 1, 1, 0}, {3, 1, 1, 8, 3, 7, 1, 1, 2}, {3, 2, 1, 8, 3, 7, 1, 1, 3}, {3, 3, 1, 8, 3, 7},
-				{5, 0, 0, 8, 0, 0, 0, 0, 0, 255}, {5, 1, 6, 8}, {5, 2, 0, 8},
+				{1, 24, 1, 8, 3, 7, 1, 1, 0}, {1, 25, 1, 8, 3, 7, 1, 1, 2}, {1, 26, 1, 8, 3, 7, 1, 1, 3}, {1, 27, 1, 8, 3, 7},
+				{1, 28, 0, 8, 0, 0, 0, 0, 0, 255}, {1, 29, 6, 8}, {1, 30, 0, 8},
 			} {
 				if _, ok := fuzzcase.Decode(target.name, seed); ok {
 					f.Add(target.name, emitter.name, seed)
@@ -101,10 +101,10 @@ func fuzzCompileFiles(ctx context.Context, t *testing.T, target dialectTarget, e
 			Column: "fuzz_items.score", GoName: "int32", StructTags: map[string]string{"db": "model_score"},
 		}))
 	}
-	return generateTargetPackage(ctx, t, target, emitter, strings.Join(model.Migrations(), "\n"), model.Query().SQL, options...)
+	return generateTargetPackage(ctx, t, target, emitter, strings.Join(model.Migrations(), "\n"), model.Query().SQL, 1, options...)
 }
 
-func generateTargetPackage(ctx context.Context, t *testing.T, target dialectTarget, emitter emitterTarget, migration, queries string,
+func generateTargetPackage(ctx context.Context, t *testing.T, target dialectTarget, emitter emitterTarget, migration, queries string, queryCount int,
 	options ...seagull.Option) []emit.GeneratedFile {
 	t.Helper()
 	engine := target.newDialect()
@@ -115,11 +115,14 @@ func generateTargetPackage(ctx context.Context, t *testing.T, target dialectTarg
 		"migrations/001_fuzz.up.sql": &fstest.MapFile{Data: []byte(migration)},
 		"queries/fuzz.sql":           &fstest.MapFile{Data: []byte(queries)},
 	}
-	result, err := generator.Generate(ctx, seagull.Input{Package: generatedPackage, Migrations: files, MigrationDir: "migrations", QueryDir: "queries"})
+	result, err := generator.Generate(ctx, seagull.Input{
+		AnalysisInput: seagull.AnalysisInput{Migrations: files, MigrationDir: "migrations", QueryDir: "queries"},
+		Package:       generatedPackage,
+	})
 	require.NoError(t, err)
 	require.NoError(t, result.Err())
 	require.NotEmpty(t, result.Files, "generation produced no code")
-	require.Equal(t, 1, result.QueryCount, "generation produced another number of queries")
+	require.Equal(t, queryCount, result.QueryCount, "generation produced another number of queries")
 	return result.Files
 }
 

@@ -64,31 +64,32 @@ type fileChange struct {
 	after []byte
 }
 
-// planChanges compares generated files with an output directory: which would be added,
-// which modified, and which stale generated files would be pruned.
+// planChanges compares generated files with an output directory to find which would be
+// added, which modified, and which stale generated files would be pruned.
 //
 // The directory is read through a read-only sandbox. An existing file is read only as far
 // as needed to tell whether it changed, one byte past the new content, unless keepContent
 // asks for the whole of each changed file, as a diff needs, up to the new content's
 // length plus maxSourceFileBytes.
 //
-// Takes directory (string) which is the output directory; it need not exist.
+// Takes directory (string) which is the output directory, and need not exist.
+// Takes display (string) which is the configured path used in change reports.
 // Takes files ([]emit.GeneratedFile) which are the generated files.
-// Takes headers ([]string) which mark a file as generated: the current header and any
-// legacy ones.
+// Takes headers ([]string) which are the current header and any legacy ones, each marking
+// a file as generated.
 // Takes keepContent (bool) which keeps the current content of each changed file.
 //
 // Returns []fileChange which holds the differences, sorted by path.
 // Returns error when the directory or a file cannot be read.
-func planChanges(directory string, files []emit.GeneratedFile, headers []string, keepContent bool) ([]fileChange, error) {
+func planChanges(directory, display string, files []emit.GeneratedFile, headers []string, keepContent bool) ([]fileChange, error) {
 	sandbox, err := safedisk.NewSandbox(directory, safedisk.ModeReadOnly)
 	if errors.Is(err, fs.ErrNotExist) {
-		return addedFiles(directory, files), nil
+		return addedFiles(display, files), nil
 	}
 	if err != nil {
 		return nil, fmt.Errorf("opening %s: %w", directory, err)
 	}
-	changes, err := planInSandbox(sandbox, directory, files, headers, keepContent)
+	changes, err := planInSandbox(sandbox, display, files, headers, keepContent)
 	return changes, errors.Join(err, sandbox.Close())
 }
 
@@ -181,9 +182,11 @@ func compareFile(sandbox safedisk.Sandbox, directory string, file emit.Generated
 }
 
 // staleFiles finds generated files in the output directory that the run no longer
-// produces. Only regular files are considered, and only as many of their first bytes as
-// the longest header needs are read; a stale file's whole content, up to
-// maxSourceFileBytes, is read only when keepContent asks for it.
+// produces. Only regular files are considered.
+//
+// Of each file, only as many of its first bytes as the longest header needs are read. A
+// stale file's whole content, up to maxSourceFileBytes, is read only when keepContent
+// asks for it.
 //
 // Takes sandbox (safedisk.Sandbox) which is rooted at the output directory.
 // Takes directory (string) which is the output directory, for the paths of changes.

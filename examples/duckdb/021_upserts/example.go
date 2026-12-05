@@ -54,8 +54,8 @@ func run(ctx context.Context, database *sql.DB, output io.Writer) error {
 			row.Item, row.Deliveries, delivery.Quantity, row.Quantity)
 	}
 
-	// AddItem uses DO NOTHING, and execrows reports whether the row went in: 1 for a new
-	// item, 0 when the item was already there and the insert was skipped.
+	// AddItem uses DO NOTHING, and execrows reports whether the row went in, giving 1 for a
+	// new item and 0 when the item was already there and the insert was skipped.
 	for _, item := range []string{"peas", "cod"} {
 		added, err := queries.AddItem(ctx, item)
 		if err != nil {

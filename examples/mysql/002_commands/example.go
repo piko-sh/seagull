@@ -32,15 +32,15 @@ import (
 // harbour. Each query in db/queries/boats.sql names a command, and the command decides
 // what its generated method returns:
 //
-//   - execresult returns sql.Result, which carries the new row's AUTO_INCREMENT id;
-//   - one returns a single row, or sql.ErrNoRows when nothing matches;
-//   - many returns a slice of rows;
-//   - execrows returns how many rows the statement changed;
+//   - execresult returns sql.Result, which carries the new row's AUTO_INCREMENT id.
+//   - one returns a single row, or sql.ErrNoRows when nothing matches.
+//   - many returns a slice of rows.
+//   - execrows returns how many rows the statement changed.
 //   - exec returns only an error.
 //
-// The command has to fit the statement: exec on a SELECT, or one on an INSERT, makes sgl
-// vet report Q009. MySQL has no RETURNING to turn a write into a one query, and sgl vet
-// refuses one with Q052, so execresult is how an INSERT hands back its id.
+// The command has to fit the statement, so exec on a SELECT, or one on an INSERT, makes
+// sgl vet report Q009. MySQL has no RETURNING to turn a write into a one query, and sgl
+// vet refuses one with Q052, so execresult is how an INSERT hands back its id.
 //
 // Takes database (*sql.DB) which is a migrated database.
 // Takes output (io.Writer) which receives what each call returned.

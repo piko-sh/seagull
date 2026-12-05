@@ -70,23 +70,23 @@ func TestApplyColumnTypeOverrides(t *testing.T) {
 	t.Parallel()
 
 	catalogue := overrideCatalogue()
-	directive := &sqlmodel.GoType{Package: "example.com/directive", Name: "Kept"}
-	catalogue.Schemas["public"].Tables["users"].Columns[0].GoTypeOverride = directive
+	directive := &sqlmodel.TypeDeclaration{Text: "example.com/directive.Kept"}
+	catalogue.Schemas["public"].Tables["users"].Columns[0].Declaration = directive
 
-	diagnostics := ApplyColumnTypeOverrides(catalogue, []sqlmodel.TypeOverride{
-		{SQLTypeName: "text", GoName: "string"},
-		{Column: "AUDIT.Users.Settings", GoPackage: "example.com/audit", GoName: "Settings"},
-		{Column: "public.users.id", GoPackage: "example.com/ignored", GoName: "Ignored"},
-		{Column: "users.setings", GoPackage: "example.com/missing", GoName: "Missing"},
-		{Column: "nowhere.users.settings", GoPackage: "example.com/missing", GoName: "Missing"},
-		{Column: "malformed", GoPackage: "example.com/missing", GoName: "Missing"},
+	diagnostics := ApplyColumnTypeOverrides(catalogue, []sqlmodel.ColumnOverride{
+
+		{Column: "AUDIT.Users.Settings", Declaration: &sqlmodel.TypeDeclaration{Text: "example.com/audit.Settings"}},
+		{Column: "public.users.id", Declaration: &sqlmodel.TypeDeclaration{Text: "example.com/ignored.Ignored"}},
+		{Column: "users.setings", Declaration: &sqlmodel.TypeDeclaration{Text: "example.com/missing.Missing"}},
+		{Column: "nowhere.users.settings", Declaration: &sqlmodel.TypeDeclaration{Text: "example.com/missing.Missing"}},
+		{Column: "malformed", Declaration: &sqlmodel.TypeDeclaration{Text: "example.com/missing.Missing"}},
 	})
 
 	audit := catalogue.Schemas["audit"].Tables["users"].Columns[1]
-	require.NotNil(t, audit.GoTypeOverride)
-	assert.Equal(t, sqlmodel.GoType{Package: "example.com/audit", Name: "Settings"}, *audit.GoTypeOverride)
-	assert.Nil(t, catalogue.Schemas["public"].Tables["users"].Columns[1].GoTypeOverride)
-	assert.Same(t, directive, catalogue.Schemas["public"].Tables["users"].Columns[0].GoTypeOverride)
+	require.NotNil(t, audit.Declaration)
+	assert.Equal(t, sqlmodel.TypeDeclaration{Text: "example.com/audit.Settings"}, *audit.Declaration)
+	assert.Nil(t, catalogue.Schemas["public"].Tables["users"].Columns[1].Declaration)
+	assert.Same(t, directive, catalogue.Schemas["public"].Tables["users"].Columns[0].Declaration)
 
 	require.Len(t, diagnostics, 3)
 	for _, diagnostic := range diagnostics {
@@ -95,71 +95,20 @@ func TestApplyColumnTypeOverrides(t *testing.T) {
 	}
 	assert.Equal(t, "users.settings", diagnostics[0].Suggestion)
 	assert.Empty(t, ApplyColumnTypeOverrides(nil, nil))
-	assert.Len(t, ApplyColumnTypeOverrides(nil, []sqlmodel.TypeOverride{{Column: "users.id", GoName: "X"}}), 1)
-}
-
-func TestApplyColumnTypeOverridesReportsUnusableGoTypes(t *testing.T) {
-	t.Parallel()
-
-	testCases := []struct {
-		name        string
-		override    sqlmodel.TypeOverride
-		wantMessage string
-	}{
-		{
-			name:        "spaced name on a column",
-			override:    sqlmodel.TypeOverride{Column: "users.settings", GoPackage: "", GoName: "bad type"},
-			wantMessage: `type override for column "users.settings": go type "bad type" is unusable: "bad type" is not a Go type name`,
-		},
-		{
-			name:        "map on a column",
-			override:    sqlmodel.TypeOverride{Column: "users.settings", GoPackage: "", GoName: "map[string]int"},
-			wantMessage: `"map[string]int" is not a Go type name`,
-		},
-		{
-			name:        "numeric name on a column",
-			override:    sqlmodel.TypeOverride{Column: "users.settings", GoPackage: "example.com/menu", GoName: "123"},
-			wantMessage: `go type "example.com/menu.123" is unusable`,
-		},
-		{
-			name:        "spaced name on a SQL type",
-			override:    sqlmodel.TypeOverride{SQLTypeName: "text", GoPackage: "", GoName: "not a type"},
-			wantMessage: `type override for SQL type "text": go type "not a type" is unusable`,
-		},
-		{
-			name:        "invalid import path on a SQL type",
-			override:    sqlmodel.TypeOverride{SQLTypeName: "text", GoPackage: "example.com/my menu", GoName: "Text"},
-			wantMessage: `"example.com/my menu" is not a valid import path`,
-		},
-	}
-
-	for _, testCase := range testCases {
-		t.Run(testCase.name, func(t *testing.T) {
-			t.Parallel()
-
-			catalogue := overrideCatalogue()
-			diagnostics := ApplyColumnTypeOverrides(catalogue, []sqlmodel.TypeOverride{testCase.override})
-
-			require.Len(t, diagnostics, 1)
-			require.Equal(t, diag.CodeUnusableGoTypeOverride, diagnostics[0].Code)
-			require.Equal(t, diag.SeverityError, diagnostics[0].Severity)
-			require.Contains(t, diagnostics[0].Message, testCase.wantMessage)
-			require.Nil(t, catalogue.Schemas["public"].Tables["users"].Columns[1].GoTypeOverride)
-		})
-	}
+	assert.Len(t, ApplyColumnTypeOverrides(nil, []sqlmodel.ColumnOverride{{Column: "users.id", Declaration: &sqlmodel.TypeDeclaration{Text: "X"}}}), 1)
 }
 
 func TestApplyColumnTypeOverridesFollowsTheSearchPath(t *testing.T) {
 	t.Parallel()
 
 	catalogue := overrideCatalogue()
-	diagnostics := ApplyColumnTypeOverrides(catalogue, []sqlmodel.TypeOverride{
-		{Column: "users.settings", GoPackage: "example.com/public", GoName: "Settings"},
+	diagnostics := ApplyColumnTypeOverrides(catalogue, []sqlmodel.ColumnOverride{
+		{Column: "users.settings", Declaration: &sqlmodel.TypeDeclaration{Text: "example.com/public.Settings"}},
 	})
 
 	require.Empty(t, diagnostics)
-	require.NotNil(t, catalogue.Schemas["public"].Tables["users"].Columns[1].GoTypeOverride)
-	assert.Nil(t, catalogue.Schemas["audit"].Tables["users"].Columns[1].GoTypeOverride,
+	require.NotNil(t, catalogue.Schemas["public"].Tables["users"].Columns[1].Declaration)
+	assert.Nil(t, catalogue.Schemas["audit"].Tables["users"].Columns[1].Declaration,
 		"an unqualified override names the table the search path finds, not the first schema by name")
 }
 
@@ -174,18 +123,18 @@ CREATE TABLE unrelated (reading numeric);
 `)
 	require.Empty(t, diagnostics)
 
-	overrideDiagnostics := ApplyColumnTypeOverrides(catalogue, []sqlmodel.TypeOverride{
-		{Column: "measurements.reading", GoPackage: "example.com/readings", GoName: "Reading"},
+	overrideDiagnostics := ApplyColumnTypeOverrides(catalogue, []sqlmodel.ColumnOverride{
+		{Column: "measurements.reading", Declaration: &sqlmodel.TypeDeclaration{Text: "example.com/readings.Reading"}},
 	})
 
 	require.Empty(t, overrideDiagnostics)
-	want := sqlmodel.GoType{Package: "example.com/readings", Name: "Reading"}
+	want := sqlmodel.TypeDeclaration{Text: "example.com/readings.Reading"}
 	for _, name := range []string{"measurements", "measurements_2026", "measurements_2027", "measurements_2027_low"} {
 		column := catalogue.FindColumn("", name, "reading")
-		require.NotNil(t, column.GoTypeOverride, name)
-		require.Equal(t, want, *column.GoTypeOverride, name)
+		require.NotNil(t, column.Declaration, name)
+		require.Equal(t, want, *column.Declaration, name)
 	}
-	require.Nil(t, catalogue.FindColumn("", "unrelated", "reading").GoTypeOverride)
+	require.Nil(t, catalogue.FindColumn("", "unrelated", "reading").Declaration)
 }
 
 func TestAColumnTypeOverrideEndsOnPartitionsThatNameEachOther(t *testing.T) {
@@ -233,15 +182,15 @@ func TestAColumnTypeOverrideEndsOnPartitionsThatNameEachOther(t *testing.T) {
 
 			var diagnostics []diag.SourceError
 			scaling.Within(t, 100*time.Millisecond, func(context.Context) {
-				diagnostics = ApplyColumnTypeOverrides(catalogue, []sqlmodel.TypeOverride{
-					{Column: "loop.reading", GoPackage: "example.com/readings", GoName: "Reading"},
+				diagnostics = ApplyColumnTypeOverrides(catalogue, []sqlmodel.ColumnOverride{
+					{Column: "loop.reading", Declaration: &sqlmodel.TypeDeclaration{Text: "example.com/readings.Reading"}},
 				})
 			})
 
 			require.Empty(t, diagnostics)
 			var overridden []string
 			for name, table := range tables {
-				if table.Columns[0].GoTypeOverride != nil {
+				if table.Columns[0].Declaration != nil {
 					overridden = append(overridden, name)
 				}
 			}

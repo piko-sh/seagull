@@ -46,29 +46,21 @@ var (
 	ErrUnknownDialect = fmt.Errorf("unknown dialect: %w", fault.ErrInvalidConfig)
 
 	// ErrInvalidOption is returned by New when a limit is negative or above its ceiling, the
-	// name is blank or another family's built-in name, or an option does not apply to the
-	// named dialect. It wraps the generator's invalid-configuration sentinel.
+	// name is blank or another family's built-in name, the server version is not one the
+	// dialect supports, or an option does not apply to the named dialect. It wraps the
+	// generator's invalid-configuration sentinel.
 	ErrInvalidOption = fmt.Errorf("invalid dialect option: %w", fault.ErrInvalidConfig)
 
-	// builtins lists each built-in dialect New builds, keyed by name: its constructor and
-	// the family it reports.
-	builtins = map[string]builtinDialect{
-		"postgres": {family: postgres.Family,
-			construct: func(options Options) dialect.DialectPort { return postgres.New(postgresOptions(options)...) }},
-		"cockroachdb": {family: postgres.Family,
-			construct: func(options Options) dialect.DialectPort { return cockroachdb.New(postgresOptions(options)...) }},
-		"timescaledb": {family: postgres.Family,
-			construct: func(options Options) dialect.DialectPort { return timescaledb.New(postgresOptions(options)...) }},
-		"mysql": {family: mysql.Family,
-			construct: func(options Options) dialect.DialectPort { return mysql.New(mysqlOptions(options)...) }},
-		"mariadb": {family: mysql.Family,
-			construct: func(options Options) dialect.DialectPort { return mariadb.New(mysqlOptions(options)...) }},
-		"sqlite": {family: sqlite.Family,
-			construct: func(options Options) dialect.DialectPort { return sqlite.New(sqliteOptions(options)...) }},
-		"duckdb": {family: duckdb.Family,
-			construct: func(options Options) dialect.DialectPort { return duckdb.New(duckdbOptions(options)...) }},
-		"clickhouse": {family: clickhouse.Family,
-			construct: func(options Options) dialect.DialectPort { return clickhouse.New(clickhouseOptions(options)...) }},
+	// builtins lists the constructors for each built-in dialect, keyed by name.
+	builtins = map[string]func(Options) dialect.DialectPort{
+		"postgres":    func(options Options) dialect.DialectPort { return postgres.New(postgresOptions(options)...) },
+		"cockroachdb": func(options Options) dialect.DialectPort { return cockroachdb.New(postgresOptions(options)...) },
+		"timescaledb": func(options Options) dialect.DialectPort { return timescaledb.New(postgresOptions(options)...) },
+		"mysql":       func(options Options) dialect.DialectPort { return mysql.New(mysqlOptions(options)...) },
+		"mariadb":     func(options Options) dialect.DialectPort { return mariadb.New(mysqlOptions(options)...) },
+		"sqlite":      func(options Options) dialect.DialectPort { return sqlite.New(sqliteOptions(options)...) },
+		"duckdb":      func(options Options) dialect.DialectPort { return duckdb.New(duckdbOptions(options)...) },
+		"clickhouse":  func(options Options) dialect.DialectPort { return clickhouse.New(clickhouseOptions(options)...) },
 	}
 )
 
@@ -118,30 +110,33 @@ type Options struct {
 	// another family, since tools look a dialect up by its name before its family.
 	Name string
 
+	// ServerVersion selects a supported server release, or the dialect default when empty.
+	ServerVersion string
+
 	// SearchPath lists the schemas the PostgreSQL, CockroachDB or TimescaleDB sessions start
 	// with on their search path, in order, as dialect_engine_postgres.WithSearchPath
 	// describes. Empty keeps public alone.
 	SearchPath []string
 
-	// MaxParseDepth caps the parser's recursion depth; zero keeps the dialect's default. It
-	// may be at most dialect_registry.MaxParseDepthCeiling.
+	// MaxParseDepth caps the parser's recursion depth, and zero keeps the dialect's default.
+	// It may be at most dialect_registry.MaxParseDepthCeiling.
 	MaxParseDepth int
 
-	// MaxTokensPerStatement caps the tokens the parser walks in one statement; zero keeps
-	// the dialect's default. It may be at most
+	// MaxTokensPerStatement caps the tokens the parser walks in one statement, and zero
+	// keeps the dialect's default. It may be at most
 	// dialect_registry.MaxTokensPerStatementCeiling.
 	MaxTokensPerStatement int
 
 	// MaxTypeParseDepth caps the nesting of type names such as Array(Nullable(...)).
 	//
-	// It applies to clickhouse only; zero keeps the default. It may be at most
+	// It applies to clickhouse only, and zero keeps the default. It may be at most
 	// dialect.MaxTypeDepth.
 	MaxTypeParseDepth int
 }
 
-// OptionError reports one option New refuses: a limit that is negative or above its
-// ceiling, a name that is blank or another family's built-in name, or an option set for a
-// dialect it does not apply to.
+// OptionError reports one option New refuses, such as a limit that is negative or above
+// its ceiling, a name that is blank or another family's built-in name, a server version
+// the dialect does not support, or an option set for a dialect it does not apply to.
 //
 // New joins the problems into one error. Each OptionError wraps ErrInvalidOption, and
 // OptionErrors extracts the individual problems.
@@ -155,6 +150,10 @@ type OptionError struct {
 	// Text is the refused text of an option set to text, such as a Name, or empty for a
 	// limit or an option that does not apply.
 	Text string
+
+	// Supported describes the server releases the dialect supports, such as 8.4 to 9.x, for
+	// a refused ServerVersion, or is empty for any other option.
+	Supported string
 
 	// AppliesTo lists the dialects the option applies to, or is nil for a refused limit.
 	AppliesTo []string
@@ -187,12 +186,14 @@ func (*OptionError) Unwrap() error {
 // Takes name (string) which names the option.
 //
 // Returns string which says the limit must not be negative or must be at most its
-// ceiling, the name must not be blank or another family's built-in name, or which
-// dialects the option applies to.
+// ceiling, the name must not be blank or another family's built-in name, which server
+// releases the dialect supports, or which dialects the option applies to.
 func (e *OptionError) Describe(name string) string {
 	switch {
 	case e.AppliesTo != nil:
 		return fmt.Sprintf("%s applies to %s, not %s", name, listedNames(e.AppliesTo), e.Dialect)
+	case e.Supported != "":
+		return fmt.Sprintf("%s must be a %s release the dialect supports, %s, got %q", name, e.Dialect, e.Supported, e.Text)
 	case e.Text != "" && strings.TrimSpace(e.Text) == "":
 		return fmt.Sprintf("%s must not be blank", name)
 	case e.Text != "":
@@ -202,16 +203,6 @@ func (e *OptionError) Describe(name string) string {
 	default:
 		return fmt.Sprintf("%s must not be negative, got %d", name, e.Value)
 	}
-}
-
-// builtinDialect is one dialect New builds.
-type builtinDialect struct {
-	// construct builds the dialect from its options.
-	construct func(Options) dialect.DialectPort
-
-	// family is the family the dialect reports in its Info, such as postgres for
-	// cockroachdb.
-	family string
 }
 
 // optionScope says which dialects one option applies to.
@@ -251,8 +242,8 @@ func Names() []string {
 // Returns dialect.DialectPort which is the configured dialect.
 // Returns error which wraps ErrUnknownDialect, and lists the known names, when name is
 // not a built-in dialect, or wraps ErrInvalidOption when a limit is negative or above its
-// ceiling, the name is blank or another family's built-in name, or an option does not
-// apply to the dialect.
+// ceiling, the name is blank or another family's built-in name, the server version is not
+// a release the dialect supports, or an option does not apply to the dialect.
 func New(name string, options Options) (dialect.DialectPort, error) {
 	builtin, found := builtins[name]
 	if !found {
@@ -261,7 +252,7 @@ func New(name string, options Options) (dialect.DialectPort, error) {
 	if err := validate(name, options); err != nil {
 		return nil, err
 	}
-	return builtin.construct(options), nil
+	return builtin(options), nil
 }
 
 // OptionErrors finds every OptionError in an error New returned.
@@ -285,9 +276,9 @@ func OptionErrors(err error) []*OptionError {
 	return nil
 }
 
-// validate reports a name that is blank or another family's built-in name, limits that
-// are negative or above their ceilings, and options that do not apply to the named
-// dialect.
+// validate reports a name that is blank or another family's built-in name, a server
+// version the dialect does not support, limits that are negative or above their ceilings,
+// and options that do not apply to the named dialect.
 //
 // Takes name (string) which is the known dialect name.
 // Takes options (Options) which are the options to check.
@@ -296,7 +287,13 @@ func OptionErrors(err error) []*OptionError {
 func validate(name string, options Options) error {
 	var problems []error
 	if nameRefused(name, options.Name) {
-		problems = append(problems, &OptionError{Option: "Name", Dialect: name, Text: options.Name, AppliesTo: nil, Value: 0, Maximum: 0})
+		problems = append(problems, &OptionError{Option: "Name", Dialect: name, Text: options.Name, Supported: "", AppliesTo: nil, Value: 0,
+			Maximum: 0})
+	}
+	versions := dialect.BuiltinServerInfo(name).Versions
+	if _, err := versions.Resolve(options.ServerVersion); err != nil {
+		problems = append(problems, &OptionError{Option: "ServerVersion", Dialect: name, Text: options.ServerVersion,
+			Supported: versions.String(), AppliesTo: nil, Value: 0, Maximum: 0})
 	}
 	limits := []struct {
 		field   string
@@ -310,22 +307,23 @@ func validate(name string, options Options) error {
 	for _, limit := range limits {
 		switch {
 		case limit.value < 0:
-			problems = append(problems, &OptionError{Option: limit.field, Dialect: name, Text: "", AppliesTo: nil, Value: limit.value, Maximum: 0})
+			problems = append(problems, &OptionError{Option: limit.field, Dialect: name, Text: "", Supported: "", AppliesTo: nil, Value: limit.value,
+				Maximum: 0})
 		case limit.value > limit.maximum:
-			problems = append(problems, &OptionError{Option: limit.field, Dialect: name, Text: "", AppliesTo: nil, Value: limit.value,
+			problems = append(problems, &OptionError{Option: limit.field, Dialect: name, Text: "", Supported: "", AppliesTo: nil, Value: limit.value,
 				Maximum: limit.maximum})
 		}
 	}
 	for _, scope := range optionScopes {
 		if scope.isSet(options) && !slices.Contains(scope.dialects, name) {
-			problems = append(problems, &OptionError{Option: scope.field, Dialect: name, Text: "", AppliesTo: slices.Clone(scope.dialects),
-				Value: 0, Maximum: 0})
+			problems = append(problems, &OptionError{Option: scope.field, Dialect: name, Text: "", Supported: "",
+				AppliesTo: slices.Clone(scope.dialects), Value: 0, Maximum: 0})
 		}
 	}
 	return errors.Join(problems...)
 }
 
-// nameRefused reports whether a dialect may not report a name: one that is blank, or that
+// nameRefused reports whether a dialect may not report a name, because it is blank or
 // names a built-in dialect of another family, matched regardless of case and surrounding
 // space. An empty name keeps the dialect's own and is never refused.
 //
@@ -341,15 +339,15 @@ func nameRefused(name, custom string) bool {
 	if trimmed == "" {
 		return true
 	}
-	for builtinName, builtin := range builtins {
-		if strings.EqualFold(trimmed, builtinName) && builtin.family != builtins[name].family {
-			return true
+	for builtinName := range builtins {
+		if strings.EqualFold(trimmed, builtinName) {
+			return dialect.BuiltinServerInfo(builtinName).Family != dialect.BuiltinServerInfo(name).Family
 		}
 	}
 	return false
 }
 
-// listedNames lists names in prose: one alone, two joined by "and", more separated by
+// listedNames lists names in prose, as one alone, two joined by "and", more separated by
 // commas with "and" before the last.
 //
 // Takes names ([]string) which are listed.
@@ -370,14 +368,15 @@ func listedNames(names []string) string {
 func postgresOptions(options Options) []postgres.Option {
 	var result []postgres.Option
 	if options.Name != "" {
-		result = append(result, postgres.WithName(options.Name))
+		result = append(result, postgres.Options.WithName(options.Name))
 	}
 	if len(options.SearchPath) > 0 {
 		result = append(result, postgres.WithSearchPath(options.SearchPath...))
 	}
 	return append(result,
-		postgres.WithMaxParseDepth(options.MaxParseDepth),
-		postgres.WithMaxTokensPerStatement(options.MaxTokensPerStatement),
+		postgres.Options.WithServerVersion(options.ServerVersion),
+		postgres.Options.WithMaxParseDepth(options.MaxParseDepth),
+		postgres.Options.WithMaxTokensPerStatement(options.MaxTokensPerStatement),
 	)
 }
 
@@ -389,7 +388,7 @@ func postgresOptions(options Options) []postgres.Option {
 func mysqlOptions(options Options) []mysql.Option {
 	var result []mysql.Option
 	if options.Name != "" {
-		result = append(result, mysql.WithName(options.Name))
+		result = append(result, mysql.Options.WithName(options.Name))
 	}
 	if options.Returning != nil {
 		result = append(result, mysql.WithReturning(returningStatements(*options.Returning)))
@@ -398,8 +397,9 @@ func mysqlOptions(options Options) []mysql.Option {
 		result = append(result, mysql.WithANSIQuotes(*options.ANSIQuotes))
 	}
 	return append(result,
-		mysql.WithMaxParseDepth(options.MaxParseDepth),
-		mysql.WithMaxTokensPerStatement(options.MaxTokensPerStatement),
+		mysql.Options.WithServerVersion(options.ServerVersion),
+		mysql.Options.WithMaxParseDepth(options.MaxParseDepth),
+		mysql.Options.WithMaxTokensPerStatement(options.MaxTokensPerStatement),
 	)
 }
 
@@ -411,11 +411,12 @@ func mysqlOptions(options Options) []mysql.Option {
 func sqliteOptions(options Options) []sqlite.Option {
 	var result []sqlite.Option
 	if options.Name != "" {
-		result = append(result, sqlite.WithName(options.Name))
+		result = append(result, sqlite.Options.WithName(options.Name))
 	}
 	return append(result,
-		sqlite.WithMaxParseDepth(options.MaxParseDepth),
-		sqlite.WithMaxTokensPerStatement(options.MaxTokensPerStatement),
+		sqlite.Options.WithServerVersion(options.ServerVersion),
+		sqlite.Options.WithMaxParseDepth(options.MaxParseDepth),
+		sqlite.Options.WithMaxTokensPerStatement(options.MaxTokensPerStatement),
 	)
 }
 
@@ -427,11 +428,12 @@ func sqliteOptions(options Options) []sqlite.Option {
 func duckdbOptions(options Options) []duckdb.Option {
 	var result []duckdb.Option
 	if options.Name != "" {
-		result = append(result, duckdb.WithName(options.Name))
+		result = append(result, duckdb.Options.WithName(options.Name))
 	}
 	return append(result,
-		duckdb.WithMaxParseDepth(options.MaxParseDepth),
-		duckdb.WithMaxTokensPerStatement(options.MaxTokensPerStatement),
+		duckdb.Options.WithServerVersion(options.ServerVersion),
+		duckdb.Options.WithMaxParseDepth(options.MaxParseDepth),
+		duckdb.Options.WithMaxTokensPerStatement(options.MaxTokensPerStatement),
 	)
 }
 
@@ -443,7 +445,7 @@ func duckdbOptions(options Options) []duckdb.Option {
 func clickhouseOptions(options Options) []clickhouse.Option {
 	var result []clickhouse.Option
 	if options.Name != "" {
-		result = append(result, clickhouse.WithName(options.Name))
+		result = append(result, clickhouse.Options.WithName(options.Name))
 	}
 	if options.JoinUseNulls != nil {
 		result = append(result, clickhouse.WithJoinUseNulls(*options.JoinUseNulls))
@@ -452,8 +454,9 @@ func clickhouseOptions(options Options) []clickhouse.Option {
 		result = append(result, clickhouse.WithGroupByUseNulls(*options.GroupByUseNulls))
 	}
 	return append(result,
-		clickhouse.WithMaxParseDepth(options.MaxParseDepth),
-		clickhouse.WithMaxTokensPerStatement(options.MaxTokensPerStatement),
+		clickhouse.Options.WithServerVersion(options.ServerVersion),
+		clickhouse.Options.WithMaxParseDepth(options.MaxParseDepth),
+		clickhouse.Options.WithMaxTokensPerStatement(options.MaxTokensPerStatement),
 		clickhouse.WithMaxTypeParseDepth(options.MaxTypeParseDepth),
 	)
 }

@@ -28,6 +28,7 @@ import (
 
 	"seagull.sh/seagull/internal/dialect"
 	"seagull.sh/seagull/internal/dialect/ast"
+	"seagull.sh/seagull/internal/sqlfile"
 	"seagull.sh/seagull/internal/sqllex"
 )
 
@@ -85,7 +86,7 @@ func checkTokeniserSpans(ctx context.Context, _ checkEnvironment, fixture *Fixtu
 	return outcomeOf(problems)
 }
 
-// fixtureTexts lists the SQL a fixture holds: its SQL fields, its span statements and
+// fixtureTexts lists the SQL a fixture holds in its SQL fields, its span statements and
 // every SQL file of its span corpora.
 //
 // Takes fixture (*Fixture) which is the fixture.
@@ -131,7 +132,7 @@ func corpusTexts(files fs.FS) []lexedText {
 		}
 		content, err := fs.ReadFile(files, name)
 		if err == nil {
-			texts = append(texts, lexedText{label: name, source: sqllex.TrimByteOrderMark(string(content))})
+			texts = append(texts, lexedText{label: name, source: string(sqlfile.TrimByteOrderMark(content))})
 		}
 		return nil
 	})

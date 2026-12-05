@@ -19,6 +19,7 @@
 package session_test
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -67,14 +68,14 @@ func TestRunSkipsFailingQueriesWhenAsked(t *testing.T) {
 	files := starter(t, "sqlite")
 	files[starterQueries] = failingQueries
 
-	stopped := run(t, files, session.Override{})
+	stopped := run(t, files, nil)
 	require.True(t, stopped.OK, stopped.Error)
 	require.False(t, stopped.Partial)
 	require.Empty(t, stopped.Files, "without the skip, an error stops generation")
 	require.False(t, findQuery(t, stopped, "AddBroken").Skipped)
 	require.False(t, stopped.Config.SkipFailingQueries)
 
-	skipped := run(t, files, session.Override{SkipFailingQueries: new(true)})
+	skipped := session.Run(t.Context(), session.Request{Files: files, V: session.ProtocolVersion, Settings: nil, SkipFailingQueries: true})
 	require.True(t, skipped.OK, skipped.Error)
 	require.True(t, skipped.Partial)
 	require.True(t, skipped.Config.SkipFailingQueries)
@@ -94,7 +95,7 @@ func TestRunDescribesTheStructRowsAreReadInto(t *testing.T) {
 
 	files := starter(t, "sqlite")
 	files[starterQueries] = rowTypeQueries
-	response := run(t, files, session.Override{})
+	response := run(t, files, nil)
 	require.True(t, response.OK, response.Error)
 	require.Zero(t, response.Counts.Errors, response.Diagnostics)
 
@@ -123,13 +124,13 @@ func TestRunFindsColumnGoTypesWhateverTheJSONTags(t *testing.T) {
 
 	testCases := []struct {
 		name     string
-		override session.Override
+		override json.RawMessage
 	}{
-		{name: "camel case", override: session.Override{JSONCase: "camel"}},
-		{name: "pascal case with omitempty", override: session.Override{JSONCase: "pascal", JSONOmitEmpty: new(true)}},
-		{name: "no json tags", override: session.Override{JSONOmit: new(true)}},
-		{name: "no json tags, rows read into the model", override: session.Override{JSONOmit: new(true), ReuseModels: new(true)}},
-		{name: "camel case, rows read into the model", override: session.Override{JSONCase: "camel", ReuseModels: new(true)}},
+		{name: "camel case", override: settings(fields{"go": fields{"json_tags": fields{"case": "camel"}}})},
+		{name: "pascal case with omitempty", override: settings(fields{"go": fields{"json_tags": fields{"case": "pascal", "omitempty": true}}})},
+		{name: "no json tags", override: settings(fields{"go": fields{"json_tags": fields{"omit": true}}})},
+		{name: "no json tags, rows read into the model", override: settings(fields{"go": fields{"json_tags": fields{"omit": true}, "reuse_models": true}})},
+		{name: "camel case, rows read into the model", override: settings(fields{"go": fields{"json_tags": fields{"case": "camel"}, "reuse_models": true}})},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -161,7 +162,7 @@ func TestRunFindsColumnGoTypesOfColumnsTheCaseStylesRename(t *testing.T) {
 			files := starter(t, "sqlite")
 			files[starterQueries] = "-- sgl.query(GetAuthor, one)\n" +
 				"SELECT id AS \"HTTPStatus\", name AS \"author-name\", bio AS \"bioText2\", id AS \"-\" FROM authors WHERE id = ?1;\n"
-			response := run(t, files, session.Override{JSONCase: jsonCase})
+			response := run(t, files, settings(fields{"go": fields{"json_tags": fields{"case": jsonCase}}}))
 			require.True(t, response.OK, response.Error)
 			require.Zero(t, response.Counts.Errors, response.Diagnostics)
 
@@ -172,6 +173,21 @@ func TestRunFindsColumnGoTypesOfColumnsTheCaseStylesRename(t *testing.T) {
 			}
 			require.Equal(t, []string{"int64", "string", "Null[string]", "int64"}, columnTypes)
 		})
+	}
+}
+
+func TestRunResolvesColumnsWhoseJSONTagsCollide(t *testing.T) {
+	t.Parallel()
+	files := starter(t, "sqlite")
+	files[starterQueries] = "-- sgl.query(GetAuthor, one)\n" +
+		`SELECT id AS "user-id", name AS user_id, bio AS "user id" FROM authors WHERE id = ?1;`
+	for _, tags := range []fields{{"case": "camel"}, {"case": "snake"}, {"omit": true}} {
+		response := run(t, files, settings(fields{"go": fields{"json_tags": tags}}))
+		require.True(t, response.OK, response.Error)
+		require.Zero(t, response.Counts.Errors, response.Diagnostics)
+		columns := findQuery(t, response, "GetAuthor").Columns
+		require.Len(t, columns, 3)
+		require.Equal(t, []string{"int64", "string", "Null[string]"}, []string{columns[0].GoType, columns[1].GoType, columns[2].GoType})
 	}
 }
 
@@ -196,7 +212,7 @@ func TestRunShowsTheQueryMethodWhenABuilderMethodSharesItsName(t *testing.T) {
 			files[starterQueries] = "-- sgl.query(SearchAuthors, many, dynamic: runtime)\nSELECT id, name FROM authors\n\n" +
 				"-- sgl.query(" + testCase.query + ", " + testCase.command + ")\nSELECT id, name FROM authors WHERE bio IS NULL;\n"
 
-			response := run(t, files, session.Override{})
+			response := run(t, files, nil)
 
 			require.True(t, response.OK, response.Error)
 			require.Zero(t, response.Counts.Errors, response.Diagnostics)
@@ -208,4 +224,24 @@ func TestRunShowsTheQueryMethodWhenABuilderMethodSharesItsName(t *testing.T) {
 			require.Equal(t, testCase.query+"Row", query.RowType)
 		})
 	}
+}
+
+func TestAnalysisPaneRetainsTypedSQLWhenGenerationStops(t *testing.T) {
+	t.Parallel()
+	files := starter(t, "sqlite")
+	files[starterQueries] = "-- sgl.query(AuthorIDs, many)\n-- sgl.column(id, go_type: \"map[\")\nSELECT id FROM authors;\n"
+	response := run(t, files, nil)
+	require.True(t, response.OK, response.Error)
+	require.Empty(t, response.Files)
+	require.Positive(t, response.Counts.Errors)
+	require.Equal(t, "Q049", findDiagnostic(t, response, "Q049").Code)
+	query := findQuery(t, response, "AuthorIDs")
+	require.Empty(t, query.Signature)
+	require.Equal(t, 1, query.Line)
+	require.Len(t, query.Columns, 1)
+	column := query.Columns[0]
+	require.Equal(t, "id", column.Name)
+	require.Equal(t, "bigint", column.SQLType)
+	require.False(t, column.Nullable)
+	require.Empty(t, column.GoType)
 }

@@ -23,6 +23,7 @@ import (
 	"slices"
 	"strings"
 
+	"seagull.sh/seagull/internal/dialect"
 	"seagull.sh/seagull/internal/dialect/ast"
 	"seagull.sh/seagull/internal/dialect/dialectkit"
 	"seagull.sh/seagull/internal/dialect/postgres/pgext"
@@ -31,7 +32,7 @@ import (
 
 const (
 	// maxArrayDimensions caps the recorded depth of an array type. Postgres itself caps
-	// arrays at 6 dimensions; we accept the same upper bound and silently stop counting
+	// arrays at 6 dimensions, so we accept the same upper bound and silently stop counting
 	// beyond it so a maliciously deep `[][][]...` suffix cannot inflate downstream
 	// allocations.
 	maxArrayDimensions = 6
@@ -61,7 +62,7 @@ type createTableBody struct {
 	sharding keySharding
 
 	// indexes are the non-unique indexes the element list declares, created after the table.
-	indexes []*ast.CatalogueMutation
+	indexes []*ast.CreateIndex
 }
 
 // parseCreateTable parses a CREATE TABLE statement into a catalogue mutation.
@@ -77,15 +78,15 @@ type createTableBody struct {
 // Takes engine (*Dialect) which resolves column type names against the dialect's type
 // catalogue.
 //
-// Returns *ast.CatalogueMutation which describes the new table.
+// Returns *ast.SchemaChange which describes the new table.
 // Returns error when the statement is malformed.
-func (p *parser) parseCreateTable(engine *Dialect) (*ast.CatalogueMutation, error) {
+func (p *parser) parseCreateTable(engine *Dialect) (*ast.SchemaChange, error) {
 	ifNotExists, err := p.parseCreateTableHeader()
 	if err != nil {
 		return nil, err
 	}
 
-	schema, tableName, err := p.requireSchemaQualifiedName()
+	schema, tableName, err := p.requireRelationName()
 	if err != nil {
 		return nil, err
 	}
@@ -97,19 +98,23 @@ func (p *parser) parseCreateTable(engine *Dialect) (*ast.CatalogueMutation, erro
 		if queryErr != nil {
 			return nil, queryErr
 		}
-		mutation := ast.NewCatalogueMutation(ast.MutationCreateTable, schema, tableName, ast.WithIfNotExists(ifNotExists))
+		table := ast.NewCreateTable(sqlmodel.TableName{Schema: schema, Name: tableName})
+		table.IfNotExists = ifNotExists
+		table.IndexScope = p.indexNameScope()
+		mutation := ast.NewSchemaChange(table)
 		viewDefinition, bodyErr := p.analyseViewBody(columnNames)
 		if bodyErr != nil {
 			return nil, bodyErr
 		}
-		mutation.ViewDefinition = viewDefinition
+		p.finishViewBody(viewEndsWithData)
+		table.Definition = viewDefinition
 		return mutation, nil
 	}
 
 	if p.MatchKeyword("PARTITION") {
 		mutation, partitionError := p.parsePartitionOf(schema, tableName)
 		if mutation != nil {
-			mutation.IfNotExists = ifNotExists
+			mutation.CreatedTable().IfNotExists = ifNotExists
 		}
 		return mutation, partitionError
 	}
@@ -130,20 +135,21 @@ func (p *parser) parseCreateTable(engine *Dialect) (*ast.CatalogueMutation, erro
 	}
 
 	mutation := newCreateTableMutation(schema, tableName, &body)
-	mutation.InheritsTables = inheritsTables
-	mutation.IfNotExists = ifNotExists
+	mutation.CreatedTable().InheritsTables = inheritsTables
+	mutation.CreatedTable().IfNotExists = ifNotExists
+	mutation.CreatedTable().IndexScope = p.indexNameScope()
 	recordStorageParameters(mutation, storageParameters)
 	return mutation, nil
 }
 
-// parseCreateTableAsHead reads what comes between the name of a CREATE TABLE ... AS and
-// its query: an optional list naming the query's columns, and the USING, WITH (...),
-// WITHOUT OIDS, ON COMMIT and TABLESPACE clauses, up to and including AS.
+// parseCreateTableAsHead reads the optional list naming the query's columns and the
+// USING, WITH (...), WITHOUT OIDS, ON COMMIT and TABLESPACE clauses that come between the
+// name of a CREATE TABLE ... AS and its query, up to and including AS.
 //
 // A list of bare names, unlike an element list, gives no column a type.
 //
 // Returns bool which is true when the statement is a CREATE TABLE ... AS, with the cursor
-// on its query; false leaves the cursor where it was.
+// on its query, and false leaves the cursor where it was.
 // Returns []string which holds the names the column list gives, or nil.
 // Returns error when a column list of bare names is not followed by AS.
 func (p *parser) parseCreateTableAsHead() (bool, []string, error) {
@@ -210,37 +216,7 @@ func (p *parser) parseCreateTableHeader() (bool, error) {
 	if err := p.requireKeyword(keywordTABLE); err != nil {
 		return false, err
 	}
-	return p.matchIfNotExists(), nil
-}
-
-// matchIfNotExists consumes an optional "IF NOT EXISTS" clause.
-//
-// Returns bool which is true when the clause was present.
-func (p *parser) matchIfNotExists() bool {
-	if !p.MatchKeyword("IF") {
-		return false
-	}
-	p.MatchKeyword(keywordNOT)
-	p.MatchKeyword(keywordEXISTS)
-	return true
-}
-
-// matchIfExists consumes an optional "IF EXISTS" clause.
-//
-// Returns bool which is true when the clause was present.
-func (p *parser) matchIfExists() bool {
-	if !p.MatchKeyword("IF") {
-		return false
-	}
-	p.MatchKeyword(keywordEXISTS)
-	return true
-}
-
-// skipToStatementEnd advances the parser past the end of the current statement.
-func (p *parser) skipToStatementEnd() {
-	for !p.AtEnd() && p.Current().Kind != tokenSemicolon && p.Current().Kind != tokenEOF {
-		p.Advance()
-	}
+	return p.MatchIfNotExists()
 }
 
 // parseCreateTableElements parses the parenthesised column and constraint list of a
@@ -283,8 +259,8 @@ func (p *parser) parseCreateTableElements(engine *Dialect) (createTableBody, err
 	return body, nil
 }
 
-// parseCreateTableElement parses one element of a CREATE TABLE list: a LIKE clause, a
-// table constraint or a column, recording it on body.
+// parseCreateTableElement parses one element of a CREATE TABLE list and records it on
+// body. The element is a LIKE clause, a table constraint or a column.
 //
 // Takes engine (*Dialect) which resolves column type names.
 // Takes body (*createTableBody) which receives the element.
@@ -298,7 +274,10 @@ func (p *parser) parseCreateTableElement(engine *Dialect, body *createTableBody)
 	if p.MatchKeyword("LIKE") {
 		return nil, p.parseLikeElement(body)
 	}
-	if engine.settings.InlineIndexElements && p.isInlineIndexElement() {
+	if p.isInlineIndexElement() {
+		if !engine.settings.InlineIndexElements {
+			return nil, p.syntaxError("PostgreSQL has no INDEX or FAMILY element in CREATE TABLE; create the index with CREATE INDEX")
+		}
 		return nil, p.parseInlineIndexElement(body)
 	}
 	if p.isPostgresTableConstraint() {
@@ -330,7 +309,7 @@ func (p *parser) parseCreateTableElement(engine *Dialect, body *createTableBody)
 //
 // Returns error when the table name is malformed.
 func (p *parser) parseLikeElement(body *createTableBody) error {
-	parentSchema, parentName, err := p.requireSchemaQualifiedName()
+	parentSchema, parentName, err := p.requireRelationName()
 	if err != nil {
 		return err
 	}
@@ -346,7 +325,7 @@ func (p *parser) parseLikeElement(body *createTableBody) error {
 		}
 	}
 	body.copiedTables = append(body.copiedTables, ast.CopiedTable{
-		Table:    ast.TableReference{Schema: parentSchema, Name: parentName, Alias: ""},
+		Table:    sqlmodel.TableName{Schema: parentSchema, Name: parentName},
 		Position: len(body.columns),
 		Keys:     keys,
 	})
@@ -354,8 +333,8 @@ func (p *parser) parseLikeElement(body *createTableBody) error {
 }
 
 // isInlineIndexElement reports whether the current token starts an index or column-family
-// element of a CREATE TABLE: INDEX or FAMILY, or INDEX after UNIQUE, INVERTED or VECTOR,
-// then a parenthesised list, either directly or after a name.
+// element of a CREATE TABLE. Such an element is INDEX or FAMILY, or INDEX after UNIQUE,
+// INVERTED or VECTOR, then a parenthesised list, either directly or after a name.
 //
 // A column named index or family is followed by its type instead, and a delimited
 // identifier is always a column.
@@ -377,10 +356,10 @@ func (p *parser) isInlineIndexElement() bool {
 	return next.Kind == tokenIdentifier && p.PeekAt(offset+2).Kind == tokenLeftParen
 }
 
-// parseInlineIndexElement parses an index or column-family element of a CREATE TABLE: the
-// introducer, an optional name and the parenthesised list, then whatever the element
-// carries up to the next element, such as USING HASH, STORING (...), a WHERE predicate or
-// NOT VISIBLE.
+// parseInlineIndexElement parses an index or column-family element of a CREATE TABLE,
+// which is the introducer, an optional name and the parenthesised list, then whatever the
+// element carries up to the next element, such as USING HASH, STORING (...), a WHERE
+// predicate or NOT VISIBLE.
 //
 // A UNIQUE INDEX becomes a unique constraint, and any other index an index the table gets
 // once created.
@@ -419,8 +398,14 @@ func (p *parser) parseInlineIndexElement(body *createTableBody) error {
 	if name != "" {
 		elements = nil
 	}
-	body.indexes = append(body.indexes, ast.NewCatalogueMutation(ast.MutationCreateIndex, "", "",
-		ast.WithIndexDefinition(name, columns, false), ast.WithIndexElements(elements), ast.WithIndexScope(ast.IndexNamesInTable)))
+	body.indexes = append(body.indexes, &ast.CreateIndex{
+		Table:          sqlmodel.TableName{Schema: "", Name: ""},
+		Index:          ast.NewIndex(name, columns, false, false),
+		Elements:       elements,
+		IndexScope:     ast.IndexNamesInTable,
+		ReadingClauses: nil,
+		IfNotExists:    false,
+	})
 	return nil
 }
 
@@ -449,7 +434,7 @@ func (p *parser) parseIndexElements() (columns, elements []string, err error) {
 		switch {
 		case plain:
 			elements = append(elements, p.Tokens[start].Value)
-		case p.expressionIndexElements:
+		case p.ExpressionIndexElements:
 			elements = append(elements, expressionElementName)
 		default:
 			elements = append(elements, indexExpressionName(p.Tokens[start:p.Position]))
@@ -494,10 +479,9 @@ func (p *parser) skipToListElementEnd() error {
 
 // parseInheritsClause parses an optional INHERITS (...) clause.
 //
-// Returns []ast.TableReference which lists the parent tables, or nil when no clause is
-// present.
-// Returns error when a parent table name cannot be parsed.
-func (p *parser) parseInheritsClause() ([]ast.TableReference, error) {
+// Returns []sqlmodel.TableName which lists parent tables in declaration order.
+// Returns error when a parent name cannot be parsed.
+func (p *parser) parseInheritsClause() ([]sqlmodel.TableName, error) {
 	if !p.MatchKeyword("INHERITS") {
 		return nil, nil
 	}
@@ -506,16 +490,15 @@ func (p *parser) parseInheritsClause() ([]ast.TableReference, error) {
 	}
 
 	p.Advance()
-	var tables []ast.TableReference
+	var tables []sqlmodel.TableName
 	for !p.AtEnd() && p.Current().Kind != tokenRightParen {
-		parentSchema, parentName, inheritsError := p.parseSchemaQualifiedName()
+		parentSchema, parentName, inheritsError := p.parseRelationName()
 		if inheritsError != nil {
 			return nil, inheritsError
 		}
-		tables = append(tables, ast.TableReference{
+		tables = append(tables, sqlmodel.TableName{
 			Schema: parentSchema,
 			Name:   parentName,
-			Alias:  "",
 		})
 		if p.Current().Kind == tokenComma {
 			p.Advance()
@@ -531,7 +514,7 @@ func (p *parser) parseInheritsClause() ([]ast.TableReference, error) {
 // parsePostgresColumnDefinition parses a single column declaration.
 //
 // A serial column is NOT NULL with a default, as PostgreSQL makes it. The constraints
-// that follow the type are read until none matches; the caller decides whether what
+// that follow the type are read until none matches, and the caller decides whether what
 // remains may end the column.
 //
 // Takes engine (*Dialect) which resolves the column type name.
@@ -550,7 +533,7 @@ func (p *parser) parsePostgresColumnDefinition(engine *Dialect) (sqlmodel.Column
 	}
 
 	isSerial := isSerialTypeName(p.Current())
-	sqlType, arrayDimensions := p.parseColumnType(engine)
+	sqlType, arrayDimensions := p.parseStoredColumnType(engine)
 
 	column := newNullableColumn(name, sqlType, arrayDimensions)
 	if isSerial {
@@ -659,9 +642,9 @@ func (p *parser) parseOnePostgresColumnConstraint(column *sqlmodel.Column, keys 
 	return p.parsePostgresSecondaryConstraint(column.Name, keys)
 }
 
-// parseFlavourColumnForm parses a column clause a flavour enables: AS (expression) STORED
-// or VIRTUAL, which declares a computed column, and NOT VISIBLE, which hides the column
-// from SELECT *.
+// parseFlavourColumnForm parses a column clause a flavour enables. That is either AS
+// (expression) STORED or VIRTUAL, which declares a computed column, or NOT VISIBLE, which
+// hides the column from SELECT *.
 //
 // Takes column (*sqlmodel.Column) which is updated according to the clause.
 //
@@ -669,7 +652,7 @@ func (p *parser) parseOnePostgresColumnConstraint(column *sqlmodel.Column, keys 
 // Returns error when the computed column's expression is missing or unbalanced.
 func (p *parser) parseFlavourColumnForm(column *sqlmodel.Column) (bool, error) {
 	switch {
-	case p.computedColumnShorthand && p.IsKeyword(keywordAS) && p.Peek().Kind == tokenLeftParen:
+	case p.ComputedColumnShorthand && p.IsKeyword(keywordAS) && p.Peek().Kind == tokenLeftParen:
 		p.Advance()
 		if err := p.requireSkipParenthesised(); err != nil {
 			return true, err
@@ -682,7 +665,7 @@ func (p *parser) parseFlavourColumnForm(column *sqlmodel.Column) (bool, error) {
 			p.MatchKeyword("VIRTUAL")
 		}
 		return true, nil
-	case p.notVisibleColumns && p.IsKeyword(keywordNOT) && p.Peek().IsKeyword(tokenIdentifier, "VISIBLE"):
+	case p.NotVisibleColumns && p.IsKeyword(keywordNOT) && p.Peek().IsKeyword(tokenIdentifier, "VISIBLE"):
 		p.Advance()
 		p.Advance()
 		column.Hidden = true
@@ -693,8 +676,8 @@ func (p *parser) parseFlavourColumnForm(column *sqlmodel.Column) (bool, error) {
 }
 
 // parsePostgresSecondaryConstraint parses the column constraints that leave the column's
-// type, nullability and default alone: UNIQUE, CHECK, REFERENCES, a collation, the
-// compression, storage and foreign-table options, and the deferral attributes.
+// type, nullability and default alone. These are UNIQUE, CHECK, REFERENCES, a collation,
+// the compression, storage and foreign-table options, and the deferral attributes.
 //
 // Takes columnName (string) which is the column's name.
 // Takes keys (*columnKeys) which receives a unique, check or foreign key constraint.
@@ -719,7 +702,7 @@ func (p *parser) parsePostgresSecondaryConstraint(columnName string, keys *colum
 			ForeignTable: foreignTable, ForeignColumns: foreignColumns, Origin: sqlmodel.MigrationOrigin{}})
 		return true, err
 	case p.MatchKeyword("COLLATE"):
-		_, _, err := p.requireSchemaQualifiedName()
+		_, _, err := p.requireRelationName()
 		return true, err
 	case p.MatchKeyword("COMPRESSION") || p.MatchKeyword("STORAGE"):
 		_, err := p.requireIdentifierOrKeyword()
@@ -735,8 +718,8 @@ func (p *parser) parsePostgresSecondaryConstraint(columnName string, keys *colum
 	return p.skipConstraintAttribute(), nil
 }
 
-// skipConstraintAttribute consumes one constraint attribute: DEFERRABLE, NOT DEFERRABLE,
-// INITIALLY DEFERRED or IMMEDIATE, NOT VALID, or NO INHERIT.
+// skipConstraintAttribute consumes one constraint attribute, such as DEFERRABLE, NOT
+// DEFERRABLE, INITIALLY DEFERRED or IMMEDIATE, NOT VALID, or NO INHERIT.
 //
 // Returns bool which is true when an attribute was consumed.
 func (p *parser) skipConstraintAttribute() bool {
@@ -777,7 +760,7 @@ func (p *parser) skipNullsDistinct() {
 
 // parseGeneratedClause parses a GENERATED column clause.
 //
-// An identity column is NOT NULL with a default, as PostgreSQL makes it; a stored
+// An identity column is NOT NULL with a default, as PostgreSQL makes it, and a stored
 // generated column is marked generated.
 //
 // Takes column (*sqlmodel.Column) which is updated with default and generated-kind
@@ -818,15 +801,22 @@ func (p *parser) parseGeneratedClause(column *sqlmodel.Column) error {
 // Returns sqlmodel.SQLType which is the resolved column type.
 // Returns int which is the number of trailing array dimensions.
 func (p *parser) parseColumnType(engine *Dialect) (sqlmodel.SQLType, int) {
-	if p.MatchKeyword("SETOF") {
-		sqlType, dimensions := p.parseColumnTypeInner(engine.typeResolver)
-		return sqlType, dimensions
-	}
-
-	return p.parseColumnTypeInner(engine.typeResolver)
+	p.MatchKeyword("SETOF")
+	return p.parseColumnTypeInner(engine.typeResolver, nil)
 }
 
-// parseColumnTypeInner parses the type body after any SETOF prefix: a possibly
+// parseStoredColumnType keeps a required catalogue name for the table builder to check.
+//
+// Takes engine (*Dialect) which supplies the type resolver and DDL rules.
+//
+// Returns sqlmodel.SQLType which is the resolved column type.
+// Returns int which is the number of trailing array dimensions.
+func (p *parser) parseStoredColumnType(engine *Dialect) (sqlmodel.SQLType, int) {
+	p.MatchKeyword("SETOF")
+	return p.parseColumnTypeInner(engine.typeResolver, &engine.settings.DDL)
+}
+
+// parseColumnTypeInner parses the type body after any SETOF prefix. That is a possibly
 // schema-qualified or multi-word name, its modifiers, a time zone qualifier after
 // timestamp or time, interval fields, and array brackets or the ARRAY keyword.
 //
@@ -835,10 +825,12 @@ func (p *parser) parseColumnType(engine *Dialect) (sqlmodel.SQLType, int) {
 // does not know carries the name it was created with.
 //
 // Takes types (*typeResolver) which resolves the parsed type name.
+// Takes stored (*dialect.DDLRules) which applies to table columns, or nil for another
+// use.
 //
 // Returns sqlmodel.SQLType which is the resolved column type.
 // Returns int which is the number of trailing array dimensions.
-func (p *parser) parseColumnTypeInner(types *typeResolver) (sqlmodel.SQLType, int) {
+func (p *parser) parseColumnTypeInner(types *typeResolver, stored *dialect.DDLRules) (sqlmodel.SQLType, int) {
 	if p.Current().Kind != tokenIdentifier {
 		return sqlmodel.NewSQLType(sqlmodel.TypeCategoryText, "text"), 0
 	}
@@ -866,28 +858,76 @@ func (p *parser) parseColumnTypeInner(types *typeResolver) (sqlmodel.SQLType, in
 		fullName = p.consumeMultiWordType(typeName)
 	}
 
-	var modifiers []int
-	if p.Current().Kind == tokenLeftParen {
-		modifiers = p.parseTypeModifiers()
-	}
+	modifiers := p.parseColumnTypeModifiers(fullName, quoted, typeSchema)
 	if !quoted {
-		switch fullName {
-		case "timestamp", "time":
-			fullName = p.consumeTemporalZoneSuffix(fullName)
-		case "interval":
-			p.skipIntervalFields()
-		default:
-		}
+		fullName = p.consumeTypeNameSuffix(fullName)
 	}
 
 	arrayDimensions := p.parseArrayDimensions()
 
-	sqlType := types.resolveName(fullName, quoted, modifiers)
-	if typeSchema != "" {
-		sqlType.Schema = typeSchema
-	}
+	name := sqlmodel.TableName{Schema: typeSchema, Name: fullName}
+	return p.resolveColumnType(types, name, quoted, modifiers, stored.RequiresStoredType(name)), arrayDimensions
+}
 
-	return sqlType, arrayDimensions
+// resolveColumnType checks a declared enum when the written identifier can name one, then
+// applies the dialect's usual type resolution.
+//
+// Takes types (*typeResolver) which supplies the dialect's registered type names.
+// Takes name (sqlmodel.TableName) which holds the written qualifier and complete type
+// name.
+// Takes quoted (bool) which records whether the name was quoted.
+// Takes modifiers ([]int) which holds the written type modifiers.
+// Takes needsDescriptor (bool) which requires a qualified descriptor for a stored type.
+//
+// Returns sqlmodel.SQLType which is the resolved column type.
+func (p *parser) resolveColumnType(types *typeResolver, name sqlmodel.TableName, quoted bool, modifiers []int, needsDescriptor bool) sqlmodel.SQLType {
+	if p.ddlTypes != nil && name.Name == "integer" && (quoted || name.Schema != "") {
+		implicitSchema := catalogueSchema
+		if p.CockroachDBClauses {
+			implicitSchema = ""
+		}
+		if named, ok := p.ddlTypes.VisibleDDLType(name.Schema, name.Name, implicitSchema); ok {
+			return named
+		}
+	}
+	return types.resolveColumnName(name, quoted, modifiers, needsDescriptor)
+}
+
+// parseColumnTypeModifiers parses the parenthesised modifiers after a type name, if any,
+// and checks them when the parser refuses the modifiers the engine refuses.
+//
+// Takes fullName (string) which is the type's name as written.
+// Takes quoted (bool) which is true when the name was quoted, which skips the check.
+// Takes typeSchema (string) which is the schema the name was qualified with, if any.
+//
+// Returns []int which holds the modifiers, or nil when none were written.
+func (p *parser) parseColumnTypeModifiers(fullName string, quoted bool, typeSchema string) []int {
+	if p.Current().Kind != tokenLeftParen {
+		return nil
+	}
+	open := p.Position
+	modifiers := p.parseTypeModifiers()
+	if p.checksTypeModifiers && !quoted && typeSchema == "" && p.Position > open+1 {
+		p.checkTypeModifiers(fullName, p.Tokens[open+1:p.Position-1])
+	}
+	return modifiers
+}
+
+// consumeTypeNameSuffix consumes the time zone qualifier after timestamp or time and the
+// fields after interval.
+//
+// Takes fullName (string) which is the unquoted type name read so far.
+//
+// Returns string which is the type name with any time zone qualifier folded in.
+func (p *parser) consumeTypeNameSuffix(fullName string) string {
+	switch fullName {
+	case "timestamp", "time":
+		return p.consumeTemporalZoneSuffix(fullName)
+	case "interval":
+		p.skipIntervalFields()
+	default:
+	}
+	return fullName
 }
 
 // parseArrayDimensions consumes trailing array subscript brackets after a type name,
@@ -1174,15 +1214,15 @@ func (p *parser) parseTableExclude() error {
 	return nil
 }
 
-// parseReferencedTable parses the part of a foreign key after REFERENCES: the table, an
-// optional column list, and the MATCH and ON DELETE / ON UPDATE clauses.
+// parseReferencedTable parses the part of a foreign key after REFERENCES. That is the
+// table, an optional column list, and the MATCH and ON DELETE / ON UPDATE clauses.
 //
 // Returns string which is the referenced table name, qualified by its schema when the
 // reference names one.
 // Returns []string which lists the referenced columns, or nil when absent.
 // Returns error when the table name, column list or an action is malformed.
 func (p *parser) parseReferencedTable() (string, []string, error) {
-	schemaName, tableName, nameError := p.requireSchemaQualifiedName()
+	schemaName, tableName, nameError := p.requireRelationName()
 	if nameError != nil {
 		return "", nil, nameError
 	}
@@ -1225,7 +1265,7 @@ func (p *parser) parsePostgresColumnList() ([]string, error) {
 		columns = append(columns, name)
 
 		for !p.AtEnd() && p.Current().Kind != tokenComma && p.Current().Kind != tokenRightParen {
-			if !p.indexOptions && p.IsKeyword("ASC", "DESC") {
+			if !p.InlineIndexElements && p.IsKeyword("ASC", "DESC") {
 				return nil, p.syntaxError("a key's column takes no sort order; an index takes one")
 			}
 			p.Advance()
@@ -1279,24 +1319,21 @@ func (p *parser) skipPostgresDefaultValue() error {
 // Takes tableName (string) which is the table's name.
 // Takes body (*createTableBody) which is what the element list declared.
 //
-// Returns *ast.CatalogueMutation which creates the table.
-func newCreateTableMutation(schema, tableName string, body *createTableBody) *ast.CatalogueMutation {
-	mutation := ast.NewCatalogueMutation(
-		ast.MutationCreateTable,
-		schema,
-		tableName,
-		ast.WithColumns(body.columns),
-		ast.WithPrimaryKey(body.primaryKey),
-		ast.WithConstraints(body.constraints),
-		ast.WithCopiedTables(body.copiedTables),
-	)
+// Returns *ast.SchemaChange which creates the table.
+func newCreateTableMutation(schema, tableName string, body *createTableBody) *ast.SchemaChange {
+	table := ast.NewCreateTable(sqlmodel.TableName{Schema: schema, Name: tableName})
+	table.Columns = body.columns
+	table.Constraints = body.constraints
+	table.CopiedTables = body.copiedTables
+	table.PrimaryKey = body.primaryKey
+	mutation := ast.NewSchemaChange(table)
 	mutation.AdditionalMutations = keyColumnsNotNull(schema, tableName, body.keyColumnsElsewhere)
 	for _, index := range body.indexes {
-		index.SchemaName, index.TableName = schema, tableName
-		mutation.AdditionalMutations = append(mutation.AdditionalMutations, index)
+		index.Table = table.Table
+		mutation.AdditionalMutations = append(mutation.AdditionalMutations, ast.NewSchemaChange(index))
 	}
 	if body.sharding.hashed {
-		mutation.EngineSpecific = map[string]string{pgext.EngineSpecificHashShardBuckets: body.sharding.buckets}
+		table.EngineSpecific = map[string]string{pgext.EngineSpecificHashShardBuckets: body.sharding.buckets}
 	}
 	return mutation
 }
@@ -1305,17 +1342,17 @@ func newCreateTableMutation(schema, tableName string, body *createTableBody) *as
 // clauses give on its mutation, each under pgext.EngineSpecificStorageParameterPrefix and
 // its lower-cased name, a later one replacing an earlier one of the same name.
 //
-// Takes mutation (*ast.CatalogueMutation) which is the CREATE TABLE mutation.
+// Takes mutation (*ast.SchemaChange) which is the CREATE TABLE mutation.
 // Takes parameters ([]reloption) which are the storage parameters in order.
-func recordStorageParameters(mutation *ast.CatalogueMutation, parameters []reloption) {
+func recordStorageParameters(mutation *ast.SchemaChange, parameters []reloption) {
 	if len(parameters) == 0 {
 		return
 	}
-	if mutation.EngineSpecific == nil {
-		mutation.EngineSpecific = make(map[string]string, len(parameters))
+	if mutation.CreatedTable().EngineSpecific == nil {
+		mutation.CreatedTable().EngineSpecific = make(map[string]string, len(parameters))
 	}
 	for _, parameter := range parameters {
-		mutation.EngineSpecific[pgext.EngineSpecificStorageParameterPrefix+strings.ToLower(parameter.key)] = parameter.value
+		mutation.CreatedTable().EngineSpecific[pgext.EngineSpecificStorageParameterPrefix+strings.ToLower(parameter.key)] = parameter.value
 	}
 }
 
@@ -1327,20 +1364,20 @@ func recordStorageParameters(mutation *ast.CatalogueMutation, parameters []relop
 // Takes tableName (string) which is the table's name.
 // Takes columns ([]string) which are the key columns.
 //
-// Returns []*ast.CatalogueMutation which holds one SET NOT NULL per column.
-func keyColumnsNotNull(schema, tableName string, columns []string) []*ast.CatalogueMutation {
+// Returns []*ast.SchemaChange which holds one SET NOT NULL per column.
+func keyColumnsNotNull(schema, tableName string, columns []string) []*ast.SchemaChange {
 	if len(columns) == 0 {
 		return nil
 	}
-	mutations := make([]*ast.CatalogueMutation, 0, len(columns))
+	mutations := make([]*ast.SchemaChange, 0, len(columns))
 	for _, column := range columns {
-		mutations = append(mutations, ast.NewCatalogueMutation(
-			ast.MutationAlterTableAlterColumn,
-			schema,
-			tableName,
-			ast.WithColumnName(column),
-			ast.WithColumnNullability(false),
-		))
+		mutations = append(mutations, ast.NewSchemaChange(&ast.AlterColumn{
+			AlterTableTarget: ast.AlterTable(schema, tableName),
+			Column:           column,
+			Action:           ast.SetNullability(false),
+			Placement:        ast.Placement{},
+			IfColumnExists:   false,
+		}))
 	}
 	return mutations
 }
@@ -1454,7 +1491,7 @@ func readTypeModifiers(tokens []token) []int {
 		if tokens[index].Kind != tokenNumber {
 			continue
 		}
-		magnitude, isModifier := lexicalRules.Numbers.TypeModifierMagnitude(tokens[index].Value)
+		magnitude, isModifier := numberRules.TypeModifierMagnitude(tokens[index].Value)
 		if !isModifier {
 			continue
 		}

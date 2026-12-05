@@ -8,7 +8,7 @@ import (
 	"github.com/google/uuid"
 )
 
-const getuseruuid = `SELECT id, email FROM users WHERE id = $1;`
+const getUserUUID = `SELECT id, email FROM users WHERE id = $1;`
 
 type GetUserUUIDRow struct {
 	ID    uuid.UUID `json:"id"`
@@ -22,7 +22,7 @@ func (queries *Queries) GetUserUUID(ctx context.Context, id uuid.UUID) (GetUserU
 	}{}
 	row := &scanned.row
 	scanned.targets = [2]any{&row.ID, &row.Email}
-	err := queries.db.QueryRow(ctx, getuseruuid, id).Scan(scanned.targets[:]...)
+	err := queries.db.QueryRow(ctx, getUserUUID, id).Scan(scanned.targets[:]...)
 	if err != nil {
 		return GetUserUUIDRow{}, err
 	}

@@ -2,7 +2,7 @@
 
 package generated
 
-var queryNameMap = map[string]string{getprimitive: "GetPrimitive"}
+var queryNameMap = map[string]string{getPrimitive: "GetPrimitive"}
 
 func QueryNameResolver(query string) string {
 	return queryNameMap[query]

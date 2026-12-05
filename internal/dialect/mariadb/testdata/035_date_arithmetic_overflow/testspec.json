@@ -1,0 +1,3 @@
+{
+  "description": "MariaDB 12.3 gives NULL for a value shifted past the range of its type, such as 9999-12-31 plus a day, so DATE_ADD, DATE_SUB, TIMESTAMPADD, ADDTIME of a DATETIME and a value plus or minus an INTERVAL are nullable over NOT NULL columns, and a parameter plus an INTERVAL is a nullable string. It clips ADDTIME of a TIME by a TIME to the TIME range and gives the zero date for FROM_DAYS past 9999-12-31, so both are NOT NULL, and gives NULL for TIMEDIFF of a DATETIME and a DATE, but not of two TIMEs."
+}

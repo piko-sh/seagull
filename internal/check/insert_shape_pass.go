@@ -36,7 +36,7 @@ type insertShapePass struct {
 	catalogue *sqlmodel.Catalogue
 
 	// dialect holds what the pass reads of the dialect, the columns every table has without
-	// declaring them; nil when there is no dialect.
+	// declaring them, and is nil when there is no dialect.
 	dialect *dialectFacts
 }
 
@@ -55,7 +55,7 @@ func (p *insertShapePass) Analyse(_ context.Context, subject *DiagnosticContext)
 	reporter := insertReporter{
 		catalogue: p.catalogue,
 		implicit:  p.implicitColumns(),
-		reported:  newReportIndex(subject.ExistingDiagnostics),
+		reported:  newReportedSubjects(subject.ExistingDiagnostics),
 		problems:  newQueryReporter(subject.Filename, subject.Query.SQL, subject.Query.Line),
 	}
 	reporter.unknownTargetColumns(target)
@@ -64,8 +64,8 @@ func (p *insertShapePass) Analyse(_ context.Context, subject *DiagnosticContext)
 	return reporter.problems.finish()
 }
 
-// implicitColumns lists the columns every table has without declaring them, as the
-// dialect names them: its row identifier aliases and its system columns.
+// implicitColumns lists the row identifier aliases and system columns every table has
+// without declaring them, as the dialect names them.
 //
 // Returns []string which holds the names, or nil when there is no dialect.
 func (p *insertShapePass) implicitColumns() []string {
@@ -87,8 +87,8 @@ func (p *insertShapePass) insertedTable(reference ast.TableReference) *sqlmodel.
 	return p.catalogue.LookupTable(reference.Schema, reference.Name)
 }
 
-// insertTarget is what an INSERT writes: the table, when the catalogue holds it, and the
-// columns the statement lists.
+// insertTarget is what an INSERT writes. It holds the table, when the catalogue holds it,
+// and the columns the statement lists.
 type insertTarget struct {
 	// table is the table the INSERT writes, or nil when the catalogue does not hold it.
 	table *sqlmodel.Table
@@ -105,8 +105,8 @@ type insertReporter struct {
 	// problems places the problems found in the query.
 	problems *queryReporter
 
-	// reported indexes the diagnostics the query had before the pass ran.
-	reported reportIndex
+	// reported indexes the subjects of the diagnostics the query had before the pass ran.
+	reported reportedSubjects
 
 	// implicit lists the columns every table has without declaring them.
 	implicit []string
@@ -127,11 +127,12 @@ func (r *insertReporter) unknownTargetColumns(target insertTarget) {
 			slices.ContainsFunc(r.implicit, func(candidate string) bool { return r.catalogue.Identifiers.Equal(candidate, name) }) {
 			continue
 		}
-		message := fmt.Sprintf("unknown column %q in table %q", name, target.table.Name)
-		if r.reported.has(diag.CodeUnknownColumn, message) {
+		column := diag.Subject{Kind: diag.SubjectColumn, Name: name, Reason: diag.ReasonUnknown}
+		if r.reported.has(diag.CodeUnknownColumn, column) {
 			continue
 		}
-		r.problems.add(ast.Span{}, diag.CodeUnknownColumn, diag.SeverityWarning, message, "")
+		r.problems.add(ast.Span{}, diag.CodeUnknownColumn, diag.SeverityWarning,
+			fmt.Sprintf("unknown column %q in table %q", name, target.table.Name), "", column)
 	}
 }
 
@@ -148,11 +149,11 @@ func (r *insertReporter) valueRowWidths(rows []ast.TupleSpan, target insertTarge
 		case len(target.columns) > 0 && values != len(target.columns):
 			r.problems.add(row.Span, diag.CodeInsertShape, diag.SeverityError, fmt.Sprintf(
 				"row %d of the INSERT gives %s for the %s it lists, which the engine refuses",
-				index+1, countOf(values, "value"), countOf(len(target.columns), "target column")), "")
+				index+1, countOf(values, "value"), countOf(len(target.columns), "target column")), "", diag.Subject{})
 		case len(target.columns) == 0 && target.table != nil && values > writableColumns(target.table):
 			r.problems.add(row.Span, diag.CodeInsertShape, diag.SeverityError, fmt.Sprintf(
 				"row %d of the INSERT gives %s for the %s table %s has, which the engine refuses",
-				index+1, countOf(values, "value"), countOf(writableColumns(target.table), "column"), target.table.Name), "")
+				index+1, countOf(values, "value"), countOf(writableColumns(target.table), "column"), target.table.Name), "", diag.Subject{})
 		}
 	}
 }
@@ -174,12 +175,13 @@ func (r *insertReporter) selectWidth(inserted *ast.RawQueryAnalysis, target inse
 	if width := len(inserted.OutputColumns); width != len(target.columns) {
 		r.problems.add(ast.Span{}, diag.CodeInsertShape, diag.SeverityError, fmt.Sprintf(
 			"the SELECT of the INSERT gives %s for the %s it lists, which the engine refuses",
-			countOf(width, "column"), countOf(len(target.columns), "target column")), "")
+			countOf(width, "column"), countOf(len(target.columns), "target column")), "", diag.Subject{})
 	}
 }
 
-// writableColumns counts the columns an INSERT that lists none writes: every column the
-// table declares, a hidden one, such as an engine's implicit row identifier, left out.
+// writableColumns counts the columns an INSERT that lists none writes. That is every
+// column the table declares, leaving out a hidden one such as an engine's implicit row
+// identifier.
 //
 // Takes table (*sqlmodel.Table) which is the table.
 //

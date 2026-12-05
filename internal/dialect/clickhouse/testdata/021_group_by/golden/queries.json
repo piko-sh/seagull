@@ -7,6 +7,13 @@
     "OutputColumns": [
       {
         "Name": "region",
+        "Origin": {
+          "Column": "region",
+          "Table": {
+            "Name": "sales",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "String"
@@ -30,6 +37,10 @@
       "Named": [
         1
       ]
+    },
+    "RowShape": {
+      "Grouped": true,
+      "ItemsShapeRows": true
     },
     "SQL": "-- sgl.query(SalesByRegion, many)\nSELECT region, sum(amount) AS total\nFROM sales\nGROUP BY region\nORDER BY total DESC;",
     "Template": "SELECT ⟨c0:region⟩, ⟨c1 aliased:sum(amount)⟩ AS total\\nFROM sales\\nGROUP BY region\\nORDER BY total DESC;"

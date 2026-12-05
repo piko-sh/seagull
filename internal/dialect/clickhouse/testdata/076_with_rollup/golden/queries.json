@@ -7,6 +7,13 @@
     "OutputColumns": [
       {
         "Name": "region",
+        "Origin": {
+          "Column": "region",
+          "Table": {
+            "Name": "t",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "String"
@@ -17,6 +24,13 @@
       },
       {
         "Name": "city",
+        "Origin": {
+          "Column": "city",
+          "Table": {
+            "Name": "t",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "String"
@@ -36,6 +50,10 @@
       }
     ],
     "ReadOnly": true,
+    "RowShape": {
+      "Grouped": true,
+      "ItemsShapeRows": true
+    },
     "SQL": "-- sgl.query(RollupSums, many)\nSELECT region, city, sum(val) AS s FROM t GROUP BY region, city WITH ROLLUP;",
     "Template": "SELECT ⟨c0:region⟩, ⟨c1:city⟩, ⟨c2 aliased:sum(val)⟩ AS s FROM t GROUP BY region, city WITH ROLLUP;"
   }

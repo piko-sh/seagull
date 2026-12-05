@@ -79,8 +79,8 @@ func run(ctx context.Context, database *sql.DB, output io.Writer) error {
 		}
 	}
 
-	// show_chunks lists the chunks behind the hypertable; the readings cross midnight, so
-	// they fill two.
+	// show_chunks lists the chunks behind the hypertable, and the readings cross midnight,
+	// so they fill two.
 	chunks, err := queries.ListChunks(ctx)
 	if err != nil {
 		return fmt.Errorf("listing chunks: %w", err)
@@ -100,8 +100,9 @@ func run(ctx context.Context, database *sql.DB, output io.Writer) error {
 // to the hour, and the query groups by that bucket, so an hour without readings has no
 // row.
 //
-// The width is written INTERVAL '1 hour'. A bare '1 hour' works as well: Seagull reads
-// the quoted width as an interval, as TimescaleDB does, and types the bucket the same.
+// The width is written INTERVAL '1 hour'. A bare '1 hour' works as well, because Seagull
+// reads the quoted width as an interval, as TimescaleDB does, and types the bucket the
+// same.
 //
 // Takes queries (*store.Queries) which runs the query.
 // Takes output (io.Writer) which receives the means.
@@ -121,8 +122,8 @@ func printHourly(ctx context.Context, queries *store.Queries, output io.Writer) 
 
 // printGapfilled prints Doom Bar's hourly means from 22:00 to 02:00 with every hour
 // present. time_bucket_gapfill makes a row for each bucket between start and finish,
-// whose mean is NULL when the hour had no readings; locf carries the last mean forward
-// into it.
+// whose mean is NULL when the hour had no readings, and locf carries the last mean
+// forward into it.
 //
 // The query names its bounds with `$2 as sgl.param(start)` and `$3 as sgl.param(finish)`,
 // and casts them to timestamptz where it passes them to time_bucket_gapfill, since

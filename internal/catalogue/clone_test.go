@@ -100,22 +100,11 @@ func fullyPopulatedType() sqlmodel.SQLType {
 
 func fullyPopulatedColumn() sqlmodel.Column {
 	column := sqlmodel.NewColumn("id", fullyPopulatedType(), true)
-	keyType := sqlmodel.GoType{Composite: nil, Package: "", Name: "string"}
-	valueType := sqlmodel.GoType{Composite: nil, Package: "", Name: "int"}
-	column.GoTypeOverride = &sqlmodel.GoType{
-		Composite: &sqlmodel.GoComposite{
-			Key:       &keyType,
-			Value:     &valueType,
-			Fields:    []sqlmodel.GoField{{Name: "F", Tag: "", Type: valueType}},
-			Arguments: []sqlmodel.GoType{keyType},
-			Kind:      sqlmodel.GoCompositeMap,
-		},
-		Package: "",
-		Name:    "",
-	}
+	column.Source = &sqlmodel.ColumnOrigin{Table: sqlmodel.TableName{Schema: "public", Name: "source"}, Column: "id"}
+	column.Declaration = &sqlmodel.TypeDeclaration{Text: "example.com/app.Value", Target: "t.id"}
 	column.NullableOverride = new(false)
 	column.NonNullElements = new(true)
-	column.StructTags = map[string]string{"validate": "required"}
+	column.FieldDeclarations = []sqlmodel.FieldDeclaration{{Text: `validate:"required"`, Target: "t.id"}}
 	return column
 }
 
@@ -143,17 +132,20 @@ func fullyPopulatedCatalogue() *sqlmodel.Catalogue {
 		IsWithoutRowID:    false,
 	}
 	schema.Views["v"] = &sqlmodel.View{Name: "v", Columns: []sqlmodel.Column{fullyPopulatedColumn()}}
-	schema.Enums["e"] = &sqlmodel.Enum{Name: "e", Values: []string{"x"}}
+	schema.Enums["e"] = &sqlmodel.Enum{Name: "e", Values: []string{"x"}, Array: &sqlmodel.TypeArray{Name: "_e_1"}}
 	schema.CompositeTypes["c"] = &sqlmodel.CompositeType{Name: "c", Fields: []sqlmodel.Column{fullyPopulatedColumn()}}
+	schema.RangeTypes = map[string]*sqlmodel.RangeType{"r": {Name: "r", Subtype: new(fullyPopulatedType())}}
 	schema.Sequences["s"] = &sqlmodel.Sequence{Name: "s", Columns: []sqlmodel.Column{fullyPopulatedColumn()}}
 	schema.Domains["d"] = &sqlmodel.Domain{Name: "d", BaseType: fullyPopulatedType()}
 	schema.Functions["f"] = []*sqlmodel.Function{function}
 	return &sqlmodel.Catalogue{
-		Schemas:       map[string]*sqlmodel.Schema{"public": schema},
-		Extensions:    map[string]struct{}{"x": {}},
-		DefaultSchema: "public",
-		SearchPath:    []string{"public"},
-		Identifiers:   sqlmodel.IdentifierCase{},
+		TypeDeclarations:  []sqlmodel.TypeDeclaration{*columns[0].Declaration},
+		FieldDeclarations: columns[0].FieldDeclarations,
+		Schemas:           map[string]*sqlmodel.Schema{"public": schema},
+		Extensions:        map[string]struct{}{"x": {}},
+		DefaultSchema:     "public",
+		SearchPath:        []string{"public"},
+		Identifiers:       sqlmodel.IdentifierCase{},
 	}
 }
 
@@ -176,6 +168,61 @@ func TestCloneSharesNoMutableMemory(t *testing.T) {
 		originalPath, shared := originalReferences.addresses[address]
 		require.False(t, shared, "the clone's %s shares memory with the original's %s", path, originalPath)
 	}
+}
+
+var cloneableKinds = map[reflect.Kind]bool{
+	reflect.Bool: true, reflect.Int: true, reflect.Int8: true, reflect.Int16: true, reflect.Int32: true,
+	reflect.Int64: true, reflect.Uint: true, reflect.Uint8: true, reflect.Uint16: true, reflect.Uint32: true,
+	reflect.Uint64: true, reflect.Float32: true, reflect.Float64: true, reflect.String: true,
+	reflect.Pointer: true, reflect.Map: true, reflect.Slice: true, reflect.Struct: true,
+}
+
+func uncloneableFields(root reflect.Type) []string {
+	seen := map[reflect.Type]bool{}
+	var found []string
+	var visit func(current reflect.Type, path string)
+	visit = func(current reflect.Type, path string) {
+		switch current.Kind() {
+		case reflect.Pointer, reflect.Slice:
+			visit(current.Elem(), path)
+			return
+		case reflect.Map:
+			visit(current.Key(), path+"[key]")
+			visit(current.Elem(), path)
+			return
+		case reflect.Struct:
+		default:
+			if !cloneableKinds[current.Kind()] {
+				found = append(found, path+" is a "+current.Kind().String())
+			}
+			return
+		}
+		if seen[current] {
+			return
+		}
+		seen[current] = true
+		for field := range current.Fields() {
+			visit(field.Type, current.String()+"."+field.Name)
+		}
+	}
+	visit(root, root.String())
+	return found
+}
+
+func TestCloneReachesOnlyFieldsItCanCopy(t *testing.T) {
+	t.Parallel()
+
+	require.Empty(t, uncloneableFields(reflect.TypeFor[sqlmodel.Catalogue]()),
+		"Clone copies only values, pointers, maps and slices; give the field one of those kinds or teach clone.go to copy it")
+}
+
+func TestCloneCopiesEveryViewKind(t *testing.T) {
+	t.Parallel()
+
+	original := fullyPopulatedCatalogue()
+	original.Schemas["public"].Views["v"].Kind = sqlmodel.ViewMaterialized
+
+	require.Equal(t, sqlmodel.ViewMaterialized, Clone(original).Schemas["public"].Views["v"].Kind)
 }
 
 func TestCloneOfNilIsNil(t *testing.T) {
@@ -201,26 +248,19 @@ func TestCloneCopiesNestedTypesDownToTheDepthLimit(t *testing.T) {
 			t.Parallel()
 
 			original := sqlmodel.NewSQLType(sqlmodel.TypeCategoryInteger, "integer")
-			goType := sqlmodel.GoType{Composite: nil, Package: "", Name: "int64"}
 			for range testCase.depth {
 				original = sqlmodel.SQLType{Category: sqlmodel.TypeCategoryArray, EngineName: "integer[]", ElementType: new(original)}
-				goType = sqlmodel.GoType{Composite: &sqlmodel.GoComposite{Kind: sqlmodel.GoCompositeMap, Value: new(goType)}, Package: "", Name: ""}
 			}
 
 			var copied sqlmodel.SQLType
-			var copiedGo *sqlmodel.GoType
 			scaling.Within(t, 100*time.Millisecond, func(context.Context) {
 				copied = cloneSQLType(original)
-				copiedGo = cloneGoType(&goType)
 			})
 
 			copiedLevel, originalLevel := &copied, &original
-			copiedGoLevel, originalGoLevel := copiedGo, &goType
 			for level := range min(testCase.depth, sqlmodel.MaxTypeDepth) {
 				require.NotSame(t, originalLevel.ElementType, copiedLevel.ElementType, "level %d", level)
-				require.NotSame(t, originalGoLevel.Composite, copiedGoLevel.Composite, "level %d", level)
 				copiedLevel, originalLevel = copiedLevel.ElementType, originalLevel.ElementType
-				copiedGoLevel, originalGoLevel = copiedGoLevel.Composite.Value, originalGoLevel.Composite.Value
 			}
 			require.Equal(t, sqlmodel.TypeTooDeep(&original), sqlmodel.TypeTooDeep(&copied))
 		})

@@ -35,6 +35,7 @@ import (
 	"seagull.sh/seagull/internal/emit"
 	"seagull.sh/seagull/internal/emit/emitkit"
 	"seagull.sh/seagull/internal/gogen/generate"
+	"seagull.sh/seagull/internal/gomodel"
 	"seagull.sh/seagull/internal/gotypes"
 	"seagull.sh/seagull/internal/sqlmodel"
 )
@@ -102,23 +103,23 @@ func (stub *stubDriverImporter) Import(path string) (*types.Package, error) {
 	return config.Check(importClickHouse, stub.fileSet, []*ast.File{parsed}, nil)
 }
 
-func defaultMappings() sqlmodel.GoTypeResolver {
+func defaultMappings() gomodel.GoTypeResolver {
 	return &gotypes.MappingTable{
 		Mappings: []gotypes.Mapping{
 			{
 				SQLCategory: sqlmodel.TypeCategoryInteger,
-				NotNull:     sqlmodel.GoType{Name: "int64"},
-				Nullable:    sqlmodel.GoType{Name: "*int64"},
+				NotNull:     gomodel.GoType{Name: "int64"},
+				Nullable:    gomodel.GoType{Name: "*int64"},
 			},
 			{
 				SQLCategory: sqlmodel.TypeCategoryText,
-				NotNull:     sqlmodel.GoType{Name: "string"},
-				Nullable:    sqlmodel.GoType{Name: "*string"},
+				NotNull:     gomodel.GoType{Name: "string"},
+				Nullable:    gomodel.GoType{Name: "*string"},
 			},
 			{
 				SQLCategory: sqlmodel.TypeCategoryBoolean,
-				NotNull:     sqlmodel.GoType{Name: "bool"},
-				Nullable:    sqlmodel.GoType{Name: "*bool"},
+				NotNull:     gomodel.GoType{Name: "bool"},
+				Nullable:    gomodel.GoType{Name: "*bool"},
 			},
 		},
 	}
@@ -131,7 +132,7 @@ func requireValidGo(t *testing.T, name, source string) {
 	require.NoErrorf(t, err, "generated source must be valid Go:\n%s", source)
 }
 
-func requireTypeChecks(t *testing.T, files []sqlmodel.GeneratedFile) {
+func requireTypeChecks(t *testing.T, files []gomodel.GeneratedFile) {
 	t.Helper()
 	fileSet := token.NewFileSet()
 
@@ -154,7 +155,7 @@ func requireTypeChecks(t *testing.T, files []sqlmodel.GeneratedFile) {
 	require.NoError(t, checkError, "generated files must type-check, not merely parse")
 }
 
-func findFile(t *testing.T, files []sqlmodel.GeneratedFile, name string) sqlmodel.GeneratedFile {
+func findFile(t *testing.T, files []gomodel.GeneratedFile, name string) gomodel.GeneratedFile {
 	t.Helper()
 	for _, file := range files {
 		if file.Name == name {
@@ -162,11 +163,11 @@ func findFile(t *testing.T, files []sqlmodel.GeneratedFile, name string) sqlmode
 		}
 	}
 	require.Failf(t, "generated file not found", "no generated file is named %q", name)
-	return sqlmodel.GeneratedFile{Name: "", Content: nil}
+	return gomodel.GeneratedFile{Name: "", Content: nil}
 }
 
 func TestEmitQuerierShape(t *testing.T) {
-	result, err := emitkit.Querier("testpkg", emit.Naming{}, nativeQuerier)
+	result, err := emitkit.Querier("testpkg", nativeQuerier, false, nil)
 	require.NoError(t, err)
 	assert.Equal(t, "querier.go", result.Name)
 
@@ -215,7 +216,7 @@ func TestEmitQueriesExecSingleValue(t *testing.T) {
 
 	assert.Contains(t, source, "(ctx context.Context, id int64) error")
 	assert.Contains(t, source, "DELETE FROM events WHERE id = {p_id:Int64}")
-	assert.Contains(t, source, `return queries.db.Exec(ctx, deleteEventSQL, clickhouse.Named("p_id", sglClickHouseShapedValue(id, sglClickHouseShapes[0])))`)
+	assert.Contains(t, source, `return queries.db.Exec(ctx, deleteEventSQL, clickhouse.Named("p_id", sglClickHouseSignedValue(id)))`)
 	assert.NotContains(t, source, "_, err := queries.db.Exec(")
 	assert.NotContains(t, source, "clickhouse_format")
 }
@@ -247,7 +248,7 @@ func TestEmitNamesClickHouseNamedByTheQualifierTheFileImportsTheDriverUnder(t *t
 			files, err := generate.Package(t.Context(), request, newNativeDriver(request).driver())
 			require.NoError(t, err)
 
-			index := slices.IndexFunc(files, func(file sqlmodel.GeneratedFile) bool { return file.Name == "events.sql.go" })
+			index := slices.IndexFunc(files, func(file gomodel.GeneratedFile) bool { return file.Name == "events.sql.go" })
 			require.GreaterOrEqual(t, index, 0)
 			source := string(files[index].Content)
 			requireValidGo(t, "events.sql.go", source)
@@ -365,10 +366,86 @@ func TestEmitQueriesManyReads(t *testing.T) {
 
 	source := string(files[0].Content)
 	requireValidGo(t, "events.sql.go", source)
-	assert.Contains(t, source, `queries.db.Query(ctx, listEventsSQL, clickhouse.Named("p_host_id", sglClickHouseShapedValue(hostID, sglClickHouseShapes[0])))`)
+	assert.Contains(t, source, `queries.db.Query(ctx, listEventsSQL, clickhouse.Named("p_host_id", sglClickHouseTextValue(hostID)))`)
 	assert.Contains(t, source, "rows.Scan(")
 	assert.NotContains(t, source, "database/sql")
 	assert.NotContains(t, source, "clickhouse_format")
+}
+
+func TestNativeSmallRowUsesOrdinaryAppend(t *testing.T) {
+	t.Parallel()
+	id := sqlmodel.NewIntegerType("Int64", 64, false)
+	age := sqlmodel.NewIntegerType("Int32", 32, false)
+	query := &sqlmodel.AnalysedQuery{
+		Name: "List", SQL: "SELECT id, name, age FROM events", Command: sqlmodel.QueryCommandMany,
+		Filename: "events.sql", ReadOnly: true,
+		OutputColumns: []sqlmodel.OutputColumn{
+			{Name: "id", SQLType: id},
+			{Name: "name", SQLType: sqlmodel.SQLType{Category: sqlmodel.TypeCategoryText, EngineName: "String"}},
+			{Name: "age", SQLType: age},
+		},
+	}
+	request := planned(testRequest("testpkg", []*sqlmodel.AnalysedQuery{query}, gotypes.NewTypeMapper(nil).BuildMappingTable(nil)))
+	files, err := generate.Package(t.Context(), request, newNativeDriver(request).driver())
+	require.NoError(t, err)
+	source := string(findFile(t, files, "events.sql.go").Content)
+	require.NotContains(t, source, `"unsafe"`)
+	require.Contains(t, source, "results = append(results, *row)")
+}
+
+func TestNativeWideRowStorePreservesPlannedNames(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name, query, argument, interfaceName, lookup, packageName, helperPrefix, preplanned, driverName, want string
+	}{
+		{name: "ordinary qualifier", query: "List", argument: "id", want: "unsafe"},
+		{name: "SQL and argument", query: "Unsafe", argument: "unsafe2", want: "unsafe3"},
+		{name: "configured interface and lookup", query: "List", argument: "id", interfaceName: "unsafe", lookup: "unsafe2", want: "unsafe3"},
+		{name: "configured package name", query: "List", argument: "id", packageName: "rowsize", want: "rowsize"},
+		{name: "reserved helper under a custom prefix", query: "List", argument: "id", packageName: "customScanNativeComposite", helperPrefix: "custom", want: "customScanNativeComposite2"},
+		{name: "optional nullable constructor", query: "List", argument: "id", packageName: "NullOf", want: "NullOf2"},
+		{name: "retained import in a supplied plan", query: "List", argument: "id", preplanned: "retainedSize", want: "retainedSize"},
+		{name: "the native driver already uses unsafe", query: "List", argument: "id", driverName: "unsafe", want: "unsafe2"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			kind := sqlmodel.NewIntegerType("Int64", 64, false)
+			query := &sqlmodel.AnalysedQuery{
+				Name: tt.query, SQL: "SELECT id, a, b, c, d FROM events WHERE id = {" + tt.argument + ":Int64}", Command: sqlmodel.QueryCommandMany,
+				Filename: "events.sql", ReadOnly: true,
+				Parameters: []sqlmodel.QueryParameter{{Name: tt.argument, Number: 1, SQLType: kind}},
+				OutputColumns: []sqlmodel.OutputColumn{
+					{Name: "id", SQLType: kind}, {Name: "a", SQLType: kind},
+					{Name: "b", SQLType: kind}, {Name: "c", SQLType: kind}, {Name: "d", SQLType: kind},
+				},
+			}
+			request := testRequest("testpkg", []*sqlmodel.AnalysedQuery{query}, gotypes.NewTypeMapper(nil).BuildMappingTable(nil))
+			request.Style.SQLConstantSuffix = ""
+			request.Style.Interface = emit.Interface{Name: tt.interfaceName, Enabled: tt.interfaceName != ""}
+			request.Style.QueryNames = emit.QueryNames{File: "lookup.go", Function: tt.lookup, Enabled: tt.lookup != ""}
+			if tt.helperPrefix != "" {
+				request.Style.HelperPrefix = tt.helperPrefix
+			}
+			request.Style.PackageNames = map[string]string{"unsafe": tt.packageName, importClickHouse: tt.driverName}
+			request = planned(request)
+			if tt.preplanned != "" {
+				request.Naming.Imports["unsafe"] = tt.preplanned
+			}
+			files, err := generate.Package(t.Context(), request, newNativeDriver(request).driver())
+			require.NoError(t, err)
+			source := string(findFile(t, files, "events.sql.go").Content)
+			requireValidGo(t, "events.sql.go", source)
+			require.Contains(t, source, tt.want+".Sizeof(*row) <= 32 || len(results) == cap(results)")
+			require.Contains(t, source, tt.argument+" int64")
+			if tt.want != "unsafe" {
+				require.Contains(t, source, tt.want+` "unsafe"`)
+			}
+			if tt.query == "Unsafe" {
+				require.Contains(t, source, "const unsafe =")
+			}
+		})
+	}
 }
 
 func TestEmitQueriesOptionalOne(t *testing.T) {
@@ -436,7 +513,7 @@ func TestDefaultTypesOverlayNativeDriverTypes(t *testing.T) {
 	assert.Equal(t, "github.com/shopspring/decimal", slots.Decimal.NotNull.Package)
 	assert.Equal(t, "*Decimal", slots.Decimal.Nullable.Name)
 	assert.Equal(t, slots.Decimal, slots.Money)
-	assert.Equal(t, sqlmodel.GoType{Package: "math/big", Name: "*Int"}, slots.BigInt.NotNull)
+	assert.Equal(t, gomodel.GoType{Package: "math/big", Name: "*Int"}, slots.BigInt.NotNull)
 	assert.True(t, slots.JSON.IsZero())
 }
 
@@ -445,8 +522,8 @@ func TestTheNativeDriverReadsATimeOfDayAsADuration(t *testing.T) {
 
 	slots := New().DefaultTypes(&dialect.Facts{Name: "clickhouse", Family: "clickhouse"})
 
-	require.Equal(t, sqlmodel.GoType{Package: "time", Name: "Duration"}, slots.TimeOfDay.NotNull)
-	require.Equal(t, sqlmodel.GoType{Package: "time", Name: "*Duration"}, slots.TimeOfDay.Nullable)
+	require.Equal(t, gomodel.GoType{Package: "time", Name: "Duration"}, slots.TimeOfDay.NotNull)
+	require.Equal(t, gomodel.GoType{Package: "time", Name: "*Duration"}, slots.TimeOfDay.Nullable)
 }
 
 func dynamicSortableQuery() *sqlmodel.AnalysedQuery {

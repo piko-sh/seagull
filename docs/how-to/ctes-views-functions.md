@@ -8,11 +8,11 @@ order: 490
 
 # Query through CTEs, views and functions
 
-Compose a query from intermediate projections while keeping its results typed. This guide traces a family through a recursive SQLite CTE; reusable view and SQL-function variants are linked below.
+Compose a query from intermediate projections while keeping its results typed. This guide traces a family through a recursive SQLite CTE and links to the reusable view and SQL-function variants.
 
 ## Name the recursive projection
 
-In a configured SQLite project, use a nullable `parent_id` to link each gull to its parent. The [migration](../../examples/sqlite/019_ctes_and_windows/db/migrations/0001_gulls.up.sql) declares that relationship. Put the recursive query in your query file:
+In a configured SQLite project, use a nullable `parent_id` to link each gull to its parent. The [migration](../../examples/sqlite/019_ctes_and_windows/db/migrations/0001_gulls.up.sql) declares that relationship. Put the recursive query in your query file.
 
 ```sql
 -- sgl.query(FamilyTree, many)
@@ -31,11 +31,11 @@ LEFT JOIN gulls AS parents ON parents.id = family.parent_id
 ORDER BY family.generation, family.id;
 ```
 
-The first arm establishes the CTE’s columns and types; the recursive arm follows each parent link. Give derived columns explicit names so callers can identify their generated fields.
+The first arm establishes the CTE’s columns and types, and the recursive arm follows each parent link. Give derived columns explicit names so callers can identify their generated fields.
 
 ## Call the projection as one query
 
-Run `sgl generate`, then call the method through `store.New(database)`:
+Run `sgl generate`, then call the method through `store.New(database)`.
 
 ```go
 	family, err := queries.FamilyTree(ctx, 1)
@@ -52,7 +52,7 @@ For a reusable summary, define a view in a migration and select from it, as the 
 
 ## Check the recursive rows
 
-From the Seagull repository root, run the projection example:
+From the Seagull repository root, run the projection example.
 
 ```sh
 cd examples/sqlite/019_ctes_and_windows
@@ -84,6 +84,6 @@ beach records:
 
 ## Choose the type of the recursive anchor
 
-Catalogue-level Go type overrides follow direct columns through views, but not through CTEs or derived tables. Reapply a per-query `sgl.column` override when a derived output needs a custom representation. A recursive member retains its anchor’s types, so cast the anchor when it would otherwise be unknown.
+Catalogue-level Go type overrides follow direct columns through views, CTEs and derived tables, including projection aliases. Use a per-query `sgl.column` override when a computed output needs a custom representation. A recursive member retains its anchor’s types, so cast the anchor when it would otherwise be unknown.
 
-See the [type mapping reference](../reference/type-mapping.md) for the complete contract. The [example browser](https://seagull.sh/examples/) exposes other engine variants; use their actual SQL rather than changing only the dialect name.
+See the [type mapping reference](../reference/type-mapping.md) for the complete contract. The [example browser](https://seagull.sh/examples/) exposes other engine variants. Use their actual SQL rather than changing only the dialect name.

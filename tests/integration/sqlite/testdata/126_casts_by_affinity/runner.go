@@ -28,15 +28,6 @@ import (
 	"case_runner/db"
 )
 
-const schema = `CREATE TABLE things (
-  id INTEGER PRIMARY KEY,
-  flag TEXT NOT NULL,
-  doc TEXT NOT NULL,
-  label TEXT NOT NULL,
-  amount TEXT NOT NULL
-);
-INSERT INTO things (id, flag, doc, label, amount) VALUES (1, 'true', '{"a":1}', '12abc', '2.5');`
-
 func main() {
 	conn, err := sql.Open(databaseDriver, ":memory:")
 	if err != nil {
@@ -47,7 +38,7 @@ func main() {
 	conn.SetMaxOpenConns(1)
 
 	ctx := context.Background()
-	if _, err := conn.ExecContext(ctx, schema); err != nil {
+	if err := applyCaseMigrations(ctx, conn); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}

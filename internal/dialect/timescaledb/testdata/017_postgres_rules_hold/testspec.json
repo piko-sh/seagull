@@ -1,0 +1,4 @@
+{
+  "description": "TimescaleDB keeps PostgreSQL's rules: varchar(0), an INDEX element in CREATE TABLE and CREATE VIEW IF NOT EXISTS are refused, fuzzystrmatch's levenshtein is an integer once the extension is created, repeat by count(*) passes a bigint where an integer is declared and is refused, and a select-list alias inside an ORDER BY expression names an unknown column.",
+  "expectedDiagnosticCount": 5
+}

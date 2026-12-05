@@ -19,12 +19,15 @@
 package dialectkit_test
 
 import (
+	"maps"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"seagull.sh/seagull/internal/dialect"
 	"seagull.sh/seagull/internal/dialect/dialectkit"
 	"seagull.sh/seagull/internal/sqlmodel"
 )
@@ -143,6 +146,14 @@ func TestFunctionSpecDecodesSignatures(t *testing.T) {
 			},
 		},
 		{
+			name:   "a window function taken only with OVER",
+			source: "row_number() bigint never-null window",
+			want: func(t *testing.T, signature *sqlmodel.Function) {
+				assert.True(t, signature.IsWindowOnly)
+				assert.False(t, signature.IsAggregate)
+			},
+		},
+		{
 			name:   "minimum arguments, sets, data access and schema",
 			source: "show_parts(relation relation, older_than any) relation never-null min-arguments=1 returns-set modifies-data schema=extension",
 			want: func(t *testing.T, signature *sqlmodel.Function) {
@@ -218,6 +229,11 @@ func TestFunctionSpecReportsMalformedLines(t *testing.T) {
 		{name: "position not a number", line: "f(x text) text non-numeric-nulls=x", message: "non-negative whole number"},
 		{name: "argument with three words", line: "f(x double precision) decimal", message: "not a type with an optional name"},
 		{name: "empty argument", line: "f(x decimal, ) decimal", message: "not a type with an optional name"},
+		{name: "release without a value", line: "f(x decimal) decimal removed-in", message: "needs a release"},
+		{name: "release that is no version", line: "f(x decimal) decimal added-in=nine", message: "needs a release"},
+		{name: "zero release", line: "f(x decimal) decimal added-in=0", message: "needs a release"},
+		{name: "repeated release", line: "f(x decimal) decimal removed-in=9.0 removed-in=9.1", message: "repeats the release"},
+		{name: "removed before it is added", line: "f(x decimal) decimal added-in=9.1 removed-in=9.0", message: "is not after"},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -236,6 +252,38 @@ func TestFunctionSpecReportsMalformedLines(t *testing.T) {
 				Add:                builder.Add,
 			})
 			assert.Len(t, builder.Catalogue.Functions, 1, "the lines that decode are still registered")
+		})
+	}
+}
+
+func TestFunctionSpecRegistersTheSignaturesAServerReleaseHas(t *testing.T) {
+	t.Parallel()
+
+	spec, err := dialectkit.ParseFunctionSpec(`
+md5(x text) text removed-in=9.0
+fresh(x text) text added-in=8.4.2
+brief(x text) text added-in=8.4 removed-in=9.1
+lower(x text) text
+`)
+	require.NoError(t, err)
+	testCases := []struct {
+		name    string
+		want    []string
+		release dialect.ServerVersion
+	}{
+		{name: "every signature without a release", release: dialect.ServerVersion{}, want: []string{"brief", "fresh", "lower", "md5"}},
+		{name: "before an addition", release: dialect.ServerVersion{Major: 8, Minor: 4, Patch: 1}, want: []string{"brief", "lower", "md5"}},
+		{name: "the release of an addition", release: dialect.ServerVersion{Major: 8, Minor: 4, Patch: 2}, want: []string{"brief", "fresh", "lower", "md5"}},
+		{name: "the release of a removal", release: dialect.ServerVersion{Major: 9, Minor: 0, Patch: 0}, want: []string{"brief", "fresh", "lower"}},
+		{name: "after every removal", release: dialect.ServerVersion{Major: 9, Minor: 7, Patch: 4}, want: []string{"fresh", "lower"}},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			builder := dialectkit.NewCatalogueBuilder()
+			spec.RegisterFor(testCase.release, dialectkit.FunctionSpecHooks{ResolveType: builder.Type, DefaultNullability: nil, Add: builder.Add})
+			assert.ElementsMatch(t, testCase.want, slices.Collect(maps.Keys(builder.Catalogue.Functions)))
 		})
 	}
 }

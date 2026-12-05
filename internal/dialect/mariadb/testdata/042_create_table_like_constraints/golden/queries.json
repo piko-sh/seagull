@@ -1,0 +1,66 @@
+[
+  {
+    "Command": "many",
+    "Filename": "barges.sql",
+    "Line": 1,
+    "Name": "ListBarges",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "barges"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int",
+          "Width": 32
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "barges",
+        "SourceTable": "barges"
+      },
+      {
+        "Name": "berth",
+        "Nullable": true,
+        "Origin": {
+          "Column": "berth",
+          "Table": {
+            "Name": "barges"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int",
+          "Width": 32
+        },
+        "SourceColumn": "berth",
+        "SourceQualifier": "barges",
+        "SourceTable": "barges"
+      },
+      {
+        "Name": "length",
+        "Nullable": true,
+        "Origin": {
+          "Column": "length",
+          "Table": {
+            "Name": "barges"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int",
+          "Width": 32
+        },
+        "SourceColumn": "length",
+        "SourceQualifier": "barges",
+        "SourceTable": "barges"
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: ListBarges, command: many)\nSELECT id, berth, length FROM barges;",
+    "Template": "SELECT ⟨c0:id⟩, ⟨c1:berth⟩, ⟨c2:length⟩ FROM barges;"
+  }
+]

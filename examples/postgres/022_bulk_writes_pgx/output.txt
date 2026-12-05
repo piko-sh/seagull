@@ -1,4 +1,4 @@
-sending one pgx.Batch of 10080 INSERT statements
+sending one pgx.Batch of 1 INSERT statement
 harbour: the batch recorded 10080 readings
 pier: COPY loaded 10080 readings
 harbour  10080 readings, 168 with a note

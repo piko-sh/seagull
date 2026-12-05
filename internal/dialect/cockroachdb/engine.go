@@ -19,6 +19,8 @@
 package cockroachdb
 
 import (
+	_ "embed"
+	"fmt"
 	"strconv"
 	"strings"
 
@@ -30,14 +32,7 @@ import (
 	"seagull.sh/seagull/internal/sqlmodel"
 )
 
-// functionValueArgument names a scalar function input.
-const functionValueArgument = "value"
-
 const (
-	// crdbInternalSchema is the schema under which CockroachDB's crdb_internal.* builtins
-	// are registered so a schema-qualified call resolves to them.
-	crdbInternalSchema = "crdb_internal"
-
 	// engineNameInt8 is the 64-bit integer engine type that CockroachDB's INT / INTEGER /
 	// SERIAL family maps to, unlike PostgreSQL's 32-bit int4.
 	engineNameInt8 = "int8"
@@ -52,7 +47,7 @@ const (
 	widthFloat8 = 64
 
 	// hiddenRowIDColumn is the column CockroachDB adds to a table created without a primary
-	// key: rowid INT8 NOT NULL DEFAULT unique_rowid(), left out of SELECT *.
+	// key. It is rowid INT8 NOT NULL DEFAULT unique_rowid(), left out of SELECT *.
 	hiddenRowIDColumn = "rowid"
 
 	// upsertKeyword opens CockroachDB's UPSERT, an INSERT that replaces the row with the
@@ -61,9 +56,17 @@ const (
 )
 
 var (
+	// functionSpecSource lists the CockroachDB signatures added to the PostgreSQL catalogue.
+	//
+	//go:embed functions.spec
+	functionSpecSource string
+
+	// functionSpec decodes the declarations on first use.
+	functionSpec = dialectkit.EmbeddedFunctionSpec(functionSpecSource)
+
 	// cockroachDBTypes holds the CockroachDB type names that map onto the PostgreSQL
-	// engine's structured SQLType values: STRING and BYTES, and the INT family, which is
-	// 64-bit in CockroachDB.
+	// engine's structured SQLType values. These are STRING and BYTES, and the INT family,
+	// which is 64-bit in CockroachDB.
 	//
 	// Registered as extra types, they reach both the type catalogue and the type normaliser,
 	// so a column declared STRING NOT NULL types as text.
@@ -76,33 +79,52 @@ var (
 		"serial":  sqlmodel.NewIntegerType(engineNameInt8, widthInt8, false),
 	}
 
-	// postgresOnlyFunctions lists PostgreSQL functions rejected by CockroachDB 25.1.
+	// postgresOnlyFunctions lists the PostgreSQL functions CockroachDB 26.4 lacks, has not
+	// implemented, or has only as stubs, such as pg_table_size, pg_total_relation_size,
+	// pg_relation_size and pg_indexes_size, which take only a regclass and return NULL.
 	postgresOnlyFunctions = []string{
-		"any_value", "array_dims", "array_fill", "array_ndims", "bit_xor", "date_bin",
-		"factorial", "gcd", "grouping", "isfinite", "jsonb_path_exists", "jsonb_path_match",
-		"jsonb_path_query_array", "jsonb_path_query_first", "jsonb_set_lax", "justify_days",
-		"justify_hours", "justify_interval", "lcm", "log10", "make_interval", "make_time", "min_scale", "mode",
+		"array_dims", "array_fill", "array_ndims", "date_bin",
+		"grouping", "isfinite", "jsonb_set_lax", "justify_days",
+		"justify_hours", "justify_interval", "make_interval", "make_time", "mode",
 		"normalize", "numnode", "pg_advisory_lock", "pg_advisory_lock_shared",
-		"pg_advisory_xact_lock", "pg_advisory_xact_lock_shared", "pg_notify", "pg_size_pretty",
-		"pg_table_size", "pg_total_relation_size", "pg_try_advisory_lock_shared",
-		"pg_try_advisory_xact_lock", "pg_try_advisory_xact_lock_shared", "querytree",
-		"regexp_count", "regexp_instr", "regexp_like", "regexp_match", "regexp_matches",
-		"regexp_substr", "scale", "setweight", "starts_with", "strict_word_similarity", "strip", "to_date",
-		"to_number", "trim_scale", "ts_headline", "ts_rank_cd", "websearch_to_tsquery", "word_similarity",
+		"pg_notify", "pg_table_size", "pg_total_relation_size", "pg_try_advisory_lock_shared",
+		"querytree", "regexp_count", "regexp_instr", "regexp_like", "regexp_match", "regexp_matches",
+		"regexp_substr", "setweight", "starts_with", "strip",
+		"ts_headline", "ts_rank_cd", "websearch_to_tsquery",
 		"int4range", "int8range", "numrange", "tsrange", "tstzrange", "daterange", "isempty",
 		"lower_inc", "upper_inc", "lower_inf", "upper_inf", "range_merge", "range_agg",
-		"date_add", "date_subtract", "jsonb_path_query", "pg_current_xact_id", "pg_current_xact_id_if_assigned",
-		"pg_database_size", "pg_indexes_size", "pg_relation_size", "pg_size_bytes", "point", "trim_array", "txid_current",
+		"date_add", "date_subtract", "pg_current_xact_id", "pg_current_xact_id_if_assigned",
+		"pg_indexes_size", "pg_relation_size", "point", "trim_array", "txid_current",
 		"txid_current_if_assigned",
 	}
 
-	// retypedFunctions names the PostgreSQL built-in functions CockroachDB 25.1 has with
-	// another result type, which registerRetypedFunctions registers again as CockroachDB has
-	// them.
+	// retypedFunctions names the PostgreSQL built-in functions CockroachDB 26.4 has with
+	// different signatures.
 	retypedFunctions = []string{
 		"sha224", "sha256", "sha384", "sha512", "num_nulls", "num_nonnulls", "pg_sleep",
-		"abs", "mod", "power", "pow", "sign", "cbrt",
+		"abs", "mod", "power", "pow", "sign", "cbrt", "gcd", "lcm",
+		"bit_and", "bit_or", "bit_xor", "sum", "random", "width_bucket",
+		"btrim", "ltrim", "rtrim", "overlay", "to_tsvector",
 	}
+
+	// widenedIntegerFunctions names the PostgreSQL built-in functions that return an INT4 in
+	// PostgreSQL and an INT8 in CockroachDB 26.4, as its wire types report them. scale and
+	// min_scale return an INT4 in both, so they are not listed.
+	widenedIntegerFunctions = []string{
+		"length", "char_length", "character_length", "octet_length", "bit_length", "ascii",
+		"strpos", "position", "get_byte", "get_bit", "json_array_length", "jsonb_array_length",
+		"pg_column_size", "array_length", "array_lower", "array_upper",
+		"array_position", "cardinality", "ntile",
+	}
+
+	// floatExtractFunctions names the PostgreSQL built-in functions that take a field of a
+	// date and time, which CockroachDB 26.4 returns as a FLOAT8 where PostgreSQL's extract
+	// returns a numeric.
+	floatExtractFunctions = []string{"extract", "date_part"}
+
+	// systemColumns are the columns CockroachDB 26.4 gives every table without the table
+	// declaring them. It has none of PostgreSQL's xmin, cmin, xmax, cmax and ctid.
+	systemColumns = []string{"tableoid"}
 )
 
 // New creates a CockroachDB dialect using the PostgreSQL parser.
@@ -111,63 +133,85 @@ var (
 // and rejects unsupported PostgreSQL syntax.
 //
 // Takes options (...postgres.Option) which apply after the CockroachDB wiring and add to
-// it, as postgres.Option describes: a caller's extra functions, types and hooks join
-// CockroachDB's rather than replacing them. Use postgres.WithMaxTokensPerStatement or
-// postgres.WithMaxParseDepth to tune the parser limits.
+// it, as postgres.Option describes, so a caller's extra functions, types and hooks join
+// CockroachDB's rather than replacing them. Use
+// postgres.Options.WithMaxTokensPerStatement or postgres.Options.WithMaxParseDepth to
+// tune the parser limits, and postgres.Options.WithServerVersion to name a CockroachDB
+// release.
 //
 // Returns *postgres.Dialect which is the CockroachDB dialect.
 func New(options ...postgres.Option) *postgres.Dialect {
 	return postgres.New(append([]postgres.Option{
-		postgres.WithName("cockroachdb"),
-		postgres.WithExtraTypes(cockroachDBTypes),
+		postgres.Options.WithName("cockroachdb"),
+		postgres.WithServerVersions(dialect.BuiltinServerInfo("cockroachdb").Versions),
+		postgres.Options.WithExtraTypes(cockroachDBTypes),
 		postgres.WithoutBuiltinFunctions(postgresOnlyFunctions...),
 		postgres.WithoutBuiltinFunctions(retypedFunctions...),
-		postgres.WithExtraFunctions(registerCockroachDBFunctions),
+		postgres.Options.WithExtraFunctions(registerCockroachDBFunctions),
 		postgres.WithPostParseHook(rejectPartitionStatements),
 		postgres.WithPostParseHook(addHiddenRowID),
-		postgres.WithPostParseHook(alterPrimaryKey),
-		postgres.WithTableScopedIndexNames(),
-		postgres.WithStrictColumnLists(),
-		postgres.WithoutGroupingModifiers(),
-		postgres.WithEmptyKeywordCalls(),
-		postgres.WithViewsRefusingRename(),
-		postgres.WithConstraintNames(dialect.ConstraintNamesCockroachDB),
-		postgres.WithDistinctOnColumnsOnly(),
+		postgres.WithPostParseHook(rejectMaterializedViewComments),
+		postgres.WithPostParseHook(rejectExtensionDrops),
+		postgres.WithFlavour(postgres.Flavour{
+			CrossDatabaseRelations:          true,
+			TableScopedIndexNames:           true,
+			StrictColumnLists:               true,
+			NoGroupingModifiers:             true,
+			EmptyKeywordCalls:               true,
+			ViewsOnRename:                   dialect.ViewsRefuse,
+			ExpressionIndexElements:         true,
+			CockroachDBClauses:              true,
+			SharedObjectNamespace:           true,
+			DistinctOnColumnsOnly:           true,
+			AliasNamesSingleColumnFunctions: true,
+			DecimalIntegerDivision:          true,
+			BuiltinTrigrams:                 true,
+			BuiltinFuzzyMatching:            true,
+			ImplicitNarrowing:               true,
+			StrictNumericArguments:          true,
+			InlineIndexElements:             true,
+			ComputedColumnShorthand:         true,
+			NotVisibleColumns:               true,
+			AsOfSystemTime:                  true,
+			ParametersTypedFromContext:      true,
+		}),
+		postgres.WithSchemaRules(schemaRules{}),
+		postgres.WithDDLRules(ddlRules),
+		postgres.WithVersionedDDLRules(versionedDDLRules),
 		postgres.WithBareAliasRefusals(cockroachDBBareAliasRefusals),
 		postgres.WithReservedNames(cockroachDBReservedColumns, cockroachDBReservedTables),
 		postgres.WithPostParseHook(addHashShardColumn),
+		postgres.WithPostParseHook(rejectJSONArrayColumns),
+		postgres.WithPostParseHook(dropRoutineInFirstSchema),
 		postgres.WithInsertKeywords(upsertKeyword),
 		postgres.WithRowValueTypeHook(rowValueType),
-		postgres.WithAliasNamesSingleColumnFunctions(),
-		postgres.WithDecimalIntegerDivision(),
-		postgres.WithInlineIndexElements(),
-		postgres.WithComputedColumnShorthand(),
-		postgres.WithNotVisibleColumns(),
-		postgres.WithAsOfSystemTime(),
-		postgres.WithParametersTypedFromContext(),
-		postgres.WithPromoteTypeHook(widenRealAcrossCategories),
+		postgres.Options.WithPromoteTypeHook(widenRealAcrossCategories),
+		postgres.WithSystemColumns(systemColumns...),
 		postgres.WithOrdering(dialect.OrderingSyntax{NullsFirstAscending: true, NullsFirstDescending: false, NullsByIsNull: false, DistinctNullsDefaultOnly: true}),
+		postgres.Options.BuiltinQueryHooks(),
 	}, options...)...)
 }
 
 // rejectPartitionStatements fails a CREATE TABLE ...
 //
 // PARTITION OF, ALTER TABLE ... ATTACH PARTITION or ALTER TABLE ... DETACH PARTITION,
-// which PostgreSQL has and CockroachDB rejects as a syntax error: CockroachDB partitions
+// which PostgreSQL has and CockroachDB rejects as a syntax error. CockroachDB partitions
 // a table with the PARTITION BY clause of the table itself, which creates no table per
 // partition.
 //
 // Takes p (pgext.ParserContext) which exposes the statement's tokens, to locate the
 // error.
-// Takes mutation (*ast.CatalogueMutation) which is the parsed statement's mutation.
+// Takes mutation (*ast.SchemaChange) which is the parsed statement's mutation.
 //
 // Returns error which is a dialectkit.ParseError for a partition statement, else nil.
-func rejectPartitionStatements(p pgext.ParserContext, _ pgext.StatementKind, mutation *ast.CatalogueMutation) error {
+func rejectPartitionStatements(p pgext.ParserContext, _ pgext.StatementKind, mutation *ast.SchemaChange) error {
 	if mutation == nil {
 		return nil
 	}
-	for _, each := range append([]*ast.CatalogueMutation{mutation}, mutation.AdditionalMutations...) {
-		if each.PartitionOf != nil {
+	for _, each := range append([]*ast.SchemaChange{mutation}, mutation.AdditionalMutations...) {
+		_, link := each.Op.(interface{ LinkedPartition() *ast.PartitionLink })
+		created := each.CreatedTable()
+		if link || created != nil && created.PartitionOf != nil {
 			return dialectkit.NewParseError(partitionToken(p.Tokens()),
 				"CockroachDB has no PARTITION OF, ATTACH PARTITION or DETACH PARTITION; partition the table with its PARTITION BY clause")
 		}
@@ -182,8 +226,159 @@ func rejectPartitionStatements(p pgext.ParserContext, _ pgext.StatementKind, mut
 //
 // Returns pgext.Token which is the token to report the error at.
 func partitionToken(tokens []pgext.Token) pgext.Token {
+	return keywordToken(tokens, "PARTITION")
+}
+
+// addHiddenRowID adds the hidden primary-key column CockroachDB creates for tables
+// without a primary key.
+//
+// Queries can reference the column by name. SELECT * excludes it. Its name is rowid, or
+// the first available rowid_N when a declared column already uses that name.
+//
+// Takes mutation (*ast.SchemaChange) which is the parsed statement's mutation. A
+// statement that creates no table, or a table with a primary key, is left alone.
+//
+// Returns error which is always nil.
+func addHiddenRowID(_ pgext.ParserContext, _ pgext.StatementKind, mutation *ast.SchemaChange) error {
+	created := mutation.CreatedTable()
+	if created == nil || created.PartitionOf != nil ||
+		len(created.InheritsTables) > 0 || len(created.PrimaryKey) > 0 {
+		return nil
+	}
+	declared := make(map[string]struct{}, len(created.Columns))
+	for index := range created.Columns {
+		declared[strings.ToLower(created.Columns[index].Name)] = struct{}{}
+	}
+	name := hiddenRowIDColumn
+	for suffix := 1; isDeclared(declared, name); suffix++ {
+		name = hiddenRowIDColumn + "_" + strconv.Itoa(suffix)
+	}
+	rowID := sqlmodel.NewColumn(name, sqlmodel.NewIntegerType(engineNameInt8, widthInt8, false), false)
+	rowID.HasDefault = true
+	rowID.Hidden = true
+	created.Columns = append(created.Columns, rowID)
+	created.PrimaryKey = []string{name}
+	return nil
+}
+
+// rejectMaterializedViewComments fails a COMMENT ON MATERIALIZED VIEW, which CockroachDB
+// reads as a syntax error. CockroachDB comments on a materialized view with COMMENT ON
+// VIEW.
+//
+// Takes p (pgext.ParserContext) which holds the statement's tokens, for the error to
+// point at.
+// Takes mutation (*ast.SchemaChange) which is the parsed statement's mutation.
+//
+// Returns error when the statement is a COMMENT ON MATERIALIZED VIEW.
+func rejectMaterializedViewComments(p pgext.ParserContext, _ pgext.StatementKind, mutation *ast.SchemaChange) error {
+	if mutation == nil {
+		return nil
+	}
+	comment, ok := mutation.Op.(*ast.Comment)
+	if !ok || comment.On != ast.ObjectKindMaterializedView {
+		return nil
+	}
+	return dialectkit.NewParseError(keywordToken(p.Tokens(), "MATERIALIZED"),
+		"CockroachDB has no COMMENT ON MATERIALIZED VIEW; comment on a materialized view with COMMENT ON VIEW")
+}
+
+// rejectExtensionDrops fails a DROP EXTENSION, which CockroachDB has not implemented and
+// reads as a syntax error.
+//
+// Takes p (pgext.ParserContext) which holds the statement's tokens, for the error to
+// point at.
+// Takes mutation (*ast.SchemaChange) which is the parsed statement's mutation.
+//
+// Returns error when the statement is a DROP EXTENSION.
+func rejectExtensionDrops(p pgext.ParserContext, _ pgext.StatementKind, mutation *ast.SchemaChange) error {
+	if mutation == nil || mutation.Kind() != ast.MutationDropExtension {
+		return nil
+	}
+	return dialectkit.NewParseError(keywordToken(p.Tokens(), "EXTENSION"), "CockroachDB has not implemented DROP EXTENSION")
+}
+
+// dropRoutineInFirstSchema makes an unqualified, signature-free DROP choose the first
+// schema containing the routine, as CockroachDB does for functions on the search path.
+//
+// Takes change (*ast.SchemaChange) which holds the parsed DDL statement.
+//
+// Returns error which is always nil.
+func dropRoutineInFirstSchema(_ pgext.ParserContext, _ pgext.StatementKind, change *ast.SchemaChange) error {
+	if change == nil {
+		return nil
+	}
+	for _, action := range append([]*ast.SchemaChange{change}, change.AdditionalMutations...) {
+		if drop, ok := action.Op.(*ast.DropFunction); ok {
+			drop.FirstSchema = true
+		}
+	}
+	return nil
+}
+
+// rejectJSONArrayColumns fails a CREATE TABLE, ADD COLUMN or ALTER COLUMN ... TYPE that
+// gives a column an array of JSON, which CockroachDB has not implemented as a column
+// type, though a composite type's field and a query's value may be one.
+//
+// Takes p (pgext.ParserContext) which holds the statement's tokens, for the error to
+// point at.
+// Takes mutation (*ast.SchemaChange) which is the parsed statement's mutation.
+//
+// Returns error when a column it declares is an array of JSON.
+func rejectJSONArrayColumns(p pgext.ParserContext, _ pgext.StatementKind, mutation *ast.SchemaChange) error {
+	if mutation == nil {
+		return nil
+	}
+	for _, action := range append([]*ast.SchemaChange{mutation}, mutation.AdditionalMutations...) {
+		var columns []sqlmodel.Column
+		switch op := action.Op.(type) {
+		case *ast.AddColumn:
+			columns = op.Columns
+		case *ast.AlterColumn:
+			switch value := op.Action.(type) {
+			case *ast.SetColumnType:
+				columns = []sqlmodel.Column{value.Definition}
+			case *ast.ReplaceColumn:
+				columns = []sqlmodel.Column{value.Definition}
+			}
+		case *ast.CreateTable:
+			columns = op.Columns
+		}
+		for index := range columns {
+			column := &columns[index]
+			if column.IsArray && column.SQLType.Category == sqlmodel.TypeCategoryJSON {
+				return dialectkit.NewParseError(jsonToken(p.Tokens()),
+					"CockroachDB has not implemented arrays of JSON as a column type; store a JSON array instead")
+			}
+		}
+	}
+	return nil
+}
+
+// jsonToken returns the first JSON or JSONB keyword, for an error to point at, or the
+// first token when there is none.
+//
+// Takes tokens ([]pgext.Token) which are the statement's tokens.
+//
+// Returns pgext.Token which is the token to report the error at.
+func jsonToken(tokens []pgext.Token) pgext.Token {
 	for _, token := range tokens {
-		if token.IsKeyword(pgext.TokenIdentifier, "PARTITION") {
+		if token.IsKeyword(pgext.TokenIdentifier, "JSONB") || token.IsKeyword(pgext.TokenIdentifier, "JSON") {
+			return token
+		}
+	}
+	return keywordToken(tokens, "JSONB")
+}
+
+// keywordToken returns the first token that is the keyword, for an error to point at, or
+// the first token when none is.
+//
+// Takes tokens ([]pgext.Token) which are the statement's tokens.
+// Takes keyword (string) which is the keyword.
+//
+// Returns pgext.Token which is the token to report the error at.
+func keywordToken(tokens []pgext.Token, keyword string) pgext.Token {
+	for _, token := range tokens {
+		if token.IsKeyword(pgext.TokenIdentifier, keyword) {
 			return token
 		}
 	}
@@ -193,98 +388,36 @@ func partitionToken(tokens []pgext.Token) pgext.Token {
 	return tokens[0]
 }
 
-// addHiddenRowID adds the hidden primary-key column CockroachDB creates for tables
-// without a primary key; queries can name it, but SELECT * excludes it. Its name is
-// rowid, or the first available rowid_N when a declared column already uses that name.
-//
-// Takes mutation (*ast.CatalogueMutation) which is the parsed statement's mutation; one
-// that creates no table, or a table with a primary key, is left alone.
-//
-// Returns error which is always nil.
-func addHiddenRowID(_ pgext.ParserContext, _ pgext.StatementKind, mutation *ast.CatalogueMutation) error {
-	if mutation == nil || mutation.Kind != ast.MutationCreateTable || mutation.PartitionOf != nil ||
-		len(mutation.InheritsTables) > 0 || len(mutation.PrimaryKey) > 0 {
-		return nil
-	}
-	declared := make(map[string]struct{}, len(mutation.Columns))
-	for index := range mutation.Columns {
-		declared[strings.ToLower(mutation.Columns[index].Name)] = struct{}{}
-	}
-	name := hiddenRowIDColumn
-	for suffix := 1; isDeclared(declared, name); suffix++ {
-		name = hiddenRowIDColumn + "_" + strconv.Itoa(suffix)
-	}
-	rowID := sqlmodel.NewColumn(name, sqlmodel.NewIntegerType(engineNameInt8, widthInt8, false), false)
-	rowID.HasDefault = true
-	rowID.Hidden = true
-	mutation.Columns = append(mutation.Columns, rowID)
-	mutation.PrimaryKey = []string{name}
-	return nil
-}
-
-// alterPrimaryKey reads the primary key an ALTER TABLE gives a table as CockroachDB does:
-// ADD PRIMARY KEY and ALTER PRIMARY KEY USING COLUMNS (a, b), which the postgres parser
-// reads as adding the key, replace the key the table had, dropping the hidden rowid of a
-// table created without one.
-//
-// Takes mutation (*ast.CatalogueMutation) which is the parsed statement's mutation; each
-// of its actions that adds a primary key replaces the hidden one.
-//
-// Returns error which is always nil.
-func alterPrimaryKey(_ pgext.ParserContext, _ pgext.StatementKind, mutation *ast.CatalogueMutation) error {
-	if mutation == nil {
-		return nil
-	}
-	for _, action := range append([]*ast.CatalogueMutation{mutation}, mutation.AdditionalMutations...) {
-		if action.Kind == ast.MutationAlterTableAddConstraint && len(action.PrimaryKey) > 0 {
-			action.ReplacesHiddenKey = true
-		}
-	}
-	return nil
-}
-
-// registerCockroachDBFunctions adds CockroachDB-specific functions to the shared
-// PostgreSQL catalogue.
+// registerCockroachDBFunctions adds the declared CockroachDB signatures, then applies the
+// statistical overloads and type adjustments inherited from PostgreSQL.
 //
 // Takes builder (*postgres.FunctionCatalogueBuilder) which receives the extra function
 // signatures.
 func registerCockroachDBFunctions(builder *postgres.FunctionCatalogueBuilder) {
-	integerType := builder.Bigint()
-	textType := builder.Text()
-	byteaType := builder.Bytea()
-	numericType := builder.Numeric()
-	uuidType := builder.UUID()
-	timestamptzType := builder.Timestamptz()
-
-	builder.NeverNull("unique_rowid", nil, integerType)
-	builder.NeverNull("cluster_logical_timestamp", nil, numericType)
-	builder.NeverNull("gateway_region", nil, textType)
-	builder.NeverNull("rehome_row", nil, textType)
-
-	builder.NullOnNull("cluster_id", nil, uuidType).Schema = crdbInternalSchema
-	builder.NeverNull("node_id", nil, integerType).Schema = crdbInternalSchema
-	builder.NullOnNull("locality_value", builder.Args(postgres.Arg{Name: "key", Type: textType}), textType).Schema = crdbInternalSchema
-	builder.NullOnNull("from_ip", builder.Args(postgres.Arg{Name: functionValueArgument, Type: byteaType}), textType)
-	builder.NullOnNull("to_ip", builder.Args(postgres.Arg{Name: "address", Type: textType}), byteaType)
-	builder.NullOnNull("experimental_strftime", builder.Args(postgres.Arg{Name: "input", Type: timestamptzType}, postgres.Arg{Name: "format", Type: textType}), textType)
-	builder.NullOnNull("experimental_strptime", builder.Args(postgres.Arg{Name: "input", Type: textType}, postgres.Arg{Name: "format", Type: textType}), timestamptzType)
-	registerIdentifierFunctions(builder)
-	registerFuzzyMatchingFunctions(builder)
-	registerRetypedFunctions(builder)
-	arrays := builder.CalledOnNull("array_cat_agg", builder.Args(postgres.Arg{Name: "arrays", Type: builder.Any()}), builder.Any())
-	arrays.IsAggregate = true
-	arrays.ReturnTypeFromArgument = 1
+	if err := builder.RegisterFunctionSpec(functionSpec); err != nil {
+		builder.ReportError(fmt.Errorf("registering the CockroachDB functions: %w", err))
+	}
+	registerVariadicValueFunctions(builder)
+	registerConditionalNumericFunctions(builder)
+	registerStatisticalAggregates(builder)
+	for _, overload := range builder.Catalogue.Functions["round"] {
+		if len(overload.Arguments) == 2 {
+			overload.Arguments[1].Type = builder.Bigint()
+		}
+	}
+	retypeResults(builder, widenedIntegerFunctions, sqlmodel.TypeCategoryInteger, builder.Bigint())
+	retypeResults(builder, floatExtractFunctions, sqlmodel.TypeCategoryDecimal, builder.Float8())
 }
 
-// registerRetypedFunctions registers the functions retypedFunctions names as CockroachDB
-// 25.1 has them: the SHA digests take strings or bytes, any number of them, and return
-// the digest as hexadecimal text where PostgreSQL returns bytea; num_nulls and
-// num_nonnulls count into an INT8; and pg_sleep returns a boolean rather than void.
+// registerVariadicValueFunctions registers the SHA digests and the NULL counters as
+// CockroachDB 26.4 has them. Each takes one or more values of any type, the digests
+// return hexadecimal text where PostgreSQL returns bytea, and num_nulls and num_nonnulls
+// count into an INT8.
 //
 // Takes builder (*postgres.FunctionCatalogueBuilder) which receives the signatures.
-func registerRetypedFunctions(builder *postgres.FunctionCatalogueBuilder) {
-	value := builder.Args(postgres.Arg{Name: functionValueArgument, Type: builder.Any()})
-	for _, name := range []string{"sha224", "sha256", "sha384", "sha512"} {
+func registerVariadicValueFunctions(builder *postgres.FunctionCatalogueBuilder) {
+	value := builder.Args(postgres.Arg{Name: "value", Type: builder.Any()})
+	for _, name := range []string{"sha1", "sha224", "sha256", "sha384", "sha512"} {
 		digest := builder.NullOnNull(name, value, builder.Text())
 		digest.IsVariadic = true
 		digest.MinArguments = 1
@@ -294,27 +427,74 @@ func registerRetypedFunctions(builder *postgres.FunctionCatalogueBuilder) {
 		counted.IsVariadic = true
 		counted.MinArguments = 1
 	}
-	builder.NullOnNull("pg_sleep", builder.Args(postgres.Arg{Name: "seconds", Type: builder.Float8()}), builder.Boolean())
-	registerRetypedMathematicalFunctions(builder)
 }
 
-// registerRetypedMathematicalFunctions registers abs, mod, power, pow, sign and cbrt as
-// CockroachDB computes them, in INT8, FLOAT8 or DECIMAL. FLOAT8 comes first, as in
-// PostgreSQL's catalogue, so a placeholder argument reads as one.
+// registerConditionalNumericFunctions selects overloads by the configured type
+// categories.
 //
 // Takes builder (*postgres.FunctionCatalogueBuilder) which receives the signatures.
-func registerRetypedMathematicalFunctions(builder *postgres.FunctionCatalogueBuilder) {
+func registerConditionalNumericFunctions(builder *postgres.FunctionCatalogueBuilder) {
 	numbers := []sqlmodel.SQLType{builder.Float8(), builder.Bigint(), builder.Numeric()}
 	for index := range numbers {
 		number := &numbers[index]
-		for _, name := range []string{"abs", "sign"} {
-			builder.NullOnNull(name, builder.Args(postgres.Arg{Name: "x", Type: *number}), *number)
-		}
-		for _, name := range []string{"mod", "power", "pow"} {
-			builder.NullOnNull(name, builder.Args(postgres.Arg{Name: "x", Type: *number}, postgres.Arg{Name: "y", Type: *number}), *number)
-		}
 		if number.Category != sqlmodel.TypeCategoryInteger {
 			builder.NullOnNull("cbrt", builder.Args(postgres.Arg{Name: "x", Type: *number}), *number)
+		}
+		if number.Category != sqlmodel.TypeCategoryFloat {
+			for _, name := range []string{"gcd", "lcm"} {
+				builder.NullOnNull(name, builder.Args(postgres.Arg{Name: "a", Type: *number}, postgres.Arg{Name: "b", Type: *number}), *number)
+			}
+		}
+	}
+}
+
+// statisticalAggregates names the aggregates of two numbers, which CockroachDB takes over
+// any pairing of INT8, DECIMAL and FLOAT8 where PostgreSQL reads both as FLOAT8.
+var statisticalAggregates = []string{
+	"corr", "covar_pop", "covar_samp", "regr_avgx", "regr_avgy", "regr_count", "regr_intercept",
+	"regr_r2", "regr_slope", "regr_sxx", "regr_sxy", "regr_syy",
+}
+
+// registerStatisticalAggregates registers statistical aggregates for INT8, DECIMAL and
+// FLOAT8 pairs.
+//
+// The PostgreSQL catalogue supplies the FLOAT8-only overloads. regr_count returns INT8
+// and the remaining aggregates return FLOAT8.
+//
+// Takes builder (*postgres.FunctionCatalogueBuilder) which receives the signatures.
+func registerStatisticalAggregates(builder *postgres.FunctionCatalogueBuilder) {
+	numbers := []sqlmodel.SQLType{builder.Bigint(), builder.Numeric(), builder.Float8()}
+	for _, name := range statisticalAggregates {
+		register, result := builder.CalledOnNull, builder.Float8()
+		if name == "regr_count" {
+			register, result = builder.NeverNull, builder.Bigint()
+		}
+		for y := range numbers {
+			for x := range numbers {
+				if numbers[y].EngineName == engineNameFloat8 && numbers[x].EngineName == engineNameFloat8 {
+					continue
+				}
+				arguments := builder.Args(postgres.Arg{Name: "y", Type: numbers[y]}, postgres.Arg{Name: "x", Type: numbers[x]})
+				register(name, arguments, result).IsAggregate = true
+			}
+		}
+	}
+}
+
+// retypeResults gives the built-in functions of some names, where they return a value of
+// a category, the type CockroachDB 26.4 returns in its place.
+//
+// Takes builder (*postgres.FunctionCatalogueBuilder) which holds the signatures.
+// Takes names ([]string) which name the functions.
+// Takes category (sqlmodel.SQLTypeCategory) which is the category of the results to
+// change.
+// Takes returnType (sqlmodel.SQLType) which is the type CockroachDB returns.
+func retypeResults(builder *postgres.FunctionCatalogueBuilder, names []string, category sqlmodel.SQLTypeCategory, returnType sqlmodel.SQLType) {
+	for _, name := range names {
+		for _, signature := range builder.Catalogue.Functions[name] {
+			if signature.ReturnType.Category == category && signature.ReturnTypeFromArgument == 0 {
+				signature.ReturnType = returnType
+			}
 		}
 	}
 }
@@ -334,40 +514,6 @@ func widenRealAcrossCategories(left, right sqlmodel.SQLType) *sqlmodel.SQLType {
 	}
 	widened := sqlmodel.NewFloatType(engineNameFloat8, widthFloat8)
 	return &widened
-}
-
-// registerIdentifierFunctions registers CockroachDB's identifier generators and
-// converters, gen_random_ulid, unordered_unique_rowid, uuid_v4, uuid_generate_v4,
-// ulid_to_uuid and uuid_to_ulid, and follower_read_timestamp, the time a follower read
-// can use.
-//
-// Takes builder (*postgres.FunctionCatalogueBuilder) which receives the signatures.
-func registerIdentifierFunctions(builder *postgres.FunctionCatalogueBuilder) {
-	builder.NeverNull("gen_random_ulid", nil, builder.UUID())
-	builder.NeverNull("unordered_unique_rowid", nil, builder.Bigint())
-	builder.NeverNull("uuid_v4", nil, builder.Bytea())
-	builder.NeverNull("uuid_generate_v4", nil, builder.UUID())
-	builder.NeverNull("follower_read_timestamp", nil, builder.Timestamptz())
-	builder.NullOnNull("ulid_to_uuid", builder.Args(postgres.Arg{Name: functionValueArgument, Type: builder.Text()}), builder.UUID())
-	builder.NullOnNull("uuid_to_ulid", builder.Args(postgres.Arg{Name: functionValueArgument, Type: builder.UUID()}), builder.Text())
-}
-
-// registerFuzzyMatchingFunctions registers CockroachDB's fuzzy string matching functions:
-// levenshtein, with or without the insertion, deletion and substitution costs, soundex,
-// metaphone and difference.
-//
-// Takes builder (*postgres.FunctionCatalogueBuilder) which receives the signatures.
-func registerFuzzyMatchingFunctions(builder *postgres.FunctionCatalogueBuilder) {
-	source := postgres.Arg{Name: "source", Type: builder.Text()}
-	target := postgres.Arg{Name: "target", Type: builder.Text()}
-	builder.NullOnNull("levenshtein", builder.Args(source, target), builder.Bigint())
-	builder.NullOnNull("levenshtein", builder.Args(source, target,
-		postgres.Arg{Name: "ins_cost", Type: builder.Bigint()},
-		postgres.Arg{Name: "del_cost", Type: builder.Bigint()},
-		postgres.Arg{Name: "sub_cost", Type: builder.Bigint()}), builder.Bigint())
-	builder.NullOnNull("soundex", builder.Args(source), builder.Text())
-	builder.NullOnNull("metaphone", builder.Args(source, postgres.Arg{Name: "max_output_length", Type: builder.Bigint()}), builder.Text())
-	builder.NullOnNull("difference", builder.Args(source, target), builder.Bigint())
 }
 
 // isDeclared reports whether a CREATE TABLE declares a column of a name.

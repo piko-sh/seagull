@@ -1,5 +1,5 @@
 {
-  "description": "Override contract: column overrides to defined types over basic kinds (Label string, Count int64, Ratio float64, Flag bool, Blob []byte) and json.RawMessage on a text column, nullable columns read and written as pointers; seeded rows are read back and found by each value as a parameter, and rows written by exec and batch are found and listed. Reads go through sglScanOverride, and a text parameter whose Go type an override chose binds through sglDriverText, its bytes as text.",
+  "description": "Override contract: column overrides to defined types over basic kinds (Label string, Count int64, Ratio float64, Flag bool, Blob []byte) and json.RawMessage on a text column, nullable columns read and written as pointers; seeded rows are read back and found by each value as a parameter, and rows written by exec and batch are found and listed. Reads go through sglScanOverride, and a text parameter whose Go type an override chose binds through sglDriverText, its bytes as text, as does each element of a kind: slice list of json.RawMessage; slices of the string and []byte kinds find their rows too.",
   "typeOverrides": [
     {"SQLTypeName": "", "Column": "probes.label", "GoPackage": "case_runner/kinds", "GoName": "Label"},
     {"SQLTypeName": "", "Column": "probes.amount", "GoPackage": "case_runner/kinds", "GoName": "Count"},

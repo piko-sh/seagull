@@ -1,0 +1,22 @@
+{
+  "shifted": [
+    {
+      "added_day": "2024-02-01T00:00:00Z",
+      "added_hour": "11:00:00",
+      "added_time": "2024-01-31T20:00:00Z",
+      "id": 1,
+      "minus_interval": "2024-01-31T10:00:01Z",
+      "plus_interval": "2024-02-01T00:00:00Z",
+      "stamped_second": "2024-01-31T10:00:01Z"
+    },
+    {
+      "added_day": null,
+      "added_hour": null,
+      "added_time": null,
+      "id": 2,
+      "minus_interval": null,
+      "plus_interval": null,
+      "stamped_second": null
+    }
+  ]
+}

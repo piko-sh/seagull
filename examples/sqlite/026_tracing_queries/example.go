@@ -31,14 +31,14 @@ import (
 // connection it wraps. A real tracer would start a span or record a metric under the same
 // name.
 type tracer struct {
-	// inner is the connection the queries run on: a *sql.DB, or a *sql.Tx once WrapDBTX has
-	// wrapped one.
+	// inner is the connection the queries run on, either a *sql.DB or, once WrapDBTX has
+	// wrapped one, a *sql.Tx.
 	inner store.DBTX
 
 	// output receives a line per query.
 	output io.Writer
 
-	// scope labels each line with where the query ran: db or tx.
+	// scope labels each line with where the query ran, either db or tx.
 	scope string
 }
 

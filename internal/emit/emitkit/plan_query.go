@@ -94,9 +94,6 @@ type queryPlanner struct {
 	// query is the query being planned.
 	query *sqlmodel.AnalysedQuery
 
-	// reserved holds the names to avoid and the scopes to claim in.
-	reserved reservedNames
-
 	// packageLevel is the scope the query's package-level names are claimed in.
 	packageLevel *nameScope
 
@@ -118,12 +115,12 @@ type queryPlanner struct {
 	naming emit.QueryNaming
 }
 
-// planPackageLevel claims the query's package-level names in order: constants and
+// planPackageLevel claims the query's package-level names in order, with constants and
 // variables first, clear of the names a method body declares, then types.
 func (p *queryPlanner) planPackageLevel() {
-	camel := p.style.constantBase(p.query.Name, "")
+	camel := goast.LowerCamelCaseSuffixed(p.query.Name, "")
 	method := p.naming.Method
-	p.naming.SQLConstant = p.claimValue(p.style.constantBase(p.query.Name, p.style.SQLConstantSuffix))
+	p.naming.SQLConstant = p.claimValue(goast.LowerCamelCaseSuffixed(p.query.Name, p.style.SQLConstantSuffix))
 	if countsRows(p.query) {
 		p.naming.CountConstant = p.claimValue(camel + suffixCountConstant)
 	}
@@ -209,9 +206,9 @@ func (p *queryPlanner) planParameterFields() {
 	}
 }
 
-// planColumnFields names the field each output column is read into: the Row fields of the
-// columns of no embed, in order, then the Row field of each embed, then each embed's
-// fields within its own struct.
+// planColumnFields names the field each output column is read into. It names the Row
+// fields of the columns of no embed, in order, then the Row field of each embed, then
+// each embed's fields within its own struct.
 func (p *queryPlanner) planColumnFields() {
 	if p.naming.Row == "" {
 		return
@@ -236,7 +233,7 @@ func (p *queryPlanner) planColumnFields() {
 // column locals, which avoid every name the method body declares or refers to.
 func (p *queryPlanner) planLocals() {
 	body := p.locals
-	for _, name := range slices.Concat(p.reserved.Imports, p.own) {
+	for _, name := range p.own {
 		body.take(name)
 	}
 	if inlinesParameter(p.query) {
@@ -268,12 +265,12 @@ func MethodName(name string) (string, error) {
 	return exportedQueryName(name)
 }
 
-// planQuery plans the names of one query: its method, constants, types, fields and
-// locals, claimed against the reserved names and the package scope.
+// planQuery plans the names of one query's method, constants, types, fields and locals,
+// claimed against the reserved names and the package scope.
 //
 // The method uses exportedQueryName to convert the query's name, claimed among the
-// Queries methods. The package-level names follow, claimed in the package scope in this
-// order: the SQL constant (the name in lower camel case and the style's suffix), the
+// Queries methods. The package-level names follow, claimed in the package scope. In order
+// they are the SQL constant (the name in lower camel case and the style's suffix), the
 // count constant, the allowed-columns variable, the Params and Row structs, the embed
 // structs, the builder, and the sortable column type and its constants. Then come the
 // fields, unique within their struct, and last the argument a lone parameter is passed as
@@ -306,7 +303,6 @@ func planQuery(query *sqlmodel.AnalysedQuery, reserved reservedNames, style Name
 	locals.take(reserved.Receiver)
 	planner := &queryPlanner{
 		query:        query,
-		reserved:     reserved,
 		packageLevel: packageLevel,
 		locals:       locals,
 		naming:       emit.QueryNaming{},
@@ -323,10 +319,12 @@ func planQuery(query *sqlmodel.AnalysedQuery, reserved reservedNames, style Name
 	return planner.naming, nil
 }
 
-// exportedQueryName returns the name of the method that runs a query: a snake_case name
-// in PascalCase, with the words joined and common initialisms in their usual form, so
-// get_user_by_id gives GetUserByID, and any other name with its first letter upper-cased,
-// so getUser gives GetUser and GetUserByID stays as it is.
+// exportedQueryName returns the name of the method that runs a query.
+//
+// A snake_case name is written in PascalCase, with the words joined and common
+// initialisms in their usual form, so get_user_by_id gives GetUserByID. Any other name
+// has its first letter upper-cased, so getUser gives GetUser and GetUserByID stays as it
+// is.
 //
 // Takes name (string) which is the query's name.
 //
@@ -368,8 +366,9 @@ func nonEmpty(name, fallback string) string {
 }
 
 // inlinesParameter reports whether a query's method takes its one parameter as an
-// argument of its own rather than in a Params struct: a lone parameter that is no slice,
-// of a query that is neither a batch or copyfrom nor an optional or sortable one.
+// argument of its own rather than in a Params struct. That holds for a lone parameter
+// that is no slice, of a query that is neither a batch or copyfrom nor an optional or
+// sortable one.
 //
 // Takes query (*sqlmodel.AnalysedQuery) which is the query.
 //
@@ -397,8 +396,8 @@ func takesParamsStruct(query *sqlmodel.AnalysedQuery) bool {
 	return len(query.Parameters) > 0 && !inlinesParameter(query)
 }
 
-// needsRow reports whether a query reads its results into a Row struct: a query that
-// returns rows, a batch whose statement returns columns, or a runtime builder.
+// needsRow reports whether a query reads its results into a Row struct, as a query that
+// returns rows, a batch whose statement returns columns, or a runtime builder does.
 //
 // Takes query (*sqlmodel.AnalysedQuery) which is the query.
 //
@@ -477,7 +476,7 @@ func embedGroups(query *sqlmodel.AnalysedQuery) []string {
 	return groups
 }
 
-// embedGroupName returns the embed group an embedded column belongs to: its EmbedName, or
+// embedGroupName returns the embed group an embedded column belongs to, its EmbedName or
 // its EmbedTable when the name is empty.
 //
 // Takes column (*sqlmodel.OutputColumn) which is the embedded column.

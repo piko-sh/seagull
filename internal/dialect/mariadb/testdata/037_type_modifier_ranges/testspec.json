@@ -1,0 +1,7 @@
+{
+  "description": "MariaDB 12.3 takes a DECIMAL scale of up to 38 where MySQL stops at 30, in a column and in a conversion, and takes BIT(0) and YEAR(2), which MySQL refuses. A conversion to FLOAT takes no precision at all on MariaDB (error 1064), where MySQL takes FLOAT(p) and makes a DOUBLE past 24 bits.",
+  "expectedDiagnosticCount": 1,
+  "diagnostics": [
+    {"code": "Q010", "severity": "error", "filename": "readings.sql", "onLine": 8, "messageContains": "a conversion to FLOAT takes no precision"}
+  ]
+}

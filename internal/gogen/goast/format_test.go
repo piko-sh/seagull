@@ -29,7 +29,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"seagull.sh/seagull/internal/sqlmodel"
+	"seagull.sh/seagull/internal/gomodel"
 	"seagull.sh/seagull/internal/testkit/scaling"
 )
 
@@ -47,9 +47,9 @@ func TestFormatFileWithASTRendersPackageAndImportsWithoutHeader(t *testing.T) {
 	t.Parallel()
 
 	tracker := NewImportTracker()
-	declaration := typedVariable("Identifier", tracker.AddType(sqlmodel.GoType{Package: "github.com/google/uuid", Name: "UUID"}))
+	declaration := typedVariable("Identifier", tracker.AddType(gomodel.GoType{Package: "github.com/google/uuid", Name: "UUID"}))
 
-	output, err := FormatFileWithAST("models", tracker, []ast.Decl{declaration})
+	output, err := FormatFileWithAST("models", tracker, []ast.Decl{declaration}, false)
 
 	require.NoError(t, err)
 	text := string(output)
@@ -63,16 +63,40 @@ func TestFormatFileWithASTAliasesCollidingImports(t *testing.T) {
 	t.Parallel()
 
 	tracker := NewImportTracker()
-	first := typedVariable("First", tracker.AddType(sqlmodel.GoType{Package: "example.com/one/uuid", Name: "UUID"}))
-	second := typedVariable("Second", tracker.AddType(sqlmodel.GoType{Package: "example.com/two/uuid", Name: "UUID"}))
+	first := typedVariable("First", tracker.AddType(gomodel.GoType{Package: "example.com/one/uuid", Name: "UUID"}))
+	second := typedVariable("Second", tracker.AddType(gomodel.GoType{Package: "example.com/two/uuid", Name: "UUID"}))
 
-	output, err := FormatFileWithAST("models", tracker, []ast.Decl{first, second})
+	output, err := FormatFileWithAST("models", tracker, []ast.Decl{first, second}, false)
 
 	require.NoError(t, err)
 	text := string(output)
 	assert.Contains(t, text, `"example.com/one/uuid"`)
 	assert.Contains(t, text, `uuid2 "example.com/two/uuid"`)
 	assert.Contains(t, text, "var Second uuid2.UUID")
+}
+
+func TestFormatFileWithASTPartsDeclarationsOnlyWhenSpaced(t *testing.T) {
+	t.Parallel()
+
+	testCases := []struct {
+		name   string
+		want   string
+		spaced bool
+	}{
+		{name: "the printer's own spacing", spaced: false, want: "package models\n\nvar First int\nvar Second int\n"},
+		{name: "a blank line between every two", spaced: true, want: "package models\n\nvar First int\n\nvar Second int\n"},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			declarations := []ast.Decl{typedVariable("First", ast.NewIdent("int")), typedVariable("Second", ast.NewIdent("int"))}
+			output, err := FormatFileWithAST("models", NewImportTracker(), declarations, testCase.spaced)
+
+			require.NoError(t, err)
+			assert.Equal(t, testCase.want, string(output))
+		})
+	}
 }
 
 func TestImportTrackerAddImportIsIdempotent(t *testing.T) {
@@ -110,9 +134,9 @@ func TestFormatFileWithASTOmitsImportsTheDeclarationsDoNotUse(t *testing.T) {
 
 	tracker := NewImportTracker()
 	tracker.AddImport("database/sql")
-	declaration := typedVariable("Identifier", tracker.AddType(sqlmodel.GoType{Package: "github.com/google/uuid", Name: "UUID"}))
+	declaration := typedVariable("Identifier", tracker.AddType(gomodel.GoType{Package: "github.com/google/uuid", Name: "UUID"}))
 
-	output, err := FormatFileWithAST("models", tracker, []ast.Decl{declaration})
+	output, err := FormatFileWithAST("models", tracker, []ast.Decl{declaration}, false)
 
 	require.NoError(t, err)
 	text := string(output)
@@ -127,7 +151,7 @@ func TestFormatFileWithASTKeepsImportsReferencedByTheirPackageName(t *testing.T)
 	tracker.AddImport("github.com/ClickHouse/clickhouse-go/v2")
 	declaration := typedVariable("Named", &ast.SelectorExpr{X: ast.NewIdent("clickhouse"), Sel: ast.NewIdent("NamedValue")})
 
-	output, err := FormatFileWithAST("store", tracker, []ast.Decl{declaration})
+	output, err := FormatFileWithAST("store", tracker, []ast.Decl{declaration}, false)
 
 	require.NoError(t, err)
 	assert.Contains(t, string(output), `import "github.com/ClickHouse/clickhouse-go/v2"`)
@@ -139,7 +163,7 @@ func TestFormatSourceLeavesImportsAsGiven(t *testing.T) {
 	fileSet := token.NewFileSet()
 	file := &ast.File{Name: ast.NewIdent("store"), Decls: []ast.Decl{typedVariable("Count", ast.NewIdent("int"))}}
 
-	output, err := FormatSource(fileSet, file)
+	output, err := FormatSource(fileSet, file, false)
 
 	require.NoError(t, err)
 	assert.Equal(t, "package store\n\nvar Count int\n", string(output))
@@ -259,7 +283,7 @@ func TestFormatSourceReportsSourceThatDoesNotParse(t *testing.T) {
 	fileSet := token.NewFileSet()
 	file := &ast.File{Name: ast.NewIdent("store"), Decls: []ast.Decl{typedVariable("Count", ast.NewIdent("bad type"))}}
 
-	_, err := FormatSource(fileSet, file)
+	_, err := FormatSource(fileSet, file, false)
 
 	require.ErrorContains(t, err, "formatting Go AST: ")
 }
@@ -268,11 +292,11 @@ func TestFormatFileWithASTGroupsStandardLibraryImportsFirst(t *testing.T) {
 	t.Parallel()
 
 	tracker := NewImportTracker()
-	identifier := typedVariable("Identifier", tracker.AddType(sqlmodel.GoType{Package: "github.com/google/uuid", Name: "UUID"}))
-	moment := typedVariable("Moment", tracker.AddType(sqlmodel.GoType{Package: "time", Name: "Time"}))
-	nullable := typedVariable("Nullable", tracker.AddType(sqlmodel.GoType{Package: "database/sql", Name: "NullString"}))
+	identifier := typedVariable("Identifier", tracker.AddType(gomodel.GoType{Package: "github.com/google/uuid", Name: "UUID"}))
+	moment := typedVariable("Moment", tracker.AddType(gomodel.GoType{Package: "time", Name: "Time"}))
+	nullable := typedVariable("Nullable", tracker.AddType(gomodel.GoType{Package: "database/sql", Name: "NullString"}))
 
-	output, err := FormatFileWithAST("models", tracker, []ast.Decl{identifier, moment, nullable})
+	output, err := FormatFileWithAST("models", tracker, []ast.Decl{identifier, moment, nullable}, false)
 
 	require.NoError(t, err)
 	require.Equal(t, "package models\n\nimport (\n\t\"database/sql\"\n\t\"time\"\n\n\t\"github.com/google/uuid\"\n)\n\nvar Identifier uuid.UUID\nvar Moment time.Time\nvar Nullable sql.NullString\n", string(output))
@@ -289,7 +313,7 @@ func TestFormattingRefusesSourceLongerThanTheCeilingBeforeFormattingIt(t *testin
 		{
 			name: "written source",
 			format: func() ([]byte, error) {
-				return FormatText([]byte("package p\n\nconst c = \"" + oversized + "\"\n"))
+				return FormatText([]byte("package p\n\nconst c = \""+oversized+"\"\n"), false)
 			},
 		},
 		{
@@ -299,7 +323,7 @@ func TestFormattingRefusesSourceLongerThanTheCeilingBeforeFormattingIt(t *testin
 					Names:  []*ast.Ident{ast.NewIdent("c")},
 					Values: []ast.Expr{&ast.BasicLit{Kind: token.STRING, Value: "`" + oversized + "`"}},
 				}}}
-				return FormatFileWithAST("p", NewImportTracker(), []ast.Decl{declaration})
+				return FormatFileWithAST("p", NewImportTracker(), []ast.Decl{declaration}, false)
 			},
 		},
 	}

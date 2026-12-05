@@ -116,7 +116,7 @@ func TestDiagnosticsOutsideTheDiagnosticPackagesAreBuiltByItsConstructors(t *tes
 	t.Parallel()
 
 	root := filepath.Join("..", "..")
-	skipped := []string{".git", "bin", "cmd", "docs", "examples", "hack", "testdata", "tests"}
+	skipped := []string{"bin", "cmd", "docs", "examples", "hack", "testdata", "tests"}
 	owners := []string{filepath.Join("internal", "diag"), filepath.Join("internal", "diagbuild")}
 	for _, owner := range owners {
 		require.DirExists(t, filepath.Join(root, owner), "the diagnostic package %s has moved; update owners", owner)
@@ -132,7 +132,8 @@ func TestDiagnosticsOutsideTheDiagnosticPackagesAreBuiltByItsConstructors(t *tes
 			return err
 		}
 		if entry.IsDir() {
-			if slices.Contains(skipped, entry.Name()) || slices.Contains(owners, relative) {
+			hidden := path != root && strings.HasPrefix(entry.Name(), ".")
+			if hidden || slices.Contains(skipped, entry.Name()) || slices.Contains(owners, relative) {
 				return filepath.SkipDir
 			}
 			return nil

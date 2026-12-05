@@ -196,3 +196,25 @@ func TestVetAcceptsAForeignPrefixListedInTheConfiguration(t *testing.T) {
 	requireCode(t, project.Run("generate"), 0)
 	require.Contains(t, project.Read("internal/store/imported.sql.go"), "ListBios")
 }
+
+func TestVetShowsTheOwningFileWhenSQLBasenamesMatch(t *testing.T) {
+	t.Parallel()
+
+	project := clitest.NewProject(t)
+	project.Write("sgl.yaml", "version: 1\ndatabases:\n  - name: app\n    dialect: sqlite\n    migrations: schema\n    queries: sql/app\n")
+	project.Write("schema/0001_init.up.sql", "CREATE TABLE authors (id INTEGER);\nCREATE TABLE broken (id INTEGER,, name);\n")
+	project.Write("sql/app/0001_init.up.sql", "-- sgl.query(ListAuthors, many)\nSELECT typo FROM authors;\n")
+
+	project.Write("schema/extra/notes.sql", "-- skipped migration\n")
+	project.Write("sql/app/extra/notes.sql", "-- skipped query\n")
+
+	result := project.Run("vet")
+	requireCode(t, result, 1)
+	assert.Contains(t, result.Stdout, "schema/0001_init.up.sql:2:")
+	assert.Contains(t, result.Stdout, " 2 | CREATE TABLE broken (id INTEGER,, name);")
+	assert.Contains(t, result.Stdout, "sql/app/0001_init.up.sql:2:")
+	assert.Contains(t, result.Stdout, " 2 | SELECT typo FROM authors;")
+	assert.Contains(t, result.Stdout, "schema/extra/notes.sql:1:1: warning[Q048]")
+	assert.Contains(t, result.Stdout, " 1 | -- skipped migration")
+	assert.Contains(t, result.Stdout, "sql/app/extra:1:1: warning[Q077]")
+}

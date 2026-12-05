@@ -31,14 +31,14 @@ import (
 
 // run berths four boats and lists them twice. boats.status is an Enum8, and Seagull
 // declares a named Go type for it in models.go, named after the table and column that
-// hold it: store.BoatsStatus, with a constant for each label, such as
+// hold it. That type is store.BoatsStatus, with a constant for each label, such as
 // store.BoatsStatusMoored, and a Valid method. ListBoats returns Status as a
 // store.BoatsStatus. The status parameters are written {status:String}, so they are plain
 // strings, and the server converts the label to the Enum8.
 //
 // BoatsNotIn adds sgl.column(status, go_type: "…/internal/domain.Status"), so its rows
 // carry the harbour's own domain.Status type, with its constants and methods. The
-// override changes only that query's result rows: parameters stay string, so the example
+// override changes only that query's result rows. Parameters stay string, so the example
 // converts with string(domain.StatusInDock) on the way in. A types.overrides entry in
 // sgl.yaml would change every query's rows the same way.
 //

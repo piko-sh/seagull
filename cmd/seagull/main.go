@@ -33,7 +33,7 @@ import (
 	"seagull.sh/seagull/sdk/dialect/dialect_engine_sqlite"
 )
 
-// exit ends the process with a status code; tests stand in for it.
+// exit ends the process with a status code, and tests stand in for it.
 var exit = os.Exit
 
 // main runs the CLI as seagull with the stock drivers and exits with the returned status

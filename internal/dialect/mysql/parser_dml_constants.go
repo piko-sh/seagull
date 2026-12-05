@@ -93,7 +93,7 @@ func (p *parser) parseNumericPrefix() ast.Expression {
 // Returns bool which is false when the negation keeps its operand's typing.
 func (p *parser) negatedConstantType(inner ast.Expression, value *big.Int) (string, bool) {
 	literal, isLiteral := inner.(*ast.LiteralExpression)
-	foldedLiteral := isLiteral && p.foldNegatedLiterals && value.IsInt64() && value.BitLen() < constantIntegerBits
+	foldedLiteral := isLiteral && p.FoldNegatedLiterals && value.IsInt64() && value.BitLen() < constantIntegerBits
 	decimal := (value.Sign() < 0 || !value.IsInt64()) && !foldedLiteral
 	switch {
 	case !decimal && !isLiteral:
@@ -113,7 +113,7 @@ func (p *parser) negatedConstantType(inner ast.Expression, value *big.Int) (stri
 //
 // Returns ast.Expression which widens a value-dependent result to exact decimal.
 func (p *parser) parameterNegationResult(expression *ast.UnaryOpExpression) ast.Expression {
-	if p.foldNegatedLiterals {
+	if p.FoldNegatedLiterals {
 		if parameter, constant := p.parameterConstantInteger(expression.Operand, false, 0); parameter && constant {
 			return &ast.CastExpression{Inner: expression, TypeName: widenedNegationType}
 		}
@@ -313,7 +313,7 @@ func (p *parser) constantRoundedInteger(expression ast.Expression, unsigned bool
 	if value.BitLen() > constantIntegerBits {
 		return nil
 	}
-	if unsigned && p.foldNegatedLiterals && fraction.value.Sign() < 0 {
+	if unsigned && p.FoldNegatedLiterals && fraction.value.Sign() < 0 {
 		return new(big.Int)
 	}
 	return value

@@ -26,6 +26,7 @@ import (
 
 	"seagull.sh/seagull/internal/emit"
 	"seagull.sh/seagull/internal/gogen/goast"
+	"seagull.sh/seagull/internal/gomodel"
 	"seagull.sh/seagull/internal/sqlmodel"
 )
 
@@ -91,9 +92,9 @@ func newTypePlanner(catalogue *sqlmodel.Catalogue, named func(sqlmodel.SQLType) 
 	return &typePlanner{catalogue: catalogue, named: named, scope: scope, index: make(map[string]int), types: nil}
 }
 
-// planModels names the model of every non-partition table, by table name then schema: the
-// table's name in Pascal case, after its schema's when the schema is off the search path,
-// and the field of every column it does not hide.
+// planModels names the model of every non-partition table, by table name then schema. It
+// uses the table's name in Pascal case, after its schema's when the schema is off the
+// search path, and names the field of every column it does not hide.
 //
 // Returns []emit.ModelNaming which holds the models in declaration order.
 func (p *typePlanner) planModels() []emit.ModelNaming {
@@ -117,8 +118,8 @@ func (p *typePlanner) planModels() []emit.ModelNaming {
 	return models
 }
 
-// qualifiedTypeName returns the Go type name of a catalogue object: its name in Pascal
-// case, after its schema's when the schema is off the search path.
+// qualifiedTypeName returns the Go type name of a catalogue object, its name in Pascal
+// case after its schema's when the schema is off the search path.
 //
 // Takes schema (string) which is the object's schema.
 // Takes name (string) which is the object's name.
@@ -142,7 +143,8 @@ func (p *typePlanner) planCatalogueEnums() {
 	for _, schema := range p.catalogue.Schemas {
 		for _, enum := range schema.Enums {
 			if enum.Schema == "" {
-				enum = &sqlmodel.Enum{Name: enum.Name, Schema: schema.Name, Values: enum.Values, Comment: enum.Comment, Origin: enum.Origin}
+				enum = new(*enum)
+				enum.Schema = schema.Name
 			}
 			enums = append(enums, enum)
 		}
@@ -172,7 +174,7 @@ func (p *typePlanner) planModelTypes(models []emit.ModelNaming) {
 		table := tables[modelIndex]
 		for index := range table.Columns {
 			column := &table.Columns[index]
-			if column.Hidden || column.GoTypeOverride != nil {
+			if column.Hidden || column.Declaration != nil {
 				continue
 			}
 			p.visit(column.ValueType(), models[modelIndex].Type+models[modelIndex].Fields[index], 0)
@@ -196,14 +198,14 @@ func (p *typePlanner) planQueryTypes(queries []*sqlmodel.AnalysedQuery) {
 		}
 		for index := range query.Parameters {
 			parameter := &query.Parameters[index]
-			if parameter.GoTypeOverride != nil || parameter.IsPaginationBound() {
+			if parameter.Declaration != nil || parameter.IsPaginationBound() {
 				continue
 			}
 			p.visit(parameter.SQLType, method+goast.SnakeToPascalCase(parameter.Name), 0)
 		}
 		for index := range query.OutputColumns {
 			column := &query.OutputColumns[index]
-			if column.GoTypeOverride != nil {
+			if column.Declaration != nil {
 				continue
 			}
 			p.visit(column.SQLType, method+goast.SnakeToPascalCase(column.Name), 0)
@@ -212,8 +214,8 @@ func (p *typePlanner) planQueryTypes(queries []*sqlmodel.AnalysedQuery) {
 }
 
 // visit names a type the mapping names when no earlier owner did, then walks into its
-// parts: an array's element, a map's key and value, and a named struct's fields, each
-// owned by a name built from its parent's.
+// parts, such as an array's element, a map's key and value, and a named struct's fields,
+// each owned by a name built from its parent's.
 //
 // Takes sqlType (sqlmodel.SQLType) which is the type.
 // Takes owner (string) which is the name assigned when declaring the type here.
@@ -267,7 +269,7 @@ func (p *typePlanner) visitStruct(sqlType sqlmodel.SQLType, owner string, depth 
 
 // declare assigns names to a SQL type, its enum constants and its struct fields.
 //
-// Catalogue enums use qualified names; other types use their owner's name. Field and
+// Catalogue enums use qualified names, and other types use their owner's name. Field and
 // constant names are unique within their scopes.
 //
 // Takes sqlType (sqlmodel.SQLType) which is the enum or struct type.
@@ -329,9 +331,9 @@ func TypeNamer(request *emit.Request) func(sqlType sqlmodel.SQLType) (string, bo
 	}
 }
 
-// namedTypeKey returns the key a named type is found by: the schema and name of an enum
-// the catalogue declares, compared under the catalogue's identifier rules, the values of
-// an enum written inline, or the signature of a struct.
+// namedTypeKey returns the key a named type is found by. That is the schema and name of
+// an enum the catalogue declares, compared under the catalogue's identifier rules, the
+// values of an enum written inline, or the signature of a struct.
 //
 // Takes sqlType (*sqlmodel.SQLType) which is the enum or struct type.
 // Takes catalogue (*sqlmodel.Catalogue) which compares identifiers, or nil.
@@ -366,10 +368,10 @@ func typeKeyAt(sqlType *sqlmodel.SQLType, catalogue *sqlmodel.Catalogue, depth i
 	return builder.String()
 }
 
-// writeSignature writes a type's structural signature: every attribute the Go type it
-// maps to may depend on, and the signatures of its parts, recursively. The nullability of
-// the type itself is left out at the top, where it decides only whether a pointer is
-// used.
+// writeSignature writes a type's structural signature, which holds every attribute the Go
+// type it maps to may depend on, and the signatures of its parts, recursively. The
+// nullability of the type itself is left out at the top, where it decides only whether a
+// pointer is used.
 //
 // Takes builder (*strings.Builder) which receives the signature.
 // Takes sqlType (*sqlmodel.SQLType) which is the type.
@@ -424,7 +426,7 @@ func writeQuoted(builder *strings.Builder, values []string) {
 }
 
 // catalogueTables returns every table of a catalogue that generated code models, by name
-// then schema: every table but a partition, which its parent's model stands for.
+// then schema. That is every table but a partition, which its parent's model stands for.
 //
 // Takes catalogue (*sqlmodel.Catalogue) which holds the schema, or nil.
 //
@@ -448,8 +450,8 @@ func catalogueTables(catalogue *sqlmodel.Catalogue) []*sqlmodel.Table {
 }
 
 // declarationOrder returns the positions of tables in the order the migrations declare
-// them: by migration file, then by statement within the file, keeping the order the
-// tables are given in for tables of one statement or of no migration.
+// them. That is by migration file, then by statement within the file, keeping the order
+// the tables are given in for tables of one statement or of no migration.
 //
 // Takes tables ([]*sqlmodel.Table) which are the tables.
 //
@@ -466,4 +468,48 @@ func declarationOrder(tables []*sqlmodel.Table) []int {
 		)
 	})
 	return order
+}
+
+// NamedStructFields resolves the fields used by both a declared Go struct and its reader.
+//
+// Takes named (*emit.NamedType) which describes the declared struct.
+// Takes types (gomodel.GoTypeResolver) which resolves SQL types to Go types.
+// Takes style (*emit.Style) which controls the generated field names and tags.
+//
+// Returns []gomodel.GoField which lists the resolved fields in declaration order.
+func NamedStructFields(named *emit.NamedType, types gomodel.GoTypeResolver, style *emit.Style) []gomodel.GoField {
+	structFields := named.SQLType.StructFields
+	names := make([]string, len(structFields))
+	for i := range structFields {
+		names[i] = structFields[i].Name
+	}
+	tags := FieldTags(style, names, nil)
+	fields := make([]gomodel.GoField, len(structFields))
+	for i := range structFields {
+		field := &structFields[i]
+		goType := gomodel.NullAsPointer(goast.ResolveGoType(field.SQLType, field.SQLType.Nullable, types))
+		fields[i] = gomodel.GoField{Name: named.Fields[i], Type: goType, Tag: TagForType(tags[i], goType)}
+	}
+	return fields
+}
+
+// PackageStructFields indexes the Go fields of the structs that the package declares.
+// External overrides have no entry and retain their own driver conversion protocol.
+//
+// Takes request (*emit.Request) which supplies the naming plan, mappings and style.
+//
+// Returns map[string][]gomodel.GoField which maps the declared name to its ordered
+// fields.
+func PackageStructFields(request *emit.Request) map[string][]gomodel.GoField {
+	var fields map[string][]gomodel.GoField
+	for i := range request.Naming.Types {
+		named := &request.Naming.Types[i]
+		if named.SQLType.Category == sqlmodel.TypeCategoryStruct {
+			if fields == nil {
+				fields = make(map[string][]gomodel.GoField)
+			}
+			fields[named.Name] = NamedStructFields(named, request.Types, &request.Style)
+		}
+	}
+	return fields
 }

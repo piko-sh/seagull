@@ -20,14 +20,21 @@ package session
 
 import (
 	"fmt"
-	"io/fs"
+	"path"
+	"testing/fstest"
 
 	"seagull.sh/seagull"
 	"seagull.sh/seagull/cmd/internal/assemble"
 	"seagull.sh/seagull/sdk/observe"
+	"seagull.sh/seagull/sdk/schema/schema_source_files"
 )
 
-// generator is one database ready for generation: its generator and the input it reads.
+// schemaRoot qualifies declared SQL paths so a query with the same basename receives its
+// own source location. Request filenames cannot contain a colon.
+const schemaRoot = "project:"
+
+// generator is one database ready for generation, with its generator and the input it
+// reads.
 type generator struct {
 	// generator generates, vets and catalogues the database's SQL.
 	generator *seagull.Generator
@@ -38,16 +45,16 @@ type generator struct {
 
 // newGenerator builds the generator for the project's database with the assembly sgl
 // uses, adding the playground's stage observer and limits. The generator logs through the
-// logger its run's context carries; the only record it writes at warning level or above
-// is the stack of a panic it recovered.
+// logger its run's context carries, and the only record it writes at warning level or
+// above is the stack of a panic it recovered.
 //
 // Takes resolved (*project) which holds the configuration.
-// Takes filesystem (fs.FS) which holds the project's files.
+// Takes filesystem (fstest.MapFS) which holds the project's files.
 // Takes observer (observe.ObserverPort) which receives the generator's stage spans.
 //
 // Returns *generator which is ready to run.
 // Returns error when the dialect, driver, preset, overrides or limits cannot be used.
-func newGenerator(resolved *project, filesystem fs.FS, observer observe.ObserverPort) (*generator, error) {
+func newGenerator(resolved *project, filesystem fstest.MapFS, observer observe.ObserverPort) (*generator, error) {
 	database := resolved.database
 	options, built, err := assemble.Options(resolved.loaded, database, assemble.Factories{Dialects: nil, Emitters: nil})
 	if err != nil {
@@ -59,6 +66,16 @@ func newGenerator(resolved *project, filesystem fs.FS, observer observe.Observer
 		seagull.WithMaxFileBytes(MaxFileBytes),
 		seagull.WithMaxQueries(maxQueries),
 	)
+	if database.SchemaPath != "" {
+		declared := make(fstest.MapFS, len(filesystem))
+		for name, file := range filesystem {
+			if file.Mode.IsRegular() {
+				declared[path.Join(schemaRoot, name)] = file
+			}
+		}
+		source := schema_source_files.New(declared, path.Join(schemaRoot, database.SchemaPath), built)
+		options = append(options, seagull.WithSchemaSource(source), seagull.WithRuntimeTables())
+	}
 	if resolved.skipFailingQueries {
 		options = append(options, seagull.WithSkipFailingQueries())
 	}
@@ -69,12 +86,14 @@ func newGenerator(resolved *project, filesystem fs.FS, observer observe.Observer
 	return &generator{
 		generator: created,
 		input: seagull.Input{
-			Migrations:   filesystem,
-			Queries:      filesystem,
-			Package:      database.Go.Package,
-			MigrationDir: resolved.migrations,
-			QueryDir:     resolved.queries,
-			PackagePath:  "",
+			AnalysisInput: seagull.AnalysisInput{
+				Migrations:   filesystem,
+				Queries:      filesystem,
+				MigrationDir: resolved.migrations,
+				QueryDir:     resolved.queries,
+			},
+			Package:     database.Go.Package,
+			PackagePath: "",
 		},
 	}, nil
 }

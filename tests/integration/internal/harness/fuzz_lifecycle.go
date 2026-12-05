@@ -24,6 +24,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"sync"
 	"testing"
 	"testing/fstest"
 	"time"
@@ -31,6 +32,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"seagull.sh/seagull/internal/testkit/fuzzcase"
+	"seagull.sh/seagull/internal/testkit/fuzzmodels"
 	"seagull.sh/seagull/sdk/migrate"
 )
 
@@ -186,15 +188,9 @@ func (run *lifecycleRun) tableRows(ctx context.Context, table string) ([]int64, 
 func FuzzMigrationLifecycle(f *testing.F, suite NativeFuzzSuite) {
 	f.Helper()
 	require.NotNil(f, suite.OpenNative, "incomplete migration lifecycle suite")
-	for _, seed := range fuzzcase.LifecycleSeeds() {
-		f.Add(seed)
-	}
-	f.Fuzz(func(t *testing.T, data []byte) {
-		model, ok := fuzzcase.DecodeLifecycle(suite.Engine, data)
-		if !ok {
-			t.Skip("unsupported migration lifecycle envelope")
-		}
-		runLifecycle(t, suite, &model)
+	var metadata sync.Once
+	fuzzmodels.RunFuzz(f, suite.Engine, fuzzmodels.Lifecycle, func(t *testing.T, _ []byte, model fuzzcase.LifecycleCase) {
+		runLifecycle(t, suite, &model, &metadata)
 	})
 }
 
@@ -204,15 +200,17 @@ func FuzzMigrationLifecycle(f *testing.F, suite NativeFuzzSuite) {
 // Takes t (*testing.T) which reports differences from the model.
 // Takes suite (NativeFuzzSuite) which supplies the isolated connection.
 // Takes model (*fuzzcase.LifecycleCase) which holds the history and its expectations.
+// Takes metadata (*sync.Once) which records the engine version once.
 //
 // Panics in the watchdog callback if the history ignores cancellation.
-func runLifecycle(t *testing.T, suite NativeFuzzSuite, model *fuzzcase.LifecycleCase) {
+func runLifecycle(t *testing.T, suite NativeFuzzSuite, model *fuzzcase.LifecycleCase, metadata *sync.Once) {
 	t.Helper()
-	ctx, cancel := context.WithTimeoutCause(t.Context(), scaled(executionInputDeadline), errFuzzInputDeadline)
+	ctx, cancel := withBudget(t.Context(), BudgetExecution, errFuzzInputDeadline)
 	defer cancel()
-	watchdog := time.AfterFunc(scaled(executionWatchdogDeadline), func() { panic("migration lifecycle ignored cancellation: " + t.Name()) })
+	watchdog := time.AfterFunc(watchdog(BudgetExecution), func() { panic("migration lifecycle ignored cancellation: " + t.Name()) })
 	defer watchdog.Stop()
 	database, _ := suite.OpenNative(t)
+	metadata.Do(func() { writeFuzzEngineMetadata(ctx, t, database, suite.Engine) })
 	run := lifecycleRun{database: database, backend: executionBackend(suite.Engine), model: model, state: model.InitialState()}
 	for index, step := range model.Steps {
 		run.apply(ctx, t, index, step)

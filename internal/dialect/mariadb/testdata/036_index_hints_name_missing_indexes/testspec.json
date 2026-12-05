@@ -1,0 +1,12 @@
+{
+  "description": "A USE, FORCE or IGNORE INDEX hint naming an index the table does not have is a Q076 warning, as MariaDB 12.3 refuses the query with error 1176, in a SELECT, an UPDATE and a single-table DELETE, which MariaDB takes index hints in where MySQL does not. The names MariaDB gives unnamed keys, the indexes it creates for foreign keys and the indexes of UNIQUE constraints are found without regard to case, a foreign key's own name names no index, and a hint following a view or a common table expression, neither of which has indexes, is refused whatever it names, where MySQL ignores one following a common table expression.",
+  "expectedDiagnosticCount": 6,
+  "diagnostics": [
+    {"code": "Q076", "severity": "warning", "filename": "hinted.sql", "onLine": 5, "messageContains": "USE INDEX names index \"missing_index\""},
+    {"code": "Q076", "severity": "warning", "filename": "hinted.sql", "onLine": 8, "messageContains": "index \"keyed_ibfk_1\""},
+    {"code": "Q076", "severity": "warning", "filename": "hinted.sql", "onLine": 11, "messageContains": "follows view \"keyed_view\""},
+    {"code": "Q076", "severity": "warning", "filename": "hinted.sql", "onLine": 14, "messageContains": "FORCE INDEX names index \"missing_index\""},
+    {"code": "Q076", "severity": "warning", "filename": "hinted.sql", "onLine": 20, "messageContains": "IGNORE INDEX names index \"missing_index\""},
+    {"code": "Q076", "severity": "warning", "filename": "hinted.sql", "onLine": 23, "messageContains": "follows common table expression \"recent\""}
+  ]
+}

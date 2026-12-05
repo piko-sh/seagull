@@ -1,0 +1,35 @@
+[
+  {
+    "Code": "Q003",
+    "Column": 1,
+    "EndColumn": 29,
+    "EndLine": 2,
+    "Filename": "pontoons.sql",
+    "Line": 2,
+    "Message": "the engine no longer resolves this view: view pontoons reads berths, which a migration dropped",
+    "Origin": "query",
+    "Severity": "error",
+    "Subject": {
+      "Kind": "relation",
+      "Name": "pontoons",
+      "Reason": "invalid"
+    }
+  },
+  {
+    "Code": "Q001",
+    "Column": 8,
+    "EndColumn": 15,
+    "EndLine": 2,
+    "Filename": "pontoons.sql",
+    "Line": 2,
+    "Message": "unknown column \"pontoon\"",
+    "Origin": "query",
+    "Severity": "warning",
+    "Subject": {
+      "Kind": "column",
+      "Name": "pontoon",
+      "Reason": "unknown"
+    },
+    "Suggestion": "check the spelling, and check that a migration creates it"
+  }
+]

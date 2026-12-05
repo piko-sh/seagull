@@ -17,12 +17,12 @@
 // strip others of their rights and dignity.
 
 // Command 036_clickhouse_async_mutations applies its migrations to a ClickHouse database,
-// then runs the example in example.go: fishing licences are renewed and purged with ALTER
-// TABLE mutations declared asyncexec, and one is cancelled with a lightweight DELETE.
+// then runs the example in example.go. It renews and purges fishing licences with ALTER
+// TABLE mutations declared asyncexec, and cancels one with a lightweight DELETE.
 //
 // Run it with `go run .` against a local server, or `go run . -dsn <dsn>` to choose the
-// database; give it an empty one. The default DSN sets mutations_sync=2 so each mutation
-// has finished before the licences are listed; without it the second listing may still
+// database. Give it an empty one. The default DSN sets mutations_sync=2 so each mutation
+// has finished before the licences are listed. Without it the second listing may still
 // show the old rows.
 package main
 

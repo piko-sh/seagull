@@ -1,0 +1,4 @@
+{
+  "description": "LAST_VALUE takes its argument's type, as the MySQL spec line MariaDB replaces says. It was typed unknown after B8.4 moved MySQL's typing into the spec. Proving it non-null over a frame that includes the current row is the open H12 item in B9.0.",
+  "expectedDiagnosticCount": 0
+}

@@ -6,11 +6,25 @@
     "Name": "OrderConversions",
     "OutputColumns": [
       {
-        "GoTypeOverride": {
-          "Name": "HTML",
-          "Package": "html/template"
+        "Declaration": {
+          "Filename": "001_schema.up.sql",
+          "Span": {
+            "Column": 37,
+            "EndColumn": 57,
+            "EndLine": 1,
+            "Line": 1
+          },
+          "Target": "orders.code",
+          "Text": "html/template.HTML"
         },
         "Name": "same_code",
+        "Origin": {
+          "Column": "code",
+          "Table": {
+            "Name": "orders",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text",
@@ -22,6 +36,13 @@
       },
       {
         "Name": "longer_code",
+        "Origin": {
+          "Column": "code",
+          "Table": {
+            "Name": "orders",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text",
@@ -33,6 +54,13 @@
       },
       {
         "Name": "wider_price",
+        "Origin": {
+          "Column": "price",
+          "Table": {
+            "Name": "orders",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "decimal",
           "EngineName": "numeric",
@@ -54,13 +82,27 @@
     "Parameters": [
       {
         "Context": "cast",
-        "GoTypeOverride": {
-          "Name": "HTML",
-          "Package": "html/template"
+        "Declaration": {
+          "Filename": "001_schema.up.sql",
+          "Span": {
+            "Column": 37,
+            "EndColumn": 57,
+            "EndLine": 1,
+            "Line": 1
+          },
+          "Target": "orders.code",
+          "Text": "html/template.HTML"
         },
         "Kind": "none",
         "Name": "code",
         "Number": 1,
+        "Origin": {
+          "Column": "code",
+          "Table": {
+            "Name": "orders",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text",
@@ -94,6 +136,13 @@
         "Kind": "none",
         "Name": "id",
         "Number": 2,
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "orders",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "bigint",

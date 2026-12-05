@@ -27,6 +27,9 @@ import (
 	"testing/fstest"
 )
 
+// BundleVersion identifies the envelope format of a source bundle.
+const BundleVersion = 1
+
 // maxBundleBytes bounds encoded source bundles.
 const maxBundleBytes = 64 << 10
 
@@ -94,7 +97,7 @@ func DecodeBundle(data []byte) (Bundle, error) {
 	if err := json.Unmarshal(data, &bundle); err != nil {
 		return Bundle{}, fmt.Errorf("decoding bundle: %w", err)
 	}
-	if bundle.Version != Version {
+	if bundle.Version != BundleVersion {
 		return Bundle{}, fmt.Errorf("unsupported bundle version %d", bundle.Version)
 	}
 	seen := make(map[string]bool)

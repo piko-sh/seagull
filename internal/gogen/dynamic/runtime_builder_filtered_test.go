@@ -71,7 +71,7 @@ func TestRuntimeBuilderDeclaresTheFilteredFormOfAQueryWhoseConditionsFilterItsRe
 	require.Contains(t, source, "const numberItemsCountSQL = `SELECT COUNT(*) FROM ("+windowStatement+"$1) sub`")
 	require.Contains(t, source, "const numberItemsFilteredSQL = `SELECT * FROM ("+windowStatement+"$1 ORDER BY i.id) AS result_rows`")
 	require.Contains(t, source, "const numberItemsFilteredCountSQL = `SELECT COUNT(*) FROM ("+windowStatement+"$1 ORDER BY i.id) AS result_rows`")
-	require.Contains(t, source, "\torders\t\t[]string\n\tfilteredOrders\t[]string\n")
+	require.Contains(t, source, "\torders\t\tsglParts[sglOrdering]\n\tfilteredOrders\tsglParts[sglOrdering]\n")
 	require.Contains(t, source, "predicate, err := sglNewPredicate(column, operator, value, numberItemsFilteredColumns)")
 	require.Contains(t, source, `func (builder *NumberItemsBuilder) OrderBy(column string, direction string) *NumberItemsBuilder {
 	order, err := sglNewOrder(column, direction, numberItemsAllowedColumns, false)
@@ -88,8 +88,8 @@ func TestRuntimeBuilderDeclaresTheFilteredFormOfAQueryWhoseConditionsFilterItsRe
 		}
 		return builder
 	}
-	builder.orders = append(builder.orders, order)
-	builder.filteredOrders = append(builder.filteredOrders, filteredOrder)
+	builder.orders.add(order)
+	builder.filteredOrders.add(filteredOrder)
 	return builder
 }`)
 }
@@ -109,11 +109,14 @@ func TestRuntimeBuilderRunsTheFilteredFormOnceWhereAddedACondition(t *testing.T)
 	}
 	args := make([]any, 0, 1+sglPaginationCount(builder.limit, builder.offset))
 	args = append(args, builder.params)
-	pagination, args := sglPaginationInto(builder.limit, builder.offset, 2, args)
+	var query sglStatement
+	query.begin(numberItemsSQL, sglOrderSize(builder.orders)+sglPaginationSize(builder.limit, builder.offset))
+	query.order(90, 103, true, builder.orders)
+	args = query.paginate(103, builder.limit, builder.offset, 2, args)
 	if err := sglCheckBinds(len(args)); err != nil {
 		return "", nil, err
 	}
-	return sglSplice(numberItemsSQL, sglOrder(builder.orders, 90, 103, true), sglAt(pagination, 103)), args, nil
+	return query.String(), args, nil
 }`, renderDecl(t, built.buildQueryMethod()))
 	require.Equal(t, `func (builder *NumberItemsBuilder) buildFilteredQuery() (string, []any, error) {
 	if builder.pendingError != nil {
@@ -121,12 +124,15 @@ func TestRuntimeBuilderRunsTheFilteredFormOnceWhereAddedACondition(t *testing.T)
 	}
 	args := make([]any, 0, 1+sglFilterCount(builder.predicates)+sglPaginationCount(builder.limit, builder.offset))
 	args = append(args, builder.params)
-	filter, args := sglFilterInto(builder.predicates, 2, args)
-	pagination, args := sglPaginationInto(builder.limit, builder.offset, 2+sglFilterCount(builder.predicates), args)
+	var query sglStatement
+	query.begin(numberItemsFilteredSQL, sglFilterSize(builder.predicates, 2)+sglOrderSize(builder.filteredOrders)+sglPaginationSize(builder.limit, builder.offset))
+	args = query.whereClose(134, false, builder.predicates, 2, args)
+	query.order(134, 134, false, builder.filteredOrders)
+	args = query.paginate(134, builder.limit, builder.offset, 2+sglFilterCount(builder.predicates), args)
 	if err := sglCheckBinds(len(args)); err != nil {
 		return "", nil, err
 	}
-	return sglSplice(numberItemsFilteredSQL, sglWhereOpen(filter, 134, false), sglWhereClose(filter, 134, false), sglOrder(builder.filteredOrders, 134, 134, false), sglAt(pagination, 134)), args, nil
+	return query.String(), args, nil
 }`, renderDecl(t, built.buildFilteredQueryMethod()))
 	require.Equal(t, `func (builder *NumberItemsBuilder) buildCountQuery() (string, []any, error) {
 	if len(builder.predicates) > 0 {
@@ -140,10 +146,10 @@ func TestRuntimeBuilderRunsTheFilteredFormOnceWhereAddedACondition(t *testing.T)
 	if err := sglCheckBinds(len(args)); err != nil {
 		return "", nil, err
 	}
-	return sglSplice(numberItemsCountSQL), args, nil
+	return numberItemsCountSQL, args, nil
 }`, renderDecl(t, built.buildCountQueryMethod()))
 	require.Contains(t, renderDecl(t, built.buildFilteredCountQueryMethod()),
-		"return sglSplice(numberItemsFilteredCountSQL, sglWhereOpen(filter, 141, false), sglWhereClose(filter, 141, false)), args, nil")
+		"args = query.whereClose(141, false, builder.predicates, 2, args)")
 }
 
 func TestRuntimeBuilderWithoutAFilteredFormKeepsOneForm(t *testing.T) {
@@ -208,11 +214,14 @@ func TestRuntimeBuilderFiltersTheRowsOfAQueryWithItsOwnLimit(t *testing.T) {
 	}
 	args := make([]any, 0, 1+sglFilterCount(builder.predicates))
 	args = append(args, builder.params)
-	filter, args := sglFilterInto(builder.predicates, 2, args)
+	var query sglStatement
+	query.begin(topPlayersFilteredSQL, sglFilterSize(builder.predicates, 2)+sglOrderSize(builder.filteredOrders))
+	args = query.whereClose(107, false, builder.predicates, 2, args)
+	query.order(107, 107, false, builder.filteredOrders)
 	if err := sglCheckBinds(len(args)); err != nil {
 		return "", nil, err
 	}
-	return sglSplice(topPlayersFilteredSQL, sglWhereOpen(filter, 107, false), sglWhereClose(filter, 107, false), sglOrder(builder.filteredOrders, 107, 107, false)), args, nil
+	return query.String(), args, nil
 }`, renderDecl(t, built.buildFilteredQueryMethod()))
 	require.Contains(t, renderDecl(t, built.buildCountQueryMethod()), "if len(builder.predicates) > 0 {\n\t\treturn builder.buildFilteredCountQuery()\n\t}")
 }

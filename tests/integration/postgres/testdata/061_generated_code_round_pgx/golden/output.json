@@ -1,7 +1,7 @@
 {
   "books_with_authors": [
     {
-      "Authors": {
+      "authors": {
         "aliases": [
           "Mary",
           null
@@ -13,7 +13,7 @@
       "title": "The Murder at the Vicarage"
     },
     {
-      "Authors": {
+      "authors": {
         "aliases": [
           "Mary",
           null
@@ -27,7 +27,7 @@
   ],
   "books_with_authors_after_migration": [
     {
-      "Authors": {
+      "authors": {
         "aliases": [
           "Mary",
           null
@@ -39,7 +39,7 @@
       "title": "The Murder at the Vicarage"
     },
     {
-      "Authors": {
+      "authors": {
         "aliases": [
           "Mary",
           null

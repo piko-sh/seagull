@@ -18,7 +18,11 @@
 
 package fuzzcase
 
-import "slices"
+import (
+	"slices"
+
+	"seagull.sh/seagull/internal/testkit/engineprofile"
+)
 
 // familyFeaturePrefix identifies fixed query families in audit reports.
 const familyFeaturePrefix = "family/"
@@ -49,27 +53,28 @@ type engineCapabilities struct {
 
 // capabilities is the fixed engine capability table for structured inputs.
 var capabilities = map[string]engineCapabilities{
-	enginePostgres:   {locking: true, writes: true, expansion: true, qualify: false, settings: false},
-	engineSQLite:     {locking: false, writes: true, expansion: false, qualify: false, settings: false},
-	engineMySQL:      {locking: true, writes: true, expansion: false, qualify: false, settings: false},
-	engineMariaDB:    {locking: true, writes: true, expansion: false, qualify: false, settings: false},
-	engineDuckDB:     {locking: false, writes: true, expansion: true, qualify: true, settings: false},
-	engineClickHouse: {locking: false, writes: false, expansion: true, qualify: true, settings: true},
-	engineCockroach:  {locking: true, writes: true, expansion: false, qualify: false, settings: false},
-	engineTimescale:  {locking: true, writes: true, expansion: true, qualify: false, settings: false},
+	engineprofile.Postgres:    {locking: true, writes: true, expansion: true, qualify: false, settings: false},
+	engineprofile.SQLite:      {locking: false, writes: true, expansion: false, qualify: false, settings: false},
+	engineprofile.MySQL:       {locking: true, writes: true, expansion: false, qualify: false, settings: false},
+	engineprofile.MariaDB:     {locking: true, writes: true, expansion: false, qualify: false, settings: false},
+	engineprofile.DuckDB:      {locking: false, writes: true, expansion: true, qualify: true, settings: false},
+	engineprofile.ClickHouse:  {locking: false, writes: false, expansion: true, qualify: true, settings: true},
+	engineprofile.CockroachDB: {locking: true, writes: true, expansion: false, qualify: false, settings: false},
+	engineprofile.TimescaleDB: {locking: true, writes: true, expansion: true, qualify: false, settings: false},
 }
 
-// shapeFeatures names each permanently assigned version one shape.
+// shapeFeatures names the query families over the two integer tables in shape order.
 var shapeFeatures = [...]string{
 	"select", "boolean", "distinct", "grouping", "aggregate", "left-join", "inner-join", "window", "compound", "cte",
 	"correlated", "in-list", "case", "star", "insert", "update", "delete", "having", "derived", "set-returning",
 	"qualify", "settings", "coalesce", "not-in-list",
 }
 
-// grammarSources names the version two relation operations, indexed by shape.
-var grammarSources = [...]string{"table", "left-join", "inner-join", "cte", "derived"}
+// grammarSources names the grammar's relation operations, indexed by shape.
+var grammarSources = [grammarSourceCount]string{sourceTable: "table", sourceLeftJoin: "left-join", sourceInnerJoin: "inner-join",
+	sourceCTE: "cte", sourceDerived: "derived"}
 
-// grammarModifiers names the version two row-shaping flags.
+// grammarModifiers names the grammar's row-shaping flags.
 var grammarModifiers = []struct {
 	// feature names the modifier in audit reports.
 	feature string
@@ -90,14 +95,15 @@ var expressionFeatures = []string{
 //
 // Returns []string which names the features exercised by this input.
 func (m Model) Features() []string {
-	if m.at(0) == valueVersion {
-		return []string{familyFeaturePrefix + valueFeatures[m.Shape-valueShapeStart]}
-	}
-	if m.at(0) == extendedVersion {
-		return []string{familyFeaturePrefix + extendedFeatures[m.Shape-extendedShapeStart]}
-	}
 	if m.at(0) == Version {
-		return []string{familyFeaturePrefix + shapeFeatures[m.Shape]}
+		switch {
+		case m.Shape >= valueShapeStart:
+			return []string{familyFeaturePrefix + valueFeatures[m.Shape-valueShapeStart]}
+		case m.Shape >= extendedShapeStart:
+			return []string{familyFeaturePrefix + extendedFeatures[m.Shape-extendedShapeStart]}
+		default:
+			return []string{familyFeaturePrefix + shapeFeatures[m.Shape]}
+		}
 	}
 	features := []string{compositionFeaturePrefix + grammarSources[m.Shape]}
 	for _, modifier := range grammarModifiers {

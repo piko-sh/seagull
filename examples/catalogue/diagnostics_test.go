@@ -219,7 +219,7 @@ func TestVetSpecialsNameRealVariants(t *testing.T) {
 }
 
 // diagnosticsFixture is the fixture examples directory with two more variants under
-// tooling: one whose sgl cannot start and one with no example.yaml.
+// tooling, one whose sgl cannot start and one with no example.yaml.
 //
 // Returns string which is the examples directory.
 func diagnosticsFixture(t *testing.T) string {

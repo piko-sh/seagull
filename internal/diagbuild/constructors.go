@@ -48,6 +48,7 @@ func Block(filename string, line int, code string, severity diag.ErrorSeverity, 
 // Returns diag.SourceError which holds the constructed source error.
 func BlockWithSuggestion(filename string, line int, code string, severity diag.ErrorSeverity, message string, suggestion string) diag.SourceError {
 	return diag.SourceError{
+		Origin:     diag.OriginUnspecified,
 		Filename:   filename,
 		Line:       line,
 		Column:     1,
@@ -57,6 +58,7 @@ func BlockWithSuggestion(filename string, line int, code string, severity diag.E
 		Suggestion: suggestion,
 		EndLine:    0,
 		EndColumn:  0,
+		Subject:    nil,
 	}
 }
 
@@ -72,6 +74,7 @@ func BlockWithSuggestion(filename string, line int, code string, severity diag.E
 // Returns diag.SourceError which holds the constructed source error.
 func Unlocated(code string, severity diag.ErrorSeverity, message string) diag.SourceError {
 	return diag.SourceError{
+		Origin:     diag.OriginUnspecified,
 		Filename:   "",
 		Line:       0,
 		Column:     0,
@@ -81,6 +84,7 @@ func Unlocated(code string, severity diag.ErrorSeverity, message string) diag.So
 		Suggestion: "",
 		EndLine:    0,
 		EndColumn:  0,
+		Subject:    nil,
 	}
 }
 
@@ -97,6 +101,7 @@ func Unlocated(code string, severity diag.ErrorSeverity, message string) diag.So
 // Returns diag.SourceError which holds the constructed source error.
 func Located(filename string, span TextSpan, code string, severity diag.ErrorSeverity, message string, suggestion string) diag.SourceError {
 	return diag.SourceError{
+		Origin:     diag.OriginUnspecified,
 		Filename:   filename,
 		Line:       span.Line,
 		Column:     span.Column,
@@ -106,5 +111,6 @@ func Located(filename string, span TextSpan, code string, severity diag.ErrorSev
 		Suggestion: suggestion,
 		EndLine:    span.EndLine,
 		EndColumn:  span.EndColumn,
+		Subject:    nil,
 	}
 }

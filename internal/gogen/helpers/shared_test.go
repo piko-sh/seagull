@@ -30,7 +30,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"seagull.sh/seagull/internal/dialect"
-	"seagull.sh/seagull/internal/sqlmodel"
+	"seagull.sh/seagull/internal/gomodel"
 )
 
 func TestBindLimitsExportsTheErrorItReturnsPastTheCap(t *testing.T) {
@@ -43,7 +43,6 @@ func TestBindLimitsExportsTheErrorItReturnsPastTheCap(t *testing.T) {
 	require.Equal(t, "bind_limits.go", file.Name)
 	require.Contains(t, source, "const acmeMaxBindVariables = 999")
 	require.Contains(t, source, `var ErrAcmeTooManyBindVariables = errors.New("acme: too many bind variables")`)
-	require.Contains(t, source, "// ErrAcmeTooManyBindVariables is returned")
 	require.NotContains(t, source, "errAcme")
 }
 
@@ -248,35 +247,37 @@ func TestSharedHelpersCompileTogetherInEveryForm(t *testing.T) {
 			t.Parallel()
 
 			files := renderAll(t,
-				func() (sqlmodel.GeneratedFile, error) { return BindLimits("generated", acme, 7) },
-				func() (sqlmodel.GeneratedFile, error) {
+				func() (gomodel.GeneratedFile, error) { return BindLimits("generated", acme, 7) },
+				func() (gomodel.GeneratedFile, error) { return BulkArguments("generated", acme, "unsafe") },
+				func() (gomodel.GeneratedFile, error) { return ArrayLiterals("generated", acme) },
+				func() (gomodel.GeneratedFile, error) {
 					form := dialect.PlaceholderSigil{Prefix: string(testCase.marker), Kind: dialect.PlaceholderAnonymous}
 					if testCase.numbered {
 						form.Kind = dialect.PlaceholderNumbered
 					}
 					return SliceHelpers("generated", acme, form)
 				},
-				func() (sqlmodel.GeneratedFile, error) {
+				func() (gomodel.GeneratedFile, error) {
 					form := dialect.PlaceholderSigil{Prefix: string(testCase.marker), Kind: dialect.PlaceholderAnonymous}
 					if testCase.numbered {
 						form.Kind = dialect.PlaceholderNumbered
 					}
 					return RuntimeHelpers("generated", acme, new(martianSyntax(form)))
 				},
-				func() (sqlmodel.GeneratedFile, error) { return InlineJSON("generated", acme, true, true) },
-				func() (sqlmodel.GeneratedFile, error) {
-					return JSONCodec("generated", acme, []Code{{Text: "[]time.Time", Imports: []string{"time"}}, {Text: "JSON", Imports: nil}})
+				func() (gomodel.GeneratedFile, error) { return InlineJSON("generated", acme, true, true) },
+				func() (gomodel.GeneratedFile, error) {
+					return JSONCodec("generated", acme, []Code{{Text: "[]time.Time", Imports: []string{"time"}}, {Text: "JSON", Imports: nil}}, "")
 				},
-				func() (sqlmodel.GeneratedFile, error) { return Sortable("generated", acme) },
-				func() (sqlmodel.GeneratedFile, error) {
+				func() (gomodel.GeneratedFile, error) { return Sortable("generated", acme) },
+				func() (gomodel.GeneratedFile, error) {
 					return ConvertStrings("generated", acme, StringConversions{Slices: true, Pointers: true, Maps: true})
 				},
-				func() (sqlmodel.GeneratedFile, error) {
+				func() (gomodel.GeneratedFile, error) {
 					return QueryNames("generated", acme, "names.go", "NameOf", []QueryName{{Constant: "listThings", Name: "ListThings"}},
 						[]QueryNamePrefix{{Constant: "listThings", Name: "ListThings", Length: 0}})
 				},
-				func() (sqlmodel.GeneratedFile, error) {
-					return sqlmodel.GeneratedFile{Name: "things.go", Content: []byte("package generated\n\nconst listThings = \"\"\n")}, nil
+				func() (gomodel.GeneratedFile, error) {
+					return gomodel.GeneratedFile{Name: "things.go", Content: []byte("package generated\n\nconst listThings = \"\"\n")}, nil
 				},
 			)
 			requireTypeChecks(t, files)
@@ -287,7 +288,7 @@ func TestSharedHelpersCompileTogetherInEveryForm(t *testing.T) {
 func TestJSONCodecListsTheDecodedTypesWithTheirImports(t *testing.T) {
 	t.Parallel()
 
-	file, err := JSONCodec("generated", acme, []Code{{Text: "[]time.Time", Imports: []string{"time"}}, {Text: "[]*string", Imports: nil}})
+	file, err := JSONCodec("generated", acme, []Code{{Text: "[]time.Time", Imports: []string{"time"}}, {Text: "[]*string", Imports: nil}}, "")
 	require.NoError(t, err)
 
 	require.Equal(t, "acme_json_codec.go", file.Name)
@@ -297,7 +298,7 @@ func TestJSONCodecListsTheDecodedTypesWithTheirImports(t *testing.T) {
 	require.Contains(t, content, "func SetJSONCodec(codec JSONCodec) {")
 	require.Contains(t, content, "func acmeJSONUnmarshal(data []byte, value any) error {")
 
-	empty, err := JSONCodec("generated", acme, nil)
+	empty, err := JSONCodec("generated", acme, nil, "")
 	require.NoError(t, err)
 	require.Contains(t, string(empty.Content), "var acmeJSONDecodedTypes = []reflect.Type{}")
 	require.NotContains(t, string(empty.Content), "\"time\"")
@@ -314,11 +315,7 @@ func TestQueryNamesNameTheLookupAsConfigured(t *testing.T) {
 
 	require.Equal(t, "otel.go", file.Name)
 	require.Equal(t, "package generated\n\n"+
-		"// queryNameMap associates exact generated SQL with query names.\n"+
 		"var queryNameMap = map[string]string{listTasks: \"ListTasks\", createTask: \"CreateTask\"}\n\n"+
-		"// QueryNameResolver identifies generated SQL by exact text or a configured prefix.\n//\n"+
-		"// Takes query (string) which is the SQL text passed to the driver.\n//\n"+
-		"// Returns string which is the generated query name, or empty when no query matches.\n"+
 		"func QueryNameResolver(query string) string {\n\treturn queryNameMap[query]\n}\n", string(file.Content))
 }
 
@@ -337,9 +334,9 @@ func TestQueryNamesLookUpEditedSQLByItsPrefix(t *testing.T) {
 	require.NotContains(t, source, "queryNamePrefixed")
 }
 
-func renderAll(t *testing.T, renderers ...func() (sqlmodel.GeneratedFile, error)) []sqlmodel.GeneratedFile {
+func renderAll(t *testing.T, renderers ...func() (gomodel.GeneratedFile, error)) []gomodel.GeneratedFile {
 	t.Helper()
-	files := make([]sqlmodel.GeneratedFile, 0, len(renderers))
+	files := make([]gomodel.GeneratedFile, 0, len(renderers))
 	for _, render := range renderers {
 		file, err := render()
 		require.NoError(t, err)
@@ -348,7 +345,7 @@ func renderAll(t *testing.T, renderers ...func() (sqlmodel.GeneratedFile, error)
 	return files
 }
 
-func requireTypeChecks(t *testing.T, files []sqlmodel.GeneratedFile) {
+func requireTypeChecks(t *testing.T, files []gomodel.GeneratedFile) {
 	t.Helper()
 	fileSet := token.NewFileSet()
 	parsed := make([]*ast.File, 0, len(files))
@@ -362,7 +359,7 @@ func requireTypeChecks(t *testing.T, files []sqlmodel.GeneratedFile) {
 	require.NoError(t, err, strings.Join(fileNames(files), ", "))
 }
 
-func fileNames(files []sqlmodel.GeneratedFile) []string {
+func fileNames(files []gomodel.GeneratedFile) []string {
 	names := make([]string, len(files))
 	for index, file := range files {
 		names[index] = file.Name

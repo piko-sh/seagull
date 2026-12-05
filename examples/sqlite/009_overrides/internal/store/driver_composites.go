@@ -109,10 +109,26 @@ func sglReadDriverValue(target reflect.Value, source any) error {
 		target.Set(element)
 		return nil
 	}
+	if sglDriverHoldsNull(target) {
+		if err := sglReadDriverValue(target.Field(0), source); err != nil {
+			return err
+		}
+		target.Field(1).SetBool(true)
+		return nil
+	}
 	if read, err := sglReadDriverLeaf(target, source); read {
 		return err
 	}
 	return sglReadDriverShape(target, value)
+}
+
+func sglDriverHoldsNull(value reflect.Value) bool {
+	if value.Kind() != reflect.Struct || value.NumField() != 2 || !strings.HasPrefix(value.Type().Name(), "Null[") {
+		return false
+	}
+	valid := value.Type().Field(1)
+	held := value.Type().Field(0).Name
+	return held == "V" && valid.Name == "Valid" && valid.Type.Kind() == reflect.Bool
 }
 
 func sglReadDriverNull(target reflect.Value) error {

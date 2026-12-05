@@ -5,6 +5,7 @@
     "Filename": "search_users.sql",
     "Line": 1,
     "Message": "sortable parameter \"orderBy\" references column \"nonexistent\" which is not in the query output",
+    "Origin": "query",
     "Severity": "warning"
   }
 ]

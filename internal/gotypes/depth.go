@@ -28,10 +28,10 @@ import (
 // the mapper follows, so the dimensions past sqlmodel.MaxArrayDimensions map to an
 // unknown type.
 //
-// Takes override (sqlmodel.TypeOverride) which is the override.
+// Takes override (TypeOverride) which is the override.
 //
 // Returns bool which is true when the override's SQL type name is too deep.
-func OverrideTooDeep(override sqlmodel.TypeOverride) bool {
+func OverrideTooDeep(override TypeOverride) bool {
 	return strings.Count(override.SQLTypeName, "[]") > sqlmodel.MaxArrayDimensions
 }
 

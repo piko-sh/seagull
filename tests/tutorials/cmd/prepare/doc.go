@@ -18,7 +18,7 @@
 
 // Command prepare creates the practice workspace the Seagull tutorials start from.
 //
-// Usage, from anywhere inside a Seagull checkout:
+// Run it from anywhere inside a Seagull checkout.
 //
 //	go run ./tests/tutorials/cmd/prepare [-sgl FILE] DIRECTORY
 //

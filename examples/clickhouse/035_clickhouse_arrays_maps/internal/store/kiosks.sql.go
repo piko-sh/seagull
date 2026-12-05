@@ -23,7 +23,7 @@ type GetKioskRow struct {
 
 func (queries *Queries) GetKiosk(ctx context.Context, id uint64) (GetKioskRow, error) {
 	var row GetKioskRow
-	err := queries.reader.QueryRowContext(ctx, getKioskSQL, clickhouse.Named("p_id", sglClickHouseShapedValue(id, sglClickHouseShapes[0]))).Scan(&row.ID, &row.Name, &row.Town, &row.Till, &row.Prices, &row.Tags, &row.Location)
+	err := queries.reader.QueryRowContext(ctx, getKioskSQL, clickhouse.Named("p_id", sglClickHouseUnsignedValue(id))).Scan(&row.ID, &row.Name, &row.Town, &row.Till, &row.Prices, &row.Tags, &row.Location)
 	if err != nil {
 		return GetKioskRow{}, err
 	}
@@ -75,7 +75,7 @@ type KiosksInTownRow struct {
 }
 
 func (queries *Queries) KiosksInTown(ctx context.Context, town string) ([]KiosksInTownRow, error) {
-	rows, err := queries.reader.QueryContext(ctx, kiosksInTownSQL, clickhouse.Named("p_town", sglClickHouseShapedValue(town, sglClickHouseShapes[1])))
+	rows, err := queries.reader.QueryContext(ctx, kiosksInTownSQL, clickhouse.Named("p_town", sglClickHouseTextValue(town)))
 	if err != nil {
 		return nil, err
 	}
@@ -121,6 +121,6 @@ type OpenKioskParams struct {
 }
 
 func (queries *Queries) OpenKiosk(ctx context.Context, params OpenKioskParams) error {
-	_, err := queries.writer.ExecContext(ctx, openKioskSQL, clickhouse.Named("p_id", sglClickHouseShapedValue(params.ID, sglClickHouseShapes[0])), clickhouse.Named("p_name", sglClickHouseShapedValue(params.Name, sglClickHouseShapes[1])), clickhouse.Named("p_town", sglClickHouseShapedValue(params.Town, sglClickHouseShapes[1])), clickhouse.Named("p_till", sglClickHouseShapedValue(params.Till, sglClickHouseShapes[2])), clickhouse.Named("p_prices", sglClickHouseShapedValue(params.Prices, sglClickHouseShapes[3])), clickhouse.Named("p_tags", sglClickHouseShapedValue(params.Tags, sglClickHouseShapes[4])), clickhouse.Named("p_lat", sglClickHouseFloatValue(params.Lat, "f", true)), clickhouse.Named("p_lon", sglClickHouseFloatValue(params.Lon, "f", true)))
+	_, err := queries.writer.ExecContext(ctx, openKioskSQL, clickhouse.Named("p_id", sglClickHouseUnsignedValue(params.ID)), clickhouse.Named("p_name", sglClickHouseTextValue(params.Name)), clickhouse.Named("p_town", sglClickHouseTextValue(params.Town)), clickhouse.Named("p_till", sglClickHouseShapedValue(params.Till, sglClickHouseShapes[0])), clickhouse.Named("p_prices", sglClickHouseWriters[0](params.Prices)), clickhouse.Named("p_tags", sglClickHouseArray(params.Tags, sglClickHouseAppendText)), clickhouse.Named("p_lat", sglClickHouseVerbatim(sglClickHouseFloat64Text(params.Lat))), clickhouse.Named("p_lon", sglClickHouseVerbatim(sglClickHouseFloat64Text(params.Lon))))
 	return err
 }

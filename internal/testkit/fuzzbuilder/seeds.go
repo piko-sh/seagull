@@ -18,7 +18,10 @@
 
 package fuzzbuilder
 
-import "math"
+import (
+	"math"
+	"slices"
+)
 
 const (
 	// all, one, count, where, order, limit, offset and create spell seed calls.
@@ -38,6 +41,18 @@ const (
 
 	// create starts a new builder in a seed.
 	create = byte(OperationNew)
+
+	// writingCTEByte embeds a writing routine in a CTE.
+	writingCTEByte byte = 0xfc
+
+	// writingDerivedByte embeds a writing routine in a derived table.
+	writingDerivedByte byte = 0xfd
+
+	// limitedQueryByte selects the additional top-level LIMIT query.
+	limitedQueryByte byte = 0xfe
+
+	// distinctOnQueryByte selects the additional DISTINCT ON query.
+	distinctOnQueryByte byte = 0xff
 
 	// seedQuery stands for the seeded query's index in a seed program.
 	seedQuery = 0xFF
@@ -79,13 +94,28 @@ func Seeds(engine string) [][]byte {
 	if !Supported(engine) {
 		return nil
 	}
+	modes := slices.DeleteFunc([]Mode{ModeDatabaseSQL, ModePrepared, ModeNative}, func(mode Mode) bool {
+		return !ModeSupported(engine, mode)
+	})
 	var seeds [][]byte
-	for _, mode := range []Mode{ModeDatabaseSQL, ModePrepared, ModeNative} {
-		if !ModeSupported(engine, mode) {
-			continue
+	for _, mode := range modes {
+		for index := range kindLimited {
+			seeds = append(seeds, querySeeds(byte(mode), byte(index), int(index))...)
 		}
-		for index := range catalogue {
-			seeds = append(seeds, querySeeds(byte(mode), byte(index))...)
+	}
+	for _, mode := range modes {
+		for _, choice := range []byte{limitedQueryByte, distinctOnQueryByte} {
+			index := decodeQuery(engine, choice)
+			if index >= int(kindLimited) {
+				seeds = append(seeds, querySeeds(byte(mode), choice, index)...)
+			}
+		}
+	}
+	for _, choice := range []byte{writingCTEByte, writingDerivedByte} {
+		seed := []byte{Version, byte(ModeDatabaseSQL), choice}
+		model, ok := Decode(engine, seed)
+		if _, query := model.RefusedRoutine(); ok && query != "" {
+			seeds = append(seeds, seed)
 		}
 	}
 	return seeds
@@ -94,14 +124,15 @@ func Seeds(engine string) [][]byte {
 // querySeeds covers one query in one mode.
 //
 // Takes mode (byte) which selects the emitter.
-// Takes index (byte) which selects the query.
+// Takes choice (byte) which encodes the query.
+// Takes index (int) which selects its columns.
 //
 // Returns [][]byte which holds the query's seeds.
-func querySeeds(mode, index byte) [][]byte {
+func querySeeds(mode, choice byte, index int) [][]byte {
 	columns := len(catalogue[index].columns)
 	header := func(parameter byte) []byte {
 		data := make([]byte, 0, headerWidth+len(seedRows)+len(seedPrograms[1]))
-		data = append(data, Version, mode, index, parameter, seedByte(len(seedRows)/rowWidth)|orphanFlag)
+		data = append(data, Version, mode, choice, parameter, seedByte(len(seedRows)/rowWidth)|orphanFlag)
 		return append(data, seedRows...)
 	}
 	seeds := make([][]byte, 0, len(seedPrograms)+columns)
@@ -110,7 +141,7 @@ func querySeeds(mode, index byte) [][]byte {
 		for _, code := range program {
 			switch code {
 			case seedQuery:
-				code = index
+				code = choice
 			case seedMissing:
 				code = seedByte(columns + 1)
 			}

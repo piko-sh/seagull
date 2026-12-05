@@ -27,8 +27,8 @@ import (
 	"seagull.sh/seagull/internal/sqlmodel"
 )
 
-// sliceCommandValidationPass rejects kind: slice parameters in queries that cannot expand
-// them: a batch or copyfrom query and a dynamic: runtime query.
+// sliceCommandValidationPass rejects kind: slice parameters in a batch or copyfrom query
+// and in a dynamic: runtime query, since those cannot expand them.
 type sliceCommandValidationPass struct{}
 
 // Analyse checks where the query's kind: slice parameters are used.

@@ -63,7 +63,7 @@ func (stamp appendingStamp) Value() (driver.Value, error) {
 	return stamp.At, nil
 }
 
-func appendingShape(t *testing.T, text string) sglClickHouseShape {
+func testShape(t *testing.T, text string) sglClickHouseShape {
 	t.Helper()
 	shape, err := sglClickHouseParseShape(text)
 	require.NoError(t, err)
@@ -283,7 +283,7 @@ func TestAppendNativeValueConvertsWhatAMapColumnTakesOnlyInTheDriversTypes(t *te
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
 
-			converted, failure := sglAppendNativeValue(testCase.value, appendingShape(t, testCase.shape))
+			converted, failure := sglAppendNativeValue(testCase.value, testShape(t, testCase.shape))
 			require.Empty(t, failure)
 			require.Equal(t, testCase.want, converted)
 		})
@@ -316,7 +316,7 @@ func TestAppendNativeValueReturnsAValueHoldingNothingToConvertAsItIs(t *testing.
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
 
-			converted, failure := sglAppendNativeValue(testCase.value, appendingShape(t, testCase.shape))
+			converted, failure := sglAppendNativeValue(testCase.value, testShape(t, testCase.shape))
 			require.Empty(t, failure)
 			require.Equal(t, testCase.value, converted)
 			if reflect.TypeOf(testCase.value).Kind() != reflect.Struct {
@@ -333,7 +333,7 @@ func TestAppendNativeValueRefusesAValueThatRefersToItself(t *testing.T) {
 	loop := map[string]any{}
 	loop["self"] = loop
 
-	_, failure := sglAppendNativeValue(map[string]any{"k": loop}, appendingShape(t, "{q:('x'=4)}"))
+	_, failure := sglAppendNativeValue(map[string]any{"k": loop}, testShape(t, "{q:('x'=4)}"))
 
 	require.Contains(t, failure, "refers to itself")
 }
@@ -358,7 +358,7 @@ func TestAppendNativeTypeIsTheTypeOfEveryConvertedValue(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
 
-			converted, failure := sglAppendNativeValue(testCase.value, appendingShape(t, testCase.shape))
+			converted, failure := sglAppendNativeValue(testCase.value, testShape(t, testCase.shape))
 			require.Empty(t, failure)
 			require.Equal(t, sglAppendNativeType(reflect.TypeOf(testCase.value)), reflect.TypeOf(converted))
 		})
@@ -452,4 +452,26 @@ func TestAppendNativeRowRefusesANamedStringThatIsNoAddress(t *testing.T) {
 
 	require.ErrorIs(t, err, errSglClickHouseAppend)
 	require.ErrorContains(t, err, `"gull" is not an IP address`)
+}
+
+type nativeColumn struct {
+	value any
+	err   error
+}
+
+func (c *nativeColumn) Append(value any) error {
+	c.value = value
+	return c.err
+}
+
+func TestNativeColumnAppendsOneTypedSliceInInputOrder(t *testing.T) {
+	t.Parallel()
+	type row struct{ value uint64 }
+	rows := []row{{value: ^uint64(0)}, {value: 0}, {value: 9}}
+	var column nativeColumn
+	err := sglAppendNativeColumn(&column, rows, func(r *row) uint64 { return r.value })
+	require.NoError(t, err)
+	require.Equal(t, []uint64{^uint64(0), 0, 9}, column.value)
+	column.err = errors.New("injected append failure")
+	require.ErrorIs(t, sglAppendNativeColumn(&column, rows, func(r *row) uint64 { return r.value }), column.err)
 }

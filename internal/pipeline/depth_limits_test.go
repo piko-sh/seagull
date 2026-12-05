@@ -26,6 +26,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"seagull.sh/seagull/internal/diag"
+	"seagull.sh/seagull/internal/gomodel"
+	"seagull.sh/seagull/internal/gotypes"
 	"seagull.sh/seagull/internal/sqlmodel"
 	"seagull.sh/seagull/internal/testkit/fakedialect"
 )
@@ -56,12 +58,12 @@ func TestDepthLimitDiagnostics(t *testing.T) {
 		OutputColumns: []sqlmodel.OutputColumn{{Name: "nested", SQLType: deeplyNestedArray()}},
 		Parameters:    []sqlmodel.QueryParameter{{Name: "filter", SQLType: deeplyNestedArray()}},
 	}
-	overrides := []sqlmodel.TypeOverride{
+	overrides := []gotypes.TypeOverride{
 		{SQLTypeName: "text" + strings.Repeat("[]", sqlmodel.MaxArrayDimensions+1), GoName: "Deep"},
 		{SQLTypeName: "text[]", GoName: "Shallow"},
 	}
 
-	diagnostics := depthLimitDiagnostics(catalogue, []*sqlmodel.AnalysedQuery{query}, overrides)
+	diagnostics := depthLimitDiagnostics(catalogue, []*sqlmodel.AnalysedQuery{query}, overrides, nil, diag.OriginMigration)
 	require.Len(t, diagnostics, 4)
 	for _, diagnostic := range diagnostics {
 		assert.Equal(t, diag.CodeDepthLimit, diagnostic.Code)
@@ -69,6 +71,7 @@ func TestDepthLimitDiagnostics(t *testing.T) {
 	}
 	assert.Contains(t, diagnostics[1].Message, "deep.nested")
 	assert.Equal(t, "0001_init.up.sql", diagnostics[1].Filename)
+	assert.Equal(t, diag.OriginMigration, diagnostics[1].Origin)
 	assert.Equal(t, "deep.sql", diagnostics[2].Filename)
 	assert.Equal(t, 3, diagnostics[2].Line)
 	assert.Contains(t, diagnostics[3].Message, "filter")
@@ -79,30 +82,32 @@ func TestDepthLimitDiagnosticsWarnAboutGoTypeOverridesNestedTooDeeply(t *testing
 
 	deep := nestedGoType("example.com/app/kinds", sqlmodel.MaxTypeDepth)
 	shallow := nestedGoType("example.com/app/kinds", 2)
+	deepDecl, shallowDecl := sqlmodel.TypeDeclaration{Text: "deep"}, sqlmodel.TypeDeclaration{Text: "shallow"}
+	destinations := &gotypes.Overlay{Declarations: map[sqlmodel.TypeDeclaration]*gomodel.GoType{deepDecl: &deep, shallowDecl: &shallow}}
 	text := sqlmodel.NewSQLType(sqlmodel.TypeCategoryText, "text")
 	catalogue := fakedialect.NewCatalogue("public")
 	catalogue.Schemas["public"].Tables["items"] = &sqlmodel.Table{
 		Name: "items",
 		Columns: []sqlmodel.Column{
-			{Name: "deep", SQLType: text, GoTypeOverride: new(deep)},
-			{Name: "shallow", SQLType: text, GoTypeOverride: new(shallow)},
+			{Name: "deep", SQLType: text, Declaration: &deepDecl},
+			{Name: "shallow", SQLType: text, Declaration: &shallowDecl},
 		},
 		Origin: sqlmodel.MigrationOrigin{Filename: "0001_init.up.sql"},
 	}
 	catalogue.Schemas["public"].Views["item_view"] = &sqlmodel.View{
 		Name:    "item_view",
-		Columns: []sqlmodel.Column{{Name: "deep", SQLType: text, GoTypeOverride: new(deep)}},
+		Columns: []sqlmodel.Column{{Name: "deep", SQLType: text, Declaration: &deepDecl}},
 		Origin:  sqlmodel.MigrationOrigin{Filename: "0002_view.up.sql"},
 	}
 	query := &sqlmodel.AnalysedQuery{
 		Name:          "Items",
 		Filename:      "items.sql",
 		Line:          2,
-		OutputColumns: []sqlmodel.OutputColumn{{Name: "deep", SQLType: text, GoTypeOverride: new(deep)}},
-		Parameters:    []sqlmodel.QueryParameter{{Name: "filter", SQLType: text, GoTypeOverride: new(deep)}, {Name: "plain", SQLType: text}},
+		OutputColumns: []sqlmodel.OutputColumn{{Name: "deep", SQLType: text, Declaration: &deepDecl}},
+		Parameters:    []sqlmodel.QueryParameter{{Name: "filter", SQLType: text, Declaration: &deepDecl}, {Name: "plain", SQLType: text}},
 	}
 
-	diagnostics := depthLimitDiagnostics(catalogue, []*sqlmodel.AnalysedQuery{query}, nil)
+	diagnostics := depthLimitDiagnostics(catalogue, []*sqlmodel.AnalysedQuery{query}, nil, destinations, diag.OriginSchema)
 	tests := []struct {
 		filename string
 		message  string
@@ -137,7 +142,7 @@ func TestTableDepthDiagnosticsPassOverNilCatalogueEntries(t *testing.T) {
 			t.Parallel()
 
 			var diagnostics []diag.SourceError
-			require.NotPanics(t, func() { diagnostics = tableDepthDiagnostics(&sqlmodel.Catalogue{Schemas: testCase.schemas}) })
+			require.NotPanics(t, func() { diagnostics = tableDepthDiagnostics(&sqlmodel.Catalogue{Schemas: testCase.schemas}, nil) })
 			assert.Empty(t, diagnostics)
 		})
 	}

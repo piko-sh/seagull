@@ -1,4 +1,3 @@
 {
-  "description": "xxh3(s) returns the 64-bit xxHash3 of the input string. The fixture seeds known payloads and verifies the hash matches the upstream xxHash3 reference output. xxh3_128 (UInt128 variant) is not available in ClickHouse 25.4 so the fixture only exercises the 64-bit form.",
-  "skip": false
+  "description": "xxh3(s) returns the 64-bit xxHash3 of the input string as a UInt64, and xxh3_128(s) the 128-bit xxHash3 as a UInt128, as ClickHouse 26.8 types it. The fixture seeds known payloads and verifies both hashes match the upstream xxHash3 reference output, the 128-bit one as the unsigned integer its high half and then its low half make."
 }

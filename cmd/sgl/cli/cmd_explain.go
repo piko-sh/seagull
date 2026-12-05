@@ -74,7 +74,7 @@ func (inv *invocation) runExplain(_ context.Context, arguments []string) int {
 	return exitOK
 }
 
-// writeCodeList writes one line per code: the code, its severity and its title.
+// writeCodeList writes one line per code, giving the code, its severity and its title.
 //
 // Takes writer (io.Writer) which receives the list.
 // Takes codes ([]seagull.CodeInfo) which are listed.
@@ -87,8 +87,8 @@ func writeCodeList(writer io.Writer, codes []seagull.CodeInfo) {
 	_ = table.Flush()
 }
 
-// writeMarkdownReference writes the body of the diagnostic reference: a summary table,
-// then one section per code.
+// writeMarkdownReference writes the body of the diagnostic reference, a summary table
+// followed by one section per code.
 //
 // Takes writer (io.Writer) which receives the Markdown.
 // Takes codes ([]seagull.CodeInfo) which are documented.

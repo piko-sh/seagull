@@ -21,6 +21,8 @@ package fuzzschema
 import (
 	"fmt"
 	"slices"
+
+	"seagull.sh/seagull/internal/testkit/engineprofile"
 )
 
 const (
@@ -63,13 +65,13 @@ const (
 // Returns string which is the statement.
 func (state *history) dropUnique(target *relation, name string) string {
 	switch {
-	case state.engine == engineCockroachDB:
+	case state.engine == engineprofile.CockroachDB:
 		return "DROP INDEX " + qualified(target) + "@" + name + " CASCADE"
-	case isMySQLFamily(state.engine):
+	case engineprofile.InFamily(state.engine, engineprofile.MySQL):
 		return alterTable + qualified(target) + " DROP INDEX " + name
-	case state.engine == engineSQLite:
+	case state.engine == engineprofile.SQLite:
 		return "DROP INDEX " + name
-	case state.engine == engineDuckDB:
+	case state.engine == engineprofile.DuckDB:
 		return "DROP INDEX " + qualify(target.namespace, name)
 	default:
 		return alterTable + qualified(target) + dropConstraint + name
@@ -93,7 +95,7 @@ func operationCheck(state *history, chosen choice) []string {
 		name := target.checks[len(target.checks)-1]
 		target.checks = target.checks[:len(target.checks)-1]
 		state.cover(featureDropCheck)
-		if state.engine == engineMySQL && chosen.flag(1) {
+		if state.engine == engineprofile.MySQL && chosen.flag(1) {
 			return []string{prefix + " DROP CHECK " + name}
 		}
 		return []string{prefix + dropConstraint + name}
@@ -107,6 +109,9 @@ func operationCheck(state *history, chosen choice) []string {
 		return []string{prefix + " ADD CHECK (" + checkExpression + ")"}
 	}
 	name := fmt.Sprintf("fuzz_ck_%d", state.next())
+	if state.lookalike(chosen) {
+		name = lookalikeName(kindCheck, chosen)
+	}
 	target.checks = append(target.checks, name)
 	state.cover(featureAddCheck)
 	return []string{prefix + " ADD " + checkClause(state.engine, name)}
@@ -125,11 +130,10 @@ func operationUnique(state *history, chosen choice) []string {
 	}
 	target := candidates[chosen.table%len(candidates)]
 	droppable := slices.IndexFunc(target.uniques, func(key namedKey) bool {
-
-		if isMySQLFamily(state.engine) && target.foreignColumn(key.columns[0]) {
+		if engineprofile.InFamily(state.engine, engineprofile.MySQL) && target.foreignColumn(key.columns[0]) {
 			return false
 		}
-		return !key.inline || (state.engine != engineSQLite && state.engine != engineDuckDB)
+		return !key.inline || (state.engine != engineprofile.SQLite && state.engine != engineprofile.DuckDB)
 	})
 	if droppable >= 0 && chosen.flag(0) && state.allowed(featureDropUnique) {
 		key := target.uniques[droppable]
@@ -141,7 +145,7 @@ func operationUnique(state *history, chosen choice) []string {
 	if member == nil || !state.allowed(featureAddUnique) {
 		return nil
 	}
-	if isMySQLFamily(state.engine) {
+	if engineprofile.InFamily(state.engine, engineprofile.MySQL) {
 		target.dropImplicitIndexes(member.name)
 	}
 	if chosen.flag(1) && state.allowed(featureDefaultName) {
@@ -153,7 +157,7 @@ func operationUnique(state *history, chosen choice) []string {
 	name := fmt.Sprintf("fuzz_uq_%d", state.next())
 	target.uniques = append(target.uniques, namedKey{name: name, columns: []string{member.name}, inline: false})
 	state.cover(featureAddUnique)
-	if state.engine == engineSQLite || state.engine == engineDuckDB {
+	if state.engine == engineprofile.SQLite || state.engine == engineprofile.DuckDB {
 		return []string{fmt.Sprintf("CREATE UNIQUE INDEX %s ON %s (%s)", name, qualified(target), member.name)}
 	}
 	return []string{alterTable + qualified(target) + addConstraint + name + " UNIQUE (" + member.name + ")"}
@@ -185,10 +189,10 @@ func operationPrimaryKey(state *history, chosen choice) []string {
 		target.primaryKey, target.primaryName = nil, ""
 		state.cover(featureDropPrimaryKey)
 		switch {
-		case isMySQLFamily(state.engine) && chosen.flag(1):
+		case engineprofile.InFamily(state.engine, engineprofile.MySQL) && chosen.flag(1):
 			state.cover(featureDefaultName)
 			return []string{prefix + " DROP INDEX `" + mysqlPrimary + "`"}
-		case isMySQLFamily(state.engine):
+		case engineprofile.InFamily(state.engine, engineprofile.MySQL):
 			return []string{prefix + " DROP PRIMARY KEY"}
 		default:
 			return []string{prefix + dropConstraint + name}
@@ -202,10 +206,26 @@ func operationPrimaryKey(state *history, chosen choice) []string {
 		return []string{prefix + " ADD PRIMARY KEY (id)"}
 	}
 	target.primaryName = fmt.Sprintf("fuzz_pk_%d", state.next())
-	if isMySQLFamily(state.engine) {
+	if engineprofile.InFamily(state.engine, engineprofile.MySQL) {
 		return []string{prefix + " ADD PRIMARY KEY (id)"}
 	}
 	return []string{prefix + addConstraint + target.primaryName + " PRIMARY KEY (id)"}
+}
+
+// foreignKeyMembers lists the columns of a table a new foreign key may use. These are
+// integer columns other than id that are not generated and are in no foreign key yet.
+//
+// Takes target (*relation) which is the table.
+//
+// Returns []*column which holds the columns in table order.
+func foreignKeyMembers(target *relation) []*column {
+	var members []*column
+	for _, member := range target.columns {
+		if member.name != identifier && member.family == FamilyInteger && !member.generated && !target.foreignColumn(member.name) {
+			members = append(members, member)
+		}
+	}
+	return members
 }
 
 // operationForeignKey adds a foreign key from an integer column to another table's id, or
@@ -226,7 +246,7 @@ func operationForeignKey(state *history, chosen choice) []string {
 		key := target.foreign[0]
 		target.foreign = target.foreign[1:]
 		state.cover(featureDropForeignKey)
-		if isMySQLFamily(state.engine) {
+		if engineprofile.InFamily(state.engine, engineprofile.MySQL) {
 			return []string{prefix + " DROP FOREIGN KEY `" + key.name + "`"}
 		}
 		return []string{prefix + dropConstraint + key.name}
@@ -234,12 +254,7 @@ func operationForeignKey(state *history, chosen choice) []string {
 	if !state.allowed(featureAddForeignKey) {
 		return nil
 	}
-	var members []*column
-	for _, member := range target.columns {
-		if member.name != identifier && member.family == FamilyInteger && !member.generated && !target.foreignColumn(member.name) {
-			members = append(members, member)
-		}
-	}
+	members := foreignKeyMembers(target)
 	parents := state.tables(func(candidate *relation) bool { return state.referenceable(candidate, target) })
 	if len(members) == 0 || len(parents) == 0 {
 		return nil
@@ -253,6 +268,9 @@ func operationForeignKey(state *history, chosen choice) []string {
 		state.cover(featureDefaultName)
 	} else {
 		key.name = fmt.Sprintf("fuzz_fk_%d", state.next())
+		if state.lookalike(chosen) {
+			key.name = lookalikeName(kindForeign, chosen)
+		}
 		clause = addConstraint + key.name + " "
 	}
 	target.foreign = append(target.foreign, key)

@@ -43,20 +43,7 @@ func main() {
 		os.Exit(1)
 	}
 
-	_, err = conn.ExecContext(ctx, `CREATE TABLE departments (
-		id INTEGER PRIMARY KEY,
-		name TEXT NOT NULL
-	)`)
-	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
-	}
-
-	_, err = conn.ExecContext(ctx, `CREATE TABLE employees (
-		id INTEGER PRIMARY KEY,
-		name TEXT NOT NULL,
-		dept_id INTEGER NOT NULL REFERENCES departments(id) ON DELETE CASCADE ON UPDATE CASCADE
-	)`)
+	err = applyCaseMigrations(ctx, conn)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)

@@ -19,10 +19,10 @@
 package harness
 
 import (
-	"context"
 	"testing"
 
 	"github.com/stretchr/testify/require"
+	"seagull.sh/seagull/internal/testkit/engineprofile"
 )
 
 // CheckFuzzCapabilityAudit checks native expression and index dependency rules.
@@ -31,26 +31,24 @@ import (
 // Takes suite (FuzzSuite) which supplies an isolated engine connection.
 func CheckFuzzCapabilityAudit(t *testing.T, suite FuzzSuite) {
 	t.Helper()
+	profile, known := engineprofile.Of(suite.Engine)
+	require.True(t, known, "no engine profile names %q", suite.Engine)
 	for operation, sqlText := range map[string]string{
 		"IN":     "SELECT id FROM (SELECT 1 AS id) AS input WHERE id IN (id, id)",
 		"NOT IN": "SELECT id FROM (SELECT 1 AS id) AS input WHERE id NOT IN (id, id)",
 	} {
 		t.Run(operation, func(t *testing.T) {
 			database := suite.Open(t)
-			ctx, cancel := context.WithTimeoutCause(t.Context(), scaled(databaseInputDeadline), errFuzzInputDeadline)
+			ctx, cancel := withBudget(t.Context(), BudgetInput, errFuzzInputDeadline)
 			defer cancel()
 			rows, err := database.QueryContext(ctx, sqlText)
-			if suite.Engine == engineClickHouse {
-				require.ErrorContains(t, err, "second argument is constant or table expression")
-			} else {
-				require.NoError(t, err)
-			}
+			require.NoError(t, err)
 			if rows != nil {
 				require.NoError(t, rows.Close())
 			}
 		})
 	}
-	if suite.Engine == engineClickHouse {
+	if !profile.PlainDDL {
 		return
 	}
 	for operation, statement := range map[string]string{
@@ -59,12 +57,12 @@ func CheckFuzzCapabilityAudit(t *testing.T, suite FuzzSuite) {
 	} {
 		t.Run(operation, func(t *testing.T) {
 			database := suite.Open(t)
-			ctx, cancel := context.WithTimeoutCause(t.Context(), scaled(databaseInputDeadline), errFuzzInputDeadline)
+			ctx, cancel := withBudget(t.Context(), BudgetInput, errFuzzInputDeadline)
 			defer cancel()
 			fuzzExec(ctx, t, database, "CREATE TABLE capability_items (id BIGINT, category BIGINT)", nil)
 			fuzzExec(ctx, t, database, "CREATE INDEX capability_index ON capability_items (id)", nil)
 			_, err := database.ExecContext(ctx, statement)
-			if suite.Engine == engineDuckDB {
+			if profile.IndexedColumnsFixed {
 				require.ErrorContains(t, err, "depend")
 			} else {
 				require.NoError(t, err)

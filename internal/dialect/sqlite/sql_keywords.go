@@ -76,9 +76,6 @@ const (
 	// keywordHAVING is the SQL HAVING clause keyword.
 	keywordHAVING = "HAVING"
 
-	// keywordIF is the SQL IF keyword used in IF EXISTS clauses.
-	keywordIF = "IF"
-
 	// keywordINTERSECT is the SQL INTERSECT compound operator keyword.
 	keywordINTERSECT = "INTERSECT"
 

@@ -178,6 +178,13 @@
                 "Category": "integer",
                 "EngineName": "int8",
                 "Width": 64
+              },
+              "Source": {
+                "Column": "id",
+                "Table": {
+                  "Name": "sessions",
+                  "Schema": "public"
+                }
               }
             },
             {
@@ -191,6 +198,13 @@
                 "Category": "integer",
                 "EngineName": "int4",
                 "Width": 32
+              },
+              "Source": {
+                "Column": "account_id",
+                "Table": {
+                  "Name": "sessions",
+                  "Schema": "public"
+                }
               }
             },
             {
@@ -204,6 +218,13 @@
                 "Category": "integer",
                 "EngineName": "int8",
                 "Width": 64
+              },
+              "Source": {
+                "Column": "id",
+                "Table": {
+                  "Name": "session_versions",
+                  "Schema": "public"
+                }
               }
             },
             {
@@ -216,6 +237,13 @@
               "SQLType": {
                 "Category": "text",
                 "EngineName": "text"
+              },
+              "Source": {
+                "Column": "status",
+                "Table": {
+                  "Name": "session_versions",
+                  "Schema": "public"
+                }
               }
             },
             {
@@ -229,6 +257,13 @@
               "SQLType": {
                 "Category": "text",
                 "EngineName": "text"
+              },
+              "Source": {
+                "Column": "two_factor_secret",
+                "Table": {
+                  "Name": "session_versions",
+                  "Schema": "public"
+                }
               }
             },
             {
@@ -243,6 +278,13 @@
                 "EngineName": "timestamptz",
                 "Temporal": "timestamp",
                 "TimeZone": true
+              },
+              "Source": {
+                "Column": "created_at",
+                "Table": {
+                  "Name": "session_versions",
+                  "Schema": "public"
+                }
               }
             }
           ],

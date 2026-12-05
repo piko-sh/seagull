@@ -7,6 +7,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "boats",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "bigint",
@@ -19,6 +26,13 @@
       {
         "Name": "harbour",
         "Nullable": true,
+        "Origin": {
+          "Column": "harbour",
+          "Table": {
+            "Name": "boats",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "integer",
@@ -31,6 +45,13 @@
       {
         "Name": "berth",
         "Nullable": true,
+        "Origin": {
+          "Column": "berth",
+          "Table": {
+            "Name": "boats",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "integer",
@@ -43,6 +64,13 @@
       {
         "Name": "crew",
         "Nullable": true,
+        "Origin": {
+          "Column": "crew",
+          "Table": {
+            "Name": "boats",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "integer",
@@ -55,6 +83,13 @@
       {
         "Name": "name",
         "Nullable": true,
+        "Origin": {
+          "Column": "name",
+          "Table": {
+            "Name": "boats",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"

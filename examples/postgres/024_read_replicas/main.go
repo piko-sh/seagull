@@ -18,7 +18,7 @@
 
 // Command 024_read_replicas applies its migrations to a PostgreSQL database, opens a
 // second, read-only pool on the same database to stand in for a replica, then runs the
-// example in example.go: writes go to the writer, reads to the reader.
+// example in example.go. Writes go to the writer and reads go to the reader.
 //
 // Run it with `go run . -dsn postgres://user:password@localhost:5432/example`, or set
 // DATABASE_URL instead of passing -dsn. Give it an empty database of its own, as the

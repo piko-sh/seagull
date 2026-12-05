@@ -41,30 +41,31 @@ const (
 )
 
 // addHashShardColumn gives a table whose primary key is hash-sharded, as in PRIMARY KEY
-// (ts, id) USING HASH, the hidden column CockroachDB adds to hold each row's shard:
-// crdb_internal_ts_id_shard_16, an INT8 computed from the key, which leads the primary
+// (ts, id) USING HASH, the hidden column CockroachDB adds to hold each row's shard, such
+// as crdb_internal_ts_id_shard_16, an INT8 computed from the key, which leads the primary
 // key and which SELECT * leaves out.
 //
-// Takes mutation (*ast.CatalogueMutation) which is the parsed statement's mutation; one
-// that creates no table, or a table whose primary key the postgres parser did not record
-// as hash-sharded, is left alone.
+// Takes mutation (*ast.SchemaChange) which is the parsed statement's mutation. A
+// statement that creates no table, or a table whose primary key the postgres parser did
+// not record as hash-sharded, is left alone.
 //
 // Returns error which is always nil.
-func addHashShardColumn(_ pgext.ParserContext, _ pgext.StatementKind, mutation *ast.CatalogueMutation) error {
-	if mutation == nil || mutation.Kind != ast.MutationCreateTable {
+func addHashShardColumn(_ pgext.ParserContext, _ pgext.StatementKind, mutation *ast.SchemaChange) error {
+	created := mutation.CreatedTable()
+	if created == nil {
 		return nil
 	}
-	written, sharded := mutation.EngineSpecific[pgext.EngineSpecificHashShardBuckets]
-	if !sharded || len(mutation.PrimaryKey) == 0 {
+	written, sharded := created.EngineSpecific[pgext.EngineSpecificHashShardBuckets]
+	if !sharded || len(created.PrimaryKey) == 0 {
 		return nil
 	}
-	name := hashShardPrefix + strings.Join(mutation.PrimaryKey, "_") + hashShardSuffix + strconv.Itoa(bucketCount(written))
+	name := hashShardPrefix + strings.Join(created.PrimaryKey, "_") + hashShardSuffix + strconv.Itoa(bucketCount(written))
 	shard := sqlmodel.NewColumn(name, sqlmodel.NewIntegerType(engineNameInt8, widthInt8, false), false)
 	shard.Hidden = true
 	shard.IsGenerated = true
 	shard.GeneratedKind = sqlmodel.GeneratedKindVirtual
-	mutation.Columns = append(mutation.Columns, shard)
-	mutation.PrimaryKey = append([]string{name}, mutation.PrimaryKey...)
+	created.Columns = append(created.Columns, shard)
+	created.PrimaryKey = append([]string{name}, created.PrimaryKey...)
 	return nil
 }
 

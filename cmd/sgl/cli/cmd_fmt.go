@@ -38,7 +38,7 @@ import (
 )
 
 const (
-	// migrationsHazard explains why fmt leaves migrations alone; %s is the program name.
+	// migrationsHazard explains why fmt leaves migrations alone, and %s is the program name.
 	migrationsHazard = "%s records the checksum of every applied migration, so rewriting one makes the next migrate up " +
 		"fail with a checksum mismatch; pass --include-migrations only for migrations that have not been applied anywhere"
 
@@ -180,7 +180,7 @@ func (walker *sqlFileWalker) walk(ctx context.Context, root string) error {
 	})
 }
 
-// enter decides whether to walk into a directory: a migrations directory below the root
+// enter decides whether to walk into a directory. A migrations directory below the root
 // is left out unless migrations are included, with a note when the root was named.
 //
 // Takes root (string) which is the root being walked.
@@ -200,7 +200,7 @@ func (walker *sqlFileWalker) enter(root, path string) error {
 
 // runFmt canonicalises the directive comments of SQL files. Without paths it formats the
 // configured query and seed directories, and the migrations directories only with
-// --include-migrations; a path inside a migrations directory needs the flag too.
+// --include-migrations, and a path inside a migrations directory needs the flag too.
 //
 // With -w and -l or --check, each file that changes is listed and then rewritten. A
 // cancelled run stops before the next file.
@@ -283,8 +283,8 @@ func (inv *invocation) fmtTargets(paths []string, options fmtFlags) (*fmtPlan, [
 	return plan, roots, nil
 }
 
-// fmtRoots chooses the files and directories fmt walks: the paths given, or without them
-// the configured directories, leaving out migrations unless they are included.
+// fmtRoots chooses the files and directories fmt walks, using the paths given or, without
+// them, the configured directories, leaving out migrations unless they are included.
 //
 // Takes plan (*fmtPlan) which holds the configured directories.
 // Takes paths ([]string) which are the paths given.

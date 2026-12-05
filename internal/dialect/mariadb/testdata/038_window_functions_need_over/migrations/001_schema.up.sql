@@ -1,0 +1,1 @@
+CREATE TABLE scores (id INT PRIMARY KEY, team INT NOT NULL, points INT);

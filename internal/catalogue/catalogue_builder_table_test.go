@@ -28,9 +28,13 @@ import (
 	"seagull.sh/seagull/internal/diag"
 	"seagull.sh/seagull/internal/dialect"
 	"seagull.sh/seagull/internal/dialect/ast"
+	"seagull.sh/seagull/internal/dialect/clickhouse"
+	"seagull.sh/seagull/internal/dialect/cockroachdb"
 	"seagull.sh/seagull/internal/dialect/duckdb"
+	"seagull.sh/seagull/internal/dialect/mysql"
 	"seagull.sh/seagull/internal/dialect/postgres"
 	"seagull.sh/seagull/internal/dialect/sqlite"
+	"seagull.sh/seagull/internal/dialect/timescaledb"
 	"seagull.sh/seagull/internal/namespace"
 	"seagull.sh/seagull/internal/sqlmodel"
 )
@@ -56,15 +60,17 @@ func TestAKeyReplacingAHiddenKeyDropsTheHiddenColumn(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
 
-			builder := newCatalogueBuilder(postgres.New(), namespace.Default())
+			replaces := func(rules *dialect.DDLRules) { rules.AddedPrimaryKeyReplacesHidden = testCase.replaces }
+			builder := newCatalogueBuilder(postgres.New(postgres.WithDDLRules(replaces)), namespace.Default())
 			rowID := sqlmodel.NewColumn("rowid", sqlmodel.NewIntegerType("int8", 64, false), false)
 			rowID.Hidden = testCase.hidden
-			create := ast.NewCatalogueMutation(ast.MutationCreateTable, "", "events",
-				ast.WithColumns([]sqlmodel.Column{sqlmodel.NewColumn("a", sqlmodel.NewSQLType(sqlmodel.TypeCategoryText, "text"), false), rowID}),
-				ast.WithPrimaryKey([]string{"rowid"}))
+			create := ast.NewSchemaChange(&ast.CreateTable{
+				Table:           sqlmodel.TableName{Schema: "", Name: "events"},
+				RelationStorage: ast.RelationStorage{PrimaryKey: []string{"rowid"}},
+				Columns:         []sqlmodel.Column{sqlmodel.NewColumn("a", sqlmodel.NewSQLType(sqlmodel.TypeCategoryText, "text"), false), rowID},
+			})
 			require.NoError(t, builder.applyMutation(t.Context(), create))
-			addKey := ast.NewCatalogueMutation(ast.MutationAlterTableAddConstraint, "", "events", ast.WithPrimaryKey(testCase.newKey))
-			addKey.ReplacesHiddenKey = testCase.replaces
+			addKey := ast.NewSchemaChange(&ast.AddConstraint{AlterTableTarget: ast.AlterTable("", "events"), PrimaryKey: testCase.newKey})
 
 			require.NoError(t, builder.applyMutation(t.Context(), addKey))
 
@@ -78,13 +84,23 @@ func TestAKeyReplacingAHiddenKeyDropsTheHiddenColumn(t *testing.T) {
 func TestASequenceMutationChangesOnlyASequence(t *testing.T) {
 	t.Parallel()
 
-	sequenceMutation := func(kind ast.MutationKind, name, newName string, ifExists bool) *ast.CatalogueMutation {
-		return ast.NewCatalogueMutation(kind, "", name, ast.WithNewName(newName), ast.WithIfExists(ifExists),
-			ast.WithTargetKind(ast.ObjectKindSequence))
+	sequenceMutation := func(kind ast.MutationKind, name, newName string, ifExists bool) *ast.SchemaChange {
+		target := ast.AlteredRelation{
+			AlterTableTarget: ast.AlterTableTarget{
+				Table:    sqlmodel.TableName{Schema: "", Name: name},
+				IfExists: ifExists,
+				Only:     false,
+			},
+			TargetKind: ast.ObjectKindSequence,
+		}
+		if kind == ast.MutationAlterTableSetSchema {
+			return ast.NewSchemaChange(&ast.MoveRelation{AlteredRelation: target, NewSchema: newName})
+		}
+		return ast.NewSchemaChange(&ast.RenameRelation{AlteredRelation: target, NewName: newName})
 	}
 	testCases := []struct {
 		name          string
-		mutation      *ast.CatalogueMutation
+		mutation      *ast.SchemaChange
 		wantErr       error
 		wantTables    []string
 		wantSequences map[string][]string
@@ -267,7 +283,7 @@ func TestATableCreatedFromAQueryTakesItsColumnsWithoutTheirSettings(t *testing.T
 	for index := range copied.Columns {
 		column := &copied.Columns[index]
 		require.True(t, column.Nullable, column.Name)
-		require.Nil(t, column.GoTypeOverride, column.Name)
+		require.Nil(t, column.Declaration, column.Name)
 		require.Nil(t, column.NullableOverride, column.Name)
 	}
 	require.Equal(t, sqlmodel.TypeCategoryInteger, copied.Columns[0].SQLType.Category)
@@ -279,8 +295,7 @@ func TestACommentIsRecordedOnTheRelationOrColumnItNames(t *testing.T) {
 	catalogue, diagnostics := replayPostgresMigrations(t,
 		"CREATE TABLE users (id bigint, name text);\nCREATE VIEW names AS SELECT name FROM users;",
 		"COMMENT ON TABLE users IS 'people';\nCOMMENT ON COLUMN users.name IS 'what they are called';\n"+
-			"COMMENT ON VIEW names IS 'just names';\nCOMMENT ON COLUMN names.name IS 'the name';\n"+
-			"COMMENT ON TABLE missing IS 'nothing';\nCOMMENT ON COLUMN users.missing IS 'nothing';")
+			"COMMENT ON VIEW names IS 'just names';\nCOMMENT ON COLUMN names.name IS 'the name';")
 
 	require.Empty(t, diagnosticMessages(diagnostics))
 	users := catalogue.LookupTable("", "users")
@@ -300,6 +315,418 @@ func TestACommentIsRecordedOnTheRelationOrColumnItNames(t *testing.T) {
 			t.Parallel()
 
 			require.Equal(t, testCase.want, testCase.got)
+		})
+	}
+}
+
+func TestPostgresTypeCommentsKeepEnumArrayAndQuotedTypeNamesDistinct(t *testing.T) {
+	t.Parallel()
+
+	schema := replayMigrationsWith(t, postgres.New(), `
+CREATE TYPE mood AS ENUM ('calm');
+CREATE TYPE "mood[]" AS ENUM ('square');
+CREATE TYPE "double precision" AS ENUM ('quoted');
+COMMENT ON TYPE mood IS 'element';
+COMMENT ON TYPE "mood[]" IS 'quoted brackets';
+COMMENT ON TYPE "double precision" IS 'quoted words';
+COMMENT ON TYPE mood[] IS 'array';
+COMMENT ON TYPE public.mood[][] IS NULL;
+COMMENT ON TYPE double precision IS 'built-in';
+`).Schemas["public"]
+	require.Equal(t, "element", schema.Enums["mood"].Comment)
+	require.Equal(t, "quoted brackets", schema.Enums["mood[]"].Comment)
+	require.Equal(t, "quoted words", schema.Enums["double precision"].Comment)
+}
+
+func TestPostgresTypeCommentsResolveKeywordsAndOrdinaryTypeNames(t *testing.T) {
+	t.Parallel()
+
+	catalogue := replayMigrationsWith(t, postgres.New(), `
+CREATE SCHEMA reports;
+CREATE TYPE reports."integer" AS ENUM ('keyword');
+CREATE TYPE reports.int4 AS ENUM ('native');
+CREATE TYPE reports."boolean" AS ENUM ('quoted');
+CREATE TYPE reports.serial AS ENUM ('column shorthand');
+CREATE TYPE reports.citext AS ENUM ('extension spelling');
+COMMENT ON TYPE reports."integer" IS 'qualified';
+COMMENT ON TYPE reports.int4 IS 'qualified';
+SET search_path TO reports, pg_catalog;
+COMMENT ON TYPE integer IS 'SQL keyword';
+COMMENT ON TYPE int4 IS 'first visible';
+COMMENT ON TYPE "boolean" IS 'quoted identifier';
+SET search_path TO pg_catalog, reports;
+COMMENT ON TYPE int4 IS 'explicit system first';
+SET search_path TO reports;
+COMMENT ON TYPE int4 IS 'implicit system first';
+COMMENT ON TYPE serial IS 'user type';
+COMMENT ON TYPE citext IS 'user type';
+`)
+	enums := catalogue.Schemas["reports"].Enums
+	require.Equal(t, "qualified", enums["integer"].Comment)
+	require.Equal(t, "first visible", enums["int4"].Comment)
+	require.Equal(t, "quoted identifier", enums["boolean"].Comment)
+	require.Equal(t, "user type", enums["serial"].Comment)
+	require.Equal(t, "user type", enums["citext"].Comment)
+}
+
+func TestPostgresJSONTypeKeywordFromVersion17(t *testing.T) {
+	t.Parallel()
+
+	const migration = `
+CREATE SCHEMA reports;
+CREATE TYPE reports."json" AS ENUM ('user');
+COMMENT ON TYPE reports."json" IS 'before';
+SET search_path TO reports, pg_catalog;
+COMMENT ON TYPE json IS 'selected';
+`
+	for _, tc := range []struct{ version, want string }{
+		{"15", "selected"}, {"16", "selected"}, {"17", "before"}, {"18", "before"},
+	} {
+		t.Run(tc.version, func(t *testing.T) {
+			t.Parallel()
+
+			catalogue := replayMigrationsWith(t, postgres.New(postgres.Options.WithServerVersion(tc.version)), migration)
+			require.Equal(t, tc.want, catalogue.Schemas["reports"].Enums["json"].Comment)
+		})
+	}
+}
+
+func TestCockroachTypeCommentsSelectTheFirstVisibleUserType(t *testing.T) {
+	t.Parallel()
+
+	catalogue := replayMigrationsWith(t, cockroachdb.New(), `
+CREATE SCHEMA first;
+CREATE SCHEMA second;
+CREATE TYPE first.int4 AS ENUM ('first');
+CREATE TYPE second.int4 AS ENUM ('second');
+SET search_path TO second, first, pg_catalog;
+COMMENT ON TYPE int4 IS 'second';
+SET search_path TO first, pg_catalog, second;
+COMMENT ON TYPE "int4" IS 'first';
+`)
+	require.Equal(t, "first", catalogue.Schemas["first"].Enums["int4"].Comment)
+	require.Equal(t, "second", catalogue.Schemas["second"].Enums["int4"].Comment)
+}
+
+func TestCockroachEnumArrayNamesFollowDeclarationOrderAndRename(t *testing.T) {
+	t.Parallel()
+	for _, test := range []struct {
+		name, first, second string
+		duplicate           bool
+	}{
+		{"a generated array keeps its name", "mood", "_mood", true},
+		{"two enums own separate arrays", "_mood", "mood", false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			b := newCatalogueBuilder(cockroachdb.New(), namespace.Default())
+			setup := "CREATE SCHEMA names; CREATE TYPE names." + test.first + " AS ENUM ('first');"
+			require.Empty(t, applyMigration(t, b, "001_setup.up.sql", setup, 0))
+			create := "CREATE TYPE names." + test.second + " AS ENUM ('second');"
+			diagnostics := applyMigration(t, b, "002_enum.up.sql", create, 1)
+			enums := b.Catalogue().Schemas["names"].Enums
+			refusedArray := func(name string) {
+				t.Helper()
+				comment := "COMMENT ON TYPE names." + name + " IS 'protected';"
+				result := applyMigration(t, b, "003_array.up.sql", comment, 2)
+				require.Len(t, result, 1)
+				require.Equal(t, diag.CodeParseError, result[0].Code)
+				require.Equal(t, "cannot modify implicit array type names."+name, result[0].Message)
+			}
+			if test.duplicate {
+				require.Len(t, diagnostics, 1)
+				require.Equal(t, diag.CodeDuplicateObject, diagnostics[0].Code)
+				require.Len(t, enums, 1)
+				refusedArray("_mood")
+			} else {
+				require.Empty(t, diagnostics)
+				require.NotNil(t, enums["mood"].Array)
+				require.Equal(t, "___mood", enums["mood"].Array.Name)
+				require.Empty(t, applyMigration(t, b, "003_explicit.up.sql", "COMMENT ON TYPE names._mood IS 'explicit';", 2))
+				refusedArray("__mood")
+				refusedArray("___mood")
+			}
+			require.Empty(t, applyMigration(t, b, "004_rename.up.sql", `COMMENT ON TYPE names.mood IS 'original';
+ALTER TYPE names.mood RENAME TO renamed;`, 3))
+			require.Nil(t, enums["mood"])
+			require.Equal(t, "original", enums["renamed"].Comment)
+			refusedArray("_renamed")
+			if !test.duplicate {
+				require.Equal(t, "explicit", enums["_mood"].Comment)
+				refusedArray("__mood")
+			}
+
+			require.Empty(t, applyMigration(t, b, "005_external.up.sql", "COMMENT ON TYPE names.___mood IS 'external';", 4))
+		})
+	}
+}
+
+func TestRenameEnumOntoAnotherEnumsArray(t *testing.T) {
+	t.Parallel()
+	for _, engine := range []dialect.DialectPort{postgres.New(), timescaledb.New(), cockroachdb.New()} {
+		t.Run(engine.Info().Name, func(t *testing.T) {
+			t.Parallel()
+			b := newCatalogueBuilder(engine, namespace.Default())
+			const setup = `CREATE SCHEMA names;
+CREATE TYPE names.cedar AS ENUM ('cedar');
+CREATE TYPE names.pine AS ENUM ('pine');
+COMMENT ON TYPE names.cedar IS 'incumbent';
+COMMENT ON TYPE names.pine IS 'moving';`
+			require.Empty(t, applyMigration(t, b, "001_create.up.sql", setup, 0))
+			const rename = "ALTER TYPE names.pine RENAME TO _cedar;"
+			result := applyMigration(t, b, "002_rename.up.sql", rename, 1)
+			enums := b.Catalogue().Schemas["names"].Enums
+			require.Equal(t, "incumbent", enums["cedar"].Comment)
+			if engine.Info().Name == "cockroachdb" {
+				require.Len(t, result, 1)
+				require.Equal(t, diag.CodeDuplicateObject, result[0].Code)
+				require.Equal(t, "moving", enums["pine"].Comment)
+				require.Nil(t, enums["_cedar"])
+				return
+			}
+			require.Empty(t, result)
+			require.Nil(t, enums["pine"])
+			require.Equal(t, "moving", enums["_cedar"].Comment)
+			require.NotNil(t, enums["cedar"].Array)
+			require.NotNil(t, enums["_cedar"].Array)
+			require.Equal(t, "__cedar", enums["cedar"].Array.Name)
+			require.Equal(t, "__cedar_1", enums["_cedar"].Array.Name)
+		})
+	}
+}
+
+func TestSystemInt4ArrayCommentFollowsTheFirstVisibleType(t *testing.T) {
+	t.Parallel()
+	for _, engine := range []dialect.DialectPort{postgres.New(), timescaledb.New(), cockroachdb.New()} {
+		t.Run(engine.Info().Name, func(t *testing.T) {
+			t.Parallel()
+			builder := newCatalogueBuilder(engine, namespace.Default())
+			const setup = `CREATE SCHEMA names;
+CREATE TYPE names._int4 AS ENUM ('lower');
+CREATE TYPE names."_Int4" AS ENUM ('mixed');
+COMMENT ON TYPE names._int4 IS 'local';`
+			require.Empty(t, applyMigration(t, builder, "001_setup.up.sql", setup, 0))
+			enums := builder.Catalogue().Schemas["names"].Enums
+			system := func(ddl string) {
+				t.Helper()
+				issues := applyMigration(t, builder, "002_system.up.sql", ddl, 1)
+				if engine.Info().Name == "cockroachdb" {
+					require.Len(t, issues, 1)
+					require.Equal(t, diag.CodeParseError, issues[0].Code)
+					require.Contains(t, issues[0].Message, "cannot modify implicit array type pg_catalog._int4")
+					require.Equal(t, 17, issues[0].Column)
+				} else {
+					require.Empty(t, issues)
+				}
+			}
+			system("COMMENT ON TYPE pg_catalog._int4 IS 'system';")
+			system("COMMENT ON TYPE _int4 IS 'implicit system';")
+			require.Equal(t, "local", enums["_int4"].Comment)
+			const first = `SET search_path = names, pg_catalog;
+COMMENT ON TYPE _int4 IS 'user first';
+COMMENT ON TYPE "_Int4" IS 'mixed';`
+			require.Empty(t, applyMigration(t, builder, "003_user.up.sql", first, 2))
+			require.Equal(t, "user first", enums["_int4"].Comment)
+			require.Equal(t, "mixed", enums["_Int4"].Comment)
+			require.Empty(t, applyMigration(t, builder, "004_path.up.sql", "SET search_path = pg_catalog, names;", 3))
+			system(`COMMENT ON TYPE "_int4" IS 'system first';`)
+			require.Equal(t, "user first", enums["_int4"].Comment)
+			require.Empty(t, applyMigration(t, builder, "005_mixed.up.sql", `COMMENT ON TYPE "_Int4" IS 'mixed again';`, 4))
+			require.Equal(t, "mixed again", enums["_Int4"].Comment)
+		})
+	}
+}
+
+func TestSystemArrayCommentDependsOnlyOnThePathBeforeItsOwner(t *testing.T) {
+	t.Parallel()
+	for _, engine := range []dialect.DialectPort{postgres.New(), timescaledb.New(), cockroachdb.New()} {
+		t.Run(engine.Info().Name, func(t *testing.T) {
+			t.Parallel()
+			builder := newCatalogueBuilder(engine, namespace.Default())
+			const setup = "CREATE SCHEMA names; CREATE TYPE names._int4 AS ENUM ('local');"
+			require.Empty(t, applyMigration(t, builder, "001_setup.up.sql", setup, 0))
+			enum := builder.Catalogue().Schemas["names"].Enums["_int4"]
+			system := ""
+			if engine.Info().Name == "cockroachdb" {
+				system = diag.CodeParseError
+			}
+			for _, test := range []struct{ path, code, write, want string }{
+				{`SET search_path TO names, "$user", pg_catalog`, "", "local", "local"},
+				{`SET search_path TO "$user", pg_catalog, names`, diag.CodePartlyAnalysed, "role", "local"},
+				{`SET search_path TO pg_catalog, "$user", names`, system, "system", "local"},
+				{`SET search_path TO "$user", names`, system, "implicit", "local"},
+				{"SET search_path TO names, pg_catalog; SELECT set_config('search_path','pg_catalog,names',false)", diag.CodePartlyAnalysed, "runtime", "local"},
+				{"SET search_path TO names, pg_catalog", "", "resolved", "resolved"},
+			} {
+				require.Empty(t, applyMigration(t, builder, "002_path.up.sql", test.path+";", 1))
+				found := applyMigration(t, builder, "003_comment.up.sql", "COMMENT ON TYPE _int4 IS '"+test.write+"';", 2)
+				if test.code == "" {
+					require.Empty(t, found, test.path)
+				} else {
+					require.Len(t, found, 1, test.path)
+					require.Equal(t, test.code, found[0].Code, test.path)
+				}
+				require.Equal(t, test.want, enum.Comment, test.path)
+			}
+		})
+	}
+}
+
+func TestDatabaseQualifiedTypeCommentPreservesTheLocalEnum(t *testing.T) {
+	t.Parallel()
+
+	for _, engine := range []dialect.DialectPort{postgres.New(), timescaledb.New(), cockroachdb.New(), duckdb.New()} {
+		t.Run(engine.Info().Name, func(t *testing.T) {
+			t.Parallel()
+
+			builder := newCatalogueBuilder(engine, namespace.Default())
+			setup := "CREATE SCHEMA inventory; CREATE TYPE inventory.mood AS ENUM ('calm'); " +
+				"COMMENT ON TYPE inventory.mood IS 'local marker';"
+			require.Empty(t, applyMigration(t, builder, "001_schema.up.sql", setup, 0))
+			targets := []string{`"other.db" . inventory . "mood"`}
+			if engine.Info().Name == "postgres" || engine.Info().Name == "timescaledb" {
+				targets = append(targets, "project.inventory.mood", "project.inventory.mood [2] []", "project.inventory.mood ARRAY[3]")
+			}
+			for _, target := range targets {
+				diagnostics := applyMigration(t, builder, "002_comment.up.sql", "COMMENT ON TYPE "+target+" IS NULL;", 1)
+				require.Equal(t, "local marker", builder.Catalogue().Schemas["inventory"].Enums["mood"].Comment, target)
+				require.Len(t, diagnostics, 1, target)
+				require.Equal(t, diag.CodePartlyAnalysed, diagnostics[0].Code, target)
+				require.Contains(t, diagnostics[0].Message, target)
+				require.Equal(t, len("COMMENT ON TYPE ")+1, diagnostics[0].Column)
+				require.Equal(t, diagnostics[0].Column+len(target), diagnostics[0].EndColumn)
+			}
+
+			require.Empty(t, applyMigration(t, builder, "003_local.up.sql", "COMMENT ON TYPE inventory.mood IS 'changed locally';", 2))
+			require.Equal(t, "changed locally", builder.Catalogue().Schemas["inventory"].Enums["mood"].Comment)
+		})
+	}
+}
+
+func TestACommentOnAMissingRelationOrColumnIsRefused(t *testing.T) {
+	t.Parallel()
+
+	testCases := []struct {
+		engine    dialect.DialectPort
+		name      string
+		migration string
+		want      []string
+	}{
+		{
+			name:   "PostgreSQL refuses a missing table, view or column, and a table or view of the other kind",
+			engine: postgres.New(),
+			migration: "CREATE TABLE users (id bigint, name text);\nCREATE VIEW names AS SELECT name FROM users;\n" +
+				"COMMENT ON TABLE missing IS 'nothing';\nCOMMENT ON VIEW missing IS 'nothing';\n" +
+				"COMMENT ON COLUMN missing.name IS 'nothing';\nCOMMENT ON COLUMN users.missing IS 'nothing';\n" +
+				"COMMENT ON TABLE names IS 'a view';\nCOMMENT ON VIEW users IS 'a table';\n" +
+				"COMMENT ON COLUMN names.name IS 'a view column';",
+			want: []string{
+				"table missing not found in schema public", "view missing not found in schema public",
+				"table missing not found in schema public", "column missing not found in table users",
+				"table names not found in schema public", "view users not found in schema public",
+			},
+		},
+		{
+			name:   "PostgreSQL takes a column comment on a field of a composite type",
+			engine: postgres.New(),
+			migration: "CREATE TYPE pair AS (left_side integer, right_side integer);\n" +
+				"COMMENT ON COLUMN pair.left_side IS 'the left';\nCOMMENT ON COLUMN pair.missing IS 'nothing';",
+			want: []string{"column missing not found in table pair"},
+		},
+		{
+			name:   "CockroachDB refuses a column comment on a view",
+			engine: cockroachdb.New(),
+			migration: "CREATE TABLE users (id INT8, name STRING);\nCREATE VIEW names AS SELECT name FROM users;\n" +
+				"COMMENT ON COLUMN users.name IS 'a table column';\nCOMMENT ON COLUMN names.name IS 'a view column';",
+			want: []string{"table names not found in schema public"},
+		},
+		{
+			name:   "DuckDB refuses a missing relation or column and takes a table and a view by either kind",
+			engine: duckdb.New(),
+			migration: "CREATE TABLE users (id BIGINT, name VARCHAR);\nCREATE VIEW names AS SELECT name FROM users;\n" +
+				"COMMENT ON TABLE names IS 'a view';\nCOMMENT ON VIEW users IS 'a table';\n" +
+				"COMMENT ON TABLE missing IS 'nothing';\nCOMMENT ON COLUMN users.missing IS 'nothing';",
+			want: []string{"table missing not found in schema main", "column missing not found in table users"},
+		},
+		{
+			name:   "MySQL refuses a table comment on a missing table or a view",
+			engine: mysql.New(),
+			migration: "CREATE TABLE users (id BIGINT, name TEXT);\nCREATE VIEW names AS SELECT name FROM users;\n" +
+				"ALTER TABLE users ENGINE = InnoDB COMMENT = 'people';\nALTER TABLE missing COMMENT = 'nothing';\n" +
+				"ALTER TABLE names COMMENT = 'a view';",
+			want: []string{"table missing not found in schema ", "table names not found in schema "},
+		},
+		{
+			name:   "PostgreSQL comments with COMMENT ON MATERIALIZED VIEW only on a materialized view",
+			engine: postgres.New(),
+			migration: "CREATE TABLE users (id bigint, name text);\nCREATE MATERIALIZED VIEW counted AS SELECT count(*) AS n FROM users;\n" +
+				"CREATE VIEW names AS SELECT name FROM users;\nCOMMENT ON MATERIALIZED VIEW counted IS 'a materialized view';\n" +
+				"COMMENT ON MATERIALIZED VIEW names IS 'a view';\nCOMMENT ON MATERIALIZED VIEW users IS 'a table';",
+			want: []string{"materialized view names not found in schema public", "materialized view users not found in schema public"},
+		},
+		{
+			name:   "TimescaleDB comments on a continuous aggregate as on a view",
+			engine: timescaledb.New(),
+			migration: "CREATE TABLE readings (taken timestamptz NOT NULL, reading int);\n" +
+				"CREATE MATERIALIZED VIEW daily WITH (timescaledb.continuous) AS SELECT time_bucket('1 day', taken) AS day, sum(reading) AS total " +
+				"FROM readings GROUP BY 1 WITH NO DATA;\nCOMMENT ON VIEW daily IS 'a continuous aggregate';\n" +
+				"COMMENT ON MATERIALIZED VIEW daily IS 'a continuous aggregate';",
+			want: []string{"materialized view daily not found in schema public"},
+		},
+		{
+			name:   "CockroachDB has no COMMENT ON MATERIALIZED VIEW",
+			engine: cockroachdb.New(),
+			migration: "CREATE TABLE users (id INT8, name STRING);\nCREATE MATERIALIZED VIEW counted AS SELECT count(*) AS n FROM users;\n" +
+				"COMMENT ON VIEW counted IS 'a materialized view';\nCOMMENT ON MATERIALIZED VIEW counted IS 'a materialized view';",
+			want: []string{"failed to interpret DDL: post-parse hook 2: syntax error near \"MATERIALIZED\": CockroachDB has no COMMENT ON " +
+				"MATERIALIZED VIEW; comment on a materialized view with COMMENT ON VIEW"},
+		},
+		{
+			name:   "PostgreSQL refuses a comment on a missing schema or a function that is neither built in nor created",
+			engine: postgres.New(),
+			migration: "CREATE SCHEMA app;\nCREATE FUNCTION app.answer() RETURNS int LANGUAGE sql AS 'SELECT 42';\n" +
+				"COMMENT ON SCHEMA app IS 'the app';\nCOMMENT ON SCHEMA public IS 'the default';\nCOMMENT ON SCHEMA pg_catalog IS 'the system';\n" +
+				"COMMENT ON SCHEMA missing IS 'nothing';\nCOMMENT ON FUNCTION app.answer() IS 'the answer';\n" +
+				"COMMENT ON FUNCTION lower(text) IS 'built in';\nCOMMENT ON FUNCTION missing() IS 'nothing';\n" +
+				"COMMENT ON FUNCTION answer IS 'not on the search path';",
+			want: []string{
+				"schema missing not found", "function missing not found in schema public", "function answer not found in schema public",
+			},
+		},
+		{
+			name:   "CockroachDB refuses a comment on a missing schema or function",
+			engine: cockroachdb.New(),
+			migration: "CREATE FUNCTION answer() RETURNS INT LANGUAGE SQL AS 'SELECT 42';\nCOMMENT ON FUNCTION answer IS 'the answer';\n" +
+				"COMMENT ON SCHEMA missing IS 'nothing';\nCOMMENT ON FUNCTION missing() IS 'nothing';",
+			want: []string{"schema missing not found", "function missing not found in schema public"},
+		},
+		{
+			name:   "DuckDB refuses a comment on a missing or built-in function or macro",
+			engine: duckdb.New(),
+			migration: "CREATE MACRO add_one(x) AS x + 1;\nCREATE MACRO numbers() AS TABLE SELECT 1 AS n;\n" +
+				"COMMENT ON MACRO add_one IS 'adds one';\nCOMMENT ON MACRO TABLE numbers IS 'numbers';\n" +
+				"COMMENT ON FUNCTION missing IS 'nothing';\nCOMMENT ON FUNCTION lower IS 'built in';",
+			want: []string{"function missing not found in schema main", "function lower not found in schema main"},
+		},
+		{
+			name:   "ClickHouse refuses a column comment on a missing table or column unless it says IF EXISTS",
+			engine: clickhouse.New(),
+			migration: "CREATE TABLE users (id Int64, name String) ENGINE = MergeTree ORDER BY id;\n" +
+				"ALTER TABLE users COMMENT COLUMN name 'what they are called', MODIFY COMMENT 'people';\n" +
+				"ALTER TABLE users COMMENT COLUMN IF EXISTS missing 'nothing';\n" +
+				"ALTER TABLE users COMMENT COLUMN missing 'nothing';\nALTER TABLE missing MODIFY COMMENT 'nothing';",
+			want: []string{"column missing not found in table users", "table missing not found in schema default"},
+		},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			builder := newCatalogueBuilder(testCase.engine, namespace.Default())
+			diagnostics := applyMigration(t, builder, "migration.sql", testCase.migration, 0)
+
+			require.Equal(t, testCase.want, diagnosticMessages(diagnostics))
 		})
 	}
 }
@@ -445,17 +872,29 @@ func TestSettingAColumnDefaultChangesOnlyTheDefault(t *testing.T) {
 	builder, _ := setupBuilderWithTable("items", sqlmodel.Column{Name: "id", Nullable: true}, sqlmodel.Column{Name: "label"})
 	table := builder.Catalogue().LookupTable("public", "items")
 
-	set := ast.NewCatalogueMutation(ast.MutationAlterTableAlterColumn, "public", "items", ast.WithColumnName("id"), ast.WithColumnDefault(true))
-	require.NoError(t, builder.applyAlterTableAlterColumn(set))
+	set := ast.NewSchemaChange(&ast.AlterColumn{
+		AlterTableTarget: ast.AlterTable("public", "items"),
+		Column:           "id",
+		Action:           ast.SetDefault(true),
+	})
+	require.NoError(t, builder.applyMutation(t.Context(), set))
 	require.True(t, table.Columns[0].HasDefault)
 	require.True(t, table.Columns[0].Nullable)
 
-	dropped := ast.NewCatalogueMutation(ast.MutationAlterTableAlterColumn, "public", "items", ast.WithColumnName("id"), ast.WithColumnDefault(false))
-	require.NoError(t, builder.applyAlterTableAlterColumn(dropped))
+	dropped := ast.NewSchemaChange(&ast.AlterColumn{
+		AlterTableTarget: ast.AlterTable("public", "items"),
+		Column:           "id",
+		Action:           ast.SetDefault(false),
+	})
+	require.NoError(t, builder.applyMutation(t.Context(), dropped))
 	require.False(t, table.Columns[0].HasDefault)
 
-	missing := ast.NewCatalogueMutation(ast.MutationAlterTableAlterColumn, "public", "items", ast.WithColumnName("absent"), ast.WithColumnDefault(true))
-	require.Error(t, builder.applyAlterTableAlterColumn(missing))
+	missing := ast.NewSchemaChange(&ast.AlterColumn{
+		AlterTableTarget: ast.AlterTable("public", "items"),
+		Column:           "absent",
+		Action:           ast.SetDefault(true),
+	})
+	require.Error(t, builder.applyMutation(t.Context(), missing))
 }
 
 func TestRedefiningAColumnKeepsWhatTheNewDefinitionLeavesOut(t *testing.T) {

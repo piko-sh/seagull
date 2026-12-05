@@ -30,11 +30,11 @@ import (
 )
 
 // commandOutputPass validates that the query command is consistent with the output
-// columns. SELECT-style commands (one, many, stream) must produce columns; exec-style
+// columns. SELECT-style commands (one, many, stream) must produce columns, and exec-style
 // commands must not, unless every column is of the dialect's void type.
 type commandOutputPass struct {
-	// dialect holds what the pass reads of the dialect, its void type and lexical rules; nil
-	// when there is no dialect.
+	// dialect holds what the pass reads of the dialect, its void type and lexical rules, and
+	// is nil when there is no dialect.
 	dialect *dialectFacts
 }
 
@@ -83,7 +83,7 @@ func (p *commandOutputPass) Analyse(_ context.Context, subject *DiagnosticContex
 }
 
 // discardedRowsDiagnostic warns about a batch or copyfrom query whose statement returns
-// rows, a SELECT or a statement with RETURNING: the generated method returns only an
+// rows, a SELECT or a statement with RETURNING. The generated method returns only an
 // error, so the rows are discarded.
 //
 // Takes subject (*DiagnosticContext) which holds the query.
@@ -108,8 +108,8 @@ func discardedRowsDiagnostic(subject *DiagnosticContext, facts *dialectFacts) *d
 }
 
 // returnsOnlyVoid reports whether every output column of a query is of the dialect's void
-// type, as SELECT pg_advisory_xact_lock($1) is: the statement returns nothing to read, so
-// an exec command fits it.
+// type, as SELECT pg_advisory_xact_lock($1) is, because the statement returns nothing to
+// read, so an exec command fits it.
 //
 // Takes subject (*DiagnosticContext) which holds the query.
 // Takes facts (*dialectFacts) which gives the dialect's void type, or nil.
@@ -158,7 +158,7 @@ func conflictDoNothingReturningDiagnostic(subject *DiagnosticContext, facts *dia
 }
 
 // skipsConflictingRows reports whether a statement skips a row that conflicts with an
-// existing one, as ON CONFLICT DO NOTHING does: as the dialect recorded it on the
+// existing one, as ON CONFLICT DO NOTHING does, either as the dialect recorded it on the
 // analysis, or, when it recorded nothing, as the statement's code says, its comments and
 // string literals left out.
 //
@@ -204,7 +204,7 @@ func optionalMisuseDiagnostic(subject *DiagnosticContext) *diag.SourceError {
 // meaning, or an empty string when optional is unset or valid.
 //
 // The flag applies only to a static command:one, where a zero row becomes (row, false,
-// nil); any other command, a runtime builder, or a query requiring dynamic parameter
+// nil). Any other command, a runtime builder, or a query requiring dynamic parameter
 // preparation is rejected.
 //
 // Takes query (*sqlmodel.AnalysedQuery) whose command and dynamic flags are inspected.
@@ -229,14 +229,14 @@ func optionalMisuseReason(query *sqlmodel.AnalysedQuery) string {
 }
 
 // codeSaysDoNothingOnConflict reports whether SQL holds the words ON CONFLICT followed,
-// later, by DO NOTHING, each pair written next to each other, reading only its code:
+// later, by DO NOTHING, each pair written next to each other, reading only its code, so
 // whitespace, comments and string literals are passed over, and a word inside a quoted
 // identifier is no keyword.
 //
 // Takes rules (sqllex.Rules) which is how the dialect writes SQL.
 // Takes sql (string) which is the query's SQL.
 //
-// Returns bool which is true when the code holds ON CONFLICT ... DO NOTHING; the text
+// Returns bool which is true when the code holds ON CONFLICT ... DO NOTHING, and the text
 // read before a lexical error is all that counts.
 func codeSaysDoNothingOnConflict(rules sqllex.Rules, sql string) bool {
 	scanner := sqllex.NewScanner(rules, sql)

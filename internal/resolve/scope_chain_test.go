@@ -888,7 +888,7 @@ func TestScopeChainHasNoRowValuesWhereTheDialectHasNone(t *testing.T) {
 	require.False(t, found)
 }
 
-func manyRelationsQuery(t *testing.T, count int) func() {
+func manyRelationsQuery(t *testing.T, count int) int {
 	t.Helper()
 
 	aliases := make([]string, 0, count)
@@ -900,27 +900,26 @@ func manyRelationsQuery(t *testing.T, count int) func() {
 			{Name: "c" + alias, SQLType: sqlmodel.SQLType{EngineName: "int4", Category: sqlmodel.TypeCategoryInteger}},
 		}})
 	}
-	return func() {
-		scope := NewRootScopeChain(ScopeKindQuery, testScopeRules)
-		scope.SetFromOrder(aliases)
-		for index, alias := range aliases {
-			joinKind := ast.JoinInner
-			if index == len(aliases)-1 {
-				joinKind = ast.JoinRight
-			}
-			scope.AddTable(ast.TableReference{Name: alias}, joinKind, tables[index])
+	scope := NewRootScopeChain(ScopeKindQuery, testScopeRules)
+	scope.SetFromOrder(aliases)
+	for index, alias := range aliases {
+		joinKind := ast.JoinInner
+		if index == len(aliases)-1 {
+			joinKind = ast.JoinRight
 		}
-		for _, alias := range aliases {
-			_, _, err := scope.ResolveColumn("", "c"+alias)
-			require.NoError(t, err)
-		}
+		scope.AddTable(ast.TableReference{Name: alias}, joinKind, tables[index])
 	}
+	for _, alias := range aliases {
+		_, _, err := scope.ResolveColumn("", "c"+alias)
+		require.NoError(t, err)
+	}
+	return scope.relationVisits
 }
 
 func TestRegisteringAndResolvingManyRelationsTakesLinearTime(t *testing.T) {
 	t.Parallel()
 
-	scaling.Linear(t, manyRelationsQuery(t, 200), manyRelationsQuery(t, 800))
+	scaling.LinearCount(t, manyRelationsQuery(t, 200), manyRelationsQuery(t, 800))
 }
 
 func TestRelationsKeepFromOrderAcrossRegistrations(t *testing.T) {
@@ -1103,4 +1102,33 @@ func TestScopeChainDepthIsReportedAsADepthLimit(t *testing.T) {
 	_, _, err := scope.ResolveColumn("", "name")
 	require.ErrorIs(t, err, ErrScopeChainDepthExceeded)
 	assert.Equal(t, diag.CodeDepthLimit, ExtractErrorCode(err))
+}
+
+func TestAnUnknownNameNamesTheObjectItIsAbout(t *testing.T) {
+	t.Parallel()
+
+	root := NewRootScopeChain(ScopeKindQuery, testScopeRules)
+	root.AddTable(ast.TableReference{Name: "people"}, ast.JoinInner, catalogueTable("people",
+		catalogueColumn("surname", sqlmodel.TypeCategoryText, false)))
+
+	testCases := []struct {
+		name   string
+		alias  string
+		column string
+		want   diag.Subject
+	}{
+		{name: "an unqualified column", alias: "", column: "nmae", want: diag.Subject{Kind: diag.SubjectColumn, Name: "nmae", Reason: diag.ReasonUnknown}},
+		{name: "a column of a known table", alias: "people", column: "nmae", want: diag.Subject{Kind: diag.SubjectColumn, Name: "nmae", Reason: diag.ReasonUnknown}},
+		{name: "an unknown table", alias: "pets", column: "nmae", want: diag.Subject{Kind: diag.SubjectRelation, Name: "pets", Reason: diag.ReasonUnknown}},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			_, _, err := root.ResolveColumn(testCase.alias, testCase.column)
+			var problem *Error
+			require.ErrorAs(t, err, &problem)
+			assert.Equal(t, testCase.want, problem.Subject)
+		})
+	}
 }

@@ -1,0 +1,4 @@
+{
+  "description": "Without CREATE EXTENSION fuzzystrmatch the levenshtein and soundex functions are unknown, as PostgreSQL has them only from the extension.",
+  "expectedDiagnosticCount": 2
+}

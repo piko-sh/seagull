@@ -21,98 +21,177 @@ package chvalues
 import (
 	"fmt"
 	"go/ast"
+	"reflect"
 	"strconv"
 	"strings"
 
 	"piko.sh/goastutil"
 
 	shapesource "seagull.sh/seagull/internal/emit/internal/chvalues/source"
+	"seagull.sh/seagull/internal/gogen"
+	"seagull.sh/seagull/internal/gogen/goast"
 	"seagull.sh/seagull/internal/gogen/helpers"
+	"seagull.sh/seagull/internal/gomodel"
 	"seagull.sh/seagull/internal/sqlmodel"
 )
 
-// Shapes collects immutable descriptors for one emitted package. Its zero value is ready
-// to use; descriptor order follows the emitter's deterministic query order.
-type Shapes struct {
-	// err retains the first descriptor parsing failure.
-	err error
+// Shapes holds the encoded descriptors of one generated ClickHouse table in ordinal
+// order. Files only reference entries, while the package compiles the collected keys.
+type Shapes []string
 
-	// indices maps encoded shapes to their descriptor positions.
-	indices map[string]int
-
-	// descriptions holds compiled shapes in first-use order.
-	descriptions []shapesource.ShapeDescription
-}
-
-// Bind binds a named parameter using a descriptor compiled into the generated package.
+// BindShape binds a named parameter using a descriptor compiled into the generated
+// package.
 //
 // Takes vocabulary (helpers.Vocabulary) which names the generated helper identifiers.
+// Takes tables (*gogen.TableReferences) which records the query's lookup table
+// references.
 // Takes access (ast.Expr) which reads the parameter value.
 // Takes parameter (*sqlmodel.QueryParameter) which describes the parameter's SQL type.
+// Takes resolver (gomodel.GoTypeResolver) which maps its concrete Go type.
 //
 // Returns ast.Expr which calls the generated value formatter with a compiled descriptor.
-func (shapes *Shapes) Bind(vocabulary helpers.Vocabulary, access ast.Expr, parameter *sqlmodel.QueryParameter) ast.Expr {
+func BindShape(vocabulary helpers.Vocabulary, tables *gogen.TableReferences, access ast.Expr, parameter *sqlmodel.QueryParameter, resolver gomodel.GoTypeResolver) ast.Expr {
 	if holdsFloatValue(&parameter.SQLType) {
-		return bindNamedFloat(vocabulary, access, parameter)
+		return bindFloat(vocabulary, tables, access, parameter, resolver, true)
 	}
 	return goastutil.CallExpr(goastutil.CachedIdent(vocabulary.Helper("ClickHouseShapedValue")),
-		access, shapes.reference(vocabulary, ParameterShape(parameter)))
+		access, tables.Index(vocabulary.Helper("ClickHouseShapes"), ParameterShape(parameter)))
 }
 
-// AppendRow checks and converts a native row using its generated descriptor.
+// nullablePrimitive binds a known nullable scalar through its concrete Go representation.
+//
+// Takes vocabulary (helpers.Vocabulary) which names the generated helpers.
+// Takes access (ast.Expr) which reads the argument.
+// Takes parameter (*sqlmodel.QueryParameter) which describes the SQL parameter.
+// Takes resolver (gomodel.GoTypeResolver) which resolves SQL types to Go types.
+//
+// Returns ast.Expr which binds the nullable value, or is nil when its type needs another
+// writer.
+func nullablePrimitive(vocabulary helpers.Vocabulary, access ast.Expr, parameter *sqlmodel.QueryParameter, resolver gomodel.GoTypeResolver) ast.Expr {
+	if !parameter.Nullable || parameter.IsOptional || parameter.IsSlice || parameter.Kind == sqlmodel.ParameterDirectiveSortable ||
+		resolver == nil || gomodel.ParameterOverride(resolver, parameter) != nil {
+		return nil
+	}
+	target := goast.ResolveGoType(parameter.SQLType, true, resolver)
+	if gomodel.IsNullValue(target) && target.Name == "" {
+		target = target.Composite.Arguments[0]
+		access = goastutil.CallExpr(goastutil.SelectorExprFrom(access, "Ptr"))
+	} else {
+		var pointer bool
+		target.Name, pointer = strings.CutPrefix(target.Name, "*")
+		if !pointer {
+			return nil
+		}
+	}
+	writer, _ := primitiveWriters(parameter.SQLType.Category, gogen.BuiltinKind(target))
+	if writer == "" {
+		return nil
+	}
+	return goastutil.CallExpr(goastutil.CachedIdent(vocabulary.Helper("ClickHouseOptionalValue")),
+		access, goastutil.CachedIdent(vocabulary.Helper(writer)))
+}
+
+// typedWriter selects a primitive formatter for the mapped Go parameter type.
+//
+// Takes parameter (*sqlmodel.QueryParameter) which describes the SQL parameter.
+// Takes resolver (gomodel.GoTypeResolver) which resolves SQL types to Go types.
+//
+// Returns string which names the writer, or is empty when no typed writer applies.
+// Returns bool which reports whether the writer appends one array element.
+func typedWriter(parameter *sqlmodel.QueryParameter, resolver gomodel.GoTypeResolver) (string, bool) {
+	if parameter.Nullable || parameter.IsOptional || parameter.Kind == sqlmodel.ParameterDirectiveSortable || resolver == nil || gomodel.ParameterOverride(resolver, parameter) != nil {
+		return "", false
+	}
+	sqlType := &parameter.SQLType
+	goType := goast.ResolveGoType(*sqlType, false, resolver)
+	if parameter.IsPaginationBound() {
+		goType = gomodel.GoType{Composite: nil, Package: "", Name: "int"}
+	}
+	if goType.Package != "" || goType.Composite != nil {
+		return "", false
+	}
+	name, list := goType.Name, parameter.IsSlice
+	if sqlType.Category == sqlmodel.TypeCategoryArray {
+		var sliced bool
+		name, sliced = strings.CutPrefix(name, "[]")
+		if list || !sliced || sqlType.ElementType == nil || sqlType.ElementType.Nullable {
+			return "", false
+		}
+		sqlType, list = sqlType.ElementType, true
+	}
+	goType.Name = name
+	scalar, element := primitiveWriters(sqlType.Category, gogen.BuiltinKind(goType))
+	if list {
+		return element, element != ""
+	}
+	return scalar, false
+}
+
+// primitiveWriters pairs supported SQL categories with their concrete Go scalar.
+//
+// Takes category (sqlmodel.SQLTypeCategory) which is the column's SQL category.
+// Takes kind (reflect.Kind) which is the Go scalar's kind.
+//
+// Returns scalar (string) which names the scalar value helper, or empty when the pair is
+// unsupported.
+// Returns element (string) which names the list append helper, or empty when the pair is
+// unsupported.
+func primitiveWriters(category sqlmodel.SQLTypeCategory, kind reflect.Kind) (scalar, element string) {
+	switch kind {
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+		if category == sqlmodel.TypeCategoryInteger {
+			return "ClickHouseSignedValue", "ClickHouseAppendSigned"
+		}
+	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
+		if category == sqlmodel.TypeCategoryInteger {
+			return "ClickHouseUnsignedValue", "ClickHouseAppendUnsigned"
+		}
+	case reflect.Bool:
+		if category == sqlmodel.TypeCategoryBoolean {
+			return "ClickHouseBoolValue", "ClickHouseAppendBool"
+		}
+	case reflect.String:
+		if category == sqlmodel.TypeCategoryText || category == sqlmodel.TypeCategoryUUID {
+			return "ClickHouseTextValue", "ClickHouseAppendText"
+		}
+	default:
+		return "", ""
+	}
+	return "", ""
+}
+
+// AppendShapedRow checks and converts a native row using its generated descriptor.
 //
 // Takes vocabulary (helpers.Vocabulary) which names the generated helper identifiers.
+// Takes tables (*gogen.TableReferences) which records the query's lookup table
+// references.
 // Takes appendRow (ast.Expr) which is the native batch append method.
 // Takes parameters ([]*sqlmodel.QueryParameter) which describes each row value in order.
 // Takes values ([]ast.Expr) which reads the row values in append order.
 //
 // Returns ast.Expr which calls the generated row adapter with its compiled descriptor.
-func (shapes *Shapes) AppendRow(vocabulary helpers.Vocabulary, appendRow ast.Expr, parameters []*sqlmodel.QueryParameter, values []ast.Expr) ast.Expr {
+func AppendShapedRow(vocabulary helpers.Vocabulary, tables *gogen.TableReferences, appendRow ast.Expr, parameters []*sqlmodel.QueryParameter, values []ast.Expr) ast.Expr {
 	shape := rowShape(parameters)
-	arguments := append([]ast.Expr{appendRow, shapes.reference(vocabulary, shape), goastutil.StrLit(shape)}, values...)
+	arguments := append([]ast.Expr{appendRow, tables.Index(vocabulary.Helper("ClickHouseShapes"), shape), goastutil.StrLit(shape)}, values...)
 	return goastutil.CallExpr(goastutil.CachedIdent(vocabulary.Helper("AppendNativeShapedRow")), arguments...)
 }
 
-// reference interns a shape and returns the expression that reads its descriptor.
-//
-// Takes vocabulary (helpers.Vocabulary) which names the generated helper identifiers.
-// Takes text (string) which is the encoded shape to intern.
-//
-// Returns ast.Expr which indexes the package's compiled shape table.
-func (shapes *Shapes) reference(vocabulary helpers.Vocabulary, text string) ast.Expr {
-	if shapes.indices == nil {
-		shapes.indices = make(map[string]int)
-	}
-	index, found := shapes.indices[text]
-	if !found {
-		description, err := shapesource.DescribeShape(text)
-		if err != nil && shapes.err == nil {
-			shapes.err = fmt.Errorf("compiling ClickHouse shape: %w", err)
-		}
-		index = len(shapes.descriptions)
-		shapes.indices[text] = index
-		shapes.descriptions = append(shapes.descriptions, description)
-	}
-	return &ast.IndexExpr{X: goastutil.CachedIdent(vocabulary.Helper("ClickHouseShapes")), Index: goastutil.IntLit(index)}
-}
-
-// code writes the descriptors as composite literals; none are parsed at runtime.
+// code writes the descriptors as composite literals, so none are parsed at runtime.
 //
 // Takes vocabulary (helpers.Vocabulary) which names the generated helper identifiers.
 //
 // Returns helpers.Code which declares the collected shape descriptors.
 // Returns error when a collected shape could not be parsed.
-func (shapes *Shapes) code(vocabulary helpers.Vocabulary) (helpers.Code, error) {
-	if shapes != nil && shapes.err != nil {
-		return helpers.Code{}, shapes.err
-	}
+func (shapes Shapes) code(vocabulary helpers.Vocabulary) (helpers.Code, error) {
 	var text strings.Builder
 	text.WriteString("[]" + vocabulary.Helper("ClickHouseShape") + "{")
-	if shapes != nil {
-		for _, description := range shapes.descriptions {
-			writeShape(&text, description, vocabulary)
-			text.WriteByte(',')
+	for _, key := range shapes {
+		description, err := shapesource.DescribeShape(key)
+		if err != nil {
+			return helpers.Code{}, fmt.Errorf("compiling ClickHouse shape: %w", err)
 		}
+		writeShape(&text, description, vocabulary)
+		text.WriteByte(',')
 	}
 	text.WriteByte('}')
 	return helpers.Code{Text: text.String(), Imports: nil}, nil

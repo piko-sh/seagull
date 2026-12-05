@@ -39,7 +39,7 @@ var (
 	// errTypeDepth reports a written type that nests sqlmodel.MaxTypeDepth levels or more,
 	// deeper than the analyser and the code generators read a type. It matches the
 	// generator's limit sentinel.
-	errTypeDepth = dialectkit.LimitSentinel("a type nests deeper than Seagull reads")
+	errTypeDepth = dialectkit.LimitSentinel("a type nests deeper than the generator reads")
 
 	// errUnanalysable marks SQL DuckDB runs whose output columns cannot be known when
 	// generating code, such as a PIVOT whose columns come from the data, so a view or table

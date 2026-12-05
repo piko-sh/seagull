@@ -338,6 +338,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "users",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int4",
@@ -575,6 +582,13 @@
     "OutputColumns": [
       {
         "Name": "device_id",
+        "Origin": {
+          "Column": "device_id",
+          "Table": {
+            "Name": "conditions",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -612,6 +626,10 @@
       }
     ],
     "ReadOnly": true,
+    "RowShape": {
+      "Grouped": true,
+      "ItemsShapeRows": true
+    },
     "SQL": "-- sgl.query(name: MeanReadings, command: many)\nSELECT device_id, stats_agg(reading) -\u003e average() AS mean, stats_agg(reading) -\u003e stddev('population') AS spread,\n    stats_agg(reading) -\u003e num_vals() AS readings FROM conditions GROUP BY device_id;",
     "Template": "SELECT ⟨c0:device_id⟩, ⟨c1 aliased:stats_agg(reading) -\u003e average()⟩ AS mean, ⟨c2 aliased:stats_agg(reading) -\u003e stddev('population')⟩ AS spread,\\n    ⟨c3 aliased:stats_agg(reading) -\u003e num_vals()⟩ AS readings FROM conditions GROUP BY device_id;"
   },
@@ -641,6 +659,9 @@
       }
     ],
     "ReadOnly": true,
+    "RowShape": {
+      "ItemsShapeRows": true
+    },
     "SQL": "-- sgl.query(name: Percentiles, command: one)\nSELECT percentile_agg(reading) -\u003e approx_percentile(0.95) AS p95, percentile_agg(reading) -\u003e num_vals() AS sampled FROM conditions;",
     "Template": "SELECT ⟨c0 aliased:percentile_agg(reading) -\u003e approx_percentile(0.95)⟩ AS p95, ⟨c1 aliased:percentile_agg(reading) -\u003e num_vals()⟩ AS sampled FROM conditions;"
   },
@@ -822,6 +843,13 @@
         "Kind": "none",
         "Name": "id",
         "Number": 1,
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "users",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int4",
@@ -833,6 +861,13 @@
         "Kind": "none",
         "Name": "new_name",
         "Number": 2,
+        "Origin": {
+          "Column": "name",
+          "Table": {
+            "Name": "users",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -843,6 +878,13 @@
         "Kind": "none",
         "Name": "old_name",
         "Number": 3,
+        "Origin": {
+          "Column": "name",
+          "Table": {
+            "Name": "users",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"
@@ -860,6 +902,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "users",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int4",
@@ -872,6 +921,13 @@
       {
         "Name": "doc",
         "Nullable": true,
+        "Origin": {
+          "Column": "doc",
+          "Table": {
+            "Name": "users",
+            "Schema": "public"
+          }
+        },
         "SQLType": {
           "BinaryForm": true,
           "Category": "text",

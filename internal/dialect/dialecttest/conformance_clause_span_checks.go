@@ -121,7 +121,35 @@ func clauseSpanProblems(corpus *spanCorpus, subject spanSubject) []string {
 	problems = append(problems, partProblems(spans)...)
 	problems = append(problems, terminatorProblems(corpus, subject)...)
 	problems = append(problems, compoundProblems(subject)...)
+	problems = append(problems, quantifierKindProblems(subject)...)
 	return append(problems, presenceProblems(subject)...)
+}
+
+// quantifierKindProblems checks that the quantifier kind the parser recorded is the one
+// the Quantifier span's words spell, read here independently of the parser, so no stage
+// downstream has to read it back from the text.
+//
+// Takes subject (spanSubject) which is the statement.
+//
+// Returns []string which describes the mismatch, if any.
+func quantifierKindProblems(subject spanSubject) []string {
+	spans := subject.analysis.Spans
+	want := ast.QuantifierNone
+	if spans.Quantifier.Known() && spans.Quantifier.End <= len(subject.text) {
+		words := strings.Fields(strings.ToUpper(strings.ReplaceAll(subject.text[spans.Quantifier.Start:spans.Quantifier.End], "(", " ")))
+		switch {
+		case len(words) >= 2 && words[0] == "DISTINCT" && words[1] == "ON":
+			want = ast.QuantifierDistinctOn
+		case slices.Contains(words, "DISTINCT") || slices.Contains(words, "DISTINCTROW"):
+			want = ast.QuantifierDistinct
+		case slices.Contains(words, "ALL"):
+			want = ast.QuantifierAll
+		}
+	}
+	if spans.QuantifierKind == want {
+		return nil
+	}
+	return []string{fmt.Sprintf("%s: the Quantifier span spells quantifier kind %d but the parser recorded %d", subject.label, want, spans.QuantifierKind)}
 }
 
 // clauseList lists the top-level clause spans of a statement that are known.
@@ -185,9 +213,9 @@ func overlapProblems(clauses []namedSpan) []string {
 	return problems
 }
 
-// orderProblems checks that the clauses come in the order a statement must write them:
-// the select list and its quantifier, FROM, WHERE, GROUP BY and HAVING in that order,
-// then the row-shaping clauses, ORDER BY, pagination and locking, and the trailing
+// orderProblems checks that the clauses come in the order a statement must write them,
+// with the select list and its quantifier, FROM, WHERE, GROUP BY and HAVING in that
+// order, then the row-shaping clauses, ORDER BY, pagination and locking, and the trailing
 // clauses last.
 //
 // Takes spans (*ast.StatementSpans) which are the statement's spans.
@@ -250,8 +278,8 @@ func mustFollow(name string, span ast.Span, others []namedSpan) []string {
 	return problems
 }
 
-// partProblems checks that the parts of a clause lie inside it: the WHERE condition, the
-// select list's items and the RETURNING clause's items.
+// partProblems checks that the parts of a clause lie inside it, such as the WHERE
+// condition, the select list's items and the RETURNING clause's items.
 //
 // Takes spans (*ast.StatementSpans) which are the statement's spans.
 //
@@ -335,12 +363,11 @@ func presenceProblems(subject spanSubject) []string {
 	if len(analysis.CompoundBranches) > 0 {
 		return nil
 	}
-	spans := analysis.Spans
 	var problems []string
 	switch {
 	case analysis.DataChange == ast.DataChangeUpdate || analysis.DataChange == ast.DataChangeDelete:
-		problems = append(problems, requirePresent(subject, spans.Where, whereName, "WHERE")...)
-		problems = append(problems, requirePresent(subject, spans.Returning, returningName, "RETURNING")...)
+		problems = append(problems, requirePresent(subject, analysis.Spans.Where, whereName, "WHERE")...)
+		problems = append(problems, requirePresent(subject, analysis.Spans.Returning, returningName, "RETURNING")...)
 	case analysis.DataChange == 0 && isSelect(subject):
 		problems = append(problems, selectPresenceProblems(subject)...)
 	}
@@ -392,8 +419,8 @@ func requirePresent(subject spanSubject, span ast.Span, name, keyword string) []
 	return []string{fmt.Sprintf("the statement writes %s but records no %s", keyword, name)}
 }
 
-// isSelect reports whether a statement is a query: SELECT, or a WITH clause followed by
-// SELECT.
+// isSelect reports whether a statement is a query, meaning a SELECT or a WITH clause
+// followed by SELECT.
 //
 // Takes subject (spanSubject) which is the statement.
 //

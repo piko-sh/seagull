@@ -21,18 +21,22 @@ package schema_source_sqlite
 import (
 	"database/sql"
 
+	"seagull.sh/seagull/internal/catalogue"
+	internaldialect "seagull.sh/seagull/internal/dialect"
 	"seagull.sh/seagull/internal/schema/sqlite"
+	"seagull.sh/seagull/sdk/dialect"
 	"seagull.sh/seagull/sdk/schema"
 )
 
-// New creates a source that reads the schema of a live SQLite database.
+// New creates a source that reads the main schema of a live SQLite database.
 //
-// Takes database (*sql.DB) which is the connection pool to query; the caller owns it.
-// Takes typeNormaliser (schema.TypeNormaliserPort) which converts the database's type
-// names to SQL types; pass the dialect the generator uses, dialect_engine_sqlite.New().
+// BuildCatalogue fails for a nil database or a zero dialect.
 //
-// Returns schema.SchemaSourcePort which is ready to build catalogues; its BuildCatalogue
-// fails when either argument is nil.
-func New(database *sql.DB, typeNormaliser schema.TypeNormaliserPort) schema.SchemaSourcePort {
-	return sqlite.New(database, typeNormaliser)
+// Takes database (*sql.DB) which provides a connection pool owned by the caller.
+// Takes engine (dialect.Dialect) which replays CREATE statements and must match the
+// generator's SQLite dialect.
+//
+// Returns schema.SchemaSourcePort which reads the catalogue from the database.
+func New(database *sql.DB, engine dialect.Dialect) schema.SchemaSourcePort {
+	return catalogue.NewDDLSource(internaldialect.Unwrap(engine), sqlite.New(database))
 }

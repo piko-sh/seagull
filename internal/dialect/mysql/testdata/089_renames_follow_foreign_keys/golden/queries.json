@@ -7,6 +7,12 @@
     "OutputColumns": [
       {
         "Name": "owner_id",
+        "Origin": {
+          "Column": "owner_id",
+          "Table": {
+            "Name": "keepers"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "bigint",

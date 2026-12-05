@@ -24,6 +24,7 @@ import (
 
 	"seagull.sh/seagull/internal/dialect"
 	"seagull.sh/seagull/internal/dialect/dialecttest"
+	"seagull.sh/seagull/internal/dialect/postgres"
 	"seagull.sh/seagull/internal/dialect/timescaledb"
 )
 
@@ -44,5 +45,7 @@ func FuzzLexicalProfile(f *testing.F) {
 }
 
 func TestFuzzCorpusAudit(t *testing.T) {
-	dialecttest.AuditFuzzCorpus(t, func() dialect.DialectPort { return timescaledb.New() }, "testdata")
+	dialecttest.AuditFuzzCorpus(t, func(serverVersion string) dialect.DialectPort {
+		return timescaledb.New(postgres.Options.WithServerVersion(serverVersion))
+	}, "testdata")
 }

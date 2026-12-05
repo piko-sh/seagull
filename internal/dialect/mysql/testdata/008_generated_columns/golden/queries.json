@@ -17,6 +17,12 @@
         "Kind": "none",
         "Name": "width",
         "Number": 1,
+        "Origin": {
+          "Column": "width",
+          "Table": {
+            "Name": "rectangles"
+          }
+        },
         "SQLType": {
           "Category": "decimal",
           "EngineName": "decimal",
@@ -29,6 +35,12 @@
         "Kind": "none",
         "Name": "height",
         "Number": 2,
+        "Origin": {
+          "Column": "height",
+          "Table": {
+            "Name": "rectangles"
+          }
+        },
         "SQLType": {
           "Category": "decimal",
           "EngineName": "decimal",
@@ -48,6 +60,12 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "rectangles"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int",
@@ -59,6 +77,12 @@
       },
       {
         "Name": "width",
+        "Origin": {
+          "Column": "width",
+          "Table": {
+            "Name": "rectangles"
+          }
+        },
         "SQLType": {
           "Category": "decimal",
           "EngineName": "decimal",
@@ -71,6 +95,12 @@
       },
       {
         "Name": "height",
+        "Origin": {
+          "Column": "height",
+          "Table": {
+            "Name": "rectangles"
+          }
+        },
         "SQLType": {
           "Category": "decimal",
           "EngineName": "decimal",
@@ -84,6 +114,12 @@
       {
         "Name": "area",
         "Nullable": true,
+        "Origin": {
+          "Column": "area",
+          "Table": {
+            "Name": "rectangles"
+          }
+        },
         "SQLType": {
           "Category": "decimal",
           "EngineName": "decimal",
@@ -97,6 +133,12 @@
       {
         "Name": "perimeter",
         "Nullable": true,
+        "Origin": {
+          "Column": "perimeter",
+          "Table": {
+            "Name": "rectangles"
+          }
+        },
         "SQLType": {
           "Category": "decimal",
           "EngineName": "decimal",
@@ -114,6 +156,12 @@
         "Kind": "none",
         "Name": "id",
         "Number": 1,
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "rectangles"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int",

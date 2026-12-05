@@ -1,0 +1,49 @@
+[
+  {
+    "Command": "many",
+    "Filename": "devices.sql",
+    "Line": 1,
+    "Name": "SimilarDevices",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "devices",
+            "Schema": "public"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int8",
+          "Width": 64
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "devices",
+        "SourceTable": "devices"
+      },
+      {
+        "Name": "score",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "unknown"
+        }
+      }
+    ],
+    "Parameters": [
+      {
+        "Context": "function-argument",
+        "Kind": "none",
+        "Name": "p1",
+        "Number": 1,
+        "SQLType": {
+          "Category": "text",
+          "EngineName": "text"
+        }
+      }
+    ],
+    "SQL": "-- sgl.query(name: SimilarDevices, command: many)\nSELECT id, similarity(label, $1) AS score FROM devices WHERE label % $1;",
+    "Template": "SELECT ⟨c0:id⟩, ⟨c1 aliased:similarity(label, ⟨p0⟩)⟩ AS score FROM devices WHERE label % ⟨p0⟩;⟨arguments p0⟩"
+  }
+]

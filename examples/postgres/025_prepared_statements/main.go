@@ -17,7 +17,7 @@
 // strip others of their rights and dignity.
 
 // Command 025_prepared_statements applies its migrations to a PostgreSQL database, then
-// runs the example in example.go: every query is prepared once with the generated
+// runs the example in example.go. It prepares every query once with the generated
 // Prepare, and the tide-table lookups reuse the prepared statements.
 //
 // Run it with `go run . -dsn postgres://user:password@localhost:5432/example`, or set

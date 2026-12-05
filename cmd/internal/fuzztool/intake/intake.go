@@ -294,8 +294,8 @@ func (run *intakeRun) reject(relative string, reason string) {
 	run.report.Rejected = append(run.report.Rejected, RejectedFile{Path: relative, Reason: reason})
 }
 
-// writeManifest writes the intake manifest with the suite's fields, the adaptation
-// and the report.
+// writeManifest writes the intake manifest with the suite's fields, the adaptation and
+// the report.
 //
 // Returns error when the manifest cannot be written.
 func (run *intakeRun) writeManifest() error {

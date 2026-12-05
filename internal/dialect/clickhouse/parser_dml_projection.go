@@ -25,9 +25,9 @@ import (
 
 // parseProjectionList reads the SELECT projection list.
 //
-// Each expression becomes one RawOutputColumn; `*` and `t.*` produce star-expansion
+// Each expression becomes one RawOutputColumn, and `*` and `t.*` produce star-expansion
 // markers. A comma may end the list where the FROM clause follows it, as in SELECT a, b,
-// FROM t; any other item with nothing in it, as in SELECT , 1 or SELECT 1,, is a syntax
+// FROM t. Any other item with nothing in it, as in SELECT , 1 or SELECT 1,, is a syntax
 // error, as ClickHouse reads it.
 //
 // Takes analysis (*ast.RawQueryAnalysis) which is the analysis to populate.
@@ -73,8 +73,8 @@ func (p *parser) parseProjectionList(analysis *ast.RawQueryAnalysis) error {
 }
 
 // opensFromClause reports whether the cursor, just past a comma of the SELECT list, is on
-// a FROM that opens the FROM clause rather than on a column named from: a FROM followed
-// by a table, a table function, a subquery or a placeholder.
+// a FROM that opens the FROM clause rather than on a column named from. A FROM opens the
+// clause when a table, a table function, a subquery or a placeholder follows it.
 //
 // FROM followed by FROM, AS, a comma, an operator or the end of the statement is the
 // column.
@@ -102,12 +102,12 @@ func (p *parser) opensFromClause() bool {
 // The trial restores the cursor without registering parameters, so the caller still
 // drives the real placeholder-registering consume afterwards. The tree is returned only
 // when the expression parser consumes exactly up to the projection boundary the consume
-// stops at; a shorter or longer span (a form the grammar does not model) yields nil so
+// stops at. A shorter or longer span (a form the grammar does not model) yields nil so
 // the column falls back to an untyped projection rather than carrying a partial tree. A
 // tree that stops one word short of the boundary is kept too, the word being the item's
 // alias written without AS, as in count() total. An expression nested past the depth cap
-// is not silently degraded: the failure is recorded as the parser's syntax error so the
-// statement is reported.
+// is not silently degraded, because the failure is recorded as the parser's syntax error
+// so the statement is reported.
 //
 // Returns ast.Expression which is the parsed tree, or nil when none fits.
 // Returns int which is the index of the token after the expression when the item ends in

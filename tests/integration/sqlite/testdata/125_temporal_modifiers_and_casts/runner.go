@@ -31,14 +31,6 @@ import (
 	"case_runner/db"
 )
 
-const schema = `CREATE TABLE events (
-  id INTEGER PRIMARY KEY,
-  happened DATETIME NOT NULL,
-  precise TIMESTAMP(3) NOT NULL,
-  micro DATETIME(6),
-  day DATE(10)
-);`
-
 type results map[string]any
 
 func (r results) record(name string, read func() (any, error)) {
@@ -67,7 +59,7 @@ func main() {
 	conn.SetMaxOpenConns(1)
 
 	ctx := context.Background()
-	if _, err := conn.ExecContext(ctx, schema); err != nil {
+	if err := applyCaseMigrations(ctx, conn); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}

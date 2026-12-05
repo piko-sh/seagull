@@ -18,16 +18,17 @@
 
 // Package dialect_engine_timescaledb is the dialect for TimescaleDB.
 //
-// It reads TimescaleDB's DDL and queries: hypertables in the CREATE HYPERTABLE, the
-// create_hypertable() and the CREATE TABLE ... WITH (tsdb.hypertable) forms, continuous
-// aggregates, compression settings, the policy, job and hypertable management calls and
-// CALL refresh_continuous_aggregate, together with the TimescaleDB and toolkit functions,
-// their aggregate-state types and the toolkit's accessor arrows, such as stats_agg(x) ->
-// average(). docs/reference/dialects/timescaledb.md describes what it covers in detail.
+// It reads TimescaleDB's DDL and queries. These cover hypertables in the CREATE
+// HYPERTABLE, the create_hypertable() and the CREATE TABLE ... WITH (tsdb.hypertable)
+// forms, continuous aggregates, compression settings, the policy, job and hypertable
+// management calls and CALL refresh_continuous_aggregate, together with the TimescaleDB
+// and toolkit functions, their aggregate-state types and the toolkit's accessor arrows,
+// such as stats_agg(x) -> average(). docs/reference/dialects/timescaledb.md describes
+// what it covers in detail.
 //
 // # Family
 //
-// TimescaleDB is a PostgreSQL flavour: [New] is the PostgreSQL dialect with TimescaleDB's
+// TimescaleDB is a PostgreSQL flavour. [New] is the PostgreSQL dialect with TimescaleDB's
 // settings made ahead of the caller's, its own statements read alongside PostgreSQL's.
 // The dialect is named timescaledb and reports the postgres family,
 // dialect_engine_postgres.Family, so the PostgreSQL type mappings and drivers apply to
@@ -36,7 +37,7 @@
 // # Usage
 //
 // [New] returns the dialect as a [dialect.Dialect], ready for seagull.New. Options adjust
-// it:
+// it. For example,
 //
 //	engine := dialect_engine_timescaledb.New(
 //	    dialect_engine_timescaledb.WithSearchPath("metrics", "public"),
@@ -61,7 +62,7 @@
 // # Related providers
 //
 // Migrations run through migrate_backend_timescaledb, which runs those statements outside
-// a transaction. Generated code uses database/sql by default; emit_driver_pgx writes
+// a transaction. Generated code uses database/sql by default, and emit_driver_pgx writes
 // pgx-native code instead. schema_source_postgres reads the catalogue from a live
 // TimescaleDB database, and dialect_registry builds this dialect by the name timescaledb,
 // as the sgl command does.

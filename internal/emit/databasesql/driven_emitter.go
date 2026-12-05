@@ -20,14 +20,12 @@ package databasesql
 
 import (
 	"context"
-	"fmt"
 
 	"seagull.sh/seagull/internal/dialect"
 	"seagull.sh/seagull/internal/emit"
-	"seagull.sh/seagull/internal/emit/internal/chvalues"
 	"seagull.sh/seagull/internal/emit/internal/refusal"
 	"seagull.sh/seagull/internal/gogen/generate"
-	"seagull.sh/seagull/internal/sqlmodel"
+	"seagull.sh/seagull/internal/gomodel"
 )
 
 // Emitter implements emit.EmitterPort by generating Go source code targeting the
@@ -36,8 +34,8 @@ import (
 //
 // The placeholders, identifier quoting and parameter limits of the generated code come
 // from each request's dialect. How values are bound and scanned comes from the profile of
-// the driver behind database/sql: by default the first of the dialect's drivers the
-// emitter knows, or the driver WithDriver names.
+// the driver behind database/sql, which by default is the first of the dialect's drivers
+// the emitter knows, or else the driver WithDriver names.
 type Emitter struct {
 	// settings holds what the options chose.
 	settings settings
@@ -72,24 +70,24 @@ func New(options ...Option) *Emitter {
 // Takes request (*emit.Request) which carries the package, schema, queries, type
 // mappings, dialect and style.
 //
-// Returns []sqlmodel.GeneratedFile which holds the generated files.
+// Returns []gomodel.GeneratedFile which holds the generated files.
 // Returns error when the request is refused, or Check finds an error problem, either
 // wrapping emit.ErrRefused, or when code emission fails.
-func (emitter *Emitter) Emit(ctx context.Context, request *emit.Request) ([]sqlmodel.GeneratedFile, error) {
-	if err := refusal.Invalid(generate.ValidateRequest(request)); err != nil {
-		return nil, fmt.Errorf("emitting queries: %w", err)
+func (emitter *Emitter) Emit(ctx context.Context, request *emit.Request) ([]gomodel.GeneratedFile, error) {
+	return refusal.Emit(ctx, request, emitter.preparePackage)
+}
+
+// PreparerFor supplies the package preparer when this emitter owns the Check and Emit
+// calls. An outer emitter embedding it may override either public method.
+//
+// Takes owner (emit.EmitterPort) which receives calls from the pipeline.
+//
+// Returns emit.PackagePreparer which is nil when another emitter owns the calls.
+func (emitter *Emitter) PreparerFor(owner emit.EmitterPort) emit.PackagePreparer {
+	if owner != emitter {
+		return nil
 	}
-	if err := refusal.Error(emitter.Check(request)); err != nil {
-		return nil, fmt.Errorf("emitting queries for %s: %w", request.Package, err)
-	}
-	profile := profileFor(request.Dialect.Drivers, emitter.settings.driver)
-	if bindsNamedValues(&profile, request.Dialect.Placeholders) {
-		copied := *request
-		copied.Queries = chvalues.FloatParameters(chvalues.ArrayLists(request.Queries), chvalues.NewFloatTransport(&request.Dialect, request.Style.HelperPrefix))
-		request = &copied
-	}
-	prepared := !profile.preparesOnlyInserts && (emitter.settings.prepared == nil || *emitter.settings.prepared)
-	return generate.Package(ctx, request, newSQLDriver(request, &profile, prepared).driver())
+	return emitter.preparePackage
 }
 
 // DefaultTypes returns the slots the driver behind database/sql needs where the built-in
@@ -98,9 +96,26 @@ func (emitter *Emitter) Emit(ctx context.Context, request *emit.Request) ([]sqlm
 // Takes info (*dialect.Facts) which describes the dialect the queries are analysed with,
 // whose drivers choose the profile unless WithDriver named one.
 //
-// Returns sqlmodel.TypeSlots which holds the driver's slots, or zero slots.
-func (emitter *Emitter) DefaultTypes(info *dialect.Facts) sqlmodel.TypeSlots {
+// Returns gomodel.TypeSlots which holds the driver's slots, or zero slots.
+func (emitter *Emitter) DefaultTypes(info *dialect.Facts) gomodel.TypeSlots {
 	return profileFor(info.Drivers, emitter.settings.driver).types
+}
+
+// preparePackage checks the request and binds its writer to the selected driver.
+//
+// Takes request (*emit.Request) which is the package to generate.
+//
+// Returns emit.PreparedPackage which holds the request's problems and its writer.
+func (emitter *Emitter) preparePackage(request *emit.Request) emit.PreparedPackage {
+	profile := profileFor(request.Dialect.Drivers, emitter.settings.driver)
+	prepared := !profile.preparesOnlyInserts && (emitter.settings.prepared == nil || *emitter.settings.prepared)
+	driver := newSQLDriver(request, &profile, prepared).driver()
+	return emit.PreparedPackage{
+		Problems: emitter.problems(request, &profile, driver),
+		Write: func(ctx context.Context) ([]gomodel.GeneratedFile, error) {
+			return generate.Package(ctx, request, driver)
+		},
+	}
 }
 
 // Option configures an Emitter.
@@ -111,7 +126,7 @@ type settings struct {
 	// prepared is the choice WithPrepared made, or nil when no option made one.
 	prepared *bool
 
-	// driver is the module of the driver the emitter generates for; empty means the first
+	// driver is the module of the driver the emitter generates for. Empty means the first
 	// known driver of each request's dialect.
 	driver string
 }
@@ -134,7 +149,7 @@ func WithDriver(driver string) Option {
 // prepares every static query once and reuses the statements.
 //
 // It is on by default, except for a driver that prepares only some statements, which gets
-// no cache; asking for it there with WithPrepared(true) is a problem Check reports.
+// no cache. Asking for it there with WithPrepared(true) is a problem Check reports.
 // PreparesStatements says which drivers can.
 //
 // Takes enabled (bool) which is false to leave the prepared-statement cache out.

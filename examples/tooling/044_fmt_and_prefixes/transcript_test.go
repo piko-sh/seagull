@@ -19,11 +19,10 @@
 // Package example replays transcript.txt, a terminal session that formats directives,
 // requires the canonical prefix and adopts a query written with another tool's prefix.
 //
-// The transcript is a shell session: a "$ " line is a command, the lines after it are
+// The transcript is a shell session. A "$ " line is a command, the lines after it are
 // what it printed (stdout and stderr together), "# exit N" is its exit status, and other
-// "#" lines narrate. sgl runs in-process in a temporary copy of this directory, so
-// fmt -w never rewrites the committed queries. Run `go test . -update` to record it
-// again.
+// "#" lines narrate. sgl runs in-process in a temporary copy of this directory, so fmt -w
+// never rewrites the committed queries. Run `go test . -update` to record it again.
 package example
 
 import (

@@ -30,7 +30,7 @@ import (
 
 const (
 	// Placeholder stands, in a struct tag's value, for the name the field's json tag is made
-	// from: the column's name made safe for a tag and unique in its struct.
+	// from, which is the column's name made safe for a tag and unique in its struct.
 	Placeholder = "{name}"
 
 	// JSONKey is the key of the json tag.
@@ -62,8 +62,8 @@ var (
 )
 
 // Check validates a key and value for a generated struct tag written as a raw string
-// literal. Keys must satisfy reflect.StructTag syntax; both keys and values must exclude
-// back quotes and control characters.
+// literal. Keys must satisfy reflect.StructTag syntax, and both keys and values must
+// exclude back quotes and control characters.
 //
 // Takes key (string) which is the tag's key, such as validate.
 // Takes value (string) which is the tag's value, such as required.
@@ -103,7 +103,7 @@ func CheckAll(tags map[string]string) error {
 	return nil
 }
 
-// Parse reads a struct tag written as Go writes one: key:"value" pairs separated by
+// Parse reads a struct tag written as Go writes one, as key:"value" pairs separated by
 // spaces, such as validate:"required" db:"email", each value a quoted Go string.
 //
 // Takes text (string) which is the tag, without back quotes.
@@ -137,7 +137,7 @@ func Parse(text string) (map[string]string, error) {
 	return tags, nil
 }
 
-// Render writes one tag as a generated struct tag holds it: the key, a colon and the
+// Render writes one tag as a generated struct tag holds it, as the key, a colon and the
 // value as a quoted Go string.
 //
 // Takes key (string) which is the tag's key.

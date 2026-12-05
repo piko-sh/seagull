@@ -33,6 +33,7 @@ import (
 	"seagull.sh/seagull/internal/observe"
 	"seagull.sh/seagull/internal/panicguard"
 	"seagull.sh/seagull/internal/resolve"
+	"seagull.sh/seagull/internal/sqlanalysis"
 	"seagull.sh/seagull/internal/sqlfile"
 	"seagull.sh/seagull/internal/sqlmodel"
 )
@@ -41,8 +42,9 @@ import (
 // fully typed AnalysedQuery results. It coordinates directive parsing, scope chain
 // construction, type resolution, nullability propagation, and diagnostic analysis.
 //
-// A QueryAnalyser is not safe for concurrent use: its type resolver and diagnostic
-// analyser keep state while a query is analysed. Use one per goroutine.
+// Configure element nullability before running queries. Each call owns its resolution
+// state and diagnostics. Independent calls may share an analyser when its dialect permits
+// concurrent query analysis.
 type QueryAnalyser struct {
 	// engine holds the dialect used for parsing and analysis.
 	engine dialect.DialectPort
@@ -53,22 +55,19 @@ type QueryAnalyser struct {
 	// directiveParser holds the parser used to extract directives from comment blocks.
 	directiveParser *directive.Parser
 
-	// typeResolver holds the resolver used to determine output column and parameter types.
-	typeResolver *resolve.TypeResolver
-
-	// scopeBuilder holds the builder that registers the query's relations in its scope
-	// chain.
-	scopeBuilder *resolve.ScopeBuilder
+	// resolver creates a TypeResolver for each query from shared catalogue and dialect
+	// information.
+	resolver *resolve.Resolver
 
 	// diagnosticAnalyser holds the analyser used to produce additional warnings and hints.
 	diagnosticAnalyser *check.DiagnosticAnalyser
 
-	// elements decides which elements and map values of the output columns are nullable; nil
-	// leaves the analysed types alone.
+	// elements decides which elements and map values of the output columns are nullable, and
+	// nil leaves the analysed types alone.
 	elements *resolve.ElementNullability
 
 	// parameterElements decides which elements and map values of the parameters are
-	// nullable; nil takes elements.
+	// nullable, and nil takes elements.
 	parameterElements *resolve.ElementNullability
 
 	// prefixes holds the directive prefixes recognised in query files.
@@ -84,18 +83,16 @@ type QueryAnalyser struct {
 // NewQueryAnalyser creates a query analyser with all sub-components initialised from the
 // given engine and catalogue.
 //
-// Takes engine (dialect.DialectPort) which provides SQL parsing, analysis, and type
-// resolution capabilities.
+// Takes bound (*dialect.AnalysisDialect) which provides SQL parsing, analysis and typing.
 //
 // Takes catalogue (*sqlmodel.Catalogue) which holds the database schema metadata.
 //
 // Takes policy (directive.PrefixPolicy) which names the directive prefixes to recognise.
 //
 // Returns *QueryAnalyser which holds the fully initialised analyser.
-func NewQueryAnalyser(engine dialect.DialectPort, catalogue *sqlmodel.Catalogue, policy directive.PrefixPolicy) *QueryAnalyser {
-	functionResolver := resolve.NewFunctionResolver(engine.BuiltinFunctions(), catalogue, engine)
-	typeResolver := resolve.NewTypeResolver(catalogue, functionResolver, engine)
-	info := engine.Info()
+func NewQueryAnalyser(bound *dialect.AnalysisDialect, catalogue *sqlmodel.Catalogue, policy directive.PrefixPolicy) *QueryAnalyser {
+	engine := bound.Dialect
+	info := bound.Info()
 
 	return &QueryAnalyser{
 		engine:             engine,
@@ -104,17 +101,16 @@ func NewQueryAnalyser(engine dialect.DialectPort, catalogue *sqlmodel.Catalogue,
 		directiveParser:    directive.NewParser(info.Placeholders.Sigils, info.Comments, policy),
 		prefixes:           policy.Prefixes,
 		embedPrefixes:      policy.Prefixes.Accepted(),
-		typeResolver:       typeResolver,
-		scopeBuilder:       resolve.NewScopeBuilder(engine, catalogue, typeResolver),
-		diagnosticAnalyser: check.NewDiagnosticAnalyser(engine, catalogue),
+		resolver:           resolve.NewCatalogueResolver(bound, catalogue),
+		diagnosticAnalyser: check.NewDiagnosticAnalyser(bound, catalogue),
 		elements:           nil,
 		parameterElements:  nil,
 	}
 }
 
 // SetParameterElementNullability sets which elements of the arrays and lists, and which
-// values of the maps, a query's parameters hold as nullable; nil, the default, takes what
-// SetElementNullability sets.
+// values of the maps, a query's parameters hold as nullable, and nil, the default, takes
+// what SetElementNullability sets.
 //
 // Takes elements (*resolve.ElementNullability) which decides them.
 func (a *QueryAnalyser) SetParameterElementNullability(elements *resolve.ElementNullability) {
@@ -132,9 +128,9 @@ func (a *QueryAnalyser) SetElementNullability(elements *resolve.ElementNullabili
 
 // AnalyseQuery performs the full analysis pipeline on a single query block.
 //
-// The pipeline proceeds in order: parse directives, parse SQL, raw analysis, build scope
-// chain, resolve CTEs, resolve output columns, resolve parameters, propagate nullability,
-// validate, and assemble the final AnalysedQuery.
+// The pipeline proceeds in order through parse directives, parse SQL, raw analysis, build
+// scope chain, resolve CTEs, resolve output columns, resolve parameters, propagate
+// nullability, validate, and assemble the final AnalysedQuery.
 //
 // A raw analysis holding a typed-nil expression node is reported as Q030 and not analysed
 // further. A panic while the block is analysed, in Seagull or in the dialect, is reported
@@ -152,13 +148,57 @@ func (a *QueryAnalyser) AnalyseQuery(
 	block sqlfile.QueryBlock,
 	filename string,
 ) (*sqlmodel.AnalysedQuery, []diag.SourceError) {
+	return a.analyseBlock(ctx, block, filename, nil)
+}
+
+// BlockFacts holds the SQL product and the parameter types before element policy.
+type BlockFacts struct {
+	// Declarations records unmodified destination directives for generation.
+	Declarations []sqlmodel.TypeDeclaration
+
+	// InheritedColumns identifies direct projections that accept their source declarations.
+	InheritedColumns []int
+
+	// FieldDeclarations records uninterpreted field annotations for generation.
+	FieldDeclarations []sqlmodel.FieldDeclaration
+
+	// Query holds the facts about the parsed SQL.
+	Query *sqlanalysis.Query
+
+	// ParameterTypes records each SQL type before array element nullability is applied.
+	ParameterTypes []sqlmodel.SQLType
+}
+
+// AnalyseBlock analyses one query and retains its SQL source locations.
+//
+// Takes block (sqlfile.QueryBlock) which holds the query.
+// Takes filename (string) which identifies its source file.
+//
+// Returns *sqlmodel.AnalysedQuery which is the typed query, or nil.
+// Returns BlockFacts which holds the SQL facts and parameter types.
+// Returns []diag.SourceError which holds the findings.
+func (a *QueryAnalyser) AnalyseBlock(ctx context.Context, block sqlfile.QueryBlock, filename string) (*sqlmodel.AnalysedQuery, BlockFacts, []diag.SourceError) {
+	var facts BlockFacts
+	query, diagnostics := a.analyseBlock(ctx, block, filename, &facts)
+	return query, facts, diagnostics
+}
+
+// analyseBlock resolves the query and optionally retains its source and parameter facts.
+//
+// Takes block (sqlfile.QueryBlock) which holds the query.
+// Takes filename (string) which identifies its source file.
+// Takes facts (*BlockFacts) which receives additional SQL facts when supplied.
+//
+// Returns *sqlmodel.AnalysedQuery which holds the resolved query, or nil.
+// Returns []diag.SourceError which holds its findings.
+func (a *QueryAnalyser) analyseBlock(ctx context.Context, block sqlfile.QueryBlock, filename string, facts *BlockFacts) (*sqlmodel.AnalysedQuery, []diag.SourceError) {
 	ctx, end := observe.From(ctx).Start(ctx, observe.StageAnalyseQuery)
 	defer end(nil)
 
 	var allDiagnostics []diag.SourceError
 	query, err := panicguard.RunValue(ctx, fmt.Sprintf("analysing the query block at %s:%d", filename, block.StartLine),
 		func() (*sqlmodel.AnalysedQuery, error) {
-			return a.analyseQuery(ctx, block, filename, &allDiagnostics), nil
+			return a.analyseQuery(ctx, block, filename, &allDiagnostics, facts), nil
 		})
 	if err == nil {
 		return query, limitDiagnostics(filename, block.StartLine, allDiagnostics)
@@ -176,6 +216,7 @@ func (a *QueryAnalyser) AnalyseQuery(
 // Takes block (sqlfile.QueryBlock) which holds the raw SQL text and line information.
 // Takes filename (string) which identifies the source file for query diagnostics.
 // Takes allDiagnostics (*[]diag.SourceError) which receives the diagnostics.
+// Takes facts (*BlockFacts) which receives the query's SQL facts when supplied.
 //
 // Returns *sqlmodel.AnalysedQuery which holds the fully analysed query, or nil if
 // analysis fails early.
@@ -184,22 +225,19 @@ func (a *QueryAnalyser) analyseQuery(
 	block sqlfile.QueryBlock,
 	filename string,
 	allDiagnostics *[]diag.SourceError,
+	facts *BlockFacts,
 ) *sqlmodel.AnalysedQuery {
 	directiveBlock, directiveDiagnostics := a.directiveParser.Parse(block, filename)
 	*allDiagnostics = append(*allDiagnostics, directiveDiagnostics...)
+	facts.recordDeclarations(directiveBlock)
 
 	queryName, queryCommand, directives := extractDirectiveMetadata(directiveBlock)
 	if queryName == "" {
 		return nil
 	}
 
-	rawAnalysis, location, parseDiagnostics := a.parseQueryStatements(ctx, block, filename, queryName)
-	*allDiagnostics = append(*allDiagnostics, parseDiagnostics...)
+	rawAnalysis, location := a.validatedQuery(ctx, block, filename, queryName, allDiagnostics)
 	if rawAnalysis == nil {
-		return nil
-	}
-	if problem := resolve.ValidateAnalysis(rawAnalysis); problem != nil {
-		*allDiagnostics = append(*allDiagnostics, location.diagnostics([]*resolve.Error{problem})...)
 		return nil
 	}
 
@@ -220,31 +258,54 @@ func (a *QueryAnalyser) analyseQuery(
 
 	outputColumns, embedDiagnostics := resolveEmbedDirectives(a.embedInputFor(directiveBlock, directives, block, location, scope), outputColumns)
 	*allDiagnostics = append(*allDiagnostics, embedDiagnostics...)
-	outputColumns = a.decorateOutputColumns(outputColumns, resolution.elementsKnown, directiveBlock, directives, filename, allDiagnostics)
+	outputColumns = a.decorateOutputColumns(outputColumns, resolution.elementsKnown, directiveBlock, directives, filename, allDiagnostics, facts)
+	facts.recordParameterTypes(parameters)
 	parameters = a.decorateParameters(parameters, directiveBlock, location, allDiagnostics)
 
 	query, assembled := a.assembleQuery(&assembleQueryInput{
-		queryName:       queryName,
-		queryCommand:    queryCommand,
-		block:           block,
-		location:        location,
-		filename:        filename,
-		outputColumns:   outputColumns,
-		origins:         resolution.origins,
-		referable:       resolution.referable,
-		namedItems:      resolution.namedItems,
-		itemsWrapCount:  resolution.itemsWrapCount,
-		orderByAddsRows: resolution.orderByAddsRows,
-		parameters:      parameters,
-		isDynamic:       isDynamicQuery(parameters),
-		directives:      directives,
-		rawAnalysis:     rawAnalysis,
+		queryName:     queryName,
+		queryCommand:  queryCommand,
+		block:         block,
+		location:      location,
+		filename:      filename,
+		outputColumns: outputColumns,
+		origins:       resolution.origins,
+		referable:     resolution.referable,
+		namedItems:    resolution.namedItems,
+		rowShape:      resolution.rowShape,
+		parameters:    parameters,
+		isDynamic:     isDynamicQuery(parameters),
+		directives:    directives,
+		rawAnalysis:   rawAnalysis,
 	})
 	*allDiagnostics = append(*allDiagnostics, assembled.diagnostics...)
 	*allDiagnostics = append(*allDiagnostics, a.applyRowType(query, directives, directiveBlock, filename)...)
-	subject := a.diagnosticSubject(query, assembled.countWrapped, rawAnalysis, scope, directiveBlock, filename, *allDiagnostics)
+	subject := a.diagnosticSubject(query, rawAnalysis, &resolution, directiveBlock, filename, *allDiagnostics)
 	*allDiagnostics = append(*allDiagnostics, a.diagnosticAnalyser.Analyse(ctx, subject)...)
+	facts.recordQuery(query, rawAnalysis, block, location, resolution.origins)
 	return query
+}
+
+// validatedQuery collects parse diagnostics and rejects an incomplete dialect AST.
+//
+// Takes block (sqlfile.QueryBlock) which contains the query's tokens and source.
+// Takes filename (string) which names the source file.
+// Takes name (string) which identifies the query.
+// Takes diagnostics (*[]diag.SourceError) which receives findings for the query.
+//
+// Returns *ast.RawQueryAnalysis which contains the validated query, or is nil on failure.
+// Returns statementLocation which identifies the parsed statement in the source file.
+func (a *QueryAnalyser) validatedQuery(ctx context.Context, block sqlfile.QueryBlock, filename, name string, diagnostics *[]diag.SourceError) (*ast.RawQueryAnalysis, statementLocation) {
+	rawAnalysis, location, parseDiagnostics := a.parseQueryStatements(ctx, block, filename, name)
+	*diagnostics = append(*diagnostics, parseDiagnostics...)
+	if rawAnalysis == nil {
+		return nil, location
+	}
+	if problem := resolve.ValidateAnalysis(rawAnalysis); problem != nil {
+		*diagnostics = append(*diagnostics, location.diagnostics([]*resolve.Error{problem})...)
+		return nil, location
+	}
+	return rawAnalysis, location
 }
 
 // embedInputFor gathers what binding a query's embeds needs.
@@ -286,12 +347,9 @@ func (a *QueryAnalyser) embedInputFor(
 //
 // Takes query (*sqlmodel.AnalysedQuery) which holds the assembled query to analyse.
 //
-// Takes countWrapped (bool) which is true when the query's derived count query wraps the
-// original in a subquery.
-//
 // Takes rawAnalysis (*ast.RawQueryAnalysis) which holds the raw analysis result.
 //
-// Takes scope (*resolve.ScopeChain) which holds the resolved scope chain.
+// Takes resolution (*queryTypeResolution) which holds the query's scopes and types.
 //
 // Takes directiveBlock (*directive.DirectiveBlock) which holds the parsed directive
 // block.
@@ -304,18 +362,17 @@ func (a *QueryAnalyser) embedInputFor(
 // Returns *check.DiagnosticContext which the passes analyse.
 func (a *QueryAnalyser) diagnosticSubject(
 	query *sqlmodel.AnalysedQuery,
-	countWrapped bool,
 	rawAnalysis *ast.RawQueryAnalysis,
-	scope *resolve.ScopeChain,
+	resolution *queryTypeResolution,
 	directiveBlock *directive.DirectiveBlock,
 	filename string,
 	priorDiagnostics []diag.SourceError,
 ) *check.DiagnosticContext {
 	return &check.DiagnosticContext{
 		Query:               query,
-		CountWrapped:        countWrapped,
 		RawAnalysis:         rawAnalysis,
-		Scope:               scope,
+		Scope:               resolution.scope,
+		Resolution:          resolution.facts,
 		ParameterDirectives: directiveBlock.Parameters,
 		Filename:            filename,
 		ExistingDiagnostics: priorDiagnostics,
@@ -414,41 +471,37 @@ func (a *QueryAnalyser) resolveQueryTypes(
 	directiveBlock *directive.DirectiveBlock,
 	location statementLocation,
 ) queryTypeResolution {
-	scope := a.scopeBuilder.TypeResolver.NewRootScope(resolve.ScopeKindQuery)
+	typing := a.resolver.ForQuery()
+	typing.RecordExpressions()
+	scope := typing.NewRootScope(resolve.ScopeKindQuery)
 	scope.DeclareRuntimeColumns(a.declaredColumns(directiveBlock))
-	_ = a.typeResolver.TakeDepthLimits()
 
-	problems := a.scopeBuilder.BuildQueryScope(ctx, rawAnalysis, scope)
-	problems = append(problems, a.scopeBuilder.ResolveArrayJoinClauses(ctx, rawAnalysis.ArrayJoinClauses, scope)...)
+	relation := typing.TypeRelation(ctx, rawAnalysis, scope, location.itemSpans(rawAnalysis))
+	problems := relation.Problems
 
-	projection := a.typeResolver.ResolveProjection(ctx, rawAnalysis.OutputColumns, location.itemSpans(rawAnalysis), scope)
-	problems = append(problems, projection.Problems...)
-	problems = append(problems, a.scopeBuilder.ResolveCompoundBranches(ctx, rawAnalysis.CompoundBranches, projection.Columns, scope)...)
-
-	parameters, parameterProblems := a.typeResolver.ResolveParameters(ctx, rawAnalysis, scope, directiveBlock.Parameters)
+	parameters, parameterProblems := resolveQueryParameters(ctx, typing, rawAnalysis, scope, directiveBlock.Parameters)
 	problems = append(problems, parameterProblems...)
-	calledDataModifyingFunction := projection.DataModifying || a.typeResolver.CallsDataModifyingFunction(ctx, rawAnalysis, scope)
-	orderByAddsRows := a.typeResolver.OrderByAddsRows(ctx, rawAnalysis, scope)
-	problems = append(problems, a.typeResolver.TakeDepthLimits()...)
+	facts := typing.ResolveQuery(ctx, rawAnalysis, scope)
+	calledDataModifyingFunction := relation.Projection.DataModifying || facts.ChangesData
+	problems = append(problems, typing.DepthLimits()...)
 
 	return queryTypeResolution{
-		outputColumns:               projection.Columns,
-		origins:                     projection.Origins,
-		referable:                   projection.Referable,
-		elementsKnown:               projection.ElementsKnown,
-		namedItems:                  projection.NamedItems,
+		outputColumns:               relation.Projection.Columns,
+		origins:                     relation.Projection.Origins,
+		referable:                   relation.Projection.Referable,
+		elementsKnown:               relation.Projection.ElementsKnown,
+		namedItems:                  relation.Projection.NamedItems,
 		parameters:                  parameters,
 		scope:                       scope,
+		facts:                       facts,
 		calledDataModifyingFunction: calledDataModifyingFunction,
-		itemsWrapCount:              projection.ItemsWrapCount,
-		orderByAddsRows:             orderByAddsRows,
+		rowShape:                    rowShape(rawAnalysis, relation.Projection.ItemsShapeRows, facts.OrderByAddsRows),
 		diagnostics:                 location.diagnostics(problems),
 	}
 }
 
-// decorateOutputColumns applies what a query's directives and the catalogue say of its
-// output columns: their nullability, the query's and the catalogue's column overrides,
-// and the nullability of their elements.
+// decorateOutputColumns applies query and catalogue declarations to output types,
+// nullability and collection elements.
 //
 // Takes outputColumns ([]sqlmodel.OutputColumn) which are the resolved columns.
 // Takes elementsKnown ([]bool) which holds, parallel to outputColumns, whether the
@@ -458,20 +511,22 @@ func (a *QueryAnalyser) resolveQueryTypes(
 // directives.
 // Takes filename (string) which is the query file, for diagnostics.
 // Takes diagnostics (*[]diag.SourceError) which receives the overrides' problems.
+// Takes facts (*BlockFacts) which records the outputs eligible to inherit source
+// declarations when supplied.
 //
 // Returns []sqlmodel.OutputColumn which holds the decorated columns.
 func (a *QueryAnalyser) decorateOutputColumns(outputColumns []sqlmodel.OutputColumn, elementsKnown []bool,
 	directiveBlock *directive.DirectiveBlock, directives *directive.QueryDirectives, filename string,
-	diagnostics *[]diag.SourceError) []sqlmodel.OutputColumn {
+	diagnostics *[]diag.SourceError, facts *BlockFacts) []sqlmodel.OutputColumn {
 	outputColumns = propagateOutputNullability(outputColumns, directives)
 	outputColumns = a.applyQueryColumnOverrides(outputColumns, directiveBlock, filename, diagnostics)
-	outputColumns = a.propagateCatalogueColumnOverrides(outputColumns, directiveBlock)
+	outputColumns = a.propagateCatalogueColumnOverrides(outputColumns, directiveBlock, facts)
 	return a.applyElementNullability(outputColumns, elementsKnown, directiveBlock)
 }
 
-// decorateParameters applies what a query's directives say of its parameters: their
-// nullability and that of their elements, and reports a LIMIT or OFFSET bound the
-// generated code cannot hold.
+// decorateParameters applies what a query's directives say about the nullability of its
+// parameters and of their elements, and reports a LIMIT or OFFSET bound the generated
+// code cannot hold.
 //
 // Takes parameters ([]sqlmodel.QueryParameter) which are the resolved parameters.
 // Takes directiveBlock (*directive.DirectiveBlock) which holds the query's directives.
@@ -489,7 +544,7 @@ func (a *QueryAnalyser) decorateParameters(parameters []sqlmodel.QueryParameter,
 
 // declaredColumns returns the columns a query's column directives declare, for a source
 // whose columns are known only when the query runs, such as a file a table function
-// reads: each named column, typed by its type: value or of unknown type, and nullable
+// reads. Each named column is, typed by its type: value or of unknown type, and nullable
 // unless the directive says nullable: false.
 //
 // Takes directiveBlock (*directive.DirectiveBlock) which holds the column directives.
@@ -504,9 +559,9 @@ func (a *QueryAnalyser) declaredColumns(directiveBlock *directive.DirectiveBlock
 	for _, override := range directiveBlock.ColumnOverrides {
 		sqlType := sqlmodel.NewSQLType(sqlmodel.TypeCategoryUnknown, "")
 		if override.SQLType != "" {
-			sqlType = a.engine.NormaliseTypeName(override.SQLType)
+			sqlType = a.directiveType(override.SQLType)
 		}
-		columns = append(columns, ast.ScopedColumn{
+		columns = append(columns, ast.ScopedColumn{Origin: sqlmodel.ColumnOrigin{},
 			Name:     override.Name,
 			SQLType:  sqlType,
 			Nullable: override.Nullable == nil || *override.Nullable,
@@ -519,6 +574,12 @@ func (a *QueryAnalyser) declaredColumns(directiveBlock *directive.DirectiveBlock
 // output columns, parameters, scope chain, data-modification flag, and any diagnostics
 // produced during resolution.
 type queryTypeResolution struct {
+	// rowShape says how the rows the query returns relate to the rows it reads.
+	rowShape sqlmodel.RowShape
+
+	// facts holds every expression type and the scopes of the nested queries.
+	facts *resolve.Resolution
+
 	// scope holds the fully populated scope chain for the query.
 	scope *resolve.ScopeChain
 
@@ -549,15 +610,6 @@ type queryTypeResolution struct {
 	// calledDataModifyingFunction indicates whether the query invokes a data-modifying
 	// function.
 	calledDataModifyingFunction bool
-
-	// itemsWrapCount reports a select-list item that holds a window function, or a call of
-	// an aggregate or set-returning function, outside any subquery, as
-	// resolve.Projection.ItemsWrapCount describes.
-	itemsWrapCount bool
-
-	// orderByAddsRows reports an ORDER BY that calls a set-returning function outside any
-	// subquery, which adds a row for each element of the set.
-	orderByAddsRows bool
 }
 
 // statementLocation is where the analysed statement of a query block sits in its file, so
@@ -572,7 +624,7 @@ type statementLocation struct {
 	// lines places the dialect's offsets in the query file.
 	lines *check.SourceLines
 
-	// statements lists the block's statements; the last is the analysed one.
+	// statements lists the block's statements, and the last is the analysed one.
 	statements []ast.ParsedStatement
 
 	// statement covers the analysed statement.
@@ -586,7 +638,7 @@ type statementLocation struct {
 }
 
 // diagnostics turns the problems found while resolving the statement into diagnostics,
-// each placed as place places it.
+// each placed as place places it and keeping the problem's subject.
 //
 // Takes problems ([]*resolve.Error) which are the problems found.
 //
@@ -594,13 +646,15 @@ type statementLocation struct {
 func (location statementLocation) diagnostics(problems []*resolve.Error) []diag.SourceError {
 	diagnostics := make([]diag.SourceError, 0, len(problems))
 	for index, problem := range problems {
-		diagnostics = append(diagnostics, location.place(index, ast.Span{Start: problem.Span.Start, End: problem.Span.End},
-			problem.Code, problem.Severity, problem.Message, problem.Suggestion))
+		diagnostic := location.place(index, ast.Span{Start: problem.Span.Start, End: problem.Span.End},
+			problem.Code, problem.Severity, problem.Message, problem.Suggestion)
+		diagnostic.Subject = problem.Subject.Ref()
+		diagnostics = append(diagnostics, diagnostic)
 	}
 	return diagnostics
 }
 
-// place turns one problem found in the statement into a diagnostic: at its own span when
+// place turns one problem found in the statement into a diagnostic, at its own span when
 // the dialect located it, and on the statement otherwise. A problem at or past
 // check.MaxDiagnosticsPerQuery among those of its kind, which the block cannot report, is
 // not placed.

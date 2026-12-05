@@ -35,3 +35,9 @@ INSERT INTO items (id, kind, mood) VALUES ($1, $2, $3);
 
 -- sgl.query(ListEntries, many)
 SELECT id, action, actor FROM audit_pgx.entries ORDER BY id;
+
+-- sgl.query(InsertReferences, batch)
+INSERT INTO batch_references (id, parent) VALUES ($1, $2);
+
+-- sgl.query(CountReferences, one)
+SELECT COUNT(*) AS total FROM batch_references;

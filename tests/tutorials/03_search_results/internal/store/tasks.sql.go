@@ -112,9 +112,9 @@ type SearchTasksProjects struct {
 }
 
 type SearchTasksRow struct {
-	ID       int64  `json:"id"`
-	Title    string `json:"title"`
-	Projects *SearchTasksProjects
+	ID       int64                `json:"id"`
+	Title    string               `json:"title"`
+	Projects *SearchTasksProjects `json:"projects"`
 }
 
 func (queries *Queries) SearchTasks(ctx context.Context, params SearchTasksParams) ([]SearchTasksRow, error) {
@@ -134,6 +134,9 @@ func (queries *Queries) SearchTasks(ctx context.Context, params SearchTasksParam
 	defer rows.Close()
 	var results []SearchTasksRow
 	if rows.Next() {
+		if params.PageSize > 0 {
+			results = make([]SearchTasksRow, 0, min(params.PageSize, 256))
+		}
 		var row SearchTasksRow
 		var embedRows struct {
 			Projects SearchTasksProjects

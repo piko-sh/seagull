@@ -31,12 +31,12 @@ import (
 // LIMIT or OFFSET count becomes a plain int, whatever ClickHouse type it names, so
 // {page_size:UInt32} gives an int field. On page_size, default: 3 replaces a zero value
 // and max: 5 caps a larger one, before the query runs, so a caller cannot ask for every
-// row at once; a negative size or offset becomes 0.
+// row at once. A negative size or offset becomes 0.
 //
 // ClickHouse has no auto-increment, so each find's id is a parameter.
 //
-// SearchFinds is the shape of a search endpoint: an optional filter, a fixed order and a
-// page, all in one static query.
+// SearchFinds is the shape of a search endpoint, with an optional filter, a fixed order
+// and a page, all in one static query.
 //
 // Takes database (*sql.DB) which is a migrated database.
 // Takes output (io.Writer) which receives each page.

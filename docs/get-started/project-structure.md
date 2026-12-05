@@ -33,6 +33,8 @@ app/
 
 ## Configure the paths
 
+`sgl.yaml` tells Seagull where each of those directories lives and where to write the generated package. This configuration matches the layout above.
+
 ```yaml
 version: 1
 databases:
@@ -46,7 +48,7 @@ databases:
       out: internal/store
 ```
 
-Paths in configuration are resolved against the configuration directory. `sgl` searches the working directory and its parents for configuration; `-c` chooses it explicitly. `init` refuses to overwrite existing starter files.
+Paths in configuration are resolved against the configuration directory. `sgl` searches the working directory and its parents for configuration, and `-c` chooses it explicitly. `init` refuses to overwrite existing starter files.
 
 ## Generated files are owned by the generator
 

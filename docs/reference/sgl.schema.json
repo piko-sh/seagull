@@ -9,6 +9,20 @@
     "databases": {
       "items": {
         "additionalProperties": false,
+        "not": {
+          "properties": {
+            "schema_from": {
+              "minLength": 1
+            },
+            "schema_path": {
+              "minLength": 1
+            }
+          },
+          "required": [
+            "schema_from",
+            "schema_path"
+          ]
+        },
         "properties": {
           "custom_functions": {
             "items": {
@@ -103,6 +117,10 @@
                   "type": "string"
                 },
                 "type": "array"
+              },
+              "server_version": {
+                "pattern": "^([0-9]{1,9}(\\.[0-9]{1,9}){0,2})?$",
+                "type": "string"
               }
             },
             "type": "object"
@@ -119,6 +137,7 @@
                   "pgx",
                   "clickhouse"
                 ],
+                "pattern": "^[a-z][a-z0-9_./-]{0,63}$",
                 "type": "string"
               },
               "empty_slices": {
@@ -164,6 +183,9 @@
                   "type": "string"
                 },
                 "type": "array"
+              },
+              "modern_idioms": {
+                "type": "boolean"
               },
               "nullable_pointers": {
                 "type": "boolean"
@@ -307,6 +329,9 @@
             "type": "string"
           },
           "schema_from": {
+            "type": "string"
+          },
+          "schema_path": {
             "type": "string"
           },
           "seeds": {

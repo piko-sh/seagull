@@ -24,6 +24,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"seagull.sh/seagull/internal/app"
+	"seagull.sh/seagull/internal/gomodel"
 	"seagull.sh/seagull/internal/sqlmodel"
 	"seagull.sh/seagull/internal/testkit/fuzzcase"
 )
@@ -35,7 +36,7 @@ func TestPositiveModelOracleRejectsMissingAnalysisAndOutput(t *testing.T) {
 			OutputColumns: []sqlmodel.OutputColumn{{Name: "id"}},
 			Parameters:    []sqlmodel.QueryParameter{{Number: 1}},
 		}}},
-		Result: &app.Result{Files: []sqlmodel.GeneratedFile{{Name: "query.go", Content: []byte("package query")}}},
+		Result: &app.Result{Files: []gomodel.GeneratedFile{{Name: "query.go", Content: []byte("package query")}}},
 	}
 	require.Empty(t, structuredResultProblems(result, query))
 	require.NotEmpty(t, structuredResultProblems(nil, query))

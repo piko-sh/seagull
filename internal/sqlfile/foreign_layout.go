@@ -19,6 +19,7 @@
 package sqlfile
 
 import (
+	"bytes"
 	"fmt"
 	"regexp"
 	"strings"
@@ -50,8 +51,8 @@ type foreignDownMarker struct {
 	tool string
 }
 
-// foreignDownMarkers lists the down-section markers of the single-file layouts other
-// migration tools use: goose, sql-migrate, dbmate and tern.
+// foreignDownMarkers lists the down-section markers of the single-file layouts used by
+// the other migration tools goose, sql-migrate, dbmate and tern.
 var foreignDownMarkers = []foreignDownMarker{
 	{tool: "goose", pattern: regexp.MustCompile(`(?i)^\s*--\s*\+goose\s+down\b`)},
 	{tool: "sql-migrate", pattern: regexp.MustCompile(`(?i)^\s*--\s*\+migrate\s+down\b`)},
@@ -70,12 +71,12 @@ var foreignDownMarkers = []foreignDownMarker{
 // Returns bool which is false when the migration holds no such marker.
 func FindForeignDownSection(content []byte) (ForeignDownSection, bool) {
 	line := 0
-	for text := range strings.Lines(string(content)) {
+	for text := range bytes.Lines(content) {
 		line++
-		text = strings.TrimRight(text, "\r\n")
+		text = bytes.TrimRight(text, "\r\n")
 		for _, marker := range foreignDownMarkers {
-			if marker.pattern.MatchString(text) {
-				return ForeignDownSection{Marker: strings.TrimSpace(text), Tool: marker.tool, Line: line}, true
+			if marker.pattern.Match(text) {
+				return ForeignDownSection{Marker: string(bytes.TrimSpace(text)), Tool: marker.tool, Line: line}, true
 			}
 		}
 	}

@@ -45,11 +45,7 @@ func run() error {
 	defer conn.Close()
 
 	ctx := context.Background()
-	if _, err := conn.ExecContext(ctx, `CREATE TABLE items (
-		id INTEGER PRIMARY KEY,
-		grp INTEGER NOT NULL,
-		score INTEGER NOT NULL
-	)`); err != nil {
+	if err := applyCaseMigrations(ctx, conn); err != nil {
 		return err
 	}
 	if _, err := conn.ExecContext(ctx, `INSERT INTO items (id, grp, score) VALUES
@@ -68,11 +64,15 @@ func run() error {
 		"top_where_count":  func() (any, error) { return queries.TopScores().Where("grp", "=", 1).Count(ctx) },
 		"top_ordered_page": func() (any, error) { return queries.TopScores().OrderBy("id", "ASC").Limit(2).Offset(1).All(ctx) },
 		"best_by_grp":      func() (any, error) { return queries.BestPerGroup().OrderBy("grp", "ASC").All(ctx) },
-		"best_where":       func() (any, error) { return queries.BestPerGroup().Where("score", "<", 85).OrderBy("grp", "ASC").All(ctx) },
+		"best_where": func() (any, error) {
+			return queries.BestPerGroup().Where("score", "<", 85).OrderBy("grp", "ASC").All(ctx)
+		},
 		"best_where_count": func() (any, error) { return queries.BestPerGroup().Where("score", "<", 85).Count(ctx) },
 		"best_by_id_desc":  func() (any, error) { return queries.BestPerGroup().OrderBy("id", "DESC").All(ctx) },
-		"qualified_by_grp":      func() (any, error) { return queries.QualifiedBest().OrderBy("grp", "ASC").All(ctx) },
-		"qualified_where":       func() (any, error) { return queries.QualifiedBest().Where("score", "<", 85).OrderBy("grp", "ASC").All(ctx) },
+		"qualified_by_grp": func() (any, error) { return queries.QualifiedBest().OrderBy("grp", "ASC").All(ctx) },
+		"qualified_where": func() (any, error) {
+			return queries.QualifiedBest().Where("score", "<", 85).OrderBy("grp", "ASC").All(ctx)
+		},
 		"qualified_where_count": func() (any, error) { return queries.QualifiedBest().Where("score", "<", 85).Count(ctx) },
 		"qualified_by_id_desc":  func() (any, error) { return queries.QualifiedBest().OrderBy("id", "DESC").All(ctx) },
 	}

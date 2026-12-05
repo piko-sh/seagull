@@ -19,8 +19,12 @@
 package harness
 
 import (
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"os"
 	"path/filepath"
+	"strconv"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -34,6 +38,35 @@ func TestDriverSourceLinksTheDriverAndNamesIt(t *testing.T) {
 	require.Equal(t, "// Code written by the integration harness. DO NOT EDIT.\n\npackage main\n\n"+
 		"import _ \"github.com/mattn/go-sqlite3\"\n\n// databaseDriver is the name the runner opens its database with.\n"+
 		"const databaseDriver = \"sqlite3\"\n", source)
+}
+
+func TestRunnerMigrationSourcePreservesEveryFileAndItsExecutionOrder(t *testing.T) {
+	t.Parallel()
+	files := []Migration{
+		{Name: "001_items.up.sql", Content: "CREATE TABLE items (name TEXT);\n"},
+		{Name: "002_rows.up.sql", Content: "INSERT INTO items VALUES ('a\"b', 'back\\slash');\n-- no final newline"},
+	}
+	source := runnerMigrationSource(files)
+	parsed, err := parser.ParseFile(token.NewFileSet(), "case_migrations.go", source, parser.SkipObjectResolution)
+	require.NoError(t, err)
+	var got []string
+	ast.Inspect(parsed, func(node ast.Node) bool {
+		values, ok := node.(*ast.ValueSpec)
+		if !ok || values.Names[0].Name != "caseMigrations" {
+			return true
+		}
+		literal, ok := values.Values[0].(*ast.CompositeLit)
+		require.True(t, ok)
+		for _, entry := range literal.Elts {
+			value, ok := entry.(*ast.BasicLit)
+			require.True(t, ok)
+			text, err := strconv.Unquote(value.Value)
+			require.NoError(t, err)
+			got = append(got, text)
+		}
+		return false
+	})
+	require.Equal(t, []string{files[0].Content, files[1].Content}, got)
 }
 
 func TestRunnerModuleFileRequiresEachModuleInOrder(t *testing.T) {

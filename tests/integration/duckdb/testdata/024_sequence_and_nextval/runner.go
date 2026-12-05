@@ -40,17 +40,7 @@ func main() {
 
 	ctx := context.Background()
 
-	_, err = conn.ExecContext(ctx, `CREATE SEQUENCE order_seq START WITH 1000 INCREMENT BY 1`)
-	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
-	}
-
-	_, err = conn.ExecContext(ctx, `CREATE TABLE orders (
-		id INTEGER DEFAULT nextval('order_seq') PRIMARY KEY,
-		customer VARCHAR NOT NULL,
-		total INTEGER NOT NULL
-	)`)
+	err = applyCaseMigrations(ctx, conn)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)

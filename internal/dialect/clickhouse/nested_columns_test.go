@@ -26,6 +26,7 @@ import (
 
 	"seagull.sh/seagull/internal/dialect/ast"
 	"seagull.sh/seagull/internal/sqlmodel"
+	"seagull.sh/seagull/internal/testkit"
 )
 
 type describedColumn struct {
@@ -106,7 +107,16 @@ func TestNestedColumnIsStoredAsOneArrayPerField(t *testing.T) {
 
 			mutation, err := applyDDL(t, testCase.sql)
 			require.NoError(t, err)
-			require.Equal(t, testCase.want, describeColumns(mutation.Columns))
+			var columns []sqlmodel.Column
+			switch op := mutation.Op.(type) {
+			case *ast.CreateTable:
+				columns = op.Columns
+			case *ast.AddColumn:
+				columns = op.Columns
+			default:
+				t.Fatalf("unexpected operation %T", op)
+			}
+			require.Equal(t, testCase.want, describeColumns(columns))
 		})
 	}
 }
@@ -155,16 +165,27 @@ func TestColumnDDLReadsTheDottedNamesOfNestedFields(t *testing.T) {
 
 			mutation, err := applyDDL(t, testCase.sql)
 			require.NoError(t, err)
-			require.Equal(t, testCase.wantKind, mutation.Kind)
-			require.Equal(t, testCase.wantColumn, mutation.ColumnName)
-			require.Equal(t, testCase.wantNewName, mutation.NewName)
-			require.Equal(t, testCase.wantPrefix, mutation.DroppedColumnPrefix)
+			require.Equal(t, testCase.wantKind, mutation.Kind())
+			if rename, ok := mutation.Op.(*ast.RenameColumn); ok {
+				require.Equal(t, testCase.wantColumn, rename.From)
+				require.Equal(t, testCase.wantNewName, rename.To)
+				return
+			}
+			if drop, ok := mutation.Op.(*ast.DropColumn); ok {
+				require.Equal(t, testCase.wantColumn, drop.Name)
+				require.Equal(t, testCase.wantPrefix, drop.NestedPrefix)
+				return
+			}
+			if alter, ok := mutation.Op.(*ast.AlterColumn); ok {
+				require.Equal(t, testCase.wantColumn, alter.Column)
+			}
 			if testCase.wantAdded != nil {
-				require.Equal(t, testCase.wantAdded, describeColumns(mutation.Columns))
+				require.Equal(t, testCase.wantAdded, describeColumns(mutation.Op.(*ast.AddColumn).Columns))
 			}
 			if testCase.wantModified != "" {
-				require.Len(t, mutation.Columns, 1)
-				require.Equal(t, testCase.wantModified, fullTypeSpelling(mutation.Columns[0].SQLType))
+				altered := testkit.RequireType[*ast.AlterColumn](t, mutation.Op)
+				require.IsType(t, (*ast.ReplaceColumn)(nil), altered.Action)
+				require.Equal(t, testCase.wantModified, fullTypeSpelling(altered.Action.(*ast.ReplaceColumn).Definition.SQLType))
 			}
 		})
 	}

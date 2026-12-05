@@ -23,18 +23,21 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"seagull.sh/seagull/internal/testkit/engineprofile"
 	"seagull.sh/seagull/sdk/dialect"
+	"seagull.sh/seagull/sdk/dialect/dialect_engine_clickhouse"
+	"seagull.sh/seagull/sdk/emit"
 )
 
 func TestFuzzResultTypeNamePreservesUnsafeMismatches(t *testing.T) {
-	engines := []string{enginePostgres, engineSQLite, engineMySQL, engineMariaDB, engineDuckDB, engineClickHouse, engineCockroachDB, engineTimescaleDB}
+	engines := []string{engineprofile.Postgres, engineprofile.SQLite, engineprofile.MySQL, engineprofile.MariaDB, engineprofile.DuckDB, engineprofile.ClickHouse, engineprofile.CockroachDB, engineprofile.TimescaleDB}
 	for _, engine := range engines {
 		for _, parameters := range []bool{false, true} {
 			for _, inferred := range []dialect.SQLTypeCategory{dialect.TypeCategoryInteger, dialect.TypeCategoryDecimal, dialect.TypeCategoryFloat} {
 				for _, observed := range []string{"BIGINT", "DECIMAL", "DOUBLE", "TEXT"} {
 					suite := FuzzSuite{Engine: engine, ParseType: MySQLTypeName}
 					want := observed
-					if engine == engineMariaDB && parameters && inferred == dialect.TypeCategoryDecimal && observed == "BIGINT" {
+					if engine == engineprofile.MariaDB && parameters && inferred == dialect.TypeCategoryDecimal && observed == "BIGINT" {
 						want = "DECIMAL"
 					}
 					got := fuzzResultTypeName(suite, dialect.SQLType{Category: inferred}, parameters, observed)
@@ -54,9 +57,9 @@ func TestNumericTypeAdaptersPreserveSignedness(t *testing.T) {
 		signed   string
 		unsigned string
 	}{
-		{name: engineMySQL, parse: MySQLTypeName, signed: "BIGINT", unsigned: "UNSIGNED BIGINT"},
-		{name: engineDuckDB, parse: DuckDBTypeName, signed: "BIGINT", unsigned: "UBIGINT"},
-		{name: engineClickHouse, parse: ClickHouseTypeName, signed: "Int64", unsigned: "UInt64"},
+		{name: engineprofile.MySQL, parse: MySQLTypeName, signed: "BIGINT", unsigned: "UNSIGNED BIGINT"},
+		{name: engineprofile.DuckDB, parse: DuckDBTypeName, signed: "BIGINT", unsigned: "UBIGINT"},
+		{name: engineprofile.ClickHouse, parse: ClickHouseTypeName, signed: "Int64", unsigned: "UInt64"},
 	} {
 		t.Run(current.name, func(t *testing.T) {
 			first, ok := current.parse(current.unsigned)
@@ -78,19 +81,39 @@ func TestScalarTypesRecogniseOnlyAdmittedNames(t *testing.T) {
 		name     string
 		category dialect.SQLTypeCategory
 	}{
-		{engine: enginePostgres, name: "TEXT", category: dialect.TypeCategoryText},
-		{engine: engineCockroachDB, name: "character varying", category: dialect.TypeCategoryText},
-		{engine: engineMariaDB, name: "longblob", category: dialect.TypeCategoryBinary},
-		{engine: engineClickHouse, name: "Nullable(String)", category: dialect.TypeCategoryText},
-		{engine: engineDuckDB, name: "TIMESTAMP WITH TIME ZONE", category: dialect.TypeCategoryTemporal},
-		{engine: engineDuckDB, name: "INTEGER[]", category: dialect.TypeCategoryArray},
+		{engine: engineprofile.Postgres, name: "TEXT", category: dialect.TypeCategoryText},
+		{engine: engineprofile.CockroachDB, name: "character varying", category: dialect.TypeCategoryText},
+		{engine: engineprofile.MariaDB, name: "longblob", category: dialect.TypeCategoryBinary},
+		{engine: engineprofile.ClickHouse, name: "Nullable(String)", category: dialect.TypeCategoryText},
+		{engine: engineprofile.DuckDB, name: "TIMESTAMP WITH TIME ZONE", category: dialect.TypeCategoryTemporal},
+		{engine: engineprofile.DuckDB, name: "INTEGER[]", category: dialect.TypeCategoryArray},
 	} {
 		reported, ok := fuzzScalarType(current.engine, current.name)
 		require.True(t, ok, "%s %s", current.engine, current.name)
 		require.Equal(t, current.category, reported.Category, "%s %s", current.engine, current.name)
 	}
-	_, ok := fuzzScalarType(engineSQLite, "uuid")
+	_, ok := fuzzScalarType(engineprofile.SQLite, "uuid")
 	require.False(t, ok, "SQLite has no shared scalar names")
-	_, ok = fuzzScalarType(enginePostgres, "geometry")
+	_, ok = fuzzScalarType(engineprofile.Postgres, "geometry")
 	require.False(t, ok, "an unknown name was guessed")
+}
+
+func TestOracleWireSettingFollowsTheDriverAndResult(t *testing.T) {
+	t.Parallel()
+	const setting = "output_format_native_use_flattened_dynamic_and_json_serialization"
+	suite := FuzzSuite{Engine: engineprofile.ClickHouse, Dialect: func() dialect.Dialect { return dialect_engine_clickhouse.New() }}
+	details := fuzzGenerate(t.Context(), t, suite, "CREATE TABLE docs(data JSON) ENGINE=Memory;",
+		"-- sgl.query(List, many, dynamic: runtime)\nSELECT * FROM docs;")
+	query := details.Report.Queries[0]
+	require.NotNil(t, query.CountTemplate)
+	render := func(query *emit.AnalysedQuery, template emit.SQLTemplate) string {
+		t.Helper()
+		result, err := suite.renderSQL(query, template)
+		require.NoError(t, err)
+		return result.SQL
+	}
+	require.Contains(t, render(query, query.Template), setting+" = 1")
+	require.NotContains(t, render(query, *query.CountTemplate), setting)
+	suite.Engine = engineprofile.Postgres
+	require.NotContains(t, render(query, query.Template), setting, "a different SQL driver opts out of the same wire hint")
 }

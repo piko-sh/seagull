@@ -23,42 +23,29 @@ import (
 	"seagull.sh/seagull/internal/dialect/timescaledb/lexical"
 )
 
-// New creates the TimescaleDB dialect: the postgres dialect configured with TimescaleDB's
-// statement extensions, type aliases and functions, named timescaledb and in the postgres
-// family.
+// New creates the TimescaleDB dialect with PostgreSQL syntax and TimescaleDB functions,
+// types and statement extensions.
 //
-// TimescaleDB-specific DDL parsing is performed by the registered StatementExtensionPort
-// for shapes the postgres classifier does not recognise (CREATE HYPERTABLE,
-// continuous-aggregate materialised views, ALTER ... SET compression bodies, CALL
-// refresh_continuous_aggregate, SELECT policy and hypertable-management calls). A
-// PostParseHook covers the modern CREATE TABLE foo (...) WITH (tsdb.hypertable, ...) form
-// because the host postgres parser already routes that statement through its built-in
-// CREATE TABLE handler; the hook lifts the trailing reloption body without
-// re-implementing column parsing. Statements are split under TimescaleDB's own lexical
-// rules, which add the continuous-aggregate statements that cannot run in a transaction.
-// The toolkit's accessor arrows, such as stats_agg(x) -> average(), are typed as the
-// accessor's function applied to the aggregate state (postgres.WithAccessorArrows).
-//
-// Migrations run through the TimescaleDB backend (internal/migrate/sqlexec.TimescaleDB),
-// which keeps postgres transactions, advisory locks and history tables and runs the
-// statements TimescaleDB cannot run in a transaction outside one.
+// Toolkit accessor arrows apply an accessor to the aggregate state. Migration statements
+// that TimescaleDB excludes from transactions run outside a transaction.
 //
 // Takes options (...postgres.Option) which apply after the TimescaleDB wiring and add to
-// it, as postgres.Option describes: a caller's extra functions, types, hooks and
+// it, as postgres.Option describes. A caller's extra functions, types, hooks and
 // statement extensions join TimescaleDB's rather than replacing them. Use
-// postgres.WithMaxTokensPerStatement or postgres.WithMaxParseDepth to tune the parser
-// limits.
+// postgres.Options.WithMaxTokensPerStatement or postgres.Options.WithMaxParseDepth to
+// tune the parser limits.
 //
 // Returns *postgres.Dialect which is the TimescaleDB dialect.
 func New(options ...postgres.Option) *postgres.Dialect {
 	return postgres.New(append([]postgres.Option{
-		postgres.WithName("timescaledb"),
+		postgres.Options.WithName("timescaledb"),
 		postgres.WithLexicalRules(lexical.Rules()),
-		postgres.WithExtraTypes(timescaleDBTypes),
-		postgres.WithExtraTypes(accessorTypes),
-		postgres.WithExtraFunctions(registerTimescaleDBFunctions),
+		postgres.Options.WithExtraTypes(timescaleDBTypes),
+		postgres.Options.WithExtraTypes(accessorTypes),
+		postgres.Options.WithExtraFunctions(registerTimescaleDBFunctions),
 		postgres.WithStatementExtensions(tsExtension{}),
 		postgres.WithPostParseHook(timescaleCreateTableHypertableHook),
 		postgres.WithAccessorArrows(accessorTypeNames...),
+		postgres.Options.BuiltinQueryHooks(),
 	}, options...)...)
 }

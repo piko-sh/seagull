@@ -16,12 +16,12 @@
 // oppression. We built this to empower people, not to enable those who would
 // strip others of their rights and dignity.
 
-// Package sqllex is Seagull's lexical layer: one description of how an engine writes SQL,
-// a scanner that reads text under that description, and a statement splitter built on the
-// scanner.
+// Package sqllex is Seagull's lexical layer. It holds one description of how an engine
+// writes SQL, a scanner that reads text under that description, and a statement splitter
+// built on the scanner.
 //
-// An engine declares its lexical facts once as a Rules value: how quotes and escapes
-// work, which comment forms exist, which parameter sigils it uses, its statement
+// An engine declares its lexical facts once as a Rules value. It says how quotes and
+// escapes work, which comment forms exist, which parameter sigils it uses, its statement
 // terminator, whether a client-side DELIMITER command can change that terminator, and
 // which statements hold procedural BEGIN ... END bodies. Everything else in sqllex reads
 // those rules and never branches on an engine, so the same scanner serves every engine

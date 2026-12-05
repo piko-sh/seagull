@@ -20,18 +20,19 @@ package migrate_backend_clickhouse
 
 import (
 	"seagull.sh/seagull/internal/migrate/sqlexec"
+	"seagull.sh/seagull/internal/migrate/sqlexec/providers/clickhouse"
 	"seagull.sh/seagull/sdk/migrate"
 )
 
-// New returns the backend for ClickHouse: ? placeholders, no transactions, an append-only
-// ReplacingMergeTree history read with FINAL, and no lock, so concurrent runs must be
-// coordinated outside the migrator.
+// New returns the backend for ClickHouse, with ? placeholders, no transactions, an
+// append-only ReplacingMergeTree history read with FINAL, and no lock, so concurrent runs
+// must be coordinated outside the migrator.
 //
-// Takes options (...migrate.BackendOption) which set the namespace and history table;
-// only [migrate.LockNone] is supported.
+// Takes options (...migrate.BackendOption) which set the namespace and history table.
+// Only [migrate.LockNone] is supported.
 //
 // Returns migrate.Backend which is ready for [migrate.NewMigrator], [migrate.NewSeeder]
 // or [migrate.NewExecutor].
 func New(options ...migrate.BackendOption) migrate.Backend {
-	return sqlexec.ClickHouse(options...)
+	return sqlexec.Builtin(clickhouse.Spec, options...)
 }

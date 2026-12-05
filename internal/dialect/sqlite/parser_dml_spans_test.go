@@ -511,7 +511,7 @@ func TestAnalyseQueryFailsWhenAClauseOnlyReparseReadsPanics(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
 
-			engine := New(WithTypeNormaliserHook(panickingTypeHook))
+			engine := New(Options.WithTypeNormaliserHook(panickingTypeHook))
 			statement := parseOne(t, engine, testCase.sql)
 			ctx, _ := newCapturingContext(t)
 

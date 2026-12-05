@@ -1,0 +1,175 @@
+[
+  {
+    "Command": "many",
+    "Filename": "shifts.sql",
+    "Line": 1,
+    "Name": "QualifiedAt",
+    "OutputColumns": [
+      {
+        "Name": "at",
+        "Nullable": true,
+        "Origin": {
+          "Column": "at",
+          "Table": {
+            "Name": "shifts",
+            "Schema": "main"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int4",
+          "Width": 32
+        },
+        "SourceColumn": "at",
+        "SourceQualifier": "shifts",
+        "SourceTable": "shifts"
+      },
+      {
+        "Name": "stamped",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "temporal",
+          "EngineName": "timestamp",
+          "Nullable": true,
+          "Temporal": "timestamp"
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: QualifiedAt, command: many)\nSELECT shifts.at, stamp.at AS stamped FROM shifts;",
+    "Template": "SELECT ⟨c0:shifts.at⟩, ⟨c1 aliased:stamp.at⟩ AS stamped FROM shifts;"
+  },
+  {
+    "Command": "many",
+    "Filename": "shifts.sql",
+    "Line": 4,
+    "Name": "TimeDifference",
+    "OutputColumns": [
+      {
+        "Name": "length",
+        "SQLType": {
+          "Category": "temporal",
+          "EngineName": "time",
+          "Temporal": "time"
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: TimeDifference, command: many)\nSELECT ends - starts AS length FROM shifts;",
+    "Template": "SELECT ⟨c0 aliased:ends - starts⟩ AS length FROM shifts;"
+  },
+  {
+    "Command": "many",
+    "Filename": "shifts.sql",
+    "Line": 7,
+    "Name": "TimeMovedByAnInterval",
+    "OutputColumns": [
+      {
+        "Name": "later",
+        "SQLType": {
+          "Category": "temporal",
+          "EngineName": "time",
+          "Temporal": "time"
+        }
+      },
+      {
+        "Name": "began",
+        "SQLType": {
+          "Category": "temporal",
+          "EngineName": "timestamp",
+          "Temporal": "timestamp"
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: TimeMovedByAnInterval, command: many)\nSELECT starts + INTERVAL 1 HOUR AS later, worked + starts AS began FROM shifts;",
+    "Template": "SELECT ⟨c0 aliased:starts + INTERVAL 1 HOUR⟩ AS later, ⟨c1 aliased:worked + starts⟩ AS began FROM shifts;"
+  },
+  {
+    "Command": "one",
+    "Filename": "shifts.sql",
+    "Line": 10,
+    "Name": "YearOfAString",
+    "OutputColumns": [
+      {
+        "Name": "y",
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int8",
+          "Width": 64
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: YearOfAString, command: one)\nSELECT year('2024-01-01') AS y;",
+    "Template": "SELECT ⟨c0 aliased:year('2024-01-01')⟩ AS y;"
+  },
+  {
+    "Command": "one",
+    "Filename": "shifts.sql",
+    "Line": 13,
+    "Name": "YearOfADate",
+    "OutputColumns": [
+      {
+        "Name": "y",
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int8",
+          "Width": 64
+        }
+      },
+      {
+        "Name": "years",
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int8",
+          "Width": 64
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: YearOfADate, command: one)\nSELECT year(DATE '2024-01-01') AS y, year(INTERVAL 2 YEAR) AS years;",
+    "Template": "SELECT ⟨c0 aliased:year(DATE '2024-01-01')⟩ AS y, ⟨c1 aliased:year(INTERVAL 2 YEAR)⟩ AS years;"
+  },
+  {
+    "Command": "many",
+    "Filename": "shifts.sql",
+    "Line": 16,
+    "Name": "SumOfAnAlias",
+    "OutputColumns": [
+      {
+        "Name": "h",
+        "Origin": {
+          "Column": "hours",
+          "Table": {
+            "Name": "shifts",
+            "Schema": "main"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int4",
+          "Width": 32
+        },
+        "SourceColumn": "hours",
+        "SourceQualifier": "shifts",
+        "SourceTable": "shifts"
+      },
+      {
+        "Name": "total",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "hugeint",
+          "Width": 128
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "RowShape": {
+      "Grouped": true
+    },
+    "SQL": "-- sgl.query(name: SumOfAnAlias, command: many)\nSELECT hours AS h, sum(h) AS total FROM shifts GROUP BY hours;",
+    "Template": "SELECT hours AS h, ⟨c1 aliased:sum(h)⟩ AS total FROM shifts GROUP BY hours;"
+  }
+]

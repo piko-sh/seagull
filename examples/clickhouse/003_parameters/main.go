@@ -17,11 +17,11 @@
 // strip others of their rights and dignity.
 
 // Command 003_parameters applies its migrations to a ClickHouse database, then runs the
-// example in example.go: a ferry timetable is searched and booked through queries whose
+// example in example.go. It searches and books a ferry timetable through queries whose
 // parameters are named by their {name:Type} placeholders.
 //
 // Run it with `go run .` against a local server, or `go run . -dsn <dsn>` to choose the
-// database; give it an empty one. Keep mutations_sync=2 in the DSN so each booking has
+// database. Give it an empty one. Keep mutations_sync=2 in the DSN so each booking has
 // finished before the seats are read back.
 package main
 

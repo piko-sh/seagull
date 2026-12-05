@@ -25,15 +25,16 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"seagull.sh/seagull/internal/dialect/dialectkit"
+	"seagull.sh/seagull/internal/sqllex"
 )
 
 var (
-	postgresLikeComments = dialectkit.CommentRules{NestedBlockComments: true}
-	mysqlLikeComments    = dialectkit.CommentRules{
+	postgresLikeComments = sqllex.CommentRules{NestedBlockComments: true}
+	mysqlLikeComments    = sqllex.CommentRules{
 		DoubleDashRequiresWhitespace: true,
-		HashLineComment:              true,
+		HashLineComments:             true,
 	}
-	sqliteLikeComments = dialectkit.CommentRules{}
+	sqliteLikeComments = sqllex.CommentRules{}
 )
 
 func TestSkipWhitespaceAndComments(t *testing.T) {
@@ -41,7 +42,7 @@ func TestSkipWhitespaceAndComments(t *testing.T) {
 
 	cases := []struct {
 		name     string
-		rules    dialectkit.CommentRules
+		rules    sqllex.CommentRules
 		input    string
 		position int
 		want     int
@@ -66,7 +67,7 @@ func TestSkipWhitespaceAndComments(t *testing.T) {
 	for _, testCase := range cases {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
-			got, err := testCase.rules.SkipWhitespaceAndComments(testCase.input, testCase.position)
+			got, err := dialectkit.SkipWhitespaceAndComments(testCase.rules, testCase.input, testCase.position)
 			require.NoError(t, err)
 			require.Equal(t, testCase.want, got)
 		})
@@ -76,8 +77,8 @@ func TestSkipWhitespaceAndComments(t *testing.T) {
 func TestSkipWhitespaceAndCommentsUnterminated(t *testing.T) {
 	t.Parallel()
 
-	for _, rules := range []dialectkit.CommentRules{postgresLikeComments, mysqlLikeComments, sqliteLikeComments} {
-		_, err := rules.SkipWhitespaceAndComments("/* never closed", 0)
+	for _, rules := range []sqllex.CommentRules{postgresLikeComments, mysqlLikeComments, sqliteLikeComments} {
+		_, err := dialectkit.SkipWhitespaceAndComments(rules, "/* never closed", 0)
 		require.Errorf(t, err, "expected unterminated block comment error for rules %+v", rules)
 	}
 }
@@ -104,7 +105,7 @@ func TestSkipToExecutableCommentStopsOnlyWhereABlockCommentWouldStart(t *testing
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
 
-			got, err := mysqlLikeComments.SkipToExecutableComment(testCase.input, 0)
+			got, err := dialectkit.SkipToExecutableComment(mysqlLikeComments, testCase.input, 0)
 
 			require.NoError(t, err)
 			assert.Equal(t, testCase.want, got)
@@ -115,7 +116,7 @@ func TestSkipToExecutableCommentStopsOnlyWhereABlockCommentWouldStart(t *testing
 func TestSkipWhitespaceAndCommentsSkipsAnExecutableCommentLikeAnyBlockComment(t *testing.T) {
 	t.Parallel()
 
-	got, err := mysqlLikeComments.SkipWhitespaceAndComments("/*!50000 x */y", 0)
+	got, err := dialectkit.SkipWhitespaceAndComments(mysqlLikeComments, "/*!50000 x */y", 0)
 
 	require.NoError(t, err)
 	assert.Equal(t, 13, got)
@@ -124,7 +125,7 @@ func TestSkipWhitespaceAndCommentsSkipsAnExecutableCommentLikeAnyBlockComment(t 
 func TestSkipToExecutableCommentReportsAnUnterminatedBlockComment(t *testing.T) {
 	t.Parallel()
 
-	_, err := mysqlLikeComments.SkipToExecutableComment("/* a /*! never closed", 0)
+	_, err := dialectkit.SkipToExecutableComment(mysqlLikeComments, "/* a /*! never closed", 0)
 
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "unterminated block comment")

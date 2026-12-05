@@ -1,0 +1,4 @@
+{
+  "description": "A placeholder passed to date_trunc, whose overloads take different dates and times, is a time.Time, which the driver binds as the TIMESTAMPTZ DuckDB 2.0 then truncates, so the generated methods take a time.Time and read the truncated TIMESTAMPTZ back, where a placeholder of any type let a caller pass a string DuckDB refuses as ambiguous.",
+  "expectedDiagnostics": []
+}

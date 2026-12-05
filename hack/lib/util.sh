@@ -18,6 +18,9 @@
 # strip others of their rights and dignity.
 
 # hack/lib/util.sh - Common utility functions for seagull scripts
+#
+# This file should be sourced, not executed directly.
+# All functions are namespaced with seagull::util::
 
 # Prevent double-sourcing
 if [[ -n "${_SEAGULL_UTIL_LOADED:-}" ]]; then

@@ -44,10 +44,10 @@ var (
 	stockVocabulary = regexp.MustCompile(`(?i)sgl`)
 )
 
-// acmePreset is the vocabulary of Acme's code generator, which embeds Seagull: its own
-// directive prefix, generated-file header, helper and error prefixes and query-names
-// file. sgl becomes a foreign prefix, so a directive nobody converted is reported with
-// Q051 rather than ignored.
+// acmePreset is the vocabulary of Acme's code generator, which embeds Seagull, made up of
+// its own directive prefix, generated-file header, helper and error prefixes and
+// query-names file. sgl becomes a foreign prefix, so a directive nobody converted is
+// reported with Q051 rather than ignored.
 //
 // Returns seagull.Preset which is the acme preset.
 func acmePreset() seagull.Preset {
@@ -130,11 +130,13 @@ func generate(ctx context.Context, preset *seagull.Preset, project fs.FS) (*seag
 		return nil, err
 	}
 	result, err := generator.Generate(ctx, seagull.Input{
-		Migrations:   project,
-		Queries:      nil,
-		Package:      "store",
-		MigrationDir: "db/migrations",
-		QueryDir:     "db/queries",
+		AnalysisInput: seagull.AnalysisInput{
+			Migrations:   project,
+			Queries:      nil,
+			MigrationDir: "db/migrations",
+			QueryDir:     "db/queries",
+		},
+		Package: "store",
 	})
 	if err != nil {
 		return nil, err

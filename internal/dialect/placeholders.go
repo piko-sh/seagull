@@ -44,8 +44,8 @@ const (
 	PlaceholderNamed
 )
 
-// PlaceholderSigil is one way of writing a query parameter: the text that opens it, what
-// follows, and the text that closes it, if any.
+// PlaceholderSigil is one way of writing a query parameter, made of the text that opens
+// it, what follows, and the text that closes it, if any.
 type PlaceholderSigil struct {
 	// Prefix opens the placeholder, such as "$", "?", ":", "@p" or "{".
 	Prefix string
@@ -63,9 +63,9 @@ type PlaceholderSigil struct {
 	Kind PlaceholderKind
 }
 
-// Render writes one placeholder in the sigil's form: the prefix, then the parameter's
-// number, nothing or its name as the kind says, the type after the type separator when
-// the sigil carries one, and the suffix.
+// Render writes one placeholder in the sigil's form. It writes the prefix, then the
+// parameter's number, nothing or its name as the kind says, then the type after the type
+// separator when the sigil carries one, and last the suffix.
 //
 // Takes number (int) which is the parameter's number, counting from one.
 // Takes name (string) which is the parameter's name as bound.
@@ -151,9 +151,9 @@ func (sigil PlaceholderSigil) readNamed(reading PlaceholderReading, body string)
 	return reading, true
 }
 
-// Placeholders describes how a dialect writes the parameters of its queries: the forms a
-// query or a directive line may write one in, and the form the SQL the generated code
-// executes writes each one in.
+// Placeholders describes how a dialect writes the parameters of its queries. It gives the
+// forms a query or a directive line may write one in, and the form in which the SQL the
+// generated code executes writes each one.
 //
 // Code generation renders every placeholder it writes from this description, so a new
 // engine's parameter syntax needs no change outside its dialect.
@@ -163,9 +163,9 @@ type Placeholders struct {
 	// reserves still reaches it. It is empty when names are bound as written.
 	NamePrefix string
 
-	// Execution is the form the SQL the generated code executes writes each parameter in:
-	// numbered, anonymous or named, as the engine binds them. Named parameters a query
-	// writes in another form are rewritten to it.
+	// Execution is the form the SQL the generated code executes writes each parameter in,
+	// which is numbered, anonymous or named, as the engine binds them. Named parameters a
+	// query writes in another form are rewritten to it.
 	Execution PlaceholderSigil
 
 	// Positional supplies a positional bind form when Execution uses named placeholders.
@@ -177,8 +177,8 @@ type Placeholders struct {
 	Sigils []PlaceholderSigil
 }
 
-// BoundName returns the name the generated code binds a named parameter under: the
-// parameter's name after NamePrefix.
+// BoundName returns the parameter's name after NamePrefix, the name the generated code
+// binds a named parameter under.
 //
 // Takes name (string) which is the parameter's name.
 //
@@ -188,7 +188,7 @@ func (placeholders Placeholders) BoundName(name string) string {
 }
 
 // PositionalForm returns the numbered or anonymous form the generated code writes where
-// it binds by position: Positional when it is set, and Execution otherwise.
+// it binds by position. That is Positional when it is set, and Execution otherwise.
 //
 // Returns PlaceholderSigil which is the positional form.
 func (placeholders Placeholders) PositionalForm() PlaceholderSigil {
@@ -251,8 +251,8 @@ type PlaceholderReading struct {
 	Number int
 }
 
-// isPlaceholderName reports whether text is a name a named placeholder may carry: a
-// letter or underscore followed by letters, digits, underscores and dollar signs, as
+// isPlaceholderName reports whether text is a name a named placeholder may carry, which
+// is a letter or underscore followed by letters, digits, underscores and dollar signs, as
 // SQLite continues a name such as :price$usd.
 //
 // Only a token the dialect's lexer read as one placeholder is read, so a dialect whose

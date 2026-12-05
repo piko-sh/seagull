@@ -57,8 +57,9 @@ func (p *parser) parseFunctionCall(name string, schema string) ast.Expression {
 
 // tryParseStructExtract parses struct_extract(struct, 'field'), whose field is named by a
 // string literal, as the field access it is, so it types as the field. A call naming its
-// field any other way is left to the ordinary function call parser; the cursor is on the
-// call's '('.
+// field any other way is left to the ordinary function call parser.
+//
+// The cursor is on the call's '('.
 //
 // Returns ast.Expression which is the field access, or nil when the call is not of this
 // form, with the cursor left where it was.
@@ -211,9 +212,9 @@ func (p *parser) parseArgumentName() string {
 	return name
 }
 
-// recordArgumentNames records the name each parameter a call passes by name is passed as:
-// a parameter registered while parsing the call's arguments whose nearest enclosing call
-// is this one, in an argument written name := value or name => value.
+// recordArgumentNames records the name each parameter a call passes by name is passed as.
+// Such a parameter is registered while parsing the call's arguments, has this call as its
+// nearest enclosing call, and sits in an argument written name := value or name => value.
 //
 // Takes qualifiedName (string) which is the call's qualified name.
 // Takes referenceCountBefore (int) which is the count of parameter references before the
@@ -350,8 +351,8 @@ func (p *parser) warnArrowLambda(arrow token) {
 	p.statement.warn(arrow, arrowLambdaWarning)
 }
 
-// parseKeywordLambda parses a lambda written with the LAMBDA keyword: its parameters,
-// separated by commas, a colon, and its body.
+// parseKeywordLambda parses a lambda written with the LAMBDA keyword, followed by its
+// comma-separated parameters, a colon and its body.
 //
 // Returns ast.Expression which is the parsed lambda expression.
 func (p *parser) parseKeywordLambda() ast.Expression {
@@ -487,29 +488,33 @@ func (p *parser) parseWindowSuffix(innerFunction *ast.FunctionCallExpression) as
 
 	if p.Current().Kind == tokenIdentifier && p.Peek().Kind != tokenLeftParen &&
 		!p.IsKeyword("PARTITION", keywordORDER, keywordROWS, "RANGE", "GROUPS") {
-		p.Advance()
-		return &ast.WindowFunctionExpression{Function: innerFunction}
+		name := strings.ToLower(p.Advance().Value)
+		return &ast.WindowFunctionExpression{Function: innerFunction, WindowName: name, FrameIncludesCurrent: false}
 	}
 
 	if p.Current().Kind != tokenLeftParen {
-		return &ast.WindowFunctionExpression{Function: innerFunction}
+		return &ast.WindowFunctionExpression{Function: innerFunction, WindowName: "", FrameIncludesCurrent: false}
 	}
 	p.Advance()
 
-	p.parseWindowSpec()
+	includesCurrent := p.parseWindowSpec()
 
 	if p.Current().Kind == tokenRightParen {
 		p.Advance()
 	}
 
-	return &ast.WindowFunctionExpression{Function: innerFunction}
+	return &ast.WindowFunctionExpression{Function: innerFunction, WindowName: "", FrameIncludesCurrent: includesCurrent}
 }
 
 // parseWindowSpec parses PARTITION BY, ORDER BY and frame clauses.
-func (p *parser) parseWindowSpec() {
+//
+// Returns bool which reports whether every frame includes its current row.
+func (p *parser) parseWindowSpec() bool {
+	includesCurrent := true
 	if p.Current().Kind == tokenIdentifier &&
 		!p.IsKeyword("PARTITION", keywordORDER, keywordROWS, "RANGE", "GROUPS") &&
 		p.Current().Kind != tokenRightParen {
+		includesCurrent = false
 		p.Advance()
 	}
 
@@ -542,50 +547,14 @@ func (p *parser) parseWindowSpec() {
 	}
 
 	if p.IsKeyword(keywordROWS, "RANGE", "GROUPS") {
-		p.skipWindowFrame()
+		includesCurrent = dialectkit.ParseWindowFrame(&p.Cursor, tokenNumber, true, p.parseExpression)
 	}
-}
-
-// skipWindowFrame consumes a ROWS, RANGE or GROUPS frame clause.
-func (p *parser) skipWindowFrame() {
-	p.Advance()
-	if p.MatchKeyword("BETWEEN") {
-		p.skipFrameBound()
-		p.MatchKeyword(keywordAND)
-		p.skipFrameBound()
-	} else {
-		p.skipFrameBound()
-	}
-	if p.MatchKeyword("EXCLUDE") {
-		p.MatchKeyword(keywordCURRENT)
-		p.MatchKeyword(keywordROW)
-		p.MatchKeyword(keywordGROUP)
-		p.MatchKeyword("TIES")
-		if p.MatchKeyword("NO") {
-			p.MatchKeyword("OTHERS")
-		}
-	}
-}
-
-// skipFrameBound consumes a single frame boundary keyword and operand.
-func (p *parser) skipFrameBound() {
-	if p.MatchKeyword(keywordCURRENT) {
-		p.MatchKeyword(keywordROW)
-		return
-	}
-	if p.MatchKeyword("UNBOUNDED") {
-		p.MatchKeyword("PRECEDING")
-		p.MatchKeyword("FOLLOWING")
-		return
-	}
-	p.parseExpression()
-	p.MatchKeyword("PRECEDING")
-	p.MatchKeyword("FOLLOWING")
+	return includesCurrent
 }
 
 // parseCastFunctionExpression parses a CAST(expr AS type) or TRY_CAST(expr AS type)
 // function form. TRY_CAST gives NULL for a value it cannot convert, so it reads as a CASE
-// without ELSE over the conversion: the converted value, or NULL.
+// without ELSE over the conversion, giving the converted value or NULL.
 //
 // Returns ast.Expression which is the resulting cast expression.
 func (p *parser) parseCastFunctionExpression() ast.Expression {
@@ -655,6 +624,7 @@ func (p *parser) parseCastTargetTypeName() string {
 func (p *parser) parenthesisedTypeText() string {
 	start := p.Position
 	p.skipParenthesisedOrRecord()
+	p.refuseReservedFieldNames(start, p.Position)
 	var builder strings.Builder
 	for index := start; index < p.Position && index < len(p.Tokens); index++ {
 		if index > start {
@@ -899,9 +869,9 @@ func packedStructCall(loweredName, schema string, arguments []ast.Expression) as
 }
 
 // insertedStructArguments gives a struct_insert call that adds every field by name the
-// arguments the dialect types it by: the struct it adds to, then a struct constructor of
-// the fields it adds, in order, so the call's type is the first struct's fields followed
-// by the second's.
+// arguments the dialect types it by. These are the struct it adds to, then a struct
+// constructor of the fields it adds, in order, so the call's type is the first struct's
+// fields followed by the second's.
 //
 // Any other call keeps its arguments.
 //
@@ -925,7 +895,7 @@ func insertedStructArguments(loweredName, schema string, arguments []ast.Express
 }
 
 // namedArgumentsStruct builds the struct constructor of arguments that are all passed by
-// name: a field per argument, named as the argument is and holding its value.
+// name, with a field per argument, named as the argument is and holding its value.
 //
 // Takes arguments ([]ast.Expression) which are the arguments.
 //
@@ -946,8 +916,8 @@ func namedArgumentsStruct(arguments []ast.Expression) (*ast.StructExpression, bo
 	return &ast.StructExpression{Names: names, Values: values, Span: ast.Span{}}, true
 }
 
-// qualifiedCallName returns the name a call's parameters record as their enclosing
-// function: the lower-cased name, after its lower-cased schema when it has one.
+// qualifiedCallName returns the lower-cased name, after its lower-cased schema when it
+// has one, that a call's parameters record as their enclosing function.
 //
 // Takes loweredName (string) which is the lower-cased function name.
 // Takes schema (string) which is the schema qualifier, or empty.

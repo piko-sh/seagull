@@ -29,7 +29,7 @@ var (
 	errTestDeadline = errors.New("the case stopped as go test's deadline drew near")
 
 	// errReplicaDeadline is the cause of the context racing replicas share once
-	// MigrationDeadline has passed.
+	// BudgetMigration has passed.
 	errReplicaDeadline = errors.New("the replicas did not finish their migrations within the deadline")
 
 	// errStartupTimeout is the cause of the context a suite's server starts under once
@@ -44,7 +44,7 @@ var (
 	// passed.
 	errReplayTimeout = errors.New("the migration replay did not finish in time")
 
-	// errCleanupTimeout is the cause of a clean-up's context once cleanupTimeout has passed.
+	// errCleanupTimeout is the cause of a clean-up's context once its budget has passed.
 	errCleanupTimeout = errors.New("the clean-up did not finish in time")
 
 	// errUnknownEmitter reports a testspec.json that names an emitter the suite does not
@@ -53,4 +53,8 @@ var (
 
 	// errTrailingData reports a JSON document followed by more than white space.
 	errTrailingData = errors.New("the JSON document is followed by more data")
+
+	// errServerVersionSpec reports a serverVersions entry of a testspec.json that names no
+	// release, gives no reason or contradicts itself or another entry.
+	errServerVersionSpec = errors.New("testspec.json has an invalid serverVersions entry")
 )

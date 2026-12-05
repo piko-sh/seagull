@@ -1,0 +1,8 @@
+{
+  "description": "TimescaleDB 2.32 on PostgreSQL 18 does not install pg_trgm, so without CREATE EXTENSION pg_trgm in a migration the % operator between texts and the similarity function are each a Q005 warning, as the server refuses them.",
+  "expectedDiagnosticCount": 2,
+  "diagnostics": [
+    {"code": "Q005", "severity": "warning", "filename": "devices.sql", "onLine": 1, "messageContains": "operator % between text and unknown needs the pg_trgm extension"},
+    {"code": "Q005", "severity": "warning", "filename": "devices.sql", "onLine": 2, "messageContains": "unknown function \"similarity\""}
+  ]
+}

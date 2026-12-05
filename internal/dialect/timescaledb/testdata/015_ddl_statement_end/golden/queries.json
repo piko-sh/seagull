@@ -1,0 +1,68 @@
+[
+  {
+    "Command": "many",
+    "Filename": "statement_end.sql",
+    "Line": 1,
+    "Name": "HourlyMeans",
+    "OutputColumns": [
+      {
+        "Name": "bucket",
+        "Origin": {
+          "Column": "bucket",
+          "Table": {
+            "Name": "hourly",
+            "Schema": "public"
+          }
+        },
+        "SQLType": {
+          "Category": "temporal",
+          "EngineName": "timestamptz",
+          "Temporal": "timestamp",
+          "TimeZone": true
+        },
+        "SourceColumn": "bucket",
+        "SourceQualifier": "hourly",
+        "SourceTable": "hourly"
+      },
+      {
+        "Name": "device",
+        "Origin": {
+          "Column": "device",
+          "Table": {
+            "Name": "hourly",
+            "Schema": "public"
+          }
+        },
+        "SQLType": {
+          "Category": "text",
+          "EngineName": "text"
+        },
+        "SourceColumn": "device",
+        "SourceQualifier": "hourly",
+        "SourceTable": "hourly"
+      },
+      {
+        "Name": "mean",
+        "Nullable": true,
+        "Origin": {
+          "Column": "mean",
+          "Table": {
+            "Name": "hourly",
+            "Schema": "public"
+          }
+        },
+        "SQLType": {
+          "Category": "float",
+          "EngineName": "float8",
+          "Width": 64
+        },
+        "SourceColumn": "mean",
+        "SourceQualifier": "hourly",
+        "SourceTable": "hourly"
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: HourlyMeans, command: many)\nSELECT bucket, device, mean FROM hourly;",
+    "Template": "SELECT ⟨c0:bucket⟩, ⟨c1:device⟩, ⟨c2:mean⟩ FROM hourly;"
+  }
+]

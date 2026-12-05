@@ -142,12 +142,16 @@ func (queries *Queries) TheftLeague(ctx context.Context) ([]TheftLeagueRow, erro
 	}
 	defer rows.Close()
 	var results []TheftLeagueRow
-	for rows.Next() {
+	if rows.Next() {
 		var row TheftLeagueRow
-		if err := rows.Scan(&row.Name, &row.Beach, &row.Thefts, &row.BeachRank, &row.BeachThefts); err != nil {
-			return nil, err
+		scanArgs := []any{&row.Name, &row.Beach, &row.Thefts, &row.BeachRank, &row.BeachThefts}
+		for more := true; more; more = rows.Next() {
+			row = TheftLeagueRow{}
+			if err := rows.Scan(scanArgs...); err != nil {
+				return nil, err
+			}
+			results = append(results, row)
 		}
-		results = append(results, row)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

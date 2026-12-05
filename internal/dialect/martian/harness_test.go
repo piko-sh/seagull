@@ -39,6 +39,7 @@ import (
 	"seagull.sh/seagull/internal/diag"
 	"seagull.sh/seagull/internal/dialect/martian"
 	"seagull.sh/seagull/internal/emit"
+	"seagull.sh/seagull/internal/gomodel"
 	"seagull.sh/seagull/internal/sqlmodel"
 )
 
@@ -79,12 +80,14 @@ SELECT quantity + 1 AS next FROM items;
 var versionSuffix = regexp.MustCompile(`^v[0-9]+$`)
 
 type recordingEmitter struct {
+	types gomodel.GoTypeResolver
 	inner   emit.EmitterPort
 	queries []*sqlmodel.AnalysedQuery
 }
 
-func (recorder *recordingEmitter) Emit(ctx context.Context, request *emit.Request) ([]sqlmodel.GeneratedFile, error) {
+func (recorder *recordingEmitter) Emit(ctx context.Context, request *emit.Request) ([]gomodel.GeneratedFile, error) {
 	recorder.queries = request.Queries
+	recorder.types = request.Types
 	if recorder.inner == nil {
 		return nil, nil
 	}
@@ -92,6 +95,7 @@ func (recorder *recordingEmitter) Emit(ctx context.Context, request *emit.Reques
 }
 
 type generation struct {
+	types gomodel.GoTypeResolver
 	result  *app.Result
 	queries []*sqlmodel.AnalysedQuery
 }
@@ -113,7 +117,7 @@ func (g generation) query(t *testing.T, name string) *sqlmodel.AnalysedQuery {
 func (g generation) file(t *testing.T, name string) string {
 	t.Helper()
 
-	index := slices.IndexFunc(g.result.Files, func(file sqlmodel.GeneratedFile) bool { return file.Name == name })
+	index := slices.IndexFunc(g.result.Files, func(file gomodel.GeneratedFile) bool { return file.Name == name })
 	require.GreaterOrEqual(t, index, 0, "file %s was not generated; diagnostics: %+v", name, g.result.Diagnostics)
 	return string(g.result.Files[index].Content)
 }
@@ -152,14 +156,11 @@ func generateWith(t *testing.T, recorder *recordingEmitter, migration, queries s
 		"queries/items.sql":           &fstest.MapFile{Data: []byte(queries)},
 	}
 	result, err := generator.Generate(t.Context(), app.Input{
-		Package:      generatedPackage,
-		Migrations:   files,
-		Queries:      nil,
-		MigrationDir: "migrations",
-		QueryDir:     "queries",
+		AnalysisInput: app.AnalysisInput{Migrations: files, Queries: nil, MigrationDir: "migrations", QueryDir: "queries"},
+		Package:       generatedPackage,
 	})
 	require.NoError(t, err)
-	return generation{result: result, queries: recorder.queries}
+	return generation{result: result, queries: recorder.queries, types: recorder.types}
 }
 
 func probe(t *testing.T, queries string) generation {
@@ -200,7 +201,7 @@ func stubPackageName(importPath string) string {
 	return strings.TrimSuffix(name, "-go")
 }
 
-func typeCheck(t *testing.T, files []sqlmodel.GeneratedFile) []string {
+func typeCheck(t *testing.T, files []gomodel.GeneratedFile) []string {
 	t.Helper()
 
 	fileSet := token.NewFileSet()

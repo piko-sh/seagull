@@ -20,6 +20,7 @@ package harness
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"strings"
@@ -28,7 +29,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"seagull.sh/seagull/internal/testkit/fuzzcase"
+	"seagull.sh/seagull/internal/testkit/engineprofile"
 	"seagull.sh/seagull/sdk/migrate"
 )
 
@@ -63,6 +64,12 @@ const (
 	// recoverySeedLastValue fixes an independent recovery observation.
 	recoverySeedLastValue = 90
 
+	// recoverySafeSeedID identifies the row written by the accepted control seed.
+	recoverySafeSeedID = 10
+
+	// recoverySafeSeedValue is written when the engine has no SQLite setting to observe.
+	recoverySafeSeedValue = 100
+
 	// recoveryMigrationFile identifies the independently interrupted migration.
 	recoveryMigrationFile = "migrations/0001_recovery.up.sql"
 
@@ -95,22 +102,19 @@ func (state *migrationExecution) recovery(ctx context.Context, t *testing.T) {
 	count, err := migrator.Up(ctx)
 	require.Error(t, err, "migration did not fail at its absent dependency")
 	require.Zero(t, count, "migration did not fail at its absent dependency")
-	atomic := fuzzcase.ExecutionAtomicDDL(state.model.Engine) && !state.model.Unwrapped
-	progress := state.model.Engine != engineClickHouse && !atomic
-	plan := state.recoveryFailure(ctx, t, migrator, files, atomic, progress)
+	atomic := engineprofile.TransactionalDDL(state.model.Engine) && !state.model.Unwrapped
+	dirtyHistory := !atomic && state.model.Engine != engineprofile.ClickHouse
+	plan := state.recoveryFailure(ctx, t, migrator, files, atomic, dirtyHistory)
 	fuzzExec(ctx, t, state.database, recoveryDDL(state.model.Engine, recoveryGate), nil)
 
-	resumes := progress || state.model.Engine == engineClickHouse
-	if !atomic && !resumes {
-		fuzzExec(ctx, t, state.database, "DROP TABLE fuzz_recovery", nil)
-	}
 	count, err = migrator.Up(ctx)
 	require.NoError(t, err, "migration recovery failed")
 	require.Equal(t, 1, count, "migration recovery applied the wrong number of migrations")
 	state.recoveryRows(ctx, t, recoveryTable, [][2]int64{{1, recoveryFirstValue}, {recoveryLastID, recoveryLastValue}})
 	state.recoveryRows(ctx, t, recoveryGate, [][2]int64{{2, recoveryGateValue}})
-	recoveryComplete(ctx, t, migrator, plan, progress)
+	recoveryComplete(ctx, t, migrator, plan, dirtyHistory)
 	state.recoverySeed(ctx, t, backend)
+	state.recoveryControlSeed(ctx, t)
 	for _, table := range []string{recoveryTable, recoveryGate, recoverySeedGate} {
 		// #nosec G202 -- Every table belongs to this fixed isolated recovery catalogue.
 		fuzzExec(ctx, t, state.database, "DROP TABLE "+table, nil)
@@ -123,22 +127,22 @@ func (state *migrationExecution) recovery(ctx context.Context, t *testing.T) {
 // Takes migrator (*migrate.Migrator) which attempted the interrupted migration.
 // Takes files (fstest.MapFS) which supplies mutable independent source text.
 // Takes atomic (bool) which requires rollback of both schema and data.
-// Takes progress (bool) which requires exact nontransactional checkpoints.
+// Takes dirtyHistory (bool) which identifies checkpoints visible to history repair.
 //
 // Returns *migrate.RepairPlan which can later be checked for stale-plan rejection.
-func (state *migrationExecution) recoveryFailure(ctx context.Context, t *testing.T, migrator *migrate.Migrator, files fstest.MapFS, atomic, progress bool) *migrate.RepairPlan {
+func (state *migrationExecution) recoveryFailure(ctx context.Context, t *testing.T, migrator *migrate.Migrator, files fstest.MapFS, atomic, dirtyHistory bool) *migrate.RepairPlan {
 	t.Helper()
 	plan, err := migrator.PlanRepair(ctx)
 	require.NoError(t, err)
-	if progress {
+	if dirtyHistory {
 		recoveryPrefix(ctx, t, migrator, files, plan)
 	} else {
-		require.Empty(t, plan.Dirty, "atomic or checkpoint-free backend reported dirty progress")
+		require.Empty(t, plan.Dirty, "backend exposed a repairable dirty history entry")
 	}
 	statuses, err := migrator.Status(ctx)
 	require.NoError(t, err)
 	require.Len(t, statuses, 1, "failed migration history differs: %+v", statuses)
-	require.Equal(t, progress, statuses[0].Applied, "failed migration history differs: %+v", statuses)
+	require.Equal(t, dirtyHistory, statuses[0].Applied, "failed migration history differs: %+v", statuses)
 	if atomic {
 		relations := observeFuzzMigration(ctx, t, state.database, state.suite.FuzzSuite)
 		require.NotContains(t, relations, recoveryTable, "atomic migration retained its failed table")
@@ -155,7 +159,7 @@ func (state *migrationExecution) recoveryFailure(ctx context.Context, t *testing
 func (state *migrationExecution) recoverySeed(ctx context.Context, t *testing.T, backend migrate.Backend) {
 	t.Helper()
 	clearing := "DELETE FROM fuzz_recovery;"
-	if state.model.Engine == engineClickHouse {
+	if state.model.Engine == engineprofile.ClickHouse {
 		clearing = "TRUNCATE TABLE fuzz_recovery;"
 	}
 	files := fstest.MapFS{"seeds/0001_retry.sql": {Data: []byte(clearing +
@@ -169,8 +173,7 @@ func (state *migrationExecution) recoverySeed(ctx context.Context, t *testing.T,
 	require.NoError(t, err)
 	require.Len(t, statuses, 1, "failed seed history differs: %+v", statuses)
 	require.False(t, statuses[0].Applied, "failed seed was recorded as complete")
-	if state.model.Engine == engineClickHouse {
-
+	if state.model.Engine == engineprofile.ClickHouse {
 		state.recoveryRows(ctx, t, recoveryTable, [][2]int64{{recoverySeedFirstID, recoverySeedFirstValue}})
 	} else {
 		state.recoveryRows(ctx, t, recoveryTable, [][2]int64{{1, recoveryFirstValue}, {recoveryLastID, recoveryLastValue}})
@@ -185,6 +188,69 @@ func (state *migrationExecution) recoverySeed(ctx context.Context, t *testing.T,
 	require.NoError(t, err, "applying the recovered seed again")
 	require.Zero(t, count, "successfully recovered seed repeated")
 	state.recoveryRows(ctx, t, recoveryTable, [][2]int64{{recoverySeedFirstID, recoverySeedFirstValue}, {recoverySeedLastID, recoverySeedLastValue}})
+}
+
+// recoveryControlSeed checks transaction-control refusal before either surrounding write,
+// harmless quoted or commented keywords, and SQLite's per-file foreign-key setting.
+//
+// Takes t (*testing.T) which reports an incorrect error, history row or native effect.
+func (state *migrationExecution) recoveryControlSeed(ctx context.Context, t *testing.T) {
+	t.Helper()
+	const seedFile = "seeds/0001_control.sql"
+	pool := state.database
+	backend := executionBackend(state.model.Engine, migrate.WithNamespace("sgl_fuzz_control"))
+	if state.model.Engine == engineprofile.SQLite {
+		scoped, err := sql.Open(state.suite.Driver.Name, state.connection)
+		require.NoError(t, err)
+		defer func() { _ = scoped.Close() }()
+		scoped.SetMaxOpenConns(1)
+		pool = scoped
+		backend = executionBackend(state.model.Engine, migrate.WithNamespace("sgl_fuzz_control"), migrate.WithLock(migrate.LockNone))
+	}
+	files := fstest.MapFS{}
+	seeder, err := migrate.NewSeeder(pool, backend, files, "seeds")
+	require.NoError(t, err)
+	expected := [...][2]int64{{recoverySeedFirstID, recoverySeedFirstValue}, {recoverySeedLastID, recoverySeedLastValue}, {recoverySafeSeedID, 0}}
+	first, last := "INSERT INTO fuzz_recovery VALUES (10, 100);", "INSERT INTO fuzz_recovery VALUES (11, 110);"
+	reject := func(script string, cause error) {
+		files[seedFile] = &fstest.MapFile{Data: []byte(script)}
+		count, applyErr := seeder.Apply(ctx)
+		require.ErrorIs(t, applyErr, cause, script)
+		require.Zero(t, count)
+		statuses, statusErr := seeder.Status(ctx)
+		require.NoError(t, statusErr)
+		require.Len(t, statuses, 1)
+		require.False(t, statuses[0].Applied, script)
+		state.recoveryRows(ctx, t, recoveryTable, expected[:len(expected)-1])
+	}
+	reject(first+"\n"+state.model.SeedTransactionControl()+";\n"+last, migrate.ErrTransactionControl)
+
+	const safe = " WHERE 'COMMIT' = 'COMMIT' /* SAVEPOINT fuzz_gate; ROLLBACK; */;"
+	statement := "INSERT INTO fuzz_recovery SELECT 10, 100" + safe
+	value := int64(recoverySafeSeedValue)
+	if state.model.Engine == engineprofile.SQLite {
+		readSetting := func() int64 {
+			var setting int64
+			require.NoError(t, pool.QueryRowContext(ctx, "PRAGMA foreign_keys").Scan(&setting))
+			return setting
+		}
+		original := readSetting()
+		value = 1 - original
+		pragma := fmt.Sprintf("PRAGMA foreign_keys = %d;", value)
+		reject(first+"\n"+pragma+"\n"+last, migrate.ErrSettingInsideTransaction)
+		require.Equal(t, original, readSetting())
+
+		statement = pragma + "\nINSERT INTO fuzz_recovery SELECT 10, foreign_keys FROM pragma_foreign_keys" + safe
+		defer func() { require.Equal(t, original, readSetting(), "SQLite seed left the pinned session changed") }()
+	}
+	files[seedFile] = &fstest.MapFile{Data: []byte(statement)}
+	for _, want := range []int{1, 0} {
+		count, applyErr := seeder.Apply(ctx)
+		require.NoError(t, applyErr)
+		require.Equal(t, want, count)
+	}
+	expected[len(expected)-1][1] = value
+	state.recoveryRows(ctx, t, recoveryTable, expected[:])
 }
 
 // recoveryRows checks exact data after a failure or recovery transition.
@@ -207,7 +273,7 @@ func (state *migrationExecution) recoveryRows(ctx context.Context, t *testing.T,
 // Returns string which creates a table with exact integer data.
 func recoveryDDL(engine, table string) string {
 	declaration := "(id BIGINT NOT NULL, value BIGINT NOT NULL)"
-	if engine == engineClickHouse {
+	if engine == engineprofile.ClickHouse {
 		declaration = "(id Int64, value Int64) ENGINE = MergeTree ORDER BY id"
 	}
 	return fmt.Sprintf("CREATE TABLE %s %s", table, declaration)
@@ -218,14 +284,14 @@ func recoveryDDL(engine, table string) string {
 // Takes t (*testing.T) which reports invalid persisted history transitions.
 // Takes migrator (*migrate.Migrator) which completed recovery.
 // Takes plan (*migrate.RepairPlan) which predates recovery.
-// Takes progress (bool) which identifies a formerly dirty migration.
-func recoveryComplete(ctx context.Context, t *testing.T, migrator *migrate.Migrator, plan *migrate.RepairPlan, progress bool) {
+// Takes dirtyHistory (bool) which identifies a formerly dirty migration.
+func recoveryComplete(ctx context.Context, t *testing.T, migrator *migrate.Migrator, plan *migrate.RepairPlan, dirtyHistory bool) {
 	t.Helper()
 	require.NoError(t, migrator.Validate(ctx))
 	count, err := migrator.Up(ctx)
 	require.NoError(t, err, "running Up after recovery")
 	require.Zero(t, count, "successful recovered migration repeated")
-	if progress {
+	if dirtyHistory {
 		_, err := migrator.Repair(ctx, migrate.RepairOptions{Plan: plan, Completed: map[int64]int{1: 2}})
 		require.ErrorIs(t, err, migrate.ErrRepairOutOfDate, "stale recovery plan was not rejected")
 	}

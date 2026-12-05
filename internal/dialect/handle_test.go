@@ -71,21 +71,23 @@ func TestADialectsInfoHoldsTheFactsOfTheDialectsInfo(t *testing.T) {
 	t.Parallel()
 
 	info := dialect.Info{
-		Name:            "probe",
-		Family:          "probe",
-		Comments:        ast.CommentStyle{LinePrefix: "#"},
-		IdentifierQuote: dialect.IdentifierQuote{Open: "`", Close: "`"},
-		OperatorFeatures: map[string]ast.ExpressionFeature{
-			"->>": ast.SQLFeatureJSONOp, "->": ast.SQLFeatureJSONOp, "||": ast.SQLFeatureBinaryArithmetic,
+		Facts: dialect.Facts{
+			Name:            "probe",
+			Family:          "probe",
+			Comments:        ast.CommentStyle{LinePrefix: "#"},
+			IdentifierQuote: dialect.IdentifierQuote{Open: "`", Close: "`"},
+			OperatorFeatures: map[string]ast.ExpressionFeature{
+				"->>": ast.SQLFeatureJSONOp, "->": ast.SQLFeatureJSONOp, "||": ast.SQLFeatureBinaryArithmetic,
+			},
+			Drivers:       []string{"example.com/driver"},
+			TextType:      "TEXT",
+			ToJSON:        "to_json",
+			MaxParameters: 999,
+			Returning:     ast.DataChangeInsert,
+			Identifiers:   sqlmodel.IdentifierCase{Unquoted: sqlmodel.IdentifierFoldingLower, Insensitive: true},
+			Lexical:       sqllex.Rules{Terminator: ";"},
 		},
-		Drivers:          []string{"example.com/driver"},
 		SchemaSearchPath: []string{"main"},
-		TextType:         "TEXT",
-		ToJSON:           "to_json",
-		MaxParameters:    999,
-		Returning:        ast.DataChangeInsert,
-		Identifiers:      sqlmodel.IdentifierCase{Unquoted: sqlmodel.IdentifierFoldingLower, Insensitive: true},
-		Lexical:          sqllex.Rules{Terminator: ";"},
 		AsyncMutations:   true,
 	}
 
@@ -93,9 +95,9 @@ func TestADialectsInfoHoldsTheFactsOfTheDialectsInfo(t *testing.T) {
 
 	assert.Equal(t, "probe", facts.Name)
 	assert.Equal(t, "probe", facts.Family)
-	assert.Equal(t, "#", facts.CommentPrefix)
+	assert.Equal(t, "#", facts.Comments.LinePrefix)
 	assert.Equal(t, info.IdentifierQuote, facts.IdentifierQuote)
-	assert.Equal(t, []string{"->", "->>"}, facts.JSONOperators)
+	assert.Equal(t, []string{"->", "->>"}, facts.JSONOperators())
 	assert.Equal(t, info.Drivers, facts.Drivers)
 	assert.Equal(t, "TEXT", facts.TextType)
 	assert.Equal(t, "to_json", facts.ToJSON)
@@ -109,18 +111,20 @@ func TestInfoFactsShareNoSliceWithTheInfo(t *testing.T) {
 	t.Parallel()
 
 	info := dialect.Info{
-		Placeholders: dialect.Placeholders{Sigils: []dialect.PlaceholderSigil{{Prefix: "$"}}},
-		Filters: dialect.FilterSyntax{
-			Operators:         []string{"ILIKE"},
-			JSONPathFunctions: []string{"json_extract"},
-			Casts:             []dialect.CastForm{{Before: "CAST(", Middle: " AS ", After: ")"}},
-			CastTypes:         []string{"integer"},
+		Facts: dialect.Facts{
+			Placeholders: dialect.Placeholders{Sigils: []dialect.PlaceholderSigil{{Prefix: "$"}}},
+			Filters: dialect.FilterSyntax{
+				Operators:         []string{"ILIKE"},
+				JSONPathFunctions: []string{"json_extract"},
+				Casts:             []dialect.CastForm{{Before: "CAST(", Middle: " AS ", After: ")"}},
+				CastTypes:         []string{"integer"},
+			},
+			Drivers: []string{"example.com/driver"},
+			Lexical: sqllex.Rules{Parameters: sqllex.ParameterRules{BracedLiteralWords: []string{"Array"}}},
 		},
-		Drivers: []string{"example.com/driver"},
-		Lexical: sqllex.Rules{Parameters: sqllex.ParameterRules{BracedLiteralWords: []string{"Array"}}},
 	}
 
-	facts := info.Facts()
+	facts := info.Facts.Clone()
 	facts.Placeholders.Sigils[0].Prefix = "changed"
 	facts.Filters.Operators[0] = "changed"
 	facts.Filters.JSONPathFunctions[0] = "changed"
@@ -138,10 +142,10 @@ func TestInfoFactsShareNoSliceWithTheInfo(t *testing.T) {
 	require.Equal(t, "Array", info.Lexical.Parameters.BracedLiteralWords[0])
 }
 
-func TestTheFactsOfANilInfoAreTheZeroFacts(t *testing.T) {
+func TestACloneOfNilFactsIsTheZeroFacts(t *testing.T) {
 	t.Parallel()
 
-	var info *dialect.Info
+	var facts *dialect.Facts
 
-	require.Equal(t, dialect.Facts{}, info.Facts())
+	require.Equal(t, dialect.Facts{}, facts.Clone())
 }

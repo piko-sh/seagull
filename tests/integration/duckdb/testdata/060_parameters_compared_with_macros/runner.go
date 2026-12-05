@@ -33,17 +33,6 @@ import (
 
 type results map[string]any
 
-const schema = `CREATE TABLE visits (
-  id INTEGER PRIMARY KEY,
-  visitor VARCHAR NOT NULL,
-  visited DATE NOT NULL,
-  stays INTEGER
-);
-CREATE MACRO year_of(day) AS year(day);
-CREATE MACRO shout(word) AS upper(word) || '!';
-CREATE MACRO doubled(amount) AS amount * 2;
-CREATE MACRO kept(amount) AS coalesce(amount, 0);`
-
 func (r results) record(name string, read func() (any, error)) {
 	value, err := read()
 	if err != nil {
@@ -63,7 +52,7 @@ func main() {
 	conn.SetMaxOpenConns(1)
 
 	ctx := context.Background()
-	if _, err := conn.ExecContext(ctx, schema); err != nil {
+	if err := applyCaseMigrations(ctx, conn); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}

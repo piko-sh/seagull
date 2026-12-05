@@ -10,11 +10,11 @@ order: 510
 
 # Write an upsert
 
-Insert a new row or update the row that already owns its unique key. Decide which values an existing row should retain, replace or accumulate before writing the conflict action.
+An upsert inserts a new row, or updates the row that already owns its unique key. Before writing the conflict action, decide which values an existing row should keep, replace or accumulate.
 
 ## Declare the key and conflict action
 
-Make the key unique in your migration:
+The conflict needs a unique key to detect, so make the key unique in your migration:
 
 ```sql
 CREATE TABLE stock (
@@ -24,7 +24,7 @@ CREATE TABLE stock (
 );
 ```
 
-This SQLite query adds the delivered quantity to existing stock and increments the delivery count:
+For stock that accumulates, this SQLite query adds the delivered quantity to existing stock and increments the delivery count:
 
 ```sql
 -- sgl.query(ReceiveDelivery, one)
@@ -35,11 +35,11 @@ ON CONFLICT (item) DO UPDATE SET
 RETURNING item, quantity, deliveries;
 ```
 
-`excluded.quantity` is the proposed insert value; `stock.quantity` is the stored one. To leave an existing row untouched, use `DO NOTHING`, as the example’s `AddItem` query does.
+`excluded.quantity` is the proposed insert value and `stock.quantity` is the stored one. To leave an existing row untouched, use `DO NOTHING`, as the example’s `AddItem` query does.
 
 ## Use the result of both insert and update
 
-Run `sgl generate` and construct `store.New(database)`. Send each delivery through the same method; its returned row holds the updated totals:
+Run `sgl generate` and construct `store.New(database)`. Send each delivery through the same method, and read the updated totals from the row it returns:
 
 ```go
 	deliveries := []store.ReceiveDeliveryParams{
@@ -58,7 +58,7 @@ Run `sgl generate` and construct `store.New(database)`. Send each delivery throu
 
 ```
 
-Test a new key and a repeated key. If the write can skip a row while declared `one`, [make its result optional](optional-one.md) or handle the no-rows error.
+Test both a new key and a repeated key. If the write can skip a row while declared `one`, [make its result optional](optional-one.md) or handle the no-rows error.
 
 ## Check new and repeated keys
 
@@ -69,7 +69,7 @@ cd examples/sqlite/021_upserts
 go test .
 ```
 
-The example test provides its local inputs. See its [caller](../../examples/sqlite/021_upserts/example.go) for the exact Go API and its [test](../../examples/sqlite/021_upserts/main_test.go) for assertions and failure handling.
+The test supplies its own inputs, so it needs no setup. The example's [caller](../../examples/sqlite/021_upserts/example.go) shows the exact Go API, and its [test](../../examples/sqlite/021_upserts/main_test.go) holds the assertions and failure handling.
 
 The complete example produces:
 
@@ -86,6 +86,6 @@ potatoes 40
 
 ## Keep conflict syntax and batching explicit
 
-Use the engine’s own conflict syntax: MySQL’s `ON DUPLICATE KEY UPDATE` differs from PostgreSQL-style `ON CONFLICT`. An upsert declared `batch` is sent once per item, so repeated keys do not collide within one multi-row statement on PostgreSQL. Refer to inserted values through `excluded.column` or the engine’s equivalent; extra parameters after the VALUES row are refused for that batch shape ([Q060](../reference/diagnostics.md#q060)).
+Conflict syntax is not portable, so use the engine’s own, because MySQL’s `ON DUPLICATE KEY UPDATE` differs from PostgreSQL-style `ON CONFLICT`. An upsert declared `batch` is sent once per item, so repeated keys do not collide within one multi-row statement on PostgreSQL. Refer to inserted values through `excluded.column` or the engine’s equivalent, because extra parameters after the VALUES row are refused for that batch shape ([Q060](../reference/diagnostics.md#q060)).
 
-See the [query commands reference](../reference/query-commands.md) for the complete contract. The [example browser](https://seagull.sh/examples/) exposes other engine variants; use their actual SQL rather than changing only the dialect name.
+See the [query commands reference](../reference/query-commands.md) for the complete contract. The [example browser](https://seagull.sh/examples/) has variants of this example for other engines, so copy their SQL rather than only changing the dialect name.

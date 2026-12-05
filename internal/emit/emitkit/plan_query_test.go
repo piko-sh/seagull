@@ -46,7 +46,7 @@ func TestQueryPlanKeepsAnArgumentClearOfWhatTheMethodUses(t *testing.T) {
 		{parameter: "args", argument: "args2"},
 		{parameter: "context", argument: "context2"},
 		{parameter: "sql", argument: "sql2"},
-		{parameter: "uuid", argument: "uuid2"},
+		{parameter: "uuid", argument: "uuid"},
 		{parameter: "get_thing_sql", argument: "getThingSQL2"},
 	}
 
@@ -121,17 +121,17 @@ func TestQueryPlanWritesTheQueryNameInTheCaseTheStyleAsks(t *testing.T) {
 			allowedColumns: "searchPostsAllowedColumns",
 		},
 		{
-			name:           "lower case keeps an earlier generator's names",
+			name:           "an empty suffix leaves the SQL constant as the lower camel case name",
 			query:          "SearchPosts",
-			style:          emitkit.NameStyle{SQLConstantSuffix: "", SQLConstantLowerCase: true},
-			sqlConstant:    "searchposts",
-			countConstant:  "searchpostsCountSQL",
-			allowedColumns: "searchpostsAllowedColumns",
+			style:          emitkit.NameStyle{SQLConstantSuffix: ""},
+			sqlConstant:    "searchPosts",
+			countConstant:  "searchPostsCountSQL",
+			allowedColumns: "searchPostsAllowedColumns",
 		},
 		{
-			name:           "a snake case name gives the same names either way",
+			name:           "a snake case name gives the same names",
 			query:          "search_posts",
-			style:          emitkit.NameStyle{SQLConstantSuffix: "SQL", SQLConstantLowerCase: true},
+			style:          emitkit.NameStyle{SQLConstantSuffix: "SQL"},
 			sqlConstant:    "searchPostsSQL",
 			countConstant:  "searchPostsCountSQL",
 			allowedColumns: "searchPostsAllowedColumns",

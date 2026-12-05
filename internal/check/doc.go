@@ -20,14 +20,14 @@
 //
 // DiagnosticAnalyser runs each pass in turn over a DiagnosticContext (the analysed query,
 // its raw analysis, its scope chain and parameter directives) and collects their warnings
-// and errors: unknown columns and functions in the clauses of a query (its WHERE, ORDER
-// BY, SET and the like), command and output mismatches, unsafe dynamic queries, writes to
-// generated columns, invalid group_by and slice use, parameter count problems, and
-// asynchronous execution the dialect cannot honour. What the passes read of the dialect
-// is read once, when NewDiagnosticAnalyser makes them. ValidateDuplicateNames reports
-// query names duplicated across files.
+// and errors, such as unknown columns and functions in the clauses of a query (its WHERE,
+// ORDER BY, SET and the like), command and output mismatches, unsafe dynamic queries,
+// writes to generated columns, invalid group_by and slice use, parameter count problems,
+// and asynchronous execution the dialect cannot honour. What the passes read of the
+// dialect is read once, when NewDiagnosticAnalyser makes them. ValidateDuplicateNames
+// reports query names duplicated across files.
 //
-// An unknown column or function inside the select list is not a pass's concern: the type
-// resolver reports each one where it is written while it types the select list, so every
-// such reference is reported once, by one implementation.
+// An unknown column or function inside the select list is not a pass's concern, because
+// the type resolver reports each one where it is written while it types the select list,
+// so every such reference is reported once, by one implementation.
 package check

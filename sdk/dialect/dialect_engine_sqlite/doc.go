@@ -19,7 +19,7 @@
 // Package dialect_engine_sqlite is the dialect for SQLite.
 //
 // It parses SQLite's DDL with a hand-written recursive-descent parser, replays it into
-// the schema catalogue, and types queries with SQLite's affinity rules: STRICT and
+// the schema catalogue, and types queries with SQLite's affinity rules for STRICT and
 // WITHOUT ROWID tables, the rowid alias, generated columns, views and triggers, FTS5 and
 // R*Tree virtual tables, RETURNING, ON CONFLICT, UPDATE ... FROM and table-valued
 // functions such as json_each. Every integer spelling is a signed 64-bit integer.
@@ -32,7 +32,7 @@
 // # Usage
 //
 // [New] returns the dialect as a [dialect.Dialect], ready for seagull.New. Options adjust
-// it:
+// it. For example,
 //
 //	engine := dialect_engine_sqlite.New(
 //	    dialect_engine_sqlite.WithMaxParseDepth(128),

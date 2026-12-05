@@ -60,26 +60,26 @@ type sidedJoinModifiers struct {
 }
 
 var (
-	// joinGlobal is a GLOBAL join, a distributed-join broadcast hint: the right side is
+	// joinGlobal is a GLOBAL join, a distributed-join broadcast hint. The right side is
 	// computed once and sent to every shard, with inner-join row semantics.
 	joinGlobal = ast.JoinKind{Keyword: "GLOBAL", Nullable: 0, Filters: true}
 
-	// joinAny is an ANY join: for each left row, at most one matching right row, with
+	// joinAny is an ANY join, which gives each left row at most one matching right row, with
 	// inner-join row semantics.
 	joinAny = ast.JoinKind{Keyword: "ANY", Nullable: 0, Filters: true}
 
-	// joinAll is an ALL join: for each left row, every matching right row, the default
-	// strictness, with inner-join row semantics.
+	// joinAll is an ALL join, which gives each left row every matching right row. It is the
+	// default strictness, with inner-join row semantics.
 	joinAll = ast.JoinKind{Keyword: "ALL", Nullable: 0, Filters: true}
 
-	// joinAsof is an ASOF join: each left row joins the closest matching right row, and a
+	// joinAsof is an ASOF join. Each left row joins the closest matching right row, and a
 	// left row without one is dropped.
 	joinAsof = ast.JoinKind{Keyword: "ASOF", Nullable: 0, Filters: true}
 
-	// joinSemi is a SEMI join: the left rows that have a matching right row.
+	// joinSemi is a SEMI join, which keeps the left rows that have a matching right row.
 	joinSemi = ast.JoinKind{Keyword: "SEMI", Nullable: 0, Filters: true}
 
-	// joinAnti is an ANTI join: the left rows that have no matching right row.
+	// joinAnti is an ANTI join, which keeps the left rows that have no matching right row.
 	joinAnti = ast.JoinKind{Keyword: "ANTI", Nullable: 0, Filters: true}
 
 	// joinLeftSemi is a LEFT SEMI join, the left-biased form of a SEMI join.
@@ -88,24 +88,26 @@ var (
 	// joinLeftAnti is a LEFT ANTI join, the left-biased form of an ANTI join.
 	joinLeftAnti = ast.JoinKind{Keyword: "LEFT ANTI", Nullable: 0, Filters: true}
 
-	// joinRightSemi is a RIGHT SEMI join: the right rows that have a matching left row.
+	// joinRightSemi is a RIGHT SEMI join, which keeps the right rows that have a matching
+	// left row.
 	joinRightSemi = ast.JoinKind{Keyword: "RIGHT SEMI", Nullable: 0, Filters: true}
 
-	// joinRightAnti is a RIGHT ANTI join: the right rows that have no matching left row.
+	// joinRightAnti is a RIGHT ANTI join, which keeps the right rows that have no matching
+	// left row.
 	joinRightAnti = ast.JoinKind{Keyword: "RIGHT ANTI", Nullable: 0, Filters: true}
 
-	// joinLeftAsof is a LEFT ASOF join: every left row is kept, joined to the closest
+	// joinLeftAsof is a LEFT ASOF join. Every left row is kept, joined to the closest
 	// matching right row when there is one.
 	joinLeftAsof = ast.JoinKind{Keyword: "LEFT ASOF", Nullable: ast.JoinSideRight, Filters: false}
 
-	// joinLeftAny is a LEFT ANY join: every left row is kept, joined to at most one matching
+	// joinLeftAny is a LEFT ANY join. Every left row is kept, joined to at most one matching
 	// right row.
 	joinLeftAny = ast.JoinKind{Keyword: "LEFT ANY", Nullable: ast.JoinSideRight, Filters: false}
 
 	// joinLeftAll is a LEFT ALL join, the explicit form of a LEFT join.
 	joinLeftAll = ast.JoinKind{Keyword: "LEFT ALL", Nullable: ast.JoinSideRight, Filters: false}
 
-	// joinRightAny is a RIGHT ANY join: every right row is kept, joined to at most one
+	// joinRightAny is a RIGHT ANY join. Every right row is kept, joined to at most one
 	// matching left row.
 	joinRightAny = ast.JoinKind{Keyword: "RIGHT ANY", Nullable: ast.JoinSideLeft, Filters: false}
 
@@ -115,7 +117,7 @@ var (
 	// leftJoinModifiers maps the strictness that may follow LEFT to its join kind.
 	leftJoinModifiers = sidedJoinModifiers{semi: joinLeftSemi, anti: joinLeftAnti, asof: joinLeftAsof, anyJoin: joinLeftAny, all: joinLeftAll}
 
-	// rightJoinModifiers maps the strictness that may follow RIGHT to its join kind; a RIGHT
+	// rightJoinModifiers maps the strictness that may follow RIGHT to its join kind. A RIGHT
 	// ASOF join does not exist.
 	rightJoinModifiers = sidedJoinModifiers{semi: joinRightSemi, anti: joinRightAnti, asof: ast.JoinKind{}, anyJoin: joinRightAny, all: joinRightAll}
 )
@@ -145,8 +147,8 @@ func (p *parser) outerJoin(kind ast.JoinKind) ast.JoinKind {
 // strictness modifier precedes it. The ANY and ALL strictness keywords are a ClickHouse
 // multiplicity hint, recorded as joinAny or joinAll respectively when no body-specific
 // keyword follows. When ANY or ALL is paired with a body keyword (INNER, LEFT, and
-// similar) the body keyword wins; the strictness modifier is consumed transparently and
-// the body kind is returned.
+// similar) the body keyword wins, and the strictness modifier is consumed transparently
+// and the body kind is returned.
 //
 // Returns ast.JoinKind which is the matched join kind.
 // Returns bool which is true when a join keyword sequence was consumed.
@@ -275,7 +277,7 @@ func (p *parser) matchFullJoinStrictness() {
 
 // matchOptionalOuterJoin handles the FULL [OUTER] JOIN form.
 //
-// OUTER is consumed when present; JOIN is required, otherwise the cursor rewinds to
+// OUTER is consumed when present. JOIN is required, otherwise the cursor rewinds to
 // saved.
 //
 // Takes saved (int) which is the cursor position to rewind to on a non-match.
@@ -291,7 +293,7 @@ func (p *parser) matchOptionalOuterJoin(saved int, joinKind ast.JoinKind) (ast.J
 // matchPlainJoinKeyword finalises a join match that has already consumed its preceding
 // modifier such as SEMI, ANTI, or OUTER.
 //
-// JOIN must follow; otherwise the cursor is rewound to saved.
+// JOIN must follow, otherwise the cursor is rewound to saved.
 //
 // Takes saved (int) which is the cursor position to rewind to on a non-match.
 // Takes joinKind (ast.JoinKind) which is the JoinKind to return on a match.
@@ -310,7 +312,7 @@ func (p *parser) matchPlainJoinKeyword(saved int, joinKind ast.JoinKind) (ast.Jo
 // setting, such as join_use_nulls or group_by_use_nulls.
 //
 // Such a setting decides how the clauses before it, such as the query's outer joins or
-// its GROUP BY, fill a row, so it must be known before they are walked; the statement's
+// its GROUP BY, fill a row, so it must be known before they are walked. The statement's
 // tokens are scanned for the assignment after a SETTINGS keyword. A value of 1 or true
 // turns the setting on, and 0 or false turns it off.
 //
@@ -338,8 +340,8 @@ func statementSetting(tokens []token, name string) (enabled bool, found bool) {
 	return enabled, found
 }
 
-// settingBooleanValue reads a boolean setting value: 1 or 0, true or false, or either
-// form in a string literal.
+// settingBooleanValue reads a boolean setting value, written as 1 or 0, true or false, or
+// either form in a string literal.
 //
 // Takes candidate (token) which is the value token.
 //

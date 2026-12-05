@@ -25,7 +25,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"os"
 	"path/filepath"
 	"strings"
 	"text/tabwriter"
@@ -37,7 +36,7 @@ import (
 )
 
 const (
-	// maxSourceLineBytes is the longest source line a diagnostic quotes; a longer line is
+	// maxSourceLineBytes is the longest source line a diagnostic quotes. A longer line is
 	// shown as tooLongLine.
 	maxSourceLineBytes = 1 << 20
 
@@ -136,7 +135,7 @@ type jsonFinding struct {
 func (inv *invocation) findingsFor(database *config.Database, loaded *project, diagnostics []seagull.SourceError) []finding {
 	findings := make([]finding, 0, len(diagnostics))
 	for _, diagnostic := range diagnostics {
-		path := sourcePath(database, diagnostic.Filename)
+		path := sourcePath(database, diagnostic.Filename, diagnostic.Origin)
 		display := diagnostic.Filename
 		switch {
 		case path != "":
@@ -193,9 +192,9 @@ func writeFindings(writer io.Writer, format string, findings []finding) error {
 	}
 }
 
-// writeText renders findings for a terminal: location, severity, code and message, then
-// the source line with carets under the span, then the help line. A source line longer
-// than maxSourceLineBytes is shown as tooLongLine.
+// writeText renders findings for a terminal as the location, severity, code and message,
+// then the source line with carets under the span, then the help line. A source line
+// longer than maxSourceLineBytes is shown as tooLongLine.
 //
 // Takes writer (io.Writer) which receives the rendering.
 // Takes findings ([]finding) which are rendered.
@@ -218,20 +217,32 @@ func writeText(writer io.Writer, findings []finding) error {
 	return seagull.WriteText(writer, presentations)
 }
 
-// sourcePath finds the file a diagnostic names: a query file first, then a migration.
+// sourcePath locates a diagnostic in a declared schema file, query or migration.
 //
-// Takes database (*config.Database) which holds the query and migration directories.
-// Takes filename (string) which is the diagnostic's file name, relative to its directory.
+// Takes database (*config.Database) which locates the declared schema, queries and
+// migrations.
+// Takes filename (string) which names the diagnostic source file.
 //
-// Returns string which is the absolute path, or empty when neither directory has it.
-func sourcePath(database *config.Database, filename string) string {
+// Takes origin (seagull.SourceOrigin) which identifies the input that owns filename.
+//
+// Returns string which is the absolute path, or empty when the source has no local file.
+func sourcePath(database *config.Database, filename string, origin seagull.SourceOrigin) string {
 	if filename == "" {
 		return ""
 	}
-	for _, directory := range []string{database.Queries, database.Migrations} {
-		candidate := filepath.Join(directory, filepath.FromSlash(filename))
-		if info, err := os.Stat(candidate); err == nil && !info.IsDir() {
-			return candidate
+	switch origin {
+	case seagull.OriginUnspecified:
+		return ""
+	case seagull.OriginQuery:
+		return filepath.Join(database.Queries, filepath.FromSlash(filename))
+	case seagull.OriginMigration:
+		return filepath.Join(database.Migrations, filepath.FromSlash(filename))
+	case seagull.OriginSchema:
+		if database.SchemaPath != "" {
+			root, declared := schemaFileLocation(database.SchemaPath)
+			if filename == declared || filepath.Dir(filepath.FromSlash(filename)) == filepath.FromSlash(declared) {
+				return filepath.Join(root, filepath.FromSlash(filename))
+			}
 		}
 	}
 	return ""
@@ -317,8 +328,8 @@ func scanLines(reader io.Reader) []sourceText {
 	}
 }
 
-// newTable creates the writer every sgl table is laid out with: tab-separated cells,
-// padded with spaces into aligned columns. The caller flushes it.
+// newTable creates the writer every sgl table is laid out with, which pads tab-separated
+// cells with spaces into aligned columns. The caller flushes it.
 //
 // Takes writer (io.Writer) which receives the table.
 //

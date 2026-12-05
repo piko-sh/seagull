@@ -5,6 +5,7 @@
     "Filename": "multi_statement.sql",
     "Line": 1,
     "Message": "query \"GetUsers\" contains 2 statements; give each its own header",
+    "Origin": "query",
     "Severity": "error"
   }
 ]

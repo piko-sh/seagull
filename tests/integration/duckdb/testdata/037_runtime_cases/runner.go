@@ -45,16 +45,7 @@ func run() error {
 	}
 	defer conn.Close()
 	conn.SetMaxOpenConns(1)
-	if _, err = conn.ExecContext(ctx, `CREATE TYPE mood AS ENUM ('calm', 'stormy', 'fair')`); err != nil {
-		return err
-	}
-	if _, err = conn.ExecContext(ctx, `CREATE TABLE items ( id BIGINT PRIMARY KEY, kind VARCHAR NOT NULL, mood mood, rank INTEGER NOT NULL DEFAULT 0 )`); err != nil {
-		return err
-	}
-	if _, err = conn.ExecContext(ctx, `CREATE SCHEMA audit`); err != nil {
-		return err
-	}
-	if _, err = conn.ExecContext(ctx, `CREATE TABLE audit.entries ( id BIGINT PRIMARY KEY, action VARCHAR NOT NULL, actor VARCHAR NOT NULL )`); err != nil {
+	if err = applyCaseMigrations(ctx, conn); err != nil {
 		return err
 	}
 	queries := db.New(conn)

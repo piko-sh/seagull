@@ -423,7 +423,7 @@ func TestWalk_VisitsAMillionDeepChainWithoutExhaustingTheStack(t *testing.T) {
 	assert.Equal(t, depth+1, yielded)
 }
 
-func TestWalk_TakesTimeInProportionToTheTree(t *testing.T) {
+func TestWalk_VisitsEachNodeOfTheTreeOnce(t *testing.T) {
 	const smallerDepth = 50_000
 	smallerChain := unaryChain(column("leaf"), smallerDepth)
 	largerChain := unaryChain(column("leaf"), 4*smallerDepth)
@@ -439,12 +439,18 @@ func TestWalk_TakesTimeInProportionToTheTree(t *testing.T) {
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
-			walkAll := func(root ast.Expression) func() {
-				return func() {
-					ast.Walk(root, func(ast.Expression) bool { return true })
-				}
+			visits := func(root ast.Expression) int {
+				visited := 0
+				distinct := make(map[ast.Expression]struct{})
+				ast.Walk(root, func(node ast.Expression) bool {
+					visited++
+					distinct[node] = struct{}{}
+					return true
+				})
+				require.Len(t, distinct, visited, "no node is visited twice")
+				return visited
 			}
-			scaling.Linear(t, walkAll(testCase.smaller), walkAll(testCase.larger))
+			scaling.LinearCount(t, visits(testCase.smaller), visits(testCase.larger))
 		})
 	}
 }
@@ -613,6 +619,12 @@ func childrenCases() []childrenCase {
 		},
 		leafCase("literal", &ast.LiteralExpression{TypeName: "integer"}),
 		{
+			name:       "collate",
+			expression: &ast.CollateExpression{Inner: columnA, Schema: "pg_catalog", Name: "C", Span: span},
+			children:   []ast.Expression{columnA},
+			rewritten:  &ast.CollateExpression{Inner: replacement(0), Schema: "pg_catalog", Name: "C", Span: span},
+		},
+		{
 			name:       "binary operator",
 			expression: &ast.BinaryOpExpression{Left: columnA, Right: columnB, Operator: "/", MayBeNull: true},
 			children:   []ast.Expression{columnA, columnB},
@@ -734,6 +746,7 @@ func typedNilNodes() []ast.Expression {
 		(*ast.FunctionCallExpression)(nil),
 		(*ast.CoalesceExpression)(nil),
 		(*ast.CastExpression)(nil),
+		(*ast.CollateExpression)(nil),
 		(*ast.LiteralExpression)(nil),
 		(*ast.BinaryOpExpression)(nil),
 		(*ast.ComparisonExpression)(nil),
@@ -807,7 +820,9 @@ func TestWalk_VisitsANodeHeldByTwoParentsOnce(t *testing.T) {
 	assert.Equal(t, 1, visits)
 }
 
-func TestWalk_TakesTimeInProportionToNestedCallsThatShareTheirBindings(t *testing.T) {
+func TestWalk_VisitsNestedCallsThatShareTheirBindingsOnce(t *testing.T) {
+	t.Parallel()
+
 	nested := func(depth int) ast.Expression {
 		var current ast.Expression = column("seed")
 		for range depth {
@@ -816,8 +831,39 @@ func TestWalk_TakesTimeInProportionToNestedCallsThatShareTheirBindings(t *testin
 		}
 		return current
 	}
-	walkAll := func(root ast.Expression) func() {
-		return func() { ast.Walk(root, func(ast.Expression) bool { return true }) }
+	walkVisits := func(depth int) int {
+		visits := 0
+		ast.Walk(nested(depth), func(ast.Expression) bool {
+			visits++
+			return true
+		})
+		return visits
 	}
-	scaling.Linear(t, walkAll(nested(2_000)), walkAll(nested(8_000)))
+	var naiveVisits func(expression ast.Expression) int
+	naiveVisits = func(expression ast.Expression) int {
+		visits := 1
+		for child := range ast.Children(expression) {
+			visits += naiveVisits(child)
+		}
+		return visits
+	}
+	testCases := []struct {
+		name  string
+		depth int
+	}{
+		{name: "a shallow tree", depth: 5},
+		{name: "a deep tree", depth: 2_000},
+		{name: "a deeper tree", depth: 8_000},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, 3*testCase.depth+1, walkVisits(testCase.depth), "each call, lambda, body and the seed are visited once")
+		})
+	}
+	scaling.LinearCount(t, walkVisits(2_000), walkVisits(8_000))
+	require.False(t, scaling.GrowsLinearly(naiveVisits(nested(5)), naiveVisits(nested(20))),
+		"a walk that visits a shared node once per path would fail the check")
 }

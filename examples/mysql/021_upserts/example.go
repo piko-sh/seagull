@@ -40,12 +40,12 @@ func run(ctx context.Context, database *sql.DB, output io.Writer) error {
 	// ReceiveDelivery inserts a new item, or adds to the quantity of one already in stock.
 	// VALUES(quantity) is the value the INSERT tried to write, so the parameters stay plain
 	// Item and Quantity fields. MySQL 8.0.19 and later also accept a row alias, VALUES (?,
-	// ?, 1) AS new with new.quantity, and deprecate VALUES(); MariaDB accepts only VALUES(),
-	// so the example keeps to it.
+	// ?, 1) AS new with new.quantity, and deprecate VALUES(), but MariaDB accepts only
+	// VALUES(), so the example keeps to it.
 	//
 	// MySQL has no RETURNING, so the method is execrows, and MySQL's count says what
-	// happened: 1 for a row inserted, 2 for a row updated. GetStock then reads the row as it
-	// ended up.
+	// happened, 1 for a row inserted and 2 for a row updated. GetStock then reads the row as
+	// it ended up.
 	deliveries := []store.ReceiveDeliveryParams{
 		{Item: "cod", Quantity: 10},
 		{Item: "potatoes", Quantity: 40},
@@ -69,9 +69,9 @@ func run(ctx context.Context, database *sql.DB, output io.Writer) error {
 	}
 
 	// AddItem sets item = item on a duplicate, which changes nothing, so MySQL counts 0
-	// rows: execrows reports 1 for a new item and 0 when the item was already there. It is
-	// MySQL's form of ON CONFLICT DO NOTHING; INSERT IGNORE would also hide errors such as a
-	// value too long for its column.
+	// rows, and execrows reports 1 for a new item and 0 when the item was already there. It
+	// is MySQL's form of ON CONFLICT DO NOTHING, while INSERT IGNORE would also hide errors
+	// such as a value too long for its column.
 	for _, item := range []string{"peas", "cod"} {
 		added, err := queries.AddItem(ctx, item)
 		if err != nil {

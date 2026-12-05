@@ -17,7 +17,7 @@
 // strip others of their rights and dignity.
 
 // Command 007_enums applies its migrations to a MySQL database, then runs the example in
-// example.go: a chip shop menu with two ENUM columns is read back as the enum types
+// example.go. It reads a chip shop menu with two ENUM columns back as the enum types
 // Seagull generates and as the shop's own Go types.
 //
 // Run it with `go run . -dsn 'user:password@tcp(localhost:3306)/menu'`, or set

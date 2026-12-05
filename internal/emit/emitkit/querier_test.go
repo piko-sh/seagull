@@ -29,9 +29,8 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"seagull.sh/seagull/internal/emit"
 	"seagull.sh/seagull/internal/emit/emitkit"
-	"seagull.sh/seagull/internal/sqlmodel"
+	"seagull.sh/seagull/internal/gomodel"
 )
 
 const fakeDatabasePath = "example.com/fakedb"
@@ -84,8 +83,8 @@ var databaseSQLSpec = emitkit.QuerierSpec{
 	},
 	Connections: emitkit.Connections{Reader: "reader", Writer: "writer"},
 	DBTX: []emitkit.DBTXMethod{
-		{Name: "ExecContext", Parameters: statementParameters, Results: []sqlmodel.GoType{goType("database/sql", "Result"), goType("", "error")}},
-		{Name: "QueryContext", Parameters: statementParameters, Results: []sqlmodel.GoType{goType("database/sql", "*Rows"), goType("", "error")}},
+		{Name: "ExecContext", Parameters: statementParameters, Results: []gomodel.GoType{goType("database/sql", "Result"), goType("", "error")}},
+		{Name: "QueryContext", Parameters: statementParameters, Results: []gomodel.GoType{goType("database/sql", "*Rows"), goType("", "error")}},
 	},
 	Replica:  true,
 	WrapDBTX: true,
@@ -102,7 +101,7 @@ var contextEndingSpec = emitkit.QuerierSpec{
 	},
 	Connections: emitkit.Connections{Reader: "db", Writer: "db"},
 	DBTX: []emitkit.DBTXMethod{
-		{Name: "Exec", Parameters: statementParameters, Results: []sqlmodel.GoType{goType("", "error")}},
+		{Name: "Exec", Parameters: statementParameters, Results: []gomodel.GoType{goType("", "error")}},
 	},
 	Replica:  false,
 	WrapDBTX: false,
@@ -120,8 +119,8 @@ func newSourceImporter(t *testing.T) types.Importer {
 	return sourceImporter{packages: map[string]*types.Package{fakeDatabasePath: checked}, fallback: fallback}
 }
 
-func goType(packagePath, name string) sqlmodel.GoType {
-	return sqlmodel.GoType{Composite: nil, Package: packagePath, Name: name}
+func goType(packagePath, name string) gomodel.GoType {
+	return gomodel.GoType{Composite: nil, Package: packagePath, Name: name}
 }
 
 func TestQuerierGeneratesAPackageThatTypeChecks(t *testing.T) {
@@ -176,7 +175,7 @@ func TestQuerierGeneratesAPackageThatTypeChecks(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
 
-			file, err := emitkit.Querier("store", emit.Naming{}, testCase.spec)
+			file, err := emitkit.Querier("store", testCase.spec, false, nil)
 			require.NoError(t, err)
 
 			require.Equal(t, "querier.go", file.Name)
@@ -203,7 +202,7 @@ func TestQuerierRejectsAReplicaSharingOneConnection(t *testing.T) {
 	spec := contextEndingSpec
 	spec.Replica = true
 
-	file, err := emitkit.Querier("store", emit.Naming{}, spec)
+	file, err := emitkit.Querier("store", spec, false, nil)
 
 	require.ErrorContains(t, err, "a replica needs separate reader and writer fields")
 	require.Empty(t, file.Name)
@@ -228,7 +227,7 @@ func TestQuerierDeclaresTheTransactionHelpersOfASpec(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
 
-			file, err := emitkit.Querier("store", emit.Naming{}, testCase.spec)
+			file, err := emitkit.Querier("store", testCase.spec, false, nil)
 			require.NoError(t, err)
 			syntax, err := parser.ParseFile(token.NewFileSet(), file.Name, file.Content, 0)
 			require.NoError(t, err)

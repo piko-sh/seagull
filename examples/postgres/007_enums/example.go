@@ -29,7 +29,7 @@ import (
 )
 
 // run gives the harbour's boats a status from the boat_status enum and lists them twice.
-// The enum becomes a named Go type in the generated package: models.go declares
+// The enum becomes a named Go type in the generated package, where models.go declares
 // store.BoatStatus, named after the enum type, with a constant for each label, such as
 // store.BoatStatusMoored, and a Valid method. Every column and parameter of the enum
 // takes it, in models.go, in Params structs and in Row structs, as ListBoats shows. Valid
@@ -38,7 +38,7 @@ import (
 //
 // For a type of your own, here harbour.Status with a method that describes each label,
 // name it with a go_type override. BoatsWithStatus does that for one query with
-// sgl.column(status, go_type: ...); a types.overrides entry in sgl.yaml, naming the enum
+// sgl.column(status, go_type: ...). A types.overrides entry in sgl.yaml, naming the enum
 // type boat_status or the column boats.status, would do it for every query, and for the
 // parameters bound to the column too. A query's sgl.column override changes only that
 // query's returned column, so AddBoat, SetStatus and BoatsWithStatus's own parameter

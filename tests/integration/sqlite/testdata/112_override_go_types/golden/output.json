@@ -20,6 +20,9 @@
     "scan payload": "ok",
     "scan ratio": "ok",
     "scan row": "ok",
+    "slice labels": "ok",
+    "slice notes": "ok",
+    "slice payloads": "ok",
     "written note": "ok"
   },
   "probes": [

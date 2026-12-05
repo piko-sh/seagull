@@ -52,7 +52,7 @@ type importLine struct {
 	// literal is the import path exactly as the source wrote it, quotes included.
 	literal string
 
-	// run numbers the blank-line separated run of imports the specification sits in;
+	// run numbers the blank-line separated run of imports the specification sits in, because
 	// goimports sorts each run on its own.
 	run int
 }
@@ -191,7 +191,7 @@ func (reader *importScanner) expect(wanted token.Token) bool {
 // and records where the declaration ends.
 //
 // A blank line before a specification of the first declaration starts a new run, as it
-// does for goimports; the specifications of later declarations join the last run, as
+// does for goimports, and the specifications of later declarations join the last run, as
 // goimports merges them.
 //
 // Takes section (*importSection) which receives the specification.
@@ -235,13 +235,13 @@ func (reader *importScanner) readSpec(section *importSection) bool {
 //
 // Every import declaration is merged into one, preserving the first declaration's
 // blank-line-separated runs. Within each run, imports are sorted by group (standard
-// library, paths whose first element holds a dot, then appengine paths), path and name;
-// exact duplicates within the run are dropped. Blank lines separate runs and groups. A
-// lone import keeps the unparenthesised form unless its declaration was parenthesised.
+// library, paths whose first element holds a dot, then appengine paths), path and name,
+// and exact duplicates within the run are dropped. Blank lines separate runs and groups.
+// A lone import keeps the unparenthesised form unless its declaration was parenthesised.
 //
 // Source whose import declarations carry a comment, that imports "C", or whose imports
 // cannot be read is returned unchanged, so comments and the cgo preamble keep their
-// places and gofmt reports any syntax error; gofmt still sorts such imports.
+// places and gofmt reports any syntax error. gofmt still sorts such imports.
 //
 // Takes source ([]byte) which is the printed Go file.
 //
@@ -366,8 +366,8 @@ func writeImportBlock(builder *strings.Builder, lines []importLine, parenthesise
 	builder.WriteByte(')')
 }
 
-// writeImportLine writes one import specification: its name, when it has one, and its
-// quoted path.
+// writeImportLine writes one import specification, with its name, when it has one, and
+// its quoted path.
 //
 // Takes builder (*strings.Builder) which receives the specification.
 // Takes line (importLine) which is the import to write.

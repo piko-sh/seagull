@@ -1,0 +1,3 @@
+{
+  "description": "Date arithmetic may be NULL over NOT NULL columns, as MySQL 9.7 gives NULL for a value shifted past the range of its type, such as 9999-12-31 plus a day: DATE_ADD, DATE_SUB, ADDDATE, SUBDATE, TIMESTAMPADD, ADDTIME and SUBTIME are nullable, and so is a value plus or minus an INTERVAL, which keeps a DATE, DATETIME or TIME operand's type and gives a string for a string or a number. FROM_DAYS is NULL past 9999-12-31 on MySQL 9, and TIMEDIFF is NULL when its values are a DATETIME and a TIME, but not for two TIMEs or a DATETIME and a DATE."
+}

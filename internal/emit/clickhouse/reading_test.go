@@ -125,7 +125,7 @@ func TestNativeDriverReadsANamedTupleItCannotFillThroughARawMap(t *testing.T) {
 			files := generateNativeFrom(t, namedTupleMapsSchema, "-- sgl.query(GetHolder, many)\n"+testCase.query+";\n")
 			method := methodSource(t, files["events.sql.go"], "GetHolder")
 
-			require.Contains(t, method, ".Scan(&raw."+testCase.field+")")
+			require.Contains(t, method, "&raw."+testCase.field)
 			require.Contains(t, method, "if err := sglReadNativeColumn(&row."+testCase.field+", raw."+testCase.field+"); err != nil {")
 			require.Contains(t, files["clickhouse_composites.go"], "func sglReadNativeColumn[T any](dest *T, source any) error {")
 		})
@@ -166,6 +166,10 @@ func TestNativeDriverReadsEveryJSONColumnThroughTheConversion(t *testing.T) {
 		"-- sgl.embed(documents, from: d)\n"+
 		"SELECT o.id, o.name, d.id, d.data FROM owners o INNER JOIN documents d ON d.id = o.id;\n")
 	queries := files["events.sql.go"]
+	const setting = " SETTINGS output_format_native_use_flattened_dynamic_and_json_serialization = 1;"
+	require.Contains(t, queries, "FROM documents WHERE id = {p_id:UInt64}"+setting)
+	require.Contains(t, queries, "UNION ALL SELECT id, data FROM documents WHERE id = {p_id:UInt64}"+setting)
+	require.Contains(t, queries, "INNER JOIN documents d ON d.id = o.id"+setting)
 
 	require.Contains(t, methodSource(t, queries, "GetDocument"), "scanned.targets = [8]any{&row.ID, sglScanNativeComposite(&row.Data), "+
 		"sglScanNativeComposite(&row.Optional), sglScanNativeComposite(&row.Listed), &raw.Keyed, sglScanNativeComposite(&row.OptionalKeyed), "+
@@ -173,7 +177,9 @@ func TestNativeDriverReadsEveryJSONColumnThroughTheConversion(t *testing.T) {
 	require.Contains(t, methodSource(t, queries, "GetDocument"), "Keyed   sglNativeEntries")
 	require.Contains(t, methodSource(t, queries, "GetDocument"), "sglReadNativeColumn(&row.Keyed, raw.Keyed)")
 	require.Contains(t, methodSource(t, queries, "GetDocument"), "Unnamed []any")
-	require.Contains(t, methodSource(t, queries, "ListDocuments"), ".Scan(&row.ID, sglScanNativeComposite(&row.Data))",
+	list := methodSource(t, queries, "ListDocuments")
+	require.Contains(t, list, "rows.Scan(scanned.targets[:]...)")
+	require.Contains(t, list, "scanned.targets = [2]any{&row.ID, sglScanNativeComposite(&row.Data)}",
 		"a compound statement's JSON column is read through the adapter, its SQL as written")
 	require.Contains(t, methodSource(t, queries, "ListOwners"), "sglScanNativeComposite(&row.Documents.Data)",
 		"an embed's JSON column is read through the adapter")

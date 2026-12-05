@@ -12,7 +12,7 @@ Return joined columns as a nested Go struct with `sgl.embed`. This example retur
 
 ## Embed the columns of each joined table
 
-Use `sgl.embed` in the query header and qualify the selected columns. The [schema](../../examples/sqlite/015_embed/db/migrations/0001_fleet.up.sql) gives each boat a required harbour and an optional skipper:
+Use `sgl.embed` in the query header and qualify the selected columns. The [schema](../../examples/sqlite/015_embed/db/migrations/0001_fleet.up.sql) gives each boat a required harbour and an optional skipper.
 
 ```sql
 -- sgl.query(GetBoat, one)
@@ -36,7 +36,7 @@ If the same table appears twice, add `from:` to identify each SQL alias and `as:
 
 ## Access the nested field and check for absence
 
-Generate the package with `sgl generate` and construct `store.New(database)`. An inner-joined harbour is available as `boat.Harbours`:
+Generate the package with `sgl generate` and construct `store.New(database)`. An inner-joined harbour is available as `boat.Harbours`.
 
 ```go
 	boat, err := queries.GetBoat(ctx, 2)
@@ -46,7 +46,7 @@ Generate the package with `sgl generate` and construct `store.New(database)`. An
 	fmt.Fprintf(output, "%s is moored at %s, %s\n", boat.Name, boat.Harbours.Name, boat.Harbours.County)
 ```
 
-For the outer-joined skipper, check the nested pointer before accessing its fields. The fields are `Null` values because the join may find no skipper:
+For the outer-joined skipper, check the nested pointer before accessing its fields. The fields are `Null` values because the join may find no skipper.
 
 ```go
 	crews, err := queries.ListCrews(ctx)
@@ -64,7 +64,7 @@ For the outer-joined skipper, check the nested pointer before accessing its fiel
 
 ## Check matched and unmatched joins
 
-From the Seagull repository root, run the embedding example:
+From the Seagull repository root, run the embedding example.
 
 ```sh
 cd examples/sqlite/015_embed
@@ -85,4 +85,4 @@ Salty Chip has no skipper
 
 The nullable side of the join determines whether an embed is a pointer, including on a self-join. A missing outer-joined object is nil. Select a non-null identifying column, such as the joined table’s primary key, to distinguish an existing object whose other fields are NULL from an absent object.
 
-See the [directives reference](../reference/directives.md) for the complete contract. The [example browser](https://seagull.sh/examples/) exposes other engine variants; use their actual SQL rather than changing only the dialect name.
+See the [directives reference](../reference/directives.md) for the complete contract. The [example browser](https://seagull.sh/examples/) exposes other engine variants. Use their actual SQL rather than changing only the dialect name.

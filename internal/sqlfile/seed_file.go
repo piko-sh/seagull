@@ -35,7 +35,7 @@ type SeedFile struct {
 	// mark or CRLF line endings. It is empty otherwise.
 	LegacyChecksum string
 
-	// Content holds the raw SQL bytes of the seed file.
+	// Content holds the SQL bytes of the seed file, without a leading byte order mark.
 	Content []byte
 
 	// Version holds the numeric prefix parsed from the filename.

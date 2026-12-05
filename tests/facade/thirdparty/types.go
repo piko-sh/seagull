@@ -33,31 +33,31 @@ const (
 )
 
 // parameterType returns the Go type a parameter takes, or, for a slice parameter, the
-// type of each element: the type a go_type override gives it, made a pointer when the
-// parameter is nullable, or the type the mapping gives its SQL type.
+// type of each element. That is the type a go_type override gives it, made a pointer when
+// the parameter is nullable, or the type the mapping gives its SQL type.
 //
 // Takes request (*emit.Request) which carries the type mapping.
 // Takes parameter (*emit.QueryParameter) which is the parameter.
 //
 // Returns emit.GoType which is the type.
 func parameterType(request *emit.Request, parameter *emit.QueryParameter) emit.GoType {
-	if parameter.GoTypeOverride != nil {
-		return nullableOverride(*parameter.GoTypeOverride, parameter.Nullable)
+	if override := emit.ParameterOverride(request.Types, parameter); override != nil {
+		return nullableOverride(*override, parameter.Nullable)
 	}
 	return request.Types.Resolve(parameter.SQLType, parameter.Nullable)
 }
 
-// columnType returns the Go type an output column is read into: the type a go_type
-// override gives it, made a pointer when the column is nullable, or the type the mapping
-// gives its SQL type.
+// columnType returns the Go type an output column is read into. That is the type a
+// go_type override gives it, made a pointer when the column is nullable, or the type the
+// mapping gives its SQL type.
 //
 // Takes request (*emit.Request) which carries the type mapping.
 // Takes column (*emit.OutputColumn) which is the column.
 //
 // Returns emit.GoType which is the type.
 func columnType(request *emit.Request, column *emit.OutputColumn) emit.GoType {
-	if column.GoTypeOverride != nil {
-		return nullableOverride(*column.GoTypeOverride, column.Nullable)
+	if override := emit.OutputOverride(request.Types, column); override != nil {
+		return nullableOverride(*override, column.Nullable)
 	}
 	return request.Types.Resolve(column.SQLType, column.Nullable)
 }
@@ -105,8 +105,8 @@ func sortableParameter(query *emit.AnalysedQuery) int {
 	return -1
 }
 
-// grouped reports whether a query folds its rows into groups: one with a group_by key and
-// embedded columns.
+// grouped reports whether a query folds its rows into groups, as one with a group_by key
+// and embedded columns does.
 //
 // Takes query (*emit.AnalysedQuery) which is the query.
 //
@@ -141,9 +141,9 @@ func groupKey(query *emit.AnalysedQuery) (table, column string) {
 	return table, column
 }
 
-// groupKeyColumn returns the index of the output column a grouped query is keyed by: the
-// column named like the key's column from the key's table, or failing that the first
-// column of that name, or -1 when there is none.
+// groupKeyColumn returns the index of the output column a grouped query is keyed by,
+// which is the column named like the key's column from the key's table, or failing that
+// the first column of that name, or -1 when there is none.
 //
 // Takes query (*emit.AnalysedQuery) which is the query.
 //
@@ -167,8 +167,8 @@ func groupKeyColumn(query *emit.AnalysedQuery) int {
 	return fallback
 }
 
-// embedGroup returns the embed group an embedded column belongs to: its EmbedName, or its
-// EmbedTable when the name is empty.
+// embedGroup returns the embed group an embedded column belongs to, its EmbedName or,
+// when the name is empty, its EmbedTable.
 //
 // Takes column (*emit.OutputColumn) which is the embedded column.
 //
@@ -181,7 +181,7 @@ func embedGroup(column *emit.OutputColumn) string {
 }
 
 // detailEmbed reports whether a grouped query collects an embed group's rows into a
-// slice: an embed of a table other than the key's.
+// slice, as it does for an embed of a table other than the key's.
 //
 // Takes query (*emit.AnalysedQuery) which is the query.
 // Takes group (string) which is the embed group.

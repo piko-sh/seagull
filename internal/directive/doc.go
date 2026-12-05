@@ -20,11 +20,11 @@
 // queries.
 //
 // The parser turns a query block's comment header and parameter bindings into a
-// DirectiveBlock: the query name and command, parameter directives, metadata, embeds and
-// column overrides. Each call is validated against the role-keyed directive specification
-// (which directives exist, where they may appear, and which positional and keyword
-// arguments they take), and every problem becomes a positioned diagnostic. The lexer, the
-// call-argument parser and the argument checks it builds on live in the syntax
+// DirectiveBlock, which holds the query name and command, parameter directives, metadata,
+// embeds and column overrides. Each call is validated against the role-keyed directive
+// specification (which directives exist, where they may appear, and which positional and
+// keyword arguments they take), and every problem becomes a positioned diagnostic. The
+// lexer, the call-argument parser and the argument checks it builds on live in the syntax
 // subpackage, with the specifications of the column and migration directives, which a
 // migration file holds too.
 package directive

@@ -18,8 +18,15 @@
 
 package fuzzcase
 
-// indexScopeMigrationVersion adds relation collisions and multiple-index drops.
-const indexScopeMigrationVersion = 7
+import (
+	"seagull.sh/seagull/internal/testkit/engineprofile"
+
+	"seagull.sh/seagull/internal/testkit/fuzzversions"
+)
+
+// indexScopeMigrationVersion is the first byte of a sequence of relation and index name
+// collisions and multiple-index drops.
+const indexScopeMigrationVersion = fuzzversions.IndexScope
 
 const (
 	// indexScopeFirst creates the first independently named index.
@@ -46,7 +53,7 @@ const (
 	// indexScopeDropIndex removes the collision index.
 	indexScopeDropIndex
 
-	// indexScopeMigrationOperations fixes the assigned namespace operation count.
+	// indexScopeMigrationOperations is the number of namespace operations.
 	indexScopeMigrationOperations
 )
 
@@ -68,7 +75,7 @@ type indexScopeState struct {
 	indexed bool
 }
 
-// statement applies one stable namespace operation.
+// statement applies one namespace operation.
 //
 // Takes choice (byte) which selects an operation and optional uniqueness.
 //
@@ -114,7 +121,7 @@ func (state *indexScopeState) statement(choice byte) string {
 //
 // Returns string which follows the engine's index namespace syntax.
 func (state *indexScopeState) qualified(table, index string) string {
-	if state.engine == engineCockroach {
+	if state.engine == engineprofile.CockroachDB {
 		return table + "@" + index
 	}
 	return index
@@ -129,7 +136,7 @@ func (state *indexScopeState) createRelation(kind string) string {
 	if state.relation != "" {
 		return state.dropRelation()
 	}
-	if state.indexed && state.engine != engineCockroach {
+	if state.indexed && state.engine != engineprofile.CockroachDB {
 		return state.dropIndex()
 	}
 	state.relation = kind
@@ -158,7 +165,7 @@ func (state *indexScopeState) dropRelation() string {
 //
 // Returns string which exercises the engine's conditional namespace lookup.
 func (state *indexScopeState) createIndex(unique string) string {
-	state.indexed = state.relation == "" || state.engine == engineCockroach
+	state.indexed = state.relation == "" || state.engine == engineprofile.CockroachDB
 	return indexScopeCreatePrefix + unique + "INDEX IF NOT EXISTS fuzz_model_index ON fuzz_items (category, id);"
 }
 
@@ -176,14 +183,14 @@ func (state *indexScopeState) dropIndex() string {
 //
 // Returns bool which enables the independently verified engine profiles.
 func supportsIndexScopeMigration(engine string) bool {
-	return postgresFamily(engine)
+	return engineprofile.InFamily(engine, engineprofile.Postgres)
 }
 
 // indexScopeMigrationSeeds covers multiple drops and relation namespace collisions.
 //
 // Takes engine (string) which selects supported operations.
 //
-// Returns [][]byte which retains stable operation identifiers.
+// Returns [][]byte which reaches every namespace operation.
 func indexScopeMigrationSeeds(engine string) [][]byte {
 	if !supportsIndexScopeMigration(engine) {
 		return nil

@@ -8,3 +8,4 @@ Option: func(*duckdb.settings) # Kind: Func
 WithMaxParseDepth: func(int) func(*duckdb.settings) # Kind: Func
 WithMaxTokensPerStatement: func(int) func(*duckdb.settings) # Kind: Func
 WithName: func(string) func(*duckdb.settings) # Kind: Func
+WithServerVersion: func(string) func(*duckdb.settings) # Kind: Func

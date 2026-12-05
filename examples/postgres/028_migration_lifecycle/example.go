@@ -40,9 +40,9 @@ const (
 	editedFile = migrationsDirectory + "/0001_sightings.up.sql"
 )
 
-// run takes a database through a migration's life: status, up to a version, up, down, a
-// down that cannot happen, validation before and after an applied file is edited, and the
-// locks that stop two instances migrating at once.
+// run takes a database through a migration's life, covering status, up to a version, up,
+// down, a down that cannot happen, validation before and after an applied file is edited,
+// and the locks that stop two instances migrating at once.
 //
 // Takes database (*sql.DB) which is an empty database.
 // Takes migrations (fs.FS) which holds db/migrations, the embed.FS in main.go.
@@ -72,7 +72,8 @@ func run(ctx context.Context, database *sql.DB, migrations fs.FS, output io.Writ
 		return err
 	}
 
-	// Up applies the rest: 0002 tidies the names recorded above, 0003 adds a column.
+	// Up applies the rest, where 0002 tidies the names recorded above and 0003 adds a
+	// column.
 	applied, err = migrator.Up(ctx)
 	if err != nil {
 		return fmt.Errorf("migrating up: %w", err)
@@ -133,8 +134,8 @@ func validate(ctx context.Context, database *sql.DB, migrations fs.FS, output io
 	fmt.Fprintln(output, "Validate: every applied migration matches its file")
 
 	// Each applied migration's SHA-256 is recorded in the history. Changing an applied file,
-	// even only a comment, makes Validate and Up fail: the database no longer matches what
-	// the files say it should be.
+	// even only a comment, makes Validate and Up fail, because the database no longer
+	// matches what the files say it should be.
 	edited, err := editedCopy(migrations, editedFile, "-- tidied up after it was applied\n")
 	if err != nil {
 		return err
@@ -166,10 +167,10 @@ func validate(ctx context.Context, database *sql.DB, migrations fs.FS, output io
 	return nil
 }
 
-// advisoryLock shows the lock migrate_backend_postgres.New() takes: a session-level
-// advisory lock keyed on the history table's name, held for the whole run. A migrator
-// built with WithNonBlockingLock gives up at once with ErrLockNotAcquired when another
-// session holds it, instead of waiting its turn.
+// advisoryLock shows the session-level advisory lock that migrate_backend_postgres.New()
+// takes, keyed on the history table's name and held for the whole run. A migrator built
+// with WithNonBlockingLock gives up at once with ErrLockNotAcquired when another session
+// holds it, instead of waiting its turn.
 //
 // Takes database (*sql.DB) which is the migrated database.
 // Takes migrations (fs.FS) which holds the migration files.
@@ -218,7 +219,7 @@ func advisoryLock(ctx context.Context, database *sql.DB, migrations fs.FS, outpu
 
 // tableLock shows the lock migrate_backend_postgres.NewPgBouncer() takes instead.
 // PgBouncer in transaction mode hands each transaction whichever server session is free,
-// so a session-level advisory lock would not stay with the migrator; this backend locks
+// so a session-level advisory lock would not stay with the migrator. This backend locks
 // the single row of a lock table with SELECT ... FOR UPDATE, and creates the table the
 // first time it takes the lock.
 //
@@ -274,8 +275,8 @@ func tableLock(ctx context.Context, database *sql.DB, migrations fs.FS, output i
 	return nil
 }
 
-// printStatus writes one line per migration: whether it is applied, whether an applied
-// file still matches its recorded checksum, and whether it has a down file.
+// printStatus writes one line per migration, showing whether it is applied, whether an
+// applied file still matches its recorded checksum, and whether it has a down file.
 //
 // Takes migrator (*migrate.Migrator) which reads the status.
 // Takes output (io.Writer) which receives the table.

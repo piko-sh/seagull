@@ -33,12 +33,12 @@ import (
 	"seagull.sh/seagull/internal/dialect"
 	"seagull.sh/seagull/internal/emit"
 	"seagull.sh/seagull/internal/emit/emitkit"
-	"seagull.sh/seagull/internal/sqlmodel"
+	"seagull.sh/seagull/internal/gomodel"
 )
 
 type reservingEmitter struct{}
 
-func (reservingEmitter) Emit(context.Context, *emit.Request) ([]sqlmodel.GeneratedFile, error) {
+func (reservingEmitter) Emit(context.Context, *emit.Request) ([]gomodel.GeneratedFile, error) {
 	return nil, nil
 }
 
@@ -48,13 +48,15 @@ func (reservingEmitter) Reserve(info *dialect.Facts, style *emit.Style) emit.Res
 
 type plainEmitter struct{}
 
-func (plainEmitter) Emit(context.Context, *emit.Request) ([]sqlmodel.GeneratedFile, error) {
+func (plainEmitter) Emit(context.Context, *emit.Request) ([]gomodel.GeneratedFile, error) {
 	return nil, nil
 }
 
 var helperSourceDirectories = []string{
 	"../../gogen/helpers/source",
 	"../databasesql/internal/source",
+	"../pgx/internal/source",
+	"../clickhouse/internal/source",
 	"../internal/chvalues/source",
 	"../internal/valuereading/source",
 }
@@ -125,7 +127,7 @@ func helperSourceDeclarations(t *testing.T) []string {
 		require.NoError(t, err)
 		require.NotEmpty(t, files, directory)
 		for _, file := range files {
-			if strings.HasSuffix(file, "_test.go") || filepath.Base(file) == "descriptor.go" || filepath.Base(file) == "exports.go" {
+			if strings.HasSuffix(file, "_test.go") || strings.HasSuffix(file, "_stub.go") || filepath.Base(file) == "descriptor.go" || filepath.Base(file) == "exports.go" {
 				continue
 			}
 			parsed, err := parser.ParseFile(token.NewFileSet(), file, nil, parser.ParseComments)

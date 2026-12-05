@@ -5,6 +5,7 @@
     "Filename": "search.sql",
     "Line": 4,
     "Message": "MATCH (txt) needs a FULLTEXT index of exactly those columns on notes, which the migrations do not create, so the engine refuses the query with error 1191",
+    "Origin": "query",
     "Severity": "warning"
   },
   {
@@ -13,6 +14,7 @@
     "Filename": "search.sql",
     "Line": 7,
     "Message": "MATCH (body) needs a FULLTEXT index of exactly those columns on posts, which the migrations do not create, so the engine refuses the query with error 1191",
+    "Origin": "query",
     "Severity": "warning"
   },
   {
@@ -21,6 +23,7 @@
     "Filename": "search.sql",
     "Line": 10,
     "Message": "unknown column \"summary\"",
+    "Origin": "query",
     "Severity": "warning"
   }
 ]

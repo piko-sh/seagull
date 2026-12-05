@@ -82,6 +82,13 @@
                 "Category": "integer",
                 "EngineName": "bigint",
                 "Width": 64
+              },
+              "Source": {
+                "Column": "id",
+                "Table": {
+                  "Name": "employees",
+                  "Schema": "main"
+                }
               }
             },
             {
@@ -94,6 +101,13 @@
               "SQLType": {
                 "Category": "text",
                 "EngineName": "text"
+              },
+              "Source": {
+                "Column": "name",
+                "Table": {
+                  "Name": "employees",
+                  "Schema": "main"
+                }
               }
             },
             {
@@ -106,6 +120,13 @@
               "SQLType": {
                 "Category": "text",
                 "EngineName": "text"
+              },
+              "Source": {
+                "Column": "department",
+                "Table": {
+                  "Name": "employees",
+                  "Schema": "main"
+                }
               }
             },
             {
@@ -119,6 +140,13 @@
                 "Category": "float",
                 "EngineName": "real",
                 "Width": 64
+              },
+              "Source": {
+                "Column": "salary",
+                "Table": {
+                  "Name": "employees",
+                  "Schema": "main"
+                }
               }
             }
           ],

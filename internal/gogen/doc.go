@@ -16,12 +16,5 @@
 // oppression. We built this to empower people, not to enable those who would
 // strip others of their rights and dignity.
 
-// Package gogen holds what the code generator's parts share: the Driver an emitter
-// describes its driver API with and the optional interfaces it implements for what data
-// cannot say, the Emission builders read, the Vocabulary generated names are written
-// with, and how a column is read.
-//
-// The generator itself lives in its subpackages: generate composes a package's files from
-// models, methods and dynamic, and helpers renders the fixed helper files from real Go
-// sources.
+// Package gogen plans Go query methods, parameter bindings and result scans.
 package gogen

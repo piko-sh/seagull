@@ -18,9 +18,20 @@
 
 package fuzzcase
 
-import "strings"
+import (
+	"strconv"
+	"strings"
+
+	"seagull.sh/seagull/internal/testkit/engineprofile"
+)
 
 const (
+	// queryGrammarOwnLimit names a top-level row count in the reference query.
+	queryGrammarOwnLimit = "wrapped/own-limit"
+
+	// queryGrammarDistinctOn names a top-level representative per category.
+	queryGrammarDistinctOn = "wrapped/distinct-on"
+
 	// queryGrammarWrappedPrefix starts every wrapped column construct name.
 	queryGrammarWrappedPrefix = "wrapped/"
 
@@ -54,7 +65,7 @@ const (
 
 // queryGrammarJSONArrayFunctions names the function that builds a JSON array on engines
 // outside the PostgreSQL family.
-var queryGrammarJSONArrayFunctions = map[string]string{engineMySQL: "JSON_ARRAY", engineMariaDB: "JSON_ARRAY", engineSQLite: "json_array", engineDuckDB: "to_json"}
+var queryGrammarJSONArrayFunctions = map[string]string{engineprofile.MySQL: "JSON_ARRAY", engineprofile.MariaDB: "JSON_ARRAY", engineprofile.SQLite: "json_array", engineprofile.DuckDB: "to_json"}
 
 // queryGrammarWrappedTypes lists the converted column constructs in choice order.
 var queryGrammarWrappedTypes = []string{queryGrammarDecimal, queryGrammarArray, "json", "interval", "uuid"}
@@ -93,11 +104,11 @@ func queryGrammarWrappedExpression(engine, kind, alias string, nullable bool) qu
 	if nullable {
 		source = alias + ".score * 7"
 	}
-	postgresLike := postgresFamily(engine)
+	postgresLike := engineprofile.InFamily(engine, engineprofile.Postgres)
 	expression, result := "CAST("+source+" AS DECIMAL(12, 2))", nullable
 	switch kind {
 	case queryGrammarDecimal:
-		if engine == engineClickHouse && nullable {
+		if engine == engineprofile.ClickHouse && nullable {
 			expression = "CAST(" + source + " AS Nullable(Decimal(12, 2)))"
 		}
 	case queryGrammarArray:
@@ -111,7 +122,7 @@ func queryGrammarWrappedExpression(engine, kind, alias string, nullable bool) qu
 			expression = "jsonb_build_array"
 		}
 		expression += "(" + source + ")"
-		result = engine == engineDuckDB && nullable
+		result = engine == engineprofile.DuckDB && nullable
 	case "interval":
 		expression = source + " * INTERVAL '1 day'"
 	default:
@@ -133,11 +144,22 @@ func queryGrammarWrappedExpression(engine, kind, alias string, nullable bool) qu
 //
 // Returns queryGrammarQuery which projects the converted column.
 func queryGrammarWrappedQuery(engine string, choices queryGrammarChoices) queryGrammarQuery {
+	const pickedVariants = 3
+	picked := choices.pick(queryGrammarChoiceCount, pickedVariants)
+	if picked == 1 {
+		columns := []queryGrammarColumn{{expression: queryGrammarItemID, alias: queryGrammarID, nullable: false}}
+		return queryGrammarQuery{sql: queryGrammarSelect(columns) + " FROM fuzz_items i ORDER BY i.id DESC LIMIT " + strconv.Itoa(1+choices.pick(0, maxRows)),
+			columns: columns, features: []string{queryGrammarOwnLimit}, ordered: true}
+	}
+	if picked == 2 && queryGrammarSupports(engine, queryGrammarDistinctOn) {
+		columns := []queryGrammarColumn{{expression: "i.category", alias: queryGrammarCategory, nullable: false}}
+		return queryGrammarQuery{sql: "SELECT DISTINCT ON (i.category) i.category AS category FROM fuzz_items i ORDER BY i.category",
+			columns: columns, features: []string{queryGrammarDistinctOn}, ordered: true}
+	}
 	kinds := queryGrammarSupportedOf(engine, queryGrammarWrappedPrefix, queryGrammarWrappedTypes)
 	kind := kinds[choices.pick(0, len(kinds))]
 	shapes := queryGrammarWrappedShapes
-	if kind == queryGrammarArray && postgresFamily(engine) {
-
+	if kind == queryGrammarArray && engineprofile.InFamily(engine, engineprofile.Postgres) {
 		shapes = []string{queryGrammarDistinctDerived}
 	}
 	shape := shapes[choices.pick(queryGrammarShapeChoice, len(shapes))]
@@ -157,7 +179,7 @@ func queryGrammarWrappedQuery(engine string, choices queryGrammarChoices) queryG
 		other := queryGrammarWrappedExpression(engine, kind, "p", choices.pick(queryGrammarChoice3, 2) == 1)
 		columns[0].nullable = column.nullable || other.nullable
 		sql = queryGrammarSelect(columns[:1]) + from + " UNION SELECT " + other.expression + " FROM fuzz_peers p ORDER BY 1"
-		if engine == engineClickHouse {
+		if engine == engineprofile.ClickHouse {
 			sql, ordered = queryGrammarSelect(columns[:1])+from+" UNION DISTINCT SELECT "+other.expression+" FROM fuzz_peers p", false
 		}
 	case queryGrammarDistinctDerived:
@@ -206,8 +228,7 @@ func queryGrammarIdentifierQuery(engine string, choices queryGrammarChoices) que
 		items[index] = column.expression + " AS " + use(queryGrammarChoice3, index)
 	}
 	as := " "
-	if engine == engineClickHouse {
-
+	if engine == engineprofile.ClickHouse {
 		as = " AS "
 	}
 	sql := "WITH " + cte + " AS (SELECT " + strings.Join(inner, columnSeparator) + " FROM fuzz_items i) SELECT " + strings.Join(items, columnSeparator) +

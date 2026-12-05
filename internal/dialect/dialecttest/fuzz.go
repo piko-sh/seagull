@@ -39,6 +39,7 @@ import (
 	"seagull.sh/seagull/internal/dialect"
 	"seagull.sh/seagull/internal/fault"
 	"seagull.sh/seagull/internal/sqlmodel"
+	"seagull.sh/seagull/internal/testkit/engineprofile"
 )
 
 const (
@@ -92,6 +93,15 @@ func FuzzGenerate(f *testing.F, newDialect func() dialect.DialectPort, directori
 	addExternalSeeds(f, info.Name)
 	f.Add("CREATE TABLE items (d BIGINT);", "-- sgl.query(InsertLiteral, batch)\nINSERT INTO items (d) VALUES (1);")
 	f.Add("CREATE TABLE items (d BIGINT);", "-- sgl.query(CopyLiteral, copyfrom)\nINSERT INTO items (d) VALUES (1);")
+	addStrictnessSeeds(f)
+	if _, known := engineprofile.Of(info.Name); known {
+		addGuardedDDLSeeds(f)
+	}
+	switch info.Name {
+	case engineprofile.SQLite, engineprofile.MySQL, engineprofile.MariaDB:
+		f.Add("CREATE TABLE items (d INTEGER);\nCOMMENT ON TYPE integer IS 'marker';",
+			"-- sgl.query(Items, many)\nSELECT d FROM items;")
+	}
 
 	f.Fuzz(func(t *testing.T, migration, query string) {
 		if len(migration)+len(query) > fuzzMaxInputBytes {
@@ -99,6 +109,28 @@ func FuzzGenerate(f *testing.F, newDialect func() dialect.DialectPort, directori
 		}
 		checkGenerateInvariants(t, newDialect(), migration, query)
 	})
+}
+
+// addStrictnessSeeds adds inputs every engine refuses, so mutation starts next to the
+// parser and analyser checks that must refuse them. The seeds are an IF without EXISTS, a
+// word left after a complete DDL statement and a window-only function without OVER.
+//
+// Takes f (*testing.F) which receives the seeds.
+func addStrictnessSeeds(f *testing.F) {
+	f.Helper()
+
+	query := "-- sgl.query(Items, many)\nSELECT d FROM items;"
+	for _, migration := range []string{
+		"CREATE TABLE items (d BIGINT);\nCREATE TABLE IF archive (d BIGINT);",
+		"CREATE TABLE items (d BIGINT);\nCREATE TABLE archive (d BIGINT);\nDROP TABLE IF archive;",
+		"CREATE TABLE items (d BIGINT);\nCREATE TABLE archive (d BIGINT);\nDROP TABLE archive bogus;",
+		"CREATE TABLE items (d BIGINT);\nCREATE INDEX items_d ON items (d) bogus;",
+	} {
+		f.Add(migration, query)
+	}
+	for _, call := range []string{"row_number()", "rank()", "lag(d)", "first_value(d)"} {
+		f.Add("CREATE TABLE items (d BIGINT);", "-- sgl.query(Windowed, many)\nSELECT "+call+" AS w FROM items;")
+	}
 }
 
 // addGoldenSeeds adds one seed per query file of every golden case under directory.
@@ -234,22 +266,31 @@ func generateInvariantProblems(ctx context.Context, engine dialect.DialectPort, 
 	if err != nil {
 		return nil, fmt.Errorf("creating the generator: %w", err)
 	}
+	info := engine.Info()
+	var guard *ddlGuardCase
+	if migration == guardedDDLModel {
+		model := newDDLGuardCase(&info, query)
+		guard = &model
+		migration, query = model.migration, model.query
+	}
 	details, err := generator.GenerateDetailed(ctx, app.Input{
+		AnalysisInput: app.AnalysisInput{
+			Migrations: fstest.MapFS{
+				path.Join(migrationDirectory, fuzzMigrationFile): &fstest.MapFile{Data: []byte(migration)},
+				path.Join(queryDirectory, fuzzQueryFile):         &fstest.MapFile{Data: []byte(query)},
+			},
+			Queries:      nil,
+			MigrationDir: migrationDirectory,
+			QueryDir:     queryDirectory,
+		},
 		Package:     packageName,
 		PackagePath: "",
-		Migrations: fstest.MapFS{
-			path.Join(migrationDirectory, fuzzMigrationFile): &fstest.MapFile{Data: []byte(migration)},
-			path.Join(queryDirectory, fuzzQueryFile):         &fstest.MapFile{Data: []byte(query)},
-		},
-		Queries:      nil,
-		MigrationDir: migrationDirectory,
-		QueryDir:     queryDirectory,
 	})
 	if cause := context.Cause(ctx); errors.Is(cause, errFuzzInputDeadline) {
 		return nil, fmt.Errorf("generation ran for longer than %s on one input: %w", deadline, cause)
 	}
 	if err != nil {
-		if !errors.Is(err, fault.ErrLimit) && !errors.Is(err, fault.ErrMalformedSQL) {
+		if guard != nil || !errors.Is(err, fault.ErrLimit) && !errors.Is(err, fault.ErrMalformedSQL) {
 			return nil, fmt.Errorf("%w, got: %w", errUnexpectedGenerateError, err)
 		}
 		return nil, nil
@@ -259,7 +300,9 @@ func generateInvariantProblems(ctx context.Context, engine dialect.DialectPort, 
 		path.Join(queryDirectory, fuzzQueryFile):         query,
 	})
 	problems = append(problems, invariantDiagnosticProblems(details.Result.Diagnostics)...)
-	info := engine.Info()
+	if guard != nil {
+		problems = append(problems, guard.problems(&info, details)...)
+	}
 	return append(problems, passingTemplateProblems(&info, "fuzz", details.Report)...), nil
 }
 
@@ -318,7 +361,7 @@ func failedFuzzQueries(report *app.Report) map[*sqlmodel.AnalysedQuery]bool {
 	}
 	failed := make(map[*sqlmodel.AnalysedQuery]bool)
 	for _, diagnostic := range report.Diagnostics {
-		if diagnostic.Severity != diag.SeverityError {
+		if diagnostic.Severity != diag.SeverityError || diagnostic.Origin != diag.OriginQuery {
 			continue
 		}
 		queries := byFile[diagnostic.Filename]

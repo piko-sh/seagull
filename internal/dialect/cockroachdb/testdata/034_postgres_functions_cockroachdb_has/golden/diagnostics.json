@@ -1,0 +1,18 @@
+[
+  {
+    "Code": "Q005",
+    "Column": 8,
+    "EndColumn": 21,
+    "EndLine": 43,
+    "Filename": "readings.sql",
+    "Line": 43,
+    "Message": "unknown function \"pg_table_size\"",
+    "Origin": "query",
+    "Severity": "warning",
+    "Subject": {
+      "Kind": "function",
+      "Name": "pg_table_size",
+      "Reason": "unknown"
+    }
+  }
+]

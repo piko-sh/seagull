@@ -17,7 +17,7 @@
 // strip others of their rights and dignity.
 
 // Command 007_enums applies its migrations to an in-memory DuckDB database, then runs the
-// example in example.go: a chip shop menu with two enum columns is read back as the enum
+// example in example.go. It reads a chip shop menu with two enum columns back as the enum
 // types Seagull generates and as the shop's own Go types.
 //
 // Run it with `go run .`, or `go run . -db example.duckdb` to keep the database in a

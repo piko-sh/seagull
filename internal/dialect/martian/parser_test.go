@@ -86,25 +86,26 @@ func TestApplyDDLCreatesTable(t *testing.T) {
 
 	engine := New()
 	statement := parseOne(t, "CREATE TABLE dbo.[Item List] (id WHOLE64, label TEXTUAL(40) NOT NULL DEFAULT 'x', price EXACT(10, 2) NULL, PRIMARY KEY (id))")
-	mutation, err := engine.ApplyDDL(t.Context(), statement)
+	mutation, err := engine.ApplyDDL(t.Context(), nil, statement)
 	require.NoError(t, err)
-	require.Equal(t, ast.MutationCreateTable, mutation.Kind)
-	require.Equal(t, "DBO", mutation.SchemaName)
-	require.Equal(t, "Item List", mutation.TableName)
-	require.Equal(t, []string{"ID"}, mutation.PrimaryKey)
-	require.Len(t, mutation.Columns, 3)
+	require.Equal(t, ast.MutationCreateTable, mutation.Kind())
+	table := mutation.CreatedTable()
+	require.Equal(t, "DBO", table.Table.Schema)
+	require.Equal(t, "Item List", table.Table.Name)
+	require.Equal(t, []string{"ID"}, table.PrimaryKey)
+	require.Len(t, table.Columns, 3)
 
-	identifier := mutation.Columns[0]
+	identifier := mutation.CreatedTable().Columns[0]
 	require.Equal(t, "ID", identifier.Name)
 	require.False(t, identifier.Nullable)
 	require.Equal(t, typeWhole64, identifier.SQLType.EngineName)
 
-	label := mutation.Columns[1]
+	label := mutation.CreatedTable().Columns[1]
 	require.False(t, label.Nullable)
 	require.True(t, label.HasDefault)
 	require.Equal(t, 40, *label.SQLType.Length)
 
-	price := mutation.Columns[2]
+	price := mutation.CreatedTable().Columns[2]
 	require.True(t, price.Nullable)
 	require.Equal(t, sqlmodel.TypeCategoryDecimal, price.SQLType.Category)
 	require.Equal(t, 10, *price.SQLType.Precision)
@@ -114,7 +115,7 @@ func TestApplyDDLCreatesTable(t *testing.T) {
 func TestApplyDDLIgnoresQueries(t *testing.T) {
 	t.Parallel()
 
-	mutation, err := New().ApplyDDL(t.Context(), parseOne(t, "DELETE FROM items"))
+	mutation, err := New().ApplyDDL(t.Context(), nil, parseOne(t, "DELETE FROM items"))
 	require.NoError(t, err)
 	require.Nil(t, mutation)
 }
@@ -124,7 +125,7 @@ func TestApplyDDLHonoursCancellation(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	_, err := New().ApplyDDL(ctx, parseOne(t, "CREATE TABLE a (x WHOLE32)"))
+	_, err := New().ApplyDDL(ctx, nil, parseOne(t, "CREATE TABLE a (x WHOLE32)"))
 	require.ErrorIs(t, err, context.Canceled)
 }
 
@@ -136,7 +137,7 @@ func TestAnalyseSelect(t *testing.T) {
 			"WHERE id = @p1 AND quantity IN (@p2, @p3) OR name IS NULL ORDER BY id DESC, name ASC"))
 	require.NoError(t, err)
 	require.True(t, analysis.ReadOnly)
-	require.True(t, analysis.HasWhereClause)
+	require.True(t, analysis.Spans.Where.Known())
 	require.Equal(t, []ast.TableReference{{Schema: "", Name: "ITEMS", Alias: "I"}}, analysis.FromTables)
 	require.Len(t, analysis.OutputColumns, 4)
 	require.Equal(t, "ID", analysis.OutputColumns[0].ColumnName)
@@ -194,7 +195,7 @@ func TestAnalyseWrites(t *testing.T) {
 			analysis, err := New().AnalyseQuery(t.Context(), nil, parseOne(t, testCase.sql))
 			require.NoError(t, err)
 			require.False(t, analysis.ReadOnly)
-			require.Equal(t, testCase.hasWhere, analysis.HasWhereClause)
+			require.Equal(t, testCase.hasWhere, analysis.Spans.Where.Known())
 			numbers := make([]int, 0, len(analysis.ParameterReferences))
 			for _, reference := range analysis.ParameterReferences {
 				numbers = append(numbers, reference.Number)

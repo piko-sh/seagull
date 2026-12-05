@@ -123,7 +123,27 @@ func main() {
 		os.Exit(1)
 	}
 
+	prepared, err := db.Prepare(ctx, conn)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	defer prepared.Close()
+
+	var sums []any
+	for _, current := range []*db.Queries{queries, db.New(prepared)} {
+		for _, value := range []any{int64(2), float64(2.5)} {
+			row, addErr := current.AddBoundDateNumber(ctx, value)
+			if addErr != nil {
+				fmt.Fprintln(os.Stderr, addErr)
+				os.Exit(1)
+			}
+			sums = append(sums, row.Value)
+		}
+	}
+
 	result := map[string]any{
+		"bound_date":    sums,
 		"event":         event,
 		"formatted":     formatted,
 		"days_between":  daysBetween,

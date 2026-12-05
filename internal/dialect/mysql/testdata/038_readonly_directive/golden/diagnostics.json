@@ -7,6 +7,7 @@
     "Filename": "001_schema.up.sql",
     "Line": 9,
     "Message": "a function that declares none of DETERMINISTIC, NO SQL or READS SQL DATA is refused while binary logging is on, as it is by default in MySQL and wherever replication is set up, unless log_bin_trust_function_creators is set",
+    "Origin": "migration",
     "Severity": "warning"
   },
   {
@@ -17,6 +18,7 @@
     "Filename": "001_schema.up.sql",
     "Line": 16,
     "Message": "a function that declares none of DETERMINISTIC, NO SQL or READS SQL DATA is refused while binary logging is on, as it is by default in MySQL and wherever replication is set up, unless log_bin_trust_function_creators is set",
+    "Origin": "migration",
     "Severity": "warning"
   }
 ]

@@ -26,9 +26,9 @@ import (
 
 var (
 	// keywordFirstFunctions maps each function whose first argument MySQL reads as a
-	// keyword, written as a bare word, to the keywords it takes there: the interval unit of
-	// TIMESTAMPDIFF and TIMESTAMPADD and the temporal type of GET_FORMAT. Names are in lower
-	// case and keywords in upper case.
+	// keyword, written as a bare word, to the keywords it takes there. Those are the
+	// interval unit of TIMESTAMPDIFF and TIMESTAMPADD and the temporal type of GET_FORMAT,
+	// with names in lower case and keywords in upper case.
 	keywordFirstFunctions = map[string]map[string]bool{
 		"timestampdiff": intervalUnitKeywords,
 		"timestampadd":  intervalUnitKeywords,
@@ -45,9 +45,10 @@ var (
 	}
 )
 
-// readKeywordArgument returns a call's arguments with the keyword a function takes first,
-// as the HOUR of TIMESTAMPDIFF(HOUR, start, end), read as the keyword's name, a text
-// value, rather than as a column of that name.
+// readKeywordArgument reads a function's leading keyword argument as text.
+//
+// TIMESTAMPADD treats a unit of days or longer as a date interval, so adding it to a DATE
+// yields a DATE.
 //
 // Takes loweredName (string) which is the lower-cased function name.
 // Takes arguments ([]ast.Expression) which are the call's arguments, changed in place.
@@ -63,5 +64,8 @@ func readKeywordArgument(loweredName string, arguments []ast.Expression) []ast.E
 		return arguments
 	}
 	arguments[0] = &ast.LiteralExpression{TypeName: "text"}
+	if _, days := dayIntervalUnits[strings.TrimPrefix(strings.ToUpper(reference.ColumnName), "SQL_TSI_")]; days && loweredName == "timestampadd" {
+		arguments[0] = &ast.CastExpression{Inner: arguments[0], TypeName: dayIntervalTypeName}
+	}
 	return arguments
 }

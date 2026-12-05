@@ -35,22 +35,22 @@ import (
 //
 //   - section has no override, so models.go declares store.MenuItemsSection, named after
 //     the table and column that hold the ENUM, with a constant for each value, such as
-//     store.MenuItemsSectionFish, and a Valid method; ListMenuRow.Section,
+//     store.MenuItemsSectionFish, and a Valid method. ListMenuRow.Section,
 //     AddItemParams.Section and ItemsInSection's parameter are all a
-//     store.MenuItemsSection;
+//     store.MenuItemsSection.
 //   - sgl.yaml's types.overrides names the column menu_items.status, so every query that
 //     returns it as it is gives menu.Status, as in ListMenuRow.Status, and so does every
-//     parameter compared with or assigned to it, as in SetStatusParams.Status; models.go
-//     uses it too, and the generated package declares no type for that ENUM;
+//     parameter compared with or assigned to it, as in SetStatusParams.Status. models.go
+//     uses it too, and the generated package declares no type for that ENUM.
 //   - sgl.column(section, go_type: ...) in ItemsInSection gives that one query's returned
-//     Section the type menu.Section; the parameter it compares with stays a
+//     Section the type menu.Section, while the parameter it compares with stays a
 //     store.MenuItemsSection.
 //
 // An ENUM sorts in the order its values are declared, not alphabetically, so ORDER BY
 // section lists fish, then sides, then puddings. Valid reports whether a value is one the
 // ENUM declares, so the shop can check a section before it binds it. In strict mode, the
 // default since MySQL 5.7, a value the ENUM does not list is refused as it is stored as
-// well; MySQL keeps an ENUM as the index of its value, and its error says the value was
+// well. MySQL keeps an ENUM as the index of its value, and its error says the value was
 // truncated.
 //
 // Takes database (*sql.DB) which is a migrated database.

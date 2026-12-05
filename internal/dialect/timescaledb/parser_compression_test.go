@@ -24,9 +24,11 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"seagull.sh/seagull/internal/dialect/ast"
 	"seagull.sh/seagull/internal/dialect/dialectkit"
 	"seagull.sh/seagull/internal/dialect/timescaledb"
 	"seagull.sh/seagull/internal/fault"
+	"seagull.sh/seagull/internal/testkit"
 )
 
 func TestCompression_AlterTableEnable(t *testing.T) {
@@ -37,11 +39,12 @@ func TestCompression_AlterTableEnable(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, statements, 1)
 
-	mutation, err := engine.ApplyDDL(t.Context(), statements[0])
+	mutation, err := engine.ApplyDDL(t.Context(), nil, statements[0])
 	require.NoError(t, err)
 	require.NotNil(t, mutation)
-	assert.Equal(t, "readings", mutation.TableName)
-	assert.Equal(t, "true", mutation.EngineSpecific["TIMESCALE_COMPRESSION_ENABLED"])
+	metadata := testkit.RequireType[*ast.RelationMetadata](t, mutation.Op)
+	assert.Equal(t, "readings", metadata.Relation.Name)
+	assert.Equal(t, "true", metadata.Attributes["TIMESCALE_COMPRESSION_ENABLED"])
 }
 
 func TestCompression_AlterTableSegmentByAndOrderBy(t *testing.T) {
@@ -56,12 +59,13 @@ func TestCompression_AlterTableSegmentByAndOrderBy(t *testing.T) {
 	statements, err := engine.ParseStatements(t.Context(), sql)
 	require.NoError(t, err)
 
-	mutation, err := engine.ApplyDDL(t.Context(), statements[0])
+	mutation, err := engine.ApplyDDL(t.Context(), nil, statements[0])
 	require.NoError(t, err)
 	require.NotNil(t, mutation)
-	assert.Equal(t, "true", mutation.EngineSpecific["TIMESCALE_COMPRESSION_ENABLED"])
-	assert.Equal(t, "device_id", mutation.EngineSpecific["TIMESCALE_COMPRESSION_SEGMENTBY"])
-	assert.Equal(t, "ts DESC", mutation.EngineSpecific["TIMESCALE_COMPRESSION_ORDERBY"])
+	metadata := testkit.RequireType[*ast.RelationMetadata](t, mutation.Op)
+	assert.Equal(t, "true", metadata.Attributes["TIMESCALE_COMPRESSION_ENABLED"])
+	assert.Equal(t, "device_id", metadata.Attributes["TIMESCALE_COMPRESSION_SEGMENTBY"])
+	assert.Equal(t, "ts DESC", metadata.Attributes["TIMESCALE_COMPRESSION_ORDERBY"])
 }
 
 func TestCompression_AlterMaterializedView(t *testing.T) {
@@ -72,13 +76,14 @@ func TestCompression_AlterMaterializedView(t *testing.T) {
 	statements, err := engine.ParseStatements(t.Context(), sql)
 	require.NoError(t, err)
 
-	mutation, err := engine.ApplyDDL(t.Context(), statements[0])
+	mutation, err := engine.ApplyDDL(t.Context(), nil, statements[0])
 	require.NoError(t, err)
 	require.NotNil(t, mutation)
-	assert.Equal(t, "hourly_temps", mutation.TableName)
-	assert.Equal(t, "true", mutation.EngineSpecific["TIMESCALE_ALTER_MATERIALIZED"])
-	assert.Equal(t, "true", mutation.EngineSpecific["TIMESCALE_COMPRESSION_ENABLED"])
-	assert.Equal(t, "bucket", mutation.EngineSpecific["TIMESCALE_COMPRESSION_SEGMENTBY"])
+	metadata := testkit.RequireType[*ast.RelationMetadata](t, mutation.Op)
+	assert.Equal(t, "hourly_temps", metadata.Relation.Name)
+	assert.Equal(t, "true", metadata.Attributes["TIMESCALE_ALTER_MATERIALIZED"])
+	assert.Equal(t, "true", metadata.Attributes["TIMESCALE_COMPRESSION_ENABLED"])
+	assert.Equal(t, "bucket", metadata.Attributes["TIMESCALE_COMPRESSION_SEGMENTBY"])
 }
 
 func TestCompression_AlterTableSetSchemaIsNotCompression(t *testing.T) {
@@ -88,10 +93,10 @@ func TestCompression_AlterTableSetSchemaIsNotCompression(t *testing.T) {
 	statements, err := engine.ParseStatements(t.Context(), "ALTER TABLE readings SET SCHEMA analytics")
 	require.NoError(t, err)
 
-	mutation, err := engine.ApplyDDL(t.Context(), statements[0])
+	mutation, err := engine.ApplyDDL(t.Context(), nil, statements[0])
 	require.NoError(t, err)
 	require.NotNil(t, mutation)
-	assert.Empty(t, mutation.EngineSpecific["TIMESCALE_COMPRESSION_ENABLED"])
+	assert.IsType(t, (*ast.MoveRelation)(nil), mutation.Op)
 }
 
 func TestCompression_AlterTableBareCompressKeyMeansTrue(t *testing.T) {
@@ -102,11 +107,11 @@ func TestCompression_AlterTableBareCompressKeyMeansTrue(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, statements, 1)
 
-	mutation, err := engine.ApplyDDL(t.Context(), statements[0])
+	mutation, err := engine.ApplyDDL(t.Context(), nil, statements[0])
 
 	require.NoError(t, err)
 	require.NotNil(t, mutation)
-	assert.Equal(t, "true", mutation.EngineSpecific["TIMESCALE_COMPRESSION_ENABLED"])
+	assert.Equal(t, "true", mutation.Op.(*ast.RelationMetadata).Attributes["TIMESCALE_COMPRESSION_ENABLED"])
 }
 
 func TestCompression_ModernColumnstoreReloptions(t *testing.T) {
@@ -121,12 +126,13 @@ func TestCompression_ModernColumnstoreReloptions(t *testing.T) {
 	statements, err := engine.ParseStatements(t.Context(), sql)
 	require.NoError(t, err)
 
-	mutation, err := engine.ApplyDDL(t.Context(), statements[0])
+	mutation, err := engine.ApplyDDL(t.Context(), nil, statements[0])
 	require.NoError(t, err)
 	require.NotNil(t, mutation)
-	assert.Equal(t, "true", mutation.EngineSpecific["TIMESCALE_COLUMNSTORE_ENABLED"])
-	assert.Equal(t, "device_id", mutation.EngineSpecific["TIMESCALE_SEGMENTBY"])
-	assert.Equal(t, "ts DESC", mutation.EngineSpecific["TIMESCALE_ORDERBY"])
+	metadata := testkit.RequireType[*ast.RelationMetadata](t, mutation.Op)
+	assert.Equal(t, "true", metadata.Attributes["TIMESCALE_COLUMNSTORE_ENABLED"])
+	assert.Equal(t, "device_id", metadata.Attributes["TIMESCALE_SEGMENTBY"])
+	assert.Equal(t, "ts DESC", metadata.Attributes["TIMESCALE_ORDERBY"])
 }
 
 func TestACompressionChangeWithoutItsSetClauseIsALocatedSyntaxError(t *testing.T) {
@@ -156,7 +162,7 @@ func TestACompressionChangeWithoutItsSetClauseIsALocatedSyntaxError(t *testing.T
 			statements, err := engine.ParseStatements(t.Context(), testCase.sql)
 			require.NoError(t, err)
 
-			_, err = engine.ApplyDDL(t.Context(), statements[0])
+			_, err = engine.ApplyDDL(t.Context(), nil, statements[0])
 
 			require.ErrorIs(t, err, fault.ErrParse)
 			var parseError *dialectkit.ParseError

@@ -35,6 +35,7 @@ func TestDialectEngineDuckdbFacadeAPI(t *testing.T) {
 
 		"New":                       dialect_engine_duckdb.New,
 		"WithName":                  dialect_engine_duckdb.WithName,
+		"WithServerVersion":         dialect_engine_duckdb.WithServerVersion,
 		"WithMaxParseDepth":         dialect_engine_duckdb.WithMaxParseDepth,
 		"WithMaxTokensPerStatement": dialect_engine_duckdb.WithMaxTokensPerStatement,
 	}

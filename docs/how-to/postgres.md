@@ -10,9 +10,9 @@ order: 610
 
 # Use PostgreSQL-specific queries
 
-Use PostgreSQL’s `LATERAL` join to select the largest few related rows for each parent. Keep the ranking in SQL and read the typed result through database/sql or pgx.
+PostgreSQL features such as `LATERAL` stay in your SQL, and Seagull types their results like any other query. This guide uses a `LATERAL` join to select the largest few related rows for each parent, then reads the typed result through database/sql or pgx.
 
-The steps below use `sgl` and `sgl.yaml`. A program that generates or migrates from Go imports the PostgreSQL providers of the `sdk` kit instead:
+The steps below use `sgl` and `sgl.yaml`. If your program generates or migrates from Go instead, it imports the PostgreSQL providers of the `sdk` kit, listed here by role:
 
 | Role | Package | Constructor |
 |---|---|---|
@@ -23,7 +23,7 @@ The steps below use `sgl` and `sgl.yaml`. A program that generates or migrates f
 
 ## Select the related rows with LATERAL
 
-In a configured `postgres` project, choose `go.driver: database/sql` for this caller or `pgx` for a native pgx caller. The [migration](../../examples/postgres/031_postgres_power_queries/db/migrations/0001_harbour.up.sql) creates boats and their landings. Add this query:
+In a configured `postgres` project, choose `go.driver: database/sql` for this caller or `pgx` for a native pgx caller. The [migration](../../examples/postgres/031_postgres_power_queries/db/migrations/0001_harbour.up.sql) creates boats and their landings. To list each boat's two biggest landings, add this query:
 
 ```sql
 -- sgl.query(BiggestLandings, many)
@@ -39,7 +39,7 @@ LEFT JOIN LATERAL (
 ORDER BY boats.name, biggest.kilos DESC;
 ```
 
-The inner query can refer to the current boat. Its `LIMIT 2` applies per boat; the left join keeps boats with no landings.
+Because the inner query can refer to the current boat, its `LIMIT 2` applies per boat, and the left join keeps boats with no landings.
 
 ## Handle a boat with no matching landing
 
@@ -60,7 +60,7 @@ Run `sgl generate` and construct `store.New(database)`. The related landing fiel
 	}
 ```
 
-For other PostgreSQL tasks, the [complete example](../../examples/postgres/031_postgres_power_queries) also covers `DISTINCT ON`, full-text search, JSON table functions and a data-modifying CTE. [SQL functions](sql-functions.md) and [arrays](arrays.md) have separate guides.
+The [complete example](../../examples/postgres/031_postgres_power_queries) also covers `DISTINCT ON`, full-text search, JSON table functions and a data-modifying CTE, while [SQL functions](sql-functions.md) and [arrays](arrays.md) have guides of their own.
 
 ## Check the per-boat limit and absent rows
 
@@ -71,7 +71,7 @@ cd examples/postgres/031_postgres_power_queries
 go test .
 ```
 
-Set `SGL_EXAMPLE_DSN` to a disposable database before running this server-backed test; without it, the test skips. See [running examples](run-examples.md) for connection setup.
+Set `SGL_EXAMPLE_DSN` to a disposable database before you run this server-backed test, because the test skips without it. See [running examples](run-examples.md) for connection setup.
 
 The complete example produces:
 
@@ -104,6 +104,6 @@ archived before 2026-07-03 (DELETE and INSERT in one statement):
 
 ## Choose the exact database dialect
 
-Test the SQL against the PostgreSQL version you deploy. CockroachDB and TimescaleDB share a parser foundation but have their own capabilities; choose their exact dialect rather than assuming all PostgreSQL forms transfer unchanged.
+Test the SQL against the PostgreSQL version you deploy. CockroachDB and TimescaleDB share a parser foundation with PostgreSQL but have their own capabilities, so choose their exact dialect rather than assuming that every PostgreSQL form transfers unchanged.
 
-See the [dialects/postgres reference](../reference/dialects/postgres.md) for the complete contract. The [example browser](https://seagull.sh/examples/) exposes other engine variants; use their actual SQL rather than changing only the dialect name.
+See the [dialects/postgres reference](../reference/dialects/postgres.md) for the complete contract. The [example browser](https://seagull.sh/examples/) has variants of this example for other engines, so copy their SQL rather than only changing the dialect name.

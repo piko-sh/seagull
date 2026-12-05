@@ -19,6 +19,7 @@
 package catalogue
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"maps"
@@ -164,8 +165,8 @@ func (index inheritanceIndex) reachable(root *sqlmodel.Table) (map[*sqlmodel.Tab
 // records them as reached.
 //
 // Takes level ([]*sqlmodel.Table) which is the level.
-// Takes reached (map[*sqlmodel.Table]struct{}) which holds the tables reached so far; it
-// gains the children returned.
+// Takes reached (map[*sqlmodel.Table]struct{}) which holds the tables reached so far, and
+// it gains the children returned.
 //
 // Returns []*sqlmodel.Table which holds the new children.
 func (index inheritanceIndex) nextLevel(level []*sqlmodel.Table, reached map[*sqlmodel.Table]struct{}) []*sqlmodel.Table {
@@ -181,8 +182,8 @@ func (index inheritanceIndex) nextLevel(level []*sqlmodel.Table, reached map[*sq
 	return next
 }
 
-// ancestorOf reports whether one table lies above another: whether following the tables
-// the other inherits from or partitions, at every level, reaches it. Each table is
+// ancestorOf reports whether one table lies above another, meaning that following the
+// tables the other inherits from or partitions, at every level, reaches it. Each table is
 // followed once, so a cycle of links ends the walk.
 //
 // Takes ancestor (*sqlmodel.Table) which is the table looked for.
@@ -217,14 +218,18 @@ type tableColumns struct {
 	// inherits.
 	local map[string]struct{}
 
+	// columnsReason explains why a source could have supplied further columns.
+	columnsReason diag.ResolutionReason
+
 	// columns are the columns gathered so far, in order.
 	columns []sqlmodel.Column
 }
 
-// add appends a column, or merges it into the column of the same name already gathered:
-// the merged column is NOT NULL when either is.
+// add appends a column, or merges it into the column of the same name already gathered,
+// where the merged column is NOT NULL when either is.
 //
-// Takes column (*sqlmodel.Column) which is the column; the gathered list holds a copy.
+// Takes column (*sqlmodel.Column) which is the column, and the gathered list holds a
+// copy.
 // Takes local (bool) which is true for a column the table declares itself or copies.
 func (gathered *tableColumns) add(column *sqlmodel.Column, local bool) {
 	if local {
@@ -245,17 +250,15 @@ func (gathered *tableColumns) add(column *sqlmodel.Column, local bool) {
 // declared directly or copied by CREATE TABLE, merging duplicate names. Inherited columns
 // come first, followed by SELECT output and columns in declaration order.
 //
-// Takes mutation (*ast.CatalogueMutation) which holds the table definition.
+// Takes mutation (*tableCreation) which holds the table definition.
 //
-// Returns []sqlmodel.Column which holds the table's columns.
+// Returns *tableColumns which holds the columns and their local names.
 // Returns []*sqlmodel.Table which holds the parent tables found.
-// Returns map[string]struct{} which holds the keys of the columns the table declares or
-// copies itself.
-func (b *catalogueBuilder) createdTableColumns(
-	ctx context.Context,
-	mutation *ast.CatalogueMutation,
-) ([]sqlmodel.Column, []*sqlmodel.Table, map[string]struct{}) {
-	gathered := &tableColumns{builder: b, local: make(map[string]struct{}), columns: nil}
+func (b *catalogueBuilder) createdTableColumns(ctx context.Context, mutation *tableCreation) (*tableColumns, []*sqlmodel.Table) {
+	gathered := &tableColumns{
+		builder: b, local: make(map[string]struct{}), columns: nil,
+		columnsReason: queryColumnGap(mutation.Definition, mutation.unanalysed),
+	}
 	var parents []*sqlmodel.Table
 	for _, reference := range mutation.InheritsTables {
 		parent, findError := b.findTable(reference.Schema, reference.Name)
@@ -263,12 +266,14 @@ func (b *catalogueBuilder) createdTableColumns(
 			continue
 		}
 		parents = append(parents, parent)
+		gathered.columnsReason = cmp.Or(gathered.columnsReason, parent.ColumnsReason)
 		for index := range parent.Columns {
-			gathered.add(new(cloneColumn(&parent.Columns[index])), false)
+			gathered.add(inheritedColumn(parent, &parent.Columns[index]), false)
 		}
 	}
-	if mutation.ViewDefinition != nil {
-		queried := b.queryTableColumns(ctx, mutation)
+	if mutation.Definition != nil {
+		queried, reason := b.queryTableColumns(ctx, mutation)
+		gathered.columnsReason = cmp.Or(gathered.columnsReason, reason)
 		for index := range queried {
 			gathered.add(&queried[index], true)
 		}
@@ -278,17 +283,29 @@ func (b *catalogueBuilder) createdTableColumns(
 		gathered.add(&mutation.Columns[index], true)
 	}
 	b.addCopiedColumns(gathered, mutation, len(mutation.Columns))
-	return gathered.columns, parents, gathered.local
+	return gathered, parents
 }
 
-// addCopiedColumns adds the columns of every table the mutation copies at a position
-// among its own columns; at the last position it adds those of every table copied at or
-// beyond it.
+// inheritedColumn copies a column with the identity of its supplying table.
+//
+// Takes table (*sqlmodel.Table) which supplies the inherited column.
+// Takes column (*sqlmodel.Column) which supplies the original column definition.
+//
+// Returns *sqlmodel.Column which holds a copy with its source identity.
+func inheritedColumn(table *sqlmodel.Table, column *sqlmodel.Column) *sqlmodel.Column {
+	copied := cloneColumn(column)
+	copied.Source = &sqlmodel.ColumnOrigin{Table: sqlmodel.TableName{Schema: table.Schema, Name: table.Name}, Column: column.Name}
+	return &copied
+}
+
+// addCopiedColumns inserts copied table columns at their specified position.
+//
+// The last position also receives copies placed beyond the table's own columns.
 //
 // Takes gathered (*tableColumns) which receives the columns.
-// Takes mutation (*ast.CatalogueMutation) which holds the copied tables.
+// Takes mutation (*tableCreation) which holds the copied tables.
 // Takes position (int) which is how many of the mutation's own columns come before.
-func (b *catalogueBuilder) addCopiedColumns(gathered *tableColumns, mutation *ast.CatalogueMutation, position int) {
+func (b *catalogueBuilder) addCopiedColumns(gathered *tableColumns, mutation *tableCreation, position int) {
 	for _, copied := range mutation.CopiedTables {
 		last := position == len(mutation.Columns)
 		if copied.Position != position && (!last || copied.Position < position) {
@@ -298,20 +315,36 @@ func (b *catalogueBuilder) addCopiedColumns(gathered *tableColumns, mutation *as
 		if findError != nil {
 			continue
 		}
+		gathered.columnsReason = cmp.Or(gathered.columnsReason, source.ColumnsReason)
 		for index := range source.Columns {
-			gathered.add(new(cloneColumn(&source.Columns[index])), true)
+			gathered.add(inheritedColumn(source, &source.Columns[index]), true)
 		}
 	}
+}
+
+// refuseMissingCopiedTables refuses a CREATE TABLE that copies a table the catalogue does
+// not hold, as every engine does.
+//
+// Takes mutation (*tableCreation) which holds the copied tables.
+//
+// Returns error when a copied table is missing.
+func (b *catalogueBuilder) refuseMissingCopiedTables(mutation *tableCreation) error {
+	for _, copied := range mutation.CopiedTables {
+		if _, err := b.findTable(copied.Table.Schema, copied.Table.Name); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // copiedKeys returns the primary key and constraints a created table takes from the
 // tables it copies with their keys, for a table that declares no primary key of its own.
 //
-// Takes mutation (*ast.CatalogueMutation) which holds the copied tables.
+// Takes mutation (*tableCreation) which holds the copied tables.
 //
 // Returns []string which is the primary key copied, or nil.
 // Returns []sqlmodel.Constraint which are the constraints copied.
-func (b *catalogueBuilder) copiedKeys(mutation *ast.CatalogueMutation) ([]string, []sqlmodel.Constraint) {
+func (b *catalogueBuilder) copiedKeys(mutation *tableCreation) ([]string, []sqlmodel.Constraint) {
 	var primaryKey []string
 	var constraints []sqlmodel.Constraint
 	for _, copied := range mutation.CopiedTables {
@@ -330,16 +363,17 @@ func (b *catalogueBuilder) copiedKeys(mutation *ast.CatalogueMutation) ([]string
 	return primaryKey, constraints
 }
 
-// copiedIndexes returns the indexes copied by MySQL or MariaDB CREATE TABLE ... LIKE.
+// copiedIndexes returns the indexes CREATE TABLE ... LIKE copies, on an engine whose copy
+// keeps the source's indexes, as MySQL and MariaDB do.
 //
 // The indexes keep their own names, including full-text indexes. Other engines name
 // copied indexes afresh, so they copy none here.
 //
-// Takes mutation (*ast.CatalogueMutation) which holds the copied tables.
+// Takes mutation (*tableCreation) which holds the copied tables.
 //
 // Returns []sqlmodel.Index which are the indexes copied, or nil.
-func (b *catalogueBuilder) copiedIndexes(mutation *ast.CatalogueMutation) []sqlmodel.Index {
-	if !b.mysqlFamily() {
+func (b *catalogueBuilder) copiedIndexes(mutation *tableCreation) []sqlmodel.Index {
+	if !b.info.DDL.CopiedTablesKeepIndexes {
 		return nil
 	}
 	var indexes []sqlmodel.Index
@@ -350,7 +384,7 @@ func (b *catalogueBuilder) copiedIndexes(mutation *ast.CatalogueMutation) []sqlm
 		}
 		for _, index := range source.Indexes {
 			index.Columns = slices.Clone(index.Columns)
-			index.Origin = mutation.Origin
+			index.Origin = mutation.origin
 			indexes = append(indexes, index)
 		}
 	}
@@ -438,9 +472,9 @@ func (b *catalogueBuilder) markLocal(table *sqlmodel.Table, name string) {
 // Takes columns ([]sqlmodel.Column) which are the added columns.
 func (b *catalogueBuilder) propagateAddedColumns(parent *sqlmodel.Table, columns []sqlmodel.Column) {
 	for _, child := range b.inheritorsOf(parent) {
-		gathered := &tableColumns{builder: b, local: make(map[string]struct{}), columns: child.Columns}
+		gathered := &tableColumns{builder: b, local: make(map[string]struct{}), columns: child.Columns, columnsReason: child.ColumnsReason}
 		for index := range columns {
-			gathered.add(new(cloneColumn(&columns[index])), false)
+			gathered.add(inheritedColumn(parent, &columns[index]), false)
 		}
 		child.Columns = gathered.columns
 	}
@@ -455,16 +489,15 @@ func (b *catalogueBuilder) propagateAddedColumns(parent *sqlmodel.Table, columns
 // locally declared columns.
 //
 // Takes parent (*sqlmodel.Table) which is the table the column was dropped from.
-// Takes mutation (*ast.CatalogueMutation) which names the column and says whether ONLY
-// was written.
-func (b *catalogueBuilder) propagateDroppedColumn(parent *sqlmodel.Table, mutation *ast.CatalogueMutation) {
+// Takes drop (*ast.DropColumn) which names the column and says whether ONLY was written.
+func (b *catalogueBuilder) propagateDroppedColumn(parent *sqlmodel.Table, drop *ast.DropColumn) {
 	if len(b.inheritances) == 0 {
 		return
 	}
 	index := newInheritanceIndex(b.inheritances)
-	if mutation.Only {
+	if drop.Only {
 		for _, child := range index.children[parent] {
-			b.markLocal(child, mutation.ColumnName)
+			b.markLocal(child, drop.Name)
 		}
 		return
 	}
@@ -473,16 +506,16 @@ func (b *catalogueBuilder) propagateDroppedColumn(parent *sqlmodel.Table, mutati
 		b.reportInheritanceDepth(parent)
 	}
 	for _, child := range inheritors {
-		if _, local := b.localColumns[child][b.key(mutation.ColumnName)]; local {
+		if _, local := b.localColumns[child][b.key(drop.Name)]; local {
 			continue
 		}
-		if slices.ContainsFunc(index.parents[child], func(other *sqlmodel.Table) bool { return b.hasColumn(other.Columns, mutation.ColumnName) }) {
+		if slices.ContainsFunc(index.parents[child], func(other *sqlmodel.Table) bool { return b.hasColumn(other.Columns, drop.Name) }) {
 			continue
 		}
 		child.Columns = slices.DeleteFunc(child.Columns, func(column sqlmodel.Column) bool {
-			return b.sameName(column.Name, mutation.ColumnName)
+			return b.sameName(column.Name, drop.Name)
 		})
-		b.dropIndexColumns(child, mutation)
+		b.dropIndexColumns(child, drop)
 	}
 }
 
@@ -491,17 +524,21 @@ func (b *catalogueBuilder) propagateDroppedColumn(parent *sqlmodel.Table, mutati
 // with ONLY.
 //
 // Takes parent (*sqlmodel.Table) which is the table whose column changed.
-// Takes mutation (*ast.CatalogueMutation) which names the column and the change.
+// Takes column (string) which names the inherited column.
+// Takes only (bool) which limits the change to the parent table when true.
 // Takes change (func(*sqlmodel.Column)) which changes one column.
-func (b *catalogueBuilder) propagateColumnChange(parent *sqlmodel.Table, mutation *ast.CatalogueMutation, change func(*sqlmodel.Column)) {
-	if mutation.Only {
+func (b *catalogueBuilder) propagateColumnChange(parent *sqlmodel.Table, column string, only bool, change func(*sqlmodel.Column)) {
+	if only {
 		return
 	}
 	for _, child := range b.inheritorsOf(parent) {
 		for index := range child.Columns {
-			if b.sameName(child.Columns[index].Name, mutation.ColumnName) {
+			if b.sameName(child.Columns[index].Name, column) {
 				previous := child.Columns[index].Name
 				change(&child.Columns[index])
+				if previous != child.Columns[index].Name {
+					b.renameSource(sourceColumn(child.Schema, child.Name, previous), sourceColumn(child.Schema, child.Name, child.Columns[index].Name))
+				}
 				b.renameKeyColumns(child, previous, child.Columns[index].Name)
 			}
 		}
@@ -521,6 +558,7 @@ func (b *catalogueBuilder) dropInheritors(table *sqlmodel.Table) {
 	for _, child := range b.inheritorsOf(table) {
 		dropped[child] = struct{}{}
 		if schema := b.catalogue.Schemas[b.key(child.Schema)]; schema != nil && schema.Tables[b.key(child.Name)] == child {
+			b.dropSource(sourceColumn(child.Schema, child.Name, ""))
 			delete(schema.Tables, b.key(child.Name))
 		}
 	}

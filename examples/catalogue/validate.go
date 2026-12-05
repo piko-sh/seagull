@@ -61,7 +61,7 @@ var (
 
 // projectConfig is the part of a variant's sgl.yaml the checks read.
 type projectConfig struct {
-	// Databases lists the project's databases; examples have one.
+	// Databases lists the project's databases, and examples have one.
 	Databases []struct {
 		// Dialect is the database's dialect.
 		Dialect string `yaml:"dialect"`
@@ -74,7 +74,8 @@ type projectConfig struct {
 	} `yaml:"databases"`
 }
 
-// checkStructure checks concepts.yaml on its own: numbering, tracks, columns and cells.
+// checkStructure checks concepts.yaml on its own, covering numbering, tracks, columns and
+// cells.
 //
 // Returns []error which lists the problems found.
 func (c *Curriculum) checkStructure() []error {
@@ -293,7 +294,7 @@ func (c *Curriculum) checkConfig(directory string, ref VariantRef, _ *Variant) [
 		return nil
 	}
 	// projectConfig reads only the keys this check compares, so the other keys an sgl.yaml
-	// holds are expected here; sgl itself refuses an unknown key, or a second document,
+	// holds are expected here. sgl itself refuses an unknown key, or a second document,
 	// whenever it loads the file.
 	var config projectConfig
 	if err := yaml.Unmarshal(data, &config); err != nil {

@@ -1,0 +1,7 @@
+{
+  "description": "CockroachDB 26.4 has PostgreSQL functions it lacked before, so each is typed rather than an unknown function. gcd and lcm take INT8 or DECIMAL operands, and scale, min_scale, trim_scale, log10, factorial, to_date, to_number, pg_size_pretty, pg_size_bytes, the jsonpath functions, any_value, pg_database_size and pg_try_advisory_xact_lock are typed as on PostgreSQL, and bit_xor of an integer as the INT8 CockroachDB gives. pg_table_size, which CockroachDB has only as a stub that returns NULL for a regclass, is still a Q005 warning.",
+  "expectedDiagnosticCount": 1,
+  "diagnostics": [
+    {"code": "Q005", "severity": "warning", "filename": "readings.sql", "onLine": 43, "messageContains": "unknown function \"pg_table_size\""}
+  ]
+}

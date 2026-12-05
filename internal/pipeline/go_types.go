@@ -19,9 +19,13 @@
 package pipeline
 
 import (
+	"maps"
+	"slices"
 	"strings"
 
 	"seagull.sh/seagull/internal/emit"
+	"seagull.sh/seagull/internal/fault"
+	"seagull.sh/seagull/internal/gomodel"
 	"seagull.sh/seagull/internal/gotypes"
 	"seagull.sh/seagull/internal/sqlmodel"
 )
@@ -36,6 +40,12 @@ const (
 
 // generatedPackage names the package a generation writes.
 type generatedPackage struct {
+	// details collects the successful naming plan when the caller requests it.
+	details *DetailedGeneration
+
+	// overrides gives the destination types of the query's declared columns.
+	overrides *gotypes.Overlay
+
 	// name is the Go package name of the generated files.
 	name string
 
@@ -43,30 +53,97 @@ type generatedPackage struct {
 	path string
 }
 
+// analyseDestinations validates the declarations requested by a generation consumer. Each
+// refusal belongs to the block which declared the destination, including blocks whose SQL
+// did not produce a query.
+//
+// Takes analysed (*analysis) which owns the collected SQL diagnostics and declarations.
+//
+// Returns *gotypes.Overlay which holds the resolved destinations and field tags.
+func (p *Pipeline) analyseDestinations(analysed *analysis) *gotypes.Overlay {
+	overrides := &gotypes.Overlay{Fields: gotypes.FieldTags{}, Declarations: make(map[sqlmodel.TypeDeclaration]*gomodel.GoType), Queries: make(gotypes.QueryOverrides)}
+	problems := p.applyConfiguredDestinations(analysed)
+	problems = append(problems, p.unmatchedTypeOverrides(analysed.catalogue)...)
+	problems = append(problems, overrides.ReadSchema(analysed.catalogue, p.typeOverrides)...)
+	if len(problems) > 0 {
+		analysed.collector.add(namedDiagnostics(problems, p.catalogueOrigin())...)
+		analysed.packageErrors = analysed.packageErrors || fault.HasErrors(problems)
+	}
+	for _, block := range analysed.declarations {
+		problems := overrides.ReadQuery(block.query, block.values)
+		problems = append(problems, overrides.ReadQueryFields(block.query, block.fields)...)
+		if len(problems) == 0 {
+			continue
+		}
+		analysed.collector.add(problems...)
+		if block.query != nil && !slices.Contains(analysed.refused, block.query) {
+			analysed.refuse(block.query)
+		}
+	}
+	analysed.collector.add(depthLimitDiagnostics(analysed.catalogue, analysed.queries, p.typeOverrides, overrides, p.catalogueOrigin())...)
+	analysed.diagnostics = analysed.collector.collected()
+	return overrides
+}
+
+// bindFieldTags gives the checked request private tag maps keyed by the columns and
+// outputs of its cloned catalogue and queries.
+//
+// Takes request (*emit.Request) which contains the emission request and its naming plan.
+// Takes fields (*gotypes.FieldTags) which contains the settings for model and output
+// field tags.
+// Takes queries ([]*sqlmodel.AnalysedQuery) which lists the original queries in request
+// order.
+func bindFieldTags(request *emit.Request, fields *gotypes.FieldTags, queries []*sqlmodel.AnalysedQuery) {
+	if len(fields.Columns) == 0 && len(fields.Outputs) == 0 {
+		return
+	}
+	request.ColumnFieldTags = make(map[*sqlmodel.Column]map[string]string, len(fields.Columns))
+	for origin, tags := range fields.Columns {
+		if column := request.Catalogue.OriginColumn(origin); column != nil {
+			request.ColumnFieldTags[column] = maps.Clone(tags)
+		}
+	}
+	request.OutputFieldTags = make(map[*sqlmodel.OutputColumn]map[string]string)
+	for index, query := range queries {
+		for ordinal := range query.OutputColumns {
+			source := request.Catalogue.OriginColumn(query.OutputColumns[ordinal].Origin)
+			tags := fields.OutputFieldTags(query, ordinal, request.ColumnFieldTags[source])
+			if len(tags) > 0 {
+				request.OutputFieldTags[&request.Queries[index].OutputColumns[ordinal]] = maps.Clone(tags)
+			}
+		}
+	}
+}
+
 // finishGoTypes completes the Go types a request names before it is emitted, so every
 // emitter reads the same ones.
 //
 // A Go type an override, a type mapping or a type slot names in the generated package
-// itself loses its import path, so the package never imports itself. An override of an
-// array value that names a type other than a slice names the type of the array's
-// elements: the value becomes a slice of it, one level for each dimension, holding
-// pointers where the elements may be NULL, as an array's default Go type does.
+// itself loses its import path, so the package never imports itself. A non-slice override
+// on an array names its element type. The result has one slice level per dimension and
+// pointers for nullable elements.
 //
-// Takes request (*emit.Request) which is the request about to be emitted. Its model
-// catalogue and queries are updated; an override shared with another value is replaced,
-// never changed. A nil schema, table or view entry is passed over.
+// Takes request (*emit.Request) which is the request about to be emitted. The model
+// catalogue and queries are updated. An override shared with another value is copied
+// before modification. A nil schema, table or view entry is passed over.
 // Takes mappings (*gotypes.MappingTable) which is the request's type mapping, updated in
 // place.
 // Takes packagePath (string) which is the import path of the generated package, or empty
 // when it is not known.
-func finishGoTypes(request *emit.Request, mappings *gotypes.MappingTable, packagePath string) {
-	if request.Catalogue != nil {
-		for _, schema := range request.Catalogue.Schemas {
-			finishSchemaOverrides(schema, packagePath)
+// Takes overrides (*gotypes.Overlay) which supplies resolved destination overrides when
+// present.
+func finishGoTypes(request *emit.Request, mappings *gotypes.MappingTable, packagePath string, overrides *gotypes.Overlay) {
+	if overrides != nil && mappings != nil {
+		destinations := preparedDestinations{destinations: make(gomodel.Destinations), declarations: overrides, packagePath: packagePath}
+		mappings.Destinations = destinations.destinations
+		if request.Catalogue != nil {
+			for _, schema := range request.Catalogue.Schemas {
+				destinations.schema(schema)
+			}
 		}
-	}
-	for _, query := range request.Queries {
-		finishQueryOverrides(query, packagePath)
+		for _, query := range request.Queries {
+			destinations.query(query)
+		}
 	}
 	if mappings != nil && packagePath != "" {
 		for index := range mappings.Mappings {
@@ -78,71 +155,88 @@ func finishGoTypes(request *emit.Request, mappings *gotypes.MappingTable, packag
 	}
 }
 
-// finishSchemaOverrides completes the override of each column of a schema's tables and
-// views that has one.
+// preparedDestinations maps declared SQL values to Go types in the generated package.
+type preparedDestinations struct {
+	// destinations stores the finished Go type for each declaration and SQL type.
+	destinations gomodel.Destinations
+
+	// declarations supplies the configured Go type for a declaration.
+	declarations *gotypes.Overlay
+
+	// packagePath identifies the generated Go package.
+	packagePath string
+}
+
+// schema records destinations for the schema's table and view columns.
 //
-// Takes schema (*sqlmodel.Schema) which is updated in place; nil, and a nil table or view
-// entry, is passed over.
-// Takes packagePath (string) which is the generated package's import path, or empty.
-func finishSchemaOverrides(schema *sqlmodel.Schema, packagePath string) {
+// Takes schema (*sqlmodel.Schema) which supplies the schema, or is nil when absent.
+func (d preparedDestinations) schema(schema *sqlmodel.Schema) {
 	if schema == nil {
 		return
 	}
 	for _, table := range schema.Tables {
 		if table != nil {
-			finishColumnOverrides(table.Columns, packagePath)
+			d.columns(table.Columns)
 		}
 	}
 	for _, view := range schema.Views {
 		if view != nil {
-			finishColumnOverrides(view.Columns, packagePath)
+			d.columns(view.Columns)
 		}
 	}
 }
 
-// finishQueryOverrides completes the override of each parameter and output column of a
-// query that has one. A slice parameter's override names the type of its elements, which
-// the generated code binds as a slice of it, so it is not read as an array's.
+// columns records destinations for columns with type declarations.
 //
-// Takes query (*sqlmodel.AnalysedQuery) which is updated in place.
-// Takes packagePath (string) which is the generated package's import path, or empty.
-func finishQueryOverrides(query *sqlmodel.AnalysedQuery, packagePath string) {
+// Takes columns ([]sqlmodel.Column) which holds the columns to update.
+func (d preparedDestinations) columns(columns []sqlmodel.Column) {
+	for i := range columns {
+		column := &columns[i]
+		if column.Declaration != nil {
+			d.record(column.Declaration, column.ValueType())
+		}
+	}
+}
+
+// query records destinations for declared parameters and output columns.
+//
+// Takes query (*sqlmodel.AnalysedQuery) which contains the resolved SQL query.
+func (d preparedDestinations) query(query *sqlmodel.AnalysedQuery) {
 	for index := range query.Parameters {
 		parameter := &query.Parameters[index]
-		sqlType := parameter.SQLType
+		value := parameter.SQLType
 		if parameter.IsSlice {
-			sqlType = sqlmodel.SQLType{}
+			value = sqlmodel.SQLType{}
 		}
-		parameter.GoTypeOverride = finishedOverride(parameter.GoTypeOverride, sqlType, packagePath)
+		d.record(parameter.Declaration, value)
 	}
 	for index := range query.OutputColumns {
 		column := &query.OutputColumns[index]
-		column.GoTypeOverride = finishedOverride(column.GoTypeOverride, column.SQLType, packagePath)
+		d.record(column.Declaration, column.SQLType)
 	}
 }
 
-// finishColumnOverrides completes the override of each column that has one.
+// record stores the finished Go type of a declared SQL value.
 //
-// Takes columns ([]sqlmodel.Column) which are updated in place.
-// Takes packagePath (string) which is the generated package's import path, or empty.
-func finishColumnOverrides(columns []sqlmodel.Column, packagePath string) {
-	for index := range columns {
-		column := &columns[index]
-		column.GoTypeOverride = finishedOverride(column.GoTypeOverride, column.ValueType(), packagePath)
+// Takes declaration (*sqlmodel.TypeDeclaration) which identifies the configured Go
+// destination.
+// Takes value (sqlmodel.SQLType) which gives the SQL type to map.
+func (d preparedDestinations) record(declaration *sqlmodel.TypeDeclaration, value sqlmodel.SQLType) {
+	if destination := d.declarations.Destination(declaration); destination != nil {
+		d.destinations.Set(declaration, &value, finishedOverride(destination, value, d.packagePath))
 	}
 }
 
-// finishedOverride returns the Go type an override gives a value of a SQL type: the
-// override without the generated package's import path, made a slice of the override for
-// an array whose override names a type other than a slice.
+// finishedOverride resolves the local Go type for an override and wraps element overrides
+// in slices for SQL arrays.
 //
-// Takes override (*sqlmodel.GoType) which is the override, or nil.
+// Takes override (*gomodel.GoType) which is the override, or nil.
 // Takes sqlType (sqlmodel.SQLType) which is the value's SQL type.
 // Takes packagePath (string) which is the generated package's import path, or empty.
 //
-// Returns *sqlmodel.GoType which is the finished override, a new value when it differs,
-// or nil when there is no override.
-func finishedOverride(override *sqlmodel.GoType, sqlType sqlmodel.SQLType, packagePath string) *sqlmodel.GoType {
+// Returns *gomodel.GoType which is the finished override, a new value when it differs, or
+// nil when there is no override.
+func finishedOverride(override *gomodel.GoType, sqlType sqlmodel.SQLType, packagePath string) *gomodel.GoType {
 	if override == nil {
 		return nil
 	}
@@ -157,7 +251,7 @@ func finishedOverride(override *sqlmodel.GoType, sqlType sqlmodel.SQLType, packa
 }
 
 // arrayOfOverride returns the name of a slice holding an array's elements as an override
-// names their type: one slice level for each dimension, around a pointer when the
+// names their type, with one slice level for each dimension, around a pointer when the
 // innermost elements may be NULL.
 //
 // Takes name (string) which is the override's name for the element type.
@@ -183,23 +277,23 @@ func arrayOfOverride(name string, sqlType sqlmodel.SQLType) string {
 // Parts nested sqlmodel.MaxTypeDepth or more levels deep keep their import path, as
 // goTypeTooDeep reports and the depth diagnostics warn about.
 //
-// Takes goType (sqlmodel.GoType) which is the Go type.
+// Takes goType (gomodel.GoType) which is the Go type.
 // Takes packagePath (string) which is the generated package's import path, or empty.
 //
-// Returns sqlmodel.GoType which is the Go type, sharing no composite with the original
+// Returns gomodel.GoType which is the Go type, sharing no composite with the original
 // when one of its parts changed.
-func localGoType(goType sqlmodel.GoType, packagePath string) sqlmodel.GoType {
+func localGoType(goType gomodel.GoType, packagePath string) gomodel.GoType {
 	return localGoTypeAt(goType, packagePath, 0)
 }
 
 // localGoTypeAt localises a Go type nested at a depth, as localGoType describes.
 //
-// Takes goType (sqlmodel.GoType) which is the Go type.
+// Takes goType (gomodel.GoType) which is the Go type.
 // Takes packagePath (string) which is the generated package's import path, or empty.
-// Takes depth (int) which is how deeply the type is nested; the root sits at depth 0.
+// Takes depth (int) which gives the nesting depth, starting at zero for the root.
 //
-// Returns sqlmodel.GoType which is the Go type, unchanged at or past the depth limit.
-func localGoTypeAt(goType sqlmodel.GoType, packagePath string, depth int) sqlmodel.GoType {
+// Returns gomodel.GoType which is the Go type, unchanged at or past the depth limit.
+func localGoTypeAt(goType gomodel.GoType, packagePath string, depth int) gomodel.GoType {
 	if packagePath == "" || depth >= sqlmodel.MaxTypeDepth {
 		return goType
 	}
@@ -214,13 +308,13 @@ func localGoTypeAt(goType sqlmodel.GoType, packagePath string, depth int) sqlmod
 
 // localComposite localises the parts of a composite Go type, as localGoType describes.
 //
-// Takes composite (sqlmodel.GoComposite) which is a copy of the composite.
+// Takes composite (gomodel.GoComposite) which is a copy of the composite.
 // Takes packagePath (string) which is the generated package's import path.
 // Takes depth (int) which is how deeply the composite's parts are nested.
 //
-// Returns *sqlmodel.GoComposite which is a new composite, sharing no part with the
+// Returns *gomodel.GoComposite which is a new composite, sharing no part with the
 // original.
-func localComposite(composite sqlmodel.GoComposite, packagePath string, depth int) *sqlmodel.GoComposite {
+func localComposite(composite gomodel.GoComposite, packagePath string, depth int) *gomodel.GoComposite {
 	if composite.Key != nil {
 		composite.Key = new(localGoTypeAt(*composite.Key, packagePath, depth))
 	}
@@ -228,7 +322,7 @@ func localComposite(composite sqlmodel.GoComposite, packagePath string, depth in
 		composite.Value = new(localGoTypeAt(*composite.Value, packagePath, depth))
 	}
 	if composite.Fields != nil {
-		fields := make([]sqlmodel.GoField, len(composite.Fields))
+		fields := make([]gomodel.GoField, len(composite.Fields))
 		for index, field := range composite.Fields {
 			field.Type = localGoTypeAt(field.Type, packagePath, depth)
 			fields[index] = field
@@ -236,7 +330,7 @@ func localComposite(composite sqlmodel.GoComposite, packagePath string, depth in
 		composite.Fields = fields
 	}
 	if composite.Arguments != nil {
-		arguments := make([]sqlmodel.GoType, len(composite.Arguments))
+		arguments := make([]gomodel.GoType, len(composite.Arguments))
 		for index, argument := range composite.Arguments {
 			arguments[index] = localGoTypeAt(argument, packagePath, depth)
 		}
@@ -249,22 +343,24 @@ func localComposite(composite sqlmodel.GoComposite, packagePath string, depth in
 // sqlmodel.MaxTypeDepth or beyond, so localGoType stops before reaching the innermost
 // part.
 //
-// Takes goType (*sqlmodel.GoType) which is the type; nil is never too deep.
+// Takes goType (*gomodel.GoType) which identifies the type to check, or is nil for no
+// type.
 //
 // Returns bool which is true when a nested part sits at depth sqlmodel.MaxTypeDepth or
 // deeper.
-func goTypeTooDeep(goType *sqlmodel.GoType) bool {
+func goTypeTooDeep(goType *gomodel.GoType) bool {
 	return goTypeDepthReaches(goType, 0)
 }
 
 // goTypeDepthReaches reports whether a Go type, or a part nested in it, sits at
 // sqlmodel.MaxTypeDepth or deeper.
 //
-// Takes goType (*sqlmodel.GoType) which is the type; nil reaches nothing.
+// Takes goType (*gomodel.GoType) which identifies the type to check, or is nil for no
+// type.
 // Takes depth (int) which is the type's own depth.
 //
 // Returns bool which is true when the type or a nested part sits at or past the limit.
-func goTypeDepthReaches(goType *sqlmodel.GoType, depth int) bool {
+func goTypeDepthReaches(goType *gomodel.GoType, depth int) bool {
 	if goType == nil {
 		return false
 	}
@@ -294,10 +390,10 @@ func goTypeDepthReaches(goType *sqlmodel.GoType, depth int) bool {
 // localiseSlots writes every type slot's Go types without the generated package's import
 // path.
 //
-// Takes slots (*sqlmodel.TypeSlots) which are updated in place.
+// Takes slots (*gomodel.TypeSlots) which are updated in place.
 // Takes packagePath (string) which is the generated package's import path.
-func localiseSlots(slots *sqlmodel.TypeSlots, packagePath string) {
-	for _, slot := range []*sqlmodel.TypeSlot{
+func localiseSlots(slots *gomodel.TypeSlots, packagePath string) {
+	for _, slot := range []*gomodel.TypeSlot{
 		&slots.Decimal, &slots.Money, &slots.BigInt, &slots.JSON, &slots.Interval, &slots.TimeOfDay,
 		&slots.IPAddress, &slots.Enum, &slots.Map, &slots.Struct, &slots.JSONScanInto,
 	} {

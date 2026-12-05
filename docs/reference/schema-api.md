@@ -8,32 +8,38 @@ order: 1085
 
 # Schema API
 
-By default Seagull builds its schema catalogue by replaying the DDL in the migration
-files. The schema area of the `sdk` kit, `seagull.sh/seagull/sdk/schema`, lets the
-generator read it from somewhere else instead, such as a live database: a
-`SchemaSourcePort` replaces migration replay when constructing the catalogue. The package
-names what a source works with beside the port: `SourceError`, with the severities
-`SeverityError` and `SeverityWarning`, for the diagnostics it reports beside the
-catalogue, and `TypeNormaliserPort`, the part of a dialect that turns the database's type
-names into SQL types, which a `dialect.Dialect` satisfies. The catalogue a source returns
-is the `dialect.Catalogue` of [`sdk/dialect`](dialect-api.md), whose model types fill it.
+By default Seagull builds its schema catalogue, its model of the tables, views and types
+that queries are checked against, by replaying the DDL in the migration files. The schema
+area of the `sdk` kit, `seagull.sh/seagull/sdk/schema`, lets the generator read the
+catalogue from somewhere else instead, such as a live database, because a
+`SchemaSourcePort` takes the place of migration replay. Beside the port, the package names
+the other types a source works with. `SourceError`, with the severities `SeverityError` and
+`SeverityWarning`, carries the diagnostics a source reports alongside its catalogue.
+`TypeNormaliserPort` is the part of a dialect that turns the database's type names into SQL
+types, and a `dialect.Dialect` satisfies it. The catalogue a source returns is the
+`dialect.Catalogue` of [`sdk/dialect`](dialect-api.md), built from that package's model
+types.
 
 ## Providers
 
-The built-in sources read a live database through `database/sql`. Each is a provider
-package under `sdk/schema`, imported as `seagull.sh/seagull/sdk/schema/<sub-package>`.
+Seagull ships sources that read declared SQL files and live database connections. Each is
+a provider package under `sdk/schema`, imported as
+`seagull.sh/seagull/sdk/schema/<sub-package>`:
 
 | Sub-package | What it provides | When to use it |
 |---|---|---|
+| `schema_source_files` | `New(filesystem, path, dialect)` accepts an `fs.FS` and replays one SQL file or the immediate `.sql` files of a directory in lexical filename order | A declared SQL schema on any dialect |
 | `schema_source_postgres` | `New(database, typeNormaliser)`, a `schema.SchemaSourcePort` reading `pg_catalog` | A live PostgreSQL, CockroachDB or TimescaleDB database is the schema authority |
-| `schema_source_sqlite` | `New(database, typeNormaliser)`, a `schema.SchemaSourcePort` reading SQLite's `PRAGMA` table-valued functions | A live SQLite database is the schema authority |
+| `schema_source_sqlite` | `New(database, dialect)`, a `schema.SchemaSourcePort` replaying the `CREATE` statements SQLite keeps in `sqlite_master` | A live SQLite database is the schema authority |
 
 Any other schema authority, such as a schema registry or a cached catalogue, implements
-`SchemaSourcePort` itself; [custom sources](../how-to/custom-schema-source.md) builds one.
-
-Source: [`sdk/schema/facade.go`](../../sdk/schema/facade.go).
+`SchemaSourcePort` itself, and [custom sources](../how-to/custom-schema-source.md) builds
+one. The package is declared in [`sdk/schema/facade.go`](../../sdk/schema/facade.go).
 
 ## Source contract
+
+The port's doc comment sets out what a source must do and what the generator does with the
+result:
 
 ```go
 package schema // import "seagull.sh/seagull/sdk/schema"
@@ -68,7 +74,8 @@ type SchemaSourcePort = schema.SchemaSourcePort
     docs/how-to/custom-schema-source.md walks through a complete one.
 ```
 
-The declaration `SchemaSourcePort` aliases, written with the names `sdk/schema` exports:
+`SchemaSourcePort` aliases this declaration, shown here with the names `sdk/schema`
+exports:
 
 ```go
 type SchemaSourcePort interface {
@@ -82,21 +89,17 @@ type SchemaSourcePort interface {
 }
 ```
 
-The method returns a catalogue, schema diagnostics and an operational error. A caller
-supplies the dialect that interprets its SQL types and identifier rules. With a source,
-`Input.Migrations` may be nil; queries still need a file system.
+The method returns a catalogue, schema diagnostics and an operational error, and the
+caller supplies the dialect that interprets the catalogue's SQL types and identifier rules.
+With a source, `Input.Migrations` may be nil, although queries still need a file system.
+The generator passes over nil entries in the catalogue, such as a nil schema, table or
+view.
 
-The source retains ownership of its catalogue. The generator clones it before applying
-custom functions, overrides and runtime-table filtering. A source may cache and share a
-catalogue provided it does not mutate it while a run may be reading it. The generator
-passes over nil entries in the catalogue, such as a nil schema, table or view, and a nil
-catalogue fails the run with an error wrapping `seagull.ErrNoSource`. A source that panics
-fails the run with an error matching `seagull.ErrPanic` instead of crashing the process,
-and its stack is logged once at warning level.
-
-Built-in sources take a caller-owned `*sql.DB` and a type normaliser, normally the same
-dialect passed to `seagull.New`. They do not close that connection. See [live schemas](../how-to/live-schema.md)
-for setup and [custom sources](../how-to/custom-schema-source.md) for an implementation.
+The database sources take a caller-owned `*sql.DB` and the dialect passed to `seagull.New`.
+`schema_source_postgres` uses the dialect as its type normaliser, while
+`schema_source_sqlite` replays the database's DDL with it. Neither closes the connection.
+[Live schemas](../how-to/live-schema.md) sets one up, and
+[custom sources](../how-to/custom-schema-source.md) implements a source from scratch.
 
 ## Exported declarations
 
@@ -121,18 +124,27 @@ type TypeNormaliserPort = dialect.TypeNormaliserPort
 func New(database *sql.DB, typeNormaliser schema.TypeNormaliserPort) schema.SchemaSourcePort
 ```
 
+### schema_source_files
+
+[Package source](../../sdk/schema/schema_source_files) - [Go package reference](https://pkg.go.dev/seagull.sh/seagull/sdk/schema/schema_source_files)
+
+```go
+func New(filesystem fs.FS, path string, engine dialect.Dialect) schema.SchemaSourcePort
+```
+
 ### schema_source_sqlite
 
 [Package source](../../sdk/schema/schema_source_sqlite) - [Go package reference](https://pkg.go.dev/seagull.sh/seagull/sdk/schema/schema_source_sqlite)
 
 ```go
-func New(database *sql.DB, typeNormaliser schema.TypeNormaliserPort) schema.SchemaSourcePort
+func New(database *sql.DB, engine dialect.Dialect) schema.SchemaSourcePort
 ```
 
 ## What introspection reads
 
-Introspection aims to describe the same schema that replaying the migrations builds, and
-the integration suites compare the two for every migration they run.
+Introspection, reading the schema from a running database, aims to describe the same
+schema that replaying the migrations builds, so the two database sources read only the
+objects replay would create.
 
 `schema_source_postgres` reads `pg_catalog`. It leaves out the system schemas, TimescaleDB's
 internal schemas, and every schema or relation an extension created, so hypertable chunks
@@ -140,72 +152,76 @@ and extension tables never appear. Foreign tables read as tables, materialised v
 views, and standalone composite types as composite types. Array columns read as their
 element type with their dimensions, enum columns carry their enum, and a domain reads as
 the type it is declared over, with its `NOT NULL`. A chain of domains declared over
-domains is followed 16 deep; a column whose chain goes deeper takes the type reached
+domains is followed 16 deep, and a column whose chain goes deeper takes the type reached
 there and gets a [Q054](diagnostics.md#q054) warning naming the column and the domain
 where reading stopped. Each catalogue query runs once for every schema together, so the
 number of round trips does not grow with the number of schemas.
 
-`schema_source_sqlite` reads `pragma_table_list`, `sqlite_master` and the `PRAGMA
-table_xinfo` and `PRAGMA index_list` table-valued functions, in four queries however many
-tables the database holds. A declared type's modifiers, such as the length of
-`VARCHAR(100)` or the precision and scale of `DECIMAL(10, 2)`, reach the type normaliser
-as replaying the `CREATE TABLE` passes them. Only a single-column `INTEGER PRIMARY KEY`,
-the rowid alias, reads as a 64-bit integer with a default. SQLite reports a view's columns
-only with their declared types and never says which can hold NULL, so a view's columns
-read as nullable with those types, and each view in the catalogue carries its definition,
-the `SELECT` of its `CREATE VIEW` statement.
+On PostgreSQL and TimescaleDB, declared ranges and multiranges carry their qualified
+companion names, even when the two types belong to different schemas. Each member and
+its array retain their own comments. For an enum, `Array` records an exceptional array
+name or a comment on the array. Stored table and view row types keep their qualified
+names, so analysis can look up a projected field on the relation that defines it.
 
-A `WITHOUT ROWID` table sets `dialect.Table.IsWithoutRowID`, and a virtual table sets
-`IsVirtual` and carries its module, such as `fts5`, in `VirtualModuleName`. The shadow
-tables an FTS5 or R*Tree table keeps its data in are left out, as replay leaves them out.
-Columns SQLite hides from `SELECT *`, such as an FTS5 table's `rank` and the column named
-after the table, are marked `Hidden`, so a `SELECT *` row type leaves them out. An FTS5
-table declares its columns without types, so they read as replay types them: `text` for
-each declared column and the column named after the table, and `real` for `rank`, which
-reads as a generated column.
+`schema_source_sqlite` reads the `CREATE` statements SQLite keeps in `sqlite_master` for
+the main schema's tables, virtual tables, indexes and views, and replays them as the
+migrations that made them are replayed. The catalogue is therefore the one replay builds
+for the same DDL. For example, a `STRICT` table's `INT` columns read as 64-bit integers, a
+unique constraint reads as a constraint rather than as the index SQLite makes for it, and
+a view's columns are typed from its query. SQLite's own `sqlite_` objects and the shadow tables an FTS5 or R*Tree
+table keeps its data in are left out, as replay leaves them out, and so are triggers,
+which change no row type. No object of the catalogue carries a migration origin.
+
+When the generator reads this source, it replays the statements itself with the custom
+functions and column overrides in place, just as it replays migrations. A statement the dialect
+cannot read is reported as a diagnostic on the `sqlite_master` script, as a migration's
+would be.
 
 ## What the generator does with a source's catalogue
 
-The generator prepares its copy by adding custom functions and column overrides,
-filtering runtime tables and analysing available view definitions. It also files the
-copy's tables and functions under the dialect's keys for their names, so a source that
-keys `Schema.Functions` by a lower-cased name still resolves; a source building a
-catalogue by hand should key them with `Catalogue.Key(name)`.
+The generator never analyses queries against the source's catalogue directly. Instead it
+prepares a copy, adding custom functions and column overrides, filtering out runtime tables
+and analysing the view definitions it has. It also files the copy's tables and functions
+under the dialect's keys for their names, so a source that keys `Schema.Functions` by a
+lower-cased name still resolves. A source that builds a catalogue by hand should key them
+with `Catalogue.Key(name)`.
 
 ### Runtime tables
 
-History, seed and lock tables are excluded by name in every schema, without regard to
-case. The default names are `sgl_migrations`, `sgl_seeds`, `sgl_migration_lock` and
+The tables Seagull's own migrator and seeder keep are left out of the catalogue, so no
+query is typed against them. History, seed and lock tables are excluded by name in every
+schema, without regard to case. The default names are `sgl_migrations`, `sgl_seeds`, `sgl_migration_lock` and
 `sgl_seed_lock`. For a custom namespace or history table, pass the backend's `Names`
 values to `WithRuntimeTables`. The CLI uses the names selected by its `migrate` section.
 
 ### Views
 
-View definitions are analysed after overrides, so a projection of an unchanged table
-column carries its override. Analysis can supply more precise types and nullability
-than the database's introspection metadata. Views over views are revisited until stable,
-for at most one round more than there are views; views that still change each other then
-keep what they have, with a [Q071](diagnostics.md#q071) warning.
+The generator analyses view definitions because analysis can supply more precise types
+and nullability than a database's introspection metadata. Definitions are analysed after
+overrides, so a projection of an unchanged table column carries its override. Views over
+views are revisited until they settle, for at most one round more than there are views,
+and views that still change each other after that keep what they have, with a
+[Q071](diagnostics.md#q071) warning.
 
-When a definition cannot be analysed successfully or yields a different column count,
-the view keeps the source's columns. Where analysis has no better type information,
-the source's declaration remains the fallback. A definition whose parsing or analysis
-panics in the dialect is reported as a [Q070](diagnostics.md#q070) error, and one whose
-analysis the dialect leaves with a gap as [Q030](diagnostics.md#q030); either way the
-view keeps the source's columns.
+When a definition cannot be analysed or yields a different number of columns, the view
+keeps the source's columns, and where analysis has no better type information the
+source's declaration remains the fallback. A definition whose parsing or analysis panics
+in the dialect is reported as a [Q070](diagnostics.md#q070) error, and one whose analysis
+the dialect leaves with a gap as [Q030](diagnostics.md#q030). In both cases the view keeps
+the source's columns.
 
 ### Partitions
 
-A partition is a table a query can read, as it is in the database: it holds its parent's
-columns, primary key and constraints, and the catalogue records which table it
-partitions (`dialect.Table.PartitionOf`). Generated code models only the parent, since
-a model per partition would repeat it, so a query reading a partition gets a row type of
-its own.
+A partition is a table a query can read, as it is in the database. It holds its parent's
+columns, primary key and constraints, and the catalogue records which table it partitions
+(`dialect.Table.PartitionOf`). Generated code models only the parent, because a model per
+partition would repeat it, so a query reading a partition gets a row type of its own.
 
-Replay and PostgreSQL introspection preserve this relationship. Parent column changes
-and column overrides reach descendants; a partition-local change stays local. Detaching
-a partition preserves its current schema but makes it an independent table. Dropping a
-partitioned table also drops its descendants.
+Replay and PostgreSQL introspection both preserve the link between a partition and its
+parent. Changes to the parent's columns and column overrides reach every descendant, while
+a change made on one partition stays local to it. Detaching a partition keeps its current
+schema but makes it an independent table, and dropping a partitioned table also drops its
+descendants.
 
 The CockroachDB dialect rejects `PARTITION OF`, `ATTACH PARTITION` and `DETACH PARTITION`
 as CockroachDB does, since it partitions a table with the `PARTITION BY` clause of the

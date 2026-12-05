@@ -59,17 +59,32 @@ func TestBuiltinFunctionSpecNamesOnlyKnownTypes(t *testing.T) {
 	require.Empty(t, unknown)
 }
 
-func TestBuiltinFunctionCatalogueKeepsEverySignature(t *testing.T) {
+func TestBuiltinFunctionCatalogueKeepsEverySignatureOfTheRelease(t *testing.T) {
 	t.Parallel()
 
-	functions := New().BuiltinFunctions().Functions
-	signatures := 0
-	for _, overloads := range functions {
-		signatures += len(overloads)
+	testCases := []struct {
+		name       string
+		version    string
+		functions  int
+		signatures int
+	}{
+		{name: "MySQL 9.7 by default, without MD5, SHA and SHA1", version: "", functions: 253, signatures: 276},
+		{name: "MySQL 8.4 with them", version: "8.4", functions: 256, signatures: 279},
 	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
 
-	require.Len(t, functions, 256)
-	require.Equal(t, 279, signatures)
+			functions := New(Options.WithServerVersion(testCase.version)).BuiltinFunctions().Functions
+			signatures := 0
+			for _, overloads := range functions {
+				signatures += len(overloads)
+			}
+
+			require.Len(t, functions, testCase.functions)
+			require.Equal(t, testCase.signatures, signatures)
+		})
+	}
 }
 
 func TestEveryFunctionWrittenWithoutParenthesesIsABuiltin(t *testing.T) {

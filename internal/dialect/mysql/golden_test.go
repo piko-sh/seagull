@@ -30,5 +30,7 @@ import (
 var updateGoldenFiles = flag.Bool("update", false, "Update golden files")
 
 func TestGoldens(t *testing.T) {
-	dialecttest.RunGolden(t, func() dialect.DialectPort { return mysql.New() }, "testdata", dialecttest.WithUpdate(*updateGoldenFiles))
+	dialecttest.RunGolden(t, func(serverVersion string) dialect.DialectPort {
+		return mysql.New(mysql.Options.WithServerVersion(serverVersion))
+	}, "testdata", dialecttest.WithUpdate(*updateGoldenFiles))
 }

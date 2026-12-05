@@ -298,7 +298,7 @@ directives:
 databases:
   - name: app
     dialect: mysql
-    dialect_options: { max_parse_depth: 64, returning: true }
+    dialect_options: { max_parse_depth: 64, returning: true, server_version: 8.4 }
     migrations: sql/migrations
     queries: sql/queries
     seeds: sql/seeds
@@ -330,6 +330,7 @@ databases:
 	require.True(t, config.Directives.RequireCanonical)
 	require.Equal(t, 64, database.DialectOptions.MaxParseDepth)
 	require.True(t, *database.DialectOptions.Returning)
+	require.Equal(t, "8.4", database.DialectOptions.ServerVersion, "an unquoted release reads as it is written")
 	require.Equal(t, "string", database.Go.Types.Decimal)
 	require.Equal(t, "string", database.Go.Types.Enum)
 	require.Len(t, database.Go.Types.Overrides, 3)

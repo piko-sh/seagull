@@ -1,4 +1,4 @@
 {
-  "description": "EXPLAIN PLAN SELECT 1 returns a textual query plan. The runner bypasses the generated query API (the generator does not project EXPLAIN columns) and drives the statement directly through the sql.DB connection. Verifies the response is non-empty and contains the canonical Expression node label.",
+  "description": "EXPLAIN PLAN SELECT 1 returns a textual query plan. The runner bypasses the generated query API (the generator does not project EXPLAIN columns) and drives the statement directly through the sql.DB connection. Verifies the response is non-empty and names the step that reads the source. ClickHouse 26.8 dropped the Expression step from this plan, so the check looks for ReadFrom, which every version prints.",
   "skip": false
 }

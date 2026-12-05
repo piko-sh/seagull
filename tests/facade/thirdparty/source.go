@@ -40,8 +40,8 @@ const (
 	firstNumber = 2
 )
 
-// source collects one generated Go file: its declarations as text, and the imports they
-// use.
+// source collects one generated Go file, holding its declarations as text, and the
+// imports they use.
 type source struct {
 	// planned maps each import path the naming plan holds to its qualifier.
 	planned map[string]string
@@ -80,9 +80,9 @@ func (file *source) write(texts ...string) {
 	}
 }
 
-// typeOf writes a Go type, importing the packages it names: the pointer and slice
-// prefixes of its name, then its map, struct or generic instance, its qualified name, or
-// its name as it is.
+// typeOf writes a Go type, importing the packages it names. It writes the pointer and
+// slice prefixes of its name, then its map, struct or generic instance, its qualified
+// name, or its name as it is.
 //
 // Takes goType (emit.GoType) which is the type.
 //
@@ -105,7 +105,7 @@ func (file *source) typeOf(goType emit.GoType) string {
 
 // compositeOf writes the map, generic instance or struct a composite Go type describes.
 //
-// Takes goType (emit.GoType) which is the type; its Composite is set.
+// Takes goType (emit.GoType) which is the type. Its Composite is set.
 //
 // Returns string which is the type's Go source, without its name's prefixes.
 func (file *source) compositeOf(goType emit.GoType) string {
@@ -145,9 +145,9 @@ func (file *source) qualified(importPath, name string) string {
 	return file.qualifier(importPath) + "." + name
 }
 
-// qualifier imports a package and returns the qualifier the file refers to it by: the one
-// the naming plan gives it, or, for a package the plan does not hold, the name its path
-// implies, numbered past every qualifier the plan holds and the file uses.
+// qualifier imports a package and returns the qualifier the file refers to it by, which
+// is the one the naming plan gives it, or, for a package the plan does not hold, the name
+// its path implies, numbered past every qualifier the plan holds and the file uses.
 //
 // Takes importPath (string) which is the package's import path.
 //
@@ -182,8 +182,9 @@ func (file *source) freeQualifier(importPath string) string {
 	return candidate
 }
 
-// declaration writes the file's import declaration: every package it refers to, sorted by
-// path, each with an alias where its qualifier is not the name its path implies.
+// declaration writes the file's import declaration, listing every package it refers to,
+// sorted by path, each with an alias where its qualifier is not the name its path
+// implies.
 //
 // Returns string which is the declaration, or empty when the file imports nothing.
 func (file *source) declaration() string {
@@ -203,8 +204,8 @@ func (file *source) declaration() string {
 	return builder.String()
 }
 
-// generated returns the file: the style's header, the package clause, the imports and the
-// declarations, formatted as gofmt would.
+// generated returns the file, made of the style's header, the package clause, the imports
+// and the declarations, formatted as gofmt would.
 //
 // Takes name (string) which is the file's name.
 // Takes request (*emit.Request) which holds the style and the package name.
@@ -220,9 +221,9 @@ func (file *source) generated(name string, request *emit.Request) (emit.Generate
 	return emit.GeneratedFile{Name: name, Content: formatted}, nil
 }
 
-// impliedName returns the package name an import path implies, as goimports assumes it:
-// the last element, or the one before a version suffix such as v2, without a go- prefix
-// and cut at the first character an identifier cannot hold.
+// impliedName returns the package name an import path implies, as goimports assumes it,
+// which is the last element, or the one before a version suffix such as v2, without a go-
+// prefix and cut at the first character an identifier cannot hold.
 //
 // Takes importPath (string) which is the import path.
 //

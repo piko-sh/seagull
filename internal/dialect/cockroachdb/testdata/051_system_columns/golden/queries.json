@@ -1,0 +1,213 @@
+[
+  {
+    "Command": "many",
+    "Filename": "system_columns.sql",
+    "Line": 1,
+    "Name": "TableOID",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "sc",
+            "Schema": "public"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int8",
+          "Width": 64
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "sc",
+        "SourceTable": "sc"
+      },
+      {
+        "Name": "tableoid",
+        "SQLType": {
+          "Category": "unknown"
+        },
+        "SourceColumn": "tableoid",
+        "SourceQualifier": "sc",
+        "SourceTable": "sc"
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: TableOID, command: many)\nSELECT id, tableoid FROM sc;",
+    "Template": "SELECT ⟨c0:id⟩, ⟨c1:tableoid⟩ FROM sc;"
+  },
+  {
+    "Command": "many",
+    "Filename": "system_columns.sql",
+    "Line": 4,
+    "Name": "Xmin",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "sc",
+            "Schema": "public"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int8",
+          "Width": 64
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "sc",
+        "SourceTable": "sc"
+      },
+      {
+        "Name": "xmin",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "unknown"
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: Xmin, command: many)\nSELECT id, xmin FROM sc;",
+    "Template": "SELECT ⟨c0:id⟩, ⟨c1:xmin⟩ FROM sc;"
+  },
+  {
+    "Command": "many",
+    "Filename": "system_columns.sql",
+    "Line": 7,
+    "Name": "Cmin",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "sc",
+            "Schema": "public"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int8",
+          "Width": 64
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "sc",
+        "SourceTable": "sc"
+      },
+      {
+        "Name": "cmin",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "unknown"
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: Cmin, command: many)\nSELECT id, cmin FROM sc;",
+    "Template": "SELECT ⟨c0:id⟩, ⟨c1:cmin⟩ FROM sc;"
+  },
+  {
+    "Command": "many",
+    "Filename": "system_columns.sql",
+    "Line": 10,
+    "Name": "Xmax",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "sc",
+            "Schema": "public"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int8",
+          "Width": 64
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "sc",
+        "SourceTable": "sc"
+      },
+      {
+        "Name": "xmax",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "unknown"
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: Xmax, command: many)\nSELECT id, xmax FROM sc;",
+    "Template": "SELECT ⟨c0:id⟩, ⟨c1:xmax⟩ FROM sc;"
+  },
+  {
+    "Command": "many",
+    "Filename": "system_columns.sql",
+    "Line": 13,
+    "Name": "Cmax",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "sc",
+            "Schema": "public"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int8",
+          "Width": 64
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "sc",
+        "SourceTable": "sc"
+      },
+      {
+        "Name": "cmax",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "unknown"
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: Cmax, command: many)\nSELECT id, cmax FROM sc;",
+    "Template": "SELECT ⟨c0:id⟩, ⟨c1:cmax⟩ FROM sc;"
+  },
+  {
+    "Command": "many",
+    "Filename": "system_columns.sql",
+    "Line": 16,
+    "Name": "Ctid",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "sc",
+            "Schema": "public"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int8",
+          "Width": 64
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "sc",
+        "SourceTable": "sc"
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: Ctid, command: many)\nSELECT id FROM sc WHERE ctid IS NOT NULL;",
+    "Template": "SELECT ⟨c0:id⟩ FROM sc WHERE ctid IS NOT NULL;"
+  }
+]

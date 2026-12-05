@@ -28,13 +28,6 @@ import (
 	"case_runner/db"
 )
 
-const plants = `CREATE TABLE plants (id INTEGER PRIMARY KEY, name TEXT NOT NULL);
-CREATE VIEW plant_list AS SELECT * FROM plants;
-CREATE VIEW plant_names AS SELECT plants.* FROM plants;
-CREATE VIEW plant_stack AS SELECT * FROM plant_list;`
-
-const heights = `ALTER TABLE plants ADD COLUMN height REAL;`
-
 type results map[string]any
 
 func (r results) record(name string, read func() (any, error)) {
@@ -56,7 +49,7 @@ func main() {
 	conn.SetMaxOpenConns(1)
 
 	ctx := context.Background()
-	for _, migration := range []string{plants, heights} {
+	for _, migration := range caseMigrations {
 		if _, err := conn.ExecContext(ctx, migration); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)

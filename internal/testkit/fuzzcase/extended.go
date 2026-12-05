@@ -22,15 +22,14 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+
+	"seagull.sh/seagull/internal/testkit/engineprofile"
 )
 
-// extendedVersion adds independently numbered row-shaping and write families.
-const extendedVersion = 3
+// extendedShapeStart is the first row-shaping and bulk write family.
+const extendedShapeStart = baseShapeCount
 
-// extendedShapeStart separates the original and extended operation identifiers.
-const extendedShapeStart = 24
-
-// extendedShapeCount fixes the number of version three operations.
+// extendedShapeCount is the number of row-shaping and bulk write families.
 const extendedShapeCount = 4
 
 // extendedWidthByte selects expansion size, bulk width and branch pagination.
@@ -56,7 +55,7 @@ const (
 // extendedInsertID keeps inserted keys outside the fixture row range.
 const extendedInsertID = 99
 
-// extendedFeatures names permanently assigned version three operations.
+// extendedFeatures names the row-shaping and bulk write families in shape order.
 var extendedFeatures = [...]string{"variable-set-returning", "compound-branch-clauses", "bulk-insert", "locking"}
 
 // extendedBody renders one extended family with independent parameter expressions.
@@ -92,7 +91,7 @@ func (m Model) extendedBody(parameter func(int) string) (string, int, bool) {
 // Returns string which is a supported set-returning projection expression.
 func (m Model) expansionExpression() string {
 	width := int(m.at(extendedWidthByte) % extendedMaximumWidth)
-	if m.Engine != engineClickHouse && m.Engine != engineDuckDB {
+	if m.Engine != engineprofile.ClickHouse && m.Engine != engineprofile.DuckDB {
 		return fmt.Sprintf("generate_series(0, %d)", width-1)
 	}
 	values := make([]string, 0, width)
@@ -100,7 +99,7 @@ func (m Model) expansionExpression() string {
 		values = append(values, strconv.Itoa(value))
 	}
 	array := "[" + strings.Join(values, columnSeparator) + "]"
-	if m.Engine == engineClickHouse {
+	if m.Engine == engineprofile.ClickHouse {
 		return "arrayJoin(CAST(" + array + " AS Array(Int64)))"
 	}
 	return "unnest(CAST(" + array + " AS BIGINT[]))"
@@ -113,13 +112,13 @@ func (m Model) expansionExpression() string {
 // Returns [][]byte which includes empty and populated tables.
 func extendedSeeds(engine string) [][]byte {
 	var seeds [][]byte
-	for shape := range extendedShapeCount {
-		if !supportsShape(engine, extendedShapeStart+shape) {
+	for shape := extendedShapeStart; shape < extendedShapeStart+extendedShapeCount; shape++ {
+		if !supportsShape(engine, shape) {
 			continue
 		}
 		for _, rows := range []byte{0, maxRows} {
 			for width := range extendedMaximumWidth {
-				seeds = append(seeds, []byte{extendedVersion, byte(shape), 1, rows, seedLower, seedUpper, 1, 1, byte(width)})
+				seeds = append(seeds, []byte{Version, byte(shape), 1, rows, seedLower, seedUpper, 1, 1, byte(width)})
 			}
 		}
 	}

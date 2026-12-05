@@ -37,8 +37,111 @@
       }
     ],
     "ReadOnly": true,
+    "RowShape": {
+      "ItemsShapeRows": true
+    },
     "SQL": "-- sgl.query(name: BookCount, command: one)\nSELECT count() AS total, (SELECT count() FROM authors) AS authors, groupArray(id) AS ids FROM books;",
     "Template": "SELECT ⟨c0 aliased:count()⟩ AS total, ⟨c1 aliased:(SELECT count() FROM authors)⟩ AS authors, ⟨c2 aliased:groupArray(id)⟩ AS ids FROM books;"
+  },
+  {
+    "Command": "one",
+    "Filename": "aggregates.sql",
+    "Line": 4,
+    "Name": "CountPagination",
+    "OutputColumns": [
+      {
+        "Name": "kept",
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "UInt64",
+          "Unsigned": true,
+          "Width": 64
+        }
+      },
+      {
+        "Name": "empty_limit",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "UInt64",
+          "Unsigned": true,
+          "Width": 64
+        }
+      },
+      {
+        "Name": "skipped",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "UInt64",
+          "Unsigned": true,
+          "Width": 64
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: CountPagination, command: one)\nSELECT (SELECT count() FROM books WHERE id \u003c 0 LIMIT 1) AS kept,\n       (SELECT count() FROM books LIMIT 0) AS empty_limit,\n       (SELECT count() FROM books LIMIT 1 OFFSET 1) AS skipped;",
+    "Template": "SELECT ⟨c0 aliased:(SELECT count() FROM books WHERE id \u003c 0 LIMIT 1)⟩ AS kept,\\n       ⟨c1 aliased:(SELECT count() FROM books LIMIT 0)⟩ AS empty_limit,\\n       ⟨c2 aliased:(SELECT count() FROM books LIMIT 1 OFFSET 1)⟩ AS skipped;"
+  },
+  {
+    "Command": "many",
+    "Filename": "aggregates.sql",
+    "Line": 9,
+    "Name": "AggregateFrames",
+    "OutputColumns": [
+      {
+        "Name": "least_id",
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "Int32",
+          "Width": 32
+        }
+      },
+      {
+        "Name": "previous_id",
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "Int32",
+          "Width": 32
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "RowShape": {
+      "ItemsShapeRows": true
+    },
+    "SQL": "-- sgl.query(name: AggregateFrames, command: many)\nSELECT min(id) OVER (ORDER BY id ROWS BETWEEN 1 PRECEDING AND CURRENT ROW) AS least_id,\n       max(id) OVER (ORDER BY id ROWS BETWEEN 1 PRECEDING AND 1 PRECEDING) AS previous_id FROM books;",
+    "Template": "SELECT ⟨c0 aliased:min(id) OVER (ORDER BY id ROWS BETWEEN 1 PRECEDING AND CURRENT ROW)⟩ AS least_id,\\n       ⟨c1 aliased:max(id) OVER (ORDER BY id ROWS BETWEEN 1 PRECEDING AND 1 PRECEDING)⟩ AS previous_id FROM books;"
+  },
+  {
+    "Command": "one",
+    "Filename": "aggregates.sql",
+    "Line": 13,
+    "Name": "CommaPagination",
+    "OutputColumns": [
+      {
+        "Name": "kept",
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "UInt64",
+          "Unsigned": true,
+          "Width": 64
+        }
+      },
+      {
+        "Name": "skipped",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "UInt64",
+          "Unsigned": true,
+          "Width": 64
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: CommaPagination, command: one)\nSELECT (SELECT count() LIMIT 0, 1) AS kept, (SELECT count() LIMIT 1, 1) AS skipped;",
+    "Template": "SELECT ⟨c0 aliased:(SELECT count() LIMIT 0, 1)⟩ AS kept, ⟨c1 aliased:(SELECT count() LIMIT 1, 1)⟩ AS skipped;"
   },
   {
     "Command": "many",
@@ -48,6 +151,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "books",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "Int32",

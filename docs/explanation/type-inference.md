@@ -27,10 +27,10 @@ LEFT JOIN authors a ON a.id = b.author_id;
 
 Even if `authors.name` is `NOT NULL`, the join can find no author. The query's name field
 therefore needs to represent NULL, usually as `Null[string]`, while the table model keeps a
-plain `string`. CTEs and derived tables carry the same distinction: their projections
-are resolved in the scope where they are used.
+plain `string`. CTEs and derived tables carry the same distinction, because their
+projections are resolved in the scope where they are used.
 
-Expressions can introduce NULL too. A scalar subquery may find no row; most aggregates
+Expressions can introduce NULL too. A scalar subquery may find no row, and most aggregates
 over no rows and a `CASE` without `ELSE` are nullable. Ordinary comparisons follow SQL's
 three-valued logic, so comparing a nullable value can produce NULL. `IS NULL` always
 produces a non-null test, and `COALESCE` can give a non-null alternative. These rules
@@ -50,8 +50,8 @@ that must hold when the query executes.
 A direct column projection retains its catalogue identity and its overrides. Computing
 `lower(status)` produces a new expression instead, so its type is inferred from the
 function rather than the `status` column's Go override. CTEs and derived tables can lose
-that identity too. This is why [override scope](../reference/type-mapping.md#where-each-override-applies)
-matters alongside precedence.
+that identity too, so [override scope](../reference/type-mapping.md#where-each-override-applies)
+matters as much as precedence.
 
 [Schema inspection](../how-to/inspect-schema.md) exposes the inferred types before you
 choose an override. [Analysis guarantees](analysis-guarantees.md) explains the limits of

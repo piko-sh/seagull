@@ -28,6 +28,22 @@ type JSON struct {
 	valuesByPath map[string]any
 }
 
+// ValuesByPath returns the decoded document's path values.
+//
+// Returns map[string]any which maps decoded paths to their values.
+func (document *JSON) ValuesByPath() map[string]any { return document.valuesByPath }
+
+// Variant holds one dynamically typed value.
+type Variant struct {
+	// value holds the decoded variant.
+	value any
+}
+
+// Any returns the dynamic value.
+//
+// Returns any which holds the wrapped driver value.
+func (v Variant) Any() any { return v.value }
+
 // MarshalJSON writes the document's values as one object.
 //
 // Returns []byte which is the object.

@@ -20,15 +20,16 @@ package migrate_backend_timescaledb
 
 import (
 	"seagull.sh/seagull/internal/migrate/sqlexec"
+	"seagull.sh/seagull/internal/migrate/sqlexec/providers/timescaledb"
 	"seagull.sh/seagull/sdk/migrate"
 )
 
-// New returns the backend for TimescaleDB: PostgreSQL's, reading migrations with
-// TimescaleDB's lexical rules, so that a migration which creates a continuous aggregate
-// with data or calls refresh_continuous_aggregate runs outside a transaction, as
-// TimescaleDB requires.
+// New returns the backend for TimescaleDB. It is PostgreSQL's backend reading migrations
+// with TimescaleDB's lexical rules, so that a migration which creates a continuous
+// aggregate with data or calls refresh_continuous_aggregate runs outside a transaction,
+// as TimescaleDB requires.
 //
-// Use it in place of migrate_backend_postgres.New for a TimescaleDB database; with no
+// Use it in place of migrate_backend_postgres.New for a TimescaleDB database. With no
 // continuous-aggregate statements the two behave alike.
 //
 // Takes options (...migrate.BackendOption) which set the namespace, history table and
@@ -37,5 +38,5 @@ import (
 // Returns migrate.Backend which is ready for [migrate.NewMigrator], [migrate.NewSeeder]
 // or [migrate.NewExecutor].
 func New(options ...migrate.BackendOption) migrate.Backend {
-	return sqlexec.TimescaleDB(options...)
+	return sqlexec.Builtin(timescaledb.Spec, options...)
 }

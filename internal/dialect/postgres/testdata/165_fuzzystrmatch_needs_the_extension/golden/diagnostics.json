@@ -1,0 +1,34 @@
+[
+  {
+    "Code": "Q005",
+    "Column": 12,
+    "EndColumn": 23,
+    "EndLine": 2,
+    "Filename": "people2.sql",
+    "Line": 2,
+    "Message": "unknown function \"levenshtein\"",
+    "Origin": "query",
+    "Severity": "warning",
+    "Subject": {
+      "Kind": "function",
+      "Name": "levenshtein",
+      "Reason": "unknown"
+    }
+  },
+  {
+    "Code": "Q005",
+    "Column": 55,
+    "EndColumn": 62,
+    "EndLine": 2,
+    "Filename": "people2.sql",
+    "Line": 2,
+    "Message": "unknown function \"soundex\"",
+    "Origin": "query",
+    "Severity": "warning",
+    "Subject": {
+      "Kind": "function",
+      "Name": "soundex",
+      "Reason": "unknown"
+    }
+  }
+]

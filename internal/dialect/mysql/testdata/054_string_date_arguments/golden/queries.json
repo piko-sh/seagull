@@ -7,6 +7,12 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "bookings"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "bigint",
@@ -61,14 +67,16 @@
       },
       {
         "Name": "following_date",
+        "Nullable": true,
         "SQLType": {
           "Category": "temporal",
-          "EngineName": "datetime",
-          "Temporal": "timestamp"
+          "EngineName": "date",
+          "Temporal": "date"
         }
       },
       {
         "Name": "later_opening",
+        "Nullable": true,
         "SQLType": {
           "Category": "temporal",
           "EngineName": "time",
@@ -200,6 +208,12 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "bookings"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "bigint",

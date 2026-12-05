@@ -7,6 +7,13 @@
     "OutputColumns": [
       {
         "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "tickets",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "UInt64",
@@ -19,6 +26,13 @@
       },
       {
         "Name": "status",
+        "Origin": {
+          "Column": "status",
+          "Table": {
+            "Name": "tickets",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "enum",
           "EngineName": "Enum8",
@@ -34,6 +48,13 @@
       },
       {
         "Name": "priority",
+        "Origin": {
+          "Column": "priority",
+          "Table": {
+            "Name": "tickets",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "enum",
           "EngineName": "Enum16",
@@ -54,6 +75,13 @@
         "Kind": "none",
         "Name": "tid",
         "Number": 1,
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "tickets",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "UInt64",

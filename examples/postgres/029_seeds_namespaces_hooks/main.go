@@ -22,7 +22,7 @@
 // files.
 //
 // Run it with `go run . -dsn postgres://user:password@localhost:5432/example`, or set
-// DATABASE_URL instead of passing -dsn. Give it an empty database of its own; a second
+// DATABASE_URL instead of passing -dsn. Give it an empty database of its own. A second
 // run against the same database applies no migrations and no seeds.
 package main
 

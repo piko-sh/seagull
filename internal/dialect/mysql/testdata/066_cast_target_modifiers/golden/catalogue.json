@@ -22,11 +22,18 @@
               }
             },
             {
-              "GeneratedKind": "none",
-              "GoTypeOverride": {
-                "Name": "Decimal",
-                "Package": "github.com/shopspring/decimal"
+              "Declaration": {
+                "Filename": "001_schema.up.sql",
+                "Span": {
+                  "Column": 39,
+                  "EndColumn": 78,
+                  "EndLine": 1,
+                  "Line": 1
+                },
+                "Target": "prices.amount",
+                "Text": "github.com/shopspring/decimal.Decimal"
               },
+              "GeneratedKind": "none",
               "Name": "amount",
               "Origin": {
                 "Filename": "001_schema.up.sql"
@@ -88,5 +95,18 @@
   },
   "SearchPath": [
     ""
+  ],
+  "TypeDeclarations": [
+    {
+      "Filename": "001_schema.up.sql",
+      "Span": {
+        "Column": 39,
+        "EndColumn": 78,
+        "EndLine": 1,
+        "Line": 1
+      },
+      "Target": "prices.amount",
+      "Text": "github.com/shopspring/decimal.Decimal"
+    }
   ]
 }

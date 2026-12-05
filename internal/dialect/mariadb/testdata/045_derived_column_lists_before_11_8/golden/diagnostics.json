@@ -1,0 +1,13 @@
+[
+  {
+    "Code": "Q010",
+    "Column": 48,
+    "EndColumn": 49,
+    "EndLine": 5,
+    "Filename": "derived_lists.sql",
+    "Line": 5,
+    "Message": "failed to analyse query \"FullDerived\": syntax error near \"(\": this engine takes no column list after a derived table's alias; alias the columns in the derived table's select list",
+    "Origin": "query",
+    "Severity": "error"
+  }
+]

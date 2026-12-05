@@ -25,20 +25,10 @@ import (
 	"fmt"
 	"os"
 
-	_ "github.com/duckdb/duckdb-go/v2"
+	"github.com/duckdb/duckdb-go/v2"
 
 	"case_runner/db"
 )
-
-const schema = `CREATE TABLE shipments (
-    id INTEGER PRIMARY KEY,
-    ordered_at TIMESTAMP NOT NULL,
-    shipped_at TIMESTAMP,
-    ordered_on DATE NOT NULL,
-    due_on DATE NOT NULL,
-    handling INTERVAL NOT NULL
-);
-`
 
 const seed = `INSERT INTO shipments VALUES (1, TIMESTAMP '2024-01-01 10:00:00', TIMESTAMP '2024-01-03 12:30:00', DATE '2024-01-01', DATE '2024-01-11', INTERVAL '2 days 3 hours'), (2, TIMESTAMP '2024-02-28 23:00:00', NULL, DATE '2024-02-28', DATE '2024-03-01', INTERVAL 45 MINUTE)`
 
@@ -63,7 +53,7 @@ func main() {
 	conn.SetMaxOpenConns(1)
 
 	ctx := context.Background()
-	for _, statement := range []string{schema, seed} {
+	for _, statement := range append(caseMigrations, seed) {
 		if _, err := conn.ExecContext(ctx, statement); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
@@ -72,6 +62,7 @@ func main() {
 
 	queries := db.New(conn)
 	output := results{}
+	output.record("bound_arithmetic", func() (any, error) { return boundArithmetic(ctx, conn) })
 	output.record("shipping_times", func() (any, error) { return queries.ShippingTimes(ctx) })
 	output.record("days_to_due", func() (any, error) { return queries.DaysToDue(ctx) })
 	output.record("deadlines", func() (any, error) { return queries.Deadlines(ctx) })
@@ -82,4 +73,38 @@ func main() {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
+}
+
+func boundArithmetic(ctx context.Context, conn *sql.DB) (any, error) {
+	prepared, err := db.Prepare(ctx, conn)
+	if err != nil {
+		return nil, err
+	}
+	defer prepared.Close()
+	var arithmetic []any
+	for _, current := range []*db.Queries{db.New(conn), db.New(prepared)} {
+		for _, value := range []any{int32(2), float64(2.5)} {
+			sum, err := current.AddBoundNumber(ctx, value)
+			if err != nil {
+				return nil, err
+			}
+			quotient, err := current.DivideByBoundNumber(ctx, value)
+			if err != nil {
+				return nil, err
+			}
+			arithmetic = append(arithmetic, sum.Value, quotient.Value)
+		}
+		for _, value := range []any{float64(2), duckdb.Interval{Days: 2}} {
+			product, err := current.ScaleBoundSum(ctx, value)
+			if err != nil {
+				return nil, err
+			}
+			quotient, err := current.DivideBoundValue(ctx, value)
+			if err != nil {
+				return nil, err
+			}
+			arithmetic = append(arithmetic, product.Value, quotient.Value)
+		}
+	}
+	return arithmetic, nil
 }

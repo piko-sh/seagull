@@ -70,14 +70,18 @@ func (queries *Queries) SummariseReadings(ctx context.Context) ([]SummariseReadi
 	defer rows.Close()
 	var results []SummariseReadingsRow
 	if rows.Next() {
-		var row SummariseReadingsRow
-		scanArgs := []any{&row.Station, &row.Readings, &row.Noted}
+		scanned := &struct {
+			row     SummariseReadingsRow
+			targets [3]any
+		}{}
+		row := &scanned.row
+		scanned.targets = [3]any{&row.Station, &row.Readings, &row.Noted}
 		for more := true; more; more = rows.Next() {
-			row = SummariseReadingsRow{}
-			if err := rows.Scan(scanArgs...); err != nil {
+			*row = SummariseReadingsRow{}
+			if err := rows.Scan(scanned.targets[:]...); err != nil {
 				return nil, err
 			}
-			results = append(results, row)
+			results = append(results, *row)
 		}
 	}
 	if err := rows.Err(); err != nil {

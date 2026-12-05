@@ -29,20 +29,20 @@ import (
 	"seagull.sh/seagull/internal/dialect"
 	"seagull.sh/seagull/internal/emit"
 	"seagull.sh/seagull/internal/gogen/goast"
+	"seagull.sh/seagull/internal/gomodel"
 	"seagull.sh/seagull/internal/preset"
-	"seagull.sh/seagull/internal/sqlmodel"
 )
 
 func testRequest() *emit.Request {
-	settings := preset.DefaultSettings()
+	settings := preset.Default()
 	return &emit.Request{
 		Catalogue:         nil,
 		Types:             nil,
 		Package:           "db",
 		Dialect:           dialect.Facts{Name: "test", Family: "test"},
 		Queries:           nil,
-		DirectivePrefixes: settings.Prefixes.Accepted(),
-		Style:             settings.Style,
+		DirectivePrefixes: preset.Prefixes(settings.Directives).Accepted(),
+		Style:             preset.StyleOf(&settings, nil),
 	}
 }
 
@@ -120,15 +120,15 @@ func TestVocabularyDirectivesFollowRequestPrefixes(t *testing.T) {
 func TestVocabularyScanIntoCallNamesTheAdapterByTheQualifierItsFileImportsItUnder(t *testing.T) {
 	t.Parallel()
 
-	adapter := sqlmodel.GoType{Package: "example.com/acme/json", Name: "ScanInto"}
+	adapter := gomodel.GoType{Package: "example.com/acme/json", Name: "ScanInto"}
 	testCases := []struct {
 		plan       map[string]string
 		name       string
-		adapter    sqlmodel.GoType
+		adapter    gomodel.GoType
 		want       string
 		wantImport string
 	}{
-		{name: "the inline adapter needs no import", adapter: sqlmodel.GoType{}, plan: map[string]string{}, want: "sglScanInto(&row.Tags)"},
+		{name: "the inline adapter needs no import", adapter: gomodel.GoType{}, plan: map[string]string{}, want: "sglScanInto(&row.Tags)"},
 		{
 			name: "an alias the plan gives the adapter's package", adapter: adapter,
 			plan: map[string]string{"encoding/json": "json", "example.com/acme/json": "acmejson"},
@@ -140,7 +140,7 @@ func TestVocabularyScanIntoCallNamesTheAdapterByTheQualifierItsFileImportsItUnde
 			want: "json2.ScanInto(&row.Tags)", wantImport: `json2 "example.com/acme/json"`,
 		},
 		{
-			name: "a package named as its path says", adapter: sqlmodel.GoType{Package: "example.com/lib/jsonx", Name: "Into"},
+			name: "a package named as its path says", adapter: gomodel.GoType{Package: "example.com/lib/jsonx", Name: "Into"},
 			plan: map[string]string{"encoding/json": "json"},
 			want: "jsonx.Into(&row.Tags)", wantImport: `"example.com/lib/jsonx"`,
 		},
@@ -157,7 +157,7 @@ func TestVocabularyScanIntoCallNamesTheAdapterByTheQualifierItsFileImportsItUnde
 			call := NewVocabulary(request).ScanIntoCall(target, tracker)
 
 			declaration := &ast.FuncDecl{Name: ast.NewIdent("scan"), Type: &ast.FuncType{}, Body: goastutil.BlockStmt(&ast.ExprStmt{X: call})}
-			source, err := goast.FormatFileWithAST("db", tracker, []ast.Decl{declaration})
+			source, err := goast.FormatFileWithAST("db", tracker, []ast.Decl{declaration}, false)
 			require.NoError(t, err)
 			assert.Contains(t, string(source), testCase.want)
 			if testCase.wantImport == "" {

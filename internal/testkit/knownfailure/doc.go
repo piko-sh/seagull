@@ -20,8 +20,8 @@
 // of the checks its subject is known to fail today.
 //
 // A kit runs named checks against one or more subjects, such as dialects. Each check
-// passes, fails with problems, or does not apply. A known failure must still fail: one
-// that now passes is reported, so the record cannot go stale. A key names a check for
+// passes, fails with problems, or does not apply. A known failure must still fail, and
+// one that now passes is reported, so the record cannot go stale. A key names a check for
 // every subject the kit drives, or, with Separator, for one subject alone. A known
 // failure that does not apply to the subject it names alone is reported too. Every record
 // must give a reason.

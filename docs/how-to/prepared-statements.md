@@ -10,7 +10,7 @@ order: 550
 
 # Use prepared statements
 
-With database/sql, generate and initialise a prepared-statement wrapper when the application should reuse its static statements. The wrapper's owner closes it when those statements are no longer needed.
+If your application runs the same static queries many times through database/sql, you can have Seagull generate a wrapper that prepares them once and reuses them. Whoever creates the wrapper also closes it when those statements are no longer needed.
 
 ## Enable prepared-file generation
 
@@ -23,11 +23,11 @@ go:
   prepared: true
 ```
 
-This emits `prepared.go`; it does not prepare a statement at generation time. The CLI defaults this setting to false. A program that generates from Go uses the database/sql emitter, `emit_driver_databasesql` from `seagull.sh/seagull/sdk/emit/emit_driver_databasesql`, which is also the default when `seagull.New` is given no emitter; it writes the file by default unless built with `emit_driver_databasesql.New(emit_driver_databasesql.WithPrepared(false))`.
+This emits `prepared.go` but does not prepare any statement at generation time. The CLI leaves the setting off unless you set it, but if you generate from Go, use the database/sql emitter, `emit_driver_databasesql` from `seagull.sh/seagull/sdk/emit/emit_driver_databasesql`, which is also the default when `seagull.New` is given no emitter. That emitter writes the file by default unless you build it with `emit_driver_databasesql.New(emit_driver_databasesql.WithPrepared(false))`.
 
 ## Prepare and use the wrapper
 
-Call `store.Prepare` with the application's database and construct `Queries` from the returned value:
+At start-up, call `store.Prepare` with the application's database, and arrange to close the returned wrapper when the application shuts down:
 
 ```go
 	prepared, err := store.Prepare(ctx, database)
@@ -37,15 +37,17 @@ Call `store.Prepare` with the application's database and construct `Queries` fro
 	defer func() { _ = prepared.Close() }()
 ```
 
+Then build the queries on the wrapper rather than on the database, so that static methods use the prepared statements:
+
 ```go
 	queries := store.New(prepared)
 ```
 
-A preparation error stops setup before the wrapper is used. `Prepare` has already closed the statements it prepared before the failing one, and joins any error closing them to the one it returns, so there is no wrapper to close. Static methods then use their prepared statements. Queries whose SQL changes at runtime, including batches and runtime builders, go directly to the underlying connection.
+If preparation fails, setup stops before the wrapper is used. `Prepare` has already closed the statements it prepared before the failing one, and joins any error closing them to the one it returns, so there is no wrapper to close. Only static methods use prepared statements, so queries whose SQL changes at runtime, including batches and runtime builders, go directly to the underlying connection.
 
 ## Keep preparation inside transactions
 
-Use `WithTx` or `RunInTx` on this `Queries` value. The wrapper binds its statements to the transaction; `RunInTx` needs the underlying `*sql.DB`:
+Transactions keep the benefit of preparation when you start them from this `Queries` value with `WithTx` or `RunInTx`, because the wrapper binds its statements to the transaction. `RunInTx` needs the underlying `*sql.DB`, which the wrapper exposes:
 
 ```go
 	err = queries.RunInTx(ctx, prepared.UnderlyingDB(), func(inTransaction *store.Queries) error {
@@ -56,9 +58,9 @@ Use `WithTx` or `RunInTx` on this `Queries` value. The wrapper binds its stateme
 	}
 ```
 
-The callback uses the transaction-bound value as in the [transaction guide](transactions.md). Closing the prepared wrapper releases the statements; it does not transfer ownership of the application's database.
+The callback uses the transaction-bound value as in the [transaction guide](transactions.md). Closing the prepared wrapper releases the statements but does not close or take ownership of the application's database.
 
-`go.prepared` is available only for database/sql on engines whose driver can prepare the generated statements. It is a configuration error with pgx or native ClickHouse, and with ClickHouse through database/sql. See [prepared.go](../reference/generated-go.md#preparedgo) for exclusions and signatures.
+`go.prepared` is available only for database/sql on engines whose driver can prepare the generated statements, so setting it with pgx, native ClickHouse or ClickHouse through database/sql is a configuration error. See [prepared.go](../reference/generated-go.md#preparedgo) for exclusions and signatures.
 
 The [working example](../../examples/sqlite/025_prepared_statements) includes connection setup and tests. From the repository root, run:
 

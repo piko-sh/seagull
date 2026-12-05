@@ -17,8 +17,8 @@
 // strip others of their rights and dignity.
 
 // Command 018_optional_one applies its migrations to a SQLite database, then runs the
-// example in example.go: gulls are ringed and looked up, with a duplicate ring and an
-// unknown ring reported as a false bool rather than an error.
+// example in example.go. It rings and looks up gulls, and reports a duplicate ring and an
+// unknown ring as a false bool rather than an error.
 //
 // Run it with `go run .`, or `go run . -db ringing.db` to keep the database.
 package main

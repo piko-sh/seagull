@@ -209,15 +209,15 @@ const (
 	// decimalBase is the radix used when parsing decimal integer literals.
 	decimalBase = 10
 
-	// maxTypeModifiers is the most modifiers a PostgreSQL built-in type takes: a length, or
-	// a precision and a scale.
+	// maxTypeModifiers is the most modifiers a PostgreSQL built-in type takes, either a
+	// length or a precision and a scale.
 	maxTypeModifiers = 2
 
 	// maxDollarParameterNumber is the highest positional parameter number a `$n` placeholder
 	// may carry.
 	//
 	// It is the most parameters one statement binds, so a larger number can never be
-	// satisfied; rejecting it at the lexer keeps the parsed value within int range and
+	// satisfied. Rejecting it at the lexer keeps the parsed value within int range and
 	// surfaces a clear error rather than silently clamping an overflowed value.
 	maxDollarParameterNumber = maxParameters
 )

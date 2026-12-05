@@ -21,11 +21,13 @@ package fuzzschema
 import (
 	"slices"
 	"strconv"
+
+	"seagull.sh/seagull/internal/testkit/engineprofile"
 )
 
 // choiceReader reads choice bytes in order, zero past the end.
 type choiceReader struct {
-	// data holds the input without the regression marker.
+	// data holds the input.
 	data []byte
 
 	// position is the next choice's index.
@@ -350,7 +352,7 @@ func (state *history) viewed(target *relation, name string) bool {
 //
 // Returns bool which is true on DuckDB for such a table.
 func (state *history) locked(target *relation) bool {
-	if state.engine != engineDuckDB {
+	if state.engine != engineprofile.DuckDB {
 		return false
 	}
 	return state.referenced(target) || slices.ContainsFunc(target.uniques, func(key namedKey) bool { return !key.inline })

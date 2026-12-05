@@ -16,18 +16,19 @@
 // oppression. We built this to empower people, not to enable those who would
 // strip others of their rights and dignity.
 
-// Package ast holds the vocabulary a dialect speaks to the analyser: parsed statements,
-// the raw analysis of a query, typed expression trees and catalogue mutations.
+// Package ast holds the vocabulary a dialect speaks to the analyser. It covers parsed
+// statements, the raw analysis of a query, typed expression trees and catalogue
+// mutations.
 //
 // A dialect produces these values from its own grammar and the analyser consumes them,
 // resolving names and types against the catalogue to produce the sqlmodel types that
 // emitters and embedders read. Nothing outside the dialect contract and the analyser
-// needs ast: an emitter or an embedder sees only sqlmodel.
+// needs ast, because an emitter or an embedder sees only sqlmodel.
 //
 // Children, RewriteChildren, Walk and Preorder are the one place that knows which
 // expressions each node holds, so a walk built on them reaches every node kind, including
-// kinds added later. They never enter a subquery; InnerQuery gives the query an EXISTS or
-// a scalar subquery holds.
+// kinds added later. They never enter a subquery, and InnerQuery gives the query an
+// EXISTS or a scalar subquery holds.
 //
 // The package depends only on sqlmodel, for the types both sides share, such as SQLType
 // and the catalogue's Column and Function.

@@ -33,9 +33,58 @@ func (scanner pikoDriverCompositeScanner[T]) Scan(source any) error {
 	}
 	return nil
 }
-func pikoScanDriverComposite[T any](dest *T) sql.Scanner {
-	return pikoDriverCompositeScanner[T]{dest: dest}
+
+type pikoDuckDBScan func(any) error
+
+func (read pikoDuckDBScan) Scan(source any) error { return read(source) }
+func pikoScanDuckDBValue[T any](dest *T, read func(any) (T, bool)) sql.Scanner {
+	return pikoDuckDBScan(func(source any) error {
+		if value, ok := source.(T); ok {
+			*dest = value
+			return nil
+		}
+		if value, ok := read(source); ok {
+			*dest = value
+			return nil
+		}
+		return pikoDriverCompositeScanner[T]{dest: dest}.Scan(source)
+	})
 }
+func pikoDuckDBScalar[T any](source any) (T, bool) {
+	value, ok := source.(T)
+	return value, ok
+}
+func pikoDuckDBOptional[T any](read func(any) (T, bool)) func(any) (*T, bool) {
+	return func(source any) (*T, bool) {
+		if source == nil {
+			return nil, true
+		}
+		value, ok := read(source)
+		return &value, ok
+	}
+}
+
+func pikoDuckDBStruct[T any](read func(*T, map[string]any) bool) func(any) (T, bool) {
+	return func(source any) (T, bool) {
+		var value T
+		fields, ok := source.(map[string]any)
+		if !ok {
+			return value, false
+		}
+		ok = read(&value, fields)
+		return value, ok
+	}
+}
+func pikoDuckDBField[T any](fields map[string]any, name string, dest *T, read func(any) (T, bool)) bool {
+	value, found := pikoDriverField(fields, name)
+	if !found {
+		return true
+	}
+	var ok bool
+	*dest, ok = read(value)
+	return ok
+}
+
 func pikoReadDriverValue(target reflect.Value, source any) error {
 	if source == nil {
 		return pikoReadDriverNull(target)
@@ -53,10 +102,25 @@ func pikoReadDriverValue(target reflect.Value, source any) error {
 		target.Set(element)
 		return nil
 	}
+	if pikoDriverHoldsNull(target) {
+		if err := pikoReadDriverValue(target.Field(0), source); err != nil {
+			return err
+		}
+		target.Field(1).SetBool(true)
+		return nil
+	}
 	if read, err := pikoReadDriverLeaf(target, source); read {
 		return err
 	}
 	return pikoReadDriverShape(target, value)
+}
+func pikoDriverHoldsNull(value reflect.Value) bool {
+	if value.Kind() != reflect.Struct || value.NumField() != 2 || !strings.HasPrefix(value.Type().Name(), "Null[") {
+		return false
+	}
+	valid := value.Type().Field(1)
+	held := value.Type().Field(0).Name
+	return held == "V" && valid.Name == "Valid" && valid.Type.Kind() == reflect.Bool
 }
 func pikoReadDriverNull(target reflect.Value) error {
 	switch target.Kind() {
@@ -110,6 +174,9 @@ func pikoReadDriverDecimal(target reflect.Value, number duckdb.Decimal) error {
 	address := target.Addr().Interface()
 	if unmarshaler, ok := address.(encoding.TextUnmarshaler); ok {
 		return unmarshaler.UnmarshalText([]byte(text))
+	}
+	if scanner, ok := address.(sql.Scanner); ok {
+		return scanner.Scan(text)
 	}
 	switch target.Kind() {
 	case reflect.String:

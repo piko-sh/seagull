@@ -10,11 +10,11 @@ order: 650
 
 # Read ClickHouse arrays, maps and tuples
 
-Read ClickHouse arrays, maps and tuples without serialising them to text. This example uses the database/sql emitter; the native emitter has a different representation for named tuples.
+Read ClickHouse arrays, maps and tuples without serialising them to text. This example uses the database/sql emitter, because the native emitter has a different representation for named tuples.
 
 ## Declare the composite columns
 
-Add the map, array and named tuple to your migration:
+Add the map, array and named tuple to your migration.
 
 ```sql
 CREATE TABLE kiosks (
@@ -28,7 +28,7 @@ CREATE TABLE kiosks (
 ) ENGINE = MergeTree() ORDER BY id;
 ```
 
-Read one kiosk, or turn its array into rows with `ARRAY JOIN`:
+Read one kiosk, or turn its array into rows with `ARRAY JOIN`.
 
 ```sql
 -- sgl.query(GetKiosk, one)
@@ -45,7 +45,7 @@ ORDER BY tag, name;
 
 ## Read the generated composite fields
 
-Run `sgl generate` with `go.driver: database/sql`, then use `store.New(database)`. The generated row exposes `Prices` as a typed map, `Tags` as a slice and `Location` as `map[string]any`:
+Run `sgl generate` with `go.driver: database/sql`, then use `store.New(database)`. The generated row exposes `Prices` as a typed map, `Tags` as a slice and `Location` as `map[string]any`.
 
 ```go
 	first, err := queries.GetKiosk(ctx, 1)
@@ -63,14 +63,14 @@ When you select the native `clickhouse` emitter, named tuple fields become an an
 
 ## Check the composite values
 
-From the Seagull repository root, run the composite-type example:
+From the Seagull repository root, run the composite-type example.
 
 ```sh
 cd examples/clickhouse/035_clickhouse_arrays_maps
 go test .
 ```
 
-Set `SGL_EXAMPLE_DSN` to a disposable database before running this server-backed test; without it, the test skips. See [running examples](run-examples.md) for connection setup.
+Set `SGL_EXAMPLE_DSN` to a disposable database before running this server-backed test, because without it the test skips. See [running examples](run-examples.md) for connection setup.
 
 The complete example produces:
 
@@ -94,6 +94,6 @@ kiosks in Padstow:
 
 ## Match the caller to the emitter
 
-Keep the emitter choice consistent with the caller. A database/sql tuple map is keyed by the SQL field names; a native named tuple uses generated Go fields. Nullable scalars and nullable array elements need values that can represent NULL. Cast a result or add a type override only when the selected driver can read that representation.
+Keep the emitter choice consistent with the caller. A database/sql tuple map is keyed by the SQL field names, whereas a native named tuple uses generated Go fields. Nullable scalars and nullable array elements need values that can represent NULL. Cast a result or add a type override only when the selected driver can read that representation.
 
-See the [dialects/clickhouse reference](../reference/dialects/clickhouse.md) for the complete contract. The [example browser](https://seagull.sh/examples/) exposes other engine variants; use their actual SQL rather than changing only the dialect name.
+See the [dialects/clickhouse reference](../reference/dialects/clickhouse.md) for the complete contract. The [example browser](https://seagull.sh/examples/) exposes other engine variants. Use their actual SQL rather than changing only the dialect name.

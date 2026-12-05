@@ -19,10 +19,8 @@
 package postgres
 
 import (
-	"context"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -123,6 +121,28 @@ func TestACastTypesOnlyTheParametersOfItsOperand(t *testing.T) {
 	require.Len(t, analysis.ParameterReferences, 2)
 	require.Nil(t, analysis.ParameterReferences[0].CastType)
 	require.Equal(t, sqlmodel.ParameterContextUnknown, analysis.ParameterReferences[0].Context)
+}
+
+func TestCollateKeepsItsOperandAndQualifiedName(t *testing.T) {
+	t.Parallel()
+
+	const sql = `SELECT name COLLATE "C" FROM users ORDER BY lower(name)::text COLLATE pg_catalog."C" DESC`
+	analysis := analyseQuery(t, newPostgresCatalogue(), sql)
+
+	require.Len(t, analysis.OutputColumns, 1)
+	require.Equal(t, "name", analysis.OutputColumns[0].ColumnName)
+	projected, ok := analysis.OutputColumns[0].Expression.(*ast.CollateExpression)
+	require.True(t, ok)
+	require.Equal(t, "C", projected.Name)
+	require.Empty(t, projected.Schema)
+	require.IsType(t, &ast.ColumnRefExpression{}, projected.Inner)
+	require.Len(t, analysis.ClauseExpressions, 1)
+	ordered, ok := analysis.ClauseExpressions[0].Expression.(*ast.CollateExpression)
+	require.True(t, ok)
+	require.Equal(t, "pg_catalog", ordered.Schema)
+	require.Equal(t, "C", ordered.Name)
+	require.Equal(t, `pg_catalog."C"`, sql[ordered.Span.Start:ordered.Span.End])
+	require.IsType(t, &ast.CastExpression{}, ordered.Inner)
 }
 
 func TestCompositeFieldSelectionsAreFieldAccesses(t *testing.T) {
@@ -279,29 +299,65 @@ func TestExpressionRecursionOutsideParenthesesIsHeldToTheDepthLimit(t *testing.T
 		positionDepth = 16_000
 	)
 	testCases := []struct {
+		sql  func(size int) string
 		name string
-		sql  string
+		size int
 	}{
-		{name: "a chain of unary minus signs", sql: "SELECT " + strings.Repeat("- ", chainLength) + "1"},
-		{name: "a chain of prefix operators", sql: "SELECT " + strings.Repeat("@ ", chainLength) + "1"},
-		{name: "nested POSITION calls", sql: "SELECT " + strings.Repeat("position(", positionDepth) + "'a'" +
-			strings.Repeat(" IN 'b')", positionDepth)},
+		{
+			name: "a chain of unary minus signs",
+			sql:  func(size int) string { return "SELECT " + strings.Repeat("- ", size) + "1" },
+			size: chainLength,
+		},
+		{
+			name: "a chain of prefix operators",
+			sql:  func(size int) string { return "SELECT " + strings.Repeat("@ ", size) + "1" },
+			size: chainLength,
+		},
+		{
+			name: "nested POSITION calls",
+			sql: func(size int) string {
+				return "SELECT " + strings.Repeat("position(", size) + "'a'" + strings.Repeat(" IN 'b')", size)
+			},
+			size: positionDepth,
+		},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
 
-			engine := New()
-			statements, err := engine.ParseStatements(t.Context(), testCase.sql)
-			require.NoError(t, err)
-			require.Len(t, statements, 1)
-
-			scaling.Within(t, 200*time.Millisecond, func(ctx context.Context) {
-				_, err = engine.AnalyseQuery(ctx, nil, statements[0])
-			})
-			require.ErrorIs(t, err, dialectkit.ErrParseDepth)
+			smaller := analysedReads(t, testCase.sql(testCase.size/4))
+			larger := analysedReads(t, testCase.sql(testCase.size))
+			scaling.LinearCount(t, smaller, larger)
 		})
 	}
+}
+
+func analysedReads(t *testing.T, sql string) int {
+	t.Helper()
+
+	engine := New()
+	statements, err := engine.ParseStatements(t.Context(), sql)
+	require.NoError(t, err)
+	require.Len(t, statements, 1)
+	parsed, ok := statements[0].Raw.(*parsedStatement)
+	require.True(t, ok)
+	reads := 0
+	statementParser := engine.newStatementParser(func() error {
+		reads++
+		return nil
+	}, parsed)
+	statementParser.spans = dialectkit.NewSpanRecorder(statements[0].Location)
+	err = func() (err error) {
+		var analysis *ast.RawQueryAnalysis
+		defer func() { dialectkit.Recover(t.Context(), "analysing", recover(), &analysis, &err) }()
+		analysis, err = queryAnalyser(parsed)(statementParser)
+		if statementParser.syntax.err != nil {
+			return statementParser.syntax.err
+		}
+		return err
+	}()
+	require.ErrorIs(t, err, dialectkit.ErrParseDepth)
+	return reads
 }
 
 func TestPrefixOperatorsWithinTheDepthLimitStillAnalyse(t *testing.T) {
@@ -320,7 +376,7 @@ func TestPrefixOperatorsWithinTheDepthLimitStillAnalyse(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
 
-			engine := New(WithMaxParseDepth(8))
+			engine := New(Options.WithMaxParseDepth(8))
 			statements, err := engine.ParseStatements(t.Context(), testCase.sql)
 			require.NoError(t, err)
 
@@ -351,7 +407,7 @@ func TestExpressionNestingPastTheDepthLimitIsReported(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
 
-			engine := New(WithMaxParseDepth(8))
+			engine := New(Options.WithMaxParseDepth(8))
 			sql := "SELECT " + strings.Repeat("(", testCase.nesting) + "1" + strings.Repeat(")", testCase.nesting) + " AS x"
 			statements, err := engine.ParseStatements(t.Context(), sql)
 			require.NoError(t, err)

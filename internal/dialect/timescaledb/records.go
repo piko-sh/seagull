@@ -62,7 +62,7 @@ var (
 	periodFields = []recordField{{name: "start_time", spelling: "timestamptz"}, {name: "end_time", spelling: "timestamptz"}}
 
 	// recordFields lists the columns of each row type functions.spec names as the result of
-	// a set-returning function, as TimescaleDB 2.27 and the toolkit 1.22 declare them in
+	// a set-returning function, as TimescaleDB 2.32 and the toolkit 1.26 declare them in
 	// their RETURNS TABLE clauses.
 	recordFields = map[string][]recordField{
 		"heartbeat_range_record":                      {{name: "start", spelling: "timestamptz"}, {name: "end", spelling: "timestamptz"}},
@@ -88,8 +88,8 @@ var (
 	}
 )
 
-// frequencyFields returns the columns into_values reports for a frequency aggregate: each
-// value with the lowest and highest frequency it may have.
+// frequencyFields returns the columns into_values reports for a frequency aggregate,
+// which are each value with the lowest and highest frequency it may have.
 //
 // Takes valueSpelling (string) which is the type of the counted values.
 //
@@ -102,9 +102,9 @@ func frequencyFields(valueSpelling string) []recordField {
 	}
 }
 
-// recordType returns the row type functions.spec names with a spelling of recordFields: a
-// composite whose fields are the row's columns, so a call of a function returning a set
-// of it in a FROM clause has those columns.
+// recordType returns the row type functions.spec names with a spelling of recordFields.
+// It is a composite whose fields are the row's columns, so a call of a function returning
+// a set of it in a FROM clause has those columns.
 //
 // Takes builder (*postgres.FunctionCatalogueBuilder) which resolves the field types.
 // Takes spelling (string) which is the row type's spelling.

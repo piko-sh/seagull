@@ -70,9 +70,9 @@ const (
 var (
 	// mergeTreeFamilyHandlers dispatches each known MergeTree-family engine name to its
 	// argument-extraction function. Engines outside the table (Log, Memory, plain MergeTree,
-	// JOIN/SET) are no-ops; the catch-all ENGINE key populated by the caller still records
-	// the full text for those engines.
-	mergeTreeFamilyHandlers = map[string]func(*ast.CatalogueMutation, string, []string){
+	// JOIN/SET) are no-ops, but the catch-all ENGINE key populated by the caller still
+	// records the full text for those engines.
+	mergeTreeFamilyHandlers = map[string]func(*ast.RelationStorage, string, []string){
 		"replacingmergetree":           applyReplacingMergeTreeArgs,
 		"collapsingmergetree":          applyCollapsingMergeTreeArgs,
 		"versionedcollapsingmergetree": applyVersionedCollapsingMergeTreeArgs,
@@ -83,11 +83,15 @@ var (
 )
 
 // createTableEntry carries the result of one CREATE TABLE body entry. The IsColumn and
-// IsPrimaryKey flags identify whether Columns or PrimaryKey is populated; both are false
-// for a skipped secondary declaration.
+// IsPrimaryKey flags identify whether Columns or PrimaryKey is populated, and both are
+// false for a skipped secondary declaration.
 type createTableEntry struct {
 	// Check holds a CONSTRAINT name CHECK expression entry, or is nil.
 	Check *sqlmodel.Constraint
+
+	// Part holds the mutation adding a data-skipping index, projection or ASSUME constraint
+	// entry to the table, its table left for the caller to name, or is nil.
+	Part *ast.SchemaChange
 
 	// PrimaryKey holds the table-level primary key columns when IsPrimaryKey is true.
 	PrimaryKey []string
@@ -108,13 +112,12 @@ type createTableEntry struct {
 // The grammar covers `CREATE [OR REPLACE] [TEMPORARY] TABLE [IF NOT EXISTS]
 // [database.]table (column_list) ENGINE = ... PARTITION BY ... ORDER BY ... SETTINGS ...
 // TTL ...`. The engine declaration and modifier clauses are reconstructed from tokens
-// into EngineSpecific for callers to inspect; original formatting and quoting are not
+// into EngineSpecific for callers to inspect. Original formatting and quoting are not
 // retained.
 //
-// Returns *ast.CatalogueMutation with Kind=MutationCreateTable and the parsed column
-// metadata.
-// Returns error on malformed input.
-func (p *parser) parseCreateTable() (*ast.CatalogueMutation, error) {
+// Returns *ast.SchemaChange which declares the table and its columns.
+// Returns error when the statement is malformed.
+func (p *parser) parseCreateTable() (*ast.SchemaChange, error) {
 	if _, err := p.ExpectKeyword("CREATE"); err != nil {
 		return nil, err
 	}
@@ -122,29 +125,30 @@ func (p *parser) parseCreateTable() (*ast.CatalogueMutation, error) {
 	if !p.MatchKeyword("TABLE") {
 		return nil, dialectkit.NewParseError(p.Current(), "expected TABLE keyword")
 	}
-	ifNotExists := p.matchIfNotExists()
+	ifNotExists, err := p.MatchIfNotExists()
+	if err != nil {
+		return nil, err
+	}
 
 	database, name, nameError := p.parseDatabaseQualifiedName()
 	if nameError != nil {
 		return nil, fmt.Errorf("parsing table name: %w", nameError)
 	}
 
-	mutation := ast.NewCatalogueMutation(
-		ast.MutationCreateTable,
-		database,
-		name,
-		ast.WithEngineSpecific(map[string]string{}),
-		ast.WithIfNotExists(ifNotExists),
-	)
+	table := ast.NewCreateTable(sqlmodel.TableName{Schema: database, Name: name})
+	table.IfNotExists = ifNotExists
+	table.EngineSpecific = map[string]string{}
+	mutation := ast.NewSchemaChange(table)
 
 	if cluster := p.matchOnCluster(); cluster != "" {
-		mutation.EngineSpecific[engineClauseOnCluster] = cluster
+		table.EngineSpecific[engineClauseOnCluster] = cluster
 	}
 
 	if p.Current().Kind != tokenLeftParen {
 		if err := p.parseCreateTableWithoutColumnList(mutation); err != nil {
 			return nil, err
 		}
+		p.addVirtualColumns(table)
 		return mutation, nil
 	}
 
@@ -152,13 +156,15 @@ func (p *parser) parseCreateTable() (*ast.CatalogueMutation, error) {
 		return nil, parseErr
 	}
 
-	if err := p.parseTableEngineClauses(mutation); err != nil {
+	if err := p.parseTableEngineClauses(&table.RelationStorage); err != nil {
 		return nil, err
 	}
 	if p.MatchKeyword("AS") {
-		p.consumeRemainder()
+		if _, err := p.analyseQueryBody(); err != nil {
+			return nil, err
+		}
 	}
-
+	p.addVirtualColumns(table)
 	return mutation, nil
 }
 
@@ -170,15 +176,15 @@ func (p *parser) parseCreateTable() (*ast.CatalogueMutation, error) {
 // body. The engine clauses are captured into the mutation's EngineSpecific map either
 // way.
 //
-// Takes mutation (*ast.CatalogueMutation) which receives the columns and engine clauses.
+// Takes mutation (*ast.SchemaChange) which receives the columns and engine clauses.
 //
 // Returns error when no AS clause follows the engine clauses or the AS body is malformed.
-func (p *parser) parseCreateTableWithoutColumnList(mutation *ast.CatalogueMutation) error {
-	if err := p.parseTableEngineClauses(mutation); err != nil {
+func (p *parser) parseCreateTableWithoutColumnList(mutation *ast.SchemaChange) error {
+	if err := p.parseTableEngineClauses(&mutation.CreatedTable().RelationStorage); err != nil {
 		return err
 	}
 	if p.MatchKeyword("EMPTY") {
-		mutation.EngineSpecific["EMPTY"] = "true"
+		mutation.CreatedTable().EngineSpecific["EMPTY"] = "true"
 	}
 	if !p.MatchKeyword("AS") {
 		return dialectkit.NewParseError(p.Current(), "expected '(' or AS")
@@ -190,16 +196,15 @@ func (p *parser) parseCreateTableWithoutColumnList(mutation *ast.CatalogueMutati
 //
 // The projection of a `CREATE TABLE x AS SELECT ...` body becomes the column list. When
 // the body instead names a source table (the clone form `CREATE TABLE x AS source`), the
-// source table identifier is captured under the EngineSpecific `CTAS_SOURCE_TABLE` (and
-// `CTAS_SOURCE_SCHEMA` when qualified). Trailing engine clauses are recorded and any
-// remaining tokens are consumed. Failure to detect a SELECT body is not treated as an
-// error because the source-table form is also valid.
+// table copies the source's columns, keys and constraints. A table function, such as AS
+// remote(...), is skipped. Trailing engine clauses are recorded and any remaining tokens
+// are consumed.
 //
-// Takes mutation (*ast.CatalogueMutation) which receives the lifted columns.
+// Takes mutation (*ast.SchemaChange) which receives the lifted columns.
 //
 // Returns error when the SELECT body, source table name, or trailing engine clauses
 // cannot be parsed.
-func (p *parser) populateCTASColumns(mutation *ast.CatalogueMutation) error {
+func (p *parser) populateCTASColumns(mutation *ast.SchemaChange) error {
 	if p.IsKeyword("SELECT") || p.IsKeyword("WITH") {
 		return p.populateCTASFromSelect(mutation)
 	}
@@ -208,16 +213,15 @@ func (p *parser) populateCTASColumns(mutation *ast.CatalogueMutation) error {
 		if err != nil {
 			return err
 		}
-		mutation.EngineSpecific["CTAS_SOURCE_TABLE"] = name
-		if schema != "" {
-			mutation.EngineSpecific["CTAS_SOURCE_SCHEMA"] = schema
+		if p.Current().Kind == tokenLeftParen {
+			if err := p.skipParenthesised(); err != nil {
+				return err
+			}
+			return p.parseTableEngineClauses(&mutation.CreatedTable().RelationStorage)
 		}
+		mutation.CreatedTable().CopiedTables = []ast.CopiedTable{{Table: sqlmodel.TableName{Schema: schema, Name: name}, Position: 0, Keys: true}}
 	}
-	if err := p.parseTableEngineClauses(mutation); err != nil {
-		return err
-	}
-	p.consumeRemainder()
-	return nil
+	return p.parseTableEngineClauses(&mutation.CreatedTable().RelationStorage)
 }
 
 // populateCTASFromSelect analyses the remaining tokens as a SELECT through a child parser
@@ -227,59 +231,53 @@ func (p *parser) populateCTASColumns(mutation *ast.CatalogueMutation) error {
 // The remainder of the statement is consumed so the caller continues from a known
 // position.
 //
-// Takes mutation (*ast.CatalogueMutation) which receives the analysed columns.
+// Takes mutation (*ast.SchemaChange) which receives the analysed columns.
 //
 // Returns error when the SELECT body is malformed.
-func (p *parser) populateCTASFromSelect(mutation *ast.CatalogueMutation) error {
-	nested := p.newChildParser(p.Tokens[p.Position:])
-	analysis, analyseErr := nested.analyseSelect()
-	p.consumeRemainder()
-	if analyseErr != nil {
-		return fmt.Errorf("analysing CREATE TABLE AS body: %w", analyseErr)
+func (p *parser) populateCTASFromSelect(mutation *ast.SchemaChange) error {
+	analysis, err := p.analyseQueryBody()
+	if err != nil {
+		return err
 	}
-	mutation.Columns = columnsFromCTASAnalysis(analysis)
+	mutation.CreatedTable().Columns = columnsFromCTASAnalysis(analysis)
 	return nil
+}
+
+// analyseQueryBody analyses the query that runs to the end of a CREATE TABLE ... AS
+// through a child parser and moves past it.
+//
+// Returns *ast.RawQueryAnalysis which describes the query.
+// Returns error when the query is malformed or words are left after it.
+func (p *parser) analyseQueryBody() (*ast.RawQueryAnalysis, error) {
+	nested := p.newChildParser(p.Tokens[p.Position:p.statementEnd()])
+	analysis, analyseErr := nested.analyseSelect()
+	p.Position = p.statementEnd()
+	if analyseErr != nil {
+		return nil, fmt.Errorf("analysing CREATE TABLE AS body: %w", analyseErr)
+	}
+	return analysis, nil
 }
 
 // skipCreatePrefixesInParser advances past OR REPLACE / TEMPORARY / TEMP modifiers if
 // present. Symmetric to skipCreatePrefixes used by classifyStatement but operates on the
 // live parser cursor.
-func (p *parser) skipCreatePrefixesInParser() {
+//
+// Returns bool which is true when OR REPLACE was present.
+func (p *parser) skipCreatePrefixesInParser() bool {
+	replaces := false
 	for {
 		if p.MatchKeyword("OR") {
 			if !p.MatchKeyword("REPLACE") {
-				return
+				return replaces
 			}
+			replaces = true
 			continue
 		}
 		if p.MatchKeyword("TEMPORARY") || p.MatchKeyword("TEMP") {
 			continue
 		}
-		return
+		return replaces
 	}
-}
-
-// matchIfNotExists optionally consumes `IF NOT EXISTS`.
-//
-// Returns bool which is true when the clause was present.
-func (p *parser) matchIfNotExists() bool {
-	if !p.MatchKeyword("IF") {
-		return false
-	}
-	p.MatchKeyword("NOT")
-	p.MatchKeyword("EXISTS")
-	return true
-}
-
-// matchIfExists optionally consumes `IF EXISTS`.
-//
-// Returns bool which is true when the clause was present.
-func (p *parser) matchIfExists() bool {
-	if !p.MatchKeyword("IF") {
-		return false
-	}
-	p.MatchKeyword("EXISTS")
-	return true
 }
 
 // parsePlacement consumes an optional `AFTER name` or `FIRST` column placement.
@@ -330,34 +328,38 @@ func (p *parser) matchOnCluster() string {
 
 // parseCreateTableBody reads the parenthesised column list.
 //
-// ClickHouse column constraints differ from postgres: there is no PRIMARY KEY / UNIQUE /
-// REFERENCES / CHECK at the column level; instead columns accept DEFAULT, MATERIALIZED,
+// ClickHouse column constraints differ from postgres. There is no PRIMARY KEY / UNIQUE /
+// REFERENCES / CHECK at the column level. Instead columns accept DEFAULT, MATERIALIZED,
 // ALIAS, EPHEMERAL, CODEC, TTL, and COMMENT. PRIMARY KEY is declared as a table-level
 // clause or implicitly via the table-engine ORDER BY.
 //
-// Takes mutation (*ast.CatalogueMutation) which receives the columns, the table-level
-// primary key and the CHECK constraints.
+// Takes mutation (*ast.SchemaChange) which receives the columns, the table-level primary
+// key and the CHECK constraints.
 //
 // Returns error which is non-nil on malformed input.
-func (p *parser) parseCreateTableBody(mutation *ast.CatalogueMutation) error {
+func (p *parser) parseCreateTableBody(mutation *ast.SchemaChange) error {
 	if p.Current().Kind != tokenLeftParen {
 		return dialectkit.NewParseError(p.Current(), "expected '('")
 	}
 	p.Advance()
 
 	for p.Current().Kind != tokenRightParen {
-		entry, err := p.parseCreateTableEntry()
+		entry, err := p.parseCreateTableEntry(mutation.CreatedTable().IfNotExists)
 		if err != nil {
 			return err
 		}
+		if entry.Part != nil {
+			entry.Part.AlteredTable().Table = sqlmodel.TableName{Schema: mutation.CreatedTable().Table.Schema, Name: mutation.CreatedTable().Table.Name}
+			mutation.AdditionalMutations = append(mutation.AdditionalMutations, entry.Part)
+		}
 		if entry.IsColumn {
-			mutation.Columns = append(mutation.Columns, entry.Columns...)
+			mutation.CreatedTable().Columns = append(mutation.CreatedTable().Columns, entry.Columns...)
 		}
 		if entry.IsPrimaryKey {
-			mutation.PrimaryKey = entry.PrimaryKey
+			mutation.CreatedTable().PrimaryKey = entry.PrimaryKey
 		}
 		if entry.Check != nil {
-			mutation.Constraints = append(mutation.Constraints, *entry.Check)
+			mutation.CreatedTable().Constraints = append(mutation.CreatedTable().Constraints, *entry.Check)
 		}
 
 		switch p.Current().Kind {
@@ -376,28 +378,25 @@ func (p *parser) parseCreateTableBody(mutation *ast.CatalogueMutation) error {
 //
 // An entry is a secondary declaration (INDEX / CONSTRAINT / PROJECTION), a table-level
 // PRIMARY KEY, or a column definition. The returned entry's IsColumn / IsPrimaryKey flags
-// tell the caller which slot is populated; secondary declarations leave both flags false
-// and the caller skips them silently.
+// tell the caller which slot is populated. A secondary declaration leaves both flags
+// false and gives a CHECK constraint, or the mutation that adds the index, projection or
+// ASSUME constraint to the table.
+//
+// Takes ifNotExists (bool) which is true when the CREATE TABLE said IF NOT EXISTS.
 //
 // Returns createTableEntry which is the captured entry, with IsColumn true when Columns
 // is populated and IsPrimaryKey true when PrimaryKey is populated.
 // Returns error which is non-nil for malformed input.
-func (p *parser) parseCreateTableEntry() (createTableEntry, error) {
+func (p *parser) parseCreateTableEntry(ifNotExists bool) (createTableEntry, error) {
 	if p.IsKeyword("INDEX", "CONSTRAINT", "PROJECTION") {
 		if err := p.checkSecondaryDeclaration(); err != nil {
 			return createTableEntry{}, err
 		}
-		var check *sqlmodel.Constraint
-		if p.IsKeyword("CONSTRAINT") && p.PeekAt(2).IsKeyword(tokenIdentifier, "CHECK") {
-			p.Advance()
-			name, err := p.parseIdentifierOrKeyword()
-			if err != nil {
-				return createTableEntry{}, err
-			}
-			check = checkConstraint(name)
+		part, check, err := p.secondaryDeclarationPart(ifNotExists)
+		if err != nil {
+			return createTableEntry{}, err
 		}
-		p.skipUntilCommaOrCloseParen()
-		return createTableEntry{PrimaryKey: nil, Columns: nil, Check: check, IsColumn: false, IsPrimaryKey: false}, nil
+		return createTableEntry{PrimaryKey: nil, Columns: nil, Check: check, Part: part, IsColumn: false, IsPrimaryKey: false}, nil
 	}
 	parsedKeys, isPrimaryKey, keyErr := p.tryParsePrimaryKeyClause()
 	if keyErr != nil {
@@ -407,6 +406,7 @@ func (p *parser) parseCreateTableEntry() (createTableEntry, error) {
 		return createTableEntry{
 			PrimaryKey:   parsedKeys,
 			Check:        nil,
+			Part:         nil,
 			IsPrimaryKey: true,
 			Columns:      nil,
 			IsColumn:     false,
@@ -416,7 +416,7 @@ func (p *parser) parseCreateTableEntry() (createTableEntry, error) {
 	if columnErr != nil {
 		return createTableEntry{}, columnErr
 	}
-	return createTableEntry{Columns: parsedColumns, IsColumn: true, PrimaryKey: nil, Check: nil, IsPrimaryKey: false}, nil
+	return createTableEntry{Columns: parsedColumns, IsColumn: true, PrimaryKey: nil, Check: nil, Part: nil, IsPrimaryKey: false}, nil
 }
 
 // tryParsePrimaryKeyClause checks for a table-level PRIMARY KEY declaration.
@@ -536,10 +536,11 @@ func (p *parser) applyColumnNullSuffix(column *sqlmodel.Column) {
 	}
 }
 
-// applyColumnModifier matches one column-modifier clause (DEFAULT, MATERIALIZED, ALIAS,
-// EPHEMERAL, CODEC, TTL, COMMENT) and updates the column accordingly. A MATERIALIZED,
-// ALIAS or EPHEMERAL column is hidden: SELECT * and an INSERT without a column list leave
-// it out, while a query may still name a MATERIALIZED or ALIAS column.
+// applyColumnModifier applies one ClickHouse modifier to a column.
+//
+// Star expansion and implicit INSERT column lists exclude MATERIALIZED, ALIAS and
+// EPHEMERAL columns. Queries can read MATERIALIZED and ALIAS columns by name. EPHEMERAL
+// columns are write-only.
 //
 // Takes column (*sqlmodel.Column) which is updated in place from the matched modifier.
 //
@@ -563,6 +564,7 @@ func (p *parser) applyColumnModifier(column *sqlmodel.Column) bool {
 	case p.MatchKeyword("EPHEMERAL"):
 		column.HasDefault = true
 		column.Hidden = true
+		column.WriteOnly = true
 		if p.Current().Kind != tokenComma && p.Current().Kind != tokenRightParen {
 			p.skipColumnModifierExpression()
 		}
@@ -586,8 +588,8 @@ func (p *parser) applyColumnModifier(column *sqlmodel.Column) bool {
 // readClickHouseTypeText collects the raw text of a column type, including nested wrapper
 // parens. The text is then handed to parseClickHouseType for structured parsing.
 //
-// The body is split into readNestedTypeBody which handles the inner paren-balanced scan;
-// readClickHouseTypeText itself just loops over chained parenthesised groups so that
+// The body is split into readNestedTypeBody which handles the inner paren-balanced scan,
+// and readClickHouseTypeText itself just loops over chained parenthesised groups so that
 // types like `Decimal(P,S)(modifier)` are captured intact.
 //
 // Returns the raw type text and advances the cursor past the type.
@@ -659,7 +661,7 @@ func (p *parser) readNestedTypeBody(builder *strings.Builder) {
 
 // skipColumnModifierExpression advances past a column-modifier expression (DEFAULT, TTL).
 //
-// The expression is parsed only for forward-progress: the parser consumes until it hits a
+// The expression is parsed only for forward-progress. The parser consumes until it hits a
 // top-level comma or close paren, another modifier, or the column's placement. Nested
 // parens are honoured.
 func (p *parser) skipColumnModifierExpression() {
@@ -714,11 +716,11 @@ func (p *parser) skipUntilCommaOrCloseParen() {
 // stored under its keyword. The loop stops without consuming the first token that starts
 // no clause (an AS body, for example), leaving the caller to handle it.
 //
-// Takes mutation (*ast.CatalogueMutation) whose EngineSpecific map is populated.
+// Takes mutation (*ast.RelationStorage) which receives the parsed storage clauses.
 //
 // Returns error when a clause keyword is followed by malformed content (for example
 // SETTINGS without a value list).
-func (p *parser) parseTableEngineClauses(mutation *ast.CatalogueMutation) error {
+func (p *parser) parseTableEngineClauses(mutation *ast.RelationStorage) error {
 	for !p.AtEnd() {
 		handled, err := p.parseSingleEngineClause(mutation)
 		if err != nil {
@@ -731,20 +733,18 @@ func (p *parser) parseTableEngineClauses(mutation *ast.CatalogueMutation) error 
 	return nil
 }
 
-// parseSingleEngineClause matches one engine-tail clause and writes it into the
-// mutation's EngineSpecific map. Reports handled=false when the cursor is no longer on a
-// recognised clause, which signals the outer loop to stop.
+// parseSingleEngineClause reads one ClickHouse storage clause.
 //
-// Takes mutation (*ast.CatalogueMutation), the in-flight mutation to populate.
+// Takes mutation (*ast.RelationStorage) which receives the parsed clause.
 //
-// Returns handled (bool), true when one clause was consumed.
-// Returns error when the matched clause is malformed.
-func (p *parser) parseSingleEngineClause(mutation *ast.CatalogueMutation) (handled bool, err error) {
+// Returns handled (bool) which reports whether a clause was consumed.
+// Returns err (error) when the clause is malformed.
+func (p *parser) parseSingleEngineClause(mutation *ast.RelationStorage) (handled bool, err error) {
 	switch {
 	case p.MatchKeyword(engineClauseEngine):
 		return p.captureClauseInto(mutation, engineClauseEngine)
 	case p.IsKeyword("PARTITION"):
-		return p.captureByClauseInto(mutation, "PARTITION", "PARTITION_BY")
+		return p.captureByClauseInto(mutation, "PARTITION", engineClausePartitionBy)
 	case p.IsKeyword("ORDER"):
 		if captureErr := p.captureOrderByClause(mutation); captureErr != nil {
 			return false, captureErr
@@ -757,8 +757,12 @@ func (p *parser) parseSingleEngineClause(mutation *ast.CatalogueMutation) (handl
 	case p.MatchKeyword("TTL"):
 		mutation.EngineSpecific[engineClauseTTL] = p.captureExpressionUntilClauseKeyword()
 		return true, nil
-	case p.MatchKeyword("SETTINGS"):
-		mutation.EngineSpecific["SETTINGS"] = p.captureExpressionUntilClauseKeyword()
+	case p.MatchKeyword(kwSettings):
+		value, err := p.captureExpressionList()
+		if err != nil {
+			return false, err
+		}
+		mutation.EngineSpecific[kwSettings] = value
 		return true, nil
 	case p.MatchKeyword("COMMENT"):
 		if p.Current().Kind == tokenString {
@@ -772,16 +776,18 @@ func (p *parser) parseSingleEngineClause(mutation *ast.CatalogueMutation) (handl
 	}
 }
 
-// captureClauseInto reads the value of an `<keyword> = <expression>` clause and stores it
-// under the given EngineSpecific key.
+// captureClauseInto stores a keyword's expression under its storage key.
 //
-// Takes mutation (*ast.CatalogueMutation), the mutation to populate.
-// Takes engineKey (string), the EngineSpecific map key.
+// Takes mutation (*ast.RelationStorage) which receives the parsed clause.
+// Takes engineKey (string) which identifies the storage property.
 //
-// Returns handled (bool), true on success.
-// Returns error which is non-nil if the clause cannot be captured.
-func (p *parser) captureClauseInto(mutation *ast.CatalogueMutation, engineKey string) (bool, error) {
-	value := p.captureClauseValue()
+// Returns bool which reports whether the clause was consumed.
+// Returns error when the expression cannot be captured.
+func (p *parser) captureClauseInto(mutation *ast.RelationStorage, engineKey string) (bool, error) {
+	value, err := p.captureClauseValue()
+	if err != nil {
+		return false, err
+	}
 	mutation.EngineSpecific[engineKey] = value
 	if engineKey == engineClauseEngine {
 		extractMergeTreeFamilyParams(mutation, value)
@@ -789,23 +795,24 @@ func (p *parser) captureClauseInto(mutation *ast.CatalogueMutation, engineKey st
 	return true, nil
 }
 
-// captureByClauseInto handles the family of `<keyword> BY <expression>` clauses
-// (PARTITION BY, SAMPLE BY). It advances past the leading keyword, requires BY, then
-// captures the expression body into the supplied EngineSpecific key.
+// captureByClauseInto stores a BY expression under its storage key.
 //
-// Takes mutation (*ast.CatalogueMutation), the mutation to populate.
-// Takes keywordName (string), the leading clause keyword name (used for the error
-// message).
-// Takes engineKey (string), the EngineSpecific map key.
+// Takes mutation (*ast.RelationStorage) which receives the parsed clause.
+// Takes keywordName (string) which identifies the keyword that precedes BY.
+// Takes engineKey (string) which identifies the storage property.
 //
-// Returns handled (bool), true when the clause was consumed.
-// Returns error when BY did not follow the leading keyword.
-func (p *parser) captureByClauseInto(mutation *ast.CatalogueMutation, keywordName string, engineKey string) (bool, error) {
+// Returns bool which reports whether the clause was consumed.
+// Returns error when BY does not follow the keyword.
+func (p *parser) captureByClauseInto(mutation *ast.RelationStorage, keywordName string, engineKey string) (bool, error) {
 	p.Advance()
 	if !p.MatchKeyword("BY") {
 		return false, dialectkit.NewParseError(p.Current(), "expected BY after "+keywordName)
 	}
-	mutation.EngineSpecific[engineKey] = p.captureExpressionUntilClauseKeyword()
+	value, err := p.captureClauseExpression()
+	if err != nil {
+		return false, err
+	}
+	mutation.EngineSpecific[engineKey] = value
 	return true, nil
 }
 
@@ -813,16 +820,18 @@ func (p *parser) captureByClauseInto(mutation *ast.CatalogueMutation, keywordNam
 // additionally infers the primary key from the order expression when no explicit PRIMARY
 // KEY clause has been seen.
 //
-// Takes mutation (*ast.CatalogueMutation) whose EngineSpecific and PrimaryKey are
-// populated.
+// Takes mutation (*ast.RelationStorage) which receives the primary key and its columns.
 //
 // Returns error when BY did not follow ORDER.
-func (p *parser) captureOrderByClause(mutation *ast.CatalogueMutation) error {
+func (p *parser) captureOrderByClause(mutation *ast.RelationStorage) error {
 	p.Advance()
 	if !p.MatchKeyword("BY") {
 		return dialectkit.NewParseError(p.Current(), "expected BY after ORDER")
 	}
-	value := p.captureExpressionUntilClauseKeyword()
+	value, err := p.captureClauseExpression()
+	if err != nil {
+		return err
+	}
 	mutation.EngineSpecific["ORDER_BY"] = value
 	if len(mutation.PrimaryKey) == 0 {
 		mutation.PrimaryKey = inferPrimaryKeyFromOrderBy(value)
@@ -835,30 +844,84 @@ func (p *parser) captureOrderByClause(mutation *ast.CatalogueMutation) error {
 // KEY, the parser rewinds and reports the loop should stop, because PRIMARY without KEY
 // is not a valid clause keyword in this grammar position.
 //
-// Takes mutation (*ast.CatalogueMutation) whose EngineSpecific map is populated.
+// Takes mutation (*ast.RelationStorage) which receives the parsed storage clauses.
 //
 // Returns bool which is true when a PRIMARY KEY clause was consumed.
 // Returns error when the clause is malformed.
-func (p *parser) capturePrimaryKeyClause(mutation *ast.CatalogueMutation) (bool, error) {
+func (p *parser) capturePrimaryKeyClause(mutation *ast.RelationStorage) (bool, error) {
 	saved := p.Position
 	p.Advance()
 	if !p.MatchKeyword("KEY") {
 		p.Position = saved
 		return false, nil
 	}
-	mutation.EngineSpecific["PRIMARY_KEY"] = p.captureExpressionUntilClauseKeyword()
+	value, err := p.captureClauseExpression()
+	if err != nil {
+		return false, err
+	}
+	mutation.EngineSpecific["PRIMARY_KEY"] = value
 	return true, nil
 }
 
 // captureClauseValue captures the value of a clause like `ENGINE = MergeTree()`. Reads
-// the `=`, then collects everything up to the next top-level clause keyword.
+// the `=`, then collects the expression up to the next top-level clause keyword.
 //
 // Returns string which is the captured clause value text.
-func (p *parser) captureClauseValue() string {
+// Returns error when the value is not one expression.
+func (p *parser) captureClauseValue() (string, error) {
 	if p.Current().Kind == tokenOperator && p.Current().Value == "=" {
 		p.Advance()
 	}
-	return p.captureExpressionUntilClauseKeyword()
+	return p.captureClauseExpression()
+}
+
+// captureClauseExpression captures the text up to the next top-level clause keyword, as
+// captureExpressionUntilClauseKeyword does, and requires it to be one expression, so a
+// word the clause does not take fails the statement instead of joining the clause.
+//
+// Returns string which is the captured expression text.
+// Returns error when the text is not one expression.
+func (p *parser) captureClauseExpression() (string, error) {
+	start := p.Position
+	value := p.captureExpressionUntilClauseKeyword()
+	return value, p.requireExpressionTokens(start, false)
+}
+
+// captureExpressionList captures the text up to the next top-level clause keyword and
+// requires it to be expressions separated by commas, as a SETTINGS clause is.
+//
+// Returns string which is the captured text.
+// Returns error when the text is not such a list.
+func (p *parser) captureExpressionList() (string, error) {
+	start := p.Position
+	value := p.captureExpressionUntilClauseKeyword()
+	return value, p.requireExpressionTokens(start, true)
+}
+
+// requireExpressionTokens parses the tokens from start up to the cursor as one
+// expression, or as expressions separated by commas, in a child parser.
+//
+// Takes start (int) which is the index of the first token.
+// Takes list (bool) which allows expressions separated by commas.
+//
+// Returns error when the tokens are empty, are not such expressions, or have words left
+// after them.
+func (p *parser) requireExpressionTokens(start int, list bool) error {
+	if start >= p.Position {
+		return dialectkit.NewParseError(p.Current(), "expected an expression")
+	}
+	child := p.newChildParser(p.Tokens[start:p.Position])
+	for {
+		child.parseExpression()
+		if !list || child.Current().Kind != tokenComma {
+			break
+		}
+		child.Advance()
+	}
+	if child.syntaxError != nil {
+		return child.syntaxError
+	}
+	return child.RequireEnd()
 }
 
 // captureExpressionUntilClauseKeyword collects tokens into a flat textual representation
@@ -892,10 +955,10 @@ func (p *parser) consumeRemainder() {
 // every remaining token in the statement and returns the concatenated source text with
 // identifier quoting preserved.
 //
-// LOSSY ROUND-TRIP: tokens are joined with single-space separators, so qualified-name
-// forms such as `a.b` re-emit as `a . b` (the dot is its own token and is sandwiched
-// between spaces). Callers that require lossless reconstruction must re-parse the
-// original SQL rather than relying on the captured text.
+// The round trip is lossy. Tokens are joined with single-space separators, so
+// qualified-name forms such as `a.b` re-emit as `a . b` (the dot is its own token and is
+// sandwiched between spaces). Callers that require lossless reconstruction must re-parse
+// the original SQL rather than relying on the captured text.
 //
 // Returns string which is the concatenated remaining source text, trimmed of surrounding
 // whitespace.
@@ -993,88 +1056,111 @@ scan:
 	return strings.TrimSpace(builder.String())
 }
 
-// parseDropTable handles `DROP TABLE [IF EXISTS] [db.]table`.
+// parseDropTable parses DROP TABLE, which may also drop a view in ClickHouse.
 //
-// It produces a CatalogueMutation with MutationDropTable kind, which also drops a view or
-// materialised view of the name, as the engine's DROP TABLE does.
-//
-// Returns *ast.CatalogueMutation with Kind=MutationDropTable.
-// Returns error on malformed input.
-func (p *parser) parseDropTable() (*ast.CatalogueMutation, error) {
-	mutation, err := p.parseDropQualifiedObject("TABLE", ast.MutationDropTable)
-	if mutation != nil {
-		mutation.DropsView = true
-	}
-	return mutation, err
+// Returns *ast.SchemaChange which describes the table drop.
+// Returns error when the DROP statement is malformed.
+func (p *parser) parseDropTable() (*ast.SchemaChange, error) {
+	return p.parseDropQualifiedObject("TABLE", ast.NewDropTable)
 }
 
 // parseDropView handles `DROP VIEW [IF EXISTS] [db.]view [ON CLUSTER c]`.
 //
-// Returns *ast.CatalogueMutation with Kind=MutationDropView.
-// Returns error on malformed input.
-func (p *parser) parseDropView() (*ast.CatalogueMutation, error) {
-	return p.parseDropQualifiedObject("VIEW", ast.MutationDropView)
+// Returns *ast.SchemaChange which drops the named view.
+// Returns error when the statement is malformed.
+func (p *parser) parseDropView() (*ast.SchemaChange, error) {
+	return p.parseDropQualifiedObject("VIEW", ast.NewDropView)
 }
 
-// parseDropQualifiedObject is the shared body of parseDropTable and parseDropView.
-// ClickHouse drops both TABLE and VIEW with the same grammar (`DROP {TABLE|VIEW} [IF
-// EXISTS] [db.]name [ON CLUSTER c] [SYNC]`), so the only difference between the two
-// callers is the object keyword and the resulting mutation kind.
+// parseDropQualifiedObject parses a DROP TABLE or DROP VIEW statement with one or more
+// qualified names.
 //
-// Takes objectKeyword (string), the keyword that follows DROP (TABLE / VIEW).
-// Takes mutationKind (ast.MutationKind), the kind to stamp onto the produced mutation.
+// Takes objectKeyword (string) which selects TABLE or VIEW.
+// Takes drop (func(sqlmodel.TableName, bool) *ast.SchemaChange) which builds a DROP
+// mutation for each qualified name.
 //
-// Returns the parsed mutation, with EngineSpecific populated when an ON CLUSTER clause
-// was present and IfExists set when the statement said IF EXISTS.
+// Returns *ast.SchemaChange which holds the drops in statement order.
+// Returns error when the DROP statement is malformed.
 func (p *parser) parseDropQualifiedObject(
 	objectKeyword string,
-	mutationKind ast.MutationKind,
-) (*ast.CatalogueMutation, error) {
+	drop func(sqlmodel.TableName, bool) *ast.SchemaChange,
+) (*ast.SchemaChange, error) {
 	if err := p.expectKeywordSequence("DROP", objectKeyword); err != nil {
 		return nil, err
 	}
-	ifExists := p.matchIfExists()
+	ifExists, err := p.MatchIfExists()
+	if err != nil {
+		return nil, err
+	}
 	database, name, err := p.parseDatabaseQualifiedName()
 	if err != nil {
 		return nil, err
 	}
-	mutation := ast.NewCatalogueMutation(mutationKind, database, name, ast.WithIfExists(ifExists))
+	mutation := drop(sqlmodel.TableName{Schema: database, Name: name}, ifExists)
+	for p.Current().Kind == tokenComma {
+		p.Advance()
+		database, name, err = p.parseDatabaseQualifiedName()
+		if err != nil {
+			return nil, err
+		}
+		mutation.AdditionalMutations = append(mutation.AdditionalMutations, drop(sqlmodel.TableName{Schema: database, Name: name}, ifExists))
+	}
 	if cluster := p.matchOnCluster(); cluster != "" {
-		mutation.EngineSpecific = map[string]string{engineClauseOnCluster: cluster}
+		switch op := mutation.Op.(type) {
+		case *ast.DropTable:
+			op.Cluster = cluster
+		case *ast.DropView:
+			op.Cluster = cluster
+		}
+	}
+	p.matchDropSync()
+	return mutation, nil
+}
+
+// matchDropSync consumes the SYNC that makes a DROP wait for the drop to finish, or NO
+// DELAY, its older spelling.
+func (p *parser) matchDropSync() {
+	if p.IsKeyword("NO") && p.Peek().IsKeyword(tokenIdentifier, "DELAY") {
+		p.Advance()
+		p.Advance()
+		return
 	}
 	p.MatchKeyword("SYNC")
-	return mutation, nil
 }
 
 // parseDropDatabase handles `DROP DATABASE [IF EXISTS] name [ON CLUSTER c]`. Modelled as
 // a DropSchema mutation since ClickHouse databases map onto the catalogue's schema
 // concept.
 //
-// Returns *ast.CatalogueMutation with Kind=MutationDropSchema.
-// Returns error on malformed input.
-func (p *parser) parseDropDatabase() (*ast.CatalogueMutation, error) {
+// Returns *ast.SchemaChange which drops the database.
+// Returns error when the statement is malformed.
+func (p *parser) parseDropDatabase() (*ast.SchemaChange, error) {
 	if err := p.expectKeywordSequence("DROP", "DATABASE"); err != nil {
 		return nil, err
 	}
-	ifExists := p.matchIfExists()
+	ifExists, err := p.MatchIfExists()
+	if err != nil {
+		return nil, err
+	}
 	name, err := p.parseIdentifierOrKeyword()
 	if err != nil {
 		return nil, err
 	}
-	mutation := ast.NewCatalogueMutation(ast.MutationDropSchema, name, "", ast.WithIfExists(ifExists))
+	dropSchema := &ast.DropSchema{Name: name, DropGuard: ast.DropGuard{IfExists: ifExists}, Cluster: ""}
+	mutation := ast.NewSchemaChange(dropSchema)
 	if cluster := p.matchOnCluster(); cluster != "" {
-		mutation.EngineSpecific = map[string]string{engineClauseOnCluster: cluster}
+		dropSchema.Cluster = cluster
 	}
-	p.MatchKeyword("SYNC")
+	p.matchDropSync()
 	return mutation, nil
 }
 
 // parseCreateDatabase handles `CREATE DATABASE [IF NOT EXISTS] name [ON CLUSTER c]
 // [ENGINE = ...]`.
 //
-// Returns *ast.CatalogueMutation with Kind=MutationCreateSchema.
-// Returns error on malformed input.
-func (p *parser) parseCreateDatabase() (*ast.CatalogueMutation, error) {
+// Returns *ast.SchemaChange which creates the database.
+// Returns error when the statement is malformed.
+func (p *parser) parseCreateDatabase() (*ast.SchemaChange, error) {
 	if _, err := p.ExpectKeyword("CREATE"); err != nil {
 		return nil, err
 	}
@@ -1082,22 +1168,32 @@ func (p *parser) parseCreateDatabase() (*ast.CatalogueMutation, error) {
 	if _, err := p.ExpectKeyword("DATABASE"); err != nil {
 		return nil, err
 	}
-	p.matchIfNotExists()
+	if _, err := p.MatchIfNotExists(); err != nil {
+		return nil, err
+	}
 	name, err := p.parseIdentifierOrKeyword()
 	if err != nil {
 		return nil, err
 	}
-	mutation := ast.NewCatalogueMutation(ast.MutationCreateSchema, name, "")
+	createSchema := &ast.CreateSchema{Name: name, Cluster: "", Engine: "", Comment: ""}
+	mutation := ast.NewSchemaChange(createSchema)
 	if cluster := p.matchOnCluster(); cluster != "" {
-		mutation.EngineSpecific = map[string]string{engineClauseOnCluster: cluster}
+		createSchema.Cluster = cluster
 	}
 
 	if p.MatchKeyword(engineClauseEngine) {
-		if mutation.EngineSpecific == nil {
-			mutation.EngineSpecific = map[string]string{}
+		value, err := p.captureClauseValue()
+		if err != nil {
+			return nil, err
 		}
-		mutation.EngineSpecific[engineClauseEngine] = p.captureClauseValue()
+		createSchema.Engine = value
 	}
+	if p.MatchKeyword(kwSettings) {
+		if _, err := p.captureExpressionList(); err != nil {
+			return nil, err
+		}
+	}
+	createSchema.Comment, _ = p.parseViewComment()
 	return mutation, nil
 }
 
@@ -1130,266 +1226,6 @@ func isValueLikeToken(kind tokenKind) bool {
 	return kind == tokenIdentifier || kind == tokenNumber || kind == tokenString
 }
 
-// extractMergeTreeFamilyParams lifts MergeTree-family positional parameters into keys.
-//
-// When the engine is one of the MergeTree-family forms with positional parameters, each
-// parameter is lifted into a dedicated EngineSpecific key. The recognised forms are
-// ReplacingMergeTree(ver_col [, is_deleted_col]), CollapsingMergeTree(sign),
-// VersionedCollapsingMergeTree(sign, version), SummingMergeTree([(col, col, ...)]),
-// ReplicatedMergeTree(zoo_path, replica_name), and ReplicatedReplacingMergeTree(zoo_path,
-// replica_name [, version_column]). Leading `=` whitespace and any case variant of the
-// engine name are tolerated. Engines outside this set are left alone; the caller's
-// catch-all ENGINE key still carries the full text.
-//
-// Takes mutation (*ast.CatalogueMutation) whose EngineSpecific map is populated.
-// Takes engineText (string) which is the captured engine clause text.
-func extractMergeTreeFamilyParams(mutation *ast.CatalogueMutation, engineText string) {
-	name, arguments := splitEngineNameAndArgs(engineText)
-	if handler, found := mergeTreeFamilyHandlers[strings.ToLower(name)]; found {
-		handler(mutation, name, arguments)
-	}
-}
-
-// applyReplacingMergeTreeArgs populates the ReplacingMergeTree-specific EngineSpecific
-// keys from the parsed argument list. The first argument is the version column; the
-// optional second argument is the is_deleted column.
-//
-// Takes mutation (*ast.CatalogueMutation) whose EngineSpecific map is populated.
-// Takes arguments ([]string) which are the parsed engine arguments in order.
-func applyReplacingMergeTreeArgs(mutation *ast.CatalogueMutation, _ string, arguments []string) {
-	if len(arguments) >= 1 {
-		mutation.EngineSpecific[engineKeyMergeTreeVersionColumn] = arguments[0]
-	}
-	if len(arguments) >= 2 {
-		mutation.EngineSpecific[engineKeyMergeTreeIsDeletedColumn] = arguments[1]
-	}
-}
-
-// applyCollapsingMergeTreeArgs populates the sign column for the CollapsingMergeTree
-// engine variant.
-//
-// Takes mutation (*ast.CatalogueMutation) whose EngineSpecific map is populated.
-// Takes arguments ([]string) which are the parsed engine arguments in order.
-func applyCollapsingMergeTreeArgs(mutation *ast.CatalogueMutation, _ string, arguments []string) {
-	if len(arguments) >= 1 {
-		mutation.EngineSpecific[engineKeyMergeTreeSignColumn] = arguments[0]
-	}
-}
-
-// applyVersionedCollapsingMergeTreeArgs captures both the sign and version columns of
-// VersionedCollapsingMergeTree.
-//
-// Takes mutation (*ast.CatalogueMutation) whose EngineSpecific map is populated.
-// Takes arguments ([]string) which are the parsed engine arguments in order.
-func applyVersionedCollapsingMergeTreeArgs(mutation *ast.CatalogueMutation, _ string, arguments []string) {
-	if len(arguments) >= 1 {
-		mutation.EngineSpecific[engineKeyMergeTreeSignColumn] = arguments[0]
-	}
-	if len(arguments) >= 2 {
-		mutation.EngineSpecific[engineKeyMergeTreeVersionColumn] = arguments[1]
-	}
-}
-
-// applySummingMergeTreeArgs joins the SummingMergeTree column list into a single
-// comma-separated string for the EngineSpecific key.
-//
-// Takes mutation (*ast.CatalogueMutation) whose EngineSpecific map is populated.
-// Takes arguments ([]string) which are the parsed engine arguments in order.
-func applySummingMergeTreeArgs(mutation *ast.CatalogueMutation, _ string, arguments []string) {
-	if len(arguments) > 0 {
-		mutation.EngineSpecific[engineKeyMergeTreeSummingColumns] = strings.Join(arguments, ", ")
-	}
-}
-
-// applyReplicatedMergeTreeArgs captures the Keeper / ZooKeeper path plus replica name of
-// ReplicatedMergeTree.
-//
-// Takes mutation (*ast.CatalogueMutation) whose EngineSpecific map is populated.
-// Takes arguments ([]string) which are the parsed engine arguments in order.
-func applyReplicatedMergeTreeArgs(mutation *ast.CatalogueMutation, _ string, arguments []string) {
-	if len(arguments) >= 1 {
-		mutation.EngineSpecific[engineKeyMergeTreeZooPath] = arguments[0]
-	}
-	if len(arguments) >= 2 {
-		mutation.EngineSpecific[engineKeyMergeTreeReplicaName] = arguments[1]
-	}
-}
-
-// applyReplicatedReplacingMergeTreeArgs captures the Keeper / ZooKeeper path plus replica
-// name and the optional version column of ReplicatedReplacingMergeTree.
-//
-// Takes mutation (*ast.CatalogueMutation) whose EngineSpecific map is populated.
-// Takes arguments ([]string) which are the parsed engine arguments in order.
-func applyReplicatedReplacingMergeTreeArgs(mutation *ast.CatalogueMutation, _ string, arguments []string) {
-	applyReplicatedMergeTreeArgs(mutation, "", arguments)
-	const replicatedReplacingVersionIndex = 2
-	if len(arguments) >= replicatedReplacingVersionIndex+1 {
-		mutation.EngineSpecific[engineKeyMergeTreeVersionColumn] = arguments[replicatedReplacingVersionIndex]
-	}
-}
-
-// splitEngineNameAndArgs decomposes an engine clause text into its name and arguments.
-//
-// A text such as `ReplacingMergeTree(version, is_deleted)` yields the name plus the
-// trimmed positional argument list. The argument splitter is paren-aware so nested
-// expressions (`(col, func(a, b))`) do not split on internal commas.
-//
-// Takes engineText (string) which is the captured engine clause text.
-//
-// Returns string which is the bare engine name.
-// Returns []string which are the positional arguments, or nil when the engine has no
-// parameter parens (for example `Log`).
-func splitEngineNameAndArgs(engineText string) (string, []string) {
-	trimmed := strings.TrimSpace(engineText)
-	openIndex := indexOutsideQuotes(trimmed, '(')
-	if openIndex < 0 {
-		return trimmed, nil
-	}
-	name := strings.TrimSpace(trimmed[:openIndex])
-	closeIndex := lastIndexOutsideQuotes(trimmed, ')')
-	if closeIndex <= openIndex {
-		return name, nil
-	}
-	body := trimmed[openIndex+1 : closeIndex]
-	arguments := splitTopLevelArguments(body)
-	return name, arguments
-}
-
-// indexOutsideQuotes returns the index of the first occurrence of target that lies
-// outside a single-quoted string literal, or -1 when no such occurrence exists. Backslash
-// escapes inside a literal are respected so an escaped quote does not prematurely close
-// the string.
-//
-// Takes text (string) which is the text to scan.
-// Takes target (byte) which is the character to locate.
-//
-// Returns int which is the byte index of the first unquoted target, or -1.
-func indexOutsideQuotes(text string, target byte) int {
-	inString := false
-	for index := 0; index < len(text); index++ {
-		character := text[index]
-		if inString {
-			switch character {
-			case '\\':
-				index++
-			case '\'':
-				inString = false
-			}
-			continue
-		}
-		if character == '\'' {
-			inString = true
-			continue
-		}
-		if character == target {
-			return index
-		}
-	}
-	return -1
-}
-
-// lastIndexOutsideQuotes returns the index of the last occurrence of target that lies
-// outside a single-quoted string literal, or -1 when no such occurrence exists. Backslash
-// escapes inside a literal are respected so an escaped quote does not prematurely close
-// the string.
-//
-// Takes text (string) which is the text to scan.
-// Takes target (byte) which is the character to locate.
-//
-// Returns int which is the byte index of the last unquoted target, or -1.
-func lastIndexOutsideQuotes(text string, target byte) int {
-	inString := false
-	found := -1
-	for index := 0; index < len(text); index++ {
-		character := text[index]
-		if inString {
-			switch character {
-			case '\\':
-				index++
-			case '\'':
-				inString = false
-			}
-			continue
-		}
-		if character == '\'' {
-			inString = true
-			continue
-		}
-		if character == target {
-			found = index
-		}
-	}
-	return found
-}
-
-// splitTopLevelArguments splits a comma-separated argument list at the top level.
-//
-// Nested parens and single-quoted string literals are honoured. Each returned argument is
-// whitespace-trimmed; empty entries are dropped. A comma or paren inside a single-quoted
-// literal (with backslash escapes respected) is part of the literal rather than a
-// delimiter.
-//
-// Takes body (string) which is the comma-separated argument text.
-//
-// Returns []string which are the trimmed top-level arguments.
-func splitTopLevelArguments(body string) []string {
-	var arguments []string
-	var current strings.Builder
-	depth := 0
-	for index := 0; index < len(body); index++ {
-		character := body[index]
-		switch {
-		case character == '\'':
-			index = writeQuotedLiteral(&current, body, index)
-		case character == '(':
-			depth++
-			current.WriteByte(character)
-		case character == ')':
-			depth--
-			current.WriteByte(character)
-		case character == ',' && depth == 0:
-			if trimmed := strings.TrimSpace(current.String()); trimmed != "" {
-				arguments = append(arguments, trimmed)
-			}
-			current.Reset()
-		default:
-			current.WriteByte(character)
-		}
-	}
-	if trimmed := strings.TrimSpace(current.String()); trimmed != "" {
-		arguments = append(arguments, trimmed)
-	}
-	return arguments
-}
-
-// writeQuotedLiteral copies the single-quoted literal that begins at the opening quote at
-// start into builder, honouring backslash escapes, and returns the index of its closing
-// quote so the caller's loop increment advances past the whole literal. An unterminated
-// literal consumes to the end of input.
-//
-// Takes builder (*strings.Builder) which receives the copied literal bytes.
-// Takes body (string) which is the text being scanned.
-// Takes start (int) which is the index of the opening single quote.
-//
-// Returns int which is the index of the closing quote, or the final index on no close.
-func writeQuotedLiteral(builder *strings.Builder, body string, start int) int {
-	builder.WriteByte(body[start])
-	for index := start + 1; index < len(body); index++ {
-		character := body[index]
-		builder.WriteByte(character)
-		switch character {
-		case '\\':
-			if index+1 < len(body) {
-				index++
-				builder.WriteByte(body[index])
-			}
-		case '\'':
-			return index
-		}
-	}
-	return len(body) - 1
-}
-
 // isClauseKeyword reports whether the identifier text matches one of the engine-tail
 // clause keywords that terminate captureExpressionUntilClauseKeyword. The comparison is
 // case-insensitive.
@@ -1398,13 +1234,13 @@ func writeQuotedLiteral(builder *strings.Builder, body string, start int) int {
 // terminate the capture so MV declarations interleaved with engine clauses do not see
 // their trailing modifiers eaten by the ORDER / TTL / SETTINGS body parser.
 //
-// Takes candidate (token) which is the token to test; a delimited identifier never
+// Takes candidate (token) which is the token to test, and a delimited identifier never
 // matches.
 //
 // Returns bool which is true when text is an engine-tail clause keyword.
 func isClauseKeyword(candidate token) bool {
 	switch candidate.Keyword(tokenIdentifier) {
-	case "PARTITION", "ORDER", "PRIMARY", "SAMPLE", engineClauseTTL, "SETTINGS", engineClauseComment, "AS", engineClauseEngine,
+	case "PARTITION", "ORDER", "PRIMARY", "SAMPLE", engineClauseTTL, kwSettings, engineClauseComment, "AS", engineClauseEngine,
 		"POPULATE", "EMPTY", "DEFINER", "SQL":
 		return true
 	default:
@@ -1463,8 +1299,9 @@ func writeClauseToken(builder *strings.Builder, candidate token, depth int) int 
 }
 
 // writeTokenAsSourceText writes the token's source representation to builder. String
-// literals are quoted (with embedded single quotes doubled); identifiers that contain
-// unsafe characters are wrapped in backticks; all other token kinds are emitted verbatim.
+// literals are quoted (with embedded single quotes doubled), identifiers that contain
+// unsafe characters are wrapped in backticks, and all other token kinds are emitted
+// verbatim.
 //
 // Takes builder (*strings.Builder) which receives the rendered token text.
 // Takes candidate (token) which is the token to render.
@@ -1518,7 +1355,7 @@ func identifierNeedsQuoting(value string) bool {
 
 // inferPrimaryKeyFromOrderBy extracts the column list from a ClickHouse `ORDER BY (col1,
 // col2)` or `ORDER BY col1` clause. When no explicit PRIMARY KEY is declared, ClickHouse
-// treats ORDER BY as the table's primary key for indexing purposes; we mirror that.
+// treats ORDER BY as the table's primary key for indexing purposes, and we mirror that.
 //
 // The split is paren-aware via splitTopLevelArguments so multi-argument function calls in
 // the key expression (for example `ORDER BY (cityHash64(a, b), c)`) are kept intact

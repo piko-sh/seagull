@@ -1,2 +1,3 @@
 CREATE TABLE fuzz_floats (value DOUBLE PRECISION NOT NULL);
 CREATE TABLE fuzz_nullable (value DOUBLE PRECISION);
+CREATE TABLE binary32_values (id INTEGER NOT NULL, value FLOAT NOT NULL, optional FLOAT);

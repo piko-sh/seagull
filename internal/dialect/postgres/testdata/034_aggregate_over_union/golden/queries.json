@@ -15,6 +15,9 @@
       }
     ],
     "ReadOnly": true,
+    "RowShape": {
+      "ItemsShapeRows": true
+    },
     "SQL": "-- sgl.query(name: CountUnion, command: one)\nWITH t AS (\n    SELECT thing FROM things\n    UNION ALL\n    SELECT thing FROM things\n)\nSELECT COUNT(*) AS total FROM t;",
     "Template": "WITH t AS (\\n    SELECT thing FROM things\\n    UNION ALL\\n    SELECT thing FROM things\\n)\\nSELECT ⟨c0 aliased:COUNT(*)⟩ AS total FROM t;"
   }

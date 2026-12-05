@@ -1,0 +1,1 @@
+CREATE TABLE berths (id INTEGER NOT NULL, spot STRUCT(a INTEGER));

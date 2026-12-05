@@ -17,7 +17,7 @@
 // strip others of their rights and dignity.
 
 // Command 019_ctes_and_windows applies its migrations to an in-memory DuckDB database,
-// then runs the example in example.go: a gull colony is read through a recursive CTE, a
+// then runs the example in example.go. It reads a gull colony through a recursive CTE, a
 // CTE feeding window functions, and a view.
 //
 // Run it with `go run .`, or `go run . -db example.duckdb` to keep the database in a

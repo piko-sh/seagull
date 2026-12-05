@@ -14,7 +14,7 @@ type AddSailingParams struct {
 }
 
 func (queries *Queries) AddSailing(ctx context.Context, params AddSailingParams) error {
-	_, err := queries.writer.ExecContext(ctx, addSailingSQL, params.Origin, params.Destination, params.Departs, params.SeatsFree)
+	_, err := queries.writer.ExecContext(ctx, addSailingSQL, params.Origin, params.Destination, params.Departs, int64(params.SeatsFree))
 	return err
 }
 
@@ -23,7 +23,7 @@ SET seats_free = seats_free - ?
 WHERE id = ? AND seats_free >= ?;`
 
 type BookSeatsParams struct {
-	Seats     int32
+	Seats     int64
 	SailingID int64
 }
 

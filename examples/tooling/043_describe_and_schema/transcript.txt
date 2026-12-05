@@ -36,7 +36,7 @@ Go:
     func (queries *Queries) ListBooksByAuthor(ctx context.Context, name string) ([]ListBooksByAuthorRow, error)
 # exit 0
 
-# Two or more parameters become a Params struct; a nullable column becomes a pointer.
+# Two or more parameters become a Params struct, and a nullable column becomes Null[string].
 $ sgl describe AddBook
 AddBook (exec) in database "library", db/queries/books.sql:8
 

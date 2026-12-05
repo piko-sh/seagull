@@ -33,7 +33,7 @@ import (
 // inferred projection when non-empty.
 //
 // Returns *ast.RawQueryAnalysis which holds the analysed view body, or nil when the body
-// is not analysed; the catalogue then falls back to the bare column-name list.
+// is not analysed, in which case the catalogue falls back to the bare column-name list.
 // Returns *ast.Warning which says why the body was not analysed, or nil.
 // Returns error when the body is missing or malformed.
 func (p *parser) analyseViewBody(columnNames []string) (*ast.RawQueryAnalysis, *ast.Warning, error) {
@@ -43,7 +43,7 @@ func (p *parser) analyseViewBody(columnNames []string) (*ast.RawQueryAnalysis, *
 	}
 
 	if len(columnNames) > 0 && !slices.ContainsFunc(viewAnalysis.OutputColumns, dialectkit.IsStarColumn) {
-		if overlayErr := dialectkit.OverlayViewColumnNames(viewAnalysis, columnNames, dialectkit.UndeclaredColumnsKept); overlayErr != nil {
+		if overlayErr := dialectkit.OverlayViewColumnNames(viewAnalysis, columnNames, ast.UndeclaredColumnsKept); overlayErr != nil {
 			err := p.syntaxErrorAt(overlayErr.Error())
 			p.recordSyntaxError(err)
 			return nil, nil, err
@@ -93,8 +93,8 @@ func (p *parser) analyseQueryBody(what string) (*ast.RawQueryAnalysis, *ast.Warn
 // Takes tokens ([]token) which are the body's tokens.
 //
 // Returns *ast.RawQueryAnalysis which describes the body.
-// Returns error when the body is malformed or has tokens left over: the first problem
-// found in it.
+// Returns error when the body is malformed or has tokens left over, giving the first
+// problem found in it.
 func (p *parser) analyseIsolatedViewBody(tokens []token) (*ast.RawQueryAnalysis, error) {
 	viewParser := p.newChildParser(tokens)
 	viewParser.statement = newStatementState(tokens)
@@ -110,17 +110,15 @@ func (p *parser) analyseIsolatedViewBody(tokens []token) (*ast.RawQueryAnalysis,
 	return analysis, nil
 }
 
-// withUnanalysedBody records a statement's query body as not analysed when a warning says
-// why.
+// changeWithUnanalysedBody attaches a partial analysis diagnostic to a DDL statement.
 //
-// Takes unanalysed (*ast.Warning) which says why the body was not analysed, or nil when
-// it was.
+// Takes change (*ast.SchemaChange) which holds the parsed DDL statement.
+// Takes warning (*ast.Warning) which describes the unanalysed part of the statement.
 //
-// Returns ast.CatalogueMutationOption which records the warning, or does nothing for nil.
-func withUnanalysedBody(unanalysed *ast.Warning) ast.CatalogueMutationOption {
-	return func(mutation *ast.CatalogueMutation) {
-		if unanalysed != nil {
-			ast.WithUnanalysedPart(*unanalysed)(mutation)
-		}
+// Returns *ast.SchemaChange which holds the change and its warning.
+func changeWithUnanalysedBody(change *ast.SchemaChange, warning *ast.Warning) *ast.SchemaChange {
+	if warning != nil {
+		change.UnanalysedParts = append(change.UnanalysedParts, *warning)
 	}
+	return change
 }

@@ -9,13 +9,15 @@ order: 220
 
 # Output writing API
 
-`seagull.WriteFiles` publishes a generation result into an output directory. It creates the directory when necessary, writes each non-empty result file atomically and optionally removes stale generated output.
+`seagull.WriteFiles` publishes a generation result into an output directory. It creates the directory when necessary, writes each non-empty result file atomically and, unless told otherwise, removes stale generated output.
 
 ## Replacement and pruning
 
-Every filename in `Result.Files` is an output destination. An existing file with that name is replaced regardless of its header or who wrote it. A file with identical content and permissions is left unchanged. Use a dedicated generated directory to avoid overwriting hand-written files with colliding names.
+A write replaces the files the result names and then prunes the generated files it no longer names. Every filename in `Result.Files` is an output destination, so an existing file with that name is replaced whatever its header and whoever wrote it, although a file with identical content and permissions is left untouched. A hand-written file that shares a name with a generated one is therefore overwritten unless the output has a directory of its own.
 
-After successful writing, pruning removes files whose first line matches the selected header or a legacy header and whose names are absent from the result. The header may end with a line feed or a carriage return and line feed, so generated files checked out with CRLF line endings are still recognised; only as many bytes as the longest header and its line ending are read from each candidate. Files with other names and headers remain. Pruning considers regular files only: symbolic links, named pipes, sockets, devices and directories in the output directory are never opened or removed, so a named pipe cannot hang the writer and a link pointing outside the directory does not fail it. Filenames are restricted to plain base names, and the writer uses a sandbox rooted at the output directory.
+Once writing succeeds, pruning removes each file whose first line matches the selected header, or one of the extra headers from `WithLegacyHeaders`, and whose name is absent from the result. A header followed by CRLF still matches, while files with other names or headers remain. Pruning considers only regular files, so it never opens or removes symbolic links, named pipes, devices or directories in the output directory. Because filenames must be plain base names, no file is written outside the output directory.
+
+This call writes a result with permissions of its own and also prunes files that carry an older tool's header:
 
 ```go
 err := seagull.WriteFiles("internal/store", result,
@@ -24,19 +26,21 @@ err := seagull.WriteFiles("internal/store", result,
 )
 ```
 
+Each write option changes one part of this behaviour:
+
 | Write option | Default | Purpose |
 |---|---|---|
 | `WithPrune(bool)` | `true` | Remove stale generated files after writing. |
 | `WithHeader(string)` | `Result.Header` | Header identifying stale files eligible for deletion. |
-| `WithLegacyHeaders(...string)` | none | Additional earlier headers eligible for stale deletion. |
+| `WithLegacyHeaders(...string)` | none | Further headers whose files are eligible for stale deletion, such as the header used before a preset change. |
 | `WithPermissions(fs.FileMode)` | `0644` | Permissions of written files. |
 
-A nil result, a nil write option, an empty directory or a filename that is not a plain base name is refused with an error wrapping `ErrInvalidConfig`. Atomic replacement applies to individual files. Publication of a whole package is not a directory-wide transaction.
+A nil result, a nil write option, an empty directory or a filename that is not a plain base name is refused with an error wrapping `ErrInvalidConfig`. Replacement is atomic for each file but not for the directory, so publishing a whole package is not a single transaction.
 
 ## Failed and partial results
 
-An ordinary result with error diagnostics has no files. `WriteFiles` refuses it and returns `Result.Err()` instead of pruning the previous output.
+A result that reports errors is written only when it is marked as partial. An ordinary result with error diagnostics has no files, so `WriteFiles` refuses it and returns `Result.Err()` rather than pruning the previous output.
 
-With `WithSkipFailingQueries()`, a result can contain a partial package and still report errors. `WriteFiles` accepts it when `Result.Partial` is true. Methods for rejected queries disappear, and wholly rejected query files may be pruned as stale output. A caller publishing partial results must make that policy deliberate and still report `Result.Err()`.
+With `WithSkipFailingQueries()`, a result can hold a partial package and still report errors, and `WriteFiles` accepts it because `Result.Partial` is true. The methods of rejected queries then disappear, and a query file whose queries were all rejected may be pruned as stale output. A caller that publishes partial results should do so deliberately and must still report `Result.Err()`.
 
-See [generator errors](generator-api.md#errors-and-diagnostics) and [reproducibility](../explanation/reproducibility.md).
+[Generator errors](generator-api.md#errors-and-diagnostics) describes how a result reports its diagnostics.

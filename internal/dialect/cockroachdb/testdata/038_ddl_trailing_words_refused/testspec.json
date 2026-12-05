@@ -1,0 +1,4 @@
+{
+  "description": "A word left after a complete DDL statement is refused rather than dropped: DROP TABLE archive bogus does not drop archive, and an index that ends in a stray word is not created.",
+  "expectedDiagnosticCount": 2
+}
