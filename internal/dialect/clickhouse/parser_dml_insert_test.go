@@ -163,3 +163,46 @@ func TestMisplacedBracesAreLocatedParseErrors(t *testing.T) {
 		})
 	}
 }
+
+func TestInsertRowsAreReadAsTheValuesFormatReadsThem(t *testing.T) {
+	t.Parallel()
+
+	testCases := []struct {
+		name    string
+		sql     string
+		refusal string
+	}{
+		{name: "rows without commas and a trailing comma", sql: "INSERT INTO c (id, v) VALUES (1, 'x') (2, 'y'),", refusal: ""},
+		{name: "nested values", sql: "INSERT INTO c (id, v) VALUES (1, -2), (3, [1, 2]), (4, {'a': 1}), (5, (1, 2))", refusal: ""},
+		{name: "Values format rows", sql: "INSERT INTO c FORMAT Values (1, 'x'), (2, 'y')", refusal: ""},
+		{name: "Values format with no rows", sql: "INSERT INTO c FORMAT Values", refusal: ""},
+		{name: "another format's data", sql: `INSERT INTO c FORMAT JSONEachRow {"id": 1}`, refusal: ""},
+		{name: "settings after the inserted query", sql: "INSERT INTO c (id, v) (SELECT 1, 'x') SETTINGS max_threads = 1", refusal: ""},
+		{name: "a doubled comma", sql: "INSERT INTO c VALUES (1, 'x'), (2,, 'y')", refusal: "expected a value before ,"},
+		{name: "a doubled comma between placeholders", sql: "INSERT INTO c (id, v) VALUES ({p1:Int64},, {p2:String})", refusal: "expected a value before ,"},
+		{name: "adjacent values", sql: "INSERT INTO c VALUES (1 'x'), (2, 'y')", refusal: "expected an operator or a comma before 'x'"},
+		{name: "an empty row", sql: "INSERT INTO TABLE c VALUES ()", refusal: "expected a value in the VALUES row"},
+		{name: "a doubled comma after settings", sql: "INSERT INTO c (id, v) SETTINGS max_threads = 1 VALUES (1,, 'x')", refusal: "expected a value before ,"},
+		{name: "a doubled comma in Values format rows", sql: "INSERT INTO c FORMAT Values (1,, 'x')", refusal: "expected a value before ,"},
+		{name: "adjacent values in Values format rows", sql: "INSERT INTO c FORMAT Values (1 'x')", refusal: "expected an operator or a comma before 'x'"},
+		{name: "words after Values format rows", sql: "INSERT INTO c FORMAT Values (1, 'x') garbage", refusal: "expected a parenthesised row of values"},
+		{name: "a keyword after Values format rows", sql: "INSERT INTO c FORMAT Values (1, 'x') SELECT", refusal: "expected a parenthesised row of values"},
+		{name: "FORMAT without a format name", sql: "INSERT INTO c FORMAT (1, 'x')", refusal: "expected a format name after FORMAT"},
+		{name: "SETTINGS without a setting", sql: "INSERT INTO c (id, v) (SELECT 1, 'x') SETTINGS", refusal: "expected a setting after SETTINGS"},
+		{name: "SETTINGS without a setting before a semicolon", sql: "INSERT INTO c (SELECT a.id, a.v FROM a) SETTINGS;", refusal: "expected a setting after SETTINGS"},
+		{name: "a trailing INTO", sql: "INSERT INTO TABLE c SELECT a.id, a.v FROM a INTO", refusal: "expected the end of the statement"},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			err := analyseError(t, testCase.sql)
+			if testCase.refusal == "" {
+				require.NoError(t, err)
+				return
+			}
+			require.ErrorIs(t, err, fault.ErrParse)
+			assert.ErrorContains(t, err, testCase.refusal)
+		})
+	}
+}

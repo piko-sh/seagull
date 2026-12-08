@@ -905,7 +905,8 @@ func (p *parser) parseUsingColumns() ([]string, error) {
 //
 // Returns ast.TableReference which describes the parsed reference.
 // Returns []string which holds the column alias list, or nil when there is none.
-// Returns error when no table name is present or the reference is malformed.
+// Returns error when no table name is present, AS names no alias, or the reference is
+// malformed.
 func (p *parser) parseTableReference() (ast.TableReference, []string, error) {
 	if p.IsKeyword("ONLY") && p.Peek().Kind == tokenIdentifier {
 		p.Advance()
@@ -928,9 +929,10 @@ func (p *parser) parseTableReference() (ast.TableReference, []string, error) {
 
 	alias := ""
 	if p.matchFromAlias() {
-		if p.Current().Kind == tokenIdentifier {
-			alias = p.Advance().Value
+		if p.Current().Kind != tokenIdentifier {
+			return ast.TableReference{}, nil, p.syntaxError("expected an alias after AS")
 		}
+		alias = p.Advance().Value
 	} else if p.isBareTableAlias() {
 		alias = p.Advance().Value
 	}
@@ -1112,7 +1114,7 @@ func (p *parser) isSQLValueFunctionStart() bool {
 //
 // Takes joinKind (ast.JoinKind) which classifies the join context.
 //
-// Returns error when the inner query fails to parse or analyse.
+// Returns error when the inner query fails to parse or analyse, or AS names no alias.
 func (p *parser) parseDerivedTable(joinKind ast.JoinKind) error {
 	innerAnalysis, analyseError := p.analyseSubqueryBody()
 	if analyseError != nil {
@@ -1121,9 +1123,10 @@ func (p *parser) parseDerivedTable(joinKind ast.JoinKind) error {
 
 	alias := ""
 	if p.matchFromAlias() {
-		if p.Current().Kind == tokenIdentifier {
-			alias = p.Advance().Value
+		if p.Current().Kind != tokenIdentifier {
+			return p.syntaxError("expected an alias after AS")
 		}
+		alias = p.Advance().Value
 	} else if p.isBareTableAlias() {
 		alias = p.Advance().Value
 	}

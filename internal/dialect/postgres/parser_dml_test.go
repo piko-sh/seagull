@@ -3163,6 +3163,115 @@ func TestAConflictClauseWithoutAnActionFailsTheStatement(t *testing.T) {
 	}
 }
 
+func TestAnInsertThePostgresServerRefusesFailsTheStatement(t *testing.T) {
+	t.Parallel()
+
+	testCases := []struct {
+		name        string
+		sql         string
+		wantMessage string
+	}{
+		{name: "a doubled comma in a VALUES row", sql: "INSERT INTO users (id, name) VALUES ($1,, $2)", wantMessage: "expected a value before ,"},
+		{name: "a trailing comma in a VALUES row", sql: "INSERT INTO users VALUES (1, 'x',)", wantMessage: "expected a value before )"},
+		{name: "an empty VALUES row", sql: "INSERT INTO users VALUES ()", wantMessage: "expected a value in the VALUES row"},
+		{name: "two values without a comma", sql: "INSERT INTO users VALUES (1 'x')", wantMessage: "expected an operator or a comma before 'x'"},
+		{name: "a later row without a comma", sql: "INSERT INTO users VALUES (1, 'x'), (2 'y')", wantMessage: "expected an operator or a comma before 'y'"},
+		{name: "a column list before DEFAULT VALUES", sql: "INSERT INTO users (id, name) DEFAULT VALUES", wantMessage: "DEFAULT VALUES takes no column list"},
+		{name: "DO UPDATE without a conflict target", sql: "INSERT INTO users VALUES (1, 'x') ON CONFLICT DO UPDATE SET name = excluded.name", wantMessage: "ON CONFLICT DO UPDATE requires inference specification or constraint name"},
+		{name: "a word after the assigned value", sql: "INSERT INTO users VALUES (1, 'x') ON CONFLICT (id) DO UPDATE SET name = excluded.name garbage", wantMessage: "expected the end of the assigned value"},
+		{name: "AS after the assigned value", sql: "INSERT INTO users VALUES (1, 'x') ON CONFLICT (id) DO UPDATE SET name = excluded.name AS", wantMessage: "expected the end of the assigned value"},
+		{name: "two values assigned without an operator", sql: "INSERT INTO users VALUES (1, 'x') ON CONFLICT (id) DO UPDATE SET name = excluded.name excluded.id IN (SELECT 1)", wantMessage: "expected the end of the assigned value"},
+		{name: "an assignment without a column", sql: "INSERT INTO users VALUES (1, 'x') ON CONFLICT (id) DO UPDATE SET = excluded.name", wantMessage: "expected the name of the column to assign"},
+		{name: "an assignment without an equals sign", sql: "UPDATE users SET name excluded", wantMessage: "expected '=' after the column to assign"},
+		{name: "an assignment without a value", sql: "UPDATE users SET name = WHERE id = 1", wantMessage: "expected a value to assign"},
+		{name: "a word after an UPDATE's assigned value", sql: "UPDATE users SET name = 'x' garbage", wantMessage: "expected the end of the assigned value"},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			_, err := analyseWithContext(t.Context(), New(), testCase.sql)
+
+			var parseError *dialectkit.ParseError
+			require.ErrorAs(t, err, &parseError)
+			assert.Equal(t, testCase.wantMessage, parseError.Message)
+		})
+	}
+}
+
+func TestAnInsertThePostgresServerAcceptsStillParses(t *testing.T) {
+	t.Parallel()
+
+	for _, sql := range []string{
+		"INSERT INTO users VALUES (1)",
+		"INSERT INTO users DEFAULT VALUES",
+		"INSERT INTO users VALUES (1, 'a'\n'b')",
+		"INSERT INTO users VALUES (-1, $1::text), (2, ARRAY[1, 2]::text)",
+		"INSERT INTO users VALUES (1, 'x') ON CONFLICT ON CONSTRAINT users_pkey DO UPDATE SET name = DEFAULT",
+		"INSERT INTO users VALUES (1, 'x') ON CONFLICT (id) DO UPDATE SET name = excluded.name WHERE users.id > 0 RETURNING id",
+		"UPDATE users SET name = CASE WHEN id > $1 THEN 'a' ELSE 'b' END, id = 2 WHERE id = 1",
+	} {
+		t.Run(sql, func(t *testing.T) {
+			t.Parallel()
+
+			_, err := analyseWithContext(t.Context(), New(), sql)
+			require.NoError(t, err)
+		})
+	}
+}
+
+func TestATableReferenceEndingInAsFailsTheStatement(t *testing.T) {
+	t.Parallel()
+
+	for _, sql := range []string{
+		"SELECT u.id FROM users AS",
+		"WITH x AS (TABLE users) SELECT x.id FROM x AS",
+		"SELECT d.id FROM (SELECT id FROM users) AS",
+	} {
+		t.Run(sql, func(t *testing.T) {
+			t.Parallel()
+
+			_, err := analyseWithContext(t.Context(), New(), sql)
+
+			var parseError *dialectkit.ParseError
+			require.ErrorAs(t, err, &parseError)
+			assert.Equal(t, "expected an alias after AS", parseError.Message)
+		})
+	}
+}
+
+func TestATableCommandTakesAnAliasOnlyInAFlavourThatAllowsIt(t *testing.T) {
+	t.Parallel()
+
+	testCases := []struct {
+		name      string
+		engine    *Dialect
+		sql       string
+		wantAlias string
+		wantError bool
+	}{
+		{name: "PostgreSQL refuses an alias", engine: New(), sql: "TABLE users z", wantAlias: "", wantError: true},
+		{name: "an alias", engine: New(WithFlavour(Flavour{TableCommandAlias: true})), sql: "TABLE users z", wantAlias: "z", wantError: false},
+		{name: "an unreserved keyword as the alias", engine: New(WithFlavour(Flavour{TableCommandAlias: true})), sql: "TABLE users settings", wantAlias: "settings", wantError: false},
+		{name: "a reserved keyword is no alias", engine: New(WithFlavour(Flavour{TableCommandAlias: true})), sql: "TABLE users ORDER BY 1", wantAlias: "", wantError: false},
+		{name: "a set operation is no alias", engine: New(WithFlavour(Flavour{TableCommandAlias: true})), sql: "TABLE users UNION TABLE users", wantAlias: "", wantError: false},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			analysis, err := analyseWithContext(t.Context(), testCase.engine, testCase.sql)
+			if testCase.wantError {
+				require.Error(t, err)
+				return
+			}
+			require.NoError(t, err)
+			require.NotEmpty(t, analysis.FromTables)
+			assert.Equal(t, testCase.wantAlias, analysis.FromTables[0].Alias)
+		})
+	}
+}
+
 func TestACallOfAProcedureFindsItsResultByTheCaseOfItsName(t *testing.T) {
 	t.Parallel()
 

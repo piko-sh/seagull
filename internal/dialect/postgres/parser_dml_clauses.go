@@ -110,6 +110,18 @@ var (
 		keywordWHERE: {}, keywordFROM: {}, keywordRETURNING: {},
 		keywordORDER: {}, keywordLIMIT: {},
 	}
+
+	// valuesRowStringKinds lists the kinds of string literal, two of which may stand side by
+	// side in a VALUES row when a line break separates them.
+	valuesRowStringKinds = []tokenKind{tokenString, tokenEscapeString, tokenDollarString, tokenBitString}
+
+	// valuesRowNonStringOperands lists the literal and parameter kinds other than strings,
+	// two of which never stand side by side in a VALUES row.
+	valuesRowNonStringOperands = []tokenKind{tokenNumber, tokenDollarParam, tokenNamedParam}
+
+	// valuesRowOperands lists every literal and parameter kind, two of which never stand
+	// side by side in a VALUES row unless both are strings.
+	valuesRowOperands = slices.Concat(valuesRowNonStringOperands, valuesRowStringKinds)
 )
 
 // expressionScanAction selects how skipTokensUntilTerminatorSet handles the current token
@@ -419,7 +431,7 @@ func (p *parser) skipGroupingModifier() {
 func (p *parser) parseGroupingKey(outputs []ast.RawOutputColumn) ast.Expression {
 	position, isPosition := p.selectItemPosition(len(outputs))
 	expression := p.parseExpression()
-	p.clauseExpressions.Record(ast.ClauseGroupBy, []ast.Expression{expression}, p.suppressClauses)
+	p.clauseExpressions.Record(ast.ClauseGroupBy, []ast.Expression{expression}, false)
 	if isPosition && outputs[position-1].Expression != nil {
 		return outputs[position-1].Expression
 	}
@@ -450,11 +462,11 @@ func (p *parser) selectItemPosition(items int) (int, bool) {
 // Returns bool which is true when the element was a plain column reference.
 func (p *parser) parseGroupingElement() (ast.ColumnReference, bool) {
 	if p.Current().Kind == tokenLeftParen && !p.isSubqueryStart() {
-		p.clauseExpressions.Record(ast.ClauseGroupBy, p.parseParenthesisedExpressionList(), p.suppressClauses)
+		p.clauseExpressions.Record(ast.ClauseGroupBy, p.parseParenthesisedExpressionList(), false)
 		return ast.ColumnReference{}, false
 	}
 	expression := p.parseExpression()
-	p.clauseExpressions.Record(ast.ClauseGroupBy, []ast.Expression{expression}, p.suppressClauses)
+	p.clauseExpressions.Record(ast.ClauseGroupBy, []ast.Expression{expression}, false)
 	column, ok := expression.(*ast.ColumnRefExpression)
 	if !ok {
 		return ast.ColumnReference{}, false
@@ -732,21 +744,66 @@ func (p *parser) skipForUpdateClause() {
 //
 // Takes tableName (string) which is the target table name.
 // Takes columnNames ([]string) which is the target column list.
-func (p *parser) parseValuesClause(tableName string, columnNames []string) {
-	for p.Current().Kind == tokenLeftParen {
+//
+// Returns error when no row follows VALUES or a comma, a row is left open, or a row is
+// malformed.
+func (p *parser) parseValuesClause(tableName string, columnNames []string) error {
+	for {
+		if p.Current().Kind != tokenLeftParen {
+			return dialectkit.NewParseError(p.Current(), "expected a parenthesised row of values")
+		}
 		open := p.Position
 		p.Advance()
 		p.parseValuesRow(tableName, columnNames)
 
-		if p.Current().Kind == tokenRightParen {
-			p.recordValuesRow(open, p.Position)
-			p.Advance()
+		if p.Current().Kind != tokenRightParen {
+			return dialectkit.NewParseError(p.Tokens[open], "unmatched parenthesis")
 		}
+		if rowError := p.valuesRowError(open, p.Position); rowError != nil {
+			return rowError
+		}
+		p.recordValuesRow(open, p.Position)
+		p.Advance()
 		if p.Current().Kind != tokenComma {
-			break
+			return nil
 		}
 		p.Advance()
 	}
+}
+
+// valuesRowError checks the shape of one parenthesised row of an INSERT's VALUES list.
+//
+// Takes open (int) which is the index of the row's opening parenthesis.
+// Takes closing (int) which is the index of its closing parenthesis.
+//
+// Returns *dialectkit.ParseError which locates the first problem, or nil for a
+// well-formed row.
+func (p *parser) valuesRowError(open, closing int) *dialectkit.ParseError {
+	operands := valuesRowOperands
+	if p.holdsAdjacentStrings(open, closing) {
+		operands = valuesRowNonStringOperands
+	}
+	return dialectkit.ValuesRowError(p.Tokens, open, closing, valuesRowTokens, dialectkit.ValuesRowShape[tokenKind]{
+		Operands: operands,
+		Width:    -1,
+		EmptyRow: false,
+	})
+}
+
+// holdsAdjacentStrings reports whether two string literals stand side by side between two
+// token indexes.
+//
+// Takes open (int) which is the index of the first token.
+// Takes closing (int) which is the index of the last token.
+//
+// Returns bool which is true when a string literal follows another.
+func (p *parser) holdsAdjacentStrings(open, closing int) bool {
+	for index := open + 1; index <= closing && index < len(p.Tokens); index++ {
+		if slices.Contains(valuesRowStringKinds, p.Tokens[index].Kind) && slices.Contains(valuesRowStringKinds, p.Tokens[index-1].Kind) {
+			return true
+		}
+	}
+	return false
 }
 
 // columnReferenceForIndex builds a column reference for the column at index in
@@ -951,21 +1008,28 @@ func (p *parser) parseInsertSource() error {
 // parseOnConflict consumes an ON CONFLICT clause including its target, DO NOTHING or DO
 // UPDATE action, and any nested SET / WHERE clause.
 //
+// The columns a parenthesised target names are recorded, so a column the table lacks is
+// reported. DO UPDATE needs a target, as PostgreSQL and CockroachDB require.
+//
 // Takes tableName (string) which is the target table name.
+// Takes qualifier (string) which is the name the target table is visible under.
 //
 // Returns ast.ConflictAction which is what the clause does with a conflicting row.
-// Returns error when the conflict target's parentheses are unbalanced, or the clause
-// names no action.
-func (p *parser) parseOnConflict(tableName string) (ast.ConflictAction, error) {
+// Returns error when the conflict target's parentheses are unbalanced, the clause names
+// no action, or DO UPDATE has no target.
+func (p *parser) parseOnConflict(tableName, qualifier string) (ast.ConflictAction, error) {
 	if err := p.requireKeyword("CONFLICT"); err != nil {
 		return ast.ConflictActionUnrecorded, err
 	}
 
+	targeted := false
 	if p.Current().Kind == tokenLeftParen {
+		p.recordConflictTargetColumns(p.Position, qualifier)
 		if err := p.requireSkipParenthesised(); err != nil {
 			return ast.ConflictActionUnrecorded, err
 		}
 		p.skipConflictTargetPredicate()
+		targeted = true
 	}
 
 	if p.MatchKeyword(keywordON) {
@@ -973,12 +1037,55 @@ func (p *parser) parseOnConflict(tableName string) (ast.ConflictAction, error) {
 		if p.Current().Kind == tokenIdentifier {
 			p.Advance()
 		}
+		targeted = true
 	}
 
 	if err := p.requireKeyword("DO"); err != nil {
 		return ast.ConflictActionUnrecorded, err
 	}
+	if !targeted && p.IsKeyword("UPDATE") {
+		return ast.ConflictActionUnrecorded, p.syntaxError("ON CONFLICT DO UPDATE requires inference specification or constraint name")
+	}
 	return p.parseConflictAction(tableName)
+}
+
+// recordConflictTargetColumns records each bare column a parenthesised ON CONFLICT target
+// names, qualified by the target table, leaving expression elements such as lower(v)
+// unrecorded.
+//
+// Takes open (int) which is the index of the target's opening parenthesis.
+// Takes qualifier (string) which is the name the target table is visible under.
+func (p *parser) recordConflictTargetColumns(open int, qualifier string) {
+	depth := 0
+	for index := open + 1; index+1 < len(p.Tokens); index++ {
+		kind := p.Tokens[index].Kind
+		switch {
+		case kind == tokenLeftParen:
+			depth++
+		case kind == tokenRightParen && depth == 0:
+			return
+		case kind == tokenRightParen:
+			depth--
+		case depth == 0 && p.isConflictTargetColumn(index):
+			p.clauseExpressions = append(p.clauseExpressions, ast.ClauseExpression{
+				Expression: &ast.ColumnRefExpression{TableAlias: qualifier, ColumnName: p.Tokens[index].Value, Span: dialectkit.TokenRangeSpan(p.Tokens, index, index+1)},
+				Clause:     ast.ClauseWhere,
+			})
+		}
+	}
+}
+
+// isConflictTargetColumn reports whether the token at index is a whole element of an ON
+// CONFLICT target that names a column.
+//
+// Takes index (int) which is the token's index, past the target's opening parenthesis.
+//
+// Returns bool which is true for an identifier standing alone between the separators of
+// the target's elements.
+func (p *parser) isConflictTargetColumn(index int) bool {
+	previous, next := p.Tokens[index-1].Kind, p.Tokens[index+1].Kind
+	return p.Tokens[index].Kind == tokenIdentifier && (previous == tokenLeftParen || previous == tokenComma) &&
+		(next == tokenComma || next == tokenRightParen)
 }
 
 // parseConflictAction consumes the DO NOTHING or DO UPDATE action of an ON CONFLICT
@@ -999,7 +1106,7 @@ func (p *parser) parseConflictAction(tableName string) (ast.ConflictAction, erro
 		p.parseSetClause(tableName)
 	}
 	if p.MatchKeyword(keywordWHERE) {
-		p.parseWhereClause()
+		p.parseCondition(ast.ClauseWhere)
 	}
 	return ast.ConflictActionDoUpdate, nil
 }
@@ -1039,9 +1146,12 @@ func (p *parser) parseSetClause(tableName string) {
 	}
 }
 
-// parseSingleColumnSetClause parses a column assignment and associates value parameters
-// with the target column. Array-element assignments type subscript parameters as integers
-// and assigned-value parameters as the array's element type.
+// parseSingleColumnSetClause parses one column assignment of a SET clause.
+//
+// Value parameters are associated with the target column. Array-element assignments type
+// subscript parameters as integers and assigned-value parameters as the array's element
+// type. An assignment without a column, an equals sign or a value, or whose value runs on
+// past one expression, is a syntax error.
 //
 // Takes tableName (string) which is the target table name.
 func (p *parser) parseSingleColumnSetClause(tableName string) {
@@ -1049,6 +1159,12 @@ func (p *parser) parseSingleColumnSetClause(tableName string) {
 	if p.Current().Kind == tokenIdentifier {
 		p.recordSetTargets(p.Position, p.Position+1)
 		columnName = p.Advance().Value
+	} else {
+		_ = p.syntaxError("expected the name of the column to assign")
+	}
+	for p.Current().Kind == tokenDot && p.Peek().Kind == tokenIdentifier {
+		p.Advance()
+		p.Advance()
 	}
 	var elementType *sqlmodel.SQLType
 	if columnName != "" && p.Current().Kind == tokenLeftBracket {
@@ -1059,9 +1175,14 @@ func (p *parser) parseSingleColumnSetClause(tableName string) {
 
 	if p.Current().Kind == tokenOperator && p.Current().Value == "=" {
 		p.Advance()
+	} else {
+		_ = p.syntaxError("expected '=' after the column to assign")
 	}
 	valueStart := p.Position
-	defer func() { p.recordSetValues(valueStart, p.Position) }()
+	defer func() {
+		p.checkSetValueTokens(valueStart, p.Position)
+		p.recordSetValues(valueStart, p.Position)
+	}()
 
 	var columnReference *ast.ColumnReference
 	if columnName != "" {
@@ -1082,6 +1203,30 @@ func (p *parser) parseSingleColumnSetClause(tableName string) {
 	}
 
 	p.skipSetExpressionWithColumn(columnReference)
+}
+
+// checkSetValueTokens records a syntax error unless the tokens a SET assignment's scan
+// passed over are one whole expression, so a value followed by stray words, as in v =
+// excluded.v garbage, is refused rather than skipped.
+//
+// Takes start (int) which is the index of the value's first token.
+// Takes end (int) which is one past the index of its last token.
+func (p *parser) checkSetValueTokens(start, end int) {
+	if start >= end || end > len(p.Tokens) {
+		_ = p.recordSyntaxError(dialectkit.NewParseError(p.tokenAfter(start), "expected a value to assign"))
+		return
+	}
+	scratch := p.newChildParser(p.Tokens[start:end:end])
+	scratch.syntax = new(syntaxState)
+	scratch.skipSubqueries = true
+	scratch.parseExpression()
+	if scratch.syntax.err != nil {
+		_ = p.recordSyntaxError(dialectkit.ReportEndAt(scratch.syntax.err, p.tokenAfter(end)))
+		return
+	}
+	if !scratch.AtEnd() {
+		_ = p.recordSyntaxError(dialectkit.NewParseError(scratch.Current(), "expected the end of the assigned value"))
+	}
 }
 
 // parseSetTargetSubscripts consumes the subscripts of an assignment to elements of an

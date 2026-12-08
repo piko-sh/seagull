@@ -40,6 +40,9 @@ import (
 const bareSelectAliases = ast.ClauseGroupBy | ast.ClauseOrderBy
 
 var (
+	// createTableQueryWords lists the words that open the query of a CREATE TABLE ... AS.
+	createTableQueryWords = []string{keywordSELECT, keywordWITH, keywordVALUES, keywordTABLE}
+
 	// statementAnalysers dispatches each DML statement kind to the parser routine that
 	// analyses it.
 	statementAnalysers = [statementKindCount]func(*parser) (*ast.RawQueryAnalysis, error){
@@ -504,7 +507,7 @@ func (engine *Dialect) AnalyseQuery(
 		return nil, engine.initErr
 	}
 
-	analyser := queryAnalyser(parsed)
+	analyser, parsed, queryStart := statementAnalyser(parsed)
 	if analyser == nil {
 		if err := engine.unanalysedStatementError(parsed); err != nil {
 			return nil, err
@@ -518,6 +521,7 @@ func (engine *Dialect) AnalyseQuery(
 	statementParser := engine.newStatementParser(dialectkit.WalkGuard(ctx, len(parsed.tokens)), parsed)
 	statementParser.catalogue = catalogue
 	statementParser.spans = dialectkit.NewSpanRecorder(statement.Location)
+	statementParser.Position = queryStart
 
 	analysis, err = analyser(statementParser)
 	if err == nil {
@@ -541,6 +545,25 @@ func (engine *Dialect) AnalyseQuery(
 	untypedParameterWarnings(analysis, statementParser.untypedPlaces(), parsed.tokens, &warnings)
 	analysis.Warnings = warnings.finish()
 	engine.recordStatementSpans(statementParser, analysis, parsed, statement)
+	return analysis, nil
+}
+
+// analyseCreateTableQuery analyses the query of a CREATE TABLE ... AS statement, so the
+// parameters the query binds are typed as a SELECT's are.
+//
+// The statement returns no rows and writes the table it creates, so the analysis has no
+// output columns and is not read-only.
+//
+// Returns *ast.RawQueryAnalysis which describes the query's parameters and reads.
+// Returns error when the query fails to parse.
+func (p *parser) analyseCreateTableQuery() (*ast.RawQueryAnalysis, error) {
+	analysis, err := p.analyseSelect()
+	if err != nil {
+		return nil, err
+	}
+	analysis.OutputColumns = nil
+	analysis.ReadOnly = false
+	p.spans.Discard()
 	return analysis, nil
 }
 
@@ -1475,4 +1498,75 @@ func preferredStringCandidate(candidates []sqlmodel.SQLType) (sqlmodel.SQLType, 
 		return sqlmodel.SQLType{}, false
 	}
 	return candidates[first], true
+}
+
+// statementAnalyser picks the analyser for a statement, which for CREATE TABLE ... AS is
+// the analyser of the query that fills the table.
+//
+// Takes parsed (*parsedStatement) which is the statement.
+//
+// Returns func(*parser) (*ast.RawQueryAnalysis, error) which analyses the statement, or
+// nil when the statement has nothing to analyse.
+// Returns *parsedStatement which is the statement to walk, without a closing WITH [NO]
+// DATA.
+// Returns int which indexes the token the walk starts at.
+func statementAnalyser(parsed *parsedStatement) (func(*parser) (*ast.RawQueryAnalysis, error), *parsedStatement, int) {
+	if analyser := queryAnalyser(parsed); analyser != nil {
+		return analyser, parsed, 0
+	}
+	if parsed.kind != statementKindCreateTable {
+		return nil, parsed, 0
+	}
+	queryStart := createTableQueryStart(parsed.tokens)
+	if queryStart == 0 {
+		return nil, parsed, 0
+	}
+	return (*parser).analyseCreateTableQuery, withoutDataClause(parsed), queryStart
+}
+
+// createTableQueryStart finds the query a CREATE TABLE ... AS statement fills its table
+// from.
+//
+// Takes tokens ([]token) which are the statement's tokens.
+//
+// Returns int which indexes the query's first token, or 0 when the table is not filled
+// from a query, as with CREATE TABLE ... AS EXECUTE.
+func createTableQueryStart(tokens []token) int {
+	start := dialectkit.CreateTableQueryStart(tokens, tokenIdentifier, tokenLeftParen, tokenRightParen, false)
+	if start < 0 {
+		return 0
+	}
+	first := tokens[start]
+	if first.Kind == tokenLeftParen || slices.Contains(createTableQueryWords, first.Keyword(tokenIdentifier)) {
+		return start
+	}
+	return 0
+}
+
+// withoutDataClause returns the statement without the WITH [NO] DATA that may close a
+// CREATE TABLE ... AS statement, which says whether the table is filled and is not part
+// of its query.
+//
+// Takes parsed (*parsedStatement) which is the statement.
+//
+// Returns *parsedStatement which is the statement without the clause, or the statement
+// itself when it has none.
+func withoutDataClause(parsed *parsedStatement) *parsedStatement {
+	end := len(parsed.tokens)
+	for end > 0 && (parsed.tokens[end-1].Kind == tokenSemicolon || parsed.tokens[end-1].Kind == tokenEOF) {
+		end--
+	}
+	if end < 2 || !parsed.tokens[end-1].IsKeyword(tokenIdentifier, "DATA") {
+		return parsed
+	}
+	clause := end - 2
+	if parsed.tokens[clause].IsKeyword(tokenIdentifier, "NO") {
+		clause--
+	}
+	if clause < 0 || !parsed.tokens[clause].IsKeyword(tokenIdentifier, keywordWITH) {
+		return parsed
+	}
+	trimmed := *parsed
+	trimmed.tokens = slices.Concat(parsed.tokens[:clause], parsed.tokens[end:])
+	return &trimmed
 }

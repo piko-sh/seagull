@@ -271,7 +271,7 @@ var (
 		kwInner, kwLeft, kwRight, kwFull, kwCross, kwOn, "USING",
 		kwPrewhere, kwArray, kwFinal, "SAMPLE", kwAsof, kwSemi, kwAnti,
 		kwWindow, kwWith, "RECURSIVE", kwBy, kwTies, kwFill,
-		kwQualify, kwAny, kwAll, kwGlobal, "NATURAL", "STREAM",
+		kwQualify, kwAny, kwAll, kwGlobal, "NATURAL", "STREAM", "INTO",
 	}
 
 	// projectionStopKeywords is the stop-keyword set that terminates a single projection

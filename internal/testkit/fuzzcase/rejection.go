@@ -96,6 +96,9 @@ func (m Model) ownsLimit() bool {
 	if m.at(0) == grammarVersion || m.valueFamily() {
 		return true
 	}
+	if m.statementFamily() {
+		return false
+	}
 	_, _, writes := m.body(func(int) string { return "0" })
 	return !writes && m.Shape != shapeSettings
 }

@@ -163,8 +163,6 @@ func unrecognisedStatementError(first token, verb string) error {
 	switch {
 	case first.Kind == tokenLeftParen:
 		return dialectkit.NewParseError(first, "expected a query inside the parentheses")
-	case verb == "TABLE":
-		return dialectkit.NewParseError(first, "a TABLE statement is not supported; write SELECT * FROM the table instead")
 	case verb == "":
 		return dialectkit.NewParseError(first, "expected a statement")
 	}

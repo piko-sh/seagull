@@ -322,10 +322,6 @@ type parser struct {
 	// before the alias is looked for.
 	aliasStart int
 
-	// suppressClauses stops clause expressions being recorded, inside a clause whose names
-	// the analyser must not check, such as an upsert action naming the excluded row.
-	suppressClauses bool
-
 	// skipSubqueries leaves the subqueries an expression holds unanalysed, in a parser that
 	// only records the names of a clause another scan has analysed already.
 	skipSubqueries bool
@@ -380,7 +376,6 @@ func newParser(tokens []token) *parser {
 		analysisDepth:           0,
 		expressionDepth:         0,
 		aliasStart:              -1,
-		suppressClauses:         false,
 		skipSubqueries:          false,
 		columnNames:             nil,
 		warnings:                make(map[int]ast.Warning),

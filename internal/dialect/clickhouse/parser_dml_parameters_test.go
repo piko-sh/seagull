@@ -171,11 +171,6 @@ func TestAPlaceholderThatIsAWholeAssignedValueIsRecordedAgainstItsColumn(t *test
 			expected: []string{"1 assignment - UInt64", "2 assignment - String"},
 		},
 		{
-			name:     "a VALUES row longer than the column list",
-			sql:      "INSERT INTO hosts (id) VALUES ({id:UInt64}, {extra:UInt64})",
-			expected: []string{"1 assignment hosts.id UInt64", "2 assignment - UInt64"},
-		},
-		{
 			name:     "a placeholder an ALTER TABLE UPDATE assigns alone",
 			sql:      "ALTER TABLE hosts UPDATE addr = {addr:IPv4}, id = {id:UInt64} + 1 WHERE id = {old:UInt64}",
 			expected: []string{"1 assignment hosts.addr IPv4", "2 assignment - UInt64", "3 assignment - UInt64"},

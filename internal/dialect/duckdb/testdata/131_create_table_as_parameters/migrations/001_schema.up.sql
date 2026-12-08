@@ -1,0 +1,11 @@
+CREATE TABLE items (
+    id INTEGER PRIMARY KEY,
+    label VARCHAR NOT NULL,
+    price INTEGER NOT NULL
+);
+
+CREATE TABLE items_archive (
+    id INTEGER PRIMARY KEY,
+    label VARCHAR NOT NULL,
+    price INTEGER NOT NULL
+);

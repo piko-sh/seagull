@@ -1,0 +1,48 @@
+[
+  {
+    "Command": "exec",
+    "Filename": "items.sql",
+    "Line": 1,
+    "Name": "CopyItemsInRange",
+    "Parameters": [
+      {
+        "Context": "unknown",
+        "Kind": "none",
+        "Name": "price_from",
+        "Number": 1,
+        "Origin": {
+          "Column": "price",
+          "Table": {
+            "Name": "items",
+            "Schema": "public"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int8",
+          "Width": 64
+        }
+      },
+      {
+        "Context": "unknown",
+        "Kind": "none",
+        "Name": "price_to",
+        "Number": 2,
+        "Origin": {
+          "Column": "price",
+          "Table": {
+            "Name": "items",
+            "Schema": "public"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int8",
+          "Width": 64
+        }
+      }
+    ],
+    "SQL": "-- sgl.query(CopyItemsInRange, exec)\nCREATE TABLE items_in_range AS SELECT id, label FROM items WHERE price BETWEEN $1 AND $2;",
+    "Template": "CREATE TABLE items_in_range AS SELECT id, label FROM items WHERE price BETWEEN ⟨p0⟩ AND ⟨p1⟩;⟨arguments p0 p1⟩"
+  }
+]

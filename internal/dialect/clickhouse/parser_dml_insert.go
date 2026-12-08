@@ -19,6 +19,10 @@
 package clickhouse
 
 import (
+	"fmt"
+	"slices"
+	"strings"
+
 	"seagull.sh/seagull/internal/dialect/ast"
 	"seagull.sh/seagull/internal/dialect/dialectkit"
 	"seagull.sh/seagull/internal/sqlmodel"
@@ -39,6 +43,22 @@ const (
 	messagePlaceholderInMapLiteral = "ClickHouse reads a map literal {key: value} as data and substitutes no placeholder inside it: " +
 		"write map(key, value, ...) around it, or bind the whole map as one {name:Map(K, V)} placeholder"
 )
+
+// insertRowsWords lists the words that start what an INSERT inserts after its SETTINGS.
+var insertRowsWords = []string{"VALUES", kwFormat, "SELECT", kwWith, "FROM"}
+
+// valuesRowOperands lists the kinds of token that hold one whole value in a VALUES row,
+// two of which cannot stand side by side, as in (1 'x').
+var valuesRowOperands = []tokenKind{tokenNumber, tokenString, tokenClickHouseParam}
+
+// rowBounds locates a parenthesised row by the indices of its parentheses.
+type rowBounds struct {
+	// open is the index of the row's opening parenthesis.
+	open int
+
+	// closing is the index of its closing parenthesis.
+	closing int
+}
 
 // analyseInsert parses an INSERT statement.
 //
@@ -68,7 +88,7 @@ func (p *parser) analyseInsert() (*ast.RawQueryAnalysis, error) {
 	if err := p.analyseInsertBody(analysis); err != nil {
 		return nil, err
 	}
-	p.parseMutationTail(analysis)
+	p.parseInsertTail(analysis)
 	if p.analysisDepth == 1 && p.firstParameterTypeError != nil {
 		return analysis, p.firstParameterTypeError
 	}
@@ -98,6 +118,9 @@ func (p *parser) analyseInsertHeader() (*ast.RawQueryAnalysis, error) {
 	if !p.MatchKeyword("INTO") {
 		return nil, dialectkit.NewParseError(p.Current(), "expected INTO after INSERT")
 	}
+	if p.IsKeyword("FUNCTION") {
+		return nil, dialectkit.NewParseError(p.Current(), "INSERT INTO FUNCTION is not supported: name the table the rows are written to")
+	}
 	p.MatchKeyword("TABLE")
 
 	database, name, nameErr := p.parseDatabaseQualifiedName()
@@ -114,13 +137,49 @@ func (p *parser) analyseInsertHeader() (*ast.RawQueryAnalysis, error) {
 	}}
 
 	if p.Current().Kind == tokenLeftParen && !p.startsSubquery(1) {
-		columns, err := p.parseInsertColumnList()
+		columns, err := p.parseInsertTargetColumns()
 		if err != nil {
 			return nil, err
 		}
 		analysis.InsertColumns = columns
 	}
 	return analysis, nil
+}
+
+// parseInsertTargetColumns reads the column list after an INSERT's table, which
+// ClickHouse lets end in a comma, and the (*) list that names every column.
+//
+// Returns []string which is the named columns, or nil for (*).
+// Returns error when the list is empty, two commas meet, or the list is left open.
+func (p *parser) parseInsertTargetColumns() ([]string, error) {
+	if p.PeekAt(1).Kind == tokenStar && p.PeekAt(2).Kind == tokenRightParen {
+		p.Advance()
+		p.Advance()
+		p.Advance()
+		return nil, nil
+	}
+	opening := p.Advance()
+	var columns []string
+	for {
+		name, err := p.parseIdentifierOrKeyword()
+		if err != nil {
+			return nil, err
+		}
+		columns = append(columns, name)
+		if p.Current().Kind == tokenComma {
+			p.Advance()
+		}
+		if p.Current().Kind == tokenRightParen {
+			p.Advance()
+			return columns, nil
+		}
+		if p.AtEnd() {
+			return nil, dialectkit.NewParseError(opening, "unmatched parenthesis")
+		}
+		if p.Tokens[p.Position-1].Kind != tokenComma {
+			return nil, dialectkit.NewParseError(p.Current(), "expected ',' or ')' in column list")
+		}
+	}
 }
 
 // analyseInsertBody dispatches on the keyword after the target list (VALUES, FORMAT,
@@ -131,6 +190,9 @@ func (p *parser) analyseInsertHeader() (*ast.RawQueryAnalysis, error) {
 //
 // Returns error when the nested SELECT body is malformed.
 func (p *parser) analyseInsertBody(analysis *ast.RawQueryAnalysis) error {
+	if p.MatchKeyword(kwSettings) {
+		p.parseInsertSettings(analysis)
+	}
 	switch {
 	case p.MatchKeyword("VALUES"):
 		start := p.Position
@@ -139,13 +201,14 @@ func (p *parser) analyseInsertBody(analysis *ast.RawQueryAnalysis) error {
 		if rowsEnd < 0 {
 			rowsEnd = len(p.Tokens)
 		}
+		if err := p.checkValuesRows(start, rowsEnd); err != nil {
+			return err
+		}
 		p.markValuesPlaceholders(start, rowsEnd, analysis.InsertTable, analysis.InsertColumns)
 		p.collectClickHouseParametersUntilReturning(analysis, sqlmodel.ParameterContextAssignment)
 		p.recordValuesRows(analysis, start, p.Position)
 	case p.MatchKeyword("FORMAT"):
-		p.insertData = p.Position
-		p.Advance()
-		p.consumeRemainder()
+		return p.analyseInsertFormat()
 	case p.IsKeyword("SELECT") || p.IsKeyword("WITH") || p.startsSubquery(1):
 		nested, err := p.analyseInsertQuery()
 		if err != nil {
@@ -154,8 +217,146 @@ func (p *parser) analyseInsertBody(analysis *ast.RawQueryAnalysis) error {
 
 		analysis.ParameterReferences = append(analysis.ParameterReferences, nested.ParameterReferences...)
 		analysis.InsertSelect = nested
+	case p.IsKeyword("FROM") && p.Peek().IsKeyword(tokenIdentifier, "INFILE"):
+		p.consumeRemainder()
 	default:
-		p.collectClickHouseParametersUntilReturning(analysis, sqlmodel.ParameterContextAssignment)
+		return dialectkit.NewParseError(p.Current(), "expected VALUES, FORMAT, SELECT, WITH, SETTINGS or FROM INFILE")
+	}
+	return nil
+}
+
+// analyseInsertFormat reads the format name after an INSERT's FORMAT and the data after
+// it, checking the rows of the Values format as the VALUES rows are checked and leaving
+// any other format's data unread.
+//
+// Returns error when no format name follows FORMAT or the Values rows are malformed.
+func (p *parser) analyseInsertFormat() error {
+	if p.Current().Kind != tokenIdentifier || p.Current().Quoted {
+		return dialectkit.NewParseError(p.Current(), "expected a format name after FORMAT")
+	}
+	p.insertData = p.Position
+	name := p.Advance()
+	if strings.EqualFold(name.Value, "Values") {
+		if err := p.checkValuesRows(p.Position, len(p.Tokens)); err != nil {
+			return err
+		}
+	}
+	p.consumeRemainder()
+	return nil
+}
+
+// parseInsertTail reads the RETURNING clause and the SETTINGS clause that may follow an
+// INSERT's rows or query, refusing a SETTINGS keyword that names no setting.
+//
+// Takes analysis (*ast.RawQueryAnalysis) which receives the RETURNING clause and any
+// placeholders.
+func (p *parser) parseInsertTail(analysis *ast.RawQueryAnalysis) {
+	p.parseReturningIfPresent(analysis)
+	if !p.MatchKeyword(kwSettings) {
+		return
+	}
+	if p.AtEnd() || p.Current().Kind == tokenSemicolon {
+		p.recordSyntaxError(dialectkit.NewParseError(p.Current(), "expected a setting after SETTINGS"))
+	}
+	p.parseSettingsClause(analysis)
+}
+
+// parseInsertSettings reads the SETTINGS list an INSERT may give before its rows, `name =
+// value, ...`, registering any placeholder in a value and stopping at the rows.
+//
+// Takes analysis (*ast.RawQueryAnalysis) which receives any placeholders.
+func (p *parser) parseInsertSettings(analysis *ast.RawQueryAnalysis) {
+	depth := 0
+	for !p.AtEnd() {
+		current := p.Current()
+		if depth == 0 && p.startsInsertRows() {
+			return
+		}
+		if current.Kind == tokenClickHouseParam {
+			p.registerClickHouseParameter(analysis, current, sqlmodel.ParameterContextComparison)
+		}
+		depth = nestingAfter(current, depth)
+		p.Advance()
+	}
+}
+
+// startsInsertRows reports whether the current token starts what an INSERT inserts: its
+// VALUES or FORMAT rows, its query, or FROM INFILE.
+//
+// Returns bool which is true when the rows start here.
+func (p *parser) startsInsertRows() bool {
+	if p.Current().Kind == tokenLeftParen {
+		return p.startsSubquery(1)
+	}
+	return slices.Contains(insertRowsWords, p.Current().Keyword(tokenIdentifier))
+}
+
+// checkValuesRows checks the rows after VALUES as ClickHouse's Values format reads them:
+// parenthesised rows, each optionally followed by one comma, and nothing else.
+//
+// No rows at all is accepted, as a driver sends them separately.
+//
+// Takes start (int) which indexes the first token after VALUES.
+// Takes end (int) which indexes the token after the rows.
+//
+// Returns error when a row is left open, two commas meet, or anything but a row follows.
+func (p *parser) checkValuesRows(start, end int) error {
+	afterRow := false
+	for index := start; index < end; index++ {
+		current := p.Tokens[index]
+		switch {
+		case current.Kind == tokenSemicolon || current.Kind == tokenEOF:
+			return nil
+		case current.Kind == tokenLeftParen:
+			closing := closingParenthesis(p.Tokens[index:end])
+			if closing < 0 {
+				return dialectkit.NewParseError(current, "unmatched parenthesis")
+			}
+			p.valuesRows = append(p.valuesRows, rowBounds{open: index, closing: index + closing})
+			index += closing
+			afterRow = true
+		case current.Kind == tokenComma && afterRow:
+			afterRow = false
+		default:
+			return dialectkit.NewParseError(current, "expected a parenthesised row of values")
+		}
+	}
+	return nil
+}
+
+// checkInsertShape checks the width and form of what an INSERT inserts.
+//
+// Each Values row must hold a value between every pair of commas, no two literals or
+// placeholders side by side, and a value for every column the statement fills. The query
+// an INSERT without a column list inserts must give as many columns as the table has.
+//
+// Takes catalogue (*sqlmodel.Catalogue) which holds the target table, or is nil.
+// Takes analysis (*ast.RawQueryAnalysis) which is the analysed INSERT.
+//
+// Returns error which is a dialectkit.ParseError at the first malformed row, or the
+// mismatched width of the inserted query, or nil. A row's width against a written column
+// list is left to the analyser, which reports it as Q064.
+func (p *parser) checkInsertShape(catalogue *sqlmodel.Catalogue, analysis *ast.RawQueryAnalysis) error {
+	if analysis == nil || analysis.InsertTable == "" {
+		return nil
+	}
+	width := insertWidth(catalogue, analysis)
+	rowWidth := width
+	if len(analysis.InsertColumns) > 0 {
+		rowWidth = -1
+	}
+	shape := dialectkit.ValuesRowShape[tokenKind]{Operands: valuesRowOperands, Width: rowWidth, EmptyRow: false}
+	for _, row := range p.valuesRows {
+		if rowErr := dialectkit.ValuesRowError(p.Tokens, row.open, row.closing, valuesRowTokens, shape); rowErr != nil {
+			return rowErr
+		}
+	}
+	if len(analysis.InsertColumns) > 0 || width < 0 {
+		return nil
+	}
+	if columns, known := insertedQueryWidth(analysis.InsertSelect); known && columns != width {
+		return dialectkit.NewParseError(p.Tokens[0], fmt.Sprintf("the query of the INSERT and table %s differ in width: %d columns against %d",
+			analysis.InsertTable, columns, width))
 	}
 	return nil
 }
@@ -253,4 +454,59 @@ func braceDepthAfter(candidate token, depth int) int {
 	default:
 		return depth
 	}
+}
+
+// insertWidth counts the columns an INSERT fills: those its column list names, or,
+// without one, the columns of the target table that an INSERT writes when the catalogue
+// holds it.
+//
+// Takes catalogue (*sqlmodel.Catalogue) which holds the target table, or is nil.
+// Takes analysis (*ast.RawQueryAnalysis) which is the analysed INSERT.
+//
+// Returns int which is the count, or -1 when it is not known.
+func insertWidth(catalogue *sqlmodel.Catalogue, analysis *ast.RawQueryAnalysis) int {
+	if len(analysis.InsertColumns) > 0 {
+		return len(analysis.InsertColumns)
+	}
+	if catalogue == nil {
+		return -1
+	}
+	table := catalogue.LookupTable(analysis.InsertTarget.Schema, analysis.InsertTarget.Name)
+	if table == nil {
+		return -1
+	}
+	return len(insertedColumns(catalogue, table, nil))
+}
+
+// insertedQueryWidth counts the columns the query an INSERT inserts gives, when no item
+// of its select list spreads into several columns.
+//
+// Takes inserted (*ast.RawQueryAnalysis) which is the query, or nil.
+//
+// Returns int which is the count.
+// Returns bool which is false when there is no query or its width is not plain to see.
+func insertedQueryWidth(inserted *ast.RawQueryAnalysis) (int, bool) {
+	if inserted == nil || len(inserted.OutputColumns) == 0 {
+		return 0, false
+	}
+	for _, column := range inserted.OutputColumns {
+		if column.IsStar || column.Expression == nil || untuples(column.Expression) {
+			return 0, false
+		}
+	}
+	return len(inserted.OutputColumns), true
+}
+
+// untuples reports whether an expression is a call of untuple, which spreads a tuple into
+// several columns.
+//
+// Takes expression (ast.Expression) which is the select list item.
+//
+// Returns bool which is true for an untuple call.
+func untuples(expression ast.Expression) bool {
+	call, isCall := expression.(*ast.FunctionCallExpression)
+	if !isCall || call == nil {
+		return false
+	}
+	return strings.EqualFold(call.FunctionName, functionUntuple)
 }

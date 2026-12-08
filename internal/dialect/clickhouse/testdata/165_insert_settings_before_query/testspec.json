@@ -1,0 +1,3 @@
+{
+  "description": "An INSERT that sets SETTINGS before its query has the query analysed, so the query's parameters are bound to the target columns."
+}

@@ -39,7 +39,7 @@ const Version = fuzzversions.Value
 const baseShapeCount = shapeNotIn + 1
 
 // shapeCount is the number of query families an input chooses from.
-const shapeCount = valueShapeStart + valueShapeCount
+const shapeCount = statementShapeStart + statementShapeCount
 
 const (
 	// shapeSelect selects the select query family.
@@ -186,6 +186,9 @@ type Query struct {
 	// CountReference returns the rows that Count must count.
 	CountReference string
 
+	// Snapshot reads the rows a write leaves behind, or is empty for the modelled items.
+	Snapshot string
+
 	// Values holds parameter values in input binding order.
 	Values []Value
 
@@ -214,7 +217,7 @@ func (m Model) Migrations() []string {
 	if m.valueFamily() {
 		statements = append(statements, m.valueMigration())
 	}
-	return statements
+	return append(statements, m.statementMigrations()...)
 }
 
 // Inserts returns deterministic data with duplicates and nullable values.
@@ -245,6 +248,9 @@ func (m Model) Query() Query {
 	if m.valueFamily() {
 		return m.valueQuery()
 	}
+	if m.statementFamily() {
+		return m.statementQuery()
+	}
 	if m.at(0) == grammarVersion {
 		return m.grammarQuery(false, false)
 	}
@@ -255,23 +261,8 @@ func (m Model) Query() Query {
 //
 // Returns Query which binds two logical integer parameters.
 func (m Model) familyQuery() Query {
-	values := []int64{int64(m.at(valueByte)%parameterRange) - seedLower, int64(m.at(valueByte+1)%parameterRange) + 2}
-	var bindings, occurrences []int64
-	seen := make(map[int]bool)
-	parameter := func(index int) string {
-		value := values[index]
-		occurrences = append(occurrences, value)
-		if engineprofile.InFamily(m.Engine, engineprofile.MySQL) {
-			bindings = append(bindings, value)
-			return "?"
-		}
-		if !seen[index] {
-			seen[index] = true
-			bindings = append(bindings, value)
-		}
-		return integerPlaceholder(m.Engine, index+1)
-	}
-	literal := func(index int) string { return strconv.FormatInt(values[index], 10) }
+	writer := m.newParameterWriter()
+	parameter, literal := writer.parameter, writer.literal
 	sql, columns, writes := m.body(parameter)
 	reference, _, _ := m.body(literal)
 	countReference := reference
@@ -292,8 +283,8 @@ func (m Model) familyQuery() Query {
 		header = "-- sgl.query(name: FuzzQuery, command: exec)\n"
 	}
 	return Query{SQL: header + sql + ";", Reference: reference, CountReference: countReference,
-		Values: integerValues(bindings), Occurrences: integerValues(occurrences), Columns: columns, Writes: writes,
-		Ordered: !writes && m.Shape != shapeSettings && m.Shape != shapeUnion && m.Shape != shapeBranchClauses}
+		Values: integerValues(writer.bindings), Occurrences: integerValues(writer.occurrences), Columns: columns, Writes: writes,
+		Ordered: !writes && m.Shape != shapeSettings && m.Shape != shapeUnion && m.Shape != shapeBranchClauses, Snapshot: ""}
 }
 
 // at reads a choice byte, defaulting missing choices to zero.
@@ -471,6 +462,8 @@ func supportsShape(engine string, shape int) bool {
 		return engine == engineprofile.SQLite
 	case shapeExactValues, shapeNullableValues, shapeBranchClauses, shapeBulkInsert:
 		return true
+	case shapeInsertJoin, shapeUpsertExcluded, shapeCreateTableAs, shapeTableQuery:
+		return supportsStatementShape(engine, shape)
 	case shapeQualify:
 		return capability.qualify
 	case shapeSettings:
@@ -496,7 +489,8 @@ func Seeds(engine string) [][]byte {
 	}
 	seeds = append(seeds, grammarSeeds(engine)...)
 	seeds = append(seeds, extendedSeeds(engine)...)
-	return append(seeds, valueSeeds(engine)...)
+	seeds = append(seeds, valueSeeds(engine)...)
+	return append(seeds, statementSeeds(engine)...)
 }
 
 // scratchColumnTypes names the integer column types and table suffix of a fixture table.

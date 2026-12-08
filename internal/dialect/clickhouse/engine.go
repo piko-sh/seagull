@@ -550,6 +550,9 @@ func (engine *Dialect) AnalyseQuery(
 	if err != nil {
 		return analysis, err
 	}
+	if shapeErr := statementParser.checkInsertShape(catalogue, analysis); shapeErr != nil {
+		return nil, shapeErr
+	}
 	if endErr := statementParser.RequireStatementEnd(tokenSemicolon); endErr != nil {
 		return nil, endErr
 	}

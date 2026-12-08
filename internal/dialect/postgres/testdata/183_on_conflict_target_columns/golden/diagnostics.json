@@ -1,0 +1,36 @@
+[
+  {
+    "Code": "Q001",
+    "Column": 59,
+    "EndColumn": 63,
+    "EndLine": 5,
+    "Filename": "upsert_items.sql",
+    "Line": 5,
+    "Message": "unknown column \"nope\" in table \"items\"",
+    "Origin": "query",
+    "Severity": "warning",
+    "Subject": {
+      "Kind": "column",
+      "Name": "nope",
+      "Reason": "unknown"
+    },
+    "Suggestion": "name"
+  },
+  {
+    "Code": "Q001",
+    "Column": 68,
+    "EndColumn": 72,
+    "EndLine": 8,
+    "Filename": "upsert_items.sql",
+    "Line": 8,
+    "Message": "unknown column \"nope\" in table \"i\"",
+    "Origin": "query",
+    "Severity": "warning",
+    "Subject": {
+      "Kind": "column",
+      "Name": "nope",
+      "Reason": "unknown"
+    },
+    "Suggestion": "name"
+  }
+]

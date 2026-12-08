@@ -19,10 +19,10 @@
 package dialecttest_test
 
 type ddlFormRow struct {
-	names string
+	names    string
 	dialects string
-	sql string
-	reason string
+	sql      string
+	reason   string
 }
 
 var ddlFormRows = []ddlFormRow{

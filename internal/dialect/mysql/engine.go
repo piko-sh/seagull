@@ -460,6 +460,8 @@ func (engine *Dialect) ApplyDDL(
 // ast.ConflictActionNone for any statement but an INSERT or REPLACE that handles
 // conflicting rows.
 //
+// Takes catalogue (*sqlmodel.Catalogue) which holds the table an INSERT that lists no
+// columns writes, or is nil.
 // Takes statement (ast.ParsedStatement) which is the DML statement to analyse.
 //
 // Returns *ast.RawQueryAnalysis which holds the structural analysis result.
@@ -468,7 +470,7 @@ func (engine *Dialect) ApplyDDL(
 // analysis panics, or the context is cancelled.
 func (engine *Dialect) AnalyseQuery(
 	ctx context.Context,
-	_ *sqlmodel.Catalogue,
+	catalogue *sqlmodel.Catalogue,
 	statement ast.ParsedStatement,
 ) (analysis *ast.RawQueryAnalysis, err error) {
 	defer func() { dialectkit.Recover(ctx, "mysql: analyse query", recover(), &analysis, &err) }()
@@ -487,7 +489,8 @@ func (engine *Dialect) AnalyseQuery(
 	if parsed.overBudget {
 		return nil, engine.settings.Limits.CheckWindow(len(parsed.tokens), parsed.overBudget, min(len(parsed.tokens), engine.settings.Limits.TokensPerStatement()))
 	}
-	if int(parsed.kind) >= len(queryAnalysers) || queryAnalysers[parsed.kind] == nil {
+	analyse, queryStart := statementAnalyser(parsed)
+	if analyse == nil {
 		return analyseUnanalysedStatement(parsed)
 	}
 	if budgetError := engine.settings.Limits.CheckWindow(len(parsed.tokens), parsed.overBudget, min(len(parsed.tokens), engine.settings.Limits.TokensPerStatement())); budgetError != nil {
@@ -499,8 +502,10 @@ func (engine *Dialect) AnalyseQuery(
 
 	p := engine.newStatementParser(dialectkit.WalkGuard(ctx, len(parsed.tokens)), parsed)
 	p.spans = dialectkit.NewSpanRecorder(statement.Location)
+	p.catalogue = catalogue
+	p.Position = queryStart
 
-	analysis, err = queryAnalysers[parsed.kind](p)
+	analysis, err = analyse(p)
 	if err == nil {
 		err = p.requireEnd()
 	}
@@ -1275,4 +1280,64 @@ func mixedCategories(left, right sqlmodel.SQLType) (sqlmodel.SQLType, bool) {
 		return sqlmodel.SQLType{}, false
 	}
 	return mixedCategoryType(left, right), true
+}
+
+// analyseCreateTableQuery analyses the query of a CREATE TABLE ... SELECT statement, so
+// the parameters the query binds are typed as a SELECT's are.
+//
+// The statement returns no rows and writes the table it creates, so the analysis has no
+// output columns and is not read-only.
+//
+// Returns *ast.RawQueryAnalysis which describes the query's parameters and reads.
+// Returns error when the query fails to parse.
+func (p *parser) analyseCreateTableQuery() (*ast.RawQueryAnalysis, error) {
+	analysis, err := p.analyseSelect()
+	if err != nil {
+		return nil, err
+	}
+	analysis.OutputColumns = nil
+	analysis.ReadOnly = false
+	p.spans.Discard()
+	return analysis, nil
+}
+
+// statementAnalyser picks the analyser for a statement, which for CREATE TABLE ... SELECT
+// is the analyser of the query that fills the table.
+//
+// Takes parsed (*parsedStatement) which is the statement.
+//
+// Returns queryAnalyser which analyses the statement, or nil when the statement has
+// nothing to analyse.
+// Returns int which indexes the token the walk starts at.
+func statementAnalyser(parsed *parsedStatement) (queryAnalyser, int) {
+	if int(parsed.kind) < len(queryAnalysers) && queryAnalysers[parsed.kind] != nil {
+		return queryAnalysers[parsed.kind], 0
+	}
+	if parsed.kind != statementKindCreateTable {
+		return nil, 0
+	}
+	queryStart := createTableQueryStart(parsed.tokens)
+	if queryStart == 0 {
+		return nil, 0
+	}
+	return (*parser).analyseCreateTableQuery, queryStart
+}
+
+// createTableQueryStart finds the query a CREATE TABLE statement fills its table from,
+// which may follow the table with no AS.
+//
+// Takes tokens ([]token) which are the statement's tokens.
+//
+// Returns int which indexes the query's first token, or 0 when the table is not filled
+// from a query.
+func createTableQueryStart(tokens []token) int {
+	start := dialectkit.CreateTableQueryStart(tokens, tokenIdentifier, tokenLeftParen, tokenRightParen, true)
+	if start < 0 {
+		return 0
+	}
+	first := tokens[start]
+	if first.Kind == tokenLeftParen || startsQuery(first) {
+		return start
+	}
+	return 0
 }

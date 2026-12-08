@@ -21,6 +21,7 @@ package mysql
 import (
 	"testing"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"seagull.sh/seagull/internal/fault"
@@ -37,7 +38,7 @@ func TestAnalyseQueryRejectsStatementsItCannotRead(t *testing.T) {
 		{name: "a misspelt verb", sql: "SELEC id FROM items", token: "SELEC"},
 		{name: "a word that starts no statement", sql: "FETCH id FROM items", token: "FETCH"},
 		{name: "parentheses holding no query", sql: "(1)", token: "("},
-		{name: "a TABLE statement", sql: "TABLE items", token: "TABLE"},
+		{name: "a TABLE statement naming no table", sql: "TABLE", token: ""},
 		{name: "a parameter in a SET statement", sql: "SET @limit = ?", token: "?"},
 		{name: "a parameter in a DO statement", sql: "DO SLEEP(?)", token: "?"},
 		{name: "a parameter in an EXPLAIN statement", sql: "EXPLAIN SELECT id FROM items WHERE id = ?", token: "?"},
@@ -286,6 +287,46 @@ func TestParseConditionStrictlyLeavesPanicsAndInterruptsToTheEntryPoint(t *testi
 
 			require.ErrorIs(t, err, testCase.wantError)
 			require.Len(t, decodeLogRecords(t, logs), testCase.wantLogs)
+		})
+	}
+}
+
+func TestATableQueryReadsEveryColumnOfItsTable(t *testing.T) {
+	t.Parallel()
+
+	for _, sql := range []string{
+		"TABLE items",
+		"TABLE items ORDER BY id LIMIT 1",
+		"TABLE items UNION TABLE archived",
+		"SELECT s.id FROM (TABLE items) s",
+		"WITH recent AS (TABLE items) SELECT recent.id FROM recent",
+		"SELECT id FROM items WHERE id IN (TABLE chosen)",
+		"INSERT INTO archived TABLE items",
+	} {
+		t.Run(sql, func(t *testing.T) {
+			t.Parallel()
+
+			analysis, err := analyseWith(t, New(), sql)
+
+			require.NoError(t, err)
+			require.NotNil(t, analysis)
+		})
+	}
+}
+
+func TestATableQueryIsRefusedWhereTheFlavourLacksIt(t *testing.T) {
+	t.Parallel()
+
+	engine := New(WithFlavour(Flavour{TableStatementUnavailable: true}))
+	for _, sql := range []string{"TABLE items", "INSERT INTO archived TABLE items", "SELECT s.id FROM (TABLE items) s"} {
+		t.Run(sql, func(t *testing.T) {
+			t.Parallel()
+
+			analysis, err := analyseWith(t, engine, sql)
+
+			require.Nil(t, analysis)
+			requireParseErrorAt(t, err, "TABLE")
+			assert.Contains(t, err.Error(), "a TABLE statement is not supported")
 		})
 	}
 }

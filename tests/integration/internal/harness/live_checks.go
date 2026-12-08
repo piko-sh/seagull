@@ -375,6 +375,7 @@ var liveChecks = []Check{
 	fuzzCheck("FuzzGeneratedNativeShapes", "native-shapes", fuzzNative(FuzzGeneratedNativeShapes)),
 	fuzzCheck("FuzzDMLSequence", "dml-sequence", fuzzSQL(FuzzDMLSequence)),
 	fuzzCheck("FuzzSchemaEquivalence", "schema-equivalence", fuzzSQL(FuzzSchemaEquivalence)),
+	fuzzCheck("FuzzAcceptance", "acceptance", fuzzSQL(FuzzAcceptance)),
 	testCheck("TestFuzzWorkflowSoak", testNative(CheckFuzzWorkflowSoak)).campaign("workflow-soak", "soak", 1),
 	testCheck("TestGoldenNullSweep", func(t *testing.T, s CheckSuite) {
 		CheckGoldenNullSweep(t, s.Native.FuzzSuite, filepath.Join("..", "..", "..", "internal", "dialect", s.Native.Engine, "testdata"))

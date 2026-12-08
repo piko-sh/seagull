@@ -1,0 +1,154 @@
+[
+  {
+    "Command": "many",
+    "Filename": "items.sql",
+    "Line": 1,
+    "Name": "ListItems",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "items",
+            "Schema": "public"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int8",
+          "Width": 64
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "z",
+        "SourceTable": "items"
+      },
+      {
+        "Name": "name",
+        "Origin": {
+          "Column": "name",
+          "Table": {
+            "Name": "items",
+            "Schema": "public"
+          }
+        },
+        "SQLType": {
+          "Category": "text",
+          "EngineName": "text"
+        },
+        "SourceColumn": "name",
+        "SourceQualifier": "z",
+        "SourceTable": "items"
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: ListItems, command: many)\nTABLE items z;",
+    "Template": "TABLE items z;"
+  },
+  {
+    "Command": "many",
+    "Filename": "items.sql",
+    "Line": 4,
+    "Name": "ListItemsByKeywordAlias",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "items",
+            "Schema": "public"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int8",
+          "Width": 64
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "settings",
+        "SourceTable": "items"
+      },
+      {
+        "Name": "name",
+        "Origin": {
+          "Column": "name",
+          "Table": {
+            "Name": "items",
+            "Schema": "public"
+          }
+        },
+        "SQLType": {
+          "Category": "text",
+          "EngineName": "text"
+        },
+        "SourceColumn": "name",
+        "SourceQualifier": "settings",
+        "SourceTable": "items"
+      }
+    ],
+    "ReadOnly": true,
+    "ResultShape": {
+      "Ordinal": true
+    },
+    "SQL": "-- sgl.query(name: ListItemsByKeywordAlias, command: many)\nTABLE items settings ORDER BY 1;",
+    "Template": "TABLE items settings ORDER BY 1;"
+  },
+  {
+    "Command": "exec",
+    "Filename": "items.sql",
+    "InsertTarget": {
+      "Name": "archived"
+    },
+    "Line": 7,
+    "Name": "ArchiveItems",
+    "SQL": "-- sgl.query(name: ArchiveItems, command: exec)\nINSERT INTO archived TABLE items garbage;",
+    "Template": "INSERT INTO archived TABLE items garbage;"
+  },
+  {
+    "Command": "exec",
+    "Filename": "items.sql",
+    "Line": 10,
+    "Name": "CopyItems",
+    "SQL": "-- sgl.query(name: CopyItems, command: exec)\nCREATE TABLE copied AS TABLE items z;",
+    "Template": "CREATE TABLE copied AS TABLE items z;"
+  },
+  {
+    "Command": "many",
+    "Filename": "items.sql",
+    "Line": 13,
+    "Name": "ListBothItems",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int8",
+          "Width": 64
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "items",
+        "SourceTable": "items"
+      },
+      {
+        "Name": "name",
+        "SQLType": {
+          "Category": "text",
+          "EngineName": "text"
+        },
+        "SourceColumn": "name",
+        "SourceQualifier": "items",
+        "SourceTable": "items"
+      }
+    ],
+    "ReadOnly": true,
+    "ResultShape": {
+      "Compound": true
+    },
+    "RowShape": {
+      "Compound": true
+    },
+    "SQL": "-- sgl.query(name: ListBothItems, command: many)\nTABLE items UNION TABLE archived z;",
+    "Template": "TABLE items UNION TABLE archived z;"
+  }
+]

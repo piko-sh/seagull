@@ -1,0 +1,3 @@
+{
+  "description": "DuckDB's shapes for INSERT rows and TABLE queries: a VALUES row must hold one value per listed column, or per table column without a list, with no empty value, no two literals side by side and no row lacking VALUES; DEFAULT VALUES takes no column list; an ON CONFLICT target column must exist; the DO UPDATE action takes no subquery and nothing after its expressions; TABLE takes only a name; and a RETURNING item takes an unreserved keyword as its bare alias."
+}

@@ -55,3 +55,13 @@ func TestRejectionDecoderKeepsOperationsAndBounds(t *testing.T) {
 	_, ok := DecodeRejection("unknown", []byte{128})
 	require.False(t, ok, "accepted an unsupported engine")
 }
+
+func TestAStatementFormFamilyOwnsNoLimit(t *testing.T) {
+	t.Parallel()
+
+	for _, seed := range statementSeeds(engineprofile.SQLite) {
+		model, ok := Decode(engineprofile.SQLite, seed)
+		require.True(t, ok)
+		require.False(t, model.ownsLimit(), "seed %v", seed)
+	}
+}

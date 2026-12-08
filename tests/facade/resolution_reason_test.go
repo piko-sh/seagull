@@ -33,6 +33,9 @@ import (
 func TestDiagnosticsExplainWhyANameCouldNotBeResolved(t *testing.T) {
 	t.Parallel()
 
+	shallowMySQL := dialect_engine_mysql.New(dialect_engine_mysql.WithMaxParseDepth(4))
+	nestedOrders := "SELECT * FROM (SELECT * FROM (SELECT * FROM (SELECT * FROM (SELECT * FROM orders) a) b) c) d"
+
 	for _, testCase := range []struct {
 		name    string
 		engine  dialect.Dialect
@@ -43,15 +46,15 @@ func TestDiagnosticsExplainWhyANameCouldNotBeResolved(t *testing.T) {
 		reason  string
 	}{
 		{name: "absent table", engine: dialect_engine_mysql.New(), query: "SELECT 1 FROM absent", code: "Q003", subject: "absent", reason: "unknown"},
-		{name: "view with an unanalysed body", engine: dialect_engine_mysql.New(), schema: "CREATE VIEW v AS TABLE orders;",
+		{name: "view with an unanalysed body", engine: shallowMySQL, schema: "CREATE VIEW v AS " + nestedOrders + ";",
 			query: "SELECT v.id FROM v", code: "Q001", subject: "id", reason: "not_modelled"},
-		{name: "table with an unanalysed body", engine: dialect_engine_mysql.New(), schema: "CREATE TABLE t AS TABLE orders;",
+		{name: "table with an unanalysed body", engine: shallowMySQL, schema: "CREATE TABLE t AS " + nestedOrders + ";",
 			query: "SELECT id FROM t", code: "Q001", subject: "id", reason: "not_modelled"},
-		{name: "table copied from an unanalysed body", engine: dialect_engine_mysql.New(), schema: "CREATE TABLE t AS TABLE orders; CREATE TABLE copied LIKE t;",
+		{name: "table copied from an unanalysed body", engine: shallowMySQL, schema: "CREATE TABLE t AS " + nestedOrders + "; CREATE TABLE copied LIKE t;",
 			query: "SELECT id FROM copied", code: "Q001", subject: "id", reason: "not_modelled"},
-		{name: "star from an unanalysed table in a view", engine: dialect_engine_mysql.New(), schema: "CREATE TABLE t AS TABLE orders; CREATE VIEW v AS SELECT * FROM t;",
+		{name: "star from an unanalysed table in a view", engine: shallowMySQL, schema: "CREATE TABLE t AS " + nestedOrders + "; CREATE VIEW v AS SELECT * FROM t;",
 			query: "SELECT v.id FROM v", code: "Q001", subject: "id", reason: "not_modelled"},
-		{name: "star from an unanalysed view in a table", engine: dialect_engine_mysql.New(), schema: "CREATE VIEW v AS TABLE orders; CREATE TABLE t AS SELECT * FROM v;",
+		{name: "star from an unanalysed view in a table", engine: shallowMySQL, schema: "CREATE VIEW v AS " + nestedOrders + "; CREATE TABLE t AS SELECT * FROM v;",
 			query: "SELECT t.id FROM t", code: "Q001", subject: "id", reason: "not_modelled"},
 		{name: "stored view over a runtime star", engine: dialect_engine_duckdb.New(), schema: "CREATE VIEW v AS SELECT * FROM read_parquet('f');",
 			query: "SELECT v.weight FROM v", code: "Q001", subject: "weight", reason: "opaque"},

@@ -19,6 +19,8 @@
 package postgres
 
 import (
+	"cmp"
+
 	"seagull.sh/seagull/internal/dialect/ast"
 	"seagull.sh/seagull/internal/dialect/dialectkit"
 )
@@ -150,10 +152,24 @@ func (p *parser) parseTableCommand(analysis *ast.RawQueryAnalysis) (*ast.RawQuer
 	if p.Current().Kind == tokenStar {
 		p.Advance()
 	}
+	alias := ""
+	if p.isTableCommandAlias() {
+		alias = p.Advance().Value
+	}
 	analysis.OutputColumns = []ast.RawOutputColumn{{IsStar: true, Expression: nil, Name: "", TableAlias: "", ColumnName: ""}}
-	analysis.FromTables = []ast.TableReference{{Schema: schema, Name: name, Alias: ""}}
-	analysis.FromOrder = []string{name}
+	analysis.FromTables = []ast.TableReference{{Schema: schema, Name: name, Alias: alias}}
+	analysis.FromOrder = []string{cmp.Or(alias, name)}
 	return analysis, nil
+}
+
+// isTableCommandAlias reports whether the current token is an alias the flavour takes
+// after a TABLE command's name, which is a word the engine also takes as a column's name.
+//
+// Returns bool which is true for such an alias.
+func (p *parser) isTableCommandAlias() bool {
+	current := p.Current()
+	return p.TableCommandAlias && current.Kind == tokenIdentifier && !p.isAsOfSystemTime() &&
+		!p.reservedNames.RefusesColumn(current.Keyword(tokenIdentifier))
 }
 
 // parseParenthesisedArm parses a parenthesised SELECT branch in a child parser.
@@ -450,7 +466,7 @@ func (p *parser) parseOrderByIfPresent() {
 	_ = p.requireKeyword(keywordBY)
 	listStart := p.Position
 	p.parseOrderByList()
-	p.clauseExpressions.Record(ast.ClauseOrderBy, p.readSortKeys(listStart, p.Position), p.suppressClauses)
+	p.clauseExpressions.Record(ast.ClauseOrderBy, p.readSortKeys(listStart, p.Position), false)
 	dialectkit.RecordTokenRange(p.spans, dialectkit.SpanOrderBy, p.Tokens, start, p.Position)
 }
 
@@ -502,7 +518,9 @@ func (p *parser) analyseInsert() (*ast.RawQueryAnalysis, error) {
 		return nil, p.syntaxError("expected keyword INSERT")
 	}
 	opening := p.Advance()
-	p.MatchKeyword("INTO")
+	if err := p.requireKeyword("INTO"); err != nil {
+		return nil, err
+	}
 
 	schema, tableName, err := p.requireRelationName()
 	if err != nil {
@@ -572,10 +590,8 @@ func (p *parser) parseInsertConflictClause(analysis *ast.RawQueryAnalysis, openi
 		return nil
 	}
 	analysis.ConflictRow = analysis.InsertTarget.ExcludedRow()
-	p.suppressClauses = true
 	conflictMark := len(p.clauseExpressions)
-	conflictAction, conflictErr := p.parseOnConflict(tableName)
-	p.suppressClauses = false
+	conflictAction, conflictErr := p.parseOnConflict(tableName, cmp.Or(analysis.InsertTarget.Alias, tableName))
 	if conflictErr != nil {
 		return conflictErr
 	}
@@ -609,17 +625,38 @@ func (p *parser) parseOptionalAlias() string {
 	return ""
 }
 
-// parseInsertColumnList parses the optional column list of an INSERT. A parenthesis that
-// opens a query, as in INSERT INTO t (SELECT ...), is the INSERT's rows, not a column
-// list.
+// parseInsertColumnList parses the optional column list of an INSERT.
+//
+// A parenthesis that opens a query, as in INSERT INTO t (SELECT ...), is the INSERT's
+// rows, not a column list.
 //
 // Returns []string which lists the columns when a list is present, else nil.
-// Returns error when the column list cannot be parsed.
+// Returns error when the list is empty, ends in a comma or is left open.
 func (p *parser) parseInsertColumnList() ([]string, error) {
-	if p.Current().Kind == tokenLeftParen && !p.isSubqueryStart() {
-		return p.parseColumnList()
+	if p.Current().Kind != tokenLeftParen || p.isSubqueryStart() {
+		return nil, nil
 	}
-	return nil, nil
+	opening := p.Advance()
+	var names []string
+	for {
+		name, err := p.parseIdentifierOrKeyword()
+		if err != nil {
+			return nil, p.recordSyntaxError(err)
+		}
+		names = append(names, name)
+		switch p.Current().Kind {
+		case tokenComma:
+			p.Advance()
+		case tokenRightParen:
+			p.Advance()
+			return names, nil
+		default:
+			if p.AtEnd() {
+				return nil, p.recordSyntaxError(dialectkit.NewParseError(opening, "unmatched parenthesis"))
+			}
+			return nil, p.syntaxError("expected ',' or ')' in the column list")
+		}
+	}
 }
 
 // skipOverridingClause consumes an OVERRIDING SYSTEM/USER VALUE clause.
@@ -631,9 +668,10 @@ func (p *parser) skipOverridingClause() {
 	}
 }
 
-// parseInsertValues parses the VALUES, DEFAULT VALUES, or query payload. A query may be
-// written bare or in parentheses, as in INSERT INTO t (a, b) (SELECT ...), and either way
-// its select list is assigned to the target columns in order.
+// parseInsertValues parses the VALUES, DEFAULT VALUES, or query payload.
+//
+// A query may be written bare or in parentheses, as in INSERT INTO t (a, b) (SELECT ...),
+// and either way its select list is assigned to the target columns in order.
 //
 // Takes tableName (string) which scopes column lookups in the values clause.
 // Takes columnNames ([]string) which lists the target columns for parameter binding when
@@ -641,13 +679,16 @@ func (p *parser) skipOverridingClause() {
 //
 // Returns *ast.RawQueryAnalysis which is the analysed query of an INSERT ... SELECT (nil
 // for VALUES and DEFAULT VALUES).
-// Returns error when the query fails to parse, or a parenthesis opens no query.
+// Returns error when the query fails to parse, a parenthesis opens no query, or DEFAULT
+// VALUES follows a column list.
 func (p *parser) parseInsertValues(tableName string, columnNames []string) (*ast.RawQueryAnalysis, error) {
 	switch {
 	case p.MatchKeyword(keywordVALUES):
-		p.parseValuesClause(tableName, columnNames)
+		return nil, p.recordSyntaxError(p.parseValuesClause(tableName, columnNames))
+	case p.IsKeyword(keywordDEFAULT) && columnNames != nil:
+		return nil, p.syntaxError("DEFAULT VALUES takes no column list")
 	case p.MatchKeyword(keywordDEFAULT):
-		p.MatchKeyword(keywordVALUES)
+		return nil, p.requireKeyword(keywordVALUES)
 	case p.IsKeyword(keywordSELECT) || p.IsKeyword(keywordWITH) || p.IsKeyword(keywordTABLE) || p.isSubqueryStart():
 		p.insertProjectionTable = tableName
 		p.insertProjectionColumns = columnNames
@@ -660,7 +701,7 @@ func (p *parser) parseInsertValues(tableName string, columnNames []string) (*ast
 	case p.Current().Kind == tokenLeftParen:
 		return nil, p.parseInsertSource()
 	}
-	return nil, nil
+	return nil, p.syntaxError("expected VALUES, SELECT, TABLE or DEFAULT VALUES")
 }
 
 // parseReturningIfPresent parses a RETURNING clause when present.

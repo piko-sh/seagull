@@ -98,12 +98,6 @@ var (
 		"NEXT": {}, "FIRST": {},
 	}
 
-	// insertSourceTerminators lists the keywords that end an INSERT source expression at
-	// depth zero.
-	insertSourceTerminators = map[string]struct{}{
-		keywordON: {}, keywordRETURNING: {},
-	}
-
 	// onConflictTargetPredicateTerminators lists the keywords that end the optional WHERE
 	// index-predicate of an ON CONFLICT target at depth zero. The predicate stops before the
 	// DO action, and RETURNING guards against a malformed clause that omits the action
@@ -613,24 +607,43 @@ func (p *parser) rejectLockingClause() {
 // parseValuesClause walks a VALUES (...), (...), ... source attached to an INSERT,
 // binding parameters to their target columns.
 //
+// DuckDB accepts a comma after the last row, so one is consumed.
+//
 // Takes tableName (string) which is the INSERT target table.
 // Takes columnNames ([]string) which is the explicit column list, or nil when none was
 // provided.
-func (p *parser) parseValuesClause(tableName string, columnNames []string) {
+// Takes width (int) which is the number of values each row must hold, or negative when it
+// is not known.
+//
+// Returns error when no row follows VALUES, a row is left open, or a row is malformed or
+// holds the wrong number of values.
+func (p *parser) parseValuesClause(tableName string, columnNames []string, width int) error {
+	if p.Current().Kind != tokenLeftParen {
+		return dialectkit.NewParseError(p.Current(), "expected a parenthesised row of values")
+	}
 	for p.Current().Kind == tokenLeftParen {
 		open := p.Position
 		p.Advance()
 		p.parseValuesRow(tableName, columnNames)
 
-		if p.Current().Kind == tokenRightParen {
-			p.recordValuesRow(open, p.Position)
-			p.Advance()
+		if p.Current().Kind != tokenRightParen {
+			return dialectkit.NewParseError(p.Tokens[open], "unmatched parenthesis")
 		}
+		if rowError := dialectkit.ValuesRowError(p.Tokens, open, p.Position, valuesRowTokens, dialectkit.ValuesRowShape[tokenKind]{
+			Operands: valuesRowOperands,
+			Width:    width,
+			EmptyRow: false,
+		}); rowError != nil {
+			return rowError
+		}
+		p.recordValuesRow(open, p.Position)
+		p.Advance()
 		if p.Current().Kind != tokenComma {
-			break
+			return nil
 		}
 		p.Advance()
 	}
+	return nil
 }
 
 // columnRefForIndex builds the column reference associated with the index-th positional
@@ -812,27 +825,30 @@ func (p *parser) parseValuesListRow() []ast.RawOutputColumn {
 	return outputColumns
 }
 
-// parseInsertSource skips the SELECT or query expression supplying an INSERT, stopping at
-// ON CONFLICT or RETURNING.
-func (p *parser) parseInsertSource() {
-	p.skipTokensUntilTerminatorSet(insertSourceTerminators)
-}
-
 // parseOnConflict consumes an ON CONFLICT clause and analyses any DO UPDATE body's SET
 // and WHERE expressions.
 //
-// Takes tableName (string) which is the target table for assignment column references.
+// DuckDB refuses a subquery anywhere in the DO UPDATE action, and each value the action
+// assigns, like its WHERE condition, must be one whole expression.
 //
-// Returns ast.ConflictAction which is DoNothing for DO NOTHING, DoUpdate for DO UPDATE,
-// and None when the clause gives neither.
-// Returns error when the conflict target list is unbalanced.
-func (p *parser) parseOnConflict(tableName string) (ast.ConflictAction, error) {
-	p.MatchKeyword("CONFLICT")
+// Takes target (ast.TableReference) which is the insert target table.
+//
+// Returns ast.ConflictAction which is DoNothing for DO NOTHING and DoUpdate for DO
+// UPDATE.
+// Returns error when the conflict target list is unbalanced, or CONFLICT, DO or the
+// action is missing.
+func (p *parser) parseOnConflict(target ast.TableReference) (ast.ConflictAction, error) {
+	if _, err := p.ExpectKeyword("CONFLICT"); err != nil {
+		p.recordSyntaxError(err)
+		return ast.ConflictActionNone, err
+	}
 
 	if p.Current().Kind == tokenLeftParen {
+		open := p.Position
 		if err := p.skipParenthesised(); err != nil {
 			return ast.ConflictActionNone, err
 		}
+		p.warnUnknownConflictColumns(target, open, p.Position-1)
 		p.skipConflictTargetPredicate()
 	}
 
@@ -843,22 +859,157 @@ func (p *parser) parseOnConflict(tableName string) (ast.ConflictAction, error) {
 		}
 	}
 
-	if !p.MatchKeyword("DO") {
-		return ast.ConflictActionNone, nil
+	if _, err := p.ExpectKeyword("DO"); err != nil {
+		p.recordSyntaxError(err)
+		return ast.ConflictActionNone, err
 	}
 	if p.MatchKeyword("NOTHING") {
 		return ast.ConflictActionDoNothing, nil
 	}
-	if !p.MatchKeyword("UPDATE") {
-		return ast.ConflictActionNone, nil
+	if _, err := p.ExpectKeyword("UPDATE"); err != nil {
+		p.recordSyntaxError(err)
+		return ast.ConflictActionNone, err
 	}
-	if p.MatchKeyword(keywordSET) {
-		p.parseSetClause(tableName)
+	if _, err := p.ExpectKeyword(keywordSET); err != nil {
+		p.recordSyntaxError(err)
+		return ast.ConflictActionNone, err
 	}
+	actionStart := p.Position
+	p.parseSetClause(target.Name)
+	p.checkConflictAssignments(actionStart, p.Position)
 	if p.MatchKeyword(keywordWHERE) {
+		conditionStart := p.Position
 		p.parseWhereClause()
+		p.requireOneExpression(conditionStart, p.Position)
 	}
+	p.refuseConflictActionSubquery(actionStart, p.Position)
 	return ast.ConflictActionDoUpdate, nil
+}
+
+// warnUnknownConflictColumns warns about each column an ON CONFLICT target names that the
+// insert target table does not have, which DuckDB refuses when it binds the statement.
+//
+// Takes target (ast.TableReference) which is the insert target table.
+// Takes open (int) which is the index of the target list's "(".
+// Takes closing (int) which is the index of its ")".
+func (p *parser) warnUnknownConflictColumns(target ast.TableReference, open, closing int) {
+	columns := p.catalogueColumns(target.Schema, target.Name)
+	if columns == nil {
+		return
+	}
+	known := make(map[string]bool, len(columns))
+	for _, column := range columns {
+		known[p.catalogue.Key(column)] = true
+	}
+	itemStart := open + 1
+	for index := open + 1; index <= closing; index++ {
+		if index < closing && p.Tokens[index].Kind != tokenComma {
+			continue
+		}
+		named := p.Tokens[itemStart]
+		if index == itemStart+1 && named.Kind == tokenIdentifier && !known[p.catalogue.Key(named.Value)] {
+			p.statement.warn(named, fmt.Sprintf("unknown column %q in table %q", named.Value, target.Name))
+		}
+		itemStart = index + 1
+	}
+}
+
+// checkConflictAssignments checks each assignment of a DO UPDATE SET list.
+//
+// An assignment among the tokens from start up to end must be a column or a parenthesised
+// column list, then "=", then one whole expression, so a missing column or a stray word
+// after the value is a syntax error.
+//
+// Takes start (int) which is the index of the list's first token.
+// Takes end (int) which is one past the index of its last token.
+func (p *parser) checkConflictAssignments(start, end int) {
+	depth := 0
+	first := start
+	equals := -1
+	for index := start; index < end; index++ {
+		current := p.Tokens[index]
+		if depth == 0 && current.Kind == tokenComma {
+			p.checkConflictAssignment(first, equals, index)
+			first, equals = index+1, -1
+			continue
+		}
+		switch {
+		case slices.Contains(valuesRowTokens.Openers, current.Kind):
+			depth++
+		case slices.Contains(valuesRowTokens.Closers, current.Kind):
+			depth--
+		case depth == 0 && equals < 0 && current.Kind == tokenOperator && current.Value == "=":
+			equals = index
+		}
+	}
+	p.checkConflictAssignment(first, equals, end)
+}
+
+// checkConflictAssignment records a syntax error unless one DO UPDATE SET assignment is a
+// column or a parenthesised column list, then "=", then its value.
+//
+// Takes first (int) which is the index of the assignment's first token.
+// Takes equals (int) which is the index of its "=", or negative when it has none.
+// Takes end (int) which is one past the index of its last token.
+func (p *parser) checkConflictAssignment(first, equals, end int) {
+	if equals < 0 {
+		p.recordSyntaxError(dialectkit.NewParseError(p.Tokens[min(first, len(p.Tokens)-1)], "expected a column, then '='"))
+		return
+	}
+	target := p.Tokens[first]
+	singleColumn := equals == first+1 && target.Kind == tokenIdentifier
+	columnList := target.Kind == tokenLeftParen && p.closingParenthesis(first) == equals-1
+	if !singleColumn && !columnList {
+		stray := first
+		if target.Kind == tokenIdentifier {
+			stray = first + 1
+		}
+		p.recordSyntaxError(dialectkit.NewParseError(p.Tokens[stray], "expected a column, then '='"))
+		return
+	}
+	p.requireAssignedValue(equals+1, end)
+}
+
+// requireAssignedValue records a syntax error unless the tokens from start up to end form
+// one whole expression or are DEFAULT.
+//
+// Takes start (int) which is the index of the value's first token.
+// Takes end (int) which is one past the index of its last token.
+func (p *parser) requireAssignedValue(start, end int) {
+	if start+1 == end && p.Tokens[start].IsKeyword(tokenIdentifier, keywordDEFAULT) {
+		return
+	}
+	p.requireOneExpression(start, end)
+}
+
+// requireOneExpression records a syntax error unless the tokens from start up to end form
+// one whole expression.
+//
+// Takes start (int) which is the index of the expression's first token.
+// Takes end (int) which is one past the index of its last token.
+func (p *parser) requireOneExpression(start, end int) {
+	if start >= end {
+		p.recordSyntaxError(dialectkit.NewParseError(p.Tokens[min(start, len(p.Tokens)-1)], "expected an expression"))
+		return
+	}
+	if _, problem := p.parseConditionExpression(start, end); problem != nil {
+		p.recordSyntaxError(problem)
+	}
+}
+
+// refuseConflictActionSubquery records a syntax error when a subquery opens among the
+// tokens from start up to end, the DO UPDATE action of an ON CONFLICT clause, where
+// DuckDB refuses one.
+//
+// Takes start (int) which is the index of the action's first token.
+// Takes end (int) which is one past the index of its last token.
+func (p *parser) refuseConflictActionSubquery(start, end int) {
+	for index := start; index < end; index++ {
+		if p.subqueryOpensAt(index) {
+			p.recordSyntaxError(dialectkit.NewParseError(p.Tokens[index], "DO UPDATE SET clause cannot contain a subquery"))
+			return
+		}
+	}
 }
 
 // skipConflictTargetPredicate consumes the optional WHERE index_predicate that follows a

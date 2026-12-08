@@ -2987,3 +2987,48 @@ func TestBinaryResultTypesArithmeticBetweenAFloatAndAnotherNumberAsDoublePrecisi
 		})
 	}
 }
+
+func TestCreateTableAsAnalysesTheQueryThatFillsTheTable(t *testing.T) {
+	t.Parallel()
+
+	testCases := []struct {
+		name       string
+		sql        string
+		parameters int
+	}{
+		{name: "a bare query", sql: "CREATE TABLE copied AS SELECT id FROM users WHERE id = $1", parameters: 1},
+		{name: "a parenthesised query", sql: "CREATE TABLE copied AS (SELECT id FROM users WHERE id = $1)", parameters: 1},
+		{name: "WITH DATA after the query", sql: "CREATE TABLE copied AS SELECT id FROM users WHERE id = $1 WITH DATA", parameters: 1},
+		{name: "WITH NO DATA after the query", sql: "CREATE TABLE copied AS SELECT id FROM users WHERE id = $1 WITH NO DATA;", parameters: 1},
+		{name: "a TABLE query", sql: "CREATE TABLE copied AS TABLE users", parameters: 0},
+		{name: "a table without a query", sql: "CREATE TABLE copied (id bigint)", parameters: 0},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			analysis, err := analyseWithContext(t.Context(), New(), testCase.sql)
+			require.NoError(t, err)
+			assert.Len(t, analysis.ParameterReferences, testCase.parameters)
+			assert.Empty(t, analysis.OutputColumns)
+			assert.False(t, analysis.ReadOnly)
+		})
+	}
+}
+
+func TestWithoutDataClauseKeepsAStatementWithoutOne(t *testing.T) {
+	t.Parallel()
+
+	for _, sql := range []string{
+		"CREATE TABLE copied AS SELECT data FROM users",
+		"CREATE TABLE copied AS SELECT id FROM users NO DATA",
+		"DATA",
+	} {
+		t.Run(sql, func(t *testing.T) {
+			t.Parallel()
+
+			parsed := parsedStatementOf(t, sql)
+			assert.Same(t, parsed, withoutDataClause(parsed))
+		})
+	}
+}

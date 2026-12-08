@@ -32,8 +32,8 @@ import (
 )
 
 const (
-	stalledInputDeadline = 50 * time.Millisecond
-	stalledInputBudget   = 2 * time.Second
+	stalledInputDeadline  = 50 * time.Millisecond
+	stalledInputBudget    = 2 * time.Second
 	generousInputDeadline = time.Minute
 )
 

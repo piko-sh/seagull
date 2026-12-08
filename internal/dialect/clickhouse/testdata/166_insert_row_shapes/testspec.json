@@ -1,0 +1,7 @@
+{
+  "description": "ClickHouse's Values format reader refuses a row with a missing value, two values side by side, or fewer values than the INSERT fills, whether the rows follow VALUES or FORMAT Values, and anything but a row after them; the SQL parser refuses FORMAT without a format name, SETTINGS without a setting and a trailing INTO, and an INSERT ... SELECT without a column list must give as many columns as the table has, leaving out its MATERIALIZED column, as ClickHouse 26 refuses them.",
+  "expectedDiagnosticCount": 9,
+  "diagnostics": [
+    {"severity": "error", "code": "Q010", "messageContains": "syntax error"}
+  ]
+}

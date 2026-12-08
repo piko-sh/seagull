@@ -1,0 +1,4 @@
+{
+  "description": "INSERT, UPDATE and DELETE forms SQLite refuses are refused: malformed VALUES rows, rows and SELECTs of the wrong width, DEFAULT without VALUES or with a column list or an upsert, an upsert after a SELECT whose FROM has no WHERE, junk in a DO UPDATE SET action, bare UPDATE and DELETE aliases and an AS naming no alias; an unknown conflict target is warned of.",
+  "expectedDiagnosticCount": 29
+}

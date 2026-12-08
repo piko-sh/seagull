@@ -51,7 +51,7 @@ var (
 // Takes closing (int) which is the index of its ")".
 func (p *parser) recordValuesRow(open, closing int) {
 	p.spans.AddValuesRow(dialectkit.ValuesRow(p.Tokens, open, closing, valuesRowTokens, p.spans))
-	p.clauseExpressions.Record(ast.ClauseInsertValue, p.reparse(open+1, closing, true, false), p.suppressClauses)
+	p.clauseExpressions.Record(ast.ClauseInsertValue, p.reparse(open+1, closing, true, false), false)
 }
 
 // parseCondition parses the condition of a WHERE or HAVING clause, as
@@ -63,7 +63,7 @@ func (p *parser) recordValuesRow(open, closing int) {
 func (p *parser) parseCondition(clause ast.Clause) int {
 	start := p.Position
 	p.parseWhereExpression()
-	p.clauseExpressions.Record(clause, p.conditionExpressions(start, p.Position), p.suppressClauses)
+	p.clauseExpressions.Record(clause, p.conditionExpressions(start, p.Position), false)
 	return start
 }
 
@@ -193,15 +193,15 @@ func (p *parser) recordAssignment(start, end int) {
 			})
 		}
 	}
-	p.clauseExpressions.Record(ast.ClauseSetTarget, targets, p.suppressClauses)
+	p.clauseExpressions.Record(ast.ClauseSetTarget, targets, false)
 	valueStart := equals + 1
 	if p.Tokens[start].Kind == tokenLeftParen && valueStart+1 < end && p.Tokens[valueStart].Kind == tokenLeftParen &&
 		p.Tokens[end-1].Kind == tokenRightParen && !p.Tokens[valueStart+1].IsKeyword(tokenIdentifier, keywordSELECT) &&
 		!p.Tokens[valueStart+1].IsKeyword(tokenIdentifier, keywordWITH) {
-		p.clauseExpressions.Record(ast.ClauseSetValue, p.reparse(valueStart+1, end-1, true, true), p.suppressClauses)
+		p.clauseExpressions.Record(ast.ClauseSetValue, p.reparse(valueStart+1, end-1, true, true), false)
 		return
 	}
-	p.clauseExpressions.Record(ast.ClauseSetValue, p.reparse(valueStart, end, false, true), p.suppressClauses)
+	p.clauseExpressions.Record(ast.ClauseSetValue, p.reparse(valueStart, end, false, true), false)
 }
 
 // assignmentOperator returns the index of the "=" outside every parenthesis that splits

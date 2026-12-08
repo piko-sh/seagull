@@ -145,6 +145,7 @@ var (
 	// the first word.
 	firstWordStaticKinds = map[string]statementKind{
 		keywordSELECT:  statementKindSelect,
+		keywordTABLE:   statementKindSelect,
 		"INSERT":       statementKindInsert,
 		"UPDATE":       statementKindUpdate,
 		"DELETE":       statementKindDelete,
@@ -175,6 +176,7 @@ var (
 	// their matching statementKind.
 	dmlKeywords = map[string]statementKind{
 		keywordSELECT:  statementKindSelect,
+		keywordTABLE:   statementKindSelect,
 		"INSERT":       statementKindInsert,
 		"UPDATE":       statementKindUpdate,
 		"DELETE":       statementKindDelete,
@@ -367,6 +369,10 @@ type statementConfig struct {
 	// alias.
 	aliasKeywords dialectkit.AliasKeywords
 
+	// catalogue holds the tables the statement reads and writes, so an INSERT that lists no
+	// columns can be held to its table's width, or is nil when no catalogue was given.
+	catalogue *sqlmodel.Catalogue
+
 	// functions is the dialect's built-in function catalogue, consulted for the result type
 	// of a function call a parameter is compared with. Without a hook, those parameters stay
 	// untyped.
@@ -440,6 +446,7 @@ func newParser(tokens []token) *parser {
 	config := &statementConfig{
 		Flavour:                    Flavour{},
 		aliasKeywords:              mySQLAliasKeywords,
+		catalogue:                  nil,
 		functions:                  nil,
 		inlineReferencesIgnored:    false,
 		maxParseDepth:              dialectkit.DefaultMaxParseDepth,

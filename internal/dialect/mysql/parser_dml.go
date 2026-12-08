@@ -186,6 +186,14 @@ func (p *parser) analyseSelectArm() (*ast.RawQueryAnalysis, error) {
 		return nil, err
 	}
 
+	if p.IsKeyword(keywordTABLE) {
+		if err := p.parseTableQuery(analysis); err != nil {
+			return nil, err
+		}
+		analysis.ClauseExpressions = p.clauseExpressions.Take(mark)
+		return analysis, nil
+	}
+
 	if _, err := p.ExpectKeyword(keywordSELECT); err != nil {
 		return nil, err
 	}
@@ -224,6 +232,26 @@ func (p *parser) analyseSelectArm() (*ast.RawQueryAnalysis, error) {
 
 	analysis.ClauseExpressions = p.clauseExpressions.Take(mark)
 	return analysis, nil
+}
+
+// parseTableQuery parses TABLE name, which selects every column of one table, as SELECT *
+// FROM name does.
+//
+// Takes analysis (*ast.RawQueryAnalysis) which receives the table and the projection.
+//
+// Returns error when the flavour lacks the TABLE query or no table name follows.
+func (p *parser) parseTableQuery(analysis *ast.RawQueryAnalysis) error {
+	keyword := p.Advance()
+	if p.TableStatementUnavailable {
+		return dialectkit.NewParseError(keyword, "a TABLE statement is not supported; write SELECT * FROM the table instead")
+	}
+	schema, name, err := p.parseSchemaQualifiedName()
+	if err != nil {
+		return err
+	}
+	analysis.FromTables = []ast.TableReference{{Schema: schema, Name: name, Alias: ""}}
+	analysis.OutputColumns = []ast.RawOutputColumn{{IsStar: true, Expression: nil, Name: "", TableAlias: "", ColumnName: ""}}
+	return nil
 }
 
 // parseProjection parses the select list of a SELECT arm and records where it and each of
@@ -549,20 +577,19 @@ func (p *parser) analyseInsert() (*ast.RawQueryAnalysis, error) {
 	if err := p.skipPartitionClause(); err != nil {
 		return nil, err
 	}
-	alias := p.parseOptionalAlias()
-	analysis.FromTables = []ast.TableReference{{Schema: schema, Name: tableName, Alias: alias}}
-	analysis.InsertTarget = ast.TableReference{Schema: schema, Name: tableName, Alias: alias}
+	analysis.FromTables = []ast.TableReference{{Schema: schema, Name: tableName, Alias: ""}}
+	analysis.InsertTarget = ast.TableReference{Schema: schema, Name: tableName, Alias: ""}
 
-	columnNames, err := p.parseInsertColumnList()
+	target, err := p.parseInsertTarget(schema, tableName)
 	if err != nil {
 		return nil, err
 	}
 
-	if err := p.parseInsertedRows(analysis, tableName, columnNames); err != nil {
+	if err := p.parseInsertedRows(analysis, target); err != nil {
 		return nil, err
 	}
 
-	rowAlias, rowAliasColumns, err := p.parseInsertRowAlias()
+	rowAlias, rowAliasColumns, err := p.parseInsertRowAlias(analysis.InsertSelect != nil)
 	if err != nil {
 		return nil, err
 	}
@@ -581,7 +608,7 @@ func (p *parser) analyseInsert() (*ast.RawQueryAnalysis, error) {
 
 	p.finaliseAnalysis(analysis)
 	analysis.InsertTable = tableName
-	analysis.InsertColumns = columnNames
+	analysis.InsertColumns = target.columns
 	analysis.ConflictAction = insertConflictAction(verb.IsKeyword(tokenIdentifier, keywordREPLACE), ignoring, updating)
 	return analysis, nil
 }
@@ -606,14 +633,13 @@ func (p *parser) parseOnDuplicateKeyUpdateIfPresent(tableName string) (bool, err
 // analysis, keeping the values the VALUES rows assign as its clause expressions.
 //
 // Takes analysis (*ast.RawQueryAnalysis) which receives the rows.
-// Takes tableName (string) which is the target table.
-// Takes columnNames ([]string) which is the target column list.
+// Takes target (insertTarget) which is the target table and its column list.
 //
 // Returns error when the rows cannot be parsed.
-func (p *parser) parseInsertedRows(analysis *ast.RawQueryAnalysis, tableName string, columnNames []string) error {
+func (p *parser) parseInsertedRows(analysis *ast.RawQueryAnalysis, target insertTarget) error {
 	mark := len(p.clauseExpressions)
 	derivedTables, predicateSubqueries := len(p.rawDerivedTables), len(p.predicateSubqueries)
-	insertSelect, err := p.parseInsertValues(tableName, columnNames)
+	insertSelect, err := p.parseInsertValues(target)
 	if err != nil {
 		return err
 	}
@@ -657,18 +683,25 @@ func (p *parser) skipStatementModifiers(modifiers ...string) bool {
 //
 // VALUES (...) AS alias [(columns)], which ON DUPLICATE KEY UPDATE refers to the inserted
 // row by. A dialect without the row alias rejects it with a syntax error rather than
-// generating SQL the server refuses.
+// generating SQL the server refuses, and so does MySQL after rows a query gives, since it
+// names only VALUES and SET rows.
+//
+// Takes afterQuery (bool) which is true when a query gave the inserted rows.
 //
 // Returns string which is the alias, or empty when there is none.
 // Returns []string which renames the row's columns, or nil when the alias lists none.
-// Returns error when the alias is malformed or the dialect has none.
-func (p *parser) parseInsertRowAlias() (string, []string, error) {
+// Returns error when the alias is malformed, the dialect has none, or a query gave the
+// rows.
+func (p *parser) parseInsertRowAlias(afterQuery bool) (string, []string, error) {
 	if !p.IsKeyword(keywordAS) {
 		return "", nil, nil
 	}
 	if p.InsertRowAliasUnavailable {
 		return "", nil, p.syntaxErrorAt("a row alias after the inserted values is not available in this dialect; " +
 			"refer to the inserted values with VALUES(column) in ON DUPLICATE KEY UPDATE")
+	}
+	if afterQuery {
+		return "", nil, p.syntaxErrorAt("a row alias follows only VALUES or SET rows, not the rows a query gives")
 	}
 	p.Advance()
 	alias, err := p.parseIdentifierOrKeyword()
@@ -686,18 +719,6 @@ func (p *parser) parseInsertRowAlias() (string, []string, error) {
 	return alias, columns, nil
 }
 
-// parseOptionalAlias consumes an optional AS-prefixed alias identifier.
-//
-// Returns string which is the alias when present, else the empty string.
-func (p *parser) parseOptionalAlias() string {
-	if p.MatchKeyword(keywordAS) {
-		if p.Current().Kind == tokenIdentifier {
-			return p.Advance().Value
-		}
-	}
-	return ""
-}
-
 // skipPartitionClause consumes an optional MySQL PARTITION (partition_list) clause that
 // may follow the target table of an INSERT or REPLACE.
 //
@@ -709,47 +730,32 @@ func (p *parser) skipPartitionClause() error {
 	return p.skipParenthesisedIfPresent()
 }
 
-// parseInsertColumnList parses the optional INSERT column-name list. A parenthesis that
-// opens a query, as in INSERT INTO t (SELECT ...), is the INSERT's rows, not a column
-// list.
+// parseInsertValues dispatches to the appropriate INSERT body parser.
 //
-// Returns []string which is the list of column names, or nil when absent.
-// Returns error when the list is malformed.
-func (p *parser) parseInsertColumnList() ([]string, error) {
-	if p.Current().Kind == tokenLeftParen && !p.isSubqueryStart() {
-		return p.parseColumnList()
-	}
-	return nil, nil
-}
-
-// parseInsertValues dispatches to the appropriate INSERT body parser. A query giving the
-// rows, bare or in parentheses, as in INSERT INTO t (a) (SELECT b FROM u), is analysed as
-// the INSERT's query, so its projection binds to the target columns.
+// A query giving the rows, bare or in parentheses, as in INSERT INTO t (a) (SELECT b FROM
+// u), is analysed as the INSERT's query, so its projection binds to the target columns.
 //
-// Takes tableName (string) which is the target table name.
-// Takes columnNames ([]string) which are the target column names.
+// Takes target (insertTarget) which is the target table and its column list.
 //
 // Returns *ast.RawQueryAnalysis which is the analysed query of an INSERT ... SELECT (nil
 // for VALUES and SET sources).
-// Returns error when the query fails to parse, or a parenthesis opens no query.
-func (p *parser) parseInsertValues(tableName string, columnNames []string) (*ast.RawQueryAnalysis, error) {
+// Returns error when the query fails to parse or gives the wrong number of columns, a
+// parenthesis opens no query, a VALUES list or SET assignment list is malformed, or no
+// source follows the target.
+func (p *parser) parseInsertValues(target insertTarget) (*ast.RawQueryAnalysis, error) {
 	switch {
 	case p.MatchKeyword(keywordVALUES) || p.MatchKeyword("VALUE"):
-		p.parseValuesClause(tableName, columnNames)
-	case p.MatchKeyword(keywordSET):
-		p.suppressClauses = true
-		p.parseSetClause(tableName)
-		p.suppressClauses = false
-	case p.IsKeyword(keywordSELECT) || p.IsKeyword(keywordWITH) || p.isSubqueryStart():
-		p.insertProjectionTable = tableName
-		p.insertProjectionColumns = columnNames
-		p.insertProjectionIndex = 0
-		analysis, selectError := p.analyseSelect()
-		p.insertProjectionTable = ""
-		p.insertProjectionColumns = nil
-		return analysis, selectError
+		if err := p.parseValuesClause(target); err != nil {
+			return nil, err
+		}
+	case p.IsKeyword(keywordSET):
+		return nil, p.parseInsertSetClause(target)
+	case p.IsKeyword(keywordSELECT) || p.IsKeyword(keywordWITH) || p.IsKeyword(keywordTABLE) || p.isSubqueryStart():
+		return p.analyseInsertQuery(target)
 	case p.Current().Kind == tokenLeftParen:
 		return nil, p.parseInsertSource()
+	default:
+		return nil, dialectkit.NewParseError(p.Current(), "expected VALUES, SELECT, TABLE or SET")
 	}
 	return nil, nil
 }
@@ -1067,6 +1073,9 @@ func (p *parser) parseColumnList() ([]string, error) {
 			break
 		}
 		p.Advance()
+		if p.Current().Kind == tokenRightParen {
+			return nil, dialectkit.NewParseError(p.Current(), "expected a column name after ','")
+		}
 	}
 
 	if p.Current().Kind != tokenRightParen {

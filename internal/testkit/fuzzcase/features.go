@@ -97,6 +97,8 @@ var expressionFeatures = []string{
 func (m Model) Features() []string {
 	if m.at(0) == Version {
 		switch {
+		case m.Shape >= statementShapeStart:
+			return []string{familyFeaturePrefix + statementFeatures[m.Shape-statementShapeStart]}
 		case m.Shape >= valueShapeStart:
 			return []string{familyFeaturePrefix + valueFeatures[m.Shape-valueShapeStart]}
 		case m.Shape >= extendedShapeStart:
@@ -146,16 +148,9 @@ func RequiredFeatures(engine string) []string {
 			features = append(features, familyFeaturePrefix+feature)
 		}
 	}
-	for index, feature := range extendedFeatures {
-		if supportsShape(engine, extendedShapeStart+index) {
-			features = append(features, familyFeaturePrefix+feature)
-		}
-	}
-	for index, feature := range valueFeatures {
-		if supportsShape(engine, valueShapeStart+index) {
-			features = append(features, familyFeaturePrefix+feature)
-		}
-	}
+	features = appendFamilyFeatures(features, engine, extendedShapeStart, extendedFeatures[:])
+	features = appendFamilyFeatures(features, engine, valueShapeStart, valueFeatures[:])
+	features = appendFamilyFeatures(features, engine, statementShapeStart, statementFeatures[:])
 	for _, feature := range expressionFeatures {
 		features = append(features, expressionFeaturePrefix+feature)
 	}
@@ -166,6 +161,23 @@ func RequiredFeatures(engine string) []string {
 		features = append(features, compositionFeaturePrefix+modifier.feature)
 	}
 	slices.Sort(features)
+	return features
+}
+
+// appendFamilyFeatures records the supported families of one block of shapes.
+//
+// Takes features ([]string) which accumulates coverage obligations.
+// Takes engine (string) which selects the supported shapes.
+// Takes start (int) which is the block's first shape.
+// Takes names ([]string) which names the block's shapes in order.
+//
+// Returns []string which includes each supported family.
+func appendFamilyFeatures(features []string, engine string, start int, names []string) []string {
+	for index, feature := range names {
+		if supportsShape(engine, start+index) {
+			features = append(features, familyFeaturePrefix+feature)
+		}
+	}
 	return features
 }
 

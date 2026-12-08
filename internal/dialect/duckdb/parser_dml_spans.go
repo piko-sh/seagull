@@ -47,6 +47,10 @@ var (
 		Closers: []tokenKind{tokenRightParen, tokenRightBracket, tokenRightBrace},
 		Comma:   tokenComma,
 	}
+
+	// valuesRowOperands lists the literal and parameter token kinds, two of which DuckDB
+	// refuses side by side in a VALUES row, as in (1 'x').
+	valuesRowOperands = []tokenKind{tokenNumber, tokenString, tokenQuestionParam, tokenDollarParam, tokenNamedParam}
 )
 
 // recordSpan records the tokens from first up to end as a clause of the top-level

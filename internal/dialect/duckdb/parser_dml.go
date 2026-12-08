@@ -19,6 +19,8 @@
 package duckdb
 
 import (
+	"fmt"
+	"slices"
 	"strings"
 
 	"seagull.sh/seagull/internal/dialect/ast"
@@ -117,6 +119,8 @@ func (p *parser) analyseSelectArm() (*ast.RawQueryAnalysis, error) {
 		if err := p.parseTableQuery(analysis); err != nil {
 			return nil, err
 		}
+		analysis.ClauseExpressions = p.clauseExpressions.Take(mark)
+		return analysis, nil
 	default:
 		if err := p.parseSelectListAndFrom(analysis); err != nil {
 			return nil, err
@@ -265,11 +269,19 @@ func (p *parser) parseFromFirstSelect(analysis *ast.RawQueryAnalysis) error {
 // parseTableQuery parses TABLE name, which selects every column of one table or view, as
 // FROM name does.
 //
+// DuckDB takes nothing after the name but what may follow a whole query, so an alias, a
+// join or a WHERE clause there is a syntax error.
+//
 // Takes analysis (*ast.RawQueryAnalysis) which receives the table and the projection.
 //
-// Returns error when the table reference is malformed or names more than one relation.
+// Returns error when the table reference is malformed, names more than one relation or
+// carries more than its name.
 func (p *parser) parseTableQuery(analysis *ast.RawQueryAnalysis) error {
 	keyword := p.Advance()
+	nameEnd := p.Position + 1
+	for nameEnd+1 < len(p.Tokens) && p.Tokens[nameEnd].Kind == tokenDot {
+		nameEnd += 2
+	}
 	fromTables, joinClauses, fromOrder, err := p.parseFromClause()
 	if err != nil {
 		return err
@@ -278,6 +290,11 @@ func (p *parser) parseTableQuery(analysis *ast.RawQueryAnalysis) error {
 		tableError := dialectkit.NewParseError(keyword, "TABLE names exactly one table or view")
 		p.recordSyntaxError(tableError)
 		return tableError
+	}
+	if p.Position > nameEnd {
+		tailError := dialectkit.NewParseError(p.Tokens[nameEnd], "TABLE takes only the name of a table or view")
+		p.recordSyntaxError(tailError)
+		return tailError
 	}
 	analysis.FromTables, analysis.JoinClauses, analysis.FromOrder = fromTables, joinClauses, fromOrder
 	analysis.OutputColumns = []ast.RawOutputColumn{{IsStar: true, Expression: nil, Name: "", TableAlias: "", ColumnName: ""}}
@@ -519,7 +536,10 @@ func (p *parser) analyseInsert() (*ast.RawQueryAnalysis, error) {
 		return nil, err
 	}
 	analysis.ConflictAction = p.parseInsertOrAction()
-	p.MatchKeyword("INTO")
+	if _, err := p.ExpectKeyword("INTO"); err != nil {
+		p.recordSyntaxError(err)
+		return nil, err
+	}
 
 	schema, tableName, nameError := p.parseRelationName()
 	if nameError != nil {
@@ -529,11 +549,9 @@ func (p *parser) analyseInsert() (*ast.RawQueryAnalysis, error) {
 	analysis.FromTables = []ast.TableReference{{Schema: schema, Name: tableName, Alias: alias}}
 	analysis.InsertTarget = ast.TableReference{Schema: schema, Name: tableName, Alias: alias}
 
-	if p.MatchKeyword(keywordBY) {
-		if _, err := p.ExpectKeyword("NAME", "POSITION"); err != nil {
-			p.recordSyntaxError(err)
-			return nil, err
-		}
+	byName, err := p.parseInsertColumnOrder()
+	if err != nil {
+		return nil, err
 	}
 
 	columnNames, err := p.parseInsertColumnList()
@@ -542,19 +560,19 @@ func (p *parser) analyseInsert() (*ast.RawQueryAnalysis, error) {
 	}
 
 	p.skipOverridingClause()
-	if err := p.parseInsertedRows(analysis, tableName, columnNames); err != nil {
+	if err := p.parseInsertedRows(analysis, columnNames, byName); err != nil {
 		return nil, err
 	}
 
 	if p.MatchKeyword(keywordON) {
 		analysis.ConflictRow = analysis.InsertTarget.ExcludedRow()
-		p.suppressClauses = true
-		action, conflictErr := p.parseOnConflict(tableName)
-		p.suppressClauses = false
+		conflictMark := len(p.clauseExpressions)
+		action, conflictErr := p.parseOnConflict(analysis.InsertTarget)
 		if conflictErr != nil {
 			return nil, conflictErr
 		}
 		analysis.ConflictAction = action
+		analysis.ClauseExpressions = append(analysis.ClauseExpressions, p.clauseExpressions.Take(conflictMark)...)
 	}
 
 	if err := p.parseReturningIfPresent(analysis); err != nil {
@@ -565,6 +583,23 @@ func (p *parser) analyseInsert() (*ast.RawQueryAnalysis, error) {
 	analysis.InsertTable = tableName
 	analysis.InsertColumns = columnNames
 	return analysis, nil
+}
+
+// parseInsertColumnOrder reads the BY NAME or BY POSITION that may follow an INSERT's
+// target.
+//
+// Returns bool which is true for BY NAME, whose rows match columns by name.
+// Returns error when BY is followed by neither NAME nor POSITION.
+func (p *parser) parseInsertColumnOrder() (bool, error) {
+	if !p.MatchKeyword(keywordBY) {
+		return false, nil
+	}
+	order, err := p.ExpectKeyword("NAME", "POSITION")
+	if err != nil {
+		p.recordSyntaxError(err)
+		return false, err
+	}
+	return order.IsKeyword(tokenIdentifier, "NAME"), nil
 }
 
 // parseInsertOrAction reads the OR REPLACE or OR IGNORE that may follow INSERT, DuckDB's
@@ -588,15 +623,20 @@ func (p *parser) parseInsertOrAction() ast.ConflictAction {
 // parseInsertedRows parses the rows an INSERT inserts, a VALUES list or a query, into the
 // analysis, keeping the values the VALUES rows assign as its clause expressions.
 //
-// Takes analysis (*ast.RawQueryAnalysis) which receives the rows.
-// Takes tableName (string) which is the target table.
+// Takes analysis (*ast.RawQueryAnalysis) which holds the target table and receives the
+// rows.
 // Takes columnNames ([]string) which is the target column list.
+// Takes byName (bool) which is true for INSERT BY NAME, whose rows match columns by name.
 //
 // Returns error when the rows cannot be parsed.
-func (p *parser) parseInsertedRows(analysis *ast.RawQueryAnalysis, tableName string, columnNames []string) error {
+func (p *parser) parseInsertedRows(analysis *ast.RawQueryAnalysis, columnNames []string, byName bool) error {
 	mark := len(p.clauseExpressions)
 	derivedTables, predicateSubqueries := len(p.rawDerivedTables), len(p.predicateSubqueries)
-	insertSelect, err := p.parseInsertValues(tableName, columnNames)
+	width := -1
+	if !byName {
+		width = p.insertRowWidth(analysis.InsertTarget, columnNames)
+	}
+	insertSelect, err := p.parseInsertValues(analysis.InsertTarget.Name, columnNames, width)
 	if err != nil {
 		return err
 	}
@@ -633,13 +673,19 @@ func (p *parser) parseOptionalAlias() string {
 	return ""
 }
 
-// parseInsertColumnList parses an optional (col1, col2, ...) column list. A parenthesis
-// that opens a query, as in INSERT INTO t (SELECT ...), is the INSERT's rows, not a column
-// list.
+// parseInsertColumnList parses an optional (col1, col2, ...) column list.
+//
+// A parenthesis that opens a query, as in INSERT INTO t (SELECT ...), is the INSERT's
+// rows, not a column list.
 //
 // Returns []string which is the parsed column name list, or nil when no list is present.
-// Returns error when parsing the column list fails.
+// Returns error when parsing the column list fails or the list is empty.
 func (p *parser) parseInsertColumnList() ([]string, error) {
+	if p.Current().Kind == tokenLeftParen && p.Peek().Kind == tokenRightParen {
+		emptyError := dialectkit.NewParseError(p.Peek(), "expected a column name")
+		p.recordSyntaxError(emptyError)
+		return nil, emptyError
+	}
 	if p.Current().Kind == tokenLeftParen && !p.isSubqueryStart() {
 		return p.parseColumnList()
 	}
@@ -657,30 +703,115 @@ func (p *parser) skipOverridingClause() {
 
 // parseInsertValues parses the VALUES, DEFAULT VALUES or query source.
 //
+// DuckDB refuses a column list before DEFAULT VALUES, a parenthesised row with no VALUES
+// before it, and a row or a query without a column list whose width is not the table's.
+//
 // Takes tableName (string) which is the insert target table name.
 // Takes columnNames ([]string) which lists the target columns when given.
+// Takes width (int) which is the number of values each row must hold, or negative when it
+// is not known.
 //
 // Returns *ast.RawQueryAnalysis which is the analysed SELECT body of an INSERT ... SELECT
 // (nil for VALUES/DEFAULT VALUES/parenthesised sources).
-// Returns error when the SELECT body fails to parse.
-func (p *parser) parseInsertValues(tableName string, columnNames []string) (*ast.RawQueryAnalysis, error) {
+// Returns error when the SELECT body fails to parse, a VALUES list is malformed, or no
+// source follows the target.
+func (p *parser) parseInsertValues(tableName string, columnNames []string, width int) (*ast.RawQueryAnalysis, error) {
 	switch {
 	case p.MatchKeyword(keywordVALUES):
-		p.parseValuesClause(tableName, columnNames)
-	case p.MatchKeyword(keywordDEFAULT):
-		p.MatchKeyword(keywordVALUES)
-	case p.IsKeyword(keywordSELECT) || p.IsKeyword(keywordWITH) || p.isSubqueryStart():
-		p.insertProjectionTable = tableName
-		p.insertProjectionColumns = columnNames
-		p.insertProjectionIndex = 0
-		analysis, analyseErr := p.analyseSelect()
-		p.insertProjectionTable = ""
-		p.insertProjectionColumns = nil
-		return analysis, analyseErr
+		if err := p.parseValuesClause(tableName, columnNames, width); err != nil {
+			p.recordSyntaxError(err)
+			return nil, err
+		}
+	case p.IsKeyword(keywordDEFAULT):
+		return nil, p.parseDefaultValues(columnNames)
+	case p.IsKeyword(keywordSELECT) || p.IsKeyword(keywordWITH) || p.IsKeyword(keywordTABLE) || p.IsKeyword(keywordFROM) || p.isSubqueryStart():
+		if columnNames != nil {
+			width = -1
+		}
+		return p.analyseInsertQuery(tableName, columnNames, width)
 	case p.Current().Kind == tokenLeftParen:
-		p.parseInsertSource()
+		rowError := dialectkit.NewParseError(p.Peek(), "a row of values needs VALUES before it")
+		if p.Peek().Kind == tokenEOF {
+			rowError = dialectkit.NewParseError(p.Current(), "a row of values needs VALUES before it")
+		}
+		p.recordSyntaxError(rowError)
+		return nil, rowError
+	default:
+		sourceError := dialectkit.NewParseError(p.Current(), "expected VALUES, SELECT, TABLE or DEFAULT VALUES")
+		p.recordSyntaxError(sourceError)
+		return nil, sourceError
 	}
 	return nil, nil
+}
+
+// parseDefaultValues parses DEFAULT VALUES, which DuckDB refuses after a column list.
+//
+// Takes columnNames ([]string) which lists the target columns when given.
+//
+// Returns error when VALUES does not follow DEFAULT or a column list was given.
+func (p *parser) parseDefaultValues(columnNames []string) error {
+	keyword := p.Advance()
+	if _, err := p.ExpectKeyword(keywordVALUES); err != nil {
+		p.recordSyntaxError(err)
+		return err
+	}
+	if columnNames == nil {
+		return nil
+	}
+	listError := dialectkit.NewParseError(keyword, "you can not provide both a column list and DEFAULT VALUES")
+	p.recordSyntaxError(listError)
+	return listError
+}
+
+// analyseInsertQuery analyses the query an INSERT inserts the rows of, binding its
+// projected parameters to the target columns.
+//
+// Takes tableName (string) which is the insert target table name.
+// Takes columnNames ([]string) which lists the target columns when given.
+// Takes width (int) which is the number of columns the query must project, or negative
+// when it is not checked.
+//
+// Returns *ast.RawQueryAnalysis which is the query's analysis.
+// Returns error when the query is malformed or projects the wrong number of columns.
+func (p *parser) analyseInsertQuery(tableName string, columnNames []string, width int) (*ast.RawQueryAnalysis, error) {
+	start := p.Current()
+	p.insertProjectionTable = tableName
+	p.insertProjectionColumns = columnNames
+	p.insertProjectionIndex = 0
+	analysis, analyseErr := p.analyseSelect()
+	p.insertProjectionTable = ""
+	p.insertProjectionColumns = nil
+	if analyseErr != nil || !mismatchesWidth(analysis.OutputColumns, width) {
+		return analysis, analyseErr
+	}
+	widthError := dialectkit.NewParseError(start, fmt.Sprintf("table %q has %d columns but %d values were supplied", tableName, width, len(analysis.OutputColumns)))
+	p.recordSyntaxError(widthError)
+	return nil, widthError
+}
+
+// insertRowWidth works out how many values each row an INSERT without a column list must
+// hold, as many as the catalogue gives the table; a row's width against a written list is
+// left to the analyser, which reports it as Q064.
+//
+// Takes target (ast.TableReference) which is the insert target table.
+// Takes columnNames ([]string) which lists the target columns when given.
+//
+// Returns int which is the width, or -1 when a list is written, the catalogue does not
+// wholly describe the table or the table has a generated column, which a row leaves out.
+func (p *parser) insertRowWidth(target ast.TableReference, columnNames []string) int {
+	if columnNames != nil || p.catalogue == nil {
+		return -1
+	}
+	table := p.catalogue.LookupTable(target.Schema, target.Name)
+	if table == nil || table.ColumnsReason != "" {
+		return -1
+	}
+	for index := range table.Columns {
+		if table.Columns[index].IsGenerated {
+			return -1
+		}
+	}
+	return len(table.Columns)
 }
 
 // parseReturningIfPresent parses a RETURNING clause when present.
@@ -909,4 +1040,20 @@ func (p *parser) parseDistinctOn() bool {
 		p.Advance()
 	}
 	return true
+}
+
+// mismatchesWidth reports whether a query's select list gives a number of columns other
+// than an INSERT's width, when both are plain to see.
+//
+// Takes columns ([]ast.RawOutputColumn) which is the query's select list.
+// Takes width (int) which is the number of columns the INSERT takes, or negative when it
+// is not checked.
+//
+// Returns bool which is false for an unchecked width, an empty list or a list with a
+// star.
+func mismatchesWidth(columns []ast.RawOutputColumn, width int) bool {
+	if width < 0 || len(columns) == 0 || slices.ContainsFunc(columns, dialectkit.IsStarColumn) {
+		return false
+	}
+	return len(columns) != width
 }

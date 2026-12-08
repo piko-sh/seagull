@@ -34,6 +34,8 @@ const arrowLambdaWarning = "DuckDB 2.0 refuses a lambda written with an arrow un
 
 // parseFunctionCall parses a function invocation after its name is consumed.
 //
+// A "(" that is never closed is a syntax error.
+//
 // Takes name (string) which is the original-case function name.
 // Takes schema (string) which is the optional schema qualifier.
 //
@@ -41,6 +43,9 @@ const arrowLambdaWarning = "DuckDB 2.0 refuses a lambda written with an arrow un
 // wrapped in a window or filter suffix.
 func (p *parser) parseFunctionCall(name string, schema string) ast.Expression {
 	loweredName := strings.ToLower(name)
+	if p.closingParenthesis(p.Position) < 0 {
+		p.recordSyntaxError(dialectkit.NewParseError(p.Current(), "unmatched parenthesis"))
+	}
 	if loweredName == "struct_extract" && schema == "" {
 		if field := p.tryParseStructExtract(); field != nil {
 			return field
@@ -83,24 +88,21 @@ func (p *parser) tryParseStructExtract() ast.Expression {
 
 // closingParenthesis finds the ')' that closes the '(' at an index.
 //
+// Every "(" of the statement is matched in one pass the first time one is asked for, so a
+// call per function call costs constant time rather than a scan to its ')'.
+//
 // Takes open (int) which is the index of the '('.
 //
-// Returns int which is the index of the matching ')', or -1 when it is not closed.
+// Returns int which is the index of the matching ')', or -1 when it is not closed or the
+// token at the index is not a '('.
 func (p *parser) closingParenthesis(open int) int {
-	depth := 0
-	for index := open; index < len(p.Tokens); index++ {
-		switch p.Tokens[index].Kind {
-		case tokenLeftParen:
-			depth++
-		case tokenRightParen:
-			depth--
-			if depth == 0 {
-				return index
-			}
-		default:
-		}
+	if open < 0 || open >= len(p.Tokens) || p.Tokens[open].Kind != tokenLeftParen {
+		return -1
 	}
-	return -1
+	if p.closingParentheses == nil {
+		p.closingParentheses = matchParentheses(p.Tokens)
+	}
+	return p.closingParentheses[open]
 }
 
 // parseFunctionCallNoArgs handles a function call with no arguments or star.
@@ -928,4 +930,29 @@ func qualifiedCallName(loweredName, schema string) string {
 		return loweredName
 	}
 	return strings.ToLower(schema) + "." + loweredName
+}
+
+// matchParentheses pairs every "(" of a statement with the ")" that closes it.
+//
+// Takes tokens ([]token) which are the statement's tokens.
+//
+// Returns []int which holds, per token, the index of the ")" that closes a "(" there, or
+// -1 for any other token and for a "(" left open.
+func matchParentheses(tokens []token) []int {
+	closings := make([]int, len(tokens))
+	var opened []int
+	for index := range tokens {
+		closings[index] = -1
+		switch tokens[index].Kind {
+		case tokenLeftParen:
+			opened = append(opened, index)
+		case tokenRightParen:
+			if len(opened) > 0 {
+				closings[opened[len(opened)-1]] = index
+				opened = opened[:len(opened)-1]
+			}
+		default:
+		}
+	}
+	return closings
 }

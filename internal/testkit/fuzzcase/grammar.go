@@ -279,6 +279,7 @@ func (m Model) writeGrammar(projections []expression, predicate expression, rena
 		SQL:       "-- sgl.query(name: FuzzQuery, command: many, dynamic: runtime)\n" + sql + m.ending(columns) + ";",
 		Reference: reference + m.ending(columns), CountReference: countReference,
 		Values: integerValues(bindings), Occurrences: integerValues(occurrences), Columns: columns, Writes: false, Ordered: true,
+		Snapshot: "",
 	}
 }
 

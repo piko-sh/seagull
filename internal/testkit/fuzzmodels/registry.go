@@ -24,6 +24,7 @@ import (
 	"slices"
 	"testing"
 
+	"seagull.sh/seagull/internal/testkit/fuzzaccept"
 	"seagull.sh/seagull/internal/testkit/fuzzbuilder"
 	"seagull.sh/seagull/internal/testkit/fuzzcase"
 	"seagull.sh/seagull/internal/testkit/fuzzcli"
@@ -240,6 +241,11 @@ var (
 	Rejection = register(independent(fuzzcase.RejectionSeeds), fuzzcase.DecodeRejection, "unsupported rejection envelope",
 		Format{Name: "fuzzcase.rejection", Version: fuzzversions.Rejection})
 
+	// Acceptance describes mutated statements whose validity Seagull and the server must
+	// agree on.
+	Acceptance = register(fuzzaccept.Seeds, fuzzaccept.Decode, "unsupported acceptance envelope",
+		Format{Name: "fuzzaccept", Version: fuzzversions.Acceptance})
+
 	// CLIWorkflow describes command-line generation workflows.
 	CLIWorkflow = register(fuzzcli.WorkflowSeeds, fuzzcli.DecodeWorkflow, "unsupported CLI workflow envelope",
 		Format{Name: "fuzzcase.invalid", Version: fuzzversions.CLIWorkflow})
@@ -251,6 +257,6 @@ var (
 func All() []Descriptor {
 	return []Descriptor{
 		Query, Migration, Scenario, History, Commands, Runtime, Execution, Typed,
-		Builder, DML, Schema, Semantic, Lifecycle, CLIMigrate, Rejection, CLIWorkflow,
+		Builder, DML, Schema, Semantic, Lifecycle, CLIMigrate, Rejection, CLIWorkflow, Acceptance,
 	}
 }

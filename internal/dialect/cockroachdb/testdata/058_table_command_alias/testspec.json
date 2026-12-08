@@ -1,0 +1,3 @@
+{
+  "description": "CockroachDB reads a word after the table a TABLE command names as the table's alias, alone, in an INSERT and in CREATE TABLE AS, and a reserved word after it still starts the next clause."
+}

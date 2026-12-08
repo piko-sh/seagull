@@ -98,6 +98,10 @@ type Flavour struct {
 	// AsOfSystemTime reads AS OF SYSTEM TIME after the FROM clause of a query.
 	AsOfSystemTime bool
 
+	// TableCommandAlias takes a bare alias after the table a TABLE command reads, as in
+	// TABLE a z, which CockroachDB reads as an alias and PostgreSQL refuses.
+	TableCommandAlias bool
+
 	// ParametersTypedFromContext reports that the engine types a parameter from what its
 	// place wants.
 	ParametersTypedFromContext bool

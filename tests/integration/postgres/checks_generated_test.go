@@ -28,6 +28,7 @@ import (
 	"seagull.sh/seagull/tests/integration/internal/harness"
 )
 
+func FuzzAcceptance(f *testing.F)                  { harness.RunFuzzCheck(f, checkSuite()) }
 func FuzzCLIMigrate(f *testing.F)                  { harness.RunFuzzCheck(f, checkSuite()) }
 func FuzzCount(f *testing.F)                       { harness.RunFuzzCheck(f, checkSuite()) }
 func FuzzDMLModel(f *testing.F)                    { harness.RunFuzzCheck(f, checkSuite()) }

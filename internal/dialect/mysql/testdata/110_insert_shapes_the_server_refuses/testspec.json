@@ -1,0 +1,15 @@
+{
+  "description": "MySQL refuses an INSERT whose VALUES row misses a value or holds the wrong number of values (1064, 1136), a query narrower than the table for an empty column list (1136), an alias for the target table, ON DUPLICATE KEY UPDATE with no assignment or a word after one, a row alias after a TABLE query, SET after a column list, and AS with no alias after a table. A row of defaults and a row alias after VALUES are taken.",
+  "expectedDiagnosticCount": 9,
+  "diagnostics": [
+    {"code": "Q010", "severity": "error", "filename": "inserts.sql", "onLine": 2, "messageContains": "value"},
+    {"code": "Q010", "severity": "error", "filename": "inserts.sql", "onLine": 5, "messageContains": "1 values for 2 columns"},
+    {"code": "Q010", "severity": "error", "filename": "inserts.sql", "onLine": 8, "messageContains": "1 columns for the 2 columns"},
+    {"code": "Q010", "severity": "error", "filename": "inserts.sql", "onLine": 11, "messageContains": "no alias for the table"},
+    {"code": "Q010", "severity": "error", "filename": "inserts.sql", "onLine": 14, "messageContains": "assignment"},
+    {"code": "Q010", "severity": "error", "filename": "inserts.sql", "onLine": 17, "messageContains": "garbage"},
+    {"code": "Q010", "severity": "error", "filename": "inserts.sql", "onLine": 20, "messageContains": "row alias"},
+    {"code": "Q010", "severity": "error", "filename": "inserts.sql", "onLine": 23, "messageContains": "column list"},
+    {"code": "Q010", "severity": "error", "filename": "inserts.sql", "onLine": 26, "messageContains": "alias after AS"}
+  ]
+}

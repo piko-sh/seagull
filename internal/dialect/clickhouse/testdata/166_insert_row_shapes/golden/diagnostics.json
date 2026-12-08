@@ -1,0 +1,101 @@
+[
+  {
+    "Code": "Q010",
+    "Column": 22,
+    "EndColumn": 23,
+    "EndLine": 14,
+    "Filename": "c.sql",
+    "Line": 14,
+    "Message": "failed to analyse query \"ShortRow\": syntax error near \"(\": the VALUES row holds 1 values for 2 columns",
+    "Origin": "query",
+    "Severity": "error"
+  },
+  {
+    "Code": "Q010",
+    "Column": 35,
+    "EndColumn": 36,
+    "EndLine": 17,
+    "Filename": "c.sql",
+    "Line": 17,
+    "Message": "failed to analyse query \"DoubledComma\": syntax error near \",\": expected a value before ,",
+    "Origin": "query",
+    "Severity": "error"
+  },
+  {
+    "Code": "Q010",
+    "Column": 33,
+    "EndColumn": 36,
+    "EndLine": 20,
+    "Filename": "c.sql",
+    "Line": 20,
+    "Message": "failed to analyse query \"AdjacentValues\": syntax error near \"'x'\": expected an operator or a comma before 'x'",
+    "Origin": "query",
+    "Severity": "error"
+  },
+  {
+    "Code": "Q010",
+    "Column": 32,
+    "EndColumn": 33,
+    "EndLine": 23,
+    "Filename": "c.sql",
+    "Line": 23,
+    "Message": "failed to analyse query \"FormatValuesDoubledComma\": syntax error near \",\": expected a value before ,",
+    "Origin": "query",
+    "Severity": "error"
+  },
+  {
+    "Code": "Q010",
+    "Column": 38,
+    "EndColumn": 45,
+    "EndLine": 26,
+    "Filename": "c.sql",
+    "Line": 26,
+    "Message": "failed to analyse query \"FormatValuesGarbage\": syntax error near \"garbage\": expected a parenthesised row of values",
+    "Origin": "query",
+    "Severity": "error"
+  },
+  {
+    "Code": "Q010",
+    "Column": 22,
+    "EndColumn": 23,
+    "EndLine": 29,
+    "Filename": "c.sql",
+    "Line": 29,
+    "Message": "failed to analyse query \"FormatWithoutName\": syntax error near \"(\": expected a format name after FORMAT",
+    "Origin": "query",
+    "Severity": "error"
+  },
+  {
+    "Code": "Q010",
+    "Column": 57,
+    "EndColumn": 57,
+    "EndLine": 32,
+    "Filename": "c.sql",
+    "Line": 32,
+    "Message": "failed to analyse query \"EmptySettings\": syntax error at end of input: expected a setting after SETTINGS",
+    "Origin": "query",
+    "Severity": "error"
+  },
+  {
+    "Code": "Q010",
+    "Column": 45,
+    "EndColumn": 49,
+    "EndLine": 35,
+    "Filename": "c.sql",
+    "Line": 35,
+    "Message": "failed to analyse query \"TrailingInto\": syntax error near \"INTO\": expected the end of the statement",
+    "Origin": "query",
+    "Severity": "error"
+  },
+  {
+    "Code": "Q010",
+    "Column": 1,
+    "EndColumn": 7,
+    "EndLine": 38,
+    "Filename": "c.sql",
+    "Line": 38,
+    "Message": "failed to analyse query \"NarrowQuery\": syntax error near \"INSERT\": the query of the INSERT and table c differ in width: 1 columns against 2",
+    "Origin": "query",
+    "Severity": "error"
+  }
+]

@@ -341,9 +341,9 @@ func TestClauseExpressions(t *testing.T) {
 			},
 		},
 		{
-			name:     "an ON CONFLICT action naming the EXCLUDED row reports only the VALUES row's values",
+			name:     "an ON CONFLICT action naming the EXCLUDED row reports the VALUES row's values and the columns and values of its SET",
 			sql:      "INSERT INTO items (id, name) VALUES ($1, $2) ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name WHERE items.id > 0",
-			expected: []string{"VALUES row value: *ast.ParameterExpression", "VALUES row value: *ast.ParameterExpression"},
+			expected: []string{"VALUES row value: *ast.ParameterExpression", "VALUES row value: *ast.ParameterExpression", "SET target: column name", "SET value: column EXCLUDED.name"},
 		},
 		{
 			name:     "a VALUES list reports only its ordering",

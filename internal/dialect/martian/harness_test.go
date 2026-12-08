@@ -80,7 +80,7 @@ SELECT quantity + 1 AS next FROM items;
 var versionSuffix = regexp.MustCompile(`^v[0-9]+$`)
 
 type recordingEmitter struct {
-	types gomodel.GoTypeResolver
+	types   gomodel.GoTypeResolver
 	inner   emit.EmitterPort
 	queries []*sqlmodel.AnalysedQuery
 }
@@ -95,7 +95,7 @@ func (recorder *recordingEmitter) Emit(ctx context.Context, request *emit.Reques
 }
 
 type generation struct {
-	types gomodel.GoTypeResolver
+	types   gomodel.GoTypeResolver
 	result  *app.Result
 	queries []*sqlmodel.AnalysedQuery
 }

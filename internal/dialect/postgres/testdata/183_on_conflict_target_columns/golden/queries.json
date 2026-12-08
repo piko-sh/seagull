@@ -1,0 +1,196 @@
+[
+  {
+    "Command": "exec",
+    "Filename": "upsert_items.sql",
+    "InsertColumns": [
+      "id",
+      "name"
+    ],
+    "InsertTarget": {
+      "Name": "items"
+    },
+    "Line": 1,
+    "Name": "InsertOrSkip",
+    "Parameters": [
+      {
+        "Context": "assignment",
+        "Kind": "none",
+        "Name": "id",
+        "Number": 1,
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "items",
+            "Schema": "public"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int4",
+          "Width": 32
+        }
+      },
+      {
+        "Context": "assignment",
+        "Kind": "none",
+        "Name": "name",
+        "Number": 2,
+        "Origin": {
+          "Column": "name",
+          "Table": {
+            "Name": "items",
+            "Schema": "public"
+          }
+        },
+        "SQLType": {
+          "Category": "text",
+          "EngineName": "text"
+        }
+      }
+    ],
+    "SQL": "-- sgl.query(name: InsertOrSkip, command: exec)\nINSERT INTO items (id, name) VALUES ($1, $2) ON CONFLICT (id) DO NOTHING;",
+    "Template": "INSERT INTO items (id, name) VALUES ⟨values:(⟨p0⟩, ⟨p1⟩)⟩ ON CONFLICT (id) DO NOTHING;⟨arguments p0 p1⟩"
+  },
+  {
+    "Command": "exec",
+    "Filename": "upsert_items.sql",
+    "InsertColumns": [
+      "id",
+      "name"
+    ],
+    "InsertTarget": {
+      "Name": "items"
+    },
+    "Line": 4,
+    "Name": "InsertOrSkipMisspelt",
+    "Parameters": [
+      {
+        "Context": "assignment",
+        "Kind": "none",
+        "Name": "id",
+        "Number": 1,
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "items",
+            "Schema": "public"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int4",
+          "Width": 32
+        }
+      },
+      {
+        "Context": "assignment",
+        "Kind": "none",
+        "Name": "name",
+        "Number": 2,
+        "Origin": {
+          "Column": "name",
+          "Table": {
+            "Name": "items",
+            "Schema": "public"
+          }
+        },
+        "SQLType": {
+          "Category": "text",
+          "EngineName": "text"
+        }
+      }
+    ],
+    "SQL": "-- sgl.query(name: InsertOrSkipMisspelt, command: exec)\nINSERT INTO items (id, name) VALUES ($1, $2) ON CONFLICT (nope) DO NOTHING;",
+    "Template": "INSERT INTO items (id, name) VALUES ⟨values:(⟨p0⟩, ⟨p1⟩)⟩ ON CONFLICT (nope) DO NOTHING;⟨arguments p0 p1⟩"
+  },
+  {
+    "Command": "exec",
+    "Filename": "upsert_items.sql",
+    "InsertColumns": [
+      "id",
+      "name"
+    ],
+    "InsertTarget": {
+      "Name": "items"
+    },
+    "Line": 7,
+    "Name": "InsertAliasedOrUpdate",
+    "Parameters": [
+      {
+        "Context": "assignment",
+        "Kind": "none",
+        "Name": "id",
+        "Number": 1,
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int4",
+          "Width": 32
+        }
+      },
+      {
+        "Context": "assignment",
+        "Kind": "none",
+        "Name": "name",
+        "Number": 2,
+        "SQLType": {
+          "Category": "text",
+          "EngineName": "text"
+        }
+      }
+    ],
+    "SQL": "-- sgl.query(name: InsertAliasedOrUpdate, command: exec)\nINSERT INTO items AS i (id, name) VALUES ($1, $2) ON CONFLICT (id, nope) DO UPDATE SET name = excluded.name;",
+    "Template": "INSERT INTO items AS i (id, name) VALUES ⟨values:(⟨p0⟩, ⟨p1⟩)⟩ ON CONFLICT (id, nope) DO UPDATE SET name = excluded.name;⟨arguments p0 p1⟩"
+  },
+  {
+    "Command": "exec",
+    "Filename": "upsert_items.sql",
+    "InsertColumns": [
+      "id",
+      "name"
+    ],
+    "InsertTarget": {
+      "Name": "items"
+    },
+    "Line": 10,
+    "Name": "InsertOrSkipByExpression",
+    "Parameters": [
+      {
+        "Context": "assignment",
+        "Kind": "none",
+        "Name": "id",
+        "Number": 1,
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "items",
+            "Schema": "public"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int4",
+          "Width": 32
+        }
+      },
+      {
+        "Context": "assignment",
+        "Kind": "none",
+        "Name": "name",
+        "Number": 2,
+        "Origin": {
+          "Column": "name",
+          "Table": {
+            "Name": "items",
+            "Schema": "public"
+          }
+        },
+        "SQLType": {
+          "Category": "text",
+          "EngineName": "text"
+        }
+      }
+    ],
+    "SQL": "-- sgl.query(name: InsertOrSkipByExpression, command: exec)\nINSERT INTO items (id, name) VALUES ($1, $2) ON CONFLICT (lower(name)) DO NOTHING;",
+    "Template": "INSERT INTO items (id, name) VALUES ⟨values:(⟨p0⟩, ⟨p1⟩)⟩ ON CONFLICT (lower(name)) DO NOTHING;⟨arguments p0 p1⟩"
+  }
+]

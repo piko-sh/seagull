@@ -45,6 +45,7 @@ sqlite/native-values|tests/integration/sqlite|.|FuzzGeneratedNativeValues|databa
 sqlite/native-shapes|tests/integration/sqlite|.|FuzzGeneratedNativeShapes|database|sqlite|integration|1|go
 sqlite/dml-sequence|tests/integration/sqlite|.|FuzzDMLSequence|database|sqlite|integration|1|go
 sqlite/schema-equivalence|tests/integration/sqlite|.|FuzzSchemaEquivalence|database|sqlite|integration|1|go
+sqlite/acceptance|tests/integration/sqlite|.|FuzzAcceptance|database|sqlite|integration|1|go
 sqlite/workflow-soak|tests/integration/sqlite|.|TestFuzzWorkflowSoak|soak|sqlite|integration|1|go
 sqlite/golden-sweep|tests/integration/sqlite|.|TestGoldenNullSweep|gate|sqlite|integration|1|go
 sqlite/function-spec|tests/integration/sqlite|.|TestFunctionSpecAudit|gate|sqlite|integration|1|go
@@ -67,6 +68,7 @@ postgres/native-values|tests/integration/postgres|.|FuzzGeneratedNativeValues|da
 postgres/native-shapes|tests/integration/postgres|.|FuzzGeneratedNativeShapes|database|postgres|integration|1|go,embedded-postgres
 postgres/dml-sequence|tests/integration/postgres|.|FuzzDMLSequence|database|postgres|integration|1|go,embedded-postgres
 postgres/schema-equivalence|tests/integration/postgres|.|FuzzSchemaEquivalence|database|postgres|integration|1|go,embedded-postgres
+postgres/acceptance|tests/integration/postgres|.|FuzzAcceptance|database|postgres|integration|1|go,embedded-postgres
 postgres/workflow-soak|tests/integration/postgres|.|TestFuzzWorkflowSoak|soak|postgres|integration|1|go,embedded-postgres
 postgres/golden-sweep|tests/integration/postgres|.|TestGoldenNullSweep|gate|postgres|integration|1|go,embedded-postgres
 postgres/function-spec|tests/integration/postgres|.|TestFunctionSpecAudit|gate|postgres|integration|1|go,embedded-postgres
@@ -90,6 +92,7 @@ duckdb/native-values|tests/integration/duckdb|.|FuzzGeneratedNativeValues|databa
 duckdb/native-shapes|tests/integration/duckdb|.|FuzzGeneratedNativeShapes|database|duckdb|integration|1|go,cgo
 duckdb/dml-sequence|tests/integration/duckdb|.|FuzzDMLSequence|database|duckdb|integration|1|go,cgo
 duckdb/schema-equivalence|tests/integration/duckdb|.|FuzzSchemaEquivalence|database|duckdb|integration|1|go,cgo
+duckdb/acceptance|tests/integration/duckdb|.|FuzzAcceptance|database|duckdb|integration|1|go,cgo
 duckdb/workflow-soak|tests/integration/duckdb|.|TestFuzzWorkflowSoak|soak|duckdb|integration|1|go,cgo
 duckdb/golden-sweep|tests/integration/duckdb|.|TestGoldenNullSweep|gate|duckdb|integration|1|go,cgo
 duckdb/function-spec|tests/integration/duckdb|.|TestFunctionSpecAudit|gate|duckdb|integration|1|go,cgo
@@ -112,6 +115,7 @@ clickhouse/native-values|tests/integration/clickhouse|.|FuzzGeneratedNativeValue
 clickhouse/native-shapes|tests/integration/clickhouse|.|FuzzGeneratedNativeShapes|database|clickhouse|integration|1|go,docker
 clickhouse/dml-sequence|tests/integration/clickhouse|.|FuzzDMLSequence|database|clickhouse|integration|1|go,docker
 clickhouse/schema-equivalence|tests/integration/clickhouse|.|FuzzSchemaEquivalence|database|clickhouse|integration|1|go,docker
+clickhouse/acceptance|tests/integration/clickhouse|.|FuzzAcceptance|database|clickhouse|integration|1|go,docker
 clickhouse/workflow-soak|tests/integration/clickhouse|.|TestFuzzWorkflowSoak|soak|clickhouse|integration|1|go,docker
 clickhouse/golden-sweep|tests/integration/clickhouse|.|TestGoldenNullSweep|gate|clickhouse|integration|1|go,docker
 clickhouse/function-spec|tests/integration/clickhouse|.|TestFunctionSpecAudit|gate|clickhouse|integration|1|go,docker
@@ -134,6 +138,7 @@ mysql/native-values|tests/integration/mysql|.|FuzzGeneratedNativeValues|database
 mysql/native-shapes|tests/integration/mysql|.|FuzzGeneratedNativeShapes|database|mysql|integration|1|go,docker
 mysql/dml-sequence|tests/integration/mysql|.|FuzzDMLSequence|database|mysql|integration|1|go,docker
 mysql/schema-equivalence|tests/integration/mysql|.|FuzzSchemaEquivalence|database|mysql|integration|1|go,docker
+mysql/acceptance|tests/integration/mysql|.|FuzzAcceptance|database|mysql|integration|1|go,docker
 mysql/workflow-soak|tests/integration/mysql|.|TestFuzzWorkflowSoak|soak|mysql|integration|1|go,docker
 mysql/golden-sweep|tests/integration/mysql|.|TestGoldenNullSweep|gate|mysql|integration|1|go,docker
 mysql/function-spec|tests/integration/mysql|.|TestFunctionSpecAudit|gate|mysql|integration|1|go,docker
@@ -157,6 +162,7 @@ mariadb/native-values|tests/integration/mariadb|.|FuzzGeneratedNativeValues|data
 mariadb/native-shapes|tests/integration/mariadb|.|FuzzGeneratedNativeShapes|database|mariadb|integration|1|go,docker
 mariadb/dml-sequence|tests/integration/mariadb|.|FuzzDMLSequence|database|mariadb|integration|1|go,docker
 mariadb/schema-equivalence|tests/integration/mariadb|.|FuzzSchemaEquivalence|database|mariadb|integration|1|go,docker
+mariadb/acceptance|tests/integration/mariadb|.|FuzzAcceptance|database|mariadb|integration|1|go,docker
 mariadb/workflow-soak|tests/integration/mariadb|.|TestFuzzWorkflowSoak|soak|mariadb|integration|1|go,docker
 mariadb/golden-sweep|tests/integration/mariadb|.|TestGoldenNullSweep|gate|mariadb|integration|1|go,docker
 mariadb/function-spec|tests/integration/mariadb|.|TestFunctionSpecAudit|gate|mariadb|integration|1|go,docker
@@ -180,6 +186,7 @@ cockroachdb/native-values|tests/integration/cockroachdb|.|FuzzGeneratedNativeVal
 cockroachdb/native-shapes|tests/integration/cockroachdb|.|FuzzGeneratedNativeShapes|database|cockroachdb|integration|1|go,docker
 cockroachdb/dml-sequence|tests/integration/cockroachdb|.|FuzzDMLSequence|database|cockroachdb|integration|1|go,docker
 cockroachdb/schema-equivalence|tests/integration/cockroachdb|.|FuzzSchemaEquivalence|database|cockroachdb|integration|1|go,docker
+cockroachdb/acceptance|tests/integration/cockroachdb|.|FuzzAcceptance|database|cockroachdb|integration|1|go,docker
 cockroachdb/workflow-soak|tests/integration/cockroachdb|.|TestFuzzWorkflowSoak|soak|cockroachdb|integration|1|go,docker
 cockroachdb/golden-sweep|tests/integration/cockroachdb|.|TestGoldenNullSweep|gate|cockroachdb|integration|1|go,docker
 cockroachdb/function-spec|tests/integration/cockroachdb|.|TestFunctionSpecAudit|gate|cockroachdb|integration|1|go,docker
@@ -203,6 +210,7 @@ timescaledb/native-values|tests/integration/timescaledb|.|FuzzGeneratedNativeVal
 timescaledb/native-shapes|tests/integration/timescaledb|.|FuzzGeneratedNativeShapes|database|timescaledb|integration|1|go,docker
 timescaledb/dml-sequence|tests/integration/timescaledb|.|FuzzDMLSequence|database|timescaledb|integration|1|go,docker
 timescaledb/schema-equivalence|tests/integration/timescaledb|.|FuzzSchemaEquivalence|database|timescaledb|integration|1|go,docker
+timescaledb/acceptance|tests/integration/timescaledb|.|FuzzAcceptance|database|timescaledb|integration|1|go,docker
 timescaledb/workflow-soak|tests/integration/timescaledb|.|TestFuzzWorkflowSoak|soak|timescaledb|integration|1|go,docker
 timescaledb/golden-sweep|tests/integration/timescaledb|.|TestGoldenNullSweep|gate|timescaledb|integration|1|go,docker
 timescaledb/function-spec|tests/integration/timescaledb|.|TestFunctionSpecAudit|gate|timescaledb|integration|1|go,docker
@@ -226,6 +234,7 @@ sqlite_cgo/native-values|tests/integration/sqlite_cgo|.|FuzzGeneratedNativeValue
 sqlite_cgo/native-shapes|tests/integration/sqlite_cgo|.|FuzzGeneratedNativeShapes|database|sqlite_cgo|integration|1|go,cgo
 sqlite_cgo/dml-sequence|tests/integration/sqlite_cgo|.|FuzzDMLSequence|database|sqlite_cgo|integration|1|go,cgo
 sqlite_cgo/schema-equivalence|tests/integration/sqlite_cgo|.|FuzzSchemaEquivalence|database|sqlite_cgo|integration|1|go,cgo
+sqlite_cgo/acceptance|tests/integration/sqlite_cgo|.|FuzzAcceptance|database|sqlite_cgo|integration|1|go,cgo
 sqlite_cgo/workflow-soak|tests/integration/sqlite_cgo|.|TestFuzzWorkflowSoak|soak|sqlite_cgo|integration|1|go,cgo
 sqlite_cgo/golden-sweep|tests/integration/sqlite_cgo|.|TestGoldenNullSweep|gate|sqlite_cgo|integration|1|go,cgo
 sqlite_cgo/function-spec|tests/integration/sqlite_cgo|.|TestFunctionSpecAudit|gate|sqlite_cgo|integration|1|go,cgo
@@ -248,6 +257,7 @@ mysql84/native-values|tests/integration/mysql84|.|FuzzGeneratedNativeValues|data
 mysql84/native-shapes|tests/integration/mysql84|.|FuzzGeneratedNativeShapes|database|mysql84|integration|1|go,docker
 mysql84/dml-sequence|tests/integration/mysql84|.|FuzzDMLSequence|database|mysql84|integration|1|go,docker
 mysql84/schema-equivalence|tests/integration/mysql84|.|FuzzSchemaEquivalence|database|mysql84|integration|1|go,docker
+mysql84/acceptance|tests/integration/mysql84|.|FuzzAcceptance|database|mysql84|integration|1|go,docker
 mysql84/workflow-soak|tests/integration/mysql84|.|TestFuzzWorkflowSoak|soak|mysql84|integration|1|go,docker
 mysql84/golden-sweep|tests/integration/mysql84|.|TestGoldenNullSweep|gate|mysql84|integration|1|go,docker
 mysql84/function-spec|tests/integration/mysql84|.|TestFunctionSpecAudit|gate|mysql84|integration|1|go,docker

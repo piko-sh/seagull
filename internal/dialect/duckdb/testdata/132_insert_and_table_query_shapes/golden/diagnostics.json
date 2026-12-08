@@ -1,0 +1,200 @@
+[
+  {
+    "Code": "Q063",
+    "Column": 57,
+    "EndColumn": 61,
+    "EndLine": 17,
+    "Filename": "accepted.sql",
+    "Line": 17,
+    "Message": "unknown column \"nope\" in table \"items\"",
+    "Origin": "query",
+    "Severity": "warning"
+  },
+  {
+    "Code": "Q010",
+    "Column": 26,
+    "EndColumn": 27,
+    "EndLine": 2,
+    "Filename": "refused.sql",
+    "Line": 2,
+    "Message": "failed to analyse query \"ShortRow\": syntax error near \"(\": the VALUES row holds 1 values for 2 columns",
+    "Origin": "query",
+    "Severity": "error"
+  },
+  {
+    "Code": "Q064",
+    "Column": 45,
+    "EndColumn": 48,
+    "EndLine": 4,
+    "Filename": "refused.sql",
+    "Line": 4,
+    "Message": "row 2 of the INSERT gives 1 value for the 2 target columns it lists, which the engine refuses",
+    "Origin": "query",
+    "Severity": "error"
+  },
+  {
+    "Code": "Q010",
+    "Column": 40,
+    "EndColumn": 41,
+    "EndLine": 8,
+    "Filename": "refused.sql",
+    "Line": 8,
+    "Message": "failed to analyse query \"EmptyValue\": syntax error near \",\": expected a value before ,",
+    "Origin": "query",
+    "Severity": "error"
+  },
+  {
+    "Code": "Q010",
+    "Column": 27,
+    "EndColumn": 28,
+    "EndLine": 11,
+    "Filename": "refused.sql",
+    "Line": 11,
+    "Message": "failed to analyse query \"EmptyRow\": syntax error near \")\": expected a value in the VALUES row",
+    "Origin": "query",
+    "Severity": "error"
+  },
+  {
+    "Code": "Q010",
+    "Column": 29,
+    "EndColumn": 32,
+    "EndLine": 14,
+    "Filename": "refused.sql",
+    "Line": 14,
+    "Message": "failed to analyse query \"AdjacentLiterals\": syntax error near \"'x'\": expected an operator or a comma before 'x'",
+    "Origin": "query",
+    "Severity": "error"
+  },
+  {
+    "Code": "Q010",
+    "Column": 19,
+    "EndColumn": 25,
+    "EndLine": 17,
+    "Filename": "refused.sql",
+    "Line": 17,
+    "Message": "failed to analyse query \"NarrowQuery\": syntax error near \"SELECT\": table \"items\" has 2 columns but 1 values were supplied",
+    "Origin": "query",
+    "Severity": "error"
+  },
+  {
+    "Code": "Q010",
+    "Column": 31,
+    "EndColumn": 32,
+    "EndLine": 20,
+    "Filename": "refused.sql",
+    "Line": 20,
+    "Message": "failed to analyse query \"RowWithoutValues\": syntax error near \"?\": a row of values needs VALUES before it",
+    "Origin": "query",
+    "Severity": "error"
+  },
+  {
+    "Code": "Q010",
+    "Column": 30,
+    "EndColumn": 37,
+    "EndLine": 23,
+    "Filename": "refused.sql",
+    "Line": 23,
+    "Message": "failed to analyse query \"ListedDefaultValues\": syntax error near \"DEFAULT\": you can not provide both a column list and DEFAULT VALUES",
+    "Origin": "query",
+    "Severity": "error"
+  },
+  {
+    "Code": "Q010",
+    "Column": 117,
+    "EndColumn": 118,
+    "EndLine": 26,
+    "Filename": "refused.sql",
+    "Line": 26,
+    "Message": "failed to analyse query \"UpsertSubquery\": syntax error near \"(\": DO UPDATE SET clause cannot contain a subquery",
+    "Origin": "query",
+    "Severity": "error"
+  },
+  {
+    "Code": "Q010",
+    "Column": 96,
+    "EndColumn": 103,
+    "EndLine": 29,
+    "Filename": "refused.sql",
+    "Line": 29,
+    "Message": "failed to analyse query \"UpsertTrailingWord\": syntax error near \"garbage\": expected the end of the condition",
+    "Origin": "query",
+    "Severity": "error"
+  },
+  {
+    "Code": "Q010",
+    "Column": 96,
+    "EndColumn": 97,
+    "EndLine": 32,
+    "Filename": "refused.sql",
+    "Line": 32,
+    "Message": "failed to analyse query \"UpsertOpenParenthesis\": syntax error near \"(\": unmatched parenthesis",
+    "Origin": "query",
+    "Severity": "error"
+  },
+  {
+    "Code": "Q010",
+    "Column": 13,
+    "EndColumn": 14,
+    "EndLine": 35,
+    "Filename": "refused.sql",
+    "Line": 35,
+    "Message": "failed to analyse query \"TableAlias\": syntax error near \"z\": TABLE takes only the name of a table or view",
+    "Origin": "query",
+    "Severity": "error"
+  },
+  {
+    "Code": "Q010",
+    "Column": 13,
+    "EndColumn": 18,
+    "EndLine": 38,
+    "Filename": "refused.sql",
+    "Line": 38,
+    "Message": "failed to analyse query \"TableWhere\": syntax error near \"WHERE\": expected the end of the statement",
+    "Origin": "query",
+    "Severity": "error"
+  },
+  {
+    "Code": "Q010",
+    "Column": 31,
+    "EndColumn": 38,
+    "EndLine": 41,
+    "Filename": "refused.sql",
+    "Line": 41,
+    "Message": "failed to analyse query \"InsertTableAlias\": syntax error near \"garbage\": TABLE takes only the name of a table or view",
+    "Origin": "query",
+    "Severity": "error"
+  },
+  {
+    "Code": "Q010",
+    "Column": 83,
+    "EndColumn": 84,
+    "EndLine": 44,
+    "Filename": "refused.sql",
+    "Line": 44,
+    "Message": "failed to analyse query \"UpsertAliasedColumn\": syntax error near \"z\": expected a column, then '='",
+    "Origin": "query",
+    "Severity": "error"
+  },
+  {
+    "Code": "Q010",
+    "Column": 80,
+    "EndColumn": 81,
+    "EndLine": 47,
+    "Filename": "refused.sql",
+    "Line": 47,
+    "Message": "failed to analyse query \"UpsertMissingColumn\": syntax error near \"=\": expected a column, then '='",
+    "Origin": "query",
+    "Severity": "error"
+  },
+  {
+    "Code": "Q010",
+    "Column": 82,
+    "EndColumn": 86,
+    "EndLine": 50,
+    "Filename": "refused.sql",
+    "Line": 50,
+    "Message": "failed to analyse query \"UpsertTwoWordColumn\": syntax error near \"name\": expected a column, then '='",
+    "Origin": "query",
+    "Severity": "error"
+  }
+]

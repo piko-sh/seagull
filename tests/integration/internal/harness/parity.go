@@ -19,6 +19,7 @@
 package harness
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"fmt"
@@ -43,6 +44,9 @@ type parityStatement struct {
 
 	// SQL is the statement, without a trailing semicolon.
 	SQL string
+
+	// Command is the query's command, or empty for many.
+	Command string
 }
 
 // parityMismatch is a statement the engine and Seagull disagree on.
@@ -178,7 +182,8 @@ func seagullRefusals(ctx context.Context, suite FuzzSuite, migrations fstest.Map
 	files := fstest.MapFS{}
 	maps.Copy(files, migrations)
 	for index, statement := range statements {
-		files[parityQueryPath(index)] = &fstest.MapFile{Data: fmt.Appendf(nil, "-- sgl.query(name: %s%d, command: many)\n%s;\n", parityQueryPrefix, index, statement.SQL)}
+		command := cmp.Or(statement.Command, "many")
+		files[parityQueryPath(index)] = &fstest.MapFile{Data: fmt.Appendf(nil, "-- sgl.query(name: %s%d, command: %s)\n%s;\n", parityQueryPrefix, index, command, statement.SQL)}
 	}
 	generator, err := seagull.New(suite.Dialect(), seagull.WithSkipFailingQueries())
 	if err != nil {

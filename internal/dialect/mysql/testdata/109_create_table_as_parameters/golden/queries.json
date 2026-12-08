@@ -1,0 +1,124 @@
+[
+  {
+    "Command": "exec",
+    "Filename": "items.sql",
+    "Line": 1,
+    "Name": "CopyItemsInRange",
+    "Parameters": [
+      {
+        "Context": "unknown",
+        "Kind": "none",
+        "Name": "price_from",
+        "Number": 1,
+        "Origin": {
+          "Column": "price",
+          "Table": {
+            "Name": "items"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int",
+          "Width": 32
+        }
+      },
+      {
+        "Context": "unknown",
+        "Kind": "none",
+        "Name": "price_to",
+        "Number": 2,
+        "Origin": {
+          "Column": "price",
+          "Table": {
+            "Name": "items"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int",
+          "Width": 32
+        }
+      }
+    ],
+    "SQL": "-- sgl.query(CopyItemsInRange, exec)\nCREATE TABLE items_in_range AS SELECT id, label FROM items WHERE price BETWEEN ? AND ?;",
+    "Template": "CREATE TABLE items_in_range AS SELECT id, label FROM items WHERE price BETWEEN ⟨p0⟩ AND ⟨p1⟩;⟨arguments p0 p1⟩"
+  },
+  {
+    "Command": "many",
+    "Filename": "items.sql",
+    "Line": 4,
+    "Name": "ListItems",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "items"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int",
+          "Width": 32
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "items",
+        "SourceTable": "items"
+      },
+      {
+        "Name": "label",
+        "Origin": {
+          "Column": "label",
+          "Table": {
+            "Name": "items"
+          }
+        },
+        "SQLType": {
+          "Category": "text",
+          "EngineName": "varchar",
+          "Length": 50
+        },
+        "SourceColumn": "label",
+        "SourceQualifier": "items",
+        "SourceTable": "items"
+      },
+      {
+        "Name": "price",
+        "Origin": {
+          "Column": "price",
+          "Table": {
+            "Name": "items"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int",
+          "Width": 32
+        },
+        "SourceColumn": "price",
+        "SourceQualifier": "items",
+        "SourceTable": "items"
+      }
+    ],
+    "ReadOnly": true,
+    "ResultShape": {
+      "Named": [
+        0
+      ]
+    },
+    "SQL": "-- sgl.query(ListItems, many)\nTABLE items ORDER BY id;",
+    "Template": "TABLE items ORDER BY id;"
+  },
+  {
+    "Command": "exec",
+    "Filename": "items.sql",
+    "InsertTarget": {
+      "Name": "items_archive"
+    },
+    "Line": 7,
+    "Name": "ArchiveItems",
+    "SQL": "-- sgl.query(ArchiveItems, exec)\nINSERT INTO items_archive TABLE items;",
+    "Template": "INSERT INTO items_archive TABLE items;"
+  }
+]

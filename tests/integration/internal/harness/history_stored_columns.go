@@ -42,9 +42,16 @@ const (
 
 	// explicitColumn names the sole column of that projection.
 	explicitColumn = "fixed_value"
+
+	// copiedTable is the table copied from the stored view.
+	copiedTable = "fuzz_copied_columns"
 )
 
 // checkStoredColumns compares the public analysis with the native columns and rows.
+//
+// Takes t (*testing.T) which reports a mismatch.
+// Takes suite (FuzzSuite) which supplies the dialect and a database.
+// Takes history (*fuzzcase.StoredColumnsHistory) which describes the source.
 func checkStoredColumns(ctx context.Context, t *testing.T, suite FuzzSuite, history *fuzzcase.StoredColumnsHistory) {
 	t.Helper()
 	const markerValue, fixedValue = 7, 11
@@ -55,23 +62,32 @@ func checkStoredColumns(ctx context.Context, t *testing.T, suite FuzzSuite, hist
 		require.NoError(t, os.WriteFile(path, []byte(content), fileMode))
 	}
 	statements := history.Statements(path)
-	checkStaticStoredColumns(ctx, t, suite.Dialect(), history, statements)
+	if history.Modelled {
+		checkModelledStoredColumns(ctx, t, suite.Dialect(), history, statements)
+	} else {
+		checkStaticStoredColumns(ctx, t, suite.Dialect(), history, statements)
+	}
 	database := suite.Open(t)
 	database.SetMaxOpenConns(1)
 	fuzzApply(ctx, t, database, statements)
-	for _, query := range []string{"SELECT * FROM fuzz_runtime_input", "SELECT * FROM fuzz_stored_columns", "SELECT * FROM fuzz_copied_columns"} {
+	for _, query := range []string{"SELECT * FROM fuzz_runtime_input", "SELECT * FROM fuzz_stored_columns", "SELECT * FROM " + copiedTable} {
 		checkStoredRow(ctx, t, database, query, []string{history.Column, "marker"}, []int64{history.Value, markerValue})
 	}
 	checkStoredRow(ctx, t, database, "SELECT * FROM "+explicitView, []string{explicitColumn}, []int64{fixedValue})
 }
 
 // checkStaticStoredColumns verifies exactly which source-level names can be promised.
+//
+// Takes t (*testing.T) which reports a mismatch.
+// Takes engine (dialect.Dialect) which analyses the history.
+// Takes history (*fuzzcase.StoredColumnsHistory) which describes the source.
+// Takes statements ([]string) which are the migrations.
 func checkStaticStoredColumns(ctx context.Context, t *testing.T, engine dialect.Dialect, history *fuzzcase.StoredColumnsHistory, statements []string) {
 	t.Helper()
 	files := fstest.MapFS{"m/001_history.up.sql": {Data: []byte(strings.Join(statements, ";\n") + ";")}}
 	for _, q := range []struct{ file, relation, column string }{
-		{"Star", "fuzz_copied_columns", "*"}, {"Source", "fuzz_runtime_input", history.Column}, {"View", "fuzz_stored_columns", history.Column},
-		{"Copy", "fuzz_copied_columns", history.Column}, {"Closed", explicitView, history.Column}, {"Known", explicitView, explicitColumn},
+		{"Star", copiedTable, "*"}, {"Source", "fuzz_runtime_input", history.Column}, {"View", "fuzz_stored_columns", history.Column},
+		{"Copy", copiedTable, history.Column}, {"Closed", explicitView, history.Column}, {"Known", explicitView, explicitColumn},
 	} {
 		text := fmt.Sprintf("-- sgl.query(From%s, many)\nSELECT %s FROM %s;", q.file, q.column, q.relation)
 		files["q/"+q.file+".sql"] = &fstest.MapFile{Data: []byte(text)}
@@ -85,7 +101,7 @@ func checkStaticStoredColumns(ctx context.Context, t *testing.T, engine dialect.
 		reason = "opaque"
 	}
 	stored := result.Catalogue.LookupView("", "fuzz_stored_columns")
-	copied := result.Catalogue.LookupTable("", "fuzz_copied_columns")
+	copied := result.Catalogue.LookupTable("", copiedTable)
 	closed := result.Catalogue.LookupView("", explicitView)
 	require.NotNil(t, stored)
 	require.NotNil(t, copied)
@@ -113,8 +129,52 @@ func checkStaticStoredColumns(ctx context.Context, t *testing.T, engine dialect.
 	checkStoredColumnDiagnostics(t, result.Diagnostics, history, reason)
 }
 
-// checkStoredColumnDiagnostics checks the migration warning, wildcard warning and each
-// source-located name lookup against the independent input model.
+// checkModelledStoredColumns verifies that source columns Seagull reads flow by name
+// through the view and the copy, and that only the closed projection hides them.
+//
+// Takes t (*testing.T) which reports a mismatch.
+// Takes engine (dialect.Dialect) which analyses the history.
+// Takes history (*fuzzcase.StoredColumnsHistory) which names the source column.
+// Takes statements ([]string) which are the migrations.
+func checkModelledStoredColumns(ctx context.Context, t *testing.T, engine dialect.Dialect, history *fuzzcase.StoredColumnsHistory, statements []string) {
+	t.Helper()
+	files := fstest.MapFS{
+		"m/001_history.up.sql": {Data: []byte(strings.Join(statements, ";\n") + ";")},
+		"q/Copy.sql":           {Data: fmt.Appendf(nil, "-- sgl.query(FromCopy, many)\nSELECT %s FROM %s;", history.Column, copiedTable)},
+		"q/Closed.sql":         {Data: fmt.Appendf(nil, "-- sgl.query(FromClosed, many)\nSELECT %s FROM %s;", history.Column, explicitView)},
+	}
+	analyser, err := seagull.NewAnalyser(engine)
+	require.NoError(t, err)
+	result, err := analyser.Analyse(ctx, seagull.AnalysisInput{Migrations: files, Queries: files, MigrationDir: "m", QueryDir: "q"})
+	require.NoError(t, err)
+	stored := result.Catalogue.LookupView("", "fuzz_stored_columns")
+	copied := result.Catalogue.LookupTable("", copiedTable)
+	require.NotNil(t, stored)
+	require.NotNil(t, copied)
+	for _, columns := range [][]dialect.Column{stored.Columns, copied.Columns} {
+		names := make([]string, 0, len(columns))
+		for index := range columns {
+			names = append(names, columns[index].Name)
+		}
+		require.Equal(t, []string{history.Column, "marker"}, names)
+	}
+	var closed bool
+	for _, diagnostic := range result.Diagnostics {
+		require.Equal(t, "Closed.sql", diagnostic.Filename, "unexpected diagnostic: %v", diagnostic)
+		require.Equal(t, "Q001", diagnostic.Code)
+		closed = true
+	}
+	require.True(t, closed, "the closed projection must hide the source column")
+}
+
+// checkStoredColumnDiagnostics checks the migration, wildcard and name diagnostics.
+//
+// Each source-located name lookup is checked against the independent input model.
+//
+// Takes t (*testing.T) which reports a mismatch.
+// Takes diagnostics ([]analysis.SourceError) which are the analysis diagnostics.
+// Takes history (*fuzzcase.StoredColumnsHistory) which describes the source.
+// Takes reason (string) which is the reason each unresolved name must give.
 func checkStoredColumnDiagnostics(t *testing.T, diagnostics []analysis.SourceError, history *fuzzcase.StoredColumnsHistory, reason string) {
 	t.Helper()
 	const tableConstructorLine = 3
@@ -154,6 +214,12 @@ func checkStoredColumnDiagnostics(t *testing.T, diagnostics []analysis.SourceErr
 }
 
 // checkStoredRow compares native column names, order and values with the source row.
+//
+// Takes t (*testing.T) which reports a mismatch.
+// Takes database (*sql.DB) which holds the rows.
+// Takes query (string) which reads one row.
+// Takes names ([]string) which are the expected column names.
+// Takes want ([]int64) which are the expected values.
 func checkStoredRow(ctx context.Context, t *testing.T, database *sql.DB, query string, names []string, want []int64) {
 	t.Helper()
 	rows, err := database.QueryContext(ctx, query)

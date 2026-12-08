@@ -178,7 +178,7 @@ func (m Model) valueQuery() Query {
 		countReference += ending
 	}
 	return Query{SQL: "-- sgl.query(name: FuzzQuery, command: many, dynamic: runtime)\n" + sql + ending + ";", Reference: reference + ending, CountReference: countReference,
-		Values: bindings, Occurrences: occurrences, Columns: tableColumns, Writes: false, Ordered: true}
+		Values: bindings, Occurrences: occurrences, Columns: tableColumns, Writes: false, Ordered: true, Snapshot: ""}
 }
 
 // valueBody writes comparisons independently of placeholder spelling and values.
@@ -217,7 +217,7 @@ func (m Model) ExactValues() bool {
 //
 // Returns bool which is false for a grammar input and the integer families.
 func (m Model) valueFamily() bool {
-	return m.at(0) == Version && m.Shape >= valueShapeStart
+	return m.at(0) == Version && m.Shape >= valueShapeStart && m.Shape < statementShapeStart
 }
 
 // SQLiteStorageClasses supplies independent expected storage for every inserted row.
@@ -238,7 +238,7 @@ func (m Model) SQLiteStorageClasses() []string {
 // Returns [][]byte which reaches every enabled value oracle.
 func valueSeeds(engine string) [][]byte {
 	var seeds [][]byte
-	for shape := valueShapeStart; shape < shapeCount; shape++ {
+	for shape := valueShapeStart; shape < statementShapeStart; shape++ {
 		if !supportsShape(engine, shape) {
 			continue
 		}

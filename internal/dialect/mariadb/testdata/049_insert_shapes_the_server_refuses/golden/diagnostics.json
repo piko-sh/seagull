@@ -1,0 +1,79 @@
+[
+  {
+    "Code": "Q010",
+    "Column": 33,
+    "EndColumn": 34,
+    "EndLine": 2,
+    "Filename": "inserts.sql",
+    "Line": 2,
+    "Message": "failed to analyse query \"DoubledComma\": syntax error near \",\": expected a value before ,",
+    "Origin": "query",
+    "Severity": "error"
+  },
+  {
+    "Code": "Q010",
+    "Column": 25,
+    "EndColumn": 26,
+    "EndLine": 5,
+    "Filename": "inserts.sql",
+    "Line": 5,
+    "Message": "failed to analyse query \"ShortRow\": syntax error near \"(\": the VALUES row holds 1 values for 2 columns",
+    "Origin": "query",
+    "Severity": "error"
+  },
+  {
+    "Code": "Q010",
+    "Column": 15,
+    "EndColumn": 21,
+    "EndLine": 8,
+    "Filename": "inserts.sql",
+    "Line": 8,
+    "Message": "failed to analyse query \"NarrowQuery\": syntax error near \"SELECT\": the query gives 1 columns for the 2 columns of table c",
+    "Origin": "query",
+    "Severity": "error"
+  },
+  {
+    "Code": "Q010",
+    "Column": 15,
+    "EndColumn": 17,
+    "EndLine": 11,
+    "Filename": "inserts.sql",
+    "Line": 11,
+    "Message": "failed to analyse query \"TargetAlias\": syntax error near \"AS\": an INSERT takes no alias for the table it writes",
+    "Origin": "query",
+    "Severity": "error"
+  },
+  {
+    "Code": "Q010",
+    "Column": 54,
+    "EndColumn": 54,
+    "EndLine": 14,
+    "Filename": "inserts.sql",
+    "Line": 14,
+    "Message": "failed to analyse query \"UpdateWithoutAssignments\": syntax error at end of input: expected an assignment, column = value",
+    "Origin": "query",
+    "Severity": "error"
+  },
+  {
+    "Code": "Q010",
+    "Column": 75,
+    "EndColumn": 82,
+    "EndLine": 17,
+    "Filename": "inserts.sql",
+    "Line": 17,
+    "Message": "failed to analyse query \"UpdateWithATrailingWord\": syntax error near \"garbage\": unexpected garbage after the assigned value",
+    "Origin": "query",
+    "Severity": "error"
+  },
+  {
+    "Code": "Q010",
+    "Column": 18,
+    "EndColumn": 18,
+    "EndLine": 20,
+    "Filename": "inserts.sql",
+    "Line": 20,
+    "Message": "failed to analyse query \"SetWithoutAssignments\": syntax error at end of input: expected an assignment, column = value",
+    "Origin": "query",
+    "Severity": "error"
+  }
+]

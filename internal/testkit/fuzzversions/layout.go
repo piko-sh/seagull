@@ -81,6 +81,7 @@ var layouts = map[byte]Layout{
 	Relation: fixed(5, 0, 1), History: fixed(4, 0, 1),
 	Runtime: fixed(8, 0, 1, 4).withMode(), Execution: fixed(2, 0),
 	Rejection: fixed(2, 0, 1), CLIWorkflow: fixed(4, 0, 1, 2, 3),
+	Acceptance: fixed(3, 0, 1, 2),
 }
 
 // ReductionLayout returns the structural reduction rules of a saved input format.

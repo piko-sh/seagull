@@ -222,10 +222,10 @@ func (p *parser) parseCreateView(release dialect.ServerVersion) (*ast.SchemaChan
 // from the view's query. The query must consume all tokens before them.
 //
 // A malformed query fails the statement with its syntax error. A query Seagull cannot
-// analyse, a TABLE statement or one nested past the parse depth, gives no analysis and is
-// reported as an unanalysed part, so the object still exists with the columns its
-// declaration names. A panic in the inner analyser, or an interrupt of its walk, is left
-// to ApplyDDL, which fails the statement with it.
+// analyse, one nested past the parse depth, gives no analysis and is reported as an
+// unanalysed part, so the object still exists with the columns its declaration names. A
+// panic in the inner analyser, or an interrupt of its walk, is left to ApplyDDL, which
+// fails the statement with it.
 //
 // Takes columnNames ([]string) which are any explicitly declared column names.
 // Takes object (string) which names the object the query defines, such as "view v", for
@@ -250,10 +250,6 @@ func (p *parser) analyseViewBody(columnNames []string, object string) (*ast.RawQ
 	}
 
 	if !startsQuery(bodyTokens[0]) && classifyParenthesisedStatement(bodyTokens) != statementKindSelect {
-		if opensTableStatement(bodyTokens) {
-			return nil, unanalysed("the TABLE statement that defines " + object +
-				" is not analysed, so its columns are not known; write SELECT * FROM the table instead"), nil
-		}
 		err := dialectkit.NewParseError(bodyTokens[0], "expected a query after AS")
 		p.recordSyntaxError(err)
 		return nil, nil, err
@@ -815,21 +811,6 @@ func trimViewCheckOption(tokens []token) []token {
 		return tokens[:clause-1]
 	}
 	return tokens
-}
-
-// opensTableStatement reports whether tokens open a TABLE statement, written alone or in
-// parentheses, which Seagull does not analyse.
-//
-// Takes tokens ([]token) which are the query's tokens.
-//
-// Returns bool which is true for a TABLE statement.
-func opensTableStatement(tokens []token) bool {
-	for _, current := range tokens {
-		if current.Kind != tokenLeftParen {
-			return current.IsKeyword(tokenIdentifier, "TABLE")
-		}
-	}
-	return false
 }
 
 // parseAlterTableOptions reads an ALTER TABLE action the catalogue records only in part,

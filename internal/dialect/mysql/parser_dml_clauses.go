@@ -22,6 +22,7 @@ import (
 	"strconv"
 
 	"seagull.sh/seagull/internal/dialect/ast"
+	"seagull.sh/seagull/internal/dialect/dialectkit"
 	"seagull.sh/seagull/internal/sqlmodel"
 )
 
@@ -481,24 +482,30 @@ func (p *parser) parseForUpdateTableList() {
 
 // parseValuesClause parses an INSERT ... VALUES row list.
 //
-// Takes tableName (string) which is the target table name.
-// Takes columnNames ([]string) which are the target column names.
-func (p *parser) parseValuesClause(tableName string, columnNames []string) {
+// Takes target (insertTarget) which is the target table and its column list.
+//
+// Returns error when no row follows VALUES or a comma, a row is left open, or a row is
+// malformed or of the wrong width.
+func (p *parser) parseValuesClause(target insertTarget) error {
 	for {
 		p.matchRowConstructor()
 		if p.Current().Kind != tokenLeftParen {
-			break
+			return dialectkit.NewParseError(p.Current(), "expected a parenthesised row of values")
 		}
 		open := p.Position
 		p.Advance()
-		p.parseValuesRow(tableName, columnNames)
+		p.parseValuesRow(target.table, target.columns)
 
-		if p.Current().Kind == tokenRightParen {
-			p.recordValuesRow(open, p.Position)
-			p.Advance()
+		if p.Current().Kind != tokenRightParen {
+			return dialectkit.NewParseError(p.Tokens[open], "unmatched parenthesis")
 		}
+		if err := p.checkValuesRow(open, p.Position, target); err != nil {
+			return err
+		}
+		p.recordValuesRow(open, p.Position)
+		p.Advance()
 		if p.Current().Kind != tokenComma {
-			break
+			return nil
 		}
 		p.Advance()
 	}
@@ -645,7 +652,8 @@ func (p *parser) parseInsertSource() error {
 // Takes tableName (string) which is the target table name for column reference resolution
 // within the SET clause.
 //
-// Returns error when DUPLICATE KEY UPDATE does not follow the ON.
+// Returns error when DUPLICATE KEY UPDATE does not follow the ON, the assignments are
+// malformed, or a subquery reads VALUES(column) in a dialect that refuses it there.
 func (p *parser) parseOnDuplicateKeyUpdate(tableName string) error {
 	for _, keyword := range []string{keywordDUPLICATE, keywordKEY, "UPDATE"} {
 		if _, err := p.ExpectKeyword(keyword); err != nil {
@@ -653,7 +661,13 @@ func (p *parser) parseOnDuplicateKeyUpdate(tableName string) error {
 			return err
 		}
 	}
-	p.parseSetClause(tableName)
+	start := p.Position
+	if err := p.parseInsertAssignments(tableName); err != nil {
+		return err
+	}
+	if p.SubqueryValuesFunctionUnavailable {
+		return p.valuesInSubqueryError(start, p.Position)
+	}
 	return nil
 }
 
@@ -679,7 +693,9 @@ func (p *parser) parseSetClause(tableName string) {
 // parseSingleColumnSetClause parses a `column = value` assignment.
 //
 // Takes tableName (string) which is the default table when the column is not qualified.
-func (p *parser) parseSingleColumnSetClause(tableName string) {
+//
+// Returns int which is the index of the value's first token.
+func (p *parser) parseSingleColumnSetClause(tableName string) int {
 	targetStart := p.Position
 	columnName := ""
 	if p.Current().Kind == tokenIdentifier {
@@ -716,6 +732,7 @@ func (p *parser) parseSingleColumnSetClause(tableName string) {
 	}
 
 	p.skipSetExpressionWithColumn(columnReference)
+	return valueStart
 }
 
 // skipSetExpressionWithColumn walks the RHS of a single SET assignment, stopping at a

@@ -217,9 +217,11 @@ func checkStructuredSpans(ctx context.Context, t *testing.T, engine dialect.Dial
 func checkStructuredVariants(ctx context.Context, t *testing.T, newDialect func() dialect.DialectPort, model fuzzcase.Model, analysed *sqlmodel.AnalysedQuery) {
 	t.Helper()
 	info := newDialect().Info()
-	for _, variant := range model.Variants() {
+	variants := model.Variants()
+	for index := range variants {
+		variant := &variants[index]
 		other := structuredGeneration(ctx, t, newDialect(), model, variant.SQL)
-		if problems := structuredResultProblems(other, variant); len(problems) > 0 {
+		if problems := structuredResultProblems(other, *variant); len(problems) > 0 {
 			t.Fatalf("transformed positive model failed: %v\n%s", problems, variant.SQL)
 		}
 		if !sameTransformedQueryMeaning(analysed, other.Report.Queries[0]) {

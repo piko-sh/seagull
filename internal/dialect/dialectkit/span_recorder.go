@@ -244,6 +244,17 @@ func (recorder *SpanRecorder) RecordReturningItems(items []ast.ItemSpan) {
 	}
 }
 
+// Discard forgets every clause recorded so far.
+//
+// A statement that holds a query without being one, such as CREATE TABLE ... AS, keeps
+// none of the query's clauses as its own.
+func (recorder *SpanRecorder) Discard() {
+	if recorder != nil {
+		var empty ast.StatementSpans
+		recorder.spans = empty
+	}
+}
+
 // AddValuesRow records one parenthesised VALUES row.
 //
 // Takes row (ast.TupleSpan) which is the row, its spans from the statement's first byte.

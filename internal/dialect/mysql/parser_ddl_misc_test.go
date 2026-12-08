@@ -170,12 +170,6 @@ func TestAViewQuerySeagullCannotAnalyseIsReportedAsUnanalysed(t *testing.T) {
 			wantMessage: "the query that defines table copy nests more deeply than the parse depth limit of 8",
 			wantColumns: nil,
 		},
-		{
-			name:        "a TABLE statement",
-			sql:         "CREATE VIEW v AS TABLE t",
-			wantMessage: "the TABLE statement that defines view v is not analysed",
-			wantColumns: nil,
-		},
 	}
 
 	for _, testCase := range testCases {

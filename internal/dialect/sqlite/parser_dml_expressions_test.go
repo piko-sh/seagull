@@ -241,7 +241,7 @@ func TestTaggingTheOperandsOfManyPlaceholdersGrowsLinearly(t *testing.T) {
 
 type queryAnalysisWork struct {
 	indexedTokens int
-	reads int
+	reads         int
 }
 
 func analysisWork(t *testing.T, sql string) queryAnalysisWork {

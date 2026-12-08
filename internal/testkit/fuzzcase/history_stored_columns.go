@@ -44,6 +44,10 @@ type StoredColumnsHistory struct {
 
 	// File reports that the source is an automatically typed local CSV file.
 	File bool
+
+	// Modelled reports that Seagull reads the source's columns, as it does for MySQL's
+	// CREATE TABLE ... AS TABLE, so they flow through the view and the copy by name.
+	Modelled bool
 }
 
 // storedColumnSeeds adds distinct named, positive and negative source rows without
@@ -83,7 +87,10 @@ func storedColumnHistory(engine string, data []byte) *StoredColumnsHistory {
 	}
 	choice := data[scenarioValueByte]
 	columns := [...]string{"weight", "pieces", "depth"}
-	return &StoredColumnsHistory{Column: columns[int(choice)%len(columns)], Value: int64(choice) + math.MinInt8, File: engine == engineprofile.DuckDB}
+	return &StoredColumnsHistory{
+		Column: columns[int(choice)%len(columns)], Value: int64(choice) + math.MinInt8, File: engine == engineprofile.DuckDB,
+		Modelled: engine == engineprofile.MySQL,
+	}
 }
 
 // Statements builds the same stored relations for the native and static observations.

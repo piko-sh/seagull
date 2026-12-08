@@ -378,6 +378,10 @@ type parser struct {
 	// parameter-context scans make. It is nil until first used.
 	parenthesisIndex *dialectkit.ParenthesisScanIndex
 
+	// closingParentheses holds, per token, the index of the ")" that closes a "(" there, or
+	// -1. It is nil until first used.
+	closingParentheses []int
+
 	// lambdaScopes answers which lambdas and list comprehensions declare a name at each
 	// token. It is nil until first used.
 	lambdaScopes *lambdaScopeIndex
@@ -529,6 +533,7 @@ func newParser(tokens []token) *parser {
 		catalogue:               nil,
 		source:                  "",
 		parenthesisIndex:        nil,
+		closingParentheses:      nil,
 		lambdaScopes:            nil,
 		statement:               newStatementState(tokens),
 		argumentCursors:         nil,

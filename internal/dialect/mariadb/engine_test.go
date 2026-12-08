@@ -811,3 +811,54 @@ func withoutLexicalCallbacks(info dialect.Info) dialect.Info {
 	info.Lexical.RequiresNoTransaction = nil
 	return info
 }
+
+func TestMariaDBRefusesTheInsertShapesItsServerRefuses(t *testing.T) {
+	t.Parallel()
+
+	column := func(name string) sqlmodel.Column {
+		return sqlmodel.Column{Name: name, SQLType: sqlmodel.NewIntegerType("int", 32, false)}
+	}
+	catalogue := &sqlmodel.Catalogue{DefaultSchema: "main", Schemas: map[string]*sqlmodel.Schema{"main": {Name: "main", Tables: map[string]*sqlmodel.Table{
+		"a": {Name: "a", Schema: "main", Columns: []sqlmodel.Column{column("id"), column("v")}},
+		"c": {Name: "c", Schema: "main", Columns: []sqlmodel.Column{column("id"), column("v")}},
+	}}}}
+	testCases := []struct {
+		name  string
+		sql   string
+		token string
+	}{
+		{name: "doubled comma in a row", sql: "INSERT INTO c (id, v) VALUES (?,, ?) RETURNING id, v", token: ","},
+		{name: "number beside a string", sql: "INSERT INTO c (id, v) VALUES (1 'x', 2)", token: "'x'"},
+		{name: "short row without a list", sql: "INSERT INTO c VALUES (1)", token: "("},
+		{name: "narrow query for an empty list", sql: "INSERT INTO c () SELECT a.id FROM a", token: "SELECT"},
+		{name: "word before = in duplicate key update", sql: "INSERT INTO c (id, v) VALUES (?, ?) ON DUPLICATE KEY UPDATE v z = VALUES(v)", token: "z"},
+		{
+			name:  "values function inside a duplicate key update subquery",
+			sql:   "INSERT INTO c (id, v) VALUES (1, 2) ON DUPLICATE KEY UPDATE v = VALUES(v) + (SELECT COUNT(*) FROM a WHERE a.id <= VALUES(id))",
+			token: "VALUES",
+		},
+		{name: "target alias", sql: "INSERT INTO c AS z (id, v) VALUES (?, ?) RETURNING id, v", token: "AS"},
+		{name: "duplicate key update without assignments", sql: "INSERT INTO c () VALUES () ON DUPLICATE KEY UPDATE", token: ""},
+		{name: "duplicate key update with a trailing word", sql: "INSERT INTO c (id, v) VALUES (?, ?) ON DUPLICATE KEY UPDATE v = VALUES(v) z", token: "z"},
+		{name: "set after a column list", sql: "INSERT INTO c (id, v) SET", token: "SET"},
+		{name: "doubled comma in a returning list", sql: "INSERT INTO c (id, v) VALUES (?, ?) RETURNING id,, v", token: ","},
+	}
+
+	engine := New()
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			statements, err := engine.ParseStatements(t.Context(), testCase.sql)
+			require.NoError(t, err)
+			require.Len(t, statements, 1)
+
+			analysis, err := engine.AnalyseQuery(t.Context(), catalogue, statements[0])
+
+			assert.Nil(t, analysis)
+			parseError, ok := errors.AsType[*dialectkit.ParseError](err)
+			require.True(t, ok, "got %v", err)
+			assert.Equal(t, testCase.token, parseError.Token)
+		})
+	}
+}

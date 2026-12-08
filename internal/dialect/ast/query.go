@@ -227,8 +227,8 @@ const (
 	ConflictActionDoUpdate
 )
 
-// excludedRowName is the name an ON CONFLICT action gives the row the INSERT proposed,
-// in the engines that use the SQL standard's EXCLUDED.
+// excludedRowName is the name an ON CONFLICT action gives the row the INSERT proposed, in
+// the engines that use the SQL standard's EXCLUDED.
 const excludedRowName = "excluded"
 
 const (

@@ -1,20 +1,25 @@
 [
   {
-    "Code": "Q001",
-    "Column": 60,
-    "EndColumn": 73,
+    "Code": "Q010",
+    "Column": 29,
+    "EndColumn": 30,
+    "EndLine": 4,
+    "Filename": "upsert_items.sql",
+    "Line": 4,
+    "Message": "failed to analyse query \"UpsertItem\": syntax error near \"(\": DO UPDATE SET clause cannot contain a subquery",
+    "Origin": "query",
+    "Severity": "error"
+  },
+  {
+    "Code": "Q010",
+    "Column": 12,
+    "EndColumn": 13,
     "EndLine": 12,
     "Filename": "upsert_items.sql",
     "Line": 12,
-    "Message": "unknown column \"nope\" in table \"excluded\"",
+    "Message": "failed to analyse query \"UpsertMisspelt\": syntax error near \"(\": DO UPDATE SET clause cannot contain a subquery",
     "Origin": "query",
-    "Severity": "warning",
-    "Subject": {
-      "Kind": "column",
-      "Name": "nope",
-      "Reason": "unknown"
-    },
-    "Suggestion": "name"
+    "Severity": "error"
   },
   {
     "Code": "Q001",

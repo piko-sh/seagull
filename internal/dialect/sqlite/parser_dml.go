@@ -300,7 +300,7 @@ func (p *parser) parseSelectTrailer() {
 		listStart := p.Position
 		p.parseOrderByList()
 		p.checkSortList(listStart, p.Position)
-		p.clauseExpressions.Record(ast.ClauseOrderBy, p.reparse(listStart, p.Position, true, true), p.suppressClauses)
+		p.clauseExpressions.Record(ast.ClauseOrderBy, p.reparse(listStart, p.Position, true, true), false)
 		dialectkit.RecordTokenRange(p.spans, dialectkit.SpanOrderBy, p.Tokens, start, p.Position)
 	}
 
@@ -339,7 +339,8 @@ func (p *parser) analyseInsert() (*ast.RawQueryAnalysis, error) {
 	}
 
 	var columnNames []string
-	if p.Current().Kind == tokenLeftParen {
+	listed := p.Current().Kind == tokenLeftParen
+	if listed {
 		names, err := p.parseColumnList()
 		if err != nil {
 			return nil, err
@@ -349,7 +350,7 @@ func (p *parser) analyseInsert() (*ast.RawQueryAnalysis, error) {
 
 	mark := len(p.clauseExpressions)
 	derivedTables, predicateSubqueries := len(p.rawDerivedTables), len(p.predicateSubqueries)
-	insertSelect, valuesError := p.parseInsertValues(tableName, columnNames)
+	insertSelect, valuesError := p.parseInsertValues(p.newInsertRows(analysis.InsertTarget, columnNames, listed))
 	if valuesError != nil {
 		return nil, valuesError
 	}
@@ -359,7 +360,7 @@ func (p *parser) analyseInsert() (*ast.RawQueryAnalysis, error) {
 	analysis.InsertSelect = insertSelect
 	analysis.ClauseExpressions = p.clauseExpressions.Take(mark)
 
-	upsert, err := p.skipConflictClauses(analysis, tableName)
+	upsert, err := p.skipConflictClauses(analysis)
 	if err != nil {
 		return nil, err
 	}
@@ -386,17 +387,49 @@ func (p *parser) analyseInsert() (*ast.RawQueryAnalysis, error) {
 // Returns string which is the target table's name.
 // Returns error when no table name follows INTO.
 func (p *parser) parseInsertTarget(analysis *ast.RawQueryAnalysis) (string, error) {
-	p.MatchKeyword("INTO")
-	if p.IsKeyword(keywordTABLE) {
+	if !p.MatchKeyword("INTO") {
+		intoError := dialectkit.NewParseError(p.Current(), "expected INTO")
+		p.recordSyntaxError(intoError)
+		return "", intoError
+	}
+	if p.Current().Kind != tokenIdentifier || p.IsKeyword(keywordTABLE) {
 		tableError := dialectkit.NewParseError(p.Current(), "expected a table name")
 		p.recordSyntaxError(tableError)
 		return "", tableError
 	}
 	targetStart := p.Position
-	tableName, alias := p.parseTableReference()
+	tableName, alias, aliasErr := p.parseInsertTargetName()
+	if aliasErr != nil {
+		p.recordSyntaxError(aliasErr)
+		return "", aliasErr
+	}
 	analysis.FromTables = []ast.TableReference{{Name: tableName, Alias: alias, Schema: ""}}
 	analysis.InsertTarget = ast.TableReference{Schema: p.writtenSchema(targetStart), Name: tableName, Alias: alias}
 	return tableName, nil
+}
+
+// parseInsertTargetName parses the table an INSERT writes and its alias, which SQLite
+// accepts only after AS.
+//
+// Returns tableName (string) which is the table's name without its schema.
+// Returns tableAlias (string) which is the alias, or empty when none is written.
+// Returns err (error) when AS names no alias.
+func (p *parser) parseInsertTargetName() (tableName string, tableAlias string, err error) {
+	tableName = p.Advance().Value
+	if p.Current().Kind == tokenDot {
+		p.Advance()
+		if p.Current().Kind != tokenIdentifier {
+			return "", "", dialectkit.NewParseError(p.Current(), "expected a table name")
+		}
+		tableName = p.Advance().Value
+	}
+	if !p.MatchKeyword(keywordAS) {
+		return tableName, "", nil
+	}
+	if p.Current().Kind != tokenIdentifier {
+		return "", "", dialectkit.NewParseError(p.Current(), "expected an alias after AS")
+	}
+	return tableName, p.Advance().Value, nil
 }
 
 // leaveNestedQueriesToInsertQuery drops from the statement the derived tables and
@@ -412,28 +445,30 @@ func (p *parser) leaveNestedQueriesToInsertQuery(derivedTables, predicateSubquer
 	p.predicateSubqueries = dialectkit.KeepFirst(p.predicateSubqueries, predicateSubqueries)
 }
 
-// skipConflictClauses consumes the ON CONFLICT clauses after an INSERT's rows, recording
-// none of their expressions, which name the excluded row, and gathers what they do with a
-// conflicting row. A clause makes the excluded row the analysis's conflict row, which the
-// subqueries of its action may read.
+// skipConflictClauses consumes the ON CONFLICT clauses after an INSERT's rows and gathers
+// what they do with a conflicting row.
 //
-// Takes analysis (*ast.RawQueryAnalysis) which is the INSERT's analysis.
-// Takes tableName (string) which is the table the INSERT writes.
+// A clause makes the excluded row the analysis's conflict row. The expressions of its
+// action are recorded on the INSERT, so they resolve against the target under its alias,
+// or its name when it has none, and the excluded row.
+//
+// Takes analysis (*ast.RawQueryAnalysis) which is the INSERT's analysis, whose target is
+// the table the clauses name the columns of.
 //
 // Returns upsertClauses which describes the clauses read.
 // Returns error when a clause is malformed.
-func (p *parser) skipConflictClauses(analysis *ast.RawQueryAnalysis, tableName string) (upsertClauses, error) {
+func (p *parser) skipConflictClauses(analysis *ast.RawQueryAnalysis) (upsertClauses, error) {
 	var upsert upsertClauses
+	mark := len(p.clauseExpressions)
 	for p.MatchKeyword(keywordON) {
 		analysis.ConflictRow = analysis.InsertTarget.ExcludedRow()
-		p.suppressClauses = true
-		action, conflictError := p.skipOnConflict(tableName)
-		p.suppressClauses = false
+		action, conflictError := p.skipOnConflict(analysis.InsertTarget)
 		if conflictError != nil {
 			return upsertClauses{}, conflictError
 		}
 		upsert.add(action)
 	}
+	analysis.ClauseExpressions = append(analysis.ClauseExpressions, p.clauseExpressions.Take(mark)...)
 	return upsert, nil
 }
 
@@ -461,7 +496,7 @@ func (p *parser) analyseUpdate() (*ast.RawQueryAnalysis, error) {
 		return nil, err
 	}
 
-	tableName, alias := p.parseTableReference()
+	tableName, alias := p.parseWriteTarget()
 	analysis.FromTables = []ast.TableReference{{Name: tableName, Alias: alias, Schema: ""}}
 
 	if _, err := p.ExpectKeyword(keywordSET); err != nil {
@@ -512,7 +547,7 @@ func (p *parser) analyseDelete() (*ast.RawQueryAnalysis, error) {
 		return nil, err
 	}
 
-	tableName, alias := p.parseTableReference()
+	tableName, alias := p.parseWriteTarget()
 	analysis.FromTables = []ast.TableReference{{Name: tableName, Alias: alias, Schema: ""}}
 
 	p.parseWhereIfPresent()

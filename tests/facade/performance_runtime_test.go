@@ -49,27 +49,27 @@ import (
 )
 
 const (
-	workspaceAuto = "GOWORK=auto"
-	performanceBenchVariable = "SGL_PERFORMANCE_BENCH"
-	performanceFlagsVariable = "SGL_PERFORMANCE_BENCH_FLAGS"
+	workspaceAuto              = "GOWORK=auto"
+	performanceBenchVariable   = "SGL_PERFORMANCE_BENCH"
+	performanceFlagsVariable   = "SGL_PERFORMANCE_BENCH_FLAGS"
 	performanceProfileVariable = "SGL_PERFORMANCE_PROFILE"
-	runtimeFixtureDirectory = "testdata/performance"
-	runtimeTargetSource = "runtime_target_test.go"
-	mattnDriver = "github.com/mattn/go-sqlite3"
-	cgoEnabled = "CGO_ENABLED=1"
-	runtimeFileMode = 0o600
-	runtimeDirectoryMode = 0o750
+	runtimeFixtureDirectory    = "testdata/performance"
+	runtimeTargetSource        = "runtime_target_test.go"
+	mattnDriver                = "github.com/mattn/go-sqlite3"
+	cgoEnabled                 = "CGO_ENABLED=1"
+	runtimeFileMode            = 0o600
+	runtimeDirectoryMode       = 0o750
 )
 
 type runtimeTarget struct {
 	newDialect func() dialect.Dialect
 	newEmitter func() emit.EmitterPort
-	name string
-	schema string
-	queries string
-	fixtures []string
-	options []seagull.Option
-	cgo bool
+	name       string
+	schema     string
+	queries    string
+	fixtures   []string
+	options    []seagull.Option
+	cgo        bool
 }
 
 func runtimeTargets() []runtimeTarget {

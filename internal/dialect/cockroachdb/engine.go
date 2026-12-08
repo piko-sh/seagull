@@ -174,6 +174,7 @@ func New(options ...postgres.Option) *postgres.Dialect {
 			NotVisibleColumns:               true,
 			AsOfSystemTime:                  true,
 			ParametersTypedFromContext:      true,
+			TableCommandAlias:               true,
 		}),
 		postgres.WithSchemaRules(schemaRules{}),
 		postgres.WithDDLRules(ddlRules),

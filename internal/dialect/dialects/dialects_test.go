@@ -607,3 +607,94 @@ func TestEveryEngineReadsTheRowsAfterABareInsertTarget(t *testing.T) {
 		}
 	}
 }
+
+func TestEveryEngineAcceptsTheInsertAndTableFormsItsServerAccepts(t *testing.T) {
+	t.Parallel()
+
+	engines := []string{"sqlite", "postgres", "timescaledb", "cockroachdb", "duckdb", "mysql", "mariadb", "clickhouse"}
+	accepted := []struct {
+		statement string
+		accepts   string
+	}{
+		{statement: "INSERT INTO c", accepts: "nnnnnnnn"},
+		{statement: "INSERT INTO c VALUES", accepts: "nnnnnnny"},
+		{statement: "INSERT INTO c () VALUES ()", accepts: "nnnnnyyn"},
+		{statement: "INSERT INTO c VALUES (1, 'x') garbage", accepts: "nnnnnnnn"},
+		{statement: "INSERT INTO c VALUES (1,, 'x')", accepts: "nnnnnnnn"},
+		{statement: "INSERT INTO c VALUES (1 'x')", accepts: "nnnnnnnn"},
+		{statement: "INSERT INTO c VALUES (1, 'x'), (2,, 'y')", accepts: "nnnnnnnn"},
+		{statement: "INSERT INTO c VALUES (1, 'x'), (2 'y')", accepts: "nnnnnnnn"},
+		{statement: "INSERT INTO c (id VALUES (1)", accepts: "nnnnnnnn"},
+		{statement: "INSERT INTO c (id,) VALUES (1)", accepts: "nnnnynny"},
+		{statement: "INSERT INTO c (id, v) VALUES (1, 'x'),", accepts: "nnnnynny"},
+		{statement: "INSERT INTO c (id, v) VALUES (1, 'x') (2, 'y')", accepts: "nnnnnnny"},
+		{statement: "INSERT c VALUES (1, 'x')", accepts: "nnnnnyyn"},
+		{statement: "INSERT INTO c (id, v)", accepts: "nnnnnnnn"},
+		{statement: "INSERT INTO c SELECT", accepts: "nyyynnnn"},
+		{statement: "INSERT INTO c VALUES (1, 'x') ON", accepts: "nnnnnnnn"},
+		{statement: "INSERT INTO c TABLE a", accepts: "nyyyyynn"},
+		{statement: "INSERT INTO c FORMAT Values (1, 'x')", accepts: "nnnnnnny"},
+		{statement: "INSERT INTO c (id, v) (SELECT 1, 'x')", accepts: "nyyyyyyy"},
+		{statement: "INSERT INTO c VALUES (1, 'x')", accepts: "yyyyyyyy"},
+		{statement: "TABLE a", accepts: "nyyyyynn"},
+		{statement: "TABLE a UNION TABLE b", accepts: "nyyyyynn"},
+		{statement: "WITH x AS (TABLE a) SELECT x.id FROM x", accepts: "nyyyyynn"},
+		{statement: "SELECT a.id FROM a WHERE a.id IN (TABLE k)", accepts: "nyyyyynn"},
+	}
+
+	for index, name := range engines {
+		engine, err := dialects.New(name, dialects.Options{})
+		require.NoError(t, err, name)
+
+		for _, testCase := range accepted {
+			t.Run(name+"/"+testCase.statement, func(t *testing.T) {
+				t.Parallel()
+
+				parsed, parseErr := engine.ParseStatements(t.Context(), testCase.statement)
+				if parseErr == nil && len(parsed) == 1 {
+					_, parseErr = engine.AnalyseQuery(t.Context(), &sqlmodel.Catalogue{DefaultSchema: "main"}, parsed[0])
+				}
+				if testCase.accepts[index] == 'y' {
+					assert.NoError(t, parseErr)
+					return
+				}
+				assert.Error(t, parseErr)
+			})
+		}
+	}
+}
+
+func TestEveryEngineBindsTheParametersOfACreateTableQuery(t *testing.T) {
+	t.Parallel()
+
+	placeholders := map[string]string{
+		"sqlite": "?", "postgres": "$1", "timescaledb": "$1", "cockroachdb": "$1", "duckdb": "?", "mysql": "?", "mariadb": "?",
+	}
+	for name, placeholder := range placeholders {
+		engine, err := dialects.New(name, dialects.Options{})
+		require.NoError(t, err, name)
+
+		t.Run(name+"/table", func(t *testing.T) {
+			t.Parallel()
+
+			parsed, parseErr := engine.ParseStatements(t.Context(), "CREATE TABLE t AS SELECT a.id FROM a WHERE a.v = "+placeholder)
+			require.NoError(t, parseErr)
+			require.Len(t, parsed, 1)
+			analysis, analyseErr := engine.AnalyseQuery(t.Context(), &sqlmodel.Catalogue{DefaultSchema: "main"}, parsed[0])
+			require.NoError(t, analyseErr)
+			assert.Len(t, analysis.ParameterReferences, 1)
+			assert.Empty(t, analysis.OutputColumns, "the statement returns no rows")
+			assert.False(t, analysis.ReadOnly, "the statement writes the table it creates")
+		})
+
+		t.Run(name+"/view", func(t *testing.T) {
+			t.Parallel()
+
+			parsed, parseErr := engine.ParseStatements(t.Context(), "CREATE VIEW w AS SELECT a.id FROM a WHERE a.v = "+placeholder)
+			require.NoError(t, parseErr)
+			require.Len(t, parsed, 1)
+			_, analyseErr := engine.AnalyseQuery(t.Context(), &sqlmodel.Catalogue{DefaultSchema: "main"}, parsed[0])
+			assert.Error(t, analyseErr, "no engine binds a parameter in a view")
+		})
+	}
+}

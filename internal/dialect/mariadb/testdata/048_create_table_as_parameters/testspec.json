@@ -1,0 +1,3 @@
+{
+  "description": "A CREATE TABLE ... AS query binds its parameters, typed from the columns they are compared with, and returns no rows."
+}

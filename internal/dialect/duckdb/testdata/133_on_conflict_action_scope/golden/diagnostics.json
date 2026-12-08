@@ -1,0 +1,53 @@
+[
+  {
+    "Code": "Q001",
+    "Column": 39,
+    "EndColumn": 49,
+    "EndLine": 11,
+    "Filename": "upsert_items.sql",
+    "Line": 11,
+    "Message": "unknown table or alias \"items\"",
+    "Origin": "query",
+    "Severity": "warning",
+    "Subject": {
+      "Kind": "relation",
+      "Name": "items",
+      "Reason": "unknown"
+    },
+    "Suggestion": "check the spelling, and check that a migration creates it"
+  },
+  {
+    "Code": "Q001",
+    "Column": 39,
+    "EndColumn": 45,
+    "EndLine": 15,
+    "Filename": "upsert_items.sql",
+    "Line": 15,
+    "Message": "unknown table or alias \"i\"",
+    "Origin": "query",
+    "Severity": "warning",
+    "Subject": {
+      "Kind": "relation",
+      "Name": "i",
+      "Reason": "unknown"
+    },
+    "Suggestion": "check the spelling, and check that a migration creates it"
+  },
+  {
+    "Code": "Q001",
+    "Column": 39,
+    "EndColumn": 52,
+    "EndLine": 19,
+    "Filename": "upsert_items.sql",
+    "Line": 19,
+    "Message": "unknown column \"nope\" in table \"excluded\"",
+    "Origin": "query",
+    "Severity": "warning",
+    "Subject": {
+      "Kind": "column",
+      "Name": "nope",
+      "Reason": "unknown"
+    },
+    "Suggestion": "name"
+  }
+]

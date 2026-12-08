@@ -274,7 +274,7 @@ func (p *parser) parseJoinCondition(natural bool) (*ast.JoinUsing, error) {
 	if p.MatchKeyword(keywordON) {
 		start := p.Position
 		p.parseJoinConditionExpression()
-		p.clauseExpressions.Record(ast.ClauseJoinCondition, p.conditionExpressions(start, p.Position), p.suppressClauses)
+		p.clauseExpressions.Record(ast.ClauseJoinCondition, p.conditionExpressions(start, p.Position), false)
 		return nil, nil
 	}
 	if p.MatchKeyword("USING") && p.Current().Kind == tokenLeftParen {
@@ -367,6 +367,7 @@ func (p *parser) parseSourceAlias(fallback string) string {
 		if p.Current().Kind == tokenIdentifier {
 			return p.Advance().Value
 		}
+		p.recordSyntaxError(dialectkit.NewParseError(p.Current(), "expected an alias after AS"))
 		return fallback
 	}
 	if p.Current().Kind == tokenIdentifier && !p.isJoinKeyword() && !p.isSelectTerminator() &&
@@ -396,7 +397,9 @@ func (p *parser) parseTableReference() (tableName string, tableAlias string) {
 
 	alias := ""
 	if p.MatchKeyword(keywordAS) {
-		if p.Current().Kind == tokenIdentifier {
+		if p.Current().Kind != tokenIdentifier {
+			p.recordSyntaxError(dialectkit.NewParseError(p.Current(), "expected an alias after AS"))
+		} else {
 			alias = p.Advance().Value
 		}
 	} else if p.Current().Kind == tokenIdentifier && !p.isJoinKeyword() && !p.isSelectTerminator() && !p.isNotIndexed() &&

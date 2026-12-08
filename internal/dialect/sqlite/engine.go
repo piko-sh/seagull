@@ -440,34 +440,12 @@ func (engine *Dialect) AnalyseQuery(
 		if parsed.overBudget {
 			return nil, engine.settings.Limits.CheckWindow(len(parsed.tokens), parsed.overBudget, min(len(parsed.tokens), engine.settings.Limits.TokensPerStatement()))
 		}
+		if start := dialectkit.CreateTableQueryStart(parsed.tokens, tokenIdentifier, tokenLeftParen, tokenRightParen, false); start > 0 {
+			return engine.analyseTokens(ctx, catalogue, statement, parsed, parsed.tokens[start:], analyseCreateTableQuery)
+		}
 		return unanalysedStatement(parsed.tokens)
 	}
-	if budgetError := engine.settings.Limits.CheckWindow(len(parsed.tokens), parsed.overBudget, min(len(parsed.tokens), engine.settings.Limits.TokensPerStatement())); budgetError != nil {
-		return nil, budgetError
-	}
-
-	p := engine.newStatementParser(dialectkit.WalkGuard(ctx, len(parsed.tokens)), parsed.tokens, catalogue)
-	p.spans = dialectkit.NewSpanRecorder(statement.Location)
-
-	analysis, err = queryAnalysers[parsed.kind](p)
-	if err == nil {
-		err = p.RequireStatementEnd(tokenSemicolon)
-	}
-	if p.syntaxError != nil {
-		return nil, p.syntaxError
-	}
-	if err != nil {
-		return nil, err
-	}
-	engine.recordStatementSpans(p, analysis, parsed, statement)
-	analysis.Warnings = p.sortedWarnings()
-	if len(*p.indexHints) > 0 && analysis.Detail == nil {
-		analysis.Detail = &queryDetail{indexHints: slices.Clone(*p.indexHints)}
-	}
-	if analysis.ConflictAction == ast.ConflictActionUnrecorded {
-		analysis.ConflictAction = ast.ConflictActionNone
-	}
-	return analysis, nil
+	return engine.analyseTokens(ctx, catalogue, statement, parsed, parsed.tokens, queryAnalysers[parsed.kind])
 }
 
 // BuiltinFunctions returns the SQLite built-in function catalogue.
@@ -682,6 +660,53 @@ func (engine *Dialect) UnaryResult(operator string, _ sqlmodel.SQLType) (sqlmode
 	return engine.unaryResult(operator)
 }
 
+// analyseTokens walks a statement's tokens with one of the dialect's analysers.
+//
+// Takes catalogue (*sqlmodel.Catalogue) which holds the tables the statement reads.
+// Takes statement (ast.ParsedStatement) which locates the statement in its source.
+// Takes parsed (*parsedStatement) which is the classified statement.
+// Takes tokens ([]token) which are the tokens to walk, the whole statement or the query
+// it holds.
+// Takes analyse (queryAnalyser) which analyses the tokens.
+//
+// Returns *ast.RawQueryAnalysis which describes the statement.
+// Returns error when the statement exceeds the token budget or fails to parse.
+func (engine *Dialect) analyseTokens(
+	ctx context.Context,
+	catalogue *sqlmodel.Catalogue,
+	statement ast.ParsedStatement,
+	parsed *parsedStatement,
+	tokens []token,
+	analyse queryAnalyser,
+) (*ast.RawQueryAnalysis, error) {
+	if budgetError := engine.settings.Limits.CheckWindow(len(parsed.tokens), parsed.overBudget, min(len(parsed.tokens), engine.settings.Limits.TokensPerStatement())); budgetError != nil {
+		return nil, budgetError
+	}
+
+	p := engine.newStatementParser(dialectkit.WalkGuard(ctx, len(tokens)), tokens, catalogue)
+	p.spans = dialectkit.NewSpanRecorder(statement.Location)
+
+	analysis, err := analyse(p)
+	if err == nil {
+		err = p.RequireStatementEnd(tokenSemicolon)
+	}
+	if p.syntaxError != nil {
+		return nil, p.syntaxError
+	}
+	if err != nil {
+		return nil, err
+	}
+	engine.recordStatementSpans(p, analysis, parsed, statement)
+	analysis.Warnings = p.sortedWarnings()
+	if len(*p.indexHints) > 0 && analysis.Detail == nil {
+		analysis.Detail = &queryDetail{indexHints: slices.Clone(*p.indexHints)}
+	}
+	if analysis.ConflictAction == ast.ConflictActionUnrecorded {
+		analysis.ConflictAction = ast.ConflictActionNone
+	}
+	return analysis, nil
+}
+
 // newStatementParser returns a parser over a statement's tokens, configured with the
 // dialect's limits, type resolver and function catalogue. Its walk, and the walks of the
 // parsers it starts for nested statements, share the interrupt, so the whole statement
@@ -722,6 +747,26 @@ type ddlHandler func(*parser, *Dialect) (*ast.SchemaChange, error)
 
 // queryAnalyser is a function that analyses a DML statement.
 type queryAnalyser func(*parser) (*ast.RawQueryAnalysis, error)
+
+// analyseCreateTableQuery analyses the query of a CREATE TABLE ... AS statement, so the
+// parameters it binds are typed as a SELECT's are.
+//
+// The statement returns no rows and writes the table it creates, so the analysis has no
+// output columns and is not read-only.
+//
+// Takes p (*parser) which is positioned at the query.
+//
+// Returns *ast.RawQueryAnalysis which describes the query's parameters and reads.
+// Returns error when the query fails to parse.
+func analyseCreateTableQuery(p *parser) (*ast.RawQueryAnalysis, error) {
+	analysis, err := p.analyseSelect()
+	if analysis != nil {
+		analysis.OutputColumns = nil
+		analysis.ReadOnly = false
+		p.spans.Discard()
+	}
+	return analysis, err
+}
 
 // unanalysedStatement returns an empty analysis for runnable SQLite statements that need
 // no query analysis. It rejects unknown statement-opening words and parameters the

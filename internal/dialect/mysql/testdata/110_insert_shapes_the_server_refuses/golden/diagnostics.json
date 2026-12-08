@@ -1,0 +1,101 @@
+[
+  {
+    "Code": "Q010",
+    "Column": 25,
+    "EndColumn": 26,
+    "EndLine": 2,
+    "Filename": "inserts.sql",
+    "Line": 2,
+    "Message": "failed to analyse query \"DoubledComma\": syntax error near \",\": expected a value before ,",
+    "Origin": "query",
+    "Severity": "error"
+  },
+  {
+    "Code": "Q010",
+    "Column": 22,
+    "EndColumn": 23,
+    "EndLine": 5,
+    "Filename": "inserts.sql",
+    "Line": 5,
+    "Message": "failed to analyse query \"ShortRow\": syntax error near \"(\": the VALUES row holds 1 values for 2 columns",
+    "Origin": "query",
+    "Severity": "error"
+  },
+  {
+    "Code": "Q010",
+    "Column": 18,
+    "EndColumn": 24,
+    "EndLine": 8,
+    "Filename": "inserts.sql",
+    "Line": 8,
+    "Message": "failed to analyse query \"QueryForAnEmptyList\": syntax error near \"SELECT\": the query gives 1 columns for the 2 columns of table c",
+    "Origin": "query",
+    "Severity": "error"
+  },
+  {
+    "Code": "Q010",
+    "Column": 15,
+    "EndColumn": 17,
+    "EndLine": 11,
+    "Filename": "inserts.sql",
+    "Line": 11,
+    "Message": "failed to analyse query \"TargetAlias\": syntax error near \"AS\": an INSERT takes no alias for the table it writes",
+    "Origin": "query",
+    "Severity": "error"
+  },
+  {
+    "Code": "Q010",
+    "Column": 54,
+    "EndColumn": 54,
+    "EndLine": 14,
+    "Filename": "inserts.sql",
+    "Line": 14,
+    "Message": "failed to analyse query \"UpdateWithoutAssignments\": syntax error at end of input: expected an assignment, column = value",
+    "Origin": "query",
+    "Severity": "error"
+  },
+  {
+    "Code": "Q010",
+    "Column": 78,
+    "EndColumn": 85,
+    "EndLine": 17,
+    "Filename": "inserts.sql",
+    "Line": 17,
+    "Message": "failed to analyse query \"UpdateWithATrailingWord\": syntax error near \"garbage\": unexpected garbage after the assigned value",
+    "Origin": "query",
+    "Severity": "error"
+  },
+  {
+    "Code": "Q010",
+    "Column": 23,
+    "EndColumn": 25,
+    "EndLine": 20,
+    "Filename": "inserts.sql",
+    "Line": 20,
+    "Message": "failed to analyse query \"RowAliasAfterATableQuery\": syntax error near \"AS\": a row alias follows only VALUES or SET rows, not the rows a query gives",
+    "Origin": "query",
+    "Severity": "error"
+  },
+  {
+    "Code": "Q010",
+    "Column": 23,
+    "EndColumn": 26,
+    "EndLine": 23,
+    "Filename": "inserts.sql",
+    "Line": 23,
+    "Message": "failed to analyse query \"SetAfterAColumnList\": syntax error near \"SET\": INSERT ... SET names its columns in its assignments and takes no column list",
+    "Origin": "query",
+    "Severity": "error"
+  },
+  {
+    "Code": "Q010",
+    "Column": 77,
+    "EndColumn": 77,
+    "EndLine": 26,
+    "Filename": "inserts.sql",
+    "Line": 26,
+    "Message": "failed to analyse query \"AsWithoutAnAlias\": syntax error at end of input: expected an alias after AS",
+    "Origin": "query",
+    "Severity": "error"
+  }
+]

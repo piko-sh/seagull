@@ -58,7 +58,7 @@ func CheckKeywordAliasParity(t *testing.T, suite FuzzSuite) {
 	statements := make([]parityStatement, 0, len(keywordForms)*strings.Count(parityKeywords, "\n"))
 	for word := range strings.FieldsSeq(parityKeywords) {
 		for _, form := range keywordForms {
-			statements = append(statements, parityStatement{Label: form.label + " " + word, SQL: fmt.Sprintf(form.format, word)})
+			statements = append(statements, parityStatement{Label: form.label + " " + word, SQL: fmt.Sprintf(form.format, word), Command: ""})
 		}
 	}
 	migrations := fstest.MapFS{"migrations/0001_empty.up.sql": {Data: []byte("-- The keyword sweep reads no table.\n")}}

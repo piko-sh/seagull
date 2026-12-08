@@ -450,7 +450,7 @@ func (p *parser) parseGroupByList() []ast.ColumnReference {
 			p.recordSyntaxError(dialectkit.NewParseError(p.tokenAt(start), "expected a single expression for each GROUP BY key; "+
 				"this engine has no WITH ROLLUP, ROLLUP, CUBE or GROUPING SETS grouping"))
 		}
-		p.clauseExpressions.Record(ast.ClauseGroupBy, p.reparse(start, p.Position, false, true), p.suppressClauses)
+		p.clauseExpressions.Record(ast.ClauseGroupBy, p.reparse(start, p.Position, false, true), false)
 
 		if p.Current().Kind != tokenComma {
 			break
@@ -715,25 +715,25 @@ func (p *parser) retagLimitOffsetParameters(referenceCountBefore int, context sq
 // parseInsertValues dispatches on the INSERT payload, one of a VALUES row list, DEFAULT
 // VALUES, a SELECT/WITH query source, or an opaque source.
 //
-// Takes tableName (string) which scopes column lookups in the VALUES clause.
-// Takes columnNames ([]string) which lists the target columns for parameter binding.
+// Takes rows (insertRows) which is the table the INSERT writes, the columns it lists and
+// the number of values each row holds.
 //
 // Returns *ast.RawQueryAnalysis which is the analysed SELECT body of an INSERT ... SELECT
 // (nil for VALUES/DEFAULT VALUES/opaque sources). The body is analysed so its FROM/JOIN
 // relations and parameters resolve against the body's own scope, and analyseSelect stops
 // at a trailing ON CONFLICT (keywordON is a WHERE terminator) or RETURNING.
 // Returns error when the SELECT body fails to parse.
-func (p *parser) parseInsertValues(tableName string, columnNames []string) (*ast.RawQueryAnalysis, error) {
+func (p *parser) parseInsertValues(rows insertRows) (*ast.RawQueryAnalysis, error) {
 	switch {
 	case p.MatchKeyword(keywordVALUES):
-		p.parseValuesClause(tableName, columnNames)
-	case p.MatchKeyword("DEFAULT"):
-		p.MatchKeyword(keywordVALUES)
+		if err := p.parseValuesClause(rows); err != nil {
+			p.recordSyntaxError(err)
+			return nil, err
+		}
+	case p.IsKeyword("DEFAULT"):
+		return nil, p.parseDefaultValues(rows)
 	case p.IsKeyword(keywordSELECT) || p.IsKeyword(keywordWITH):
-
-		p.insertTargetTable = tableName
-		p.insertTargetColumns = columnNames
-		return p.analyseSelect()
+		return p.parseInsertQuery(rows)
 	default:
 		rowsError := dialectkit.NewParseError(p.Current(), "expected VALUES, SELECT or DEFAULT VALUES")
 		p.recordSyntaxError(rowsError)
@@ -745,22 +745,29 @@ func (p *parser) parseInsertValues(tableName string, columnNames []string) (*ast
 // parseValuesClause parses a `VALUES (...), (...)` row list and associates each parameter
 // with its target column.
 //
-// Takes tableName (string) which is the target table name used as the column reference
-// alias.
-// Takes columnNames ([]string) which are the target column names in positional order.
-func (p *parser) parseValuesClause(tableName string, columnNames []string) {
-	for p.Current().Kind == tokenLeftParen {
+// Takes rows (insertRows) which is the table the INSERT writes, the columns it lists in
+// positional order and the number of values each row holds.
+//
+// Returns error when no row follows VALUES or a comma, or a row is left open, which
+// SQLite refuses as incomplete input.
+func (p *parser) parseValuesClause(rows insertRows) error {
+	for {
+		if p.Current().Kind != tokenLeftParen {
+			return dialectkit.NewParseError(p.Current(), "expected a parenthesised row of values")
+		}
 		open := p.Position
 		p.Advance()
-		p.parseOneValueRow(tableName, columnNames)
+		p.parseOneValueRow(rows.tableName, rows.columnNames)
 
-		if p.Current().Kind == tokenRightParen {
-			p.recordValuesRow(open, p.Position)
-			p.Advance()
+		if p.Current().Kind != tokenRightParen {
+			return dialectkit.NewParseError(p.Tokens[open], messageUnmatchedParenthesis)
 		}
+		p.checkValuesRow(open, p.Position, rows)
+		p.recordValuesRow(open, p.Position)
+		p.Advance()
 
 		if p.Current().Kind != tokenComma {
-			break
+			return nil
 		}
 		p.Advance()
 	}
@@ -874,6 +881,7 @@ func (p *parser) parseSetClause(tableName string) {
 			p.parseColumnAssignment(tableName)
 		}
 		p.recordAssignment(assignmentStart, p.Position)
+		p.checkAssignment(assignmentStart, p.Position)
 
 		if p.Current().Kind != tokenComma {
 			break
@@ -1094,18 +1102,19 @@ func (p *parser) registerSetExpressionParameter(
 // skipOnConflict consumes an ON CONFLICT clause after its ON, including the optional
 // conflict target and the DO NOTHING or DO UPDATE SET action.
 //
-// Takes tableName (string) which is the target table name used when recursing into the DO
-// UPDATE SET clause.
+// Takes target (ast.TableReference) which is the table the INSERT writes, whose columns
+// the conflict target and the DO UPDATE SET clause name.
 //
 // Returns ast.ConflictAction which is the clause's action, DO NOTHING or DO UPDATE.
 // Returns error when CONFLICT, DO, the action or the SET of DO UPDATE is missing, or the
 // conflict target's parentheses are unmatched.
-func (p *parser) skipOnConflict(tableName string) (ast.ConflictAction, error) {
+func (p *parser) skipOnConflict(target ast.TableReference) (ast.ConflictAction, error) {
 	if _, err := p.ExpectKeyword(keywordCONFLICT); err != nil {
 		return ast.ConflictActionUnrecorded, err
 	}
 
 	if p.Current().Kind == tokenLeftParen {
+		p.warnUnknownConflictTargets(target)
 		if err := p.skipParenthesised(); err != nil {
 			return ast.ConflictActionUnrecorded, err
 		}
@@ -1125,11 +1134,9 @@ func (p *parser) skipOnConflict(tableName string) (ast.ConflictAction, error) {
 	if _, err := p.ExpectKeyword(keywordSET); err != nil {
 		return ast.ConflictActionUnrecorded, err
 	}
-	p.parseSetClause(tableName)
+	p.parseSetClause(target.Name)
 	if p.MatchKeyword(keywordWHERE) {
-		start := p.Position
-		p.parseWhereExpression()
-		p.conditionExpressions(start, p.Position)
+		p.parseCondition(ast.ClauseWhere)
 	}
 	return ast.ConflictActionDoUpdate, nil
 }

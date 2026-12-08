@@ -412,6 +412,10 @@ type parser struct {
 	// so a nested query's clauses are never recorded as the statement's.
 	spans *dialectkit.SpanRecorder
 
+	// valuesRows locates each parenthesised row of an INSERT's rows in the Values format,
+	// after VALUES or FORMAT Values, once they have been read.
+	valuesRows []rowBounds
+
 	// Cursor walks the statement's tokens, and its keyword matching never treats a delimited
 	// identifier as a keyword.
 	dialectkit.Cursor[tokenKind]
@@ -490,6 +494,7 @@ func newParser(tokens []token) *parser {
 		expressionDepth:         0,
 		aliasStart:              -1,
 		insertData:              -1,
+		valuesRows:              nil,
 		assignedPlaceholders:    make(map[int]ast.ColumnReference),
 		joinUseNulls:            false,
 		groupByUseNulls:         false,

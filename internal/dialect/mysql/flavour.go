@@ -29,6 +29,10 @@ type Flavour struct {
 	// VALUES (...) AS alias, so a statement using it is rejected.
 	InsertRowAliasUnavailable bool
 
+	// TableStatementUnavailable records that the engine lacks the TABLE name query, so a
+	// statement using it is rejected.
+	TableStatementUnavailable bool
+
 	// DeleteIndexHints records that the engine takes index hints after the table of a
 	// single-table DELETE, as MariaDB does.
 	DeleteIndexHints bool
@@ -79,6 +83,10 @@ type Flavour struct {
 
 	// NoDropCheck refuses the MySQL ALTER TABLE DROP CHECK clause.
 	NoDropCheck bool
+
+	// SubqueryValuesFunctionUnavailable refuses VALUES(column) inside a subquery of ON
+	// DUPLICATE KEY UPDATE, as MariaDB does.
+	SubqueryValuesFunctionUnavailable bool
 }
 
 // WithFlavour sets the underlying grammar and type rules of a derived dialect.

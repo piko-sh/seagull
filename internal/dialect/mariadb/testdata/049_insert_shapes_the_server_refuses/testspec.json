@@ -1,0 +1,13 @@
+{
+  "description": "MariaDB refuses an INSERT whose VALUES row misses a value or holds the wrong number of values (1064, 1136), a query narrower than the table it fills when no columns are listed (1136), an alias for the target table, ON DUPLICATE KEY UPDATE with no assignment or a word after one, and SET with no assignment. A row of defaults and VALUES(column) in ON DUPLICATE KEY UPDATE are taken.",
+  "expectedDiagnosticCount": 7,
+  "diagnostics": [
+    {"code": "Q010", "severity": "error", "filename": "inserts.sql", "onLine": 2, "messageContains": "value"},
+    {"code": "Q010", "severity": "error", "filename": "inserts.sql", "onLine": 5, "messageContains": "1 values for 2 columns"},
+    {"code": "Q010", "severity": "error", "filename": "inserts.sql", "onLine": 8, "messageContains": "1 columns for the 2 columns"},
+    {"code": "Q010", "severity": "error", "filename": "inserts.sql", "onLine": 11, "messageContains": "no alias for the table"},
+    {"code": "Q010", "severity": "error", "filename": "inserts.sql", "onLine": 14, "messageContains": "assignment"},
+    {"code": "Q010", "severity": "error", "filename": "inserts.sql", "onLine": 17, "messageContains": "garbage"},
+    {"code": "Q010", "severity": "error", "filename": "inserts.sql", "onLine": 20, "messageContains": "assignment"}
+  ]
+}

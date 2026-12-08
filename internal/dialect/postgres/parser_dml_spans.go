@@ -56,7 +56,7 @@ var valuesRowTokens = dialectkit.ListTokens[tokenKind]{
 // Takes closing (int) which is the index of its ")".
 func (p *parser) recordValuesRow(open, closing int) {
 	p.spans.AddValuesRow(dialectkit.ValuesRow(p.Tokens, open, closing, valuesRowTokens, p.spans))
-	p.clauseExpressions.Record(ast.ClauseInsertValue, p.reparse(open+1, closing, true, false), p.suppressClauses)
+	p.clauseExpressions.Record(ast.ClauseInsertValue, p.reparse(open+1, closing, true, false), false)
 }
 
 // parseCondition parses the condition of a WHERE, HAVING or join clause, as
@@ -68,7 +68,7 @@ func (p *parser) recordValuesRow(open, closing int) {
 func (p *parser) parseCondition(clause ast.Clause) int {
 	start := p.Position
 	if condition := p.parseWhereClause(); condition != nil {
-		p.clauseExpressions.Record(clause, []ast.Expression{condition}, p.suppressClauses)
+		p.clauseExpressions.Record(clause, []ast.Expression{condition}, false)
 	}
 	return start
 }
@@ -246,10 +246,10 @@ func (p *parser) recordSetValues(start, end int) {
 	}
 	opensList := p.Tokens[start].Kind == tokenLeftParen && p.Tokens[end-1].Kind == tokenRightParen && !p.opensQueryAt(start)
 	if opensList {
-		p.clauseExpressions.Record(ast.ClauseSetValue, p.reparse(start+1, end-1, true, true), p.suppressClauses)
+		p.clauseExpressions.Record(ast.ClauseSetValue, p.reparse(start+1, end-1, true, true), false)
 		return
 	}
-	p.clauseExpressions.Record(ast.ClauseSetValue, p.reparse(start, end, false, true), p.suppressClauses)
+	p.clauseExpressions.Record(ast.ClauseSetValue, p.reparse(start, end, false, true), false)
 }
 
 // recordStatementSpans fills the analysis of the top-level statement with its spans, its

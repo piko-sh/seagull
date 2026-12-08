@@ -1,0 +1,3 @@
+{
+  "description": "An ON CONFLICT target's columns resolve against the target table, through its alias when it has one, so a column the table lacks is reported as unknown; an expression element names no column."
+}

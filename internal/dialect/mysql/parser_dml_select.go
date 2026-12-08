@@ -276,6 +276,9 @@ func (p *parser) parseOneOutputColumn() (ast.RawOutputColumn, error) {
 	if err := p.requireSelectItem(); err != nil {
 		return ast.RawOutputColumn{}, err
 	}
+	if p.Current().Kind == tokenComma {
+		return ast.RawOutputColumn{}, p.syntaxErrorAt("expected a select item before ,")
+	}
 	expression := p.parseExpression()
 	column := ast.RawOutputColumn{}
 	p.expressionToOutputColumn(expression, &column)
@@ -698,9 +701,10 @@ func (p *parser) parseTableReference() (ast.TableReference, error) {
 
 	alias := ""
 	if p.MatchKeyword(keywordAS) {
-		if p.Current().Kind == tokenIdentifier {
-			alias = p.Advance().Value
+		if p.Current().Kind != tokenIdentifier {
+			return ast.TableReference{}, p.syntaxErrorAt(missingAliasMessage)
 		}
+		alias = p.Advance().Value
 	} else if p.Current().Kind == tokenIdentifier && !p.isJoinKeyword() && !p.isSelectTerminator() &&
 		!p.IsKeyword(keywordSET, keywordVALUES, keywordDEFAULT, keywordWHERE, "INNER", "LEFT", "RIGHT",
 			"CROSS", "NATURAL", keywordJOIN, keywordON, keywordUSING, keywordLATERAL,
@@ -801,9 +805,10 @@ func (p *parser) parseDerivedTable(joinKind ast.JoinKind) error {
 
 	alias := ""
 	if p.MatchKeyword(keywordAS) {
-		if p.Current().Kind == tokenIdentifier {
-			alias = p.Advance().Value
+		if p.Current().Kind != tokenIdentifier {
+			return p.syntaxErrorAt(missingAliasMessage)
 		}
+		alias = p.Advance().Value
 	} else if p.Current().Kind == tokenIdentifier && !p.isJoinKeyword() && !p.isSelectTerminator() {
 		alias = p.Advance().Value
 	}
@@ -1071,5 +1076,5 @@ func (p *parser) parseValuesFirstRow() []ast.RawOutputColumn {
 // Returns bool which is true for a word a query starts with.
 func startsQuery(current token) bool {
 	return current.IsKeyword(tokenIdentifier, keywordSELECT) || current.IsKeyword(tokenIdentifier, keywordWITH) ||
-		current.IsKeyword(tokenIdentifier, keywordVALUES)
+		current.IsKeyword(tokenIdentifier, keywordVALUES) || current.IsKeyword(tokenIdentifier, keywordTABLE)
 }

@@ -21,12 +21,16 @@ package duckdb
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	"seagull.sh/seagull/internal/dialect"
 	"seagull.sh/seagull/internal/dialect/ast"
 	"seagull.sh/seagull/internal/dialect/dialectkit"
 	"seagull.sh/seagull/internal/sqlmodel"
 )
+
+// createTableQueryWords lists the words that open the query of a CREATE TABLE ... AS.
+var createTableQueryWords = []string{keywordSELECT, keywordWITH, keywordVALUES, keywordTABLE, keywordFROM}
 
 // AnalyseQuery analyses a DuckDB DML statement and requires all tokens to be consumed.
 //
@@ -69,10 +73,10 @@ func (engine *Dialect) AnalyseQuery(
 		return nil, dialectkit.TokenBudgetExceeded(engine.settings.Limits.TokensPerStatement())
 	}
 
-	if int(parsed.kind) >= len(dmlAnalysers) || dmlAnalysers[parsed.kind] == nil {
+	analyser, queryStart := statementAnalyser(parsed)
+	if analyser == nil {
 		return analysePassThrough(parsed)
 	}
-	analyser := dmlAnalysers[parsed.kind]
 
 	if budgetErr := engine.settings.Limits.CheckWindow(len(parsed.tokens), parsed.overBudget, engine.settings.Limits.TokensPerStatement()); budgetErr != nil {
 		return nil, budgetErr
@@ -81,6 +85,7 @@ func (engine *Dialect) AnalyseQuery(
 	statementParser := engine.newStatementParser(dialectkit.WalkGuard(ctx, len(parsed.tokens)), parsed)
 	statementParser.catalogue = catalogue
 	statementParser.spans = dialectkit.NewSpanRecorder(statement.Location)
+	statementParser.Position = queryStart
 
 	analysis, err = analyser(statementParser)
 	if err == nil {
@@ -283,4 +288,64 @@ func withConflictActionRecorded(analysis *ast.RawQueryAnalysis) *ast.RawQueryAna
 		analysis.ConflictAction = ast.ConflictActionNone
 	}
 	return analysis
+}
+
+// analyseCreateTableQuery analyses the query of a CREATE TABLE ... AS statement, so the
+// parameters the query binds are typed as a SELECT's are.
+//
+// The statement returns no rows and writes the table it creates, so the analysis has no
+// output columns and is not read-only.
+//
+// Returns *ast.RawQueryAnalysis which describes the query's parameters and reads.
+// Returns error when the query fails to parse.
+func (p *parser) analyseCreateTableQuery() (*ast.RawQueryAnalysis, error) {
+	analysis, err := p.analyseSelect()
+	if err != nil {
+		return nil, err
+	}
+	analysis.OutputColumns = nil
+	analysis.ReadOnly = false
+	p.spans.Discard()
+	return analysis, nil
+}
+
+// statementAnalyser picks the analyser for a statement, which for CREATE TABLE ... AS is
+// the analyser of the query that fills the table.
+//
+// Takes parsed (*parsedStatement) which is the statement.
+//
+// Returns dmlAnalyser which analyses the statement, or nil when the statement has nothing
+// to analyse.
+// Returns int which indexes the token the walk starts at.
+func statementAnalyser(parsed *parsedStatement) (dmlAnalyser, int) {
+	if int(parsed.kind) < len(dmlAnalysers) && dmlAnalysers[parsed.kind] != nil {
+		return dmlAnalysers[parsed.kind], 0
+	}
+	if parsed.kind != statementKindCreateTable {
+		return nil, 0
+	}
+	queryStart := createTableQueryStart(parsed.tokens)
+	if queryStart == 0 {
+		return nil, 0
+	}
+	return (*parser).analyseCreateTableQuery, queryStart
+}
+
+// createTableQueryStart finds the query a CREATE TABLE ... AS statement fills its table
+// from.
+//
+// Takes tokens ([]token) which are the statement's tokens.
+//
+// Returns int which indexes the query's first token, or 0 when the table is not filled
+// from a query.
+func createTableQueryStart(tokens []token) int {
+	start := dialectkit.CreateTableQueryStart(tokens, tokenIdentifier, tokenLeftParen, tokenRightParen, false)
+	if start < 0 {
+		return 0
+	}
+	first := tokens[start]
+	if first.Kind == tokenLeftParen || slices.Contains(createTableQueryWords, first.Keyword(tokenIdentifier)) {
+		return start
+	}
+	return 0
 }

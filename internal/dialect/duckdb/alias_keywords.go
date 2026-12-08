@@ -68,3 +68,8 @@ const duckDBBareAliasRefusals = "ABORT ABSOLUTE ACCESS ACTION ADD ADMIN AFTER AG
 
 // duckDBAliasKeywords lists the keywords DuckDB refuses as an output column's alias.
 var duckDBAliasKeywords = dialectkit.NewAliasKeywords("", duckDBBareAliasRefusals)
+
+// duckDBReturningAliasKeywords lists the keywords DuckDB refuses as a RETURNING item's
+// bare alias, which are only those it reserves from a column's name, so RETURNING id SET
+// names the column SET.
+var duckDBReturningAliasKeywords = dialectkit.NewAliasKeywords("", duckDBReservedColumns)

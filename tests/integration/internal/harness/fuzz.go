@@ -133,6 +133,9 @@ func FuzzDatabase(f *testing.F, suite FuzzSuite, oracle FuzzOracle) {
 		if ok && oracleNeedsRows(oracle) && model.Query().Writes {
 			continue
 		}
+		if ok && oracle == OracleCount && !model.Counted() {
+			continue
+		}
 		f.Add(seed)
 	}
 	extra := fuzzmodels.Scenario.Seeds(suite.Engine)
@@ -173,6 +176,9 @@ func runFuzzDatabaseInput(t *testing.T, suite FuzzSuite, oracle FuzzOracle, data
 	}
 	if oracleNeedsRows(oracle) && model.Query().Writes {
 		t.Skip("oracle requires a row query")
+	}
+	if oracle == OracleCount && !model.Counted() {
+		t.Skip("Seagull writes no count for the query")
 	}
 	runFuzzDatabase(t, suite, oracle, model, metadata)
 }
@@ -270,9 +276,16 @@ func fuzzRenderTemplate(t *testing.T, suite FuzzSuite, query *emit.AnalysedQuery
 	return rendered
 }
 
-// renderSQL renders a template for the suite's database/sql connection. The oracles scan
-// the original columns directly, so native ClickHouse JSON values reach the driver even
-// when an emitter would wrap them for a Go destination.
+// renderSQL renders a template for the suite's database/sql connection.
+//
+// The oracles scan the original columns directly, so native ClickHouse JSON values reach
+// the driver even when an emitter would wrap them for a Go destination.
+//
+// Takes query (*emit.AnalysedQuery) which owns the template.
+// Takes template (emit.SQLTemplate) which is the query or count template.
+//
+// Returns emit_kit.Rendered which holds the SQL and its argument identities.
+// Returns error when the template cannot be rendered.
 func (suite FuzzSuite) renderSQL(query *emit.AnalysedQuery, template emit.SQLTemplate) (emit_kit.Rendered, error) {
 	info := suite.Dialect().Info()
 	return emit_kit.Render(template, &emit_kit.Renderer{
@@ -301,8 +314,9 @@ func fuzzEquivalent(ctx context.Context, t *testing.T, database *sql.DB, suite F
 		wantResult := fuzzExec(ctx, t, other, reference, nil)
 		gotResult := fuzzExec(ctx, t, database, sqlText, arguments)
 		checkFuzzAffectedRows(t, suite.Engine, wantResult, gotResult)
-		want = fuzzRows(ctx, t, other, fuzzItemsSnapshot, nil)
-		got = fuzzRows(ctx, t, database, fuzzItemsSnapshot, nil)
+		snapshot := cmp.Or(model.Query().Snapshot, fuzzItemsSnapshot)
+		want = fuzzRows(ctx, t, other, snapshot, nil)
+		got = fuzzRows(ctx, t, database, snapshot, nil)
 	} else {
 		want = fuzzRows(ctx, t, database, reference, nil)
 		got = fuzzRows(ctx, t, database, sqlText, arguments)

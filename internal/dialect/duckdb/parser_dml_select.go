@@ -319,11 +319,15 @@ func (p *parser) parseOutputColumns(selectList bool) ([]ast.RawOutputColumn, err
 	}
 	var columns []ast.RawOutputColumn
 
+	aliasKeywords := p.aliasKeywords
+	if !selectList {
+		aliasKeywords = duckDBReturningAliasKeywords
+	}
 	var items []ast.ItemSpan
 	for {
 		first := p.Position
 		p.aliasStart = -1
-		column, err := p.parseOneOutputColumn()
+		column, err := p.parseOneOutputColumn(aliasKeywords)
 		if err != nil {
 			return nil, err
 		}
@@ -356,9 +360,12 @@ func (p *parser) parseOutputColumns(selectList bool) ([]ast.RawOutputColumn, err
 // parseOneOutputColumn parses a single projection list entry, handling star, qualified
 // star, expression, and alias forms.
 //
+// Takes aliasKeywords (dialectkit.AliasKeywords) which lists the keywords the list
+// refuses as an alias.
+//
 // Returns ast.RawOutputColumn which describes the parsed entry.
 // Returns error when parsing the optional alias fails.
-func (p *parser) parseOneOutputColumn() (ast.RawOutputColumn, error) {
+func (p *parser) parseOneOutputColumn(aliasKeywords dialectkit.AliasKeywords) (ast.RawOutputColumn, error) {
 	if p.Current().Kind == tokenStar {
 		p.Advance()
 		return ast.RawOutputColumn{IsStar: true, Expression: nil, Name: "", TableAlias: "", ColumnName: ""}, p.rejectStarModifier()
@@ -381,7 +388,7 @@ func (p *parser) parseOneOutputColumn() (ast.RawOutputColumn, error) {
 	column := ast.RawOutputColumn{}
 	p.expressionToOutputColumn(expression, &column)
 
-	if err := p.parseOutputColumnAlias(&column); err != nil {
+	if err := p.parseOutputColumnAlias(&column, aliasKeywords); err != nil {
 		return ast.RawOutputColumn{}, err
 	}
 
@@ -406,12 +413,14 @@ func (p *parser) rejectStarModifier() error {
 //
 // Takes column (*ast.RawOutputColumn) which is the column record to update with the
 // alias.
+// Takes aliasKeywords (dialectkit.AliasKeywords) which lists the keywords refused as the
+// alias.
 //
 // Returns error when parsing an AS alias identifier fails.
-func (p *parser) parseOutputColumnAlias(column *ast.RawOutputColumn) error {
+func (p *parser) parseOutputColumnAlias(column *ast.RawOutputColumn, aliasKeywords dialectkit.AliasKeywords) error {
 	p.aliasStart = p.Position
 	if p.MatchKeyword(keywordAS) {
-		if word := p.Current().Keyword(tokenIdentifier); p.aliasKeywords.RefusesAfterAs(word) {
+		if word := p.Current().Keyword(tokenIdentifier); aliasKeywords.RefusesAfterAs(word) {
 			return dialectkit.NewParseError(p.Current(), dialectkit.RefusalMessage(word))
 		}
 		alias, aliasErr := p.parseIdentifierOrKeyword()
@@ -422,7 +431,7 @@ func (p *parser) parseOutputColumnAlias(column *ast.RawOutputColumn) error {
 		return nil
 	}
 	if p.Current().Kind == tokenIdentifier && !p.isSelectTerminator() {
-		if word := p.Current().Keyword(tokenIdentifier); p.aliasKeywords.RefusesBare(word) {
+		if word := p.Current().Keyword(tokenIdentifier); aliasKeywords.RefusesBare(word) {
 			return dialectkit.NewParseError(p.Current(), dialectkit.RefusalMessage(word))
 		}
 		column.Name = p.Advance().Value
@@ -1039,10 +1048,20 @@ func (p *parser) skipSampleSpecification() {
 //
 // Returns bool which is true when the parenthesis opens a subquery.
 func (p *parser) isSubqueryStart() bool {
-	if p.Current().Kind != tokenLeftParen {
+	return p.subqueryOpensAt(p.Position)
+}
+
+// subqueryOpensAt reports whether the token at position is a "(" that opens a subquery,
+// directly or through further parentheses.
+//
+// Takes position (int) which is the index of the token to test.
+//
+// Returns bool which is true when a subquery opens there.
+func (p *parser) subqueryOpensAt(position int) bool {
+	if position >= len(p.Tokens) || p.Tokens[position].Kind != tokenLeftParen {
 		return false
 	}
-	index := p.Position
+	index := position
 	for index < len(p.Tokens) && p.Tokens[index].Kind == tokenLeftParen {
 		index++
 	}
@@ -1050,10 +1069,10 @@ func (p *parser) isSubqueryStart() bool {
 		return false
 	}
 	switch p.Tokens[index].Keyword(tokenIdentifier) {
-	case keywordSELECT, keywordWITH, keywordVALUES, keywordPIVOT, keywordUNPIVOT, keywordPIVOTWIDER, keywordPIVOTLONGER:
+	case keywordSELECT, keywordWITH, keywordVALUES, keywordTABLE, keywordPIVOT, keywordUNPIVOT, keywordPIVOTWIDER, keywordPIVOTLONGER:
 		return true
 	case keywordFROM:
-		return index == p.Position+1
+		return index == position+1
 	default:
 		return false
 	}

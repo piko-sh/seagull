@@ -393,10 +393,6 @@ type parser struct {
 	// VARIADIC keyword.
 	lastArgumentWasVariadic bool
 
-	// suppressClauses stops clause expressions being recorded, inside a clause whose names
-	// the analyser must not check, such as an ON CONFLICT action naming the EXCLUDED row.
-	suppressClauses bool
-
 	// skipSubqueries leaves the subqueries an expression holds unanalysed, in a parser that
 	// only records the names of a clause another scan has analysed already.
 	skipSubqueries bool
@@ -550,7 +546,6 @@ func parserForTokens(tokens []token, config *statementConfig, state *statementSt
 		expressionDepth:            0,
 		hasDataModifyingCTE:        false,
 		lastArgumentWasVariadic:    false,
-		suppressClauses:            false,
 		skipSubqueries:             false,
 		distinctOnKeys:             nil,
 		callTarget:                 false,

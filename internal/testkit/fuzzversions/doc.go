@@ -78,6 +78,9 @@ const (
 	// CLIMigrate identifies saved CLI migrate inputs.
 	CLIMigrate = 21
 
+	// Acceptance identifies saved statement acceptance inputs.
+	Acceptance = 22
+
 	// Rejection identifies saved rejection inputs.
 	Rejection = 128
 

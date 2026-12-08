@@ -1,0 +1,33 @@
+[
+  {
+    "Command": "exec",
+    "Filename": "items.sql",
+    "InsertTarget": {
+      "Name": "items_archive"
+    },
+    "Line": 1,
+    "Name": "ArchiveDearItems",
+    "Parameters": [
+      {
+        "Context": "comparison",
+        "Kind": "none",
+        "Name": "min_price",
+        "Number": 1,
+        "Origin": {
+          "Column": "price",
+          "Table": {
+            "Name": "items",
+            "Schema": "default"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "Int32",
+          "Width": 32
+        }
+      }
+    ],
+    "SQL": "-- sgl.query(ArchiveDearItems, exec)\nINSERT INTO items_archive SETTINGS async_insert = 1 SELECT id, label, price FROM items WHERE price \u003e {min_price:Int32};",
+    "Template": "INSERT INTO items_archive SETTINGS async_insert = 1 SELECT id, label, price FROM items WHERE price \u003e ⟨p0 Int32⟩;⟨arguments p0⟩"
+  }
+]
