@@ -1,0 +1,3 @@
+{
+  "description": "Subqueries in ON DUPLICATE KEY UPDATE read the inserted row through its row alias, under the names a column list gives it, without a diagnostic; a name the alias does not give is still unknown."
+}

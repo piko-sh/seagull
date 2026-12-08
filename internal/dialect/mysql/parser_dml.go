@@ -562,13 +562,17 @@ func (p *parser) analyseInsert() (*ast.RawQueryAnalysis, error) {
 		return nil, err
 	}
 
-	if err := p.parseInsertRowAlias(); err != nil {
+	rowAlias, rowAliasColumns, err := p.parseInsertRowAlias()
+	if err != nil {
 		return nil, err
 	}
 
 	updating, err := p.parseOnDuplicateKeyUpdateIfPresent(tableName)
 	if err != nil {
 		return nil, err
+	}
+	if updating && rowAlias != "" {
+		analysis.ConflictRow, analysis.ConflictRowColumns = ast.TableReference{Schema: schema, Name: tableName, Alias: rowAlias}, rowAliasColumns
 	}
 
 	if err := p.parseReturningIfPresent(analysis); err != nil {
@@ -655,26 +659,31 @@ func (p *parser) skipStatementModifiers(modifiers ...string) bool {
 // row by. A dialect without the row alias rejects it with a syntax error rather than
 // generating SQL the server refuses.
 //
-// Returns error when the alias is unavailable or malformed.
-func (p *parser) parseInsertRowAlias() error {
+// Returns string which is the alias, or empty when there is none.
+// Returns []string which renames the row's columns, or nil when the alias lists none.
+// Returns error when the alias is malformed or the dialect has none.
+func (p *parser) parseInsertRowAlias() (string, []string, error) {
 	if !p.IsKeyword(keywordAS) {
-		return nil
+		return "", nil, nil
 	}
 	if p.InsertRowAliasUnavailable {
-		return p.syntaxErrorAt("a row alias after the inserted values is not available in this dialect; " +
+		return "", nil, p.syntaxErrorAt("a row alias after the inserted values is not available in this dialect; " +
 			"refer to the inserted values with VALUES(column) in ON DUPLICATE KEY UPDATE")
 	}
 	p.Advance()
-	if _, err := p.parseIdentifierOrKeyword(); err != nil {
+	alias, err := p.parseIdentifierOrKeyword()
+	if err != nil {
 		p.recordSyntaxError(err)
-		return err
+		return "", nil, err
 	}
-	if p.Current().Kind == tokenLeftParen {
-		if _, err := p.parseColumnList(); err != nil {
-			return err
-		}
+	if p.Current().Kind != tokenLeftParen {
+		return alias, nil, nil
 	}
-	return nil
+	columns, err := p.parseColumnList()
+	if err != nil {
+		return "", nil, err
+	}
+	return alias, columns, nil
 }
 
 // parseOptionalAlias consumes an optional AS-prefixed alias identifier.
@@ -700,12 +709,14 @@ func (p *parser) skipPartitionClause() error {
 	return p.skipParenthesisedIfPresent()
 }
 
-// parseInsertColumnList parses the optional INSERT column-name list.
+// parseInsertColumnList parses the optional INSERT column-name list. A parenthesis that
+// opens a query, as in INSERT INTO t (SELECT ...), is the INSERT's rows, not a column
+// list.
 //
 // Returns []string which is the list of column names, or nil when absent.
 // Returns error when the list is malformed.
 func (p *parser) parseInsertColumnList() ([]string, error) {
-	if p.Current().Kind == tokenLeftParen && !p.IsKeyword(keywordSELECT) && !p.IsKeyword(keywordVALUES) {
+	if p.Current().Kind == tokenLeftParen && !p.isSubqueryStart() {
 		return p.parseColumnList()
 	}
 	return nil, nil

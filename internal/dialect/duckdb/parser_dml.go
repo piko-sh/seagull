@@ -547,6 +547,7 @@ func (p *parser) analyseInsert() (*ast.RawQueryAnalysis, error) {
 	}
 
 	if p.MatchKeyword(keywordON) {
+		analysis.ConflictRow = analysis.InsertTarget.ExcludedRow()
 		p.suppressClauses = true
 		action, conflictErr := p.parseOnConflict(tableName)
 		p.suppressClauses = false
@@ -632,12 +633,14 @@ func (p *parser) parseOptionalAlias() string {
 	return ""
 }
 
-// parseInsertColumnList parses an optional (col1, col2, ...) column list.
+// parseInsertColumnList parses an optional (col1, col2, ...) column list. A parenthesis
+// that opens a query, as in INSERT INTO t (SELECT ...), is the INSERT's rows, not a column
+// list.
 //
 // Returns []string which is the parsed column name list, or nil when no list is present.
 // Returns error when parsing the column list fails.
 func (p *parser) parseInsertColumnList() ([]string, error) {
-	if p.Current().Kind == tokenLeftParen && !p.IsKeyword(keywordSELECT) && !p.IsKeyword(keywordVALUES) {
+	if p.Current().Kind == tokenLeftParen && !p.isSubqueryStart() {
 		return p.parseColumnList()
 	}
 	return nil, nil
@@ -666,8 +669,7 @@ func (p *parser) parseInsertValues(tableName string, columnNames []string) (*ast
 		p.parseValuesClause(tableName, columnNames)
 	case p.MatchKeyword(keywordDEFAULT):
 		p.MatchKeyword(keywordVALUES)
-	case p.IsKeyword(keywordSELECT) || p.IsKeyword(keywordWITH):
-
+	case p.IsKeyword(keywordSELECT) || p.IsKeyword(keywordWITH) || p.isSubqueryStart():
 		p.insertProjectionTable = tableName
 		p.insertProjectionColumns = columnNames
 		p.insertProjectionIndex = 0

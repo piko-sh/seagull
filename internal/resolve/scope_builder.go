@@ -414,7 +414,25 @@ func (b *ScopeBuilder) buildScopeChain(
 
 	diagnostics = append(diagnostics, b.resolveJoinClauses(raw.JoinClauses, scope)...)
 
+	b.addConflictRow(raw, scope)
+
 	return diagnostics
+}
+
+// addConflictRow registers the row an upsert proposed, so the subqueries of its conflict
+// action can read EXCLUDED, or the dialect's row alias, like any correlated relation.
+//
+// Takes raw (*ast.RawQueryAnalysis) which is the INSERT's analysis.
+// Takes scope (*ScopeChain) which is the INSERT's scope.
+func (b *ScopeBuilder) addConflictRow(raw *ast.RawQueryAnalysis, scope *ScopeChain) {
+	if raw.ConflictRow.Alias == "" {
+		return
+	}
+	catalogueTable, err := b.resolveTableReference(raw.ConflictRow)
+	if err != nil {
+		return
+	}
+	scope.AddConflictRow(raw.ConflictRow, catalogueTable, raw.ConflictRowColumns, raw.InsertColumns)
 }
 
 // resolveJoinClauses adds each join clause to the scope chain, resolving CTE references

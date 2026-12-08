@@ -735,36 +735,11 @@ func (p *parser) parseInsertValues(tableName string, columnNames []string) (*ast
 		p.insertTargetColumns = columnNames
 		return p.analyseSelect()
 	default:
-		p.parseInsertSource()
+		rowsError := dialectkit.NewParseError(p.Current(), "expected VALUES, SELECT or DEFAULT VALUES")
+		p.recordSyntaxError(rowsError)
+		return nil, rowsError
 	}
 	return nil, nil
-}
-
-// parseInsertSource walks the token stream of an INSERT source, registering any parameter
-// bindings and tracking parenthesis depth.
-func (p *parser) parseInsertSource() {
-	depth := 0
-	for !p.AtEnd() {
-		current := p.Current()
-		if isInsertSourceTerminator(current, depth) {
-			break
-		}
-
-		switch current.Kind {
-		case tokenLeftParen:
-			depth++
-		case tokenRightParen:
-			depth--
-		default:
-		}
-
-		if isParameterToken(current.Kind) {
-			p.handleParameterInExpression()
-			continue
-		}
-
-		p.Advance()
-	}
 }
 
 // parseValuesClause parses a `VALUES (...), (...)` row list and associates each parameter
@@ -1280,24 +1255,6 @@ func endsLimitOffsetValue(next token) bool {
 	default:
 		return isLimitOffsetValueTerminator(next)
 	}
-}
-
-// isInsertSourceTerminator reports whether current ends the INSERT source scan at the
-// given parenthesis depth.
-//
-// Takes current (token) which is the current token.
-// Takes depth (int) which is the current parenthesis depth.
-//
-// Returns bool which is true at depth zero for `)`, ON, or RETURNING.
-func isInsertSourceTerminator(current token, depth int) bool {
-	if current.Kind == tokenRightParen && depth == 0 {
-		return true
-	}
-	if depth == 0 && current.Kind == tokenIdentifier {
-		upper := current.Keyword(tokenIdentifier)
-		return upper == keywordON || upper == keywordRETURNING
-	}
-	return false
 }
 
 // columnReferenceForIndex resolves the target column reference for a positional VALUES

@@ -1,0 +1,3 @@
+{
+  "description": "Subqueries in an upsert conflict action read the proposed row through EXCLUDED, as a correlated relation, without a diagnostic; a column the target table lacks is still unknown, and EXCLUDED is unknown outside a conflict action."
+}

@@ -333,12 +333,10 @@ func (p *parser) analyseInsert() (*ast.RawQueryAnalysis, error) {
 	if err != nil {
 		return nil, err
 	}
-	p.MatchKeyword("INTO")
-
-	targetStart := p.Position
-	tableName, alias := p.parseTableReference()
-	analysis.FromTables = []ast.TableReference{{Name: tableName, Alias: alias, Schema: ""}}
-	analysis.InsertTarget = ast.TableReference{Schema: p.writtenSchema(targetStart), Name: tableName, Alias: alias}
+	tableName, err := p.parseInsertTarget(analysis)
+	if err != nil {
+		return nil, err
+	}
 
 	var columnNames []string
 	if p.Current().Kind == tokenLeftParen {
@@ -361,7 +359,7 @@ func (p *parser) analyseInsert() (*ast.RawQueryAnalysis, error) {
 	analysis.InsertSelect = insertSelect
 	analysis.ClauseExpressions = p.clauseExpressions.Take(mark)
 
-	upsert, err := p.skipConflictClauses(tableName)
+	upsert, err := p.skipConflictClauses(analysis, tableName)
 	if err != nil {
 		return nil, err
 	}
@@ -380,6 +378,27 @@ func (p *parser) analyseInsert() (*ast.RawQueryAnalysis, error) {
 	return analysis, nil
 }
 
+// parseInsertTarget parses INTO and the table an INSERT writes, recording it as the
+// statement's target and its only FROM relation.
+//
+// Takes analysis (*ast.RawQueryAnalysis) which receives the target.
+//
+// Returns string which is the target table's name.
+// Returns error when no table name follows INTO.
+func (p *parser) parseInsertTarget(analysis *ast.RawQueryAnalysis) (string, error) {
+	p.MatchKeyword("INTO")
+	if p.IsKeyword(keywordTABLE) {
+		tableError := dialectkit.NewParseError(p.Current(), "expected a table name")
+		p.recordSyntaxError(tableError)
+		return "", tableError
+	}
+	targetStart := p.Position
+	tableName, alias := p.parseTableReference()
+	analysis.FromTables = []ast.TableReference{{Name: tableName, Alias: alias, Schema: ""}}
+	analysis.InsertTarget = ast.TableReference{Schema: p.writtenSchema(targetStart), Name: tableName, Alias: alias}
+	return tableName, nil
+}
+
 // leaveNestedQueriesToInsertQuery drops from the statement the derived tables and
 // predicate subqueries an INSERT's query gathered, which that query's own analysis holds,
 // so a reference in them to the query's relations resolves through the query rather than
@@ -395,15 +414,18 @@ func (p *parser) leaveNestedQueriesToInsertQuery(derivedTables, predicateSubquer
 
 // skipConflictClauses consumes the ON CONFLICT clauses after an INSERT's rows, recording
 // none of their expressions, which name the excluded row, and gathers what they do with a
-// conflicting row.
+// conflicting row. A clause makes the excluded row the analysis's conflict row, which the
+// subqueries of its action may read.
 //
+// Takes analysis (*ast.RawQueryAnalysis) which is the INSERT's analysis.
 // Takes tableName (string) which is the table the INSERT writes.
 //
 // Returns upsertClauses which describes the clauses read.
 // Returns error when a clause is malformed.
-func (p *parser) skipConflictClauses(tableName string) (upsertClauses, error) {
+func (p *parser) skipConflictClauses(analysis *ast.RawQueryAnalysis, tableName string) (upsertClauses, error) {
 	var upsert upsertClauses
 	for p.MatchKeyword(keywordON) {
+		analysis.ConflictRow = analysis.InsertTarget.ExcludedRow()
 		p.suppressClauses = true
 		action, conflictError := p.skipOnConflict(tableName)
 		p.suppressClauses = false

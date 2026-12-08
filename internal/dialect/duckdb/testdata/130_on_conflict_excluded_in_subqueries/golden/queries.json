@@ -1,0 +1,159 @@
+[
+  {
+    "Command": "exec",
+    "Filename": "upsert_items.sql",
+    "InsertColumns": [
+      "id",
+      "name",
+      "code"
+    ],
+    "InsertTarget": {
+      "Name": "items"
+    },
+    "Line": 1,
+    "Name": "UpsertItem",
+    "Parameters": [
+      {
+        "Context": "assignment",
+        "Kind": "none",
+        "Name": "id",
+        "Number": 1,
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "items",
+            "Schema": "main"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int4",
+          "Width": 32
+        }
+      },
+      {
+        "Context": "assignment",
+        "Kind": "none",
+        "Name": "name",
+        "Number": 2,
+        "Origin": {
+          "Column": "name",
+          "Table": {
+            "Name": "items",
+            "Schema": "main"
+          }
+        },
+        "SQLType": {
+          "Category": "text",
+          "EngineName": "varchar"
+        }
+      },
+      {
+        "Context": "assignment",
+        "Kind": "none",
+        "Name": "code",
+        "Nullable": true,
+        "Number": 3,
+        "Origin": {
+          "Column": "code",
+          "Table": {
+            "Name": "items",
+            "Schema": "main"
+          }
+        },
+        "SQLType": {
+          "Category": "text",
+          "EngineName": "varchar"
+        }
+      }
+    ],
+    "SQL": "-- sgl.query(name: UpsertItem, command: exec)\nINSERT INTO items (id, name, code) VALUES ($1, $2, $3)\nON CONFLICT (id) DO UPDATE SET\n    code = CASE WHEN EXISTS (SELECT 1 FROM blocked AS b\n                             WHERE b.code = excluded.code AND b.item_id = items.id)\n                THEN items.code ELSE excluded.code END,\n    name = (SELECT excluded.name);",
+    "Template": "INSERT INTO items (id, name, code) VALUES ⟨values:(⟨p0⟩, ⟨p1⟩, ⟨p2⟩)⟩\\nON CONFLICT (id) DO UPDATE SET\\n    code = CASE WHEN EXISTS (SELECT 1 FROM blocked AS b\\n                             WHERE b.code = excluded.code AND b.item_id = items.id)\\n                THEN items.code ELSE excluded.code END,\\n    name = (SELECT excluded.name);⟨arguments p0 p1 p2⟩"
+  },
+  {
+    "Command": "exec",
+    "Filename": "upsert_items.sql",
+    "InsertColumns": [
+      "id",
+      "name",
+      "code"
+    ],
+    "InsertTarget": {
+      "Name": "items"
+    },
+    "Line": 9,
+    "Name": "UpsertMisspelt",
+    "Parameters": [
+      {
+        "Context": "assignment",
+        "Kind": "none",
+        "Name": "id",
+        "Number": 1,
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "items",
+            "Schema": "main"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int4",
+          "Width": 32
+        }
+      },
+      {
+        "Context": "assignment",
+        "Kind": "none",
+        "Name": "name",
+        "Number": 2,
+        "Origin": {
+          "Column": "name",
+          "Table": {
+            "Name": "items",
+            "Schema": "main"
+          }
+        },
+        "SQLType": {
+          "Category": "text",
+          "EngineName": "varchar"
+        }
+      },
+      {
+        "Context": "assignment",
+        "Kind": "none",
+        "Name": "code",
+        "Nullable": true,
+        "Number": 3,
+        "Origin": {
+          "Column": "code",
+          "Table": {
+            "Name": "items",
+            "Schema": "main"
+          }
+        },
+        "SQLType": {
+          "Category": "text",
+          "EngineName": "varchar"
+        }
+      }
+    ],
+    "SQL": "-- sgl.query(name: UpsertMisspelt, command: exec)\nINSERT INTO items (id, name, code) VALUES ($1, $2, $3)\nON CONFLICT (id) DO UPDATE SET\n    name = (SELECT b.code FROM blocked AS b WHERE b.code = excluded.nope);",
+    "Template": "INSERT INTO items (id, name, code) VALUES ⟨values:(⟨p0⟩, ⟨p1⟩, ⟨p2⟩)⟩\\nON CONFLICT (id) DO UPDATE SET\\n    name = (SELECT b.code FROM blocked AS b WHERE b.code = excluded.nope);⟨arguments p0 p1 p2⟩"
+  },
+  {
+    "Command": "exec",
+    "Filename": "upsert_items.sql",
+    "InsertColumns": [
+      "id",
+      "name"
+    ],
+    "InsertTarget": {
+      "Name": "items"
+    },
+    "Line": 14,
+    "Name": "InsertWithoutConflict",
+    "SQL": "-- sgl.query(name: InsertWithoutConflict, command: exec)\nINSERT INTO items (id, name)\nSELECT b.item_id, b.code FROM blocked AS b WHERE b.code = excluded.code;",
+    "Template": "INSERT INTO items (id, name)\\nSELECT b.item_id, b.code FROM blocked AS b WHERE b.code = excluded.code;"
+  }
+]

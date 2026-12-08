@@ -1,0 +1,212 @@
+[
+  {
+    "Command": "exec",
+    "Filename": "upsert_items.sql",
+    "InsertColumns": [
+      "id",
+      "name",
+      "code"
+    ],
+    "InsertTarget": {
+      "Name": "items"
+    },
+    "Line": 1,
+    "Name": "UpsertItem",
+    "Parameters": [
+      {
+        "Context": "assignment",
+        "Kind": "none",
+        "Name": "id",
+        "Number": 1,
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "items"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int",
+          "Width": 32
+        }
+      },
+      {
+        "Context": "assignment",
+        "Kind": "none",
+        "Name": "name",
+        "Number": 2,
+        "Origin": {
+          "Column": "name",
+          "Table": {
+            "Name": "items"
+          }
+        },
+        "SQLType": {
+          "Category": "text",
+          "EngineName": "varchar",
+          "Length": 100
+        }
+      },
+      {
+        "Context": "assignment",
+        "Kind": "none",
+        "Name": "code",
+        "Nullable": true,
+        "Number": 3,
+        "Origin": {
+          "Column": "code",
+          "Table": {
+            "Name": "items"
+          }
+        },
+        "SQLType": {
+          "Category": "text",
+          "EngineName": "varchar",
+          "Length": 100
+        }
+      }
+    ],
+    "SQL": "-- sgl.query(name: UpsertItem, command: exec)\nINSERT INTO items (id, name, code) VALUES (?, ?, ?) AS new\nON DUPLICATE KEY UPDATE\n    code = CASE WHEN EXISTS (SELECT 1 FROM blocked AS b\n                             WHERE b.code = new.code AND b.item_id = items.id)\n                THEN items.code ELSE new.code END,\n    name = (SELECT new.name);",
+    "Template": "INSERT INTO items (id, name, code) VALUES ⟨values:(⟨p0⟩, ⟨p1⟩, ⟨p2⟩)⟩ AS new\\nON DUPLICATE KEY UPDATE\\n    code = CASE WHEN EXISTS (SELECT 1 FROM blocked AS b\\n                             WHERE b.code = new.code AND b.item_id = items.id)\\n                THEN items.code ELSE new.code END,\\n    name = (SELECT new.name);⟨arguments p0 p1 p2⟩"
+  },
+  {
+    "Command": "exec",
+    "Filename": "upsert_items.sql",
+    "InsertColumns": [
+      "id",
+      "name",
+      "code"
+    ],
+    "InsertTarget": {
+      "Name": "items"
+    },
+    "Line": 9,
+    "Name": "UpsertRenamed",
+    "Parameters": [
+      {
+        "Context": "assignment",
+        "Kind": "none",
+        "Name": "id",
+        "Number": 1,
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "items"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int",
+          "Width": 32
+        }
+      },
+      {
+        "Context": "assignment",
+        "Kind": "none",
+        "Name": "name",
+        "Number": 2,
+        "Origin": {
+          "Column": "name",
+          "Table": {
+            "Name": "items"
+          }
+        },
+        "SQLType": {
+          "Category": "text",
+          "EngineName": "varchar",
+          "Length": 100
+        }
+      },
+      {
+        "Context": "assignment",
+        "Kind": "none",
+        "Name": "code",
+        "Nullable": true,
+        "Number": 3,
+        "Origin": {
+          "Column": "code",
+          "Table": {
+            "Name": "items"
+          }
+        },
+        "SQLType": {
+          "Category": "text",
+          "EngineName": "varchar",
+          "Length": 100
+        }
+      }
+    ],
+    "SQL": "-- sgl.query(name: UpsertRenamed, command: exec)\nINSERT INTO items (id, name, code) VALUES (?, ?, ?) AS new(i, n, c)\nON DUPLICATE KEY UPDATE\n    code = (SELECT b.code FROM blocked AS b WHERE b.code = new.c LIMIT 1);",
+    "Template": "INSERT INTO items (id, name, code) VALUES ⟨values:(⟨p0⟩, ⟨p1⟩, ⟨p2⟩)⟩ AS new(i, n, c)\\nON DUPLICATE KEY UPDATE\\n    code = (SELECT b.code FROM blocked AS b WHERE b.code = new.c LIMIT 1);⟨arguments p0 p1 p2⟩"
+  },
+  {
+    "Command": "exec",
+    "Filename": "upsert_items.sql",
+    "InsertColumns": [
+      "id",
+      "name",
+      "code"
+    ],
+    "InsertTarget": {
+      "Name": "items"
+    },
+    "Line": 14,
+    "Name": "UpsertRenamedOldName",
+    "Parameters": [
+      {
+        "Context": "assignment",
+        "Kind": "none",
+        "Name": "id",
+        "Number": 1,
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "items"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int",
+          "Width": 32
+        }
+      },
+      {
+        "Context": "assignment",
+        "Kind": "none",
+        "Name": "name",
+        "Number": 2,
+        "Origin": {
+          "Column": "name",
+          "Table": {
+            "Name": "items"
+          }
+        },
+        "SQLType": {
+          "Category": "text",
+          "EngineName": "varchar",
+          "Length": 100
+        }
+      },
+      {
+        "Context": "assignment",
+        "Kind": "none",
+        "Name": "code",
+        "Nullable": true,
+        "Number": 3,
+        "Origin": {
+          "Column": "code",
+          "Table": {
+            "Name": "items"
+          }
+        },
+        "SQLType": {
+          "Category": "text",
+          "EngineName": "varchar",
+          "Length": 100
+        }
+      }
+    ],
+    "SQL": "-- sgl.query(name: UpsertRenamedOldName, command: exec)\nINSERT INTO items (id, name, code) VALUES (?, ?, ?) AS new(i, n, c)\nON DUPLICATE KEY UPDATE\n    code = (SELECT b.code FROM blocked AS b WHERE b.code = new.code LIMIT 1);",
+    "Template": "INSERT INTO items (id, name, code) VALUES ⟨values:(⟨p0⟩, ⟨p1⟩, ⟨p2⟩)⟩ AS new(i, n, c)\\nON DUPLICATE KEY UPDATE\\n    code = (SELECT b.code FROM blocked AS b WHERE b.code = new.code LIMIT 1);⟨arguments p0 p1 p2⟩"
+  }
+]

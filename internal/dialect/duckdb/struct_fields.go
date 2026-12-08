@@ -105,6 +105,9 @@ func (r *structFieldResolver) resolveQuery(analysis *ast.RawQueryAnalysis, outer
 	for index := range analysis.RawTableValuedFunctions {
 		scope.relations[strings.ToLower(analysis.RawTableValuedFunctions[index].Alias)] = true
 	}
+	if analysis.ConflictRow.Alias != "" {
+		scope.relations[strings.ToLower(analysis.ConflictRow.Alias)] = true
+	}
 	r.resolveColumns(analysis.OutputColumns, scope)
 	r.resolveClauseExpressions(analysis.ClauseExpressions, scope)
 	for index := range analysis.CTEDefinitions {

@@ -571,6 +571,7 @@ func (p *parser) parseInsertConflictClause(analysis *ast.RawQueryAnalysis, openi
 	if !p.MatchKeyword(keywordON) {
 		return nil
 	}
+	analysis.ConflictRow = analysis.InsertTarget.ExcludedRow()
 	p.suppressClauses = true
 	conflictMark := len(p.clauseExpressions)
 	conflictAction, conflictErr := p.parseOnConflict(tableName)

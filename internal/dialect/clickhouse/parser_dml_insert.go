@@ -78,6 +78,9 @@ func (p *parser) analyseInsert() (*ast.RawQueryAnalysis, error) {
 // analyseInsertHeader consumes the "INSERT INTO [db.]table [(cols)]" prefix and returns
 // the initialised analysis with the target table and any column list populated.
 //
+// A parenthesis that opens a query, as in INSERT INTO t (SELECT ...), is the INSERT's
+// rows rather than a column list, so it is left for the body.
+//
 // Returns *ast.RawQueryAnalysis which is the analysis with the header populated.
 // Returns error when the prefix is malformed.
 func (p *parser) analyseInsertHeader() (*ast.RawQueryAnalysis, error) {
@@ -110,7 +113,7 @@ func (p *parser) analyseInsertHeader() (*ast.RawQueryAnalysis, error) {
 		Alias:  "",
 	}}
 
-	if p.Current().Kind == tokenLeftParen {
+	if p.Current().Kind == tokenLeftParen && !p.startsSubquery(1) {
 		columns, err := p.parseInsertColumnList()
 		if err != nil {
 			return nil, err
@@ -143,8 +146,8 @@ func (p *parser) analyseInsertBody(analysis *ast.RawQueryAnalysis) error {
 		p.insertData = p.Position
 		p.Advance()
 		p.consumeRemainder()
-	case p.IsKeyword("SELECT") || p.IsKeyword("WITH"):
-		nested, err := p.analyseSelect()
+	case p.IsKeyword("SELECT") || p.IsKeyword("WITH") || p.startsSubquery(1):
+		nested, err := p.analyseInsertQuery()
 		if err != nil {
 			return err
 		}
@@ -155,6 +158,30 @@ func (p *parser) analyseInsertBody(analysis *ast.RawQueryAnalysis) error {
 		p.collectClickHouseParametersUntilReturning(analysis, sqlmodel.ParameterContextAssignment)
 	}
 	return nil
+}
+
+// analyseInsertQuery analyses the query an INSERT inserts, bare or in parentheses as in
+// INSERT INTO t (SELECT ...), consuming the parentheses around it.
+//
+// Returns *ast.RawQueryAnalysis which is the query's analysis.
+// Returns error when the query is malformed or a parenthesis is left open.
+func (p *parser) analyseInsertQuery() (*ast.RawQueryAnalysis, error) {
+	opened := 0
+	for p.startsSubquery(1) {
+		p.Advance()
+		opened++
+	}
+	nested, err := p.analyseSelect()
+	if err != nil {
+		return nil, err
+	}
+	for range opened {
+		if p.Current().Kind != tokenRightParen {
+			return nil, dialectkit.NewParseError(p.Current(), "expected ')' to close the inserted query")
+		}
+		p.Advance()
+	}
+	return nested, nil
 }
 
 // parseInsertColumnList reads a parenthesised list of column names, such as the one on

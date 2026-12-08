@@ -1,0 +1,3 @@
+{
+  "description": "An INSERT without a column list whose SELECT joins with ON reads the SELECT as its rows; the SELECT or WITH that follows the target is never taken for an alias, so the join condition is not mistaken for ON CONFLICT."
+}

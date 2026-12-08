@@ -57,6 +57,12 @@ type RawQueryAnalysis struct {
 	// InsertTable is the target table name for INSERT statements.
 	InsertTable string
 
+	// ConflictRow names the row an upsert proposed, such as EXCLUDED or a MySQL row alias.
+	ConflictRow TableReference
+
+	// ConflictRowColumns renames the conflict row's columns when a row alias lists them.
+	ConflictRowColumns []string
+
 	// InsertTarget is the target table of an INSERT statement, with its schema as the
 	// statement writes it, so a code generator can name the table exactly as the query does.
 	// It is zero for any other statement.
@@ -221,6 +227,10 @@ const (
 	ConflictActionDoUpdate
 )
 
+// excludedRowName is the name an ON CONFLICT action gives the row the INSERT proposed,
+// in the engines that use the SQL standard's EXCLUDED.
+const excludedRowName = "excluded"
+
 const (
 	// CompoundUnion is the UNION operator (removes duplicates).
 	CompoundUnion CompoundOperator = iota + 1
@@ -263,6 +273,14 @@ func (action ConflictAction) String() string {
 	default:
 		return fmt.Sprintf("ConflictAction(%d)", uint8(action))
 	}
+}
+
+// ExcludedRow returns the conflict row an ON CONFLICT action names EXCLUDED, for an
+// INSERT into this table.
+//
+// Returns TableReference which names the row EXCLUDED and reads the table's columns.
+func (reference TableReference) ExcludedRow() TableReference {
+	return TableReference{Schema: reference.Schema, Name: reference.Name, Alias: excludedRowName}
 }
 
 // RawArrayJoinClause is an unresolved ClickHouse ARRAY JOIN entry.

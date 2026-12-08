@@ -20,6 +20,7 @@ package dialects_test
 
 import (
 	"errors"
+	"maps"
 	"slices"
 	"testing"
 	"testing/fstest"
@@ -538,4 +539,71 @@ func TestASameFamilyAliasKeepsTheOriginalServerRange(t *testing.T) {
 	require.Equal(t, "cockroachdb", info.Name)
 	require.Equal(t, "15.0", info.ServerVersion.String())
 	require.Equal(t, "15.0 to 18.x", info.ServerVersions.String())
+}
+
+type insertRows int
+
+const (
+	rowsQuery insertRows = iota
+	rowsRefused
+)
+
+func TestEveryEngineReadsTheRowsAfterABareInsertTarget(t *testing.T) {
+	t.Parallel()
+
+	const (
+		bare          = "INSERT INTO c SELECT a.id, a.v FROM a JOIN b ON b.a_id = a.id"
+		commonTable   = "INSERT INTO c WITH x AS (SELECT id, v FROM a) SELECT x.id, x.v FROM x JOIN b ON b.a_id = x.id"
+		parenthesised = "INSERT INTO c (SELECT a.id, a.v FROM a JOIN b ON b.a_id = a.id)"
+		tableKeyword  = "INSERT INTO TABLE c SELECT a.id, a.v FROM a JOIN b ON b.a_id = a.id"
+	)
+
+	expected := map[string]map[string]insertRows{
+		"sqlite":      {bare: rowsQuery, commonTable: rowsQuery, parenthesised: rowsRefused, tableKeyword: rowsRefused},
+		"postgres":    {bare: rowsQuery, commonTable: rowsQuery, parenthesised: rowsQuery, tableKeyword: rowsRefused},
+		"timescaledb": {bare: rowsQuery, commonTable: rowsQuery, parenthesised: rowsQuery, tableKeyword: rowsRefused},
+		"cockroachdb": {bare: rowsQuery, commonTable: rowsQuery, parenthesised: rowsQuery, tableKeyword: rowsRefused},
+		"duckdb":      {bare: rowsQuery, commonTable: rowsQuery, parenthesised: rowsQuery, tableKeyword: rowsRefused},
+		"mysql":       {bare: rowsQuery, commonTable: rowsQuery, parenthesised: rowsQuery, tableKeyword: rowsRefused},
+		"mariadb":     {bare: rowsQuery, commonTable: rowsQuery, parenthesised: rowsQuery, tableKeyword: rowsRefused},
+		"clickhouse":  {bare: rowsQuery, commonTable: rowsQuery, parenthesised: rowsQuery, tableKeyword: rowsQuery},
+	}
+	require.ElementsMatch(t, dialects.Names(), slices.Collect(maps.Keys(expected)), "every engine has expectations")
+
+	for name, statements := range expected {
+		engine, err := dialects.New(name, dialects.Options{})
+		require.NoError(t, err, name)
+
+		for statement, rows := range statements {
+			t.Run(name+"/"+statement, func(t *testing.T) {
+				t.Parallel()
+
+				parsed, parseErr := engine.ParseStatements(t.Context(), statement)
+				if rows == rowsRefused && parseErr != nil {
+					return
+				}
+				require.NoError(t, parseErr)
+				require.Len(t, parsed, 1)
+
+				analysis, analyseErr := engine.AnalyseQuery(t.Context(), &sqlmodel.Catalogue{DefaultSchema: "main"}, parsed[0])
+				if rows == rowsRefused {
+					require.Error(t, analyseErr, "the engine refuses this form")
+					return
+				}
+				require.NoError(t, analyseErr)
+				assert.Equal(t, "c", analysis.InsertTarget.Name)
+				assert.Empty(t, analysis.InsertTarget.Alias, "nothing after the target is its alias")
+				assert.Empty(t, analysis.InsertColumns, "nothing after the target is its column list")
+				require.NotNil(t, analysis.InsertSelect, "the rows are analysed as a query")
+				joined := make([]string, 0, len(analysis.InsertSelect.FromTables)+len(analysis.InsertSelect.JoinClauses))
+				for _, table := range analysis.InsertSelect.FromTables {
+					joined = append(joined, table.Name)
+				}
+				for _, join := range analysis.InsertSelect.JoinClauses {
+					joined = append(joined, join.Table.Name)
+				}
+				assert.Contains(t, joined, "b", "the join is part of the query, not taken for ON CONFLICT")
+			})
+		}
+	}
 }

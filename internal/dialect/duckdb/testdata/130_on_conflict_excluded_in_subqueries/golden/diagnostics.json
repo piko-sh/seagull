@@ -1,0 +1,36 @@
+[
+  {
+    "Code": "Q001",
+    "Column": 60,
+    "EndColumn": 73,
+    "EndLine": 12,
+    "Filename": "upsert_items.sql",
+    "Line": 12,
+    "Message": "unknown column \"nope\" in table \"excluded\"",
+    "Origin": "query",
+    "Severity": "warning",
+    "Subject": {
+      "Kind": "column",
+      "Name": "nope",
+      "Reason": "unknown"
+    },
+    "Suggestion": "name"
+  },
+  {
+    "Code": "Q001",
+    "Column": 59,
+    "EndColumn": 72,
+    "EndLine": 16,
+    "Filename": "upsert_items.sql",
+    "Line": 16,
+    "Message": "unknown table or alias \"excluded\"",
+    "Origin": "query",
+    "Severity": "warning",
+    "Subject": {
+      "Kind": "relation",
+      "Name": "excluded",
+      "Reason": "unknown"
+    },
+    "Suggestion": "check the spelling, and check that a migration creates it"
+  }
+]

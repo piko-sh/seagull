@@ -400,7 +400,7 @@ func (p *parser) parseTableReference() (tableName string, tableAlias string) {
 			alias = p.Advance().Value
 		}
 	} else if p.Current().Kind == tokenIdentifier && !p.isJoinKeyword() && !p.isSelectTerminator() && !p.isNotIndexed() &&
-		!p.IsKeyword(keywordSET, keywordVALUES, "DEFAULT", keywordWHERE, keywordINNER, keywordLEFT, keywordRIGHT,
+		!p.IsKeyword(keywordSET, keywordVALUES, keywordSELECT, keywordWITH, keywordTABLE, "DEFAULT", keywordWHERE, keywordINNER, keywordLEFT, keywordRIGHT,
 			keywordFULL, keywordCROSS, keywordNATURAL, keywordJOIN, keywordON, "USING", "INDEXED", "WINDOW") {
 		alias = p.Advance().Value
 	}

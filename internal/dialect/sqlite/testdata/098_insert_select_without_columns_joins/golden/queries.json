@@ -1,0 +1,35 @@
+[
+  {
+    "Command": "exec",
+    "Filename": "copy.sql",
+    "InsertTarget": {
+      "Name": "c"
+    },
+    "Line": 1,
+    "Name": "CopyJoined",
+    "SQL": "-- sgl.query(name: CopyJoined, command: exec)\nINSERT INTO c SELECT a.id, a.v FROM a JOIN b p ON p.a_id = a.id;",
+    "Template": "INSERT INTO c SELECT a.id, a.v FROM a JOIN b p ON p.a_id = a.id;"
+  },
+  {
+    "Command": "exec",
+    "Filename": "copy.sql",
+    "InsertTarget": {
+      "Name": "c"
+    },
+    "Line": 4,
+    "Name": "CopyJoinedCommonTable",
+    "SQL": "-- sgl.query(name: CopyJoinedCommonTable, command: exec)\nINSERT INTO c WITH x AS (SELECT id, v FROM a) SELECT x.id, x.v FROM x JOIN b ON b.a_id = x.id;",
+    "Template": "INSERT INTO c WITH x AS (SELECT id, v FROM a) SELECT x.id, x.v FROM x JOIN b ON b.a_id = x.id;"
+  },
+  {
+    "Command": "exec",
+    "Filename": "copy.sql",
+    "InsertTarget": {
+      "Name": "c"
+    },
+    "Line": 7,
+    "Name": "CopyJoinedThenUpsert",
+    "SQL": "-- sgl.query(name: CopyJoinedThenUpsert, command: exec)\nINSERT INTO c SELECT a.id, a.v FROM a JOIN b ON b.a_id = a.id WHERE true ON CONFLICT DO NOTHING;",
+    "Template": "INSERT INTO c SELECT a.id, a.v FROM a JOIN b ON b.a_id = a.id WHERE true ON CONFLICT DO NOTHING;"
+  }
+]

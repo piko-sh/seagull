@@ -1132,3 +1132,94 @@ func TestAnUnknownNameNamesTheObjectItIsAbout(t *testing.T) {
 		})
 	}
 }
+
+func TestScopeChainConflictRowResolvesOnlyQualifiedFromItsSubqueries(t *testing.T) {
+	t.Parallel()
+
+	items := catalogueTable("items",
+		catalogueColumn("id", sqlmodel.TypeCategoryInteger, false),
+		catalogueColumn("code", sqlmodel.TypeCategoryText, true),
+	)
+	insert := NewRootScopeChain(ScopeKindQuery, testScopeRules)
+	insert.AddTable(ast.TableReference{Name: "items"}, ast.JoinInner, items)
+	insert.AddConflictRow(ast.TableReference{Name: "items"}.ExcludedRow(), items, nil, nil)
+
+	subquery := insert.CreateChildScope(ScopeKindSubquery)
+	subquery.AddTable(ast.TableReference{Name: "blocked"}, ast.JoinInner,
+		catalogueTable("blocked", catalogueColumn("item_id", sqlmodel.TypeCategoryInteger, false)))
+
+	column, table, err := subquery.ResolveColumn("EXCLUDED", "code")
+	require.NoError(t, err)
+	assert.Equal(t, "code", column.Name)
+	assert.True(t, column.Nullable, "the proposed row keeps the column's declared nullability")
+	assert.Equal(t, "excluded", table.Alias)
+
+	_, _, err = subquery.ResolveColumn("excluded", "missing")
+	require.Error(t, err, "a column the target table lacks is still unknown")
+
+	column, table, err = subquery.ResolveColumn("", "code")
+	require.NoError(t, err, "an unqualified name reads the target, never the proposed row")
+	assert.Equal(t, "items", table.Alias)
+	assert.Equal(t, "code", column.Name)
+
+	assert.Equal(t, []string{"id", "code"}, starNames(t, insert), "a star leaves the proposed row out")
+	assert.Len(t, insert.OrderedTables(), 1, "the proposed row is not one of the statement's relations")
+}
+
+func TestScopeChainConflictRowTakesTheNamesItsAliasGives(t *testing.T) {
+	t.Parallel()
+
+	items := catalogueTable("items",
+		catalogueColumn("id", sqlmodel.TypeCategoryInteger, false),
+		catalogueColumn("name", sqlmodel.TypeCategoryText, false),
+		catalogueColumn("code", sqlmodel.TypeCategoryText, true),
+	)
+
+	testCases := []struct {
+		name          string
+		renamed       []string
+		insertColumns []string
+		named         map[string]string
+		unknown       []string
+	}{
+		{
+			name:          "renames the listed target columns in order",
+			renamed:       []string{"c", "i"},
+			insertColumns: []string{"code", "id"},
+			named:         map[string]string{"c": "code", "i": "id"},
+			unknown:       []string{"code", "id", "name"},
+		},
+		{
+			name:    "renames the table's columns in order when the INSERT lists none",
+			renamed: []string{"i", "n", "c"},
+			named:   map[string]string{"i": "id", "n": "name", "c": "code"},
+			unknown: []string{"code"},
+		},
+		{
+			name:          "ignores names beyond the target columns",
+			renamed:       []string{"i", "extra"},
+			insertColumns: []string{"id"},
+			named:         map[string]string{"i": "id"},
+			unknown:       []string{"extra"},
+		},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			insert := NewRootScopeChain(ScopeKindQuery, testScopeRules)
+			insert.AddConflictRow(ast.TableReference{Name: "items", Alias: "new"}, items, testCase.renamed, testCase.insertColumns)
+
+			for alias, origin := range testCase.named {
+				column, _, err := insert.ResolveColumn("new", alias)
+				require.NoError(t, err, alias)
+				assert.Equal(t, origin, column.Origin.Column, alias)
+			}
+			for _, name := range testCase.unknown {
+				_, _, err := insert.ResolveColumn("new", name)
+				assert.Error(t, err, name)
+			}
+		})
+	}
+}

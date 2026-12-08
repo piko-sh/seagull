@@ -99,6 +99,9 @@ type ScopeChain struct {
 	// can name but that are not part of the relation's row, so a star leaves them out.
 	hidden map[string][]ast.ScopedColumn
 
+	// conflictRow is the row an upsert proposed, such as EXCLUDED.
+	conflictRow *ScopedTable
+
 	// joined caches the row the scope's relations produce. It is cleared whenever a relation
 	// is registered or its join changes.
 	joined *joinedRow
@@ -214,6 +217,7 @@ func newScopeChain(kind ScopeKind, parent *ScopeChain, rules ScopeRules) *ScopeC
 		cteOrder:         nil,
 		using:            make(map[string]*ast.JoinUsing),
 		hidden:           make(map[string][]ast.ScopedColumn),
+		conflictRow:      nil,
 		joined:           nil,
 		CTEs:             make(map[string]*ResolvedCTE),
 		rules:            rules,
@@ -336,6 +340,51 @@ func (s *ScopeChain) AddTable(
 		FunctionResultType: nil,
 	})
 	s.hidden[s.Key(alias)] = hidden
+}
+
+// AddConflictRow registers the row an upsert proposed, under the name its conflict action
+// gives it, so a qualified reference reads the target table's columns through it.
+//
+// Takes row (ast.TableReference) which names the row by its Alias.
+// Takes catalogueTable (*sqlmodel.Table) which is the INSERT's target table.
+// Takes renamed ([]string) which renames the columns the INSERT lists, in order, or is
+// nil to keep the table's names.
+// Takes insertColumns ([]string) which are the target columns the INSERT lists, or nil
+// when it lists none and writes every column in table order.
+func (s *ScopeChain) AddConflictRow(
+	row ast.TableReference,
+	catalogueTable *sqlmodel.Table,
+	renamed []string,
+	insertColumns []string,
+) {
+	relation := sqlmodel.TableName{Schema: cmp.Or(catalogueTable.Schema, row.Schema), Name: cmp.Or(catalogueTable.Name, row.Name)}
+	columns := make([]ast.ScopedColumn, 0, len(catalogueTable.Columns))
+	for index := range catalogueTable.Columns {
+		column := &catalogueTable.Columns[index]
+		if column.WriteOnly {
+			continue
+		}
+		columns = append(columns, ast.ScopedColumn{
+			Origin:   sqlmodel.ColumnOrigin{Table: relation, Column: column.Name},
+			Name:     column.Name,
+			SQLType:  arrayWrappedSQLType(column),
+			Nullable: column.Nullable,
+		})
+	}
+	s.conflictRow = &ScopedTable{
+		columnsReason:      catalogueTable.ColumnsReason,
+		Schema:             row.Schema,
+		Name:               row.Name,
+		Alias:              row.Alias,
+		Columns:            renameConflictColumns(s.rules.Identifiers, columns, renamed, insertColumns),
+		CatalogueTable:     catalogueTable,
+		Function:           false,
+		JoinKind:           ast.JoinInner,
+		IsWithoutRowID:     catalogueTable.IsWithoutRowID,
+		nullExtended:       false,
+		ownColumns:         nil,
+		FunctionResultType: nil,
+	}
 }
 
 // AddCTE registers a resolved CTE in the current scope.
@@ -872,6 +921,10 @@ func (s *ScopeChain) resolveQualifiedColumn(
 		return s.resolveColumnInTable(table, columnName, tableAlias)
 	}
 
+	if s.conflictRow != nil && s.rules.Identifiers.Equal(s.conflictRow.Alias, tableAlias) {
+		return s.resolveColumnInTable(s.conflictRow, columnName, tableAlias)
+	}
+
 	if parent := s.visibleParent(); parent != nil {
 		return parent.resolveQualifiedColumn(tableAlias, columnName, depth+1)
 	}
@@ -1271,4 +1324,46 @@ func scopedColumnNames(columns []ast.ScopedColumn) []string {
 		names[index] = columns[index].Name
 	}
 	return names
+}
+
+// renameConflictColumns applies a row alias's column list to the conflict row, keeping
+// only the renamed columns, since the alias names nothing else.
+//
+// Takes identifiers (sqlmodel.IdentifierCase) which compares column names.
+// Takes columns ([]ast.ScopedColumn) which are the target table's columns.
+// Takes renamed ([]string) which is the alias's column list, or nil.
+// Takes insertColumns ([]string) which are the INSERT's target columns, or nil.
+//
+// Returns []ast.ScopedColumn which holds the row's columns under their new names, or
+// columns unchanged when nothing is renamed.
+func renameConflictColumns(
+	identifiers sqlmodel.IdentifierCase,
+	columns []ast.ScopedColumn,
+	renamed, insertColumns []string,
+) []ast.ScopedColumn {
+	if len(renamed) == 0 {
+		return columns
+	}
+	targets := insertColumns
+	if len(targets) == 0 {
+		targets = make([]string, 0, len(columns))
+		for index := range columns {
+			targets = append(targets, columns[index].Name)
+		}
+	}
+	result := make([]ast.ScopedColumn, 0, len(renamed))
+	for index, name := range renamed {
+		if index >= len(targets) {
+			break
+		}
+		for column := range columns {
+			if identifiers.Equal(columns[column].Name, targets[index]) {
+				renamedColumn := columns[column]
+				renamedColumn.Name = name
+				result = append(result, renamedColumn)
+				break
+			}
+		}
+	}
+	return result
 }

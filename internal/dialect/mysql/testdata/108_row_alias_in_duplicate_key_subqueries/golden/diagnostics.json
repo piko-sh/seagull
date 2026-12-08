@@ -1,0 +1,19 @@
+[
+  {
+    "Code": "Q001",
+    "Column": 60,
+    "EndColumn": 68,
+    "EndLine": 17,
+    "Filename": "upsert_items.sql",
+    "Line": 17,
+    "Message": "unknown column \"code\" in table \"new\"",
+    "Origin": "query",
+    "Severity": "warning",
+    "Subject": {
+      "Kind": "column",
+      "Name": "code",
+      "Reason": "unknown"
+    },
+    "Suggestion": "check the spelling, and check that a migration creates it"
+  }
+]
