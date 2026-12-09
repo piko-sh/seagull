@@ -5,7 +5,7 @@ go 1.27.0
 require (
 	github.com/stretchr/testify v1.12.1
 	piko.sh/safedisk v0.3.0
-	seagull.sh/seagull v0.0.0
+	seagull.sh/seagull v0.0.0-alpha.7
 )
 
 require (
