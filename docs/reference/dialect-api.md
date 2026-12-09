@@ -1,6 +1,6 @@
 ---
 title: Dialect API
-description: "sdk/dialect names the SQL dialect the generator works with. It covers the built-in engines and the registry behind an opaque Dialect, the facts generated code reads, and the schema model."
+description: "sdk/dialect names the SQL dialect the generator works with. It covers the built-in engines, the registry, the ports a dialect written outside Seagull implements, the facts generated code reads, and the schema model."
 section: Reference
 subsection: Extensions
 order: 1050
@@ -12,11 +12,9 @@ A dialect is everything Seagull knows about one database engine. That covers how
 SQL, which types and built-in functions it has, and how it writes identifiers, parameters
 and the clauses the generated code adds. The dialect area of the `sdk` kit,
 `seagull.sh/seagull/sdk/dialect`, names the dialect a program hands the generator. A
-`dialect.Dialect` is an opaque handle to one of the built-in engines. An engine provider's
-`New` returns one, and `dialect_registry.New` builds one by name. A program reads two
-things from it, the dialect's `Facts` through `Info()` and the SQL type a type name means
-through `NormaliseTypeName`. The analyser and the code generator read everything else.
-Dialects written outside Seagull are not supported.
+`dialect.Dialect` comes from a built-in provider, `dialect_registry.New` or
+`dialect_kit.Wrap` for your own dialect. Read its `Facts` through `Info()` and resolve
+SQL type names through `NormaliseTypeName`.
 
 The same package holds the schema and type model a catalogue is built in, listed in
 [SQL model](sql-model.md), and the placeholder forms and statement kinds `Facts` reports.
@@ -43,7 +41,7 @@ Every engine's `New` returns a `dialect.Dialect`, and every engine also takes `W
 [Configure a built-in dialect](../how-to/configure-a-dialect.md) uses them, and the
 [dialect reference](dialects/index.md) describes each engine and lists its declarations.
 
-The facade is declared in [`sdk/dialect/facade.go`](../../sdk/dialect/facade.go).
+The facade and catalogue model are declared in [`sdk/dialect`](../../sdk/dialect).
 
 ## Exported package inventory
 
@@ -58,34 +56,75 @@ facts.
 
 The constant group headed by `PlaceholderNumbered` also exports the statement kinds,
 SQL type categories, temporal kinds and `MaxTypeDepth`. `GeneratedKindEngine` marks a
-column supplied by the engine, such as a ClickHouse table engine's virtual column.
+column supplied by the engine, such as a ClickHouse table engine's virtual column. The
+group headed by `IdentifierFoldingNone` holds the values of the rest of the model's
+enumerations, such as the constraint kinds, the function nullability rules and the
+parameter contexts a dialect records.
 
 ```go
 const PlaceholderNumbered = dialect.PlaceholderNumbered ...
+const IdentifierFoldingNone = sqlmodel.IdentifierFoldingNone ...
+func HoldsJSON(sqlType *SQLType) bool
 func ServerVersionPattern() string
+func TypeTooDeep(sqlType *SQLType) bool
 type Catalogue = sqlmodel.Catalogue
 type Column = sqlmodel.Column
     func NewColumn(name string, sqlType SQLType, nullable bool) Column
 type ColumnOrigin = sqlmodel.ColumnOrigin
+type ColumnOverride = sqlmodel.ColumnOverride
+type CompositeType = sqlmodel.CompositeType
+type Constraint = sqlmodel.Constraint
+type ConstraintKind = sqlmodel.ConstraintKind
 type DataChange = ast.DataChange
 type Dialect = dialect.Dialect
+type Domain = sqlmodel.Domain
+type Enum = sqlmodel.Enum
 type Facts = dialect.Facts
 type FieldDeclaration = sqlmodel.FieldDeclaration
+type Function = sqlmodel.Function
+    func NewFunction(arguments []FunctionArgument, returnType SQLType, ...) *Function
+type FunctionArgument = sqlmodel.FunctionArgument
+type FunctionDataAccess = sqlmodel.FunctionDataAccess
+type FunctionNullableBehaviour = sqlmodel.FunctionNullableBehaviour
+type FunctionOption = sqlmodel.FunctionOption
+    func WithAggregate() FunctionOption
+    func WithFunctionName(name string) FunctionOption
+    func WithMinArguments(minArguments int) FunctionOption
+    func WithNullingArgument(position int) FunctionOption
+    func WithReturnTypeFromArgument(position int) FunctionOption
+    func WithReturnsSet() FunctionOption
+    func WithVariadic(minArguments int) FunctionOption
 type GeneratedKind = sqlmodel.GeneratedKind
+type IdentifierCase = sqlmodel.IdentifierCase
+type IdentifierFolding = sqlmodel.IdentifierFolding
+type Index = sqlmodel.Index
 type MigrationOrigin = sqlmodel.MigrationOrigin
+type NetworkKind = sqlmodel.NetworkKind
+type ParameterContext = sqlmodel.ParameterContext
 type PlaceholderKind = dialect.PlaceholderKind
 type PlaceholderSigil = dialect.PlaceholderSigil
 type Placeholders = dialect.Placeholders
 type RangeType = sqlmodel.RangeType
+type RowTypeRelations = sqlmodel.RowTypeRelations
 type SQLType = sqlmodel.SQLType
+    func NewFloatType(engineName string, width int) SQLType
+    func NewIntegerType(engineName string, width int, unsigned bool) SQLType
+    func NewNetworkType(engineName string, kind NetworkKind) SQLType
     func NewSQLType(category SQLTypeCategory, engineName string) SQLType
+    func NewTemporalType(engineName string, kind TemporalKind, timeZone bool) SQLType
 type SQLTypeCategory = sqlmodel.SQLTypeCategory
 type Schema = sqlmodel.Schema
+type Sequence = sqlmodel.Sequence
+type StarColumn = sqlmodel.StarColumn
+type StructField = sqlmodel.StructField
 type Table = sqlmodel.Table
 type TableName = sqlmodel.TableName
 type TemporalKind = sqlmodel.TemporalKind
 type TypeArray = sqlmodel.TypeArray
 type TypeDeclaration = sqlmodel.TypeDeclaration
+type UnionMember = sqlmodel.UnionMember
+type View = sqlmodel.View
+type ViewKind = sqlmodel.ViewKind
 ```
 
 ### dialect_registry
@@ -105,6 +144,21 @@ type OptionError = dialects.OptionError
     func OptionErrors(err error) []*OptionError
 type Options = dialects.Options
 ```
+
+### dialect_kit
+
+[Package source](../../sdk/dialect/dialect_kit) - [Go package reference](https://pkg.go.dev/seagull.sh/seagull/sdk/dialect/dialect_kit)
+
+Implement `DialectPort` to describe your dialect's syntax, parser, types and built-ins.
+Pass your implementation to `Wrap`. Use `InfoProblems` to check your metadata. See the
+[external engine guide](../how-to/external-engine.md) for the setup steps.
+
+### dialect_ast
+
+[Package source](../../sdk/dialect/dialect_ast) - [Go package reference](https://pkg.go.dev/seagull.sh/seagull/sdk/dialect/dialect_ast)
+
+Use `ParsedStatement`, `SchemaChange` and `RawQueryAnalysis` for parser results. Use
+the expression types and `StatementSpans` to report query structure and byte ranges.
 
 ## Key declarations
 

@@ -11,9 +11,8 @@ order: 940
 Configure a built-in engine when your database speaks one of the built-in dialects' SQL
 but needs a name of its own, another search path or tighter parser limits. Each engine's
 options set those values, `dialect_registry` sets them from plain data, and a custom
-`sgl` binary registers the configured engine under a name `sgl.yaml` can select. Only
-the built-in engines can be configured this way, because dialects written outside
-Seagull are not supported yet.
+`sgl` binary registers the configured engine under a name `sgl.yaml` can select. For a
+database that needs its own parser, [plug in an external database engine](external-engine.md).
 
 ## Configure the engine
 

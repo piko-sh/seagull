@@ -48,6 +48,7 @@ Choose a guide by the task you need to complete. These guides assume you already
 - [Build a custom sgl binary](custom-cli.md)
 - [Configure a built-in dialect](configure-a-dialect.md)
 - [Implement a migration backend or executor](migration-backend.md)
+- [Plug in an external database engine](external-engine.md)
 
 ## Interactive tools
 

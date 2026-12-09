@@ -149,3 +149,18 @@ func TestACloneOfNilFactsIsTheZeroFacts(t *testing.T) {
 
 	require.Equal(t, dialect.Facts{}, facts.Clone())
 }
+
+func TestADialectThatPanicsGivesWhatTheZeroDialectGives(t *testing.T) {
+	t.Parallel()
+
+	engine := &fakedialect.Engine{
+		InfoFunc: func() dialect.Info { panic("info failed") },
+		NormaliseTypeNameFunc: func(string, ...int) sqlmodel.SQLType {
+			panic("normalise failed")
+		},
+	}
+	handle := dialect.Wrap(engine)
+
+	assert.Equal(t, dialect.Facts{}, handle.Info())
+	assert.Equal(t, sqlmodel.NewSQLType(sqlmodel.TypeCategoryUnknown, "INT64"), handle.NormaliseTypeName("INT64"))
+}

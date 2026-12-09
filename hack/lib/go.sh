@@ -36,7 +36,7 @@ readonly SEAGULL_MODULE="seagull.sh/seagull"
 
 # seagull::go::test_dirs lists the modules in the default test lane.
 seagull::go::test_dirs() {
-    printf '%s\n' . cmd/sgl cmd/seagull tests/facade tests/integration/internal/harness
+    printf '%s\n' . cmd/sgl cmd/seagull tests/facade tests/externalengine tests/integration/internal/harness
 }
 
 # seagull::go::integration_dirs lists every integration suite module directory, relative

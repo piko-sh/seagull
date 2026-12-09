@@ -23,7 +23,8 @@ The [driver matrix](../driver-matrix.md) compares generated APIs. All eight dial
 
 The [known limitations](../limitations.md) record the places where a dialect reads SQL less precisely than its engine.
 
-Spanner, BigQuery (GoogleSQL) and SQL Server have no built-in dialect, and third-party dialects are not supported.
+Spanner, BigQuery (GoogleSQL) and SQL Server have no built-in dialect. To supply your
+own SQL rules, [plug in an external database engine](../../how-to/external-engine.md).
 
 A dialect either reads a query in full or reports [Q010](../diagnostics.md#q010).
 Malformed or unsupported syntax is rejected at its source location, rather than

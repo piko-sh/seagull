@@ -13,10 +13,9 @@ A dialect understands SQL, a driver connects to the database, and an emitter wri
 that calls a driver API. Seagull keeps these roles separate so a PostgreSQL query can
 generate calls to database/sql or native pgx from the same analysis.
 
-The library mirrors that split. A dialect is a `dialect.Dialect` from `sdk/dialect`, an
-opaque handle to one of the built-in engines, which an engine provider or the registry
-builds, such as `dialect_engine_postgres.New()`. Dialects written outside Seagull are not
-supported yet.
+The library mirrors that split. A provider such as `dialect_engine_postgres.New()` or
+the registry supplies a built-in `dialect.Dialect`. Use `dialect_kit.Wrap` to supply your
+own SQL rules.
 An emitter is an `EmitterPort` from `sdk/emit`, such as `emit_driver_pgx.New()`, and a
 program can implement its own. The driver is neither of these. It stays the application's
 own dependency, which the generated code calls.

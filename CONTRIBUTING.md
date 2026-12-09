@@ -40,8 +40,10 @@ implements, and a value a caller only reads stays reachable through the
 field that holds it. `facade_closure_test.go` at the root checks that
 every type a caller must write has a name. The rule for a new provider:
 the implementation goes under `internal/` and its provider under `sdk/`,
-and the facade gains only the names a caller needs. `sdk/dialect` names
-no dialect port: a `Dialect` is an opaque handle to a built-in engine.
+and the facade gains only the names a caller needs. External dialects implement
+`sdk/dialect/dialect_kit` ports and return `sdk/dialect/dialect_ast` values.
+`facade_mirror_test.go` checks which internal names the dialect facades expose, and
+the facade tests check that wrapper functions forward to the model.
 
 ---
 
@@ -85,7 +87,9 @@ reads them.
 The root
 package's behaviour tests live in `tests/facade`, a module of its own
 that reaches the library only through the root and `sdk/`, so a plain
-`go test ./...` misses them; `make test` runs them.
+`go test ./...` misses them; `make test` runs them. The same target runs
+`tests/externalengine`, which exercises a custom dialect, emitter and migration
+executor through the public API and the `sgl` command.
 
 The API snapshots, the frozen compatibility corpus and the persisted-name
 contract have flags of their own, so `make test-golden-update` never

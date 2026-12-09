@@ -31,7 +31,7 @@
 source "$(dirname "$0")/../lib/init.sh"
 
 # Module directories to lint, relative to SEAGULL_ROOT.
-LINT_DIRS=(. cmd/sgl cmd/seagull cmd/wasm tests/facade tests/integration/internal/harness)
+LINT_DIRS=(. cmd/sgl cmd/seagull cmd/wasm tests/facade tests/externalengine tests/integration/internal/harness)
 
 # The integration suites are one module each and sit behind a build tag, so
 # golangci-lint sees nothing in them without it.

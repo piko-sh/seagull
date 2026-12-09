@@ -33,14 +33,14 @@ done < <(seagull::go::example_dirs)
 readonly EXAMPLE_DIRS
 
 # Module directories whose downloaded dependencies are checksum-verified.
-VERIFY_DIRS=(cmd/sgl cmd/seagull tests/facade tests/integration/internal/harness "${EXAMPLE_DIRS[@]}")
+VERIFY_DIRS=(cmd/sgl cmd/seagull tests/facade tests/externalengine tests/integration/internal/harness "${EXAMPLE_DIRS[@]}")
 while IFS= read -r suite; do
     VERIFY_DIRS+=("$suite")
 done < <(seagull::go::integration_dirs)
 readonly VERIFY_DIRS
 
 # Module directories where `go mod tidy -diff` is a meaningful check.
-readonly TIDY_DIRS=(. cmd/sgl cmd/seagull tests/facade tests/integration/internal/harness "${EXAMPLE_DIRS[@]}")
+readonly TIDY_DIRS=(. cmd/sgl cmd/seagull tests/facade tests/externalengine tests/integration/internal/harness "${EXAMPLE_DIRS[@]}")
 
 # verify_checksums runs go mod verify in the root module and each sub-module.
 # Globals:

@@ -144,10 +144,10 @@ const (
 
 // The dialect a caller chooses, and the facts generated code reads about it.
 type (
-	// Dialect is a SQL dialect as the generator and the tools around it hold one, which
-	// gives the facts generated code reads about it, and how it names its types. Each
-	// dialect_engine_* provider's New returns one, and dialect_registry.New builds one by
-	// name.
+	// Dialect holds the SQL rules the generator and analyser use.
+	//
+	// A dialect provider or dialect_registry.New builds a built-in dialect. Use
+	// dialect_kit.Wrap for your own.
 	//
 	// The zero Dialect holds no dialect. The generator refuses it, its Info is the zero
 	// Facts, and every type it names is of the unknown category.

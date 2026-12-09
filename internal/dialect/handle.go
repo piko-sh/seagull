@@ -18,7 +18,21 @@
 
 package dialect
 
-import "seagull.sh/seagull/internal/sqlmodel"
+import (
+	"context"
+
+	"seagull.sh/seagull/internal/logging"
+	"seagull.sh/seagull/internal/sqlmodel"
+)
+
+const (
+	// operationHandleInfo names the held dialect's Info call in a recovered panic.
+	operationHandleInfo = "dialect Info"
+
+	// operationHandleNormalise names the held dialect's NormaliseTypeName call in a
+	// recovered panic.
+	operationHandleNormalise = "dialect NormaliseTypeName"
+)
 
 // Dialect is a SQL dialect as the generator and the tools around it hold one, made of the
 // facts generated code reads about it and how it names its types.
@@ -35,32 +49,45 @@ type Dialect struct {
 
 var _ TypeNormaliserPort = Dialect{}
 
-// Info returns the facts generated code and tools read about the dialect.
+// Info copies the facts generated code and tools use about the dialect.
 //
-// Returns Facts which belong to the caller, or the zero Facts for the zero Dialect.
-func (handle Dialect) Info() Facts {
+// Info recovers and logs a panic from the dialect once, with its stack.
+//
+// Returns Facts which belong to the caller, or zero facts if the handle is empty or the
+// dialect panics.
+func (handle Dialect) Info() (facts Facts) {
 	if handle.port == nil {
 		return Facts{}
 	}
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			logging.LogRecoveredPanic(context.Background(), operationHandleInfo, recovered)
+			facts = Facts{}
+		}
+	}()
 	info := handle.port.Info()
 	return info.Facts.Clone()
 }
 
-// NormaliseTypeName converts a dialect-specific type name and optional modifiers
-// (precision, scale, length) into a structured SQLType, as the dialect reads a column's
-// type.
+// NormaliseTypeName resolves a type name and its modifiers using the held dialect.
 //
-// Takes name (string) which is the dialect-native type name, such as varchar, numeric or
-// int8.
-// Takes modifiers (...int) which are optional type parameters such as precision, scale,
-// or length.
+// NormaliseTypeName recovers and logs a panic from the dialect once, with its stack.
 //
-// Returns sqlmodel.SQLType which is the structured type, or a type of the unknown
-// category named name for the zero Dialect.
-func (handle Dialect) NormaliseTypeName(name string, modifiers ...int) sqlmodel.SQLType {
+// Takes name (string) which is the dialect's type name.
+// Takes modifiers (...int) which are type parameters such as precision, scale or length.
+//
+// Returns sqlmodel.SQLType which has the unknown category and keeps name if the handle is
+// empty or the dialect panics.
+func (handle Dialect) NormaliseTypeName(name string, modifiers ...int) (normalised sqlmodel.SQLType) {
 	if handle.port == nil {
 		return sqlmodel.NewSQLType(sqlmodel.TypeCategoryUnknown, name)
 	}
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			logging.LogRecoveredPanic(context.Background(), operationHandleNormalise, recovered)
+			normalised = sqlmodel.NewSQLType(sqlmodel.TypeCategoryUnknown, name)
+		}
+	}()
 	return handle.port.NormaliseTypeName(name, modifiers...)
 }
 

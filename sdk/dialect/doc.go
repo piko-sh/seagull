@@ -26,7 +26,7 @@
 //
 // # Choosing a dialect
 //
-// A [Dialect] comes from one of the built-in engines or from the registry:
+// Choose a [Dialect] from a built-in engine, the registry or your own implementation.
 //
 //   - dialect_engine_* has one New for each built-in engine. These are
 //     dialect_engine_postgres, dialect_engine_mysql, dialect_engine_sqlite,
@@ -36,6 +36,7 @@
 //     and each engine's own settings.
 //   - dialect_registry builds a built-in engine from a name and plain-data options, for a
 //     dialect chosen by configuration, as the sgl command does.
+//   - dialect_kit.Wrap adapts your implementation of dialect_kit.DialectPort.
 //
 // The zero Dialect holds none, and the generator refuses it.
 //

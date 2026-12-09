@@ -205,6 +205,7 @@ linters:
           allow:
             - seagull.sh/seagull/internal
             - seagull.sh/seagull/sdk/dialect$
+            - seagull.sh/seagull/sdk/dialect/dialect_ast$
             - seagull.sh/seagull/sdk/emit$
             - seagull.sh/seagull/sdk/migrate$
             - seagull.sh/seagull/sdk/schema$

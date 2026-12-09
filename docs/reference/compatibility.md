@@ -26,16 +26,15 @@ the table gives the tier of everything else:
 | Tier | Packages | Promise |
 |---|---|---|
 | Stable | `seagull.sh/seagull` (the root facade, with its diagnostic codes), `sdk/observe`, `sdk/migrate` (apart from the executor ports and lexical rule types below) and its `migrate_backend_*` providers, `sdk/dialect/dialect_registry` (whose `Options` may gain fields), the `dialect.Dialect` handle, and each `dialect_engine_*` and `emit_driver_*` provider's `New` function with its options | Changes only in a new major version. |
-| Evolving | `sdk/dialect`'s `Facts` and its schema and type model, `sdk/emit` (the emitter ports and the query and Go-type model), `sdk/emit/emit_kit`, `sdk/emit/emit_testkit`, `sdk/schema` and its `schema_source_postgres` and `schema_source_sqlite` providers, `cmd/sgl/cli`, the lexical rule types of `sdk/migrate` (`Rules` and its companions), and the `sdk/migrate` executor ports (`ExecutorPort`, `SeedExecutorPort`, the optional `HistoryEditorPort` and `SeedLockTrierPort`, `MigrationRecord` and `AppliedMigration`) | May gain fields and methods in minor versions, and existing names keep their meaning. Code that implements an emitter, a schema source or a migration executor may need small updates between minor versions. |
+| Evolving | `sdk/dialect`'s `Facts` and its schema and type model, `sdk/dialect/dialect_kit` (the dialect ports, `Info` and the dialect tools), `sdk/dialect/dialect_ast` (the statement and expression model), `sdk/emit` (the emitter ports and the query and Go-type model), `sdk/emit/emit_kit`, `sdk/emit/emit_testkit`, `sdk/schema` and its `schema_source_postgres` and `schema_source_sqlite` providers, `cmd/sgl/cli`, the lexical rule types of `sdk/migrate` (`Rules` and its companions), and the `sdk/migrate` executor ports (`ExecutorPort`, `SeedExecutorPort`, the optional `HistoryEditorPort` and `SeedLockTrierPort`, `MigrationRecord` and `AppliedMigration`) | May gain fields and methods in minor versions, and existing names keep their meaning. Code that implements a dialect, an emitter, a schema source or a migration executor may need small updates between minor versions. |
 | Unexported | Everything the root package and the `sdk/` packages do not export | No promise. |
 
 ### Dialects
 
-`sdk/dialect` has no port to implement. A `dialect.Dialect` is an opaque handle to one of
-the built-in engines, which a program configures through the engine provider's options or
-`dialect_registry.Options`, because dialects written outside Seagull are not supported. A
-`Facts` value may gain fields in a minor version, as a new kind of fact reaches generated
-code.
+In a minor version, `Facts` and `Info` may gain fields, and `dialect_ast` may gain node
+types and fields. New engine rules usually use optional ports. Required ports may gain
+methods in a minor version. Check the release notes for methods your dialect needs to
+implement.
 
 A dialect's options apply in the order they are given, after the defaults of a flavour
 such as CockroachDB. Each option sets one value, and the last one given wins. For example,

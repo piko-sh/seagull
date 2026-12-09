@@ -70,6 +70,7 @@ func TestInfoPanicsPanicsWithTheValueAndDefersTheRest(t *testing.T) {
 
 	broken := fakedialect.InfoPanics(base, "no info")
 
-	require.PanicsWithValue(t, "no info", func() { broken.Info() })
+	require.PanicsWithValue(t, "no info", func() { fakedialect.Port(broken).Info() })
+	require.Zero(t, broken.Info())
 	require.Equal(t, normalised, broken.NormaliseTypeName("anything"))
 }

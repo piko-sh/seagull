@@ -6,6 +6,7 @@ use (
 	./cmd/sgl
 	./cmd/wasm
 	./examples/catalogue
+	./tests/externalengine
 	./tests/facade
 	./tests/integration/clickhouse
 	./tests/integration/cockroachdb

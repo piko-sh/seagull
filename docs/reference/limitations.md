@@ -152,4 +152,4 @@ These features need additional grammar, catalogue coverage, configuration or out
 Some requests are out of scope for the built-in engines.
 
 - ClickHouse disables `runningDifference` and `neighbor` by default, so Seagull leaves them out of the built-in catalogue. Use a window function such as `lagInFrame`.
-- Spanner, BigQuery and SQL Server need additional dialect implementations. The public dialect handle exposes only the built-in engines. [Dialect API](dialect-api.md)
+- Spanner, BigQuery and SQL Server have no built-in dialect. A dialect written outside Seagull plugs in through `dialect_kit`. [Plug in an external database engine](../how-to/external-engine.md)

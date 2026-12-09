@@ -14,7 +14,10 @@ Embedding gives another tool control over input file systems, configuration, dia
 
 ## Adapt at public boundaries
 
-The root package's generator runs the pipeline and reaches each replaceable part through a port. A schema source (`SchemaSourcePort` in `sdk/schema`) changes where its catalogue comes from, and an emitter (`EmitterPort` in `sdk/emit`) changes the output API. A dialect (`Dialect` in `sdk/dialect`) describes the SQL vocabulary. It is always one of the built-in engines, configured through its options, because dialects written outside Seagull are not supported yet. A preset changes generated names and type defaults. These boundaries let an integration replace the part it needs while sharing the rest of the compiler.
+The generator reads the catalogue from a schema source and lets an emitter choose the
+output API. A dialect supplies the SQL rules. Configure a built-in dialect through its
+options or pass your implementation to `dialect_kit.Wrap`. A preset changes generated
+names and type defaults.
 
 Piko uses that boundary to retain its directive vocabulary and generated API. A standalone project can use the default preset. Keeping vocabulary and schema concerns separate avoids making a naming change into a compiler fork.
 

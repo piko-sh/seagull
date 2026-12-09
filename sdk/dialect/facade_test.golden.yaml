@@ -95,6 +95,52 @@ ColumnOrigin: |- # Kind: Struct
       // Field
       Column string
   }
+ColumnOverride: |- # Kind: Struct
+  struct {
+      // Field
+      NonNullElements *bool
+      // Field
+      Declaration *sqlmodel.TypeDeclaration
+      // Field
+      Column string
+  }
+CompositeType: |- # Kind: Struct
+  struct {
+      // Field
+      Name string
+      // Field
+      Schema string
+      // Field
+      Fields []sqlmodel.Column
+      // Field
+      Origin sqlmodel.MigrationOrigin
+      // Field
+      Anonymous bool
+  }
+Constraint: |- # Kind: Struct
+  struct {
+      // Field
+      Name string
+      // Field
+      ForeignTable string
+      // Field
+      Columns []string
+      // Field
+      ForeignColumns []string
+      // Field
+      Origin sqlmodel.MigrationOrigin
+      // Field
+      Kind sqlmodel.ConstraintKind
+  }
+ConstraintCheck: sqlmodel.ConstraintKind # Kind: Type
+ConstraintForeignKey: sqlmodel.ConstraintKind # Kind: Type
+ConstraintKind: sqlmodel.ConstraintKind # Kind: Type
+ConstraintNotNull: sqlmodel.ConstraintKind # Kind: Type
+ConstraintPrimaryKey: sqlmodel.ConstraintKind # Kind: Type
+ConstraintUnique: sqlmodel.ConstraintKind # Kind: Type
+DataAccessModifiesData: sqlmodel.FunctionDataAccess # Kind: Type
+DataAccessReadOnly: sqlmodel.FunctionDataAccess # Kind: Type
+DataAccessUnknown: sqlmodel.FunctionDataAccess # Kind: Type
 DataChange: ast.DataChange # Kind: Type
 DataChangeDelete: ast.DataChange # Kind: Type
 DataChangeInsert: ast.DataChange # Kind: Type
@@ -108,6 +154,39 @@ Dialect: |- # Kind: Struct
       Info() dialect.Facts
       // Method
       NormaliseTypeName(string, ...int) sqlmodel.SQLType
+  }
+Domain: |- # Kind: Struct
+  struct {
+      // Field
+      Name string
+      // Field
+      Schema string
+      // Field
+      Origin sqlmodel.MigrationOrigin
+      // Field
+      BaseType sqlmodel.SQLType
+      // Field
+      ArrayDimensions int
+      // Field
+      NotNull bool
+
+      // Method
+      ValueType() sqlmodel.SQLType
+  }
+Enum: |- # Kind: Struct
+  struct {
+      // Field
+      Array *sqlmodel.TypeArray
+      // Field
+      Name string
+      // Field
+      Schema string
+      // Field
+      Values []string
+      // Field
+      Comment string
+      // Field
+      Origin sqlmodel.MigrationOrigin
   }
 Facts: |- # Kind: Struct
   struct {
@@ -155,8 +234,127 @@ Facts: |- # Kind: Struct
       // Method
       Quoting() dialect.IdentifierQuote
   }
+FieldDeclaration: |- # Kind: Struct
+  struct {
+      // Field
+      Target string
+      // Field
+      Text string
+      // Field
+      Filename string
+      // Field
+      Span diag.TextSpan
+  }
+Function: |- # Kind: Struct
+  struct {
+      // Field
+      Name string
+      // Field
+      Schema string
+      // Field
+      Language string
+      // Field
+      BodySQL string
+      // Field
+      ResultName string
+      // Field
+      Arguments []sqlmodel.FunctionArgument
+      // Field
+      Origin sqlmodel.MigrationOrigin
+      // Field
+      ReturnType sqlmodel.SQLType
+      // Field
+      NullingArgument int
+      // Field
+      ReturnTypeFromArgument int
+      // Field
+      NullUnlessLiteral int
+      // Field
+      NullOnNonNumeric int
+      // Field
+      MinArguments int
+      // Field
+      ReturnsSet bool
+      // Field
+      IsAggregate bool
+      // Field
+      IsWindowOnly bool
+      // Field
+      IsStrict bool
+      // Field
+      NullableBehaviour sqlmodel.FunctionNullableBehaviour
+      // Field
+      DataAccess sqlmodel.FunctionDataAccess
+      // Field
+      IsVariadic bool
+      // Field
+      IsProcedure bool
+
+      // Method
+      RequiredArguments() int
+  }
+FunctionArgument: |- # Kind: Struct
+  struct {
+      // Field
+      Name string
+      // Field
+      Type sqlmodel.SQLType
+      // Field
+      IsOptional bool
+      // Field
+      NotNull bool
+  }
+FunctionDataAccess: sqlmodel.FunctionDataAccess # Kind: Type
+FunctionNullableBehaviour: sqlmodel.FunctionNullableBehaviour # Kind: Type
+FunctionNullableCalledOnNull: sqlmodel.FunctionNullableBehaviour # Kind: Type
+FunctionNullableNeverNull: sqlmodel.FunctionNullableBehaviour # Kind: Type
+FunctionNullableNoFiniteValues: sqlmodel.FunctionNullableBehaviour # Kind: Type
+FunctionNullableNoValues: sqlmodel.FunctionNullableBehaviour # Kind: Type
+FunctionNullableNullWhenArgumentNull: sqlmodel.FunctionNullableBehaviour # Kind: Type
+FunctionNullableNullWithoutArgument: sqlmodel.FunctionNullableBehaviour # Kind: Type
+FunctionNullableReturnsNullOnNull: sqlmodel.FunctionNullableBehaviour # Kind: Type
+FunctionOption: func(*sqlmodel.Function) # Kind: Func
 GeneratedKind: sqlmodel.GeneratedKind # Kind: Type
 GeneratedKindEngine: sqlmodel.GeneratedKind # Kind: Type
+GeneratedKindNone: sqlmodel.GeneratedKind # Kind: Type
+GeneratedKindStored: sqlmodel.GeneratedKind # Kind: Type
+GeneratedKindVirtual: sqlmodel.GeneratedKind # Kind: Type
+HoldsJSON: func(*sqlmodel.SQLType) bool # Kind: Func
+IdentifierCase: |- # Kind: Struct
+  struct {
+      // Field
+      Unquoted sqlmodel.IdentifierFolding
+      // Field
+      Insensitive bool
+
+      // Method
+      Equal(string, string) bool
+      // Method
+      Fold(string, bool) string
+      // Method
+      Key(string) string
+  }
+IdentifierFolding: sqlmodel.IdentifierFolding # Kind: Type
+IdentifierFoldingLower: sqlmodel.IdentifierFolding # Kind: Type
+IdentifierFoldingNone: sqlmodel.IdentifierFolding # Kind: Type
+IdentifierFoldingUpper: sqlmodel.IdentifierFolding # Kind: Type
+Index: |- # Kind: Struct
+  struct {
+      // Field
+      Name string
+      // Field
+      Columns []string
+      // Field
+      Origin sqlmodel.MigrationOrigin
+      // Field
+      IsUnique bool
+      // Field
+      IsPrimary bool
+      // Field
+      IsFullText bool
+  }
+MaterializedViewRowType: sqlmodel.RowTypeRelations # Kind: Type
+MaxArrayDimensions: int # Kind: Type
 MaxTypeDepth: int # Kind: Type
 MigrationOrigin: |- # Kind: Struct
   struct {
@@ -167,8 +365,32 @@ MigrationOrigin: |- # Kind: Struct
       // Field
       Statement int
   }
+NetworkKind: sqlmodel.NetworkKind # Kind: Type
+NetworkKindAddress: sqlmodel.NetworkKind # Kind: Type
+NetworkKindHardware: sqlmodel.NetworkKind # Kind: Type
+NetworkKindNone: sqlmodel.NetworkKind # Kind: Type
+NetworkKindPrefix: sqlmodel.NetworkKind # Kind: Type
 NewColumn: func(string, sqlmodel.SQLType, bool) sqlmodel.Column # Kind: Func
+NewFloatType: func(string, int) sqlmodel.SQLType # Kind: Func
+NewFunction: func([]sqlmodel.FunctionArgument, sqlmodel.SQLType, sqlmodel.FunctionNullableBehaviour, ...sqlmodel.FunctionOption) *sqlmodel.Function # Kind: Func
+NewIntegerType: func(string, int, bool) sqlmodel.SQLType # Kind: Func
+NewNetworkType: func(string, sqlmodel.NetworkKind) sqlmodel.SQLType # Kind: Func
 NewSQLType: func(sqlmodel.SQLTypeCategory, string) sqlmodel.SQLType # Kind: Func
+NewTemporalType: func(string, sqlmodel.TemporalKind, bool) sqlmodel.SQLType # Kind: Func
+ParameterContext: sqlmodel.ParameterContext # Kind: Type
+ParameterContextAssignment: sqlmodel.ParameterContext # Kind: Type
+ParameterContextBetween: sqlmodel.ParameterContext # Kind: Type
+ParameterContextCast: sqlmodel.ParameterContext # Kind: Type
+ParameterContextComparison: sqlmodel.ParameterContext # Kind: Type
+ParameterContextFunctionArgument: sqlmodel.ParameterContext # Kind: Type
+ParameterContextInList: sqlmodel.ParameterContext # Kind: Type
+ParameterContextLike: sqlmodel.ParameterContext # Kind: Type
+ParameterContextLimit: sqlmodel.ParameterContext # Kind: Type
+ParameterContextOffset: sqlmodel.ParameterContext # Kind: Type
+ParameterContextUnknown: sqlmodel.ParameterContext # Kind: Type
+ParameterDirectiveNone: sqlmodel.ParameterDirectiveKind # Kind: Type
+ParameterDirectiveParam: sqlmodel.ParameterDirectiveKind # Kind: Type
+ParameterDirectiveSortable: sqlmodel.ParameterDirectiveKind # Kind: Type
 PlaceholderAnonymous: dialect.PlaceholderKind # Kind: Type
 PlaceholderKind: dialect.PlaceholderKind # Kind: Type
 PlaceholderNamed: dialect.PlaceholderKind # Kind: Type
@@ -207,6 +429,15 @@ Placeholders: |- # Kind: Struct
       // Method
       Read(string) (dialect.PlaceholderReading, bool)
   }
+QueryCommandAsyncExec: sqlmodel.QueryCommand # Kind: Type
+QueryCommandBatch: sqlmodel.QueryCommand # Kind: Type
+QueryCommandCopyFrom: sqlmodel.QueryCommand # Kind: Type
+QueryCommandExec: sqlmodel.QueryCommand # Kind: Type
+QueryCommandExecResult: sqlmodel.QueryCommand # Kind: Type
+QueryCommandExecRows: sqlmodel.QueryCommand # Kind: Type
+QueryCommandMany: sqlmodel.QueryCommand # Kind: Type
+QueryCommandOne: sqlmodel.QueryCommand # Kind: Type
+QueryCommandStream: sqlmodel.QueryCommand # Kind: Type
 RangeType: |- # Kind: Struct
   struct {
       // Field
@@ -226,6 +457,11 @@ RangeType: |- # Kind: Struct
       // Field
       Multirange bool
   }
+RowQuantifierAll: sqlmodel.RowQuantifier # Kind: Type
+RowQuantifierDistinct: sqlmodel.RowQuantifier # Kind: Type
+RowQuantifierDistinctOn: sqlmodel.RowQuantifier # Kind: Type
+RowQuantifierNone: sqlmodel.RowQuantifier # Kind: Type
+RowTypeRelations: sqlmodel.RowTypeRelations # Kind: Type
 SQLType: |- # Kind: Struct
   struct {
       // Field
@@ -292,7 +528,51 @@ Schema: |- # Kind: Struct
       // Field
       Name string
   }
+SegmentColumn: sqlmodel.SQLSegmentKind # Kind: Type
+SegmentFilter: sqlmodel.SQLSegmentKind # Kind: Type
+SegmentList: sqlmodel.SQLSegmentKind # Kind: Type
+SegmentNativeJSON: sqlmodel.SQLSegmentKind # Kind: Type
+SegmentOrderBy: sqlmodel.SQLSegmentKind # Kind: Type
+SegmentPagination: sqlmodel.SQLSegmentKind # Kind: Type
+SegmentParameter: sqlmodel.SQLSegmentKind # Kind: Type
+SegmentStar: sqlmodel.SQLSegmentKind # Kind: Type
+SegmentText: sqlmodel.SQLSegmentKind # Kind: Type
+SegmentValuesRow: sqlmodel.SQLSegmentKind # Kind: Type
+SegmentWrap: sqlmodel.SQLSegmentKind # Kind: Type
+Sequence: |- # Kind: Struct
+  struct {
+      // Field
+      Name string
+      // Field
+      Schema string
+      // Field
+      OwnedByTable string
+      // Field
+      OwnedByColumn string
+      // Field
+      Columns []sqlmodel.Column
+      // Field
+      Origin sqlmodel.MigrationOrigin
+  }
 ServerVersionPattern: func() string # Kind: Func
+StarColumn: |- # Kind: Struct
+  struct {
+      // Field
+      Qualifier string
+      // Field
+      Name string
+      // Field
+      Column int
+  }
+StructField: |- # Kind: Struct
+  struct {
+      // Field
+      Name string
+      // Field
+      SQLType sqlmodel.SQLType
+      // Field
+      Positional bool
+  }
 Table: |- # Kind: Struct
   struct {
       // Field
@@ -329,9 +609,11 @@ TableName: |- # Kind: Struct
       // Field
       Name string
   }
+TableRowType: sqlmodel.RowTypeRelations # Kind: Type
 TemporalKind: sqlmodel.TemporalKind # Kind: Type
 TemporalKindDate: sqlmodel.TemporalKind # Kind: Type
 TemporalKindInterval: sqlmodel.TemporalKind # Kind: Type
+TemporalKindNone: sqlmodel.TemporalKind # Kind: Type
 TemporalKindTime: sqlmodel.TemporalKind # Kind: Type
 TemporalKindTimestamp: sqlmodel.TemporalKind # Kind: Type
 TypeArray: |- # Kind: Struct
@@ -372,3 +654,43 @@ TypeDeclaration: |- # Kind: Struct
       // Field
       Span diag.TextSpan
   }
+TypeTooDeep: func(*sqlmodel.SQLType) bool # Kind: Func
+UnionMember: |- # Kind: Struct
+  struct {
+      // Field
+      Tag string
+      // Field
+      SQLType sqlmodel.SQLType
+  }
+View: |- # Kind: Struct
+  struct {
+      // Field
+      ColumnsReason diag.ResolutionReason
+      // Field
+      Name string
+      // Field
+      Schema string
+      // Field
+      Columns []sqlmodel.Column
+      // Field
+      Definition string
+      // Field
+      Comment string
+      // Field
+      Broken string
+      // Field
+      Origin sqlmodel.MigrationOrigin
+      // Field
+      Kind sqlmodel.ViewKind
+  }
+ViewKind: sqlmodel.ViewKind # Kind: Type
+ViewMaterialized: sqlmodel.ViewKind # Kind: Type
+ViewOrdinary: sqlmodel.ViewKind # Kind: Type
+ViewRowType: sqlmodel.RowTypeRelations # Kind: Type
+WithAggregate: func() func(*sqlmodel.Function) # Kind: Func
+WithFunctionName: func(string) func(*sqlmodel.Function) # Kind: Func
+WithMinArguments: func(int) func(*sqlmodel.Function) # Kind: Func
+WithNullingArgument: func(int) func(*sqlmodel.Function) # Kind: Func
+WithReturnTypeFromArgument: func(int) func(*sqlmodel.Function) # Kind: Func
+WithReturnsSet: func() func(*sqlmodel.Function) # Kind: Func
+WithVariadic: func(int) func(*sqlmodel.Function) # Kind: Func
