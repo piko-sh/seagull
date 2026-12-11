@@ -106,9 +106,9 @@ func foreignPlaceholderWarning(tokens []token, index int) ast.Warning {
 	current := tokens[index]
 	if current.Value == "@" {
 		return ast.Warning{Message: fmt.Sprintf(atPlaceholderMessage, tokens[index+1].Value),
-			Span: ast.Span{Start: current.Start, End: tokens[index+1].End}}
+			Span: ast.Span{Start: current.Start, End: tokens[index+1].End}, NullTestParameter: 0}
 	}
-	return ast.Warning{Message: questionPlaceholderMessage, Span: ast.Span{Start: current.Start, End: current.End}}
+	return ast.Warning{Message: questionPlaceholderMessage, Span: ast.Span{Start: current.Start, End: current.End}, NullTestParameter: 0}
 }
 
 // writesName reports whether a token is an unquoted name written right after an offset,

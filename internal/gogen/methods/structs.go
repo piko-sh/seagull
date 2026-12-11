@@ -74,7 +74,7 @@ func HasOutputColumns(query *sqlmodel.AnalysedQuery) bool {
 		return false
 	}
 	switch query.Command {
-	case sqlmodel.QueryCommandOne, sqlmodel.QueryCommandMany, sqlmodel.QueryCommandStream, sqlmodel.QueryCommandBatch:
+	case sqlmodel.QueryCommandOne, sqlmodel.QueryCommandMany, sqlmodel.QueryCommandStream:
 		return true
 	default:
 		return false

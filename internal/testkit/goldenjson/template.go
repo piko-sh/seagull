@@ -140,6 +140,14 @@ func writeTemplateSegment(builder *strings.Builder, segment *sqlmodel.SQLSegment
 		builder.WriteString(templateBodySeparator)
 		writeTemplateEscaped(builder, segment.Text, "")
 		builder.WriteString(templateClose)
+	case sqlmodel.SegmentListNullTest:
+		builder.WriteString(templateOpen)
+		if segment.Negated {
+			builder.WriteString("not ")
+		}
+		builder.WriteString("null ")
+		writeTemplateParameterHead(builder, segment)
+		builder.WriteString(templateClose)
 	case sqlmodel.SegmentColumn:
 		writeTemplateColumn(builder, segment)
 	case sqlmodel.SegmentNativeJSON:

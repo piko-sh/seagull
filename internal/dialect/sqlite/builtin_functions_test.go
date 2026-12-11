@@ -226,8 +226,8 @@ func TestBuiltinFunctionCatalogueKeepsEverySignature(t *testing.T) {
 		signatures += len(overloads)
 	}
 
-	require.Len(t, functions, 132)
-	require.Equal(t, 150, signatures)
+	require.Len(t, functions, 135)
+	require.Equal(t, 154, signatures)
 }
 
 func TestBuiltinFunctionsIgnoreExtraTypes(t *testing.T) {

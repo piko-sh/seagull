@@ -226,6 +226,6 @@ func localSessionPath(names []string) *ast.SchemaChange {
 func (p *parser) unresolvedSessionPath(first int) *ast.SchemaChange {
 	change := ast.NewSchemaChange(&ast.SetSearchPath{Schemas: nil, Local: false, RequireSchemas: true, FirstUnresolved: 0, FirstTypeSchemaExplicit: false})
 	change.UnanalysedParts = []ast.Warning{{Span: p.absoluteSpan(first, p.Position),
-		Message: "the migration schema search path cannot be identified from the supplied schema. Migration changes are skipped until RESET or DEFAULT restores the path"}}
+		Message: "the migration schema search path cannot be identified from the supplied schema. Migration changes are skipped until RESET or DEFAULT restores the path", NullTestParameter: 0}}
 	return change
 }

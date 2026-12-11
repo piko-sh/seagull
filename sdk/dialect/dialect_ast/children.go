@@ -106,3 +106,13 @@ func InnerQuery(expression Expression) (*RawQueryAnalysis, bool) {
 func IsNil(expression Expression) bool {
 	return ast.IsNil(expression)
 }
+
+// CaseResults collects a CASE expression's branch results and appends ELSE when present.
+//
+// Takes expression (*CaseWhenExpression) which supplies the branches and may be nil.
+//
+// Returns []Expression which holds the original result expressions in a new slice, or nil
+// when expression is nil.
+func CaseResults(expression *CaseWhenExpression) []Expression {
+	return ast.CaseResults(expression)
+}

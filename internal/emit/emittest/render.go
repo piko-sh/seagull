@@ -367,7 +367,7 @@ func (syntax *dialectSyntax) catalogue(tables []corpusTable) *sqlmodel.Catalogue
 		if slices.ContainsFunc(table.columns, func(column corpusColumn) bool { return holdsEnum(column.kind) }) {
 			enum := syntax.enumType()
 			schema.Enums[identifiers.Key(enum.EngineName)] = &sqlmodel.Enum{Array: nil, Name: enum.EngineName, Schema: schema.Name, Values: enum.EnumValues,
-				Comment: "", Origin: sqlmodel.MigrationOrigin{}}
+				Comment: "", Origin: sqlmodel.MigrationOrigin{}, IsExternal: false}
 		}
 	}
 	catalogue := &sqlmodel.Catalogue{}

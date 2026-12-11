@@ -52,7 +52,7 @@ type Generator struct {
 // used or the dialect does not describe itself fully, or ErrPanic when the dialect
 // panicked describing itself or the emitter's naming reservation panicked.
 func New(engine dialect.Dialect, options ...Option) (*Generator, error) {
-	generator, err := app.New(dialect.Unwrap(engine), options...)
+	generator, err := app.New(dialect.Unwrap(engine), append([]Option{externalSchemaFiles()}, options...)...)
 	if err != nil {
 		return nil, err
 	}

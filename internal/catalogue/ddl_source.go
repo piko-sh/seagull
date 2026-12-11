@@ -91,18 +91,19 @@ func (source *DDLSource) BuildCatalogue(ctx context.Context) (*sqlmodel.Catalogu
 	if err != nil {
 		return nil, nil, err
 	}
-	return ReplayDDL(ctx, dialect.ForAnalysis(source.engine), scripts, namespace.Default(), Seed{CustomFunctions: nil, ColumnOverrides: nil})
+	return ReplayDDL(ctx, dialect.ForAnalysis(source.engine), scripts, namespace.Default(),
+		Seed{CustomFunctions: nil, ColumnOverrides: nil, ExternalDDL: nil})
 }
 
-// ReplayDDL builds a catalogue by replaying DDL scripts in order, each as a migration is
-// replayed, onto a catalogue holding what the seed adds. No object carries a migration
-// origin.
+// ReplayDDL builds a catalogue by applying external DDL before declared DDL.
+//
+// Objects created by either source have no migration origin.
 //
 // Takes bound (*dialect.AnalysisDialect) which parses and interprets the DDL.
 // Takes scripts ([]schema.DDLScript) which hold the DDL in the order it applies.
 // Takes prefixes (namespace.Set) which names the directive prefixes recognised in the
 // DDL's comments.
-// Takes seed (Seed) which holds the custom functions and column overrides.
+// Takes seed (Seed) which holds custom functions, column overrides and external DDL.
 //
 // Returns *sqlmodel.Catalogue which holds the schema the DDL states.
 // Returns []diag.SourceError which holds the replay's diagnostics.
@@ -119,8 +120,11 @@ func ReplayDDL(
 	if err != nil {
 		return nil, nil, fmt.Errorf("building catalogue from DDL: %w", err)
 	}
+	diagnostics, externalError := builder.applyExternalDDL(ctx, seed.ExternalDDL)
+	if externalError != nil {
+		return nil, diagnostics, externalError
+	}
 	builder.withoutOrigins = true
-	var diagnostics []diag.SourceError
 	for index, script := range scripts {
 		applied, applyError := builder.ApplyMigration(ctx, script.Name, []byte(script.Text), index)
 		diagnostics = append(diagnostics, applied...)

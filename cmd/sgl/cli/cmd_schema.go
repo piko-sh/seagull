@@ -208,10 +208,10 @@ func (inv *invocation) runSchemaDump(ctx context.Context, arguments []string) in
 	return exitOK
 }
 
-// dumpCatalogue converts a catalogue to its printed form.
+// dumpCatalogue builds a schema dump that omits external objects.
 //
 // Takes database (string) which names the database.
-// Takes catalogue (*dialect.Catalogue) which is converted.
+// Takes catalogue (*dialect.Catalogue) which supplies the database objects.
 //
 // Returns schemaDump which is sorted for stable output.
 func dumpCatalogue(database string, catalogue *dialect.Catalogue) schemaDump {
@@ -220,24 +220,34 @@ func dumpCatalogue(database string, catalogue *dialect.Catalogue) schemaDump {
 		return dump
 	}
 	for _, schemaName := range slices.Sorted(maps.Keys(catalogue.Schemas)) {
-		schema := catalogue.Schemas[schemaName]
-		if schema == nil {
-			continue
-		}
-		for _, tableName := range slices.Sorted(maps.Keys(schema.Tables)) {
-			table := schema.Tables[tableName]
-			dump.Tables = append(dump.Tables, tableDump{Schema: schemaName, Name: table.Name, Columns: dumpColumns(table.Columns), PrimaryKey: table.PrimaryKey})
-		}
-		for _, viewName := range slices.Sorted(maps.Keys(schema.Views)) {
-			view := schema.Views[viewName]
-			dump.Views = append(dump.Views, tableDump{Schema: schemaName, Name: view.Name, Columns: dumpColumns(view.Columns), PrimaryKey: nil})
-		}
-		for _, enumName := range slices.Sorted(maps.Keys(schema.Enums)) {
-			enum := schema.Enums[enumName]
-			dump.Enums = append(dump.Enums, enumDump{Schema: schemaName, Name: enum.Name, Values: enum.Values})
+		if schema := catalogue.Schemas[schemaName]; schema != nil {
+			dumpSchema(&dump, schemaName, schema)
 		}
 	}
 	return dump
+}
+
+// dumpSchema appends tables, views and enums in name order, skipping external objects.
+//
+// Takes dump (*schemaDump) which receives the objects.
+// Takes schemaName (string) which is the schema's key in the catalogue.
+// Takes schema (*dialect.Schema) which supplies the objects.
+func dumpSchema(dump *schemaDump, schemaName string, schema *dialect.Schema) {
+	for _, tableName := range slices.Sorted(maps.Keys(schema.Tables)) {
+		if table := schema.Tables[tableName]; !table.IsExternal {
+			dump.Tables = append(dump.Tables, tableDump{Schema: schemaName, Name: table.Name, Columns: dumpColumns(table.Columns), PrimaryKey: table.PrimaryKey})
+		}
+	}
+	for _, viewName := range slices.Sorted(maps.Keys(schema.Views)) {
+		if view := schema.Views[viewName]; !view.IsExternal {
+			dump.Views = append(dump.Views, tableDump{Schema: schemaName, Name: view.Name, Columns: dumpColumns(view.Columns), PrimaryKey: nil})
+		}
+	}
+	for _, enumName := range slices.Sorted(maps.Keys(schema.Enums)) {
+		if enum := schema.Enums[enumName]; !enum.IsExternal {
+			dump.Enums = append(dump.Enums, enumDump{Schema: schemaName, Name: enum.Name, Values: enum.Values})
+		}
+	}
 }
 
 // dumpColumns converts columns to their printed form.

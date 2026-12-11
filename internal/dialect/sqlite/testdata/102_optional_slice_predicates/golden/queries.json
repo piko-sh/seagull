@@ -1,0 +1,146 @@
+[
+  {
+    "Command": "many",
+    "Filename": "jobs.sql",
+    "Line": 1,
+    "Name": "ListJobsByOptionalStatuses",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "Nullable": true,
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "jobs",
+            "Schema": "main"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "bigint",
+          "Width": 64
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "jobs",
+        "SourceTable": "jobs"
+      },
+      {
+        "Name": "status",
+        "Origin": {
+          "Column": "status",
+          "Table": {
+            "Name": "jobs",
+            "Schema": "main"
+          }
+        },
+        "SQLType": {
+          "Category": "text",
+          "EngineName": "text"
+        },
+        "SourceColumn": "status",
+        "SourceQualifier": "jobs",
+        "SourceTable": "jobs"
+      }
+    ],
+    "Parameters": [
+      {
+        "Context": "unknown",
+        "IsSlice": true,
+        "Kind": "param",
+        "Name": "statuses",
+        "Number": 1,
+        "Origin": {
+          "Column": "status",
+          "Table": {
+            "Name": "jobs",
+            "Schema": "main"
+          }
+        },
+        "SQLType": {
+          "Category": "text",
+          "EngineName": "text"
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "ResultShape": {
+      "Named": [
+        0
+      ]
+    },
+    "SQL": "-- sgl.query(name: ListJobsByOptionalStatuses, command: many)\n-- :statuses as sgl.param(kind: slice)\nSELECT id, status FROM jobs\nWHERE :statuses IS NULL OR status IN (:statuses)\nORDER BY id;",
+    "Template": "SELECT ⟨c0:id⟩, ⟨c1:status⟩ FROM jobs\\nWHERE ⟨null p0⟩ OR status ⟨in p0:IN ⟩\\nORDER BY id;⟨arguments p0⟩"
+  },
+  {
+    "Command": "many",
+    "Filename": "jobs.sql",
+    "Line": 7,
+    "Name": "ListJobsWhenStatusesPresent",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "Nullable": true,
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "jobs",
+            "Schema": "main"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "bigint",
+          "Width": 64
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "jobs",
+        "SourceTable": "jobs"
+      },
+      {
+        "Name": "status",
+        "Origin": {
+          "Column": "status",
+          "Table": {
+            "Name": "jobs",
+            "Schema": "main"
+          }
+        },
+        "SQLType": {
+          "Category": "text",
+          "EngineName": "text"
+        },
+        "SourceColumn": "status",
+        "SourceQualifier": "jobs",
+        "SourceTable": "jobs"
+      }
+    ],
+    "Parameters": [
+      {
+        "Context": "unknown",
+        "IsSlice": true,
+        "Kind": "param",
+        "Name": "statuses",
+        "Number": 1,
+        "Origin": {
+          "Column": "status",
+          "Table": {
+            "Name": "jobs",
+            "Schema": "main"
+          }
+        },
+        "SQLType": {
+          "Category": "text",
+          "EngineName": "text"
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "ResultShape": {
+      "Named": [
+        0
+      ]
+    },
+    "SQL": "-- sgl.query(name: ListJobsWhenStatusesPresent, command: many)\n-- :statuses as sgl.param(kind: slice)\nSELECT id, status FROM jobs\nWHERE (:statuses) IS NOT NULL AND status NOT IN (:statuses)\nORDER BY id;",
+    "Template": "SELECT ⟨c0:id⟩, ⟨c1:status⟩ FROM jobs\\nWHERE ⟨not null p0⟩ AND status ⟨not in p0:NOT IN ⟩\\nORDER BY id;⟨arguments p0⟩"
+  }
+]

@@ -386,7 +386,7 @@ func ListQueryFiles(ctx context.Context, fileReader FileReader, directory string
 			}
 			continue
 		}
-		if isSpecialFile(entry) || !strings.HasSuffix(entry.Name(), sqlFileSuffix) {
+		if IsSpecialFile(entry) || !strings.HasSuffix(entry.Name(), sqlFileSuffix) {
 			continue
 		}
 		listed.Names = append(listed.Names, entry.Name())

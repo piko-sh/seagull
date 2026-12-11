@@ -51,10 +51,10 @@ var (
 	// data.
 	functionAuditSkippedFlags = []string{"aggregate", "returns-set", "modifies-data", "window"}
 
-	// functionAuditVolatile lists functions whose results vary or that wait, which the audit
-	// does not call.
+	// functionAuditVolatile lists functions the audit skips for side effects, delays or
+	// varying results.
 	functionAuditVolatile = map[string]bool{
-		"random": true, "rand": true, "sleep": true, "pg_sleep": true, "nextval": true, "setval": true, "uuid": true,
+		"random": true, "rand": true, "sleep": true, "pg_sleep": true, "pg_sleep_for": true, "pg_sleep_until": true, "nextval": true, "setval": true, "uuid": true,
 		"gen_random_uuid": true, "randomblob": true, "load_extension": true, "benchmark": true, "get_lock": true,
 		"release_lock": true, "sleepeachrow": true, "throwif": true,
 	}
@@ -214,7 +214,7 @@ func (audit *functionAudit) typesNullable(ctx context.Context, call string) bool
 		"queries/audit.sql":            {Data: []byte("-- sgl.query(name: Audit, command: one)\nSELECT " + call + " AS result;\n")},
 	}
 	details, err := audit.generator.GenerateDetailed(ctx, seagull.Input{
-		AnalysisInput: seagull.AnalysisInput{Queries: nil, Migrations: files, MigrationDir: "migrations", QueryDir: "queries"},
+		AnalysisInput: seagull.AnalysisInput{Queries: nil, Migrations: files, MigrationDir: "migrations", QueryDir: "queries", ExternalSchemas: nil, ExternalSchemaDir: ""},
 		Package:       "audit",
 		PackagePath:   "",
 	})

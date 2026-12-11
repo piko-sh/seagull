@@ -164,16 +164,15 @@ func (p *parser) readsAsString(name token) bool {
 	return true
 }
 
-// warn records a warning about the SQL a token starts, once however often the token is
-// parsed.
+// warn stores one warning per token offset and replaces any earlier warning there.
 //
-// Takes at (token) which is the token the warning is about.
-// Takes message (string) which says how the engine reads it and how to write it instead.
+// Takes at (token) which locates the SQL that prompted the warning.
+// Takes message (string) which explains the engine behaviour and suggests a rewrite.
 func (p *parser) warn(at token, message string) {
 	if p.warnings == nil {
 		return
 	}
-	p.warnings[at.Start] = ast.Warning{Message: message, Span: ast.Span{Start: at.Start, End: at.End}}
+	p.warnings[at.Start] = ast.Warning{Message: message, Span: ast.Span{Start: at.Start, End: at.End}, NullTestParameter: 0}
 }
 
 // sortedWarnings returns the warnings the parser and its children recorded, in source

@@ -187,6 +187,8 @@ Enum: |- # Kind: Struct
       Comment string
       // Field
       Origin sqlmodel.MigrationOrigin
+      // Field
+      IsExternal bool
   }
 Facts: |- # Kind: Struct
   struct {
@@ -531,6 +533,7 @@ Schema: |- # Kind: Struct
 SegmentColumn: sqlmodel.SQLSegmentKind # Kind: Type
 SegmentFilter: sqlmodel.SQLSegmentKind # Kind: Type
 SegmentList: sqlmodel.SQLSegmentKind # Kind: Type
+SegmentListNullTest: sqlmodel.SQLSegmentKind # Kind: Type
 SegmentNativeJSON: sqlmodel.SQLSegmentKind # Kind: Type
 SegmentOrderBy: sqlmodel.SQLSegmentKind # Kind: Type
 SegmentPagination: sqlmodel.SQLSegmentKind # Kind: Type
@@ -601,6 +604,8 @@ Table: |- # Kind: Struct
       IsVirtual bool
       // Field
       IsWithoutRowID bool
+      // Field
+      IsExternal bool
   }
 TableName: |- # Kind: Struct
   struct {
@@ -682,6 +687,8 @@ View: |- # Kind: Struct
       Origin sqlmodel.MigrationOrigin
       // Field
       Kind sqlmodel.ViewKind
+      // Field
+      IsExternal bool
   }
 ViewKind: sqlmodel.ViewKind # Kind: Type
 ViewMaterialized: sqlmodel.ViewKind # Kind: Type

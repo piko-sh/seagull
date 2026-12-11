@@ -1,0 +1,5 @@
+CREATE TABLE jobs (
+	id BIGINT PRIMARY KEY,
+	status VARCHAR(64) NOT NULL,
+	queue VARCHAR(64) NOT NULL
+);

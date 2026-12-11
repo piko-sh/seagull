@@ -210,8 +210,8 @@ func (a *QueryAnalyser) analyseBlock(ctx context.Context, block sqlfile.QueryBlo
 		diagbuild.Failure(filename, block.SQL, block.StartLine, "failed to analyse the query block", err))
 }
 
-// analyseQuery is AnalyseQuery without its panic guard, collecting the diagnostics as it
-// goes so those found before a panic are still reported.
+// analyseQuery analyses a query and records diagnostics as they are found so the caller
+// can report them if analysis panics.
 //
 // Takes block (sqlfile.QueryBlock) which holds the raw SQL text and line information.
 // Takes filename (string) which identifies the source file for query diagnostics.
@@ -278,6 +278,7 @@ func (a *QueryAnalyser) analyseQuery(
 		directives:    directives,
 		rawAnalysis:   rawAnalysis,
 	})
+	*allDiagnostics = append(*allDiagnostics, location.nullTestWarnings(rawAnalysis, query)...)
 	*allDiagnostics = append(*allDiagnostics, assembled.diagnostics...)
 	*allDiagnostics = append(*allDiagnostics, a.applyRowType(query, directives, directiveBlock, filename)...)
 	subject := a.diagnosticSubject(query, rawAnalysis, &resolution, directiveBlock, filename, *allDiagnostics)
@@ -684,15 +685,20 @@ func (location statementLocation) place(
 	return diagbuild.Located(location.filename, placed, code, severity, message, suggestion)
 }
 
-// dialectWarnings turns what the dialect warns of in the statement into warnings, each
-// placed as place places it.
+// dialectWarnings locates dialect warnings in the query source.
+//
+// Warnings about null tests are deferred until the template shows which tests are
+// rewritten.
 //
 // Takes warnings ([]ast.Warning) which are the dialect's warnings.
 //
-// Returns []diag.SourceError which holds one located warning per dialect warning.
+// Returns []diag.SourceError which holds the located warnings other than null tests.
 func (location statementLocation) dialectWarnings(warnings []ast.Warning) []diag.SourceError {
 	diagnostics := make([]diag.SourceError, 0, len(warnings))
 	for index, warning := range warnings {
+		if warning.NullTestParameter != 0 {
+			continue
+		}
 		diagnostics = append(diagnostics, location.place(index, warning.Span, diag.CodeEngineReading, diag.SeverityWarning,
 			warning.Message, ""))
 	}
@@ -745,4 +751,56 @@ func extractDirectiveMetadata(
 		queryCommand = directiveBlock.Command.Command
 	}
 	return queryName, queryCommand, directive.ExtractQueryDirectives(directiveBlock)
+}
+
+// nullTestWarnings reports dialect warnings for parameter null tests left in the SQL.
+//
+// If template assembly failed, all dialect warnings about null tests are reported.
+//
+// Takes rawAnalysis (*ast.RawQueryAnalysis) which holds the dialect's warnings.
+// Takes query (*sqlmodel.AnalysedQuery) which identifies rewritten tests, or is nil when
+// template assembly failed.
+//
+// Returns []diag.SourceError which holds the warnings that still apply.
+func (location statementLocation) nullTestWarnings(rawAnalysis *ast.RawQueryAnalysis, query *sqlmodel.AnalysedQuery) []diag.SourceError {
+	if rawAnalysis == nil {
+		return nil
+	}
+	var rewritten map[int]bool
+	if query != nil {
+		rewritten = rewrittenNullTests(query.Template.Segments, query.Parameters)
+	}
+	var diagnostics []diag.SourceError
+	for index, warning := range rawAnalysis.Warnings {
+		if warning.NullTestParameter == 0 || rewritten[warning.NullTestParameter] {
+			continue
+		}
+		diagnostics = append(diagnostics, location.place(index, warning.Span, diag.CodeEngineReading, diag.SeverityWarning, warning.Message, ""))
+	}
+	return diagnostics
+}
+
+// rewrittenNullTests finds slice parameters whose null tests the template rewrites.
+//
+// Takes segments ([]sqlmodel.SQLSegment) which are the template segments to walk.
+// Takes parameters ([]sqlmodel.QueryParameter) which are the query's parameters.
+//
+// Returns map[int]bool which holds the parameter numbers.
+func rewrittenNullTests(segments []sqlmodel.SQLSegment, parameters []sqlmodel.QueryParameter) map[int]bool {
+	found := make(map[int]bool)
+	pending := [][]sqlmodel.SQLSegment{segments}
+	for len(pending) > 0 {
+		items := pending[len(pending)-1]
+		pending = pending[:len(pending)-1]
+		for index := range items {
+			segment := &items[index]
+			if segment.Kind == sqlmodel.SegmentListNullTest && segment.Parameter >= 0 && segment.Parameter < len(parameters) {
+				found[parameters[segment.Parameter].Number] = true
+			}
+			if len(segment.Children) > 0 {
+				pending = append(pending, segment.Children)
+			}
+		}
+	}
+	return found
 }

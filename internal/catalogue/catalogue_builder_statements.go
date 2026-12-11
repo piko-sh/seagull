@@ -175,8 +175,10 @@ func (b *catalogueBuilder) applyStatement(
 	}
 }
 
-// applyStatementMutation applies one of a statement's mutations and records its
-// diagnostics. A failed mutation forgets the table the statement created.
+// applyStatementMutation applies a schema change and records its diagnostics.
+//
+// A failed mutation removes the table created by the statement. The external object guard
+// rejects migration changes before IF NOT EXISTS is considered.
 //
 // Takes position (int) which is the mutation's place in the statement.
 // Takes next (*ast.SchemaChange) which is the mutation.
@@ -195,6 +197,16 @@ func (b *catalogueBuilder) applyStatementMutation(
 ) bool {
 	if b.info.DDL.CheckQualifiedTypeCommentKind {
 		b.domainComments.observe(next)
+	}
+	if adopted, ok := b.adoptLiveObject(next, source); ok {
+		*applied = append(*applied, adopted...)
+		return true
+	}
+	if !b.searchPaths.unresolved {
+		if refusal := b.refuseExternalTarget(next); refusal != nil {
+			*applied = append(*applied, b.mutationFailure(source, refusal))
+			return true
+		}
 	}
 	before := b.createdTable(position, next)
 	if before != nil && next.CreatedTable().IfNotExists {
@@ -554,18 +566,20 @@ type statementSite struct {
 	line int
 }
 
-// mutationErrorCode maps a duplicate object to Q067, a missing object to Q068, a
-// recovered dialect panic to Q070, and other failures to Q010.
+// mutationErrorCode maps a rejected schema change to its diagnostic code.
 //
 // Takes err (error) which is the mutation's error.
 //
-// Returns string which is the diagnostic code.
+// Returns string which is Q067 for a duplicate object, Q068 for a missing object, Q078
+// for a change to an external object, Q070 for a recovered panic, or Q010 otherwise.
 func mutationErrorCode(err error) string {
 	switch {
 	case errors.Is(err, errDuplicateObject):
 		return diag.CodeDuplicateObject
 	case errors.Is(err, errUnknownObject):
 		return diag.CodeUnknownObject
+	case errors.Is(err, errExternalObject):
+		return diag.CodeExternalObjectChanged
 	case errors.Is(err, fault.ErrPanic):
 		return diag.CodeRecoveredPanic
 	default:

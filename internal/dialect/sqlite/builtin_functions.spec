@@ -33,6 +33,7 @@ substring(str text, start integer) text
 substring(str text, start integer, length integer) text
 hex(x any) text
 unhex(x text) blob called-on-null
+unhex(x text, y text) blob called-on-null
 instr(str text, substr text) integer
 unicode(x text) integer called-on-null
 unistr(x text) text
@@ -106,6 +107,9 @@ soundex(x text) text
 octet_length(x any) integer
 randomblob(n integer) blob
 sqlite_version() text never-null
+sqlite_source_id() text never-null
+sqlite_compileoption_used(option text) integer
+sqlite_compileoption_get(n integer) text called-on-null
 concat(value any) text never-null variadic=1
 concat_ws(separator text, value any) text called-on-null variadic=2
 

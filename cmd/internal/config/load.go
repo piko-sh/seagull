@@ -153,7 +153,8 @@ func (c *Config) expandEnvironment(lookup func(string) (string, bool), unresolve
 	}
 }
 
-// resolvePaths makes relative directories relative to base.
+// resolvePaths resolves relative file and directory paths against the configuration
+// directory.
 //
 // Takes base (string) which is the configuration file's directory.
 func (c *Config) resolvePaths(base string) {
@@ -167,6 +168,7 @@ func (c *Config) resolvePaths(base string) {
 		database := &c.Databases[index]
 		database.Migrations = resolve(database.Migrations)
 		database.SchemaPath = resolve(database.SchemaPath)
+		database.ExternalSchemas = resolve(database.ExternalSchemas)
 		database.Queries = resolve(database.Queries)
 		database.Seeds = resolve(database.Seeds)
 		database.Go.Out = resolve(database.Go.Out)

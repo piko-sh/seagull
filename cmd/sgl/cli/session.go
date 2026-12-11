@@ -102,8 +102,8 @@ type sessionOptions struct {
 // Takes database (*config.Database) which is the database.
 // Takes options (sessionOptions) which adjust the session.
 //
-// Returns *session which is ready to use, and Close releases it.
-// Returns error when the configuration cannot be used or a schema source cannot connect.
+// Returns *session which the caller must release with Close.
+// Returns error when the configuration is invalid or a SQL input cannot be opened.
 func (inv *invocation) openSession(ctx context.Context, loaded *project, database *config.Database, options sessionOptions) (*session, error) {
 	assembled, err := inv.assembledDatabase(loaded, database)
 	if err != nil {
@@ -111,7 +111,7 @@ func (inv *invocation) openSession(ctx context.Context, loaded *project, databas
 	}
 	built := assembled.dialect
 
-	input, inputErr := inv.sessionInput(loaded, database)
+	input, inputErr := inv.sessionInput(loaded, database, !options.migrationsOnly)
 	if inputErr != nil {
 		return nil, inputErr
 	}
@@ -224,34 +224,54 @@ func (inv *invocation) schemaConnection(loaded *project, database *config.Databa
 	return database.SchemaFrom, loaded.directory(), nil
 }
 
-// sessionInput names the migrations and queries of a database.
+// sessionInput prepares the SQL inputs and Go package settings for generation.
 //
 // Takes loaded (*project) which holds the configuration file's location.
 // Takes database (*config.Database) which holds the directories.
+// Takes includeExternal (bool) which enables the configured external schema source.
 //
-// Returns seagull.Input which reads them from disk.
-// Returns error when the query directory the configuration names does not exist.
-func (inv *invocation) sessionInput(loaded *project, database *config.Database) (seagull.Input, error) {
-	input, err := inv.analysisInput(loaded, database)
+// Returns seagull.Input which locates the SQL sources and names the output package.
+// Returns error when a query or enabled external schema path cannot be inspected.
+func (inv *invocation) sessionInput(loaded *project, database *config.Database, includeExternal bool) (seagull.Input, error) {
+	input, err := inv.analysisInput(loaded, database, includeExternal)
 	if err != nil {
 		return seagull.Input{}, err
 	}
 	return seagull.Input{AnalysisInput: input, Package: database.Go.Package, PackagePath: packageImportPath(database.Go.Out)}, nil
 }
 
-// analysisInput names the SQL migrations and queries on disk.
+// analysisInput locates the SQL files for analysis.
 //
 // Takes loaded (*project) which locates the configuration.
 // Takes database (*config.Database) which names the source directories.
+// Takes includeExternal (bool) which enables the configured external schema source.
 //
-// Returns seagull.AnalysisInput which opens the SQL sources.
-// Returns error when the named query directory is missing.
-func (inv *invocation) analysisInput(loaded *project, database *config.Database) (seagull.AnalysisInput, error) {
+// Returns seagull.AnalysisInput which names migrations, queries and external schemas.
+// Returns error when a query or enabled external schema path cannot be inspected.
+func (inv *invocation) analysisInput(loaded *project, database *config.Database, includeExternal bool) (seagull.AnalysisInput, error) {
 	queries, err := inv.queryFiles(loaded, database)
 	if err != nil {
 		return seagull.AnalysisInput{}, err
 	}
-	return seagull.AnalysisInput{Migrations: os.DirFS(database.Migrations), Queries: queries, MigrationDir: "", QueryDir: ""}, nil
+	var externalFilesystem fs.FS
+	externalDirectory := ""
+	if includeExternal && database.ExternalSchemas != "" {
+		if _, statErr := os.Stat(database.ExternalSchemas); statErr != nil {
+			return seagull.AnalysisInput{}, usageError("database %q: external_schemas %s in %s: %w",
+				database.Name, inv.display(database.ExternalSchemas), inv.display(loaded.path), statErr)
+		}
+		root, name := schemaFileLocation(database.ExternalSchemas)
+		externalFilesystem = os.DirFS(root)
+		externalDirectory = name
+	}
+	return seagull.AnalysisInput{
+		Migrations:        os.DirFS(database.Migrations),
+		Queries:           queries,
+		ExternalSchemas:   externalFilesystem,
+		MigrationDir:      "",
+		QueryDir:          "",
+		ExternalSchemaDir: externalDirectory,
+	}, nil
 }
 
 // queryFiles opens a database's query directory.

@@ -94,7 +94,7 @@ COMMENT ON TYPE pg_catalog.integer IS '%s'; COMMENT ON TYPE INTEGER IS 'keyword'
 	}
 	ctx, cancel := fuzzContext(t)
 	defer cancel()
-	catalogue, findings, err := analyser.Catalogue(ctx, app.AnalysisInput{Migrations: files, MigrationDir: migrationDirectory, Queries: nil, QueryDir: ""})
+	catalogue, findings, err := analyser.Catalogue(ctx, app.AnalysisInput{Migrations: files, MigrationDir: migrationDirectory, Queries: nil, QueryDir: "", ExternalSchemas: nil, ExternalSchemaDir: ""})
 	if err != nil {
 		t.Fatal(err)
 	}

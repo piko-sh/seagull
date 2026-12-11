@@ -19,9 +19,11 @@
 package methods
 
 import (
+	"cmp"
 	"go/ast"
 	"go/token"
 	"reflect"
+	"slices"
 
 	"piko.sh/goastutil"
 
@@ -44,8 +46,17 @@ const (
 	// suffixList is the helper that writes a slice parameter's list.
 	suffixList = "List"
 
+	// suffixListNull is the helper that writes a slice parameter's IS [NOT] NULL predicate.
+	suffixListNull = "ListNull"
+
 	// suffixListMark is the helper type that locates a slice parameter's list.
 	suffixListMark = "ListMark"
+
+	// suffixNullVariant names the helper-prefixed index into the precomputed SQL variants.
+	suffixNullVariant = "NullVariant"
+
+	// maxPrecomputedNullTests caps precomputation at four tests and sixteen SQL variants.
+	maxPrecomputedNullTests = 4
 )
 
 // Call is how a method runs its query. It holds the statements that settle the SQL and
@@ -88,6 +99,16 @@ func (arguments *Arguments) Expands() bool {
 		}
 	}
 	return false
+}
+
+// Splices reports whether the rendering needs support for expanding slice placeholders or
+// evaluating slice null tests.
+//
+// A null test still counts when a method can use precomputed SQL variants.
+//
+// Returns bool which is true for an expanded list or a slice null test.
+func (arguments *Arguments) Splices() bool {
+	return arguments.Expands() || len(arguments.Rendered.Marks.ListNulls) > 0
 }
 
 // Count returns the expression counting the values the rendering binds in a range of its
@@ -176,19 +197,21 @@ func boxIntegerList(parameter *sqlmodel.QueryParameter, query *gogen.Query) bool
 	}
 }
 
-// ListCalls returns, for each slice list of the rendering in the order rendering marked
-// them, the call that writes it, in the form `sglList(sglListMark{...}, first, count)`.
+// ExpandCalls builds the splice calls for expanded slice lists.
 //
 // Takes emission (*gogen.PackagePlan) which names the helpers and the dialect's empty
 // tests.
 //
-// Returns []*ast.CallExpr which holds one call per list.
-func (arguments *Arguments) ListCalls(emission *gogen.PackagePlan) []*ast.CallExpr {
+// Returns []*ast.CallExpr which lists the calls in SQL order, or nil without expansion.
+func (arguments *Arguments) ExpandCalls(emission *gogen.PackagePlan) []*ast.CallExpr {
+	if !arguments.Expands() {
+		return nil
+	}
+	listMarks := arguments.Rendered.Marks.Lists
 	lists := emission.Dialect().Lists
-	marks := arguments.Rendered.Marks.Lists
-	edits := make([]*ast.CallExpr, 0, len(marks))
-	for index := range marks {
-		mark := &marks[index]
+	calls := make([]*ast.CallExpr, 0, len(listMarks))
+	for index := range listMarks {
+		mark := &listMarks[index]
 		empty := lists.EmptyMembership
 		if mark.Negated {
 			empty = lists.EmptyExclusion
@@ -204,9 +227,55 @@ func (arguments *Arguments) ListCalls(emission *gogen.PackagePlan) []*ast.CallEx
 		}
 		first := arguments.firstNumber(mark.First)
 		count := sliceLength(arguments.Access(mark.Parameter))
-		edits = append(edits, goastutil.CallExpr(goastutil.CachedIdent(emission.Vocabulary.Helper(suffixList)), markLiteral, first, count))
+		calls = append(calls, goastutil.CallExpr(goastutil.CachedIdent(emission.Vocabulary.Helper(suffixList)), markLiteral, first, count))
 	}
-	return edits
+	return calls
+}
+
+// ListCalls builds the splice calls for expanded slice lists and slice null tests.
+//
+// Takes emission (*gogen.PackagePlan) which names the helpers and the dialect's empty
+// tests.
+//
+// Returns []*ast.CallExpr which lists the calls in ascending SQL offset order.
+func (arguments *Arguments) ListCalls(emission *gogen.PackagePlan) []*ast.CallExpr {
+	type offsetEdit struct {
+		call   *ast.CallExpr
+		offset int
+	}
+	expandCalls := arguments.ExpandCalls(emission)
+	nullMarks := arguments.Rendered.Marks.ListNulls
+	edits := make([]offsetEdit, 0, len(expandCalls)+len(nullMarks))
+	for index, call := range expandCalls {
+		edits = append(edits, offsetEdit{
+			offset: arguments.Rendered.Marks.Lists[index].Operator.Start,
+			call:   call,
+		})
+	}
+	for index := range nullMarks {
+		mark := &nullMarks[index]
+		whenNull, whenPresent := nullTestPredicate(mark.Negated, true), nullTestPredicate(mark.Negated, false)
+		isNil := &ast.BinaryExpr{X: arguments.Access(mark.Parameter), Op: token.EQL, Y: goastutil.CachedIdent("nil")}
+		edits = append(edits, offsetEdit{
+			offset: mark.Range.Start,
+			call: goastutil.CallExpr(
+				goastutil.CachedIdent(emission.Vocabulary.Helper(suffixListNull)),
+				goastutil.IntLit(mark.Range.Start),
+				goastutil.IntLit(mark.Range.End),
+				goast.StringLiteral(whenNull),
+				goast.StringLiteral(whenPresent),
+				isNil,
+			),
+		})
+	}
+	slices.SortStableFunc(edits, func(left, right offsetEdit) int {
+		return cmp.Compare(left.offset, right.offset)
+	})
+	calls := make([]*ast.CallExpr, len(edits))
+	for index := range edits {
+		calls[index] = edits[index].call
+	}
+	return calls
 }
 
 // bound builds the binding of one argument of the rendering, as the query plans it.
@@ -286,33 +355,43 @@ func MethodArguments(query *gogen.Query) *Arguments {
 	}
 }
 
-// PrepareCall returns how a method runs its query from SQL it holds in source.
+// PrepareCall builds the SQL and arguments for a query method's driver call.
 //
-// Arguments bind in Rendered.Arguments order through the driver's binder. For expanded
-// slices, the bind limit is checked before SQL is rewritten and arguments are gathered.
-// When the driver binds a NOT IN slice as an array, nil becomes empty and matches every
-// row. A nil slice written to a NOT NULL binary or array column becomes an empty slice
-// when the driver would otherwise send NULL.
+// Arguments bind in Rendered.Arguments order. For expanded slices, the bind limit is
+// checked before rewriting SQL or gathering arguments.
 //
-// Takes emission (*gogen.PackagePlan) which is the package's generation.
-// Takes query (*gogen.Query) which is the query.
-// Takes source (ast.Expr) which reads the SQL to run, either the SQL constant, or the
-// query local a sortable ORDER BY was written into.
-// Takes guard (Guard) which leaves the method on an error.
+// A null test sees the caller's original slice. When the driver binds a NOT IN slice as
+// an array, nil becomes empty and matches every row. A nil slice written to a NOT NULL
+// binary or array column is bound as empty when the driver would otherwise send NULL.
 //
-// Returns Call which runs the query.
+// Takes emission (*gogen.PackagePlan) which supplies the driver and helper names.
+// Takes query (*gogen.Query) which supplies the rendering and parameter bindings.
+// Takes source (ast.Expr) which reads the SQL constant or the SQL with added ORDER BY.
+// Takes guard (Guard) which exits the generated method when the bind limit is exceeded.
+//
+// Returns Call which holds the setup statements and driver arguments.
 func PrepareCall(emission *gogen.PackagePlan, query *gogen.Query, source ast.Expr, guard Guard) Call {
-	statements := normaliseExcludedArrays(query)
 	arguments := MethodArguments(query)
 	if !arguments.Expands() {
+		var statements []ast.Stmt
+		sqlExpr := source
+		if len(query.Rendered.Marks.ListNulls) > 0 {
+			if variants, ok := arguments.nullTestVariants(emission, source); ok {
+				statements = variants
+			} else {
+				statements = []ast.Stmt{spliceLists(emission, arguments, source)}
+			}
+			sqlExpr = goastutil.CachedIdent(goast.IdentQuery)
+		}
+		statements = append(statements, normaliseExcludedArrays(query)...)
 		call := make([]ast.Expr, 0, 2+len(query.Rendered.Arguments))
-		call = append(call, goastutil.CachedIdent(goast.IdentCtx), source)
+		call = append(call, goastutil.CachedIdent(goast.IdentCtx), sqlExpr)
 		for index := range query.Rendered.Arguments {
 			call = append(call, arguments.bound(index))
 		}
 		return Call{Statements: statements, Arguments: call, Spread: false}
 	}
-	statements = append(statements,
+	statements := append(normaliseExcludedArrays(query),
 		goastutil.IfStmt(
 			goastutil.DefineStmt(goast.IdentErr, goastutil.CallExpr(
 				goastutil.CachedIdent(emission.Vocabulary.Helper(suffixCheckBinds)), arguments.Count(0))),
@@ -406,6 +485,71 @@ func spliceLists(emission *gogen.PackagePlan, arguments *Arguments, source ast.E
 		return goastutil.AssignStmt(goastutil.CachedIdent(goast.IdentQuery), spliced)
 	}
 	return goastutil.DefineStmt(goast.IdentQuery, spliced)
+}
+
+// nullTestVariants builds a lookup of precomputed SQL for slice null tests.
+//
+// Queries without expanded lists can use one precomputed SQL string per combination of
+// null-test results. A driver that caches statements by SQL text can reuse them.
+//
+// Takes emission (*gogen.PackagePlan) which names the local under the helper prefix.
+// Takes source (ast.Expr) which reads the SQL constant or an already modified query.
+//
+// Returns []ast.Stmt which selects a SQL string at run time, or nil without a lookup.
+// Returns bool which reports whether the SQL is unchanged and the number of null tests is
+// between one and maxPrecomputedNullTests, inclusive.
+func (arguments *Arguments) nullTestVariants(emission *gogen.PackagePlan, source ast.Expr) ([]ast.Stmt, bool) {
+	marks := arguments.Rendered.Marks.ListNulls
+	if identifier, isLocal := source.(*ast.Ident); isLocal && identifier.Name == goast.IdentQuery {
+		return nil, false
+	}
+	if len(marks) == 0 || len(marks) > maxPrecomputedNullTests {
+		return nil, false
+	}
+	ordered := slices.Clone(marks)
+	slices.SortFunc(ordered, func(left, right emitkit.ListNullMark) int { return cmp.Compare(right.Range.Start, left.Range.Start) })
+	texts := make([]ast.Expr, 0, 1<<len(marks))
+	for variant := range 1 << len(marks) {
+		text := arguments.Rendered.SQL
+		for _, mark := range ordered {
+			position := slices.IndexFunc(marks, func(candidate emitkit.ListNullMark) bool { return candidate.Range == mark.Range })
+			text = text[:mark.Range.Start] + nullTestPredicate(mark.Negated, variant&(1<<position) != 0) + text[mark.Range.End:]
+		}
+		texts = append(texts, goast.StringLiteral(text))
+	}
+	variantName := emission.Vocabulary.Helper(suffixNullVariant)
+	statements := make([]ast.Stmt, 0, len(marks)+2)
+	statements = append(statements, goastutil.DefineStmt(variantName, goastutil.IntLit(0)))
+	for position := range marks {
+		isNil := &ast.BinaryExpr{X: arguments.Access(marks[position].Parameter), Op: token.EQL, Y: goastutil.CachedIdent("nil")}
+		statements = append(statements, &ast.IfStmt{
+			Cond: isNil,
+			Body: goastutil.BlockStmt(&ast.AssignStmt{
+				Lhs: []ast.Expr{goastutil.CachedIdent(variantName)},
+				Tok: token.OR_ASSIGN,
+				Rhs: []ast.Expr{goastutil.IntLit(1 << position)},
+			}),
+		})
+	}
+	table := &ast.CompositeLit{
+		Type: &ast.ArrayType{Len: goastutil.IntLit(len(texts)), Elt: goastutil.CachedIdent("string")},
+		Elts: texts,
+	}
+	statements = append(statements, goastutil.DefineStmt(goast.IdentQuery, &ast.IndexExpr{X: table, Index: goastutil.CachedIdent(variantName)}))
+	return statements, true
+}
+
+// nullTestPredicate evaluates a slice null test as a constant SQL predicate.
+//
+// Takes negated (bool) which selects IS NOT NULL when true.
+// Takes null (bool) which reports that the slice is nil.
+//
+// Returns string which is TruePredicate when the test holds and FalsePredicate otherwise.
+func nullTestPredicate(negated, null bool) string {
+	if null != negated {
+		return emitkit.TruePredicate
+	}
+	return emitkit.FalsePredicate
 }
 
 // negatedLists returns the parameters whose list a template writes with NOT IN.

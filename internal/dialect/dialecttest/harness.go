@@ -117,10 +117,12 @@ func runGenerate(
 	}
 	result, err := generator.Generate(ctx, app.Input{
 		AnalysisInput: app.AnalysisInput{
-			Migrations:   virtualFiles(migrations, queries),
-			Queries:      nil,
-			MigrationDir: migrationDirectory,
-			QueryDir:     queryDirectory,
+			Migrations:        virtualFiles(migrations, queries),
+			Queries:           nil,
+			MigrationDir:      migrationDirectory,
+			QueryDir:          queryDirectory,
+			ExternalSchemas:   nil,
+			ExternalSchemaDir: "",
 		},
 		Package:     packageName,
 		PackagePath: "",

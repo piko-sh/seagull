@@ -211,7 +211,7 @@ func replayHistory(ctx context.Context, t *testing.T, suite NativeFuzzSuite, fil
 	generator, err := seagull.New(suite.Dialect())
 	require.NoError(t, err)
 	catalogue, diagnostics, err := generator.Catalogue(ctx, seagull.Input{
-		AnalysisInput: seagull.AnalysisInput{Migrations: files, MigrationDir: "migrations", Queries: nil, QueryDir: ""},
+		AnalysisInput: seagull.AnalysisInput{Migrations: files, MigrationDir: "migrations", Queries: nil, QueryDir: "", ExternalSchemas: nil, ExternalSchemaDir: ""},
 		Package:       "",
 		PackagePath:   "",
 	})

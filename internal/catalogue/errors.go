@@ -59,6 +59,10 @@ var (
 	// engine refuses.
 	errUnknownObject = errors.New("the object does not exist")
 
+	// errExternalObject marks a migration attempt to create, change or drop an object
+	// declared by an external schema.
+	errExternalObject = errors.New("an external schema declares the object")
+
 	// errMalformedMutation marks a mutation that lacks what its kind needs, such as a
 	// partition mutation that names no parent table.
 	errMalformedMutation = errors.New("the mutation is incomplete")

@@ -159,6 +159,30 @@ sha224(x bytea) bytea
 sha256(x bytea) bytea
 sha384(x bytea) bytea
 sha512(x bytea) bytea
+hashtext(value text) int4
+hashtextextended(value text, seed int8) int8
+hashint2(value int2) int4
+hashint2extended(value int2, seed int8) int8
+hashint4(value int4) int4
+hashint4extended(value int4, seed int8) int8
+hashint8(value int8) int4
+hashint8extended(value int8, seed int8) int8
+hashfloat4(value float4) int4
+hashfloat4extended(value float4, seed int8) int8
+hashfloat8(value float8) int4
+hashfloat8extended(value float8, seed int8) int8
+hash_numeric(value numeric) int4
+hash_numeric_extended(value numeric, seed int8) int8
+hashbpchar(value bpchar) int4
+hashbpcharextended(value bpchar, seed int8) int8
+hashname(value name) int4
+hashnameextended(value name, seed int8) int8
+# The spec uses any here because it cannot represent PostgreSQL's anyarray and record
+# pseudo-types.
+hash_array(value any) int4
+hash_array_extended(value any, seed int8) int8
+hash_record(value any) int4
+hash_record_extended(value any, seed int8) int8
 convert_from(bytes bytea, src_encoding text) text
 convert_to(string text, dest_encoding text) bytea
 to_hex(x int4) text
@@ -465,6 +489,14 @@ pg_try_advisory_xact_lock_shared(key int8) bool modifies-data
 pg_try_advisory_xact_lock_shared(key1 int4, key2 int4) bool modifies-data
 pg_notify(channel text, payload text) void never-null modifies-data
 pg_sleep(seconds float8) void
+pg_sleep_for(interval interval) void
+pg_sleep_until(wake_at timestamptz) void
+pg_backend_pid() int4 never-null
+pg_is_in_recovery() bool never-null
+pg_postmaster_start_time() timestamptz never-null
+pg_conf_load_time() timestamptz never-null
+pg_cancel_backend(pid int4) bool modifies-data
+pg_terminate_backend(pid int4, timeout int8?) bool modifies-data
 
 nextval(sequence text) int8 never-null modifies-data
 setval(sequence text, value int8) int8 never-null modifies-data

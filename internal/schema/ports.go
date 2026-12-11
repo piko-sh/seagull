@@ -78,6 +78,16 @@ type DDLReaderPort interface {
 	SchemaDescription() string
 }
 
+// DDLFilesPort creates a reader for one SQL file or a directory's immediate .sql files.
+//
+// The opener and any readers it shares must support concurrent runs.
+//
+// Takes filesystem (fs.FS) which holds the files.
+// Takes path (string) which names the file or directory within filesystem using slashes.
+//
+// Returns DDLReaderPort which must be non-nil and reads the files on a ReadDDL call.
+type DDLFilesPort func(filesystem fs.FS, path string) DDLReaderPort
+
 // DDLSourcePort supplies schema DDL for replay with the generator's dialect, custom
 // functions and type overrides.
 type DDLSourcePort interface {

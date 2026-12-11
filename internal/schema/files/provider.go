@@ -31,6 +31,9 @@ import (
 	"seagull.sh/seagull/internal/sqlfile"
 )
 
+// sqlSuffix is the required filename suffix for a schema file.
+const sqlSuffix = ".sql"
+
 // Source reads the declared SQL files in a filesystem.
 type Source struct {
 	// filesystem holds the files.
@@ -55,12 +58,15 @@ func New(filesystem fs.FS, name string) *Source {
 // Returns string which names the source.
 func (*Source) SchemaDescription() string { return "the declared SQL schema" }
 
-// ReadDDL reads one SQL file or the SQL files directly in a directory in filename order.
+// ReadDDL reads a SQL file or the immediate SQL files of a directory in filename order.
+//
+// Directory listings skip subdirectories and special files such as named pipes.
 //
 // Takes open (schema.OpenFiles) which supplies the run's size and entry limits.
 //
-// Returns []schema.DDLScript which holds the named scripts in replay order.
-// Returns error when the path is invalid, reading fails or a limit is exceeded.
+// Returns []schema.DDLScript which holds named scripts without leading byte order marks.
+// Returns error when the context ends, reading fails or a limit is exceeded. A missing
+// filesystem, invalid path or file without the .sql suffix wraps fault.ErrInvalidConfig.
 func (source *Source) ReadDDL(ctx context.Context, open schema.OpenFiles) ([]schema.DDLScript, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -79,7 +85,7 @@ func (source *Source) ReadDDL(ctx context.Context, open schema.OpenFiles) ([]sch
 		if err != nil {
 			return nil, err
 		}
-	} else if !strings.HasSuffix(source.name, ".sql") {
+	} else if !strings.HasSuffix(source.name, sqlSuffix) {
 		return nil, fmt.Errorf("schema path %q must name a .sql file or a directory: %w", source.name, fault.ErrInvalidConfig)
 	}
 	scripts := make([]schema.DDLScript, 0, len(names))
@@ -93,34 +99,34 @@ func (source *Source) ReadDDL(ctx context.Context, open schema.OpenFiles) ([]sch
 	return scripts, nil
 }
 
-// schemaFiles lists the immediate SQL files in a directory in lexical order.
+// schemaFiles lists .sql files directly in a directory, skipping special files.
 //
 // Takes reader (sqlfile.FileReader) which enforces the entry limit.
 // Takes directory (string) which is the directory path.
 //
-// Returns []string which holds the filesystem-relative filenames.
-// Returns error when the directory cannot be read.
+// Returns []string which holds the filesystem-relative paths in filename order.
+// Returns error when listing fails or exceeds the entry limit.
 func schemaFiles(ctx context.Context, reader sqlfile.FileReader, directory string) ([]string, error) {
 	entries, err := reader.ReadDir(ctx, directory)
 	if err != nil {
 		return nil, fmt.Errorf("reading schema directory %q: %w", directory, err)
 	}
-	var names []string
+	names := make([]string, 0, len(entries))
 	for _, entry := range entries {
-		if !entry.IsDir() && strings.HasSuffix(entry.Name(), ".sql") {
+		if !entry.IsDir() && !sqlfile.IsSpecialFile(entry) && strings.HasSuffix(entry.Name(), sqlSuffix) {
 			names = append(names, path.Join(directory, entry.Name()))
 		}
 	}
 	return names, nil
 }
 
-// readScript reads the declared schema text under the name used for diagnostics.
+// readScript loads a schema file and strips its leading byte order mark, if present.
 //
 // Takes reader (sqlfile.FileReader) which enforces the per-file and total limits.
-// Takes name (string) which is the path of the file.
+// Takes name (string) which is the file path used in diagnostics.
 //
-// Returns schema.DDLScript which holds its text without a leading byte order mark.
-// Returns error when reading fails.
+// Returns schema.DDLScript which holds the file path and text.
+// Returns error when the file cannot be read within the run's limits.
 func readScript(ctx context.Context, reader sqlfile.FileReader, name string) (schema.DDLScript, error) {
 	data, err := reader.ReadFile(ctx, name)
 	if err != nil {

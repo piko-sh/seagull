@@ -150,18 +150,49 @@ func TestCommandOutputPassAcceptsAnExecOfAVoidResult(t *testing.T) {
 	tests := []struct {
 		name          string
 		engine        dialect.DialectPort
+		command       sqlmodel.QueryCommand
 		outputColumns []sqlmodel.OutputColumn
 		expectedCount int
 	}{
 		{
 			name:          "an exec whose only column is void produces no diagnostic",
 			engine:        withVoid,
+			command:       sqlmodel.QueryCommandExec,
 			outputColumns: []sqlmodel.OutputColumn{{Name: "pg_advisory_lock", SQLType: void}},
 			expectedCount: 0,
 		},
 		{
-			name:   "an exec returning a value beside a void column produces a warning",
-			engine: withVoid,
+			name:          "a batch whose only column is void produces no diagnostic",
+			engine:        withVoid,
+			command:       sqlmodel.QueryCommandBatch,
+			outputColumns: []sqlmodel.OutputColumn{{Name: "pg_notify", SQLType: void}},
+			expectedCount: 0,
+		},
+		{
+			name:          "a one query whose only column is void produces a warning",
+			engine:        withVoid,
+			command:       sqlmodel.QueryCommandOne,
+			outputColumns: []sqlmodel.OutputColumn{{Name: "pg_notify", SQLType: void}},
+			expectedCount: 1,
+		},
+		{
+			name:          "a many query whose only column is void produces a warning",
+			engine:        withVoid,
+			command:       sqlmodel.QueryCommandMany,
+			outputColumns: []sqlmodel.OutputColumn{{Name: "pg_notify", SQLType: void}},
+			expectedCount: 1,
+		},
+		{
+			name:          "a stream query whose only column is void produces a warning",
+			engine:        withVoid,
+			command:       sqlmodel.QueryCommandStream,
+			outputColumns: []sqlmodel.OutputColumn{{Name: "pg_notify", SQLType: void}},
+			expectedCount: 1,
+		},
+		{
+			name:    "an exec returning a value beside a void column produces a warning",
+			engine:  withVoid,
+			command: sqlmodel.QueryCommandExec,
 			outputColumns: []sqlmodel.OutputColumn{
 				{Name: "pg_advisory_lock", SQLType: void},
 				{Name: "id", SQLType: sqlmodel.NewSQLType(sqlmodel.TypeCategoryInteger, "int4")},
@@ -171,6 +202,7 @@ func TestCommandOutputPassAcceptsAnExecOfAVoidResult(t *testing.T) {
 		{
 			name:          "a dialect with no void type warns about an untyped column",
 			engine:        &fakedialect.Engine{},
+			command:       sqlmodel.QueryCommandExec,
 			outputColumns: []sqlmodel.OutputColumn{{Name: "anything", SQLType: sqlmodel.NewSQLType(sqlmodel.TypeCategoryUnknown, "")}},
 			expectedCount: 1,
 		},
@@ -184,7 +216,7 @@ func TestCommandOutputPassAcceptsAnExecOfAVoidResult(t *testing.T) {
 				Filename: "test.sql",
 				Query: &sqlmodel.AnalysedQuery{
 					Name:          "Lock",
-					Command:       sqlmodel.QueryCommandExec,
+					Command:       testCase.command,
 					OutputColumns: testCase.outputColumns,
 					Line:          1,
 				},

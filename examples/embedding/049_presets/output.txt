@@ -91,6 +91,8 @@ no file of the acme generation mentions sgl; its helpers are
   acmePredicateList
   acmePredicateScalar
   acmePredicateShape
+  acmePrepareCall
+  acmePreparedQueries
   acmeReflectSlice
   acmeResolveColumn
   acmeSimpleColumn
@@ -100,6 +102,7 @@ no file of the acme generation mentions sgl; its helpers are
   acmeStatementClosed
   acmeStaticQuery
   acmeUnboundedLimit
+  acmeWarmTimeout
   acmeWriteBindPlaceholder
   acmeWriteFilter
   acmeWriteFilterValue

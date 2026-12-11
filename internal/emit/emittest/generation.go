@@ -371,7 +371,7 @@ func corpusInput(files map[string]string) app.Input {
 		served[path.Join(queryDirectory, name)] = &fstest.MapFile{Data: []byte(content)}
 	}
 	return app.Input{
-		AnalysisInput: app.AnalysisInput{Migrations: nil, Queries: served, MigrationDir: "", QueryDir: queryDirectory},
+		AnalysisInput: app.AnalysisInput{Migrations: nil, Queries: served, MigrationDir: "", QueryDir: queryDirectory, ExternalSchemas: nil, ExternalSchemaDir: ""},
 		Package:       generatedPackage,
 		PackagePath:   "",
 	}

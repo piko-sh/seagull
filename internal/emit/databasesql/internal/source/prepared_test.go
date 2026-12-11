@@ -28,7 +28,9 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 )
@@ -47,9 +49,34 @@ type queryRunner interface {
 }
 
 type fakeDatabase struct {
+	prepareHook  func(ctx context.Context, query string) error
 	refusedQuery string
 	events       []string
 	mu           sync.Mutex
+}
+
+func (database *fakeDatabase) setRefusedQuery(query string) {
+	database.mu.Lock()
+	defer database.mu.Unlock()
+	database.refusedQuery = query
+}
+
+func (database *fakeDatabase) isRefused(query string) bool {
+	database.mu.Lock()
+	defer database.mu.Unlock()
+	return database.refusedQuery != "" && query == database.refusedQuery
+}
+
+func (database *fakeDatabase) setPrepareHook(hook func(ctx context.Context, query string) error) {
+	database.mu.Lock()
+	defer database.mu.Unlock()
+	database.prepareHook = hook
+}
+
+func (database *fakeDatabase) hook() func(ctx context.Context, query string) error {
+	database.mu.Lock()
+	defer database.mu.Unlock()
+	return database.prepareHook
 }
 
 func (database *fakeDatabase) record(format string, arguments ...any) {
@@ -85,7 +112,19 @@ type fakeConnection struct {
 }
 
 func (connection *fakeConnection) Prepare(query string) (driver.Stmt, error) {
-	if query == connection.database.refusedQuery {
+	return connection.PrepareContext(context.Background(), query)
+}
+
+func (connection *fakeConnection) PrepareContext(ctx context.Context, query string) (driver.Stmt, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if hook := connection.database.hook(); hook != nil {
+		if err := hook(ctx, query); err != nil {
+			return nil, err
+		}
+	}
+	if connection.database.isRefused(query) {
 		return nil, errFakePrepareRefused
 	}
 	connection.database.record("prepare %s", query)
@@ -111,6 +150,9 @@ func (connection *fakeConnection) ExecContext(_ context.Context, query string, a
 }
 
 func (connection *fakeConnection) QueryContext(_ context.Context, query string, arguments []driver.NamedValue) (driver.Rows, error) {
+	if connection.database.isRefused(query) {
+		return nil, errFakePrepareRefused
+	}
 	connection.database.record("direct query %s %v", query, namedValues(arguments))
 	return &fakeRows{}, nil
 }
@@ -207,6 +249,35 @@ func prepareStatically(t *testing.T, database *sql.DB, queries ...string) *Prepa
 		statements[query] = statement
 	}
 	return &PreparedDBTX{db: database, stmts: statements}
+}
+
+func countEvents(t *testing.T, fake *fakeDatabase, wanted ...string) []int {
+	t.Helper()
+	counts := make([]int, len(wanted))
+	for _, event := range fake.recorded() {
+		for index, candidate := range wanted {
+			if event == candidate {
+				counts[index]++
+			}
+		}
+	}
+	return counts
+}
+
+func cachedStatement(prepared *PreparedDBTX, query string) *sql.Stmt {
+	statement, _, _ := prepared.lookup(query)
+	return statement
+}
+
+type waitingContext struct {
+	context.Context
+	waiting chan struct{}
+	once sync.Once
+}
+
+func (waiting *waitingContext) Done() <-chan struct{} {
+	waiting.once.Do(func() { close(waiting.waiting) })
+	return waiting.Context.Done()
 }
 
 func useStaticQueries(t *testing.T, queries ...string) {
@@ -513,4 +584,521 @@ func BenchmarkPreparedTransactionExec(b *testing.B) {
 			b.Fatal(err)
 		}
 	}
+}
+
+func TestPrepareLazyWithNoStaticQueriesPreparesNothing(t *testing.T) {
+	database, fake := openFakeDatabase(t, "")
+
+	prepared := PrepareLazy(database)
+	t.Cleanup(func() {
+		require.NoError(t, prepared.Close())
+	})
+
+	require.Same(t, database, prepared.UnderlyingDB())
+	require.Empty(t, fake.recorded())
+	runEveryRoute(t, prepared, dynamicQuery)
+	require.Equal(t, []string{
+		"direct exec " + dynamicQuery + " [7]",
+		"direct query " + dynamicQuery + " [8]",
+		"direct query " + dynamicQuery + " [9]",
+	}, fake.recorded())
+}
+
+func TestPrepareLazyDefersPreparationUntilFirstExecutionAndSkipsDynamicQueries(t *testing.T) {
+	const unusedStaticQuery = "SELECT id FROM optional_tier WHERE id = #1"
+	useStaticQueries(t, staticQuery, unusedStaticQuery)
+	database, fake := openFakeDatabase(t, "")
+
+	prepared := PrepareLazy(database)
+	require.Empty(t, fake.recorded(), "PrepareLazy must not prepare queries upfront")
+
+	runEveryRoute(t, prepared, staticQuery)
+	runEveryRoute(t, prepared, dynamicQuery)
+	require.NoError(t, prepared.Close())
+
+	require.Equal(t, []string{
+		"prepare " + staticQuery,
+		"statement exec " + staticQuery + " [7]",
+		"statement query " + staticQuery + " [8]",
+		"statement query " + staticQuery + " [9]",
+		"direct exec " + dynamicQuery + " [7]",
+		"direct query " + dynamicQuery + " [8]",
+		"direct query " + dynamicQuery + " [9]",
+		"close " + staticQuery,
+	}, fake.recorded())
+}
+
+func TestPrepareLazyRetriesAfterPrepareErrorOnceSchemaIsAvailable(t *testing.T) {
+	const optionalQuery = "SELECT id FROM optional_tier WHERE id = #1"
+	useStaticQueries(t, staticQuery, optionalQuery)
+	database, fake := openFakeDatabase(t, optionalQuery)
+
+	prepared := PrepareLazy(database)
+	t.Cleanup(func() {
+		require.NoError(t, prepared.Close())
+	})
+
+	runEveryRoute(t, prepared, staticQuery)
+
+	_, err := prepared.ExecContext(t.Context(), optionalQuery, 1)
+	require.ErrorIs(t, err, errFakePrepareRefused)
+	rows, err := prepared.QueryContext(t.Context(), optionalQuery, 2)
+	require.Nil(t, rows)
+	require.ErrorIs(t, err, errFakePrepareRefused)
+	var id int64
+	require.ErrorIs(t, prepared.QueryRowContext(t.Context(), optionalQuery, 3).Scan(&id), errFakePrepareRefused)
+
+	fake.setRefusedQuery("")
+	runEveryRoute(t, prepared, optionalQuery)
+	require.NoError(t, prepared.Close())
+
+	require.ElementsMatch(t, []string{
+		"prepare " + staticQuery,
+		"statement exec " + staticQuery + " [7]",
+		"statement query " + staticQuery + " [8]",
+		"statement query " + staticQuery + " [9]",
+		"prepare " + optionalQuery,
+		"statement exec " + optionalQuery + " [7]",
+		"statement query " + optionalQuery + " [8]",
+		"statement query " + optionalQuery + " [9]",
+		"close " + staticQuery,
+		"close " + optionalQuery,
+	}, fake.recorded())
+}
+
+func TestPrepareLazyDeduplicatesConcurrentFirstCallers(t *testing.T) {
+	t.Run("single connection prepares and closes once across concurrent callers", func(t *testing.T) {
+		useStaticQueries(t, staticQuery)
+		database, fake := openFakeDatabase(t, "")
+
+		var prepareCalls atomic.Int32
+		started := make(chan struct{})
+		release := make(chan struct{})
+		var signalOnce sync.Once
+		fake.setPrepareHook(func(context.Context, string) error {
+			prepareCalls.Add(1)
+			signalOnce.Do(func() { close(started) })
+			<-release
+			return nil
+		})
+
+		prepared := PrepareLazy(database)
+		const workers = 16
+		errs := make(chan error, workers)
+		var wg sync.WaitGroup
+		for worker := range workers {
+			wg.Go(func() {
+				switch worker % 3 {
+				case 0:
+					_, err := prepared.ExecContext(t.Context(), staticQuery, worker)
+					errs <- err
+				case 1:
+					rows, err := prepared.QueryContext(t.Context(), staticQuery, worker)
+					if err != nil {
+						errs <- err
+						return
+					}
+					errs <- rows.Close()
+				default:
+					var id int64
+					errs <- prepared.QueryRowContext(t.Context(), staticQuery, worker).Scan(&id)
+				}
+			})
+		}
+
+		<-started
+		require.Equal(t, int32(1), prepareCalls.Load(), "only one leader prepares while others wait")
+		close(release)
+		wg.Wait()
+		close(errs)
+
+		for err := range errs {
+			require.NoError(t, err)
+		}
+		require.Equal(t, int32(1), prepareCalls.Load(), "concurrent first callers must share a single prepare")
+		require.NoError(t, prepared.Close())
+		require.Equal(t, []int{1, 1}, countEvents(t, fake, "prepare "+staticQuery, "close "+staticQuery))
+	})
+
+	t.Run("multi connection pool shares one cached statement and leaks none", func(t *testing.T) {
+		useStaticQueries(t, staticQuery)
+		database, fake := openFakeDatabase(t, "")
+		database.SetMaxOpenConns(8)
+
+		started := make(chan struct{})
+		release := make(chan struct{})
+		var signalOnce sync.Once
+		var duringFirstPrepare atomic.Int32
+		fake.setPrepareHook(func(context.Context, string) error {
+			duringFirstPrepare.Add(1)
+			signalOnce.Do(func() { close(started) })
+			<-release
+			return nil
+		})
+
+		prepared := PrepareLazy(database)
+		const workers = 16
+		errs := make(chan error, workers)
+		var wg sync.WaitGroup
+		for worker := range workers {
+			wg.Go(func() {
+				_, err := prepared.ExecContext(t.Context(), staticQuery, worker)
+				errs <- err
+			})
+		}
+
+		<-started
+		require.Equal(t, int32(1), duringFirstPrepare.Load(), "only one leader calls db.PrepareContext")
+		close(release)
+		wg.Wait()
+		close(errs)
+
+		for err := range errs {
+			require.NoError(t, err)
+		}
+		require.NoError(t, prepared.Close())
+		counts := countEvents(t, fake, "prepare "+staticQuery, "close "+staticQuery)
+		require.Equal(t, counts[0], counts[1], "every prepared driver statement must be closed")
+	})
+}
+
+func TestPrepareLazyWaiterRetriesWhenTheLeadersCallerGoesAway(t *testing.T) {
+	errDriverCancelled := errors.New("canceling statement due to user request")
+	testCases := []struct {
+		leaderErr error
+		name      string
+	}{
+		{name: "the driver reports the context's error", leaderErr: nil},
+		{name: "the driver reports its own error", leaderErr: errDriverCancelled},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			useStaticQueries(t, staticQuery)
+			database, fake := openFakeDatabase(t, "")
+			database.SetMaxOpenConns(4)
+
+			var calls atomic.Int32
+			leaderStarted := make(chan struct{})
+			fake.setPrepareHook(func(ctx context.Context, _ string) error {
+				if calls.Add(1) == 1 {
+					close(leaderStarted)
+					<-ctx.Done()
+					if testCase.leaderErr != nil {
+						return testCase.leaderErr
+					}
+					return ctx.Err()
+				}
+				return nil
+			})
+
+			prepared := PrepareLazy(database)
+			t.Cleanup(func() { require.NoError(t, prepared.Close()) })
+
+			leaderCtx, cancelLeader := context.WithCancel(t.Context())
+			defer cancelLeader()
+			waiterCtx := &waitingContext{Context: t.Context(), waiting: make(chan struct{}), once: sync.Once{}}
+
+			leaderErr := make(chan error, 1)
+			waiterErr := make(chan error, 1)
+			var wg sync.WaitGroup
+			wg.Go(func() {
+				_, err := prepared.ExecContext(leaderCtx, staticQuery, 1)
+				leaderErr <- err
+			})
+			<-leaderStarted
+			wg.Go(func() {
+				_, err := prepared.ExecContext(waiterCtx, staticQuery, 2)
+				waiterErr <- err
+			})
+			<-waiterCtx.waiting
+			cancelLeader()
+			wg.Wait()
+
+			err := <-leaderErr
+			require.Error(t, err)
+			require.Contains(t, err.Error(), "preparing the statement of query Query0")
+			require.NoError(t, <-waiterErr)
+			require.Equal(t, int32(2), calls.Load(), "the waiter prepares once the leader gives up")
+			require.NotNil(t, cachedStatement(prepared, staticQuery))
+		})
+	}
+}
+
+func TestPrepareLazyCancelledWaiterStopsWaitingWithoutCancellingTheLeader(t *testing.T) {
+	useStaticQueries(t, staticQuery)
+	database, fake := openFakeDatabase(t, "")
+	database.SetMaxOpenConns(4)
+
+	leaderStarted := make(chan struct{})
+	releaseLeader := make(chan struct{})
+	fake.setPrepareHook(func(context.Context, string) error {
+		close(leaderStarted)
+		<-releaseLeader
+		return nil
+	})
+
+	prepared := PrepareLazy(database)
+	t.Cleanup(func() { require.NoError(t, prepared.Close()) })
+
+	leaderErr := make(chan error, 1)
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		_, err := prepared.ExecContext(t.Context(), staticQuery, 1)
+		leaderErr <- err
+	})
+	<-leaderStarted
+
+	waiterCtx, cancelWaiter := context.WithCancel(t.Context())
+	cancelWaiter()
+	_, err := prepared.ExecContext(waiterCtx, staticQuery, 2)
+	require.ErrorIs(t, err, context.Canceled)
+
+	close(releaseLeader)
+	wg.Wait()
+	require.NoError(t, <-leaderErr)
+	require.NotNil(t, cachedStatement(prepared, staticQuery))
+}
+
+func TestPrepareLazyNamesTheQueryWhoseStatementFailedToPrepare(t *testing.T) {
+	useStaticQueries(t, staticQuery)
+	database, fake := openFakeDatabase(t, staticQuery)
+
+	prepared := PrepareLazy(database)
+	t.Cleanup(func() { require.NoError(t, prepared.Close()) })
+
+	_, err := prepared.ExecContext(t.Context(), staticQuery, 1)
+	require.ErrorIs(t, err, errFakePrepareRefused)
+	require.Contains(t, err.Error(), "preparing the statement of query Query0")
+
+	var id int64
+	require.ErrorIs(t, prepared.QueryRowContext(t.Context(), staticQuery, 2).Scan(&id), errFakePrepareRefused)
+	require.Equal(t, []int{0}, countEvents(t, fake, "prepare "+staticQuery))
+}
+
+func TestPrepareLazyCloseConcurrentWithInFlightPrepareLeaksNoStatement(t *testing.T) {
+	useStaticQueries(t, staticQuery)
+	database, fake := openFakeDatabase(t, "")
+	database.SetMaxOpenConns(4)
+
+	started := make(chan struct{})
+	release := make(chan struct{})
+	fake.setPrepareHook(func(context.Context, string) error {
+		close(started)
+		<-release
+		return nil
+	})
+
+	prepared := PrepareLazy(database)
+	execErr := make(chan error, 1)
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		_, err := prepared.ExecContext(t.Context(), staticQuery, 7)
+		execErr <- err
+	})
+
+	<-started
+	require.NoError(t, prepared.Close())
+	close(release)
+	wg.Wait()
+
+	require.NoError(t, <-execErr)
+	require.Nil(t, cachedStatement(prepared, staticQuery))
+	require.Equal(t, []string{
+		"prepare " + staticQuery,
+		"close " + staticQuery,
+		"direct exec " + staticQuery + " [7]",
+	}, fake.recorded())
+}
+
+func TestPrepareLazyCloseIsIdempotentAndRefusesFurtherLazyPrepares(t *testing.T) {
+	const (
+		secondStatic = "DELETE FROM boats WHERE id = #1"
+		thirdStatic  = "UPDATE boats SET id = #1"
+	)
+	useStaticQueries(t, staticQuery, secondStatic, thirdStatic)
+	database, fake := openFakeDatabase(t, "")
+
+	prepared := PrepareLazy(database)
+	_, err := prepared.ExecContext(t.Context(), staticQuery, 1)
+	require.NoError(t, err)
+	_, err = prepared.ExecContext(t.Context(), secondStatic, 2)
+	require.NoError(t, err)
+
+	require.NoError(t, prepared.Close())
+	require.NoError(t, prepared.Close(), "a second close must be idempotent")
+
+	runEveryRoute(t, prepared, staticQuery)
+	runEveryRoute(t, prepared, thirdStatic)
+
+	var prepareEvents, closeEvents []string
+	for _, event := range fake.recorded() {
+		if strings.HasPrefix(event, "prepare ") {
+			prepareEvents = append(prepareEvents, event)
+		}
+		if strings.HasPrefix(event, "close ") {
+			closeEvents = append(closeEvents, event)
+		}
+	}
+	require.ElementsMatch(t, []string{"prepare " + staticQuery, "prepare " + secondStatic}, prepareEvents)
+	require.ElementsMatch(t, []string{"close " + staticQuery, "close " + secondStatic}, closeEvents)
+}
+
+func TestPreparedDBTXCloseJoinsTheErrorsOfEveryStatementItCloses(t *testing.T) {
+	const secondStatic = "DELETE FROM boats WHERE id = #1"
+	database, _ := openFakeDatabase(t, "")
+
+	transaction, err := database.BeginTx(t.Context(), nil)
+	require.NoError(t, err)
+	require.NoError(t, transaction.Rollback())
+	realStmt, err := database.PrepareContext(t.Context(), staticQuery)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, realStmt.Close()) })
+	stickyFirst := transaction.StmtContext(t.Context(), realStmt)
+	stickySecond := transaction.StmtContext(t.Context(), realStmt)
+	failing := &PreparedDBTX{
+		db: database,
+		stmts: map[string]*sql.Stmt{
+			staticQuery:  stickyFirst,
+			secondStatic: stickySecond,
+		},
+	}
+	closeErr := failing.Close()
+	require.ErrorIs(t, closeErr, sql.ErrTxDone)
+	var joined interface{ Unwrap() []error }
+	require.ErrorAs(t, closeErr, &joined)
+	require.Len(t, joined.Unwrap(), 2)
+	require.NoError(t, failing.Close(), "a second close after error must be idempotent")
+}
+
+func TestPrepareLazyRunsAColdQueryDirectlyInATransactionAndPreparesItInTheBackground(t *testing.T) {
+	const coldStatic = "DELETE FROM boats WHERE id = #1"
+	useStaticQueries(t, staticQuery, coldStatic)
+	database, fake := openFakeDatabase(t, "")
+	prepared := PrepareLazy(database)
+	t.Cleanup(func() { require.NoError(t, prepared.Close()) })
+
+	_, err := prepared.ExecContext(t.Context(), staticQuery, 1)
+	require.NoError(t, err)
+
+	transaction, err := prepared.BeginTx(t.Context(), nil)
+	require.NoError(t, err)
+	bound, ok := prepared.WrapDBTX(transaction).(*preparedTx)
+	require.True(t, ok)
+
+	runEveryRoute(t, bound, staticQuery)
+	runEveryRoute(t, bound, coldStatic)
+	runEveryRoute(t, bound, dynamicQuery)
+	require.Len(t, bound.statements, 1)
+	require.Contains(t, fake.recorded(), "direct exec "+coldStatic+" [7]", "a cold query runs directly on the transaction")
+	require.NoError(t, transaction.Commit())
+
+	require.Eventually(t, func() bool { return cachedStatement(prepared, coldStatic) != nil }, time.Second, time.Millisecond,
+		"the background preparation fills the shared cache once the connection is free")
+
+	for _, query := range []string{staticQuery, coldStatic} {
+		_, err = bound.ExecContext(t.Context(), query)
+		require.ErrorIs(t, err, sql.ErrTxDone)
+		_, err = bound.QueryContext(t.Context(), query)
+		require.ErrorIs(t, err, sql.ErrTxDone)
+		require.ErrorIs(t, bound.QueryRowContext(t.Context(), query).Err(), sql.ErrTxDone)
+	}
+
+	require.NoError(t, prepared.Close())
+	secondTx, err := prepared.BeginTx(t.Context(), nil)
+	require.NoError(t, err)
+	secondBound, ok := prepared.WrapDBTX(secondTx).(*preparedTx)
+	require.True(t, ok)
+	runEveryRoute(t, secondBound, coldStatic)
+	require.NoError(t, secondTx.Rollback())
+	require.Equal(t, []int{1}, countEvents(t, fake, "prepare "+coldStatic), "the cold query is prepared once, in the background")
+}
+
+func TestPrepareLazyCloseCancelsABackgroundPreparationAndWaitsForIt(t *testing.T) {
+	useStaticQueries(t, staticQuery)
+	database, fake := openFakeDatabase(t, "")
+	database.SetMaxOpenConns(4)
+
+	started := make(chan struct{})
+	var cause atomic.Value
+	fake.setPrepareHook(func(ctx context.Context, _ string) error {
+		close(started)
+		<-ctx.Done()
+		cause.Store(context.Cause(ctx))
+		return ctx.Err()
+	})
+	prepared := PrepareLazy(database)
+
+	transaction, err := prepared.BeginTx(t.Context(), nil)
+	require.NoError(t, err)
+	bound, ok := prepared.WrapDBTX(transaction).(*preparedTx)
+	require.True(t, ok)
+	_, err = bound.ExecContext(t.Context(), staticQuery, 1)
+	require.NoError(t, err)
+	<-started
+
+	require.NoError(t, prepared.Close())
+	require.ErrorIs(t, cause.Load().(error), errSglPreparedClosed)
+	require.Nil(t, cachedStatement(prepared, staticQuery))
+	require.Empty(t, prepared.inflight)
+	require.NoError(t, transaction.Rollback())
+	require.Equal(t, []int{0}, countEvents(t, fake, "prepare "+staticQuery))
+}
+
+func TestPrepareLazyBackgroundPreparationTimesOut(t *testing.T) {
+	useStaticQueries(t, staticQuery)
+	database, fake := openFakeDatabase(t, "")
+	database.SetMaxOpenConns(4)
+
+	var cause atomic.Value
+	fake.setPrepareHook(func(ctx context.Context, _ string) error {
+		<-ctx.Done()
+		cause.Store(context.Cause(ctx))
+		return ctx.Err()
+	})
+	prepared := PrepareLazy(database, nil, WithWarmTimeout(time.Millisecond), WithWarmTimeout(0))
+	t.Cleanup(func() { require.NoError(t, prepared.Close()) })
+	require.Equal(t, time.Millisecond, prepared.warmTimeout)
+
+	transaction, err := prepared.BeginTx(t.Context(), nil)
+	require.NoError(t, err)
+	bound, ok := prepared.WrapDBTX(transaction).(*preparedTx)
+	require.True(t, ok)
+	_, err = bound.ExecContext(t.Context(), staticQuery, 1)
+	require.NoError(t, err)
+	require.NoError(t, transaction.Rollback())
+
+	prepared.warming.Wait()
+	require.ErrorIs(t, cause.Load().(error), errSglWarmTimedOut)
+	require.Nil(t, cachedStatement(prepared, staticQuery))
+	require.Empty(t, prepared.inflight)
+}
+
+func TestPrepareLazyBackgroundPreparationSurvivesADriverPanic(t *testing.T) {
+	useStaticQueries(t, staticQuery)
+	database, fake := openFakeDatabase(t, "")
+	database.SetMaxOpenConns(4)
+
+	var calls atomic.Int32
+	fake.setPrepareHook(func(context.Context, string) error {
+		if calls.Add(1) == 1 {
+			panic("driver failure")
+		}
+		return nil
+	})
+	prepared := PrepareLazy(database)
+	t.Cleanup(func() { require.NoError(t, prepared.Close()) })
+
+	transaction, err := prepared.BeginTx(t.Context(), nil)
+	require.NoError(t, err)
+	bound, ok := prepared.WrapDBTX(transaction).(*preparedTx)
+	require.True(t, ok)
+	_, err = bound.ExecContext(t.Context(), staticQuery, 1)
+	require.NoError(t, err)
+	require.NoError(t, transaction.Rollback())
+
+	prepared.warming.Wait()
+	require.Nil(t, cachedStatement(prepared, staticQuery))
+	_, err = prepared.ExecContext(t.Context(), staticQuery, 2)
+	require.NoError(t, err)
+	require.NotNil(t, cachedStatement(prepared, staticQuery))
 }

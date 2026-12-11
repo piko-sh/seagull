@@ -184,6 +184,7 @@ func (c *Config) databaseProblems(database *Database, analysisOnly bool) []strin
 	if database.SchemaPath != "" && database.SchemaFrom != "" {
 		problems = append(problems, "schema_path and schema_from cannot be used together")
 	}
+	problems = append(problems, externalSchemaProblems(database)...)
 	if database.Dialect == "" {
 		problems = append(problems, "dialect is required")
 	}
@@ -346,6 +347,47 @@ func displayPath(path, directory string) string {
 		}
 	}
 	return filepath.ToSlash(path)
+}
+
+// externalSchemaProblems finds overlaps between external_schemas and other SQL inputs.
+//
+// Keeping the paths separate prevents migrations from running external DDL and analysis
+// from reading the same file twice.
+//
+// Takes database (*Database) which supplies the paths.
+//
+// Returns []string which lists overlaps with migrations, queries or schema_path.
+func externalSchemaProblems(database *Database) []string {
+	if database.ExternalSchemas == "" {
+		return nil
+	}
+	external := filepath.Clean(database.ExternalSchemas)
+	var problems []string
+	for _, other := range []struct{ key, path string }{
+		{key: "migrations", path: database.Migrations},
+		{key: "queries", path: database.Queries},
+		{key: "schema_path", path: database.SchemaPath},
+	} {
+		if other.path == "" {
+			continue
+		}
+		cleaned := filepath.Clean(other.path)
+		var relation string
+		switch {
+		case external == cleaned:
+			relation = "is the same path as"
+		case isInside(external, cleaned):
+			relation = "is inside"
+		case isInside(cleaned, external):
+			relation = "contains"
+		default:
+			continue
+		}
+		problems = append(problems, fmt.Sprintf("external_schemas %q %s %s %q; keep analysis-only schemas in a path of "+
+			"their own so they are never run as migrations, read as queries or replayed twice",
+			database.ExternalSchemas, relation, other.key, other.path))
+	}
+	return problems
 }
 
 // isInside reports whether a cleaned path lies below another cleaned path.

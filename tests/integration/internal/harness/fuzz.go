@@ -222,7 +222,7 @@ func fuzzGenerate(ctx context.Context, t *testing.T, suite FuzzSuite, migration,
 		"queries/fuzz.sql":           &fstest.MapFile{Data: []byte(queries)},
 	}
 	details, err := generator.GenerateDetailed(ctx, seagull.Input{
-		AnalysisInput: seagull.AnalysisInput{Queries: nil, Migrations: files, MigrationDir: "migrations", QueryDir: "queries"},
+		AnalysisInput: seagull.AnalysisInput{Queries: nil, Migrations: files, MigrationDir: "migrations", QueryDir: "queries", ExternalSchemas: nil, ExternalSchemaDir: ""},
 		Package:       "generated",
 		PackagePath:   "",
 	})
@@ -808,7 +808,7 @@ func replayFuzzCatalogue(ctx context.Context, t *testing.T, suite FuzzSuite, sta
 	require.NoError(t, err)
 	files := fstest.MapFS{"migrations/001_fuzz.up.sql": &fstest.MapFile{Data: []byte(strings.Join(statements, "\n"))}}
 	catalogue, diagnostics, err := generator.Catalogue(ctx, seagull.Input{
-		AnalysisInput: seagull.AnalysisInput{Migrations: files, MigrationDir: "migrations", Queries: nil, QueryDir: ""},
+		AnalysisInput: seagull.AnalysisInput{Migrations: files, MigrationDir: "migrations", Queries: nil, QueryDir: "", ExternalSchemas: nil, ExternalSchemaDir: ""},
 		Package:       "",
 		PackagePath:   "",
 	})

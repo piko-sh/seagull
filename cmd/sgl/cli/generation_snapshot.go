@@ -41,8 +41,13 @@ import (
 	"seagull.sh/seagull/sdk/schema/schema_source_files"
 )
 
-// generationQueryRole identifies reads from the query directory.
-const generationQueryRole = "query"
+const (
+	// generationQueryRole identifies reads from the query directory.
+	generationQueryRole = "query"
+
+	// generationExternalSchemaRole identifies reads from the external schema path.
+	generationExternalSchemaRole = "external_schema"
+)
 
 // errGenerationUncached indicates that the target needs ordinary generation.
 var errGenerationUncached = errors.New("generation needs the ordinary source readers")
@@ -60,6 +65,9 @@ type generationSnapshot struct {
 
 	// schemaName names the declared schema path, or is empty for migrations.
 	schemaName string
+
+	// externalSchemaName names the external schema path, or is empty when unset.
+	externalSchemaName string
 
 	// mu protects concurrent updates to observed and unavailable.
 	mu sync.Mutex
@@ -131,7 +139,7 @@ func captureGeneration(loaded *project, opened *session) (*generationSnapshot, e
 	frameGenerationInput(digest, options)
 	frameGenerationInput(digest, directives)
 	snap := &generationSnapshot{roots: map[string]fs.FS{generationQueryRole: opened.input.Queries}, observed: make(map[generationPath]generationDependency),
-		key: hex.EncodeToString(digest.Sum(nil)), schemaName: "", mu: sync.Mutex{}, unavailable: false}
+		key: hex.EncodeToString(digest.Sum(nil)), schemaName: "", externalSchemaName: "", mu: sync.Mutex{}, unavailable: false}
 	if database.SchemaPath != "" {
 		root, name := schemaFileLocation(database.SchemaPath)
 		snap.schemaName = name
@@ -139,10 +147,14 @@ func captureGeneration(loaded *project, opened *session) (*generationSnapshot, e
 	} else {
 		snap.roots["migration"] = opened.input.Migrations
 	}
+	if opened.input.ExternalSchemas != nil {
+		snap.externalSchemaName = opened.input.ExternalSchemaDir
+		snap.roots[generationExternalSchemaRole] = opened.input.ExternalSchemas
+	}
 	return snap, nil
 }
 
-// bind records subsequent reads from the session's query and schema sources.
+// bind records reads from the SQL sources selected for generation.
 //
 // Takes loaded (*project) which holds the project configuration.
 // Takes opened (*session) which receives the recording filesystems and generator.
@@ -151,6 +163,10 @@ func captureGeneration(loaded *project, opened *session) (*generationSnapshot, e
 func (s *generationSnapshot) bind(loaded *project, opened *session) error {
 	observed := func(role string) fs.FS { return generationFS{FS: s.roots[role], owner: s, role: role} }
 	opened.input.Queries = observed(generationQueryRole)
+	if s.externalSchemaName != "" {
+		opened.input.ExternalSchemas = observed(generationExternalSchemaRole)
+		opened.input.ExternalSchemaDir = s.externalSchemaName
+	}
 	if s.schemaName == "" {
 		opened.input.Migrations = observed("migration")
 		return nil
@@ -224,6 +240,10 @@ func (s *generationSnapshot) sourceFor(d generationDependency) fs.FS {
 		}
 	case "schema":
 		if d.Name != s.schemaName && path.Dir(d.Name) != s.schemaName {
+			return nil
+		}
+	case generationExternalSchemaRole:
+		if d.Name != s.externalSchemaName && path.Dir(d.Name) != s.externalSchemaName {
 			return nil
 		}
 	default:

@@ -450,7 +450,7 @@ func writeLiveSources(tb testing.TB, benchmark *LiveBenchmark, target *LiveTarge
 		tb.Fatal(err)
 	}
 	result, err := generator.Generate(tb.Context(), seagull.Input{
-		AnalysisInput: seagull.AnalysisInput{Queries: files, Migrations: files, MigrationDir: "migrations", QueryDir: "queries"},
+		AnalysisInput: seagull.AnalysisInput{Queries: files, Migrations: files, MigrationDir: "migrations", QueryDir: "queries", ExternalSchemas: nil, ExternalSchemaDir: ""},
 		Package:       "store",
 		PackagePath:   "",
 	})

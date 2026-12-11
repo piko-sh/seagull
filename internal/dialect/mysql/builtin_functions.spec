@@ -238,6 +238,7 @@ json_length(json json) int
 json_length(json json, path text) int called-on-null
 json_depth(json json) int
 json_storage_size(json json) int
+json_storage_free(json json) int
 json_pretty(json json) text
 json_keys(json json) json called-on-null
 json_keys(json json, path text) json called-on-null

@@ -105,8 +105,9 @@ func (n WrittenName[K]) LocalPair() (schema, object string) {
 func UnresolvedTypeComment[K comparable](source string, tokens []Token[K]) ast.Warning {
 	name := SourceBetween(source, tokens, 0, len(tokens))
 	return ast.Warning{
-		Span:    TokenRangeSpan(tokens, 0, len(tokens)),
-		Message: "the schema source does not identify the catalogue for type " + name + ". Its comment was skipped",
+		Span:              TokenRangeSpan(tokens, 0, len(tokens)),
+		Message:           "the schema source does not identify the catalogue for type " + name + ". Its comment was skipped",
+		NullTestParameter: 0,
 	}
 }
 

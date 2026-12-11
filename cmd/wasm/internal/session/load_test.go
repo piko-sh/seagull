@@ -28,7 +28,9 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"seagull.sh/seagull"
 	"seagull.sh/seagull/cmd/wasm/internal/session"
+	"seagull.sh/seagull/sdk/dialect/dialect_engine_postgres"
 )
 
 type countingFS struct {
@@ -220,4 +222,62 @@ func TestLoadRequestGeneratesFromDeclaredSQL(t *testing.T) {
 			require.Equal(t, "schema/items.sql", findDiagnostic(t, response, "Q010").File)
 		})
 	}
+}
+
+func TestLoadRequestGeneratesWithExternalSchemas(t *testing.T) {
+	t.Parallel()
+
+	filesystem := fstest.MapFS{
+		"sgl.yaml":                        {Data: []byte("databases:\n  - name: app\n    dialect: postgres\n    external_schemas: db/external\n")},
+		"db/migrations/0001_items.up.sql": {Data: []byte("CREATE TABLE items (id bigint PRIMARY KEY, name text NOT NULL);\n")},
+		"db/external/pg.sql":              {Data: []byte("CREATE TABLE pg_catalog.pg_tables (tablename name NOT NULL);\n")},
+		"db/queries/read.sql": {Data: []byte("-- sgl.query(ReadTables, many)\n" +
+			"SELECT i.id, t.tablename FROM items i JOIN pg_catalog.pg_tables t ON t.tablename = i.name;\n")},
+	}
+	request, err := session.LoadRequest(filesystem)
+	require.NoError(t, err)
+	require.Contains(t, request.Files, "db/external/pg.sql")
+
+	response := run(t, request.Files, nil)
+	require.True(t, response.OK, response.Error)
+	require.Empty(t, response.Diagnostics)
+	models := findFile(t, response, "models.go").Content
+	require.Contains(t, models, "type Items struct")
+	require.NotContains(t, models, "PgTables")
+	require.Equal(t, libraryModels(t, filesystem), models, "the playground and the library generate the same models")
+
+	request.Files["db/external/pg.sql"] += "CREATE TABLE broken (id int,, name);\n"
+	response = run(t, request.Files, nil)
+	require.Equal(t, "db/external/pg.sql", findDiagnostic(t, response, "Q010").File)
+
+	request.Files["db/migrations/0002_adopt.up.sql"] = "CREATE TABLE IF NOT EXISTS pg_catalog.pg_tables (tablename name);\n"
+	response = run(t, request.Files, nil)
+	require.Equal(t, "db/migrations/0002_adopt.up.sql", findDiagnostic(t, response, "Q078").File)
+}
+
+func libraryModels(t *testing.T, filesystem fstest.MapFS) string {
+	t.Helper()
+	generator, err := seagull.New(dialect_engine_postgres.New())
+	require.NoError(t, err)
+	result, err := generator.Generate(t.Context(), seagull.Input{
+		AnalysisInput: seagull.AnalysisInput{
+			Migrations:        filesystem,
+			Queries:           filesystem,
+			ExternalSchemas:   filesystem,
+			MigrationDir:      "db/migrations",
+			QueryDir:          "db/queries",
+			ExternalSchemaDir: "db/external",
+		},
+		Package:     "store",
+		PackagePath: "",
+	})
+	require.NoError(t, err)
+	require.NoError(t, result.Err())
+	for _, file := range result.Files {
+		if file.Name == "models.go" {
+			return string(file.Content)
+		}
+	}
+	require.Fail(t, "the library generated no models.go")
+	return ""
 }

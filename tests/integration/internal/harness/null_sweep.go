@@ -139,7 +139,7 @@ func sweepCase(t *testing.T, suite FuzzSuite, directory string, report *nullSwee
 	generator, err := seagull.New(suite.Dialect(), seagull.WithSkipFailingQueries())
 	require.NoError(t, err)
 	details, err := generator.GenerateDetailed(ctx, seagull.Input{
-		AnalysisInput: seagull.AnalysisInput{Queries: nil, Migrations: files, MigrationDir: "migrations", QueryDir: "queries"},
+		AnalysisInput: seagull.AnalysisInput{Queries: nil, Migrations: files, MigrationDir: "migrations", QueryDir: "queries", ExternalSchemas: nil, ExternalSchemaDir: ""},
 		Package:       "sweep",
 		PackagePath:   "",
 	})

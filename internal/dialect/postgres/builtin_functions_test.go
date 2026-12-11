@@ -82,8 +82,8 @@ func TestBuiltinFunctionCatalogueKeepsEverySignature(t *testing.T) {
 		signatures += len(overloads)
 	}
 
-	require.Len(t, functions, 331)
-	require.Equal(t, 449, signatures)
+	require.Len(t, functions, 361)
+	require.Equal(t, 479, signatures)
 }
 
 func TestArrayToJSONRendersAnArrayAsJSON(t *testing.T) {
@@ -117,6 +117,42 @@ func TestBuiltinSequenceFunctionsModifyData(t *testing.T) {
 
 	require.Equal(t, sqlmodel.DataAccessModifiesData, functions["nextval"][0].DataAccess)
 	require.Equal(t, sqlmodel.DataAccessReadOnly, functions["currval"][0].DataAccess)
+}
+
+func TestBuiltinHashAndSessionFunctionsExistWithExpectedTypes(t *testing.T) {
+	t.Parallel()
+
+	functions := New().BuiltinFunctions().Functions
+	testCases := []struct {
+		name       string
+		argCount   int
+		returnType string
+	}{
+		{name: "hashtext", argCount: 1, returnType: "int4"},
+		{name: "hashtextextended", argCount: 2, returnType: "int8"},
+		{name: "hashint4", argCount: 1, returnType: "int4"},
+		{name: "hashint4extended", argCount: 2, returnType: "int8"},
+		{name: "hashint8", argCount: 1, returnType: "int4"},
+		{name: "hashint8extended", argCount: 2, returnType: "int8"},
+		{name: "hash_array", argCount: 1, returnType: "int4"},
+		{name: "hash_array_extended", argCount: 2, returnType: "int8"},
+		{name: "pg_sleep_for", argCount: 1, returnType: "void"},
+		{name: "pg_sleep_until", argCount: 1, returnType: "void"},
+		{name: "pg_backend_pid", argCount: 0, returnType: "int4"},
+		{name: "pg_is_in_recovery", argCount: 0, returnType: "bool"},
+		{name: "pg_cancel_backend", argCount: 1, returnType: "bool"},
+		{name: "pg_terminate_backend", argCount: 2, returnType: "bool"},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			overloads := functions[testCase.name]
+			require.NotEmpty(t, overloads, "expected %s in PostgreSQL built-in functions", testCase.name)
+			require.Len(t, overloads[0].Arguments, testCase.argCount)
+			require.Equal(t, testCase.returnType, overloads[0].ReturnType.EngineName)
+		})
+	}
 }
 
 func TestEveryFunctionWrittenWithoutParenthesesIsABuiltin(t *testing.T) {

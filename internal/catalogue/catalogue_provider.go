@@ -28,12 +28,13 @@ import (
 	"seagull.sh/seagull/internal/dialect/ast"
 	"seagull.sh/seagull/internal/namespace"
 	"seagull.sh/seagull/internal/panicguard"
+	"seagull.sh/seagull/internal/schema"
 	"seagull.sh/seagull/internal/sqlfile"
 	"seagull.sh/seagull/internal/sqlmodel"
 )
 
-// Seed holds what a run adds to the catalogue ahead of the migrations, so that every view
-// and function body a migration creates is analysed with it in place.
+// Seed supplies catalogue inputs before replay so view and function definitions can use
+// them.
 type Seed struct {
 	// CustomFunctions declares functions the dialect does not know. They must have passed
 	// ValidateCustomFunctions.
@@ -42,6 +43,9 @@ type Seed struct {
 	// ColumnOverrides holds the configured type overrides, and those naming a column set its
 	// Go type before any view over it is analysed, so the view's column carries it too.
 	ColumnOverrides []sqlmodel.ColumnOverride
+
+	// ExternalDDL holds analysis-only DDL that marks its tables, views and enums external.
+	ExternalDDL []schema.DDLScript
 }
 
 // MigrationCatalogueProvider builds a schema catalogue by reading migration SQL files and
@@ -92,7 +96,7 @@ func NewMigrationCatalogueProvider(
 	}
 }
 
-// BuildCatalogue builds a catalogue by replaying up migrations in version order.
+// BuildCatalogue replays external DDL, then up migrations in version order.
 //
 // Invalid filenames and duplicate versions produce diagnostics. A directory containing
 // SQL but no up migrations is an error. A panic in the dialect while a statement is
@@ -100,8 +104,7 @@ func NewMigrationCatalogueProvider(
 // built-in functions are read as an unlocated Q070 error.
 //
 // Returns *sqlmodel.Catalogue which holds the built schema state.
-// Returns []diag.SourceError which contains any diagnostics from parsing or applying
-// migrations.
+// Returns []diag.SourceError which holds diagnostics from replaying both sources.
 // Returns error when reading migration files fails, the dialect panics while the replay
 // is prepared, or the context is cancelled, wrapping its cause.
 func (provider *MigrationCatalogueProvider) BuildCatalogue(
@@ -112,10 +115,16 @@ func (provider *MigrationCatalogueProvider) BuildCatalogue(
 		return nil, nil, fmt.Errorf("building catalogue from migrations: %w", prepareError)
 	}
 
+	externalDiagnostics, externalError := builder.applyExternalDDL(ctx, provider.seed.ExternalDDL)
+	if externalError != nil {
+		return nil, externalDiagnostics, externalError
+	}
+
 	listed, allDiagnostics, readError := sqlfile.ListMigrationFiles(ctx, provider.fileReader, provider.directory)
 	if readError != nil {
 		return nil, nil, readError
 	}
+	allDiagnostics = append(externalDiagnostics, allDiagnostics...)
 
 	upMigrations, duplicateDiagnostics := upMigrationsToReplay(listed)
 	allDiagnostics = append(allDiagnostics, duplicateDiagnostics...)

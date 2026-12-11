@@ -60,6 +60,7 @@ func TestDialectASTFacadeAPI(t *testing.T) {
 		"BetweenExpression":                   dialect_ast.BetweenExpression{},
 		"BinaryOpExpression":                  dialect_ast.BinaryOpExpression{},
 		"BuiltinTypeComment":                  dialect_ast.BuiltinTypeComment{},
+		"CaseResults":                         dialect_ast.CaseResults,
 		"CaseWhenBranch":                      dialect_ast.CaseWhenBranch{},
 		"CaseWhenExpression":                  dialect_ast.CaseWhenExpression{},
 		"CastExpression":                      dialect_ast.CastExpression{},
@@ -407,6 +408,7 @@ func TestDialectASTFacadeAPI(t *testing.T) {
 		"UndeclaredColumnsRefused":                dialect_ast.UndeclaredColumnsRefused,
 		"UndeclaredColumnsUnchecked":              dialect_ast.UndeclaredColumnsUnchecked,
 		"UnknownExpression":                       dialect_ast.UnknownExpression{},
+		"UntypedBranchSite":                       dialect_ast.UntypedBranchSite{},
 		"Walk":                                    dialect_ast.Walk,
 		"Warning":                                 dialect_ast.Warning{},
 		"WindowFunctionExpression":                dialect_ast.WindowFunctionExpression{},
@@ -420,6 +422,7 @@ func TestDialectASTFacadeForwards(t *testing.T) {
 
 	apitest.CheckForwarding(t, apitest.Forwarding{
 		"AlterTable":             {Facade: dialect_ast.AlterTable, Model: ast.AlterTable},
+		"CaseResults":            {Facade: dialect_ast.CaseResults, Model: ast.CaseResults},
 		"Children":               {Facade: dialect_ast.Children, Model: ast.Children},
 		"ColumnType":             {Facade: dialect_ast.ColumnType, Model: ast.ColumnType},
 		"DefaultSQLCommentStyle": {Facade: dialect_ast.DefaultSQLCommentStyle, Model: ast.DefaultSQLCommentStyle},

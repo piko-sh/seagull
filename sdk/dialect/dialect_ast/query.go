@@ -98,6 +98,9 @@ type (
 	// runs but reads other than the statement appears to mean.
 	Warning = ast.Warning
 
+	// UntypedBranchSite identifies a parameter in a conditional that defaults to text.
+	UntypedBranchSite = ast.UntypedBranchSite
+
 	// RawCompoundBranch holds a single branch of a compound query with its operator and
 	// unresolved query analysis.
 	RawCompoundBranch = ast.RawCompoundBranch
@@ -148,24 +151,4 @@ type (
 	// ScopedColumn is a column within a scoped table, carrying its resolved type and
 	// JOIN-adjusted nullability.
 	ScopedColumn = ast.ScopedColumn
-
-	// EngineDetail holds engine-specific statement data that the analyser leaves untouched.
-	EngineDetail = ast.EngineDetail
-
-	// FullTextSearch is a full-text search over a list of columns, such as MySQL's MATCH
-	// (title, body) AGAINST (...), which the engine runs only through a full-text index of
-	// exactly those columns.
-	FullTextSearch = ast.FullTextSearch
-
-	// FullTextSearcher is the detail of a dialect that records its queries' full-text
-	// searches.
-	FullTextSearcher = ast.FullTextSearcher
-
-	// IndexHint is a hint that names indexes of the table it follows, such as MySQL's USE
-	// INDEX (by_email) or SQLite's INDEXED BY by_email. The engine refuses the query when
-	// the table has no index of a name the hint gives.
-	IndexHint = ast.IndexHint
-
-	// IndexHinter is the detail of a dialect that records its queries' index hints.
-	IndexHinter = ast.IndexHinter
 )

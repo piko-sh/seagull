@@ -176,11 +176,10 @@ func (b *builder) nodes() []*node {
 	})
 }
 
-// placeholderNodes creates parameter nodes and marks a slice parameter as a list when it
-// is the sole IN operand.
+// placeholderNodes builds nodes for placeholders, slice lists and slice null tests.
 //
-// A list's typed placeholder binds the whole slice, so its type is written inside the
-// dialect's slice type, such as ClickHouse's Array(UInt32).
+// A typed list placeholder uses the dialect's slice type, such as Array(UInt32) in
+// ClickHouse, so the driver can bind the slice as one value.
 //
 // Returns []*node which holds the nodes.
 func (b *builder) placeholderNodes() []*node {
@@ -193,7 +192,14 @@ func (b *builder) placeholderNodes() []*node {
 			segment.TypeText = b.input.SQL[current.typeSpan.Start:current.typeSpan.End]
 		}
 		span := current.span
-		if current.operator.Known() && current.list.Known() && b.input.Query.Parameters[current.parameter].IsSlice {
+		switch {
+		case current.nullTest.Known() && b.input.Query.Parameters[current.parameter].IsSlice:
+			segment.Kind = sqlmodel.SegmentListNullTest
+			segment.Text = b.kept(current.nullTest.Start, current.nullTest.End)
+			segment.Negated = current.nullNegated
+			segment.TypeText = ""
+			span = current.nullTest
+		case current.operator.Known() && current.list.Known() && b.input.Query.Parameters[current.parameter].IsSlice:
 			segment.Kind = sqlmodel.SegmentList
 			segment.Text = b.kept(current.operator.Start, current.list.Start)
 			segment.Negated = current.negated
@@ -202,7 +208,7 @@ func (b *builder) placeholderNodes() []*node {
 				sliceType := b.input.Info.Lists.SliceType
 				segment.TypeText = sliceType.Before + segment.TypeText + sliceType.After
 			}
-		} else {
+		default:
 			segment.Kind = sqlmodel.SegmentParameter
 		}
 		nodes = append(nodes, &node{children: nil, segment: segment, span: span, priority: priorityLeaf, leaf: true})

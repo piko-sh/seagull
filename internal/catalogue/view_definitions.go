@@ -270,6 +270,8 @@ func viewTypingBuilder(bound *dialect.AnalysisDialect, catalogue *sqlmodel.Catal
 		viewCalls:               nil,
 		rules:                   dialect.UnnamedSchemaRules{},
 		withoutOrigins:          false,
+		external:                false,
+		adopting:                false,
 		domainComments:          domainCommentScope{},
 		info:                    bound.Info(),
 	}

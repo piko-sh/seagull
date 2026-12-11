@@ -477,6 +477,7 @@ func NewTable(name string, columns ...sqlmodel.Column) *sqlmodel.Table {
 		IsVirtual:         false,
 		ColumnsReason:     "",
 		IsWithoutRowID:    false,
+		IsExternal:        false,
 	}
 }
 

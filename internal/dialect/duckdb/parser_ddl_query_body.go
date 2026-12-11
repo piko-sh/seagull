@@ -53,20 +53,16 @@ func (p *parser) analyseViewBody(columnNames []string) (*ast.RawQueryAnalysis, *
 	return viewAnalysis, nil, nil
 }
 
-// analyseQueryBody analyses the query that runs to the end of the statement, the body of
-// a view, a CREATE TABLE ... AS or a table macro, in a parser with its own statement
-// state.
+// analyseQueryBody analyses a view, table macro or CREATE TABLE AS query.
 //
-// A body Seagull cannot analyse, one whose columns depend on the data, one that nests
-// deeper than the parse depth limit or one that makes more pivot columns than the limit,
-// is not analysed, and the warning returned says so, so the statement still applies. A
-// malformed body fails the statement, and so does a walk that is interrupted.
+// A query with data-dependent columns, excessive nesting or too many pivot columns
+// produces a warning. The statement still applies with untyped columns.
 //
-// Takes what (string) which names the body in the warning, such as "the view's query".
+// Takes what (string) which names the query body in diagnostics.
 //
-// Returns *ast.RawQueryAnalysis which describes the body, or nil when it is not analysed.
-// Returns *ast.Warning which says why the body was not analysed, or nil.
-// Returns error when the body is missing or malformed.
+// Returns *ast.RawQueryAnalysis which describes the query and is nil when analysis fails.
+// Returns *ast.Warning which explains a skipped analysis and is nil otherwise.
+// Returns error which reports a missing or malformed query or an interrupted walk.
 func (p *parser) analyseQueryBody(what string) (*ast.RawQueryAnalysis, *ast.Warning, error) {
 	tokens := p.Tokens[p.Position:]
 	if len(tokens) == 0 {
@@ -82,8 +78,9 @@ func (p *parser) analyseQueryBody(what string) (*ast.RawQueryAnalysis, *ast.Warn
 		return nil, nil, err
 	}
 	return nil, &ast.Warning{
-		Message: what + " was not analysed, so its columns are not typed: " + err.Error(),
-		Span:    dialectkit.TokenRangeSpan(tokens, 0, len(tokens)),
+		Message:           what + " was not analysed, so its columns are not typed: " + err.Error(),
+		Span:              dialectkit.TokenRangeSpan(tokens, 0, len(tokens)),
+		NullTestParameter: 0,
 	}, nil
 }
 

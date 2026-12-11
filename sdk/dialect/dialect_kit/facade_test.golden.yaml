@@ -311,9 +311,14 @@ ElementNullabilityPort: |- # Kind: Interface
   }
 ErrArgumentsRefused: '*errors.errorString' # Kind: Type
 ErrForeignStatement: '*errors.errorString' # Kind: Type
+ErrMalformed: '*errors.errorString' # Kind: Type
 ErrParseDepth: '*dialectkit.limitError' # Kind: Type
 ErrTokenBudget: '*dialectkit.limitError' # Kind: Type
 ErrUnsupportedServerVersion: '*errors.errorString' # Kind: Type
+ErrUnterminatedComment: '*errors.errorString' # Kind: Type
+ErrUnterminatedDollarQuote: '*errors.errorString' # Kind: Type
+ErrUnterminatedQuotedIdentifier: '*errors.errorString' # Kind: Type
+ErrUnterminatedString: '*errors.errorString' # Kind: Type
 ErrWalkBudget: '*dialectkit.limitError' # Kind: Type
 EscapeBackslash: sqllex.EscapeMode # Kind: Type
 EscapeDoubled: sqllex.EscapeMode # Kind: Type
@@ -476,6 +481,15 @@ KeywordValuePort: |- # Kind: Interface
   interface {
       KeywordValue(string) (sqlmodel.SQLType, bool)
   }
+KindComment: sqllex.Kind # Kind: Type
+KindExecutableComment: sqllex.Kind # Kind: Type
+KindNumber: sqllex.Kind # Kind: Type
+KindParameter: sqllex.Kind # Kind: Type
+KindPunctuation: sqllex.Kind # Kind: Type
+KindQuotedIdentifier: sqllex.Kind # Kind: Type
+KindString: sqllex.Kind # Kind: Type
+KindWhitespace: sqllex.Kind # Kind: Type
+KindWord: sqllex.Kind # Kind: Type
 LexStatements: func(context.Context, sqllex.Rules, string, func(string, int, int) func() (dialectkit.Token[int], error), int, int) ([]dialectkit.LexedStatement[int], error) # Kind: Func
 LexedStatement: |- # Kind: Struct
   struct {
@@ -485,6 +499,38 @@ LexedStatement: |- # Kind: Struct
       Span sqllex.Statement
       // Field
       OverBudget bool
+  }
+LexicalError: |- # Kind: Struct
+  struct {
+      // Field
+      Err error
+      // Field
+      Excerpt string
+      // Field
+      Offset int
+      // Field
+      Line int
+      // Field
+      Column int
+
+      // Method
+      Error() string
+      // Method
+      Unwrap() []error
+  }
+LexicalToken: |- # Kind: Struct
+  struct {
+      // Field
+      Raw string
+      // Field
+      Start int
+      // Field
+      End int
+      // Field
+      Kind sqllex.Kind
+
+      // Method
+      IsWord(string) bool
   }
 Limits: |- # Kind: Struct
   struct {
@@ -534,6 +580,7 @@ NameScope: |- # Kind: Interface
 NewCatalogueBuilder: func() *dialectkit.CatalogueBuilder # Kind: Func
 NewCursor: func([]dialectkit.Token[int], int, int) dialectkit.Cursor[int] # Kind: Func
 NewParseError: func(dialectkit.Token[int], string) *dialectkit.ParseError # Kind: Func
+NewScanner: func(sqllex.Rules, string) *sqllex.Scanner # Kind: Func
 NewSpanRecorder: func(int) *dialectkit.SpanRecorder # Kind: Func
 NewTypedCatalogueBuilder: func(map[string]sqlmodel.SQLType) *dialectkit.CatalogueBuilder # Kind: Func
 ObjectKind: dialect.ObjectKind # Kind: Type
@@ -762,6 +809,22 @@ Rules: |- # Kind: Struct
       // Field
       DollarInIdentifiers bool
   }
+ScanTokens: func(sqllex.Rules, string) ([]sqllex.Token, error) # Kind: Func
+Scanner: |- # Kind: Struct
+  struct {
+      // (+4 unexported fields)
+
+      // Method
+      Err() error
+      // Method
+      Next() (sqllex.Token, bool)
+      // Method
+      NextSignificant() (sqllex.Token, bool)
+      // Method
+      Offset() int
+      // Method
+      SkipNoise() int
+  }
 SchemaRules: |- # Kind: Interface
   interface {
       ConstraintNamer(*sqlmodel.Table, bool) dialect.ConstraintNamer
@@ -882,6 +945,7 @@ Token: |- # Kind: Struct
       Keyword(int) string
   }
 TokenBudgetExceeded: func(int) error # Kind: Func
+TokenKind: sqllex.Kind # Kind: Type
 TokenRangeSpan: func([]dialectkit.Token[int], int, int) ast.Span # Kind: Func
 TokenSpan: func(dialectkit.Token[int], dialectkit.Token[int], int) ast.Span # Kind: Func
 TypeNormaliserPort: |- # Kind: Interface

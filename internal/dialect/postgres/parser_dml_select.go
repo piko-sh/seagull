@@ -336,6 +336,35 @@ func (p *parser) parseOutputColumns() ([]ast.RawOutputColumn, error) {
 	return columns, nil
 }
 
+// bindInsertProjectionBranches links bare parameters in conditional results to the
+// corresponding INSERT target column.
+//
+// The resolver uses the target column to infer parameter types. References with a column
+// already assigned keep that column.
+//
+// Takes expression (ast.Expression) which is the projection item's expression.
+// Takes mark (int) which marks the start of the item's parameter reference range.
+func (p *parser) bindInsertProjectionBranches(expression ast.Expression, mark int) {
+	if p.insertProjectionColumns == nil || mark >= len(p.parameterReferences) {
+		return
+	}
+	numbers := bareBranchParameters([]ast.Expression{expression}, 0)
+	if len(numbers) == 0 {
+		return
+	}
+	columnReference := p.columnReferenceForIndex(p.insertProjectionTable, p.insertProjectionColumns, p.insertProjectionIndex)
+	if columnReference == nil {
+		return
+	}
+	for index := mark; index < len(p.parameterReferences); index++ {
+		reference := &p.parameterReferences[index]
+		if reference.ColumnReference == nil && slices.Contains(numbers, reference.Number) {
+			reference.ColumnReference = columnReference
+			reference.Context = sqlmodel.ParameterContextAssignment
+		}
+	}
+}
+
 // parseOneOutputColumn parses a single output column including aliases.
 //
 // Returns ast.RawOutputColumn which describes the parsed column.
@@ -360,7 +389,9 @@ func (p *parser) parseOneOutputColumn() (ast.RawOutputColumn, error) {
 		}, nil
 	}
 
+	mark := len(p.parameterReferences)
 	expression := p.parseExpression()
+	p.bindInsertProjectionBranches(expression, mark)
 	column := ast.RawOutputColumn{}
 	p.expressionToOutputColumn(expression, &column)
 

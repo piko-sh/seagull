@@ -19,7 +19,6 @@
 package postgres
 
 import (
-	"cmp"
 	"fmt"
 	"slices"
 	"strconv"
@@ -145,10 +144,11 @@ func (p *parser) untypedPlaces() untypedPlaces {
 	return untypedPlaces{pagination: p.paginationValues, onlyNullTests: false}
 }
 
-// untypedParameterWarnings flags parameters PostgreSQL first encounters without enough
-// context to infer a type, causing statement preparation to fail. It checks only
-// parameters whose every occurrence is recorded in the statement's own clauses, excluding
-// those also found in subqueries, FROM items or LIMIT.
+// untypedParameterWarnings flags parameters that lack a type when PostgreSQL first needs
+// one.
+//
+// The check skips parameters that are typed late or occur outside the scan, such as in a
+// subquery or FROM item.
 //
 // Takes analysis (*ast.RawQueryAnalysis) which is the statement's analysis.
 // Takes untyped (untypedPlaces) which says which places leave a parameter untyped.
@@ -179,13 +179,26 @@ func untypedParameterWarnings(analysis *ast.RawQueryAnalysis, untyped untypedPla
 		if place.reason.text == "" || (untyped.onlyNullTests && !place.reason.nullTest) || !warnings.room() {
 			continue
 		}
-		written := placeholderText(place.number, names[place.number])
-		warning := ast.Warning{Message: fmt.Sprintf(untypedParameterMessage, written, place.reason.text), Span: ast.Span{}}
-		if placeholder, found := firstPlaceholder(tokens, written); found {
-			warning.Span = ast.Span{Start: placeholder.Start, End: placeholder.End}
-		}
-		warnings.add(warning)
+		warnings.add(untypedParameterWarning(place, placeholderText(place.number, names[place.number]), tokens))
 	}
+}
+
+// untypedParameterWarning locates a type warning at the parameter's first placeholder.
+//
+// Takes place (parameterPlace) which records where typing first encounters the parameter.
+// Takes written (string) which is the original placeholder spelling.
+// Takes tokens ([]token) which locate the placeholder in the statement.
+//
+// Returns ast.Warning which includes the parameter number for IS NULL and IS NOT NULL.
+func untypedParameterWarning(place parameterPlace, written string, tokens []token) ast.Warning {
+	warning := ast.Warning{Message: fmt.Sprintf(untypedParameterMessage, written, place.reason.text), Span: ast.Span{}, NullTestParameter: 0}
+	if place.reason.text == nullTestText {
+		warning.NullTestParameter = place.number
+	}
+	if placeholder, found := firstPlaceholder(tokens, written); found {
+		warning.Span = ast.Span{Start: placeholder.Start, End: placeholder.End}
+	}
+	return warning
 }
 
 // parameterPlaces lists the places the statement's own clauses write a parameter, in the
@@ -196,6 +209,20 @@ func untypedParameterWarnings(analysis *ast.RawQueryAnalysis, untyped untypedPla
 //
 // Returns []parameterPlace which holds the places in order.
 func parameterPlaces(analysis *ast.RawQueryAnalysis, pagination []rankedTree) []parameterPlace {
+	var places []parameterPlace
+	for _, tree := range rankedTrees(analysis, pagination) {
+		collectParameterPlaces(tree.expression, placeReason{}, tree.rank, &places, 0)
+	}
+	return places
+}
+
+// rankedTrees orders the expressions by when PostgreSQL types their parameters.
+//
+// Takes analysis (*ast.RawQueryAnalysis) which is the statement's analysis.
+// Takes pagination ([]rankedTree) which holds the values of its LIMIT and OFFSET clauses.
+//
+// Returns []rankedTree which holds the expressions in typing order.
+func rankedTrees(analysis *ast.RawQueryAnalysis, pagination []rankedTree) []rankedTree {
 	trees := slices.Clone(pagination)
 	outputRank := selectListRank
 	switch {
@@ -217,12 +244,8 @@ func parameterPlaces(analysis *ast.RawQueryAnalysis, pagination []rankedTree) []
 		}
 		trees = append(trees, rankedTree{expression: clause.Expression, rank: rank})
 	}
-	slices.SortStableFunc(trees, func(left, right rankedTree) int { return cmp.Compare(left.rank, right.rank) })
-	var places []parameterPlace
-	for _, tree := range trees {
-		collectParameterPlaces(tree.expression, placeReason{}, tree.rank, &places, 0)
-	}
-	return places
+	sortRankedTrees(trees)
+	return trees
 }
 
 // collectParameterPlaces appends each place an expression writes a parameter, left to

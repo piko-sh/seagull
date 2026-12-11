@@ -230,7 +230,7 @@ func generateMode(ctx context.Context, suite NativeFuzzSuite, mode string, migra
 		"queries/modes.sql":           &fstest.MapFile{Data: []byte(queries)},
 	}
 	details, err := generator.GenerateDetailed(ctx, seagull.Input{
-		AnalysisInput: seagull.AnalysisInput{Queries: nil, Migrations: files, MigrationDir: "migrations", QueryDir: "queries"},
+		AnalysisInput: seagull.AnalysisInput{Queries: nil, Migrations: files, MigrationDir: "migrations", QueryDir: "queries", ExternalSchemas: nil, ExternalSchemaDir: ""},
 		Package:       mode + modePackageSuffix,
 		PackagePath:   "",
 	})

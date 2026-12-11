@@ -71,3 +71,51 @@ func TestRuntimeStatementWritesSliceMarksAtTheirOriginalOffsets(t *testing.T) {
 		require.Equal(t, sglSplice(sql, sglList(mark, 2, count)), statement.String())
 	}
 }
+
+func TestListNullSplicesPredicatesAlongsideExpandedLists(t *testing.T) {
+	t.Parallel()
+
+	const sql = "SELECT id FROM jobs WHERE (1 = 0) OR status IN (#1)"
+	mark := sglListMark{Empty: "IN (SELECT NULL WHERE 0)", Operator: 44, Start: 47, End: 51}
+
+	testCases := []struct {
+		name  string
+		count int
+		null  bool
+		want  string
+	}{
+		{
+			name:  "nil slice sets IS NULL to true and IN to empty membership",
+			count: 0,
+			null:  true,
+			want:  "SELECT id FROM jobs WHERE (1 = 1) OR status IN (SELECT NULL WHERE 0)",
+		},
+		{
+			name:  "empty slice sets IS NULL to false and IN to empty membership",
+			count: 0,
+			null:  false,
+			want:  "SELECT id FROM jobs WHERE (1 = 0) OR status IN (SELECT NULL WHERE 0)",
+		},
+		{
+			name:  "single element sets IS NULL to false and expands one placeholder",
+			count: 1,
+			null:  false,
+			want:  "SELECT id FROM jobs WHERE (1 = 0) OR status IN (#1)",
+		},
+		{
+			name:  "multiple elements set IS NULL to false and expand each placeholder",
+			count: 3,
+			null:  false,
+			want:  "SELECT id FROM jobs WHERE (1 = 0) OR status IN (#1,#2,#3)",
+		},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			got := sglSplice(sql, sglListNull(26, 33, "(1 = 1)", "(1 = 0)", testCase.null), sglList(mark, 1, testCase.count))
+			require.Equal(t, testCase.want, got)
+		})
+	}
+}

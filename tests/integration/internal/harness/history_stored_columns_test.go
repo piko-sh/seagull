@@ -43,7 +43,7 @@ func TestStoredHistoryKeepsRuntimeColumnsUntilTheProjectionCloses(t *testing.T) 
 					continue
 				}
 				count++
-				checkStaticStoredColumns(t.Context(), t, example.engine, model.StoredColumns, model.StoredColumns.Statements("local-column-source.csv"))
+				checkStoredColumnsCatalogue(t.Context(), t, example.engine, model.StoredColumns, model.StoredColumns.Statements("local-column-source.csv"))
 			}
 			require.Equal(t, 2, count)
 		})

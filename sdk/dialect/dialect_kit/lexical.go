@@ -26,6 +26,35 @@ const (
 	// DefaultTerminator is the statement terminator used when Rules.Terminator is empty.
 	DefaultTerminator = sqllex.DefaultTerminator
 
+	// KindWhitespace marks whitespace or a byte order mark at the start of input.
+	KindWhitespace = sqllex.KindWhitespace
+
+	// KindComment includes the delimiters of a line or block comment and stops before a line
+	// comment's terminating line break.
+	KindComment = sqllex.KindComment
+
+	// KindWord is an unquoted identifier or keyword.
+	KindWord = sqllex.KindWord
+
+	// KindQuotedIdentifier is a delimited identifier, including its quotes.
+	KindQuotedIdentifier = sqllex.KindQuotedIdentifier
+
+	// KindString is a string literal, including any prefix and its quotes or dollar tags.
+	KindString = sqllex.KindString
+
+	// KindNumber is a numeric literal.
+	KindNumber = sqllex.KindNumber
+
+	// KindParameter is a bind-parameter placeholder, including its sigil or braces.
+	KindParameter = sqllex.KindParameter
+
+	// KindPunctuation covers one unmatched character or a doubled sigil such as ::.
+	KindPunctuation = sqllex.KindPunctuation
+
+	// KindExecutableComment marks a server-executed block comment, with its delimiters, as a
+	// significant token.
+	KindExecutableComment = sqllex.KindExecutableComment
+
 	// EscapeDoubled is the default mode and escapes a closing quote by doubling it.
 	EscapeDoubled = sqllex.EscapeDoubled
 
@@ -43,7 +72,47 @@ const (
 	DoubleQuoteString = sqllex.DoubleQuoteString
 )
 
+var (
+	// ErrMalformed matches any LexicalError through errors.Is.
+	ErrMalformed = sqllex.ErrMalformed
+
+	// ErrUnterminatedString reports a string literal whose closing quote is missing.
+	ErrUnterminatedString = sqllex.ErrUnterminatedString
+
+	// ErrUnterminatedQuotedIdentifier reports a quoted identifier whose closing quote or
+	// bracket is missing.
+	ErrUnterminatedQuotedIdentifier = sqllex.ErrUnterminatedQuotedIdentifier
+
+	// ErrUnterminatedComment reports a block comment whose closing */ is missing.
+	ErrUnterminatedComment = sqllex.ErrUnterminatedComment
+
+	// ErrUnterminatedDollarQuote reports a dollar-quoted string whose closing tag is
+	// missing.
+	ErrUnterminatedDollarQuote = sqllex.ErrUnterminatedDollarQuote
+)
+
 type (
+	// TokenKind classifies a SQL token as a word, string or another lexical kind.
+	TokenKind = sqllex.Kind
+
+	// LexicalToken holds the original SQL text for a token and its half-open byte range.
+	LexicalToken = sqllex.Token
+
+	// LexicalError identifies a malformed SQL construct and its starting position.
+	//
+	// Lines and columns start at one, and columns count runes. The error matches both
+	// ErrMalformed and the specific sentinel, such as ErrUnterminatedString.
+	LexicalError = sqllex.Error
+
+	// Scanner reads SQL tokens under an engine's lexical rules.
+	//
+	// Next and NextSignificant advance the scanner. When either returns false, check Err to
+	// distinguish a lexical error from the end of input.
+	//
+	// Copying a scanner gives the copy its own position for lookahead. Use each scanner from
+	// one goroutine at a time.
+	Scanner = sqllex.Scanner
+
 	// EscapeMode says how a quote character is written inside a quoted token.
 	EscapeMode = sqllex.EscapeMode
 
@@ -75,7 +144,7 @@ type (
 	// executable comments, without whitespace or ordinary comments. A panic in the predicate
 	// is returned by RequiresNoTransaction as an error wrapping a *CallbackError.
 	//
-	// Takes tokens ([]Token) which holds the statement's significant tokens in order.
+	// Takes tokens ([]LexicalToken) which holds the statement's significant tokens in order.
 	//
 	// Returns bool which is true when the statement has the property.
 	StatementPredicate = sqllex.StatementPredicate
@@ -85,6 +154,9 @@ type (
 	// The zero value describes standard SQL, which has '...' strings with doubled quotes,
 	// "..." quoted identifiers, -- and non-nesting /* */ comments, no parameter sigils, and
 	// ";" as the terminator with no procedural blocks.
+	//
+	// Read the Lexical field of a dialect's Info to use its rules, for example
+	// dialect_engine_postgres.New().Info().Lexical.
 	Rules = sqllex.Rules
 
 	// QuoteRules describes the quoted forms an engine accepts.
@@ -106,4 +178,29 @@ type (
 // Returns Rules whose slice can be changed independently of the original.
 func CloneRules(rules Rules) Rules {
 	return sqllex.CloneRules(rules)
+}
+
+// NewScanner creates a scanner that reads SQL tokens on demand.
+//
+// The scanner shares rules.Parameters.BracedLiteralWords. Keep the slice unchanged while
+// the scanner uses it.
+//
+// Takes rules (Rules) which defines the SQL dialect's lexical syntax.
+// Takes input (string) which is the SQL text to scan.
+//
+// Returns *Scanner which starts at the first byte of input.
+func NewScanner(rules Rules, input string) *Scanner {
+	return sqllex.NewScanner(rules, input)
+}
+
+// ScanTokens reads every token in the SQL input, including whitespace and comments.
+//
+// Takes rules (Rules) which defines the SQL dialect's lexical syntax.
+// Takes input (string) which is the SQL text to scan.
+//
+// Returns []LexicalToken which covers input in source order, or is nil for empty or
+// malformed input.
+// Returns error which is a *LexicalError for the first unterminated construct.
+func ScanTokens(rules Rules, input string) ([]LexicalToken, error) {
+	return sqllex.Tokens(rules, input)
 }

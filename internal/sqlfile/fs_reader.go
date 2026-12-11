@@ -235,12 +235,11 @@ func readDirectory(filesystem fs.FS, directory string, maxEntries int) ([]fs.Dir
 	return entries, nil
 }
 
-// isSpecialFile reports whether a directory entry names a named pipe, a socket, a device
-// or another irregular file, which a listing skips because no reader can load it.
+// IsSpecialFile identifies named pipes, sockets, devices and other irregular entries.
 //
-// Takes entry (fs.DirEntry) which is the entry.
+// Takes entry (fs.DirEntry) which supplies the type bits without following symlinks.
 //
-// Returns bool which is true for such an entry.
-func isSpecialFile(entry fs.DirEntry) bool {
+// Returns bool which reports whether the entry has any of those type bits.
+func IsSpecialFile(entry fs.DirEntry) bool {
 	return entry.Type()&specialFileModes != 0
 }

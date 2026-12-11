@@ -79,9 +79,8 @@ var (
 		"serial":  sqlmodel.NewIntegerType(engineNameInt8, widthInt8, false),
 	}
 
-	// postgresOnlyFunctions lists the PostgreSQL functions CockroachDB 26.4 lacks, has not
-	// implemented, or has only as stubs, such as pg_table_size, pg_total_relation_size,
-	// pg_relation_size and pg_indexes_size, which take only a regclass and return NULL.
+	// postgresOnlyFunctions lists PostgreSQL functions that CockroachDB 26.4 lacks or
+	// implements as stubs.
 	postgresOnlyFunctions = []string{
 		"array_dims", "array_fill", "array_ndims", "date_bin",
 		"grouping", "isfinite", "jsonb_set_lax", "justify_days",
@@ -96,6 +95,13 @@ var (
 		"date_add", "date_subtract", "pg_current_xact_id", "pg_current_xact_id_if_assigned",
 		"pg_indexes_size", "pg_relation_size", "point", "trim_array", "txid_current",
 		"txid_current_if_assigned",
+		"hashtext", "hashtextextended", "hashint2", "hashint2extended",
+		"hashint4", "hashint4extended", "hashint8", "hashint8extended",
+		"hashfloat4", "hashfloat4extended", "hashfloat8", "hashfloat8extended",
+		"hash_numeric", "hash_numeric_extended", "hashbpchar", "hashbpcharextended",
+		"hashname", "hashnameextended", "hash_array", "hash_array_extended",
+		"hash_record", "hash_record_extended", "pg_sleep_for", "pg_sleep_until",
+		"pg_postmaster_start_time", "pg_conf_load_time",
 	}
 
 	// retypedFunctions names the PostgreSQL built-in functions CockroachDB 26.4 has with

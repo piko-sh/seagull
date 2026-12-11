@@ -47,6 +47,8 @@ Marks: |- # Kind: Struct
       Values *emitkit.Range
       // Field
       Lists []emitkit.ListMark
+      // Field
+      ListNulls []emitkit.ListNullMark
   }
 MethodName: func(string) (string, error) # Kind: Func
 NativeJSONSettingEnabled: func(context.Context, dialect.Dialect, string) bool # Kind: Func

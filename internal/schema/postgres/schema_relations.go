@@ -26,12 +26,13 @@ import (
 	"seagull.sh/seagull/internal/sqlmodel"
 )
 
-// listViews records the covered schemas' views, as viewsQuery selects them, in their
-// schemas, closing the result set before the caller issues the metadata queries.
+// listViews records view names, kinds and definitions in the selected schemas.
+//
+// The result set is closed before the caller can start metadata queries.
 //
 // Takes catalogue (*sqlmodel.Catalogue) which holds the covered schemas.
 //
-// Returns err (error) when the query, a scan, or closing the rows fails.
+// Returns error when querying, reading or closing the result fails.
 func (provider *Source) listViews(ctx context.Context, catalogue *sqlmodel.Catalogue) (err error) {
 	rows, queryError := provider.database.QueryContext(ctx, viewsQuery)
 	if queryError != nil {
@@ -64,6 +65,7 @@ func (provider *Source) listViews(ctx context.Context, catalogue *sqlmodel.Catal
 			Comment:       "",
 			Origin:        sqlmodel.MigrationOrigin{},
 			Kind:          kind,
+			IsExternal:    false,
 		}
 	}
 	return rows.Err()

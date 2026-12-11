@@ -853,7 +853,7 @@ func fillUnpivotAnalysis(analysis *ast.RawQueryAnalysis, source pivotSource, sha
 		valueExpression = &ast.CaseWhenExpression{Branches: branches, ElseResult: nil}
 	}
 	analysis.OutputColumns = append(analysis.OutputColumns,
-		ast.RawOutputColumn{Expression: &ast.LiteralExpression{TypeName: "varchar"}, Name: shape.nameColumn, TableAlias: "", ColumnName: "", IsStar: false},
+		ast.RawOutputColumn{Expression: &ast.LiteralExpression{TypeName: "varchar", Untyped: false}, Name: shape.nameColumn, TableAlias: "", ColumnName: "", IsStar: false},
 		ast.RawOutputColumn{Expression: valueExpression, Name: shape.valueColumn, TableAlias: "", ColumnName: "", IsStar: false},
 	)
 	return nil

@@ -23,6 +23,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"seagull.sh/seagull/internal/diag"
 	"seagull.sh/seagull/internal/dialect"
 	"seagull.sh/seagull/internal/dialect/dialects"
 	"seagull.sh/seagull/internal/dialect/postgres"
@@ -84,4 +85,21 @@ func TestPlaceholderIdentityKeepsUnreadablePlaceholders(t *testing.T) {
 	info := postgres.New().Info()
 	require.Equal(t, "1", placeholderIdentity(&info.Placeholders, "$01"))
 	require.Equal(t, "?", placeholderIdentity(&info.Placeholders, "?"))
+}
+
+func TestRefusedQueriesAreOnlyThoseASliceShapeRefuses(t *testing.T) {
+	t.Parallel()
+
+	sliceShape := &sqlmodel.AnalysedQuery{Name: "Shape", Filename: "jobs.sql", Line: 1, SQL: "-- header\nSELECT 1;"}
+	missing := &sqlmodel.AnalysedQuery{Name: "Missing", Filename: "jobs.sql", Line: 4, SQL: "-- header\nSELECT 2;"}
+	elsewhere := &sqlmodel.AnalysedQuery{Name: "Elsewhere", Filename: "other.sql", Line: 1, SQL: "SELECT 3;"}
+	diagnostics := []diag.SourceError{
+		{Filename: "jobs.sql", Line: 2, Code: diag.CodeSliceParameterShape, Severity: diag.SeverityError},
+		{Filename: "jobs.sql", Line: 5, Code: diag.CodeUnknownColumn, Severity: diag.SeverityError},
+		{Filename: "other.sql", Line: 1, Code: diag.CodeSliceParameterShape, Severity: diag.SeverityWarning},
+	}
+
+	refused := refusedQueries(diagnostics, []*sqlmodel.AnalysedQuery{sliceShape, missing, elsewhere})
+
+	require.Equal(t, map[*sqlmodel.AnalysedQuery]bool{sliceShape: true}, refused)
 }

@@ -97,4 +97,6 @@ var diagnosticCodeConstants = map[string]string{
 	"CodeRuntimeBuilderRowNames":           seagull.CodeRuntimeBuilderRowNames,
 	"CodeIndexHintWithoutIndex":            seagull.CodeIndexHintWithoutIndex,
 	"CodeIgnoredQueryFile":                 seagull.CodeIgnoredQueryFile,
+	"CodeExternalObjectChanged":            seagull.CodeExternalObjectChanged,
+	"CodeExternalDeclarationDrift":         seagull.CodeExternalDeclarationDrift,
 }

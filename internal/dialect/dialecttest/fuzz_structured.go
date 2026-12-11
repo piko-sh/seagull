@@ -357,7 +357,7 @@ func sameTransformedQueryMeaning(left, right *sqlmodel.AnalysedQuery) bool {
 // Returns app.Input which reads the files from their usual directories.
 func fuzzInput(files fs.FS) app.Input {
 	return app.Input{
-		AnalysisInput: app.AnalysisInput{Queries: nil, Migrations: files, MigrationDir: migrationDirectory, QueryDir: queryDirectory},
+		AnalysisInput: app.AnalysisInput{Queries: nil, Migrations: files, MigrationDir: migrationDirectory, QueryDir: queryDirectory, ExternalSchemas: nil, ExternalSchemaDir: ""},
 		Package:       fuzzPackageName,
 		PackagePath:   "",
 	}

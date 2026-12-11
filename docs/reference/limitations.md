@@ -131,11 +131,9 @@ These features need additional grammar, catalogue coverage, configuration or out
   pin it with `sgl.column`.
 - **Extension types, operators and functions** (pgvector, PostGIS, hstore, ltree). Declare the functions under `custom_functions` and map the types with
   overrides.
-- **System catalogues as relations** (`pg_catalog`, `information_schema`,
-  `timescaledb_information`). Query them through a hand-written function or keep these
-  queries in Go.
-- **Optional slice parameters** (`$1 IS NULL OR id IN ($1)` with `kind: slice` is
-  [Q055](diagnostics.md#q055)). Use the runtime query builder, or two queries.
+- For system catalogues such as `pg_catalog`, `information_schema` and
+  `timescaledb_information`, declare the relations and columns your queries read in
+  [external schema files](../how-to/external-schemas.md).
 - **PostgreSQL 17 `JSON_TABLE`**. Use `jsonb_to_recordset` or `jsonb_array_elements`.
 - **Naming controls** (all-capitals runs such as `HTTPID`, configurable initialisms, a
   project-wide rename map). Alias columns and name parameters with `sgl.param`.

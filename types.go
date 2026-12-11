@@ -21,10 +21,8 @@ package seagull
 import (
 	"seagull.sh/seagull/internal/app"
 	"seagull.sh/seagull/internal/emit"
-	"seagull.sh/seagull/internal/gomodel"
 	"seagull.sh/seagull/internal/gotypes"
 	"seagull.sh/seagull/internal/schema"
-	"seagull.sh/seagull/internal/sqlanalysis"
 	"seagull.sh/seagull/internal/sqlmodel"
 )
 
@@ -147,66 +145,3 @@ func CustomFunctionDataAccesses() []string {
 func JSONCases() []JSONCase {
 	return app.JSONCases()
 }
-
-// FieldError identifies an invalid setting by its Go field path.
-type FieldError = app.FieldError
-
-// CheckTypeOverride checks a type override's target, settings and struct tags.
-//
-// Takes override (*TypeOverride) which names a SQL type or a column.
-//
-// Returns []*FieldError containing all invalid configuration fields.
-func CheckTypeOverride(override *TypeOverride) []*FieldError {
-	return app.CheckTypeOverride(override)
-}
-
-// CheckCustomFunction validates a SQL function declaration.
-//
-// Takes function (*CustomFunction) which supplies the declaration.
-//
-// Returns []*FieldError which lists problems by field, each wrapping ErrInvalidConfig, or
-// is nil on success.
-func CheckCustomFunction(function *CustomFunction) []*FieldError {
-	return app.CheckCustomFunction(function)
-}
-
-// CheckPackageName rejects invalid Go package identifiers and the blank identifier.
-//
-// Takes name (string) which supplies the proposed package name.
-//
-// Returns *FieldError which names Package and wraps ErrInvalidConfig, or is nil on
-// success.
-func CheckPackageName(name string) *FieldError {
-	return app.CheckPackageName(name)
-}
-
-// TypeSlots selects Go types for SQL values that need custom representations or driver
-// support. A zero slot keeps the default type.
-type TypeSlots = gomodel.TypeSlots
-
-// Slot names the Go types one category of SQL values maps to, for NOT NULL and nullable
-// values. The zero value keeps the default.
-type Slot = gomodel.TypeSlot
-
-// GoType names a Go type by its import path and its name, such as {Package:
-// "github.com/google/uuid", Name: "UUID"} or {Name: "*int64"} for a built-in type, for
-// the NOT NULL and nullable halves of a Slot.
-type GoType = gomodel.GoType
-
-// QueryNames controls the optional generated file holding a function that maps a query's
-// SQL text to its name, for labelling telemetry.
-type QueryNames = emit.QueryNames
-
-// Interface controls the optional generated interface listing the method of every query,
-// which Queries implements.
-type Interface = emit.Interface
-
-// JSONTags shapes the json tags of generated fields.
-type JSONTags = emit.JSONTags
-
-// JSONCase is the case style the names in json tags are written in, one of
-// JSONCaseAsWritten, JSONCaseSnake, JSONCaseCamel or JSONCasePascal.
-type JSONCase = emit.JSONCase
-
-// NullabilityOverride sets the collection element nullability of a column or SQL type.
-type NullabilityOverride = sqlanalysis.NullabilityOverride

@@ -92,19 +92,17 @@ func (names *queryNames) addQuery(query *gogen.Query, repeatsRow bool) {
 	}
 }
 
-// sharedHelperFiles renders error-labelling, sorting, bind-limit, slice-list and runtime
-// builder helpers.
+// sharedHelperFiles renders the helpers required by the package's style and queries.
 //
-// The error-labelling helpers are included when the style asks for labelled errors, and
-// the bind-limit helper whenever slice-list or runtime builder helpers need it.
+// Queries with expanded slice lists, slice null tests or runtime builders get the
+// bind-limit helper.
 //
-// Takes emission (*gogen.PackagePlan) which is the package's generation.
+// Takes emission (*gogen.PackagePlan) which supplies the style and queries.
 //
 // Returns []gomodel.GeneratedFile which holds the helper files.
-// Returns error when a query cannot be rendered, a helper cannot be, or the context is
-// done.
+// Returns error when rendering fails or the context ends during the query scan.
 func sharedHelperFiles(ctx context.Context, emission *gogen.PackagePlan) ([]gomodel.GeneratedFile, error) {
-	expandsLists, err := expandsAnyList(ctx, emission)
+	expandsLists, hasListNulls, err := sliceHelperUsage(ctx, emission)
 	if err != nil {
 		return nil, err
 	}
@@ -125,7 +123,7 @@ func sharedHelperFiles(ctx context.Context, emission *gogen.PackagePlan) ([]gomo
 	files = append(files, bindLimits)
 
 	if expandsLists {
-		sliceHelpers, sliceErr := helpers.SliceHelpers(packageName, vocabulary, emission.BindForm())
+		sliceHelpers, sliceErr := helpers.SliceHelpers(packageName, vocabulary, emission.BindForm(), hasListNulls)
 		if sliceErr != nil {
 			return nil, sliceErr
 		}
@@ -170,27 +168,31 @@ func styleHelperFiles(emission *gogen.PackagePlan) ([]gomodel.GeneratedFile, err
 	return files, nil
 }
 
-// expandsAnyList reports whether any of a package's queries splices a slice's list into
-// its SQL at run time.
+// sliceHelperUsage finds which slice helpers a generated package needs.
 //
-// Takes emission (*gogen.PackagePlan) which is the package's generation.
+// Takes emission (*gogen.PackagePlan) which supplies the queries and their renderers.
 //
-// Returns bool which is true when a query expands a list.
-// Returns error when a query cannot be rendered or the context is done.
-func expandsAnyList(ctx context.Context, emission *gogen.PackagePlan) (bool, error) {
+// Returns bool which is true when a query expands a slice list or tests a slice for nil.
+// Returns bool which is true when a query uses a slice IS [NOT] NULL test.
+// Returns error when rendering a query fails or the context ends during the scan.
+func sliceHelperUsage(ctx context.Context, emission *gogen.PackagePlan) (splices, hasListNulls bool, err error) {
 	for _, analysed := range emission.Request.Queries {
-		if err := stopped(ctx, "shared helpers for "+emission.Request.Package); err != nil {
-			return false, err
+		if stopErr := stopped(ctx, "shared helpers for "+emission.Request.Package); stopErr != nil {
+			return false, false, stopErr
 		}
-		query, err := emission.Query(analysed, goast.NewImportTracker())
-		if err != nil {
-			return false, err
+		query, queryErr := emission.Query(analysed, goast.NewImportTracker())
+		if queryErr != nil {
+			return false, false, queryErr
 		}
-		if methods.MethodArguments(query).Expands() {
-			return true, nil
+		arguments := methods.MethodArguments(query)
+		if arguments.Splices() {
+			splices = true
+		}
+		if len(arguments.Rendered.Marks.ListNulls) > 0 {
+			hasListNulls = true
 		}
 	}
-	return false, nil
+	return splices, hasListNulls, nil
 }
 
 // queryNamesFile generates the lookup from executed SQL to query labels.

@@ -23,12 +23,15 @@ import (
 	"encoding/json"
 	"fmt"
 	"io/fs"
+	"iter"
 	"log/slog"
 	"path"
 	"slices"
 	"strconv"
+	"strings"
 
 	"seagull.sh/seagull/internal/app"
+	"seagull.sh/seagull/internal/diag"
 	"seagull.sh/seagull/internal/dialect"
 	"seagull.sh/seagull/internal/directive/syntax"
 	"seagull.sh/seagull/internal/emit/emitkit"
@@ -98,15 +101,17 @@ func queryCaseDirectories(files fs.FS) []string {
 	return directories
 }
 
-// checkCaseTemplates analyses one corpus case and checks the template of each of its
-// queries. A case the generator cannot analyse as a whole is skipped.
+// checkCaseTemplates checks the query templates in one corpus case.
+//
+// Cases that expect analysis to fail or cannot be analysed are skipped, as are individual
+// queries rejected with a slice parameter shape error.
 //
 // Takes fixture (*Fixture) which supplies the dialect.
 // Takes files (fs.FS) which is the corpus.
 // Takes caseDirectory (string) which is the case's directory in it.
 //
 // Returns []string which describes each problem found.
-// Returns int which is how many queries were checked.
+// Returns int which counts the queries whose templates were checked.
 func checkCaseTemplates(ctx context.Context, fixture *Fixture, files fs.FS, caseDirectory string) ([]string, int) {
 	caseFiles, err := fs.Sub(files, caseDirectory)
 	if err != nil {
@@ -126,10 +131,12 @@ func checkCaseTemplates(ctx context.Context, fixture *Fixture, files fs.FS, case
 	}
 	report, err := generator.Preflight(ctx, app.Input{
 		AnalysisInput: app.AnalysisInput{
-			Migrations:   caseFiles,
-			Queries:      nil,
-			MigrationDir: templateMigrationDirectory,
-			QueryDir:     queryDirectoryName,
+			Migrations:        caseFiles,
+			Queries:           nil,
+			MigrationDir:      templateMigrationDirectory,
+			QueryDir:          queryDirectoryName,
+			ExternalSchemas:   nil,
+			ExternalSchemaDir: "",
 		},
 		Package:     templatePackage,
 		PackagePath: "",
@@ -139,15 +146,48 @@ func checkCaseTemplates(ctx context.Context, fixture *Fixture, files fs.FS, case
 	}
 	info := new(engine.Info())
 	var problems []string
+	refused := refusedQueries(report.Diagnostics, report.Queries)
+	checked := 0
 	for _, query := range report.Queries {
+		if refused[query] {
+			continue
+		}
+		checked++
 		problems = append(problems, templateProblems(info, caseDirectory, query)...)
 	}
-	return problems, len(report.Queries)
+	return problems, checked
 }
 
-// templateProblems checks that one query's template renders in the executed form, binds
-// as many arguments as it lists, and reads as the query's kept SQL does but for its
-// placeholders and, for a builder query, what the builder writes around it.
+// refusedQueries identifies queries with a slice parameter shape error (Q055).
+//
+// Generation rejects those queries before rendering a template. Queries with other
+// diagnostics still undergo template checks, which can report a missing template.
+//
+// Takes diagnostics ([]diag.SourceError) which supplies diagnostic codes and locations.
+// Takes queries ([]*sqlmodel.AnalysedQuery) which supplies the SQL and query locations.
+//
+// Returns map[*sqlmodel.AnalysedQuery]bool which marks queries with a Q055 error on one
+// of their lines in the same file.
+func refusedQueries(diagnostics []diag.SourceError, queries []*sqlmodel.AnalysedQuery) map[*sqlmodel.AnalysedQuery]bool {
+	refused := make(map[*sqlmodel.AnalysedQuery]bool)
+	for _, diagnostic := range diagnostics {
+		if diagnostic.Severity != diag.SeverityError || diagnostic.Code != diag.CodeSliceParameterShape {
+			continue
+		}
+		for _, query := range queries {
+			last := query.Line + strings.Count(query.SQL, "\n")
+			if query.Filename == diagnostic.Filename && diagnostic.Line >= query.Line && diagnostic.Line <= last {
+				refused[query] = true
+			}
+		}
+	}
+	return refused
+}
+
+// templateProblems checks that a query template renders and binds its listed arguments.
+//
+// It checks that rendering preserves the source SQL apart from placeholders, rewritten
+// slice null tests and SQL added by the builder.
 //
 // Takes info (*dialect.Info) which describes the dialect.
 // Takes caseDirectory (string) which names the case, for messages.
@@ -164,8 +204,7 @@ func templateProblems(info *dialect.Info, caseDirectory string, query *sqlmodel.
 		return []string{fmt.Sprintf("%s: the template does not render: %v", where, err)}
 	}
 	renderedTokens, renderedErr := significantTokens(info.Lexical, rendered.SQL)
-	lexicon := syntax.Lexicon{LinePrefix: info.Comments.LinePrefix, Rules: info.Lexical}
-	kept := syntax.StripDirectives(query.SQL, lexicon, namespace.Default())
+	kept := keptSQL(info, query)
 	keptTokens, keptErr := significantTokens(info.Lexical, kept)
 	if renderedErr != nil || keptErr != nil {
 		return []string{fmt.Sprintf("%s: the rendered or kept SQL does not read under Info.Lexical", where)}
@@ -180,6 +219,53 @@ func templateProblems(info *dialect.Info, caseDirectory string, query *sqlmodel.
 	}
 	problems = append(problems, templateBindingProblems(info, query, rendered, keptTokens, renderedTokens)...)
 	return append(problems, templatePreservationProblems(info, query, rendered)...)
+}
+
+// keptSQL strips directives and substitutes false predicates for rewritten null tests.
+//
+// Takes info (*dialect.Info) which describes the dialect's comments and lexical rules.
+// Takes query (*sqlmodel.AnalysedQuery) which supplies the SQL and its template.
+//
+// Returns string which holds the expected SQL for the conformance check.
+func keptSQL(info *dialect.Info, query *sqlmodel.AnalysedQuery) string {
+	lexicon := syntax.Lexicon{LinePrefix: info.Comments.LinePrefix, Rules: info.Lexical}
+	kept := syntax.StripDirectives(query.SQL, lexicon, namespace.Default())
+	var builder strings.Builder
+	position := 0
+	for segment := range nullTestSegments(query.Template.Segments) {
+		found := strings.Index(kept[position:], segment.Text)
+		if segment.Text == "" || found < 0 {
+			continue
+		}
+		builder.WriteString(kept[position : position+found])
+		builder.WriteString(emitkit.FalsePredicate)
+		position += found + len(segment.Text)
+	}
+	builder.WriteString(kept[position:])
+	return builder.String()
+}
+
+// nullTestSegments visits slice null tests in breadth-first order.
+//
+// Takes segments ([]sqlmodel.SQLSegment) which holds the template's root segments.
+//
+// Returns iter.Seq[*sqlmodel.SQLSegment] which yields pointers to the original segments.
+func nullTestSegments(segments []sqlmodel.SQLSegment) iter.Seq[*sqlmodel.SQLSegment] {
+	return func(yield func(*sqlmodel.SQLSegment) bool) {
+		pending := [][]sqlmodel.SQLSegment{segments}
+		for len(pending) > 0 {
+			items := pending[0]
+			pending = pending[1:]
+			for index := range items {
+				if items[index].Kind == sqlmodel.SegmentListNullTest && !yield(&items[index]) {
+					return
+				}
+				if len(items[index].Children) > 0 {
+					pending = append(pending, items[index].Children)
+				}
+			}
+		}
+	}
 }
 
 // renderTemplate renders a query's template in the executed form, with no condition,

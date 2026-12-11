@@ -22,10 +22,16 @@ AnalysisInput: |- # Kind: Struct
       // Field
       Queries fs.FS
       // Field
+      ExternalSchemas fs.FS
+      // Field
       MigrationDir string
       // Field
       QueryDir string
+      // Field
+      ExternalSchemaDir string
 
+      // Method
+      ExternalSchemaSource() (fs.FS, string)
       // Method
       MigrationSource() (fs.FS, string)
       // Method
@@ -57,6 +63,8 @@ CodeDuplicateQueryName: string # Kind: Type
 CodeEmitterUnsupported: string # Kind: Type
 CodeEngineReading: string # Kind: Type
 CodeExpressionTypeError: string # Kind: Type
+CodeExternalDeclarationDrift: string # Kind: Type
+CodeExternalObjectChanged: string # Kind: Type
 CodeForeignPrefix: string # Kind: Type
 CodeFullTextWithoutIndex: string # Kind: Type
 CodeFunctionDataAccessUndeclared: string # Kind: Type
@@ -249,6 +257,8 @@ Input: |- # Kind: Struct
       // Field
       PackagePath string
 
+      // Method
+      ExternalSchemaSource() (fs.FS, string)
       // Method
       MigrationSource() (fs.FS, string)
       // Method

@@ -165,7 +165,7 @@ func nativeGeneratedFiles(ctx context.Context, t *testing.T, suite NativeFuzzSui
 		"queries/native.sql":           &fstest.MapFile{Data: []byte(fuzzcase.RuntimeQueries(suite.Engine, shape%nativePreparedShape))},
 	}
 	details, err := generator.GenerateDetailed(ctx, seagull.Input{
-		AnalysisInput: seagull.AnalysisInput{Queries: nil, Migrations: files, MigrationDir: "migrations", QueryDir: "queries"},
+		AnalysisInput: seagull.AnalysisInput{Queries: nil, Migrations: files, MigrationDir: "migrations", QueryDir: "queries", ExternalSchemas: nil, ExternalSchemaDir: ""},
 		Package:       "generated",
 		PackagePath:   "",
 	})

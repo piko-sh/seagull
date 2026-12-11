@@ -93,32 +93,52 @@ INSERT INTO gate.effects VALUES (3);
 INSERT INTO kill_log VALUES (4);`)}}
 }
 
-// attachKillGate attaches the gate to the physical connection the migrator uses. A busy
-// wait keeps the third statement pending until the parent kills the process.
+// attachKillGate attaches the gate database to the SQLite migration connection.
+//
+// The busy timeout lets the child's third statement wait on the parent's lock until the
+// parent kills the child.
 //
 // Takes t (*testing.T) which reports connection errors.
-// Takes database (*sql.DB) which runs the migration.
-// Takes gate (string) which locates the attached database.
+// Takes database (*sql.DB) which supplies the migration connection.
+// Takes gate (string) which is the path to the attached database.
 func attachKillGate(t *testing.T, database *sql.DB, gate string) {
+	t.Helper()
+	waitWhileLocked(t, database)
+	_, err := database.ExecContext(t.Context(), "ATTACH DATABASE ? AS gate", gate)
+	require.NoError(t, err)
+}
+
+// waitWhileLocked configures a 60-second busy timeout on a single SQLite connection.
+//
+// SQLite applies the timeout per connection. The one-connection pool lets the parent's
+// progress reads and the child's writes wait for locks on their configured connections.
+//
+// Takes t (*testing.T) which reports connection errors.
+// Takes database (*sql.DB) which supplies the connection used by the test.
+func waitWhileLocked(t *testing.T, database *sql.DB) {
 	t.Helper()
 	database.SetMaxOpenConns(1)
 	_, err := database.ExecContext(t.Context(), "PRAGMA busy_timeout = 60000")
 	require.NoError(t, err)
-	_, err = database.ExecContext(t.Context(), "ATTACH DATABASE ? AS gate", gate)
-	require.NoError(t, err)
 }
 
-// checkAppendOnlyKill verifies a durable cursor before killing the writer and uses an
-// independent SQL count for the effects before and after reopening it.
+// checkAppendOnlyKill verifies that a killed migration resumes from its committed cursor.
+//
+// The test counts the stored effects before the kill and after recovery to detect
+// duplicate or missing writes.
 //
 // Takes t (*testing.T) which owns the process and databases.
 // Takes suite (NativeFuzzSuite) which opens a file-backed SQLite database.
 // Takes childTest (string) which names the test that runs the child migrator.
+//
+// Concurrency: A goroutine waits for the child while the parent polls the cursor. The
+// parent keeps the gate locked until the child exits and joins the waiter on cleanup.
 func checkAppendOnlyKill(t *testing.T, suite NativeFuzzSuite, childTest string) {
 	t.Helper()
 	ctx, cancel := withBudget(t.Context(), BudgetKill, errFuzzInputDeadline)
 	defer cancel()
 	database, connection := suite.OpenNative(t)
+	waitWhileLocked(t, database)
 	createKillLog(ctx, t, suite, connection)
 	gate := filepath.Join(t.TempDir(), "gate.db")
 	lockDB, err := sql.Open(suite.Driver.Name, gate)

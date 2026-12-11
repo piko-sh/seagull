@@ -18,13 +18,6 @@
 
 package diag
 
-import (
-	"fmt"
-	"slices"
-	"strconv"
-	"strings"
-)
-
 // codePrefix is the letter every diagnostic code starts with.
 const codePrefix = "Q"
 
@@ -630,11 +623,12 @@ var codeTable = []CodeInfo{
 		Code:     CodeSliceParameterShape,
 		Title:    "Slice parameter has no list to fill",
 		Severity: SeverityError,
-		Explanation: "A parameter declared `kind: slice` takes a Go slice, whose elements the generated code writes " +
-			"into an `IN` list. That needs the parameter's placeholder to be the only element of the list, and the " +
-			"parameter's type to be the type of one element. The diagnostic fires when the placeholder is written " +
-			"anywhere else, such as in `= ANY($1)` or `IN ($1, $2)`, or when its type is an array already, such as " +
-			"a ClickHouse `{ids:Array(UInt64)}`, which would make each element a list.\n\n" +
+		Explanation: "Declare the type of one element for a `kind: slice` parameter. Use its placeholder as the " +
+			"only element in an `IN` or `NOT IN` list. Seagull rejects forms such as `= ANY($1)`, " +
+			"`IN ($1, $2)` and a ClickHouse array placeholder such as `{ids:Array(UInt64)}`.\n\n" +
+			"The placeholder can also be the sole operand of `IS NULL` or `IS NOT NULL`. Parentheses around the " +
+			"placeholder are allowed. Calls, casts and other expressions around it are unsupported. `IS NULL` " +
+			"matches a nil slice. `IS NOT NULL` matches any non-nil slice, including an empty one.\n\n" +
 			"Write the placeholder alone in the list:\n\n" +
 			"```sql\n" +
 			"-- $1 as sgl.param(ids, kind: slice)\n" +
@@ -762,7 +756,12 @@ var codeTable = []CodeInfo{
 			"the operand of `IS NULL`, an argument of a function taking any type such as `concat`, either operand of " +
 			"arithmetic between two parameters, or one in an `OFFSET` such as `OFFSET :size * :page`, which the server " +
 			"types before the `LIMIT`; on CockroachDB, which types a parameter from what its place wants, the operand " +
-			"of `IS NULL`. Cast it there, as in `$1::text IS NULL`. MySQL 8.4 reads a `REFERENCES` clause in a " +
+			"of `IS NULL`. Cast it there, as in `$1::text IS NULL`.\n\n" +
+			"PostgreSQL and TimescaleDB resolve `CASE`, `COALESCE`, `NULLIF`, `GREATEST` and `LEAST` to text " +
+			"when every branch is an untyped parameter, an untyped string literal or `NULL`. The result may " +
+			"fail in an assignment or comparison that needs another type. Cast one branch to that type, " +
+			"as in `COALESCE($1::timestamptz, $2)`.\n\n" +
+			"MySQL 8.4 reads a `REFERENCES` clause in a " +
 			"column definition but ignores it, creating no foreign key, so with `dialect_options.server_version` " +
 			"below 9.0 Seagull records none and reports this warning; declare the foreign key as a table " +
 			"constraint, `FOREIGN KEY (column) REFERENCES parent (id)`.\n\n" +
@@ -972,51 +971,23 @@ var codeTable = []CodeInfo{
 			"Move the files up into the query directory, or point the configuration at the subdirectory as a query " +
 			"directory of its own.",
 	},
-}
-
-// Codes returns the documentation of every diagnostic code in ascending order.
-//
-// Returns []CodeInfo which is a fresh copy the caller may modify.
-func Codes() []CodeInfo {
-	return slices.Clone(codeTable)
-}
-
-// LookupCode returns the documentation of one diagnostic code.
-//
-// Takes code (string) which names the code in any case and with or without the leading
-// letter and zero padding, such as "Q012", "q012", "Q12" or "12".
-//
-// Returns CodeInfo which documents the code.
-// Returns bool which is false when no code matches.
-func LookupCode(code string) (CodeInfo, bool) {
-	normalised, ok := normaliseCode(code)
-	if !ok {
-		return CodeInfo{Code: "", Title: "", Explanation: "", Severity: SeverityError}, false
-	}
-	index := slices.IndexFunc(codeTable, func(entry CodeInfo) bool { return entry.Code == normalised })
-	if index < 0 {
-		return CodeInfo{Code: "", Title: "", Explanation: "", Severity: SeverityError}, false
-	}
-	return codeTable[index], true
-}
-
-// normaliseCode rewrites a user-supplied code to the canonical "Qnnn" form.
-//
-// Takes code (string) which is the code as the user wrote it.
-//
-// Returns string which is the canonical code.
-// Returns bool which is false when the input is not a code.
-func normaliseCode(code string) (string, bool) {
-	digits := strings.TrimSpace(code)
-	if rest, found := strings.CutPrefix(strings.ToUpper(digits), codePrefix); found {
-		digits = rest
-	}
-	if digits == "" || strings.ContainsFunc(digits, func(character rune) bool { return character < '0' || character > '9' }) {
-		return "", false
-	}
-	number, err := strconv.Atoi(digits)
-	if err != nil {
-		return "", false
-	}
-	return fmt.Sprintf("%s%03d", codePrefix, number), true
+	{
+		Code:     CodeExternalObjectChanged,
+		Title:    "Migration changes an external object",
+		Severity: SeverityError,
+		Explanation: "A migration attempts to create, change or drop a table, view or enum declared under " +
+			"`external_schemas`. Seagull also rejects `CREATE TABLE IF NOT EXISTS` for an external table and " +
+			"`DROP SCHEMA` for a schema that contains an external object.\n\n" +
+			"If your project owns the object, remove its external declaration. If another system owns the object, " +
+			"remove the migration statement.",
+	},
+	{
+		Code:     CodeExternalDeclarationDrift,
+		Title:    "External declaration differs from the live schema",
+		Severity: SeverityWarning,
+		Explanation: "An external declaration differs from the schema read through `schema_from`. Seagull " +
+			"compares column names or enum values in order. It keeps the live definition and still marks " +
+			"the object external.\n\n" +
+			"Update the external declaration to match the live schema.",
+	},
 }

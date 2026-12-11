@@ -270,10 +270,12 @@ func analyseProbes(t *testing.T, suite *TypeSuite) (*seagull.Analysis, [][]strin
 	generator, err := seagull.New(suite.Dialect())
 	require.NoError(t, err)
 	report, err := generator.Analyser().Analyse(t.Context(), seagull.AnalysisInput{
-		Migrations:   files,
-		Queries:      files,
-		MigrationDir: migrationDirectory,
-		QueryDir:     queryDirectory,
+		Migrations:        files,
+		Queries:           files,
+		MigrationDir:      migrationDirectory,
+		QueryDir:          queryDirectory,
+		ExternalSchemas:   nil,
+		ExternalSchemaDir: "",
 	})
 	require.NoError(t, err)
 

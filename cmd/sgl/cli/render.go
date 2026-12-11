@@ -217,12 +217,10 @@ func writeText(writer io.Writer, findings []finding) error {
 	return seagull.WriteText(writer, presentations)
 }
 
-// sourcePath locates a diagnostic in a declared schema file, query or migration.
+// sourcePath locates the SQL file that produced a diagnostic.
 //
-// Takes database (*config.Database) which locates the declared schema, queries and
-// migrations.
+// Takes database (*config.Database) which names the configured SQL inputs.
 // Takes filename (string) which names the diagnostic source file.
-//
 // Takes origin (seagull.SourceOrigin) which identifies the input that owns filename.
 //
 // Returns string which is the absolute path, or empty when the source has no local file.
@@ -238,12 +236,28 @@ func sourcePath(database *config.Database, filename string, origin seagull.Sourc
 	case seagull.OriginMigration:
 		return filepath.Join(database.Migrations, filepath.FromSlash(filename))
 	case seagull.OriginSchema:
-		if database.SchemaPath != "" {
-			root, declared := schemaFileLocation(database.SchemaPath)
-			if filename == declared || filepath.Dir(filepath.FromSlash(filename)) == filepath.FromSlash(declared) {
-				return filepath.Join(root, filepath.FromSlash(filename))
-			}
+		if path := resolvedSchemaPath(database.SchemaPath, filename); path != "" {
+			return path
 		}
+		return resolvedSchemaPath(database.ExternalSchemas, filename)
+	}
+	return ""
+}
+
+// resolvedSchemaPath finds a diagnostic file in the configured schema source.
+//
+// Takes configured (string) which is the configured schema_path or external_schemas path.
+// Takes filename (string) which is the diagnostic's slash-separated filename.
+//
+// Returns string which is the path when filename matches the configured file or is
+// directly inside the configured directory, or empty otherwise.
+func resolvedSchemaPath(configured, filename string) string {
+	if configured == "" {
+		return ""
+	}
+	root, declared := schemaFileLocation(configured)
+	if filename == declared || filepath.Dir(filepath.FromSlash(filename)) == filepath.FromSlash(declared) {
+		return filepath.Join(root, filepath.FromSlash(filename))
 	}
 	return ""
 }

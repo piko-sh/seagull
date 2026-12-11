@@ -348,8 +348,9 @@ func decodeSpec(content []byte) (Spec, error) {
 	return spec, nil
 }
 
-// generate generates a case's package and checks its diagnostics against the spec.
+// generate emits a case's Go package and checks its diagnostics against the spec.
 //
+// Takes t (*testing.T) which reports failed checks.
 // Takes suite (*Suite) which describes the engine.
 // Takes caseDirectory (string) which is the case's directory.
 // Takes spec (*Spec) which is the case's spec.
@@ -378,10 +379,12 @@ func generate(ctx context.Context, t *testing.T, suite *Suite, caseDirectory str
 
 	result, err := generator.Generate(ctx, seagull.Input{
 		AnalysisInput: seagull.AnalysisInput{
-			Migrations:   os.DirFS(caseDirectory),
-			Queries:      nil,
-			MigrationDir: migrationDirectory,
-			QueryDir:     queryDirectory,
+			Migrations:        os.DirFS(caseDirectory),
+			Queries:           nil,
+			MigrationDir:      migrationDirectory,
+			QueryDir:          queryDirectory,
+			ExternalSchemas:   nil,
+			ExternalSchemaDir: "",
 		},
 		Package:     generatedPackage,
 		PackagePath: "",

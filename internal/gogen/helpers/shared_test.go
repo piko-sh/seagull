@@ -217,16 +217,21 @@ func TestSliceHelpersWriteASuffixOnlyForAFormThatHasOne(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
 
-			file, err := SliceHelpers("generated", acme, testCase.form)
+			file, err := SliceHelpers("generated", acme, testCase.form, false)
 			require.NoError(t, err)
 
 			source := string(file.Content)
+			require.NotContains(t, source, "acmeListNull(")
 			for _, want := range testCase.want {
 				require.Contains(t, source, want)
 			}
 			for _, unwant := range testCase.unwants {
 				require.NotContains(t, source, unwant)
 			}
+
+			withNull, err := SliceHelpers("generated", acme, testCase.form, true)
+			require.NoError(t, err)
+			require.Contains(t, string(withNull.Content), "acmeListNull(")
 		})
 	}
 }
@@ -255,7 +260,7 @@ func TestSharedHelpersCompileTogetherInEveryForm(t *testing.T) {
 					if testCase.numbered {
 						form.Kind = dialect.PlaceholderNumbered
 					}
-					return SliceHelpers("generated", acme, form)
+					return SliceHelpers("generated", acme, form, true)
 				},
 				func() (gomodel.GeneratedFile, error) {
 					form := dialect.PlaceholderSigil{Prefix: string(testCase.marker), Kind: dialect.PlaceholderAnonymous}

@@ -87,3 +87,17 @@ func TestBatchReturnsTheErrorClosingItsResultsReports(t *testing.T) {
 		})
 	}
 }
+
+func TestBatchOfVoidQueryEmitsNoUnusedRowStruct(t *testing.T) {
+	t.Parallel()
+
+	queries := "-- sgl.query(name: NotifyChannelsBatch, command: batch)\n" +
+		"SELECT pg_notify($1, $2);\n"
+
+	files, diagnostics := generatePgx(t, queries)
+	require.Empty(t, diagnostics)
+	source := files["audit.sql.go"]
+	require.Contains(t, source, "type NotifyChannelsBatchParams struct")
+	require.Contains(t, source, "func (queries *Queries) NotifyChannelsBatch(")
+	require.NotContains(t, source, "NotifyChannelsBatchRow")
+}

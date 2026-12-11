@@ -233,7 +233,7 @@ func compareFunctionTypes(ctx context.Context, suite FuzzSuite, calls []typedCal
 		return nil, fmt.Errorf("creating the type audit generator: %w", err)
 	}
 	result, err := generator.Generate(ctx, seagull.Input{
-		AnalysisInput: seagull.AnalysisInput{Queries: nil, Migrations: files, MigrationDir: "migrations", QueryDir: "queries"},
+		AnalysisInput: seagull.AnalysisInput{Queries: nil, Migrations: files, MigrationDir: "migrations", QueryDir: "queries", ExternalSchemas: nil, ExternalSchemaDir: ""},
 		Package:       "audit",
 		PackagePath:   "",
 	})

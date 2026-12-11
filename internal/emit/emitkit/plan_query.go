@@ -396,22 +396,17 @@ func takesParamsStruct(query *sqlmodel.AnalysedQuery) bool {
 	return len(query.Parameters) > 0 && !inlinesParameter(query)
 }
 
-// needsRow reports whether a query reads its results into a Row struct, as a query that
-// returns rows, a batch whose statement returns columns, or a runtime builder does.
+// needsRow reports whether a row-reading command or runtime builder needs a Row struct.
 //
 // Takes query (*sqlmodel.AnalysedQuery) which is the query.
 //
-// Returns bool which is true when the query declares a Row struct.
+// Returns bool which is true for one, many and stream commands or a runtime builder.
 func needsRow(query *sqlmodel.AnalysedQuery) bool {
-	switch {
-	case query.DynamicRuntime:
+	if query.DynamicRuntime {
 		return true
-	case query.Command == sqlmodel.QueryCommandBatch:
-		return len(query.OutputColumns) > 0
-	default:
-		return query.Command == sqlmodel.QueryCommandOne || query.Command == sqlmodel.QueryCommandMany ||
-			query.Command == sqlmodel.QueryCommandStream
 	}
+	return query.Command == sqlmodel.QueryCommandOne || query.Command == sqlmodel.QueryCommandMany ||
+		query.Command == sqlmodel.QueryCommandStream
 }
 
 // countsRows reports whether a runtime builder query can count its rows.

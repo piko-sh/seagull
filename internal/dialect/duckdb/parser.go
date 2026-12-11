@@ -310,16 +310,15 @@ func newStatementState(tokens []token) *statementState {
 	}
 }
 
-// warn records a warning about the SQL a token starts, once however often the token is
-// parsed.
+// warn stores one warning per token offset and replaces any earlier warning there.
 //
-// Takes at (token) which is the token the warning is about.
-// Takes message (string) which says how the engine reads it and how to write it instead.
+// Takes at (token) which locates the SQL that prompted the warning.
+// Takes message (string) which explains the engine behaviour and suggests a rewrite.
 func (state *statementState) warn(at token, message string) {
 	if state.warnings == nil {
 		state.warnings = make(map[int]ast.Warning)
 	}
-	state.warnings[at.Start] = ast.Warning{Message: message, Span: ast.Span{Start: at.Start, End: at.End}}
+	state.warnings[at.Start] = ast.Warning{Message: message, Span: ast.Span{Start: at.Start, End: at.End}, NullTestParameter: 0}
 }
 
 // sortedWarnings returns the warnings recorded for the statement, in source order.

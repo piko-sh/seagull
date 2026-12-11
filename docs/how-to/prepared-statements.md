@@ -45,6 +45,32 @@ Then build the queries on the wrapper rather than on the database, so that stati
 
 If preparation fails, setup stops before the wrapper is used. `Prepare` has already closed the statements it prepared before the failing one, and joins any error closing them to the one it returns, so there is no wrapper to close. Only static methods use prepared statements, so queries whose SQL changes at runtime, including batches and runtime builders, go directly to the underlying connection.
 
+## Prepare statements as queries need them
+
+Use `store.PrepareLazy` when some tables may be missing at start-up, for example when
+your application migrates optional tables separately.
+
+```go
+	prepared := store.PrepareLazy(database)
+	defer func() { _ = prepared.Close() }()
+	queries := store.New(prepared)
+```
+
+Each static query is prepared when first used and cached once preparation succeeds. If
+preparation fails because a table is missing, apply its migration and call the query again.
+
+In a transaction, a query without a cached statement runs directly on the transaction.
+Preparation runs in the background so the transaction can finish even when it holds the
+only connection. The default background timeout is 30 seconds. Pass a positive duration
+to `WithWarmTimeout` to change it.
+
+```go
+	prepared := store.PrepareLazy(database, store.WithWarmTimeout(5*time.Second))
+```
+
+See the [generated Go reference](../reference/generated-go.md#preparedgo) for error
+handling and concurrent use.
+
 ## Keep preparation inside transactions
 
 Transactions keep the benefit of preparation when you start them from this `Queries` value with `WithTx` or `RunInTx`, because the wrapper binds its statements to the transaction. `RunInTx` needs the underlying `*sql.DB`, which the wrapper exposes:

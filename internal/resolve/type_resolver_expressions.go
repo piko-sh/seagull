@@ -779,6 +779,7 @@ func (r *TypeResolver) resolveCaseWhenExpression(
 			nullable = true
 		}
 	}
+	r.noteCaseParameters(expression, resultType)
 
 	return resultType, nullable, nil
 }

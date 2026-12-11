@@ -154,7 +154,7 @@ func listMigrationDirectory(ctx context.Context, fileReader FileReader, director
 		}
 		name := entry.Name()
 		parsed, matched, parseError := parseMigrationFilename(name)
-		if parseError != nil && !isSpecialFile(entry) {
+		if parseError != nil && !IsSpecialFile(entry) {
 			return migrationListing{}, parseError
 		}
 		if !matched {
@@ -163,7 +163,7 @@ func listMigrationDirectory(ctx context.Context, fileReader FileReader, director
 			}
 			continue
 		}
-		if isSpecialFile(entry) {
+		if IsSpecialFile(entry) {
 			continue
 		}
 		listing.files = append(listing.files, MigrationFile{
@@ -318,7 +318,7 @@ func parseMigrationFilename(filename string) (parsedMigrationFilename, bool, err
 // Returns error which wraps errMisnamedMigration for such a file.
 func refuseMisnamedMigrations(entries []os.DirEntry) error {
 	for _, entry := range entries {
-		if entry.IsDir() || isSpecialFile(entry) || !looksLikeMigration(entry.Name()) {
+		if entry.IsDir() || IsSpecialFile(entry) || !looksLikeMigration(entry.Name()) {
 			continue
 		}
 

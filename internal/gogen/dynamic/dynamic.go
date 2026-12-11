@@ -97,15 +97,12 @@ func UsesSortable(queries []*sqlmodel.AnalysedQuery) bool {
 	return false
 }
 
-// Prelude returns what the method of a dynamic query does before it runs the query. It
-// settles the pagination parameters and, for a sortable query, writes the ORDER BY the
-// caller chose into the query local at the place rendering marked, and runs that local.
+// Prelude builds the pagination setup and caller-selected ORDER BY for a dynamic query.
 //
 // Takes query (*gogen.Query) which is the dynamic query.
 //
-// Returns *methods.Prelude which holds the statements and the SQL they leave.
-// Returns error when a slice list follows the ORDER BY place, whose offset the ORDER BY
-// would move.
+// Returns *methods.Prelude which holds the setup statements and the SQL expression.
+// Returns error when inserting ORDER BY would move a slice list or null test.
 func Prelude(query *gogen.Query) (*methods.Prelude, error) {
 	statements := buildParamsInitStatements(query)
 	index := sortableIndex(query.Analysed)
@@ -118,6 +115,11 @@ func Prelude(query *gogen.Query) (*methods.Prelude, error) {
 	}
 	for _, list := range query.Rendered.Marks.Lists {
 		if list.Operator.Start >= point {
+			return nil, fmt.Errorf("query %q: %w", query.Analysed.Name, errListAfterOrderBy)
+		}
+	}
+	for _, nullTest := range query.Rendered.Marks.ListNulls {
+		if nullTest.Range.Start >= point {
 			return nil, fmt.Errorf("query %q: %w", query.Analysed.Name, errListAfterOrderBy)
 		}
 	}

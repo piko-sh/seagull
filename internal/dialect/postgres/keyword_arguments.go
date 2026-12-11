@@ -60,6 +60,6 @@ func readKeywordArgument(loweredName string, arguments []ast.Expression) []ast.E
 	if !isReference || reference.TableAlias != "" || !argument.keywords[strings.ToUpper(reference.ColumnName)] {
 		return arguments
 	}
-	arguments[argument.position] = &ast.LiteralExpression{TypeName: "text"}
+	arguments[argument.position] = &ast.LiteralExpression{TypeName: "text", Untyped: false}
 	return arguments
 }

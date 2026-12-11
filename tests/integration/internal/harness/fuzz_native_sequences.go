@@ -330,9 +330,11 @@ func generateSequence(ctx context.Context, t *testing.T, suite NativeFuzzSuite, 
 	require.NoError(t, err)
 	input := seagull.Input{
 		AnalysisInput: seagull.AnalysisInput{
-			Queries:      nil,
-			MigrationDir: "migrations",
-			QueryDir:     "queries",
+			Queries:           nil,
+			ExternalSchemas:   nil,
+			MigrationDir:      "migrations",
+			QueryDir:          "queries",
+			ExternalSchemaDir: "",
 			Migrations: fstest.MapFS{
 				"migrations/001_sequence.up.sql": &fstest.MapFile{Data: []byte(strings.Join(catalogue.schema, "\n"))},
 				"queries/sequence.sql":           &fstest.MapFile{Data: []byte(catalogue.queries)},

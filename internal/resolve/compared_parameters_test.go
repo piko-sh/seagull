@@ -450,3 +450,122 @@ func TestAParameterAQuantifiedComparisonReadsIsAnArrayOfTheOtherSide(t *testing.
 		})
 	}
 }
+
+func TestConditionalExpressionsInferParameterTypesFromSiblingsAndComparisons(t *testing.T) {
+	t.Parallel()
+
+	anyType := sqlmodel.NewSQLType(sqlmodel.TypeCategoryUnknown, "")
+	builtins := &ast.FunctionCatalogue{Functions: map[string][]*sqlmodel.Function{
+		"greatest": {sqlmodel.NewFunction([]sqlmodel.FunctionArgument{{Name: "v", Type: anyType}}, anyType, sqlmodel.FunctionNullableCalledOnNull, sqlmodel.WithVariadic(1))},
+		"least":    {sqlmodel.NewFunction([]sqlmodel.FunctionArgument{{Name: "v", Type: anyType}}, anyType, sqlmodel.FunctionNullableCalledOnNull, sqlmodel.WithVariadic(1))},
+		"nullif":   {sqlmodel.NewFunction([]sqlmodel.FunctionArgument{{Name: "a", Type: anyType}, {Name: "b", Type: anyType}}, anyType, sqlmodel.FunctionNullableCalledOnNull)},
+		"if":       {sqlmodel.NewFunction([]sqlmodel.FunctionArgument{{Name: "cond", Type: anyType}, {Name: "a", Type: anyType}, {Name: "b", Type: anyType}}, anyType, sqlmodel.FunctionNullableCalledOnNull, sqlmodel.WithReturnTypeFromArgument(2))},
+		"iif":      {sqlmodel.NewFunction([]sqlmodel.FunctionArgument{{Name: "cond", Type: anyType}, {Name: "a", Type: anyType}, {Name: "b", Type: anyType}}, anyType, sqlmodel.FunctionNullableCalledOnNull, sqlmodel.WithVariadic(2))},
+	}}
+
+	testCases := []struct {
+		name      string
+		analysis  *ast.RawQueryAnalysis
+		wantTypes map[int]sqlmodel.SQLTypeCategory
+	}{
+		{
+			name: "CASE sibling branch types bare parameter",
+			analysis: &ast.RawQueryAnalysis{
+				OutputColumns: []ast.RawOutputColumn{{
+					Name: "chosen",
+					Expression: &ast.CaseWhenExpression{
+						Branches:   []ast.CaseWhenBranch{{Condition: parameter(1), Result: column("id")}},
+						ElseResult: parameter(2),
+					},
+				}},
+			},
+			wantTypes: map[int]sqlmodel.SQLTypeCategory{1: sqlmodel.TypeCategoryBoolean, 2: sqlmodel.TypeCategoryInteger},
+		},
+		{
+			name: "comparison against CASE types all result branch parameters",
+			analysis: &ast.RawQueryAnalysis{
+				ClauseExpressions: []ast.ClauseExpression{{
+					Clause: ast.ClauseWhere,
+					Expression: &ast.ComparisonExpression{
+						Operator: "=",
+						Left:     column("id"),
+						Right: &ast.CaseWhenExpression{
+							Branches:   []ast.CaseWhenBranch{{Condition: parameter(1), Result: parameter(2)}},
+							ElseResult: parameter(3),
+						},
+					},
+				}},
+			},
+			wantTypes: map[int]sqlmodel.SQLTypeCategory{1: sqlmodel.TypeCategoryBoolean, 2: sqlmodel.TypeCategoryInteger, 3: sqlmodel.TypeCategoryInteger},
+		},
+		{
+			name: "comparison against COALESCE types all parameter arguments",
+			analysis: &ast.RawQueryAnalysis{
+				ClauseExpressions: []ast.ClauseExpression{{
+					Clause: ast.ClauseWhere,
+					Expression: &ast.ComparisonExpression{
+						Operator: "=",
+						Left:     column("id"),
+						Right:    &ast.CoalesceExpression{Arguments: []ast.Expression{parameter(1), parameter(2)}},
+					},
+				}},
+			},
+			wantTypes: map[int]sqlmodel.SQLTypeCategory{1: sqlmodel.TypeCategoryInteger, 2: sqlmodel.TypeCategoryInteger},
+		},
+		{
+			name: "comparison against GREATEST types all parameter arguments",
+			analysis: &ast.RawQueryAnalysis{
+				ClauseExpressions: []ast.ClauseExpression{{
+					Clause: ast.ClauseWhere,
+					Expression: &ast.ComparisonExpression{
+						Operator: "=",
+						Left:     column("id"),
+						Right:    call("GREATEST", parameter(1), parameter(2)),
+					},
+				}},
+			},
+			wantTypes: map[int]sqlmodel.SQLTypeCategory{1: sqlmodel.TypeCategoryInteger, 2: sqlmodel.TypeCategoryInteger},
+		},
+		{
+			name: "IIF with any condition types condition as boolean and value branch from sibling column",
+			analysis: &ast.RawQueryAnalysis{
+				OutputColumns: []ast.RawOutputColumn{{
+					Name:       "picked",
+					Expression: call("IIF", parameter(1), column("id"), parameter(2)),
+				}},
+			},
+			wantTypes: map[int]sqlmodel.SQLTypeCategory{1: sqlmodel.TypeCategoryBoolean, 2: sqlmodel.TypeCategoryInteger},
+		},
+		{
+			name: "IF with return-type-from types second value branch from first sibling column",
+			analysis: &ast.RawQueryAnalysis{
+				OutputColumns: []ast.RawOutputColumn{{
+					Name:       "picked",
+					Expression: call("IF", parameter(1), column("id"), parameter(2)),
+				}},
+			},
+			wantTypes: map[int]sqlmodel.SQLTypeCategory{1: sqlmodel.TypeCategoryBoolean, 2: sqlmodel.TypeCategoryInteger},
+		},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			engine := &fakedialect.Engine{}
+			catalogue := fakedialect.NewCatalogue("public")
+			table := fakedialect.NewTable("boats", sqlmodel.Column{Name: "id", SQLType: sqlmodel.NewSQLType(sqlmodel.TypeCategoryInteger, "int4")})
+			catalogue.Schemas["public"].Tables["boats"] = table
+			resolver := NewTypeResolver(catalogue, NewFunctionResolver(builtins, catalogue, engine), engine)
+			scope := resolver.NewRootScope(ScopeKindQuery)
+			scope.AddTable(ast.TableReference{Name: "boats"}, ast.JoinInner, table)
+
+			compared := resolver.collectComparedParameters(t.Context(), testCase.analysis, scope)
+			for number, want := range testCase.wantTypes {
+				value, found := compared.values[number]
+				require.True(t, found, "expected inferred type for parameter %d", number)
+				require.Equal(t, want, value.sqlType.Category, "parameter %d", number)
+			}
+		})
+	}
+}

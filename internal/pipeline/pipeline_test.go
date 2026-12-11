@@ -62,12 +62,14 @@ func (m *mockCatalogueProvider) BuildCatalogue(ctx context.Context) (*sqlmodel.C
 }
 
 type testRequest struct {
-	migrations         fs.FS
-	queries            fs.FS
-	packageName        string
-	packagePath        string
-	migrationDirectory string
-	queryDirectory     string
+	migrations              fs.FS
+	queries                 fs.FS
+	externalSchemas         fs.FS
+	packageName             string
+	packagePath             string
+	migrationDirectory      string
+	queryDirectory          string
+	externalSchemaDirectory string
 }
 
 func (r testRequest) MigrationSource() (fs.FS, string) {
@@ -76,6 +78,10 @@ func (r testRequest) MigrationSource() (fs.FS, string) {
 
 func (r testRequest) QuerySource() (fs.FS, string) {
 	return r.queries, r.queryDirectory
+}
+
+func (r testRequest) ExternalSchemaSource() (fs.FS, string) {
+	return r.externalSchemas, r.externalSchemaDirectory
 }
 
 func (r testRequest) PackageName() string {

@@ -1,0 +1,3 @@
+{
+  "description": "A slice parameter inside a call tested with IS NULL has no list to fill, so it stays refused rather than being replaced by a predicate that would break the call."
+}

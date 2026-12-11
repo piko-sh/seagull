@@ -80,7 +80,7 @@ func bindLambdaParameters(name, schema string, arguments []ast.Expression) {
 //
 // Returns ast.Expression which is a BIGINT that is never NULL.
 func lambdaIndex() ast.Expression {
-	return &ast.LiteralExpression{TypeName: lambdaIndexType}
+	return &ast.LiteralExpression{TypeName: lambdaIndexType, Untyped: false}
 }
 
 // reduceAccumulator gives the value a reduce's accumulator stands for, either an element

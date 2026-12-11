@@ -179,6 +179,25 @@ func match(matches []ast.Expr, body ...ast.Stmt) *ast.CaseClause {
 	return &ast.CaseClause{List: matches, Body: body}
 }
 
+// selectStmt builds a select statement.
+//
+// Takes clauses (...ast.Stmt) which are the communication clauses.
+//
+// Returns *ast.SelectStmt which holds the clauses in the supplied order.
+func selectStmt(clauses ...ast.Stmt) *ast.SelectStmt {
+	return &ast.SelectStmt{Body: block(clauses...)}
+}
+
+// commClause builds a clause for a select statement.
+//
+// Takes comm (ast.Stmt) which is the send or receive statement, or nil for default.
+// Takes body (...ast.Stmt) which lists the statements run when Go selects the clause.
+//
+// Returns *ast.CommClause which is a default clause when comm is nil.
+func commClause(comm ast.Stmt, body ...ast.Stmt) *ast.CommClause {
+	return &ast.CommClause{Comm: comm, Body: body}
+}
+
 // jump returns a break or continue statement.
 //
 // Takes spelling (string) which is "break" or "continue".

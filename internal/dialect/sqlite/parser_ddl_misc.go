@@ -87,27 +87,18 @@ func (p *parser) parseCreateView() (*ast.SchemaChange, error) {
 	return mutation, nil
 }
 
-// analyseViewBody analyses the query of a CREATE VIEW or CREATE TABLE ... AS, which runs
-// from the cursor to the end of the statement, so the catalogue can store typed columns,
-// and consumes it.
+// analyseViewBody analyses the query of CREATE VIEW or CREATE TABLE AS.
 //
-// A malformed query, including one that is not a SELECT, VALUES or WITH query or does not
-// read to the end of the statement, fails the statement with its syntax error. A query
-// nested more deeply than the parse depth limit is consumed without being analysed and
-// reported as an unanalysed part, so the statement still applies with untyped columns. A
-// panic or an interrupt in the analyser is not caught here, so it fails the whole
-// statement through ApplyDDL's recovery.
+// A SELECT, VALUES or WITH query must consume the rest of the statement. A query that
+// exceeds the parse depth limit leaves its columns untyped. ApplyDDL reports analysis
+// panics and interrupted walks as statement failures.
 //
-// Takes columnNames ([]string) which is the declared column list overlaid onto the
-// inferred projection names.
-// Takes subject (string) which names what the query defines, such as view, for the
-// unanalysed part's message.
+// Takes columnNames ([]string) which holds names that replace the inferred output names.
+// Takes subject (string) which identifies what the query declares in diagnostics.
 //
-// Returns *ast.RawQueryAnalysis which describes the query, or nil when it was not
-// analysed.
-// Returns []ast.Warning which holds the query when it was not analysed, saying why, or
-// nil otherwise.
-// Returns error which is the query's syntax error.
+// Returns *ast.RawQueryAnalysis which describes the query and is nil when analysis fails.
+// Returns []ast.Warning which explains a skipped analysis and is nil otherwise.
+// Returns error which reports a query error or a column count mismatch.
 func (p *parser) analyseViewBody(columnNames []string, subject string) (*ast.RawQueryAnalysis, []ast.Warning, error) {
 	bodyStart := p.Position
 	viewParser := p.newChildParser(p.Tokens[bodyStart:])
@@ -121,8 +112,9 @@ func (p *parser) analyseViewBody(columnNames []string, subject string) (*ast.Raw
 	if errors.Is(err, dialectkit.ErrParseDepth) {
 		p.Position = len(p.Tokens)
 		return nil, []ast.Warning{{
-			Message: "the " + subject + "'s query was not analysed, so its columns have no types: " + err.Error(),
-			Span:    dialectkit.TokenRangeSpan(p.Tokens, bodyStart, len(p.Tokens)),
+			Message:           "the " + subject + "'s query was not analysed, so its columns have no types: " + err.Error(),
+			Span:              dialectkit.TokenRangeSpan(p.Tokens, bodyStart, len(p.Tokens)),
+			NullTestParameter: 0,
 		}}, nil
 	}
 	if err != nil {

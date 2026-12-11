@@ -1037,20 +1037,17 @@ func (b *ScopeBuilder) addRelation(
 	return nil
 }
 
-// resolveTableReference looks up a table, view or sequence in the catalogue by its
-// reference.
+// resolveTableReference finds a table, view or readable sequence for a reference.
 //
-// A view is folded into a synthetic table carrying the view's resolved columns, so the
-// view's columns and alias enter the scope like a base table's. A sequence the engine
-// lets a query read is folded in the same way with the columns the dialect gave it.
+// Views and readable sequences enter the scope as tables. The wrapper shares the source's
+// column slice and preserves a view's external status.
 //
-// Takes reference (ast.TableReference) which specifies the schema, name, and alias of the
-// table.
+// Takes reference (ast.TableReference) which names the relation and any explicit schema.
 //
-// Returns *sqlmodel.Table which holds the matched catalogue table or view.
-// Returns error when the reference names a schema the catalogue does not hold, or the
-// table cannot be found. An unqualified reference always names the table, since the
-// reader did not name a schema.
+// Returns *sqlmodel.Table which is the matched table or a wrapper for the view or
+// sequence.
+// Returns error when the schema is missing, the relation cannot be found or the view is
+// broken.
 func (b *ScopeBuilder) resolveTableReference(
 	reference ast.TableReference,
 ) (*sqlmodel.Table, error) {
@@ -1080,6 +1077,7 @@ func (b *ScopeBuilder) resolveTableReference(
 			Origin:            sqlmodel.MigrationOrigin{},
 			IsVirtual:         false,
 			IsWithoutRowID:    false,
+			IsExternal:        view.IsExternal,
 		}, nil
 	}
 
@@ -1098,6 +1096,7 @@ func (b *ScopeBuilder) resolveTableReference(
 			Origin:            sqlmodel.MigrationOrigin{},
 			IsVirtual:         false,
 			IsWithoutRowID:    false,
+			IsExternal:        false,
 		}, nil
 	}
 

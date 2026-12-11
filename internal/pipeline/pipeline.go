@@ -70,9 +70,12 @@ const (
 
 	// operationCatalogue names a catalogue build in a recovered panic.
 	operationCatalogue = "catalogue build"
+
+	// buildingCatalogueFormat wraps errors returned while constructing the catalogue.
+	buildingCatalogueFormat = "building catalogue: %w"
 )
 
-// AnalysisRequest supplies the migration and query files a SQL run reads.
+// AnalysisRequest supplies migration, query and external schema files.
 type AnalysisRequest interface {
 	// MigrationSource returns the migration files and their directory.
 	//
@@ -86,6 +89,14 @@ type AnalysisRequest interface {
 	// Returns fs.FS which holds the query files. Nil reads them from the migration files.
 	// Returns string which is the slash-separated directory within it. Empty means the root.
 	QuerySource() (fs.FS, string)
+
+	// ExternalSchemaSource returns optional analysis-only DDL files and their path.
+	//
+	// Returns fs.FS which holds external schema files. A nil filesystem uses the migration
+	// filesystem when a path is set.
+	// Returns string which is the slash-separated file or directory path. An empty path
+	// selects the supplied filesystem's root or disables external schemas when it is nil.
+	ExternalSchemaSource() (fs.FS, string)
 }
 
 // Request supplies the SQL inputs and the destination package of a generation.
@@ -149,6 +160,9 @@ type Config struct {
 	// SchemaDDL, when set, states the schema as DDL, which is replayed in place of the
 	// migrations, as they would be. It takes precedence over BuildCatalogue.
 	SchemaDDL schema.DDLReaderPort
+
+	// ExternalSchemas supplies the reader factory required by requests with external DDL.
+	ExternalSchemas schema.DDLFilesPort
 
 	// RuntimeTables names the tables the migration runtime keeps in a database, which a
 	// catalogue from BuildCatalogue leaves out, matched in every schema without regard to
@@ -262,6 +276,9 @@ type Analyser struct {
 	// schemaDDL, when set, states the schema as DDL replayed in place of the migrations.
 	schemaDDL schema.DDLReaderPort
 
+	// externalSchemas opens a DDL reader for the request's external schema path.
+	externalSchemas schema.DDLFilesPort
+
 	// runtimeTables names the tables a catalogue from buildCatalogue leaves out.
 	runtimeTables []string
 
@@ -373,6 +390,7 @@ func NewAnalyser(config Config) (*Analyser, error) {
 		info:              info,
 		buildCatalogue:    config.BuildCatalogue,
 		schemaDDL:         config.SchemaDDL,
+		externalSchemas:   config.ExternalSchemas,
 		runtimeTables:     slices.Clone(config.RuntimeTables),
 		clock:             cmp.Or(config.Clock, observe.SystemClock()),
 		logger:            config.Logger,
@@ -585,17 +603,16 @@ func (p *Analyser) querySource(request AnalysisRequest, budget *sqlfile.ByteBudg
 	if err != nil {
 		return nil, "", err
 	}
-	return sqlfile.NewFSReader(queries, p.limits.MaxFileBytes, p.limits.MaxFiles).WithBudget(budget), directory, nil
+	return p.openFiles(budget)(queries), directory, nil
 }
 
-// buildCatalogueFor builds the schema catalogue from the schema source, or by replaying
-// the migrations, and applies the custom functions and the column type overrides.
+// buildCatalogueFor builds the catalogue for query analysis.
 //
-// The migrations are replayed onto a catalogue that already holds the custom functions
-// and sets the overrides before each view, so views and function bodies are analysed with
-// them. A schema source's catalogue is adopted as adoptSchemaSource describes.
+// External DDL is read first. A declared schema takes precedence over a catalogue source.
+// If neither is configured, the run replays migrations. Replay starts with the custom
+// functions and column type overrides available to view and function definitions.
 //
-// Takes request (AnalysisRequest) which names the migrations.
+// Takes request (AnalysisRequest) which names the migrations and external schema files.
 // Takes budget (*sqlfile.ByteBudget) which caps the bytes the run reads in total.
 //
 // Returns *sqlmodel.Catalogue which holds the schema.
@@ -609,13 +626,18 @@ func (p *Analyser) buildCatalogueFor(
 	ctx, end := observe.From(ctx).Start(ctx, observe.StageCatalogue)
 	defer func() { end(err) }()
 
+	externalScripts, err := p.readExternalSchemas(ctx, request, budget)
+	if err != nil {
+		return nil, nil, err
+	}
+
 	switch {
 	case p.schemaDDL != nil:
-		catalogue, diagnostics, err = p.replaySchemaDDL(ctx, budget)
+		catalogue, diagnostics, err = p.replaySchemaDDL(ctx, externalScripts, budget)
 	case p.buildCatalogue != nil:
-		catalogue, diagnostics, err = p.adoptSchemaSource(ctx)
+		catalogue, diagnostics, err = p.adoptSchemaSource(ctx, externalScripts)
 	default:
-		catalogue, diagnostics, err = p.replayMigrations(ctx, request, budget)
+		catalogue, diagnostics, err = p.replayMigrations(ctx, request, externalScripts, budget)
 	}
 	return catalogue, namedDiagnostics(diagnostics, p.catalogueOrigin()), err
 }
@@ -646,20 +668,23 @@ func (p *Analyser) missingObjectHint() string {
 	return "check the spelling, and check that a migration creates it"
 }
 
-// adoptSchemaSource prepares a source catalogue for query analysis.
+// adoptSchemaSource copies a source catalogue and prepares the copy for query analysis.
 //
-// It works on a copy, drops the nil entries a source may leave in it, removes runtime
-// tables, and applies configured functions and type overrides before resolving view
-// definitions.
+// The copy omits nil entries and includes configured functions. Runtime tables are
+// removed after external DDL is applied so external DDL cannot restore them. Type
+// overrides are applied before resolving view definitions.
+//
+// Takes externalScripts ([]schema.DDLScript) which hold optional analysis-only DDL.
 //
 // Returns *sqlmodel.Catalogue which holds the schema.
-// Returns []diag.SourceError which holds the source's diagnostics and the overrides'.
+// Returns []diag.SourceError which holds diagnostics from the source, external DDL, type
+// overrides and view definitions.
 // Returns error when the source fails, panics or returns no catalogue, or the context is
 // cancelled.
-func (p *Analyser) adoptSchemaSource(ctx context.Context) (*sqlmodel.Catalogue, []diag.SourceError, error) {
+func (p *Analyser) adoptSchemaSource(ctx context.Context, externalScripts []schema.DDLScript) (*sqlmodel.Catalogue, []diag.SourceError, error) {
 	catalogue, diagnostics, err := p.callSchemaSource(ctx)
 	if err != nil {
-		return nil, nil, fmt.Errorf("building catalogue: %w", err)
+		return nil, nil, fmt.Errorf(buildingCatalogueFormat, err)
 	}
 	if catalogue == nil {
 		return nil, nil, fmt.Errorf("the schema source returned no catalogue: %w", fault.ErrNoSource)
@@ -667,9 +692,18 @@ func (p *Analyser) adoptSchemaSource(ctx context.Context) (*sqlmodel.Catalogue, 
 	catalogue = cataloguebuilder.Clone(catalogue)
 	dropNilEntries(catalogue)
 	cataloguebuilder.Adopt(catalogue, &p.info)
-	cataloguebuilder.LeaveOutTables(catalogue, p.runtimeTables)
 	cataloguebuilder.MergeCustomFunctions(catalogue, p.bound.Dialect, p.customFunctions)
-	diagnostics = append(slices.Clone(diagnostics), cataloguebuilder.ApplyColumnTypeOverrides(catalogue, p.columnNullability)...)
+	diagnostics = slices.Clone(diagnostics)
+	if len(externalScripts) > 0 {
+		externalDiagnostics, externalErr := cataloguebuilder.ApplyExternalDDLToCatalogue(ctx, p.bound, catalogue, externalScripts, p.prefixes.Prefixes, p.columnNullability)
+		if externalErr != nil {
+			return nil, nil, fmt.Errorf(buildingCatalogueFormat, externalErr)
+		}
+		diagnostics = append(diagnostics, externalDiagnostics...)
+		cataloguebuilder.Adopt(catalogue, &p.info)
+	}
+	cataloguebuilder.LeaveOutTables(catalogue, p.runtimeTables)
+	diagnostics = append(diagnostics, cataloguebuilder.ApplyColumnTypeOverrides(catalogue, p.columnNullability)...)
 	diagnostics = append(diagnostics, p.unmatchedElementTypes(catalogue)...)
 	viewDiagnostics, err := cataloguebuilder.TypeViewsFromDefinitions(ctx, p.bound, catalogue)
 	if err != nil {
@@ -678,28 +712,44 @@ func (p *Analyser) adoptSchemaSource(ctx context.Context) (*sqlmodel.Catalogue, 
 	return catalogue, append(diagnostics, viewDiagnostics...), nil
 }
 
-// replaySchemaDDL builds the catalogue by replaying the schema source's DDL onto one
-// seeded with the custom functions and column overrides, as the migrations are replayed,
-// and leaves out the runtime tables.
+// openFiles provides the same file and directory limits for all SQL inputs in a run.
 //
-// Takes budget (*sqlfile.ByteBudget) which the declared schema shares with the queries.
+// Takes budget (*sqlfile.ByteBudget) which caps the run's total bytes.
+//
+// Returns schema.OpenFiles which wraps each filesystem in a reader with the shared byte
+// budget.
+func (p *Analyser) openFiles(budget *sqlfile.ByteBudget) schema.OpenFiles {
+	return func(filesystem fs.FS) sqlfile.FileReader {
+		return sqlfile.NewFSReader(filesystem, p.limits.MaxFileBytes, p.limits.MaxFiles).WithBudget(budget)
+	}
+}
+
+// replaySchemaDDL builds the catalogue by replaying declared DDL after external DDL.
+//
+// Both sources can use configured functions and column overrides. The result omits
+// runtime tables.
+//
+// Takes externalScripts ([]schema.DDLScript) which hold optional analysis-only DDL.
+// Takes budget (*sqlfile.ByteBudget) which caps the run's total bytes.
 //
 // Returns *sqlmodel.Catalogue which holds the schema.
-// Returns []diag.SourceError which holds the replay's diagnostics and the overrides'.
+// Returns []diag.SourceError which holds replay and type override diagnostics.
 // Returns error when the source fails or panics, or the context is cancelled.
-func (p *Analyser) replaySchemaDDL(ctx context.Context, budget *sqlfile.ByteBudget) (*sqlmodel.Catalogue, []diag.SourceError, error) {
+func (p *Analyser) replaySchemaDDL(
+	ctx context.Context,
+	externalScripts []schema.DDLScript,
+	budget *sqlfile.ByteBudget,
+) (*sqlmodel.Catalogue, []diag.SourceError, error) {
 	scripts, err := panicguard.RunValue(ctx, operationSchemaDDL, func() ([]schema.DDLScript, error) {
-		return p.schemaDDL.ReadDDL(ctx, func(filesystem fs.FS) sqlfile.FileReader {
-			return sqlfile.NewFSReader(filesystem, p.limits.MaxFileBytes, p.limits.MaxFiles).WithBudget(budget)
-		})
+		return p.schemaDDL.ReadDDL(ctx, p.openFiles(budget))
 	})
 	if err != nil {
 		return nil, nil, fmt.Errorf("reading the schema source's DDL: %w", err)
 	}
 	catalogue, diagnostics, err := cataloguebuilder.ReplayDDL(ctx, p.bound, scripts, p.prefixes.Prefixes,
-		cataloguebuilder.Seed{CustomFunctions: p.customFunctions, ColumnOverrides: p.columnNullability})
+		cataloguebuilder.Seed{CustomFunctions: p.customFunctions, ColumnOverrides: p.columnNullability, ExternalDDL: externalScripts})
 	if err != nil {
-		return nil, nil, fmt.Errorf("building catalogue: %w", err)
+		return nil, nil, fmt.Errorf(buildingCatalogueFormat, err)
 	}
 	cataloguebuilder.Adopt(catalogue, &p.info)
 	cataloguebuilder.LeaveOutTables(catalogue, p.runtimeTables)
@@ -708,19 +758,22 @@ func (p *Analyser) replaySchemaDDL(ctx context.Context, budget *sqlfile.ByteBudg
 	return catalogue, diagnostics, nil
 }
 
-// replayMigrations builds the catalogue by replaying the request's migrations onto one
-// seeded with the custom functions and column overrides.
+// replayMigrations builds the catalogue by applying migrations after external DDL.
+//
+// Both sources can use configured functions and column overrides.
 //
 // Takes request (AnalysisRequest) which names the migrations.
+// Takes externalScripts ([]schema.DDLScript) which hold optional analysis-only DDL.
 // Takes budget (*sqlfile.ByteBudget) which caps the bytes the run reads in total.
 //
 // Returns *sqlmodel.Catalogue which holds the schema.
 // Returns []diag.SourceError which holds the replay's diagnostics.
-// Returns error which wraps fault.ErrNoSource when there are no migrations, or the
-// failure to read them.
+// Returns error which wraps fault.ErrNoSource when there is no migration filesystem, or
+// the cause when migration replay fails.
 func (p *Analyser) replayMigrations(
 	ctx context.Context,
 	request AnalysisRequest,
+	externalScripts []schema.DDLScript,
 	budget *sqlfile.ByteBudget,
 ) (*sqlmodel.Catalogue, []diag.SourceError, error) {
 	migrations, migrationDirectory := request.MigrationSource()
@@ -731,12 +784,12 @@ func (p *Analyser) replayMigrations(
 	if err != nil {
 		return nil, nil, err
 	}
-	reader := sqlfile.NewFSReader(migrations, p.limits.MaxFileBytes, p.limits.MaxFiles).WithBudget(budget)
+	reader := p.openFiles(budget)(migrations)
 	provider := cataloguebuilder.NewMigrationCatalogueProvider(p.bound, reader, directory, p.prefixes.Prefixes,
-		cataloguebuilder.Seed{CustomFunctions: p.customFunctions, ColumnOverrides: p.columnNullability})
+		cataloguebuilder.Seed{CustomFunctions: p.customFunctions, ColumnOverrides: p.columnNullability, ExternalDDL: externalScripts})
 	catalogue, diagnostics, err := provider.BuildCatalogue(ctx)
 	if err != nil {
-		return nil, nil, fmt.Errorf("building catalogue: %w", err)
+		return nil, nil, fmt.Errorf(buildingCatalogueFormat, err)
 	}
 	cataloguebuilder.Adopt(catalogue, &p.info)
 	diagnostics = append(diagnostics, cataloguebuilder.ApplyColumnTypeOverrides(catalogue, p.columnNullability)...)
@@ -1160,6 +1213,26 @@ func cleanDirectory(role, directory string) (string, error) {
 	if !fs.ValidPath(cleaned) {
 		return "", fmt.Errorf("%s directory %q is not a valid relative, slash-separated path: %w",
 			role, directory, fault.ErrInvalidConfig)
+	}
+	return cleaned, nil
+}
+
+// cleanSchemaPath normalises a schema path within its filesystem.
+//
+// Takes role (string) which names the path in error messages.
+// Takes target (string) which is the configured path.
+//
+// Returns string which is the cleaned path. An empty input becomes ".".
+// Returns error which wraps fault.ErrInvalidConfig when the path is not a valid io/fs
+// path.
+func cleanSchemaPath(role, target string) (string, error) {
+	if target == "" {
+		return ".", nil
+	}
+	cleaned := path.Clean(target)
+	if !fs.ValidPath(cleaned) {
+		return "", fmt.Errorf("%s path %q is not a valid relative, slash-separated path: %w",
+			role, target, fault.ErrInvalidConfig)
 	}
 	return cleaned, nil
 }

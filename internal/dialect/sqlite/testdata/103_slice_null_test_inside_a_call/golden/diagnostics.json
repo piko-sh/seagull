@@ -1,0 +1,13 @@
+[
+  {
+    "Code": "Q055",
+    "Column": 16,
+    "EndColumn": 25,
+    "EndLine": 4,
+    "Filename": "jobs.sql",
+    "Line": 4,
+    "Message": "parameter \"statuses\" is kind: slice, but its placeholder :statuses is not the only element of an IN list, so the slice's elements have nowhere to go; write it alone in the list, as in IN (:statuses)",
+    "Origin": "query",
+    "Severity": "error"
+  }
+]

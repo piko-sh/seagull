@@ -461,13 +461,15 @@ func (p *parser) parseSubscriptExpression() ast.Expression {
 	}
 }
 
-// parseSubscriptSuffix parses one [index] subscript or [start:end] slice of left. It
-// preserves string literal keys for struct-field resolution and for naming parameters
+// parseSubscriptSuffix parses one index or slice suffix.
+//
+// String literal keys support struct-field resolution and supply names for parameters
 // compared with map entries.
 //
-// Takes left (ast.Expression) which is the subscripted expression.
+// Takes left (ast.Expression) which is the expression being indexed or sliced.
 //
-// Returns ast.Expression which is the subscript, or an unknown expression for a slice.
+// Returns ast.Expression which describes an index, keeps left for a slice, or is unknown
+// when the closing bracket is missing.
 func (p *parser) parseSubscriptSuffix(left ast.Expression) ast.Expression {
 	p.Advance()
 	key, isKey := p.literalSubscriptKey()
@@ -490,9 +492,9 @@ func (p *parser) parseSubscriptSuffix(left ast.Expression) ast.Expression {
 	if isSlice {
 		return left
 	}
-	subscript := &ast.ArraySubscriptExpression{Array: left, Index: &ast.LiteralExpression{TypeName: "integer"}, Key: ""}
+	subscript := &ast.ArraySubscriptExpression{Array: left, Index: &ast.LiteralExpression{TypeName: "integer", Untyped: false}, Key: ""}
 	if isKey {
-		subscript.Index = &ast.LiteralExpression{TypeName: "text"}
+		subscript.Index = &ast.LiteralExpression{TypeName: "text", Untyped: false}
 		subscript.Key = key
 	}
 	return subscript
@@ -532,14 +534,14 @@ func (p *parser) parsePrimaryExpression() ast.Expression {
 		return p.parseNumberLiteral(current)
 	case tokenString, tokenDollarString, tokenEscapeString:
 		p.Advance()
-		return &ast.LiteralExpression{TypeName: "text"}
+		return &ast.LiteralExpression{TypeName: "text", Untyped: false}
 	case tokenLeftBrace:
 		return p.parseStructLiteral()
 	case tokenLeftBracket:
 		return p.parseListLiteral()
 	case tokenBitString:
 		p.Advance()
-		return &ast.LiteralExpression{TypeName: "bit"}
+		return &ast.LiteralExpression{TypeName: "bit", Untyped: false}
 	case tokenDollarParam, tokenNamedParam, tokenQuestionParam:
 		return p.parseParameterExpression()
 	case tokenLeftParen:
@@ -566,7 +568,7 @@ func (p *parser) parsePrimaryExpression() ast.Expression {
 // Returns ast.Expression which is the literal, typed by numberLiteralType.
 func (p *parser) parseNumberLiteral(candidate token) ast.Expression {
 	p.Advance()
-	return &ast.LiteralExpression{TypeName: numberLiteralType(candidate.Value)}
+	return &ast.LiteralExpression{TypeName: numberLiteralType(candidate.Value), Untyped: false}
 }
 
 // parseParameterExpression parses and records a bind parameter reference.
@@ -680,7 +682,7 @@ func (p *parser) parseTypedLiteral(upper string) (ast.Expression, bool) {
 	if p.Peek().Kind == tokenString {
 		p.Advance()
 		p.Advance()
-		return &ast.LiteralExpression{TypeName: strings.ToLower(upper)}, true
+		return &ast.LiteralExpression{TypeName: strings.ToLower(upper), Untyped: false}, true
 	}
 	if (upper == keywordTIMESTAMP || upper == keywordTIME) && p.followedByTimeZone() {
 		p.Advance()
@@ -688,7 +690,7 @@ func (p *parser) parseTypedLiteral(upper string) (ast.Expression, bool) {
 			p.Advance()
 		}
 		p.Advance()
-		return &ast.LiteralExpression{TypeName: strings.ToLower(upper) + " with time zone"}, true
+		return &ast.LiteralExpression{TypeName: strings.ToLower(upper) + " with time zone", Untyped: false}, true
 	}
 	return nil, false
 }
@@ -758,7 +760,7 @@ func (p *parser) parseNullLiteral() ast.Expression {
 // Returns ast.Expression which is a boolean literal expression.
 func (p *parser) parseBooleanLiteral() ast.Expression {
 	p.Advance()
-	return &ast.LiteralExpression{TypeName: "boolean"}
+	return &ast.LiteralExpression{TypeName: "boolean", Untyped: false}
 }
 
 // parseIntervalLiteral parses an INTERVAL literal. It is a string such as '2 days', or a
@@ -782,7 +784,7 @@ func (p *parser) parseIntervalLiteral() ast.Expression {
 		}
 		p.Advance()
 	}
-	return &ast.LiteralExpression{TypeName: "interval"}
+	return &ast.LiteralExpression{TypeName: "interval", Untyped: false}
 }
 
 // parseRowConstructorExpression parses a ROW(...) constructor.

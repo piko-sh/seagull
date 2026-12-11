@@ -595,10 +595,10 @@ func (p *parser) parsePrimaryExpression() ast.Expression {
 		return p.parseNumberLiteral(current)
 	case tokenString, tokenEscapeString, tokenDollarString:
 		p.Advance()
-		return &ast.LiteralExpression{TypeName: "text"}
+		return &ast.LiteralExpression{TypeName: "text", Untyped: true}
 	case tokenBitString:
 		p.Advance()
-		return &ast.LiteralExpression{TypeName: "bit"}
+		return &ast.LiteralExpression{TypeName: "bit", Untyped: false}
 	case tokenDollarParam, tokenNamedParam:
 		return p.parseParameterExpression()
 	case tokenIdentifier:
@@ -631,7 +631,7 @@ func (p *parser) isSliceColon() bool {
 // Returns ast.Expression which is the literal expression.
 func (p *parser) parseNumberLiteral(current token) ast.Expression {
 	p.Advance()
-	return &ast.LiteralExpression{TypeName: numberLiteralType(current.Value)}
+	return &ast.LiteralExpression{TypeName: numberLiteralType(current.Value), Untyped: false}
 }
 
 // parseParameterExpression consumes and records a parameter, using a preceding column and
@@ -722,7 +722,7 @@ func (p *parser) parseIdentifierRootedExpression() ast.Expression {
 		if _, isType := builtinTypeMap[strings.ToLower(upper)]; isType {
 			typeName := strings.ToLower(p.Advance().Value)
 			p.Advance()
-			return &ast.CastExpression{TypeName: typeName, Inner: &ast.LiteralExpression{TypeName: "text"}}
+			return &ast.CastExpression{TypeName: typeName, Inner: &ast.LiteralExpression{TypeName: "text", Untyped: false}}
 		}
 	}
 
@@ -817,7 +817,7 @@ func (p *parser) parseNullLiteral() ast.Expression {
 // Returns ast.Expression which is the boolean literal.
 func (p *parser) parseBooleanLiteral() ast.Expression {
 	p.Advance()
-	return &ast.LiteralExpression{TypeName: "boolean"}
+	return &ast.LiteralExpression{TypeName: "boolean", Untyped: false}
 }
 
 // parseIntervalLiteral consumes an INTERVAL literal, its value, and any trailing field
@@ -835,7 +835,7 @@ func (p *parser) parseIntervalLiteral() ast.Expression {
 		}
 		p.Advance()
 	}
-	return &ast.LiteralExpression{TypeName: "interval"}
+	return &ast.LiteralExpression{TypeName: "interval", Untyped: false}
 }
 
 // parseRowConstructorExpression consumes the ROW keyword and the trailing parenthesised

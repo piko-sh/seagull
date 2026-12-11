@@ -19,6 +19,8 @@
 package sqltemplate
 
 import (
+	"slices"
+
 	"seagull.sh/seagull/internal/diag"
 	"seagull.sh/seagull/internal/dialect"
 	"seagull.sh/seagull/internal/dialect/ast"
@@ -53,6 +55,9 @@ type occurrence struct {
 	// list covers that list from its opening parenthesis through its closing one.
 	list ast.Span
 
+	// nullTest covers a slice parameter's IS [NOT] NULL test, or is zero otherwise.
+	nullTest ast.Span
+
 	// parameter is the index into the query's Parameters of the parameter it binds.
 	parameter int
 
@@ -62,6 +67,9 @@ type occurrence struct {
 
 	// negated reports a list written NOT IN.
 	negated bool
+
+	// nullNegated reports a null test written IS NOT NULL or NOTNULL.
+	nullNegated bool
 }
 
 // parameterIndex finds the parameter a placeholder binds, by the placeholder's name or
@@ -172,7 +180,41 @@ func (b *builder) matchPlaceholders(built *Built) bool {
 		}
 	}
 	b.occurrences = occurrences
+	b.detectSliceNullTests()
 	return b.checkCoverage()
+}
+
+// detectSliceNullTests marks null tests that use a slice placeholder on its own.
+//
+// For each parameter, the number of candidate spans must match the number of tests the
+// parser found for that parameter alone. This keeps expressions such as 'a' || :ids IS
+// NULL from being mistaken for standalone slice tests.
+func (b *builder) detectSliceNullTests() {
+	parameters := b.input.Query.Parameters
+	candidates := make(map[int][]int)
+	for index := range b.occurrences {
+		current := &b.occurrences[index]
+		if !parameters[current.parameter].IsSlice || current.operator.Known() {
+			continue
+		}
+		if _, _, matched := sliceNullTestSpan(b.tokens, current.span); matched {
+			number := parameters[current.parameter].Number
+			candidates[number] = append(candidates[number], index)
+		}
+	}
+	if len(candidates) == 0 {
+		return
+	}
+	parsed := bareNullTests(b.input.Analysis)
+	for number, positions := range candidates {
+		if parsed[number] != len(positions) {
+			continue
+		}
+		for _, position := range positions {
+			current := &b.occurrences[position]
+			current.nullTest, current.nullNegated, _ = sliceNullTestSpan(b.tokens, current.span)
+		}
+	}
 }
 
 // occurrenceOf reads one placeholder span, which gives where it is, the form it is
@@ -184,14 +226,16 @@ func (b *builder) matchPlaceholders(built *Built) bool {
 // Returns bool which is false when the placeholder lies outside Input.SQL.
 func (b *builder) occurrenceOf(placeholder ast.PlaceholderSpan) (occurrence, bool) {
 	current := occurrence{
-		sigil:     dialect.PlaceholderSigil{},
-		span:      b.absolute(placeholder.Span),
-		typeSpan:  b.absolute(placeholder.Type),
-		operator:  b.absolute(placeholder.List.Operator),
-		list:      b.absolute(placeholder.List.List),
-		parameter: unmatched,
-		number:    placeholder.Number,
-		negated:   placeholder.List.Negated,
+		sigil:       dialect.PlaceholderSigil{},
+		span:        b.absolute(placeholder.Span),
+		typeSpan:    b.absolute(placeholder.Type),
+		operator:    b.absolute(placeholder.List.Operator),
+		list:        b.absolute(placeholder.List.List),
+		nullTest:    ast.Span{},
+		parameter:   unmatched,
+		number:      placeholder.Number,
+		negated:     placeholder.List.Negated,
+		nullNegated: false,
 	}
 	if !current.span.Known() || current.span.End > len(b.input.SQL) || current.list.End > len(b.input.SQL) ||
 		current.typeSpan.End > len(b.input.SQL) {
@@ -283,11 +327,12 @@ func (b *builder) checkParameterShapes() {
 	b.checkSortableOrderBy()
 }
 
-// checkShape reports a slice parameter whose type is an array already or whose
-// placeholder is not the sole element of an IN list, and an optional parameter whose
-// placeholder carries a type that cannot hold NULL.
+// checkShape reports slice and optional placeholders used in unsupported SQL shapes.
 //
-// Takes current (*occurrence) which is the placeholder.
+// A slice cannot have array elements and must appear alone in an IN list or null test. An
+// optional placeholder with an explicit type must be able to hold NULL.
+//
+// Takes current (*occurrence) which describes the matched placeholder.
 //
 // Returns bool which is true when a problem was reported.
 func (b *builder) checkShape(current *occurrence) bool {
@@ -298,7 +343,7 @@ func (b *builder) checkShape(current *occurrence) bool {
 		b.report(diag.CodeSliceParameterShape, current.span,
 			"parameter %q is kind: slice, but its type %s is an array already, so each element would be a list; bind the array "+
 				"as one value without kind: slice", parameter.Name, typeName(parameter.SQLType))
-	case parameter.IsSlice && !current.operator.Known():
+	case parameter.IsSlice && !current.operator.Known() && !current.nullTest.Known():
 		b.report(diag.CodeSliceParameterShape, current.span,
 			"parameter %q is kind: slice, but its placeholder %s is not the only element of an IN list, so the slice's elements "+
 				"have nowhere to go; write it alone in the list, as in IN (%s)", parameter.Name, text, text)
@@ -370,4 +415,67 @@ func cmpOr(preferred, fallback int) int {
 		return preferred
 	}
 	return fallback
+}
+
+// sliceNullTestSpan locates IS NULL, IS NOT NULL, ISNULL or NOTNULL after a placeholder.
+//
+// The placeholder may have one pair of parentheses around it. The parentheses must
+// enclose an expression outside a call's argument list.
+//
+// Takes tokens ([]sqllex.Token) which are the statement's significant tokens.
+// Takes span (ast.Span) which is the placeholder's span in Input.SQL.
+//
+// Returns ast.Span which covers the whole test, or is zero if no test was found.
+// Returns bool which is true for IS NOT NULL or NOTNULL.
+// Returns bool which reports whether a null test was found.
+func sliceNullTestSpan(tokens []sqllex.Token, span ast.Span) (nullSpan ast.Span, negated, matched bool) {
+	position := slices.IndexFunc(tokens, func(token sqllex.Token) bool { return token.Start == span.Start && token.End == span.End })
+	if position < 0 {
+		return ast.Span{}, false, false
+	}
+	start := span.Start
+	next := position + 1
+	if position > 0 && next < len(tokens) && tokens[position-1].Raw == "(" && tokens[next].Raw == ")" {
+		if position > 1 && callsBracket(tokens[position-2]) {
+			return ast.Span{}, false, false
+		}
+		start = tokens[position-1].Start
+		next++
+	}
+	if next >= len(tokens) {
+		return ast.Span{}, false, false
+	}
+	switch {
+	case tokens[next].IsWord("ISNULL"):
+		return ast.Span{Start: start, End: tokens[next].End}, false, true
+	case tokens[next].IsWord("NOTNULL"):
+		return ast.Span{Start: start, End: tokens[next].End}, true, true
+	case tokens[next].IsWord("IS"):
+		if next+1 < len(tokens) && tokens[next+1].IsWord("NULL") {
+			return ast.Span{Start: start, End: tokens[next+1].End}, false, true
+		}
+		if next+2 < len(tokens) && tokens[next+1].IsWord("NOT") && tokens[next+2].IsWord("NULL") {
+			return ast.Span{Start: start, End: tokens[next+2].End}, true, true
+		}
+	}
+	return ast.Span{}, false, false
+}
+
+// predicateOpeners lists words that can introduce a parenthesised expression.
+var predicateOpeners = []string{"WHERE", "AND", "OR", "NOT", "ON", "HAVING", "WHEN", "THEN", "ELSE", "SELECT", "RETURNING", "CASE", "QUALIFY", "PREWHERE"}
+
+// callsBracket recognises tokens that make an opening parenthesis start a call.
+//
+// Takes before (sqllex.Token) which immediately precedes the opening parenthesis.
+//
+// Returns bool which is true when the bracket belongs to a call.
+func callsBracket(before sqllex.Token) bool {
+	switch before.Kind {
+	case sqllex.KindQuotedIdentifier:
+		return true
+	case sqllex.KindWord:
+		return !slices.ContainsFunc(predicateOpeners, before.IsWord)
+	default:
+		return false
+	}
 }

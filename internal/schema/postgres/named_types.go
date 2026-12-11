@@ -78,8 +78,13 @@ func (provider *Source) introspectRanges(ctx context.Context, catalogue *sqlmode
 	return nil
 }
 
-// readTypeMetadata records the identity, comment and actual array name of every covered
-// enum, range and multirange.
+// readTypeMetadata records the names, comments and array names of enums, ranges and
+// multiranges in the selected schemas.
+//
+// Takes catalogue (*sqlmodel.Catalogue) which receives the type metadata.
+// Takes showTypeComments (bool) which enables the WITH COMMENT query when supported.
+//
+// Returns error when querying, reading or closing the result fails.
 func (provider *Source) readTypeMetadata(ctx context.Context, catalogue *sqlmodel.Catalogue, showTypeComments bool) (err error) {
 	rows, queryError := provider.declaredTypeRows(ctx, showTypeComments)
 	if queryError != nil {
@@ -98,7 +103,7 @@ func (provider *Source) readTypeMetadata(ctx context.Context, catalogue *sqlmode
 			continue
 		}
 		if kind == typeKindEnum {
-			enum := &sqlmodel.Enum{Schema: schemaName, Name: name, Values: nil, Array: nil, Comment: comment, Origin: sqlmodel.MigrationOrigin{}}
+			enum := &sqlmodel.Enum{Schema: schemaName, Name: name, Values: nil, Array: nil, Comment: comment, Origin: sqlmodel.MigrationOrigin{}, IsExternal: false}
 			schema.Enums[name] = enum
 			if array.Name != "" && (array.Name != "_"+name || array.Comment != "") {
 				enum.Array = &array

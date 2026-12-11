@@ -501,13 +501,16 @@ func (b *builder) edits(plan *assembly, next ast.Expr) []edit {
 	return edits
 }
 
-// listEdits writes any explicit slice marks supplied by a renderer.
+// listEdits builds edits for expanded slice lists marked by the renderer.
+//
+// Runtime builders reject slice parameters, so this path handles only explicit list marks
+// supplied by a renderer.
 //
 // Takes plan (*assembly) which describes the statement being assembled.
 //
 // Returns []edit which lists the SQL edits for slice parameters.
 func (b *builder) listEdits(plan *assembly) []edit {
-	calls := plan.arguments.ListCalls(b.emission)
+	calls := plan.arguments.ExpandCalls(b.emission)
 	edits := make([]edit, 0, len(calls))
 	for index, call := range calls {
 		args := append([]ast.Expr{goastutil.AddressExpr(goastutil.CachedIdent(goast.IdentQuery))}, call.Args...)
@@ -534,7 +537,7 @@ func (b *builder) extendOrder(present bool) ast.Expr {
 		case b.query.Analysed.ReadsResultRows:
 			appendOrder = boolIdent(false)
 		case b.query.Analysed.FilteredTemplate != nil:
-			appendOrder = &ast.BinaryExpr{X: goastutil.CallExpr(goastutil.CachedIdent("len"), builderField(fieldPredicates)), Op: token.EQL, Y: goastutil.IntLit(0)}
+			appendOrder = &ast.BinaryExpr{X: lengthOfExpr(builderField(fieldPredicates)), Op: token.EQL, Y: goastutil.IntLit(0)}
 		}
 	}
 	return appendOrder
@@ -728,7 +731,16 @@ func callOwn(method string) ast.Expr {
 //
 // Returns ast.Expr which is the call.
 func lengthOf(name string) ast.Expr {
-	return goastutil.CallExpr(goastutil.CachedIdent("len"), goastutil.CachedIdent(name))
+	return lengthOfExpr(goastutil.CachedIdent(name))
+}
+
+// lengthOfExpr builds a len call for a slice expression.
+//
+// Takes expression (ast.Expr) which evaluates to the slice.
+//
+// Returns ast.Expr which calls len with expression.
+func lengthOfExpr(expression ast.Expr) ast.Expr {
+	return goastutil.CallExpr(goastutil.CachedIdent("len"), expression)
 }
 
 // sum returns an expression plus others, leaving out a first term of zero when there are
@@ -769,7 +781,7 @@ func boolIdent(value bool) ast.Expr {
 // Returns ast.Stmt which is the handover.
 func filteredHandover(method string) ast.Stmt {
 	return &ast.IfStmt{
-		Cond: &ast.BinaryExpr{X: goastutil.CallExpr(goastutil.CachedIdent("len"), builderField(fieldPredicates)), Op: token.GTR, Y: goastutil.IntLit(0)},
+		Cond: &ast.BinaryExpr{X: lengthOfExpr(builderField(fieldPredicates)), Op: token.GTR, Y: goastutil.IntLit(0)},
 		Body: goastutil.BlockStmt(goastutil.ReturnStmt(callOwn(method))),
 	}
 }

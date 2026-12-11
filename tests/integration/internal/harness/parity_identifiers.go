@@ -104,7 +104,7 @@ func seagullMigrationRefusal(ctx context.Context, generator *seagull.Generator, 
 		"queries/parity.sql":            {Data: []byte("-- sgl.query(name: Parity, command: one)\nSELECT 1;\n")},
 	}
 	details, err := generator.GenerateDetailed(ctx, seagull.Input{
-		AnalysisInput: seagull.AnalysisInput{Queries: nil, Migrations: files, MigrationDir: "migrations", QueryDir: "queries"},
+		AnalysisInput: seagull.AnalysisInput{Queries: nil, Migrations: files, MigrationDir: "migrations", QueryDir: "queries", ExternalSchemas: nil, ExternalSchemaDir: ""},
 		Package:       "parity",
 		PackagePath:   "",
 	})

@@ -20,6 +20,7 @@ package session
 
 import (
 	"fmt"
+	"io/fs"
 	"path"
 	"testing/fstest"
 
@@ -43,10 +44,10 @@ type generator struct {
 	input seagull.Input
 }
 
-// newGenerator builds the generator for the project's database with the assembly sgl
-// uses, adding the playground's stage observer and limits. The generator logs through the
-// logger its run's context carries, and the only record it writes at warning level or
-// above is the stack of a panic it recovered.
+// newGenerator builds a generator with project settings and playground limits.
+//
+// Generation logs through the run's context. Only recovered panic stacks are logged at
+// warning level or above.
 //
 // Takes resolved (*project) which holds the configuration.
 // Takes filesystem (fstest.MapFS) which holds the project's files.
@@ -66,14 +67,18 @@ func newGenerator(resolved *project, filesystem fstest.MapFS, observer observe.O
 		seagull.WithMaxFileBytes(MaxFileBytes),
 		seagull.WithMaxQueries(maxQueries),
 	)
+	var schemaFiles fstest.MapFS
+	if database.SchemaPath != "" || database.ExternalSchemas != "" {
+		schemaFiles = prefixedFS(filesystem)
+	}
+	var externalFilesystem fs.FS
+	externalDirectory := ""
+	if database.ExternalSchemas != "" {
+		externalFilesystem = schemaFiles
+		externalDirectory = path.Join(schemaRoot, database.ExternalSchemas)
+	}
 	if database.SchemaPath != "" {
-		declared := make(fstest.MapFS, len(filesystem))
-		for name, file := range filesystem {
-			if file.Mode.IsRegular() {
-				declared[path.Join(schemaRoot, name)] = file
-			}
-		}
-		source := schema_source_files.New(declared, path.Join(schemaRoot, database.SchemaPath), built)
+		source := schema_source_files.New(schemaFiles, path.Join(schemaRoot, database.SchemaPath), built)
 		options = append(options, seagull.WithSchemaSource(source), seagull.WithRuntimeTables())
 	}
 	if resolved.skipFailingQueries {
@@ -87,13 +92,31 @@ func newGenerator(resolved *project, filesystem fstest.MapFS, observer observe.O
 		generator: created,
 		input: seagull.Input{
 			AnalysisInput: seagull.AnalysisInput{
-				Migrations:   filesystem,
-				Queries:      filesystem,
-				MigrationDir: resolved.migrations,
-				QueryDir:     resolved.queries,
+				Migrations:        filesystem,
+				Queries:           filesystem,
+				ExternalSchemas:   externalFilesystem,
+				MigrationDir:      resolved.migrations,
+				QueryDir:          resolved.queries,
+				ExternalSchemaDir: externalDirectory,
 			},
 			Package:     database.Go.Package,
 			PackagePath: "",
 		},
 	}, nil
+}
+
+// prefixedFS indexes regular files under schemaRoot so schema diagnostics stay distinct
+// from query diagnostics.
+//
+// Takes filesystem (fstest.MapFS) which holds the project files.
+//
+// Returns fstest.MapFS which shares the original file entries under prefixed paths.
+func prefixedFS(filesystem fstest.MapFS) fstest.MapFS {
+	prefixed := make(fstest.MapFS, len(filesystem))
+	for name, file := range filesystem {
+		if file.Mode.IsRegular() {
+			prefixed[path.Join(schemaRoot, name)] = file
+		}
+	}
+	return prefixed
 }

@@ -60,6 +60,10 @@ func (r caseRequest) QuerySource() (fs.FS, string) {
 	return nil, "queries"
 }
 
+func (caseRequest) ExternalSchemaSource() (fs.FS, string) {
+	return nil, ""
+}
+
 func (caseRequest) PackageName() string {
 	return "test"
 }

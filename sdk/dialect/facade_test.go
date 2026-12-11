@@ -179,6 +179,7 @@ func TestDialectFacadeAPI(t *testing.T) {
 		"SegmentColumn":                        dialect.SegmentColumn,
 		"SegmentFilter":                        dialect.SegmentFilter,
 		"SegmentList":                          dialect.SegmentList,
+		"SegmentListNullTest":                  dialect.SegmentListNullTest,
 		"SegmentNativeJSON":                    dialect.SegmentNativeJSON,
 		"SegmentOrderBy":                       dialect.SegmentOrderBy,
 		"SegmentPagination":                    dialect.SegmentPagination,

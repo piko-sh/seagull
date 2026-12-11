@@ -386,6 +386,9 @@
         "comment": {
           "type": "string"
         },
+        "is_external": {
+          "type": "boolean"
+        },
         "name": {
           "type": "string"
         },
@@ -1424,6 +1427,9 @@
           },
           "type": "array"
         },
+        "is_external": {
+          "type": "boolean"
+        },
         "is_virtual": {
           "type": "boolean"
         },
@@ -1568,6 +1574,9 @@
         },
         "definition": {
           "type": "string"
+        },
+        "is_external": {
+          "type": "boolean"
         },
         "kind": {
           "type": "integer"

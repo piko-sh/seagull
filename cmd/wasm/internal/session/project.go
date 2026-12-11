@@ -211,7 +211,7 @@ func (p *project) queryPath(files map[string]string, filename string) string {
 	return filename
 }
 
-// view returns the configuration as the response shows it.
+// view describes the effective configuration for the response.
 //
 // Returns *ConfigView which describes the configuration the run used.
 func (p *project) view() *ConfigView {
@@ -228,6 +228,7 @@ func (p *project) view() *ConfigView {
 		Driver:             settings.Driver,
 		Package:            settings.Package,
 		SchemaPath:         p.database.SchemaPath,
+		ExternalSchemas:    p.database.ExternalSchemas,
 		Migrations:         p.migrations,
 		Queries:            p.queries,
 		Warnings:           warnings,
@@ -252,16 +253,16 @@ func (p *project) view() *ConfigView {
 	}
 }
 
-// resolveProject reads the project's configuration, or synthesises sgl's defaults, and
-// applies the request's overrides. Parser limits above the playground's are lowered to
-// them with a warning.
+// resolveProject applies request overrides to the project configuration or sgl defaults.
+//
+// Parser limits above the playground maximum are lowered with a warning.
 //
 // Takes files (map[string]string) which maps cleaned paths to contents.
 // Takes request (Request) which supplies database settings and the generation policy.
 //
 // Returns *project which is ready to assemble.
-// Returns error when the override holds more than the playground takes, the configuration
-// is invalid or names a directory outside the project.
+// Returns error when overrides exceed a playground limit, the configuration is invalid or
+// a SQL input path escapes the project.
 func resolveProject(files map[string]string, request Request) (*project, error) {
 	resolved, err := loadProject(files)
 	if err != nil {
@@ -279,6 +280,12 @@ func resolveProject(files map[string]string, request Request) (*project, error) 
 
 	if database.SchemaPath != "" {
 		database.SchemaPath, err = projectPath(database, "schema_path", database.SchemaPath, "a file or directory")
+		if err != nil {
+			return nil, err
+		}
+	}
+	if database.ExternalSchemas != "" {
+		database.ExternalSchemas, err = projectPath(database, "external_schemas", database.ExternalSchemas, "a file or directory")
 		if err != nil {
 			return nil, err
 		}

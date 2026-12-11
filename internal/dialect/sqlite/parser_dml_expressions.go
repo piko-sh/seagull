@@ -786,15 +786,15 @@ func (p *parser) parsePrimaryExpression() ast.Expression {
 	switch current.Kind {
 	case tokenNumber:
 		p.Advance()
-		return &ast.LiteralExpression{TypeName: numberLiteralType(current.Value)}
+		return &ast.LiteralExpression{TypeName: numberLiteralType(current.Value), Untyped: false}
 
 	case tokenString:
 		p.Advance()
-		return &ast.LiteralExpression{TypeName: "text"}
+		return &ast.LiteralExpression{TypeName: "text", Untyped: false}
 
 	case tokenBlobLiteral:
 		p.Advance()
-		return &ast.LiteralExpression{TypeName: "blob"}
+		return &ast.LiteralExpression{TypeName: "blob", Untyped: false}
 
 	case tokenQuestionMark, tokenNumberedParameter, tokenNamedParameter:
 		parameterToken := p.Current()
@@ -884,12 +884,12 @@ func (p *parser) parseIdentifierRootedExpression() ast.Expression {
 
 	if currentTimeKeywords[upper] {
 		p.Advance()
-		return &ast.LiteralExpression{TypeName: literalTypeText}
+		return &ast.LiteralExpression{TypeName: literalTypeText, Untyped: false}
 	}
 
 	if upper == "TRUE" || upper == "FALSE" {
 		p.Advance()
-		return &ast.LiteralExpression{TypeName: "boolean"}
+		return &ast.LiteralExpression{TypeName: "boolean", Untyped: false}
 	}
 
 	if upper == "CAST" {
@@ -921,7 +921,7 @@ func (p *parser) parseColumnOrFunctionReference() ast.Expression {
 	nameToken := p.Advance()
 	name := nameToken.Value
 	if p.readsAsString(nameToken) {
-		return &ast.LiteralExpression{TypeName: literalTypeText}
+		return &ast.LiteralExpression{TypeName: literalTypeText, Untyped: false}
 	}
 
 	if p.Current().Kind == tokenDot {

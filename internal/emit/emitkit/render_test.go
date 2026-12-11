@@ -789,3 +789,32 @@ func TestSegmentSet(t *testing.T) {
 	require.False(t, set.Has(sqlmodel.SegmentFilter))
 	require.False(t, emitkit.NewSegmentSet().Has(sqlmodel.SegmentText))
 }
+
+func TestRenderMarksEachSliceNullTestWithItsRange(t *testing.T) {
+	t.Parallel()
+
+	r := renderer(postgresPlaceholders, postgresPlaceholders.Execution)
+	nullTest := func(index int, negated bool) sqlmodel.SQLSegment {
+		return sqlmodel.SQLSegment{Kind: sqlmodel.SegmentListNullTest, Parameter: index, Negated: negated}
+	}
+	got, err := emitkit.Render(template(text("x WHERE "), nullTest(2, false), text(" OR y "), list(2, "IN ", false), text(" AND "), nullTest(3, true)), &r)
+	require.NoError(t, err)
+	require.Len(t, got.Marks.ListNulls, 2)
+	first, second := got.Marks.ListNulls[0], got.Marks.ListNulls[1]
+	require.Equal(t, emitkit.FalsePredicate, got.SQL[first.Range.Start:first.Range.End])
+	require.Equal(t, emitkit.FalsePredicate, got.SQL[second.Range.Start:second.Range.End])
+	require.Equal(t, 2, first.Parameter)
+	require.False(t, first.Negated)
+	require.Equal(t, 3, second.Parameter)
+	require.True(t, second.Negated)
+	require.Less(t, first.Range.End, second.Range.Start)
+}
+
+func TestRenderRefusesASliceNullTestWithChildren(t *testing.T) {
+	t.Parallel()
+
+	r := renderer(postgresPlaceholders, postgresPlaceholders.Execution)
+	segment := sqlmodel.SQLSegment{Kind: sqlmodel.SegmentListNullTest, Parameter: 0, Children: []sqlmodel.SQLSegment{text("x")}}
+	_, err := emitkit.Render(template(segment), &r)
+	require.Error(t, err)
+}

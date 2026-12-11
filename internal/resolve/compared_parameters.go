@@ -304,20 +304,46 @@ func (r *TypeResolver) noteComparedParameters(
 		return
 	}
 	r.noteComparedColumns(expression, operands, scope)
+	quantified := isQuantified(expression)
 	for index, operand := range operands {
-		parameter, isParameter := operand.(*ast.ParameterExpression)
-		if !isParameter || parameter == nil {
-			continue
-		}
+		r.noteComparedOperand(index, operand, operandTypes, quantified)
+	}
+}
+
+// noteComparedOperand records inferred types for bare parameters in a comparison operand.
+//
+// Parameters in conditional value branches take the counterpart's type. A bare operand
+// after ANY, ALL or SOME takes an array type when the dialect supports arrays.
+//
+// Takes index (int) which is the operand's position in operandTypes.
+// Takes operand (ast.Expression) which is the operand expression.
+// Takes operandTypes ([]sqlmodel.SQLType) which holds the resolved types of all operands.
+// Takes quantified (bool) which reports whether the comparison uses ANY, ALL or SOME.
+func (r *TypeResolver) noteComparedOperand(
+	index int,
+	operand ast.Expression,
+	operandTypes []sqlmodel.SQLType,
+	quantified bool,
+) {
+	if parameter, isParameter := operand.(*ast.ParameterExpression); isParameter && parameter != nil {
 		if _, recorded := r.compared.values[parameter.Number]; recorded {
-			continue
+			return
 		}
-		if isQuantified(expression) && index > 0 {
+		if quantified && index > 0 {
 			r.noteQuantifiedArray(parameter.Number, operandTypes[0])
-			continue
+			return
 		}
 		if counterpart, found := comparedCounterpart(index, operandTypes); found {
 			r.compared.values[parameter.Number] = comparedValue{sqlType: operandTypes[counterpart], nullable: false}
+		}
+		return
+	}
+	if quantified && index > 0 {
+		return
+	}
+	if counterpart, found := comparedCounterpart(index, operandTypes); found {
+		for _, number := range bareConditionalParameters(operand, 0) {
+			r.noteParameterValue(number, comparedValue{sqlType: operandTypes[counterpart], nullable: false})
 		}
 	}
 }
@@ -359,9 +385,10 @@ func (r *TypeResolver) noteCoalescedParameters(arguments []ast.Expression, resul
 	}
 }
 
-// noteSharedArgumentParameters infers parameter types for calls whose signatures share
-// argument and result types, such as NULLIF, GREATEST and LEAST. A sole sibling column
-// also supplies the parameter's name.
+// noteSharedArgumentParameters infers parameter types from a call's shared result type.
+//
+// A sole sibling column also supplies the parameter's name. A conditional call supplies
+// names from its value branches and types its conditions as booleans.
 //
 // Takes call (*ast.FunctionCallExpression) which is the call.
 // Takes arguments ([]callArgument) which holds, parallel to the call's arguments, their
@@ -370,11 +397,15 @@ func (r *TypeResolver) noteSharedArgumentParameters(call *ast.FunctionCallExpres
 	if r.compared == nil || len(call.Arguments) < comparisonOperandCount || len(arguments) != len(call.Arguments) {
 		return
 	}
-	shared, common := r.sharedArgumentType(call, arguments)
+	values, conditions := conditionalCallArguments(call)
+	if len(conditions) > 0 {
+		r.noteConditionParameters(conditions...)
+	}
+	shared, common := r.sharedArgumentType(call, arguments, values)
 	if siblingExcludedCategories[common.Category] {
 		return
 	}
-	sibling, named := soleColumnArgument(call)
+	sibling, named := soleColumnAmong(valueCandidates(call, values))
 	for ordinal, argument := range call.Arguments {
 		parameter, isParameter := argument.(*ast.ParameterExpression)
 		if !shared[ordinal] || !isParameter || parameter == nil {
@@ -387,21 +418,27 @@ func (r *TypeResolver) noteSharedArgumentParameters(call *ast.FunctionCallExpres
 	}
 }
 
-// sharedArgumentType finds which positions of a call share their type with the call's
-// result and the common type of the arguments at those positions that are no parameters.
+// sharedArgumentType finds the common type of the non-parameter arguments that share the
+// call's result type.
 //
 // Takes call (*ast.FunctionCallExpression) which is the call.
 // Takes arguments ([]callArgument) which holds, parallel to the call's arguments, their
 // types.
+// Takes conditionalValues ([]ast.Expression) which holds value arguments for conditional
+// calls. An empty slice uses the function signature to identify positions.
 //
 // Returns []bool which holds, parallel to the arguments, whether each shares the type.
 // Returns sqlmodel.SQLType which is the common type, unknown when none gives one.
-func (r *TypeResolver) sharedArgumentType(call *ast.FunctionCallExpression, arguments []callArgument) ([]bool, sqlmodel.SQLType) {
+func (r *TypeResolver) sharedArgumentType(call *ast.FunctionCallExpression, arguments []callArgument, conditionalValues []ast.Expression) ([]bool, sqlmodel.SQLType) {
 	name := qualifiedFunctionName(call)
 	shared := make([]bool, len(call.Arguments))
 	common := sqlmodel.NewSQLType(sqlmodel.TypeCategoryUnknown, "")
 	for ordinal, argument := range call.Arguments {
-		shared[ordinal] = r.functionResolver.SharesArgumentType(name, ordinal)
+		if len(conditionalValues) > 0 {
+			shared[ordinal] = isConditionalValueOrdinal(call, ordinal)
+		} else {
+			shared[ordinal] = r.functionResolver.SharesArgumentType(name, ordinal)
+		}
 		if _, isParameter := argument.(*ast.ParameterExpression); shared[ordinal] && !isParameter {
 			common = r.commonSupertype(common, arguments[ordinal].sqlType)
 		}

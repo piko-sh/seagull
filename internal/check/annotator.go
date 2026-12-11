@@ -77,14 +77,11 @@ type DiagnosticAnalyser struct {
 	passes []diagnosticPass
 }
 
-// NewDiagnosticAnalyser creates a diagnostic analyser with the standard set of diagnostic
-// passes for the given dialect and catalogue. What the passes read of the dialect, its
-// Info, its core types and the scope builder of nested queries, is made here, once.
+// NewDiagnosticAnalyser configures the standard query checks for a dialect and catalogue.
 //
-// Takes bound (*dialect.AnalysisDialect) which supplies the metadata for the checks.
-// Binding a nil dialect leaves out the checks that depend on it.
-// Takes catalogue (*sqlmodel.Catalogue) which provides schema information needed by
-// passes such as generated column validation.
+// Takes bound (*dialect.AnalysisDialect) which supplies dialect facts. A nil dialect
+// disables checks that need those facts.
+// Takes catalogue (*sqlmodel.Catalogue) which supplies the schema for the checks.
 //
 // Returns *DiagnosticAnalyser which is ready to analyse queries.
 func NewDiagnosticAnalyser(bound *dialect.AnalysisDialect, catalogue *sqlmodel.Catalogue) *DiagnosticAnalyser {
@@ -103,6 +100,7 @@ func NewDiagnosticAnalyser(bound *dialect.AnalysisDialect, catalogue *sqlmodel.C
 			&sliceCommandValidationPass{},
 			&asyncExecPass{dialect: facts},
 			&returningSupportPass{dialect: facts},
+			&untypedBranchPass{dialect: facts},
 		},
 	}
 }

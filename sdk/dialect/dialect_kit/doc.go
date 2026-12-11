@@ -22,6 +22,7 @@
 // A dialect can implement optional ports such as [FunctionResolverPort] to supply
 // engine-specific rules. Its parser returns values from sdk/dialect/dialect_ast.
 //
+// [ScanTokens] and [NewScanner] read SQL tokens using the dialect's [Rules].
 // [LexStatements] and [Cursor] support handwritten parsers. [Promote] and
 // [CatalogueBuilder] help define the engine's type and function rules.
 package dialect_kit

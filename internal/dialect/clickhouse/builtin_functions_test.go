@@ -614,8 +614,8 @@ func TestBuiltinFunctionCatalogueKeepsEverySignature(t *testing.T) {
 		signatures += len(overloads)
 	}
 
-	require.Len(t, functions, 1416)
-	require.Equal(t, 1572, signatures)
+	require.Len(t, functions, 1417)
+	require.Equal(t, 1573, signatures)
 }
 
 func TestBuiltinFunctionsKeepTheirSpellingUnderALowerCasedKey(t *testing.T) {

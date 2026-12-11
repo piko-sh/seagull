@@ -202,3 +202,18 @@ func TestDiagnosticCollectorHintsWhereAMissingObjectShouldComeFrom(t *testing.T)
 		})
 	}
 }
+
+func TestNamedDiagnosticsKeepsAnOriginAlreadySet(t *testing.T) {
+	t.Parallel()
+
+	diagnostics := []diag.SourceError{
+		{Filename: "external/pg.sql", Origin: diag.OriginSchema, Code: diag.CodeParseError},
+		{Filename: "0001_init.up.sql", Origin: diag.OriginUnspecified, Code: diag.CodeParseError},
+		{Filename: "", Origin: diag.OriginUnspecified, Code: diag.CodeParseError},
+	}
+	named := namedDiagnostics(diagnostics, diag.OriginMigration)
+	require.Len(t, named, 3)
+	assert.Equal(t, diag.OriginSchema, named[0].Origin)
+	assert.Equal(t, diag.OriginMigration, named[1].Origin)
+	assert.Equal(t, diag.OriginUnspecified, named[2].Origin)
+}

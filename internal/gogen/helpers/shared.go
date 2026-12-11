@@ -238,21 +238,23 @@ func ErrorWrapping(packageName string, vocabulary Vocabulary) (gomodel.Generated
 	return renderEmbedded(ErrorWrappingFile, vocabulary, &Data{Flags: nil, Values: nil, Renames: nil, Package: packageName})
 }
 
-// SliceHelpers renders slice_helpers.go for expanding slice parameters.
+// SliceHelpers renders the helpers that substitute slice lists and null predicates.
 //
-// The generated helper inserts one placeholder per element at marked offsets, or the
-// dialect's empty test for an empty slice. It writes a placeholder suffix when needed.
+// An expanded list uses one placeholder per element or the dialect's empty-list test when
+// the slice is empty.
 //
 // Takes packageName (string) which is the generated package's name.
 // Takes vocabulary (Vocabulary) which names the generated package's identifiers.
-// Takes form (dialect.PlaceholderSigil) which is the numbered or anonymous form each
-// placeholder is written in.
+// Takes form (dialect.PlaceholderSigil) which defines the placeholder syntax.
+// Takes listNull (bool) which enables the slice null-test helper when true.
 //
 // Returns gomodel.GeneratedFile which is the rendered file.
 // Returns error when the source cannot be rendered.
-func SliceHelpers(packageName string, vocabulary Vocabulary, form dialect.PlaceholderSigil) (gomodel.GeneratedFile, error) {
+func SliceHelpers(packageName string, vocabulary Vocabulary, form dialect.PlaceholderSigil, listNull bool) (gomodel.GeneratedFile, error) {
 	return renderEmbedded(sliceHelpersFile, vocabulary, &Data{
-		Flags: nil,
+		Flags: map[string]bool{
+			"listNull": listNull,
+		},
 		Values: map[string]any{
 			"prefix":   form.Prefix,
 			"suffix":   form.Suffix,

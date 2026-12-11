@@ -128,7 +128,7 @@ func TestHasOutputColumnsAndRequiresRowTypeFollowTheCommand(t *testing.T) {
 		{command: sqlmodel.QueryCommandOne, columns: true, hasColumns: true, requiresRow: true},
 		{command: sqlmodel.QueryCommandMany, columns: true, hasColumns: true, requiresRow: true},
 		{command: sqlmodel.QueryCommandStream, columns: true, hasColumns: true, requiresRow: true},
-		{command: sqlmodel.QueryCommandBatch, columns: true, hasColumns: true, requiresRow: false},
+		{command: sqlmodel.QueryCommandBatch, columns: true, hasColumns: false, requiresRow: false},
 		{command: sqlmodel.QueryCommandExec, columns: true, hasColumns: false, requiresRow: false},
 		{command: sqlmodel.QueryCommandOne, columns: false, hasColumns: false, requiresRow: true},
 	}

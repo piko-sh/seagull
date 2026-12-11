@@ -391,14 +391,14 @@ func TestEmitQueryFileOptionalOneEmitsNoRowsSentinel(t *testing.T) {
 		"optional one query must widen the return signature to (row, bool, error)")
 }
 
-func TestEmitQueryFileDeclaresARowStructForABatchQueryOnlyWhenItReturnsColumns(t *testing.T) {
+func TestEmitQueryFileDeclaresNoRowStructForABatchQuery(t *testing.T) {
 	testCases := []struct {
 		name    string
 		columns []sqlmodel.OutputColumn
-		want    bool
 	}{
-		{name: "a batch query returning nothing declares no row struct", columns: nil, want: false},
-		{name: "a batch query returning columns keeps its row struct", columns: []sqlmodel.OutputColumn{textColumn("id", false)}, want: true},
+		{name: "a batch query returning nothing declares no row struct", columns: nil},
+		{name: "a batch query returning columns declares no unused row struct", columns: []sqlmodel.OutputColumn{textColumn("id", false)}},
+		{name: "a batch query returning void declares no unused row struct", columns: []sqlmodel.OutputColumn{{Name: "pg_notify", SQLType: sqlmodel.NewSQLType(sqlmodel.TypeCategoryUnknown, "void")}}},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -415,7 +415,7 @@ func TestEmitQueryFileDeclaresARowStructForABatchQueryOnlyWhenItReturnsColumns(t
 			require.NoError(t, err)
 
 			requireValidGo(t, file.Content)
-			require.Equal(t, testCase.want, strings.Contains(string(file.Content), "type InsertUsersRow struct"))
+			require.NotContains(t, string(file.Content), "type InsertUsersRow struct")
 		})
 	}
 }

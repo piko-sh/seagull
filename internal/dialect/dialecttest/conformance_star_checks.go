@@ -135,10 +135,12 @@ func vetCase(ctx context.Context, engine dialect.DialectPort, specification temp
 	}
 	return generator.Preflight(ctx, app.Input{
 		AnalysisInput: app.AnalysisInput{
-			Migrations:   caseFiles,
-			Queries:      nil,
-			MigrationDir: templateMigrationDirectory,
-			QueryDir:     queryDirectoryName,
+			Migrations:        caseFiles,
+			Queries:           nil,
+			MigrationDir:      templateMigrationDirectory,
+			QueryDir:          queryDirectoryName,
+			ExternalSchemas:   nil,
+			ExternalSchemaDir: "",
 		},
 		Package:     templatePackage,
 		PackagePath: "",

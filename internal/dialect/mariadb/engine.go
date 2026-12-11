@@ -52,12 +52,12 @@ var (
 		"vector": sqlmodel.NewSQLType(sqlmodel.TypeCategoryBinary, "vector"),
 	}
 
-	// mySQLOnlyFunctions names the MySQL built-in functions MariaDB 12.3 rejects as unknown,
-	// those it takes fewer arguments of or without OVER, and the address tests it types
-	// differently. The flavour then registers its signatures for the names it supports.
+	// mySQLOnlyFunctions names MySQL signatures omitted from the MariaDB 12.3 catalogue.
+	//
+	// MariaDB lacks some of these functions and defines others with different signatures.
 	mySQLOnlyFunctions = []string{
 		"any_value", "grouping", "regexp_like", "uuid_to_bin", "bin_to_uuid", "is_uuid",
-		"json_storage_size", "json_schema_validation_report",
+		"json_storage_size", "json_storage_free", "json_schema_validation_report",
 		"regexp_instr", "regexp_substr", "regexp_replace", "lag", "lead",
 		"is_ipv4", "is_ipv6", "is_ipv4_mapped", "is_ipv4_compat", "last_value",
 	}

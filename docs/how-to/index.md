@@ -88,6 +88,7 @@ Choose a guide by the task you need to complete. These guides assume you already
 - [Build queries at runtime](runtime-queries.md)
 - [Query through CTEs, views and functions](ctes-views-functions.md)
 - [Declare SQL functions in migrations](sql-functions.md)
+- [Use external schemas for analysis](external-schemas.md)
 
 ## Results
 

@@ -70,5 +70,5 @@ func (warnings *statementWarnings) finish() []ast.Warning {
 	if warnings.leftOut == 1 {
 		summary = "and 1 more warning about this statement was left out"
 	}
-	return append(warnings.kept, ast.Warning{Message: summary, Span: ast.Span{Start: 0, End: 0}})
+	return append(warnings.kept, ast.Warning{Message: summary, Span: ast.Span{Start: 0, End: 0}, NullTestParameter: 0})
 }

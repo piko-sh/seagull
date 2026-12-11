@@ -89,7 +89,7 @@ func (inv *invocation) analyseDatabase(ctx context.Context, loaded *project, dat
 	if err != nil {
 		return nil, err
 	}
-	input, err := inv.analysisInput(loaded, database)
+	input, err := inv.analysisInput(loaded, database, true)
 	if err != nil {
 		return nil, err
 	}

@@ -323,6 +323,7 @@ func newTable(schemaName string, entry listedTable) *sqlmodel.Table {
 		IsVirtual:         false,
 		ColumnsReason:     "",
 		IsWithoutRowID:    false,
+		IsExternal:        false,
 		Origin:            sqlmodel.MigrationOrigin{},
 		PrimaryKey:        nil,
 		VirtualModuleName: "",

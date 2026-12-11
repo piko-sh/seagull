@@ -110,6 +110,7 @@ func (b *catalogueBuilder) applyCreateTable(ctx context.Context, mutation *table
 		IsVirtual:         mutation.IsVirtual,
 		VirtualModuleName: mutation.VirtualModuleName,
 		IsWithoutRowID:    mutation.IsWithoutRowID,
+		IsExternal:        b.external,
 		Origin:            mutation.origin,
 		Comment:           mutation.Comment,
 		Indexes:           b.copiedIndexes(mutation),

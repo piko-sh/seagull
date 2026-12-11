@@ -28,12 +28,21 @@ import (
 	"seagull.sh/seagull/internal/sqlmodel"
 )
 
-var (
-	// valueArguments maps each function of standard SQL whose value is one of its arguments,
-	// or NULL, to that argument's position. NULLIF(a, b) gives a unless it equals b, so a
-	// parameter there is a whole value the column takes.
-	valueArguments = map[string]int{"nullif": 0}
+// argumentRole identifies how a conditional built-in uses an argument.
+type argumentRole int
 
+const (
+	// otherArgument covers unclassified arguments and the input NVL2 tests for NULL.
+	otherArgument argumentRole = iota
+
+	// valueArgument shares the call's result type.
+	valueArgument
+
+	// conditionArgument is tested as a boolean.
+	conditionArgument
+)
+
+var (
 	// siblingExcludedCategories holds the kinds of value an argument cannot give a parameter
 	// beside it in a call whose arguments share one type. A container beside an argument of
 	// no declared type is usually what the argument is an element of, as in
@@ -281,16 +290,18 @@ func (r *TypeResolver) resolveEmbeddedParameterType(ctx context.Context, raw ast
 	return r.resolveContextOnlyParameterType(raw.Context), false, nil
 }
 
-// resolveCallArgumentParameterType types a call's parameter from its signature and
-// argument position. When the signature shares argument and result types, the parameter
-// takes the common type of the other arguments.
+// resolveCallArgumentParameterType infers a parameter type from its function argument.
+//
+// A declared type takes precedence over a shared sibling type. A conditional value can
+// use the assigned column type if neither supplies a concrete type. If resolving the
+// column fails, statement analysis reports that error separately and parameter inference
+// still falls back to any recorded argument type or the parameter's context.
 //
 // Takes raw (ast.RawParameterReference) which is the parameter.
 // Takes call (enclosingCall) which is the call and the argument's position.
 // Takes scope (*ScopeChain) which is the scope the other arguments are read in.
 //
-// Returns sqlmodel.SQLType which is the declared or shared type, or the context's type
-// when the signature gives none.
+// Returns sqlmodel.SQLType which holds the inferred type.
 // Returns bool which is true when the signature takes NULL there as a value.
 // Returns error which is always nil.
 func (r *TypeResolver) resolveCallArgumentParameterType(
@@ -306,6 +317,14 @@ func (r *TypeResolver) resolveCallArgumentParameterType(
 	}
 	if sharedType, shared := r.siblingArgumentType(ctx, call, scope); shared {
 		return sharedType, nullable, nil
+	}
+	if raw.ColumnReference != nil && isConditionalValueCall(call) {
+		columnType, _, columnErr := r.resolveColumnReferencedParameterType(raw, scope)
+		switch {
+		case columnErr != nil:
+		case columnType.Category != sqlmodel.TypeCategoryUnknown:
+			return columnType, nullable, nil
+		}
 	}
 	if resolved {
 		return r.resolveCustomType(argumentType), nullable, nil
@@ -641,22 +660,99 @@ func wholeCaseResults(expression *ast.CaseWhenExpression, depth int) []int {
 	return wholeValuesAmong(append(results, expression.ElseResult), depth)
 }
 
-// wholeValueArgument returns the parameters the argument a call of a function of
-// valueArguments passes through is in itself.
+// wholeValueArgument finds parameters that NULLIF passes through for assignment typing.
 //
 // Takes call (*ast.FunctionCallExpression) which is the call.
 // Takes depth (int) which bounds the search.
 //
-// Returns []int which holds the numbers, or none for any other call.
+// Returns []int which holds numbers from the first argument and, when the first contains
+// a whole-value parameter, the second. Other calls return nil.
 func wholeValueArgument(call *ast.FunctionCallExpression, depth int) []int {
-	if call.Schema != "" {
+	if call.Schema != "" || !strings.EqualFold(call.FunctionName, "nullif") || len(call.Arguments) == 0 {
 		return nil
 	}
-	ordinal, passes := valueArguments[strings.ToLower(call.FunctionName)]
-	if !passes || ordinal >= len(call.Arguments) {
-		return nil
+	numbers := wholeValueParameters(call.Arguments[0], depth)
+	if len(numbers) > 0 && len(call.Arguments) > 1 {
+		numbers = append(numbers, wholeValueParameters(call.Arguments[1], depth)...)
 	}
-	return wholeValueParameters(call.Arguments[ordinal], depth)
+	return numbers
+}
+
+// conditionalArgumentRole classifies arguments of conditional built-ins.
+//
+// IF and IIF alternate conditions and values, with a final value at either parity. NVL2
+// tests the first argument for NULL and selects from the remaining values.
+//
+// Takes name (string) which is the function's unqualified name.
+// Takes ordinal (int) which is the zero-based argument position.
+// Takes count (int) which is the number of arguments.
+//
+// Returns argumentRole which is the argument's role.
+// Returns bool which reports whether the function is a recognised conditional built-in.
+func conditionalArgumentRole(name string, ordinal, count int) (argumentRole, bool) {
+	switch strings.ToLower(name) {
+	case "greatest", "least", "ifnull", "nvl":
+		return valueArgument, true
+	case "nvl2":
+		if count < 2 || ordinal == 0 {
+			return otherArgument, true
+		}
+		return valueArgument, true
+	case "if", "iif":
+		switch {
+		case count < 2:
+			return otherArgument, true
+		case ordinal%2 == 1 || ordinal == count-1:
+			return valueArgument, true
+		default:
+			return conditionArgument, true
+		}
+	default:
+		return otherArgument, false
+	}
+}
+
+// isConditionalValueCall identifies value arguments of unqualified conditional built-ins.
+//
+// Takes call (enclosingCall) which is the call and argument position.
+//
+// Returns bool which is true when the argument shares the call's assigned column type.
+func isConditionalValueCall(call enclosingCall) bool {
+	if strings.Contains(call.name, ".") {
+		return false
+	}
+	role, _ := conditionalArgumentRole(call.name, call.ordinal, len(call.arguments))
+	return role == valueArgument
+}
+
+// conditionalCallArguments collects value and condition arguments of an unqualified
+// conditional built-in.
+//
+// Takes call (*ast.FunctionCallExpression) which is the call.
+//
+// Returns []ast.Expression which holds value arguments that share the call's result type.
+// Returns []ast.Expression which holds condition arguments tested as booleans.
+func conditionalCallArguments(call *ast.FunctionCallExpression) (values, conditions []ast.Expression) {
+	if call == nil || call.Schema != "" || len(call.Arguments) == 0 {
+		return nil, nil
+	}
+	for ordinal, argument := range call.Arguments {
+		role, known := conditionalArgumentRole(call.FunctionName, ordinal, len(call.Arguments))
+		if !known {
+			return nil, nil
+		}
+		switch role {
+		case valueArgument:
+			values = append(values, argument)
+		case conditionArgument:
+			conditions = append(conditions, argument)
+		case otherArgument:
+		}
+	}
+	if len(values) == 0 {
+		return nil, nil
+	}
+	return values, conditions
 }
 
 // qualifiedFunctionName names a call's function as a parameter's enclosing function is

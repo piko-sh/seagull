@@ -170,11 +170,29 @@ statement fails to prepare, `Prepare` closes every statement it had prepared and
 the failure, `preparing the statement of query <name>: ...`, joined with any error closing them, so a failed
 start leaves no statement open.
 
-Transactions keep the statements. On a `Queries` built from the `PreparedDBTX`, `WithTx` and
-`RunInTx` bind each prepared statement to the transaction with `tx.StmtContext` the first
-time the transaction runs it, and reuse that statement for the rest of the transaction, and
-send every other query to the transaction directly. `RunInTx` takes the `*sql.DB`, which
-`prepared.UnderlyingDB()` returns.
+`PrepareLazy(db *sql.DB, options ...PrepareLazyOption) *PreparedDBTX` defers preparation
+until a static query is used and caches successful preparations. Concurrent callers share
+each attempt. If that attempt fails after its context is cancelled, a caller still waiting
+with a live context retries. Later calls can also retry after any failed attempt.
+
+`ExecContext` and `QueryContext` wrap preparation errors as
+`preparing the statement of query <name>: ...`. After a failed preparation,
+`QueryRowContext` runs the query directly, and `Scan` reports any error from that execution.
+
+`Close` cancels and waits for background preparation, then closes the cached statements
+and joins any close errors. Repeated calls are safe. The wrapper leaves the database open,
+and later queries run directly on it without preparation.
+
+`WithTx` and `RunInTx` reuse a cached statement for the rest of the transaction after
+binding it with `tx.StmtContext` on first use. Both methods send other queries directly
+to the transaction. With `PrepareLazy`, the wrapper also starts background preparation
+when a static query runs without a cached statement. Preparation can wait for a free
+connection without blocking the transaction.
+
+`WithWarmTimeout(timeout time.Duration)` sets the time limit for background preparation.
+The default is 30 seconds. The option ignores durations of zero or less.
+
+`RunInTx` takes the `*sql.DB`, which `prepared.UnderlyingDB()` returns.
 
 ```go
 err := queries.RunInTx(ctx, prepared.UnderlyingDB(), func(tx *store.Queries) error {

@@ -268,8 +268,9 @@ func (p *parser) finishViewBody(ending viewBodyEnding) {
 // Takes message (string) which says what was not analysed and why.
 func (p *parser) recordUnanalysedPart(tokens []token, message string) {
 	p.unanalysedParts = append(p.unanalysedParts, ast.Warning{
-		Message: message,
-		Span:    dialectkit.TokenRangeSpan(tokens, 0, len(tokens)),
+		Message:           message,
+		Span:              dialectkit.TokenRangeSpan(tokens, 0, len(tokens)),
+		NullTestParameter: 0,
 	})
 }
 

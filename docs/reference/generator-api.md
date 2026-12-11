@@ -64,12 +64,19 @@ func main() {
 `seagull.New` takes the dialect as its first argument, so forgetting one is a compile
 error. Other settings are options with defaults listed below.
 
-`Input` names where the SQL lives. `Migrations` and `Queries` are any `fs.FS`, so an
-`embed.FS`, `os.DirFS` or `fstest.MapFS` all work. When `Queries` is nil, the queries are read
-from the same file system as the migrations. Directories are slash-separated paths inside
-the file system, and an empty directory means its root. `Package` names the generated
-package, and `PackagePath`, its import path, lets an override name a Go type declared in
-that package without the package importing itself.
+`Migrations`, `Queries` and `ExternalSchemas` accept any `fs.FS`, including `embed.FS`,
+`os.DirFS` and `fstest.MapFS`. If `Queries` is nil, Seagull reads queries from
+`Migrations`. Paths use forward slashes. An empty directory path means the file system's
+root.
+
+Set `ExternalSchemaDir` to a `.sql` file or a directory of analysis-only SQL definitions.
+Seagull reads the `.sql` files directly in a directory in lexical filename order. When
+`ExternalSchemas` is nil, Seagull reads the path from `Migrations`. Leave both
+`ExternalSchemas` and `ExternalSchemaDir` unset to disable external schemas.
+See [Use external schemas for analysis](../how-to/external-schemas.md).
+
+`Package` names the generated package, and `PackagePath`, its import path, lets an
+override name a Go type declared in that package without the package importing itself.
 
 A directory listing leaves out named pipes, sockets and devices, even one named `*.sql`,
 so a run never waits on a file another process writes. A symbolic link is followed. A
@@ -224,10 +231,10 @@ shown here.
 | `WithLogger(*slog.Logger)` | `slog.Default()` | Where log records go when the run's context carries no logger. A logger from `ContextWithLogger` wins. |
 | `WithObserver(observe.ObserverPort)` | context, then none | Spans for each stage, for tracing and metrics. |
 | `WithClock(observe.Clock)` | `observe.SystemClock()` | Times each run for the trace log. |
-| `WithMaxFileBytes(int64)` | 4 MiB | Cap on each migration and query file, at most 1 TiB. A larger file stops the run with `ErrFileTooLarge`. |
+| `WithMaxFileBytes(int64)` | 4 MiB | Sets the byte limit for each migration, declared schema, external schema and query file, up to 1 TiB. A larger file stops the run with `ErrFileTooLarge`. |
 | `WithMaxFiles(int)` | 10,000 | Cap on the entries in each directory. |
 | `WithMaxQueries(int)` | 100,000 | Cap on the query blocks one run reads, a block whose header is malformed included. Past it the run fails with `ErrLimit`. |
-| `WithMaxTotalBytes(int64)` | 64 MiB | Cap on the bytes one run reads across every migration and query file. Past it the run fails with `ErrLimit`. Files are read and processed one at a time. |
+| `WithMaxTotalBytes(int64)` | 64 MiB | Sets the byte limit for all migration, declared schema, external schema and query files read in one run. Exceeding the limit stops the run with `ErrLimit`. |
 | `WithMaxDiagnostics(int)` | 10,000 | Cap on the diagnostics one run reports. The rest are summarised in one Q066 diagnostic at the highest severity among them. |
 | `WithSkipFailingQueries()` | off | Leave out each query with an error of its own and generate the rest, as `Result.Partial` reports. |
 

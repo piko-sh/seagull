@@ -164,11 +164,11 @@ func CompareCatalogues(migrations, database CatalogueSchema) []string {
 	return differences
 }
 
-// ReplayCatalogue replays the forward migrations under migrations/ through the generator
-// with a dialect, as generation would, and returns the catalogue they build. The replay
-// runs under the test's context, ended with a cause naming the time limit once
-// replayTimeout has passed.
+// ReplayCatalogue builds a catalogue from the forward migrations under migrations/. The
+// replay uses the test's context. After replayTimeout, its cancellation cause names the
+// time limit.
 //
+// Takes t (*testing.T) which reports replay errors.
 // Takes engine (dialect.Dialect) which replays the migrations.
 // Takes migrations (fs.FS) which holds the migrations directory.
 //
@@ -182,7 +182,7 @@ func ReplayCatalogue(t *testing.T, engine dialect.Dialect, migrations fs.FS) *di
 	generator, err := seagull.New(engine)
 	require.NoError(t, err)
 	catalogue, _, err := generator.Catalogue(ctx, seagull.Input{
-		AnalysisInput: seagull.AnalysisInput{Migrations: migrations, Queries: nil, MigrationDir: migrationDirectory, QueryDir: ""},
+		AnalysisInput: seagull.AnalysisInput{Migrations: migrations, Queries: nil, MigrationDir: migrationDirectory, QueryDir: "", ExternalSchemas: nil, ExternalSchemaDir: ""},
 		Package:       "",
 		PackagePath:   "",
 	})

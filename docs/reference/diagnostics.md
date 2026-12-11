@@ -91,6 +91,8 @@ code generation. Warnings and hints do neither, and are findings only under
 | [Q075](#q075) | error | Runtime builder over picked rows without distinct column names |
 | [Q076](#q076) | warning | Index hint without a matching index |
 | [Q077](#q077) | warning | Query files in a subdirectory ignored |
+| [Q078](#q078) | error | Migration changes an external object |
+| [Q079](#q079) | warning | External declaration differs from the live schema |
 
 ## Q001
 
@@ -588,7 +590,9 @@ Flatten the statement, for example with a CTE, or check the generated code for t
 
 **Slice parameter has no list to fill** (error)
 
-A parameter declared `kind: slice` takes a Go slice, whose elements the generated code writes into an `IN` list. That needs the parameter's placeholder to be the only element of the list, and the parameter's type to be the type of one element. The diagnostic fires when the placeholder is written anywhere else, such as in `= ANY($1)` or `IN ($1, $2)`, or when its type is an array already, such as a ClickHouse `{ids:Array(UInt64)}`, which would make each element a list.
+Declare the type of one element for a `kind: slice` parameter. Use its placeholder as the only element in an `IN` or `NOT IN` list. Seagull rejects forms such as `= ANY($1)`, `IN ($1, $2)` and a ClickHouse array placeholder such as `{ids:Array(UInt64)}`.
+
+The placeholder can also be the sole operand of `IS NULL` or `IS NOT NULL`. Parentheses around the placeholder are allowed. Calls, casts and other expressions around it are unsupported. `IS NULL` matches a nil slice. `IS NOT NULL` matches any non-nil slice, including an empty one.
 
 Write the placeholder alone in the list:
 
@@ -666,7 +670,11 @@ Group by the column, read it through an aggregate such as `max(column)`, or sele
 
 **SQL the engine reads differently** (warning)
 
-The dialect warns that its engine runs part of the statement but reads it other than the statement appears to mean. In the default SQL mode of MySQL and MariaDB, `||` is a logical OR, as `OR` is, not the string concatenation it is in standard SQL and on the other engines, so `name LIKE '%' || ? || '%'` reads as `(name LIKE '%') OR ? OR '%'`, which every name matches, and the query returns every row. Seagull types the operator as the engine reads it and reports this warning where an operand of `||` is text by its form, such as a string literal. SQLite reads a name in double quotes that names no column, as in `title LIKE concat("%", ?, "%")`, as a string, which a build of SQLite without double-quoted strings rejects instead, so Seagull types it as text and reports this warning; write strings in single quotes. SQLite reads `generate_series` as the table function of its `series` extension, which neither SQLite driver builds in, so a query reading it fails unless the program loads the extension. Seagull types its `value` column and reports this warning, and a recursive common table expression counts without it. DuckDB ignores the alias of a parenthesised join whose last join merges columns with `USING`, as in `(a JOIN b USING (id)) AS r`, so the tables inside keep their own names and `r` names nothing; join `ON` a condition to name the join. On PostgreSQL, CockroachDB and TimescaleDB, `@name` is the absolute value of the column `name`, or a syntax error, and `?` the operator that tests whether a jsonb document has a key, so a placeholder written in another tool's syntax is no parameter; write `$1` or `:name`. The server also types each parameter where it first meets it, so a parameter met first where nothing gives it a type makes every call fail: on PostgreSQL and TimescaleDB, the operand of `IS NULL`, an argument of a function taking any type such as `concat`, either operand of arithmetic between two parameters, or one in an `OFFSET` such as `OFFSET :size * :page`, which the server types before the `LIMIT`; on CockroachDB, which types a parameter from what its place wants, the operand of `IS NULL`. Cast it there, as in `$1::text IS NULL`. MySQL 8.4 reads a `REFERENCES` clause in a column definition but ignores it, creating no foreign key, so with `dialect_options.server_version` below 9.0 Seagull records none and reports this warning; declare the foreign key as a table constraint, `FOREIGN KEY (column) REFERENCES parent (id)`.
+The dialect warns that its engine runs part of the statement but reads it other than the statement appears to mean. In the default SQL mode of MySQL and MariaDB, `||` is a logical OR, as `OR` is, not the string concatenation it is in standard SQL and on the other engines, so `name LIKE '%' || ? || '%'` reads as `(name LIKE '%') OR ? OR '%'`, which every name matches, and the query returns every row. Seagull types the operator as the engine reads it and reports this warning where an operand of `||` is text by its form, such as a string literal. SQLite reads a name in double quotes that names no column, as in `title LIKE concat("%", ?, "%")`, as a string, which a build of SQLite without double-quoted strings rejects instead, so Seagull types it as text and reports this warning; write strings in single quotes. SQLite reads `generate_series` as the table function of its `series` extension, which neither SQLite driver builds in, so a query reading it fails unless the program loads the extension. Seagull types its `value` column and reports this warning, and a recursive common table expression counts without it. DuckDB ignores the alias of a parenthesised join whose last join merges columns with `USING`, as in `(a JOIN b USING (id)) AS r`, so the tables inside keep their own names and `r` names nothing; join `ON` a condition to name the join. On PostgreSQL, CockroachDB and TimescaleDB, `@name` is the absolute value of the column `name`, or a syntax error, and `?` the operator that tests whether a jsonb document has a key, so a placeholder written in another tool's syntax is no parameter; write `$1` or `:name`. The server also types each parameter where it first meets it, so a parameter met first where nothing gives it a type makes every call fail: on PostgreSQL and TimescaleDB, the operand of `IS NULL`, an argument of a function taking any type such as `concat`, either operand of arithmetic between two parameters, or one in an `OFFSET` such as `OFFSET :size * :page`, which the server types before the `LIMIT`; on CockroachDB, which types a parameter from what its place wants, the operand of `IS NULL`. Cast it there, as in `$1::text IS NULL`.
+
+PostgreSQL and TimescaleDB resolve `CASE`, `COALESCE`, `NULLIF`, `GREATEST` and `LEAST` to text when every branch is an untyped parameter, an untyped string literal or `NULL`. The result may fail in an assignment or comparison that needs another type. Cast one branch to that type, as in `COALESCE($1::timestamptz, $2)`.
+
+MySQL 8.4 reads a `REFERENCES` clause in a column definition but ignores it, creating no foreign key, so with `dialect_options.server_version` below 9.0 Seagull records none and reports this warning; declare the foreign key as a table constraint, `FOREIGN KEY (column) REFERENCES parent (id)`.
 
 Write the statement as the engine reads it: join strings with `CONCAT`, and write `OR` for a logical OR:
 
@@ -814,3 +822,19 @@ Correct the name, add the index in a migration, or drop the hint. This is a warn
 A subdirectory of the query directory holds `.sql` files. Generation reads only the `.sql` files directly in the query directory, so no code is generated for the queries in the subdirectory.
 
 Move the files up into the query directory, or point the configuration at the subdirectory as a query directory of its own.
+
+## Q078
+
+**Migration changes an external object** (error)
+
+A migration attempts to create, change or drop a table, view or enum declared under `external_schemas`. Seagull also rejects `CREATE TABLE IF NOT EXISTS` for an external table and `DROP SCHEMA` for a schema that contains an external object.
+
+If your project owns the object, remove its external declaration. If another system owns the object, remove the migration statement.
+
+## Q079
+
+**External declaration differs from the live schema** (warning)
+
+An external declaration differs from the schema read through `schema_from`. Seagull compares column names or enum values in order. It keeps the live definition and still marks the object external.
+
+Update the external declaration to match the live schema.

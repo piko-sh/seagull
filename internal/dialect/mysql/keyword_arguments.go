@@ -63,7 +63,7 @@ func readKeywordArgument(loweredName string, arguments []ast.Expression) []ast.E
 	if !isReference || reference.TableAlias != "" || !keywords[strings.ToUpper(reference.ColumnName)] {
 		return arguments
 	}
-	arguments[0] = &ast.LiteralExpression{TypeName: "text"}
+	arguments[0] = &ast.LiteralExpression{TypeName: "text", Untyped: false}
 	if _, days := dayIntervalUnits[strings.TrimPrefix(strings.ToUpper(reference.ColumnName), "SQL_TSI_")]; days && loweredName == "timestampadd" {
 		arguments[0] = &ast.CastExpression{Inner: arguments[0], TypeName: dayIntervalTypeName}
 	}

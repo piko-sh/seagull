@@ -190,7 +190,7 @@ func seagullRefusals(ctx context.Context, suite FuzzSuite, migrations fstest.Map
 		return nil, nil, err
 	}
 	details, err := generator.GenerateDetailed(ctx, seagull.Input{
-		AnalysisInput: seagull.AnalysisInput{Queries: nil, Migrations: files, MigrationDir: "migrations", QueryDir: "queries"},
+		AnalysisInput: seagull.AnalysisInput{Queries: nil, Migrations: files, MigrationDir: "migrations", QueryDir: "queries", ExternalSchemas: nil, ExternalSchemaDir: ""},
 		Package:       "parity",
 		PackagePath:   "",
 	})

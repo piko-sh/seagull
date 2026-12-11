@@ -574,16 +574,16 @@ SHA224(String) FixedString(28)
 SHA256(String) FixedString(32)
 SHA384(String) FixedString(48)
 SHA512(String) FixedString(64)
-cityHash64(any) UInt64
-farmHash64(any) UInt64
+cityHash64(any) UInt64 variadic=1
+farmHash64(any) UInt64 variadic=1
 intHash64(any) UInt64
-xxHash64(any) UInt64
-murmurHash2_64(any) UInt64
-murmurHash3_64(any) UInt64
-xxHash32(any) UInt32
-murmurHash3_32(any) UInt32
-halfMD5(any) UInt64
-sipHash64(any) UInt64
+xxHash64(any) UInt64 variadic=1
+murmurHash2_64(any) UInt64 variadic=1
+murmurHash3_64(any) UInt64 variadic=1
+xxHash32(any) UInt32 variadic=1
+murmurHash3_32(any) UInt32 variadic=1
+halfMD5(any) UInt64 variadic=1
+sipHash64(any) UInt64 variadic=1
 
 protocol(String) String
 domain(String) String
@@ -641,6 +641,7 @@ materialize(any) any return-type-from=1
 toLowCardinality(any) any return-type-from=1
 ignore(any) UInt8 never-null variadic=0
 sleep(Float64) UInt8
+sleepEachRow(Float64) UInt8
 max2(Float64, Float64) Float64
 min2(Float64, Float64) Float64
 countDigits(any) UInt8
@@ -1401,19 +1402,19 @@ RIPEMD160(String) FixedString(20)
 keccak256(String) FixedString(32)
 BLAKE3(String) FixedString(32)
 
-xxh3(any) UInt64
-xxh3_128(any) UInt128
-wyHash64(any) UInt64
-metroHash64(any) UInt64
+xxh3(any) UInt64 variadic=1
+xxh3_128(any) UInt128 variadic=1
+wyHash64(any) UInt64 variadic=1
+metroHash64(any) UInt64 variadic=1
 intHash32(any) UInt32
-murmurHash2_32(any) UInt32
-murmurHash3_128(any) FixedString(16)
+murmurHash2_32(any) UInt32 variadic=1
+murmurHash3_128(any) FixedString(16) variadic=1
 farmFingerprint64(any) UInt64
 URLHash(String) UInt64
 URLHash(String, UInt64) UInt64
 
 sipHash64Keyed(any, any) UInt64
-sipHash128(any) FixedString(16)
+sipHash128(any) FixedString(16) variadic=1
 sipHash128Keyed(any, any) FixedString(16)
 sipHash128Reference(any) FixedString(16)
 sipHash128ReferenceKeyed(any, any) FixedString(16)

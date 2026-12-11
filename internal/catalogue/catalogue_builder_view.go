@@ -31,15 +31,15 @@ import (
 	"seagull.sh/seagull/internal/sqlmodel"
 )
 
-// applyCreateEnum adds a new enum type to the catalogue, unless the statement said IF NOT
-// EXISTS and the schema already holds a type of that name.
+// applyCreateEnum adds an enum to the catalogue.
+//
+// IF NOT EXISTS preserves an existing type of the same name.
 //
 // Takes mutation (*ast.CreateEnum) which holds the enum name and values.
-// Takes origin (sqlmodel.MigrationOrigin) which identifies the migration that declared
-// the object.
+// Takes origin (sqlmodel.MigrationOrigin) which locates the declaration when replaying a
+// migration.
 //
-// Returns error when a type of the name exists and the statement did not say IF NOT
-// EXISTS.
+// Returns error when the type conflicts with an existing type without IF NOT EXISTS.
 func (b *catalogueBuilder) applyCreateEnum(mutation *ast.CreateEnum, origin sqlmodel.MigrationOrigin) error {
 	if protected := b.info.DDL.ReadOnlyEnumSchema; protected != "" {
 		if err := b.checkEnumCreationSchema(mutation.Type.Schema, protected); err != nil {
@@ -58,12 +58,13 @@ func (b *catalogueBuilder) applyCreateEnum(mutation *ast.CreateEnum, origin sqlm
 	}
 	array := b.availableArrayName(schema, mutation.Type.Name)
 	enum := &sqlmodel.Enum{
-		Name:    mutation.Type.Name,
-		Schema:  schema.Name,
-		Values:  mutation.Values,
-		Array:   nil,
-		Origin:  origin,
-		Comment: "",
+		Name:       mutation.Type.Name,
+		Schema:     schema.Name,
+		Values:     mutation.Values,
+		Array:      nil,
+		Origin:     origin,
+		Comment:    "",
+		IsExternal: b.external,
 	}
 	b.assignArray(schema, arrayOwner{member: nil, enum: enum}, array)
 	schema.Enums[b.key(mutation.Type.Name)] = enum
@@ -217,8 +218,8 @@ func (b *catalogueBuilder) applyDropEnum(mutation *ast.DropEnum) error {
 // IF NOT EXISTS preserves an existing type of the same name.
 //
 // Takes mutation (*ast.CreateCompositeType) which holds the composite type definition.
-// Takes origin (sqlmodel.MigrationOrigin) which identifies the migration that declared
-// the object.
+// Takes origin (sqlmodel.MigrationOrigin) which locates the declaration when replaying a
+// migration.
 //
 // Returns error when a type of the name exists and the statement did not say IF NOT
 // EXISTS.
@@ -377,6 +378,7 @@ func (b *catalogueBuilder) applyCreateView(ctx context.Context, mutation *ast.Cr
 		Broken:        "",
 		Kind:          kind,
 		ColumnsReason: reason,
+		IsExternal:    b.external,
 	}
 	b.forgetView(schema.Views[key])
 	schema.Views[key] = view

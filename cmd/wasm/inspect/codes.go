@@ -40,6 +40,9 @@ const (
 	// tables.
 	sqlite = "sqlite"
 
+	// duckdb names the DuckDB dialect used by diagnostic examples.
+	duckdb = "duckdb"
+
 	// reproductionQueries is the query file each reproduction replaces.
 	reproductionQueries = "db/queries/example.sql"
 
@@ -63,6 +66,8 @@ const (
 //
 // The -codes output includes these explanations for the website.
 var unreproducible = map[string]string{
+	"Q079": "It compares external schema files with a schema read from a live database through schema_from, and the " +
+		"playground reads no live database.",
 	"Q030": "It reports an internal inconsistency in analysis that no project should reach. A custom function in " +
 		"sgl.yaml that cannot be converted would raise it too, but sgl.yaml's own checks reject such a declaration " +
 		"before analysis starts.",
@@ -238,8 +243,8 @@ var reproductions = map[string]reproduction{
 		queries: "-- sgl.query(GetAuthor, one)\nSELECT id, name FROM authors WHERE id = $1;\n",
 	},
 	"Q069": {
-		files:   map[string]string{"db/migrations/0002_names.up.sql": "CREATE VIEW author_names AS TABLE authors;\n"},
-		dialect: mysql,
+		files:   map[string]string{"db/migrations/0002_path.up.sql": "SET search_path = current_schema();\nCREATE TABLE notes (id BIGINT PRIMARY KEY);\n"},
+		dialect: duckdb,
 		queries: "-- sgl.query(GetAuthor, one)\nSELECT id, name FROM authors WHERE id = ?;\n",
 	},
 	"Q071": {
@@ -279,6 +284,15 @@ var reproductions = map[string]reproduction{
 		files:   map[string]string{"db/queries/reports/monthly.sql": "-- sgl.query(CountAuthors, one)\nSELECT COUNT(*) AS authors FROM authors;\n"},
 		dialect: sqlite,
 		queries: "-- sgl.query(GetAuthor, one)\nSELECT id, name FROM authors WHERE id = ?1;\n",
+	},
+	"Q078": {
+		files: map[string]string{
+			"sgl.yaml":                        "version: 1\ndatabases:\n  - name: app\n    dialect: postgres\n    external_schemas: db/external\n",
+			"db/external/audit.sql":           "CREATE TABLE audit_log (id BIGINT PRIMARY KEY);\n",
+			"db/migrations/0003_audit.up.sql": "CREATE TABLE IF NOT EXISTS audit_log (id BIGINT PRIMARY KEY);\n",
+		},
+		dialect: postgres,
+		queries: "-- sgl.query(GetAuthor, one)\nSELECT id, name FROM authors WHERE id = $1;\n",
 	},
 }
 

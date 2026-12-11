@@ -194,6 +194,9 @@ type ConfigView struct {
 	// SchemaPath names a declared SQL schema file or directory.
 	SchemaPath string `json:"schemaPath,omitempty"`
 
+	// ExternalSchemas names the SQL file or directory used for external schema analysis.
+	ExternalSchemas string `json:"externalSchemas,omitempty"`
+
 	// Migrations is the migration directory.
 	Migrations string `json:"migrations"`
 

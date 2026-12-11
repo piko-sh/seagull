@@ -89,6 +89,9 @@ type settings struct {
 	// schemaSource, when set, builds the catalogue in place of the migrations.
 	schemaSource schema.SchemaSourcePort
 
+	// externalSchemas opens DDL readers for requests that name external schema files.
+	externalSchemas schema.DDLFilesPort
+
 	// clock times each run.
 	clock observe.Clock
 
@@ -140,6 +143,7 @@ func newSettings() *settings {
 	return &settings{
 		emitter:            nil,
 		schemaSource:       nil,
+		externalSchemas:    nil,
 		clock:              nil,
 		logger:             nil,
 		observer:           nil,
@@ -192,6 +196,7 @@ func (s *settings) pipelineConfig(engine dialect.DialectPort) (pipeline.Config, 
 		Emitter:            s.emitter,
 		BuildCatalogue:     buildCatalogue,
 		SchemaDDL:          schemaDDL,
+		ExternalSchemas:    s.externalSchemas,
 		RuntimeTables:      slices.Clone(s.runtimeTables),
 		Settings:           &chosen,
 		PackageNames:       maps.Clone(s.packageNames),
@@ -404,6 +409,21 @@ func WithSchemaSource(source schema.SchemaSourcePort) AnalysisOption {
 			return
 		}
 		collected.schemaSource = source
+	}
+}
+
+// WithExternalSchemaFiles configures the reader factory for external schema files.
+//
+// Takes open (schema.DDLFilesPort) which opens a DDL reader for the requested path.
+//
+// Returns AnalysisOption which installs open or rejects a nil opener.
+func WithExternalSchemaFiles(open schema.DDLFilesPort) AnalysisOption {
+	return func(collected *settings) {
+		if open == nil {
+			collected.reject("WithExternalSchemaFiles: open is nil")
+			return
+		}
+		collected.externalSchemas = open
 	}
 }
 

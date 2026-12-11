@@ -40,7 +40,7 @@ type Analyser struct {
 // Returns *Analyser which uses the configured sources and dialect.
 // Returns error when the dialect or configuration cannot be used.
 func NewAnalyser(engine dialect.Dialect, options ...AnalysisOption) (*Analyser, error) {
-	a, err := app.NewAnalyser(dialect.Unwrap(engine), options...)
+	a, err := app.NewAnalyser(dialect.Unwrap(engine), append([]AnalysisOption{externalSchemaFiles()}, options...)...)
 	if err != nil {
 		return nil, err
 	}

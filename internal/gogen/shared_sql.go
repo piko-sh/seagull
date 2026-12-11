@@ -107,6 +107,9 @@ func prependSQL(r *emitkit.Rendered, prefix string) {
 		shift(&r.Marks.Lists[i].Range)
 		shift(&r.Marks.Lists[i].Operator)
 	}
+	for i := range r.Marks.ListNulls {
+		shift(&r.Marks.ListNulls[i].Range)
+	}
 }
 
 // StatementRun reports whether a query runs SQL and repeats its VALUES row.
@@ -139,13 +142,11 @@ func RuntimeForms(query *Query) []*emitkit.Rendered {
 
 // FirstEdit locates the first run-time edit to a query rendering.
 //
-// It returns -1 when the rendering executes unchanged.
-//
-// Takes query (*Query) which is the query.
-// Takes rendered (*emitkit.Rendered) which is its rendering or its count's.
+// Takes query (*Query) which controls which edits apply.
+// Takes rendered (*emitkit.Rendered) which supplies the SQL and edit marks.
 // Takes repeatsRow (bool) which is true when the query's method repeats its VALUES row.
 //
-// Returns int which is the offset.
+// Returns int which is the first edit's byte offset, or -1 when the SQL runs unchanged.
 func FirstEdit(query *Query, rendered *emitkit.Rendered, repeatsRow bool) int {
 	marks := &rendered.Marks
 	var offsets []int
@@ -154,6 +155,27 @@ func FirstEdit(query *Query, rendered *emitkit.Rendered, repeatsRow bool) int {
 			offsets = append(offsets, list.Operator.Start)
 		}
 	}
+	for _, nullTest := range marks.ListNulls {
+		offsets = append(offsets, nullTest.Range.Start)
+	}
+	offsets = append(offsets, dynamicEditOffsets(query, marks)...)
+	if marks.Values != nil && repeatsRow {
+		offsets = append(offsets, marks.Values.Start)
+	}
+	if len(offsets) == 0 {
+		return -1
+	}
+	return slices.Min(offsets)
+}
+
+// dynamicEditOffsets locates the clauses a generated method can change at run time.
+//
+// Takes query (*Query) which controls which clause edits apply.
+// Takes marks (*emitkit.Marks) which locates the rendered clauses.
+//
+// Returns []int which holds byte offsets for the edits, or nil when none apply.
+func dynamicEditOffsets(query *Query, marks *emitkit.Marks) []int {
+	var offsets []int
 	if marks.OrderBy != nil && (query.Analysed.DynamicRuntime || query.Analysed.IsDynamic && query.Renderer.Omit != 0) {
 		offsets = append(offsets, marks.OrderBy.Start)
 	}
@@ -165,11 +187,5 @@ func FirstEdit(query *Query, rendered *emitkit.Rendered, repeatsRow bool) int {
 			offsets = append(offsets, marks.Pagination.Start)
 		}
 	}
-	if marks.Values != nil && repeatsRow {
-		offsets = append(offsets, marks.Values.Start)
-	}
-	if len(offsets) == 0 {
-		return -1
-	}
-	return slices.Min(offsets)
+	return offsets
 }

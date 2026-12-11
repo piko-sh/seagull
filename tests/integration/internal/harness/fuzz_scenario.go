@@ -270,7 +270,7 @@ func analyseFuzzScenario(ctx context.Context, t *testing.T, suite FuzzSuite, sce
 		"queries/scenario.sql":       &fstest.MapFile{Data: []byte(strings.Join(sources, "\n"))},
 	}
 	details, err := generator.GenerateDetailed(ctx, seagull.Input{
-		AnalysisInput: seagull.AnalysisInput{Queries: nil, Migrations: files, MigrationDir: "migrations", QueryDir: "queries"},
+		AnalysisInput: seagull.AnalysisInput{Queries: nil, Migrations: files, MigrationDir: "migrations", QueryDir: "queries", ExternalSchemas: nil, ExternalSchemaDir: ""},
 		Package:       "generated",
 		PackagePath:   "",
 	})

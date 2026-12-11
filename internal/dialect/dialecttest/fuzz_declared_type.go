@@ -104,7 +104,7 @@ func checkDeclaredTypeOwner(t *testing.T, newDialect func() dialect.DialectPort,
 			t.Fatal(err)
 		}
 		files := fstest.MapFS{path.Join(migrationDirectory, fuzzMigrationFile): {Data: []byte(setup + fmt.Sprintf(declaredTypeOperations[op], name) + ";")}}
-		catalogue, ds, err := analyser.Catalogue(ctx, app.AnalysisInput{Migrations: files, MigrationDir: migrationDirectory, Queries: nil, QueryDir: ""})
+		catalogue, ds, err := analyser.Catalogue(ctx, app.AnalysisInput{Migrations: files, MigrationDir: migrationDirectory, Queries: nil, QueryDir: "", ExternalSchemas: nil, ExternalSchemaDir: ""})
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -382,6 +382,7 @@ SQLTemplate: |- # Kind: Struct
 SegmentColumn: sqlmodel.SQLSegmentKind # Kind: Type
 SegmentFilter: sqlmodel.SQLSegmentKind # Kind: Type
 SegmentList: sqlmodel.SQLSegmentKind # Kind: Type
+SegmentListNullTest: sqlmodel.SQLSegmentKind # Kind: Type
 SegmentNativeJSON: sqlmodel.SQLSegmentKind # Kind: Type
 SegmentOrderBy: sqlmodel.SQLSegmentKind # Kind: Type
 SegmentPagination: sqlmodel.SQLSegmentKind # Kind: Type

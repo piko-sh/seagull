@@ -31,17 +31,19 @@ var (
 	errUnwrappableColumn = errors.New("column cannot be auto-decoded in this query shape")
 )
 
-// CheckColumnsReadable rejects columns that require JSON conversion but cannot be wrapped
-// in the query template.
+// CheckColumnsReadable rejects scanned columns that need JSON conversion when the query
+// template cannot wrap them.
 //
-// This prevents generated code from failing when it scans the driver's raw values.
+// Commands that do not scan result rows skip the check.
 //
-// Takes emission (*gogen.PackagePlan) which says how the driver reads each column.
-// Takes query (*gogen.Query) which holds the columns and the ones its SQL wraps.
+// Takes emission (*gogen.PackagePlan) which supplies the dialect's JSON function.
+// Takes query (*gogen.Query) which holds the output columns and their read plans.
 //
-// Returns error which names the query and the column, or nil when every such column is
-// wrapped.
+// Returns error which names the first unreadable column, or nil when none are found.
 func CheckColumnsReadable(emission *gogen.PackagePlan, query *gogen.Query) error {
+	if !HasOutputColumns(query.Analysed) {
+		return nil
+	}
 	columns := query.Analysed.OutputColumns
 	for index := range columns {
 		if !query.Reads[index].Unwrapped {

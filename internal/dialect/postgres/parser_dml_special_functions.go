@@ -100,7 +100,7 @@ func (p *parser) parseExtractCall() ast.Expression {
 	}
 	_ = p.requireKeyword(keywordFROM)
 	source := p.parseExpression()
-	return p.finishSpecialCall("extract", []ast.Expression{&ast.LiteralExpression{TypeName: "text"}, source})
+	return p.finishSpecialCall("extract", []ast.Expression{&ast.LiteralExpression{TypeName: "text", Untyped: false}, source})
 }
 
 // parsePositionCall parses POSITION(substring IN string).

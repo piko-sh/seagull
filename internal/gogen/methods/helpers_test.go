@@ -248,3 +248,7 @@ func renderExpressions(t *testing.T, expressions []ast.Expr) []string {
 	}
 	return rendered
 }
+
+func listNullTest(index int, negated bool) sqlmodel.SQLSegment {
+	return sqlmodel.SQLSegment{Kind: sqlmodel.SegmentListNullTest, Parameter: index, Negated: negated}
+}

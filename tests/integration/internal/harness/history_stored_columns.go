@@ -62,11 +62,7 @@ func checkStoredColumns(ctx context.Context, t *testing.T, suite FuzzSuite, hist
 		require.NoError(t, os.WriteFile(path, []byte(content), fileMode))
 	}
 	statements := history.Statements(path)
-	if history.Modelled {
-		checkModelledStoredColumns(ctx, t, suite.Dialect(), history, statements)
-	} else {
-		checkStaticStoredColumns(ctx, t, suite.Dialect(), history, statements)
-	}
+	checkStoredColumnsCatalogue(ctx, t, suite.Dialect(), history, statements)
 	database := suite.Open(t)
 	database.SetMaxOpenConns(1)
 	fuzzApply(ctx, t, database, statements)
@@ -74,6 +70,21 @@ func checkStoredColumns(ctx context.Context, t *testing.T, suite FuzzSuite, hist
 		checkStoredRow(ctx, t, database, query, []string{history.Column, "marker"}, []int64{history.Value, markerValue})
 	}
 	checkStoredRow(ctx, t, database, "SELECT * FROM "+explicitView, []string{explicitColumn}, []int64{fixedValue})
+}
+
+// checkStoredColumnsCatalogue checks the catalogue against the history's expectations.
+//
+// Takes t (*testing.T) which reports a mismatch.
+// Takes engine (dialect.Dialect) which analyses the history.
+// Takes history (*fuzzcase.StoredColumnsHistory) which describes expected columns.
+// Takes statements ([]string) which define the schema under test.
+func checkStoredColumnsCatalogue(ctx context.Context, t *testing.T, engine dialect.Dialect, history *fuzzcase.StoredColumnsHistory, statements []string) {
+	t.Helper()
+	if history.Modelled {
+		checkModelledStoredColumns(ctx, t, engine, history, statements)
+		return
+	}
+	checkStaticStoredColumns(ctx, t, engine, history, statements)
 }
 
 // checkStaticStoredColumns verifies exactly which source-level names can be promised.
@@ -94,7 +105,7 @@ func checkStaticStoredColumns(ctx context.Context, t *testing.T, engine dialect.
 	}
 	analyser, err := seagull.NewAnalyser(engine)
 	require.NoError(t, err)
-	result, err := analyser.Analyse(ctx, seagull.AnalysisInput{Migrations: files, Queries: files, MigrationDir: "m", QueryDir: "q"})
+	result, err := analyser.Analyse(ctx, seagull.AnalysisInput{Migrations: files, Queries: files, MigrationDir: "m", QueryDir: "q", ExternalSchemas: nil, ExternalSchemaDir: ""})
 	require.NoError(t, err)
 	reason := "not_modelled"
 	if history.File {
@@ -145,7 +156,7 @@ func checkModelledStoredColumns(ctx context.Context, t *testing.T, engine dialec
 	}
 	analyser, err := seagull.NewAnalyser(engine)
 	require.NoError(t, err)
-	result, err := analyser.Analyse(ctx, seagull.AnalysisInput{Migrations: files, Queries: files, MigrationDir: "m", QueryDir: "q"})
+	result, err := analyser.Analyse(ctx, seagull.AnalysisInput{Migrations: files, Queries: files, MigrationDir: "m", QueryDir: "q", ExternalSchemas: nil, ExternalSchemaDir: ""})
 	require.NoError(t, err)
 	stored := result.Catalogue.LookupView("", "fuzz_stored_columns")
 	copied := result.Catalogue.LookupTable("", copiedTable)

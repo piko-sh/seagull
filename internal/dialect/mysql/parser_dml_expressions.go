@@ -168,16 +168,15 @@ func (p *parser) sortedWarnings() []ast.Warning {
 	return warnings
 }
 
-// warn records a warning about the SQL a token starts, once however often the token is
-// parsed.
+// warn stores one warning per token offset and replaces any earlier warning there.
 //
-// Takes at (token) which is the token the warning is about.
-// Takes message (string) which says how the engine reads it and how to write it instead.
+// Takes at (token) which locates the SQL that prompted the warning.
+// Takes message (string) which explains the engine behaviour and suggests a rewrite.
 func (p *parser) warn(at token, message string) {
 	if p.warnings == nil {
 		return
 	}
-	p.warnings[at.Start] = ast.Warning{Message: message, Span: ast.Span{Start: at.Start, End: at.End}}
+	p.warnings[at.Start] = ast.Warning{Message: message, Span: ast.Span{Start: at.Start, End: at.End}, NullTestParameter: 0}
 }
 
 // parseXorExpression parses left-associative XOR chains, which bind tighter than OR and
@@ -418,7 +417,7 @@ func (p *parser) parseJSONExpression() ast.Expression {
 		return &ast.BinaryOpExpression{Operator: operator, Left: left, Right: p.parseAddExpression(), MayBeNull: false}
 	}
 	p.Advance()
-	return &ast.BinaryOpExpression{Operator: operator, Left: left, Right: &ast.LiteralExpression{TypeName: typeNameText}, MayBeNull: false}
+	return &ast.BinaryOpExpression{Operator: operator, Left: left, Right: &ast.LiteralExpression{TypeName: typeNameText, Untyped: false}, MayBeNull: false}
 }
 
 // parseAddExpression parses additive `+` and `-` chains.
@@ -552,13 +551,13 @@ func (p *parser) parsePrimaryExpression() ast.Expression {
 		for p.Current().Kind == tokenString {
 			p.Advance()
 		}
-		return &ast.LiteralExpression{TypeName: typeNameText}
+		return &ast.LiteralExpression{TypeName: typeNameText, Untyped: false}
 	case tokenHexString:
 		p.Advance()
-		return &ast.LiteralExpression{TypeName: "varbinary"}
+		return &ast.LiteralExpression{TypeName: "varbinary", Untyped: false}
 	case tokenBitString:
 		p.Advance()
-		return &ast.LiteralExpression{TypeName: "bit"}
+		return &ast.LiteralExpression{TypeName: "bit", Untyped: false}
 	case tokenQuestionMark, tokenNamedParameter:
 		return p.parseParameterExpression()
 	case tokenLeftParen:
@@ -582,7 +581,7 @@ func (p *parser) parsePrimaryExpression() ast.Expression {
 // Returns ast.Expression which is the typed literal expression.
 func (p *parser) parseNumberLiteral(current token) ast.Expression {
 	p.Advance()
-	literal := &ast.LiteralExpression{TypeName: numberLiteralType(current.Value)}
+	literal := &ast.LiteralExpression{TypeName: numberLiteralType(current.Value), Untyped: false}
 	p.rememberIntegerLiteral(literal, current.Value)
 	return literal
 }
@@ -739,7 +738,7 @@ func (p *parser) parsePrefixedStringLiteral() ast.Expression {
 	}
 	p.Advance()
 	p.Advance()
-	return &ast.LiteralExpression{TypeName: typeName}
+	return &ast.LiteralExpression{TypeName: typeName, Untyped: false}
 }
 
 // identifierExpressionHandler returns the parser for a special keyword.
@@ -810,7 +809,7 @@ func (p *parser) parseSequenceValueExpression() ast.Expression {
 	return &ast.FunctionCallExpression{
 		FunctionName:     functionName,
 		Schema:           "",
-		Arguments:        []ast.Expression{&ast.LiteralExpression{TypeName: typeNameText}},
+		Arguments:        []ast.Expression{&ast.LiteralExpression{TypeName: typeNameText, Untyped: false}},
 		FilterExpression: nil,
 		Span:             ast.Span{},
 	}
@@ -848,7 +847,7 @@ func (p *parser) parseMatchAgainstExpression() ast.Expression {
 		return &ast.UnknownExpression{}
 	}
 	p.Advance()
-	return &ast.LiteralExpression{TypeName: "double"}
+	return &ast.LiteralExpression{TypeName: "double", Untyped: false}
 }
 
 // parseNullLiteral consumes a NULL token.
@@ -864,7 +863,7 @@ func (p *parser) parseNullLiteral() ast.Expression {
 // Returns ast.Expression which is the typed literal expression.
 func (p *parser) parseBooleanLiteral() ast.Expression {
 	value := p.Advance().Keyword(tokenIdentifier) == "TRUE"
-	literal := &ast.LiteralExpression{TypeName: "tinyint"}
+	literal := &ast.LiteralExpression{TypeName: "tinyint", Untyped: false}
 	if p.constantNumbers != nil {
 		p.constantNumbers[literal] = constantBoolean(value)
 	}

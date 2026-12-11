@@ -243,6 +243,9 @@ type Table struct {
 
 	// IsWithoutRowID indicates the table was created with WITHOUT ROWID.
 	IsWithoutRowID bool
+
+	// IsExternal marks a table from an external schema that has no generated model.
+	IsExternal bool `json:",omitempty" analysis:"optional"`
 }
 
 // View represents a database view.
@@ -274,6 +277,9 @@ type View struct {
 
 	// Kind says whether the view is an ordinary view or a materialised one.
 	Kind ViewKind
+
+	// IsExternal marks a view declared by an external schema for analysis.
+	IsExternal bool `json:",omitempty" analysis:"optional"`
 }
 
 // ViewKind says what kind of view a View is.
@@ -346,6 +352,9 @@ type Enum struct {
 
 	// Origin records which migration introduced this enum.
 	Origin MigrationOrigin
+
+	// IsExternal marks an enum from an external schema that generation emits only on use.
+	IsExternal bool `json:",omitempty" analysis:"optional"`
 }
 
 // CompositeType represents a user-defined composite type.

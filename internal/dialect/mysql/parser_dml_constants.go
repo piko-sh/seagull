@@ -77,7 +77,7 @@ func (p *parser) parseNumericPrefix() ast.Expression {
 	if !folds {
 		return result
 	}
-	folded := &ast.LiteralExpression{TypeName: typeName}
+	folded := &ast.LiteralExpression{TypeName: typeName, Untyped: false}
 	p.constantNumbers[folded] = new(big.Int).Neg(value)
 	return folded
 }

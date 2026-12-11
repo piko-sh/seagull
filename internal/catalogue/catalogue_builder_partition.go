@@ -70,6 +70,7 @@ func (b *catalogueBuilder) applyCreatePartition(mutation *tableCreation) error {
 		IsVirtual:         false,
 		ColumnsReason:     parent.ColumnsReason,
 		IsWithoutRowID:    false,
+		IsExternal:        b.external,
 	}
 	schema.Tables[b.key(mutation.Table.Name)] = partition
 	b.recordPartition(partition, parent)

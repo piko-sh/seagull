@@ -85,9 +85,9 @@ func readUnitArgument(name string, arguments []ast.Expression) []ast.Expression 
 	switch {
 	case !isUnit:
 	case unitArgumentAdders[strings.ToLower(name)]:
-		arguments[0] = &ast.LiteralExpression{TypeName: intervalTypePrefix + unit}
+		arguments[0] = &ast.LiteralExpression{TypeName: intervalTypePrefix + unit, Untyped: false}
 	default:
-		arguments[0] = &ast.LiteralExpression{TypeName: engineNameString}
+		arguments[0] = &ast.LiteralExpression{TypeName: engineNameString, Untyped: false}
 	}
 	return arguments
 }

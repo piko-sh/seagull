@@ -146,3 +146,35 @@ func TestACommentLineMovesTheMarksTheGeneratedCodeEditsAt(t *testing.T) {
 	require.Equal(t, plain.Rendered.Marks.Lists[0].Range.Start+len(line), labelled.Rendered.Marks.Lists[0].Range.Start)
 	require.Equal(t, "($2)", labelled.Rendered.SQL[labelled.Rendered.Marks.Lists[0].Range.Start:labelled.Rendered.Marks.Lists[0].Range.End])
 }
+
+func TestACommentLineMovesTheSliceNullTestMarks(t *testing.T) {
+	t.Parallel()
+
+	nullTested := func(name string) *sqlmodel.AnalysedQuery {
+		query := lookupQuery()
+		query.Name = name
+		query.Template.Segments = append([]sqlmodel.SQLSegment{
+			textSegment("SELECT id FROM users WHERE "),
+			{Kind: sqlmodel.SegmentListNullTest, Parameter: 0},
+			textSegment(" OR id "),
+		}, query.Template.Segments[1:]...)
+		return query
+	}
+	first, second := nullTested("FindUsers"), nullTested("ListUsers")
+	info := renderingInfo(dollarForm, dollarForm)
+	info.Comments.LinePrefix = "--"
+	emission := renderingEmission(info, emitkit.ListExpand, Capabilities{}, first, second)
+	emission.Request.Style.QueryNames = emit.QueryNames{Enabled: true, File: "query_names.go", Function: "QueryName"}
+	emission = mustPlan(emission.Request, emission.Driver)
+
+	plain, err := emission.Query(first, goast.NewImportTracker())
+	require.NoError(t, err)
+	labelled, err := emission.Query(second, goast.NewImportTracker())
+	require.NoError(t, err)
+
+	line := "-- ListUsers\n"
+	require.Len(t, labelled.Rendered.Marks.ListNulls, 1)
+	mark := labelled.Rendered.Marks.ListNulls[0]
+	require.Equal(t, plain.Rendered.Marks.ListNulls[0].Range.Start+len(line), mark.Range.Start)
+	require.Equal(t, emitkit.FalsePredicate, labelled.Rendered.SQL[mark.Range.Start:mark.Range.End])
+}

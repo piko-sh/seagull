@@ -68,11 +68,11 @@ func (a *QueryAnalyser) applyRowType(
 	return nil
 }
 
-// modelTable finds the table whose model stands for the one a model: keyword names,
-// optionally schema-qualified. That is the table itself or, for a partition, the table it
-// partitions.
+// modelTable finds the model's table from a name that can include a schema.
 //
-// Takes written (string) which is the table as the keyword writes it.
+// Partitions use their parent table's model. External tables have no model.
+//
+// Takes written (string) which is the table name supplied by the model keyword.
 //
 // Returns *sqlmodel.Table which is the table, or nil when there is none.
 // Returns string which describes why there is none, or is empty.
@@ -88,6 +88,8 @@ func (a *QueryAnalyser) modelTable(written string) (*sqlmodel.Table, string) {
 		table = a.catalogue.LookupTable(table.PartitionOf.Schema, table.PartitionOf.Name)
 	}
 	switch {
+	case table != nil && table.IsExternal:
+		return nil, fmt.Sprintf("model: %s is an external schema table, which has no generated model; name a shared row type with row:", written)
 	case table != nil:
 		return table, ""
 	case a.catalogue.LookupView(schema, name) != nil:

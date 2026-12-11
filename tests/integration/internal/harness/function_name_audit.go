@@ -165,13 +165,13 @@ func readSpecNames(path string) ([]string, map[string]bool, error) {
 	return names, versioned, nil
 }
 
-// seagullUnknownFunctions vets one query calling each name and reads which names Seagull
-// does not know, such as those a dialect built on another one's spec leaves out.
+// seagullUnknownFunctions finds the names Seagull reports as unknown functions.
 //
+// Takes t (*testing.T) which reports analysis errors.
 // Takes suite (FuzzSuite) which supplies the dialect.
-// Takes names ([]string) which are the names.
+// Takes names ([]string) which lists the function names to check.
 //
-// Returns map[string]bool which holds the lower-cased names Seagull reports as unknown.
+// Returns map[string]bool which holds the unknown names in lowercase.
 func seagullUnknownFunctions(t *testing.T, suite FuzzSuite, names []string) map[string]bool {
 	t.Helper()
 	var queries strings.Builder
@@ -184,7 +184,14 @@ func seagullUnknownFunctions(t *testing.T, suite FuzzSuite, names []string) map[
 	}
 	generator, err := seagull.New(suite.Dialect(), seagull.WithSkipFailingQueries())
 	require.NoError(t, err)
-	report, err := generator.Analyser().Analyse(t.Context(), seagull.AnalysisInput{Queries: files, Migrations: files, MigrationDir: "migrations", QueryDir: "queries"})
+	report, err := generator.Analyser().Analyse(t.Context(), seagull.AnalysisInput{
+		Queries:           files,
+		Migrations:        files,
+		ExternalSchemas:   nil,
+		MigrationDir:      "migrations",
+		QueryDir:          "queries",
+		ExternalSchemaDir: "",
+	})
 	require.NoError(t, err)
 	unknown := make(map[string]bool)
 	for _, diagnostic := range report.Diagnostics {

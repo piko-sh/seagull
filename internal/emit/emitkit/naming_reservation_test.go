@@ -77,7 +77,7 @@ func TestDefaultReservationNamesHelpersAfterTheStyle(t *testing.T) {
 	reservation := emitkit.DefaultReservation(&dialect.Facts{}, &emit.Style{HelperPrefix: "acme", ErrorPrefix: "acme"})
 
 	for _, declaration := range []string{
-		"Queries", "New", "NewWithReplica", "DBTX", "dbtxWrapper", "Prepare", "PreparedDBTX", "preparedTx",
+		"Queries", "New", "NewWithReplica", "DBTX", "dbtxWrapper", "Prepare", "PrepareLazy", "PreparedDBTX", "preparedTx",
 		"OrderDirection", "OrderAsc", "OrderDesc", "queryNameMap",
 		"acmeMaxBindVariables", "acmeSplice", "acmeList", "acmeScanInto", "acmeJSONScanner",
 		"acmeClickHouseValue", "acmeDriverComposite", "acmeNewPredicate",

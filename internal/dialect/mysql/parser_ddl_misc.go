@@ -215,26 +215,18 @@ func (p *parser) parseCreateView(release dialect.ServerVersion) (*ast.SchemaChan
 	return mutation, nil
 }
 
-// analyseViewBody analyses the query of a CREATE VIEW, or of CREATE TABLE ... AS, which
-// runs from the current token to the end of the statement, and consumes it.
+// analyseViewBody analyses the query of CREATE VIEW or CREATE TABLE AS.
 //
-// A trailing WITH [CASCADED | LOCAL] CHECK OPTION and a closing semicolon are excluded
-// from the view's query. The query must consume all tokens before them.
+// The query must end before any trailing CHECK OPTION or semicolon. When nesting exceeds
+// the parse depth limit, the statement can still declare its named columns. ApplyDDL
+// reports analysis panics and interrupted walks as statement failures.
 //
-// A malformed query fails the statement with its syntax error. A query Seagull cannot
-// analyse, one nested past the parse depth, gives no analysis and is reported as an
-// unanalysed part, so the object still exists with the columns its declaration names. A
-// panic in the inner analyser, or an interrupt of its walk, is left to ApplyDDL, which
-// fails the statement with it.
+// Takes columnNames ([]string) which holds any explicitly declared column names.
+// Takes object (string) which names the object in diagnostics.
 //
-// Takes columnNames ([]string) which are any explicitly declared column names.
-// Takes object (string) which names the object the query defines, such as "view v", for
-// the unanalysed part's message.
-//
-// Returns *ast.RawQueryAnalysis which is the analysed query, or nil when it is not
-// analysed.
-// Returns []ast.Warning which holds the unanalysed part when the query is not analysed.
-// Returns error when the query is missing or malformed.
+// Returns *ast.RawQueryAnalysis which describes the query and is nil when analysis fails.
+// Returns []ast.Warning which explains a skipped analysis and is nil otherwise.
+// Returns error which reports a missing or malformed query or a column count mismatch.
 func (p *parser) analyseViewBody(columnNames []string, object string) (*ast.RawQueryAnalysis, []ast.Warning, error) {
 	end := len(p.Tokens)
 	for end > p.Position && p.Tokens[end-1].Kind == tokenSemicolon {
@@ -246,7 +238,7 @@ func (p *parser) analyseViewBody(columnNames []string, object string) (*ast.RawQ
 	}
 	p.Position = len(p.Tokens)
 	unanalysed := func(message string) []ast.Warning {
-		return []ast.Warning{{Message: message, Span: dialectkit.TokenRangeSpan(bodyTokens, 0, len(bodyTokens))}}
+		return []ast.Warning{{Message: message, Span: dialectkit.TokenRangeSpan(bodyTokens, 0, len(bodyTokens)), NullTestParameter: 0}}
 	}
 
 	if !startsQuery(bodyTokens[0]) && classifyParenthesisedStatement(bodyTokens) != statementKindSelect {

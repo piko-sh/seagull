@@ -197,7 +197,7 @@ func (current *subject) generateCorpusCase(ctx context.Context, cases fs.FS, spe
 		migrations = ""
 	}
 	return generator.Generate(ctx, app.Input{
-		AnalysisInput: app.AnalysisInput{Migrations: cases, Queries: nil, MigrationDir: migrations, QueryDir: queryDirectory},
+		AnalysisInput: app.AnalysisInput{Migrations: cases, Queries: nil, MigrationDir: migrations, QueryDir: queryDirectory, ExternalSchemas: nil, ExternalSchemaDir: ""},
 		Package:       generatedPackage,
 		PackagePath:   "",
 	})

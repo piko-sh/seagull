@@ -38,7 +38,7 @@ func checkAnalysisMatchesGeneration(ctx context.Context, _ checkEnvironment, fix
 		"migrations/001_items.up.sql": {Data: []byte(fixture.BaseMigration)},
 		"queries/items.sql":           {Data: []byte("-- sgl.query(Items, many)\nSELECT id FROM items;\n-- sgl.query(Broken, many)\nSELECT missing_column FROM items;\n")},
 	}
-	input := app.AnalysisInput{Migrations: source, Queries: nil, MigrationDir: "migrations", QueryDir: "queries"}
+	input := app.AnalysisInput{Migrations: source, Queries: nil, MigrationDir: "migrations", QueryDir: "queries", ExternalSchemas: nil, ExternalSchemaDir: ""}
 	analyser, err := app.NewAnalyser(fixture.NewDialect())
 	if err != nil {
 		return knownfailure.Failed("building analyser: %v", err)

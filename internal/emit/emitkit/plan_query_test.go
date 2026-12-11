@@ -300,7 +300,7 @@ func TestQueryPlanShapesTheMethodByCommand(t *testing.T) {
 		{name: "a batch with no parameters", command: sqlmodel.QueryCommandBatch, params: "DoParams", parameterFields: []string{}, row: ""},
 		{name: "a copyfrom with no parameters", command: sqlmodel.QueryCommandCopyFrom, params: "DoParams", parameterFields: []string{}, row: ""},
 		{name: "a batch of one parameter", command: sqlmodel.QueryCommandBatch, parameters: []sqlmodel.QueryParameter{parameterNamed("id")}, params: "DoParams", parameterFields: []string{"ID"}, row: ""},
-		{name: "a batch returning columns", command: sqlmodel.QueryCommandBatch, parameters: []sqlmodel.QueryParameter{parameterNamed("id")}, columns: []sqlmodel.OutputColumn{columnNamed("id")}, params: "DoParams", parameterFields: []string{"ID"}, row: "DoRow"},
+		{name: "a batch returning columns", command: sqlmodel.QueryCommandBatch, parameters: []sqlmodel.QueryParameter{parameterNamed("id")}, columns: []sqlmodel.OutputColumn{columnNamed("id")}, params: "DoParams", parameterFields: []string{"ID"}, row: ""},
 		{name: "a copyfrom", command: sqlmodel.QueryCommandCopyFrom, parameters: []sqlmodel.QueryParameter{parameterNamed("id")}, params: "DoParams", parameterFields: []string{"ID"}, row: ""},
 		{name: "an optional parameter", command: sqlmodel.QueryCommandMany, parameters: []sqlmodel.QueryParameter{optional}, dynamic: true, params: "DoParams", parameterFields: []string{"Status"}, row: "DoRow"},
 		{name: "a stream with no columns", command: sqlmodel.QueryCommandStream, params: "", parameterFields: nil, row: "DoRow"},

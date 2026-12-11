@@ -38,7 +38,7 @@ type commandOutputPass struct {
 	dialect *dialectFacts
 }
 
-// Analyse checks command and output column consistency.
+// Analyse checks whether the query command accepts the statement's output.
 //
 // Takes subject (*DiagnosticContext) which holds the query and analysis state.
 //
@@ -48,11 +48,18 @@ func (p *commandOutputPass) Analyse(_ context.Context, subject *DiagnosticContex
 
 	switch subject.Query.Command {
 	case sqlmodel.QueryCommandOne, sqlmodel.QueryCommandMany, sqlmodel.QueryCommandStream:
-		if len(subject.Query.OutputColumns) == 0 {
+		switch {
+		case len(subject.Query.OutputColumns) == 0:
 			diagnostics = append(diagnostics, diagbuild.Block(subject.Filename, subject.Query.Line, diag.CodeCommandOutputMismatch,
 				diag.SeverityWarning, fmt.Sprintf(
 					"query %q uses command %q but produces no output columns",
 					subject.Query.Name, subject.Query.Command,
+				)))
+		case returnsOnlyVoid(subject, p.dialect):
+			diagnostics = append(diagnostics, diagbuild.Block(subject.Filename, subject.Query.Line, diag.CodeCommandOutputMismatch,
+				diag.SeverityWarning, fmt.Sprintf(
+					"query %q uses command %q but produces only %s columns, which carry no value; use command \"exec\" or \"batch\"",
+					subject.Query.Name, subject.Query.Command, p.dialect.void.EngineName,
 				)))
 		}
 
@@ -107,16 +114,15 @@ func discardedRowsDiagnostic(subject *DiagnosticContext, facts *dialectFacts) *d
 		)))
 }
 
-// returnsOnlyVoid reports whether every output column of a query is of the dialect's void
-// type, as SELECT pg_advisory_xact_lock($1) is, because the statement returns nothing to
-// read, so an exec command fits it.
+// returnsOnlyVoid identifies outputs that an exec command can ignore because all columns
+// have the dialect's void type.
 //
 // Takes subject (*DiagnosticContext) which holds the query.
 // Takes facts (*dialectFacts) which gives the dialect's void type, or nil.
 //
-// Returns bool which is true when the dialect has a void type and every column is of it.
+// Returns bool which is true when at least one column exists and all columns are void.
 func returnsOnlyVoid(subject *DiagnosticContext, facts *dialectFacts) bool {
-	if facts == nil {
+	if facts == nil || len(subject.Query.OutputColumns) == 0 {
 		return false
 	}
 	void := facts.void

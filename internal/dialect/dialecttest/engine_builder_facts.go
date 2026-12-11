@@ -93,7 +93,7 @@ func builderTemplates(t *testing.T, fixture *EngineFixture) []*sqlmodel.Analysed
 		t.Fatalf("creating the generator: %v", err)
 	}
 	report, err := generator.Preflight(t.Context(), app.Input{
-		AnalysisInput: app.AnalysisInput{Migrations: files, Queries: nil, MigrationDir: "migrations", QueryDir: "queries"},
+		AnalysisInput: app.AnalysisInput{Migrations: files, Queries: nil, MigrationDir: "migrations", QueryDir: "queries", ExternalSchemas: nil, ExternalSchemaDir: ""},
 		Package:       templatePackage,
 		PackagePath:   "",
 	})

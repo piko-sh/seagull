@@ -96,6 +96,10 @@ const (
 	// chooses expanded placeholders or the dialect's array form.
 	SegmentList = sqlmodel.SegmentList
 
+	// SegmentListNullTest represents an IS NULL or IS NOT NULL test on a slice parameter.
+	// The test distinguishes a nil slice from a non-nil slice with no elements.
+	SegmentListNullTest = sqlmodel.SegmentListNullTest
+
 	// SegmentColumn represents a top-level output item and its expression.
 	//
 	// Renderers can wrap the expression while preserving its output alias.

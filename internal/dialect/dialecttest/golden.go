@@ -316,10 +316,12 @@ func runGoldenCase(
 
 	result, err := generator.Generate(ctx, app.Input{
 		AnalysisInput: app.AnalysisInput{
-			Migrations:   os.DirFS(caseDirectory),
-			Queries:      nil,
-			MigrationDir: "migrations",
-			QueryDir:     "queries",
+			Migrations:        os.DirFS(caseDirectory),
+			Queries:           nil,
+			MigrationDir:      "migrations",
+			QueryDir:          "queries",
+			ExternalSchemas:   nil,
+			ExternalSchemaDir: "",
 		},
 		Package:     goldenPackage,
 		PackagePath: "",

@@ -42,6 +42,7 @@ func TestSQLSegmentKindString(t *testing.T) {
 		sqlmodel.SegmentText,
 		sqlmodel.SegmentParameter,
 		sqlmodel.SegmentList,
+		sqlmodel.SegmentListNullTest,
 		sqlmodel.SegmentColumn,
 		sqlmodel.SegmentStar,
 		sqlmodel.SegmentFilter,
@@ -54,6 +55,6 @@ func TestSQLSegmentKindString(t *testing.T) {
 		names = append(names, kind.String())
 	}
 
-	require.Equal(t, "text parameter list column star filter order-by pagination values-row", strings.Join(names, " "))
+	require.Equal(t, "text parameter list list-null-test column star filter order-by pagination values-row", strings.Join(names, " "))
 	require.Equal(t, "SQLSegmentKind(200)", sqlmodel.SQLSegmentKind(200).String())
 }

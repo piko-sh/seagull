@@ -150,41 +150,45 @@ func (l *loader) read(name string) (content string, found bool, err error) {
 	return l.files[name], true, nil
 }
 
-// readSchema reads a declared schema file or the SQL files directly inside its directory.
+// readSchemaPath reads a declared or external SQL file or the SQL files directly inside
+// its directory.
 //
-// Takes database (*config.Database) which holds the configured schema path.
+// Takes database (*config.Database) which names the database in path errors.
+// Takes key (string) which names the configuration key in error messages.
+// Takes configured (string) which is the configured file or directory path.
 //
-// Returns error when the path escapes the project, cannot be read or exceeds the limits.
-func (l *loader) readSchema(database *config.Database) error {
-	name, err := projectPath(database, "schema_path", database.SchemaPath, "a file or directory")
+// Returns error when the path is outside the project, has the wrong file type, cannot be
+// read or exceeds the limits.
+func (l *loader) readSchemaPath(database *config.Database, key, configured string) error {
+	name, err := projectPath(database, key, configured, "a file or directory")
 	if err != nil {
 		return err
 	}
 	info, err := fs.Stat(l.filesystem, name)
 	if err != nil {
-		return fmt.Errorf("reading schema_path %q: %w", name, err)
+		return fmt.Errorf("reading %s %q: %w", key, name, err)
 	}
 	if info.IsDir() {
 		return l.readSQLFiles(name)
 	}
 	if !info.Mode().IsRegular() || !strings.HasSuffix(name, sqlExtension) {
-		return fmt.Errorf("schema_path %q must name a regular .sql file or a directory", name)
+		return fmt.Errorf("%s %q must name a regular .sql file or a directory", key, name)
 	}
 	_, _, err = l.read(name)
 	return err
 }
 
-// LoadRequest builds a request from a project directory, taking its configuration file,
-// if it has one, and the first database's schema and query files.
+// LoadRequest reads the first database's SQL inputs and any project configuration.
 //
-// Other files, such as seeds and generated code, are left out, as is anything that is not
-// a regular file. Each file is read only as far as the playground's limits allow.
+// The request includes only regular files within the playground's limits. The declared
+// schema takes the place of migrations when configured. External schemas are included
+// alongside either source.
 //
-// Takes filesystem (fs.FS) which is rooted at the project, such as os.DirFS(dir).
+// Takes filesystem (fs.FS) which is rooted at the project.
 //
 // Returns Request which holds the files, with no overrides.
-// Returns error when the configuration cannot be parsed, a file or directory cannot be
-// read, or the project holds more than a request may.
+// Returns error when configuration is invalid, a SQL input cannot be read or the request
+// exceeds a playground limit.
 func LoadRequest(filesystem fs.FS) (Request, error) {
 	reader := &loader{filesystem: filesystem, files: map[string]string{}, total: 0}
 	database, err := reader.database()
@@ -192,12 +196,17 @@ func LoadRequest(filesystem fs.FS) (Request, error) {
 		return Request{}, err
 	}
 	if database.SchemaPath != "" {
-		err = reader.readSchema(database)
+		err = reader.readSchemaPath(database, "schema_path", database.SchemaPath)
 	} else {
 		err = reader.readSQLFiles(path.Clean(database.Migrations))
 	}
 	if err != nil {
 		return Request{}, err
+	}
+	if database.ExternalSchemas != "" {
+		if err := reader.readSchemaPath(database, "external_schemas", database.ExternalSchemas); err != nil {
+			return Request{}, err
+		}
 	}
 	if err := reader.readSQLFiles(path.Clean(database.Queries)); err != nil {
 		return Request{}, err

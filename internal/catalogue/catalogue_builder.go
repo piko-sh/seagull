@@ -38,9 +38,7 @@ import (
 	"seagull.sh/seagull/internal/sqlmodel"
 )
 
-// catalogueBuilder constructs a Catalogue by replaying DDL mutations from migration
-// files. Each migration file is parsed by the dialect and the resulting mutations are
-// applied sequentially to build up the schema state.
+// catalogueBuilder builds or updates a catalogue by replaying DDL in source order.
 type catalogueBuilder struct {
 	// arrayAliases maps exceptional array names to their elements in each schema.
 	arrayAliases map[*sqlmodel.Schema]map[string]arrayOwner
@@ -152,6 +150,12 @@ type catalogueBuilder struct {
 	// DDL that is not a migration has none.
 	withoutOrigins bool
 
+	// external marks tables, views and enums created during analysis-only DDL replay.
+	external bool
+
+	// adopting lets external DDL mark matching live objects as external.
+	adopting bool
+
 	// hasRecordUsers avoids scanning stored types on relation changes until a row type has
 	// been used.
 	hasRecordUsers bool
@@ -206,8 +210,7 @@ var (
 	}
 )
 
-// newReplayBuilder creates a new catalogue builder with an empty catalogue. The default
-// schema is set based on the engine dialect.
+// newReplayBuilder starts a catalogue with the dialect's default schema when configured.
 //
 // Takes bound (*dialect.AnalysisDialect) which supplies metadata and interprets DDL.
 // Takes prefixes (namespace.Set) which names the directive prefixes recognised in
@@ -215,7 +218,6 @@ var (
 //
 // Returns *catalogueBuilder which is ready to apply migration mutations.
 func newReplayBuilder(bound *dialect.AnalysisDialect, prefixes namespace.Set) *catalogueBuilder {
-	engine := bound.Dialect
 	info := bound.Info()
 	searchPath := make([]string, 0, len(info.SchemaSearchPath))
 	for _, entry := range info.SchemaSearchPath {
@@ -240,10 +242,29 @@ func newReplayBuilder(bound *dialect.AnalysisDialect, prefixes namespace.Set) *c
 		catalogue.Schemas[catalogue.Key(defaultSchema)] = newEmptySchema(defaultSchema)
 	}
 
+	return newReplayBuilderForCatalogue(bound, prefixes, catalogue, &info)
+}
+
+// newReplayBuilderForCatalogue creates a builder that replays DDL into an existing
+// catalogue in place.
+//
+// Takes bound (*dialect.AnalysisDialect) which supplies metadata and interprets DDL.
+// Takes prefixes (namespace.Set) which names the directive prefixes recognised in
+// migration comments.
+// Takes catalogue (*sqlmodel.Catalogue) which receives subsequent mutations.
+// Takes info (*dialect.Info) which holds the dialect metadata.
+//
+// Returns *catalogueBuilder which is ready to apply DDL mutations.
+func newReplayBuilderForCatalogue(
+	bound *dialect.AnalysisDialect,
+	prefixes namespace.Set,
+	catalogue *sqlmodel.Catalogue,
+	info *dialect.Info,
+) *catalogueBuilder {
 	return &catalogueBuilder{
 		hasRecordUsers:          false,
 		arrayAliases:            nil,
-		engine:                  engine,
+		engine:                  bound.Dialect,
 		bound:                   bound,
 		catalogue:               catalogue,
 		calledFunctions:         make(map[*sqlmodel.Function][]string),
@@ -256,7 +277,7 @@ func newReplayBuilder(bound *dialect.AnalysisDialect, prefixes namespace.Set) *c
 		inheritances:            nil,
 		localColumns:            make(map[*sqlmodel.Table]map[string]struct{}),
 		statement:               statementSite{filename: "", line: 0},
-		searchPaths:             newSearchPaths(searchPath),
+		searchPaths:             newSearchPaths(catalogue.SearchPath),
 		followingViews:          followingViewIndex{},
 		brokenViews:             nil,
 		viewReads:               nil,
@@ -266,11 +287,13 @@ func newReplayBuilder(bound *dialect.AnalysisDialect, prefixes namespace.Set) *c
 		tableParts:              nil,
 		extensionFunctions:      nil,
 		viewCalls:               nil,
-		rules:                   schemaRules(&info),
+		rules:                   schemaRules(info),
 		withoutOrigins:          false,
+		external:                false,
+		adopting:                false,
 		domainComments:          domainCommentScope{},
 		procedureInputs:         nil,
-		info:                    info,
+		info:                    *info,
 	}
 }
 
@@ -287,12 +310,10 @@ func schemaRules(info *dialect.Info) dialect.SchemaRules {
 	return info.SchemaRules
 }
 
-// ApplyMigration parses and applies all DDL statements from a single migration file to
-// the catalogue.
+// ApplyMigration parses and applies a SQL file to the catalogue.
 //
-// A panic in the dialect while parsing the migration or applying one of its statements is
-// recovered and reported as a Q070 error, on the statement's line when it happened while
-// applying one.
+// A dialect panic while parsing or applying a statement produces Q070. A panic while
+// applying a statement is reported on that statement's line.
 //
 // Takes filename (string) which identifies the migration file for diagnostic messages.
 // Takes content ([]byte) which holds the raw SQL content of the migration.
@@ -343,9 +364,11 @@ func (b *catalogueBuilder) ApplyMigration(
 	diagnostics = append(diagnostics, b.applyMigrationColumnOverrides(columnDirectives, filename)...)
 	diagnostics = append(diagnostics, parsed.problems...)
 	diagnostics = append(diagnostics, migrationConsistencyWarnings(directives, filename, b.lexicon.LinePrefix, b.prefixes)...)
-	control := transactionControlErrors(parsed, source)
-	diagnostics = append(diagnostics, b.transactionWarnings(ctx, parsed, source)...)
-	diagnostics = append(diagnostics, control...)
+	if !b.external {
+		control := transactionControlErrors(parsed, source)
+		diagnostics = append(diagnostics, b.transactionWarnings(ctx, parsed, source)...)
+		diagnostics = append(diagnostics, control...)
+	}
 
 	return diagnostics, nil
 }

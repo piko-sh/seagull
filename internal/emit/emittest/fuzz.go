@@ -188,7 +188,7 @@ func fuzzEmission(ctx context.Context, t *testing.T, factory func(*dialect.Facts
 		queryFile:                    &fstest.MapFile{Data: []byte(query)},
 	}
 	result, err := generator.GenerateDetailed(ctx, app.Input{
-		AnalysisInput: app.AnalysisInput{Queries: nil, Migrations: files, MigrationDir: "migrations", QueryDir: "queries"},
+		AnalysisInput: app.AnalysisInput{Queries: nil, Migrations: files, MigrationDir: "migrations", QueryDir: "queries", ExternalSchemas: nil, ExternalSchemaDir: ""},
 		Package:       "generated",
 		PackagePath:   "",
 	})

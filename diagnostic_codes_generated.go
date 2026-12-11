@@ -115,11 +115,10 @@ const (
 	// cardinality rather than the inner-table cardinality.
 	CodeCountSemanticsWrapped = diag.CodeCountSemanticsWrapped
 
-	// CodeCountRewriteUnavailable is a warning.
+	// CodeCountRewriteUnavailable warns that a runtime query cannot generate a Count
+	// method.
 	//
-	// A dynamic: runtime query could not be rewritten into a COUNT query (the shared rewriter
-	// did not recognise a top-level SELECT), so the generated builder has no .Count(ctx)
-	// support. The query still generates, and only the count terminal is unavailable.
+	// The query still generates when its top-level SELECT cannot be rewritten for COUNT.
 	CodeCountRewriteUnavailable = diag.CodeCountRewriteUnavailable
 
 	// CodeUnknownDirective indicates a sgl.X(...) directive whose name is not in the
@@ -155,10 +154,9 @@ const (
 	// returns to zero before the directive header terminates.
 	CodeUnclosedDirective = diag.CodeUnclosedDirective
 
-	// CodeParameterBindingSyntax indicates a malformed parameter-binding line, where the
-	// anchor / "as" keyword / "sgl." prefix / role token did not appear in the expected
-	// position. The diagnostic may carry a Suggestion when the offending token is a near-miss
-	// typo of the expected keyword ("as" / "sgl").
+	// CodeParameterBindingSyntax reports a malformed parameter binding.
+	//
+	// The diagnostic can suggest a correction for a misspelled "as" or "sgl" keyword.
 	CodeParameterBindingSyntax = diag.CodeParameterBindingSyntax
 
 	// CodeInvalidListLiteral indicates a bracketed list value where the closing token was
@@ -232,9 +230,8 @@ const (
 	// atomically.
 	CodeMigrationMixedTransaction = diag.CodeMigrationMixedTransaction
 
-	// CodeDirectiveWrongContext indicates a directive was used in the wrong kind of file,
-	// such as a sgl.migration directive in a query file, or a sgl.query header in a migration
-	// file. The directive is ignored, and the warning points the author at the correct one.
+	// CodeDirectiveWrongContext warns that Seagull ignored a directive because it belongs
+	// in a different kind of SQL file.
 	CodeDirectiveWrongContext = diag.CodeDirectiveWrongContext
 
 	// CodeFunctionDataAccessUndeclared indicates an engine function resolver returned a
@@ -246,14 +243,11 @@ const (
 	// would be misrouted to a read replica, so the gap is surfaced rather than hidden.
 	CodeFunctionDataAccessUndeclared = diag.CodeFunctionDataAccessUndeclared
 
-	// CodeConflictDoNothingReturning indicates a command:one query pairs ON CONFLICT DO
-	// NOTHING with a RETURNING clause.
+	// CodeConflictDoNothingReturning warns that ON CONFLICT DO NOTHING can leave a
+	// command:one query with no row to return.
 	//
-	// When a conflict occurs the insert is skipped and RETURNING yields no row, so the
-	// generated QueryRow scan returns the driver no-rows sentinel (sql.ErrNoRows, or
-	// pgx.ErrNoRows for native pgx) on the conflict path. The query is valid, and the warning
-	// steers the author towards optional: true (which returns (row, false, nil)),
-	// command:exec / execrows, or explicit errors.Is handling.
+	// On conflict, Scan returns sql.ErrNoRows or pgx.ErrNoRows, depending on the driver.
+	// Set optional: true to receive (row, false, nil) on conflict.
 	CodeConflictDoNothingReturning = diag.CodeConflictDoNothingReturning
 
 	// CodeOptionalNonOneCommand indicates optional: true was set on a query where it does
@@ -282,11 +276,9 @@ const (
 	// requires the canonical prefix, so a codebase can converge on one spelling.
 	CodeAliasPrefix = diag.CodeAliasPrefix
 
-	// CodeForeignPrefix indicates a directive written with a foreign prefix, one that belongs
-	// to another tool and is not enabled for this run.
+	// CodeForeignPrefix warns that Seagull skipped a directive with a disabled prefix.
 	//
-	// The directive is not parsed, and the warning names the prefix and how to enable it or
-	// rewrite the file to the canonical prefix.
+	// The warning names the prefix and explains how to enable or replace it.
 	CodeForeignPrefix = diag.CodeForeignPrefix
 
 	// CodeReturningNotSupported indicates an INSERT, UPDATE or DELETE with a RETURNING
@@ -330,12 +322,10 @@ const (
 	// for, such as a command its driver has no way to run.
 	CodeEmitterUnsupported = diag.CodeEmitterUnsupported
 
-	// CodeBatchShape indicates a batch or copyfrom query whose statement the generated code
-	// cannot repeat for each row.
+	// CodeBatchShape reports a batch or copyfrom statement that cannot be generated.
 	//
-	// This happens when the statement is not an INSERT with exactly one VALUES row, has a
-	// parameter outside that row, or has a row item that is not a placeholder alone where the
-	// emitter needs one.
+	// The statement needs an INSERT with one VALUES row and all parameters in that row.
+	// Some drivers also require each row item to be a placeholder on its own.
 	CodeBatchShape = diag.CodeBatchShape
 
 	// CodeUnmatchedTypeOverride indicates a type override for a SQL type that names no type
@@ -410,4 +400,12 @@ const (
 	// CodeIgnoredQueryFile indicates a subdirectory of the query directory holding .sql
 	// files, which generation does not read, as it reads the directory's own files only.
 	CodeIgnoredQueryFile = diag.CodeIgnoredQueryFile
+
+	// CodeExternalObjectChanged reports a migration that attempts to create, change or
+	// drop an object declared by an external schema.
+	CodeExternalObjectChanged = diag.CodeExternalObjectChanged
+
+	// CodeExternalDeclarationDrift warns that declared column names or enum values differ
+	// from the live schema.
+	CodeExternalDeclarationDrift = diag.CodeExternalDeclarationDrift
 )

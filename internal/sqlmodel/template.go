@@ -73,22 +73,29 @@ const (
 	// SegmentNativeJSON carries an optional output setting in Text. A driver reading a
 	// native JSON result writes it here, after any runtime edits and before any FORMAT.
 	SegmentNativeJSON
+
+	// SegmentListNullTest represents a slice parameter tested with IS NULL or IS NOT NULL.
+	//
+	// Generated code replaces the test with a constant predicate based on whether the slice
+	// is nil. Text preserves the original test and Negated records IS NOT NULL.
+	SegmentListNullTest
 )
 
 var (
 	// sqlSegmentKindNames names each SQLSegmentKind, indexed by the kind's value.
 	sqlSegmentKindNames = [...]string{
-		SegmentText:       "text",
-		SegmentParameter:  "parameter",
-		SegmentList:       "list",
-		SegmentColumn:     "column",
-		SegmentStar:       "star",
-		SegmentFilter:     "filter",
-		SegmentOrderBy:    "order-by",
-		SegmentPagination: "pagination",
-		SegmentValuesRow:  "values-row",
-		SegmentWrap:       "wrap",
-		SegmentNativeJSON: "native-json",
+		SegmentText:         "text",
+		SegmentParameter:    "parameter",
+		SegmentList:         "list",
+		SegmentColumn:       "column",
+		SegmentStar:         "star",
+		SegmentFilter:       "filter",
+		SegmentOrderBy:      "order-by",
+		SegmentPagination:   "pagination",
+		SegmentValuesRow:    "values-row",
+		SegmentWrap:         "wrap",
+		SegmentNativeJSON:   "native-json",
+		SegmentListNullTest: "list-null-test",
 	}
 )
 

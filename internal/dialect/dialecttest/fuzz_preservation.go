@@ -23,9 +23,7 @@ import (
 	"strings"
 
 	"seagull.sh/seagull/internal/dialect"
-	"seagull.sh/seagull/internal/directive/syntax"
 	"seagull.sh/seagull/internal/emit/emitkit"
-	"seagull.sh/seagull/internal/namespace"
 	"seagull.sh/seagull/internal/sqllex"
 	"seagull.sh/seagull/internal/sqlmodel"
 )
@@ -41,8 +39,7 @@ import (
 //
 // Returns []string which describes changed literals, comments or whitespace.
 func templatePreservationProblems(info *dialect.Info, query *sqlmodel.AnalysedQuery, rendered emitkit.Rendered) []string {
-	lexicon := syntax.Lexicon{LinePrefix: info.Comments.LinePrefix, Rules: info.Lexical}
-	source := syntax.StripDirectives(query.SQL, lexicon, namespace.Default())
+	source := keptSQL(info, query)
 	original, originalErr := sqllex.Tokens(info.Lexical, source)
 	output, outputErr := sqllex.Tokens(info.Lexical, rendered.SQL)
 	if originalErr != nil || outputErr != nil {

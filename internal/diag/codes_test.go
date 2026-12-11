@@ -106,68 +106,6 @@ func TestCodesAreSortedAndComplete(t *testing.T) {
 	}
 }
 
-func TestCodesReturnsACopy(t *testing.T) {
-	first := diag.Codes()
-	first[0].Title = "changed"
-	assert.NotEqual(t, "changed", diag.Codes()[0].Title)
-}
-
-func TestLookupCode(t *testing.T) {
-	testCases := []struct {
-		input string
-		want  string
-		found bool
-	}{
-		{input: "Q012", want: "Q012", found: true},
-		{input: "q012", want: "Q012", found: true},
-		{input: "Q12", want: "Q012", found: true},
-		{input: "12", want: "Q012", found: true},
-		{input: " q1 ", want: "Q001", found: true},
-		{input: "Q051", want: "Q051", found: true},
-		{input: "q52", want: "Q052", found: true},
-		{input: "Q019", found: false},
-		{input: "Q021", found: false},
-		{input: "Q025", found: false},
-		{input: "Q999", found: false},
-		{input: "", found: false},
-		{input: "Q", found: false},
-		{input: "QX12", found: false},
-		{input: "-1", found: false},
-		{input: "99999999999999999999999", found: false},
-	}
-	for _, testCase := range testCases {
-		t.Run(testCase.input, func(t *testing.T) {
-			entry, found := diag.LookupCode(testCase.input)
-			require.Equal(t, testCase.found, found)
-			assert.Equal(t, testCase.want, entry.Code)
-		})
-	}
-}
-
-func TestLookupCodeSeverities(t *testing.T) {
-	testCases := map[string]diag.ErrorSeverity{
-		diag.CodeUnknownColumn:           diag.SeverityWarning,
-		diag.CodeDuplicateQueryName:      diag.SeverityError,
-		diag.CodeMultipleStatements:      diag.SeverityError,
-		diag.CodeAliasPrefix:             diag.SeverityHint,
-		diag.CodeForeignPrefix:           diag.SeverityWarning,
-		diag.CodeOptionalNonOneCommand:   diag.SeverityError,
-		diag.CodeReturningNotSupported:   diag.SeverityError,
-		diag.CodeUnreferencedParameter:   diag.SeverityError,
-		diag.CodeDiagnosticLimit:         diag.SeverityWarning,
-		diag.CodeDuplicateObject:         diag.SeverityError,
-		diag.CodeUnknownObject:           diag.SeverityError,
-		diag.CodePartlyAnalysed:          diag.SeverityWarning,
-		diag.CodeRecoveredPanic:          diag.SeverityError,
-		diag.CodeViewDerivationUnsettled: diag.SeverityWarning,
-	}
-	for code, severity := range testCases {
-		entry, found := diag.LookupCode(code)
-		require.True(t, found, code)
-		assert.Equal(t, severity, entry.Severity, code)
-	}
-}
-
 func TestPackageSourcesWriteNoLiteralDashes(t *testing.T) {
 	t.Parallel()
 

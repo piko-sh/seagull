@@ -35,6 +35,15 @@ func sglList(mark sglListMark, first, count int) sglListExpansion {
 	return sglListExpansion{mark: mark, first: first, count: count}
 }
 
+//sgl:when listNull
+func sglListNull(start, end int, whenNull, whenPresent string, null bool) sglListExpansion {
+	replacement := whenPresent
+	if null {
+		replacement = whenNull
+	}
+	return sglListExpansion{mark: sglListMark{Empty: replacement, Operator: start, Start: start, End: end}}
+}
+
 func sglSplice(query string, lists ...sglListExpansion) string {
 	if len(lists) == 0 {
 		return query

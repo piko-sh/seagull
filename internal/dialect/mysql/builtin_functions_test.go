@@ -68,8 +68,8 @@ func TestBuiltinFunctionCatalogueKeepsEverySignatureOfTheRelease(t *testing.T) {
 		functions  int
 		signatures int
 	}{
-		{name: "MySQL 9.7 by default, without MD5, SHA and SHA1", version: "", functions: 253, signatures: 276},
-		{name: "MySQL 8.4 with them", version: "8.4", functions: 256, signatures: 279},
+		{name: "MySQL 9.7 by default, without MD5, SHA and SHA1", version: "", functions: 254, signatures: 277},
+		{name: "MySQL 8.4 with them", version: "8.4", functions: 257, signatures: 280},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {

@@ -89,7 +89,7 @@ func ReadSeedFiles(
 // cannot be read.
 func readSeedEntry(ctx context.Context, fileReader FileReader, directory string, entry os.DirEntry) (SeedFile, bool, error) {
 	name := entry.Name()
-	if entry.IsDir() || isSpecialFile(entry) || !strings.HasSuffix(name, sqlFileSuffix) {
+	if entry.IsDir() || IsSpecialFile(entry) || !strings.HasSuffix(name, sqlFileSuffix) {
 		return SeedFile{}, false, nil
 	}
 

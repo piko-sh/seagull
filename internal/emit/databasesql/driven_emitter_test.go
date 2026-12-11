@@ -791,7 +791,7 @@ func TestEmitPrepared(t *testing.T) {
 	assert.NotContains(t, source, "searchproducts")
 	assert.NotContains(t, source, "dynamicsearch")
 
-	assert.Contains(t, source, "func (prepared *PreparedDBTX) cachedStatement(")
+	assert.Contains(t, source, "func (prepared *PreparedDBTX) lookup(")
 	assert.Contains(t, source, "prepared.mu.RLock()")
 	assert.Contains(t, source, "prepared.mu.Lock()")
 	assert.Contains(t, source, "PrepareContext")
@@ -833,25 +833,28 @@ func TestEmitPreparedCachesOnlyStaticQueries(t *testing.T) {
 	_, parseError := parser.ParseFile(fileSet, "prepared.go", source, parser.AllErrors)
 	require.NoError(t, parseError, "generated code must be valid Go:\n%s", source)
 
-	assert.Contains(t, source, "func (prepared *PreparedDBTX) cachedStatement(query string) *sql.Stmt")
-	assert.Contains(t, source, "return prepared.stmts[query]")
+	assert.Contains(t, source, "func (prepared *PreparedDBTX) lookup(query string) (statement *sql.Stmt, name string, canPrepare bool)")
+	assert.Contains(t, source, "statement = prepared.stmts[query]")
 
-	cachedStart := strings.Index(source, "func (prepared *PreparedDBTX) cachedStatement(")
-	require.GreaterOrEqual(t, cachedStart, 0, "expected cachedStatement in generated source:\n%s", source)
+	cachedStart := strings.Index(source, "func (prepared *PreparedDBTX) lookup(")
+	require.GreaterOrEqual(t, cachedStart, 0, "expected lookup in generated source:\n%s", source)
 	nextFunc := strings.Index(source[cachedStart+1:], "\nfunc ")
 	require.GreaterOrEqual(t, nextFunc, 0)
 	cachedBody := source[cachedStart : cachedStart+1+nextFunc]
 	assert.Contains(t, cachedBody, "prepared.mu.RLock()")
 	assert.Contains(t, cachedBody, "defer prepared.mu.RUnlock()")
-	assert.NotContains(t, cachedBody, "PrepareContext", "cachedStatement must not prepare; only Prepare prepares")
-	assert.NotContains(t, cachedBody, "prepared.mu.Lock()", "cachedStatement must not take the write lock")
+	assert.NotContains(t, cachedBody, "PrepareContext", "lookup must not prepare")
+	assert.NotContains(t, cachedBody, "prepared.mu.Lock()", "lookup must not take the write lock")
 
 	assert.NotContains(t, source, "getOrPrepare")
 	assert.NotContains(t, source, "existingStatement")
 
-	assert.Contains(t, source, "statement := prepared.cachedStatement(query)")
+	assert.Contains(t, source, "statement, err := prepared.statementFor(ctx, query)")
 	assert.Contains(t, source, "if statement == nil {")
 	assert.Contains(t, source, "return prepared.db.ExecContext(ctx, query, arguments...)")
+	assert.Contains(t, source, "func PrepareLazy(db *sql.DB, options ...PrepareLazyOption) *PreparedDBTX")
+	assert.Contains(t, source, "func sglPreparedQueries() []sglStaticQuery")
+	assert.NotContains(t, source, "dynamicsearch")
 }
 
 func TestEmitPreparedNoStaticQueries(t *testing.T) {
@@ -874,7 +877,7 @@ func TestEmitPreparedNoStaticQueries(t *testing.T) {
 	_, parseError := parser.ParseFile(fileSet, "prepared.go", source, parser.AllErrors)
 	require.NoError(t, parseError, "generated code must be valid Go:\n%s", source)
 
-	assert.Contains(t, source, "staticQueries := []sglStaticQuery{}")
+	assert.Contains(t, source, "return []sglStaticQuery{}")
 
 	assert.NotContains(t, source, "pgx")
 }

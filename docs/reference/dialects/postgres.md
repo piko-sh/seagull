@@ -247,6 +247,14 @@ every place the statement writes it is in its own clauses rather than a subquery
 FROM item. An
 [optional filter](../directives.md#parameter-directives) therefore casts it, as in
 `($1::text IS NULL OR status = $1)` or `(:status::text IS NULL OR status = :status)`.
+
+PostgreSQL resolves `CASE`, `COALESCE`, `NULLIF`, `GREATEST` and `LEAST` to `text` when
+all branches are untyped parameters, untyped string literals or `NULL`. With a
+`timestamptz` column, `SET run_at = COALESCE($1, $2)` and
+`WHERE run_at = COALESCE($1, $2)` both fail. Seagull warns with
+[Q063](../diagnostics.md#q063) when it can infer that a parameter needs a non-text type.
+Cast one branch, as in `COALESCE($1::timestamptz, $2)`.
+
 `@name` and `?`, the placeholders of other tools, are no parameters on PostgreSQL, which reads
 `@name` as the absolute value of the column `name` and `?` as the jsonb key test, so
 Seagull warns of each ([Q063](../diagnostics.md#q063)), and a syntax error in a

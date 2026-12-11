@@ -375,7 +375,7 @@ func modelExpression(node expression) ast.Expression {
 	case *convertExpression:
 		return &ast.CastExpression{Inner: modelExpression(typed.operand), TypeName: typed.typeName}
 	case *literalExpression:
-		return &ast.LiteralExpression{TypeName: typed.typeName}
+		return &ast.LiteralExpression{TypeName: typed.typeName, Untyped: false}
 	case *functionExpression:
 		arguments := make([]ast.Expression, 0, len(typed.arguments))
 		for _, argument := range typed.arguments {

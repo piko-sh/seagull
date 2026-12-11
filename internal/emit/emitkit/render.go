@@ -32,6 +32,12 @@ const (
 	// aliasKeyword introduces the alias a wrapped column keeps its output name with.
 	aliasKeyword = " AS "
 
+	// TruePredicate is a SQL predicate that always evaluates to true.
+	TruePredicate = "(1 = 1)"
+
+	// FalsePredicate is a SQL predicate that always evaluates to false.
+	FalsePredicate = "(1 = 0)"
+
 	// listOpen opens a list of placeholders.
 	listOpen = "("
 
@@ -252,6 +258,21 @@ type Marks struct {
 
 	// Lists locates each slice parameter's list, in the order they are written.
 	Lists []ListMark
+
+	// ListNulls locates each slice parameter's IS [NOT] NULL test, in the order written.
+	ListNulls []ListNullMark
+}
+
+// ListNullMark locates one slice parameter's IS [NOT] NULL test.
+type ListNullMark struct {
+	// Range covers the placeholder predicate that generated code replaces at run time.
+	Range Range
+
+	// Parameter is the index into AnalysedQuery.Parameters of the slice parameter.
+	Parameter int
+
+	// Negated reports whether the test is true for a non-nil slice.
+	Negated bool
 }
 
 // ListMark locates one slice parameter's list.
@@ -342,6 +363,8 @@ func (state *renderState) writeSegment(segment *sqlmodel.SQLSegment) error {
 		return state.writeParameter(segment)
 	case sqlmodel.SegmentList:
 		return state.writeList(segment)
+	case sqlmodel.SegmentListNullTest:
+		return state.writeListNullTest(segment)
 	case sqlmodel.SegmentColumn:
 		return state.writeColumn(segment)
 	case sqlmodel.SegmentStar:
@@ -474,6 +497,25 @@ func (state *renderState) writeList(segment *sqlmodel.SQLSegment) error {
 		Operator:  Range{Start: operatorStart, End: start},
 		Parameter: segment.Parameter,
 		First:     state.numbering.Numbers[segment.Parameter],
+		Negated:   segment.Negated,
+	})
+	return nil
+}
+
+// writeListNullTest writes FalsePredicate and marks its range for later replacement.
+//
+// Takes segment (*sqlmodel.SQLSegment) which identifies the slice and test polarity.
+//
+// Returns error when the segment has children.
+func (state *renderState) writeListNullTest(segment *sqlmodel.SQLSegment) error {
+	if err := withoutChildren(segment); err != nil {
+		return err
+	}
+	start := state.builder.Len()
+	state.builder.WriteString(FalsePredicate)
+	state.marks.ListNulls = append(state.marks.ListNulls, ListNullMark{
+		Range:     Range{Start: start, End: state.builder.Len()},
+		Parameter: segment.Parameter,
 		Negated:   segment.Negated,
 	})
 	return nil

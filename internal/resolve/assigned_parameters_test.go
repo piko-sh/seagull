@@ -21,6 +21,7 @@ package resolve
 import (
 	"testing"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"seagull.sh/seagull/internal/dialect/ast"
@@ -317,5 +318,98 @@ func TestQualifiedFunctionNameKeepsTheNameTheDialectGave(t *testing.T) {
 
 			require.Equal(t, testCase.want, qualifiedFunctionName(testCase.call))
 		})
+	}
+}
+
+func TestConditionalAssignmentExpressionsPassColumnTypeToValueParameters(t *testing.T) {
+	t.Parallel()
+
+	testCases := []struct {
+		name       string
+		expression ast.Expression
+		references []ast.RawParameterReference
+		wantTypes  map[int]sqlmodel.SQLTypeCategory
+	}{
+		{
+			name:       "GREATEST with only parameters types every argument from the target column",
+			expression: call("GREATEST", &ast.ParameterExpression{Number: 1}, &ast.ParameterExpression{Number: 2}),
+			references: []ast.RawParameterReference{assignedTo(1, "id"), assignedTo(2, "id")},
+			wantTypes:  map[int]sqlmodel.SQLTypeCategory{1: sqlmodel.TypeCategoryInteger, 2: sqlmodel.TypeCategoryInteger},
+		},
+		{
+			name:       "LEAST with only parameters types every argument from the target column",
+			expression: call("LEAST", &ast.ParameterExpression{Number: 1}, &ast.ParameterExpression{Number: 2}),
+			references: []ast.RawParameterReference{assignedTo(1, "id"), assignedTo(2, "id")},
+			wantTypes:  map[int]sqlmodel.SQLTypeCategory{1: sqlmodel.TypeCategoryInteger, 2: sqlmodel.TypeCategoryInteger},
+		},
+		{
+			name:       "IF types its value branches from the target column and leaves its condition separate",
+			expression: call("IF", &ast.ParameterExpression{Number: 1}, &ast.ParameterExpression{Number: 2}, &ast.ParameterExpression{Number: 3}),
+			references: []ast.RawParameterReference{assignedTo(1, "id"), assignedTo(2, "id"), assignedTo(3, "id")},
+			wantTypes:  map[int]sqlmodel.SQLTypeCategory{1: sqlmodel.TypeCategoryBoolean, 2: sqlmodel.TypeCategoryInteger, 3: sqlmodel.TypeCategoryInteger},
+		},
+		{
+			name:       "IIF types its value branches from the target column",
+			expression: call("IIF", &ast.ParameterExpression{Number: 1}, &ast.ParameterExpression{Number: 2}, &ast.ParameterExpression{Number: 3}),
+			references: []ast.RawParameterReference{assignedTo(1, "id"), assignedTo(2, "id"), assignedTo(3, "id")},
+			wantTypes:  map[int]sqlmodel.SQLTypeCategory{1: sqlmodel.TypeCategoryBoolean, 2: sqlmodel.TypeCategoryInteger, 3: sqlmodel.TypeCategoryInteger},
+		},
+		{
+			name:       "NULLIF with two parameters types both from the target column",
+			expression: call("NULLIF", &ast.ParameterExpression{Number: 1}, &ast.ParameterExpression{Number: 2}),
+			references: []ast.RawParameterReference{assignedTo(1, "id"), assignedTo(2, "id")},
+			wantTypes:  map[int]sqlmodel.SQLTypeCategory{1: sqlmodel.TypeCategoryInteger, 2: sqlmodel.TypeCategoryInteger},
+		},
+		{
+			name:       "IFNULL types both arguments from the target column",
+			expression: call("IFNULL", &ast.ParameterExpression{Number: 1}, &ast.ParameterExpression{Number: 2}),
+			references: []ast.RawParameterReference{assignedTo(1, "id"), assignedTo(2, "id")},
+			wantTypes:  map[int]sqlmodel.SQLTypeCategory{1: sqlmodel.TypeCategoryInteger, 2: sqlmodel.TypeCategoryInteger},
+		},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			analysis := &ast.RawQueryAnalysis{
+				ParameterReferences: testCase.references,
+				ClauseExpressions:   []ast.ClauseExpression{setValue(testCase.expression)},
+			}
+			parameters, _ := newAssignedParametersResolver().ResolveParameters(t.Context(), analysis, setupTypeResolverScope(), nil)
+			require.Len(t, parameters, len(testCase.wantTypes))
+			for _, parameter := range parameters {
+				require.Equal(t, testCase.wantTypes[parameter.Number], parameter.SQLType.Category, "parameter %d", parameter.Number)
+			}
+		})
+	}
+}
+
+func TestConditionalArgumentRoleNamesValuesAndConditions(t *testing.T) {
+	t.Parallel()
+
+	testCases := []struct {
+		name    string
+		ordinal int
+		count   int
+		want    argumentRole
+		known   bool
+	}{
+		{name: "greatest", ordinal: 0, count: 2, want: valueArgument, known: true},
+		{name: "NVL", ordinal: 1, count: 2, want: valueArgument, known: true},
+		{name: "nvl2", ordinal: 0, count: 3, want: otherArgument, known: true},
+		{name: "nvl2", ordinal: 2, count: 3, want: valueArgument, known: true},
+		{name: "if", ordinal: 0, count: 3, want: conditionArgument, known: true},
+		{name: "if", ordinal: 1, count: 3, want: valueArgument, known: true},
+		{name: "if", ordinal: 2, count: 3, want: valueArgument, known: true},
+		{name: "iif", ordinal: 2, count: 5, want: conditionArgument, known: true},
+		{name: "iif", ordinal: 4, count: 5, want: valueArgument, known: true},
+		{name: "iif", ordinal: 0, count: 1, want: otherArgument, known: true},
+		{name: "lower", ordinal: 0, count: 1, want: otherArgument, known: false},
+	}
+	for _, testCase := range testCases {
+		role, known := conditionalArgumentRole(testCase.name, testCase.ordinal, testCase.count)
+		assert.Equal(t, testCase.want, role, "%s argument %d of %d", testCase.name, testCase.ordinal, testCase.count)
+		assert.Equal(t, testCase.known, known, testCase.name)
 	}
 }

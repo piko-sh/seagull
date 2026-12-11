@@ -25,16 +25,17 @@ import (
 	"seagull.sh/seagull/internal/diagbuild"
 )
 
-// namedDiagnostics assigns the owning input to each finding that names a file. The caller
-// owns the supplied slice.
+// namedDiagnostics sets the origin of file diagnostics that have none.
 //
-// Takes diagnostics ([]diag.SourceError) which are updated in place.
+// The caller must own the slice because the function modifies it in place.
+//
+// Takes diagnostics ([]diag.SourceError) which holds the findings to label.
 // Takes origin (diag.SourceOrigin) which identifies the input that supplied them.
 //
 // Returns []diag.SourceError which is the same slice with origins set.
 func namedDiagnostics(diagnostics []diag.SourceError, origin diag.SourceOrigin) []diag.SourceError {
 	for i := range diagnostics {
-		if diagnostics[i].Filename != "" {
+		if diagnostics[i].Filename != "" && diagnostics[i].Origin == diag.OriginUnspecified {
 			diagnostics[i].Origin = origin
 		}
 	}

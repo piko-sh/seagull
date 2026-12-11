@@ -36,7 +36,7 @@ import (
 	"seagull.sh/seagull/internal/sqlmodel"
 )
 
-// AnalysisInput names the migrations and queries to analyse.
+// AnalysisInput names the migrations, queries and optional external schemas to analyse.
 type AnalysisInput struct {
 	// Migrations holds the migration files, or nil when a schema source supplies them.
 	Migrations fs.FS
@@ -44,11 +44,22 @@ type AnalysisInput struct {
 	// Queries holds the query files. Nil reads queries from Migrations.
 	Queries fs.FS
 
+	// ExternalSchemas holds analysis-only DDL files.
+	//
+	// When nil, a nonempty ExternalSchemaDir is resolved within Migrations.
+	ExternalSchemas fs.FS
+
 	// MigrationDir is the migration directory within Migrations. Empty means its root.
 	MigrationDir string
 
 	// QueryDir is the query directory within Queries. Empty means its root.
 	QueryDir string
+
+	// ExternalSchemaDir names the SQL file or directory within the external schema source.
+	//
+	// An empty path selects the root of ExternalSchemas when set. An empty path with a nil
+	// ExternalSchemas disables external schema analysis.
+	ExternalSchemaDir string
 }
 
 // Input supplies SQL sources and names the Go package to generate.
@@ -339,6 +350,14 @@ func (r AnalysisInput) MigrationSource() (fs.FS, string) {
 // Returns string which is the directory within them.
 func (r AnalysisInput) QuerySource() (fs.FS, string) {
 	return r.Queries, r.QueryDir
+}
+
+// ExternalSchemaSource returns the analysis-only schema files and their path.
+//
+// Returns fs.FS which holds the external schema files, or nil.
+// Returns string which is the file or directory path within them.
+func (r AnalysisInput) ExternalSchemaSource() (fs.FS, string) {
+	return r.ExternalSchemas, r.ExternalSchemaDir
 }
 
 // PackageName returns the Go package name of the generated files.

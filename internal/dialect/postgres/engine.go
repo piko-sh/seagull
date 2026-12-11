@@ -466,29 +466,24 @@ func (engine *Dialect) ApplyDDL(
 	return dialectkit.ApplyDDL(ctx, ddlContext{engine: engine, types: types}, statement, &ddlProtocol)
 }
 
-// AnalyseQuery performs structural analysis of a DML statement for the PostgreSQL
-// dialect.
+// AnalyseQuery analyses a PostgreSQL statement and records unresolved parameter typing.
 //
-// The analysis must consume the whole statement. Tokens left after a complete statement
-// fail it with a dialectkit.ParseError naming the first of them, so nothing is silently
-// dropped. A statement with no analysing routine is analysed as empty only when it opens
-// with a word that starts a statement holding nothing to analyse, such as SET or
-// TRUNCATE, and otherwise fails with a dialectkit.ParseError. A malformed statement is
-// reported as a returned syntax error. A panic in the analyser or a hook is recovered and
-// returned as a dialectkit.PanicError, and its stack is logged once at Warn through the
-// context's logger. A statement over the per-statement token budget is rejected before
-// the parser walks it, and the walk stops with the context's cause once the context is
-// done.
+// The analyser requires the whole statement to parse and reports the first unconsumed
+// token. Recognised statements with no query structure, such as SET and TRUNCATE, give an
+// empty analysis. The analyser rejects statements over the token budget before walking
+// them. Cancellation stops the walk with the context's cause.
 //
-// Takes catalogue (*sqlmodel.Catalogue) which is the schema the query runs against, which
-// tells what a user-defined function called in a FROM clause returns, where nil holds
-// none.
-// Takes statement (ast.ParsedStatement) which is the DML statement to analyse.
+// A panic in the analyser or a hook becomes a dialectkit.PanicError, and the context's
+// logger records its stack once at warn level.
 //
-// Returns analysis (*ast.RawQueryAnalysis) which describes the query structure.
-// Returns err (error) which is non-nil when the statement was parsed by another dialect
-// (wrapping dialect.ErrForeignStatement), is malformed or over budget, analysis panics,
-// or the context is cancelled.
+// Takes catalogue (*sqlmodel.Catalogue) which supplies user-defined functions referenced
+// in FROM, or nil when there is no catalogue.
+// Takes statement (ast.ParsedStatement) which is the parsed PostgreSQL statement.
+//
+// Returns analysis (*ast.RawQueryAnalysis) which holds the parsed query and warnings.
+// Returns err (error) which reports a malformed or unsupported statement, a budget
+// violation, a recovered panic or cancellation. Statements parsed by another dialect
+// return an error wrapping dialect.ErrForeignStatement.
 func (engine *Dialect) AnalyseQuery(
 	ctx context.Context,
 	catalogue *sqlmodel.Catalogue,
@@ -544,6 +539,7 @@ func (engine *Dialect) AnalyseQuery(
 	foreignPlaceholderWarnings(parsed.tokens, hints, &warnings)
 	untypedParameterWarnings(analysis, statementParser.untypedPlaces(), parsed.tokens, &warnings)
 	analysis.Warnings = warnings.finish()
+	analysis.UntypedBranches = untypedBranchSites(analysis, statementParser.untypedPlaces(), parsed.tokens)
 	engine.recordStatementSpans(statementParser, analysis, parsed, statement)
 	return analysis, nil
 }

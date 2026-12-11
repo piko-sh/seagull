@@ -82,7 +82,8 @@ func (p *parser) parseCreateFunction(engine *Dialect) (*ast.SchemaChange, error)
 		mutation.Notes = append(mutation.Notes, ast.Warning{
 			Message: "a function that declares none of DETERMINISTIC, NO SQL or READS SQL DATA is refused while binary logging is on, " +
 				"as it is by default in MySQL and wherever replication is set up, unless log_bin_trust_function_creators is set",
-			Span: ast.Span{Start: nameToken.Start, End: nameToken.End},
+			Span:              ast.Span{Start: nameToken.Start, End: nameToken.End},
+			NullTestParameter: 0,
 		})
 	}
 	return mutation, nil

@@ -118,3 +118,75 @@ func TestPrepareCallGivesAnExcludedArrayAnEmptySliceForNil(t *testing.T) {
 	require.Equal(t, "if params.Tags == nil {\n\tparams.Tags = []string{}\n}\n", renderStatements(t, call.Statements))
 	require.Equal(t, []string{"ctx", "findItemsSQL", "params.Kind", "params.IDs", "params.Tags"}, renderExpressions(t, call.Arguments))
 }
+
+func nullTestedQuery() *sqlmodel.AnalysedQuery {
+	return &sqlmodel.AnalysedQuery{
+		Name:          "FindItems",
+		Filename:      "items.sql",
+		Command:       sqlmodel.QueryCommandMany,
+		Parameters:    []sqlmodel.QueryParameter{sliceParam("ids", 1), sliceParam("tags", 2)},
+		OutputColumns: []sqlmodel.OutputColumn{textColumn("id", false)},
+		Template: template(
+			text("SELECT id FROM items WHERE ("), listNullTest(0, false), text(" OR id "), list(0, false),
+			text(") AND ("), listNullTest(1, true), text(" AND tag "), list(1, true), text(")"),
+		),
+	}
+}
+
+func TestPrepareCallChoosesAWrittenOutTextForEachCombinationOfNilSlices(t *testing.T) {
+	t.Parallel()
+
+	emission := runtimeEmission()
+	emission.Driver.Lists = emitkit.ListArray
+	emission.Dialect().Lists = dialect.ListSyntax{
+		ArrayMembership: dialect.Affix{Before: "= ANY(", After: ")"},
+		ArrayExclusion:  dialect.Affix{Before: "<> ALL(", After: ")"},
+	}
+	query := queryFor(t, emission, nullTestedQuery())
+
+	call := PrepareCall(emission, query, SQLConstant(query), ReturnGuard(goastutil.CachedIdent("nil")))
+
+	require.Equal(t, "SELECT id FROM items WHERE ((1 = 0) OR id = ANY($1)) AND ((1 = 0) AND tag <> ALL($2))", query.Rendered.SQL)
+	require.Equal(t, "sglNullVariant := 0\n"+
+		"if params.IDs == nil {\n\tsglNullVariant |= 1\n}\n"+
+		"if params.Tags == nil {\n\tsglNullVariant |= 2\n}\n"+
+		"query := [4]string{"+
+		"`SELECT id FROM items WHERE ((1 = 0) OR id = ANY($1)) AND ((1 = 1) AND tag <> ALL($2))`, "+
+		"`SELECT id FROM items WHERE ((1 = 1) OR id = ANY($1)) AND ((1 = 1) AND tag <> ALL($2))`, "+
+		"`SELECT id FROM items WHERE ((1 = 0) OR id = ANY($1)) AND ((1 = 0) AND tag <> ALL($2))`, "+
+		"`SELECT id FROM items WHERE ((1 = 1) OR id = ANY($1)) AND ((1 = 0) AND tag <> ALL($2))`}[sglNullVariant]\n"+
+		"if params.Tags == nil {\n\tparams.Tags = []string{}\n}\n", renderStatements(t, call.Statements))
+	require.Equal(t, []string{"ctx", "query", "params.IDs", "params.Tags"}, renderExpressions(t, call.Arguments))
+}
+
+func TestPrepareCallSplicesNullTestsIntoAQueryLocal(t *testing.T) {
+	t.Parallel()
+
+	emission := runtimeEmission()
+	emission.Driver.Lists = emitkit.ListArray
+	emission.Dialect().Lists = dialect.ListSyntax{
+		ArrayMembership: dialect.Affix{Before: "= ANY(", After: ")"},
+		ArrayExclusion:  dialect.Affix{Before: "<> ALL(", After: ")"},
+	}
+	query := queryFor(t, emission, nullTestedQuery())
+
+	call := PrepareCall(emission, query, goastutil.CachedIdent("query"), ReturnGuard(goastutil.CachedIdent("nil")))
+
+	require.Equal(t, "query = sglSplice(query, sglListNull(28, 35, `(1 = 1)`, `(1 = 0)`, params.IDs == nil), sglListNull(58, 65, `(1 = 0)`, `(1 = 1)`, params.Tags == nil))\n"+
+		"if params.Tags == nil {\n\tparams.Tags = []string{}\n}\n", renderStatements(t, call.Statements))
+}
+
+func TestPrepareCallSplicesNullTestsBesideExpandedLists(t *testing.T) {
+	t.Parallel()
+
+	emission := runtimeEmission()
+	emission.Dialect().Lists = dialect.ListSyntax{EmptyMembership: "IN (NONE)", EmptyExclusion: "NOT IN (NONE)"}
+	query := queryFor(t, emission, nullTestedQuery())
+
+	call := PrepareCall(emission, query, SQLConstant(query), ReturnGuard(goastutil.CachedIdent("nil")))
+
+	rendered := renderStatements(t, call.Statements)
+	require.Contains(t, rendered, "sglListNull(28, 35, `(1 = 1)`, `(1 = 0)`, params.IDs == nil), sglList(")
+	require.Contains(t, rendered, "sglListNull(")
+	require.NotContains(t, rendered, "sglNullVariant")
+}

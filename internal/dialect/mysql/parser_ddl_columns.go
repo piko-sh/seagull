@@ -770,7 +770,8 @@ func (p *parser) noteIgnoredReferences(clauseStart int, columnName, foreignTable
 	p.notes = append(p.notes, ast.Warning{
 		Message: "MySQL 8.4 ignores a REFERENCES clause in a column definition and creates no foreign key; " +
 			"declare it as a table constraint, " + declaration,
-		Span: ast.Span{Start: p.Tokens[clauseStart].Start, End: p.Tokens[clauseEnd-1].End},
+		Span:              ast.Span{Start: p.Tokens[clauseStart].Start, End: p.Tokens[clauseEnd-1].End},
+		NullTestParameter: 0,
 	})
 }
 

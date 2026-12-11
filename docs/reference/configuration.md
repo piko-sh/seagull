@@ -11,9 +11,9 @@ order: 0
 `sgl` reads its settings from `sgl.yaml`, `sgl.yml` or `sgl.json`, and accepts `seagull.yaml`,
 `seagull.yml` and `seagull.json` as aliases. It looks in the working
 directory and then each parent directory in turn, so commands work from anywhere inside a
-project. The `-c path/to/sgl.yaml` flag names a file explicitly. Relative directories in
-the file (`migrations`, `queries`, `seeds`, `schema_path` and `go.out`) are resolved against the
-directory the file is in.
+project. The `-c path/to/sgl.yaml` flag names a file explicitly. Relative paths in
+the file (`migrations`, `queries`, `seeds`, `schema_path`, `external_schemas` and `go.out`)
+are resolved against the directory the file is in.
 
 The file is decoded strictly, so an unknown key is an error, with a suggestion when the key
 is close to a known one. Files larger than 1 MiB are refused. A YAML file holds one
@@ -41,6 +41,7 @@ databases:
     migrations: db/migrations
     queries: db/queries
     seeds: db/seeds
+    external_schemas: db/external
     custom_functions:
       - name: similarity
         returns: real
@@ -103,6 +104,7 @@ Each entry under `databases` describes one database and takes these keys:
 | `seeds` | path | `db/seeds` | Directory of seed files for `sgl seed`, optional. |
 | `schema_path` | path | `db/schema` or `db/schema.sql` | A declared SQL schema to build the catalogue from, on any dialect. A directory contributes its immediate files ending in lowercase `.sql`, in lexical filename order. An empty directory declares an empty schema. Relative paths resolve from the configuration file. `schema_path` and `schema_from` are mutually exclusive. |
 | `schema_from` | DSN | `${env:SCHEMA_DATABASE_URL}` | A live database to build the catalogue from instead of replaying the migrations, for the PostgreSQL family and SQLite, which Seagull can introspect. Supports `${env:NAME}`. A relative SQLite path resolves against the directory of `sgl.yaml`, and a SQLite file that does not exist is refused rather than created empty. |
+| `external_schemas` | path | `db/external` or `db/pg_catalog.sql` | Seagull reads these SQL definitions to type-check queries. Set a single `.sql` file or a directory whose immediate `.sql` files are read in lexical order. The path must be separate from `migrations`, `queries` and `schema_path`, with no nesting in either direction. See [Use external schemas for analysis](../how-to/external-schemas.md). |
 | `dialect_options` | map | see [Dialect options](#dialect-options-dialect_options) | Settings of the dialect's parser and of the server the analysis assumes. |
 | `custom_functions` | list | see [Custom functions](#custom-functions-custom_functions) | SQL functions the analyser cannot discover, such as ones from extensions. |
 | `go` | map | see [Generated code](#generated-code-go) | How the Go code is generated. |

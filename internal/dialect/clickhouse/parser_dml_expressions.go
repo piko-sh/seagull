@@ -341,7 +341,7 @@ func (p *parser) parseUnaryExpression() ast.Expression {
 	p.Advance()
 	if current.Value == operatorMinus && p.Current().Kind == tokenNumber {
 		number := p.Advance()
-		return p.parsePostfixOperators(&ast.LiteralExpression{TypeName: negativeLiteralTypeName(number.Value)})
+		return p.parsePostfixOperators(&ast.LiteralExpression{TypeName: negativeLiteralTypeName(number.Value), Untyped: false})
 	}
 	operand := p.parseUnaryExpression()
 	if current.Value == "+" {
@@ -409,10 +409,10 @@ func (p *parser) parsePrimaryExpression() ast.Expression {
 	switch current.Kind {
 	case tokenNumber:
 		p.Advance()
-		return &ast.LiteralExpression{TypeName: literalNumberType(current.Value).EngineName}
+		return &ast.LiteralExpression{TypeName: literalNumberType(current.Value).EngineName, Untyped: false}
 	case tokenString:
 		p.Advance()
-		return &ast.LiteralExpression{TypeName: engineNameString}
+		return &ast.LiteralExpression{TypeName: engineNameString, Untyped: false}
 	case tokenClickHouseParam:
 		p.Advance()
 		return p.placeholderExpression(current)
@@ -448,7 +448,7 @@ func (p *parser) placeholderExpression(candidate token) ast.Expression {
 		return &ast.CastExpression{Inner: parameter, TypeName: typeName}
 	}
 	return &ast.CastExpression{
-		Inner:    &ast.CoalesceExpression{Arguments: []ast.Expression{parameter, &ast.LiteralExpression{TypeName: typeName}}},
+		Inner:    &ast.CoalesceExpression{Arguments: []ast.Expression{parameter, &ast.LiteralExpression{TypeName: typeName, Untyped: false}}},
 		TypeName: typeName,
 	}
 }
@@ -518,7 +518,7 @@ func (p *parser) parseWordRootedExpression() ast.Expression {
 		}
 	case "TRUE", "FALSE":
 		p.Advance()
-		return &ast.LiteralExpression{TypeName: engineNameBool}
+		return &ast.LiteralExpression{TypeName: engineNameBool, Untyped: false}
 	case keywordNull:
 		p.Advance()
 		return newCastExpression(nil, "")
@@ -554,7 +554,7 @@ func (p *parser) parseTypedLiteral() (ast.Expression, bool) {
 		typeName = engineNameDateTime
 	}
 	p.Advance()
-	return &ast.LiteralExpression{TypeName: typeName}, true
+	return &ast.LiteralExpression{TypeName: typeName, Untyped: false}, true
 }
 
 // startsTypedLiteralAt reports whether a DATE or TIMESTAMP literal starts at a token,
@@ -728,7 +728,7 @@ func (p *parser) intervalOfUnit(at token, word string) ast.Expression {
 		p.recordSyntaxError(dialectkit.NewParseError(at, messageUnknownIntervalUnit))
 		return &ast.UnknownExpression{}
 	}
-	return &ast.LiteralExpression{TypeName: intervalTypePrefix + unit}
+	return &ast.LiteralExpression{TypeName: intervalTypePrefix + unit, Untyped: false}
 }
 
 // parseCaseExpression parses a searched `CASE WHEN c THEN r ...

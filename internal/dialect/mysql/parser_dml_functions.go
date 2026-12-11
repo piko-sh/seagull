@@ -399,7 +399,7 @@ func (p *parser) parseSequenceFunction(loweredName string, schema string) ast.Ex
 	if _, _, err := p.parseSchemaQualifiedName(); err != nil {
 		p.recordSyntaxError(err)
 	}
-	arguments := []ast.Expression{&ast.LiteralExpression{TypeName: typeNameText}}
+	arguments := []ast.Expression{&ast.LiteralExpression{TypeName: typeNameText, Untyped: false}}
 	boundaries := []int{len(p.parameterReferences)}
 	for p.Current().Kind == tokenComma {
 		p.Advance()

@@ -1,0 +1,3 @@
+{
+  "description": "A slice parameter tested with IS NULL beside its IN list becomes a predicate on whether the slice is nil, alone or in brackets."
+}

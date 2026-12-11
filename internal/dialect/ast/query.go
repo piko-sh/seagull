@@ -150,6 +150,11 @@ type RawQueryAnalysis struct {
 	// recorded locations. Dialects record them only on the top-level analysis.
 	Warnings []Warning
 
+	// UntypedBranches lists sites where the engine resolves an untyped conditional to text.
+	//
+	// Dialects record these sites only on the top-level analysis.
+	UntypedBranches []UntypedBranchSite
+
 	// Spans locates the parts of the statement a code generator cuts or rewrites, as byte
 	// offsets from the statement's first byte. A dialect records them on the top-level
 	// analysis only.
@@ -342,6 +347,30 @@ type Warning struct {
 	// parsed, the terms ParsedStatement.Location is in. Zero places the warning on the
 	// statement.
 	Span Span
+
+	// NullTestParameter gives the parameter number for IS NULL or IS NOT NULL, and is zero
+	// for other warnings.
+	//
+	// The analyser suppresses the warning when it replaces that parameter's null test with a
+	// generated predicate.
+	NullTestParameter int
+}
+
+// UntypedBranchSite identifies a parameter in a conditional that defaults to text.
+type UntypedBranchSite struct {
+	// Construct names the conditional in uppercase.
+	Construct string
+
+	// Span gives the first occurrence of the placeholder as byte offsets in the parsed SQL.
+	//
+	// A zero span means the dialect could not locate the placeholder.
+	Span Span
+
+	// Parameter is the parameter's number.
+	Parameter int
+
+	// Compared reports whether the conditional is a comparison operand.
+	Compared bool
 }
 
 // RawCompoundBranch holds a single branch of a compound query with its operator and
@@ -620,69 +649,4 @@ type ScopedColumn struct {
 	// Nullable indicates whether this column can be NULL in the current scope, accounting
 	// for JOIN type adjustments.
 	Nullable bool
-}
-
-// EngineDetail is what a dialect records about a statement beyond the neutral analysis,
-// such as the options of a clause only its engine has. The analyser never reads it, so a
-// dialect defines its own type, and a new engine's clauses need no change here.
-type EngineDetail interface {
-	// EngineDetail marks the type as a dialect's detail.
-	EngineDetail()
-}
-
-// FullTextSearch is a full-text search over a list of columns, such as MySQL's MATCH
-// (title, body) AGAINST (...), which the engine runs only through a full-text index of
-// exactly those columns.
-type FullTextSearch struct {
-	// Query is the query, or nested query, whose FROM clause the columns are read in, or nil
-	// when the dialect does not say.
-	Query *RawQueryAnalysis
-
-	// Columns are the columns the search names, in order.
-	Columns []ColumnReference
-}
-
-// FullTextSearcher is the detail of a dialect that records its queries' full-text
-// searches.
-type FullTextSearcher interface {
-	// FullTextSearches returns the query's full-text searches.
-	//
-	// Returns []FullTextSearch which holds them in the order the query writes them.
-	FullTextSearches() []FullTextSearch
-}
-
-// IndexHint is a hint that names indexes of the table it follows, such as MySQL's USE
-// INDEX (by_email) or SQLite's INDEXED BY by_email. The engine refuses the query when the
-// table has no index of a name the hint gives.
-type IndexHint struct {
-	// Query is the query, or nested query, whose FROM clause holds the table, or nil when
-	// the dialect does not say.
-	Query *RawQueryAnalysis
-
-	// Clause is the hint's keywords as the message names them, such as USE INDEX or INDEXED
-	// BY.
-	Clause string
-
-	// Table is the table the hint follows.
-	Table TableReference
-
-	// Names are the index names the hint gives, in order.
-	Names []string
-
-	// CommonTablesRefused reports that the engine refuses the hint after a common table
-	// expression, which has no indexes, as SQLite and MariaDB do, rather than ignoring it,
-	// as MySQL does.
-	CommonTablesRefused bool
-
-	// ViewsIgnored reports that the engine ignores the hint after a view, as CockroachDB
-	// does, rather than refusing it.
-	ViewsIgnored bool
-}
-
-// IndexHinter is the detail of a dialect that records its queries' index hints.
-type IndexHinter interface {
-	// IndexHints returns the query's index hints.
-	//
-	// Returns []IndexHint which holds them in the order the query writes them.
-	IndexHints() []IndexHint
 }

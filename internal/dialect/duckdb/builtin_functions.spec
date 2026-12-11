@@ -121,6 +121,9 @@ encode(data blob, format varchar) varchar
 decode(string varchar, format varchar) blob
 md5(x varchar) varchar
 md5(x blob) varchar
+md5_number(x varchar) uhugeint
+md5_number_lower(x varchar) ubigint
+md5_number_upper(x varchar) ubigint
 position(substring varchar, string varchar) bigint
 strpos(string varchar, substring varchar) bigint
 instr(string varchar, substring varchar) bigint
@@ -626,13 +629,15 @@ uuid() uuid never-null
 gen_random_uuid() uuid never-null
 uuidv4() uuid never-null
 uuidv7() uuid never-null
+uuid_extract_version(value uuid) uinteger
+uuid_extract_timestamp(value uuid) timestamptz
 current_catalog() varchar never-null
 current_setting(name varchar) any
 pg_typeof(value any) varchar never-null
 
 columns(selector any) any called-on-null variadic=0
 typeof(value any) varchar never-null
-hash(value any) ubigint
+hash(value any) ubigint variadic=1
 union_tag(union any) varchar
 union_extract(union any, tag varchar) any called-on-null
 union_value(value any) any called-on-null variadic=0

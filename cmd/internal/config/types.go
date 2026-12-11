@@ -109,6 +109,9 @@ type Database struct {
 	// SchemaFrom builds the catalogue from a live database instead of migrations.
 	SchemaFrom string `json:"schema_from,omitempty" yaml:"schema_from,omitempty"`
 
+	// ExternalSchemas names a SQL file or directory for query analysis only.
+	ExternalSchemas string `json:"external_schemas,omitempty" yaml:"external_schemas,omitempty"`
+
 	// CustomFunctions declares SQL functions the analyser cannot discover.
 	CustomFunctions []CustomFunction `json:"custom_functions,omitempty" yaml:"custom_functions,omitempty"`
 

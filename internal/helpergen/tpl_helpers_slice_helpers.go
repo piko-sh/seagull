@@ -43,6 +43,7 @@ func helpersSliceHelpersDeclarations() []ast.Decl {
 		helpersSliceHelpersSglListMark(),
 		helpersSliceHelpersSglListExpansion(),
 		helpersSliceHelpersSglList(),
+		helpersSliceHelpersSglListNull(),
 		helpersSliceHelpersSglSplice(),
 		helpersSliceHelpersSglListSize(),
 		helpersSliceHelpersSglWriteList(),
@@ -115,6 +116,36 @@ func helpersSliceHelpersSglList() ast.Decl {
 				kv(id("count"), id("count")),
 			),
 		),
+	)
+}
+
+// helpersSliceHelpersSglListNull builds the sglListNull declaration.
+//
+// Returns ast.Decl which declares it.
+func helpersSliceHelpersSglListNull() ast.Decl {
+	return directed(
+		function(
+			"sglListNull",
+			"func(start, end int, whenNull, whenPresent string, null bool) sglListExpansion",
+			define("replacement", id("whenPresent")),
+			when(id("null"), set(id("replacement"), id("whenNull"))),
+			ret(
+				composite(
+					id("sglListExpansion"),
+					kv(
+						id("mark"),
+						composite(
+							id("sglListMark"),
+							kv(id("Empty"), id("replacement")),
+							kv(id("Operator"), id("start")),
+							kv(id("Start"), id("start")),
+							kv(id("End"), id("end")),
+						),
+					),
+				),
+			),
+		),
+		"when listNull",
 	)
 }
 

@@ -63,7 +63,7 @@ func TestPreparedListsTheStaticQueriesInThePlansOrder(t *testing.T) {
 	require.NoError(t, err)
 
 	require.Contains(t, string(file.Content),
-		`staticQueries := []sglStaticQuery{{name: "ListAudits", sql: listAuditsSQL}, {name: "GetUser", sql: getUserSQL}, {name: "ListUsers", sql: listUsersSQL}}`,
+		`return []sglStaticQuery{{name: "ListAudits", sql: listAuditsSQL}, {name: "GetUser", sql: getUserSQL}, {name: "ListUsers", sql: listUsersSQL}}`,
 		"the constants come from the naming plan, by file and then by name, without the batch, each with its query's name")
 	require.Contains(t, string(file.Content), `"preparing the statement of query %s: %w", query.name, err`,
 		"a failure to prepare names the query")
@@ -129,7 +129,7 @@ func TestEmitPreparedLeavesOutBatchAndCopyFromQueries(t *testing.T) {
 	require.NoError(t, err)
 
 	source := string(file.Content)
-	require.Contains(t, source, `staticQueries := []sglStaticQuery{{name: "GetEvent", sql: getevent}}`)
+	require.Contains(t, source, `return []sglStaticQuery{{name: "GetEvent", sql: getevent}}`)
 	require.NotContains(t, source, "insertevents")
 	require.NotContains(t, source, "copyevents")
 }
@@ -210,10 +210,12 @@ func TestEmitPreparedWrapsTransactions(t *testing.T) {
 	require.Contains(t, prepared, "func (prepared *PreparedDBTX) WrapDBTX(inner any) any {")
 	require.Contains(t, prepared, "transaction, ok := inner.(*sql.Tx)")
 	require.Contains(t, prepared, "return &preparedTx{source: prepared, transaction: transaction, statements: nil, mu: sync.Mutex{}}")
+	require.Contains(t, prepared, "func PrepareLazy(db *sql.DB, options ...PrepareLazyOption) *PreparedDBTX {")
 	require.Contains(t, prepared, "fresh := bound.transaction.StmtContext(ctx, cached)", "each statement is bound to the transaction once")
+	require.Contains(t, prepared, "bound.source.warm(ctx, query)", "a cold static query is prepared in the background")
 	for _, method := range []string{"ExecContext", "QueryContext", "QueryRowContext"} {
 		require.Contains(t, prepared, "func (bound *preparedTx) "+method+"(ctx context.Context, query string, arguments ...any)")
-		require.Contains(t, prepared, "return bound.transaction.StmtContext(ctx, cached)."+method+"(ctx, arguments...)")
+		require.Contains(t, prepared, "statement := bound.bind(ctx, query)")
 		require.Contains(t, prepared, "return bound.transaction."+method+"(ctx, query, arguments...)")
 	}
 }

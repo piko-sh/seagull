@@ -730,3 +730,23 @@ func sameExpression(replacement, child Expression) bool {
 	}
 	return replacement == child
 }
+
+// CaseResults collects a CASE expression's branch results and appends ELSE when present.
+//
+// Takes expression (*CaseWhenExpression) which supplies the branches and may be nil.
+//
+// Returns []Expression which holds the original result expressions in a new slice, or nil
+// when expression is nil.
+func CaseResults(expression *CaseWhenExpression) []Expression {
+	if expression == nil {
+		return nil
+	}
+	results := make([]Expression, 0, len(expression.Branches)+1)
+	for index := range expression.Branches {
+		results = append(results, expression.Branches[index].Result)
+	}
+	if expression.ElseResult != nil {
+		results = append(results, expression.ElseResult)
+	}
+	return results
+}

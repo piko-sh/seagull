@@ -133,8 +133,9 @@ func (p *typePlanner) qualifiedTypeName(schema, name string) string {
 	return goast.SnakeToPascalCase(schema) + pascal
 }
 
-// planCatalogueEnums names every enum the catalogue declares and the type mapping names,
-// by enum name then schema, as qualifiedTypeName does.
+// planCatalogueEnums plans Go names for mapped catalogue enums owned by the project.
+//
+// Visiting enums by name and then by schema makes name assignment deterministic.
 func (p *typePlanner) planCatalogueEnums() {
 	if p.named == nil || p.catalogue == nil {
 		return
@@ -142,6 +143,9 @@ func (p *typePlanner) planCatalogueEnums() {
 	var enums []*sqlmodel.Enum
 	for _, schema := range p.catalogue.Schemas {
 		for _, enum := range schema.Enums {
+			if enum.IsExternal {
+				continue
+			}
 			if enum.Schema == "" {
 				enum = new(*enum)
 				enum.Schema = schema.Name
@@ -425,12 +429,13 @@ func writeQuoted(builder *strings.Builder, values []string) {
 	builder.WriteByte(']')
 }
 
-// catalogueTables returns every table of a catalogue that generated code models, by name
-// then schema. That is every table but a partition, which its parent's model stands for.
+// catalogueTables selects tables that get their own generated models.
 //
-// Takes catalogue (*sqlmodel.Catalogue) which holds the schema, or nil.
+// External tables are excluded, and partitions use their parents' models.
 //
-// Returns []*sqlmodel.Table which holds the tables.
+// Takes catalogue (*sqlmodel.Catalogue) which holds the tables and may be nil.
+//
+// Returns []*sqlmodel.Table which lists the tables sorted by name, then schema.
 func catalogueTables(catalogue *sqlmodel.Catalogue) []*sqlmodel.Table {
 	if catalogue == nil {
 		return nil
@@ -438,7 +443,7 @@ func catalogueTables(catalogue *sqlmodel.Catalogue) []*sqlmodel.Table {
 	var tables []*sqlmodel.Table
 	for _, schema := range catalogue.Schemas {
 		for _, table := range schema.Tables {
-			if table.PartitionOf == nil {
+			if table.PartitionOf == nil && !table.IsExternal {
 				tables = append(tables, table)
 			}
 		}
