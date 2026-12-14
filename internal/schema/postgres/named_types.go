@@ -31,10 +31,12 @@ const (
 	// declaredTypeColumns identifies each declared type and its implicit array.
 	declaredTypeColumns = `SELECT n.nspname, t.typname, t.typtype::text, COALESCE(a.typname, ''), `
 
+	// declaredTypeTables joins each type to its schema and optional array type.
 	declaredTypeTables = ` FROM pg_catalog.pg_type t
          JOIN pg_catalog.pg_namespace n ON n.oid = t.typnamespace
          LEFT JOIN pg_catalog.pg_type a ON a.oid = t.typarray `
 
+	// declaredTypeScope selects user enums, ranges and multiranges in scope.
 	declaredTypeScope = ` WHERE t.typtype IN ('e', 'r', 'm') AND ` + inCoveredSchema + ` AND ` + notExtensionType
 
 	// typeMetadataQuery reads each covered declared type once, including enums without
@@ -69,6 +71,11 @@ const (
 
 // introspectRanges follows the links after enum labels are known. A server without any
 // visible declared ranges has no pairs to query.
+//
+// Takes catalogue (*sqlmodel.Catalogue) which holds visible ranges by schema.
+// Takes resolver (*typeResolver) which resolves each range subtype.
+//
+// Returns error when the range pairs cannot be read.
 func (provider *Source) introspectRanges(ctx context.Context, catalogue *sqlmodel.Catalogue, resolver *typeResolver) error {
 	for _, schema := range catalogue.Schemas {
 		if len(schema.RangeTypes) > 0 {
@@ -121,6 +128,11 @@ func (provider *Source) readTypeMetadata(ctx context.Context, catalogue *sqlmode
 
 // declaredTypeRows uses the PostgreSQL catalogue on releases that lack the WITH COMMENT
 // syntax. All other query errors remain visible to the caller.
+//
+// Takes showTypeComments (bool) which requests comments through WITH COMMENT first.
+//
+// Returns *sql.Rows which the caller closes after reading type metadata.
+// Returns error when the metadata query fails.
 func (provider *Source) declaredTypeRows(ctx context.Context, showTypeComments bool) (*sql.Rows, error) {
 	if showTypeComments {
 		rows, err := provider.database.QueryContext(ctx, showTypeMetadataQuery)
@@ -134,6 +146,11 @@ func (provider *Source) declaredTypeRows(ctx context.Context, showTypeComments b
 
 // readRangePairs attaches the qualified peer identity to each covered member. Only the
 // range declares the subtype, which may itself be a domain, an enum or an array.
+//
+// Takes catalogue (*sqlmodel.Catalogue) which receives the linked range types.
+// Takes resolver (*typeResolver) which resolves each range subtype.
+//
+// Returns err (error) when querying, scanning or closing the rows fails.
 func (provider *Source) readRangePairs(ctx context.Context, catalogue *sqlmodel.Catalogue, resolver *typeResolver) (err error) {
 	rows, queryError := provider.database.QueryContext(ctx, rangePairsQuery)
 	if queryError != nil {

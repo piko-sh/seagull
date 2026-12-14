@@ -254,7 +254,6 @@ func newDialectFunctionResolver(functions *ast.FunctionCatalogue, types *typeRes
 //
 // Takes catalogue (*sqlmodel.Catalogue) which supplies stored lambda functions.
 // Takes name (string) which is the function name being resolved.
-// Takes schema (string) which is the schema the call appears in, currently unused.
 // Takes argumentTypes ([]sqlmodel.SQLType) which are the resolved argument types.
 //
 // Returns *ast.FunctionResolution which is the resolved shape, or nil when the resolver
@@ -265,10 +264,9 @@ func (r *functionResolver) ResolveFunctionCall(
 	ctx context.Context,
 	catalogue *sqlmodel.Catalogue,
 	name string,
-	schema string,
+	_ string,
 	argumentTypes []sqlmodel.SQLType,
 ) (*ast.FunctionResolution, error) {
-	_ = schema
 	return r.resolveCall(ctx, newLambdaTyping(), catalogue, name, argumentTypes)
 }
 

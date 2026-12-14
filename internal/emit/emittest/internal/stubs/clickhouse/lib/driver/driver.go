@@ -80,10 +80,10 @@ type Row interface {
 type Batch interface {
 	// Column selects the column by its ordinal in the prepared insert.
 	//
-	// Takes (int) which selects the column by its zero-based index.
+	// Takes index (int) which selects the column by its zero-based index.
 	//
 	// Returns BatchColumn which accepts values for the selected column.
-	Column(int) BatchColumn
+	Column(index int) BatchColumn
 
 	// Append adds a row, its values in column order.
 	//
@@ -107,8 +107,8 @@ type Batch interface {
 type BatchColumn interface {
 	// Append adds the elements of a typed slice.
 	//
-	// Takes (any) which holds the typed slice to append.
+	// Takes values (any) which holds the typed slice to append.
 	//
 	// Returns error when the column cannot accept the slice.
-	Append(any) error
+	Append(values any) error
 }

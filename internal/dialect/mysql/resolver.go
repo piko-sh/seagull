@@ -101,7 +101,6 @@ func newFunctionResolver(release dialect.ServerVersion) *functionResolver {
 // string functions. Returns nil for non-polymorphic functions so the caller falls back to
 // the standard catalogue lookup.
 //
-// Takes _ (*sqlmodel.Catalogue) which is the catalogue context (unused).
 // Takes name (string) which is the function name to resolve.
 // Takes argumentTypes ([]sqlmodel.SQLType) which carries the actual argument types
 // provided at the call site.

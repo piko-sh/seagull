@@ -36,9 +36,10 @@ const (
 	// typeKindEnum is the pg_type.typtype code of an enum type.
 	typeKindEnum = "e"
 
-	// typeKindRange and typeKindMultirange distinguish a range from its companion.
+	// typeKindRange identifies a range in pg_type.
 	typeKindRange = "r"
 
+	// typeKindMultirange identifies a multirange in pg_type.
 	typeKindMultirange = "m"
 
 	// typeKindComposite is the pg_type.typtype code of a composite type.
@@ -55,10 +56,8 @@ const (
 	// so a malformed catalogue cannot loop.
 	maxDomainDepth = 16
 
-	// attributeTypeColumns selects the type description of the pg_attribute row aliased a,
-	// in the order typeDescription.scanDestinations expects. Arrays are described by their
-	// element type and dimension count. Since pg_attribute.attndims is unreliable, any array
-	// counts as at least one dimension.
+	// attributeTypeColumns selects attributes in scan order and treats arrays
+	// with an unspecified dimension count as one-dimensional.
 	attributeTypeColumns = `
 			base_type.typname,
 			base_namespace.nspname,
@@ -66,9 +65,8 @@ const (
 			(CASE WHEN element_type.oid IS NULL THEN 0 ELSE GREATEST(a.attndims, 1) END)::integer,
 			pg_catalog.format_type(a.atttypid, a.atttypmod)`
 
-	// attributeTypeJoins joins the type tables attributeTypeColumns reads. A true array type
-	// is a variable-length type with an element type. Fixed-length types such as name and
-	// point also carry an element type but are not arrays.
+	// attributeTypeJoins resolves array elements and keeps fixed-length types
+	// such as point distinct from arrays.
 	attributeTypeJoins = `
 		 JOIN pg_catalog.pg_type attribute_type ON attribute_type.oid = a.atttypid
 		 LEFT JOIN pg_catalog.pg_type element_type
@@ -224,6 +222,10 @@ func (resolver *typeResolver) resolve(description typeDescription) resolvedType 
 
 // normalise uses the named object's catalogue kind before interpreting its spelling as a
 // built-in. A PostgreSQL system type keeps any specialised type the dialect supplies.
+//
+// Takes description (typeDescription) which identifies the catalogue type.
+//
+// Returns sqlmodel.SQLType which preserves the declared type or built-in mapping.
 func (resolver *typeResolver) normalise(description typeDescription) sqlmodel.SQLType {
 	var category sqlmodel.SQLTypeCategory
 	switch description.kind {
@@ -248,6 +250,10 @@ func (resolver *typeResolver) normalise(description typeDescription) sqlmodel.SQ
 }
 
 // normaliseBuiltin supplies the type modifiers that PostgreSQL recorded for the column.
+//
+// Takes description (typeDescription) which supplies the name and formatted type.
+//
+// Returns sqlmodel.SQLType which includes the parsed type modifiers.
 func (resolver *typeResolver) normaliseBuiltin(description typeDescription) sqlmodel.SQLType {
 	return resolver.typeNormaliser.NormaliseTypeName(description.name, parseTypeModifiers(description.formatted)...)
 }
@@ -360,6 +366,9 @@ func attachColumnEnumValues(catalogue *sqlmodel.Catalogue, columns []sqlmodel.Co
 }
 
 // attachTypeEnumValues fills the labels of an enum resolved by its catalogue identity.
+//
+// Takes catalogue (*sqlmodel.Catalogue) which indexes enum labels by schema and name.
+// Takes sqlType (*sqlmodel.SQLType) which receives the labels when the enum exists.
 func attachTypeEnumValues(catalogue *sqlmodel.Catalogue, sqlType *sqlmodel.SQLType) {
 	if sqlType.Category != sqlmodel.TypeCategoryEnum {
 		return

@@ -20,9 +20,6 @@ package fakedialect
 
 import "seagull.sh/seagull/internal/dialect"
 
-// The analyser finds a dialect's optional capabilities by type assertion, so these
-// declarations have the compiler confirm that each fake still provides the capability it
-// stands in for.
 var (
 	_ dialect.DialectPort = (*Engine)(nil)
 

@@ -190,19 +190,15 @@ func SelfTest(ctx context.Context, stdout, stderr io.Writer) int {
 
 // version describes the build.
 //
-// Takes []Argument which holds page arguments and is ignored.
-//
 // Returns any which is a session.VersionView.
-func version(context.Context, []Argument) any {
+func version(_ context.Context, _ []Argument) any {
 	return session.Version()
 }
 
 // initialise describes everything a page needs before its first run.
 //
-// Takes []Argument which holds page arguments and is ignored.
-//
 // Returns any which is an initView, or a failureView.
-func initialise(context.Context, []Argument) any {
+func initialise(_ context.Context, _ []Argument) any {
 	listed, err := session.Dialects()
 	if err != nil {
 		return failureView{Error: err.Error(), Internal: true}
@@ -222,10 +218,8 @@ func initialise(context.Context, []Argument) any {
 
 // listDialects describes every dialect.
 //
-// Takes []Argument which holds page arguments and is ignored.
-//
 // Returns any which is a []session.DialectView, or a failureView.
-func listDialects(context.Context, []Argument) any {
+func listDialects(_ context.Context, _ []Argument) any {
 	listed, err := session.Dialects()
 	if err != nil {
 		return failureView{Error: err.Error(), Internal: true}

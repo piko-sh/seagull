@@ -20,8 +20,6 @@ package duckdb
 
 import "seagull.sh/seagull/internal/dialect"
 
-// The analyser finds a dialect's optional capabilities by type assertion, so these
-// declarations have the compiler confirm that the DuckDB dialect still provides each one.
 var (
 	_ dialect.DialectPort = (*Dialect)(nil)
 
