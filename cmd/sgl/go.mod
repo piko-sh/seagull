@@ -13,8 +13,8 @@ require (
 	golang.org/x/term v0.48.0
 	golang.org/x/tools v0.53.1-0.20261126161324-9b1bd87ef490
 	modernc.org/sqlite v1.62.0
-	piko.sh/safeconv v0.1.0
-	piko.sh/safedisk v0.3.0
+	piko.sh/safeconv v0.2.0
+	piko.sh/safedisk v0.4.0
 	seagull.sh/seagull v0.0.0
 )
 
