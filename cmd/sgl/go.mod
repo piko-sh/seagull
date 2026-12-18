@@ -15,7 +15,7 @@ require (
 	modernc.org/sqlite v1.62.0
 	piko.sh/safeconv v0.2.0
 	piko.sh/safedisk v0.4.0
-	seagull.sh/seagull v0.0.0
+	seagull.sh/seagull v0.0.0-alpha.9
 )
 
 require (
